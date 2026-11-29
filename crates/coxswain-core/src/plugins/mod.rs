@@ -23,6 +23,8 @@ pub struct Limits {
     /// The `.wasm` file's size, refused before it is compiled.
     pub wasm_bytes: usize,
     /// Wall time for one call, against what fuel cannot count (slow disks, costly host work).
+    /// Checked in the plugin's code only: a host read that blocks (a hung network file system)
+    /// holds the call until it returns.
     pub deadline: std::time::Duration,
 }
 

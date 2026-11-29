@@ -205,6 +205,8 @@ fn screen(wasm: &[u8]) -> Result<(), String> {
                     let options = match f.map_err(|e| e.to_string())? {
                         CanonicalFunction::Lift { options, .. }
                         | CanonicalFunction::Lower { options, .. } => options,
+                        // The others that carry options are async only, refused while
+                        // wasmtime's `component-model-async` stays out of the build.
                         _ => continue,
                     };
                     if options.iter().any(|o| {
@@ -292,15 +294,15 @@ impl Plugin {
         store
             .set_fuel(limits.fuel)
             .map_err(|e| Error::Load(e.to_string()))?;
-        store.set_epoch_deadline(
-            limits
-                .deadline
-                .as_millis()
-                .div_ceil(TICK.as_millis())
-                .max(1) as u64,
-        );
+        let ticks = limits
+            .deadline
+            .as_millis()
+            .div_ceil(TICK.as_millis())
+            .max(1);
+        store.set_epoch_deadline(u64::try_from(ticks).unwrap_or(u64::MAX));
         store.epoch_deadline_trap();
-        let fail = |store: &Store<State>, e: wasmtime::Error| {
+        // `starting`: instantiation, where a refused memory is an error, not a trap.
+        let fail = |store: &Store<State>, e: wasmtime::Error, starting: bool| {
             let trap = e.downcast_ref::<Trap>().copied();
             if trap == Some(Trap::OutOfFuel) {
                 Error::OutOfFuel
@@ -313,7 +315,7 @@ impl Plugin {
                 ))
             // A refused growth, then the allocator's abort (or instantiation failing on it).
             } else if store.data().hit_memory
-                && matches!(trap, None | Some(Trap::UnreachableCodeReached))
+                && (trap == Some(Trap::UnreachableCodeReached) || starting && trap.is_none())
             {
                 Error::OutOfMemory
             } else {
@@ -322,7 +324,7 @@ impl Plugin {
         };
         let plugin = match self.pre.instantiate(&mut store) {
             Ok(p) => p,
-            Err(e) => return Err(fail(&store, e)),
+            Err(e) => return Err(fail(&store, e, true)),
         };
         let got = plugin
             .coxswain_plugin_reader()
@@ -330,7 +332,7 @@ impl Plugin {
         let p = match got {
             Ok(Ok(p)) => p,
             Ok(Err(m)) => return Err(Error::Plugin(content::plain_error(&m))),
-            Err(e) => return Err(fail(&store, e)),
+            Err(e) => return Err(fail(&store, e, false)),
         };
         let p = preview(p);
         p.check().map_err(Error::Contract)?;
