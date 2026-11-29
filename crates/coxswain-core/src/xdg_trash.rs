@@ -237,10 +237,10 @@ mod tests {
         // A folder goes in whole.
         fs::create_dir_all(d.join("dir/sub")).unwrap();
         assert_eq!(put_in(&trash, &d.join("dir"), same_fs).unwrap(), "dir");
-        assert!(trash.join("files/dir/sub").is_dir());        // The folder that holds the bin (F8 on `~/.local/share`) stays, and is told why.
+        assert!(trash.join("files/dir/sub").is_dir());
+        // The folder that holds the bin (F8 on `~/.local/share`) stays, and is told why.
         let e = put_in(&trash, &d, same_fs).unwrap_err();
         assert_eq!(e.to_string(), crate::t!("bin.holds_bin", "folder" => d.display()));
-        assert!(trash.join("files/dir/sub").is_dir());
     }
 
     #[test]

@@ -526,7 +526,7 @@ thread_local! {
     static ONCE: std::cell::RefCell<Option<Option<Vec<PathBuf>>>> = const { std::cell::RefCell::new(None) };
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 thread_local! {
     /// A test's mount table, in place of the machine's, and how often it was read.
     pub(crate) static TABLE: std::cell::RefCell<Option<Vec<PathBuf>>> = const { std::cell::RefCell::new(None) };

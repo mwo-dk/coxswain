@@ -122,6 +122,14 @@ read or your group write, as it holds the places your files came from.
 The bin's panel lists, restores from and empties a disk's bin only under the same checks
 ([Bin](bin.md#why-is-a-disks-bin-left-out)).
 
+#### Why does F8 say a folder holds the bin itself?
+
+The bin in your home folder is `~/.local/share/Trash` (or under `$XDG_DATA_HOME`). **F8** on
+`~/.local/share`, `~/.local` or a folder above it would move the bin into itself, so the file
+list stays as it is and the dialog of what could not be done says *… holds the bin itself, so
+it cannot be moved to the bin*. Delete what is inside it instead, or **Shift+F8** to delete it
+for good (the bin's items with it).
+
 #### Where do deleted files go on Linux?
 
 To the freedesktop trash your desktop uses (`~/.local/share/Trash`, or a `.Trash-1000` folder at

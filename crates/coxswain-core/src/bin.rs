@@ -1270,7 +1270,8 @@ pub(crate) mod fd {
     /// is not that one is another program's, put under the name since: it stays in the bin,
     /// and `err.not_in_trash`.
     // shortcut: across disks each file's copy goes in by `fs::put` (a hard link, which never
-    // replaces) and each folder is made anew; where the disk makes no hard link, and when the
+    // replaces) and each folder is made anew (`create_dir`, which never replaces); where the
+    // disk makes no hard link (or on Windows), and when the
     // fall-back rename stays on one disk, F6's move looks, then renames, and a file made in that
     // instant at `to` is replaced. Windows restores through the shell, with the same check first.
     pub fn move_new(from: &Path, to: &Path, was: Option<Id>) -> io::Result<bool> {

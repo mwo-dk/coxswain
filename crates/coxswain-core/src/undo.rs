@@ -434,7 +434,7 @@ impl Record {
 
     /// `undo`, with `stop` as its Stop: a wait for a busy bin ends there, and so does the rest.
     pub fn undo_until(&self, stop: &Arc<AtomicBool>, at: impl FnMut(usize)) -> Undone {
-        crate::stop::during(stop, || self.undo(at))
+        crate::stop::during(stop, || crate::machine::mounts_once(|| self.undo(at)))
     }
 
     /// Undo it, the last item first; `at` hears which item is next. What is no longer as the

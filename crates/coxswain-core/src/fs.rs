@@ -1154,9 +1154,11 @@ fn short(to: &Path) -> String {
 /// The whole copy `tmp` under its name `to`; never onto one that came meanwhile: a file by a hard
 /// link, which fails when anything is at `to`, then its passing name taken away; a folder by a
 /// rename, which can replace only an empty folder.
-// shortcut: where no hard link is made (FAT, Android's storage, some network disks) a file is
-// looked at, then renamed, and a `to` made in that instant is replaced.
+// shortcut: where no hard link is made (FAT, Android's storage, some network disks, and on
+// Windows) a file is looked at, then renamed, and a `to` made in that instant is replaced.
 pub(crate) fn put(tmp: &Path, to: &Path) -> io::Result<()> {
+    // Unix only: Windows refuses to remove a read-only passing name once linked, which would stay.
+    #[cfg(unix)]
     if !fs::symlink_metadata(tmp)?.is_dir() {
         match fs::hard_link(tmp, to) {
             Ok(()) => {
@@ -1411,6 +1413,7 @@ thread_local! {
     /// A test's move goes as across disks.
     pub(crate) static ACROSS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// A test's item off the home bin's disk, whatever its device.
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
     pub(crate) static OFF_HOME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
