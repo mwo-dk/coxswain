@@ -1151,11 +1151,24 @@ fn short(to: &Path) -> String {
     name[..end].to_string()
 }
 
-/// The whole copy `tmp` under its name `to`; never onto one that came meanwhile: rename would
-/// replace it.
-// ponytail: a `to` made between the look and the rename is still replaced; renameat2's
-// RENAME_NOREPLACE (Linux) would close that.
+/// The whole copy `tmp` under its name `to`; never onto one that came meanwhile: a file by a hard
+/// link, which fails when anything is at `to`, then its passing name taken away; a folder by a
+/// rename, which can replace only an empty folder.
+// shortcut: where no hard link is made (FAT, Android's storage, some network disks, and on
+// Windows) a file is looked at, then renamed, and a `to` made in that instant is replaced.
 pub(crate) fn put(tmp: &Path, to: &Path) -> io::Result<()> {
+    // Unix only: Windows refuses to remove a read-only passing name once linked, which would stay.
+    #[cfg(unix)]
+    if !fs::symlink_metadata(tmp)?.is_dir() {
+        match fs::hard_link(tmp, to) {
+            Ok(()) => {
+                let _ = fs::remove_file(tmp);
+                return Ok(());
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Err(exists(to)),
+            Err(_) => {}
+        }
+    }
     if fs::symlink_metadata(to).is_ok() {
         return Err(exists(to));
     }
@@ -1399,6 +1412,9 @@ pub(crate) fn rename_locked_logged(
 thread_local! {
     /// A test's move goes as across disks.
     pub(crate) static ACROSS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// A test's item off the home bin's disk, whatever its device.
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    pub(crate) static OFF_HOME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// A move on disk: a rename, or across disks file by file; `log`: what a move across disks that
@@ -1661,7 +1677,11 @@ fn put_bin(path: &Path) -> Option<PathBuf> {
     let dev = fs::symlink_metadata(&path).ok()?.dev();
     // On the home bin's disk (its nearest folder that exists).
     let home = crate::xdg_trash::dir()?;
-    if home.ancestors().find_map(|a| fs::metadata(a).ok()).is_some_and(|m| m.dev() == dev) {
+    #[cfg(test)]
+    let dev_home = !OFF_HOME.get();
+    #[cfg(not(test))]
+    let dev_home = true;
+    if dev_home && home.ancestors().find_map(|a| fs::metadata(a).ok()).is_some_and(|m| m.dev() == dev) {
         return Some(home);
     }
     let top = disk_top(&path, dev, &crate::machine::mount_points(), |p| fs::metadata(p).ok().map(|m| m.dev()))?;
@@ -1960,7 +1980,7 @@ pub fn delete_plan(paths: &[PathBuf], forever: bool, inside_archive: bool) -> De
     let own = cfg!(any(target_os = "android", target_os = "illumos", target_os = "solaris"));
     let takes = forever
         || inside_archive
-        || if own { trash_takes(paths) } else { paths.iter().any(|p| bin_takes(p, false)) };
+        || crate::machine::mounts_once(|| if own { trash_takes(paths) } else { paths.iter().any(|p| bin_takes(p, false)) });
     plan_delete(forever, inside_archive, takes, crate::termux::active())
 }
 
@@ -3003,6 +3023,38 @@ mod tests {
         let name = crate::xdg_trash::put_in_bin(&bin, &real).unwrap();
         assert!(std::fs::symlink_metadata(bin.join("files").join(&name)).unwrap().is_symlink());
         assert_eq!(std::fs::read_to_string(big.join("g.txt")).unwrap(), "g");
+    }
+
+    /// A put of many items off the home bin's disk reads the mount table once for the whole
+    /// operation, not three times for each item (#1161): counted, with a test's mount table.
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    #[test]
+    fn a_put_of_many_reads_the_mount_table_once() {
+        use crate::machine::{READS, TABLE};
+        let d = super::Scratch::named("put-mounts");
+        let top = std::fs::canonicalize(&*d).unwrap();
+        std::fs::set_permissions(&top, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        // SAFETY: getuid cannot fail.
+        let uid = unsafe { libc::getuid() };
+        let items: Vec<PathBuf> = (0..8)
+            .map(|i| {
+                let p = top.join(format!("f{i}"));
+                std::fs::write(&p, "x").unwrap();
+                p
+            })
+            .collect();
+        TABLE.set(Some(vec![top.clone()]));
+        super::OFF_HOME.set(true);
+        READS.set(0);
+        let ran = crate::undo::run(crate::undo::Op::Trash, &items, Path::new(""), None, &Default::default(), |_| {});
+        let one = READS.get();
+        TABLE.set(None);
+        super::OFF_HOME.set(false);
+        assert!(ran.failed.is_empty(), "{:?}", ran.failed);
+        assert!(items.iter().all(|p| !p.exists()));
+        // Into the disk's own bin, which the test's mount table made the top of a disk.
+        assert!(top.join(format!(".Trash-{uid}/files/f7")).exists());
+        assert_eq!(one, 1);
     }
 
     /// A disk's bin made under umask 002 (its folders `775`, as 2.37 made them): of the user's
