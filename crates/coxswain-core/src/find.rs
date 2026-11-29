@@ -357,12 +357,14 @@ pub fn fused(words: Words, meaning: &[Hit], w: Weights) -> Vec<Hit> {
 
 /// What Find looks for: names from `names`, words and meaning from `store` (or why there is
 /// none), below `scope` when given, `rows` hits per group at most. `text_roots`: the folders
-/// whose text is read. `away`: with the hits on disks that are not plugged in.
+/// whose text is read; `cover`: the names index's roots and exclusions (`Service::cover`). `away`:
+/// with the hits on disks that are not plugged in.
 #[allow(clippy::too_many_arguments)]
 pub fn run(
     names: impl FnOnce(&str, usize) -> Results,
     store: Result<&Store, Off>,
     text_roots: &[PathBuf],
+    cover: (&[PathBuf], &[String]),
     query: &str,
     scope: Option<&Path>,
     kind: Kind,
@@ -398,7 +400,7 @@ pub fn run(
         // The files of disks that are not plugged in, by the names the store kept, after those
         // on disk.
         let (kept, gone) = match &store {
-            Ok(s) if away => s.away_names(q, scope, rows),
+            Ok(s) if away => s.away_names(q, scope, rows, cover),
             _ => (vec![], 0),
         };
         let gone = gone - kept.iter().filter(|a| hits.iter().any(|h| h.path == a.path)).count();

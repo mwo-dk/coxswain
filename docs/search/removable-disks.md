@@ -60,7 +60,11 @@ files*, *About this*), after the name and the folder:
 *BACKUP1* is the name of the folder the disk was mounted on (`/run/media/me/BACKUP1`, or `E:\` on
 Windows). For a disk that was mounted inside one of the folders read, it is that folder's name
 (`backup` for `~/backup`). The names of its files come from what the store kept: folders of the
-disk are not found by name while it is away, and neither are files inside its archives.
+disk are not found by name while it is away, and neither are files inside its archives. Away or
+plugged in, the same files show under *Names*: those the name index walks, below
+*Where names are found* (`name_roots`) and outside *Never indexed* (`name_exclude`). On Linux the
+default leaves out `/run`, so a disk at `/run/media/me/BACKUP1` shows its files under *In files*
+only, plugged in or not (see [Why are the disk's files not under Names?](#why-are-the-disks-files-not-under-names)).
 
 Under the list, one more line names every disk that is away and has hits: *Not plugged in:
 BACKUP1. Their hits are shown · Enter: hide them* (see [Hiding the hits](#hiding-the-hits-of-a-disk-that-is-away)).
@@ -126,6 +130,14 @@ the right of its line, and **F3** views a file at the disk's new place too.
 The disk is not plugged in (or not mounted). Its text and vectors are kept, so its files are still
 found by name, words and meaning, and Ask may use them; each is marked *on BACKUP1 — not plugged
 in*. Settings shows the disk as away. The marks go when it is mounted again, wherever.
+
+#### Why are the disk's files not under Names?
+
+*Names* shows what the name index holds, and it leaves out the trees in *Never indexed*
+(`name_exclude`): on Linux `/run`, where most desktops mount a USB disk (`/run/media/me/BACKUP1`).
+So the disk's files show under *In files* only, whether it is plugged in or away. To have them under
+*Names* as well, take `/run` out of *Never indexed* and put `/proc`, `/sys` and `/dev` back
+(*Settings → Finding files → Details → Folders*, or `name_exclude` in `config.toml`), or mount the disk somewhere else, such as `/media`.
 
 #### I opened a hit and it says "Plug in BACKUP1 to open this file".
 
