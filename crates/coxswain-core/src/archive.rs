@@ -5648,12 +5648,12 @@ mod tests {
         assert_eq!(last.len(), LAST_KEPT + 1, "the others are pushed out past LAST_KEPT");
         // Read anew (changed, or pushed out by bytes), it is held still.
         kept_with(&mut last, Path::new("browsed.zip"), stamp, one(10));
+        assert_eq!(last.len(), LAST_KEPT + 1, "a new read of the held one pushes out no other");
         for n in 0..LAST_KEPT * 2 {
             kept_with(&mut last, Path::new(&format!("{n}.zip")), stamp, one(10));
         }
         assert!(last.iter().any(|(p, ..)| p == Path::new("browsed.zip")), "held after a new read");
         let paths = |last: &Vec<Looked>| last.iter().map(|(p, ..)| p.to_str().unwrap().to_string()).collect::<Vec<_>>();
-        assert_eq!(last.len(), LAST_KEPT + 1, "a new read of the held one pushes out no other");
         // Room for the held list beside it, none for another.
         let big = one(LAST_BYTES - last[0].2.bytes() - std::mem::size_of::<Row>());
         kept_with(&mut last, Path::new("big.7z"), stamp, big);
