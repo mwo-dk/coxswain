@@ -750,6 +750,18 @@ pub(crate) mod fd {
     /// `bin.bad_origin`. A folder on the way that someone else could change: `bin.open_folder`;
     /// a plain file where a folder should be: `bin.not_a_folder`.
     pub(crate) fn place(b: &Bin, origin: &Path, make: bool) -> io::Result<Place> {
+        walk(b, origin, make, false)
+    }
+
+    /// Whether a restore could put `path` back from the disk's bin `b`: the walk of `place`,
+    /// before the put, so nothing goes into a bin it could not come back from (#1136). A folder
+    /// on the way that someone else could change: `bin.put_open_folder`.
+    pub(crate) fn way_back(b: &Bin, path: &Path) -> io::Result<()> {
+        walk(b, path, false, true).map(drop)
+    }
+
+    /// `place`; `put`: asked before a put, which the refusal's text says.
+    fn walk(b: &Bin, origin: &Path, make: bool, put: bool) -> io::Result<Place> {
         let Some(top) = &b.top else {
             if make {
                 origin.parent().map_or(Ok(()), fs::create_dir_all)?;
@@ -815,7 +827,12 @@ pub(crate) mod fd {
                     return Err(bad());
                 }
                 if !crate::fs::passable(m.uid(), m.gid(), m.mode(), uid, parent.get(), entered.get()) {
-                    return Err(io::Error::new(io::ErrorKind::InvalidInput, crate::t!("bin.open_folder", "folder" => folder.display())));
+                    let text = if put {
+                        crate::t!("bin.put_open_folder", "folder" => folder.display())
+                    } else {
+                        crate::t!("bin.open_folder", "folder" => folder.display())
+                    };
+                    return Err(io::Error::new(io::ErrorKind::InvalidInput, text));
                 }
                 if m.uid() != 0 && m.uid() != uid {
                     entered.set(Some(m.uid()));
@@ -868,7 +885,7 @@ pub(crate) mod fd {
         }
         #[cfg(not(unix))]
         {
-            let _ = name;
+            let _ = (name, put);
             Ok(Place::new(origin))
         }
     }
@@ -2496,6 +2513,32 @@ mod tests {
         let text = crate::t!("bin.not_a_folder", "folder" => top.join("plain").display());
         assert_eq!(restore_in(&bins, std::slice::from_ref(&item), false).failed, [format!("a.txt: {text}")]);
         PERSONAL_GID.set(None);
+    }
+
+    /// A put into a disk's bin takes only what a restore can put back: an item under a folder
+    /// others may write stays where it is, refused with why (#1136); under a folder of the
+    /// user's alone it goes, and comes back.
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
+    #[test]
+    fn bin_takes_only_what_it_can_put_back() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = crate::fs::Scratch::named("bin-put-way");
+        let (top, b) = disk(&d, 0o755);
+        let open = top.join("open");
+        fs::create_dir(&open).unwrap();
+        fs::write(open.join("a.txt"), "a").unwrap();
+        fs::set_permissions(&open, fs::Permissions::from_mode(0o777)).unwrap();
+        let e = crate::xdg_trash::put_in_bin(&b.dir, &open.join("a.txt")).unwrap_err();
+        assert_eq!(e.to_string(), crate::t!("bin.put_open_folder", "folder" => open.display()));
+        assert!(open.join("a.txt").exists());
+        assert!(list_in(std::slice::from_ref(&b)).is_empty());
+        fs::set_permissions(&open, fs::Permissions::from_mode(0o755)).unwrap();
+        let name = crate::xdg_trash::put_in_bin(&b.dir, &open.join("a.txt")).unwrap();
+        assert!(!open.join("a.txt").exists());
+        let item = b.dir.join("files").join(name);
+        let r = restore_in(std::slice::from_ref(&b), std::slice::from_ref(&item), false);
+        assert_eq!((r.done, r.failed), (1, Vec::<String>::new()));
+        assert_eq!(fs::read_to_string(open.join("a.txt")).unwrap(), "a");
     }
 
     /// A link or rename in a held folder that says "other disks" on one device (overlayfs, a

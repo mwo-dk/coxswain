@@ -196,7 +196,10 @@ your own (named as you are, your primary group, no other member); a shared group
 does not. Run as root, a restore also passes a user's folder that only that user may write
 (their home, a checkout of theirs: no sticky bit, no group or others writing) when the folder it
 is in is closed to others too, but never a second user's folder below it. `chmod g-w,o-w` on
-that folder lets the restore through, or copy the item out with **F5**. When a file stands where
+that folder lets the restore through, or copy the item out with **F5**. **F8** walks the same way
+before it puts a file in a disk's bin and leaves the file where it is when a restore could not
+pass ([Delete](delete.md#why-does-f8-say-other-users-can-change-a-folder)), so only an item put
+there by another program, or a folder changed since, meets this. When a file stands where
 a folder on the way should be, the dialog says *… on the way is a file, not a folder: not put
 back*: move that file aside and restore again.
 

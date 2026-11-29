@@ -4667,6 +4667,7 @@
  "bin.bad_origin": "De plek waar het vandaan werd verwijderd, ligt buiten zijn schijf: niet teruggezet",
  "bin.open_folder": "Andere gebruikers kunnen de map {folder} onderweg wijzigen: niet teruggezet",
  "bin.not_a_folder": "{folder} onderweg is een bestand, geen map: niet teruggezet",
+ "bin.put_open_folder": "Andere gebruikers kunnen de map {folder} onderweg wijzigen: niet naar de prullenbak verplaatst, waaruit het niet teruggezet zou kunnen worden",
  "bin.copy_refused": "De schijf wilde het niet op zijn plek zetten, en andere gebruikers kunnen de map {folder} erin wijzigen: niet teruggezet",
  "bin.no_restore": "macOS laat apps geen bestanden uit de prullenbak terugzetten: kopieer ze eruit, of gebruik Zet terug in de Finder",
  "bin.not_here": "Dit werkt alleen in de prullenbak",

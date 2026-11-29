@@ -58,8 +58,14 @@ pub fn put(path: &Path) -> io::Result<String> {
 /// Move `path` into the bin `bin` (the home bin, or a disk's `.Trash-<uid>`), from any disk:
 /// renamed, else moved across file by file (`crate::fs::bin_move`); the name it has there. A
 /// disk's bin names it relative to the disk's top, as the spec asks.
+/// A disk's bin takes only what a restore can put back: every folder on the way from the top
+/// passes the restore's walk (`fd::way_back`), else it stays where it is, refused with why.
 pub fn put_in_bin(bin: &Path, path: &Path) -> io::Result<String> {
-    let top = (Some(bin) != dir().as_deref()).then(|| crate::bin::fd::Bin::at(bin.to_path_buf()).top).flatten();
+    let b = crate::bin::fd::Bin::at(bin.to_path_buf());
+    let top = (Some(bin) != dir().as_deref()).then_some(b.top.clone()).flatten();
+    if top.is_some() {
+        crate::bin::fd::way_back(&b, &std::path::absolute(path)?)?;
+    }
     put_at(bin, top.as_deref(), path, |_, _| true)
 }
 
