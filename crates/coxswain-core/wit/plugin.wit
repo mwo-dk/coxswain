@@ -59,7 +59,7 @@ interface types {
   /// A picture the plugin drew itself. At most 32 MiB; alt text at most 4 KiB. At most 16,384
   /// pixels a side and 64 megapixels in all: a PNG's header is read before it is decoded, an
   /// SVG's size attributes before it is drawn. An SVG is drawn only as an image (never inline in
-  /// a page), with its elements and nesting capped.
+  /// a page); Coxswain caps its elements and nesting when it draws it.
   record picture {
     format: picture-format,
     data: list<u8>,
@@ -68,7 +68,7 @@ interface types {
 
   /// One position of a board game: exactly `files` x `ranks` squares (each side 1 to 32), row by
   /// row from the top left. A square is 0 when empty, or n for the game's piece n (1-based), so
-  /// Coxswain draws it and knows no game's rules.
+  /// Coxswain draws it and knows no game's rules; a number past the pieces fails the call.
   record board {
     files: u8,
     ranks: u8,

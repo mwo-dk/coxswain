@@ -104,7 +104,8 @@ pub struct Manifest {
     pub reads: Vec<Read>,
 }
 
-/// One file type a plugin reads.
+/// One file type a plugin reads. A file matches when its extension is one of `extensions` (or
+/// there are none) and, when `magic` is given, any one of its entries matches.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Read {
     pub id: String,
@@ -550,17 +551,17 @@ pub fn parse(bytes: &[u8]) -> Result<Manifest, Refusal> {
         }
         unique(&at("companions"), companions.iter().map(String::as_str))?;
         // Without an extension, magic bytes alone pick the files: too few would claim most of them.
-        if read.extensions.is_empty() && !magic.iter().any(|m| m.bytes.len() >= MIN_MAGIC_ALONE) {
+        if read.extensions.is_empty() && !magic.iter().all(|m| m.bytes.len() >= MIN_MAGIC_ALONE) {
             return refuse(
                 at("magic"),
-                Why::Form("at least 4 bytes in one entry when no extension is given"),
+                Why::Form("at least 4 bytes in every entry when no extension is given"),
             );
         }
         // Two reads of one extension are told apart only by their magic bytes.
         for (i, e) in read.extensions.iter().enumerate() {
             if reads
                 .iter()
-                .any(|o| o.extensions.contains(e) && (o.magic.is_empty() || magic.is_empty()))
+                .any(|o| o.extensions.contains(e) && (o.magic.is_empty() || magic.is_empty() || o.magic == magic))
             {
                 return refuse(format!("{}[{i}]", at("extensions")), Why::Duplicate);
             }
@@ -1074,6 +1075,20 @@ extensions = ["j"]
                 changed(WASM, "bytes = \"42415221\"", "bytes = \"424152\""),
                 "reads[1].magic",
                 Why::Form("at least 4 bytes"),
+            ),
+            (
+                changed(WASM, "bytes = \"42415221\" }]", "bytes = \"42415221\" }, { offset = 0, bytes = \"00\" }]"),
+                "reads[1].magic",
+                Why::Form("at least 4 bytes"),
+            ),
+            (
+                changed(
+                    WASM,
+                    "magic = [{ offset = 128, bytes = \"42415221\" }]",
+                    "extensions = [\"foo\"]\nmagic = [{ offset = 0, bytes = \"464f4f21\" }]",
+                ),
+                "reads[1].extensions[0]",
+                Why::Duplicate,
             ),
             (
                 changed(
