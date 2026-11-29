@@ -755,6 +755,21 @@ fn outside(c: &mut Command, appdir: &Path, vars: impl Iterator<Item = (OsString,
     }
 }
 
+/// How a watched program stopped: its exit code and its stderr (or the status text).
+#[derive(Debug)]
+pub struct Exited {
+    pub code: Option<i32>,
+    pub text: String,
+}
+
+impl std::fmt::Display for Exited {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+
+impl std::error::Error for Exited {}
+
 /// Start `c` detached, with no input or output, but watch it for `grace`: a program that
 /// stops at once with an error (not found, no application for the file) reports it, where a
 /// plain spawn would say nothing. One that is still running is left to itself, and reaped
@@ -776,11 +791,8 @@ pub fn spawn_watched(mut c: Command, grace: Duration) -> std::io::Result<()> {
                 let _ = e.read_to_string(&mut err);
             }
             let err = err.trim();
-            return Err(std::io::Error::other(if err.is_empty() {
-                status.to_string()
-            } else {
-                err.to_string()
-            }));
+            let text = if err.is_empty() { status.to_string() } else { err.to_string() };
+            return Err(std::io::Error::other(Exited { code: status.code(), text }));
         }
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -1000,6 +1012,7 @@ mod tests {
         c.args(["-c", "echo nope >&2; exit 3"]);
         let err = spawn_watched(c, Duration::from_secs(2)).unwrap_err();
         assert_eq!(err.to_string(), "nope");
+        assert_eq!(err.get_ref().unwrap().downcast_ref::<Exited>().unwrap().code, Some(3));
         let mut c = Command::new("sh");
         c.args(["-c", "sleep 2"]);
         assert!(spawn_watched(c, Duration::from_millis(100)).is_ok());

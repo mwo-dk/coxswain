@@ -2654,7 +2654,23 @@ pub fn open_default(path: &Path) -> io::Result<()> {
         c.arg(path);
         // An opener that finds no application says so and stops at once: that is an error, not
         // "opened".
-        crate::tools::spawn_watched(c, std::time::Duration::from_secs(1))
+        crate::tools::spawn_watched(c, std::time::Duration::from_secs(1)).map_err(opener_said)
+    }
+}
+
+/// An opener that started and then stopped with an error says it in its own words (a shell
+/// script's line number among them): `xdg-open` exit 3 and macOS `open`'s "No application knows
+/// how to open" mean no application is set; anything else shows its first line. One that would
+/// not start keeps its error.
+#[cfg(not(windows))]
+fn opener_said(e: io::Error) -> io::Error {
+    let Some(x) = e.get_ref().and_then(|r| r.downcast_ref::<crate::tools::Exited>()) else {
+        return e;
+    };
+    if x.code == Some(3) || x.text.contains("No application knows how to open") {
+        io::Error::other(crate::t!("err.no_application"))
+    } else {
+        io::Error::other(plain_words(&x.text))
     }
 }
 
@@ -3499,6 +3515,20 @@ mod tests {
         assert!(!super::trusted_disk_bin(&top, &own, uid, dev, false));
         assert_eq!(super::disk_bin(&top, uid, dev), None);
         super::PERSONAL_GID.set(None);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn an_opener_that_stops_with_an_error_says_what_it_said() {
+        let exit = |code, text: &str| io::Error::other(crate::tools::Exited { code: Some(code), text: text.into() });
+        assert_eq!(super::opener_said(exit(3, "xdg-open: no method available")).to_string(), crate::t!("err.no_application"));
+        let mac = exit(1, "No application knows how to open /a/b");
+        assert_eq!(super::opener_said(mac).to_string(), crate::t!("err.no_application"));
+        for code in [2, 4] {
+            assert_eq!(super::opener_said(exit(code, "File /a/b does not exist.\nmore")).to_string(), "File /a/b does not exist.");
+        }
+        let missing = super::opener_said(io::Error::from(io::ErrorKind::NotFound));
+        assert_eq!(missing.kind(), io::ErrorKind::NotFound);
     }
 
     #[test]

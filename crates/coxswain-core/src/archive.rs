@@ -4177,10 +4177,11 @@ fn tar_files_named(archive: &Path, k: Kind, wanted: &dyn Fn(&str) -> bool) -> io
     Ok(left)
 }
 
-/// What goes into an archive being written: a file from disk, or a folder.
+/// What goes into an archive being written: a file from disk, or a folder with its own time
+/// (none: a folder made in the archive, dated now).
 enum New {
     File(PathBuf),
-    Dir,
+    Dir(Option<std::time::SystemTime>),
 }
 
 /// A zip's date and time (local, without a zone) from seconds since the Unix epoch.
@@ -4203,6 +4204,11 @@ fn now_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
+}
+
+/// A folder's time for an entry: its own, or now.
+fn dir_secs(t: Option<std::time::SystemTime>) -> u64 {
+    t.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or_else(now_secs, |d| d.as_secs())
 }
 
 fn modified(path: &Path) -> u64 {
@@ -4400,9 +4406,9 @@ fn rewrite(
                 .compression_method(zip::CompressionMethod::Deflated);
             for (name, new) in add {
                 match new {
-                    // Dated now, as the tar's are: a zip's default is 1980.
-                    New::Dir => w
-                        .add_directory(format!("{name}/"), opts.last_modified_time(zip_time(now_secs())))
+                    // A zip's default is 1980.
+                    New::Dir(t) => w
+                        .add_directory(format!("{name}/"), opts.last_modified_time(zip_time(dir_secs(*t))))
                         .map_err(io::Error::other)?,
                     New::File(path) => {
                         let opts = opts.last_modified_time(zip_time(modified(path)));
@@ -4476,10 +4482,10 @@ fn rewrite(
             }
             for (name, new) in add {
                 match new {
-                    New::Dir => w.push_archive_entry::<File>(
+                    New::Dir(t) => w.push_archive_entry::<File>(
                         {
                             let mut d = sevenz_rust2::ArchiveEntry::new_directory(name);
-                            if let Ok(t) = sevenz_rust2::NtTime::try_from(std::time::SystemTime::now()) {
+                            if let Ok(t) = sevenz_rust2::NtTime::try_from(t.unwrap_or_else(std::time::SystemTime::now)) {
                                 (d.last_modified_date, d.has_last_modified_date) = (t, true);
                             }
                             d
@@ -4518,12 +4524,12 @@ fn rewrite(
             }
             for (name, new) in add {
                 match new {
-                    New::Dir => {
+                    New::Dir(t) => {
                         let mut h = tar::Header::new_gnu();
                         h.set_entry_type(tar::EntryType::Directory);
                         h.set_mode(0o755);
                         h.set_size(0);
-                        h.set_mtime(now_secs());
+                        h.set_mtime(dir_secs(*t));
                         b.append_data(&mut h, name, io::empty())?;
                     }
                     // As `append_path_with_name` would, read through Stop.
@@ -4626,7 +4632,7 @@ fn entries_of(into: &[(String, PathBuf)]) -> io::Result<Vec<(String, New)>> {
     fn walk(path: &Path, name: String, out: &mut Vec<(String, New)>) -> io::Result<()> {
         let meta = std::fs::symlink_metadata(path)?;
         if meta.is_dir() {
-            out.push((name.clone(), New::Dir));
+            out.push((name.clone(), New::Dir(meta.modified().ok())));
             let mut kids: Vec<_> = std::fs::read_dir(path)?.flatten().collect();
             kids.sort_by_key(|k| k.file_name());
             for k in kids {
@@ -4673,7 +4679,7 @@ pub fn add(archive: &Path, into: &[(String, PathBuf)], password: Option<&str>) -
         items(archive)?.iter().map(|it| it.name.to_string()).collect();
     if let Some((name, _)) = new
         .iter()
-        .find(|(name, n)| !matches!(n, New::Dir) && have.contains(name))
+        .find(|(name, n)| !matches!(n, New::Dir(_)) && have.contains(name))
     {
         return Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
@@ -4683,7 +4689,7 @@ pub fn add(archive: &Path, into: &[(String, PathBuf)], password: Option<&str>) -
     // A folder the archive has already is not written twice.
     let new: Vec<_> = new
         .into_iter()
-        .filter(|(name, n)| !(matches!(n, New::Dir) && have.contains(name)))
+        .filter(|(name, n)| !(matches!(n, New::Dir(_)) && have.contains(name)))
         .collect();
     rewrite(
         archive,
@@ -4708,7 +4714,7 @@ pub fn mkdir(archive: &Path, inner: &str, password: Option<&str>) -> io::Result<
     rewrite(
         archive,
         &|name| Some(name.to_string()),
-        &[(inner.to_string(), New::Dir)],
+        &[(inner.to_string(), New::Dir(None))],
         password,
         false,
     )
@@ -6968,6 +6974,31 @@ mod tests {
         std::fs::write(d.join("lone.cab"), lone).unwrap();
         assert_eq!(list(&d.join("lone.cab"), 10).unwrap().0.len(), 1, "its own files are listed");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A packed folder keeps its own time, not the time of packing, in a zip, a 7z and a tar.
+    #[test]
+    fn a_packed_folder_keeps_its_own_time() {
+        let d = crate::fs::Scratch::named("pack-folder-time");
+        std::fs::create_dir_all(d.join("src/sub")).unwrap();
+        std::fs::write(d.join("src/sub/a.txt"), "a").unwrap();
+        let then = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        #[cfg(windows)]
+        let h = {
+            use std::os::windows::fs::OpenOptionsExt;
+            // A folder is opened for writing only with backup semantics.
+            std::fs::OpenOptions::new().write(true).custom_flags(0x0200_0000).open(d.join("src/sub")).unwrap()
+        };
+        #[cfg(not(windows))]
+        let h = File::open(d.join("src/sub")).unwrap();
+        h.set_modified(then).unwrap();
+        drop(h);
+        for name in ["pack.zip", "pack.7z", "pack.tar"] {
+            let at = d.join(name);
+            create(&at, &[d.join("src")]).unwrap();
+            let dir = list(&at, 10).unwrap().0.into_iter().find(|e| e.is_dir && e.name.trim_end_matches('/') == "src/sub").unwrap();
+            assert!(dir.modified.abs_diff(1_000_000_000) <= 86_400, "{name}: {}", dir.modified);
+        }
     }
 
     #[test]
