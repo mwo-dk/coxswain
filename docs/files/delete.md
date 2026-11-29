@@ -115,7 +115,11 @@ On FreeBSD, the other BSDs and Linux, **F8** uses a disk's own bin only when no 
 the machine could lead your files somewhere else through it. The disk's top folder must be
 yours or the system's, and others may write in it only when it has the sticky bit (as `/tmp`
 has); its group may write it only when that group is your own (your primary group, named as you
-are, with no other member). A shared `.Trash` there must have the sticky bit and belong to the system or the top's
+are, with no other member). An ACL beyond the mode counts as another user writing, as it may
+let one: on Linux on a folder its group may write (the group bits are then the ACL's mask), on
+FreeBSD, NetBSD and illumos on any folder (ZFS's NFSv4 ACLs give what they say whatever the
+mode), a read-only or inherited entry too; the same for the shared `.Trash`, the bin's own
+folders and every folder a restore passes. `getfacl` shows one, `setfacl -b` takes it away. A shared `.Trash` there must have the sticky bit and belong to the system or the top's
 owner. Your `.Trash-1000` (or `.Trash/1000`) and its `files` and `info` must be real folders of
 yours that no one else may write, but for your own group (a bin made under `umask 002`,
 without an ACL that lets another user in). When

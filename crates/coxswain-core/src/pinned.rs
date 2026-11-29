@@ -728,34 +728,8 @@ mod imp {
         }
         #[cfg(any(target_os = "freebsd", target_os = "netbsd"))]
         {
-            unsafe extern "C" {
-                fn acl_get_fd_np(fd: libc::c_int, kind: libc::c_int) -> *mut libc::c_void;
-                fn acl_is_trivial_np(acl: *const libc::c_void, trivial: *mut libc::c_int) -> libc::c_int;
-                fn acl_free(obj: *mut libc::c_void) -> libc::c_int;
-            }
-            // ACL_TYPE_NFS4 (ZFS), else ACL_TYPE_ACCESS (POSIX.1e, UFS): whichever it has.
-            let mut acl = std::ptr::null_mut();
-            for kind in [4, 2] {
-                // SAFETY: an open file and an ACL type.
-                acl = unsafe { acl_get_fd_np(f.as_raw_fd(), kind) };
-                if !acl.is_null() {
-                    break;
-                }
-            }
-            if acl.is_null() {
-                // No ACL support on this file system at all is no ACL; anything else is not knowing.
-                if last().raw_os_error() != Some(libc::EOPNOTSUPP) {
-                    return true;
-                }
-            } else {
-                let mut trivial = 0;
-                // SAFETY: the ACL got above, freed at once.
-                let ok = unsafe { acl_is_trivial_np(acl, &mut trivial) } == 0;
-                // SAFETY: as above.
-                unsafe { acl_free(acl) };
-                if !ok || trivial != 1 {
-                    return true;
-                }
+            if crate::fs::acl_fd(f.as_raw_fd()) {
+                return true;
             }
             // SAFETY: an open file; no buffer, only the length is asked for.
             let n = unsafe { libc::extattr_list_fd(f.as_raw_fd(), libc::EXTATTR_NAMESPACE_USER, std::ptr::null_mut(), 0) };
@@ -769,21 +743,7 @@ mod imp {
         }
         #[cfg(any(target_os = "illumos", target_os = "solaris"))]
         {
-            #[link(name = "sec")]
-            unsafe extern "C" {
-                fn facl_get(fd: libc::c_int, flag: libc::c_int, aclp: *mut *mut libc::c_void) -> libc::c_int;
-                fn acl_free(acl: *mut libc::c_void);
-            }
-            /// `facl_get` gives no ACL (a null one) when the file's is trivial: its mode bits alone.
-            const ACL_NO_TRIVIAL: libc::c_int = 0x2;
-            let mut acl = std::ptr::null_mut();
-            // SAFETY: an open file and a place for the ACL got, freed at once.
-            if unsafe { facl_get(f.as_raw_fd(), ACL_NO_TRIVIAL, &mut acl) } != 0 {
-                return true;
-            }
-            if !acl.is_null() {
-                // SAFETY: as above.
-                unsafe { acl_free(acl) };
+            if crate::fs::acl_fd(f.as_raw_fd()) {
                 return true;
             }
             // Extended attributes other than the system's own: 1 when there are, -1 not knowing.
