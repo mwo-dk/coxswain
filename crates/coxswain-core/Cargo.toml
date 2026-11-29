@@ -127,6 +127,9 @@ cfb = "0.16"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+# A move across disks keeps a file's extended attributes (ACLs, labels), as a rename does; tar
+# builds it already.
+xattr = "1.6"
 
 # Android (Termux) has no desktop trash, and on illumos the trash crate cannot find the mount
 # points: xdg_trash.rs is Coxswain's own.
