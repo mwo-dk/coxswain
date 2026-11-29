@@ -1428,18 +1428,25 @@ fn unpack_tar(mut tar: tar::Archive<Box<dyn Read>>, to: &Path) -> io::Result<()>
         if t.is_dir() {
             dirs.push(e);
         } else if t.is_file() || t.is_gnu_sparse() || t.is_hard_link() {
-            // Only a plain name below `to` (which was made empty for this), `./` in it as the crate
-            // takes it, is placed here; the crate refuses the rest. Joined a part at a time: a
-            // `\\?\` path takes no `/`.
-            use std::path::Component::{CurDir, Normal};
-            let asked = e.path().ok().filter(|p| p.components().all(|c| matches!(c, Normal(_) | CurDir))).map(|p| p.components().filter(|c| matches!(c, Normal(_))).fold(to.clone(), |at, c| at.join(c)));
+            // Where the crate puts it below `to` (which was made empty for this): its plain parts,
+            // a `/` or a drive in front and `./` dropped, as the crate drops them; none for `..`,
+            // which the crate refuses, or a name of no plain part (`.`), which it leaves out.
+            // Joined a part at a time: a `\\?\` path takes no `/`.
+            use std::path::Component::{Normal, ParentDir};
+            let asked = e
+                .path()
+                .ok()
+                .filter(|p| !p.components().any(|c| c == ParentDir) && p.components().any(|c| matches!(c, Normal(_))))
+                .map(|p| p.components().filter(|c| matches!(c, Normal(_))).fold(to.clone(), |at, c| at.join(c)));
             let took = asked.as_ref().map(|asked| match written.get(asked) {
                 Some(took) => took.clone(),
                 // `to` was made empty, so what is there and not written here under this name is
                 // one the disk takes for it, by its own rule of case and Unicode form (NTFS's is
                 // not `fold`), or a folder made for a file inside it.
                 None if !t.is_hard_link() && std::fs::symlink_metadata(asked).is_ok() => {
-                    let at = next.entry(fold(asked)).or_insert(2);
+                    // By the name the disk has for it (macOS and Windows give their own spelling),
+                    // so names it takes for one that `fold` does not are counted together.
+                    let at = next.entry(fold(&std::fs::canonicalize(asked).unwrap_or_else(|_| asked.clone()))).or_insert(2);
                     crate::fs::free_name_from(asked.parent().unwrap_or(to), &asked.file_name().unwrap_or_default().to_string_lossy(), at)
                 }
                 None => asked.clone(),
@@ -5081,11 +5088,28 @@ mod tests {
         let pairs = |v: &[(&str, &str)]| v.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
         let rule = d.join("rule.tar");
         tar(&rule, &pairs(&[("i.txt", "dotted"), ("ı.txt", "dotless"), ("x/y.txt", "in"), ("x", "file")]));
+        // Named `.`, which is left out, and `/I.TXT`, which goes below the folder as `I.TXT`
+        // does (written raw: the crate's builder refuses both).
+        let mut raw = std::fs::read(&rule).unwrap();
+        raw.truncate(raw.len() - 1024);
+        for (name, text) in [(&b"."[..], "dot"), (b"/I.TXT", "upper")] {
+            let mut h = tar::Header::new_gnu();
+            h.as_gnu_mut().unwrap().name[..name.len()].copy_from_slice(name);
+            h.set_size(text.len() as u64);
+            h.set_mode(0o644);
+            h.set_cksum();
+            raw.extend_from_slice(h.as_bytes());
+            raw.extend_from_slice(text.as_bytes());
+            raw.resize(raw.len().next_multiple_of(512), 0);
+        }
+        raw.resize(raw.len() + 1024, 0);
+        std::fs::write(&rule, raw).unwrap();
         let to = extract(&rule, &d).unwrap();
         let mut got = vec![];
         texts(&to, &mut got);
         got.sort();
-        assert_eq!(got, ["dotless", "dotted", "file", "in"]);
+        assert_eq!(got, ["dotless", "dotted", "file", "in", "upper"]);
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 2, "nothing beside the folder: {:?}", std::fs::read_dir(&d).unwrap().collect::<Vec<_>>());
         assert_eq!(std::fs::read_to_string(to.join("x (2)")).unwrap(), "file");
         // 256 case variants of one name.
         let names: Vec<String> = (0..256u32)

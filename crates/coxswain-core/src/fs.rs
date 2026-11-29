@@ -3603,6 +3603,19 @@ mod tests {
         assert_eq!(free_name(&d, "a.txt"), d.join("a (2).txt"));
         assert_eq!(free_name(&d, "b.txt"), d.join("b.txt"));
         assert_eq!(free_name(&d, "moved"), d.join("moved (2)"));
+        // Numbers below `next` are not tried again; each is still looked at before it is taken.
+        fs::write(d.join("a (2).txt"), "").unwrap();
+        fs::write(d.join("a (3).txt"), "").unwrap();
+        let mut next = 2;
+        PROBED.with(|n| n.set(0));
+        assert_eq!(free_name_from(&d, "a.txt", &mut next), d.join("a (4).txt"));
+        assert_eq!((next, PROBED.with(|n| n.get())), (5, 3));
+        fs::write(d.join("a (4).txt"), "").unwrap();
+        assert_eq!(free_name_from(&d, "a.txt", &mut next), d.join("a (5).txt"));
+        assert_eq!((next, PROBED.with(|n| n.get())), (6, 4), "one try");
+        for n in 2..=4 {
+            fs::remove_file(d.join(format!("a ({n}).txt"))).unwrap();
+        }
         let scratch = Scratch::new().unwrap();
         #[cfg(unix)]
         assert_eq!(
