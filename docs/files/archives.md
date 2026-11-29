@@ -185,11 +185,22 @@ through an installed 7-Zip instead, read-only, like a disk image
   Extract do: the list, the preview, **F5**, search and **Ctrl+E** all see the whole file, and a
   tar written anew (**F8**, **F6**, adding a file) keeps it whole, its size then in the header
   itself (base-256, as GNU tar writes it).
-- **A tar with a sparse file** (made with `tar -S` or `--sparse`), or whose PAX records do not
-  give a file one plain size (two sizes, one that is not a number), does not open yet: the status line says *This tar cannot be opened
-  safely*, and it is not extracted or changed (the entries before the first such one may still
-  show in the preview). Other programs read such an entry differently than a plain reading does,
-  so what is listed could differ from what comes out. Use `tar` or `bsdtar` for these for now.
+- **A sparse file in a tar** (made with `tar -S` or `--sparse`, in GNU tar's old format or in
+  the PAX formats 0.0, 0.1 and 1.0) is read as `tar -x` writes it out: its holes (runs of zeros
+  the tar does not store) as zeros, at its real size. The list, the preview, **F5**, search and
+  **Ctrl+E** all see that file. **F5** and **Ctrl+E** write it with its holes left as holes, as
+  `tar -x` does, so it takes no more room on the disk than its data; a tar written anew (**F8**,
+  **F6**, adding a file) keeps it sparse, in GNU tar's old format. Before writing it out, Coxswain
+  checks the disk has room for its data, or for its whole size on a disk that keeps no holes
+  (FAT, exFAT), and otherwise refuses with *… does not fit here: it needs … on the
+  disk, and … is free*, writing nothing, so a small tar that claims a huge file cannot fill a disk.
+- **A tar whose PAX records do not give a file one plain size** (two sizes, one that is not a
+  number), or whose sparse map does not add up (pieces that overlap, are out of order or go past
+  the file's end, data that is not what the map says, more than 262,144 pieces), does not open:
+  the status line says *This tar cannot be opened safely*, and it is not extracted or changed
+  (the entries before the first such one may still show in the preview). Other programs read
+  such an entry differently, so what is listed could differ from what comes out. Use `tar` or
+  `bsdtar` to look at one.
 - **An archive inside an archive** opens like the outer one: **Enter** on `mid.zip` inside
   `outer.zip` shows its files, and so on, eight archives deep. A zip or 7z stored in a zip or a
   plain tar as it is (not packed again, as zips of 7z files usually are) is read in place, from
@@ -492,6 +503,15 @@ back.
 
 Yes. Open one in each panel and press **F5**. The files pass through a work folder in Coxswain's
 cache (`scratch/`, removed when the copy ends) and are added to the other archive.
+
+#### Why does a file from a tar say it does not fit, when the tar is small?
+
+It is a sparse file: the tar keeps only its data, and its holes (runs of zeros) take no room
+there. The list shows its real size, the size `tar -x` writes out. **F5** and **Ctrl+E** keep the
+holes as holes, so on most disks the copy takes only as much room as its data. A disk that keeps
+no holes (FAT, exFAT) needs the whole size, written as zeros, and when it is not free the copy is
+refused with *… does not fit here*. Copy it to a disk with room, or one that keeps holes (ZFS,
+UFS, ext4, XFS, Btrfs, NTFS, APFS). See [Limits](#limits).
 
 #### Can I look inside a .deb or .rpm package without installing it?
 
