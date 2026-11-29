@@ -787,7 +787,17 @@ fn registries() -> Option<Vec<toml::Table>> {
     dirs.extend(std::env::var_os("XDG_CONFIG_HOME").map(|x| PathBuf::from(x).join("containers")));
     for dir in dirs {
         files.push(dir.join("registries.conf"));
-        let mut drop: Vec<PathBuf> = std::fs::read_dir(dir.join("registries.conf.d")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "conf")).collect();
+        let mut drop = vec![];
+        match std::fs::read_dir(dir.join("registries.conf.d")) {
+            Ok(entries) => {
+                for e in entries {
+                    drop.push(e.ok()?.path());
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return None,
+        }
+        drop.retain(|p| p.extension().is_some_and(|x| x == "conf"));
         drop.sort();
         files.extend(drop);
     }
