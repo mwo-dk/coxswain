@@ -6977,14 +6977,22 @@ mod tests {
     }
 
     /// A packed folder keeps its own time, not the time of packing, in a zip, a 7z and a tar.
-    #[cfg(unix)] // a folder's time is set through a read-only handle, which Windows refuses
     #[test]
     fn a_packed_folder_keeps_its_own_time() {
         let d = crate::fs::Scratch::named("pack-folder-time");
         std::fs::create_dir_all(d.join("src/sub")).unwrap();
         std::fs::write(d.join("src/sub/a.txt"), "a").unwrap();
         let then = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
-        File::open(d.join("src/sub")).unwrap().set_modified(then).unwrap();
+        #[cfg(windows)]
+        let h = {
+            use std::os::windows::fs::OpenOptionsExt;
+            // A folder is opened for writing only with backup semantics.
+            std::fs::OpenOptions::new().write(true).custom_flags(0x0200_0000).open(d.join("src/sub")).unwrap()
+        };
+        #[cfg(not(windows))]
+        let h = File::open(d.join("src/sub")).unwrap();
+        h.set_modified(then).unwrap();
+        drop(h);
         for name in ["pack.zip", "pack.7z", "pack.tar"] {
             let at = d.join(name);
             create(&at, &[d.join("src")]).unwrap();

@@ -114,7 +114,8 @@ is often missing or finds nothing, and files do not open; use **F3** and **F4** 
 
 Coxswain started `xdg-open` (or `open`), which found no application for that type and did not
 say so within a second, or failed later. (When the opener stops at once with an error, the
-status line says *No application opens this kind of file* instead of *Opened …*.) Set a default application for the type in your system settings, or open the file with
+status line shows its first line instead of *Opened …*: *No application opens this kind of file* when
+no application is set for that kind of file, otherwise the opener's own words.) Set a default application for the type in your system settings, or open the file with
 **F4** or a user-menu entry.
 
 #### How do I run a script from the desktop app?

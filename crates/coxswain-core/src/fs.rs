@@ -2369,15 +2369,19 @@ pub fn open_default(path: &Path) -> io::Result<()> {
     }
 }
 
-/// An opener that started and then stopped with an error (no program set for the file's type)
-/// says it in its own words, a shell script's line number among them: say it plainly. One that
-/// would not start keeps its error.
+/// An opener that started and then stopped with an error says it in its own words (a shell
+/// script's line number among them): `xdg-open` exit 3 and macOS `open`'s "No application knows
+/// how to open" mean no application is set; anything else shows its first line. One that would
+/// not start keeps its error.
 #[cfg(not(windows))]
 fn opener_said(e: io::Error) -> io::Error {
-    if e.kind() == io::ErrorKind::Other && e.raw_os_error().is_none() {
+    let Some(x) = e.get_ref().and_then(|r| r.downcast_ref::<crate::tools::Exited>()) else {
+        return e;
+    };
+    if x.code == Some(3) || x.text.contains("No application knows how to open") {
         io::Error::other(crate::t!("err.no_application"))
     } else {
-        e
+        io::Error::other(plain_words(&x.text))
     }
 }
 
@@ -3077,9 +3081,14 @@ mod tests {
 
     #[cfg(not(windows))]
     #[test]
-    fn an_opener_that_stops_with_an_error_says_no_application() {
-        let said = super::opener_said(io::Error::other("/usr/bin/xdg-open: line 1045: www-browser: command not found"));
-        assert_eq!(said.to_string(), crate::t!("err.no_application"));
+    fn an_opener_that_stops_with_an_error_says_what_it_said() {
+        let exit = |code, text: &str| io::Error::other(crate::tools::Exited { code: Some(code), text: text.into() });
+        assert_eq!(super::opener_said(exit(3, "xdg-open: no method available")).to_string(), crate::t!("err.no_application"));
+        let mac = exit(1, "No application knows how to open /a/b");
+        assert_eq!(super::opener_said(mac).to_string(), crate::t!("err.no_application"));
+        for code in [2, 4] {
+            assert_eq!(super::opener_said(exit(code, "File /a/b does not exist.\nmore")).to_string(), "File /a/b does not exist.");
+        }
         let missing = super::opener_said(io::Error::from(io::ErrorKind::NotFound));
         assert_eq!(missing.kind(), io::ErrorKind::NotFound);
     }
