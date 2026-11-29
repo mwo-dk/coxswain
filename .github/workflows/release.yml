@@ -73,6 +73,7 @@ jobs:
     outputs:
       tag: ${{ steps.v.outputs.tag }}
       sha: ${{ steps.v.outputs.sha }}
+      date: ${{ steps.v.outputs.date }}
       release: ${{ steps.v.outputs.release }}
       rehearsal: ${{ steps.v.outputs.rehearsal }}
       check: ${{ steps.v.outputs.check }}
@@ -99,7 +100,7 @@ jobs:
         run: |
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bad version '$version' in Cargo.toml"; exit 1; }
-          { echo "tag=v$version"; echo "sha=$(git rev-parse HEAD)"; echo rehearsal=false; } >> "$GITHUB_OUTPUT"
+          { echo "tag=v$version"; echo "sha=$(git rev-parse HEAD)"; echo "date=$(date -u +%F)"; echo rehearsal=false; } >> "$GITHUB_OUTPUT"
           if [ "$REPO" != mwo-dk/coxswain ] || [ "$REF" != refs/heads/master ]; then
             echo "Not this repository's master: only the tests run."; echo release=false >> "$GITHUB_OUTPUT"; exit 0
           fi
@@ -293,6 +294,7 @@ jobs:
         if: needs.version.outputs.rehearsal == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_DATE: ${{ needs.version.outputs.date }}
         run: |
           [ "$(python3 packaging/release-pr.py)" = "${TAG#v}" ] || { echo "::error::release-pr.py did not make $TAG"; exit 1; }
           echo "changes=$(git add -u && git diff --cached --binary | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
@@ -343,6 +345,7 @@ jobs:
         if: needs.version.outputs.rehearsal == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_DATE: ${{ needs.version.outputs.date }}
           CHECKED: ${{ needs.stage.outputs.changes }}
         run: |
           [ "$(python3 packaging/release-pr.py)" = "${TAG#v}" ] || { echo "::error::release-pr.py did not make $TAG"; exit 1; }
@@ -419,8 +422,6 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: gui/package-lock.json
       - run: npm ci --no-audit --no-fund
         working-directory: gui
       # The versions generate.sh expects; rust-cache keeps them between runs.
@@ -481,8 +482,6 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: gui/package-lock.json
       - run: npm ci --no-audit --no-fund
         working-directory: gui
       # The licences of everything inside, installed with the app. Only release builds bundle it,
@@ -543,6 +542,7 @@ jobs:
     runs-on: macos-latest
     outputs:
       signed: ${{ steps.have.outputs.sign }}
+      sums: ${{ steps.sign.outputs.sums }} # verify checks the signed artifacts against these
     defaults:
       run:
         shell: bash
@@ -569,6 +569,7 @@ jobs:
           name: files-desktop-macos-x64
           path: in/macos-x64
       - name: Sign and notarise
+        id: sign
         if: steps.have.outputs.sign == 'true'
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -581,9 +582,9 @@ jobs:
           set -euo pipefail
           kc="$RUNNER_TEMP/sign.keychain-db"
           kcpw=$(openssl rand -hex 16)
+          trap 'security delete-keychain "$kc" 2>/dev/null || true; rm -f "$RUNNER_TEMP/cert.p12"' EXIT
           printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
           security create-keychain -p "$kcpw" "$kc"
-          trap 'security delete-keychain "$kc" || true; rm -f "$RUNNER_TEMP/cert.p12"' EXIT
           security set-keychain-settings -lut 3600 "$kc"
           security unlock-keychain -p "$kcpw" "$kc"
           security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
@@ -591,12 +592,14 @@ jobs:
           # shellcheck disable=SC2046 # the keychains already in the search list, one word each
           security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
           id="Developer ID Application"
+          security find-identity -v -p codesigning "$kc" | grep -q "$id" ||
+            { echo "::error title=macOS signing::APPLE_CERTIFICATE holds no $id identity"; exit 1; }
           for mac in macos-arm64 macos-x64; do
             dmgs=("in/$mac"/*.dmg)
             [ ${#dmgs[@]} = 1 ] && [ -f "${dmgs[0]}" ] || { echo "::error::expected one .dmg from the desktop job ($mac): ${dmgs[*]}"; exit 1; }
             dmg=$(basename "${dmgs[0]}")
             name=${dmg%.dmg}
-            w="work/$mac" o="out/$mac"
+            w="work/$mac" o="out/desktop-$mac"
             mkdir -p "$w/app" "$w/stage" "$o"
             tar xzf "in/$mac/$name.app.tar.gz" -C "$w/app"
             codesign --force --deep --options runtime --timestamp --keychain "$kc" --sign "$id" "$w/app/Coxswain.app"
@@ -615,22 +618,25 @@ jobs:
               [ "$(jq -r .status "$w/notary.json")" = Accepted ] || { echo "::error title=macOS signing::notarisation of $dmg was not accepted (above)"; exit 1; }
               xcrun stapler staple "$o/$dmg"
               xcrun stapler staple "$w/app/Coxswain.app"
+              spctl -a -t exec -vv "$w/app/Coxswain.app"
+              spctl -a -t open --context context:primary-signature -vv "$o/$dmg"
             fi
             tar czf "$o/$name.app.tar.gz" -C "$w/app" Coxswain.app
           done
           ls -lR out
+          { echo "sums<<SIGNED_EOF"; (cd out && shasum -a 256 desktop-macos-*/*); echo SIGNED_EOF; } >> "$GITHUB_OUTPUT"
       - if: steps.have.outputs.sign == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-macos-arm64
-          path: out/macos-arm64/*
+          path: out/desktop-macos-arm64/*
           if-no-files-found: error
           retention-days: 3
       - if: steps.have.outputs.sign == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-macos-x64
-          path: out/macos-x64/*
+          path: out/desktop-macos-x64/*
           if-no-files-found: error
           retention-days: 3
 
@@ -720,8 +726,6 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: gui/package-lock.json
       - name: Frontend
         working-directory: gui
         run: |
@@ -803,8 +807,6 @@ jobs:
         if: matrix.sys == 'netbsd' || matrix.sys == 'openbsd'
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: gui/package-lock.json
       - name: Frontend
         if: matrix.sys == 'netbsd' || matrix.sys == 'openbsd'
         working-directory: gui
@@ -946,6 +948,7 @@ jobs:
       - name: Upload to the draft
         env:
           SIGNED: ${{ needs.macos-sign.outputs.signed }}
+          SIGNED_SUMS: ${{ needs.macos-sign.outputs.sums }}
         run: |
           shopt -s nullglob
           bad=0
@@ -956,7 +959,12 @@ jobs:
             echo "::error title=$TAG is not complete::$1 holds: $(xargs <<<"$have"); the job $2 makes: $(xargs <<<"$want")"; bad=1
           }
           for d in built/*/; do d=${d%/}; n=${d#built/}; same "$d" "${n#files-}"; done
-          [ "$SIGNED" != true ] || for mac in macos-arm64 macos-x64; do same "signed/desktop-$mac" "desktop-$mac"; done
+          if [ "$SIGNED" = true ]; then
+            for mac in macos-arm64 macos-x64; do same "signed/desktop-$mac" "desktop-$mac"; done
+            # The bytes macos-sign made: an artifact replaced later by another job fails here.
+            [ "$(grep -c . <<<"$SIGNED_SUMS")" = 4 ] && (cd signed && sha256sum -c - <<<"$SIGNED_SUMS") ||
+              { echo "::error title=$TAG is not complete::the signed macOS files are not the ones macos-sign made"; bad=1; }
+          fi
           [ "$bad" = 0 ] || exit 1
           mkdir up
           cp built/*/* up/
@@ -1016,6 +1024,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       sums: ${{ steps.pack.outputs.sums }}
+      rust: ${{ steps.pack.outputs.rust }} # crates and rehearse pack with the same Rust
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1026,6 +1035,7 @@ jobs:
           toolchain: stable
       - id: pack
         run: |
+          echo "rust=$(rustc -V | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
           cargo package --locked -p coxswain-core -p coxswain
           (cd target/package && sha256sum ./*.crate) | tee "$RUNNER_TEMP/crates.sha256"
           { echo "sums<<CRATES_EOF"; cat "$RUNNER_TEMP/crates.sha256"; echo CRATES_EOF; } >> "$GITHUB_OUTPUT"
@@ -1073,7 +1083,7 @@ jobs:
           ref: ${{ needs.draft.outputs.sha }}
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
-          toolchain: stable
+          toolchain: ${{ needs.crates-pack.outputs.rust }}
       - name: crates.io
         env:
           SUMS: ${{ needs.crates-pack.outputs.sums }}
@@ -1081,11 +1091,19 @@ jobs:
           [ -n "$SUMS" ] || { echo "::error::crates-pack gave no hashes"; exit 1; }
           cargo package --no-verify --locked -p coxswain-core -p coxswain
           (cd target/package && sha256sum -c - <<<"$SUMS")
-      - name: Homebrew
+      # The token only to read the draft's SHA256SUMS; `brew audit` runs without it.
+      - name: Homebrew formula and cask
+        id: tap
         if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.draft.outputs.tag }}
+        run: |
+          mkdir "$RUNNER_TEMP/tap"
+          packaging/retry.sh packaging/taps/generate.sh "$TAG" "$RUNNER_TEMP/tap"
+      - name: Homebrew audit
+        if: ${{ !cancelled() && steps.tap.outcome == 'success' }}
+        env:
           HOMEBREW_NO_AUTO_UPDATE: 1
           HOMEBREW_NO_ANALYTICS: 1
         run: |
@@ -1093,8 +1111,7 @@ jobs:
           brew tap-new --no-git rehearsal/check
           # Homebrew 6 loads no formula from a tap it was not told to trust; older ones lack the command.
           if brew commands --quiet | grep -qx trust; then brew trust --tap rehearsal/check; fi
-          dir="$(brew --repository rehearsal/check)"
-          packaging/retry.sh packaging/taps/generate.sh "$TAG" "$dir"
+          cp -R "$RUNNER_TEMP/tap/." "$(brew --repository rehearsal/check)/"
           brew audit --formula rehearsal/check/coxswain
           brew audit --cask rehearsal/check/coxswain-gui
 
@@ -1273,7 +1290,7 @@ jobs:
           ref: ${{ needs.draft.outputs.sha }}
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
-          toolchain: stable
+          toolchain: ${{ needs.crates-pack.outputs.rust }}
       - name: Publish
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
