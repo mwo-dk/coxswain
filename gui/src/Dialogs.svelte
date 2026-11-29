@@ -1656,8 +1656,9 @@
   .hits .x {
     color: var(--hidden-fg);
   }
-  /* A hit or a source on a disk that is not plugged in: "on BACKUP1 — not plugged in". */
-  .away {
+  /* A hit or a source on a disk that is not plugged in: "on BACKUP1 — not plugged in". A span:
+     the line under the hits that names the disks is an li of class away, sized as the hits. */
+  span.away {
     flex: none;
     padding: 0 0.4em;
     border-radius: 0.3em;
