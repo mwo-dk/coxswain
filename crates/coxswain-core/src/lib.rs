@@ -138,6 +138,49 @@ pub fn test_limit(normal: std::time::Duration) -> std::time::Duration {
     }
 }
 
+/// A private copy of the running test program, for a test that runs it again as a child. A
+/// rebuild in the same target folder replaces the original while tests run (the path then names
+/// a deleted file); the copy stays. It lies in a folder made beside it for it alone (`create_dir` never
+/// takes one that is there, a planted link included), a hard link when the file system allows,
+/// else a copy; folder and file are removed on drop.
+#[doc(hidden)]
+pub struct TestProgram(std::path::PathBuf, std::path::PathBuf);
+
+impl TestProgram {
+    pub fn new() -> Self {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let exe = std::env::current_exe().unwrap();
+        let dir = loop {
+            let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            // Beside the original: the same volume (a hard link works), and the file keeps its
+            // name, which names the test home (`dirs`) the child shares with its parent.
+            let dir = exe.parent().unwrap().join(format!("testprog-{}-{n}", std::process::id()));
+            match std::fs::create_dir(&dir) {
+                Ok(()) => break dir,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("{}: {e}", dir.display()),
+            }
+        };
+        #[cfg(unix)]
+        std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+        let to = dir.join(exe.file_name().unwrap());
+        if std::fs::hard_link(&exe, &to).is_err() {
+            std::fs::copy(&exe, &to).unwrap();
+        }
+        Self(dir, to)
+    }
+
+    pub fn path(&self) -> &std::path::Path {
+        &self.1
+    }
+}
+
+impl Drop for TestProgram {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// Whether the tests run on a slow machine: `COXSWAIN_SLOW_CI=1`, or a BSD or illumos.
 pub(crate) fn slow_test_machine() -> bool {
     cfg!(any(

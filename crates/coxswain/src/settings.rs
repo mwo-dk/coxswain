@@ -2620,7 +2620,8 @@ mod tests {
     #[test]
     fn every_explanation_shows_whole_at_80_by_24() {
         if std::env::var_os("COXSWAIN_EXPLAIN_TEST").is_none() {
-            let out = std::process::Command::new(std::env::current_exe().unwrap())
+            let program = coxswain_core::TestProgram::new();
+            let out = std::process::Command::new(program.path())
                 .args(["settings::tests::every_explanation_shows_whole_at_80_by_24", "--exact", "--test-threads=1"])
                 .env("COXSWAIN_EXPLAIN_TEST", "1")
                 .output()
