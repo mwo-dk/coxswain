@@ -8,6 +8,14 @@ F-key bar says *Move*; the terminal app's keeps Norton Commander's *RenMov*.
 
 ![The dialog Move or rename "report.pdf": To: edited to report-final.pdf, the buttons Move and Cancel, and the line Enter Move · Esc Cancel](../screenshots/files-move.png)
 
+## Contents
+
+- [How to use it](#how-to-use-it)
+- [What you see](#what-you-see)
+- [Settings and config.toml](#settings-and-configtoml)
+- [In the terminal app](#in-the-terminal-app)
+- [Questions](#questions)
+
 ## How to use it
 
 **To move:**
