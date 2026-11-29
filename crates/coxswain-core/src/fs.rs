@@ -1987,6 +1987,30 @@ pub fn free_name(dir: &Path, name: &str) -> PathBuf {
         .expect("some name is free")
 }
 
+/// A free `stem (n).ext` for `name` in `dir`, `n` from `*next` on (2 at first), `*next` then
+/// past the one taken: a pass that frees one name many times (an archive's case variants of one
+/// name) does not try (2), (3) … again each time.
+pub(crate) fn free_name_from(dir: &Path, name: &str, next: &mut usize) -> PathBuf {
+    let (k, p) = name_candidates(name)
+        .enumerate()
+        .skip((*next).max(2) - 1)
+        .map(|(k, n)| (k, dir.join(n)))
+        .find(|(_, p)| {
+            #[cfg(test)]
+            PROBED.with(|n| n.set(n.get() + 1));
+            fs::symlink_metadata(p).is_err()
+        })
+        .expect("some name is free");
+    *next = k + 2;
+    p
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The names `free_name_from` tried on this thread.
+    pub(crate) static PROBED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// `name`, then `stem (2).ext`, `stem (3).ext`, ...
 pub(crate) fn name_candidates(name: &str) -> impl Iterator<Item = String> + '_ {
     let (stem, ext) = match name.rfind('.') {

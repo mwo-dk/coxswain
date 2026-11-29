@@ -235,8 +235,10 @@ folder) is refused with *This zip gives a name twice*; a folder given twice (as 
 files) loses nothing, so such a zip is changed as any other. Names that differ only in case (`xt_CONNMARK.h` and
 `xt_connmark.h`) on macOS and Windows, whose disks ignore case: with **Ctrl+E** and with **F5**
 out of any archive, both come out, the later as `xt_connmark (2).h` (a program staying one), as a
-copy keeps both files, and **Ctrl+Z** takes back both. On Linux and the BSDs they come out under
-their own names.
+copy keeps both files, and **Ctrl+Z** takes back both. That holds for names the disk takes for
+one by its own rule too (Windows takes `ı` for `i`), and for a file of a tar named as one of
+its folders (`x` beside `x/y.txt`), which **Ctrl+E** brings out as `x (2)`. Thousands of such
+names of one file (an archive made to slow the copy down) do not slow it down. On Linux and the BSDs they come out under their own names.
 
 #### Can I stop packing or extracting?
 

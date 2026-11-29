@@ -1415,9 +1415,10 @@ fn unpack_tar(mut tar: tar::Archive<Box<dyn Read>>, to: &Path) -> io::Result<()>
     // Long paths on Windows: `\\?\` in front, as the crate does.
     let to = &to.canonicalize().unwrap_or_else(|_| to.to_path_buf());
     let mut dirs = vec![];
-    // The files written, by the path asked for and the one taken, and those paths folded.
+    // The files written, by the path asked for and the one taken.
     let mut written = std::collections::HashMap::<PathBuf, PathBuf>::new();
-    let mut folded = std::collections::HashSet::<String>::new();
+    // The next `name (n)` to try, by the name folded (`free_name_from`).
+    let mut next = std::collections::HashMap::<String, usize>::new();
     for e in tar.entries()? {
         let mut e = e?;
         let t = e.header().entry_type();
@@ -1434,9 +1435,12 @@ fn unpack_tar(mut tar: tar::Archive<Box<dyn Read>>, to: &Path) -> io::Result<()>
             let asked = e.path().ok().filter(|p| p.components().all(|c| matches!(c, Normal(_) | CurDir))).map(|p| p.components().filter(|c| matches!(c, Normal(_))).fold(to.clone(), |at, c| at.join(c)));
             let took = asked.as_ref().map(|asked| match written.get(asked) {
                 Some(took) => took.clone(),
-                // Only its case differs from a file written here, and the disk sees one file.
-                None if !t.is_hard_link() && folded.contains(&fold(asked)) && std::fs::symlink_metadata(asked).is_ok() => {
-                    crate::fs::free_name(asked.parent().unwrap_or(to), &asked.file_name().unwrap_or_default().to_string_lossy())
+                // `to` was made empty, so what is there and not written here under this name is
+                // one the disk takes for it, by its own rule of case and Unicode form (NTFS's is
+                // not `fold`), or a folder made for a file inside it.
+                None if !t.is_hard_link() && std::fs::symlink_metadata(asked).is_ok() => {
+                    let at = next.entry(fold(asked)).or_insert(2);
+                    crate::fs::free_name_from(asked.parent().unwrap_or(to), &asked.file_name().unwrap_or_default().to_string_lossy(), at)
                 }
                 None => asked.clone(),
             });
@@ -1456,8 +1460,6 @@ fn unpack_tar(mut tar: tar::Archive<Box<dyn Read>>, to: &Path) -> io::Result<()>
                 return Err(err);
             }
             if let (Some(asked), Some(took)) = (asked, took) {
-                folded.insert(fold(&asked));
-                folded.insert(fold(&took));
                 written.insert(asked, took);
             }
         }
@@ -3530,6 +3532,8 @@ fn copy_entries(
     // as a file system that ignores case (and Unicode form) sees them.
     let written = std::cell::RefCell::new(std::collections::HashMap::<PathBuf, PathBuf>::new());
     let folded = std::cell::RefCell::new(std::collections::HashSet::<String>::new());
+    // The next `name (n)` to try, by the name folded (`free_name_from`).
+    let next = std::cell::RefCell::new(std::collections::HashMap::<String, usize>::new());
     // `secs`: the entry's modified time, which the file out of the archive keeps (0: none).
     // Written under a passing name (noted, so a kill leaves nothing that looks whole) and given
     // its own only when whole.
@@ -3554,7 +3558,7 @@ fn copy_entries(
             // that ignores those: both kept, the later as `name (2).ext`, as a copy keeps both.
             None if folded.borrow().contains(&fold(path)) => {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
-                free = crate::fs::free_name(path.parent().unwrap_or(Path::new("")), &name);
+                free = crate::fs::free_name_from(path.parent().unwrap_or(Path::new("")), &name, next.borrow_mut().entry(fold(path)).or_insert(2));
                 &free
             }
             None => return Err(crate::fs::exists(path)),
@@ -5048,6 +5052,63 @@ pub fn copy_out_files(archive: &Path, names: &[String], dest: &Path, password: O
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What is at a name Extract writes and was not written there by it is a clash, whatever the
+    /// disk's rule of case (NTFS takes `ı` for `i`, `fold` does not), or a folder made for a file
+    /// inside it: both kept, the later as `name (2)` (#1132). Case variants of one name, out by
+    /// Extract or F5, each find a free name in about one try, not from (2) each time (#1133).
+    #[test]
+    fn what_the_disk_takes_for_one_name_comes_out_twice() {
+        let d = std::env::temp_dir().join(format!("coxswain-disk-rule-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let tar = |p: &Path, entries: &[(String, String)]| {
+            let mut t = tar::Builder::new(File::create(p).unwrap());
+            for (name, text) in entries {
+                let mut h = tar::Header::new_gnu();
+                h.set_size(text.len() as u64);
+                h.set_mode(0o644);
+                t.append_data(&mut h, name, text.as_bytes()).unwrap();
+            }
+            t.into_inner().unwrap();
+        };
+        fn texts(dir: &Path, out: &mut Vec<String>) {
+            for e in std::fs::read_dir(dir).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() { texts(&p, out) } else { out.push(std::fs::read_to_string(&p).unwrap()) }
+            }
+        }
+        let pairs = |v: &[(&str, &str)]| v.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
+        let rule = d.join("rule.tar");
+        tar(&rule, &pairs(&[("i.txt", "dotted"), ("ı.txt", "dotless"), ("x/y.txt", "in"), ("x", "file")]));
+        let to = extract(&rule, &d).unwrap();
+        let mut got = vec![];
+        texts(&to, &mut got);
+        got.sort();
+        assert_eq!(got, ["dotless", "dotted", "file", "in"]);
+        assert_eq!(std::fs::read_to_string(to.join("x (2)")).unwrap(), "file");
+        // 256 case variants of one name.
+        let names: Vec<String> = (0..256u32)
+            .map(|m| "abcdefgh".chars().enumerate().map(|(i, c)| if m >> i & 1 == 1 { c.to_ascii_uppercase() } else { c }).collect::<String>() + ".txt")
+            .collect();
+        let many = d.join("many.tar");
+        tar(&many, &names.iter().map(|n| (format!("v/{n}"), n.clone())).collect::<Vec<_>>());
+        let out = d.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        for f5 in [false, true] {
+            crate::fs::PROBED.with(|n| n.set(0));
+            let to = if f5 { copy_out(&many, "v", &out, None, false).unwrap() } else { extract(&many, &d).unwrap().join("v") };
+            let probed = crate::fs::PROBED.with(|n| n.get());
+            let mut got = vec![];
+            texts(&to, &mut got);
+            got.sort();
+            let mut want = names.clone();
+            want.sort();
+            assert_eq!(got, want, "F5 {f5}: every one out");
+            assert!(probed <= 2 * names.len(), "F5 {f5}: {probed} names tried for {} files", names.len());
+        }
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 
     /// A name given twice comes out once, the later entry's; names that differ only in case
     /// both come out, the later as `name (2)` where the file system ignores case (#966).
