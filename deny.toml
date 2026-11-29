@@ -2,7 +2,6 @@
 [advisories]
 ignore = [
   "RUSTSEC-2024-0436", # paste: unmaintained; proc macro inside gemm, pulled by candle
-  "RUSTSEC-2024-0370", # proc-macro-error: unmaintained; proc macro inside glib 0.18, pulled by tauri
   "RUSTSEC-2026-0192", # ttf-parser: unmaintained; font parsing inside lopdf, pulled by pdf-extract
   "RUSTSEC-2025-0141", # bincode 1: unmaintained; syntect reads its own built-in grammars with it (data in the binary, never a file's), pulled by syntect and two-face
   "RUSTSEC-2026-0543", # chrono: unmaintained, all versions; only parquet (coxswain-core) pulls it now, our own code uses jiff; drop this once parquet does without chrono
@@ -22,6 +21,3 @@ wildcards = "deny"
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-# FreeBSD's desktop app, until the fix is released (Cargo.toml, [patch.crates-io]): tao's own
-# repository.
-allow-git = ["https://github.com/tauri-apps/tao"]
