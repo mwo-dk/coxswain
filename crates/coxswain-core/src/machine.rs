@@ -521,12 +521,64 @@ pub(crate) fn mountinfo(text: &str) -> impl Iterator<Item = Mount> + '_ {
     })
 }
 
+thread_local! {
+    /// The mount points of the operation under way (`mounts_once`): `Some(None)` until read.
+    static ONCE: std::cell::RefCell<Option<Option<Vec<PathBuf>>>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's mount table, in place of the machine's, and how often it was read.
+    pub(crate) static TABLE: std::cell::RefCell<Option<Vec<PathBuf>>> = const { std::cell::RefCell::new(None) };
+    pub(crate) static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// `f`, with the mount table read at most once in it however many items it puts in the bin
+/// (each put of one looked at it three times, #1161). A mount made or gone meanwhile is seen by
+/// the next operation; the put's own checks of each device still say no to a stale one.
+pub(crate) fn mounts_once<R>(f: impl FnOnce() -> R) -> R {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            ONCE.set(None);
+        }
+    }
+    if ONCE.with_borrow(Option::is_some) {
+        return f();
+    }
+    ONCE.set(Some(None));
+    let _reset = Reset;
+    f()
+}
+
 /// Every mount point, the kernel's own file systems too, as the freedesktop.org bins are
-/// looked for (the trash crate's `trash_folders`): Linux's mountinfo, the BSDs' getfsstat(2)
-/// into a buffer of our own (getmntinfo's is shared with the trash crate's listing), without
-/// asking any file system (a dead network share would hang). None elsewhere.
+/// looked for (the trash crate's `trash_folders`), read once in `mounts_once`.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 pub(crate) fn mount_points() -> Vec<PathBuf> {
+    if let Some(Some(m)) = ONCE.with_borrow(Clone::clone) {
+        return m;
+    }
+    let m = read_mount_points();
+    ONCE.with_borrow_mut(|o| {
+        if let Some(slot @ None) = o {
+            *slot = Some(m.clone());
+        }
+    });
+    m
+}
+
+/// The mount table as it is: Linux's mountinfo, the BSDs' getfsstat(2) into a buffer of our own
+/// (getmntinfo's is shared with the trash crate's listing), without asking any file system (a
+/// dead network share would hang). None elsewhere.
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+fn read_mount_points() -> Vec<PathBuf> {
+    #[cfg(test)]
+    {
+        READS.set(READS.get() + 1);
+        if let Some(t) = TABLE.with_borrow(Clone::clone) {
+            return t;
+        }
+    }
     #[cfg(target_os = "linux")]
     return mountinfo(&std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default())
         .map(|m| m.point)

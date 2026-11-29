@@ -355,6 +355,8 @@ pub(crate) mod fd {
         /// A test's disk that says "other disks" to a link or rename in a held folder on its own
         /// device (overlayfs, a bind mount, project quotas).
         pub(crate) static EXDEV: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        /// A test's count of the looks at an item (`item`, `id`): Empty's work, counted.
+        pub(crate) static LOOKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     }
 
     pub(crate) fn midway() {
@@ -441,6 +443,8 @@ pub(crate) mod fd {
 
     /// What tells one file from another that took its name since.
     pub(crate) fn id(path: &Path) -> Option<Id> {
+        #[cfg(test)]
+        LOOKS.set(LOOKS.get() + 1);
         fs::symlink_metadata(path).ok().map(|m| id_of(&m))
     }
 
@@ -654,6 +658,8 @@ pub(crate) mod fd {
 
     /// The item `name` of bin `b`: its info file, read, and its item in `files/`.
     fn item(b: &Bin, name: &std::ffi::OsStr) -> Option<Item> {
+        #[cfg(test)]
+        LOOKS.set(LOOKS.get() + 1);
         // `.`, `..` or nothing would name `files` or the bin itself.
         if ["", ".", ".."].iter().any(|n| name == *n) {
             return None;
@@ -981,9 +987,9 @@ pub(crate) mod fd {
         /// project quotas; #1104): made anew there, never through a link, whole and synced
         /// before the item leaves the bin; one that fails leaves nothing made. `was` and the
         /// answer as in `move_to`. The bin's `files` no one else may enter, so its side is read
-        /// by path.
-        // shortcut: the item is looked at before and after the copy, not read by one handle; a
-        // file another program puts under its name in that instant is copied instead and both
+        /// by path; a file item is copied from a handle that is still the one looked at.
+        // shortcut: a folder item is looked at before and after the copy, not read by one handle;
+        // one another program puts under its name in that instant is copied instead and both
         // stay (the #726 instant).
         #[cfg(unix)]
         fn copy(&self, from: &Path, was: Option<Id>) -> io::Result<bool> {
@@ -994,7 +1000,7 @@ pub(crate) mod fd {
             }
             // SAFETY: `n` is the held name's C string, alive with `self`.
             let n = unsafe { std::ffi::CStr::from_ptr(n) };
-            copy_at(from, d, n)?;
+            copy_at(from, d, n, inode(was))?;
             // The new name itself written through to the disk (a folder read-only to us cannot
             // be opened for that: its copy is synced all the same).
             // SAFETY: a held folder and a valid C string.
@@ -1038,9 +1044,10 @@ pub(crate) mod fd {
 
     /// `from` (in the user's own bin) copied as the new name `n` in the folder `d`: a file by
     /// its bytes, a link as a link, a folder with all in it, each with its mode and date and
-    /// synced; a folder is the user's alone until whole. Fails leaving nothing made.
+    /// synced; a folder is the user's alone until whole. Fails leaving nothing made. `was`: the
+    /// file's device and inode when looked at, which the handle read from must have.
     #[cfg(unix)]
-    fn copy_at(from: &Path, d: libc::c_int, n: &std::ffi::CStr) -> io::Result<()> {
+    fn copy_at(from: &Path, d: libc::c_int, n: &std::ffi::CStr, was: Option<(u64, u64)>) -> io::Result<()> {
         use std::os::unix::ffi::OsStrExt;
         use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
         let ok = |r: libc::c_int| if r == 0 { Ok(()) } else { Err(io::Error::last_os_error()) };
@@ -1077,8 +1084,13 @@ pub(crate) mod fd {
         } else if t.is_file() {
             // Never waiting on a pipe swapped in since the look: the handle must be a plain file.
             let mut src = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(from)?;
-            if !src.metadata()?.is_file() {
+            let held = src.metadata()?;
+            if !held.is_file() {
                 return Err(io::ErrorKind::Unsupported.into());
+            }
+            // The file looked at, not one put under its name since.
+            if was.is_some_and(|w| w != (held.dev(), held.ino())) {
+                return Err(io::Error::new(io::ErrorKind::NotFound, crate::t!("err.not_in_trash")));
             }
             let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC;
             // SAFETY: a held folder and a valid C string.
@@ -1105,7 +1117,7 @@ pub(crate) mod fd {
                     for e in entries {
                         let e = e?;
                         let name = std::ffi::CString::new(e.file_name().as_bytes()).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-                        copy_at(&e.path(), at, &name)?;
+                        copy_at(&e.path(), at, &name, None)?;
                         made.push((e.path(), name));
                     }
                     kept(&dst)
@@ -1257,8 +1269,10 @@ pub(crate) mod fd {
     /// is that program's to remove. `was`: `from`'s id when it was looked at; a file linked that
     /// is not that one is another program's, put under the name since: it stays in the bin,
     /// and `err.not_in_trash`.
-    // ponytail: that move checks, then moves: a file made in that instant at `to` is replaced.
-    // Windows restores through the shell, with the same check first.
+    // shortcut: across disks each file's copy goes in by `fs::put` (a hard link, which never
+    // replaces) and each folder is made anew; where the disk makes no hard link, and when the
+    // fall-back rename stays on one disk, F6's move looks, then renames, and a file made in that
+    // instant at `to` is replaced. Windows restores through the shell, with the same check first.
     pub fn move_new(from: &Path, to: &Path, was: Option<Id>) -> io::Result<bool> {
         move_to(from, &Place::new(to), was)
     }
@@ -2049,7 +2063,8 @@ mod tests {
     }
 
     /// Empty looks at each item alone, not by listing the whole bin again for each: 8 times
-    /// the items cost about 8 times the work, not 64 (3400 items took minutes on a phone).
+    /// the items cost 8 times the looks, not 64 (3400 items took minutes on a phone). Counted,
+    /// not timed: a clock failed it once on a busy macOS runner (#1161).
     #[test]
     fn bin_empty_is_linear() {
         let d = crate::fs::Scratch::named("bin-empty-linear");
@@ -2058,9 +2073,12 @@ mod tests {
             let items: Vec<(&str, &str, &str)> =
                 names.iter().map(|n| (n.as_str(), "/x/f", "2026-10-01T12:00:00")).collect();
             let b = bin(&d, &items);
+            LOOKS.set(0);
             assert_eq!(empty_in(std::slice::from_ref(&b)).done, n);
+            LOOKS.get()
         };
-        crate::assert_costs_at_most(20, || empty(150), || empty(1200));
+        let (few, many) = (empty(150), empty(1200));
+        assert!(few >= 150 && many <= 8 * few, "{many} looks for 1200 items against {few} for 150");
     }
 
     /// Between its look at an item and its removal, a delete for good or an Empty holds the

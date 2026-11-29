@@ -707,7 +707,7 @@ mod imp {
         if cfg!(windows) {
             return apply_to(plan, stop, progress, |_| Err(std::io::Error::other(t!("undo.no_trash"))));
         }
-        apply_to(plan, stop, progress, |p| if crate::fs::trash_takes(&[p.to_path_buf()]) && crate::fs::trash_renames(p) { crate::fs::trash_named(p, None) } else { Err(std::io::Error::other(t!("undo.no_trash"))) })
+        crate::machine::mounts_once(|| apply_to(plan, stop, progress, |p| if crate::fs::trash_takes(&[p.to_path_buf()]) && crate::fs::trash_renames(p) { crate::fs::trash_named(p, None) } else { Err(std::io::Error::other(t!("undo.no_trash"))) }))
     }
 
     /// What is copied over, reached as planned.
