@@ -1407,6 +1407,7 @@ fn a_component_keeps_its_own_fields_not_those_of_the_components_inside() {
 /// A BOM and a provenance statement inside a zip are read as the zip unpacks them: the same as
 /// outside, and not a byte of a copy on the disk.
 #[test]
+#[cfg(feature = "provenance")]
 fn a_bom_and_provenance_inside_an_archive_are_read_with_no_copy() {
     let d = crate::fs::Scratch::named("bom-inside");
     let (bom_file, statement) = (d.join("keycloak.cdx.json"), d.join("statement-v1.json"));

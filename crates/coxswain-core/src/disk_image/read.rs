@@ -911,7 +911,7 @@ pub fn read_only() -> io::Error {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::disk_image::{named, sure};
+    use crate::disk_image::named;
 
     #[test]
     fn folders_come_out_at_once_only_with_a_7zip_known_to_make_no_links() {

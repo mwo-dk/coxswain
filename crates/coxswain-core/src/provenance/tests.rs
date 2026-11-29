@@ -1012,6 +1012,7 @@ mod facts {
     }
 
     #[test]
+    #[cfg(feature = "bom")]
     fn a_cyclonedx_predicate_as_a_file() {
         let a = open("made/sbom.provenance.json");
         let f = view::bom_file(&a.entries[0], "sbom provenance/../x").unwrap();

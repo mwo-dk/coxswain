@@ -2,10 +2,14 @@
 //! old pictures as PNG, a comic's pages, a tracker module's samples, and facts for the preview
 //! pane (photo EXIF, audio tags, what an executable was built for, what an old file holds).
 
-use coxswain_core::{t, tn};
+use coxswain_core::t;
+#[cfg(feature = "media")]
+use coxswain_core::tn;
 use serde::Serialize;
 use std::fs::File;
-use std::io::{BufReader, Read};
+#[cfg(feature = "media")]
+use std::io::BufReader;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 type Res<T> = Result<T, String>;
@@ -268,6 +272,7 @@ fn certs(path: &Path) -> Res<Vec<Cert>> {
 
 /// The whole file, when it is no larger than the preview reads whole (`viewers::MAX_WHOLE`):
 /// a file merely named `.pem` or `.plist` may be a disk image of gigabytes.
+#[cfg(feature = "data")]
 fn whole(path: &Path) -> Res<Vec<u8>> {
     let max = coxswain_core::viewers::MAX_WHOLE;
     let f = File::open(path).map_err(|e| e.to_string())?;

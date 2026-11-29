@@ -272,7 +272,9 @@ jobs:
           cache-dependency-path: gui/package-lock.json
       - name: Every module left out
         run: |
-          (cd gui && npm ci --no-audit --no-fund)
+          (cd gui && npm ci --no-audit --no-fund && npx vite build)
+          # With every module the views are chunks of their own, so the check below can see them gone.
+          for c in BomView ProvenanceView ChessView GoView NetronView; do compgen -G "gui/dist/assets/${c}-*.js"; done
           out=$(sed -n 's/^modules = \[\(.*\)\]$/\1/p' crates/coxswain-core/Cargo.toml | tr -d '" ')
           (cd gui && COXSWAIN_MODULES_OUT="$out" npx vite build)
           # The libraries' own chunks and the modules' views (named after them) are not in it.

@@ -2024,7 +2024,7 @@ impl App {
                     }
                     // A statement whose provenance does not open may still carry a CycloneDX BOM.
                     #[cfg_attr(not(feature = "provenance"), allow(unused_mut))]
-                    #[cfg_attr(not(feature = "bom"), allow(unused_variables))]
+                    #[cfg_attr(not(feature = "bom"), allow(unused_variables, unused_assignments))]
                     let mut bom = kind == "bom";
                     #[cfg(feature = "provenance")]
                     if kind == "provenance" {

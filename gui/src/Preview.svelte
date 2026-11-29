@@ -296,10 +296,10 @@
         }
         truncated = trunc;
         binary = bin;
-        if (!bin && (k === "data" || k === "text" || k === "jsonl") && /\.(json|jsonl|ndjson)$/i.test(cur.name) && looksLikeProvenance(s)) {
+        if (!bin && !moduleOff("provenance") && (k === "data" || k === "text" || k === "jsonl") && /\.(json|jsonl|ndjson)$/i.test(cur.name) && looksLikeProvenance(s)) {
           sniffed = { path: cur.path, kind: "provenance" };
           if (!src) return;
-        } else if (!bin && (k === "data" || k === "text") && /\.(json|xml)$/i.test(cur.name) && looksLikeBom(s)) {
+        } else if (!bin && !moduleOff("bom") && (k === "data" || k === "text") && /\.(json|xml)$/i.test(cur.name) && looksLikeBom(s)) {
           // A statement with a CycloneDX predicate is provenance first.
           sniffed = { path: cur.path, kind: "bom" };
           if (!src) return;
