@@ -2013,8 +2013,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                                         gone.iter().any(|g| g == item_path).then(|| t!("settings.search_root_gone", "size" => size))
                                     }
                                 });
-                                if let Some(said) = said {
-                                    lines.push(Line::from(Span::styled(fit(&format!("       {said}"), w), base.add_modifier(Modifier::DIM))));
+                                // Wrapped, so its end (that the files are left out) is not cut off.
+                                for part in said.iter().flat_map(|said| crate::ui::wrap(said, w.saturating_sub(8).max(20))) {
+                                    lines.push(Line::from(Span::styled(fit(&format!("       {part}"), w), base.add_modifier(Modifier::DIM))));
                                 }
                             }
                             let prompt = format!("     + {}: ", t!("settings.search_add"));

@@ -75,7 +75,8 @@ BACKUP1. Their hits are shown · Enter: hide them* (see [Hiding the hits](#hidin
 
 **In Settings**, under *Folders read* (here with a small disk): *412 MB in the index* while the disk is there, and *412 MB
 in the index, kept while its disk is not plugged in: 1,204 files can still be found. Remove
-forgets it.* while it is away.
+forgets it.* while it is away. A folder deleted or renamed on a disk that is here says *412 MB in
+the index, kept while the folder is not there; its files are left out of Find. Remove forgets it.*
 
 ## Opening a file of a disk that is away
 
@@ -190,7 +191,7 @@ does not arise there.
 A folder is away when its disk is not mounted. When the disk is there (your home's own
 disk, `C:\` on Windows) and the folder is not, it was deleted or renamed: Find and Ask leave its
 files out, with no mark, and its text stays until you **Remove** it under *Folders read*, where
-the line under it says *{size} in the index, kept while the folder is not there; its files are
+the line under it says *412 MB in the index, kept while the folder is not there; its files are
 left out of Find. Remove forgets it.* It
 stays that way if the disk is unplugged later, until the folder is back. Two kinds of folder
 cannot be told from an unplugged disk, so their files are found marked as away: a folder

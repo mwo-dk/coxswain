@@ -5923,6 +5923,20 @@ mod tests {
             assert_eq!(found("orbit"), 1, "the rest is walked as before");
             assert!(store.mounts().contains(&key(&mnt).unwrap()), "still known as a mount");
         }
+        // A helper's start knows nothing away: the mark is set before the walk (stopped here
+        // at once), and taken off before it once the disk is mounted there again (#1141).
+        let marked = || store.search("ferry", None, 10).hits.first().is_some_and(|h| h.away.is_some());
+        store.offline.lock().unwrap().clear();
+        go.store(true, Ordering::Relaxed);
+        scan(&store, &cfg, &go).unwrap();
+        assert!(marked(), "marked before the walk");
+        MOUNTED.lock().unwrap().push(mnt.clone());
+        scan(&store, &cfg, &go).unwrap();
+        assert!(!marked(), "unmarked before the walk");
+        MOUNTED.lock().unwrap().retain(|p| *p != mnt);
+        go.store(false, Ordering::Relaxed);
+        scan(&store, &cfg, &go).unwrap();
+        assert!(marked());
         // The watcher says the file went: it is away too.
         refresh(
             &store,
@@ -6990,6 +7004,33 @@ mod tests {
         let marks: i64 = store.db.lock().unwrap().query_row("SELECT count(*) FROM meta WHERE key LIKE 'gone:%'", [], |r| r.get(0)).unwrap();
         assert_eq!(marks, 0, "back: no longer remembered as gone");
         assert_eq!(store.gone_roots(), Vec::<PathBuf>::new());
+        drop(store);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Where a folder read's disk is mounted is noted while it is there, kept with it while it
+    /// is not, and forgotten with a folder no longer read (#1141).
+    #[test]
+    fn a_folder_reads_mount_point_is_noted_and_forgotten() {
+        let d = std::env::temp_dir().join(format!("coxswain-store-mountmeta-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("disk")).unwrap();
+        std::fs::write(d.join("disk/notes.txt"), b"orbit plan\n").unwrap();
+        let root = d.join("disk");
+        let cfg = SearchConfig { text_roots: vec![root.clone()], ..SearchConfig::default() };
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
+        let text = key(&root).unwrap();
+        let noted = |k: &str| store.db.lock().unwrap().query_row("SELECT value FROM meta WHERE key = ?1", [format!("mount:{k}")], |r| r.get::<_, String>(0)).ok();
+        store.db.lock().unwrap().execute("INSERT INTO meta(key, value) VALUES ('mount:/no/longer/read', '/no')", []).unwrap();
+        scan(&store, &cfg, &go).unwrap();
+        let want = crate::machine::volume(&root).and(crate::machine::mount_point(&root)).and_then(|m| m.to_str().map(str::to_string));
+        assert_eq!(noted(&text), want);
+        assert_eq!(noted("/no/longer/read"), None, "forgotten with its folder");
+        // Deleted: kept with it, to name it by.
+        std::fs::remove_dir_all(&root).unwrap();
+        scan(&store, &cfg, &go).unwrap();
+        let kept = store.offline.lock().unwrap().iter().find(|o| o.at == text).map(|o| o.mount.clone());
+        assert_eq!(kept, Some(want.map(PathBuf::from)));
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }
