@@ -132,6 +132,7 @@
  "bin.busy": "Another Coxswain is working in the trash. Try again when it has finished.",
  "bin.no_restore": "macOS gives apps no way to put files back from the trash: copy them out, or use Put Back in Finder",
  "bin.not_here": "This works only in the trash",
+ "bin.put_open_folder": "Other users can change the folder {folder} on the way: not moved to the trash, which could not put it back",
  "bin.read_only": "Nothing is moved, renamed or made in the trash: restore it, or copy it out",
  "bin.in_finder": "The trash opened in Finder: Coxswain needs Full Disk Access to list it",
  "bin.inside_tip": "The system's trash: each file where it is in the trash, with the folder it came from and when it was deleted",
