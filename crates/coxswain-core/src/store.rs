@@ -157,6 +157,9 @@ pub struct Store {
     /// run at the same time do not count each other's.
     #[cfg(test)]
     bodies_read: AtomicUsize,
+    /// How many rows Find by name read for a disk that is not plugged in, for the tests.
+    #[cfg(test)]
+    names_read: AtomicUsize,
 }
 
 /// A file as the store knows it: size, date, and whether it was left in the cloud; and whether
@@ -420,6 +423,8 @@ impl Store {
             clouds: Mutex::default(),
             #[cfg(test)]
             bodies_read: AtomicUsize::new(0),
+            #[cfg(test)]
+            names_read: AtomicUsize::new(0),
         })
     }
 
@@ -1421,11 +1426,14 @@ impl Store {
         };
         // The scope narrows the range read: only paths in both.
         let scope = scope.and_then(key).map(|s| below(&s));
+        // Only the rows holding the query's literal text come out of SQL for the matcher.
+        let (text, case) = crate::index::literal(query).unwrap_or_default();
         let (mut paths, mut total) = (vec![], 0);
         {
             let db = self.db.lock().unwrap();
             let Ok(mut q) = db.prepare_cached(
-                "SELECT path FROM files WHERE path > ?1 AND path < ?2 AND inside IS NULL ORDER BY path",
+                "SELECT path FROM files WHERE path > ?1 AND path < ?2 AND inside IS NULL \
+                 AND (?4 = '' OR instr(iif(?3, path, lower(path)), ?4) > 0) ORDER BY path",
             ) else {
                 return (vec![], 0);
             };
@@ -1437,7 +1445,11 @@ impl Store {
                 if from >= to {
                     continue;
                 }
-                let Ok(rows) = q.query_map([from, to], |r| r.get::<_, String>(0)) else { continue };
+                let Ok(rows) = q.query_map(params![from, to, case, text], |r| r.get::<_, String>(0)) else { continue };
+                #[cfg(test)]
+                let rows = rows.inspect(|_| {
+                    self.names_read.fetch_add(1, Ordering::Relaxed);
+                });
                 for p in rows.flatten().filter(|p| takes(Path::new(p))) {
                     total += 1;
                     if paths.len() < max {
@@ -2484,7 +2496,7 @@ impl Store {
 
     /// `similar`; without the files of disks that are not plugged in unless `away`.
     pub fn similar_with(&self, query: &str, scope: Option<&Path>, max: usize, away: bool) -> Vec<Hit> {
-        self.closest(query, max, true, None, |p| scope.is_none_or(|s| p.starts_with(s)) && (away || self.away(p).is_none()))
+        self.closest(query, max, true, away, None, |p| scope.is_none_or(|s| p.starts_with(s)))
             .into_iter()
             .map(|(path, s, n, all)| {
                 let words: Vec<&str> = all[n].text.split_whitespace().collect();
@@ -2532,8 +2544,8 @@ impl Store {
         // Passages near the same as one already taken, of other files (copies, versions of one
         // document), fold into it: the copies take no room, and the file says how many it has.
         let mut folded: HashMap<PathBuf, HashSet<PathBuf>> = HashMap::new();
-        let hits = self.closest(question, ASK_HITS, false, Some(&mut folded), |path| {
-            if scope.is_some_and(|s| !path.starts_with(s)) || crate::ask::string_table(path) || !away && self.away(path).is_some() {
+        let hits = self.closest(question, ASK_HITS, false, away, Some(&mut folded), |path| {
+            if scope.is_some_and(|s| !path.starts_with(s)) || crate::ask::string_table(path) {
                 return false;
             }
             // Only the files that can give an excerpt have their text read.
@@ -2616,13 +2628,14 @@ impl Store {
 
     /// Up to `want` passages near what `query` means, closest first, with their file and
     /// score: those near the best one, above what unrelated text scores, and of files `accept`
-    /// takes; with `by_file`, the best passage of each file, ranked by the file's score. Only
+    /// takes, not hidden (`hidden(away)`); with `by_file`, the best passage of each file, ranked by the file's score. Only
     /// the files that give a passage have their text read.
     fn closest(
         &self,
         query: &str,
         want: usize,
         by_file: bool,
+        away: bool,
         mut folded: Option<&mut HashMap<PathBuf, HashSet<PathBuf>>>,
         mut accept: impl FnMut(&Path) -> bool,
     ) -> Vec<(
@@ -2648,22 +2661,36 @@ impl Store {
         };
         // The signs sieve out all but the thousand closest; their vectors say how close.
         let close = self.with_signs(|s| s.closest(&signs(&pack(&q)), 1000));
+        // Folders gone from a disk that is here keep their rows, never given (as before 2.38),
+        // nor without `away` those of disks that are not plugged in. Dropped before the best
+        // score is taken, so a hidden passage cannot push live ones below its window.
+        let hidden = self.hidden(away);
         let db = self.db.lock().unwrap();
-        let Ok(mut vec) = db.prepare_cached("SELECT vector FROM chunks WHERE file = ?1 AND n = ?2")
+        let Ok(mut vec) = db.prepare_cached("SELECT c.vector, f.path FROM chunks c JOIN files f ON f.id = c.file WHERE c.file = ?1 AND c.n = ?2")
         else {
             return vec![];
         };
+        // A file's path as shown, and as kept (its kind says how it is cut into passages).
+        let mut paths: HashMap<i64, Option<(PathBuf, String)>> = HashMap::new();
         // With the vectors themselves when near copies are folded.
         let mut ranked: Vec<(i64, f32, u32, Vec<u8>)> = close
             .into_iter()
             .filter_map(|(file, n)| {
-                vec.query_row(params![file, n as i64], |r| {
-                    let blob = r.get_ref(0)?.as_blob()?;
-                    let kept = if folded.is_some() { blob.to_vec() } else { vec![] };
-                    Ok((score(blob, &q), kept))
-                })
-                .ok()
-                .map(|(s, v)| (file, s, n, v))
+                let (s, v, path) = vec
+                    .query_row(params![file, n as i64], |r| {
+                        let blob = r.get_ref(0)?.as_blob()?;
+                        let kept = if folded.is_some() { blob.to_vec() } else { vec![] };
+                        Ok((score(blob, &q), kept, r.get::<_, String>(1)?))
+                    })
+                    .ok()?;
+                paths
+                    .entry(file)
+                    .or_insert_with(|| {
+                        (!hidden.iter().any(|(from, to)| path > *from && path < *to))
+                            .then(|| (shown(path.clone()), path))
+                    })
+                    .is_some()
+                    .then_some((file, s, n, v))
             })
             .collect();
         drop(vec);
@@ -2677,26 +2704,16 @@ impl Store {
         }
         // The vectors of the passages given, with their file and where in `out` they are.
         let mut given: Vec<(i64, usize, Vec<u8>)> = vec![];
-        // A file's path as shown, and as kept (its kind says how it is cut into passages).
-        let mut paths: HashMap<i64, Option<(PathBuf, String)>> = HashMap::new();
         let mut texts: HashMap<i64, Vec<crate::meaning::Passage>> = HashMap::new();
         // Files kept whole with more passages than are read at once: only the passages a hit
         // needs (it and its neighbours) are read, the rest left empty.
         let mut sparse: HashSet<i64> = HashSet::new();
         let mut out: Vec<(PathBuf, f32, usize, i64)> = vec![];
-        // Folders gone from a disk that is here keep their rows, never given (as before 2.38).
-        let gone = self.hidden(true);
         for (file, s, n, v) in ranked {
             if out.len() >= want {
                 break;
             }
-            let path = paths.entry(file).or_insert_with(|| {
-                let path: String = db
-                    .query_row("SELECT path FROM files WHERE id = ?1", [file], |r| r.get(0))
-                    .ok()?;
-                (!gone.iter().any(|(from, to)| path > *from && path < *to))
-                    .then(|| (shown(path.clone()), path))
-            });
+            let path = &paths[&file];
             // Pairwise only with the passages given so far, `want` at most.
             if let (Some(folded), Some((shown, _))) = (folded.as_deref_mut(), path.as_ref())
                 && let Some((_, at, _)) = given
@@ -6775,6 +6792,26 @@ mod tests {
         assert_eq!(store.away_names("*.txt", Some(&d.join("disk/photos")), 10).1, 1);
         assert_eq!(store.away_names("*.txt", Some(&d.join("other")), 10).1, 0);
         assert_eq!(store.away_names("plans", None, 10).1, 0);
+        // Only the rows holding the query's text are read (#1144): of a thousand photos, none.
+        {
+            let db = store.db.lock().unwrap();
+            for i in 0..1000 {
+                let photo = key(&d.join(format!("disk/photos/IMG_{i}.jpg"))).unwrap();
+                db.execute("INSERT INTO files(path, size, modified) VALUES (?1, 1, 0)", [photo]).unwrap();
+            }
+        }
+        let rows_read = |q: &str| {
+            store.names_read.store(0, Ordering::Relaxed);
+            let total = store.away_names(q, None, 10).1;
+            (total, store.names_read.load(Ordering::Relaxed))
+        };
+        assert_eq!(rows_read("NOTES"), (1, 1));
+        assert_eq!(rows_read("*.TXT"), (1, 1));
+        assert_eq!(rows_read("img_99"), (11, 11));
+        assert_eq!(rows_read("case: img_99"), (0, 0));
+        // A query with no text that must match reads them all, as before.
+        assert_eq!(rows_read("notes|plans"), (1, 1001));
+        store.db.lock().unwrap().execute("DELETE FROM files WHERE instr(path, 'IMG_') > 0", []).unwrap();
         // Hidden: left out, as an app that cannot mark them gets them.
         assert_eq!(store.search_words_with("orbit", None, 10, false).0.total, 0);
         // Named by where the temporary folder's disk is mounted: `C:\` on Windows, else "disk".
@@ -7532,6 +7569,41 @@ mod tests {
         let partial: i64 = store.db.lock().unwrap().query_row("SELECT count(*) FROM files f WHERE embedded IS NULL AND EXISTS (SELECT 1 FROM chunks c WHERE c.file = f.id)", [], |r| r.get(0)).unwrap();
         assert_eq!(partial, 0, "no file has a part of its vectors");
         // Closed first: Windows does not remove a file still open.
+        drop(store);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A file left out (a folder gone from a disk that is here) that scores best does not set
+    /// the window the live hits must be in (#1149): "zebra on a road" scores 0.72, below the
+    /// hidden file's 1.0 less the window (0.15), and is still found.
+    #[test]
+    fn hidden_files_do_not_set_the_meaning_window() {
+        let d = std::env::temp_dir().join(format!("coxswain-store-window-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("home/old")).unwrap();
+        std::fs::write(d.join("home/old/exact.txt"), "zebra quartz ".repeat(50)).unwrap();
+        std::fs::write(d.join("home/road.txt"), "zebra on a road ".repeat(50)).unwrap();
+        let cfg = SearchConfig {
+            text_roots: vec![d.join("home")],
+            meaning: true,
+            meaning_engine: "ollama".into(),
+            meaning_url: fake_embed_server(),
+            meaning_model: "fake".into(),
+            ..SearchConfig::default()
+        };
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
+        store.set_engine(crate::meaning::Engine::from_config(&cfg));
+        store.hurry.store(true, Ordering::Relaxed);
+        scan(&store, &cfg, &go).unwrap();
+        let found = || store.similar("zebra quartz", None, 10).into_iter().map(|h| h.path).collect::<Vec<_>>();
+        assert_eq!(found(), [d.join("home/old/exact.txt")], "the window under the best");
+        let old = key(&d.join("home/old")).unwrap();
+        *store.offline.lock().unwrap() = vec![Offline { at: old.clone(), disk: None, gone: true }];
+        assert_eq!(found(), [d.join("home/road.txt")]);
+        assert_eq!(store.passages("zebra quartz", None, 10_000).into_iter().map(|p| p.0).collect::<Vec<_>>(), [d.join("home/road.txt")]);
+        // Away and left out (Find's line off): the same.
+        *store.offline.lock().unwrap() = vec![Offline::path(&old)];
+        assert_eq!(store.similar_with("zebra quartz", None, 10, false).into_iter().map(|h| h.path).collect::<Vec<_>>(), [d.join("home/road.txt")]);
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }
