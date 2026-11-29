@@ -534,16 +534,15 @@ jobs:
   # them the app stays ad-hoc signed, as the desktop job built it. docs/systems/macos.md.
   # A job of its own, so the secrets never meet build code: it signs the built app (hardened
   # runtime), puts it in a new .dmg beside a link to Applications, signs and notarises that and
-  # staples both, and hands them on as `signed-…`, which verify uploads in place of the desktop
-  # job's. Only codesign, hdiutil and notarytool run here.
+  # staples both, for each of the two Macs, and hands them on as signed-macos-arm64 and
+  # signed-macos-x64; verify takes those, by name and only when `signed` says so, in place of
+  # the desktop job's. Only codesign, hdiutil and notarytool run here.
   macos-sign:
     needs: [draft, desktop]
     if: needs.draft.outputs.id != ''
-    strategy:
-      fail-fast: false
-      matrix:
-        id: [macos-arm64, macos-x64]
     runs-on: macos-latest
+    outputs:
+      signed: ${{ steps.have.outputs.sign }}
     defaults:
       run:
         shell: bash
@@ -562,8 +561,13 @@ jobs:
       - if: steps.have.outputs.sign == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: files-desktop-${{ matrix.id }}
-          path: in
+          name: files-desktop-macos-arm64
+          path: in/macos-arm64
+      - if: steps.have.outputs.sign == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: files-desktop-macos-x64
+          path: in/macos-x64
       - name: Sign and notarise
         if: steps.have.outputs.sign == 'true'
         env:
@@ -587,36 +591,46 @@ jobs:
           # shellcheck disable=SC2046 # the keychains already in the search list, one word each
           security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
           id="Developer ID Application"
-          dmgs=(in/*.dmg)
-          [ ${#dmgs[@]} = 1 ] && [ -f "${dmgs[0]}" ] || { echo "::error::expected one .dmg from the desktop job: ${dmgs[*]}"; exit 1; }
-          dmg=$(basename "${dmgs[0]}")
-          name=${dmg%.dmg}
-          mkdir app out stage
-          tar xzf "in/$name.app.tar.gz" -C app
-          codesign --force --deep --options runtime --timestamp --keychain "$kc" --sign "$id" app/Coxswain.app
-          codesign --verify --deep --strict --verbose=2 app/Coxswain.app
-          cp -R app/Coxswain.app stage/
-          ln -s /Applications stage/Applications
-          for i in 1 2 3 4; do
-            hdiutil create -volname Coxswain -srcfolder stage -ov -format UDZO "out/$dmg" && break
-            [ "$i" = 4 ] && exit 1
-            echo "::warning::hdiutil failed (try $i of 4): trying again."; sleep 10
+          for mac in macos-arm64 macos-x64; do
+            dmgs=("in/$mac"/*.dmg)
+            [ ${#dmgs[@]} = 1 ] && [ -f "${dmgs[0]}" ] || { echo "::error::expected one .dmg from the desktop job ($mac): ${dmgs[*]}"; exit 1; }
+            dmg=$(basename "${dmgs[0]}")
+            name=${dmg%.dmg}
+            w="work/$mac" o="out/$mac"
+            mkdir -p "$w/app" "$w/stage" "$o"
+            tar xzf "in/$mac/$name.app.tar.gz" -C "$w/app"
+            codesign --force --deep --options runtime --timestamp --keychain "$kc" --sign "$id" "$w/app/Coxswain.app"
+            codesign --verify --deep --strict --verbose=2 "$w/app/Coxswain.app"
+            cp -R "$w/app/Coxswain.app" "$w/stage/"
+            ln -s /Applications "$w/stage/Applications"
+            for i in 1 2 3 4; do
+              hdiutil create -volname Coxswain -srcfolder "$w/stage" -ov -format UDZO "$o/$dmg" && break
+              [ "$i" = 4 ] && exit 1
+              echo "::warning::hdiutil failed (try $i of 4): trying again."; sleep 10
+            done
+            codesign --force --timestamp --keychain "$kc" --sign "$id" "$o/$dmg"
+            if [ "$NOTARISE" = true ]; then
+              xcrun notarytool submit "$o/$dmg" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" \
+                --wait --output-format json | tee "$w/notary.json"
+              [ "$(jq -r .status "$w/notary.json")" = Accepted ] || { echo "::error title=macOS signing::notarisation of $dmg was not accepted (above)"; exit 1; }
+              xcrun stapler staple "$o/$dmg"
+              xcrun stapler staple "$w/app/Coxswain.app"
+            fi
+            tar czf "$o/$name.app.tar.gz" -C "$w/app" Coxswain.app
           done
-          codesign --force --timestamp --keychain "$kc" --sign "$id" "out/$dmg"
-          if [ "$NOTARISE" = true ]; then
-            xcrun notarytool submit "out/$dmg" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" \
-              --wait --output-format json | tee notary.json
-            [ "$(jq -r .status notary.json)" = Accepted ] || { echo "::error title=macOS signing::notarisation was not accepted (above)"; exit 1; }
-            xcrun stapler staple "out/$dmg"
-            xcrun stapler staple app/Coxswain.app
-          fi
-          tar czf "out/$name.app.tar.gz" -C app Coxswain.app
-          ls -l out
+          ls -lR out
       - if: steps.have.outputs.sign == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: signed-${{ matrix.id }}
-          path: out/*
+          name: signed-macos-arm64
+          path: out/macos-arm64/*
+          if-no-files-found: error
+          retention-days: 3
+      - if: steps.have.outputs.sign == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-macos-x64
+          path: out/macos-x64/*
           if-no-files-found: error
           retention-days: 3
 
@@ -916,22 +930,37 @@ jobs:
         with:
           pattern: files-*
           path: built
-      # The signed macOS app and .dmg, when macos-sign made them, in place of the ad-hoc signed.
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      # The signed macOS apps and .dmgs, by name, when macos-sign signed them.
+      - if: needs.macos-sign.outputs.signed == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: signed-*
-          path: signed
+          name: signed-macos-arm64
+          path: signed/desktop-macos-arm64
+      - if: needs.macos-sign.outputs.signed == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-macos-x64
+          path: signed/desktop-macos-x64
+      # Each artifact holds exactly the files packaging/release-assets.sh gives its job, so no job
+      # can hand on another job's file; a signed one replaces only its own Mac's two files.
       - name: Upload to the draft
+        env:
+          SIGNED: ${{ needs.macos-sign.outputs.signed }}
         run: |
           shopt -s nullglob
+          bad=0
+          same() { # <dir> <job>: the dir holds exactly that job's files
+            want=$(packaging/release-assets.sh "$TAG" --job "$2")
+            have=$(cd "$1" && ls -A | LC_ALL=C sort)
+            [ -n "$want" ] && [ "$want" = "$have" ] && return
+            echo "::error title=$TAG is not complete::$1 holds: $(xargs <<<"$have"); the job $2 makes: $(xargs <<<"$want")"; bad=1
+          }
+          for d in built/*/; do d=${d%/}; n=${d#built/}; same "$d" "${n#files-}"; done
+          [ "$SIGNED" != true ] || for mac in macos-arm64 macos-x64; do same "signed/desktop-$mac" "desktop-$mac"; done
+          [ "$bad" = 0 ] || exit 1
           mkdir up
-          dup=$(for f in built/*/*; do basename "$f"; done | sort | uniq -d | xargs)
-          [ -z "$dup" ] || { echo "::error title=$TAG is not complete::two build jobs made $dup"; exit 1; }
           cp built/*/* up/
-          for f in signed/*/*; do
-            [ -e "up/${f##*/}" ] || { echo "::error title=$TAG is not complete::macos-sign made ${f##*/}, which the desktop job did not"; exit 1; }
-            cp -f "$f" up/
-          done
+          [ "$SIGNED" != true ] || cp -f signed/*/* up/
           ls -l up
           .github/draft-check.sh
           packaging/retry.sh gh release upload --clobber "$TAG" --repo "$REPO" up/*
