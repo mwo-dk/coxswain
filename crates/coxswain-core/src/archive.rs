@@ -772,40 +772,42 @@ impl<R: Read> PaxSized<R> {
             return Ok(());
         };
         if t.is_gnu_sparse() {
-            // Old GNU: its map in the header, and in blocks after it while it says so.
-            let gnu = head.as_gnu().filter(|_| self.size.is_none()).map(|g| {
-                let mut map = vec![];
-                for s in &g.sparse {
-                    if !s.is_empty() {
-                        map.push(s.offset().and_then(|o| Ok((o, s.length()?))));
+            // Old GNU: its map in the header, and in blocks after it while it says so. GNU tar
+            // ends it at the first empty slot, the crate passes over one: a slot after one, or a
+            // block after one, is refused, so both read the same.
+            let slots = |all: &[tar::GnuSparseHeader], more: bool, map: &mut Vec<(u64, u64)>| {
+                let mut ended = false;
+                for s in all {
+                    match (s.is_empty(), ended) {
+                        (true, _) => ended = true,
+                        (false, true) => return false,
+                        (false, false) => match s.offset().and_then(|o| Ok((o, s.length()?))) {
+                            Ok(p) => map.push(p),
+                            Err(_) => return false,
+                        },
                     }
                 }
-                (map, g.is_extended(), g.real_size())
-            });
-            let Some((map, mut more, Ok(real))) = gnu else {
+                !(ended && more)
+            };
+            let mut map = vec![];
+            let gnu = head
+                .as_gnu()
+                .filter(|_| self.size.is_none())
+                .map(|g| (slots(&g.sparse, g.is_extended(), &mut map), g.is_extended(), g.real_size()));
+            let Some((true, mut more, Ok(real))) = gnu else {
                 self.lost = true;
                 return Ok(());
             };
-            let mut map: Option<Vec<_>> = map.into_iter().map(Result::ok).collect();
+            let mut map = Some(map);
             let mut blocks = 0;
-            while more && map.is_some() {
+            while more && let Some(m) = &mut map {
                 blocks += 1;
                 let mut ext = tar::GnuExtSparseHeader::new();
                 let got = self.fill(ext.as_mut_bytes())?;
                 self.ahead.extend_from_slice(&ext.as_bytes()[..got]);
-                if got < 512 || blocks > SPARSE_MAX / 21 + 1 {
+                if got < 512 || blocks > SPARSE_MAX / 21 + 1 || !slots(&ext.sparse, ext.is_extended(), m) {
                     map = None;
                     break;
-                }
-                for s in &ext.sparse {
-                    if !s.is_empty()
-                        && let Some(m) = &mut map
-                    {
-                        match s.offset().and_then(|o| Ok((o, s.length()?))) {
-                            Ok(p) => m.push(p),
-                            Err(_) => map = None,
-                        }
-                    }
                 }
                 more = ext.is_extended();
             }
@@ -7341,7 +7343,8 @@ mod tests {
                 let listed: Vec<_> = list(&p, 10).unwrap().0.into_iter().map(|e| (e.name, e.size)).collect();
                 assert_eq!(listed, [("a".to_string(), a.len() as u64), ("last.txt".to_string(), 4)], "{at}");
                 assert_eq!(head(&p.join("a"), 1 << 20).unwrap(), (a.to_vec(), false), "{at}");
-                for from in [1, 700, a.len() as u64 - 1] {
+                // In a hole or data (both maps), and at the end.
+                for from in [1, 700, 4200, a.len() as u64 - 1] {
                     let mut v = vec![];
                     stream_at(&p.join("a"), from, |r, _| r.read_to_end(&mut v), false).unwrap();
                     assert_eq!(v, a[from as usize..], "{at} from {from}");
@@ -7453,6 +7456,27 @@ mod tests {
             ("unaligned", &[(0, 100), (1024, 924)], 1948, &data),
             ("more-data", &[(0, 512)], 512, &data),
         ];
+        // Old GNU slots after an empty one, which GNU tar does not read (the crate passes over
+        // it): in the header, a block after a header that ended, and in a block.
+        let cksum = |t: &mut Vec<u8>| {
+            let mut h = tar::Header::new_old();
+            h.as_mut_bytes().copy_from_slice(&t[..512]);
+            h.set_cksum();
+            t[..512].copy_from_slice(h.as_bytes());
+        };
+        let mut t = old_gnu(&[(0, 512), (1024, 512), (2048, 512)], 1536, &[1u8; 1024]);
+        t.copy_within(386 + 24..386 + 48, 386 + 48);
+        t[386 + 24..386 + 48].fill(0);
+        cksum(&mut t);
+        refused("gnu-gap-in-header.tar", t);
+        let mut t = old_gnu(&[(0, 512), (1024, 512), (2048, 512), (3072, 512), (8192, 512)], 8704, &[1u8; 2048]);
+        t[386 + 72..386 + 96].fill(0);
+        cksum(&mut t);
+        refused("gnu-gap-then-block.tar", t);
+        let mut t = old_gnu(&[(0, 512), (1024, 512), (2048, 512), (3072, 512), (8192, 512)], 8704, &[1u8; 2560]);
+        t.copy_within(512..536, 536);
+        t[512..536].fill(0);
+        refused("gnu-gap-in-block.tar", t);
         for (n, map, real, data) in unsound {
             refused(&format!("gnu-{n}.tar"), old_gnu(map, real, data));
             for v in ["0.0", "0.1", "1.0"] {

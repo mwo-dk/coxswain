@@ -215,11 +215,13 @@ fn read(path: &Path) -> io::Result<Option<Opened>> {
         let r = crate::archive::tar_named(a.entries_with_seek()?, |name, link, e| {
             n += 1;
             let ty = e.header().entry_type();
-            // A sparse file's data is not stored as it is read: no layer read in place.
-            if ty.is_file()
-                && let Some(at) = spot.data(e.raw_file_position())
-            {
-                names.insert(name, (at, e.size()));
+            // A sparse file's data is not stored as it is read: no layer read in place, nor an
+            // earlier file of its name.
+            if ty.is_file() {
+                match spot.data(e.raw_file_position()) {
+                    Some(at) => names.insert(name, (at, e.size())),
+                    None => names.remove(&name),
+                };
             } else if let (true, Some(to)) = (ty.is_symlink() || ty.is_hard_link(), link) {
                 links.push((name, to));
             }
