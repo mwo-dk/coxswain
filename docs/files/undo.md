@@ -105,7 +105,9 @@ that:
 
 On FreeBSD, the other BSDs and Linux the file comes back as the bin's own **Restore** brings it
 ([Bin](bin.md#restore-delete-for-good-empty)): never over a file that took its place since, and
-from the bin in your home folder to another disk too.
+from the bin in your home folder to another disk too. Undo of a copy moves the copy to the bin,
+and is refused, leaving the copy, where a disk's bin could not put it back
+([Delete](delete.md#why-does-f8-say-other-users-can-change-a-folder)).
 
 The other operations undo the same way on every system. What undo takes away goes to the same
 trash, so you can get it back from there too.

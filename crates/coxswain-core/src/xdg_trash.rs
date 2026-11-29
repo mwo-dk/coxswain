@@ -64,7 +64,13 @@ pub fn put_in_bin(bin: &Path, path: &Path) -> io::Result<String> {
     let b = crate::bin::fd::Bin::at(bin.to_path_buf());
     let top = (Some(bin) != dir().as_deref()).then_some(b.top.clone()).flatten();
     if top.is_some() {
-        crate::bin::fd::way_back(&b, &std::path::absolute(path)?)?;
+        // A folder on the way this user may pass but not read (`0711` on the BSDs, whose walk
+        // opens to read) is a refusal too, never the fall-back to the home bin that a bin this
+        // user may not write takes (`fs::trash_named`).
+        crate::bin::fd::way_back(&b, &std::path::absolute(path)?).map_err(|e| match e.kind() {
+            io::ErrorKind::PermissionDenied => io::Error::new(io::ErrorKind::InvalidInput, e.to_string()),
+            _ => e,
+        })?;
     }
     put_at(bin, top.as_deref(), path, |_, _| true)
 }

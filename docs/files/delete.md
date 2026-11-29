@@ -131,9 +131,12 @@ way first. When a folder on the way to the file is someone else's, or others may
 without the sticky bit (`777`), or a shared group such as `users` may write it, the file stays
 where it is and the dialog of what could not be done says *Other users can change the folder …
 on the way: not moved to the bin, which could not put it back*, naming the folder. Marked among
-other files, the others still go to the bin. `chmod g-w,o-w` on that folder lets **F8** through,
-or **Shift+F8** deletes the file for good. Run as root, a user's folder that only that user may
-write passes, as it does for a restore.
+other files, the others still go to the bin. When the folder is yours, `chmod g-w,o-w` on it
+lets **F8** through; else move the file into a folder of yours first (**F6**), or delete it for
+good with **Shift+F8**. Run as root, a user's folder that only that user may write passes when
+the folder it is in is closed to others too, as for a restore; a user's `775` folder or one
+under a sticky top (a `/tmp` on a disk of its own) does not. In the Flatpak the desktop's own
+`gio trash` puts the file, without this check.
 
 #### Where do deleted files go on Linux?
 

@@ -755,7 +755,10 @@ pub(crate) mod fd {
 
     /// Whether a restore could put `path` back from the disk's bin `b`: the walk of `place`,
     /// before the put, so nothing goes into a bin it could not come back from (#1136). A folder
-    /// on the way that someone else could change: `bin.put_open_folder`.
+    /// on the way that someone else could change: `bin.put_open_folder`. A link or a file where
+    /// a folder was, or another disk on the way, is reached only when the folders change under
+    /// the put (its path is resolved before), and keeps the restore's text.
+    #[cfg_attr(any(target_os = "android", target_os = "illumos", target_os = "solaris"), allow(dead_code))]
     pub(crate) fn way_back(b: &Bin, path: &Path) -> io::Result<()> {
         walk(b, path, false, true).map(drop)
     }
