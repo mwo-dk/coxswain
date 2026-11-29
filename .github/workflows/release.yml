@@ -23,7 +23,7 @@ name: Release
 #            │  test-termux, test-flatpak, test-nix          (the systems' own workflows, in parallel)
 #            ├─ stage (a rehearsal: the release pull request's changes, checked)
 #            ├─ preflight (the channels' tokens work) ──────────────────────────────────────┐
-#            └─ draft ─┬─ boms ── desktop (── macos-sign), terminal, freebsd, other-unix ── verify ── publish
+#            └─ draft ─┬─ boms ── desktop-*, terminal-*, freebsd, unix-* (── macos-sign) ── verify ── publish
 #                      └─ crates-pack (both crates packed and built) ───────────────────────┘  │  ├─ crates, taps, aur,
 #                                                              (rehearsal) rehearse ─┤     │  freebsd-port ── freebsd-bugzilla
 #                                            (anything failed, or a rehearsal: discard) ──┘
@@ -407,6 +407,8 @@ jobs:
     needs: draft
     if: needs.draft.outputs.id != ''
     runs-on: ubuntu-24.04
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -427,6 +429,11 @@ jobs:
       # The versions generate.sh expects; rust-cache keeps them between runs.
       - run: cargo install --locked cargo-cyclonedx@0.5.7 cargo-about@0.8.4
       - run: tools/bom/generate.sh dist-bom
+      # Its files' hashes as this job's output, which no other job can change: verify takes the
+      # artifact only with these bytes, so one another job replaced through the artifact API fails.
+      - id: sums
+        run: |
+          { echo "sums<<SUMS_EOF"; (cd dist-bom && if command -v sha256sum >/dev/null; then sha256sum -- *; else shasum -a 256 -- *; fi); echo SUMS_EOF; } >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: files-boms
@@ -434,35 +441,19 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  desktop:
+  desktop-linux-x64:
     needs: [draft, boms]
     if: needs.draft.outputs.id != ''
     strategy:
-      fail-fast: false
       matrix:
         include:
           - id: linux-x64
             os: ubuntu-22.04 # oldest glibc still supported, so the AppImage runs on more distros
             args: ""
-          # ARM64 Linux (Raspberry Pi OS 64-bit, Asahi, ARM servers, ChromeOS): 22.04's glibc 2.35,
-          # so the .deb and AppImage run on Debian 12 / Raspberry Pi OS Bookworm (2.36) too.
-          - id: linux-arm64
-            os: ubuntu-22.04-arm
-            args: ""
-          - id: macos-arm64
-            os: macos-latest
-            args: --target aarch64-apple-darwin
-          - id: macos-x64
-            os: macos-latest
-            args: --target x86_64-apple-darwin
-          - id: windows-x64
-            os: windows-latest
-            args: ""
-          - id: windows-arm64
-            os: windows-11-arm # Windows on ARM, native
-            args: ""
     runs-on: ${{ matrix.os }}
-    steps:
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
+    steps: &desktop-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -521,12 +512,90 @@ jobs:
           done
           ls -l out
           [ -n "$(ls -A out)" ] || { echo "::error::The desktop build made no installer."; exit 1; }
+      # Its files' hashes as this job's output, which no other job can change: verify takes the
+      # artifact only with these bytes, so one another job replaced through the artifact API fails.
+      - id: sums
+        shell: bash
+        run: |
+          { echo "sums<<SUMS_EOF"; (cd out && if command -v sha256sum >/dev/null; then sha256sum -- *; else shasum -a 256 -- *; fi); echo SUMS_EOF; } >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: files-desktop-${{ matrix.id }}
           path: out/*
           if-no-files-found: error
           retention-days: 3
+
+  desktop-linux-arm64:
+    needs: [draft, boms]
+    if: needs.draft.outputs.id != ''
+    strategy:
+      matrix:
+        include:
+          # ARM64 Linux (Raspberry Pi OS 64-bit, Asahi, ARM servers, ChromeOS): 22.04's glibc 2.35,
+          # so the .deb and AppImage run on Debian 12 / Raspberry Pi OS Bookworm (2.36) too.
+          - id: linux-arm64
+            os: ubuntu-22.04-arm
+            args: ""
+    runs-on: ${{ matrix.os }}
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
+    steps: *desktop-steps
+
+  desktop-macos-arm64:
+    needs: [draft, boms]
+    if: needs.draft.outputs.id != ''
+    strategy:
+      matrix:
+        include:
+          - id: macos-arm64
+            os: macos-latest
+            args: --target aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
+    steps: *desktop-steps
+
+  desktop-macos-x64:
+    needs: [draft, boms]
+    if: needs.draft.outputs.id != ''
+    strategy:
+      matrix:
+        include:
+          - id: macos-x64
+            os: macos-latest
+            args: --target x86_64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
+    steps: *desktop-steps
+
+  desktop-windows-x64:
+    needs: [draft, boms]
+    if: needs.draft.outputs.id != ''
+    strategy:
+      matrix:
+        include:
+          - id: windows-x64
+            os: windows-latest
+            args: ""
+    runs-on: ${{ matrix.os }}
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
+    steps: *desktop-steps
+
+  desktop-windows-arm64:
+    needs: [draft, boms]
+    if: needs.draft.outputs.id != ''
+    strategy:
+      matrix:
+        include:
+          - id: windows-arm64
+            os: windows-11-arm # Windows on ARM, native
+            args: ""
+    runs-on: ${{ matrix.os }}
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
+    steps: *desktop-steps
 
   # Developer ID signing and notarisation of the macOS app, when the Apple secrets are set: macOS
   # then keeps its privacy answers (Desktop, Documents …) from one version to the next. Without
@@ -537,7 +606,7 @@ jobs:
   # signed-macos-x64; verify takes those, by name and only when `signed` says so, in place of
   # the desktop job's. Only codesign, hdiutil and notarytool run here.
   macos-sign:
-    needs: [draft, desktop]
+    needs: [draft, desktop-macos-arm64, desktop-macos-x64]
     if: needs.draft.outputs.id != ''
     runs-on: macos-latest
     outputs:
@@ -568,6 +637,21 @@ jobs:
         with:
           name: files-desktop-macos-x64
           path: in/macos-x64
+      # Exactly the files each desktop job made, by the hashes in its output: signing never takes
+      # an app another job put in their place.
+      - name: The desktop jobs' bytes
+        if: steps.have.outputs.sign == 'true'
+        env:
+          ARM64: ${{ needs.desktop-macos-arm64.outputs.sums }}
+          X64: ${{ needs.desktop-macos-x64.outputs.sums }}
+        run: |
+          check() { # <dir> <sums>
+            [ "$(cd "$1" && ls -A | LC_ALL=C sort)" = "$(awk '{ print $2 }' <<<"$2" | LC_ALL=C sort)" ] &&
+              (cd "$1" && grep . <<<"$2" | shasum -a 256 -c) ||
+              { echo "::error title=macOS signing::$1 is not what its desktop job made"; exit 1; }
+          }
+          check in/macos-arm64 "$ARM64"
+          check in/macos-x64 "$X64"
       - name: Sign and notarise
         id: sign
         if: steps.have.outputs.sign == 'true'
@@ -640,24 +724,20 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  terminal:
+  terminal-x86_64-unknown-linux-musl:
     needs: [draft, boms]
     if: needs.draft.outputs.id != ''
     strategy:
-      fail-fast: false
       matrix:
         include:
           - { os: ubuntu-24.04, target: x86_64-unknown-linux-musl }
-          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
-          - { os: macos-latest, target: aarch64-apple-darwin }
-          - { os: macos-latest, target: x86_64-apple-darwin }
-          - { os: windows-latest, target: x86_64-pc-windows-msvc }
-          - { os: windows-11-arm, target: aarch64-pc-windows-msvc }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
         shell: bash
-    steps:
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
+    steps: &terminal-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -703,12 +783,92 @@ jobs:
           fi
           if command -v sha256sum >/dev/null; then sha256sum "$file" > "$file.sha256"; else shasum -a 256 "$file" > "$file.sha256"; fi
           mv "$file" "$file.sha256" out/
+      # Its files' hashes as this job's output, which no other job can change: verify takes the
+      # artifact only with these bytes, so one another job replaced through the artifact API fails.
+      - id: sums
+        run: |
+          { echo "sums<<SUMS_EOF"; (cd out && if command -v sha256sum >/dev/null; then sha256sum -- *; else shasum -a 256 -- *; fi); echo SUMS_EOF; } >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: files-terminal-${{ matrix.target }}
           path: out/*
           if-no-files-found: error
           retention-days: 3
+
+  terminal-aarch64-unknown-linux-musl:
+    needs: [draft, boms]
+    if: needs.draft.outputs.id != ''
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
+    steps: *terminal-steps
+
+  terminal-aarch64-apple-darwin:
+    needs: [draft, boms]
+    if: needs.draft.outputs.id != ''
+    strategy:
+      matrix:
+        include:
+          - { os: macos-latest, target: aarch64-apple-darwin }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
+    steps: *terminal-steps
+
+  terminal-x86_64-apple-darwin:
+    needs: [draft, boms]
+    if: needs.draft.outputs.id != ''
+    strategy:
+      matrix:
+        include:
+          - { os: macos-latest, target: x86_64-apple-darwin }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
+    steps: *terminal-steps
+
+  terminal-x86_64-pc-windows-msvc:
+    needs: [draft, boms]
+    if: needs.draft.outputs.id != ''
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest, target: x86_64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
+    steps: *terminal-steps
+
+  terminal-aarch64-pc-windows-msvc:
+    needs: [draft, boms]
+    if: needs.draft.outputs.id != ''
+    strategy:
+      matrix:
+        include:
+          - { os: windows-11-arm, target: aarch64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
+    steps: *terminal-steps
 
   # FreeBSD: both apps, built in a FreeBSD 14.5 virtual machine. The terminal app needs nothing
   # beyond the base system; the desktop app needs WebKitGTK from packages (install-freebsd.sh
@@ -718,6 +878,8 @@ jobs:
     if: needs.draft.outputs.id != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -775,6 +937,11 @@ jobs:
             tar czf "dist/$d.tar.gz" "$d"
             (cd dist && sha256sum "$d.tar.gz" > "$d.tar.gz.sha256")
           done
+      # Its files' hashes as this job's output, which no other job can change: verify takes the
+      # artifact only with these bytes, so one another job replaced through the artifact API fails.
+      - id: sums
+        run: |
+          { echo "sums<<SUMS_EOF"; (cd dist && if command -v sha256sum >/dev/null; then sha256sum -- *; else shasum -a 256 -- *; fi); echo SUMS_EOF; } >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: files-freebsd
@@ -786,19 +953,18 @@ jobs:
   # each built in a virtual machine of that system and packed here (packaging/pack-unix.sh).
   # A failure of one of them stops the release: every system ships, or none.
   # docs/systems/netbsd.md, openbsd.md, illumos.md.
-  other-unix:
+  unix-netbsd:
     needs: [draft, boms]
     if: needs.draft.outputs.id != ''
     strategy:
-      fail-fast: false
       matrix:
         include:
           - { sys: netbsd, target: x86_64-unknown-netbsd, service: packaging/netbsd/coxswain_index }
-          - { sys: openbsd, target: x86_64-unknown-openbsd, service: packaging/openbsd/coxswain_index }
-          - { sys: illumos, target: x86_64-unknown-illumos, service: packaging/illumos/coxswain-index.xml }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
-    steps:
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
+    steps: &unix-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -898,6 +1064,11 @@ jobs:
             tar czf "dist/$desk.tar.gz" "$desk"
             (cd dist && sha256sum "$desk.tar.gz" > "$desk.tar.gz.sha256")
           fi
+      # Its files' hashes as this job's output, which no other job can change: verify takes the
+      # artifact only with these bytes, so one another job replaced through the artifact API fails.
+      - id: sums
+        run: |
+          { echo "sums<<SUMS_EOF"; (cd dist && if command -v sha256sum >/dev/null; then sha256sum -- *; else shasum -a 256 -- *; fi); echo SUMS_EOF; } >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: files-unix-${{ matrix.sys }}
@@ -905,12 +1076,47 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  # Every file the matrices above make (packaging/release-assets.sh), each archive's .sha256 and
+  unix-openbsd:
+    needs: [draft, boms]
+    if: needs.draft.outputs.id != ''
+    strategy:
+      matrix:
+        include:
+          - { sys: openbsd, target: x86_64-unknown-openbsd, service: packaging/openbsd/coxswain_index }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
+    steps: *unix-steps
+
+  unix-illumos:
+    needs: [draft, boms]
+    if: needs.draft.outputs.id != ''
+    strategy:
+      matrix:
+        include:
+          - { sys: illumos, target: x86_64-unknown-illumos, service: packaging/illumos/coxswain-index.xml }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
+    steps: *unix-steps
+
+  # Every file the build jobs above make (packaging/release-assets.sh), each archive's .sha256 and
   # one SHA256SUMS over all of them, or no release: on any gap this fails, says what is missing,
   # and `discard` deletes the draft. The build jobs hand their files on as artifacts; this job,
   # which builds nothing, uploads them to the draft.
   verify:
-    needs: [version, draft, boms, desktop, macos-sign, terminal, freebsd, other-unix]
+    # Every build job: verify takes a job's artifact only with the hashes in its output.
+    needs: [
+      version, draft,
+      boms,
+      desktop-linux-x64, desktop-linux-arm64, desktop-macos-arm64, desktop-macos-x64, desktop-windows-x64, desktop-windows-arm64,
+      terminal-x86_64-unknown-linux-musl, terminal-aarch64-unknown-linux-musl, terminal-aarch64-apple-darwin,
+      terminal-x86_64-apple-darwin, terminal-x86_64-pc-windows-msvc, terminal-aarch64-pc-windows-msvc,
+      freebsd, unix-netbsd, unix-openbsd, unix-illumos,
+      macos-sign,
+    ]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -944,21 +1150,33 @@ jobs:
           name: signed-macos-x64
           path: signed/desktop-macos-x64
       # Each artifact holds exactly the files packaging/release-assets.sh gives its job, so no job
-      # can hand on another job's file; a signed one replaces only its own Mac's two files.
+      # can hand on another job's file, and the bytes that job's `sums` output names: another job
+      # replacing it through the artifact API (with matching names and its own .sha256) fails here.
+      # A job's outputs are its own; that is why each build is a job of its own, not a matrix leg,
+      # whose legs share one outputs map. A signed artifact replaces only its own Mac's two files.
       - name: Upload to the draft
         env:
           SIGNED: ${{ needs.macos-sign.outputs.signed }}
           SIGNED_SUMS: ${{ needs.macos-sign.outputs.sums }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
           shopt -s nullglob
           bad=0
-          same() { # <dir> <job>: the dir holds exactly that job's files
+          same() { # <dir> <job> [<sums>]: the dir holds exactly that job's files (with the bytes <sums> names)
             want=$(packaging/release-assets.sh "$TAG" --job "$2")
             have=$(cd "$1" && ls -A | LC_ALL=C sort)
-            [ -n "$want" ] && [ "$want" = "$have" ] && return
-            echo "::error title=$TAG is not complete::$1 holds: $(xargs <<<"$have"); the job $2 makes: $(xargs <<<"$want")"; bad=1
+            if [ -z "$want" ] || [ "$want" != "$have" ]; then
+              echo "::error title=$TAG is not complete::$1 holds: $(xargs <<<"$have"); the job $2 makes: $(xargs <<<"$want")"; bad=1; return
+            fi
+            [ $# = 2 ] && return
+            [ "$(awk '{ sub(/^\*/, "", $2); print $2 }' <<<"$3" | LC_ALL=C sort)" = "$want" ] &&
+              (cd "$1" && grep . <<<"$3" | sha256sum --quiet --strict -c -) ||
+              { echo "::error title=$TAG is not complete::$1 is not what the job $2 made (not the bytes its output names)"; bad=1; }
           }
-          for d in built/*/; do d=${d%/}; n=${d#built/}; same "$d" "${n#files-}"; done
+          for d in built/*/; do
+            d=${d%/}; j=${d#built/files-}
+            same "$d" "$j" "$(jq -r --arg j "$j" '.[$j].outputs.sums // ""' <<<"$NEEDS")"
+          done
           if [ "$SIGNED" = true ]; then
             for mac in macos-arm64 macos-x64; do same "signed/desktop-$mac" "desktop-$mac"; done
             # The bytes macos-sign made: an artifact replaced later by another job fails here.
@@ -1121,7 +1339,15 @@ jobs:
   # .github/draft-check.sh stops it at once): the run is rerun in full, tests and all.
   # A rehearsal's draft and branch always go.
   discard:
-    needs: [version, preflight, stage, draft, boms, desktop, macos-sign, terminal, freebsd, other-unix, verify, crates-pack, rehearse, publish]
+    needs: [
+      version, preflight, stage, draft,
+      boms,
+      desktop-linux-x64, desktop-linux-arm64, desktop-macos-arm64, desktop-macos-x64, desktop-windows-x64, desktop-windows-arm64,
+      terminal-x86_64-unknown-linux-musl, terminal-aarch64-unknown-linux-musl, terminal-aarch64-apple-darwin,
+      terminal-x86_64-apple-darwin, terminal-x86_64-pc-windows-msvc, terminal-aarch64-pc-windows-msvc,
+      freebsd, unix-netbsd, unix-openbsd, unix-illumos,
+      macos-sign, verify, crates-pack, rehearse, publish,
+    ]
     if: always() && (needs.version.outputs.rehearsal == 'true' || (needs.draft.outputs.id != '' && needs.publish.result != 'success'))
     runs-on: ubuntu-24.04
     permissions:
