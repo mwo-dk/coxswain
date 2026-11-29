@@ -439,6 +439,7 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
         });
     }
     // The chess view asks an engine about each position, but none is installed: what to install.
+    #[cfg(feature = "games")]
     if cfg.chess.analysis
         && let Err(text) = crate::chess::play::engine_for(cfg)
     {

@@ -611,6 +611,7 @@ fn groups(v: &mut Vec<Row>, s: &Settings, area: Area, poor: &[coxswain_core::set
             }
         }
         // Where the analysed positions are kept, and how many.
+        #[cfg(feature = "games")]
         if g.id == "review" {
             let dir = coxswain_core::chess::memory::dir().map(|d| d.display().to_string()).unwrap_or_default();
             v.push(Row::Info(t!("chess.memory"), dir, t!("chess.memory_hint", "most" => coxswain_core::chess::memory::KEPT)));
@@ -2268,6 +2269,7 @@ mod tests {
     /// number out of range is refused; Reset takes them all out.
     #[cfg(unix)]
     #[test]
+    #[cfg(feature = "games")]
     fn chess_engine_options_set_in_place() {
         use std::os::unix::fs::PermissionsExt;
         let d = crate::test_dir("panels");

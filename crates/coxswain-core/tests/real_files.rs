@@ -5,6 +5,7 @@
 //! real_files -- --nocapture`; the nightly run sets it. A file that cannot be downloaded (offline,
 //! the site down) is skipped and said so; a file whose bytes changed fails, so a moved file is
 //! noticed. Sources and licences: `tests/README.md`. No file is committed.
+#![cfg(feature = "games")]
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;

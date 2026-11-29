@@ -457,6 +457,7 @@ pub fn run(
         .iter()
         .filter(|h| crate::history::is_history(&h.path))
         .count();
+    #[cfg_attr(not(feature = "games"), allow(unused_mut))]
     let (mut in_files, about, history) = fuse(
         Words {
             hits: &words.hits,
@@ -478,7 +479,9 @@ pub fn run(
         words.total.saturating_sub(commits_found)
     };
     // The games of game databases, each a hit of its own, in the place of their file's.
+    #[cfg_attr(not(feature = "games"), allow(unused_mut))]
     let mut games_found = 0;
+    #[cfg(feature = "games")]
     if kind != Kind::About && !syntax {
         // Only files Find reads: a table of a file opened elsewhere is not looked through.
         let within = |p: &Path| scope.is_none_or(|s| p.starts_with(s)) && text_roots.iter().any(|r| p.starts_with(r));

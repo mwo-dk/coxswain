@@ -167,6 +167,7 @@ pub fn items(cfg: &Config, loaded: &crate::models::Loaded, images: bool) -> Vec<
     }
     // Each games table's position index, a row of its own: built only when asked, so never in
     // *Clear everything that can be built again*.
+    #[cfg(feature = "games")]
     for k in crate::chess::positions::kept() {
         let file = k.source.file_name().unwrap_or_default().to_string_lossy().into_owned();
         v.push(Item {
@@ -391,6 +392,7 @@ pub fn clear(item: &Item, cfg: &Config, helper: &Client) -> Result<u64, String> 
             gone(&left)?;
         }
         // Its build stopped and the index this run has open let go first.
+        #[cfg(feature = "games")]
         (Kind::Own, id) if id.starts_with("positions:") => {
             for p in &item.paths {
                 crate::chess::positions::remove_folder(p);

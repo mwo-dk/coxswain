@@ -77,8 +77,6 @@ pub fn sniff(path: &Path) -> Option<Format> {
     format(path).or_else(|| polyglot::is_book(path).then_some(Format::Book)).or_else(|| games::is_dhtml(path).then_some(Format::Pgn))
 }
 
-/// The file endings of PGN files, for the search store.
-pub const PGN_ENDINGS: [&str; 3] = [".pgn", ".pgn.gz", ".pgn.zst"];
 
 /// A position of an EPD or FEN file.
 #[derive(Clone, Debug, Serialize)]

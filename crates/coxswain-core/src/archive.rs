@@ -5597,6 +5597,7 @@ mod tests {
     /// through the 7z (#907), as it can be undone, and opened from there; offered again, the same
     /// folder, nothing unpacked twice; never over another file.
     #[test]
+    #[cfg(feature = "games")]
     fn a_game_database_unpacked_beside_its_archive() {
         let d = std::env::temp_dir().join(format!("coxswain-beside-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);

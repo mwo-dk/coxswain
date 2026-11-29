@@ -1268,6 +1268,7 @@ fn memory_case() {
             let _ = std::fs::remove_dir_all(&to);
             r
         }
+        #[cfg(feature = "games")]
         Do::Games => {
             let lib = coxswain_core::chess::games::Library::open(&case.input).unwrap();
             let mut first = None;
@@ -1287,6 +1288,7 @@ fn memory_case() {
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
         }
+        #[cfg(feature = "games")]
         Do::Sgf => match coxswain_core::go::Collection::open(&case.input) {
             Ok(c) => {
                 c.wait(usize::MAX);
@@ -1295,6 +1297,8 @@ fn memory_case() {
             }
             Err(e) => format!("error: {e}"),
         },
+        #[cfg(not(feature = "games"))]
+        Do::Games | Do::Sgf => "the games module is not in this build".into(),
         Do::Search => {
             use coxswain_core::store::{self, Store};
             let db = dir().join("search-archives.db");

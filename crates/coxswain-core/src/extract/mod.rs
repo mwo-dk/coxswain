@@ -108,8 +108,14 @@ type Reader = fn(&Path, u64) -> Option<String>;
 fn reader(path: &Path) -> Option<Reader> {
     // A PGN file, packed too, or a PDN file: a line per game, its players, event, opening and
     // result.
+    #[cfg(feature = "games")]
     if matches!(crate::chess::format(path), Some(crate::chess::Format::Pgn | crate::chess::Format::Pdn | crate::chess::Format::Kif | crate::chess::Format::Csa | crate::chess::Format::Pbn)) {
         return Some(|path, _| crate::chess::games::search_text(path, MAX_TEXT));
+    }
+    // Without the games module no game file is read.
+    #[cfg(not(feature = "games"))]
+    if crate::chess::unread(path) {
+        return Some(|_, _| None);
     }
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     if chess_companion(path, &ext) {
@@ -127,6 +133,7 @@ fn reader(path: &Path) -> Option<Reader> {
         "eml" | "mbox" => mail::text,
         "msg" => msg::text,
         "dbf" => crate::dbf::search_text,
+        #[cfg(feature = "games")]
         "sgf" => |path, _| crate::go::search_text(path, MAX_TEXT),
         "rtf" => rtf::text,
         // Diagrams as text: their words, and a sentence per arrow.
