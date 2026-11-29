@@ -1209,18 +1209,60 @@ pub(crate) fn exists(to: &Path) -> io::Error {
 pub(crate) struct Moved {
     pub(crate) done: Vec<(PathBuf, PathBuf)>,
     pub(crate) made: Vec<PathBuf>,
+    /// Folders of the original its owner may not write (`0555`), opened to take their files
+    /// out: path, device, inode, mode, closed again by `close` where the move left them.
+    opened: Vec<(PathBuf, u64, u64, u32)>,
+    /// A file with more than one name, by device and inode: where its first name went, the
+    /// original held open so no other file gets its inode meanwhile, and how many of its names
+    /// are to come.
+    #[cfg(unix)]
+    linked: std::collections::HashMap<(u64, u64), (PathBuf, fs::File, u64)>,
 }
+
+/// At most this many files with other names are held open by one move; past them a name is
+/// copied as a file of its own.
+#[cfg(unix)]
+const LINKED: usize = 256;
 
 /// Move `src` to `to` on another disk, file by file: each copied, checked (written to the disk,
 /// as long as the original) and only then its original deleted, so every file is in one
 /// place at any time. A folder is made under its own name and its original removed once empty.
+/// What a rename keeps is kept where the disk and the user's rights allow (#1138): dates (a
+/// folder's too), owner and group, extended attributes (ACLs and labels among them), and two
+/// names of one file stay one file.
 fn move_across(src: &Path, to: &Path, log: &mut Moved) -> io::Result<()> {
     crate::stop::check()?;
     let meta = fs::symlink_metadata(src)?;
     if !meta.is_dir() {
+        #[cfg(unix)]
+        if linked(src, to, &meta, log)? {
+            log.done.push((src.to_path_buf(), to.to_path_buf()));
+            return Ok(());
+        }
+        // Its other names to come: the original held open, so its inode is no other file's.
+        #[cfg(unix)]
+        let held = {
+            use std::os::unix::fs::MetadataExt;
+            (meta.is_file() && meta.nlink() > 1 && log.linked.len() < LINKED).then(|| fs::File::open(src).ok()).flatten()
+        };
         move_file(src, to, &meta)?;
+        #[cfg(unix)]
+        if let Some(f) = held {
+            use std::os::unix::fs::MetadataExt;
+            log.linked.insert((meta.dev(), meta.ino()), (to.to_path_buf(), f, meta.nlink() - 1));
+        }
         log.done.push((src.to_path_buf(), to.to_path_buf()));
         return Ok(());
+    }
+    // A folder its owner may not write keeps its files in: opened for the move, its own mode
+    // given back where the move leaves it (`close`).
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let mode = meta.permissions().mode();
+        if mode & 0o700 != 0o700 && fs::set_permissions(src, fs::Permissions::from_mode(mode | 0o700)).is_ok() {
+            log.opened.push((src.to_path_buf(), meta.dev(), meta.ino(), mode));
+        }
     }
     fs::create_dir(to)?;
     log.made.push(to.to_path_buf());
@@ -1229,14 +1271,79 @@ fn move_across(src: &Path, to: &Path, log: &mut Moved) -> io::Result<()> {
     for de in inside {
         move_across(&de.path(), &to.join(de.file_name()), log)?;
     }
-    // Its own permissions once the files are in: a read-only folder would have kept them out.
+    keep(&meta, src, to);
+    // Its own permissions and date once the files are in: a read-only folder would have kept
+    // them out, and each file made in it changed its date.
     let _ = fs::set_permissions(to, meta.permissions());
+    #[cfg(unix)]
+    let _ = meta.modified().and_then(|t| fs::File::open(to)?.set_modified(t));
     fs::remove_dir(src)?;
     // Gone over whole: one item, the folder, instead of what is in it.
     log.done.truncate(mark);
     log.made.retain(|m| !m.starts_with(to));
     log.done.push((src.to_path_buf(), to.to_path_buf()));
     Ok(())
+}
+
+/// A second name of a file this move took already: made a link to its copy (unchanged since,
+/// as long and as old), then the name removed. False when it is no such name, or the copy
+/// cannot be linked: then it is copied as a file of its own.
+#[cfg(unix)]
+fn linked(src: &Path, to: &Path, meta: &fs::Metadata, log: &mut Moved) -> io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let key = (meta.dev(), meta.ino());
+    let Some((first, _, _)) = log.linked.get(&key) else { return Ok(false) };
+    let same = fs::symlink_metadata(first).is_ok_and(|c| c.is_file() && c.len() == meta.len() && c.modified().ok() == meta.modified().ok());
+    if !meta.is_file() || !same || fs::hard_link(first, to).is_err() {
+        return Ok(false);
+    }
+    if let Err(e) = remove_entry(src) {
+        let _ = fs::remove_file(to);
+        return Err(e);
+    }
+    if let Some(e) = log.linked.get_mut(&key) {
+        e.2 -= 1;
+        if e.2 == 0 {
+            log.linked.remove(&key);
+        }
+    }
+    Ok(true)
+}
+
+/// What a rename would have kept of `src` (`meta`, read before it moved), given to its copy
+/// `to`: its extended attributes, then its owner and group (only root may give a file away;
+/// a user keeps a group they are in), each where the disk and the user's rights allow.
+fn keep(meta: &fs::Metadata, src: &Path, to: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let Ok(names) = xattr::list(src) {
+            for n in names {
+                if let Ok(Some(v)) = xattr::get(src, &n) {
+                    let _ = xattr::set(to, &n, &v);
+                }
+            }
+        }
+        if std::os::unix::fs::lchown(to, Some(meta.uid()), Some(meta.gid())).is_err() {
+            let _ = std::os::unix::fs::lchown(to, None, Some(meta.gid()));
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (meta, src, to);
+}
+
+/// The folders `log` opened, given their own mode again where the move left them (it failed,
+/// or was stopped): still the same folder, never one made under its name since.
+pub(crate) fn close(log: &mut Moved) {
+    #[cfg(unix)]
+    for (p, dev, ino, mode) in log.opened.drain(..).rev() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        if fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir() && m.dev() == dev && m.ino() == ino) {
+            let _ = fs::set_permissions(&p, fs::Permissions::from_mode(mode));
+        }
+    }
+    #[cfg(not(unix))]
+    log.opened.clear();
 }
 
 /// What `move_across` moved before it failed, back where it came from, the last first, and not
@@ -1252,6 +1359,7 @@ fn put_back(log: &mut Moved) -> bool {
                 }
                 left.push((from, to));
             }
+            close(&mut again);
         }
     });
     left.reverse();
@@ -1268,6 +1376,7 @@ fn move_file(src: &Path, to: &Path, before: &fs::Metadata) -> io::Result<()> {
     } else {
         copy_entry(src, to)?;
     }
+    keep(before, src, to);
     let checked = (|| {
         let (now, copy) = (fs::symlink_metadata(src)?, fs::symlink_metadata(to)?);
         // Changed while it was copied, or the copy is short: the original stays.
@@ -1439,6 +1548,7 @@ fn rename_logged(src: &Path, dst: &Path, log: &mut Moved) -> io::Result<PathBuf>
                 // Failed, not stopped (a full disk, a pipe, a file that changed): what went over
                 // comes back, so `src` is whole again. Stopped, it stays there, for undo.
                 let back = if crate::stop::is(&e) { true } else { put_back(log) };
+                close(log);
                 // The folders made that nothing went into (now) go again, the innermost first.
                 for m in log.made.iter().rev() {
                     let _ = fs::remove_dir(m);
@@ -1475,6 +1585,7 @@ pub(crate) fn bin_move(src: &Path, to: &Path, left: &mut bool) -> io::Result<()>
     let mut log = Moved::default();
     let Err(e) = move_across(src, to, &mut log) else { return Ok(()) };
     let back = put_back(&mut log);
+    close(&mut log);
     for m in log.made.iter().rev() {
         let _ = fs::remove_dir(m);
     }
@@ -2939,6 +3050,58 @@ mod tests {
         }
         // A mount point itself is on its parent's disk.
         assert_eq!(super::disk_top(Path::new("/mnt/big"), 3, &more, dev_of), None);
+    }
+
+    /// A move across disks keeps what a rename keeps (#1138): a folder's date and mode, two
+    /// names of one file as one file, extended attributes; a folder its owner may not write
+    /// (`0555`) is moved too, and when the move fails it comes back with its own mode.
+    #[cfg(unix)]
+    #[test]
+    fn a_move_across_disks_keeps_what_a_rename_keeps() {
+        use super::{bin_move, Scratch, ACROSS, COPIES, FULL};
+        use std::io;
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        use std::time::UNIX_EPOCH;
+        let d = Scratch::named("across-keeps");
+        let (src, to) = (d.join("src"), d.join("to"));
+        std::fs::create_dir_all(src.join("ro")).unwrap();
+        std::fs::write(src.join("ro/f.txt"), "f").unwrap();
+        std::fs::write(src.join("a.txt"), "a").unwrap();
+        std::fs::hard_link(src.join("a.txt"), src.join("ro/a-again.txt")).unwrap();
+        // A disk without user attributes (tmpfs before Linux 6.6) cannot show this one.
+        let attr = xattr::set(src.join("a.txt"), "user.coxswain", b"kept").is_ok();
+        let old = UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        let dated = || {
+            for p in [src.join("ro"), src.clone()] {
+                std::fs::File::open(&p).unwrap().set_modified(old).unwrap();
+            }
+        };
+        std::fs::set_permissions(src.join("ro"), std::fs::Permissions::from_mode(0o555)).unwrap();
+        ACROSS.set(true);
+        // The last copy fails (a full disk): all of it comes back, the folder `0555` again.
+        COPIES.set(0);
+        FULL.set(1 << 2);
+        let mut left = false;
+        let failed = bin_move(&src, &to, &mut left);
+        FULL.set(0);
+        assert_eq!(failed.unwrap_err().kind(), io::ErrorKind::StorageFull);
+        assert!(!left && !to.exists());
+        assert_eq!(std::fs::read_to_string(src.join("ro/f.txt")).unwrap(), "f");
+        assert_eq!(std::fs::metadata(src.join("ro")).unwrap().mode() & 0o777, 0o555);
+        // Then whole (dated now: what came back changed its folders' dates).
+        dated();
+        bin_move(&src, &to, &mut left).unwrap();
+        ACROSS.set(false);
+        assert!(!src.exists());
+        let m = |p: &str| std::fs::metadata(to.join(p)).unwrap();
+        assert_eq!(m("ro").mode() & 0o777, 0o555);
+        assert_eq!(m("ro").modified().unwrap(), old);
+        assert_eq!(m("").modified().unwrap(), old);
+        assert_eq!((m("a.txt").ino(), m("a.txt").nlink()), (m("ro/a-again.txt").ino(), 2));
+        if attr {
+            assert_eq!(xattr::get(to.join("a.txt"), "user.coxswain").unwrap().as_deref(), Some(&b"kept"[..]));
+        }
+        std::fs::set_permissions(to.join("ro"), std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 
     /// A pane's folder that is a link to another disk: the item is put in that disk's bin, by a

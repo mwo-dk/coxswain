@@ -81,6 +81,15 @@ its original's deletion; a move that fails or is stopped half way leaves each fi
 or there, never in both or neither. Any other failure to rename (no permission, say) is
 reported as it is; nothing is copied then.
 
+On FreeBSD, the other BSDs, illumos, Linux and macOS the copy keeps what a rename keeps, as far
+as the other disk and your rights allow: each file's and folder's date and permissions, its
+extended attributes (an ACL, a SELinux label, a tag; illumos's are not copied), its owner (run
+as root) and its group (one you are in), and two names of one file (a hard link) stay one file
+there. A folder that you may not write (`555`, a read-only checkout) is opened for the move and
+has its own permissions again on the other disk, or where it was when the move fails or is
+stopped. A file that also has a name outside what you move ends up as two files, one on each
+disk.
+
 #### A move to another disk failed half way. Where are my files?
 
 Back where they were. When it fails rather than being stopped (a full disk, an unreadable file,
