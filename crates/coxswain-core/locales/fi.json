@@ -3423,6 +3423,7 @@
  "settings.search_forget_confirm": "Poista napsauttamalla uudelleen",
  "settings.search_names_only_none": "Ei yhtään",
  "settings.search_root_away": "{size} hakemistossa, säilytetään kun levy ei ole kytkettynä: {files} löytyy yhä. Poista unohtaa sen.",
+ "settings.search_root_gone": "{size} hakemistossa, säilytetään kun kansiota ei ole; sen tiedostot jätetään pois hausta. Poista unohtaa sen.",
  "settings.search_root_size": "{size} hakemistossa",
  "settings.search_roots_home": "Kotikansiosi",
  "settings.search_tool_gs": "Ghostscript: PostScript-tiedostojen teksti (.ps, .eps)",

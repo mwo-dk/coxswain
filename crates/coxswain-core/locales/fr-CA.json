@@ -758,6 +758,7 @@
  "settings.out.images_ask_monthly": "Images de conteneur pour les aperçus, au téléchargement; chaque mois, leur registre est interrogé pour savoir si une image téléchargée a un build plus récent (seul son nom est envoyé)",
  "settings.out.images_ask_weekly": "Images de conteneur pour les aperçus, au téléchargement; chaque semaine, leur registre est interrogé pour savoir si une image téléchargée a un build plus récent (seul son nom est envoyé)",
  "settings.preview_cache_size": "{size} dans le cache; refaits quand une source change; ceux non affichés depuis 30 jours partent d’eux-mêmes",
+ "settings.search_root_gone": "{size} dans l’index, conservé tant que le dossier n’est pas là; ses fichiers sont laissés hors de Rechercher. Retirer l’oublie.",
  "settings.status.down": "Le serveur sur {host} ne répond pas. Est-il démarré?",
  "settings.status.pull_fault_gone": "le registre n’a pas l’image; un Coxswain plus récent en indique une qu’il a",
  "settings.status.pull_fault_space": "plus de place sur le disque; libérez-en, puis décochez et recochez l’option",

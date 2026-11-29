@@ -3499,6 +3499,7 @@
  "settings.search_forget_confirm": "Spustelėkite dar kartą, kad ištrintumėte",
  "settings.search_names_only_none": "Nėra",
  "settings.search_root_away": "{size} indekse, saugoma, kol diskas neprijungtas: {files} vis dar galima rasti. „Pašalinti“ jį pamiršta.",
+ "settings.search_root_gone": "{size} indekse, saugoma, kol aplanko nėra; jo failai neįtraukiami į paiešką. „Pašalinti“ jį pamiršta.",
  "settings.search_root_size": "{size} indekse",
  "settings.search_roots_home": "Jūsų namų aplankas",
  "settings.search_tool_gs": "Ghostscript: PostScript failų tekstas (.ps, .eps)",

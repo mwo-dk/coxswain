@@ -3499,6 +3499,7 @@
  "settings.search_forget_confirm": "Torneu a fer clic per suprimir",
  "settings.search_names_only_none": "Cap",
  "settings.search_root_away": "{size} a l'índex, desat mentre el disc no està connectat: encara es poden trobar {files}. Elimina l'oblida.",
+ "settings.search_root_gone": "{size} a l'índex, desat mentre la carpeta no hi és; els seus fitxers queden fora de Cerca. Elimina l'oblida.",
  "settings.search_root_size": "{size} a l'índex",
  "settings.search_roots_home": "La vostra carpeta personal",
  "settings.search_tool_gs": "Ghostscript: el text dels fitxers PostScript (.ps, .eps)",

@@ -57,11 +57,14 @@ struct Offline {
     /// Its disk is mounted, the folder is not there: deleted or renamed, not away. Its rows
     /// stay, out of Find and Ask, as before 2.38 (nothing read again if it comes back).
     gone: bool,
+    /// Where its disk was mounted when it was last there (`machine::mount_point`), which names
+    /// it: else the name is told from `disk`'s place.
+    mount: Option<PathBuf>,
 }
 
 impl Offline {
     fn path(at: &str) -> Offline {
-        Offline { at: at.to_string(), disk: None, gone: false }
+        Offline { at: at.to_string(), disk: None, gone: false, mount: None }
     }
 }
 
@@ -1347,6 +1350,25 @@ impl Store {
             .collect()
     }
 
+    /// The folders read that are gone from a disk that is here (deleted or renamed): their
+    /// rows stay, their files are left out of Find and Ask.
+    pub fn gone_roots(&self) -> Vec<PathBuf> {
+        let placed = self.roots().unwrap_or_default();
+        let offline = self.offline.lock().unwrap();
+        self.configured
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|root| {
+                key(root).is_some_and(|text| {
+                    let at = placed.get(&text).map_or(text.clone(), |p| p.2.clone());
+                    offline.iter().any(|o| o.gone && o.at == at)
+                })
+            })
+            .cloned()
+            .collect()
+    }
+
     /// The ranges of paths left out of Find and Ask: folders gone from a disk that is here, and
     /// with `!away` those of disks that are not plugged in too; the commits of the repositories
     /// in them (`git:` paths) with them.
@@ -1406,9 +1428,17 @@ impl Store {
             let (a, b) = (normal(Path::new(&o.at)), normal(inside));
             a.iter().rev().zip(b.iter().rev()).take_while(|(x, y)| x == y).count()
         });
-        // A folder of the system's own disk that went is named by itself, not as `/`.
+        // A folder of the system's own disk that went is named by itself, not as `/`. Where
+        // the disk was mounted, when known, names it: a btrfs subvolume named as the folder it
+        // is mounted on (`/data` at `/mnt/data`) would else be named by the folder above.
         let at = Path::new(&o.at);
-        let mount = at.ancestors().nth(depth).filter(|m| *m != Path::new("/")).unwrap_or(at);
+        let mount = o
+            .mount
+            .as_deref()
+            .filter(|m| at.starts_with(m))
+            .or_else(|| at.ancestors().nth(depth))
+            .filter(|m| *m != Path::new("/"))
+            .unwrap_or(at);
         let label = mount
             .file_name()
             .map_or_else(|| mount.display().to_string(), |n| n.to_string_lossy().into_owned());
@@ -3364,14 +3394,17 @@ fn walk(
         .num_threads(1)
         .build()
         .expect("a thread");
-    let mut stack = dirs;
-    while let Some(dir) = stack.pop() {
+    // Each folder with its parent's disk, so a folder's own is the one stat a mount takes.
+    let mut stack: Vec<(PathBuf, Option<u64>)> =
+        dirs.into_iter().map(|d| { let up = d.parent().and_then(device); (d, up) }).collect();
+    while let Some((dir, up)) = stack.pop() {
         if stop.load(Ordering::Relaxed) {
             return None;
         }
+        let here = device(&dir);
         // Kept as `below` and `held` take them: a root set as `/mnt/x/` is `/mnt/x`.
         if let Some(text) = dir.to_str().map(|t| t.trim_end_matches(std::path::MAIN_SEPARATOR)) {
-            if mounted(&dir) {
+            if matches!((here, up), (Some(a), Some(b)) if a != b) {
                 found.mounts.push(text.to_string());
             } else if had_mounts.contains(text) && mount_away(&dir) {
                 found.away.push(text.to_string());
@@ -3427,7 +3460,7 @@ fn walk(
                 if crate::cloud::unread_mount(&path) {
                     store.saw_cloud(&path);
                 } else if !left_out(&path, cfg) {
-                    stack.push(path);
+                    stack.push((path, here));
                 } else if let (Some(text), Some(size)) = (
                     path.to_str(),
                     slow.install(|| crate::sizes::walk(&path, stop)),
@@ -3558,12 +3591,26 @@ fn scan_for(
     // Changes no longer kept go at once, before the walk.
     drop_changes(store, cfg)?;
     let (roots, offline) = place(store, cfg)?;
-    // Known as away from a helper's start, before its first walk adds the disks mounted inside
-    // the roots: their hits are marked from the first search.
+    // Known as away from a helper's start, the disks mounted inside the roots too (as the last
+    // walk left them): their hits are marked from the first search, not after the walk.
+    let had_mounts = store.mounts();
+    let mounts_away: HashSet<&String> = had_mounts
+        .iter()
+        .filter(|m| roots.iter().any(|r| Path::new(m).starts_with(r)) && mount_away(Path::new(m)))
+        .collect();
     {
         let mut known = store.offline.lock().unwrap();
-        // A root back in its place is found unmarked at once, not after the walk.
-        known.retain(|k| !roots.iter().any(|r| key(r).as_deref() == Some(k.at.as_str())));
+        // A root back in its place is found unmarked at once, not after the walk; so is a disk
+        // mounted inside a root again.
+        known.retain(|k| {
+            !roots.iter().any(|r| key(r).as_deref() == Some(k.at.as_str()))
+                && !(had_mounts.contains(&k.at) && !mounts_away.contains(&k.at))
+        });
+        for m in &mounts_away {
+            if !known.iter().any(|k| k.at == **m) {
+                known.push(Offline::path(m));
+            }
+        }
         for o in &offline {
             match known.iter_mut().find(|k| k.at == o.at) {
                 Some(k) => *k = o.clone(),
@@ -4372,10 +4419,10 @@ fn place(store: &Store, cfg: &SearchConfig) -> rusqlite::Result<(Vec<PathBuf>, V
     let (mut online, mut offline) = (vec![], vec![]);
     // A root no longer read forgets that it was gone: added again, it is looked at afresh.
     {
-        let read: HashSet<String> = roots(cfg).iter().filter_map(|r| key(r)).map(|k| format!("gone:{k}")).collect();
+        let read: HashSet<String> = roots(cfg).iter().filter_map(|r| key(r)).flat_map(|k| [format!("gone:{k}"), format!("mount:{k}")]).collect();
         let db = store.db.lock().unwrap();
         let marks: Vec<String> = db
-            .prepare("SELECT key FROM meta WHERE key LIKE 'gone:%'")?
+            .prepare("SELECT key FROM meta WHERE key LIKE 'gone:%' OR key LIKE 'mount:%'")?
             .query_map([], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         for m in marks.iter().filter(|m| !read.contains(*m)) {
@@ -4414,8 +4461,16 @@ fn place(store: &Store, cfg: &SearchConfig) -> rusqlite::Result<(Vec<PathBuf>, V
                 } else {
                     crate::machine::volume(&at)
                 };
+                // Where its disk is mounted, to name the disk by while it is away.
+                let mount = volume.as_ref().and_then(|_| crate::machine::mount_point(&at)).and_then(|m| m.to_str().map(str::to_string));
                 store.place(&text, volume, &at_text, known.map(|k| k.2.as_str()))?;
-                store.db.lock().unwrap().execute("DELETE FROM meta WHERE key = ?1", [format!("gone:{text}")])?;
+                let db = store.db.lock().unwrap();
+                db.execute("DELETE FROM meta WHERE key = ?1", [format!("gone:{text}")])?;
+                match mount {
+                    Some(m) => db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)", [format!("mount:{text}"), m])?,
+                    None => db.execute("DELETE FROM meta WHERE key = ?1", [format!("mount:{text}")])?,
+                };
+                drop(db);
                 online.push(at);
             }
             None => {
@@ -4444,10 +4499,12 @@ fn place(store: &Store, cfg: &SearchConfig) -> rusqlite::Result<(Vec<PathBuf>, V
                 if gone {
                     store.db.lock().unwrap().execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, '1')", [&mark])?;
                 }
+                let mount = store.db.lock().unwrap().query_row("SELECT value FROM meta WHERE key = ?1", [format!("mount:{text}")], |r| r.get::<_, String>(0)).ok();
                 offline.push(Offline {
                     at: at.clone(),
                     disk: volume.clone().zip(inside.as_deref().map(PathBuf::from)),
                     gone,
+                    mount: mount.map(PathBuf::from),
                 });
             }
         }
@@ -5866,6 +5923,20 @@ mod tests {
             assert_eq!(found("orbit"), 1, "the rest is walked as before");
             assert!(store.mounts().contains(&key(&mnt).unwrap()), "still known as a mount");
         }
+        // A helper's start knows nothing away: the mark is set before the walk (stopped here
+        // at once), and taken off before it once the disk is mounted there again (#1141).
+        let marked = || store.search("ferry", None, 10).hits.first().is_some_and(|h| h.away.is_some());
+        store.offline.lock().unwrap().clear();
+        go.store(true, Ordering::Relaxed);
+        scan(&store, &cfg, &go).unwrap();
+        assert!(marked(), "marked before the walk");
+        MOUNTED.lock().unwrap().push(mnt.clone());
+        scan(&store, &cfg, &go).unwrap();
+        assert!(!marked(), "unmarked before the walk");
+        MOUNTED.lock().unwrap().retain(|p| *p != mnt);
+        go.store(false, Ordering::Relaxed);
+        scan(&store, &cfg, &go).unwrap();
+        assert!(marked());
         // The watcher says the file went: it is away too.
         refresh(
             &store,
@@ -6912,8 +6983,9 @@ mod tests {
         assert_eq!(store.search_words_with("orbit", None, 10, true).0.total, 0, "not found by words");
         assert_eq!(store.away_names("notes", None, 10).1, 0, "not found by name");
         assert_eq!((store.away(&notes), store.away_labels()), (None, vec![]), "not marked away");
-        // Settings: its size, not "not plugged in".
+        // Settings: its size, not "not plugged in", and that its files are left out.
         assert_eq!(store.root_sizes()[0].1.as_deref(), Some(d.join("disk").as_path()));
+        assert_eq!(store.gone_roots(), [d.join("disk")]);
         if meaning {
             assert!(store.similar("orbit plan", None, 10).is_empty(), "not found by meaning");
             assert!(store.passages("orbit plan", None, 10_000).is_empty(), "not given to Ask");
@@ -6931,6 +7003,34 @@ mod tests {
         assert_eq!(file_id(), before, "the same row: not read again");
         let marks: i64 = store.db.lock().unwrap().query_row("SELECT count(*) FROM meta WHERE key LIKE 'gone:%'", [], |r| r.get(0)).unwrap();
         assert_eq!(marks, 0, "back: no longer remembered as gone");
+        assert_eq!(store.gone_roots(), Vec::<PathBuf>::new());
+        drop(store);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Where a folder read's disk is mounted is noted while it is there, kept with it while it
+    /// is not, and forgotten with a folder no longer read (#1141).
+    #[test]
+    fn a_folder_reads_mount_point_is_noted_and_forgotten() {
+        let d = std::env::temp_dir().join(format!("coxswain-store-mountmeta-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("disk")).unwrap();
+        std::fs::write(d.join("disk/notes.txt"), b"orbit plan\n").unwrap();
+        let root = d.join("disk");
+        let cfg = SearchConfig { text_roots: vec![root.clone()], ..SearchConfig::default() };
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
+        let text = key(&root).unwrap();
+        let noted = |k: &str| store.db.lock().unwrap().query_row("SELECT value FROM meta WHERE key = ?1", [format!("mount:{k}")], |r| r.get::<_, String>(0)).ok();
+        store.db.lock().unwrap().execute("INSERT INTO meta(key, value) VALUES ('mount:/no/longer/read', '/no')", []).unwrap();
+        scan(&store, &cfg, &go).unwrap();
+        let want = crate::machine::volume(&root).and(crate::machine::mount_point(&root)).and_then(|m| m.to_str().map(str::to_string));
+        assert_eq!(noted(&text), want);
+        assert_eq!(noted("/no/longer/read"), None, "forgotten with its folder");
+        // Deleted: kept with it, to name it by.
+        std::fs::remove_dir_all(&root).unwrap();
+        scan(&store, &cfg, &go).unwrap();
+        let kept = store.offline.lock().unwrap().iter().find(|o| o.at == text).map(|o| o.mount.clone());
+        assert_eq!(kept, Some(want.map(PathBuf::from)));
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -6948,7 +7048,7 @@ mod tests {
         let papers = key(&media.join("papers")).unwrap();
         let share = key(&d.join("share")).unwrap();
         *store.offline.lock().unwrap() = vec![
-            Offline { at: papers.clone(), disk: Some(("ABCD-1234".into(), PathBuf::from(format!("{sep}papers")))), gone: false },
+            Offline { at: papers.clone(), disk: Some(("ABCD-1234".into(), PathBuf::from(format!("{sep}papers")))), gone: false, mount: None },
             Offline::path(&share),
         ];
         let a = store.away(&media.join("papers").join("2024").join("tax.pdf")).unwrap();
@@ -6960,8 +7060,16 @@ mod tests {
         assert_eq!(a.mark(), crate::t!("find.away_mark", "disk" => "BACKUP1"));
         // A btrfs subvolume: the file system's top is `/@backup`, mounted at BACKUP2.
         let sub = key(&d.join("media").join("BACKUP2")).unwrap();
-        store.offline.lock().unwrap().push(Offline { at: sub, disk: Some(("EF".into(), PathBuf::from(format!("{sep}@backup")))), gone: false });
+        store.offline.lock().unwrap().push(Offline { at: sub, disk: Some(("EF".into(), PathBuf::from(format!("{sep}@backup")))), gone: false, mount: None });
         assert_eq!(store.away(&d.join("media").join("BACKUP2").join("a.txt")).unwrap().label, "BACKUP2");
+        // A subvolume named as the folder it is mounted on (`/data` at `mnt/data`): where it
+        // was mounted names it, not the folder above (#1141).
+        let data = d.join("mnt").join("data");
+        let inside = PathBuf::from(format!("{sep}data{sep}papers"));
+        store.offline.lock().unwrap().push(Offline { at: key(&data.join("papers")).unwrap(), disk: Some(("GH".into(), inside)), gone: false, mount: Some(data.clone()) });
+        assert_eq!(store.away(&data.join("papers").join("a.txt")).unwrap().label, "data");
+        store.offline.lock().unwrap().last_mut().unwrap().mount = None;
+        assert_eq!(store.away(&data.join("papers").join("a.txt")).unwrap().label, "mnt", "told from the place alone");
         let b = store.away(&d.join("share").join("notes.txt")).unwrap();
         assert_eq!((b.label.as_str(), b.disk), ("share", None));
         // The folder itself and its neighbours are not on it.
@@ -7618,7 +7726,7 @@ mod tests {
         let found = || store.similar("zebra quartz", None, 10).into_iter().map(|h| h.path).collect::<Vec<_>>();
         assert_eq!(found(), [d.join("home/old/exact.txt")], "the window under the best");
         let old = key(&d.join("home/old")).unwrap();
-        *store.offline.lock().unwrap() = vec![Offline { at: old.clone(), disk: None, gone: true }];
+        *store.offline.lock().unwrap() = vec![Offline { at: old.clone(), disk: None, gone: true, mount: None }];
         assert_eq!(found(), [d.join("home/road.txt")]);
         // The sieve gives none of its places to the hidden file.
         let exact: i64 = store.db.lock().unwrap().query_row("SELECT id FROM files WHERE path = ?1", [key(&d.join("home/old/exact.txt")).unwrap()], |r| r.get(0)).unwrap();

@@ -3575,6 +3575,7 @@
  "settings.search_forget_confirm": "Kliknij ponownie, aby usunąć",
  "settings.search_names_only_none": "Brak",
  "settings.search_root_away": "{size} w indeksie, zachowane, póki jego dysk nie jest podłączony: {files} nadal można znaleźć. Usuń zapomina go.",
+ "settings.search_root_gone": "{size} w indeksie, zachowane, póki folderu nie ma; jego pliki są pomijane w Znajdź. Usuń zapomina go.",
  "settings.search_root_size": "{size} w indeksie",
  "settings.search_roots_home": "Twój folder domowy",
  "settings.search_tool_gs": "Ghostscript: tekst plików PostScript (.ps, .eps)",

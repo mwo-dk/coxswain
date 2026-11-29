@@ -3423,6 +3423,7 @@
  "settings.search_forget_confirm": "Klik nogmaals om te verwijderen",
  "settings.search_names_only_none": "Geen",
  "settings.search_root_away": "{size} in de index, bewaard zolang de schijf niet is aangesloten: {files} zijn nog te vinden. Verwijderen vergeet hem.",
+ "settings.search_root_gone": "{size} in de index, bewaard zolang de map er niet is; de bestanden erin blijven buiten Zoeken. Verwijderen vergeet hem.",
  "settings.search_root_size": "{size} in de index",
  "settings.search_roots_home": "Je persoonlijke map",
  "settings.search_tool_gs": "Ghostscript: de tekst van PostScript-bestanden (.ps, .eps)",

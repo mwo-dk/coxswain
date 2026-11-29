@@ -3499,6 +3499,7 @@
  "settings.search_forget_confirm": "Klikněte znovu pro odstranění",
  "settings.search_names_only_none": "Žádné",
  "settings.search_root_away": "{size} v indexu, uchováno, dokud jeho disk není připojen: {files} lze stále najít. Odebrat jej zapomene.",
+ "settings.search_root_gone": "{size} v indexu, uchováno, dokud složka chybí; její soubory Najít vynechává. Odebrat ji zapomene.",
  "settings.search_root_size": "{size} v indexu",
  "settings.search_roots_home": "Vaše domovská složka",
  "settings.search_tool_gs": "Ghostscript: text souborů PostScript (.ps, .eps)",

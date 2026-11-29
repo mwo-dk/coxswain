@@ -624,6 +624,7 @@ mod tests {
             bytes: 0,
             paused: false,
             roots: vec![],
+            gone: vec![],
             tools: vec![("tesseract".into(), false)],
             meaning: false,
             meaning_pending: 0,
