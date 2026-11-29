@@ -506,6 +506,11 @@ fn amd_on_linux(
     amd.into_iter().nth(card.unwrap_or(0))
 }
 
+/// The PCI device ids of the Radeons in a Ryzen whose BIOS may carve out more than 8 GB:
+/// Strix Halo (Ryzen AI Max, 0x1586), Strix Point (0x150e), Krackan Point (0x1114), Phoenix
+/// and Hawk Point (0x15bf, 0x15c8, 0x1900). A card never has one of them.
+const BIG_CARVE_OUT: [&str; 6] = ["0x1586", "0x150e", "0x1114", "0x15bf", "0x15c8", "0x1900"];
+
 /// One AMD GPU from the kernel's view of it, and whether it shares the system's memory. A
 /// Ryzen's Radeon has only a carve-out as VRAM (of any size the BIOS sets) and borrows the
 /// rest through GTT, which is what it may use. A card's GTT is system memory too, far slower
@@ -513,19 +518,18 @@ fn amd_on_linux(
 /// makes for a card only: `board_info` (Linux 6.7 and later) and `pcie_bw` (older kernels too;
 /// its PCIe counters do not work on an APU, so amdgpu hides it there). Without power
 /// management (`amdgpu.dpm=0`, some virtual machines) a card has neither, so VRAM above 8 GB
-/// also marks a card: a Ryzen AI Max carving out more (it allows 16–96 GB) counts its
-/// carve-out alone.
+/// also marks a card, unless the device is one of the Radeons in a Ryzen that let the BIOS
+/// carve out more (`BIG_CARVE_OUT`): a Ryzen AI Max allows 16–96 GB, and borrows the rest.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn amd_device_on_linux(dev: &std::path::Path) -> ((Vendor, String, Option<u64>), bool) {
-    let bytes = |f: &str| {
-        std::fs::read_to_string(dev.join(f))
-            .ok()
-            .and_then(|b| b.trim().parse::<u64>().ok())
-    };
+    let read = |f: &str| std::fs::read_to_string(dev.join(f)).ok();
+    let bytes = |f: &str| read(f).and_then(|b| b.trim().parse::<u64>().ok());
     let (vram, gtt) = (bytes("mem_info_vram_total"), bytes("mem_info_gtt_total"));
-    let card = dev.join("board_info").exists()
-        || dev.join("pcie_bw").exists()
-        || vram.is_some_and(|v| v > 8 << 30);
+    let apu = read("device").is_some_and(|d| BIG_CARVE_OUT.contains(&d.trim()));
+    let card = !apu
+        && (dev.join("board_info").exists()
+            || dev.join("pcie_bw").exists()
+            || vram.is_some_and(|v| v > 8 << 30));
     let shared = !card && gtt > vram;
     let gb = if shared { gtt } else { vram }.map(|b| b.div_ceil(1 << 30));
     let name = std::fs::read_to_string(dev.join("product_name"))
@@ -2089,6 +2093,24 @@ mod tests {
                 ("mem_info_gtt_total", &(60 * GIB).to_string()),
             ],
         );
+        // A Ryzen AI Max with 64 GB carved out (its device id, no `board_info` or `pcie_bw`):
+        // shared, counts its GTT, not taken for a card. Another device of that size is a card.
+        let ai_max = dev(
+            "ai-max",
+            &[
+                ("device", "0x1586\n"),
+                ("mem_info_vram_total", &(64 * GIB).to_string()),
+                ("mem_info_gtt_total", &(96 * GIB).to_string()),
+            ],
+        );
+        let big_card = dev(
+            "big-card",
+            &[
+                ("device", "0x744c\n"),
+                ("mem_info_vram_total", &(24 * GIB).to_string()),
+                ("mem_info_gtt_total", &(32 * GIB).to_string()),
+            ],
+        );
         // A desktop Ryzen's small Radeon listed before a card: the card.
         let both: Vec<_> = ryzen.iter().chain(&card).cloned().collect();
         let got = |d| amd_on_linux(d).map(|((_, n, gb), s)| (n, gb, s));
@@ -2106,6 +2128,8 @@ mod tests {
         let mixed: Vec<_> = ryzen.iter().chain(&old_small).cloned().collect();
         assert_eq!(got(&mixed), Some(("AMD Radeon".into(), Some(2), false)));
         assert_eq!(got(&big_carve), Some(("AMD Radeon".into(), Some(60), true)));
+        assert_eq!(got(&ai_max), Some(("AMD Radeon".into(), Some(96), true)));
+        assert_eq!(got(&big_card), Some(("AMD Radeon".into(), Some(24), false)));
         let _ = std::fs::remove_dir_all(&root);
     }
 
