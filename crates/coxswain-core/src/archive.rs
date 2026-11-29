@@ -7745,10 +7745,11 @@ mod tests {
         std::fs::write(d.join("x.txt"), "x".repeat(100_000)).unwrap();
         let zip = d.join("shared.zip");
         create(&zip, &[d.join("x.txt")]).unwrap();
+        let program = crate::TestProgram::new();
         let kids: Vec<_> = ["a", "b", "c"]
             .iter()
             .map(|tag| {
-                std::process::Command::new(std::env::current_exe().unwrap())
+                std::process::Command::new(program.path())
                     .args([
                         "archive::tests::archive_writes_wait_for_other_processes",
                         "--exact",

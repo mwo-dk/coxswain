@@ -7464,7 +7464,8 @@ mod wide_letters {
         // The language is the whole process's: the check runs in a process of its own, so
         // no other test reads Japanese.
         if std::env::var_os("COXSWAIN_WIDE_TEST").is_none() {
-            let out = std::process::Command::new(std::env::current_exe().unwrap())
+            let program = coxswain_core::TestProgram::new();
+            let out = std::process::Command::new(program.path())
                 .args(["wide_letters::", "--test-threads=1"])
                 .env("COXSWAIN_WIDE_TEST", "1")
                 .output()

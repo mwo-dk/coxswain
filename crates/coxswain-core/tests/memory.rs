@@ -1346,11 +1346,12 @@ fn memory_table() {
     let home = dir().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let mut rows = vec![];
+    let program = coxswain_core::TestProgram::new();
     for case in cases() {
         if !only.is_empty() && !only.iter().any(|o| case.name.contains(o.as_str())) {
             continue;
         }
-        let out = Command::new(std::env::current_exe().unwrap())
+        let out = Command::new(program.path())
             .args([
                 "--ignored",
                 "--exact",

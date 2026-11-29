@@ -138,6 +138,39 @@ pub fn test_limit(normal: std::time::Duration) -> std::time::Duration {
     }
 }
 
+/// A private copy of the running test program, for a test that runs it again as a child. A
+/// rebuild in the same target folder replaces the original while tests run (the path then names
+/// a deleted file); the copy stays. A hard link when the file system allows, else a copy; it is
+/// removed on drop.
+#[doc(hidden)]
+pub struct TestProgram(std::path::PathBuf);
+
+impl TestProgram {
+    pub fn new() -> Self {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let exe = std::env::current_exe().unwrap();
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mut to = std::env::temp_dir().join(format!("coxswain-testprog-{}-{n}", std::process::id()));
+        if let Some(ext) = exe.extension() {
+            to.set_extension(ext);
+        }
+        if std::fs::hard_link(&exe, &to).is_err() {
+            std::fs::copy(&exe, &to).unwrap();
+        }
+        Self(to)
+    }
+
+    pub fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for TestProgram {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 /// Whether the tests run on a slow machine: `COXSWAIN_SLOW_CI=1`, or a BSD or illumos.
 pub(crate) fn slow_test_machine() -> bool {
     cfg!(any(
