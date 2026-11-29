@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Fails at once unless the draft this Release run made (id $ID, tag $TAG) is still there and is
 # still this run's: its notes name this run (`<!-- release run N -->`, written by the draft job).
-# Run by release.yml at the start of each job that builds into the draft, before each upload by
-# tag, and before publishing. Without it, `gh run rerun --failed` of a build job after `discard`
-# deleted the draft built for an hour and then failed, and one after another run had made a new
-# draft for the same tag uploaded this run's files, from its own commit, into that one.
+# Run by release.yml before each upload by tag and before publishing. Without it, `gh run rerun
+# --failed` after `discard` deleted the draft would fail later and less clearly, and one after
+# another run had made a new draft for the same tag would upload this run's files, from its own
+# commit, into that one. The build jobs cannot run it: they have a read token only, which does
+# not see drafts.
 # Needs GH_TOKEN, REPO, TAG and ID; run from the root.
 set -euo pipefail
 again="start this run again in full (gh run rerun $GITHUB_RUN_ID, without --failed), or Release by hand (gh workflow run release.yml)"

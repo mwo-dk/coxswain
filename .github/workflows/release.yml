@@ -21,11 +21,19 @@ name: Release
 #
 #   version ─┬─ test-ci, test-freebsd, test-netbsd, test-openbsd, test-illumos,
 #            │  test-termux, test-flatpak, test-nix          (the systems' own workflows, in parallel)
-#            ├─ preflight (the channels' tokens work) ──────────────────────────────────┐
-#            └─ draft ── boms ── desktop, terminal, freebsd, other-unix ── verify ── publish
-#                                                                            │     ├─ crates, taps,
-#                                                         (rehearsal) rehearse ─┤     │  freebsd-port, aur
-#                                       (anything failed, or a rehearsal: discard) ──┘
+#            ├─ stage (a rehearsal: the release pull request's changes, checked)
+#            ├─ preflight (the channels' tokens work) ──────────────────────────────────────┐
+#            └─ draft ─┬─ boms ── desktop (── macos-sign), terminal, freebsd, other-unix ── verify ── publish
+#                      └─ crates-pack (both crates packed and built) ───────────────────────┘  │  ├─ crates, taps, aur,
+#                                                              (rehearsal) rehearse ─┤     │  freebsd-port ── freebsd-bugzilla
+#                                            (anything failed, or a rehearsal: discard) ──┘
+#
+# Tokens and build code never share a job. A job that runs build code (every dependency's build
+# script and npm's scripts, in a virtual machine too, since its files come back to the runner)
+# has only a read token and no secret: it hands what it made on as artifacts. A job that writes
+# (the draft, an upload, a publish, a secret) builds nothing; it takes those artifacts. Build code
+# could otherwise plant something for a later step of its job: $GITHUB_ENV, $GITHUB_PATH, a
+# replaced `gh` or `cargo`, an edited script (#1142).
 #
 # Never a partial release: every system and every file, or nothing. A failed test stops the run
 # before the draft; a missing file, or a channel's token that is missing or does not work
@@ -258,11 +266,47 @@ jobs:
     if: needs.version.outputs.nix == 'true'
     uses: ./.github/workflows/nix.yml
 
+  # A rehearsal builds what tomorrow's release pull request makes: its changes
+  # (packaging/release-pr.py), checked here against master's commit, so a fault shows today and
+  # not on tomorrow's pull request. The tests run every dependency's build script, so this job
+  # writes nothing: the draft job makes the same changes again and commits them, and they must
+  # hash the same. A release runs nothing here.
+  stage:
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: read # release-pr.py reads the milestone's open issues
+    outputs:
+      changes: ${{ steps.make.outputs.changes }}
+    env:
+      TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.version.outputs.rehearsal == 'true'
+        with:
+          persist-credentials: false
+          ref: ${{ needs.version.outputs.sha }}
+      # The token only here, before anything builds.
+      - id: make
+        if: needs.version.outputs.rehearsal == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ "$(python3 packaging/release-pr.py)" = "${TAG#v}" ] || { echo "::error::release-pr.py did not make $TAG"; exit 1; }
+          echo "changes=$(git add -u && git diff --cached --binary | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - if: needs.version.outputs.rehearsal == 'true'
+        run: |
+          python3 tools/docs-check.py --base "$(git rev-parse HEAD)" || { echo "::error::the docs check fails on $TAG's release changes"; exit 1; }
+          python3 tools/msrv-check.py || { echo "::error::the MSRV check fails on $TAG's release changes"; exit 1; }
+          cargo test -p coxswain-core --locked --test docs || { echo "::error::the docs tests fail on $TAG's release changes"; exit 1; }
+
   # The gate, then the draft. One release run for a version at a time: a second run for the same
   # version (one started by hand, or a rerun) waits here, then sees the first run's draft and
-  # leaves the release to it, or its published release and stops.
+  # leaves the release to it, or its published release and stops. Nothing here builds.
   draft:
-    needs: [version, test-ci, test-freebsd, test-netbsd, test-openbsd, test-illumos, test-termux, test-flatpak, test-nix]
+    needs: [version, stage, test-ci, test-freebsd, test-netbsd, test-openbsd, test-illumos, test-termux, test-flatpak, test-nix]
     if: ${{ !cancelled() && needs.version.outputs.release == 'true' }}
     concurrency:
       group: release-${{ needs.version.outputs.tag }}
@@ -292,24 +336,20 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ needs.version.outputs.sha }}
-      # A rehearsal builds what tomorrow's release pull request makes: its changes, committed on
+      # A rehearsal: the release pull request's changes (checked by `stage`), committed on
       # rehearsal/vX.Y.Z (deleted again by `discard`). GITHUB_TOKEN's push starts no workflow.
-      # The token only where `gh` is needed: the tests below run every dependency's build script.
-      - name: Make the release pull request's changes
+      # release-pr.py runs no build code (`cargo update --workspace` resolves, it builds nothing).
+      - id: stage
         if: needs.version.outputs.rehearsal == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          CHECKED: ${{ needs.stage.outputs.changes }}
         run: |
           [ "$(python3 packaging/release-pr.py)" = "${TAG#v}" ] || { echo "::error::release-pr.py did not make $TAG"; exit 1; }
-      - id: stage
-        if: needs.version.outputs.rehearsal == 'true'
-        run: |
-          # The test jobs ran on master's commit: what release-pr.py wrote is checked here, against
-          # that commit (still HEAD), so a fault shows today and not on tomorrow's pull request.
-          python3 tools/docs-check.py --base "$(git rev-parse HEAD)" || { echo "::error::the docs check fails on $TAG's release changes"; exit 1; }
-          python3 tools/msrv-check.py || { echo "::error::the MSRV check fails on $TAG's release changes"; exit 1; }
-          cargo test -p coxswain-core --locked --test docs || { echo "::error::the docs tests fail on $TAG's release changes"; exit 1; }
-          git -c user.name="Coxswain rehearsal" -c user.email="rehearsal@invalid" commit -qam "Rehearsal of $TAG"
+          git add -u
+          [ "$(git diff --cached --binary | sha256sum | cut -d' ' -f1)" = "$CHECKED" ] ||
+            { echo "::error::release-pr.py made other changes than the ones the stage job checked"; git diff --cached --stat; exit 1; }
+          git -c user.name="Coxswain rehearsal" -c user.email="rehearsal@invalid" commit -qm "Rehearsal of $TAG"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Push the rehearsal's branch
         if: needs.version.outputs.rehearsal == 'true'
@@ -357,28 +397,18 @@ jobs:
           packaging/retry.sh gh release create "$TAG" --draft --target "$SHA" --title "Coxswain $TAG" --notes-file notes.md
           echo "id=$(gh release view "$TAG" --json databaseId -q .databaseId)" >> "$GITHUB_OUTPUT"
 
-  # The SBOMs, the CBOM and the third-party notices (tools/bom/README.md), uploaded to the draft.
-  # The terminal archives and the desktop installers take the notices from there.
+  # The SBOMs, the CBOM and the third-party notices (tools/bom/README.md), for the draft (verify
+  # uploads them). The terminal archives and the desktop installers take the notices from here.
+  # Each build job below has a read token only and hands its files on as a `files-…` artifact.
   boms:
     needs: draft
     if: needs.draft.outputs.id != ''
-    permissions:
-      contents: write
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ needs.draft.outputs.sha }}
-      # Fails at once when this run's draft is gone or another run's (a rerun with --failed).
-      - name: The draft is still this run's
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.draft.outputs.tag }}
-          ID: ${{ needs.draft.outputs.id }}
-          REPO: ${{ github.repository }}
-        run: bash .github/draft-check.sh
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: stable
@@ -396,38 +426,39 @@ jobs:
       # The versions generate.sh expects; rust-cache keeps them between runs.
       - run: cargo install --locked cargo-cyclonedx@0.5.7 cargo-about@0.8.4
       - run: tools/bom/generate.sh dist-bom
-      - name: Upload
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.draft.outputs.tag }}
-          ID: ${{ needs.draft.outputs.id }}
-          REPO: ${{ github.repository }}
-        run: |
-          .github/draft-check.sh
-          packaging/retry.sh gh release upload --clobber "$TAG" dist-bom/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: files-boms
+          path: dist-bom/*
+          if-no-files-found: error
+          retention-days: 3
 
   desktop:
     needs: [draft, boms]
     if: needs.draft.outputs.id != ''
-    permissions:
-      contents: write
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-22.04 # oldest glibc still supported, so the AppImage runs on more distros
+          - id: linux-x64
+            os: ubuntu-22.04 # oldest glibc still supported, so the AppImage runs on more distros
             args: ""
           # ARM64 Linux (Raspberry Pi OS 64-bit, Asahi, ARM servers, ChromeOS): 22.04's glibc 2.35,
           # so the .deb and AppImage run on Debian 12 / Raspberry Pi OS Bookworm (2.36) too.
-          - os: ubuntu-22.04-arm
+          - id: linux-arm64
+            os: ubuntu-22.04-arm
             args: ""
-          - os: macos-latest
+          - id: macos-arm64
+            os: macos-latest
             args: --target aarch64-apple-darwin
-          - os: macos-latest
+          - id: macos-x64
+            os: macos-latest
             args: --target x86_64-apple-darwin
-          - os: windows-latest
+          - id: windows-x64
+            os: windows-latest
             args: ""
-          - os: windows-11-arm # Windows on ARM, native
+          - id: windows-arm64
+            os: windows-11-arm # Windows on ARM, native
             args: ""
     runs-on: ${{ matrix.os }}
     steps:
@@ -435,15 +466,6 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ needs.draft.outputs.sha }}
-      # Fails at once when this run's draft is gone or another run's (a rerun with --failed).
-      - name: The draft is still this run's
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.draft.outputs.tag }}
-          ID: ${{ needs.draft.outputs.id }}
-          REPO: ${{ github.repository }}
-        run: bash .github/draft-check.sh
       - name: Linux libraries
         if: runner.os == 'Linux'
         uses: ./.github/actions/apt-install
@@ -465,47 +487,16 @@ jobs:
         working-directory: gui
       # The licences of everything inside, installed with the app. Only release builds bundle it,
       # through --config below, so other builds need no such file.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: files-boms
+          path: boms
       - name: Third-party notices
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.draft.outputs.tag }}
-        # GitHub's API answers a 500 now and then: try again before failing the release.
-        run: bash packaging/retry.sh gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -p THIRD-PARTY-NOTICES.md -D gui/src-tauri --clobber
-      # Developer ID signing and notarisation, when the Apple secrets are set: macOS then keeps
-      # its privacy answers (Desktop, Documents …) from one version to the next. Without them
-      # the app is ad-hoc signed (tauri.conf.json's "-"), as before. docs/systems/macos.md.
-      - name: Apple signing
-        if: runner.os == 'macOS'
-        shell: bash
-        env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          if [ -z "$APPLE_CERTIFICATE" ] || [ -z "$APPLE_CERTIFICATE_PASSWORD" ]; then
-            echo "::notice title=macOS signing::No APPLE_CERTIFICATE secret: the app is ad-hoc signed and not notarised."
-            exit 0
-          fi
-          {
-            echo "APPLE_SIGNING_IDENTITY=Developer ID Application"
-            for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD; do
-              printf '%s<<APPLE_EOF\n%s\nAPPLE_EOF\n' "$name" "${!name}"
-            done
-            if [ -n "$APPLE_ID" ] && [ -n "$APPLE_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
-              for name in APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
-                printf '%s<<APPLE_EOF\n%s\nAPPLE_EOF\n' "$name" "${!name}"
-              done
-            fi
-          } >> "$GITHUB_ENV"
-          if [ -z "$APPLE_ID" ] || [ -z "$APPLE_PASSWORD" ] || [ -z "$APPLE_TEAM_ID" ]; then
-            echo "::notice title=macOS signing::Signed with the Developer ID, but not notarised: APPLE_ID, APPLE_PASSWORD or APPLE_TEAM_ID is missing."
-          fi
-      # Built without a token: the build runs every dependency's build script and npm's. Tried
-      # four times in all, as tauri-action did (macOS's hdiutil fails now and then). The files
-      # keep tauri-action's names: the bundler's, and Coxswain_X.Y.Z_<arch>.app.tar.gz for the
+        run: cp boms/THIRD-PARTY-NOTICES.md gui/src-tauri/
+      # Ad-hoc signed (tauri.conf.json's "-"): with the Apple secrets set, macos-sign signs it.
+      # Tried four times in all, as tauri-action did (macOS's hdiutil fails now and then). The
+      # files keep tauri-action's names: the bundler's, and Coxswain_X.Y.Z_<arch>.app.tar.gz for the
       # macOS app (named as its .dmg), as packaging/release-assets.sh lists them.
       - name: Build
         shell: bash
@@ -531,23 +522,107 @@ jobs:
           done
           ls -l out
           [ -n "$(ls -A out)" ] || { echo "::error::The desktop build made no installer."; exit 1; }
-      # The token only here, after the draft check (#1071).
-      - name: Upload to the draft
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: files-desktop-${{ matrix.id }}
+          path: out/*
+          if-no-files-found: error
+          retention-days: 3
+
+  # Developer ID signing and notarisation of the macOS app, when the Apple secrets are set: macOS
+  # then keeps its privacy answers (Desktop, Documents …) from one version to the next. Without
+  # them the app stays ad-hoc signed, as the desktop job built it. docs/systems/macos.md.
+  # A job of its own, so the secrets never meet build code: it signs the built app (hardened
+  # runtime), puts it in a new .dmg beside a link to Applications, signs and notarises that and
+  # staples both, and hands them on as `signed-…`, which verify uploads in place of the desktop
+  # job's. Only codesign, hdiutil and notarytool run here.
+  macos-sign:
+    needs: [draft, desktop]
+    if: needs.draft.outputs.id != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        id: [macos-arm64, macos-x64]
+    runs-on: macos-latest
+    defaults:
+      run:
         shell: bash
+    steps:
+      - id: have
         env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.draft.outputs.tag }}
-          ID: ${{ needs.draft.outputs.id }}
-          REPO: ${{ github.repository }}
+          SIGN: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' }}
+          NOTARISE: ${{ secrets.APPLE_ID != '' && secrets.APPLE_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
         run: |
-          bash .github/draft-check.sh
-          bash packaging/retry.sh gh release upload --clobber "$TAG" --repo "$REPO" out/*
+          if [ "$SIGN" != true ]; then
+            echo "::notice title=macOS signing::No APPLE_CERTIFICATE secret: the app is ad-hoc signed and not notarised."
+          elif [ "$NOTARISE" != true ]; then
+            echo "::notice title=macOS signing::Signed with the Developer ID, but not notarised: APPLE_ID, APPLE_PASSWORD or APPLE_TEAM_ID is missing."
+          fi
+          { echo "sign=$SIGN"; echo "notarise=$NOTARISE"; } >> "$GITHUB_OUTPUT"
+      - if: steps.have.outputs.sign == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: files-desktop-${{ matrix.id }}
+          path: in
+      - name: Sign and notarise
+        if: steps.have.outputs.sign == 'true'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          NOTARISE: ${{ steps.have.outputs.notarise }}
+        run: |
+          set -euo pipefail
+          kc="$RUNNER_TEMP/sign.keychain-db"
+          kcpw=$(openssl rand -hex 16)
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$kcpw" "$kc"
+          trap 'security delete-keychain "$kc" || true; rm -f "$RUNNER_TEMP/cert.p12"' EXIT
+          security set-keychain-settings -lut 3600 "$kc"
+          security unlock-keychain -p "$kcpw" "$kc"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$kcpw" "$kc" >/dev/null
+          # shellcheck disable=SC2046 # the keychains already in the search list, one word each
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          id="Developer ID Application"
+          dmgs=(in/*.dmg)
+          [ ${#dmgs[@]} = 1 ] && [ -f "${dmgs[0]}" ] || { echo "::error::expected one .dmg from the desktop job: ${dmgs[*]}"; exit 1; }
+          dmg=$(basename "${dmgs[0]}")
+          name=${dmg%.dmg}
+          mkdir app out stage
+          tar xzf "in/$name.app.tar.gz" -C app
+          codesign --force --deep --options runtime --timestamp --keychain "$kc" --sign "$id" app/Coxswain.app
+          codesign --verify --deep --strict --verbose=2 app/Coxswain.app
+          cp -R app/Coxswain.app stage/
+          ln -s /Applications stage/Applications
+          for i in 1 2 3 4; do
+            hdiutil create -volname Coxswain -srcfolder stage -ov -format UDZO "out/$dmg" && break
+            [ "$i" = 4 ] && exit 1
+            echo "::warning::hdiutil failed (try $i of 4): trying again."; sleep 10
+          done
+          codesign --force --timestamp --keychain "$kc" --sign "$id" "out/$dmg"
+          if [ "$NOTARISE" = true ]; then
+            xcrun notarytool submit "out/$dmg" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" \
+              --wait --output-format json | tee notary.json
+            [ "$(jq -r .status notary.json)" = Accepted ] || { echo "::error title=macOS signing::notarisation was not accepted (above)"; exit 1; }
+            xcrun stapler staple "out/$dmg"
+            xcrun stapler staple app/Coxswain.app
+          fi
+          tar czf "out/$name.app.tar.gz" -C app Coxswain.app
+          ls -l out
+      - if: steps.have.outputs.sign == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-${{ matrix.id }}
+          path: out/*
+          if-no-files-found: error
+          retention-days: 3
 
   terminal:
     needs: [draft, boms]
     if: needs.draft.outputs.id != ''
-    permissions:
-      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -567,15 +642,6 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ needs.draft.outputs.sha }}
-      # Fails at once when this run's draft is gone or another run's (a rerun with --failed).
-      - name: The draft is still this run's
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.draft.outputs.tag }}
-          ID: ${{ needs.draft.outputs.id }}
-          REPO: ${{ github.repository }}
-        run: bash .github/draft-check.sh
       - name: musl toolchain
         if: runner.os == 'Linux'
         uses: ./.github/actions/apt-install
@@ -590,18 +656,18 @@ jobs:
       - env:
           TARGET: ${{ matrix.target }}
         run: cargo build --release --locked -p coxswain --target "$TARGET"
-      - name: Package and upload
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: files-boms
+          path: boms
+      - name: Package
         env:
-          GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.draft.outputs.tag }}
           TARGET: ${{ matrix.target }}
-          ID: ${{ needs.draft.outputs.id }}
-          REPO: ${{ github.repository }}
         run: |
           name="coxswain-terminal-$TAG-$TARGET"
-          mkdir "$name"
-          cp LICENSE README.md "$name/"
-          bash packaging/retry.sh gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -p THIRD-PARTY-NOTICES.md -D "$name" --clobber
+          mkdir "$name" out
+          cp LICENSE README.md boms/THIRD-PARTY-NOTICES.md "$name/"
           if [ "$RUNNER_OS" = Windows ]; then
             # A Windows without the Visual C++ Redistributable has no vcruntime140.dll (build.rs).
             # The import table names it in capitals; the changelog the app carries names it in
@@ -616,8 +682,13 @@ jobs:
             file="$name.tar.gz"
           fi
           if command -v sha256sum >/dev/null; then sha256sum "$file" > "$file.sha256"; else shasum -a 256 "$file" > "$file.sha256"; fi
-          bash .github/draft-check.sh
-          bash packaging/retry.sh gh release upload --clobber "$TAG" "$file" "$file.sha256"
+          mv "$file" "$file.sha256" out/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: files-terminal-${{ matrix.target }}
+          path: out/*
+          if-no-files-found: error
+          retention-days: 3
 
   # FreeBSD: both apps, built in a FreeBSD 14.5 virtual machine. The terminal app needs nothing
   # beyond the base system; the desktop app needs WebKitGTK from packages (install-freebsd.sh
@@ -625,8 +696,6 @@ jobs:
   freebsd:
     needs: [draft, boms]
     if: needs.draft.outputs.id != ''
-    permissions:
-      contents: write
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -634,15 +703,6 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ needs.draft.outputs.sha }}
-      # Fails at once when this run's draft is gone or another run's (a rerun with --failed).
-      - name: The draft is still this run's
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.draft.outputs.tag }}
-          ID: ${{ needs.draft.outputs.id }}
-          REPO: ${{ github.repository }}
-        run: bash .github/draft-check.sh
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -672,14 +732,15 @@ jobs:
             mkdir out
             cp target/release/coxswain target/release/coxswain-gui out/
             rm -rf target
-      - name: Package and upload
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: files-boms
+          path: boms
+      - name: Package
         env:
-          GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.draft.outputs.tag }}
-          ID: ${{ needs.draft.outputs.id }}
-          REPO: ${{ github.repository }}
         run: |
-          packaging/retry.sh gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -p THIRD-PARTY-NOTICES.md --clobber
+          cp boms/THIRD-PARTY-NOTICES.md .
           target=x86_64-unknown-freebsd
           term="coxswain-terminal-$TAG-$target"
           desk="coxswain-desktop-$TAG-$target"
@@ -691,12 +752,17 @@ jobs:
           cp out/coxswain-gui "$desk/"
           cp gui/src-tauri/icons/128x128.png "$desk/coxswain.png"
           cp packaging/freebsd/coxswain.desktop "$desk/"
+          mkdir dist
           for d in "$term" "$desk"; do
-            tar czf "$d.tar.gz" "$d"
-            sha256sum "$d.tar.gz" > "$d.tar.gz.sha256"
+            tar czf "dist/$d.tar.gz" "$d"
+            (cd dist && sha256sum "$d.tar.gz" > "$d.tar.gz.sha256")
           done
-          .github/draft-check.sh
-          packaging/retry.sh gh release upload --clobber "$TAG" "$term.tar.gz" "$term.tar.gz.sha256" "$desk.tar.gz" "$desk.tar.gz.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: files-freebsd
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 3
 
   # NetBSD, OpenBSD and illumos: the terminal app (and on NetBSD and OpenBSD the desktop app, experimental),
   # each built in a virtual machine of that system and packed here (packaging/pack-unix.sh).
@@ -705,8 +771,6 @@ jobs:
   other-unix:
     needs: [draft, boms]
     if: needs.draft.outputs.id != ''
-    permissions:
-      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -721,15 +785,6 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ needs.draft.outputs.sha }}
-      # Fails at once when this run's draft is gone or another run's (a rerun with --failed).
-      - name: The draft is still this run's
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.draft.outputs.tag }}
-          ID: ${{ needs.draft.outputs.id }}
-          REPO: ${{ github.repository }}
-        run: bash .github/draft-check.sh
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: matrix.sys == 'netbsd' || matrix.sys == 'openbsd'
         with:
@@ -809,14 +864,15 @@ jobs:
             PATH="/opt/ooce/bin:$PATH" cargo build --release --locked -p coxswain
             mkdir out && cp target/release/coxswain out/
             rm -rf target
-      - name: Package and upload
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: files-boms
+          path: boms
+      - name: Package
         env:
-          GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.draft.outputs.tag }}
-          ID: ${{ needs.draft.outputs.id }}
-          REPO: ${{ github.repository }}
         run: |
-          packaging/retry.sh gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -p THIRD-PARTY-NOTICES.md --clobber
+          cp boms/THIRD-PARTY-NOTICES.md .
           sh packaging/pack-unix.sh "$TAG" "${{ matrix.target }}" out dist "${{ matrix.service }}"
           if [ -f out/coxswain-gui ]; then
             desk="coxswain-desktop-$TAG-${{ matrix.target }}"
@@ -826,14 +882,19 @@ jobs:
             tar czf "dist/$desk.tar.gz" "$desk"
             (cd dist && sha256sum "$desk.tar.gz" > "$desk.tar.gz.sha256")
           fi
-          .github/draft-check.sh
-          packaging/retry.sh gh release upload --clobber "$TAG" dist/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: files-unix-${{ matrix.sys }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 3
 
   # Every file the matrices above make (packaging/release-assets.sh), each archive's .sha256 and
   # one SHA256SUMS over all of them, or no release: on any gap this fails, says what is missing,
-  # and `discard` deletes the draft.
+  # and `discard` deletes the draft. The build jobs hand their files on as artifacts; this job,
+  # which builds nothing, uploads them to the draft.
   verify:
-    needs: [version, draft, boms, desktop, terminal, freebsd, other-unix]
+    needs: [version, draft, boms, desktop, macos-sign, terminal, freebsd, other-unix]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -851,6 +912,29 @@ jobs:
           ref: ${{ needs.draft.outputs.sha }}
       - name: The draft is still this run's
         run: .github/draft-check.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: files-*
+          path: built
+      # The signed macOS app and .dmg, when macos-sign made them, in place of the ad-hoc signed.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: signed-*
+          path: signed
+      - name: Upload to the draft
+        run: |
+          shopt -s nullglob
+          mkdir up
+          dup=$(for f in built/*/*; do basename "$f"; done | sort | uniq -d | xargs)
+          [ -z "$dup" ] || { echo "::error title=$TAG is not complete::two build jobs made $dup"; exit 1; }
+          cp built/*/* up/
+          for f in signed/*/*; do
+            [ -e "up/${f##*/}" ] || { echo "::error title=$TAG is not complete::macos-sign made ${f##*/}, which the desktop job did not"; exit 1; }
+            cp -f "$f" up/
+          done
+          ls -l up
+          .github/draft-check.sh
+          packaging/retry.sh gh release upload --clobber "$TAG" --repo "$REPO" up/*
       - name: Every file, uploaded completely
         run: |
           gh api --paginate "repos/$REPO/releases/$ID/assets" -q '.[] | [.name, .state, .size] | @tsv' | tee listed.tsv
@@ -892,8 +976,35 @@ jobs:
         with:
           subject-path: assets/*
 
+  # Both crates packed and built as crates.io would (core and app together, so the app finds the
+  # unpublished core), then packed again without building to the same bytes: before publishing,
+  # so a crate that does not build stops the release. This runs every dependency's build script,
+  # so the token is not here: `crates` packs again in a fresh job, checks these hashes and
+  # publishes.
+  crates-pack:
+    needs: draft
+    if: needs.draft.outputs.id != ''
+    runs-on: ubuntu-24.04
+    outputs:
+      sums: ${{ steps.pack.outputs.sums }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.draft.outputs.sha }}
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+      - id: pack
+        run: |
+          cargo package --locked -p coxswain-core -p coxswain
+          (cd target/package && sha256sum ./*.crate) | tee "$RUNNER_TEMP/crates.sha256"
+          { echo "sums<<CRATES_EOF"; cat "$RUNNER_TEMP/crates.sha256"; echo CRATES_EOF; } >> "$GITHUB_OUTPUT"
+          cargo package --no-verify --locked -p coxswain-core -p coxswain
+          (cd target/package && sha256sum -c "$RUNNER_TEMP/crates.sha256")
+
   publish:
-    needs: [version, preflight, draft, verify]
+    needs: [version, preflight, draft, verify, crates-pack]
     if: needs.version.outputs.rehearsal != 'true'
     runs-on: ubuntu-24.04
     permissions:
@@ -916,11 +1027,12 @@ jobs:
           newest="$(printf '%s\n' "$latest" "$TAG" | sort -V | tail -1)"
           packaging/retry.sh gh release edit "$TAG" --repo "$REPO" --draft=false --latest="$([ "$newest" = "$TAG" ] && echo true || echo false)"
 
-  # The rehearsal's channels, as far as they can go without publishing: both crates packaged and
-  # built as crates.io would (core and app together, so the app finds the unpublished core), and
-  # the Homebrew formula and cask written from the draft's SHA256SUMS and audited.
+  # The rehearsal's channels, as far as they can go without publishing: the crates packed and
+  # built (crates-pack), packed again here as the crates job does, in a fresh job without
+  # building, to crates-pack's bytes; and the Homebrew formula and cask written from the draft's
+  # SHA256SUMS and audited. Nothing here builds.
   rehearse:
-    needs: [version, draft, verify]
+    needs: [version, draft, verify, crates-pack]
     if: needs.version.outputs.rehearsal == 'true'
     runs-on: ubuntu-24.04
     permissions:
@@ -933,17 +1045,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: stable
-      # What the crates job does before it publishes: pack and build, then pack again (no build)
-      # to the same bytes.
       - name: crates.io
+        env:
+          SUMS: ${{ needs.crates-pack.outputs.sums }}
         run: |
-          cargo package --locked -p coxswain-core -p coxswain
-          sha256sum target/package/*.crate | tee "$RUNNER_TEMP/crates.sha256"
+          [ -n "$SUMS" ] || { echo "::error::crates-pack gave no hashes"; exit 1; }
           cargo package --no-verify --locked -p coxswain-core -p coxswain
-          sha256sum -c "$RUNNER_TEMP/crates.sha256"
+          (cd target/package && sha256sum -c - <<<"$SUMS")
       - name: Homebrew
         if: ${{ !cancelled() }}
-        # The token only here: `cargo package` above runs every dependency's build script.
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.draft.outputs.tag }}
@@ -965,7 +1075,7 @@ jobs:
   # .github/draft-check.sh stops it at once): the run is rerun in full, tests and all.
   # A rehearsal's draft and branch always go.
   discard:
-    needs: [version, preflight, draft, boms, desktop, terminal, freebsd, other-unix, verify, rehearse, publish]
+    needs: [version, preflight, stage, draft, boms, desktop, macos-sign, terminal, freebsd, other-unix, verify, crates-pack, rehearse, publish]
     if: always() && (needs.version.outputs.rehearsal == 'true' || (needs.draft.outputs.id != '' && needs.publish.result != 'success'))
     runs-on: ubuntu-24.04
     permissions:
@@ -1040,6 +1150,25 @@ jobs:
           path: |
             packaging/freebsd/sysutils/coxswain
             packaging/freebsd/out
+      - if: failure()
+        env:
+          TAG: ${{ needs.draft.outputs.tag }}
+        run: echo "::error title=Channel failed::FreeBSD port, $TAG"
+
+  # The port's update filed, from freebsd-port's artifact: in a fresh job, since the port was
+  # built in a virtual machine whose files came back to that job's runner.
+  freebsd-bugzilla:
+    needs: [draft, freebsd-port]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.draft.outputs.sha }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: freebsd-port
+          path: port
       - name: File the update in Bugzilla
         env:
           FREEBSD_BUGZILLA_KEY: ${{ secrets.FREEBSD_BUGZILLA_KEY }}
@@ -1048,19 +1177,19 @@ jobs:
         run: |
           if [ -z "$FREEBSD_BUGZILLA_KEY" ]; then
             echo "::notice::FREEBSD_BUGZILLA_KEY is not set, so no Bugzilla PR is filed. The port is in this run's artifacts. See packaging/freebsd/README.md."
-          elif [ "$(cat packaging/freebsd/out/in-tree)" != yes ]; then
+          elif [ "$(cat port/out/in-tree)" != yes ]; then
             echo "::notice::sysutils/coxswain is not in the ports tree yet: submit it by hand first (packaging/freebsd/README.md). The port is in this run's artifacts."
           elif [[ ! "$VERSION" =~ \.0$ ]] && [ "$FREEBSD_FILE_PATCH" != "$VERSION" ]; then
             # Minor releases are filed; a patch release only when it fixes a security hole: set
             # the repository variable FREEBSD_FILE_PATCH to its tag and rerun this job.
             echo "::notice::$VERSION is a patch release, so no Bugzilla PR is filed. For a security fix: gh variable set FREEBSD_FILE_PATCH --body $VERSION, then rerun this job."
           else
-            python3 packaging/freebsd/file-bugzilla.py packaging/freebsd/out/port.diff
+            python3 packaging/freebsd/file-bugzilla.py port/out/port.diff
           fi
       - if: failure()
         env:
           TAG: ${{ needs.draft.outputs.tag }}
-        run: echo "::error title=Channel failed::FreeBSD port, $TAG"
+        run: echo "::error title=Channel failed::FreeBSD port's Bugzilla update, $TAG"
 
   aur:
     needs: [draft, publish]
@@ -1101,10 +1230,13 @@ jobs:
           PKG: ${{ matrix.pkg }}
         run: echo "::error title=Channel failed::AUR, $PKG $TAG"
 
+  # Packed again here, in a fresh job without building, the crates must match crates-pack's
+  # hashes byte for byte; `cargo publish --no-verify` packs once more, the same way. Core first:
+  # the terminal app depends on it, and cargo waits until it is in the index. A crate already
+  # there (a run again by hand) is skipped.
   crates:
-    needs: [draft, publish]
+    needs: [draft, publish, crates-pack]
     runs-on: ubuntu-24.04
-    # The token is only in the step that publishes; preflight saw that it is set and works.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1113,23 +1245,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: stable
-      # Both crates packed and built (the terminal app against the core packed with it) without
-      # the token: this runs every dependency's build script.
-      - name: Pack and build the crates
-        run: |
-          cargo package --locked -p coxswain-core -p coxswain
-          sha256sum target/package/*.crate | tee "$RUNNER_TEMP/crates.sha256"
-      # Core first: the terminal app depends on it. Cargo waits until it is in the index. A crate
-      # already there (a run again by hand) is skipped. Packed again first (no build), it must
-      # match what was built above byte for byte; `cargo publish` packs once more, the same way.
-      # The token is kept out of the build's environment, but this runs on the same machine.
       - name: Publish
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
           TAG: ${{ needs.draft.outputs.tag }}
+          SUMS: ${{ needs.crates-pack.outputs.sums }}
         run: |
+          [ -n "$SUMS" ] || { echo "::error::crates-pack gave no hashes"; exit 1; }
           cargo package --no-verify --locked -p coxswain-core -p coxswain
-          sha256sum -c "$RUNNER_TEMP/crates.sha256"
+          (cd target/package && sha256sum -c - <<<"$SUMS")
           for p in coxswain-core coxswain; do
             if curl -fsS -A "coxswain release (github.com/mwo-dk/coxswain)" "https://crates.io/api/v1/crates/$p/${TAG#v}" >/dev/null; then
               echo "$p ${TAG#v} is on crates.io already"; continue

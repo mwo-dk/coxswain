@@ -96,7 +96,9 @@ identity from version to version, and macOS keeps the answers. The release workf
 notarises the desktop app when the project's Apple signing secrets are set
 (`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD`,
 `APPLE_TEAM_ID`); without them it builds ad-hoc signed, as now, and says so in the workflow's
-log.
+log. The signing runs in a job of its own, apart from the build, so the secrets never meet the
+code of a dependency's build script: it signs the built app, makes a new `.dmg` of it beside a
+link to *Applications*, and notarises that.
 
 Because the builds are not notarised, the first start of a downloaded `.dmg` may say the app
 *is damaged*: run `xattr -cr /Applications/Coxswain.app` once (the Homebrew cask does it).
