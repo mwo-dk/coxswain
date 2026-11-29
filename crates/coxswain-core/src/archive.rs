@@ -6977,6 +6977,7 @@ mod tests {
     }
 
     /// A packed folder keeps its own time, not the time of packing, in a zip, a 7z and a tar.
+    #[cfg(unix)] // a folder's time is set through a read-only handle, which Windows refuses
     #[test]
     fn a_packed_folder_keeps_its_own_time() {
         let d = crate::fs::Scratch::named("pack-folder-time");
