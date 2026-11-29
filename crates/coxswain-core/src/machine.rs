@@ -651,18 +651,40 @@ fn diskutil(what: &Path) -> Option<(String, PathBuf)> {
     Some((value("VolumeUUID")?, PathBuf::from(value("MountPoint")?)))
 }
 
+/// Whether `a` and `b` are the same folder or file, reached two ways.
+#[cfg(target_os = "macos")]
+fn same(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (std::fs::metadata(a), std::fs::metadata(b)) {
+        (Ok(a), Ok(b)) => (a.dev(), a.ino()) == (b.dev(), b.ino()),
+        _ => false,
+    }
+}
+
 #[cfg(target_os = "macos")]
 fn volume_of(path: &Path) -> Option<(String, PathBuf)> {
     let (id, point) = diskutil(path)?;
-    Some((id, Path::new("/").join(path.strip_prefix(&point).ok()?)))
+    let inside = match path.strip_prefix(&point) {
+        Ok(rest) => Path::new("/").join(rest),
+        // The Data volume, mounted at /System/Volumes/Data, is reached through firmlinks
+        // (`/Users`, `/Applications`): the path is the same as its place on that volume.
+        Err(_) => {
+            let rest = path.strip_prefix("/").ok()?;
+            same(&point.join(rest), path).then(|| path.to_path_buf())?
+        }
+    };
+    Some((id, inside))
 }
 
 #[cfg(target_os = "macos")]
 fn locate_on(id: &str, inside: &Path) -> Option<PathBuf> {
     let (_, point) = diskutil(Path::new(id))?;
-    (!point.as_os_str().is_empty())
+    let at = (!point.as_os_str().is_empty())
         .then(|| under(&point, Path::new("/"), inside))
-        .flatten()
+        .flatten()?;
+    // Through its firmlink when there is one: the path the folder was read by.
+    let firmlinked = Path::new("/").join(inside);
+    Some(if point != Path::new("/") && same(&firmlinked, &at) { firmlinked } else { at })
 }
 
 /// The serial of the volume at a drive root such as `D:\`.
@@ -851,6 +873,10 @@ mod tests {
                 );
             }
         }
+        // A folder in the home folder, on the Data volume through a firmlink, has its disk
+        // (#1148): a deleted one is then told from one on a disk that is not plugged in.
+        #[cfg(target_os = "macos")]
+        assert!(volume(&std::env::current_dir().unwrap()).is_some(), "{:?}", std::env::current_dir());
         assert_eq!(locate("no-such-disk", Path::new("/")), None);
         assert_eq!(
             under(
