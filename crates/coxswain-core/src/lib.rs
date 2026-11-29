@@ -140,7 +140,7 @@ pub fn test_limit(normal: std::time::Duration) -> std::time::Duration {
 
 /// A private copy of the running test program, for a test that runs it again as a child. A
 /// rebuild in the same target folder replaces the original while tests run (the path then names
-/// a deleted file); the copy stays. It lies in a folder made for it alone (`create_dir` never
+/// a deleted file); the copy stays. It lies in a folder made beside it for it alone (`create_dir` never
 /// takes one that is there, a planted link included), a hard link when the file system allows,
 /// else a copy; folder and file are removed on drop.
 #[doc(hidden)]
@@ -152,8 +152,9 @@ impl TestProgram {
         let exe = std::env::current_exe().unwrap();
         let dir = loop {
             let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
-            let dir = std::env::temp_dir().join(format!("coxswain-testprog-{}-{n}-{nanos}", std::process::id()));
+            // Beside the original: the same volume (a hard link works), and the file keeps its
+            // name, which names the test home (`dirs`) the child shares with its parent.
+            let dir = exe.parent().unwrap().join(format!("testprog-{}-{n}", std::process::id()));
             match std::fs::create_dir(&dir) {
                 Ok(()) => break dir,
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
