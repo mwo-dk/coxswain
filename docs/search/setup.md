@@ -241,10 +241,10 @@ graphics in an Intel processor do not count: they have no memory of their own fo
 Some GPUs have (next to) no memory of their own and borrow the processor's: the Radeon in a
 Ryzen (a 780M, an 890M, a Steam Deck, a Ryzen AI Max), NVIDIA's Jetson and GB10, Apple silicon.
 For them the memory counted is what they may borrow, not the small part the firmware sets
-aside: the kernel's GTT size for a Ryzen on Linux (on any kernel, whatever the BIOS carves out;
-a card is told by files amdgpu makes only for cards, or by more than 8 GB of memory of its own
-unless its PCI device id is that of a Ryzen's Radeon that may carve out more: a Ryzen AI Max,
-Strix Point, Krackan Point, Phoenix or Hawk Point),
+aside: the kernel's GTT size for a Ryzen on Linux (on any kernel; a card is told by files amdgpu
+makes only for cards, or by more than 8 GB of memory of its own, unless its PCI device id is that
+of a Ryzen's Radeon that may carve out more: a Ryzen AI Max, Strix Point, Krackan Point, Phoenix,
+Hawk Point or Rembrandt, which counts its carve-out or its GTT size, whichever is larger),
 Lemonade's figure for its integrated GPU wherever Lemonade runs, and two thirds of the
 machine's memory for NVIDIA's (whose `nvidia-smi` reports no memory of its own) and for a Mac.
 A graphics card of its own counts only its own memory, and a card beside a Ryzen's Radeon is
