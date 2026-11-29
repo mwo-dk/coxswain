@@ -230,6 +230,7 @@ pub async fn convert(path: PathBuf, tool: String, engine: String, cached_only: b
             let (note, instead) = (said("note.txt"), said("instead.txt"));
             let shown = Some(match kind {
                 "pdf" | "svg" | "png" => Converted { kind, file: Some(file), text: None, note, instead, book: None },
+                #[cfg(feature = "ebooks")]
                 "ebook" => {
                     let p = coxswain_core::ebook::shown(&out).ok_or_else(|| t!("convert.no_result"))?;
                     let html = coxswain_core::extract::book::first_chapter(&p.epub).and_then(|(_, html)| html);
@@ -441,6 +442,11 @@ fn build(cfg: &PreviewConfig, tool: &str, engine: &str, path: &Path, out: &Path,
             coxswain_core::images::pulls::in_job(&rt_path, image, &std::sync::atomic::AtomicBool::new(false))?;
         }
         USED.lock().unwrap().insert(image.clone());
+        #[cfg(not(feature = "ebooks"))]
+        if tool == coxswain_core::ebook::TOOL {
+            return Err(coxswain_core::modules::not_built("ebooks"));
+        }
+        #[cfg(feature = "ebooks")]
         if tool == coxswain_core::ebook::TOOL {
             let how = coxswain_core::ebook::How::Container { rt, path: rt_path, image: image.clone() };
             return coxswain_core::ebook::preview(&how, path, out, timeout, &mut |_| {}).map(drop);
@@ -558,6 +564,9 @@ fn build(cfg: &PreviewConfig, tool: &str, engine: &str, path: &Path, out: &Path,
             c.args(["-tsvg", "-pipe"]);
             return capture(c, Some(path), timeout, file, None);
         }
+        #[cfg(not(feature = "ebooks"))]
+        ("calibre", _) => return Err(coxswain_core::modules::not_built("ebooks")),
+        #[cfg(feature = "ebooks")]
         ("calibre", _) => {
             let how = coxswain_core::ebook::How::Local { convert: program, meta: which("ebook-meta") };
             return coxswain_core::ebook::preview(&how, path, out, timeout, &mut |_| {}).map(drop);

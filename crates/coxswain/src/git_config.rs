@@ -15,7 +15,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use crate::ui::Cols;
 
-use crate::bom::faint;
+use crate::ui::faint;
 use crate::ui::{fit, fit_left, sty};
 
 /// What the viewer wants done after a key.

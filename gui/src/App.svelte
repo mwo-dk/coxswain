@@ -14,12 +14,9 @@
   import Dialogs from "./Dialogs.svelte";
   import Duplicates from "./Duplicates.svelte";
   import Space from "./Space.svelte";
-  import BomView from "./BomView.svelte";
-  import ProvenanceView from "./ProvenanceView.svelte";
-  import ChessView from "./ChessView.svelte";
+  import { BomView, ProvenanceView, ChessView, GoView } from "./views.js";
   import Editor from "./Editor.svelte";
   import Compare from "./Compare.svelte";
-  import GoView from "./GoView.svelte";
   import Settings from "./Settings.svelte";
   import SetupSearch from "./SetupSearch.svelte";
   import Guide from "./Guide.svelte";
@@ -1085,12 +1082,12 @@
 <Dialogs bind:this={dialogs} />
 {#if ui.modal?.kind === "dupes"}<Duplicates />{/if}
 {#if ui.modal?.kind === "space"}<Space />{/if}
-{#if ui.modal?.kind === "bom"}<BomView path={ui.modal.path} full />{/if}
-{#if ui.modal?.kind === "chess"}<ChessView path={ui.modal.path} full />{/if}
+{#if ui.modal?.kind === "bom" && BomView}<BomView path={ui.modal.path} full />{/if}
+{#if ui.modal?.kind === "chess" && ChessView}<ChessView path={ui.modal.path} full />{/if}
 {#if ui.modal?.kind === "editor"}{#key ui.modal}<Editor />{/key}{/if}
 {#if ui.modal?.kind === "compare"}{#key ui.modal}<Compare />{/key}{/if}
-{#if ui.modal?.kind === "go"}<GoView path={ui.modal.path} full />{/if}
-{#if ui.modal?.kind === "provenance"}<ProvenanceView path={ui.modal.path} full />{/if}
+{#if ui.modal?.kind === "go" && GoView}<GoView path={ui.modal.path} full />{/if}
+{#if ui.modal?.kind === "provenance" && ProvenanceView}<ProvenanceView path={ui.modal.path} full />{/if}
 {#if ui.modal?.kind === "settings"}<Settings />{/if}
 {#if ui.modal?.kind === "setup"}<SetupSearch />{/if}
 {#if ui.modal?.kind === "guide"}<Guide />{/if}

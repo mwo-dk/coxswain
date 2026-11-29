@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use unicode_width::UnicodeWidthChar;
 
-use crate::bom::faint;
+use crate::ui::faint;
 use crate::ui::{fit, sty};
 use crate::viewer::{Point, Slots, paint, syntax_for};
 

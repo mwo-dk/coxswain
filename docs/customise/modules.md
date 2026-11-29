@@ -155,8 +155,26 @@ Its libraries are left out of the program with it, and with them what else uses 
 | `games` | resvg (the terminal app's piece pictures) | the piece pictures | |
 | `provenance` | x509-parser (who signed) | | |
 
-The other modules have no library of their own: leaving them out turns their viewers off. The
-viewers' own code (the chess engine among it) is still in the program for now.
+A module left out also takes its own code along, the readers and viewers only it uses:
+
+| Module | Its own code, left out with it | Also gone |
+|---|---|---|
+| `openscad` | OpenSCAD's runs and the drawing of a model | *Export 3D model* |
+| `kicad` | KiCad's runs | *Export from KiCad* |
+| `geodata` | GDAL's runs, the GPX map and geodata's facts | *Convert geodata* |
+| `neural_networks` | the readers of ONNX, TensorFlow Lite, Core ML and Keras models; the desktop app's Netron view | a model's facts in the preview and in F3 |
+| `bom` | the BOM reader, its ratings and both apps' BOM viewers | the BOM a provenance statement carries does not open from its viewer |
+| `provenance` | the attestation reader, its checks and both apps' provenance viewers | |
+| `disk_images` | disk images' facts and their reading with 7-Zip | a disk image, a CHM help file or a CBR comic no longer opens like a folder, in an archive neither |
+| `old_formats` | the readers of Amiga IFF, PCX, XPM, XBM and Photoshop pictures and of tracker modules | |
+| `data` | the tables of a SQLite database, a dBase table or a Parquet file | |
+| `ebooks` | a book's preview | *Convert e-book* and Find still use calibre |
+| `games` | the desktop app's chess and Go views | |
+
+The rest (`office`, `latex`, `html`, `diagrams`, `media`) draw their previews with the programs
+and libraries above, through the converter every preview shares, and have no code of their
+own beyond that. The games module's chess engine, which Find, Ask and archives use as well, is
+still in both apps for now.
 
 ## Questions
 
@@ -189,8 +207,8 @@ the program your system gives it. Turn the module on again to open it on Coxswai
 
 Yes, when you build from source: each module is a cargo feature, all on by default (see
 [Building without some modules](#building-without-some-modules)). Settings → *Modules* then shows
-the ones left out greyed, marked *not in this build*, and their libraries are not in the
-program; for the desktop app's web build, name them in `COXSWAIN_MODULES_OUT` too. The release
+the ones left out greyed, marked *not in this build*, and their libraries and their own code
+are not in the program; for the desktop app's web build, name them in `COXSWAIN_MODULES_OUT` too. The release
 builds have every module.
 
 #### What happened to bom_viewer, provenance_viewer and ebooks?

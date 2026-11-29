@@ -230,6 +230,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "disk_images")]
     fn disk_images_open_inside_archives_while_that_option_is_on() {
         crate::disk_image::FORCE.with(|f| f.set(true));
         let d = crate::fs::Scratch::named("enter-disk");

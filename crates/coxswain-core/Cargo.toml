@@ -41,6 +41,11 @@ bom = []
 provenance = ["dep:x509-parser"]
 disk_images = []
 
+# Checks the BOM reader against real CycloneDX files: the bom module's.
+[[example]]
+name = "bom_check"
+required-features = ["bom"]
+
 [dependencies]
 # Paths with their links followed, without Windows' `\\?\` in front (`fs::canonical`).
 dunce = "1"

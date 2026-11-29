@@ -22,7 +22,7 @@ use std::sync::mpsc::Receiver;
 use std::time::Instant;
 use crate::ui::Cols;
 
-use crate::bom::faint;
+use crate::ui::faint;
 use crate::ui::{fit, sty};
 
 /// What the viewer wants done after a key.

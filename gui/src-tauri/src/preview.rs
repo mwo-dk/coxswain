@@ -43,6 +43,7 @@ pub async fn git_diff(path: PathBuf) -> Res<Option<String>> {
 
 /// Tables and views with their row counts, schema and first rows (`tables::sqlite`), or a dBase
 /// table's fields and first 200 records (`tables::dbf`), off the window's thread.
+#[cfg(feature = "data")]
 #[tauri::command]
 pub async fn sqlite_info(path: PathBuf) -> Res<Vec<coxswain_core::tables::Table>> {
     crate::here(&path)?;
@@ -920,6 +921,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "data")]
     fn sqlite_tables_and_counts() {
         let p = std::env::temp_dir().join(format!("coxswain-test-{}.db", std::process::id()));
         let _ = std::fs::remove_file(&p);

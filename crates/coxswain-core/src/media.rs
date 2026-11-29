@@ -796,6 +796,7 @@ fn make(
 }
 
 /// A PNG picture `w` × `h` as an SVG one, so a preview's result is one kind of file.
+#[cfg_attr(not(any(feature = "geodata", feature = "openscad", feature = "kicad")), allow(dead_code))]
 pub(crate) fn png_in_svg(png: &[u8], w: u32, h: u32) -> String {
     use base64::Engine;
     format!(
@@ -812,7 +813,8 @@ pub(crate) type Exec<'a> = dyn FnMut(&str, &[String]) -> Result<Vec<u8>, String>
 /// How the steps of `in_folder` reach their program: `exec(program, args)` runs it (installed,
 /// or in the image) and gives what it wrote on its standard output, at most `KEEP`; `input` is
 /// the file as the program sees it, `out` the scratch folder as it sees it, and `scratch` that
-/// folder here.
+/// folder here. Only the geodata, openscad and kicad modules' steps use it.
+#[cfg_attr(not(any(feature = "geodata", feature = "openscad", feature = "kicad")), allow(dead_code))]
 pub(crate) struct Run<'a> {
     pub exec: &'a mut Exec<'a>,
     pub input: String,
@@ -820,6 +822,7 @@ pub(crate) struct Run<'a> {
     pub scratch: &'a Path,
 }
 
+#[cfg_attr(not(any(feature = "geodata", feature = "openscad", feature = "kicad")), allow(dead_code))]
 impl Run<'_> {
     pub fn go(&mut self, program: &str, args: &[&str]) -> Result<Vec<u8>, String> {
         (self.exec)(program, &args.iter().map(|a| a.to_string()).collect::<Vec<_>>())

@@ -107,7 +107,6 @@ pub type Parquet = (u64, Vec<(String, String)>, Result<Vec<Vec<String>>, String>
 /// A Parquet file: its row count, its columns with their types, and the column names then the
 /// first `rows` rows. The rows are missing (with why) when they are compressed in a way only
 /// the desktop app reads (zstd).
-#[cfg(feature = "data")]
 pub fn parquet(path: &Path, rows: usize) -> Result<Parquet, String> {
     use parquet::file::reader::{FileReader, SerializedFileReader};
     let r = SerializedFileReader::new(std::fs::File::open(path).map_err(|e| e.to_string())?)
@@ -146,12 +145,6 @@ pub fn parquet(path: &Path, rows: usize) -> Result<Parquet, String> {
         }
     });
     Ok((count, schema, sample))
-}
-
-/// The data module left out of the build: no Parquet reader.
-#[cfg(not(feature = "data"))]
-pub fn parquet(_: &Path, _: usize) -> Result<Parquet, String> {
-    Err(crate::modules::not_built("data"))
 }
 
 /// A dBase table (`dbf`) as a table of its own: its fields as the schema, then the field
@@ -330,7 +323,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "data")]
     fn tables_show_a_parquet_file() {
         use parquet::data_type::{ByteArray, ByteArrayType, Int64Type};
         use parquet::file::writer::SerializedFileWriter;
