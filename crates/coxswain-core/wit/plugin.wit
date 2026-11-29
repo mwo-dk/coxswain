@@ -124,9 +124,9 @@ interface host {
 interface reader {
   use types.{preview};
 
-  /// The preview of file 0. `kind` is the id of the manifest's `[[reads]]` entry it matched.
-  /// An error is a short message for the user, at most 1 KiB.
-  preview: func(kind: string) -> result<preview, string>;
+  /// Read file 0 into its preview. `kind` is the id of the manifest's `[[reads]]` entry it
+  /// matched. An error is a short message for the user, at most 1 KiB.
+  read-file: func(kind: string) -> result<preview, string>;
 }
 
 /// What a plugin that does heavy work on threads also exports (#863 decision 9). Coxswain runs
