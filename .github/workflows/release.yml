@@ -592,7 +592,7 @@ jobs:
           # shellcheck disable=SC2046 # the keychains already in the search list, one word each
           security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
           id="Developer ID Application"
-          security find-identity -v -p codesigning "$kc" | grep -q "$id" ||
+          security find-identity -v -p codesigning "$kc" | grep "$id" >/dev/null ||
             { echo "::error title=macOS signing::APPLE_CERTIFICATE holds no $id identity"; exit 1; }
           for mac in macos-arm64 macos-x64; do
             dmgs=("in/$mac"/*.dmg)
