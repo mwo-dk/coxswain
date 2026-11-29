@@ -367,7 +367,7 @@ through an installed 7-Zip instead, read-only, like a disk image
   and going in again reads the list again (not yet for an archive inside an archive, whose list stays kept).
   Previews of other archives and a search do not push out the list of one a panel shows; only
   lists too large together (128 MB) do, the others' first. Which names an archive gives twice
-  is kept for the run (for the last thousand archives listed, a zip of millions of files too,
+  is kept for the run (for the last thousand archives listed, 8 MB together, a zip of millions of files too,
   unless the names given twice take more than 1 MB), so one file read out of an archive listed
   before (**F3**, **F5**, the preview) does not list it again. A list kept in memory is taken
   for the archive only while it is the same file, of the same size and date: another put in its

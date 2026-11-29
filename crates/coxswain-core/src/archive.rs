@@ -2039,11 +2039,6 @@ impl Items {
         self.rows.len()
     }
 
-    /// The name of entry `i`.
-    fn name(&self, i: usize) -> &str {
-        &self.names[i.checked_sub(1).map_or(0, |p| self.rows[p].end)..self.rows[i].end]
-    }
-
     fn iter(&self) -> impl Iterator<Item = ItemRef<'_>> + '_ {
         let mut start = 0;
         self.rows.iter().map(move |r| {
@@ -2108,25 +2103,32 @@ fn cached(archive: &Path, stamp: Stamp) -> Option<Arc<Items>> {
 /// The oldest go first past `LAST_KEPT` lists, or past `LAST_BYTES` with the new one: a list
 /// of millions is kept alone.
 fn keep_items(archive: &Path, stamp: Stamp, items: Arc<Items>) {
-    match twice_of(&items) {
-        Some(twice) => twice_into(&mut TWICE.lock().unwrap_or_else(|e| e.into_inner()), archive, stamp, &twice),
-        None => TWICE.lock().unwrap_or_else(|e| e.into_inner()).retain(|(p, ..)| p != archive),
-    }
+    let twice = twice_of(&items);
+    twice_into(&mut TWICE.lock().unwrap_or_else(|e| e.into_inner()), archive, stamp, &twice);
+    drop(twice);
     kept_with(&mut LAST.lock().unwrap(), archive, stamp, items);
 }
 
 /// The names `items` gives twice (not folders), sorted, however many the entries: a list of
 /// millions, which `LAST` keeps only while a panel holds it, keeps its "none twice" in `TWICE`.
-/// Found by sorting the entries' numbers by name, 4 bytes each (a set of names would take 20).
-/// None past 4 billion entries.
-fn twice_of(items: &Items) -> Option<Vec<&str>> {
-    u32::try_from(items.len()).ok()?;
-    let mut order: Vec<u32> = (0..items.len() as u32).filter(|&i| !items.rows[i as usize].dir).collect();
-    order.sort_unstable_by(|&a, &b| items.name(a as usize).cmp(items.name(b as usize)));
+/// Found by the names' hashes, sorted (8 bytes an entry): only names whose hash comes twice
+/// are looked at by name.
+fn twice_of(items: &Items) -> Vec<&str> {
+    use std::hash::BuildHasher;
+    let h = std::hash::RandomState::new();
+    let mut hashes: Vec<u64> = items.iter().filter(|it| !it.dir).map(|it| h.hash_one(it.name)).collect();
+    hashes.sort_unstable();
+    let doubled: std::collections::HashSet<u64> = hashes.windows(2).filter(|w| w[0] == w[1]).map(|w| w[0]).collect();
+    drop(hashes);
+    if doubled.is_empty() {
+        return vec![];
+    }
+    let mut seen = std::collections::HashSet::new();
     // Borrowed: copied only when within `TWICE_BYTES`.
-    let mut twice: Vec<&str> = order.windows(2).map(|w| (items.name(w[0] as usize), items.name(w[1] as usize))).filter(|(a, b)| a == b).map(|(a, _)| a).collect();
+    let mut twice: Vec<&str> = items.iter().filter(|it| !it.dir && doubled.contains(&h.hash_one(it.name)) && !seen.insert(it.name)).map(|it| it.name).collect();
+    twice.sort_unstable();
     twice.dedup();
-    Some(twice)
+    twice
 }
 
 /// `keep_items` into `last`. A list a panel holds (`hold`) goes past `LAST_BYTES` only, never
@@ -2136,13 +2138,14 @@ fn kept_with(last: &mut Vec<Looked>, archive: &Path, stamp: Stamp, items: Arc<It
     // A list read anew keeps the token of the one it replaces: the panels' holds go on holding it.
     let token = last.iter().find(|(p, ..)| p == archive).map_or_else(|| Arc::new(()), |l| l.3.clone());
     last.retain(|(p, ..)| p != archive);
-    // Held: a token beside `last`'s own and the one just taken (every hold is made under
-    // `last`'s lock).
+    // Held: a token beside `last`'s own (every hold is made under `last`'s lock); the new list
+    // is held when the one it replaces was, and then is not counted against `LAST_KEPT`.
     let held = |l: &Looked| Arc::strong_count(&l.3) > 1;
+    let room = LAST_KEPT + usize::from(Arc::strong_count(&token) > 1);
     let mut bytes: usize = last.iter().map(|(_, _, i, _)| i.bytes()).sum::<usize>() + items.bytes();
     loop {
         let full = bytes > LAST_BYTES;
-        if !full && last.iter().filter(|l| !held(l)).count() < LAST_KEPT {
+        if !full && last.iter().filter(|l| !held(l)).count() < room {
             break;
         }
         // The oldest not held; past the bytes, a held one too when no other is left.
@@ -5650,7 +5653,10 @@ mod tests {
         }
         assert!(last.iter().any(|(p, ..)| p == Path::new("browsed.zip")), "held after a new read");
         let paths = |last: &Vec<Looked>| last.iter().map(|(p, ..)| p.to_str().unwrap().to_string()).collect::<Vec<_>>();
-        kept_with(&mut last, Path::new("big.7z"), stamp, one(LAST_BYTES - 100));
+        assert_eq!(last.len(), LAST_KEPT + 1, "a new read of the held one pushes out no other");
+        // Room for the held list beside it, none for another.
+        let big = one(LAST_BYTES - last[0].2.bytes() - std::mem::size_of::<Row>());
+        kept_with(&mut last, Path::new("big.7z"), stamp, big);
         assert_eq!(paths(&last), ["browsed.zip", "big.7z"], "past the bytes, the lists not held go first");
         kept_with(&mut last, Path::new("huge.7z"), stamp, one(LAST_BYTES));
         assert_eq!(last.iter().map(|(p, ..)| p.to_str().unwrap()).collect::<Vec<_>>(), ["huge.7z"], "by bytes, held or not");
@@ -5665,7 +5671,7 @@ mod tests {
             items.push(Item { name: format!("{i:x}"), size: 1, dir: false, modified: 2, locked: false, link: false, further: false });
         }
         let (mut kept, stamp) = (vec![], (0, None, 0));
-        twice_into(&mut kept, Path::new("huge.zip"), stamp, &twice_of(&items).unwrap());
+        twice_into(&mut kept, Path::new("huge.zip"), stamp, &twice_of(&items));
         assert_eq!(kept.len(), 1, "kept");
         assert!(kept[0].2.is_empty(), "none given twice");
     }
