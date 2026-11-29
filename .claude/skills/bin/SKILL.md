@@ -110,7 +110,9 @@ Not modelled, so not proven:
   (nothing is made in `@bin`): checked at the start of each operation, not raced here. A
   restore whose `Path=` leads out of its disk, or through a folder others could change
   (`fd::place` without making, `fs::only_ours`), is refused before any step:
-  a step not taken, which no promise can break. From a disk's bin, `move_new`'s steps on the
+  a step not taken, which no promise can break. A put into a disk's bin runs that same walk
+  first (`fd::way_back` in `xdg_trash::put_in_bin`, #1136) and is refused before any step, so
+  the model's put is unchanged. From a disk's bin, `move_new`'s steps on the
   place (`fd::move_to`) act on a name in the folder `fd::place` holds open (`linkat`,
   `renameat`, `unlinkat`, `openat`, `fstatat`): the same steps in the same order.
 - A put from another disk into the home bin (`fs::bin_move` after the rename fails with

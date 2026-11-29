@@ -138,7 +138,8 @@ app: there **Ctrl+Z** says so and changes nothing, and the run's folder is in th
 - What it replaces or deletes is moved, not copied, into one folder of its own at the target's
   top (*.coxswain-sync-…*), which then goes to the bin as one item: open it there to see
   everything one run took away. Where the bin cannot take it by a move (Termux, Windows, another
-  disk without a bin of its own at its top), it stays in that folder and the status line names
+  disk without a bin of its own at its top, a disk's bin that could not put it back because a
+folder on the way is one others may change), it stays in that folder and the status line names
   it. A run cut short (the app closed, killed or the power gone) leaves the folder where it is;
   the next start of either app sends it to the bin as a finished run would, and says so once
   ([Where did my replaced files go?](#where-did-my-replaced-files-go)). A hard link that is replaced is

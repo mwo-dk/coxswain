@@ -129,6 +129,22 @@ read or your group write, as it holds the places your files came from.
 The bin's panel lists, restores from and empties a disk's bin only under the same checks
 ([Bin](bin.md#why-is-a-disks-bin-left-out)).
 
+#### Why does F8 say other users can change a folder?
+
+A disk's bin takes only what it can put back. A restore from it goes from the disk's top folder
+by folder and stops at one that someone else could swap for a link
+([Bin](bin.md#why-does-a-restore-say-other-users-can-change-a-folder)), so **F8** walks the same
+way first. When a folder on the way to the file is someone else's, or others may write it
+without the sticky bit (`777`), or a shared group such as `users` may write it, the file stays
+where it is and the dialog of what could not be done says *Other users can change the folder …
+on the way: not moved to the bin, which could not put it back*, naming the folder. Marked among
+other files, the others still go to the bin. When the folder is yours, `chmod g-w,o-w` on it
+lets **F8** through; else move the file into a folder of yours first (**F6**), or delete it for
+good with **Shift+F8**. Run as root, a user's folder that only that user may write passes when
+the folder it is in is closed to others too, as for a restore; a user's `775` folder or one
+under a sticky top (a `/tmp` on a disk of its own) does not. In the Flatpak the desktop's own
+`gio trash` puts the file, without this check.
+
 #### Why does F8 say a folder holds the bin itself?
 
 The bin in your home folder is `~/.local/share/Trash` (or under `$XDG_DATA_HOME`). **F8** on

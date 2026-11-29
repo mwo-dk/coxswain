@@ -4766,6 +4766,7 @@
  "bin.bad_origin": "El lloc d’on es va suprimir és fora del seu disc: no s’ha restaurat",
  "bin.open_folder": "Altres usuaris poden canviar la carpeta {folder} del camí: no s’ha restaurat",
  "bin.not_a_folder": "{folder}, al camí, és un fitxer, no una carpeta: no s’ha restaurat",
+ "bin.put_open_folder": "Altres usuaris poden canviar la carpeta {folder} del camí: no s’ha mogut a la paperera, d’on no es podria restaurar",
  "bin.holds_bin": "{folder} conté la paperera mateixa, per això no es pot moure a la paperera",
  "bin.copy_refused": "El disc no l’ha volgut moure al seu lloc, i altres usuaris poden canviar la carpeta {folder} que conté: no s’ha restaurat",
  "bin.no_restore": "macOS no deixa que les apps tornin fitxers de la paperera: copia'ls a fora o fes servir Tornar al Finder",
