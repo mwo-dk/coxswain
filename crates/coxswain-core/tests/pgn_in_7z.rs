@@ -1,6 +1,7 @@
 //! A large PGN in a 7z (set `COXSWAIN_PGN_7Z` to `archive.7z/file.pgn`) read straight into the
 //! games table: the time, the peak memory (`VmHWM`, Linux) and what the cache holds. Ignored:
 //! it needs a database of gigabytes; run it with `--ignored --nocapture`.
+#![cfg(feature = "games")]
 
 use std::time::{Duration, Instant};
 

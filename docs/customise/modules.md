@@ -152,7 +152,7 @@ Its libraries are left out of the program with it, and with them what else uses 
 | `media` | lofty; in the desktop app kamadak-exif | | Transcribe does not know a recording's length beforehand |
 | `old_formats` | jxl-oxide, `image`'s old formats | | Compare shows no TIFF or other old picture side by side |
 | `neural_networks` | | Netron | |
-| `games` | resvg (the terminal app's piece pictures) | the piece pictures | |
+| `games` | cozy-chess (the chess rules); resvg (the terminal app's piece pictures) | the piece pictures | |
 | `provenance` | x509-parser (who signed) | | |
 
 A module left out also takes its own code along, the readers and viewers only it uses:
@@ -169,12 +169,15 @@ A module left out also takes its own code along, the readers and viewers only it
 | `old_formats` | the readers of Amiga IFF, PCX, XPM, XBM and Photoshop pictures and of tracker modules | |
 | `data` | the tables of a SQLite database, a dBase table or a Parquet file | |
 | `ebooks` | a book's preview | *Convert e-book* and Find still use calibre |
-| `games` | the desktop app's chess and Go views | |
+| `games` | the readers of chess, Go, draughts, shogi, xiangqi and bridge files, opening books and game databases, the chess engine, the position index, and both apps' chess and Go views | Find and Ask read no game file and find no game in a database; *Find this position*; a game database in an archive is not unpacked beside it; Settings lists no chess engine |
 
 The rest (`office`, `latex`, `html`, `diagrams`, `media`) draw their previews with the programs
 and libraries above, through the converter every preview shares, and have no code of their
-own beyond that. The games module's chess engine, which Find, Ask and archives use as well, is
-still in both apps for now.
+own beyond that.
+
+A copy built without `games` and one built with it can share a search store: each reads the
+game files once again when the other one ran before (the one without the module drops their
+text, the one with it reads them as before). No other file is read again.
 
 ## Questions
 
@@ -189,7 +192,8 @@ from source ([Building without some modules](#building-without-some-modules)).
 
 No. Modules decide what the apps show; Find still reads the words in those files when reading
 words is on (Settings → *Finding files*). Only a module left out of the build takes some of
-them along: without `documents`, Find reads no PDF, mail or Outlook message ([Building without
+them along: without `documents`, Find reads no PDF, mail or Outlook message, and without
+`games` no game file ([Building without
 some modules](#building-without-some-modules)).
 
 #### Does any module send my files anywhere?

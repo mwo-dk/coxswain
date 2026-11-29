@@ -1,6 +1,7 @@
 //! A collection of a million games, made up here: its games table is read to the end in bounded
 //! memory, game by game, never the file whole. A test binary of its own, so the peak memory
 //! measured (`VmHWM`, Linux) is this test's alone.
+#![cfg(feature = "games")]
 
 use std::io::{BufWriter, Write};
 use std::path::Path;

@@ -12,8 +12,6 @@
 use crate::chess::pgn::{Game, Node};
 use crate::chess::Format;
 
-/// The file endings of shogi files, for the search store.
-pub const ENDINGS: [&str; 3] = [".kif", ".kifu", ".csa"];
 /// The most of one line looked at: a line of a real file is short.
 const MAX_LINE: usize = 4096;
 /// The most variations (`変化：`) of one KIF game.

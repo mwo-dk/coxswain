@@ -4,8 +4,11 @@ mod attrs;
 mod sync;
 #[cfg(feature = "bom")]
 mod bom;
+#[cfg(feature = "games")]
 mod chess;
+#[cfg(feature = "games")]
 mod pieces;
+#[cfg(feature = "games")]
 mod go;
 mod ebook;
 mod pictures;
@@ -585,8 +588,10 @@ pub enum Dialog {
     /// Two files compared, full screen (Shift+F2).
     Compare(Box<compare::Viewer>),
     /// A PGN file's games, an EPD or FEN file's positions, full screen (F3, Alt+K).
+    #[cfg(feature = "games")]
     Chess(Box<chess::Viewer>),
     /// An SGF file's Go games, full screen (F3, Alt+K).
+    #[cfg(feature = "games")]
     Go(Box<go::Viewer>),
     /// Where the space goes, full screen (Alt+U).
     Space(Box<space::Viewer>),
@@ -639,7 +644,9 @@ fn feature_of(d: &Dialog) -> Option<&'static str> {
         Dialog::View { .. } => "view_and_edit",
         Dialog::Edit { .. } => "editor",
         Dialog::Compare(_) => "compare_files",
+        #[cfg(feature = "games")]
         Dialog::Chess(v) => v.feature(),
+        #[cfg(feature = "games")]
         Dialog::Go(_) => "go",
         Dialog::Space(_) => "space",
         Dialog::Settings(_) => "settings_window",
@@ -2645,6 +2652,7 @@ impl App {
 
     /// A chess file full screen: a PGN file's games (at the game of a Find hit's snippet), an EPD or
     /// FEN file's positions.
+    #[cfg(feature = "games")]
     fn chess(&mut self, path: &Path, hit: Option<String>) {
         // Inside an archive: PGN family files and DhtmlXQ games as they are unpacked, an opening
         // book, positions and Go in memory (`games::in_memory`), the rest (ChessBase, SCID, a
@@ -2693,6 +2701,13 @@ impl App {
             }
             Err(e) => self.status = Some(e.to_string()),
         }
+    }
+
+    /// The games module left out of the build: no file opens as games (`modules::on`), so only
+    /// a stray call lands here.
+    #[cfg(not(feature = "games"))]
+    fn chess(&mut self, _: &Path, _: Option<String>) {
+        self.status = Some(coxswain_core::modules::not_built("games"));
     }
 
     /// The git config as git uses it in the panel's folder, read now, full screen. Outside a
@@ -4607,6 +4622,7 @@ impl App {
                                 self.go_to_hit(&path);
                                 self.chess(&path, game.is_none().then_some(snippet));
                                 // A game of a database Find looked through game by game: by its number.
+                                #[cfg(feature = "games")]
                                 if let (Some(n), Some(Dialog::Chess(v))) = (game, self.dialog.as_mut()) {
                                     v.at_game(n);
                                 }
@@ -4881,6 +4897,7 @@ impl App {
                 compare::Outcome::Stay => self.dialog = Some(Dialog::Compare(v)),
                 compare::Outcome::Close => self.reload(),
             },
+            #[cfg(feature = "games")]
             Dialog::Chess(mut v) => match v.key(key, action) {
                 chess::Outcome::Stay => self.dialog = Some(Dialog::Chess(v)),
                 chess::Outcome::Close => {}
@@ -4898,6 +4915,7 @@ impl App {
                     }
                 },
             },
+            #[cfg(feature = "games")]
             Dialog::Go(mut v) => match v.key(key, action) {
                 chess::Outcome::Stay => self.dialog = Some(Dialog::Go(v)),
                 chess::Outcome::Close | chess::Outcome::Open(..) => {}
@@ -5312,10 +5330,12 @@ impl App {
         if let Some(Dialog::Provenance(v)) = &mut self.dialog {
             v.poll();
         }
+        #[cfg(feature = "games")]
         if let Some(Dialog::Chess(v)) = &mut self.dialog {
             v.poll();
         }
         // A large PGN in a locked archive, read as it unpacks: its password asked for, then read again.
+        #[cfg(feature = "games")]
         if let Some(Dialog::Chess(v)) = &self.dialog
             && v.locked()
         {
@@ -5325,6 +5345,7 @@ impl App {
             let label = t!(if wrong { "archive.locked_again" } else { "archive.locked_label" });
             self.input(&t!("archive.locked_title"), label, String::new(), Prompt::Peek(path));
         }
+        #[cfg(feature = "games")]
         if let Some(Dialog::Go(v)) = &mut self.dialog {
             v.poll();
         }
@@ -6426,6 +6447,7 @@ mod tests {
     /// loop after opening is still looking, and that the game shows only after more than one
     /// turn (opening or a turn that waited for it would show it at the first).
     #[test]
+    #[cfg(feature = "games")]
     fn a_hit_in_a_large_sgf_file_is_found_off_the_ui_thread() {
         use std::io::Write;
         let d = std::env::temp_dir().join(format!("coxswain-test-sgf-hit-{}", std::process::id()));
@@ -7055,6 +7077,7 @@ mod tests {
     /// Games inside a zip (and a zip in it) open on their board with F3 and Enter, as outside:
     /// a ChessBase archive, a ChessBase and a SCID database with the files beside them, PGN, SGF.
     #[test]
+    #[cfg(feature = "games")]
     fn games_in_an_archive_open_as_games() {
         use coxswain_core::archive;
         let d = std::env::temp_dir().join(format!("coxswain-test-archive-games-{}", std::process::id()));

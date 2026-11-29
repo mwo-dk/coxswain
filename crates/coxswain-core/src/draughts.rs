@@ -19,8 +19,6 @@ type Paths = Vec<(Vec<usize>, Vec<usize>)>;
 
 use crate::chess::pgn::{self, Game, Rules, Word};
 
-/// The file endings of PDN files, for the search store.
-pub const ENDINGS: [&str; 1] = [".pdn"];
 /// The most capture paths looked at for one move: a king among many pieces can have a great
 /// many, a real move a handful.
 pub const MAX_SEARCH: usize = 20_000;

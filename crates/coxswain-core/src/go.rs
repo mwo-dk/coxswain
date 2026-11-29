@@ -32,8 +32,6 @@ const MAX_FACT: usize = 512;
 /// The largest board SGF allows.
 pub const MAX_SIZE: u8 = 52;
 
-/// The file endings of SGF files, for the search store.
-pub const ENDINGS: [&str; 1] = [".sgf"];
 
 /// Whether the file is an SGF file, by its name.
 pub fn is_sgf(path: &Path) -> bool {
