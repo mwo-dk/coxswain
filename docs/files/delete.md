@@ -138,6 +138,14 @@ the folder it is in is closed to others too, as for a restore; a user's `775` fo
 under a sticky top (a `/tmp` on a disk of its own) does not. In the Flatpak the desktop's own
 `gio trash` puts the file, without this check.
 
+#### Why does F8 say a folder holds the bin itself?
+
+The bin in your home folder is `~/.local/share/Trash` (or under `$XDG_DATA_HOME`). **F8** on
+`~/.local/share`, `~/.local` or a folder above it would move the bin into itself, so the file
+list stays as it is and the dialog of what could not be done says *… holds the bin itself, so
+it cannot be moved to the bin*. Delete what is inside it instead, or **Shift+F8** to delete it
+for good (the bin's items with it).
+
 #### Where do deleted files go on Linux?
 
 To the freedesktop trash your desktop uses (`~/.local/share/Trash`, or a `.Trash-1000` folder at

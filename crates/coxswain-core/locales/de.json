@@ -4668,6 +4668,7 @@
  "bin.open_folder": "Andere Benutzer können den Ordner {folder} auf dem Weg ändern: nicht wiederhergestellt",
  "bin.not_a_folder": "{folder} auf dem Weg ist eine Datei, kein Ordner: nicht wiederhergestellt",
  "bin.put_open_folder": "Andere Benutzer können den Ordner {folder} auf dem Weg ändern: nicht in den Papierkorb verschoben, aus dem es nicht wiederhergestellt werden könnte",
+ "bin.holds_bin": "{folder} enthält den Papierkorb selbst und kann daher nicht in den Papierkorb verschoben werden",
  "bin.copy_refused": "Der Datenträger wollte es nicht an seinen Ort verschieben, und andere Benutzer können den Ordner {folder} darin ändern: nicht wiederhergestellt",
  "bin.no_restore": "macOS lässt Apps nichts aus dem Papierkorb zurücklegen: herauskopieren oder im Finder „Zurücklegen“ wählen",
  "bin.not_here": "Das geht nur im Papierkorb",

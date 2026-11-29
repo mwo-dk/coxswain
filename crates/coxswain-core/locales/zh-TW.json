@@ -4581,6 +4581,7 @@
  "bin.open_folder": "路徑上的資料夾 {folder} 可被其他使用者變更：未還原",
  "bin.not_a_folder": "路徑上的 {folder} 是檔案，不是資料夾：未還原",
  "bin.put_open_folder": "路徑上的資料夾 {folder} 可被其他使用者變更：無法從垃圾桶還原，因此未移到垃圾桶",
+ "bin.holds_bin": "{folder} 內含垃圾桶本身，因此無法移到垃圾桶",
  "bin.copy_refused": "磁碟無法將其移回原處，且其中的資料夾 {folder} 可被其他使用者變更：未還原",
  "bin.no_restore": "macOS 不讓 App 從垃圾桶放回檔案：請把它們複製出來，或在 Finder 中使用「放回原位」",
  "bin.not_here": "這只能在垃圾桶中使用",

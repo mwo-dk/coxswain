@@ -39,7 +39,9 @@ From then on:
 | **Deleted or renamed**, on a disk that is still mounted | Not away: its text stays in the index but Find and Ask leave its files out, unmarked. Settings shows its size. If the folder comes back, nothing is read again |
 
 The disk is told apart by the file system's UUID on Linux and macOS, and by the volume serial on
-Windows, with the folder's place inside that file system. A disk that cannot be told apart (a
+Windows, with the folder's place inside that file system. On macOS a folder in your home
+folder is on the Data volume, which the system reaches through a firmlink (`/Users` is
+`/System/Volumes/Data/Users`): it is told by that volume's UUID too. A disk that cannot be told apart (a
 network share, tmpfs) is known by its path only, and so is every disk on
 [FreeBSD](../systems/freebsd.md#how-freebsd-differs-from-linux-here), NetBSD, OpenBSD and illumos for now.
 

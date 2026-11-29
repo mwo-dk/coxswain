@@ -305,6 +305,22 @@ the images already pulled:
   registry of your own through `registries.conf`, so Coxswain does not send it to `docker.io`,
   where it could also raise a false *newer build*. Write the registry into the name
   (`docker.io/pandoc/core:3.5`) to have it checked.
+- **A registry your `registries.conf` mirrors, moves or blocks**: never asked about. That is an
+  image whose longest matching `[[registry]]` prefix has `blocked = true`, a `location` of its own
+  or a `[[registry.mirror]]` that serves pulls by tag (not one with `mirror-by-digest-only` or
+  `pull-from-mirror = "digest-only"`), or whose registry `[registries.block]` lists. Coxswain
+  reads every file podman may use: the one `CONTAINERS_REGISTRIES_CONF` names,
+  `~/.config/containers/registries.conf` (and under `$XDG_CONFIG_HOME`),
+  `/etc/containers/registries.conf` (`/usr/local/etc/containers/` on FreeBSD) and their
+  `registries.conf.d/` drop-ins; an entry in any of them is enough. Such an image's pull goes
+  to the mirror or the other location first, or nowhere, so the registry in its name is not
+  asked about your copy. When one of these files exists but cannot be read, or is not valid
+  TOML, no image is asked about at all. podman on macOS and Windows reads the files inside its
+  virtual machine, which Coxswain does not see.
+- **Where the token request goes.** When the registry asks for its anonymous token, Coxswain
+  fetches it only over https and only from the registry itself (for Docker Hub, from
+  `auth.docker.io`), and follows no redirect. A registry that names another server for its token
+  (GitLab's `registry.gitlab.com`, for one) is not asked further, and its image gets no notice.
 - **A pinned image** (`name:tag@sha256:…`, every default): a pull fetches exactly the pin, so no
   registry is asked. Its newer build is the new pin of a later Coxswain, when the older pin is
   pulled: the same case *Keep images up to date* moves on ([Pinned images](#pinned-images)).
@@ -490,7 +506,10 @@ fetches the newest version of the tag at once.
 
 Only the image's name, to the registry written in it (`docker.io/…`, `ghcr.io/…`), anonymously, as a
 request for the digest of its tag; nothing about you or your files. A name without its registry
-(`alpine:3`) or on `localhost` is never sent anywhere: it may be an image of your own. Only with *Check weekly, then ask me* (in the
+(`alpine:3`) or on `localhost` is never sent anywhere: it may be an image of your own; nor is one
+whose registry your `registries.conf` mirrors, moves or blocks. The anonymous token comes only
+over https from the registry itself (for Docker Hub, `auth.docker.io`), never from another server
+the registry names ([A newer build, and the notice](#a-newer-build-and-the-notice)). Only with *Check weekly, then ask me* (in the
 guide too) or *Check monthly, then ask me*, only for images already pulled, and never with *No containers*. It
 is named under *Settings → Privacy and updates → What can leave this machine*.
 

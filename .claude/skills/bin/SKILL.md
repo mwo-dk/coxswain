@@ -122,6 +122,10 @@ Not modelled, so not proven:
   put (`fs::trash_named`) waits for the lock of the home bin and its own disk's bin
   (`fd::wait` on the home bin and the bin `fs::put_bin` chose; Stop ends the wait), so no
   Coxswain Empty runs during it.
+  Each file's copy goes in under its name by `fs::put`'s hard link (never over a file made
+  meanwhile; look, then rename where no hard link is made), and a restore's copy into a held
+  folder (`Place::copy`, `copy_at`) reads a file item from a handle checked to be the inode
+  looked at.
   Another program's Empty or restore of the half-moved item is not covered, nor another
   program's copying put. When `put_back` cannot bring everything back, the info file stays
   (`bin_move` sets `left`, and `put_in` then keeps it), so what is left is listed; the model's

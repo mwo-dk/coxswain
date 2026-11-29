@@ -4766,6 +4766,7 @@
  "bin.open_folder": "Citi lietotāji var mainīt ceļā esošo mapi {folder}: netika atjaunots",
  "bin.not_a_folder": "Ceļā esošais {folder} ir fails, nevis mape: netika atjaunots",
  "bin.put_open_folder": "Citi lietotāji var mainīt ceļā esošo mapi {folder}: netika pārvietots uz atkritni, jo no turienes to nevarētu atjaunot",
+ "bin.holds_bin": "{folder} satur pašu atkritni, tāpēc to nevar pārvietot uz atkritni",
  "bin.copy_refused": "Disks to nepārvietoja vietā, un citi lietotāji var mainīt tajā esošo mapi {folder}: netika atjaunots",
  "bin.no_restore": "macOS neļauj lietotnēm likt failus atpakaļ no atkritnes: nokopējiet tos ārā vai izmantojiet Finder komandu Likt atpakaļ",
  "bin.not_here": "Tas darbojas tikai atkritnē",

@@ -25,8 +25,10 @@ commit always gives the same bytes.
 
 - **CI:** the *bills of materials* job of the Dependencies workflow (`audit.yml`), on every pull
   request, on `master` and weekly, so a failure shows before a release.
-- **Release:** the `boms` job of `release.yml` uploads the four files to the draft release. The
-  terminal archives and the desktop installers then take `THIRD-PARTY-NOTICES.md` from there;
+- **Release:** the `boms` job of `release.yml` makes the four files and hands them on as its
+  `files-boms` artifact (it has no write token); the `verify` job uploads them to the draft
+  release. The terminal archives and the desktop installers take `THIRD-PARTY-NOTICES.md` from
+  that artifact;
   the installers bundle it through a `--config` override, so other builds need no such file.
   The release is published only once `boms` has passed.
 

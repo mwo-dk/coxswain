@@ -26,6 +26,7 @@ Run from the repository's root.
 """
 import datetime
 import json
+import os
 import re
 import subprocess
 import sys
@@ -113,6 +114,11 @@ def main() -> int:
         # An unknown word must never fall through to the real release (a --help once did).
         print(f"release-pr.py: unknown arguments {' '.join(args)}; changed nothing.\n{__doc__}", file=sys.stderr)
         return 64
+    # RELEASE_DATE: release.yml's rehearsal makes these changes twice and must get the same row.
+    date = os.environ.get("RELEASE_DATE") or datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+        print(f"release-pr.py: RELEASE_DATE is not YYYY-MM-DD: {date}; changed nothing.", file=sys.stderr)
+        return 64
     frags = sorted(Path("changelog.d").glob("*.md"))
     if not frags:
         print("changelog.d/ has no rows: nothing to release.", file=sys.stderr)
@@ -157,7 +163,6 @@ def main() -> int:
     for r in features + [r for r in rows if r not in features]:
         cells = [c.strip() for c in re.split(r"(?<!\\)\|", r.removesuffix(FEATURE).strip())[1:-1]]
         text.append(" ".join(cells))
-    date = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
     row = f"| **{new}** | {date} | {' '.join(text)} |"
 
     def readme_link(m: re.Match) -> str:

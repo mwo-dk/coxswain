@@ -65,7 +65,8 @@ workflow started by hand with the tag (`gh workflow run freebsd.yml -f tag=vX.Y.
 same port and leaves it as its `freebsd-port-vX.Y.Z-<release>` artifacts, which `release-check.yml`
 accepts too.
 
-Then `file-bugzilla.py` files *sysutils/coxswain: Update to X.Y.Z* (product *Ports & Packages*,
+Then the `freebsd-bugzilla` job, a fresh one that builds nothing (the key never meets the VM's
+build), takes that artifact and `file-bugzilla.py` files *sysutils/coxswain: Update to X.Y.Z* (product *Ports & Packages*,
 component *Individual Port(s)*) with the diff attached, *maintainer-approval* set to `+`, and the
 release's changelog row as the description. It does so only when both hold:
 
@@ -73,7 +74,7 @@ release's changelog row as the description. It does so only when both hold:
 - the repository secret `FREEBSD_BUGZILLA_KEY` is set (until then, a notice too), and
 - the release is a minor one (X.Y.0). A patch release is filed only when it fixes a security
   hole: `gh variable set FREEBSD_FILE_PATCH --body vX.Y.Z`, then rerun the release run's
-  *freebsd-port* job. Weekly patch updates would mostly reach users of the ports' quarterly
+  *freebsd-bugzilla* job. Weekly patch updates would mostly reach users of the ports' quarterly
   branch only at the next quarter anyway, and would give the committer a PR a week.
 
 The key: log in at <https://bugs.freebsd.org/bugzilla/> with the maintainer's account (the

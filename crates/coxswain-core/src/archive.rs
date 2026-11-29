@@ -985,13 +985,22 @@ const LAST_KEPT: usize = 4;
 /// The most the lists kept take together (`Items::bytes`), the newest always kept.
 const LAST_BYTES: usize = if cfg!(test) { 4 << 20 } else { 128 << 20 };
 
-type Stamp = (u64, Option<std::time::SystemTime>);
+/// A file's size, its modified time, and a hash of which file it is (device and inode; on
+/// Windows volume and file ID).
+type Stamp = (u64, Option<std::time::SystemTime>, u64);
 
-/// A file's size and time; for an archive split into parts, of all its parts together, so a
-/// part changed, added or taken away is noticed.
+/// A file's `Stamp`; for an archive split into parts, of all its parts together, so a part
+/// changed, added or taken away is noticed. Another file put in its place with the same size and
+/// modified time (a copy that keeps the time) is another inode or file ID where the file system
+/// tells files apart: not taken for it. shortcut: one written over in place with its old size and
+/// time is still taken for itself (the change time would tell, but moves by itself on UFS and with
+/// a tag or a chmod, listing again for nothing); add it if such copies matter.
 fn stamp(path: &Path) -> io::Result<Stamp> {
+    use std::hash::{Hash, Hasher};
     let m = std::fs::metadata(path)?;
     let (mut len, mut time) = (m.len(), m.modified().ok());
+    let mut ids = std::hash::DefaultHasher::new();
+    id_of(path, &m).hash(&mut ids);
     let name = path.to_string_lossy();
     let mut others = zip_parts(&name, |p| Path::new(p).is_file());
     if in_parts(path) {
@@ -1001,11 +1010,38 @@ fn stamp(path: &Path) -> io::Result<Stamp> {
         others.extend(crate::archive_cab::other_parts(path).into_iter().map(|p| p.to_string_lossy().into_owned()));
     }
     for p in others {
-        let m = std::fs::metadata(p)?;
+        let m = std::fs::metadata(&p)?;
         len = len.wrapping_add(m.len()).wrapping_add(1);
         time = time.max(m.modified().ok());
+        id_of(Path::new(&p), &m).hash(&mut ids);
     }
-    Ok((len, time))
+    Ok((len, time, ids.finish()))
+}
+
+/// Which file `path` is, `m` its metadata: device and inode; on Windows volume and file ID, from
+/// a handle opened to read attributes only (which another program's sharing does not refuse); a
+/// pipe named `x.zip` is never opened. (0, 0) when not known.
+fn id_of(path: &Path, m: &std::fs::Metadata) -> (u64, u128) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let _ = path;
+        (m.dev(), u128::from(m.ino()))
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        if !m.is_file() {
+            return (0, 0);
+        }
+        // FILE_READ_ATTRIBUTES.
+        std::fs::OpenOptions::new().access_mode(0x80).open(path).and_then(|f| crate::pinned::stat_of(&f)).map(|s| (s.id.dev, s.id.ino)).unwrap_or_default()
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = (path, m);
+        (0, 0)
+    }
 }
 
 fn uncache(archive: &Path) {
@@ -1016,8 +1052,7 @@ fn uncache(archive: &Path) {
 /// The names given twice (a file, a link or a device; not a folder) by the archives last
 /// listed whole, as `listed_twice` asks of them: kept far longer than their lists (`LAST_KEPT`),
 /// being small, so a one-file read of an archive listed in this run does not list it again.
-/// Known by size and time, as `LAST` is: an archive replaced by another of both the same
-/// outside our own writes (which `uncache`) is taken for the old one.
+/// Known by its `Stamp`, as `LAST` is.
 static TWICE: std::sync::Mutex<Vec<Twice>> = std::sync::Mutex::new(Vec::new());
 /// The archive, how it was, its names given twice, and the bytes they take (`twice_bytes`).
 type Twice = (PathBuf, Stamp, Arc<[String]>, usize);
@@ -1027,8 +1062,6 @@ const TWICE_KEPT: usize = 1024;
 const TWICE_BYTES: usize = 1 << 20;
 /// The most bytes kept for all archives together; the oldest go first.
 const TWICE_ALL: usize = 8 << 20;
-/// The most entries of a list whose names given twice are kept.
-const TWICE_ITEMS: usize = 1 << 20;
 
 /// About the bytes `names` of `archive` take kept: each name's own, its `String`, and what the
 /// allocator adds to it (its header, a 32-byte least).
@@ -1415,9 +1448,10 @@ fn unpack_tar(mut tar: tar::Archive<Box<dyn Read>>, to: &Path) -> io::Result<()>
     // Long paths on Windows: `\\?\` in front, as the crate does.
     let to = &to.canonicalize().unwrap_or_else(|_| to.to_path_buf());
     let mut dirs = vec![];
-    // The files written, by the path asked for and the one taken, and those paths folded.
+    // The files written, by the path asked for and the one taken.
     let mut written = std::collections::HashMap::<PathBuf, PathBuf>::new();
-    let mut folded = std::collections::HashSet::<String>::new();
+    // The next `name (n)` to try, by the name folded (`free_name_from`).
+    let mut next = std::collections::HashMap::<String, usize>::new();
     for e in tar.entries()? {
         let mut e = e?;
         let t = e.header().entry_type();
@@ -1427,16 +1461,26 @@ fn unpack_tar(mut tar: tar::Archive<Box<dyn Read>>, to: &Path) -> io::Result<()>
         if t.is_dir() {
             dirs.push(e);
         } else if t.is_file() || t.is_gnu_sparse() || t.is_hard_link() {
-            // Only a plain name below `to` (which was made empty for this), `./` in it as the crate
-            // takes it, is placed here; the crate refuses the rest. Joined a part at a time: a
-            // `\\?\` path takes no `/`.
-            use std::path::Component::{CurDir, Normal};
-            let asked = e.path().ok().filter(|p| p.components().all(|c| matches!(c, Normal(_) | CurDir))).map(|p| p.components().filter(|c| matches!(c, Normal(_))).fold(to.clone(), |at, c| at.join(c)));
+            // Where the crate puts it below `to` (which was made empty for this): its plain parts,
+            // a `/` or a drive in front and `./` dropped, as the crate drops them; none for `..`,
+            // which the crate refuses, or a name of no plain part (`.`), which it leaves out.
+            // Joined a part at a time: a `\\?\` path takes no `/`.
+            use std::path::Component::{Normal, ParentDir};
+            let asked = e
+                .path()
+                .ok()
+                .filter(|p| !p.components().any(|c| c == ParentDir) && p.components().any(|c| matches!(c, Normal(_))))
+                .map(|p| p.components().filter(|c| matches!(c, Normal(_))).fold(to.clone(), |at, c| at.join(c)));
             let took = asked.as_ref().map(|asked| match written.get(asked) {
                 Some(took) => took.clone(),
-                // Only its case differs from a file written here, and the disk sees one file.
-                None if !t.is_hard_link() && folded.contains(&fold(asked)) && std::fs::symlink_metadata(asked).is_ok() => {
-                    crate::fs::free_name(asked.parent().unwrap_or(to), &asked.file_name().unwrap_or_default().to_string_lossy())
+                // `to` was made empty, so what is there and not written here under this name is
+                // one the disk takes for it, by its own rule of case and Unicode form (NTFS's is
+                // not `fold`), or a folder made for a file inside it.
+                None if !t.is_hard_link() && std::fs::symlink_metadata(asked).is_ok() => {
+                    // By the name the disk has for it (macOS and Windows give their own spelling),
+                    // so names it takes for one that `fold` does not are counted together.
+                    let at = next.entry(fold(&std::fs::canonicalize(asked).unwrap_or_else(|_| asked.clone()))).or_insert(2);
+                    crate::fs::free_name_from(asked.parent().unwrap_or(to), &asked.file_name().unwrap_or_default().to_string_lossy(), at)
                 }
                 None => asked.clone(),
             });
@@ -1456,8 +1500,6 @@ fn unpack_tar(mut tar: tar::Archive<Box<dyn Read>>, to: &Path) -> io::Result<()>
                 return Err(err);
             }
             if let (Some(asked), Some(took)) = (asked, took) {
-                folded.insert(fold(&asked));
-                folded.insert(fold(&took));
                 written.insert(asked, took);
             }
         }
@@ -1511,27 +1553,11 @@ const NESTED_ALL: u64 = if cfg!(test) { 3 << 20 } else { 2 << 30 };
 /// Archives inside archives kept unpacked in the cache this run; the oldest goes past this.
 const NESTED_KEPT: usize = 8;
 
-/// What a file is, for the copies of archives inside it: its size, modified time, and on Unix
-/// its device and inode, so another file at the same path is never taken for it.
-type Identity = (Stamp, u64, u64);
-
-fn identity(path: &Path) -> io::Result<Identity> {
-    let m = std::fs::metadata(path)?;
-    #[cfg(unix)]
-    let id = {
-        use std::os::unix::fs::MetadataExt;
-        (m.dev(), m.ino())
-    };
-    #[cfg(not(unix))]
-    let id = (0, 0);
-    Ok(((m.len(), m.modified().ok()), id.0, id.1))
-}
-
 /// A copy of an archive inside another: the archive it is in, as it was then, its name in
 /// it, the copy, and its size.
 struct Spilled {
     outer: PathBuf,
-    id: Identity,
+    id: Stamp,
     name: String,
     copy: PathBuf,
     size: u64,
@@ -1674,7 +1700,7 @@ fn nested_read_only() -> io::Error {
 /// `NESTED_ALL` for all, `NESTED_KEPT` copies; the oldest not held go first, and all when the
 /// app ends. The copy is held (`Held`, taken while the list is locked) until that is dropped.
 fn spilled(archive: &Path, name: &str) -> io::Result<Held> {
-    let id = identity(archive)?;
+    let id = stamp(archive)?;
     let find = |kept: &mut Vec<Spilled>| -> Option<Held> {
         let i = kept.iter().position(|k| {
             k.outer == archive && k.id == id && k.name == name && k.copy.is_file()
@@ -1729,7 +1755,7 @@ fn parts_of(name: &str, exists: impl Fn(&str) -> bool) -> Vec<String> {
 }
 
 /// `spilled`'s copy, made: what the archive claims is looked at first.
-fn spill(archive: &Path, name: &str, id: Identity) -> io::Result<Held> {
+fn spill(archive: &Path, name: &str, id: Stamp) -> io::Result<Held> {
     let all = items(archive)?;
     let size_of = |n: &str| all.iter().find(|it| it.name == n && !it.dir).map(|it| it.size);
     // An archive split into parts is copied with all its parts there, next to each other.
@@ -1835,7 +1861,7 @@ fn spill(archive: &Path, name: &str, id: Identity) -> io::Result<Held> {
 }
 
 /// The copy `copy` (of `size` bytes) of `name` inside `archive`, kept in `NESTED` and held.
-fn keep_spilled(archive: &Path, id: Identity, name: &str, copy: PathBuf, size: u64) -> Held {
+fn keep_spilled(archive: &Path, id: Stamp, name: &str, copy: PathBuf, size: u64) -> Held {
     let mut kept = NESTED.lock().unwrap_or_else(|e| e.into_inner());
     let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
     // The oldest not in use go; while all are, there are more for a while.
@@ -2086,30 +2112,57 @@ fn cached(archive: &Path, stamp: Stamp) -> Option<Arc<Items>> {
 /// The oldest go first past `LAST_KEPT` lists, or past `LAST_BYTES` with the new one: a list
 /// of millions is kept alone.
 fn keep_items(archive: &Path, stamp: Stamp, items: Arc<Items>) {
-    // A list of millions is not gone through again here (it is listed anew when asked).
-    if items.len() <= TWICE_ITEMS {
-        let mut seen = std::collections::HashSet::new();
-        // Borrowed: copied only when within `TWICE_BYTES`.
-        let mut twice: Vec<&str> = items.iter().filter(|it| !it.dir && !seen.insert(it.name)).map(|it| it.name).collect();
-        drop(seen);
-        twice.sort_unstable();
-        twice.dedup();
-        twice_into(&mut TWICE.lock().unwrap_or_else(|e| e.into_inner()), archive, stamp, &twice);
-    } else {
-        TWICE.lock().unwrap_or_else(|e| e.into_inner()).retain(|(p, ..)| p != archive);
-    }
+    let twice = twice_of(&items);
+    twice_into(&mut TWICE.lock().unwrap_or_else(|e| e.into_inner()), archive, stamp, &twice);
+    drop(twice);
     kept_with(&mut LAST.lock().unwrap(), archive, stamp, items);
 }
 
-/// `keep_items` into `last`.
+/// The names `items` gives twice (not folders), sorted, however many the entries: a list of
+/// millions, which `LAST` keeps only while a panel holds it, keeps its "none twice" in `TWICE`.
+/// Found by the names' hashes, sorted (8 bytes an entry): only names whose hash comes twice
+/// are looked at by name.
+fn twice_of(items: &Items) -> Vec<&str> {
+    use std::hash::BuildHasher;
+    let h = std::hash::RandomState::new();
+    let mut hashes: Vec<u64> = items.iter().filter(|it| !it.dir).map(|it| h.hash_one(it.name)).collect();
+    hashes.sort_unstable();
+    let doubled: std::collections::HashSet<u64> = hashes.windows(2).filter(|w| w[0] == w[1]).map(|w| w[0]).collect();
+    drop(hashes);
+    if doubled.is_empty() {
+        return vec![];
+    }
+    let mut seen = std::collections::HashSet::new();
+    // Borrowed: copied only when within `TWICE_BYTES`.
+    let mut twice: Vec<&str> = items.iter().filter(|it| !it.dir && doubled.contains(&h.hash_one(it.name)) && !seen.insert(it.name)).map(|it| it.name).collect();
+    twice.sort_unstable();
+    twice.dedup();
+    twice
+}
+
+/// `keep_items` into `last`. A list a panel holds (`hold`) goes past `LAST_BYTES` only, never
+/// past `LAST_KEPT`, which counts the others: previews of other archives do not push it out,
+/// so the panel's next one-file read does not list its archive again.
 fn kept_with(last: &mut Vec<Looked>, archive: &Path, stamp: Stamp, items: Arc<Items>) {
+    // A list read anew keeps the token of the one it replaces: the panels' holds go on holding it.
+    let token = last.iter().find(|(p, ..)| p == archive).map_or_else(|| Arc::new(()), |l| l.3.clone());
     last.retain(|(p, ..)| p != archive);
+    // Held: a token beside `last`'s own (every hold is made under `last`'s lock); the new list
+    // is held when the one it replaces was, and then is not counted against `LAST_KEPT`.
+    let held = |l: &Looked| Arc::strong_count(&l.3) > 1;
+    let room = LAST_KEPT + usize::from(Arc::strong_count(&token) > 1);
     let mut bytes: usize = last.iter().map(|(_, _, i, _)| i.bytes()).sum::<usize>() + items.bytes();
-    while last.len() >= LAST_KEPT || bytes > LAST_BYTES {
-        let Some(oldest) = last.iter().position(|(p, ..)| !pinned(p)) else { break };
+    loop {
+        let full = bytes > LAST_BYTES;
+        if !full && last.iter().filter(|l| !held(l)).count() < room {
+            break;
+        }
+        // The oldest not held; past the bytes, a held one too when no other is left.
+        let free = |l: &Looked| !pinned(&l.0);
+        let Some(oldest) = last.iter().position(|l| free(l) && !held(l)).or_else(|| last.iter().position(|l| full && free(l))) else { break };
         bytes -= last.remove(oldest).2.bytes();
     }
-    last.push((archive.to_path_buf(), stamp, items, Arc::new(())));
+    last.push((archive.to_path_buf(), stamp, items, token));
 }
 
 #[cfg(test)]
@@ -3046,7 +3099,7 @@ fn peek_copy(path: &Path) -> io::Result<PathBuf> {
     })?;
     // Where it comes from: the path through the archive on the disk, as that archive is now (a
     // copy of an archive inside it made again has another path, the same file).
-    let origin = (path.to_path_buf(), identity(&archive)?);
+    let origin = (path.to_path_buf(), stamp(&archive)?);
     let (archive, inner, _held) = resolve(&archive, &inner, false)?;
     let it = items(&archive)?
         .iter()
@@ -3530,6 +3583,8 @@ fn copy_entries(
     // as a file system that ignores case (and Unicode form) sees them.
     let written = std::cell::RefCell::new(std::collections::HashMap::<PathBuf, PathBuf>::new());
     let folded = std::cell::RefCell::new(std::collections::HashSet::<String>::new());
+    // The next `name (n)` to try, by the name folded (`free_name_from`).
+    let next = std::cell::RefCell::new(std::collections::HashMap::<String, usize>::new());
     // `secs`: the entry's modified time, which the file out of the archive keeps (0: none).
     // Written under a passing name (noted, so a kill leaves nothing that looks whole) and given
     // its own only when whole.
@@ -3554,7 +3609,7 @@ fn copy_entries(
             // that ignores those: both kept, the later as `name (2).ext`, as a copy keeps both.
             None if folded.borrow().contains(&fold(path)) => {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
-                free = crate::fs::free_name(path.parent().unwrap_or(Path::new("")), &name);
+                free = crate::fs::free_name_from(path.parent().unwrap_or(Path::new("")), &name, next.borrow_mut().entry(fold(path)).or_insert(2));
                 &free
             }
             None => return Err(crate::fs::exists(path)),
@@ -5049,6 +5104,80 @@ pub fn copy_out_files(archive: &Path, names: &[String], dest: &Path, password: O
 mod tests {
     use super::*;
 
+    /// What is at a name Extract writes and was not written there by it is a clash, whatever the
+    /// disk's rule of case (NTFS takes `ı` for `i`, `fold` does not), or a folder made for a file
+    /// inside it: both kept, the later as `name (2)` (#1132). Case variants of one name, out by
+    /// Extract or F5, each find a free name in about one try, not from (2) each time (#1133).
+    #[test]
+    fn what_the_disk_takes_for_one_name_comes_out_twice() {
+        let d = std::env::temp_dir().join(format!("coxswain-disk-rule-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let tar = |p: &Path, entries: &[(String, String)]| {
+            let mut t = tar::Builder::new(File::create(p).unwrap());
+            for (name, text) in entries {
+                let mut h = tar::Header::new_gnu();
+                h.set_size(text.len() as u64);
+                h.set_mode(0o644);
+                t.append_data(&mut h, name, text.as_bytes()).unwrap();
+            }
+            t.into_inner().unwrap();
+        };
+        fn texts(dir: &Path, out: &mut Vec<String>) {
+            for e in std::fs::read_dir(dir).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() { texts(&p, out) } else { out.push(std::fs::read_to_string(&p).unwrap()) }
+            }
+        }
+        let pairs = |v: &[(&str, &str)]| v.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
+        let rule = d.join("rule.tar");
+        tar(&rule, &pairs(&[("i.txt", "dotted"), ("ı.txt", "dotless"), ("x/y.txt", "in"), ("x", "file")]));
+        // Named `.`, which is left out, and `/I.TXT`, which goes below the folder as `I.TXT`
+        // does (written raw: the crate's builder refuses both).
+        let mut raw = std::fs::read(&rule).unwrap();
+        raw.truncate(raw.len() - 1024);
+        for (name, text) in [(&b"."[..], "dot"), (b"/I.TXT", "upper")] {
+            let mut h = tar::Header::new_gnu();
+            h.as_gnu_mut().unwrap().name[..name.len()].copy_from_slice(name);
+            h.set_size(text.len() as u64);
+            h.set_mode(0o644);
+            h.set_cksum();
+            raw.extend_from_slice(h.as_bytes());
+            raw.extend_from_slice(text.as_bytes());
+            raw.resize(raw.len().next_multiple_of(512), 0);
+        }
+        raw.resize(raw.len() + 1024, 0);
+        std::fs::write(&rule, raw).unwrap();
+        let to = extract(&rule, &d).unwrap();
+        let mut got = vec![];
+        texts(&to, &mut got);
+        got.sort();
+        assert_eq!(got, ["dotless", "dotted", "file", "in", "upper"]);
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 2, "nothing beside the folder: {:?}", std::fs::read_dir(&d).unwrap().collect::<Vec<_>>());
+        assert_eq!(std::fs::read_to_string(to.join("x (2)")).unwrap(), "file");
+        // 256 case variants of one name.
+        let names: Vec<String> = (0..256u32)
+            .map(|m| "abcdefgh".chars().enumerate().map(|(i, c)| if m >> i & 1 == 1 { c.to_ascii_uppercase() } else { c }).collect::<String>() + ".txt")
+            .collect();
+        let many = d.join("many.tar");
+        tar(&many, &names.iter().map(|n| (format!("v/{n}"), n.clone())).collect::<Vec<_>>());
+        let out = d.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        for f5 in [false, true] {
+            crate::fs::PROBED.with(|n| n.set(0));
+            let to = if f5 { copy_out(&many, "v", &out, None, false).unwrap() } else { extract(&many, &d).unwrap().join("v") };
+            let probed = crate::fs::PROBED.with(|n| n.get());
+            let mut got = vec![];
+            texts(&to, &mut got);
+            got.sort();
+            let mut want = names.clone();
+            want.sort();
+            assert_eq!(got, want, "F5 {f5}: every one out");
+            assert!(probed <= 2 * names.len(), "F5 {f5}: {probed} names tried for {} files", names.len());
+        }
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     /// A name given twice comes out once, the later entry's; names that differ only in case
     /// both come out, the later as `name (2)` where the file system ignores case (#966).
     #[test]
@@ -5430,7 +5559,7 @@ mod tests {
     #[test]
     fn names_given_twice_are_kept_within_their_bytes() {
         // A list of its own, not `TWICE`: other tests keep theirs there meanwhile.
-        let (mut kept, stamp) = (vec![], (0, None));
+        let (mut kept, stamp) = (vec![], (0, None, 0));
         let tiny: Vec<String> = (0..TWICE_BYTES / 32).map(|i| format!("{i:x}")).collect();
         let tiny: Vec<&str> = tiny.iter().map(String::as_str).collect();
         assert!(tiny.iter().map(|n| n.len()).sum::<usize>() < TWICE_BYTES, "short names, under the cap by length alone");
@@ -5576,13 +5705,88 @@ mod tests {
             Arc::new(i.done())
         };
         // A list of its own, not `LAST`: other tests keep theirs there meanwhile.
-        let (mut last, stamp) = (vec![], (0, None));
+        let (mut last, stamp) = (vec![], (0, None, 0));
         let names = |last: &Vec<Looked>| last.iter().map(|(p, ..)| p.to_string_lossy().into_owned()).collect::<Vec<_>>();
         kept_with(&mut last, Path::new("small.zip"), stamp, big(10));
         kept_with(&mut last, Path::new("one.7z"), stamp, big(LAST_BYTES * 3 / 4));
         assert_eq!(names(&last), ["small.zip", "one.7z"]);
         kept_with(&mut last, Path::new("two.7z"), stamp, big(LAST_BYTES * 3 / 4));
         assert_eq!(names(&last), ["two.7z"], "the older went to make room for the newest");
+    }
+
+    /// A list a panel holds is not pushed out by the lists of more archives than `LAST_KEPT`
+    /// (previews of other archives, a search), only by their bytes (#1127).
+    #[test]
+    fn a_held_list_outlasts_other_archives_lists() {
+        let one = |n: usize| {
+            let mut i = Items::default();
+            i.push(Item { name: "x".repeat(n), size: 1, dir: false, modified: 2, locked: false, link: false, further: false });
+            Arc::new(i.done())
+        };
+        let (mut last, stamp) = (vec![], (0, None, 0));
+        kept_with(&mut last, Path::new("browsed.zip"), stamp, one(10));
+        let _panel = last[0].3.clone();
+        for n in 0..LAST_KEPT * 2 {
+            kept_with(&mut last, Path::new(&format!("{n}.zip")), stamp, one(10));
+        }
+        assert_eq!(last[0].0, Path::new("browsed.zip"), "held: kept");
+        assert_eq!(last.len(), LAST_KEPT + 1, "the others are pushed out past LAST_KEPT");
+        // Read anew (changed, or pushed out by bytes), it is held still.
+        kept_with(&mut last, Path::new("browsed.zip"), stamp, one(10));
+        assert_eq!(last.len(), LAST_KEPT + 1, "a new read of the held one pushes out no other");
+        for n in 0..LAST_KEPT * 2 {
+            kept_with(&mut last, Path::new(&format!("{n}.zip")), stamp, one(10));
+        }
+        assert!(last.iter().any(|(p, ..)| p == Path::new("browsed.zip")), "held after a new read");
+        let paths = |last: &Vec<Looked>| last.iter().map(|(p, ..)| p.to_str().unwrap().to_string()).collect::<Vec<_>>();
+        // Room for the held list beside it, none for another.
+        let big = one(LAST_BYTES - last[0].2.bytes() - std::mem::size_of::<Row>());
+        kept_with(&mut last, Path::new("big.7z"), stamp, big);
+        assert_eq!(paths(&last), ["browsed.zip", "big.7z"], "past the bytes, the lists not held go first");
+        kept_with(&mut last, Path::new("huge.7z"), stamp, one(LAST_BYTES));
+        assert_eq!(last.iter().map(|(p, ..)| p.to_str().unwrap()).collect::<Vec<_>>(), ["huge.7z"], "by bytes, held or not");
+    }
+
+    /// A list of over a million entries keeps its "none given twice" (#1134): a one-file read of
+    /// a huge zip, its list gone from memory with the panel, does not list it again to know.
+    #[test]
+    fn a_huge_list_keeps_none_given_twice() {
+        let mut items = Items::default();
+        for i in 0..(1 << 20) + 1 {
+            items.push(Item { name: format!("{i:x}"), size: 1, dir: false, modified: 2, locked: false, link: false, further: false });
+        }
+        let (mut kept, stamp) = (vec![], (0, None, 0));
+        twice_into(&mut kept, Path::new("huge.zip"), stamp, &twice_of(&items));
+        assert_eq!(kept.len(), 1, "kept");
+        assert!(kept[0].2.is_empty(), "none given twice");
+    }
+
+    /// An archive put in another's place with the same size and modified time (a copy keeping the
+    /// time; FAT dates in steps of 2 s) is listed anew, not taken for the one listed before (#1135).
+    #[test]
+    fn an_archive_in_anothers_place_with_its_size_and_time_is_listed_anew() {
+        use zip::write::SimpleFileOptions;
+        let d = std::env::temp_dir().join(format!("coxswain-same-stamp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let zip = |p: &Path, name: &str| {
+            let mut w = zip::ZipWriter::new(File::create(p).unwrap());
+            w.start_file(name, SimpleFileOptions::default().last_modified_time(zip::DateTime::default())).unwrap();
+            io::Write::write_all(&mut w, b"same").unwrap();
+            w.finish().unwrap();
+        };
+        let (a, b) = (d.join("a.zip"), d.join("b.zip"));
+        zip(&a, "a.txt");
+        zip(&b, "b.txt");
+        let names = |p: &Path| list(p, 10).unwrap().0.into_iter().map(|e| e.name).collect::<Vec<_>>();
+        assert_eq!(names(&a), ["a.txt"]);
+        let was = std::fs::metadata(&a).unwrap();
+        File::options().write(true).open(&b).unwrap().set_modified(was.modified().unwrap()).unwrap();
+        std::fs::rename(&b, &a).unwrap();
+        let m = std::fs::metadata(&a).unwrap();
+        assert_eq!((m.len(), m.modified().unwrap()), (was.len(), was.modified().unwrap()), "same size and time");
+        assert_eq!(names(&a), ["b.txt"]);
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     /// A large list goes when the last panel holding it leaves; a small one stays for the next
@@ -5594,7 +5798,7 @@ mod tests {
             i.push(Item { name: "x".repeat(n), size: 1, dir: false, modified: 2, locked: false, link: false, further: false });
             Arc::new(i.done())
         };
-        let (mut last, stamp) = (vec![], (0, None));
+        let (mut last, stamp) = (vec![], (0, None, 0));
         kept_with(&mut last, Path::new("small.zip"), stamp, big(10));
         kept_with(&mut last, Path::new("large.7z"), stamp, big(HELD_ONLY + 1));
         let token = |i: usize| last[i].3.clone();
@@ -7138,7 +7342,9 @@ mod tests {
                 let to = if name == "a1" { "a2" } else { "a1" };
                 rename_in(&zp, name, to, None).unwrap();
                 name = to;
-                assert_ne!(stamp(&zp).unwrap(), before, "{pack}");
+                // By size and time alone, as the tar's list kept on disk knows it on Windows.
+                let after = stamp(&zp).unwrap();
+                assert_ne!((after.0, after.1), (before.0, before.1), "{pack}");
                 let listed: Vec<_> = items(&zp).unwrap().iter().map(|i| i.name.to_string()).collect();
                 assert_eq!(listed, [name], "{pack}");
             }
