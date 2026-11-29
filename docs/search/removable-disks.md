@@ -69,9 +69,9 @@ only, plugged in or not (see [Why are the disk's files not under Names?](#why-ar
 Under the list, one more line names every disk that is away and has hits: *Not plugged in:
 BACKUP1. Their hits are shown · Enter: hide them* (see [Hiding the hits](#hiding-the-hits-of-a-disk-that-is-away)).
 
-<picture><source media="(prefers-reduced-motion: reduce)" srcset="../screenshots/search-away-find.png"><img src="../screenshots/search-away-find.gif" alt="Find for orbit in the desktop app: hits on BACKUP1 each with the badge on BACKUP1 — not plugged in, and under the list the line Not plugged in: BACKUP1. Their hits are shown · Enter: hide them. Enter on that line hides the hits and the line says they are hidden; Enter again shows them"></picture>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="../screenshots/search-away-find.png"><img src="../screenshots/search-away-find.gif" alt="Find for orbit in the desktop app: under In files, hits on BACKUP1 each with the badge on BACKUP1 — not plugged in, and under the list the line Not plugged in: BACKUP1. Their hits are shown · Enter: hide them. Enter on that line hides the hits and the line says they are hidden; Enter again shows them"></picture>
 
-![Find for orbit in the terminal app: hits on BACKUP1 each with [on BACKUP1 — not plugged in] at the right of its line, and under the list the line Not plugged in: BACKUP1. Their hits are shown · Enter: hide them](../screenshots/search-away-find-tui.png)
+![Find for orbit in the terminal app: under In files, hits on BACKUP1 each with [on BACKUP1 — not plugged in] at the right of its line, and under the list the line Not plugged in: BACKUP1. Their hits are shown · Enter: hide them](../screenshots/search-away-find-tui.png)
 
 **In Ask**, a source on a disk that is away has the same mark after its folder, in both apps.
 
