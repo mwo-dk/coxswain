@@ -95,7 +95,8 @@ by the system, another ZFS dataset), or a folder that is a disk of its own witho
 mounted there (a nested btrfs subvolume such as `~/images`), has no bin of its own, and **F8**
 moves it to the bin in your home folder instead, file by file as **F6** moves between disks:
 each file is copied, checked and only then removed, and a link goes as a link, never followed;
-dates, permissions, owner, extended attributes and hard links are kept as a rename keeps them
+dates, permissions, owner, extended attributes and hard links are kept as a rename keeps them,
+as far as the disk and your rights allow
 ([Move and rename](move-and-rename.md#how-does-a-move-across-disks-work)). The bin
 lists it from the start. **Esc** or **Stop**, or a file that cannot be moved, brings back what
 went over, so it is either in the bin whole or where it was. A pipe, a socket or a device, and

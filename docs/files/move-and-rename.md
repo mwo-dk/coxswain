@@ -83,12 +83,18 @@ reported as it is; nothing is copied then.
 
 On FreeBSD, the other BSDs, illumos, Linux and macOS the copy keeps what a rename keeps, as far
 as the other disk and your rights allow: each file's and folder's date and permissions, its
-extended attributes (an ACL, a SELinux label, a tag; illumos's are not copied), its owner (run
-as root) and its group (one you are in), and two names of one file (a hard link) stay one file
-there. A folder that you may not write (`555`, a read-only checkout) is opened for the move and
-has its own permissions again on the other disk, or where it was when the move fails or is
-stopped. A file that also has a name outside what you move ends up as two files, one on each
-disk.
+extended attributes (a SELinux label, a tag, and on Linux an ACL; not on illumos), its owner
+(run as root) and its group (one you are in), and two names of one file (a hard link) stay one
+file there (up to 1024 such files in one move; past them each name is a file of its own). A
+folder that you may not write (`555`, a read-only checkout) is opened for the move and has its
+own permissions again on the other disk, or where it was when the move fails or is stopped. A
+file that also has a name outside what you move ends up as two files, one on each disk. A link's
+own date is not kept.
+
+What a failed move brings back keeps its contents, but its folders' dates are those of the
+moment it came back, and two names of one file may come back as two files. After **Stop** in a
+folder you may not write, **Ctrl+Z** cannot move the files back into it (it is `555` again):
+the undo says so and they stay on the other disk; `chmod u+w` that folder and undo again.
 
 #### A move to another disk failed half way. Where are my files?
 

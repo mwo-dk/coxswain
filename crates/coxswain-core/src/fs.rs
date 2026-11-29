@@ -1220,9 +1220,9 @@ pub(crate) struct Moved {
 }
 
 /// At most this many files with other names are held open by one move; past them a name is
-/// copied as a file of its own.
+/// copied as a file of its own. A name outside what is moved keeps its place to the end.
 #[cfg(unix)]
-const LINKED: usize = 256;
+const LINKED: usize = 1024;
 
 /// Move `src` to `to` on another disk, file by file: each copied, checked (written to the disk,
 /// as long as the original) and only then its original deleted, so every file is in one
@@ -1274,9 +1274,9 @@ fn move_across(src: &Path, to: &Path, log: &mut Moved) -> io::Result<()> {
     keep(&meta, src, to);
     // Its own permissions and date once the files are in: a read-only folder would have kept
     // them out, and each file made in it changed its date.
-    let _ = fs::set_permissions(to, meta.permissions());
     #[cfg(unix)]
     let _ = meta.modified().and_then(|t| fs::File::open(to)?.set_modified(t));
+    let _ = fs::set_permissions(to, meta.permissions());
     fs::remove_dir(src)?;
     // Gone over whole: one item, the folder, instead of what is in it.
     log.done.truncate(mark);
@@ -1316,7 +1316,16 @@ fn linked(src: &Path, to: &Path, meta: &fs::Metadata, log: &mut Moved) -> io::Re
 fn keep(meta: &fs::Metadata, src: &Path, to: &Path) {
     #[cfg(unix)]
     {
-        use std::os::unix::fs::MetadataExt;
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        // The owner first, and only when it differs: a change of owner takes the copy's
+        // set-user and set-group bits (and a file's capabilities) away, given back below.
+        let Ok(copy) = fs::symlink_metadata(to) else { return };
+        let bits = copy.permissions().mode() & 0o7777;
+        let chowned = (copy.uid() != meta.uid() || copy.gid() != meta.gid())
+            && (std::os::unix::fs::lchown(to, Some(meta.uid()), Some(meta.gid())).is_ok()
+                || std::os::unix::fs::lchown(to, None, Some(meta.gid())).is_ok());
+        // A read-only file takes no `user.*` attribute (Linux): writable while they are set.
+        let opened = copy.is_file() && bits & 0o200 == 0 && fs::set_permissions(to, fs::Permissions::from_mode(bits | 0o200)).is_ok();
         if let Ok(names) = xattr::list(src) {
             for n in names {
                 if let Ok(Some(v)) = xattr::get(src, &n) {
@@ -1324,12 +1333,20 @@ fn keep(meta: &fs::Metadata, src: &Path, to: &Path) {
                 }
             }
         }
-        if std::os::unix::fs::lchown(to, Some(meta.uid()), Some(meta.gid())).is_err() {
-            let _ = std::os::unix::fs::lchown(to, None, Some(meta.gid()));
+        // The copy's own bits again (a folder gets its own after its files are in).
+        if (opened || chowned) && copy.is_file() {
+            let _ = fs::set_permissions(to, fs::Permissions::from_mode(bits));
         }
     }
     #[cfg(not(unix))]
     let _ = (meta, src, to);
+}
+
+/// A move that ends by a panic still gives the folders it opened their own mode.
+impl Drop for Moved {
+    fn drop(&mut self) {
+        close(self);
+    }
 }
 
 /// The folders `log` opened, given their own mode again where the move left them (it failed,
@@ -1350,9 +1367,14 @@ pub(crate) fn close(log: &mut Moved) {
 /// stopped by Stop. False when some of it could not go back: that stays in `log.done`.
 fn put_back(log: &mut Moved) -> bool {
     let mut left = Vec::new();
+    // Two names that went over as one file come back as one (`linked`, kept across the steps).
+    #[cfg(unix)]
+    let mut links = std::collections::HashMap::new();
     crate::stop::during(&Default::default(), || {
         while let Some((from, to)) = log.done.pop() {
             let mut again = Moved::default();
+            #[cfg(unix)]
+            std::mem::swap(&mut again.linked, &mut links);
             if move_across(&to, &from, &mut again).is_err() {
                 for m in again.made.iter().rev() {
                     let _ = fs::remove_dir(m);
@@ -1360,6 +1382,8 @@ fn put_back(log: &mut Moved) -> bool {
                 left.push((from, to));
             }
             close(&mut again);
+            #[cfg(unix)]
+            std::mem::swap(&mut again.linked, &mut links);
         }
     });
     left.reverse();
@@ -3053,8 +3077,9 @@ mod tests {
     }
 
     /// A move across disks keeps what a rename keeps (#1138): a folder's date and mode, two
-    /// names of one file as one file, extended attributes; a folder its owner may not write
-    /// (`0555`) is moved too, and when the move fails it comes back with its own mode.
+    /// names of one file as one file, extended
+    /// attributes (a read-only file's too); a folder its owner may not write (`0555`) is moved
+    /// too, and when the move fails it comes back with its own mode.
     #[cfg(unix)]
     #[test]
     fn a_move_across_disks_keeps_what_a_rename_keeps() {
@@ -3064,44 +3089,59 @@ mod tests {
         use std::time::UNIX_EPOCH;
         let d = Scratch::named("across-keeps");
         let (src, to) = (d.join("src"), d.join("to"));
+        let mode = |p: &Path, m: u32| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
         std::fs::create_dir_all(src.join("ro")).unwrap();
         std::fs::write(src.join("ro/f.txt"), "f").unwrap();
         std::fs::write(src.join("a.txt"), "a").unwrap();
-        std::fs::hard_link(src.join("a.txt"), src.join("ro/a-again.txt")).unwrap();
-        // A disk without user attributes (tmpfs before Linux 6.6) cannot show this one.
-        let attr = xattr::set(src.join("a.txt"), "user.coxswain", b"kept").is_ok();
-        let old = UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
-        let dated = || {
-            for p in [src.join("ro"), src.clone()] {
-                std::fs::File::open(&p).unwrap().set_modified(old).unwrap();
+        std::fs::write(src.join("z.txt"), "z").unwrap();
+        // A disk without user attributes (tmpfs before Linux 6.6) cannot show these.
+        let attr = xattr::set(src.join("a.txt"), "user.coxswain", b"kept").is_ok() && xattr::set(src.join("z.txt"), "user.coxswain", b"ro").is_ok();
+        mode(&src.join("z.txt"), 0o444);
+        mode(&src.join("ro"), 0o555);
+        // Folders given their mode back when the test ends anyhow, so the scratch goes.
+        struct Open(PathBuf);
+        impl Drop for Open {
+            fn drop(&mut self) {
+                for p in ["src/ro", "to/ro"] {
+                    let _ = std::fs::set_permissions(self.0.join(p), std::fs::Permissions::from_mode(0o755));
+                }
             }
-        };
-        std::fs::set_permissions(src.join("ro"), std::fs::Permissions::from_mode(0o555)).unwrap();
+        }
+        let _open = Open(d.to_path_buf());
         ACROSS.set(true);
-        // The last copy fails (a full disk): all of it comes back, the folder `0555` again.
+        // The third copy fails (a full disk): all of it comes back, the folder `0555` again.
         COPIES.set(0);
-        FULL.set(1 << 2);
+        FULL.set(1 << 3);
         let mut left = false;
         let failed = bin_move(&src, &to, &mut left);
         FULL.set(0);
         assert_eq!(failed.unwrap_err().kind(), io::ErrorKind::StorageFull);
         assert!(!left && !to.exists());
+        let s = |p: &str| std::fs::metadata(src.join(p)).unwrap();
         assert_eq!(std::fs::read_to_string(src.join("ro/f.txt")).unwrap(), "f");
-        assert_eq!(std::fs::metadata(src.join("ro")).unwrap().mode() & 0o777, 0o555);
-        // Then whole (dated now: what came back changed its folders' dates).
-        dated();
+        assert_eq!(s("ro").mode() & 0o777, 0o555);
+        // Then whole, with a second name of a file, dated now (what came back changed its
+        // folders' dates).
+        let old = UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        mode(&src.join("ro"), 0o755);
+        std::fs::hard_link(src.join("a.txt"), src.join("ro/a-again.txt")).unwrap();
+        mode(&src.join("ro"), 0o555);
+        for p in [src.join("ro"), src.clone()] {
+            std::fs::File::open(&p).unwrap().set_modified(old).unwrap();
+        }
         bin_move(&src, &to, &mut left).unwrap();
         ACROSS.set(false);
         assert!(!src.exists());
         let m = |p: &str| std::fs::metadata(to.join(p)).unwrap();
         assert_eq!(m("ro").mode() & 0o777, 0o555);
+        assert_eq!(m("z.txt").mode() & 0o777, 0o444);
         assert_eq!(m("ro").modified().unwrap(), old);
         assert_eq!(m("").modified().unwrap(), old);
         assert_eq!((m("a.txt").ino(), m("a.txt").nlink()), (m("ro/a-again.txt").ino(), 2));
         if attr {
             assert_eq!(xattr::get(to.join("a.txt"), "user.coxswain").unwrap().as_deref(), Some(&b"kept"[..]));
+            assert_eq!(xattr::get(to.join("z.txt"), "user.coxswain").unwrap().as_deref(), Some(&b"ro"[..]));
         }
-        std::fs::set_permissions(to.join("ro"), std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 
     /// A pane's folder that is a link to another disk: the item is put in that disk's bin, by a
