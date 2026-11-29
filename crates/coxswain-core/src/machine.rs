@@ -651,18 +651,58 @@ fn diskutil(what: &Path) -> Option<(String, PathBuf)> {
     Some((value("VolumeUUID")?, PathBuf::from(value("MountPoint")?)))
 }
 
+/// Whether `a` and `b` are the same folder or file, reached two ways. A firmlink is not a
+/// link: a link of `/etc/synthetic.conf` (`/data` to a disk) does not count.
+#[cfg(target_os = "macos")]
+fn same(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (std::fs::symlink_metadata(a), std::fs::symlink_metadata(b)) {
+        (Ok(a), Ok(b)) => (a.dev(), a.ino()) == (b.dev(), b.ino()),
+        _ => false,
+    }
+}
+
+/// Where the file system `path` is on is mounted, by statfs(2): `diskutil info` takes a mount
+/// point or a disk, not any folder.
+#[cfg(target_os = "macos")]
+fn mount_of(path: &Path) -> Option<PathBuf> {
+    use std::ffi::{CStr, CString};
+    let c = CString::new(path.as_os_str().as_encoded_bytes()).ok()?;
+    // SAFETY: `c` is a NUL-terminated path; statfs fills the zeroed struct it is given, and the
+    // kernel ends the name with a NUL inside its array.
+    unsafe {
+        let mut st: libc::statfs = std::mem::zeroed();
+        if libc::statfs(c.as_ptr(), &mut st) != 0 {
+            return None;
+        }
+        Some(PathBuf::from(CStr::from_ptr(st.f_mntonname.as_ptr()).to_string_lossy().into_owned()))
+    }
+}
+
 #[cfg(target_os = "macos")]
 fn volume_of(path: &Path) -> Option<(String, PathBuf)> {
-    let (id, point) = diskutil(path)?;
-    Some((id, Path::new("/").join(path.strip_prefix(&point).ok()?)))
+    let (id, point) = diskutil(&mount_of(path)?)?;
+    let inside = match path.strip_prefix(&point) {
+        Ok(rest) => Path::new("/").join(rest),
+        // The Data volume, mounted at /System/Volumes/Data, is reached through firmlinks
+        // (`/Users`, `/Applications`): the path is the same as its place on that volume.
+        Err(_) => {
+            let rest = path.strip_prefix("/").ok()?;
+            same(&point.join(rest), path).then(|| path.to_path_buf())?
+        }
+    };
+    Some((id, inside))
 }
 
 #[cfg(target_os = "macos")]
 fn locate_on(id: &str, inside: &Path) -> Option<PathBuf> {
     let (_, point) = diskutil(Path::new(id))?;
-    (!point.as_os_str().is_empty())
+    let at = (!point.as_os_str().is_empty())
         .then(|| under(&point, Path::new("/"), inside))
-        .flatten()
+        .flatten()?;
+    // Through its firmlink when there is one: the path the folder was read by.
+    let firmlinked = Path::new("/").join(inside);
+    Some(if point != Path::new("/") && same(&firmlinked, &at) { firmlinked } else { at })
 }
 
 /// The serial of the volume at a drive root such as `D:\`.
@@ -850,6 +890,14 @@ mod tests {
                     "{id} {inside:?}"
                 );
             }
+        }
+        // A folder in the home folder, on the Data volume through a firmlink, has its disk
+        // (#1148): a deleted one is then told from one on a disk that is not plugged in.
+        #[cfg(target_os = "macos")]
+        {
+            let here = std::env::current_dir().unwrap();
+            let point = mount_of(&here);
+            assert!(volume(&here).is_some(), "{here:?} on {point:?}: {:?}", point.as_deref().and_then(diskutil));
         }
         assert_eq!(locate("no-such-disk", Path::new("/")), None);
         assert_eq!(
