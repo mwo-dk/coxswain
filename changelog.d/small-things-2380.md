@@ -1,0 +1,1 @@
+| **Packing a folder keeps its date, and a file type with no program says so plainly.** A folder packed into a zip, 7z or tar keeps its own date, not the time of packing; Enter on a file no program is set for shows "No application opens this kind of file" instead of the opener's raw error. | [Archives](files/archives.md#what-you-see), [Opening files](commands/opening-files.md) |

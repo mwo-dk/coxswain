@@ -2365,7 +2365,19 @@ pub fn open_default(path: &Path) -> io::Result<()> {
         c.arg(path);
         // An opener that finds no application says so and stops at once: that is an error, not
         // "opened".
-        crate::tools::spawn_watched(c, std::time::Duration::from_secs(1))
+        crate::tools::spawn_watched(c, std::time::Duration::from_secs(1)).map_err(opener_said)
+    }
+}
+
+/// An opener that started and then stopped with an error (no program set for the file's type)
+/// says it in its own words, a shell script's line number among them: say it plainly. One that
+/// would not start keeps its error.
+#[cfg(not(windows))]
+fn opener_said(e: io::Error) -> io::Error {
+    if e.kind() == io::ErrorKind::Other && e.raw_os_error().is_none() {
+        io::Error::other(crate::t!("err.no_application"))
+    } else {
+        e
     }
 }
 
@@ -3061,6 +3073,15 @@ mod tests {
         assert!(!super::trusted_disk_bin(&top, &own, uid, dev, false));
         assert_eq!(super::disk_bin(&top, uid, dev), None);
         super::PERSONAL_GID.set(None);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn an_opener_that_stops_with_an_error_says_no_application() {
+        let said = super::opener_said(io::Error::other("/usr/bin/xdg-open: line 1045: www-browser: command not found"));
+        assert_eq!(said.to_string(), crate::t!("err.no_application"));
+        let missing = super::opener_said(io::Error::from(io::ErrorKind::NotFound));
+        assert_eq!(missing.kind(), io::ErrorKind::NotFound);
     }
 
     #[test]
