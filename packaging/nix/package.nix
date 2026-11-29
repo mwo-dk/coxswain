@@ -14,8 +14,6 @@
 }:
 
 let
-  # The git crates of `[patch.crates-io]` (tao) are fetched by their pinned revision:
-  # no hashes to keep up to date in the flake.
   common = {
     pname = "coxswain";
     version = (lib.importTOML ../../Cargo.toml).workspace.package.version;
@@ -37,13 +35,13 @@ let
   cargoArtifacts = craneLib.buildDepsOnly (
     removeAttrs common [ "src" ]
     // {
-      # The workspace's crates stubbed out, but not vendor/candle-core: a dependency of theirs
-      # (`[patch.crates-io]` in Cargo.toml), built for real.
+      # The workspace's crates stubbed out, but not vendor/ (candle-core, drag): dependencies of
+      # theirs (`[patch.crates-io]` in Cargo.toml), built for real.
       dummySrc = craneLib.mkDummySrc {
         inherit (common) src;
         extraDummyScript = ''
-          rm -rf $out/vendor/candle-core
-          cp -r --no-preserve=mode ${../../vendor/candle-core} $out/vendor/candle-core
+          rm -rf $out/vendor
+          cp -r --no-preserve=mode ${../../vendor} $out/vendor
         '';
       };
       cargoCheckCommand = "true";

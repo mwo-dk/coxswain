@@ -58,7 +58,7 @@ drag = "2.1.1"
 
 # The title bar GTK draws keeps its first title; it is set as well (`set_title`).
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
-gtk = "0.18.2"
+gtk = "0.19.0"
 
 # Tests get a home of their own in the temporary folder (`coxswain_core::dirs`).
 [dev-dependencies]

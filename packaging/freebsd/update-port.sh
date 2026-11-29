@@ -41,7 +41,7 @@ if [ -n "$want" ] && [ "$(pkg version -t "$have" "$want")" = "<" ]; then
   echo "::error::The ports tree wants rust $want, the packages have $have: start the run again once the package is built"
   exit 1
 fi
-# cargo-crates extracted the sources before the git crates were listed: start clean.
+# cargo-crates extracted the sources: start clean.
 make clean BATCH=yes
 make stage check-plist package BATCH=yes
 make clean BATCH=yes

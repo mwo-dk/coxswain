@@ -362,15 +362,10 @@ To try a change on FreeBSD, OpenBSD, NetBSD or OmniOS without one of those machi
 
 Coxswain's desktop app is a [Tauri](https://tauri.app) app, and Tauri does not support FreeBSD
 officially. It builds and runs because its window layer (tao, wry) is written for GTK on the
-BSDs as on Linux, with one gap that Coxswain patches until an upstream release closes it:
-
-| Crate | The problem | Patched with | Upstream |
-|---|---|---|---|
-| `tao` 0.37.1 | Resize hit testing was compiled for Linux only, so tao did not build on FreeBSD | tao's own commit `d19f4c1`, merged after 0.37.1 | [tauri-apps/tao#1356](https://github.com/tauri-apps/tao/pull/1356) |
-
-The patch only widens a `cfg(target_os = "linux")` to the BSDs, so the Linux, macOS and Windows
-builds compile the same code as from crates.io. It is in `[patch.crates-io]` in `Cargo.toml`
-and goes when the fixed version is released. Dragging files out of the window uses GTK itself,
+BSDs as on Linux. The one gap, tao's resize hit testing compiled for Linux only
+([tauri-apps/tao#1356](https://github.com/tauri-apps/tao/pull/1356)), is closed in tao 0.37.2
+and later, so the desktop app is built from crates.io's crates as on the other systems, with no
+patch of its own. Dragging files out of the window uses GTK itself,
 as on Linux.
 
 Tested on FreeBSD 14.5 (amd64), on every change in CI and by hand under X11:
