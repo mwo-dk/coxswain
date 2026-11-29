@@ -208,13 +208,20 @@ fn read(path: &Path) -> io::Result<Option<Opened>> {
     } else {
         // A plain tar's headers, read by seeking past what lies between them.
         let mut names = HashMap::new();
-        let mut a = tar::Archive::new(crate::archive::PaxSized::new(BufReader::new(File::open(path)?)));
+        let r = crate::archive::PaxSized::new(BufReader::new(File::open(path)?));
+        let spot = r.spot();
+        let mut a = tar::Archive::new(r);
         let (mut n, mut links) = (0, vec![]);
         let r = crate::archive::tar_named(a.entries_with_seek()?, |name, link, e| {
             n += 1;
             let ty = e.header().entry_type();
+            // A sparse file's data is not stored as it is read: no layer read in place, nor an
+            // earlier file of its name.
             if ty.is_file() {
-                names.insert(name, (e.raw_file_position(), e.size()));
+                match spot.data(e.raw_file_position()) {
+                    Some(at) => names.insert(name, (at, e.size())),
+                    None => names.remove(&name),
+                };
             } else if let (true, Some(to)) = (ty.is_symlink() || ty.is_hard_link(), link) {
                 links.push((name, to));
             }
@@ -674,7 +681,9 @@ fn merge(o: &Opened, path: &Path) -> io::Result<Tree> {
         // (`.wh.<name>`), or only what is below (an opaque folder). Applied when the layer is
         // read, once each.
         let mut gone: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
-        crate::archive::tar_named(tar::Archive::new(crate::archive::PaxSized::new(r)).entries()?, |raw, link, e| {
+        let r = crate::archive::PaxSized::new(crate::archive::Fwd(r));
+        let spot = r.spot();
+        crate::archive::tar_named(tar::Archive::new(r).entries_with_seek()?, |raw, link, e| {
             let at = ordinal;
             ordinal += 1;
             read += 1;
@@ -709,7 +718,7 @@ fn merge(o: &Opened, path: &Path) -> io::Result<Tree> {
                 layer: l,
             };
             if ty.is_file() || ty.is_gnu_sparse() {
-                let start = (!ty.is_gnu_sparse()).then(|| e.raw_file_position());
+                let start = spot.data(e.raw_file_position()).filter(|_| !ty.is_gnu_sparse());
                 node.size = e.size();
                 node.src = Some(Src { layer: l, entry: at, at: start, size: node.size });
             } else if ty.is_hard_link() {
@@ -1008,7 +1017,8 @@ fn by_entry<T>(
     let mut by_entry: HashMap<usize, Src> = want.keys().map(|s| (s.entry, *s)).collect();
     let mut ordinal = 0usize;
     let mut go = true;
-    crate::archive::tar_named(tar::Archive::new(crate::archive::PaxSized::new(layer(&o.store, name, packed, None)?.0)).entries()?, |_, _, e| {
+    let r = crate::archive::PaxSized::new(crate::archive::Fwd(layer(&o.store, name, packed, None)?.0));
+    crate::archive::tar_named(tar::Archive::new(r).entries_with_seek()?, |_, _, e| {
         let at = ordinal;
         ordinal += 1;
         if let Some(s) = by_entry.remove(&at)

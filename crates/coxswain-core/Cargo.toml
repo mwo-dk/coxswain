@@ -41,7 +41,7 @@ bom = []
 provenance = ["dep:x509-parser"]
 disk_images = []
 # Plugins (`plugins`, #863): off by default until the framework is safe to ship (#1206).
-plugins = []
+plugins = ["dep:wasmtime", "dep:wasmparser"]
 
 # Checks the BOM reader against real CycloneDX files: the bom module's.
 [[example]]
@@ -154,6 +154,15 @@ sysinfo = { version = "0.40", default-features = false, features = ["disk"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Wdk_Foundation", "Win32_Foundation", "Wdk_Storage_FileSystem", "Win32_Globalization", "Win32_NetworkManagement_IpHelper", "Win32_Security", "Win32_Security_Authorization", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_JobObjects", "Win32_System_Power", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Console", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+# Plugins' WebAssembly engine (`plugins`, off by default): Cranelift compiles each plugin once. Not
+# on OpenBSD and NetBSD, where it does not build or run (#863's spike); wasmi will serve them (#1198).
+# No signals-based traps (a default feature): bounds are checked in the code instead, so no signal
+# handler is installed in Coxswain's process.
+[target.'cfg(not(any(target_os = "openbsd", target_os = "netbsd")))'.dependencies]
+wasmtime = { version = "51", optional = true, default-features = false, features = ["runtime", "cranelift", "component-model", "std"] }
+# A plugin's functions and string encoding looked at before Cranelift sees it (wasmtime's own).
+wasmparser = { version = "0.263", optional = true, default-features = false, features = ["std", "component-model"] }
 
 # Search by meaning on Apple's GPU: the built-in model tries Metal first on a Mac (it falls back to
 # the CPU when Metal is missing or disagrees). Only on macOS: other builds and the musl terminal

@@ -1,0 +1,347 @@
+//! The host against a real component: plugins/sample, built by plugins/build.sh, its path in
+//! COXSWAIN_SAMPLE_PLUGIN (the CI job *Plugins* builds it). Each test hands it a file whose first
+//! line picks what the sample does.
+
+use super::content::{Content, PictureFormat};
+use super::*;
+use std::fs::File;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn sample() -> &'static Plugin {
+    static P: OnceLock<Plugin> = OnceLock::new();
+    P.get_or_init(|| {
+        let path = std::env::var_os("COXSWAIN_SAMPLE_PLUGIN")
+            .expect("COXSWAIN_SAMPLE_PLUGIN: build the sample with plugins/build.sh and set it to the path it prints");
+        Plugin::load(&std::fs::read(path).expect("read the sample plugin"), &Limits::default()).expect("load the sample plugin")
+    })
+}
+
+/// A file holding `body`, already deleted from its folder: nothing is left behind.
+fn file(name: &str, body: &str) -> File {
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let n = N.fetch_add(1, Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!(
+        "coxswain-plugin-test-{}-{n}-{name}",
+        std::process::id()
+    ));
+    std::fs::write(&path, body).unwrap();
+    let mut open = std::fs::OpenOptions::new();
+    open.read(true);
+    // Windows deletes an open file only when it was opened to allow that.
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::share_mode(&mut open, 7);
+    let f = open.open(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    f
+}
+
+fn run_with(what: &str, limits: &Limits) -> Result<Preview, Error> {
+    sample().preview(
+        "sample",
+        vec![file(what, &format!("SAMPLE1 {what}\na\tb\n1\t2\n"))],
+        limits,
+    )
+}
+
+fn run(what: &str) -> Result<Preview, Error> {
+    run_with(what, &Limits::default())
+}
+
+#[test]
+fn a_table_comes_back_typed() {
+    let p = run("table").unwrap();
+    assert_eq!(p.title, "sample");
+    assert_eq!(p.text, "sample text");
+    let Content::Table(t) = p.content else {
+        panic!("{:?}", p.content)
+    };
+    assert_eq!(t.columns, vec!["a", "b"]);
+    assert_eq!(t.rows, vec![vec!["1".to_string(), "2".to_string()]]);
+    assert_eq!(t.total, Some(1));
+}
+
+#[test]
+fn every_kind_comes_back_typed() {
+    assert!(matches!(run("text").unwrap().content, Content::Text(t) if t == "a\tb\n1\t2"));
+    let Content::Tree(n) = run("tree").unwrap().content else {
+        panic!()
+    };
+    assert_eq!((n.len(), n[1].depth, n[1].detail.as_str()), (2, 1, "1 KiB"));
+    let Content::Picture(p) = run("picture").unwrap().content else {
+        panic!()
+    };
+    assert_eq!((p.format, p.alt.as_str()), (PictureFormat::Svg, "nothing"));
+    let Content::Game(g) = run("game").unwrap().content else {
+        panic!()
+    };
+    assert_eq!(g.positions.len(), g.moves.len() + 1);
+    assert_eq!(
+        (g.pieces.as_slice(), g.positions[1].squares.as_slice()),
+        (&["wK".to_string()][..], &[0u8, 1][..])
+    );
+}
+
+#[test]
+fn a_plugins_error_is_one_plain_line() {
+    let Err(Error::Plugin(m)) = run("error") else {
+        panic!()
+    };
+    assert!(
+        m.starts_with("cannot") && !m.contains('\n') && !m.contains('\u{202E}'),
+        "{m:?}"
+    );
+}
+
+#[test]
+fn a_loop_runs_out_of_fuel() {
+    let limits = Limits {
+        fuel: 50_000_000,
+        ..Limits::default()
+    };
+    assert_eq!(run_with("loop", &limits), Err(Error::OutOfFuel));
+}
+
+#[test]
+fn growing_memory_stops_at_the_cap_and_the_next_call_starts_afresh() {
+    let limits = Limits {
+        memory: 16 * 1024 * 1024,
+        ..Limits::default()
+    };
+    assert_eq!(run_with("grow", &limits), Err(Error::OutOfMemory));
+    // A fresh instance: the same plugin reads the next file as if nothing happened.
+    assert!(run_with("table", &limits).is_ok());
+}
+
+#[test]
+fn a_panic_is_an_error_not_a_crash() {
+    assert!(
+        matches!(run("panic"), Err(Error::Trap(_))),
+        "{:?}",
+        run("panic")
+    );
+}
+
+#[test]
+fn too_many_rows_break_the_contract() {
+    let Err(Error::Contract(m)) = run("rows") else {
+        panic!()
+    };
+    assert!(m.contains("1000 rows"), "{m}");
+}
+
+#[test]
+fn a_result_past_its_budget_is_refused_while_it_is_lifted() {
+    for what in ["wide", "tiny", "long"] {
+        let r = run(what);
+        assert_eq!(
+            r,
+            Err(Error::Contract("the result is larger than 64 MiB".into())),
+            "{what}"
+        );
+    }
+}
+
+/// Windows opens no folder as a `File`; elsewhere one can be handed in by mistake.
+#[cfg(unix)]
+#[test]
+fn only_regular_files_are_handed_in() {
+    let r = sample().preview(
+        "sample",
+        vec![File::open(std::env::temp_dir()).unwrap()],
+        &Limits::default(),
+    );
+    assert!(matches!(r, Err(Error::Io(_))), "{r:?}");
+}
+
+#[test]
+fn a_deep_plugin_traps_without_overflowing_the_thread() {
+    let Err(Error::Trap(m)) = run("deep") else {
+        panic!("{:?}", run("deep"))
+    };
+    assert!(m.contains("stack"), "{m}");
+    // The same from a thread with a small stack: the call runs on a thread of its own.
+    let r = std::thread::Builder::new()
+        .stack_size(256 * 1024)
+        .spawn(|| run("deep"))
+        .unwrap()
+        .join()
+        .unwrap();
+    assert!(matches!(r, Err(Error::Trap(_))), "{r:?}");
+}
+
+#[test]
+fn a_call_past_its_deadline_is_stopped() {
+    // Fuel for minutes, so only the deadline can end the loop.
+    let limits = Limits {
+        fuel: 1_000_000_000_000,
+        deadline: std::time::Duration::from_millis(300),
+        ..Limits::default()
+    };
+    assert_eq!(run_with("loop", &limits), Err(Error::TimedOut));
+}
+
+fn leb(mut n: usize, out: &mut Vec<u8>) {
+    loop {
+        let b = (n & 0x7f) as u8;
+        n >>= 7;
+        if n == 0 {
+            out.push(b);
+            return;
+        }
+        out.push(b | 0x80);
+    }
+}
+
+/// A component holding one core module with one function of `nops` nops.
+fn component_with_a_function_of(nops: usize) -> Vec<u8> {
+    let mut body = vec![0];
+    body.extend(std::iter::repeat_n(0x01, nops));
+    body.push(0x0b);
+    let mut code = vec![1];
+    leb(body.len(), &mut code);
+    code.extend_from_slice(&body);
+    let mut module = b"\0asm\x01\0\0\0".to_vec();
+    module.extend_from_slice(&[1, 4, 1, 0x60, 0, 0, 3, 2, 1, 0, 10]);
+    leb(code.len(), &mut module);
+    module.extend_from_slice(&code);
+    let mut b = b"\0asm\x0d\x00\x01\x00".to_vec();
+    b.push(1);
+    leb(module.len(), &mut b);
+    b.extend_from_slice(&module);
+    b
+}
+
+#[test]
+fn a_function_too_large_to_compile_quickly_is_refused_before_compiling() {
+    let Err(Error::Load(m)) = Plugin::load(
+        &component_with_a_function_of(200 * 1024),
+        &Limits::default(),
+    ) else {
+        panic!()
+    };
+    assert!(m.starts_with("a function of 200 KiB"), "{m}");
+    // A small one passes the screen and fails only on the missing contract.
+    let Err(Error::Load(m)) = Plugin::load(&component_with_a_function_of(10), &Limits::default())
+    else {
+        panic!()
+    };
+    assert!(m.contains("coxswain:plugin/reader"), "{m}");
+}
+
+#[test]
+fn reads_stay_inside_the_files_handed_in() {
+    let body = "SAMPLE1 far\n";
+    let files = vec![file("far", body), file("far.idx", "companion")];
+    let p = sample()
+        .preview("sample", files, &Limits::default())
+        .unwrap();
+    let Content::Text(t) = p.content else {
+        panic!()
+    };
+    assert_eq!(
+        t,
+        "at end Some(0), past end None, near end Some(3), file 7 None None, file 1 Some(\"companion\")"
+    );
+    // Handed no companion, file 1 is not there.
+    let p = sample()
+        .preview("sample", vec![file("far2", body)], &Limits::default())
+        .unwrap();
+    let Content::Text(t) = p.content else {
+        panic!()
+    };
+    assert!(t.ends_with("file 1 None"), "{t}");
+}
+
+#[test]
+fn a_read_larger_than_the_contract_allows_stops_the_plugin() {
+    let Err(Error::Trap(m)) = run("huge") else {
+        panic!("{:?}", run("huge"))
+    };
+    assert!(m.contains("at most 1048576"), "{m}");
+}
+
+#[test]
+fn reads_cost_fuel() {
+    // Enough fuel for the sample's own work on a small file, not for 64 KiB reads of a large one.
+    let limits = Limits {
+        fuel: 2_000_000,
+        ..Limits::default()
+    };
+    assert!(run_with("table", &limits).is_ok());
+    let big = format!("SAMPLE1 text\n{}", "x".repeat(32 * 1024 * 1024));
+    let r = sample().preview("sample", vec![file("big", &big)], &limits);
+    assert_eq!(r, Err(Error::OutOfFuel));
+}
+
+/// A component whose only content is an import of `name`: an instance with one function `f`
+/// (an instance with nothing in it would be satisfied by anything).
+fn component_importing(name: &str) -> Vec<u8> {
+    let mut b = b"\0asm\x0d\x00\x01\x00".to_vec();
+    // Type section: one instance type declaring a function type () -> () and exporting `f` of it.
+    let instance = [
+        0x42, 2, 0x01, 0x40, 0x00, 0x01, 0x00, 0x04, 0x00, 1, b'f', 0x01, 0,
+    ];
+    b.extend_from_slice(&[7, instance.len() as u8 + 1, 1]);
+    b.extend_from_slice(&instance);
+    // Import section: `name` as an instance of that type.
+    let mut import = vec![1, 0, name.len() as u8];
+    import.extend_from_slice(name.as_bytes());
+    import.extend_from_slice(&[0x05, 0]);
+    b.push(10);
+    b.push(import.len() as u8);
+    b.extend_from_slice(&import);
+    b
+}
+
+#[test]
+fn a_component_importing_anything_else_is_refused_when_loaded() {
+    for name in [
+        "wasi:cli/environment@0.2.0",
+        "wasi:filesystem/preopens@0.2.0",
+        "wasi:sockets/tcp@0.2.0",
+        "coxswain:plugin/secret@0.1.0",
+    ] {
+        let Err(Error::Load(m)) = Plugin::load(&component_importing(name), &Limits::default())
+        else {
+            panic!("{name} loaded")
+        };
+        assert!(m.contains(name) && m.contains("import"), "{name}: {m}");
+    }
+}
+
+/// A component holding one core module with two memories.
+fn component_with_two_memories() -> Vec<u8> {
+    let module = b"\0asm\x01\0\0\0\x05\x05\x02\x00\x01\x00\x01";
+    let mut b = b"\0asm\x0d\x00\x01\x00".to_vec();
+    b.push(1);
+    b.push(module.len() as u8);
+    b.extend_from_slice(module);
+    b
+}
+
+#[test]
+fn a_second_memory_is_refused_when_loaded() {
+    let Err(Error::Load(m)) = Plugin::load(&component_with_two_memories(), &Limits::default())
+    else {
+        panic!()
+    };
+    assert!(m.contains("memor"), "{m}");
+}
+
+#[test]
+fn what_is_no_component_or_too_large_is_refused() {
+    assert!(matches!(
+        Plugin::load(b"\0asm\x01\0\0\0", &Limits::default()),
+        Err(Error::Load(_))
+    ));
+    assert!(matches!(
+        Plugin::load(b"not wasm", &Limits::default()),
+        Err(Error::Load(_))
+    ));
+    let small = Limits {
+        wasm_bytes: 10,
+        ..Limits::default()
+    };
+    assert_eq!(Plugin::load(&[0; 11], &small).err(), Some(Error::TooLarge));
+}

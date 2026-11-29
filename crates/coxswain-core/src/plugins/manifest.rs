@@ -239,7 +239,7 @@ fn refuse<T>(field: impl Into<String>, why: Why) -> Result<T, Refusal> {
 
 /// Characters that make a text look like something it is not: format and invisible characters,
 /// direction marks and overrides, fillers that draw as nothing.
-fn disguising(c: char) -> bool {
+pub(crate) fn disguising(c: char) -> bool {
     c.is_control()
         || matches!(c,
             '\u{00AD}' | '\u{034F}' | '\u{061C}' | '\u{115F}' | '\u{1160}' | '\u{17B4}' | '\u{17B5}'
@@ -559,10 +559,10 @@ pub fn parse(bytes: &[u8]) -> Result<Manifest, Refusal> {
         }
         // Two reads of one extension are told apart only by their magic bytes.
         for (i, e) in read.extensions.iter().enumerate() {
-            if reads
-                .iter()
-                .any(|o| o.extensions.contains(e) && (o.magic.is_empty() || magic.is_empty() || o.magic == magic))
-            {
+            if reads.iter().any(|o| {
+                o.extensions.contains(e)
+                    && (o.magic.is_empty() || magic.is_empty() || o.magic == magic)
+            }) {
                 return refuse(format!("{}[{i}]", at("extensions")), Why::Duplicate);
             }
         }
@@ -1077,7 +1077,11 @@ extensions = ["j"]
                 Why::Form("at least 4 bytes"),
             ),
             (
-                changed(WASM, "bytes = \"42415221\" }]", "bytes = \"42415221\" }, { offset = 0, bytes = \"00\" }]"),
+                changed(
+                    WASM,
+                    "bytes = \"42415221\" }]",
+                    "bytes = \"42415221\" }, { offset = 0, bytes = \"00\" }]",
+                ),
                 "reads[1].magic",
                 Why::Form("at least 4 bytes"),
             ),
