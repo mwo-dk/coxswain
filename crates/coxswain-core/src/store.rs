@@ -57,7 +57,7 @@ struct AwayNames {
     /// Folders, and each file in path order: its folder and the end of its name in `names`.
     dirs: Vec<Box<str>>,
     names: String,
-    files: Vec<(u32, usize)>,
+    files: Vec<(u32, u32)>,
 }
 
 /// Where the rows of a disk that is not plugged in are, and what tells that disk apart.
@@ -519,11 +519,13 @@ impl Store {
     /// when the file is read again.
     pub fn clear(&self) -> rusqlite::Result<()> {
         *self.walked.lock().unwrap() = None;
-        *self.away_kept.lock().unwrap() = None;
         self.cleared.store(true, Ordering::SeqCst);
         let db = self.db.lock().unwrap();
         // The vacuum goes to the write-ahead log first: written back and emptied, the room is free.
         let done = db.execute_batch("DELETE FROM text; DELETE FROM files; DELETE FROM skipped; DELETE FROM hashes; DELETE FROM chunks; DELETE FROM positions; DELETE FROM errors; DELETE FROM slow; VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
+        // After the rows went and the store is let go (`away_files` takes the two the other way).
+        drop(db);
+        *self.away_kept.lock().unwrap() = None;
         // Read again whatever came of it: each statement commits on its own, so a vacuum that
         // fails still leaves the rows gone.
         self.commit_signs(|| Ok(()), SignsChange::Reset)?;
@@ -1486,8 +1488,8 @@ impl Store {
         let scope = scope.and_then(key).map(|s| below(&s));
         let (mut paths, mut total, mut path, mut start) = (vec![], 0, String::new(), 0);
         for &(dir, end) in &away.files {
-            let name = &away.names[start..end];
-            start = end;
+            let name = &away.names[start..end as usize];
+            start = end as usize;
             path.clear();
             path.push_str(&away.dirs[dir as usize]);
             path.push(std::path::MAIN_SEPARATOR);
@@ -1541,11 +1543,12 @@ impl Store {
                             (a.dirs.len() - 1) as u32
                         })
                     });
-                    if let Some(id) = id
-                        && !crate::index::excluded(exclude, Path::new(&p), name)
-                    {
+                    // The walk leaves out folders, never a file by its name.
+                    if let Some(id) = id {
                         a.names.push_str(name);
-                        a.files.push((id, a.names.len()));
+                        // Past 4 GB of names (some 200 million files) the rest are left out.
+                        let Ok(end) = u32::try_from(a.names.len()) else { break };
+                        a.files.push((id, end));
                     }
                 }
             }
@@ -3678,6 +3681,8 @@ fn scan_for(
             }
         }
     }
+    // A disk back may get files before it goes again: its names are read afresh then.
+    *store.away_kept.lock().unwrap() = None;
     let tika = crate::extract::tika::extensions();
     let ebooks = crate::ebook::extensions();
     let tools: Vec<&str> = crate::extract::installed::extensions().into_iter().chain(tika.iter().copied()).chain(ebooks.iter().copied()).collect();
@@ -3831,6 +3836,7 @@ fn scan_for(
         .map(|(path, _)| path)
         .collect();
     *store.offline.lock().unwrap() = offline;
+    *store.away_kept.lock().unwrap() = None;
     store.apply(
         &gone,
         &found.changed,
@@ -6956,7 +6962,7 @@ mod tests {
         assert_eq!(held(&[d.join("elsewhere")], &[]), 0);
         assert_eq!(held(&[], &[]), 0);
         assert_eq!(held(std::slice::from_ref(&d), &["photos"]), 0);
-        assert_eq!(held(std::slice::from_ref(&d), &["notes.txt"]), 0);
+        assert_eq!(held(std::slice::from_ref(&d), &["notes.txt"]), 1, "a file is not left out by name");
         assert_eq!(held(std::slice::from_ref(&d), &[d.join("disk").to_str().unwrap()]), 0);
         assert_eq!(held(std::slice::from_ref(&d), &["other"]), 1);
         // The rows are read once while the same disks stay away, whatever is asked (#1175): of a
@@ -7003,6 +7009,8 @@ mod tests {
         let unread: Option<bool> = store.db.lock().unwrap().query_row("SELECT has_text FROM files", [], |r| r.get(0)).unwrap();
         assert_eq!(unread, None);
 
+        // Its names kept, as by a Find just before it comes back.
+        assert_eq!(names_of("notes", None).1, 1);
         // Plugged in again: found again, unmarked, nothing read twice.
         std::fs::rename(d.join("away"), d.join("disk")).unwrap();
         assert_eq!(crate::find::place(&hit), Ok(notes.clone()), "opens once it is back");
@@ -7014,6 +7022,17 @@ mod tests {
             store.root_sizes()[0].1.as_deref(),
             Some(d.join("disk").as_path())
         );
+        // A file copied to it while it is here is found by name once it is away again: what was
+        // kept of its names the last time it went is not used (#1175).
+        std::fs::write(d.join("disk/photos/plans.txt"), b"launch\n").unwrap();
+        scan(&store, &cfg, &go).unwrap();
+        on_disk(&store, &id);
+        std::fs::rename(d.join("disk"), d.join("away")).unwrap();
+        scan(&store, &cfg, &go).unwrap();
+        assert_eq!(names_of("plans", None).1, 1);
+        // Forgotten: nothing of it is found by name, though the disks away are the same.
+        store.clear().unwrap();
+        assert_eq!(names_of("plans", None).1, 0);
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }

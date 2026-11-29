@@ -1226,6 +1226,9 @@ pub struct Service {
     listeners: Mutex<Vec<std::sync::mpsc::Sender<Vec<PathBuf>>>>,
     /// No longer wanted (an app back on the helper): it stops watching and saving.
     pub(crate) stopped: AtomicBool,
+    /// Its roots are Windows's drives as found at its start (no `name_roots`): a drive away then
+    /// is one of them when it comes, so `cover` names every drive.
+    every_drive: bool,
 }
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1267,6 +1270,7 @@ impl Service {
             state: AtomicU8::new(state as u8),
             listeners: Mutex::default(),
             stopped: AtomicBool::new(false),
+            every_drive: cfg!(windows) && cfg.roots.is_empty(),
         });
         let (s, exclude, watch, archives) = (
             svc.clone(),
@@ -1306,7 +1310,12 @@ impl Service {
     /// The folders this index walks and what it leaves out, for `walk_reaches`.
     pub fn cover(&self) -> (Vec<PathBuf>, Vec<String>) {
         let ix = self.index.read().unwrap();
-        (ix.roots.clone(), ix.exclude.clone())
+        let roots = if self.every_drive {
+            (b'A'..=b'Z').map(|d| PathBuf::from(format!("{}:\\", d as char))).collect()
+        } else {
+            ix.roots.clone()
+        };
+        (roots, ix.exclude.clone())
     }
 
     /// The paths the watcher sees change, a burst at a time.
@@ -1585,7 +1594,7 @@ fn folder_share(open_files: u64) -> usize {
 /// Whether `exclude` leaves out `path`, named `name`: an entry with a slash is a path and leaves
 /// out its tree, a bare name leaves out every folder of that name. A running AppImage's own
 /// mount in the temporary folder is always left out: it is the app, and gone when it quits.
-pub(crate) fn excluded(exclude: &[String], path: &Path, name: &str) -> bool {
+fn excluded(exclude: &[String], path: &Path, name: &str) -> bool {
     exclude.iter().any(|e| {
         if e.contains(['/', '\\']) {
             path.starts_with(e)
@@ -1595,8 +1604,8 @@ pub(crate) fn excluded(exclude: &[String], path: &Path, name: &str) -> bool {
     }) || (name.starts_with(".mount_") && crate::machine::appimage_mount(path, true))
 }
 
-/// Whether a walk of `roots` leaving out `exclude` reaches `path`: below a root, and no folder
-/// on the way (nor the file) left out.
+/// Whether a walk of `roots` leaving out `exclude` reaches the folder `path`: a root, or below
+/// one with no folder on the way left out (the root itself is walked whatever `exclude` says).
 pub(crate) fn walk_reaches(roots: &[PathBuf], exclude: &[String], path: &Path) -> bool {
     roots.iter().any(|r| {
         path.starts_with(r)
@@ -1663,6 +1672,7 @@ mod tests {
             state: AtomicU8::new(State::Building as u8),
             listeners: Mutex::default(),
             stopped: AtomicBool::new(false),
+            every_drive: false,
         });
         let s = svc.clone();
         let root = d.clone();
