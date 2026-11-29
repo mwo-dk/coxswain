@@ -30,7 +30,7 @@ use syntect::parsing::{ParseState, Scope, ScopeStack, SyntaxReference, SyntaxSet
 use crate::ui::Cols;
 use unicode_width::UnicodeWidthChar;
 
-use crate::bom::faint;
+use crate::ui::faint;
 use crate::ui::{fit, sty};
 
 pub(crate) use coxswain_core::logs::LONGEST_READ;

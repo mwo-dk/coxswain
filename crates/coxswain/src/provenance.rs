@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 
-use crate::bom::{faint, is_light, rated};
+use crate::ui::{faint, is_light, rated};
 /// Fixed colours, the BOM viewer's ratings', with a glyph beside each so colour is never the
 /// only signal.
 use coxswain_core::bom::status::Color as Tone;

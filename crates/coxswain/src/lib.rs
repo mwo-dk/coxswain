@@ -2,6 +2,7 @@
 
 mod attrs;
 mod sync;
+#[cfg(feature = "bom")]
 mod bom;
 mod chess;
 mod pieces;
@@ -9,6 +10,7 @@ mod go;
 mod ebook;
 mod pictures;
 mod git_config;
+#[cfg(feature = "provenance")]
 mod provenance;
 mod replace;
 mod guide;
@@ -559,7 +561,9 @@ pub enum Dialog {
     /// What a virus scan found: each file with what to do with it.
     Viruses(Box<viruses::Found>),
     /// A CycloneDX BOM, full screen (F3 on one).
+    #[cfg(feature = "bom")]
     Bom(Box<bom::Viewer>),
+    #[cfg(feature = "provenance")]
     Provenance(Box<provenance::Viewer>),
     /// The git config, full screen (Alt+C).
     GitConfig(Box<git_config::Viewer>),
@@ -624,7 +628,9 @@ fn feature_of(d: &Dialog) -> Option<&'static str> {
         Dialog::Server { feature, .. } => feature,
         Dialog::Menu { feature, .. } => feature,
         Dialog::Search { .. } => "find_file",
+        #[cfg(feature = "bom")]
         Dialog::Bom(_) => "cbom",
+        #[cfg(feature = "provenance")]
         Dialog::Provenance(_) => "provenance",
         Dialog::GitConfig(_) => "git_config",
         Dialog::Replace(_) => "find_replace",
@@ -1993,6 +1999,7 @@ impl App {
                         }
                     }
                     // An e-book calibre reads: its title, authors and text.
+                    #[cfg(feature = "ebooks")]
                     if kind == "ebook" {
                         return self.ebook_view(e);
                     }
@@ -2007,6 +2014,7 @@ impl App {
                         }
                     }
                     // A database, a dBase table or a Parquet file: its tables and first rows, as text.
+                    #[cfg(feature = "data")]
                     if matches!(kind, "sqlite" | "parquet") {
                         match coxswain_core::tables::text_copy(&e) {
                             Ok(text) => return self.view_copy(&text, &e, coxswain_core::tables::format(&e).into()),
@@ -2015,7 +2023,10 @@ impl App {
                         }
                     }
                     // A statement whose provenance does not open may still carry a CycloneDX BOM.
+                    #[cfg_attr(not(feature = "provenance"), allow(unused_mut))]
+                    #[cfg_attr(not(feature = "bom"), allow(unused_variables, unused_assignments))]
                     let mut bom = kind == "bom";
+                    #[cfg(feature = "provenance")]
                     if kind == "provenance" {
                         let other = Some(self.panels[self.active ^ 1].dir.clone());
                         match provenance::Viewer::open(&e, other) {
@@ -2041,6 +2052,7 @@ impl App {
                         return self.chess(&e, None);
                     }
                     // A statement whose provenance did not open, with the BOM module off: as text.
+                    #[cfg(feature = "bom")]
                     if bom && coxswain_core::modules::on("bom") {
                         match bom::Viewer::open(&e) {
                             Ok(v) => return self.dialog = Some(Dialog::Bom(Box::new(v))),
@@ -2281,23 +2293,24 @@ impl App {
     /// its viewer when its module is on, as on the disk: `None` for any other file, and for one that
     /// does not read as one after all (the status line says why).
     fn inside_viewer(&mut self, path: &Path, head: &[u8]) -> Option<Dialog> {
-        use coxswain_core::{bom as cbom, provenance as cprov};
         let name = path.file_name()?.to_string_lossy().to_lowercase();
         let ends = |xs: &[&str]| xs.iter().any(|x| name.ends_with(x));
-        let prov = cprov::sniff_name(&name) || (ends(&[".json", ".jsonl", ".ndjson"]) && cprov::sniff_head(head));
-        let is_bom = cbom::sniff_name(&name) || (ends(&[".json", ".xml"]) && cbom::sniff_head(head));
-        if prov && coxswain_core::modules::on("provenance") {
+        #[cfg(feature = "provenance")]
+        if coxswain_core::modules::on("provenance") && (coxswain_core::provenance::sniff_name(&name) || (ends(&[".json", ".jsonl", ".ndjson"]) && coxswain_core::provenance::sniff_head(head))) {
             match provenance::Viewer::open(path, Some(self.panels[self.active ^ 1].dir.clone())) {
                 Ok(v) => return Some(Dialog::Provenance(Box::new(v))),
                 Err(err) => self.status = Some(err.to_string()),
             }
         }
-        if is_bom && coxswain_core::modules::on("bom") {
+        #[cfg(feature = "bom")]
+        if coxswain_core::modules::on("bom") && (coxswain_core::bom::sniff_name(&name) || (ends(&[".json", ".xml"]) && coxswain_core::bom::sniff_head(head))) {
             match bom::Viewer::open(path) {
                 Ok(v) => return Some(Dialog::Bom(Box::new(v))),
                 Err(err) => self.status = Some(err.to_string()),
             }
         }
+        #[cfg(not(any(feature = "bom", feature = "provenance")))]
+        let _ = (ends, head);
         None
     }
 
@@ -4802,6 +4815,7 @@ impl App {
             Dialog::Refused { .. } => {}
             Dialog::Settings(s) => self.settings_key(s, key, action),
             Dialog::Guide(g) => self.guide_key(g, key, esc),
+            #[cfg(feature = "bom")]
             Dialog::Bom(mut v) => match v.key(key, action == Some(Action::Quit)) {
                 bom::Outcome::Stay => self.dialog = Some(Dialog::Bom(v)),
                 bom::Outcome::Close => {}
@@ -4934,6 +4948,7 @@ impl App {
                     }
                 }
             },
+            #[cfg(feature = "provenance")]
             Dialog::Provenance(mut v) => match v.key(key, action == Some(Action::Quit)) {
                 provenance::Outcome::Stay => self.dialog = Some(Dialog::Provenance(v)),
                 provenance::Outcome::Close => {}
@@ -4952,6 +4967,7 @@ impl App {
                     }
                     self.dialog = Some(Dialog::Provenance(v));
                 }
+                #[cfg(feature = "bom")]
                 provenance::Outcome::Bom(file) => match bom::Viewer::open(&file) {
                     Ok(b) => self.dialog = Some(Dialog::Bom(Box::new(b))),
                     Err(err) => {
@@ -4959,6 +4975,11 @@ impl App {
                         self.dialog = Some(Dialog::Provenance(v));
                     }
                 },
+                #[cfg(not(feature = "bom"))]
+                provenance::Outcome::Bom(_) => {
+                    self.status = Some(coxswain_core::modules::not_built("bom"));
+                    self.dialog = Some(Dialog::Provenance(v));
+                }
             },
         }
     }
@@ -5287,6 +5308,7 @@ impl App {
         {
             self.settings_save(s, changes);
         }
+        #[cfg(feature = "provenance")]
         if let Some(Dialog::Provenance(v)) = &mut self.dialog {
             v.poll();
         }
@@ -7087,6 +7109,7 @@ mod tests {
     /// F3 on a BOM or a provenance statement inside a zip: its viewer, as on the disk, read as
     /// the zip unpacks it; its source (F3 there) in the built-in viewer, also with no copy.
     #[test]
+    #[cfg(all(feature = "bom", feature = "provenance"))]
     fn a_bom_and_provenance_inside_an_archive_open_in_their_viewers() {
         let d = std::env::temp_dir().join(format!("coxswain-test-bom-inside-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);

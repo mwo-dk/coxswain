@@ -2,10 +2,14 @@
 //! old pictures as PNG, a comic's pages, a tracker module's samples, and facts for the preview
 //! pane (photo EXIF, audio tags, what an executable was built for, what an old file holds).
 
-use coxswain_core::{t, tn};
+use coxswain_core::t;
+#[cfg(feature = "media")]
+use coxswain_core::tn;
 use serde::Serialize;
 use std::fs::File;
-use std::io::{BufReader, Read};
+#[cfg(feature = "media")]
+use std::io::BufReader;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 type Res<T> = Result<T, String>;
@@ -43,6 +47,7 @@ pub async fn git_diff(path: PathBuf) -> Res<Option<String>> {
 
 /// Tables and views with their row counts, schema and first rows (`tables::sqlite`), or a dBase
 /// table's fields and first 200 records (`tables::dbf`), off the window's thread.
+#[cfg(feature = "data")]
 #[tauri::command]
 pub async fn sqlite_info(path: PathBuf) -> Res<Vec<coxswain_core::tables::Table>> {
     crate::here(&path)?;
@@ -267,6 +272,7 @@ fn certs(path: &Path) -> Res<Vec<Cert>> {
 
 /// The whole file, when it is no larger than the preview reads whole (`viewers::MAX_WHOLE`):
 /// a file merely named `.pem` or `.plist` may be a disk image of gigabytes.
+#[cfg(feature = "data")]
 fn whole(path: &Path) -> Res<Vec<u8>> {
     let max = coxswain_core::viewers::MAX_WHOLE;
     let f = File::open(path).map_err(|e| e.to_string())?;
@@ -920,6 +926,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "data")]
     fn sqlite_tables_and_counts() {
         let p = std::env::temp_dir().join(format!("coxswain-test-{}.db", std::process::id()));
         let _ = std::fs::remove_file(&p);

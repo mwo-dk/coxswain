@@ -20,7 +20,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use crate::ui::Cols;
 
-use crate::ui::{fit, sty};
+use crate::ui::{faint, fit, is_light, rated, sty};
 
 /// The statuses keys 1 to 7 toggle, worst first, as the desktop app's chips.
 const STATUS_KEYS: [Status; 7] =
@@ -30,46 +30,13 @@ const KINDS: [NodeKind; 5] = [NodeKind::Algorithm, NodeKind::Certificate, NodeKi
 /// Children a node shows before a "more" row.
 const PAGE: usize = 500;
 
-/// Ratings keep their colours in every theme, and the status word says it too; `light`:
-/// darker, on a light dialog, so that they can be read there.
-pub(crate) fn rated(c: coxswain_core::bom::status::Color, light: bool) -> Color {
-    use coxswain_core::bom::status::Color as C;
-    match (c, light) {
-        (C::Green, false) => Color::Rgb(0x43, 0xa0, 0x47),
-        (C::Yellow, false) => Color::Rgb(0xf9, 0xa8, 0x25),
-        (C::Red, false) => Color::Rgb(0xe5, 0x39, 0x35),
-        (C::Grey | C::Muted, false) => Color::Rgb(0x9e, 0x9e, 0x9e),
-        (C::Green, true) => Color::Rgb(0x1b, 0x5e, 0x20),
-        (C::Yellow, true) => Color::Rgb(0x7a, 0x4f, 0x00),
-        (C::Red, true) => Color::Rgb(0xb7, 0x1c, 0x1c),
-        (C::Grey | C::Muted, true) => Color::Rgb(0x42, 0x42, 0x42),
-    }
-}
-
 fn color(s: Status) -> Color {
     rated(s.color(), false)
-}
-
-/// Whether the dialog's background is light, as the Norton theme's grey.
-pub(crate) fn is_light(theme: &Theme) -> bool {
-    match sty(&theme.dialog).bg {
-        Some(bg @ Color::Rgb(..)) => {
-            let (r, g, b) = rgb(bg);
-            0.299 * r + 0.587 * g + 0.114 * b > 128.0
-        }
-        _ => false,
-    }
 }
 
 /// A status word: the rating's colour, darker on a light dialog so that it can be read there.
 fn word(s: Status, theme: &Theme) -> Style {
     Style::default().fg(rated(s.color(), is_light(theme)))
-}
-
-/// Secondary text: the theme's colour for hidden files, on the dialog's own background (the
-/// hidden style's background is the panel's).
-pub(crate) fn faint(theme: &Theme) -> Style {
-    sty(&theme.hidden).fg.map_or_else(Style::default, |c| Style::default().fg(c))
 }
 
 fn status_word(s: Status) -> String {

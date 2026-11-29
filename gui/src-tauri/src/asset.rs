@@ -50,6 +50,7 @@ type Kept = std::sync::Mutex<Option<(PathBuf, Stamp, std::sync::Arc<Vec<u8>>)>>;
 
 /// The file inside an archive the preview showed last, from memory: what its facts are read
 /// from (`preview::file_facts`), from the same unpacking. `None` for a file on disk.
+#[cfg(feature = "media")]
 pub fn inside_file(path: &Path) -> Option<std::sync::Arc<Vec<u8>>> {
     let (archive, _) = coxswain_core::archive::split(path).filter(|_| !path.exists())?;
     inside(path, &archive, true, false).ok().flatten()

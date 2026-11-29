@@ -8,27 +8,43 @@
 //! - `diff`: two versions of a BOM, compared.
 //! - `view`: a BOM read and rated in one go, with names, filters and sunburst geometry for views.
 
+//!
+//! Without the bom module in the build only the sniffing, the capped reading and `status` are
+//! here, which provenance uses too.
+
+#[cfg(feature = "bom")]
 pub mod assess;
+#[cfg(feature = "bom")]
 pub mod diff;
+#[cfg(feature = "bom")]
 pub mod ingest;
+#[cfg(feature = "bom")]
 pub mod model;
+#[cfg(feature = "bom")]
 pub mod policy;
 pub mod status;
+#[cfg(feature = "bom")]
 pub mod tree;
+#[cfg(feature = "bom")]
 pub mod view;
+#[cfg(feature = "bom")]
 mod xml;
 
+#[cfg(feature = "bom")]
 use std::fmt;
 use std::io::Read;
 use std::path::Path;
 
+#[cfg(feature = "bom")]
 pub use model::*;
 pub use status::Status;
+#[cfg(feature = "bom")]
 pub use tree::{Tree, TreeMode};
 
 /// Larger files are shown as ordinary text or JSON instead.
 pub const MAX_SIZE: u64 = 64 * 1024 * 1024;
 
+#[cfg(feature = "bom")]
 /// Why a file could not be read as a BOM. Anything short of these loads, with an [`Issue`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum Error {
@@ -47,6 +63,7 @@ pub enum Error {
     Io(String),
 }
 
+#[cfg(feature = "bom")]
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.write_str(&match self {
@@ -64,6 +81,7 @@ impl fmt::Display for Error {
     }
 }
 
+#[cfg(feature = "bom")]
 impl std::error::Error for Error {}
 
 /// How much of a file [`sniff_head`] needs.
@@ -71,7 +89,7 @@ pub const SNIFF_BYTES: usize = 8192;
 
 /// Whether a file is a CycloneDX BOM: by its name, else by its first bytes for JSON and XML.
 pub fn sniff(path: &Path) -> bool {
-    sniff_file(path, &[".json", ".xml"], sniff_name, sniff_head)
+    cfg!(feature = "bom") && sniff_file(path, &[".json", ".xml"], sniff_name, sniff_head)
 }
 
 /// Whether the file at `path` is one `name` says it is by its (lowercase) name, else, with one
@@ -107,6 +125,7 @@ pub(crate) fn sniff_file(
 
 /// The text of the file at `path`, or `Err` with its size when it is over `MAX_SIZE`. A file
 /// inside an archive is read as it is unpacked, into memory: no copy on the disk.
+#[cfg(any(feature = "bom", feature = "provenance"))]
 pub(crate) fn read_capped(path: &Path) -> std::io::Result<Result<String, u64>> {
     if !path.exists() && crate::archive::split(path).is_some() {
         let (bytes, more) = crate::archive::head(path, MAX_SIZE)?;
@@ -145,6 +164,7 @@ pub fn sniff_head(head: &[u8]) -> bool {
     (has(b"\"bomFormat\"") && has(b"\"CycloneDX\"")) || has(b"http://cyclonedx.org/schema/bom/")
 }
 
+#[cfg(feature = "bom")]
 /// Reads a CycloneDX file, JSON or XML by its first character.
 pub fn load(path: &Path) -> Result<Bom, Error> {
     let text = read_capped(path)
@@ -154,6 +174,7 @@ pub fn load(path: &Path) -> Result<Bom, Error> {
     parse(&text, name.as_deref())
 }
 
+#[cfg(feature = "bom")]
 /// Reads CycloneDX from text, JSON or XML by its first character.
 pub fn parse(text: &str, file_name: Option<&str>) -> Result<Bom, Error> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
@@ -164,6 +185,7 @@ pub fn parse(text: &str, file_name: Option<&str>) -> Result<Bom, Error> {
     }
 }
 
+#[cfg(feature = "bom")]
 pub fn parse_json(text: &str, file_name: Option<&str>) -> Result<Bom, Error> {
     let doc: serde_json::Value = serde_json::from_str(text).map_err(|e| Error::InvalidJson {
         line: e.line(),
@@ -172,9 +194,10 @@ pub fn parse_json(text: &str, file_name: Option<&str>) -> Result<Bom, Error> {
     ingest::from_value(&doc, Format::Json, file_name)
 }
 
+#[cfg(feature = "bom")]
 pub fn parse_xml(text: &str, file_name: Option<&str>) -> Result<Bom, Error> {
     ingest::from_value(&xml::to_json(text)?, Format::Xml, file_name)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "bom"))]
 mod tests;

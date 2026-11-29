@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use syntect::parsing::SyntaxReference;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use crate::bom::faint;
+use crate::ui::faint;
 use crate::ui::{fit, sty};
 use crate::viewer::{Pieces, Point, Slots, paint, syntax_for};
 

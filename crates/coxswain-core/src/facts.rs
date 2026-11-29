@@ -39,6 +39,7 @@ pub fn of(path: &Path) -> Option<Vec<(String, String)>> {
         return None;
     }
     // A model; a Core ML package is a folder.
+    #[cfg(feature = "neural_networks")]
     if crate::neural::named(path) {
         return crate::neural::read(path).map(|m| crate::neural::facts(&m));
     }
@@ -122,6 +123,7 @@ fn text_and_format(path: &Path) -> Option<(String, String)> {
         }
         return Some((out, format));
     }
+    #[cfg(feature = "neural_networks")]
     if crate::neural::named(path) {
         let m = crate::neural::read(path)?;
         return Some((crate::neural::text(&name, &m), m.format.clone()));

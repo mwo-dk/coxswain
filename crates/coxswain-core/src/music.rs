@@ -37,9 +37,10 @@ pub fn named(path: &Path) -> bool {
 }
 
 /// The module at `path`, `None` for a file that is none (or only in the cloud: reading it would
-/// download it).
+/// download it), and for every file in a build without the old_formats module (the readers
+/// are then left out of the binary).
 pub fn read(path: &Path) -> Option<Module> {
-    if !named(path) || crate::cloud::unasked(path) {
+    if !cfg!(feature = "old_formats") || !named(path) || crate::cloud::unasked(path) {
         return None;
     }
     let mut b = vec![];

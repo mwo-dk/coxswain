@@ -8313,6 +8313,7 @@ mod tests {
     /// A disk image is listed by 7-Zip once, whole, even for a preview of its first entries:
     /// Enter and F5 then use what was kept.
     #[test]
+    #[cfg(feature = "disk_images")]
     fn a_disk_image_is_listed_once_and_kept() {
         if crate::disk_image::seven_zip().is_none() {
             return;

@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 
-use crate::bom::faint;
+use crate::ui::faint;
 use crate::ui::{fit, sty};
 
 pub enum Outcome {

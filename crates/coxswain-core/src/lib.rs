@@ -41,6 +41,10 @@ pub mod find;
 pub mod flags;
 pub mod clock;
 pub mod fs;
+#[cfg(feature = "geodata")]
+pub mod geo;
+#[cfg(not(feature = "geodata"))]
+#[path = "off/geo.rs"]
 pub mod geo;
 pub mod git;
 pub mod git_config;
@@ -57,6 +61,10 @@ pub mod logs;
 pub mod long_files;
 pub mod icons;
 pub mod index;
+#[cfg(feature = "kicad")]
+pub mod kicad;
+#[cfg(not(feature = "kicad"))]
+#[path = "off/kicad.rs"]
 pub mod kicad;
 #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
 mod kq;
@@ -68,6 +76,10 @@ pub mod migrate;
 pub mod mosaic;
 pub mod models;
 pub mod music;
+#[cfg(feature = "neural_networks")]
+pub mod neural;
+#[cfg(not(feature = "neural_networks"))]
+#[path = "off/neural.rs"]
 pub mod neural;
 pub mod notices;
 pub mod pick;
@@ -80,6 +92,10 @@ pub mod provenance;
 pub mod remote;
 pub mod rename;
 pub mod replace;
+#[cfg(feature = "openscad")]
+pub mod scad;
+#[cfg(not(feature = "openscad"))]
+#[path = "off/scad.rs"]
 pub mod scad;
 pub mod split;
 pub mod searchable;
@@ -94,6 +110,7 @@ pub mod state;
 mod stop;
 pub mod store;
 pub mod terminals;
+#[cfg(feature = "data")]
 pub mod tables;
 mod tar_index;
 pub mod termux;

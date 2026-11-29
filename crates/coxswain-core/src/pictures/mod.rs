@@ -14,9 +14,13 @@
 //! (`thumbnail`, the limits) serve the web's pictures.
 #![cfg_attr(not(feature = "old_formats"), allow(dead_code))]
 
+#[cfg(feature = "old_formats")]
 mod iff;
+#[cfg(feature = "old_formats")]
 pub(crate) mod pcx;
+#[cfg(feature = "old_formats")]
 mod psd;
+#[cfg(feature = "old_formats")]
 mod xpm;
 
 use std::borrow::Cow;
@@ -40,11 +44,17 @@ const MAX_PAGES: usize = 1000;
 enum Kind {
     /// One the `image` crate reads; a TIFF has pages.
     Lib(ImageFormat),
+    #[cfg(feature = "old_formats")]
     Jxl,
+    #[cfg(feature = "old_formats")]
     Iff,
+    #[cfg(feature = "old_formats")]
     Pcx,
+    #[cfg(feature = "old_formats")]
     Xpm,
+    #[cfg(feature = "old_formats")]
     Xbm,
+    #[cfg(feature = "old_formats")]
     Psd,
 }
 
@@ -197,11 +207,17 @@ fn sniff(k: Kind, h: &[u8]) -> bool {
         Kind::Lib(ImageFormat::Qoi) => h.starts_with(b"qoif"),
         Kind::Lib(ImageFormat::Farbfeld) => h.starts_with(b"farbfeld"),
         Kind::Lib(_) => false,
+        #[cfg(feature = "old_formats")]
         Kind::Jxl => h.starts_with(&[0xff, 0x0a]) || h.starts_with(b"\0\0\0\x0cJXL \r\n\x87\n"),
+        #[cfg(feature = "old_formats")]
         Kind::Iff => h.starts_with(b"FORM") && h.len() >= 12 && (&h[8..12] == b"ILBM" || &h[8..12] == b"PBM "),
+        #[cfg(feature = "old_formats")]
         Kind::Pcx => h.len() >= 4 && h[0] == 0x0a && h[2] == 1 && [1, 2, 4, 8].contains(&h[3]),
+        #[cfg(feature = "old_formats")]
         Kind::Xpm => xpm::is_xpm(h),
+        #[cfg(feature = "old_formats")]
         Kind::Xbm => xpm::is_xbm(h),
+        #[cfg(feature = "old_formats")]
         Kind::Psd => h.starts_with(b"8BPS"),
     }
 }
@@ -237,11 +253,17 @@ fn format_name(k: Kind) -> &'static str {
         Kind::Lib(ImageFormat::Qoi) => "QOI",
         Kind::Lib(ImageFormat::Farbfeld) => "farbfeld",
         Kind::Lib(_) => "",
+        #[cfg(feature = "old_formats")]
         Kind::Jxl => "JPEG XL",
+        #[cfg(feature = "old_formats")]
         Kind::Iff => "Amiga IFF",
+        #[cfg(feature = "old_formats")]
         Kind::Pcx => "PCX",
+        #[cfg(feature = "old_formats")]
         Kind::Xpm => "X PixMap (XPM)",
+        #[cfg(feature = "old_formats")]
         Kind::Xbm => "X BitMap (XBM)",
+        #[cfg(feature = "old_formats")]
         Kind::Psd => "Photoshop",
     }
 }
@@ -344,12 +366,15 @@ fn decode_kind(src: Src, k: Kind, page: usize) -> Result<Picture, String> {
                 .map_err(|e| unreadable(&e))?;
             one(lib(d)?)
         }
-        #[cfg(not(feature = "old_formats"))]
-        Kind::Jxl => Err(crate::modules::not_built("old_formats")),
+        #[cfg(feature = "old_formats")]
         Kind::Iff => one(iff::decode(&read_all(src)?)?),
+        #[cfg(feature = "old_formats")]
         Kind::Pcx => one(pcx::decode(&read_all(src)?)?),
+        #[cfg(feature = "old_formats")]
         Kind::Xpm => one(xpm::decode_xpm(&read_all(src)?)?),
+        #[cfg(feature = "old_formats")]
         Kind::Xbm => one(xpm::decode_xbm(&read_all(src)?)?),
+        #[cfg(feature = "old_formats")]
         Kind::Psd => one(psd::decode(&read_all(src)?)?),
     }
 }
@@ -482,9 +507,9 @@ fn info_kind(src: Src, k: Kind) -> Option<Info> {
             let d = jxl_oxide::integration::JxlDecoder::new(open(src).ok()?).ok()?;
             Some((d.dimensions(), d.color_type()))
         }),
-        #[cfg(not(feature = "old_formats"))]
-        Kind::Jxl => None,
+        #[cfg(feature = "old_formats")]
         Kind::Psd => psd::info(&mut open(src).ok()?),
+        #[cfg(feature = "old_formats")]
         Kind::Iff | Kind::Pcx | Kind::Xpm | Kind::Xbm => {
             let bytes = read_all(src).ok()?;
             let mut i = match k {

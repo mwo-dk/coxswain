@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use coxswain_core::config::Action;
 use coxswain_core::ebook;
@@ -41,6 +41,7 @@ impl App {
     }
 
     /// F3 on a book: its text in the viewer, made by calibre (once; then from the cache).
+    #[cfg(feature = "ebooks")]
     pub(crate) fn ebook_view(&mut self, book: PathBuf) {
         if self.ebook.is_some() {
             return self.status = Some(t!("ebook.busy_already"));
@@ -98,6 +99,7 @@ impl App {
         std::thread::spawn(move || {
             let (said, at) = (tx.clone(), tx.clone());
             let image = cfg.images.get(ebook::TOOL).cloned().unwrap_or_default();
+            #[cfg_attr(not(feature = "ebooks"), allow(unused_mut))]
             let mut say = |s: ebook::Said| {
                 let line = match s {
                     ebook::Said::Pulling(l) => format!("{} {l}", t!("convert.pulling", "image" => coxswain_core::images::short(&image))),
@@ -107,7 +109,10 @@ impl App {
             };
             let done = match to {
                 Some(to) => ebook::run_all(&cfg, to, &list, &flag, |i| drop(at.send(SearchableMsg::At(i))), say),
+                #[cfg(feature = "ebooks")]
                 None => vec![view(&cfg, &list[0], &mut say)],
+                #[cfg(not(feature = "ebooks"))]
+                None => vec![Err(coxswain_core::modules::not_built("ebooks"))],
             };
             let _ = tx.send(SearchableMsg::Done(done));
         });
@@ -195,6 +200,7 @@ impl App {
 }
 
 /// The book's text for the viewer: from the cache when calibre made its preview before.
+#[cfg(feature = "ebooks")]
 fn view(cfg: &coxswain_core::config::PreviewConfig, book: &std::path::Path, said: &mut dyn FnMut(ebook::Said)) -> Result<PathBuf, String> {
     if coxswain_core::preview_tools::off(cfg, ebook::TOOL) {
         return Err(t!("ptools.off_note"));
@@ -203,7 +209,7 @@ fn view(cfg: &coxswain_core::config::PreviewConfig, book: &std::path::Path, said
     let dir = ebook::cache_dir(book).ok_or_else(|| t!("err.no_cache_folder"))?;
     let p = match ebook::shown(&dir).filter(|_| !coxswain_core::spill::half_made(&dir)) {
         Some(p) => p,
-        None => ebook::preview(&how, book, &dir, Duration::from_secs(cfg.timeout.max(10)), said)?,
+        None => ebook::preview(&how, book, &dir, std::time::Duration::from_secs(cfg.timeout.max(10)), said)?,
     };
     ebook::text_copy(&p)
 }

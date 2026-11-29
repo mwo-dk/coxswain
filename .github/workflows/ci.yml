@@ -148,22 +148,6 @@ jobs:
           }
           exit $code
       - run: cargo clippy --workspace --all-targets --locked
-      # A packager can leave modules out (a feature each of both apps and coxswain-core): the build
-      # with every module left out has to compile, each module then reports itself as not built,
-      # and the web build leaves every module's libraries out (`COXSWAIN_MODULES_OUT`).
-      - name: Every module left out
-        if: runner.os == 'Linux' && runner.arch == 'X64'
-        run: |
-          cargo check --workspace --all-targets --no-default-features --features coxswain-gui/custom-protocol --locked
-          out=$(sed -n 's/^modules = \[\(.*\)\]$/\1/p' crates/coxswain-core/Cargo.toml | tr -d '" ')
-          (cd gui && COXSWAIN_MODULES_OUT="$out" npx vite build --outDir "$RUNNER_TEMP/dist-no-modules")
-          # The libraries' own chunks (named after them) are not in it.
-          for c in mermaid viz xlsx jszip elk cytoscape; do
-            if compgen -G "$RUNNER_TEMP/dist-no-modules/assets/${c}[.-]*"; then exit 1; fi
-          done
-          test ! -e "$RUNNER_TEMP/dist-no-modules/vendor/netron"
-          cargo test -p coxswain-core --no-default-features --lib --locked -- --exact modules::tests::a_module_left_out_of_the_build_is_off_and_cannot_be_turned_on
-
       # The terminal app ships as a static musl binary (Homebrew, releases): whatever the
       # dependencies compile from C has to build for musl too, before a release finds out.
       - name: musl toolchain
@@ -256,18 +240,72 @@ jobs:
       - if: needs.changes.outputs.code == 'false'
         run: cargo test -p coxswain-core --locked --lib features
 
+  # A packager can leave modules out (a feature each of both apps and coxswain-core): the build
+  # with every module left out, and with each module alone, has to compile; each module then
+  # reports itself as not built, and the web build leaves every module's libraries and views out
+  # (`COXSWAIN_MODULES_OUT`). Beside the machines above, so it adds no time to them.
+  modules:
+    name: Modules left out
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Linux libraries for the desktop app
+        uses: ./.github/actions/apt-install
+        timeout-minutes: 10
+        with:
+          packages: libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: modules
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: gui/package-lock.json
+      - name: Every module left out
+        run: |
+          (cd gui && npm ci --no-audit --no-fund && npx vite build)
+          # With every module the views are chunks of their own, so the check below can see them gone.
+          for c in BomView ProvenanceView ChessView GoView NetronView; do compgen -G "gui/dist/assets/${c}-*.js"; done
+          out=$(sed -n 's/^modules = \[\(.*\)\]$/\1/p' crates/coxswain-core/Cargo.toml | tr -d '" ')
+          (cd gui && COXSWAIN_MODULES_OUT="$out" npx vite build)
+          # The libraries' own chunks and the modules' views (named after them) are not in it.
+          for c in mermaid viz xlsx jszip elk cytoscape BomView ProvenanceView ChessView GoView NetronView; do
+            if compgen -G "gui/dist/assets/${c}[.-]*"; then exit 1; fi
+          done
+          test ! -e gui/dist/vendor/netron
+          cargo check --workspace --all-targets --no-default-features --features coxswain-gui/custom-protocol --locked
+          cargo test -p coxswain-core --no-default-features --lib --locked -- --exact modules::tests::a_module_left_out_of_the_build_is_off_and_cannot_be_turned_on
+      # Each module alone, in both apps: a module's code that leans on another's fails here.
+      - name: Each module alone
+        run: |
+          for m in $(sed -n 's/^modules = \[\(.*\)\]$/\1/p' crates/coxswain-core/Cargo.toml | tr -d '" ' | tr , ' '); do
+            echo "::group::$m"
+            cargo check --workspace --all-targets --no-default-features --features "coxswain/$m,coxswain-gui/$m,coxswain-gui/custom-protocol" --locked
+            echo "::endgroup::"
+          done
+
   # The one check branch protection requires: the machines above passed, or were not needed, and
   # the docs are current.
   result:
     name: CI result
-    needs: [changes, test, docs]
+    needs: [changes, test, modules, docs]
     if: always()
     runs-on: ubuntu-24.04
     steps:
       - env:
           CHANGES: ${{ needs.changes.result }}
           TEST: ${{ needs.test.result }}
+          MODULES: ${{ needs.modules.result }}
           DOCS: ${{ needs.docs.result }}
         run: |
-          echo "changes: $CHANGES, test: $TEST, docs: $DOCS"
-          [ "$CHANGES" = success ] && [ "$DOCS" = success ] && { [ "$TEST" = success ] || [ "$TEST" = skipped ]; }
+          echo "changes: $CHANGES, test: $TEST, modules: $MODULES, docs: $DOCS"
+          [ "$CHANGES" = success ] && [ "$DOCS" = success ] && { [ "$TEST" = success ] || [ "$TEST" = skipped ]; } && { [ "$MODULES" = success ] || [ "$MODULES" = skipped ]; }

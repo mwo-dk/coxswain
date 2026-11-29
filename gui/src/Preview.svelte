@@ -3,11 +3,7 @@
   import { ui, tab, item, keyOf, lineHistory, openHistory, openGitView, switchBranch, newBranch, remoteRun, gitTool, openGitConfig, makeSearchable, makeExport, openSpace, convertMedia, resortSoon, convertEbook, transcribe, isSpeech } from "./app.svelte.js";
   import { pageUrl, renderPptx, renderDrawio, drawioPages, renderMarkdown, renderMermaid, highlight, highlightOff, renderDocx, readSheet, renderNotebook, loadFont, clean, parseData, calendar, contacts, renderGraphviz, renderAsciidoc, readParquet } from "./renderers.js";
   import { invoke, convertFileSrc, basename, size, date, age, ageColor, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, CONVERTER, LOCKED, NEEDS_COPY, diskSeen, isOldPicture, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
-  import BomView from "./BomView.svelte";
-  import ProvenanceView from "./ProvenanceView.svelte";
-  import ChessView from "./ChessView.svelte";
-  import NetronView from "./NetronView.svelte";
-  import GoView from "./GoView.svelte";
+  import { BomView, ProvenanceView, ChessView, NetronView, GoView } from "./views.js";
   import CopyLine from "./CopyLine.svelte";
   import DiskNext from "./DiskNext.svelte";
   import LogView from "./LogView.svelte";
@@ -300,10 +296,10 @@
         }
         truncated = trunc;
         binary = bin;
-        if (!bin && (k === "data" || k === "text" || k === "jsonl") && /\.(json|jsonl|ndjson)$/i.test(cur.name) && looksLikeProvenance(s)) {
+        if (!bin && !moduleOff("provenance") && (k === "data" || k === "text" || k === "jsonl") && /\.(json|jsonl|ndjson)$/i.test(cur.name) && looksLikeProvenance(s)) {
           sniffed = { path: cur.path, kind: "provenance" };
           if (!src) return;
-        } else if (!bin && (k === "data" || k === "text") && /\.(json|xml)$/i.test(cur.name) && looksLikeBom(s)) {
+        } else if (!bin && !moduleOff("bom") && (k === "data" || k === "text") && /\.(json|xml)$/i.test(cur.name) && looksLikeBom(s)) {
           // A statement with a CycloneDX predicate is provenance first.
           sniffed = { path: cur.path, kind: "bom" };
           if (!src) return;
@@ -944,17 +940,17 @@
         {/each}
       {:else if diffing}
         {#if html}<pre class="mono code"><code class="hljs">{@html html}</code></pre>{/if}
-      {:else if kind === "bom" && !source}
+      {:else if kind === "bom" && BomView && !source}
         <BomView path={e.path} onfail={(err) => direct && (err.includes(LOCKED) ? (lockedAt = raw.path) : needsCopy(raw.path))} />
-      {:else if kind === "chess"}
+      {:else if kind === "chess" && ChessView}
         <ChessView path={e.path} onfail={() => inside && needsCopy(raw.path)} />
-      {:else if kind === "netron"}
+      {:else if kind === "netron" && NetronView}
         <!-- The model's facts first, then its graph. -->
         {#if facts.length}<dl class="facts">{#each facts as [k, v] (k)}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>{/if}
         {#key e.path}<NetronView path={e.path} dir={e.is_dir} />{/key}
-      {:else if kind === "go"}
+      {:else if kind === "go" && GoView}
         <GoView path={e.path} onfail={() => inside && needsCopy(raw.path)} />
-      {:else if kind === "provenance" && !source && !statement}
+      {:else if kind === "provenance" && ProvenanceView && !source && !statement}
         <ProvenanceView path={e.path} onfail={(err) => direct && (err.includes(LOCKED) ? (lockedAt = raw.path) : needsCopy(raw.path))} />
       {:else if kind === "provenance" && !source}
         {#if tree !== undefined}<div class="tree">{@render node(null, tree, 0)}</div>{:else}<p class="more">{t("provenance.reading")}</p>{/if}

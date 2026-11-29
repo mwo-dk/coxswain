@@ -364,6 +364,9 @@ fn unpack(r: impl Read, dir: &Path) -> Result<(), String> {
 
 // ---------------------------------------------------------------- preview
 
+// The ebooks module's: a build without it shows no book (search and *Convert e-book* stay).
+
+#[cfg(feature = "ebooks")]
 /// What the preview shows of a book: its title and authors, its cover, and the EPUB calibre
 /// made of it, whose first chapter (`extract::book::first_chapter`) or text is shown.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -374,6 +377,7 @@ pub struct Preview {
     pub epub: PathBuf,
 }
 
+#[cfg(feature = "ebooks")]
 /// The preview of the book at `path` in the folder `dir`, made by an earlier run; None when
 /// there is none.
 pub fn shown(dir: &Path) -> Option<Preview> {
@@ -390,6 +394,7 @@ pub fn shown(dir: &Path) -> Option<Preview> {
     Some(Preview { title, authors, cover, epub })
 }
 
+#[cfg(feature = "ebooks")]
 /// Make the preview of the book at `path` into `dir`, a folder of its own (emptied first);
 /// `said` hears how a first pull goes.
 pub fn preview(how: &How, path: &Path, dir: &Path, timeout: Duration, said: &mut dyn FnMut(Said)) -> Result<Preview, String> {
@@ -406,6 +411,7 @@ pub fn preview(how: &How, path: &Path, dir: &Path, timeout: Duration, said: &mut
     shown(dir).ok_or_else(|| t!("convert.no_result"))
 }
 
+#[cfg(feature = "ebooks")]
 /// The folder in the cache for the preview of the book at `path` as it is now.
 pub fn cache_dir(path: &Path) -> Option<PathBuf> {
     use std::hash::{Hash, Hasher};
@@ -417,6 +423,7 @@ pub fn cache_dir(path: &Path) -> Option<PathBuf> {
     Some(dir)
 }
 
+#[cfg(feature = "ebooks")]
 /// The preview as text, for the terminal app's viewer (F3): the book's title and authors,
 /// then its chapters, written next to the preview as `book.txt`.
 pub fn text_copy(p: &Preview) -> Result<PathBuf, String> {
@@ -429,6 +436,7 @@ pub fn text_copy(p: &Preview) -> Result<PathBuf, String> {
     Ok(to)
 }
 
+#[cfg(feature = "ebooks")]
 /// Title and authors as `ebook-meta` prints them (`Title : …`, `Author(s) : Ada [Lovelace,
 /// Ada]`), without the name calibre sorts by.
 fn meta_of(text: &str) -> (String, String) {
@@ -697,6 +705,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "ebooks")]
     fn ebooks_meta_and_targets() {
         assert_eq!(
             meta_of("Title               : The Rocket Garden\nAuthor(s)           : Ada Lovelace & Grace Hopper [Lovelace, Ada & Hopper, Grace]\nLanguages : eng\n"),
@@ -717,6 +726,7 @@ mod tests {
     /// `COXSWAIN_TEST_BOOK=x.mobi cargo test -p coxswain-core -- --ignored real_calibre`.
     #[test]
     #[ignore]
+    #[cfg(feature = "ebooks")]
     fn real_calibre_previews_converts_and_reads() {
         let book = PathBuf::from(std::env::var("COXSWAIN_TEST_BOOK").expect("COXSWAIN_TEST_BOOK: an e-book"));
         let d = crate::fs::Scratch::named("ebook-real");

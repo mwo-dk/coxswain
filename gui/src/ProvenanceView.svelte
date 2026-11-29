@@ -5,7 +5,7 @@
   // string from the file is shown as text, never HTML.
   import { onDestroy, untrack } from "svelte";
   import { ui, tab, otherTab, item, showInTab, focusPane } from "./app.svelte.js";
-  import { invoke, basename, parent, previewKind, size, date } from "./lib.js";
+  import { invoke, basename, parent, previewKind, size, date, moduleOff } from "./lib.js";
   import { t, tn } from "./i18n.svelte.js";
 
   /** `onfail`: told when the file cannot be read (inside an archive, the preview reads a copy). */
@@ -329,7 +329,7 @@
           </span>
         {/if}
         <span class="grow"></span>
-        {#if st.predicate.kind === "bom"}<button class="plain" onclick={openBom}>{t("provenance.open_bom")}</button>{/if}
+        {#if st.predicate.kind === "bom" && !moduleOff("bom")}<button class="plain" onclick={openBom}>{t("provenance.open_bom")}</button>{/if}
         {#if prov && !compare}
           <button class="plain" disabled={!other} title={other ? t("provenance.compare_title", { name: other.name }) : t("provenance.compare_none")} onclick={() => runCompare()}>⇄ {t("provenance.compare")}</button>
         {/if}

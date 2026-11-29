@@ -18,7 +18,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
-use crate::bom::faint;
+use crate::ui::faint;
 use crate::ui::{fit, sty};
 
 /// What the viewer wants done after a key.

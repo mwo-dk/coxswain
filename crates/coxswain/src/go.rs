@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 
-use crate::bom::faint;
+use crate::ui::faint;
 use crate::chess::Outcome;
 use crate::ui::{fit, sty};
 
