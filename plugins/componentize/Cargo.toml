@@ -1,0 +1,10 @@
+[package]
+name = "componentize"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# A core module into a component: what `wasm-tools component new` does.
+[dependencies]
+wit-component = "0.263"

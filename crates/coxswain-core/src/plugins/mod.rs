@@ -4,4 +4,92 @@
 //!
 //! The contract is `wit/plugin.wit` in this crate.
 
+pub mod content;
 pub mod manifest;
+#[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
+mod wasm;
+
+pub use content::Preview;
+#[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
+pub use wasm::Plugin;
+
+/// What one call may use.
+#[derive(Debug, Clone)]
+pub struct Limits {
+    /// The plugin's memory, all its memories together at their largest, in bytes.
+    pub memory: usize,
+    /// WebAssembly instructions, roughly one fuel each; reads cost fuel by their size.
+    pub fuel: u64,
+    /// The `.wasm` file's size, refused before it is compiled.
+    pub wasm_bytes: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Limits {
+        Limits {
+            memory: 256 * 1024 * 1024,
+            fuel: 5_000_000_000,
+            wasm_bytes: 32 * 1024 * 1024,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Error {
+    /// This system has no WebAssembly engine built in yet (OpenBSD and NetBSD, #1198).
+    NoEngine,
+    /// The `.wasm` file is larger than the limit.
+    TooLarge,
+    /// Not a component, or one that imports what the contract does not give.
+    Load(String),
+    /// A handed file could not be read.
+    Io(String),
+    OutOfFuel,
+    OutOfMemory,
+    /// The plugin stopped: a panic, `unreachable`, a stack overflow, a bad read.
+    Trap(String),
+    /// The plugin said why it cannot read the file.
+    Plugin(String),
+    /// What the plugin returned breaks the contract's limits or shapes.
+    Contract(String),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::NoEngine => write!(f, "plugins cannot run on this system yet"),
+            Error::TooLarge => write!(f, "the plugin's file is too large"),
+            Error::Load(m) => write!(f, "the plugin cannot be loaded: {m}"),
+            Error::Io(m) => write!(f, "the file cannot be read: {m}"),
+            Error::OutOfFuel => write!(f, "the plugin ran out of fuel"),
+            Error::OutOfMemory => write!(f, "the plugin ran out of memory"),
+            Error::Trap(m) => write!(f, "the plugin stopped: {m}"),
+            Error::Plugin(m) => write!(f, "{m}"),
+            Error::Contract(m) => write!(f, "the plugin broke the contract: {m}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// No engine on these systems yet (#1198): loading says so.
+#[cfg(any(target_os = "openbsd", target_os = "netbsd"))]
+pub struct Plugin(());
+
+#[cfg(any(target_os = "openbsd", target_os = "netbsd"))]
+impl Plugin {
+    pub fn load(_wasm: &[u8], _limits: &Limits) -> Result<Plugin, Error> {
+        Err(Error::NoEngine)
+    }
+    pub fn preview(
+        &self,
+        _kind: &str,
+        _files: Vec<std::fs::File>,
+        _limits: &Limits,
+    ) -> Result<Preview, Error> {
+        Err(Error::NoEngine)
+    }
+}
+
+#[cfg(all(test, not(any(target_os = "openbsd", target_os = "netbsd"))))]
+mod tests;

@@ -296,10 +296,14 @@ jobs:
   # Plugins (#863) are behind coxswain-core's `plugins` feature, off by default, so the jobs above
   # never build them: their tests run here with it on.
   plugins:
-    name: Plugins
+    name: Plugins (${{ matrix.os }})
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -308,18 +312,29 @@ jobs:
         with:
           toolchain: stable
           components: clippy
+          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: plugins
+          workspaces: |
+            . -> target
+            plugins -> target
           save-if: ${{ github.ref == 'refs/heads/master' }}
+      # The sample plugin (plugins/sample), a real component the host's tests run.
+      - name: Sample plugin
+        shell: bash
+        run: echo "COXSWAIN_SAMPLE_PLUGIN=$(plugins/build.sh)" >> "$GITHUB_ENV"
       # The filter must find tests: a rename that left none would pass with "0 passed".
       - name: Tests with plugins on
+        shell: bash
         run: |
           set -o pipefail
           cargo test -p coxswain-core --features plugins --lib --locked plugins:: 2>&1 | tee "$RUNNER_TEMP/plugins.log"
           grep -qE '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/plugins.log"
       # The rest of the crate has its own warnings; the plugin code must have none.
       - name: Clippy on the plugin code
+        if: runner.os == 'Linux'
+        shell: bash
         run: |
           set -o pipefail
           cargo clippy -p coxswain-core --features plugins --all-targets --locked --message-format short 2>&1 | tee "$RUNNER_TEMP/clippy.log"
