@@ -9,6 +9,7 @@
 //!   (`XDG_CACHE_HOME`). Run it twice: the second run takes the table kept by the first, so its
 //!   time and memory are the index's alone. With `COXSWAIN_POSITIONS_READ` set, every game's
 //!   text is first read in order on one thread, timed: the reading alone.
+#![cfg(feature = "games")]
 
 use std::io::{BufWriter, Write};
 use std::sync::Arc;

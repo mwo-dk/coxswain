@@ -95,7 +95,7 @@ Each is updated by hand (Netron by changing the version and SHA-256 in `build.mj
   the list below, the crates packaged and built as crates.io would, the Homebrew formula and cask
   audited. It publishes nothing, makes no tag, and deletes its draft and branch.
 - **Every file, or none.** Before publishing, the `verify` job checks the draft against the full
-  list of files the build matrices make (`packaging/release-assets.sh`: every desktop installer
+  list of files the build jobs make (`packaging/release-assets.sh`: every desktop installer
   for each system and processor, every terminal archive, the FreeBSD and OpenBSD desktop
   archives, the bills of materials and the licence notices), every installer's and archive's
   `.sha256` against the file, and one `SHA256SUMS` naming every file. Any gap fails the run with an error naming

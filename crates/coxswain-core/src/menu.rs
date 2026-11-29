@@ -617,6 +617,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "games")]
     fn a_marked_book_and_disk_image_are_known_by_their_bytes() {
         let dir = std::env::temp_dir().join(format!("coxswain-subject-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

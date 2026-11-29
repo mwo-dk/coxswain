@@ -10,8 +10,13 @@ pub mod ask;
 pub mod blame;
 pub mod bom;
 pub mod branches;
+#[cfg(feature = "games")]
 pub mod bridge;
 pub mod checksum;
+#[cfg(feature = "games")]
+pub mod chess;
+#[cfg(not(feature = "games"))]
+#[path = "off/chess.rs"]
 pub mod chess;
 pub mod bsd;
 pub mod chat;
@@ -23,6 +28,7 @@ pub mod collate;
 pub mod config;
 pub mod container_image;
 pub mod dbf;
+#[cfg(feature = "games")]
 pub mod draughts;
 pub mod dirs;
 pub mod disk;
@@ -48,6 +54,7 @@ pub mod geo;
 pub mod geo;
 pub mod git;
 pub mod git_config;
+#[cfg(feature = "games")]
 pub mod go;
 pub mod graph;
 pub mod guide;
@@ -85,6 +92,8 @@ pub mod notices;
 pub mod pick;
 pub mod pictures;
 pub mod pinned;
+#[cfg(feature = "plugins")]
+pub mod plugins;
 #[cfg(any(target_os = "illumos", target_os = "solaris"))]
 mod ports;
 pub mod preview_tools;
@@ -102,6 +111,7 @@ pub mod searchable;
 pub mod service;
 pub mod settings;
 pub mod setup;
+#[cfg(feature = "games")]
 pub mod shogi;
 pub mod sizes;
 pub mod space;
@@ -127,6 +137,7 @@ pub mod viewers;
 pub mod viruses;
 #[cfg(any(all(unix, not(any(target_os = "macos", target_os = "ios"))), all(test, unix)))]
 mod xdg_trash;
+#[cfg(feature = "games")]
 pub mod xiangqi;
 pub mod zfs;
 mod seven_list;

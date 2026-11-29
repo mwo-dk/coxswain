@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# The files every release carries: what release.yml's build jobs make, matrix entry by matrix
-# entry. Before publishing, release.yml's `verify` job checks the draft against this list, and
-# release-check.yml checks the published release: a file missing or one too many fails both, so
-# a new matrix entry needs its line here.
+# The files every release carries: what release.yml's build jobs make, job by job (a job of its
+# own for each build, named as below). Before publishing, release.yml's `verify` job checks the
+# draft against this list, and release-check.yml checks the published release: a file missing or
+# one too many fails both, so a new build job needs its line here (and a place in verify's needs).
 #
 #   packaging/release-assets.sh v2.11.0          the list
 #   packaging/release-assets.sh v2.11.0 --job J  the files build job J hands on (files-J)
@@ -20,21 +20,21 @@ job() { j=$1; shift; for f in "$@"; do echo "$j $f"; done; }
 archive() { job "$1" "$2" "$2.sha256"; }
 
 expected() {
-  # desktop: the Tauri bundler, one job per matrix entry (its id)
+  # desktop-*: the Tauri bundler, one job per system
   job desktop-linux-x64 "Coxswain_${v}_amd64.deb" "Coxswain_${v}_amd64.AppImage" "Coxswain-${v}-1.x86_64.rpm"
   job desktop-linux-arm64 "Coxswain_${v}_arm64.deb" "Coxswain_${v}_aarch64.AppImage" "Coxswain-${v}-1.aarch64.rpm"
   job desktop-macos-arm64 "Coxswain_${v}_aarch64.dmg" "Coxswain_${v}_aarch64.app.tar.gz"
   job desktop-macos-x64 "Coxswain_${v}_x64.dmg" "Coxswain_${v}_x64.app.tar.gz"
   job desktop-windows-x64 "Coxswain_${v}_x64-setup.exe" "Coxswain_${v}_x64_en-US.msi"
   job desktop-windows-arm64 "Coxswain_${v}_arm64-setup.exe" "Coxswain_${v}_arm64_en-US.msi"
-  # terminal: the terminal app, each archive with its .sha256
+  # terminal-*: the terminal app, each archive with its .sha256
   for t in x86_64-unknown-linux-musl aarch64-unknown-linux-musl aarch64-apple-darwin x86_64-apple-darwin; do
     archive "terminal-$t" "coxswain-terminal-$tag-$t.tar.gz"
   done
   for t in x86_64-pc-windows-msvc aarch64-pc-windows-msvc; do
     archive "terminal-$t" "coxswain-terminal-$tag-$t.zip"
   done
-  # freebsd and other-unix: the terminal app, and the desktop app but on illumos
+  # freebsd and unix-*: the terminal app, and the desktop app but on illumos
   archive freebsd "coxswain-terminal-$tag-x86_64-unknown-freebsd.tar.gz"
   archive freebsd "coxswain-desktop-$tag-x86_64-unknown-freebsd.tar.gz"
   for s in netbsd openbsd illumos; do

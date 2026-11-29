@@ -790,6 +790,7 @@ impl Store {
     /// whole takes as long as it takes (the pass runs after the read, so
     /// new files are indexed first). A stop mid-file starts that file again at the next scan. A
     /// file in the cloud, on a disk not plugged in or left out is skipped for good: its table is made when it is next opened or changes.
+    #[cfg(feature = "games")]
     fn games_tables_made(&self, key: &str, tag: &str, left_out: &dyn Fn(&str) -> bool, stop: &dyn Fn() -> bool, until: Instant) -> rusqlite::Result<()> {
         if self.tag_reached(key, tag) {
             return Ok(());
@@ -826,6 +827,7 @@ impl Store {
         self.set_tag(key, tag)
     }
 
+    #[cfg(feature = "games")]
     fn pgn_positions_renumbered(&self, key: &str, tag: &str, stop: &dyn Fn() -> bool) -> rusqlite::Result<()> {
         if self.tag_reached(key, tag) {
             return Ok(());
@@ -2033,6 +2035,7 @@ impl Store {
     /// had: by key, with the game's index, so Find this position finds the games. The file is
     /// read game by game without the store's lock (`stop` asked between games), and the rows go
     /// in, in transactions of their own a few thousand games at a time.
+    #[cfg(feature = "games")]
     fn put_positions(&self, id: i64, path: &Path, stop: &dyn Fn() -> bool) -> rusqlite::Result<()> {
         // The old rows a part at a time, the lock let go between parts: a database of millions
         // of games holds up no search.
@@ -3638,35 +3641,40 @@ fn scan_for(
     // Code in more languages (2.32): only the files with the endings new then are read again.
     let added: Vec<String> = crate::code::SINCE_CODE_1.iter().map(|e| format!(".{e}")).collect();
     store.reader_changed("readers.code", "2", &added)?;
+    // A build without the games module reads no game file (`extract`): its games readers' tags
+    // say "off" and what a build with the module read of those files goes at once, text and
+    // vectors, so a build with it reads them again. Only when the build changes; nothing else
+    // is read again.
+    let games = |key: &str, tag: &str, ends: &[&str]| if cfg!(feature = "games") { store.reader_changed(key, tag, ends) } else { store.reader_dropped(key, "off", ends) };
     // PGN files: a line per game (players, event, site, date, opening, result), read once
     // again; at 2, the positions of their games too (Find this position).
-    store.reader_changed("readers.pgn", "2", &crate::chess::PGN_ENDINGS)?;
+    games("readers.pgn", "2", &[".pgn", ".pgn.gz", ".pgn.zst"])?;
     // SCID databases (2.33): their index files are read as a line per game and its positions.
-    store.reader_changed("readers.scid", "1", &[".si4"])?;
+    games("readers.scid", "1", &[".si4"])?;
     // SCID 5 databases (2.34): read for the first time, as SCID 4's are; only `.si5` files.
     // At 2, a game's positions are numbered by its row (deleted games left out), so Find this
     // position opens the right game: the `.si5` files are read once again. At 3 (2.36), the
     // deleted flag read from its own bit and names after a base's description kept: once more.
-    store.reader_changed("readers.scid5", "3", &[".si5"])?;
+    games("readers.scid5", "3", &[".si5"])?;
     // ChessBase databases (2.33): a line per game and their positions, as PGN files; read once.
-    store.reader_changed("readers.cbh", "1", &[".cbh"])?;
+    games("readers.cbh", "1", &[".cbh"])?;
     // ChessBase archives (2.34): read for the first time, as the database they hold. At 2
     // (2.35), every database an archive holds, not only its first: the `.cbv` files are read
     // once again, nothing else.
-    store.reader_changed("readers.cbv", CBV_READER, &[".cbv"])?;
+    games("readers.cbv", CBV_READER, &[".cbv"])?;
     // The other files of SCID and ChessBase databases (`.sn5`, `.cbg`, …) have no text of
     // their own (2.34): what was read of them goes at once, and they are passed over once
     // more, to stay without. Only files with those endings.
     let ends: Vec<String> = crate::extract::CHESS_COMPANIONS.iter().map(|e| format!(".{e}")).collect();
     store.reader_dropped("readers.chess-companions", "1", &ends)?;
     // SGF files: a line per game (players, ranks, event, place, date, result), read once again.
-    store.reader_changed("readers.sgf", "1", &crate::go::ENDINGS)?;
+    games("readers.sgf", "1", &[".sgf"])?;
     // PDN files: a line per draughts game (players, event, place, date, result), read once again.
-    store.reader_changed("readers.pdn", "1", &crate::draughts::ENDINGS)?;
+    games("readers.pdn", "1", &[".pdn"])?;
     // KIF and CSA files: a line per shogi game (players, event, place, date, result), read once again.
-    store.reader_changed("readers.shogi", "1", &crate::shogi::ENDINGS)?;
+    games("readers.shogi", "1", &[".kif", ".kifu", ".csa"])?;
     // PBN files: a line per bridge deal (the pairs, event, place, date, contract and result), read once again.
-    store.reader_changed("readers.pbn", "1", &crate::bridge::ENDINGS)?;
+    games("readers.pbn", "1", &[".pbn"])?;
     // `.xlsb` cells after the first of a row, which Excel writes short (2.34): every `.xlsb`
     // is read again, once, and gets its vectors again.
     store.reader_changed("readers.xlsb", "1", &[".xlsb"])?;
@@ -3720,6 +3728,7 @@ fn scan_for(
     // unclosed comment, a lone `[Event]` tag) get their positions again, once (2.35): only
     // those, and nothing but their positions.
     let halt = || stop.load(Ordering::Relaxed) || store.cleared.load(Ordering::Relaxed);
+    #[cfg(feature = "games")]
     store.pgn_positions_renumbered("readers.pgn", "3", &halt)?;
     // PDFs of 1 MB or more are looked at once by the page-at-a-time reader (2.35), up to a
     // minute a scan: only those whose own text is now longer are read again, never by OCR.
@@ -3786,6 +3795,7 @@ fn scan_for(
     // After the read, so a multi-GB game file does not hold up the indexing of new files.
     // Game files over 4 MB get their games table (2.36), so Find looks through every game: each
     // read once; nothing in the store is read or made again.
+    #[cfg(feature = "games")]
     if MAKE_GAMES_TABLES {
         store.games_tables_made("tables.games", "1", &|p| left_out_file(p, cfg), &halt, Instant::now() + PDF_SLICE)?;
     }
@@ -4177,6 +4187,7 @@ const PDF_SLICE: Duration = Duration::from_secs(60);
 /// The one-time pass that reads each game file over 4 MB already in the store once more, to
 /// make its games table (`games_tables_made`). The owner decided yes (3 Nov); false would leave
 /// those files' tables to be made when they next change or are opened.
+#[cfg(feature = "games")]
 const MAKE_GAMES_TABLES: bool = true;
 
 /// How far below `extract::MAX_TEXT` a text may end and still be one that was cut.
@@ -4629,6 +4640,7 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Resul
         }
         // PGN files the text reader read (not left out, not online-only, not empty): the
         // positions of their games too, game by game as the file is read.
+        #[cfg(feature = "games")]
         for ((id, path, _), (_, _, text)) in batch.iter().zip(&whole) {
             if *text && crate::chess::format(Path::new(path)) == Some(crate::chess::Format::Pgn) {
                 store.put_positions(*id, Path::new(path), &halt)?;
@@ -7082,6 +7094,7 @@ mod tests {
     /// A Find hit in a PGN file of many games opens the game it is about: through the store's own
     /// text and FTS5 snippet, whose window takes in the games around it.
     #[test]
+    #[cfg(feature = "games")]
     fn a_hit_in_a_pgn_file_names_its_game() {
         let d = std::env::temp_dir().join(format!("coxswain-store-pgn-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
@@ -8592,6 +8605,7 @@ mod tests {
     /// A store made before the games tables (2.36) gets one for each game file over the text
     /// limit, once: later scans do nothing. A file left out gets none.
     #[test]
+    #[cfg(feature = "games")]
     fn games_tables_are_made_once_for_a_store_made_before() {
         let d = std::env::temp_dir().join(format!("coxswain-games-tables-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -8621,6 +8635,7 @@ mod tests {
     /// comment ran the games after it into one) gets its positions again, once, numbered as
     /// the table's rows; a PGN file whose numbers match keeps its rows, and no text is read.
     #[test]
+    #[cfg(feature = "games")]
     fn pgn_positions_numbered_by_the_old_splitter_are_made_again_once() {
         let d = std::env::temp_dir().join(format!("coxswain-pgn-renumber-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -8663,7 +8678,7 @@ mod tests {
         store.pgn_positions_renumbered("readers.pgn", "3", &|| false).unwrap();
         assert_eq!(games(odd_id), [0]);
         // The version before leaves the newer tag be.
-        store.reader_changed("readers.pgn", "2", &crate::chess::PGN_ENDINGS).unwrap();
+        store.reader_changed("readers.pgn", "2", &[".pgn", ".pgn.gz", ".pgn.zst"]).unwrap();
         let tag: String = store.db.lock().unwrap().query_row("SELECT value FROM meta WHERE key = 'readers.pgn'", [], |r| r.get(0)).unwrap();
         assert_eq!(tag, "3");
         drop(store);
@@ -8676,6 +8691,7 @@ mod tests {
     /// away is made again once it is back, and the tag written then; a file whose numbers reach
     /// past its text (more games than its text keeps) is left be.
     #[test]
+    #[cfg(feature = "games")]
     fn pgn_positions_redo_goes_on_where_it_got_to_and_never_repeats() {
         let d = std::env::temp_dir().join(format!("coxswain-pgn-redo-on-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);

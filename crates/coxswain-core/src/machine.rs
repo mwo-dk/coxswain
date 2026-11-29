@@ -960,9 +960,11 @@ mod tests {
             }
         }
         // A folder in the home folder, on the Data volume through a firmlink, has its disk
-        // (#1148): a deleted one is then told from one on a disk that is not plugged in.
+        // (#1148): a deleted one is then told from one on a disk that is not plugged in. Only
+        // where the tests run under /Users: Nix's build sandbox is on its own /nix volume and
+        // cannot run diskutil.
         #[cfg(target_os = "macos")]
-        {
+        if std::env::current_dir().unwrap().starts_with("/Users") {
             let here = std::env::current_dir().unwrap();
             let point = mount_of(&here);
             assert!(volume(&here).is_some(), "{here:?} on {point:?}: {:?}", point.as_deref().and_then(diskutil));

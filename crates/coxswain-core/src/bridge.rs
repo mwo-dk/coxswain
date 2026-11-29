@@ -11,8 +11,6 @@
 use crate::chess::lex::{Movetext, Tok};
 use crate::chess::pgn::{self, Game, Node};
 
-/// The file endings of PBN files, for the search store.
-pub const ENDINGS: [&str; 1] = [".pbn"];
 /// The most calls of an auction kept: a real one has a few dozen.
 pub const MAX_BIDS: usize = 320;
 
