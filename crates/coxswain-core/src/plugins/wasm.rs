@@ -13,6 +13,7 @@ use super::content::{
 use super::{Error, Limits};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
+use std::time::Duration;
 use wasmtime::component::{Component, Linker};
 use wasmtime::{Config, Engine, ResourceLimiter, Store, StoreContextMut, Trap};
 
@@ -25,8 +26,9 @@ use bindings::coxswain::plugin::types as w;
 
 /// `read` hands out at most this much a call.
 pub const MAX_READ: u32 = 1024 * 1024;
-/// Fuel a `read` costs: a fixed part and one per this many bytes read.
-const READ_CALL_FUEL: u64 = 100;
+/// Fuel a `size` or `read` costs: a fixed part (a call costs as much time as about a thousand
+/// plain instructions) and, for `read`, one per this many bytes read.
+const READ_CALL_FUEL: u64 = 1000;
 const BYTES_PER_FUEL: u64 = 8;
 /// Core instances one call may make: a component holds its module and a few shims.
 const MAX_INSTANCES: usize = 16;
@@ -35,6 +37,15 @@ const MAX_TABLES: usize = 8;
 const MAX_TABLE_ELEMENTS: usize = 100_000;
 /// One linear memory: a component's own module has one, its shims none.
 const MAX_MEMORIES: usize = 1;
+/// A function's code at most: Cranelift's time grows about with the square of a function's size,
+/// so one huge function could hold a load for minutes. Compilers split far below this.
+const MAX_FUNCTION_BYTES: u64 = 128 * 1024;
+/// The deadline is counted in ticks of this.
+const TICK: Duration = Duration::from_millis(100);
+/// The plugin's stack, and the stack of the thread a call runs on: room for it and for
+/// wasmtime's own frames, so a deep plugin traps instead of overflowing the thread.
+const WASM_STACK: usize = 512 * 1024;
+const CALL_THREAD_STACK: usize = 8 * 1024 * 1024;
 
 /// A plugin compiled and linked, ready for calls.
 pub struct Plugin {
@@ -119,7 +130,8 @@ fn engine() -> Result<Engine, Error> {
     c.consume_fuel(true)
         .wasm_component_model(true)
         .wasm_multi_memory(false)
-        .max_wasm_stack(1024 * 1024);
+        .epoch_interruption(true)
+        .max_wasm_stack(WASM_STACK);
     // Compiled on the caller's thread: wasmtime's `parallel-compilation` feature is left out.
     Engine::new(&c).map_err(|e| Error::Load(e.to_string()))
 }
@@ -162,34 +174,105 @@ fn link(engine: &Engine) -> wasmtime::Result<Linker<State>> {
             if offset > *size {
                 return Ok((None,));
             }
+            // Never past the size the plugin was told, even when the file grows meanwhile.
+            let take = u64::from(length).min(*size - offset);
             let mut buf = Vec::new();
             f.seek(SeekFrom::Start(offset))?;
-            f.take(u64::from(length)).read_to_end(&mut buf)?;
+            f.take(take).read_to_end(&mut buf)?;
             Ok((Some(buf),))
         },
     )?;
     Ok(linker)
 }
 
+/// What Cranelift is not handed: a function too large to compile in reasonable time, or strings
+/// in an encoding other than UTF-8 (the contract's, and what the lifting budget counts).
+fn screen(wasm: &[u8]) -> Result<(), String> {
+    use wasmparser::{CanonicalFunction, CanonicalOption, Parser, Payload};
+    for payload in Parser::new(0).parse_all(wasm) {
+        match payload.map_err(|e| e.to_string())? {
+            Payload::CodeSectionEntry(body)
+                if body.range().end.saturating_sub(body.range().start) > MAX_FUNCTION_BYTES =>
+            {
+                return Err(format!(
+                    "a function of {} KiB, at most {} KiB",
+                    body.range().end.saturating_sub(body.range().start) / 1024,
+                    MAX_FUNCTION_BYTES / 1024
+                ));
+            }
+            Payload::ComponentCanonicalSection(section) => {
+                for f in section {
+                    let options = match f.map_err(|e| e.to_string())? {
+                        CanonicalFunction::Lift { options, .. }
+                        | CanonicalFunction::Lower { options, .. } => options,
+                        _ => continue,
+                    };
+                    if options.iter().any(|o| {
+                        matches!(o, CanonicalOption::UTF16 | CanonicalOption::CompactUTF16)
+                    }) {
+                        return Err("strings not in UTF-8".into());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Moves the engine's epoch on every tick until the plugin is dropped: what deadlines count.
+fn tick(engine: &Engine) {
+    let weak = engine.weak();
+    let spawned = std::thread::Builder::new()
+        .name("plugin-ticks".into())
+        .spawn(move || {
+            while let Some(engine) = weak.upgrade() {
+                engine.increment_epoch();
+                drop(engine);
+                std::thread::sleep(TICK);
+            }
+        });
+    // Without the thread no deadline passes; fuel still ends every call.
+    drop(spawned);
+}
+
 impl Plugin {
     /// Compile a component and link it against the contract. A file that is no component, is
-    /// too large, or imports anything but the contract is refused here.
+    /// too large, holds a function too large to compile, or imports anything but the contract
+    /// is refused here.
     pub fn load(wasm: &[u8], limits: &Limits) -> Result<Plugin, Error> {
         if wasm.len() > limits.wasm_bytes {
             return Err(Error::TooLarge);
         }
+        let load = |e: String| Error::Load(content::plain_error(&e));
+        screen(wasm).map_err(load)?;
         let engine = engine()?;
-        let component = Component::new(&engine, wasm).map_err(|e| Error::Load(format!("{e:#}")))?;
-        let linker = link(&engine).map_err(|e| Error::Load(format!("{e:#}")))?;
+        let component = Component::new(&engine, wasm).map_err(|e| load(format!("{e:#}")))?;
+        let linker = link(&engine).map_err(|e| load(format!("{e:#}")))?;
         let pre = linker
             .instantiate_pre(&component)
             .and_then(PluginPre::new)
-            .map_err(|e| Error::Load(format!("{e:#}")))?;
+            .map_err(|e| load(format!("{e:#}")))?;
+        tick(&engine);
         Ok(Plugin { engine, pre })
     }
 
-    /// The preview of `files[0]`, its companions after it, for the manifest's read `kind`.
+    /// The preview of `files[0]`, its companions after it, for the manifest's read `kind`. Runs
+    /// on a thread of its own with a known stack, so a deep plugin traps whatever the caller's
+    /// stack holds.
     pub fn preview(&self, kind: &str, files: Vec<File>, limits: &Limits) -> Result<Preview, Error> {
+        std::thread::scope(|s| {
+            std::thread::Builder::new()
+                .name("plugin-call".into())
+                .stack_size(CALL_THREAD_STACK)
+                .spawn_scoped(s, || self.call(kind, files, limits))
+                .map_err(|e| Error::Trap(e.to_string()))?
+                .join()
+                .unwrap_or_else(|_| Err(Error::Trap("the call panicked".into())))
+        })
+    }
+
+    fn call(&self, kind: &str, files: Vec<File>, limits: &Limits) -> Result<Preview, Error> {
         let files = files
             .into_iter()
             .map(|f| {
@@ -209,15 +292,29 @@ impl Plugin {
         store
             .set_fuel(limits.fuel)
             .map_err(|e| Error::Load(e.to_string()))?;
+        store.set_epoch_deadline(
+            limits
+                .deadline
+                .as_millis()
+                .div_ceil(TICK.as_millis())
+                .max(1) as u64,
+        );
+        store.epoch_deadline_trap();
         let fail = |store: &Store<State>, e: wasmtime::Error| {
-            if e.downcast_ref::<Trap>() == Some(&Trap::OutOfFuel) {
+            let trap = e.downcast_ref::<Trap>().copied();
+            if trap == Some(Trap::OutOfFuel) {
                 Error::OutOfFuel
-            } else if e.downcast_ref::<Trap>() == Some(&Trap::HostcallFuelExhausted) {
+            } else if trap == Some(Trap::Interrupt) {
+                Error::TimedOut
+            } else if trap == Some(Trap::HostcallFuelExhausted) {
                 Error::Contract(format!(
                     "the result is larger than {} MiB",
                     content::MAX_RESULT >> 20
                 ))
-            } else if store.data().hit_memory {
+            // A refused growth, then the allocator's abort (or instantiation failing on it).
+            } else if store.data().hit_memory
+                && matches!(trap, None | Some(Trap::UnreachableCodeReached))
+            {
                 Error::OutOfMemory
             } else {
                 Error::Trap(content::plain_error(&format!("{e:#}")))

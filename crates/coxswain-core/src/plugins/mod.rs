@@ -22,6 +22,8 @@ pub struct Limits {
     pub fuel: u64,
     /// The `.wasm` file's size, refused before it is compiled.
     pub wasm_bytes: usize,
+    /// Wall time for one call, against what fuel cannot count (slow disks, costly host work).
+    pub deadline: std::time::Duration,
 }
 
 impl Default for Limits {
@@ -29,7 +31,8 @@ impl Default for Limits {
         Limits {
             memory: 256 * 1024 * 1024,
             fuel: 5_000_000_000,
-            wasm_bytes: 32 * 1024 * 1024,
+            wasm_bytes: 8 * 1024 * 1024,
+            deadline: std::time::Duration::from_secs(10),
         }
     }
 }
@@ -45,6 +48,8 @@ pub enum Error {
     /// A handed file could not be read.
     Io(String),
     OutOfFuel,
+    /// The call ran past its deadline.
+    TimedOut,
     OutOfMemory,
     /// The plugin stopped: a panic, `unreachable`, a stack overflow, a bad read.
     Trap(String),
@@ -62,6 +67,7 @@ impl std::fmt::Display for Error {
             Error::Load(m) => write!(f, "the plugin cannot be loaded: {m}"),
             Error::Io(m) => write!(f, "the file cannot be read: {m}"),
             Error::OutOfFuel => write!(f, "the plugin ran out of fuel"),
+            Error::TimedOut => write!(f, "the plugin took too long"),
             Error::OutOfMemory => write!(f, "the plugin ran out of memory"),
             Error::Trap(m) => write!(f, "the plugin stopped: {m}"),
             Error::Plugin(m) => write!(f, "{m}"),

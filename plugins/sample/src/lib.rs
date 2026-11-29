@@ -10,6 +10,7 @@
 //! | `loop` | loops for ever |
 //! | `grow` | allocates until it is stopped |
 //! | `panic` | panics |
+//! | `deep` | recurses without end |
 //! | `rows` | 1,001 rows, one more than the contract allows |
 //! | `wide`, `tiny`, `long` | more than a result may hold: wide cells, 2 million rows, 70 MiB of text |
 //! | `far` | reads past the end and an unknown file, and says what it got |
@@ -23,6 +24,12 @@ use coxswain::plugin::types::{
 };
 
 struct Sample;
+
+/// Recursion without end, each frame kept by the addition after the call.
+#[allow(unconditional_recursion)]
+fn deep(n: u64) -> u64 {
+    std::hint::black_box(deep(n + 1)) + n
+}
 
 /// File 0, whole, in reads of 64 KiB.
 fn whole() -> Vec<u8> {
@@ -128,6 +135,7 @@ impl exports::coxswain::plugin::reader::Guest for Sample {
                 }
             }
             "panic" => panic!("on purpose"),
+            "deep" => Err(format!("{}", deep(std::hint::black_box(1)))),
             // Past the 64 MiB a result may hold: wide cells, many tiny rows, one long text.
             "wide" => preview(
                 "wide",

@@ -5,8 +5,8 @@
 use super::content::{Content, PictureFormat};
 use super::*;
 use std::fs::File;
-use std::path::PathBuf;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn sample() -> &'static Plugin {
     static P: OnceLock<Plugin> = OnceLock::new();
@@ -17,13 +17,23 @@ fn sample() -> &'static Plugin {
     })
 }
 
+/// A file holding `body`, already deleted from its folder: nothing is left behind.
 fn file(name: &str, body: &str) -> File {
-    let dir: PathBuf =
-        std::env::temp_dir().join(format!("coxswain-plugin-tests-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join(name);
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let n = N.fetch_add(1, Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!(
+        "coxswain-plugin-test-{}-{n}-{name}",
+        std::process::id()
+    ));
     std::fs::write(&path, body).unwrap();
-    File::open(path).unwrap()
+    let mut open = std::fs::OpenOptions::new();
+    open.read(true);
+    // Windows deletes an open file only when it was opened to allow that.
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::share_mode(&mut open, 7);
+    let f = open.open(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    f
 }
 
 fn run_with(what: &str, limits: &Limits) -> Result<Preview, Error> {
@@ -132,16 +142,91 @@ fn a_result_past_its_budget_is_refused_while_it_is_lifted() {
     }
 }
 
+/// Windows opens no folder as a `File`; elsewhere one can be handed in by mistake.
+#[cfg(unix)]
 #[test]
 fn only_regular_files_are_handed_in() {
-    let dir = std::env::temp_dir().join(format!("coxswain-plugin-tests-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
     let r = sample().preview(
         "sample",
-        vec![File::open(&dir).unwrap()],
+        vec![File::open(std::env::temp_dir()).unwrap()],
         &Limits::default(),
     );
     assert!(matches!(r, Err(Error::Io(_))), "{r:?}");
+}
+
+#[test]
+fn a_deep_plugin_traps_without_overflowing_the_thread() {
+    let Err(Error::Trap(m)) = run("deep") else {
+        panic!("{:?}", run("deep"))
+    };
+    assert!(m.contains("stack"), "{m}");
+    // The same from a thread with a small stack: the call runs on a thread of its own.
+    let r = std::thread::Builder::new()
+        .stack_size(256 * 1024)
+        .spawn(|| run("deep"))
+        .unwrap()
+        .join()
+        .unwrap();
+    assert!(matches!(r, Err(Error::Trap(_))), "{r:?}");
+}
+
+#[test]
+fn a_call_past_its_deadline_is_stopped() {
+    // Fuel for minutes, so only the deadline can end the loop.
+    let limits = Limits {
+        fuel: 1_000_000_000_000,
+        deadline: std::time::Duration::from_millis(300),
+        ..Limits::default()
+    };
+    assert_eq!(run_with("loop", &limits), Err(Error::TimedOut));
+}
+
+fn leb(mut n: usize, out: &mut Vec<u8>) {
+    loop {
+        let b = (n & 0x7f) as u8;
+        n >>= 7;
+        if n == 0 {
+            out.push(b);
+            return;
+        }
+        out.push(b | 0x80);
+    }
+}
+
+/// A component holding one core module with one function of `nops` nops.
+fn component_with_a_function_of(nops: usize) -> Vec<u8> {
+    let mut body = vec![0];
+    body.extend(std::iter::repeat_n(0x01, nops));
+    body.push(0x0b);
+    let mut code = vec![1];
+    leb(body.len(), &mut code);
+    code.extend_from_slice(&body);
+    let mut module = b"\0asm\x01\0\0\0".to_vec();
+    module.extend_from_slice(&[1, 4, 1, 0x60, 0, 0, 3, 2, 1, 0, 10]);
+    leb(code.len(), &mut module);
+    module.extend_from_slice(&code);
+    let mut b = b"\0asm\x0d\x00\x01\x00".to_vec();
+    b.push(1);
+    leb(module.len(), &mut b);
+    b.extend_from_slice(&module);
+    b
+}
+
+#[test]
+fn a_function_too_large_to_compile_quickly_is_refused_before_compiling() {
+    let Err(Error::Load(m)) = Plugin::load(
+        &component_with_a_function_of(200 * 1024),
+        &Limits::default(),
+    ) else {
+        panic!()
+    };
+    assert!(m.starts_with("a function of 200 KiB"), "{m}");
+    // A small one passes the screen and fails only on the missing contract.
+    let Err(Error::Load(m)) = Plugin::load(&component_with_a_function_of(10), &Limits::default())
+    else {
+        panic!()
+    };
+    assert!(m.contains("coxswain:plugin/reader"), "{m}");
 }
 
 #[test]

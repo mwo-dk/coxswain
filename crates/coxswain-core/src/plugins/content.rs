@@ -184,7 +184,9 @@ impl Preview {
                 len("the alt text", &p.alt, MAX_LABEL)?;
                 match p.format {
                     PictureFormat::Png
-                        if !p.data.starts_with(PNG) || p.data.get(12..16) != Some(b"IHDR") =>
+                        if p.data.len() < 24
+                            || !p.data.starts_with(PNG)
+                            || p.data.get(12..16) != Some(b"IHDR") =>
                     {
                         Err("the PNG picture has no PNG signature and header".into())
                     }
@@ -394,6 +396,11 @@ mod tests {
             Content::Picture(Picture {
                 format: PictureFormat::Png,
                 data: PNG.to_vec(),
+                alt: String::new(),
+            }),
+            Content::Picture(Picture {
+                format: PictureFormat::Png,
+                data: png(1, 1)[..16].to_vec(),
                 alt: String::new(),
             }),
             Content::Picture(Picture {
