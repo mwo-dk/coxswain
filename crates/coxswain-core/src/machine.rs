@@ -662,9 +662,26 @@ fn same(a: &Path, b: &Path) -> bool {
     }
 }
 
+/// Where the file system `path` is on is mounted, by statfs(2): `diskutil info` takes a mount
+/// point or a disk, not any folder.
+#[cfg(target_os = "macos")]
+fn mount_of(path: &Path) -> Option<PathBuf> {
+    use std::ffi::{CStr, CString};
+    let c = CString::new(path.as_os_str().as_encoded_bytes()).ok()?;
+    // SAFETY: `c` is a NUL-terminated path; statfs fills the zeroed struct it is given, and the
+    // kernel ends the name with a NUL inside its array.
+    unsafe {
+        let mut st: libc::statfs = std::mem::zeroed();
+        if libc::statfs(c.as_ptr(), &mut st) != 0 {
+            return None;
+        }
+        Some(PathBuf::from(CStr::from_ptr(st.f_mntonname.as_ptr()).to_string_lossy().into_owned()))
+    }
+}
+
 #[cfg(target_os = "macos")]
 fn volume_of(path: &Path) -> Option<(String, PathBuf)> {
-    let (id, point) = diskutil(path)?;
+    let (id, point) = diskutil(&mount_of(path)?)?;
     let inside = match path.strip_prefix(&point) {
         Ok(rest) => Path::new("/").join(rest),
         // The Data volume, mounted at /System/Volumes/Data, is reached through firmlinks
@@ -877,7 +894,11 @@ mod tests {
         // A folder in the home folder, on the Data volume through a firmlink, has its disk
         // (#1148): a deleted one is then told from one on a disk that is not plugged in.
         #[cfg(target_os = "macos")]
-        assert!(volume(&std::env::current_dir().unwrap()).is_some(), "{:?}", std::env::current_dir());
+        {
+            let here = std::env::current_dir().unwrap();
+            let point = mount_of(&here);
+            assert!(volume(&here).is_some(), "{here:?} on {point:?}: {:?}", point.as_deref().and_then(diskutil));
+        }
         assert_eq!(locate("no-such-disk", Path::new("/")), None);
         assert_eq!(
             under(
