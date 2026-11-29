@@ -47,6 +47,19 @@ fn below(dir: &str) -> (String, String) {
     )
 }
 
+/// The files of the disks that are not plugged in that the names index would hold, read once
+/// from their rows while the same disks stay away (#1175): the rows of a disk that is away do
+/// not change, so Find by name matches them in memory, off the store's lock, instead of reading
+/// every row of the disk in SQL per query.
+struct AwayNames {
+    /// The disks' ranges, and the names index's roots and exclusions, they were read for.
+    of: (Vec<(String, String)>, Vec<PathBuf>, Vec<String>),
+    /// Folders, and each file in path order: its folder and the end of its name in `names`.
+    dirs: Vec<Box<str>>,
+    names: String,
+    files: Vec<(u32, u32)>,
+}
+
 /// Where the rows of a disk that is not plugged in are, and what tells that disk apart.
 #[derive(Clone, Debug)]
 struct Offline {
@@ -127,6 +140,8 @@ pub struct Store {
     walked: Mutex<Option<(Vec<PathBuf>, u64)>>,
     /// The disks that are not plugged in: their rows are kept, and found marked as away.
     offline: Mutex<Vec<Offline>>,
+    /// Their names, for Find (`away_names`); read again after rows went (`apply`, `clear`).
+    away_kept: Mutex<Option<Arc<AwayNames>>>,
     /// Reading waits for the mains.
     pub paused: AtomicBool,
     /// The roots of the settings, as the last scan had them.
@@ -160,7 +175,7 @@ pub struct Store {
     /// run at the same time do not count each other's.
     #[cfg(test)]
     bodies_read: AtomicUsize,
-    /// How many rows Find by name read for a disk that is not plugged in, for the tests.
+    /// How many rows Find by name read from SQL for a disk that is not plugged in, for the tests.
     #[cfg(test)]
     names_read: AtomicUsize,
 }
@@ -414,6 +429,7 @@ impl Store {
             cleared: AtomicBool::new(false),
             walked: Mutex::default(),
             offline: Mutex::default(),
+            away_kept: Mutex::default(),
             paused: AtomicBool::new(false),
             configured: Mutex::default(),
             meaning: AtomicBool::new(false),
@@ -507,6 +523,9 @@ impl Store {
         let db = self.db.lock().unwrap();
         // The vacuum goes to the write-ahead log first: written back and emptied, the room is free.
         let done = db.execute_batch("DELETE FROM text; DELETE FROM files; DELETE FROM skipped; DELETE FROM hashes; DELETE FROM chunks; DELETE FROM positions; DELETE FROM errors; DELETE FROM slow; VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
+        // After the rows went and the store is let go (`away_files` takes the two the other way).
+        drop(db);
+        *self.away_kept.lock().unwrap() = None;
         // Read again whatever came of it: each statement commits on its own, so a vacuum that
         // fails still leaves the rows gone.
         self.commit_signs(|| Ok(()), SignsChange::Reset)?;
@@ -1452,50 +1471,43 @@ impl Store {
 
     /// The files on disks that are not plugged in whose names match `query`, as Find matches
     /// names (`index::matcher`): the names index lost them with the disk, the store keeps them.
+    /// Only those the names index would hold, below its `roots` and not left out by its
+    /// `exclude` (`Service::cover`): plugged in, the rest are found under In files alone (#1183).
     /// Below `scope` when given; `max` of them, and how many there are.
-    pub fn away_names(&self, query: &str, scope: Option<&Path>, max: usize) -> (Vec<Hit>, usize) {
+    pub fn away_names(
+        &self,
+        query: &str,
+        scope: Option<&Path>,
+        max: usize,
+        (roots, exclude): (&[PathBuf], &[String]),
+    ) -> (Vec<Hit>, usize) {
         let ranges: Vec<(String, String)> =
             self.offline.lock().unwrap().iter().filter(|o| !o.gone).map(|o| below(&o.at)).collect();
         let Some(takes) = crate::index::matcher(query).filter(|_| !ranges.is_empty()) else {
             return (vec![], 0);
         };
-        // The scope narrows the range read: only paths in both.
+        let away = self.away_files(ranges, roots, exclude);
         let scope = scope.and_then(key).map(|s| below(&s));
-        // Only the rows holding the query's literal text come out of SQL for the matcher.
-        let (text, case) = crate::index::literal(query).unwrap_or_default();
-        let (mut paths, mut total) = (vec![], 0);
-        {
-            let db = self.db.lock().unwrap();
-            let Ok(mut q) = db.prepare_cached(
-                "SELECT path FROM files WHERE path > ?1 AND path < ?2 AND inside IS NULL \
-                 AND (?4 = '' OR instr(iif(?3, path, lower(path)), ?4) > 0) ORDER BY path",
-            ) else {
-                return (vec![], 0);
-            };
-            for (from, to) in &ranges {
-                let (from, to) = match &scope {
-                    Some((a, b)) => (from.max(a), to.min(b)),
-                    None => (from, to),
-                };
-                if from >= to {
-                    continue;
-                }
-                let Ok(rows) = q.query_map(params![from, to, case, text], |r| r.get::<_, String>(0)) else { continue };
-                #[cfg(test)]
-                let rows = rows.inspect(|_| {
-                    self.names_read.fetch_add(1, Ordering::Relaxed);
-                });
-                for p in rows.flatten().filter(|p| takes(Path::new(p))) {
-                    total += 1;
-                    if paths.len() < max {
-                        paths.push(p);
-                    }
+        let (mut paths, mut total, mut path, mut start) = (vec![], 0, String::new(), 0);
+        for &(dir, end) in &away.files {
+            let name = &away.names[start..end as usize];
+            start = end as usize;
+            path.clear();
+            path.push_str(&away.dirs[dir as usize]);
+            path.push(std::path::MAIN_SEPARATOR);
+            path.push_str(name);
+            if scope.as_ref().is_some_and(|(a, b)| path.as_str() <= a.as_str() || path.as_str() >= b.as_str()) {
+                continue;
+            }
+            if takes(Path::new(&path)) {
+                total += 1;
+                if paths.len() < max {
+                    paths.push(path.clone());
                 }
             }
         }
         let hits = paths
             .into_iter()
-            .take(max)
             .map(|p| Hit {
                 away: self.away_at(&p),
                 path: shown(p),
@@ -1503,6 +1515,50 @@ impl Store {
             })
             .collect();
         (hits, total)
+    }
+
+    /// `AwayNames` for the disks of `ranges`, read from their rows when it is not kept for them.
+    fn away_files(&self, ranges: Vec<(String, String)>, roots: &[PathBuf], exclude: &[String]) -> Arc<AwayNames> {
+        let mut kept = self.away_kept.lock().unwrap();
+        let of = (ranges, roots.to_vec(), exclude.to_vec());
+        if let Some(a) = kept.as_ref().filter(|a| a.of == of) {
+            return a.clone();
+        }
+        let mut a = AwayNames { of, dirs: vec![], names: String::new(), files: vec![] };
+        // Each folder once: whether the names index reaches it, and its number.
+        let mut seen: HashMap<String, Option<u32>> = HashMap::new();
+        let db = self.db.lock().unwrap();
+        if let Ok(mut q) = db.prepare_cached(
+            "SELECT path FROM files WHERE path > ?1 AND path < ?2 AND inside IS NULL ORDER BY path",
+        ) {
+            for (from, to) in &a.of.0 {
+                let Ok(rows) = q.query_map(params![from, to], |r| r.get::<_, String>(0)) else { continue };
+                for p in rows.flatten() {
+                    #[cfg(test)]
+                    self.names_read.fetch_add(1, Ordering::Relaxed);
+                    let Some((dir, name)) = p.rsplit_once(std::path::MAIN_SEPARATOR) else { continue };
+                    // The folder as a path from the file's own (`C:\` of `C:\x`, not `C:`).
+                    let parent = Path::new(&p).parent().unwrap_or(Path::new(dir));
+                    let id = *seen.entry(dir.to_string()).or_insert_with(|| {
+                        crate::index::walk_reaches(roots, exclude, parent).then(|| {
+                            a.dirs.push(dir.into());
+                            (a.dirs.len() - 1) as u32
+                        })
+                    });
+                    // The walk leaves out folders, never a file by its name.
+                    if let Some(id) = id {
+                        a.names.push_str(name);
+                        // Past 4 GB of names (some 200 million files) the rest are left out.
+                        let Ok(end) = u32::try_from(a.names.len()) else { break };
+                        a.files.push((id, end));
+                    }
+                }
+            }
+        }
+        drop(db);
+        let a = Arc::new(a);
+        *kept = Some(a.clone());
+        a
     }
 
     /// Rows written so far (all writes go through this one connection): what was counted
@@ -1696,7 +1752,14 @@ impl Store {
         for path in waiting {
             tx.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, 'opened')", [format!("waiting:{path}")])?;
         }
-        self.commit_signs(|| tx.commit(), SignsChange::Drop(stale))
+        self.commit_signs(|| tx.commit(), SignsChange::Drop(stale))?;
+        // Rows went (a folder forgotten): the names of the disks that are away are read again.
+        // After the store is let go: `away_files` takes the two the other way round.
+        drop(db);
+        if !gone.is_empty() {
+            *self.away_kept.lock().unwrap() = None;
+        }
+        Ok(())
     }
 
     /// The size and date the store has for this file, and whether it was left in the cloud.
@@ -3621,6 +3684,8 @@ fn scan_for(
             }
         }
     }
+    // A disk back may get files before it goes again: its names are read afresh then.
+    *store.away_kept.lock().unwrap() = None;
     let tika = crate::extract::tika::extensions();
     let ebooks = crate::ebook::extensions();
     let tools: Vec<&str> = crate::extract::installed::extensions().into_iter().chain(tika.iter().copied()).chain(ebooks.iter().copied()).collect();
@@ -3780,6 +3845,7 @@ fn scan_for(
         .map(|(path, _)| path)
         .collect();
     *store.offline.lock().unwrap() = offline;
+    *store.away_kept.lock().unwrap() = None;
     store.apply(
         &gone,
         &found.changed,
@@ -6890,12 +6956,29 @@ mod tests {
         assert_eq!(store.away(&notes), hit.away);
         assert_eq!(store.away(&d.join("elsewhere.txt")), None);
         // By name too: the names index lost them with the disk.
-        let (names, total) = store.away_names("notes", None, 10);
+        let (all, none): (&[PathBuf], &[String]) = (std::slice::from_ref(&d), &[]);
+        let names_of = |q: &str, scope: Option<&Path>| store.away_names(q, scope, 10, (all, none));
+        let (names, total) = names_of("notes", None);
         assert_eq!((names.iter().map(|h| (&h.path, h.away.is_some())).collect::<Vec<_>>(), total), (vec![(&notes, true)], 1));
-        assert_eq!(store.away_names("*.txt", Some(&d.join("disk/photos")), 10).1, 1);
-        assert_eq!(store.away_names("*.txt", Some(&d.join("other")), 10).1, 0);
-        assert_eq!(store.away_names("plans", None, 10).1, 0);
-        // Only the rows holding the query's text are read (#1144): of a thousand photos, none.
+        assert_eq!(names_of("*.txt", Some(&d.join("disk/photos"))).1, 1);
+        assert_eq!(names_of("*.txt", Some(&d.join("other"))).1, 0);
+        assert_eq!(names_of("plans", None).1, 0);
+        // Only what the names index would hold, plugged in (#1183): below its roots, and not
+        // left out by name or by path.
+        let held = |roots: &[PathBuf], exclude: &[&str]| {
+            let exclude: Vec<String> = exclude.iter().map(|e| e.to_string()).collect();
+            store.away_names("notes", None, 10, (roots, &exclude)).1
+        };
+        assert_eq!(held(&[d.join("disk")], &[]), 1);
+        assert_eq!(held(&[d.join("disk/photos/notes.txt")], &[]), 0, "a file is no root");
+        assert_eq!(held(&[d.join("elsewhere")], &[]), 0);
+        assert_eq!(held(&[], &[]), 0);
+        assert_eq!(held(std::slice::from_ref(&d), &["photos"]), 0);
+        assert_eq!(held(std::slice::from_ref(&d), &["notes.txt"]), 1, "a file is not left out by name");
+        assert_eq!(held(std::slice::from_ref(&d), &[d.join("disk").to_str().unwrap()]), 0);
+        assert_eq!(held(std::slice::from_ref(&d), &["other"]), 1);
+        // The rows are read once while the same disks stay away, whatever is asked (#1175): of a
+        // thousand photos and the notes, 1001 rows for the first query, none after.
         {
             let db = store.db.lock().unwrap();
             for i in 0..1000 {
@@ -6903,18 +6986,23 @@ mod tests {
                 db.execute("INSERT INTO files(path, size, modified) VALUES (?1, 1, 0)", [photo]).unwrap();
             }
         }
+        // Rows come to a disk while it is away only here: what was kept goes, as after `apply`.
+        *store.away_kept.lock().unwrap() = None;
         let rows_read = |q: &str| {
             store.names_read.store(0, Ordering::Relaxed);
-            let total = store.away_names(q, None, 10).1;
+            let total = names_of(q, None).1;
             (total, store.names_read.load(Ordering::Relaxed))
         };
-        assert_eq!(rows_read("NOTES"), (1, 1));
-        assert_eq!(rows_read("*.TXT"), (1, 1));
-        assert_eq!(rows_read("img_99"), (11, 11));
+        assert_eq!(rows_read("NOTES"), (1, 1001));
+        assert_eq!(rows_read("*.TXT"), (1, 0));
+        assert_eq!(rows_read("img_99"), (11, 0));
         assert_eq!(rows_read("case: img_99"), (0, 0));
-        // A query with no text that must match reads them all, as before.
-        assert_eq!(rows_read("notes|plans"), (1, 1001));
+        assert_eq!(rows_read("notes|plans"), (1, 0));
+        assert_eq!(rows_read("!notes"), (1000, 0));
+        assert_eq!(rows_read("*"), (1001, 0));
+        assert_eq!(store.away_names("*", Some(&d.join("disk/photos")), 3, (all, none)).0.len(), 3);
         store.db.lock().unwrap().execute("DELETE FROM files WHERE instr(path, 'IMG_') > 0", []).unwrap();
+        *store.away_kept.lock().unwrap() = None;
         // Hidden: left out, as an app that cannot mark them gets them.
         assert_eq!(store.search_words_with("orbit", None, 10, false).0.total, 0);
         // Named by where the temporary folder's disk is mounted: `C:\` on Windows, else "disk".
@@ -6933,17 +7021,30 @@ mod tests {
         let unread: Option<bool> = store.db.lock().unwrap().query_row("SELECT has_text FROM files", [], |r| r.get(0)).unwrap();
         assert_eq!(unread, None);
 
+        // Its names kept, as by a Find just before it comes back.
+        assert_eq!(names_of("notes", None).1, 1);
         // Plugged in again: found again, unmarked, nothing read twice.
         std::fs::rename(d.join("away"), d.join("disk")).unwrap();
         assert_eq!(crate::find::place(&hit), Ok(notes.clone()), "opens once it is back");
         scan(&store, &cfg, &go).unwrap();
         assert_eq!(found(), 1);
         assert_eq!(store.search("orbit", None, 10).hits[0].away, None);
-        assert_eq!(store.away_names("notes", None, 10).1, 0);
+        assert_eq!(names_of("notes", None).1, 0);
         assert_eq!(
             store.root_sizes()[0].1.as_deref(),
             Some(d.join("disk").as_path())
         );
+        // A file copied to it while it is here is found by name once it is away again: what was
+        // kept of its names the last time it went is not used (#1175).
+        std::fs::write(d.join("disk/photos/plans.txt"), b"launch\n").unwrap();
+        scan(&store, &cfg, &go).unwrap();
+        on_disk(&store, &id);
+        std::fs::rename(d.join("disk"), d.join("away")).unwrap();
+        scan(&store, &cfg, &go).unwrap();
+        assert_eq!(names_of("plans", None).1, 1);
+        // Forgotten: nothing of it is found by name, though the disks away are the same.
+        store.clear().unwrap();
+        assert_eq!(names_of("plans", None).1, 0);
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -6993,7 +7094,7 @@ mod tests {
         scan(&store, &cfg, &go).unwrap();
         assert_eq!(store.texts(), 1, "kept");
         assert_eq!(store.search_words_with("orbit", None, 10, true).0.total, 0, "not found by words");
-        assert_eq!(store.away_names("notes", None, 10).1, 0, "not found by name");
+        assert_eq!(store.away_names("notes", None, 10, (std::slice::from_ref(&d), &[])).1, 0, "not found by name");
         assert_eq!((store.away(&notes), store.away_labels()), (None, vec![]), "not marked away");
         // Settings: its size, not "not plugged in", and that its files are left out.
         assert_eq!(store.root_sizes()[0].1.as_deref(), Some(d.join("disk").as_path()));

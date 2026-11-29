@@ -1191,35 +1191,6 @@ pub fn matcher(query: &str) -> Option<impl Fn(&Path) -> bool> {
     })
 }
 
-/// Text that every path `matcher(query)` takes holds, for a store to sieve its rows with in
-/// SQL before the matcher sees them: the longest literal run of a term that must match (no
-/// `!`, no `|`), and whether it is matched as it is (`case:`). Without `case:` it is the
-/// lowercase ASCII part only, as SQL's `lower` folds ASCII alone; `None` when there is none.
-/// A name whose Unicode lowering makes ASCII of other letters (the Kelvin sign to `k`) and
-/// still keeps its length in bytes (two `İ` and a Kelvin sign) may pass the matcher and not
-/// the sieve: such names are not worth a full read of the rows.
-pub fn literal(query: &str) -> Option<(String, bool)> {
-    let q = Query::parse(query);
-    q.terms
-        .iter()
-        .filter(|t| !t.neg && t.alts.len() == 1)
-        .filter_map(|t| match &t.alts[0] {
-            Pat::Sub(f, _) => Some(f.needle().to_vec()),
-            Pat::Glob(g, _) => Some(g.clone()),
-            Pat::Ext(es) if es.len() == 1 => Some([b".".as_slice(), &es[0]].concat()),
-            _ => None,
-        })
-        .flat_map(|bytes| {
-            String::from_utf8_lossy(&bytes)
-                .split(|c: char| matches!(c, '*' | '?' | '/') || (!q.case && !c.is_ascii()))
-                .map(str::to_string)
-                .collect::<Vec<_>>()
-        })
-        .max_by_key(String::len)
-        .filter(|r| !r.is_empty())
-        .map(|r| (r, q.case))
-}
-
 /// `*` any run, `?` any one item (a byte, or a character when given chars); anchored at both
 /// ends.
 pub fn glob<T: PartialEq + Copy + From<u8>>(p: &[T], s: &[T]) -> bool {
@@ -1255,6 +1226,9 @@ pub struct Service {
     listeners: Mutex<Vec<std::sync::mpsc::Sender<Vec<PathBuf>>>>,
     /// No longer wanted (an app back on the helper): it stops watching and saving.
     pub(crate) stopped: AtomicBool,
+    /// Its roots are Windows's drives as found at its start (no `name_roots`): a drive away then
+    /// is one of them when it comes, so `cover` names every drive.
+    every_drive: bool,
 }
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1296,6 +1270,7 @@ impl Service {
             state: AtomicU8::new(state as u8),
             listeners: Mutex::default(),
             stopped: AtomicBool::new(false),
+            every_drive: cfg!(windows) && cfg.roots.is_empty(),
         });
         let (s, exclude, watch, archives) = (
             svc.clone(),
@@ -1330,6 +1305,17 @@ impl Service {
 
     pub fn search(&self, query: &str, scope: Option<&Path>, max: usize) -> Results {
         self.index.read().unwrap().search(query, scope, max)
+    }
+
+    /// The folders this index walks and what it leaves out, for `walk_reaches`.
+    pub fn cover(&self) -> (Vec<PathBuf>, Vec<String>) {
+        let ix = self.index.read().unwrap();
+        let roots = if self.every_drive {
+            (b'A'..=b'Z').map(|d| PathBuf::from(format!("{}:\\", d as char))).collect()
+        } else {
+            ix.roots.clone()
+        };
+        (roots, ix.exclude.clone())
     }
 
     /// The paths the watcher sees change, a burst at a time.
@@ -1618,6 +1604,17 @@ fn excluded(exclude: &[String], path: &Path, name: &str) -> bool {
     }) || (name.starts_with(".mount_") && crate::machine::appimage_mount(path, true))
 }
 
+/// Whether a walk of `roots` leaving out `exclude` reaches the folder `path`: a root, or below
+/// one with no folder on the way left out (the root itself is walked whatever `exclude` says).
+pub(crate) fn walk_reaches(roots: &[PathBuf], exclude: &[String], path: &Path) -> bool {
+    roots.iter().any(|r| {
+        path.starts_with(r)
+            && path.ancestors().take_while(|a| a != r).all(|a| {
+                !excluded(exclude, a, &a.file_name().map(|n| n.to_string_lossy()).unwrap_or_default())
+            })
+    })
+}
+
 /// The folders under `roots`, shallowest first, at most `max`, leaving out `exclude` and links.
 fn folders_to_watch(roots: &[PathBuf], exclude: &[String], max: usize) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = vec![];
@@ -1675,6 +1672,7 @@ mod tests {
             state: AtomicU8::new(State::Building as u8),
             listeners: Mutex::default(),
             stopped: AtomicBool::new(false),
+            every_drive: false,
         });
         let s = svc.clone();
         let root = d.clone();
@@ -1811,30 +1809,6 @@ mod tests {
         assert!(!m("!tax") && !m("invoice") && !m("case: tax") && !m("folder:"));
         assert!(m("case: Tax") && m("file:"));
         assert!(matcher("  ").is_none());
-    }
-
-    /// The text a store sieves kept paths with: the longest literal run every match holds,
-    /// lowercase ASCII unless `case:`; nothing from a term that may not match.
-    #[test]
-    fn a_query_gives_the_text_every_match_holds() {
-        let l = |q: &str| literal(q);
-        assert_eq!(l("Tax 2024"), Some(("2024".into(), false)));
-        assert_eq!(l("*.pdf"), Some((".pdf".into(), false)));
-        assert_eq!(l("ext:PDF"), Some((".pdf".into(), false)));
-        assert_eq!(l("papers/tax"), Some(("papers".into(), false)));
-        assert_eq!(l("case: Tax"), Some(("Tax".into(), true)));
-        assert_eq!(l("Bärbel"), Some(("rbel".into(), false)));
-        assert_eq!(l("case: Bärbel"), Some(("Bärbel".into(), true)));
-        assert_eq!(l("!tax"), None);
-        assert_eq!(l("tax|invoice ext:pdf;doc folder:"), None);
-        assert_eq!(l("*"), None);
-        // What it gives is in every path the matcher takes.
-        let p = "/media/BACKUP1/Papers/Tax 2024.PDF";
-        for q in ["tax", "*.pdf", "ext:pdf", "papers/ tax", "case: Tax"] {
-            let (run, case) = l(q).unwrap();
-            assert!(matcher(q).is_some_and(|f| f(Path::new(p))), "{q}");
-            assert!(if case { p.contains(&run) } else { p.to_ascii_lowercase().contains(&run) }, "{q}");
-        }
     }
 
     #[test]

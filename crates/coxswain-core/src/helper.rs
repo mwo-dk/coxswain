@@ -813,10 +813,12 @@ fn answer(
                 rows,
                 away,
             } => {
+                let (roots, exclude) = index.cover();
                 let found = crate::find::run(
                     |q, max| index.search(q, scope.as_deref(), max),
                     store.ok_or(crate::find::Off::TextOff),
                     text_roots,
+                    (&roots, &exclude),
                     &query,
                     scope.as_deref(),
                     kind,
@@ -1104,6 +1106,7 @@ impl Client {
                     crate::find::Off::TextOff
                 }),
                 &[],
+                (&[], &[]),
                 query,
                 scope,
                 kind,
