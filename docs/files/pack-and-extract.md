@@ -236,7 +236,10 @@ files) loses nothing, so such a zip is changed as any other. Names that differ o
 `xt_connmark.h`) on macOS and Windows, whose disks ignore case: with **Ctrl+E** and with **F5**
 out of any archive, both come out, the later as `xt_connmark (2).h` (a program staying one), as a
 copy keeps both files, and **Ctrl+Z** takes back both. On Linux and the BSDs they come out under
-their own names.
+their own names. Thousands of case variants of one name (an archive made to slow the copy down)
+do not slow it down. **Ctrl+E** of a tar also keeps both of two names the disk takes for one by
+its own rule that is not plain case (dotless `ı` and `i`, where a disk takes them for one), and a file named as a folder
+that came before it in the tar (`x` after `x/y.txt`) comes out as `x (2)`, on every system.
 
 #### Can I stop packing or extracting?
 

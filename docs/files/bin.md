@@ -209,6 +209,7 @@ program made one, the *Bin* row, **F9** → *The bin* and `~/@bin` open that fol
 says once *A real folder named @bin in your home (…) hides the bin*. Rename or move that folder
 and the bin is back. Coxswain itself never makes it: nothing is copied, moved or made into the
 bin, also when your home is reached through a link to it (`/home` a link to `/usr/home`, say).
+
 #### What if the desktop's own trash works on the bin at the same time?
 
 Two Coxswains (the terminal app and the desktop app) take turns: while one restores, deletes

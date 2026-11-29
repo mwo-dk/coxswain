@@ -1151,11 +1151,24 @@ fn short(to: &Path) -> String {
     name[..end].to_string()
 }
 
-/// The whole copy `tmp` under its name `to`; never onto one that came meanwhile: rename would
-/// replace it.
-// ponytail: a `to` made between the look and the rename is still replaced; renameat2's
-// RENAME_NOREPLACE (Linux) would close that.
+/// The whole copy `tmp` under its name `to`; never onto one that came meanwhile: a file by a hard
+/// link, which fails when anything is at `to`, then its passing name taken away; a folder by a
+/// rename, which can replace only an empty folder.
+// shortcut: where no hard link is made (FAT, Android's storage, some network disks, and on
+// Windows) a file is looked at, then renamed, and a `to` made in that instant is replaced.
 pub(crate) fn put(tmp: &Path, to: &Path) -> io::Result<()> {
+    // Unix only: Windows refuses to remove a read-only passing name once linked, which would stay.
+    #[cfg(unix)]
+    if !fs::symlink_metadata(tmp)?.is_dir() {
+        match fs::hard_link(tmp, to) {
+            Ok(()) => {
+                let _ = fs::remove_file(tmp);
+                return Ok(());
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Err(exists(to)),
+            Err(_) => {}
+        }
+    }
     if fs::symlink_metadata(to).is_ok() {
         return Err(exists(to));
     }
@@ -1209,18 +1222,60 @@ pub(crate) fn exists(to: &Path) -> io::Error {
 pub(crate) struct Moved {
     pub(crate) done: Vec<(PathBuf, PathBuf)>,
     pub(crate) made: Vec<PathBuf>,
+    /// Folders of the original its owner may not write (`0555`), opened to take their files
+    /// out: path, device, inode, mode, closed again by `close` where the move left them.
+    opened: Vec<(PathBuf, u64, u64, u32)>,
+    /// A file with more than one name, by device and inode: where its first name went, the
+    /// original held open so no other file gets its inode meanwhile, and how many of its names
+    /// are to come.
+    #[cfg(unix)]
+    linked: std::collections::HashMap<(u64, u64), (PathBuf, fs::File, u64)>,
 }
+
+/// At most this many files with other names are held open by one move; past them a name is
+/// copied as a file of its own. A name outside what is moved keeps its place to the end.
+#[cfg(unix)]
+const LINKED: usize = 1024;
 
 /// Move `src` to `to` on another disk, file by file: each copied, checked (written to the disk,
 /// as long as the original) and only then its original deleted, so every file is in one
 /// place at any time. A folder is made under its own name and its original removed once empty.
+/// What a rename keeps is kept where the disk and the user's rights allow (#1138): dates (a
+/// folder's too), owner and group, extended attributes (ACLs and labels among them), and two
+/// names of one file stay one file.
 fn move_across(src: &Path, to: &Path, log: &mut Moved) -> io::Result<()> {
     crate::stop::check()?;
     let meta = fs::symlink_metadata(src)?;
     if !meta.is_dir() {
+        #[cfg(unix)]
+        if linked(src, to, &meta, log)? {
+            log.done.push((src.to_path_buf(), to.to_path_buf()));
+            return Ok(());
+        }
+        // Its other names to come: the original held open, so its inode is no other file's.
+        #[cfg(unix)]
+        let held = {
+            use std::os::unix::fs::MetadataExt;
+            (meta.is_file() && meta.nlink() > 1 && log.linked.len() < LINKED).then(|| fs::File::open(src).ok()).flatten()
+        };
         move_file(src, to, &meta)?;
+        #[cfg(unix)]
+        if let Some(f) = held {
+            use std::os::unix::fs::MetadataExt;
+            log.linked.insert((meta.dev(), meta.ino()), (to.to_path_buf(), f, meta.nlink() - 1));
+        }
         log.done.push((src.to_path_buf(), to.to_path_buf()));
         return Ok(());
+    }
+    // A folder its owner may not write keeps its files in: opened for the move, its own mode
+    // given back where the move leaves it (`close`).
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let mode = meta.permissions().mode();
+        if mode & 0o700 != 0o700 && fs::set_permissions(src, fs::Permissions::from_mode(mode | 0o700)).is_ok() {
+            log.opened.push((src.to_path_buf(), meta.dev(), meta.ino(), mode));
+        }
     }
     fs::create_dir(to)?;
     log.made.push(to.to_path_buf());
@@ -1229,7 +1284,11 @@ fn move_across(src: &Path, to: &Path, log: &mut Moved) -> io::Result<()> {
     for de in inside {
         move_across(&de.path(), &to.join(de.file_name()), log)?;
     }
-    // Its own permissions once the files are in: a read-only folder would have kept them out.
+    keep(&meta, src, to);
+    // Its own permissions and date once the files are in: a read-only folder would have kept
+    // them out, and each file made in it changed its date.
+    #[cfg(unix)]
+    let _ = meta.modified().and_then(|t| fs::File::open(to)?.set_modified(t));
     let _ = fs::set_permissions(to, meta.permissions());
     fs::remove_dir(src)?;
     // Gone over whole: one item, the folder, instead of what is in it.
@@ -1239,19 +1298,105 @@ fn move_across(src: &Path, to: &Path, log: &mut Moved) -> io::Result<()> {
     Ok(())
 }
 
+/// A second name of a file this move took already: made a link to its copy (unchanged since,
+/// as long and as old), then the name removed. False when it is no such name, or the copy
+/// cannot be linked: then it is copied as a file of its own.
+#[cfg(unix)]
+fn linked(src: &Path, to: &Path, meta: &fs::Metadata, log: &mut Moved) -> io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let key = (meta.dev(), meta.ino());
+    let Some((first, _, _)) = log.linked.get(&key) else { return Ok(false) };
+    let same = fs::symlink_metadata(first).is_ok_and(|c| c.is_file() && c.len() == meta.len() && c.modified().ok() == meta.modified().ok());
+    if !meta.is_file() || !same || fs::hard_link(first, to).is_err() {
+        return Ok(false);
+    }
+    if let Err(e) = remove_entry(src) {
+        let _ = fs::remove_file(to);
+        return Err(e);
+    }
+    if let Some(e) = log.linked.get_mut(&key) {
+        e.2 -= 1;
+        if e.2 == 0 {
+            log.linked.remove(&key);
+        }
+    }
+    Ok(true)
+}
+
+/// What a rename would have kept of `src` (`meta`, read before it moved), given to its copy
+/// `to`: its extended attributes, then its owner and group (only root may give a file away;
+/// a user keeps a group they are in), each where the disk and the user's rights allow.
+fn keep(meta: &fs::Metadata, src: &Path, to: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        // The owner first, and only when it differs: a change of owner takes the copy's
+        // set-user and set-group bits (and a file's capabilities) away, given back below.
+        let Ok(copy) = fs::symlink_metadata(to) else { return };
+        let bits = copy.permissions().mode() & 0o7777;
+        let chowned = (copy.uid() != meta.uid() || copy.gid() != meta.gid())
+            && (std::os::unix::fs::lchown(to, Some(meta.uid()), Some(meta.gid())).is_ok()
+                || std::os::unix::fs::lchown(to, None, Some(meta.gid())).is_ok());
+        // A read-only file takes no `user.*` attribute (Linux): writable while they are set.
+        let opened = copy.is_file() && bits & 0o200 == 0 && fs::set_permissions(to, fs::Permissions::from_mode(bits | 0o200)).is_ok();
+        if let Ok(names) = xattr::list(src) {
+            for n in names {
+                if let Ok(Some(v)) = xattr::get(src, &n) {
+                    let _ = xattr::set(to, &n, &v);
+                }
+            }
+        }
+        // The copy's own bits again (a folder gets its own after its files are in).
+        if (opened || chowned) && copy.is_file() {
+            let _ = fs::set_permissions(to, fs::Permissions::from_mode(bits));
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (meta, src, to);
+}
+
+/// A move that ends by a panic still gives the folders it opened their own mode.
+impl Drop for Moved {
+    fn drop(&mut self) {
+        close(self);
+    }
+}
+
+/// The folders `log` opened, given their own mode again where the move left them (it failed,
+/// or was stopped): still the same folder, never one made under its name since.
+pub(crate) fn close(log: &mut Moved) {
+    #[cfg(unix)]
+    for (p, dev, ino, mode) in log.opened.drain(..).rev() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        if fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir() && m.dev() == dev && m.ino() == ino) {
+            let _ = fs::set_permissions(&p, fs::Permissions::from_mode(mode));
+        }
+    }
+    #[cfg(not(unix))]
+    log.opened.clear();
+}
+
 /// What `move_across` moved before it failed, back where it came from, the last first, and not
 /// stopped by Stop. False when some of it could not go back: that stays in `log.done`.
 fn put_back(log: &mut Moved) -> bool {
     let mut left = Vec::new();
+    // Two names that went over as one file come back as one (`linked`, kept across the steps).
+    #[cfg(unix)]
+    let mut links = std::collections::HashMap::new();
     crate::stop::during(&Default::default(), || {
         while let Some((from, to)) = log.done.pop() {
             let mut again = Moved::default();
+            #[cfg(unix)]
+            std::mem::swap(&mut again.linked, &mut links);
             if move_across(&to, &from, &mut again).is_err() {
                 for m in again.made.iter().rev() {
                     let _ = fs::remove_dir(m);
                 }
                 left.push((from, to));
             }
+            close(&mut again);
+            #[cfg(unix)]
+            std::mem::swap(&mut again.linked, &mut links);
         }
     });
     left.reverse();
@@ -1268,6 +1413,7 @@ fn move_file(src: &Path, to: &Path, before: &fs::Metadata) -> io::Result<()> {
     } else {
         copy_entry(src, to)?;
     }
+    keep(before, src, to);
     let checked = (|| {
         let (now, copy) = (fs::symlink_metadata(src)?, fs::symlink_metadata(to)?);
         // Changed while it was copied, or the copy is short: the original stays.
@@ -1399,6 +1545,9 @@ pub(crate) fn rename_locked_logged(
 thread_local! {
     /// A test's move goes as across disks.
     pub(crate) static ACROSS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// A test's item off the home bin's disk, whatever its device.
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    pub(crate) static OFF_HOME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// A move on disk: a rename, or across disks file by file; `log`: what a move across disks that
@@ -1439,6 +1588,7 @@ fn rename_logged(src: &Path, dst: &Path, log: &mut Moved) -> io::Result<PathBuf>
                 // Failed, not stopped (a full disk, a pipe, a file that changed): what went over
                 // comes back, so `src` is whole again. Stopped, it stays there, for undo.
                 let back = if crate::stop::is(&e) { true } else { put_back(log) };
+                close(log);
                 // The folders made that nothing went into (now) go again, the innermost first.
                 for m in log.made.iter().rev() {
                     let _ = fs::remove_dir(m);
@@ -1475,6 +1625,7 @@ pub(crate) fn bin_move(src: &Path, to: &Path, left: &mut bool) -> io::Result<()>
     let mut log = Moved::default();
     let Err(e) = move_across(src, to, &mut log) else { return Ok(()) };
     let back = put_back(&mut log);
+    close(&mut log);
     for m in log.made.iter().rev() {
         let _ = fs::remove_dir(m);
     }
@@ -1661,7 +1812,11 @@ fn put_bin(path: &Path) -> Option<PathBuf> {
     let dev = fs::symlink_metadata(&path).ok()?.dev();
     // On the home bin's disk (its nearest folder that exists).
     let home = crate::xdg_trash::dir()?;
-    if home.ancestors().find_map(|a| fs::metadata(a).ok()).is_some_and(|m| m.dev() == dev) {
+    #[cfg(test)]
+    let dev_home = !OFF_HOME.get();
+    #[cfg(not(test))]
+    let dev_home = true;
+    if dev_home && home.ancestors().find_map(|a| fs::metadata(a).ok()).is_some_and(|m| m.dev() == dev) {
         return Some(home);
     }
     let top = disk_top(&path, dev, &crate::machine::mount_points(), |p| fs::metadata(p).ok().map(|m| m.dev()))?;
@@ -2094,7 +2249,7 @@ pub fn delete_plan(paths: &[PathBuf], forever: bool, inside_archive: bool) -> De
     let own = cfg!(any(target_os = "android", target_os = "illumos", target_os = "solaris"));
     let takes = forever
         || inside_archive
-        || if own { trash_takes(paths) } else { paths.iter().any(|p| bin_takes(p, false)) };
+        || crate::machine::mounts_once(|| if own { trash_takes(paths) } else { paths.iter().any(|p| bin_takes(p, false)) });
     plan_delete(forever, inside_archive, takes, crate::termux::active())
 }
 
@@ -2119,6 +2274,30 @@ pub fn free_name(dir: &Path, name: &str) -> PathBuf {
         .map(|n| dir.join(n))
         .find(|p| fs::symlink_metadata(p).is_err())
         .expect("some name is free")
+}
+
+/// A free `stem (n).ext` for `name` in `dir`, `n` from `*next` on (2 at first), `*next` then
+/// past the one taken: a pass that frees one name many times (an archive's case variants of one
+/// name) does not try (2), (3) … again each time.
+pub(crate) fn free_name_from(dir: &Path, name: &str, next: &mut usize) -> PathBuf {
+    let (k, p) = name_candidates(name)
+        .enumerate()
+        .skip((*next).max(2) - 1)
+        .map(|(k, n)| (k, dir.join(n)))
+        .find(|(_, p)| {
+            #[cfg(test)]
+            PROBED.with(|n| n.set(n.get() + 1));
+            fs::symlink_metadata(p).is_err()
+        })
+        .expect("some name is free");
+    *next = k + 2;
+    p
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The names `free_name_from` tried on this thread.
+    pub(crate) static PROBED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// `name`, then `stem (2).ext`, `stem (3).ext`, ...
@@ -3075,6 +3254,74 @@ mod tests {
         assert_eq!(super::disk_top(Path::new("/mnt/big"), 3, &more, dev_of), None);
     }
 
+    /// A move across disks keeps what a rename keeps (#1138): a folder's date and mode, two
+    /// names of one file as one file, extended
+    /// attributes (a read-only file's too); a folder its owner may not write (`0555`) is moved
+    /// too, and when the move fails it comes back with its own mode.
+    #[cfg(unix)]
+    #[test]
+    fn a_move_across_disks_keeps_what_a_rename_keeps() {
+        use super::{bin_move, Scratch, ACROSS, COPIES, FULL};
+        use std::io;
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        use std::time::UNIX_EPOCH;
+        let d = Scratch::named("across-keeps");
+        let (src, to) = (d.join("src"), d.join("to"));
+        let mode = |p: &Path, m: u32| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
+        std::fs::create_dir_all(src.join("ro")).unwrap();
+        std::fs::write(src.join("ro/f.txt"), "f").unwrap();
+        std::fs::write(src.join("a.txt"), "a").unwrap();
+        std::fs::write(src.join("z.txt"), "z").unwrap();
+        // A disk without user attributes (tmpfs before Linux 6.6) cannot show these.
+        let attr = xattr::set(src.join("a.txt"), "user.coxswain", b"kept").is_ok() && xattr::set(src.join("z.txt"), "user.coxswain", b"ro").is_ok();
+        mode(&src.join("z.txt"), 0o444);
+        mode(&src.join("ro"), 0o555);
+        // Folders given their mode back when the test ends anyhow, so the scratch goes.
+        struct Open(PathBuf);
+        impl Drop for Open {
+            fn drop(&mut self) {
+                for p in ["src/ro", "to/ro"] {
+                    let _ = std::fs::set_permissions(self.0.join(p), std::fs::Permissions::from_mode(0o755));
+                }
+            }
+        }
+        let _open = Open(d.to_path_buf());
+        ACROSS.set(true);
+        // The third copy fails (a full disk): all of it comes back, the folder `0555` again.
+        COPIES.set(0);
+        FULL.set(1 << 3);
+        let mut left = false;
+        let failed = bin_move(&src, &to, &mut left);
+        FULL.set(0);
+        assert_eq!(failed.unwrap_err().kind(), io::ErrorKind::StorageFull);
+        assert!(!left && !to.exists());
+        let s = |p: &str| std::fs::metadata(src.join(p)).unwrap();
+        assert_eq!(std::fs::read_to_string(src.join("ro/f.txt")).unwrap(), "f");
+        assert_eq!(s("ro").mode() & 0o777, 0o555);
+        // Then whole, with a second name of a file, dated now (what came back changed its
+        // folders' dates).
+        let old = UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        mode(&src.join("ro"), 0o755);
+        std::fs::hard_link(src.join("a.txt"), src.join("ro/a-again.txt")).unwrap();
+        mode(&src.join("ro"), 0o555);
+        for p in [src.join("ro"), src.clone()] {
+            std::fs::File::open(&p).unwrap().set_modified(old).unwrap();
+        }
+        bin_move(&src, &to, &mut left).unwrap();
+        ACROSS.set(false);
+        assert!(!src.exists());
+        let m = |p: &str| std::fs::metadata(to.join(p)).unwrap();
+        assert_eq!(m("ro").mode() & 0o777, 0o555);
+        assert_eq!(m("z.txt").mode() & 0o777, 0o444);
+        assert_eq!(m("ro").modified().unwrap(), old);
+        assert_eq!(m("").modified().unwrap(), old);
+        assert_eq!((m("a.txt").ino(), m("a.txt").nlink()), (m("ro/a-again.txt").ino(), 2));
+        if attr {
+            assert_eq!(xattr::get(to.join("a.txt"), "user.coxswain").unwrap().as_deref(), Some(&b"kept"[..]));
+            assert_eq!(xattr::get(to.join("z.txt"), "user.coxswain").unwrap().as_deref(), Some(&b"ro"[..]));
+        }
+    }
+
     /// A pane's folder that is a link to another disk: the item is put in that disk's bin, by a
     /// rename, its `Path=` written from that disk's top, and undo puts it back there (2.37.1
     /// did; 2.38's first put copied it into the home bin). An item that is itself a link goes
@@ -3162,6 +3409,38 @@ mod tests {
             eprintln!("no ACLs here (setfacl or the disk): only the plain folder was checked");
         }
         super::PERSONAL_GID.set(None);
+    }
+
+    /// A put of many items off the home bin's disk reads the mount table once for the whole
+    /// operation, not three times for each item (#1161): counted, with a test's mount table.
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    #[test]
+    fn a_put_of_many_reads_the_mount_table_once() {
+        use crate::machine::{READS, TABLE};
+        let d = super::Scratch::named("put-mounts");
+        let top = std::fs::canonicalize(&*d).unwrap();
+        std::fs::set_permissions(&top, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        // SAFETY: getuid cannot fail.
+        let uid = unsafe { libc::getuid() };
+        let items: Vec<PathBuf> = (0..8)
+            .map(|i| {
+                let p = top.join(format!("f{i}"));
+                std::fs::write(&p, "x").unwrap();
+                p
+            })
+            .collect();
+        TABLE.set(Some(vec![top.clone()]));
+        super::OFF_HOME.set(true);
+        READS.set(0);
+        let ran = crate::undo::run(crate::undo::Op::Trash, &items, Path::new(""), None, &Default::default(), |_| {});
+        let one = READS.get();
+        TABLE.set(None);
+        super::OFF_HOME.set(false);
+        assert!(ran.failed.is_empty(), "{:?}", ran.failed);
+        assert!(items.iter().all(|p| !p.exists()));
+        // Into the disk's own bin, which the test's mount table made the top of a disk.
+        assert!(top.join(format!(".Trash-{uid}/files/f7")).exists());
+        assert_eq!(one, 1);
     }
 
     /// A disk's bin made under umask 002 (its folders `775`, as 2.37 made them): of the user's
@@ -3762,6 +4041,19 @@ mod tests {
         assert_eq!(free_name(&d, "a.txt"), d.join("a (2).txt"));
         assert_eq!(free_name(&d, "b.txt"), d.join("b.txt"));
         assert_eq!(free_name(&d, "moved"), d.join("moved (2)"));
+        // Numbers below `next` are not tried again; each is still looked at before it is taken.
+        fs::write(d.join("a (2).txt"), "").unwrap();
+        fs::write(d.join("a (3).txt"), "").unwrap();
+        let mut next = 2;
+        PROBED.with(|n| n.set(0));
+        assert_eq!(free_name_from(&d, "a.txt", &mut next), d.join("a (4).txt"));
+        assert_eq!((next, PROBED.with(|n| n.get())), (5, 3));
+        fs::write(d.join("a (4).txt"), "").unwrap();
+        assert_eq!(free_name_from(&d, "a.txt", &mut next), d.join("a (5).txt"));
+        assert_eq!((next, PROBED.with(|n| n.get())), (6, 4), "one try");
+        for n in 2..=4 {
+            fs::remove_file(d.join(format!("a ({n}).txt"))).unwrap();
+        }
         let scratch = Scratch::new().unwrap();
         #[cfg(unix)]
         assert_eq!(

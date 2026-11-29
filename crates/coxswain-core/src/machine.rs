@@ -521,12 +521,64 @@ pub(crate) fn mountinfo(text: &str) -> impl Iterator<Item = Mount> + '_ {
     })
 }
 
+thread_local! {
+    /// The mount points of the operation under way (`mounts_once`): `Some(None)` until read.
+    static ONCE: std::cell::RefCell<Option<Option<Vec<PathBuf>>>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(all(test, unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+thread_local! {
+    /// A test's mount table, in place of the machine's, and how often it was read.
+    pub(crate) static TABLE: std::cell::RefCell<Option<Vec<PathBuf>>> = const { std::cell::RefCell::new(None) };
+    pub(crate) static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// `f`, with the mount table read at most once in it however many items it puts in the bin
+/// (each put of one looked at it three times, #1161). A mount made or gone meanwhile is seen by
+/// the next operation; the put's own checks of each device still say no to a stale one.
+pub(crate) fn mounts_once<R>(f: impl FnOnce() -> R) -> R {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            ONCE.set(None);
+        }
+    }
+    if ONCE.with_borrow(Option::is_some) {
+        return f();
+    }
+    ONCE.set(Some(None));
+    let _reset = Reset;
+    f()
+}
+
 /// Every mount point, the kernel's own file systems too, as the freedesktop.org bins are
-/// looked for (the trash crate's `trash_folders`): Linux's mountinfo, the BSDs' getfsstat(2)
-/// into a buffer of our own (getmntinfo's is shared with the trash crate's listing), without
-/// asking any file system (a dead network share would hang). None elsewhere.
+/// looked for (the trash crate's `trash_folders`), read once in `mounts_once`.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 pub(crate) fn mount_points() -> Vec<PathBuf> {
+    if let Some(Some(m)) = ONCE.with_borrow(Clone::clone) {
+        return m;
+    }
+    let m = read_mount_points();
+    ONCE.with_borrow_mut(|o| {
+        if let Some(slot @ None) = o {
+            *slot = Some(m.clone());
+        }
+    });
+    m
+}
+
+/// The mount table as it is: Linux's mountinfo, the BSDs' getfsstat(2) into a buffer of our own
+/// (getmntinfo's is shared with the trash crate's listing), without asking any file system (a
+/// dead network share would hang). None elsewhere.
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+fn read_mount_points() -> Vec<PathBuf> {
+    #[cfg(test)]
+    {
+        READS.set(READS.get() + 1);
+        if let Some(t) = TABLE.with_borrow(Clone::clone) {
+            return t;
+        }
+    }
     #[cfg(target_os = "linux")]
     return mountinfo(&std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default())
         .map(|m| m.point)
@@ -651,18 +703,58 @@ fn diskutil(what: &Path) -> Option<(String, PathBuf)> {
     Some((value("VolumeUUID")?, PathBuf::from(value("MountPoint")?)))
 }
 
+/// Whether `a` and `b` are the same folder or file, reached two ways. A firmlink is not a
+/// link: a link of `/etc/synthetic.conf` (`/data` to a disk) does not count.
+#[cfg(target_os = "macos")]
+fn same(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (std::fs::symlink_metadata(a), std::fs::symlink_metadata(b)) {
+        (Ok(a), Ok(b)) => (a.dev(), a.ino()) == (b.dev(), b.ino()),
+        _ => false,
+    }
+}
+
+/// Where the file system `path` is on is mounted, by statfs(2): `diskutil info` takes a mount
+/// point or a disk, not any folder.
+#[cfg(target_os = "macos")]
+fn mount_of(path: &Path) -> Option<PathBuf> {
+    use std::ffi::{CStr, CString};
+    let c = CString::new(path.as_os_str().as_encoded_bytes()).ok()?;
+    // SAFETY: `c` is a NUL-terminated path; statfs fills the zeroed struct it is given, and the
+    // kernel ends the name with a NUL inside its array.
+    unsafe {
+        let mut st: libc::statfs = std::mem::zeroed();
+        if libc::statfs(c.as_ptr(), &mut st) != 0 {
+            return None;
+        }
+        Some(PathBuf::from(CStr::from_ptr(st.f_mntonname.as_ptr()).to_string_lossy().into_owned()))
+    }
+}
+
 #[cfg(target_os = "macos")]
 fn volume_of(path: &Path) -> Option<(String, PathBuf)> {
-    let (id, point) = diskutil(path)?;
-    Some((id, Path::new("/").join(path.strip_prefix(&point).ok()?)))
+    let (id, point) = diskutil(&mount_of(path)?)?;
+    let inside = match path.strip_prefix(&point) {
+        Ok(rest) => Path::new("/").join(rest),
+        // The Data volume, mounted at /System/Volumes/Data, is reached through firmlinks
+        // (`/Users`, `/Applications`): the path is the same as its place on that volume.
+        Err(_) => {
+            let rest = path.strip_prefix("/").ok()?;
+            same(&point.join(rest), path).then(|| path.to_path_buf())?
+        }
+    };
+    Some((id, inside))
 }
 
 #[cfg(target_os = "macos")]
 fn locate_on(id: &str, inside: &Path) -> Option<PathBuf> {
     let (_, point) = diskutil(Path::new(id))?;
-    (!point.as_os_str().is_empty())
+    let at = (!point.as_os_str().is_empty())
         .then(|| under(&point, Path::new("/"), inside))
-        .flatten()
+        .flatten()?;
+    // Through its firmlink when there is one: the path the folder was read by.
+    let firmlinked = Path::new("/").join(inside);
+    Some(if point != Path::new("/") && same(&firmlinked, &at) { firmlinked } else { at })
 }
 
 /// The serial of the volume at a drive root such as `D:\`.
@@ -850,6 +942,14 @@ mod tests {
                     "{id} {inside:?}"
                 );
             }
+        }
+        // A folder in the home folder, on the Data volume through a firmlink, has its disk
+        // (#1148): a deleted one is then told from one on a disk that is not plugged in.
+        #[cfg(target_os = "macos")]
+        {
+            let here = std::env::current_dir().unwrap();
+            let point = mount_of(&here);
+            assert!(volume(&here).is_some(), "{here:?} on {point:?}: {:?}", point.as_deref().and_then(diskutil));
         }
         assert_eq!(locate("no-such-disk", Path::new("/")), None);
         assert_eq!(

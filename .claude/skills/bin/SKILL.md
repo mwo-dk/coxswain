@@ -114,12 +114,18 @@ Not modelled, so not proven:
   place (`fd::move_to`) act on a name in the folder `fd::place` holds open (`linkat`,
   `renameat`, `unlinkat`, `openat`, `fstatat`): the same steps in the same order.
 - A put from another disk into the home bin (`fs::bin_move` after the rename fails with
-  `EXDEV`: `move_across`, each file copied, checked, then its original removed; failed or
+  `EXDEV`: `move_across`, each file copied, checked, then its original removed (a second name
+  of a file already over is a hard link to its copy before its name is removed, and a source
+  folder its owner may not write is opened for the move and given its mode back by `close`); failed or
   stopped, `put_back` brings back what went). The model's `put_move` is one step. The item is
   listed from its first file on, so an Empty then would delete what went over; Coxswain's own
   put (`fs::trash_named`) waits for the lock of the home bin and its own disk's bin
   (`fd::wait` on the home bin and the bin `fs::put_bin` chose; Stop ends the wait), so no
   Coxswain Empty runs during it.
+  Each file's copy goes in under its name by `fs::put`'s hard link (never over a file made
+  meanwhile; look, then rename where no hard link is made), and a restore's copy into a held
+  folder (`Place::copy`, `copy_at`) reads a file item from a handle checked to be the inode
+  looked at.
   Another program's Empty or restore of the half-moved item is not covered, nor another
   program's copying put. When `put_back` cannot bring everything back, the info file stays
   (`bin_move` sets `left`, and `put_in` then keeps it), so what is left is listed; the model's

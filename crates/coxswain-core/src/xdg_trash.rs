@@ -86,7 +86,7 @@ fn put_at(trash: &Path, top: Option<&Path>, path: &Path, same: fn(&Path, &Path) 
     // A folder that holds the bin: moved across, it would walk into its own copy.
     let real = fs::canonicalize(trash).unwrap_or(std::path::absolute(trash)?);
     if std::path::absolute(trash)?.starts_with(&path) || real.starts_with(&path) {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, crate::t!("err.move_into_itself")));
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, crate::t!("bin.holds_bin", "folder" => path.display())));
     }
     if !same(trash, &path) {
         return Err(io::Error::new(
@@ -238,6 +238,9 @@ mod tests {
         fs::create_dir_all(d.join("dir/sub")).unwrap();
         assert_eq!(put_in(&trash, &d.join("dir"), same_fs).unwrap(), "dir");
         assert!(trash.join("files/dir/sub").is_dir());
+        // The folder that holds the bin (F8 on `~/.local/share`) stays, and is told why.
+        let e = put_in(&trash, &d, same_fs).unwrap_err();
+        assert_eq!(e.to_string(), crate::t!("bin.holds_bin", "folder" => d.display()));
     }
 
     #[test]

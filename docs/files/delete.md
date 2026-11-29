@@ -94,7 +94,10 @@ where the bin's panel finds it. A disk whose top folder you cannot write (a seco
 by the system, another ZFS dataset), or a folder that is a disk of its own without being
 mounted there (a nested btrfs subvolume such as `~/images`), has no bin of its own, and **F8**
 moves it to the bin in your home folder instead, file by file as **F6** moves between disks:
-each file is copied, checked and only then removed, and a link goes as a link, never followed. The bin
+each file is copied, checked and only then removed, and a link goes as a link, never followed;
+dates, permissions, owner, extended attributes and hard links are kept as a rename keeps them,
+as far as the disk and your rights allow
+([Move and rename](move-and-rename.md#how-does-a-move-across-disks-work)). The bin
 lists it from the start. **Esc** or **Stop**, or a file that cannot be moved, brings back what
 went over, so it is either in the bin whole or where it was. A pipe, a socket or a device, and
 a folder that holds one, cannot be moved there. **F8** on one asks *No bin on this disk:
@@ -125,6 +128,14 @@ above. Coxswain makes a disk's bin readable by you alone, and closes one that ot
 read or your group write, as it holds the places your files came from.
 The bin's panel lists, restores from and empties a disk's bin only under the same checks
 ([Bin](bin.md#why-is-a-disks-bin-left-out)).
+
+#### Why does F8 say a folder holds the bin itself?
+
+The bin in your home folder is `~/.local/share/Trash` (or under `$XDG_DATA_HOME`). **F8** on
+`~/.local/share`, `~/.local` or a folder above it would move the bin into itself, so the file
+list stays as it is and the dialog of what could not be done says *… holds the bin itself, so
+it cannot be moved to the bin*. Delete what is inside it instead, or **Shift+F8** to delete it
+for good (the bin's items with it).
 
 #### Where do deleted files go on Linux?
 
