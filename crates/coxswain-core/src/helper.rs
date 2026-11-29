@@ -2279,7 +2279,23 @@ mod tests {
         stranger.set_nonblocking(true).unwrap();
         let port = stranger.local_addr().unwrap().port();
         std::fs::write(d.join("cache/index.addr"), format!("{port}\nfeed\nbeef\n")).unwrap();
-        let (started, spawn) = counting(helper(&d, Duration::from_secs(5)));
+        let (start, addr, stale) = (
+            helper(&d, Duration::from_secs(5)),
+            d.join("cache/index.addr"),
+            format!("{port}\n"),
+        );
+        // The helper takes the lock a moment before its address replaces the stale one: an app
+        // dialling in that moment reaches the stranger, waits out its hello and finds the helper
+        // gone (#1177). The app's next dial comes once the helper's address is in place.
+        let (started, spawn) = counting(move || {
+            start();
+            let wait = Instant::now();
+            while std::fs::read_to_string(&addr).map_or(true, |a| a.starts_with(&stale))
+                && wait.elapsed() < crate::test_limit(Duration::from_secs(10))
+            {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        });
         let c = Client::with(Some(d.join("cache")), &config(&d), spawn);
         ready(&c);
         assert!(c.shared(), "served by the helper it started");
