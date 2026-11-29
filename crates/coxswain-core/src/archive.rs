@@ -1257,7 +1257,9 @@ impl<'a> Stored<'a> {
             return Ok((Box::new(BufReader::new(crate::stop::Reader(f))), at));
         }
         Ok(match crate::tar_index::from(self.archive, self.pack, at)? {
-            Some((r, skip)) => (Box::new(crate::stop::Reader(r)), at - skip),
+            // An xz's blocks are read without Stop; a gzip's, bzip2's or zstd's with it.
+            Some((r, skip)) if self.pack == Pack::Xz => (Box::new(crate::stop::Reader(r)), at - skip),
+            Some((r, skip)) => (r, at - skip),
             None => (unpacked(self.archive, self.pack, None)?, 0),
         })
     }
@@ -1333,7 +1335,7 @@ fn sparse_room(f: &File, dir: &Path, name: &str, s: &Sparse) -> io::Result<bool>
     };
     match free {
         Some(free) if need > free => short(crate::settings::human(free)),
-        None if need > s.stored() => short("?".into()),
+        None if need > s.stored().max(1 << 20) => short("?".into()),
         _ => Ok(holes),
     }
 }
