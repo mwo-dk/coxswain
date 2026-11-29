@@ -7726,7 +7726,7 @@ mod tests {
         let found = || store.similar("zebra quartz", None, 10).into_iter().map(|h| h.path).collect::<Vec<_>>();
         assert_eq!(found(), [d.join("home/old/exact.txt")], "the window under the best");
         let old = key(&d.join("home/old")).unwrap();
-        *store.offline.lock().unwrap() = vec![Offline { at: old.clone(), disk: None, gone: true }];
+        *store.offline.lock().unwrap() = vec![Offline { at: old.clone(), disk: None, gone: true, mount: None }];
         assert_eq!(found(), [d.join("home/road.txt")]);
         // The sieve gives none of its places to the hidden file.
         let exact: i64 = store.db.lock().unwrap().query_row("SELECT id FROM files WHERE path = ?1", [key(&d.join("home/old/exact.txt")).unwrap()], |r| r.get(0)).unwrap();
