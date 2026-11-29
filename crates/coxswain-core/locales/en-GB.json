@@ -3423,6 +3423,7 @@
  "settings.search_forget_confirm": "Click again to delete",
  "settings.search_names_only_none": "None",
  "settings.search_root_away": "{size} in the index, kept while its disk is not plugged in: {files} can still be found. Remove forgets it.",
+ "settings.search_root_gone": "{size} in the index, kept while the folder is not there; its files are left out of Find. Remove forgets it.",
  "settings.search_root_size": "{size} in the index",
  "settings.search_roots_home": "Your home folder",
  "settings.search_tool_gs": "Ghostscript: the text of PostScript files (.ps, .eps)",

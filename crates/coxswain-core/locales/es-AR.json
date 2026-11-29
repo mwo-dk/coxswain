@@ -3499,6 +3499,7 @@
  "settings.search_forget_confirm": "Hacé clic de nuevo para borrar",
  "settings.search_names_only_none": "Ninguna",
  "settings.search_root_away": "{size} en el índice, guardado mientras el disco no está conectado: todavía se pueden encontrar {files}. Quitar lo olvida.",
+ "settings.search_root_gone": "{size} en el índice, guardado mientras la carpeta no está; sus archivos quedan fuera de Buscar. Quitar lo olvida.",
  "settings.search_root_size": "{size} en el índice",
  "settings.search_roots_home": "Tu carpeta personal",
  "settings.search_tool_gs": "Ghostscript: el texto de los archivos PostScript (.ps, .eps)",

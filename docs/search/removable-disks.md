@@ -36,7 +36,7 @@ From then on:
 | **Plugged in again**, at the same place or another (`/media/me/BACKUP1` one day, `E:\` the next) | A hit opens at the new place at once. At the helper's next pass the marks go, without the disk being read afresh; only what changed is read |
 | **Replaced** by another disk with files at the same place | The new disk is taken as it is, and read |
 | **Removed** from *Folders read* | Its text is forgotten |
-| **Deleted or renamed**, on a disk that is still mounted | Not away: its text stays in the index but Find and Ask leave its files out, unmarked. Settings shows its size. If the folder comes back, nothing is read again |
+| **Deleted or renamed**, on a disk that is still mounted | Not away: its text stays in the index but Find and Ask leave its files out, unmarked. Settings shows its size and says its files are left out of Find. If the folder comes back, nothing is read again |
 
 The disk is told apart by the file system's UUID on Linux and macOS, and by the volume serial on
 Windows, with the folder's place inside that file system. On macOS a folder in your home
@@ -175,7 +175,11 @@ drive at `~/backup`, an encrypted folder at `~/Private`). When such a folder is 
 on its parent's disk, the disk is taken as away: Find marks its files with the folder's name
 (*on backup — not plugged in*) until it is mounted there again, and then only the files that
 changed are read. An empty folder there cannot be told
-from one emptied by hand: to let its text go, delete the empty folder. Links left in it (a locked
+from one emptied by hand: to let its text go, delete the empty folder. The helper learns
+where a disk is mounted only by seeing it mounted: a disk that was already away when the helper
+first walked the folder (after an update from a version that did not note mounts, or a disk
+mounted and unplugged between two passes) is taken for a folder emptied by hand, its text goes,
+and its files are read again when it is back. Links left in it (a locked
 ecryptfs folder holds two) and a Finder's `.DS_Store` do not count as files. A folder that goes
 with its disk (one an automounter made under `/run/media`) is gone, not away: when it sits inside
 a folder read, its text goes. On Windows a disk mounted in a folder is not walked into, so this
@@ -185,7 +189,9 @@ does not arise there.
 
 A folder is away when its disk is not mounted. When the disk is there (your home's own
 disk, `C:\` on Windows) and the folder is not, it was deleted or renamed: Find and Ask leave its
-files out, with no mark, and its text stays until you **Remove** it under *Folders read*. It
+files out, with no mark, and its text stays until you **Remove** it under *Folders read*, where
+the line under it says *{size} in the index, kept while the folder is not there; its files are
+left out of Find. Remove forgets it.* It
 stays that way if the disk is unplugged later, until the folder is back. Two kinds of folder
 cannot be told from an unplugged disk, so their files are found marked as away: a folder
 reached through a link (`~/Documents` linking to another disk), and a folder on a disk known

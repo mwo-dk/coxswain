@@ -3499,6 +3499,7 @@
  "settings.search_forget_confirm": "Fai di nuovo clic per eliminare",
  "settings.search_names_only_none": "Nessuna",
  "settings.search_root_away": "{size} nell’indice, conservato finché il disco non è collegato: {files} si possono ancora trovare. Rimuovi lo dimentica.",
+ "settings.search_root_gone": "{size} nell’indice, conservato finché la cartella non c’è; i suoi file restano fuori da Trova. Rimuovi lo dimentica.",
  "settings.search_root_size": "{size} nell’indice",
  "settings.search_roots_home": "La tua cartella Home",
  "settings.search_tool_gs": "Ghostscript: il testo dei file PostScript (.ps, .eps)",

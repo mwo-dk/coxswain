@@ -3423,6 +3423,7 @@
  "settings.search_forget_confirm": "Kustutamiseks klõpsa uuesti",
  "settings.search_names_only_none": "Puuduvad",
  "settings.search_root_away": "{size} indeksis, hoitakse alles, kuni ketas pole ühendatud: {files} on endiselt leitavad. Eemalda unustab selle.",
+ "settings.search_root_gone": "{size} indeksis, hoitakse alles, kuni kausta pole; selle failid jäetakse otsingust välja. Eemalda unustab selle.",
  "settings.search_root_size": "{size} indeksis",
  "settings.search_roots_home": "Sinu kodukaust",
  "settings.search_tool_gs": "Ghostscript: PostScript-failide tekst (.ps, .eps)",

@@ -469,6 +469,22 @@ pub fn volume(path: &Path) -> Option<(String, PathBuf)> {
     volume_of(path)
 }
 
+/// Where the disk `path` is on is mounted (its file system's mount point): Linux only, `None`
+/// elsewhere, where `volume`'s place from the file system's top tells it.
+pub fn mount_point(path: &Path) -> Option<PathBuf> {
+    #[cfg(target_os = "linux")]
+    return mounts()
+        .into_iter()
+        .map(|(.., point)| point)
+        .filter(|point| path.starts_with(point))
+        .max_by_key(|point| point.as_os_str().len());
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = path;
+        None
+    }
+}
+
 /// Where `inside` on the disk with this id is now, when that disk is mounted.
 pub fn locate(id: &str, inside: &Path) -> Option<PathBuf> {
     locate_on(id, inside)

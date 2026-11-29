@@ -3423,6 +3423,7 @@
  "settings.search_forget_confirm": "Κάντε ξανά κλικ για διαγραφή",
  "settings.search_names_only_none": "Κανένας",
  "settings.search_root_away": "{size} στο ευρετήριο, διατηρείται όσο ο δίσκος του δεν είναι συνδεδεμένος: {files} μπορούν ακόμη να βρεθούν. Η Κατάργηση το ξεχνά.",
+ "settings.search_root_gone": "{size} στο ευρετήριο, διατηρείται όσο ο φάκελος λείπει· τα αρχεία του παραλείπονται από την Εύρεση. Η Κατάργηση το ξεχνά.",
  "settings.search_root_size": "{size} στο ευρετήριο",
  "settings.search_roots_home": "Ο αρχικός σας φάκελος",
  "settings.search_tool_gs": "Ghostscript: το κείμενο των αρχείων PostScript (.ps, .eps)",

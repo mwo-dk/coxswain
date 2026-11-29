@@ -3423,6 +3423,7 @@
  "settings.search_forget_confirm": "Egin klik berriro ezabatzeko",
  "settings.search_names_only_none": "Bat ere ez",
  "settings.search_root_away": "{size} indizean, gordeta diskoa konektatuta ez dagoen bitartean: {files} aurki daitezke oraindik. Kendu aukerak ahazten du.",
+ "settings.search_root_gone": "{size} indizean, gordeta karpeta ez dagoen bitartean; bere fitxategiak Bilatu-tik kanpo geratzen dira. Kendu aukerak ahazten du.",
  "settings.search_root_size": "{size} indizean",
  "settings.search_roots_home": "Zure karpeta nagusia",
  "settings.search_tool_gs": "Ghostscript: PostScript fitxategien testua (.ps, .eps)",

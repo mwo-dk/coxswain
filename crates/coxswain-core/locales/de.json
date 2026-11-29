@@ -3423,6 +3423,7 @@
  "settings.search_forget_confirm": "Zum Löschen erneut klicken",
  "settings.search_names_only_none": "Keine",
  "settings.search_root_away": "{size} im Index, aufbewahrt, solange die Festplatte nicht angeschlossen ist: {files} lassen sich weiter finden. „Entfernen“ vergisst sie.",
+ "settings.search_root_gone": "{size} im Index, aufbewahrt, solange der Ordner fehlt; seine Dateien lässt „Suchen“ aus. „Entfernen“ vergisst ihn.",
  "settings.search_root_size": "{size} im Index",
  "settings.search_roots_home": "Dein Persönlicher Ordner",
  "settings.search_tool_gs": "Ghostscript: der Text von PostScript-Dateien (.ps, .eps)",

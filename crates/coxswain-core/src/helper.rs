@@ -248,6 +248,10 @@ pub struct Status {
     /// and its bytes and files.
     #[serde(default)]
     pub roots: Vec<(PathBuf, Option<PathBuf>, Size)>,
+    /// The folders read that were deleted or renamed on a disk that is here: their files are
+    /// left out of Find and Ask.
+    #[serde(default)]
+    pub gone: Vec<PathBuf>,
     /// The installed programs that read more (OCR, LibreOffice), and whether each is there.
     #[serde(default)]
     pub tools: Vec<(String, bool)>,
@@ -678,6 +682,7 @@ struct Costly {
     changing: usize,
     passages: usize,
     roots: Vec<(PathBuf, Option<PathBuf>, Size)>,
+    gone: Vec<PathBuf>,
     tools: Vec<(String, bool)>,
 }
 /// When it was counted, the store's writes then, and the counts.
@@ -705,6 +710,7 @@ fn costly(store: Option<&Store>, counted: &Counted) -> Costly {
         changing: store.map_or(0, Store::meaning_changing),
         passages: store.map_or(0, Store::passage_count),
         roots: store.map(Store::root_sizes).unwrap_or_default(),
+        gone: store.map(Store::gone_roots).unwrap_or_default(),
         tools: crate::extract::installed::found()
             .iter()
             .map(|(n, p)| (n.to_string(), p.is_some()))
@@ -913,6 +919,7 @@ fn answer(
                     changing,
                     passages,
                     roots,
+                    gone,
                     tools,
                 } = costly(store, counted);
                 Status {
@@ -939,6 +946,7 @@ fn answer(
                     ),
                     paused: store.is_some_and(|s| s.paused.load(Ordering::Relaxed)),
                     roots,
+                    gone,
                     tools,
                     clouds: store.map(Store::clouds).unwrap_or_default(),
                     tika: store.and(crate::extract::tika::state()).map(|s| s.for_app(&app_version, "Tika")),

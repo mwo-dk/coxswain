@@ -1996,16 +1996,25 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                         Mode::List { at, new } if here => {
                             lines.extend(pair(&label, "", head));
                             let items: Vec<&str> = value.as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
-                            // A folder read whose disk is not plugged in says so, and how many of its files can still be found.
-                            let roots = if o.name == "text_roots" { app.index.status().roots } else { vec![] };
+                            // A folder read whose disk is not plugged in says so, and how many of its files can still be found;
+                            // one deleted or renamed on a disk that is here says its files are left out.
+                            let (roots, gone) = if o.name == "text_roots" { let st = app.index.status(); (st.roots, st.gone) } else { (vec![], vec![]) };
                             for (j, item) in items.iter().enumerate() {
                                 if j == *at {
                                     cursor_line = lines.len();
                                 }
                                 lines.push(Line::from(Span::styled(fit(&format!("     − {}", fit_left(item, w.saturating_sub(7))), w), if j == *at { selected } else { base })));
-                                if let Some((_, _, (bytes, files))) = roots.iter().find(|(p, at, _)| at.is_none() && p == Path::new(item)) {
-                                    let away = t!("settings.search_root_away", "size" => coxswain_core::settings::human(*bytes), "files" => coxswain_core::tn!("preview.files", *files));
-                                    lines.push(Line::from(Span::styled(fit(&format!("       {away}"), w), base.add_modifier(Modifier::DIM))));
+                                let item_path = Path::new(item);
+                                let said = roots.iter().find(|(p, ..)| p == item_path).and_then(|(_, at, (bytes, files))| {
+                                    let size = coxswain_core::settings::human(*bytes);
+                                    if at.is_none() {
+                                        Some(t!("settings.search_root_away", "size" => size, "files" => coxswain_core::tn!("preview.files", *files)))
+                                    } else {
+                                        gone.iter().any(|g| g == item_path).then(|| t!("settings.search_root_gone", "size" => size))
+                                    }
+                                });
+                                if let Some(said) = said {
+                                    lines.push(Line::from(Span::styled(fit(&format!("       {said}"), w), base.add_modifier(Modifier::DIM))));
                                 }
                             }
                             let prompt = format!("     + {}: ", t!("settings.search_add"));

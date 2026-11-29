@@ -3347,6 +3347,7 @@
  "settings.search_forget_confirm": "もう一度クリックすると削除",
  "settings.search_names_only_none": "なし",
  "settings.search_root_away": "インデックスに {size}。ディスクが接続されていない間も保持し、{files}は引き続き検索できます。「削除」で破棄します。",
+ "settings.search_root_gone": "インデックスに {size}。フォルダーがない間も保持しますが、そのファイルは検索に含まれません。「削除」で破棄します。",
  "settings.search_root_size": "インデックスに {size}",
  "settings.search_roots_home": "ホームフォルダー",
  "settings.search_tool_gs": "Ghostscript: PostScript ファイル (.ps、.eps) のテキスト",
