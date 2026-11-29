@@ -184,7 +184,7 @@ jobs:
           fi
           BY_HAND=$(gh api "repos/$REPO/actions/workflows/freebsd.yml/runs?event=workflow_dispatch&per_page=20" -q '.workflow_runs[].id' | xargs)
           for r in $RUN $BY_HAND; do
-            if gh api "repos/$REPO/actions/runs/$r/artifacts" -q '.artifacts[] | select(.expired == false) | .name' | grep -qxE "freebsd-port(-$TAG-.*)?"; then
+            if gh api "repos/$REPO/actions/runs/$r/artifacts?per_page=100" -q '.artifacts[] | select(.expired == false) | .name' | grep -qxE "freebsd-port(-$TAG-.*)?"; then
               echo "FreeBSD port for $TAG: the freebsd-port artifact of run $r"; exit 0
             fi
           done
