@@ -1150,18 +1150,21 @@ pub(crate) fn entry_from(archive: &Path, pack: crate::archive::Pack, name: &str,
     // Where the entry's header starts (a compressed tar: kept in its list) and, for a plain
     // tar, where its data does, found by seeking from header to header.
     let (at, size, mut data) = if plain {
-        let (mut found, mut tar) = (None, tar::Archive::new(crate::archive::PaxSized::new(File::open(archive)?)));
+        let r = crate::archive::PaxSized::new(File::open(archive)?);
+        let (mut found, spot) = (None, r.spot());
+        let mut tar = tar::Archive::new(r);
         // A name given twice (as the list says): the later file, the one that comes out, as tar
         // gives it; else the first, and nothing after it is read.
         let twice = crate::archive::listed_twice(archive, &|n| n == name)?;
         crate::archive::tar_named(tar.entries_with_seek()?, |n, _, e| {
             if n == name && e.header().entry_type().is_file() {
-                found = Some((0, e.size(), Some(e.raw_file_position())));
+                found = Some((e.size(), spot.data(e.raw_file_position())));
             }
             Ok(twice || found.is_none())
         })?;
-        let Some(f) = found else { return Ok(None) };
-        f
+        // A sparse file's data is not stored as it is read: from the start.
+        let Some((size, Some(data))) = found else { return Ok(None) };
+        (0, size, Some(data))
     } else {
         let Some(l) = load(archive).and_then(|all| all.into_iter().rfind(|l| l.name == name && l.file)) else { return Ok(None) };
         (l.at, l.size, None)
@@ -1178,7 +1181,7 @@ pub(crate) fn entry_from(archive: &Path, pack: crate::archive::Pack, name: &str,
             Some((Box::new(io::BufReader::new(crate::stop::Reader(f))) as Box<dyn Read>, 0))
         } else {
             match (from(archive, pack, place)?, start) {
-                (None, true) => Some((crate::archive::tar_reader(archive, crate::archive::Kind::Tar(pack))?.into_inner(), place)),
+                (None, true) => Some((crate::archive::unpacked(archive, pack, None)?, place)),
                 (found, _) => found,
             }
         };
@@ -1196,14 +1199,16 @@ pub(crate) fn entry_from(archive: &Path, pack: crate::archive::Pack, name: &str,
     let mut head = 0;
     if data.is_none() {
         let Some((r, n)) = open(at, true)? else { return Ok(None) };
+        let r = crate::archive::PaxSized::new(r);
+        let spot = r.spot();
         let mut tar = tar::Archive::new(r);
         let mut entries = tar.entries()?;
         let e = entries.next().ok_or(io::ErrorKind::UnexpectedEof)??;
         // A sparse file or anything else whose bytes are not the listed ones: from the start.
-        if e.size() != size || !e.header().entry_type().is_file() {
+        let Some(start) = spot.data(e.raw_file_position()).filter(|_| e.size() == size && e.header().entry_type().is_file()) else {
             return Ok(None);
-        }
-        (head, data) = (n, Some(at + e.raw_file_position()));
+        };
+        (head, data) = (n, Some(at + start));
     }
     let Some((r, body)) = open(data.unwrap_or(0) + offset, false)? else { return Ok(None) };
     Ok(Some((Box::new(r.take(size - offset)), head + body)))

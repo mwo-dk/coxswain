@@ -185,11 +185,19 @@ through an installed 7-Zip instead, read-only, like a disk image
   Extract do: the list, the preview, **F5**, search and **Ctrl+E** all see the whole file, and a
   tar written anew (**F8**, **F6**, adding a file) keeps it whole, its size then in the header
   itself (base-256, as GNU tar writes it).
-- **A tar with a sparse file** (made with `tar -S` or `--sparse`), or whose PAX records do not
-  give a file one plain size (two sizes, one that is not a number), does not open yet: the status line says *This tar cannot be opened
-  safely*, and it is not extracted or changed (the entries before the first such one may still
-  show in the preview). Other programs read such an entry differently than a plain reading does,
-  so what is listed could differ from what comes out. Use `tar` or `bsdtar` for these for now.
+- **A sparse file in a tar** (made with `tar -S` or `--sparse`, in GNU tar's old format or in
+  the PAX formats 0.0, 0.1 and 1.0) is read as `tar -x` writes it out: its holes as zeros, at its
+  real size. The list, the preview, **F5**, search and **Ctrl+E** all see that file. Its holes
+  take no room in the tar, but they do once it is out: **F5** and **Ctrl+E** write them as zeros,
+  so the file takes its whole size on the disk, and a tar written anew (**F8**, **F6**, adding a
+  file) keeps it as a plain file of that size, so the tar grows by its holes.
+- **A tar whose PAX records do not give a file one plain size** (two sizes, one that is not a
+  number), or whose sparse map does not add up (pieces that overlap, are out of order or go past
+  the file's end, data that is not what the map says, more than 262,144 pieces), does not open:
+  the status line says *This tar cannot be opened safely*, and it is not extracted or changed
+  (the entries before the first such one may still show in the preview). Other programs read
+  such an entry differently, so what is listed could differ from what comes out. Use `tar` or
+  `bsdtar` to look at one.
 - **An archive inside an archive** opens like the outer one: **Enter** on `mid.zip` inside
   `outer.zip` shows its files, and so on, eight archives deep. A zip or 7z stored in a zip or a
   plain tar as it is (not packed again, as zips of 7z files usually are) is read in place, from
@@ -492,6 +500,14 @@ back.
 
 Yes. Open one in each panel and press **F5**. The files pass through a work folder in Coxswain's
 cache (`scratch/`, removed when the copy ends) and are added to the other archive.
+
+#### Why does a file from a tar take more room once it is out?
+
+It is a sparse file: the tar keeps only its data, and its holes (runs of zeros) take no room
+there. The list shows its real size, the size `tar -x` writes out. **F5** and **Ctrl+E** write
+the holes as zeros, so the copy takes that whole size on the disk, and a tar written anew
+(**F8**, **F6**, adding a file) keeps it as a plain file. Unpacked with `tar -x` instead, the
+holes stay holes where the disk allows them. See [Limits](#limits).
 
 #### Can I look inside a .deb or .rpm package without installing it?
 
