@@ -140,34 +140,43 @@ pub fn test_limit(normal: std::time::Duration) -> std::time::Duration {
 
 /// A private copy of the running test program, for a test that runs it again as a child. A
 /// rebuild in the same target folder replaces the original while tests run (the path then names
-/// a deleted file); the copy stays. A hard link when the file system allows, else a copy; it is
-/// removed on drop.
+/// a deleted file); the copy stays. It lies in a folder made for it alone (`create_dir` never
+/// takes one that is there, a planted link included), a hard link when the file system allows,
+/// else a copy; folder and file are removed on drop.
 #[doc(hidden)]
-pub struct TestProgram(std::path::PathBuf);
+pub struct TestProgram(std::path::PathBuf, std::path::PathBuf);
 
 impl TestProgram {
     pub fn new() -> Self {
         static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let exe = std::env::current_exe().unwrap();
-        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let mut to = std::env::temp_dir().join(format!("coxswain-testprog-{}-{n}", std::process::id()));
-        if let Some(ext) = exe.extension() {
-            to.set_extension(ext);
-        }
+        let dir = loop {
+            let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+            let dir = std::env::temp_dir().join(format!("coxswain-testprog-{}-{n}-{nanos}", std::process::id()));
+            match std::fs::create_dir(&dir) {
+                Ok(()) => break dir,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("{}: {e}", dir.display()),
+            }
+        };
+        #[cfg(unix)]
+        std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+        let to = dir.join(exe.file_name().unwrap());
         if std::fs::hard_link(&exe, &to).is_err() {
             std::fs::copy(&exe, &to).unwrap();
         }
-        Self(to)
+        Self(dir, to)
     }
 
     pub fn path(&self) -> &std::path::Path {
-        &self.0
+        &self.1
     }
 }
 
 impl Drop for TestProgram {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
