@@ -1544,8 +1544,10 @@ fn step(n: usize, registered: bool, supervised: bool) -> Step {
 /// The helper's address file, read and dialled: the line, the token to send and the one the
 /// helper answers with (none from a helper of before). Only while a helper holds `index.lock`
 /// (no other user can: the folder is the user's alone), so an address a helper that ended
-/// without tidying left behind is never dialled: another program may listen on its port now
-/// (#959).
+/// without tidying left behind is not dialled: another program may listen on its port now
+/// (#959). The exception is the moment between a new helper taking the lock and removing the old
+/// address (#1177): an app dialling then sends the old helper's token, worth nothing to the new
+/// one, hears no proof from the stranger, and dials again after at most `hello_wait`.
 fn dial(dir: &Path) -> Option<(Line, String, Option<String>)> {
     if !runs_in(dir) {
         return None;
@@ -2269,9 +2271,10 @@ mod tests {
     }
 
     /// A helper that ended without tidying left `index.addr` behind, and something else listens
-    /// on its port now: no helper holds the lock, so the app never says hello there (it would
+    /// on its port now: no helper holds the lock, so the app does not say hello there (it would
     /// give away its token and take the stranger's answers for the helper's), and starts a
-    /// helper, which puts its own address in place (#959).
+    /// helper, which puts its own address in place (#959). Not in the moment between that
+    /// helper's lock and its removal of the old address, which the test steps around (#1177).
     #[test]
     fn a_stale_address_is_not_dialled_and_a_helper_is_started() {
         let d = tree("stale-addr");
@@ -2279,7 +2282,22 @@ mod tests {
         stranger.set_nonblocking(true).unwrap();
         let port = stranger.local_addr().unwrap().port();
         std::fs::write(d.join("cache/index.addr"), format!("{port}\nfeed\nbeef\n")).unwrap();
-        let (started, spawn) = counting(helper(&d, Duration::from_secs(5)));
+        let (start, addr, stale) = (
+            helper(&d, Duration::from_secs(5)),
+            d.join("cache/index.addr"),
+            format!("{port}\n"),
+        );
+        // The helper takes the lock a moment before its address replaces the stale one: an app
+        // dialling in that moment reaches the stranger, waits out its hello and finds the helper
+        // gone (#1177). The app's next dial comes once the helper's address is in place.
+        let (started, spawn) = counting(move || {
+            start();
+            let (wait, limit) = (Instant::now(), crate::test_limit(Duration::from_secs(10)));
+            while std::fs::read_to_string(&addr).map_or(true, |a| a.starts_with(&stale)) {
+                assert!(wait.elapsed() < limit, "the helper never wrote its address");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        });
         let c = Client::with(Some(d.join("cache")), &config(&d), spawn);
         ready(&c);
         assert!(c.shared(), "served by the helper it started");
