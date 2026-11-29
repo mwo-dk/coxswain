@@ -177,7 +177,7 @@ own beyond that.
 
 A copy built without `games` and one built with it can share a search store: each reads the
 game files once again when the other one ran before (the one without the module drops their
-text, the one with it reads them as before). No other file is read again.
+text and vectors, the one with it reads them as before). No other file is read again.
 
 ## Questions
 

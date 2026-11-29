@@ -3642,38 +3642,39 @@ fn scan_for(
     let added: Vec<String> = crate::code::SINCE_CODE_1.iter().map(|e| format!(".{e}")).collect();
     store.reader_changed("readers.code", "2", &added)?;
     // A build without the games module reads no game file (`extract`): its games readers' tags
-    // say "off", so a build with the module reads those files again, and one without it drops
-    // what a build with it read. Only when the build changes; nothing else is read again.
-    let games = |tag: &'static str| if cfg!(feature = "games") { tag } else { "off" };
+    // say "off" and what a build with the module read of those files goes at once, text and
+    // vectors, so a build with it reads them again. Only when the build changes; nothing else
+    // is read again.
+    let games = |key: &str, tag: &str, ends: &[&str]| if cfg!(feature = "games") { store.reader_changed(key, tag, ends) } else { store.reader_dropped(key, "off", ends) };
     // PGN files: a line per game (players, event, site, date, opening, result), read once
     // again; at 2, the positions of their games too (Find this position).
-    store.reader_changed("readers.pgn", games("2"), &[".pgn", ".pgn.gz", ".pgn.zst"])?;
+    games("readers.pgn", "2", &[".pgn", ".pgn.gz", ".pgn.zst"])?;
     // SCID databases (2.33): their index files are read as a line per game and its positions.
-    store.reader_changed("readers.scid", games("1"), &[".si4"])?;
+    games("readers.scid", "1", &[".si4"])?;
     // SCID 5 databases (2.34): read for the first time, as SCID 4's are; only `.si5` files.
     // At 2, a game's positions are numbered by its row (deleted games left out), so Find this
     // position opens the right game: the `.si5` files are read once again. At 3 (2.36), the
     // deleted flag read from its own bit and names after a base's description kept: once more.
-    store.reader_changed("readers.scid5", games("3"), &[".si5"])?;
+    games("readers.scid5", "3", &[".si5"])?;
     // ChessBase databases (2.33): a line per game and their positions, as PGN files; read once.
-    store.reader_changed("readers.cbh", games("1"), &[".cbh"])?;
+    games("readers.cbh", "1", &[".cbh"])?;
     // ChessBase archives (2.34): read for the first time, as the database they hold. At 2
     // (2.35), every database an archive holds, not only its first: the `.cbv` files are read
     // once again, nothing else.
-    store.reader_changed("readers.cbv", games(CBV_READER), &[".cbv"])?;
+    games("readers.cbv", CBV_READER, &[".cbv"])?;
     // The other files of SCID and ChessBase databases (`.sn5`, `.cbg`, …) have no text of
     // their own (2.34): what was read of them goes at once, and they are passed over once
     // more, to stay without. Only files with those endings.
     let ends: Vec<String> = crate::extract::CHESS_COMPANIONS.iter().map(|e| format!(".{e}")).collect();
     store.reader_dropped("readers.chess-companions", "1", &ends)?;
     // SGF files: a line per game (players, ranks, event, place, date, result), read once again.
-    store.reader_changed("readers.sgf", games("1"), &[".sgf"])?;
+    games("readers.sgf", "1", &[".sgf"])?;
     // PDN files: a line per draughts game (players, event, place, date, result), read once again.
-    store.reader_changed("readers.pdn", games("1"), &[".pdn"])?;
+    games("readers.pdn", "1", &[".pdn"])?;
     // KIF and CSA files: a line per shogi game (players, event, place, date, result), read once again.
-    store.reader_changed("readers.shogi", games("1"), &[".kif", ".kifu", ".csa"])?;
+    games("readers.shogi", "1", &[".kif", ".kifu", ".csa"])?;
     // PBN files: a line per bridge deal (the pairs, event, place, date, contract and result), read once again.
-    store.reader_changed("readers.pbn", games("1"), &[".pbn"])?;
+    games("readers.pbn", "1", &[".pbn"])?;
     // `.xlsb` cells after the first of a row, which Excel writes short (2.34): every `.xlsb`
     // is read again, once, and gets its vectors again.
     store.reader_changed("readers.xlsb", "1", &[".xlsb"])?;
