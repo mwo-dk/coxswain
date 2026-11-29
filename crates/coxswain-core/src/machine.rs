@@ -651,11 +651,12 @@ fn diskutil(what: &Path) -> Option<(String, PathBuf)> {
     Some((value("VolumeUUID")?, PathBuf::from(value("MountPoint")?)))
 }
 
-/// Whether `a` and `b` are the same folder or file, reached two ways.
+/// Whether `a` and `b` are the same folder or file, reached two ways. A firmlink is not a
+/// link: a link of `/etc/synthetic.conf` (`/data` to a disk) does not count.
 #[cfg(target_os = "macos")]
 fn same(a: &Path, b: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
-    match (std::fs::metadata(a), std::fs::metadata(b)) {
+    match (std::fs::symlink_metadata(a), std::fs::symlink_metadata(b)) {
         (Ok(a), Ok(b)) => (a.dev(), a.ino()) == (b.dev(), b.ino()),
         _ => false,
     }
