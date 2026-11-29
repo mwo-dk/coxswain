@@ -1722,14 +1722,14 @@ pub(crate) fn trusted_disk_bin(top: &Path, bin: &Path, uid: u32, dev: u64, make:
     // The top a folder of its own (no link), of this user or root: another owner could move
     // the bin away even on a sticky top.
     let Ok(tm) = fs::symlink_metadata(top) else { return false };
-    if !tm.is_dir() || tm.dev() != dev || !only_ours(tm.uid(), tm.gid(), tm.mode(), uid) {
+    if !tm.is_dir() || tm.dev() != dev || !only_ours(tm.uid(), tm.gid(), tm.mode(), uid, || acl(top)) {
         return false;
     }
     let shared = top.join(".Trash");
     if bin == shared.join(uid.to_string()) {
         // The sticky bit does not stop `.Trash`'s owner from moving our folder: only root's or
         // the top's owner's is trusted.
-        fs::symlink_metadata(&shared).is_ok_and(|m| m.is_dir() && m.dev() == dev && m.permissions().mode() & 0o1000 != 0 && trusted_owner(m.uid(), tm.uid())) && own_bin(bin, uid, dev, make)
+        fs::symlink_metadata(&shared).is_ok_and(|m| m.is_dir() && m.dev() == dev && m.permissions().mode() & 0o1000 != 0 && trusted_owner(m.uid(), tm.uid()) && !(acl_counts(m.mode()) && acl(&shared))) && own_bin(bin, uid, dev, make)
     } else {
         bin == top.join(format!(".Trash-{uid}")) && own_bin(bin, uid, dev, make)
     }
@@ -1739,10 +1739,13 @@ pub(crate) fn trusted_disk_bin(top: &Path, bin: &Path, uid: u32, dev: u64, make:
 /// from one to a place a restore puts back, can be changed by no one but `uid` and root: it is
 /// theirs, others may write it only with the sticky bit (which keeps them from moving what is
 /// `uid`'s), and its group only when that group is the user's own ([`personal_gid`]).
+/// `acl`: whether it carries an ACL (`fs::acl`, `fs::acl_fd`), asked only where one could let
+/// another user write (`acl_counts`): such a folder is refused (#1151).
 #[cfg(unix)]
-pub(crate) fn only_ours(owner: u32, gid: u32, mode: u32, uid: u32) -> bool {
+pub(crate) fn only_ours(owner: u32, gid: u32, mode: u32, uid: u32, acl: impl FnOnce() -> bool) -> bool {
     (owner == uid || owner == 0)
         && (mode & 0o1000 != 0 || (mode & 0o002 == 0 && (mode & 0o020 == 0 || personal_gid() == Some(gid))))
+        && !(acl_counts(mode) && acl())
 }
 
 /// Whether a restore from a disk's bin passes a folder on its way to the place (`fd::place`):
@@ -1753,11 +1756,11 @@ pub(crate) fn only_ours(owner: u32, gid: u32, mode: u32, uid: u32) -> bool {
 /// and that user can steer the item only among folders already in theirs: the walk follows no
 /// link and leaves no disk.
 #[cfg(unix)]
-pub(crate) fn passable(owner: u32, gid: u32, mode: u32, uid: u32, parent: Option<u32>, entered: Option<u32>) -> bool {
+pub(crate) fn passable(owner: u32, gid: u32, mode: u32, uid: u32, parent: Option<u32>, entered: Option<u32>, acl: impl FnOnce() -> bool) -> bool {
     if owner == uid || owner == 0 {
-        return only_ours(owner, gid, mode, uid);
+        return only_ours(owner, gid, mode, uid, acl);
     }
-    uid == 0 && mode & 0o022 == 0 && parent.is_some_and(|p| p & 0o022 == 0) && entered.is_none_or(|u| u == owner)
+    uid == 0 && mode & 0o022 == 0 && parent.is_some_and(|p| p & 0o022 == 0) && entered.is_none_or(|u| u == owner) && !(acl_counts(mode) && acl())
 }
 
 #[cfg(all(unix, test))]
@@ -1904,7 +1907,8 @@ fn own_bin(bin: &Path, uid: u32, dev: u64, make: bool) -> bool {
             && m.dev() == dev
             && m.uid() == uid
             && m.mode() & 0o002 == 0
-            && (m.mode() & 0o020 == 0 || (personal_gid() == Some(m.gid()) && !acl(p)));
+            && (m.mode() & 0o020 == 0 || personal_gid() == Some(m.gid()))
+            && !(acl_counts(m.mode()) && acl(p));
         // One made readable by others or writable by the user's own group (as Coxswain's own
         // before 2.38, under umask 022 or 002) is closed: it holds the places the files came
         // from. A disk without permissions (FAT) may refuse; its mount decides who reads.
@@ -1916,25 +1920,131 @@ fn own_bin(bin: &Path, uid: u32, dev: u64, make: bool) -> bool {
     ok(bin, false) && ok(&bin.join("files"), !make) && ok(&bin.join("info"), false)
 }
 
-/// Whether `p` carries an access ACL beyond its mode, whose group bits are then the ACL's mask
-/// and may let a named user write. Linux only: a POSIX ACL is the `system.posix_acl_access`
-/// attribute; anything but "none" (no attribute, or a disk without them) counts as one.
+/// Whether a folder of mode `mode` could let a user its bits do not name write, through an
+/// ACL: on Linux only when its group bits (then the ACL's mask) allow writing; on FreeBSD,
+/// NetBSD and illumos always, as an NFSv4 ACL (ZFS) grants whatever its bits say (#1151).
 #[cfg(unix)]
-fn acl(p: &Path) -> bool {
+fn acl_counts(mode: u32) -> bool {
+    if cfg!(target_os = "linux") {
+        mode & 0o020 != 0
+    } else {
+        cfg!(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))
+    }
+}
+
+/// Whether the folder at `p` (never followed: a link has no ACL that counts) carries an ACL
+/// beyond its mode. Fails closed: an error that does not say "no ACLs here" counts as one.
+#[cfg(unix)]
+pub(crate) fn acl(p: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(c) = std::ffi::CString::new(p.as_os_str().as_bytes()) else { return true };
+    acl_at(Acl::Path(&c))
+}
+
+/// `acl` of the folder held open by `fd` (on Linux an `O_PATH` handle too).
+#[cfg(unix)]
+pub(crate) fn acl_fd(fd: libc::c_int) -> bool {
+    acl_at(Acl::Fd(fd))
+}
+
+#[cfg(unix)]
+enum Acl<'a> {
+    Path(&'a std::ffi::CStr),
+    Fd(libc::c_int),
+}
+
+#[cfg(unix)]
+fn acl_at(at: Acl) -> bool {
+    let last = || io::Error::last_os_error().raw_os_error();
+    // A POSIX ACL is the `system.posix_acl_access` attribute: none, or a disk without them, is
+    // no ACL. An `O_PATH` handle is asked through its /proc name.
     #[cfg(target_os = "linux")]
     {
-        use std::os::unix::ffi::OsStrExt;
-        let Ok(c) = std::ffi::CString::new(p.as_os_str().as_bytes()) else { return true };
-        // SAFETY: a size query (null buffer, length 0) of a NUL-ended path and name.
-        let r = unsafe { libc::lgetxattr(c.as_ptr(), c"system.posix_acl_access".as_ptr(), std::ptr::null_mut(), 0) };
-        let e = io::Error::last_os_error().raw_os_error();
-        !(r < 0 && matches!(e, Some(libc::ENODATA) | Some(libc::ENOTSUP)))
+        let proc;
+        let c = match at {
+            Acl::Path(c) => c,
+            Acl::Fd(fd) => {
+                proc = std::ffi::CString::new(format!("/proc/self/fd/{fd}")).expect("no NUL");
+                proc.as_c_str()
+            }
+        };
+        let name = c"system.posix_acl_access".as_ptr();
+        // SAFETY: a size query (null buffer, length 0) of a NUL-ended path and name; the /proc
+        // name is followed to the folder held, a path is not followed.
+        let r = unsafe {
+            match at {
+                Acl::Path(_) => libc::lgetxattr(c.as_ptr(), name, std::ptr::null_mut(), 0),
+                Acl::Fd(_) => libc::getxattr(c.as_ptr(), name, std::ptr::null_mut(), 0),
+            }
+        };
+        !(r < 0 && matches!(last(), Some(libc::ENODATA) | Some(libc::ENOTSUP)))
     }
-    // shortcut: FreeBSD's and NetBSD's ACLs are not read; a named user's write there is not seen
-    // (as for any mode), see the issue on ACLs in disk bins.
-    #[cfg(not(target_os = "linux"))]
+    // ACL_TYPE_NFS4 (ZFS), else ACL_TYPE_ACCESS (POSIX.1e, UFS): whichever the disk has; a
+    // trivial one is the mode alone.
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd"))]
     {
-        let _ = p;
+        unsafe extern "C" {
+            fn acl_get_fd_np(fd: libc::c_int, kind: libc::c_int) -> *mut libc::c_void;
+            fn acl_get_link_np(path: *const libc::c_char, kind: libc::c_int) -> *mut libc::c_void;
+            fn acl_is_trivial_np(acl: *const libc::c_void, trivial: *mut libc::c_int) -> libc::c_int;
+            fn acl_free(obj: *mut libc::c_void) -> libc::c_int;
+        }
+        let mut acl = std::ptr::null_mut();
+        for kind in [4, 2] {
+            // SAFETY: an open folder or a NUL-ended path, and an ACL type.
+            acl = unsafe {
+                match at {
+                    Acl::Fd(fd) => acl_get_fd_np(fd, kind),
+                    Acl::Path(c) => acl_get_link_np(c.as_ptr(), kind),
+                }
+            };
+            if !acl.is_null() {
+                break;
+            }
+        }
+        if acl.is_null() {
+            // No ACL support on this file system at all is no ACL; anything else is not knowing.
+            return last() != Some(libc::EOPNOTSUPP);
+        }
+        let mut trivial = 0;
+        // SAFETY: the ACL got above, freed at once.
+        let ok = unsafe { acl_is_trivial_np(acl, &mut trivial) } == 0;
+        // SAFETY: as above.
+        unsafe { acl_free(acl) };
+        !ok || trivial != 1
+    }
+    #[cfg(any(target_os = "illumos", target_os = "solaris"))]
+    {
+        #[link(name = "sec")]
+        unsafe extern "C" {
+            fn facl_get(fd: libc::c_int, flag: libc::c_int, aclp: *mut *mut libc::c_void) -> libc::c_int;
+            fn acl_get(path: *const libc::c_char, flag: libc::c_int, aclp: *mut *mut libc::c_void) -> libc::c_int;
+            fn acl_free(acl: *mut libc::c_void);
+        }
+        /// No ACL (a null one) when the folder's is trivial: its mode bits alone.
+        const ACL_NO_TRIVIAL: libc::c_int = 0x2;
+        let mut acl = std::ptr::null_mut();
+        // SAFETY: an open folder or a NUL-ended path, and a place for the ACL got, freed at once.
+        let r = unsafe {
+            match at {
+                Acl::Fd(fd) => facl_get(fd, ACL_NO_TRIVIAL, &mut acl),
+                Acl::Path(c) => acl_get(c.as_ptr(), ACL_NO_TRIVIAL, &mut acl),
+            }
+        };
+        if r != 0 {
+            return true;
+        }
+        if !acl.is_null() {
+            // SAFETY: as above.
+            unsafe { acl_free(acl) };
+            return true;
+        }
+        false
+    }
+    // OpenBSD has no ACLs; elsewhere the bin's folders are not judged here.
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris")))]
+    {
+        let _ = (at, last);
         false
     }
 }
@@ -2696,17 +2806,17 @@ mod tests {
     fn root_passes_a_users_own_folder() {
         super::PERSONAL_GID.set(Some(Some(0)));
         let p = Some(0o40755);
-        assert!(super::passable(1001, 1001, 0o40755, 0, p, None));
-        assert!(super::passable(1001, 1001, 0o40755, 0, p, Some(1001)), "the same user's again");
-        assert!(!super::passable(1002, 1002, 0o40755, 0, p, Some(1001)), "another user's after one");
-        assert!(super::passable(0, 0, 0o40755, 0, p, Some(1001)), "root's after one");
-        assert!(!super::passable(1001, 1001, 0o41777, 0, p, None), "sticky: its owner swaps in it");
-        assert!(!super::passable(1001, 0, 0o40775, 0, p, None), "its group may write, root's own group too");
-        assert!(!super::passable(1001, 1001, 0o40777, 0, p, None), "anyone may write");
-        assert!(!super::passable(1001, 1001, 0o40755, 0, Some(0o41777), None), "in a folder anyone may make it in");
-        assert!(!super::passable(1001, 1001, 0o40755, 0, None, None), "the disk's top: the bin's own rule");
-        assert!(!super::passable(1001, 1001, 0o40755, 1000, p, None), "a user passes only their own or root's");
-        assert!(super::passable(0, 0, 0o40755, 1000, None, None));
+        assert!(super::passable(1001, 1001, 0o40755, 0, p, None, || false));
+        assert!(super::passable(1001, 1001, 0o40755, 0, p, Some(1001), || false), "the same user's again");
+        assert!(!super::passable(1002, 1002, 0o40755, 0, p, Some(1001), || false), "another user's after one");
+        assert!(super::passable(0, 0, 0o40755, 0, p, Some(1001), || false), "root's after one");
+        assert!(!super::passable(1001, 1001, 0o41777, 0, p, None, || false), "sticky: its owner swaps in it");
+        assert!(!super::passable(1001, 0, 0o40775, 0, p, None, || false), "its group may write, root's own group too");
+        assert!(!super::passable(1001, 1001, 0o40777, 0, p, None, || false), "anyone may write");
+        assert!(!super::passable(1001, 1001, 0o40755, 0, Some(0o41777), None, || false), "in a folder anyone may make it in");
+        assert!(!super::passable(1001, 1001, 0o40755, 0, None, None, || false), "the disk's top: the bin's own rule");
+        assert!(!super::passable(1001, 1001, 0o40755, 1000, p, None, || false), "a user passes only their own or root's");
+        assert!(super::passable(0, 0, 0o40755, 1000, None, None, || false));
         super::PERSONAL_GID.set(None);
     }
 
@@ -2979,6 +3089,49 @@ mod tests {
         let name = crate::xdg_trash::put_in_bin(&bin, &real).unwrap();
         assert!(std::fs::symlink_metadata(bin.join("files").join(&name)).unwrap().is_symlink());
         assert_eq!(std::fs::read_to_string(big.join("g.txt")).unwrap(), "g");
+    }
+
+    /// A folder with an ACL that lets a named user write is no one's but the user's no more: the
+    /// rule for the disk's top and the folders on a restore's way refuses it, by path and by a
+    /// handle held open (#1151). Where `setfacl` and the disk have ACLs: POSIX (Linux, UFS) or
+    /// NFSv4 (ZFS).
+    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "netbsd"))]
+    #[test]
+    fn a_folder_another_user_may_write_by_an_acl_is_not_ours() {
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let d = super::Scratch::named("acl-named");
+        let p = d.join("team");
+        std::fs::create_dir(&p).unwrap();
+        // Linux minds an ACL only where the group bits (its mask) let write: `775`, the user's
+        // own group.
+        let mode = if cfg!(target_os = "linux") { 0o775 } else { 0o755 };
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(mode)).unwrap();
+        let m = std::fs::metadata(&p).unwrap();
+        super::PERSONAL_GID.set(Some(Some(m.gid())));
+        let held = || {
+            let c = std::ffi::CString::new(p.as_os_str().as_bytes()).unwrap();
+            // SAFETY: a NUL-ended path; the folder is closed below.
+            let fd = unsafe { libc::open(c.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY) };
+            assert!(fd >= 0);
+            let named = super::acl_fd(fd);
+            // SAFETY: the descriptor opened above.
+            unsafe { libc::close(fd) };
+            named
+        };
+        let ours = |m: &std::fs::Metadata| super::only_ours(m.uid(), m.gid(), m.mode(), m.uid(), || super::acl(&p));
+        assert!(!super::acl(&p) && !held() && ours(&m));
+        let other = (m.uid() + 1).to_string();
+        let setfacl = |args: &[&str]| std::process::Command::new("setfacl").args(args).arg(&p).status().is_ok_and(|s| s.success());
+        let named = setfacl(&["-m", &format!("u:{other}:rwx")]) || setfacl(&["-a", "0", &format!("u:{other}:write_data::allow")]);
+        if named {
+            let m = std::fs::metadata(&p).unwrap();
+            assert!(super::acl(&p) && held());
+            assert!(!ours(&m));
+            assert!(!super::passable(m.uid(), m.gid(), m.mode(), m.uid(), None, None, || super::acl(&p)));
+            assert!(setfacl(&["-b"]));
+        }
+        super::PERSONAL_GID.set(None);
     }
 
     /// A disk's bin made under umask 002 (its folders `775`, as 2.37 made them): of the user's

@@ -99,7 +99,9 @@ inside the one it holds, so a folder another user swaps for a link meanwhile can
 or the folders it makes, anywhere else. A folder on the way must be yours or the system's,
 and others may write it only when it has the sticky bit. Its group may write it (`775`) only
 when that group is your own: your primary group, named as you are, with no other member (the
-group most Linux systems and FreeBSD give each user). A restore through a folder of someone
+group most Linux systems and FreeBSD give each user). An ACL that could let another user write
+it refuses it too (on Linux one on a folder its group may write; on FreeBSD and NetBSD any
+beyond the mode). A restore through a folder of someone
 else's, or one a shared group such as `users` may write, is refused
 ([Why does a restore say other users can change a folder?](#why-does-a-restore-say-other-users-can-change-a-folder)).
 Folders it makes are writable by you alone. When the disk refuses to move the item into place
