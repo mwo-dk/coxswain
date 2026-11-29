@@ -293,11 +293,31 @@ jobs:
             echo "::endgroup::"
           done
 
+  # Plugins (#863) are behind coxswain-core's `plugins` feature, off by default, so the jobs above
+  # never build them: their tests run here with it on.
+  plugins:
+    name: Plugins
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: plugins
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - run: cargo test -p coxswain-core --features plugins --lib --locked plugins::
+
   # The one check branch protection requires: the machines above passed, or were not needed, and
   # the docs are current.
   result:
     name: CI result
-    needs: [changes, test, modules, docs]
+    needs: [changes, test, modules, plugins, docs]
     if: always()
     runs-on: ubuntu-24.04
     steps:
@@ -305,7 +325,8 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           TEST: ${{ needs.test.result }}
           MODULES: ${{ needs.modules.result }}
+          PLUGINS: ${{ needs.plugins.result }}
           DOCS: ${{ needs.docs.result }}
         run: |
-          echo "changes: $CHANGES, test: $TEST, modules: $MODULES, docs: $DOCS"
-          [ "$CHANGES" = success ] && [ "$DOCS" = success ] && { [ "$TEST" = success ] || [ "$TEST" = skipped ]; } && { [ "$MODULES" = success ] || [ "$MODULES" = skipped ]; }
+          echo "changes: $CHANGES, test: $TEST, modules: $MODULES, plugins: $PLUGINS, docs: $DOCS"
+          [ "$CHANGES" = success ] && [ "$DOCS" = success ] && { [ "$TEST" = success ] || [ "$TEST" = skipped ]; } && { [ "$MODULES" = success ] || [ "$MODULES" = skipped ]; } && { [ "$PLUGINS" = success ] || [ "$PLUGINS" = skipped ]; }

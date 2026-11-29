@@ -40,6 +40,8 @@ games = []
 bom = []
 provenance = ["dep:x509-parser"]
 disk_images = []
+# Plugins (`plugins`, #863): off by default until the framework is safe to ship (#1206).
+plugins = []
 
 # Checks the BOM reader against real CycloneDX files: the bom module's.
 [[example]]

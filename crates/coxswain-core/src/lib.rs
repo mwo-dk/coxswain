@@ -85,6 +85,8 @@ pub mod notices;
 pub mod pick;
 pub mod pictures;
 pub mod pinned;
+#[cfg(feature = "plugins")]
+pub mod plugins;
 #[cfg(any(target_os = "illumos", target_os = "solaris"))]
 mod ports;
 pub mod preview_tools;

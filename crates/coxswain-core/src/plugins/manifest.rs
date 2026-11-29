@@ -1,0 +1,741 @@
+//! A plugin's manifest, `plugin.toml` (#1191): who made it, what it reads, where it runs.
+//!
+//! The manifest is a trust boundary. Its texts are shown in the install dialog, so nothing in
+//! them may pass for something else (control, bidirectional or invisible characters); its `id`
+//! and `entry` become names on disk, so they are plain names only. Everything not named here is
+//! refused, never ignored.
+//!
+//! ```toml
+//! [plugin]
+//! id = "foo-reader"
+//! name = "Foo reader"
+//! publisher = "Example Ltd"
+//! version = "1.2.0"
+//! contract = "0.1"        # the major.minor of wit/plugin.wit it was built against
+//! kind = "wasm"           # or "program"
+//! entry = "foo.wasm"      # the file in the package that runs
+//! systems = ["linux"]     # left out: every system
+//! arch = ["x86_64"]       # programs only, and required for them
+//! permissions = ["cache"] # a private cache store
+//!
+//! [[reads]]
+//! id = "foo"
+//! name = "Foo drawings"
+//! extensions = ["foo"]
+//! magic = [{ offset = 0, bytes = "464f4f21" }]
+//! companions = ["*.fooidx"]
+//! ```
+
+use serde::Deserialize;
+use std::fmt;
+
+/// A manifest larger than this is refused before it is parsed.
+pub const MAX_BYTES: usize = 64 * 1024;
+/// The contract this Coxswain speaks: `wit/plugin.wit`'s `major.minor`.
+pub const CONTRACT: (u32, u32) = (0, 1);
+
+/// The systems a plugin may name, as Rust's `std::env::consts::OS` spells them.
+pub const SYSTEMS: &[&str] =
+    &["freebsd", "dragonfly", "openbsd", "netbsd", "illumos", "solaris", "linux", "android", "macos", "windows"];
+/// The architectures a program may name, as `std::env::consts::ARCH` spells them.
+pub const ARCHES: &[&str] = &["x86_64", "aarch64", "x86", "arm", "riscv64", "powerpc64", "loongarch64", "s390x"];
+
+const MAX_ID: usize = 64;
+const MAX_SHOWN: usize = 128;
+const MAX_ENTRY: usize = 128;
+const MAX_READS: usize = 32;
+const MAX_EXTENSIONS: usize = 64;
+const MAX_EXTENSION: usize = 16;
+const MAX_MAGIC: usize = 8;
+const MAX_MAGIC_OFFSET: u32 = 4096;
+const MAX_MAGIC_BYTES: usize = 64;
+const MAX_COMPANIONS: usize = 16;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    /// A sealed WebAssembly component.
+    Wasm,
+    /// A separate program over stdin/stdout, installed only with a trust warning.
+    Program,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Permission {
+    /// A private cache store, handed in as a handle (#863 decision 13).
+    Cache,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Manifest {
+    pub id: String,
+    pub name: String,
+    pub publisher: String,
+    pub version: String,
+    pub contract: (u32, u32),
+    pub kind: Kind,
+    pub entry: String,
+    /// None: every system.
+    pub systems: Option<Vec<String>>,
+    /// Empty for WebAssembly.
+    pub arch: Vec<String>,
+    pub permissions: Vec<Permission>,
+    pub reads: Vec<Read>,
+}
+
+/// One file type a plugin reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Read {
+    pub id: String,
+    pub name: String,
+    /// Lower case, without the dot.
+    pub extensions: Vec<String>,
+    pub magic: Vec<Magic>,
+    /// The companions' extensions, lower case, without the dot (written `*.ext`): the file's own
+    /// name with that extension, in the same folder.
+    pub companions: Vec<String>,
+}
+
+/// Bytes the file has at an offset.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Magic {
+    pub offset: u32,
+    pub bytes: Vec<u8>,
+}
+
+/// Why a manifest is refused, and which field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    /// As `plugin.id` or `reads[2].extensions[0]`; empty for the file as a whole.
+    pub field: String,
+    pub why: Why,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Why {
+    TooLarge,
+    NotUtf8,
+    /// TOML's own message (an unknown field, a missing one, a wrong type), with the characters
+    /// that could disguise it replaced.
+    Syntax(String),
+    Empty,
+    TooLong(usize),
+    TooMany(usize),
+    /// A control, bidirectional, invisible character, or space at either end.
+    Disguised,
+    /// Not of the form the field takes.
+    Form(&'static str),
+    Duplicate,
+    UnknownSystem,
+    UnknownArch,
+    Contract,
+    /// `arch` on WebAssembly, or none on a program.
+    Arch,
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let why = match &self.why {
+            Why::TooLarge => format!("larger than {} KiB", MAX_BYTES / 1024),
+            Why::NotUtf8 => "not UTF-8".into(),
+            Why::Syntax(m) => m.clone(),
+            Why::Empty => "empty".into(),
+            Why::TooLong(n) => format!("longer than {n} bytes"),
+            Why::TooMany(n) => format!("more than {n}"),
+            Why::Disguised => "holds control, invisible or direction characters, or spaces at an end".into(),
+            Why::Form(f) => format!("must be {f}"),
+            Why::Duplicate => "named twice".into(),
+            Why::UnknownSystem => format!("not one of {}", SYSTEMS.join(", ")),
+            Why::UnknownArch => format!("not one of {}", ARCHES.join(", ")),
+            Why::Contract => format!("not a contract this Coxswain speaks ({}.{})", CONTRACT.0, CONTRACT.1),
+            Why::Arch => "required for a program, and not allowed for WebAssembly".into(),
+        };
+        if self.field.is_empty() { write!(f, "plugin.toml: {why}") } else { write!(f, "plugin.toml, {}: {why}", self.field) }
+    }
+}
+
+impl std::error::Error for Refusal {}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawFile {
+    plugin: RawPlugin,
+    reads: Vec<RawRead>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawPlugin {
+    id: String,
+    name: String,
+    publisher: String,
+    version: String,
+    contract: String,
+    kind: Kind,
+    entry: String,
+    systems: Option<Vec<String>>,
+    arch: Option<Vec<String>>,
+    #[serde(default)]
+    permissions: Vec<Permission>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawRead {
+    id: String,
+    name: String,
+    #[serde(default)]
+    extensions: Vec<String>,
+    #[serde(default)]
+    magic: Vec<RawMagic>,
+    #[serde(default)]
+    companions: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawMagic {
+    offset: u32,
+    bytes: String,
+}
+
+fn refuse<T>(field: impl Into<String>, why: Why) -> Result<T, Refusal> {
+    Err(Refusal { field: field.into(), why })
+}
+
+/// Characters that make a text look like something it is not: format and invisible characters,
+/// direction marks and overrides, fillers that draw as nothing.
+fn disguising(c: char) -> bool {
+    c.is_control()
+        || matches!(c,
+            '\u{00AD}' | '\u{034F}' | '\u{061C}' | '\u{115F}' | '\u{1160}' | '\u{17B4}' | '\u{17B5}'
+            | '\u{180B}'..='\u{180F}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}' | '\u{3164}' | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}'
+            | '\u{FFA0}' | '\u{FFF0}'..='\u{FFFB}' | '\u{E0000}'..='\u{E0FFF}')
+}
+
+/// A text the user is shown.
+fn shown(field: &str, s: &str) -> Result<(), Refusal> {
+    if s.is_empty() {
+        return refuse(field, Why::Empty);
+    }
+    if s.len() > MAX_SHOWN {
+        return refuse(field, Why::TooLong(MAX_SHOWN));
+    }
+    if s.chars().any(disguising) || s.trim() != s {
+        return refuse(field, Why::Disguised);
+    }
+    Ok(())
+}
+
+/// Names Windows keeps for devices, whatever their extension: never a folder or file of ours.
+fn reserved(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").to_ascii_lowercase();
+    matches!(stem.as_str(), "con" | "prn" | "aux" | "nul")
+        || (stem.len() == 4
+            && (stem.starts_with("com") || stem.starts_with("lpt"))
+            && stem.as_bytes()[3].is_ascii_digit())
+}
+
+/// An id: also a folder name.
+fn id(field: &str, s: &str) -> Result<(), Refusal> {
+    const FORM: &str = "lower-case letters, digits and '-', starting with a letter or digit";
+    if s.is_empty() {
+        return refuse(field, Why::Empty);
+    }
+    if s.len() > MAX_ID {
+        return refuse(field, Why::TooLong(MAX_ID));
+    }
+    let ok = s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && !s.starts_with('-')
+        && !s.ends_with('-');
+    if !ok || reserved(s) {
+        return refuse(field, Why::Form(FORM));
+    }
+    Ok(())
+}
+
+fn entry(field: &str, s: &str, kind: Kind) -> Result<(), Refusal> {
+    const FORM: &str = "a plain file name: letters, digits, '.', '_' and '-', not starting or ending with '.'";
+    if s.is_empty() {
+        return refuse(field, Why::Empty);
+    }
+    if s.len() > MAX_ENTRY {
+        return refuse(field, Why::TooLong(MAX_ENTRY));
+    }
+    let ok = s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        && !s.starts_with('.')
+        && !s.ends_with('.');
+    if !ok || reserved(s) {
+        return refuse(field, Why::Form(FORM));
+    }
+    if kind == Kind::Wasm && !s.ends_with(".wasm") {
+        return refuse(field, Why::Form("a .wasm file for a WebAssembly plugin"));
+    }
+    Ok(())
+}
+
+fn extension(field: &str, s: &str) -> Result<(), Refusal> {
+    if s.is_empty() {
+        return refuse(field, Why::Empty);
+    }
+    if s.len() > MAX_EXTENSION {
+        return refuse(field, Why::TooLong(MAX_EXTENSION));
+    }
+    if !s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()) {
+        return refuse(field, Why::Form("lower-case letters and digits, without the dot"));
+    }
+    Ok(())
+}
+
+/// `1.2.3`: three numbers without leading zeros.
+fn version(field: &str, s: &str) -> Result<(), Refusal> {
+    let parts: Vec<&str> = s.split('.').collect();
+    let number = |p: &&str| !p.is_empty() && p.len() <= 9 && p.bytes().all(|b| b.is_ascii_digit()) && (p.len() == 1 || !p.starts_with('0'));
+    if parts.len() != 3 || !parts.iter().all(number) {
+        return refuse(field, Why::Form("three numbers, as 1.2.3"));
+    }
+    Ok(())
+}
+
+/// `major.minor`, spoken by this Coxswain: before 1.0 the same minor, from 1.0 the same major and
+/// a minor not newer than ours.
+fn contract(field: &str, s: &str) -> Result<(u32, u32), Refusal> {
+    let mut it = s.split('.');
+    let num = |p: Option<&str>| p.filter(|p| !p.is_empty() && p.len() <= 9 && p.bytes().all(|b| b.is_ascii_digit())).and_then(|p| p.parse::<u32>().ok());
+    let (Some(major), Some(minor), None) = (num(it.next()), num(it.next()), it.next()) else {
+        return refuse(field, Why::Form("two numbers, as 0.1"));
+    };
+    let speaks = if CONTRACT.0 == 0 { (major, minor) == CONTRACT } else { major == CONTRACT.0 && minor <= CONTRACT.1 };
+    if !speaks {
+        return refuse(field, Why::Contract);
+    }
+    Ok((major, minor))
+}
+
+fn unique<'a>(field: &str, items: impl IntoIterator<Item = &'a str>) -> Result<(), Refusal> {
+    let mut seen = std::collections::HashSet::new();
+    for (i, s) in items.into_iter().enumerate() {
+        if !seen.insert(s) {
+            return refuse(format!("{field}[{i}]"), Why::Duplicate);
+        }
+    }
+    Ok(())
+}
+
+fn at_most<T>(field: &str, v: &[T], max: usize) -> Result<(), Refusal> {
+    if v.len() > max { refuse(field, Why::TooMany(max)) } else { Ok(()) }
+}
+
+/// TOML's message for the user, with nothing in it that could disguise it.
+fn syntax(e: toml::de::Error) -> Refusal {
+    let mut m: String = e.message().chars().map(|c| if disguising(c) { '\u{FFFD}' } else { c }).collect();
+    if m.len() > 512 {
+        let mut cut = 512;
+        while !m.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        m.truncate(cut);
+    }
+    Refusal { field: String::new(), why: Why::Syntax(m) }
+}
+
+/// Parse and check a manifest; every rule above, or a refusal naming the field.
+pub fn parse(bytes: &[u8]) -> Result<Manifest, Refusal> {
+    if bytes.len() > MAX_BYTES {
+        return refuse("", Why::TooLarge);
+    }
+    let text = std::str::from_utf8(bytes).map_err(|_| Refusal { field: String::new(), why: Why::NotUtf8 })?;
+    let raw: RawFile = toml::from_str(text).map_err(syntax)?;
+    let p = raw.plugin;
+
+    id("plugin.id", &p.id)?;
+    shown("plugin.name", &p.name)?;
+    shown("plugin.publisher", &p.publisher)?;
+    version("plugin.version", &p.version)?;
+    let contract = contract("plugin.contract", &p.contract)?;
+    entry("plugin.entry", &p.entry, p.kind)?;
+
+    if let Some(systems) = &p.systems {
+        if systems.is_empty() {
+            return refuse("plugin.systems", Why::Empty);
+        }
+        for (i, s) in systems.iter().enumerate() {
+            if !SYSTEMS.contains(&s.as_str()) {
+                return refuse(format!("plugin.systems[{i}]"), Why::UnknownSystem);
+            }
+        }
+        unique("plugin.systems", systems.iter().map(String::as_str))?;
+    }
+    let arch = match (p.kind, p.arch) {
+        (Kind::Wasm, None) => Vec::new(),
+        (Kind::Program, Some(a)) if !a.is_empty() => {
+            for (i, s) in a.iter().enumerate() {
+                if !ARCHES.contains(&s.as_str()) {
+                    return refuse(format!("plugin.arch[{i}]"), Why::UnknownArch);
+                }
+            }
+            unique("plugin.arch", a.iter().map(String::as_str))?;
+            a
+        }
+        _ => return refuse("plugin.arch", Why::Arch),
+    };
+    let mut seen = std::collections::HashSet::new();
+    for (i, perm) in p.permissions.iter().enumerate() {
+        if !seen.insert(*perm) {
+            return refuse(format!("plugin.permissions[{i}]"), Why::Duplicate);
+        }
+    }
+
+    if raw.reads.is_empty() {
+        return refuse("reads", Why::Empty);
+    }
+    at_most("reads", &raw.reads, MAX_READS)?;
+    let mut reads: Vec<Read> = Vec::with_capacity(raw.reads.len());
+    for (r, read) in raw.reads.into_iter().enumerate() {
+        let at = |f: &str| format!("reads[{r}].{f}");
+        id(&at("id"), &read.id)?;
+        if reads.iter().any(|seen| seen.id == read.id) {
+            return refuse(at("id"), Why::Duplicate);
+        }
+        shown(&at("name"), &read.name)?;
+        if read.extensions.is_empty() && read.magic.is_empty() {
+            return refuse(at("extensions"), Why::Form("given, or magic bytes, or both"));
+        }
+        at_most(&at("extensions"), &read.extensions, MAX_EXTENSIONS)?;
+        for (i, e) in read.extensions.iter().enumerate() {
+            extension(&format!("{}[{i}]", at("extensions")), e)?;
+        }
+        unique(&at("extensions"), read.extensions.iter().map(String::as_str))?;
+
+        at_most(&at("magic"), &read.magic, MAX_MAGIC)?;
+        let mut magic = Vec::with_capacity(read.magic.len());
+        for (i, m) in read.magic.iter().enumerate() {
+            let field = format!("{}[{i}]", at("magic"));
+            if m.offset > MAX_MAGIC_OFFSET {
+                return refuse(format!("{field}.offset"), Why::Form("at most 4096"));
+            }
+            let hex = m.bytes.as_bytes();
+            let digit = |b: u8| (b as char).to_digit(16);
+            if hex.is_empty() || hex.len() % 2 != 0 || hex.len() > 2 * MAX_MAGIC_BYTES || !hex.iter().all(|b| b.is_ascii_hexdigit()) {
+                return refuse(format!("{field}.bytes"), Why::Form("1 to 64 bytes in hexadecimal, as \"89504e47\""));
+            }
+            let bytes = hex.chunks(2).map(|c| (digit(c[0]).unwrap() * 16 + digit(c[1]).unwrap()) as u8).collect();
+            magic.push(Magic { offset: m.offset, bytes });
+        }
+
+        at_most(&at("companions"), &read.companions, MAX_COMPANIONS)?;
+        let mut companions = Vec::with_capacity(read.companions.len());
+        for (i, c) in read.companions.iter().enumerate() {
+            let field = format!("{}[{i}]", at("companions"));
+            let Some(ext) = c.strip_prefix("*.") else {
+                return refuse(field, Why::Form("*.ext: the file's own name with another extension"));
+            };
+            extension(&field, ext)?;
+            companions.push(ext.to_string());
+        }
+        unique(&at("companions"), companions.iter().map(String::as_str))?;
+        reads.push(Read { id: read.id, name: read.name, extensions: read.extensions, magic, companions });
+    }
+
+    Ok(Manifest {
+        id: p.id,
+        name: p.name,
+        publisher: p.publisher,
+        version: p.version,
+        contract,
+        kind: p.kind,
+        entry: p.entry,
+        systems: p.systems,
+        arch,
+        permissions: p.permissions,
+        reads,
+    })
+}
+
+impl Manifest {
+    /// Whether the plugin names this system and, for a program, this architecture (#863
+    /// decision 16).
+    pub fn runs_here(&self) -> bool {
+        self.systems.as_ref().is_none_or(|s| s.iter().any(|s| s == std::env::consts::OS))
+            && (self.kind == Kind::Wasm || self.arch.iter().any(|a| a == std::env::consts::ARCH))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WASM: &str = r#"
+[plugin]
+id = "foo-reader"
+name = "Foo reader"
+publisher = "Example Ltd"
+version = "1.2.0"
+contract = "0.1"
+kind = "wasm"
+entry = "foo.wasm"
+permissions = ["cache"]
+
+[[reads]]
+id = "foo"
+name = "Foo drawings"
+extensions = ["foo", "foox"]
+magic = [{ offset = 0, bytes = "464f4f21" }]
+companions = ["*.fooidx"]
+
+[[reads]]
+id = "bar"
+name = "Bar tables"
+magic = [{ offset = 128, bytes = "424152" }]
+"#;
+
+    const PROGRAM: &str = r#"
+[plugin]
+id = "j-reader"
+name = "J reader"
+publisher = "Someone"
+version = "0.0.1"
+contract = "0.1"
+kind = "program"
+entry = "j-reader.exe"
+systems = ["windows", "linux"]
+arch = ["x86_64", "aarch64"]
+
+[[reads]]
+id = "j"
+name = "J files"
+extensions = ["j"]
+"#;
+
+    #[test]
+    fn a_webassembly_manifest_reads_whole() {
+        let m = parse(WASM.as_bytes()).unwrap();
+        assert_eq!((m.id.as_str(), m.kind, m.contract), ("foo-reader", Kind::Wasm, (0, 1)));
+        assert_eq!(m.systems, None);
+        assert!(m.arch.is_empty());
+        assert_eq!(m.permissions, vec![Permission::Cache]);
+        assert_eq!(m.reads.len(), 2);
+        assert_eq!(m.reads[0].magic, vec![Magic { offset: 0, bytes: b"FOO!".to_vec() }]);
+        assert_eq!(m.reads[0].companions, vec!["fooidx"]);
+        assert!(m.runs_here());
+    }
+
+    #[test]
+    fn a_program_manifest_names_its_systems_and_arches() {
+        let m = parse(PROGRAM.as_bytes()).unwrap();
+        assert_eq!(m.kind, Kind::Program);
+        assert_eq!(m.systems.as_deref(), Some(&["windows".to_string(), "linux".to_string()][..]));
+        assert_eq!(m.arch, vec!["x86_64", "aarch64"]);
+        let here = (std::env::consts::OS == "windows" || std::env::consts::OS == "linux")
+            && (std::env::consts::ARCH == "x86_64" || std::env::consts::ARCH == "aarch64");
+        assert_eq!(m.runs_here(), here);
+    }
+
+    #[test]
+    fn a_webassembly_plugin_may_narrow_its_systems() {
+        let other = if std::env::consts::OS == "freebsd" { "linux" } else { "freebsd" };
+        let m = parse(WASM.replace("kind = \"wasm\"", &format!("kind = \"wasm\"\nsystems = [\"{other}\"]")).as_bytes()).unwrap();
+        assert!(!m.runs_here());
+    }
+
+    /// `from` with its first `line` replaced by `with`.
+    fn changed(from: &str, line: &str, with: &str) -> String {
+        assert!(from.contains(line), "{line}");
+        from.replacen(line, with, 1)
+    }
+
+    fn refused(text: &str) -> Refusal {
+        match parse(text.as_bytes()) {
+            Ok(m) => panic!("accepted: {m:?}\n{text}"),
+            Err(r) => r,
+        }
+    }
+
+    #[test]
+    fn each_rule_refuses_and_names_its_field() {
+        let id = "id = \"foo-reader\"";
+        let name = "name = \"Foo reader\"";
+        let entry = "entry = \"foo.wasm\"";
+        let cases: Vec<(String, &str, Why)> = vec![
+            (changed(WASM, id, "id = \"\""), "plugin.id", Why::Empty),
+            (changed(WASM, id, "id = \"../etc\""), "plugin.id", Why::Form("")),
+            (changed(WASM, id, "id = \"Foo\""), "plugin.id", Why::Form("")),
+            (changed(WASM, id, "id = \"-foo\""), "plugin.id", Why::Form("")),
+            (changed(WASM, id, "id = \"con\""), "plugin.id", Why::Form("")),
+            (changed(WASM, id, "id = \"lpt1\""), "plugin.id", Why::Form("")),
+            (changed(WASM, id, &format!("id = \"{}\"", "a".repeat(65))), "plugin.id", Why::TooLong(MAX_ID)),
+            (changed(WASM, name, "name = \"Foo\u{202E}redaer\""), "plugin.name", Why::Disguised),
+            (changed(WASM, name, "name = \"Foo\u{200B}reader\""), "plugin.name", Why::Disguised),
+            (changed(WASM, name, "name = \"Foo\\u0007\""), "plugin.name", Why::Disguised),
+            (changed(WASM, name, "name = \"Foo\\nreader\""), "plugin.name", Why::Disguised),
+            (changed(WASM, name, "name = \" Foo\""), "plugin.name", Why::Disguised),
+            (changed(WASM, name, "name = \"\""), "plugin.name", Why::Empty),
+            (changed(WASM, name, &format!("name = \"{}\"", "é".repeat(65))), "plugin.name", Why::TooLong(MAX_SHOWN)),
+            (changed(WASM, "publisher = \"Example Ltd\"", "publisher = \"Example\u{2066}Ltd\""), "plugin.publisher", Why::Disguised),
+            (changed(WASM, "version = \"1.2.0\"", "version = \"1.2\""), "plugin.version", Why::Form("")),
+            (changed(WASM, "version = \"1.2.0\"", "version = \"01.2.0\""), "plugin.version", Why::Form("")),
+            (changed(WASM, "version = \"1.2.0\"", "version = \"1.2.0-beta\""), "plugin.version", Why::Form("")),
+            (changed(WASM, "contract = \"0.1\"", "contract = \"0.2\""), "plugin.contract", Why::Contract),
+            (changed(WASM, "contract = \"0.1\"", "contract = \"1.0\""), "plugin.contract", Why::Contract),
+            (changed(WASM, "contract = \"0.1\"", "contract = \"0.1.0\""), "plugin.contract", Why::Form("")),
+            (changed(WASM, entry, "entry = \"../foo.wasm\""), "plugin.entry", Why::Form("")),
+            (changed(WASM, entry, "entry = \"sub/foo.wasm\""), "plugin.entry", Why::Form("")),
+            (changed(WASM, entry, "entry = \"sub\\\\foo.wasm\""), "plugin.entry", Why::Form("")),
+            (changed(WASM, entry, "entry = \".foo.wasm\""), "plugin.entry", Why::Form("")),
+            (changed(WASM, entry, "entry = \"/foo.wasm\""), "plugin.entry", Why::Form("")),
+            (changed(WASM, entry, "entry = \"C:foo.wasm\""), "plugin.entry", Why::Form("")),
+            (changed(WASM, entry, "entry = \"nul.wasm\""), "plugin.entry", Why::Form("")),
+            (changed(WASM, entry, "entry = \"foo.exe\""), "plugin.entry", Why::Form("")),
+            (changed(WASM, entry, "entry = \"foo.wasm\"\nsystems = []"), "plugin.systems", Why::Empty),
+            (changed(WASM, entry, "entry = \"foo.wasm\"\nsystems = [\"plan9\"]"), "plugin.systems[0]", Why::UnknownSystem),
+            (changed(WASM, entry, "entry = \"foo.wasm\"\nsystems = [\"linux\", \"linux\"]"), "plugin.systems[1]", Why::Duplicate),
+            (changed(WASM, entry, "entry = \"foo.wasm\"\narch = [\"x86_64\"]"), "plugin.arch", Why::Arch),
+            (changed(PROGRAM, "arch = [\"x86_64\", \"aarch64\"]", ""), "plugin.arch", Why::Arch),
+            (changed(PROGRAM, "arch = [\"x86_64\", \"aarch64\"]", "arch = []"), "plugin.arch", Why::Arch),
+            (changed(PROGRAM, "arch = [\"x86_64\", \"aarch64\"]", "arch = [\"vax\"]"), "plugin.arch[0]", Why::UnknownArch),
+            (changed(PROGRAM, "arch = [\"x86_64\", \"aarch64\"]", "arch = [\"x86_64\", \"x86_64\"]"), "plugin.arch[1]", Why::Duplicate),
+            (changed(WASM, "permissions = [\"cache\"]", "permissions = [\"cache\", \"cache\"]"), "plugin.permissions[1]", Why::Duplicate),
+            (changed(WASM, "extensions = [\"foo\", \"foox\"]", "extensions = [\"FOO\"]"), "reads[0].extensions[0]", Why::Form("")),
+            (changed(WASM, "extensions = [\"foo\", \"foox\"]", "extensions = [\".foo\"]"), "reads[0].extensions[0]", Why::Form("")),
+            (changed(WASM, "extensions = [\"foo\", \"foox\"]", "extensions = [\"foo\", \"foo\"]"), "reads[0].extensions[1]", Why::Duplicate),
+            (changed(WASM, "extensions = [\"foo\", \"foox\"]", "extensions = [\"abcdefghijklmnopq\"]"), "reads[0].extensions[0]", Why::TooLong(MAX_EXTENSION)),
+            (changed(WASM, "magic = [{ offset = 128, bytes = \"424152\" }]", ""), "reads[1].extensions", Why::Form("")),
+            (changed(WASM, "offset = 128", "offset = 4097"), "reads[1].magic[0].offset", Why::Form("")),
+            (changed(WASM, "bytes = \"424152\"", "bytes = \"42415\""), "reads[1].magic[0].bytes", Why::Form("")),
+            (changed(WASM, "bytes = \"424152\"", "bytes = \"\""), "reads[1].magic[0].bytes", Why::Form("")),
+            (changed(WASM, "bytes = \"424152\"", "bytes = \"zz\""), "reads[1].magic[0].bytes", Why::Form("")),
+            (changed(WASM, "bytes = \"424152\"", &format!("bytes = \"{}\"", "00".repeat(65))), "reads[1].magic[0].bytes", Why::Form("")),
+            (changed(WASM, "companions = [\"*.fooidx\"]", "companions = [\"../*.fooidx\"]"), "reads[0].companions[0]", Why::Form("")),
+            (changed(WASM, "companions = [\"*.fooidx\"]", "companions = [\"*.foo/x\"]"), "reads[0].companions[0]", Why::Form("")),
+            (changed(WASM, "companions = [\"*.fooidx\"]", "companions = [\"*\"]"), "reads[0].companions[0]", Why::Form("")),
+            (changed(WASM, "companions = [\"*.fooidx\"]", "companions = [\"*.a\", \"*.a\"]"), "reads[0].companions[1]", Why::Duplicate),
+            (changed(WASM, "id = \"bar\"", "id = \"foo\""), "reads[1].id", Why::Duplicate),
+        ];
+        for (text, field, why) in cases {
+            let r = refused(&text);
+            assert_eq!(r.field, field, "{r}\n{text}");
+            match (&r.why, &why) {
+                (Why::Form(_), Why::Form(_)) => {}
+                _ => assert_eq!(r.why, why, "{r}\n{text}"),
+            }
+            assert!(!r.to_string().is_empty());
+        }
+    }
+
+    #[test]
+    fn what_toml_cannot_take_is_refused_whole() {
+        for text in [
+            changed(WASM, "permissions = [\"cache\"]", "permissions = [\"network\"]"),
+            changed(WASM, "kind = \"wasm\"", "kind = \"dll\""),
+            changed(WASM, "kind = \"wasm\"", ""),
+            changed(WASM, "entry = \"foo.wasm\"", "entry = \"foo.wasm\"\nsigned = true"),
+            changed(WASM, "companions = [\"*.fooidx\"]", "companions = [\"*.fooidx\"]\nicon = \"x.png\""),
+            changed(WASM, "offset = 0", "offset = -1"),
+            format!("{WASM}\n[extra]\nx = 1\n"),
+            WASM.replace("[[reads]]", "[[read]]"),
+            "[plugin]\n".into(),
+            String::new(),
+        ] {
+            let r = refused(&text);
+            assert!(matches!(r.why, Why::Syntax(_)), "{r:?}\n{text}");
+        }
+        let empty = "reads = []\n".to_string() + WASM.split("[[reads]]").next().unwrap();
+        assert_eq!(refused(&empty).field, "reads");
+        let many = WASM.to_string() + &(0..32).map(|i| format!("[[reads]]\nid = \"r{i}\"\nname = \"R\"\nextensions = [\"r\"]\n")).collect::<String>();
+        assert_eq!(refused(&many).why, Why::TooMany(MAX_READS));
+    }
+
+    #[test]
+    fn a_large_or_broken_file_is_refused_before_parsing() {
+        let big = format!("{WASM}#{}", "x".repeat(MAX_BYTES));
+        assert_eq!(refused(&big).why, Why::TooLarge);
+        assert_eq!(parse(b"[plugin]\nid = \"\xff\"").unwrap_err().why, Why::NotUtf8);
+    }
+
+    #[test]
+    fn a_syntax_message_cannot_carry_disguising_characters() {
+        let text = changed(WASM, "entry = \"foo.wasm\"", "entry = \"foo.wasm\"\n\"evil\u{202E}\" = 1");
+        let Why::Syntax(m) = refused(&text).why else { panic!() };
+        assert!(!m.chars().any(disguising), "{m:?}");
+    }
+
+    /// What the parser accepts, checked again here without its own helpers.
+    fn assert_sane(m: &Manifest) {
+        let plain_id = |s: &str| !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+        assert!(plain_id(&m.id), "{:?}", m.id);
+        assert!(!m.entry.contains(['/', '\\', ':']) && !m.entry.starts_with('.') && !m.entry.is_empty(), "{:?}", m.entry);
+        for s in [&m.name, &m.publisher] {
+            assert!(!s.is_empty() && s.len() <= 128 && !s.chars().any(|c| c.is_control() || ('\u{200B}'..='\u{202E}').contains(&c) || ('\u{2066}'..='\u{2069}').contains(&c)), "{s:?}");
+        }
+        assert!((1..=32).contains(&m.reads.len()));
+        for r in &m.reads {
+            assert!(plain_id(&r.id));
+            assert!(!r.extensions.is_empty() || !r.magic.is_empty());
+            for e in r.extensions.iter().chain(&r.companions) {
+                assert!(!e.is_empty() && e.len() <= 16 && e.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()), "{e:?}");
+            }
+            for g in &r.magic {
+                assert!(g.offset <= 4096 && (1..=64).contains(&g.bytes.len()));
+            }
+        }
+        assert_eq!(m.kind == Kind::Wasm, m.arch.is_empty());
+    }
+
+    /// Fuzz-like: byte flips, cuts, copies and hostile pieces put into valid manifests, from a
+    /// fixed seed. The parser never panics, and what it accepts is sane.
+    #[test]
+    fn mutated_manifests_never_panic_and_what_passes_is_sane() {
+        const PIECES: &[&str] = &[
+            "\"", "'", "=", "[", "]", "[[reads]]", "\n", "\\", "\\u202E", "\u{202E}", "\u{200B}", "..", "/", "\\\\",
+            "*.", "-", "con", "{", "}", ",", "#", "\"\"\"", "0x", "1e9", "inf", "\u{0}", "é", "\r\n",
+        ];
+        let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut next = move |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n.max(1) as u64) as usize
+        };
+        let (mut accepted, mut refused) = (0, 0);
+        for round in 0..20_000 {
+            let mut b = if round % 2 == 0 { WASM } else { PROGRAM }.as_bytes().to_vec();
+            for _ in 0..1 + next(4) {
+                let at = next(b.len() + 1);
+                match next(4) {
+                    0 if !b.is_empty() => {
+                        let i = at.min(b.len() - 1);
+                        b[i] = next(256) as u8;
+                    }
+                    1 => {
+                        let end = (at + next(16)).min(b.len());
+                        b.drain(at..end);
+                    }
+                    2 => {
+                        let end = (at + next(64)).min(b.len());
+                        let copy = b[at..end].to_vec();
+                        let to = next(b.len() + 1);
+                        b.splice(to..to, copy);
+                    }
+                    _ => {
+                        let piece = PIECES[next(PIECES.len())].as_bytes();
+                        b.splice(at..at, piece.iter().copied());
+                    }
+                }
+            }
+            match parse(&b) {
+                Ok(m) => {
+                    assert_sane(&m);
+                    accepted += 1;
+                }
+                Err(r) => {
+                    assert!(!r.to_string().is_empty());
+                    refused += 1;
+                }
+            }
+        }
+        // Both ways taken: the mutations are neither all harmless nor all fatal.
+        assert!(accepted > 100 && refused > 100, "{accepted} accepted, {refused} refused");
+    }
+}
