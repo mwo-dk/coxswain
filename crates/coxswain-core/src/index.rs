@@ -1195,8 +1195,9 @@ pub fn matcher(query: &str) -> Option<impl Fn(&Path) -> bool> {
 /// SQL before the matcher sees them: the longest literal run of a term that must match (no
 /// `!`, no `|`), and whether it is matched as it is (`case:`). Without `case:` it is the
 /// lowercase ASCII part only, as SQL's `lower` folds ASCII alone; `None` when there is none.
-/// A name whose own letters fold to ASCII by Unicode rules (the Kelvin sign to `k`) may pass
-/// the matcher and not the sieve: such names are not worth a full read of the rows.
+/// A name whose Unicode lowering makes ASCII of other letters (the Kelvin sign to `k`) and
+/// still keeps its length in bytes (two `İ` and a Kelvin sign) may pass the matcher and not
+/// the sieve: such names are not worth a full read of the rows.
 pub fn literal(query: &str) -> Option<(String, bool)> {
     let q = Query::parse(query);
     q.terms

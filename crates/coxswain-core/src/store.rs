@@ -242,9 +242,9 @@ impl Signs {
         self.bits.truncate(to * self.width);
     }
 
-    /// The `keep` passages whose signs are most like `wanted`'s: (file, number). Parts of
-    /// 65,536 passages each are gone through on all cores, each keeping its best.
-    fn closest(&self, wanted: &[u64], keep: usize) -> Vec<(i64, u32)> {
+    /// The `keep` passages whose signs are most like `wanted`'s, of files not in `skip`: (file,
+    /// number). Parts of 65,536 passages each are gone through on all cores, each keeping its best.
+    fn closest(&self, wanted: &[u64], keep: usize, skip: &HashSet<i64>) -> Vec<(i64, u32)> {
         use rayon::prelude::*;
         use std::cmp::Reverse;
         use std::collections::BinaryHeap;
@@ -261,6 +261,9 @@ impl Signs {
                 let mut best: BinaryHeap<Reverse<(u32, usize)>> =
                     BinaryHeap::with_capacity(keep + 1);
                 for (i, s) in part.chunks_exact(self.width).enumerate() {
+                    if !skip.is_empty() && skip.contains(&self.files[p * PART + i]) {
+                        continue;
+                    }
                     let a = crate::meaning::alike(wanted, s);
                     if best.len() < keep {
                         best.push(Reverse((a, p * PART + i)));
@@ -2660,11 +2663,28 @@ impl Store {
             }
         };
         // The signs sieve out all but the thousand closest; their vectors say how close.
-        let close = self.with_signs(|s| s.closest(&signs(&pack(&q)), 1000));
         // Folders gone from a disk that is here keep their rows, never given (as before 2.38),
-        // nor without `away` those of disks that are not plugged in. Dropped before the best
-        // score is taken, so a hidden passage cannot push live ones below its window.
+        // nor without `away` those of disks that are not plugged in. Left out by the sieve and
+        // before the best score is taken, so a hidden passage takes no place among the thousand
+        // and cannot push live ones below its window.
         let hidden = self.hidden(away);
+        let skip: HashSet<i64> = if hidden.is_empty() {
+            HashSet::new()
+        } else {
+            let db = self.db.lock().unwrap();
+            let Ok(mut ids) = db.prepare_cached("SELECT id FROM files WHERE path > ?1 AND path < ?2") else {
+                return vec![];
+            };
+            hidden
+                .iter()
+                .flat_map(|(from, to)| {
+                    ids.query_map([from, to], |r| r.get::<_, i64>(0))
+                        .map(|rows| rows.flatten().collect::<Vec<_>>())
+                        .unwrap_or_default()
+                })
+                .collect()
+        };
+        let close = self.with_signs(|s| s.closest(&signs(&pack(&q)), 1000, &skip));
         let db = self.db.lock().unwrap();
         let Ok(mut vec) = db.prepare_cached("SELECT c.vector, f.path FROM chunks c JOIN files f ON f.id = c.file WHERE c.file = ?1 AND c.n = ?2")
         else {
@@ -7600,6 +7620,10 @@ mod tests {
         let old = key(&d.join("home/old")).unwrap();
         *store.offline.lock().unwrap() = vec![Offline { at: old.clone(), disk: None, gone: true }];
         assert_eq!(found(), [d.join("home/road.txt")]);
+        // The sieve gives none of its places to the hidden file.
+        let exact: i64 = store.db.lock().unwrap().query_row("SELECT id FROM files WHERE path = ?1", [key(&d.join("home/old/exact.txt")).unwrap()], |r| r.get(0)).unwrap();
+        let sieved = store.with_signs(|s| (s.closest(&s.bits[..s.width], 1000, &HashSet::new()), s.closest(&s.bits[..s.width], 1000, &HashSet::from([exact]))));
+        assert!(sieved.0.iter().any(|(f, _)| *f == exact) && !sieved.1.is_empty() && sieved.1.iter().all(|(f, _)| *f != exact));
         assert_eq!(store.passages("zebra quartz", None, 10_000).into_iter().map(|p| p.0).collect::<Vec<_>>(), [d.join("home/road.txt")]);
         // Away and left out (Find's line off): the same.
         *store.offline.lock().unwrap() = vec![Offline::path(&old)];
@@ -8036,7 +8060,7 @@ mod tests {
         let db = store.db.lock().unwrap();
         for _ in 0..3 {
             let t = Instant::now();
-            let close = store.with_signs(|s| s.closest(&wanted, 1000));
+            let close = store.with_signs(|s| s.closest(&wanted, 1000, &HashSet::new()));
             let sieve = t.elapsed().as_secs_f64() * 1000.0;
             let t = Instant::now();
             let mut vec = db
