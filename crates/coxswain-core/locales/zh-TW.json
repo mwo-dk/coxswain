@@ -3347,6 +3347,7 @@
  "settings.search_forget_confirm": "再按一次以刪除",
  "settings.search_names_only_none": "無",
  "settings.search_root_away": "索引中 {size}，磁碟未接上時仍保留：仍可找到 {files}。「移除」會將它遺忘。",
+ "settings.search_root_gone": "索引中 {size}，資料夾不在時仍保留；其中的檔案不會出現在搜尋中。「移除」會將它遺忘。",
  "settings.search_root_size": "索引中 {size}",
  "settings.search_roots_home": "你的家目錄",
  "settings.search_tool_gs": "Ghostscript：PostScript 檔案（.ps、.eps）的文字",

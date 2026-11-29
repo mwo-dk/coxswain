@@ -3415,6 +3415,7 @@
  "settings.search_forget_confirm": "برای حذف دوباره کلیک کنید",
  "settings.search_names_only_none": "هیچ",
  "settings.search_root_away": "{size} در نمایه، تا وقتی دیسکش وصل نیست نگه داشته می‌شود: {files} هنوز پیدا می‌شوند. «برداشتن» آن را فراموش می‌کند.",
+ "settings.search_root_gone": "{size} در نمایه، تا وقتی پوشه نیست نگه داشته می‌شود؛ پرونده‌هایش از جست‌وجو کنار گذاشته می‌شوند. «برداشتن» آن را فراموش می‌کند.",
  "settings.search_root_size": "{size} در نمایه",
  "settings.search_roots_home": "پوشه‌ی خانه‌ی شما",
  "settings.search_tool_gs": "Ghostscript: متن فایل‌های PostScript (‎.ps، ‎.eps)",

@@ -3423,6 +3423,7 @@
  "settings.search_forget_confirm": "Klikk igjen for å slette",
  "settings.search_names_only_none": "Ingen",
  "settings.search_root_away": "{size} i indeksen, beholdt mens disken ikke er koblet til: {files} kan fortsatt finnes. Fjern glemmer den.",
+ "settings.search_root_gone": "{size} i indeksen, beholdt mens mappen ikke finnes; filene i den er utelatt fra Søk. Fjern glemmer den.",
  "settings.search_root_size": "{size} i indeksen",
  "settings.search_roots_home": "Hjemmemappen din",
  "settings.search_tool_gs": "Ghostscript: teksten i PostScript-filer (.ps, .eps)",

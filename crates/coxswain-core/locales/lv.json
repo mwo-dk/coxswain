@@ -3499,6 +3499,7 @@
  "settings.search_forget_confirm": "Noklikšķiniet vēlreiz, lai dzēstu",
  "settings.search_names_only_none": "Nav",
  "settings.search_root_away": "{size} indeksā, saglabāts, kamēr disks nav pievienots: {files} joprojām var atrast. Noņemt to aizmirst.",
+ "settings.search_root_gone": "{size} indeksā, saglabāts, kamēr mapes nav; tās faili netiek iekļauti meklēšanā. Noņemt to aizmirst.",
  "settings.search_root_size": "{size} indeksā",
  "settings.search_roots_home": "Jūsu mājas mape",
  "settings.search_tool_gs": "Ghostscript: PostScript failu teksts (.ps, .eps)",

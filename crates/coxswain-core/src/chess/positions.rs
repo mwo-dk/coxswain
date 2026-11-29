@@ -706,6 +706,21 @@ impl Sizes {
     }
 }
 
+/// Marks a file sparse before it is sized, so a range written far into it does not make NTFS
+/// write zeros over the gap first (#1091). Best effort: a file system without it needs no help.
+#[cfg(windows)]
+fn mark_sparse(f: &File) {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::IO::DeviceIoControl;
+    use windows_sys::Win32::System::Ioctl::FSCTL_SET_SPARSE;
+    let mut returned = 0u32;
+    // SAFETY: the handle is open for the call; no buffers are passed or read.
+    unsafe { DeviceIoControl(f.as_raw_handle(), FSCTL_SET_SPARSE, std::ptr::null(), 0, std::ptr::null_mut(), 0, &mut returned, std::ptr::null_mut()) };
+}
+
+#[cfg(not(windows))]
+fn mark_sparse(_: &File) {}
+
 /// The runs merged in ranges (`in_parts`) straight into the one file `path`, as one merge
 /// would write it: counted first, so each range knows its place in the file and in its first
 /// block, then written there; the blocks a range ends and the next goes on with get their
@@ -734,6 +749,7 @@ fn merge_to<S: Send>(runs: &[Run], ranges: usize, job: &Job, path: &Path, side: 
         (at, n, prev) = (at + bytes, n + z.n, z.last.or(prev));
     }
     let f = File::create(path)?;
+    mark_sparse(&f);
     f.set_len(at)?;
     let wrote = in_parts(runs, ranges, job, |i, streams| {
         let (at, bytes, phase, prev) = starts[i];

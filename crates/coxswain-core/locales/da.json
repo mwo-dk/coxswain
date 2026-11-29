@@ -3423,6 +3423,7 @@
  "settings.search_forget_confirm": "Klik igen for at slette",
  "settings.search_names_only_none": "Ingen",
  "settings.search_root_away": "{size} i indekset, gemt mens disken ikke er sat i: {files} kan stadig findes. Fjern glemmer den.",
+ "settings.search_root_gone": "{size} i indekset, gemt mens mappen ikke er der; dens filer er udeladt af Find. Fjern glemmer den.",
  "settings.search_root_size": "{size} i indekset",
  "settings.search_roots_home": "Din hjemmemappe",
  "settings.search_tool_gs": "Ghostscript: teksten i PostScript-filer (.ps, .eps)",

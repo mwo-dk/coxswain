@@ -99,7 +99,8 @@ inside the one it holds, so a folder another user swaps for a link meanwhile can
 or the folders it makes, anywhere else. A folder on the way must be yours or the system's,
 and others may write it only when it has the sticky bit. Its group may write it (`775`) only
 when that group is your own: your primary group, named as you are, with no other member (the
-group most Linux systems and FreeBSD give each user). A restore through a folder of someone
+group most Linux systems and FreeBSD give each user). An ACL beyond its mode refuses it too (on
+Linux on a folder its group may write; on FreeBSD, NetBSD and illumos on any folder). A restore through a folder of someone
 else's, or one a shared group such as `users` may write, is refused
 ([Why does a restore say other users can change a folder?](#why-does-a-restore-say-other-users-can-change-a-folder)).
 Folders it makes are writable by you alone. When the disk refuses to move the item into place
@@ -196,10 +197,12 @@ your own (named as you are, your primary group, no other member); a shared group
 does not. Run as root, a restore also passes a user's folder that only that user may write
 (their home, a checkout of theirs: no sticky bit, no group or others writing) when the folder it
 is in is closed to others too, but never a second user's folder below it. `chmod g-w,o-w` on
-that folder lets the restore through, or copy the item out with **F5**. **F8** walks the same way
-before it puts a file in a disk's bin and leaves the file where it is when a restore could not
-pass ([Delete](delete.md#why-does-f8-say-other-users-can-change-a-folder)), so only an item put
-there by another program or an older Coxswain, or a folder changed since, meets this. When a file stands where
+that folder lets the restore through, or copy the item out with **F5**. A folder with an ACL
+beyond its mode is refused the same way: `getfacl` shows it, `setfacl -b` takes it away.
+**F8** walks the same way before it puts a file in a disk's bin and leaves the file where it is
+when a restore could not pass ([Delete](delete.md#why-does-f8-say-other-users-can-change-a-folder)),
+so only an item put there by another program or an older Coxswain, or a folder changed since,
+meets this. When a file stands where
 a folder on the way should be, the dialog says *… on the way is a file, not a folder: not put
 back*: move that file aside and restore again.
 

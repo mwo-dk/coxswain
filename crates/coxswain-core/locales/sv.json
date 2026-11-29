@@ -3423,6 +3423,7 @@
  "settings.search_forget_confirm": "Klicka igen för att radera",
  "settings.search_names_only_none": "Inga",
  "settings.search_root_away": "{size} i indexet, sparat medan disken inte är ansluten: {files} kan fortfarande hittas. Ta bort glömmer den.",
+ "settings.search_root_gone": "{size} i indexet, sparat medan mappen inte finns; dess filer utelämnas från Hitta. Ta bort glömmer den.",
  "settings.search_root_size": "{size} i indexet",
  "settings.search_roots_home": "Din hemmapp",
  "settings.search_tool_gs": "Ghostscript: texten i PostScript-filer (.ps, .eps)",

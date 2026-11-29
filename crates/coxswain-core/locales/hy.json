@@ -3415,6 +3415,7 @@
  "settings.search_forget_confirm": "Կրկին սեղմեք՝ ջնջելու համար",
  "settings.search_names_only_none": "Ոչ մեկը",
  "settings.search_root_away": "{size} ինդեքսում՝ պահվում է, քանի դեռ դրա սկավառակը միացված չէ․ {files} դեռ կարելի է գտնել։ «Հեռացնել»-ը մոռանում է այն։",
+ "settings.search_root_gone": "{size} ինդեքսում՝ պահվում է, քանի դեռ պանակը չկա․ դրա ֆայլերը Որոնումից դուրս են։ «Հեռացնել»-ը մոռանում է այն։",
  "settings.search_root_size": "{size} ինդեքսում",
  "settings.search_roots_home": "Ձեր տնային թղթապանակը",
  "settings.search_tool_gs": "Ghostscript՝ PostScript ֆայլերի տեքստը (.ps, .eps)",

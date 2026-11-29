@@ -3575,6 +3575,7 @@
  "settings.search_forget_confirm": "Клацніть ще раз, щоб видалити",
  "settings.search_names_only_none": "Немає",
  "settings.search_root_away": "{size} в індексі, зберігається, поки диск не під’єднано: {files} досі можна знайти. «Вилучити» забуває його.",
+ "settings.search_root_gone": "{size} в індексі, зберігається, поки теки немає; її файли не входять до пошуку. «Вилучити» забуває її.",
  "settings.search_root_size": "{size} в індексі",
  "settings.search_roots_home": "Ваша домашня папка",
  "settings.search_tool_gs": "Ghostscript: текст файлів PostScript (.ps, .eps)",

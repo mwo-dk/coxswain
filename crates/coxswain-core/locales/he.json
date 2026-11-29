@@ -3499,6 +3499,7 @@
  "settings.search_forget_confirm": "לחצו שוב כדי למחוק",
  "settings.search_names_only_none": "אין",
  "settings.search_root_away": "{size} באינדקס, נשמר כל עוד הדיסק אינו מחובר: עדיין אפשר למצוא {files}. הסרה שוכחת אותו.",
+ "settings.search_root_gone": "{size} באינדקס, נשמר כל עוד התיקייה אינה קיימת; הקבצים שלה אינם נכללים בחיפוש. הסרה שוכחת אותה.",
  "settings.search_root_size": "{size} באינדקס",
  "settings.search_roots_home": "תיקיית הבית שלך",
  "settings.search_tool_gs": "Ghostscript: הטקסט של קובצי PostScript‏ (.ps, .eps)",

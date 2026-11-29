@@ -3499,6 +3499,7 @@
  "settings.search_forget_confirm": "Cliquez à nouveau pour supprimer",
  "settings.search_names_only_none": "Aucun",
  "settings.search_root_away": "{size} dans l’index, conservé tant que le disque n’est pas branché : {files} restent trouvables. Retirer l’oublie.",
+ "settings.search_root_gone": "{size} dans l’index, conservé tant que le dossier n’est pas là ; ses fichiers sont laissés hors de Rechercher. Retirer l’oublie.",
  "settings.search_root_size": "{size} dans l’index",
  "settings.search_roots_home": "Votre dossier personnel",
  "settings.search_tool_gs": "Ghostscript : le texte des fichiers PostScript (.ps, .eps)",

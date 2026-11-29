@@ -314,7 +314,7 @@ impl Record {
                         for (from, to) in &log.done {
                             self.done(from, to);
                         }
-                        self.made.extend(log.made);
+                        self.made.extend(std::mem::take(&mut log.made));
                         return Err(e);
                     }
                 }

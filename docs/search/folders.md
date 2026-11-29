@@ -67,7 +67,11 @@ are still in the [name index](names.md), and a file left out still counts in fol
 Under *Folders read*, each folder shows how much of it is in the index: *412 MB in the index*.
 With none listed it says *Your home folder · 412 MB in the index*. A folder on a disk that is not
 plugged in says *412 MB in the index, kept while its disk is not plugged in: 1,204 files can still
-be found. Remove forgets it.* (see [Removable disks](removable-disks.md)). *Names only* says *None* while it is empty.
+be found. Remove forgets it.* (see [Removable disks](removable-disks.md)). A folder deleted or renamed
+on a disk that is still mounted says *412 MB in the index, kept while the folder is not there; its
+files are left out of Find. Remove forgets it.* (see
+[Removable disks](removable-disks.md#i-deleted-a-folder-i-had-added-why-does-it-not-say-not-plugged-in)).
+*Names only* says *None* while it is empty.
 
 Changing a list starts a new [helper](helper.md) with the new settings: files newly left out go
 from the index, files newly included are read, and *waiting* on the *Words* line counts them.

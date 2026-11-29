@@ -217,12 +217,13 @@
     await showInTab(tb, path, !isFile);
   }
   const adding = $state({});
-  /** What the store has of a folder read: its bytes, and whether its disk is away. */
+  /** What the store has of a folder read: its bytes, and whether its disk is away or the folder gone. */
   const rootInfo = (dir) => {
     const r = index?.roots?.find(([p]) => p === dir);
     if (!r) return "";
     const [, at, [bytes, files]] = r;
-    return at ? t("settings.search_root_size", { size: size(bytes) }) : t("settings.search_root_away", { size: size(bytes), files: tn("preview.files", files) });
+    if (!at) return t("settings.search_root_away", { size: size(bytes), files: tn("preview.files", files) });
+    return t(index?.gone?.includes(dir) ? "settings.search_root_gone" : "settings.search_root_size", { size: size(bytes) });
   };
   async function addFolder(name, input) {
     const dir = await invoke("folder_to_add", { panel: tab()?.dir ?? ui.cfg.home, input: input ?? "" });

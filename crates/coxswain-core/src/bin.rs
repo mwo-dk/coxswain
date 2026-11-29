@@ -835,7 +835,7 @@ pub(crate) mod fd {
                 if dev.is_some_and(|d| d != m.dev()) {
                     return Err(bad());
                 }
-                if !crate::fs::passable(m.uid(), m.gid(), m.mode(), uid, parent.get(), entered.get()) {
+                if !crate::fs::passable(m.uid(), m.gid(), m.mode(), uid, parent.get(), entered.get(), || crate::fs::acl_fd(std::os::fd::AsRawFd::as_raw_fd(&f))) {
                     let text = if put {
                         crate::t!("bin.put_open_folder", "folder" => folder.display())
                     } else {
@@ -1123,7 +1123,7 @@ pub(crate) mod fd {
             // Read by path, as no one else may swap what is in a folder of the user's that only
             // they can change; one of another's (which the removal after could not empty either)
             // or that others may change: not copied, the item stays in the bin.
-            if m.uid() != uid || !crate::fs::only_ours(m.uid(), m.gid(), m.mode(), uid) {
+            if m.uid() != uid || !crate::fs::only_ours(m.uid(), m.gid(), m.mode(), uid, || crate::fs::acl(from)) {
                 return Err(io::Error::new(io::ErrorKind::PermissionDenied, crate::t!("bin.copy_refused", "folder" => from.display())));
             }
             // SAFETY: a held folder and a valid C string; fails when anything is at the name.

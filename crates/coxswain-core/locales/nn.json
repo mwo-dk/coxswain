@@ -3423,6 +3423,7 @@
  "settings.search_forget_confirm": "Klikk igjen for å slette",
  "settings.search_names_only_none": "Ingen",
  "settings.search_root_away": "{size} i indeksen, som blir verande medan disken ikkje er kopla til: {files} kan framleis finnast. Fjern gløymer han.",
+ "settings.search_root_gone": "{size} i indeksen, som blir verande medan mappa ikkje finst; filene i ho er utelatne frå Søk. Fjern gløymer ho.",
  "settings.search_root_size": "{size} i indeksen",
  "settings.search_roots_home": "Heimemappa di",
  "settings.search_tool_gs": "Ghostscript: teksten i PostScript-filer (.ps, .eps)",

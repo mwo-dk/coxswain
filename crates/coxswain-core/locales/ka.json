@@ -3415,6 +3415,7 @@
  "settings.search_forget_confirm": "წასაშლელად კიდევ ერთხელ დააწკაპუნეთ",
  "settings.search_names_only_none": "არცერთი",
  "settings.search_root_away": "ინდექსში {size}, ინახება, სანამ მისი დისკი შეერთებული არ არის: {files} კვლავ მოიძებნება. „მოშორება“ მას დაივიწყებს.",
+ "settings.search_root_gone": "ინდექსში {size}, ინახება, სანამ საქაღალდე არ არის: მისი ფაილები ძებნაში არ შედის. „მოშორება“ მას დაივიწყებს.",
  "settings.search_root_size": "ინდექსში {size}",
  "settings.search_roots_home": "თქვენი სახლის საქაღალდე",
  "settings.search_tool_gs": "Ghostscript: PostScript ფაილების ტექსტი (.ps, .eps)",
