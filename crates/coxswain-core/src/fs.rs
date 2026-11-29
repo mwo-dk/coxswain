@@ -1932,8 +1932,8 @@ fn acl_counts(mode: u32) -> bool {
     }
 }
 
-/// Whether the folder at `p` (never followed: a link has no ACL that counts) carries an ACL
-/// beyond its mode. Fails closed: an error that does not say "no ACLs here" counts as one.
+/// Whether the folder at `p` (not followed, but on illumos, whose callers look that it is a
+/// folder first) carries an ACL beyond its mode. Fails closed: an error that does not say "no ACLs here" counts as one.
 #[cfg(unix)]
 pub(crate) fn acl(p: &Path) -> bool {
     use std::os::unix::ffi::OsStrExt;
@@ -1948,6 +1948,7 @@ pub(crate) fn acl_fd(fd: libc::c_int) -> bool {
 }
 
 #[cfg(unix)]
+#[cfg_attr(not(any(target_os = "linux", target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris")), allow(dead_code))]
 enum Acl<'a> {
     Path(&'a std::ffi::CStr),
     Fd(libc::c_int),
@@ -1957,7 +1958,9 @@ enum Acl<'a> {
 fn acl_at(at: Acl) -> bool {
     let last = || io::Error::last_os_error().raw_os_error();
     // A POSIX ACL is the `system.posix_acl_access` attribute: none, or a disk without them, is
-    // no ACL. An `O_PATH` handle is asked through its /proc name.
+    // no ACL. An `O_PATH` handle is asked through its /proc name, else (no /proc) through the
+    // folder opened from it.
+    // shortcut: an NFSv4 or CIFS server's own ACLs are not seen on a Linux client.
     #[cfg(target_os = "linux")]
     {
         let proc;
@@ -1977,6 +1980,22 @@ fn acl_at(at: Acl) -> bool {
                 Acl::Fd(_) => libc::getxattr(c.as_ptr(), name, std::ptr::null_mut(), 0),
             }
         };
+        if r < 0
+            && let Acl::Fd(fd) = at
+            && matches!(last(), Some(libc::ENOENT) | Some(libc::ENOTDIR))
+        {
+            // SAFETY: a held folder; the one opened is closed below.
+            let dir = unsafe { libc::openat(fd, c".".as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC) };
+            if dir < 0 {
+                return true;
+            }
+            // SAFETY: an open folder, a size query of a NUL-ended name.
+            let r = unsafe { libc::fgetxattr(dir, name, std::ptr::null_mut(), 0) };
+            let e = last();
+            // SAFETY: the descriptor opened above.
+            unsafe { libc::close(dir) };
+            return !(r < 0 && matches!(e, Some(libc::ENODATA) | Some(libc::ENOTSUP)));
+        }
         !(r < 0 && matches!(last(), Some(libc::ENODATA) | Some(libc::ENOTSUP)))
     }
     // ACL_TYPE_NFS4 (ZFS), else ACL_TYPE_ACCESS (POSIX.1e, UFS): whichever the disk has; a
@@ -1990,6 +2009,10 @@ fn acl_at(at: Acl) -> bool {
             fn acl_free(obj: *mut libc::c_void) -> libc::c_int;
         }
         let mut acl = std::ptr::null_mut();
+        // No ACL support only when neither kind is there for a reason of its own (a kind the
+        // disk does not have says EINVAL, no ACLs at all EOPNOTSUPP): an NFSv4 mount's real
+        // error on the first is never hidden by the second's EOPNOTSUPP.
+        let mut unsupported = true;
         for kind in [4, 2] {
             // SAFETY: an open folder or a NUL-ended path, and an ACL type.
             acl = unsafe {
@@ -2001,10 +2024,11 @@ fn acl_at(at: Acl) -> bool {
             if !acl.is_null() {
                 break;
             }
+            unsupported &= matches!(last(), Some(libc::EOPNOTSUPP) | Some(libc::EINVAL));
         }
         if acl.is_null() {
             // No ACL support on this file system at all is no ACL; anything else is not knowing.
-            return last() != Some(libc::EOPNOTSUPP);
+            return !unsupported;
         }
         let mut trivial = 0;
         // SAFETY: the ACL got above, freed at once.
@@ -3111,8 +3135,12 @@ mod tests {
         super::PERSONAL_GID.set(Some(Some(m.gid())));
         let held = || {
             let c = std::ffi::CString::new(p.as_os_str().as_bytes()).unwrap();
-            // SAFETY: a NUL-ended path; the folder is closed below.
-            let fd = unsafe { libc::open(c.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY) };
+            #[cfg(target_os = "linux")]
+            let search = libc::O_PATH;
+            #[cfg(not(target_os = "linux"))]
+            let search = libc::O_RDONLY;
+            // SAFETY: a NUL-ended path; the folder, held as the restore's walk holds it, is closed below.
+            let fd = unsafe { libc::open(c.as_ptr(), search | libc::O_DIRECTORY) };
             assert!(fd >= 0);
             let named = super::acl_fd(fd);
             // SAFETY: the descriptor opened above.
@@ -3130,6 +3158,8 @@ mod tests {
             assert!(!ours(&m));
             assert!(!super::passable(m.uid(), m.gid(), m.mode(), m.uid(), None, None, || super::acl(&p)));
             assert!(setfacl(&["-b"]));
+        } else {
+            eprintln!("no ACLs here (setfacl or the disk): only the plain folder was checked");
         }
         super::PERSONAL_GID.set(None);
     }
