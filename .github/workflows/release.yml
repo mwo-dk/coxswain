@@ -1175,7 +1175,7 @@ jobs:
           }
           for d in built/*/; do
             d=${d%/}; j=${d#built/files-}
-            same "$d" "$j" "$(jq -r --arg j "$j" '.[$j].outputs.sums // ""' <<<"$NEEDS")"
+            same "$d" "$j" "$(jq -r --arg j "$j" '.[$j].outputs.sums // ""' <<<"$NEEDS" | tr -d '\r')"
           done
           if [ "$SIGNED" = true ]; then
             for mac in macos-arm64 macos-x64; do same "signed/desktop-$mac" "desktop-$mac"; done

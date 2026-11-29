@@ -56,10 +56,11 @@ run, whatever its result (it finds nothing to check when the run published nothi
 (*Actions → Release check → Run workflow*, a tag or `latest`). Nothing waits for it: a red run
 means a release that does not install or a channel without it, to be fixed at once.
 
-`release-assets.sh` lists every file a release carries, from `release.yml`'s build matrices, and a
-`.sha256` for each installer and archive (the `verify` job writes the desktop installers' ones). A new
-build target goes into both; the Release run's `verify` job refuses to publish a draft that does not
-match the list exactly.
+`release-assets.sh` lists every file a release carries, job by job of `release.yml`'s build jobs
+(one job per build), and a `.sha256` for each installer and archive (the `verify` job writes the
+desktop installers' ones). A new build target gets a job of its own, its line there and a place in
+`verify`'s and `discard`'s needs; the Release run's `verify` job refuses to publish a draft that
+does not match the list exactly, or a job's files whose bytes differ from the hashes in its output.
 
 `taps/generate.sh` writes the Homebrew formula and cask from a release's `SHA256SUMS`; the
 Saturday rehearsal audits both (`brew audit`).
