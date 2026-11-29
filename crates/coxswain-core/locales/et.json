@@ -331,6 +331,7 @@
  "archive.preview_opening": "Avan arhiivist {archive}…",
  "archive.preview_unlock": "Sisesta parool",
  "archive.room_short": "Ruumi võib jääda väheks: siin on vaba {free} ja vaja võib minna {need}, sest arhiiv kirjutatakse esmalt vana kõrvale",
+ "archive.sparse_room": "{name} ei mahu siia: see vajab kettal {need}, vaba on {free}",
  "archive.too_large": "{name} on siin vaatamiseks liiga suur: kopeeri see arhiivist välja, et see avada",
  "ask.builtin_estimate": "Sellel protsessoril: umbes {seconds} s esimese sõnani, siis {words} sõna sekundis",
  "ask.builtin_missing": "{model} pole veel alla laaditud: laadi see alla jaotises Sätted › Küsi või Seadista…",

@@ -336,6 +336,7 @@
  "archive.preview_opening": "Ouverture depuis {archive}…",
  "archive.preview_unlock": "Saisir le mot de passe",
  "archive.room_short": "La place pourrait manquer : {free} libres ici, et il faudra peut-être {need}, car l’archive est d’abord écrite à côté de l’ancienne",
+ "archive.sparse_room": "{name} ne tient pas ici : il lui faut {need} sur le disque, et {free} sont libres",
  "archive.too_large": "{name} est trop volumineux pour être affiché ici : copiez-le hors de l’archive pour l’ouvrir",
  "ask.builtin_estimate": "Sur ce processeur : environ {seconds} s jusqu’au premier mot, puis {words} mots par seconde",
  "ask.builtin_missing": "{model} n’est pas encore téléchargé : téléchargez-le dans Réglages, sous Demander, ou dans Configurer…",

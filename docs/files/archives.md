@@ -186,11 +186,14 @@ through an installed 7-Zip instead, read-only, like a disk image
   tar written anew (**F8**, **F6**, adding a file) keeps it whole, its size then in the header
   itself (base-256, as GNU tar writes it).
 - **A sparse file in a tar** (made with `tar -S` or `--sparse`, in GNU tar's old format or in
-  the PAX formats 0.0, 0.1 and 1.0) is read as `tar -x` writes it out: its holes as zeros, at its
-  real size. The list, the preview, **F5**, search and **Ctrl+E** all see that file. Its holes
-  take no room in the tar, but they do once it is out: **F5** and **Ctrl+E** write them as zeros,
-  so the file takes its whole size on the disk, and a tar written anew (**F8**, **F6**, adding a
-  file) keeps it as a plain file of that size, so the tar grows by its holes.
+  the PAX formats 0.0, 0.1 and 1.0) is read as `tar -x` writes it out: its holes (runs of zeros
+  the tar does not store) as zeros, at its real size. The list, the preview, **F5**, search and
+  **Ctrl+E** all see that file. **F5** and **Ctrl+E** write it with its holes left as holes, as
+  `tar -x` does, so it takes no more room on the disk than its data; a tar written anew (**F8**,
+  **F6**, adding a file) keeps it sparse, in GNU tar's old format. Before writing it out, Coxswain
+  checks the disk has room for its data, or for its whole size on a disk that keeps no holes
+  (FAT, exFAT, and Windows), and otherwise refuses with *… does not fit here: it needs … on the
+  disk, and … is free*, writing nothing, so a small tar that claims a huge file cannot fill a disk.
 - **A tar whose PAX records do not give a file one plain size** (two sizes, one that is not a
   number), or whose sparse map does not add up (pieces that overlap, are out of order or go past
   the file's end, data that is not what the map says, more than 262,144 pieces), does not open:
@@ -501,13 +504,14 @@ back.
 Yes. Open one in each panel and press **F5**. The files pass through a work folder in Coxswain's
 cache (`scratch/`, removed when the copy ends) and are added to the other archive.
 
-#### Why does a file from a tar take more room once it is out?
+#### Why does a file from a tar say it does not fit, when the tar is small?
 
 It is a sparse file: the tar keeps only its data, and its holes (runs of zeros) take no room
-there. The list shows its real size, the size `tar -x` writes out. **F5** and **Ctrl+E** write
-the holes as zeros, so the copy takes that whole size on the disk, and a tar written anew
-(**F8**, **F6**, adding a file) keeps it as a plain file. Unpacked with `tar -x` instead, the
-holes stay holes where the disk allows them. See [Limits](#limits).
+there. The list shows its real size, the size `tar -x` writes out. **F5** and **Ctrl+E** keep the
+holes as holes, so on most disks the copy takes only as much room as its data. A disk that keeps
+no holes (FAT, exFAT, and every disk on Windows) needs the whole size, and when it is not free the
+copy is refused with *… does not fit here*. Copy it to a disk with room, or one that keeps holes
+(ext4, XFS, Btrfs, ZFS, UFS, APFS). See [Limits](#limits).
 
 #### Can I look inside a .deb or .rpm package without installing it?
 

@@ -331,6 +331,7 @@
  "archive.preview_opening": "Avataan arkistosta {archive}…",
  "archive.preview_unlock": "Anna salasana",
  "archive.room_short": "Tila voi loppua: täällä on vapaana {free}, ja tähän voidaan tarvita {need}, koska arkisto kirjoitetaan ensin vanhan viereen",
+ "archive.sparse_room": "{name} ei mahdu tähän: se tarvitsee levyltä {need}, ja vapaana on {free}",
  "archive.too_large": "{name} on liian suuri katsottavaksi tässä: kopioi se ulos arkistosta avataksesi sen",
  "ask.builtin_estimate": "Tällä suorittimella: noin {seconds} s ensimmäiseen sanaan, sitten {words} sanaa sekunnissa",
  "ask.builtin_missing": "{model} ei ole vielä ladattu: lataa se kohdassa Asetukset › Kysy tai kohdassa Ota käyttöön…",

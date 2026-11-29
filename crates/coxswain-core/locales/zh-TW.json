@@ -297,6 +297,7 @@
  "archive.preview_opening": "正在從 {archive} 開啟…",
  "archive.preview_unlock": "輸入密碼",
  "archive.room_short": "空間可能不足：這裡剩 {free}，可能需要 {need}，因為壓縮檔會先寫在舊檔旁邊",
+ "archive.sparse_room": "{name} 放不下：磁碟上需要 {need}，可用空間只有 {free}",
  "archive.too_large": "{name} 太大，無法在這裡檢視：請從壓縮檔複製出來再開啟",
  "ask.builtin_estimate": "在這個處理器上：約 {seconds} 秒出現第一個字，之後每秒 {words} 個字",
  "ask.builtin_missing": "{model} 尚未下載：請在設定的「提問」下或「設定…」中下載",

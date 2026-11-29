@@ -336,6 +336,7 @@
  "archive.preview_opening": "Otevírá se z {archive}…",
  "archive.preview_unlock": "Zadat heslo",
  "archive.room_short": "Místo může dojít: zde je volných {free} a může být potřeba {need}, protože archiv se nejdřív zapisuje vedle starého",
+ "archive.sparse_room": "{name} se sem nevejde: potřebuje {need} na disku a volných je {free}",
  "archive.too_large": "{name} je příliš velký, aby se dal zobrazit zde: zkopírujte jej z archivu, abyste jej otevřeli",
  "ask.builtin_estimate": "Na tomto procesoru: asi {seconds} s do prvního slova, pak {words} slova za sekundu",
  "ask.builtin_missing": "{model} ještě není stažený: stáhněte ho v Nastavení pod Dotaz, nebo v Nastavit…",

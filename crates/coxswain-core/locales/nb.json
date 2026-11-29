@@ -331,6 +331,7 @@
  "archive.preview_opening": "Åpner den fra {archive}…",
  "archive.preview_unlock": "Skriv inn passordet",
  "archive.room_short": "Plassen kan bli for liten: her er {free} ledig, og det kan trenges {need}, siden arkivet først skrives ved siden av det gamle",
+ "archive.sparse_room": "{name} får ikke plass her: den trenger {need} på disken, og {free} er ledig",
  "archive.too_large": "{name} er for stor til å vises her: kopier den ut av arkivet for å åpne den",
  "ask.builtin_estimate": "På denne prosessoren: omtrent {seconds} s til første ord, deretter {words} ord i sekundet",
  "ask.builtin_missing": "{model} er ikke lastet ned ennå: last den ned i Innstillinger under Spør, eller i Sett opp…",

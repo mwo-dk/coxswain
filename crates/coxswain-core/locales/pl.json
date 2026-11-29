@@ -341,6 +341,7 @@
  "archive.preview_opening": "Otwieranie z {archive}…",
  "archive.preview_unlock": "Podaj hasło",
  "archive.room_short": "Może zabraknąć miejsca: wolne jest tu {free}, a może być potrzebne {need}, bo archiwum jest najpierw zapisywane obok starego",
+ "archive.sparse_room": "{name} się tu nie zmieści: potrzebuje {need} na dysku, a wolne jest {free}",
  "archive.too_large": "{name} jest za duży, by go tu obejrzeć: skopiuj go z archiwum, aby go otworzyć",
  "ask.builtin_estimate": "Na tym procesorze: około {seconds} s do pierwszego słowa, potem {words} słowa na sekundę",
  "ask.builtin_missing": "{model} nie jest jeszcze pobrany: pobierz go w Ustawienia, w sekcji Zapytaj, albo w Skonfiguruj…",

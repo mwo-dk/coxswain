@@ -336,6 +336,7 @@
  "archive.preview_opening": "Abriendo desde {archive}…",
  "archive.preview_unlock": "Ingresá la contraseña",
  "archive.room_short": "Puede faltar espacio: acá hay {free} libres y puede hacer falta {need}, porque el archivo se escribe primero al lado del viejo",
+ "archive.sparse_room": "{name} no cabe aquí: necesita {need} en el disco, y hay {free} libres",
  "archive.too_large": "{name} es demasiado grande para verlo acá: copialo fuera del archivo para abrirlo",
  "ask.builtin_estimate": "En este procesador: unos {seconds} s hasta la primera palabra, después {words} palabras por segundo",
  "ask.builtin_missing": "{model} todavía no está descargado: descargalo en Configuración, en Preguntar, o en Configurar…",

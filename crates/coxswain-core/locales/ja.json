@@ -326,6 +326,7 @@
  "archive.preview_opening": "{archive} から開いています…",
  "archive.preview_unlock": "パスワードを入力",
  "archive.room_short": "空きが足りないかもしれません: ここの空きは {free} で、{need} 必要になることがあります。アーカイブはまず古いものの隣に書き出されるためです",
+ "archive.sparse_room": "{name} はここに収まりません。ディスクに {need} 必要ですが、空きは {free} です",
  "archive.too_large": "{name} はここで表示するには大きすぎます。開くにはアーカイブの外にコピーしてください",
  "ask.builtin_estimate": "このプロセッサーでは: 最初の語まで約 {seconds} 秒、その後毎秒 {words} 語",
  "ask.builtin_missing": "{model} はまだダウンロードされていません: 設定 の 質問、または 設定… からダウンロードしてください",

@@ -331,6 +331,7 @@
  "archive.preview_opening": "Wordt geopend uit {archive}…",
  "archive.preview_unlock": "Wachtwoord invoeren",
  "archive.room_short": "De ruimte kan krap worden: hier is {free} vrij, en dit kan {need} vragen, omdat het archief eerst naast het oude wordt geschreven",
+ "archive.sparse_room": "{name} past hier niet: het heeft {need} op de schijf nodig, en {free} is vrij",
  "archive.too_large": "{name} is te groot om hier te bekijken: kopieer het uit het archief om het te openen",
  "ask.builtin_estimate": "Op deze processor: ongeveer {seconds} s tot het eerste woord, daarna {words} woorden per seconde",
  "ask.builtin_missing": "{model} is nog niet gedownload: download het in Instellingen onder Vragen, of in Instellen…",

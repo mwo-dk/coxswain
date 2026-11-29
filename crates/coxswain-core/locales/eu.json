@@ -331,6 +331,7 @@
  "archive.preview_opening": "{archive}(e)tik irekitzen…",
  "archive.preview_unlock": "Idatzi pasahitza",
  "archive.room_short": "Lekua falta daiteke: hemen {free} daude libre, eta {need} behar izan daitezke, artxiboa zaharraren ondoan idazten baita lehenik",
+ "archive.sparse_room": "{name} ez da hemen sartzen: {need} behar ditu diskoan, eta {free} daude libre",
  "archive.too_large": "{name} handiegia da hemen ikusteko: kopiatu artxibotik kanpora irekitzeko",
  "ask.builtin_estimate": "Prozesadore honetan: {seconds} s inguru lehen hitzera arte, gero {words} hitz segundoko",
  "ask.builtin_missing": "{model} ez da oraindik deskargatu: deskargatu Ezarpenak atalean, Galdetu azpian, edo Konfiguratu… atalean",

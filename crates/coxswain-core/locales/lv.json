@@ -336,6 +336,7 @@
  "archive.preview_opening": "Atver no {archive}…",
  "archive.preview_unlock": "Ievadiet paroli",
  "archive.room_short": "Vietas var pietrūkt: šeit brīvi {free}, bet var vajadzēt {need}, jo arhīvs vispirms tiek rakstīts blakus vecajam",
+ "archive.sparse_room": "{name} šeit neietilpst: tam vajag {need} diskā, bet brīvi ir {free}",
  "archive.too_large": "{name} ir pārāk liels, lai to skatītu šeit: nokopējiet to ārā no arhīva, lai atvērtu",
  "ask.builtin_estimate": "Šajā procesorā: apmēram {seconds} s līdz pirmajam vārdam, tad {words} vārdi sekundē",
  "ask.builtin_missing": "{model} vēl nav lejupielādēts: lejupielādējiet to sadaļā Iestatījumi › Jautāt vai Iestatīt…",
