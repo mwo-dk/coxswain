@@ -1213,27 +1213,58 @@ impl<R: Read> Seek for Fwd<R> {
     }
 }
 
-/// The tar `archive` as stored (plain, or packed as `pack`) from its byte `at` on: a plain one
-/// sought, a packed one unpacked from a kept place before it, or from its start.
-fn stored_from(archive: &Path, pack: Pack, at: u64) -> io::Result<Box<dyn Read>> {
-    let (mut r, skip): (Box<dyn Read>, u64) = if pack == Pack::None {
-        let mut f = File::open(archive)?;
-        f.seek(io::SeekFrom::Start(at))?;
-        (Box::new(BufReader::new(crate::stop::Reader(f))), 0)
-    } else {
-        match crate::tar_index::from(archive, pack, at)? {
-            Some(found) => found,
-            None => (unpacked(archive, pack, None)?, at),
-        }
-    };
-    if io::copy(&mut (&mut r).take(skip), &mut io::sink())? != skip {
-        return Err(io::ErrorKind::UnexpectedEof.into());
-    }
-    Ok(Box::new(Whole(r, u64::MAX)))
+/// The tar `archive` as stored (plain, or packed as `pack`), read from place to place forward:
+/// a sparse file's data where it is stored, while a pass over its entries gives them out. A
+/// packed one is unpacked once for the pass, not once for each file.
+struct Stored<'a> {
+    archive: &'a Path,
+    pack: Pack,
+    /// What is open, and where it is.
+    cur: Option<(Box<dyn Read>, u64)>,
 }
 
-/// A reader of `.1` bytes at most that fails when its stream ends before them (`u64::MAX`:
-/// any end fails), so nothing written from it is ever shorter than asked.
+impl<'a> Stored<'a> {
+    fn new(archive: &'a Path, pack: Pack) -> Self {
+        Self { archive, pack, cur: None }
+    }
+
+    /// The `len` bytes from `at` on, read by `f`, all of them: a short tar is an error, never a
+    /// shorter file.
+    fn read<T>(&mut self, at: u64, len: u64, f: impl FnOnce(&mut dyn Read) -> io::Result<T>) -> io::Result<T> {
+        let (mut r, pos) = match self.cur.take() {
+            Some((r, pos)) if pos <= at && self.pack != Pack::None => (r, pos),
+            _ => self.open(at)?,
+        };
+        let skip = at - pos;
+        if io::copy(&mut (&mut r).take(skip), &mut io::sink())? != skip {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        let mut w = Whole(r, len);
+        let out = f(&mut w)?;
+        if w.1 > 0 {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        self.cur = Some((w.0, at + len));
+        Ok(out)
+    }
+
+    /// The tar from `at` or a place before it: a plain one sought, a packed one unpacked from a
+    /// kept place before it, or from its start. Stop is looked at on every read.
+    fn open(&self, at: u64) -> io::Result<(Box<dyn Read>, u64)> {
+        if self.pack == Pack::None {
+            let mut f = File::open(self.archive)?;
+            f.seek(io::SeekFrom::Start(at))?;
+            return Ok((Box::new(BufReader::new(crate::stop::Reader(f))), at));
+        }
+        Ok(match crate::tar_index::from(self.archive, self.pack, at)? {
+            Some((r, skip)) => (Box::new(crate::stop::Reader(r)), at - skip),
+            None => (unpacked(self.archive, self.pack, None)?, 0),
+        })
+    }
+}
+
+/// A reader of `.1` bytes at most that fails when its stream ends before them, so nothing
+/// written from it is ever shorter than asked.
 struct Whole<R>(R, u64);
 
 impl<R: Read> Read for Whole<R> {
@@ -1257,52 +1288,82 @@ thread_local! {
     static ROOM: std::cell::Cell<Option<(u64, bool)>> = const { std::cell::Cell::new(None) };
 }
 
-/// Whether the disk keeps holes in `f` (new and empty): it is lengthened by a MiB, and holds
-/// none of it. Not asked for a file of a MiB or less (counted whole), nor on Windows, where a
-/// file has its holes only once marked sparse.
-fn holes_kept(f: &File, real: u64) -> io::Result<bool> {
+/// Whether the disk keeps holes in `f` (new and empty). On Windows it is marked sparse, which
+/// NTFS and ReFS keep; elsewhere it is lengthened by a MiB and must hold none of it. Not asked for
+/// a file of a MiB or less, which is counted and written whole. Anything that fails: no holes.
+fn holes_kept(f: &File, real: u64) -> bool {
     const PROBE: u64 = 1 << 20;
-    if real <= PROBE || cfg!(not(unix)) {
-        return Ok(false);
+    if real <= PROBE {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::System::IO::DeviceIoControl;
+        const FSCTL_SET_SPARSE: u32 = 0x0009_00C4;
+        let mut n = 0u32;
+        // SAFETY: an open handle; no buffers (a null input marks the file sparse).
+        let ok = unsafe { DeviceIoControl(f.as_raw_handle(), FSCTL_SET_SPARSE, std::ptr::null(), 0, std::ptr::null_mut(), 0, &mut n, std::ptr::null_mut()) };
+        ok != 0
     }
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        f.set_len(PROBE)?;
-        let kept = f.metadata()?.blocks() * 512 < PROBE / 2;
-        f.set_len(0)?;
-        Ok(kept)
+        let kept = f.set_len(PROBE).is_ok() && f.metadata().is_ok_and(|m| m.blocks() * 512 < PROBE / 2);
+        f.set_len(0).is_ok() && kept
     }
-    #[cfg(not(unix))]
-    Ok(false)
+    #[cfg(not(any(unix, windows)))]
+    false
 }
 
 /// Room on the disk for the sparse file `s`, to be written into `f` (new, empty) in `dir`: its
-/// pieces where the disk keeps holes, its whole size where it does not (FAT, exFAT, Windows).
-/// Refused when it would not fit, so a small tar that says its file is huge never fills a disk.
-fn sparse_room(f: &File, dir: &Path, name: &str, s: &Sparse) -> io::Result<()> {
-    let (free, holes) = (crate::fs::free_space(dir), holes_kept(f, s.real)?);
+/// pieces where the disk keeps holes, its whole size where it does not (FAT, exFAT). Refused when
+/// it would not fit, or room is not known and its holes would be written, so a small tar that
+/// says its file is huge never fills a disk. Whether the holes are kept.
+fn sparse_room(f: &File, dir: &Path, name: &str, s: &Sparse) -> io::Result<bool> {
+    let (free, holes) = (crate::fs::free_space(dir), holes_kept(f, s.real));
     #[cfg(test)]
     let (free, holes) = ROOM.with(|r| r.get()).map_or((free, holes), |(f, h)| (Some(f), h));
     let need = if holes { s.stored() } else { s.real };
-    match free {
-        Some(free) if need > free => Err(io::Error::new(
+    let short = |free: String| {
+        Err(io::Error::new(
             io::ErrorKind::StorageFull,
-            crate::t!("archive.sparse_room", "name" => name, "need" => crate::settings::human(need), "free" => crate::settings::human(free)),
-        )),
-        _ => Ok(()),
+            crate::t!("archive.sparse_room", "name" => name, "need" => crate::settings::human(need), "free" => free),
+        ))
+    };
+    match free {
+        Some(free) if need > free => short(crate::settings::human(free)),
+        None if need > s.stored() => short("?".into()),
+        _ => Ok(holes),
     }
 }
 
 /// The sparse file `s` written into `f`: each piece read from `data` (its pieces' data, as
-/// stored) and written where it goes, the holes sought past, so they stay holes where the disk
-/// keeps them.
-fn write_sparse(f: &mut File, data: &mut dyn Read, s: &Sparse) -> io::Result<()> {
-    for &(at, len) in &s.map {
-        if len > 0 {
-            f.seek(io::SeekFrom::Start(at))?;
-            io::copy(&mut Whole(&mut *data, len), f)?;
+/// stored) and written where it goes. Its holes are sought past where the disk keeps them, so
+/// they stay holes; elsewhere they are written as zeros, a MiB at a time, so Stop ends it.
+fn write_sparse(f: &mut File, data: &mut dyn Read, s: &Sparse, holes: bool) -> io::Result<()> {
+    let zeros = |f: &mut File, mut n: u64| -> io::Result<()> {
+        let block = vec![0u8; 1 << 20];
+        while n > 0 {
+            crate::stop::check()?;
+            let k = n.min(block.len() as u64);
+            f.write_all(&block[..k as usize])?;
+            n -= k;
         }
+        Ok(())
+    };
+    let mut end = 0;
+    for &(at, len) in &s.map {
+        if holes {
+            f.seek(io::SeekFrom::Start(at))?;
+        } else {
+            zeros(f, at - end)?;
+        }
+        io::copy(&mut Whole(&mut *data, len), f)?;
+        end = at + len;
+    }
+    if !holes {
+        zeros(f, s.real - end)?;
     }
     f.set_len(s.real)
 }
@@ -2092,6 +2153,7 @@ fn unpack_tar(mut tar: tar::Archive<Box<dyn ReadSeek>>, spot: &Spot, archive: &P
     let mut written = std::collections::HashMap::<PathBuf, PathBuf>::new();
     // The next `name (n)` to try, by the name folded (`free_name_from`).
     let mut next = std::collections::HashMap::<String, usize>::new();
+    let mut stored = Stored::new(archive, pack);
     for e in tar.entries_with_seek()? {
         let mut e = e?;
         let t = e.header().entry_type();
@@ -2136,8 +2198,8 @@ fn unpack_tar(mut tar: tar::Archive<Box<dyn ReadSeek>>, spot: &Spot, archive: &P
                     // Never written through a link made by an entry before it.
                     let _ = std::fs::remove_file(took);
                     let mut f = File::create_new(took)?;
-                    sparse_room(&f, dir, &name, &s)?;
-                    write_sparse(&mut f, &mut stored_from(archive, pack, s.data)?, &s)?;
+                    let holes = sparse_room(&f, dir, &name, &s)?;
+                    stored.read(s.data, s.stored(), |r| write_sparse(&mut f, r, &s, holes))?;
                     #[cfg(unix)]
                     std::fs::set_permissions(took, std::os::unix::fs::PermissionsExt::from_mode(mode & 0o777 & !NOT_SHARED))?;
                     #[cfg(not(unix))]
@@ -4747,6 +4809,7 @@ fn copy_entries(
             .transpose()?
             .flatten();
         // Where the stream starts in the tar as stored, for a sparse file's data.
+        let stored = std::cell::RefCell::new(Stored::new(archive, pack));
         let (mut tar, spot, base) = match from {
             Some((r, at)) => {
                 let r = PaxSized::new(Fwd(r));
@@ -4784,8 +4847,8 @@ fn copy_entries(
                     Some(s) => write_as(&path, secs, &mut |f| {
                         if s.real <= how.limit {
                             let name = path.file_name().unwrap_or_default().to_string_lossy();
-                            sparse_room(f, path.parent().unwrap_or(Path::new(".")), &name, &s)?;
-                            write_sparse(f, &mut stored_from(archive, pack, base + s.data)?, &s)?;
+                            let holes = sparse_room(f, path.parent().unwrap_or(Path::new(".")), &name, &s)?;
+                            stored.borrow_mut().read(base + s.data, s.stored(), |r| write_sparse(f, r, &s, holes))?;
                         }
                         Ok(s.real)
                     })?,
@@ -5202,6 +5265,7 @@ fn rewrite(
                 // Names and link targets written whole: past 100 bytes they take a GNU long
                 // name of their own, which `append` with the old header would drop.
                 let (mut tar, spot) = tar_reader_noting(archive, k, None)?;
+                let mut stored = Stored::new(archive, pack);
                 tar_named(tar.entries_with_seek()?, |old, link, e| {
                     let Some(new) = keep(&old) else {
                         return Ok(true);
@@ -5216,8 +5280,7 @@ fn rewrite(
                         // it is stored, the entry passed over.
                         _ if let Some(s) = spot.sparse().filter(|_| t.is_file()) => {
                             let (mut h, ext) = gnu_sparse(&header, &s)?;
-                            let data = Whole(stored_from(archive, pack, s.data)?, s.stored());
-                            b.append_data(&mut h, &new, io::Cursor::new(ext).chain(data))?
+                            stored.read(s.data, s.stored(), |r| b.append_data(&mut h, &new, io::Cursor::new(ext).chain(r)))?
                         }
                         _ => b.append_data(&mut header, &new, e)?,
                     }
@@ -7457,7 +7520,8 @@ mod tests {
             h.set_size(size);
             h.set_mode(0o644);
             h.set_mtime(1_700_000_000);
-            (h.set_uid(0), h.set_gid(0));
+            h.set_uid(0);
+            h.set_gid(0);
             h.set_path(name).unwrap();
             h
         };
@@ -7674,15 +7738,6 @@ mod tests {
                 assert_eq!(head(&p.join("last.txt"), 10).unwrap().0, b"last");
                 let at = p.display().to_string();
                 let x = d.join("big-x").join(p.file_name().unwrap());
-                if cfg!(windows) {
-                    // No holes kept: the whole size is needed, more than the disk has.
-                    if crate::fs::free_space(&d).is_some_and(|f| f < big) {
-                        let e = extract(&p, &x).unwrap_err();
-                        assert_eq!(e.kind(), io::ErrorKind::StorageFull, "{at}");
-                        assert!(std::fs::read_dir(&x).map_or(true, |mut d| d.next().is_none()), "{at}: nothing left");
-                    }
-                    continue;
-                }
                 // Out with Extract and F5, and written anew: its holes stay holes, none of them read.
                 let to = extract(&p, &x).unwrap();
                 sparse_out(&to.join("a"), big, &at);
@@ -7713,7 +7768,28 @@ mod tests {
         last(&mut t);
         let p = d.join("room.tar");
         std::fs::write(&p, end(t)).unwrap();
-        for (room, fits) in [((1000, true), false), ((1 << 20, false), false), ((1 << 20, true), true)] {
+        {
+            // Behind 12 MiB in a .tar.gz: its data read from a kept place, F5 by its name.
+            let (a, data) = file(maps[0].0, maps[0].1);
+            let mut t = vec![];
+            let mut h = header(b'0', "first.bin", 12 << 20);
+            h.set_cksum();
+            t.extend_from_slice(h.as_bytes());
+            t.extend((0..12u32 << 20).map(|i| (i % 253) as u8));
+            t.extend(old_gnu(maps[0].0, maps[0].1, &data));
+            last(&mut t);
+            let p = d.join("behind.tar");
+            std::fs::write(&p, end(t)).unwrap();
+            let p = gz(&p);
+            assert_eq!(list(&p, 10).unwrap().0.len(), 3);
+            assert!(crate::tar_index::load(&p).is_some_and(|l| l.iter().any(|l| l.name == "a" && l.at > 12 << 20)));
+            let out = d.join("behind-out");
+            std::fs::create_dir_all(&out).unwrap();
+            assert_eq!(std::fs::read(copy_out(&p, "a", &out, None, false).unwrap()).unwrap(), a);
+            assert_eq!(std::fs::read(extract(&p, &d.join("behind-x")).unwrap().join("a")).unwrap(), a);
+        }
+        // Holes kept or not (then written as zeros): too little room, and enough.
+        for (room, fits) in [((1000, true), false), ((1 << 20, false), false), ((1 << 20, true), true), ((8 << 20, false), true)] {
             ROOM.with(|r| r.set(Some(room)));
             let x = d.join(format!("room-{}-{}", room.0, room.1));
             let out = d.join(format!("room-out-{}-{}", room.0, room.1));

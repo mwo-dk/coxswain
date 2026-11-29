@@ -192,7 +192,7 @@ through an installed 7-Zip instead, read-only, like a disk image
   `tar -x` does, so it takes no more room on the disk than its data; a tar written anew (**F8**,
   **F6**, adding a file) keeps it sparse, in GNU tar's old format. Before writing it out, Coxswain
   checks the disk has room for its data, or for its whole size on a disk that keeps no holes
-  (FAT, exFAT, and Windows), and otherwise refuses with *… does not fit here: it needs … on the
+  (FAT, exFAT), and otherwise refuses with *… does not fit here: it needs … on the
   disk, and … is free*, writing nothing, so a small tar that claims a huge file cannot fill a disk.
 - **A tar whose PAX records do not give a file one plain size** (two sizes, one that is not a
   number), or whose sparse map does not add up (pieces that overlap, are out of order or go past
@@ -509,9 +509,9 @@ cache (`scratch/`, removed when the copy ends) and are added to the other archiv
 It is a sparse file: the tar keeps only its data, and its holes (runs of zeros) take no room
 there. The list shows its real size, the size `tar -x` writes out. **F5** and **Ctrl+E** keep the
 holes as holes, so on most disks the copy takes only as much room as its data. A disk that keeps
-no holes (FAT, exFAT, and every disk on Windows) needs the whole size, and when it is not free the
-copy is refused with *… does not fit here*. Copy it to a disk with room, or one that keeps holes
-(ext4, XFS, Btrfs, ZFS, UFS, APFS). See [Limits](#limits).
+no holes (FAT, exFAT) needs the whole size, written as zeros, and when it is not free the copy is
+refused with *… does not fit here*. Copy it to a disk with room, or one that keeps holes (ZFS,
+UFS, ext4, XFS, Btrfs, NTFS, APFS). See [Limits](#limits).
 
 #### Can I look inside a .deb or .rpm package without installing it?
 
