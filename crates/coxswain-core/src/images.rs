@@ -748,8 +748,9 @@ fn reference(image: &str) -> Option<(String, String, String)> {
 /// (with the anonymous pull token the registry asks for), nothing else leaves the machine.
 /// None: no answer (offline). Some(None): answered without a digest (pinned, refused).
 pub fn remote_digest(image: &str) -> Option<Option<String>> {
-    let Some((host, repo, tag)) = reference(image) else { return Some(None) };
-    let agent = crate::meaning::agent(|b| b.timeout_global(Some(std::time::Duration::from_secs(30))).http_status_as_error(false));
+    let Some((host, repo, tag)) = reference(image).filter(|_| asked(image)) else { return Some(None) };
+    // No redirect: it could take the name to a host `realm_ok` would refuse, or to http.
+    let agent = crate::meaning::agent(|b| b.timeout_global(Some(std::time::Duration::from_secs(30))).http_status_as_error(false).max_redirects(0).https_only(true));
     let url = format!("https://{host}/v2/{repo}/manifests/{tag}");
     let head = |token: Option<&str>| {
         let mut req = agent.head(&url).header("Accept", ACCEPT);
@@ -760,11 +761,118 @@ pub fn remote_digest(image: &str) -> Option<Option<String>> {
     };
     // No answer at all (offline) is None; any answer, even a refusal, is one.
     let mut res = head(None)?;
-    let got = digest_of(&agent, &mut res, &repo, &head);
+    let got = digest_of(&agent, &mut res, &host, &repo, &head);
     Some(got)
 }
 
-fn digest_of(agent: &ureq::Agent, res: &mut ureq::http::Response<ureq::Body>, repo: &str, head: &dyn Fn(Option<&str>) -> Option<ureq::http::Response<ureq::Body>>) -> Option<String> {
+/// May the registry `host` send the anonymous token request to `realm`? Only over https, and only
+/// to the registry itself or, for Docker Hub, to its own auth host: the repository's name goes
+/// nowhere else.
+fn realm_ok(host: &str, realm: &str) -> bool {
+    let Some(rest) = realm.get(..8).filter(|s| s.eq_ignore_ascii_case("https://")).map(|_| &realm[8..]) else { return false };
+    let at = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    !at.contains('@') && (at.eq_ignore_ascii_case(host) || (host == "registry-1.docker.io" && at.eq_ignore_ascii_case("auth.docker.io")))
+}
+
+/// The registries.conf files podman may read: `CONTAINERS_REGISTRIES_CONF`, the user's
+/// (`~/.config/containers`, `$XDG_CONFIG_HOME/containers`), the system's (`/etc/containers`,
+/// FreeBSD's `/usr/local/etc/containers`) and their `registries.conf.d` drop-ins. All of them,
+/// though podman picks one main file: an entry that sends a registry elsewhere in any of them
+/// leaves its images unasked. None when one exists but cannot be read or is not TOML: then
+/// where a pull goes is unknown, and nothing is asked.
+fn registries() -> Option<Vec<toml::Table>> {
+    let mut files: Vec<PathBuf> = std::env::var_os("CONTAINERS_REGISTRIES_CONF").map(PathBuf::from).into_iter().collect();
+    let mut dirs: Vec<PathBuf> = ["/etc/containers", "/usr/local/etc/containers"].map(PathBuf::from).into();
+    dirs.extend(crate::dirs::home_dir().map(|h| h.join(".config/containers")));
+    dirs.extend(std::env::var_os("XDG_CONFIG_HOME").map(|x| PathBuf::from(x).join("containers")));
+    for dir in dirs {
+        files.push(dir.join("registries.conf"));
+        let mut drop: Vec<PathBuf> = std::fs::read_dir(dir.join("registries.conf.d")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "conf")).collect();
+        drop.sort();
+        files.extend(drop);
+    }
+    confs(&files)
+}
+
+/// The files of `files` that exist, read as TOML; None when one exists but does not read.
+fn confs(files: &[PathBuf]) -> Option<Vec<toml::Table>> {
+    let mut all = vec![];
+    for f in files {
+        match std::fs::read_to_string(f) {
+            Ok(text) => all.push(text.parse().ok()?),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return None,
+        }
+    }
+    Some(all)
+}
+
+/// A name as podman matches it against a registries.conf prefix: Docker Hub's aliases as
+/// `docker.io`, the host in lower case, and for an image (not a prefix, which registries.conf
+/// writes out in full) Docker Hub's one-part names under `library/`.
+fn canonical(name: &str, image: bool) -> String {
+    let (host, rest) = name.split_once('/').unwrap_or((name, ""));
+    let mut host = host.to_ascii_lowercase();
+    if matches!(host.as_str(), "index.docker.io" | "registry-1.docker.io") {
+        host = "docker.io".into();
+    }
+    if rest.is_empty() {
+        return host;
+    }
+    let one = image && host == "docker.io" && !rest.split(['@', ':']).next().unwrap_or_default().contains('/');
+    format!("{host}/{}{rest}", if one { "library/" } else { "" })
+}
+
+/// How long a match `prefix` is for `image` (both `canonical`), if it is one: the whole prefix,
+/// ending where a part of the name ends; `*.example.com` names that domain's hosts.
+fn matches(prefix: &str, image: &str) -> Option<usize> {
+    if let Some(domain) = prefix.strip_prefix("*.") {
+        let host = image.split('/').next().unwrap_or_default();
+        let bare = host.rsplit_once(':').filter(|(_, p)| p.bytes().all(|b| b.is_ascii_digit())).map_or(host, |(h, _)| h);
+        return bare.ends_with(&format!(".{domain}")).then_some(prefix.len());
+    }
+    let rest = image.strip_prefix(prefix)?;
+    (rest.is_empty() || rest.starts_with(['/', ':', '@'])).then_some(prefix.len())
+}
+
+/// Does a registries.conf send the tag pull of `image` somewhere other than the registry its
+/// name writes out (a mirror for tags, another location) or block it? Then that registry is not
+/// asked: a blocked one must not be, and its answer would not be about the copy a pull fetches.
+/// The longest matching `[[registry]]` prefix decides, as in podman.
+fn routed(image: &str, confs: &[toml::Table]) -> bool {
+    let image = canonical(image, true);
+    let host = image.split('/').next().unwrap_or_default().to_string();
+    let mut best: Option<(usize, bool)> = None;
+    for c in confs {
+        let v1 = c.get("registries").and_then(|r| r.get("block")).and_then(|b| b.get("registries")).and_then(|r| r.as_array());
+        if v1.is_some_and(|l| l.iter().filter_map(|r| r.as_str()).any(|r| canonical(r, false) == host)) {
+            return true;
+        }
+        for r in c.get("registry").and_then(|r| r.as_array()).into_iter().flatten() {
+            let s = |k: &str| r.get(k).and_then(|v| v.as_str()).filter(|v| !v.is_empty());
+            let flag = |k: &str| r.get(k).and_then(|v| v.as_bool()) == Some(true);
+            let Some(prefix) = s("prefix").or(s("location")).map(|p| if p.starts_with("*.") { p.to_ascii_lowercase() } else { canonical(p.trim_end_matches('/'), false) }) else { continue };
+            let Some(len) = matches(&prefix, &image) else { continue };
+            let tags = !flag("mirror-by-digest-only")
+                && r.get("mirror").and_then(|m| m.as_array()).is_some_and(|ms| ms.iter().any(|m| m.get("pull-from-mirror").and_then(|v| v.as_str()) != Some("digest-only")));
+            let moved = s("location").is_some_and(|l| canonical(l.trim_end_matches('/'), false) != prefix);
+            let sent = flag("blocked") || tags || moved;
+            // Of two entries as long, the one that sends elsewhere wins: never ask in doubt.
+            if best.is_none_or(|(l, was)| len > l || (len == l && sent && !was)) {
+                best = Some((len, sent));
+            }
+        }
+    }
+    best.is_some_and(|(_, sent)| sent)
+}
+
+/// Is `image` one a check asks its registry about: its registry written out (`reference`), and
+/// no registries.conf sends its pull elsewhere (`routed`)?
+fn asked(image: &str) -> bool {
+    reference(image).is_some() && registries().is_some_and(|c| !routed(image, &c))
+}
+
+fn digest_of(agent: &ureq::Agent, res: &mut ureq::http::Response<ureq::Body>, host: &str, repo: &str, head: &dyn Fn(Option<&str>) -> Option<ureq::http::Response<ureq::Body>>) -> Option<String> {
     let mut second;
     let mut res = res;
     if res.status().as_u16() == 401 {
@@ -777,7 +885,7 @@ fn digest_of(agent: &ureq::Agent, res: &mut ureq::http::Response<ureq::Body>, re
             let at = challenge.find(&format!("{k}=\""))? + k.len() + 2;
             challenge[at..].split('"').next().map(str::to_string)
         };
-        let (realm, service) = (field("realm").filter(|r| r.starts_with("https://"))?, field("service").unwrap_or_default());
+        let (realm, service) = (field("realm").filter(|r| realm_ok(host, r))?, field("service").unwrap_or_default());
         let got = agent.get(&realm).query("service", &service).query("scope", format!("repository:{repo}:pull")).call().ok()?;
         let body: serde_json::Value = serde_json::from_str(&got.into_body().read_to_string().ok()?).ok()?;
         let token = body["token"].as_str().or_else(|| body["access_token"].as_str())?.to_string();
@@ -790,9 +898,9 @@ fn digest_of(agent: &ureq::Agent, res: &mut ureq::http::Response<ureq::Body>, re
     Some(res.headers().get("docker-content-digest")?.to_str().ok()?.to_string())
 }
 
-/// Is `image` one a check asks its registry about (`reference`)?
+/// Is `image` one a check asks its registry about (`asked`)?
 pub fn checkable(image: &str) -> bool {
-    reference(image).is_some()
+    asked(image)
 }
 
 /// The digests the runtime has for `image` (`RepoDigests`).
@@ -1416,6 +1524,71 @@ def456 coxswain-media-20-500-1 exited
         assert_eq!(r("ghcr.io/mwo-dk/coxswain-magick:stable"), Some(("ghcr.io".into(), "mwo-dk/coxswain-magick".into(), "stable".into())));
         assert_eq!(r("registry.example:5000/x/y"), Some(("registry.example:5000".into(), "x/y".into(), "latest".into())));
         assert_eq!(r("docker.io/pandoc/core:latest@sha256:abc"), None, "a pinned image has no newer build to ask for");
+    }
+
+    #[test]
+    fn the_token_is_asked_only_of_the_registry_itself() {
+        assert!(realm_ok("registry-1.docker.io", "https://auth.docker.io/token"));
+        assert!(realm_ok("ghcr.io", "https://ghcr.io/token"));
+        assert!(realm_ok("registry.example:5000", "HTTPS://Registry.Example:5000/auth?x=1"));
+        for (host, realm) in [
+            ("ghcr.io", "http://ghcr.io/token"),
+            ("ghcr.io", "https://evil.example/token"),
+            ("ghcr.io", "https://ghcr.io.evil.example/token"),
+            ("ghcr.io", "https://ghcr.io@evil.example/token"),
+            ("registry.example:5000", "https://registry.example/auth"),
+            ("ghcr.io", "https://auth.docker.io/token"),
+            ("ghcr.io", "ghcr.io/token"),
+        ] {
+            assert!(!realm_ok(host, realm), "{host} -> {realm}");
+        }
+    }
+
+    #[test]
+    fn a_registry_that_registries_conf_mirrors_or_blocks_is_not_asked() {
+        let conf = |t: &str| vec![t.parse::<toml::Table>().unwrap()];
+        let hub = "docker.io/library/alpine:3";
+        assert!(!routed(hub, &[]));
+        let dir = std::env::temp_dir().join(format!("coxswain-test-registries-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (good, bad) = (dir.join("registries.conf"), dir.join("bad.conf"));
+        std::fs::write(&good, "[[registry]]\nprefix = \"docker.io\"\nlocation = \"mirror.example\"\n").unwrap();
+        std::fs::write(&bad, "[[registry]\n").unwrap();
+        let read = confs(&[good.clone(), dir.join("none.conf")]);
+        let broken = confs(&[good, bad]);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(routed(hub, &read.unwrap()), "a file is read as podman reads it");
+        assert!(broken.is_none(), "a file that does not read: nothing is asked");
+        for (image, toml) in [
+            (hub, "[[registry]]\nlocation = \"docker.io\"\nblocked = true"),
+            (hub, "[[registry]]\nprefix = \"docker.io\"\nlocation = \"docker.io\"\n[[registry.mirror]]\nlocation = \"mirror.example\""),
+            (hub, "[[registry]]\nprefix = \"docker.io/library\"\nlocation = \"mirror.example/hub\""),
+            ("docker.io/alpine", "[[registry]]\nprefix = \"docker.io/library/alpine\"\nblocked = true"),
+            ("index.docker.io/alpine", "[[registry]]\nlocation = \"registry-1.docker.io\"\nblocked = true"),
+            (hub, "[registries.block]\nregistries = [\"docker.io\"]"),
+            (hub, "[[registry]]\nprefix = \"\"\nlocation = \"docker.io\"\nblocked = true"),
+            ("reg.corp.example/x", "[[registry]]\nprefix = \"*.corp.example\"\nblocked = true"),
+            ("reg.corp.example:5000/x", "[[registry]]\nprefix = \"*.corp.example\"\nblocked = true"),
+            // The longest prefix decides: here the narrower one sends elsewhere.
+            ("docker.io/myorg/app:1", "[[registry]]\nprefix = \"docker.io\"\nlocation = \"docker.io\"\n[[registry]]\nprefix = \"docker.io/myorg\"\nlocation = \"mirror.example/myorg\""),
+        ] {
+            assert!(routed(image, &conf(toml)), "{image} with {toml}");
+        }
+        for (image, toml) in [
+            (hub, "[[registry]]\nlocation = \"docker.io\"\ninsecure = true"),
+            (hub, "[[registry]]\nprefix = \"docker.io\"\nlocation = \"registry-1.docker.io/\""),
+            (hub, "[[registry]]\nlocation = \"quay.io\"\nblocked = true"),
+            (hub, "unqualified-search-registries = [\"docker.io\"]"),
+            ("corp.example/x", "[[registry]]\nprefix = \"*.corp.example\"\nblocked = true"),
+            // Another part of the registry is mirrored, or only pulls by digest go to the mirror.
+            (hub, "[[registry]]\nprefix = \"docker.io/myorg\"\nlocation = \"mirror.example/myorg\""),
+            ("docker.io/libraryx/a", "[[registry]]\nprefix = \"docker.io/library\"\nblocked = true"),
+            (hub, "[[registry]]\nlocation = \"docker.io\"\nmirror-by-digest-only = true\n[[registry.mirror]]\nlocation = \"mirror.example\""),
+            (hub, "[[registry]]\nlocation = \"docker.io\"\n[[registry.mirror]]\nlocation = \"mirror.example\"\npull-from-mirror = \"digest-only\""),
+            ("docker.io/myorg/app:1", "[[registry]]\nprefix = \"docker.io\"\nblocked = true\n[[registry]]\nprefix = \"docker.io/myorg\"\nlocation = \"docker.io/myorg\""),
+        ] {
+            assert!(!routed(image, &conf(toml)), "{image} with {toml}");
+        }
     }
 
     #[test]
