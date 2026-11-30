@@ -343,6 +343,29 @@ jobs:
           cargo test --locked -p coxswain-plugin --doc
           RUSTDOCFLAGS=-Dwarnings cargo doc --locked -p coxswain-plugin --no-deps --target wasm32-unknown-unknown
           cargo clippy --locked -p coxswain-plugin -p coxswain-sample-plugin --target wasm32-unknown-unknown --all-targets -- -D warnings
+      # The terminal app's --plugin commands on the sample's package, in a home of their own.
+      - name: coxswain --plugin
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --locked -p coxswain --no-default-features --features plugins
+          export HOME="$RUNNER_TEMP/home" XDG_DATA_HOME="$RUNNER_TEMP/home/data" XDG_CONFIG_HOME="$RUNNER_TEMP/home/config" XDG_CACHE_HOME="$RUNNER_TEMP/home/cache"
+          mkdir -p "$HOME"
+          c=target/debug/coxswain pkg=plugins/target/sample-plugin
+          printf 'SAMPLE1 table\na\tb\n1\t2\n' > "$RUNNER_TEMP/a.sample"
+          printf 'SAMPLE1 rows\n' > "$RUNNER_TEMP/b.sample"
+          # Whole outputs first: grep -q stopping early would close the pipe under coxswain.
+          out=$("$c" --help); grep -q -- '--plugin test' <<<"$out"
+          out=$("$c" --plugin test "$pkg" "$RUNNER_TEMP/a.sample"); grep -q 'the contract is kept' <<<"$out"
+          if "$c" --plugin test "$pkg" "$RUNNER_TEMP/b.sample"; then echo 'a broken contract passed'; exit 1; fi
+          if out=$(echo n | "$c" --plugin install "$pkg"); then echo 'a declined install exited 0'; exit 1; fi
+          grep -q 'Nothing was installed' <<<"$out"
+          echo y | "$c" --plugin install "$pkg"
+          out=$("$c" --plugin list); grep -q '^sample 0.1.0' <<<"$out"
+          "$c" --plugin test sample "$RUNNER_TEMP/a.sample" >/dev/null
+          "$c" --plugin remove sample
+          out=$("$c" --plugin list); grep -q 'No plugins are installed' <<<"$out"
       # The rest of the crate has its own warnings; the plugin code must have none.
       - name: Clippy on the plugin code
         if: runner.os == 'Linux'

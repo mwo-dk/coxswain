@@ -363,3 +363,50 @@ fn what_the_sdk_builds_passes_the_host() {
     assert!(n.len() > 1000 && n.len() < 10_000);
     assert!(n.iter().all(|n| n.label.len() == content::MAX_LABEL));
 }
+
+/// `coxswain --plugin test`'s run of one file: the sample's own manifest picks the read by its
+/// magic, hands in the companion beside it, and says what the call used.
+#[test]
+fn a_file_is_tried_as_coxswain_would_read_it() {
+    let toml = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/sample/plugin.toml"),
+    )
+    .unwrap();
+    let m = manifest::parse(&toml).unwrap();
+    let dir = std::env::temp_dir().join(format!("coxswain-plugin-try-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("a.any");
+    std::fs::write(&f, "SAMPLE1 far\n").unwrap();
+    let limits = Limits::default();
+    // No companion: said, and the plugin gets file 0 only.
+    let t = install::try_file(&m, sample(), &f, &limits);
+    assert_eq!(t.read.as_deref(), Some("sample"));
+    assert_eq!(t.missing, vec!["a.idx".to_string()]);
+    let Content::Text(text) = t.result.unwrap().content else {
+        panic!()
+    };
+    assert!(text.ends_with("file 1 None"), "{text}");
+    assert!(t.usage.fuel > 0 && t.usage.fuel < limits.fuel);
+    assert!(t.usage.memory > 0 && t.usage.memory <= limits.memory);
+    std::fs::write(dir.join("a.idx"), "companion").unwrap();
+    let t = install::try_file(&m, sample(), &f, &limits);
+    assert!(t.missing.is_empty());
+    let Content::Text(text) = t.result.unwrap().content else {
+        panic!()
+    };
+    assert!(text.ends_with("Some(\"companion\")"), "{text}");
+    // A file no read takes is not handed to the plugin.
+    std::fs::write(&f, "NOT A SAMPLE").unwrap();
+    let t = install::try_file(&m, sample(), &f, &limits);
+    assert!(t.read.is_none() && t.result.is_err() && t.usage.fuel == 0);
+    // What breaks the contract comes back as the contract's error, with what it used.
+    std::fs::write(&f, "SAMPLE1 rows\n").unwrap();
+    let t = install::try_file(&m, sample(), &f, &limits);
+    assert!(
+        matches!(t.result, Err(Error::Contract(_))),
+        "{:?}",
+        t.result.err()
+    );
+    assert!(t.usage.fuel > 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}

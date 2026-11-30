@@ -1,0 +1,16 @@
+# The sample plugin's manifest: plugins/build.sh puts it beside sample.wasm in target/sample-plugin/,
+# a package `coxswain --plugin install` and `--plugin test` take.
+[plugin]
+id = "sample"
+name = "Sample reader"
+publisher = "Coxswain"
+version = "0.1.0"
+contract = "0.1"
+kind = "wasm"
+entry = "sample.wasm"
+
+[[reads]]
+id = "sample"
+name = "Sample files"
+magic = [{ offset = 0, bytes = "53414d504c453120" }]
+companions = ["*.idx"]

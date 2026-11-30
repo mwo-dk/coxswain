@@ -429,6 +429,7 @@
  "pick.save_not_here": "Acá no se puede guardar nada: elige una carpeta en el disco",
  "pinned.full": "Se detuvo en {n}: marca menos elementos.",
  "pkg.not_here": "Archivos de este paquete: primero pon el cursor sobre un archivo del sistema",
+ "plugin.not_package": "{path} no es un complemento: indica la carpeta que contiene su plugin.toml y su archivo de entrada",
  "preview.comic_open": "{key} la abre como una carpeta: copia sus páginas al otro panel.",
  "preview.media_appimage": "Esta AppImage reproduce video y sonido solo con plugins de GStreamer donde los tienen Debian y Ubuntu, y no hay ninguno. Instala Coxswain con tu gestor de paquetes, o abre el archivo en su app.",
  "preview.media_missing": "El video y el sonido necesitan los plugins good de GStreamer para reproducirse acá (gst-plugins-good; gstreamer1.0-plugins-good en Debian y Ubuntu). Instálalos y vuelve a abrir Coxswain.",

@@ -2,7 +2,9 @@
 
 # The plugin design
 
-> **A design, not yet built.** Neither app loads plugins yet. This page records the decisions
+> **A design, built in part.** Neither app previews a file through a plugin yet; a terminal app
+> built with `--features plugins` installs and tests them ([Installing and testing a
+> plugin](install-and-test.md)), and where that page and this one differ, that page is how it is. This page records the decisions
 > made in [#863](https://github.com/mwo-dk/coxswain/issues/863), for publishers and
 > contributors. The spike, [#1024](https://github.com/mwo-dk/coxswain/issues/1024), checks the
 > riskiest parts first; what it finds may change the details below. The examples show screens
@@ -192,8 +194,8 @@ Other publishers may publish game plugins too.
 | SDKs | Rust, C/C++, Go, JavaScript/TypeScript, Python and C# for WebAssembly components; Java for separate programs. All generated from the one `.wit` |
 | Guides in `docs/plugins/` | A first plugin in 15 minutes for each language; the contract reference, generated from the `.wit`; the security model; theming; the UI frame and the terminal grid; threads; services; publishing |
 | Samples | A sample plugin per language |
-| `coxswain plugin test <plugin> <files>` | Runs a plugin without the UI and checks its output against the contract |
-| Conformance suite | Run by `coxswain plugin test`, and in an author's own CI: contract tests, malformed and fuzzed inputs, limits on time and memory, theming checks, and the UI frame's content security policy |
+| `coxswain --plugin test <plugin> <files>` | Runs a plugin without the UI and checks its output against the contract |
+| Conformance suite | Run by `coxswain --plugin test`, and in an author's own CI: contract tests, malformed and fuzzed inputs, limits on time and memory, theming checks, and the UI frame's content security policy |
 | IDE extension, VS Code first | A new plugin from a template, `.wit` support, running the test suite, and a live preview of a file through the plugin being written |
 
 The IDE extension and the conformance suite are tools for authors to use themselves. Coxswain
@@ -342,7 +344,7 @@ companions = []          # patterns of files opened alongside, such as "*.sg4"
 ### Testing it
 
 ```
-$ coxswain plugin test notes.wasm samples/*.note
+$ coxswain --plugin test notes/ samples/*.note
 notes.wasm: contract ok
 samples/shopping.note: title "Shopping", 112 bytes of text
 samples/empty.note: title "", 0 bytes of text
@@ -468,8 +470,8 @@ public class Notes implements Reader {
 }
 ```
 
-`coxswain plugin test` runs a program plugin the same way: `coxswain plugin test
+`coxswain --plugin test` runs a program plugin the same way: `coxswain --plugin test
 coxswain-plugin.toml samples/*.note`.
 
 ---
-[← Previous: Plugins](README.md) · [Next: Questions, collected →](../faq.md)
+[← Previous: Plugins](README.md) · [Next: Installing and testing a plugin →](install-and-test.md)
