@@ -5,6 +5,7 @@
 //! The contract is `wit/plugin.wit` in this crate.
 
 pub mod content;
+pub mod install;
 pub mod limits;
 pub mod manifest;
 #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
@@ -38,6 +39,14 @@ impl Default for Limits {
             deadline: std::time::Duration::from_secs(10),
         }
     }
+}
+
+/// What one call used, against its `Limits`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Usage {
+    pub fuel: u64,
+    /// All the plugin's memories together, at their largest.
+    pub memory: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,6 +106,14 @@ impl Plugin {
         _limits: &Limits,
     ) -> Result<Preview, Error> {
         Err(Error::NoEngine)
+    }
+    pub fn preview_measured(
+        &self,
+        _kind: &str,
+        _files: Vec<std::fs::File>,
+        _limits: &Limits,
+    ) -> (Result<Preview, Error>, Usage) {
+        (Err(Error::NoEngine), Usage::default())
     }
 }
 

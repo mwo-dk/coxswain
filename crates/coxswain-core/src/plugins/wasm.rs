@@ -11,7 +11,7 @@ use super::content::{
     self, Board, Content, Field, Game, Picture, PictureFormat, Preview, Table, TreeNode,
 };
 use super::limits::MAX_READ;
-use super::{Error, Limits};
+use super::{Error, Limits, Usage};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::time::Duration;
@@ -262,18 +262,36 @@ impl Plugin {
     /// on a thread of its own with a known stack, so a deep plugin traps whatever the caller's
     /// stack holds.
     pub fn preview(&self, kind: &str, files: Vec<File>, limits: &Limits) -> Result<Preview, Error> {
-        std::thread::scope(|s| {
+        self.preview_measured(kind, files, limits).0
+    }
+
+    /// `preview`, and what the call used against its limits (`coxswain --plugin test`).
+    pub fn preview_measured(
+        &self,
+        kind: &str,
+        files: Vec<File>,
+        limits: &Limits,
+    ) -> (Result<Preview, Error>, Usage) {
+        let mut usage = Usage::default();
+        let got = std::thread::scope(|s| {
             std::thread::Builder::new()
                 .name("plugin-call".into())
                 .stack_size(CALL_THREAD_STACK)
-                .spawn_scoped(s, || self.call(kind, files, limits))
+                .spawn_scoped(s, || self.call(kind, files, limits, &mut usage))
                 .map_err(|e| Error::Trap(e.to_string()))?
                 .join()
                 .unwrap_or_else(|_| Err(Error::Trap("the call panicked".into())))
-        })
+        });
+        (got, usage)
     }
 
-    fn call(&self, kind: &str, files: Vec<File>, limits: &Limits) -> Result<Preview, Error> {
+    fn call(
+        &self,
+        kind: &str,
+        files: Vec<File>,
+        limits: &Limits,
+        usage: &mut Usage,
+    ) -> Result<Preview, Error> {
         let files = files
             .into_iter()
             .map(|f| {
@@ -300,6 +318,14 @@ impl Plugin {
             .max(1);
         store.set_epoch_deadline(u64::try_from(ticks).unwrap_or(u64::MAX));
         store.epoch_deadline_trap();
+        let got = self.run(&mut store, kind);
+        usage.fuel = limits.fuel.saturating_sub(store.get_fuel().unwrap_or(0));
+        // Memories only grow, so what they hold at the end is the most they held.
+        usage.memory = store.data().memory_used;
+        got
+    }
+
+    fn run(&self, store: &mut Store<State>, kind: &str) -> Result<Preview, Error> {
         // `starting`: instantiation, where a refused memory is an error, not a trap.
         let fail = |store: &Store<State>, e: wasmtime::Error, starting: bool| {
             let trap = e.downcast_ref::<Trap>().copied();
@@ -324,17 +350,17 @@ impl Plugin {
                 Error::Trap(content::plain_error(&why))
             }
         };
-        let plugin = match self.pre.instantiate(&mut store) {
+        let plugin = match self.pre.instantiate(&mut *store) {
             Ok(p) => p,
-            Err(e) => return Err(fail(&store, e, true)),
+            Err(e) => return Err(fail(store, e, true)),
         };
         let got = plugin
             .coxswain_plugin_reader()
-            .call_read_file(&mut store, kind);
+            .call_read_file(&mut *store, kind);
         let p = match got {
             Ok(Ok(p)) => p,
             Ok(Err(m)) => return Err(Error::Plugin(content::plain_error(&m))),
-            Err(e) => return Err(fail(&store, e, false)),
+            Err(e) => return Err(fail(store, e, false)),
         };
         let p = preview(p);
         p.check().map_err(Error::Contract)?;

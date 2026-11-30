@@ -5718,6 +5718,139 @@ fn fail(e: impl std::fmt::Display, code: i32) -> ! {
     std::process::exit(code)
 }
 
+/// `coxswain --help`'s lines for plugins, printed after `USAGE` in a build with them (a preview:
+/// no release turns the `plugins` feature on yet, #1206).
+const PLUGIN_USAGE: &str = "  --plugin install PATH    install a plugin from its folder (plugin.toml and its entry file):
+                           shows what it is and asks first; replaces one installed only when
+                           you agree
+  --plugin list            the plugins installed, and where
+  --plugin remove ID       remove an installed plugin: its own folder only
+  --plugin test PLUGIN FILE...  run a plugin (an installed id or a folder) on files without the
+                           UI: what it read each as, what came back, whether the contract
+                           is kept, the fuel and memory used; exit 1 when one failed";
+
+#[cfg(not(feature = "plugins"))]
+fn plugin(_: &[String]) {
+    fail(t!("plugin.off"), 2)
+}
+
+/// `--plugin install|list|remove|test`: plugins by hand (#1195, #1196), a preview.
+#[cfg(feature = "plugins")]
+fn plugin(rest: &[String]) {
+    use coxswain_core::plugins::install::{self, Package};
+    use coxswain_core::settings::{count, human};
+    // Each text the manifest gives, isolated, so right-to-left letters cannot reorder what is
+    // around them.
+    let isolate = |s: &str| format!("\u{2068}{s}\u{2069}");
+    let usage = || -> ! {
+        eprintln!("{PLUGIN_USAGE}");
+        std::process::exit(2)
+    };
+    let (what, args) = rest.split_first().map(|(w, a)| (w.as_str(), a)).unwrap_or(("", &[]));
+    match (what, args) {
+        ("install", [path]) => {
+            let pkg = Package::read(Path::new(path)).unwrap_or_else(|e| fail(e, 1));
+            pkg.load().unwrap_or_else(|e| fail(e, 1));
+            let shown = pkg.shown();
+            let width = shown.iter().map(|(k, _)| k.chars().count()).max().unwrap_or(0);
+            for (k, v) in &shown {
+                println!("{k:<width$}  {}", isolate(v));
+            }
+            let m = &pkg.manifest;
+            let present = install::installed(&m.id);
+            let question = match &present {
+                Some(old) => t!("plugin.replace_ask", "id" => isolate(&m.id), "old" => old.as_ref().map_or("?".into(), |(o, _)| o.version.clone()), "new" => m.version),
+                None => t!("plugin.install_ask"),
+            };
+            print!("{question} [y/N] ");
+            let _ = std::io::stdout().flush();
+            let mut answer = String::new();
+            let _ = std::io::stdin().read_line(&mut answer);
+            if !matches!(answer.trim(), "y" | "Y" | "j" | "J") {
+                println!("{}", t!("plugin.cancelled"));
+                std::process::exit(1);
+            }
+            match pkg.install(present.is_some()) {
+                Ok(at) => println!("{}", t!("plugin.installed", "path" => at.display())),
+                Err(e) => fail(e, 1),
+            }
+        }
+        ("list", []) => {
+            let all = install::list();
+            if all.is_empty() {
+                let at = install::folder().map(|p| p.display().to_string()).unwrap_or_default();
+                return println!("{}", t!("plugin.none_installed", "path" => at));
+            }
+            let mut broken = false;
+            for p in all {
+                match p {
+                    Ok((m, dir)) => println!("{} {}  {}  {}", m.id, m.version, isolate(&m.name), dir.display()),
+                    Err(e) => {
+                        broken = true;
+                        eprintln!("coxswain: {e}");
+                    }
+                }
+            }
+            if broken {
+                std::process::exit(1);
+            }
+        }
+        ("remove", [id]) => match install::remove(id) {
+            Ok(()) => println!("{}", t!("plugin.removed", "id" => id)),
+            Err(e) => fail(e, 1),
+        },
+        ("test", [which, files @ ..]) if !files.is_empty() => {
+            // An installed id first, then a folder: a folder named like a plugin's id (the
+            // plugin's own source, say) is given as `./name`.
+            let dir = match install::installed(which) {
+                Some(Ok((_, dir))) => dir,
+                Some(Err(e)) => fail(e, 1),
+                None if Path::new(which).exists() => PathBuf::from(which),
+                None => fail(t!("plugin.not_installed", "id" => which), 1),
+            };
+            let pkg = Package::read(&dir).unwrap_or_else(|e| fail(e, 1));
+            if let Some(why) = install::not_here(&pkg.manifest) {
+                fail(why, 1);
+            }
+            let plugin = pkg.load().unwrap_or_else(|e| fail(e, 1));
+            println!("{} {}: {}", pkg.manifest.id, pkg.manifest.version, t!("plugin.test_here"));
+            let limits = coxswain_core::plugins::Limits::default();
+            let mut failed = 0;
+            for f in files {
+                let tried = install::try_file(&pkg.manifest, &plugin, Path::new(f), &limits);
+                match &tried.read {
+                    Some(k) => println!("\n{f}: {}", t!("plugin.test_read", "kind" => k)),
+                    None => println!("\n{f}:"),
+                }
+                for c in &tried.missing {
+                    println!("  {}", t!("plugin.test_companion_missing", "name" => c));
+                }
+                match &tried.result {
+                    Ok(p) => {
+                        for l in install::summary(p) {
+                            println!("  {l}");
+                        }
+                        println!("  {}", t!("plugin.test_kept"));
+                    }
+                    Err(e) => {
+                        failed += 1;
+                        println!("  {e}");
+                    }
+                }
+                if tried.read.is_some() {
+                    println!("  {}", t!("plugin.test_usage", "fuel" => count(tried.usage.fuel as usize), "fuel_limit" => count(limits.fuel as usize), "memory" => human(tried.usage.memory as u64), "memory_limit" => human(limits.memory as u64)));
+                }
+            }
+            println!();
+            if failed > 0 {
+                fail(t!("plugin.test_failed", "failed" => failed, "files" => files.len()), 1);
+            }
+            println!("{}", t!("plugin.test_passed", "files" => files.len()));
+        }
+        _ => usage(),
+    }
+}
+
 /// `--meaning on|off|delete`: search by meaning, as Settings in the desktop app does it.
 fn meaning(what: Option<&str>, rest: &[String]) {
     use coxswain_core::meaning;
@@ -5890,6 +6023,7 @@ const OPTIONS: &[(&str, &[&str])] = &[
     ("--disk", &["clear"]),
     ("--settings", &[]),
     ("--pick", &[]),
+    ("--plugin", &["install", "list", "remove", "test"]),
 ];
 
 /// The edits that turn `a` into `b`.
@@ -6117,7 +6251,14 @@ pub fn main() {
     match args.first().map(String::as_str) {
         // Started by an app, not by hand: hold the file name index for all of them.
         Some(helper::ARG) => return drop(helper::serve()),
-        Some("--help" | "-h") => return println!("{USAGE}"),
+        Some("--help" | "-h") => {
+            println!("{USAGE}");
+            // Plugins are a preview, in a build with them only (#863).
+            if cfg!(feature = "plugins") {
+                println!("{PLUGIN_USAGE}");
+            }
+            return;
+        }
         Some("--version" | "-V") => return println!("coxswain {}", coxswain_core::update::VERSION),
         Some("--dump-config") => return print!("{}", Config::default().to_toml()),
         Some("--config-path") => return println!("{}", Config::path().map(|p| p.display().to_string()).unwrap_or_default()),
@@ -6143,6 +6284,7 @@ pub fn main() {
         Some("--meaning") => return meaning(args.get(1).map(String::as_str), &args[2.min(args.len())..]),
         Some("--models") => return models(&args[1..]),
         Some("--disk") => return disk(&args[1..]),
+        Some("--plugin") => return plugin(&args[1..]),
         _ => {}
     }
     coxswain_core::fs::lock_down();

@@ -198,6 +198,11 @@ fn the_flags_page_shows_the_help_as_it_is() {
         page.contains(&format!("```\n{usage}\n```")),
         "docs/reference/command-line-flags.md must show coxswain --help as crates/coxswain/src/lib.rs's USAGE has it:\n{usage}"
     );
+    // The plugin lines, printed after it in a build with plugins, on the plugins page.
+    let start = src.find("const PLUGIN_USAGE: &str = \"").expect("PLUGIN_USAGE in crates/coxswain/src/lib.rs") + 28;
+    let plugins = &src[start..start + src[start..].find("\";").unwrap()];
+    let page_p = read(root().join("docs/plugins/install-and-test.md"));
+    assert!(page_p.contains(&format!("```\n{plugins}\n```")), "docs/plugins/install-and-test.md must show the plugin lines of coxswain --help as crates/coxswain/src/lib.rs's PLUGIN_USAGE has them:\n{plugins}");
     // And `coxswain-gui --help`, as gui/src-tauri/src/main.rs's USAGE has it.
     let src = read(root().join("gui/src-tauri/src/main.rs"));
     let start = src.find("const USAGE: &str = \"").expect("USAGE in gui/src-tauri/src/main.rs") + 21;

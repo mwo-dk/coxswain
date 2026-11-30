@@ -2,10 +2,11 @@
 
 # Plugins
 
-> **A design, not yet built.** Nothing on these pages is in either app yet. They record what
-> was decided in [#863](https://github.com/mwo-dk/coxswain/issues/863), so that publishers and
-> contributors can see where plugins are going before the first line is written. Details may
-> change after the spike, [#1024](https://github.com/mwo-dk/coxswain/issues/1024).
+> **A preview, in no release yet.** The design records what was decided in
+> [#863](https://github.com/mwo-dk/coxswain/issues/863). The first pieces are built, behind the
+> cargo feature `plugins`, which no release turns on yet
+> ([#1206](https://github.com/mwo-dk/coxswain/issues/1206)): a terminal app built with
+> `--features plugins` installs and tests plugins. Neither app previews a file through one yet.
 
 A plugin teaches Coxswain a file format it does not know: it reads the file and shows it, in both
 apps, and hands Coxswain the text for Find and Ask. A plugin is sealed by default: it sees only the
@@ -14,6 +15,7 @@ file it was handed, never a path, a folder or the network.
 | Page | What it covers |
 |---|---|
 | [The plugin design](design.md) | What a plugin is (a sealed WebAssembly component, or a separate program, with one contract), what it may read, its UI in each app, theming, threads, trusted programs and services, installing, file types, search and caches, games moving to bragd's plugin, SDKs and tools, the list of plugins, open points, worked examples for users and a minimal plugin in every planned language |
+| [Installing and testing a plugin](install-and-test.md) | A build with `--features plugins`; `coxswain --plugin install`, `list`, `remove` and `test`: what is checked before installing, the folder, a plugin run on files with every result and the fuel and memory it used |
 
 Related issues: the spike [#1024](https://github.com/mwo-dk/coxswain/issues/1024), game readers
 shared with bragd [#862](https://github.com/mwo-dk/coxswain/issues/862) (replaced by the game

@@ -47,6 +47,8 @@ games = ["coxswain-core/games", "dep:resvg"]
 bom = ["coxswain-core/bom"]
 provenance = ["coxswain-core/provenance"]
 disk_images = ["coxswain-core/disk_images"]
+# Plugins (#863): a preview, off by default and in no module set until #1206 turns it on.
+plugins = ["coxswain-core/plugins"]
 
 [dependencies]
 coxswain-core.workspace = true

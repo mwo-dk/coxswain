@@ -1,0 +1,177 @@
+[← README](../../README.md) · [Docs index](../README.md) · [Plugins](README.md)
+
+# Installing and testing a plugin
+
+> **A preview for plugin authors.** No release of Coxswain carries plugins yet: the commands on
+> this page exist only in a terminal app built with `--features plugins`. The desktop app has no
+> plugin screens yet (Settings → Plugins comes later, [#1200](https://github.com/mwo-dk/coxswain/issues/1200)),
+> and no preview uses an installed plugin yet ([#1199](https://github.com/mwo-dk/coxswain/issues/1199)).
+
+These commands install a plugin into your own plugins folder, list and remove what is installed,
+and run a plugin on files without the UI, checking what it returns against the contract. Nothing
+they do leaves the machine.
+
+## Contents
+
+- [Building Coxswain with plugins](#building-coxswain-with-plugins)
+- [The commands](#the-commands)
+- [Installing](#installing)
+- [Listing and removing](#listing-and-removing)
+- [Testing a plugin on files](#testing-a-plugin-on-files)
+- [Questions](#questions)
+
+## Building Coxswain with plugins
+
+From a clone of the repository:
+
+```
+cargo build --release -p coxswain --features plugins
+```
+
+The program is `target/release/coxswain`. Without the feature, `coxswain --plugin …` says
+*this coxswain is built without plugins: build it with --features plugins* and does nothing.
+
+On OpenBSD and NetBSD the WebAssembly engine is not built yet
+([#1198](https://github.com/mwo-dk/coxswain/issues/1198)): install and test refuse every plugin
+there with *plugins cannot run on this system yet*.
+
+## The commands
+
+`coxswain --help` in a build with plugins ends with these lines:
+
+```
+  --plugin install PATH    install a plugin from its folder (plugin.toml and its entry file):
+                           shows what it is and asks first; replaces one installed only when
+                           you agree
+  --plugin list            the plugins installed, and where
+  --plugin remove ID       remove an installed plugin: its own folder only
+  --plugin test PLUGIN FILE...  run a plugin (an installed id or a folder) on files without the
+                           UI: what it read each as, what came back, whether the contract
+                           is kept, the fuel and memory used; exit 1 when one failed
+```
+
+## Installing
+
+`coxswain --plugin install PATH` takes a plugin's folder (or the `plugin.toml` in it). The folder
+holds two files: `plugin.toml`, [the manifest](design.md#installing), and the entry file it names,
+such as `csv-reader.wasm`. Nothing else in the folder is read or copied.
+
+Before anything is written, Coxswain checks the package:
+
+| Check | Refused with |
+|---|---|
+| Both files are plain files | *is a link or not a plain file*: a link is never followed |
+| `plugin.toml` is at most 64 KiB, the entry at most 8 MiB | *is larger than …* |
+| The manifest passes its parser | the field and the rule, as `plugin.toml, plugin.version: must be three numbers, as 1.2.3` |
+| The plugin is a WebAssembly component | separate programs cannot be installed yet |
+| It names this system in `systems` | *this plugin is made for linux, not for freebsd* |
+| The component loads, and imports nothing but the contract | *the plugin cannot be loaded: …*, naming the import |
+
+Then it shows the manifest, one line each: name, id, publisher, version, kind, systems,
+permissions and the file types it reads. The publisher is what the plugin says; nothing checks
+it. Each text is set apart (Unicode isolation), so right-to-left letters in a name cannot
+reorder the line. It asks:
+
+```
+Install this plugin? [y/N]
+```
+
+Only `y` (or `j`) installs; any other answer, or none, prints *Nothing was installed.* and exits
+with 1. When a plugin of the same id is installed already, it asks instead
+*sample 0.1.0 is installed. Replace it with 0.2.0? [y/N]*, and keeps the old one unless you
+answer `y`.
+
+The plugin goes to `plugins/<id>/<version>/` in Coxswain's data folder:
+
+| System | Folder |
+|---|---|
+| FreeBSD, the other BSDs, illumos, Linux | `~/.local/share/coxswain/plugins/` (or under `$XDG_DATA_HOME`) |
+| macOS | `~/Library/Application Support/coxswain/plugins/` |
+| Windows | `%APPDATA%\coxswain\plugins\` |
+
+Its files are written (and flushed to the disk) to `.new-<id>` beside the others first, then
+moved into place; a replaced plugin is moved aside to `.old-<id>` meanwhile and deleted last. An
+install that fails halfway leaves the plugin that was there as it was; one stopped halfway (the
+machine switched off) leaves the old copy in `.old-<id>`, and the next install of that id puts it
+back first.
+
+## Listing and removing
+
+`coxswain --plugin list` prints each installed plugin: id, version, name and folder. With none it
+says *No plugins are installed* and names the folder. A folder there that is not a plugin's (no
+version folder in it, or a manifest whose id or version is not the folder's name) is said on its
+own line, and the command exits with 1.
+
+`coxswain --plugin remove ID` deletes `plugins/ID/` and nothing else. An id that is not a plugin
+id (such as `..`) or not installed is refused, and a link in its place is left alone.
+
+## Testing a plugin on files
+
+`coxswain --plugin test PLUGIN FILE...` runs a plugin as Coxswain would, on each file, without the
+UI. `PLUGIN` is an installed id or a plugin's folder, so an author can test a build before
+installing it. An installed id comes first: to test a folder named like one, write `./name`.
+
+```
+$ coxswain --plugin test target/sample-plugin notes.sample
+sample 0.1.0: Runs on this system
+
+notes.sample: read as sample
+  companion notes.idx is not there: the plugin gets only the ones before it
+  table: sample
+    2 × 1/1
+    a | b
+    1 | 2
+  the contract is kept
+  fuel 18 302 of 5 000 000 000, memory 1.1 MB of 256 MB
+
+all 1 files passed
+```
+
+For each file it says:
+
+- **which read took it:** the first `[[reads]]` entry whose extensions and first bytes match, as
+  the panels will choose; a file no read takes is a failure, and is not handed to the plugin;
+- **companions:** a companion the read names (`*.idx` beside `notes.sample`) that is not there is
+  said; the plugin gets the companions before the first one missing;
+- **what came back:** the kind and the title, then the first lines (for a table: its columns by
+  the rows given, out of the total it states, then the column names and the first rows);
+- **the contract:** *the contract is kept*, or the first check that failed (1,001 rows, a tree
+  that skips a depth, a PNG without its header, a result over 64 MiB), a trap, running out of
+  fuel or memory, a call past its 10 seconds, or the plugin's own error message;
+- **fuel and memory:** what the call used against its limits, so you see how close you are.
+
+It checks first that the manifest names this system, as installing does. It exits 0 when every
+file passed and 1 when one failed, so it fits an author's CI.
+
+## Questions
+
+#### Why is there no `.zip` package?
+
+A plain folder keeps the trust boundary small: two named files, both plain, no unpacking, no
+names inside an archive to check. Packages as one file may come with the install dialog in
+Settings ([#1200](https://github.com/mwo-dk/coxswain/issues/1200)).
+
+#### Why does install load the plugin?
+
+So that a plugin importing anything outside the contract (WASI, files, sockets) is refused when
+you install it, not the first time a file is previewed.
+
+#### Can I install a separate program?
+
+Not yet. Programs come with their own sandbox and a trust warning
+([#1203](https://github.com/mwo-dk/coxswain/issues/1203),
+[#1204](https://github.com/mwo-dk/coxswain/issues/1204)); until then install refuses them.
+
+#### Does `--plugin test` show every failed check?
+
+It shows the first: the host stops at the first broken rule, as it does when previewing. Fix it
+and run it again.
+
+#### Where are the fuel and memory limits from?
+
+They are the host's defaults: 5,000,000,000 fuel (about one per WebAssembly instruction; reading
+costs fuel by its size) and 256 MiB of memory for all the plugin's memories together, 10 seconds
+of wall time. [The design](design.md) explains why.
+
+---
+[← Previous: The plugin design](design.md) · [Next: Questions, collected →](../faq.md)

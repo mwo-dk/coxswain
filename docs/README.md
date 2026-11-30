@@ -56,7 +56,8 @@ mindmap
       Linux, Android, ChromeOS
       macOS, Windows
     Plugins
-      The design, not yet built
+      The design
+      Install and test, a preview
 ```
 
 ## [Panels and keys](panels/README.md)
@@ -270,12 +271,13 @@ mindmap
 
 ## [Plugins](plugins/README.md)
 
-A design, not yet built: how plugins will teach Coxswain new file formats.
+How plugins will teach Coxswain new file formats: the design, and a preview for authors that no release carries yet.
 
 | Page | What it covers |
 |---|---|
 | [Plugins](plugins/README.md) | The area's pages and the related issues |
 | [The plugin design](plugins/design.md) | Two kinds with one contract, what a plugin may read, its UI in each app, theming, threads, trusted programs and services, installing, file types, search and caches, games moving to bragd's plugin, SDKs and tools, the list of plugins, open points, examples for users and a minimal plugin in every planned language |
+| [Installing and testing a plugin](plugins/install-and-test.md) | A build with `--features plugins`; `coxswain --plugin install`, `list`, `remove` and `test`, what is checked, the folder, a plugin run on files |
 
 ## [Questions, collected](faq.md)
 

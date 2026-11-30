@@ -314,6 +314,11 @@ fn id(field: &str, s: &str) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// Whether `s` is a plugin id: the folder name an installed plugin has.
+pub fn is_id(s: &str) -> bool {
+    id("", s).is_ok()
+}
+
 fn entry(field: &str, s: &str, kind: Kind) -> Result<(), Refusal> {
     const FORM: &str = "a plain file name: letters, digits, '.', '_' and '-', starting with a letter, digit or '_', not ending with '.'";
     if s.is_empty() {
@@ -601,6 +606,27 @@ impl Manifest {
     }
 }
 
+/// How many bytes of a file's start `Read::matches` may look at: every magic lies inside them.
+pub const HEAD: usize = MAX_MAGIC_OFFSET as usize + MAX_MAGIC_BYTES;
+
+impl Read {
+    /// Whether a file of this name, starting with `head` (its first `HEAD` bytes, or all of a
+    /// shorter file), is one this read takes.
+    pub fn matches(&self, name: &str, head: &[u8]) -> bool {
+        // As the panels see it: `.foo` has no extension, `a.` an empty one.
+        let ext = std::path::Path::new(name)
+            .extension()
+            .map(|e| e.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        (self.extensions.is_empty() || self.extensions.contains(&ext))
+            && (self.magic.is_empty()
+                || self.magic.iter().any(|m| {
+                    head.get(m.offset as usize..)
+                        .is_some_and(|h| h.starts_with(&m.bytes))
+                }))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -628,6 +654,21 @@ id = "bar"
 name = "Bar tables"
 magic = [{ offset = 128, bytes = "42415221" }]
 "#;
+
+    #[test]
+    fn a_read_matches_by_extension_and_magic() {
+        let m = parse(WASM.as_bytes()).unwrap();
+        let (foo, bar) = (&m.reads[0], &m.reads[1]);
+        assert!(foo.matches("a.FOO", b"FOO!rest"));
+        assert!(!foo.matches("a.foo", b"BAR!"));
+        assert!(!foo.matches("a.txt", b"FOO!"));
+        assert!(!foo.matches("foo", b"FOO!"));
+        assert!(!foo.matches(".foo", b"FOO!") && !foo.matches("a.", b"FOO!"));
+        let mut head = vec![0; 128];
+        head.extend_from_slice(b"BAR!");
+        assert!(bar.matches("any.name", &head));
+        assert!(!bar.matches("any.name", &head[..130]));
+    }
 
     const PROGRAM: &str = r#"
 [plugin]
