@@ -33,7 +33,8 @@
 //! crate-type = ["cdylib"]
 //!
 //! [dependencies]
-//! coxswain-plugin = { git = "https://github.com/mwo-dk/coxswain" }
+//! # The contract's minor changes before 1.0: pin the Coxswain release you build for.
+//! coxswain-plugin = { git = "https://github.com/mwo-dk/coxswain", tag = "vX.Y.Z" }
 //! ```
 //!
 //! `src/lib.rs`:
@@ -74,6 +75,10 @@
 //! standard library's panic messages, for one), and Coxswain refuses any import but the contract.
 //! The package is a folder holding `csv-reader.wasm` and its `plugin.toml`; `coxswain --plugin test`
 //! runs it on files and checks what it returns.
+
+// The contract and the limits are read from coxswain-core, outside this package: a git
+// dependency checks out the whole repository, so both are there. Before this crate is published
+// (#1194: the owner's decision), both are copied in, with a test that they are the same.
 
 // The generated code names this crate by its name, from inside it too.
 extern crate self as coxswain_plugin;
@@ -147,7 +152,8 @@ impl File {
     }
 
     /// Up to `length` bytes from `offset` (at most [`limits::MAX_READ`] are asked for at once),
-    /// without moving the position: fewer at the end, none past it.
+    /// without moving the position: fewer at the end, none past it (or when the file is not
+    /// there, which Coxswain never does to file 0).
     pub fn read_at(&self, offset: u64, length: u32) -> Vec<u8> {
         host::read(self.number, offset, length.min(MAX_READ)).unwrap_or_default()
     }
@@ -176,7 +182,8 @@ impl io::Seek for File {
             io::SeekFrom::End(d) => self.size.checked_add_signed(d),
             io::SeekFrom::Current(d) => self.at.checked_add_signed(d),
         };
-        let at = at.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "seek before 0"))?;
+        let at =
+            at.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "seek out of range"))?;
         self.at = at;
         Ok(at)
     }
@@ -222,16 +229,13 @@ pub struct TableBuilder {
 
 impl TableBuilder {
     pub fn new(columns: Vec<String>) -> TableBuilder {
-        let mut columns: Vec<String> = columns
+        let columns: Vec<String> = columns
             .into_iter()
             .take(MAX_COLUMNS)
             .map(|c| clip(c, MAX_CELL))
             .collect();
-        let mut bytes: usize = columns.iter().map(String::len).sum();
-        // Only a table of 256 full-length names could pass the size; it is cut, never refused.
-        while bytes > MAX_TABLE {
-            bytes -= columns.pop().map_or(0, |c| c.len());
-        }
+        // 256 names of 64 KiB are 16 MiB at most: the names alone always fit (checked below).
+        let bytes: usize = columns.iter().map(String::len).sum();
         TableBuilder {
             columns,
             rows: Vec::new(),
@@ -241,7 +245,9 @@ impl TableBuilder {
         }
     }
 
-    /// Adds a row; false once the table is full (the row is counted, not kept).
+    /// Adds a row; false once the table is full (the row is counted, not kept). The first row
+    /// that does not fit in the 16 MiB fills the table, even when later rows would be smaller,
+    /// so the rows kept are always the file's first ones.
     pub fn push(&mut self, row: Vec<String>) -> bool {
         self.seen += 1;
         if self.full {
@@ -297,6 +303,15 @@ pub struct TreeBuilder {
 
 /// What a tree's labels and details may hold together.
 pub const MAX_TREE_BYTES: usize = 32 * MIB;
+
+// What each builder can make stays within the whole result's budget, as the host counts it while
+// lifting (string bytes, and each list element at the host's size of it, at most 64 bytes here),
+// beside a full title and text: a change to the limits that breaks this fails the build.
+const HEAD_BYTES: usize = MAX_TITLE + MAX_TEXT;
+const _: () = assert!(HEAD_BYTES + MAX_TREE_BYTES + MAX_TREE_NODES * 64 <= MAX_RESULT);
+const _: () = assert!(HEAD_BYTES + MAX_TABLE + (MAX_ROWS + 1) * MAX_COLUMNS * 64 <= MAX_RESULT);
+const _: () = assert!(HEAD_BYTES + MAX_PICTURE + MAX_LABEL <= MAX_RESULT);
+const _: () = assert!(MAX_COLUMNS * MAX_CELL <= MAX_TABLE);
 
 impl TreeBuilder {
     pub fn new() -> TreeBuilder {

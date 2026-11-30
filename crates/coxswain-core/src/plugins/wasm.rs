@@ -318,8 +318,9 @@ impl Plugin {
             {
                 Error::OutOfMemory
             } else {
-                // The trap's reason, not the backtrace before it, which the cut to 1 KiB would keep.
-                let why = trap.map_or_else(|| format!("{e:#}"), |t| t.to_string());
+                // The reason, not the wasm backtrace wasmtime puts before it, which the cut to
+                // 1 KiB would keep: the trap's, or a host function's own error.
+                let why = trap.map_or_else(|| e.root_cause().to_string(), |t| t.to_string());
                 Error::Trap(content::plain_error(&why))
             }
         };

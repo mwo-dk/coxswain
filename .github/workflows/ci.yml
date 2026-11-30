@@ -338,8 +338,9 @@ jobs:
         working-directory: plugins
         run: |
           set -o pipefail
-          cargo test --locked -p coxswain-plugin 2>&1 | tee "$RUNNER_TEMP/sdk.log"
+          cargo test --locked -p coxswain-plugin --lib 2>&1 | tee "$RUNNER_TEMP/sdk.log"
           grep -qE '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/sdk.log"
+          cargo test --locked -p coxswain-plugin --doc
           RUSTDOCFLAGS=-Dwarnings cargo doc --locked -p coxswain-plugin --no-deps --target wasm32-unknown-unknown
           cargo clippy --locked -p coxswain-plugin -p coxswain-sample-plugin --target wasm32-unknown-unknown --all-targets -- -D warnings
       # The rest of the crate has its own warnings; the plugin code must have none.
