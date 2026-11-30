@@ -53,7 +53,7 @@ there with *plugins cannot run on this system yet*.
 ## Installing
 
 `coxswain --plugin install PATH` takes a plugin's folder (or the `plugin.toml` in it). The folder
-holds two files: `plugin.toml`, [the manifest](design.md#installing), and the entry file it names,
+holds two files: `plugin.toml`, [the manifest](manifest.md), and the entry file it names,
 such as `csv-reader.wasm`. Nothing else in the folder is read or copied.
 
 Before anything is written, Coxswain checks the package:
@@ -148,8 +148,8 @@ file passed and 1 when one failed, so it fits an author's CI.
 #### Why is there no `.zip` package?
 
 A plain folder keeps the trust boundary small: two named files, both plain, no unpacking, no
-names inside an archive to check. Packages as one file may come with the install dialog in
-Settings ([#1200](https://github.com/mwo-dk/coxswain/issues/1200)).
+names inside an archive to check. A package as one `.zip`, every name in it checked, is
+[#1223](https://github.com/mwo-dk/coxswain/issues/1223).
 
 #### Why does install load the plugin?
 
@@ -165,7 +165,7 @@ Not yet. Programs come with their own sandbox and a trust warning
 #### Does `--plugin test` show every failed check?
 
 It shows the first: the host stops at the first broken rule, as it does when previewing. Fix it
-and run it again.
+and run it again. Listing every one is [#1224](https://github.com/mwo-dk/coxswain/issues/1224).
 
 #### Where are the fuel and memory limits from?
 
@@ -174,4 +174,4 @@ costs fuel by its size) and 256 MiB of memory for all the plugin's memories toge
 of wall time. [The design](design.md) explains why.
 
 ---
-[← Previous: The plugin design](design.md) · [Next: Questions, collected →](../faq.md)
+[← Previous: The security model](security.md) · [Next: Questions, collected →](../faq.md)

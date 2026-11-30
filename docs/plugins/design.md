@@ -49,9 +49,10 @@ separate program speaks the same calls as JSON messages, so one SDK design serve
 No plugin is ever loaded into Coxswain's own process: there are no DLLs or shared libraries. A
 plugin that crashes ends only itself.
 
-The planned runtime is wasmtime, subject to the spike. It checks that wasmtime builds and runs on FreeBSD, NetBSD,
-OpenBSD and illumos with each system's packaged Rust; where it does not, an interpreter such as
-`wasmi` runs plugins on that system instead.
+The runtime is wasmtime with Cranelift, built on FreeBSD, illumos, Linux, macOS and Windows. The
+spike found it does not build or run on NetBSD and OpenBSD; there the interpreter `wasmi` will run
+plugins ([#1198](https://github.com/mwo-dk/coxswain/issues/1198)), and until then those systems
+have none.
 
 ## What a plugin may read
 
@@ -137,7 +138,9 @@ Coxswain only ever connects out. It never opens a listening port.
 
 ## Installing
 
-Version one installs plugins **by hand only**: Settings → Plugins → *Install from file*. Before
+Version one installs plugins **by hand only**: Settings → Plugins → *Install from file*
+([#1200](https://github.com/mwo-dk/coxswain/issues/1200)), and already today
+[`coxswain --plugin install`](install-and-test.md#installing) in a build with plugins. Before
 installing, Coxswain shows the plugin's manifest:
 
 | Shown | For example |
@@ -315,10 +318,11 @@ picture: a sunburst, each ring a level, each segment a named region with a toolt
 
 ## Example for authors: a minimal plugin
 
-> **Sketches of the planned SDKs.** None of these SDKs exist yet. The calls, names and the
-> manifest's fields are placeholders, and will change after the spike
-> ([#1024](https://github.com/mwo-dk/coxswain/issues/1024)). The per-language guides, a first
-> plugin in 15 minutes each, will come with the SDKs.
+> **Sketches of the planned SDKs.** The Rust SDK, the manifest and `coxswain --plugin test` now
+> exist, and differ from their sketches here (field names, ids, the test's output): see [A first
+> plugin in Rust](first-plugin-rust.md), [the manifest](manifest.md), [the contract](contract.md)
+> and [Installing and testing a plugin](install-and-test.md). The other languages' sketches are placeholders until their SDKs come
+> ([#1205](https://github.com/mwo-dk/coxswain/issues/1205)).
 
 Each sketch is the same plugin: a reader for `.note` files. It returns the first line as the
 title and the whole file as text. Every language has the same shape: read the file's bytes,
@@ -474,4 +478,4 @@ public class Notes implements Reader {
 coxswain-plugin.toml samples/*.note`.
 
 ---
-[← Previous: Plugins](README.md) · [Next: Installing and testing a plugin →](install-and-test.md)
+[← Previous: Plugins](README.md) · [Next: A first plugin in Rust →](first-plugin-rust.md)

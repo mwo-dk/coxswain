@@ -15,6 +15,10 @@ file it was handed, never a path, a folder or the network.
 | Page | What it covers |
 |---|---|
 | [The plugin design](design.md) | What a plugin is (a sealed WebAssembly component, or a separate program, with one contract), what it may read, its UI in each app, theming, threads, trusted programs and services, installing, file types, search and caches, games moving to bragd's plugin, SDKs and tools, the list of plugins, open points, worked examples for users and a minimal plugin in every planned language |
+| [A first plugin in Rust](first-plugin-rust.md) | For authors, a preview: a CSV reader in fifteen minutes with the Rust SDK (`coxswain-plugin`): the crate, the reader, building the component for `wasm32-unknown-unknown`, the manifest, `--plugin test`, install; what the SDK gives |
+| [The manifest, plugin.toml](manifest.md) | Every field of `[plugin]` and `[[reads]]`, what each refusal means, the texts that are refused anywhere, how a file finds its plugin |
+| [The contract, plugin.wit](contract.md) | The interfaces and worlds, files by number, the preview's kinds, every limit, versions, split/work/merge (a draft), the whole `.wit` word for word |
+| [The security model](security.md) | What a plugin can reach and cannot, the limits on every call, how results are checked, installing as a boundary, what is not covered yet |
 | [Installing and testing a plugin](install-and-test.md) | A build with `--features plugins`; `coxswain --plugin install`, `list`, `remove` and `test`: what is checked before installing, the folder, a plugin run on files with every result and the fuel and memory it used |
 
 Related issues: the spike [#1024](https://github.com/mwo-dk/coxswain/issues/1024), game readers

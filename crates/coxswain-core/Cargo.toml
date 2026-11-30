@@ -157,8 +157,8 @@ windows-sys = { version = "0.61.2", features = ["Wdk_Foundation", "Win32_Foundat
 
 # Plugins' WebAssembly engine (`plugins`, off by default): Cranelift compiles each plugin once. Not
 # on OpenBSD and NetBSD, where it does not build or run (#863's spike); wasmi will serve them (#1198).
-# No signals-based traps (a default feature): bounds are checked in the code instead, so no signal
-# handler is installed in Coxswain's process.
+# Signals-based traps stay on (wasmtime's default, a runtime setting): turning them off needs its
+# Spectre mitigations off too, so wasmtime installs its SIGSEGV, SIGILL and SIGFPE handlers.
 [target.'cfg(not(any(target_os = "openbsd", target_os = "netbsd")))'.dependencies]
 wasmtime = { version = "51", optional = true, default-features = false, features = ["runtime", "cranelift", "component-model", "std"] }
 # A plugin's functions and string encoding looked at before Cranelift sees it (wasmtime's own).

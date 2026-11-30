@@ -33,8 +33,9 @@
 //! crate-type = ["cdylib"]
 //!
 //! [dependencies]
-//! # The contract's minor changes before 1.0: pin the Coxswain release you build for.
-//! coxswain-plugin = { git = "https://github.com/mwo-dk/coxswain", tag = "vX.Y.Z" }
+//! # The contract's minor changes before 1.0: pin a commit (`rev = "…"`), or, from the first
+//! # release that holds this crate, that release's tag (`tag = "vX.Y.Z"`).
+//! coxswain-plugin = { git = "https://github.com/mwo-dk/coxswain", branch = "master" }
 //! ```
 //!
 //! `src/lib.rs`:
