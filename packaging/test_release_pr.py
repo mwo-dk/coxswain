@@ -1,8 +1,9 @@
-"""The milestone gate of packaging/release-pr.py. Run: python3 packaging/test_release_pr.py (not -m unittest: pip's `packaging` module shadows the folder)"""
+"""The milestone gate and the version bump of packaging/release-pr.py. Run: python3 packaging/test_release_pr.py (not -m unittest: pip's `packaging` module shadows the folder)"""
 
 import importlib.util
 import json
 import os
+import re
 import unittest
 
 _spec = importlib.util.spec_from_file_location("release_pr", os.path.join(os.path.dirname(__file__), "release-pr.py"))
@@ -45,6 +46,27 @@ class Holding(unittest.TestCase):
     def test_closed_and_out_of_range_do_not_hold(self):
         self.assertEqual(self.numbers("2.39.1", "2.39.0"), [])
         self.assertEqual(self.numbers("2.40.0", "2.39.0"), [])
+
+
+class Bump(unittest.TestCase):
+    cargo = '[workspace.package]\nversion = "2.38.0"\n\n[workspace.dependencies]\ncoxswain-core = { path = "x", version = "=2.38.0", default-features = false }\n'
+    sdk = '[package]\nname = "coxswain-plugin"\n# a comment\nversion = "2.38.0"\n\n[dependencies]\nwit-bindgen = { version = "0.63" }\n'
+
+    def test_all_three_lines(self):
+        cargo, sdk = rp.bump(self.cargo, self.sdk, "2.38.0", "2.39.0")
+        self.assertEqual(cargo, self.cargo.replace("2.38.0", "2.39.0"))
+        self.assertEqual(sdk, self.sdk.replace("2.38.0", "2.39.0"))
+
+    def test_an_sdk_out_of_step_stops(self):
+        with self.assertRaises(SystemExit):
+            rp.bump(self.cargo, self.sdk.replace("2.38.0", "0.1.0"), "2.38.0", "2.39.0")
+
+    def test_the_repositorys_sdk_is_in_step(self):
+        root = os.path.join(os.path.dirname(__file__), "..")
+        with open(os.path.join(root, "Cargo.toml"), encoding="utf-8") as c, open(os.path.join(root, rp.SDK), encoding="utf-8") as s:
+            cargo, sdk = c.read(), s.read()
+        was = re.search(r'^\[workspace\.package\]\nversion = "(.*)"', cargo, re.M).group(1)
+        rp.bump(cargo, sdk, was, "9.9.9")
 
 
 class Arguments(unittest.TestCase):

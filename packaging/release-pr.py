@@ -8,8 +8,8 @@
     --open-issues-ok                  (with either) go on although the new version's milestone
                                       has open issues (the owner's decision only)
     packaging/release-pr.py           make the release: print the version, then
-        bump [workspace.package] and coxswain-core's `=X.Y.Z` in Cargo.toml, Cargo.lock with them
-        (cargo update --workspace), every changelog.d/ row moved into one row for the version in
+        bump [workspace.package] and coxswain-core's `=X.Y.Z` in Cargo.toml and the plugin SDK's
+        version (plugins/sdk/Cargo.toml), both Cargo.locks with them (cargo update --workspace), every changelog.d/ row moved into one row for the version in
         docs/changelog.md and README.md (which keeps ten), and the changelog.d/ files deleted.
 
 A minor release when any row ends with `<!-- feature -->`, a patch release otherwise; a major one
@@ -102,6 +102,25 @@ def open_issues(new: str, was: str) -> list[dict]:
     return held
 
 
+SDK = "plugins/sdk/Cargo.toml"
+
+
+def bump(cargo: str, sdk: str, was: str, new: str) -> tuple[str, str]:
+    """Cargo.toml's two `was` lines and the plugin SDK's version (published in step) set to `new`;
+    exits, changing nothing, when one is not `was`."""
+    count = 0
+    cargo, n = re.subn(rf'^version = "{re.escape(was)}"$', f'version = "{new}"', cargo, count=1, flags=re.M)
+    count += n
+    cargo, n = re.subn(rf'^(coxswain-core = \{{.*version = "=){re.escape(was)}(".*)$', rf"\g<1>{new}\g<2>", cargo, flags=re.M)
+    count += n
+    if count != 2:
+        sys.exit(f"release-pr.py: Cargo.toml's two {was} lines not found")
+    sdk, n = re.subn(rf'^(\[package\]\n(?:(?!\[).*\n)*?)version = "{re.escape(was)}"$', rf'\g<1>version = "{new}"', sdk, count=1, flags=re.M)
+    if n != 1:
+        sys.exit(f"release-pr.py: {SDK} is not at {was}: it is released in step with the app")
+    return cargo, sdk
+
+
 def main() -> int:
     args = sys.argv[1:]
     unreleased_ok = "--unreleased-ok" in args
@@ -149,14 +168,9 @@ def main() -> int:
     if args == ["--next"]:
         return 0
 
-    count = 0
-    cargo, n = re.subn(rf'^version = "{re.escape(was)}"$', f'version = "{new}"', cargo, count=1, flags=re.M)
-    count += n
-    cargo, n = re.subn(rf'^(coxswain-core = \{{.*version = "=){re.escape(was)}(".*)$', rf"\g<1>{new}\g<2>", cargo, flags=re.M)
-    count += n
-    if count != 2:
-        sys.exit(f"release-pr.py: Cargo.toml's two {was} lines not found")
+    cargo, sdk = bump(cargo, Path(SDK).read_text(encoding="utf-8"), was, new)
     Path("Cargo.toml").write_text(cargo, encoding="utf-8")
+    Path(SDK).write_text(sdk, encoding="utf-8")
 
     # Features first, then fixes; each row's text and then its links, as from docs/.
     text = []
@@ -185,6 +199,7 @@ def main() -> int:
     for f in frags:
         f.unlink()
     subprocess.run(["cargo", "update", "--workspace", "--quiet"], check=True)
+    subprocess.run(["cargo", "update", "--workspace", "--quiet", "--manifest-path", "plugins/Cargo.toml"], check=True)
     return 0
 
 

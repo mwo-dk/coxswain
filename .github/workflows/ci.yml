@@ -343,6 +343,11 @@ jobs:
           cargo test --locked -p coxswain-plugin --doc
           RUSTDOCFLAGS=-Dwarnings cargo doc --locked -p coxswain-plugin --no-deps --target wasm32-unknown-unknown
           cargo clippy --locked -p coxswain-plugin -p coxswain-sample-plugin --target wasm32-unknown-unknown --all-targets -- -D warnings
+          # The published crate holds copies of the contract and the limits: still the host's own.
+          cmp sdk/wit/plugin.wit ../crates/coxswain-core/wit/plugin.wit
+          cmp sdk/src/limits.rs ../crates/coxswain-core/src/plugins/limits.rs
+          # Packed and built as crates.io would (the release publishes it).
+          cargo package --locked -p coxswain-plugin
       # The terminal app's --plugin commands on the sample's package, in a home of their own.
       - name: coxswain --plugin
         if: runner.os == 'Linux'

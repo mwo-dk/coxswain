@@ -7,12 +7,12 @@ red with an error naming it. `CARGO_REGISTRY_TOKEN` and `TAP_TOKEN` are required
 anything is published (and in the Saturday rehearsal) the *preflight* job checks that each is set
 and accepted, `TAP_TOKEN` with write access to the tap, writing nothing; a missing or refused one
 stops the release, its secret named. Whether a scoped crates.io token covers `publish-update` for
-both crates shows only when they are published. Without any other channel's secret its job just
+the three crates (and `publish-new` for one not on crates.io yet) shows only when they are published. Without any other channel's secret its job just
 leaves a notice.
 
 | Where | What | Secret |
 |---|---|---|
-| crates.io | `coxswain-core`, then `coxswain` (`cargo install coxswain`) | `CARGO_REGISTRY_TOKEN` |
+| crates.io | `coxswain-core`, then `coxswain` (`cargo install coxswain`), then `coxswain-plugin` (the Rust plugin SDK, from `plugins/`) | `CARGO_REGISTRY_TOKEN` |
 | WinGet | `mwo-dk.Coxswain` (desktop installer) and `mwo-dk.Coxswain.Terminal` (portable zip) in [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs), as pull requests opened by Komac | `WINGET_TOKEN` |
 | Homebrew | `coxswain` formula (terminal) and `coxswain-gui` cask (desktop: .dmg on macOS, AppImage on Linux) in [mwo-dk/homebrew-coxswain](https://github.com/mwo-dk/homebrew-coxswain) | `TAP_TOKEN` |
 
@@ -49,7 +49,7 @@ ARM64, `cargo install coxswain` in Termux, and the Mac self-test
 ([tools/selftest/macos.sh](../tools/selftest/README.md): both apps from the downloads, the
 terminal app driven by keys) on Apple silicon and Intel. It checks the version each prints, the manual page
 and the service file, the release's files against `release-assets.sh` and every checksum against
-`SHA256SUMS`, and every channel: both crates on crates.io, the version in the Homebrew formula and
+`SHA256SUMS`, and every channel: the three crates on crates.io, the version in the Homebrew formula and
 cask, for each package WinGet lists (`winget-listed.sh`) an open or merged winget-pkgs pull
 request for a release no more than 8 days old or newer (WinGet is filed weekly), and the Release run's `freebsd-port` artifact. It runs after every Release
 run, whatever its result (it finds nothing to check when the run published nothing), and by hand
@@ -79,7 +79,9 @@ Release runs of later pushes and the nightly run red, naming the version.
 
 **crates.io:** make a token at <https://crates.io/settings/tokens> with the
 `publish-new` and `publish-update` scopes, then
-`gh secret set CARGO_REGISTRY_TOKEN -R mwo-dk/coxswain`.
+`gh secret set CARGO_REGISTRY_TOKEN -R mwo-dk/coxswain`. A token limited to some crates must name
+all three (`coxswain-core`, `coxswain-plugin`, `coxswain`); until a crate is first published only
+`publish-new` (with no crate limit, or a pattern such as `coxswain*`) lets the release create it.
 
 **WinGet:** the first version of each package was submitted by hand (microsoft/winget-pkgs
 #446561 and #446560; `mwo-dk.Coxswain` again as #453867). While a package is not listed yet,

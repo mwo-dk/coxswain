@@ -24,7 +24,7 @@ name: Release
 #            ├─ stage (a rehearsal: the release pull request's changes, checked)
 #            ├─ preflight (the channels' tokens work) ──────────────────────────────────────┐
 #            └─ draft ─┬─ boms ── desktop-*, terminal-*, freebsd, unix-* (── macos-sign) ── verify ── publish
-#                      └─ crates-pack (both crates packed and built) ───────────────────────┘  │  ├─ crates, taps, aur,
+#                      └─ crates-pack (the crates packed and built) ───────────────────────┘  │  ├─ crates, taps, aur,
 #                                                              (rehearsal) rehearse ─┤     │  freebsd-port ── freebsd-bugzilla
 #                                            (anything failed, or a rehearsal: discard) ──┘
 #
@@ -194,7 +194,7 @@ jobs:
       # token id that never exists: a working legacy token gets 404, a working scoped one 403
       # "does not have the required permissions" (that call needs no scope); an unknown or revoked
       # token gets 403 "authentication failed". Whether a scoped token covers publish-update and
-      # both crates shows only at `cargo publish`.
+      # the three crates (publish-new for a crate not yet there) shows only at `cargo publish`.
       - name: CARGO_REGISTRY_TOKEN works on crates.io
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
@@ -212,6 +212,20 @@ jobs:
               *) echo "HTTP $code: $body"; exit 1 ;;
             esac' ||
             { echo "::error title=CARGO_REGISTRY_TOKEN::crates.io does not accept the token (above). Make a new one: packaging/README.md."; exit 1; }
+      # The plugin SDK (plugins/, a workspace of its own) is published in step with the app;
+      # release-pr.py bumps both. A crate crates.io does not have yet needs a token with
+      # publish-new: said here, since the token's scopes cannot be read.
+      - name: coxswain-plugin is in step
+        run: |
+          app=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          sdk=$(sed -n '/^\[package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' plugins/sdk/Cargo.toml)
+          [ -n "$app" ] && [ "$app" = "$sdk" ] || { echo "::error title=coxswain-plugin::plugins/sdk/Cargo.toml has version $sdk, the release $app"; exit 1; }
+          code=$(curl -sS --max-time 60 -o /dev/null -w "%{http_code}" -A "coxswain release (github.com/mwo-dk/coxswain)" https://crates.io/api/v1/crates/coxswain-plugin) || code=none
+          case "$code" in
+            200) echo "coxswain-plugin is on crates.io" ;;
+            404) echo "::warning title=coxswain-plugin::not on crates.io yet: this release creates it, which needs CARGO_REGISTRY_TOKEN with publish-new for it (packaging/README.md)" ;;
+            *) echo "crates.io did not say whether coxswain-plugin is there (HTTP $code); the release publishes it either way" ;;
+          esac
       # A dry-run push asks GitHub for the tap's receive-pack, which it gives only to a token
       # that may write, then sends nothing: the tap's own HEAD, up to date.
       - name: TAP_TOKEN can write to mwo-dk/homebrew-coxswain
@@ -1231,9 +1245,9 @@ jobs:
         with:
           subject-path: assets/*
 
-  # Both crates packed and built as crates.io would (core and app together, so the app finds the
-  # unpublished core), then packed again without building to the same bytes: before publishing,
-  # so a crate that does not build stops the release. This runs every dependency's build script,
+  # The crates packed and built as crates.io would (core and app together, so the app finds the
+  # unpublished core; the plugin SDK from its own workspace, plugins/, beside them), then packed
+  # again without building to the same bytes: before publishing, so a crate that does not build stops the release. This runs every dependency's build script,
   # so the token is not here: `crates` packs again in a fresh job, checks these hashes and
   # publishes.
   crates-pack:
@@ -1255,9 +1269,11 @@ jobs:
         run: |
           echo "rust=$(rustc -V | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
           cargo package --locked -p coxswain-core -p coxswain
+          cargo package --locked --manifest-path plugins/Cargo.toml -p coxswain-plugin --target-dir "$PWD/target"
           (cd target/package && sha256sum ./*.crate) | tee "$RUNNER_TEMP/crates.sha256"
           { echo "sums<<CRATES_EOF"; cat "$RUNNER_TEMP/crates.sha256"; echo CRATES_EOF; } >> "$GITHUB_OUTPUT"
           cargo package --no-verify --locked -p coxswain-core -p coxswain
+          cargo package --no-verify --locked --manifest-path plugins/Cargo.toml -p coxswain-plugin --target-dir "$PWD/target"
           (cd target/package && sha256sum -c "$RUNNER_TEMP/crates.sha256")
 
   publish:
@@ -1308,6 +1324,7 @@ jobs:
         run: |
           [ -n "$SUMS" ] || { echo "::error::crates-pack gave no hashes"; exit 1; }
           cargo package --no-verify --locked -p coxswain-core -p coxswain
+          cargo package --no-verify --locked --manifest-path plugins/Cargo.toml -p coxswain-plugin --target-dir "$PWD/target"
           (cd target/package && sha256sum -c - <<<"$SUMS")
       # The token only to read the draft's SHA256SUMS; `brew audit` runs without it.
       - name: Homebrew formula and cask
@@ -1504,8 +1521,10 @@ jobs:
 
   # Packed again here, in a fresh job without building, the crates must match crates-pack's
   # hashes byte for byte; `cargo publish --no-verify` packs once more, the same way. Core first:
-  # the terminal app depends on it, and cargo waits until it is in the index. A crate already
-  # there (a run again by hand) is skipped.
+  # the terminal app depends on it, and cargo waits until it is in the index. The plugin SDK
+  # depends on neither and goes last: a new crate (needing publish-new) that fails must not keep
+  # `cargo install coxswain` from the release. A crate already there (a run again by hand) is
+  # skipped.
   crates:
     needs: [draft, publish, crates-pack]
     runs-on: ubuntu-24.04
@@ -1525,12 +1544,15 @@ jobs:
         run: |
           [ -n "$SUMS" ] || { echo "::error::crates-pack gave no hashes"; exit 1; }
           cargo package --no-verify --locked -p coxswain-core -p coxswain
+          cargo package --no-verify --locked --manifest-path plugins/Cargo.toml -p coxswain-plugin --target-dir "$PWD/target"
           (cd target/package && sha256sum -c - <<<"$SUMS")
-          for p in coxswain-core coxswain; do
+          for p in coxswain-core coxswain coxswain-plugin; do
             if curl -fsS -A "coxswain release (github.com/mwo-dk/coxswain)" "https://crates.io/api/v1/crates/$p/${TAG#v}" >/dev/null; then
               echo "$p ${TAG#v} is on crates.io already"; continue
             fi
-            packaging/retry.sh cargo publish --locked --no-verify -p "$p"
+            # The SDK is in the plugins' own workspace.
+            m=Cargo.toml; [ "$p" = coxswain-plugin ] && m=plugins/Cargo.toml
+            packaging/retry.sh cargo publish --locked --no-verify --manifest-path "$m" -p "$p"
           done
       - if: failure()
         env:

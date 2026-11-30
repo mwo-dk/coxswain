@@ -33,9 +33,9 @@
 //! crate-type = ["cdylib"]
 //!
 //! [dependencies]
-//! # The contract's minor changes before 1.0: pin a commit (`rev = "…"`), or, from the first
-//! # release that holds this crate, that release's tag (`tag = "vX.Y.Z"`).
-//! coxswain-plugin = { git = "https://github.com/mwo-dk/coxswain", branch = "master" }
+//! # Released with Coxswain, in step with its version. Before the contract is 1.0 it can change
+//! # between Coxswain's minors: `~` keeps the plugin on the minor it was tested with.
+//! coxswain-plugin = "~X.Y.Z"
 //! ```
 //!
 //! `src/lib.rs`:
@@ -77,16 +77,15 @@
 //! The package is a folder holding `csv-reader.wasm` and its `plugin.toml`; `coxswain --plugin test`
 //! runs it on files and checks what it returns.
 
-// The contract and the limits are read from coxswain-core, outside this package: a git
-// dependency checks out the whole repository, so both are there. Before this crate is published
-// (#1194: the owner's decision), both are copied in, with a test that they are the same.
+// The contract and the limits are copies of coxswain-core's (`wit/plugin.wit`,
+// `src/plugins/limits.rs`), so the published crate holds them; CI checks they are the same.
 
 // The generated code names this crate by its name, from inside it too.
 extern crate self as coxswain_plugin;
 
 wit_bindgen::generate!({
     world: "plugin",
-    path: "../../crates/coxswain-core/wit",
+    path: "wit",
     pub_export_macro: true,
     default_bindings_module: "coxswain_plugin",
     runtime_path: "coxswain_plugin::__rt",
@@ -105,7 +104,7 @@ pub use exports::coxswain::plugin::reader::Guest as Reader;
 
 /// The contract's limits, as Coxswain checks them (the same file as Coxswain's own).
 pub mod limits {
-    include!("../../../crates/coxswain-core/src/plugins/limits.rs");
+    include!("limits.rs");
 }
 
 use coxswain::plugin::host;
