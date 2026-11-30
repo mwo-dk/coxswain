@@ -3,6 +3,12 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+// OpenBSD's malloc lets one thread allocate at a time, so the threaded readers (the games table,
+// the position index, search) gained nothing from more threads there (#1090).
+#[cfg(target_os = "openbsd")]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 use coxswain_core::config::{color_to_rgb, Action, Config, Glyphs, GuiConfig};
 use coxswain_core::fs::{self as bfs, Entry, SortKey};
 use coxswain_core::icons::{self, Icon};

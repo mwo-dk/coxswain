@@ -661,6 +661,10 @@ seconds, and you can filter and open games before it is done. Filtering and sort
 games takes a fraction of a second. Opened a second time, a file opens at once from the table
 kept on the disk ([Large databases](#large-databases)).
 
+The work is shared by the processor's cores in both apps on every system. The terminal app's
+static Linux build and both apps on OpenBSD take their memory from mimalloc, as the system's
+own allocator there lets only one thread at a time take memory and the other cores would wait.
+
 #### Can I open a big PGN file inside a 7z without unpacking it?
 
 Yes, one over 256 MB too: press **Enter** on it (**F3** in the terminal app). It is read as the
