@@ -12,7 +12,7 @@ leaves a notice.
 
 | Where | What | Secret |
 |---|---|---|
-| crates.io | `coxswain-core`, `coxswain-plugin` (the Rust plugin SDK, from `plugins/`), then `coxswain` (`cargo install coxswain`) | `CARGO_REGISTRY_TOKEN` |
+| crates.io | `coxswain-core`, then `coxswain` (`cargo install coxswain`), then `coxswain-plugin` (the Rust plugin SDK, from `plugins/`) | `CARGO_REGISTRY_TOKEN` |
 | WinGet | `mwo-dk.Coxswain` (desktop installer) and `mwo-dk.Coxswain.Terminal` (portable zip) in [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs), as pull requests opened by Komac | `WINGET_TOKEN` |
 | Homebrew | `coxswain` formula (terminal) and `coxswain-gui` cask (desktop: .dmg on macOS, AppImage on Linux) in [mwo-dk/homebrew-coxswain](https://github.com/mwo-dk/homebrew-coxswain) | `TAP_TOKEN` |
 

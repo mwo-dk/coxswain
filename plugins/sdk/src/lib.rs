@@ -78,7 +78,7 @@
 //! runs it on files and checks what it returns.
 
 // The contract and the limits are copies of coxswain-core's (`wit/plugin.wit`,
-// `src/plugins/limits.rs`), so the published crate holds them; a test checks they are the same.
+// `src/plugins/limits.rs`), so the published crate holds them; CI checks they are the same.
 
 // The generated code names this crate by its name, from inside it too.
 extern crate self as coxswain_plugin;

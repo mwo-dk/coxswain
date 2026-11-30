@@ -1521,8 +1521,10 @@ jobs:
 
   # Packed again here, in a fresh job without building, the crates must match crates-pack's
   # hashes byte for byte; `cargo publish --no-verify` packs once more, the same way. Core first:
-  # the terminal app depends on it, and cargo waits until it is in the index; the plugin SDK
-  # depends on neither. A crate already there (a run again by hand) is skipped.
+  # the terminal app depends on it, and cargo waits until it is in the index. The plugin SDK
+  # depends on neither and goes last: a new crate (needing publish-new) that fails must not keep
+  # `cargo install coxswain` from the release. A crate already there (a run again by hand) is
+  # skipped.
   crates:
     needs: [draft, publish, crates-pack]
     runs-on: ubuntu-24.04
@@ -1544,7 +1546,7 @@ jobs:
           cargo package --no-verify --locked -p coxswain-core -p coxswain
           cargo package --no-verify --locked --manifest-path plugins/Cargo.toml -p coxswain-plugin --target-dir "$PWD/target"
           (cd target/package && sha256sum -c - <<<"$SUMS")
-          for p in coxswain-core coxswain-plugin coxswain; do
+          for p in coxswain-core coxswain coxswain-plugin; do
             if curl -fsS -A "coxswain release (github.com/mwo-dk/coxswain)" "https://crates.io/api/v1/crates/$p/${TAG#v}" >/dev/null; then
               echo "$p ${TAG#v} is on crates.io already"; continue
             fi
