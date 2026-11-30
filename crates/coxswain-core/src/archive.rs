@@ -5279,12 +5279,15 @@ fn rewrite(
                             b.append_link(&mut header, &new, target)?
                         }
                         // A sparse file stays one, as GNU tar's own: its pieces' data read where
-                        // it is stored, the entry passed over.
-                        _ if let Some(s) = spot.sparse().filter(|_| t.is_file()) => {
-                            let (mut h, ext) = gnu_sparse(&header, &s)?;
-                            stored.read(s.data, s.stored(), |r| b.append_data(&mut h, &new, io::Cursor::new(ext).chain(r)))?
-                        }
-                        _ => b.append_data(&mut header, &new, e)?,
+                        // it is stored, the entry passed over. (No `if let` guard: OpenBSD's Rust
+                        // 1.94 has none.)
+                        _ => match spot.sparse().filter(|_| t.is_file()) {
+                            Some(s) => {
+                                let (mut h, ext) = gnu_sparse(&header, &s)?;
+                                stored.read(s.data, s.stored(), |r| b.append_data(&mut h, &new, io::Cursor::new(ext).chain(r)))?
+                            }
+                            None => b.append_data(&mut header, &new, e)?,
+                        },
                     }
                     Ok(true)
                 })?;
@@ -7727,8 +7730,15 @@ mod tests {
             }
         }
         // A tebibyte of holes around a little data: listed by counting, its zeros never read.
+        // Only where the test folder's disk is seen to keep holes: a tmpfs that counts a file's
+        // whole size (NetBSD's and illumos's /tmp) is refused the tebibyte, as it should be.
         let big = 1u64 << 40;
-        for (n, t) in [("gnu-big.tar", old_gnu(&[(big - 512, 512)], big, &[7; 512])), ("pax-big.tar", pax_sparse("1.0", &[(big - 512, 512)], big, &[7; 512]))] {
+        let keeps = holes_kept(&File::create(d.join("probe")).unwrap(), big);
+        // Where every disk the tests run on keeps them, so the part never goes unnoticed.
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        assert!(keeps, "{}: holes not kept", d.display());
+        let bigs = [("gnu-big.tar", old_gnu(&[(big - 512, 512)], big, &[7; 512])), ("pax-big.tar", pax_sparse("1.0", &[(big - 512, 512)], big, &[7; 512]))];
+        for (n, t) in bigs.into_iter().filter(|_| keeps) {
             let p = d.join(n);
             let mut t = t;
             last(&mut t);
