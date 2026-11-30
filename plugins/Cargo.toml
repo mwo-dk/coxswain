@@ -2,7 +2,7 @@
 # apps' builds and the BSD machines never build them. `./build.sh` makes the sample's component.
 [workspace]
 resolver = "3"
-members = ["sample", "componentize"]
+members = ["sdk", "sample", "componentize"]
 
 [profile.release]
 opt-level = "s"

@@ -5,9 +5,9 @@ edition = "2024"
 license = "MIT"
 publish = false
 
-# Built for wasm32-unknown-unknown: it imports nothing but the contract's host interface.
+# Built for wasm32-unknown-unknown on the SDK: it imports nothing but the contract's host interface.
 [lib]
 crate-type = ["cdylib"]
 
 [dependencies]
-wit-bindgen = { version = "0.63", default-features = false, features = ["macros", "realloc"] }
+coxswain-plugin = { path = "../sdk" }

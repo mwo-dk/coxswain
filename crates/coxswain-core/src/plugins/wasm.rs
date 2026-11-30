@@ -10,6 +10,7 @@
 use super::content::{
     self, Board, Content, Field, Game, Picture, PictureFormat, Preview, Table, TreeNode,
 };
+use super::limits::MAX_READ;
 use super::{Error, Limits};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -24,8 +25,6 @@ mod bindings {
 use bindings::PluginPre;
 use bindings::coxswain::plugin::types as w;
 
-/// `read` hands out at most this much a call.
-pub const MAX_READ: u32 = 1024 * 1024;
 /// Fuel a `size` or `read` costs: a fixed part (a call costs as much time as about a thousand
 /// plain instructions) and, for `read`, one per this many bytes read.
 const READ_CALL_FUEL: u64 = 1000;
@@ -319,7 +318,10 @@ impl Plugin {
             {
                 Error::OutOfMemory
             } else {
-                Error::Trap(content::plain_error(&format!("{e:#}")))
+                // The reason, not the wasm backtrace wasmtime puts before it, which the cut to
+                // 1 KiB would keep: the trap's, or a host function's own error.
+                let why = trap.map_or_else(|| e.root_cause().to_string(), |t| t.to_string());
+                Error::Trap(content::plain_error(&why))
             }
         };
         let plugin = match self.pre.instantiate(&mut store) {

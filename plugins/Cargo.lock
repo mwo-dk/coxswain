@@ -22,10 +22,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "coxswain-sample-plugin"
+name = "coxswain-plugin"
 version = "0.1.0"
 dependencies = [
  "wit-bindgen",
+]
+
+[[package]]
+name = "coxswain-sample-plugin"
+version = "0.1.0"
+dependencies = [
+ "coxswain-plugin",
 ]
 
 [[package]]
