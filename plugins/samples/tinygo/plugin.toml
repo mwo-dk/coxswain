@@ -1,0 +1,15 @@
+# The TinyGo sample's manifest: build.sh puts it beside tinygo-sample.wasm in
+# target/tinygo-sample/, a package `coxswain --plugin install` and `--plugin test` take.
+[plugin]
+id = "tinygo-sample"
+name = "TSV reader (TinyGo sample)"
+publisher = "Coxswain"
+version = "0.1.0"
+contract = "0.1"
+kind = "wasm"
+entry = "tinygo-sample.wasm"
+
+[[reads]]
+id = "tsv"
+name = "Tab-separated values"
+extensions = ["tsv"]

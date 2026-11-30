@@ -4875,6 +4875,7 @@
  "plugin.test_read": "loetud kui {kind}",
  "plugin.test_companion_missing": "kaasfaili {name} pole: pistikprogramm saab ainult need, mis on enne seda",
  "plugin.test_usage": "kütus {fuel} / {fuel_limit}, mälu {memory} / {memory_limit}",
+ "plugin.test_output": "kirjutatud stdout'i ja stderr'i: {bytes}, näidatakse esimest {kept}",
  "plugin.test_kept": "leping on täidetud",
  "plugin.test_failed": "{files} failist {failed} ebaõnnestus",
  "plugin.test_passed": "kõik {files} faili läbisid",

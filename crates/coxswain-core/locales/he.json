@@ -4973,6 +4973,7 @@
  "plugin.test_read": "נקרא כ-{kind}",
  "plugin.test_companion_missing": "קובץ הלווי {name} חסר: התוסף מקבל רק את אלה שלפניו",
  "plugin.test_usage": "דלק {fuel} מתוך {fuel_limit}, זיכרון {memory} מתוך {memory_limit}",
+ "plugin.test_output": "נכתב ל-stdout ול-stderr: {bytes}, מוצגים {kept} הראשונים",
  "plugin.test_kept": "החוזה מתקיים",
  "plugin.test_failed": "{failed} מתוך {files} קבצים נכשלו",
  "plugin.test_passed": "כל {files} הקבצים עברו",

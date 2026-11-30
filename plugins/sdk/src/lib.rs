@@ -3,7 +3,7 @@
 //! A plugin reads a file format Coxswain does not read itself and hands back a typed preview
 //! (text, a table, a tree, a picture or a board game), which Coxswain draws in both apps. It runs
 //! as a sealed WebAssembly component: it gets the file it is asked about, read-only and by number,
-//! and nothing else (no files, network, clock or WASI).
+//! and nothing else (no files, network or real time; WASI, if a plugin imports it, is sealed).
 //!
 //! This crate holds:
 //!
@@ -72,8 +72,9 @@
 //! wasm-tools component new target/wasm32-unknown-unknown/release/csv_reader.wasm -o csv-reader.wasm
 //! ```
 //!
-//! Build for `wasm32-unknown-unknown`, not `wasm32-wasip2`: a WASI build imports WASI (for the
-//! standard library's panic messages, for one), and Coxswain refuses any import but the contract.
+//! Build for `wasm32-unknown-unknown`: the component imports nothing but the contract. A
+//! `wasm32-wasip2` build imports WASI too, which Coxswain gives sealed (no files, network or real
+//! time; stdout and stderr shown by `coxswain --plugin test`).
 //! The package is a folder holding `csv-reader.wasm` and its `plugin.toml`; `coxswain --plugin test`
 //! runs it on files and checks what it returns.
 

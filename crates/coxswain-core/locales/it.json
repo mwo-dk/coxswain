@@ -4973,6 +4973,7 @@
  "plugin.test_read": "letto come {kind}",
  "plugin.test_companion_missing": "il file associato {name} non c’è: il plugin riceve solo quelli che lo precedono",
  "plugin.test_usage": "carburante {fuel} su {fuel_limit}, memoria {memory} su {memory_limit}",
+ "plugin.test_output": "scritto su stdout e stderr: {bytes}, mostrati i primi {kept}",
  "plugin.test_kept": "il contratto è rispettato",
  "plugin.test_failed": "{failed} file su {files} non sono riusciti",
  "plugin.test_passed": "tutti i {files} file sono riusciti",

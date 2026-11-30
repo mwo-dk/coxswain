@@ -4788,6 +4788,7 @@
  "plugin.test_read": "已按 {kind} 读取",
  "plugin.test_companion_missing": "缺少配套文件 {name}：插件只会收到排在它之前的文件",
  "plugin.test_usage": "燃料 {fuel} / {fuel_limit}，内存 {memory} / {memory_limit}",
+ "plugin.test_output": "写入 stdout 和 stderr：{bytes}，显示前 {kept}",
  "plugin.test_kept": "契约已遵守",
  "plugin.test_failed": "{files} 个文件中有 {failed} 个失败",
  "plugin.test_passed": "全部 {files} 个文件均已通过",

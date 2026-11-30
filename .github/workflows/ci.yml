@@ -324,6 +324,32 @@ jobs:
       - name: Sample plugin
         shell: bash
         run: echo "COXSWAIN_SAMPLE_PLUGIN=$(plugins/build.sh)" >> "$GITHUB_ENV"
+      # The TinyGo sample (plugins/samples/tinygo), a component from another language's
+      # toolchain that imports WASI (#1205), on Linux only: TinyGo and wasm-tools from their
+      # releases, checked against their hashes, into the job's temporary folder.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: runner.os == 'Linux'
+        with:
+          go-version: '1.27'
+          cache: false
+      - name: TinyGo sample
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -o pipefail
+          t="$RUNNER_TEMP/tinygo-tools"
+          mkdir -p "$t"
+          curl -fsSL --retry 3 -o "$t/tinygo.tgz" https://github.com/tinygo-org/tinygo/releases/download/v0.44.0/tinygo0.44.0.linux-amd64.tar.gz
+          curl -fsSL --retry 3 -o "$t/wasm-tools.tgz" https://github.com/bytecodealliance/wasm-tools/releases/download/v1.263.0/wasm-tools-1.263.0-x86_64-linux.tar.gz
+          sha256sum -c - <<EOF
+          ed0f45543a49ff2a99120a5a1b8814a0750e1fda1a66f8e2a0a172576134aaf9  $t/tinygo.tgz
+          21c036c1740a0552124c79c6e2170cb61c5b016005671a6d5bc06cf642165431  $t/wasm-tools.tgz
+          EOF
+          tar xzf "$t/tinygo.tgz" -C "$t"
+          tar xzf "$t/wasm-tools.tgz" -C "$t"
+          export PATH="$t/tinygo/bin:$t/wasm-tools-1.263.0-x86_64-linux:$PATH"
+          wasm=$(plugins/samples/tinygo/build.sh)
+          echo "COXSWAIN_TINYGO_PLUGIN=$wasm" >> "$GITHUB_ENV"
       # The filter must find tests: a rename that left none would pass with "0 passed".
       - name: Tests with plugins on
         shell: bash
@@ -371,6 +397,9 @@ jobs:
           "$c" --plugin test sample "$RUNNER_TEMP/a.sample" >/dev/null
           "$c" --plugin remove sample
           out=$("$c" --plugin list); grep -q 'No plugins are installed' <<<"$out"
+          # The TinyGo sample previews a TSV file through the sealed WASI.
+          printf 'name\tsize\na\t1\n' > "$RUNNER_TEMP/a.tsv"
+          out=$("$c" --plugin test plugins/target/tinygo-sample "$RUNNER_TEMP/a.tsv"); grep -q 'the contract is kept' <<<"$out"
       # The rest of the crate has its own warnings; the plugin code must have none.
       - name: Clippy on the plugin code
         if: runner.os == 'Linux'

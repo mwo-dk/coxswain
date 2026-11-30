@@ -136,7 +136,7 @@ fn a_result_past_its_budget_is_refused_while_it_is_lifted() {
         let r = run(what);
         assert_eq!(
             r,
-            Err(Error::Contract("the result is larger than 64 MiB".into())),
+            Err(Error::Contract("the result, or what the plugin handed the host, is larger than 64 MiB".into())),
             "{what}"
         );
     }
@@ -409,4 +409,121 @@ fn a_file_is_tried_as_coxswain_would_read_it() {
     );
     assert!(t.usage.fuel > 0);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// plugins/samples/tinygo, built by its build.sh, its path in COXSWAIN_TINYGO_PLUGIN: a component
+/// from another language's toolchain, which imports WASI for its runtime (#1205). CI builds it on
+/// Linux only, so elsewhere these tests pass without it.
+fn tinygo() -> Option<&'static Plugin> {
+    static P: OnceLock<Option<Plugin>> = OnceLock::new();
+    P.get_or_init(|| {
+        let Some(path) = std::env::var_os("COXSWAIN_TINYGO_PLUGIN") else {
+            if cfg!(target_os = "linux") {
+                panic!("COXSWAIN_TINYGO_PLUGIN: build plugins/samples/tinygo/build.sh and set it to the path it prints");
+            }
+            return None;
+        };
+        Some(Plugin::load(&std::fs::read(path).expect("read the TinyGo sample"), &Limits::default()).expect("load the TinyGo sample"))
+    })
+    .as_ref()
+}
+
+fn tinygo_run(kind: &str, body: &str) -> Option<(Result<Preview, Error>, Usage)> {
+    Some(tinygo()?.preview_measured(kind, vec![file("a.tsv", body)], &Limits::default()))
+}
+
+fn text_of(p: Result<Preview, Error>) -> String {
+    match p.unwrap().content {
+        Content::Text(t) => t,
+        c => panic!("{c:?}"),
+    }
+}
+
+#[test]
+fn a_tinygo_component_previews_a_file() {
+    let Some((p, _)) = tinygo_run("tsv", "name\tsize\na\t1\nb\t2\n") else {
+        return;
+    };
+    let Content::Table(t) = p.unwrap().content else {
+        panic!()
+    };
+    assert_eq!(t.columns, vec!["name", "size"]);
+    assert_eq!(t.rows, vec![vec!["a", "1"], vec!["b", "2"]]);
+    assert_eq!(t.total, Some(2));
+}
+
+#[test]
+fn wasi_reaches_nothing_outside() {
+    let Some((p, _)) = tinygo_run("probe", "") else {
+        return;
+    };
+    let got = text_of(p);
+    let lines: Vec<&str> = got.lines().collect();
+    let say = |what: &str| {
+        lines
+            .iter()
+            .find_map(|l| l.strip_prefix(&format!("{what}: ")))
+            .unwrap_or_else(|| panic!("{what} missing from\n{got}"))
+    };
+    assert!(!got.contains("GOT IT"), "{got}");
+    assert_eq!(say("preopens"), "0");
+    for what in ["read /etc/passwd", "list /", "list .", "write /tmp"] {
+        assert!(say(what).starts_with("refused"), "{what}: {got}");
+    }
+    assert_eq!(say("environment"), "0");
+    assert_eq!(say("arguments"), "0");
+    assert!(say("stdin").starts_with("0 bytes, EOF"), "{got}");
+    for what in ["tcp socket", "udp socket", "name lookup"] {
+        assert_eq!(say(what), "refused: access-denied", "{what}");
+    }
+    // The wall clock is frozen; randomness comes from the system.
+    assert_eq!(say("wall clock"), "2000-01-01T00:00:00Z");
+    assert!(say("random").starts_with("<nil> "), "{got}");
+}
+
+#[test]
+fn stdout_and_stderr_are_kept_up_to_a_bound() {
+    let Some((p, usage)) = tinygo_run("print", "") else {
+        return;
+    };
+    assert_eq!(text_of(p), "printed");
+    assert_eq!(usage.output.len(), wasi::OUTPUT_KEPT);
+    assert!(usage.output.starts_with(b"xxx"));
+    // 4 MiB to each, all but what was kept dropped.
+    assert_eq!(usage.output_dropped, (8 << 20) - wasi::OUTPUT_KEPT as u64);
+}
+
+#[test]
+fn a_sleep_passes_at_once_on_the_plugins_own_clock() {
+    // An hour on its clock, none on ours: the default deadline would stop a real one.
+    let Some((p, _)) = tinygo_run("sleep", "") else {
+        return;
+    };
+    let got = text_of(p);
+    assert!(got.starts_with("slept 1h0m0.0000"), "{got}");
+}
+
+#[test]
+fn the_sealed_wasi_keeps_its_limits() {
+    let trap = |kind: &str, why: &str| {
+        let Some((p, _)) = tinygo_run(kind, "") else {
+            return;
+        };
+        let Err(Error::Trap(m)) = p else {
+            panic!("{kind}: {p:?}")
+        };
+        assert!(m.contains(why), "{kind}: {m}");
+    };
+    trap("handles", "more than 10000 WASI handles");
+    trap("random", "random bytes asked for");
+    trap("exit", "the plugin exited");
+    // WASI calls cost fuel: a loop of them ends as a loop in WebAssembly does.
+    let Some(t) = tinygo() else { return };
+    let limits = Limits {
+        fuel: 50_000_000,
+        ..Limits::default()
+    };
+    let (p, usage) = t.preview_measured("spin", vec![file("a.tsv", "")], &limits);
+    assert_eq!(p, Err(Error::OutOfFuel));
+    assert!(usage.fuel >= limits.fuel, "{usage:?}");
 }

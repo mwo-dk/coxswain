@@ -4973,6 +4973,7 @@
  "plugin.test_read": "leído como {kind}",
  "plugin.test_companion_missing": "falta el archivo complementario {name}: el complemento recibe solo los anteriores",
  "plugin.test_usage": "combustible {fuel} de {fuel_limit}, memoria {memory} de {memory_limit}",
+ "plugin.test_output": "escrito en stdout y stderr: {bytes}, se muestran los primeros {kept}",
  "plugin.test_kept": "se cumple el contrato",
  "plugin.test_failed": "fallaron {failed} de {files} archivos",
  "plugin.test_passed": "los {files} archivos pasaron",

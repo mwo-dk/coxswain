@@ -4886,6 +4886,7 @@
  "plugin.test_read": "read as {kind}",
  "plugin.test_companion_missing": "companion {name} is not there: the plugin gets only the ones before it",
  "plugin.test_usage": "fuel {fuel} of {fuel_limit}, memory {memory} of {memory_limit}",
+ "plugin.test_output": "written to stdout and stderr: {bytes}, the first {kept} shown",
  "plugin.test_kept": "the contract is kept",
  "plugin.test_failed": "{failed} of {files} files failed",
  "plugin.test_passed": "all {files} files passed",

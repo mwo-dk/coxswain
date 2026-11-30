@@ -4875,6 +4875,7 @@
  "plugin.test_read": "läst som {kind}",
  "plugin.test_companion_missing": "följefilen {name} finns inte: tillägget får bara de som kommer före",
  "plugin.test_usage": "bränsle {fuel} av {fuel_limit}, minne {memory} av {memory_limit}",
+ "plugin.test_output": "skrivet till stdout och stderr: {bytes}, de första {kept} visas",
  "plugin.test_kept": "kontraktet hålls",
  "plugin.test_failed": "{failed} av {files} filer misslyckades",
  "plugin.test_passed": "alla {files} filer godkändes",

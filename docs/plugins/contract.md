@@ -33,8 +33,10 @@ page](#the-whole-file), word for word: a test fails when this page and the file 
 | world `plugin` | | Imports `host`, exports `reader`: what every plugin is |
 | world `parallel-plugin` | | `plugin` and `parallel` |
 
-A component that imports anything else (WASI, a clock, a socket, another interface) is refused
-when it is loaded, naming the import.
+A component may also import WASI 0.2, which Coxswain gives [sealed](security.md#the-sealed-wasi)
+(no folders, sockets, environment or real time): other languages' toolchains import it for their
+runtimes. A component that imports a function or type from anywhere else (`wasi:http`, another
+interface) is refused when it is loaded, naming the import.
 
 ## What the plugin imports: files by number
 
@@ -109,8 +111,9 @@ and the Rust SDK builds the `plugin` world only.
 /// The contract between Coxswain and a plugin (#863): a reader of a file format Coxswain does
 /// not read itself. A plugin is handed a file and returns typed content, which Coxswain draws.
 ///
-/// A plugin imports `host` (and `types`, which holds types only) and nothing else: no WASI, no
-/// clock, no files, no network. Coxswain refuses a component that imports anything more.
+/// A plugin imports `host` (and `types`, which holds types only), and WASI 0.2 if its toolchain
+/// needs it, which Coxswain gives sealed: no folders, no sockets, no environment, no real time.
+/// Coxswain refuses a component that imports anything more.
 ///
 /// Every value a plugin returns is checked against the limits written here, and its sizes are
 /// counted while it is lifted out of the plugin's memory, before it is copied: a result past a
@@ -300,9 +303,13 @@ next. A cache of its own comes with the `cache` permission, later.
 
 #### Which languages can implement it?
 
-Any that can make a WebAssembly component without importing WASI. Today that is Rust for
-`wasm32-unknown-unknown` with [the Rust SDK](first-plugin-rust.md); others need a sealed WASI
-([#1205](https://github.com/mwo-dk/coxswain/issues/1205)).
+Any that can make a WebAssembly component importing the contract and WASI 0.2 at most. Rust with
+[the Rust SDK](first-plugin-rust.md), and Go with TinyGo: `plugins/samples/tinygo/` is a TSV
+reader built with `tinygo build -target=wasip2` and bindings from `wit-bindgen-go` (its
+`build.sh` shows the steps). JavaScript (componentize-js) and Python (componentize-py) make
+components of 11 and 18 MiB whose largest functions take 167 and 416 KiB, past the 8 MiB and
+128 KiB a plugin may have today, because compiling them takes seconds
+([#1216](https://github.com/mwo-dk/coxswain/issues/1216)).
 
 ---
 [← Previous: The manifest](manifest.md) · [Next: The security model →](security.md)

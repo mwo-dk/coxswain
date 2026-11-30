@@ -4868,6 +4868,7 @@
  "plugin.test_read": "წაკითხულია როგორც {kind}",
  "plugin.test_companion_missing": "თანმხლები ფაილი {name} არ არის: დამატება იღებს მხოლოდ მასზე წინა ფაილებს",
  "plugin.test_usage": "საწვავი {fuel} {fuel_limit}-დან, მეხსიერება {memory} {memory_limit}-დან",
+ "plugin.test_output": "ჩაწერილია stdout-სა და stderr-ში: {bytes}, ნაჩვენებია პირველი {kept}",
  "plugin.test_kept": "ხელშეკრულება დაცულია",
  "plugin.test_failed": "{files} ფაილიდან {failed} ჩავარდა",
  "plugin.test_passed": "ყველა {files} ფაილმა გაიარა",

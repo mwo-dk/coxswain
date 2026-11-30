@@ -1,0 +1,8 @@
+// The sample's world: Coxswain's contract and the WASI that TinyGo's runtime imports.
+// build.sh puts the contract and TinyGo's own WASI 0.2.0 into deps/ beside it.
+package coxswain:tinygo-sample;
+
+world sample {
+  include coxswain:plugin/plugin@0.1.0;
+  include wasi:cli/imports@0.2.0;
+}

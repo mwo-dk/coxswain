@@ -1,0 +1,8 @@
+// The WASI 0.2 imports a plugin may have, given sealed (`src/plugins/wasi.rs`): the files in
+// deps/ are WASI 0.2.12's, as wasmtime-wasi 51 ships them (Apache-2.0 WITH LLVM-exception,
+// github.com/WebAssembly/WASI). A component built against any 0.2.x links to them.
+package coxswain:sealed-wasi;
+
+world sealed {
+  include wasi:cli/imports@0.2.12;
+}

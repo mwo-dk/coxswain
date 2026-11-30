@@ -4973,6 +4973,7 @@
  "plugin.test_read": "llegit com a {kind}",
  "plugin.test_companion_missing": "falta el fitxer associat {name}: el connector només rep els anteriors",
  "plugin.test_usage": "combustible {fuel} de {fuel_limit}, memòria {memory} de {memory_limit}",
+ "plugin.test_output": "escrit a stdout i stderr: {bytes}, se'n mostren els primers {kept}",
  "plugin.test_kept": "es compleix el contracte",
  "plugin.test_failed": "han fallat {failed} de {files} fitxers",
  "plugin.test_passed": "els {files} fitxers han passat",

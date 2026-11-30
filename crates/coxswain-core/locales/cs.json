@@ -4976,6 +4976,7 @@
  "plugin.test_read": "přečteno jako {kind}",
  "plugin.test_companion_missing": "doprovodný soubor {name} chybí: zásuvný modul dostane jen ty před ním",
  "plugin.test_usage": "palivo {fuel} z {fuel_limit}, paměť {memory} z {memory_limit}",
+ "plugin.test_output": "zapsáno do stdout a stderr: {bytes}, zobrazeno prvních {kept}",
  "plugin.test_kept": "smlouva je dodržena",
  "plugin.test_failed": "{failed} z {files} souborů selhalo",
  "plugin.test_passed": "všech {files} souborů prošlo",
