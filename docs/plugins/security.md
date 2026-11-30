@@ -1,0 +1,120 @@
+[← README](../../README.md) · [Docs index](../README.md) · [Plugins](README.md)
+
+# The security model
+
+> **A preview for plugin authors.** No release of Coxswain carries plugins yet: see
+> [Installing and testing a plugin](install-and-test.md#building-coxswain-with-plugins). Before
+> one does, the whole framework gets a security review of its own
+> ([#1206](https://github.com/mwo-dk/coxswain/issues/1206)).
+
+A plugin reads files that may come from anyone, and is itself code from someone you may not know.
+The model assumes both can be hostile: a plugin cannot reach anything it was not handed, cannot
+hold Coxswain up, and cannot pass off its output or its manifest as something else.
+
+## Contents
+
+- [What a plugin can reach](#what-a-plugin-can-reach)
+- [What a plugin cannot do](#what-a-plugin-cannot-do)
+- [Limits on every call](#limits-on-every-call)
+- [What comes back is checked](#what-comes-back-is-checked)
+- [Installing is a boundary too](#installing-is-a-boundary-too)
+- [What is not covered yet](#what-is-not-covered-yet)
+- [Questions](#questions)
+
+## What a plugin can reach
+
+| It can | How |
+|---|---|
+| Read the file it is asked about | `read(0, offset, length)`, read-only, at most 1 MiB a call |
+| Read that file's companions | Files 1, 2, …: only those its manifest names, beside the file, when they are there |
+| Learn their sizes | `size(file)` |
+| Compute | Within its fuel and memory |
+
+That is all. The plugin is a WebAssembly component run by wasmtime, compiled with Cranelift. Its
+linker holds the contract's `host` interface and nothing else.
+
+## What a plugin cannot do
+
+- **Open a file or a folder, or learn a path.** It gets numbers, not names. A folder handed in
+  by mistake is refused before the call.
+- **Reach the network, a clock, the environment or another process.** There is no WASI: a
+  component importing WASI, sockets, files or any interface outside the contract is refused when
+  it is loaded (at install), naming the import.
+- **Keep anything between calls.** Every call gets a fresh instance and fresh memory.
+- **Write anything.** Files are opened read-only, and there is no call that writes.
+- **Run on threads of its own or share memory.** Threads and shared memory are left out of the
+  engine's build; a component with a second memory is refused at load.
+
+## Limits on every call
+
+| Limit | Default | When it is passed |
+|---|---|---|
+| Fuel | 5,000,000,000 (about one per instruction; reads cost by their size) | *the plugin ran out of fuel* |
+| Memory | 256 MiB, all memories together | *the plugin ran out of memory*; the next call starts afresh |
+| Wall time | 10 seconds | *the plugin took too long* |
+| Stack | 512 KiB of wasm stack, on a thread of its own | A trap, never a crash of Coxswain |
+| Size of the `.wasm` | 8 MiB, checked before compiling; no function over 128 KiB of code | Refused at load |
+| Tables and instances | 8 tables, 100,000 elements, 16 instances | Refused |
+
+A trap (a panic, `unreachable`, a stack overflow, a read over 1 MiB) ends the call with an error,
+never the program. `coxswain --plugin test` shows the fuel and memory each file used.
+
+## What comes back is checked
+
+- While the result is copied out of the plugin's memory, its strings and lists are counted: past
+  64 MiB the call fails before Coxswain allocates the rest.
+- Then every limit and shape of [the contract](contract.md#limits) is checked: rows, columns,
+  sizes, tree depths, board shapes, piece numbers, a PNG's header and pixel size.
+- A plugin's error message is cut to 1 KiB, its control and direction characters replaced, so it
+  shows as one plain line.
+- Texts a plugin returns are shown with control and direction characters replaced; an SVG is drawn
+  only as an image, scripts, links and outside references removed.
+
+## Installing is a boundary too
+
+- A package is a folder; only `plugin.toml` and its entry file are read, both plain files (a link
+  is refused, never followed), within their sizes.
+- [The manifest's parser](manifest.md) refuses anything it does not know, and every text that
+  could disguise itself (control, direction, invisible, private-use characters). Its `id`,
+  `version` and `entry` are plain names, so none can reach outside the plugin's folder.
+- The plugin must name this system, and its entry must load in the host, so a forbidden import is
+  refused now, not at first use.
+- The install dialog shows the manifest with each text set apart (so right-to-left letters cannot
+  reorder the line), the publisher marked *not checked*, and asks first. An installed plugin is
+  replaced only when you agree.
+- Remove deletes the plugin's own folder and nothing else; a link in its place is left alone.
+- Nothing is downloaded: installing is by hand, from a folder you give.
+
+## What is not covered yet
+
+- **Separate programs** are not installed yet. They will run in the system's sandbox where it has
+  one, and with a trust warning ([#1203](https://github.com/mwo-dk/coxswain/issues/1203),
+  [#1204](https://github.com/mwo-dk/coxswain/issues/1204)).
+- **OpenBSD and NetBSD** have no engine yet ([#1198](https://github.com/mwo-dk/coxswain/issues/1198)).
+- **Reading a hung network file system** can hold a call past its wall time: the deadline is
+  checked in the plugin's code, not inside a read.
+- **No signed packages** and no catalogue: the publisher is what the plugin says.
+
+## Questions
+
+#### Can a plugin read my other files?
+
+No. It reads the file it was handed and that file's companions, by number, and has no way to name
+any other file.
+
+#### Can a plugin send my data somewhere?
+
+No. It has no network, no files to write and no other process; what it returns goes only to
+Coxswain's own panes, after being checked.
+
+#### What happens when a plugin hangs or loops?
+
+Its fuel runs out, or its 10 seconds pass, and the call ends with an error. Coxswain goes on.
+
+#### Does the engine install signal handlers in Coxswain?
+
+No. wasmtime is built without its signals-based traps: the compiled code checks every memory
+access itself, so no signal handler is installed in Coxswain's process.
+
+---
+[← Previous: The contract](contract.md) · [Next: Installing and testing a plugin →](install-and-test.md)

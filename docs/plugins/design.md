@@ -315,10 +315,10 @@ picture: a sunburst, each ring a level, each segment a named region with a toolt
 
 ## Example for authors: a minimal plugin
 
-> **Sketches of the planned SDKs.** None of these SDKs exist yet. The calls, names and the
-> manifest's fields are placeholders, and will change after the spike
-> ([#1024](https://github.com/mwo-dk/coxswain/issues/1024)). The per-language guides, a first
-> plugin in 15 minutes each, will come with the SDKs.
+> **Sketches of the planned SDKs.** The Rust SDK now exists, and differs from its sketch here:
+> see [A first plugin in Rust](first-plugin-rust.md), [the manifest](manifest.md) and [the
+> contract](contract.md). The other languages' sketches are placeholders until their SDKs come
+> ([#1205](https://github.com/mwo-dk/coxswain/issues/1205)).
 
 Each sketch is the same plugin: a reader for `.note` files. It returns the first line as the
 title and the whole file as text. Every language has the same shape: read the file's bytes,
@@ -474,4 +474,4 @@ public class Notes implements Reader {
 coxswain-plugin.toml samples/*.note`.
 
 ---
-[← Previous: Plugins](README.md) · [Next: Installing and testing a plugin →](install-and-test.md)
+[← Previous: Plugins](README.md) · [Next: A first plugin in Rust →](first-plugin-rust.md)

@@ -53,7 +53,7 @@ there with *plugins cannot run on this system yet*.
 ## Installing
 
 `coxswain --plugin install PATH` takes a plugin's folder (or the `plugin.toml` in it). The folder
-holds two files: `plugin.toml`, [the manifest](design.md#installing), and the entry file it names,
+holds two files: `plugin.toml`, [the manifest](manifest.md), and the entry file it names,
 such as `csv-reader.wasm`. Nothing else in the folder is read or copied.
 
 Before anything is written, Coxswain checks the package:
@@ -174,4 +174,4 @@ costs fuel by its size) and 256 MiB of memory for all the plugin's memories toge
 of wall time. [The design](design.md) explains why.
 
 ---
-[← Previous: The plugin design](design.md) · [Next: Questions, collected →](../faq.md)
+[← Previous: The security model](security.md) · [Next: Questions, collected →](../faq.md)
