@@ -55,6 +55,10 @@ jobs:
           base="https://github.com/$REPO/releases/download/$TAG"
           notes="https://github.com/$REPO/releases/tag/$TAG"
           me=$(GH_TOKEN="$WINGET_TOKEN" gh api user -q .login)
+          # Komac branches the fork from upstream's head. When upstream changed a workflow file
+          # since the fork's last sync, GitHub refuses that CreateRef to a token without the
+          # `workflow` scope (2.38.0, 30 Nov). Syncing the fork first, server side, avoids it.
+          GH_TOKEN="$WINGET_TOKEN" packaging/retry.sh gh api -X POST "repos/$me/winget-pkgs/merge-upstream" -f branch=master --silent || exit 1
           # The number of our open or merged pull request for $id $v, from winget-pkgs' search. Only
           # ours: anyone can open one with the same title.
           pr_of() {
