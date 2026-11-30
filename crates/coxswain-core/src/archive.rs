@@ -7734,6 +7734,9 @@ mod tests {
         // whole size (NetBSD's and illumos's /tmp) is refused the tebibyte, as it should be.
         let big = 1u64 << 40;
         let keeps = holes_kept(&File::create(d.join("probe")).unwrap(), big);
+        // Where every disk the tests run on keeps them, so the part never goes unnoticed.
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        assert!(keeps, "{}: holes not kept", d.display());
         let bigs = [("gnu-big.tar", old_gnu(&[(big - 512, 512)], big, &[7; 512])), ("pax-big.tar", pax_sparse("1.0", &[(big - 512, 512)], big, &[7; 512]))];
         for (n, t) in bigs.into_iter().filter(|_| keeps) {
             let p = d.join(n);
