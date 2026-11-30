@@ -3604,9 +3604,10 @@ fn by_files(ranked: Vec<(i64, f32, u32, Vec<u8>)>) -> Vec<(i64, f32, u32, Vec<u8
 /// name: those of the built-in model or an OpenAI-style server, made while the Ollama model's
 /// digest was kept, and kept when that model came back. No row says which model made it, so
 /// such a store (an Ollama model with its digest) gets all its vectors made again, once; the
-/// text is not read again. A digest left beside a model without one is dropped, its vectors
-/// are that model's. Marked done (`one_model`) for good, by this version or a newer one, so a
-/// store is never repaired twice and an older Coxswain leaves the mark alone.
+/// text is not read again, except files kept whole and long ones (`whole_passages`). A digest
+/// left beside a model without one is dropped, its vectors are that model's. Marked done
+/// (`one_model`) for good; a version that drops this repair must still write the mark on
+/// open, and passages a newer Coxswain cut are left alone, so its vectors are never thrown away.
 fn one_model(db: &Connection) -> rusqlite::Result<()> {
     let meta = |key: &str| {
         db.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get::<_, String>(0))
@@ -3615,13 +3616,23 @@ fn one_model(db: &Connection) -> rusqlite::Result<()> {
     if meta("one_model").is_some() {
         return Ok(());
     }
-    let tx = db.unchecked_transaction()?;
+    // Taken for writing first, then looked at again: two processes opening the store at once
+    // repair it once, and the second never on a snapshot from before the first's repair.
+    let tx = rusqlite::Transaction::new_unchecked(db, rusqlite::TransactionBehavior::Immediate)?;
+    if meta("one_model").is_some() {
+        return Ok(());
+    }
     let model = meta("meaning_model").unwrap_or_default();
-    if meta("meaning_digest").is_some() {
+    let newer = matches!(
+        (meta("passages").unwrap_or_default().parse::<u32>(), crate::meaning::SCHEME.parse::<u32>()),
+        (Ok(a), Ok(b)) if a > b
+    );
+    if meta("meaning_digest").is_some() && !newer {
         if model.starts_with("ollama:") {
             let had = tx.execute("UPDATE files SET embedded = NULL WHERE embedded IS NOT NULL", [])?;
             tx.execute("DELETE FROM chunks", [])?;
-            let renew = meta("renew").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0) + had;
+            // A renewal under way counted every file with vectors then: the larger count stands.
+            let renew = meta("renew").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0).max(had);
             if renew > 0 {
                 tx.execute(
                     "INSERT OR REPLACE INTO meta(key, value) VALUES ('renew', ?1)",
@@ -8296,6 +8307,20 @@ mod tests {
         // Without it, the Ollama model coming back cannot keep the built-in model's vectors.
         store.model_is("ollama:bge-m3:latest", Some("sha256:1")).unwrap();
         assert_eq!(store.meaning_counts(), (2, 0));
+
+        // A renewal under way: its count stands when it is the larger.
+        set(&store, "ollama:bge-m3:latest", Some("sha256:1"));
+        store.db.lock().unwrap().execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('renew', '7')", []).unwrap();
+        drop(store);
+        let store = Store::open(&path).unwrap();
+        assert_eq!((store.renewing.load(Ordering::Relaxed), store.meaning_counts()), (7, (2, 0)));
+        // Passages a newer Coxswain cut: its vectors stay.
+        set(&store, "ollama:bge-m3:latest", Some("sha256:1"));
+        store.db.lock().unwrap().execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('passages', '999')", []).unwrap();
+        drop(store);
+        let store = Store::open(&path).unwrap();
+        assert_eq!((store.renewing.load(Ordering::Relaxed), store.meaning_counts()), (0, (0, 2)), "a newer version's vectors");
+        store.db.lock().unwrap().execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('passages', ?1)", [crate::meaning::SCHEME]).unwrap();
 
         // An Ollama model whose server never gave a digest: its vectors stay.
         set(&store, "ollama:bge-m3:latest", None);

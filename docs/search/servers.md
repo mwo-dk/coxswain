@@ -162,7 +162,8 @@ weights all the while, so the vectors made in between stayed when the Ollama mod
 two models' vectors in one store, and search by meaning and Ask found little or nothing. No row
 says which model made it, so every store whose model is an Ollama model gets all its vectors
 made again, once, in the background. Files are not read again, only their vectors are made
-again, and the same notice and footer as a [renewal](meaning.md#why-is-search-by-meaning-re-reading-everything)
+again, except long files and files kept whole ([What is read again](long-files.md#what-is-read-again)),
+whose passages are cut from the file once more. The same notice and footer as a [renewal](meaning.md#why-is-search-by-meaning-re-reading-everything)
 show the files to go. A store of the built-in model or an OpenAI-style server keeps its vectors.
 
 #### The server was off for a while. Do I have to do anything?
