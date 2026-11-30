@@ -29,7 +29,7 @@ table, tested with `coxswain --plugin test` and installed. It uses the Rust SDK,
 |---|---|---|
 | Rust (stable) with the `wasm32-unknown-unknown` target | Builds the plugin | `rustup target add wasm32-unknown-unknown` |
 | `wasm-tools` | Makes the built module a component | `cargo install wasm-tools` |
-| A terminal app built with plugins | Tests and installs it | `cargo build --release -p coxswain --features plugins` in a clone of Coxswain |
+| A terminal app built with plugins | Tests and installs it | `cargo build --release -p coxswain --features plugins` in a clone of Coxswain; `coxswain` below is that clone's `target/release/coxswain` (an installed release answers that it is built without plugins) |
 
 ## 1. Make the crate
 
@@ -50,8 +50,9 @@ edition = "2024"
 crate-type = ["cdylib"]
 
 [dependencies]
-# The contract changes between minors before 1.0: pin the release you build for.
-coxswain-plugin = { git = "https://github.com/mwo-dk/coxswain", tag = "vX.Y.Z" }
+# The contract changes between minors before 1.0: pin a commit (`rev = "…"`), or, from the first
+# release that holds the SDK, that release's tag (`tag = "vX.Y.Z"`).
+coxswain-plugin = { git = "https://github.com/mwo-dk/coxswain", branch = "master" }
 
 [profile.release]
 opt-level = "s"

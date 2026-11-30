@@ -39,19 +39,24 @@ when it is loaded, naming the import.
 ## What the plugin imports: files by number
 
 File 0 is the file asked about; 1, 2, … are its companions, in the order the manifest's
-`companions` names them (those that are there). The plugin never sees a path.
+`companions` names them, up to the first one that is missing. The plugin never sees a path.
 
 | Function | Returns |
 |---|---|
 | `size(file)` | Its size in bytes; none when there is no such file |
 | `read(file, offset, length)` | Up to `length` bytes from `offset`: fewer at the end, none past it or for no such file. `length` over 1 MiB stops the plugin |
 
-Each call costs fuel: about a thousand instructions' worth, and one more for every 8 bytes read.
+Each call costs fuel: about a thousand instructions' worth, and a `read` one more for every 8
+bytes asked for (asked, not read: a large read at the end of a file costs as much as one in the
+middle).
 
 ## What the plugin exports: a preview
 
 `read-file(kind)` returns a `preview` or an error message. `kind` is the id of the manifest's
 `[[reads]]` entry the file matched.
+
+When the apps preview through plugins ([#1199](https://github.com/mwo-dk/coxswain/issues/1199)),
+each kind is drawn so:
 
 | Content | Coxswain draws |
 |---|---|
@@ -62,8 +67,8 @@ Each call costs fuel: about a thousand instructions' worth, and one more for eve
 | `game` | A board: header fields, piece names, moves as written, and the position before the first move and after each |
 
 Every preview has a title and plain `text` as well, so Find and Ask work on the file without
-drawing anything. The texts may hold anything a file holds; Coxswain replaces control and
-direction characters when it shows them.
+drawing anything. The texts may hold anything a file holds; Coxswain will replace control and
+direction characters when it shows them (`coxswain --plugin test` does already).
 
 ## Limits
 
@@ -79,7 +84,7 @@ the plugin's memory, so a result past a limit fails the call without costing Cox
 | Picture | 32 MiB; 16,384 pixels a side and 64 megapixels; a PNG must start with its signature and header; an SVG must be UTF-8; alt text 4 KiB |
 | Game | 256 fields (name 256 bytes, value 64 KiB), 255 pieces of 1 to 16 bytes, 10,000 moves of 64 bytes, one more position than moves; a board 1 to 32 squares a side with exactly files × ranks squares, each 0 or a piece's number |
 | Error message | 1 KiB is shown |
-| The whole result | 64 MiB of strings and bytes, 1,000,000 strings |
+| The whole result | 64 MiB, counting strings and bytes and each list element at the host's size of it; 1,000,000 strings |
 | One call | 5,000,000,000 fuel (about one per instruction), 256 MiB of memory for all the plugin's memories together, 10 seconds |
 | The `.wasm` file | 8 MiB |
 

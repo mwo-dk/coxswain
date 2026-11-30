@@ -26,7 +26,7 @@ hold Coxswain up, and cannot pass off its output or its manifest as something el
 | It can | How |
 |---|---|
 | Read the file it is asked about | `read(0, offset, length)`, read-only, at most 1 MiB a call |
-| Read that file's companions | Files 1, 2, …: only those its manifest names, beside the file, when they are there |
+| Read that file's companions | Files 1, 2, …: only those its manifest names, beside the file, up to the first one that is missing |
 | Learn their sizes | `size(file)` |
 | Compute | Within its fuel and memory |
 
@@ -43,7 +43,7 @@ linker holds the contract's `host` interface and nothing else.
 - **Keep anything between calls.** Every call gets a fresh instance and fresh memory.
 - **Write anything.** Files are opened read-only, and there is no call that writes.
 - **Run on threads of its own or share memory.** Threads and shared memory are left out of the
-  engine's build; a component with a second memory is refused at load.
+  engine's build; a component with a second memory is refused at load, or when the call starts.
 
 ## Limits on every call
 
@@ -67,8 +67,10 @@ never the program. `coxswain --plugin test` shows the fuel and memory each file 
   sizes, tree depths, board shapes, piece numbers, a PNG's header and pixel size.
 - A plugin's error message is cut to 1 KiB, its control and direction characters replaced, so it
   shows as one plain line.
-- Texts a plugin returns are shown with control and direction characters replaced; an SVG is drawn
-  only as an image, scripts, links and outside references removed.
+- When the apps preview through plugins ([#1199](https://github.com/mwo-dk/coxswain/issues/1199)),
+  the texts a plugin returns will be shown with control and direction characters replaced, and an
+  SVG drawn only as an image, its scripts, links and outside references removed. Today only
+  `coxswain --plugin test` shows them, its lines with those characters replaced.
 
 ## Installing is a boundary too
 
@@ -113,8 +115,10 @@ Its fuel runs out, or its 10 seconds pass, and the call ends with an error. Coxs
 
 #### Does the engine install signal handlers in Coxswain?
 
-No. wasmtime is built without its signals-based traps: the compiled code checks every memory
-access itself, so no signal handler is installed in Coxswain's process.
+Yes: wasmtime's own, for SIGSEGV, SIGILL and SIGFPE, with which it turns a plugin's
+out-of-bounds access into a trap. Turning them off would need its Spectre mitigations off too.
+They act only on faults in the plugin's compiled code; any other fault goes on to Coxswain's
+usual handling.
 
 ---
 [← Previous: The contract](contract.md) · [Next: Installing and testing a plugin →](install-and-test.md)

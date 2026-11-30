@@ -9,8 +9,9 @@ Every plugin has a `plugin.toml` beside its entry file: who made it, what it rea
 runs. Coxswain shows it before installing, and uses it to choose which plugin reads a file.
 
 The manifest is a trust boundary, so its parser is strict: anything not named on this page is
-refused, never ignored, and every refusal names its field, as
-`plugin.toml, reads[0].extensions[1]: named twice`.
+refused, never ignored, and every refusal of a field names it, as
+`plugin.toml, reads[0].extensions[1]: named twice` (a refusal of the whole file, such as a TOML
+error, reads `plugin.toml: …`).
 
 ## Contents
 
@@ -48,12 +49,12 @@ companions = ["*.fooidx"]
 | Field | Required | What it is | Refused when |
 |---|---|---|---|
 | `id` | yes | The plugin's folder name and how commands name it | Empty, over 64 bytes, anything but lower-case letters, digits and `-`, starting or ending with `-`, or a name Windows keeps for devices (`con`, `nul`, `com1`, …) |
-| `name` | yes | Shown in the install dialog and in lists | A [shown text](#what-is-refused-anywhere) rule is broken; over 128 bytes |
+| `name` | yes | Shown in the install dialog and in lists | Empty, over 128 bytes, or a [shown text](#what-is-refused-anywhere) rule broken |
 | `publisher` | yes | Who made it, as the plugin says. Coxswain shows it marked *not checked* and never presents it as verified | As `name` |
 | `version` | yes | Three numbers, as `1.2.0`; the folder it is installed in | Not three numbers, or a number with a leading zero or over nine digits |
 | `contract` | yes | The `major.minor` of [the contract](contract.md) it was built against | Not two numbers; before 1.0 not this Coxswain's own minor (`0.1`); from 1.0 another major or a newer minor |
 | `kind` | yes | `wasm`, a sealed WebAssembly component; or `program`, a separate program | Anything else. Programs are parsed but not installed yet ([#1203](https://github.com/mwo-dk/coxswain/issues/1203)) |
-| `entry` | yes | The file that runs, in the same folder | Not a plain file name (letters, digits, `.`, `_`, `-`; no folders, no `..`, not starting with `.` or `-`, not ending with `.`), over 128 bytes, `plugin.toml` itself, a device name, or not ending in `.wasm` for `kind = "wasm"` |
+| `entry` | yes | The file that runs, in the same folder | Not a plain file name (letters, digits, `.`, `_`, `-`; no folders, no `..`, not starting with `.` or `-`, not ending with `.`), over 128 bytes, `plugin.toml` itself, a device name, or not ending in `.wasm` (lower case) for `kind = "wasm"`; `plugin.toml` is refused in any case |
 | `systems` | no | The systems it runs on, as Rust spells them: `freebsd`, `dragonfly`, `openbsd`, `netbsd`, `illumos`, `solaris`, `linux`, `android`, `macos`, `windows`. Left out: every system | Empty, a name not in that list, a name twice |
 | `arch` | programs only | The architectures a program is built for: `x86_64`, `aarch64`, `x86`, `arm`, `riscv64`, `powerpc64`, `loongarch64`, `s390x` | Given for WebAssembly, missing or empty for a program, a name not in the list, a name twice |
 | `permissions` | no | `cache`: a private cache store, handed in as a handle (not built yet) | Anything else, a permission twice |
@@ -71,7 +72,7 @@ One `[[reads]]` entry for each file type the plugin reads, at least one and at m
 | `name` | yes | The file type's name, shown | As `name` above |
 | `extensions` | one of these two | Lower case, without the dot, at most 16 bytes each, at most 64 | Upper case, a dot, other characters, twice in one read; claimed by an earlier read without magic bytes to tell them apart |
 | `magic` | one of these two | Bytes the file has at an offset: `{ offset = 0, bytes = "89504e47" }`, at most 8 entries; any one matching is enough | An offset over 4096, bytes not 1 to 64 in hexadecimal; fewer than 4 bytes in an entry when the read gives no extensions (too few would claim most files) |
-| `companions` | no | Files opened beside the file, as `*.ext`: the file's own name with that extension, in the same folder; handed in as files 1, 2, … in this order; at most 16 | Not of the form `*.ext`, an extension rule broken, twice |
+| `companions` | no | Files opened beside the file, as `*.ext`: the file's own name with that extension, in the same folder; handed in as files 1, 2, … in this order, up to the first one that is missing; at most 16 | Not of the form `*.ext`, an extension rule broken, twice |
 
 ## What is refused anywhere
 
@@ -112,8 +113,9 @@ the second read is refused.
 
 #### Why was my manifest refused with "named twice"?
 
-A value appears twice where it must be unique: an extension in one read, a read id, a system, a
-permission or a companion. The field in the message is the second one.
+A value appears twice where it must be unique: an extension in one read, a read id, a system, an
+architecture, a permission or a companion; or an extension an earlier read claims too, without
+magic bytes to tell the two apart. The field in the message is the second one.
 
 ---
 [← Previous: A first plugin in Rust](first-plugin-rust.md) · [Next: The contract →](contract.md)
