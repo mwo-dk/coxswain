@@ -49,9 +49,9 @@ pub struct Usage {
     pub fuel: u64,
     /// All the plugin's memories together, at their largest.
     pub memory: usize,
-    /// What the plugin wrote to stdout and stderr (WASI), its first 64 KiB, and how many bytes
-    /// past them were dropped.
-    pub output: String,
+    /// What the plugin wrote to stdout and stderr (WASI), its first 64 KiB as written, and how
+    /// many bytes past them were dropped.
+    pub output: Vec<u8>,
     pub output_dropped: u64,
 }
 

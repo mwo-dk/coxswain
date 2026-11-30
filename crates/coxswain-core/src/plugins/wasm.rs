@@ -67,14 +67,14 @@ struct State {
 }
 
 impl State {
-    fn new(files: Vec<(File, u64)>, memory: usize) -> State {
+    fn new(files: Vec<(File, u64)>, memory: usize, fuel: u64) -> State {
         State {
             files,
             memory,
             memory_used: 0,
             hit_memory: false,
             table_elements: 0,
-            wasi: Wasi::default(),
+            wasi: Wasi::new(fuel),
         }
     }
 }
@@ -309,7 +309,7 @@ impl Plugin {
             })
             .collect::<std::io::Result<Vec<_>>>()
             .map_err(|e| Error::Io(e.to_string()))?;
-        let mut store = Store::new(&self.engine, State::new(files, limits.memory));
+        let mut store = Store::new(&self.engine, State::new(files, limits.memory, limits.fuel));
         store.limiter(|s| s as &mut dyn ResourceLimiter);
         // What lifting the result may allocate here, counted by wasmtime per string and element
         // as it copies them out, so a result past it costs no more than this.
@@ -329,7 +329,9 @@ impl Plugin {
         // Memories only grow, so what they hold at the end is the most they held.
         usage.memory = store.data().memory_used;
         let w = &mut store.data_mut().wasi;
-        usage.output = String::from_utf8_lossy(&w.output).into_owned();
+        // WASI's calls count on their own budget (`wasi`), both shown as one.
+        usage.fuel = usage.fuel.saturating_add(w.spent);
+        usage.output = std::mem::take(&mut w.output);
         usage.output_dropped = w.dropped;
         got
     }
@@ -344,7 +346,7 @@ impl Plugin {
                 Error::TimedOut
             } else if trap == Some(Trap::HostcallFuelExhausted) {
                 Error::Contract(format!(
-                    "the result is larger than {} MiB",
+                    "the result, or what the plugin handed the host, is larger than {} MiB",
                     content::MAX_RESULT >> 20
                 ))
             // A refused growth, then the allocator's abort (or instantiation failing on it).
@@ -436,14 +438,14 @@ mod tests {
 
     #[test]
     fn the_memory_cap_holds_for_all_memories_together() {
-        let mut s = State::new(Vec::new(), 100);
+        let mut s = State::new(Vec::new(), 100, 0);
         assert!(s.memory_growing(0, 60, None).unwrap());
         // A second memory of the same size would pass a cap checked per memory.
         assert!(!s.memory_growing(0, 60, None).unwrap());
         assert!(s.hit_memory);
         assert!(s.memory_growing(60, 100, None).unwrap());
         assert!(!s.memory_growing(100, 101, None).unwrap());
-        let mut t = State::new(Vec::new(), 0);
+        let mut t = State::new(Vec::new(), 0, 0);
         assert!(t.table_growing(0, MAX_TABLE_ELEMENTS / 2, None).unwrap());
         assert!(
             !t.table_growing(0, MAX_TABLE_ELEMENTS / 2 + 1, None)

@@ -35,8 +35,8 @@ page](#the-whole-file), word for word: a test fails when this page and the file 
 
 A component may also import WASI 0.2, which Coxswain gives [sealed](security.md#the-sealed-wasi)
 (no folders, sockets, environment or real time): other languages' toolchains import it for their
-runtimes. A component that imports anything else (`wasi:http`, another interface) is refused when
-it is loaded, naming the import.
+runtimes. A component that imports a function or type from anywhere else (`wasi:http`, another
+interface) is refused when it is loaded, naming the import.
 
 ## What the plugin imports: files by number
 

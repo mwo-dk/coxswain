@@ -348,7 +348,8 @@ jobs:
           tar xzf "$t/tinygo.tgz" -C "$t"
           tar xzf "$t/wasm-tools.tgz" -C "$t"
           export PATH="$t/tinygo/bin:$t/wasm-tools-1.263.0-x86_64-linux:$PATH"
-          echo "COXSWAIN_TINYGO_PLUGIN=$(plugins/samples/tinygo/build.sh)" >> "$GITHUB_ENV"
+          wasm=$(plugins/samples/tinygo/build.sh)
+          echo "COXSWAIN_TINYGO_PLUGIN=$wasm" >> "$GITHUB_ENV"
       # The filter must find tests: a rename that left none would pass with "0 passed".
       - name: Tests with plugins on
         shell: bash

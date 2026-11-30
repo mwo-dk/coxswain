@@ -136,7 +136,7 @@ fn a_result_past_its_budget_is_refused_while_it_is_lifted() {
         let r = run(what);
         assert_eq!(
             r,
-            Err(Error::Contract("the result is larger than 64 MiB".into())),
+            Err(Error::Contract("the result, or what the plugin handed the host, is larger than 64 MiB".into())),
             "{what}"
         );
     }
@@ -418,7 +418,9 @@ fn tinygo() -> Option<&'static Plugin> {
     static P: OnceLock<Option<Plugin>> = OnceLock::new();
     P.get_or_init(|| {
         let Some(path) = std::env::var_os("COXSWAIN_TINYGO_PLUGIN") else {
-            assert!(!cfg!(target_os = "linux"), "COXSWAIN_TINYGO_PLUGIN: build plugins/samples/tinygo/build.sh and set it to the path it prints");
+            if cfg!(target_os = "linux") {
+                panic!("COXSWAIN_TINYGO_PLUGIN: build plugins/samples/tinygo/build.sh and set it to the path it prints");
+            }
             return None;
         };
         Some(Plugin::load(&std::fs::read(path).expect("read the TinyGo sample"), &Limits::default()).expect("load the TinyGo sample"))
@@ -486,7 +488,7 @@ fn stdout_and_stderr_are_kept_up_to_a_bound() {
     };
     assert_eq!(text_of(p), "printed");
     assert_eq!(usage.output.len(), wasi::OUTPUT_KEPT);
-    assert!(usage.output.starts_with("xxx"));
+    assert!(usage.output.starts_with(b"xxx"));
     // 4 MiB to each, all but what was kept dropped.
     assert_eq!(usage.output_dropped, (8 << 20) - wasi::OUTPUT_KEPT as u64);
 }
@@ -499,4 +501,29 @@ fn a_sleep_passes_at_once_on_the_plugins_own_clock() {
     };
     let got = text_of(p);
     assert!(got.starts_with("slept 1h0m0.0000"), "{got}");
+}
+
+#[test]
+fn the_sealed_wasi_keeps_its_limits() {
+    let trap = |kind: &str, why: &str| {
+        let Some((p, _)) = tinygo_run(kind, "") else {
+            return;
+        };
+        let Err(Error::Trap(m)) = p else {
+            panic!("{kind}: {p:?}")
+        };
+        assert!(m.contains(why), "{kind}: {m}");
+    };
+    trap("handles", "more than 10000 WASI handles");
+    trap("random", "random bytes asked for");
+    trap("exit", "the plugin exited");
+    // WASI calls cost fuel: a loop of them ends as a loop in WebAssembly does.
+    let Some(t) = tinygo() else { return };
+    let limits = Limits {
+        fuel: 50_000_000,
+        ..Limits::default()
+    };
+    let (p, usage) = t.preview_measured("spin", vec![file("a.tsv", "")], &limits);
+    assert_eq!(p, Err(Error::OutOfFuel));
+    assert!(usage.fuel >= limits.fuel, "{usage:?}");
 }

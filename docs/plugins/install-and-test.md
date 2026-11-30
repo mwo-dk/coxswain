@@ -139,8 +139,9 @@ For each file it says:
   that skips a depth, a PNG without its header, a result over 64 MiB), a trap, running out of
   fuel or memory, a call past its 10 seconds, or the plugin's own error message;
 - **fuel and memory:** what the call used against its limits, so you see how close you are.
-- **written to stdout and stderr:** what the plugin printed through WASI, its first 64 KiB, each
-  line with control and direction characters replaced; shown only when it printed something.
+- **written to stdout and stderr:** what the plugin printed through WASI, from its first 64 KiB
+  the first 100 lines, each after `| ` and with control and direction characters replaced; shown
+  only when it printed something.
 
 It checks first that the manifest names this system, as installing does. It exits 0 when every
 file passed and 1 when one failed, so it fits an author's CI.

@@ -2,7 +2,8 @@
 // Coxswain's host gives sealed. It reads "tsv" files (a first line of column names, then rows,
 // cells split by tabs) into a table. Its other kinds exist for the host's tests: "probe" tries
 // every way out WASI names and says what each got, "print" writes far more than the host keeps
-// to stdout and stderr, "sleep" sleeps for an hour.
+// to stdout and stderr, "sleep" sleeps for an hour; "handles", "random", "exit" and "spin" go
+// past the sealed WASI's limits (handles kept, random bytes asked for, exit, calls made).
 package main
 
 import (
@@ -15,12 +16,14 @@ import (
 	"github.com/mwo-dk/coxswain/plugins/samples/tinygo/internal/coxswain/plugin/host"
 	"github.com/mwo-dk/coxswain/plugins/samples/tinygo/internal/coxswain/plugin/reader"
 	"github.com/mwo-dk/coxswain/plugins/samples/tinygo/internal/coxswain/plugin/types"
+	"github.com/mwo-dk/coxswain/plugins/samples/tinygo/internal/wasi/cli/stdout"
+	"github.com/mwo-dk/coxswain/plugins/samples/tinygo/internal/wasi/filesystem/preopens"
+	"github.com/mwo-dk/coxswain/plugins/samples/tinygo/internal/wasi/random/random"
 	instancenetwork "github.com/mwo-dk/coxswain/plugins/samples/tinygo/internal/wasi/sockets/instance-network"
 	ipnamelookup "github.com/mwo-dk/coxswain/plugins/samples/tinygo/internal/wasi/sockets/ip-name-lookup"
 	"github.com/mwo-dk/coxswain/plugins/samples/tinygo/internal/wasi/sockets/network"
 	tcpcreatesocket "github.com/mwo-dk/coxswain/plugins/samples/tinygo/internal/wasi/sockets/tcp-create-socket"
 	udpcreatesocket "github.com/mwo-dk/coxswain/plugins/samples/tinygo/internal/wasi/sockets/udp-create-socket"
-	"github.com/mwo-dk/coxswain/plugins/samples/tinygo/internal/wasi/filesystem/preopens"
 
 	"go.bytecodealliance.org/cm"
 )
@@ -137,6 +140,21 @@ func readFile(kind string) cm.Result[reader.PreviewShape, types.Preview, string]
 			os.Stderr.WriteString(line)
 		}
 		return text("print", "printed")
+	case "handles":
+		var kept []stdout.OutputStream
+		for i := 0; i < 20000; i++ {
+			kept = append(kept, stdout.GetStdout())
+		}
+		return text("handles", fmt.Sprint(len(kept)))
+	case "random":
+		return text("random", fmt.Sprint(random.GetRandomBytes(2<<20).Len()))
+	case "exit":
+		os.Exit(3)
+	case "spin":
+		out := stdout.GetStdout()
+		for {
+			out.Flush()
+		}
 	case "sleep":
 		start := time.Now()
 		time.Sleep(time.Hour)
