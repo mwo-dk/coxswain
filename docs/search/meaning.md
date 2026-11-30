@@ -335,6 +335,8 @@ apps say it once: *Search by meaning is being renewed to read your files better:
 about 3 hours on this machine* (the time is measured on the first files). Settings (desktop) and Find's
 footer (both apps) show the files to go. Until a file has its new vectors, it is found
 by its words only. A store copied to another machine is renewed there the same way.
+Once, a store whose model is an Ollama model gets all its vectors made again, so that none of
+another model's are left in it ([Why were all my files' vectors made again with an Ollama model?](servers.md#why-were-all-my-files-vectors-made-again-with-an-ollama-model)).
 
 #### How long does the renewal take?
 

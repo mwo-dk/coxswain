@@ -154,6 +154,17 @@ changes every file gets new ones. You are asked first, with the number of files 
 Picking `bge-m3:latest` from the list for `bge-m3` is not a switch: Ollama's missing tag counts as
 `:latest`, and Ollama's digest of the weights is compared too.
 
+#### Why were all my files' vectors made again with an Ollama model?
+
+Once, after the update that brought this repair. Before 2.37.1, a store that went from an Ollama
+model to the built-in model (or an OpenAI-style server) and back kept Ollama's digest of the
+weights all the while, so the vectors made in between stayed when the Ollama model came back:
+two models' vectors in one store, and search by meaning and Ask found little or nothing. No row
+says which model made it, so every store whose model is an Ollama model gets all its vectors
+made again, once, in the background. Files are not read again, only their vectors are made
+again, and the same notice and footer as a [renewal](meaning.md#why-is-search-by-meaning-re-reading-everything)
+show the files to go. A store of the built-in model or an OpenAI-style server keeps its vectors.
+
 #### The server was off for a while. Do I have to do anything?
 
 No. Files wait while it does not answer, and are done once it does.

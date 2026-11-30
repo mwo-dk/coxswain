@@ -413,6 +413,7 @@ impl Store {
         db.execute_batch(
             "CREATE INDEX IF NOT EXISTS files_unread ON files(id) WHERE has_text IS NULL",
         )?;
+        one_model(&db)?;
         let renewing = passages_are(&db, crate::meaning::SCHEME)?;
         // What a passage took last time, kept: the cost of *Everything* is said before any
         // vector is made in this run.
@@ -3597,6 +3598,42 @@ fn by_files(ranked: Vec<(i64, f32, u32, Vec<u8>)>) -> Vec<(i64, f32, u32, Vec<u8
         .collect();
     out.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
     out
+}
+
+/// Stores from before #963 was fixed may hold another model's vectors under an Ollama model's
+/// name: those of the built-in model or an OpenAI-style server, made while the Ollama model's
+/// digest was kept, and kept when that model came back. No row says which model made it, so
+/// such a store (an Ollama model with its digest) gets all its vectors made again, once; the
+/// text is not read again. A digest left beside a model without one is dropped, its vectors
+/// are that model's. Marked done (`one_model`) for good, by this version or a newer one, so a
+/// store is never repaired twice and an older Coxswain leaves the mark alone.
+fn one_model(db: &Connection) -> rusqlite::Result<()> {
+    let meta = |key: &str| {
+        db.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get::<_, String>(0))
+            .ok()
+    };
+    if meta("one_model").is_some() {
+        return Ok(());
+    }
+    let tx = db.unchecked_transaction()?;
+    let model = meta("meaning_model").unwrap_or_default();
+    if meta("meaning_digest").is_some() {
+        if model.starts_with("ollama:") {
+            let had = tx.execute("UPDATE files SET embedded = NULL WHERE embedded IS NOT NULL", [])?;
+            tx.execute("DELETE FROM chunks", [])?;
+            let renew = meta("renew").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0) + had;
+            if renew > 0 {
+                tx.execute(
+                    "INSERT OR REPLACE INTO meta(key, value) VALUES ('renew', ?1)",
+                    [renew.to_string()],
+                )?;
+            }
+        } else {
+            tx.execute("DELETE FROM meta WHERE key = 'meaning_digest'", [])?;
+        }
+    }
+    tx.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('one_model', '1')", [])?;
+    tx.commit()
 }
 
 /// Vectors of passages made another way than `scheme` go, the text stays, and the files get
@@ -8201,6 +8238,70 @@ mod tests {
             (1, 0),
             "back from a model without a digest: its vectors go"
         );
+        drop(store);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A store from before #963 was fixed: an Ollama model with its digest may hold another
+    /// model's vectors, so they are made again once, as a renewal; a digest left beside a model
+    /// without one goes and the vectors stay. A new store, and a store repaired once, keep theirs.
+    #[test]
+    fn stores_that_may_hold_another_models_vectors_are_repaired_once() {
+        let d = std::env::temp_dir().join(format!("coxswain-store-one-model-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let path = d.join("search.db");
+        let store = Store::open(&path).unwrap();
+        let set = |store: &Store, model: &str, digest: Option<&str>| {
+            let db = store.db.lock().unwrap();
+            db.execute_batch("DELETE FROM meta WHERE key IN ('one_model', 'meaning_digest', 'renew');
+                INSERT OR IGNORE INTO files(id, path, size, modified, has_text) VALUES (1, '/a.txt', 1, 1, 1), (2, '/b.txt', 1, 1, 1);
+                INSERT OR REPLACE INTO chunks(file, n, vector) VALUES (1, 0, x'00'), (2, 0, x'00');
+                UPDATE files SET embedded = 1;").unwrap();
+            db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('meaning_model', ?1)", [model]).unwrap();
+            if let Some(g) = digest {
+                db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('meaning_digest', ?1)", [g]).unwrap();
+            }
+        };
+        let digest = |store: &Store| {
+            store.db.lock().unwrap()
+                .query_row("SELECT value FROM meta WHERE key = 'meaning_digest'", [], |r| r.get::<_, String>(0))
+                .ok()
+        };
+        assert_eq!((store.renewing.load(Ordering::Relaxed), store.meaning_counts()), (0, (0, 0)), "a new store");
+        set(&store, "ollama:bge-m3:latest", Some("sha256:1"));
+        drop(store);
+        let store = Store::open(&path).unwrap();
+        assert_eq!(
+            (store.renewing.load(Ordering::Relaxed), store.meaning_counts()),
+            (2, (2, 0)),
+            "an Ollama model with its digest: every vector made again"
+        );
+        assert_eq!(digest(&store).as_deref(), Some("sha256:1"), "the digest stays");
+        drop(store);
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.renewing.load(Ordering::Relaxed), 2, "still renewing after a restart");
+        // Its new vectors made: opened again, nothing goes.
+        store.db.lock().unwrap().execute_batch("INSERT OR REPLACE INTO chunks(file, n, vector) VALUES (1, 0, x'00'); UPDATE files SET embedded = 1; DELETE FROM meta WHERE key = 'renew';").unwrap();
+        drop(store);
+        let store = Store::open(&path).unwrap();
+        assert_eq!((store.renewing.load(Ordering::Relaxed), store.meaning_counts()), (0, (0, 2)), "repaired once only");
+
+        // The built-in model with the digest of the Ollama model before it.
+        set(&store, "builtin:bge-small", Some("sha256:1"));
+        drop(store);
+        let store = Store::open(&path).unwrap();
+        assert_eq!((store.renewing.load(Ordering::Relaxed), store.meaning_counts()), (0, (0, 2)), "its vectors stay");
+        assert_eq!(digest(&store), None, "the digest left behind goes");
+        // Without it, the Ollama model coming back cannot keep the built-in model's vectors.
+        store.model_is("ollama:bge-m3:latest", Some("sha256:1")).unwrap();
+        assert_eq!(store.meaning_counts(), (2, 0));
+
+        // An Ollama model whose server never gave a digest: its vectors stay.
+        set(&store, "ollama:bge-m3:latest", None);
+        drop(store);
+        let store = Store::open(&path).unwrap();
+        assert_eq!((store.renewing.load(Ordering::Relaxed), store.meaning_counts()), (0, (0, 2)));
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }
