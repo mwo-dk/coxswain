@@ -1,9 +1,11 @@
 //! The WebAssembly host (#1192): a plugin's component compiled by wasmtime (Cranelift), run
 //! sealed for one call.
 //!
-//! The seal: the linker holds the contract's `host` interface and nothing else, so a component
-//! that imports anything more (WASI, a clock, a socket) is refused when it is loaded. The only
-//! files a plugin reaches are the ones handed in, read-only and by number. Each call gets a fresh
+//! The seal: the linker holds the contract's `host` interface and a sealed WASI 0.2 (`wasi`: no
+//! folders, sockets, environment or real clock; stdout and stderr into a bounded buffer), so a
+//! component built with another language's toolchain loads, and one that imports anything more
+//! is refused when it is loaded. The only files a plugin reaches are the ones handed in,
+//! read-only and by number. Each call gets a fresh
 //! instance with its own memory cap and fuel; reads cost fuel by their size. Whatever comes back
 //! is checked against the contract's limits (`content`) before anyone sees it.
 
@@ -11,6 +13,7 @@ use super::content::{
     self, Board, Content, Field, Game, Picture, PictureFormat, Preview, Table, TreeNode,
 };
 use super::limits::MAX_READ;
+use super::wasi::{self, Wasi};
 use super::{Error, Limits, Usage};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -60,6 +63,7 @@ struct State {
     /// The memory cap refused a growth: what a trap after it means.
     hit_memory: bool,
     table_elements: usize,
+    wasi: Wasi,
 }
 
 impl State {
@@ -70,6 +74,7 @@ impl State {
             memory_used: 0,
             hit_memory: false,
             table_elements: 0,
+            wasi: Wasi::default(),
         }
     }
 }
@@ -181,6 +186,7 @@ fn link(engine: &Engine) -> wasmtime::Result<Linker<State>> {
             Ok((Some(buf),))
         },
     )?;
+    wasi::link(&mut linker, |s| &mut s.wasi)?;
     Ok(linker)
 }
 
@@ -240,7 +246,7 @@ fn tick(engine: &Engine) {
 impl Plugin {
     /// Compile a component and link it against the contract. A file that is no component, is
     /// too large, holds a function too large to compile, or imports anything but the contract
-    /// is refused here.
+    /// and WASI 0.2 is refused here.
     pub fn load(wasm: &[u8], limits: &Limits) -> Result<Plugin, Error> {
         if wasm.len() > limits.wasm_bytes {
             return Err(Error::TooLarge);
@@ -322,6 +328,9 @@ impl Plugin {
         usage.fuel = limits.fuel.saturating_sub(store.get_fuel().unwrap_or(0));
         // Memories only grow, so what they hold at the end is the most they held.
         usage.memory = store.data().memory_used;
+        let w = &mut store.data_mut().wasi;
+        usage.output = String::from_utf8_lossy(&w.output).into_owned();
+        usage.output_dropped = w.dropped;
         got
     }
 

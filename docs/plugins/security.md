@@ -14,6 +14,7 @@ hold Coxswain up, and cannot pass off its output or its manifest as something el
 ## Contents
 
 - [What a plugin can reach](#what-a-plugin-can-reach)
+- [The sealed WASI](#the-sealed-wasi)
 - [What a plugin cannot do](#what-a-plugin-cannot-do)
 - [Limits on every call](#limits-on-every-call)
 - [What comes back is checked](#what-comes-back-is-checked)
@@ -29,17 +30,47 @@ hold Coxswain up, and cannot pass off its output or its manifest as something el
 | Read that file's companions | Files 1, 2, …: only those its manifest names, beside the file, up to the first one that is missing |
 | Learn their sizes | `size(file)` |
 | Compute | Within its fuel and memory |
+| Write to stdout and stderr | Into one buffer: the first 64 KiB are kept for `coxswain --plugin test`, the rest dropped |
+| Read a clock | Its own: it starts at 0 with each call and moves only as the plugin reads it or waits |
+| Get random numbers | From the system, at most 1 MiB a call |
 
 That is all. The plugin is a WebAssembly component run by wasmtime, compiled with Cranelift. Its
-linker holds the contract's `host` interface and nothing else.
+linker holds the contract's `host` interface and a [sealed WASI](#the-sealed-wasi), nothing else.
+
+## The sealed WASI
+
+Toolchains for other languages (TinyGo, componentize-js, componentize-py, componentize-dotnet)
+make components that import WASI 0.2 for their runtimes: stdio, clocks, random, the
+environment, files and sockets. Coxswain gives every one of those imports, sealed so that none
+reaches anything:
+
+| WASI | What the plugin gets |
+|---|---|
+| Environment and arguments | None; no working folder |
+| stdin | Closed at once |
+| stdout, stderr | One buffer, the first 64 KiB kept, the rest counted and dropped |
+| Terminal | None |
+| `exit` | Ends the call, as an error |
+| Monotonic clock | The plugin's own: 0 when the call starts, one microsecond on at each reading; a wait (a sleep) passes at once and moves it on by the wait. No real time, so nothing can be timed with it |
+| Wall clock | 1 January 2000, 00:00 UTC, plus that clock |
+| Random | The system's randomness, at most 1 MiB a call (TinyGo's components do not load without it) |
+| Files | No preopened folder, so no file or folder can be opened |
+| Sockets | A network with which every TCP or UDP socket and every name lookup is refused (*access denied*) |
+
+Nothing in it blocks, so fuel and the wall time keep counting in the plugin's own code. The
+handles it gives out (streams, waits, the network) are counted: at most 10,000 at once. A
+component that imports an interface outside the contract and WASI 0.2 (`wasi:http`, a newer
+WASI, anything else) is still refused at install. The tests run a TinyGo plugin
+(`plugins/samples/tinygo/`) that tries each way out and checks that it gets nothing.
 
 ## What a plugin cannot do
 
 - **Open a file or a folder, or learn a path.** It gets numbers, not names. A folder handed in
   by mistake is refused before the call.
-- **Reach the network, a clock, the environment or another process.** There is no WASI: a
-  component importing WASI, sockets, files or any interface outside the contract is refused when
-  it is loaded (at install), naming the import.
+- **Reach the network, the real time, the environment or another process.** Its WASI is
+  [sealed](#the-sealed-wasi): no folders, every socket refused, no environment, a clock of its
+  own. A component importing any interface outside the contract and WASI 0.2 is refused when it
+  is loaded (at install), naming the import.
 - **Keep anything between calls.** Every call gets a fresh instance and fresh memory.
 - **Write anything.** Files are opened read-only, and there is no call that writes.
 - **Run on threads of its own or share memory.** Threads and shared memory are left out of the
@@ -55,6 +86,8 @@ linker holds the contract's `host` interface and nothing else.
 | Stack | 512 KiB of wasm stack, on a thread of its own | A trap, never a crash of Coxswain |
 | Size of the `.wasm` | 8 MiB, checked before compiling; no function over 128 KiB of code | Refused at load |
 | Tables and instances | 8 tables, 100,000 elements, 16 instances | Refused |
+| WASI handles | 10,000 at once | A trap |
+| Output | 64 KiB of stdout and stderr kept | The rest is dropped; the call goes on |
 
 A trap (a panic, `unreachable`, a stack overflow, a read over 1 MiB) ends the call with an error,
 never the program. `coxswain --plugin test` shows the fuel and memory each file used.
@@ -106,8 +139,14 @@ any other file.
 
 #### Can a plugin send my data somewhere?
 
-No. It has no network, no files to write and no other process; what it returns goes only to
-Coxswain's own panes, after being checked.
+No. It has no network (every socket and name lookup is refused), no files to write and no other
+process; what it returns goes only to Coxswain's own panes, after being checked.
+
+#### Why does a plugin get random numbers but not the time?
+
+The time would let it measure how long things take, the first step of timing attacks; random
+numbers tell it nothing about your machine. TinyGo's runtime imports random numbers, so without
+them its plugins would not load.
 
 #### What happens when a plugin hangs or loops?
 

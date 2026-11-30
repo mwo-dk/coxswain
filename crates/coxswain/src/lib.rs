@@ -5840,6 +5840,15 @@ fn plugin(rest: &[String]) {
                 if tried.read.is_some() {
                     println!("  {}", t!("plugin.test_usage", "fuel" => count(tried.usage.fuel as usize), "fuel_limit" => count(limits.fuel as usize), "memory" => human(tried.usage.memory as u64), "memory_limit" => human(limits.memory as u64)));
                 }
+                // What the plugin wrote to stdout and stderr (WASI), the part the host kept.
+                let out = &tried.usage.output;
+                if !out.is_empty() {
+                    let kept = out.len() as u64;
+                    println!("  {}", t!("plugin.test_output", "bytes" => human(kept + tried.usage.output_dropped), "kept" => human(kept)));
+                    for l in out.lines() {
+                        println!("    {}", coxswain_core::plugins::content::plain_error(l));
+                    }
+                }
             }
             println!();
             if failed > 0 {

@@ -4872,6 +4872,7 @@
  "plugin.test_read": "luettu tyyppinä {kind}",
  "plugin.test_companion_missing": "liitetiedostoa {name} ei ole: laajennus saa vain sitä edeltävät",
  "plugin.test_usage": "polttoainetta {fuel} / {fuel_limit}, muistia {memory} / {memory_limit}",
+ "plugin.test_output": "kirjoitettu stdoutiin ja stderriin: {bytes}, ensimmäiset {kept} näytetään",
  "plugin.test_kept": "sopimusta noudatetaan",
  "plugin.test_failed": "{failed} tiedostoa {files}:sta epäonnistui",
  "plugin.test_passed": "kaikki {files} tiedostoa läpäisivät",

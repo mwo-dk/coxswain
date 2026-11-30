@@ -4872,6 +4872,7 @@
  "plugin.test_read": "gelezen als {kind}",
  "plugin.test_companion_missing": "het bijbehorende bestand {name} ontbreekt: de plug-in krijgt alleen de bestanden ervoor",
  "plugin.test_usage": "brandstof {fuel} van {fuel_limit}, geheugen {memory} van {memory_limit}",
+ "plugin.test_output": "geschreven naar stdout en stderr: {bytes}, de eerste {kept} getoond",
  "plugin.test_kept": "het contract wordt nageleefd",
  "plugin.test_failed": "{failed} van {files} bestanden zijn mislukt",
  "plugin.test_passed": "alle {files} bestanden zijn geslaagd",

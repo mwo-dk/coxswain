@@ -4872,6 +4872,7 @@
  "plugin.test_read": "lesen som {kind}",
  "plugin.test_companion_missing": "følgefila {name} finst ikkje: programtillegget får berre dei framfor henne",
  "plugin.test_usage": "drivstoff {fuel} av {fuel_limit}, minne {memory} av {memory_limit}",
+ "plugin.test_output": "skrive til stdout og stderr: {bytes}, dei første {kept} blir viste",
  "plugin.test_kept": "kontrakten blir halden",
  "plugin.test_failed": "{failed} av {files} filer mislukkast",
  "plugin.test_passed": "alle {files} filer besto",

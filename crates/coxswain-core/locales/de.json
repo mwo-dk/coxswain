@@ -4872,6 +4872,7 @@
  "plugin.test_read": "gelesen als {kind}",
  "plugin.test_companion_missing": "Die Begleitdatei {name} fehlt: Das Plugin erhält nur die davor",
  "plugin.test_usage": "Treibstoff {fuel} von {fuel_limit}, Speicher {memory} von {memory_limit}",
+ "plugin.test_output": "nach stdout und stderr geschrieben: {bytes}, die ersten {kept} angezeigt",
  "plugin.test_kept": "Der Vertrag wird eingehalten",
  "plugin.test_failed": "{failed} von {files} Dateien sind fehlgeschlagen",
  "plugin.test_passed": "Alle {files} Dateien bestanden",

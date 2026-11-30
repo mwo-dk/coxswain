@@ -113,9 +113,9 @@ mkdir -p package
 wasm-tools component new target/wasm32-unknown-unknown/release/csv_reader.wasm -o package/csv-reader.wasm
 ```
 
-Build for `wasm32-unknown-unknown`, not `wasm32-wasip2`. A WASI build imports WASI (for the
-standard library's panic messages, for one), and Coxswain refuses a component that imports
-anything but the contract.
+Build for `wasm32-unknown-unknown`: the component imports nothing but the contract, and is
+smaller. A `wasm32-wasip2` build works too; it imports WASI, which Coxswain gives
+[sealed](security.md#the-sealed-wasi).
 
 ## 4. Write the manifest
 
@@ -194,10 +194,11 @@ The crate's own documentation: `cargo doc --open -p coxswain-plugin` in your plu
 
 #### Why not `wasm32-wasip2`?
 
-A component built for it imports WASI interfaces (the standard library's panic and I/O
-support), and Coxswain's host provides none: it refuses the component at install, naming the
-import. `wasm32-unknown-unknown` imports nothing but the contract. A sealed WASI for other
-languages' toolchains is [#1205](https://github.com/mwo-dk/coxswain/issues/1205).
+You can: a component built for it imports WASI for the standard library's printing, time and
+randomness, and Coxswain gives a [sealed WASI](security.md#the-sealed-wasi) (no files, network or
+real time). `wasm32-unknown-unknown` imports nothing but the contract, so its component is
+smaller and has less to check; `println!` there goes nowhere, while under `wasm32-wasip2` it shows
+in `coxswain --plugin test`.
 
 #### My table shows only 1,000 rows. Why?
 
@@ -217,8 +218,10 @@ Name it in the manifest's `companions` (`["*.idx"]` opens `name.idx` beside `nam
 
 #### Can I write a plugin in another language?
 
-Not yet: other languages' toolchains import WASI ([#1205](https://github.com/mwo-dk/coxswain/issues/1205)).
-The contract itself, `plugin.wit`, is language-neutral: [The contract](contract.md).
+Go, with TinyGo: `plugins/samples/tinygo/` in the repository is a TSV reader, and its `build.sh`
+shows the steps. JavaScript and Python components are too large for today's limits
+([#1216](https://github.com/mwo-dk/coxswain/issues/1216)). The contract itself, `plugin.wit`, is
+language-neutral: [Which languages can implement it?](contract.md#which-languages-can-implement-it)
 
 ---
 [← Previous: The plugin design](design.md) · [Next: The manifest →](manifest.md)

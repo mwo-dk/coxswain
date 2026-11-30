@@ -5068,6 +5068,7 @@
  "plugin.test_read": "odczytano jako {kind}",
  "plugin.test_companion_missing": "brakuje pliku towarzyszącego {name}: wtyczka dostaje tylko te przed nim",
  "plugin.test_usage": "paliwo {fuel} z {fuel_limit}, pamięć {memory} z {memory_limit}",
+ "plugin.test_output": "zapisano do stdout i stderr: {bytes}, pokazano pierwsze {kept}",
  "plugin.test_kept": "umowa jest dotrzymana",
  "plugin.test_failed": "nie powiodło się {failed} z {files} plików",
  "plugin.test_passed": "wszystkie pliki ({files}) przeszły",

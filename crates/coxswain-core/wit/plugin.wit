@@ -1,8 +1,9 @@
 /// The contract between Coxswain and a plugin (#863): a reader of a file format Coxswain does
 /// not read itself. A plugin is handed a file and returns typed content, which Coxswain draws.
 ///
-/// A plugin imports `host` (and `types`, which holds types only) and nothing else: no WASI, no
-/// clock, no files, no network. Coxswain refuses a component that imports anything more.
+/// A plugin imports `host` (and `types`, which holds types only), and WASI 0.2 if its toolchain
+/// needs it, which Coxswain gives sealed: no folders, no sockets, no environment, no real time.
+/// Coxswain refuses a component that imports anything more.
 ///
 /// Every value a plugin returns is checked against the limits written here, and its sizes are
 /// counted while it is lifted out of the plugin's memory, before it is copied: a result past a

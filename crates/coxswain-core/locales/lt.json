@@ -4970,6 +4970,7 @@
  "plugin.test_read": "perskaityta kaip {kind}",
  "plugin.test_companion_missing": "trūksta lydimojo failo {name}: papildinys gauna tik prieš jį esančius",
  "plugin.test_usage": "kuras {fuel} iš {fuel_limit}, atmintis {memory} iš {memory_limit}",
+ "plugin.test_output": "įrašyta į stdout ir stderr: {bytes}, rodoma pirmieji {kept}",
  "plugin.test_kept": "sutarties laikomasi",
  "plugin.test_failed": "nepavyko {failed} iš {files} failų",
  "plugin.test_passed": "visi {files} failai praėjo",

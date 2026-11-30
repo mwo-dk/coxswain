@@ -4785,6 +4785,7 @@
  "plugin.test_read": "已依 {kind} 讀取",
  "plugin.test_companion_missing": "缺少隨附檔案 {name}：外掛程式只會收到排在它之前的檔案",
  "plugin.test_usage": "燃料 {fuel} / {fuel_limit}，記憶體 {memory} / {memory_limit}",
+ "plugin.test_output": "寫入 stdout 與 stderr：{bytes}，顯示前 {kept}",
  "plugin.test_kept": "合約已遵守",
  "plugin.test_failed": "{files} 個檔案中有 {failed} 個失敗",
  "plugin.test_passed": "全部 {files} 個檔案均已通過",

@@ -139,6 +139,8 @@ For each file it says:
   that skips a depth, a PNG without its header, a result over 64 MiB), a trap, running out of
   fuel or memory, a call past its 10 seconds, or the plugin's own error message;
 - **fuel and memory:** what the call used against its limits, so you see how close you are.
+- **written to stdout and stderr:** what the plugin printed through WASI, its first 64 KiB, each
+  line with control and direction characters replaced; shown only when it printed something.
 
 It checks first that the manifest names this system, as installing does. It exits 0 when every
 file passed and 1 when one failed, so it fits an author's CI.
@@ -153,8 +155,8 @@ names inside an archive to check. A package as one `.zip`, every name in it chec
 
 #### Why does install load the plugin?
 
-So that a plugin importing anything outside the contract (WASI, files, sockets) is refused when
-you install it, not the first time a file is previewed.
+So that a plugin importing anything outside the contract and the sealed WASI (`wasi:http`,
+another interface) is refused when you install it, not the first time a file is previewed.
 
 #### Can I install a separate program?
 

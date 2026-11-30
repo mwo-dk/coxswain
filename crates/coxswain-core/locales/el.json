@@ -4872,6 +4872,7 @@
  "plugin.test_read": "διαβάστηκε ως {kind}",
  "plugin.test_companion_missing": "λείπει το συνοδευτικό αρχείο {name}: το πρόσθετο παίρνει μόνο όσα προηγούνται",
  "plugin.test_usage": "καύσιμο {fuel} από {fuel_limit}, μνήμη {memory} από {memory_limit}",
+ "plugin.test_output": "γράφτηκαν στα stdout και stderr: {bytes}, εμφανίζονται τα πρώτα {kept}",
  "plugin.test_kept": "το συμβόλαιο τηρείται",
  "plugin.test_failed": "απέτυχαν {failed} από {files} αρχεία",
  "plugin.test_passed": "πέρασαν και τα {files} αρχεία",

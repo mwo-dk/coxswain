@@ -4774,6 +4774,7 @@
  "plugin.test_read": "{kind}(으)로 읽었습니다",
  "plugin.test_companion_missing": "딸린 파일 {name}이(가) 없습니다: 플러그인은 그 앞의 파일만 받습니다",
  "plugin.test_usage": "연료 {fuel} / {fuel_limit}, 메모리 {memory} / {memory_limit}",
+ "plugin.test_output": "stdout과 stderr에 쓴 내용: {bytes}, 처음 {kept} 표시",
  "plugin.test_kept": "계약이 지켜집니다",
  "plugin.test_failed": "파일 {files}개 중 {failed}개가 실패했습니다",
  "plugin.test_passed": "파일 {files}개가 모두 통과했습니다",

@@ -4774,6 +4774,7 @@
  "plugin.test_read": "{kind} として読み取りました",
  "plugin.test_companion_missing": "付属ファイル {name} がありません。プラグインには、それより前のファイルだけが渡されます",
  "plugin.test_usage": "燃料 {fuel} / {fuel_limit}、メモリ {memory} / {memory_limit}",
+ "plugin.test_output": "stdout と stderr への出力: {bytes}、最初の {kept} を表示",
  "plugin.test_kept": "契約は守られています",
  "plugin.test_failed": "{files} 個中 {failed} 個のファイルが失敗しました",
  "plugin.test_passed": "{files} 個のファイルすべてが成功しました",

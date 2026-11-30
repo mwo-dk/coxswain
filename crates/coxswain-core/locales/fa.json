@@ -4865,6 +4865,7 @@
  "plugin.test_read": "به‌عنوان {kind} خوانده شد",
  "plugin.test_companion_missing": "پروندهٔ همراه {name} نیست: افزونه فقط پرونده‌های پیش از آن را می‌گیرد",
  "plugin.test_usage": "سوخت {fuel} از {fuel_limit}، حافظه {memory} از {memory_limit}",
+ "plugin.test_output": "نوشته‌شده در stdout و stderr: {bytes}، {kept} نخست نشان داده می‌شود",
  "plugin.test_kept": "قرارداد رعایت می‌شود",
  "plugin.test_failed": "{failed} پرونده از {files} پرونده ناموفق بود",
  "plugin.test_passed": "هر {files} پرونده قبول شد",

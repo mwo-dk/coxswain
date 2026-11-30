@@ -4865,6 +4865,7 @@
  "plugin.test_read": "կարդացվեց որպես {kind}",
  "plugin.test_companion_missing": "{name} ուղեկցող ֆայլը չկա. հավելումը ստանում է միայն դրանից առաջ եղածները",
  "plugin.test_usage": "վառելիք {fuel}՝ {fuel_limit}-ից, հիշողություն {memory}՝ {memory_limit}-ից",
+ "plugin.test_output": "գրված է stdout-ում և stderr-ում՝ {bytes}, ցուցադրվում են առաջին {kept}-ը",
  "plugin.test_kept": "պայմանագիրը պահպանվում է",
  "plugin.test_failed": "{files} ֆայլից {failed}-ը ձախողվեց",
  "plugin.test_passed": "բոլոր {files} ֆայլերն անցան",

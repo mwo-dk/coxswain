@@ -5068,6 +5068,7 @@
  "plugin.test_read": "прочитано як {kind}",
  "plugin.test_companion_missing": "супровідного файлу {name} немає: плагін отримує лише ті, що йдуть перед ним",
  "plugin.test_usage": "пальне {fuel} із {fuel_limit}, пам’ять {memory} із {memory_limit}",
+ "plugin.test_output": "записано в stdout і stderr: {bytes}, показано перші {kept}",
  "plugin.test_kept": "договір дотримано",
  "plugin.test_failed": "{failed} із {files} файлів не пройшли",
  "plugin.test_passed": "усі {files} файлів пройшли",

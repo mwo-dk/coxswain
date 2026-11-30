@@ -10,6 +10,8 @@ pub mod limits;
 pub mod manifest;
 #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
 mod wasm;
+#[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
+mod wasi;
 
 pub use content::Preview;
 #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
@@ -42,11 +44,15 @@ impl Default for Limits {
 }
 
 /// What one call used, against its `Limits`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Usage {
     pub fuel: u64,
     /// All the plugin's memories together, at their largest.
     pub memory: usize,
+    /// What the plugin wrote to stdout and stderr (WASI), its first 64 KiB, and how many bytes
+    /// past them were dropped.
+    pub output: String,
+    pub output_dropped: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

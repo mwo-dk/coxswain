@@ -4970,6 +4970,7 @@
  "plugin.test_read": "nolasīts kā {kind}",
  "plugin.test_companion_missing": "trūkst pavadošā faila {name}: spraudnis saņem tikai tos, kas ir pirms tā",
  "plugin.test_usage": "degviela {fuel} no {fuel_limit}, atmiņa {memory} no {memory_limit}",
+ "plugin.test_output": "ierakstīts stdout un stderr: {bytes}, parādīti pirmie {kept}",
  "plugin.test_kept": "līgums tiek pildīts",
  "plugin.test_failed": "neizdevās {failed} no {files} failiem",
  "plugin.test_passed": "visi {files} faili izturēja",
