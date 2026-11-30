@@ -60,6 +60,11 @@ drag = "2.1.1"
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 gtk = "0.19.0"
 
+# mimalloc on OpenBSD, whose malloc holds threads back (#1090: four threads read a PGN 4.2 times
+# faster); the terminal app's static musl build takes it too. Other systems keep their own.
+[target.'cfg(target_os = "openbsd")'.dependencies]
+mimalloc = "0.1.52"
+
 # Tests get a home of their own in the temporary folder (`coxswain_core::dirs`).
 [dev-dependencies]
 coxswain-core = { workspace = true, features = ["test-home"] }

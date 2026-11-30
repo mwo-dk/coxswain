@@ -87,6 +87,14 @@ crate = "ring"
 crate_files = ["LICENSE", "LICENSE-other-bits", "LICENSE-BoringSSL", "third_party/fiat/LICENSE"]
 
 [[bundled]]
+name = "mimalloc"
+what = "Microsoft's C memory allocator, compiled into the terminal app's static Linux (musl) build and both apps on OpenBSD by the crate libmimalloc-sys: the system's malloc holds threads back there."
+license = "MIT"
+source = "https://github.com/microsoft/mimalloc"
+crate = "libmimalloc-sys"
+crate_files = ["c_src/mimalloc/v3/LICENSE"]
+
+[[bundled]]
 name = "Syntax definitions of the terminal app's viewer"
 what = "About 200 Sublime Text grammars (bat's, curated by two-face), compiled into the terminal app by the crate two-face 0.5.2+bat-0.26.1 and read by syntect. Each keeps its own licence (MIT, Apache-2.0, BSD and others), listed in two-face's acknowledgements below. Update tools/bom/licenses/two-face-syntaxes.md with the two-face version."
 license = "MIT OR Apache-2.0 (two-face); the grammars' own licences, listed"

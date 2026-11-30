@@ -68,6 +68,11 @@ resvg = { version = "0.50", optional = true, default-features = false }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# mimalloc where the system's allocator holds threads back: the static musl build and OpenBSD
+# (#1090: four threads read a PGN 4.5 times faster on musl, 4.2 on OpenBSD). glibc, macOS and Windows keep theirs.
+[target.'cfg(any(target_env = "musl", target_os = "openbsd"))'.dependencies]
+mimalloc = "0.1.52"
+
 # Windows Terminal's answer about pictures, read through the console's input (`pictures`).
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_System_Console", "Win32_System_Threading"] }

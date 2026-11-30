@@ -1,5 +1,12 @@
 //! Coxswain TUI: two panels, a command line and a function-key bar, Norton Commander style.
 
+// musl's malloc lets one thread allocate at a time, and OpenBSD's makes threads wait on its locks,
+// so the threaded readers (the games table, the position index) gained little or nothing from more
+// threads there (#1090). C libraries keep the system's malloc: mimalloc does not override it.
+#[cfg(any(target_env = "musl", target_os = "openbsd"))]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 mod attrs;
 mod sync;
 #[cfg(feature = "bom")]
