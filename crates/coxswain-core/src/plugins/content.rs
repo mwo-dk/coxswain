@@ -68,33 +68,7 @@ pub struct Game {
     pub positions: Vec<Board>,
 }
 
-const KIB: usize = 1024;
-const MIB: usize = 1024 * KIB;
-pub const MAX_TITLE: usize = 256;
-pub const MAX_TEXT: usize = 16 * MIB;
-pub const MAX_COLUMNS: usize = 256;
-pub const MAX_ROWS: usize = 1000;
-pub const MAX_CELL: usize = 64 * KIB;
-pub const MAX_TREE_NODES: usize = 100_000;
-pub const MAX_TREE_DEPTH: u32 = 256;
-pub const MAX_LABEL: usize = 4 * KIB;
-pub const MAX_PICTURE: usize = 32 * MIB;
-pub const MAX_BOARD_SIDE: u8 = 32;
-pub const MAX_PIECE: usize = 16;
-pub const MAX_PIECES: usize = 255;
-pub const MAX_TABLE: usize = 16 * MIB;
-pub const MAX_PICTURE_SIDE: u32 = 16_384;
-pub const MAX_PICTURE_PIXELS: u64 = 64_000_000;
-/// All a result's strings and bytes together, counted by the engine while it lifts them.
-pub const MAX_RESULT: usize = 64 * MIB;
-pub const MAX_STRINGS: usize = 1_000_000;
-pub const MAX_MOVES: usize = 10_000;
-pub const MAX_MOVE: usize = 64;
-pub const MAX_FIELDS: usize = 256;
-pub const MAX_FIELD_NAME: usize = 256;
-pub const MAX_FIELD_VALUE: usize = 64 * KIB;
-/// A plugin's error message is cut to this.
-pub const MAX_ERROR: usize = KIB;
+pub use super::limits::*;
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 

@@ -5,6 +5,7 @@
 //! The contract is `wit/plugin.wit` in this crate.
 
 pub mod content;
+pub mod limits;
 pub mod manifest;
 #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
 mod wasm;

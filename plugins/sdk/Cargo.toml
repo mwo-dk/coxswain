@@ -1,0 +1,11 @@
+[package]
+name = "coxswain-plugin"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Write Coxswain plugins in Rust: the contract's bindings, a file handle with Read and Seek, and builders that keep within the host's limits"
+# Kept in this repository until the contract is 1.0 (#1194): a plugin takes it from git.
+publish = false
+
+[dependencies]
+wit-bindgen = { version = "0.63", default-features = false, features = ["macros", "realloc"] }

@@ -331,6 +331,17 @@ jobs:
           set -o pipefail
           cargo test -p coxswain-core --features plugins --lib --locked plugins:: 2>&1 | tee "$RUNNER_TEMP/plugins.log"
           grep -qE '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/plugins.log"
+      # The Rust SDK (plugins/sdk): its builders' tests natively, its docs and the plugins'
+      # code without a warning, for the target plugins are built for.
+      - name: SDK
+        shell: bash
+        working-directory: plugins
+        run: |
+          set -o pipefail
+          cargo test --locked -p coxswain-plugin 2>&1 | tee "$RUNNER_TEMP/sdk.log"
+          grep -qE '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/sdk.log"
+          RUSTDOCFLAGS=-Dwarnings cargo doc --locked -p coxswain-plugin --no-deps --target wasm32-unknown-unknown
+          cargo clippy --locked -p coxswain-plugin -p coxswain-sample-plugin --target wasm32-unknown-unknown --all-targets -- -D warnings
       # The rest of the crate has its own warnings; the plugin code must have none.
       - name: Clippy on the plugin code
         if: runner.os == 'Linux'

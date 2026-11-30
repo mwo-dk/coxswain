@@ -15,13 +15,17 @@
 //! | `wide`, `tiny`, `long` | more than a result may hold: wide cells, 2 million rows, 70 MiB of text |
 //! | `far` | reads past the end and an unknown file, and says what it got |
 //! | `huge` | asks to read 2 MiB at once |
+//! | `full-table`, `full-tree` | far more than fits, through the SDK's builders, which keep within the limits |
+//!
+//! The well-behaved kinds are built with the SDK's helpers; the misbehaving ones build the
+//! contract's types by hand, as a careless plugin would.
 
-wit_bindgen::generate!({ world: "plugin", path: "../../crates/coxswain-core/wit" });
-
-use coxswain::plugin::host;
-use coxswain::plugin::types::{
-    Board, Content, Field, Game, Picture, PictureFormat, Preview, Table, TreeNode,
+use coxswain_plugin::coxswain::plugin::host;
+use coxswain_plugin::{
+    Board, Content, File, GameBuilder, PictureFormat, Preview, Reader, Table, TableBuilder,
+    TreeBuilder,
 };
+use std::io::Read;
 
 struct Sample;
 
@@ -31,30 +35,20 @@ fn deep(n: u64) -> u64 {
     std::hint::black_box(deep(n + 1)) + n
 }
 
-/// File 0, whole, in reads of 64 KiB.
-fn whole() -> Vec<u8> {
-    let size = host::size(0).unwrap_or(0);
-    let mut out = Vec::new();
-    while (out.len() as u64) < size {
-        match host::read(0, out.len() as u64, 64 * 1024) {
-            Some(b) if !b.is_empty() => out.extend_from_slice(&b),
-            _ => break,
-        }
-    }
-    out
-}
-
 fn preview(title: &str, content: Content) -> Result<Preview, String> {
-    Ok(Preview {
-        title: title.into(),
-        text: format!("{title} text"),
+    Ok(coxswain_plugin::preview(
+        title,
+        format!("{title} text"),
         content,
-    })
+    ))
 }
 
-impl exports::coxswain::plugin::reader::Guest for Sample {
+impl Reader for Sample {
     fn read_file(kind: String) -> Result<Preview, String> {
-        let bytes = whole();
+        let mut bytes = Vec::new();
+        File::input()
+            .read_to_end(&mut bytes)
+            .map_err(|e| e.to_string())?;
         let text = String::from_utf8(bytes).map_err(|_| "not UTF-8".to_string())?;
         let mut lines = text.lines();
         let first = lines.next().unwrap_or("");
@@ -62,65 +56,58 @@ impl exports::coxswain::plugin::reader::Guest for Sample {
         match what {
             "table" => {
                 let mut rows = lines.map(|l| l.split('\t').map(String::from).collect::<Vec<_>>());
-                let columns = rows.next().unwrap_or_default();
-                let rows: Vec<_> = rows.collect();
-                let total = Some(rows.len() as u64);
-                preview(
-                    &kind,
-                    Content::Table(Table {
-                        columns,
-                        rows,
-                        total,
-                    }),
-                )
+                let mut table = TableBuilder::new(rows.next().unwrap_or_default());
+                for r in rows {
+                    table.push(r);
+                }
+                preview(&kind, table.finish())
             }
-            "text" => preview("text", Content::Text(lines.collect::<Vec<_>>().join("\n"))),
-            "tree" => preview(
-                "tree",
-                Content::Tree(vec![
-                    TreeNode {
-                        depth: 0,
-                        label: "root".into(),
-                        detail: String::new(),
-                    },
-                    TreeNode {
-                        depth: 1,
-                        label: "leaf".into(),
-                        detail: "1 KiB".into(),
-                    },
-                ]),
+            "text" => preview(
+                "text",
+                coxswain_plugin::text(lines.collect::<Vec<_>>().join("\n")),
             ),
+            "tree" => {
+                let mut tree = TreeBuilder::new();
+                tree.push(0, "root", "");
+                tree.push(1, "leaf", "1 KiB");
+                preview("tree", tree.finish())
+            }
             "picture" => preview(
                 "picture",
-                Content::Picture(Picture {
-                    format: PictureFormat::Svg,
-                    data: b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>".to_vec(),
-                    alt: "nothing".into(),
-                }),
+                coxswain_plugin::picture(
+                    PictureFormat::Svg,
+                    b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>".to_vec(),
+                    "nothing",
+                )?,
             ),
-            "game" => preview(
-                "game",
-                Content::Game(Game {
-                    fields: vec![Field {
-                        name: "White".into(),
-                        value: "A".into(),
-                    }],
-                    pieces: vec!["wK".into()],
-                    moves: vec!["a1-b1".into()],
-                    positions: vec![
-                        Board {
-                            files: 2,
-                            ranks: 1,
-                            squares: vec![1, 0],
-                        },
-                        Board {
-                            files: 2,
-                            ranks: 1,
-                            squares: vec![0, 1],
-                        },
-                    ],
-                }),
-            ),
+            "game" => {
+                let board = |squares: Vec<u8>| Board {
+                    files: 2,
+                    ranks: 1,
+                    squares,
+                };
+                let mut game = GameBuilder::new(vec!["wK".into()], board(vec![1, 0]))?;
+                game.field("White", "A");
+                game.push("a1-b1", board(vec![0, 1]))?;
+                preview("game", game.finish())
+            }
+            "full-table" => {
+                let mut table = TableBuilder::new(vec!["c".into(); 300]);
+                // A cell past 64 KiB, then rows of 256 kept cells that pass 16 MiB before 1,000 rows.
+                table.push(vec!["x".repeat(70 * 1024)]);
+                for _ in 0..1500 {
+                    table.push(vec!["x".repeat(70); 300]);
+                }
+                preview("full", table.finish())
+            }
+            "full-tree" => {
+                let mut tree = TreeBuilder::new();
+                // Labels and details past 4 KiB, deeper than allowed, past 32 MiB in all.
+                for i in 0..10_000u32 {
+                    tree.push(i % 300, "x".repeat(5000), "y".repeat(5000));
+                }
+                preview("full", tree.finish())
+            }
             "error" => Err("cannot\nread \u{202E}this".into()),
             "loop" => {
                 let mut n = 0u64;
@@ -184,4 +171,4 @@ impl exports::coxswain::plugin::reader::Guest for Sample {
     }
 }
 
-export!(Sample);
+coxswain_plugin::export!(Sample);

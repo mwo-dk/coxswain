@@ -345,3 +345,21 @@ fn what_is_no_component_or_too_large_is_refused() {
     };
     assert_eq!(Plugin::load(&[0; 11], &small).err(), Some(Error::TooLarge));
 }
+
+/// The SDK's builders (plugins/sdk) keep within the limits the host checks: the sample pushes far
+/// more than fits through them, and the host takes what they kept.
+#[test]
+fn what_the_sdk_builds_passes_the_host() {
+    let Content::Table(t) = run("full-table").unwrap().content else {
+        panic!()
+    };
+    assert_eq!(t.columns.len(), content::MAX_COLUMNS);
+    assert_eq!(t.rows[0][0].len(), content::MAX_CELL);
+    assert!(t.rows.len() > 1 && t.rows.len() < content::MAX_ROWS);
+    assert_eq!(t.total, Some(1501));
+    let Content::Tree(n) = run("full-tree").unwrap().content else {
+        panic!()
+    };
+    assert!(n.len() > 1000 && n.len() < 10_000);
+    assert!(n.iter().all(|n| n.label.len() == content::MAX_LABEL));
+}
