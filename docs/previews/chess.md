@@ -663,7 +663,8 @@ kept on the disk ([Large databases](#large-databases)).
 
 The work is shared by the processor's cores in both apps on every system. The terminal app's
 static Linux build and both apps on OpenBSD take their memory from mimalloc, as the system's
-own allocator there lets only one thread at a time take memory and the other cores would wait.
+own allocator there holds threads back: musl's lets only one thread at a time take memory, and
+OpenBSD's makes them wait on its locks.
 
 #### Can I open a big PGN file inside a 7z without unpacking it?
 

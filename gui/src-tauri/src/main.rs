@@ -3,8 +3,9 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-// OpenBSD's malloc lets one thread allocate at a time, so the threaded readers (the games table,
-// the position index, search) gained nothing from more threads there (#1090).
+// OpenBSD's malloc makes threads wait on its locks, so the threaded readers (the games table, the
+// position index) gained little from more threads there (#1090). C libraries (GTK, SQLite) keep
+// the system's malloc: mimalloc does not override it.
 #[cfg(target_os = "openbsd")]
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
