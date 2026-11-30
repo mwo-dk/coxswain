@@ -1,0 +1,172 @@
+/// The contract between Coxswain and a plugin (#863): a reader of a file format Coxswain does
+/// not read itself. A plugin is handed a file and returns typed content, which Coxswain draws.
+///
+/// A plugin imports `host` (and `types`, which holds types only) and nothing else: no WASI, no
+/// clock, no files, no network. Coxswain refuses a component that imports anything more.
+///
+/// Every value a plugin returns is checked against the limits written here, and its sizes are
+/// counted while it is lifted out of the plugin's memory, before it is copied: a result past a
+/// limit fails the call without costing Coxswain its memory. On top of each field's own limit,
+/// one result holds at most 64 MiB of strings and bytes in all, and at most 1,000,000 strings.
+/// Strings are UTF-8; a component built with another string encoding is refused.
+///
+/// The texts a plugin returns (titles, labels, cells, messages) come from files and may hold
+/// anything; Coxswain replaces control and direction characters when it shows them.
+///
+/// The manifest's `contract` names this package's `major.minor`; before 1.0 the minor must match.
+package coxswain:plugin@0.1.0;
+
+interface types {
+  /// A file Coxswain opened for the plugin, read-only: 0 is the file handed in, 1 and up its
+  /// companion files in the order the manifest names them. The plugin never sees a path.
+  type file = u32;
+
+  /// A name and its value, as a header field of a game or a property of a file.
+  /// Name at most 256 bytes, value at most 64 KiB.
+  record field {
+    name: string,
+    value: string,
+  }
+
+  /// A table: its column names and the first page of rows. In 0.1 a preview shows this first
+  /// page only; later pages come with a call of their own in a later minor.
+  /// At most 256 columns and 1,000 rows; every row has one cell per column; a cell at most
+  /// 64 KiB; the whole table at most 16 MiB.
+  record table {
+    columns: list<string>,
+    rows: list<list<string>>,
+    /// How many rows the whole file has, when the plugin knows; at least as many as `rows`.
+    total: option<u64>,
+  }
+
+  /// A node of a tree, the tree given in pre-order: the roots have depth 0, and each node's depth
+  /// is at most one more than the node before it. At most 100,000 nodes and depth 256; label and
+  /// detail at most 4 KiB each.
+  record tree-node {
+    depth: u32,
+    label: string,
+    /// Shown beside the label (a size, a type); may be empty.
+    detail: string,
+  }
+
+  enum picture-format {
+    /// Must start with the PNG signature.
+    png,
+    /// UTF-8; Coxswain strips scripts, links and outside references before it is drawn.
+    svg,
+  }
+
+  /// A picture the plugin drew itself. At most 32 MiB; alt text at most 4 KiB. At most 16,384
+  /// pixels a side and 64 megapixels in all: a PNG's header is read before it is decoded, an
+  /// SVG's size attributes before it is drawn. An SVG is drawn only as an image (never inline in
+  /// a page); Coxswain caps its elements and nesting when it draws it.
+  record picture {
+    format: picture-format,
+    data: list<u8>,
+    alt: string,
+  }
+
+  /// One position of a board game: exactly `files` x `ranks` squares (each side 1 to 32), row by
+  /// row from the top left. A square is 0 when empty, or n for the game's piece n (1-based), so
+  /// Coxswain draws it and knows no game's rules; a number past the pieces fails the call.
+  record board {
+    files: u8,
+    ranks: u8,
+    squares: list<u8>,
+  }
+
+  /// A board game: its header fields, the names of its pieces (at most 255, each 1 to 16 bytes,
+  /// such as "wK" or "b-pawn"), its moves as written, and the position before the first move and
+  /// after every move, so `positions` has one more entry than `moves`. At most 10,000 moves; a
+  /// move at most 64 bytes; at most 256 fields.
+  record game {
+    fields: list<field>,
+    pieces: list<string>,
+    moves: list<string>,
+    positions: list<board>,
+  }
+
+  /// What a preview shows.
+  variant content {
+    /// At most 16 MiB.
+    text(string),
+    table(table),
+    tree(list<tree-node>),
+    picture(picture),
+    game(game),
+  }
+
+  /// The preview of a file: always a title and plain text, so Find and Ask work without
+  /// drawing anything, and one kind of content to draw.
+  record preview {
+    /// At most 256 bytes.
+    title: string,
+    /// For Find and Ask; at most 16 MiB. May be empty.
+    text: string,
+    content: content,
+  }
+
+  /// A chunk of the work: a byte range of file 0, or a range of items the plugin numbers itself.
+  /// `start` <= `end`.
+  record span {
+    start: u64,
+    end: u64,
+  }
+
+  /// One chunk's result: rows of the table the plugin's preview has (its columns, at most 1,000
+  /// rows) and text for Find and Ask (at most 1 MiB), as the table limits above. A draft in 0.1:
+  /// the host side (#1202) settles how parts become a preview before it is relied on.
+  record part {
+    rows: list<list<string>>,
+    text: string,
+  }
+}
+
+/// What Coxswain gives a plugin: its files, read-only, by number.
+interface host {
+  use types.{file};
+
+  /// The size of a file in bytes; none when the plugin was handed no such file.
+  size: func(file: file) -> option<u64>;
+
+  /// Up to `length` bytes of a file from `offset`: fewer at its end, none past it; none when the
+  /// plugin was handed no such file. `length` is at most 1 MiB; a larger one fails the call.
+  /// Reading costs fuel by the bytes read.
+  read: func(file: file, offset: u64, length: u32) -> option<list<u8>>;
+}
+
+/// What every plugin exports.
+interface reader {
+  use types.{preview};
+
+  /// Read file 0 into its preview. `kind` is the id of the manifest's `[[reads]]` entry it
+  /// matched. An error is a short message for the user, at most 1 KiB.
+  read-file: func(kind: string) -> result<preview, string>;
+}
+
+/// What a plugin that does heavy work on threads also exports (#863 decision 9). Coxswain runs
+/// one sealed instance per thread: `split` in one, `work` in each on its chunks, then `merge`
+/// on the parts, always. A draft in 0.1, like `part`.
+interface parallel {
+  use types.{span, part};
+
+  /// File 0 cut into at most `parts` chunks, in order and not overlapping; more chunks, an
+  /// overlap or a wrong order fails the call.
+  split: func(kind: string, parts: u32) -> result<list<span>, string>;
+  /// One chunk's result.
+  work: func(kind: string, chunk: span) -> result<part, string>;
+  /// The parts, in the chunks' order, made one.
+  merge: func(kind: string, parts: list<part>) -> result<part, string>;
+}
+
+/// A plugin.
+world plugin {
+  import host;
+  export reader;
+}
+
+/// A plugin that can also work on threads.
+world parallel-plugin {
+  include plugin;
+  export parallel;
+}

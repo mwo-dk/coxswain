@@ -112,3 +112,16 @@ fn a_preview_is_cut_to_its_limits() {
     let p = preview("t".repeat(MAX_TITLE + 1), "", text("x"));
     assert_eq!(p.title.len(), MAX_TITLE);
 }
+
+#[test]
+fn the_contract_and_limits_are_coxswain_cores() {
+    // The published crate holds copies; they must stay the host's own.
+    assert_eq!(
+        include_str!("../wit/plugin.wit"),
+        include_str!("../../../crates/coxswain-core/wit/plugin.wit")
+    );
+    assert_eq!(
+        include_str!("limits.rs"),
+        include_str!("../../../crates/coxswain-core/src/plugins/limits.rs")
+    );
+}

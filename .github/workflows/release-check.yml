@@ -101,14 +101,14 @@ jobs:
       - name: crates.io
         if: ${{ !cancelled() }}
         run: |
-          for p in coxswain-core coxswain; do
+          for p in coxswain-core coxswain-plugin coxswain; do
             for _ in $(seq 20); do
               curl -fsS -A "coxswain release check (github.com/mwo-dk/coxswain)" "https://crates.io/api/v1/crates/$p/$VER" >/dev/null && continue 2
               sleep 30
             done
             echo "::error title=crates.io::$p $VER is not on crates.io"; exit 1
           done
-          echo "coxswain-core and coxswain $VER are on crates.io"
+          echo "coxswain-core, coxswain-plugin and coxswain $VER are on crates.io"
       - name: Homebrew
         if: ${{ !cancelled() }}
         run: |

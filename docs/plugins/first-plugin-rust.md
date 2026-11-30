@@ -50,9 +50,11 @@ edition = "2024"
 crate-type = ["cdylib"]
 
 [dependencies]
-# The contract changes between minors before 1.0: pin a commit (`rev = "…"`), or, from the first
-# release that holds the SDK, that release's tag (`tag = "vX.Y.Z"`).
+# Until the first release that publishes the SDK: from the repository (pin a commit, `rev = "…"`).
 coxswain-plugin = { git = "https://github.com/mwo-dk/coxswain", branch = "master" }
+# From then on, from crates.io, the version of Coxswain you test with (`~` keeps its minor:
+# the contract can change between minors before 1.0):
+# coxswain-plugin = "~X.Y.Z"
 
 [profile.release]
 opt-level = "s"
@@ -61,7 +63,9 @@ panic = "abort"
 strip = true
 ```
 
-The crate is not on crates.io yet: it comes from the repository until the contract is 1.0.
+The SDK is published on [crates.io](https://crates.io/crates/coxswain-plugin) with each release
+of Coxswain, in step with its version; the next release is the first. Until it is there, take it
+from the repository as above.
 
 ## 2. Write the reader
 
