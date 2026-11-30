@@ -27,8 +27,9 @@ These rules hold for every contributor and every Claude session in this reposito
   superseded; a package not yet listed has its New-Package pull request moved to the new version
   in place, keeping its place in the queue), because its moderators review each pull request by hand. When the run ends,
   `release-check.yml` installs the release and checks every channel, WinGet within that week (no
-  release left more than 8 days without a pull request). A new build target goes into the matrix
-  and into `packaging/release-assets.sh` together.
+  release left more than 8 days without a pull request). A new build target gets a build job of its
+  own in `release.yml` (one job per build, so its `sums` output is its alone), a place in
+  `verify`'s and `discard`'s `needs`, and its files in `packaging/release-assets.sh`, together.
 - **A failed release run: fix, then start Release by hand.** When the bump's release run fails on
   a fault of ours, fix it in a PR, then run `gh workflow run release.yml` on `master` (a rerun
   would build the old commit, and the fix's own push only tests). Until that version is
