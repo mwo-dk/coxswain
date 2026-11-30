@@ -158,12 +158,14 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
             None,
         ));
     }
-    // The vectors are made again to cover whole documents: once the time one takes is known.
+    // The vectors are made again to cover whole documents, or to leave no other model's in the
+    // store (`one_model`): once the time one takes is known. The id is new with that repair, so
+    // a notice dismissed at the renewal before shows once more.
     if status.meaning && status.meaning_renewing > 0 && status.meaning_ms_per_passage > 0 {
         let text =
             t!("notice.meaning_renew", "n" => status.meaning_renewing, "time" => time_left(status));
         all.push(Notice::new(
-            format!("renew-passages-{}", crate::meaning::SCHEME),
+            format!("renew-passages-{}-one-model", crate::meaning::SCHEME),
             text,
             Some("search_meaning"),
         ));
