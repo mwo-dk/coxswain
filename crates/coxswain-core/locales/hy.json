@@ -2546,7 +2546,7 @@
  "local_models.fits_gpu": "տեղավորվում է վիդեոքարտում ({gpu}, {gb} GB)",
  "local_models.fits_ram": "տեղավորվում է հիշողության մեջ ({ram} GB)",
  "local_models.fits_ram_not_gpu": "տեղավորվում է հիշողության մեջ ({ram} GB), ոչ վիդեոքարտում ({gpu}, {gb} GB)",
- "local_models.fits_shared": "տեղավորվում է {gpu}-ում, որը կարող է օգտագործել {ram} ԳԲ հիշողությունից {gb} ԳԲ",
+ "local_models.fits_shared": "տեղավորվում է {gpu}-ում, որը կարող է օգտագործել {ram} GB հիշողությունից {gb} GB",
  "local_models.fits_ram_not_shared": "տեղավորվում է հիշողության մեջ ({ram} GB), ոչ այն {gb} GB-ում, որ {gpu}-ն կարող է օգտագործել",
  "local_models.fits_unknown": "այս համակարգչի հիշողությունը հայտնի չէ",
  "local_models.here": "Այս համակարգչում",

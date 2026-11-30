@@ -1461,6 +1461,8 @@ struct SetupLook {
     best: Option<usize>,
     /// Where the built-in model runs: "on the GPU (Metal)", "on the CPU".
     builtin_runs: String,
+    /// Whether the guide runs models on `machine`'s GPU (`Machine::gpu_for_models`).
+    gpu_for_models: bool,
 }
 
 #[tauri::command]
@@ -1471,10 +1473,11 @@ async fn setup_probe(ctx: tauri::State<'_, Ctx>) -> Res<SetupLook> {
         let found = setup::probe();
         let machine = setup::machine(&found);
         let advice = setup::advise(&machine, &found);
+        let gpu_for_models = machine.gpu_for_models();
         let best = setup::best(&found, &advice).and_then(|b| found.iter().position(|f| f.url == b.url));
         let runs = index.status().meaning_runs.filter(|_| cfg.meaning && cfg.meaning_engine == "builtin");
         let found = found.into_iter().map(FoundView::from).collect();
-        Ok(SetupLook { found, machine, advice, best, builtin_runs: setup::builtin_runs(&cfg, runs.as_ref()) })
+        Ok(SetupLook { found, machine, advice, best, builtin_runs: setup::builtin_runs(&cfg, runs.as_ref()), gpu_for_models })
     })
     .await
 }

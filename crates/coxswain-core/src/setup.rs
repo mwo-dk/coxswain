@@ -684,9 +684,12 @@ fn gpu_in_dxgi(adapters: &[Adapter]) -> Option<((Vendor, String, Option<u64>), b
             };
             let carve_out = vendor == Vendor::Amd
                 && BIG_CARVE_OUT.contains(&format!("{:#06x}", a.device).as_str());
+            // shortcut: an old card with 2 GB of its own counts as shared too; tell it apart
+            // (D3D12's UMA flag) if one is ever reported.
             let shared = carve_out || a.own <= 2 << 30;
             let bytes = if shared { a.own.max(a.shared) } else { a.own };
-            let gb = (bytes > 0).then(|| bytes.div_ceil(1 << 30));
+            // Whole GB, rounded down: what Windows lets it borrow is not quite half the memory.
+            let gb = (bytes >= 1 << 30).then(|| bytes >> 30);
             Some(((vendor, a.name.clone(), gb), shared))
         })
         .collect();
@@ -1051,7 +1054,7 @@ impl Look {
         self.machine
             .gpu
             .as_ref()
-            .filter(|_| self.machine.gpu_for_models())
+            .filter(|_| self.machine.gpu_for_models() || !self.machine.npu)
             .map_or_else(|| "NPU".into(), |(_, name, _)| name.clone())
     }
 }
@@ -1745,7 +1748,7 @@ pub fn ask_choices(cfg: &crate::config::SearchConfig, look: Option<&Look>) -> Ve
     let mut label =
         t!("settings.ask_group_server", "server" => kind.name(), "host" => host.as_str());
     let card = at.is_some_and(|(l, i)| {
-        l.gpu[i] == Some(true) || (l.gpu[i].is_none() && (l.machine.gpu.is_some() || l.machine.npu))
+        (l.machine.gpu_for_models() || l.machine.npu) && l.gpu[i] != Some(false)
     });
     if let Some((l, _)) = at.filter(|_| crate::settings::is_local(&url)) {
         label = format!(
@@ -2179,6 +2182,7 @@ mod tests {
     /// The graphics in an Intel processor (at 00:02.0, i915 or xe) borrow two thirds of the
     /// memory; an Intel card of its own beside them is the one counted.
     #[test]
+    #[cfg(unix)] // Windows takes no `:` in a folder's name.
     fn intel_graphics_are_read_from_sysfs() {
         let root = std::env::temp_dir().join(format!("coxswain-test-intel-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -2220,14 +2224,14 @@ mod tests {
             own,
             shared,
         };
-        let uhd = a(0x8086, 0x4680, "Intel(R) UHD Graphics 770", GIB / 8, 16 * GIB);
+        let uhd = a(0x8086, 0x4680, "Intel(R) UHD Graphics 770", GIB / 8, 16 * GIB - 1);
         let radeon780 = a(0x1002, 0x15bf, "AMD Radeon 780M Graphics", 2 * GIB, 15 * GIB);
         let halo = a(0x1002, 0x1586, "AMD Radeon 8060S Graphics", 64 * GIB, 31 * GIB);
         let rx = a(0x1002, 0x744c, "AMD Radeon RX 7900 XTX", 24 * GIB, 31 * GIB);
         let rtx = a(0x10de, 0x2786, "NVIDIA GeForce RTX 4070", 12 * GIB, 16 * GIB);
         assert_eq!(
             gpu_in_dxgi(std::slice::from_ref(&uhd)),
-            Some(((Vendor::Intel, uhd.name.clone(), Some(16)), true))
+            Some(((Vendor::Intel, uhd.name.clone(), Some(15)), true))
         );
         assert_eq!(
             gpu_in_dxgi(std::slice::from_ref(&radeon780)),

@@ -51,7 +51,7 @@ The guide detects the hardware and recommends one of these. It says why in one l
 | NVIDIA, 6 GB or less | Ollama with CUDA | `bge-m3` | `qwen3:4b` | A small model still fits next to the vectors |
  or a **Radeon** card | Lemonade | its embedding model (`nomic-embed-text-v1-GGUF`) | `Qwen3-8B-GGUF`, or a Hybrid/NPU model | Lemonade runs models on AMD's NPU and Radeon graphics, which Ollama mostly does not |
 | AMD with less than 32 GB and no NPU | Lemonade | as above | `Qwen3-4B-GGUF` | The Radeon in a Ryzen shares the system's memory |
-| **Intel Arc** card (Linux, Windows) | Ollama with Vulkan | `bge-m3` | `qwen3:4b` | Ollama's Vulkan backend runs on Intel cards |
+| **Intel Arc** card (Linux, Windows) | Ollama with Vulkan | `bge-m3` | `qwen3:4b`; on Windows, where its memory is read, `qwen3:8b` with 8 GB and `qwen3:14b` with 16 GB | Ollama's Vulkan backend runs on Intel cards |
 | **Intel graphics** in the processor (UHD, Iris Xe, Arc in a Core Ultra) | none | the built-in model (465 MB to download) | as for the processor alone | They share the processor's memory and its memory speed: Ollama's Vulkan there is rarely quicker than the built-in models on the processor, so no server is advised |
 | **Apple silicon**, no server running | none | the built-in model, on the GPU through Metal (465 MB to download) | the [built-in chat model](ask-builtin.md) on the GPU: Qwen3 14B with 32 GB or more (8.4 GB), Qwen3 4B Instruct with 16 GB or more (2.3 GB), else Qwen3 1.7B (1.0 GB) | Nothing to install, nothing leaves the machine; the GPU makes it quick |
 | **Apple silicon**, 16 GB, with a server | Ollama or LM Studio | `bge-m3` | `qwen3:8b` | Both use the GPU through Metal |
@@ -380,8 +380,9 @@ They have no memory of their own: they read the same memory as the processor, at
 and that speed is what limits these models. Ollama through Vulkan there is rarely quicker than the
 built-in models on the processor, and setting it up takes work, so the guide does not suggest it
 on a guess. The machine line still shows them with what they may borrow, such as *Intel Graphics
-(21 GB)*. If you run Ollama there yourself, pick it in step 2 as any other server; the guide's
-check after the test question does not ask you to move it to a graphics card.
+(21 GB)*. If you run Ollama there yourself, pick it in step 2 as any other server; the speed step
+then says *No graphics card or NPU found: models run on the processor. Small models answer,
+slowly.*
 
 #### Does changing the model start over?
 
