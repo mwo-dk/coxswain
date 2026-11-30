@@ -547,10 +547,10 @@ impl wasi::sockets::ip_name_lookup::Host for Wasi {
     fn resolve_addresses(
         &mut self,
         _: Resource<Network>,
-        _: String,
+        name: String,
     ) -> WResult<Result<Resource<wasi::sockets::ip_name_lookup::ResolveAddressStream>, NetError>>
     {
-        self.cost(0)?;
+        self.cost(name.len() as u64)?;
         Ok(Err(NetError::AccessDenied))
     }
 }
