@@ -370,12 +370,21 @@ pub struct Machine {
     /// or with `shared` what it may take from the system's memory.
     pub gpu: Option<(Vendor, String, Option<u64>)>,
     /// The GPU has (next to) no memory of its own and borrows the system's: the Radeon in a
-    /// Ryzen, NVIDIA's Jetson and GB10.
+    /// Ryzen, NVIDIA's Jetson and GB10, Apple silicon, the graphics in an Intel processor.
     pub shared: bool,
     /// An AMD Ryzen AI NPU.
     pub npu: bool,
     /// Memory in GB.
     pub ram: u64,
+}
+
+impl Machine {
+    /// Whether the advice runs models on the GPU: every one but the graphics in an Intel
+    /// processor, which share the processor's memory and its speed, so Ollama's Vulkan there is
+    /// rarely quicker than the built-in models on the processor and is never preselected.
+    pub fn gpu_for_models(&self) -> bool {
+        self.gpu.is_some() && !(self.shared && matches!(self.gpu, Some((Vendor::Intel, ..))))
+    }
 }
 
 /// The machine as it is; `found` lets Lemonade, which knows AMD's hardware best, say more.
@@ -395,23 +404,30 @@ pub fn machine(found: &[Found]) -> Machine {
         (m.gpu, m.shared) = (Some(gpu), shared);
     }
     if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-        m.gpu = Some((Vendor::Apple, "Apple silicon".into(), None));
+        let brand = crate::tools::command("sysctl")
+            .args(["-n", "machdep.cpu.brand_string"])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+            .unwrap_or_default();
+        m.gpu = Some((Vendor::Apple, apple_gpu(&brand), (m.ram > 0).then(|| shared_gb(m.ram))));
+        m.shared = true;
     }
     #[cfg(target_os = "linux")]
     if m.gpu.is_none() {
         let devices = drm_devices();
-        if let Some((gpu, shared)) = amd_on_linux(&devices) {
+        if let Some((gpu, shared)) =
+            amd_on_linux(&devices).or_else(|| intel_on_linux(&devices, m.ram))
+        {
             (m.gpu, m.shared) = (Some(gpu), shared);
-        } else {
-            m.gpu = intel_card_on_linux(&devices);
         }
         m.npu = std::path::Path::new("/dev/accel/accel0").exists();
     }
     #[cfg(target_os = "freebsd")]
     if m.gpu.is_none()
         && let Ok(out) = crate::tools::command("pciconf").arg("-l").output()
+        && let Some((gpu, shared)) = card_in_pciconf(&String::from_utf8_lossy(&out.stdout), m.ram)
     {
-        m.gpu = card_in_pciconf(&String::from_utf8_lossy(&out.stdout));
+        (m.gpu, m.shared) = (Some(gpu), shared);
     }
     // Lemonade's own report of AMD's GPU and NPU, on any system.
     if let Some(l) = found.iter().find(|f| f.kind == Kind::Lemonade)
@@ -431,11 +447,39 @@ pub fn machine(found: &[Found]) -> Machine {
             (m.gpu, m.shared) = amd_in_lemonade(g);
         }
     }
+    // DXGI's list of adapters on Windows, for AMD and Intel without Lemonade.
+    #[cfg(windows)]
+    if m.gpu.is_none()
+        && let Some((gpu, shared)) = gpu_in_dxgi(&dxgi_adapters())
+    {
+        (m.gpu, m.shared) = (Some(gpu), shared);
+    }
     m
+}
+
+/// The name shown for a Mac's GPU, from the processor's (`machdep.cpu.brand_string`, such as
+/// `Apple M3 Pro`).
+fn apple_gpu(brand: &str) -> String {
+    match brand.trim() {
+        b if b.starts_with("Apple ") => format!("{b} GPU"),
+        _ => "Apple silicon".into(),
+    }
 }
 
 /// The name shown for an Intel graphics card of its own.
 const INTEL_CARD: &str = "Intel Arc";
+
+/// The name shown for the graphics in an Intel processor where the system gives none.
+const INTEL_IGPU: &str = "Intel Graphics";
+
+/// The graphics in an Intel processor: they borrow the system's memory, `shared_gb` of it (Mesa's
+/// Vulkan driver offers three quarters, so two thirds stays on the safe side).
+fn intel_igpu(name: &str, ram: u64) -> ((Vendor, String, Option<u64>), bool) {
+    (
+        (Vendor::Intel, name.into(), (ram > 0).then(|| shared_gb(ram))),
+        true,
+    )
+}
 
 /// What a GPU that borrows the system's memory may use of `ram` GB, where the system does not
 /// say: two thirds, as for a Mac's.
@@ -543,35 +587,111 @@ fn amd_device_on_linux(dev: &std::path::Path) -> ((Vendor, String, Option<u64>),
     ((Vendor::Amd, name, gb), shared)
 }
 
-/// An Intel graphics card of its own (not the graphics in the processor, which sits at
-/// 00:02.0), from the kernel's view of it.
-#[cfg(target_os = "linux")]
-fn intel_card_on_linux(
+/// An Intel graphics card of its own, else the graphics in the processor (at 00:02.0, driven by
+/// i915 or xe, which share the system's memory: `intel_igpu`), from the kernel's view of them.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn intel_on_linux(
     devices: &[(std::path::PathBuf, String)],
-) -> Option<(Vendor, String, Option<u64>)> {
-    devices
+    ram: u64,
+) -> Option<((Vendor, String, Option<u64>), bool)> {
+    let igpu: Vec<bool> = devices
         .iter()
-        .any(|(d, v)| {
-            v == "0x8086"
-                && std::fs::canonicalize(d)
-                    .is_ok_and(|p| !p.to_string_lossy().ends_with(":00:02.0"))
-        })
-        .then(|| (Vendor::Intel, INTEL_CARD.into(), None))
+        .filter(|(_, v)| v == "0x8086")
+        .filter_map(|(d, _)| std::fs::canonicalize(d).ok())
+        .map(|p| p.to_string_lossy().ends_with(":00:02.0"))
+        .collect();
+    if igpu.contains(&false) {
+        return Some(((Vendor::Intel, INTEL_CARD.into(), None), false));
+    }
+    igpu.contains(&true).then(|| intel_igpu(INTEL_IGPU, ram))
 }
 
-/// An AMD graphics card, else an Intel card of its own (not at pci0:0:2:0, where the graphics
-/// in the processor sit), in what FreeBSD's `pciconf -l` lists.
+/// An AMD graphics card, else an Intel card of its own, else the graphics in an Intel processor
+/// (at pci0:0:2:0: `intel_igpu`), in what FreeBSD's `pciconf -l` lists, and whether it shares
+/// the system's memory.
 #[cfg_attr(not(target_os = "freebsd"), allow(dead_code))]
-fn card_in_pciconf(list: &str) -> Option<(Vendor, String, Option<u64>)> {
+fn card_in_pciconf(list: &str, ram: u64) -> Option<((Vendor, String, Option<u64>), bool)> {
     let display = |l: &&str| l.contains("class=0x03");
     let lines: Vec<&str> = list.lines().filter(display).collect();
     if lines.iter().any(|l| l.contains("vendor=0x1002")) {
-        return Some((Vendor::Amd, "AMD Radeon".into(), None));
+        return Some(((Vendor::Amd, "AMD Radeon".into(), None), false));
     }
-    lines
+    let intel: Vec<&&str> = lines.iter().filter(|l| l.contains("vendor=0x8086")).collect();
+    if intel.iter().any(|l| !l.contains("@pci0:0:2:0:")) {
+        return Some(((Vendor::Intel, INTEL_CARD.into(), None), false));
+    }
+    (!intel.is_empty()).then(|| intel_igpu(INTEL_IGPU, ram))
+}
+
+/// One graphics adapter as Windows' DXGI describes it: PCI vendor and device id, name, its own
+/// memory and the system's memory it may share, in bytes.
+#[cfg_attr(not(windows), allow(dead_code))]
+struct Adapter {
+    vendor: u32,
+    device: u32,
+    name: String,
+    own: u64,
+    shared: u64,
+}
+
+/// The adapters DXGI lists, without software ones (Microsoft's Basic Render Driver).
+#[cfg(windows)]
+fn dxgi_adapters() -> Vec<Adapter> {
+    use windows::Win32::Graphics::Dxgi::{
+        CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1,
+    };
+    // SAFETY: plain COM calls; every result is checked and the interfaces release themselves.
+    let Ok(factory) = (unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }) else {
+        return vec![];
+    };
+    let mut out = vec![];
+    for i in 0.. {
+        let Ok(adapter) = (unsafe { factory.EnumAdapters1(i) }) else {
+            break;
+        };
+        let Ok(d) = (unsafe { adapter.GetDesc1() }) else {
+            continue;
+        };
+        if d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 {
+            continue;
+        }
+        let len = d.Description.iter().position(|&c| c == 0).unwrap_or(128);
+        out.push(Adapter {
+            vendor: d.VendorId,
+            device: d.DeviceId,
+            name: String::from_utf16_lossy(&d.Description[..len]).trim().to_string(),
+            own: d.DedicatedVideoMemory as u64,
+            shared: d.SharedSystemMemory as u64,
+        });
+    }
+    out
+}
+
+/// An AMD or Intel graphics card, else the GPU in the processor, of what DXGI lists (NVIDIA's is
+/// `nvidia-smi`'s), and whether it shares the system's memory: the Radeons of `BIG_CARVE_OUT`,
+/// and any with 2 GB of its own or less (the carve-out a processor's graphics get by default).
+/// A shared one counts what Windows lets it borrow (`SharedSystemMemory`, half the memory) or
+/// its carve-out, whichever is larger.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn gpu_in_dxgi(adapters: &[Adapter]) -> Option<((Vendor, String, Option<u64>), bool)> {
+    let gpus: Vec<_> = adapters
         .iter()
-        .any(|l| l.contains("vendor=0x8086") && !l.contains("@pci0:0:2:0:"))
-        .then(|| (Vendor::Intel, INTEL_CARD.into(), None))
+        .filter_map(|a| {
+            let vendor = match a.vendor {
+                0x1002 => Vendor::Amd,
+                0x8086 => Vendor::Intel,
+                _ => return None,
+            };
+            let carve_out = vendor == Vendor::Amd
+                && BIG_CARVE_OUT.contains(&format!("{:#06x}", a.device).as_str());
+            let shared = carve_out || a.own <= 2 << 30;
+            let bytes = if shared { a.own.max(a.shared) } else { a.own };
+            let gb = (bytes > 0).then(|| bytes.div_ceil(1 << 30));
+            Some(((vendor, a.name.clone(), gb), shared))
+        })
+        .collect();
+    let card = gpus.iter().position(|(_, shared)| !shared);
+    gpus.into_iter().nth(card.unwrap_or(0))
 }
 
 pub fn ram_gb() -> u64 {
@@ -668,6 +788,7 @@ pub fn faster_with_ollama(m: &Machine, found: &[Found], os: &str) -> Option<Fast
     let (vendor, name, vram) = m.gpu.as_ref()?;
     // A Ryzen's Radeon is Lemonade's (`advise_server`), as it was while it read 1 GB.
     if !found.is_empty()
+        || !m.gpu_for_models()
         || *vendor == Vendor::Apple
         || (*vendor == Vendor::Amd && m.shared)
         || vram.is_some_and(|v| v < ENOUGH_VRAM_GB)
@@ -737,6 +858,14 @@ fn advise_server(m: &Machine, found: &[Found]) -> Advice {
         Some((Vendor::Nvidia | Vendor::Amd, name, vram)) if cfg!(target_os = "freebsd") => {
             vulkan(name, *vram)
         }
+        // The graphics in an Intel processor: the processor's own speed, so no server is advised.
+        Some((Vendor::Intel, name, _)) if m.shared => Advice {
+            server: None,
+            embed: String::new(),
+            chat: "qwen3:4b".into(),
+            why: crate::t!("setup.why_igpu", "gpu" => name, "ram" => ram),
+            ..Default::default()
+        },
         Some((Vendor::Intel, name, vram)) => vulkan(name, *vram),
         Some((Vendor::Nvidia, name, vram)) => {
             let gb = vram.map(|v| v.to_string()).unwrap_or_else(|| "?".into());
@@ -820,9 +949,9 @@ pub fn best<'a>(found: &'a [Found], advice: &Advice) -> Option<&'a Found> {
 /// the chat model, loaded by the test question.
 pub fn speed_problem(f: &Found, m: &Machine, model: &str) -> Option<String> {
     let gpu = match &m.gpu {
-        Some((_, name, _)) => name.clone(),
-        None if m.npu => "NPU".into(),
-        None => return None,
+        Some((_, name, _)) if m.gpu_for_models() => name.clone(),
+        _ if m.npu => "NPU".into(),
+        _ => return None,
     };
     let quick = agent(Duration::from_secs(3));
     match f.kind {
@@ -904,12 +1033,13 @@ impl Look {
     /// The servers whose models run on a graphics card, or can (a graphics card and nothing
     /// loaded to tell by), with whether that is known; the known ones first.
     pub fn gpu_servers(&self) -> Vec<(&Found, bool)> {
-        let card = self.machine.gpu.is_some() || self.machine.npu;
+        // A server on the graphics in an Intel processor is not counted: no quicker, as a rule.
+        let card = self.machine.gpu_for_models() || self.machine.npu;
         let mut v: Vec<(&Found, bool)> = self
             .found
             .iter()
             .zip(&self.gpu)
-            .filter(|(_, g)| **g == Some(true) || (g.is_none() && card))
+            .filter(|(_, g)| card && **g != Some(false))
             .map(|(f, g)| (f, *g == Some(true)))
             .collect();
         v.sort_by_key(|(_, sure)| !sure);
@@ -921,6 +1051,7 @@ impl Look {
         self.machine
             .gpu
             .as_ref()
+            .filter(|_| self.machine.gpu_for_models())
             .map_or_else(|| "NPU".into(), |(_, name, _)| name.clone())
     }
 }
@@ -1470,7 +1601,9 @@ fn code_advice_at(cfg: &crate::config::SearchConfig, look: &Look, metal: bool) -
                 .map_or("Mac".into(), |g| g.1.clone()),
             true,
         )),
-        Some((_, name, Some(gb))) => Some((*gb as f64, name.clone(), look.machine.shared)),
+        Some((_, name, Some(gb))) if look.machine.gpu_for_models() => {
+            Some((*gb as f64, name.clone(), look.machine.shared))
+        }
         _ => None,
     };
     let Some((room, card, shared)) = room else {
@@ -2027,15 +2160,129 @@ mod tests {
         let radeon = "vgapci1@pci0:1:0:0:\tclass=0x030000 rev=0xc1 hdr=0x00 vendor=0x1002 device=0x73bf subvendor=0x1002 subdevice=0x0e3a\n";
         let nic =
             "em0@pci0:0:31:6:\tclass=0x020000 rev=0x21 hdr=0x00 vendor=0x8086 device=0x15d7\n";
-        assert_eq!(card_in_pciconf(&format!("{igpu}{nic}")), None);
+        // The graphics in the processor alone: shared, two thirds of 48 GB.
         assert_eq!(
-            card_in_pciconf(&format!("{igpu}{arc}")).map(|c| c.0),
-            Some(Vendor::Intel)
+            card_in_pciconf(&format!("{igpu}{nic}"), 48),
+            Some(((Vendor::Intel, INTEL_IGPU.into(), Some(32)), true))
+        );
+        assert_eq!(card_in_pciconf(nic, 48), None);
+        assert_eq!(
+            card_in_pciconf(&format!("{igpu}{arc}"), 48),
+            Some(((Vendor::Intel, INTEL_CARD.into(), None), false))
         );
         assert_eq!(
-            card_in_pciconf(&format!("{igpu}{radeon}")).map(|c| c.0),
-            Some(Vendor::Amd)
+            card_in_pciconf(&format!("{igpu}{radeon}"), 48).map(|c| (c.0.0, c.1)),
+            Some((Vendor::Amd, false))
         );
+    }
+
+    /// The graphics in an Intel processor (at 00:02.0, i915 or xe) borrow two thirds of the
+    /// memory; an Intel card of its own beside them is the one counted.
+    #[test]
+    fn intel_graphics_are_read_from_sysfs() {
+        let root = std::env::temp_dir().join(format!("coxswain-test-intel-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dev = |path: &str| {
+            let d = root.join(path);
+            std::fs::create_dir_all(&d).unwrap();
+            (d, "0x8086".to_string())
+        };
+        let igpu = dev("pci0000:00/0000:00:02.0");
+        let arc = dev("pci0000:00/0000:00:01.0/0000:03:00.0");
+        let gone = (root.join("pci0000:00/0000:00:1f.6"), "0x8086".to_string());
+        assert_eq!(
+            intel_on_linux(std::slice::from_ref(&igpu), 32),
+            Some(((Vendor::Intel, INTEL_IGPU.into(), Some(21)), true))
+        );
+        // Memory not known: none counted.
+        assert_eq!(
+            intel_on_linux(std::slice::from_ref(&igpu), 0),
+            Some(((Vendor::Intel, INTEL_IGPU.into(), None), true))
+        );
+        assert_eq!(
+            intel_on_linux(&[igpu, arc.clone()], 32),
+            Some(((Vendor::Intel, INTEL_CARD.into(), None), false))
+        );
+        // A device whose folder cannot be read counts as nothing.
+        assert_eq!(intel_on_linux(&[gone], 32), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Windows' DXGI: a card counts its own memory, the GPU in a processor what Windows lets
+    /// it borrow; NVIDIA (nvidia-smi's) and others are not taken from it.
+    #[test]
+    fn windows_gpus_are_read_from_dxgi() {
+        const GIB: u64 = 1 << 30;
+        let a = |vendor, device, name: &str, own, shared| Adapter {
+            vendor,
+            device,
+            name: name.into(),
+            own,
+            shared,
+        };
+        let uhd = a(0x8086, 0x4680, "Intel(R) UHD Graphics 770", GIB / 8, 16 * GIB);
+        let radeon780 = a(0x1002, 0x15bf, "AMD Radeon 780M Graphics", 2 * GIB, 15 * GIB);
+        let halo = a(0x1002, 0x1586, "AMD Radeon 8060S Graphics", 64 * GIB, 31 * GIB);
+        let rx = a(0x1002, 0x744c, "AMD Radeon RX 7900 XTX", 24 * GIB, 31 * GIB);
+        let rtx = a(0x10de, 0x2786, "NVIDIA GeForce RTX 4070", 12 * GIB, 16 * GIB);
+        assert_eq!(
+            gpu_in_dxgi(std::slice::from_ref(&uhd)),
+            Some(((Vendor::Intel, uhd.name.clone(), Some(16)), true))
+        );
+        assert_eq!(
+            gpu_in_dxgi(std::slice::from_ref(&radeon780)),
+            Some(((Vendor::Amd, radeon780.name.clone(), Some(15)), true))
+        );
+        // A Ryzen AI Max with a large carve-out: still shared, counts the carve-out.
+        assert_eq!(
+            gpu_in_dxgi(std::slice::from_ref(&halo)),
+            Some(((Vendor::Amd, halo.name.clone(), Some(64)), true))
+        );
+        // A card beside the processor's graphics is the one counted, with its own memory.
+        assert_eq!(
+            gpu_in_dxgi(&[uhd, rx]),
+            Some(((Vendor::Amd, "AMD Radeon RX 7900 XTX".into(), Some(24)), false))
+        );
+        assert_eq!(gpu_in_dxgi(&[rtx]), None);
+    }
+
+    #[test]
+    fn a_mac_gpu_is_named_after_its_chip() {
+        assert_eq!(apple_gpu("Apple M3 Pro\n"), "Apple M3 Pro GPU");
+        assert_eq!(apple_gpu(""), "Apple silicon");
+    }
+
+    /// The graphics in an Intel processor are counted, but never advised for models: no
+    /// server, no hint to install Ollama, no server taken as on the GPU, no model for code.
+    #[test]
+    fn intel_graphics_are_never_advised_for_models() {
+        let m = Machine {
+            gpu: Some((Vendor::Intel, "Intel(R) UHD Graphics 770".into(), Some(21))),
+            npu: false,
+            shared: true,
+            ram: 32,
+        };
+        assert!(!m.gpu_for_models());
+        let a = advise(&m, &[]);
+        assert_eq!((a.server, a.embed.as_str()), (None, ""));
+        assert!(a.why.contains("UHD Graphics 770"), "{}", a.why);
+        assert_eq!(faster_with_ollama(&m, &[], "linux"), None);
+        let look = Look {
+            found: vec![ollama()],
+            machine: m.clone(),
+            gpu: vec![Some(true)],
+        };
+        assert!(look.gpu_servers().is_empty());
+        let cfg = crate::config::SearchConfig::default();
+        assert_eq!(code_advice_at(&cfg, &look, false).recommended, None);
+        // An Intel card of its own still gets Ollama with Vulkan.
+        let arc = Machine {
+            gpu: Some((Vendor::Intel, INTEL_CARD.into(), Some(16))),
+            shared: false,
+            ..m
+        };
+        assert!(arc.gpu_for_models());
+        assert_eq!(advise(&arc, &[]).server, Some(Kind::Ollama));
     }
 
     /// A dedicated Radeon counts its VRAM; the Radeon in a Ryzen, with a small carve-out and
