@@ -105,9 +105,11 @@ for [the setup guide's model choice](../search/setup.md#what-to-use-on-your-mach
 
 | It says | When |
 |---|---|
-| *fits on the graphics card (NVIDIA GeForce RTX 4070, 12 GB)* | It fits in the card's own memory, or for a GPU that shares the processor's memory (the Radeon in a Ryzen) in what it may borrow |
+| *fits on the graphics card (NVIDIA GeForce RTX 4070, 12 GB)* | It fits in the card's own memory |
+| *fits on Apple M3 Pro GPU, which may use 24 GB of the 36 GB of memory* | A GPU that shares the processor's memory (Apple silicon, the Radeon in a Ryzen, NVIDIA's Jetson and GB10): it fits in what that GPU may borrow |
 | *fits in memory (32 GB), not on the graphics card (…, 8 GB)* | Too big for the card, it runs on the processor, slower |
-| *fits in memory (32 GB)* | No card with memory of its own (Apple silicon shares its memory) |
+| *fits in memory (36 GB), not in the 24 GB Apple M3 Pro GPU may use* | Too big for what a GPU that shares the memory may borrow: it runs on the processor, slower |
+| *fits in memory (32 GB)* | No GPU found, or only the graphics in an Intel processor, which run models no quicker than the processor |
 | *more than this machine's memory (16 GB)* | It will not load, or only very slowly |
 | *the memory of this machine is not known* | The machine's memory could not be read |
 

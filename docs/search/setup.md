@@ -51,7 +51,8 @@ The guide detects the hardware and recommends one of these. It says why in one l
 | NVIDIA, 6 GB or less | Ollama with CUDA | `bge-m3` | `qwen3:4b` | A small model still fits next to the vectors |
  or a **Radeon** card | Lemonade | its embedding model (`nomic-embed-text-v1-GGUF`) | `Qwen3-8B-GGUF`, or a Hybrid/NPU model | Lemonade runs models on AMD's NPU and Radeon graphics, which Ollama mostly does not |
 | AMD with less than 32 GB and no NPU | Lemonade | as above | `Qwen3-4B-GGUF` | The Radeon in a Ryzen shares the system's memory |
-| **Intel Arc** card (Linux) | Ollama with Vulkan | `bge-m3` | `qwen3:4b` | Ollama's Vulkan backend runs on Intel cards |
+| **Intel Arc** card (Linux, Windows) | Ollama with Vulkan | `bge-m3` | `qwen3:4b`; on Windows, where its memory is read, `qwen3:8b` with 8 GB and `qwen3:14b` with 16 GB | Ollama's Vulkan backend runs on Intel cards |
+| **Intel graphics** in the processor (UHD, Iris Xe, Arc in a Core Ultra) | none | the built-in model (465 MB to download) | as for the processor alone | They share the processor's memory and its memory speed: Ollama's Vulkan there is rarely quicker than the built-in models on the processor, so no server is advised |
 | **Apple silicon**, no server running | none | the built-in model, on the GPU through Metal (465 MB to download) | the [built-in chat model](ask-builtin.md) on the GPU: Qwen3 14B with 32 GB or more (8.4 GB), Qwen3 4B Instruct with 16 GB or more (2.3 GB), else Qwen3 1.7B (1.0 GB) | Nothing to install, nothing leaves the machine; the GPU makes it quick |
 | **Apple silicon**, 16 GB, with a server | Ollama or LM Studio | `bge-m3` | `qwen3:8b` | Both use the GPU through Metal |
 | Apple silicon, 32 GB or more, with a server | Ollama or LM Studio | `bge-m3` | `qwen3:14b` | Half the shared memory can go to the model |
@@ -80,7 +81,7 @@ What it names follows the system and the card:
 |---|---|---|
 | FreeBSD | Vulkan, for every card | `pkg install ollama` |
 | Linux | CUDA (NVIDIA), ROCm / Vulkan (AMD), Vulkan (Intel) | `curl -fsSL https://ollama.com/install.sh \| sh`, Ollama's own installer |
-| Windows | CUDA (NVIDIA; other cards are not detected on Windows) | The download page, `https://ollama.com/download/windows` |
+| Windows | CUDA (NVIDIA), ROCm / Vulkan (AMD), Vulkan (Intel); the GPU in a processor gets no line | The download page, `https://ollama.com/download/windows` |
 
 The other BSDs and illumos get no line: Ollama names no build for them. Nor does a Mac: the
 built-in models use its GPU through Metal already (and Ollama on an Intel Mac uses the
@@ -235,8 +236,18 @@ question:
 
 The graphics card is found with `nvidia-smi` (NVIDIA, on any system), `pciconf -l` (AMD and
 Intel on FreeBSD), the kernel's `/sys/class/drm` and `/dev/accel` (AMD and Intel on Linux),
-Lemonade's `/system-info` (AMD on any system) and the processor type (Apple silicon). The
-graphics in an Intel processor do not count: they have no memory of their own for the models.
+Lemonade's `/system-info` (AMD on any system), DXGI's list of adapters (AMD and Intel on Windows,
+where Lemonade does not say) and the processor (Apple silicon: the machine line names its GPU
+after the chip, such as *Apple M3 Pro GPU*).
+
+The graphics in an Intel processor (at PCI address 00:02.0, driven by `i915` or `xe` on Linux,
+pci0:0:2:0 on FreeBSD) are counted as a GPU that shares the memory, and the machine line names
+them with what they may borrow, such as *Intel Graphics (21 GB)*. They are never advised for
+models: they read the same memory at the same speed as the processor, so Ollama on them through
+Vulkan is rarely quicker than the built-in models, and the guide does not pick something slower
+on a guess. The line under the machine says so, the guide recommends the built-in model, gives
+no *A local Ollama would be faster* line, and a server that runs its models there is not taken as
+one on a graphics card. An Intel card of its own beside them is the one counted.
 
 Some GPUs have (next to) no memory of their own and borrow the processor's: the Radeon in a
 Ryzen (a 780M, an 890M, a Steam Deck, a Ryzen AI Max), NVIDIA's Jetson and GB10, Apple silicon.
@@ -245,10 +256,14 @@ aside: the kernel's GTT size for a Ryzen on Linux (on any kernel; a card is told
 makes only for cards, or by more than 8 GB of memory of its own, unless its PCI device id is that
 of a Ryzen's Radeon that may carve out more: a Ryzen AI Max, Strix Point, Krackan Point, Phoenix,
 Hawk Point or Rembrandt, which counts its carve-out or its GTT size, whichever is larger),
-Lemonade's figure for its integrated GPU wherever Lemonade runs, and two thirds of the
-machine's memory for NVIDIA's (whose `nvidia-smi` reports no memory of its own) and for a Mac.
-A graphics card of its own counts only its own memory, and a card beside a Ryzen's Radeon is
-the one counted. On FreeBSD, and on Windows without Lemonade, no memory figure is read.
+Lemonade's figure for its integrated GPU wherever Lemonade runs, on Windows without Lemonade
+what DXGI says the GPU may share (`SharedSystemMemory`, about half the memory) or its carve-out,
+whichever is larger, and two thirds of the machine's memory for NVIDIA's (whose `nvidia-smi`
+reports no memory of its own), for a Mac and for the graphics in an Intel processor. On Windows a
+GPU with 2 GB of its own or less, or a Radeon whose device id is one of the Ryzens above, counts
+as one that shares the memory. A graphics card of its own counts only its own memory, and a card
+beside a Ryzen's Radeon (or an Intel processor's graphics) is the one counted. On FreeBSD an AMD
+card's memory is not read.
 
 ## Keep reading in the background
 
@@ -358,6 +373,16 @@ times quicker. The line names the backend (CUDA, ROCm, Vulkan) and the command o
 system ([A graphics card and no server](#a-graphics-card-and-no-server)); Coxswain installs
 nothing. To stop it: install Ollama, or dismiss the notice; the guide keeps saying it in step 2
 while it holds. The built-in models work all the same.
+
+#### Why does it not suggest Ollama for the graphics in my Intel processor?
+
+They have no memory of their own: they read the same memory as the processor, at the same speed,
+and that speed is what limits these models. Ollama through Vulkan there is rarely quicker than the
+built-in models on the processor, and setting it up takes work, so the guide does not suggest it
+on a guess. The machine line still shows them with what they may borrow, such as *Intel Graphics
+(21 GB)*. If you run Ollama there yourself, pick it in step 2 as any other server; the speed step
+then says *No graphics card or NPU found: models run on the processor. Small models answer,
+slowly.*
 
 #### Does changing the model start over?
 

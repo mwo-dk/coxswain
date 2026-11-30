@@ -308,7 +308,7 @@ pub fn run() {
     heading(t!("setup.step_speed"));
     if chat::of(&search().ask_model).is_some() {
         println!("{}", t!("setup.speed_builtin", "where" => setup::builtin_runs(&search(), None)));
-    } else if machine.gpu.is_none() && !machine.npu {
+    } else if !machine.gpu_for_models() && !machine.npu {
         println!("{}", t!("setup.speed_no_gpu"));
     } else if let (true, Some(f), None) = (asked, &ask_server, chat::of(&search().ask_model)) {
         match setup::speed_problem(f, &machine, &search().ask_model) {

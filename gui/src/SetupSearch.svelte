@@ -256,7 +256,7 @@
     <section>
       <h3>{t("setup.step_speed")}</h3>
       {#if s.ask_model.startsWith("builtin:")}<p class="hint">{t("setup.speed_builtin", { where: chatBuiltin?.runs ?? "" })}</p>
-      {:else if !look?.machine?.gpu && !look?.machine?.npu}<p class="hint">{t("setup.speed_no_gpu")}</p>
+      {:else if !look?.gpu_for_models && !look?.machine?.npu}<p class="hint">{t("setup.speed_no_gpu")}</p>
       {:else if !speedChecked}<p class="hint">{t("setup.speed_hint")}</p>
       {:else if speed}<p><strong>{speed}</strong></p>
       {:else}<p class="ok">{t("setup.speed_ok")}</p>{/if}

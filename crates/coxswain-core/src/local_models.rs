@@ -506,10 +506,15 @@ fn machine() -> &'static crate::setup::Machine {
     M.get_or_init(|| crate::setup::machine(&[]))
 }
 
-/// Whether `need` bytes fit this machine: on its graphics card, in its memory, or neither.
+/// Whether `need` bytes fit this machine: on its graphics card, in what a GPU that shares the
+/// memory may borrow of it, in its memory, or neither.
 fn fits(need: u64, m: &crate::setup::Machine) -> String {
     let gb = |n: u64| n << 30;
-    match &m.gpu {
+    let shared = m.shared && m.ram > 0;
+    // The graphics in an Intel processor are not advised for models: only the memory counts.
+    match m.gpu.as_ref().filter(|_| m.gpu_for_models()) {
+        Some((_, name, Some(may))) if shared && need <= gb(*may) => t!("local_models.fits_shared", "gpu" => name, "gb" => may, "ram" => m.ram),
+        Some((_, name, Some(may))) if shared && need <= gb(m.ram) => t!("local_models.fits_ram_not_shared", "ram" => m.ram, "gpu" => name, "gb" => may),
         Some((_, name, Some(vram))) if need <= gb(*vram) => t!("local_models.fits_gpu", "gpu" => name, "gb" => vram),
         Some((_, name, Some(vram))) if m.ram == 0 || need <= gb(m.ram) => t!("local_models.fits_ram_not_gpu", "ram" => m.ram, "gpu" => name, "gb" => vram),
         _ if m.ram == 0 => t!("local_models.fits_unknown"),
@@ -1203,5 +1208,13 @@ pub(crate) mod tests {
         assert_eq!(fits(64 << 30, &m), t!("local_models.too_big", "ram" => 32));
         let cpu = Machine { ram: 16, ..Machine::default() };
         assert_eq!(fits(4 << 30, &cpu), t!("local_models.fits_ram", "ram" => 16));
+        // A GPU that shares the memory: named, with what it may borrow of it.
+        let mac = Machine { gpu: Some((Vendor::Apple, "Apple M3 Pro GPU".into(), Some(24))), npu: false, shared: true, ram: 36 };
+        assert_eq!(fits(16 << 30, &mac), t!("local_models.fits_shared", "gpu" => "Apple M3 Pro GPU", "gb" => 24, "ram" => 36));
+        assert_eq!(fits(30 << 30, &mac), t!("local_models.fits_ram_not_shared", "ram" => 36, "gpu" => "Apple M3 Pro GPU", "gb" => 24));
+        assert_eq!(fits(64 << 30, &mac), t!("local_models.too_big", "ram" => 36));
+        // The graphics in an Intel processor: not advised for models, so only the memory.
+        let igpu = Machine { gpu: Some((Vendor::Intel, "Intel Graphics".into(), Some(21))), ..mac };
+        assert_eq!(fits(4 << 30, &igpu), t!("local_models.fits_ram", "ram" => 36));
     }
 }
