@@ -569,7 +569,12 @@ impl Level {
         if c.ask_model.is_empty() {
             c.ask_model = "server".into();
         }
-        badges(self.costs(), "ask_model", &c)
+        let mut b = badges(self.costs(), "ask_model", &c);
+        // Code questions go to ask_code_model, which may be a server when ask_model is built in.
+        if self.costs().contains(&Cost::Leaves) && b.is_empty() {
+            b = badges(self.costs(), "ask_code_model", &c);
+        }
+        b
     }
 
     /// What it costs at most, beyond the level below it.
@@ -1089,7 +1094,11 @@ pub fn outbound(cfg: &Config) -> Vec<Out> {
         Some(m) if !m.installed() => {
             v.push(out("settings.out.chat_model", "huggingface.co", false))
         }
-        Some(_) => {}
+        Some(_) => {
+            if crate::find::ask_ready(s).is_ok() && leaves_to(s, "ask_code_model").is_some() {
+                v.push(out("settings.out.ask", host(&url), false))
+            }
+        }
         None if crate::find::ask_ready(s).is_ok() => {
             v.push(out("settings.out.ask", host(&url), is_local(&url)))
         }
@@ -1211,6 +1220,12 @@ mod tests {
         s.ask_code_model = String::new();
         assert!(leaves_to(&s, "ask_model").is_none() && leaves_to(&s, "meaning_url").is_some());
         assert!(!Level::Ask.badges(&s).iter().any(|b| b.cost == Cost::Leaves));
+        // A built-in chat model with a remote model for code: Ask still sends code questions out.
+        s.ask_code_model = "qwen3-coder".into();
+        let b = Level::Ask.badges(&s);
+        assert_eq!(b.last().and_then(|b| b.to.clone()).as_deref(), Some("api.example.com"));
+        s.meaning = true;
+        assert!(outbound(&Config { search: s.clone(), ..Config::default() }).iter().any(|o| o.to == "api.example.com" && !o.local));
     }
 
     /// A folder typed in an Add box is taken from the panel's folder, or from the real folder
