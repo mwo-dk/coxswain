@@ -7,8 +7,8 @@ as these docs are, each with a line on what it does, its keys as your config has
 two or three questions people ask about it, answered in a sentence or two. Type to filter.
 **Read more** opens the feature's page in the [full guide](full-guide.md) built into the app.
 
-![The desktop app's Help on its Features and questions tab, filtered by "archive": Search inside archives, Archives as folders and Archive passwords, each with its keys, its line, its questions and a Read more button](../screenshots/panels-features.png)
-![The terminal app's Features and questions, filtered by "archive": the filter at the top, Search inside archives under the cursor with Find Alt+F7 / Ctrl+F and its questions, Archives as folders and Archive passwords under it, the key line at the bottom](../screenshots/panels-features-tui.png)
+![The desktop app's Help on its Features and questions tab, filtered by "archive": Search inside archives, Archives as folders and Archive passwords, each with its keys, its line, its questions and a Read more button; Archives as folders with its Try it folded out: four numbered steps and Full guide (English) under them](../screenshots/panels-features.png)
+![The terminal app's Features and questions, filtered by "archive": the filter at the top, Search inside archives under the cursor with Find Alt+F7 / Ctrl+F and its questions, Archives as folders under it with Try it and its four numbered steps, then Enter: its page in the full guide (English), the key line at the bottom](../screenshots/panels-features-tui.png)
 
 - [How to open it](#how-to-open-it)
 - [What you see](#what-you-see)
