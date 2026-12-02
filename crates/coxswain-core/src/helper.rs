@@ -2175,7 +2175,9 @@ mod tests {
     #[test]
     fn helper_wants_the_token_and_the_app_manages_without_one() {
         let d = tree("token");
-        helper(&d, Duration::from_secs(5))();
+        // Lingers past the hello waits below, which a slow machine stretches: a helper gone by
+        // the next dial left nothing to dial (#1234).
+        helper(&d, crate::test_limit(Duration::from_secs(30)))();
         let wait = Instant::now();
         while dial(&d.join("cache")).is_none()
             && wait.elapsed() < crate::test_limit(Duration::from_secs(5))
