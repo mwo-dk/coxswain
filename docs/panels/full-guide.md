@@ -26,7 +26,6 @@ F1 are in your language.
 | Help | **F1**, then the *Full guide (English)* button at the top | **F1**, then **D** (Help's last line says so) |
 | A feature | **F1** → *Features and questions*, **Read more** on the feature: its page | **F1**, **Tab**, the feature under the cursor, **Enter**: its page |
 | The command list | **F9**, *Full guide (English)* | The same |
-| The action menu | **Shift+F10** or **Menu**, *Full guide (English)* under *App* | The same |
 
 **Esc** goes back to where you opened it: Help, or Features at the feature you were on.
 
@@ -69,7 +68,7 @@ browser instead, and say so.
 
 | Action | Config name | Default key |
 |---|---|---|
-| Full guide (English) | `full_guide` | none (from Help, **F9** or the action menu) |
+| Full guide (English) | `full_guide` | none (from Help or **F9**) |
 
 Give it a key of its own under `[keys]`, e.g. `full_guide = ["Ctrl+F1"]` ([Changing keys](../customise/keys.md)).
 
