@@ -2262,7 +2262,6 @@
  "features.opened": "Öppnat i webbläsaren och kopierat: {url}",
  "features.opening": "Öppnar {url}",
  "features.show_me": "Visa mig",
- "features.show_me_tip": "Öppnar den här funktionens sida på GitHub i din webbläsare",
  "features.tab_keys": "Tangenter",
  "features.title": "Funktioner och frågor",
  "find.ask_nothing_in": "Inget i filerna i {folder} ligger nära frågan.",

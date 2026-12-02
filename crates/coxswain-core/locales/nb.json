@@ -2262,7 +2262,6 @@
  "features.opened": "Åpnet i nettleseren, og kopiert: {url}",
  "features.opening": "Åpner {url}",
  "features.show_me": "Vis meg",
- "features.show_me_tip": "Åpner siden for denne funksjonen på GitHub i nettleseren din",
  "features.tab_keys": "Taster",
  "features.title": "Funksjoner og spørsmål",
  "find.ask_nothing_in": "Ingenting i filene i {folder} ligger nær spørsmålet.",

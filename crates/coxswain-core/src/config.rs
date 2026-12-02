@@ -363,7 +363,7 @@ actions! {
     Help = "help", "Help", App, ["F1"];
     // F1's second tab, and F1 inside a dialog: no key of its own.
     Features = "features", "Features and questions", App, [];
-    // The docs built in (`manual`): from F1, F9 and the action menu, no key of its own.
+    // The docs built in (`manual`): from F1 and F9, no key of its own.
     FullGuide = "full_guide", "Full guide (English)", App, [];
     Menu = "menu", "Commands", App, ["F9"];
     // F12 too: most terminals never pass Ctrl+, on, and every one passes F12.

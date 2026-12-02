@@ -2254,7 +2254,6 @@
  "features.opened": "در مرورگر باز شد، و کپی شد: {url}",
  "features.opening": "در حال باز کردن {url}",
  "features.show_me": "نشانم بده",
- "features.show_me_tip": "صفحه‌ی این ویژگی را در GitHub در مرورگر شما باز می‌کند",
  "features.tab_keys": "کلیدها",
  "features.title": "ویژگی‌ها و پرسش‌ها",
  "find.ask_nothing_in": "هیچ چیز در فایل‌های {folder} به پرسش نزدیک نیست.",

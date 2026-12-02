@@ -2362,7 +2362,6 @@
  "features.opened": "Відкрито в браузері й скопійовано: {url}",
  "features.opening": "Відкривається {url}",
  "features.show_me": "Показати",
- "features.show_me_tip": "Відкриває сторінку цієї можливості на GitHub у вашому браузері",
  "features.tab_keys": "Клавіші",
  "features.title": "Можливості й запитання",
  "find.ask_nothing_in": "Ніщо у файлах у {folder} не близьке до запитання.",

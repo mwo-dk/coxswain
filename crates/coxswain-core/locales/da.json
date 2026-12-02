@@ -2262,7 +2262,6 @@
  "features.opened": "Åbnet i browseren og kopieret: {url}",
  "features.opening": "Åbner {url}",
  "features.show_me": "Vis mig",
- "features.show_me_tip": "Åbner denne funktions side på GitHub i din browser",
  "features.tab_keys": "Taster",
  "features.title": "Funktioner og spørgsmål",
  "find.ask_nothing_in": "Intet i filerne i {folder} ligger tæt på spørgsmålet.",

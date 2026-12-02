@@ -115,8 +115,6 @@ export function gitFacts(dir) {
   invoke("git_facts", { dir }).then((f) => (ui.facts[dir] = f), () => {});
 }
 
-/** Read what Ctrl+Z would undo. After an operation that went well, `ok` is said on the status
- *  line, with how to undo it when it can be. */
 /** The full guide built in, at the page of the feature `id` (none: its index); Esc goes back to
  *  `back`. A build without the guide opens the page on GitHub in the browser instead. */
 export async function openManual(id = null, back = null) {
@@ -129,6 +127,8 @@ export async function openManual(id = null, back = null) {
   }
 }
 
+/** Read what Ctrl+Z would undo. After an operation that went well, `ok` is said on the status
+ *  line, with how to undo it when it can be. */
 export async function refreshUndo(ok) {
   const [seq, label] = await invoke("undo_next").catch(() => [ui.undoSeq, ui.undo]);
   const fresh = seq !== ui.undoSeq;

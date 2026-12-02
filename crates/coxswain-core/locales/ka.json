@@ -2254,7 +2254,6 @@
  "features.opened": "გაიხსნა ბრაუზერში და დაკოპირდა: {url}",
  "features.opening": "იხსნება {url}",
  "features.show_me": "მაჩვენეთ",
- "features.show_me_tip": "ხსნის ამ შესაძლებლობის გვერდს GitHub-ზე თქვენს ბრაუზერში",
  "features.tab_keys": "ღილაკები",
  "features.title": "შესაძლებლობები და კითხვები",
  "find.ask_nothing_in": "საქაღალდის {folder} ფაილებში შეკითხვასთან ახლოს არაფერია.",

@@ -206,7 +206,7 @@ fn pattern_endings(re: &'static str) -> Vec<&'static str> {
 #[derive(Debug, Serialize)]
 pub struct Row {
     pub id: &'static str,
-    /// Its F1 → Features entry (*Show me* opens its page).
+    /// Its F1 → Features entry (Settings → Modules' *Show me* opens its page on GitHub).
     pub feature: &'static str,
     pub label: String,
     pub about: String,

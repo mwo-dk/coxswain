@@ -2262,7 +2262,6 @@
  "features.opened": "Geopend in de browser, en gekopieerd: {url}",
  "features.opening": "{url} wordt geopend",
  "features.show_me": "Laat zien",
- "features.show_me_tip": "Opent de pagina van deze functie op GitHub in je browser",
  "features.tab_keys": "Toetsen",
  "features.title": "Functies en vragen",
  "find.ask_nothing_in": "Niets in de bestanden in {folder} ligt dicht bij de vraag.",

@@ -2183,7 +2183,6 @@
  "features.opened": "已在瀏覽器開啟，並已複製：{url}",
  "features.opening": "正在開啟 {url}",
  "features.show_me": "帶我去看",
- "features.show_me_tip": "在瀏覽器開啟此功能的 GitHub 頁面",
  "features.tab_keys": "按鍵",
  "features.title": "功能與問題",
  "find.ask_nothing_in": "{folder} 中的檔案沒有與問題相近的內容。",

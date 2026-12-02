@@ -28,7 +28,8 @@ fn manual() {
     let dir = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let root = dir.join("../..");
     let mut pages = vec![];
-    if root.join("docs/README.md").exists() {
+    // Coxswain's own repository only: a vendored copy has no docs of ours above it.
+    if root.join("docs/README.md").exists() && root.join("crates/coxswain-core/Cargo.toml").exists() {
         println!("cargo:rerun-if-changed={}", root.join("docs").display());
         println!("cargo:rerun-if-changed={}", root.join("README.md").display());
         pages.push("README.md".to_string());

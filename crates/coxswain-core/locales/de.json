@@ -2262,7 +2262,6 @@
  "features.opened": "Im Browser geöffnet und kopiert: {url}",
  "features.opening": "{url} wird geöffnet",
  "features.show_me": "Zeigen",
- "features.show_me_tip": "Öffnet die Seite dieser Funktion auf GitHub in Ihrem Browser",
  "features.tab_keys": "Tasten",
  "features.title": "Funktionen und Fragen",
  "find.ask_nothing_in": "Nichts in den Dateien in {folder} liegt nahe an der Frage.",

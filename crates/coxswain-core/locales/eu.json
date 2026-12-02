@@ -2262,7 +2262,6 @@
  "features.opened": "Nabigatzailean ireki da, eta kopiatu: {url}",
  "features.opening": "{url} irekitzen",
  "features.show_me": "Erakutsi",
- "features.show_me_tip": "Eginbide honen orria irekitzen du GitHub-en zure nabigatzailean",
  "features.tab_keys": "Teklak",
  "features.title": "Eginbideak eta galderak",
  "find.ask_nothing_in": "{folder} karpetako fitxategietan ez dago galderatik hurbil dagoenik.",

@@ -2262,7 +2262,6 @@
  "features.opened": "Avattu selaimessa ja kopioitu: {url}",
  "features.opening": "Avataan {url}",
  "features.show_me": "Näytä",
- "features.show_me_tip": "Avaa tämän ominaisuuden sivun GitHubissa selaimessasi",
  "features.tab_keys": "Näppäimet",
  "features.title": "Ominaisuudet ja kysymykset",
  "find.ask_nothing_in": "Mikään kansion {folder} tiedostoissa ei ole lähellä kysymystä.",

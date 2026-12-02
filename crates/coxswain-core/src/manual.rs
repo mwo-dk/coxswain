@@ -11,8 +11,8 @@ use serde::Serialize;
 
 use crate::features::fold;
 
-/// Where a link that leaves the guide goes: the file on GitHub.
-pub const GITHUB: &str = "https://github.com/mwo-dk/coxswain/blob/master/";
+/// Where a link that leaves the guide goes: the file on GitHub, as it was in this version.
+pub const GITHUB: &str = concat!("https://github.com/mwo-dk/coxswain/blob/v", env!("CARGO_PKG_VERSION"), "/");
 
 /// The guide's index, its first page.
 pub const INDEX: &str = "docs/README.md";
@@ -274,29 +274,38 @@ pub const MOST_HITS: usize = 200;
 /// The lines of the guide that hold every word of `query` (case and accents aside), in reading
 /// order.
 pub fn search(query: &str) -> Vec<Hit> {
-    static FOLDED: OnceLock<Vec<(usize, usize, String)>> = OnceLock::new();
+    /// Every line of the guide once: its page, number, text folded, text, and the anchor of
+    /// the heading it is under. Made on the first search, so a keystroke only compares.
+    struct Line {
+        page: usize,
+        n: usize,
+        folded: String,
+        text: &'static str,
+        anchor: String,
+    }
+    static LINES: OnceLock<Vec<Line>> = OnceLock::new();
     let words: Vec<String> = fold(query).split_whitespace().map(String::from).collect();
     if words.is_empty() {
         return vec![];
     }
-    let folded = FOLDED.get_or_init(|| {
-        contents()
-            .iter()
-            .enumerate()
-            .flat_map(|(i, p)| {
-                text(&p.path).unwrap_or_default().lines().enumerate().map(move |(n, l)| (i, n, fold(l)))
-            })
-            .collect()
+    let lines = LINES.get_or_init(|| {
+        let mut out = vec![];
+        for (page, p) in contents().iter().enumerate() {
+            let heads = headings(&p.path);
+            for (n, text) in self::text(&p.path).unwrap_or_default().lines().enumerate() {
+                let anchor = heads.iter().take_while(|h| h.line <= n).last().map(|h| h.anchor.clone()).unwrap_or_default();
+                out.push(Line { page, n, folded: fold(text), text, anchor });
+            }
+        }
+        out
     });
     let mut out = vec![];
-    for (i, n, l) in folded {
-        if !words.iter().all(|w| l.contains(w.as_str())) {
+    for l in lines {
+        if !words.iter().all(|w| l.folded.contains(w.as_str())) {
             continue;
         }
-        let page = &contents()[*i];
-        let line = text(&page.path).unwrap_or_default().lines().nth(*n).unwrap_or_default();
-        let anchor = headings(&page.path).into_iter().take_while(|h| h.line <= *n).last().map(|h| h.anchor).unwrap_or_default();
-        out.push(Hit { path: page.path.clone(), title: page.title.clone(), line: *n, anchor, text: shown(line) });
+        let page = &contents()[l.page];
+        out.push(Hit { path: page.path.clone(), title: page.title.clone(), line: l.n, anchor: l.anchor.clone(), text: shown(l.text) });
         if out.len() == MOST_HITS {
             break;
         }
@@ -355,14 +364,16 @@ mod tests {
             assert!(feature(f.id).is_some(), "{} has no page in the guide", f.id);
         }
         for p in contents() {
-            let anchors: Vec<String> = headings(&p.path).into_iter().map(|h| h.anchor).collect();
             for href in links(text(&p.path).unwrap()) {
-                if let Some(Link::Page { path, anchor }) = follow(&p.path, &href)
-                    && !anchor.is_empty()
-                    && path == p.path
-                {
-                    let named = text(&path).unwrap().contains(&format!("\"{anchor}\""));
-                    assert!(anchors.contains(&anchor) || named, "{}: {href}", p.path);
+                match follow(&p.path, &href) {
+                    Some(Link::Page { path, anchor }) if !anchor.is_empty() => {
+                        let anchors: Vec<String> = headings(&path).into_iter().map(|h| h.anchor).collect();
+                        let named = text(&path).unwrap().contains(&format!("\"{anchor}\""));
+                        assert!(anchors.contains(&anchor) || named, "{}: {href}", p.path);
+                    }
+                    // A docs page the guide lacks would open GitHub instead of the guide.
+                    Some(Link::Web { url }) => assert!(!(url.starts_with(GITHUB) && url[GITHUB.len()..].starts_with("docs/") && url.split('#').next().unwrap().ends_with(".md")), "{}: {href} is not in the guide", p.path),
+                    _ => {}
                 }
             }
         }

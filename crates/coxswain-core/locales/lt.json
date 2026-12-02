@@ -2312,7 +2312,6 @@
  "features.opened": "Atverta naršyklėje ir nukopijuota: {url}",
  "features.opening": "Atveriama {url}",
  "features.show_me": "Parodyti",
- "features.show_me_tip": "Atveria šios funkcijos puslapį GitHub jūsų naršyklėje",
  "features.tab_keys": "Klavišai",
  "features.title": "Funkcijos ir klausimai",
  "find.ask_nothing_in": "Niekas aplanko {folder} failuose nėra artima klausimui.",

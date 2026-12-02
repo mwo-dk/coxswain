@@ -1,6 +1,6 @@
 //! F1 → Features, in both apps: every feature, by area as `docs/README.md` has them, each with
 //! a line on what it does, its keys as configured, two or three questions answered, and its docs
-//! page ("Show me"). The texts are `feature.<id>.title`, `.what`, `.q1`/`.a1` … in the locales;
+//! page (*Read more*, in the full guide built in; GitHub without it). The texts are `feature.<id>.title`, `.what`, `.q1`/`.a1` … in the locales;
 //! `{action}` in them (`{copy}`) is that action's key in the user's keymap.
 
 use serde::Serialize;
@@ -34,7 +34,8 @@ pub const AREAS: [&str; 9] = [
     "systems",
 ];
 
-/// Where "Show me" opens a feature's page.
+/// A feature's page on GitHub: where *Read more* goes when the guide is not built in, and
+/// Settings → Modules' *Show me*.
 pub const DOCS: &str = "https://github.com/mwo-dk/coxswain/blob/master/docs/";
 
 /// Every feature, in the order of `docs/README.md`. A docs page of a feature has its entry here

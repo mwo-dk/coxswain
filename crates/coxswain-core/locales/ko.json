@@ -2212,7 +2212,6 @@
  "features.opened": "브라우저에서 열었고 복사했습니다: {url}",
  "features.opening": "{url} 여는 중",
  "features.show_me": "보여 주기",
- "features.show_me_tip": "브라우저에서 GitHub의 이 기능 페이지를 엽니다",
  "features.tab_keys": "키",
  "features.title": "기능과 질문",
  "find.ask_nothing_in": "{folder}의 파일 중 질문과 가까운 것이 없습니다.",

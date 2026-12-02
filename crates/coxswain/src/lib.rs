@@ -547,7 +547,7 @@ pub enum Dialog {
     Menu { title: String, filter: String, items: Vec<MenuItem>, cursor: usize, direct: bool, feature: &'static str },
     Help { scroll: u16 },
     /// F1 → Features (Tab in Help, F1 in a dialog): the filter, the features it keeps, the one
-    /// under the cursor, what Enter (Show me) said, and the dialog Esc goes back to.
+    /// under the cursor, what Enter (Read more) said, and the dialog Esc goes back to.
     Features { filter: String, list: Vec<coxswain_core::features::Entry>, cursor: usize, said: Option<String>, back: Option<Box<Dialog>> },
     /// The full guide built in (F9 → Full guide, D in Help): its pages, or with words typed the
     /// lines that hold them; Enter shows one in the viewer, Esc there comes back here.
@@ -663,7 +663,7 @@ fn feature_of(d: &Dialog) -> Option<&'static str> {
         Dialog::Guide(_) => "first_run",
         Dialog::Refused { .. } => "configuration",
         Dialog::Keys { .. } => "change_keys",
-        Dialog::Manual { .. } => "features",
+        Dialog::Manual { .. } => "full_guide",
         Dialog::Help { .. } | Dialog::Features { .. } | Dialog::Message { .. } => return None,
     })
 }

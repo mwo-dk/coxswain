@@ -2262,7 +2262,6 @@
  "features.opened": "Άνοιξε στον περιηγητή και αντιγράφηκε: {url}",
  "features.opening": "Άνοιγμα του {url}",
  "features.show_me": "Δείξε μου",
- "features.show_me_tip": "Ανοίγει τη σελίδα αυτής της δυνατότητας στο GitHub στον περιηγητή σας",
  "features.tab_keys": "Πλήκτρα",
  "features.title": "Δυνατότητες και ερωτήσεις",
  "find.ask_nothing_in": "Τίποτα στα αρχεία του {folder} δεν είναι κοντά στην ερώτηση.",

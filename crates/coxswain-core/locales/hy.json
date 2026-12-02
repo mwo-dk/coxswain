@@ -2254,7 +2254,6 @@
  "features.opened": "Բացվեց դիտարկիչում և պատճենվեց՝ {url}",
  "features.opening": "Բացվում է {url}",
  "features.show_me": "Ցույց տալ",
- "features.show_me_tip": "Բացում է այս հնարավորության էջը GitHub-ում՝ ձեր դիտարկիչում",
  "features.tab_keys": "Ստեղներ",
  "features.title": "Հնարավորություններ և հարցեր",
  "find.ask_nothing_in": "{folder}-ի ֆայլերում ոչինչ մոտ չէ հարցին։",

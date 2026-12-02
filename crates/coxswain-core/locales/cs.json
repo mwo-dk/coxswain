@@ -2312,7 +2312,6 @@
  "features.opened": "Otevřeno v prohlížeči a zkopírováno: {url}",
  "features.opening": "Otevírá se {url}",
  "features.show_me": "Ukázat",
- "features.show_me_tip": "Otevře stránku této funkce na GitHubu ve vašem prohlížeči",
  "features.tab_keys": "Klávesy",
  "features.title": "Funkce a otázky",
  "find.ask_nothing_in": "Nic v souborech v {folder} se otázce neblíží.",

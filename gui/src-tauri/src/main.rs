@@ -523,13 +523,12 @@ fn manual_contents() -> &'static [coxswain_core::manual::Page] {
     coxswain_core::manual::contents()
 }
 
-/// A page of the guide: its title, its Markdown and its headings' anchors in order.
+/// A page of the guide: its title and its Markdown.
 #[tauri::command]
 fn manual_page(path: String) -> Res<serde_json::Value> {
     use coxswain_core::manual;
     let text = manual::text(&path).ok_or_else(|| format!("no page {path}"))?;
-    let anchors: Vec<String> = manual::headings(&path).into_iter().map(|h| h.anchor).collect();
-    Ok(serde_json::json!({ "path": path, "title": manual::title(&path), "text": text, "anchors": anchors }))
+    Ok(serde_json::json!({ "path": path, "title": manual::title(&path), "text": text }))
 }
 
 /// Where a link on the page `from` goes: a page of the guide, or an address for the browser.

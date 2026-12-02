@@ -39,10 +39,19 @@
     m.anchor = h[h.length - 1].anchor;
   }
 
-  /** The page's HTML with its headings' anchors as GitHub has them, and each picture a link. */
-  function prepare(raw, anchors) {
+  /** GitHub's anchor for a heading's text, as `manual::slug` makes it from the Markdown. */
+  const slug = (s) => [...s.toLowerCase()].filter((c) => /[\p{L}\p{N}_ -]/u.test(c)).join("").replaceAll(" ", "-");
+
+  /** The page's HTML with its headings' anchors as GitHub has them (each made from its own
+   *  text, a repeated one `-1`, `-2` …), and each picture a link. */
+  function prepare(raw) {
     const doc = new DOMParser().parseFromString(raw, "text/html");
-    doc.querySelectorAll("h1, h2, h3, h4, h5, h6").forEach((h, i) => anchors[i] && (h.id = anchors[i]));
+    const seen = {};
+    for (const h of doc.querySelectorAll("h1, h2, h3, h4, h5, h6")) {
+      const s = slug(h.textContent.trim());
+      const n = (seen[s] = (seen[s] ?? -1) + 1);
+      h.id = n ? `${s}-${n}` : s;
+    }
     for (const p of doc.querySelectorAll("picture, img")) {
       if (!p.isConnected) continue;
       const img = p.tagName === "IMG" ? p : p.querySelector("img");
@@ -63,19 +72,24 @@
       try {
         if (path !== drawn) {
           const p = await invoke("manual_page", { path });
-          const out = prepare(await renderMarkdown(p.text), p.anchors);
+          const out = prepare(await renderMarkdown(p.text));
           if (m.path !== path) return;
           [html, title, error, drawn] = [out, p.title, "", path];
         }
         await tick();
-        const at = anchor && article?.querySelector(`[id="${CSS.escape(anchor)}"], a[name="${CSS.escape(anchor)}"]`);
-        if (at) at.scrollIntoView({ block: "start" });
-        else article?.scrollTo({ top: 0 });
+        show(anchor);
       } catch (e) {
         error = String(e);
       }
     })();
   });
+
+  /** The page at `anchor`, or its top. */
+  function show(anchor) {
+    const at = anchor && article?.querySelector(`[id="${CSS.escape(anchor)}"], a[name="${CSS.escape(anchor)}"]`);
+    if (at) at.scrollIntoView({ block: "start" });
+    else article?.scrollTo({ top: 0 });
+  }
 
   // The hits for what is typed.
   $effect(() => {
@@ -92,7 +106,9 @@
     const href = a.getAttribute("href");
     if (!href) return;
     const link = await invoke("manual_follow", { from: m.path, href });
-    if (link?.kind === "page") go(link.path, link.anchor);
+    // The anchor shown already (clicked twice): scrolled to again.
+    if (link?.kind === "page" && link.path === m.path && link.anchor === m.anchor) show(link.anchor);
+    else if (link?.kind === "page") go(link.path, link.anchor);
     else if (link?.kind === "web")
       invoke("open_path", { path: link.url }).then(
         () => (ui.status = t("features.opening", { url: link.url })),

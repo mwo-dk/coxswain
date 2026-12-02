@@ -2312,7 +2312,6 @@
  "features.opened": "Atvērts pārlūkā un nokopēts: {url}",
  "features.opening": "Atver {url}",
  "features.show_me": "Parādīt",
- "features.show_me_tip": "Atver šīs funkcijas lapu GitHub jūsu pārlūkā",
  "features.tab_keys": "Taustiņi",
  "features.title": "Funkcijas un jautājumi",
  "find.ask_nothing_in": "Nekas mapes {folder} failos nav tuvs jautājumam.",

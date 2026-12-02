@@ -55,7 +55,7 @@ there is, with the keys in force:
 | [What can I do with this?](action-menu.md) | **Shift+F10**, **Menu**; the **⋯** at the end of a row (desktop app) | The actions that fit what is under the cursor or marked, each with its key: on a file View, Edit, Copy, Rename …; on a folder also Find duplicates; on `..` Swap panels, Other panel here, Panels on/off; Find and Ask everywhere |
 | [The command list](command-list.md) | **F9** | Every action by name, with its first key; type to filter |
 | [Help](command-list.md#help) | **F1** | Every key under its group, the mouse, quick search, what Left and Right do in each view (desktop app), the search syntax, where `config.toml` is |
-| [Features and questions](features.md) | **F1**, then the *Features and questions* tab (desktop app) or **Tab** (terminal app); **F1** in any dialog | Every feature by area: what it does, its keys, two or three questions answered; type to filter, **Show me** opens its docs page |
+| [Features and questions](features.md) | **F1**, then the *Features and questions* tab (desktop app) or **Tab** (terminal app); **F1** in any dialog | Every feature by area: what it does, its keys, two or three questions answered; type to filter, **Read more** opens its page in the [full guide](full-guide.md) |
 | [Hints](action-menu.md#hints-on-the-status-line) | – | One short, dimmed hint on the status line that fits what is under the cursor (*Alt+F7 / Ctrl+F finds anything on this machine*, *Alt+letter jumps to a name …*); in [Find](../search/find-file.md#the-scope-everywhere-or-this-folder) the first times, *Ctrl+F again searches only in rocket* |
 
 Each hint shows three times, then the next one takes its place. Turn them off with *Settings →

@@ -2212,7 +2212,6 @@
  "features.opened": "ブラウザーで開き、コピーしました: {url}",
  "features.opening": "{url} を開いています",
  "features.show_me": "詳しく見る",
- "features.show_me_tip": "この機能の GitHub のページをブラウザーで開きます",
  "features.tab_keys": "キー",
  "features.title": "機能と質問",
  "find.ask_nothing_in": "{folder} のファイルには質問に近いものがありません。",

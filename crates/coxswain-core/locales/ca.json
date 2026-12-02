@@ -2312,7 +2312,6 @@
  "features.opened": "S'ha obert al navegador i s'ha copiat: {url}",
  "features.opening": "S'està obrint {url}",
  "features.show_me": "Mostra-m'ho",
- "features.show_me_tip": "Obre la pàgina d'aquesta funció a GitHub al navegador",
  "features.tab_keys": "Tecles",
  "features.title": "Funcions i preguntes",
  "find.ask_nothing_in": "Res dels fitxers de {folder} s'acosta a la pregunta.",
