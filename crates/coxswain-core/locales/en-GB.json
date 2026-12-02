@@ -5047,5 +5047,6 @@
  "manual.translate_failed": "The translation failed: {error}",
  "manual.key_translate": "t translate into {language}",
  "manual.key_english": "t English page",
- "manual.translate_off": "Translate this page needs Ask with a model: the built-in chat model, or a server, in Settings → Ask."
+ "manual.translate_off": "Translate this page needs Ask with a model: the built-in chat model, or a server, in Settings → Ask.",
+ "manual.translate_cut": "The translation came back cut short or empty, so it was not kept."
 }

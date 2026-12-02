@@ -405,31 +405,56 @@ fn pieces(text: &str) -> Vec<(bool, String)> {
                 fenced = false;
                 flush(&mut cur, &mut out, false);
             }
-        } else if line.trim().is_empty() && cur.len() >= PIECE {
+        } else if (line.trim().is_empty() && cur.len() >= PIECE) || cur.len() >= 2 * PIECE {
+            // A paragraph, or a long table cut between its rows: the answer must fit what the
+            // model writes at most.
             flush(&mut cur, &mut out, true);
         }
     }
     flush(&mut cur, &mut out, !fenced);
+    // Blank lines alone are kept, not sent: a model asked to translate nothing writes something.
+    for p in &mut out {
+        p.0 &= !p.1.trim().is_empty();
+    }
     out
 }
 
 /// Where the translation of `path` into `lang` is kept: in the previews' cache (cleared with
 /// them in Disk use), named by the page's text, so a page changed in a later version is
 /// translated anew and one that did not change is kept.
-fn cached_at(path: &str, lang: &str) -> Option<std::path::PathBuf> {
+fn cached_at(path: &str, lang: &str, model: &str) -> Option<std::path::PathBuf> {
     use md5::Digest;
     let text = text(path)?;
-    let hash: String = md5::Md5::digest(text.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
-    Some(crate::helper::folder()?.join("previews").join("guide").join(lang).join(format!("{hash}.md")))
+    let hash: String = md5::Md5::digest(format!("{model}\n{text}").as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+    Some(guide_cache()?.join(lang).join(format!("{hash}.md")))
 }
 
-/// The page's translation into `lang`, made before.
-pub fn cached(path: &str, lang: &str) -> Option<String> {
-    std::fs::read_to_string(cached_at(path, lang)?).ok()
+/// The guide's translations, one folder in the previews' cache: its date moves when one is
+/// read or made, so the previews' pruning keeps the ones in use.
+fn guide_cache() -> Option<std::path::PathBuf> {
+    Some(crate::spill::previews_dir()?.join("guide"))
+}
+
+/// The page's translation into `lang` by `model`, made before.
+pub fn cached(path: &str, lang: &str, model: &str) -> Option<String> {
+    let text = std::fs::read_to_string(cached_at(path, lang, model)?).ok()?;
+    if let Some(dir) = guide_cache() {
+        crate::spill::used(&dir);
+    }
+    Some(text)
+}
+
+/// Who would translate, as the model's name (the cache's key), when anyone.
+pub fn model(cfg: &crate::config::SearchConfig) -> Option<String> {
+    match translator(cfg) {
+        Translator::Off => None,
+        Translator::Here { model } | Translator::Away { model, .. } => Some(model),
+    }
 }
 
 /// The page `path` translated into `lang` by Ask's chat model, piece by piece: the text so far
-/// to `shown` after each piece; it returns false to stop (then nothing is kept). Kept once
+/// to `shown` as it grows ("" only asks whether to go on); it returns false to stop (then
+/// nothing is kept). The whole translation when done. Kept once
 /// whole (`cached`). The caller has asked the user when the model is not on this machine.
 pub fn translate(
     cfg: &crate::config::SearchConfig,
@@ -438,6 +463,7 @@ pub fn translate(
     mut shown: impl FnMut(&str) -> bool,
 ) -> Result<Option<String>, String> {
     let page = text(path).ok_or_else(|| format!("no page {path}"))?;
+    let model = model(cfg).ok_or_else(|| crate::t!("manual.translate_off"))?;
     let name = crate::i18n::find(lang).map_or(lang.to_string(), |l| format!("{} ({lang})", l.name));
     let system = instructions(&name);
     let mut done = String::new();
@@ -448,6 +474,10 @@ pub fn translate(
         }
         let (mut out, mut go) = (String::new(), true);
         crate::meaning::instruct(cfg, &system, &piece, |t| {
+            // An empty piece only asks whether to go on.
+            if t.is_empty() {
+                return shown("");
+            }
             out.push_str(&crate::meaning::printable(t));
             go = shown(&format!("{done}{out}"));
             go
@@ -455,14 +485,33 @@ pub fn translate(
         if !go {
             return Ok(None);
         }
+        let out = unfenced(&out, &piece);
+        // Cut off where the model must stop (`chat::ANSWER`), or nothing: not a translation.
+        if out.trim().is_empty() || out.ends_with(" …") {
+            return Err(crate::t!("manual.translate_cut"));
+        }
         done.push_str(out.trim_end());
         // The blank line between pieces, which the model may have dropped.
         done.push_str(if piece.ends_with("\n\n") { "\n\n" } else { "\n" });
     }
-    if let Some(at) = cached_at(path, lang) {
-        let _ = std::fs::create_dir_all(at.parent().unwrap_or(&at)).and_then(|_| std::fs::write(&at, &done));
+    if let Some(at) = cached_at(path, lang, &model) {
+        // Written beside and renamed: a crash or the other app never reads half of it.
+        let tmp = at.with_extension(format!("tmp-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(at.parent().unwrap_or(&at)).and_then(|_| std::fs::write(&tmp, &done)).and_then(|_| std::fs::rename(&tmp, &at));
+        let _ = std::fs::remove_file(&tmp);
     }
     Ok(Some(done))
+}
+
+/// A model's answer without the ```` ```markdown ```` fence some put around it, unless the piece
+/// itself began so.
+fn unfenced(out: &str, piece: &str) -> String {
+    let t = out.trim();
+    if t.starts_with("```") && !piece.trim_start().starts_with("```") && t.ends_with("```") && t.len() > 6 {
+        let inner = &t[t.find('\n').unwrap_or(3)..t.len() - 3];
+        return inner.trim_matches('\n').to_string();
+    }
+    out.to_string()
 }
 
 #[cfg(test)]
@@ -543,6 +592,14 @@ mod tests {
         assert!(p.iter().any(|(send, t)| !send && t.starts_with("```sh") && t.ends_with("```\n")));
         assert!(p.iter().filter(|(send, _)| *send).all(|(_, t)| !t.contains("```")));
         assert_eq!(p.last().unwrap(), &(true, "After.\n".to_string()));
+        // A long table goes in several pieces, cut between rows; blank lines alone are not sent.
+        let table = format!("| a | b |\n|---|---|\n{}", "| cell | another cell |\n".repeat(400));
+        let p = pieces(&table);
+        assert!(p.len() > 2 && p.iter().all(|(_, t)| t.len() <= 3100 && t.ends_with('\n')));
+        let p = pieces("```\na\n```\n\n```\nb\n```\n");
+        assert!(p.iter().all(|(send, _)| !send), "{p:?}");
+        assert_eq!(unfenced("```markdown\n# Hej\n```", "# Hi\n"), "# Hej");
+        assert_eq!(unfenced("```sh\nx\n```", "```sh\nx\n```"), "```sh\nx\n```");
     }
 
     #[test]

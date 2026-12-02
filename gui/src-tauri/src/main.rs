@@ -563,27 +563,31 @@ fn manual_translator(ctx: tauri::State<Ctx>) -> serde_json::Value {
 
 /// The page's translation into the app's language, made before.
 #[tauri::command(async)]
-fn manual_cached(path: String) -> Option<String> {
-    coxswain_core::manual::cached(&path, coxswain_core::i18n::language())
+fn manual_cached(path: String, ctx: tauri::State<Ctx>) -> Option<String> {
+    let model = coxswain_core::manual::model(&ctx.cfg().search)?;
+    coxswain_core::manual::cached(&path, coxswain_core::i18n::language(), &model)
 }
 
 /// Bumped to stop the translation being made.
 static TRANSLATING: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// The page translated into the app's language by Ask's model, the text so far to `on_text`
-/// as it comes; true once whole (then kept). The page asked the user first for a server
-/// elsewhere.
+/// as it comes; the whole of it once done (then kept), none when stopped. A server elsewhere
+/// only with `sure`: the user said yes to sending this page there.
 #[tauri::command]
-async fn manual_translate(path: String, on_text: tauri::ipc::Channel<String>, ctx: tauri::State<'_, Ctx>) -> Res<bool> {
+async fn manual_translate(path: String, sure: bool, on_text: tauri::ipc::Channel<String>, ctx: tauri::State<'_, Ctx>) -> Res<Option<String>> {
+    use coxswain_core::manual::Translator;
     use std::sync::atomic::Ordering;
     let cfg = ctx.cfg().search.clone();
-    if coxswain_core::manual::translator(&cfg) == coxswain_core::manual::Translator::Off {
-        return Err(coxswain_core::t!("manual.translate_off"));
+    match coxswain_core::manual::translator(&cfg) {
+        Translator::Off => return Err(coxswain_core::t!("manual.translate_off")),
+        Translator::Away { host, .. } if !sure => return Err(coxswain_core::t!("manual.translate_away", "host" => host)),
+        _ => {}
     }
     let me = TRANSLATING.fetch_add(1, Ordering::SeqCst) + 1;
     tauri::async_runtime::spawn_blocking(move || {
         let lang = coxswain_core::i18n::language();
-        coxswain_core::manual::translate(&cfg, &path, lang, |so_far| TRANSLATING.load(Ordering::SeqCst) == me && on_text.send(so_far.to_string()).is_ok()).map(|d| d.is_some())
+        coxswain_core::manual::translate(&cfg, &path, lang, |so_far| TRANSLATING.load(Ordering::SeqCst) == me && (so_far.is_empty() || on_text.send(so_far.to_string()).is_ok()))
     })
     .await
     .map_err(|e| e.to_string())?
