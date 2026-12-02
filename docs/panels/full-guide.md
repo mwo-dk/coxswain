@@ -80,9 +80,10 @@ model on your server. Nothing else is used, and nothing is downloaded for it.
 
 A page goes to the model in pieces of a few paragraphs; code blocks are kept as they are and not
 sent. A whole translation is kept in Coxswain's cache, under `previews/guide/<language>/`, named
-by the English page's text: the next time it shows at once, and a page that changed in a newer
+by the English page's text and the model: the next time it shows at once, and a page that changed in a newer
 version is translated anew. Clear it with the previews in [Disk use](../reference/disk-use.md).
-A translation stopped half-way is not kept.
+A translation stopped half-way, or one the model cut short or left empty, is not kept: the page
+shows in English again with *The translation came back cut short or empty, so it was not kept.*
 
 **Nothing leaves the machine** with the built-in chat model or a server on this machine
 (`localhost`, `127.0.0.1`, `::1`). With a server elsewhere the page goes there, so the button's
@@ -123,7 +124,8 @@ a picture, opens your browser, and only when you click it.
 #### Why is it in English?
 
 The guide is long and changes every week, so it is written in English only. The features in
-[Features and questions](features.md), their questions and answers are in your language.
+[Features and questions](features.md), their questions and answers are in your language. With
+Ask set up, [Translate this page](#translate-this-page) has your own model translate a page.
 
 #### How do I search it?
 

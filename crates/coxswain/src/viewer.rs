@@ -477,6 +477,11 @@ impl Viewer {
         self.swap_text(text);
     }
 
+    /// The key line.
+    pub fn set_keys(&mut self, keys: String) {
+        self.key_line = keys;
+    }
+
     /// The text replaced, the place on it kept (a translation growing as it comes).
     pub fn swap_text(&mut self, text: &str) {
         self.body = Body::Whole(text.lines().map(str::to_owned).collect());

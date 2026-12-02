@@ -23,6 +23,8 @@
   let field = $state();
   // The page drawn last (and in which language), so a move to an anchor on it is no new drawing.
   let drawn = "";
+  // The page last read, so a translation growing piece by piece does not read it again.
+  let page = null;
   // Who translates (`manual::Translator`), the language, and why there is none (said once).
   let tr = $state({ who: { kind: "off" }, language: "", off: null });
   // The page's translation shown (so far, while it comes), and whether it is still coming; a
@@ -35,30 +37,36 @@
   invoke("manual_contents").then((c) => (contents = c), (e) => (error = String(e)));
   invoke("manual_translator").then((x) => (tr = x), () => {});
 
-  /** Translate the page shown: kept from before, or made now and shown as it comes. */
+  // Each translation started; one that ended or was left (English, another page) is not the
+  // one shown.
+  let run = 0;
+
+  /** Translate the page shown: kept from before, or made now and shown as it comes. `sure`:
+   *  the user said yes to sending it to a server elsewhere. */
   async function translate(sure = false) {
     if (tr.who.kind === "away" && !sure) return void (asking = true);
     asking = false;
     trError = "";
-    const path = m.path;
+    const [path, me] = [m.path, ++run];
     const kept = await invoke("manual_cached", { path });
-    if (kept != null) return void (m.path === path && (translated = kept));
+    if (me !== run) return;
+    if (kept != null) return void (translated = kept);
     const on = new Channel();
-    on.onmessage = (text) => m.path === path && translating && (translated = text);
-    translating = true;
-    translated = "";
+    on.onmessage = (text) => me === run && (translated = text);
+    [translating, translated] = [true, ""];
     try {
-      await invoke("manual_translate", { path, onText: on });
+      const whole = await invoke("manual_translate", { path, sure, onText: on });
+      if (me === run && whole != null) translated = whole;
     } catch (e) {
-      trError = String(e);
-      translated = null;
+      if (me === run) [trError, translated] = [String(e), null];
     } finally {
-      translating = false;
+      if (me === run) translating = false;
     }
   }
   /** Back to the English page; a translation still coming stops. */
   function english() {
     if (translating) invoke("manual_translate_stop");
+    run++;
     [translated, translating, asking, trError] = [null, false, false, ""];
   }
 
@@ -113,7 +121,8 @@
     (async () => {
       try {
         if (key !== drawn) {
-          const p = await invoke("manual_page", { path });
+          if (page?.path !== path) page = await invoke("manual_page", { path });
+          const p = page;
           const out = prepare(await renderMarkdown(text ?? p.text));
           if (m.path !== path || translated !== text) return;
           const moved = drawn.split("\n")[0] !== path;
@@ -216,7 +225,7 @@
         </ul>
       </nav>
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-      <article bind:this={article} class="markdown" lang={translated == null ? "en" : null} aria-label={title} onclick={click}>
+      <article bind:this={article} class="markdown" lang={translated == null ? "en" : ui.cfg.language} aria-label={title} onclick={click}>
         {#if error}<p class="err">{error}</p>{:else}{@html html}{/if}
       </article>
     </div>

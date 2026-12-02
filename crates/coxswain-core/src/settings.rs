@@ -726,7 +726,8 @@ pub fn is_local(url: &str) -> bool {
     } else {
         h.split(':').next().unwrap_or(h)
     };
-    matches!(name, "localhost" | "::1") || name.starts_with("127.")
+    // A name that only starts like a loopback address (`127.0.0.1.nip.io`) is not one.
+    name.eq_ignore_ascii_case("localhost") || name.parse::<std::net::IpAddr>().is_ok_and(|a| a.is_loopback())
 }
 
 /// The server that makes the vectors (or Ask's, with the built-in model: Ollama here).
@@ -1590,6 +1591,9 @@ mod tests {
                 && is_local("http://[::1]:1234")
         );
         assert!(!is_local("http://my-server:13305/api/v1"));
+        for away in ["http://127.0.0.1.nip.io:11434", "http://127.evil.com", "http://localhost.evil.com", "http://0.0.0.0:11434", "http://[::ffff:8.8.8.8]:1"] {
+            assert!(!is_local(away), "{away}");
+        }
         assert_eq!(
             (
                 registry("docker.io/pandoc/core"),

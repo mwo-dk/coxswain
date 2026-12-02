@@ -720,11 +720,11 @@ pub struct Turn {
     pub error: Option<String>,
 }
 
-/// What a guide page's translation thread sends: the text so far, then whether it finished
-/// (false: stopped) or why it failed.
+/// What a guide page's translation thread sends: the text so far, then the whole of it (none:
+/// stopped) or why it failed.
 enum Translated {
     SoFar(String),
-    Done(Result<bool, String>),
+    Done(Result<Option<String>, String>),
 }
 
 /// What an Ask sends back while it runs.
@@ -807,7 +807,7 @@ pub struct App {
     /// A guide page being translated (**t** in its viewer): the page, what comes, and Stop.
     translating: Option<(String, mpsc::Receiver<Translated>, std::sync::Arc<std::sync::atomic::AtomicBool>)>,
     /// The server elsewhere the user was told a page goes to: the next **t** sends it.
-    translate_sure: Option<String>,
+    translate_sure: Option<(String, String)>,
     ask_stop: Arc<std::sync::atomic::AtomicBool>,
     /// The chat model Ask last checked, the answer on its way, and why it cannot answer.
     ask_checked: Option<String>,
@@ -2271,7 +2271,9 @@ impl App {
         let text = coxswain_core::manual::text(path).unwrap_or_default();
         let title = t!("manual.page_title", "title" => coxswain_core::manual::title(path));
         let mut v = viewer::Viewer::guide(path, title, text, line);
-        v.retext(t!("manual.page_title", "title" => coxswain_core::manual::title(path)), text, false, self.manual_keys(false));
+        v.set_keys(self.manual_keys(false));
+        // A yes to a server elsewhere was for the page it was asked on.
+        self.translate_sure = None;
         // Why there is no t: said once.
         if let Some(why) = coxswain_core::manual::translate_off_notice(&self.cfg.search) {
             v.say(why);
@@ -2297,7 +2299,7 @@ impl App {
         let title = manual::title(&path);
         let lang = coxswain_core::i18n::language();
         if v.translated {
-            self.translating = None;
+            (self.translating, self.translate_sure) = (None, None);
             v.retext(t!("manual.page_title", "title" => title), manual::text(&path).unwrap_or_default(), false, self.manual_keys(false));
             return self.dialog = Some(Dialog::View { v, back });
         }
@@ -2307,9 +2309,9 @@ impl App {
                 v.say(t!("manual.translate_off"));
                 return self.dialog = Some(Dialog::View { v, back });
             }
-            Translator::Away { host, .. } if self.translate_sure.as_deref() != Some(host.as_str()) => {
+            Translator::Away { host, .. } if self.translate_sure.as_ref() != Some(&(host.clone(), path.clone())) => {
                 v.say(t!("manual.translate_away_tui", "host" => host));
-                self.translate_sure = Some(host.clone());
+                self.translate_sure = Some((host.clone(), path.clone()));
                 return self.dialog = Some(Dialog::View { v, back });
             }
             Translator::Here { model } | Translator::Away { model, .. } => model.clone(),
@@ -2317,7 +2319,7 @@ impl App {
         // Asked again for the next page.
         self.translate_sure = None;
         let shown_title = t!("manual.machine_title", "title" => title, "model" => model);
-        if let Some(done) = manual::cached(&path, lang) {
+        if let Some(done) = manual::cached(&path, lang, &model) {
             v.retext(shown_title, &done, true, self.manual_keys(true));
             return self.dialog = Some(Dialog::View { v, back });
         }
@@ -2326,8 +2328,8 @@ impl App {
         let (cfg, p, l, halt) = (self.cfg.search.clone(), path.clone(), lang.to_string(), stop.clone());
         std::thread::spawn(move || {
             let send = tx.clone();
-            let done = manual::translate(&cfg, &p, &l, |so_far| !halt.load(std::sync::atomic::Ordering::Relaxed) && send.send(Translated::SoFar(so_far.to_string())).is_ok());
-            let _ = tx.send(Translated::Done(done.map(|d| d.is_some())));
+            let done = manual::translate(&cfg, &p, &l, |so_far| !halt.load(std::sync::atomic::Ordering::Relaxed) && (so_far.is_empty() || send.send(Translated::SoFar(so_far.to_string())).is_ok()));
+            let _ = tx.send(Translated::Done(done));
         });
         v.say(t!("manual.translating", "model" => model));
         v.retext(shown_title, manual::text(&path).unwrap_or_default(), true, self.manual_keys(true));
@@ -2350,12 +2352,22 @@ impl App {
             match m {
                 Translated::SoFar(text) => last = Some(text),
                 Translated::Done(done) => {
-                    if let Some(text) = last.take() {
-                        v.swap_text(&text);
-                    }
                     match done {
-                        Ok(_) => v.say(t!("manual.machine_done")),
-                        Err(e) => v.say(t!("manual.translate_failed", "error" => e)),
+                        Ok(whole) => {
+                            if let Some(text) = whole.or(last.take()) {
+                                v.swap_text(&text);
+                            }
+                            v.say(t!("manual.machine_done"));
+                        }
+                        // Back to English: no half translation stands as one.
+                        Err(e) => {
+                            let title = t!("manual.page_title", "title" => coxswain_core::manual::title(&path));
+                            let keys = self.manual_keys(false);
+                            if let Some(Dialog::View { v, .. }) = &mut self.dialog {
+                                v.retext(title, coxswain_core::manual::text(&path).unwrap_or_default(), false, keys);
+                                v.say(t!("manual.translate_failed", "error" => e));
+                            }
+                        }
                     }
                     return;
                 }
