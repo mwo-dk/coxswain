@@ -1265,8 +1265,8 @@ pub(crate) fn wrap(s: &str, width: usize) -> Vec<String> {
 }
 
 /// F1 → Features as lines: an area heading where the area changes (unfiltered), each feature's
-/// title with its keys, its line, its tour (*Try it*) when it has one, and its questions with
-/// their answers. Also the line of the
+/// title with its keys, its line, its questions with their answers, and its tour (*Try it*)
+/// when it has one. Also the line of the
 /// feature under the cursor.
 fn feature_lines(list: &[coxswain_core::features::Entry], cursor: usize, headings: bool, width: usize, t: &config::Theme) -> (Vec<Line<'static>>, usize) {
     let (mut v, mut at) = (vec![], 0);
@@ -1285,7 +1285,11 @@ fn feature_lines(list: &[coxswain_core::features::Entry], cursor: usize, heading
         let style = if i == cursor { sty(&t.dialog_input) } else { dstyle(t).add_modifier(Modifier::BOLD) };
         v.push(Line::from(Span::styled(fit(&head, width), style)));
         v.extend(wrap(&e.what, width.saturating_sub(3)).into_iter().map(|l| Line::from(format!("   {l}"))));
-        // Try it: the tour's steps, numbered, then where Enter goes.
+        for (q, a) in &e.qa {
+            v.extend(wrap(q, width.saturating_sub(3)).into_iter().map(|l| Line::from(format!("   {l}")).bold()));
+            v.extend(wrap(a, width.saturating_sub(5)).into_iter().map(|l| Line::from(format!("     {l}"))));
+        }
+        // After the questions (they stay in sight), Try it: the tour's steps, numbered, then where Enter goes.
         if !e.tour.is_empty() {
             v.push(Line::from(format!("   {}", t!("features.try_it"))).bold());
             for (n, step) in e.tour.iter().enumerate() {
@@ -1293,10 +1297,6 @@ fn feature_lines(list: &[coxswain_core::features::Entry], cursor: usize, heading
                 v.extend(lines.into_iter().enumerate().map(|(i, l)| Line::from(if i == 0 { format!("   {}. {l}", n + 1) } else { format!("      {l}") })));
             }
             v.push(Line::from(format!("   {}", t!("features.tour_end_tui"))).dim());
-        }
-        for (q, a) in &e.qa {
-            v.extend(wrap(q, width.saturating_sub(3)).into_iter().map(|l| Line::from(format!("   {l}")).bold()));
-            v.extend(wrap(a, width.saturating_sub(5)).into_iter().map(|l| Line::from(format!("     {l}"))));
         }
     }
     (v, at)

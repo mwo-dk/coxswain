@@ -88,9 +88,11 @@ questions.
 |---|---|---|
 | Where | *Try it* under the feature's line: click it to fold the steps out; *Full guide (English)* under the last step opens the page | *Try it* and the numbered steps under the feature's line; **Enter** opens the page |
 
-Tours so far: Find, Ask your files, Delete (with the bin and undo), Archives as folders, Compare
-files, Marking files (with copying), Text and code in the preview, Smart search setup, Tabs and
-panes, and Settings. The other features follow.
+Tours so far: Find, Ask, Delete (with the bin and undo), Archives as folders, Compare files,
+Marking files (with copying), Text and code in the preview, Smart search setup, Tabs and panes,
+and Settings. The other features follow. A step that only the desktop app has says so (the
+preview pane, tabs), with the terminal app's way beside it where there is one. In the terminal
+app the tour comes after the feature's questions.
 
 ## Read more
 

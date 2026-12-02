@@ -536,7 +536,9 @@ mod tests {
             if most_used.contains(&f.id) {
                 assert!((3..=5).contains(&n), "{}: {n} steps", f.id);
             }
-            assert!(crate::i18n::tr(&format!("feature.{}.try{}", f.id, n + 2), &[]).starts_with("feature."), "{}: a gap in its steps", f.id);
+            for i in n + 1..=9 {
+                assert!(crate::i18n::tr(&format!("feature.{}.try{i}", f.id), &[]).starts_with("feature."), "{}: a gap in its steps", f.id);
+            }
         }
     }
 
