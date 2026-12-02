@@ -4949,5 +4949,6 @@
  "manual.translate_failed": "翻譯失敗：{error}",
  "manual.key_translate": "t 翻譯成{language}",
  "manual.key_english": "t 英文頁面",
- "manual.translate_off": "「翻譯此頁」需要搭配模型的提問：內建聊天模型或伺服器，在「設定 → 提問」中設定。"
+ "manual.translate_off": "「翻譯此頁」需要搭配模型的提問：內建聊天模型或伺服器，在「設定 → 提問」中設定。",
+ "manual.translate_cut": "翻譯傳回時被截斷或為空，因此沒有保留。"
 }

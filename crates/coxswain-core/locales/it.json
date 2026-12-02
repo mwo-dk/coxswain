@@ -5134,5 +5134,6 @@
  "manual.translate_failed": "La traduzione non è riuscita: {error}",
  "manual.key_translate": "t traduci in {language}",
  "manual.key_english": "t pagina inglese",
- "manual.translate_off": "Traduci questa pagina richiede Chiedi con un modello: il modello di chat integrato, o un server, in Impostazioni → Chiedi."
+ "manual.translate_off": "Traduci questa pagina richiede Chiedi con un modello: il modello di chat integrato, o un server, in Impostazioni → Chiedi.",
+ "manual.translate_cut": "La traduzione è tornata troncata o vuota, quindi non è stata tenuta."
 }

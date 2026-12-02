@@ -5036,5 +5036,6 @@
  "manual.translate_failed": "Itzulpenak huts egin du: {error}",
  "manual.key_translate": "t itzuli hizkuntza honetara: {language}",
  "manual.key_english": "t ingelesezko orria",
- "manual.translate_off": "Itzuli orri hau eginbideak Galdetu behar du eredu batekin: txat-eredu integratua edo zerbitzari bat, Ezarpenak → Galdetu atalean."
+ "manual.translate_off": "Itzuli orri hau eginbideak Galdetu behar du eredu batekin: txat-eredu integratua edo zerbitzari bat, Ezarpenak → Galdetu atalean.",
+ "manual.translate_cut": "Itzulpena moztuta edo hutsik itzuli da, eta ez da gorde."
 }

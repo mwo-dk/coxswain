@@ -4938,5 +4938,6 @@
  "manual.translate_failed": "翻訳に失敗しました: {error}",
  "manual.key_translate": "t {language}に翻訳",
  "manual.key_english": "t 英語のページ",
- "manual.translate_off": "「このページを翻訳」には、モデルを設定した質問が必要です。内蔵チャットモデルかサーバーを 設定 → 質問 で選んでください。"
+ "manual.translate_off": "「このページを翻訳」には、モデルを設定した質問が必要です。内蔵チャットモデルかサーバーを 設定 → 質問 で選んでください。",
+ "manual.translate_cut": "翻訳が途中で切れているか空だったため、保存しませんでした。"
 }

@@ -5134,5 +5134,6 @@
  "manual.translate_failed": "Tulkošana neizdevās: {error}",
  "manual.key_translate": "t tulkot: {language}",
  "manual.key_english": "t angļu valodas lapa",
- "manual.translate_off": "Lai tulkotu šo lapu, vajag Jautāt ar modeli: iebūvēto tērzēšanas modeli vai serveri, Iestatījumi → Jautāt."
+ "manual.translate_off": "Lai tulkotu šo lapu, vajag Jautāt ar modeli: iebūvēto tērzēšanas modeli vai serveri, Iestatījumi → Jautāt.",
+ "manual.translate_cut": "Tulkojums atgriezās saīsināts vai tukšs, tāpēc tas netika paturēts."
 }

@@ -5134,5 +5134,6 @@
  "manual.translate_failed": "La traducción falló: {error}",
  "manual.key_translate": "t traducir al {language}",
  "manual.key_english": "t página en inglés",
- "manual.translate_off": "Traducir esta página necesita Preguntar con un modelo: el modelo de chat incluido, o un servidor, en Configuración → Preguntar."
+ "manual.translate_off": "Traducir esta página necesita Preguntar con un modelo: el modelo de chat incluido, o un servidor, en Configuración → Preguntar.",
+ "manual.translate_cut": "La traducción volvió cortada o vacía, así que no se guardó."
 }

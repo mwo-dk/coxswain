@@ -4938,5 +4938,6 @@
  "manual.translate_failed": "번역하지 못했습니다: {error}",
  "manual.key_translate": "t {language}(으)로 번역",
  "manual.key_english": "t 영어 페이지",
- "manual.translate_off": "이 페이지 번역에는 모델이 있는 질문하기가 필요합니다: 내장 채팅 모델 또는 서버를 설정 → 질문하기에서 고르세요."
+ "manual.translate_off": "이 페이지 번역에는 모델이 있는 질문하기가 필요합니다: 내장 채팅 모델 또는 서버를 설정 → 질문하기에서 고르세요.",
+ "manual.translate_cut": "번역이 잘리거나 비어서 돌아왔으므로 보관하지 않았습니다."
 }

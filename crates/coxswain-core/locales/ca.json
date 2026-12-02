@@ -5134,5 +5134,6 @@
  "manual.translate_failed": "La traducció ha fallat: {error}",
  "manual.key_translate": "t tradueix al {language}",
  "manual.key_english": "t pàgina en anglès",
- "manual.translate_off": "Tradueix aquesta pàgina necessita Pregunta amb un model: el model de xat integrat, o un servidor, a Paràmetres → Pregunta."
+ "manual.translate_off": "Tradueix aquesta pàgina necessita Pregunta amb un model: el model de xat integrat, o un servidor, a Paràmetres → Pregunta.",
+ "manual.translate_cut": "La traducció ha tornat retallada o buida, així que no s'ha conservat."
 }

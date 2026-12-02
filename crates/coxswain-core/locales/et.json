@@ -5036,5 +5036,6 @@
  "manual.translate_failed": "Tõlkimine ebaõnnestus: {error}",
  "manual.key_translate": "t tõlgi keelde: {language}",
  "manual.key_english": "t ingliskeelne leht",
- "manual.translate_off": "Lehe tõlkimiseks on vaja Küsi mudelit: sisseehitatud vestlusmudelit või serverit, kohas Sätted → Küsi."
+ "manual.translate_off": "Lehe tõlkimiseks on vaja Küsi mudelit: sisseehitatud vestlusmudelit või serverit, kohas Sätted → Küsi.",
+ "manual.translate_cut": "Tõlge tuli tagasi kärbituna või tühjana, seega seda ei säilitatud."
 }

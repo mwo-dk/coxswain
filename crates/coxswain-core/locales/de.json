@@ -5036,5 +5036,6 @@
  "manual.translate_failed": "Die Übersetzung ist fehlgeschlagen: {error}",
  "manual.key_translate": "t auf {language} übersetzen",
  "manual.key_english": "t englische Seite",
- "manual.translate_off": "Diese Seite übersetzen braucht Fragen mit einem Modell: das eingebaute Chatmodell oder einen Server, in Einstellungen → Fragen."
+ "manual.translate_off": "Diese Seite übersetzen braucht Fragen mit einem Modell: das eingebaute Chatmodell oder einen Server, in Einstellungen → Fragen.",
+ "manual.translate_cut": "Die Übersetzung kam gekürzt oder leer zurück und wurde deshalb nicht behalten."
 }

@@ -5036,5 +5036,6 @@
  "manual.translate_failed": "Oversættelsen mislykkedes: {error}",
  "manual.key_translate": "t oversæt til {language}",
  "manual.key_english": "t engelsk side",
- "manual.translate_off": "Oversæt denne side kræver Spørg med en model: den indbyggede chatmodel eller en server, i Indstillinger → Spørg."
+ "manual.translate_off": "Oversæt denne side kræver Spørg med en model: den indbyggede chatmodel eller en server, i Indstillinger → Spørg.",
+ "manual.translate_cut": "Oversættelsen kom tilbage afkortet eller tom, så den blev ikke gemt."
 }
