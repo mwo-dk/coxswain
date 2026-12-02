@@ -1,0 +1,1 @@
+| **Find says what Tab does.** A dim line under the kinds (All, Names, In files, About, Ask) says what the current kind shows and which kind Tab goes to next, in both apps. | [Find](search/find-file.md#kinds-all-names-in-files-about-ask) |

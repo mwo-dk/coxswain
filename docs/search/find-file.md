@@ -48,6 +48,7 @@ From the top:
 | The field | ⌕ and the field; empty, it says the scope and the key that changes it: *Find everywhere…   Ctrl+F: only in rocket*, or *Find in rocket…   Ctrl+F: everywhere* | `find: ` and what you typed (`ask: ` in the answer); empty, the same text, dimmed |
 | The scope | Two buttons at the right, *Everywhere* and *In rocket* (the active panel's folder); the one in force is lit | `[ everywhere \| in rocket ]` at the right of the field; the one in force is inverted |
 | The kinds | Buttons *All · Names · In files · About · Ask*, the current one lit | The same words on the second line, the current one in the cursor colour |
+| The kind line | One dim line under the buttons: what the current kind shows, and *Tab: Names* (the kind Tab goes to), e.g. *Every kind, five hits each · Tab: Names* | The same, under the second line |
 | The list | The *Ask* row, then the groups, each with its heading and *5 of 19* | The same; headings in capitals in the `header` colour |
 | Footer, line 1 | What can be searched: *563 files indexed · text of 112 files · meaning for 112*, with *· 412 still to read*, *· building index…* or *· paused on battery* while they apply | The same |
 | Footer, line 2 | The keys: *Enter go to · Ctrl+Enter ask · Tab kind · Alt+F7 scope · F4 edit · F1 syntax · Esc close* | The same with *Alt+Enter ask* and *F3 view* |
@@ -109,7 +110,8 @@ fused](meaning.md#how-words-and-meaning-are-ranked-together)).
 | **Ask** | The answer area: what you type goes to Ask | **Ctrl+F7**; **Tab** | `?` at the start |
 
 **Tab** goes to the next kind, **Shift+Tab** to the one before, round: All → Names → In files →
-About → Ask → All. In the desktop app a click on a kind does the same.
+About → Ask → All. A dim line under the kinds always says what the current one shows and which
+kind **Tab** goes to. In the desktop app a click on a kind does the same.
 
 **Prefixes** are typed at the start of the field and turn their kind on while they are there:
 `text: rocket` searches the words alone, `about: brændstof` meaning alone, `? what does it cost`

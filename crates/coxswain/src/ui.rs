@@ -908,7 +908,7 @@ fn search(f: &mut Frame, app: &mut App, full: Rect) {
     let (prefix, question) = find::parse(&query);
     let kind = prefix.unwrap_or(chip);
     let answer = show == crate::Show::Answer || kind == Kind::Ask;
-    let [q, chips, list, foot, keys] = Layout::vertical([Constraint::Length(1), Constraint::Length(1), Constraint::Min(0), Constraint::Length(1), Constraint::Length(1)]).areas(inner);
+    let [q, chips, hint, list, foot, keys] = Layout::vertical([Constraint::Length(1), Constraint::Length(1), Constraint::Length(1), Constraint::Min(0), Constraint::Length(1), Constraint::Length(1)]).areas(inner);
     let dim = dstyle(&t).add_modifier(Modifier::DIM);
     let hit_style = sty(&t.search_hit);
     let folder = if coxswain_core::bin::is_bin(&dir) { t!("sidebar.bin") } else { dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| dir.display().to_string()) };
@@ -950,6 +950,7 @@ fn search(f: &mut Frame, app: &mut App, full: Rect) {
         spans.push(Span::raw(" "));
     }
     f.render_widget(Paragraph::new(Line::from(spans)), chips);
+    f.render_widget(Paragraph::new(fit(&(if answer { Kind::Ask } else { kind }).hint(chip), hint.width as usize)).style(dim), hint);
     f.render_widget(Paragraph::new(fit(&find::footer(&now), foot.width as usize)).style(dim), foot);
     let keys_text = if answer {
         t!("find.keys_answer_tui")
