@@ -76,6 +76,7 @@ pub mod kicad;
 #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
 mod kq;
 pub mod machine;
+pub mod manual;
 pub mod meaning;
 pub mod media;
 pub mod menu;

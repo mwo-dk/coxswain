@@ -174,3 +174,7 @@ wasmparser = { version = "0.263", optional = true, default-features = false, fea
 candle-core = { version = "0.11.0", features = ["metal"] }
 candle-nn = { version = "0.11.0", features = ["metal"] }
 candle-transformers = { version = "0.11.0", features = ["metal"] }
+
+# Packs the built-in guide (`build.rs`, `manual`).
+[build-dependencies]
+miniz_oxide = "0.9.1"

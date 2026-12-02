@@ -117,6 +117,18 @@ export function gitFacts(dir) {
 
 /** Read what Ctrl+Z would undo. After an operation that went well, `ok` is said on the status
  *  line, with how to undo it when it can be. */
+/** The full guide built in, at the page of the feature `id` (none: its index); Esc goes back to
+ *  `back`. A build without the guide opens the page on GitHub in the browser instead. */
+export async function openManual(id = null, back = null) {
+  try {
+    const path = await invoke("manual_open", { feature: id });
+    if (path) ui.modal = { kind: "manual", path, anchor: "", history: [], back };
+    else ui.status = t("manual.on_github");
+  } catch (e) {
+    ui.status = String(e);
+  }
+}
+
 export async function refreshUndo(ok) {
   const [seq, label] = await invoke("undo_next").catch(() => [ui.undoSeq, ui.undo]);
   const fresh = seq !== ui.undoSeq;

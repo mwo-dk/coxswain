@@ -444,6 +444,20 @@ impl Viewer {
         }
     }
 
+    /// A page of the built-in guide (`manual`): its Markdown coloured, wrapped, at `line` (from
+    /// 0); no file behind it, so nothing to edit or hand to a pager.
+    pub fn guide(title: String, text: &str, line: usize) -> Viewer {
+        let mut v = Viewer::text(title, text);
+        let syntax = syntaxes().find_syntax_by_extension("md");
+        v.points = syntax.map(|s| vec![Point::new(s)]).unwrap_or_default();
+        v.syntax = syntax;
+        v.wrap = true;
+        v.top = line;
+        v.found = (line > 0).then_some(line);
+        v.key_line = t!("manual.keys_page");
+        v
+    }
+
     /// A text copy shown as the file it was made of: its name and format in the title.
     pub fn made_of(mut self, of: &Path, kind: String) -> Viewer {
         self.title = of.file_name().map_or_else(|| of.display().to_string(), |n| n.to_string_lossy().into_owned());
@@ -908,6 +922,8 @@ impl Viewer {
             (KeyCode::Esc, _) => return Outcome::Close,
             _ if matches!(action, Some(Action::Quit | Action::View)) => return Outcome::Close,
             // A text copy is not what is edited: its file is (the editor says when it is no text).
+            // Text with no file behind it (a guide page, a function's history): nothing to edit.
+            _ if matches!(action, Some(Action::Edit | Action::EditHere)) && self.path.as_os_str().is_empty() && self.original.is_none() => {}
             _ if matches!(action, Some(Action::Edit | Action::EditHere)) => {
                 return Outcome::Edit(self.original.clone().unwrap_or_else(|| self.path.clone()), action.unwrap());
             }
@@ -935,7 +951,7 @@ impl Viewer {
                 self.wrap = !self.wrap;
                 self.left = 0;
             }
-            (_, Some('p')) => return Outcome::Pager(self.path.clone()),
+            (_, Some('p')) if !self.path.as_os_str().is_empty() => return Outcome::Pager(self.path.clone()),
             (_, Some('h')) if self.original.is_some() => return Outcome::Original(self.original.clone().unwrap_or_default()),
             (_, Some('F' | 'E')) if file && self.still() => {}
             (_, Some('F')) if file => self.set_follow(!self.follow),

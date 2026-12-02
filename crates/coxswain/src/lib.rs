@@ -549,6 +549,9 @@ pub enum Dialog {
     /// F1 → Features (Tab in Help, F1 in a dialog): the filter, the features it keeps, the one
     /// under the cursor, what Enter (Show me) said, and the dialog Esc goes back to.
     Features { filter: String, list: Vec<coxswain_core::features::Entry>, cursor: usize, said: Option<String>, back: Option<Box<Dialog>> },
+    /// The full guide built in (F9 → Full guide, D in Help): its pages, or with words typed the
+    /// lines that hold them; Enter shows one in the viewer, Esc there comes back here.
+    Manual { filter: String, rows: Vec<coxswain_core::manual::Hit>, cursor: usize, back: Option<Box<Dialog>> },
     Message { title: String, text: String },
     /// Mistakes in config.toml, shown at start (`coxswain_core::notices::refused`): Enter opens
     /// the file at `line`, the first one's.
@@ -660,6 +663,7 @@ fn feature_of(d: &Dialog) -> Option<&'static str> {
         Dialog::Guide(_) => "first_run",
         Dialog::Refused { .. } => "configuration",
         Dialog::Keys { .. } => "change_keys",
+        Dialog::Manual { .. } => "features",
         Dialog::Help { .. } | Dialog::Features { .. } | Dialog::Message { .. } => return None,
     })
 }
@@ -2174,6 +2178,7 @@ impl App {
             }
             Action::Help => self.dialog = Some(Dialog::Help { scroll: 0 }),
             Action::Features => self.features(String::new(), None),
+            Action::FullGuide => self.manual(String::new(), None),
             Action::Settings => self.dialog = Some(Dialog::Settings(Box::new(settings::Settings::open(self, "")))),
             Action::DiskUse => self.dialog = Some(Dialog::Settings(Box::new(settings::Settings::open(self, "disk")))),
             Action::SuggestTranslation => self.status = Some(Self::suggest_translation()),
@@ -2225,6 +2230,34 @@ impl App {
     fn features(&mut self, filter: String, back: Option<Box<Dialog>>) {
         let list = coxswain_core::features::list(&self.cfg, &filter, false);
         self.dialog = Some(Dialog::Features { filter, list, cursor: 0, said: None, back });
+    }
+
+    /// The full guide's pages, or the lines that hold `filter`; Esc goes back to `back`. Not
+    /// built in (a crate from crates.io): its index on GitHub, in the browser.
+    fn manual(&mut self, filter: String, back: Option<Box<Dialog>>) {
+        if !coxswain_core::manual::built() {
+            self.dialog = back.map(|b| *b);
+            return self.status = Some(Self::show_me(&format!("{}{}", coxswain_core::manual::GITHUB, coxswain_core::manual::INDEX)));
+        }
+        let rows = Self::manual_rows(&filter);
+        self.dialog = Some(Dialog::Manual { filter, rows, cursor: 0, back });
+    }
+
+    /// The guide's contents, or the lines that hold `filter`.
+    fn manual_rows(filter: &str) -> Vec<coxswain_core::manual::Hit> {
+        if filter.trim().is_empty() {
+            let page = |p: &coxswain_core::manual::Page| coxswain_core::manual::Hit { path: p.path.clone(), title: p.title.clone(), line: 0, anchor: String::new(), text: String::new() };
+            coxswain_core::manual::contents().iter().map(page).collect()
+        } else {
+            coxswain_core::manual::search(filter)
+        }
+    }
+
+    /// The guide's page `path` in the viewer at `line`; Esc there goes back to `back`.
+    fn manual_page(&mut self, path: &str, line: usize, back: Option<Box<Dialog>>) {
+        let text = coxswain_core::manual::text(path).unwrap_or_default();
+        let title = t!("manual.page_title", "title" => coxswain_core::manual::title(path));
+        self.dialog = Some(Dialog::View { v: Box::new(viewer::Viewer::guide(title, text, line)), back });
     }
 
     /// Show me: the feature's page on GitHub in the browser, and the address on the terminal's
@@ -4797,13 +4830,22 @@ impl App {
             }
             Dialog::Help { .. } if matches!(ch, Some('g' | 'G')) => self.dialog = Some(Dialog::Guide(Box::default())),
             Dialog::Help { .. } if key.code == KeyCode::Tab => self.features(String::new(), None),
+            Dialog::Help { scroll } if matches!(ch, Some('d' | 'D')) => self.manual(String::new(), Some(Box::new(Dialog::Help { scroll }))),
             Dialog::Features { mut filter, mut list, mut cursor, mut said, back } => {
                 let last = list.len().saturating_sub(1);
                 let mut refilter = false;
                 match (key.code, ch) {
                     _ if esc || action == Some(Action::Help) => return self.dialog = back.map(|b| *b),
                     (KeyCode::Tab, _) => return self.dialog = Some(Dialog::Help { scroll: 0 }),
-                    (KeyCode::Enter, _) => said = list.get(cursor).map(|e| Self::show_me(&e.url)),
+                    // Read more: the feature's page in the built-in guide (on GitHub when the guide
+                    // is not built in); Esc in the viewer comes back here.
+                    (KeyCode::Enter, _) if cursor < list.len() => match coxswain_core::manual::feature(list[cursor].id) {
+                        Some(page) => {
+                            let here = Dialog::Features { filter, list, cursor, said: None, back };
+                            return self.manual_page(&page, 0, Some(Box::new(here)));
+                        }
+                        None => said = Some(Self::show_me(&list[cursor].url)),
+                    },
                     (KeyCode::Up, _) => cursor = cursor.saturating_sub(1),
                     (KeyCode::Down, _) => cursor = (cursor + 1).min(last),
                     (KeyCode::PageUp, _) => cursor = cursor.saturating_sub(5),
@@ -4820,6 +4862,33 @@ impl App {
                     (cursor, said) = (0, None);
                 }
                 self.dialog = Some(Dialog::Features { filter, list, cursor, said, back });
+            }
+            Dialog::Manual { mut filter, mut rows, mut cursor, back } => {
+                let last = rows.len().saturating_sub(1);
+                let mut refilter = false;
+                match (key.code, ch) {
+                    _ if esc => return self.dialog = back.map(|b| *b),
+                    (KeyCode::Enter, _) if cursor < rows.len() => {
+                        let (path, line) = (rows[cursor].path.clone(), rows[cursor].line);
+                        let here = Dialog::Manual { filter, rows, cursor, back };
+                        return self.manual_page(&path, line, Some(Box::new(here)));
+                    }
+                    (KeyCode::Up, _) => cursor = cursor.saturating_sub(1),
+                    (KeyCode::Down, _) => cursor = (cursor + 1).min(last),
+                    (KeyCode::PageUp, _) => cursor = cursor.saturating_sub(10),
+                    (KeyCode::PageDown, _) => cursor = (cursor + 10).min(last),
+                    (KeyCode::Backspace, _) => refilter = filter.pop().is_some(),
+                    (_, Some(c)) => {
+                        filter.push(c);
+                        refilter = true;
+                    }
+                    _ => {}
+                }
+                if refilter {
+                    rows = Self::manual_rows(&filter);
+                    cursor = 0;
+                }
+                self.dialog = Some(Dialog::Manual { filter, rows, cursor, back });
             }
             Dialog::Help { scroll } => match key.code {
                 KeyCode::Up => self.dialog = Some(Dialog::Help { scroll: scroll.saturating_sub(1) }),

@@ -501,6 +501,49 @@ async fn open_docs(id: String) -> Res<String> {
     Ok(url)
 }
 
+/// The full guide built in (`manual`): the page to open, the feature's (`feature`) or the index.
+/// None when this build has no guide: the page is opened on GitHub in the browser instead.
+#[tauri::command]
+async fn manual_open(feature: Option<String>) -> Res<Option<String>> {
+    use coxswain_core::manual;
+    if manual::built() {
+        return Ok(Some(feature.and_then(|id| manual::feature(&id)).unwrap_or_else(|| manual::INDEX.to_string())));
+    }
+    let url = match feature.and_then(|id| coxswain_core::features::find(&id)) {
+        Some(f) => f.url(),
+        None => format!("{}{}", manual::GITHUB, manual::INDEX),
+    };
+    tauri::async_runtime::spawn_blocking(move || bfs::open_default(Path::new(&url)).map_err(|e| e.to_string())).await.map_err(|e| e.to_string())??;
+    Ok(None)
+}
+
+/// The guide's pages in reading order.
+#[tauri::command]
+fn manual_contents() -> &'static [coxswain_core::manual::Page] {
+    coxswain_core::manual::contents()
+}
+
+/// A page of the guide: its title, its Markdown and its headings' anchors in order.
+#[tauri::command]
+fn manual_page(path: String) -> Res<serde_json::Value> {
+    use coxswain_core::manual;
+    let text = manual::text(&path).ok_or_else(|| format!("no page {path}"))?;
+    let anchors: Vec<String> = manual::headings(&path).into_iter().map(|h| h.anchor).collect();
+    Ok(serde_json::json!({ "path": path, "title": manual::title(&path), "text": text, "anchors": anchors }))
+}
+
+/// Where a link on the page `from` goes: a page of the guide, or an address for the browser.
+#[tauri::command]
+fn manual_follow(from: String, href: String) -> Option<coxswain_core::manual::Link> {
+    coxswain_core::manual::follow(&from, &href)
+}
+
+/// The lines of the guide that hold every word of `query`.
+#[tauri::command(async)]
+fn manual_search(query: String) -> Vec<coxswain_core::manual::Hit> {
+    coxswain_core::manual::search(&query)
+}
+
 #[tauri::command(async)]
 fn hints_reset(ctx: tauri::State<Ctx>) -> Res<()> {
     ctx.edit(|st| st.hints_shown.clear())
@@ -3175,7 +3218,7 @@ fn main() {
             clip_set, paste, start_drag, drop_keys, watch_dirs, #[cfg(feature = "games")] chess::chess_looks, #[cfg(feature = "games")] chess::chess_rows, #[cfg(feature = "games")] chess::chess_game, #[cfg(feature = "games")] chess::chess_positions, #[cfg(feature = "games")] chess::chess_hit, #[cfg(feature = "games")] chess::chess_close, #[cfg(feature = "games")] chess::chess_book, #[cfg(feature = "games")] chess::chess_is_book, #[cfg(feature = "games")] chess::chess_streams, #[cfg(feature = "games")] chess::chess_sniffed, #[cfg(feature = "games")] chess::chess_moves, #[cfg(feature = "games")] chess::chess_analyse, #[cfg(feature = "games")] chess::chess_remembered, #[cfg(feature = "games")] chess::chess_memory, chess_engines, chess_engine_test, chess_engine_set, chess_engine_config, #[cfg(feature = "games")] chess::chess_save_line, #[cfg(feature = "games")] chess::chess_save_origin, #[cfg(feature = "games")] chess::chess_review, #[cfg(feature = "games")] chess::chess_review_save, #[cfg(feature = "games")] chess::chess_position_games, #[cfg(feature = "games")] chess::chess_index_status, #[cfg(feature = "games")] chess::chess_index, #[cfg(feature = "games")] chess::chess_tree, #[cfg(feature = "games")] chess::chess_tree_move, #[cfg(feature = "games")] go::go_games, #[cfg(feature = "games")] go::go_game, #[cfg(feature = "games")] go::go_position, #[cfg(feature = "games")] go::go_hit, #[cfg(feature = "games")] go::go_close, logs::log_open, logs::log_close, logs::log_state, logs::log_rows, logs::log_shape, logs::log_row_of, logs::log_follow, preview::git_diff, #[cfg(feature = "data")] preview::sqlite_info, preview::epub_preview,
             preview::file_facts, preview::old_picture, preview::comic_pages, preview::module_names, preview::cert_info, #[cfg(feature = "bom")] bom::bom_info, #[cfg(feature = "bom")] bom::bom_node, #[cfg(feature = "bom")] bom::bom_diff, #[cfg(feature = "provenance")] provenance::provenance_info, #[cfg(feature = "provenance")] provenance::provenance_statements, #[cfg(feature = "provenance")] provenance::provenance_subject, #[cfg(feature = "provenance")] provenance::provenance_cancel, #[cfg(feature = "provenance")] provenance::provenance_sources, #[cfg(feature = "provenance")] provenance::provenance_diff, #[cfg(feature = "provenance")] provenance::provenance_bom, preview::mail_preview, preview::plist_xml, convert::preview_engines, convert::preview_cache, convert::clear_preview_cache,
             job_progress, job_stop, pack_room, convert::convert, convert::preview_tools, convert::preview_with, long_files_change, long_files_choices, convert::preview_sample, set_preview_tool, ebook::ebook_plan, ebook::ebook_run, ebook::ebook_progress, ebook::ebook_stop, convert::pull_image, convert::image_update, convert::remove_image, convert::pull_progress, convert::pull_stop, convert::searchable_plan, convert::searchable_run, convert::searchable_progress, convert::searchable_stop, convert::pdf_scanned, viruses::viruses_plan, viruses::viruses_run, viruses::viruses_progress, viruses::viruses_stop, viruses::viruses_act, viruses::viruses_facts, convert::media_thumbnail, convert::media_plan, convert::media_run, convert::media_progress, convert::media_stop, convert::export_plan, convert::export_run, convert::export_progress, convert::export_stop, convert::drawio_xml, convert::drawio_thumbnail, convert::adoc_blocks, convert::adoc_diagram, convert::gpx_map, dupes_scan,
-            dupes_progress, dupes_cancel, space_scan, space_progress, space_cancel, space_view, space_info, space_toward, space_gone, space_close, save_settings, search_status, search_level, guide_seen, nerd_font, copy_text, features, settings_find, open_docs, models_list, models_action, disk_list, disk_clear, own_store, work::sums_algos, work::sums_make, work::sums_verify, work::work_progress, work::work_stop, transcribe_plan, transcribe, transcript, whisper_models, work::split_sizes, work::split_size, work::split_file, work::join_plan, work::join_parts, remote::remote_run, remote::remote_progress, remote::remote_stop, pick_choose, pick_save,
+            dupes_progress, dupes_cancel, space_scan, space_progress, space_cancel, space_view, space_info, space_toward, space_gone, space_close, save_settings, search_status, search_level, guide_seen, nerd_font, copy_text, features, settings_find, open_docs, manual_open, manual_contents, manual_page, manual_follow, manual_search, models_list, models_action, disk_list, disk_clear, own_store, work::sums_algos, work::sums_make, work::sums_verify, work::work_progress, work::work_stop, transcribe_plan, transcribe, transcript, whisper_models, work::split_sizes, work::split_size, work::split_file, work::join_plan, work::join_parts, remote::remote_run, remote::remote_progress, remote::remote_stop, pick_choose, pick_save,
         ]))
         .build(tauri::generate_context!())
         .expect("error while running Coxswain")
