@@ -8,8 +8,8 @@ on a feature in [Features and questions](features.md), which opens that feature'
 search it. The guide is in English, and says so; the features, their questions and answers in
 F1 are in your language.
 
-<!-- screenshot: panels-full-guide.png: the desktop app's Full guide (English) at Find, the contents at the left, the search field above them, the page at the right -->
-<!-- screenshot: panels-full-guide-tui.png: the terminal app's Full guide (English) with "bin" typed: the lines of the guide that hold it, each with its page's title, the key line at the bottom -->
+![The desktop app's Full guide (English), "This guide is in English." beside the title, Back, Contents and Close at the right: the search field and the contents at the left, the Find page at the right with its first picture shown as a link, Picture: … (opens on GitHub)](../screenshots/panels-full-guide.png)
+![The terminal app's Full guide (English) with "bin" typed: the lines of the guide that hold it, each after its page's title, the first one lit, and the key line Type to search the guide · ↑↓ PgUp PgDn choose · Enter read · Esc close](../screenshots/panels-full-guide-tui.png)
 
 - [How to open it](#how-to-open-it)
 - [What you see](#what-you-see)
