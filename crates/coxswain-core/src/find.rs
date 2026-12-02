@@ -51,6 +51,18 @@ impl Kind {
             Kind::Ask => "find.kind_ask",
         })
     }
+
+    /// One line: what this kind shows, and that Tab goes on to the next one.
+    pub fn hint(self) -> String {
+        let next = self.next(false).label();
+        match self {
+            Kind::All => t!("find.hint_all", "next" => next),
+            Kind::Names => t!("find.hint_names", "next" => next),
+            Kind::InFiles => t!("find.hint_in_files", "next" => next),
+            Kind::About => t!("find.hint_about", "next" => next),
+            Kind::Ask => t!("find.hint_ask", "next" => next),
+        }
+    }
 }
 
 /// What a query looks like, which decides the order of the groups.
