@@ -103,7 +103,7 @@ went over, so it is either in the bin whole or where it was. A pipe, a socket or
 a folder that holds one, cannot be moved there. **F8** on a pipe, a socket or a device asks
 *No bin on this disk: delete … for good?* instead: **Yes** deletes it for good. A folder is not
 looked into before that question, so **F8** on one that holds a pipe fails with *cannot go to
-the bin from here*: use **Shift+F8**. Marked among other files, the others go to the bin and
+the bin from here, so it is left as it is*: use **Shift+F8**. Marked among other files, the others go to the bin and
 what cannot be moved stays where it is, named in the error. The same holds for a folder
 mounted a second time from your home's disk (a container's or toolbox's bind mount), where a
 rename into the bin is refused too. A pane folder that is a link to another disk (`~/big`
