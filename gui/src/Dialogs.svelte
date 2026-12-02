@@ -2,7 +2,7 @@
   // Every modal: prompts, confirmations, find file, menus, batch rename, tags, help.
   // App forwards keys through `handleKey`; returning true means "handled".
   import { tick, untrack } from "svelte";
-  import { ui, tab, cd, showInTab, load, openPackage, refreshUndo, actionLabel, keysOf, gitTool, applyViruses, openReplace, reloadAll, syncRun } from "./app.svelte.js";
+  import { ui, tab, cd, showInTab, openManual, load, openPackage, refreshUndo, actionLabel, keysOf, gitTool, applyViruses, openReplace, reloadAll, syncRun } from "./app.svelte.js";
   import { failure } from "./errors.js";
   import { Channel } from "@tauri-apps/api/core";
   import { invoke, takesPassword, withEnding, packFormat, basename, parent, size, date, TAGS, TAG_COLORS, tagName, isHistory, historyOf, chessFormat, moduleOff } from "./lib.js";
@@ -43,7 +43,7 @@
 
   /** The feature (`coxswain_core::features`) each kind of window is about, for F1 in it; a
    *  modal's own `feature` wins. */
-  const FEATURE_OF = { pack: "pack_and_extract", props: "properties", rename: "batch_rename", attrs: "permissions_and_dates", sync: "compare_folders", replace: "find_replace", tag: "tags", settings: "settings_window", dupes: "duplicates", bom: "cbom", chess: "chess", editor: "editor", compare: "compare_files", go: "go", provenance: "provenance", guide: "first_run", setup: "search_setup", search: "find_file" };
+  const FEATURE_OF = { pack: "pack_and_extract", props: "properties", rename: "batch_rename", attrs: "permissions_and_dates", sync: "compare_folders", replace: "find_replace", tag: "tags", settings: "settings_window", dupes: "duplicates", bom: "cbom", chess: "chess", editor: "editor", compare: "compare_files", go: "go", provenance: "provenance", guide: "first_run", manual: "full_guide", setup: "search_setup", search: "find_file" };
 
   /** F1 → Features, filtered to the feature of the window `from` (none: all of them). */
   export function features(from) {
@@ -66,8 +66,8 @@
     invoke("features", { query }).then((list) => ui.modal === m && (m.filter ?? "") === query && (m.list = list), () => {});
   });
 
-  /** "Show me": the feature's page on GitHub, in the browser. */
-  const showMe = (f) => invoke("open_docs", { id: f.id }).then((url) => (ui.status = t("features.opening", { url })), (e) => (ui.status = String(e)));
+  /** "Read more": the feature's page in the full guide built in; Esc there comes back here. */
+  const readMore = (m, f) => openManual(f.id, m);
 
   /** Close `m` and run its action, once, even if Enter and a button click both fire. */
   function confirm(m, ...args) {
@@ -597,6 +597,7 @@
     // F1 in a dialog or window: Features, at what it is about.
     if (act === "help" && m.kind !== "help") return features(m), true;
     if (m.kind === "guide") return m.key?.(k) ?? false;
+    if (m.kind === "manual") return m.key?.(k) ?? false;
     if (m.kind === "space") return m.key?.(k, act) ?? false;
     if (m.kind === "editor") return m.key?.(k, act, e) ?? false;
     if (m.kind === "compare") return m.key?.(k, act, e) ?? false;
@@ -698,7 +699,7 @@
 <!-- The keys of a dialog, in one line the terminal app shares: "Enter Copy · Esc Cancel". -->
 {#snippet keys(verb)}<p class="keys">{t("dialog.keys", { verb, cancel: t("common.cancel") })}</p>{/snippet}
 
-{#if ui.modal && !["dupes", "settings", "bom", "chess", "go", "space", "editor", "compare"].includes(ui.modal.kind)}
+{#if ui.modal && !["dupes", "settings", "bom", "chess", "go", "space", "editor", "compare", "manual"].includes(ui.modal.kind)}
   {@const m = ui.modal}
   <div class="backdrop" role="presentation" onclick={(e) => e.target === e.currentTarget && !m.busy && close()}>
     <div class="dialog {m.kind}" role="dialog" aria-modal="true" aria-label={m.title ?? (KIND_LABEL[m.kind] ? t(KIND_LABEL[m.kind]) : m.kind)}>
@@ -807,6 +808,7 @@
           <button role="tab" class:on={m.tab !== "features"} aria-selected={m.tab !== "features"} onclick={() => helpTab(m, "keys")}>{t("features.tab_keys")}</button>
           <button role="tab" class:on={m.tab === "features"} aria-selected={m.tab === "features"} onclick={() => helpTab(m, "features")}>{t("features.title")}</button>
           <span class="grow"></span>
+          <button title={t("features.read_more_tip")} onclick={() => openManual(null, m)}>{t("action.full_guide")}</button>
           <button onclick={() => (ui.modal = { kind: "guide", step: 0 })}>{t("guide.show_again")}</button>
         </div>
         {#if m.tab === "features"}
@@ -819,7 +821,7 @@
                   <b>{f.title}</b>
                   {#each f.keys as [label, keys] (label)}<span class="key">{label} {#each keys.split(" / ") as k (k)}<kbd>{k}</kbd>{/each}</span>{/each}
                   <span class="grow"></span>
-                  <button title={t("features.show_me_tip")} onclick={() => showMe(f)}>{t("features.show_me")}</button>
+                  <button title={t("features.read_more_tip")} onclick={() => readMore(m, f)}>{t("features.read_more")}</button>
                 </div>
                 <p>{f.what}</p>
                 <dl>

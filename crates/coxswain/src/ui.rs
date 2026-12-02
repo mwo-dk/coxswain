@@ -852,6 +852,29 @@ fn dialog(f: &mut Frame, app: &mut App) {
             f.render_widget(Paragraph::new(fit(&foot, key.width as usize)).centered(), key);
             input_line(f, app, field, filter);
         }
+        Dialog::Manual { filter, rows, cursor, .. } => {
+            let area = centered(full, 120, full.height.saturating_sub(4));
+            let inner = frame(f, app, area, &t!("manual.title")).inner(ratatui::layout::Margin::new(1, 0));
+            let [field, body, key] = Layout::vertical([Constraint::Length(1), Constraint::Min(0), Constraint::Length(1)]).areas(inner);
+            let w = body.width as usize;
+            let lines: Vec<Line> = if rows.is_empty() {
+                vec![Line::from(t!("manual.none"))]
+            } else {
+                rows.iter()
+                    .enumerate()
+                    .map(|(i, r)| {
+                        let text = if r.text.is_empty() { format!(" {}", r.title) } else { format!(" {} — {}", r.title, r.text) };
+                        let style = if i == *cursor { sty(&t.dialog_input) } else { dstyle };
+                        Line::from(Span::styled(fit(&text, w), style))
+                    })
+                    .collect()
+            };
+            // The row under the cursor in the upper third.
+            let skip = cursor.saturating_sub(body.height as usize / 3);
+            f.render_widget(Paragraph::new(lines).scroll((skip as u16, 0)), body);
+            f.render_widget(Paragraph::new(fit(&t!("manual.keys_tui"), key.width as usize)).centered(), key);
+            input_line(f, app, field, filter);
+        }
         Dialog::Menu { title, filter, items, cursor, direct, .. } => {
             let visible: Vec<&crate::MenuItem> = crate::menu_visible(items, filter).into_iter().map(|i| &items[i]).collect();
             let kw = items.iter().map(|i| i.key.width()).max().unwrap_or(0);
@@ -1301,6 +1324,7 @@ fn help_text(app: &App, width: usize) -> Vec<Line<'static>> {
     v.push(Line::from(t!("help.dump")));
     v.push(Line::from(""));
     v.push(Line::from(t!("help.guide")).bold());
+    v.push(Line::from(t!("help.full_guide")).bold());
     v
 }
 

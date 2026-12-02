@@ -153,7 +153,8 @@ from source: [install/INSTALL.md](install/INSTALL.md). Git glyphs want a
 7. Not sure what you can do with a file? **Shift+F10** (or the **Menu** key, or the **⋯** on the
    row) lists what fits it, each with its key: pack, extract, rename, history
    ([The action menu](docs/panels/action-menu.md)). Forgot a key? **F9** lists every command,
-   and **F1** shows your keys.
+   and **F1** shows your keys. These docs are built into both apps too, offline and in English:
+   **F1** → *Full guide (English)* ([The full guide](docs/panels/full-guide.md)).
 
 More in [Panels and keys](docs/panels/README.md) and [Every default key](docs/panels/keys.md).
 
@@ -164,7 +165,7 @@ what you see, the settings, and the questions people ask.
 
 | Area | What is in it |
 |---|---|
-| [Panels and keys](docs/panels/README.md) | The first-run guide, the screen, notices and what's new, moving, quick search, marking, sorting, tabs, views, folder sizes, git, git history, branches and worktrees, Jujutsu, Mercurial, Subversion, CVS, the mouse, the command list (F9), Features (F1), the action menu, what the apps remember, every key |
+| [Panels and keys](docs/panels/README.md) | The first-run guide, the screen, notices and what's new, moving, quick search, marking, sorting, tabs, views, folder sizes, git, git history, branches and worktrees, Jujutsu, Mercurial, Subversion, CVS, the mouse, the command list (F9), Features (F1), the full guide built in, the action menu, what the apps remember, every key |
 | [Tags, notes, favourites and the sidebar](docs/organise/README.md) | Colour tags, folder notes, favourite groups, places and drives |
 | [Commands, the user menu and scripts](docs/commands/README.md) | The command line, F2 menu, scripts, F3 and F4, opening files |
 | [Search](docs/search/README.md) | The guided setup, Find, names, text, documents, scans, diagrams, git history, archives, cloud files, removable disks, meaning, servers, Ask, Ask about code, Ask without a server, built-in models, the helper, battery, search settings |
