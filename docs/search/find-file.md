@@ -7,7 +7,7 @@ Find is one field for everything you look for: a file's name, words inside files
 come in groups: **Names**, **In files**, **About this** and **History**. Go to one with
 **Enter**, or ask with **Ctrl+Enter**.
 
-![The desktop app's Find with "rocket fuel cost" typed, the scope buttons Everywhere (lit) and In rocket at the right of the field, the kinds All (lit), Names, In files, About and Ask under it with the dim line Every kind, five hits each · Tab: Names, then the list scrolled to its end: In files with budget.txt, budget.xlsx, launch.log and engine.rs twice and their passages, About this offering Set up, and History with the commit Fix the fuel valve; the key line ends Ctrl+F scope](../screenshots/search-find.png)
+![The desktop app's Find with "rocket fuel cost" typed, the scope buttons Everywhere (lit) and In rocket at the right of the field, the kinds All (lit), Names, In files, About and Ask under it with the dim line Every kind, five hits each · Tab: Names, then In files with budget.txt, budget.xlsx, launch.log and engine.rs twice and their passages, About this offering Set up, and History with the commit Fix the fuel valve; the key line ends Ctrl+F scope](../screenshots/search-find.png)
 
 ## Contents
 

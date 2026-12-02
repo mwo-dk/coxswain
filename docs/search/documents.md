@@ -8,7 +8,7 @@ in pure Rust, starting no other program (but calibre for [e-books](../previews/e
 when you turn them on), so a search finds the words in them like the words in
 code.
 
-![The desktop app's Find with "engine" typed: the kinds with the dim line Every kind, five hits each · Tab: Names, Names with engine.rs in two projects, In files with main.rs, sequence.puml, launch-pad.drawio and launch.log and their passages, engine highlighted](../screenshots/search-find-groups.png)
+![The desktop app's Find with "engine" typed: the kinds with the dim line Every kind, five hits each · Tab: Names, Names with two git refs called engine and engine.rs in lander, rocket and the zip, In files with main.rs, sequence.puml, launch-pad.drawio and launch.log and their passages, engine highlighted](../screenshots/search-find-groups.png)
 *One search finds the word in code, a diagram, YAML, a log, a mail and a LaTeX file.*
 
 ## Contents
