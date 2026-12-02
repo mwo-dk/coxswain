@@ -5021,5 +5021,20 @@
  "feature.settings_window.try2": "Typ een woord als thema in Een instelling zoeken… (terminal-app: druk eerst op /): de passende instellingen worden getoond.",
  "feature.settings_window.try3": "Kies er een en wijzig die: hij wordt meteen in config.toml opgeslagen, met je opmerkingen behouden.",
  "feature.settings_window.try4": "Esc (twee keer na een zoekopdracht) sluit Instellingen; de wijziging geldt al.",
- "features.tour_end_tui": "Enter: de pagina in de volledige handleiding (Engels)"
+ "features.tour_end_tui": "Enter: de pagina in de volledige handleiding (Engels)",
+ "manual.translate": "Vertalen naar het {language}",
+ "manual.translate_tip": "Vertaalt deze pagina met {model} op deze machine; niets verlaat haar",
+ "manual.translate_away_tip": "Stuurt deze pagina naar {host} om te vertalen; vraagt eerst",
+ "manual.translate_away": "Deze pagina gaat naar {host} om vertaald te worden, het enige dat deze machine verlaat. Versturen?",
+ "manual.translate_away_tui": "Deze pagina gaat naar {host} om vertaald te worden, het enige dat deze machine verlaat. Druk nog eens op t om haar te versturen.",
+ "manual.send": "Versturen",
+ "manual.translating": "Vertalen met {model}… Esc stopt",
+ "manual.machine": "Machinevertaling door {model}: die kan fout zijn. De Engelse pagina is de handleiding.",
+ "manual.show_english": "Engelse pagina tonen",
+ "manual.machine_title": "{title} — machinevertaling door {model}",
+ "manual.machine_done": "Machinevertaling: die kan fout zijn. t toont de Engelse pagina.",
+ "manual.translate_failed": "De vertaling is mislukt: {error}",
+ "manual.key_translate": "t vertalen naar het {language}",
+ "manual.key_english": "t Engelse pagina",
+ "manual.translate_off": "Deze pagina vertalen heeft Vragen met een model nodig: het ingebouwde chatmodel, of een server, in Instellingen → Vragen."
 }

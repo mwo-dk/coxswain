@@ -5021,5 +5021,20 @@
  "feature.settings_window.try2": "Sisesta sõna, näiteks kujundus, välja Otsi sätet… (terminalirakendus: vajuta enne /): sobivad sätted loetletakse.",
  "feature.settings_window.try3": "Vali üks ja muuda seda: see salvestatakse kohe faili config.toml ja sinu kommentaarid jäävad alles.",
  "feature.settings_window.try4": "Esc (pärast otsingut kaks korda) sulgeb Sätted; muudatus kehtib juba.",
- "features.tour_end_tui": "Enter: selle leht täielikus juhendis (inglise keeles)"
+ "features.tour_end_tui": "Enter: selle leht täielikus juhendis (inglise keeles)",
+ "manual.translate": "Tõlgi keelde: {language}",
+ "manual.translate_tip": "Tõlgib selle lehe mudeliga {model} selles masinas; midagi ei lahku",
+ "manual.translate_away_tip": "Saadab selle lehe tõlkimiseks serverisse {host}; küsib enne",
+ "manual.translate_away": "See leht läheb tõlkimiseks serverisse {host}, ainus, mis sellest masinast lahkub. Kas saata?",
+ "manual.translate_away_tui": "See leht läheb tõlkimiseks serverisse {host}, ainus, mis sellest masinast lahkub. Saatmiseks vajuta uuesti t.",
+ "manual.send": "Saada",
+ "manual.translating": "Tõlgin mudeliga {model}… Esc peatab",
+ "manual.machine": "Masintõlge, mudel {model}: see võib olla vale. Juhend on ingliskeelne leht.",
+ "manual.show_english": "Näita ingliskeelset lehte",
+ "manual.machine_title": "{title} — masintõlge, mudel {model}",
+ "manual.machine_done": "Masintõlge: see võib olla vale. t näitab ingliskeelset lehte.",
+ "manual.translate_failed": "Tõlkimine ebaõnnestus: {error}",
+ "manual.key_translate": "t tõlgi keelde: {language}",
+ "manual.key_english": "t ingliskeelne leht",
+ "manual.translate_off": "Lehe tõlkimiseks on vaja Küsi mudelit: sisseehitatud vestlusmudelit või serverit, kohas Sätted → Küsi."
 }

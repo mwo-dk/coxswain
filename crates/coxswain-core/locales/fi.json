@@ -5021,5 +5021,20 @@
  "feature.settings_window.try2": "Kirjoita sana, kuten teema, kenttään Etsi asetus… (päätesovellus: paina ensin /): vastaavat asetukset luetellaan.",
  "feature.settings_window.try3": "Valitse yksi ja muuta sitä: se tallentuu heti config.toml-tiedostoon, ja kommenttisi säilyvät.",
  "feature.settings_window.try4": "Esc (haun jälkeen kahdesti) sulkee Asetukset; muutos on jo voimassa.",
- "features.tour_end_tui": "Enter: sen sivu koko oppaassa (englanniksi)"
+ "features.tour_end_tui": "Enter: sen sivu koko oppaassa (englanniksi)",
+ "manual.translate": "Käännä kielelle {language}",
+ "manual.translate_tip": "Kääntää tämän sivun mallilla {model} tällä koneella; mitään ei lähde",
+ "manual.translate_away_tip": "Lähettää tämän sivun palvelimelle {host} käännettäväksi; kysyy ensin",
+ "manual.translate_away": "Tämä sivu lähtee palvelimelle {host} käännettäväksi, ainoana tältä koneelta. Lähetetäänkö?",
+ "manual.translate_away_tui": "Tämä sivu lähtee palvelimelle {host} käännettäväksi, ainoana tältä koneelta. Lähetä painamalla t uudelleen.",
+ "manual.send": "Lähetä",
+ "manual.translating": "Käännetään mallilla {model}… Esc pysäyttää",
+ "manual.machine": "Konekäännös, malli {model}: se voi olla väärin. Englanninkielinen sivu on opas.",
+ "manual.show_english": "Näytä englanninkielinen sivu",
+ "manual.machine_title": "{title} — konekäännös, malli {model}",
+ "manual.machine_done": "Konekäännös: se voi olla väärin. t näyttää englanninkielisen sivun.",
+ "manual.translate_failed": "Käännös epäonnistui: {error}",
+ "manual.key_translate": "t käännä kielelle {language}",
+ "manual.key_english": "t englanninkielinen sivu",
+ "manual.translate_off": "Käännä tämä sivu tarvitsee Kysy-toiminnon ja mallin: sisäänrakennetun keskustelumallin tai palvelimen, kohdassa Asetukset → Kysy."
 }

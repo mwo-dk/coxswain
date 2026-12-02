@@ -734,6 +734,13 @@ pub struct Turn {
     pub error: Option<String>,
 }
 
+/// What a guide page's translation thread sends: the text so far, then whether it finished
+/// (false: stopped) or why it failed.
+enum Translated {
+    SoFar(String),
+    Done(Result<bool, String>),
+}
+
 /// What an Ask sends back while it runs.
 enum AskMsg {
     Sources(Vec<PathBuf>, Vec<usize>, String, Vec<Option<coxswain_core::store::Away>>),
@@ -811,6 +818,10 @@ pub struct App {
     /// Find file forgets them.
     pub chat: Vec<Turn>,
     ask_rx: Option<mpsc::Receiver<AskMsg>>,
+    /// A guide page being translated (**t** in its viewer): the page, what comes, and Stop.
+    translating: Option<(String, mpsc::Receiver<Translated>, std::sync::Arc<std::sync::atomic::AtomicBool>)>,
+    /// The server elsewhere the user was told a page goes to: the next **t** sends it.
+    translate_sure: Option<String>,
     ask_stop: Arc<std::sync::atomic::AtomicBool>,
     /// The chat model Ask last checked, the answer on its way, and why it cannot answer.
     ask_checked: Option<String>,
@@ -1207,6 +1218,8 @@ impl App {
             find_away_gen: None,
             chat: vec![],
             ask_rx: None,
+            translating: None,
+            translate_sure: None,
             ask_stop: Arc::default(),
             ask_checked: None,
             ask_check_rx: None,
@@ -2286,7 +2299,101 @@ impl App {
     fn manual_page(&mut self, path: &str, line: usize, back: Option<Box<Dialog>>) {
         let text = coxswain_core::manual::text(path).unwrap_or_default();
         let title = t!("manual.page_title", "title" => coxswain_core::manual::title(path));
-        self.dialog = Some(Dialog::View { v: Box::new(viewer::Viewer::guide(title, text, line)), back });
+        let mut v = viewer::Viewer::guide(path, title, text, line);
+        v.retext(t!("manual.page_title", "title" => coxswain_core::manual::title(path)), text, false, self.manual_keys(false));
+        // Why there is no t: said once.
+        if let Some(why) = coxswain_core::manual::translate_off_notice(&self.cfg.search) {
+            v.say(why);
+        }
+        self.dialog = Some(Dialog::View { v: Box::new(v), back });
+    }
+
+    /// The guide viewer's key line: with **t** to translate (or back to English) when Ask has a
+    /// model for it.
+    fn manual_keys(&self, translated: bool) -> String {
+        match coxswain_core::manual::translator(&self.cfg.search) {
+            coxswain_core::manual::Translator::Off => t!("manual.keys_page"),
+            _ if translated => format!("{} · {}", t!("manual.keys_page"), t!("manual.key_english")),
+            _ => format!("{} · {}", t!("manual.keys_page"), t!("manual.key_translate", "language" => coxswain_core::i18n::find(coxswain_core::i18n::language()).map_or("", |l| l.name))),
+        }
+    }
+
+    /// **t** on a guide page: back to English when it shows a translation; else translated by
+    /// Ask's model (kept from before, or made now, shown as it comes). A server elsewhere is
+    /// named first, and only a second **t** sends the page there.
+    fn manual_translate(&mut self, mut v: Box<viewer::Viewer>, back: Option<Box<Dialog>>, path: String) {
+        use coxswain_core::manual::{self, Translator};
+        let title = manual::title(&path);
+        let lang = coxswain_core::i18n::language();
+        if v.translated {
+            self.translating = None;
+            v.retext(t!("manual.page_title", "title" => title), manual::text(&path).unwrap_or_default(), false, self.manual_keys(false));
+            return self.dialog = Some(Dialog::View { v, back });
+        }
+        let who = manual::translator(&self.cfg.search);
+        let model = match &who {
+            Translator::Off => {
+                v.say(t!("manual.translate_off"));
+                return self.dialog = Some(Dialog::View { v, back });
+            }
+            Translator::Away { host, .. } if self.translate_sure.as_deref() != Some(host.as_str()) => {
+                v.say(t!("manual.translate_away_tui", "host" => host));
+                self.translate_sure = Some(host.clone());
+                return self.dialog = Some(Dialog::View { v, back });
+            }
+            Translator::Here { model } | Translator::Away { model, .. } => model.clone(),
+        };
+        // Asked again for the next page.
+        self.translate_sure = None;
+        let shown_title = t!("manual.machine_title", "title" => title, "model" => model);
+        if let Some(done) = manual::cached(&path, lang) {
+            v.retext(shown_title, &done, true, self.manual_keys(true));
+            return self.dialog = Some(Dialog::View { v, back });
+        }
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (tx, rx) = mpsc::channel();
+        let (cfg, p, l, halt) = (self.cfg.search.clone(), path.clone(), lang.to_string(), stop.clone());
+        std::thread::spawn(move || {
+            let send = tx.clone();
+            let done = manual::translate(&cfg, &p, &l, |so_far| !halt.load(std::sync::atomic::Ordering::Relaxed) && send.send(Translated::SoFar(so_far.to_string())).is_ok());
+            let _ = tx.send(Translated::Done(done.map(|d| d.is_some())));
+        });
+        v.say(t!("manual.translating", "model" => model));
+        v.retext(shown_title, manual::text(&path).unwrap_or_default(), true, self.manual_keys(true));
+        self.translating = Some((path, rx, stop));
+        self.dialog = Some(Dialog::View { v, back });
+    }
+
+    /// A translation as it comes, into the viewer showing it; stopped once that is closed or
+    /// back in English.
+    fn translate_poll(&mut self) {
+        let Some((path, rx, stop)) = self.translating.take() else { return };
+        let Some(Dialog::View { v, .. }) = &mut self.dialog else {
+            return stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        };
+        if v.guide.as_deref() != Some(path.as_str()) || !v.translated {
+            return stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        let mut last = None;
+        while let Ok(m) = rx.try_recv() {
+            match m {
+                Translated::SoFar(text) => last = Some(text),
+                Translated::Done(done) => {
+                    if let Some(text) = last.take() {
+                        v.swap_text(&text);
+                    }
+                    match done {
+                        Ok(_) => v.say(t!("manual.machine_done")),
+                        Err(e) => v.say(t!("manual.translate_failed", "error" => e)),
+                    }
+                    return;
+                }
+            }
+        }
+        if let Some(text) = last {
+            v.swap_text(&text);
+        }
+        self.translating = Some((path, rx, stop));
     }
 
     /// Show me: the feature's page on GitHub in the browser, and the address on the terminal's
@@ -5009,6 +5116,7 @@ impl App {
                 viewer::Outcome::Pager(file) => self.run_on(&pager(), &file),
                 // A facts card's file as it is (hex for a model); Esc comes back to the card.
                 viewer::Outcome::Original(file) => self.view_in(&file, Some(Box::new(Dialog::View { v, back }))),
+                viewer::Outcome::Translate(page) => self.manual_translate(v, back, page),
             },
             Dialog::Edit { mut e, back } => match e.key(key, action) {
                 editor::Outcome::Stay => self.dialog = Some(Dialog::Edit { e, back }),
@@ -5437,6 +5545,7 @@ impl App {
             self.ask_problem = problem;
             self.ask_check_rx = None;
         }
+        self.translate_poll();
         while let Some(msg) = self.ask_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             let Some(turn) = self.chat.last_mut() else { break };
             match msg {
@@ -5719,6 +5828,7 @@ fn main_loop(term: &mut DefaultTerminal, app: &mut App) -> std::io::Result<()> {
         // Quicker while a search or an answer is out, so it shows as soon as it comes.
         let waiting = app.search_got != app.search_gen
             || app.ask_rx.is_some()
+            || app.translating.is_some()
             || app.ask_check_rx.is_some()
             || matches!(&app.dialog, Some(Dialog::View { v, .. }) if v.busy())
             || matches!(&app.dialog, Some(Dialog::Edit { e, .. }) if e.busy())

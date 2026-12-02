@@ -5119,5 +5119,20 @@
  "feature.settings_window.try2": "Ierakstiet vārdu, piemēram, motīvs, laukā Meklēt iestatījumu… (termināļa lietotne: vispirms nospiediet /): tiek uzskaitīti atbilstošie iestatījumi.",
  "feature.settings_window.try3": "Izvēlieties vienu un mainiet to: tas uzreiz tiek saglabāts config.toml, un jūsu komentāri paliek.",
  "feature.settings_window.try4": "Esc (pēc meklēšanas divreiz) aizver logu Iestatījumi; izmaiņa jau ir spēkā.",
- "features.tour_end_tui": "Enter: tās lapa pilnajā rokasgrāmatā (angļu valodā)"
+ "features.tour_end_tui": "Enter: tās lapa pilnajā rokasgrāmatā (angļu valodā)",
+ "manual.translate": "Tulkot: {language}",
+ "manual.translate_tip": "Tulko šo lapu ar {model} šajā datorā; nekas to neatstāj",
+ "manual.translate_away_tip": "Sūta šo lapu uz {host} tulkošanai; vispirms jautā",
+ "manual.translate_away": "Šī lapa tiek sūtīta uz {host} tulkošanai, vienīgais, kas atstāj šo datoru. Sūtīt?",
+ "manual.translate_away_tui": "Šī lapa tiek sūtīta uz {host} tulkošanai, vienīgais, kas atstāj šo datoru. Nospiediet t vēlreiz, lai to sūtītu.",
+ "manual.send": "Sūtīt",
+ "manual.translating": "Tulko ar {model}… Esc aptur",
+ "manual.machine": "Mašīntulkojums, {model}: tas var būt kļūdains. Rokasgrāmata ir angļu valodas lapa.",
+ "manual.show_english": "Rādīt angļu valodas lapu",
+ "manual.machine_title": "{title} — mašīntulkojums, {model}",
+ "manual.machine_done": "Mašīntulkojums: tas var būt kļūdains. t rāda angļu valodas lapu.",
+ "manual.translate_failed": "Tulkošana neizdevās: {error}",
+ "manual.key_translate": "t tulkot: {language}",
+ "manual.key_english": "t angļu valodas lapa",
+ "manual.translate_off": "Lai tulkotu šo lapu, vajag Jautāt ar modeli: iebūvēto tērzēšanas modeli vai serveri, Iestatījumi → Jautāt."
 }

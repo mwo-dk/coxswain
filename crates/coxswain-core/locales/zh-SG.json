@@ -4934,5 +4934,20 @@
  "feature.settings_window.try2": "在“搜索设置…”中输入一个词，例如 主题（终端版：先按 /）：列出匹配的设置。",
  "feature.settings_window.try3": "选一项并修改：它会立即保存到 config.toml，你的注释也会保留。",
  "feature.settings_window.try4": "按 Esc（搜索后按两次）关闭设置；更改已经生效。",
- "features.tour_end_tui": "Enter：它在完整指南（英文）中的页面"
+ "features.tour_end_tui": "Enter：它在完整指南（英文）中的页面",
+ "manual.translate": "翻译成{language}",
+ "manual.translate_tip": "在这台电脑上用 {model} 翻译此页，不会有任何内容离开",
+ "manual.translate_away_tip": "把此页发送到 {host} 翻译，会先询问",
+ "manual.translate_away": "此页将发送到 {host} 翻译，这是唯一离开这台电脑的内容。要发送吗？",
+ "manual.translate_away_tui": "此页将发送到 {host} 翻译，这是唯一离开这台电脑的内容。再按一次 t 发送。",
+ "manual.send": "发送",
+ "manual.translating": "正在用 {model} 翻译… Esc 停止",
+ "manual.machine": "由 {model} 机器翻译，可能有误。以英文页面为准。",
+ "manual.show_english": "显示英文页面",
+ "manual.machine_title": "{title} — 由 {model} 机器翻译",
+ "manual.machine_done": "机器翻译，可能有误。t 显示英文页面。",
+ "manual.translate_failed": "翻译失败：{error}",
+ "manual.key_translate": "t 翻译成{language}",
+ "manual.key_english": "t 英文页面",
+ "manual.translate_off": "“翻译此页”需要带模型的提问：内置聊天模型或服务器，在“设置 → 提问”中设置。"
 }

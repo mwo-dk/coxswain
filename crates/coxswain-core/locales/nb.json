@@ -5021,5 +5021,20 @@
  "feature.settings_window.try2": "Skriv et ord som tema i Søk etter en innstilling… (terminalappen: trykk / først): innstillingene som passer, listes opp.",
  "feature.settings_window.try3": "Velg en og endre den: den lagres i config.toml med en gang, og kommentarene dine beholdes.",
  "feature.settings_window.try4": "Esc (to ganger etter et søk) lukker Innstillinger; endringen gjelder allerede.",
- "features.tour_end_tui": "Enter: siden i den fulle veiledningen (engelsk)"
+ "features.tour_end_tui": "Enter: siden i den fulle veiledningen (engelsk)",
+ "manual.translate": "Oversett til {language}",
+ "manual.translate_tip": "Oversetter siden med {model} på denne maskinen; ingenting forlater den",
+ "manual.translate_away_tip": "Sender siden til {host} for oversettelse; spør først",
+ "manual.translate_away": "Siden sendes til {host} for oversettelse, det eneste som forlater denne maskinen. Sende den?",
+ "manual.translate_away_tui": "Siden sendes til {host} for oversettelse, det eneste som forlater denne maskinen. Trykk t igjen for å sende den.",
+ "manual.send": "Send",
+ "manual.translating": "Oversetter med {model}… Esc stopper",
+ "manual.machine": "Maskinoversettelse ved {model}: den kan være feil. Den engelske siden er veiledningen.",
+ "manual.show_english": "Vis den engelske siden",
+ "manual.machine_title": "{title} — maskinoversettelse ved {model}",
+ "manual.machine_done": "Maskinoversettelse: den kan være feil. t viser den engelske siden.",
+ "manual.translate_failed": "Oversettelsen mislyktes: {error}",
+ "manual.key_translate": "t oversett til {language}",
+ "manual.key_english": "t engelsk side",
+ "manual.translate_off": "Oversett denne siden krever Spør med en modell: den innebygde chatmodellen eller en server, i Innstillinger → Spør."
 }

@@ -5021,5 +5021,20 @@
  "feature.settings_window.try2": "Tippen Sie ein Wort wie Design in Einstellung suchen… (Terminal-App: zuerst / drücken): Die passenden Einstellungen werden aufgelistet.",
  "feature.settings_window.try3": "Wählen Sie eine und ändern Sie sie: Sie wird sofort in config.toml gespeichert, Ihre Kommentare bleiben erhalten.",
  "feature.settings_window.try4": "Esc (nach einer Suche zweimal) schließt Einstellungen; die Änderung gilt schon.",
- "features.tour_end_tui": "Enter: ihre Seite in der vollständigen Anleitung (Englisch)"
+ "features.tour_end_tui": "Enter: ihre Seite in der vollständigen Anleitung (Englisch)",
+ "manual.translate": "Auf {language} übersetzen",
+ "manual.translate_tip": "Übersetzt diese Seite mit {model} auf diesem Rechner; nichts verlässt ihn",
+ "manual.translate_away_tip": "Sendet diese Seite zum Übersetzen an {host}; fragt vorher",
+ "manual.translate_away": "Diese Seite geht zum Übersetzen an {host}, das Einzige, was diesen Rechner verlässt. Senden?",
+ "manual.translate_away_tui": "Diese Seite geht zum Übersetzen an {host}, das Einzige, was diesen Rechner verlässt. Drücken Sie noch einmal t, um sie zu senden.",
+ "manual.send": "Senden",
+ "manual.translating": "Übersetze mit {model}… Esc hält an",
+ "manual.machine": "Maschinelle Übersetzung durch {model}: Sie kann Fehler enthalten. Maßgeblich ist die englische Seite.",
+ "manual.show_english": "Englische Seite zeigen",
+ "manual.machine_title": "{title} — maschinelle Übersetzung durch {model}",
+ "manual.machine_done": "Maschinelle Übersetzung: Sie kann Fehler enthalten. t zeigt die englische Seite.",
+ "manual.translate_failed": "Die Übersetzung ist fehlgeschlagen: {error}",
+ "manual.key_translate": "t auf {language} übersetzen",
+ "manual.key_english": "t englische Seite",
+ "manual.translate_off": "Diese Seite übersetzen braucht Fragen mit einem Modell: das eingebaute Chatmodell oder einen Server, in Einstellungen → Fragen."
 }

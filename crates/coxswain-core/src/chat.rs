@@ -557,7 +557,29 @@ pub fn ask(
     earlier: &[Turn],
     question: &str,
     sources: &[(PathBuf, String)],
+    piece: impl FnMut(&str) -> bool,
+) -> Result<(), String> {
+    run(m, cpu_only, piece, |l, piece| answer(l, m, think, earlier, question, sources, piece))
+}
+
+/// `system`'s task done on `user`'s text by the built-in model `m`, without thinking, each
+/// piece of the result to `piece` as it comes (empty ones between); `piece` returns false to
+/// stop. For work that is no question about the user's files: the guide translated (`manual`).
+pub fn instruct(m: &'static Model, cpu_only: bool, system: &str, user: &str, piece: impl FnMut(&str) -> bool) -> Result<(), String> {
+    let p = format!(
+        "<|im_start|>system\n{system}<|im_end|>\n<|im_start|>user\n{user}<|im_end|>\n<|im_start|>assistant\n{}",
+        if m.hybrid { "<think>\n\n</think>\n\n" } else { "" }
+    );
+    run(m, cpu_only, piece, |l, piece| generate(l, &p, ANSWER, false, piece))
+}
+
+/// The model `m` loaded (on a Mac's GPU unless `cpu_only`, else or after a GPU failure before
+/// a word, the CPU), then `work` with it. One at a time.
+fn run(
+    m: &'static Model,
+    cpu_only: bool,
     mut piece: impl FnMut(&str) -> bool,
+    work: impl Fn(&mut Loaded, &mut dyn FnMut(&str) -> bool) -> Result<(), String>,
 ) -> Result<(), String> {
     let mut slot = slot();
     if slot.as_ref().is_none_or(|l| l.id != m.id) {
@@ -583,24 +605,16 @@ pub fn ask(
     }
     let loaded = slot.as_mut().unwrap();
     let mut said = false;
-    let done = answer(
-        loaded,
-        m,
-        think,
-        earlier,
-        question,
-        sources,
-        &mut |t: &str| {
-            said |= !t.is_empty();
-            piece(t)
-        },
-    );
+    let done = work(loaded, &mut |t: &str| {
+        said |= !t.is_empty();
+        piece(t)
+    });
     // A GPU that fails before a word was said: the CPU tries.
     let done = match done {
         Err(_) if !said && !loaded.device.is_cpu() => {
             *loaded = load(m, Device::Cpu)?;
             held(Some(loaded));
-            answer(loaded, m, think, earlier, question, sources, &mut piece)
+            work(loaded, &mut piece)
         }
         d => d,
     };
@@ -633,7 +647,6 @@ fn answer(
     sources: &[(PathBuf, String)],
     piece: &mut dyn FnMut(&str) -> bool,
 ) -> Result<(), String> {
-    let err = |e: candle_core::Error| e.to_string();
     let tok = &l.tokenizer;
     let count = |s: &str| tok.encode(s, false).map_or(usize::MAX, |e| e.len());
     let think = think && m.hybrid && !l.device.is_cpu();
@@ -646,6 +659,13 @@ fn answer(
         m.context(l.device.is_cpu()) - room,
         count,
     );
+    generate(l, &text, room, think, piece)
+}
+
+/// The model's answer to the prompt `text`, at most `room` tokens, each piece to `piece`.
+fn generate(l: &mut Loaded, text: &str, room: usize, think: bool, piece: &mut dyn FnMut(&str) -> bool) -> Result<(), String> {
+    let err = |e: candle_core::Error| e.to_string();
+    let tok = &l.tokenizer;
     let ids = tok
         .encode(text, false)
         .map_err(|e| e.to_string())?
