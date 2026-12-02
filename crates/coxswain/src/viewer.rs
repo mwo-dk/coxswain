@@ -118,6 +118,8 @@ pub enum Outcome {
     Pager(PathBuf),
     /// Show the file a text copy was made of as it is (`made_of`), this one again after it.
     Original(PathBuf),
+    /// A page of the built-in guide: translate it, or back to English (**t**).
+    Translate(String),
 }
 
 /// What the file is read as.
@@ -251,6 +253,9 @@ pub struct Viewer {
     git: Option<crate::blame::Git>,
     /// A function's history, shown over this file until Esc.
     sub: Option<Box<Viewer>>,
+    /// The guide's page shown (`manual`), and whether as a machine translation.
+    pub(crate) guide: Option<String>,
+    pub(crate) translated: bool,
 }
 
 impl Viewer {
@@ -326,6 +331,8 @@ impl Viewer {
             key_line: t!("viewer.keys", "edit" => edit, "view" => view),
             git: git.then(Default::default),
             sub: None,
+            guide: None,
+            translated: false,
         };
         if matches!(v.body, Body::File(_)) {
             let keys = if log { t!("viewer.keys_log") } else { t!("viewer.keys_follow") };
@@ -441,13 +448,16 @@ impl Viewer {
             key_line: t!("viewer.keys_history"),
             git: None,
             sub: None,
+            guide: None,
+            translated: false,
         }
     }
 
     /// A page of the built-in guide (`manual`): its Markdown coloured, wrapped, at `line` (from
     /// 0); no file behind it, so nothing to edit or hand to a pager.
-    pub fn guide(title: String, text: &str, line: usize) -> Viewer {
+    pub fn guide(path: &str, title: String, text: &str, line: usize) -> Viewer {
         let mut v = Viewer::text(title, text);
+        v.guide = Some(path.to_string());
         let syntax = syntaxes().find_syntax_by_extension("md");
         v.points = syntax.map(|s| vec![Point::new(s)]).unwrap_or_default();
         v.syntax = syntax;
@@ -456,6 +466,28 @@ impl Viewer {
         v.found = (line > 0).then_some(line);
         v.key_line = t!("manual.keys_page");
         v
+    }
+
+    /// The guide page's text replaced (a translation as it comes, or the English again), the
+    /// place on it kept; `key_line` names **t**.
+    pub fn retext(&mut self, title: String, text: &str, translated: bool, key_line: String) {
+        self.title = title;
+        self.translated = translated;
+        self.key_line = key_line;
+        self.swap_text(text);
+    }
+
+    /// The key line.
+    pub fn set_keys(&mut self, keys: String) {
+        self.key_line = keys;
+    }
+
+    /// The text replaced, the place on it kept (a translation growing as it comes).
+    pub fn swap_text(&mut self, text: &str) {
+        self.body = Body::Whole(text.lines().map(str::to_owned).collect());
+        self.points = self.syntax.map(|s| vec![Point::new(s)]).unwrap_or_default();
+        self.shown = None;
+        self.era += 1;
     }
 
     /// A text copy shown as the file it was made of: its name and format in the title.
@@ -952,6 +984,7 @@ impl Viewer {
                 self.left = 0;
             }
             (_, Some('p')) if !self.path.as_os_str().is_empty() => return Outcome::Pager(self.path.clone()),
+            (_, Some('t')) if self.guide.is_some() => return Outcome::Translate(self.guide.clone().unwrap_or_default()),
             (_, Some('h')) if self.original.is_some() => return Outcome::Original(self.original.clone().unwrap_or_default()),
             (_, Some('F' | 'E')) if file && self.still() => {}
             (_, Some('F')) if file => self.set_follow(!self.follow),

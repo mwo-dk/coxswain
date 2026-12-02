@@ -518,6 +518,17 @@ pub fn once(id: &str, cfg: &Config) -> bool {
     })
 }
 
+/// Whether the notice `id` (something off, said where it applies) is still to be said: true
+/// once, ever, whatever the hints setting; counted in state.json with the hints.
+pub fn first_time(id: &str) -> bool {
+    counted(|shown| {
+        let n = shown.entry(id.to_string()).or_default();
+        let due = *n == 0;
+        *n = 1;
+        (due, due)
+    })
+}
+
 /// How many runs from F9 or the action menu, never one by the action's key, bring the hint.
 pub const MENU_RUNS: u32 = 3;
 

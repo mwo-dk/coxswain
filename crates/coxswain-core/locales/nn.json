@@ -4903,5 +4903,21 @@
  "feature.full_guide.q2": "Kvifor er ho på engelsk?",
  "feature.full_guide.a2": "Rettleiinga er lang og blir endra kvar veke, så ho blir berre skriven på engelsk. Funksjonane, spørsmåla deira og desse svara er på ditt språk.",
  "feature.full_guide.q3": "Korleis søkjer eg i ho?",
- "feature.full_guide.a3": "Skriv i søkjefeltet (i terminalappen skriv du berre): linjene som inneheld alle orda, blir viste. Vel ei for å lese sida der."
+ "feature.full_guide.a3": "Skriv i søkjefeltet (i terminalappen skriv du berre): linjene som inneheld alle orda, blir viste. Vel ei for å lese sida der.",
+ "manual.translate": "Omset til {language}",
+ "manual.translate_tip": "Omset sida med {model} på denne maskinen; ingenting forlèt han",
+ "manual.translate_away_tip": "Sender sida til {host} for omsetjing; spør først",
+ "manual.translate_away": "Sida blir send til {host} for omsetjing, det einaste som forlèt denne maskinen. Sende ho?",
+ "manual.translate_away_tui": "Sida blir send til {host} for omsetjing, det einaste som forlèt denne maskinen. Trykk t igjen for å sende ho.",
+ "manual.send": "Send",
+ "manual.translating": "Omset med {model}… Esc stoppar",
+ "manual.machine": "Maskinomsetjing ved {model}: ho kan vere feil. Den engelske sida er rettleiinga.",
+ "manual.show_english": "Vis den engelske sida",
+ "manual.machine_title": "{title} — maskinomsetjing ved {model}",
+ "manual.machine_done": "Maskinomsetjing: ho kan vere feil. t viser den engelske sida.",
+ "manual.translate_failed": "Omsetjinga mislukkast: {error}",
+ "manual.key_translate": "t omset til {language}",
+ "manual.key_english": "t engelsk side",
+ "manual.translate_off": "Omset denne sida krev Spør med ein modell: den innebygde chatmodellen eller ein server, i Innstillingar → Spør.",
+ "manual.translate_cut": "Omsetjinga kom tilbake avkorta eller tom, så ho vart ikkje halden på."
 }

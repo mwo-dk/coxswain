@@ -2,12 +2,15 @@
   // The full guide, built in (coxswain_core::manual): the docs of this version, in English, read
   // offline. The contents or the search's hits at the side, the page beside them. A link to
   // another page of the guide opens it here; any other link opens the browser, on that click
-  // only. Pictures are not built in: each is a link to it on GitHub.
+  // only. Pictures are not built in: each is a link to it on GitHub. *Translate this page* has
+  // Ask's model put it into the app's language (asked first for a server elsewhere), marked as
+  // a machine translation, English a click away.
   import { tick } from "svelte";
   import { ui } from "./app.svelte.js";
   import { invoke } from "./lib.js";
   import { t } from "./i18n.svelte.js";
   import { renderMarkdown } from "./renderers.js";
+  import { Channel } from "@tauri-apps/api/core";
 
   const m = $derived(ui.modal);
   let contents = $state([]);
@@ -18,15 +21,60 @@
   let error = $state("");
   let article = $state();
   let field = $state();
-  // The page drawn last, so a move to an anchor on it is no new drawing.
+  // The page drawn last (and in which language), so a move to an anchor on it is no new drawing.
   let drawn = "";
+  // The page last read, so a translation growing piece by piece does not read it again.
+  let page = null;
+  // Who translates (`manual::Translator`), the language, and why there is none (said once).
+  let tr = $state({ who: { kind: "off" }, language: "", off: null });
+  // The page's translation shown (so far, while it comes), and whether it is still coming; a
+  // server elsewhere waiting for the user's yes.
+  let translated = $state(null);
+  let translating = $state(false);
+  let asking = $state(false);
+  let trError = $state("");
 
   invoke("manual_contents").then((c) => (contents = c), (e) => (error = String(e)));
+  invoke("manual_translator").then((x) => (tr = x), () => {});
+
+  // Each translation started; one that ended or was left (English, another page) is not the
+  // one shown.
+  let run = 0;
+
+  /** Translate the page shown: kept from before, or made now and shown as it comes. `sure`:
+   *  the user said yes to sending it to a server elsewhere. */
+  async function translate(sure = false) {
+    if (tr.who.kind === "away" && !sure) return void (asking = true);
+    asking = false;
+    trError = "";
+    const [path, me] = [m.path, ++run];
+    const kept = await invoke("manual_cached", { path });
+    if (me !== run) return;
+    if (kept != null) return void (translated = kept);
+    const on = new Channel();
+    on.onmessage = (text) => me === run && (translated = text);
+    [translating, translated] = [true, ""];
+    try {
+      const whole = await invoke("manual_translate", { path, sure, onText: on });
+      if (me === run && whole != null) translated = whole;
+    } catch (e) {
+      if (me === run) [trError, translated] = [String(e), null];
+    } finally {
+      if (me === run) translating = false;
+    }
+  }
+  /** Back to the English page; a translation still coming stops. */
+  function english() {
+    if (translating) invoke("manual_translate_stop");
+    run++;
+    [translated, translating, asking, trError] = [null, false, false, ""];
+  }
 
   const close = () => (ui.modal = m.back ?? null);
 
   /** Go to `path` at `anchor`; Back returns to where it was. */
   function go(path, anchor = "") {
+    if (path !== m.path) english();
     m.history = [...(m.history ?? []), { path: m.path, anchor: m.anchor }];
     m.path = path;
     m.anchor = anchor;
@@ -34,6 +82,7 @@
   function back() {
     const h = m.history ?? [];
     if (!h.length) return;
+    if (h[h.length - 1].path !== m.path) english();
     m.history = h.slice(0, -1);
     m.path = h[h.length - 1].path;
     m.anchor = h[h.length - 1].anchor;
@@ -65,16 +114,21 @@
   }
   const basename = (s) => s.split("/").pop();
 
-  // Draw the page when it changes; then show its anchor.
+  // Draw the page (or its translation, as it grows) when it changes; then show its anchor.
   $effect(() => {
-    const [path, anchor] = [m.path, m.anchor];
+    const [path, anchor, text] = [m.path, m.anchor, translated];
+    const key = `${path}\n${text}`;
     (async () => {
       try {
-        if (path !== drawn) {
-          const p = await invoke("manual_page", { path });
-          const out = prepare(await renderMarkdown(p.text));
-          if (m.path !== path) return;
-          [html, title, error, drawn] = [out, p.title, "", path];
+        if (key !== drawn) {
+          if (page?.path !== path) page = await invoke("manual_page", { path });
+          const p = page;
+          const out = prepare(await renderMarkdown(text ?? p.text));
+          if (m.path !== path || translated !== text) return;
+          const moved = drawn.split("\n")[0] !== path;
+          [html, title, error, drawn] = [out, p.title, "", key];
+          // A translation growing keeps the place.
+          if (!moved) return;
         }
         await tick();
         show(anchor);
@@ -122,6 +176,7 @@
     const by = { Up: -40, Down: 40, PageUp: -400, PageDown: 400 }[k];
     if (k === "Esc") {
       if (query) query = "";
+      else if (translating || asking) english();
       else close();
     } else if (k === "Alt+Left") back();
     else if (by) article?.scrollBy({ top: by });
@@ -137,10 +192,21 @@
       <h2>{t("manual.title")}</h2>
       <span class="note">{t("manual.english")}</span>
       <span class="grow"></span>
+      {#if tr.who.kind !== "off" && translated == null && !asking}
+        <button title={tr.who.kind === "away" ? t("manual.translate_away_tip", { host: tr.who.host }) : t("manual.translate_tip", { model: tr.who.model })} onclick={() => translate()}>{t("manual.translate", { language: tr.language })}</button>
+      {/if}
       <button disabled={!m.history?.length} title={t("manual.back_tip")} onclick={back}>← {t("manual.back")}</button>
       <button onclick={() => go("docs/README.md")}>{t("manual.contents")}</button>
       <button onclick={close}>{t("common.close")}</button>
     </header>
+    {#if tr.off}<p class="note">{tr.off}</p>{/if}
+    {#if asking}
+      <p class="ask">{t("manual.translate_away", { host: tr.who.host })} <button class="primary" onclick={() => translate(true)}>{t("manual.send")}</button> <button onclick={english}>{t("common.cancel")}</button></p>
+    {/if}
+    {#if translated != null}
+      <p class="machine">{translating ? t("manual.translating", { model: tr.who.model }) : t("manual.machine", { model: tr.who.model })} <button onclick={english}>{t("manual.show_english")}</button></p>
+    {/if}
+    {#if trError}<p class="err">{trError}</p>{/if}
     <div class="body">
       <nav>
         <input bind:this={field} bind:value={query} placeholder={t("manual.search")} spellcheck="false" aria-label={t("manual.search")} />
@@ -159,7 +225,7 @@
         </ul>
       </nav>
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-      <article bind:this={article} class="markdown" lang="en" aria-label={title} onclick={click}>
+      <article bind:this={article} class="markdown" lang={translated == null ? "en" : ui.cfg.language} aria-label={title} onclick={click}>
         {#if error}<p class="err">{error}</p>{:else}{@html html}{/if}
       </article>
     </div>
@@ -274,6 +340,13 @@
   .keys {
     margin: 0;
     font-size: 0.9em;
+  }
+  .machine,
+  .ask {
+    margin: 0;
+    padding: 4px 8px;
+    border: 1px dashed var(--border-fg);
+    border-radius: var(--r);
   }
   .err {
     color: var(--git-conflict-fg);

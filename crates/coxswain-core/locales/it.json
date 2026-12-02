@@ -5001,5 +5001,21 @@
  "feature.full_guide.q2": "Perché è in inglese?",
  "feature.full_guide.a2": "La guida è lunga e cambia ogni settimana, quindi è scritta solo in inglese. Le funzioni, le loro domande e queste risposte sono nella tua lingua.",
  "feature.full_guide.q3": "Come ci cerco?",
- "feature.full_guide.a3": "Scrivi nel suo campo di ricerca (nell’app da terminale, scrivi e basta): vengono elencate le righe che contengono tutte le parole. Scegline una per leggerne lì la pagina."
+ "feature.full_guide.a3": "Scrivi nel suo campo di ricerca (nell’app da terminale, scrivi e basta): vengono elencate le righe che contengono tutte le parole. Scegline una per leggerne lì la pagina.",
+ "manual.translate": "Traduci in {language}",
+ "manual.translate_tip": "Traduce questa pagina con {model} su questa macchina; nulla la lascia",
+ "manual.translate_away_tip": "Invia questa pagina a {host} per tradurla; chiede prima",
+ "manual.translate_away": "Questa pagina va a {host} per essere tradotta, l’unica cosa che lascia questa macchina. Inviarla?",
+ "manual.translate_away_tui": "Questa pagina va a {host} per essere tradotta, l’unica cosa che lascia questa macchina. Premi di nuovo t per inviarla.",
+ "manual.send": "Invia",
+ "manual.translating": "Traduzione con {model}… Esc interrompe",
+ "manual.machine": "Traduzione automatica di {model}: può essere sbagliata. Fa fede la pagina inglese.",
+ "manual.show_english": "Mostra la pagina inglese",
+ "manual.machine_title": "{title} — traduzione automatica di {model}",
+ "manual.machine_done": "Traduzione automatica: può essere sbagliata. t mostra la pagina inglese.",
+ "manual.translate_failed": "La traduzione non è riuscita: {error}",
+ "manual.key_translate": "t traduci in {language}",
+ "manual.key_english": "t pagina inglese",
+ "manual.translate_off": "Traduci questa pagina richiede Chiedi con un modello: il modello di chat integrato, o un server, in Impostazioni → Chiedi.",
+ "manual.translate_cut": "La traduzione è tornata troncata o vuota, quindi non è stata tenuta."
 }

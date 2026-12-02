@@ -4903,5 +4903,21 @@
  "feature.full_guide.q2": "Warum ist sie auf Englisch?",
  "feature.full_guide.a2": "Die Anleitung ist lang und ändert sich jede Woche, deshalb wird sie nur auf Englisch geschrieben. Die Funktionen, ihre Fragen und diese Antworten sind in Ihrer Sprache.",
  "feature.full_guide.q3": "Wie durchsuche ich sie?",
- "feature.full_guide.a3": "Tippen Sie in ihr Suchfeld (in der Terminal-App einfach lostippen): Die Zeilen, die alle Wörter enthalten, werden aufgelistet. Wählen Sie eine, um dort ihre Seite zu lesen."
+ "feature.full_guide.a3": "Tippen Sie in ihr Suchfeld (in der Terminal-App einfach lostippen): Die Zeilen, die alle Wörter enthalten, werden aufgelistet. Wählen Sie eine, um dort ihre Seite zu lesen.",
+ "manual.translate": "Auf {language} übersetzen",
+ "manual.translate_tip": "Übersetzt diese Seite mit {model} auf diesem Rechner; nichts verlässt ihn",
+ "manual.translate_away_tip": "Sendet diese Seite zum Übersetzen an {host}; fragt vorher",
+ "manual.translate_away": "Diese Seite geht zum Übersetzen an {host}, das Einzige, was diesen Rechner verlässt. Senden?",
+ "manual.translate_away_tui": "Diese Seite geht zum Übersetzen an {host}, das Einzige, was diesen Rechner verlässt. Drücken Sie noch einmal t, um sie zu senden.",
+ "manual.send": "Senden",
+ "manual.translating": "Übersetze mit {model}… Esc hält an",
+ "manual.machine": "Maschinelle Übersetzung durch {model}: Sie kann Fehler enthalten. Maßgeblich ist die englische Seite.",
+ "manual.show_english": "Englische Seite zeigen",
+ "manual.machine_title": "{title} — maschinelle Übersetzung durch {model}",
+ "manual.machine_done": "Maschinelle Übersetzung: Sie kann Fehler enthalten. t zeigt die englische Seite.",
+ "manual.translate_failed": "Die Übersetzung ist fehlgeschlagen: {error}",
+ "manual.key_translate": "t auf {language} übersetzen",
+ "manual.key_english": "t englische Seite",
+ "manual.translate_off": "Diese Seite übersetzen braucht Fragen mit einem Modell: das eingebaute Chatmodell oder einen Server, in Einstellungen → Fragen.",
+ "manual.translate_cut": "Die Übersetzung kam gekürzt oder leer zurück und wurde deshalb nicht behalten."
 }

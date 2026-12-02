@@ -4903,5 +4903,21 @@
  "feature.full_guide.q2": "Miksi se on englanniksi?",
  "feature.full_guide.a2": "Opas on pitkä ja muuttuu joka viikko, joten se kirjoitetaan vain englanniksi. Ominaisuudet, niiden kysymykset ja nämä vastaukset ovat sinun kielelläsi.",
  "feature.full_guide.q3": "Miten haen siitä?",
- "feature.full_guide.a3": "Kirjoita sen hakukenttään (päätesovelluksessa vain kirjoita): rivit, joilla on kaikki sanat, luetellaan. Valitse yksi lukeaksesi sen sivun siellä."
+ "feature.full_guide.a3": "Kirjoita sen hakukenttään (päätesovelluksessa vain kirjoita): rivit, joilla on kaikki sanat, luetellaan. Valitse yksi lukeaksesi sen sivun siellä.",
+ "manual.translate": "Käännä kielelle {language}",
+ "manual.translate_tip": "Kääntää tämän sivun mallilla {model} tällä koneella; mitään ei lähde",
+ "manual.translate_away_tip": "Lähettää tämän sivun palvelimelle {host} käännettäväksi; kysyy ensin",
+ "manual.translate_away": "Tämä sivu lähtee palvelimelle {host} käännettäväksi, ainoana tältä koneelta. Lähetetäänkö?",
+ "manual.translate_away_tui": "Tämä sivu lähtee palvelimelle {host} käännettäväksi, ainoana tältä koneelta. Lähetä painamalla t uudelleen.",
+ "manual.send": "Lähetä",
+ "manual.translating": "Käännetään mallilla {model}… Esc pysäyttää",
+ "manual.machine": "Konekäännös, malli {model}: se voi olla väärin. Englanninkielinen sivu on opas.",
+ "manual.show_english": "Näytä englanninkielinen sivu",
+ "manual.machine_title": "{title} — konekäännös, malli {model}",
+ "manual.machine_done": "Konekäännös: se voi olla väärin. t näyttää englanninkielisen sivun.",
+ "manual.translate_failed": "Käännös epäonnistui: {error}",
+ "manual.key_translate": "t käännä kielelle {language}",
+ "manual.key_english": "t englanninkielinen sivu",
+ "manual.translate_off": "Käännä tämä sivu tarvitsee Kysy-toiminnon ja mallin: sisäänrakennetun keskustelumallin tai palvelimen, kohdassa Asetukset → Kysy.",
+ "manual.translate_cut": "Käännös palasi katkenneena tai tyhjänä, joten sitä ei säilytetty."
 }

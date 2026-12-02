@@ -5001,5 +5001,21 @@
  "feature.full_guide.q2": "Per què és en anglès?",
  "feature.full_guide.a2": "La guia és llarga i canvia cada setmana, per això només s'escriu en anglès. Les funcions, les seves preguntes i aquestes respostes són en la vostra llengua.",
  "feature.full_guide.q3": "Com hi cerco?",
- "feature.full_guide.a3": "Escriviu al seu camp de cerca (a l'aplicació de terminal, només cal escriure): es mostren les línies que contenen totes les paraules. Trieu-ne una per llegir-ne la pàgina allà mateix."
+ "feature.full_guide.a3": "Escriviu al seu camp de cerca (a l'aplicació de terminal, només cal escriure): es mostren les línies que contenen totes les paraules. Trieu-ne una per llegir-ne la pàgina allà mateix.",
+ "manual.translate": "Tradueix al {language}",
+ "manual.translate_tip": "Tradueix aquesta pàgina amb {model} en aquest ordinador; no en surt res",
+ "manual.translate_away_tip": "Envia aquesta pàgina a {host} perquè la tradueixi; abans ho pregunta",
+ "manual.translate_away": "Aquesta pàgina va a {host} per traduir-la, l'única cosa que surt d'aquest ordinador. La voleu enviar?",
+ "manual.translate_away_tui": "Aquesta pàgina va a {host} per traduir-la, l'única cosa que surt d'aquest ordinador. Premeu t una altra vegada per enviar-la.",
+ "manual.send": "Envia",
+ "manual.translating": "S'està traduint amb {model}… Esc ho atura",
+ "manual.machine": "Traducció automàtica de {model}: pot ser incorrecta. La pàgina en anglès és la guia.",
+ "manual.show_english": "Mostra la pàgina en anglès",
+ "manual.machine_title": "{title} — traducció automàtica de {model}",
+ "manual.machine_done": "Traducció automàtica: pot ser incorrecta. t mostra la pàgina en anglès.",
+ "manual.translate_failed": "La traducció ha fallat: {error}",
+ "manual.key_translate": "t tradueix al {language}",
+ "manual.key_english": "t pàgina en anglès",
+ "manual.translate_off": "Tradueix aquesta pàgina necessita Pregunta amb un model: el model de xat integrat, o un servidor, a Paràmetres → Pregunta.",
+ "manual.translate_cut": "La traducció ha tornat retallada o buida, així que no s'ha conservat."
 }

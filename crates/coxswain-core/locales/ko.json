@@ -4805,5 +4805,21 @@
  "feature.full_guide.q2": "왜 영어인가요?",
  "feature.full_guide.a2": "안내서는 길고 매주 바뀌므로 영어로만 씁니다. 기능, 그 질문과 이 답변은 사용자의 언어로 되어 있습니다.",
  "feature.full_guide.q3": "안내서는 어떻게 검색하나요?",
- "feature.full_guide.a3": "검색 칸에 입력하세요(터미널 앱에서는 그냥 입력): 모든 단어가 들어 있는 줄이 나열됩니다. 하나를 고르면 그 자리에서 해당 페이지를 읽습니다."
+ "feature.full_guide.a3": "검색 칸에 입력하세요(터미널 앱에서는 그냥 입력): 모든 단어가 들어 있는 줄이 나열됩니다. 하나를 고르면 그 자리에서 해당 페이지를 읽습니다.",
+ "manual.translate": "{language}(으)로 번역",
+ "manual.translate_tip": "이 컴퓨터의 {model}(으)로 이 페이지를 번역합니다. 아무것도 밖으로 나가지 않습니다",
+ "manual.translate_away_tip": "번역하려고 이 페이지를 {host}(으)로 보냅니다. 먼저 묻습니다",
+ "manual.translate_away": "번역하려고 이 페이지를 {host}(으)로 보냅니다. 이 컴퓨터를 떠나는 것은 이것뿐입니다. 보낼까요?",
+ "manual.translate_away_tui": "번역하려고 이 페이지를 {host}(으)로 보냅니다. 이 컴퓨터를 떠나는 것은 이것뿐입니다. 보내려면 t를 한 번 더 누르세요.",
+ "manual.send": "보내기",
+ "manual.translating": "{model}(으)로 번역 중… Esc로 중지",
+ "manual.machine": "{model}의 기계 번역: 틀릴 수 있습니다. 기준은 영어 페이지입니다.",
+ "manual.show_english": "영어 페이지 보기",
+ "manual.machine_title": "{title} — {model}의 기계 번역",
+ "manual.machine_done": "기계 번역: 틀릴 수 있습니다. t로 영어 페이지를 봅니다.",
+ "manual.translate_failed": "번역하지 못했습니다: {error}",
+ "manual.key_translate": "t {language}(으)로 번역",
+ "manual.key_english": "t 영어 페이지",
+ "manual.translate_off": "이 페이지 번역에는 모델이 있는 질문하기가 필요합니다: 내장 채팅 모델 또는 서버를 설정 → 질문하기에서 고르세요.",
+ "manual.translate_cut": "번역이 잘리거나 비어서 돌아왔으므로 보관하지 않았습니다."
 }

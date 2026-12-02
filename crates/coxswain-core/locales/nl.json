@@ -4903,5 +4903,21 @@
  "feature.full_guide.q2": "Waarom is hij in het Engels?",
  "feature.full_guide.a2": "De handleiding is lang en verandert elke week, dus wordt hij alleen in het Engels geschreven. De functies, hun vragen en deze antwoorden zijn in jouw taal.",
  "feature.full_guide.q3": "Hoe doorzoek ik hem?",
- "feature.full_guide.a3": "Typ in het zoekveld (in de terminal-app typ je gewoon): de regels die alle woorden bevatten, worden getoond. Kies er een om daar de pagina te lezen."
+ "feature.full_guide.a3": "Typ in het zoekveld (in de terminal-app typ je gewoon): de regels die alle woorden bevatten, worden getoond. Kies er een om daar de pagina te lezen.",
+ "manual.translate": "Vertalen naar het {language}",
+ "manual.translate_tip": "Vertaalt deze pagina met {model} op deze machine; niets verlaat haar",
+ "manual.translate_away_tip": "Stuurt deze pagina naar {host} om te vertalen; vraagt eerst",
+ "manual.translate_away": "Deze pagina gaat naar {host} om vertaald te worden, het enige dat deze machine verlaat. Versturen?",
+ "manual.translate_away_tui": "Deze pagina gaat naar {host} om vertaald te worden, het enige dat deze machine verlaat. Druk nog eens op t om haar te versturen.",
+ "manual.send": "Versturen",
+ "manual.translating": "Vertalen met {model}… Esc stopt",
+ "manual.machine": "Machinevertaling door {model}: die kan fout zijn. De Engelse pagina is de handleiding.",
+ "manual.show_english": "Engelse pagina tonen",
+ "manual.machine_title": "{title} — machinevertaling door {model}",
+ "manual.machine_done": "Machinevertaling: die kan fout zijn. t toont de Engelse pagina.",
+ "manual.translate_failed": "De vertaling is mislukt: {error}",
+ "manual.key_translate": "t vertalen naar het {language}",
+ "manual.key_english": "t Engelse pagina",
+ "manual.translate_off": "Deze pagina vertalen heeft Vragen met een model nodig: het ingebouwde chatmodel, of een server, in Instellingen → Vragen.",
+ "manual.translate_cut": "De vertaling kwam ingekort of leeg terug en is daarom niet bewaard."
 }

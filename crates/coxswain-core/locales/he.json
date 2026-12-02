@@ -5001,5 +5001,21 @@
  "feature.full_guide.q2": "למה הוא באנגלית?",
  "feature.full_guide.a2": "המדריך ארוך ומשתנה כל שבוע, ולכן הוא נכתב באנגלית בלבד. התכונות, השאלות שלהן והתשובות האלה בשפה שלכם.",
  "feature.full_guide.q3": "איך מחפשים בו?",
- "feature.full_guide.a3": "מקלידים בשדה החיפוש שלו (ביישום הטרמינל פשוט מקלידים): מוצגות השורות שמכילות את כל המילים. בוחרים אחת כדי לקרוא שם את הדף שלה."
+ "feature.full_guide.a3": "מקלידים בשדה החיפוש שלו (ביישום הטרמינל פשוט מקלידים): מוצגות השורות שמכילות את כל המילים. בוחרים אחת כדי לקרוא שם את הדף שלה.",
+ "manual.translate": "תרגום ל{language}",
+ "manual.translate_tip": "מתרגם את הדף הזה עם {model} במחשב הזה; שום דבר לא יוצא ממנו",
+ "manual.translate_away_tip": "שולח את הדף הזה ל־{host} לתרגום; שואל קודם",
+ "manual.translate_away": "הדף הזה יישלח ל־{host} לתרגום, הדבר היחיד שיוצא מהמחשב הזה. לשלוח?",
+ "manual.translate_away_tui": "הדף הזה יישלח ל־{host} לתרגום, הדבר היחיד שיוצא מהמחשב הזה. לחיצה נוספת על t שולחת אותו.",
+ "manual.send": "שליחה",
+ "manual.translating": "מתרגם עם {model}… Esc עוצר",
+ "manual.machine": "תרגום מכונה של {model}: ייתכנו בו שגיאות. הדף באנגלית הוא המדריך.",
+ "manual.show_english": "הצגת הדף באנגלית",
+ "manual.machine_title": "{title} — תרגום מכונה של {model}",
+ "manual.machine_done": "תרגום מכונה: ייתכנו בו שגיאות. t מציג את הדף באנגלית.",
+ "manual.translate_failed": "התרגום נכשל: {error}",
+ "manual.key_translate": "t תרגום ל{language}",
+ "manual.key_english": "t הדף באנגלית",
+ "manual.translate_off": "תרגום הדף הזה דורש שאלה עם מודל: מודל הצ'אט המובנה, או שרת, בהגדרות ← שאלה.",
+ "manual.translate_cut": "התרגום חזר קטוע או ריק, ולכן לא נשמר."
 }

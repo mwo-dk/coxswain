@@ -5001,5 +5001,21 @@
  "feature.full_guide.q2": "Pourquoi est-il en anglais ?",
  "feature.full_guide.a2": "Le guide est long et change chaque semaine, il n’est donc écrit qu’en anglais. Les fonctionnalités, leurs questions et ces réponses sont dans votre langue.",
  "feature.full_guide.q3": "Comment y chercher ?",
- "feature.full_guide.a3": "Tapez dans son champ de recherche (dans l’app de terminal, tapez simplement) : les lignes qui contiennent tous les mots sont listées. Choisissez-en une pour y lire sa page."
+ "feature.full_guide.a3": "Tapez dans son champ de recherche (dans l’app de terminal, tapez simplement) : les lignes qui contiennent tous les mots sont listées. Choisissez-en une pour y lire sa page.",
+ "manual.translate": "Traduire en {language}",
+ "manual.translate_tip": "Traduit cette page avec {model} sur cette machine ; rien ne la quitte",
+ "manual.translate_away_tip": "Envoie cette page à {host} pour la traduire ; demande d’abord",
+ "manual.translate_away": "Cette page part vers {host} pour être traduite, la seule chose qui quitte cette machine. L’envoyer ?",
+ "manual.translate_away_tui": "Cette page part vers {host} pour être traduite, la seule chose qui quitte cette machine. Appuyez de nouveau sur t pour l’envoyer.",
+ "manual.send": "Envoyer",
+ "manual.translating": "Traduction avec {model}… Esc arrête",
+ "manual.machine": "Traduction automatique par {model} : elle peut être fausse. La page anglaise fait foi.",
+ "manual.show_english": "Afficher la page anglaise",
+ "manual.machine_title": "{title} — traduction automatique par {model}",
+ "manual.machine_done": "Traduction automatique : elle peut être fausse. t affiche la page anglaise.",
+ "manual.translate_failed": "La traduction a échoué : {error}",
+ "manual.key_translate": "t traduire en {language}",
+ "manual.key_english": "t page anglaise",
+ "manual.translate_off": "Traduire cette page demande Demander avec un modèle : le modèle de conversation intégré, ou un serveur, dans Réglages → Demander.",
+ "manual.translate_cut": "La traduction est revenue tronquée ou vide, elle n’a donc pas été gardée."
 }
