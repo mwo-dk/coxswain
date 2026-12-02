@@ -52,9 +52,10 @@ impl Kind {
         })
     }
 
-    /// One line: what this kind shows, and that Tab goes on to the next one.
-    pub fn hint(self) -> String {
-        let next = self.next(false).label();
+    /// One line: what this kind shows, and the kind Tab goes to from `chip` (Tab steps from the
+    /// chip, not from a typed prefix).
+    pub fn hint(self, chip: Kind) -> String {
+        let next = chip.next(false).label();
         match self {
             Kind::All => t!("find.hint_all", "next" => next),
             Kind::Names => t!("find.hint_names", "next" => next),

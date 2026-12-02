@@ -925,7 +925,7 @@
             <button class="scope" class:on role="radio" aria-checked={on} title="Tab / Shift+Tab" onclick={() => refind(m, { chip: kind, query: prefix(m.query).rest, show: kind === "ask" ? "answer" : "list" })}>{t(`find.kind_${kind}`)}</button>
           {/each}
         </div>
-        <p class="meta kindhint">{t(`find.hint_${answer ? "ask" : kindOf(m)}`, { next: t(`find.kind_${nextKind(answer ? "ask" : kindOf(m), false)}`) })}</p>
+        <p class="meta kindhint">{t(`find.hint_${answer ? "ask" : kindOf(m)}`, { next: t(`find.kind_${nextKind(m.chip, false)}`) })}</p>
         {#if m.show === "syntax"}
           <div class="list syntax">
             <p>{#each parts(t("dialogs.help_syntax")) as s, i (i)}{#if i % 2}<b>{t("search.title")}</b>{:else}{s}{/if}{/each} <code>foo bar</code> · <code>foo|bar</code> · <code>!foo</code> · <code>*.rs</code> · <code>ext:rs;toml</code> · <code>file:</code> <code>folder:</code> · <code>src/ foo</code> · <code>case:</code></p>

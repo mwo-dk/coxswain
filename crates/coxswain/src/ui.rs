@@ -950,7 +950,7 @@ fn search(f: &mut Frame, app: &mut App, full: Rect) {
         spans.push(Span::raw(" "));
     }
     f.render_widget(Paragraph::new(Line::from(spans)), chips);
-    f.render_widget(Paragraph::new(fit(&(if answer { Kind::Ask } else { kind }).hint(), hint.width as usize)).style(dim), hint);
+    f.render_widget(Paragraph::new(fit(&(if answer { Kind::Ask } else { kind }).hint(chip), hint.width as usize)).style(dim), hint);
     f.render_widget(Paragraph::new(fit(&find::footer(&now), foot.width as usize)).style(dim), foot);
     let keys_text = if answer {
         t!("find.keys_answer_tui")
