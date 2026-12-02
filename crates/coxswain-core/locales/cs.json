@@ -2334,7 +2334,7 @@
  "find.hint_names": "Odpovídající názvy souborů, všechny · Tab: {next}",
  "find.hint_in_files": "Soubory, jejichž text obsahuje vaše slova, všechny · Tab: {next}",
  "find.hint_about": "Soubory o stejném tématu, i jinými slovy · Tab: {next}",
- "find.hint_ask": "Otázka pro Zeptat se, odpověď z vašich souborů · Tab: {next}",
+ "find.hint_ask": "Položte otázku, odpověď z vašich souborů · Tab: {next}",
  "find.kind_about": "O tom",
  "find.kind_all": "Vše",
  "find.kind_ask": "Dotaz",

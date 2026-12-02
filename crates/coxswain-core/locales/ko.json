@@ -2234,7 +2234,7 @@
  "find.hint_names": "일치하는 파일 이름, 전부 · Tab: {next}",
  "find.hint_in_files": "본문에 입력한 단어가 있는 파일, 전부 · Tab: {next}",
  "find.hint_about": "같은 내용의 파일, 다른 말로도 · Tab: {next}",
- "find.hint_ask": "질문에 보낼 물음, 내 파일을 바탕으로 답변 · Tab: {next}",
+ "find.hint_ask": "질문하세요, 내 파일을 바탕으로 답변 · Tab: {next}",
  "find.kind_about": "관련",
  "find.kind_all": "전체",
  "find.kind_ask": "질문",

@@ -2334,7 +2334,7 @@
  "find.hint_names": "Noms de fitxer que coincideixen, tots · Tab: {next}",
  "find.hint_in_files": "Fitxers el text dels quals conté les teves paraules, tots · Tab: {next}",
  "find.hint_about": "Fitxers sobre el mateix, també amb altres paraules · Tab: {next}",
- "find.hint_ask": "Una pregunta per a Pregunta, resposta des dels teus fitxers · Tab: {next}",
+ "find.hint_ask": "Fes una pregunta, resposta des dels teus fitxers · Tab: {next}",
  "find.kind_about": "Sobre el tema",
  "find.kind_all": "Tot",
  "find.kind_ask": "Pregunta",

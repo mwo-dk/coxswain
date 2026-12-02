@@ -8,7 +8,7 @@ them. Type, and the hits come in groups; both apps have all of it, and they shar
 by a [search helper](helper.md) in the background. These pages walk through each group, what is
 read and when, and every setting.
 
-![The desktop app's Find with "rocket fuel cost" typed: the Ask row on top, In files with budget.txt and its passage, About this with budget-da.txt, the Danish budget, in italics](../screenshots/search-find.png)
+![The desktop app's Find with "rocket fuel cost" typed: the kinds with their dim line under them, In files with budget.txt and its passage, About this offering Set up, and History](../screenshots/search-find.png)
 
 How it fits together: the helper keeps the name index and reads your files into `search.db` in
 the background; Find asks it, and every group comes from one of the three.

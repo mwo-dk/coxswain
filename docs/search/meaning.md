@@ -7,7 +7,7 @@ what you type, whatever words they use and in whichever language: "what the rock
 finds `Brændstofbudget.docx`. A small multilingual model does it on your own machine; it is off
 until you turn it on.
 
-![The desktop app's Find with "rocket fuel cost" typed: the Ask row on top, In files with budget.txt and its passage, About this with budget-da.txt, the Danish budget, in italics](../screenshots/search-find.png)
+![The desktop app's Find with "rocket fuel cost" typed while search by meaning is off: the kinds with their dim line under them, In files with budget.txt and its passage, About this offering Set up, and History](../screenshots/search-find.png)
 
 ## Contents
 

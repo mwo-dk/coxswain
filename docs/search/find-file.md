@@ -7,7 +7,7 @@ Find is one field for everything you look for: a file's name, words inside files
 come in groups: **Names**, **In files**, **About this** and **History**. Go to one with
 **Enter**, or ask with **Ctrl+Enter**.
 
-![The desktop app's Find with "rocket fuel cost" typed, the scope buttons Everywhere (lit) and In rocket at the right of the field: the Ask row on top (search by meaning not set up yet, with Set up), In files with budget.txt, budget.xlsx, engine.rs and launch-pad.drawio and their passages, About this offering Set up, and History with the commit Fix the fuel valve; the key line ends Ctrl+F scope](../screenshots/search-find.png)
+![The desktop app's Find with "rocket fuel cost" typed, the scope buttons Everywhere (lit) and In rocket at the right of the field, the kinds All (lit), Names, In files, About and Ask under it with the dim line Every kind, five hits each · Tab: Names, then In files with budget.txt, budget.xlsx, launch.log and engine.rs twice and their passages, About this offering Set up, and History with the commit Fix the fuel valve; the key line ends Ctrl+F scope](../screenshots/search-find.png)
 
 ## Contents
 
@@ -158,7 +158,7 @@ list closes Find and forgets the conversation.
 Ask keeps to the scope: *In rocket* asks from the files in that folder only. When nothing there
 is close: *Nothing in the files in rocket is close to the question.*
 
-![Find with the answer in place: the question rocket fuel cost, the answer citing [1], the numbered sources budget.txt and budget-da.txt, and the line Enter ask, or go to the source](../screenshots/search-ask.png)
+![Find with the answer in place: the Ask kind lit with its dim line Ask a question, answered from your files · Tab: Names, the question rocket fuel cost, the answer citing [1], the numbered sources budget.txt and budget-da.txt, and the line Enter ask, or go to the source](../screenshots/search-ask.png)
 
 ## Keys
 

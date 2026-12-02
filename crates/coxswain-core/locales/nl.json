@@ -2284,7 +2284,7 @@
  "find.hint_names": "Passende bestandsnamen, alle · Tab: {next}",
  "find.hint_in_files": "Bestanden waarvan de tekst uw woorden bevat, alle · Tab: {next}",
  "find.hint_about": "Bestanden over hetzelfde, ook met andere woorden · Tab: {next}",
- "find.hint_ask": "Een vraag voor Vraag, beantwoord uit uw bestanden · Tab: {next}",
+ "find.hint_ask": "Stel een vraag, beantwoord uit uw bestanden · Tab: {next}",
  "find.kind_about": "Over",
  "find.kind_all": "Alles",
  "find.kind_ask": "Vragen",

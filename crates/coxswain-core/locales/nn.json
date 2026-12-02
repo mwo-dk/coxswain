@@ -2284,7 +2284,7 @@
  "find.hint_names": "Filnamn som passar, alle · Tab: {next}",
  "find.hint_in_files": "Filer der teksten inneheld orda dine, alle · Tab: {next}",
  "find.hint_about": "Filer om det same, òg med andre ord · Tab: {next}",
- "find.hint_ask": "Eit spørsmål til Spør, svara ut frå filene dine · Tab: {next}",
+ "find.hint_ask": "Still eit spørsmål, svara ut frå filene dine · Tab: {next}",
  "find.kind_about": "Om",
  "find.kind_all": "Alle",
  "find.kind_ask": "Spør",

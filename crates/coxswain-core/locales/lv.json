@@ -2334,7 +2334,7 @@
  "find.hint_names": "Atbilstošie failu nosaukumi, visi · Tab: {next}",
  "find.hint_in_files": "Faili, kuru tekstā ir jūsu vārdi, visi · Tab: {next}",
  "find.hint_about": "Faili par to pašu, arī ar citiem vārdiem · Tab: {next}",
- "find.hint_ask": "Jautājums Jautāt, atbilde no jūsu failiem · Tab: {next}",
+ "find.hint_ask": "Uzdodiet jautājumu, atbilde no jūsu failiem · Tab: {next}",
  "find.kind_about": "Par",
  "find.kind_all": "Viss",
  "find.kind_ask": "Jautāt",

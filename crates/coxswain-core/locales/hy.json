@@ -2276,7 +2276,7 @@
  "find.hint_names": "Համապատասխան ֆայլերի անունները, բոլորը · Tab: {next}",
  "find.hint_in_files": "Ֆայլեր, որոնց տեքստում կան ձեր բառերը, բոլորը · Tab: {next}",
  "find.hint_about": "Նույն թեմայի ֆայլեր, նաև այլ բառերով · Tab: {next}",
- "find.hint_ask": "Հարց Հարցնել-ին, պատասխան ձեր ֆայլերից · Tab: {next}",
+ "find.hint_ask": "Տվեք հարց, պատասխան ձեր ֆայլերից · Tab: {next}",
  "find.kind_about": "Իմաստով",
  "find.kind_all": "Բոլորը",
  "find.kind_ask": "Հարցնել",

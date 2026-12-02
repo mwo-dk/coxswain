@@ -2276,7 +2276,7 @@
  "find.hint_names": "შესაბამისი ფაილების სახელები, ყველა · Tab: {next}",
  "find.hint_in_files": "ფაილები, რომელთა ტექსტშიც თქვენი სიტყვებია, ყველა · Tab: {next}",
  "find.hint_about": "ფაილები იმავეზე, სხვა სიტყვებითაც · Tab: {next}",
- "find.hint_ask": "შეკითხვა კითხვისთვის, პასუხი თქვენი ფაილებიდან · Tab: {next}",
+ "find.hint_ask": "დასვით შეკითხვა, პასუხი თქვენი ფაილებიდან · Tab: {next}",
  "find.kind_about": "აზრით",
  "find.kind_all": "ყველა",
  "find.kind_ask": "შეკითხვა",

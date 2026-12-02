@@ -2276,7 +2276,7 @@
  "find.hint_names": "نام پرونده‌های منطبق، همه · Tab: {next}",
  "find.hint_in_files": "پرونده‌هایی که متنشان کلمه‌های شما را دارد، همه · Tab: {next}",
  "find.hint_about": "پرونده‌های درباره همان موضوع، با کلمه‌های دیگر هم · Tab: {next}",
- "find.hint_ask": "پرسشی برای پرسش، پاسخ از پرونده‌های شما · Tab: {next}",
+ "find.hint_ask": "پرسشی بپرسید، پاسخ از پرونده‌های شما · Tab: {next}",
  "find.kind_about": "درباره",
  "find.kind_all": "همه",
  "find.kind_ask": "پرسش",

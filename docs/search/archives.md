@@ -8,7 +8,7 @@ file on disk. A hit is shown as a path through the archive, `…/website.tar.gz/
 **Enter** opens the archive's folder in the panel with the cursor on the file. When an archive
 changes, by Coxswain or by anything else, what search knows of it changes with it.
 
-![The desktop app's Find at Everywhere with main.rs typed: one hit on disk in /home/demo/projects/rocket/src and one inside /home/demo/Downloads/rocket-src.zip/rocket/src, the folder showing the path through the archive](../screenshots/gui-search-archives.png)
+![The desktop app's Find at Everywhere with main.rs typed: under Names three hits, main.rs in /home/demo/projects/lander/src, in /home/demo/projects/rocket/src and one inside /home/demo/Downloads/rocket-src.zip/rocket/src, the folder showing the path through the archive, and History with the commits that changed it](../screenshots/gui-search-archives.png)
 
 ## Contents
 

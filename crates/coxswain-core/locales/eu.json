@@ -2284,7 +2284,7 @@
  "find.hint_names": "Bat datozen fitxategi-izenak, guztiak · Tab: {next}",
  "find.hint_in_files": "Testuak zure hitzak dituzten fitxategiak, guztiak · Tab: {next}",
  "find.hint_about": "Gai berari buruzko fitxategiak, beste hitzekin ere · Tab: {next}",
- "find.hint_ask": "Galdera bat Galdetu-rako, zure fitxategietatik erantzuna · Tab: {next}",
+ "find.hint_ask": "Egin galdera bat, zure fitxategietatik erantzuna · Tab: {next}",
  "find.kind_about": "Gaiari buruz",
  "find.kind_all": "Dena",
  "find.kind_ask": "Galdetu",

@@ -2205,7 +2205,7 @@
  "find.hint_names": "相符的檔名，全部 · Tab: {next}",
  "find.hint_in_files": "文字內含您所輸入詞語的檔案，全部 · Tab: {next}",
  "find.hint_about": "內容相近的檔案，用詞不同也可 · Tab: {next}",
- "find.hint_ask": "向「提問」提出的問題，依據您的檔案回答 · Tab: {next}",
+ "find.hint_ask": "提出問題，依據您的檔案回答 · Tab: {next}",
  "find.kind_about": "相關",
  "find.kind_all": "全部",
  "find.kind_ask": "提問",

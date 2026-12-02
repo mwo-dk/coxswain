@@ -11,7 +11,7 @@ it was at that commit. With [search by meaning](meaning.md) on, commits about yo
 found too, and [Ask](ask.md) may answer from commit messages. Both apps have it, through the
 [search helper](helper.md).
 
-![Find with "fuel valve" typed: In files with the passages, then History with the commit 43e4c3a · Ada · Fix the fuel valve in /home/demo/projects/rocket](../screenshots/search-history.png)
+![Find with "fuel valve" typed: In files with the passages, then History with the commit a88e06b · Ada · Fix the fuel valve in /home/demo/projects/rocket](../screenshots/search-history.png)
 
 ## Contents
 

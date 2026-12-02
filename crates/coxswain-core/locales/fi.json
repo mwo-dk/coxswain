@@ -2284,7 +2284,7 @@
  "find.hint_names": "Sopivat tiedostonimet, kaikki · Tab: {next}",
  "find.hint_in_files": "Tiedostot, joiden teksti sisältää sanasi, kaikki · Tab: {next}",
  "find.hint_about": "Samaa aihetta käsittelevät tiedostot, myös muilla sanoilla · Tab: {next}",
- "find.hint_ask": "Kysymys Kysy-toiminnolle, vastaus tiedostoistasi · Tab: {next}",
+ "find.hint_ask": "Esitä kysymys, vastaus tiedostoistasi · Tab: {next}",
  "find.kind_about": "Aiheesta",
  "find.kind_all": "Kaikki",
  "find.kind_ask": "Kysy",
