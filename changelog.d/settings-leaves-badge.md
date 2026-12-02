@@ -1,0 +1,1 @@
+| **Settings no longer warn "can leave this machine" when nothing does.** The badge shows on the server and Ask options only when the model server is not this machine, and names the host; with the built-in models or a local server it is gone. | [Settings](customise/settings.md#what-does-can-leave-this-machine-on-an-option-mean) |

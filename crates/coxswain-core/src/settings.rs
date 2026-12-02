@@ -101,10 +101,58 @@ pub struct Opt {
     /// Where it lives in config.toml: `["search", "text"]`.
     pub path: &'static [&'static str],
     pub area: Area,
+    /// Its costs when it is set to the dearest; what shows is `badges`.
+    #[serde(skip)]
     pub costs: &'static [Cost],
 }
 
+/// A cost as it shows: `to` is the host that gets the user's text, for `Leaves`.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Badge {
+    pub cost: Cost,
+    pub to: Option<String>,
+}
+
+impl Badge {
+    pub fn label(&self) -> String {
+        match &self.to {
+            Some(h) => format!("{} ({h})", self.cost.label()),
+            None => self.cost.label(),
+        }
+    }
+}
+
+/// The host that `name` (`meaning_url`, `ask_model`, `ask_code_model`) sends the user's text to,
+/// when that server is not this machine (empty when it has no name yet). The built-in models and
+/// a local server send nothing.
+pub fn leaves_to(s: &SearchConfig, name: &str) -> Option<String> {
+    let uses_server = match name {
+        "meaning_url" => s.meaning_engine != "builtin",
+        "ask_model" => !s.ask_model.is_empty() && crate::chat::of(&s.ask_model).is_none(),
+        "ask_code_model" => !s.ask_code_model.is_empty() && crate::chat::of(&s.ask_code_model).is_none(),
+        _ => return None,
+    };
+    let url = server_url(s);
+    (uses_server && !is_local(&url)).then(|| host(&url).to_string())
+}
+
+/// `costs` as they show for the option `name` with these settings: `Leaves` only when `name`
+/// sends to a server that is not this machine.
+pub fn badges(costs: &[Cost], name: &str, s: &SearchConfig) -> Vec<Badge> {
+    costs
+        .iter()
+        .filter_map(|c| match c {
+            Cost::Leaves => leaves_to(s, name).map(|h| Badge { cost: *c, to: Some(h).filter(|h| !h.is_empty()) }),
+            _ => Some(Badge { cost: *c, to: None }),
+        })
+        .collect()
+}
+
 impl Opt {
+    pub fn badges(&self, s: &SearchConfig) -> Vec<Badge> {
+        badges(self.costs, self.name, s)
+    }
+
     pub fn label(&self) -> String {
         crate::i18n::tr(&format!("setting.{}", self.name), &[])
     }
@@ -514,8 +562,13 @@ impl Level {
         }
     }
 
-    /// What it costs, beyond the level below it.
-    pub fn costs(self) -> &'static [Cost] {
+    /// What it costs with these settings, beyond the level below it.
+    pub fn badges(self, s: &SearchConfig) -> Vec<Badge> {
+        badges(self.costs(), "ask_model", s)
+    }
+
+    /// What it costs at most, beyond the level below it.
+    fn costs(self) -> &'static [Cost] {
         match self {
             Level::Names => &[],
             Level::Text => &[Disk, Cpu],
@@ -1110,6 +1163,45 @@ pub fn folder_to_add(panel: &Path, input: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "Can leave this machine" shows only for a server that is not this machine, naming it.
+    #[test]
+    fn the_leaves_badge_follows_the_server() {
+        let any = |s: &SearchConfig| {
+            ["meaning_url", "ask_model", "ask_code_model"]
+                .iter()
+                .any(|n| OPTIONS.iter().find(|o| o.name == *n).unwrap().badges(s).iter().any(|b| b.cost == Cost::Leaves))
+                || Level::Ask.badges(s).iter().any(|b| b.cost == Cost::Leaves)
+        };
+        let mut s = SearchConfig::default();
+        s.meaning_engine = "builtin".into();
+        s.ask_model = format!("{}{}", crate::chat::PREFIX, crate::chat::MODELS[0].id);
+        assert!(!any(&s), "built-in models send nothing");
+        s.meaning_engine = "ollama".into();
+        s.ask_model = "llama3".into();
+        s.ask_code_model = "qwen3-coder".into();
+        s.meaning_url = "http://localhost:11434".into();
+        assert!(!any(&s), "localhost");
+        s.meaning_url = "http://127.0.0.1:8000/v1".into();
+        assert!(!any(&s), "127.0.0.1");
+        s.meaning_url = "http://[::1]:8000".into();
+        assert!(!any(&s), "::1");
+        s.meaning_url = String::new();
+        assert!(!any(&s), "Ollama's default");
+        s.meaning_url = "https://api.example.com/v1".into();
+        for n in ["meaning_url", "ask_model", "ask_code_model"] {
+            let o = OPTIONS.iter().find(|o| o.name == n).unwrap();
+            let b = o.badges(&s);
+            assert_eq!(b.last().map(|b| b.to.clone()), Some(Some("api.example.com".to_string())), "{n}");
+            assert!(b.last().unwrap().label().ends_with("(api.example.com)"));
+        }
+        assert!(Level::Ask.badges(&s).iter().any(|b| b.cost == Cost::Leaves));
+        // A built-in chat model on a remote embedding server: the questions stay.
+        s.ask_model = format!("{}{}", crate::chat::PREFIX, crate::chat::MODELS[0].id);
+        s.ask_code_model = String::new();
+        assert!(leaves_to(&s, "ask_model").is_none() && leaves_to(&s, "meaning_url").is_some());
+        assert!(!Level::Ask.badges(&s).iter().any(|b| b.cost == Cost::Leaves));
+    }
 
     /// A folder typed in an Add box is taken from the panel's folder, or from the real folder
     /// the archive the panel is in sits in; an empty box adds nothing, not the panel's folder.
