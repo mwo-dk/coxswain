@@ -564,7 +564,12 @@ impl Level {
 
     /// What it costs with these settings, beyond the level below it.
     pub fn badges(self, s: &SearchConfig) -> Vec<Badge> {
-        badges(self.costs(), "ask_model", s)
+        // Before Ask is chosen no model is set: count the server it would use.
+        let mut c = s.clone();
+        if c.ask_model.is_empty() {
+            c.ask_model = "server".into();
+        }
+        badges(self.costs(), "ask_model", &c)
     }
 
     /// What it costs at most, beyond the level below it.
@@ -1177,6 +1182,11 @@ mod tests {
         s.meaning_engine = "builtin".into();
         s.ask_model = format!("{}{}", crate::chat::PREFIX, crate::chat::MODELS[0].id);
         assert!(!any(&s), "built-in models send nothing");
+        s.ask_model = String::new();
+        s.meaning_url = "https://api.example.com/v1".into();
+        assert!(Level::Ask.badges(&s).iter().any(|b| b.cost == Cost::Leaves), "Ask not chosen yet");
+        s.meaning_url = String::new();
+        s.ask_model = format!("{}{}", crate::chat::PREFIX, crate::chat::MODELS[0].id);
         s.meaning_engine = "ollama".into();
         s.ask_model = "llama3".into();
         s.ask_code_model = "qwen3-coder".into();
