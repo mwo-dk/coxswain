@@ -4918,5 +4918,6 @@
  "manual.translate_failed": "Översättningen misslyckades: {error}",
  "manual.key_translate": "t översätt till {language}",
  "manual.key_english": "t engelsk sida",
- "manual.translate_off": "Översätt sidan kräver Fråga med en modell: den inbyggda chattmodellen eller en server, i Inställningar → Fråga."
+ "manual.translate_off": "Översätt sidan kräver Fråga med en modell: den inbyggda chattmodellen eller en server, i Inställningar → Fråga.",
+ "manual.translate_cut": "Översättningen kom tillbaka avkortad eller tom, så den behölls inte."
 }

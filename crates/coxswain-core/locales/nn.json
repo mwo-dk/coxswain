@@ -4918,5 +4918,6 @@
  "manual.translate_failed": "Omsetjinga mislukkast: {error}",
  "manual.key_translate": "t omset til {language}",
  "manual.key_english": "t engelsk side",
- "manual.translate_off": "Omset denne sida krev Spør med ein modell: den innebygde chatmodellen eller ein server, i Innstillingar → Spør."
+ "manual.translate_off": "Omset denne sida krev Spør med ein modell: den innebygde chatmodellen eller ein server, i Innstillingar → Spør.",
+ "manual.translate_cut": "Omsetjinga kom tilbake avkorta eller tom, så ho vart ikkje halden på."
 }

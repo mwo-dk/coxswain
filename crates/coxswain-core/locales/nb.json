@@ -4918,5 +4918,6 @@
  "manual.translate_failed": "Oversettelsen mislyktes: {error}",
  "manual.key_translate": "t oversett til {language}",
  "manual.key_english": "t engelsk side",
- "manual.translate_off": "Oversett denne siden krever Spør med en modell: den innebygde chatmodellen eller en server, i Innstillinger → Spør."
+ "manual.translate_off": "Oversett denne siden krever Spør med en modell: den innebygde chatmodellen eller en server, i Innstillinger → Spør.",
+ "manual.translate_cut": "Oversettelsen kom tilbake avkortet eller tom, så den ble ikke beholdt."
 }

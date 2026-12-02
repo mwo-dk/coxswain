@@ -4831,5 +4831,6 @@
  "manual.translate_failed": "翻译失败：{error}",
  "manual.key_translate": "t 翻译成{language}",
  "manual.key_english": "t 英文页面",
- "manual.translate_off": "“翻译此页”需要带模型的提问：内置聊天模型或服务器，在“设置 → 提问”中设置。"
+ "manual.translate_off": "“翻译此页”需要带模型的提问：内置聊天模型或服务器，在“设置 → 提问”中设置。",
+ "manual.translate_cut": "翻译返回时被截断或为空，因此没有保留。"
 }

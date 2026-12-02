@@ -5016,5 +5016,6 @@
  "manual.translate_failed": "התרגום נכשל: {error}",
  "manual.key_translate": "t תרגום ל{language}",
  "manual.key_english": "t הדף באנגלית",
- "manual.translate_off": "תרגום הדף הזה דורש שאלה עם מודל: מודל הצ'אט המובנה, או שרת, בהגדרות ← שאלה."
+ "manual.translate_off": "תרגום הדף הזה דורש שאלה עם מודל: מודל הצ'אט המובנה, או שרת, בהגדרות ← שאלה.",
+ "manual.translate_cut": "התרגום חזר קטוע או ריק, ולכן לא נשמר."
 }

@@ -4918,5 +4918,6 @@
  "manual.translate_failed": "Käännös epäonnistui: {error}",
  "manual.key_translate": "t käännä kielelle {language}",
  "manual.key_english": "t englanninkielinen sivu",
- "manual.translate_off": "Käännä tämä sivu tarvitsee Kysy-toiminnon ja mallin: sisäänrakennetun keskustelumallin tai palvelimen, kohdassa Asetukset → Kysy."
+ "manual.translate_off": "Käännä tämä sivu tarvitsee Kysy-toiminnon ja mallin: sisäänrakennetun keskustelumallin tai palvelimen, kohdassa Asetukset → Kysy.",
+ "manual.translate_cut": "Käännös palasi katkenneena tai tyhjänä, joten sitä ei säilytetty."
 }

@@ -4918,5 +4918,6 @@
  "manual.translate_failed": "De vertaling is mislukt: {error}",
  "manual.key_translate": "t vertalen naar het {language}",
  "manual.key_english": "t Engelse pagina",
- "manual.translate_off": "Deze pagina vertalen heeft Vragen met een model nodig: het ingebouwde chatmodel, of een server, in Instellingen → Vragen."
+ "manual.translate_off": "Deze pagina vertalen heeft Vragen met een model nodig: het ingebouwde chatmodel, of een server, in Instellingen → Vragen.",
+ "manual.translate_cut": "De vertaling kwam ingekort of leeg terug en is daarom niet bewaard."
 }

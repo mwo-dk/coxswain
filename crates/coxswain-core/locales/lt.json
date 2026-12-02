@@ -5016,5 +5016,6 @@
  "manual.translate_failed": "Išversti nepavyko: {error}",
  "manual.key_translate": "t versti į: {language}",
  "manual.key_english": "t angliškas puslapis",
- "manual.translate_off": "Norint versti šį puslapį, reikia Klausti su modeliu: įtaisyto pokalbių modelio arba serverio, Parametrai → Klausti."
+ "manual.translate_off": "Norint versti šį puslapį, reikia Klausti su modeliu: įtaisyto pokalbių modelio arba serverio, Parametrai → Klausti.",
+ "manual.translate_cut": "Vertimas grįžo nukirptas arba tuščias, todėl nebuvo išsaugotas."
 }

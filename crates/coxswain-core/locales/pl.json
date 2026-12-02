@@ -5114,5 +5114,6 @@
  "manual.translate_failed": "Tłumaczenie się nie udało: {error}",
  "manual.key_translate": "t przetłumacz na: {language}",
  "manual.key_english": "t strona angielska",
- "manual.translate_off": "Przetłumacz tę stronę wymaga Zapytaj z modelem: wbudowanym modelem czatu lub serwerem, w Ustawienia → Zapytaj."
+ "manual.translate_off": "Przetłumacz tę stronę wymaga Zapytaj z modelem: wbudowanym modelem czatu lub serwerem, w Ustawienia → Zapytaj.",
+ "manual.translate_cut": "Tłumaczenie wróciło ucięte lub puste, więc nie zostało zachowane."
 }

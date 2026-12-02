@@ -5019,5 +5019,6 @@
  "manual.translate_failed": "Překlad selhal: {error}",
  "manual.key_translate": "t přeložit do jazyka {language}",
  "manual.key_english": "t anglická stránka",
- "manual.translate_off": "Přeložit tuto stránku potřebuje Dotaz s modelem: vestavěný chatovací model nebo server, v Nastavení → Dotaz."
+ "manual.translate_off": "Přeložit tuto stránku potřebuje Dotaz s modelem: vestavěný chatovací model nebo server, v Nastavení → Dotaz.",
+ "manual.translate_cut": "Překlad se vrátil zkrácený nebo prázdný, a proto nebyl ponechán."
 }
