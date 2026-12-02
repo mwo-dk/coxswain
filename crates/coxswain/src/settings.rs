@@ -1652,16 +1652,16 @@ fn explain(app: &App, s: &Settings, rows: &[Row]) -> Vec<Span<'static>> {
                         text.push(Span::styled(format!(" {} {}", a.why, t!("setup.context_use", "n" => n)), red));
                     }
                 }
-                for c in o.costs {
-                    text.push(Span::styled(format!(" [{}]", c.label()), if *c == cs::Cost::Leaves { red } else { dim }));
+                for c in o.badges(&cfg.search) {
+                    text.push(Span::styled(format!(" [{}]", c.label()), if c.cost == cs::Cost::Leaves { red } else { dim }));
                 }
                 let key = if o.path.len() > 1 { format!("[{}] {}", o.path[..o.path.len() - 1].join("."), o.path[o.path.len() - 1]) } else { o.path[0].to_string() };
                 text.push(Span::styled(format!("  {key}"), dim));
             }
             Some(Row::Level(l)) => {
                 text.push(Span::raw(t!(&format!("settings.level.{}.hint", l.id()))));
-                for c in l.costs() {
-                    text.push(Span::styled(format!(" [{}]", c.label()), if *c == cs::Cost::Leaves { red } else { dim }));
+                for c in l.badges(&cfg.search) {
+                    text.push(Span::styled(format!(" [{}]", c.label()), if c.cost == cs::Cost::Leaves { red } else { dim }));
                 }
                 if level.is_none() {
                     text.push(Span::styled(format!(" {}", t!("settings.level.custom")), red));

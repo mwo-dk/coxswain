@@ -92,7 +92,7 @@ The badges say what an option costs:
 | *disk space* | It keeps something on this machine: the text of your files, the model, an image |
 | *processor time* | It works in the background: reading, measuring, building |
 | *downloads* | It fetches something: a model, a container image, files kept only online |
-| *can leave this machine* | Something of yours goes to a server: the text of your files to a model server, your questions to a chat model. To a server on this machine nothing leaves after all; [Privacy and updates](#privacy-and-updates) says where each one goes |
+| *can leave this machine* | Something of yours goes to a server: the text of your files to a model server, your questions to a chat model. It shows only while the setting sends to a server that is not this machine, and then names the host, as *can leave this machine (example.com)*. With the built-in models, or a server on this machine (`localhost`, `127.0.0.1`, `::1`), the badge is not shown, as nothing leaves; [Privacy and updates](#privacy-and-updates) says where each one goes |
 
 ## Find a setting
 
@@ -606,9 +606,10 @@ to `config.toml` by hand, or in the other app's Settings, are read when an app s
 
 #### What does "can leave this machine" on an option mean?
 
-That turning it on sends something of yours to a server: the text of your files to the model
-server that finds their meaning, or your questions and passages to Ask's chat model. When the
-server is on this machine (Ollama at `localhost`), nothing leaves after all. *Privacy and
+That, with the settings as they are, something of yours goes to a server that is not this machine:
+the text of your files to the model server that finds their meaning, or your questions and
+passages to Ask's chat model. The badge names the host. With the built-in models, or a server on
+this machine (Ollama at `localhost`), the badge is not shown, as nothing leaves. *Privacy and
 updates* lists what can leave with your settings as they are, and where to.
 
 #### Where is the Settings key if Ctrl+, does nothing?

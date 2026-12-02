@@ -577,13 +577,15 @@
   const moduleToggled = (id, on) => ui.cfg.modules.filter((m) => (m.id === id ? !on : (s.modules_off ?? []).includes(m.id))).map((m) => m.id);
   /** A module's page, as F1 → Features' *Show me* opens it. */
   const openModuleDocs = (m) => invoke("open_docs", { id: m.feature }).then((url) => (ui.status = t("features.opening", { url })), (e) => (ui.status = String(e)));
+  /** A cost badge's text: `can leave this machine (host)`. */
+  const costLabel = (b) => t(`settings.cost.${b.cost}`) + (b.to ? ` (${b.to})` : "");
   const levelName = (l) => (l ? t(`settings.level.${l}`) : t("settings.level.custom"));
 </script>
 
 <!-- An option: its label with its cost badges, the control, and one line on what it does. -->
 {#snippet head(name)}
   <span class="lab">{t(`setting.${name}`)}</span>
-  {#each optOf(name)?.costs ?? [] as c (c)}<span class="badge" class:out={c === "leaves"}>{t(`settings.cost.${c}`)}</span>{/each}
+  {#each ui.cfg.badges[name] ?? [] as b (b.cost)}<span class="badge" class:out={b.cost === "leaves"}>{costLabel(b)}</span>{/each}
 {/snippet}
 {#snippet check(name, value = !!s[name], onchange = (v) => set(name, v), sub = false)}
   <div class="opt" class:sub id="opt-{name}" class:flash={flash === name} title={keyOf(name)}>
@@ -753,7 +755,7 @@
             {#each ui.cfg.levels as [l, costs] (l)}
               <label class="level" class:on={ui.cfg.level === l}>
                 <input type="radio" name="level" checked={ui.cfg.level === l} onchange={() => chooseLevel(l)} />
-                <span><span class="lab">{t(`settings.level.${l}`)}</span>{#each costs as c (c)}<span class="badge" class:out={c === "leaves"}>{t(`settings.cost.${c}`)}</span>{/each}
+                <span><span class="lab">{t(`settings.level.${l}`)}</span>{#each costs as b (b.cost)}<span class="badge" class:out={b.cost === "leaves"}>{costLabel(b)}</span>{/each}
                   <small class="hint">{t(`settings.level.${l}.hint`)}</small></span>
               </label>
             {/each}

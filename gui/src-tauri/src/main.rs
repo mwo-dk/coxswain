@@ -223,7 +223,9 @@ struct UiConfig {
     paths: Vec<(&'static str, Option<PathBuf>)>,
     /// The search level the settings make (none for a mix), and each level's costs.
     level: Option<coxswain_core::settings::Level>,
-    levels: Vec<(coxswain_core::settings::Level, &'static [coxswain_core::settings::Cost])>,
+    levels: Vec<(coxswain_core::settings::Level, Vec<coxswain_core::settings::Badge>)>,
+    /// Each option's cost badges with the settings as they are, by option name.
+    badges: std::collections::BTreeMap<&'static str, Vec<coxswain_core::settings::Badge>>,
     config_path: Option<PathBuf>,
     gui: GuiConfig,
     home: PathBuf,
@@ -330,7 +332,8 @@ fn get_config(ctx: tauri::State<Ctx>) -> Res<UiConfig> {
         update_host: coxswain_core::update::host(),
         paths: Config::paths(),
         level: coxswain_core::settings::level(&cfg.search),
-        levels: coxswain_core::settings::Level::ALL.iter().map(|l| (*l, l.costs())).collect(),
+        levels: coxswain_core::settings::Level::ALL.iter().map(|l| (*l, l.badges(&cfg.search))).collect(),
+        badges: coxswain_core::settings::OPTIONS.iter().map(|o| (o.name, o.badges(&cfg.search))).collect(),
         config_path: Config::path(),
         gui: cfg.gui.clone(),
         home: coxswain_core::dirs::home_dir().unwrap_or_default(),

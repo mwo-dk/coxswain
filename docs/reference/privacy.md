@@ -7,6 +7,7 @@ hashes, meaning vectors) stays in files on your own disk, readable by you alone.
 every time something can go over the network, and how to stop each one.
 
 ![Settings with Details → Meaning open: Made by a server with the OpenAI API, Server http://192.0.2.10:8000/api/v1 marked can leave this machine, and in bold: The text of your files, with their names and folders, is sent to 192.0.2.10:8000 to be read for meaning](../screenshots/reference-privacy-remote.png)
+<!-- screenshot: reference-privacy-remote.png: retake: the badge now reads can leave this machine (192.0.2.10:8000) -->
 
 ## Contents
 
