@@ -2384,7 +2384,7 @@
  "find.hint_names": "Назви файлів, що збігаються, усі · Tab: {next}",
  "find.hint_in_files": "Файли, текст яких містить ваші слова, усі · Tab: {next}",
  "find.hint_about": "Файли про те саме, також іншими словами · Tab: {next}",
- "find.hint_ask": "Запитання для Запитати, відповідь із ваших файлів · Tab: {next}",
+ "find.hint_ask": "Поставте запитання, відповідь із ваших файлів · Tab: {next}",
  "find.kind_about": "Про це",
  "find.kind_all": "Усе",
  "find.kind_ask": "Запитання",

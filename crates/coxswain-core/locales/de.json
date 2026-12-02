@@ -2284,7 +2284,7 @@
  "find.hint_names": "Passende Dateinamen, alle · Tab: {next}",
  "find.hint_in_files": "Dateien, deren Text Ihre Wörter enthält, alle · Tab: {next}",
  "find.hint_about": "Dateien zum selben Thema, auch mit anderen Wörtern · Tab: {next}",
- "find.hint_ask": "Eine Frage an Fragen, beantwortet aus Ihren Dateien · Tab: {next}",
+ "find.hint_ask": "Stellen Sie eine Frage, beantwortet aus Ihren Dateien · Tab: {next}",
  "find.kind_about": "Darüber",
  "find.kind_all": "Alles",
  "find.kind_ask": "Fragen",

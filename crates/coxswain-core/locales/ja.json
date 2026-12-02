@@ -2234,7 +2234,7 @@
  "find.hint_names": "一致するファイル名、すべて · Tab: {next}",
  "find.hint_in_files": "本文にあなたの言葉を含むファイル、すべて · Tab: {next}",
  "find.hint_about": "同じ内容のファイル、別の言葉でも · Tab: {next}",
- "find.hint_ask": "「質問」への質問、あなたのファイルから回答 · Tab: {next}",
+ "find.hint_ask": "質問してください、あなたのファイルから回答 · Tab: {next}",
  "find.kind_about": "関連",
  "find.kind_all": "すべて",
  "find.kind_ask": "質問",

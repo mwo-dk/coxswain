@@ -8,7 +8,7 @@ Tauri and Svelte 5), both on one shared Rust core and one config file. It finds 
 its name, its text or what it is about, previews over 60 kinds of file, opens archives like
 folders, shows git (and Jujutsu and Mercurial) in every panel, and keeps everything on your machine.
 
-<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshots/find.png"><img src="docs/screenshots/find.gif" alt="The desktop app: Ctrl+F opens Find and engine is typed; the groups fill in as it is typed, Names with engine.rs, In files with main.rs and engine.rs and the lines that say engine, About this; Esc closes Find"></picture>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshots/find.png"><img src="docs/screenshots/find.gif" alt="The desktop app: Ctrl+F opens Find and engine is typed; the groups fill in as it is typed, Names with engine.rs, In files with main.rs, sequence.puml and the lines that say engine; under the kinds a dim line says Every kind, five hits each · Tab: Names; Esc closes Find"></picture>
 *Find: type a word and names, the text inside files and what files are about come in, grouped, as you type.*
 
 ## Why Coxswain

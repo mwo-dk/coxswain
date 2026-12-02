@@ -2254,7 +2254,7 @@
  "find.hint_names": "File names that match, all of them · Tab: {next}",
  "find.hint_in_files": "Files whose text holds your words, all of them · Tab: {next}",
  "find.hint_about": "Files about the same thing, in other words too · Tab: {next}",
- "find.hint_ask": "A question for Ask, answered from your files · Tab: {next}",
+ "find.hint_ask": "Ask a question, answered from your files · Tab: {next}",
  "find.kind_about": "About",
  "find.kind_all": "All",
  "find.kind_ask": "Ask",

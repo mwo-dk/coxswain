@@ -6,7 +6,7 @@ Text in files is the *In files* group of [Find](find-file.md): the files whose t
 words, from code, notes, PDFs, Word documents, spreadsheets, slides, mail and books. Use it when
 you remember what a file says but not what it is called.
 
-![The desktop app's Find with "engine" typed: In files with main.rs, sequence.puml, launch-pad.drawio and engine.rs and their passages, engine highlighted, then About this and History](../screenshots/search-find-groups.png)
+![The desktop app's Find with "engine" typed: the kinds with the dim line Every kind, five hits each · Tab: Names, Names with engine.rs in two projects, In files with main.rs, sequence.puml, launch-pad.drawio and launch.log and their passages, engine highlighted](../screenshots/search-find-groups.png)
 *Seven files with "engine" in them: code, a PlantUML diagram, YAML, a log, a mail and a LaTeX paper.*
 
 ## Contents

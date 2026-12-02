@@ -2205,7 +2205,7 @@
  "find.hint_names": "匹配的文件名，全部 · Tab: {next}",
  "find.hint_in_files": "文本含有您所输入词语的文件，全部 · Tab: {next}",
  "find.hint_about": "内容相近的文件，措辞不同也可 · Tab: {next}",
- "find.hint_ask": "向“提问”提出的问题，根据您的文件回答 · Tab: {next}",
+ "find.hint_ask": "提出问题，根据您的文件回答 · Tab: {next}",
  "find.kind_about": "相关",
  "find.kind_all": "全部",
  "find.kind_ask": "提问",

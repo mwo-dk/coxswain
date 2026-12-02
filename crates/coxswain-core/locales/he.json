@@ -2334,7 +2334,7 @@
  "find.hint_names": "שמות קבצים תואמים, כולם · Tab: {next}",
  "find.hint_in_files": "קבצים שהטקסט שלהם מכיל את המילים שלך, כולם · Tab: {next}",
  "find.hint_about": "קבצים על אותו נושא, גם במילים אחרות · Tab: {next}",
- "find.hint_ask": "שאלה ל־שאל, עם תשובה מהקבצים שלך · Tab: {next}",
+ "find.hint_ask": "שאל שאלה, עם תשובה מהקבצים שלך · Tab: {next}",
  "find.kind_about": "בנושא",
  "find.kind_all": "הכול",
  "find.kind_ask": "שאלה",

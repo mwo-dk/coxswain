@@ -2334,7 +2334,7 @@
  "find.hint_names": "Noms de fichiers correspondants, tous · Tab: {next}",
  "find.hint_in_files": "Fichiers dont le texte contient vos mots, tous · Tab: {next}",
  "find.hint_about": "Fichiers sur le même sujet, même avec d’autres mots · Tab: {next}",
- "find.hint_ask": "Une question pour Demander, répondue d’après vos fichiers · Tab: {next}",
+ "find.hint_ask": "Posez une question, réponse d’après vos fichiers · Tab: {next}",
  "find.kind_about": "Sur le sujet",
  "find.kind_all": "Tout",
  "find.kind_ask": "Demander",

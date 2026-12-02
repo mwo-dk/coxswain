@@ -340,6 +340,7 @@
  "features.keys_tui": "Escribe para filtrar · ↑↓ función · Enter muéstrame (su página en GitHub, en el navegador) · Tab teclas · Esc cerrar",
  "features.show_me": "Muéstrame",
  "find.empty": "Escribe un nombre (*.pdf, ext:md), palabras de adentro de un archivo o una pregunta que termine en ?",
+ "find.hint_ask": "Haz una pregunta, respondida desde tus archivos · Tab: {next}",
  "find.off_ask_meaning": "Hazle una pregunta a tus archivos · primero necesita la búsqueda por significado",
  "find.off_ask_model": "Hazle una pregunta a tus archivos · elige un modelo de chat",
  "find.off_meaning": "Encuentra también archivos sobre tus palabras, en cualquier idioma, aun sin esas palabras.",

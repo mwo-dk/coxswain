@@ -2284,7 +2284,7 @@
  "find.hint_names": "Sobivad failinimed, kõik · Tab: {next}",
  "find.hint_in_files": "Failid, mille tekstis on teie sõnad, kõik · Tab: {next}",
  "find.hint_about": "Samast asjast rääkivad failid, ka teiste sõnadega · Tab: {next}",
- "find.hint_ask": "Küsimus Küsi jaoks, vastus teie failidest · Tab: {next}",
+ "find.hint_ask": "Esitage küsimus, vastus teie failidest · Tab: {next}",
  "find.kind_about": "Teemal",
  "find.kind_all": "Kõik",
  "find.kind_ask": "Küsi",

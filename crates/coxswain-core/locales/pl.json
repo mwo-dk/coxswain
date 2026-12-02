@@ -2384,7 +2384,7 @@
  "find.hint_names": "Pasujące nazwy plików, wszystkie · Tab: {next}",
  "find.hint_in_files": "Pliki, w których tekście są Twoje słowa, wszystkie · Tab: {next}",
  "find.hint_about": "Pliki o tym samym, także innymi słowami · Tab: {next}",
- "find.hint_ask": "Pytanie do Zapytaj, odpowiedź z Twoich plików · Tab: {next}",
+ "find.hint_ask": "Zadaj pytanie, odpowiedź z Twoich plików · Tab: {next}",
  "find.kind_about": "O tym",
  "find.kind_all": "Wszystko",
  "find.kind_ask": "Zapytaj",
