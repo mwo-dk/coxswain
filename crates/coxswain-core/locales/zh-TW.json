@@ -4816,5 +4816,20 @@
  "feature.full_guide.q2": "為什麼是英文？",
  "feature.full_guide.a2": "指南很長，而且每週都會變更，所以只以英文撰寫。功能、它們的問題和這些回答都是你的語言。",
  "feature.full_guide.q3": "要怎麼搜尋指南？",
- "feature.full_guide.a3": "在它的搜尋欄位中輸入（在終端機版中直接輸入即可）：會列出包含所有字詞的行。選一行即可在那裡閱讀其頁面。"
+ "feature.full_guide.a3": "在它的搜尋欄位中輸入（在終端機版中直接輸入即可）：會列出包含所有字詞的行。選一行即可在那裡閱讀其頁面。",
+ "manual.translate": "翻譯成{language}",
+ "manual.translate_tip": "在這台電腦上用 {model} 翻譯此頁，不會有任何內容離開",
+ "manual.translate_away_tip": "把此頁傳送到 {host} 翻譯，會先詢問",
+ "manual.translate_away": "此頁將傳送到 {host} 翻譯，這是唯一離開這台電腦的內容。要傳送嗎？",
+ "manual.translate_away_tui": "此頁將傳送到 {host} 翻譯，這是唯一離開這台電腦的內容。再按一次 t 傳送。",
+ "manual.send": "傳送",
+ "manual.translating": "正在用 {model} 翻譯… Esc 停止",
+ "manual.machine": "由 {model} 機器翻譯，可能有誤。以英文頁面為準。",
+ "manual.show_english": "顯示英文頁面",
+ "manual.machine_title": "{title} — 由 {model} 機器翻譯",
+ "manual.machine_done": "機器翻譯，可能有誤。t 顯示英文頁面。",
+ "manual.translate_failed": "翻譯失敗：{error}",
+ "manual.key_translate": "t 翻譯成{language}",
+ "manual.key_english": "t 英文頁面",
+ "manual.translate_off": "「翻譯此頁」需要搭配模型的提問：內建聊天模型或伺服器，在「設定 → 提問」中設定。"
 }

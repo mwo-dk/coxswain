@@ -4903,5 +4903,20 @@
  "feature.full_guide.q2": "Zergatik dago ingelesez?",
  "feature.full_guide.a2": "Gida luzea da eta astero aldatzen da, beraz ingelesez bakarrik idazten da. Eginbideak, haien galderak eta erantzun hauek zure hizkuntzan daude.",
  "feature.full_guide.q3": "Nola bilatzen dut bertan?",
- "feature.full_guide.a3": "Idatzi bere bilaketa-eremuan (terminal-aplikazioan, idatzi besterik ez): hitz guztiak dituzten lerroak zerrendatzen dira. Aukeratu bat bere orria bertan irakurtzeko."
+ "feature.full_guide.a3": "Idatzi bere bilaketa-eremuan (terminal-aplikazioan, idatzi besterik ez): hitz guztiak dituzten lerroak zerrendatzen dira. Aukeratu bat bere orria bertan irakurtzeko.",
+ "manual.translate": "Itzuli hizkuntza honetara: {language}",
+ "manual.translate_tip": "Orri hau {model} ereduarekin itzultzen du makina honetan; ezer ez da ateratzen",
+ "manual.translate_away_tip": "Orri hau {host} zerbitzarira bidaltzen du itzultzeko; lehenik galdetzen du",
+ "manual.translate_away": "Orri hau {host} zerbitzarira doa itzultzeko, makina honetatik ateratzen den gauza bakarra. Bidali?",
+ "manual.translate_away_tui": "Orri hau {host} zerbitzarira doa itzultzeko, makina honetatik ateratzen den gauza bakarra. Sakatu t berriro bidaltzeko.",
+ "manual.send": "Bidali",
+ "manual.translating": "{model} ereduarekin itzultzen… Esc-ek gelditzen du",
+ "manual.machine": "Itzulpen automatikoa, {model}: okerra izan daiteke. Ingelesezko orria da gida.",
+ "manual.show_english": "Erakutsi ingelesezko orria",
+ "manual.machine_title": "{title} — itzulpen automatikoa, {model}",
+ "manual.machine_done": "Itzulpen automatikoa: okerra izan daiteke. t-k ingelesezko orria erakusten du.",
+ "manual.translate_failed": "Itzulpenak huts egin du: {error}",
+ "manual.key_translate": "t itzuli hizkuntza honetara: {language}",
+ "manual.key_english": "t ingelesezko orria",
+ "manual.translate_off": "Itzuli orri hau eginbideak Galdetu behar du eredu batekin: txat-eredu integratua edo zerbitzari bat, Ezarpenak → Galdetu atalean."
 }

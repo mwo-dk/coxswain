@@ -4903,5 +4903,20 @@
  "feature.full_guide.q2": "Hvorfor er den på engelsk?",
  "feature.full_guide.a2": "Vejledningen er lang og ændres hver uge, så den skrives kun på engelsk. Funktionerne, deres spørgsmål og disse svar er på dit sprog.",
  "feature.full_guide.q3": "Hvordan søger jeg i den?",
- "feature.full_guide.a3": "Skriv i dens søgefelt (i terminalprogrammet skal du bare skrive): de linjer, der indeholder alle ordene, vises. Vælg en for at læse dens side der."
+ "feature.full_guide.a3": "Skriv i dens søgefelt (i terminalprogrammet skal du bare skrive): de linjer, der indeholder alle ordene, vises. Vælg en for at læse dens side der.",
+ "manual.translate": "Oversæt til {language}",
+ "manual.translate_tip": "Oversætter denne side med {model} på denne maskine; intet forlader den",
+ "manual.translate_away_tip": "Sender denne side til {host} for at blive oversat; spørger først",
+ "manual.translate_away": "Denne side sendes til {host} for at blive oversat, det eneste, der forlader denne maskine. Send den?",
+ "manual.translate_away_tui": "Denne side sendes til {host} for at blive oversat, det eneste, der forlader denne maskine. Tryk t igen for at sende den.",
+ "manual.send": "Send",
+ "manual.translating": "Oversætter med {model}… Esc stopper",
+ "manual.machine": "Maskinoversættelse ved {model}: den kan være forkert. Den engelske side er vejledningen.",
+ "manual.show_english": "Vis den engelske side",
+ "manual.machine_title": "{title} — maskinoversættelse ved {model}",
+ "manual.machine_done": "Maskinoversættelse: den kan være forkert. t viser den engelske side.",
+ "manual.translate_failed": "Oversættelsen mislykkedes: {error}",
+ "manual.key_translate": "t oversæt til {language}",
+ "manual.key_english": "t engelsk side",
+ "manual.translate_off": "Oversæt denne side kræver Spørg med en model: den indbyggede chatmodel eller en server, i Indstillinger → Spørg."
 }

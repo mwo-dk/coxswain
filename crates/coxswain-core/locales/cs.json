@@ -5004,5 +5004,20 @@
  "feature.full_guide.q2": "Proč je v angličtině?",
  "feature.full_guide.a2": "Příručka je dlouhá a mění se každý týden, proto se píše jen anglicky. Funkce, jejich otázky a tyto odpovědi jsou ve vašem jazyce.",
  "feature.full_guide.q3": "Jak v ní hledám?",
- "feature.full_guide.a3": "Pište do jejího pole pro hledání (v terminálové aplikaci prostě pište): zobrazí se řádky, které obsahují všechna slova. Vyberte jeden a přečtete si tam jeho stránku."
+ "feature.full_guide.a3": "Pište do jejího pole pro hledání (v terminálové aplikaci prostě pište): zobrazí se řádky, které obsahují všechna slova. Vyberte jeden a přečtete si tam jeho stránku.",
+ "manual.translate": "Přeložit do jazyka {language}",
+ "manual.translate_tip": "Přeloží tuto stránku modelem {model} na tomto počítači; nic ho neopustí",
+ "manual.translate_away_tip": "Pošle tuto stránku k překladu na {host}; nejdřív se zeptá",
+ "manual.translate_away": "Tato stránka půjde k překladu na {host}, jediná věc, která opustí tento počítač. Odeslat?",
+ "manual.translate_away_tui": "Tato stránka půjde k překladu na {host}, jediná věc, která opustí tento počítač. Odešlete ji dalším stiskem t.",
+ "manual.send": "Odeslat",
+ "manual.translating": "Překládá se modelem {model}… Esc zastaví",
+ "manual.machine": "Strojový překlad modelem {model}: může být chybný. Platí anglická stránka.",
+ "manual.show_english": "Zobrazit anglickou stránku",
+ "manual.machine_title": "{title} — strojový překlad modelem {model}",
+ "manual.machine_done": "Strojový překlad: může být chybný. t zobrazí anglickou stránku.",
+ "manual.translate_failed": "Překlad selhal: {error}",
+ "manual.key_translate": "t přeložit do jazyka {language}",
+ "manual.key_english": "t anglická stránka",
+ "manual.translate_off": "Přeložit tuto stránku potřebuje Dotaz s modelem: vestavěný chatovací model nebo server, v Nastavení → Dotaz."
 }

@@ -4816,5 +4816,20 @@
  "feature.full_guide.q2": "为什么是英文？",
  "feature.full_guide.a2": "指南很长，而且每周都会更改，所以只用英文撰写。功能、它们的问题和这些回答都是你的语言。",
  "feature.full_guide.q3": "怎样搜索指南？",
- "feature.full_guide.a3": "在它的搜索框中输入（在终端版中直接输入即可）：会列出包含所有词的行。选一行即可在那里阅读其页面。"
+ "feature.full_guide.a3": "在它的搜索框中输入（在终端版中直接输入即可）：会列出包含所有词的行。选一行即可在那里阅读其页面。",
+ "manual.translate": "翻译成{language}",
+ "manual.translate_tip": "在这台电脑上用 {model} 翻译此页，不会有任何内容离开",
+ "manual.translate_away_tip": "把此页发送到 {host} 翻译，会先询问",
+ "manual.translate_away": "此页将发送到 {host} 翻译，这是唯一离开这台电脑的内容。要发送吗？",
+ "manual.translate_away_tui": "此页将发送到 {host} 翻译，这是唯一离开这台电脑的内容。再按一次 t 发送。",
+ "manual.send": "发送",
+ "manual.translating": "正在用 {model} 翻译… Esc 停止",
+ "manual.machine": "由 {model} 机器翻译，可能有误。以英文页面为准。",
+ "manual.show_english": "显示英文页面",
+ "manual.machine_title": "{title} — 由 {model} 机器翻译",
+ "manual.machine_done": "机器翻译，可能有误。t 显示英文页面。",
+ "manual.translate_failed": "翻译失败：{error}",
+ "manual.key_translate": "t 翻译成{language}",
+ "manual.key_english": "t 英文页面",
+ "manual.translate_off": "“翻译此页”需要带模型的提问：内置聊天模型或服务器，在“设置 → 提问”中设置。"
 }

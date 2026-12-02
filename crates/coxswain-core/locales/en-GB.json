@@ -4914,5 +4914,20 @@
  "feature.full_guide.q2": "Why is it in English?",
  "feature.full_guide.a2": "The guide is long and changes every week, so it is written in English only. The features, their questions and these answers are in your language.",
  "feature.full_guide.q3": "How do I search it?",
- "feature.full_guide.a3": "Type in its search field (in the terminal app, just type): the lines that hold every word are listed. Pick one to read its page there."
+ "feature.full_guide.a3": "Type in its search field (in the terminal app, just type): the lines that hold every word are listed. Pick one to read its page there.",
+ "manual.translate": "Translate into {language}",
+ "manual.translate_tip": "Translates this page with {model} on this machine; nothing leaves it",
+ "manual.translate_away_tip": "Sends this page to {host} to be translated; asks first",
+ "manual.translate_away": "This page goes to {host} to be translated, the only thing that leaves this machine. Send it?",
+ "manual.translate_away_tui": "This page goes to {host} to be translated, the only thing that leaves this machine. Press t again to send it.",
+ "manual.send": "Send",
+ "manual.translating": "Translating with {model}… Esc stops",
+ "manual.machine": "Machine translation by {model}: it may be wrong. The English page is the guide.",
+ "manual.show_english": "Show the English page",
+ "manual.machine_title": "{title} — machine translation by {model}",
+ "manual.machine_done": "Machine translation: it may be wrong. t shows the English page.",
+ "manual.translate_failed": "The translation failed: {error}",
+ "manual.key_translate": "t translate into {language}",
+ "manual.key_english": "t English page",
+ "manual.translate_off": "Translate this page needs Ask with a model: the built-in chat model, or a server, in Settings → Ask."
 }

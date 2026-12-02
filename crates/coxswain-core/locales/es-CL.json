@@ -384,6 +384,7 @@
  "long.on_folder": "Archivos largos: pon el cursor sobre una carpeta.",
  "manual.keys": "Escribe para buscar en la guía · Alt+Left atrás · Esc cerrar",
  "manual.keys_tui": "Escribe para buscar en la guía · ↑↓ PgUp PgDn elegir · Enter leer · Esc cerrar",
+ "manual.translate_away_tui": "Esta página va a {host} para que la traduzcan, lo único que sale de esta máquina. Presiona t otra vez para mandarla.",
  "meaning.bench_no_model": "El modelo integrado todavía no está descargado: activa primero la búsqueda por significado.",
  "media.cannot_read": "Este ImageMagick no puede leer archivos .{ending}. Instala ImageMagick con ese formato (HEIC necesita libheif; las fotos RAW, LibRaw) o configura una imagen que lo tenga.",
  "media.clip_bad": "Escribe el inicio y la duración, por ejemplo 1:30 0:45",

@@ -15,6 +15,7 @@ F1 are in your language.
 - [What you see](#what-you-see)
 - [Searching the guide](#searching-the-guide)
 - [Links and pictures](#links-and-pictures)
+- [Translate this page](#translate-this-page)
 - [Settings and config.toml](#settings-and-configtoml)
 - [In the terminal app](#in-the-terminal-app)
 - [Questions](#questions)
@@ -64,6 +65,35 @@ A copy of the terminal app built from crates.io (`cargo install coxswain`) has n
 build the guide from: there **Read more** and *Full guide* open the page on GitHub in your
 browser instead, and say so.
 
+## Translate this page
+
+When the app speaks another language than English and [Ask](../search/ask.md) has a chat model,
+a page can be translated into your language by that model: the built-in chat model or the
+model on your server. Nothing else is used, and nothing is downloaded for it.
+
+| | Desktop app | Terminal app |
+|---|---|---|
+| Start | *Translate into <language>* at the top of the guide | **t** in the viewer of a page (the key line names it) |
+| While it comes | The page fills in as it is translated, under *Translating with <model>… Esc stops* | The text fills in, the line under it says *Translating with <model>… Esc stops* |
+| Marked | *Machine translation by <model>: it may be wrong. The English page is the guide.* above the page | The viewer's title ends *— machine translation by <model>* |
+| English again | *Show the English page* | **t** again |
+
+A page goes to the model in pieces of a few paragraphs; code blocks are kept as they are and not
+sent. A whole translation is kept in Coxswain's cache, under `previews/guide/<language>/`, named
+by the English page's text: the next time it shows at once, and a page that changed in a newer
+version is translated anew. Clear it with the previews in [Disk use](../reference/disk-use.md).
+A translation stopped half-way is not kept.
+
+**Nothing leaves the machine** with the built-in chat model or a server on this machine
+(`localhost`, `127.0.0.1`, `::1`). With a server elsewhere the page goes there, so the button's
+tip names the server and the app asks first: *This page goes to <host> to be translated, the only
+thing that leaves this machine. Send it?* (desktop app: **Send** or **Cancel**; terminal app:
+press **t** again to send it). It asks again for every page.
+
+With Ask off, or the built-in chat model not downloaded, there is no *Translate* and the guide
+says once why: *Translate this page needs Ask with a model: the built-in chat model, or a
+server, in Settings → Ask.* In English there is nothing to translate into, so no button.
+
 ## Settings and config.toml
 
 | Action | Config name | Default key |
@@ -78,6 +108,12 @@ The same guide, as a list of pages and the viewer. Links are not followed in the
 back to the list with **Esc**, or search for the page's name. **D** in Help opens it.
 
 ## Questions
+
+#### Can I read the guide in my language?
+
+With Ask set up, yes: *Translate into <language>* (terminal app: **t** on a page) has your own
+model translate the page, marked as a machine translation, the English one a click away. Without
+it the guide is in English; the features and their questions in F1 are in your language.
 
 #### Does the guide need the internet?
 

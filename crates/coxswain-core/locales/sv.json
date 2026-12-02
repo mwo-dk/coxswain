@@ -4903,5 +4903,20 @@
  "feature.full_guide.q2": "Varför är den på engelska?",
  "feature.full_guide.a2": "Guiden är lång och ändras varje vecka, så den skrivs bara på engelska. Funktionerna, deras frågor och de här svaren är på ditt språk.",
  "feature.full_guide.q3": "Hur söker jag i den?",
- "feature.full_guide.a3": "Skriv i dess sökfält (i terminalappen skriver du bara): raderna som innehåller alla orden listas. Välj en för att läsa dess sida där."
+ "feature.full_guide.a3": "Skriv i dess sökfält (i terminalappen skriver du bara): raderna som innehåller alla orden listas. Välj en för att läsa dess sida där.",
+ "manual.translate": "Översätt till {language}",
+ "manual.translate_tip": "Översätter sidan med {model} på den här datorn; inget lämnar den",
+ "manual.translate_away_tip": "Skickar sidan till {host} för översättning; frågar först",
+ "manual.translate_away": "Sidan skickas till {host} för översättning, det enda som lämnar den här datorn. Skicka den?",
+ "manual.translate_away_tui": "Sidan skickas till {host} för översättning, det enda som lämnar den här datorn. Tryck t igen för att skicka den.",
+ "manual.send": "Skicka",
+ "manual.translating": "Översätter med {model}… Esc stoppar",
+ "manual.machine": "Maskinöversättning av {model}: den kan vara fel. Den engelska sidan är guiden.",
+ "manual.show_english": "Visa den engelska sidan",
+ "manual.machine_title": "{title} — maskinöversättning av {model}",
+ "manual.machine_done": "Maskinöversättning: den kan vara fel. t visar den engelska sidan.",
+ "manual.translate_failed": "Översättningen misslyckades: {error}",
+ "manual.key_translate": "t översätt till {language}",
+ "manual.key_english": "t engelsk sida",
+ "manual.translate_off": "Översätt sidan kräver Fråga med en modell: den inbyggda chattmodellen eller en server, i Inställningar → Fråga."
 }

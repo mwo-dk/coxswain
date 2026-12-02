@@ -5001,5 +5001,20 @@
  "feature.full_guide.q2": "¿Por qué está en inglés?",
  "feature.full_guide.a2": "La guía es larga y cambia cada semana, así que se escribe solo en inglés. Las funciones, sus preguntas y estas respuestas están en tu idioma.",
  "feature.full_guide.q3": "¿Cómo busco en ella?",
- "feature.full_guide.a3": "Escribí en su campo de búsqueda (en la app de terminal, escribí nomás): se listan las líneas que tienen todas las palabras. Elegí una para leer su página ahí."
+ "feature.full_guide.a3": "Escribí en su campo de búsqueda (en la app de terminal, escribí nomás): se listan las líneas que tienen todas las palabras. Elegí una para leer su página ahí.",
+ "manual.translate": "Traducir al {language}",
+ "manual.translate_tip": "Traduce esta página con {model} en esta máquina; nada sale de ella",
+ "manual.translate_away_tip": "Manda esta página a {host} para traducirla; pregunta antes",
+ "manual.translate_away": "Esta página va a {host} para que la traduzcan, lo único que sale de esta máquina. ¿La mandás?",
+ "manual.translate_away_tui": "Esta página va a {host} para que la traduzcan, lo único que sale de esta máquina. Apretá t otra vez para mandarla.",
+ "manual.send": "Mandar",
+ "manual.translating": "Traduciendo con {model}… Esc lo detiene",
+ "manual.machine": "Traducción automática de {model}: puede tener errores. La que vale es la página en inglés.",
+ "manual.show_english": "Mostrar la página en inglés",
+ "manual.machine_title": "{title} — traducción automática de {model}",
+ "manual.machine_done": "Traducción automática: puede tener errores. t muestra la página en inglés.",
+ "manual.translate_failed": "La traducción falló: {error}",
+ "manual.key_translate": "t traducir al {language}",
+ "manual.key_english": "t página en inglés",
+ "manual.translate_off": "Traducir esta página necesita Preguntar con un modelo: el modelo de chat incluido, o un servidor, en Configuración → Preguntar."
 }

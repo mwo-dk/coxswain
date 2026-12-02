@@ -4805,5 +4805,20 @@
  "feature.full_guide.q2": "なぜ英語なのですか？",
  "feature.full_guide.a2": "ガイドは長く、毎週変わるため、英語だけで書かれています。機能とその質問、この回答はお使いの言語です。",
  "feature.full_guide.q3": "どうやって検索しますか？",
- "feature.full_guide.a3": "検索欄に入力します (ターミナルアプリではそのまま入力): すべての語を含む行が一覧になります。1 つ選ぶと、そのページをその場で読めます。"
+ "feature.full_guide.a3": "検索欄に入力します (ターミナルアプリではそのまま入力): すべての語を含む行が一覧になります。1 つ選ぶと、そのページをその場で読めます。",
+ "manual.translate": "{language}に翻訳",
+ "manual.translate_tip": "このページをこのコンピューターの {model} で翻訳します。何も外に出ません",
+ "manual.translate_away_tip": "このページを {host} に送って翻訳します。先に確認します",
+ "manual.translate_away": "このページを翻訳のため {host} に送ります。このコンピューターから出るのはこれだけです。送りますか？",
+ "manual.translate_away_tui": "このページを翻訳のため {host} に送ります。このコンピューターから出るのはこれだけです。送るにはもう一度 t を押します。",
+ "manual.send": "送信",
+ "manual.translating": "{model} で翻訳中… Esc で停止",
+ "manual.machine": "{model} による機械翻訳です。誤りがあるかもしれません。正本は英語のページです。",
+ "manual.show_english": "英語のページを表示",
+ "manual.machine_title": "{title} — {model} による機械翻訳",
+ "manual.machine_done": "機械翻訳です。誤りがあるかもしれません。t で英語のページを表示。",
+ "manual.translate_failed": "翻訳に失敗しました: {error}",
+ "manual.key_translate": "t {language}に翻訳",
+ "manual.key_english": "t 英語のページ",
+ "manual.translate_off": "「このページを翻訳」には、モデルを設定した質問が必要です。内蔵チャットモデルかサーバーを 設定 → 質問 で選んでください。"
 }

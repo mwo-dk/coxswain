@@ -5099,5 +5099,20 @@
  "feature.full_guide.q2": "Dlaczego jest po angielsku?",
  "feature.full_guide.a2": "Przewodnik jest długi i zmienia się co tydzień, więc powstaje tylko po angielsku. Funkcje, ich pytania i te odpowiedzi są w twoim języku.",
  "feature.full_guide.q3": "Jak w nim szukać?",
- "feature.full_guide.a3": "Pisz w jego polu wyszukiwania (w aplikacji terminalowej po prostu pisz): pojawią się wiersze zawierające wszystkie słowa. Wybierz jeden, aby przeczytać tam jego stronę."
+ "feature.full_guide.a3": "Pisz w jego polu wyszukiwania (w aplikacji terminalowej po prostu pisz): pojawią się wiersze zawierające wszystkie słowa. Wybierz jeden, aby przeczytać tam jego stronę.",
+ "manual.translate": "Przetłumacz na: {language}",
+ "manual.translate_tip": "Tłumaczy tę stronę modelem {model} na tym komputerze; nic go nie opuszcza",
+ "manual.translate_away_tip": "Wysyła tę stronę do {host} do przetłumaczenia; najpierw pyta",
+ "manual.translate_away": "Ta strona trafi do {host} do przetłumaczenia, jedyna rzecz, która opuszcza ten komputer. Wysłać?",
+ "manual.translate_away_tui": "Ta strona trafi do {host} do przetłumaczenia, jedyna rzecz, która opuszcza ten komputer. Naciśnij t ponownie, aby ją wysłać.",
+ "manual.send": "Wyślij",
+ "manual.translating": "Tłumaczenie modelem {model}… Esc zatrzymuje",
+ "manual.machine": "Tłumaczenie maszynowe, {model}: może zawierać błędy. Przewodnikiem jest strona angielska.",
+ "manual.show_english": "Pokaż stronę angielską",
+ "manual.machine_title": "{title} — tłumaczenie maszynowe, {model}",
+ "manual.machine_done": "Tłumaczenie maszynowe: może zawierać błędy. t pokazuje stronę angielską.",
+ "manual.translate_failed": "Tłumaczenie się nie udało: {error}",
+ "manual.key_translate": "t przetłumacz na: {language}",
+ "manual.key_english": "t strona angielska",
+ "manual.translate_off": "Przetłumacz tę stronę wymaga Zapytaj z modelem: wbudowanym modelem czatu lub serwerem, w Ustawienia → Zapytaj."
 }
