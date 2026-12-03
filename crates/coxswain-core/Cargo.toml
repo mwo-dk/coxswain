@@ -156,7 +156,7 @@ sysinfo = { version = "0.40", default-features = false, features = ["disk"] }
 windows-sys = { version = "0.61.2", features = ["Wdk_Foundation", "Win32_Foundation", "Wdk_Storage_FileSystem", "Win32_Globalization", "Win32_NetworkManagement_IpHelper", "Win32_Security", "Win32_Security_Authorization", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_JobObjects", "Win32_System_Power", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Console", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 # The graphics adapters and the memory each may use (`setup::machine`): DXGI, which windows-sys
 # does not have. Already in the tree through sysinfo and trash.
-windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Dxgi"] }
+windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Graphics_Dxgi"] }
 
 # Plugins' WebAssembly engine (`plugins`, off by default): Cranelift compiles each plugin once. Not
 # on OpenBSD and NetBSD, where it does not build or run (#863's spike); wasmi will serve them (#1198).
