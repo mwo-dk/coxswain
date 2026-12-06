@@ -106,12 +106,11 @@ never the program. `coxswain --plugin test` shows the fuel and memory each file 
 - A plugin's error message is cut to 1 KiB, its control and direction characters replaced, so it
   shows as one plain line.
 - The apps show the texts a plugin returns with control characters and direction overrides
-  replaced (joiners and direction marks kept), never as markup. An SVG picture is drawn into a PNG
-  by Coxswain (resvg) before either app shows it: no SVG text a plugin wrote reaches the desktop
-  app's web view, nothing outside the picture is loaded, and it is checked before it is drawn: no
-  markers, `feImage`, patterns or filters (their cost shows only once drawn), at most 64 deep with
-  `<use>` references followed, at most 100,000 elements with every `<use>` expanded, and its sides
-  and pixels within the contract's caps.
+  replaced (joiners and direction marks kept), never as markup. A picture must be a PNG whose
+  header says at most 16,384 pixels a side and 64 megapixels; the desktop app's web view decodes
+  it as an image (nothing else does), the terminal app names it. An SVG from a plugin is refused
+  for now: no SVG a plugin wrote is parsed or drawn until it can be in a process of its own with
+  limits on memory and time ([#1289](https://github.com/mwo-dk/coxswain/issues/1289)).
 
 ## Installing is a boundary too
 

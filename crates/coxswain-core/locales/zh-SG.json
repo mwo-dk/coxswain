@@ -4960,7 +4960,6 @@
  "plugins.game_keys": "点击棋盘，然后用 ← 和 → 逐步查看着法，Home 和 End 跳到开头和结尾。",
  "plugins.picture_tui": "{size} 的 {format} 图片：由桌面应用绘制。",
  "plugins.none_claims": "没有已安装的插件读取此文件",
- "plugins.svg_bad": "其 SVG 图片未绘制：{why}",
  "plugins.more": "… 另有 {n} 项未在此显示",
  "plugins.busy_tui": "插件仍在读取文件：请稍候。",
  "plugins.stopped_tui": "插件在返回任何内容前就停止了。",

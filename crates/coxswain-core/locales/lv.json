@@ -5145,7 +5145,6 @@
  "plugins.game_keys": "Noklikšķiniet uz dēļa; tad ← un → iet cauri gājieniem, Home un End – uz sākumu un beigām.",
  "plugins.picture_tui": "{format} attēls, {size}: to zīmē darbvirsmas lietotne.",
  "plugins.none_claims": "neviens instalēts spraudnis nelasa šo failu",
- "plugins.svg_bad": "tā SVG attēls netiek zīmēts: {why}",
  "plugins.more": "… vēl {n} šeit nav parādīti",
  "plugins.busy_tui": "Spraudnis vēl lasa failu: pagaidiet.",
  "plugins.stopped_tui": "Spraudnis apstājās, pirms kaut ko atdeva.",

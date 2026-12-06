@@ -5145,7 +5145,6 @@
  "plugins.game_keys": "Hacé clic en el tablero; luego ← y → recorren las jugadas, Inicio y Fin van al principio y al final.",
  "plugins.picture_tui": "Una imagen {format} de {size}: la dibuja la app de escritorio.",
  "plugins.none_claims": "ningún complemento instalado lee este archivo",
- "plugins.svg_bad": "su imagen SVG no se dibuja: {why}",
  "plugins.more": "… {n} más no se muestran aquí",
  "plugins.busy_tui": "Un complemento todavía lee un archivo: esperalo.",
  "plugins.stopped_tui": "El complemento se detuvo antes de dar algo.",

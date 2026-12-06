@@ -37,11 +37,10 @@ shows it:
   first 200 rows of the first page, with how many there are in all), a tree indented (its first
   2,000 nodes), a picture as a picture, a board game as a board with the piece names on its
   squares and its first 2,000 moves listed. Long text is cut at 1 MiB, saying how much more there
-  is. An SVG picture is drawn into a PNG by Coxswain first, at most 2,048 pixels a side: nothing
-  outside it is loaded, its scripts and links do nothing, and text in it is not drawn (a plugin
-  that needs text draws it as shapes, or sends a PNG). An SVG that is too large, nests deeper
-  than 64, expands past 100,000 elements, or holds markers, patterns, filters or `feImage` is
-  not drawn; the pane says why. For a game, click the board, then **←** and **→**
+  is. A picture is a PNG, at most 16,384 pixels a side and 64 megapixels (its header is read
+  first; the web view draws it). An SVG from a plugin is refused for now: the pane says *SVG
+  pictures from plugins are not supported yet; send a PNG*, until SVGs can be drawn in a process
+  of their own with limits ([#1289](https://github.com/mwo-dk/coxswain/issues/1289)). For a game, click the board, then **←** and **→**
   step through the moves, **Home** and **End** go to the start and the end; the buttons under
   the board and the list of moves do the same.
 - **Terminal app:** **F3** reads the file with the plugin (the status line says *Reading with …*

@@ -5148,7 +5148,6 @@
  "plugins.game_keys": "Klepněte na šachovnici; pak ← a → procházejí tahy, Home a End jdou na začátek a konec.",
  "plugins.picture_tui": "Obrázek {format} o velikosti {size}: vykreslí ho desktopová aplikace.",
  "plugins.none_claims": "žádný nainstalovaný modul tento soubor nečte",
- "plugins.svg_bad": "jeho obrázek SVG se nevykreslí: {why}",
  "plugins.more": "… dalších {n} zde není zobrazeno",
  "plugins.busy_tui": "Modul ještě čte soubor: počkejte na něj.",
  "plugins.stopped_tui": "Modul skončil dřív, než něco vrátil.",

@@ -4949,7 +4949,6 @@
  "plugins.game_keys": "盤面をクリックすると、← と → で手順を進め、Home と End で最初と最後へ移ります。",
  "plugins.picture_tui": "{size} の {format} 画像：デスクトップアプリで描画されます。",
  "plugins.none_claims": "このファイルを読むプラグインはインストールされていません",
- "plugins.svg_bad": "SVG 画像は描画されません：{why}",
  "plugins.more": "… ほか {n} 件はここに表示されません",
  "plugins.busy_tui": "プラグインがまだファイルを読んでいます。お待ちください。",
  "plugins.stopped_tui": "プラグインは何も返さずに止まりました。",

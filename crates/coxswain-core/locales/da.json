@@ -5047,7 +5047,6 @@
  "plugins.game_keys": "Klik på brættet; så går ← og → gennem trækkene, Home og End går til start og slut.",
  "plugins.picture_tui": "Et {format}-billede på {size}: skrivebordsappen tegner det.",
  "plugins.none_claims": "intet installeret plugin læser denne fil",
- "plugins.svg_bad": "dets SVG-billede tegnes ikke: {why}",
  "plugins.more": "… {n} mere vises ikke her",
  "plugins.busy_tui": "Et plugin læser stadig en fil: vent på det.",
  "plugins.stopped_tui": "Pluginet stoppede, før det gav noget.",

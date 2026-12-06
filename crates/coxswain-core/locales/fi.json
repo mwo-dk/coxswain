@@ -5047,7 +5047,6 @@
  "plugins.game_keys": "Napsauta lautaa; sitten ← ja → käyvät siirrot läpi, Home ja End vievät alkuun ja loppuun.",
  "plugins.picture_tui": "{format}-kuva, {size}: työpöytäsovellus piirtää sen.",
  "plugins.none_claims": "mikään asennettu liitännäinen ei lue tätä tiedostoa",
- "plugins.svg_bad": "sen SVG-kuvaa ei piirretä: {why}",
  "plugins.more": "… {n} lisää ei näytetä tässä",
  "plugins.busy_tui": "Liitännäinen lukee vielä tiedostoa: odota sitä.",
  "plugins.stopped_tui": "Liitännäinen pysähtyi ennen kuin antoi mitään.",

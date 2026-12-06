@@ -5145,7 +5145,6 @@
  "plugins.game_keys": "לחץ על הלוח; אחר כך ← ו-→ עוברים בין המהלכים, Home ו-End הולכים להתחלה ולסוף.",
  "plugins.picture_tui": "תמונת {format} בגודל {size}: האפליקציה השולחנית מציירת אותה.",
  "plugins.none_claims": "אף תוסף מותקן לא קורא קובץ זה",
- "plugins.svg_bad": "תמונת ה-SVG שלו לא מצוירת: {why}",
  "plugins.more": "… עוד {n} לא מוצגים כאן",
  "plugins.busy_tui": "תוסף עדיין קורא קובץ: המתן לו.",
  "plugins.stopped_tui": "התוסף נעצר לפני שהחזיר משהו.",

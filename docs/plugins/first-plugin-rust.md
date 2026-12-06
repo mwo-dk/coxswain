@@ -181,7 +181,7 @@ It shows the manifest and asks `Install this plugin? [y/N]`. `coxswain --plugin 
 | `TableBuilder` | Columns, rows pushed one at a time; `is_full()`, `finish()` (the total is the rows pushed) or `finish_with_total` |
 | `TreeBuilder` | Nodes in pre-order with their depth (fixed to at most one deeper than the node before), at most 100,000 nodes and 32 MiB of labels |
 | `GameBuilder` | A board game: pieces, the start position, then each move with the position after it; checks every board |
-| `picture(format, data, alt)` | A PNG or SVG, checked as Coxswain checks it |
+| `picture(format, data, alt)` | A PNG, checked as Coxswain checks it (an SVG builds, but the host refuses it for now: [#1289](https://github.com/mwo-dk/coxswain/issues/1289)) |
 | `limits` | Every limit, the same file Coxswain's host reads |
 | `clip(s, max)` | A string cut at a character's edge |
 

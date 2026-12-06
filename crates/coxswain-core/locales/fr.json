@@ -5145,7 +5145,6 @@
  "plugins.game_keys": "Cliquez sur l'échiquier ; ensuite ← et → parcourent les coups, Début et Fin vont au début et à la fin.",
  "plugins.picture_tui": "Une image {format} de {size} : l'application de bureau la dessine.",
  "plugins.none_claims": "aucune extension installée ne lit ce fichier",
- "plugins.svg_bad": "son image SVG n'est pas dessinée : {why}",
  "plugins.more": "… {n} de plus non affichés ici",
  "plugins.busy_tui": "Une extension lit encore un fichier : attendez-la.",
  "plugins.stopped_tui": "L'extension s'est arrêtée avant de rendre quoi que ce soit.",

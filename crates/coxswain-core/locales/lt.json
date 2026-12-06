@@ -5145,7 +5145,6 @@
  "plugins.game_keys": "Spustelėkite lentą; tada ← ir → eina per ėjimus, Home ir End – į pradžią ir pabaigą.",
  "plugins.picture_tui": "{format} paveikslas, {size}: jį nupiešia darbalaukio programa.",
  "plugins.none_claims": "joks įdiegtas papildinys neskaito šio failo",
- "plugins.svg_bad": "jo SVG paveikslas nepiešiamas: {why}",
  "plugins.more": "… dar {n} čia nerodoma",
  "plugins.busy_tui": "Papildinys dar skaito failą: palaukite.",
  "plugins.stopped_tui": "Papildinys sustojo nieko negrąžinęs.",

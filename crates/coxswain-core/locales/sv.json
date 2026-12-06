@@ -5047,7 +5047,6 @@
  "plugins.game_keys": "Klicka på brädet; sedan går ← och → genom dragen, Home och End går till början och slutet.",
  "plugins.picture_tui": "En {format}-bild på {size}: skrivbordsappen ritar den.",
  "plugins.none_claims": "inget installerat insticksprogram läser den här filen",
- "plugins.svg_bad": "dess SVG-bild ritas inte: {why}",
  "plugins.more": "… {n} till visas inte här",
  "plugins.busy_tui": "Ett insticksprogram läser fortfarande en fil: vänta på det.",
  "plugins.stopped_tui": "Insticksprogrammet stannade innan det gav något.",

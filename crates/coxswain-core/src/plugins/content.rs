@@ -72,6 +72,9 @@ pub use super::limits::*;
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
+/// Why an SVG picture from a plugin is refused, for now.
+pub const SVG_REFUSED: &str = "SVG pictures from plugins are not supported yet; send a PNG";
+
 /// At most this many broken rules are named; the rest are counted only by the first being there.
 pub const MAX_PROBLEMS: usize = 20;
 
@@ -220,10 +223,8 @@ fn picture(p: &mut Problems, pic: &Picture) {
                 ));
             }
         }
-        PictureFormat::Svg if std::str::from_utf8(d).is_err() => {
-            p.add(|| "the SVG picture is not UTF-8".into());
-        }
-        PictureFormat::Svg => {}
+        // Drawn only once it can be in a process of its own with limits on memory and time.
+        PictureFormat::Svg => p.add(|| SVG_REFUSED.into()),
     }
 }
 
@@ -445,14 +446,6 @@ pub fn base64(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
-/// A picture as a PNG: a PNG as it is, an SVG drawn into one here (`svg::png`), so no SVG a
-/// plugin wrote is handed to a web view or a terminal. The reason when an SVG is not drawn.
-pub fn picture_png(p: &Picture) -> Result<std::borrow::Cow<'_, [u8]>, String> {
-    match p.format {
-        PictureFormat::Png => Ok(std::borrow::Cow::Borrowed(&p.data)),
-        PictureFormat::Svg => super::svg::png(&p.data).map(std::borrow::Cow::Owned),
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -549,11 +542,6 @@ mod tests {
                 data: png(16_384, 3_000),
                 alt: String::new(),
             }),
-            Content::Picture(Picture {
-                format: PictureFormat::Svg,
-                data: b"<svg/>".to_vec(),
-                alt: String::new(),
-            }),
             game(
                 1,
                 vec![
@@ -613,7 +601,7 @@ mod tests {
             table(1, vec![vec!["x".repeat(MAX_CELL)]; 257], None),
             Content::Picture(Picture {
                 format: PictureFormat::Svg,
-                data: vec![0xff, 0xfe],
+                data: b"<svg/>".to_vec(),
                 alt: String::new(),
             }),
             game(1, vec![board(8, 8)]),

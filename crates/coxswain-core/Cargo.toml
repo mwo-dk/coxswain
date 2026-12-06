@@ -41,7 +41,7 @@ bom = []
 provenance = ["dep:x509-parser"]
 disk_images = []
 # Plugins (`plugins`, #863): off by default until the framework is safe to ship (#1206).
-plugins = ["dep:wasmtime", "dep:wasmparser", "dep:resvg"]
+plugins = ["dep:wasmtime", "dep:wasmparser"]
 
 # Checks the BOM reader against real CycloneDX files: the bom module's.
 [[example]]
@@ -168,9 +168,6 @@ wasmtime = { version = "51", optional = true, default-features = false, features
 # A plugin's functions and string encoding looked at before Cranelift sees it (wasmtime's own):
 # each function validated as it is counted, so its operand stack is known.
 wasmparser = { version = "0.263", optional = true, default-features = false, features = ["std", "component-model", "validate", "features", "simd"] }
-# A plugin's SVG picture drawn here into a PNG (`plugins::svg`, `plugins` only): no SVG text from a
-# plugin reaches a web view, and nothing outside it is loaded.
-resvg = { version = "0.50", optional = true, default-features = false }
 
 # Search by meaning on Apple's GPU: the built-in model tries Metal first on a Mac (it falls back to
 # the CPU when Metal is missing or disagrees). Only on macOS: other builds and the musl terminal

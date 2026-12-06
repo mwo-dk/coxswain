@@ -5058,7 +5058,6 @@
  "plugins.game_keys": "Click the board, then ← and → step through the moves, Home and End go to the start and the end.",
  "plugins.picture_tui": "A {format} picture of {size}: the desktop app draws it.",
  "plugins.none_claims": "no installed plugin reads this file",
- "plugins.svg_bad": "its SVG picture is not drawn: {why}",
  "plugins.more": "… {n} more not shown here",
  "plugins.busy_tui": "A plugin is still reading a file: wait for it.",
  "plugins.stopped_tui": "The plugin stopped before it gave anything.",

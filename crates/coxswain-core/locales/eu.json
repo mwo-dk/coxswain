@@ -5047,7 +5047,6 @@
  "plugins.game_keys": "Egin klik taulan; gero ← eta → mugimenduetan zehar doaz, Home eta End hasierara eta amaierara.",
  "plugins.picture_tui": "{format} irudi bat, {size}: mahaigaineko aplikazioak marrazten du.",
  "plugins.none_claims": "instalatutako pluginik ez du fitxategi hau irakurtzen",
- "plugins.svg_bad": "bere SVG irudia ez da marrazten: {why}",
  "plugins.more": "… beste {n} ez dira hemen erakusten",
  "plugins.busy_tui": "Plugin bat oraindik fitxategi bat irakurtzen ari da: itxaron.",
  "plugins.stopped_tui": "Pluginak ezer eman aurretik gelditu da.",

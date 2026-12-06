@@ -4949,7 +4949,6 @@
  "plugins.game_keys": "판을 클릭한 뒤 ←와 →로 수를 넘기고, Home과 End로 처음과 끝으로 갑니다.",
  "plugins.picture_tui": "{size} {format} 그림: 데스크톱 앱이 그립니다.",
  "plugins.none_claims": "이 파일을 읽는 설치된 플러그인이 없습니다",
- "plugins.svg_bad": "SVG 그림을 그리지 않습니다: {why}",
  "plugins.more": "… 나머지 {n}개는 여기에 표시되지 않습니다",
  "plugins.busy_tui": "플러그인이 아직 파일을 읽고 있습니다. 기다려 주세요.",
  "plugins.stopped_tui": "플러그인이 아무것도 돌려주기 전에 멈췄습니다.",

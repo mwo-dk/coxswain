@@ -5145,7 +5145,6 @@
  "plugins.game_keys": "Feu clic al tauler; llavors ← i → passen per les jugades, Inici i Fi van al principi i al final.",
  "plugins.picture_tui": "Una imatge {format} de {size}: l'aplicació d'escriptori la dibuixa.",
  "plugins.none_claims": "cap connector instal·lat llegeix aquest fitxer",
- "plugins.svg_bad": "la seva imatge SVG no es dibuixa: {why}",
  "plugins.more": "… {n} més que no es mostren aquí",
  "plugins.busy_tui": "Un connector encara llegeix un fitxer: espereu-lo.",
  "plugins.stopped_tui": "El connector s'ha aturat abans de donar res.",

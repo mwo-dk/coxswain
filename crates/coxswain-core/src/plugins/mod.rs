@@ -12,7 +12,6 @@ pub mod limits;
 pub mod manifest;
 pub mod registry;
 pub mod run;
-pub mod svg;
 #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
 mod wasi;
 #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]

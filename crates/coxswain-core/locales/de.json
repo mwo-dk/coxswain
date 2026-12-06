@@ -5047,7 +5047,6 @@
  "plugins.game_keys": "Klicken Sie auf das Brett; dann gehen ← und → durch die Züge, Pos1 und Ende zum Anfang und zum Ende.",
  "plugins.picture_tui": "Ein {format}-Bild von {size}: die Desktop-App zeichnet es.",
  "plugins.none_claims": "kein installiertes Plugin liest diese Datei",
- "plugins.svg_bad": "sein SVG-Bild wird nicht gezeichnet: {why}",
  "plugins.more": "… {n} weitere hier nicht gezeigt",
  "plugins.busy_tui": "Ein Plugin liest noch eine Datei: warten Sie darauf.",
  "plugins.stopped_tui": "Das Plugin hielt an, bevor es etwas lieferte.",

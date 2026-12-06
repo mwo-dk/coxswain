@@ -5047,7 +5047,6 @@
  "plugins.game_keys": "Klõpsa laual; siis ← ja → käivad käike läbi, Home ja End viivad algusse ja lõppu.",
  "plugins.picture_tui": "{format}-pilt, {size}: töölauarakendus joonistab selle.",
  "plugins.none_claims": "ükski paigaldatud pistikprogramm ei loe seda faili",
- "plugins.svg_bad": "selle SVG-pilti ei joonistata: {why}",
  "plugins.more": "… {n} veel pole siin näidatud",
  "plugins.busy_tui": "Pistikprogramm loeb veel faili: oota seda.",
  "plugins.stopped_tui": "Pistikprogramm peatus enne, kui midagi andis.",

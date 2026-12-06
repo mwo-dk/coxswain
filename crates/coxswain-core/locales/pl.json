@@ -5243,7 +5243,6 @@
  "plugins.game_keys": "Kliknij planszę; wtedy ← i → przechodzą przez ruchy, Home i End idą na początek i koniec.",
  "plugins.picture_tui": "Obraz {format} o rozmiarze {size}: rysuje go aplikacja na pulpit.",
  "plugins.none_claims": "żadna zainstalowana wtyczka nie czyta tego pliku",
- "plugins.svg_bad": "jej obraz SVG nie jest rysowany: {why}",
  "plugins.more": "… jeszcze {n} nie pokazano tutaj",
  "plugins.busy_tui": "Wtyczka wciąż czyta plik: poczekaj.",
  "plugins.stopped_tui": "Wtyczka zatrzymała się, zanim cokolwiek zwróciła.",

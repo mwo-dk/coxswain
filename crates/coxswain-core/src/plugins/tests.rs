@@ -71,7 +71,10 @@ fn every_kind_comes_back_typed() {
     let Content::Picture(p) = run("picture").unwrap().content else {
         panic!()
     };
-    assert_eq!((p.format, p.alt.as_str()), (PictureFormat::Svg, "nothing"));
+    assert_eq!((p.format, p.alt.as_str()), (PictureFormat::Png, "four squares"));
+    // An SVG: refused, for now, with a plain line.
+    let Err(Error::Contract(why)) = run("svg") else { panic!("an SVG passed") };
+    assert!(why.iter().any(|w| w == content::SVG_REFUSED), "{why:?}");
     let Content::Game(g) = run("game").unwrap().content else {
         panic!()
     };

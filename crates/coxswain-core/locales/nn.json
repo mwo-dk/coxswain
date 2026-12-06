@@ -5047,7 +5047,6 @@
  "plugins.game_keys": "Klikk på brettet; då går ← og → gjennom trekka, Home og End går til start og slutt.",
  "plugins.picture_tui": "Eit {format}-bilete på {size}: skrivebordsappen teiknar det.",
  "plugins.none_claims": "ingen installerte tillegg les denne fila",
- "plugins.svg_bad": "SVG-biletet blir ikkje teikna: {why}",
  "plugins.more": "… {n} til blir ikkje viste her",
  "plugins.busy_tui": "Eit tillegg les framleis ei fil: vent på det.",
  "plugins.stopped_tui": "Tillegget stoppa før det gav noko.",

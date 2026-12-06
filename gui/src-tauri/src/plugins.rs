@@ -224,11 +224,9 @@ fn shown(path: &std::path::Path) -> Res<serde_json::Value> {
         }
         Content::Table(t) => json!({ "kind": "table", "columns": lines(&t.columns, usize::MAX), "rows": t.rows.iter().take(ROWS).map(|r| lines(r, usize::MAX)).collect::<Vec<_>>(), "total": t.total.unwrap_or(t.rows.len() as u64) }),
         Content::Tree(n) => json!({ "kind": "tree", "nodes": n.iter().take(NODES).map(|n| json!({ "depth": n.depth, "label": line(&n.label), "detail": line(&n.detail) })).collect::<Vec<_>>(), "more": n.len().saturating_sub(NODES) }),
-        Content::Picture(pic) => {
-            // An SVG is drawn here into a PNG: no SVG a plugin wrote reaches the page.
-            let png = content::picture_png(pic).map_err(|e| named(coxswain_core::t!("plugins.svg_bad", "why" => e)))?;
-            json!({ "kind": "picture", "url": format!("data:image/png;base64,{}", content::base64(&png)), "alt": line(&pic.alt) })
-        }
+        // A PNG only (`check` refuses an SVG for now), its header within the contract's caps
+        // (16,384 a side, 64 megapixels): the web view's <img> decodes it, nothing else does.
+        Content::Picture(pic) => json!({ "kind": "picture", "url": format!("data:image/png;base64,{}", content::base64(&pic.data)), "alt": line(&pic.alt) }),
         // Each position's squares as one base64 string: a list of numbers would be ten times larger.
         Content::Game(g) => json!({ "kind": "game", "fields": g.fields.iter().map(|f| (line(&f.name), line(&f.value))).collect::<Vec<_>>(), "pieces": lines(&g.pieces, usize::MAX), "moves": lines(&g.moves, MOVES), "moves_total": g.moves.len(), "positions": g.positions.iter().map(|b| json!({ "files": b.files, "ranks": b.ranks, "squares": content::base64(&b.squares) })).collect::<Vec<_>>() }),
     };
