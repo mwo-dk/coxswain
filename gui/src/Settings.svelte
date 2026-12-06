@@ -4,7 +4,7 @@
   // its label and one-line explanation are `setting.<name>` texts), written to config.toml at
   // once (comments and layout kept) and applied without a restart.
   import { tick, untrack } from "svelte";
-  import { ui, setPreviewTool, setTheme, themeIds, themeName, tab, showInTab, keysOf } from "./app.svelte.js";
+  import { ui, setPreviewTool, setTheme, themeIds, themeName, tab, showInTab, keysOf, item } from "./app.svelte.js";
   import { invoke, size, parent, without, setModulesOff } from "./lib.js";
   import { t, tn, setLanguage } from "./i18n.svelte.js";
   import CopyLine from "./CopyLine.svelte";
@@ -18,7 +18,8 @@
   // Persian's banner is ours, kept with the docs' flags.
   const flag = (name) => (name === "derafsh" ? derafsh : flags[`../node_modules/flag-icons/flags/4x3/${name}.svg`]);
 
-  const AREAS = ["overview", "search", "previews", "modules", "games", "looks", "behaviour", "keys", "privacy"];
+  // Plugins only in a build with them (the `plugins` feature, #863).
+  const AREAS = $derived(["overview", "search", "previews", "modules", "games", ...(ui.cfg.plugins ? ["plugins"] : []), "looks", "behaviour", "keys", "privacy"]);
   const s = $derived(ui.cfg.settings);
   const optOf = (name) => ui.cfg.options.find((o) => o.name === name);
   /** An option's place in config.toml, as written there: `[search] text`. */
@@ -38,6 +39,11 @@
   const termListed = $derived(!termOther && (!s.terminal || terms[1].some(([n]) => n === s.terminal)));
   let saved = $state(false);
   const close = () => (ui.modal = null);
+  // Settings left by any way (×, Esc, F1, the guide, setup): a plugin installed, removed or
+  // chosen meanwhile starts the search helper again, once.
+  $effect(() => () => {
+    if (ui.cfg.plugins) invoke("plugins_done").catch(() => {});
+  });
 
   /** Save options and use the new config everywhere (the helper restarts when it must). */
   async function save(changes) {
@@ -93,6 +99,73 @@
     if (box) box.checked = !!s[name];
   }
 
+  // ------------------------------------------------------------ plugins (#1200)
+
+  /** Settings → Plugins: the installed plugins, the types they read, and what *Install from
+   *  file* showed (the package waits in the core until Install or another Show). */
+  let plugins = $state(null);
+  let pluginPath = $state("");
+  let pluginShown = $state(null);
+  let pluginError = $state("");
+  let pluginSaid = $state("");
+  let pluginRemoving = $state("");
+  let pluginBusy = $state(false);
+  const loadPlugins = () => {
+    // The file under the cursor is offered first: a plugin's folder or its plugin.toml.
+    if (!pluginPath) pluginPath = item()?.name === ".." ? "" : (item()?.path ?? "");
+    invoke("plugins_list").then((v) => (plugins = v), (e) => (pluginError = String(e)));
+  };
+  async function pluginShow() {
+    if (pluginBusy) return;
+    pluginError = pluginSaid = "";
+    pluginShown = null;
+    pluginBusy = true;
+    try {
+      // `~` and a path relative to the active pane's folder, as typed.
+      pluginShown = await invoke("plugin_show", { path: pluginPath, base: tab()?.dir ?? ui.cfg.home });
+    } catch (e) {
+      pluginError = String(e);
+    }
+    pluginBusy = false;
+  }
+  function pluginCancel() {
+    pluginShown = null;
+    invoke("plugin_cancel").catch(() => {});
+  }
+  async function pluginInstall() {
+    pluginError = "";
+    try {
+      const at = await invoke("plugin_install", { token: pluginShown.token, replace: !!pluginShown.old });
+      pluginSaid = t("plugin.installed", { path: at });
+      pluginShown = null;
+    } catch (e) {
+      pluginError = String(e);
+    }
+    loadPlugins();
+  }
+  async function pluginRemove(p) {
+    pluginError = "";
+    try {
+      ui.cfg = await invoke("plugin_remove", { id: p.id });
+      pluginSaid = t("plugin.removed", { id: p.id });
+    } catch (e) {
+      pluginError = String(e);
+    }
+    pluginRemoving = "";
+    loadPlugins();
+  }
+  async function pluginSet(cmd, args) {
+    pluginError = "";
+    try {
+      ui.cfg = await invoke(cmd, args);
+    } catch (e) {
+      pluginError = String(e);
+    }
+    loadPlugins();
+  }
+  /** A type's choices: Coxswain's own viewer (or as text), then each plugin that reads it. */
+  const typeChoices = (ft) => [[ "", t("plugins.choice_default") ], ["coxswain", ft.own ? t("plugins.choice_coxswain", { kind: ft.own }) : t("plugins.choice_coxswain_text")], ...ft.parts];
+
   // ------------------------------------------------------------ areas, and where it opens
 
   let area = $state("overview");
@@ -128,6 +201,7 @@
   $effect(() => {
     if (area === "previews") untrack(() => (loadTools(), loadPreviewCache()));
     if (area === "games") untrack(loadEngines);
+    if (area === "plugins") untrack(loadPlugins);
     if (area === "privacy") untrack(() => (loadDisk(), loadServers()));
     if (area === "behaviour") invoke("git_tools").then((v) => (gitTools = v), () => {});
     if (area === "behaviour") invoke("terminals").then((v) => (terms = v), () => {});
@@ -1175,6 +1249,96 @@
           {@render check("chess_position_index")}
           {@render choice("chess_position_depth", [["15", t("settings.chess_depth_15")], ["30", t("settings.chess_depth_30")], ["all", t("settings.chess_depth_all")]])}
         </details>
+      {:else if area === "plugins"}
+        <!-- ------------------------------------------------ Plugins: installed, Install from file, File types (#1200) -->
+        <h3>{t("settings.area.plugins")}</h3>
+        <p class="hint">{t("plugins.hint")}</p>
+        {#if pluginError}<p class="hint err">{pluginError}</p>{/if}
+        {#if pluginSaid}<p class="hint">{pluginSaid}</p>{/if}
+        <details class="group" id="opt-plugins_installed" open>
+          <summary>{t("plugins.installed")}</summary>
+          {#if plugins}
+            {#each plugins.plugins as p (p.id)}
+              <div class="opt" id="opt-plugin-{p.id}">
+                <span class="lab"><b>{p.name}</b> {p.version}</span>
+                <div class="keys">
+                  <!-- Its reads are the tick boxes below. -->
+                  {#each p.fields.filter(([id]) => id !== "reads") as [id, k, v] (id)}
+                    <span>{k}</span><span class:err={p.program && id === "kind"}>{v}</span>
+                  {/each}
+                  {#if p.not_here}<span></span><span class="err">{p.not_here}</span>{/if}
+                  <span>{t("plugin.field_reads")}</span>
+                  <span>
+                    {#each p.parts as [part, label, on, text] (part)}
+                      <label class="part"><input type="checkbox" checked={on} onchange={(e) => pluginSet("plugin_part", { part, on: e.currentTarget.checked })} /> {label}</label>
+                      {#if on}<label class="part sub" title={t("plugins.text_hint")}><input type="checkbox" checked={text} onchange={(e) => pluginSet("plugin_text", { part, on: e.currentTarget.checked })} /> {t("plugins.text_too")}</label>{/if}
+                    {/each}
+                  </span>
+                  <span>{t("plugins.folder_label")}</span><span class="mono">{p.dir}</span>
+                </div>
+                <div class="buttons">
+                  {#if pluginRemoving === p.id}
+                    <span class="hint err">{t("plugins.remove_confirm", { name: p.name, path: p.folder })}</span>
+                    <button onclick={() => pluginRemove(p)}>{t("plugins.remove")}</button>
+                    <button onclick={() => (pluginRemoving = "")}>{t("common.cancel")}</button>
+                  {:else}
+                    <button onclick={() => (pluginRemoving = p.id)}>{t("plugins.remove")}</button>
+                  {/if}
+                </div>
+              </div>
+            {:else}
+              <p class="hint">{t("plugin.none_installed", { path: plugins.folder ?? "" })}</p>
+            {/each}
+            {#each plugins.errors as e (e)}<p class="hint err">✗ {e}</p>{/each}
+          {:else}
+            <p class="hint">{t("common.loading")}</p>
+          {/if}
+        </details>
+        <details class="group" id="opt-plugins_install" open>
+          <summary>{t("plugins.install")}</summary>
+          <div class="opt">
+            <label class="lab" for="in-plugin-path">{t("plugins.install_path")}</label>
+            <input id="in-plugin-path" class="mono" bind:value={pluginPath} spellcheck="false" onkeydown={(e) => e.key === "Enter" && pluginShow()} />
+            <p class="hint">{t("plugins.install_hint")}</p>
+            <div class="buttons"><button disabled={!pluginPath.trim() || pluginBusy} onclick={pluginShow}>{pluginBusy ? t("common.loading") : t("plugins.show")}</button></div>
+          </div>
+          {#if pluginShown}
+            <div class="opt" id="opt-plugin-shown">
+              <div class="keys">
+                {#each pluginShown.fields as [id, k, v] (id)}<span>{k}</span><span class:err={pluginShown.program && id === "kind"}>{v}</span>{/each}
+              </div>
+              <div class="buttons">
+                <button onclick={pluginInstall}>{pluginShown.old ? t("plugins.replace", { old: pluginShown.old }) : t("plugins.install_go")}</button>
+                <button onclick={pluginCancel}>{t("common.cancel")}</button>
+              </div>
+            </div>
+          {/if}
+        </details>
+        <details class="group" id="opt-plugins_types" open>
+          <summary>{t("plugins.types")}</summary>
+          <p class="hint">{t("plugins.types_hint")} <span class="mono">[plugins] types</span> · <span class="mono">[plugins] off</span></p>
+          {#if plugins}
+            <div class="keys">
+              {#each plugins.types as ft (ft.key)}
+                {#if ft.by_bytes}
+                  <span>{ft.parts[0][1]}</span><span class="hint">{t("plugins.by_bytes_only")}{#if !ft.text_by} · {t("plugins.text_split", { text: "Coxswain", plugin: ft.parts[0][1] })}{/if}</span>
+                {:else}
+                  <label for="in-ptype-{ft.key}" class="mono">.{ft.key}</label>
+                  <span>
+                    <select id="in-ptype-{ft.key}" value={ft.chosen ?? ""} onchange={(e) => pluginSet("plugin_choose", { ext: ft.key, value: e.currentTarget.value })}>
+                      {#each typeChoices(ft) as [v, label] (v)}<option value={v}>{label}</option>{/each}
+                    </select>
+                    {#if ft.conflict}<small class="hint err">{t("plugins.conflict")}</small>{/if}
+                    {#if ft.shown_by !== "coxswain" && ft.text_by !== ft.shown_by}<small class="hint">{t("plugins.text_split", { text: ft.text_by ? (ft.parts.find(([p]) => p === ft.text_by)?.[1] ?? ft.text_by) : "Coxswain", plugin: ft.parts.find(([p]) => p === ft.shown_by)?.[1] ?? ft.shown_by })}</small>{/if}
+                  </span>
+                {/if}
+              {:else}
+                <span class="hint">{t("plugins.types_none")}</span>
+              {/each}
+            </div>
+          {/if}
+          <div class="buttons"><button onclick={openConfig}>{t("settings.open_config")}</button></div>
+        </details>
       {:else if area === "looks"}
         <!-- ------------------------------------------------ Looks -->
         <h3>{t("settings.area.looks")}</h3>
@@ -1906,6 +2070,12 @@
   .danger {
     border-color: var(--git-deleted-fg);
     color: var(--git-deleted-fg);
+  }
+  .part {
+    display: block;
+  }
+  .part.sub {
+    padding-left: 1.6em;
   }
   .buttons {
     display: flex;

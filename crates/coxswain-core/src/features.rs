@@ -22,7 +22,7 @@ const fn f(id: &'static str, docs: &'static str, actions: &'static [Action]) -> 
 }
 
 /// The areas, in the order of `docs/README.md`: `features.area.<area>` names each.
-pub const AREAS: [&str; 9] = [
+pub const AREAS: [&str; 10] = [
     "panels",
     "organise",
     "commands",
@@ -32,6 +32,7 @@ pub const AREAS: [&str; 9] = [
     "customise",
     "reference",
     "systems",
+    "plugins",
 ];
 
 /// Where "Show me" opens a feature's page.
@@ -334,6 +335,8 @@ pub const FEATURES: &[Feature] = &[
     f("chromeos", "systems/chromeos.md", &[]),
     f("macos", "systems/macos.md", &[]),
     f("windows_arm", "systems/windows-arm.md", &[]),
+    // plugins: only in a build with them (`shown`)
+    f("plugins", "plugins/using.md", &[Settings]),
 ];
 
 impl Feature {
@@ -346,6 +349,11 @@ impl Feature {
     pub fn url(&self) -> String {
         format!("{DOCS}{}", self.docs)
     }
+}
+
+/// Whether F1 shows `f`: plugins only in a build with them (the `plugins` feature, #863).
+pub fn shown(f: &Feature) -> bool {
+    cfg!(feature = "plugins") || f.area() != "plugins"
 }
 
 /// The feature `id`.
@@ -457,6 +465,7 @@ pub fn list(cfg: &Config, query: &str, gui: bool) -> Vec<Entry> {
     let words: Vec<String> = fold(query).split_whitespace().map(String::from).collect();
     let mut out: Vec<(u8, Entry)> = FEATURES
         .iter()
+        .filter(|f| shown(f))
         .filter_map(|f| {
             let mut e = entry(cfg, f, gui);
             if words.is_empty() {
@@ -500,6 +509,13 @@ mod tests {
         "systems/flatpak.md",
         "systems/nix.md",
         "systems/termux.md",
+        // For plugin authors: the design and the reference.
+        "plugins/design.md",
+        "plugins/first-plugin-rust.md",
+        "plugins/manifest.md",
+        "plugins/contract.md",
+        "plugins/security.md",
+        "plugins/install-and-test.md",
     ];
 
     #[test]
@@ -590,7 +606,7 @@ mod tests {
         assert!(e.keys.iter().any(|(_, k)| k == "Ctrl+K"), "{:?}", e.keys);
         assert_eq!(fold("Größe Éclair Ångström"), "grosse eclair angstrom");
         let all = list(&cfg, "", true);
-        assert_eq!(all.len(), FEATURES.len());
+        assert_eq!(all.len(), FEATURES.iter().filter(|f| shown(f)).count());
         let undo = list(&cfg, "UNDO", true);
         assert_eq!(undo[0].id, "undo", "a title match first");
         assert_eq!(

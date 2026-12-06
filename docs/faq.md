@@ -318,4 +318,4 @@ The questions people ask most, with a short answer and a link to the full one. E
 - **Why does `--settings=meaning` open the Overview now?** 2.0 takes only an area or an option's name: use `--settings=search_meaning` (and `ask_model`, `overview`, `search_cloud` for 1.x's `ask`, `news`, `cloud`). [Answer](customise/settings.md#why-does---settingsmeaning-open-the-overview-now)
 
 ---
-[← Previous: Installing and testing a plugin](plugins/install-and-test.md) · [Next: Changelog →](changelog.md)
+[← Previous: Plugins in the apps](plugins/using.md) · [Next: Changelog →](changelog.md)

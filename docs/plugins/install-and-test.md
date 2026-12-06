@@ -3,9 +3,9 @@
 # Installing and testing a plugin
 
 > **A preview for plugin authors.** No release of Coxswain carries plugins yet: the commands on
-> this page exist only in a terminal app built with `--features plugins`. The desktop app has no
-> plugin screens yet (Settings → Plugins comes later, [#1200](https://github.com/mwo-dk/coxswain/issues/1200)),
-> and no preview uses an installed plugin yet ([#1199](https://github.com/mwo-dk/coxswain/issues/1199)).
+> this page exist only in a terminal app built with `--features plugins`. Both apps built that way
+> also have [Settings → Plugins](using.md), and no preview uses an installed plugin yet
+> ([#1199](https://github.com/mwo-dk/coxswain/issues/1199)).
 
 These commands install a plugin into your own plugins folder, list and remove what is installed,
 and run a plugin on files without the UI, checking what it returns against the contract. Nothing
@@ -228,4 +228,4 @@ costs fuel by its size) and 256 MiB of memory for all the plugin's memories toge
 of wall time. [The design](design.md) explains why.
 
 ---
-[← Previous: The security model](security.md) · [Next: Questions, collected →](../faq.md)
+[← Previous: The security model](security.md) · [Next: Plugins in the apps →](using.md)

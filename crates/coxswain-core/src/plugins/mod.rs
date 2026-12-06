@@ -8,6 +8,7 @@ pub mod content;
 pub mod install;
 pub mod limits;
 pub mod manifest;
+pub mod registry;
 #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
 mod wasm;
 #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]

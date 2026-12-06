@@ -1843,6 +1843,7 @@ pub struct Config {
     pub archive: ArchiveConfig,
     pub chess: ChessConfig,
     pub modules: ModulesConfig,
+    pub plugins: PluginsConfig,
     /// The names in `[keys]` that are no action of this version, left out (`keys`): a notice
     /// names them.
     #[serde(skip)]
@@ -1923,6 +1924,24 @@ pub struct ModulesConfig {
     pub off: Vec<String>,
 }
 
+/// `[plugins]`: which plugin shows which type of file (Settings → Plugins → File types; a build
+/// with the `plugins` feature, #863).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PluginsConfig {
+    /// A type of file by its extension (lower case, no dot) and what shows it: a plugin's read as
+    /// `id/read`, or `coxswain` for Coxswain's own viewer. A type not named here goes to
+    /// Coxswain's own viewer when it has one, else to the first plugin (by id) that reads it.
+    pub types: BTreeMap<String, String>,
+    /// Parts of plugins turned off, as `id/read`: their files are shown as if the plugin were not
+    /// there.
+    pub off: Vec<String>,
+    /// Parts of plugins that also take files that are text, as `id/read`: a part told by its
+    /// first bytes reads a text format (Coxswain shows text itself unless a part is named here
+    /// or chosen in `types`).
+    pub text: Vec<String>,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ArchiveConfig {
@@ -1978,6 +1997,7 @@ impl Default for Config {
             git: GitConfig::default(),
             archive: ArchiveConfig::default(),
             modules: ModulesConfig::default(),
+            plugins: PluginsConfig::default(),
             chess: ChessConfig::default(),
             unknown_actions: vec![],
             refused: vec![],

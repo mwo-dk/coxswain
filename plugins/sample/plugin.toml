@@ -14,3 +14,11 @@ id = "sample"
 name = "Sample files"
 magic = [{ offset = 0, bytes = "53414d504c453120" }]
 companions = ["*.idx"]
+
+# The same files named `.smp`: a type Settings → Plugins → File types lists, so a sample text
+# file is shown through the plugin once that type is given to it (Coxswain shows text itself).
+[[reads]]
+id = "smp"
+name = "Named sample files"
+extensions = ["smp"]
+magic = [{ offset = 0, bytes = "53414d504c453120" }]

@@ -515,5 +515,11 @@
  "viruses.root": "Analizar en busca de virus no se ejecuta como root: sus contenedores también se ejecutarían como root. Ejecuta Coxswain con tu propio usuario.",
  "whisper.no_engine": "Necesita whisper.cpp (whisper-cli) instalado, o podman o docker para su imagen de contenedor; en FreeBSD, los otros BSD e illumos instala whisper.cpp.",
  "whisper.off": "Transcribir el habla está desactivado. Activa Transcribir el habla con Whisper en Configuración → Buscar archivos: primero dice qué descarga y cuánto cuesta.",
- "whisper.off_tui": "Transcribir el habla está desactivado. Activa Transcribir el habla con Whisper en {key} → Buscar archivos: primero dice qué descarga y cuánto cuesta."
+ "whisper.off_tui": "Transcribir el habla está desactivado. Activa Transcribir el habla con Whisper en {key} → Buscar archivos: primero dice qué descarga y cuánto cuesta.",
+ "feature.plugins.a1": "Abre la configuración con {settings} y ve a Complementos. En Instalar desde archivo indica la carpeta del complemento (se ofrece el archivo bajo el cursor), revisa lo que muestra e instálalo.",
+ "feature.plugins.a2": "Los visores propios de Coxswain van primero. En Tipos de archivo, en Configuración → Complementos, elige el complemento para ese tipo.",
+ "feature.plugins.what": "Configuración → Complementos: instala un complemento a mano, mira qué puede leer, elige qué complemento muestra cada tipo de archivo, quitalo",
+ "plugin.kind_program": "un programa aparte, no sellado: se ejecuta con tus permisos. Instálalo solo si confiás en quien lo hizo",
+ "plugins.install_hint": "Indica la carpeta de un complemento o su plugin.toml. Antes de instalar nada se muestra qué es, qué lee y qué puede abrir.",
+ "plugins.tui_install": "Intro, escribe la ruta, Intro otra vez: se muestra el manifiesto, y un tercer Intro lo instala."
 }

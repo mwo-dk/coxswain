@@ -158,6 +158,9 @@ asks. A catalogue and signed packages may come later, opt-in.
 - A plugin declares what it reads **by extension and by the first bytes** of the file.
 - A plugin may come **in parts**. Bragd's game plugin has a part each for chess, Go, shogi and the
   others.
+- Coxswain's own viewers come first, its text viewer too: a plugin takes a file only when
+  Coxswain has no viewer for it and the file is no text, unless the user gives that type to the
+  plugin.
 - Settings → Plugins → *File types* lists every type and the plugin that reads it. When several
   plugins claim one type, the user picks. Any part of a plugin can be turned off.
 - *Open with…* on a single file overrides the choice once.

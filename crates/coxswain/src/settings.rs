@@ -21,7 +21,7 @@ use crate::ui::Cols;
 use coxswain_core::chess::play;
 
 /// The areas, in the order of the list on the left.
-pub const AREAS: [Area; 9] = Area::ALL;
+pub const AREAS: &[Area] = Area::ALL;
 
 /// Text options that are a switch: (name, value when on, value when off).
 const SWITCHES: &[(&str, &str, &str)] = &[("search_cloud", "all", "local-only"), ("meaning_device", "cpu", "auto")];
@@ -89,6 +89,21 @@ pub enum Row {
     EngineReset,
     /// Modules: one, on or off (Space or Enter turns it), its formats and what it uses.
     Module(coxswain_core::modules::Row),
+    /// Plugins: one installed (Delete removes it).
+    #[cfg(feature = "plugins")]
+    Plugin(Box<coxswain_core::plugins::registry::Listed>),
+    /// Plugins: a part of one (`id/read`), its label and whether it is on (Space turns it).
+    #[cfg(feature = "plugins")]
+    PluginPart(String, String, bool),
+    /// Plugins: whether a part (`id/read`) also takes files that are text (Space turns it).
+    #[cfg(feature = "plugins")]
+    PluginText(String, bool),
+    /// Plugins: *Install from file*.
+    #[cfg(feature = "plugins")]
+    PluginInstall,
+    /// Plugins: a type of file and what shows it (Enter takes the next choice).
+    #[cfg(feature = "plugins")]
+    FileType(Box<coxswain_core::plugins::registry::FileType>),
 }
 
 impl Row {
@@ -122,6 +137,16 @@ impl Row {
             Row::EngineOpt(o) => format!("eopt:{}", o.option.name),
             Row::EngineReset => "engine_reset".into(),
             Row::Module(m) => format!("module:{}", m.id),
+            #[cfg(feature = "plugins")]
+            Row::Plugin(p) => format!("plugin:{}", p.id),
+            #[cfg(feature = "plugins")]
+            Row::PluginPart(part, ..) => format!("part:{part}"),
+            #[cfg(feature = "plugins")]
+            Row::PluginText(part, _) => format!("text:{part}"),
+            #[cfg(feature = "plugins")]
+            Row::PluginInstall => "plugin_install".into(),
+            #[cfg(feature = "plugins")]
+            Row::FileType(t) => format!("type:{}", t.key),
         }
     }
 
@@ -162,6 +187,19 @@ pub enum Mode {
     /// A row of Disk use is to be cleared (its id; `CLEAR_ALL` for everything that can be built
     /// again), waiting for a yes.
     ConfirmClear(String),
+    /// Plugins: the path of a package typed for *Install from file*.
+    #[cfg(feature = "plugins")]
+    PluginPath(String),
+    /// Plugins: a package read and loaded, its manifest shown, waiting for a yes; the version
+    /// installed already, if one is.
+    #[cfg(feature = "plugins")]
+    PluginShown(Box<coxswain_core::plugins::install::Package>, Option<String>),
+    /// Plugins: an installed one (its id) to be removed, waiting for a yes.
+    #[cfg(feature = "plugins")]
+    PluginRemove(String),
+    /// Plugins: the package typed being read and loaded on a thread.
+    #[cfg(feature = "plugins")]
+    PluginReading(mpsc::Receiver<crate::settings_plugins::Read>),
 }
 
 /// `Mode::ConfirmClear` of *Clear everything that can be built again*.
@@ -215,6 +253,9 @@ pub struct Settings {
     engines: Vec<play::Listed>,
     engine: Option<Result<play::EngineInfo, String>>,
     engine_rx: Option<mpsc::Receiver<Result<play::EngineInfo, String>>>,
+    /// Plugins, read when the area opens and after each change.
+    #[cfg(feature = "plugins")]
+    pub(crate) plugins: crate::settings_plugins::Listing,
 }
 
 /// How to install a search tool that is missing, asked of the system once per tool: it looks
@@ -260,6 +301,8 @@ impl Settings {
             engines: vec![],
             engine: None,
             engine_rx: None,
+            #[cfg(feature = "plugins")]
+            plugins: Default::default(),
         };
         s.go(app, section);
         s
@@ -278,6 +321,10 @@ impl Settings {
         }
         if area == Area::Games {
             self.engines = play::listed(&app.cfg);
+        }
+        #[cfg(feature = "plugins")]
+        if area == Area::Plugins {
+            self.plugins = crate::settings_plugins::load(app);
         }
         let rows = rows(app, self);
         // With none of the user's own files kept, Disk use itself.
@@ -360,6 +407,8 @@ impl Settings {
                 None => return Some(changes),
             }
         }
+        #[cfg(feature = "plugins")]
+        crate::settings_plugins::poll(self);
         if let Some(r) = self.engine_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.engine_rx = None;
             self.said = Some(match &r {
@@ -584,6 +633,8 @@ pub fn rows(app: &App, s: &Settings) -> Vec<Row> {
                 None => v.push(Row::Info(t!("common.loading"), String::new(), t!("ptools.hint"))),
             }
         }
+        #[cfg(feature = "plugins")]
+        Area::Plugins => crate::settings_plugins::rows(&mut v, s),
         // Looks: what both apps share first; then each app's own under its name, so a desktop
         // app's setting never reads as part of the row above it.
         area => groups(&mut v, s, area, &[]),
@@ -900,6 +951,8 @@ impl App {
                     Some(Row::EngineOpt(o)) => return self.engine_option(s, &o.option.name.clone(), None),
                     Some(Row::Model(e)) => return self.model_delete(s, &e.id.clone()),
                     Some(Row::Disk(i)) if i.bytes > 0 && i.clear => s.mode = Mode::ConfirmClear(i.id.clone()),
+                    #[cfg(feature = "plugins")]
+                    Some(Row::Plugin(p)) => s.mode = Mode::PluginRemove(p.id.clone()),
                     Some(Row::Status(l)) if l.also == Some(Step::StopTranscribing) => self.index.transcribe_pause(false, true),
                     Some(Row::Status(l)) if l.also == Some(Step::Details) => s.said = l.details.as_ref().map(|d| (d.split_whitespace().collect::<Vec<_>>().join(" "), true)),
                     Some(Row::Server(server)) => {
@@ -932,6 +985,16 @@ impl App {
                     }
                 }
                 (KeyCode::Enter, _) | (_, Some(' ')) if matches!(rows.get(s.cursor), Some(Row::Engine(_) | Row::EngineTest | Row::EngineOpt(_) | Row::EngineReset)) => return self.engine_enter(s, &rows),
+                #[cfg(feature = "plugins")]
+                (_, Some('v' | 'V')) if matches!(rows.get(s.cursor), Some(Row::Plugin(_))) => {
+                    let text = crate::settings_plugins::whole(&s, rows.get(s.cursor)).unwrap_or_default();
+                    return self.plugin_whole(s, text);
+                }
+                #[cfg(feature = "plugins")]
+                (KeyCode::Enter, _) | (_, Some(' ')) if rows.get(s.cursor).is_some_and(|r| matches!(r, Row::Plugin(_) | Row::PluginPart(..) | Row::PluginText(..) | Row::FileType(_) | Row::PluginInstall)) => {
+                    let row = &rows[s.cursor];
+                    self.plugin_enter(&mut s, row);
+                }
                 (_, Some('c' | 'C')) if matches!(rows.get(s.cursor), Some(Row::PreviewTool(_))) => {
                     if let Some(Row::PreviewTool(r)) = rows.get(s.cursor) {
                         match &r.install {
@@ -1174,6 +1237,15 @@ impl App {
                 _ if esc => {}
                 _ => s.mode = Mode::ConfirmClear(id),
             },
+            // The manifest whole in the viewer (`v`), the question waiting when it closes.
+            #[cfg(feature = "plugins")]
+            m @ Mode::PluginShown(..) if matches!(ch, Some('v' | 'V')) => {
+                s.mode = m;
+                let text = crate::settings_plugins::whole(&s, None).unwrap_or_default();
+                return self.plugin_whole(s, text);
+            }
+            #[cfg(feature = "plugins")]
+            m @ (Mode::PluginPath(_) | Mode::PluginReading(_) | Mode::PluginShown(..) | Mode::PluginRemove(_)) => s = self.plugin_mode_key(s, m, key, ch),
         }
         self.dialog = Some(Dialog::Settings(s));
     }
@@ -1643,6 +1715,10 @@ fn explain(app: &App, s: &Settings, rows: &[Row]) -> Vec<Span<'static>> {
                 text.push(Span::raw(o.hint()));
             }
         }
+        #[cfg(feature = "plugins")]
+        Mode::PluginShown(..) | Mode::PluginRemove(_) | Mode::PluginReading(_) => text.push(Span::styled(crate::settings_plugins::explain_mode(s).unwrap_or_default(), red)),
+        #[cfg(feature = "plugins")]
+        Mode::PluginPath(_) => text.push(Span::raw(crate::settings_plugins::explain_mode(s).unwrap_or_default())),
         _ => match rows.get(s.cursor) {
             Some(Row::Opt(o)) => {
                 text.push(Span::raw(o.hint()));
@@ -1724,6 +1800,8 @@ fn explain(app: &App, s: &Settings, rows: &[Row]) -> Vec<Span<'static>> {
                 text.push(Span::styled(format!(" · docs/{}", m.docs), dim));
             }
             Some(Row::EngineOpt(o)) => text.push(Span::raw(option_about(&o.option))),
+            #[cfg(feature = "plugins")]
+            Some(r @ (Row::Plugin(_) | Row::PluginPart(..) | Row::PluginText(..) | Row::PluginInstall | Row::FileType(_))) => text.push(Span::raw(crate::settings_plugins::explain(r).unwrap_or_default())),
             Some(Row::PreviewTool(r)) => {
                 let installed: Vec<String> = r.programs.iter().filter(|p| p.path.is_some()).map(|p| p.version.as_ref().map_or_else(|| p.name.to_string(), |v| format!("{} {v}", p.name))).collect();
                 let mut parts = vec![if installed.is_empty() { t!("ptools.installed_none") } else { t!("ptools.installed", "programs" => installed.join(", ")) }];
@@ -1830,6 +1908,12 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         && text.line_count(explain_w) > most as usize
     {
         text = cut(&plain(c), &t!("news.whole_tui"), explain_w, most, dim);
+    }
+    // A plugin's manifest longer than the box: what matters for a yes comes first, the rest is
+    // cut with a mark, and v shows it whole.
+    #[cfg(feature = "plugins")]
+    if let Some(lines) = crate::settings_plugins::whole(s, rows.get(s.cursor)) {
+        text = crate::settings_plugins::boxed(&lines, explain_w, most, dim, if matches!(s.mode, Mode::PluginShown(..)) { red } else { base });
     }
     let explain_h = (text.line_count(explain_w) as u16).clamp(2, most);
     let body_h = inner.height - 2 - explain_h;
@@ -1967,6 +2051,38 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                             lines.extend(pair(&label, &value, st));
                         }
                     }
+                }
+                #[cfg(feature = "plugins")]
+                Row::Plugin(p) => {
+                    let kind = if p.program { t!("plugins.program_short") } else { t!("plugins.sealed_short") };
+                    lines.extend(pair(&format!(" {} {}", p.name, p.version), &format!("{kind} · {}", p.id), if p.not_here.is_some() { st.add_modifier(Modifier::DIM) } else { st }));
+                }
+                #[cfg(feature = "plugins")]
+                Row::PluginPart(_, label, on) => lines.push(Line::from(Span::styled(fit(&format!("   [{}] {label}", if *on { "x" } else { " " }), w), st))),
+                #[cfg(feature = "plugins")]
+                Row::PluginText(_, on) => lines.push(Line::from(Span::styled(fit(&format!("       [{}] {}", if *on { "x" } else { " " }, t!("plugins.text_too")), w), st))),
+                #[cfg(feature = "plugins")]
+                Row::PluginInstall => match &s.mode {
+                    Mode::PluginPath(text) if here => {
+                        let label = format!(" {}", t!("plugins.install_path"));
+                        let vw = w.saturating_sub(lw);
+                        let field = fit_left(text, vw.saturating_sub(1));
+                        cursor_at = Some(Position::new(right.x + (lw + field.width()) as u16, 0));
+                        lines.push(Line::from(vec![Span::styled(format!("{} ", fit(&label, lw - 1)), base), Span::styled(fit(&field, vw), if s.selected { selected.add_modifier(Modifier::REVERSED) } else { selected })]));
+                    }
+                    _ => lines.push(Line::from(Span::styled(fit(&format!(" [ {}… ]", t!("plugins.install")), w), st))),
+                },
+                #[cfg(feature = "plugins")]
+                Row::FileType(ft) => {
+                    let label = if ft.by_bytes { format!(" {}", ft.parts[0].1) } else { format!(" .{}", ft.key) };
+                    let value = if !ft.by_bytes {
+                        crate::settings_plugins::shown_by(ft)
+                    } else if ft.text_by.is_none() {
+                        format!("{} · {}", t!("plugins.by_bytes_only"), t!("plugins.text_split", "text" => "Coxswain", "plugin" => &ft.parts[0].1))
+                    } else {
+                        t!("plugins.by_bytes_only")
+                    };
+                    lines.extend(pair(&label, &value, if ft.conflict && !here { red } else { st }));
                 }
                 Row::Module(m) => lines.extend(pair(&format!(" [{}] {}", if !m.built { "-" } else if m.on { "x" } else { " " }, m.label), &m.about, if m.built { st } else { st.add_modifier(Modifier::DIM) })),
                 // The kind, then what is used and the choice.
@@ -2736,5 +2852,92 @@ mod tests {
                 assert_eq!(seen, want, "{} at {w}×{h}", area.id());
             }
         }
+    }
+
+    /// Settings → Plugins in the terminal app, with the sample plugin (plugins/build.sh, its
+    /// path in COXSWAIN_SAMPLE_PLUGIN; the CI job *Plugins* sets it, else this test says so and
+    /// passes): the typed path is read on a thread and shown; Esc installs nothing, Enter does;
+    /// Delete then Esc keeps it, Enter on its row asks and Enter removes it; a type's choice
+    /// takes the next one each time.
+    #[cfg(feature = "plugins")]
+    #[test]
+    fn plugins_install_choose_and_remove_only_on_a_yes() {
+        use coxswain_core::plugins::install;
+        let Some(wasm) = std::env::var_os("COXSWAIN_SAMPLE_PLUGIN") else {
+            // In CI the job that runs this builds the sample: missing there is a fault.
+            assert!(std::env::var_os("CI").is_none(), "COXSWAIN_SAMPLE_PLUGIN not set in CI");
+            return eprintln!("COXSWAIN_SAMPLE_PLUGIN not set: the Plugins flow is not tried");
+        };
+        let pkg = std::path::PathBuf::from(wasm).with_file_name("sample-plugin");
+        let d = crate::test_dir("plugins-settings");
+        let mut app = app(&d);
+        let _ = install::remove("sample");
+        let installed = || install::installed("sample").is_some();
+        let mut s = Settings::open(&app, "plugins");
+        s.path = Some(d.join("config.toml"));
+        app.dialog = Some(Dialog::Settings(Box::new(s)));
+        let at = |app: &App, f: &dyn Fn(&Row) -> bool| rows(app, settings(app)).iter().position(f).expect("the row");
+        let go = |app: &mut App, f: &dyn Fn(&Row) -> bool| {
+            let i = at(app, f);
+            let k = rows(app, settings(app)).get(i).map(Row::key).unwrap_or_default();
+            if let Some(Dialog::Settings(s)) = &mut app.dialog {
+                s.cursor = i;
+                s.anchor = (i, k);
+            }
+        };
+        // Typed, then read on a thread: nothing is written while it is shown.
+        let show = |app: &mut App| {
+            go(app, &|r| matches!(r, Row::PluginInstall));
+            key(app, KeyCode::Enter);
+            typed(app, &pkg.display().to_string());
+            key(app, KeyCode::Enter);
+            let until = std::time::Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(30));
+            while matches!(settings(app).mode, Mode::PluginReading(_)) && std::time::Instant::now() < until {
+                if let Some(Dialog::Settings(s)) = &mut app.dialog {
+                    s.poll();
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            assert!(matches!(settings(app).mode, Mode::PluginShown(..)), "{:?}", settings(app).said);
+        };
+        show(&mut app);
+        assert!(!installed(), "shown, not installed");
+        key(&mut app, KeyCode::Esc);
+        assert!(!installed() && matches!(settings(&app).mode, Mode::Browse), "Esc installs nothing");
+        show(&mut app);
+        key(&mut app, KeyCode::Enter);
+        assert!(installed(), "{:?}", settings(&app).said);
+        // A type's choice: none, Coxswain, the plugin, none again.
+        let smp = |app: &App| {
+            settings(app).plugins.types.iter().find(|t| t.key == "smp").map(|t| t.chosen.clone()).expect("the sample's .smp type")
+        };
+        for want in [Some("coxswain"), Some("sample/smp"), None] {
+            go(&mut app, &|r| matches!(r, Row::FileType(t) if t.key == "smp"));
+            key(&mut app, KeyCode::Enter);
+            assert_eq!(smp(&app).as_deref(), want);
+        }
+        // Given to the plugin again: Remove forgets it.
+        for _ in 0..2 {
+            go(&mut app, &|r| matches!(r, Row::FileType(t) if t.key == "smp"));
+            key(&mut app, KeyCode::Enter);
+        }
+        assert_eq!(smp(&app).as_deref(), Some("sample/smp"));
+        go(&mut app, &|r| matches!(r, Row::Plugin(_)));
+        key(&mut app, KeyCode::Delete);
+        assert!(matches!(settings(&app).mode, Mode::PluginRemove(_)));
+        key(&mut app, KeyCode::Esc);
+        assert!(installed(), "Esc keeps it");
+        key(&mut app, KeyCode::Enter);
+        assert!(matches!(settings(&app).mode, Mode::PluginRemove(_)), "Enter asks too");
+        key(&mut app, KeyCode::Enter);
+        assert!(!installed(), "{:?}", settings(&app).said);
+        assert!(app.cfg.plugins.types.is_empty(), "its choices went with it: {:?}", app.cfg.plugins);
+        // The search helper starts again once Settings is left, by the guide as by Esc.
+        app.settle_plugins();
+        assert!(app.plugins_changed, "not while Settings is open");
+        // Show the guide again: Settings is left for the guide, its own way out.
+        app.dialog = Some(Dialog::Guide(Box::default()));
+        app.settle_plugins();
+        assert!(!app.plugins_changed);
     }
 }

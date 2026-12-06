@@ -438,6 +438,25 @@ jobs:
             grep -q 'the contract is kept' <<<"$out"
             echo "::endgroup::"
           done
+      # Settings → Plugins: the terminal app's flows (the sample installed in the tests' own home),
+      # and the desktop app's build with plugins (its token test too), on Linux.
+      - name: Linux libraries for the desktop app
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/apt-install
+        timeout-minutes: 10
+        with:
+          packages: libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: Settings → Plugins in both apps
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The flow test needs the sample (it fails without it under CI): it must have run and passed.
+          cargo test --locked -p coxswain --features plugins settings 2>&1 | tee "$RUNNER_TEMP/settings.log"
+          grep -q 'plugins_install_choose_and_remove_only_on_a_yes ... ok' "$RUNNER_TEMP/settings.log"
+          # The page is not built here: an empty one is enough for the desktop app to compile.
+          mkdir -p gui/dist && [ -e gui/dist/index.html ] || printf "<!doctype html>\n" > gui/dist/index.html
+          cargo test --locked -p coxswain-gui --features plugins plugins::
       # The rest of the crate has its own warnings; the plugin code must have none.
       - name: Clippy on the plugin code
         if: runner.os == 'Linux'
