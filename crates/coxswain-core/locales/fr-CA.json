@@ -485,6 +485,9 @@
  "feature.pick.q1": "Comment le programme reçoit-il les chemins?",
  "feature.pick.q2": "Comment choisir plusieurs fichiers, ou un dossier?",
  "feature.pick.q3": "Comment demander un nom sous lequel enregistrer?",
+ "feature.plugins.q1": "Comment installer une extension?",
+ "feature.plugins.q2": "Pourquoi Coxswain affiche-t-il encore lui-même un fichier qu'une extension lit?",
+ "feature.plugins.q3": "Une extension peut-elle lire mes autres fichiers?",
  "feature.preview_data.a1": "Il ne se lit pas, ou il dépasse 512 Ko et a été tronqué. La source est affichée à la place; corrigez l’erreur ou ouvrez-le avec {edit}.",
  "feature.preview_data.q2": "Est-il sûr de prévisualiser une base de données dans laquelle un autre programme écrit?",
  "feature.preview_data.q3": "Pourquoi un certificat est-il affiché en jaune?",
@@ -728,6 +731,9 @@
  "plugin.install_ask": "Installer ce plugin?",
  "plugin.replace_ask": "{id} {old} est installé. Le remplacer par {new}?",
  "plugin.test_broken": "le contrat n'est pas respecté; ces vérifications ont échoué (au plus {max} sont citées) :",
+ "plugins.remove_confirm": "Retirer {name}? Son dossier {path} est supprimé, avec tout ce qu'il contient. Ses choix sous Types de fichiers sont aussi oubliés.",
+ "plugins.text_split": "fichiers texte : {text}; les autres : {plugin}",
+ "plugins.tui_plugin": "Entrée ou Suppr la retire (après confirmation); v affiche tout le manifeste.",
  "preview.exact_coming": "Affiché tout de suite; le rendu exact avec {engine} arrive…",
  "preview.media_missing": "La vidéo et le son ont besoin des bons greffons de GStreamer pour être lus ici (gst-plugins-good; gstreamer1.0-plugins-good sous Debian et Ubuntu). Installez-les, puis rouvrez Coxswain.",
  "provenance.other_note": "Ce type d’attestation montre ses sorties ici; son contenu est sous Déclaration.",
@@ -785,11 +791,5 @@
  "viruses.off": "Détecter les virus est désactivé. Activez-le dans Réglages → Aperçus → Détecter les virus avec ClamAV; d’ici là, rien n’est analysé ni téléchargé.",
  "viruses.partly": "Lus en partie seulement, car plus gros ou plus profondément empaquetés que les limites de ClamAV ne le permettent; le reste n’a pas été vérifié ({n}) :",
  "whisper.no_engine": "Il faut whisper.cpp (whisper-cli) installé, ou podman ou docker pour son image de conteneur; sous FreeBSD, les autres BSD et illumos, installez whisper.cpp.",
- "whisper.plan_background": "Cela tourne en arrière-plan, jamais sur batterie; Réglages → Trouver des fichiers montre où cela en est et le met en pause. Chaque transcription est trouvée par la recherche et montrée dans l’aperçu.",
- "feature.plugins.q1": "Comment installer une extension?",
- "feature.plugins.q2": "Pourquoi Coxswain affiche-t-il encore lui-même un fichier qu'une extension lit?",
- "feature.plugins.q3": "Une extension peut-elle lire mes autres fichiers?",
- "plugins.remove_confirm": "Retirer {name}? Son dossier {path} est supprimé, avec tout ce qu'il contient. Ses choix sous Types de fichiers sont aussi oubliés.",
- "plugins.text_split": "fichiers texte : {text}; les autres : {plugin}",
- "plugins.tui_plugin": "Entrée ou Suppr la retire (après confirmation); v affiche tout le manifeste."
+ "whisper.plan_background": "Cela tourne en arrière-plan, jamais sur batterie; Réglages → Trouver des fichiers montre où cela en est et le met en pause. Chaque transcription est trouvée par la recherche et montrée dans l’aperçu."
 }

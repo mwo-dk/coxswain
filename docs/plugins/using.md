@@ -53,8 +53,10 @@ and `text`, so none of them comes back for another plugin installed later under 
 
 ## Install from file
 
-Give the plugin's folder, or its `plugin.toml`: the field starts with the file under the cursor
-in the active pane, so select the folder in a pane first and open Settings. A path typed by hand
+Give the plugin's folder, its `plugin.toml`, or its package as one `.zip`
+([what is checked in a .zip](install-and-test.md#a-package-as-one-zip)): the field starts with the file
+under the cursor in the active pane, so select the folder or the `.zip` in a pane first and
+open Settings. A path typed by hand
 may start with `~` (your home folder) or be relative to the active pane's folder. **Show what it is**
 reads the package, checks its manifest, checks that it is made for this system and loads it in
 the sealed host (a plugin that asks for anything outside the contract is refused here), then
