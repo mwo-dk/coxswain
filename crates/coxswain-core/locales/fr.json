@@ -4986,6 +4986,7 @@
  "plugin.test_usage": "carburant {fuel} sur {fuel_limit}, mémoire {memory} sur {memory_limit}",
  "plugin.test_output": "écrit sur stdout et stderr : {bytes}, les premiers {kept} affichés",
  "plugin.test_kept": "le contrat est respecté",
+ "plugin.test_broken": "le contrat n'est pas respecté ; ces vérifications ont échoué (au plus {max} sont citées) :",
  "plugin.test_failed": "{failed} fichiers sur {files} ont échoué",
  "plugin.test_passed": "les {files} fichiers ont réussi",
  "plugin.off": "Ce coxswain est compilé sans plugins : compilez-le avec --features plugins"

@@ -4888,6 +4888,7 @@
  "plugin.test_usage": "kütus {fuel} / {fuel_limit}, mälu {memory} / {memory_limit}",
  "plugin.test_output": "kirjutatud stdout'i ja stderr'i: {bytes}, näidatakse esimest {kept}",
  "plugin.test_kept": "leping on täidetud",
+ "plugin.test_broken": "leping on rikutud; need kontrollid ebaõnnestusid (nimetatakse kuni {max}):",
  "plugin.test_failed": "{files} failist {failed} ebaõnnestus",
  "plugin.test_passed": "kõik {files} faili läbisid",
  "plugin.off": "See coxswain on ehitatud ilma pistikprogrammideta: ehita see valikuga --features plugins"

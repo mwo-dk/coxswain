@@ -4989,6 +4989,7 @@
  "plugin.test_usage": "palivo {fuel} z {fuel_limit}, paměť {memory} z {memory_limit}",
  "plugin.test_output": "zapsáno do stdout a stderr: {bytes}, zobrazeno prvních {kept}",
  "plugin.test_kept": "smlouva je dodržena",
+ "plugin.test_broken": "smlouva je porušena; selhaly tyto kontroly (uvedeno nejvýše {max}):",
  "plugin.test_failed": "{failed} z {files} souborů selhalo",
  "plugin.test_passed": "všech {files} souborů prošlo",
  "plugin.off": "Tento coxswain je sestaven bez zásuvných modulů: sestavte jej s volbou --features plugins"

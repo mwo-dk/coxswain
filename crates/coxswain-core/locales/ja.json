@@ -4790,6 +4790,7 @@
  "plugin.test_usage": "燃料 {fuel} / {fuel_limit}、メモリ {memory} / {memory_limit}",
  "plugin.test_output": "stdout と stderr への出力: {bytes}、最初の {kept} を表示",
  "plugin.test_kept": "契約は守られています",
+ "plugin.test_broken": "契約が守られていません。失敗したチェック(最大 {max} 件まで表示):",
  "plugin.test_failed": "{files} 個中 {failed} 個のファイルが失敗しました",
  "plugin.test_passed": "{files} 個のファイルすべてが成功しました",
  "plugin.off": "この coxswain はプラグインなしでビルドされています。--features plugins を付けてビルドしてください"

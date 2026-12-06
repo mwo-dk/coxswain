@@ -5084,6 +5084,7 @@
  "plugin.test_usage": "paliwo {fuel} z {fuel_limit}, pamięć {memory} z {memory_limit}",
  "plugin.test_output": "zapisano do stdout i stderr: {bytes}, pokazano pierwsze {kept}",
  "plugin.test_kept": "umowa jest dotrzymana",
+ "plugin.test_broken": "umowa jest złamana; te sprawdzenia się nie powiodły (wymieniono najwyżej {max}):",
  "plugin.test_failed": "nie powiodło się {failed} z {files} plików",
  "plugin.test_passed": "wszystkie pliki ({files}) przeszły",
  "plugin.off": "Ten coxswain został zbudowany bez wtyczek: zbuduj go z opcją --features plugins"

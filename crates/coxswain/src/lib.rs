@@ -5882,6 +5882,13 @@ fn plugin(rest: &[String]) {
                         }
                         println!("  {}", t!("plugin.test_kept"));
                     }
+                    Err(coxswain_core::plugins::Error::Contract(broken)) => {
+                        failed += 1;
+                        println!("  {}", t!("plugin.test_broken", "max" => coxswain_core::plugins::content::MAX_PROBLEMS));
+                        for b in broken {
+                            println!("  - {b}");
+                        }
+                    }
                     Err(e) => {
                         failed += 1;
                         println!("  {e}");

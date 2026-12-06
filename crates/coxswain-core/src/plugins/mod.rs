@@ -73,8 +73,9 @@ pub enum Error {
     Trap(String),
     /// The plugin said why it cannot read the file.
     Plugin(String),
-    /// What the plugin returned breaks the contract's limits or shapes.
-    Contract(String),
+    /// What the plugin returned breaks the contract's limits or shapes: every rule it broke, at
+    /// most `content::MAX_PROBLEMS`.
+    Contract(Vec<String>),
 }
 
 impl std::fmt::Display for Error {
@@ -89,7 +90,16 @@ impl std::fmt::Display for Error {
             Error::OutOfMemory => write!(f, "the plugin ran out of memory"),
             Error::Trap(m) => write!(f, "the plugin stopped: {m}"),
             Error::Plugin(m) => write!(f, "{m}"),
-            Error::Contract(m) => write!(f, "the plugin broke the contract: {m}"),
+            // The first reason and how many more, in English like the rest: one short line for
+            // a preview; `--plugin test` lists them all.
+            Error::Contract(m) => {
+                write!(f, "the plugin broke the contract")?;
+                match m.as_slice() {
+                    [] => Ok(()),
+                    [one] => write!(f, ": {one}"),
+                    [one, more @ ..] => write!(f, ": {one} (and {} more)", more.len()),
+                }
+            }
         }
     }
 }
@@ -121,6 +131,15 @@ impl Plugin {
     ) -> (Result<Preview, Error>, Usage) {
         (Err(Error::NoEngine), Usage::default())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_broken_contract_reads_as_one_short_line() {
+    let e = |m: &[&str]| Error::Contract(m.iter().map(|s| s.to_string()).collect()).to_string();
+    assert_eq!(e(&[]), "the plugin broke the contract");
+    assert_eq!(e(&["a"]), "the plugin broke the contract: a");
+    assert_eq!(e(&["a", "b", "c"]), "the plugin broke the contract: a (and 2 more)");
 }
 
 #[cfg(all(test, not(any(target_os = "openbsd", target_os = "netbsd"))))]

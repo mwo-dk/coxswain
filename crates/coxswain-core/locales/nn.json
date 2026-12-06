@@ -4888,6 +4888,7 @@
  "plugin.test_usage": "drivstoff {fuel} av {fuel_limit}, minne {memory} av {memory_limit}",
  "plugin.test_output": "skrive til stdout og stderr: {bytes}, dei første {kept} blir viste",
  "plugin.test_kept": "kontrakten blir halden",
+ "plugin.test_broken": "kontrakten er broten; desse kontrollane mislukkast (høgst {max} er nemnde):",
  "plugin.test_failed": "{failed} av {files} filer mislukkast",
  "plugin.test_passed": "alle {files} filer besto",
  "plugin.off": "Denne coxswain er bygd utan programtillegg: bygg han med --features plugins"

@@ -4881,6 +4881,7 @@
  "plugin.test_usage": "سوخت {fuel} از {fuel_limit}، حافظه {memory} از {memory_limit}",
  "plugin.test_output": "نوشته‌شده در stdout و stderr: {bytes}، {kept} نخست نشان داده می‌شود",
  "plugin.test_kept": "قرارداد رعایت می‌شود",
+ "plugin.test_broken": "قرارداد رعایت نمی‌شود؛ این بررسی‌ها ناموفق بودند (حداکثر {max} مورد نام برده می‌شود):",
  "plugin.test_failed": "{failed} پرونده از {files} پرونده ناموفق بود",
  "plugin.test_passed": "هر {files} پرونده قبول شد",
  "plugin.off": "این coxswain بدون افزونه ساخته شده است: آن را با --features plugins بسازید"

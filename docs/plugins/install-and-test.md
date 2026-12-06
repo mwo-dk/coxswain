@@ -135,9 +135,11 @@ For each file it says:
   said; the plugin gets the companions before the first one missing;
 - **what came back:** the kind and the title, then the first lines (for a table: its columns by
   the rows given, out of the total it states, then the column names and the first rows);
-- **the contract:** *the contract is kept*, or the first check that failed (1,001 rows, a tree
-  that skips a depth, a PNG without its header, a result over 64 MiB), a trap, running out of
-  fuel or memory, a call past its 10 seconds, or the plugin's own error message;
+- **the contract:** *the contract is kept*, or every check that failed, one a line after `- `
+  (1,001 rows, a tree that skips a depth, a PNG without its header; at most 20 are named; a
+  result over 64 MiB comes as that list's only line, since it is refused while it is lifted), a
+  trap, running out of fuel or memory, a call past its 10 seconds, or the plugin's own error
+  message;
 - **fuel and memory:** what the call used against its limits, so you see how close you are.
 - **written to stdout and stderr:** what the plugin printed through WASI, from its first 64 KiB
   the first 100 lines, each after `| ` and with control and direction characters replaced; shown
@@ -167,8 +169,12 @@ Not yet. Programs come with their own sandbox and a trust warning
 
 #### Does `--plugin test` show every failed check?
 
-It shows the first: the host stops at the first broken rule, as it does when previewing. Fix it
-and run it again. Listing every one is [#1224](https://github.com/mwo-dk/coxswain/issues/1224).
+Up to 20, in the order they were found (the title, then the content from its start), one a line.
+Past a count limit only the count is named: a table of 1,500 rows says *more than 1000 rows*, and
+the rows past the 1,001st are not looked at. More than 20 broken rules are cut to the first 20;
+fix those and run it again. A result over 64 MiB is refused while it is lifted out of the plugin, before
+any rule is checked, so it shows that one line alone. Previewing refuses a result that breaks any
+rule, as the test does.
 
 #### Where are the fuel and memory limits from?
 

@@ -5084,6 +5084,7 @@
  "plugin.test_usage": "пальне {fuel} із {fuel_limit}, пам’ять {memory} із {memory_limit}",
  "plugin.test_output": "записано в stdout і stderr: {bytes}, показано перші {kept}",
  "plugin.test_kept": "договір дотримано",
+ "plugin.test_broken": "договір порушено; ці перевірки не пройшли (названо щонайбільше {max}):",
  "plugin.test_failed": "{failed} із {files} файлів не пройшли",
  "plugin.test_passed": "усі {files} файлів пройшли",
  "plugin.off": "Цей coxswain зібрано без плагінів: зберіть його з --features plugins"

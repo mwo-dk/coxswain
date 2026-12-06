@@ -4881,6 +4881,7 @@
  "plugin.test_usage": "վառելիք {fuel}՝ {fuel_limit}-ից, հիշողություն {memory}՝ {memory_limit}-ից",
  "plugin.test_output": "գրված է stdout-ում և stderr-ում՝ {bytes}, ցուցադրվում են առաջին {kept}-ը",
  "plugin.test_kept": "պայմանագիրը պահպանվում է",
+ "plugin.test_broken": "պայմանագիրը խախտված է. ձախողվել են այս ստուգումները (նշվում է առավելագույնը {max}):",
  "plugin.test_failed": "{files} ֆայլից {failed}-ը ձախողվեց",
  "plugin.test_passed": "բոլոր {files} ֆայլերն անցան",
  "plugin.off": "Այս coxswain-ը կառուցված է առանց հավելումների. կառուցեք այն --features plugins-ով"
