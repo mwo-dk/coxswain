@@ -79,7 +79,10 @@ class DocLines(unittest.TestCase):
         root = os.path.join(os.path.dirname(__file__), "..")
         for f in rp.SDK_DOCS:
             with open(os.path.join(root, f), encoding="utf-8") as h:
-                self.assertIn("coxswain-plugin = ", h.read(), f)
+                text = h.read()
+            self.assertIn("coxswain-plugin = ", text, f)
+            if "X.Y.Z" not in text:  # the first-plugin page shows a placeholder until it uses crates.io
+                self.assertNotEqual(rp.doc_lines(text, "99.0.0"), text, f)
 
 
 class Arguments(unittest.TestCase):

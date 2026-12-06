@@ -180,10 +180,11 @@ def main() -> int:
         return 0
 
     cargo, sdk = bump(cargo, Path(SDK).read_text(encoding="utf-8"), was, new)
+    docs = {f: doc_lines(Path(f).read_text(encoding="utf-8"), new) for f in SDK_DOCS}  # read before any write
     Path("Cargo.toml").write_text(cargo, encoding="utf-8")
     Path(SDK).write_text(sdk, encoding="utf-8")
-    for f in SDK_DOCS:
-        Path(f).write_text(doc_lines(Path(f).read_text(encoding="utf-8"), new), encoding="utf-8")
+    for f, text in docs.items():
+        Path(f).write_text(text, encoding="utf-8")
 
     # Features first, then fixes; each row's text and then its links, as from docs/.
     text = []
