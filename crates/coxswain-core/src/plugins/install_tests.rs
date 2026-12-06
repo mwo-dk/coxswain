@@ -247,6 +247,14 @@ fn a_hostile_zip_is_refused_before_anything_is_unpacked() {
         let e = Package::read(&z).err().unwrap_or_else(|| panic!("{name} accepted"));
         assert!(e.contains(".zip") && e.contains(&padded), "{name}: {e}");
     }
+    // A terminal escape or a direction override in a name: refused, and never shown raw.
+    for name in ["\u{1b}[2Jx", "a\u{202e}txt.exe"] {
+        let z = ok("placeholder-name");
+        let padded = format!("{name}{}", "-".repeat(16 - name.len()));
+        patch(&z, b"placeholder-name", padded.as_bytes());
+        let e = Package::read(&z).err().unwrap();
+        assert!(e.contains(".zip") && !e.contains('\u{1b}') && !e.contains('\u{202e}'), "{e:?}");
+    }
     // The same name twice, also in another case (one file on a case-blind disk).
     for twin in [&b"plugin.toml"[..], b"PLUGIN.TOML"] {
         let z = zip_of(&[("plugin.toml", t.as_bytes()), ("foo.wasm", b"x"), ("plugin.tomx", b"y")]);

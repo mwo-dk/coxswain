@@ -219,10 +219,12 @@ fn parsed(toml: &[u8]) -> Result<Manifest, String> {
 }
 
 /// A name inside a package `.zip` that could be a path in any folder on any system: what the
-/// archives code calls sound, and no `\\`, `:` or device name on any system, so a package made
+/// archives code calls sound, no control, direction or invisible character, and no `\\`, `:` or device name on any system, so a package made
 /// on one system is judged the same on every other.
 fn zip_name_ok(name: &str) -> bool {
-    crate::archive::sound(name)
+    // No control, direction or invisible character: names are shown in messages.
+    !name.chars().any(|c| c.is_control() || manifest::disguising(c))
+        && crate::archive::sound(name)
         && !name.contains(['\\', ':'])
         && !name.split('/').any(crate::archive::device)
 }
@@ -284,7 +286,7 @@ fn read_zip(path: &Path) -> Result<Package, String> {
     };
     let folder = &toml_name[..toml_name.len() - MANIFEST.len()];
     let mut unpack = |c: &crate::zip_dir::Central, name: &str, max: usize| {
-        let inner = format!("{shown}: {name}");
+        let inner = format!("{shown}: {}", super::content::plain_error(name));
         let too_large = || t!("plugin.too_large", "path" => inner, "size" => crate::settings::human(max as u64));
         if c.size > max as u64 {
             return Err(too_large());

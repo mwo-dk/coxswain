@@ -68,7 +68,7 @@ with *PATH is refused as a plugin package:* and the reason:
 | Refused | Why |
 |---|---|
 | More than 64 entries | a package is two files and a few beside them |
-| A name with `..`, `.`, an empty part, a leading `/`, a `\`, a `:`, or a device name (`CON`, `NUL`, `COM1`, `LPT1` … with any ending) | on every system alike, so a package refused on Windows is refused everywhere |
+| A name with `..`, `.`, an empty part, a leading `/`, a `\`, a `:`, a control, direction or invisible character, or a device name (`CON`, `NUL`, `COM1`, `LPT1` … with any ending) | on every system alike, so a package refused on Windows is refused everywhere |
 | A link, a device, a pipe, or a folder entry that is a file | only plain files and folders are packages |
 | An entry locked with a password | nothing in a package is secret |
 | The same name twice, also in another case (`plugin.toml` and `PLUGIN.TOML`) | a case-blind disk would hold one |
