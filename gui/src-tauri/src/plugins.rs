@@ -231,16 +231,20 @@ fn previewable(d: &[u8]) -> bool {
     if pixels > PICTURE_PIXELS || d.len() > PICTURE_BYTES {
         return false;
     }
-    let mut at = 8;
-    while let Some(head) = d.get(at..at + 8) {
+    let mut at = 8usize;
+    while let Some(head) = at.checked_add(8).and_then(|end| d.get(at..end)) {
         let len = u32::from_be_bytes(head[..4].try_into().unwrap_or_default()) as usize;
         match &head[4..8] {
             b"acTL" => return false,
-            b"IDAT" | b"IEND" => return true,
-            _ => at = at.saturating_add(12).saturating_add(len),
+            b"IDAT" => return true,
+            _ => match at.checked_add(12).and_then(|a| a.checked_add(len)) {
+                Some(next) => at = next,
+                None => return false,
+            },
         }
     }
-    true
+    // No image data: nothing to draw, the plain line says so.
+    false
 }
 
 /// `s` as one line, cut to `CELL` bytes with "…".
@@ -291,9 +295,9 @@ fn shown(path: &std::path::Path) -> Res<serde_json::Value> {
 mod tests {
     use super::Pending;
 
-    /// Two previews asked for one after the other: the first, once it gets its turn, is stale.
+    /// The comparison a run makes once it holds `RUN`: after two asks, the first is stale.
     #[test]
-    fn only_the_file_asked_for_last_is_run() {
+    fn a_file_asked_for_after_another_makes_the_first_stale() {
         let (a, b) = (std::path::PathBuf::from("/x/a.smp"), std::path::PathBuf::from("/x/b.smp"));
         *super::WANTED.lock().unwrap() = Some(a.clone());
         *super::WANTED.lock().unwrap() = Some(b.clone());
@@ -322,6 +326,8 @@ mod tests {
         assert!(!super::previewable(&png(3000, 3000, 16, &[b"IDAT"])), "16 bits a sample count twice");
         assert!(!super::previewable(&png(10, 10, 8, &[b"tEXt", b"acTL", b"IDAT"])), "animated");
         assert!(super::previewable(&png(10, 10, 8, &[b"IDAT", b"acTL"])), "an acTL after the image data is no animation");
+        assert!(!super::previewable(&png(10, 10, 8, &[b"IEND"])), "no image data");
+        assert!(!super::previewable(&png(10, 10, 8, &[])), "no image data, no end");
     }
 
     #[test]
