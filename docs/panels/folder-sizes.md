@@ -69,7 +69,8 @@ skipped. `/proc`, `/sys`, `/dev` and `/run` are never measured.
 already at hand, either measured in the last five minutes (you were just in it, or picked
 **Folder sizes** there) or a sum in the search helper's store (inside the folders search
 reads). Otherwise the row stays as it was: `UP--DIR` in the terminal app, an empty Size cell
-in the desktop app. Walking the folder above would mean walking everything beside the folder
+in the desktop app. Inside an archive and in the bin, `..` leads out of it, and the terminal
+app shows `UP--DIR` there always. Walking the folder above would mean walking everything beside the folder
 you are in, often the whole disk.
 
 ## A folder in the preview pane and in Properties

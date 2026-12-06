@@ -103,7 +103,6 @@ fn centred_between(s: &str, w: usize, left: usize, right: usize) -> Option<Strin
     }
 }
 
-/// Keep the tail of a path, which is the informative part.
 /// `fit`, cutting the text before its last ` · ` part, which stays whole while it fits: the
 /// Find kind line keeps "Tab: About this" on a narrow terminal (#1262).
 fn fit_keeping_end(s: &str, w: usize) -> String {
@@ -113,6 +112,7 @@ fn fit_keeping_end(s: &str, w: usize) -> String {
     }
 }
 
+/// Keep the tail of a path, which is the informative part.
 pub(crate) fn fit_left(s: &str, w: usize) -> String {
     let s = &*printable(s);
     if s.width() <= w {
@@ -292,6 +292,8 @@ fn panel(f: &mut Frame, app: &mut App, side: usize, area: Rect) {
     // Inside an archive the title says so, so a copy out is not taken for one between folders.
     // So is a history, with the commit looked into.
     let place = p.place.as_ref().map_or(&Place::Plain, |(_, pl)| pl);
+    // `..` out of an archive or the bin is no folder above to size (#1269).
+    let up_plain = matches!(place, Place::Archive(_) | Place::Bin(_));
     let dir = match place {
         // A disk image (CHM, CBR) says it is read-only instead.
         Place::Archive(nested) => {
@@ -498,8 +500,7 @@ fn panel(f: &mut Frame, app: &mut App, side: usize, area: Rect) {
         // In the bin: the folder it was deleted from, after its name.
         let name = if e.origin.as_os_str().is_empty() { name } else { format!("{name}  ← {}", e.origin.display()) };
         let name = &name;
-        // `..` out of an archive or the bin is no folder above to size (#1269).
-        let sz = if e.is_parent() && (coxswain_core::archive::split(&p.dir).is_some() || coxswain_core::bin::is_bin(&p.dir)) {
+        let sz = if e.is_parent() && up_plain {
             t!("tui.updir")
         } else if let Some(n) = p.sizes.get(&e.path) {
             size(*n)
@@ -872,7 +873,8 @@ fn dialog(f: &mut Frame, app: &mut App) {
             // `Some(i)` is the i-th visible item.
             let mut lines: Vec<(Option<usize>, &str)> = vec![];
             for (i, it) in visible.iter().enumerate() {
-                if let Some(g) = it.group.as_deref().filter(|g| i == 0 || visible[i - 1].group.as_deref() != Some(*g)) {
+                // Not while filtering: the best matches first mix the groups (as the desktop app).
+                if let Some(g) = it.group.as_deref().filter(|g| filter.is_empty() && (i == 0 || visible[i - 1].group.as_deref() != Some(*g))) {
                     lines.push((None, g));
                 }
                 lines.push((Some(i), ""));
