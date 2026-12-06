@@ -4,19 +4,28 @@
 //!
 //! The contract is `wit/plugin.wit` in this crate.
 
+#[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
+pub mod cache;
 pub mod content;
 pub mod install;
 pub mod limits;
 pub mod manifest;
 pub mod registry;
 #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
-mod wasm;
-#[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
 mod wasi;
+#[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
+mod wasm;
 
 pub use content::Preview;
 #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
 pub use wasm::Plugin;
+
+/// First thing in each app's `main`: a run started to compile a plugin (#1201) compiles and
+/// exits; any other makes the app the program that compiles plugins in a child process.
+pub fn start() {
+    #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
+    cache::start();
+}
 
 /// What one call may use.
 #[derive(Debug, Clone)]
@@ -38,7 +47,7 @@ impl Default for Limits {
         Limits {
             memory: 256 * 1024 * 1024,
             fuel: 5_000_000_000,
-            wasm_bytes: 8 * 1024 * 1024,
+            wasm_bytes: 64 * 1024 * 1024,
             deadline: std::time::Duration::from_secs(10),
         }
     }

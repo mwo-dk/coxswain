@@ -19,6 +19,7 @@ hold Coxswain up, and cannot pass off its output or its manifest as something el
 - [Limits on every call](#limits-on-every-call)
 - [What comes back is checked](#what-comes-back-is-checked)
 - [Installing is a boundary too](#installing-is-a-boundary-too)
+- [Compiled once, and kept](#compiled-once-and-kept)
 - [What is not covered yet](#what-is-not-covered-yet)
 - [Questions](#questions)
 
@@ -87,7 +88,8 @@ newer WASI, anything else) is still refused at install. The tests run a TinyGo p
 | Memory | 256 MiB, all memories together | *the plugin ran out of memory*; the next call starts afresh |
 | Wall time | 10 seconds | *the plugin took too long* |
 | Stack | 512 KiB of wasm stack, on a thread of its own | A trap, never a crash of Coxswain |
-| Size of the `.wasm` | 8 MiB, checked before compiling; no function over 128 KiB of code | Refused at load |
+| Size of the `.wasm` | 64 MiB, checked before compiling; no function over 512 KiB of code ([why](#compiled-once-and-kept)) | Refused at install, or at load |
+| Compiling | 60 seconds, in a process of its own, on every core | That process is stopped; *compiling took longer than 60 s* |
 | Tables and instances | 8 tables, 100,000 elements, 16 instances | Refused |
 | WASI handles | 10,000 at once | A trap |
 | Output | 64 KiB of stdout and stderr kept | The rest is dropped; the call goes on |
@@ -129,6 +131,39 @@ never the program. `coxswain --plugin test` shows the fuel and memory each file 
 - Remove deletes the plugin's own folder and nothing else; a link in its place is left alone.
 - Nothing is downloaded: installing is by hand, from a folder or a `.zip` you give.
 
+## Compiled once, and kept
+
+Cranelift turns a plugin into machine code once, when it is installed, and Coxswain keeps that
+code in its cache folder (`plugins/`, a row of [Disk use](../reference/disk-use.md#the-rows)), so
+a preview starts at once.
+
+- **In a process of its own.** The app starts itself again to compile, hands it the `.wasm` and
+  stops that process, by its own PID, after 60 seconds. A plugin built to make Cranelift work for
+  minutes holds up nothing: its install fails with *compiling took longer than 60 s*.
+- **The caps, measured** ([#1216](https://github.com/mwo-dk/coxswain/issues/1216)). The smallest
+  components of other languages' toolchains embed their interpreter:
+
+  | Toolchain | `.wasm` | Largest function | Compiled, one core / every core | Kept |
+  |---|---|---|---|---|
+  | componentize-py 0.25 | 18 MB | 417 KiB | 24-27 s / 3 s | 40 MB |
+  | jco 1.18 (componentize-js) | 12 MB | 168 KiB | 24-31 s / 4-5 s | 43 MB |
+  | Rust (`wasm32-unknown-unknown`), the sample | under 1 MB | under 128 KiB | well under 1 s | |
+
+  So the cap is 64 MiB for the `.wasm` and 512 KiB for one function, compiled on every core.
+  Cranelift's time grows about with the square of a function's size, which is why there is a
+  function cap at all. A program that cannot start that process (a library using Coxswain's
+  core) compiles in its own, under the old caps of 8 MiB and 128 KiB.
+- **Trusted only when wholly ours.** wasmtime runs whatever machine code it is given back, so a
+  kept file is used only when it is a plain file (a link is never followed) in Coxswain's own
+  folder, named after its key, and its header (Coxswain's mark, the key in full, the length and
+  the SHA-256 of the code) matches before wasmtime sees a byte. The key is made of the plugin's
+  SHA-256, Coxswain's version and the engine's settings, so a file never serves another plugin,
+  another version or another engine. Anything else in its place is deleted and the plugin
+  compiled again. Files are written under a temporary name and renamed, so none is seen half
+  written.
+- **Bounded.** One kept plugin is at most 256 MiB, the folder 1 GB: past it the oldest go.
+  Removing a plugin deletes its compiled code too; **Clear** in Disk use deletes all of it.
+
 ## What is not covered yet
 
 - **Separate programs** are not installed yet. They will run in the system's sandbox where it has
@@ -160,6 +195,13 @@ them its plugins would not load.
 #### What happens when a plugin hangs or loops?
 
 Its fuel runs out, or its 10 seconds pass, and the call ends with an error. Coxswain goes on.
+
+#### Why does installing a plugin take a few seconds?
+
+That is Cranelift compiling it, once, in a process of its own, so that every preview after it
+starts at once. A Rust plugin takes well under a second; one from componentize-py or
+componentize-js, which carries a whole interpreter, a few seconds on a machine with several
+cores. See [Compiled once, and kept](#compiled-once-and-kept).
 
 #### Does the engine install signal handlers in Coxswain?
 

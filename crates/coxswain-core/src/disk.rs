@@ -86,6 +86,8 @@ const OWN: &[(&str, &[&str], bool)] = &[
     ("chess", &["chess", "cbv"], true),
     // Files chosen inside archives in pick mode, for the program that asked (`pick::on_disk`).
     ("picked", &["picked"], false),
+    // Plugins compiled for this version (`plugins::cache`), compiled again when next used.
+    ("plugins", &["plugins"], true),
 ];
 
 /// What `--disk clear` takes besides the rows' ids.
@@ -121,7 +123,7 @@ pub fn items(cfg: &Config, loaded: &crate::models::Loaded, images: bool) -> Vec<
                 names
                     .iter()
                     .map(|n| cache.join(n))
-                    .filter(|p| p.exists() || (p.ends_with(names[0]) && *id != "picked"))
+                    .filter(|p| p.exists() || (p.ends_with(names[0]) && !matches!(*id, "picked" | "plugins")))
                     .collect()
             };
             // Shown only when there are some.

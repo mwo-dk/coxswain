@@ -6292,6 +6292,9 @@ fn take_terminal() -> std::io::Result<Box<dyn std::io::Write>> {
 
 /// The program, under both its names (`coxswain` and `cox`).
 pub fn main() {
+    // A run started only to compile a plugin (#1201) does that and nothing else.
+    #[cfg(feature = "plugins")]
+    coxswain_core::plugins::start();
     coxswain_core::sizes::deep_stacks();
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     // `--settings[=area|option] [LEFT] [RIGHT]`: start with Settings open, there.

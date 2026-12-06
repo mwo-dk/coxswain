@@ -3043,6 +3043,9 @@ fn refuse_in_pick_mode<R: tauri::Runtime>(picking: bool, handler: impl Fn(tauri:
 }
 
 fn main() {
+    // A run started only to compile a plugin (#1201) does that and nothing else.
+    #[cfg(feature = "plugins")]
+    coxswain_core::plugins::start();
     coxswain_core::sizes::deep_stacks();
     coxswain_core::tools::flatpak_tmp();
     // Started by an app, not by hand: hold the file name index for all of them. No window.

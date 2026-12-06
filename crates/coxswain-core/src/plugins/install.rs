@@ -149,7 +149,8 @@ impl Package {
         if let Some(why) = not_here(&self.manifest) {
             return Err(why);
         }
-        Plugin::load(&self.entry, &Limits::default()).map_err(|e| e.to_string())
+        // Compiled now, once, and kept (#1201): first use waits for nothing.
+        Plugin::load_cached(&self.entry, &Limits::default()).map_err(|e| e.to_string())
     }
 
     /// The manifest as the install shows it (`shown`).
@@ -569,7 +570,14 @@ fn list_in(root: &Path) -> Vec<Result<(Manifest, PathBuf), String>> {
 
 /// Removes the installed plugin `id`: its own folder, nothing else.
 pub fn remove(id: &str) -> Result<(), String> {
+    // Its compiled code goes with it (#1201).
+    let entry = installed(id)
+        .and_then(Result::ok)
+        .and_then(|(m, dir)| read_plain(&dir.join(&m.entry), Limits::default().wasm_bytes).ok());
     let done = remove_in(&folder().ok_or_else(|| t!("plugin.no_folder"))?, id);
+    if let (Ok(()), Some(wasm)) = (&done, entry) {
+        super::cache::forget(&wasm);
+    }
     super::registry::changed();
     done
 }

@@ -89,11 +89,11 @@ Before anything is written, Coxswain checks the package:
 | Check | Refused with |
 |---|---|
 | Both files are plain files (the folder's, or the `.zip` itself) | *is a link or not a plain file*: a link is never followed |
-| `plugin.toml` is at most 64 KiB, the entry at most 8 MiB | *is larger than …* |
+| `plugin.toml` is at most 64 KiB, the entry at most 64 MiB | *is larger than …* |
 | The manifest passes its parser | the field and the rule, as `plugin.toml, plugin.version: must be three numbers, as 1.2.3` |
 | The plugin is a WebAssembly component | separate programs cannot be installed yet |
 | It names this system in `systems` | *this plugin is made for linux, not for freebsd* |
-| The component loads, and imports nothing but the contract | *the plugin cannot be loaded: …*, naming the import |
+| The component compiles within 60 seconds (no function over 512 KiB), and imports nothing but the contract and the sealed WASI | *the plugin cannot be loaded: …*, naming the import or the limit |
 
 Then it shows the manifest, one line each: name, id, publisher, version, kind, systems,
 permissions and the file types it reads. The publisher is what the plugin says; nothing checks
@@ -130,7 +130,7 @@ says *No plugins are installed* and names the folder. A folder there that is not
 version folder in it, or a manifest whose id or version is not the folder's name) is said on its
 own line, and the command exits with 1.
 
-`coxswain --plugin remove ID` deletes `plugins/ID/` and nothing else. An id that is not a plugin
+`coxswain --plugin remove ID` deletes `plugins/ID/` and its compiled code in the cache folder, nothing else. An id that is not a plugin
 id (such as `..`) or not installed is refused, and a link in its place is left alone.
 
 ## Testing a plugin on files
@@ -204,7 +204,10 @@ this way are fine.
 #### Why does install load the plugin?
 
 So that a plugin importing anything outside the contract and the sealed WASI (`wasi:http`,
-another interface) is refused when you install it, not the first time a file is previewed.
+another interface) is refused when you install it, not the first time a file is previewed. Loading
+also compiles it, once: Coxswain starts itself again (`coxswain --plugin-compile`, a process of its
+own stopped after 60 seconds) and keeps the machine code in its cache folder, so previews start at
+once. See [Compiled once, and kept](security.md#compiled-once-and-kept).
 
 #### Can I install a separate program?
 

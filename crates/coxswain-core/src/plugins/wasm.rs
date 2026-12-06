@@ -9,6 +9,7 @@
 //! instance with its own memory cap and fuel; reads cost fuel by their size. Whatever comes back
 //! is checked against the contract's limits (`content`) before anyone sees it.
 
+use super::cache;
 use super::content::{
     self, Board, Content, Field, Game, Picture, PictureFormat, Preview, Table, TreeNode,
 };
@@ -39,9 +40,29 @@ const MAX_TABLES: usize = 8;
 const MAX_TABLE_ELEMENTS: usize = 100_000;
 /// One linear memory: a component's own module has one, its shims none.
 const MAX_MEMORIES: usize = 1;
-/// A function's code at most: Cranelift's time grows about with the square of a function's size,
-/// so one huge function could hold a load for minutes. Compilers split far below this.
-const MAX_FUNCTION_BYTES: u64 = 128 * 1024;
+/// What Cranelift is handed at most: the `.wasm` file, and one function's code (Cranelift's time
+/// grows about with the square of a function's size, so one huge function could hold a load for
+/// minutes). In this process the caps stay tight; in the apps' child process, which is stopped
+/// on a deadline (`cache::DEADLINE`), they make room for the interpreters other languages'
+/// toolchains embed (#1216).
+pub(super) struct Caps {
+    pub wasm_bytes: usize,
+    pub function_bytes: u64,
+    /// Cranelift on every core.
+    pub parallel: bool,
+}
+pub(super) const IN_PROCESS: Caps = Caps {
+    wasm_bytes: 8 * 1024 * 1024,
+    function_bytes: 128 * 1024,
+    parallel: false,
+};
+/// Measured (#1216): componentize-py 0.25's smallest component is 18 MB with a 417 KiB function,
+/// componentize-js's 12 MB with a 168 KiB one; each compiles in 3-5 s on every core.
+pub(super) const CHILD: Caps = Caps {
+    wasm_bytes: 64 * 1024 * 1024,
+    function_bytes: 512 * 1024,
+    parallel: true,
+};
 /// The deadline is counted in ticks of this.
 const TICK: Duration = Duration::from_millis(100);
 /// The plugin's stack, and the stack of the thread a call runs on: room for it and for
@@ -128,16 +149,22 @@ impl ResourceLimiter for State {
     }
 }
 
-fn engine() -> Result<Engine, Error> {
+/// The engine, the same in the app and in the compiling child but for `parallel`: the child
+/// compiles a plugin's functions on every core; the app on the caller's thread.
+pub(super) fn engine_with(parallel: bool) -> Result<Engine, Error> {
     let mut c = Config::new();
+    c.parallel_compilation(parallel);
     // Threads and shared memory are left out of the build (wasmtime's `threads` feature).
     c.consume_fuel(true)
         .wasm_component_model(true)
         .wasm_multi_memory(false)
         .epoch_interruption(true)
         .max_wasm_stack(WASM_STACK);
-    // Compiled on the caller's thread: wasmtime's `parallel-compilation` feature is left out.
     Engine::new(&c).map_err(|e| Error::Load(e.to_string()))
+}
+
+fn engine() -> Result<Engine, Error> {
+    engine_with(false)
 }
 
 /// Charge a call's fuel; out of it is the same trap as running out in WebAssembly.
@@ -192,17 +219,17 @@ fn link(engine: &Engine) -> wasmtime::Result<Linker<State>> {
 
 /// What Cranelift is not handed: a function too large to compile in reasonable time, or strings
 /// in an encoding other than UTF-8 (the contract's, and what the lifting budget counts).
-fn screen(wasm: &[u8]) -> Result<(), String> {
+fn screen(wasm: &[u8], caps: &Caps) -> Result<(), String> {
     use wasmparser::{CanonicalFunction, CanonicalOption, Parser, Payload};
     for payload in Parser::new(0).parse_all(wasm) {
         match payload.map_err(|e| e.to_string())? {
             Payload::CodeSectionEntry(body)
-                if body.range().end.saturating_sub(body.range().start) > MAX_FUNCTION_BYTES =>
+                if body.range().end.saturating_sub(body.range().start) > caps.function_bytes =>
             {
                 return Err(format!(
                     "a function of {} KiB, at most {} KiB",
                     body.range().end.saturating_sub(body.range().start) / 1024,
-                    MAX_FUNCTION_BYTES / 1024
+                    caps.function_bytes / 1024
                 ));
             }
             Payload::ComponentCanonicalSection(section) => {
@@ -227,6 +254,38 @@ fn screen(wasm: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+fn load_error(e: String) -> Error {
+    Error::Load(content::plain_error(&e))
+}
+
+/// Screens and compiles `wasm` under `caps`: the engine and Cranelift's code, serialized.
+pub(super) fn compile(wasm: &[u8], caps: &Caps) -> Result<(Engine, Vec<u8>), Error> {
+    if wasm.len() > caps.wasm_bytes {
+        return Err(Error::TooLarge);
+    }
+    screen(wasm, caps).map_err(load_error)?;
+    let engine = engine_with(caps.parallel)?;
+    let component = Component::new(&engine, wasm).map_err(|e| load_error(format!("{e:#}")))?;
+    // Linked once here too, so a component importing what the contract does not give is
+    // refused before it is kept.
+    link(&engine)
+        .and_then(|l| l.instantiate_pre(&component))
+        .and_then(PluginPre::new)
+        .map_err(|e| load_error(format!("{e:#}")))?;
+    let body = component
+        .serialize()
+        .map_err(|e| load_error(format!("{e:#}")))?;
+    Ok((engine, body))
+}
+
+/// The only place compiled code is taken back: bytes `cache::read` vouched for (our header, our
+/// key, our hash), or bytes this process just compiled.
+fn unsafe_deserialize(engine: &Engine, body: &[u8]) -> Result<Component, Error> {
+    // SAFETY: `body` is wasmtime's own output for this engine, written by us under a key that
+    // names this engine and Coxswain version, and checked against its SHA-256 before this call.
+    unsafe { Component::deserialize(engine, body) }.map_err(|e| load_error(format!("{e:#}")))
+}
+
 /// Moves the engine's epoch on every tick until the plugin is dropped: what deadlines count.
 fn tick(engine: &Engine) {
     let weak = engine.weak();
@@ -244,22 +303,71 @@ fn tick(engine: &Engine) {
 }
 
 impl Plugin {
-    /// Compile a component and link it against the contract. A file that is no component, is
-    /// too large, holds a function too large to compile, or imports anything but the contract
-    /// and WASI 0.2 is refused here.
+    /// Compile a component and link it against the contract, in this process under its tight
+    /// caps. A file that is no component, is too large, holds a function too large to compile,
+    /// or imports anything but the contract and WASI 0.2 is refused here.
     pub fn load(wasm: &[u8], limits: &Limits) -> Result<Plugin, Error> {
-        if wasm.len() > limits.wasm_bytes {
+        if wasm.len() > limits.wasm_bytes.min(IN_PROCESS.wasm_bytes) {
             return Err(Error::TooLarge);
         }
-        let load = |e: String| Error::Load(content::plain_error(&e));
-        screen(wasm).map_err(load)?;
         let engine = engine()?;
-        let component = Component::new(&engine, wasm).map_err(|e| load(format!("{e:#}")))?;
-        let linker = link(&engine).map_err(|e| load(format!("{e:#}")))?;
+        screen(wasm, &IN_PROCESS).map_err(load_error)?;
+        let component = Component::new(&engine, wasm).map_err(|e| load_error(format!("{e:#}")))?;
+        Plugin::linked(engine, &component)
+    }
+
+    /// `load`, from the compiled cache (#1201): compiled once per plugin, Coxswain version and
+    /// engine, in a child process stopped on a deadline where the app can start one, and kept
+    /// in the cache folder; a cache file that is not wholly ours is compiled again.
+    pub fn load_cached(wasm: &[u8], limits: &Limits) -> Result<Plugin, Error> {
+        let Some(dir) = cache::folder() else {
+            return Plugin::load(wasm, limits);
+        };
+        if wasm.len() > limits.wasm_bytes.min(CHILD.wasm_bytes) {
+            return Err(Error::TooLarge);
+        }
+        let engine = engine()?;
+        let key = cache::Key::new(&engine, wasm);
+        if let Some(p) = Plugin::from_cache(&engine, &dir, &key) {
+            return p;
+        }
+        match cache::compile_in_child(wasm, cache::DEADLINE) {
+            Some(Ok(())) => Plugin::from_cache(&engine, &dir, &key)
+                .unwrap_or_else(|| Err(Error::Load("the compiled plugin was not kept".into()))),
+            Some(Err(e)) => Err(e),
+            // No child here: compiled in this process, under its tight caps, and kept.
+            None => {
+                let (_, body) = compile(wasm, &IN_PROCESS)?;
+                // Not kept is no failure: it is compiled again next time.
+                let _ = cache::write(&dir, &key, &body);
+                let component = unsafe_deserialize(&engine, &body)?;
+                Plugin::linked(engine, &component)
+            }
+        }
+    }
+
+    fn from_cache(
+        engine: &Engine,
+        dir: &std::path::Path,
+        key: &cache::Key,
+    ) -> Option<Result<Plugin, Error>> {
+        let body = cache::read(dir, key)?;
+        match unsafe_deserialize(engine, &body) {
+            Ok(c) => Some(Plugin::linked(engine.clone(), &c)),
+            // Ours by its header, yet wasmtime refuses it: compiled again.
+            Err(_) => {
+                cache::drop_file(dir, key);
+                None
+            }
+        }
+    }
+
+    fn linked(engine: Engine, component: &Component) -> Result<Plugin, Error> {
+        let linker = link(&engine).map_err(|e| load_error(format!("{e:#}")))?;
         let pre = linker
-            .instantiate_pre(&component)
+            .instantiate_pre(component)
             .and_then(PluginPre::new)
-            .map_err(|e| load(format!("{e:#}")))?;
+            .map_err(|e| load_error(format!("{e:#}")))?;
         tick(&engine);
         Ok(Plugin { engine, pre })
     }
