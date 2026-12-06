@@ -3649,8 +3649,9 @@ fn by_files(ranked: Vec<(i64, f32, u32, Vec<u8>)>) -> Vec<(i64, f32, u32, Vec<u8
 /// digest was kept, and kept when that model came back. No row says which model made it, so
 /// such a store (an Ollama model with its digest) gets all its vectors made again, once; the
 /// text is not read again, except files kept whole and long ones (`whole_passages`). The old
-/// vectors stay until a file's new ones replace them (`put_passages`): with the server stopped
-/// or search by meaning off, search by meaning and Ask still find what they found. A digest
+/// vectors stay until a file's new ones replace them (`put_passages`): while the renewal runs,
+/// search by meaning and Ask still find what they found, and at once when a stopped server
+/// answers again. A digest
 /// left beside a model without one is dropped, its vectors are that model's. Marked done
 /// (`one_model`) for good; a version that drops this repair must still write the mark on
 /// open, and passages a newer Coxswain cut are left alone, so its vectors are never thrown away.
@@ -4175,6 +4176,8 @@ fn embed_streamed(
             row => row?,
         };
         // Vectors `one_model` kept for meanwhile count for nothing: they go once it ends.
+        // shortcut: while the repair lasts a long file out of time is read again daily (each
+        // part a first part); upgrade with a mark of the kept vectors if repairs run for days.
         let had: i64 = if store.renew_model.load(Ordering::Relaxed) { 0 } else { db.query_row("SELECT count(*) FROM chunks WHERE file = ?1", [id], |r| r.get(0))? };
         ((size, modified), had as usize, partial)
     };
