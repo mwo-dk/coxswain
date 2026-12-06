@@ -1,1 +1,0 @@
-| **Find's Ask line reads as an instruction.** Under the kinds, Ask now says to ask a question, answered from your files, instead of repeating the kind's name, in every language; the pictures of the desktop Find show the line. | [Find](search/find-file.md#kinds-all-names-in-files-about-ask) |

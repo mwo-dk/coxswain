@@ -1,5 +1,6 @@
 # cargo deny: advisories, licences and duplicate crates. CI runs it on every PR and weekly.
 [advisories]
+yanked = "deny"
 ignore = [
   "RUSTSEC-2024-0436", # paste: unmaintained; proc macro inside gemm, pulled by candle
   "RUSTSEC-2026-0192", # ttf-parser: unmaintained; font parsing inside lopdf, pulled by pdf-extract

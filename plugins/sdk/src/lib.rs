@@ -35,7 +35,7 @@
 //! [dependencies]
 //! # Released with Coxswain, in step with its version. Before the contract is 1.0 it can change
 //! # between Coxswain's minors: `~` keeps the plugin on the minor it was tested with.
-//! coxswain-plugin = "~X.Y.Z"
+//! coxswain-plugin = "~2.39"
 //! ```
 //!
 //! `src/lib.rs`:

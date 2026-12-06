@@ -7,6 +7,7 @@ license = "MIT"
 description = "Write Coxswain plugins in Rust: the contract's bindings, a file handle with Read and Seek, and builders that keep within the host's limits"
 repository = "https://github.com/mwo-dk/coxswain"
 documentation = "https://docs.rs/coxswain-plugin"
+readme = "README.md"
 keywords = ["coxswain", "plugin", "wasm", "component", "file-manager"]
 categories = ["wasm", "api-bindings"]
 
