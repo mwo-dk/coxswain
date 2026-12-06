@@ -5050,5 +5050,7 @@
  "plugins.more": "… {n} mere vises ikke her",
  "plugins.busy_tui": "Et plugin læser stadig en fil: vent på det.",
  "plugins.stopped_tui": "Pluginet stoppede, før det gav noget.",
- "plugins.ready_tui": "{name} har læst {file}: F3 på den viser den."
+ "plugins.ready_tui": "{name} har læst {file}: {view} på den viser den.",
+ "plugins.picture_too_large": "billedet er for stort til forhåndsvisning ({size})",
+ "plugins.more_columns": "{n} kolonner mere"
 }

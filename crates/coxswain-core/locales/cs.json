@@ -5151,5 +5151,7 @@
  "plugins.more": "… dalších {n} zde není zobrazeno",
  "plugins.busy_tui": "Modul ještě čte soubor: počkejte na něj.",
  "plugins.stopped_tui": "Modul skončil dřív, než něco vrátil.",
- "plugins.ready_tui": "{name} přečetl {file}: F3 na něm ho ukáže."
+ "plugins.ready_tui": "{name} přečetl {file}: {view} na něm ho ukáže.",
+ "plugins.picture_too_large": "obrázek je na náhled příliš velký ({size})",
+ "plugins.more_columns": "dalších sloupců: {n}"
 }

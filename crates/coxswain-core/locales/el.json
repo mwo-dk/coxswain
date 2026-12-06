@@ -5050,5 +5050,7 @@
  "plugins.more": "… {n} ακόμη δεν εμφανίζονται εδώ",
  "plugins.busy_tui": "Ένα πρόσθετο διαβάζει ακόμη ένα αρχείο: περιμένετέ το.",
  "plugins.stopped_tui": "Το πρόσθετο σταμάτησε πριν δώσει οτιδήποτε.",
- "plugins.ready_tui": "Το {name} διάβασε το {file}: το F3 πάνω του το δείχνει."
+ "plugins.ready_tui": "Το {name} διάβασε το {file}: το {view} πάνω του το δείχνει.",
+ "plugins.picture_too_large": "η εικόνα είναι πολύ μεγάλη για προεπισκόπηση ({size})",
+ "plugins.more_columns": "{n} ακόμη στήλες"
 }

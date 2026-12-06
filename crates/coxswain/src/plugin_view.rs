@@ -53,7 +53,7 @@ impl App {
                 self.status = None;
                 self.view_copy(&copy, &m.file, t!("plugins.shown_by_tui", "name" => m.plugin));
             }
-            Ok(_) => self.status = Some(t!("plugins.ready_tui", "name" => m.plugin, "file" => m.file.file_name().unwrap_or_default().to_string_lossy())),
+            Ok(_) => self.status = Some(t!("plugins.ready_tui", "name" => m.plugin, "file" => m.file.file_name().unwrap_or_default().to_string_lossy(), "view" => self.key_label(coxswain_core::config::Action::View))),
             Err(e) => self.status = Some(format!("{}: {}", m.plugin, content::plain_error(&e))),
         }
     }

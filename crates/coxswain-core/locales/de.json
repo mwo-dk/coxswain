@@ -5050,5 +5050,7 @@
  "plugins.more": "… {n} weitere hier nicht gezeigt",
  "plugins.busy_tui": "Ein Plugin liest noch eine Datei: warten Sie darauf.",
  "plugins.stopped_tui": "Das Plugin hielt an, bevor es etwas lieferte.",
- "plugins.ready_tui": "{name} hat {file} gelesen: F3 darauf zeigt sie."
+ "plugins.ready_tui": "{name} hat {file} gelesen: {view} darauf zeigt sie.",
+ "plugins.picture_too_large": "das Bild ist für die Vorschau zu groß ({size})",
+ "plugins.more_columns": "{n} weitere Spalten"
 }

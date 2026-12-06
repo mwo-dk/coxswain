@@ -405,15 +405,25 @@ pub fn lines(p: &Preview) -> String {
             }
         }
         Content::Picture(pic) => {
-            let format = if pic.format == PictureFormat::Png { "PNG" } else { "SVG" };
+            // A PNG: `check` refuses an SVG for now.
+            let format = "PNG";
             out.push_str(&format!("{}\n\n{}\n", crate::t!("plugins.picture_tui", "format" => format, "size" => crate::settings::human(pic.data.len() as u64)), line(&pic.alt)));
         }
         Content::Game(g) => {
-            for f in &g.fields {
+            for (i, f) in g.fields.iter().enumerate() {
+                if full(&out) {
+                    more(&mut out, g.fields.len() - i);
+                    break;
+                }
                 out.push_str(&format!("{}: {}\n", line(&f.name), line(&f.value)));
             }
+            // Ten moves a line.
             let shown_moves: Vec<String> = g.moves.iter().take(MAX_MOVES_SHOWN).enumerate().map(|(i, m)| format!("{}. {}", i + 1, line(m))).collect();
-            out.push_str(&format!("\n{}\n", shown_moves.join("  ")));
+            out.push('\n');
+            for ten in shown_moves.chunks(10) {
+                out.push_str(&ten.join("  "));
+                out.push('\n');
+            }
             if g.moves.len() > MAX_MOVES_SHOWN {
                 more(&mut out, g.moves.len() - MAX_MOVES_SHOWN);
             }

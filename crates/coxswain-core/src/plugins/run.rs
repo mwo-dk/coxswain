@@ -32,7 +32,9 @@ fn loaded(c: &Claim) -> Result<Arc<Plugin>, Error> {
     if let Some((_, p)) = all.iter().find(|(k, _)| *k == key) {
         return p.clone();
     }
-    // Compiled with the lock held: two previews of one plugin at once compile it once.
+    // Compiled with the lock held: two previews of one plugin at once compile it once. A failure
+    // (one that does not compile, or an entry that could not be read) is kept too, until the
+    // plugin is installed again or the app starts again.
     let p = install::entry(m, &c.dir).map_err(Error::Io).and_then(|wasm| Plugin::load(&wasm, &Limits::default())).map(Arc::new);
     all.retain(|(k, _)| k.0 != key.0);
     all.push((key, p.clone()));

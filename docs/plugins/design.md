@@ -74,7 +74,7 @@ plugins return typed content only and draw nothing.)
 | Desktop app | A web bundle: HTML, JavaScript, CSS | Runs it in a sealed, cross-origin frame with a strict content security policy: no network, no Tauri API, no access to Coxswain's page or to files. The frame's only channel is messages to and from its own plugin, through Coxswain |
 | Terminal app | Characters and colours drawn into a grid Coxswain hands it | Gives it the keys while it has focus |
 | Both, always | Plain text and a title | Uses them for Find and Ask, so search works without the UI |
-| Both, as a fallback | An interactive picture: PNG, or SVG with scripts and links stripped, plus named regions with their tooltips | Handles the mouse and keys, sends the plugin events (clicked region X, back, zoom) and shows the next picture it returns. Hover and tooltips need no round trip |
+| Both, as a fallback | An interactive picture: a PNG (SVG later, drawn in a process of its own: [#1289](https://github.com/mwo-dk/coxswain/issues/1289)), plus named regions with their tooltips | Handles the mouse and keys, sends the plugin events (clicked region X, back, zoom) and shows the next picture it returns. Hover and tooltips need no round trip |
 
 The **interactive picture** is for plugins that ship no web bundle, and for drawings no other kind
 fits, such as a company format drawn as a sunburst. In the terminal app it is shown where the

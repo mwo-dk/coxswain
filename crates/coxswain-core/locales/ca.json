@@ -5148,5 +5148,7 @@
  "plugins.more": "… {n} més que no es mostren aquí",
  "plugins.busy_tui": "Un connector encara llegeix un fitxer: espereu-lo.",
  "plugins.stopped_tui": "El connector s'ha aturat abans de donar res.",
- "plugins.ready_tui": "{name} ha llegit {file}: F3 a sobre el mostra."
+ "plugins.ready_tui": "{name} ha llegit {file}: {view} a sobre el mostra.",
+ "plugins.picture_too_large": "la imatge és massa gran per previsualitzar-la ({size})",
+ "plugins.more_columns": "{n} columnes més"
 }

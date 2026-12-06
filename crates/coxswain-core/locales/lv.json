@@ -5148,5 +5148,7 @@
  "plugins.more": "… vēl {n} šeit nav parādīti",
  "plugins.busy_tui": "Spraudnis vēl lasa failu: pagaidiet.",
  "plugins.stopped_tui": "Spraudnis apstājās, pirms kaut ko atdeva.",
- "plugins.ready_tui": "{name} nolasīja {file}: F3 uz tā to parāda."
+ "plugins.ready_tui": "{name} nolasīja {file}: {view} uz tā to parāda.",
+ "plugins.picture_too_large": "attēls ir par lielu priekšskatījumam ({size})",
+ "plugins.more_columns": "vēl {n} kolonnas"
 }

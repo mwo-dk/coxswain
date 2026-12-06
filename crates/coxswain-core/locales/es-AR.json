@@ -5148,5 +5148,7 @@
  "plugins.more": "… {n} más no se muestran aquí",
  "plugins.busy_tui": "Un complemento todavía lee un archivo: esperalo.",
  "plugins.stopped_tui": "El complemento se detuvo antes de dar algo.",
- "plugins.ready_tui": "{name} leyó {file}: F3 sobre él lo muestra."
+ "plugins.ready_tui": "{name} leyó {file}: {view} sobre él lo muestra.",
+ "plugins.picture_too_large": "la imagen es demasiado grande para la vista previa ({size})",
+ "plugins.more_columns": "{n} columnas más"
 }

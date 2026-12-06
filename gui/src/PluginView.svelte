@@ -1,7 +1,7 @@
 <script>
   // A file shown through the plugin that claims it (#1199): its typed result drawn with the
-  // app's own views. Everything a plugin returns is shown as text (control and disguising
-  // characters replaced in the core); a picture only as an <img> (an SVG cleaned first).
+  // app's own views. Everything a plugin returns is shown as text (control characters and
+  // direction overrides replaced in the core); a picture, a PNG, only as an <img>.
   import { invoke } from "./lib.js";
   import { t } from "./i18n.svelte.js";
 
@@ -9,22 +9,24 @@
   let shown = $state(null);
   let error = $state("");
   let at = $state(0);
-  /** Files asked for, counted: the core runs a plugin only for the one asked for last. */
-  let asked = 0;
   $effect(() => {
     const p = path;
     shown = null;
     error = "";
     at = 0;
-    // The cursor running over files starts nothing: only where it stops (150 ms).
-    const wanted = ++asked;
+    // The cursor running over files starts nothing: only where it stops (150 ms). The core runs
+    // a plugin only for the file asked for last ("stale" for the others).
+    let gone = false;
     const wait = setTimeout(() => {
-      invoke("plugin_preview", { path: p, wanted }).then(
-        (v) => wanted === asked && (shown = v),
-        (e) => wanted === asked && String(e) !== "stale" && (error = String(e)),
+      invoke("plugin_preview", { path: p }).then(
+        (v) => !gone && (shown = v),
+        (e) => !gone && String(e) !== "stale" && (error = String(e)),
       );
     }, 150);
-    return () => clearTimeout(wait);
+    return () => {
+      gone = true;
+      clearTimeout(wait);
+    };
   });
   const game = $derived(shown?.content?.kind === "game" ? shown.content : null);
   /** A position's squares, sent as base64 bytes. */
@@ -55,7 +57,7 @@
       {#if c.more}<p class="hint">{t("plugins.more", { n: c.more })}</p>{/if}
     {:else if c.kind === "table"}
       <table>
-        <thead><tr>{#each c.columns as h, i (i)}<th>{h}</th>{/each}</tr></thead>
+        <thead><tr>{#each c.columns as h, i (i)}<th>{h}</th>{/each}{#if c.more_columns}<th class="hint">{t("plugins.more_columns", { n: c.more_columns })}</th>{/if}</tr></thead>
         <tbody>{#each c.rows as r, i (i)}<tr>{#each r as cell, j (j)}<td>{cell}</td>{/each}</tr>{/each}</tbody>
       </table>
       {#if c.total > c.rows.length}<p class="hint">{t("plugins.rows_of", { shown: c.rows.length, total: c.total })}</p>{/if}
@@ -63,7 +65,7 @@
       <ul class="tree">{#each c.nodes as n, i (i)}<li style:padding-left="{Math.min(n.depth, 64) * 1.2}em">{n.label}{#if n.detail}<span class="hint"> {n.detail}</span>{/if}</li>{/each}</ul>
       {#if c.more}<p class="hint">{t("plugins.more", { n: c.more })}</p>{/if}
     {:else if c.kind === "picture"}
-      <img src={c.url} alt={c.alt} />
+      {#if c.too_large}<p class="hint">{t("plugins.picture_too_large", { size: c.too_large })}</p><p>{c.alt}</p>{:else}<img src={c.url} alt={c.alt} decoding="async" />{/if}
     {:else if c.kind === "game"}
       {#if c.fields.length}<dl>{#each c.fields as [k, v], i (i)}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>{/if}
       {@const b = c.positions[at]}

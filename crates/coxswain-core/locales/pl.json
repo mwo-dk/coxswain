@@ -5246,5 +5246,7 @@
  "plugins.more": "… jeszcze {n} nie pokazano tutaj",
  "plugins.busy_tui": "Wtyczka wciąż czyta plik: poczekaj.",
  "plugins.stopped_tui": "Wtyczka zatrzymała się, zanim cokolwiek zwróciła.",
- "plugins.ready_tui": "{name} przeczytał {file}: F3 na nim go pokazuje."
+ "plugins.ready_tui": "{name} przeczytał {file}: {view} na nim go pokazuje.",
+ "plugins.picture_too_large": "obraz jest za duży na podgląd ({size})",
+ "plugins.more_columns": "jeszcze {n} kolumn"
 }

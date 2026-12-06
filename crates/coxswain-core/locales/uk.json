@@ -5246,5 +5246,7 @@
  "plugins.more": "… ще {n} тут не показано",
  "plugins.busy_tui": "Плагін ще читає файл: зачекайте.",
  "plugins.stopped_tui": "Плагін зупинився, нічого не повернувши.",
- "plugins.ready_tui": "{name} прочитав {file}: F3 на ньому показує його."
+ "plugins.ready_tui": "{name} прочитав {file}: {view} на ньому показує його.",
+ "plugins.picture_too_large": "зображення завелике для попереднього перегляду ({size})",
+ "plugins.more_columns": "ще {n} стовпців"
 }

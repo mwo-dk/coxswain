@@ -5148,5 +5148,7 @@
  "plugins.more": "… עוד {n} לא מוצגים כאן",
  "plugins.busy_tui": "תוסף עדיין קורא קובץ: המתן לו.",
  "plugins.stopped_tui": "התוסף נעצר לפני שהחזיר משהו.",
- "plugins.ready_tui": "{name} קרא את {file}: F3 עליו מציג אותו."
+ "plugins.ready_tui": "{name} קרא את {file}: {view} עליו מציג אותו.",
+ "plugins.picture_too_large": "התמונה גדולה מדי לתצוגה מקדימה ({size})",
+ "plugins.more_columns": "עוד {n} עמודות"
 }

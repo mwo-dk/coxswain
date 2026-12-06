@@ -5043,5 +5043,7 @@
  "plugins.more": "… ևս {n}-ը այստեղ ցույց չի տրվում",
  "plugins.busy_tui": "Հավելումը դեռ կարդում է ֆայլը․ սպասեք։",
  "plugins.stopped_tui": "Հավելումը կանգ առավ՝ նախքան որևէ բան տալը։",
- "plugins.ready_tui": "{name}-ը կարդաց {file}-ը․ F3-ը դրա վրա ցույց է տալիս այն։"
+ "plugins.ready_tui": "{name}-ը կարդաց {file}-ը․ {view}-ը դրա վրա ցույց է տալիս այն։",
+ "plugins.picture_too_large": "նկարը չափազանց մեծ է նախադիտման համար ({size})",
+ "plugins.more_columns": "ևս {n} սյունակ"
 }

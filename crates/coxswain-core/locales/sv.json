@@ -5050,5 +5050,7 @@
  "plugins.more": "… {n} till visas inte här",
  "plugins.busy_tui": "Ett insticksprogram läser fortfarande en fil: vänta på det.",
  "plugins.stopped_tui": "Insticksprogrammet stannade innan det gav något.",
- "plugins.ready_tui": "{name} har läst {file}: F3 på den visar den."
+ "plugins.ready_tui": "{name} har läst {file}: {view} på den visar den.",
+ "plugins.picture_too_large": "bilden är för stor för förhandsvisning ({size})",
+ "plugins.more_columns": "{n} kolumner till"
 }

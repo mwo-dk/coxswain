@@ -5148,5 +5148,7 @@
  "plugins.more": "… dar {n} čia nerodoma",
  "plugins.busy_tui": "Papildinys dar skaito failą: palaukite.",
  "plugins.stopped_tui": "Papildinys sustojo nieko negrąžinęs.",
- "plugins.ready_tui": "{name} perskaitė {file}: F3 ant jo jį parodo."
+ "plugins.ready_tui": "{name} perskaitė {file}: {view} ant jo jį parodo.",
+ "plugins.picture_too_large": "paveikslas per didelis peržiūrai ({size})",
+ "plugins.more_columns": "dar {n} stulpelių"
 }

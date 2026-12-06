@@ -5050,5 +5050,7 @@
  "plugins.more": "… nog {n} hier niet getoond",
  "plugins.busy_tui": "Een plug-in leest nog een bestand: wacht erop.",
  "plugins.stopped_tui": "De plug-in stopte voordat hij iets gaf.",
- "plugins.ready_tui": "{name} heeft {file} gelezen: F3 erop toont het."
+ "plugins.ready_tui": "{name} heeft {file} gelezen: {view} erop toont het.",
+ "plugins.picture_too_large": "de afbeelding is te groot voor het voorbeeld ({size})",
+ "plugins.more_columns": "nog {n} kolommen"
 }

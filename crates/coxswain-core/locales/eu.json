@@ -5050,5 +5050,7 @@
  "plugins.more": "… beste {n} ez dira hemen erakusten",
  "plugins.busy_tui": "Plugin bat oraindik fitxategi bat irakurtzen ari da: itxaron.",
  "plugins.stopped_tui": "Pluginak ezer eman aurretik gelditu da.",
- "plugins.ready_tui": "{name}(e)k {file} irakurri du: F3 gainean erakusten du."
+ "plugins.ready_tui": "{name}(e)k {file} irakurri du: {view} gainean erakusten du.",
+ "plugins.picture_too_large": "irudia handiegia da aurrebistarako ({size})",
+ "plugins.more_columns": "beste {n} zutabe"
 }

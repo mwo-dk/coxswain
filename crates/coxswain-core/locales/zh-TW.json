@@ -4963,5 +4963,7 @@
  "plugins.more": "… 另有 {n} 項未在此顯示",
  "plugins.busy_tui": "外掛仍在讀取檔案：請稍候。",
  "plugins.stopped_tui": "外掛在傳回任何內容前就停止了。",
- "plugins.ready_tui": "{name} 已讀取 {file}：在其上按 F3 即可顯示。"
+ "plugins.ready_tui": "{name} 已讀取 {file}：在其上按 {view} 即可顯示。",
+ "plugins.picture_too_large": "圖片太大，無法預覽（{size}）",
+ "plugins.more_columns": "另有 {n} 欄"
 }

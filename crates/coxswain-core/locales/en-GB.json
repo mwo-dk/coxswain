@@ -5061,5 +5061,7 @@
  "plugins.more": "… {n} more not shown here",
  "plugins.busy_tui": "A plugin is still reading a file: wait for it.",
  "plugins.stopped_tui": "The plugin stopped before it gave anything.",
- "plugins.ready_tui": "{name} has read {file}: F3 on it shows it."
+ "plugins.ready_tui": "{name} has read {file}: {view} on it shows it.",
+ "plugins.picture_too_large": "the picture is too large to preview ({size})",
+ "plugins.more_columns": "{n} more columns"
 }

@@ -5148,5 +5148,7 @@
  "plugins.more": "… {n} de plus non affichés ici",
  "plugins.busy_tui": "Une extension lit encore un fichier : attendez-la.",
  "plugins.stopped_tui": "L'extension s'est arrêtée avant de rendre quoi que ce soit.",
- "plugins.ready_tui": "{name} a lu {file} : F3 dessus l'affiche."
+ "plugins.ready_tui": "{name} a lu {file} : {view} dessus l'affiche.",
+ "plugins.picture_too_large": "l'image est trop grande pour l'aperçu ({size})",
+ "plugins.more_columns": "{n} colonnes de plus"
 }

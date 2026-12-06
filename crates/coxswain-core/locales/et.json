@@ -5050,5 +5050,7 @@
  "plugins.more": "… {n} veel pole siin näidatud",
  "plugins.busy_tui": "Pistikprogramm loeb veel faili: oota seda.",
  "plugins.stopped_tui": "Pistikprogramm peatus enne, kui midagi andis.",
- "plugins.ready_tui": "{name} luges faili {file}: F3 selle peal näitab seda."
+ "plugins.ready_tui": "{name} luges faili {file}: {view} selle peal näitab seda.",
+ "plugins.picture_too_large": "pilt on eelvaate jaoks liiga suur ({size})",
+ "plugins.more_columns": "veel {n} veergu"
 }
