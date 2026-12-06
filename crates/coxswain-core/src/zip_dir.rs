@@ -66,14 +66,17 @@ impl Central {
     pub fn unix_type(&self) -> Option<u32> {
         (self.external >> 16 != 0).then_some((self.external >> 16) & 0o170000)
     }
-    /// Where its local record (header, name, extra field, packed bytes and, with bit 3, the
-    /// descriptor after them) ends in `file`, when its local header says what the central
-    /// directory says: the same name bytes, method, locked and sizes-after flags (bits 0 and 3),
-    /// without bit 3 the same CRC and sizes, and no extra field that gives a name or sizes of its
-    /// own (Info-ZIP's Unicode path, zip64). `None` when the two differ: such a zip is read one
-    /// way by one tool and another way by the next.
+    /// Where its packed bytes start and its local record (header, name, extra field, packed
+    /// bytes and, with bit 3, the descriptor after them) ends in `file`, when its local header
+    /// and descriptor say what the central directory says: the same name bytes, method, locked
+    /// and sizes-after flags (bits 0 and 3); the same CRC and sizes in the local header (with bit
+    /// 3 each may be 0 instead) and, with bit 3, in its descriptor (12 bytes, or 16 with its
+    /// signature); bit 3 never on a stored entry, whose end only its size tells; and no extra
+    /// field that gives a name or sizes of its own (Info-ZIP's Unicode path, zip64). `None` when
+    /// they differ: such a zip is read one way by one tool and another way by the next. For a
+    /// package only (`plugins::install`); browsing reads what tools write, as it is.
     #[cfg(feature = "plugins")]
-    pub fn local_record<R: Read + Seek>(&self, file: &mut R) -> io::Result<Option<u64>> {
+    pub fn local_record<R: Read + Seek>(&self, file: &mut R) -> io::Result<Option<(u64, u64)>> {
         let mut local = [0u8; 30];
         file.seek(SeekFrom::Start(self.at))?;
         file.read_exact(&mut local)?;
@@ -87,26 +90,42 @@ impl Central {
             extra = extra.get(4 + u16_at(extra, 2) as usize..).unwrap_or_default();
         }
         let flags = u16_at(&local, 6);
+        let later = flags & 0b1000 != 0;
+        // Each of CRC, packed and size: the directory's, or with bit 3 also 0.
+        let same = |v: u64, c: u64| v == c || (later && v == 0);
         let agrees = local[..4] == *b"PK\x03\x04"
             && name == self.name.as_bytes()
             && u16_at(&local, 8) == self.method
             && flags & 0b1001 == self.flags & 0b1001
-            && (flags & 0b1000 != 0
-                || (u32_at(&local, 14) == self.crc
-                    && u64::from(u32_at(&local, 18)) == self.packed
-                    && u64::from(u32_at(&local, 22)) == self.size));
+            && !(later && self.method == 0)
+            && same(u32_at(&local, 14).into(), self.crc.into())
+            && same(u32_at(&local, 18).into(), self.packed)
+            && same(u32_at(&local, 22).into(), self.size);
         if !agrees {
             return Ok(None);
         }
-        let mut end = self.at.saturating_add(30 + rest.len() as u64).saturating_add(self.packed);
-        if flags & 0b1000 != 0 {
-            // A descriptor: CRC and both sizes, after its own signature or without one.
-            let mut sig = [0u8; 4];
+        let data = self.at + 30 + rest.len() as u64;
+        let mut end = data.saturating_add(self.packed);
+        if later {
+            let mut d = [0u8; 16];
             file.seek(SeekFrom::Start(end))?;
-            file.read_exact(&mut sig)?;
-            end += if sig == *b"PK\x07\x08" { 16 } else { 12 };
+            let got = file.read(&mut d)?;
+            let (at, len) = if got >= 4 && d[..4] == *b"PK\x07\x08" { (4, 16) } else { (0, 12) };
+            if got < len
+                || u32_at(&d, at) != self.crc
+                || u64::from(u32_at(&d, at + 4)) != self.packed
+                || u64::from(u32_at(&d, at + 8)) != self.size
+            {
+                return Ok(None);
+            }
+            end += len as u64;
         }
-        Ok(Some(end))
+        Ok(Some((data, end)))
+    }
+    /// Its packing method and CRC, for a caller that unpacks its bytes itself.
+    #[cfg(feature = "plugins")]
+    pub fn method_and_crc(&self) -> (u16, u32) {
+        (self.method, self.crc)
     }
     /// Whether a Unix tool wrote it as a symbolic link.
     pub fn link(&self) -> bool {

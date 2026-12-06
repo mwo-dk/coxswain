@@ -432,13 +432,138 @@ fn a_zip_bomb_unpacks_no_more_than_the_caps() {
     assert!(fs::metadata(&z).unwrap().len() < 100_000);
     let e = refusal(&z);
     assert!(e.contains("foo.wasm") && e.contains("larger than"), "{e}");
-    // Its stated size (in both headers) lowered to 1 byte: the zip crate unpacks no more than
-    // that and its CRC no longer matches, so it is refused unread.
+    // Its stated size (in both headers) lowered to 1 byte: unpacking stops at the cap all the
+    // same, before the size or CRC is compared.
     patch(&z, &(big.len() as u32).to_le_bytes(), &1u32.to_le_bytes());
     let e = refusal(&z);
-    assert!(e.contains("cannot be read as a zip"), "{e}");
+    assert!(e.contains("foo.wasm") && e.contains("larger than"), "{e}");
+    // Under the cap but larger than stated: unpacked in full, then refused on its size.
+    let small = vec![0u8; 4096];
+    let z = d.zip("s.zip", &[("plugin.toml", t.as_bytes()), ("foo.wasm", &small)]);
+    patch(&z, &4096u32.to_le_bytes(), &4095u32.to_le_bytes());
+    assert!(refusal(&z).contains("two headers"));
     // A file over the package's own cap is not read at all.
     let huge = d.0.join("huge.zip");
     fs::File::create(&huge).unwrap().set_len(MAX_ZIP as u64 + 1).unwrap();
     assert!(refusal(&huge).contains("larger than"));
+}
+
+/// One entry of a zip written byte by byte (`raw_zip`), for what no zip writer makes.
+struct Raw {
+    name: &'static str,
+    method: u16,
+    flags: u16,
+    crc: u32,
+    packed: Vec<u8>,
+    size: u32,
+    /// CRC, packed and size as the local header gives them.
+    local: (u32, u32, u32),
+    /// What follows the packed bytes (a descriptor).
+    after: Vec<u8>,
+}
+
+fn crc(b: &[u8]) -> u32 {
+    let mut c = flate2::Crc::new();
+    c.update(b);
+    c.sum()
+}
+
+/// `bytes` deflated, its headers in agreement, no descriptor.
+fn raw(name: &'static str, bytes: &[u8]) -> Raw {
+    use std::io::Write;
+    let mut e = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+    e.write_all(bytes).unwrap();
+    let packed = e.finish().unwrap();
+    let (c, p, s) = (crc(bytes), packed.len() as u32, bytes.len() as u32);
+    Raw { name, method: 8, flags: 0, crc: c, packed, size: s, local: (c, p, s), after: vec![] }
+}
+
+fn raw_zip(entries: &[Raw]) -> Vec<u8> {
+    let (mut out, mut dir) = (Vec::new(), Vec::new());
+    let u16s = |v: &mut Vec<u8>, xs: &[u16]| xs.iter().for_each(|x| v.extend_from_slice(&x.to_le_bytes()));
+    let u32s = |v: &mut Vec<u8>, xs: &[u32]| xs.iter().for_each(|x| v.extend_from_slice(&x.to_le_bytes()));
+    for e in entries {
+        let at = out.len() as u32;
+        out.extend_from_slice(b"PK\x03\x04");
+        u16s(&mut out, &[20, e.flags, e.method, 0, 0]);
+        u32s(&mut out, &[e.local.0, e.local.1, e.local.2]);
+        u16s(&mut out, &[e.name.len() as u16, 0]);
+        out.extend_from_slice(e.name.as_bytes());
+        out.extend_from_slice(&e.packed);
+        out.extend_from_slice(&e.after);
+        dir.extend_from_slice(b"PK\x01\x02");
+        u16s(&mut dir, &[20, 20, e.flags, e.method, 0, 0]);
+        u32s(&mut dir, &[e.crc, e.packed.len() as u32, e.size]);
+        u16s(&mut dir, &[e.name.len() as u16, 0, 0, 0, 0]);
+        u32s(&mut dir, &[0, at]);
+        dir.extend_from_slice(e.name.as_bytes());
+    }
+    let start = out.len() as u32;
+    out.extend_from_slice(&dir);
+    out.extend_from_slice(b"PK\x05\x06");
+    u16s(&mut out, &[0, 0, entries.len() as u16, entries.len() as u16]);
+    u32s(&mut out, &[dir.len() as u32, start]);
+    u16s(&mut out, &[0]);
+    out
+}
+
+#[test]
+fn a_descriptor_must_say_what_the_directory_says() {
+    let d = Tmp::new();
+    let t = toml("1.0.0");
+    let read = |entry: Raw| {
+        let p = d.0.join("r.zip");
+        fs::write(&p, raw_zip(&[raw("plugin.toml", t.as_bytes()), entry])).unwrap();
+        Package::read(&p)
+    };
+    let wasm = b"a plugin's entry, packed".as_slice();
+    // Agreeing headers, and a descriptor with and without its signature: read.
+    assert_eq!(read(raw("foo.wasm", wasm)).unwrap().entry, wasm);
+    let later = |sig: bool, fix: &dyn Fn(&mut Raw)| {
+        let mut e = raw("foo.wasm", wasm);
+        e.flags = 0b1000;
+        e.local = (0, 0, 0);
+        if sig {
+            e.after.extend_from_slice(b"PK\x07\x08");
+        }
+        for v in [e.crc, e.packed.len() as u32, e.size] {
+            e.after.extend_from_slice(&v.to_le_bytes());
+        }
+        fix(&mut e);
+        e
+    };
+    assert_eq!(read(later(true, &|_| {})).unwrap().entry, wasm);
+    assert_eq!(read(later(false, &|_| {})).unwrap().entry, wasm);
+    let headers = |r: Result<Package, String>| {
+        let e = r.err().expect("refused");
+        assert!(e.contains("two headers"), "{e}");
+    };
+    // The descriptor's CRC, or its sizes, not the directory's.
+    headers(read(later(true, &|e| e.after[4] ^= 1)));
+    headers(read(later(false, &|e| e.after[4] ^= 1)));
+    headers(read(later(true, &|e| e.after[12] ^= 1)));
+    // With bit 3, a local CRC or size that is given but differs.
+    headers(read(later(true, &|e| e.local.0 = e.crc ^ 1)));
+    headers(read(later(true, &|e| e.local.2 = e.size + 1)));
+    // Bit 3 on a stored entry, whose end only its stated size could tell.
+    headers(read(later(true, &|e| {
+        e.method = 0;
+        e.packed = wasm.to_vec();
+        e.crc = crc(wasm);
+        e.after.clear();
+        e.after.extend_from_slice(b"PK\x07\x08");
+        for v in [e.crc, wasm.len() as u32, wasm.len() as u32] {
+            e.after.extend_from_slice(&v.to_le_bytes());
+        }
+    })));
+    // A deflate stream that ends before its packed bytes do: the rest is never read as data.
+    let mut e = raw("foo.wasm", wasm);
+    e.packed.extend_from_slice(b"hidden");
+    e.local.1 = e.packed.len() as u32;
+    headers(read(e));
+    // A wrong CRC in both headers.
+    let mut e = raw("foo.wasm", wasm);
+    e.crc ^= 1;
+    e.local.0 = e.crc;
+    headers(read(e));
 }

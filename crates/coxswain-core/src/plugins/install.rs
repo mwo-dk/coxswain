@@ -300,9 +300,13 @@ fn read_zip(path: &Path) -> Result<Package, String> {
     // gap and no overlap, each agreeing with the directory: no bytes another tool could read as
     // other entries.
     let mut records = Vec::with_capacity(all.len());
+    let mut data_at = Vec::with_capacity(all.len());
     for (_, c) in &all {
         match c.local_record(&mut file).map_err(unreadable)? {
-            Some(end) => records.push((c.at, end)),
+            Some((data, end)) => {
+                records.push((c.at, end));
+                data_at.push(data);
+            }
             None => return Err(refused(t!("plugin.zip_headers", "name" => shown_entry(&c.name)))),
         }
     }
@@ -339,28 +343,56 @@ fn read_zip(path: &Path) -> Result<Package, String> {
         (Some(_), Some(_)) => return Err(refused(t!("plugin.zip_manifests"))),
     };
     let folder = &toml_name[..toml_name.len() - MANIFEST.len()];
-    let mut unpack = |c: &Central, max: usize| {
+    // Unpacked here from the bytes in memory, not by the zip crate: stored bytes are exactly
+    // their size; a deflate stream must end at exactly its packed bytes, giving exactly its size
+    // and its CRC, so nothing is read past the record the checks above saw.
+    let bytes = file.into_inner();
+    let unpack = |i: usize, max: usize| -> Result<Vec<u8>, String> {
+        let c = &all[i].1;
         let inner = format!("{shown}: {}", shown_entry(&c.name));
         let too_large = || t!("plugin.too_large", "path" => inner, "size" => crate::settings::human(max as u64));
         if c.size > max as u64 {
             return Err(too_large());
         }
+        let start = data_at[i] as usize;
+        let packed = &bytes[start..start + c.packed as usize];
+        let (method, crc) = c.method_and_crc();
         let mut out = Vec::new();
-        c.open(&mut file)
-            .and_then(|f| f.take(max as u64 + 1).read_to_end(&mut out))
-            .map_err(unreadable)?;
-        if out.len() > max {
-            return Err(too_large());
+        let whole = match method {
+            0 => {
+                out.extend_from_slice(packed);
+                true
+            }
+            8 => {
+                let mut d = flate2::read::DeflateDecoder::new(packed);
+                (&mut d)
+                    .take(max as u64 + 1)
+                    .read_to_end(&mut out)
+                    .map_err(|e| refused(t!("plugin.zip_unreadable", "error" => e)))?;
+                if out.len() > max {
+                    return Err(too_large());
+                }
+                d.total_in() == c.packed
+            }
+            m => {
+                let e = format!("compression method not supported: {m}");
+                return Err(refused(t!("plugin.zip_unreadable", "error" => e)));
+            }
+        };
+        let mut sum = flate2::Crc::new();
+        sum.update(&out);
+        if !whole || out.len() as u64 != c.size || sum.sum() != crc {
+            return Err(refused(t!("plugin.zip_headers", "name" => shown_entry(&c.name))));
         }
         Ok(out)
     };
-    let toml = unpack(&all[*toml_at].1, manifest::MAX_BYTES)?;
+    let toml = unpack(*toml_at, manifest::MAX_BYTES)?;
     let manifest = parsed(&toml)?;
     let entry_name = format!("{folder}{}", manifest.entry);
     let Some((_, entry_at)) = files.iter().find(|(n, _)| *n == entry_name) else {
         return Err(refused(t!("plugin.zip_no_entry", "name" => manifest.entry)));
     };
-    let entry = unpack(&all[*entry_at].1, Limits::default().wasm_bytes)?;
+    let entry = unpack(*entry_at, Limits::default().wasm_bytes)?;
     Ok(Package {
         manifest,
         toml,

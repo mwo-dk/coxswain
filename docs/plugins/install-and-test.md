@@ -76,7 +76,7 @@ with *PATH is refused as a plugin package:* and the reason:
 | The same name twice, also in another case (`plugin.toml` and `PLUGIN.TOML`), or a file that is also another entry's folder (`a` and `a/b`) | a case-blind disk would hold one |
 | No `plugin.toml` at the top or one folder down, or more than one | which manifest counts must be plain |
 | The entry not beside `plugin.toml` | the manifest names a file, not a path |
-| A file whose local header says another name, method or size than the directory, or carries a name or sizes of its own in its extra field | *the two headers of … say different things* |
+| A file whose local header or data descriptor says another name, method, CRC or size than the directory, carries a name or sizes of its own in its extra field, is stored with a descriptor, or whose deflate stream ends before its packed bytes or unpacks to another size or CRC | *the two headers of … say different things* |
 | A compression method other than stored or deflate | as the archives code reads them |
 
 Only `plugin.toml` and its entry are unpacked, each against its cap (64 KiB and 8 MiB) as it is
