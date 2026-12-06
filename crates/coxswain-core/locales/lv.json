@@ -2785,6 +2785,7 @@
  "notice.meaning_error": "Meklēšana pēc nozīmes nevar nolasīt, par ko ir faili: {why}",
  "notice.meaning_metal": "Meklēšana pēc nozīmes tagad izmanto jūsu Mac GPU (Metal): aptuveni {n}× ātrāk",
  "notice.meaning_renew": "Meklēšana pēc nozīmes tiek atjaunota, lai labāk lasītu failus: {n} faili, apmēram {time} šajā datorā",
+ "notice.meaning_renew_model": "Meklēšana pēc nozīmes no jauna veido savus vektorus, lai starp tiem nepaliktu cita modeļa vektoru: {n} faili, aptuveni {time} šajā datorā. Līdz tam tiek izmantoti vecie",
  "notice.meaning_tui": "Jaunums: meklēšana pēc nozīmes atrod failus par jūsu vārdiem jebkurā valodā: coxswain --meaning on",
  "notice.migrate_failed": "Failu config.toml neizdevās atjaunināt ({path}: {why}). Veiciet šīs izmaiņas paši: {changes}.",
  "notice.migrated": "Coxswain atjaunināja failu config.toml šai versijai, jūsu komentāri saglabāti: {changes}.",

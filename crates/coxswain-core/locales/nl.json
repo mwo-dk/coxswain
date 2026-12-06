@@ -2733,6 +2733,7 @@
  "notice.meaning_error": "Zoeken op betekenis kan niet lezen waar bestanden over gaan: {why}",
  "notice.meaning_metal": "Zoeken op betekenis gebruikt nu de GPU van je Mac (Metal): ongeveer {n}× sneller",
  "notice.meaning_renew": "Zoeken op betekenis wordt vernieuwd om je bestanden beter te lezen: {n} bestanden, ongeveer {time} op deze computer",
+ "notice.meaning_renew_model": "Zoeken op betekenis maakt zijn vectoren opnieuw, zodat er geen van een ander model tussen blijven: {n} bestanden, ongeveer {time} op deze machine. Tot dan worden de oude gebruikt",
  "notice.meaning_tui": "Nieuw: zoeken op betekenis vindt bestanden over je woorden, in elke taal: coxswain --meaning on",
  "notice.migrate_failed": "config.toml kon niet worden bijgewerkt ({path}: {why}). Breng deze wijzigingen zelf aan: {changes}.",
  "notice.migrated": "Coxswain heeft config.toml bijgewerkt voor deze versie, je opmerkingen zijn bewaard: {changes}.",

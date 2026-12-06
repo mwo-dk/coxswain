@@ -2837,6 +2837,7 @@
  "notice.meaning_error": "Wyszukiwanie według znaczenia nie może odczytać, o czym są pliki: {why}",
  "notice.meaning_metal": "Wyszukiwanie według znaczenia używa teraz GPU twojego Maca (Metal): około {n}× szybciej",
  "notice.meaning_renew": "Wyszukiwanie według znaczenia jest odnawiane, aby lepiej czytało pliki: {n} plików, około {time} na tym komputerze",
+ "notice.meaning_renew_model": "Wyszukiwanie według znaczenia tworzy swoje wektory od nowa, aby nie zostały wśród nich wektory innego modelu: {n} plików, około {time} na tym komputerze. Do tego czasu używane są stare",
  "notice.meaning_tui": "Nowość: wyszukiwanie według znaczenia znajduje pliki o tym, co wpisujesz, w dowolnym języku: coxswain --meaning on",
  "notice.migrate_failed": "Nie udało się zaktualizować config.toml ({path}: {why}). Wprowadź te zmiany samodzielnie: {changes}.",
  "notice.migrated": "Coxswain zaktualizował config.toml dla tej wersji, zachowując twoje komentarze: {changes}.",

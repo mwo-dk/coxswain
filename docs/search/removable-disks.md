@@ -41,8 +41,10 @@ From then on:
 The disk is told apart by the file system's UUID on Linux and macOS, and by the volume serial on
 Windows, with the folder's place inside that file system. On macOS a folder in your home
 folder is on the Data volume, which the system reaches through a firmlink (`/Users` is
-`/System/Volumes/Data/Users`): it is told by that volume's UUID too. A disk that cannot be told apart (a
-network share, tmpfs) is known by its path only, and so is every disk on
+`/System/Volumes/Data/Users`): it is told by that volume's UUID too. On Linux a file system
+without a disk of its own (a network share, tmpfs, FUSE, ZFS) is told apart by what is mounted
+where (`nas:/export` on `/mnt/share`). A disk that cannot be told apart (a network share on
+macOS or Windows) is known by its path only, and so is every disk on
 [FreeBSD](../systems/freebsd.md#how-freebsd-differs-from-linux-here), NetBSD, OpenBSD and illumos for now.
 
 Nothing is read or made again for this: what the store already holds of the disk is what is
@@ -170,8 +172,11 @@ that changed are read.
 
 #### Does this work for network shares?
 
-A share has no UUID Coxswain can read, so it is known by its path. While the path is gone its text
-is kept and its files are found, marked, like a disk's, but it is not found at another path.
+A share has no UUID Coxswain can read. On Linux it is known by what is mounted where
+(`nas:/export` on `/mnt/share`): unmounted, its text is kept and its files are found, marked, like
+a disk's, and a folder deleted from it while it is mounted is gone. On macOS and Windows it is
+known by its path: while the path is gone its text is kept and its files are found, marked. It
+is not found at another path.
 
 #### A network folder inside my home folder dropped. Is it read again when it is back?
 
@@ -208,8 +213,8 @@ left out of Find. Remove forgets it.* It
 stays that way if the disk is unplugged later, until the folder is back. Two kinds of folder
 cannot be told from an unplugged disk, so their files are found marked as away: a folder
 reached through a link (`~/Documents` linking to another disk), and a folder on a disk known
-by its path only (a network share, tmpfs, ZFS, FUSE or overlay file systems, Termux, and
-every folder on the BSDs and illumos).
+by its path only (a network share on macOS or Windows, Termux, and every folder on the BSDs
+and illumos).
 
 #### How do I get rid of an old disk's text?
 

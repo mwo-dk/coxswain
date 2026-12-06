@@ -2785,6 +2785,7 @@
  "notice.meaning_error": "La recherche par le sens ne peut pas lire de quoi parlent les fichiers : {why}",
  "notice.meaning_metal": "La recherche par le sens utilise maintenant le GPU de votre Mac (Metal) : environ {n}× plus rapide",
  "notice.meaning_renew": "La recherche par le sens est renouvelée pour mieux lire vos fichiers : {n} fichiers, environ {time} sur cette machine",
+ "notice.meaning_renew_model": "La recherche par le sens refait ses vecteurs pour qu'il n'en reste aucun d'un autre modèle : {n} fichiers, environ {time} sur cette machine. D'ici là, les anciens sont utilisés",
  "notice.meaning_tui": "Nouveau : la recherche par le sens trouve les fichiers sur vos mots, dans toutes les langues : coxswain --meaning on",
  "notice.migrate_failed": "config.toml n’a pas pu être mis à jour ({path} : {why}). Faites ces changements vous-même : {changes}.",
  "notice.migrated": "Coxswain a mis à jour config.toml pour cette version, en gardant vos commentaires : {changes}.",

@@ -2785,6 +2785,7 @@
  "notice.meaning_error": "Paieška pagal prasmę negali perskaityti, apie ką yra failai: {why}",
  "notice.meaning_metal": "Paieška pagal prasmę dabar naudoja jūsų „Mac“ GPU (Metal): maždaug {n}× greičiau",
  "notice.meaning_renew": "Paieška pagal prasmę atnaujinama, kad geriau skaitytų failus: {n} failai, apie {time} šiame kompiuteryje",
+ "notice.meaning_renew_model": "Paieška pagal prasmę iš naujo kuria savo vektorius, kad tarp jų neliktų kito modelio vektorių: {n} failų, apie {time} šiame kompiuteryje. Iki tol naudojami senieji",
  "notice.meaning_tui": "Nauja: paieška pagal prasmę randa failus apie jūsų žodžius bet kuria kalba: coxswain --meaning on",
  "notice.migrate_failed": "Nepavyko atnaujinti config.toml ({path}: {why}). Atlikite šiuos pakeitimus patys: {changes}.",
  "notice.migrated": "Coxswain atnaujino config.toml failą šiai versijai, jūsų komentarai išsaugoti: {changes}.",

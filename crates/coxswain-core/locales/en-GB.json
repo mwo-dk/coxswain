@@ -2733,6 +2733,7 @@
  "notice.meaning_error": "Search by meaning cannot read what files are about: {why}",
  "notice.meaning_metal": "Search by meaning now uses your Mac's GPU (Metal): about {n}× faster",
  "notice.meaning_renew": "Search by meaning is being renewed to read your files better: {n} files, about {time} on this machine",
+ "notice.meaning_renew_model": "Search by meaning makes its vectors again, so that no other model's are left among them: {n} files, about {time} on this machine. Until then the old ones are used",
  "notice.meaning_tui": "New: search by meaning finds files about your words, in any language: coxswain --meaning on",
  "notice.migrate_failed": "config.toml could not be updated ({path}: {why}). Make these changes yourself: {changes}.",
  "notice.migrated": "Coxswain updated config.toml for this version, your comments kept: {changes}.",

@@ -223,7 +223,7 @@ passages ([above](#how-fast-is-it-here-and-would-another-model-be-faster)). Its 
 (**F12** → *Finding files*) show the *Meaning* line with the files done and to go (and, under
 it, *1 file is changing: …* for files changed in the last five minutes), and
 *Measure speed*, as the desktop app's do. While the vectors are
-renewed, Find's footer adds *Renewing search by meaning for whole documents: 23,088 files to go,
+renewed, Find's footer adds *Renewing search by meaning: 23,088 files to go,
 about 3 hours*, and the notice says it once. While it is off, *About this* says *Find files about
 your words too, in any language, even without the words.* with *Set up*. When vectors stop
 coming, *About this* says why: *No vectors: http://localhost:11434: Connection
@@ -336,7 +336,7 @@ about 3 hours on this machine* (the time is measured on the first files). Settin
 footer (both apps) show the files to go. Until a file has its new vectors, it is found
 by its words only. A store copied to another machine is renewed there the same way.
 Once, a store whose model is an Ollama model gets all its vectors made again, so that none of
-another model's are left in it ([Why were all my files' vectors made again with an Ollama model?](servers.md#why-were-all-my-files-vectors-made-again-with-an-ollama-model)).
+another model's are left in it; its old vectors are found until then ([Why were all my files' vectors made again with an Ollama model?](servers.md#why-were-all-my-files-vectors-made-again-with-an-ollama-model)).
 
 #### How long does the renewal take?
 

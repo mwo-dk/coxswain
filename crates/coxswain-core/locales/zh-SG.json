@@ -2681,6 +2681,7 @@
  "notice.meaning_error": "语义搜索无法读取文件的内容主旨：{why}",
  "notice.meaning_metal": "语义搜索现在使用你 Mac 的 GPU（Metal）：快约 {n} 倍",
  "notice.meaning_renew": "语义搜索正在更新，以更好地读取你的文件：{n} 个文件，在这台电脑上约需 {time}",
+ "notice.meaning_renew_model": "语义搜索正在重新生成向量，以免留下其他模型的向量：{n} 个文件，在这台电脑上约需 {time}。在此之前使用旧向量",
  "notice.meaning_tui": "新功能：语义搜索可用任何语言找出与你的词语相关的文件：coxswain --meaning on",
  "notice.migrate_failed": "无法更新 config.toml（{path}：{why}）。请自行进行以下更改：{changes}。",
  "notice.migrated": "Coxswain 已为此版本更新 config.toml，并保留了你的注释：{changes}。",

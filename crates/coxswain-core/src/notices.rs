@@ -162,8 +162,12 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
     // store (`one_model`): once the time one takes is known. The id is new with that repair, so
     // a notice dismissed at the renewal before shows once more.
     if status.meaning && status.meaning_renewing > 0 && status.meaning_ms_per_passage > 0 {
-        let text =
-            t!("notice.meaning_renew", "n" => status.meaning_renewing, "time" => time_left(status));
+        let (n, time) = (status.meaning_renewing, time_left(status));
+        let text = if status.meaning_renew_model {
+            t!("notice.meaning_renew_model", "n" => n, "time" => time)
+        } else {
+            t!("notice.meaning_renew", "n" => n, "time" => time)
+        };
         all.push(Notice::new(
             format!("renew-passages-{}-one-model", crate::meaning::SCHEME),
             text,
@@ -635,6 +639,7 @@ mod tests {
             meaning_changing: 0,
             meaning_passages: 0,
             meaning_renewing: 0,
+            meaning_renew_model: false,
             meaning_ms_per_passage: 0,
             meaning_engine: String::new(),
             meaning_error: None,
@@ -814,6 +819,11 @@ mod tests {
             "{}",
             n.text
         );
+        // The repair of a store that may hold another model's vectors says so (#1262).
+        status.meaning_renew_model = true;
+        let m = next(&cfg, &status, &state, true).unwrap();
+        assert_eq!((m.id.as_str(), m.text), (n.id.as_str(), t!("notice.meaning_renew_model", "n" => 3437, "time" => "69 minutes")));
+        status.meaning_renew_model = false;
         // Five passages a file so far: five times as long.
         (status.meaning_done, status.meaning_passages) = (100, 500);
         assert_eq!(time_left(&status), "6 hours");

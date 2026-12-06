@@ -2733,6 +2733,7 @@
  "notice.meaning_error": "Esanahiaren araberako bilaketak ezin du irakurri fitxategiak zertaz diren: {why}",
  "notice.meaning_metal": "Esanahiaren araberako bilaketak zure Mac-aren GPUa erabiltzen du orain (Metal): {n}× inguru azkarrago",
  "notice.meaning_renew": "Esanahiaren araberako bilaketa berritzen ari da fitxategiak hobeto irakurtzeko: {n} fitxategi, {time} inguru makina honetan",
+ "notice.meaning_renew_model": "Esanahiaren araberako bilaketak bere bektoreak berriro sortzen ditu, beste eredu baten bat ere gera ez dadin: {n} fitxategi, {time} inguru makina honetan. Ordura arte zaharrak erabiltzen dira",
  "notice.meaning_tui": "Berria: esanahiaren araberako bilaketak zure hitzei buruzko fitxategiak aurkitzen ditu: coxswain --meaning on",
  "notice.migrate_failed": "Ezin izan da config.toml eguneratu ({path}: {why}). Egin zuk zeuk aldaketa hauek: {changes}.",
  "notice.migrated": "Coxswainek config.toml eguneratu du bertsio honetarako, zure iruzkinak gordeta: {changes}.",

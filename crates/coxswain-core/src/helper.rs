@@ -225,6 +225,10 @@ pub struct Status {
     /// none), and how long a passage takes here, in milliseconds (0 until measured).
     #[serde(default)]
     pub meaning_renewing: usize,
+    /// The renewal leaves no other model's vectors in the store (`store::one_model`); the old
+    /// ones are found until each file has its new ones.
+    #[serde(default)]
+    pub meaning_renew_model: bool,
     #[serde(default)]
     pub meaning_ms_per_passage: usize,
     /// Which model makes the vectors (`builtin:…`, `ollama:bge-m3`), and why it could not.
@@ -936,6 +940,7 @@ fn answer(
                     meaning_changing: changing,
                     meaning_passages: passages,
                     meaning_renewing: store.map_or(0, |s| s.renewing.load(Ordering::Relaxed)),
+                    meaning_renew_model: store.is_some_and(|s| s.renew_model.load(Ordering::Relaxed)),
                     meaning_ms_per_passage: store
                         .map_or(0, |s| s.ms_per_passage.load(Ordering::Relaxed)),
                     meaning_engine: store.and_then(Store::engine_id).unwrap_or_default(),

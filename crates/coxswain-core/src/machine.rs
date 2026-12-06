@@ -463,8 +463,9 @@ fn named(list: Vec<Drive>, windows: bool) -> Vec<Drive> {
 }
 
 /// The disk `path` is on, and where `path` is inside that disk's file system: its UUID (Linux,
-/// macOS) or volume serial (Windows), and the path from the file system's top. `None` when it
-/// cannot be told (tmpfs, network shares).
+/// macOS) or volume serial (Windows), and the path from the file system's top. On Linux a file
+/// system without a device (tmpfs, a network share, FUSE) is told by what is mounted where.
+/// `None` when it cannot be told (network shares elsewhere, the BSDs).
 pub fn volume(path: &Path) -> Option<(String, PathBuf)> {
     volume_of(path)
 }
@@ -473,11 +474,7 @@ pub fn volume(path: &Path) -> Option<(String, PathBuf)> {
 /// elsewhere, where `volume`'s place from the file system's top tells it.
 pub fn mount_point(path: &Path) -> Option<PathBuf> {
     #[cfg(target_os = "linux")]
-    return mounts()
-        .into_iter()
-        .map(|(.., point)| point)
-        .filter(|point| path.starts_with(point))
-        .max_by_key(|point| point.as_os_str().len());
+    return holding(all_mounts(), path).map(|m| m.point);
     #[cfg(not(target_os = "linux"))]
     {
         let _ = path;
@@ -648,13 +645,36 @@ fn read_mount_points() -> Vec<PathBuf> {
     vec![]
 }
 
-/// Mounted file systems as (device, part of it mounted, mount point), from mountinfo.
+/// Every mounted file system, from mountinfo.
+#[cfg(target_os = "linux")]
+fn all_mounts() -> Vec<Mount> {
+    mountinfo(&std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default()).collect()
+}
+
+/// Mounted devices as (device, part of it mounted, mount point).
 #[cfg(target_os = "linux")]
 fn mounts() -> Vec<(PathBuf, PathBuf, PathBuf)> {
-    mountinfo(&std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default())
+    all_mounts()
+        .into_iter()
         .filter(|m| m.source.starts_with("/dev/"))
         .map(|m| (m.source.into(), m.root, m.point))
         .collect()
+}
+
+/// What tells a file system without a device apart (a network share, tmpfs, FUSE, ZFS): what
+/// is mounted and where, as it has no UUID. Never a UUID's shape.
+#[cfg(target_os = "linux")]
+fn share_id(m: &Mount) -> Option<String> {
+    (!m.source.starts_with("/dev/")).then(|| format!("{} on {}", m.source, m.point.display()))
+}
+
+/// The mount `path` is on: the one with the longest mount point that holds it.
+#[cfg(target_os = "linux")]
+fn holding(mounts: Vec<Mount>, path: &Path) -> Option<Mount> {
+    mounts
+        .into_iter()
+        .filter(|m| path.starts_with(&m.point))
+        .max_by_key(|m| m.point.as_os_str().len())
 }
 
 /// UUID -> device, from /dev/disk/by-uuid.
@@ -675,17 +695,23 @@ fn uuids() -> Vec<(String, PathBuf)> {
 
 #[cfg(target_os = "linux")]
 fn volume_of(path: &Path) -> Option<(String, PathBuf)> {
-    let (device, top, point) = mounts()
-        .into_iter()
-        .filter(|(.., point)| path.starts_with(point))
-        .max_by_key(|(.., point)| point.as_os_str().len())?;
-    let device = std::fs::canonicalize(device).ok()?;
+    let m = holding(all_mounts(), path)?;
+    let inside = m.root.join(path.strip_prefix(&m.point).ok()?);
+    // Not a device: taken as the disk around it, a folder on it unmounted would be gone (#1269).
+    if let Some(id) = share_id(&m) {
+        return Some((id, inside));
+    }
+    let device = std::fs::canonicalize(&m.source).ok()?;
     let (id, _) = uuids().into_iter().find(|(_, d)| *d == device)?;
-    Some((id, top.join(path.strip_prefix(&point).ok()?)))
+    Some((id, inside))
 }
 
 #[cfg(target_os = "linux")]
 fn locate_on(id: &str, inside: &Path) -> Option<PathBuf> {
+    // A share is found only where it was mounted: by its path, as the docs say.
+    if let Some(m) = all_mounts().into_iter().find(|m| share_id(m).as_deref() == Some(id)) {
+        return under(&m.point, &m.root, inside);
+    }
     let (_, device) = uuids().into_iter().find(|(u, _)| u == id)?;
     // The mount that holds the most of the path: the subvolume it is in.
     mounts()
@@ -828,6 +854,29 @@ fn locate_on(_: &str, _: &Path) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A share, tmpfs or FUSE mount is told by what is mounted where, not taken for the disk
+    /// around it: unmounted, a folder read on it is away, not gone (#1269).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn mounts_without_a_device_are_told_apart() {
+        let text = "1 0 8:2 / / rw - ext4 /dev/sda2 rw\n\
+                    2 1 0:40 / /mnt/share rw - nfs4 nas:/export rw\n\
+                    3 1 0:41 /sub /mnt/bound rw - tmpfs tmpfs rw\n";
+        let at = |p: &str| holding(mountinfo(text).collect(), Path::new(p));
+        let share = at("/mnt/share/papers").unwrap();
+        assert_eq!(share_id(&share).as_deref(), Some("nas:/export on /mnt/share"));
+        assert_eq!(under(&share.point, &share.root, Path::new("/papers")), Some(PathBuf::from("/mnt/share/papers")));
+        assert_eq!(share_id(&at("/mnt/bound/x").unwrap()).as_deref(), Some("tmpfs on /mnt/bound"));
+        assert_eq!(share_id(&at("/home/a").unwrap()), None, "a device: its UUID tells it");
+        assert_eq!(at("/mnt/sharex").unwrap().point, Path::new("/"));
+        // The temporary folder, when it is on such a mount: told so, and found again there.
+        let here = std::env::temp_dir();
+        if let Some(id) = holding(all_mounts(), &here).as_ref().and_then(share_id) {
+            let (got, inside) = volume(&here).unwrap();
+            assert_eq!((got.as_str(), locate(&id, &inside)), (id.as_str(), Some(here.clone())));
+        }
+    }
 
     #[test]
     fn mountinfo_fields_are_unescaped() {

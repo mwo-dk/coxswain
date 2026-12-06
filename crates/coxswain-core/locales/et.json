@@ -2733,6 +2733,7 @@
  "notice.meaning_error": "Tähenduse järgi otsing ei suuda lugeda, millest failid räägivad: {why}",
  "notice.meaning_metal": "Tähenduse järgi otsing kasutab nüüd sinu Maci GPU-d (Metal): umbes {n}× kiirem",
  "notice.meaning_renew": "Tähendusotsingut uuendatakse, et see loeks faile paremini: {n} faili, umbes {time} selles masinas",
+ "notice.meaning_renew_model": "Tähenduse järgi otsing teeb oma vektorid uuesti, et teise mudeli omi ei jääks: {n} faili, umbes {time} selles masinas. Seni kasutatakse vanu",
  "notice.meaning_tui": "Uus: otsing tähenduse järgi leiab failid sinu sõnade kohta, mis tahes keeles: coxswain --meaning on",
  "notice.migrate_failed": "config.toml-i ei saanud uuendada ({path}: {why}). Tee need muudatused ise: {changes}.",
  "notice.migrated": "Coxswain uuendas config.toml-i selle versiooni jaoks, sinu kommentaarid jäid alles: {changes}.",

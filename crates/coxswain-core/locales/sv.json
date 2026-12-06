@@ -2733,6 +2733,7 @@
  "notice.meaning_error": "Sökning efter betydelse kan inte läsa vad filerna handlar om: {why}",
  "notice.meaning_metal": "Sökning efter betydelse använder nu din Macs GPU (Metal): ungefär {n}× snabbare",
  "notice.meaning_renew": "Sökning efter betydelse förnyas för att läsa filerna bättre: {n} filer, ungefär {time} på den här datorn",
+ "notice.meaning_renew_model": "Sökning efter betydelse gör om sina vektorer, så att inga från en annan modell finns kvar: {n} filer, ungefär {time} på den här datorn. Till dess används de gamla",
  "notice.meaning_tui": "Nytt: sökning efter betydelse hittar filer om dina ord, på alla språk: coxswain --meaning on",
  "notice.migrate_failed": "config.toml kunde inte uppdateras ({path}: {why}). Gör de här ändringarna själv: {changes}.",
  "notice.migrated": "Coxswain har uppdaterat config.toml för den här versionen, och dina kommentarer finns kvar: {changes}.",
