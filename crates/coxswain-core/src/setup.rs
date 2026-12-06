@@ -488,19 +488,26 @@ fn shared_gb(ram: u64) -> u64 {
     ram * 2 / 3
 }
 
-/// The first NVIDIA GPU in `nvidia-smi`'s `name, memory.total` lines (MiB), and whether it
-/// shares the system's memory: Jetson and GB10 have none of their own and say `[N/A]` or
-/// `[Not Supported]` there.
+/// The NVIDIA GPUs in `nvidia-smi`'s `name, memory.total` lines (MiB), and whether they share
+/// the system's memory: Jetson and GB10 have none of their own and say `[N/A]` or
+/// `[Not Supported]` there (one GPU, the first line). Ollama spreads a model over several cards,
+/// so their memory is added up, and the name carries the count (`GeForce RTX 3060 ×2`) when they
+/// are the same model.
 fn nvidia_in_smi(text: &str, ram: u64) -> Option<((Vendor, String, Option<u64>), bool)> {
-    let (name, mb) = text.lines().next()?.split_once(',')?;
-    let mb = mb.trim();
-    let shared = mb.contains("N/A") || mb.contains("Not Supported");
-    let gb = if shared {
-        (ram > 0).then(|| shared_gb(ram))
-    } else {
-        mb.parse::<u64>().ok().map(|mb| mb.div_ceil(1024))
-    };
-    Some(((Vendor::Nvidia, name.trim().to_string(), gb), shared))
+    let gpus: Vec<(&str, &str)> = text
+        .lines()
+        .filter_map(|l| l.split_once(','))
+        .map(|(n, m)| (n.trim(), m.trim()))
+        .collect();
+    let &(name, first) = gpus.first()?;
+    if first.contains("N/A") || first.contains("Not Supported") {
+        let gb = (ram > 0).then(|| shared_gb(ram));
+        return Some(((Vendor::Nvidia, name.into(), gb), true));
+    }
+    let mb: Option<u64> = gpus.iter().map(|(_, m)| m.parse::<u64>().ok()).sum();
+    let same = gpus.iter().all(|(n, _)| *n == name);
+    let name = if gpus.len() > 1 && same { format!("{name} ×{}", gpus.len()) } else { name.into() };
+    Some(((Vendor::Nvidia, name, mb.map(|mb| mb.div_ceil(1024))), false))
 }
 
 /// An AMD GPU in Lemonade's `/system-info`: an integrated one (`"integrated": true`) may use
@@ -564,8 +571,10 @@ const BIG_CARVE_OUT: [&str; 9] =
 /// than its VRAM, so a card counts its VRAM alone. A card is told from an APU by files amdgpu
 /// makes for a card only: `board_info` (Linux 6.7 and later) and `pcie_bw` (older kernels too;
 /// its PCIe counters do not work on an APU, so amdgpu hides it there). Without power
-/// management (`amdgpu.dpm=0`, some virtual machines) a card has neither, so VRAM above 8 GB
-/// also marks a card. A device in `BIG_CARVE_OUT` (a Ryzen AI Max allows 16–96 GB) is a
+/// management (`amdgpu.dpm=0`, some virtual machines) a card has neither, and no `pp_dpm_sclk`
+/// either, so VRAM above 8 GB without that file marks a card; with it (power management on, so
+/// `pcie_bw` would be there on a card) it is a Ryzen whose BIOS carves out more than 8 GB and
+/// that `BIG_CARVE_OUT` does not list. A device in `BIG_CARVE_OUT` (a Ryzen AI Max allows 16–96 GB) is a
 /// Radeon in a Ryzen whatever its files and VRAM say: it counts its carve-out or its GTT,
 /// whichever is larger (a large carve-out leaves less memory for GTT).
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -577,7 +586,7 @@ fn amd_device_on_linux(dev: &std::path::Path) -> ((Vendor, String, Option<u64>),
     let card = !apu
         && (dev.join("board_info").exists()
             || dev.join("pcie_bw").exists()
-            || vram.is_some_and(|v| v > 8 << 30));
+            || (vram.is_some_and(|v| v > 8 << 30) && !dev.join("pp_dpm_sclk").exists()));
     let shared = apu || (!card && gtt > vram);
     let gb = if shared { gtt.max(vram) } else { vram }.map(|b| b.div_ceil(1 << 30));
     let name = std::fs::read_to_string(dev.join("product_name"))
@@ -607,18 +616,25 @@ fn intel_on_linux(
     igpu.contains(&true).then(|| intel_igpu(INTEL_IGPU, ram))
 }
 
-/// An AMD graphics card, else an Intel card of its own, else the graphics in an Intel processor
-/// (at pci0:0:2:0: `intel_igpu`), in what FreeBSD's `pciconf -l` lists, and whether it shares
-/// the system's memory.
+/// An AMD graphics card, else the Radeon in a Ryzen (`BIG_CARVE_OUT`: it borrows the system's
+/// memory, `shared_gb` of it), else an Intel card of its own, else the graphics in an Intel
+/// processor (at pci0:0:2:0: `intel_igpu`), in what FreeBSD's `pciconf -l` lists, and whether
+/// it shares the system's memory. A card's memory is not listed there, so it has no size.
 #[cfg_attr(not(target_os = "freebsd"), allow(dead_code))]
 fn card_in_pciconf(list: &str, ram: u64) -> Option<((Vendor, String, Option<u64>), bool)> {
     let display = |l: &&str| l.contains("class=0x03");
     let lines: Vec<&str> = list.lines().filter(display).collect();
-    if lines.iter().any(|l| l.contains("vendor=0x1002")) {
+    let amd: Vec<&&str> = lines.iter().filter(|l| l.contains("vendor=0x1002")).collect();
+    let apu = |l: &&&str| BIG_CARVE_OUT.iter().any(|d| l.contains(&format!("device={d} ")));
+    if amd.iter().any(|l| !apu(l)) {
         return Some(((Vendor::Amd, "AMD Radeon".into(), None), false));
     }
+    let intel_card = lines.iter().any(|l| l.contains("vendor=0x8086") && !l.contains("@pci0:0:2:0:"));
+    if !amd.is_empty() && !intel_card {
+        return Some(((Vendor::Amd, "AMD Radeon".into(), (ram > 0).then(|| shared_gb(ram))), true));
+    }
     let intel: Vec<&&str> = lines.iter().filter(|l| l.contains("vendor=0x8086")).collect();
-    if intel.iter().any(|l| !l.contains("@pci0:0:2:0:")) {
+    if intel_card {
         return Some(((Vendor::Intel, INTEL_CARD.into(), None), false));
     }
     (!intel.is_empty()).then(|| intel_igpu(INTEL_IGPU, ram))
@@ -633,6 +649,9 @@ struct Adapter {
     name: String,
     own: u64,
     shared: u64,
+    /// D3D12's `UMA` flag: the adapter has no memory of its own and uses the system's. `None`
+    /// where D3D12 does not run on it.
+    uma: Option<bool>,
 }
 
 /// The adapters DXGI lists, without software ones (Microsoft's Basic Render Driver).
@@ -658,6 +677,7 @@ fn dxgi_adapters() -> Vec<Adapter> {
         }
         let len = d.Description.iter().position(|&c| c == 0).unwrap_or(128);
         out.push(Adapter {
+            uma: adapter_is_uma(&adapter),
             vendor: d.VendorId,
             device: d.DeviceId,
             name: String::from_utf16_lossy(&d.Description[..len]).trim().to_string(),
@@ -668,9 +688,32 @@ fn dxgi_adapters() -> Vec<Adapter> {
     out
 }
 
+/// Whether D3D12 calls the adapter one with unified memory (`D3D12_FEATURE_DATA_ARCHITECTURE`).
+#[cfg(windows)]
+fn adapter_is_uma(adapter: &windows::Win32::Graphics::Dxgi::IDXGIAdapter1) -> Option<bool> {
+    use windows::Win32::Graphics::{Direct3D::D3D_FEATURE_LEVEL_11_0, Direct3D12::*};
+    let mut device: Option<ID3D12Device> = None;
+    // SAFETY: plain COM calls; the result and the out value are checked, and the struct is the
+    // one the feature asks for, with its size.
+    unsafe {
+        D3D12CreateDevice(adapter, D3D_FEATURE_LEVEL_11_0, &mut device).ok()?;
+        let mut arch = D3D12_FEATURE_DATA_ARCHITECTURE::default();
+        device
+            .as_ref()?
+            .CheckFeatureSupport(
+                D3D12_FEATURE_ARCHITECTURE,
+                (&raw mut arch).cast(),
+                size_of::<D3D12_FEATURE_DATA_ARCHITECTURE>() as u32,
+            )
+            .ok()?;
+        Some(arch.UMA.as_bool())
+    }
+}
+
 /// An AMD or Intel graphics card, else the GPU in the processor, of what DXGI lists (NVIDIA's is
 /// `nvidia-smi`'s), and whether it shares the system's memory: the Radeons of `BIG_CARVE_OUT`,
-/// and any with 2 GB of its own or less (the carve-out a processor's graphics get by default).
+/// and any D3D12 calls a unified-memory adapter (where D3D12 does not run on it: any with 2 GB
+/// of its own or less, the carve-out a processor's graphics get by default).
 /// A shared one counts what Windows lets it borrow (`SharedSystemMemory`, half the memory) or
 /// its carve-out, whichever is larger.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -685,9 +728,7 @@ fn gpu_in_dxgi(adapters: &[Adapter]) -> Option<((Vendor, String, Option<u64>), b
             };
             let carve_out = vendor == Vendor::Amd
                 && BIG_CARVE_OUT.contains(&format!("{:#06x}", a.device).as_str());
-            // shortcut: an old card with 2 GB of its own counts as shared too; tell it apart
-            // (D3D12's UMA flag) if one is ever reported.
-            let shared = carve_out || a.own <= 2 << 30;
+            let shared = carve_out || a.uma.unwrap_or(a.own <= 2 << 30);
             let bytes = if shared { a.own.max(a.shared) } else { a.own };
             // Whole GB, rounded down: what Windows lets it borrow is not quite half the memory.
             let gb = (bytes >= 1 << 30).then(|| bytes >> 30);
@@ -2191,6 +2232,14 @@ mod tests {
             card_in_pciconf(&format!("{igpu}{radeon}"), 48).map(|c| (c.0.0, c.1)),
             Some((Vendor::Amd, false))
         );
+        // A Ryzen's Radeon (Phoenix, 0x15bf) borrows two thirds of the memory; a card beside it
+        // is the one counted.
+        let ryzen = "vgapci0@pci0:6:0:0:\tclass=0x030000 rev=0xc1 hdr=0x00 vendor=0x1002 device=0x15bf subvendor=0x1043 subdevice=0x1ac2\n";
+        assert_eq!(
+            card_in_pciconf(ryzen, 48),
+            Some(((Vendor::Amd, "AMD Radeon".into(), Some(32)), true))
+        );
+        assert_eq!(card_in_pciconf(&format!("{ryzen}{radeon}"), 48).map(|c| c.1), Some(false));
     }
 
     /// The graphics in an Intel processor (at 00:02.0, i915 or xe) borrow two thirds of the
@@ -2237,6 +2286,7 @@ mod tests {
             name: name.into(),
             own,
             shared,
+            uma: None,
         };
         let uhd = a(0x8086, 0x4680, "Intel(R) UHD Graphics 770", GIB / 8, 16 * GIB - 1);
         let radeon780 = a(0x1002, 0x15bf, "AMD Radeon 780M Graphics", 2 * GIB, 15 * GIB);
@@ -2262,6 +2312,18 @@ mod tests {
             Some(((Vendor::Amd, "AMD Radeon RX 7900 XTX".into(), Some(24)), false))
         );
         assert_eq!(gpu_in_dxgi(&[rtx]), None);
+        // An old card with 2 GB of its own: D3D12 says it is no UMA adapter, so it counts its
+        // own memory; a processor's graphics with 4 GB carved out say they are.
+        let old = Adapter { uma: Some(false), ..a(0x1002, 0x6810, "AMD Radeon HD 7850", 2 * GIB, 8 * GIB) };
+        assert_eq!(
+            gpu_in_dxgi(std::slice::from_ref(&old)),
+            Some(((Vendor::Amd, old.name.clone(), Some(2)), false))
+        );
+        let xe = Adapter { uma: Some(true), ..a(0x8086, 0x9a49, "Intel(R) Iris(R) Xe Graphics", 4 * GIB, 16 * GIB) };
+        assert_eq!(
+            gpu_in_dxgi(&[xe]),
+            Some(((Vendor::Intel, "Intel(R) Iris(R) Xe Graphics".into(), Some(16)), true))
+        );
     }
 
     #[test]
@@ -2388,6 +2450,17 @@ mod tests {
                 ("mem_info_gtt_total", &(32 * GIB).to_string()),
             ],
         );
+        // A Ryzen of a generation not in `BIG_CARVE_OUT`, 16 GB carved out, on a kernel before
+        // 6.7: power management is on (`pp_dpm_sclk`) and `pcie_bw` hidden, so not a card.
+        let unlisted = dev(
+            "unlisted",
+            &[
+                ("device", "0x9999\n"),
+                ("pp_dpm_sclk", "0: 400Mhz\n"),
+                ("mem_info_vram_total", &(16 * GIB).to_string()),
+                ("mem_info_gtt_total", &(40 * GIB).to_string()),
+            ],
+        );
         // A desktop Ryzen's small Radeon listed before a card: the card.
         let both: Vec<_> = ryzen.iter().chain(&card).cloned().collect();
         let got = |d| amd_on_linux(d).map(|((_, n, gb), s)| (n, gb, s));
@@ -2407,6 +2480,7 @@ mod tests {
         assert_eq!(got(&big_carve), Some(("AMD Radeon".into(), Some(60), true)));
         assert_eq!(got(&ai_max), Some(("AMD Radeon".into(), Some(64), true)));
         assert_eq!(got(&ai_max_small), Some(("AMD Radeon".into(), Some(56), true)));
+        assert_eq!(got(&unlisted), Some(("AMD Radeon".into(), Some(40), true)));
         assert_eq!(got(&big_card), Some(("AMD Radeon".into(), Some(24), false)));
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -2446,6 +2520,15 @@ mod tests {
         );
         assert_eq!(read("Orin, [Not Supported]\n").map(|r| r.2), Some(true));
         assert_eq!(read(""), None);
+        // Several GPUs: their memory added up; the name carries the count when all are alike.
+        assert_eq!(
+            read("GeForce RTX 3060, 12288\nGeForce RTX 3060, 12288\n"),
+            Some(("GeForce RTX 3060 ×2".into(), Some(24), false))
+        );
+        assert_eq!(
+            read("RTX 4090, 24564\nRTX 3060, 12288\n"),
+            Some(("RTX 4090".into(), Some(36), false))
+        );
         assert_eq!(
             nvidia_in_smi("NVIDIA GB10, [N/A]", 0).map(|r| r.0.2),
             Some(None)
