@@ -5623,5 +5623,6 @@
  "plugins.ready_tui": "{name} heeft {file} gelezen: {view} erop toont het.",
  "plugins.picture_too_large": "de afbeelding is te groot voor het voorbeeld ({size})",
  "plugins.more_columns": "nog {n} kolommen",
- "disk.report.error.plugin": "deze plug-in faalde vijf keer: hij leest geen bestanden meer tot de volgende doorloop"
+ "disk.report.error.plugin": "deze plug-in faalde vijf keer: hij leest geen bestanden meer tot de volgende doorloop",
+ "disk.report.error.plugins_unknown": "de keuzes van de plug-ins konden niet worden gelezen: bestanden die plug-ins lezen blijven zoals ze zijn"
 }

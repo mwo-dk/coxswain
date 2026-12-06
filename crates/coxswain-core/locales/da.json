@@ -5623,5 +5623,6 @@
  "plugins.ready_tui": "{name} har læst {file}: {view} på den viser den.",
  "plugins.picture_too_large": "billedet er for stort til forhåndsvisning ({size})",
  "plugins.more_columns": "{n} kolonner mere",
- "disk.report.error.plugin": "dette plugin fejlede fem gange: det læser ikke flere filer før næste gennemgang"
+ "disk.report.error.plugin": "dette plugin fejlede fem gange: det læser ikke flere filer før næste gennemgang",
+ "disk.report.error.plugins_unknown": "plugins' valg kunne ikke læses: filer, som plugins læser, bliver som de er"
 }

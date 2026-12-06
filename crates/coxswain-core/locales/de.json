@@ -5623,5 +5623,6 @@
  "plugins.ready_tui": "{name} hat {file} gelesen: {view} darauf zeigt sie.",
  "plugins.picture_too_large": "das Bild ist für die Vorschau zu groß ({size})",
  "plugins.more_columns": "{n} weitere Spalten",
- "disk.report.error.plugin": "dieses Plugin ist fünfmal gescheitert: es liest bis zum nächsten Durchgang keine Dateien mehr"
+ "disk.report.error.plugin": "dieses Plugin ist fünfmal gescheitert: es liest bis zum nächsten Durchgang keine Dateien mehr",
+ "disk.report.error.plugins_unknown": "die Auswahl der Plugins ließ sich nicht lesen: Dateien, die Plugins lesen, bleiben, wie sie sind"
 }

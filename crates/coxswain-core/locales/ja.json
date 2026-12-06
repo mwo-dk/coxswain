@@ -5525,5 +5525,6 @@
  "plugins.ready_tui": "{name} が {file} を読みました。その上で {view} を押すと表示します。",
  "plugins.picture_too_large": "画像が大きすぎてプレビューできません（{size}）",
  "plugins.more_columns": "ほか {n} 列",
- "disk.report.error.plugin": "このプラグインは 5 回失敗しました。次のスキャンまでファイルを読みません"
+ "disk.report.error.plugin": "このプラグインは 5 回失敗しました。次のスキャンまでファイルを読みません",
+ "disk.report.error.plugins_unknown": "プラグインの選択を読めませんでした。プラグインが読むファイルはそのままです"
 }

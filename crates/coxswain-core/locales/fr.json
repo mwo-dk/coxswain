@@ -5721,5 +5721,6 @@
  "plugins.ready_tui": "{name} a lu {file} : {view} dessus l'affiche.",
  "plugins.picture_too_large": "l'image est trop grande pour l'aperçu ({size})",
  "plugins.more_columns": "{n} colonnes de plus",
- "disk.report.error.plugin": "cette extension a échoué cinq fois : elle ne lit plus de fichiers jusqu'au prochain parcours"
+ "disk.report.error.plugin": "cette extension a échoué cinq fois : elle ne lit plus de fichiers jusqu'au prochain parcours",
+ "disk.report.error.plugins_unknown": "les choix des extensions n'ont pas pu être lus : les fichiers qu'elles lisent restent tels quels"
 }

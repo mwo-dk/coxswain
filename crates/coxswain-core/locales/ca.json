@@ -5721,5 +5721,6 @@
  "plugins.ready_tui": "{name} ha llegit {file}: {view} a sobre el mostra.",
  "plugins.picture_too_large": "la imatge és massa gran per previsualitzar-la ({size})",
  "plugins.more_columns": "{n} columnes més",
- "disk.report.error.plugin": "aquest connector ha fallat cinc vegades: no llegeix més fitxers fins a la propera exploració"
+ "disk.report.error.plugin": "aquest connector ha fallat cinc vegades: no llegeix més fitxers fins a la propera exploració",
+ "disk.report.error.plugins_unknown": "no s'han pogut llegir les opcions dels connectors: els fitxers que llegeixen es deixen com estan"
 }

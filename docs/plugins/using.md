@@ -80,12 +80,16 @@ The text a plugin gives with each preview is what Find (words and meaning) and A
 the plugin shows, as of any other reader. The search helper calls the plugin with less than a
 preview gets: 2 seconds, 64 MiB and fuel to match, and never for a file larger than *Largest file
 read* (`text_max_size`). A plugin that runs out of time, fuel or memory, or stops, five times in
-one scan gets no more files in that scan: the rest stay unread for the next one, and the search
+one scan gets no more files in that scan (a file it declines, or one that cannot be read, counts
+only when it took more than a second): the rest stay unread for the next one, and the search
 store's list of errors names the plugin once (its report under *Disk use*,
 [Disk use](../reference/disk-use.md)). Compare and
 a mail's attachments never run a plugin, nor do files inside archives (as the preview). When
-config.toml cannot be read, or the plugins folder cannot be listed, the scan leaves what plugins
-read as it is until both can be.
+config.toml cannot be read, or the plugins folder, a plugin's folder or its `plugin.toml` cannot
+be read, the scan leaves what plugins read as it is, and leaves unread the files a plugin may
+take (of its extensions, and for a part told by its first bytes every file Coxswain shows as
+text), until all can be; the list of errors says *plugins' choices could not be read: files
+plugins read are left as they are* once a scan.
 
 What a user's machine reads again, and nothing more:
 

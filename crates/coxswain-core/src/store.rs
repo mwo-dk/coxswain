@@ -2173,21 +2173,26 @@ impl Store {
         }
         // New or raised: what the plugin can take is read again, in one pass over the names.
         if !new.is_empty() {
-            let rows: Vec<(i64, String, bool)> = tx
-                .prepare("SELECT id, path, has_text FROM files WHERE has_text IS NOT NULL")?
-                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-                .collect::<rusqlite::Result<_>>()?;
-            let mut again = tx.prepare("UPDATE files SET has_text = NULL WHERE id = ?1")?;
-            for (id, path, has_text) in rows {
-                let name = path.rsplit(['/', '\\']).next().unwrap_or(&path).to_lowercase();
-                let ext = name.rsplit_once('.').map(|(_, e)| e);
-                let takes = new.iter().any(|r| match &r.end {
-                    Some(e) => ext == Some(e.as_str()) && (r.all || !has_text),
-                    None => !has_text && crate::viewers::kind_of(&name, false) == "text",
-                });
-                if takes {
-                    again.execute([id])?;
+            let mut ids = vec![];
+            {
+                let mut q = tx.prepare("SELECT id, path, has_text FROM files WHERE has_text IS NOT NULL AND inside IS NULL")?;
+                let mut rows = q.query([])?;
+                while let Some(r) = rows.next()? {
+                    let (path, has_text): (String, bool) = (r.get(1)?, r.get(2)?);
+                    let name = path.rsplit(['/', '\\']).next().unwrap_or(&path).to_lowercase();
+                    let ext = name.rsplit_once('.').map(|(_, e)| e);
+                    let takes = new.iter().any(|r| match &r.end {
+                        Some(e) => ext == Some(e.as_str()) && (r.all || !has_text),
+                        None => !has_text && crate::viewers::kind_of(&name, false) == "text",
+                    });
+                    if takes {
+                        ids.push(r.get::<_, i64>(0)?);
+                    }
                 }
+            }
+            let mut again = tx.prepare("UPDATE files SET has_text = NULL WHERE id = ?1")?;
+            for id in ids {
+                again.execute([id])?;
             }
             drop(again);
             for r in new {
@@ -2199,6 +2204,30 @@ impl Store {
         } else {
             tx.commit()
         }
+    }
+
+    /// What the readers this store was read with may take (`readers.plugin.*` in `meta`), for a
+    /// scan that does not know what plugins read now: those files are left unread until one does.
+    #[cfg(feature = "plugins")]
+    pub(crate) fn plugin_left(&self) -> rusqlite::Result<PluginLeft> {
+        let keys: Vec<String> = self
+            .db
+            .lock()
+            .unwrap()
+            .prepare("SELECT key FROM meta WHERE key LIKE 'readers.plugin.%'")?
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut left = PluginLeft::default();
+        for key in keys {
+            // `readers.plugin.<part>.<ending or bytes>.<all|bin>`
+            let end = key.rsplit('.').nth(1).unwrap_or("").to_string();
+            if end == "bytes" {
+                left.bytes = true;
+            } else {
+                left.ends.push(end);
+            }
+        }
+        Ok(left)
     }
 
     /// Which plugin part read each file just read, or none (Coxswain's own reader): kept, so the
@@ -3414,13 +3443,33 @@ pub(crate) fn roots(cfg: &SearchConfig) -> Vec<PathBuf> {
 const WITH_VECTORS: &str =
     "SELECT count(*) FROM files f WHERE embedded = 1 OR (embedded IN (2, 3) AND EXISTS (SELECT 1 FROM chunks c WHERE c.file = f.id))";
 
+/// What a scan that does not know what plugins read leaves unread (`Store::plugin_left`): files
+/// of an ending a plugin reader had, and with a reader told by first bytes, every file Coxswain
+/// shows as text.
+#[cfg(feature = "plugins")]
+#[derive(Debug, Default)]
+pub(crate) struct PluginLeft {
+    ends: Vec<String>,
+    bytes: bool,
+}
+
+#[cfg(feature = "plugins")]
+impl PluginLeft {
+    pub(crate) fn takes(&self, path: &str) -> bool {
+        let name = path.rsplit(['/', '\\']).next().unwrap_or(path).to_lowercase();
+        name.rsplit_once('.').is_some_and(|(_, e)| self.ends.iter().any(|x| x == e))
+            || (self.bytes && crate::viewers::kind_of(&name, false) == "text")
+    }
+}
+
 /// The errors the store notes in words of its own, as they are kept (in English, so every
 /// version reads them alike), with the key of the words they are shown in (`disk`).
-pub(crate) const NOTED: [(&str, &str); 4] = [
+pub(crate) const NOTED: [(&str, &str); 5] = [
     ("took too long", "disk.report.error.too_long"),
     ("could not be read to its end", "disk.report.error.unread"),
     ("read only in part: its reader's time ran out", "disk.report.error.part"),
     ("this plugin failed five times: it reads no more files until the next scan", "disk.report.error.plugin"),
+    ("plugins' choices could not be read: files plugins read are left as they are", "disk.report.error.plugins_unknown"),
 ];
 
 /// A noted error as it is shown: in the user's language when it is one of the store's own.
@@ -3907,7 +3956,7 @@ fn scan_for(
     let began = now();
     // Every plugin gets files again in this scan, whatever failed in the last (#1288).
     #[cfg(feature = "plugins")]
-    let plugins_known = crate::plugins::run::scan_started();
+    let plugin_readers = crate::plugins::run::scan_started();
     // Changes no longer kept go at once, before the walk.
     drop_changes(store, cfg)?;
     let (roots, offline) = place(store, cfg)?;
@@ -4003,9 +4052,11 @@ fn scan_for(
     // `content` (`plugin_readers`): only what it can claim is read again.
     // Not when what plugins show is not known (config.toml did not load, the plugins folder
     // could not be listed): what they read stays as it is, rather than be dropped and redone.
+    // The store says so once a scan.
     #[cfg(feature = "plugins")]
-    if plugins_known {
-        store.plugin_readers(&crate::plugins::registry::readers())?;
+    match &plugin_readers {
+        Some(now) => store.plugin_readers(now)?,
+        None => store.note_error(None, NOTED[4].0),
     }
     // Apache Tika, once it is turned on and its image is there: its own version, so a change
     // to what it gets reads only its files again. Nothing while it is off.
@@ -4935,6 +4986,9 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Resul
     // as one without text: it keeps what it had, and waits for its disk or for the next scan.
     let away: Vec<(String, String)> = store.offline.lock().unwrap().iter().map(|o| below(&o.at)).collect();
     let away = |p: &str| away.iter().any(|(from, to)| p > from.as_str() && p < to.as_str());
+    // What plugins read not known this scan (`run::scan_started`): what they may take waits.
+    #[cfg(feature = "plugins")]
+    let plugin_left = if crate::plugins::run::scan_knows() { None } else { Some(store.plugin_left()?) };
     loop {
         let batch = store.unread_disk(after, 200)?;
         let Some(last) = batch.last() else { break };
@@ -4960,9 +5014,12 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Resul
             let cap = if keep { crate::extract::EVERYTHING_TEXT } else { crate::extract::MAX_TEXT };
             // A file that ran past a program's time limit (a LibreOffice that never ends) is
             // not given another two minutes each time its program comes back, until it changes.
-            // What plugins show not known this scan: a file a plugin read is left as it is.
+            // What plugins show not known this scan: a file a plugin read, or one a plugin may
+            // take, is left as it is, for a scan that knows.
             #[cfg(feature = "plugins")]
-            if !crate::plugins::run::scan_knows() && store.plugin_part(*id).is_some() {
+            if let Some(left) = &plugin_left
+                && (store.plugin_part(*id).is_some() || left.takes(path))
+            {
                 continue;
             }
             let text = if left_out_file(path, cfg) {

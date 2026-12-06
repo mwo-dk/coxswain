@@ -5623,5 +5623,6 @@
  "plugins.ready_tui": "{name} luges faili {file}: {view} selle peal näitab seda.",
  "plugins.picture_too_large": "pilt on eelvaate jaoks liiga suur ({size})",
  "plugins.more_columns": "veel {n} veergu",
- "disk.report.error.plugin": "see pistikprogramm nurjus viis korda: see ei loe enne järgmist läbikäiku rohkem faile"
+ "disk.report.error.plugin": "see pistikprogramm nurjus viis korda: see ei loe enne järgmist läbikäiku rohkem faile",
+ "disk.report.error.plugins_unknown": "pistikprogrammide valikuid ei saanud lugeda: failid, mida need loevad, jäävad nii, nagu on"
 }

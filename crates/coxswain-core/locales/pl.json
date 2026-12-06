@@ -5819,5 +5819,6 @@
  "plugins.ready_tui": "{name} przeczytał {file}: {view} na nim go pokazuje.",
  "plugins.picture_too_large": "obraz jest za duży na podgląd ({size})",
  "plugins.more_columns": "jeszcze {n} kolumn",
- "disk.report.error.plugin": "ta wtyczka zawiodła pięć razy: do następnego przeszukania nie czyta więcej plików"
+ "disk.report.error.plugin": "ta wtyczka zawiodła pięć razy: do następnego przeszukania nie czyta więcej plików",
+ "disk.report.error.plugins_unknown": "nie udało się odczytać wyborów wtyczek: pliki czytane przez wtyczki zostają bez zmian"
 }

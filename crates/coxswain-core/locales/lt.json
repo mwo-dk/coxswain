@@ -5721,5 +5721,6 @@
  "plugins.ready_tui": "{name} perskaitė {file}: {view} ant jo jį parodo.",
  "plugins.picture_too_large": "paveikslas per didelis peržiūrai ({size})",
  "plugins.more_columns": "dar {n} stulpelių",
- "disk.report.error.plugin": "šis papildinys nepavyko penkis kartus: iki kito peržiūrėjimo jis daugiau failų neskaito"
+ "disk.report.error.plugin": "šis papildinys nepavyko penkis kartus: iki kito peržiūrėjimo jis daugiau failų neskaito",
+ "disk.report.error.plugins_unknown": "nepavyko perskaityti papildinių pasirinkimų: papildinių skaitomi failai paliekami, kokie yra"
 }

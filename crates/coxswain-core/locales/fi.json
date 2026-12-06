@@ -5623,5 +5623,6 @@
  "plugins.ready_tui": "{name} luki tiedoston {file}: {view} sen kohdalla näyttää sen.",
  "plugins.picture_too_large": "kuva on liian suuri esikatseltavaksi ({size})",
  "plugins.more_columns": "{n} saraketta lisää",
- "disk.report.error.plugin": "tämä liitännäinen epäonnistui viisi kertaa: se ei lue enempää tiedostoja ennen seuraavaa läpikäyntiä"
+ "disk.report.error.plugin": "tämä liitännäinen epäonnistui viisi kertaa: se ei lue enempää tiedostoja ennen seuraavaa läpikäyntiä",
+ "disk.report.error.plugins_unknown": "liitännäisten valintoja ei voitu lukea: liitännäisten lukemat tiedostot jätetään ennalleen"
 }

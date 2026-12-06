@@ -5721,5 +5721,6 @@
  "plugins.ready_tui": "{name} leyó {file}: {view} sobre él lo muestra.",
  "plugins.picture_too_large": "la imagen es demasiado grande para la vista previa ({size})",
  "plugins.more_columns": "{n} columnas más",
- "disk.report.error.plugin": "este complemento falló cinco veces: no lee más archivos hasta el próximo recorrido"
+ "disk.report.error.plugin": "este complemento falló cinco veces: no lee más archivos hasta el próximo recorrido",
+ "disk.report.error.plugins_unknown": "no se pudieron leer las opciones de los complementos: los archivos que leen quedan como están"
 }

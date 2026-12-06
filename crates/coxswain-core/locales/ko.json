@@ -5525,5 +5525,6 @@
  "plugins.ready_tui": "{name}이(가) {file}을(를) 읽었습니다. 그 위에서 {view}을 누르면 보입니다.",
  "plugins.picture_too_large": "그림이 너무 커서 미리 볼 수 없습니다({size})",
  "plugins.more_columns": "열 {n}개 더",
- "disk.report.error.plugin": "이 플러그인이 다섯 번 실패했습니다. 다음 검색까지 파일을 더 읽지 않습니다"
+ "disk.report.error.plugin": "이 플러그인이 다섯 번 실패했습니다. 다음 검색까지 파일을 더 읽지 않습니다",
+ "disk.report.error.plugins_unknown": "플러그인 선택을 읽을 수 없습니다. 플러그인이 읽는 파일은 그대로 둡니다"
 }

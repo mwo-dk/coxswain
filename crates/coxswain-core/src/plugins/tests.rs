@@ -599,7 +599,7 @@ fn an_installed_plugin_shows_and_reads_a_file_it_claims() {
     assert!(names("smp").is_empty());
     store.put_chunk(&note);
     // Not chosen: the plugin may take only files without text, so nothing with text is read again.
-    store.plugin_readers(&registry::readers()).unwrap();
+    store.plugin_readers(&registry::readers().unwrap()).unwrap();
     assert_eq!((store.read_state(&launches), store.read_state(&words)), (Some(true), Some(true)), "a text file is not read again on install");
     // Chosen for .smp: its text files are read through it.
     let mut chosen = crate::config::PluginsConfig::default();
@@ -629,10 +629,31 @@ fn an_installed_plugin_shows_and_reads_a_file_it_claims() {
             assert_eq!(names("smp"), ["launches.smp"], "kept while the folder cannot be listed");
         }
     }
+    // A file of its type that comes while not known is left unread, so the plugin gets it once
+    // it is known again (Coxswain's reader would keep it from the plugin for good); the store
+    // says why, once a scan.
+    let fresh = docs.join("fresh.smp");
+    std::fs::write(&fresh, "SAMPLE1 table
+rocket	crew
+Lift	4
+").unwrap();
     registry::set_unknown();
     scan(&store, &scfg, &go).unwrap();
     assert_eq!(names("smp"), ["launches.smp"], "kept while config.toml does not load");
+    assert_eq!(store.read_state(&fresh), None, "left for a scan that knows");
+    assert!(store.noted().iter().any(|(p, w)| p.is_none() && w == crate::store::NOTED[4].0), "{:?}", store.noted());
+    // A plugin's plugin.toml that cannot be read: not known either.
+    let broken = install::folder().unwrap().join("broken").join("1.0.0");
+    std::fs::create_dir_all(&broken).unwrap();
+    std::fs::write(broken.join("plugin.toml"), "not a manifest").unwrap();
     registry::set(&chosen);
+    assert!(registry::readers().is_none());
+    scan(&store, &scfg, &go).unwrap();
+    assert_eq!(store.read_state(&fresh), None, "left while a plugin.toml cannot be read");
+    std::fs::remove_dir_all(broken.parent().unwrap()).unwrap();
+    scan(&store, &scfg, &go).unwrap();
+    assert_eq!(store.part_of(&fresh).as_deref(), Some("sample/smp"), "read through the plugin once known");
+    std::fs::remove_file(&fresh).unwrap();
     // The manifest's content raised: what the part read is read again, its passages dropped.
     store.put_chunk(&launches);
     let raised = dir.join("raised");
@@ -642,7 +663,7 @@ fn an_installed_plugin_shows_and_reads_a_file_it_claims() {
     let toml = std::fs::read_to_string(pkg_dir.join("plugin.toml")).unwrap().replace("kind = \"wasm\"", "kind = \"wasm\"\ncontent = 2");
     std::fs::write(raised.join("plugin.toml"), toml).unwrap();
     install::Package::read(&raised).unwrap().install(true).unwrap();
-    store.plugin_readers(&registry::readers()).unwrap();
+    store.plugin_readers(&registry::readers().unwrap()).unwrap();
     assert_eq!((store.chunks_of(&launches), store.read_state(&launches)), (0, None), "dropped and waiting to be read");
     scan(&store, &scfg, &go).unwrap();
     assert_eq!(names("smp"), ["launches.smp"]);
@@ -654,6 +675,19 @@ fn an_installed_plugin_shows_and_reads_a_file_it_claims() {
     let unread = (0..6).filter(|i| store.read_state(&docs.join(format!("loop{i}.smp"))).is_none()).count();
     assert_eq!(unread, 2, "the fifth failure and the sixth file wait for the next scan");
     assert!(store.noted().iter().any(|(p, w)| p.as_deref() == Some("Sample reader") && w == crate::store::NOTED[3].0), "{:?}", store.noted());
+    // A plugin's quick refusals do not count against it: five files it declines, then one it
+    // reads, in one scan.
+    let c = registry::claim(&launches).unwrap();
+    run::scan_started();
+    for i in 0..5 {
+        let no = docs.join(format!("no{i}.smp"));
+        std::fs::write(&no, "SAMPLE1 error\n").unwrap();
+        assert_eq!(run::text(&no, &c), run::Text::Read(None));
+    }
+    assert!(matches!(run::text(&launches, &c), run::Text::Read(Some(_))), "the good one is read");
+    for i in 0..5 {
+        std::fs::remove_file(docs.join(format!("no{i}.smp"))).unwrap();
+    }
     // Files gone: their rows go; a file coming after (its id may be reused) has none.
     let rows = store.plugin_rows();
     for i in 0..6 {

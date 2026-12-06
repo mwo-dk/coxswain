@@ -127,8 +127,14 @@ pub struct Reader {
 /// ticked for text. A part told by its first bytes alone is one reader of no ending, of files
 /// without text only (a ticked one included: what text files start with is not known before
 /// they are read).
-pub fn readers() -> Vec<Reader> {
-    readers_in(&installed(), &choices())
+///
+/// `None` when the plugins folder, a plugin's folder or its `plugin.toml` cannot be read: what
+/// plugins read is then not known, and the store leaves it as it is (#1288).
+pub fn readers() -> Option<Vec<Reader>> {
+    if !known() || install::list().iter().any(Result::is_err) {
+        return None;
+    }
+    Some(readers_in(&installed(), &choices()))
 }
 
 fn readers_in(installed: &[(Manifest, PathBuf)], cfg: &PluginsConfig) -> Vec<Reader> {

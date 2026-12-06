@@ -76,13 +76,13 @@ thread_local! {
     static KNOWN: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
 }
 
-/// A scan begins on this thread: every plugin gets files again, and whether what plugins show
-/// is known is asked once for the scan. Returns that.
-pub fn scan_started() -> bool {
+/// A scan begins on this thread: every plugin gets files again, and what plugins read is
+/// asked once for the scan (`registry::readers`). Returns that, `None` when it is not known.
+pub fn scan_started() -> Option<Vec<super::registry::Reader>> {
     FAILED.with(|f| f.borrow_mut().clear());
-    let known = super::registry::known();
-    KNOWN.with(|k| k.set(known));
-    known
+    let readers = super::registry::readers();
+    KNOWN.with(|k| k.set(readers.is_some()));
+    readers
 }
 
 /// Whether this thread's scan knows what plugins show: when not, no plugin is run.
@@ -101,8 +101,10 @@ pub enum Text {
 }
 
 /// The text of the file at `path` for Find and Ask through the plugin `c` claims it with, in
-/// the search helper's limits. Every call that fails (whatever the reason) or takes more than
-/// half its deadline counts against the plugin; at `FAILURES` in a scan it gets no more files.
+/// the search helper's limits. Every call that fails or takes more than half its deadline
+/// counts against the plugin, except a plugin's own refusal of a file (`Error::Plugin`) or a
+/// file that cannot be read (`Error::Io`) when quick; at `FAILURES` in a scan it gets no more
+/// files. The clock starts once the plugin is compiled, so its first file is not slow for that.
 pub fn text(path: &Path, c: &Claim) -> Text {
     let id = &c.manifest.id;
     let failures = || FAILED.with(|f| f.borrow().iter().find(|(i, _)| i == id).map_or(0, |(_, n)| *n));
@@ -110,14 +112,19 @@ pub fn text(path: &Path, c: &Claim) -> Text {
         return Text::Left { first: false };
     }
     let limits = helper_limits();
-    let began = std::time::Instant::now();
+    let mut began = std::time::Instant::now();
     let got = loaded(c).and_then(|plugin| {
+        began = std::time::Instant::now();
         let shown = install::open_shown(path).map_err(Error::Io)?;
         let (more, _missing) = install::companions(path, c.read());
         plugin.preview(&c.read, std::iter::once(shown).chain(more).collect(), &limits)
     });
     let slow = began.elapsed() > limits.deadline / 2;
-    if got.is_ok() && !slow {
+    let counts = match &got {
+        Ok(_) | Err(Error::Plugin(_) | Error::Io(_)) => slow,
+        Err(_) => true,
+    };
+    if !counts {
         return Text::Read(got.ok().map(|p| p.text));
     }
     let n = FAILED.with(|f| {
