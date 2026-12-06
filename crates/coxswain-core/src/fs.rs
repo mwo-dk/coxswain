@@ -1225,17 +1225,28 @@ pub(crate) struct Moved {
     /// Folders of the original its owner may not write (`0555`), opened to take their files
     /// out: path, device, inode, mode, closed again by `close` where the move left them.
     opened: Vec<(PathBuf, u64, u64, u32)>,
-    /// A file with more than one name, by device and inode: where its first name went, the
-    /// original held open so no other file gets its inode meanwhile, and how many of its names
-    /// are to come.
+    /// A file with more than one name, by device and inode: where its first name went, that
+    /// copy's date, the file's own date and birth time (`birth`), and how many of its names are
+    /// to come. Nothing is held open: names outside what is moved never come, and a move holding
+    /// their files would run out of open files (#1265).
     #[cfg(unix)]
-    linked: std::collections::HashMap<(u64, u64), (PathBuf, fs::File, u64)>,
+    linked: std::collections::HashMap<(u64, u64), Linked>,
 }
 
-/// At most this many files with other names are held open by one move; past them a name is
-/// copied as a file of its own. A name outside what is moved keeps its place to the end.
 #[cfg(unix)]
-const LINKED: usize = 1024;
+#[derive(Debug)]
+struct Linked {
+    first: PathBuf,
+    copied: Option<std::time::SystemTime>,
+    dated: Option<std::time::SystemTime>,
+    born: Option<std::time::SystemTime>,
+    left: u64,
+}
+
+/// At most this many files with other names are remembered by one move; past them a name is
+/// copied as a file of its own.
+#[cfg(unix)]
+const LINKED: usize = 1 << 16;
 
 /// Move `src` to `to` on another disk, file by file: each copied, checked (written to the disk,
 /// as long as the original) and only then its original deleted, so every file is in one
@@ -1252,17 +1263,16 @@ fn move_across(src: &Path, to: &Path, log: &mut Moved) -> io::Result<()> {
             log.done.push((src.to_path_buf(), to.to_path_buf()));
             return Ok(());
         }
-        // Its other names to come: the original held open, so its inode is no other file's.
-        #[cfg(unix)]
-        let held = {
-            use std::os::unix::fs::MetadataExt;
-            (meta.is_file() && meta.nlink() > 1 && log.linked.len() < LINKED).then(|| fs::File::open(src).ok()).flatten()
-        };
         move_file(src, to, &meta)?;
+        // Its other names to come are linked to this copy.
         #[cfg(unix)]
-        if let Some(f) = held {
+        {
             use std::os::unix::fs::MetadataExt;
-            log.linked.insert((meta.dev(), meta.ino()), (to.to_path_buf(), f, meta.nlink() - 1));
+            if meta.is_file() && meta.nlink() > 1 && log.linked.len() < LINKED {
+                let copied = fs::symlink_metadata(to).and_then(|c| c.modified()).ok();
+                let e = Linked { first: to.to_path_buf(), copied, dated: meta.modified().ok(), born: birth(&meta), left: meta.nlink() - 1 };
+                log.linked.insert((meta.dev(), meta.ino()), e);
+            }
         }
         log.done.push((src.to_path_buf(), to.to_path_buf()));
         return Ok(());
@@ -1298,16 +1308,31 @@ fn move_across(src: &Path, to: &Path, log: &mut Moved) -> io::Result<()> {
     Ok(())
 }
 
-/// A second name of a file this move took already: made a link to its copy (unchanged since,
-/// as long and as old), then the name removed. False when it is no such name, or the copy
-/// cannot be linked: then it is copied as a file of its own.
+/// A second name of a file this move took already: made a link to its copy, then the name
+/// removed. Its inode is not held, so it may be another file's by now (every other name
+/// removed meanwhile): linked only when the copy and the file are unchanged since the copy was
+/// made (as long, as dated) and the name is the same file still, by its birth time where it
+/// tells (`birth`), else by its bytes. False when it is no such name, or the copy cannot be
+/// linked: then it is copied as a file of its own.
 #[cfg(unix)]
 fn linked(src: &Path, to: &Path, meta: &fs::Metadata, log: &mut Moved) -> io::Result<bool> {
     use std::os::unix::fs::MetadataExt;
     let key = (meta.dev(), meta.ino());
-    let Some((first, _, _)) = log.linked.get(&key) else { return Ok(false) };
-    let same = fs::symlink_metadata(first).is_ok_and(|c| c.is_file() && c.len() == meta.len() && c.modified().ok() == meta.modified().ok());
-    if !meta.is_file() || !same || fs::hard_link(first, to).is_err() {
+    let Some(e) = log.linked.get(&key) else { return Ok(false) };
+    // Never opened when it is no file: a pipe would wait for ever.
+    if !meta.is_file() {
+        return Ok(false);
+    }
+    let unchanged = e.copied.is_some()
+        && e.dated.is_some()
+        && meta.modified().ok() == e.dated
+        && fs::symlink_metadata(&e.first).is_ok_and(|c| c.is_file() && c.len() == meta.len() && c.modified().ok() == e.copied);
+    let same = unchanged
+        && match (e.born, birth(meta)) {
+            (Some(a), Some(b)) if a == b => true,
+            _ => crate::compare::folders::same_bytes(src, &e.first, &crate::stop::flag()).unwrap_or(false),
+        };
+    if !same || fs::hard_link(&e.first, to).is_err() {
         return Ok(false);
     }
     if let Err(e) = remove_entry(src) {
@@ -1315,12 +1340,20 @@ fn linked(src: &Path, to: &Path, meta: &fs::Metadata, log: &mut Moved) -> io::Re
         return Err(e);
     }
     if let Some(e) = log.linked.get_mut(&key) {
-        e.2 -= 1;
-        if e.2 == 0 {
+        e.left -= 1;
+        if e.left == 0 {
             log.linked.remove(&key);
         }
     }
     Ok(true)
+}
+
+/// A file's birth time where it tells one file from another: Linux's, which only the kernel
+/// sets and leaves out where the disk keeps none. The BSDs and macOS give a constant one on
+/// disks without it (NFS, UFS1), and `utimes` sets it back to an older date (UFS2, APFS).
+#[cfg(unix)]
+fn birth(meta: &fs::Metadata) -> Option<std::time::SystemTime> {
+    if cfg!(any(target_os = "linux", target_os = "android")) { meta.created().ok() } else { None }
 }
 
 /// What a rename would have kept of `src` (`meta`, read before it moved), given to its copy
@@ -3336,6 +3369,96 @@ mod tests {
             assert_eq!(xattr::get(to.join("a.txt"), "user.coxswain").unwrap().as_deref(), Some(&b"kept"[..]));
             assert_eq!(xattr::get(to.join("z.txt"), "user.coxswain").unwrap().as_deref(), Some(&b"ro"[..]));
         }
+    }
+
+    /// A move across disks holds no file open for its other names (#1265): 600 files, each with
+    /// a second name outside what is moved, go over with the process allowed 256 open files
+    /// (macOS's default; OpenBSD's is 512), and two names inside stay one file. Run as a child
+    /// with that limit, so no other test shares it.
+    #[cfg(unix)]
+    #[test]
+    fn a_move_across_disks_holds_no_file_open_for_names_outside() {
+        use super::{bin_move, Scratch, ACROSS};
+        use std::os::unix::fs::MetadataExt;
+        const CHILD: &str = "COXSWAIN_TEST_FEW_FILES";
+        if std::env::var_os(CHILD).is_none() {
+            let program = crate::TestProgram::new();
+            let out = std::process::Command::new(program.path())
+                .args(["fs::tests::a_move_across_disks_holds_no_file_open_for_names_outside", "--exact", "--test-threads=1", "--nocapture"])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&out.stdout);
+            // `1 passed`: the child ran this test, not none.
+            assert!(out.status.success() && said.contains("1 passed"), "{said}{}", String::from_utf8_lossy(&out.stderr));
+            return;
+        }
+        // SAFETY: zeroes are a valid rlimit, which getrlimit fills in; only the soft limit is lowered.
+        unsafe {
+            let mut r: libc::rlimit = std::mem::zeroed();
+            assert_eq!(libc::getrlimit(libc::RLIMIT_NOFILE, &mut r), 0);
+            r.rlim_cur = r.rlim_cur.min(256);
+            assert_eq!(libc::setrlimit(libc::RLIMIT_NOFILE, &r), 0);
+        }
+        let d = Scratch::named("across-few-files");
+        let (src, outside, to) = (d.join("src"), d.join("outside"), d.join("to"));
+        std::fs::create_dir_all(src.join("sub")).unwrap();
+        std::fs::create_dir(&outside).unwrap();
+        for i in 0..600 {
+            let f = src.join(format!("f{i}"));
+            std::fs::write(&f, i.to_string()).unwrap();
+            std::fs::hard_link(&f, outside.join(format!("f{i}"))).unwrap();
+        }
+        std::fs::write(src.join("a"), "a").unwrap();
+        std::fs::hard_link(src.join("a"), src.join("sub/a")).unwrap();
+        // And one with names inside and outside.
+        std::fs::hard_link(src.join("f7"), src.join("sub/f7")).unwrap();
+        ACROSS.set(true);
+        let mut left = false;
+        let r = bin_move(&src, &to, &mut left);
+        ACROSS.set(false);
+        r.unwrap();
+        assert!(!src.exists() && !left);
+        assert_eq!(std::fs::read_to_string(to.join("f599")).unwrap(), "599");
+        assert_eq!(std::fs::read_to_string(outside.join("f599")).unwrap(), "599");
+        let m = |p: &str| std::fs::metadata(to.join(p)).unwrap();
+        assert_eq!((m("a").ino(), m("a").nlink()), (m("sub/a").ino(), 2));
+        assert_eq!((m("f7").ino(), m("f7").nlink()), (m("sub/f7").ino(), 2));
+    }
+
+    /// With nothing held open, a remembered inode may be another file's by the time a name of it
+    /// comes: a copy as long and as old but with other bytes is never linked to it (#1265).
+    #[cfg(unix)]
+    #[test]
+    fn a_name_of_a_reused_inode_is_not_linked_to_another_files_copy() {
+        use super::{linked, Linked, Moved, Scratch};
+        use std::os::unix::fs::MetadataExt;
+        let d = Scratch::named("across-reused");
+        let (src, first, to) = (d.join("src"), d.join("first"), d.join("to"));
+        std::fs::write(&src, "new").unwrap();
+        std::fs::write(&first, "old").unwrap();
+        let meta = std::fs::symlink_metadata(&src).unwrap();
+        let copied = std::fs::metadata(&first).unwrap().modified().ok();
+        let entry = |born| Linked { first: first.clone(), copied, dated: meta.modified().ok(), born, left: 1 };
+        let mut log = Moved::default();
+        let key = (meta.dev(), meta.ino());
+        // Another birth time and other bytes.
+        let other = Some(std::time::UNIX_EPOCH);
+        log.linked.insert(key, entry(other));
+        assert!(!linked(&src, &to, &meta, &mut log).unwrap());
+        // No birth time: told by its bytes.
+        log.linked.insert(key, entry(None));
+        assert!(!linked(&src, &to, &meta, &mut log).unwrap());
+        assert!(src.exists() && !to.exists());
+        // The file changed since its first name was copied: not linked.
+        log.linked.insert(key, Linked { dated: Some(std::time::UNIX_EPOCH), ..entry(None) });
+        assert!(!linked(&src, &to, &meta, &mut log).unwrap());
+        std::fs::write(&first, "new").unwrap();
+        let copied = std::fs::metadata(&first).unwrap().modified().ok();
+        log.linked.insert(key, Linked { copied, ..entry(None) });
+        assert!(linked(&src, &to, &meta, &mut log).unwrap());
+        assert!(!src.exists() && std::fs::metadata(&to).unwrap().ino() == std::fs::metadata(&first).unwrap().ino());
+        assert!(log.linked.is_empty());
     }
 
     /// A pane's folder that is a link to another disk: the item is put in that disk's bin, by a
