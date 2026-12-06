@@ -168,6 +168,7 @@ fn ask_server(kind: Kind, url: &str, key: Option<&str>) -> Option<Found> {
     match kind {
         Kind::Ollama => {
             let tags = get(&quick, &format!("{url}/api/tags"), key)?;
+            crate::settings::note_ollama_tags(url, crate::settings::ollama_remotes(&tags));
             // Each model on a thread of its own, with one `/api/show` at most: it has what the
             // list lacks (an older Ollama's capabilities, a chat model's context).
             let models = std::thread::scope(|s| {
@@ -1155,6 +1156,8 @@ fn pick(f: &Found, chat: bool, hint: &str) -> Option<String> {
         .models
         .iter()
         .filter(|m| if chat { m.chat } else { m.embed })
+        // Never one Ollama sends on to its cloud: the user's text would leave the machine.
+        .filter(|m| f.engine != "ollama" || crate::settings::ollama_remote(&f.url, &m.name).is_none())
         .map(|m| m.name.as_str())
         .collect();
     let hint = hint.to_lowercase();
@@ -3174,5 +3177,18 @@ mod tests {
         for f in &found {
             println!("{} {} {:?}", f.kind.name(), f.url, f.models);
         }
+    }
+
+    /// A model Ollama sends on to its cloud is never chosen for the user, by its name or its listing.
+    #[test]
+    fn a_cloud_model_is_never_picked() {
+        let url = "http://127.0.0.1:47312";
+        crate::settings::note_ollama_tags(url, vec![("mine:latest".into(), "https://ollama.com:443".into())]);
+        let chat = |name: &str| Model { name: name.into(), chat: true, ..Default::default() };
+        let f = Found { kind: Kind::Ollama, url: url.into(), engine: "ollama".into(), models: vec![chat("qwen3-coder:480b-cloud"), chat("mine"), chat("gemma4:cloud"), chat("llama3:8b")] };
+        assert_eq!(pick(&f, true, "qwen").as_deref(), Some("llama3:8b"));
+        assert_eq!(pick(&f, true, "").as_deref(), Some("llama3:8b"));
+        let only = Found { models: vec![chat("gemma4:cloud")], ..f.clone() };
+        assert_eq!(pick(&only, true, ""), None);
     }
 }
