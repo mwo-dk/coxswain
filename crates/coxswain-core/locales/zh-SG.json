@@ -4796,7 +4796,6 @@
  "plugin.test_output": "写入 stdout 和 stderr：{bytes}，显示前 {kept}",
  "plugin.test_kept": "契约已遵守",
  "plugin.test_broken": "契约未遵守；以下检查未通过（最多列出 {max} 项）：",
- "plugin.and_more": "（另有 {count} 项）",
  "plugin.test_failed": "{files} 个文件中有 {failed} 个失败",
  "plugin.test_passed": "全部 {files} 个文件均已通过",
  "plugin.off": "此 coxswain 在构建时未包含插件：请使用 --features plugins 构建"

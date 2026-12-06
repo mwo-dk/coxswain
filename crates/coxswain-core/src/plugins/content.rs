@@ -126,7 +126,7 @@ impl Preview {
             Content::Tree(nodes) => {
                 p.count("tree nodes", nodes, MAX_TREE_NODES);
                 let mut before: Option<u32> = None;
-                for (i, n) in nodes.iter().enumerate() {
+                for (i, n) in nodes.iter().take(MAX_TREE_NODES + 1).enumerate() {
                     if p.full() {
                         break;
                     }
@@ -154,14 +154,14 @@ fn table(p: &mut Problems, t: &Table) {
     p.count("columns", &t.columns, MAX_COLUMNS);
     p.count("rows", &t.rows, MAX_ROWS);
     let mut bytes = 0;
-    for c in &t.columns {
+    for c in t.columns.iter().take(MAX_COLUMNS + 1) {
         if p.full() {
             return;
         }
         p.len("a column name", c, MAX_CELL);
         bytes += c.len();
     }
-    for (i, r) in t.rows.iter().enumerate() {
+    for (i, r) in t.rows.iter().take(MAX_ROWS + 1).enumerate() {
         if p.full() {
             return;
         }
@@ -172,7 +172,7 @@ fn table(p: &mut Problems, t: &Table) {
                 t.columns.len()
             ));
         }
-        for c in r {
+        for c in r.iter().take(MAX_COLUMNS + 1) {
             if p.full() {
                 return;
             }
@@ -231,7 +231,7 @@ fn game(p: &mut Problems, g: &Game) {
     p.count("fields", &g.fields, MAX_FIELDS);
     p.count("moves", &g.moves, MAX_MOVES);
     p.count("pieces", &g.pieces, MAX_PIECES);
-    for piece in &g.pieces {
+    for piece in g.pieces.iter().take(MAX_PIECES + 1) {
         if p.full() {
             return;
         }
@@ -240,14 +240,14 @@ fn game(p: &mut Problems, g: &Game) {
         }
         p.len("a piece", piece, MAX_PIECE);
     }
-    for f in &g.fields {
+    for f in g.fields.iter().take(MAX_FIELDS + 1) {
         if p.full() {
             return;
         }
         p.len("a field name", &f.name, MAX_FIELD_NAME);
         p.len("a field value", &f.value, MAX_FIELD_VALUE);
     }
-    for m in &g.moves {
+    for m in g.moves.iter().take(MAX_MOVES + 1) {
         if p.full() {
             return;
         }
@@ -260,7 +260,7 @@ fn game(p: &mut Problems, g: &Game) {
             g.moves.len()
         ));
     }
-    for (i, b) in g.positions.iter().enumerate() {
+    for (i, b) in g.positions.iter().take(MAX_MOVES + 2).enumerate() {
         if p.full() {
             return;
         }

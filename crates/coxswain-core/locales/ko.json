@@ -4785,7 +4785,6 @@
  "plugin.test_output": "stdout과 stderr에 쓴 내용: {bytes}, 처음 {kept} 표시",
  "plugin.test_kept": "계약이 지켜집니다",
  "plugin.test_broken": "계약이 지켜지지 않습니다. 실패한 검사(최대 {max}개 표시):",
- "plugin.and_more": "(외 {count}개)",
  "plugin.test_failed": "파일 {files}개 중 {failed}개가 실패했습니다",
  "plugin.test_passed": "파일 {files}개가 모두 통과했습니다",
  "plugin.off": "이 coxswain은 플러그인 없이 빌드되었습니다: --features plugins로 빌드하세요"

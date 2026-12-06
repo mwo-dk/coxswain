@@ -4981,7 +4981,6 @@
  "plugin.test_output": "escrito en stdout y stderr: {bytes}, se muestran los primeros {kept}",
  "plugin.test_kept": "se cumple el contrato",
  "plugin.test_broken": "no se cumple el contrato; fallaron estas comprobaciones (se nombran {max} como máximo):",
- "plugin.and_more": "(y {count} más)",
  "plugin.test_failed": "fallaron {failed} de {files} archivos",
  "plugin.test_passed": "los {files} archivos pasaron",
  "plugin.off": "Este coxswain está compilado sin complementos: compilalo con --features plugins"

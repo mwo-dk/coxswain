@@ -4981,7 +4981,6 @@
  "plugin.test_output": "įrašyta į stdout ir stderr: {bytes}, rodoma pirmieji {kept}",
  "plugin.test_kept": "sutarties laikomasi",
  "plugin.test_broken": "sutarties nesilaikoma; nepavyko šių patikrų (nurodoma ne daugiau kaip {max}):",
- "plugin.and_more": "(ir dar {count})",
  "plugin.test_failed": "nepavyko {failed} iš {files} failų",
  "plugin.test_passed": "visi {files} failai praėjo",
  "plugin.off": "Šis coxswain sukompiliuotas be papildinių: sukompiliuokite jį su --features plugins"

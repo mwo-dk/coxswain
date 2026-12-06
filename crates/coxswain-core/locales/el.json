@@ -4883,7 +4883,6 @@
  "plugin.test_output": "γράφτηκαν στα stdout και stderr: {bytes}, εμφανίζονται τα πρώτα {kept}",
  "plugin.test_kept": "το συμβόλαιο τηρείται",
  "plugin.test_broken": "το συμβόλαιο παραβιάζεται· απέτυχαν αυτοί οι έλεγχοι (αναφέρονται έως {max}):",
- "plugin.and_more": "(και {count} ακόμη)",
  "plugin.test_failed": "απέτυχαν {failed} από {files} αρχεία",
  "plugin.test_passed": "πέρασαν και τα {files} αρχεία",
  "plugin.off": "Αυτό το coxswain έχει μεταγλωττιστεί χωρίς πρόσθετα: μεταγλωττίστε το με --features plugins"
