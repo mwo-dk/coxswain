@@ -176,6 +176,8 @@ pub struct Store {
     /// The renewal is `one_model`'s (another model's vectors may be among them), not a new way
     /// of cutting passages: the notice says so.
     pub renew_model: AtomicBool,
+    /// `embed` has left out the kept vectors of another width (`one_model`), once per process.
+    widths_checked: AtomicBool,
     /// `QUIET`, which the tests and evaluations set to 0 for files they have just written.
     pub quiet: AtomicU64,
     /// The clouds the walks came upon (files only in the cloud): (name, folder).
@@ -453,6 +455,7 @@ impl Store {
             path: path.to_path_buf(),
             renewing: AtomicUsize::new(renewing),
             renew_model: AtomicBool::new(renew_model),
+            widths_checked: AtomicBool::new(false),
             ms_per_passage: AtomicUsize::new(measured),
             quiet: AtomicU64::new(if cfg!(test) { 0 } else { QUIET }),
             clouds: Mutex::default(),
@@ -2410,7 +2413,9 @@ impl Store {
         };
         let (before, weights) = (meta("meaning_model"), meta("meaning_digest"));
         if !crate::meaning::same_model(&before, id) && digest.is_none_or(|d| d != weights) {
-            let done = db.execute_batch("DELETE FROM chunks; UPDATE files SET embedded = NULL;");
+            // Every vector goes: none of the old ones is used meanwhile (`one_model`'s notice).
+            let done = db.execute_batch("DELETE FROM chunks; UPDATE files SET embedded = NULL; DELETE FROM meta WHERE key = 'renew_model';");
+            self.renew_model.store(false, Ordering::Relaxed);
             // Read again whatever came of it: each statement commits on its own.
             self.commit_signs(|| Ok(()), SignsChange::Reset)?;
             done?;
@@ -2523,6 +2528,17 @@ impl Store {
             .optional()?
             .flatten()
             .unwrap_or_default())
+    }
+
+    /// While `one_model`'s repair runs, the vectors file `id` kept for meanwhile go: it ended
+    /// without new ones (refused, unreadable), and another model's must not stay for good.
+    fn drop_old(&self, id: i64) -> rusqlite::Result<()> {
+        if !self.renew_model.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        let db = self.db.lock().unwrap();
+        db.execute("DELETE FROM chunks WHERE file = ?1", [id])?;
+        self.commit_signs(|| Ok(()), SignsChange::Drop(HashSet::from([id])))
     }
 
     /// A file's passages' vectors, packed.
@@ -4158,7 +4174,8 @@ fn embed_streamed(
             Err(rusqlite::Error::QueryReturnedNoRows) => return Ok(Streamed::Moved),
             row => row?,
         };
-        let had: i64 = db.query_row("SELECT count(*) FROM chunks WHERE file = ?1", [id], |r| r.get(0))?;
+        // Vectors `one_model` kept for meanwhile count for nothing: they go once it ends.
+        let had: i64 = if store.renew_model.load(Ordering::Relaxed) { 0 } else { db.query_row("SELECT count(*) FROM chunks WHERE file = ?1", [id], |r| r.get(0))? };
         ((size, modified), had as usize, partial)
     };
     // Out of time, the part read is kept unless the file has the vectors of all of it.
@@ -4246,6 +4263,11 @@ fn embed_streamed(
         }
         tx.execute("DELETE FROM chunks WHERE file = ?1", [staged])?;
         tx.commit()?;
+        drop(db);
+        // Ended without new vectors (unread, nothing read): the ones `one_model` kept go too.
+        if matches!(end, Streamed::Unread | Streamed::Part(_)) {
+            store.drop_old(id)?;
+        }
         return Ok(end);
     }
     let had = tx.execute("DELETE FROM chunks WHERE file = ?1", [id])? > 0;
@@ -4352,6 +4374,22 @@ fn embed(store: &Store, stop: &AtomicBool, until: Option<Instant>) -> rusqlite::
         return Ok(false);
     };
     store.model_is(&engine.id(), engine.digest().as_deref())?;
+    // `one_model` kept the old vectors to be found meanwhile; those of another width (another
+    // model's) would leave the signs without the model's own: they go once its width is known.
+    if store.renew_model.load(Ordering::Relaxed)
+        && !store.widths_checked.swap(true, Ordering::Relaxed)
+    {
+        match engine.query("width") {
+            Ok(q) => {
+                let n = crate::meaning::pack(&q).len() as i64;
+                let gone = store.db.lock().unwrap().execute("DELETE FROM chunks WHERE file > 0 AND length(vector) != ?1", [n])?;
+                if gone > 0 {
+                    store.commit_signs(|| Ok(()), SignsChange::Reset)?;
+                }
+            }
+            Err(_) => store.widths_checked.store(false, Ordering::Relaxed),
+        }
+    }
     loop {
         let files = store.unembedded_ids(EMBED_ROUND)?;
         if files.is_empty() {
@@ -4449,7 +4487,10 @@ fn embed_round(
         store.note_error(Some(path), &e);
         *store.meaning_error.lock().unwrap() = Some(e);
     };
-    let refused = |id: i64| store.db.lock().unwrap().execute("UPDATE files SET embedded = 0 WHERE id = ?1", [id]);
+    let refused = |id: i64| {
+        store.db.lock().unwrap().execute("UPDATE files SET embedded = 0 WHERE id = ?1", [id])?;
+        store.drop_old(id).map(|_| 1)
+    };
     let mut next = rx.recv().ok();
     while next.is_some() {
         let (start, mut count) = (Instant::now(), 0);
@@ -4592,6 +4633,8 @@ fn place(store: &Store, cfg: &SearchConfig) -> rusqlite::Result<(Vec<PathBuf>, V
         let known = placed.get(&text);
         // The folder is there and on the disk it was on: an empty mount point, with the disk
         // not plugged in, is on another disk.
+        // Looked at first: an automount mounts the share now, so the mount table read next has it.
+        let here = root.is_dir();
         let volume = crate::machine::volume(&root);
         let same = match (known.and_then(|k| k.0.as_deref()), &volume) {
             (Some(was), Some((now, _))) => was == now,
@@ -4599,7 +4642,7 @@ fn place(store: &Store, cfg: &SearchConfig) -> rusqlite::Result<(Vec<PathBuf>, V
         };
         // Where its disk is mounted now, when it is: looked up only when the folder is not there.
         let mut located = None;
-        let at = if root.is_dir() && same {
+        let at = if here && same {
             Some(root.clone())
         } else {
             // Not where it was set: its disk may be mounted elsewhere. A folder with files in it
@@ -8332,6 +8375,12 @@ mod tests {
         // stopped or search by meaning off too (#1262). The notice names the reason.
         let chunks: i64 = store.db.lock().unwrap().query_row("SELECT count(*) FROM chunks", [], |r| r.get(0)).unwrap();
         assert_eq!((chunks, store.renew_model.load(Ordering::Relaxed)), (2, true));
+        // A file that ends without new ones (refused, unreadable) loses the kept ones: another
+        // model's never stay for good.
+        store.drop_old(1).unwrap();
+        let left: i64 = store.db.lock().unwrap().query_row("SELECT count(*) FROM chunks WHERE file = 1", [], |r| r.get(0)).unwrap();
+        assert_eq!(left, 0);
+        store.db.lock().unwrap().execute("INSERT INTO chunks(file, n, vector) VALUES (1, 0, x'00')", []).unwrap();
         drop(store);
         let store = Store::open(&path).unwrap();
         assert_eq!(store.renewing.load(Ordering::Relaxed), 2, "still renewing after a restart");

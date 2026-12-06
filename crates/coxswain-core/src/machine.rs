@@ -668,12 +668,13 @@ fn share_id(m: &Mount) -> Option<String> {
     (!m.source.starts_with("/dev/")).then(|| format!("{} on {}", m.source, m.point.display()))
 }
 
-/// The mount `path` is on: the one with the longest mount point that holds it.
+/// The mount `path` is on: the one with the longest mount point that holds it. An automount
+/// point is not one: the share it mounts is, and while that is away, the disk around it.
 #[cfg(target_os = "linux")]
 fn holding(mounts: Vec<Mount>, path: &Path) -> Option<Mount> {
     mounts
         .into_iter()
-        .filter(|m| path.starts_with(&m.point))
+        .filter(|m| m.fstype != "autofs" && path.starts_with(&m.point))
         .max_by_key(|m| m.point.as_os_str().len())
 }
 
@@ -696,6 +697,10 @@ fn uuids() -> Vec<(String, PathBuf)> {
 #[cfg(target_os = "linux")]
 fn volume_of(path: &Path) -> Option<(String, PathBuf)> {
     let m = holding(all_mounts(), path)?;
+    // GVFS holds every share under one mount that stays: known by its path only.
+    if m.fstype == "fuse.gvfsd-fuse" {
+        return None;
+    }
     let inside = m.root.join(path.strip_prefix(&m.point).ok()?);
     // Not a device: taken as the disk around it, a folder on it unmounted would be gone (#1269).
     if let Some(id) = share_id(&m) {
@@ -862,7 +867,8 @@ mod tests {
     fn mounts_without_a_device_are_told_apart() {
         let text = "1 0 8:2 / / rw - ext4 /dev/sda2 rw\n\
                     2 1 0:40 / /mnt/share rw - nfs4 nas:/export rw\n\
-                    3 1 0:41 /sub /mnt/bound rw - tmpfs tmpfs rw\n";
+                    3 1 0:41 /sub /mnt/bound rw - tmpfs tmpfs rw\n\
+                    4 1 0:42 / /mnt/auto rw - autofs systemd-1 rw\n";
         let at = |p: &str| holding(mountinfo(text).collect(), Path::new(p));
         let share = at("/mnt/share/papers").unwrap();
         assert_eq!(share_id(&share).as_deref(), Some("nas:/export on /mnt/share"));
@@ -870,6 +876,7 @@ mod tests {
         assert_eq!(share_id(&at("/mnt/bound/x").unwrap()).as_deref(), Some("tmpfs on /mnt/bound"));
         assert_eq!(share_id(&at("/home/a").unwrap()), None, "a device: its UUID tells it");
         assert_eq!(at("/mnt/sharex").unwrap().point, Path::new("/"));
+        assert_eq!(at("/mnt/auto/x").unwrap().point, Path::new("/"), "an automount point, its share away");
         // The temporary folder, when it is on such a mount: told so, and found again there.
         let here = std::env::temp_dir();
         if let Some(id) = holding(all_mounts(), &here).as_ref().and_then(share_id) {

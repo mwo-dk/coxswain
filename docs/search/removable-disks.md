@@ -174,7 +174,9 @@ that changed are read.
 
 A share has no UUID Coxswain can read. On Linux it is known by what is mounted where
 (`nas:/export` on `/mnt/share`): unmounted, its text is kept and its files are found, marked, like
-a disk's, and a folder deleted from it while it is mounted is gone. On macOS and Windows it is
+a disk's, and a folder deleted from it while it is mounted is gone. A share reached through
+GVFS (`/run/user/1000/gvfs`, as GNOME's Files connects one) is known by its path only: while it
+is disconnected its files are found, marked. On macOS and Windows it is
 known by its path: while the path is gone its text is kept and its files are found, marked. It
 is not found at another path.
 
