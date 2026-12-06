@@ -4995,5 +4995,6 @@
  "plugin.zip_unusual": "no es un zip simple: hay algo antes o después, zip64, un nombre que no es UTF-8 o un directorio que no cuadra",
  "plugin.zip_folder_file": "{name} es una carpeta por su nombre y un archivo por su tipo, o al revés",
  "plugin.zip_headers": "los dos encabezados de {name} dicen cosas distintas",
+ "plugin.zip_stored_later": "{name} está guardado con sus tamaños escritos después: comprimilo en un archivo, no en una tubería",
  "plugin.off": "Este coxswain está compilado sin complementos: compilalo con --features plugins"
 }

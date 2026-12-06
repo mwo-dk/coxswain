@@ -4995,5 +4995,6 @@
  "plugin.zip_unusual": "tai nėra paprastas zip: kažkas prieš jį ar po jo, zip64, pavadinimas ne UTF-8 arba nesutampantis katalogas",
  "plugin.zip_folder_file": "{name} pagal pavadinimą yra aplankas, o pagal tipą failas, arba atvirkščiai",
  "plugin.zip_headers": "dvi {name} antraštės sako skirtingus dalykus",
+ "plugin.zip_stored_later": "{name} saugomas su dydžiais, įrašytais po jo: suglaudinkite į failą, ne į kanalą",
  "plugin.off": "Šis coxswain sukompiliuotas be papildinių: sukompiliuokite jį su --features plugins"
 }

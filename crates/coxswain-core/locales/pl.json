@@ -5093,5 +5093,6 @@
  "plugin.zip_unusual": "to nie jest zwykły zip: coś przed nim lub po nim, zip64, nazwa nie w UTF-8 albo katalog, który się nie zgadza",
  "plugin.zip_folder_file": "{name} jest folderem według nazwy i plikiem według typu albo odwrotnie",
  "plugin.zip_headers": "dwa nagłówki {name} mówią co innego",
+ "plugin.zip_stored_later": "{name} jest zapisany z rozmiarami podanymi po nim: spakuj do pliku, nie do potoku",
  "plugin.off": "Ten coxswain został zbudowany bez wtyczek: zbuduj go z opcją --features plugins"
 }

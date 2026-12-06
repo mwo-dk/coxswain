@@ -4799,5 +4799,6 @@
  "plugin.zip_unusual": "単純な zip ではありません(前後に何かがある、zip64、UTF-8 でない名前、または一致しないディレクトリ)",
  "plugin.zip_folder_file": "{name} は名前ではフォルダー、種類ではファイル(またはその逆)です",
  "plugin.zip_headers": "{name} の 2 つのヘッダーの内容が食い違っています",
+ "plugin.zip_stored_later": "{name} はサイズを後ろに書く形式で無圧縮保存されています。パイプではなくファイルに zip してください",
  "plugin.off": "この coxswain はプラグインなしでビルドされています。--features plugins を付けてビルドしてください"
 }

@@ -4897,5 +4897,6 @@
  "plugin.zip_unusual": "ez da zip arrunt bat: zerbait aurretik edo ondoren, zip64, UTF-8 ez den izen bat, edo bat ez datorren direktorio bat",
  "plugin.zip_folder_file": "{name} karpeta da izenez eta fitxategia motaz, edo alderantziz",
  "plugin.zip_headers": "{name}(r)en bi goiburuek gauza desberdinak diote",
+ "plugin.zip_stored_later": "{name} bere tamainak ondoren idatzita gordeta dago: konprimitu fitxategi batera, ez hodi batera",
  "plugin.off": "Coxswain hau pluginik gabe eraiki da: eraiki ezazu --features plugins aukerarekin"
 }

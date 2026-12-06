@@ -4810,5 +4810,6 @@
  "plugin.zip_unusual": "不是普通的 zip：前后有其他内容、zip64、名称不是 UTF-8，或目录对不上",
  "plugin.zip_folder_file": "{name} 按名称是文件夹，按类型是文件，或相反",
  "plugin.zip_headers": "{name} 的两个文件头内容不一致",
+ "plugin.zip_stored_later": "{name} 以存储方式保存且大小写在其后：请压缩到文件，而不是管道",
  "plugin.off": "此 coxswain 在构建时未包含插件：请使用 --features plugins 构建"
 }

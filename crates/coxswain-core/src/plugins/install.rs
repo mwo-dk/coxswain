@@ -302,6 +302,9 @@ fn read_zip(path: &Path) -> Result<Package, String> {
     let mut records = Vec::with_capacity(all.len());
     let mut data_at = Vec::with_capacity(all.len());
     for (_, c) in &all {
+        if c.stored_later() {
+            return Err(refused(t!("plugin.zip_stored_later", "name" => shown_entry(&c.name))));
+        }
         match c.local_record(&mut file).map_err(unreadable)? {
             Some((data, end)) => {
                 records.push((c.at, end));

@@ -545,8 +545,8 @@ fn a_descriptor_must_say_what_the_directory_says() {
     // With bit 3, a local CRC or size that is given but differs.
     headers(read(later(true, &|e| e.local.0 = e.crc ^ 1)));
     headers(read(later(true, &|e| e.local.2 = e.size + 1)));
-    // Bit 3 on a stored entry, whose end only its stated size could tell.
-    headers(read(later(true, &|e| {
+    // Bit 3 on a stored entry, whose end only its stated size could tell: a text of its own.
+    let e = read(later(true, &|e| {
         e.method = 0;
         e.packed = wasm.to_vec();
         e.crc = crc(wasm);
@@ -555,7 +555,17 @@ fn a_descriptor_must_say_what_the_directory_says() {
         for v in [e.crc, wasm.len() as u32, wasm.len() as u32] {
             e.after.extend_from_slice(&v.to_le_bytes());
         }
-    })));
+    }))
+    .err()
+    .expect("refused");
+    assert!(e.contains("stored with its sizes written after it"), "{e}");
+    // An empty file stored so (Info-ZIP's zip and ditto write them), beside the two: read.
+    let p = d.0.join("e.zip");
+    let mut empty = raw("empty.txt", b"");
+    (empty.method, empty.flags, empty.packed, empty.crc, empty.local) = (0, 0b1000, vec![], 0, (0, 0, 0));
+    empty.after = [&b"PK\x07\x08"[..], &[0; 12]].concat();
+    fs::write(&p, raw_zip(&[raw("plugin.toml", t.as_bytes()), raw("foo.wasm", wasm), empty])).unwrap();
+    assert_eq!(Package::read(&p).unwrap().entry, wasm);
     // A deflate stream that ends before its packed bytes do: the rest is never read as data.
     let mut e = raw("foo.wasm", wasm);
     e.packed.extend_from_slice(b"hidden");

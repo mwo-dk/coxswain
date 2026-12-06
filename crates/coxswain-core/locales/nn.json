@@ -4897,5 +4897,6 @@
  "plugin.zip_unusual": "han er ikkje ein vanleg zip: noko før eller etter han, zip64, eit namn som ikkje er UTF-8, eller ein katalog som ikkje stemmer",
  "plugin.zip_folder_file": "{name} er ei mappe etter namnet og ei fil etter typen, eller omvendt",
  "plugin.zip_headers": "dei to hovuda til {name} seier ulike ting",
+ "plugin.zip_stored_later": "{name} er lagra med storleikane skrivne etter seg: zip til ei fil, ikkje eit røyr",
  "plugin.off": "Denne coxswain er bygd utan programtillegg: bygg han med --features plugins"
 }

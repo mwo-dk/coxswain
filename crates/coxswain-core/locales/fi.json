@@ -4897,5 +4897,6 @@
  "plugin.zip_unusual": "se ei ole tavallinen zip: jotain ennen tai jälkeen, zip64, nimi joka ei ole UTF-8, tai hakemisto joka ei täsmää",
  "plugin.zip_folder_file": "{name} on nimeltään kansio ja tyypiltään tiedosto tai päinvastoin",
  "plugin.zip_headers": "kohteen {name} kaksi otsaketta kertovat eri asiat",
+ "plugin.zip_stored_later": "{name} on tallennettu niin, että koot on kirjoitettu sen jälkeen: pakkaa tiedostoon, älä putkeen",
  "plugin.off": "Tämä coxswain on rakennettu ilman laajennuksia: rakenna se valitsimella --features plugins"
 }

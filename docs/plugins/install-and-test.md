@@ -76,7 +76,8 @@ with *PATH is refused as a plugin package:* and the reason:
 | The same name twice, also in another case (`plugin.toml` and `PLUGIN.TOML`), or a file that is also another entry's folder (`a` and `a/b`) | a case-blind disk would hold one |
 | No `plugin.toml` at the top or one folder down, or more than one | which manifest counts must be plain |
 | The entry not beside `plugin.toml` | the manifest names a file, not a path |
-| A file whose local header or data descriptor says another name, method, CRC or size than the directory, carries a name or sizes of its own in its extra field, is stored with a descriptor, or whose deflate stream ends before its packed bytes or unpacks to another size or CRC | *the two headers of … say different things* |
+| A file whose local header or data descriptor says another name, method, CRC or size than the directory, carries a name or sizes of its own in its extra field, or whose deflate stream ends before its packed bytes or unpacks to another size or CRC | *the two headers of … say different things* |
+| A file stored (not packed) with its sizes written after it (a data descriptor), unless it is empty | *… is stored with its sizes written after it*: its end could only be told from the directory |
 | A compression method other than stored or deflate | as the archives code reads them |
 
 Only `plugin.toml` and its entry are unpacked, each against its cap (64 KiB and 8 MiB) as it is
@@ -189,6 +190,14 @@ A check above failed for an entry the plugin does not even need: a link, a name 
 Windows stream) or an entry locked with a password anywhere in it refuses the whole package,
 while the `__MACOSX/` folder a Mac adds passes. Zip only the plugin's folder, with `zip -r` and
 without `-y` (which stores links as links).
+
+#### Why is my `.zip` refused as "stored with its sizes written after it"?
+
+The tool that made it wrote a file without packing it and put its sizes after its bytes, as
+`zip - … > x.zip` does when it writes to a pipe. Such a file's end can only be told from the zip's
+directory, so another tool could read it differently, and a package must read one way only. Zip
+it to a file (`zip -r csv-reader.zip csv-reader`), or let it pack (deflate). Empty files stored
+this way are fine.
 
 #### Why does install load the plugin?
 

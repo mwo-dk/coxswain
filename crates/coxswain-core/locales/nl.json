@@ -4897,5 +4897,6 @@
  "plugin.zip_unusual": "het is geen gewone zip: iets ervoor of erna, zip64, een naam die geen UTF-8 is, of een map die niet klopt",
  "plugin.zip_folder_file": "{name} is een map volgens zijn naam en een bestand volgens zijn type, of andersom",
  "plugin.zip_headers": "de twee koppen van {name} zeggen iets anders",
+ "plugin.zip_stored_later": "{name} is opgeslagen met de groottes erachter: zip naar een bestand, niet naar een pipe",
  "plugin.off": "Deze coxswain is zonder plug-ins gebouwd: bouw hem met --features plugins"
 }

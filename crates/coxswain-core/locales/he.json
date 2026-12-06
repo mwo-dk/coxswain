@@ -4995,5 +4995,6 @@
  "plugin.zip_unusual": "זה אינו zip פשוט: משהו לפניו או אחריו, zip64, שם שאינו UTF-8, או ספרייה שאינה מתאימה",
  "plugin.zip_folder_file": "{name} הוא תיקייה לפי שמו וקובץ לפי סוגו, או להפך",
  "plugin.zip_headers": "שתי הכותרות של {name} אומרות דברים שונים",
+ "plugin.zip_stored_later": "{name} מאוחסן עם הגדלים שלו כתובים אחריו: דחסו לקובץ, לא לצינור",
  "plugin.off": "ה-coxswain הזה נבנה בלי תוספים: בנו אותו עם --features plugins"
 }

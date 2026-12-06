@@ -4995,5 +4995,6 @@
  "plugin.zip_unusual": "no és un zip senzill: hi ha alguna cosa abans o després, zip64, un nom que no és UTF-8 o un directori que no quadra",
  "plugin.zip_folder_file": "{name} és una carpeta pel nom i un fitxer pel tipus, o a l'inrevés",
  "plugin.zip_headers": "les dues capçaleres de {name} diuen coses diferents",
+ "plugin.zip_stored_later": "{name} està emmagatzemat amb les mides escrites després: comprimiu-lo en un fitxer, no en una canonada",
  "plugin.off": "Aquest coxswain està compilat sense connectors: compileu-lo amb --features plugins"
 }

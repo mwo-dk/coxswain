@@ -4897,5 +4897,6 @@
  "plugin.zip_unusual": "see pole lihtne zip: midagi enne või pärast seda, zip64, nimi, mis pole UTF-8, või kataloog, mis ei klapi",
  "plugin.zip_folder_file": "{name} on nime järgi kaust ja tüübi järgi fail või vastupidi",
  "plugin.zip_headers": "{name} kaks päist ütlevad eri asju",
+ "plugin.zip_stored_later": "{name} on salvestatud nii, et suurused on kirjas selle järel: paki faili, mitte torru",
  "plugin.off": "See coxswain on ehitatud ilma pistikprogrammideta: ehita see valikuga --features plugins"
 }

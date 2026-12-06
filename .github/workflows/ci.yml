@@ -400,6 +400,44 @@ jobs:
           # The TinyGo sample previews a TSV file through the sealed WASI.
           printf 'name\tsize\na\t1\n' > "$RUNNER_TEMP/a.tsv"
           out=$("$c" --plugin test plugins/target/tinygo-sample "$RUNNER_TEMP/a.tsv"); grep -q 'the contract is kept' <<<"$out"
+      # A package as one .zip (#1223) as each system's ordinary tools make it: every one is taken.
+      - name: Plugin packages from zip tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --locked -p coxswain --no-default-features --features plugins
+          c="$PWD/target/debug/coxswain"
+          w="$RUNNER_TEMP/zips"
+          mkdir -p "$w/sample"
+          cp plugins/target/sample-plugin/* "$w/sample/"
+          printf 'SAMPLE1 table\na\tb\n1\t2\n' > "$w/a.sample"
+          cd "$w"
+          case "$RUNNER_OS" in
+            Linux)
+              zip -qr r.zip sample
+              zip -qr -fd fd.zip sample
+              zip -qr - sample > streamed.zip
+              made=(r.zip fd.zip streamed.zip) ;;
+            macOS)
+              ditto -c -k --sequesterRsrc --keepParent sample ditto.zip
+              zip -qr r.zip sample
+              made=(ditto.zip r.zip) ;;
+            Windows)
+              pwsh -NoProfile -Command 'Compress-Archive -Path sample -DestinationPath ps.zip'
+              pwsh -NoProfile -Command '& "$env:SystemRoot\System32\tar.exe" -a -cf tar.zip sample'
+              made=(ps.zip tar.zip) ;;
+          esac
+          for z in "${made[@]}"; do
+            echo "::group::$z"
+            python3 -m zipfile -l "$z" 2>/dev/null || python -m zipfile -l "$z"
+            if ! out=$("$c" --plugin test "./$z" a.sample); then
+              echo "$out"
+              echo "::error::$z, made by this system's tool, was refused"
+              exit 1
+            fi
+            grep -q 'the contract is kept' <<<"$out"
+            echo "::endgroup::"
+          done
       # The rest of the crate has its own warnings; the plugin code must have none.
       - name: Clippy on the plugin code
         if: runner.os == 'Linux'

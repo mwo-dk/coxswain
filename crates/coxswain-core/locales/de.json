@@ -4897,5 +4897,6 @@
  "plugin.zip_unusual": "es ist kein einfaches ZIP: etwas davor oder dahinter, ZIP64, ein Name, der kein UTF-8 ist, oder ein Verzeichnis, das nicht aufgeht",
  "plugin.zip_folder_file": "{name} ist dem Namen nach ein Ordner und dem Typ nach eine Datei, oder umgekehrt",
  "plugin.zip_headers": "die beiden Köpfe von {name} sagen Verschiedenes",
+ "plugin.zip_stored_later": "{name} ist gespeichert, mit seinen Größen dahinter: in eine Datei zippen, nicht in eine Pipe",
  "plugin.off": "Dieses coxswain wurde ohne Plugins gebaut: Baue es mit --features plugins"
 }

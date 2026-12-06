@@ -4995,5 +4995,6 @@
  "plugin.zip_unusual": "tas nav vienkāršs zip: kaut kas pirms vai pēc tā, zip64, nosaukums, kas nav UTF-8, vai direktorijs, kas nesakrīt",
  "plugin.zip_folder_file": "{name} pēc nosaukuma ir mape, bet pēc tipa fails, vai otrādi",
  "plugin.zip_headers": "abas {name} galvenes saka dažādas lietas",
+ "plugin.zip_stored_later": "{name} ir saglabāts ar izmēriem, kas ierakstīti pēc tā: saspiediet failā, nevis kanālā",
  "plugin.off": "Šis coxswain ir būvēts bez spraudņiem: būvējiet to ar --features plugins"
 }

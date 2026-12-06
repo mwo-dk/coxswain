@@ -4908,5 +4908,6 @@
  "plugin.zip_unusual": "it is no plain zip: something before or after it, zip64, a name that is no UTF-8, or a directory that does not add up",
  "plugin.zip_folder_file": "{name} is a folder by its name and a file by its type, or the other way round",
  "plugin.zip_headers": "the two headers of {name} say different things",
+ "plugin.zip_stored_later": "{name} is stored with its sizes written after it: zip it to a file, not a pipe",
  "plugin.off": "this coxswain is built without plugins: build it with --features plugins"
 }

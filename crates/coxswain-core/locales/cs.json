@@ -4998,5 +4998,6 @@
  "plugin.zip_unusual": "není to prostý zip: něco před ním nebo za ním, zip64, název, který není UTF-8, nebo adresář, který nesedí",
  "plugin.zip_folder_file": "{name} je podle názvu složka a podle typu soubor, nebo naopak",
  "plugin.zip_headers": "obě hlavičky {name} říkají něco jiného",
+ "plugin.zip_stored_later": "{name} je uložen s velikostmi zapsanými za ním: zabalte do souboru, ne do roury",
  "plugin.off": "Tento coxswain je sestaven bez zásuvných modulů: sestavte jej s volbou --features plugins"
 }

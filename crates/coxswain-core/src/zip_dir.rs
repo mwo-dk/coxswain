@@ -97,7 +97,7 @@ impl Central {
             && name == self.name.as_bytes()
             && u16_at(&local, 8) == self.method
             && flags & 0b1001 == self.flags & 0b1001
-            && !(later && self.method == 0)
+            && !self.stored_later()
             && same(u32_at(&local, 14).into(), self.crc.into())
             && same(u32_at(&local, 18).into(), self.packed)
             && same(u32_at(&local, 22).into(), self.size);
@@ -121,6 +121,14 @@ impl Central {
             end += len as u64;
         }
         Ok(Some((data, end)))
+    }
+    /// Whether it is stored (not packed) with its sizes written after it (bit 3) and has any
+    /// bytes: its end then could only be told by the size the directory states, which a tool
+    /// that reads the local header cannot know. An empty one (as Info-ZIP's zip and ditto write
+    /// empty files) has nothing to tell.
+    #[cfg(feature = "plugins")]
+    pub fn stored_later(&self) -> bool {
+        self.method == 0 && self.flags & 0b1000 != 0 && (self.packed != 0 || self.size != 0)
     }
     /// Its packing method and CRC, for a caller that unpacks its bytes itself.
     #[cfg(feature = "plugins")]
