@@ -163,8 +163,15 @@ two models' vectors in one store, and search by meaning and Ask found little or 
 says which model made it, so every store whose model is an Ollama model gets all its vectors
 made again, once, in the background. Files are not read again, only their vectors are made
 again, except long files and files kept whole ([What is read again](long-files.md#what-is-read-again)),
-whose passages are cut from the file once more. The same notice and footer as a [renewal](meaning.md#why-is-search-by-meaning-re-reading-everything)
-show the files to go. A store of the built-in model or an OpenAI-style server keeps its vectors.
+whose passages are cut from the file once more. Each file keeps its old vectors until its new
+ones are made, so search by meaning and Ask find what they found before while the renewal runs.
+With Ollama stopped (it also turns your question into a vector) or search by meaning off they
+find nothing, as before, but nothing is lost: once Ollama answers again they find at once, not
+only after the renewal. Both apps say it once: *Search by meaning makes its
+vectors again, so that no other model's are left among them: 23,088 files, about 3 hours on this
+machine. Until then the old ones are used*. Find's footer shows the files to go, as in a
+[renewal](meaning.md#why-is-search-by-meaning-re-reading-everything). A store of the built-in
+model or an OpenAI-style server keeps its vectors.
 
 #### The server was off for a while. Do I have to do anything?
 

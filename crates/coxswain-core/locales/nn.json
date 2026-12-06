@@ -2733,6 +2733,7 @@
  "notice.meaning_error": "Søk etter meining kan ikkje lese kva filene handlar om: {why}",
  "notice.meaning_metal": "Søk etter meining brukar no GPU-en i Macen din (Metal): om lag {n}× raskare",
  "notice.meaning_renew": "Søk etter meining blir fornya for å lese filene dine betre: {n} filer, om lag {time} på denne maskinen",
+ "notice.meaning_renew_model": "Søk etter tyding lagar vektorane sine på nytt, så ingen frå ein annan modell blir att: {n} filer, omtrent {time} på denne maskina. Til då blir dei gamle brukte",
  "notice.meaning_tui": "Nytt: søk etter meining finn filer som handlar om orda dine, på alle språk: coxswain --meaning on",
  "notice.migrate_failed": "config.toml kunne ikkje oppdaterast ({path}: {why}). Gjer desse endringane sjølv: {changes}.",
  "notice.migrated": "Coxswain har oppdatert config.toml for denne versjonen, og kommentarane dine er tekne vare på: {changes}.",

@@ -2785,6 +2785,7 @@
  "notice.meaning_error": "La cerca pel significat no pot llegir de què tracten els fitxers: {why}",
  "notice.meaning_metal": "La cerca pel significat ara fa servir la GPU del teu Mac (Metal): unes {n}× més ràpida",
  "notice.meaning_renew": "La cerca pel significat es renova perquè llegeixi millor els fitxers: {n} fitxers, uns {time} en aquest ordinador",
+ "notice.meaning_renew_model": "La cerca per significat torna a crear els seus vectors perquè no en quedi cap d'un altre model: {n} fitxers, uns {time} en aquesta màquina. Fins aleshores s'usen els antics",
  "notice.meaning_tui": "Nou: la cerca pel significat troba fitxers sobre les teves paraules, en qualsevol llengua: coxswain --meaning on",
  "notice.migrate_failed": "No s'ha pogut actualitzar config.toml ({path}: {why}). Feu aquests canvis vosaltres mateixos: {changes}.",
  "notice.migrated": "Coxswain ha actualitzat config.toml per a aquesta versió i ha conservat els vostres comentaris: {changes}.",

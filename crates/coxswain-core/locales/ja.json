@@ -2681,6 +2681,7 @@
  "notice.meaning_error": "意味で検索がファイルの内容を読めません: {why}",
  "notice.meaning_metal": "意味検索で Mac の GPU（Metal）を使うようになりました: 約 {n} 倍高速",
  "notice.meaning_renew": "ファイルをよりよく読むため、意味による検索を更新しています: {n} 個のファイル、このコンピューターで約 {time}",
+ "notice.meaning_renew_model": "意味による検索のベクトルを作り直しています。ほかのモデルのベクトルを残さないためです: {n} 個のファイル、このコンピューターで約 {time}。それまでは古いベクトルを使います",
  "notice.meaning_tui": "新機能: 意味で検索は、語句の内容に関するファイルをどの言語でも見つけます: coxswain --meaning on",
  "notice.migrate_failed": "config.toml を更新できませんでした ({path}: {why})。次の変更をご自分で行ってください: {changes}。",
  "notice.migrated": "このバージョン用に config.toml を更新しました (コメントは保持): {changes}。",

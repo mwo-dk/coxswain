@@ -2681,6 +2681,7 @@
  "notice.meaning_error": "의미 검색이 파일 내용을 읽지 못합니다: {why}",
  "notice.meaning_metal": "의미 검색이 이제 Mac의 GPU(Metal)를 사용합니다: 약 {n}배 빠름",
  "notice.meaning_renew": "파일을 더 잘 읽도록 의미 검색을 새로 고치는 중입니다: 파일 {n}개, 이 컴퓨터에서 약 {time}",
+ "notice.meaning_renew_model": "의미 검색이 벡터를 다시 만드는 중입니다. 다른 모델의 벡터가 남지 않게 하기 위해서입니다: 파일 {n}개, 이 컴퓨터에서 약 {time}. 그때까지는 이전 벡터를 씁니다",
  "notice.meaning_tui": "새 기능: 의미 검색은 입력한 단어에 관한 파일을 언어에 상관없이 찾습니다: coxswain --meaning on",
  "notice.migrate_failed": "config.toml을 업데이트하지 못했습니다({path}: {why}). 다음 변경을 직접 하세요: {changes}.",
  "notice.migrated": "이 버전에 맞게 config.toml을 업데이트했습니다(주석 유지): {changes}.",

@@ -2785,6 +2785,7 @@
  "notice.meaning_error": "La ricerca per significato non riesce a leggere di cosa parlano i file: {why}",
  "notice.meaning_metal": "La ricerca per significato ora usa la GPU del tuo Mac (Metal): circa {n}× più veloce",
  "notice.meaning_renew": "La ricerca per significato viene rinnovata per leggere meglio i file: {n} file, circa {time} su questo computer",
+ "notice.meaning_renew_model": "La ricerca per significato rifà i suoi vettori, perché non ne resti nessuno di un altro modello: {n} file, circa {time} su questa macchina. Fino ad allora si usano quelli vecchi",
  "notice.meaning_tui": "Novità: la ricerca per significato trova i file sulle tue parole, in ogni lingua: coxswain --meaning on",
  "notice.migrate_failed": "Impossibile aggiornare config.toml ({path}: {why}). Fai tu queste modifiche: {changes}.",
  "notice.migrated": "Coxswain ha aggiornato config.toml per questa versione, mantenendo i tuoi commenti: {changes}.",

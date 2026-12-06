@@ -2785,6 +2785,7 @@
  "notice.meaning_error": "Hledání podle významu nedokáže přečíst, o čem soubory jsou: {why}",
  "notice.meaning_metal": "Hledání podle významu teď používá GPU vašeho Macu (Metal): asi {n}× rychleji",
  "notice.meaning_renew": "Hledání podle významu se obnovuje, aby lépe četlo soubory: {n} souborů, asi {time} na tomto počítači",
+ "notice.meaning_renew_model": "Hledání podle významu vytváří své vektory znovu, aby mezi nimi nezůstaly žádné z jiného modelu: {n} souborů, asi {time} na tomto počítači. Do té doby se používají staré",
  "notice.meaning_tui": "Nové: hledání podle významu najde soubory o vašich slovech, v jakémkoli jazyce: coxswain --meaning on",
  "notice.migrate_failed": "config.toml nešlo aktualizovat ({path}: {why}). Proveďte tyto změny sami: {changes}.",
  "notice.migrated": "Coxswain upravil config.toml pro tuto verzi, vaše komentáře zůstaly: {changes}.",

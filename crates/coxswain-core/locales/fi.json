@@ -2733,6 +2733,7 @@
  "notice.meaning_error": "Merkityshaku ei pysty lukemaan, mistä tiedostot kertovat: {why}",
  "notice.meaning_metal": "Merkityshaku käyttää nyt Macisi näytönohjainta (Metal): noin {n}× nopeampi",
  "notice.meaning_renew": "Merkityshakua uudistetaan lukemaan tiedostot paremmin: {n} tiedostoa, noin {time} tällä koneella",
+ "notice.meaning_renew_model": "Merkityshaku tekee vektorinsa uudelleen, jottei toisen mallin vektoreita jää joukkoon: {n} tiedostoa, noin {time} tällä koneella. Siihen asti käytetään vanhoja",
  "notice.meaning_tui": "Uutta: merkityshaku löytää sanojasi käsittelevät tiedostot, millä kielellä tahansa: coxswain --meaning on",
  "notice.migrate_failed": "config.toml-tiedostoa ei voitu päivittää ({path}: {why}). Tee nämä muutokset itse: {changes}.",
  "notice.migrated": "Coxswain päivitti config.toml-tiedoston tätä versiota varten, kommenttisi säilyivät: {changes}.",

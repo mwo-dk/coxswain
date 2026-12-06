@@ -2785,6 +2785,7 @@
  "notice.meaning_error": "החיפוש לפי משמעות לא יכול לקרוא במה עוסקים הקבצים: {why}",
  "notice.meaning_metal": "החיפוש לפי משמעות משתמש עכשיו ב-GPU של ה-Mac שלך (Metal): בערך פי {n} מהר יותר",
  "notice.meaning_renew": "‏החיפוש לפי משמעות מתחדש כדי לקרוא את הקבצים טוב יותר: {n} קבצים, בערך {time} במחשב הזה",
+ "notice.meaning_renew_model": "החיפוש לפי משמעות יוצר מחדש את הווקטורים שלו, כדי שלא יישארו ביניהם וקטורים של מודל אחר: {n} קבצים, בערך {time} במחשב הזה. עד אז משתמשים בישנים",
  "notice.meaning_tui": "חדש: חיפוש לפי משמעות מוצא קבצים על המילים שלכם, בכל שפה: coxswain --meaning on",
  "notice.migrate_failed": "לא ניתן היה לעדכן את config.toml ({path}: {why}). בצעו את השינויים האלה בעצמכם: {changes}.",
  "notice.migrated": "Coxswain עדכן את config.toml לגרסה הזו, וההערות שלכם נשמרו: {changes}.",
