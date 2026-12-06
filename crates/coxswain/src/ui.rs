@@ -104,6 +104,15 @@ fn centred_between(s: &str, w: usize, left: usize, right: usize) -> Option<Strin
 }
 
 /// Keep the tail of a path, which is the informative part.
+/// `fit`, cutting the text before its last ` · ` part, which stays whole while it fits: the
+/// Find kind line keeps "Tab: About this" on a narrow terminal (#1262).
+fn fit_keeping_end(s: &str, w: usize) -> String {
+    match s.rsplit_once(" · ") {
+        Some((text, end)) if s.width() > w && end.width() + 4 < w => format!("{} · {end}", fit(text, w - end.width() - 3).trim_end()),
+        _ => fit(s, w),
+    }
+}
+
 pub(crate) fn fit_left(s: &str, w: usize) -> String {
     let s = &*printable(s);
     if s.width() <= w {
@@ -489,7 +498,10 @@ fn panel(f: &mut Frame, app: &mut App, side: usize, area: Rect) {
         // In the bin: the folder it was deleted from, after its name.
         let name = if e.origin.as_os_str().is_empty() { name } else { format!("{name}  ← {}", e.origin.display()) };
         let name = &name;
-        let sz = if let Some(n) = p.sizes.get(&e.path) {
+        // `..` out of an archive or the bin is no folder above to size (#1269).
+        let sz = if e.is_parent() && (coxswain_core::archive::split(&p.dir).is_some() || coxswain_core::bin::is_bin(&p.dir)) {
+            t!("tui.updir")
+        } else if let Some(n) = p.sizes.get(&e.path) {
             size(*n)
         } else if e.is_parent() {
             t!("tui.updir")
@@ -950,7 +962,7 @@ fn search(f: &mut Frame, app: &mut App, full: Rect) {
         spans.push(Span::raw(" "));
     }
     f.render_widget(Paragraph::new(Line::from(spans)), chips);
-    f.render_widget(Paragraph::new(fit(&(if answer { Kind::Ask } else { kind }).hint(chip), hint.width as usize)).style(dim), hint);
+    f.render_widget(Paragraph::new(fit_keeping_end(&(if answer { Kind::Ask } else { kind }).hint(chip), hint.width as usize)).style(dim), hint);
     f.render_widget(Paragraph::new(fit(&find::footer(&now), foot.width as usize)).style(dim), foot);
     let keys_text = if answer {
         t!("find.keys_answer_tui")
@@ -1306,6 +1318,15 @@ fn help_text(app: &App, width: usize) -> Vec<Line<'static>> {
 
 #[cfg(test)]
 mod tests {
+    /// The Find kind line cuts its description on a narrow terminal, never "Tab: …" (#1262).
+    #[test]
+    fn the_kind_line_keeps_its_tab_part() {
+        let s = "Files whose text holds your words, all of them · Tab: About this";
+        let got = super::fit_keeping_end(s, 40);
+        assert!(got.ends_with(" · Tab: About this") && got.width() <= 40, "{got}");
+        assert_eq!(super::fit_keeping_end(s, 200).trim_end(), s);
+    }
+
     use super::*;
 
     /// On ZFS in a git repository, the dataset line is cut before it covers the branch.

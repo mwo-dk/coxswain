@@ -514,9 +514,18 @@ pub struct MenuItem {
 }
 
 /// The menu's items whose label holds the filter, as indexes: the keys and the drawing agree.
+/// The label that is the filter comes first, then those that start with it: "The bin" before
+/// "Undo: move "a.txt" to the bin" (#1269).
 pub(crate) fn menu_visible(items: &[MenuItem], filter: &str) -> Vec<usize> {
     let f = filter.to_lowercase();
-    (0..items.len()).filter(|&i| items[i].label.to_lowercase().contains(&f)).collect()
+    let mut shown: Vec<(u8, usize)> = (0..items.len())
+        .filter_map(|i| {
+            let l = items[i].label.to_lowercase();
+            l.contains(&f).then(|| (if l == f { 0 } else if l.starts_with(&f) { 1 } else { 2 }, i))
+        })
+        .collect();
+    shown.sort();
+    shown.into_iter().map(|(_, i)| i).collect()
 }
 
 pub enum Dialog {
@@ -7534,6 +7543,11 @@ mod panel_tests {
             term.draw(|f| ui::draw(f, &mut app)).unwrap();
         }
         assert_eq!(menu_visible(&[MenuItem { key: "1".into(), label: "Copy".into(), run: MenuRun::Say(String::new()), group: None }], "COP"), [0]);
+        // The exact command before an entry that only holds it (#1269).
+        let item = |l: &str| MenuItem { key: String::new(), label: l.into(), run: MenuRun::Say(String::new()), group: None };
+        let items = [item("Undo: move \"a.txt\" to the bin"), item("Empty the bin"), item("The bin"), item("The bin's folder")];
+        assert_eq!(menu_visible(&items, "the bin"), [2, 3, 0, 1]);
+        assert_eq!(menu_visible(&items, ""), [0, 1, 2, 3]);
     }
 
     #[test]

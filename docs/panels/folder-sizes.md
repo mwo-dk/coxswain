@@ -42,7 +42,7 @@ first start; see [Renamed in 2.0](../reference/configuration.md#renamed-in-20)).
 | Before it is measured | `SUB-DIR` in the Size column | An empty Size cell |
 | Measured | The size in the Size column | The size in the Size column; with the *Files* column on, the number of files inside, all levels down |
 | While measuring on request | – | Status line: `Measuring 12 folders…` |
-| The `..` row (the folder above) | Its size in place of `UP--DIR` when it is already known, else `UP--DIR` | Its size when it is already known, else an empty Size cell |
+| The `..` row (the folder above) | Its size in place of `UP--DIR` when it is already known, else `UP--DIR`; always `UP--DIR` inside an archive and in the bin | Its size when it is already known, else an empty Size cell |
 | Marked folders | Counted in `… in 3 marked` once measured | Counted in `3 marked (…)` once measured |
 
 ## Where the sizes come from

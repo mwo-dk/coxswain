@@ -513,7 +513,17 @@
 
   // ------------------------------------------------------------ menus
 
-  const menuItems = (m) => m.items.filter((it) => it.label.toLowerCase().includes(m.filter.toLowerCase()));
+  // The label that is the filter first, then those that start with it: "The bin" before
+  // "Undo: move "a.txt" to the bin" (#1269). As the terminal app's menu_visible.
+  const menuItems = (m) => {
+    const f = m.filter.toLowerCase();
+    const rank = (l) => (l === f ? 0 : l.startsWith(f) ? 1 : 2);
+    return m.items
+      .map((it, i) => ({ it, i, l: it.label.toLowerCase() }))
+      .filter((x) => x.l.includes(f))
+      .sort((a, b) => rank(a.l) - rank(b.l) || a.i - b.i)
+      .map((x) => x.it);
+  };
 
   function run(it) {
     close();
@@ -1015,7 +1025,7 @@
           </ul>
         {/if}
         <p class="meta">{m.out?.footer ?? ""}</p>
-        <p class="meta">{answer ? t("find.keys_answer_gui") : t("find.keys_gui", { scope: scopeKey })}{#if !answer && m.out?.rows?.some((r) => r.row === "hit" && !r.hit.is_dir)} · <button class="link" onclick={() => replaceFound(m)}>{t("replace.in_find_button")}</button> <kbd>{keysOf("replace")[0] ?? ""}</kbd>{/if}</p>
+        <p class="meta">{answer ? t("find.keys_answer_gui") : t("find.keys_gui", { scope: scopeKey })}{#if !answer && m.out?.rows?.some((r) => r.row === "hit" && !r.hit.is_dir)}{" · "}<button class="link" onclick={() => replaceFound(m)}>{t("replace.in_find_button")}</button> <kbd>{keysOf("replace")[0] ?? ""}</kbd>{/if}</p>
       {:else if m.kind === "attrs"}
         <h2>{m.title}</h2>
         <div class="grid2">
@@ -1653,9 +1663,12 @@
     cursor: pointer;
     font: inherit;
   }
+  /* The step keeps its words on one line beside a long row ("Set up", #1269). */
   .hits .link {
     color: var(--accent-bg);
     text-decoration: underline;
+    flex: none;
+    white-space: nowrap;
   }
   .hits .x {
     color: var(--hidden-fg);
