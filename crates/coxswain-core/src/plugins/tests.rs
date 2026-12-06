@@ -641,6 +641,19 @@ Lift	4
     scan(&store, &scfg, &go).unwrap();
     assert_eq!(names("smp"), ["launches.smp"], "kept while config.toml does not load");
     assert_eq!(store.read_state(&fresh), None, "left for a scan that knows");
+    // The sample's part told by first bytes takes only files that are not text: a text file is
+    // read by Coxswain still, one that is not waits.
+    let plain = docs.join("notes.txt");
+    std::fs::write(&plain, "rocket notes\n").unwrap();
+    let blob = docs.join("blob.zzq");
+    std::fs::write(&blob, [0u8, 159, 146, 150, 0, 1, 2, 255, 254, 0]).unwrap();
+    assert_eq!(crate::viewers::kind_of("blob.zzq", false), "text");
+    registry::set_unknown();
+    scan(&store, &scfg, &go).unwrap();
+    assert_eq!(store.read_state(&plain), Some(true), "a text file is read by Coxswain");
+    assert_eq!(store.read_state(&blob), None, "one that is not text waits");
+    std::fs::remove_file(&plain).unwrap();
+    std::fs::remove_file(&blob).unwrap();
     assert!(store.noted().iter().any(|(p, w)| p.is_none() && w == crate::store::NOTED[4].0), "{:?}", store.noted());
     // A plugin's plugin.toml that cannot be read: not known either.
     let broken = install::folder().unwrap().join("broken").join("1.0.0");

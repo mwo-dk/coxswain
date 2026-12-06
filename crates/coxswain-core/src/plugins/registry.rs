@@ -225,6 +225,11 @@ pub fn claim(path: &Path) -> Option<Claim> {
 /// A file's first bytes: as many as a magic may need, and as `viewers` looks at to tell text.
 const HEAD: usize = if manifest::HEAD > 8192 { manifest::HEAD } else { 8192 };
 
+/// Whether the file at `path` is text, as `claim` tells it: its first bytes decode.
+pub(crate) fn is_text(path: &Path) -> bool {
+    crate::view::decode(&head(path)).is_some()
+}
+
 fn head(path: &Path) -> Vec<u8> {
     let mut head = Vec::new();
     // Without waiting on a pipe or a device: only a plain file is read.

@@ -87,8 +87,8 @@ store's list of errors names the plugin once (its report under *Disk use*,
 a mail's attachments never run a plugin, nor do files inside archives (as the preview). When
 config.toml cannot be read, or the plugins folder, a plugin's folder or its `plugin.toml` cannot
 be read, the scan leaves what plugins read as it is, and leaves unread the files a plugin may
-take (of its extensions, and for a part told by its first bytes every file Coxswain shows as
-text), until all can be; the list of errors says *plugins' choices could not be read: files
+take (of its extensions, and for a part told by its first bytes the files Coxswain shows as text
+that are not text, or all of them when the part is ticked for text files), until all can be; the list of errors says *plugins' choices could not be read: files
 plugins read are left as they are* once a scan.
 
 What a user's machine reads again, and nothing more:

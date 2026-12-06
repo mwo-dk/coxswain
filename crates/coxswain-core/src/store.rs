@@ -2220,9 +2220,14 @@ impl Store {
         let mut left = PluginLeft::default();
         for key in keys {
             // `readers.plugin.<part>.<ending or bytes>.<all|bin>`
-            let end = key.rsplit('.').nth(1).unwrap_or("").to_string();
+            let mut tail = key.rsplit('.');
+            let (mode, end) = (tail.next().unwrap_or(""), tail.next().unwrap_or("").to_string());
             if end == "bytes" {
-                left.bytes = true;
+                if mode == "all" {
+                    left.bytes_all = true;
+                } else {
+                    left.bytes_bin = true;
+                }
             } else {
                 left.ends.push(end);
             }
@@ -3444,21 +3449,26 @@ const WITH_VECTORS: &str =
     "SELECT count(*) FROM files f WHERE embedded = 1 OR (embedded IN (2, 3) AND EXISTS (SELECT 1 FROM chunks c WHERE c.file = f.id))";
 
 /// What a scan that does not know what plugins read leaves unread (`Store::plugin_left`): files
-/// of an ending a plugin reader had, and with a reader told by first bytes, every file Coxswain
-/// shows as text.
+/// of an ending a plugin reader had; with a reader told by first bytes, the files Coxswain shows
+/// as text that are not text (ticked to take text too: every one of them).
 #[cfg(feature = "plugins")]
 #[derive(Debug, Default)]
 pub(crate) struct PluginLeft {
     ends: Vec<String>,
-    bytes: bool,
+    bytes_bin: bool,
+    bytes_all: bool,
 }
 
 #[cfg(feature = "plugins")]
 impl PluginLeft {
     pub(crate) fn takes(&self, path: &str) -> bool {
         let name = path.rsplit(['/', '\\']).next().unwrap_or(path).to_lowercase();
-        name.rsplit_once('.').is_some_and(|(_, e)| self.ends.iter().any(|x| x == e))
-            || (self.bytes && crate::viewers::kind_of(&name, false) == "text")
+        if name.rsplit_once('.').is_some_and(|(_, e)| self.ends.iter().any(|x| x == e)) {
+            return true;
+        }
+        (self.bytes_all || self.bytes_bin)
+            && crate::viewers::kind_of(&name, false) == "text"
+            && (self.bytes_all || !crate::plugins::registry::is_text(Path::new(path)))
     }
 }
 
