@@ -388,15 +388,24 @@ jobs:
           printf 'SAMPLE1 rows\n' > "$RUNNER_TEMP/b.sample"
           # Whole outputs first: grep -q stopping early would close the pipe under coxswain.
           out=$("$c" --help); grep -q -- '--plugin test' <<<"$out"
+          # Compiled plugins kept (#1201): none for a package tested or declined, one while installed.
+          kept() { find "$XDG_CACHE_HOME/coxswain/plugins" -name '*.cwasm' 2>/dev/null | wc -l; }
           out=$("$c" --plugin test "$pkg" "$RUNNER_TEMP/a.sample"); grep -q 'the contract is kept' <<<"$out"
+          [ "$(kept)" -eq 0 ]
           if "$c" --plugin test "$pkg" "$RUNNER_TEMP/b.sample"; then echo 'a broken contract passed'; exit 1; fi
           if out=$(echo n | "$c" --plugin install "$pkg"); then echo 'a declined install exited 0'; exit 1; fi
           grep -q 'Nothing was installed' <<<"$out"
+          [ "$(kept)" -eq 0 ]
+          # Installing compiles it in a child process (coxswain --plugin-compile) and keeps it.
           echo y | "$c" --plugin install "$pkg"
+          [ "$(kept)" -eq 1 ]
           out=$("$c" --plugin list); grep -q '^sample 0.1.0' <<<"$out"
           "$c" --plugin test sample "$RUNNER_TEMP/a.sample" >/dev/null
           "$c" --plugin remove sample
+          [ "$(kept)" -eq 0 ]
           out=$("$c" --plugin list); grep -q 'No plugins are installed' <<<"$out"
+          # The compiler is not for hand use: no plugin on its input, it refuses.
+          if "$c" --plugin-compile </dev/null; then echo 'a compile of nothing passed'; exit 1; fi
           # The TinyGo sample previews a TSV file through the sealed WASI.
           printf 'name\tsize\na\t1\n' > "$RUNNER_TEMP/a.tsv"
           out=$("$c" --plugin test plugins/target/tinygo-sample "$RUNNER_TEMP/a.tsv"); grep -q 'the contract is kept' <<<"$out"

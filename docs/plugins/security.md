@@ -88,8 +88,8 @@ newer WASI, anything else) is still refused at install. The tests run a TinyGo p
 | Memory | 256 MiB, all memories together | *the plugin ran out of memory*; the next call starts afresh |
 | Wall time | 10 seconds | *the plugin took too long* |
 | Stack | 512 KiB of wasm stack, on a thread of its own | A trap, never a crash of Coxswain |
-| Size of the `.wasm` | 64 MiB, checked before compiling; no function over 512 KiB of code ([why](#compiled-once-and-kept)) | Refused at install, or at load |
-| Compiling | 60 seconds, in a process of its own, on every core | That process is stopped; *compiling took longer than 60 s* |
+| Size of the `.wasm` | 64 MiB, checked before compiling; no function over 512 KiB of code, 4,096 locals, 20,000 blocks, or 2,000,000 locals times blocks ([why](#compiled-once-and-kept)) | Refused at install, or at load |
+| Compiling | 60 seconds with four cores or more (longer with fewer), 4 GiB, in a process of its own | That process is stopped; *compiling took longer than 60 s* |
 | Tables and instances | 8 tables, 100,000 elements, 16 instances | Refused |
 | WASI handles | 10,000 at once | A trap |
 | Output | 64 KiB of stdout and stderr kept | The rest is dropped; the call goes on |
@@ -137,32 +137,54 @@ Cranelift turns a plugin into machine code once, when it is installed, and Coxsw
 code in its cache folder (`plugins/`, a row of [Disk use](../reference/disk-use.md#the-rows)), so
 a preview starts at once.
 
-- **In a process of its own.** The app starts itself again to compile, hands it the `.wasm` and
-  stops that process, by its own PID, after 60 seconds. A plugin built to make Cranelift work for
-  minutes holds up nothing: its install fails with *compiling took longer than 60 s*.
+- **In a process of its own.** The app starts itself again (`--plugin-compile`, refused when its
+  input is a terminal), hands it the `.wasm` and the key it must make, and stops that process, by
+  its own PID, after 60 seconds on a machine of four cores or more (Cranelift runs on every core,
+  up to 8 threads; 120 seconds on two cores, 240 on one). Past that the install fails with
+  *compiling took longer than 60 s; it is tried again when Coxswain next starts*: within one run
+  a plugin that failed to compile is not tried again. Two previews of a plugin not compiled yet
+  start one compile; the second waits for it.
+- **Its memory is bounded.** The compiling process is held to 4 GiB of address space and writes
+  no core file (on Linux, the BSDs and illumos by a resource limit, on Windows by a job). macOS
+  does not enforce that limit; there the screen below is the bound.
+- **What would make Cranelift take gigabytes, or minutes, is refused before it compiles.** Its
+  memory grows with a function's locals times its blocks (one function of 64 KiB holding 50,000
+  locals and a block every few bytes took 3.5 GB), and its time with the square of the blocks
+  (100,000 `if`s in 500 KB took 69 seconds and 0.7 GB; 20,000 take 3 seconds and 0.13 GB).
+  Every function is counted first, in time linear in its size: at most 512 KiB of code, 4,096
+  locals, 20,000 blocks, and 2,000,000 for its locals times its blocks. At those caps sixteen
+  such functions on 8 threads took 8 seconds and 1.1 GB; the componentize-py component peaks at
+  0.5 GB, componentize-js's at 0.6 GB.
 - **The caps, measured** ([#1216](https://github.com/mwo-dk/coxswain/issues/1216)). The smallest
   components of other languages' toolchains embed their interpreter:
 
-  | Toolchain | `.wasm` | Largest function | Compiled, one core / every core | Kept |
-  |---|---|---|---|---|
-  | componentize-py 0.25 | 18 MB | 417 KiB | 24-27 s / 3 s | 40 MB |
-  | jco 1.18 (componentize-js) | 12 MB | 168 KiB | 24-31 s / 4-5 s | 43 MB |
-  | Rust (`wasm32-unknown-unknown`), the sample | under 1 MB | under 128 KiB | well under 1 s | |
+  | Toolchain | `.wasm` | Largest function | Most locals | Most blocks | Locals × blocks | Compiled, one core / every core | Kept |
+  |---|---|---|---|---|---|---|---|
+  | componentize-py 0.25 | 18 MB | 417 KiB | 271 | 3,112 | 67,479 | 24-27 s / 3 s | 40 MB |
+  | jco 1.18 (componentize-js) | 12 MB | 168 KiB | 118 | 5,352 | 200,600 | 24-31 s / 3-5 s | 43 MB |
+  | TinyGo 0.40, the sample | 0.9 MB | 17 KiB | 66 | 378 | 24,948 | well under 1 s | |
+  | Rust (`wasm32-unknown-unknown`), the sample | 62 KB | 10 KiB | 20 | 154 | 3,080 | well under 1 s | |
 
-  So the cap is 64 MiB for the `.wasm` and 512 KiB for one function, compiled on every core.
-  Cranelift's time grows about with the square of a function's size, which is why there is a
-  function cap at all. A program that cannot start that process (a library using Coxswain's
-  core) compiles in its own, under the old caps of 8 MiB and 128 KiB.
-- **Trusted only when wholly ours.** wasmtime runs whatever machine code it is given back, so a
-  kept file is used only when it is a plain file (a link is never followed) in Coxswain's own
-  folder, named after its key, and its header (Coxswain's mark, the key in full, the length and
-  the SHA-256 of the code) matches before wasmtime sees a byte. The key is made of the plugin's
-  SHA-256, Coxswain's version and the engine's settings, so a file never serves another plugin,
-  another version or another engine. Anything else in its place is deleted and the plugin
-  compiled again. Files are written under a temporary name and renamed, so none is seen half
-  written.
-- **Bounded.** One kept plugin is at most 256 MiB, the folder 1 GB: past it the oldest go.
-  Removing a plugin deletes its compiled code too; **Clear** in Disk use deletes all of it.
+  So the cap is 64 MiB for the `.wasm` and 512 KiB for one function; the counts are about four
+  times (blocks) to fifteen times (locals) the largest seen. A program that cannot start that
+  process (a library using Coxswain's core) compiles in its own, under the old caps of 8 MiB and
+  128 KiB, and the same counts.
+- **The boundary is your own account.** wasmtime runs whatever machine code it is given back, so
+  the cache folder is trusted as yours: it is used only when it is yours alone (on Unix: owned by
+  you, writable by nobody else, reached without following a link; on Windows: not a link or a
+  junction). A kept file is used only when it is a plain file you own, writable by nobody else,
+  with no second name, opened without following a link, named after its key, and its header
+  (Coxswain's mark, the key in full, the length and the SHA-256 of the code) matches before
+  wasmtime sees a byte. That header guards against damage and mix-ups; it is no signature: a
+  program running as you could write a valid file, as it could change Coxswain itself. The key is
+  made of the plugin's SHA-256, Coxswain's version and the engine's settings, so a file never
+  serves another plugin, another version or another engine. A file that fails a check is deleted
+  and the plugin compiled again. Files are written under a temporary name only you can read and
+  renamed, so none is seen half written.
+- **Bounded.** One kept plugin is at most 256 MiB, the folder 1 GB, temporary files counted: past
+  it the ones used longest ago go. Removing a plugin deletes its compiled code too, and so does an
+  install you decline or a `--plugin test` of a package that is not installed; **Clear** in Disk
+  use deletes all of it.
 
 ## What is not covered yet
 

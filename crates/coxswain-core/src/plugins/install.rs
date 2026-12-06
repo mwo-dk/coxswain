@@ -158,6 +158,18 @@ impl Package {
         shown(&self.manifest)
     }
 
+    /// Deletes the code compiled for this package when no installed plugin has the same entry:
+    /// after an install declined, or a test of a package that is not installed.
+    pub fn forget_compiled(&self) {
+        let installed = list().into_iter().flatten().any(|(m, dir)| {
+            read_plain(&dir.join(&m.entry), Limits::default().wasm_bytes)
+                .is_ok_and(|e| e == self.entry)
+        });
+        if !installed {
+            super::cache::forget(&self.entry);
+        }
+    }
+
     /// Installs it, replacing an installed one of the same id only when `replace`. Call `load`
     /// first. Returns the plugin's folder.
     pub fn install(&self, replace: bool) -> Result<PathBuf, String> {

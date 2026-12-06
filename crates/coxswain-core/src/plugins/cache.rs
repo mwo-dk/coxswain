@@ -1,37 +1,55 @@
 //! Compiled plugins kept per Coxswain version (#1201): Cranelift's code for a component, made
 //! once (at install, or at first use when it is missing) in a child process stopped on a
-//! deadline, and loaded from the cache folder after that.
+//! deadline and held to a memory limit, and loaded from the cache folder after that.
 //!
-//! wasmtime's `deserialize` runs whatever machine code it is given, so a cache file is trusted
-//! only when it is wholly ours: a plain file (no link) in our own folder, named by its key, with
-//! our header (magic, the full key, the body's length and SHA-256) checked in full before
-//! wasmtime sees a byte. The key covers the plugin's SHA-256, Coxswain's version and the
-//! engine's settings (wasmtime's compatibility hash), so another plugin, another version or
-//! another engine never meets the file. Anything else in its place is deleted and compiled
-//! again. Files are written to a temporary name and renamed, so a reader never sees half of
-//! one. The folder is capped: the oldest files go first.
+//! wasmtime's `deserialize` runs whatever machine code it is given. The boundary is the user's
+//! own: the cache folder is trusted as theirs, so it must be theirs alone (on Unix owned by this
+//! user, writable by nobody else, reached without following a link; files in it owned by this
+//! user, writable by nobody else, with one name only). A file is taken only when its header
+//! (mark, the full key, the body's length and SHA-256) matches in full before wasmtime sees a
+//! byte: a check against damage and mix-ups, not an authentication. Someone who can write as
+//! this user can write a valid file, as they could change the app itself.
+//!
+//! The key covers the plugin's SHA-256, Coxswain's version and the engine's settings, so
+//! another plugin, another version or another engine never meets the file. A file that fails
+//! the checks is deleted and compiled again. Files are written to a temporary name and renamed;
+//! the folder is capped, the least recently used going first.
 
 use super::Error;
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime};
 
 /// The hidden argument the apps start themselves with to compile one plugin: the `.wasm` on
-/// stdin; the child writes its cache file, which the parent then checks like any other.
+/// stdin, the key it must have in `KEY`; the child writes its cache file, which the parent then
+/// checks like any other.
 pub const ARG: &str = "--plugin-compile";
+const KEY: &str = "COXSWAIN_PLUGIN_KEY";
 const MAGIC: &[u8; 8] = b"CXPLGC01";
 const HEADER: usize = 8 + 32 + 8 + 32;
-/// One compiled plugin at most, and the folder at most: the oldest go past it.
+/// One compiled plugin at most, and the folder at most: the least recently used go past it.
 const MAX_FILE: u64 = 256 * 1024 * 1024;
 pub const MAX_FOLDER: u64 = 1024 * 1024 * 1024;
-/// A compile in the child process at most; it is stopped past this.
-pub const DEADLINE: Duration = Duration::from_secs(60);
-/// Temporary files a stopped writer left are deleted after this.
+/// The child's address space. Measured (#1216, 8 threads): componentize-py's component peaks
+/// at 0.5 GB, componentize-js's at 0.6 GB, sixteen functions at `wasm::screen`'s caps at 1.1 GB.
+pub const CHILD_MEMORY: u64 = 4 * 1024 * 1024 * 1024;
+/// The child's compiling threads at most, so its memory per thread is known.
+pub const CHILD_THREADS: usize = 8;
+/// Temporary files and locks a stopped run left are deleted after this.
 const STALE: Duration = Duration::from_secs(24 * 3600);
 const SUFFIX: &str = ".cwasm";
+
+/// How long the child may compile: 60 s with four cores or more, longer with fewer, since
+/// Cranelift runs on every core (240 s on one).
+pub fn deadline() -> Duration {
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    Duration::from_secs(60 * 4 / cores.clamp(1, 4) as u64)
+}
 
 /// Where compiled plugins are kept: the cache folder's `plugins/` (Disk use lists it).
 pub fn folder() -> Option<PathBuf> {
@@ -51,13 +69,17 @@ pub(super) struct Key {
 
 impl Key {
     pub(super) fn new(engine: &wasmtime::Engine, wasm: &[u8]) -> Key {
+        Key::of(engine, wasm, crate::update::VERSION)
+    }
+
+    fn of(engine: &wasmtime::Engine, wasm: &[u8], version: &str) -> Key {
         use std::hash::{Hash, Hasher};
         let mut h = std::hash::DefaultHasher::new();
         engine.precompile_compatibility_hash().hash(&mut h);
         let plugin: [u8; 32] = Sha256::digest(wasm).into();
         let mut k = Sha256::new();
         k.update(b"coxswain plugin cache\0");
-        k.update(crate::update::VERSION.as_bytes());
+        k.update(version.as_bytes());
         k.update(b"\0");
         k.update(h.finish().to_le_bytes());
         k.update(plugin);
@@ -73,67 +95,308 @@ impl Key {
     }
 }
 
-/// The compiled code for `key` in `dir`, when the file there is wholly ours and whole; a file
-/// that is not is deleted.
-pub(super) fn read(dir: &Path, key: &Key) -> Option<Vec<u8>> {
-    let path = dir.join(key.name());
-    let meta = std::fs::symlink_metadata(&path).ok()?;
-    let ok = (|| {
-        if !meta.is_file() || meta.len() < HEADER as u64 || meta.len() > MAX_FILE {
-            return None;
-        }
-        let mut f = open_plain(&path).ok()?;
-        if !f.metadata().ok()?.is_file() {
-            return None;
-        }
-        let mut all = Vec::new();
-        (&mut f).take(MAX_FILE + 1).read_to_end(&mut all).ok()?;
-        let (head, body) = all.split_at_checked(HEADER)?;
-        let len = u64::from_le_bytes(head[40..48].try_into().ok()?);
-        let digest: [u8; 32] = Sha256::digest(body).into();
-        (head[..8] == MAGIC[..]
-            && head[8..40] == key.full
-            && len == body.len() as u64
-            && head[48..80] == digest)
-            .then_some(())?;
-        Some(all.split_off(HEADER))
-    })();
-    if ok.is_none() && !meta.is_dir() {
-        let _ = std::fs::remove_file(&path);
-    }
-    ok
-}
-
-/// Opened to read without following a link (and, on Unix, without blocking on a pipe).
-fn open_plain(path: &Path) -> std::io::Result<std::fs::File> {
-    let mut o = std::fs::OpenOptions::new();
-    o.read(true);
+/// The cache folder, held open and checked to be the user's alone.
+pub(super) struct Dir {
+    path: PathBuf,
     #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut o, libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    o.open(path)
+    fd: std::os::fd::OwnedFd,
 }
 
-/// Writes `body` for `key` into `dir`: to a temporary name, on the disk, then renamed; then the
-/// folder is brought back under its cap.
-pub(super) fn write(dir: &Path, key: &Key, body: &[u8]) -> std::io::Result<()> {
+#[cfg(unix)]
+mod sys {
+    use std::ffi::CString;
+    use std::fs::File;
+    use std::io;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::Path;
+
+    fn c(s: &str) -> io::Result<CString> {
+        CString::new(s).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))
+    }
+
+    fn stat(fd: i32) -> io::Result<libc::stat> {
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        // SAFETY: fstat writes the struct it is given, for a descriptor we hold open.
+        if unsafe { libc::fstat(fd, &mut st) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(st)
+    }
+
+    /// Owned by this user and writable by nobody else.
+    fn alone(st: &libc::stat) -> bool {
+        // SAFETY: geteuid has no preconditions.
+        st.st_uid == unsafe { libc::geteuid() } && st.st_mode & 0o022 == 0
+    }
+
+    fn not_alone(what: &str) -> io::Error {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("{what} is not this user's alone"),
+        )
+    }
+
+    pub fn open_dir(path: &Path) -> io::Result<OwnedFd> {
+        let p = CString::new(path.as_os_str().as_bytes())
+            .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+        // SAFETY: a NUL-terminated path; the descriptor is owned below.
+        let fd = unsafe {
+            libc::open(
+                p.as_ptr(),
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            )
+        };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: a descriptor just opened and owned by nobody else.
+        let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+        if !alone(&stat(fd.as_raw_fd())?) {
+            return Err(not_alone(&path.display().to_string()));
+        }
+        Ok(fd)
+    }
+
+    fn at(dir: &OwnedFd, name: &str, flags: i32, mode: libc::mode_t) -> io::Result<File> {
+        let n = c(name)?;
+        // SAFETY: a NUL-terminated name relative to a folder we hold open.
+        let fd = unsafe {
+            libc::openat(
+                dir.as_raw_fd(),
+                n.as_ptr(),
+                flags | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                libc::c_uint::from(mode),
+            )
+        };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: a descriptor just opened and owned by nobody else.
+        Ok(unsafe { File::from_raw_fd(fd) })
+    }
+
+    /// A plain file of this user's alone, with one name, opened to read.
+    pub fn open_file(dir: &OwnedFd, name: &str) -> io::Result<File> {
+        let f = at(dir, name, libc::O_RDONLY | libc::O_NONBLOCK, 0)?;
+        let st = stat(f.as_raw_fd())?;
+        if st.st_mode & libc::S_IFMT != libc::S_IFREG || st.st_nlink != 1 || !alone(&st) {
+            return Err(not_alone(name));
+        }
+        Ok(f)
+    }
+
+    /// A new file only this user can read, created through the folder's handle.
+    pub fn create(dir: &OwnedFd, name: &str) -> io::Result<File> {
+        at(
+            dir,
+            name,
+            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL,
+            0o600,
+        )
+    }
+
+    /// A lock file (created when missing), opened through the folder's handle.
+    pub fn lock_file(dir: &OwnedFd, name: &str) -> io::Result<File> {
+        at(dir, name, libc::O_RDWR | libc::O_CREAT, 0o600)
+    }
+
+    pub fn rename(dir: &OwnedFd, from: &str, to: &str) -> io::Result<()> {
+        let (f, t) = (c(from)?, c(to)?);
+        // SAFETY: NUL-terminated names relative to a folder we hold open.
+        if unsafe { libc::renameat(dir.as_raw_fd(), f.as_ptr(), dir.as_raw_fd(), t.as_ptr()) } != 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    pub fn remove(dir: &OwnedFd, name: &str) -> io::Result<()> {
+        let n = c(name)?;
+        // SAFETY: a NUL-terminated name relative to a folder we hold open.
+        if unsafe { libc::unlinkat(dir.as_raw_fd(), n.as_ptr(), 0) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+}
+
+#[cfg(not(unix))]
+mod sys {
+    use std::fs::{File, OpenOptions};
+    use std::io;
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    use std::path::Path;
+
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+    const GENERIC_READ: u32 = 0x8000_0000;
+    const FILE_WRITE_ATTRIBUTES: u32 = 0x100;
+
+    fn plain(f: &File, what: &str, dir: bool) -> io::Result<()> {
+        let m = f.metadata()?;
+        if m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 || m.is_dir() != dir {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{what} is a link or not what it should be"),
+            ));
+        }
+        Ok(())
+    }
+
+    /// The folder, opened without following a link (a junction or a symbolic link).
+    pub fn check_dir(path: &Path) -> io::Result<()> {
+        let f = OpenOptions::new()
+            .read(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+            .open(path)?;
+        plain(&f, &path.display().to_string(), true)
+    }
+
+    pub fn open_file(path: &Path) -> io::Result<File> {
+        let f = OpenOptions::new()
+            .access_mode(GENERIC_READ | FILE_WRITE_ATTRIBUTES)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)?;
+        plain(&f, &path.display().to_string(), false)?;
+        Ok(f)
+    }
+}
+
+impl Dir {
+    /// The folder at `path`, made (only this user may enter it) when `create`.
+    pub(super) fn open(path: &Path, create: bool) -> std::io::Result<Dir> {
+        if create {
+            let mut b = std::fs::DirBuilder::new();
+            b.recursive(true);
+            #[cfg(unix)]
+            std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+            b.create(path)?;
+        }
+        #[cfg(unix)]
+        return Ok(Dir {
+            path: path.to_path_buf(),
+            fd: sys::open_dir(path)?,
+        });
+        #[cfg(not(unix))]
+        {
+            sys::check_dir(path)?;
+            Ok(Dir {
+                path: path.to_path_buf(),
+            })
+        }
+    }
+
+    fn open_file(&self, name: &str) -> std::io::Result<File> {
+        #[cfg(unix)]
+        return sys::open_file(&self.fd, name);
+        #[cfg(not(unix))]
+        sys::open_file(&self.path.join(name))
+    }
+
+    fn create(&self, name: &str) -> std::io::Result<File> {
+        #[cfg(unix)]
+        return sys::create(&self.fd, name);
+        #[cfg(not(unix))]
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(self.path.join(name))
+    }
+
+    fn rename(&self, from: &str, to: &str) -> std::io::Result<()> {
+        #[cfg(unix)]
+        return sys::rename(&self.fd, from, to);
+        #[cfg(not(unix))]
+        std::fs::rename(self.path.join(from), self.path.join(to))
+    }
+
+    fn remove(&self, name: &str) {
+        #[cfg(unix)]
+        let _ = sys::remove(&self.fd, name);
+        #[cfg(not(unix))]
+        let _ = std::fs::remove_file(self.path.join(name));
+    }
+
+    /// Each entry's name, size, last change and whether it is a plain file (links are not).
+    fn entries(&self) -> Vec<(String, u64, SystemTime, bool)> {
+        std::fs::read_dir(&self.path)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| {
+                // Of the entry itself, never of what a link points at.
+                let m = e.metadata().ok()?;
+                Some((
+                    e.file_name().to_string_lossy().into_owned(),
+                    m.len(),
+                    m.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+                    m.is_file(),
+                ))
+            })
+            .collect()
+    }
+}
+
+/// The compiled code for `key`, when the file is whole and of this user's alone; a file that
+/// fails a check is deleted, one that cannot be opened or read now is left alone. A file taken
+/// is marked used now, so the cap takes the least recently used first.
+pub(super) fn read(dir: &Dir, key: &Key) -> Option<Vec<u8>> {
+    let name = key.name();
+    let f = match dir.open_file(&name) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
+            dir.remove(&name);
+            return None;
+        }
+        Err(_) => return None,
+    };
+    let len = f.metadata().ok()?.len();
+    if !(HEADER as u64..=MAX_FILE).contains(&len) {
+        dir.remove(&name);
+        return None;
+    }
+    let mut all = Vec::new();
+    (&f).take(MAX_FILE + 1).read_to_end(&mut all).ok()?;
+    let whole = all.len() >= HEADER && {
+        let (head, body) = all.split_at(HEADER);
+        let digest: [u8; 32] = Sha256::digest(body).into();
+        head[..8] == MAGIC[..]
+            && head[8..40] == key.full
+            && head[40..48] == (body.len() as u64).to_le_bytes()
+            && head[48..80] == digest
+    };
+    if !whole {
+        dir.remove(&name);
+        return None;
+    }
+    let _ = f.set_modified(SystemTime::now());
+    all.drain(..HEADER);
+    Some(all)
+}
+
+/// Writes `body` for `key`: to a temporary name only this user can read, on the disk, then
+/// renamed; then the folder is brought back under its cap.
+pub(super) fn write(dir: &Dir, key: &Key, body: &[u8]) -> std::io::Result<()> {
+    write_capped(dir, key, body, MAX_FOLDER)
+}
+
+fn write_capped(dir: &Dir, key: &Key, body: &[u8], cap: u64) -> std::io::Result<()> {
     if body.len() as u64 > MAX_FILE - HEADER as u64 {
         return Err(std::io::Error::other(
             "the compiled plugin is too large to keep",
         ));
     }
-    crate::fs::private(dir, None)?;
-    let tmp = dir.join(format!(
+    let tmp = format!(
         ".tmp-{}-{}",
         std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos())
-    ));
+    );
     let done = (|| {
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp)?;
+        let mut f = dir.create(&tmp)?;
         f.write_all(MAGIC)?;
         f.write_all(&key.full)?;
         f.write_all(&(body.len() as u64).to_le_bytes())?;
@@ -141,67 +404,103 @@ pub(super) fn write(dir: &Path, key: &Key, body: &[u8]) -> std::io::Result<()> {
         f.write_all(body)?;
         f.sync_all()?;
         drop(f);
-        std::fs::rename(&tmp, dir.join(key.name()))
+        dir.rename(&tmp, &key.name())
     })();
     if done.is_err() {
-        let _ = std::fs::remove_file(&tmp);
+        dir.remove(&tmp);
     }
     done?;
-    trim(dir, MAX_FOLDER, &key.name());
+    trim(dir, cap, &key.name());
     Ok(())
 }
 
-/// Deletes the oldest compiled plugins until `dir` holds at most `cap` bytes, never `keep`, and
-/// temporary files older than a day.
-fn trim(dir: &Path, cap: u64, keep: &str) {
-    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = Vec::new();
-    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        let name = e.file_name().to_string_lossy().into_owned();
-        let Ok(m) = e.metadata() else { continue };
-        if !m.is_file() {
+/// Deletes the least recently used compiled plugins until the folder holds at most `cap` bytes,
+/// counting temporary files too, never `keep`; and temporary files and locks older than a day.
+fn trim(dir: &Dir, cap: u64, keep: &str) {
+    let mut total = 0;
+    let mut files = Vec::new();
+    for (name, len, when, plain) in dir.entries() {
+        let stale = when.elapsed().is_ok_and(|a| a > STALE);
+        if !plain {
             continue;
         }
-        let when = m.modified().unwrap_or(std::time::UNIX_EPOCH);
-        if name.starts_with(".tmp-") {
-            if when.elapsed().is_ok_and(|a| a > STALE) {
-                let _ = std::fs::remove_file(e.path());
+        if name.starts_with(".tmp-") || name.ends_with(".lock") {
+            if stale {
+                dir.remove(&name);
+            } else {
+                total += len;
             }
-        } else if name.ends_with(SUFFIX) && name != keep {
-            files.push((when, m.len(), e.path()));
-        } else if name == keep {
-            files.push((std::time::SystemTime::now() + STALE, m.len(), e.path()));
+        } else if name.ends_with(SUFFIX) {
+            total += len;
+            if name != keep {
+                files.push((when, len, name));
+            }
         }
     }
     files.sort();
-    let mut total: u64 = files.iter().map(|f| f.1).sum();
-    for (_, len, path) in files {
+    for (_, len, name) in files {
         if total <= cap {
             break;
         }
-        if path.file_name().is_some_and(|n| n == keep) {
-            continue;
-        }
-        if std::fs::remove_file(&path).is_ok() {
-            total -= len;
+        dir.remove(&name);
+        total -= len;
+    }
+}
+
+/// Deletes every compiled copy of the plugin whose `.wasm` is `wasm` (its removal, or an install
+/// declined).
+pub fn forget(wasm: &[u8]) {
+    let Some(dir) = folder().and_then(|f| Dir::open(&f, false).ok()) else {
+        return;
+    };
+    let prefix = format!("{}-", hex(&Sha256::digest(wasm)));
+    for (name, ..) in dir.entries() {
+        if name.starts_with(&prefix) {
+            dir.remove(&name);
         }
     }
 }
 
-/// Deletes every compiled copy of the plugin whose `.wasm` is `wasm` (its removal).
-pub fn forget(wasm: &[u8]) {
-    let Some(dir) = folder() else { return };
-    let prefix = format!("{}-", hex(&Sha256::digest(wasm)));
-    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        if e.file_name().to_string_lossy().starts_with(&prefix) {
-            let _ = std::fs::remove_file(e.path());
-        }
+/// Deletes the cache file for `key` (one wasmtime refused).
+pub(super) fn drop_file(dir: &Dir, key: &Key) {
+    dir.remove(&key.name());
+}
+
+/// Held while `key` is compiled, so two loads start one child: the second waits, then finds
+/// the file. None when no lock can be had (it is compiled without one).
+pub(super) fn lock(dir: &Dir, key: &Key) -> Option<File> {
+    let name = format!("{}.lock", hex(&key.full[..16]));
+    #[cfg(unix)]
+    let f = sys::lock_file(&dir.fd, &name).ok()?;
+    #[cfg(not(unix))]
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir.path.join(&name))
+        .ok()?;
+    f.lock().ok()?;
+    Some(f)
+}
+
+/// Keys whose compile failed or ran out of time in this run: not tried again until the next.
+static FAILED: OnceLock<Mutex<HashMap<[u8; 32], Error>>> = OnceLock::new();
+
+pub(super) fn failed(key: &Key) -> Option<Error> {
+    FAILED.get()?.lock().ok()?.get(&key.full).cloned()
+}
+
+pub(super) fn note_failed(key: &Key, e: &Error) {
+    if let Ok(mut m) = FAILED.get_or_init(Default::default).lock() {
+        m.insert(key.full, e.clone());
     }
 }
 
 /// How the apps start a compile: themselves, with `ARG`. None in a program that has not
-/// registered (a test, a library user): it compiles in its own process, under the tighter
-/// caps (`wasm::IN_PROCESS`).
-static COMPILER: OnceLock<Box<dyn Fn() -> Command + Send + Sync>> = OnceLock::new();
+/// registered (a test, a library user): it compiles in its own process, under the tighter caps
+/// (`wasm::IN_PROCESS`).
+static COMPILER: OnceLock<PathBuf> = OnceLock::new();
 
 /// At the start of each app's `main`: when started with `ARG`, compiles and exits; otherwise
 /// makes this program the one that compiles.
@@ -210,30 +509,87 @@ pub fn start() {
         std::process::exit(child());
     }
     if let Ok(exe) = std::env::current_exe() {
-        set_compiler(move || {
-            let mut c = crate::tools::command(&exe);
-            c.arg(ARG);
-            c
-        });
+        let _ = COMPILER.set(exe);
     }
 }
 
-pub(super) fn set_compiler(f: impl Fn() -> Command + Send + Sync + 'static) {
-    let _ = COMPILER.set(Box::new(f));
+/// The child's own limits, set before it reads a byte: an address space of `CHILD_MEMORY`
+/// (enforced on Linux, the BSDs and illumos; macOS does not enforce it, and relies on
+/// `wasm::screen`), no core file, and on Windows a job holding it to the same memory. Its
+/// compiling threads are at most `CHILD_THREADS`.
+fn limit_child() {
+    #[cfg(unix)]
+    {
+        let set = |what, n: u64| {
+            let r = libc::rlimit {
+                rlim_cur: n as libc::rlim_t,
+                rlim_max: n as libc::rlim_t,
+            };
+            // SAFETY: setrlimit reads the struct it is given.
+            unsafe { libc::setrlimit(what, &r) };
+        };
+        set(libc::RLIMIT_CORE, 0);
+        set(libc::RLIMIT_AS, CHILD_MEMORY);
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+            SetInformationJobObject,
+        };
+        use windows_sys::Win32::System::Threading::GetCurrentProcess;
+        // SAFETY: a job of our own, its limit struct zeroed then filled, for this process; the
+        // job's handle stays open for the life of the process, as the limit must.
+        unsafe {
+            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if !job.is_null() {
+                let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+                info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+                info.ProcessMemoryLimit = CHILD_MEMORY as usize;
+                SetInformationJobObject(
+                    job,
+                    JobObjectExtendedLimitInformation,
+                    (&raw const info).cast(),
+                    std::mem::size_of_val(&info) as u32,
+                );
+                AssignProcessToJobObject(job, GetCurrentProcess());
+            }
+        }
+    }
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let _ = rayon::ThreadPoolBuilder::new()
+        .num_threads(cores.min(CHILD_THREADS))
+        .build_global();
 }
 
 /// The child: reads the `.wasm` from stdin, compiles it under the child's caps and writes its
 /// cache file. Exit 0 when written; 1 with the reason on stderr.
 pub(super) fn child() -> i32 {
+    use std::io::IsTerminal;
+    if std::io::stdin().is_terminal() {
+        eprintln!("{ARG} is for Coxswain itself: it reads a plugin on its standard input");
+        return 2;
+    }
+    limit_child();
     let mut wasm = Vec::new();
     let got = std::io::stdin()
         .take(super::wasm::CHILD.wasm_bytes as u64 + 1)
         .read_to_end(&mut wasm)
         .map_err(|e| Error::Io(e.to_string()))
         .and_then(|_| {
-            let dir = folder().ok_or_else(|| Error::Load("no cache folder".into()))?;
             let (engine, body) = super::wasm::compile(&wasm, &super::wasm::CHILD)?;
-            write(&dir, &Key::new(&engine, &wasm), &body).map_err(|e| Error::Io(e.to_string()))
+            let key = Key::new(&engine, &wasm);
+            // The app that started this is another version (updated in place while it ran).
+            if std::env::var(KEY).ok().as_deref() != Some(hex(&key.full).as_str()) {
+                return Err(Error::Load(
+                    "Coxswain was updated while it ran: start it again".into(),
+                ));
+            }
+            let dir = folder()
+                .ok_or_else(|| Error::Load("no cache folder".into()))
+                .and_then(|f| Dir::open(&f, true).map_err(|e| Error::Io(e.to_string())))?;
+            write(&dir, &key, &body).map_err(|e| Error::Io(e.to_string()))
         });
     match got {
         Ok(()) => 0,
@@ -248,34 +604,44 @@ pub(super) fn child() -> i32 {
     }
 }
 
-/// Deletes the cache file for `key` (one wasmtime refused).
-pub(super) fn drop_file(dir: &Path, key: &Key) {
-    let _ = std::fs::remove_file(dir.join(key.name()));
+/// Compiles `wasm` in a child process into `dir`, stopping it (by its own PID) past
+/// `deadline`. None when this program registered no compiler: the caller compiles in its own.
+pub(super) fn compile_in_child(dir: &Dir, key: &Key, wasm: &[u8]) -> Option<Result<(), Error>> {
+    let exe = COMPILER.get()?;
+    let mut c = Command::new(exe);
+    c.arg(ARG);
+    Some(run_child(c, dir, key, wasm, deadline()))
 }
 
-/// Compiles `wasm` in a child process into the cache folder, stopping it (by its own PID) past
-/// `deadline`. None when no child can be started here: the caller compiles in its process.
-pub(super) fn compile_in_child(wasm: &[u8], deadline: Duration) -> Option<Result<(), Error>> {
-    run_child(COMPILER.get()?(), wasm, deadline)
-}
-
-/// `compile_in_child` with the child's command given.
+/// `compile_in_child` with the child's command given. The environment is passed untouched, so
+/// an AppImage's child finds its libraries as the app did.
 pub(super) fn run_child(
     mut c: Command,
+    dir: &Dir,
+    key: &Key,
     wasm: &[u8],
     deadline: Duration,
-) -> Option<Result<(), Error>> {
-    c.stdin(Stdio::piped())
+) -> Result<(), Error> {
+    c.env(KEY, hex(&key.full))
+        .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
-    let mut child = c.spawn().ok()?;
-    let mut stdin = child.stdin.take()?;
+    // CREATE_NO_WINDOW: the desktop app's child flashes no console.
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000);
+    let cannot = |e: std::io::Error| Error::Load(format!("the compiler cannot be started: {e}"));
+    let mut child = c.spawn().map_err(cannot)?;
+    let pid = child.id();
+    let (Some(mut stdin), Some(mut stderr)) = (child.stdin.take(), child.stderr.take()) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(Error::Load("the compiler cannot be started".into()));
+    };
     let wasm = wasm.to_vec();
     // A child that stops reading cannot hold the write: it runs on a thread of its own.
     let feeder = std::thread::spawn(move || {
         let _ = stdin.write_all(&wasm);
     });
-    let mut stderr = child.stderr.take()?;
     let said = std::thread::spawn(move || {
         let mut s = Vec::new();
         let _ = (&mut stderr).take(4096).read_to_end(&mut s);
@@ -299,16 +665,27 @@ pub(super) fn run_child(
     };
     let _ = feeder.join();
     let said = said.join().unwrap_or_default();
-    Some(match status {
+    if !status.is_some_and(|s| s.success()) {
+        // What a stopped child was writing.
+        let prefix = format!(".tmp-{pid}-");
+        for (name, ..) in dir.entries() {
+            if name.starts_with(&prefix) {
+                dir.remove(&name);
+            }
+        }
+    }
+    match status {
         None => Err(Error::Load(format!(
-            "compiling took longer than {} s",
+            "compiling took longer than {} s; it is tried again when Coxswain next starts",
             deadline.as_secs()
         ))),
         Some(s) if s.success() => Ok(()),
         Some(_) => Err(Error::Load(super::content::plain_error(
-            said.lines().next().unwrap_or("the compile stopped"),
+            said.lines()
+                .next()
+                .unwrap_or("the compiler stopped (out of memory?)"),
         ))),
-    })
+    }
 }
 
 #[cfg(test)]

@@ -93,7 +93,7 @@ Before anything is written, Coxswain checks the package:
 | The manifest passes its parser | the field and the rule, as `plugin.toml, plugin.version: must be three numbers, as 1.2.3` |
 | The plugin is a WebAssembly component | separate programs cannot be installed yet |
 | It names this system in `systems` | *this plugin is made for linux, not for freebsd* |
-| The component compiles within 60 seconds (no function over 512 KiB), and imports nothing but the contract and the sealed WASI | *the plugin cannot be loaded: …*, naming the import or the limit |
+| The component compiles within 60 seconds (no function over 512 KiB of code or 4,096 locals), and imports nothing but the contract and the sealed WASI | *the plugin cannot be loaded: …*, naming the import or the limit |
 
 Then it shows the manifest, one line each: name, id, publisher, version, kind, systems,
 permissions and the file types it reads. The publisher is what the plugin says; nothing checks
@@ -206,7 +206,7 @@ this way are fine.
 So that a plugin importing anything outside the contract and the sealed WASI (`wasi:http`,
 another interface) is refused when you install it, not the first time a file is previewed. Loading
 also compiles it, once: Coxswain starts itself again (`coxswain --plugin-compile`, a process of its
-own stopped after 60 seconds) and keeps the machine code in its cache folder, so previews start at
+own stopped after 60 seconds with four cores or more) and keeps the machine code in its cache folder, so previews start at
 once. See [Compiled once, and kept](security.md#compiled-once-and-kept).
 
 #### Can I install a separate program?

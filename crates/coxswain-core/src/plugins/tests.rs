@@ -181,7 +181,7 @@ fn a_call_past_its_deadline_is_stopped() {
     assert_eq!(run_with("loop", &limits), Err(Error::TimedOut));
 }
 
-fn leb(mut n: usize, out: &mut Vec<u8>) {
+pub(super) fn leb(mut n: usize, out: &mut Vec<u8>) {
     loop {
         let b = (n & 0x7f) as u8;
         n >>= 7;
@@ -194,13 +194,19 @@ fn leb(mut n: usize, out: &mut Vec<u8>) {
 }
 
 /// A component holding one core module with one function of `nops` nops.
-fn component_with_a_function_of(nops: usize) -> Vec<u8> {
+pub(super) fn component_with_a_function_of(nops: usize) -> Vec<u8> {
     let mut body = vec![0];
     body.extend(std::iter::repeat_n(0x01, nops));
     body.push(0x0b);
+    component_with_body(&body)
+}
+
+/// A component holding one core module with one function () -> () of this body (its locals
+/// and code).
+pub(super) fn component_with_body(body: &[u8]) -> Vec<u8> {
     let mut code = vec![1];
     leb(body.len(), &mut code);
-    code.extend_from_slice(&body);
+    code.extend_from_slice(body);
     let mut module = b"\0asm\x01\0\0\0".to_vec();
     module.extend_from_slice(&[1, 4, 1, 0x60, 0, 0, 3, 2, 1, 0, 10]);
     leb(code.len(), &mut module);
@@ -276,7 +282,7 @@ fn reads_cost_fuel() {
 
 /// A component whose only content is an import of `name`: an instance with one function `f`
 /// (an instance with nothing in it would be satisfied by anything).
-fn component_importing(name: &str) -> Vec<u8> {
+pub(super) fn component_importing(name: &str) -> Vec<u8> {
     let mut b = b"\0asm\x0d\x00\x01\x00".to_vec();
     // Type section: one instance type declaring a function type () -> () and exporting `f` of it.
     let instance = [

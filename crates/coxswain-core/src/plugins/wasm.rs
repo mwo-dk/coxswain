@@ -43,8 +43,8 @@ const MAX_MEMORIES: usize = 1;
 /// What Cranelift is handed at most: the `.wasm` file, and one function's code (Cranelift's time
 /// grows about with the square of a function's size, so one huge function could hold a load for
 /// minutes). In this process the caps stay tight; in the apps' child process, which is stopped
-/// on a deadline (`cache::DEADLINE`), they make room for the interpreters other languages'
-/// toolchains embed (#1216).
+/// on a deadline (`cache::deadline`) and held to `cache::CHILD_MEMORY`, they make room for the
+/// interpreters other languages' toolchains embed (#1216).
 pub(super) struct Caps {
     pub wasm_bytes: usize,
     pub function_bytes: u64,
@@ -63,6 +63,16 @@ pub(super) const CHILD: Caps = Caps {
     function_bytes: 512 * 1024,
     parallel: true,
 };
+/// One function's locals, blocks, and locals times blocks at most. Cranelift's SSA building takes
+/// memory of about locals times blocks (a function of 64 KiB holding 50,000 locals and a block
+/// each few bytes took 3.5 GB), and its time grows with the square of the blocks (100,000 `if`s
+/// in 500 KB took 69 s and 0.7 GB; 20,000 take 3 s and 0.13 GB). Measured largest (#1216):
+/// componentize-py 271 locals, 3,112 blocks, 67,479 locals times blocks; componentize-js 118,
+/// 5,352 and 200,600; TinyGo's sample 66, 378 and 24,948; the Rust sample 20, 154 and 3,080.
+/// The same in both places.
+const MAX_LOCALS: u64 = 4096;
+const MAX_BLOCKS: u64 = 20_000;
+const MAX_LOCALS_BY_BLOCKS: u64 = 2_000_000;
 /// The deadline is counted in ticks of this.
 const TICK: Duration = Duration::from_millis(100);
 /// The plugin's stack, and the stack of the thread a call runs on: room for it and for
@@ -219,18 +229,50 @@ fn link(engine: &Engine) -> wasmtime::Result<Linker<State>> {
 
 /// What Cranelift is not handed: a function too large to compile in reasonable time, or strings
 /// in an encoding other than UTF-8 (the contract's, and what the lifting budget counts).
-fn screen(wasm: &[u8], caps: &Caps) -> Result<(), String> {
-    use wasmparser::{CanonicalFunction, CanonicalOption, Parser, Payload};
+pub(super) fn screen(wasm: &[u8], caps: &Caps) -> Result<(), String> {
+    use wasmparser::{CanonicalFunction, CanonicalOption, Operator, Parser, Payload};
     for payload in Parser::new(0).parse_all(wasm) {
         match payload.map_err(|e| e.to_string())? {
-            Payload::CodeSectionEntry(body)
-                if body.range().end.saturating_sub(body.range().start) > caps.function_bytes =>
-            {
-                return Err(format!(
-                    "a function of {} KiB, at most {} KiB",
-                    body.range().end.saturating_sub(body.range().start) / 1024,
-                    caps.function_bytes / 1024
-                ));
+            Payload::CodeSectionEntry(body) => {
+                let size = body.range().end.saturating_sub(body.range().start);
+                if size > caps.function_bytes {
+                    return Err(format!(
+                        "a function of {} KiB, at most {} KiB",
+                        size / 1024,
+                        caps.function_bytes / 1024
+                    ));
+                }
+                let mut locals: u64 = 0;
+                for l in body.get_locals_reader().map_err(|e| e.to_string())? {
+                    locals += u64::from(l.map_err(|e| e.to_string())?.0);
+                    if locals > MAX_LOCALS {
+                        return Err(format!("a function of more than {MAX_LOCALS} locals"));
+                    }
+                }
+                // Counted, never compiled: the work is linear in the function's size.
+                let mut blocks: u64 = 1;
+                let mut ops = body.get_operators_reader().map_err(|e| e.to_string())?;
+                while !ops.eof() {
+                    if matches!(
+                        ops.read().map_err(|e| e.to_string())?,
+                        Operator::Block { .. }
+                            | Operator::Loop { .. }
+                            | Operator::If { .. }
+                            | Operator::Else
+                            | Operator::TryTable { .. }
+                    ) {
+                        blocks += 1;
+                        if blocks > MAX_BLOCKS {
+                            return Err(format!("a function of more than {MAX_BLOCKS} blocks"));
+                        }
+                        if locals * blocks > MAX_LOCALS_BY_BLOCKS {
+                            return Err(format!(
+                                "a function of {locals} locals and more than {} blocks",
+                                MAX_LOCALS_BY_BLOCKS / locals.max(1)
+                            ));
+                        }
+                    }
+                }
             }
             Payload::ComponentCanonicalSection(section) => {
                 for f in section {
@@ -320,41 +362,65 @@ impl Plugin {
     /// engine, in a child process stopped on a deadline where the app can start one, and kept
     /// in the cache folder; a cache file that is not wholly ours is compiled again.
     pub fn load_cached(wasm: &[u8], limits: &Limits) -> Result<Plugin, Error> {
-        let Some(dir) = cache::folder() else {
+        let Some(folder) = cache::folder() else {
             return Plugin::load(wasm, limits);
         };
         if wasm.len() > limits.wasm_bytes.min(CHILD.wasm_bytes) {
             return Err(Error::TooLarge);
         }
+        let dir = cache::Dir::open(&folder, true).map_err(|e| {
+            Error::Load(format!(
+                "the plugin cache {} cannot be used: {e}",
+                folder.display()
+            ))
+        })?;
         let engine = engine()?;
         let key = cache::Key::new(&engine, wasm);
         if let Some(p) = Plugin::from_cache(&engine, &dir, &key) {
             return p;
         }
-        match cache::compile_in_child(wasm, cache::DEADLINE) {
+        if let Some(e) = cache::failed(&key) {
+            return Err(e);
+        }
+        // One compile per key: another load waits here, then finds the file.
+        let _lock = cache::lock(&dir, &key);
+        if let Some(p) = Plugin::from_cache(&engine, &dir, &key) {
+            return p;
+        }
+        let got = match cache::compile_in_child(&dir, &key, wasm) {
+            // Read twice: once more after a passing fault.
             Some(Ok(())) => Plugin::from_cache(&engine, &dir, &key)
+                .or_else(|| Plugin::from_cache(&engine, &dir, &key))
                 .unwrap_or_else(|| Err(Error::Load("the compiled plugin was not kept".into()))),
             Some(Err(e)) => Err(e),
-            // No child here: compiled in this process, under its tight caps, and kept.
+            // No compiler registered (a library user, a test): compiled in this process, under
+            // its tight caps, and kept.
             None => {
+                if wasm.len() > IN_PROCESS.wasm_bytes {
+                    return Err(Error::TooLarge);
+                }
                 let (_, body) = compile(wasm, &IN_PROCESS)?;
                 // Not kept is no failure: it is compiled again next time.
                 let _ = cache::write(&dir, &key, &body);
                 let component = unsafe_deserialize(&engine, &body)?;
-                Plugin::linked(engine, &component)
+                return Plugin::linked(engine, &component);
             }
+        };
+        if let Err(e) = &got {
+            cache::note_failed(&key, e);
         }
+        got
     }
 
     fn from_cache(
         engine: &Engine,
-        dir: &std::path::Path,
+        dir: &cache::Dir,
         key: &cache::Key,
     ) -> Option<Result<Plugin, Error>> {
         let body = cache::read(dir, key)?;
         match unsafe_deserialize(engine, &body) {
             Ok(c) => Some(Plugin::linked(engine.clone(), &c)),
-            // Ours by its header, yet wasmtime refuses it: compiled again.
+            // Whole by its header, yet wasmtime refuses it: compiled again.
             Err(_) => {
                 cache::drop_file(dir, key);
                 None
