@@ -1452,17 +1452,20 @@ fn keep(meta: &fs::Metadata, src: &Path, to: &Path) {
                 }
                 Err(_) => {}
                 Ok(names) => {
-                    let mut names = names.peekable();
+                    // Refused by namespace (`user`, `trusted`, …); `system.*` and names without one
+                    // (macOS `com.apple.…`) by the whole name: a disk may keep
+                    // `system.posix_acl_access` and refuse `system.nfs4_acl`.
+                    let space = |n: &std::ffi::OsStr| {
+                        let n = n.to_string_lossy();
+                        let ns = n.split('.').next().unwrap_or_default();
+                        (copy.dev(), if matches!(ns, "user" | "trusted" | "security") { ns.to_string() } else { n.into_owned() })
+                    };
+                    let names: Vec<_> = names.filter(|n| !refused.set.contains(&space(n))).collect();
                     // A read-only file takes no `user.*` attribute (Linux): writable while they
-                    // are set, and only when it has any.
-                    let opened = names.peek().is_some() && copy.is_file() && bits & 0o200 == 0 && fs::set_permissions(to, fs::Permissions::from_mode(bits | 0o200)).is_ok();
+                    // are set, and only when it has any to set.
+                    let opened = !names.is_empty() && copy.is_file() && bits & 0o200 == 0 && fs::set_permissions(to, fs::Permissions::from_mode(bits | 0o200)).is_ok();
                     for n in names {
-                        // Refused by namespace: an NFSv4 ACL (`system.nfs4_acl`) may not be kept
-                        // where `user.*` attributes are.
-                        let space = (copy.dev(), n.to_string_lossy().split('.').next().unwrap_or_default().to_string());
-                        if refused.set.contains(&space) {
-                            continue;
-                        }
+                        let space = space(&n);
                         if let Ok(Some(v)) = xattr::get(src, &n)
                             && xattr::set(to, &n, &v).is_err_and(|e| unsupported(&e))
                         {
@@ -1986,10 +1989,11 @@ pub fn open_on_way(paths: &[PathBuf]) -> (Vec<OpenFolder>, Vec<PathBuf>) {
         let uid = unsafe { libc::getuid() };
         let home = crate::xdg_trash::dir();
         // Each folder holding items: whether its way has an open folder.
-        let mut seen: std::collections::HashMap<PathBuf, bool> = std::collections::HashMap::new();
+        let mut seen: std::collections::HashMap<(PathBuf, u64), bool> = std::collections::HashMap::new();
         for p in paths {
             let Some(path) = real_place(p).filter(|p| fs::symlink_metadata(p).is_ok() && bin_takes(p, false)) else { continue };
-            let Some(dir) = path.parent().map(Path::to_path_buf) else { continue };
+            // By its folder and its own device: a mount point among the files has a bin of its own.
+            let Some(dir) = path.parent().map(Path::to_path_buf).zip(fs::symlink_metadata(&path).ok().map(|m| m.dev())) else { continue };
             if let Some(&open) = seen.get(&dir) {
                 if open {
                     kept.push(p.clone());
@@ -1999,7 +2003,7 @@ pub fn open_on_way(paths: &[PathBuf]) -> (Vec<OpenFolder>, Vec<PathBuf>) {
             let found = (|| {
                 let bin = put_bin(&path)?;
                 let top = crate::bin::fd::Bin::at(bin.clone()).top.filter(|_| Some(&bin) != home.as_ref())?;
-                let rest = dir.strip_prefix(&top).ok()?;
+                let rest = dir.0.strip_prefix(&top).ok()?;
                 let mut found = vec![];
                 let (mut parent, mut entered, mut folder) = (None, None, top.clone());
                 for part in std::iter::once(None).chain(rest.components().map(Some)) {
@@ -2009,6 +2013,15 @@ pub fn open_on_way(paths: &[PathBuf]) -> (Vec<OpenFolder>, Vec<PathBuf>) {
                     let Ok(m) = fs::symlink_metadata(&folder) else { break };
                     if !m.is_dir() {
                         break;
+                    }
+                    // Off Linux the put's walk (and the fix's) reads each folder: one this user
+                    // may not read refuses it whatever is closed, so nothing is offered.
+                    #[cfg(not(target_os = "linux"))]
+                    if !std::ffi::CString::new(std::os::unix::ffi::OsStrExt::as_bytes(folder.as_os_str()))
+                        // SAFETY: a valid C string.
+                        .is_ok_and(|c| unsafe { libc::access(c.as_ptr(), libc::R_OK) } == 0)
+                    {
+                        return None;
                     }
                     let mut mode = m.mode();
                     if let Some(closable) = closable(m.uid(), m.gid(), mode, uid, parent, entered, || acl(&folder)) {
@@ -2089,7 +2102,7 @@ pub fn close_on_way(paths: &[PathBuf]) -> io::Result<()> {
     }
     #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
     for o in &open {
-        close_held(o).map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", o.folder.display())))?;
+        close_held(o)?;
     }
     #[cfg(not(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris")))))]
     let _ = open;
@@ -2122,10 +2135,14 @@ fn close_held(o: &OpenFolder) -> io::Result<()> {
         // SAFETY: a descriptor just opened, owned here alone.
         Ok(fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) }))
     };
-    let mut held = open_at(libc::AT_FDCWD, &c(o.top.as_os_str())?, parts.is_empty())?;
+    // The folder that failed, named.
+    let named = |at: &Path, e: io::Error| io::Error::new(e.kind(), format!("{}: {e}", at.display()));
+    let mut at = o.top.clone();
+    let mut held = open_at(libc::AT_FDCWD, &c(o.top.as_os_str())?, parts.is_empty()).map_err(|e| named(&at, e))?;
     let dev = held.metadata()?.dev();
     for (i, part) in parts.iter().enumerate() {
-        let next = open_at(held.as_raw_fd(), &c(part)?, i + 1 == parts.len())?;
+        at.push(part);
+        let next = open_at(held.as_raw_fd(), &c(part)?, i + 1 == parts.len()).map_err(|e| named(&at, e))?;
         if next.metadata()?.dev() != dev {
             return Err(refused());
         }
@@ -2136,7 +2153,7 @@ fn close_held(o: &OpenFolder) -> io::Result<()> {
     if !m.is_dir() || (m.dev(), m.ino()) != (o.dev, o.ino) || m.uid() != unsafe { libc::getuid() } {
         return Err(refused());
     }
-    held.set_permissions(fs::Permissions::from_mode(m.mode() & 0o7777 & !0o022))
+    held.set_permissions(fs::Permissions::from_mode(m.mode() & 0o7777 & !0o022)).map_err(|e| named(&at, e))
 }
 
 /// Where `path` really is: its folder with every link in it resolved, so a pane's folder that
