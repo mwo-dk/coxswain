@@ -611,7 +611,12 @@ pub fn note_made(absent: &[PathBuf]) {
     let Some(f) = made_file().filter(|_| !made.is_empty()) else {
         return;
     };
-    let mut text = std::fs::read_to_string(&f).unwrap_or_default();
+    note_in(&f, &made);
+}
+
+/// `note_made` into the file `f`, its folder made when there is none yet (a fresh cache).
+fn note_in(f: &Path, made: &[&PathBuf]) {
+    let mut text = std::fs::read_to_string(f).unwrap_or_default();
     let had = text.clone();
     for p in made {
         // Once each, however often a preview runs.
@@ -621,6 +626,9 @@ pub fn note_made(absent: &[PathBuf]) {
     }
     if text == had {
         return;
+    }
+    if let Some(d) = f.parent() {
+        let _ = std::fs::create_dir_all(d);
     }
     let _ = std::fs::write(f, text);
 }
@@ -939,6 +947,20 @@ pub fn table(items: &[Item]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A cache folder not made yet (a fresh install): the note makes it, and is kept.
+    #[test]
+    fn what_was_made_is_noted_on_a_fresh_cache_folder() {
+        let root = std::env::temp_dir().join(format!("coxswain-made-outside-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let made = root.join("tool-cache");
+        std::fs::create_dir_all(&made).unwrap();
+        let f = root.join("cache").join("coxswain").join("made-outside.txt");
+        note_in(&f, &[&made]);
+        let text = std::fs::read_to_string(&f).unwrap_or_default();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(text.lines().collect::<Vec<_>>(), [made.display().to_string()]);
+    }
 
     /// A folder noted again at each preview is listed once; KiCad's settings are shown under
     /// your own files and never cleared.
