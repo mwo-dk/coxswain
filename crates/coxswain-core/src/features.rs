@@ -525,17 +525,14 @@ mod tests {
         "plugins/install-and-test.md",
     ];
 
-    /// The most used features have a tour of three to five steps (#1240); a tour's steps are
+    /// Every feature has a tour of three to five steps (#1240, #1248); a tour's steps are
     /// numbered without a gap.
     #[test]
-    fn the_most_used_features_have_a_tour() {
+    fn every_feature_has_a_tour() {
         let cfg = Config::default();
-        let most_used = ["find_file", "ask", "delete", "archives", "compare_files", "marking", "text_and_code", "search_setup", "tabs_and_panes", "settings_window"];
         for f in FEATURES {
             let n = entry(&cfg, f, true).tour.len();
-            if most_used.contains(&f.id) {
-                assert!((3..=5).contains(&n), "{}: {n} steps", f.id);
-            }
+            assert!((3..=5).contains(&n), "{}: {n} steps", f.id);
             for i in n + 1..=9 {
                 assert!(crate::i18n::tr(&format!("feature.{}.try{i}", f.id), &[]).starts_with("feature."), "{}: a gap in its steps", f.id);
             }

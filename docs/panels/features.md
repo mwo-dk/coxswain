@@ -79,7 +79,7 @@ The filter ignores case and diacritics: `große` finds *Grösse*, `etiquette` fi
 
 ## Try it
 
-The most used features have a short tour, *Try it*: three to five steps that name the keys in
+Every feature has a short tour, *Try it*: three to five steps that name the keys in
 force and what the screen shows after each, so you can try the feature at once. It ends with
 the feature's page in the [full guide](full-guide.md). The tours are in every language, like the
 questions.
@@ -88,10 +88,9 @@ questions.
 |---|---|---|
 | Where | *Try it* under the feature's line: click it to fold the steps out; *Full guide (English)* under the last step opens the page | *Try it* and the numbered steps under the feature's line; **Enter** opens the page |
 
-Tours so far: Find, Ask, Delete (with the bin and undo), Archives as folders, Compare files,
-Marking files (with copying), Text and code in the preview, Smart search setup, Tabs and panes,
-and Settings. The other features follow. A step that only the desktop app has says so (the
-preview pane, tabs), with the terminal app's way beside it where there is one. In the terminal
+A step that only the desktop app has says so (the preview pane, tabs), with the terminal
+app's way beside it where there is one. A feature that needs something installed (a container
+tool, GDAL, KiCad, a model) says so in its first step. In the terminal
 app the tour comes after the feature's questions.
 
 ## Read more
@@ -170,7 +169,7 @@ for the page, or see [Questions, collected](../faq.md).
 #### What is Try it?
 
 A few steps to try the feature now, with your keys: what to press and what you then see. The
-most used features have one; under the last step is the feature's page in the full guide.
+Every feature has one; under the last step is the feature's page in the full guide.
 
 #### Is it in my language?
 
