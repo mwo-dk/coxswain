@@ -169,9 +169,10 @@ Not yet. Programs come with their own sandbox and a trust warning
 
 #### Does `--plugin test` show every failed check?
 
-Yes, up to 20: every rule the result breaks, in the order they were found (the title, then the
-content from its start), one a line. More than 20 broken rules are cut to the first 20; fix those
-and run it again. A result over 64 MiB is refused while it is lifted out of the plugin, before
+Up to 20, in the order they were found (the title, then the content from its start), one a line.
+Past a count limit only the count is named: a table of 1,500 rows says *more than 1000 rows*, and
+the rows past the 1,001st are not looked at. More than 20 broken rules are cut to the first 20;
+fix those and run it again. A result over 64 MiB is refused while it is lifted out of the plugin, before
 any rule is checked, so it shows that one line alone. Previewing refuses a result that breaks any
 rule, as the test does.
 
