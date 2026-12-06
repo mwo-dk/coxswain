@@ -168,7 +168,7 @@ for the page, or see [Questions, collected](../faq.md).
 
 #### What is Try it?
 
-A few steps to try the feature now, with your keys: what to press and what you then see. The
+A few steps to try the feature now, with your keys: what to press and what you then see.
 Every feature has one; under the last step is the feature's page in the full guide.
 
 #### Is it in my language?
