@@ -175,7 +175,8 @@ See [Configuration](../reference/configuration.md) for every key.
 The same two panels, command line and F-key bar, drawn in text. What differs:
 
 - A folder shows `SUB-DIR` in the Size column until its size is measured, and `..` shows the
-  size of the folder above once it is known, else `UP--DIR`, as in NC
+  size of the folder above once it is known, else `UP--DIR` (always inside an archive and in
+  the bin), as in NC
   ([Folder sizes](folder-sizes.md)).
 - Sizes are plain bytes up to 100,000,000; above that they are shown as `95M`, `12G`.
 - No tabs, sidebar or preview pane: a terminal has no room for them, and the F3 viewer and F4

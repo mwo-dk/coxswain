@@ -7,7 +7,7 @@ what you type, whatever words they use and in whichever language: "what the rock
 finds `Brændstofbudget.docx`. A small multilingual model does it on your own machine; it is off
 until you turn it on.
 
-![The desktop app's Find with "rocket fuel cost" typed: the Ask row on top, In files with budget.txt and its passage, About this with budget-da.txt, the Danish budget, in italics](../screenshots/search-find.png)
+![The desktop app's Find with "rocket fuel cost" typed while search by meaning is off: the kinds with their dim line under them, In files with budget.txt and its passage, About this offering Set up, and History](../screenshots/search-find.png)
 
 ## Contents
 
@@ -223,7 +223,7 @@ passages ([above](#how-fast-is-it-here-and-would-another-model-be-faster)). Its 
 (**F12** → *Finding files*) show the *Meaning* line with the files done and to go (and, under
 it, *1 file is changing: …* for files changed in the last five minutes), and
 *Measure speed*, as the desktop app's do. While the vectors are
-renewed, Find's footer adds *Renewing search by meaning for whole documents: 23,088 files to go,
+renewed, Find's footer adds *Renewing search by meaning: 23,088 files to go,
 about 3 hours*, and the notice says it once. While it is off, *About this* says *Find files about
 your words too, in any language, even without the words.* with *Set up*. When vectors stop
 coming, *About this* says why: *No vectors: http://localhost:11434: Connection
@@ -336,7 +336,7 @@ about 3 hours on this machine* (the time is measured on the first files). Settin
 footer (both apps) show the files to go. Until a file has its new vectors, it is found
 by its words only. A store copied to another machine is renewed there the same way.
 Once, a store whose model is an Ollama model gets all its vectors made again, so that none of
-another model's are left in it ([Why were all my files' vectors made again with an Ollama model?](servers.md#why-were-all-my-files-vectors-made-again-with-an-ollama-model)).
+another model's are left in it; its old vectors are found until then ([Why were all my files' vectors made again with an Ollama model?](servers.md#why-were-all-my-files-vectors-made-again-with-an-ollama-model)).
 
 #### How long does the renewal take?
 

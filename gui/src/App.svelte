@@ -287,6 +287,29 @@
     await reloadAll();
   }
 
+  /** F8 refused by folders on the way open to other users (#1264): the failure says why, and
+   *  when they are the user's own, offers to close them (`chmod go-w`) and move to the bin. */
+  async function offerClose(paths, trash) {
+    const m = ui.modal;
+    if (m?.kind !== "message") return;
+    const way = await invoke("bin_open_way", { paths }).catch(() => null);
+    if (!way || ui.modal !== m) return;
+    const [why, fix, kept] = way;
+    const close = async () => {
+      // Closed first: a second click does not run it twice.
+      if (ui.modal?.fix?.run !== close) return;
+      ui.modal = null;
+      try {
+        await invoke("bin_close_way", { paths: kept });
+      } catch (e) {
+        ui.modal = failure(t("bin.failed"), e);
+        return;
+      }
+      await trash(kept);
+    };
+    ui.modal = { ...m, notes: [why, ...(m.notes ?? [])], fix: fix ? { label: fix, run: close } : null };
+  }
+
   /** Copy or move `paths` (named relative to `base`) to `dest`, with its status line and error. */
   /** Whether `dest` is the bin's panel or under it: nothing goes there (a real `@bin` folder
    *  would hide the bin), said on the status line. */
@@ -329,7 +352,11 @@
     const gone = plan.forever;
     // Where the trash gives nothing back, the status line says so.
     const said = gone ? t("status.deleted", { what }) : ui.cfg.trash_restores ? t("status.trashed", { what }) : `${t("status.trashed", { what })} · ${t("undo.no_restore_hint", { key: ui.cfg.actions.undo?.[1] ?? "" })}`;
-    const run = () => op((password, only) => invoke("delete", { paths: only ?? paths, forever: gone, password }), said, what, failTitle(gone ? "delete" : "trash", paths, what));
+    const trash = (list) => op((password, only) => invoke("delete", { paths: only ?? list, forever: gone, password }), said, what, failTitle(gone ? "delete" : "trash", list, what));
+    const run = async () => {
+      await trash(paths);
+      if (!gone) offerClose(paths, trash);
+    };
     const text = t(plan.question, { what, archive: inside ? basename(inside) : "" });
     if (ui.cfg.confirm_delete || plan.must_confirm) ui.modal = { kind: "confirm", title: t("dialog.delete"), text, ok: t(gone ? "common.delete" : "app.move_to_trash"), run, feature: "delete" };
     else run();

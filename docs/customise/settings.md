@@ -92,7 +92,7 @@ The badges say what an option costs:
 | *disk space* | It keeps something on this machine: the text of your files, the model, an image |
 | *processor time* | It works in the background: reading, measuring, building |
 | *downloads* | It fetches something: a model, a container image, files kept only online |
-| *can leave this machine* | Something of yours goes to a server: the text of your files to a model server, your questions to a chat model. To a server on this machine nothing leaves after all; [Privacy and updates](#privacy-and-updates) says where each one goes |
+| *can leave this machine* | Something of yours goes to a server: the text of your files to a model server, your questions to a chat model. It shows only while the setting sends to a server that is not this machine, and then names the host, as *can leave this machine (example.com)*. With the built-in models, or a server on this machine (`localhost`, `127.0.0.1`, `::1`), the badge is not shown, as nothing leaves, except for a model that Ollama sends on to its cloud (a `:cloud` or `-cloud` model, or one made from one, as Ollama's model list says): then it names that host, *can leave this machine (ollama.com)*; [Privacy and updates](#privacy-and-updates) says where each one goes |
 
 ## Find a setting
 
@@ -345,7 +345,7 @@ active pane, made first when it is not there yet ([Scripts](../commands/scripts.
 | Part | Does | Key |
 |---|---|---|
 | *Check for a new version* | When it starts, then once a day while it is open, Coxswain asks GitHub for the newest version number ([Update checks](../reference/updates.md)) | `check_updates` |
-| *What can leave this machine* | Built from your settings as they are: the update check → `api.github.com`, for a copy from WinGet, Flathub, nixpkgs or Termux that channel's file on GitHub first ([Where it asks](../reference/updates.md#where-it-asks)); the built-in model while it is not downloaded → `huggingface.co`; the text of your files → the model server; your questions → the chat model's server; files only online → your cloud services; container images → their registries (Apache Tika's, when *Read other formats with Apache Tika* is on, → `docker.io`); the Whisper model, when *Transcribe speech with Whisper* is on → `huggingface.co`; ClamAV's virus database, while Scan for viruses is on → `database.clamav.net`. A server on this machine says *(this machine)* | |
+| *What can leave this machine* | Built from your settings as they are: the update check → `api.github.com`, for a copy from WinGet, Flathub, nixpkgs or Termux that channel's file on GitHub first ([Where it asks](../reference/updates.md#where-it-asks)); the built-in model while it is not downloaded → `huggingface.co`; the text of your files → the model server; your questions → the chat model's server; files only online → your cloud services; container images → their registries (Apache Tika's, when *Read other formats with Apache Tika* is on, → `docker.io`); the Whisper model, when *Transcribe speech with Whisper* is on → `huggingface.co`; ClamAV's virus database, while Scan for viruses is on → `database.clamav.net`. A server on this machine says *(this machine)*, but an Ollama cloud model on it is named with `ollama.com` | |
 | *History from servers* | The Subversion and CVS servers you said yes to when you opened a history ([Subversion](../panels/subversion.md#history-from-the-server), [CVS](../panels/cvs.md#history-from-the-server)): each with **Forget** (the terminal app: **Delete** on it), after which the next history asks again; *None yet* when there are none | |
 | *Disk use* | Every place Coxswain keeps things, with its size, what clearing costs, **Show in panel** and **Clear**, the built-in models, what Coxswain caused outside its folder, and *Clear everything that can be built again*; click the heading (with the total beside it) to open it, or `--settings=disk` ([Disk use](../reference/disk-use.md)) | |
 | *Where things are kept* | Settings, state, cache, name index, what was read, the built-in model, previews and looks inside archives, each path with **Show in panel** (the list `coxswain --paths` prints; [Where things are kept](../reference/where-things-are-kept.md)) | |
@@ -606,9 +606,10 @@ to `config.toml` by hand, or in the other app's Settings, are read when an app s
 
 #### What does "can leave this machine" on an option mean?
 
-That turning it on sends something of yours to a server: the text of your files to the model
-server that finds their meaning, or your questions and passages to Ask's chat model. When the
-server is on this machine (Ollama at `localhost`), nothing leaves after all. *Privacy and
+That, with the settings as they are, something of yours goes to a server that is not this machine:
+the text of your files to the model server that finds their meaning, or your questions and
+passages to Ask's chat model. The badge names the host. With the built-in models, or a server on
+this machine (Ollama at `localhost`), the badge is not shown, as nothing leaves. *Privacy and
 updates* lists what can leave with your settings as they are, and where to.
 
 #### Where is the Settings key if Ctrl+, does nothing?

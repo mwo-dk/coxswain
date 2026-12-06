@@ -110,8 +110,14 @@ never the program. `coxswain --plugin test` shows the fuel and memory each file 
 
 ## Installing is a boundary too
 
-- A package is a folder; only `plugin.toml` and its entry file are read, both plain files (a link
-  is refused, never followed), within their sizes.
+- A package is a folder, or one `.zip`; only `plugin.toml` and its entry file are read, both plain
+  files (a link is refused, never followed), within their sizes.
+- A `.zip` must be a plain zip (nothing before or after it, no zip64, a directory that adds up,
+  its two headers of each file agreeing), and every entry in it is checked before one is
+  unpacked: at most 64, plain files and folders only, none locked, printable ASCII names that are
+  a path on every system (no `..`, no device name such as `NUL`), none twice. Only the two files
+  are unpacked, each counted against its cap as it is, so a zip bomb stops there
+  ([A package as one .zip](install-and-test.md#a-package-as-one-zip)).
 - [The manifest's parser](manifest.md) refuses anything it does not know, and every text that
   could disguise itself (control, direction, invisible, private-use characters). Its `id`,
   `version` and `entry` are plain names, so none can reach outside the plugin's folder.
@@ -121,7 +127,7 @@ never the program. `coxswain --plugin test` shows the fuel and memory each file 
   reorder the line), the publisher marked *not checked*, and asks first. An installed plugin is
   replaced only when you agree.
 - Remove deletes the plugin's own folder and nothing else; a link in its place is left alone.
-- Nothing is downloaded: installing is by hand, from a folder you give.
+- Nothing is downloaded: installing is by hand, from a folder or a `.zip` you give.
 
 ## What is not covered yet
 

@@ -103,6 +103,15 @@ fn centred_between(s: &str, w: usize, left: usize, right: usize) -> Option<Strin
     }
 }
 
+/// `fit`, cutting the text before its last ` · ` part, which stays whole while it fits: the
+/// Find kind line keeps "Tab: About this" on a narrow terminal (#1262).
+fn fit_keeping_end(s: &str, w: usize) -> String {
+    match s.rsplit_once(" · ") {
+        Some((text, end)) if s.width() > w && end.width() + 4 < w => format!("{} · {end}", fit(text, w - end.width() - 3).trim_end()),
+        _ => fit(s, w),
+    }
+}
+
 /// Keep the tail of a path, which is the informative part.
 pub(crate) fn fit_left(s: &str, w: usize) -> String {
     let s = &*printable(s);
@@ -283,6 +292,8 @@ fn panel(f: &mut Frame, app: &mut App, side: usize, area: Rect) {
     // Inside an archive the title says so, so a copy out is not taken for one between folders.
     // So is a history, with the commit looked into.
     let place = p.place.as_ref().map_or(&Place::Plain, |(_, pl)| pl);
+    // `..` out of an archive or the bin is no folder above to size (#1269).
+    let up_plain = matches!(place, Place::Archive(_) | Place::Bin(_));
     let dir = match place {
         // A disk image (CHM, CBR) says it is read-only instead.
         Place::Archive(nested) => {
@@ -489,7 +500,9 @@ fn panel(f: &mut Frame, app: &mut App, side: usize, area: Rect) {
         // In the bin: the folder it was deleted from, after its name.
         let name = if e.origin.as_os_str().is_empty() { name } else { format!("{name}  ← {}", e.origin.display()) };
         let name = &name;
-        let sz = if let Some(n) = p.sizes.get(&e.path) {
+        let sz = if e.is_parent() && up_plain {
+            t!("tui.updir")
+        } else if let Some(n) = p.sizes.get(&e.path) {
             size(*n)
         } else if e.is_parent() {
             t!("tui.updir")
@@ -766,8 +779,9 @@ fn dialog(f: &mut Frame, app: &mut App) {
             input_line(f, app, b, &shown);
             f.render_widget(Paragraph::new(keys(&prompt.verb())).centered(), c);
         }
-        Dialog::Confirm { title, text, .. } | Dialog::Overwrite { title, text, .. } | Dialog::Switch { title, text, .. } | Dialog::Server { title, text, .. } | Dialog::Bin { title, text, .. } => {
+        Dialog::Confirm { title, text, .. } | Dialog::Overwrite { title, text, .. } | Dialog::Switch { title, text, .. } | Dialog::Server { title, text, .. } | Dialog::Bin { title, text, .. } | Dialog::CloseOpen { title, text, .. } => {
             let verb = match app.dialog.as_ref() {
+                Some(Dialog::CloseOpen { .. }) => t!("bin.close_and_trash"),
                 Some(Dialog::Overwrite { .. }) => t!("pick.overwrite_yes"),
                 Some(Dialog::Bin { free_name: true, .. }) => t!("bin.free_name"),
                 Some(Dialog::Bin { op, .. }) => Action::from_bin(*op).label(),
@@ -883,7 +897,8 @@ fn dialog(f: &mut Frame, app: &mut App) {
             // `Some(i)` is the i-th visible item.
             let mut lines: Vec<(Option<usize>, &str)> = vec![];
             for (i, it) in visible.iter().enumerate() {
-                if let Some(g) = it.group.as_deref().filter(|g| i == 0 || visible[i - 1].group.as_deref() != Some(*g)) {
+                // Not while filtering: the best matches first mix the groups (as the desktop app).
+                if let Some(g) = it.group.as_deref().filter(|g| filter.is_empty() && (i == 0 || visible[i - 1].group.as_deref() != Some(*g))) {
                     lines.push((None, g));
                 }
                 lines.push((Some(i), ""));
@@ -931,7 +946,7 @@ fn search(f: &mut Frame, app: &mut App, full: Rect) {
     let (prefix, question) = find::parse(&query);
     let kind = prefix.unwrap_or(chip);
     let answer = show == crate::Show::Answer || kind == Kind::Ask;
-    let [q, chips, list, foot, keys] = Layout::vertical([Constraint::Length(1), Constraint::Length(1), Constraint::Min(0), Constraint::Length(1), Constraint::Length(1)]).areas(inner);
+    let [q, chips, hint, list, foot, keys] = Layout::vertical([Constraint::Length(1), Constraint::Length(1), Constraint::Length(1), Constraint::Min(0), Constraint::Length(1), Constraint::Length(1)]).areas(inner);
     let dim = dstyle(&t).add_modifier(Modifier::DIM);
     let hit_style = sty(&t.search_hit);
     let folder = if coxswain_core::bin::is_bin(&dir) { t!("sidebar.bin") } else { dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| dir.display().to_string()) };
@@ -973,6 +988,7 @@ fn search(f: &mut Frame, app: &mut App, full: Rect) {
         spans.push(Span::raw(" "));
     }
     f.render_widget(Paragraph::new(Line::from(spans)), chips);
+    f.render_widget(Paragraph::new(fit_keeping_end(&(if answer { Kind::Ask } else { kind }).hint(chip), hint.width as usize)).style(dim), hint);
     f.render_widget(Paragraph::new(fit(&find::footer(&now), foot.width as usize)).style(dim), foot);
     let keys_text = if answer {
         t!("find.keys_answer_tui")
@@ -1329,6 +1345,15 @@ fn help_text(app: &App, width: usize) -> Vec<Line<'static>> {
 
 #[cfg(test)]
 mod tests {
+    /// The Find kind line cuts its description on a narrow terminal, never "Tab: …" (#1262).
+    #[test]
+    fn the_kind_line_keeps_its_tab_part() {
+        let s = "Files whose text holds your words, all of them · Tab: About this";
+        let got = super::fit_keeping_end(s, 40);
+        assert!(got.ends_with(" · Tab: About this") && got.width() <= 40, "{got}");
+        assert_eq!(super::fit_keeping_end(s, 200).trim_end(), s);
+    }
+
     use super::*;
 
     /// On ZFS in a git repository, the dataset line is cut before it covers the branch.

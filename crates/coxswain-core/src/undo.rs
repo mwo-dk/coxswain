@@ -736,7 +736,7 @@ pub fn run_counted(
     bytes: &Arc<Bytes>,
     at: impl FnMut(usize),
 ) -> Ran {
-    crate::stop::during(stop, || crate::stop::counting(bytes, || crate::machine::mounts_once(|| run_items(op, items, dst, password, at))))
+    crate::stop::during(stop, || crate::stop::counting(bytes, || crate::machine::mounts_once(|| cfs::refusals_once(|| run_items(op, items, dst, password, at)))))
 }
 
 pub use crate::stop::Bytes;

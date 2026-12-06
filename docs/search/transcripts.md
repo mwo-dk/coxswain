@@ -118,7 +118,7 @@ whisper.cpp.
   why; and **Transcribe speech** when there is none yet.
 - **Find**: a recording's words in *In files*, the passage with its time, like any text hit.
 
-  ![Find with fellow americans typed: In files lists inaugural-1961.mp3 with the passage [0:00] And so, my fellow Americans, ask not what your country can do for you, the words marked](../screenshots/search-transcripts-find.png)
+  ![Find with fellow americans typed, the line Every kind, five hits each · Tab: Names under the kinds: In files lists inaugural-1961.mp3 with the passage [0:00] And so, my fellow Americans, ask not what your country can do for you, the words marked](../screenshots/search-transcripts-find.png)
 
 - **A notice**, once, when transcribing is on but cannot run here (no whisper.cpp, no podman or
   docker).

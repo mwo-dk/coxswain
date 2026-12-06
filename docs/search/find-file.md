@@ -7,7 +7,7 @@ Find is one field for everything you look for: a file's name, words inside files
 come in groups: **Names**, **In files**, **About this** and **History**. Go to one with
 **Enter**, or ask with **Ctrl+Enter**.
 
-![The desktop app's Find with "rocket fuel cost" typed, the scope buttons Everywhere (lit) and In rocket at the right of the field: the Ask row on top (search by meaning not set up yet, with Set up), In files with budget.txt, budget.xlsx, engine.rs and launch-pad.drawio and their passages, About this offering Set up, and History with the commit Fix the fuel valve; the key line ends Ctrl+F scope](../screenshots/search-find.png)
+![The desktop app's Find with "rocket fuel cost" typed, the scope buttons Everywhere (lit) and In rocket at the right of the field, the kinds All (lit), Names, In files, About and Ask under it with the dim line Every kind, five hits each · Tab: Names, then In files with budget.txt, budget.xlsx, launch.log and engine.rs twice and their passages, About this offering Set up, and History with the commit Fix the fuel valve; the key line ends Ctrl+F scope](../screenshots/search-find.png)
 
 ## Contents
 
@@ -48,6 +48,7 @@ From the top:
 | The field | ⌕ and the field; empty, it says the scope and the key that changes it: *Find everywhere…   Ctrl+F: only in rocket*, or *Find in rocket…   Ctrl+F: everywhere* | `find: ` and what you typed (`ask: ` in the answer); empty, the same text, dimmed |
 | The scope | Two buttons at the right, *Everywhere* and *In rocket* (the active panel's folder); the one in force is lit | `[ everywhere \| in rocket ]` at the right of the field; the one in force is inverted |
 | The kinds | Buttons *All · Names · In files · About · Ask*, the current one lit | The same words on the second line, the current one in the cursor colour |
+| The kind line | One dim line under the buttons: what the current kind shows, and *Tab: Names* (the kind Tab goes to), e.g. *Every kind, five hits each · Tab: Names* | The same, under the second line |
 | The list | The *Ask* row, then the groups, each with its heading and *5 of 19* | The same; headings in capitals in the `header` colour |
 | Footer, line 1 | What can be searched: *563 files indexed · text of 112 files · meaning for 112*, with *· 412 still to read*, *· building index…* or *· paused on battery* while they apply | The same |
 | Footer, line 2 | The keys: *Enter go to · Ctrl+Enter ask · Tab kind · Alt+F7 scope · F4 edit · F1 syntax · Esc close* | The same with *Alt+Enter ask* and *F3 view* |
@@ -109,7 +110,8 @@ fused](meaning.md#how-words-and-meaning-are-ranked-together)).
 | **Ask** | The answer area: what you type goes to Ask | **Ctrl+F7**; **Tab** | `?` at the start |
 
 **Tab** goes to the next kind, **Shift+Tab** to the one before, round: All → Names → In files →
-About → Ask → All. In the desktop app a click on a kind does the same.
+About → Ask → All. A dim line under the kinds always says what the current one shows and which
+kind **Tab** goes to. In the desktop app a click on a kind does the same.
 
 **Prefixes** are typed at the start of the field and turn their kind on while they are there:
 `text: rocket` searches the words alone, `about: brændstof` meaning alone, `? what does it cost`
@@ -156,7 +158,7 @@ list closes Find and forgets the conversation.
 Ask keeps to the scope: *In rocket* asks from the files in that folder only. When nothing there
 is close: *Nothing in the files in rocket is close to the question.*
 
-![Find with the answer in place: the question rocket fuel cost, the answer citing [1], the numbered sources budget.txt and budget-da.txt, and the line Enter ask, or go to the source](../screenshots/search-ask.png)
+![Find with the answer in place: the Ask kind lit with its dim line Ask a question, answered from your files · Tab: Names, the question rocket fuel cost, the answer citing [1], the numbered sources budget.txt and budget-da.txt, and the line Enter ask, or go to the source](../screenshots/search-ask.png)
 
 ## Keys
 

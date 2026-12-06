@@ -1,1 +1,0 @@
-| **macOS: a folder read in your home folder that you delete is no longer marked as on a disk that is not plugged in.** Its files leave Find and Ask, as a deleted folder's do elsewhere. | [Removable disks](search/removable-disks.md#i-deleted-a-folder-i-had-added-why-does-it-not-say-not-plugged-in) |

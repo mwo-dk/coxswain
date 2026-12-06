@@ -60,6 +60,9 @@ struct AwayNames {
     files: Vec<(u32, u32)>,
 }
 
+/// The ranges `Store::hidden` gave, and the ids of the files in them.
+type HiddenIds = (Vec<(String, String)>, Arc<HashSet<i64>>);
+
 /// Where the rows of a disk that is not plugged in are, and what tells that disk apart.
 #[derive(Clone, Debug)]
 struct Offline {
@@ -142,6 +145,9 @@ pub struct Store {
     offline: Mutex<Vec<Offline>>,
     /// Their names, for Find (`away_names`); read again after rows went (`apply`, `clear`).
     away_kept: Mutex<Option<Arc<AwayNames>>>,
+    /// The file ids of the rows meaning search leaves out (`hidden`), with the ranges they were
+    /// read for: kept, and let go, as `away_kept` is.
+    hidden_ids: Mutex<Option<HiddenIds>>,
     /// Reading waits for the mains.
     pub paused: AtomicBool,
     /// The roots of the settings, as the last scan had them.
@@ -167,6 +173,11 @@ pub struct Store {
     /// ones; and how long a passage takes, in milliseconds, as measured, for the time left.
     pub renewing: AtomicUsize,
     pub ms_per_passage: AtomicUsize,
+    /// The renewal is `one_model`'s (another model's vectors may be among them), not a new way
+    /// of cutting passages: the notice says so.
+    pub renew_model: AtomicBool,
+    /// `embed` has left out the kept vectors of another width (`one_model`), once per process.
+    widths_checked: AtomicBool,
     /// `QUIET`, which the tests and evaluations set to 0 for files they have just written.
     pub quiet: AtomicU64,
     /// The clouds the walks came upon (files only in the cloud): (name, folder).
@@ -415,6 +426,7 @@ impl Store {
         )?;
         one_model(&db)?;
         let renewing = passages_are(&db, crate::meaning::SCHEME)?;
+        let renew_model = db.query_row("SELECT 1 FROM meta WHERE key = 'renew_model'", [], |_| Ok(())).is_ok();
         // What a passage took last time, kept: the cost of *Everything* is said before any
         // vector is made in this run.
         let measured: usize = db
@@ -431,6 +443,7 @@ impl Store {
             walked: Mutex::default(),
             offline: Mutex::default(),
             away_kept: Mutex::default(),
+            hidden_ids: Mutex::default(),
             paused: AtomicBool::new(false),
             configured: Mutex::default(),
             meaning: AtomicBool::new(false),
@@ -441,6 +454,8 @@ impl Store {
             later: Mutex::default(),
             path: path.to_path_buf(),
             renewing: AtomicUsize::new(renewing),
+            renew_model: AtomicBool::new(renew_model),
+            widths_checked: AtomicBool::new(false),
             ms_per_passage: AtomicUsize::new(measured),
             quiet: AtomicU64::new(if cfg!(test) { 0 } else { QUIET }),
             clouds: Mutex::default(),
@@ -526,7 +541,7 @@ impl Store {
         let done = db.execute_batch("DELETE FROM text; DELETE FROM files; DELETE FROM skipped; DELETE FROM hashes; DELETE FROM chunks; DELETE FROM positions; DELETE FROM errors; DELETE FROM slow; VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
         // After the rows went and the store is let go (`away_files` takes the two the other way).
         drop(db);
-        *self.away_kept.lock().unwrap() = None;
+        self.forget_away();
         // Read again whatever came of it: each statement commits on its own, so a vacuum that
         // fails still leaves the rows gone.
         self.commit_signs(|| Ok(()), SignsChange::Reset)?;
@@ -1518,6 +1533,37 @@ impl Store {
         (hits, total)
     }
 
+    /// Lets go of what is kept of the rows of disks that are away and folders gone (`away_kept`,
+    /// `hidden_ids`): rows went or came. After the store is let go: those are taken first.
+    fn forget_away(&self) {
+        *self.away_kept.lock().unwrap() = None;
+        *self.hidden_ids.lock().unwrap() = None;
+    }
+
+    /// The ids of the files in `hidden`'s ranges, read from their rows when not kept for them.
+    fn hidden_ids(&self, hidden: Vec<(String, String)>) -> Arc<HashSet<i64>> {
+        let mut kept = self.hidden_ids.lock().unwrap();
+        if let Some((_, ids)) = kept.as_ref().filter(|(of, _)| *of == hidden) {
+            return ids.clone();
+        }
+        let db = self.db.lock().unwrap();
+        let Ok(mut q) = db.prepare_cached("SELECT id FROM files WHERE path > ?1 AND path < ?2") else {
+            return Arc::default();
+        };
+        let ids: Arc<HashSet<i64>> = Arc::new(
+            hidden
+                .iter()
+                .flat_map(|(from, to)| {
+                    q.query_map([from, to], |r| r.get::<_, i64>(0))
+                        .map(|rows| rows.flatten().collect::<Vec<_>>())
+                        .unwrap_or_default()
+                })
+                .collect(),
+        );
+        *kept = Some((hidden, ids.clone()));
+        ids
+    }
+
     /// `AwayNames` for the disks of `ranges`, read from their rows when it is not kept for them.
     fn away_files(&self, ranges: Vec<(String, String)>, roots: &[PathBuf], exclude: &[String]) -> Arc<AwayNames> {
         let mut kept = self.away_kept.lock().unwrap();
@@ -1758,7 +1804,7 @@ impl Store {
         // After the store is let go: `away_files` takes the two the other way round.
         drop(db);
         if !gone.is_empty() {
-            *self.away_kept.lock().unwrap() = None;
+            self.forget_away();
         }
         Ok(())
     }
@@ -2367,7 +2413,9 @@ impl Store {
         };
         let (before, weights) = (meta("meaning_model"), meta("meaning_digest"));
         if !crate::meaning::same_model(&before, id) && digest.is_none_or(|d| d != weights) {
-            let done = db.execute_batch("DELETE FROM chunks; UPDATE files SET embedded = NULL;");
+            // Every vector goes: none of the old ones is used meanwhile (`one_model`'s notice).
+            let done = db.execute_batch("DELETE FROM chunks; UPDATE files SET embedded = NULL; DELETE FROM meta WHERE key = 'renew_model';");
+            self.renew_model.store(false, Ordering::Relaxed);
             // Read again whatever came of it: each statement commits on its own.
             self.commit_signs(|| Ok(()), SignsChange::Reset)?;
             done?;
@@ -2480,6 +2528,17 @@ impl Store {
             .optional()?
             .flatten()
             .unwrap_or_default())
+    }
+
+    /// While `one_model`'s repair runs, the vectors file `id` kept for meanwhile go: it ended
+    /// without new ones (refused, unreadable), and another model's must not stay for good.
+    fn drop_old(&self, id: i64) -> rusqlite::Result<()> {
+        if !self.renew_model.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        let db = self.db.lock().unwrap();
+        db.execute("DELETE FROM chunks WHERE file = ?1", [id])?;
+        self.commit_signs(|| Ok(()), SignsChange::Drop(HashSet::from([id])))
     }
 
     /// A file's passages' vectors, packed.
@@ -2765,22 +2824,7 @@ impl Store {
         // before the best score is taken, so a hidden passage takes no place among the thousand
         // and cannot push live ones below its window.
         let hidden = self.hidden(away);
-        let skip: HashSet<i64> = if hidden.is_empty() {
-            HashSet::new()
-        } else {
-            let db = self.db.lock().unwrap();
-            let Ok(mut ids) = db.prepare_cached("SELECT id FROM files WHERE path > ?1 AND path < ?2") else {
-                return vec![];
-            };
-            hidden
-                .iter()
-                .flat_map(|(from, to)| {
-                    ids.query_map([from, to], |r| r.get::<_, i64>(0))
-                        .map(|rows| rows.flatten().collect::<Vec<_>>())
-                        .unwrap_or_default()
-                })
-                .collect()
-        };
+        let skip = if hidden.is_empty() { Arc::default() } else { self.hidden_ids(hidden.clone()) };
         let close = self.with_signs(|s| s.closest(&signs(&pack(&q)), 1000, &skip));
         let db = self.db.lock().unwrap();
         let Ok(mut vec) = db.prepare_cached("SELECT c.vector, f.path FROM chunks c JOIN files f ON f.id = c.file WHERE c.file = ?1 AND c.n = ?2")
@@ -3604,7 +3648,10 @@ fn by_files(ranked: Vec<(i64, f32, u32, Vec<u8>)>) -> Vec<(i64, f32, u32, Vec<u8
 /// name: those of the built-in model or an OpenAI-style server, made while the Ollama model's
 /// digest was kept, and kept when that model came back. No row says which model made it, so
 /// such a store (an Ollama model with its digest) gets all its vectors made again, once; the
-/// text is not read again, except files kept whole and long ones (`whole_passages`). A digest
+/// text is not read again, except files kept whole and long ones (`whole_passages`). The old
+/// vectors stay until a file's new ones replace them (`put_passages`): while the renewal runs,
+/// search by meaning and Ask still find what they found, and at once when a stopped server
+/// answers again. A digest
 /// left beside a model without one is dropped, its vectors are that model's. Marked done
 /// (`one_model`) for good; a version that drops this repair must still write the mark on
 /// open, and passages a newer Coxswain cut are left alone, so its vectors are never thrown away.
@@ -3630,7 +3677,6 @@ fn one_model(db: &Connection) -> rusqlite::Result<()> {
     if meta("meaning_digest").is_some() && !newer {
         if model.starts_with("ollama:") {
             let had = tx.execute("UPDATE files SET embedded = NULL WHERE embedded IS NOT NULL", [])?;
-            tx.execute("DELETE FROM chunks", [])?;
             // A renewal under way counted every file with vectors then: the larger count stands.
             let renew = meta("renew").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0).max(had);
             if renew > 0 {
@@ -3638,6 +3684,8 @@ fn one_model(db: &Connection) -> rusqlite::Result<()> {
                     "INSERT OR REPLACE INTO meta(key, value) VALUES ('renew', ?1)",
                     [renew.to_string()],
                 )?;
+                // Why, for the notice (`Store::renew_model`): a renewal for passages says its own.
+                tx.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('renew_model', '1')", [])?;
             }
         } else {
             tx.execute("DELETE FROM meta WHERE key = 'meaning_digest'", [])?;
@@ -3668,6 +3716,7 @@ fn passages_are(db: &Connection, scheme: &str) -> rusqlite::Result<usize> {
             [],
         )?;
         tx.execute("DELETE FROM chunks", [])?;
+        tx.execute("DELETE FROM meta WHERE key = 'renew_model'", [])?;
         tx.execute(
             "INSERT OR REPLACE INTO meta(key, value) VALUES ('passages', ?1)",
             [scheme],
@@ -3733,7 +3782,7 @@ fn scan_for(
         }
     }
     // A disk back may get files before it goes again: its names are read afresh then.
-    *store.away_kept.lock().unwrap() = None;
+    store.forget_away();
     let tika = crate::extract::tika::extensions();
     let ebooks = crate::ebook::extensions();
     let tools: Vec<&str> = crate::extract::installed::extensions().into_iter().chain(tika.iter().copied()).chain(ebooks.iter().copied()).collect();
@@ -3893,7 +3942,7 @@ fn scan_for(
         .map(|(path, _)| path)
         .collect();
     *store.offline.lock().unwrap() = offline;
-    *store.away_kept.lock().unwrap() = None;
+    store.forget_away();
     store.apply(
         &gone,
         &found.changed,
@@ -4126,7 +4175,10 @@ fn embed_streamed(
             Err(rusqlite::Error::QueryReturnedNoRows) => return Ok(Streamed::Moved),
             row => row?,
         };
-        let had: i64 = db.query_row("SELECT count(*) FROM chunks WHERE file = ?1", [id], |r| r.get(0))?;
+        // Vectors `one_model` kept for meanwhile count for nothing: they go once it ends.
+        // shortcut: while the repair lasts a long file out of time is read again daily (each
+        // part a first part); upgrade with a mark of the kept vectors if repairs run for days.
+        let had: i64 = if store.renew_model.load(Ordering::Relaxed) { 0 } else { db.query_row("SELECT count(*) FROM chunks WHERE file = ?1", [id], |r| r.get(0))? };
         ((size, modified), had as usize, partial)
     };
     // Out of time, the part read is kept unless the file has the vectors of all of it.
@@ -4214,6 +4266,11 @@ fn embed_streamed(
         }
         tx.execute("DELETE FROM chunks WHERE file = ?1", [staged])?;
         tx.commit()?;
+        drop(db);
+        // Ended without new vectors (unread, nothing read): the ones `one_model` kept go too.
+        if matches!(end, Streamed::Unread | Streamed::Part(_)) {
+            store.drop_old(id)?;
+        }
         return Ok(end);
     }
     let had = tx.execute("DELETE FROM chunks WHERE file = ?1", [id])? > 0;
@@ -4320,6 +4377,22 @@ fn embed(store: &Store, stop: &AtomicBool, until: Option<Instant>) -> rusqlite::
         return Ok(false);
     };
     store.model_is(&engine.id(), engine.digest().as_deref())?;
+    // `one_model` kept the old vectors to be found meanwhile; those of another width (another
+    // model's) would leave the signs without the model's own: they go once its width is known.
+    if store.renew_model.load(Ordering::Relaxed)
+        && !store.widths_checked.swap(true, Ordering::Relaxed)
+    {
+        match engine.query("width") {
+            Ok(q) => {
+                let n = crate::meaning::pack(&q).len() as i64;
+                let gone = store.db.lock().unwrap().execute("DELETE FROM chunks WHERE file > 0 AND length(vector) != ?1", [n])?;
+                if gone > 0 {
+                    store.commit_signs(|| Ok(()), SignsChange::Reset)?;
+                }
+            }
+            Err(_) => store.widths_checked.store(false, Ordering::Relaxed),
+        }
+    }
     loop {
         let files = store.unembedded_ids(EMBED_ROUND)?;
         if files.is_empty() {
@@ -4328,7 +4401,8 @@ fn embed(store: &Store, stop: &AtomicBool, until: Option<Instant>) -> rusqlite::
                     .db
                     .lock()
                     .unwrap()
-                    .execute("DELETE FROM meta WHERE key = 'renew'", [])?;
+                    .execute("DELETE FROM meta WHERE key IN ('renew', 'renew_model')", [])?;
+                store.renew_model.store(false, Ordering::Relaxed);
             }
             return Ok(false);
         }
@@ -4416,7 +4490,10 @@ fn embed_round(
         store.note_error(Some(path), &e);
         *store.meaning_error.lock().unwrap() = Some(e);
     };
-    let refused = |id: i64| store.db.lock().unwrap().execute("UPDATE files SET embedded = 0 WHERE id = ?1", [id]);
+    let refused = |id: i64| {
+        store.db.lock().unwrap().execute("UPDATE files SET embedded = 0 WHERE id = ?1", [id])?;
+        store.drop_old(id).map(|_| 1)
+    };
     let mut next = rx.recv().ok();
     while next.is_some() {
         let (start, mut count) = (Instant::now(), 0);
@@ -4559,6 +4636,8 @@ fn place(store: &Store, cfg: &SearchConfig) -> rusqlite::Result<(Vec<PathBuf>, V
         let known = placed.get(&text);
         // The folder is there and on the disk it was on: an empty mount point, with the disk
         // not plugged in, is on another disk.
+        // Looked at first: an automount mounts the share now, so the mount table read next has it.
+        let here = root.is_dir();
         let volume = crate::machine::volume(&root);
         let same = match (known.and_then(|k| k.0.as_deref()), &volume) {
             (Some(was), Some((now, _))) => was == now,
@@ -4566,7 +4645,7 @@ fn place(store: &Store, cfg: &SearchConfig) -> rusqlite::Result<(Vec<PathBuf>, V
         };
         // Where its disk is mounted now, when it is: looked up only when the folder is not there.
         let mut located = None;
-        let at = if root.is_dir() && same {
+        let at = if here && same {
             Some(root.clone())
         } else {
             // Not where it was set: its disk may be mounted elsewhere. A folder with files in it
@@ -4608,7 +4687,7 @@ fn place(store: &Store, cfg: &SearchConfig) -> rusqlite::Result<(Vec<PathBuf>, V
                 // the same disk (`/home` to `var/home`) does not count. Only a folder that is
                 // not there is gone: one that cannot be looked at now (a refusal, a hung disk) is
                 // away.
-                // shortcut: a disk known by its path only (network shares, the BSDs) cannot be
+                // shortcut: a disk known by its path only (the BSDs, shares off Linux) cannot be
                 // told mounted, so a folder gone there counts as away; upgrade with a device id.
                 let disk_of = |p: &Path| crate::machine::volume(p).map(|v| v.0);
                 let linked = root.ancestors().any(|a| {
@@ -7035,7 +7114,7 @@ mod tests {
             }
         }
         // Rows come to a disk while it is away only here: what was kept goes, as after `apply`.
-        *store.away_kept.lock().unwrap() = None;
+        store.forget_away();
         let rows_read = |q: &str| {
             store.names_read.store(0, Ordering::Relaxed);
             let total = names_of(q, None).1;
@@ -7050,7 +7129,7 @@ mod tests {
         assert_eq!(rows_read("*"), (1001, 0));
         assert_eq!(store.away_names("*", Some(&d.join("disk/photos")), 3, (all, none)).0.len(), 3);
         store.db.lock().unwrap().execute("DELETE FROM files WHERE instr(path, 'IMG_') > 0", []).unwrap();
-        *store.away_kept.lock().unwrap() = None;
+        store.forget_away();
         // Hidden: left out, as an app that cannot mark them gets them.
         assert_eq!(store.search_words_with("orbit", None, 10, false).0.total, 0);
         // Named by where the temporary folder's disk is mounted: `C:\` on Windows, else "disk".
@@ -7890,6 +7969,12 @@ mod tests {
         let old = key(&d.join("home/old")).unwrap();
         *store.offline.lock().unwrap() = vec![Offline { at: old.clone(), disk: None, gone: true, mount: None }];
         assert_eq!(found(), [d.join("home/road.txt")]);
+        // The hidden files' ids are read once, not at every query (#1262).
+        let kept = store.hidden_ids.lock().unwrap().as_ref().map(|k| k.1.clone()).unwrap();
+        assert_eq!(found(), [d.join("home/road.txt")]);
+        assert!(Arc::ptr_eq(&kept, &store.hidden_ids.lock().unwrap().as_ref().unwrap().1));
+        store.forget_away();
+        assert!(store.hidden_ids.lock().unwrap().is_none());
         // The sieve gives none of its places to the hidden file.
         let exact: i64 = store.db.lock().unwrap().query_row("SELECT id FROM files WHERE path = ?1", [key(&d.join("home/old/exact.txt")).unwrap()], |r| r.get(0)).unwrap();
         let sieved = store.with_signs(|s| (s.closest(&s.bits[..s.width], 1000, &HashSet::new()), s.closest(&s.bits[..s.width], 1000, &HashSet::from([exact]))));
@@ -8289,6 +8374,16 @@ mod tests {
             "an Ollama model with its digest: every vector made again"
         );
         assert_eq!(digest(&store).as_deref(), Some("sha256:1"), "the digest stays");
+        // The old vectors stay until each file has new ones: found meanwhile, with the server
+        // stopped or search by meaning off too (#1262). The notice names the reason.
+        let chunks: i64 = store.db.lock().unwrap().query_row("SELECT count(*) FROM chunks", [], |r| r.get(0)).unwrap();
+        assert_eq!((chunks, store.renew_model.load(Ordering::Relaxed)), (2, true));
+        // A file that ends without new ones (refused, unreadable) loses the kept ones: another
+        // model's never stay for good.
+        store.drop_old(1).unwrap();
+        let left: i64 = store.db.lock().unwrap().query_row("SELECT count(*) FROM chunks WHERE file = 1", [], |r| r.get(0)).unwrap();
+        assert_eq!(left, 0);
+        store.db.lock().unwrap().execute("INSERT INTO chunks(file, n, vector) VALUES (1, 0, x'00')", []).unwrap();
         drop(store);
         let store = Store::open(&path).unwrap();
         assert_eq!(store.renewing.load(Ordering::Relaxed), 2, "still renewing after a restart");

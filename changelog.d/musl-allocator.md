@@ -1,1 +1,0 @@
-| **Big game files are read on all cores in the static Linux terminal app and in both apps on OpenBSD.** Their memory now comes from mimalloc instead of the system's, which held threads back: reading every game of a 93 MB PGN on four threads took 25 s in the static Linux build, now 5.6 s; on OpenBSD 11.8 s, now 2.8 s. | [Chess games](previews/chess.md#how-fast-is-a-big-file) |

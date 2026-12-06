@@ -260,10 +260,15 @@ Lemonade's figure for its integrated GPU wherever Lemonade runs, on Windows with
 what DXGI says the GPU may share (`SharedSystemMemory`, about half the memory) or its carve-out,
 whichever is larger, and two thirds of the machine's memory for NVIDIA's (whose `nvidia-smi`
 reports no memory of its own), for a Mac and for the graphics in an Intel processor. On Windows a
-GPU with 2 GB of its own or less, or a Radeon whose device id is one of the Ryzens above, counts
-as one that shares the memory. A graphics card of its own counts only its own memory, and a card
+GPU that Direct3D 12 calls a unified-memory adapter (asked only of an AMD or Intel one with 2 GB of its own
+or less), or a Radeon whose device id is one of the
+Ryzens above, counts as one that shares the memory (an adapter Direct3D 12 does not run on counts
+as one when it has 2 GB of its own or less). On FreeBSD a Ryzen's Radeon (the same device ids)
+counts two thirds of the memory. A graphics card of its own counts only its own memory, and a card
 beside a Ryzen's Radeon (or an Intel processor's graphics) is the one counted. On FreeBSD an AMD
-card's memory is not read.
+card's memory is not read. With several NVIDIA cards their memory is added up, since Ollama
+spreads a model over them, and the machine line shows the count when they are the same model,
+such as *NVIDIA GeForce RTX 3060 ×2 (24 GB)*.
 
 ## Keep reading in the background
 
@@ -350,7 +355,9 @@ not found: type its address under *A server on another machine*, e.g. `http://lo
 
 Only models that can answer are listed. On Ollama a model whose capabilities lack `completion`
 (an embedding model such as `bge-m3`) is left out. On llama.cpp, Jan and LocalAI, a model that
-did not answer the one-word test is left out. Load it in the server, then press **Look again**.
+did not answer the one-word test is left out. Load it in the server, then press **Look again**. An Ollama cloud model (`gpt-oss:120b-cloud`, `gemma4:cloud`, or one made from one) is left out
+too: Ollama sends every question to it on to `ollama.com`. To use one anyway, type its name in
+*Chat model* in Settings; the option then shows *can leave this machine (ollama.com)*.
 
 #### Which is better, the built-in model or a server?
 

@@ -225,6 +225,10 @@ pub struct Status {
     /// none), and how long a passage takes here, in milliseconds (0 until measured).
     #[serde(default)]
     pub meaning_renewing: usize,
+    /// The renewal leaves no other model's vectors in the store (`store::one_model`); the old
+    /// ones are found until each file has its new ones.
+    #[serde(default)]
+    pub meaning_renew_model: bool,
     #[serde(default)]
     pub meaning_ms_per_passage: usize,
     /// Which model makes the vectors (`builtin:…`, `ollama:bge-m3`), and why it could not.
@@ -936,6 +940,7 @@ fn answer(
                     meaning_changing: changing,
                     meaning_passages: passages,
                     meaning_renewing: store.map_or(0, |s| s.renewing.load(Ordering::Relaxed)),
+                    meaning_renew_model: store.is_some_and(|s| s.renew_model.load(Ordering::Relaxed)),
                     meaning_ms_per_passage: store
                         .map_or(0, |s| s.ms_per_passage.load(Ordering::Relaxed)),
                     meaning_engine: store.and_then(Store::engine_id).unwrap_or_default(),
@@ -1742,8 +1747,14 @@ mod tests {
         helper_of(OURS, d, linger)
     }
 
-    /// The same, of another version.
-    fn helper_of(
+    /// The same, of another version. Its linger scaled as every wait of a test is
+    /// (`test_limit`): on a slow VM a helper must not leave between two dials (#1246).
+    fn helper_of(ours: Ours, d: &Path, linger: Duration) -> impl Fn() + Send + Sync + Clone + 'static {
+        lingering(ours, d, crate::test_limit(linger))
+    }
+
+    /// `helper_of` with the linger as it is: for a test that waits for the helper to leave.
+    fn lingering(
         ours: Ours,
         d: &Path,
         linger: Duration,
@@ -1854,7 +1865,8 @@ mod tests {
         let d = tree("shared");
         let starts = Arc::new(AtomicUsize::new(0));
         let start = {
-            let (starts, helper) = (starts.clone(), helper(&d, Duration::from_secs(2)));
+            // Not scaled: this test waits for it to leave.
+            let (starts, helper) = (starts.clone(), lingering(OURS, &d, Duration::from_secs(2)));
             // As an app without a registered helper: its own at the first try, later ones wait.
             move |n| {
                 if n == 0 {
@@ -2094,7 +2106,7 @@ mod tests {
         // It stays a while after an app lets go: on a loaded runner the new app's line may break
         // while the helper rebuilds the index it found, and it must still be there to come back
         // to (this app starts no second one).
-        let new_helper = helper_of(("9.0.0", PROTOCOL), &d, crate::test_limit(Duration::from_secs(5)));
+        let new_helper = helper_of(("9.0.0", PROTOCOL), &d, Duration::from_secs(5));
         let (new_starts, spawn) = counting(new_helper.clone());
         let new = Client::of(
             ("9.0.0", PROTOCOL),
@@ -2175,7 +2187,9 @@ mod tests {
     #[test]
     fn helper_wants_the_token_and_the_app_manages_without_one() {
         let d = tree("token");
-        helper(&d, Duration::from_secs(5))();
+        // A slow machine can stall the helper or this thread for seconds with no client
+        // connected: a helper that lingered out by the next dial left nothing to dial (#1234).
+        helper(&d, Duration::from_secs(30))();
         let wait = Instant::now();
         while dial(&d.join("cache")).is_none()
             && wait.elapsed() < crate::test_limit(Duration::from_secs(5))

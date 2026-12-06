@@ -213,17 +213,20 @@ struct UiConfig {
     options: &'static [coxswain_core::settings::Opt],
     sections: Vec<(&'static str, coxswain_core::settings::Area, Option<&'static str>)>,
     outbound: Vec<coxswain_core::settings::Out>,
-    /// The server search by meaning and Ask use (`settings::server_url`), its host and whether
-    /// it is this machine.
+    /// The server search by meaning and Ask use (`settings::server_url`).
     server_url: String,
-    server_host: String,
-    server_local: bool,
+    /// The host the text of the user's files goes to for meaning, and the one Ask's questions go
+    /// to, when not this machine: a server elsewhere, or the cloud an Ollama here sends a model on to.
+    meaning_leaves: Option<String>,
+    ask_leaves: Option<String>,
     /// The server the update check asks, whether or not it is on.
     update_host: String,
     paths: Vec<(&'static str, Option<PathBuf>)>,
     /// The search level the settings make (none for a mix), and each level's costs.
     level: Option<coxswain_core::settings::Level>,
-    levels: Vec<(coxswain_core::settings::Level, &'static [coxswain_core::settings::Cost])>,
+    levels: Vec<(coxswain_core::settings::Level, Vec<coxswain_core::settings::Badge>)>,
+    /// Each option's cost badges with the settings as they are, by option name.
+    badges: std::collections::BTreeMap<&'static str, Vec<coxswain_core::settings::Badge>>,
     config_path: Option<PathBuf>,
     gui: GuiConfig,
     home: PathBuf,
@@ -324,13 +327,14 @@ fn get_config(ctx: tauri::State<Ctx>) -> Res<UiConfig> {
         options: coxswain_core::settings::OPTIONS,
         sections: coxswain_core::settings::sections(),
         outbound: coxswain_core::settings::outbound(&cfg),
-        server_host: coxswain_core::settings::host(&server_url).to_string(),
-        server_local: coxswain_core::settings::is_local(&server_url),
+        meaning_leaves: coxswain_core::settings::leaves_to(&cfg.search, "meaning_url"),
+        ask_leaves: coxswain_core::settings::leaves_to(&cfg.search, "ask_model").or_else(|| coxswain_core::settings::leaves_to(&cfg.search, "ask_code_model")),
         server_url,
         update_host: coxswain_core::update::host(),
         paths: Config::paths(),
         level: coxswain_core::settings::level(&cfg.search),
-        levels: coxswain_core::settings::Level::ALL.iter().map(|l| (*l, l.costs())).collect(),
+        levels: coxswain_core::settings::Level::ALL.iter().map(|l| (*l, l.badges(&cfg.search))).collect(),
+        badges: coxswain_core::settings::OPTIONS.iter().map(|o| (o.name, o.badges(&cfg.search))).collect(),
         config_path: Config::path(),
         gui: cfg.gui.clone(),
         home: coxswain_core::dirs::home_dir().unwrap_or_default(),
@@ -1978,6 +1982,20 @@ async fn delete(paths: Vec<PathBuf>, forever: bool, password: Option<String>, ct
     job(&ctx, if forever { Op::Forever } else { Op::Trash }, paths, PathBuf::new(), password).await
 }
 
+/// Why F8 left `paths` out of their disk's bin when folders on the way are open to other users:
+/// `[why, fix label or null, the paths kept out]`, or null (`fs::open_way`, #1264).
+#[tauri::command(async)]
+fn bin_open_way(paths: Vec<PathBuf>) -> Option<(String, Option<String>, Vec<PathBuf>)> {
+    bfs::open_way(&paths)
+}
+
+/// The fix `bin_open_way` offers: those folders closed to other users (`chmod go-w`); the page
+/// then moves `paths` to the bin again.
+#[tauri::command(async)]
+fn bin_close_way(paths: Vec<PathBuf>) -> Res<()> {
+    bfs::close_on_way(&paths).map_err(|e| e.to_string())
+}
+
 /// Async, as inside an archive the archive is written anew.
 #[tauri::command]
 async fn mkdir(base: PathBuf, name: String, password: Option<String>, ctx: tauri::State<'_, Ctx>) -> Res<PathBuf> {
@@ -3211,7 +3229,7 @@ fn main() {
         })
         .invoke_handler(refuse_in_pick_mode(picking, tauri::generate_handler![
             get_config, action_menu, hint, enter_on, hint_once, action_ran, hints_reset, notices, dismiss_notice, find_away, hit_place, changes, read_changes, set_title, index_status, index_action, index_service, meaning_status, meaning_action, chat_status, chat_action, meaning_models, meaning_pull, tabs::tab_list, tabs::tab_rows, tabs::tab_sort, tabs::tab_find, tabs::tab_quick, tabs::tab_mark, tabs::tab_pick, tabs::tab_drop, tabs::tab_reset, dir_summary, zfs_facts, bsd_places, clouds, git_status, git_facts, git_last, history_graph, history_server, history_allow, history_forget, git_switch, branch_name, git_new_branch, git_tool, git_tools, terminals, git_config, places, disks, get_state, repos, repo_edit, save_session, save_favorites, set_tags, set_note, get_note, bin_summary, bin_question, bin_restore, bin_delete, bin_empty, bin_finder,
-            find, find_read_too, ask, ask_stop, ask_check, meaning_change, setup_probe, setup_probe_url, setup_try, setup_speed, meaning_bench, resolve_path, folder_to_add, copy, rename, delete_plan, delete, mkdir, dir_sizes, dir_size_known, rename_plan, rename_shown, rename_typed, rename_apply, replace::replace_plan, replace::replace_apply, replace::replace_progress, replace::replace_stop, attrs::attrs_plan, attrs::attrs_apply, attrs::attrs_progress, attrs::attrs_stop, folders_sync::sync_check, folders_sync::sync_plan, folders_sync::sync_apply, folders_sync::sync_progress, folders_sync::sync_stop, undo, undo_next, open_path, suggest_translation, edit_path, edit_open, edit_save, compare::compare_open, compare::compare_close, compare::compare_state, compare::compare_rows, compare::compare_hex, compare::compare_next, compare::compare_take, compare::compare_undo, compare::compare_save, compare::folders_open, compare::folders_close, compare::folders_state, compare::folders_states, compare::folders_diff_only, compare::folders_ahead, open_keys, open_config_at, scripts_folder,
+            find, find_read_too, ask, ask_stop, ask_check, meaning_change, setup_probe, setup_probe_url, setup_try, setup_speed, meaning_bench, resolve_path, folder_to_add, copy, rename, delete_plan, delete, bin_open_way, bin_close_way, mkdir, dir_sizes, dir_size_known, rename_plan, rename_shown, rename_typed, rename_apply, replace::replace_plan, replace::replace_apply, replace::replace_progress, replace::replace_stop, attrs::attrs_plan, attrs::attrs_apply, attrs::attrs_progress, attrs::attrs_stop, folders_sync::sync_check, folders_sync::sync_plan, folders_sync::sync_apply, folders_sync::sync_progress, folders_sync::sync_stop, undo, undo_next, open_path, suggest_translation, edit_path, edit_open, edit_save, compare::compare_open, compare::compare_close, compare::compare_state, compare::compare_rows, compare::compare_hex, compare::compare_next, compare::compare_take, compare::compare_undo, compare::compare_save, compare::folders_open, compare::folders_close, compare::folders_state, compare::folders_states, compare::folders_diff_only, compare::folders_ahead, open_keys, open_config_at, scripts_folder,
             plain_error, viewer_detect, module_notice, git_blame, git_line_history, git_lines_cancel, git_lines_here,
             read_text, code_language, run_command, scripts, run_script, add_user_command, check_update, archive_list, extract, pack, archive_password, archive_has_password, archive_peek, archive_beside, archive_unpack_beside, asset::inside_forget, disk_image_facts, cloud_fetch, properties, set_flags, set_permissions,
             clip_set, paste, start_drag, drop_keys, watch_dirs, #[cfg(feature = "games")] chess::chess_looks, #[cfg(feature = "games")] chess::chess_rows, #[cfg(feature = "games")] chess::chess_game, #[cfg(feature = "games")] chess::chess_positions, #[cfg(feature = "games")] chess::chess_hit, #[cfg(feature = "games")] chess::chess_close, #[cfg(feature = "games")] chess::chess_book, #[cfg(feature = "games")] chess::chess_is_book, #[cfg(feature = "games")] chess::chess_streams, #[cfg(feature = "games")] chess::chess_sniffed, #[cfg(feature = "games")] chess::chess_moves, #[cfg(feature = "games")] chess::chess_analyse, #[cfg(feature = "games")] chess::chess_remembered, #[cfg(feature = "games")] chess::chess_memory, chess_engines, chess_engine_test, chess_engine_set, chess_engine_config, #[cfg(feature = "games")] chess::chess_save_line, #[cfg(feature = "games")] chess::chess_save_origin, #[cfg(feature = "games")] chess::chess_review, #[cfg(feature = "games")] chess::chess_review_save, #[cfg(feature = "games")] chess::chess_position_games, #[cfg(feature = "games")] chess::chess_index_status, #[cfg(feature = "games")] chess::chess_index, #[cfg(feature = "games")] chess::chess_tree, #[cfg(feature = "games")] chess::chess_tree_move, #[cfg(feature = "games")] go::go_games, #[cfg(feature = "games")] go::go_game, #[cfg(feature = "games")] go::go_position, #[cfg(feature = "games")] go::go_hit, #[cfg(feature = "games")] go::go_close, logs::log_open, logs::log_close, logs::log_state, logs::log_rows, logs::log_shape, logs::log_row_of, logs::log_follow, preview::git_diff, #[cfg(feature = "data")] preview::sqlite_info, preview::epub_preview,

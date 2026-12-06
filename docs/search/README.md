@@ -8,7 +8,7 @@ them. Type, and the hits come in groups; both apps have all of it, and they shar
 by a [search helper](helper.md) in the background. These pages walk through each group, what is
 read and when, and every setting.
 
-![The desktop app's Find with "rocket fuel cost" typed: the Ask row on top, In files with budget.txt and its passage, About this with budget-da.txt, the Danish budget, in italics](../screenshots/search-find.png)
+![The desktop app's Find with "rocket fuel cost" typed: the kinds with their dim line under them, In files with budget.txt and its passage, About this offering Set up, and History](../screenshots/search-find.png)
 
 How it fits together: the helper keeps the name index and reads your files into `search.db` in
 the background; Find asks it, and every group comes from one of the three.
@@ -44,7 +44,7 @@ active panel's folder, **Ctrl+F** inside Find) limits every group and Ask; it sh
 | Page | What it covers |
 |---|---|
 | [Smart search in a few minutes](setup.md) | The guided setup in both apps: what each part does, what suits your hardware, every server, the graphics card, starting with your session |
-| [Find](find-file.md) | One field: the groups and their order, the kinds (Tab) and prefixes, the scope, the Ask row, every key and state |
+| [Find](find-file.md) | One field: the groups and their order, the kinds (Tab, with a line that says what each shows) and prefixes, the scope, the Ask row, every key and state |
 | [Names everywhere](names.md) | The name index, how it stays current and fast, names in one folder |
 | [Name syntax](name-syntax.md) | Everything's syntax: `!`, `\|`, `*`, `ext:`, `file:`, `folder:`, `case:`, paths |
 | [Text in files](text.md) | The *In files* group: how words match, what is read and when |

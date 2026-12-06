@@ -139,7 +139,7 @@ pub struct Folders {
 /// The time of change two seconds apart is the same: FAT keeps it to two seconds.
 const SLACK: u64 = 2;
 
-fn same_bytes(a: &Path, b: &Path, stop: &AtomicBool) -> std::io::Result<bool> {
+pub(crate) fn same_bytes(a: &Path, b: &Path, stop: &AtomicBool) -> std::io::Result<bool> {
     let (mut fa, mut fb) = (std::fs::File::open(a)?, std::fs::File::open(b)?);
     let (mut x, mut y) = (vec![0u8; 1 << 20], vec![0u8; 1 << 20]);
     loop {

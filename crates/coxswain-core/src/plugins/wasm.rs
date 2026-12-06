@@ -345,10 +345,10 @@ impl Plugin {
             } else if trap == Some(Trap::Interrupt) {
                 Error::TimedOut
             } else if trap == Some(Trap::HostcallFuelExhausted) {
-                Error::Contract(format!(
+                Error::Contract(vec![format!(
                     "the result, or what the plugin handed the host, is larger than {} MiB",
                     content::MAX_RESULT >> 20
-                ))
+                )])
             // A refused growth, then the allocator's abort (or instantiation failing on it).
             } else if store.data().hit_memory
                 && (trap == Some(Trap::UnreachableCodeReached) || starting && trap.is_none())

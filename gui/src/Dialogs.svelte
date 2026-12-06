@@ -513,7 +513,17 @@
 
   // ------------------------------------------------------------ menus
 
-  const menuItems = (m) => m.items.filter((it) => it.label.toLowerCase().includes(m.filter.toLowerCase()));
+  // The label that is the filter first, then those that start with it: "The bin" before
+  // "Undo: move "a.txt" to the bin" (#1269). As the terminal app's menu_visible.
+  const menuItems = (m) => {
+    const f = m.filter.toLowerCase();
+    const rank = (l) => (l === f ? 0 : l.startsWith(f) ? 1 : 2);
+    return m.items
+      .map((it, i) => ({ it, i, l: it.label.toLowerCase() }))
+      .filter((x) => x.l.includes(f))
+      .sort((a, b) => rank(a.l) - rank(b.l) || a.i - b.i)
+      .map((x) => x.it);
+  };
 
   function run(it) {
     close();
@@ -778,6 +788,8 @@
         <div class="buttons">
           <!-- What is missing or off: Settings at the place to change it. -->
           {#if m.settings}<button onclick={() => (ui.modal = { kind: "settings", section: m.settings })}>{t("preview.settings")}</button>{/if}
+          <!-- F8 kept out by folders of the user's own open to others: close them and move (#1264). -->
+          {#if m.fix}<button onclick={m.fix.run}>{m.fix.label}</button>{/if}
           <button class="primary" bind:this={input} onclick={close}>{t("common.close")}</button>
         </div>
         <p class="keys">{t("dialog.keys_one", { verb: t("common.close") })}</p>
@@ -927,6 +939,7 @@
             <button class="scope" class:on role="radio" aria-checked={on} title="Tab / Shift+Tab" onclick={() => refind(m, { chip: kind, query: prefix(m.query).rest, show: kind === "ask" ? "answer" : "list" })}>{t(`find.kind_${kind}`)}</button>
           {/each}
         </div>
+        <p class="meta kindhint">{t(`find.hint_${answer ? "ask" : kindOf(m)}`, { next: t(`find.kind_${nextKind(m.chip, false)}`) })}</p>
         {#if m.show === "syntax"}
           <div class="list syntax">
             <p>{#each parts(t("dialogs.help_syntax")) as s, i (i)}{#if i % 2}<b>{t("search.title")}</b>{:else}{s}{/if}{/each} <code>foo bar</code> · <code>foo|bar</code> · <code>!foo</code> · <code>*.rs</code> · <code>ext:rs;toml</code> · <code>file:</code> <code>folder:</code> · <code>src/ foo</code> · <code>case:</code></p>
@@ -1016,7 +1029,7 @@
           </ul>
         {/if}
         <p class="meta">{m.out?.footer ?? ""}</p>
-        <p class="meta">{answer ? t("find.keys_answer_gui") : t("find.keys_gui", { scope: scopeKey })}{#if !answer && m.out?.rows?.some((r) => r.row === "hit" && !r.hit.is_dir)} · <button class="link" onclick={() => replaceFound(m)}>{t("replace.in_find_button")}</button> <kbd>{keysOf("replace")[0] ?? ""}</kbd>{/if}</p>
+        <p class="meta">{answer ? t("find.keys_answer_gui") : t("find.keys_gui", { scope: scopeKey })}{#if !answer && m.out?.rows?.some((r) => r.row === "hit" && !r.hit.is_dir)}{" · "}<button class="link" onclick={() => replaceFound(m)}>{t("replace.in_find_button")}</button> <kbd>{keysOf("replace")[0] ?? ""}</kbd>{/if}</p>
       {:else if m.kind === "attrs"}
         <h2>{m.title}</h2>
         <div class="grid2">
@@ -1613,7 +1626,10 @@
     }
   }
   .kinds {
-    padding: 0 6px 6px;
+    padding: 0 6px 2px;
+  }
+  .kindhint {
+    margin: 0 0 4px;
   }
   .hits li.head {
     display: flex;
@@ -1651,9 +1667,12 @@
     cursor: pointer;
     font: inherit;
   }
+  /* The step keeps its words on one line beside a long row ("Set up", #1269). */
   .hits .link {
     color: var(--accent-bg);
     text-decoration: underline;
+    flex: none;
+    white-space: nowrap;
   }
   .hits .x {
     color: var(--hidden-fg);

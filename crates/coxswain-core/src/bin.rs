@@ -816,8 +816,9 @@ pub(crate) mod fd {
                     let link = [libc::ELOOP, libc::ENOTDIR, libc::EMLINK, libc::EFTYPE];
                     #[cfg(not(target_os = "netbsd"))]
                     let link = [libc::ELOOP, libc::ENOTDIR, libc::EMLINK];
+                    // The folder named: "Permission denied" alone does not say where (#1264).
                     if !e.raw_os_error().is_some_and(|c| link.contains(&c)) {
-                        return Err(e);
+                        return Err(io::Error::new(e.kind(), format!("{}: {e}", folder.display())));
                     }
                     // SAFETY: zeroed is a valid `stat`, filled by fstatat.
                     let mut st: libc::stat = unsafe { std::mem::zeroed() };

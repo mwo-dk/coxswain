@@ -285,7 +285,7 @@ How plugins will teach Coxswain new file formats: the design, and a preview for 
 | [The manifest, plugin.toml](plugins/manifest.md) | Every field of `[plugin]` and `[[reads]]`, what each refusal means, the texts that are refused anywhere, how a file finds its plugin |
 | [The contract, plugin.wit](plugins/contract.md) | The interfaces and worlds, files by number, the preview's kinds, every limit, versions, split/work/merge (a draft), the whole `.wit` word for word |
 | [The security model](plugins/security.md) | What a plugin can reach and cannot, the limits on every call, how results are checked, installing as a boundary, what is not covered yet |
-| [Installing and testing a plugin](plugins/install-and-test.md) | A build with `--features plugins`; `coxswain --plugin install`, `list`, `remove` and `test`, what is checked, the folder, a plugin run on files |
+| [Installing and testing a plugin](plugins/install-and-test.md) | A build with `--features plugins`; `coxswain --plugin install`, `list`, `remove` and `test`, what is checked, a package as a folder or one `.zip`, a plugin run on files |
 
 ## [Questions, collected](faq.md)
 

@@ -2058,7 +2058,8 @@ pub fn extract(path: &Path, dest_dir: &Path) -> io::Result<PathBuf> {
     extract_locked(path, dest_dir, None)
 }
 
-/// The folder `extract` makes for `path` in `dest_dir`: the archive's name without its ending.
+/// The folder `extract` makes for `path` in `dest_dir`: the archive's name without its ending, or
+/// the first free `name (2)` when that is taken.
 pub(crate) fn extract_target(path: &Path, dest_dir: &Path) -> PathBuf {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let lower = name.to_lowercase();
@@ -2071,10 +2072,20 @@ pub(crate) fn extract_target(path: &Path, dest_dir: &Path) -> PathBuf {
             |e| name.len() - e.len(),
         );
     // An OCI layout's `index.json` comes out under its folder's name.
-    match path.parent().and_then(Path::file_name) {
-        Some(d) if crate::container_image::layout_index(path) => dest_dir.join(d),
-        _ => dest_dir.join(&name[..stem_len]),
+    let base = match path.parent().and_then(Path::file_name) {
+        Some(d) if crate::container_image::layout_index(path) => d.to_string_lossy().into_owned(),
+        _ => name[..stem_len].to_string(),
+    };
+    // A name taken (`twice` beside `twice.zip`, from `twice.tar` extracted before): the first
+    // free one, `twice (2)`, as a copy beside its source is named (#1269).
+    // An archive named only by its ending (`.zip`) keeps its plain place, refused when taken.
+    if base.is_empty() {
+        return dest_dir.join(base);
     }
+    (1..)
+        .map(|n| dest_dir.join(if n == 1 { base.clone() } else { format!("{base} ({n})") }))
+        .find(|p| std::fs::symlink_metadata(p).is_err())
+        .expect("a free name")
 }
 
 /// `extract`, with the password of a locked archive. Stopped half way, the folder keeps what
@@ -3197,21 +3208,22 @@ fn streamed(archive: &Path) -> bool {
 
 /// A name inside an archive that can be a path through it: no `..`, nothing empty, and no
 /// deeper than 64 folders (search builds its tree of them by recursion).
-fn sound(name: &str) -> bool {
+pub(crate) fn sound(name: &str) -> bool {
     name.split('/').count() <= 64
         && name.split('/').all(|p| {
             !p.is_empty() && p != "." && p != ".." && !(cfg!(windows) && (p.contains([':', '\\']) || device(p)))
         })
 }
 
-/// Whether `part` is one of Windows' device names (`NUL`, `CON`, `COM1` …, with any ending):
-/// a file of that name there is the device, not a file.
+/// Whether `part` is one of Windows' device names (`NUL`, `CON`, `CONIN$`, `COM0` to `COM9`,
+/// `COM¹` …, with any ending): a file of that name there is the device, not a file.
 pub(crate) fn device(part: &str) -> bool {
     let stem = part.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
-    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || (stem.len() == 4
-            && (stem.starts_with("COM") || stem.starts_with("LPT"))
-            && matches!(stem.as_bytes()[3], b'1'..=b'9'))
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || ["COM", "LPT"].iter().any(|p| {
+            stem.strip_prefix(p)
+                .is_some_and(|n| matches!(n, "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"))
+        })
 }
 
 /// What search may know of `archive` (`size` bytes) by name: its first `SEARCH_ENTRIES`
@@ -4202,10 +4214,8 @@ fn copy_out_with(
             .filter(|it| !it.dir && (it.name == inner || it.name.starts_with(&prefix)))
             .find(|it| !seen.insert(it.name))
         {
-            return Err(crate::fs::exists(&match it.name.strip_prefix(&prefix) {
-                Some(rest) => to.join(rest),
-                None => to.to_path_buf(),
-            }));
+            // Said as it is, not as a file in the way that is not there (#1269).
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, crate::t!("archive.name_twice_move", "name" => it.name)));
         }
         // A zip's list can hide it: the zip crate reads such a name once.
         if kind(archive) == Some(Kind::Zip) {
@@ -5887,6 +5897,16 @@ mod tests {
     /// inside it: both kept, the later as `name (2)` (#1132). Case variants of one name, out by
     /// Extract or F5, each find a free name in about one try, not from (2) each time (#1133).
     #[test]
+    fn windows_device_names_are_known_with_any_ending() {
+        for d in ["CON", "nul.txt", "Aux.tar.gz", "COM1", "com0", "LPT9.x", "lpt0", "COM¹", "LPT³.txt", "CONIN$", "conout$.log", "PRN "] {
+            assert!(device(d), "{d}");
+        }
+        for n in ["CONSOLE", "COM10", "COM", "LPT", "COMx", "nul_", "x.con", "COM⁴"] {
+            assert!(!device(n), "{n}");
+        }
+    }
+
+    #[test]
     fn what_the_disk_takes_for_one_name_comes_out_twice() {
         let d = std::env::temp_dir().join(format!("coxswain-disk-rule-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -6043,6 +6063,7 @@ mod tests {
             assert_eq!(std::fs::read_to_string(got).unwrap(), "newer", "{pass}");
             let err = crate::fs::rename(&one.join("a.txt"), &out.join("moved.txt")).unwrap_err();
             assert_eq!(err.kind(), io::ErrorKind::AlreadyExists, "{pass}");
+            assert_eq!(err.to_string(), crate::t!("archive.name_twice_move", "name" => "a.txt"), "{pass}");
             assert!(!out.join("moved.txt").exists(), "{pass}: nothing written");
             assert_eq!(std::fs::read(&one).unwrap(), held, "{pass}: the tar as it was");
             list(&one, 10).unwrap();
@@ -8249,10 +8270,10 @@ mod tests {
             std::fs::read_to_string(out.join("sub/a.txt")).unwrap(),
             "hello"
         );
-        assert!(
-            extract(&zp, &d).is_err(),
-            "never extracts over an existing folder"
-        );
+        // Never over a folder that is there: beside it, under the first free name (#1269).
+        let again = extract(&zp, &d).unwrap();
+        assert_eq!(again, d.join("pack (2)"));
+        assert_eq!(std::fs::read_to_string(again.join("sub/a.txt")).unwrap(), "hello");
 
         let tp = d.join("pack2.tar.gz");
         let gz =
