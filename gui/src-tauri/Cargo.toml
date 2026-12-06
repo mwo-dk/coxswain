@@ -51,6 +51,8 @@ games = ["coxswain-core/games"]
 bom = ["coxswain-core/bom"]
 provenance = ["coxswain-core/provenance"]
 disk_images = ["coxswain-core/disk_images"]
+# Plugins (#863): off by default until the framework is safe to ship (#1206).
+plugins = ["coxswain-core/plugins"]
 
 # Dragging files out of the window; on Linux and the BSDs GTK's own (`native_drag`).
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]

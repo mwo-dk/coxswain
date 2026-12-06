@@ -29,9 +29,10 @@ RIGHT = ["/home/demo/projects/rocket", "/home/demo"]
 SCENES = {}
 
 
-def scene(name, args=RIGHT, keys=(), size=(140, 36), config="", setup=None, record=None, guide=True, pre=()):
-    """record=seconds makes a GIF (name ends .gif) while `keys` are sent."""
-    SCENES[name] = dict(args=args, keys=keys, size=size, config=config, setup=setup, record=record, guide=guide, pre=pre)
+def scene(name, args=RIGHT, keys=(), size=(140, 36), config="", setup=None, record=None, guide=True, pre=(), needs=None):
+    """record=seconds makes a GIF (name ends .gif) while `keys` are sent. `needs` gives why the
+    scene cannot be taken here, or None: it is then skipped, and its picture left as it is."""
+    SCENES[name] = dict(args=args, keys=keys, size=size, config=config, setup=setup, record=record, guide=guide, pre=pre, needs=needs)
 
 
 def demo(*parts):
@@ -316,6 +317,39 @@ scene("tui-settings-games.png", args=at("games"), guide=False, keys=["wait:2"])
 scene("tui-settings-looks.png", args=at("looks"), guide=False, keys=["wait:2", "Down"])
 scene("tui-settings-image-updates.png", args=at("image_updates"), guide=False, config="preview.image_updates = \"ask\"\n", keys=["wait:2"])
 scene("tui-settings-themes.png", args=at("tui_theme"), guide=False, keys=["wait:2", "Enter", "wait:1"])
+SAMPLE = Path(os.environ.get("SAMPLE_PLUGIN", Path(__file__).resolve().parents[2] / "plugins/target/sample-plugin"))
+
+
+def plugins_here():
+    """Why the plugin scenes cannot be taken: the release build has no plugins, or the sample's
+    package is not built."""
+    import subprocess
+    exe = Path(__file__).resolve().parents[2] / "target/release/coxswain"
+    try:
+        helps = "--plugin" in subprocess.run([str(exe), "--help"], capture_output=True, text=True, timeout=30).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        helps = False
+    if not helps:
+        return "target/release/coxswain is not built with --features plugins"
+    if not (SAMPLE / "plugin.toml").exists():
+        return f"no sample plugin package at {SAMPLE} (plugins/build.sh, or SAMPLE_PLUGIN)"
+    return None
+
+
+def mk_plugin():
+    """The sample plugin installed in the demo home, removed again after."""
+    def run():
+        src = SAMPLE
+        d = demo(".local", "share", "coxswain", "plugins", "sample", "0.1.0")
+        d.mkdir(parents=True, exist_ok=True)
+        for f in ("plugin.toml", "sample.wasm"):
+            shutil.copy(src / f, d / f)
+        return lambda: shutil.rmtree(demo(".local", "share", "coxswain", "plugins"), ignore_errors=True)
+    return run
+
+
+scene("plugins-settings-tui.png", args=at("plugins"), guide=False, setup=mk_plugin(), keys=["wait:2", "Down"], needs=plugins_here)
+
 scene("tui-settings-modules.png", keys=START + ["F12", "wait:1", "Right", "Right", "Right", "wait:1", "Down*14"],
       config='modules.off = ["games"]\n')
 scene("tui-search.png", keys=START + ["M-F7", "type:*.rs|*.toml src/", "wait:3"])
@@ -373,7 +407,12 @@ def play(t, keys, pause=1.0):
 
 
 def run(name, out):
+    """Takes the scene; False when it was skipped (its `needs`), nothing made."""
     s = SCENES[name]
+    why = s["needs"]() if s["needs"] else None
+    if why:
+        print(f"skipped {name}: {why}", flush=True)
+        return False
     cfg = demo(".config", "coxswain", "config.toml")
     saved = {p: (p.read_bytes() if p.exists() else None) for p in (cfg, *demo(".local").rglob("*.json"))}
     undo = None
@@ -396,6 +435,7 @@ def run(name, out):
                 play(t, s["keys"])
                 t.wait(1.5)
                 t.shot(out / name)
+        return True
     finally:
         for p, b in saved.items():
             p.write_bytes(b) if b is not None else p.unlink(missing_ok=True)
@@ -422,8 +462,7 @@ if __name__ == "__main__":
     for n in names:
         print(n, flush=True)
         try:
-            run(n, out)
-            if write:
+            if run(n, out) and write:
                 for f in (n, n.replace(".gif", ".png")):
                     shutil.copy(out / f, Path(__file__).parent / f)
         except Exception as e:                  # the rest still run

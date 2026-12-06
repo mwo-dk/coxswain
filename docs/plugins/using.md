@@ -1,0 +1,161 @@
+[← README](../../README.md) · [Docs index](../README.md) · [Plugins](README.md)
+
+# Plugins in the apps
+
+> **A preview, in no release yet.** Settings → Plugins exists only in an app built with
+> `--features plugins` ([building Coxswain with plugins](install-and-test.md#building-coxswain-with-plugins);
+> the desktop app takes the same flag: `cargo build --release -p coxswain-gui --features plugins`).
+> No release turns it on yet ([#1206](https://github.com/mwo-dk/coxswain/issues/1206)).
+
+A plugin shows a type of file Coxswain does not read itself. **Settings → Plugins**, in both
+apps, lists the plugins installed, installs one from its folder after showing what it is,
+removes one, and says which plugin shows which type of file. Nothing here leaves the machine:
+a plugin is installed only by hand, from a folder on the disk.
+
+## Contents
+
+- [Opening Settings → Plugins](#opening-settings--plugins)
+- [Installed plugins](#installed-plugins)
+- [Install from file](#install-from-file)
+- [File types](#file-types)
+- [The terminal app and the desktop app](#the-terminal-app-and-the-desktop-app)
+- [config.toml](#configtoml)
+- [Questions](#questions)
+
+## Opening Settings → Plugins
+
+Open Settings (**Ctrl+,** or **F12**, or *Settings* in the action menu, **Shift+F10**) and choose
+**Plugins** in the list of areas on the left, below *Games*. `coxswain-gui --settings=plugins`
+and `coxswain --settings=plugins` open it at once. A build without plugins has no such area.
+
+![The desktop app's Settings → Plugins: the sample plugin installed, with its name, id, publisher marked not checked, kind, systems, companion files, its two reads as tick boxes, each with "also for text files" under it, its folder and Remove; below, Install from file and File types](../screenshots/plugins-settings.png)
+
+## Installed plugins
+
+Each installed plugin is shown with what its manifest (`plugin.toml`) says:
+
+| Line | What it means |
+|---|---|
+| Name and version | As the plugin names itself. |
+| Id | Its folder's name under the plugins folder. |
+| Publisher | What the plugin says. **Not checked**: anyone can write any name there. |
+| Kind | *WebAssembly, sealed*: it reads only the files it is handed. A *separate program* would run with your rights and is marked in red with that warning (not installable yet). |
+| Systems | The systems it is made for; a plugin for another system is listed with why it does not run here. |
+| Permissions | What it may ask for beyond reading its files; usually none. |
+| Reads | Each type of file it reads, with a tick: untick a part to turn it off, and its files are shown as if the plugin were not there. Under each part that is on, **also for text files**, off at first: tick it for a part that reads a text format told by its first bytes (a game record, a log of its own), so files that are text and start with its bytes go to the plugin too. Off, Coxswain shows text itself. |
+| Companion files | Files next to the one shown that it may open, such as `*.idx`: Coxswain opens them and hands them in; the plugin never sees a path. |
+| Folder | Where it is installed. |
+
+**Remove** asks first and names the folder it deletes: the plugin's own folder under the plugins
+folder, with everything in it (the manifest and the entry file of the version installed), and
+nothing else. Its choices go with it: the types given to it, and its parts in `[plugins] off`
+and `text`, so none of them comes back for another plugin installed later under the same id.
+
+## Install from file
+
+Give the plugin's folder, its `plugin.toml`, or its package as one `.zip`
+([what is checked in a .zip](install-and-test.md#a-package-as-one-zip)): the field starts with the file
+under the cursor in the active pane, so select the folder or the `.zip` in a pane first and
+open Settings. A path typed by hand
+may start with `~` (your home folder) or be relative to the active pane's folder. **Show what it is**
+reads the package, checks its manifest, checks that it is made for this system and loads it in
+the sealed host (a plugin that asks for anything outside the contract is refused here), then
+shows every field above. Nothing is installed until you press **Install** (or **Replace version
+…**, when that plugin is installed already). What is installed is exactly what was shown: the
+package is not read again in between. [Installing and testing a plugin](install-and-test.md#installing)
+says what is checked and where it goes.
+
+## File types
+
+Every type of file an installed plugin reads, by extension, and what shows it:
+
+- **Not chosen**: Coxswain's own viewer when it has one for that type (it comes first). Text
+  is Coxswain's too: a file Coxswain shows as text (source code, a script, notes) stays with
+  Coxswain unless you choose a plugin for its type, or tick *also for text files* under the
+  plugin's part; a plugin takes a file of a type Coxswain has no viewer for only when the file
+  is no text. The row then says who gets which: *text files: Coxswain; others:* and the plugin,
+  or, when another plugin's part is ticked for text, *text files:* that plugin. Else the first
+  plugin, by id, that reads it.
+- **Coxswain (its viewer)** or **Coxswain (as text)**: Coxswain shows it, whatever plugins read it.
+- **A plugin's part**: that plugin shows it, even over Coxswain's own viewer.
+
+When several plugins read a type and none is chosen, the row says so in red: the first by id
+shows it until you choose. Each plugin is named with its id in brackets, so a plugin cannot pass
+for Coxswain's own choice by its name. A choice of a plugin that is no longer installed, or of a
+part turned off, counts as none. A part told only by its first bytes (no extension) has no choice
+here: untick it under its plugin to turn it off, or tick *also for text files* there.
+
+## The terminal app and the desktop app
+
+| | Terminal app | Desktop app |
+|---|---|---|
+| Move | **Up**, **Down**; **Left**, **Right** change the area | Click |
+| Turn a part on or off | **Space** or **Enter** on its `[x]` row | Its tick box |
+| A part also for text files | **Space** or **Enter** on its *also for text files* row, under the part | Its tick box under the part |
+| Remove | **Enter** or **Delete** on the plugin's row, then **Enter** (**Esc** keeps it) | **Remove**, then **Remove** again |
+| Its whole manifest | The box at the bottom, the question, kind, permissions and companion files first; **v** shows the whole of it in the viewer when it is cut | Every line, always |
+| Install from file | **Enter** on *Install from file…*, type the path (the cursor's file is there), **Enter** reads it (*Loading…*), the manifest shows in the box at the bottom, **Enter** installs, **Esc** cancels | Type or keep the path, **Show what it is**, then **Install** (or **Cancel**) |
+| A file type's choice | **Enter** takes the next choice | A list to choose from |
+
+![The terminal app's Settings → Plugins: the sample plugin's row with its two parts ticked, Install from file, each part with "also for text files" under it, File types saying that text files of .smp stay with Coxswain and the others go to the sample, and the manifest a field a line in the box at the bottom](../screenshots/plugins-settings-tui.png)
+
+## config.toml
+
+The choices are kept in `config.toml`, and **Open config.toml** under File types opens it:
+
+```toml
+[plugins]
+# A type by its extension, and what shows it: a part as "id/read", or "coxswain".
+types = { foo = "foo-reader/foo", pdf = "coxswain" }
+# Parts turned off.
+off = ["foo-reader/bar"]
+# Parts that also take files that are text.
+text = ["foo-reader/log"]
+```
+
+| Key | What it does |
+|---|---|
+| `types` | Per extension (lower case, no dot): `"id/read"` for a plugin's part, `"coxswain"` for Coxswain's own viewer. A type not named follows *Not chosen* above. |
+| `off` | Parts of plugins turned off, as `"id/read"`. |
+| `text` | Parts of plugins that also take files that are text, as `"id/read"`: a text format told by its first bytes. |
+
+## Questions
+
+#### How do I install a plugin?
+
+Select the plugin's folder in a pane, open Settings (**Ctrl+,** or **F12**) and go to **Plugins**.
+The folder is in the *Install from file* field already; **Show what it is** (in the terminal app
+**Enter**, **Enter**) shows the manifest, and **Install** (a third **Enter**) installs it.
+`coxswain --plugin install <folder>` does the same on the command line.
+
+#### Why does Coxswain still show a file itself when a plugin reads it?
+
+Coxswain's own viewers come first, its text viewer too: a plugin takes a file only when Coxswain
+has no viewer for it and the file is no text. Choose the plugin for that type under **File
+types**, and it shows it from then on.
+
+#### Two plugins read the same type. Which one is used?
+
+The first by id, until you choose: **File types** marks that row in red, and its list (in the
+terminal app **Enter**) picks the other one.
+
+#### Can a plugin read my other files?
+
+A sealed plugin reads only the file it is handed and the companion files its manifest names,
+which Coxswain opens for it. It never sees a path, a folder or the network.
+[The security model](security.md) has the whole of it.
+
+#### Is the publisher checked?
+
+No. The publisher line shows what the plugin says about itself; there is no signature yet. Install
+a plugin only from a source you trust.
+
+#### What does Remove delete?
+
+The plugin's own folder under the plugins folder, with everything in it, and nothing else on
+the disk. In `config.toml` its choices under `[plugins]` go too (`coxswain --plugin remove`
+does the same). A plugin folder deleted by hand leaves its choices in `[plugins]`; a choice of a
+plugin that is gone counts as none.
+
+---
+[← Previous: Installing and testing a plugin](install-and-test.md) · [Next: Questions, collected →](../faq.md)

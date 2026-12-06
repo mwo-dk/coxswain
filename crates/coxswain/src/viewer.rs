@@ -406,6 +406,13 @@ impl Viewer {
         }
     }
 
+    /// Text held whole with no file behind it, plain (a plugin's manifest): no editing, no pager.
+    pub fn plain(title: String, text: &str) -> Viewer {
+        let mut v = Viewer::text(title, text);
+        (v.syntax, v.points) = (None, Vec::new());
+        v.wrapped()
+    }
+
     /// Text held whole (a function's history), coloured as a diff.
     pub fn text(title: String, text: &str) -> Viewer {
         let ss = syntaxes();
@@ -907,6 +914,8 @@ impl Viewer {
         match (key.code, ch) {
             (KeyCode::Esc, _) => return Outcome::Close,
             _ if matches!(action, Some(Action::Quit | Action::View)) => return Outcome::Close,
+            // Text with no file behind it (`plain`, `text`): nothing to edit or page.
+            _ if self.path.as_os_str().is_empty() && self.original.is_none() && (matches!(action, Some(Action::Edit | Action::EditHere)) || ch == Some('p')) => {}
             // A text copy is not what is edited: its file is (the editor says when it is no text).
             _ if matches!(action, Some(Action::Edit | Action::EditHere)) => {
                 return Outcome::Edit(self.original.clone().unwrap_or_else(|| self.path.clone()), action.unwrap());
@@ -1321,6 +1330,16 @@ mod tests {
         assert!(matches!(v.key(key(KeyCode::Esc), None), Outcome::Close));
         drop(v);
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A text with no file behind it (a plugin's manifest): F4 edits nothing and p pages
+    /// nothing, so no file of that name in the current folder is opened.
+    #[test]
+    fn plain_text_has_no_file_to_edit_or_page() {
+        let mut v = Viewer::plain("plugin.toml".into(), "Name: x\nKind: y");
+        assert!(matches!(v.key(key(KeyCode::F(4)), Some(Action::Edit)), Outcome::Stay));
+        assert!(matches!(v.key(key(KeyCode::Char('p')), None), Outcome::Stay));
+        assert!(matches!(v.key(key(KeyCode::Esc), None), Outcome::Close));
     }
 
     /// A file inside an archive, shown from its first bytes in memory: text with its lines and

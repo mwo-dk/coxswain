@@ -27,6 +27,9 @@ pub enum Area {
     Modules,
     /// Chess and the other board games: the board, the engine, analysing a game, the book.
     Games,
+    /// The plugins installed, installing one, which plugin shows which type of file: a build
+    /// with the `plugins` feature only (#863).
+    Plugins,
     Looks,
     Behaviour,
     /// Every action and its keys.
@@ -36,12 +39,15 @@ pub enum Area {
 }
 
 impl Area {
-    pub const ALL: [Area; 9] = [
+    /// The areas, in the order of the list: Plugins only in a build with them.
+    pub const ALL: &'static [Area] = &[
         Area::Overview,
         Area::Search,
         Area::Previews,
         Area::Modules,
         Area::Games,
+        #[cfg(feature = "plugins")]
+        Area::Plugins,
         Area::Looks,
         Area::Behaviour,
         Area::Keys,
@@ -56,6 +62,7 @@ impl Area {
             Area::Previews => "previews",
             Area::Modules => "modules",
             Area::Games => "games",
+            Area::Plugins => "plugins",
             Area::Looks => "looks",
             Area::Behaviour => "behaviour",
             Area::Keys => "keys",
@@ -514,13 +521,15 @@ pub fn save_to(
     }
     crate::disk_image::set_open(cfg.archive.disk_images);
     crate::modules::set_off(&cfg.modules.off);
+    #[cfg(feature = "plugins")]
+    crate::plugins::registry::set(&cfg.plugins);
     Ok(cfg)
 }
 
 /// Where Settings opens for `--settings=<name>` and a notice's *Show me*: the area, and the
 /// option to show in it. An area's name or an option's; anything else, the Overview.
 pub fn open_at(section: &str) -> (Area, Option<&'static str>) {
-    if let Some(a) = Area::ALL.into_iter().find(|a| a.id() == section) {
+    if let Some(&a) = Area::ALL.iter().find(|a| a.id() == section) {
         return (a, None);
     }
     if let Some((g, area)) = PLACES.iter().find(|g| g.0 == section) {

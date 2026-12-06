@@ -25,9 +25,10 @@ function block(area) {
 }
 
 test("the desktop app has core's areas, in its order", () => {
-  const all = core.match(/pub const ALL: \[Area; \d+\] = \[([^\]]*)\]/)[1];
+  const all = core.match(/pub const ALL: &'static \[Area\] = &\[([\s\S]*?)\];/)[1];
   const areas = [...all.matchAll(/Area::(\w+)/g)].map((m) => snake(m[1]));
-  const ours = JSON.parse(svelte.match(/const AREAS = (\[[^\]]*\]);/)[1]);
+  // Plugins is listed only in a build with them (`ui.cfg.plugins`), in its place.
+  const ours = [...svelte.match(/const AREAS = .*$/m)[0].matchAll(/"(\w+)"/g)].map((m) => m[1]);
   assert.deepEqual(ours, areas);
 });
 

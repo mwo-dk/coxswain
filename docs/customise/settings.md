@@ -5,7 +5,7 @@
 Settings changes `config.toml` without opening the file, in both apps: a window over the panels
 in the desktop app, the full screen in the terminal app ([In the terminal app](#in-the-terminal-app)).
 It is sorted by what you come for: an **Overview** of how everything stands, **Finding files**, **Previews**,
-**Modules**, **Games**, **Looks**, **Behaviour**, **Keys**, and **Privacy and updates**; inside an area, the
+**Modules**, **Games**, **Plugins** (in an app built with plugins, [Plugins in the apps](../plugins/using.md)), **Looks**, **Behaviour**, **Keys**, and **Privacy and updates**; inside an area, the
 options stand in groups under headings (*General*, *Documents*, *Container images* …), the same in
 both apps. Each option has a label in plain words, one line under it on what it does, and badges
 for what it costs. *Find a setting* looks through every area at once. Every change applies at
@@ -57,7 +57,7 @@ flowchart LR
    | **Show me** on a tip under *What's new* | The tip's area: the meaning and Ollama tips open *Finding files* at *Meaning*, the tesseract and cloud tips *Finding files*, a new language *Looks* at *Language*, the 2.0 renaming notice *Keys* |
    | `coxswain-gui --settings` | Overview |
    | `coxswain-gui --settings=search` | Finding files |
-   | `coxswain-gui --settings=<area>` | That area: `overview`, `search`, `previews`, `modules`, `games`, `looks`, `behaviour`, `keys`, `privacy` |
+   | `coxswain-gui --settings=<area>` | That area: `overview`, `search`, `previews`, `modules`, `games`, `plugins` (a build with plugins), `looks`, `behaviour`, `keys`, `privacy` |
    | `coxswain-gui --settings=<option>` | The option's area, with its group unfolded, scrolled to it and lit up for a moment: `search_meaning` (the *Meaning* group), `ask_model` (*Ask*), `language`, `search_cloud`, `check_updates` … (the names in [Settings and config.toml](#settings-and-configtoml)) |
    | `coxswain-gui --settings=models`, `--settings=disk`, `--settings=disk_yours` | *Built-in models* under Finding files, *Disk use* under Privacy and updates, unfolded; `disk_yours` scrolled to its *Your own files* |
    | `coxswain-gui --settings=preview_tools`, `--settings=chess_engines`, `--settings=chess_positions` | *Preview tools* under Previews, *Chess engines* and *Position index* under Games |
@@ -75,7 +75,7 @@ flowchart LR
 
 A window over the panels, titled *Settings* with a gear:
 
-- **On the left**: *Find a setting…*, then the eight areas. The open one is outlined in the
+- **On the left**: *Find a setting…*, then the nine areas (ten in a build with plugins). The open one is outlined in the
   accent colour. *Overview* carries a count when tips or versions are waiting to be read.
 - **On the right**: the area, its options in groups under headings. Each option is its label, its cost badges, the control, and a line
   in smaller grey text on what it does. Hovering an option shows its key in `config.toml` as a

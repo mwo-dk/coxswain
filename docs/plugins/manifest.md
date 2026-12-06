@@ -93,6 +93,11 @@ is one of `extensions` (or none are given) and, when `magic` is given, one of it
 the file's first bytes. The first read that takes it wins. `coxswain --plugin test` uses the same
 rule and says which read took each file.
 
+In the apps, Coxswain's own viewers come first, its text viewer too: a file that is text goes to
+a plugin only when the user gave its type to that plugin or ticked *also for text files* under
+the read's part in Settings → Plugins ([Plugins in the apps](using.md#file-types)). A text
+format told by magic bytes (a game record, say) works once that tick is set.
+
 ## Questions
 
 #### Why is the publisher not verified?

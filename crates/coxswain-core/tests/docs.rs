@@ -118,8 +118,8 @@ fn config_keys() -> Vec<String> {
     // A theme of one's own: the look, the tube, and fg, bg and bold on every slot.
     keys.extend(["themes", "keys", "themes.*.look", "themes.*.crt", "themes.*.*.fg", "themes.*.*.bg", "themes.*.*.bold"].map(String::from));
     keys.extend(Theme::default().slots().into_iter().map(|(s, _)| format!("themes.*.{s}")));
-    // preview.images and preview.tools are maps of image and kind names, not keys.
-    keys.retain(|k| !k.starts_with("preview.images.") && !k.starts_with("preview.tools."));
+    // preview.images, preview.tools and plugins.types are maps of image and kind names, not keys.
+    keys.retain(|k| !k.starts_with("preview.images.") && !k.starts_with("preview.tools.") && !k.starts_with("plugins.types."));
     keys
 }
 

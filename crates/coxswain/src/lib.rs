@@ -25,6 +25,8 @@ mod provenance;
 mod replace;
 mod guide;
 mod settings;
+#[cfg(feature = "plugins")]
+mod settings_plugins;
 mod setup;
 mod space;
 mod ui;
@@ -836,6 +838,11 @@ pub struct App {
     /// (`None`) making one's text for the viewer; and its question being worked out.
     ebook: Option<(Searchable, Option<&'static str>, Vec<PathBuf>)>,
     ebook_plan: Option<mpsc::Receiver<ebook::EbookPlan>>,
+    /// A plugin installed, removed or chosen in Settings: the search helper starts again once
+    /// Settings is left, by any way (`settle_plugins`), so Find and Ask read with what shows
+    /// each type now.
+    #[cfg(feature = "plugins")]
+    pub(crate) plugins_changed: bool,
     /// Checksums being made or checked, on their thread.
     work: Option<Work>,
     /// What opens once the copy under way is whole: a game database unpacked beside its
@@ -1212,6 +1219,8 @@ impl App {
             media_plan: None,
             ebook: None,
             ebook_plan: None,
+            #[cfg(feature = "plugins")]
+            plugins_changed: false,
             work: None,
             open_after: None,
             remote: None,
@@ -5433,6 +5442,8 @@ impl App {
         self.poll_media_plan();
         self.poll_ebook();
         self.poll_ebook_plan();
+        #[cfg(feature = "plugins")]
+        self.settle_plugins();
         self.poll_work();
         self.poll_remote();
         self.poll_transcribe_plan();
@@ -5802,8 +5813,8 @@ fn plugin(rest: &[String]) {
             let pkg = Package::read(Path::new(path)).unwrap_or_else(|e| fail(e, 1));
             pkg.load().unwrap_or_else(|e| fail(e, 1));
             let shown = pkg.shown();
-            let width = shown.iter().map(|(k, _)| k.chars().count()).max().unwrap_or(0);
-            for (k, v) in &shown {
+            let width = shown.iter().map(|(_, k, _)| k.chars().count()).max().unwrap_or(0);
+            for (_, k, v) in &shown {
                 println!("{k:<width$}  {}", isolate(v));
             }
             let m = &pkg.manifest;
@@ -5846,7 +5857,13 @@ fn plugin(rest: &[String]) {
             }
         }
         ("remove", [id]) => match install::remove(id) {
-            Ok(()) => println!("{}", t!("plugin.removed", "id" => id)),
+            Ok(()) => {
+                println!("{}", t!("plugin.removed", "id" => id));
+                // Its choices in [plugins] go with it, as Settings → Plugins does it.
+                if let Some(Err(e)) = Config::path().map(|p| coxswain_core::plugins::registry::forget(&p, id)) {
+                    fail(e, 1);
+                }
+            }
             Err(e) => fail(e, 1),
         },
         ("test", [which, files @ ..]) if !files.is_empty() => {
@@ -6374,6 +6391,8 @@ pub fn main() {
     coxswain_core::i18n::set_language(coxswain_core::i18n::resolve(&cfg.language));
     coxswain_core::disk_image::set_open(cfg.archive.disk_images);
     coxswain_core::modules::set_off(&cfg.modules.off);
+    #[cfg(feature = "plugins")]
+    coxswain_core::plugins::registry::set(&cfg.plugins);
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
     let dir = |i: usize| {
         let d = args.get(i).map(|a| resolve(&cwd, a)).unwrap_or_else(|| cwd.clone());

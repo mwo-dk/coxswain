@@ -73,7 +73,7 @@ fn read_plain(path: &Path, max: usize) -> Result<Vec<u8>, String> {
 
 /// Opens a file to read without blocking on a pipe or a device (its type is checked on the
 /// handle after), and, with `no_link`, without following a link.
-fn open_file(path: &Path, no_link: bool) -> std::io::Result<fs::File> {
+pub(crate) fn open_file(path: &Path, no_link: bool) -> std::io::Result<fs::File> {
     let mut o = fs::OpenOptions::new();
     o.read(true);
     #[cfg(unix)]
@@ -152,60 +152,18 @@ impl Package {
         Plugin::load(&self.entry, &Limits::default()).map_err(|e| e.to_string())
     }
 
-    /// The manifest as the install shows it, one `(label, value)` a line. The publisher is what
-    /// the package says, never verified; texts are shown as the parser let them through (no
-    /// control, direction or invisible characters).
-    pub fn shown(&self) -> Vec<(String, String)> {
-        let m = &self.manifest;
-        let none = || t!("plugin.none");
-        vec![
-            (t!("plugin.field_name"), m.name.clone()),
-            (t!("plugin.field_id"), m.id.clone()),
-            (t!("plugin.field_publisher"), m.publisher.clone()),
-            (t!("plugin.field_version"), m.version.clone()),
-            (t!("plugin.field_kind"), t!("plugin.kind_wasm")),
-            (
-                t!("plugin.field_systems"),
-                m.systems
-                    .as_ref()
-                    .map_or_else(|| t!("plugin.every_system"), |s| s.join(", ")),
-            ),
-            (
-                t!("plugin.field_permissions"),
-                if m.permissions.is_empty() {
-                    none()
-                } else {
-                    m.permissions
-                        .iter()
-                        .map(|p| match p {
-                            Permission::Cache => t!("plugin.permission_cache"),
-                        })
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                },
-            ),
-            (
-                t!("plugin.field_reads"),
-                m.reads
-                    .iter()
-                    .map(|r| {
-                        if r.extensions.is_empty() {
-                            r.name.clone()
-                        } else {
-                            format!("{} (.{})", r.name, r.extensions.join(", ."))
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join("; "),
-            ),
-        ]
+    /// The manifest as the install shows it (`shown`).
+    pub fn shown(&self) -> Vec<Field> {
+        shown(&self.manifest)
     }
 
     /// Installs it, replacing an installed one of the same id only when `replace`. Call `load`
     /// first. Returns the plugin's folder.
     pub fn install(&self, replace: bool) -> Result<PathBuf, String> {
         let root = folder().ok_or_else(|| t!("plugin.no_folder"))?;
-        install_in(&root, self, replace)
+        let done = install_in(&root, self, replace);
+        super::registry::changed();
+        done
     }
 }
 
@@ -403,6 +361,73 @@ fn read_zip(path: &Path) -> Result<Package, String> {
     })
 }
 
+/// One line of a manifest as shown: a stable id (`kind`, `reads` …, what the apps key and order
+/// by), its label in the user's language, its value.
+pub type Field = (&'static str, String, String);
+
+/// The manifest as the install shows it, one `(id, label, value)` a line. The publisher is what
+/// the package says, never verified; texts are shown as the parser let them through (no
+/// control, direction or invisible characters).
+pub fn shown(m: &Manifest) -> Vec<Field> {
+    let none = || t!("plugin.none");
+    vec![
+        ("name", t!("plugin.field_name"), m.name.clone()),
+        ("id", t!("plugin.field_id"), m.id.clone()),
+        ("publisher", t!("plugin.field_publisher"), m.publisher.clone()),
+        ("version", t!("plugin.field_version"), m.version.clone()),
+        (
+            "kind",
+            t!("plugin.field_kind"),
+            if m.kind == Kind::Program { t!("plugin.kind_program") } else { t!("plugin.kind_wasm") },
+        ),
+        (
+            "systems",
+            t!("plugin.field_systems"),
+            m.systems
+                .as_ref()
+                .map_or_else(|| t!("plugin.every_system"), |s| s.join(", ")),
+        ),
+        (
+            "permissions",
+            t!("plugin.field_permissions"),
+            if m.permissions.is_empty() {
+                none()
+            } else {
+                m.permissions
+                    .iter()
+                    .map(|p| match p {
+                        Permission::Cache => t!("plugin.permission_cache"),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            },
+        ),
+        (
+            "reads",
+            t!("plugin.field_reads"),
+            m.reads
+                .iter()
+                .map(|r| {
+                    if r.extensions.is_empty() {
+                        r.name.clone()
+                    } else {
+                        format!("{} (.{})", r.name, r.extensions.join(", ."))
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("; "),
+        ),
+        ("companions", t!("plugin.field_companions"), {
+            let c: Vec<String> = m
+                .reads
+                .iter()
+                .flat_map(|r| r.companions.iter().map(|e| format!("*.{e}")))
+                .collect();
+            if c.is_empty() { none() } else { c.join(", ") }
+        }),
+    ]
+}
+
 fn io(path: &Path) -> impl Fn(std::io::Error) -> String + '_ {
     move |e| t!("plugin.cannot_write", "path" => path.display(), "error" => e)
 }
@@ -544,7 +569,23 @@ fn list_in(root: &Path) -> Vec<Result<(Manifest, PathBuf), String>> {
 
 /// Removes the installed plugin `id`: its own folder, nothing else.
 pub fn remove(id: &str) -> Result<(), String> {
-    remove_in(&folder().ok_or_else(|| t!("plugin.no_folder"))?, id)
+    let done = remove_in(&folder().ok_or_else(|| t!("plugin.no_folder"))?, id);
+    super::registry::changed();
+    done
+}
+
+/// What the user typed as a package's path, as a path: `~` the home folder, a relative path
+/// from `base` (the active pane's folder), surrounding spaces and quotes taken off.
+// `crate::dirs` is the sanctioned way (tests get a home of their own), as in `folder`.
+#[allow(clippy::disallowed_methods)]
+pub fn resolve(typed: &str, base: &Path) -> PathBuf {
+    let t = typed.trim().trim_matches(|c| c == '"' || c == '\'');
+    let p = match (t.strip_prefix('~'), crate::dirs::home_dir()) {
+        (Some(""), Some(h)) => h,
+        (Some(rest), Some(h)) if rest.starts_with(['/', std::path::MAIN_SEPARATOR]) => h.join(&rest[1..]),
+        _ => PathBuf::from(t),
+    };
+    if p.is_absolute() { p } else { base.join(p) }
 }
 
 fn remove_in(root: &Path, id: &str) -> Result<(), String> {

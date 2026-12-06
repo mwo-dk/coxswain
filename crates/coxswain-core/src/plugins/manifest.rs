@@ -361,6 +361,11 @@ fn extension(field: &str, s: &str) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// Whether `s` is an extension as a read may give it: lower case, without the dot.
+pub fn is_extension(s: &str) -> bool {
+    extension("", s).is_ok()
+}
+
 /// A number without leading zeros.
 fn number(p: &str) -> bool {
     !p.is_empty()
