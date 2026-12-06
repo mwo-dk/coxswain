@@ -5,15 +5,15 @@
 **F1**, then *Features and questions*, lists everything Coxswain can do: every feature, by area
 as these docs are, each with a line on what it does, its keys as your config has them, and the
 two or three questions people ask about it, answered in a sentence or two. Type to filter.
-**Show me** opens the feature's page of these docs.
+**Read more** opens the feature's page in the [full guide](full-guide.md) built into the app.
 
-![The desktop app's Help on its Features and questions tab, filtered by "archive": Search inside archives, Archives as folders and Archive passwords, each with its keys, its line, its questions and a Show me button](../screenshots/panels-features.png)
+![The desktop app's Help on its Features and questions tab, filtered by "archive": Search inside archives, Archives as folders and Archive passwords, each with its keys, its line, its questions and a Read more button](../screenshots/panels-features.png)
 ![The terminal app's Features and questions, filtered by "archive": the filter at the top, Search inside archives under the cursor with Find Alt+F7 / Ctrl+F and its questions, Archives as folders and Archive passwords under it, the key line at the bottom](../screenshots/panels-features-tui.png)
 
 - [How to open it](#how-to-open-it)
 - [What you see](#what-you-see)
 - [Filtering](#filtering)
-- [Show me](#show-me)
+- [Read more](#read-more)
 - [F1 inside a dialog](#f1-inside-a-dialog)
 - [Settings and config.toml](#settings-and-configtoml)
 - [In the terminal app](#in-the-terminal-app)
@@ -51,7 +51,7 @@ in the answers. Everything is in the language you chose ([Languages](../customis
 
 | | Desktop app | Terminal app |
 |---|---|---|
-| Layout | A filter field under the tabs, then the list; each feature has a **Show me** button on its title line | The filter at the top, the list, and a key line at the bottom; the feature under the cursor is lit, and the list scrolls to keep it in the upper third |
+| Layout | A filter field under the tabs, then the list; each feature has a **Read more** button on its title line; *Full guide (English)* at the top | The filter at the top, the list, and a key line at the bottom; the feature under the cursor is lit, and the list scrolls to keep it in the upper third |
 | The keys | Each written as on the keyboard (`Ctrl+K`) | `Copy F5 · Move F6` after the title |
 | Desktop-only actions | Listed | Left out of the keys (their questions stay, and say *in the desktop app*) |
 
@@ -71,24 +71,23 @@ The filter ignores case and diacritics: `große` finds *Grösse*, `etiquette` fi
 | **Backspace** | Takes a letter back | The same |
 | **Up** / **Down** | – | The feature before or after |
 | **PageUp** / **PageDown** | – | Five features at a time |
-| **Enter** | – | Show me |
+| **Enter** | – | Read more |
 | **Tab** | Moves through the tabs and buttons | Back to the keys of Help |
 | **Esc** | Closes (back to the dialog it came from) | The same |
 | **F1** | Closes (back to the dialog it came from), like Esc | Closes |
 
-## Show me
+## Read more
 
-**Show me** (desktop app: the button; terminal app: **Enter** on the feature) opens the
-feature's page of these docs on GitHub, `https://github.com/mwo-dk/coxswain/blob/master/docs/<page>`,
-in your browser. The desktop app says *Opening https://github.com/…* on the status line.
+**Read more** (desktop app: the button; terminal app: **Enter** on the feature) opens the
+feature's page in the [full guide](full-guide.md) built into the app, in English. **Esc** there
+comes back to Features, at the feature you were on.
 
-The terminal app also puts the address on the terminal's clipboard (OSC 52, or Termux:API in
-Termux) and says it on the key line: *Opened in the browser, and copied: https://…*, or, when
-no browser could be opened (over ssh, on a server), *No browser could be opened. Copied:
-https://…*, so you can paste it into a browser elsewhere.
-
-Nothing else in Features reaches the network: the list, the questions and the filter are in
-the app. Only **Show me** opens a page, and only when you press it ([Privacy](../reference/privacy.md)).
+Nothing in Features reaches the network: the list, the questions, the filter and the guide are
+in the app. Only a link in the guide to another site opens your browser, and only when you
+click it ([Privacy](../reference/privacy.md)). A copy of the terminal app built from crates.io
+has no guide built in: there **Read more** opens the page on GitHub in your browser, puts the
+address on the terminal's clipboard (OSC 52) and says *Opened in the browser, and copied:
+https://…*, or *No browser could be opened. Copied: https://…* over ssh.
 
 ## F1 inside a dialog
 
@@ -119,7 +118,7 @@ The questions are not a setting: they come with the app, one set per language.
 ## In the terminal app
 
 The same list, drawn as a full-height dialog. **Tab** switches between the keys of Help and
-Features; **Enter** is Show me. The desktop-only actions are left out of the keys line of each
+Features; **Enter** is Read more, **D** in Help opens the [full guide](full-guide.md). The desktop-only actions are left out of the keys line of each
 feature.
 
 ## Questions
@@ -130,16 +129,10 @@ Press **F1**, switch to *Features and questions* (the tab in the desktop app, **
 terminal app) and type a word: `zip`, `tag`, `branch`. The features and questions that hold
 it stay.
 
-#### Does Show me send anything?
+#### Does Read more send anything?
 
-It opens the feature's page on GitHub in your browser, and only when you press it. The list
-and the questions are in the app; filtering never reaches the network.
-
-#### Show me does nothing in the terminal app over ssh.
-
-No browser can be opened there. The key line says *No browser could be opened. Copied: …*:
-the address is on your terminal's clipboard (OSC 52), so paste it into a browser on your own
-machine. A terminal that does not pass OSC 52 on still shows the address on the key line.
+No. It opens the feature's page in the full guide built into the app, in English. Only a link
+to another site opens your browser, when you click it.
 
 #### Why are the keys in the answers not the defaults?
 
@@ -153,7 +146,7 @@ Find, or **Esc** to go back to the list.
 
 #### The question I have is not there.
 
-Each feature has its two or three most asked questions; its page has more. Press **Show me**
+Each feature has its two or three most asked questions; its page has more. Press **Read more**
 for the page, or see [Questions, collected](../faq.md).
 
 #### Is it in my language?
@@ -169,4 +162,4 @@ it. In Find, **F1** shows the name syntax first and opens Features on a second p
 ([F1 inside a dialog](#f1-inside-a-dialog)).
 
 ---
-[← Previous: The command list (F9) and Help (F1)](command-list.md) · [Next: What can I do with this? →](action-menu.md)
+[← Previous: The command list (F9) and Help (F1)](command-list.md) · [Next: The full guide, built in →](full-guide.md)

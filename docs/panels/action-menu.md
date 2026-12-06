@@ -235,4 +235,4 @@ On the marked ones when there are any, as **F5** and **F8** do; its title says w
 do with 3 items*). With nothing marked, on the one under the cursor.
 
 ---
-[← Previous: Features and questions](features.md) · [Next: What the apps remember →](session.md)
+[← Previous: The full guide, built in](full-guide.md) · [Next: What the apps remember →](session.md)

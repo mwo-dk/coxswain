@@ -301,6 +301,7 @@ scene("join-tui.png", args=["/home/demo/Downloads", "/home/demo/Downloads"],
 scene("opening-enter-tui.png", args=["/home/demo/Backups/old-laptop-2019", "/home/demo"],
       keys=["wait:3", "Down", "Down", "Enter", "wait:3", "Down", "Enter", "wait:3", "Down*5", "wait:2"])
 scene("panels-features-tui.png", keys=START + ["F1", "Tab", "type:archive"])
+scene("panels-full-guide-tui.png", keys=START + ["F1", "d", "type:bin"])
 scene("panels-help.png", keys=START + ["F1"] + ["PageDown"] * 7)
 scene("panels-quick-search.png", args=["/home/demo/projects/rocket", "/home/demo/Documents"],
       keys=START + ["Tab", "M-e", "l", "e"])

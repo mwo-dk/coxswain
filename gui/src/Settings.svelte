@@ -651,7 +651,7 @@
   }
   /** `[modules] off` with module `id` turned on or off, in Settings' order (`modules::toggled`). */
   const moduleToggled = (id, on) => ui.cfg.modules.filter((m) => (m.id === id ? !on : (s.modules_off ?? []).includes(m.id))).map((m) => m.id);
-  /** A module's page, as F1 → Features' *Show me* opens it. */
+  /** A module's page on GitHub. */
   const openModuleDocs = (m) => invoke("open_docs", { id: m.feature }).then((url) => (ui.status = t("features.opening", { url })), (e) => (ui.status = String(e)));
   /** A cost badge's text: `can leave this machine (host)`. */
   const costLabel = (b) => t(`settings.cost.${b.cost}`) + (b.to ? ` (${b.to})` : "");

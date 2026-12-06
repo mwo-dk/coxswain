@@ -92,7 +92,8 @@ mindmap
 | [CVS working copies](panels/cvs.md) | A CVS working copy's status from CVS/Entries alone: branch or tag and changed files, no server asked; the history from the server once you say yes to it; Alt+G opens a terminal for update and commit |
 | [The mouse](panels/mouse.md) | Clicks, marks, drags, path bar, tabs, splitters, in both apps |
 | [The command list (F9) and Help (F1)](panels/command-list.md) | The command list (F9) and Help (F1) |
-| [Features and questions (F1)](panels/features.md) | Help's second tab: every feature by area with its keys and two or three questions answered, the filter (diacritics ignored), Show me (its page on GitHub, only when pressed), F1 in a dialog, the terminal app's Tab and Enter |
+| [Features and questions (F1)](panels/features.md) | Help's second tab: every feature by area with its keys and two or three questions answered, the filter (diacritics ignored), Read more (its page in the full guide built in), F1 in a dialog, the terminal app's Tab and Enter |
+| [The full guide, built in (English)](panels/full-guide.md) | Every docs page in both apps, offline, in English: from Help, F9 or Read more on a feature; search it; links outside the guide open the browser only when clicked; pictures as links to GitHub |
 | [What can I do with this? The action menu and hints](panels/action-menu.md) | Shift+F10 / Menu / ⋯: the actions that fit what is under the cursor, with their keys; Find, Ask and the panels in it; hints on the status line and in Find, three times each; right-click: mark or menu; --hints reset |
 | [What the apps remember](panels/session.md) | The desktop session, state.json, what is forgotten |
 | [Every default key](panels/keys.md) | Every default key of both apps, keys that are not actions, keys inside dialogs |
