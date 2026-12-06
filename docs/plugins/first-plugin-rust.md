@@ -50,11 +50,9 @@ edition = "2024"
 crate-type = ["cdylib"]
 
 [dependencies]
-# Until the first release that publishes the SDK: from the repository (pin a commit, `rev = "…"`).
-coxswain-plugin = { git = "https://github.com/mwo-dk/coxswain", branch = "master" }
-# From then on, from crates.io, the version of Coxswain you test with (`~` keeps its minor:
-# the contract can change between minors before 1.0):
-# coxswain-plugin = "~X.Y.Z"
+# The version of Coxswain you test with (`~` keeps its minor: the contract can change
+# between minors before 1.0):
+coxswain-plugin = "~2.39"
 
 [profile.release]
 opt-level = "s"
@@ -64,8 +62,7 @@ strip = true
 ```
 
 The SDK is published on [crates.io](https://crates.io/crates/coxswain-plugin) with each release
-of Coxswain, in step with its version; the next release is the first. Until it is there, take it
-from the repository as above.
+of Coxswain, in step with its version.
 
 ## 2. Write the reader
 
