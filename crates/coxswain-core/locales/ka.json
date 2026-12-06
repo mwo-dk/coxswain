@@ -4876,6 +4876,7 @@
  "plugin.test_output": "ჩაწერილია stdout-სა და stderr-ში: {bytes}, ნაჩვენებია პირველი {kept}",
  "plugin.test_kept": "ხელშეკრულება დაცულია",
  "plugin.test_broken": "ხელშეკრულება დარღვეულია; ეს შემოწმებები ვერ შესრულდა (დასახელებულია მაქსიმუმ {max}):",
+ "plugin.and_more": "(და კიდევ {count})",
  "plugin.test_failed": "{files} ფაილიდან {failed} ჩავარდა",
  "plugin.test_passed": "ყველა {files} ფაილმა გაიარა",
  "plugin.off": "ეს coxswain აგებულია დამატებების გარეშე: ააგეთ იგი --features plugins-ით"

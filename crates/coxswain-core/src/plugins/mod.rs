@@ -90,7 +90,15 @@ impl std::fmt::Display for Error {
             Error::OutOfMemory => write!(f, "the plugin ran out of memory"),
             Error::Trap(m) => write!(f, "the plugin stopped: {m}"),
             Error::Plugin(m) => write!(f, "{m}"),
-            Error::Contract(m) => write!(f, "the plugin broke the contract: {}", m.join("; ")),
+            // The first reason, and how many more: one short line for a preview; `--plugin
+            // test` lists them all.
+            Error::Contract(m) => {
+                write!(f, "the plugin broke the contract: {}", m.first().map_or("", String::as_str))?;
+                if m.len() > 1 {
+                    write!(f, " {}", crate::t!("plugin.and_more", "count" => m.len() - 1))?;
+                }
+                Ok(())
+            }
         }
     }
 }

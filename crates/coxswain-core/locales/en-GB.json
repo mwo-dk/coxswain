@@ -4894,6 +4894,7 @@
  "plugin.test_output": "written to stdout and stderr: {bytes}, the first {kept} shown",
  "plugin.test_kept": "the contract is kept",
  "plugin.test_broken": "the contract is broken; these checks failed (at most {max} are named):",
+ "plugin.and_more": "(and {count} more)",
  "plugin.test_failed": "{failed} of {files} files failed",
  "plugin.test_passed": "all {files} files passed",
  "plugin.off": "this coxswain is built without plugins: build it with --features plugins"

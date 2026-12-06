@@ -136,9 +136,10 @@ For each file it says:
 - **what came back:** the kind and the title, then the first lines (for a table: its columns by
   the rows given, out of the total it states, then the column names and the first rows);
 - **the contract:** *the contract is kept*, or every check that failed, one a line after `- `
-  (1,001 rows, a tree that skips a depth, a PNG without its header; at most 20 are named), a
-  result over 64 MiB, a trap, running out of fuel or memory, a call past its 10 seconds, or the
-  plugin's own error message;
+  (1,001 rows, a tree that skips a depth, a PNG without its header; at most 20 are named; a
+  result over 64 MiB comes as that list's only line, since it is refused while it is lifted), a
+  trap, running out of fuel or memory, a call past its 10 seconds, or the plugin's own error
+  message;
 - **fuel and memory:** what the call used against its limits, so you see how close you are.
 - **written to stdout and stderr:** what the plugin printed through WASI, from its first 64 KiB
   the first 100 lines, each after `| ` and with control and direction characters replaced; shown

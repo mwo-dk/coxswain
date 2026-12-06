@@ -4883,6 +4883,7 @@
  "plugin.test_output": "skrevet til stdout og stderr: {bytes}, de første {kept} vises",
  "plugin.test_kept": "kontrakten overholdes",
  "plugin.test_broken": "kontrakten er brutt; disse kontrollene mislyktes (høyst {max} nevnes):",
+ "plugin.and_more": "(og {count} til)",
  "plugin.test_failed": "{failed} av {files} filer mislyktes",
  "plugin.test_passed": "alle {files} filer besto",
  "plugin.off": "Denne coxswain er bygget uten programtillegg: bygg den med --features plugins"

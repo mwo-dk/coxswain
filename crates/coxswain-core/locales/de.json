@@ -4883,6 +4883,7 @@
  "plugin.test_output": "nach stdout und stderr geschrieben: {bytes}, die ersten {kept} angezeigt",
  "plugin.test_kept": "Der Vertrag wird eingehalten",
  "plugin.test_broken": "Der Vertrag ist verletzt; diese Prüfungen schlugen fehl (höchstens {max} werden genannt):",
+ "plugin.and_more": "(und {count} weitere)",
  "plugin.test_failed": "{failed} von {files} Dateien sind fehlgeschlagen",
  "plugin.test_passed": "Alle {files} Dateien bestanden",
  "plugin.off": "Dieses coxswain wurde ohne Plugins gebaut: Baue es mit --features plugins"

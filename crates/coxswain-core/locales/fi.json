@@ -4883,6 +4883,7 @@
  "plugin.test_output": "kirjoitettu stdoutiin ja stderriin: {bytes}, ensimmäiset {kept} näytetään",
  "plugin.test_kept": "sopimusta noudatetaan",
  "plugin.test_broken": "sopimusta rikotaan; nämä tarkistukset epäonnistuivat (enintään {max} mainitaan):",
+ "plugin.and_more": "(ja {count} muuta)",
  "plugin.test_failed": "{failed} tiedostoa {files}:sta epäonnistui",
  "plugin.test_passed": "kaikki {files} tiedostoa läpäisivät",
  "plugin.off": "Tämä coxswain on rakennettu ilman laajennuksia: rakenna se valitsimella --features plugins"

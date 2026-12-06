@@ -75,27 +75,37 @@ const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 /// At most this many broken rules are named; the rest are counted only by the first being there.
 pub const MAX_PROBLEMS: usize = 20;
 
-/// The broken rules found so far, at most `MAX_PROBLEMS`.
+/// The broken rules found so far, at most `MAX_PROBLEMS`. Once it is full nothing more is
+/// formatted, and the loops over a result's rows, cells, nodes, pieces, fields, moves and
+/// positions stop: the check runs outside the plugin's fuel and deadline.
 #[derive(Default)]
 struct Problems(Vec<String>);
+
+#[cfg(test)]
+thread_local! {
+    /// Messages formatted on this thread, so a test can count the work without a clock.
+    static FORMATTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 impl Problems {
     fn full(&self) -> bool {
         self.0.len() >= MAX_PROBLEMS
     }
-    fn add(&mut self, m: String) {
+    fn add(&mut self, m: impl FnOnce() -> String) {
         if !self.full() {
-            self.0.push(m);
+            #[cfg(test)]
+            FORMATTED.with(|f| f.set(f.get() + 1));
+            self.0.push(m());
         }
     }
     fn len(&mut self, what: &str, s: &str, max: usize) {
         if s.len() > max {
-            self.add(format!("{what} is longer than {max} bytes"));
+            self.add(|| format!("{what} is longer than {max} bytes"));
         }
     }
     fn count<T>(&mut self, what: &str, v: &[T], max: usize) {
         if v.len() > max {
-            self.add(format!("more than {max} {what}"));
+            self.add(|| format!("more than {max} {what}"));
         }
     }
 }
@@ -106,7 +116,7 @@ impl Preview {
     pub fn check(&self) -> Result<(), Vec<String>> {
         let mut p = Problems::default();
         if self.strings() > MAX_STRINGS {
-            p.add(format!("more than {MAX_STRINGS} strings"));
+            p.add(|| format!("more than {MAX_STRINGS} strings"));
         }
         p.len("the title", &self.title, MAX_TITLE);
         p.len("the text", &self.text, MAX_TEXT);
@@ -122,7 +132,7 @@ impl Preview {
                     }
                     let most = before.map_or(0, |d| d + 1);
                     if n.depth > most || n.depth > MAX_TREE_DEPTH {
-                        p.add(format!(
+                        p.add(|| format!(
                             "tree node {i} has depth {}, at most {} there",
                             n.depth,
                             most.min(MAX_TREE_DEPTH)
@@ -130,7 +140,7 @@ impl Preview {
                     }
                     p.len("a tree label", &n.label, MAX_LABEL);
                     p.len("a tree detail", &n.detail, MAX_LABEL);
-                    before = Some(n.depth);
+                    before = Some(n.depth.min(MAX_TREE_DEPTH));
                 }
             }
             Content::Picture(pic) => picture(&mut p, pic),
@@ -145,27 +155,36 @@ fn table(p: &mut Problems, t: &Table) {
     p.count("rows", &t.rows, MAX_ROWS);
     let mut bytes = 0;
     for c in &t.columns {
+        if p.full() {
+            return;
+        }
         p.len("a column name", c, MAX_CELL);
         bytes += c.len();
     }
     for (i, r) in t.rows.iter().enumerate() {
+        if p.full() {
+            return;
+        }
         if r.len() != t.columns.len() {
-            p.add(format!(
+            p.add(|| format!(
                 "row {i} has {} cells for {} columns",
                 r.len(),
                 t.columns.len()
             ));
         }
         for c in r {
+            if p.full() {
+                return;
+            }
             p.len("a cell", c, MAX_CELL);
             bytes += c.len();
         }
     }
     if bytes > MAX_TABLE {
-        p.add(format!("the table is larger than {} MiB", MAX_TABLE / MIB));
+        p.add(|| format!("the table is larger than {} MiB", MAX_TABLE / MIB));
     }
     if let Some(n) = t.total.filter(|&n| n < t.rows.len() as u64) {
-        p.add(format!(
+        p.add(|| format!(
             "a total of {n} rows, fewer than the {} given",
             t.rows.len()
         ));
@@ -174,7 +193,7 @@ fn table(p: &mut Problems, t: &Table) {
 
 fn picture(p: &mut Problems, pic: &Picture) {
     if pic.data.len() > MAX_PICTURE {
-        p.add(format!(
+        p.add(|| format!(
             "the picture is larger than {} MiB",
             MAX_PICTURE / MIB
         ));
@@ -185,7 +204,7 @@ fn picture(p: &mut Problems, pic: &Picture) {
         PictureFormat::Png
             if d.len() < 24 || !d.starts_with(PNG) || d.get(12..16) != Some(b"IHDR") =>
         {
-            p.add("the PNG picture has no PNG signature and header".into());
+            p.add(|| "the PNG picture has no PNG signature and header".into());
         }
         PictureFormat::Png => {
             let side = |at: usize| u32::from_be_bytes(d[at..at + 4].try_into().unwrap());
@@ -196,13 +215,13 @@ fn picture(p: &mut Problems, pic: &Picture) {
                 || h > MAX_PICTURE_SIDE
                 || u64::from(w) * u64::from(h) > MAX_PICTURE_PIXELS
             {
-                p.add(format!(
+                p.add(|| format!(
                     "the PNG picture is {w} by {h} pixels, at most {MAX_PICTURE_SIDE} a side and 64 megapixels"
                 ));
             }
         }
         PictureFormat::Svg if std::str::from_utf8(d).is_err() => {
-            p.add("the SVG picture is not UTF-8".into());
+            p.add(|| "the SVG picture is not UTF-8".into());
         }
         PictureFormat::Svg => {}
     }
@@ -213,20 +232,29 @@ fn game(p: &mut Problems, g: &Game) {
     p.count("moves", &g.moves, MAX_MOVES);
     p.count("pieces", &g.pieces, MAX_PIECES);
     for piece in &g.pieces {
+        if p.full() {
+            return;
+        }
         if piece.is_empty() {
-            p.add("a piece without a name".into());
+            p.add(|| "a piece without a name".into());
         }
         p.len("a piece", piece, MAX_PIECE);
     }
     for f in &g.fields {
+        if p.full() {
+            return;
+        }
         p.len("a field name", &f.name, MAX_FIELD_NAME);
         p.len("a field value", &f.value, MAX_FIELD_VALUE);
     }
     for m in &g.moves {
+        if p.full() {
+            return;
+        }
         p.len("a move", m, MAX_MOVE);
     }
     if g.positions.len() != g.moves.len() + 1 {
-        p.add(format!(
+        p.add(|| format!(
             "{} positions for {} moves, not one more",
             g.positions.len(),
             g.moves.len()
@@ -234,16 +262,16 @@ fn game(p: &mut Problems, g: &Game) {
     }
     for (i, b) in g.positions.iter().enumerate() {
         if p.full() {
-            break;
+            return;
         }
         if !(1..=MAX_BOARD_SIDE).contains(&b.files) || !(1..=MAX_BOARD_SIDE).contains(&b.ranks) {
-            p.add(format!(
+            p.add(|| format!(
                 "position {i} is {} by {}, each side 1 to {MAX_BOARD_SIDE}",
                 b.files, b.ranks
             ));
         }
         if b.squares.len() != b.files as usize * b.ranks as usize {
-            p.add(format!(
+            p.add(|| format!(
                 "position {i} has {} squares for {} by {}",
                 b.squares.len(),
                 b.files,
@@ -251,7 +279,7 @@ fn game(p: &mut Problems, g: &Game) {
             ));
         }
         if let Some(s) = b.squares.iter().find(|&&s| usize::from(s) > g.pieces.len()) {
-            p.add(format!("position {i} names piece {s} of {}", g.pieces.len()));
+            p.add(|| format!("position {i} names piece {s} of {}", g.pieces.len()));
         }
     }
 }
@@ -483,6 +511,27 @@ mod tests {
         let e = many.check().unwrap_err();
         assert_eq!(e.len(), MAX_PROBLEMS);
         assert!(e[19].starts_with("row 19 "), "{e:?}");
+        // 100,000 broken rows: no message formatted past the cap.
+        let huge = preview(Content::Table(Table {
+            columns: vec!["c".into()],
+            rows: vec![vec![]; 100_000],
+            total: None,
+        }));
+        FORMATTED.with(|f| f.set(0));
+        assert_eq!(huge.check().unwrap_err().len(), MAX_PROBLEMS);
+        assert_eq!(FORMATTED.with(|f| f.get()), MAX_PROBLEMS);
+        // A node past the deepest, then another: named without an overflow.
+        let node = |depth| TreeNode {
+            depth,
+            label: String::new(),
+            detail: String::new(),
+        };
+        let e = preview(Content::Tree(vec![node(u32::MAX), node(0), node(u32::MAX)]))
+            .check()
+            .unwrap_err();
+        assert_eq!(e.len(), 2, "{e:?}");
+        assert!(e[0].starts_with("tree node 0 has depth 4294967295, at most 0"), "{e:?}");
+        assert!(e[1].starts_with("tree node 2 has depth 4294967295, at most 1"), "{e:?}");
     }
 
     #[test]
