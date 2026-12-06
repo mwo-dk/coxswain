@@ -5622,5 +5622,6 @@
  "plugins.stopped_tui": "Pluginak ezer eman aurretik gelditu da.",
  "plugins.ready_tui": "{name}(e)k {file} irakurri du: {view} gainean erakusten du.",
  "plugins.picture_too_large": "irudia handiegia da aurrebistarako ({size})",
- "plugins.more_columns": "beste {n} zutabe"
+ "plugins.more_columns": "beste {n} zutabe",
+ "disk.report.error.plugin": "plugin honek bost aldiz huts egin du: ez du fitxategi gehiagorik irakurriko hurrengo arakatzera arte"
 }

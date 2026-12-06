@@ -5622,5 +5622,6 @@
  "plugins.stopped_tui": "Pluginet stoppede, før det gav noget.",
  "plugins.ready_tui": "{name} har læst {file}: {view} på den viser den.",
  "plugins.picture_too_large": "billedet er for stort til forhåndsvisning ({size})",
- "plugins.more_columns": "{n} kolonner mere"
+ "plugins.more_columns": "{n} kolonner mere",
+ "disk.report.error.plugin": "dette plugin fejlede fem gange: det læser ikke flere filer før næste gennemgang"
 }

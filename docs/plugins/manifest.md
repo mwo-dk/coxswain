@@ -58,6 +58,7 @@ companions = ["*.fooidx"]
 | `systems` | no | The systems it runs on, as Rust spells them: `freebsd`, `dragonfly`, `openbsd`, `netbsd`, `illumos`, `solaris`, `linux`, `android`, `macos`, `windows`. Left out: every system | Empty, a name not in that list, a name twice |
 | `arch` | programs only | The architectures a program is built for: `x86_64`, `aarch64`, `x86`, `arm`, `riscv64`, `powerpc64`, `loongarch64`, `s390x` | Given for WebAssembly, missing or empty for a program, a name not in the list, a name twice |
 | `permissions` | no | `cache`: a private cache store, handed in as a handle (not built yet) | Anything else, a permission twice |
+| `content` | no | The version of the text it gives Find and Ask, 1 and up (1 when left out). Raise it when that text changes: every store then reads again the files the plugin read, and only those (a new `version` with the same `content` reads nothing again) | Not a whole number from 1 to 1000000 |
 
 A plugin that does not name this system (or, for a program, this architecture) is refused when
 it is installed or tested, saying what it is made for.

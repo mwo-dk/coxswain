@@ -5615,5 +5615,6 @@
  "plugins.stopped_tui": "დანამატი გაჩერდა, სანამ რამეს დააბრუნებდა.",
  "plugins.ready_tui": "{name}-მა წაიკითხა {file}: {view} მასზე აჩვენებს.",
  "plugins.picture_too_large": "სურათი ძალიან დიდია გადახედვისთვის ({size})",
- "plugins.more_columns": "კიდევ {n} სვეტი"
+ "plugins.more_columns": "კიდევ {n} სვეტი",
+ "disk.report.error.plugin": "ეს დანამატი ხუთჯერ ჩავარდა: შემდეგ სკანირებამდე მეტ ფაილს აღარ კითხულობს"
 }

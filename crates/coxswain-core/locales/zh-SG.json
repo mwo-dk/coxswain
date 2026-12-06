@@ -5535,5 +5535,6 @@
  "plugins.stopped_tui": "插件在返回任何内容前就停止了。",
  "plugins.ready_tui": "{name} 已读取 {file}：在其上按 {view} 即可显示。",
  "plugins.picture_too_large": "图片太大，无法预览（{size}）",
- "plugins.more_columns": "另有 {n} 列"
+ "plugins.more_columns": "另有 {n} 列",
+ "disk.report.error.plugin": "此插件已失败五次：在下次扫描前不再读取文件"
 }

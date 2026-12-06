@@ -5615,5 +5615,6 @@
  "plugins.stopped_tui": "افزونه پیش از دادن چیزی متوقف شد.",
  "plugins.ready_tui": "{name} فایل {file} را خواند: {view} روی آن نشانش می‌دهد.",
  "plugins.picture_too_large": "تصویر برای پیش‌نمایش بیش از حد بزرگ است ({size})",
- "plugins.more_columns": "{n} ستون دیگر"
+ "plugins.more_columns": "{n} ستون دیگر",
+ "disk.report.error.plugin": "این افزونه پنج بار شکست خورد: تا پویش بعدی فایل دیگری نمی‌خواند"
 }

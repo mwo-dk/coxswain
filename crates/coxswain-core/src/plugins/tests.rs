@@ -571,6 +571,54 @@ fn an_installed_plugin_shows_and_reads_a_file_it_claims() {
     registry::set(&cfg);
     assert!(registry::claim(&f).is_none());
     registry::set(&crate::config::PluginsConfig::default());
+
+    // #1288, Find and Ask: the store reads a file through the plugin only once it may take it,
+    // reads again only what it can take, gives the files back to Coxswain's reader when the
+    // plugin goes, and stops giving a plugin files after five failures in a scan.
+    use crate::store::{Store, scan};
+    use std::sync::atomic::AtomicBool;
+    let docs = dir.join("docs");
+    std::fs::create_dir_all(&docs).unwrap();
+    let launches = docs.join("launches.smp");
+    std::fs::write(&launches, "SAMPLE1 table\nmission\tcrew\nOrbit\t3\n").unwrap();
+    let words = docs.join("words.txt");
+    std::fs::write(&words, "harbour schedule\n").unwrap();
+    let store = Store::open(&dir.join("search.db")).unwrap();
+    let scfg = crate::config::SearchConfig { text_roots: vec![docs.clone()], ..Default::default() };
+    let go = AtomicBool::new(false);
+    let names = |q: &str| store.search(q, None, 10).hits.iter().map(|h| h.path.file_name().unwrap().to_string_lossy().into_owned()).collect::<Vec<_>>();
+    scan(&store, &scfg, &go).unwrap();
+    assert_eq!(names("mission"), ["launches.smp"], "Coxswain's own text first");
+    assert!(names("smp").is_empty());
+    // Not chosen: the plugin may take only files without text, so nothing with text is read again.
+    store.plugin_readers(&registry::readers()).unwrap();
+    assert_eq!((store.read_state(&launches), store.read_state(&words)), (Some(true), Some(true)), "a text file is not read again on install");
+    // Chosen for .smp: its text files are read through it.
+    let mut chosen = crate::config::PluginsConfig::default();
+    chosen.types.insert("smp".into(), "sample/smp".into());
+    registry::set(&chosen);
+    scan(&store, &scfg, &go).unwrap();
+    assert_eq!(names("smp"), ["launches.smp"], "the plugin's text");
+    assert!(names("mission").is_empty());
+    assert_eq!(names("harbour"), ["words.txt"], "the rest as it was");
+    // Compare and a mail's attachments never run a plugin.
+    assert!(crate::extract::text_of(&launches, 40, 1 << 20).is_some_and(|t| t.contains("mission")));
+    // Five fuel loops and a sixth: the sixth is left unread, the plugin named once.
+    for i in 0..6 {
+        std::fs::write(docs.join(format!("loop{i}.smp")), "SAMPLE1 loop\n").unwrap();
+    }
+    scan(&store, &scfg, &go).unwrap();
+    let unread = (0..6).filter(|i| store.read_state(&docs.join(format!("loop{i}.smp"))).is_none()).count();
+    assert_eq!(unread, 2, "the fifth failure and the sixth file wait for the next scan");
+    assert!(store.noted().iter().any(|(p, w)| p.as_deref() == Some("Sample reader") && w == crate::store::NOTED[3].0), "{:?}", store.noted());
+    for i in 0..6 {
+        std::fs::remove_file(docs.join(format!("loop{i}.smp"))).unwrap();
+    }
+    // The plugin removed: its files go back to Coxswain's reader.
     install::remove("sample").unwrap();
+    registry::set(&crate::config::PluginsConfig::default());
+    scan(&store, &scfg, &go).unwrap();
+    assert!(names("smp").is_empty(), "its text gone");
+    assert_eq!(names("mission"), ["launches.smp"], "Coxswain's text again");
     let _ = std::fs::remove_dir_all(&dir);
 }

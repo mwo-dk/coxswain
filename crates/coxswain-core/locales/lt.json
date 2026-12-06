@@ -5720,5 +5720,6 @@
  "plugins.stopped_tui": "Papildinys sustojo nieko negrąžinęs.",
  "plugins.ready_tui": "{name} perskaitė {file}: {view} ant jo jį parodo.",
  "plugins.picture_too_large": "paveikslas per didelis peržiūrai ({size})",
- "plugins.more_columns": "dar {n} stulpelių"
+ "plugins.more_columns": "dar {n} stulpelių",
+ "disk.report.error.plugin": "šis papildinys nepavyko penkis kartus: iki kito peržiūrėjimo jis daugiau failų neskaito"
 }

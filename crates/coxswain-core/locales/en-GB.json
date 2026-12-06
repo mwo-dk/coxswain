@@ -5633,5 +5633,6 @@
  "plugins.stopped_tui": "The plugin stopped before it gave anything.",
  "plugins.ready_tui": "{name} has read {file}: {view} on it shows it.",
  "plugins.picture_too_large": "the picture is too large to preview ({size})",
- "plugins.more_columns": "{n} more columns"
+ "plugins.more_columns": "{n} more columns",
+ "disk.report.error.plugin": "this plugin failed five times: it reads no more files until the next scan"
 }

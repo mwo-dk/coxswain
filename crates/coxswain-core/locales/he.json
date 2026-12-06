@@ -5720,5 +5720,6 @@
  "plugins.stopped_tui": "התוסף נעצר לפני שהחזיר משהו.",
  "plugins.ready_tui": "{name} קרא את {file}: {view} עליו מציג אותו.",
  "plugins.picture_too_large": "התמונה גדולה מדי לתצוגה מקדימה ({size})",
- "plugins.more_columns": "עוד {n} עמודות"
+ "plugins.more_columns": "עוד {n} עמודות",
+ "disk.report.error.plugin": "תוסף זה נכשל חמש פעמים: הוא לא יקרא קבצים נוספים עד הסריקה הבאה"
 }

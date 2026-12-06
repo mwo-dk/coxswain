@@ -81,6 +81,56 @@ pub(crate) fn installed() -> Installed {
     list
 }
 
+/// A plugin's part as a reader of the search store (#1288): its key in the store's `meta`, the
+/// manifest's `content` as its version, the ending of the files it may read (none: a part told
+/// by its first bytes), and whether it takes that ending's text files too (`all`) or only the
+/// files Coxswain finds no text in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reader {
+    pub key: String,
+    /// The part, `id/read`.
+    pub part: String,
+    pub content: u32,
+    pub end: Option<String>,
+    pub all: bool,
+}
+
+/// Every reader the installed plugins are now, as `claim` decides: per part that is on and
+/// extension it reads, unless Coxswain shows that extension with a viewer of its own or the
+/// user chose something else for it; `all` when the type is chosen for the part or the part is
+/// ticked for text. A part told by its first bytes alone is one reader of no ending, of files
+/// without text only (a ticked one included: what text files start with is not known before
+/// they are read).
+pub fn readers() -> Vec<Reader> {
+    readers_in(&installed(), &choices())
+}
+
+fn readers_in(installed: &[(Manifest, PathBuf)], cfg: &PluginsConfig) -> Vec<Reader> {
+    let mut out = vec![];
+    for (m, _, r) in parts_on(installed, cfg) {
+        let p = part(&m.id, &r.id);
+        let reader = |end: Option<&str>, all: bool| Reader {
+            key: format!("readers.plugin.{p}.{}.{}", end.unwrap_or("bytes"), if all { "all" } else { "bin" }),
+            part: p.clone(),
+            content: m.content,
+            end: end.map(String::from),
+            all,
+        };
+        if r.extensions.is_empty() {
+            out.push(reader(None, false));
+        }
+        for e in &r.extensions {
+            match chosen(installed, cfg, e) {
+                Some(c) if c == p => out.push(reader(Some(e), true)),
+                Some(_) => {}
+                None if crate::viewers::kind_of(&format!("x.{e}"), false) == "text" => out.push(reader(Some(e), cfg.text.contains(&p))),
+                None => {}
+            }
+        }
+    }
+    out
+}
+
 /// A part of a plugin by its name in `[plugins]`: `id/read`.
 pub fn part(id: &str, read: &str) -> String {
     format!("{id}/{read}")
@@ -506,6 +556,22 @@ mod tests {
         let types = file_types_in(&all, &cfg);
         let foo = types.iter().find(|t| t.key == "foo").unwrap();
         assert_eq!((foo.shown_by.as_str(), foo.conflict), ("b/foo", false));
+    }
+
+    #[test]
+    fn readers_follow_what_the_claim_gives_each_part() {
+        let all = [plugin("a", &format!("{FOO}{MAGIC}"))];
+        let keys = |cfg: &PluginsConfig| readers_in(&all, cfg).into_iter().map(|r| r.key).collect::<Vec<_>>();
+        let none = PluginsConfig::default();
+        // .pdf is Coxswain's; .foo's files without text only; the magic read's too.
+        assert_eq!(keys(&none), ["readers.plugin.a/foo.foo.bin", "readers.plugin.a/m.bytes.bin"]);
+        let mut cfg = PluginsConfig::default();
+        cfg.types.insert("pdf".into(), "a/foo".into());
+        cfg.text.push("a/foo".into());
+        assert_eq!(keys(&cfg), ["readers.plugin.a/foo.foo.all", "readers.plugin.a/foo.pdf.all", "readers.plugin.a/m.bytes.bin"]);
+        cfg.off.push("a/m".into());
+        cfg.types.insert("foo".into(), COXSWAIN.into());
+        assert_eq!(keys(&cfg), ["readers.plugin.a/foo.pdf.all"]);
     }
 
     #[test]

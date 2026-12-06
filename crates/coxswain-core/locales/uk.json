@@ -5818,5 +5818,6 @@
  "plugins.stopped_tui": "Плагін зупинився, нічого не повернувши.",
  "plugins.ready_tui": "{name} прочитав {file}: {view} на ньому показує його.",
  "plugins.picture_too_large": "зображення завелике для попереднього перегляду ({size})",
- "plugins.more_columns": "ще {n} стовпців"
+ "plugins.more_columns": "ще {n} стовпців",
+ "disk.report.error.plugin": "цей плагін зазнав невдачі п'ять разів: до наступного перегляду він більше не читає файлів"
 }

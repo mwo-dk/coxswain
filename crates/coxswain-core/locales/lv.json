@@ -5720,5 +5720,6 @@
  "plugins.stopped_tui": "Spraudnis apstājās, pirms kaut ko atdeva.",
  "plugins.ready_tui": "{name} nolasīja {file}: {view} uz tā to parāda.",
  "plugins.picture_too_large": "attēls ir par lielu priekšskatījumam ({size})",
- "plugins.more_columns": "vēl {n} kolonnas"
+ "plugins.more_columns": "vēl {n} kolonnas",
+ "disk.report.error.plugin": "šis spraudnis piecreiz cieta neveiksmi: līdz nākamajai pārlūkošanai tas vairs nelasa failus"
 }

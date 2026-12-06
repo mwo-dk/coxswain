@@ -5622,5 +5622,6 @@
  "plugins.stopped_tui": "De plug-in stopte voordat hij iets gaf.",
  "plugins.ready_tui": "{name} heeft {file} gelezen: {view} erop toont het.",
  "plugins.picture_too_large": "de afbeelding is te groot voor het voorbeeld ({size})",
- "plugins.more_columns": "nog {n} kolommen"
+ "plugins.more_columns": "nog {n} kolommen",
+ "disk.report.error.plugin": "deze plug-in faalde vijf keer: hij leest geen bestanden meer tot de volgende doorloop"
 }

@@ -5723,5 +5723,6 @@
  "plugins.stopped_tui": "Modul skončil dřív, než něco vrátil.",
  "plugins.ready_tui": "{name} přečetl {file}: {view} na něm ho ukáže.",
  "plugins.picture_too_large": "obrázek je na náhled příliš velký ({size})",
- "plugins.more_columns": "dalších sloupců: {n}"
+ "plugins.more_columns": "dalších sloupců: {n}",
+ "disk.report.error.plugin": "tento modul selhal pětkrát: do příštího procházení nečte další soubory"
 }

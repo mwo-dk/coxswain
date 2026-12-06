@@ -5622,5 +5622,6 @@
  "plugins.stopped_tui": "Das Plugin hielt an, bevor es etwas lieferte.",
  "plugins.ready_tui": "{name} hat {file} gelesen: {view} darauf zeigt sie.",
  "plugins.picture_too_large": "das Bild ist für die Vorschau zu groß ({size})",
- "plugins.more_columns": "{n} weitere Spalten"
+ "plugins.more_columns": "{n} weitere Spalten",
+ "disk.report.error.plugin": "dieses Plugin ist fünfmal gescheitert: es liest bis zum nächsten Durchgang keine Dateien mehr"
 }

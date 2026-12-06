@@ -5720,5 +5720,6 @@
  "plugins.stopped_tui": "Il plugin si è fermato prima di restituire qualcosa.",
  "plugins.ready_tui": "{name} ha letto {file}: {view} su di esso lo mostra.",
  "plugins.picture_too_large": "l'immagine è troppo grande per l'anteprima ({size})",
- "plugins.more_columns": "altre {n} colonne"
+ "plugins.more_columns": "altre {n} colonne",
+ "disk.report.error.plugin": "questo plugin ha fallito cinque volte: non legge altri file fino alla prossima scansione"
 }

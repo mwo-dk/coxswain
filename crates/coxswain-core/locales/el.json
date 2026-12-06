@@ -5622,5 +5622,6 @@
  "plugins.stopped_tui": "Το πρόσθετο σταμάτησε πριν δώσει οτιδήποτε.",
  "plugins.ready_tui": "Το {name} διάβασε το {file}: το {view} πάνω του το δείχνει.",
  "plugins.picture_too_large": "η εικόνα είναι πολύ μεγάλη για προεπισκόπηση ({size})",
- "plugins.more_columns": "{n} ακόμη στήλες"
+ "plugins.more_columns": "{n} ακόμη στήλες",
+ "disk.report.error.plugin": "αυτό το πρόσθετο απέτυχε πέντε φορές: δεν διαβάζει άλλα αρχεία μέχρι την επόμενη σάρωση"
 }

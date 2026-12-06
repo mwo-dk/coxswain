@@ -365,7 +365,8 @@ impl Store {
              CREATE TABLE IF NOT EXISTS transcripts(path TEXT PRIMARY KEY, size INTEGER NOT NULL, modified INTEGER NOT NULL, length INTEGER, done INTEGER NOT NULL DEFAULT 0, text TEXT NOT NULL DEFAULT '', finished INTEGER NOT NULL DEFAULT 0, asked INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS positions(hash INTEGER NOT NULL, file INTEGER NOT NULL, game INTEGER NOT NULL, PRIMARY KEY(hash, file, game)) WITHOUT ROWID;
              CREATE INDEX IF NOT EXISTS positions_file ON positions(file);
-             CREATE TABLE IF NOT EXISTS slow(path TEXT PRIMARY KEY, size INTEGER NOT NULL, modified INTEGER NOT NULL);",
+             CREATE TABLE IF NOT EXISTS slow(path TEXT PRIMARY KEY, size INTEGER NOT NULL, modified INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS plugin_files(file INTEGER PRIMARY KEY, part TEXT NOT NULL);",
         )?;
         // Search by meaning came later: a store from before gets the column, and keeps its text.
         // `embedded` is NULL until the file's passages have their vectors in `chunks`, 1 when
@@ -2116,6 +2117,93 @@ impl Store {
         Ok(())
     }
 
+    /// The plugins' readers as they are now (`registry::readers`), against those this store was
+    /// read with (`readers.plugin.*` in `meta`, the part that read each file in
+    /// `plugin_files`). What a user's machine redoes, and no more:
+    ///
+    /// - a reader new, or whose `content` went up: an ending taken whole (`all`, chosen for the
+    ///   part or ticked for text) has all its files read again and their vectors made again; else
+    ///   only its files without text (`has_text = 0`), the only ones the plugin can take, are
+    ///   read (a part told by its first bytes: every file without text);
+    /// - a reader no longer there (a choice changed, a tick, a part off, the plugin removed) or
+    ///   at another `content`: the files it read go back to Coxswain's own reader, their text and
+    ///   vectors dropped at once, read again.
+    ///
+    /// A reader at a higher `content` than the plugin now gives (a newer one read them) is left.
+    #[cfg(feature = "plugins")]
+    pub(crate) fn plugin_readers(&self, now: &[crate::plugins::registry::Reader]) -> rusqlite::Result<()> {
+        let mut db = self.db.lock().unwrap();
+        let had: Vec<(String, String)> = db
+            .prepare("SELECT key, value FROM meta WHERE key LIKE 'readers.plugin.%'")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let content = |key: &str| had.iter().find(|(k, _)| k == key).and_then(|(_, v)| v.parse::<u32>().ok());
+        let tx = db.transaction()?;
+        // Gone or changed: what they read goes back to Coxswain's readers, at once.
+        for (key, _) in &had {
+            let r = now.iter().find(|r| r.key == *key);
+            if r.is_some_and(|r| content(key).is_some_and(|c| c >= r.content)) {
+                continue;
+            }
+            // `readers.plugin.<part>.<ending or bytes>.<all|bin>`
+            let rest = &key["readers.plugin.".len()..];
+            let mut parts = rest.rsplitn(3, '.');
+            let (_, end, part) = (parts.next(), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+            let like = if end == "bytes" { "%".to_string() } else { format!("%.{end}") };
+            let mine = "SELECT p.file FROM plugin_files p JOIN files f ON f.id = p.file WHERE p.part = ?1 AND lower(f.path) LIKE ?2";
+            tx.execute(&format!("DELETE FROM text WHERE rowid IN ({mine})"), params![part, like])?;
+            tx.execute(&format!("DELETE FROM chunks WHERE file IN ({mine})"), params![part, like])?;
+            tx.execute(&format!("UPDATE files SET has_text = NULL, embedded = NULL WHERE id IN ({mine})"), params![part, like])?;
+            tx.execute(&format!("DELETE FROM plugin_files WHERE file IN ({mine})"), params![part, like])?;
+            if r.is_none() {
+                tx.execute("DELETE FROM meta WHERE key = ?1", [key])?;
+            }
+        }
+        // New or raised: what the plugin can take is read.
+        for r in now {
+            if content(&r.key).is_some_and(|c| c >= r.content) {
+                continue;
+            }
+            let like = r.end.as_ref().map_or_else(|| "%".to_string(), |e| format!("%.{e}"));
+            if r.all {
+                tx.execute("UPDATE files SET has_text = NULL, embedded = NULL WHERE lower(path) LIKE ?1", [&like])?;
+            } else {
+                tx.execute("UPDATE files SET has_text = NULL WHERE has_text = 0 AND lower(path) LIKE ?1", [&like])?;
+            }
+            tx.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)", params![r.key, r.content.to_string()])?;
+        }
+        tx.commit()
+    }
+
+    /// Which plugin part read each file just read, or none (Coxswain's own reader): kept, so the
+    /// files a removed or changed reader read can be found (`plugin_readers`).
+    #[cfg(feature = "plugins")]
+    fn plugin_read(&self, files: &[(i64, Option<String>)]) -> rusqlite::Result<()> {
+        let mut db = self.db.lock().unwrap();
+        let tx = db.transaction()?;
+        for (id, part) in files {
+            match part {
+                Some(p) => tx.prepare_cached("INSERT OR REPLACE INTO plugin_files(file, part) VALUES (?1, ?2)")?.execute(params![id, p])?,
+                None => tx.prepare_cached("DELETE FROM plugin_files WHERE file = ?1")?.execute([id])?,
+            };
+        }
+        tx.commit()
+    }
+
+    /// For a test: whether the file at `path` was read and found to have text (`None`: not read
+    /// yet), and the errors noted, newest first.
+    #[cfg(test)]
+    pub(crate) fn read_state(&self, path: &Path) -> Option<bool> {
+        self.db.lock().unwrap().query_row("SELECT has_text FROM files WHERE path = ?1", [path.to_string_lossy()], |r| r.get::<_, Option<bool>>(0)).ok().flatten()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn noted(&self) -> Vec<(Option<String>, String)> {
+        let db = self.db.lock().unwrap();
+        let mut q = db.prepare("SELECT path, what FROM errors ORDER BY rowid DESC").unwrap();
+        q.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect()
+    }
+
     /// Files read, in one transaction. `text` is `None` for a file without text.
     fn read(&self, files: &[(i64, Option<String>)]) -> rusqlite::Result<()> {
         let mut db = self.db.lock().unwrap();
@@ -3263,10 +3351,11 @@ const WITH_VECTORS: &str =
 
 /// The errors the store notes in words of its own, as they are kept (in English, so every
 /// version reads them alike), with the key of the words they are shown in (`disk`).
-pub(crate) const NOTED: [(&str, &str); 3] = [
+pub(crate) const NOTED: [(&str, &str); 4] = [
     ("took too long", "disk.report.error.too_long"),
     ("could not be read to its end", "disk.report.error.unread"),
     ("read only in part: its reader's time ran out", "disk.report.error.part"),
+    ("this plugin failed five times: it reads no more files until the next scan", "disk.report.error.plugin"),
 ];
 
 /// A noted error as it is shown: in the user's language when it is one of the store's own.
@@ -3751,6 +3840,9 @@ fn scan_for(
     slice: Option<Duration>,
 ) -> rusqlite::Result<bool> {
     let began = now();
+    // Every plugin gets files again in this scan, whatever failed in the last (#1288).
+    #[cfg(feature = "plugins")]
+    crate::plugins::run::scan_started();
     // Changes no longer kept go at once, before the walk.
     drop_changes(store, cfg)?;
     let (roots, offline) = place(store, cfg)?;
@@ -3842,6 +3934,10 @@ fn scan_for(
     store.reader_changed("readers.xlsb", "1", &[".xlsb"])?;
     // Outlook messages and dBase tables have readers of their own: read once again.
     store.reader_changed("readers.msg-dbf", "1", &[".msg", ".dbf"])?;
+    // Each plugin's part is a reader of its own per ending (#1288), tagged with its manifest's
+    // `content` (`plugin_readers`): only what it can claim is read again.
+    #[cfg(feature = "plugins")]
+    store.plugin_readers(&crate::plugins::registry::readers())?;
     // Apache Tika, once it is turned on and its image is there: its own version, so a change
     // to what it gets reads only its files again. Nothing while it is off.
     if !tika.is_empty() {
@@ -4781,6 +4877,8 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Resul
             .collect();
         let start = Instant::now();
         let (mut rows, mut held, mut whole) = (vec![], 0, vec![]);
+        #[cfg(feature = "plugins")]
+        let mut by_plugin: Vec<(i64, Option<String>)> = vec![];
         let halt = || stop.load(Ordering::Relaxed) || store.cleared.load(Ordering::Relaxed);
         let mut stopped = false;
         for (id, path, size) in &batch {
@@ -4804,6 +4902,19 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Resul
                 // waits long enough to need watching.
                 let games = *size > crate::extract::MAX_TEXT as u64 && crate::chess::format(Path::new(path)).is_some();
                 let text = if games { read_stoppably(&halt, read) } else { read() };
+                // A plugin that failed too often this scan: the file stays unread for a later
+                // one, and the store says so once, naming the plugin.
+                #[cfg(feature = "plugins")]
+                {
+                    let by = crate::extract::by_plugin();
+                    if let Some(name) = &by.first_left {
+                        store.note_error(Some(name), NOTED[3].0);
+                    }
+                    if by.left {
+                        continue;
+                    }
+                    by_plugin.push((*id, by.part));
+                }
                 // Stopped inside it (a game file read for its games table): not read, not
                 // marked as without text.
                 if halt() {
@@ -4826,6 +4937,8 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Resul
             }
         }
         store.read(&rows)?;
+        #[cfg(feature = "plugins")]
+        store.plugin_read(&by_plugin)?;
         store.mark_whole(&whole)?;
         if stopped {
             store.pending.fetch_sub(n, Ordering::Relaxed);

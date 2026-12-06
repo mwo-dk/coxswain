@@ -5720,5 +5720,6 @@
  "plugins.stopped_tui": "L'extension s'est arrêtée avant de rendre quoi que ce soit.",
  "plugins.ready_tui": "{name} a lu {file} : {view} dessus l'affiche.",
  "plugins.picture_too_large": "l'image est trop grande pour l'aperçu ({size})",
- "plugins.more_columns": "{n} colonnes de plus"
+ "plugins.more_columns": "{n} colonnes de plus",
+ "disk.report.error.plugin": "cette extension a échoué cinq fois : elle ne lit plus de fichiers jusqu'au prochain parcours"
 }

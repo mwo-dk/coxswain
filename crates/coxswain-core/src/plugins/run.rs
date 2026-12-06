@@ -55,3 +55,67 @@ pub fn text_copy(path: &Path, p: &Preview) -> std::io::Result<PathBuf> {
     let name = format!("{}.txt", path.file_name().unwrap_or_default().to_string_lossy());
     crate::archive::peek_write(path, &name, super::content::lines(p).as_bytes())
 }
+
+/// What a plugin may use for Find and Ask in the search helper: less than a preview, as it runs
+/// on file after file in the background.
+fn helper_limits() -> Limits {
+    Limits { memory: 64 * 1024 * 1024, fuel: 1_000_000_000, deadline: std::time::Duration::from_secs(2), ..Limits::default() }
+}
+
+/// Failures a plugin may have in one scan before it gets no more files in it.
+pub const FAILURES: u32 = 5;
+
+/// Per plugin id, its failures (out of time, fuel or memory, a trap) in this scan.
+static FAILED: Mutex<Vec<(String, u32)>> = Mutex::new(Vec::new());
+
+/// A scan begins: every plugin gets files again.
+pub fn scan_started() {
+    FAILED.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+/// A file's text through a plugin, for the search store.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Text {
+    /// Its text, or none (the plugin found none, said it cannot read it, broke the contract,
+    /// or the file is larger than `max`).
+    Read(Option<String>),
+    /// The plugin failed `FAILURES` times this scan: the file stays unread, for a later scan.
+    /// `first` the first file so left, when the store says why.
+    Left { first: bool },
+}
+
+/// The text of the file at `path`, `size` bytes, for Find and Ask through the plugin `c` claims
+/// it with, in the search helper's limits: none for a file over `max` (`text_max_size`).
+pub fn text(path: &Path, c: &Claim, size: u64, max: u64) -> Text {
+    let id = &c.manifest.id;
+    let failures = |f: &Vec<(String, u32)>| f.iter().find(|(i, _)| i == id).map_or(0, |(_, n)| *n);
+    if failures(&FAILED.lock().unwrap_or_else(|e| e.into_inner())) >= FAILURES {
+        return Text::Left { first: false };
+    }
+    if size > max {
+        return Text::Read(None);
+    }
+    let got = loaded(c).and_then(|plugin| {
+        let shown = install::open_shown(path).map_err(Error::Io)?;
+        let (more, _missing) = install::companions(path, c.read());
+        plugin.preview(&c.read, std::iter::once(shown).chain(more).collect(), &helper_limits())
+    });
+    match got {
+        Ok(p) => Text::Read(Some(p.text)),
+        Err(Error::TimedOut | Error::OutOfFuel | Error::OutOfMemory | Error::Trap(_)) => {
+            let mut f = FAILED.lock().unwrap_or_else(|e| e.into_inner());
+            let n = match f.iter_mut().find(|(i, _)| i == id) {
+                Some((_, n)) => {
+                    *n += 1;
+                    *n
+                }
+                None => {
+                    f.push((id.clone(), 1));
+                    1
+                }
+            };
+            if n >= FAILURES { Text::Left { first: n == FAILURES } } else { Text::Read(None) }
+        }
+        Err(_) => Text::Read(None),
+    }
+}

@@ -5622,5 +5622,6 @@
  "plugins.stopped_tui": "Insticksprogrammet stannade innan det gav något.",
  "plugins.ready_tui": "{name} har läst {file}: {view} på den visar den.",
  "plugins.picture_too_large": "bilden är för stor för förhandsvisning ({size})",
- "plugins.more_columns": "{n} kolumner till"
+ "plugins.more_columns": "{n} kolumner till",
+ "disk.report.error.plugin": "det här insticksprogrammet misslyckades fem gånger: det läser inga fler filer förrän nästa genomgång"
 }

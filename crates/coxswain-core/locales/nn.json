@@ -5622,5 +5622,6 @@
  "plugins.stopped_tui": "Tillegget stoppa før det gav noko.",
  "plugins.ready_tui": "{name} har lese {file}: {view} på ho viser ho.",
  "plugins.picture_too_large": "biletet er for stort til førehandsvising ({size})",
- "plugins.more_columns": "{n} kolonnar til"
+ "plugins.more_columns": "{n} kolonnar til",
+ "disk.report.error.plugin": "dette tillegget feila fem gonger: det les ikkje fleire filer før neste gjennomgang"
 }
