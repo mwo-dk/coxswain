@@ -16,6 +16,7 @@
  "attrs.nothing_marked": "Marca los archivos a cambiar o pon el cursor sobre uno.",
  "bin.busy": "Otro Coxswain está trabajando en la papelera. Prueba de nuevo cuando termine.",
  "bin.no_restore": "macOS no deja que las apps devuelvan archivos de la papelera: cópialos afuera o usa Devolver en el Finder",
+ "bin.open_way_acl": "Otros usuarios pueden cambiar {folder} del camino por su ACL, así que la papelera del disco no lo podría restaurar. Cambia su ACL (setfacl, o los permisos en un administrador de archivos) y vuelve a moverlo a la papelera",
  "bin.read_only": "En la papelera no se mueve, renombra ni crea nada: restáuralo o cópialo afuera",
  "blame.click_hint": "Haz clic en el commit de una línea para el historial de su función",
  "blame.edited": "Las líneas cambiaron: guarda y vuelve a preguntar quién las cambió",

@@ -1161,9 +1161,12 @@ pub(crate) fn put(tmp: &Path, to: &Path) -> io::Result<()> {
     #[cfg(unix)]
     if !fs::symlink_metadata(tmp)?.is_dir() {
         match fs::hard_link(tmp, to) {
+            // A passing name that cannot go would stay as a second name: `to` is taken back and
+            // the rename below makes the one name (#1264). When `to` cannot go either, both stay.
             Ok(()) => {
-                let _ = fs::remove_file(tmp);
-                return Ok(());
+                if fs::remove_file(tmp).is_ok() || fs::remove_file(to).is_err() {
+                    return Ok(());
+                }
             }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Err(exists(to)),
             Err(_) => {}
@@ -1231,6 +1234,28 @@ pub(crate) struct Moved {
     /// their files would run out of open files (#1265).
     #[cfg(unix)]
     linked: std::collections::HashMap<(u64, u64), Linked>,
+    /// What the disks refused once, not asked again for every file (`keep`, #1264).
+    #[cfg(unix)]
+    refused: Refused,
+}
+
+/// What `keep` was refused by the disks of one move: so a share with thousands of small files
+/// is not asked, file by file, for what it cannot keep.
+#[cfg(unix)]
+#[derive(Debug, Default)]
+struct Refused {
+    /// The original's disk has no extended attributes (`listxattr` not supported).
+    list: bool,
+    /// The copy's disk keeps none.
+    set: bool,
+    /// Owner and group pairs this user may not give a copy, nor that group alone.
+    owners: std::collections::HashSet<(u32, u32)>,
+}
+
+/// An error that says the disk does not do it at all: not supported, or no such call.
+#[cfg(unix)]
+fn unsupported(e: &io::Error) -> bool {
+    e.kind() == io::ErrorKind::Unsupported || e.raw_os_error().is_some_and(|c| c == libc::ENOTSUP || c == libc::EOPNOTSUPP || c == libc::ENOSYS)
 }
 
 #[cfg(unix)]
@@ -1263,7 +1288,7 @@ fn move_across(src: &Path, to: &Path, log: &mut Moved) -> io::Result<()> {
             log.done.push((src.to_path_buf(), to.to_path_buf()));
             return Ok(());
         }
-        move_file(src, to, &meta)?;
+        move_file(src, to, &meta, log)?;
         // Its other names to come are linked to this copy.
         #[cfg(unix)]
         {
@@ -1294,7 +1319,7 @@ fn move_across(src: &Path, to: &Path, log: &mut Moved) -> io::Result<()> {
     for de in inside {
         move_across(&de.path(), &to.join(de.file_name()), log)?;
     }
-    keep(&meta, src, to);
+    keep(&meta, src, to, log);
     // Its own permissions and date once the files are in: a read-only folder would have kept
     // them out, and each file made in it changed its date.
     #[cfg(unix)]
@@ -1359,33 +1384,55 @@ fn birth(meta: &fs::Metadata) -> Option<std::time::SystemTime> {
 /// What a rename would have kept of `src` (`meta`, read before it moved), given to its copy
 /// `to`: its extended attributes, then its owner and group (only root may give a file away;
 /// a user keeps a group they are in), each where the disk and the user's rights allow.
-fn keep(meta: &fs::Metadata, src: &Path, to: &Path) {
+/// What the disks refuse once is not asked again in that move (`Moved::refused`).
+fn keep(meta: &fs::Metadata, src: &Path, to: &Path, log: &mut Moved) {
     #[cfg(unix)]
     {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let refused = &mut log.refused;
         // The owner first, and only when it differs: a change of owner takes the copy's
         // set-user and set-group bits (and a file's capabilities) away, given back below.
         let Ok(copy) = fs::symlink_metadata(to) else { return };
         let bits = copy.permissions().mode() & 0o7777;
-        let chowned = (copy.uid() != meta.uid() || copy.gid() != meta.gid())
-            && (std::os::unix::fs::lchown(to, Some(meta.uid()), Some(meta.gid())).is_ok()
-                || std::os::unix::fs::lchown(to, None, Some(meta.gid())).is_ok());
-        // A read-only file takes no `user.*` attribute (Linux): writable while they are set.
-        let opened = copy.is_file() && bits & 0o200 == 0 && fs::set_permissions(to, fs::Permissions::from_mode(bits | 0o200)).is_ok();
-        if let Ok(names) = xattr::list(src) {
-            for n in names {
-                if let Ok(Some(v)) = xattr::get(src, &n) {
-                    let _ = xattr::set(to, &n, &v);
+        let pair = (meta.uid(), meta.gid());
+        let chowned = (copy.uid() != meta.uid() || copy.gid() != meta.gid()) && !refused.owners.contains(&pair) && {
+            let ok = std::os::unix::fs::lchown(to, Some(meta.uid()), Some(meta.gid())).is_ok()
+                || std::os::unix::fs::lchown(to, None, Some(meta.gid())).is_ok();
+            if !ok {
+                refused.owners.insert(pair);
+            }
+            ok
+        };
+        if !refused.list && !refused.set {
+            match xattr::list(src) {
+                Err(e) if unsupported(&e) => refused.list = true,
+                Err(_) => {}
+                Ok(names) => {
+                    let mut names = names.peekable();
+                    // A read-only file takes no `user.*` attribute (Linux): writable while they
+                    // are set, and only when it has any.
+                    let opened = names.peek().is_some() && copy.is_file() && bits & 0o200 == 0 && fs::set_permissions(to, fs::Permissions::from_mode(bits | 0o200)).is_ok();
+                    for n in names {
+                        if let Ok(Some(v)) = xattr::get(src, &n)
+                            && xattr::set(to, &n, &v).is_err_and(|e| unsupported(&e))
+                        {
+                            refused.set = true;
+                            break;
+                        }
+                    }
+                    if opened && !chowned {
+                        let _ = fs::set_permissions(to, fs::Permissions::from_mode(bits));
+                    }
                 }
             }
         }
         // The copy's own bits again (a folder gets its own after its files are in).
-        if (opened || chowned) && copy.is_file() {
+        if chowned && copy.is_file() {
             let _ = fs::set_permissions(to, fs::Permissions::from_mode(bits));
         }
     }
     #[cfg(not(unix))]
-    let _ = (meta, src, to);
+    let _ = (meta, src, to, log);
 }
 
 /// A move that ends by a panic still gives the folders it opened their own mode.
@@ -1440,13 +1487,13 @@ fn put_back(log: &mut Moved) -> bool {
 
 /// One file (or link) of `move_across`. When anything fails, the original stays and the copy
 /// goes.
-fn move_file(src: &Path, to: &Path, before: &fs::Metadata) -> io::Result<()> {
+fn move_file(src: &Path, to: &Path, before: &fs::Metadata, log: &mut Moved) -> io::Result<()> {
     if before.is_file() {
         copy_file(src, to, true)?;
     } else {
         copy_entry(src, to)?;
     }
-    keep(before, src, to);
+    keep(before, src, to, log);
     let checked = (|| {
         let (now, copy) = (fs::symlink_metadata(src)?, fs::symlink_metadata(to)?);
         // Changed while it was copied, or the copy is short: the original stays.
@@ -1855,6 +1902,125 @@ fn put_bin(path: &Path) -> Option<PathBuf> {
     let top = disk_top(&path, dev, &crate::machine::mount_points(), |p| fs::metadata(p).ok().map(|m| m.dev()))?;
     // SAFETY: getuid cannot fail.
     disk_bin(&top, unsafe { libc::getuid() }, dev)
+}
+
+/// A folder on the way from a disk's top to an item that its disk's bin refuses as open to
+/// other users (`fd::way_back`): who owns it, and whether this user can close it (their own,
+/// passing once other users' and the group's write is taken away).
+#[derive(Clone, Debug, PartialEq)]
+pub struct OpenFolder {
+    pub folder: PathBuf,
+    pub owner: u32,
+    pub gid: u32,
+    pub closable: bool,
+}
+
+/// The folders on the way to each of `paths` (those still there) that keep it out of its disk's
+/// bin as open to other users (777, or writable by a group shared with others, or an ACL that
+/// lets others write), each once, by the rule of the put's own walk (`fs::passable`). Empty
+/// where the put goes to the home bin, and off the BSDs and Linux.
+pub fn open_on_way(paths: &[PathBuf]) -> Vec<OpenFolder> {
+    let mut out: Vec<OpenFolder> = vec![];
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    for p in paths {
+        use std::os::unix::fs::MetadataExt;
+        let Some(path) = real_place(p).filter(|p| fs::symlink_metadata(p).is_ok()) else { continue };
+        let (Some(bin), Some(home)) = (put_bin(&path), crate::xdg_trash::dir()) else { continue };
+        let Some(top) = crate::bin::fd::Bin::at(bin.clone()).top.filter(|_| bin != home) else { continue };
+        let Some(rest) = path.parent().and_then(|d| d.strip_prefix(&top).ok()) else { continue };
+        // SAFETY: getuid cannot fail.
+        let uid = unsafe { libc::getuid() };
+        let (mut parent, mut entered, mut folder) = (None, None, top.clone());
+        for part in std::iter::once(None).chain(rest.components().map(Some)) {
+            if let Some(part) = part {
+                folder.push(part);
+            }
+            let Ok(m) = fs::symlink_metadata(&folder) else { break };
+            if !m.is_dir() {
+                break;
+            }
+            let mut mode = m.mode();
+            if let Some(closable) = closable(m.uid(), m.gid(), mode, uid, parent, entered, || acl(&folder)) {
+                if closable {
+                    mode &= !0o022;
+                }
+                if !out.iter().any(|o| o.folder == folder) {
+                    out.push(OpenFolder { folder: folder.clone(), owner: m.uid(), gid: m.gid(), closable });
+                }
+            }
+            if m.uid() != 0 && m.uid() != uid {
+                entered = Some(m.uid());
+            }
+            parent = Some(mode);
+        }
+    }
+    #[cfg(not(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris")))))]
+    let _ = paths;
+    out
+}
+
+/// A folder on the way (owner, group, mode, as `passable` takes them) that refuses the put:
+/// whether this user can close it, `None` when it passes. Closed means without other users' and
+/// the group's write: only a folder of the user's own, that then passes (on the BSDs an ACL
+/// still counts, and is not closed so).
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+fn closable(owner: u32, gid: u32, mode: u32, uid: u32, parent: Option<u32>, entered: Option<u32>, acl: impl Fn() -> bool) -> Option<bool> {
+    (!passable(owner, gid, mode, uid, parent, entered, &acl)).then(|| owner == uid && passable(owner, gid, mode & !0o022, uid, parent, entered, &acl))
+}
+
+/// What F8 says when folders on the way keep `paths` out of their disk's bin (`open_on_way`):
+/// why, the label of the fix when every one of them is the user's to close, and the paths they
+/// keep out (for the fix to move). `None` when no folder on the way is open. Never the home
+/// bin instead: the owner's choice (#1264).
+pub fn open_way(paths: &[PathBuf]) -> Option<(String, Option<String>, Vec<PathBuf>)> {
+    let (why, fix) = open_way_said(&open_on_way(paths))?;
+    let kept = paths.iter().filter(|p| !open_on_way(std::slice::from_ref(p)).is_empty()).cloned().collect();
+    Some((why, fix, kept))
+}
+
+/// `open_way` of the folders found.
+fn open_way_said(open: &[OpenFolder]) -> Option<(String, Option<String>)> {
+    let names = |o: &[OpenFolder]| o.iter().map(|o| o.folder.display().to_string()).collect::<Vec<_>>().join(", ");
+    Some(match open.iter().find(|o| !o.closable) {
+        None if open.is_empty() => return None,
+        None => (crate::t!("bin.open_way_close", "folders" => names(open)), Some(crate::t!("bin.close_and_trash"))),
+        #[cfg(unix)]
+        Some(o) if o.owner != unsafe { libc::getuid() } => {
+            let owner = owner_names(o.owner, o.gid);
+            let owner = owner.split(':').next().unwrap_or_default();
+            (crate::t!("bin.open_way_owner", "folder" => o.folder.display(), "owner" => owner), None)
+        }
+        Some(o) => (crate::t!("bin.open_way_acl", "folder" => o.folder.display()), None),
+    })
+}
+
+/// The fix `open_way` offers: each folder on the way open to other users is closed to them
+/// (`chmod go-w`, on the folder held open, still this user's and still a folder), when every
+/// one is this user's to close; else nothing is changed. The put that follows checks the way
+/// again, by the same rule.
+pub fn close_on_way(paths: &[PathBuf]) -> io::Result<()> {
+    let open = open_on_way(paths);
+    if let Some((why, None, _)) = open_way(paths) {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, why));
+    }
+    #[cfg(unix)]
+    for o in open {
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+        let f = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+            .open(&o.folder)
+            .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", o.folder.display())))?;
+        let m = f.metadata()?;
+        // SAFETY: getuid cannot fail.
+        if !m.is_dir() || m.uid() != unsafe { libc::getuid() } {
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, crate::t!("bin.put_open_folder", "folder" => o.folder.display())));
+        }
+        f.set_permissions(fs::Permissions::from_mode(m.mode() & 0o7777 & !0o022))?;
+    }
+    #[cfg(not(unix))]
+    let _ = open;
+    Ok(())
 }
 
 /// Where `path` really is: its folder with every link in it resolved, so a pane's folder that
@@ -3548,6 +3714,72 @@ mod tests {
             eprintln!("no ACLs here (setfacl or the disk): only the plain folder was checked");
         }
         super::PERSONAL_GID.set(None);
+    }
+
+    /// A move across disks asks once for what the disks refuse, not for every file (#1264): an
+    /// owner this user may not give a copy is not tried again.
+    #[cfg(unix)]
+    #[test]
+    fn a_move_across_asks_once_what_is_refused() {
+        use std::os::unix::fs::MetadataExt;
+        // SAFETY: getuid cannot fail.
+        let root = std::fs::symlink_metadata("/").unwrap();
+        if unsafe { libc::getuid() } == 0 || root.uid() != 0 {
+            return;
+        }
+        let d = super::Scratch::named("keep-refused");
+        let to = d.join("copy");
+        std::fs::write(&to, "x").unwrap();
+        let mut log = super::Moved::default();
+        super::keep(&root, Path::new("/"), &to, &mut log);
+        // Refused, unless the user is in root's group, which a user may give.
+        let copy = std::fs::symlink_metadata(&to).unwrap();
+        assert!(copy.gid() == root.gid() || log.refused.owners.contains(&(root.uid(), root.gid())), "{:?}", log.refused);
+    }
+
+    /// F8 refused for a folder on the way that others may write (#1264): a folder of the user's
+    /// own is offered the fix, which closes it (`go-w`) and lets the put through to the disk's
+    /// bin; another owner's, or one an ACL still opens, is not, and says why. Never the home bin.
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    #[test]
+    fn an_open_folder_of_the_users_own_is_closed_and_the_put_goes_through() {
+        use crate::machine::TABLE;
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let d = super::Scratch::named("put-open-way");
+        let top = std::fs::canonicalize(&*d).unwrap();
+        std::fs::set_permissions(&top, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // SAFETY: getuid cannot fail.
+        let uid = unsafe { libc::getuid() };
+        let open = top.join("shared");
+        std::fs::create_dir(&open).unwrap();
+        std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).unwrap();
+        let item = open.join("a.txt");
+        std::fs::write(&item, "a").unwrap();
+        TABLE.set(Some(vec![top.clone()]));
+        super::OFF_HOME.set(true);
+        let items = vec![item.clone()];
+        let ran = crate::undo::run(crate::undo::Op::Trash, &items, Path::new(""), None, &Default::default(), |_| {});
+        assert_eq!(ran.failed.len(), 1, "refused, not put in the home bin");
+        assert!(item.exists());
+        let (why, fix, kept) = super::open_way(&items).unwrap();
+        assert_eq!((why, fix, kept), (crate::t!("bin.open_way_close", "folders" => open.display()), Some(crate::t!("bin.close_and_trash")), items.clone()));
+        super::close_on_way(&items).unwrap();
+        assert_eq!(std::fs::metadata(&open).unwrap().mode() & 0o777, 0o755);
+        assert_eq!(super::open_way(&items), None);
+        let ran = crate::undo::run(crate::undo::Op::Trash, &items, Path::new(""), None, &Default::default(), |_| {});
+        TABLE.set(None);
+        super::OFF_HOME.set(false);
+        assert!(ran.failed.is_empty(), "{:?}", ran.failed);
+        assert!(top.join(format!(".Trash-{uid}/files/a.txt")).exists(), "into the disk's own bin");
+        // Another owner's folder open to all, or one an ACL keeps open: no fix, and why.
+        assert_eq!(super::closable(uid + 1, 0, 0o40777, uid, None, None, || false), Some(false));
+        assert_eq!(super::closable(uid, 0, 0o40777, uid, None, None, || false), Some(true));
+        assert_eq!(super::closable(uid, 0, 0o40755, uid, None, None, || false), None);
+        let theirs = super::OpenFolder { folder: open.clone(), owner: uid + 1, gid: 0, closable: false };
+        let (why, fix) = super::open_way_said(&[theirs]).unwrap();
+        let owner = super::owner_names(uid + 1, 0);
+        let owner = owner.split(':').next().unwrap();
+        assert_eq!((why, fix), (crate::t!("bin.open_way_owner", "folder" => open.display(), "owner" => owner), None));
     }
 
     /// A put of many items off the home bin's disk reads the mount table once for the whole

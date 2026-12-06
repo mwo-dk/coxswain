@@ -73,8 +73,9 @@ still packed by its ending.
    folder.
 3. Press **Enter** (or click *Extract*). Coxswain makes a folder named after the archive there (`photos` for
    `photos.zip`, `backup` for `backup.tar.gz`, `site` for `site.7z`, `games` for `games.7z.001` and the parts after it; for an OCI layout's
-   `index.json`, the layout folder's name) and unpacks into it. Several
-   archives each get their own folder.
+   `index.json`, the layout folder's name) and unpacks into it. When that name is taken (a
+   `photos` folder from `photos.tar` extracted before), it takes the first free one, `photos (2)`.
+   Several archives each get their own folder.
 
 | Key | Desktop app | Terminal app |
 |---|---|---|
@@ -130,7 +131,7 @@ with no archive ending gets one added (`my.notes` becomes `my.notes.zip`).
 - Errors open a dialog titled *Could not pack "photos"* or *Could not extract "photos.zip"*;
   for several archives extracted it counts them, *1 of 2 extracted; 1 could not be extracted*,
   and for several items packed *0 of 3 packed; 3 could not be packed* (an archive is made whole
-  or not at all). It comes with the cause in one line and the full text under *Details*: an archive or folder that
+  or not at all). It comes with the cause in one line and the full text under *Details*: an archive that
   already exists (`… exists`), an ending Coxswain cannot write
   ([When something goes wrong](copy.md#when-something-goes-wrong)).
 - A locked zip or 7z asks for its password before extracting
@@ -145,7 +146,7 @@ when it is complete, so a failure leaves no half archive. With a password, a zip
 locked with AES-256, and a 7z's contents too (and its names, with *Hide the file names too*).
 
 **Extracting** keeps each file's modification date as the archive has it (a zip's to two seconds), in both apps; folders get the time they are made. It never writes over anything: if the folder named after the archive is already
-there, it stops with `… exists`. Entries that would land outside the new folder (`../`, absolute
+there, it extracts into `photos (2)`, the first free name. Entries that would land outside the new folder (`../`, absolute
 paths) are not written, nor are a tar's symbolic links and devices (a link could point
 anywhere; its files, hard links and folders come out), nor on Windows names that are devices
 there (`NUL`, `CON`, `COM1` …), and a tar whose name records are made to fill the memory is refused
@@ -218,10 +219,11 @@ folder it points at, or use `tar -cf` on the command line if you need the link i
 Not directly: packing takes files on disk. Copy them out first with **F5**, then pack them. To
 add them to an archive that already exists, open both archives and copy across with **F5**.
 
-#### Extract says "exists". What now?
+#### Extract made "photos (2)". Why?
 
-A folder of the archive's name is already in the target. Rename or remove it, or extract into
-another folder.
+A folder of the archive's name was already in the target (from an earlier extract, or another
+archive of the same name, `photos.tar` beside `photos.zip`). Nothing is written over: the new
+folder takes the first free name.
 
 #### What happens when an archive holds the same name twice?
 
@@ -229,7 +231,8 @@ The later entry is the one you get, as tar and other programs give it, with **Ct
 **F5** on a folder of the archive, and also with **F5** on the file itself or on marked files,
 and when it is opened (**F3**, the preview), out of a tar, a zip or a 7z alike. A move out (**F6**) of such a name, the file or a folder holding
 it, is refused before anything is written, as taking it out of the archive would take both
-entries; the archive keeps both. A zip that holds a name twice is read with that name once, so
+entries: *The archive gives a.txt twice: moving it out would take both entries out of it and
+keep one, so nothing was moved*. The archive keeps both. A zip that holds a name twice is read with that name once, so
 it is left as it is: a move out of it and anything that writes it anew (adding, renaming, a new
 folder) is refused with *This zip gives a name twice*; a folder given twice (as in some `.jar`
 files) loses nothing, so such a zip is changed as any other. Names that differ only in case (`xt_CONNMARK.h` and

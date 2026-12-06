@@ -526,6 +526,9 @@ pub enum Dialog {
     Input { title: String, label: String, value: String, prompt: Prompt },
     /// Delete `paths`; `forever` skips the trash.
     Confirm { title: String, text: String, paths: Vec<PathBuf>, forever: bool },
+    /// F8 refused by folders on the way open to other users, all the user's own: close them
+    /// (`fs::close_on_way`) and move `paths` to the bin (#1264).
+    CloseOpen { title: String, text: String, paths: Vec<PathBuf> },
     /// Pick mode with `--save`: `path` is there; may the program that asked replace it?
     Overwrite { title: String, text: String, path: PathBuf },
     /// A game database too large to open inside its archive: unpack it beside the archive, and
@@ -626,7 +629,7 @@ fn feature_of(d: &Dialog) -> Option<&'static str> {
             Prompt::SplitSize(_) => "split_and_join",
             Prompt::SaveAs => "pick",
         },
-        Dialog::Confirm { .. } => "delete",
+        Dialog::Confirm { .. } | Dialog::CloseOpen { .. } => "delete",
         Dialog::Overwrite { .. } => "pick",
         Dialog::Beside { .. } => "chess",
         Dialog::Bin { .. } => "bin",
@@ -4082,7 +4085,20 @@ impl App {
             _ => coxswain_core::undo::failure_title(job_op(Some(op)), &what, src.len(), failed.len()),
         };
         let whole = failed.is_empty() && !was_stopped;
+        // Kept out of their disk's bin by folders open to other users: why, and the fix when the
+        // folders are the user's own (#1264).
+        let way = (op == Transfer::Delete(false) && !failed.is_empty()).then(|| failed.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>());
         self.after_op(ok + &hint, fail, errors);
+        if let Some(paths) = way
+            && let Some((why, fix, paths)) = coxswain_core::fs::open_way(&paths)
+            && let Some(Dialog::Message { title, text }) = self.dialog.take()
+        {
+            let text = format!("{why}\n\n{text}");
+            self.dialog = Some(match fix {
+                Some(_) => Dialog::CloseOpen { title, text, paths },
+                None => Dialog::Message { title, text },
+            });
+        }
         if let Some((side, n)) = select {
             self.panels[side].select_name(&n);
         }
@@ -4456,6 +4472,14 @@ impl App {
                 (KeyCode::Enter, _) | (_, Some('y' | 'Y')) => self.delete(paths, forever),
                 _ if esc || matches!(ch, Some('n' | 'N')) => {}
                 _ => self.dialog = Some(Dialog::Confirm { title, text, paths, forever }),
+            },
+            Dialog::CloseOpen { title, text, paths } => match (key.code, ch) {
+                (KeyCode::Enter, _) | (_, Some('y' | 'Y')) => match coxswain_core::fs::close_on_way(&paths) {
+                    Ok(()) => self.transfer(Transfer::Delete(false), paths, PathBuf::new(), None, None),
+                    Err(e) => self.dialog = Some(failure(t!("bin.failed"), &e.to_string())),
+                },
+                _ if esc || matches!(ch, Some('n' | 'N')) => {}
+                _ => self.dialog = Some(Dialog::CloseOpen { title, text, paths }),
             },
             Dialog::Media { title, text, op, files } => match (key.code, ch) {
                 (KeyCode::Enter, _) | (_, Some('y' | 'Y')) => self.media_start(op, files),
