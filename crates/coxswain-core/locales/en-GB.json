@@ -5032,5 +5032,21 @@
  "feature.settings_window.try2": "Type a word such as theme into Find a setting… (terminal app: press / first): the matching settings are listed.",
  "feature.settings_window.try3": "Pick one and change it: it is saved to config.toml at once, with your comments kept.",
  "feature.settings_window.try4": "Esc (twice after a search) closes Settings; the change is already in effect.",
- "features.tour_end_tui": "Enter: its page in the full guide (English)"
+ "features.tour_end_tui": "Enter: its page in the full guide (English)",
+ "manual.translate": "Translate into {language}",
+ "manual.translate_tip": "Translates this page with {model} on this machine; nothing leaves it",
+ "manual.translate_away_tip": "Sends this page to {host} to be translated; asks first",
+ "manual.translate_away": "This page goes to {host} to be translated, the only thing that leaves this machine. Send it?",
+ "manual.translate_away_tui": "This page goes to {host} to be translated, the only thing that leaves this machine. Press t again to send it.",
+ "manual.send": "Send",
+ "manual.translating": "Translating with {model}… Esc stops",
+ "manual.machine": "Machine translation by {model}: it may be wrong. The English page is the guide.",
+ "manual.show_english": "Show the English page",
+ "manual.machine_title": "{title} — machine translation by {model}",
+ "manual.machine_done": "Machine translation: it may be wrong. t shows the English page.",
+ "manual.translate_failed": "The translation failed: {error}",
+ "manual.key_translate": "t translate into {language}",
+ "manual.key_english": "t English page",
+ "manual.translate_off": "Translate this page needs Ask with a model: the built-in chat model, or a server, in Settings → Ask.",
+ "manual.translate_cut": "The translation came back cut short or empty, so it was not kept."
 }

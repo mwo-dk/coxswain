@@ -5119,5 +5119,21 @@
  "feature.settings_window.try2": "הקלידו מילה כמו ערכת נושא בתוך חיפוש הגדרה… (יישום הטרמינל: הקישו קודם /): ההגדרות המתאימות מוצגות.",
  "feature.settings_window.try3": "בחרו אחת ושנו אותה: היא נשמרת מיד ב־config.toml, וההערות שלכם נשמרות.",
  "feature.settings_window.try4": "Esc (פעמיים אחרי חיפוש) סוגר את הגדרות; השינוי כבר בתוקף.",
- "features.tour_end_tui": "Enter: הדף שלו במדריך המלא (באנגלית)"
+ "features.tour_end_tui": "Enter: הדף שלו במדריך המלא (באנגלית)",
+ "manual.translate": "תרגום ל{language}",
+ "manual.translate_tip": "מתרגם את הדף הזה עם {model} במחשב הזה; שום דבר לא יוצא ממנו",
+ "manual.translate_away_tip": "שולח את הדף הזה ל־{host} לתרגום; שואל קודם",
+ "manual.translate_away": "הדף הזה יישלח ל־{host} לתרגום, הדבר היחיד שיוצא מהמחשב הזה. לשלוח?",
+ "manual.translate_away_tui": "הדף הזה יישלח ל־{host} לתרגום, הדבר היחיד שיוצא מהמחשב הזה. לחיצה נוספת על t שולחת אותו.",
+ "manual.send": "שליחה",
+ "manual.translating": "מתרגם עם {model}… Esc עוצר",
+ "manual.machine": "תרגום מכונה של {model}: ייתכנו בו שגיאות. הדף באנגלית הוא המדריך.",
+ "manual.show_english": "הצגת הדף באנגלית",
+ "manual.machine_title": "{title} — תרגום מכונה של {model}",
+ "manual.machine_done": "תרגום מכונה: ייתכנו בו שגיאות. t מציג את הדף באנגלית.",
+ "manual.translate_failed": "התרגום נכשל: {error}",
+ "manual.key_translate": "t תרגום ל{language}",
+ "manual.key_english": "t הדף באנגלית",
+ "manual.translate_off": "תרגום הדף הזה דורש שאלה עם מודל: מודל הצ'אט המובנה, או שרת, בהגדרות ← שאלה.",
+ "manual.translate_cut": "התרגום חזר קטוע או ריק, ולכן לא נשמר."
 }

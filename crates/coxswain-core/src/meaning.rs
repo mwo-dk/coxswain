@@ -1196,6 +1196,43 @@ pub fn ask(
     // `/no_think` at the end of the question.
     let quiet = !cfg.ask_think && s.openai && no_think_by_word(&cfg.ask_model);
     messages.push(serde_json::json!({ "role": "user", "content": if quiet { format!("{question} /no_think") } else { question.to_string() } }));
+    stream(cfg, &s, messages, piece)
+}
+
+/// `system`'s task done on `user`'s text by Ask's chat model (the built-in one or the
+/// server's), without thinking, each piece of the result to `piece` as it comes (empty ones
+/// between); `piece` returns false to stop. For work that is no question about the user's
+/// files: the guide translated (`manual`). The caller asks the user first when the server is
+/// not this machine (`manual::translator`).
+pub fn instruct(
+    cfg: &crate::config::SearchConfig,
+    system: &str,
+    user: &str,
+    piece: impl FnMut(&str) -> bool,
+) -> Result<(), String> {
+    if let Some(m) = crate::chat::of(&cfg.ask_model) {
+        return crate::chat::instruct(m, cfg.meaning_device == "cpu", system, user, piece);
+    }
+    if cfg.ask_model.is_empty() {
+        return Err("no chat model is set for Ask".into());
+    }
+    let cfg = &crate::config::SearchConfig { ask_think: false, ..cfg.clone() };
+    let s = Server::new(cfg);
+    let quiet = s.openai && no_think_by_word(&cfg.ask_model);
+    let messages = vec![
+        serde_json::json!({ "role": "system", "content": system }),
+        serde_json::json!({ "role": "user", "content": if quiet { format!("{user} /no_think") } else { user.to_string() } }),
+    ];
+    stream(cfg, &s, messages, piece)
+}
+
+/// `messages` to the chat model on Ask's server, the answer streamed to `piece`.
+fn stream(
+    cfg: &crate::config::SearchConfig,
+    s: &Server,
+    messages: Vec<serde_json::Value>,
+    mut piece: impl FnMut(&str) -> bool,
+) -> Result<(), String> {
     let path = if s.openai {
         "/chat/completions"
     } else {

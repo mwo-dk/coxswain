@@ -5119,5 +5119,21 @@
  "feature.settings_window.try2": "Tapez un mot comme thème dans Trouver un réglage… (app de terminal : appuyez d’abord sur /) : les réglages correspondants s’affichent.",
  "feature.settings_window.try3": "Choisissez-en un et changez-le : il est enregistré aussitôt dans config.toml, vos commentaires conservés.",
  "feature.settings_window.try4": "Esc (deux fois après une recherche) ferme Réglages ; le changement est déjà en vigueur.",
- "features.tour_end_tui": "Enter : sa page dans le guide complet (en anglais)"
+ "features.tour_end_tui": "Enter : sa page dans le guide complet (en anglais)",
+ "manual.translate": "Traduire en {language}",
+ "manual.translate_tip": "Traduit cette page avec {model} sur cette machine ; rien ne la quitte",
+ "manual.translate_away_tip": "Envoie cette page à {host} pour la traduire ; demande d’abord",
+ "manual.translate_away": "Cette page part vers {host} pour être traduite, la seule chose qui quitte cette machine. L’envoyer ?",
+ "manual.translate_away_tui": "Cette page part vers {host} pour être traduite, la seule chose qui quitte cette machine. Appuyez de nouveau sur t pour l’envoyer.",
+ "manual.send": "Envoyer",
+ "manual.translating": "Traduction avec {model}… Esc arrête",
+ "manual.machine": "Traduction automatique par {model} : elle peut être fausse. La page anglaise fait foi.",
+ "manual.show_english": "Afficher la page anglaise",
+ "manual.machine_title": "{title} — traduction automatique par {model}",
+ "manual.machine_done": "Traduction automatique : elle peut être fausse. t affiche la page anglaise.",
+ "manual.translate_failed": "La traduction a échoué : {error}",
+ "manual.key_translate": "t traduire en {language}",
+ "manual.key_english": "t page anglaise",
+ "manual.translate_off": "Traduire cette page demande Demander avec un modèle : le modèle de conversation intégré, ou un serveur, dans Réglages → Demander.",
+ "manual.translate_cut": "La traduction est revenue tronquée ou vide, elle n’a donc pas été gardée."
 }

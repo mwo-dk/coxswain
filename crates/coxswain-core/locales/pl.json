@@ -5217,5 +5217,21 @@
  "feature.settings_window.try2": "Wpisz słowo takie jak motyw w Znajdź ustawienie… (aplikacja terminalowa: najpierw naciśnij /): pojawią się pasujące ustawienia.",
  "feature.settings_window.try3": "Wybierz jedno i zmień je: od razu zapisuje się w config.toml, a twoje komentarze zostają.",
  "feature.settings_window.try4": "Esc (po wyszukiwaniu dwa razy) zamyka Ustawienia; zmiana już działa.",
- "features.tour_end_tui": "Enter: jej strona w pełnym przewodniku (po angielsku)"
+ "features.tour_end_tui": "Enter: jej strona w pełnym przewodniku (po angielsku)",
+ "manual.translate": "Przetłumacz na: {language}",
+ "manual.translate_tip": "Tłumaczy tę stronę modelem {model} na tym komputerze; nic go nie opuszcza",
+ "manual.translate_away_tip": "Wysyła tę stronę do {host} do przetłumaczenia; najpierw pyta",
+ "manual.translate_away": "Ta strona trafi do {host} do przetłumaczenia, jedyna rzecz, która opuszcza ten komputer. Wysłać?",
+ "manual.translate_away_tui": "Ta strona trafi do {host} do przetłumaczenia, jedyna rzecz, która opuszcza ten komputer. Naciśnij t ponownie, aby ją wysłać.",
+ "manual.send": "Wyślij",
+ "manual.translating": "Tłumaczenie modelem {model}… Esc zatrzymuje",
+ "manual.machine": "Tłumaczenie maszynowe, {model}: może zawierać błędy. Przewodnikiem jest strona angielska.",
+ "manual.show_english": "Pokaż stronę angielską",
+ "manual.machine_title": "{title} — tłumaczenie maszynowe, {model}",
+ "manual.machine_done": "Tłumaczenie maszynowe: może zawierać błędy. t pokazuje stronę angielską.",
+ "manual.translate_failed": "Tłumaczenie się nie udało: {error}",
+ "manual.key_translate": "t przetłumacz na: {language}",
+ "manual.key_english": "t strona angielska",
+ "manual.translate_off": "Przetłumacz tę stronę wymaga Zapytaj z modelem: wbudowanym modelem czatu lub serwerem, w Ustawienia → Zapytaj.",
+ "manual.translate_cut": "Tłumaczenie wróciło ucięte lub puste, więc nie zostało zachowane."
 }

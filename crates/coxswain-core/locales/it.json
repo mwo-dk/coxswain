@@ -5119,5 +5119,21 @@
  "feature.settings_window.try2": "Scrivi una parola come tema in Trova un’impostazione… (app da terminale: premi prima /): compaiono le impostazioni corrispondenti.",
  "feature.settings_window.try3": "Scegline una e cambiala: viene salvata subito in config.toml, e i tuoi commenti restano.",
  "feature.settings_window.try4": "Esc (due volte dopo una ricerca) chiude Impostazioni; la modifica è già in vigore.",
- "features.tour_end_tui": "Enter: la sua pagina nella guida completa (in inglese)"
+ "features.tour_end_tui": "Enter: la sua pagina nella guida completa (in inglese)",
+ "manual.translate": "Traduci in {language}",
+ "manual.translate_tip": "Traduce questa pagina con {model} su questa macchina; nulla la lascia",
+ "manual.translate_away_tip": "Invia questa pagina a {host} per tradurla; chiede prima",
+ "manual.translate_away": "Questa pagina va a {host} per essere tradotta, l’unica cosa che lascia questa macchina. Inviarla?",
+ "manual.translate_away_tui": "Questa pagina va a {host} per essere tradotta, l’unica cosa che lascia questa macchina. Premi di nuovo t per inviarla.",
+ "manual.send": "Invia",
+ "manual.translating": "Traduzione con {model}… Esc interrompe",
+ "manual.machine": "Traduzione automatica di {model}: può essere sbagliata. Fa fede la pagina inglese.",
+ "manual.show_english": "Mostra la pagina inglese",
+ "manual.machine_title": "{title} — traduzione automatica di {model}",
+ "manual.machine_done": "Traduzione automatica: può essere sbagliata. t mostra la pagina inglese.",
+ "manual.translate_failed": "La traduzione non è riuscita: {error}",
+ "manual.key_translate": "t traduci in {language}",
+ "manual.key_english": "t pagina inglese",
+ "manual.translate_off": "Traduci questa pagina richiede Chiedi con un modello: il modello di chat integrato, o un server, in Impostazioni → Chiedi.",
+ "manual.translate_cut": "La traduzione è tornata troncata o vuota, quindi non è stata tenuta."
 }

@@ -5119,5 +5119,21 @@
  "feature.settings_window.try2": "Escribí una palabra como tema en Buscar una opción… (en la app de terminal, primero se aprieta /): aparecen las opciones que coinciden.",
  "feature.settings_window.try3": "Elegí una y cambiá su valor: se guarda enseguida en config.toml, y tus comentarios se mantienen.",
  "feature.settings_window.try4": "Esc (dos veces después de una búsqueda) cierra Configuración; el cambio ya rige.",
- "features.tour_end_tui": "Enter: su página en la guía completa (en inglés)"
+ "features.tour_end_tui": "Enter: su página en la guía completa (en inglés)",
+ "manual.translate": "Traducir al {language}",
+ "manual.translate_tip": "Traduce esta página con {model} en esta máquina; nada sale de ella",
+ "manual.translate_away_tip": "Manda esta página a {host} para traducirla; pregunta antes",
+ "manual.translate_away": "Esta página va a {host} para que la traduzcan, lo único que sale de esta máquina. ¿La mandás?",
+ "manual.translate_away_tui": "Esta página va a {host} para que la traduzcan, lo único que sale de esta máquina. Apretá t otra vez para mandarla.",
+ "manual.send": "Mandar",
+ "manual.translating": "Traduciendo con {model}… Esc lo detiene",
+ "manual.machine": "Traducción automática de {model}: puede tener errores. La que vale es la página en inglés.",
+ "manual.show_english": "Mostrar la página en inglés",
+ "manual.machine_title": "{title} — traducción automática de {model}",
+ "manual.machine_done": "Traducción automática: puede tener errores. t muestra la página en inglés.",
+ "manual.translate_failed": "La traducción falló: {error}",
+ "manual.key_translate": "t traducir al {language}",
+ "manual.key_english": "t página en inglés",
+ "manual.translate_off": "Traducir esta página necesita Preguntar con un modelo: el modelo de chat incluido, o un servidor, en Configuración → Preguntar.",
+ "manual.translate_cut": "La traducción volvió cortada o vacía, así que no se guardó."
 }
