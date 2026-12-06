@@ -69,6 +69,19 @@ class Bump(unittest.TestCase):
         rp.bump(cargo, sdk, was, "9.9.9")
 
 
+class DocLines(unittest.TestCase):
+    def test_lines_follow_the_version(self):
+        self.assertEqual(rp.doc_lines('x\ncoxswain-plugin = "~2.39"\n', "2.40.0"), 'x\ncoxswain-plugin = "~2.40"\n')
+        self.assertEqual(rp.doc_lines('# coxswain-plugin = "~2.39.0"', "2.40.1"), '# coxswain-plugin = "~2.40.1"')
+        self.assertEqual(rp.doc_lines('coxswain-plugin = "~X.Y.Z"', "2.40.0"), 'coxswain-plugin = "~X.Y.Z"')
+
+    def test_the_files_exist_and_show_a_line(self):
+        root = os.path.join(os.path.dirname(__file__), "..")
+        for f in rp.SDK_DOCS:
+            with open(os.path.join(root, f), encoding="utf-8") as h:
+                self.assertIn("coxswain-plugin = ", h.read(), f)
+
+
 class Arguments(unittest.TestCase):
     # A word main() does not know once ran the real release (bumped Cargo.toml, deleted changelog.d/).
     def run_main(self, *args):

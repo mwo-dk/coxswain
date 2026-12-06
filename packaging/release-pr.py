@@ -9,7 +9,7 @@
                                       has open issues (the owner's decision only)
     packaging/release-pr.py           make the release: print the version, then
         bump [workspace.package] and coxswain-core's `=X.Y.Z` in Cargo.toml and the plugin SDK's
-        version (plugins/sdk/Cargo.toml), both Cargo.locks with them (cargo update --workspace), every changelog.d/ row moved into one row for the version in
+        version (plugins/sdk/Cargo.toml) and the `coxswain-plugin = "~X.Y"` lines in its README, lib docs and the first-plugin page, both Cargo.locks with them (cargo update --workspace), every changelog.d/ row moved into one row for the version in
         docs/changelog.md and README.md (which keeps ten), and the changelog.d/ files deleted.
 
 A minor release when any row ends with `<!-- feature -->`, a patch release otherwise; a major one
@@ -121,6 +121,17 @@ def bump(cargo: str, sdk: str, was: str, new: str) -> tuple[str, str]:
     return cargo, sdk
 
 
+# Files that show the dependency line `coxswain-plugin = "~X.Y"` by hand.
+SDK_DOCS = ["plugins/sdk/README.md", "plugins/sdk/src/lib.rs", "docs/plugins/first-plugin-rust.md"]
+
+
+def doc_lines(text: str, new: str) -> str:
+    """Every `coxswain-plugin = "~A.B"` (or "~A.B.C") line set to `new`, keeping how many parts it shows."""
+    def one(m: re.Match) -> str:
+        return m.group(1) + ".".join(new.split(".")[: m.group(2).count(".") + 1]) + '"'
+    return re.sub(r'(coxswain-plugin = "~)(\d+(?:\.\d+){1,2})"', one, text)
+
+
 def main() -> int:
     args = sys.argv[1:]
     unreleased_ok = "--unreleased-ok" in args
@@ -171,6 +182,8 @@ def main() -> int:
     cargo, sdk = bump(cargo, Path(SDK).read_text(encoding="utf-8"), was, new)
     Path("Cargo.toml").write_text(cargo, encoding="utf-8")
     Path(SDK).write_text(sdk, encoding="utf-8")
+    for f in SDK_DOCS:
+        Path(f).write_text(doc_lines(Path(f).read_text(encoding="utf-8"), new), encoding="utf-8")
 
     # Features first, then fixes; each row's text and then its links, as from docs/.
     text = []
