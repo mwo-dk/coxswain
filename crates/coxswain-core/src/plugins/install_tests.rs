@@ -408,7 +408,7 @@ fn a_zip_read_two_ways_is_refused() {
     let z = d.zip_with("x.zip", |w| {
         add(w, "plugin.toml", t.as_bytes());
         let mut o = zip::write::FullFileOptions::default();
-        o.add_extra_data(0x6666, vec![0; 8].into_boxed_slice(), false).unwrap();
+        o.add_extra_field(0x6666, [0u8; 8], false).unwrap();
         w.start_file("foo.wasm", o).unwrap();
         std::io::Write::write_all(w, b"x").unwrap();
     });
