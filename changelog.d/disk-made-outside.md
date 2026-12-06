@@ -1,0 +1,1 @@
+| **Disk use lists what a preview made outside Coxswain from the first run.** On a cache folder not made yet, the note of Typst's, kicad-cli's or Tectonic's cache made by a preview was lost, so Disk use did not list it. | [Disk use](reference/disk-use.md#the-rows) |
