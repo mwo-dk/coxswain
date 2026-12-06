@@ -474,6 +474,7 @@
  "pkg.not_here": "Archivos de este paquete: primero pon el cursor sobre un archivo del sistema",
  "plugin.kind_program": "un programa aparte, no sellado: se ejecuta con tus permisos. Instálalo solo si confiás en quien lo hizo",
  "plugin.not_package": "{path} no es un complemento: indica la carpeta que contiene su plugin.toml y su archivo de entrada, o un .zip que los contenga",
+ "plugins.game_keys": "Haz clic en el tablero; luego ← y → recorren las jugadas, Inicio y Fin van al principio y al final.",
  "plugins.install_hint": "Indica la carpeta de un complemento, su plugin.toml o su paquete en un solo .zip. Antes de instalar nada se muestra qué es, qué lee y qué puede abrir.",
  "plugins.tui_install": "Intro, escribe la ruta, Intro otra vez: se muestra el manifiesto, y un tercer Intro lo instala.",
  "preview.comic_open": "{key} la abre como una carpeta: copia sus páginas al otro panel.",

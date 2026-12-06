@@ -5037,5 +5037,15 @@
  "manual.key_translate": "t oversett til {language}",
  "manual.key_english": "t engelsk side",
  "manual.translate_off": "Oversett denne siden krever Spør med en modell: den innebygde chatmodellen eller en server, i Innstillinger → Spør.",
- "manual.translate_cut": "Oversettelsen kom tilbake avkortet eller tom, så den ble ikke beholdt."
+ "manual.translate_cut": "Oversettelsen kom tilbake avkortet eller tom, så den ble ikke beholdt.",
+ "plugins.reading": "Leser med tillegget…",
+ "plugins.reading_with": "Leser med {name}…",
+ "plugins.shown_by": "Vist av tillegget {name} {version}",
+ "plugins.shown_by_tui": "via {name}",
+ "plugins.rows_of": "{shown} rader av {total}",
+ "plugins.game_start": "Start",
+ "plugins.game_keys": "Klikk på brettet; da går ← og → gjennom trekkene, Home og End går til start og slutt.",
+ "plugins.picture_tui": "Et {format}-bilde på {size}: skrivebordsappen tegner det.",
+ "plugins.none_claims": "ingen installerte tillegg leser denne filen",
+ "plugins.svg_bad": "SVG-bildet er ikke velformet XML"
 }

@@ -5037,5 +5037,15 @@
  "manual.key_translate": "t itzuli hizkuntza honetara: {language}",
  "manual.key_english": "t ingelesezko orria",
  "manual.translate_off": "Itzuli orri hau eginbideak Galdetu behar du eredu batekin: txat-eredu integratua edo zerbitzari bat, Ezarpenak → Galdetu atalean.",
- "manual.translate_cut": "Itzulpena moztuta edo hutsik itzuli da, eta ez da gorde."
+ "manual.translate_cut": "Itzulpena moztuta edo hutsik itzuli da, eta ez da gorde.",
+ "plugins.reading": "Bere pluginarekin irakurtzen…",
+ "plugins.reading_with": "{name} pluginarekin irakurtzen…",
+ "plugins.shown_by": "{name} {version} pluginak erakutsia",
+ "plugins.shown_by_tui": "{name} bidez",
+ "plugins.rows_of": "{total}(e)tik {shown} errenkada",
+ "plugins.game_start": "Hasiera",
+ "plugins.game_keys": "Egin klik taulan; gero ← eta → mugimenduetan zehar doaz, Home eta End hasierara eta amaierara.",
+ "plugins.picture_tui": "{format} irudi bat, {size}: mahaigaineko aplikazioak marrazten du.",
+ "plugins.none_claims": "instalatutako pluginik ez du fitxategi hau irakurtzen",
+ "plugins.svg_bad": "bere SVG irudia ez da ondo osatutako XML"
 }

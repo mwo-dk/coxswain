@@ -5037,5 +5037,15 @@
  "manual.key_translate": "t käännä kielelle {language}",
  "manual.key_english": "t englanninkielinen sivu",
  "manual.translate_off": "Käännä tämä sivu tarvitsee Kysy-toiminnon ja mallin: sisäänrakennetun keskustelumallin tai palvelimen, kohdassa Asetukset → Kysy.",
- "manual.translate_cut": "Käännös palasi katkenneena tai tyhjänä, joten sitä ei säilytetty."
+ "manual.translate_cut": "Käännös palasi katkenneena tai tyhjänä, joten sitä ei säilytetty.",
+ "plugins.reading": "Luetaan sen liitännäisellä…",
+ "plugins.reading_with": "Luetaan liitännäisellä {name}…",
+ "plugins.shown_by": "Näyttää liitännäinen {name} {version}",
+ "plugins.shown_by_tui": "liitännäisellä {name}",
+ "plugins.rows_of": "{shown} riviä / {total}",
+ "plugins.game_start": "Alku",
+ "plugins.game_keys": "Napsauta lautaa; sitten ← ja → käyvät siirrot läpi, Home ja End vievät alkuun ja loppuun.",
+ "plugins.picture_tui": "{format}-kuva, {size}: työpöytäsovellus piirtää sen.",
+ "plugins.none_claims": "mikään asennettu liitännäinen ei lue tätä tiedostoa",
+ "plugins.svg_bad": "sen SVG-kuva ei ole hyvin muodostettua XML:ää"
 }

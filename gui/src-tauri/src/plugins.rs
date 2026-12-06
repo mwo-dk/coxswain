@@ -171,6 +171,34 @@ pub fn plugin_part(part: String, on: bool, ctx: tauri::State<Ctx>) -> Res<UiConf
 }
 
 
+/// The plugin that shows the file at `path`, if one does (#1199): the preview asks it of every
+/// file the cursor comes to, so it reads the file's first bytes only when a plugin may take it.
+#[tauri::command(async)]
+pub fn plugin_claims(path: PathBuf) -> Option<String> {
+    crate::here(&path).ok()?;
+    registry::claim(&path).map(|c| c.manifest.name)
+}
+
+/// The file at `path` through the plugin that claims it: what the preview draws.
+#[tauri::command(async)]
+pub fn plugin_preview(path: PathBuf) -> Res<serde_json::Value> {
+    use coxswain_core::plugins::content::{self, Content};
+    use serde_json::json;
+    crate::here(&path)?;
+    let c = registry::claim(&path).ok_or_else(|| coxswain_core::t!("plugins.none_claims"))?;
+    let named = |e: String| format!("{}: {e}", c.manifest.name);
+    let p = coxswain_core::plugins::run::preview(&path, &c).map_err(|e| named(e.to_string()))?;
+    let line = content::line;
+    let content = match &p.content {
+        Content::Text(t) => json!({ "kind": "text", "text": content::shown(t) }),
+        Content::Table(t) => json!({ "kind": "table", "columns": t.columns.iter().map(|s| line(s)).collect::<Vec<_>>(), "rows": t.rows.iter().map(|r| r.iter().map(|s| line(s)).collect::<Vec<_>>()).collect::<Vec<_>>(), "total": t.total }),
+        Content::Tree(n) => json!({ "kind": "tree", "nodes": n.iter().map(|n| json!({ "depth": n.depth, "label": line(&n.label), "detail": line(&n.detail) })).collect::<Vec<_>>() }),
+        Content::Picture(pic) => json!({ "kind": "picture", "url": content::picture_url(pic).ok_or_else(|| named(coxswain_core::t!("plugins.svg_bad")))?, "alt": line(&pic.alt) }),
+        Content::Game(g) => json!({ "kind": "game", "fields": g.fields.iter().map(|f| (line(&f.name), line(&f.value))).collect::<Vec<_>>(), "pieces": g.pieces.iter().map(|s| line(s)).collect::<Vec<_>>(), "moves": g.moves.iter().map(|s| line(s)).collect::<Vec<_>>(), "positions": g.positions.iter().map(|b| json!({ "files": b.files, "ranks": b.ranks, "squares": b.squares })).collect::<Vec<_>>() }),
+    };
+    Ok(json!({ "plugin": line(&c.manifest.name), "version": c.manifest.version, "title": line(&p.title), "content": content }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::Pending;

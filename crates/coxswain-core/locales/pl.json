@@ -5233,5 +5233,15 @@
  "manual.key_translate": "t przetłumacz na: {language}",
  "manual.key_english": "t strona angielska",
  "manual.translate_off": "Przetłumacz tę stronę wymaga Zapytaj z modelem: wbudowanym modelem czatu lub serwerem, w Ustawienia → Zapytaj.",
- "manual.translate_cut": "Tłumaczenie wróciło ucięte lub puste, więc nie zostało zachowane."
+ "manual.translate_cut": "Tłumaczenie wróciło ucięte lub puste, więc nie zostało zachowane.",
+ "plugins.reading": "Odczyt za pomocą wtyczki…",
+ "plugins.reading_with": "Odczyt za pomocą {name}…",
+ "plugins.shown_by": "Pokazane przez wtyczkę {name} {version}",
+ "plugins.shown_by_tui": "przez {name}",
+ "plugins.rows_of": "{shown} wierszy z {total}",
+ "plugins.game_start": "Początek",
+ "plugins.game_keys": "Kliknij planszę; wtedy ← i → przechodzą przez ruchy, Home i End idą na początek i koniec.",
+ "plugins.picture_tui": "Obraz {format} o rozmiarze {size}: rysuje go aplikacja na pulpit.",
+ "plugins.none_claims": "żadna zainstalowana wtyczka nie czyta tego pliku",
+ "plugins.svg_bad": "jej obraz SVG nie jest poprawnym XML"
 }

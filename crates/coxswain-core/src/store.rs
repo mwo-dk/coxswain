@@ -3842,6 +3842,16 @@ fn scan_for(
     store.reader_changed("readers.xlsb", "1", &[".xlsb"])?;
     // Outlook messages and dBase tables have readers of their own: read once again.
     store.reader_changed("readers.msg-dbf", "1", &[".msg", ".dbf"])?;
+    // Each plugin is a reader of its own (#1199), tagged with its manifest's `content`: a plugin
+    // installed reads the types of file it shows for the first time, and one whose `content`
+    // went up reads them again; a new version with the same `content` reads nothing again.
+    // Only the extensions it shows (not those Coxswain reads itself, unless chosen for it); a
+    // type told by its first bytes alone is read as its files change.
+    #[cfg(feature = "plugins")]
+    for (m, ends) in crate::plugins::registry::shown_extensions() {
+        let ends: Vec<String> = ends.iter().map(|e| format!(".{e}")).collect();
+        store.reader_changed(&format!("readers.plugin.{}", m.id), &m.content.to_string(), &ends)?;
+    }
     // Apache Tika, once it is turned on and its image is there: its own version, so a change
     // to what it gets reads only its files again. Nothing while it is off.
     if !tika.is_empty() {

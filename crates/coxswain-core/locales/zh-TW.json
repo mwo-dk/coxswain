@@ -4950,5 +4950,15 @@
  "manual.key_translate": "t 翻譯成{language}",
  "manual.key_english": "t 英文頁面",
  "manual.translate_off": "「翻譯此頁」需要搭配模型的提問：內建聊天模型或伺服器，在「設定 → 提問」中設定。",
- "manual.translate_cut": "翻譯傳回時被截斷或為空，因此沒有保留。"
+ "manual.translate_cut": "翻譯傳回時被截斷或為空，因此沒有保留。",
+ "plugins.reading": "正在用外掛讀取…",
+ "plugins.reading_with": "正在用 {name} 讀取…",
+ "plugins.shown_by": "由外掛 {name} {version} 顯示",
+ "plugins.shown_by_tui": "透過 {name}",
+ "plugins.rows_of": "共 {total} 列中的 {shown} 列",
+ "plugins.game_start": "開始",
+ "plugins.game_keys": "點擊棋盤，然後用 ← 和 → 逐步查看著法，Home 和 End 跳到開頭和結尾。",
+ "plugins.picture_tui": "{size} 的 {format} 圖片：由桌面應用程式繪製。",
+ "plugins.none_claims": "沒有已安裝的外掛讀取此檔案",
+ "plugins.svg_bad": "其 SVG 圖片不是格式正確的 XML"
 }

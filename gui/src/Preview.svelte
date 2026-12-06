@@ -4,6 +4,7 @@
   import { pageUrl, renderPptx, renderDrawio, drawioPages, renderMarkdown, renderMermaid, highlight, highlightOff, renderDocx, readSheet, renderNotebook, loadFont, clean, parseData, calendar, contacts, renderGraphviz, renderAsciidoc, readParquet } from "./renderers.js";
   import { invoke, convertFileSrc, basename, size, date, age, ageColor, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, CONVERTER, LOCKED, NEEDS_COPY, diskSeen, isOldPicture, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
   import { BomView, ProvenanceView, ChessView, NetronView, GoView } from "./views.js";
+  import PluginView from "./PluginView.svelte";
   import CopyLine from "./CopyLine.svelte";
   import DiskNext from "./DiskNext.svelte";
   import LogView from "./LogView.svelte";
@@ -137,6 +138,14 @@
     const cur = e;
     if (!cur || cur.is_dir || cur.online || !/\.(h5|dot)$/i.test(cur.name) || sniffed.path === cur.path || (inside && cur === raw)) return;
     invoke("viewer_detect", { path: cur.path }).then((k) => e?.path === cur.path && k !== previewKind(cur) && (sniffed = { path: cur.path, kind: k }), () => {});
+  });
+  // A file a plugin shows (#1199): one Coxswain shows as text, or of a type the user gave a
+  // plugin in Settings → Plugins. Asked of every file on the disk the cursor comes to; the core
+  // reads its first bytes only when an installed plugin may take it.
+  $effect(() => {
+    const cur = e;
+    if (!ui.cfg.plugins || !cur || cur.is_dir || cur.online || inside || sniffed.path === cur.path) return;
+    invoke("plugin_claims", { path: cur.path }).then((by) => by && e?.path === cur.path && (sniffed = { path: cur.path, kind: "plugin" }), () => {});
   });
   /** The kind whatever modules are off, and the kind shown: `text` when its module is off. */
   const kindAny = $derived(
@@ -1237,6 +1246,8 @@
         <!-- The first row is the header: 200 rows under it. -->
         {@render grid(rows)}
         {#if rows.length > 201}<p class="more">{tn("preview.first_rows", 200)}</p>{/if}
+      {:else if kind === "plugin"}
+        <PluginView path={e.path} />
       {:else if kind === "text"}
         {#if html}
           <pre class="mono code"><code class="hljs">{@html html}</code></pre>

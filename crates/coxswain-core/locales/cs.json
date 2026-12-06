@@ -5138,5 +5138,15 @@
  "manual.key_translate": "t přeložit do jazyka {language}",
  "manual.key_english": "t anglická stránka",
  "manual.translate_off": "Přeložit tuto stránku potřebuje Dotaz s modelem: vestavěný chatovací model nebo server, v Nastavení → Dotaz.",
- "manual.translate_cut": "Překlad se vrátil zkrácený nebo prázdný, a proto nebyl ponechán."
+ "manual.translate_cut": "Překlad se vrátil zkrácený nebo prázdný, a proto nebyl ponechán.",
+ "plugins.reading": "Čte se pomocí modulu…",
+ "plugins.reading_with": "Čte se pomocí {name}…",
+ "plugins.shown_by": "Zobrazeno modulem {name} {version}",
+ "plugins.shown_by_tui": "pomocí {name}",
+ "plugins.rows_of": "{shown} řádků z {total}",
+ "plugins.game_start": "Začátek",
+ "plugins.game_keys": "Klepněte na šachovnici; pak ← a → procházejí tahy, Home a End jdou na začátek a konec.",
+ "plugins.picture_tui": "Obrázek {format} o velikosti {size}: vykreslí ho desktopová aplikace.",
+ "plugins.none_claims": "žádný nainstalovaný modul tento soubor nečte",
+ "plugins.svg_bad": "jeho obrázek SVG není správně utvořené XML"
 }

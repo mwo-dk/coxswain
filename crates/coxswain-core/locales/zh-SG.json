@@ -4950,5 +4950,15 @@
  "manual.key_translate": "t 翻译成{language}",
  "manual.key_english": "t 英文页面",
  "manual.translate_off": "“翻译此页”需要带模型的提问：内置聊天模型或服务器，在“设置 → 提问”中设置。",
- "manual.translate_cut": "翻译返回时被截断或为空，因此没有保留。"
+ "manual.translate_cut": "翻译返回时被截断或为空，因此没有保留。",
+ "plugins.reading": "正在用插件读取…",
+ "plugins.reading_with": "正在用 {name} 读取…",
+ "plugins.shown_by": "由插件 {name} {version} 显示",
+ "plugins.shown_by_tui": "通过 {name}",
+ "plugins.rows_of": "共 {total} 行中的 {shown} 行",
+ "plugins.game_start": "开始",
+ "plugins.game_keys": "点击棋盘，然后用 ← 和 → 逐步查看着法，Home 和 End 跳到开头和结尾。",
+ "plugins.picture_tui": "{size} 的 {format} 图片：由桌面应用绘制。",
+ "plugins.none_claims": "没有已安装的插件读取此文件",
+ "plugins.svg_bad": "其 SVG 图片不是格式正确的 XML"
 }

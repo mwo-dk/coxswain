@@ -5030,5 +5030,15 @@
  "manual.key_translate": "t ترجمه به {language}",
  "manual.key_english": "t صفحه‌ی انگلیسی",
  "manual.translate_off": "«ترجمه‌ی این صفحه» به پرسش با یک مدل نیاز دارد: مدل گفت‌وگوی داخلی یا یک سرور، در تنظیمات ← پرسش.",
- "manual.translate_cut": "ترجمه بریده یا خالی برگشت، پس نگه داشته نشد."
+ "manual.translate_cut": "ترجمه بریده یا خالی برگشت، پس نگه داشته نشد.",
+ "plugins.reading": "در حال خواندن با افزونه‌اش…",
+ "plugins.reading_with": "در حال خواندن با {name}…",
+ "plugins.shown_by": "نمایش با افزونهٔ {name} {version}",
+ "plugins.shown_by_tui": "از راه {name}",
+ "plugins.rows_of": "{shown} ردیف از {total}",
+ "plugins.game_start": "آغاز",
+ "plugins.game_keys": "روی صفحه کلیک کنید؛ سپس ← و → میان حرکت‌ها می‌روند، Home و End به آغاز و پایان.",
+ "plugins.picture_tui": "تصویر {format} به اندازهٔ {size}: برنامهٔ رومیزی آن را می‌کشد.",
+ "plugins.none_claims": "هیچ افزونهٔ نصب‌شده‌ای این فایل را نمی‌خواند",
+ "plugins.svg_bad": "تصویر SVG آن XML درست‌ساختی نیست"
 }

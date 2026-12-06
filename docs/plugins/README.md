@@ -7,7 +7,7 @@
 > cargo feature `plugins`, which no release turns on yet
 > ([#1206](https://github.com/mwo-dk/coxswain/issues/1206)): a terminal app built with
 > `--features plugins` installs and tests plugins, and both apps built that way have Settings →
-> Plugins. Neither app previews a file through one yet.
+> Plugins and preview files through the plugins installed.
 
 A plugin teaches Coxswain a file format it does not know: it reads the file and shows it, in both
 apps, and hands Coxswain the text for Find and Ask. A plugin is sealed by default: it sees only the

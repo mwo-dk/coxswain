@@ -81,6 +81,34 @@ pub(crate) fn installed() -> Installed {
     list
 }
 
+/// Each installed plugin with the extensions it may show (`claim` by name): its parts that are
+/// on, each extension chosen for that part, or chosen for nothing and shown by Coxswain as text
+/// (its files that are no text). For the store's reader versions.
+pub fn shown_extensions() -> Vec<(Manifest, Vec<String>)> {
+    let cfg = choices();
+    let installed = installed();
+    installed
+        .iter()
+        .map(|(m, _)| {
+            let mut ends: Vec<String> = parts_on(&installed, &cfg)
+                .filter(|(o, _, _)| o.id == m.id)
+                .flat_map(|(_, _, r)| {
+                    let p = part(&m.id, &r.id);
+                    let (installed, cfg) = (&installed, &cfg);
+                    r.extensions.iter().filter(move |e| match chosen(installed, cfg, e) {
+                        Some(c) => c == p,
+                        None => crate::viewers::kind_of(&format!("x.{e}"), false) == "text",
+                    })
+                })
+                .cloned()
+                .collect();
+            ends.sort();
+            ends.dedup();
+            (m.clone(), ends)
+        })
+        .collect()
+}
+
 /// A part of a plugin by its name in `[plugins]`: `id/read`.
 pub fn part(id: &str, read: &str) -> String {
     format!("{id}/{read}")

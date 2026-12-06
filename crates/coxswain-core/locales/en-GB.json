@@ -5048,5 +5048,15 @@
  "manual.key_translate": "t translate into {language}",
  "manual.key_english": "t English page",
  "manual.translate_off": "Translate this page needs Ask with a model: the built-in chat model, or a server, in Settings → Ask.",
- "manual.translate_cut": "The translation came back cut short or empty, so it was not kept."
+ "manual.translate_cut": "The translation came back cut short or empty, so it was not kept.",
+ "plugins.reading": "Reading it with its plugin…",
+ "plugins.reading_with": "Reading with {name}…",
+ "plugins.shown_by": "Shown by the plugin {name} {version}",
+ "plugins.shown_by_tui": "through {name}",
+ "plugins.rows_of": "{shown} rows of {total}",
+ "plugins.game_start": "Start",
+ "plugins.game_keys": "Click the board, then ← and → step through the moves, Home and End go to the start and the end.",
+ "plugins.picture_tui": "A {format} picture of {size}: the desktop app draws it.",
+ "plugins.none_claims": "no installed plugin reads this file",
+ "plugins.svg_bad": "its SVG picture is no well-formed XML"
 }

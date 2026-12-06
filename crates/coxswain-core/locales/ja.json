@@ -4939,5 +4939,15 @@
  "manual.key_translate": "t {language}に翻訳",
  "manual.key_english": "t 英語のページ",
  "manual.translate_off": "「このページを翻訳」には、モデルを設定した質問が必要です。内蔵チャットモデルかサーバーを 設定 → 質問 で選んでください。",
- "manual.translate_cut": "翻訳が途中で切れているか空だったため、保存しませんでした。"
+ "manual.translate_cut": "翻訳が途中で切れているか空だったため、保存しませんでした。",
+ "plugins.reading": "プラグインで読み込み中…",
+ "plugins.reading_with": "{name} で読み込み中…",
+ "plugins.shown_by": "プラグイン {name} {version} による表示",
+ "plugins.shown_by_tui": "{name} 経由",
+ "plugins.rows_of": "{total} 行中 {shown} 行",
+ "plugins.game_start": "開始",
+ "plugins.game_keys": "盤面をクリックすると、← と → で手順を進め、Home と End で最初と最後へ移ります。",
+ "plugins.picture_tui": "{size} の {format} 画像：デスクトップアプリで描画されます。",
+ "plugins.none_claims": "このファイルを読むプラグインはインストールされていません",
+ "plugins.svg_bad": "SVG 画像が整形式の XML ではありません"
 }

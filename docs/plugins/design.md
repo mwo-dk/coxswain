@@ -2,8 +2,8 @@
 
 # The plugin design
 
-> **A design, built in part.** Neither app previews a file through a plugin yet; a terminal app
-> built with `--features plugins` installs and tests them ([Installing and testing a
+> **A design, built in part.** Both apps built with `--features plugins` install plugins and
+> preview files through them ([Plugins in the apps](using.md)); the terminal app also tests them ([Installing and testing a
 > plugin](install-and-test.md)), and where that page and this one differ, that page is how it is. This page records the decisions
 > made in [#863](https://github.com/mwo-dk/coxswain/issues/863), for publishers and
 > contributors. The spike, [#1024](https://github.com/mwo-dk/coxswain/issues/1024), checks the

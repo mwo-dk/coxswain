@@ -5135,5 +5135,15 @@
  "manual.key_translate": "t traduci in {language}",
  "manual.key_english": "t pagina inglese",
  "manual.translate_off": "Traduci questa pagina richiede Chiedi con un modello: il modello di chat integrato, o un server, in Impostazioni → Chiedi.",
- "manual.translate_cut": "La traduzione è tornata troncata o vuota, quindi non è stata tenuta."
+ "manual.translate_cut": "La traduzione è tornata troncata o vuota, quindi non è stata tenuta.",
+ "plugins.reading": "Lettura con il suo plugin…",
+ "plugins.reading_with": "Lettura con {name}…",
+ "plugins.shown_by": "Mostrato dal plugin {name} {version}",
+ "plugins.shown_by_tui": "tramite {name}",
+ "plugins.rows_of": "{shown} righe su {total}",
+ "plugins.game_start": "Inizio",
+ "plugins.game_keys": "Fai clic sulla scacchiera; poi ← e → scorrono le mosse, Home e Fine vanno all'inizio e alla fine.",
+ "plugins.picture_tui": "Un'immagine {format} di {size}: la disegna l'app desktop.",
+ "plugins.none_claims": "nessun plugin installato legge questo file",
+ "plugins.svg_bad": "la sua immagine SVG non è un XML ben formato"
 }

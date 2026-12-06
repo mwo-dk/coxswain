@@ -5135,5 +5135,15 @@
  "manual.key_translate": "t tradueix al {language}",
  "manual.key_english": "t pàgina en anglès",
  "manual.translate_off": "Tradueix aquesta pàgina necessita Pregunta amb un model: el model de xat integrat, o un servidor, a Paràmetres → Pregunta.",
- "manual.translate_cut": "La traducció ha tornat retallada o buida, així que no s'ha conservat."
+ "manual.translate_cut": "La traducció ha tornat retallada o buida, així que no s'ha conservat.",
+ "plugins.reading": "S'està llegint amb el seu connector…",
+ "plugins.reading_with": "S'està llegint amb {name}…",
+ "plugins.shown_by": "Mostrat pel connector {name} {version}",
+ "plugins.shown_by_tui": "a través de {name}",
+ "plugins.rows_of": "{shown} files de {total}",
+ "plugins.game_start": "Inici",
+ "plugins.game_keys": "Feu clic al tauler; llavors ← i → passen per les jugades, Inici i Fi van al principi i al final.",
+ "plugins.picture_tui": "Una imatge {format} de {size}: l'aplicació d'escriptori la dibuixa.",
+ "plugins.none_claims": "cap connector instal·lat llegeix aquest fitxer",
+ "plugins.svg_bad": "la seva imatge SVG no és un XML ben format"
 }

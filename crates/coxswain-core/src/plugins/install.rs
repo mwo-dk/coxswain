@@ -658,6 +658,37 @@ pub struct Tried {
     pub usage: Usage,
 }
 
+/// The companions `read` names for `file`, opened in its order up to the first that is not
+/// there (that one and those after it are named in the second list). Opened without following
+/// a link: a companion is a file of its own beside the one shown, never one elsewhere.
+pub fn companions(file: &Path, read: &manifest::Read) -> (Vec<fs::File>, Vec<String>) {
+    let (mut files, mut missing) = (Vec::new(), Vec::new());
+    for ext in &read.companions {
+        let c = file.with_extension(ext);
+        match open_file(&c, true) {
+            Ok(f) if missing.is_empty() && f.metadata().is_ok_and(|m| m.is_file()) => files.push(f),
+            _ => missing.push(c.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
+        }
+    }
+    (files, missing)
+}
+
+/// The file shown, opened as the preview hands it in: without waiting on a pipe or a device, a
+/// plain file only.
+pub fn open_shown(file: &Path) -> Result<fs::File, String> {
+    let f = open_file(file, false).map_err(|e| format!("{}: {e}", file.display()))?;
+    if !f.metadata().is_ok_and(|m| m.is_file()) {
+        return Err(t!("plugin.not_plain", "path" => file.display()));
+    }
+    Ok(f)
+}
+
+/// An installed plugin's entry file, read as the install checked it: a plain file within the
+/// size a plugin may have.
+pub fn entry(m: &Manifest, dir: &Path) -> Result<Vec<u8>, String> {
+    read_plain(&dir.join(&m.entry), Limits::default().wasm_bytes)
+}
+
 /// Runs `plugin` on `file` as Coxswain would: the first of the manifest's reads that takes it
 /// (by extension and magic), its companions after it.
 pub fn try_file(m: &Manifest, plugin: &Plugin, file: &Path, limits: &Limits) -> Tried {
@@ -667,15 +698,10 @@ pub fn try_file(m: &Manifest, plugin: &Plugin, file: &Path, limits: &Limits) -> 
         result: Err(Error::Io(e)),
         usage: Usage::default(),
     };
-    // A pipe or a device is opened without waiting on it; the host refuses all but plain files.
-    let open = |p: &Path| open_file(p, false).map_err(|e| format!("{}: {e}", p.display()));
-    let f = match open(file) {
+    let f = match open_shown(file) {
         Ok(f) => f,
         Err(e) => return fail(e),
     };
-    if !f.metadata().is_ok_and(|m| m.is_file()) {
-        return fail(t!("plugin.not_plain", "path" => file.display()));
-    }
     let mut head = Vec::new();
     if let Err(e) = (&f).take(manifest::HEAD as u64).read_to_end(&mut head) {
         return fail(e.to_string());
@@ -692,19 +718,8 @@ pub fn try_file(m: &Manifest, plugin: &Plugin, file: &Path, limits: &Limits) -> 
             usage: Usage::default(),
         };
     };
-    let mut files = vec![f];
-    let mut missing = Vec::new();
-    for ext in &read.companions {
-        let c = file.with_extension(ext);
-        match open(&c) {
-            Ok(f) if missing.is_empty() => files.push(f),
-            _ => missing.push(
-                c.file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default(),
-            ),
-        }
-    }
+    let (more, missing) = companions(file, read);
+    let files = std::iter::once(f).chain(more).collect();
     let (result, usage) = plugin.preview_measured(&read.id, files, limits);
     Tried {
         read: Some(read.id.clone()),

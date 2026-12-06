@@ -744,6 +744,7 @@
  "plugin.install_ask": "Installer ce plugin?",
  "plugin.replace_ask": "{id} {old} est installé. Le remplacer par {new}?",
  "plugin.test_broken": "le contrat n'est pas respecté; ces vérifications ont échoué (au plus {max} sont citées) :",
+ "plugins.game_keys": "Cliquez sur l'échiquier; ensuite ← et → parcourent les coups, Début et Fin vont au début et à la fin.",
  "plugins.remove_confirm": "Retirer {name}? Son dossier {path} est supprimé, avec tout ce qu'il contient. Ses choix sous Types de fichiers sont aussi oubliés.",
  "plugins.text_split": "fichiers texte : {text}; les autres : {plugin}",
  "plugins.tui_plugin": "Entrée ou Suppr la retire (après confirmation); v affiche tout le manifeste.",

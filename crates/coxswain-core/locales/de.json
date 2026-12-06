@@ -5037,5 +5037,15 @@
  "manual.key_translate": "t auf {language} übersetzen",
  "manual.key_english": "t englische Seite",
  "manual.translate_off": "Diese Seite übersetzen braucht Fragen mit einem Modell: das eingebaute Chatmodell oder einen Server, in Einstellungen → Fragen.",
- "manual.translate_cut": "Die Übersetzung kam gekürzt oder leer zurück und wurde deshalb nicht behalten."
+ "manual.translate_cut": "Die Übersetzung kam gekürzt oder leer zurück und wurde deshalb nicht behalten.",
+ "plugins.reading": "Wird mit seinem Plugin gelesen…",
+ "plugins.reading_with": "Wird mit {name} gelesen…",
+ "plugins.shown_by": "Gezeigt vom Plugin {name} {version}",
+ "plugins.shown_by_tui": "über {name}",
+ "plugins.rows_of": "{shown} Zeilen von {total}",
+ "plugins.game_start": "Anfang",
+ "plugins.game_keys": "Klicken Sie auf das Brett; dann gehen ← und → durch die Züge, Pos1 und Ende zum Anfang und zum Ende.",
+ "plugins.picture_tui": "Ein {format}-Bild von {size}: die Desktop-App zeichnet es.",
+ "plugins.none_claims": "kein installiertes Plugin liest diese Datei",
+ "plugins.svg_bad": "sein SVG-Bild ist kein wohlgeformtes XML"
 }

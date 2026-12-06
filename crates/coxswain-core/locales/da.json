@@ -5037,5 +5037,15 @@
  "manual.key_translate": "t oversæt til {language}",
  "manual.key_english": "t engelsk side",
  "manual.translate_off": "Oversæt denne side kræver Spørg med en model: den indbyggede chatmodel eller en server, i Indstillinger → Spørg.",
- "manual.translate_cut": "Oversættelsen kom tilbage afkortet eller tom, så den blev ikke gemt."
+ "manual.translate_cut": "Oversættelsen kom tilbage afkortet eller tom, så den blev ikke gemt.",
+ "plugins.reading": "Læser den med dens plugin…",
+ "plugins.reading_with": "Læser med {name}…",
+ "plugins.shown_by": "Vist af pluginet {name} {version}",
+ "plugins.shown_by_tui": "via {name}",
+ "plugins.rows_of": "{shown} rækker af {total}",
+ "plugins.game_start": "Start",
+ "plugins.game_keys": "Klik på brættet; så går ← og → gennem trækkene, Home og End går til start og slut.",
+ "plugins.picture_tui": "Et {format}-billede på {size}: skrivebordsappen tegner det.",
+ "plugins.none_claims": "intet installeret plugin læser denne fil",
+ "plugins.svg_bad": "dets SVG-billede er ikke velformet XML"
 }

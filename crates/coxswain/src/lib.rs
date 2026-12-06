@@ -26,6 +26,8 @@ mod replace;
 mod guide;
 mod settings;
 #[cfg(feature = "plugins")]
+mod plugin_view;
+#[cfg(feature = "plugins")]
 mod settings_plugins;
 mod setup;
 mod space;
@@ -858,6 +860,9 @@ pub struct App {
     /// each type now.
     #[cfg(feature = "plugins")]
     pub(crate) plugins_changed: bool,
+    /// F3 on a file a plugin shows: its preview made on a thread (`plugin_view`).
+    #[cfg(feature = "plugins")]
+    plugin_view: Option<mpsc::Receiver<plugin_view::Made>>,
     /// Checksums being made or checked, on their thread.
     work: Option<Work>,
     /// What opens once the copy under way is whole: a game database unpacked beside its
@@ -1238,6 +1243,8 @@ impl App {
             ebook_plan: None,
             #[cfg(feature = "plugins")]
             plugins_changed: false,
+            #[cfg(feature = "plugins")]
+            plugin_view: None,
             work: None,
             open_after: None,
             remote: None,
@@ -2045,6 +2052,14 @@ impl App {
                     }
                     // Which viewer: the core's table and, where a name is not enough, the bytes
                     // (`viewers::detect`), as the desktop app's preview has it.
+                    // A file a plugin shows (Coxswain does not read it itself, or the plugin
+                    // was chosen for its type in Settings → Plugins): its preview, as text.
+                    #[cfg(feature = "plugins")]
+                    if a == Action::View
+                        && let Some(c) = coxswain_core::plugins::registry::claim(&e)
+                    {
+                        return self.plugin_view(e, c);
+                    }
                     let any = if a == Action::View { coxswain_core::viewers::detect_any(&e) } else { "" };
                     // Its module off (`[modules] off`): shown as text or hex, and the first time,
                     // which module would show it.
@@ -5634,6 +5649,8 @@ impl App {
         self.poll_ebook_plan();
         #[cfg(feature = "plugins")]
         self.settle_plugins();
+        #[cfg(feature = "plugins")]
+        self.poll_plugin_view();
         self.poll_work();
         self.poll_remote();
         self.poll_transcribe_plan();

@@ -199,6 +199,13 @@ pub fn text_up_to(path: &Path, size: u64, max: u64, cap: usize) -> Option<String
     if size == 0 || (size > max && !streamed) || crate::cloud::keep_out(path) {
         return None;
     }
+    // A file a plugin shows (#1199): the text its preview gives for Find and Ask. A plugin that
+    // fails gives none; its fuel, memory and deadline bound the call.
+    #[cfg(feature = "plugins")]
+    if let Some(c) = crate::plugins::registry::claim(path) {
+        let text = tidy(&crate::plugins::content::shown(&crate::plugins::run::preview(path, &c).ok()?.text));
+        return (!text.trim().is_empty()).then_some(text);
+    }
     let code = crate::code::is_code(&path.to_string_lossy());
     let text = match reader(path) {
         Some(read) => {

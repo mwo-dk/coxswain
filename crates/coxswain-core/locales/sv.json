@@ -5037,5 +5037,15 @@
  "manual.key_translate": "t översätt till {language}",
  "manual.key_english": "t engelsk sida",
  "manual.translate_off": "Översätt sidan kräver Fråga med en modell: den inbyggda chattmodellen eller en server, i Inställningar → Fråga.",
- "manual.translate_cut": "Översättningen kom tillbaka avkortad eller tom, så den behölls inte."
+ "manual.translate_cut": "Översättningen kom tillbaka avkortad eller tom, så den behölls inte.",
+ "plugins.reading": "Läser med insticksprogrammet…",
+ "plugins.reading_with": "Läser med {name}…",
+ "plugins.shown_by": "Visas av insticksprogrammet {name} {version}",
+ "plugins.shown_by_tui": "via {name}",
+ "plugins.rows_of": "{shown} rader av {total}",
+ "plugins.game_start": "Start",
+ "plugins.game_keys": "Klicka på brädet; sedan går ← och → genom dragen, Home och End går till början och slutet.",
+ "plugins.picture_tui": "En {format}-bild på {size}: skrivbordsappen ritar den.",
+ "plugins.none_claims": "inget installerat insticksprogram läser den här filen",
+ "plugins.svg_bad": "dess SVG-bild är inte välformad XML"
 }

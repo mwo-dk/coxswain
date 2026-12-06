@@ -5233,5 +5233,15 @@
  "manual.key_translate": "t перекласти мовою: {language}",
  "manual.key_english": "t англійська сторінка",
  "manual.translate_off": "Для «Перекласти цю сторінку» потрібне Запитання з моделлю: вбудована модель для чату або сервер, у Налаштування → Запитання.",
- "manual.translate_cut": "Переклад повернувся обрізаним або порожнім, тому його не збережено."
+ "manual.translate_cut": "Переклад повернувся обрізаним або порожнім, тому його не збережено.",
+ "plugins.reading": "Читання плагіном…",
+ "plugins.reading_with": "Читання за допомогою {name}…",
+ "plugins.shown_by": "Показано плагіном {name} {version}",
+ "plugins.shown_by_tui": "через {name}",
+ "plugins.rows_of": "{shown} рядків із {total}",
+ "plugins.game_start": "Початок",
+ "plugins.game_keys": "Клацніть дошку; тоді ← і → гортають ходи, Home і End ведуть на початок і кінець.",
+ "plugins.picture_tui": "Зображення {format} розміром {size}: його малює настільний застосунок.",
+ "plugins.none_claims": "жоден встановлений плагін не читає цей файл",
+ "plugins.svg_bad": "його зображення SVG не є правильним XML"
 }

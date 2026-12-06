@@ -4939,5 +4939,15 @@
  "manual.key_translate": "t {language}(으)로 번역",
  "manual.key_english": "t 영어 페이지",
  "manual.translate_off": "이 페이지 번역에는 모델이 있는 질문하기가 필요합니다: 내장 채팅 모델 또는 서버를 설정 → 질문하기에서 고르세요.",
- "manual.translate_cut": "번역이 잘리거나 비어서 돌아왔으므로 보관하지 않았습니다."
+ "manual.translate_cut": "번역이 잘리거나 비어서 돌아왔으므로 보관하지 않았습니다.",
+ "plugins.reading": "플러그인으로 읽는 중…",
+ "plugins.reading_with": "{name}(으)로 읽는 중…",
+ "plugins.shown_by": "플러그인 {name} {version}이(가) 표시",
+ "plugins.shown_by_tui": "{name} 통해",
+ "plugins.rows_of": "{total}행 중 {shown}행",
+ "plugins.game_start": "시작",
+ "plugins.game_keys": "판을 클릭한 뒤 ←와 →로 수를 넘기고, Home과 End로 처음과 끝으로 갑니다.",
+ "plugins.picture_tui": "{size} {format} 그림: 데스크톱 앱이 그립니다.",
+ "plugins.none_claims": "이 파일을 읽는 설치된 플러그인이 없습니다",
+ "plugins.svg_bad": "SVG 그림이 올바른 XML이 아닙니다"
 }

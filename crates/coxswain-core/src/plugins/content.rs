@@ -314,9 +314,169 @@ pub fn plain_error(m: &str) -> String {
     out
 }
 
+/// A plugin's text as it is shown: control and disguising characters replaced, its line breaks
+/// and tabs kept.
+pub fn shown(s: &str) -> String {
+    s.chars().map(|c| if c != '\n' && c != '\t' && super::manifest::disguising(c) { '\u{FFFD}' } else { c }).collect()
+}
+
+/// A cell, a label, a field, a title: one line, shown, its line breaks and tabs replaced too.
+pub fn line(s: &str) -> String {
+    s.chars().map(|c| if super::manifest::disguising(c) { '\u{FFFD}' } else { c }).collect()
+}
+
+/// The widest a table's column is drawn in plain lines.
+const COLUMN: usize = 40;
+
+/// The preview as plain lines, as the terminal app shows it: its title, then its content. A
+/// picture is named with its alt text (it is drawn in the desktop app); a game shows its
+/// fields, its moves, then the board before the first move and after each move.
+pub fn lines(p: &Preview) -> String {
+    // shortcut: columns counted in characters, so wide letters (CJK) misalign; unicode-width if asked.
+    let width = |s: &str| s.chars().count();
+    let mut out = format!("{}\n\n", line(&p.title));
+    let fit = |s: &str, w: usize| {
+        let mut t = String::new();
+        for c in s.chars() {
+            if width(&t) + 1 > w { t.push('…'); break; }
+            t.push(c);
+        }
+        let pad = w.saturating_sub(width(&t));
+        t + &" ".repeat(pad)
+    };
+    match &p.content {
+        Content::Text(t) => out.push_str(&shown(t)),
+        Content::Table(t) => {
+            let cells = |r: &[String]| r.iter().map(|c| line(c)).collect::<Vec<_>>();
+            let head = cells(&t.columns);
+            let rows: Vec<Vec<String>> = t.rows.iter().map(|r| cells(r)).collect();
+            let widths: Vec<usize> = (0..head.len()).map(|i| std::iter::once(&head).chain(&rows).map(|r| width(&r[i])).max().unwrap_or(0).min(COLUMN)).collect();
+            let row = |r: &[String]| r.iter().zip(&widths).map(|(c, w)| fit(c, *w)).collect::<Vec<_>>().join(" │ ").trim_end().to_string();
+            out.push_str(&row(&head));
+            out.push('\n');
+            out.push_str(&widths.iter().map(|w| "─".repeat(*w)).collect::<Vec<_>>().join("─┼─"));
+            out.push('\n');
+            for r in &rows {
+                out.push_str(&row(r));
+                out.push('\n');
+            }
+            if let Some(n) = t.total.filter(|n| *n > t.rows.len() as u64) {
+                out.push_str(&format!("\n{}\n", crate::t!("plugins.rows_of", "shown" => t.rows.len(), "total" => n)));
+            }
+        }
+        Content::Tree(nodes) => {
+            for n in nodes {
+                let detail = if n.detail.is_empty() { String::new() } else { format!("  {}", line(&n.detail)) };
+                out.push_str(&format!("{}{}{detail}\n", "  ".repeat(n.depth.min(64) as usize), line(&n.label)));
+            }
+        }
+        Content::Picture(pic) => {
+            let format = if pic.format == PictureFormat::Png { "PNG" } else { "SVG" };
+            out.push_str(&format!("{}\n\n{}\n", crate::t!("plugins.picture_tui", "format" => format, "size" => crate::settings::human(pic.data.len() as u64)), line(&pic.alt)));
+        }
+        Content::Game(g) => {
+            for f in &g.fields {
+                out.push_str(&format!("{}: {}\n", line(&f.name), line(&f.value)));
+            }
+            let pieces: Vec<String> = g.pieces.iter().map(|p| line(p)).collect();
+            let w = pieces.iter().map(|p| width(p)).max().unwrap_or(1).max(1);
+            for (i, b) in g.positions.iter().enumerate() {
+                let head = match i {
+                    0 => crate::t!("plugins.game_start"),
+                    i => format!("{i}. {}", line(&g.moves[i - 1])),
+                };
+                out.push_str(&format!("\n{head}\n"));
+                for row in b.squares.chunks(usize::from(b.files.max(1))) {
+                    let cells: Vec<String> = row.iter().map(|&s| if s == 0 { fit("·", w) } else { fit(&pieces[usize::from(s) - 1], w) }).collect();
+                    out.push_str(cells.join(" ").trim_end());
+                    out.push('\n');
+                }
+            }
+        }
+    }
+    out
+}
+
+/// An SVG with what could reach outside it or run taken out: scripts, `<style>`, foreign
+/// content, event handlers, links and references to anything but its own `#ids`, and its
+/// document type (entities). Shown only as an `<img>`, which runs and fetches nothing anyway:
+/// this is a second wall. None when it is no well-formed XML.
+pub fn clean_svg(svg: &str) -> Option<String> {
+    use quick_xml::events::{BytesStart, Event};
+    use quick_xml::{Reader, Writer};
+    const DROP: &[&str] = &["script", "style", "foreignobject", "iframe", "object", "embed", "audio", "video", "animate", "set", "animatemotion", "animatetransform", "handler", "listener"];
+    let local = |n: &str| n.rsplit(':').next().unwrap_or(n).to_ascii_lowercase();
+    let dropped = |e: &BytesStart| DROP.contains(&local(e.name().as_ref()).as_str());
+    let keep = |e: &BytesStart| -> Option<BytesStart<'static>> {
+        let mut out = BytesStart::new(e.name().as_ref().to_string());
+        for a in e.attributes() {
+            let a = a.ok()?;
+            let key = local(a.key.as_ref());
+            let value = a.value.to_ascii_lowercase();
+            let outside = value.contains("url(") && !value.split("url(").skip(1).all(|u| u.trim_start_matches(['"', '\'', ' ']).starts_with('#'));
+            if key.starts_with("on") || ((key == "href" || key == "src") && !value.trim_start().starts_with('#')) || outside || value.contains("javascript:") {
+                continue;
+            }
+            out.push_attribute((a.key.as_ref(), a.value.as_ref()));
+        }
+        Some(out)
+    };
+    let mut r = Reader::from_str(svg);
+    let mut w = Writer::new(Vec::new());
+    let mut skip = 0usize;
+    loop {
+        match r.read_event().ok()? {
+            Event::Eof => break,
+            Event::Start(e) if skip > 0 || dropped(&e) => skip += 1,
+            Event::End(_) if skip > 0 => skip -= 1,
+            _ if skip > 0 => {}
+            Event::Empty(e) if dropped(&e) => {}
+            Event::Start(e) => w.write_event(Event::Start(keep(&e)?)).ok()?,
+            Event::Empty(e) => w.write_event(Event::Empty(keep(&e)?)).ok()?,
+            Event::DocType(_) | Event::PI(_) => {}
+            e => w.write_event(e).ok()?,
+        }
+    }
+    String::from_utf8(w.into_inner()).ok()
+}
+
+/// A picture as a `data:` address for the desktop app's `<img>`: a PNG as it is, an SVG
+/// cleaned first (`clean_svg`). None for an SVG that is no well-formed XML.
+pub fn picture_url(p: &Picture) -> Option<String> {
+    use base64::Engine;
+    let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+    Some(match p.format {
+        PictureFormat::Png => format!("data:image/png;base64,{}", b64(&p.data)),
+        PictureFormat::Svg => format!("data:image/svg+xml;base64,{}", b64(clean_svg(std::str::from_utf8(&p.data).ok()?)?.as_bytes())),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_svg_keeps_its_drawing_and_loses_what_reaches_out() {
+        let svg = r##"<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY x "y">]><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" onload="alert(1)"><script>alert(2)</script><style>@import url(http://evil/x.css);</style><a xlink:href="http://evil/"><rect width="5" height="5" fill="url(#g)" onclick="x()"/></a><image href="http://evil/p.png"/><use href="#r"/><circle style="fill:url(http://evil/f)" r="1"/><foreignObject><div>hi</div></foreignObject><text>ok &amp; fine</text></svg>"##;
+        let out = clean_svg(svg).unwrap();
+        for gone in ["onload", "script", "alert", "@import", "evil", "onclick", "foreignObject", "DOCTYPE", "ENTITY"] {
+            assert!(!out.contains(gone), "{gone} in {out}");
+        }
+        for kept in ["<rect", "fill=\"url(#g)\"", "<use href=\"#r\"", "ok &amp; fine"] {
+            assert!(out.contains(kept), "{kept} not in {out}");
+        }
+        assert!(clean_svg("<svg><g></svg>").is_none());
+    }
+
+    #[test]
+    fn lines_show_each_kind_plainly() {
+        let p = |content| Preview { title: "T\u{202e}x".into(), text: String::new(), content };
+        assert!(lines(&p(Content::Text("a\u{1b}[31m\tb\nc".into()))).starts_with("T\u{fffd}x\n\na\u{fffd}[31m\tb\nc"));
+        let tree = lines(&p(Content::Tree(vec![TreeNode { depth: 0, label: "root".into(), detail: String::new() }, TreeNode { depth: 1, label: "leaf".into(), detail: "1 KiB".into() }])));
+        assert!(tree.ends_with("root\n  leaf  1 KiB\n"), "{tree}");
+        let g = lines(&p(Content::Game(Game { fields: vec![], pieces: vec!["K".into(), "q".into()], moves: vec!["Ka2".into()], positions: vec![Board { files: 2, ranks: 2, squares: vec![1, 0, 0, 2] }, Board { files: 2, ranks: 2, squares: vec![0, 0, 1, 2] }] })));
+        assert!(g.contains("K ·\n· q\n") && g.contains("1. Ka2\n· ·\nK q\n"), "{g}");
+    }
 
     fn preview(content: Content) -> Preview {
         Preview {

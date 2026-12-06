@@ -5037,5 +5037,15 @@
  "manual.key_translate": "t tõlgi keelde: {language}",
  "manual.key_english": "t ingliskeelne leht",
  "manual.translate_off": "Lehe tõlkimiseks on vaja Küsi mudelit: sisseehitatud vestlusmudelit või serverit, kohas Sätted → Küsi.",
- "manual.translate_cut": "Tõlge tuli tagasi kärbituna või tühjana, seega seda ei säilitatud."
+ "manual.translate_cut": "Tõlge tuli tagasi kärbituna või tühjana, seega seda ei säilitatud.",
+ "plugins.reading": "Loetakse selle pistikprogrammiga…",
+ "plugins.reading_with": "Loetakse pistikprogrammiga {name}…",
+ "plugins.shown_by": "Näitab pistikprogramm {name} {version}",
+ "plugins.shown_by_tui": "pistikprogrammiga {name}",
+ "plugins.rows_of": "{shown} rida {total}-st",
+ "plugins.game_start": "Algus",
+ "plugins.game_keys": "Klõpsa laual; siis ← ja → käivad käike läbi, Home ja End viivad algusse ja lõppu.",
+ "plugins.picture_tui": "{format}-pilt, {size}: töölauarakendus joonistab selle.",
+ "plugins.none_claims": "ükski paigaldatud pistikprogramm ei loe seda faili",
+ "plugins.svg_bad": "selle SVG-pilt pole korrektne XML"
 }

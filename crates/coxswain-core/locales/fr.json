@@ -5135,5 +5135,15 @@
  "manual.key_translate": "t traduire en {language}",
  "manual.key_english": "t page anglaise",
  "manual.translate_off": "Traduire cette page demande Demander avec un modèle : le modèle de conversation intégré, ou un serveur, dans Réglages → Demander.",
- "manual.translate_cut": "La traduction est revenue tronquée ou vide, elle n’a donc pas été gardée."
+ "manual.translate_cut": "La traduction est revenue tronquée ou vide, elle n’a donc pas été gardée.",
+ "plugins.reading": "Lecture avec son extension…",
+ "plugins.reading_with": "Lecture avec {name}…",
+ "plugins.shown_by": "Affiché par l'extension {name} {version}",
+ "plugins.shown_by_tui": "via {name}",
+ "plugins.rows_of": "{shown} lignes sur {total}",
+ "plugins.game_start": "Début",
+ "plugins.game_keys": "Cliquez sur l'échiquier ; ensuite ← et → parcourent les coups, Début et Fin vont au début et à la fin.",
+ "plugins.picture_tui": "Une image {format} de {size} : l'application de bureau la dessine.",
+ "plugins.none_claims": "aucune extension installée ne lit ce fichier",
+ "plugins.svg_bad": "son image SVG n'est pas un XML bien formé"
 }

@@ -5135,5 +5135,15 @@
  "manual.key_translate": "t תרגום ל{language}",
  "manual.key_english": "t הדף באנגלית",
  "manual.translate_off": "תרגום הדף הזה דורש שאלה עם מודל: מודל הצ'אט המובנה, או שרת, בהגדרות ← שאלה.",
- "manual.translate_cut": "התרגום חזר קטוע או ריק, ולכן לא נשמר."
+ "manual.translate_cut": "התרגום חזר קטוע או ריק, ולכן לא נשמר.",
+ "plugins.reading": "קורא באמצעות התוסף שלו…",
+ "plugins.reading_with": "קורא באמצעות {name}…",
+ "plugins.shown_by": "מוצג על ידי התוסף {name} {version}",
+ "plugins.shown_by_tui": "באמצעות {name}",
+ "plugins.rows_of": "{shown} שורות מתוך {total}",
+ "plugins.game_start": "התחלה",
+ "plugins.game_keys": "לחץ על הלוח; אחר כך ← ו-→ עוברים בין המהלכים, Home ו-End הולכים להתחלה ולסוף.",
+ "plugins.picture_tui": "תמונת {format} בגודל {size}: האפליקציה השולחנית מציירת אותה.",
+ "plugins.none_claims": "אף תוסף מותקן לא קורא קובץ זה",
+ "plugins.svg_bad": "תמונת ה-SVG שלו אינה XML תקין"
 }

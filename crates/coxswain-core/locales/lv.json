@@ -5135,5 +5135,15 @@
  "manual.key_translate": "t tulkot: {language}",
  "manual.key_english": "t angļu valodas lapa",
  "manual.translate_off": "Lai tulkotu šo lapu, vajag Jautāt ar modeli: iebūvēto tērzēšanas modeli vai serveri, Iestatījumi → Jautāt.",
- "manual.translate_cut": "Tulkojums atgriezās saīsināts vai tukšs, tāpēc tas netika paturēts."
+ "manual.translate_cut": "Tulkojums atgriezās saīsināts vai tukšs, tāpēc tas netika paturēts.",
+ "plugins.reading": "Lasa ar tā spraudni…",
+ "plugins.reading_with": "Lasa ar {name}…",
+ "plugins.shown_by": "Rāda spraudnis {name} {version}",
+ "plugins.shown_by_tui": "ar {name}",
+ "plugins.rows_of": "{shown} rindas no {total}",
+ "plugins.game_start": "Sākums",
+ "plugins.game_keys": "Noklikšķiniet uz dēļa; tad ← un → iet cauri gājieniem, Home un End – uz sākumu un beigām.",
+ "plugins.picture_tui": "{format} attēls, {size}: to zīmē darbvirsmas lietotne.",
+ "plugins.none_claims": "neviens instalēts spraudnis nelasa šo failu",
+ "plugins.svg_bad": "tā SVG attēls nav pareizi veidots XML"
 }

@@ -5030,5 +5030,15 @@
  "manual.key_translate": "t թարգմանել՝ {language}",
  "manual.key_english": "t անգլերեն էջ",
  "manual.translate_off": "«Թարգմանել այս էջը»-ի համար պետք է Հարցնել՝ մոդելով․ ներկառուցված զրուցային մոդելը կամ սերվեր, Կարգավորումներ → Հարցնել բաժնում։",
- "manual.translate_cut": "Թարգմանությունը վերադարձավ կրճատված կամ դատարկ, ուստի չպահվեց։"
+ "manual.translate_cut": "Թարգմանությունը վերադարձավ կրճատված կամ դատարկ, ուստի չպահվեց։",
+ "plugins.reading": "Կարդացվում է իր հավելմամբ…",
+ "plugins.reading_with": "Կարդացվում է {name}-ով…",
+ "plugins.shown_by": "Ցույց է տալիս {name} {version} հավելումը",
+ "plugins.shown_by_tui": "{name}-ի միջոցով",
+ "plugins.rows_of": "{shown} տող {total}-ից",
+ "plugins.game_start": "Սկիզբ",
+ "plugins.game_keys": "Սեղմեք տախտակին, ապա ← և → անցնում են քայլերով, Home-ը և End-ը՝ սկիզբ և վերջ։",
+ "plugins.picture_tui": "{format} նկար, {size}․ այն գծում է աշխատասեղանի հավելվածը։",
+ "plugins.none_claims": "ոչ մի տեղադրված հավելում չի կարդում այս ֆայլը",
+ "plugins.svg_bad": "նրա SVG նկարը ճիշտ կազմված XML չէ"
 }
