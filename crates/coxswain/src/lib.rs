@@ -535,6 +535,9 @@ pub enum Dialog {
     Input { title: String, label: String, value: String, prompt: Prompt },
     /// Delete `paths`; `forever` skips the trash.
     Confirm { title: String, text: String, paths: Vec<PathBuf>, forever: bool },
+    /// F8 refused by folders on the way open to other users, all the user's own: close them
+    /// (`fs::close_on_way`) and move `paths` to the bin (#1264).
+    CloseOpen { title: String, text: String, paths: Vec<PathBuf> },
     /// Pick mode with `--save`: `path` is there; may the program that asked replace it?
     Overwrite { title: String, text: String, path: PathBuf },
     /// A game database too large to open inside its archive: unpack it beside the archive, and
@@ -635,7 +638,7 @@ fn feature_of(d: &Dialog) -> Option<&'static str> {
             Prompt::SplitSize(_) => "split_and_join",
             Prompt::SaveAs => "pick",
         },
-        Dialog::Confirm { .. } => "delete",
+        Dialog::Confirm { .. } | Dialog::CloseOpen { .. } => "delete",
         Dialog::Overwrite { .. } => "pick",
         Dialog::Beside { .. } => "chess",
         Dialog::Bin { .. } => "bin",
@@ -906,6 +909,8 @@ struct Job {
     stop: Option<Arc<std::sync::atomic::AtomicBool>>,
     /// How far inside the item it is on, where that is known (an extract).
     bytes: Arc<coxswain_core::undo::Bytes>,
+    /// Why a put in the bin was refused by folders on the way, and the fix (`JobMsg::Way`).
+    way: Option<OpenWay>,
 }
 
 impl Job {
@@ -924,10 +929,16 @@ impl Job {
     }
 }
 
+/// `fs::open_way`: why, the fix's label, the paths kept out.
+type OpenWay = (String, Option<String>, Vec<PathBuf>);
+
 enum JobMsg {
     At(usize),
     /// What failed, what can be undone of what did not, and when stopped, how far it got.
     Done(Vec<(PathBuf, std::io::Error)>, Record, Option<String>),
+    /// Before `Done` of a put in the bin that failed: why folders on the way kept items out,
+    /// and the fix (`fs::open_way`), looked at on the job's thread.
+    Way(Option<OpenWay>),
     /// An undo has ended: what came of it.
     Undone(coxswain_core::undo::Undone),
 }
@@ -3972,11 +3983,14 @@ impl App {
         let counted = bytes.clone();
         std::thread::spawn(move || {
             let r = coxswain_core::undo::run_counted(job_op(op), &items, &to, pw.as_deref(), &flag, &counted, |i| drop(tx.send(JobMsg::At(i))));
+            if op == Some(Transfer::Delete(false)) && !r.failed.is_empty() {
+                let _ = tx.send(JobMsg::Way(coxswain_core::fs::open_way(&r.failed.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>())));
+            }
             let _ = tx.send(JobMsg::Done(r.failed, r.rec, r.stopped));
         });
         let line = t!("status.busy", "what" => Self::describe(&src));
         let select = select.map(|n| (self.active, n));
-        let job = Job { op, src, dst, password, select, line, rx, stop: Some(stop), bytes };
+        let job = Job { op, src, dst, password, select, line, rx, stop: Some(stop), bytes, way: None };
         self.status = Some(job.shown());
         self.job = Some(job);
     }
@@ -4005,6 +4019,7 @@ impl App {
                 }
                 JobMsg::At(_) => {}
                 JobMsg::Done(failed, rec, stopped) => done = Some((failed, Some(rec), stopped)),
+                JobMsg::Way(w) => job.way = w,
                 JobMsg::Undone(u) => undone = Some(u),
             }
         }
@@ -4045,7 +4060,7 @@ impl App {
     /// for just what was locked.
     /// `stopped`: Esc stopped it, and the line that says how far it got.
     fn finish(&mut self, job: Job, failed: Vec<(PathBuf, std::io::Error)>, rec: Option<Record>, stopped: Option<String>) {
-        let Job { op, src, dst, password, select, .. } = job;
+        let Job { op, src, dst, password, select, way, .. } = job;
         let was_stopped = stopped.is_some();
         // Again now it has ended: a folder measured while it ran would keep a size halfway.
         self.changed(&job_op(op).touches(&src, &dst));
@@ -4092,6 +4107,17 @@ impl App {
         };
         let whole = failed.is_empty() && !was_stopped;
         self.after_op(ok + &hint, fail, errors);
+        // Kept out of their disk's bin by folders open to other users: why, and the fix when the
+        // folders are the user's own (#1264).
+        if let Some((why, fix, paths)) = way
+            && let Some(Dialog::Message { title, text }) = self.dialog.take()
+        {
+            let text = format!("{why}\n\n{text}");
+            self.dialog = Some(match fix {
+                Some(_) => Dialog::CloseOpen { title, text, paths },
+                None => Dialog::Message { title, text },
+            });
+        }
         if let Some((side, n)) = select {
             self.panels[side].select_name(&n);
         }
@@ -4129,7 +4155,7 @@ impl App {
             let _ = tx.send(JobMsg::Undone(u));
         });
         self.status = Some(line.clone());
-        self.job = Some(Job { op: None, src: vec![], dst: PathBuf::new(), password: None, select: None, line, rx, stop: Some(stop), bytes: Arc::default() });
+        self.job = Some(Job { op: None, src: vec![], dst: PathBuf::new(), password: None, select: None, line, rx, stop: Some(stop), bytes: Arc::default(), way: None });
     }
 
     fn pack(&mut self, src: Vec<PathBuf>, to: PathBuf, password: Option<String>) {
@@ -4465,6 +4491,14 @@ impl App {
                 (KeyCode::Enter, _) | (_, Some('y' | 'Y')) => self.delete(paths, forever),
                 _ if esc || matches!(ch, Some('n' | 'N')) => {}
                 _ => self.dialog = Some(Dialog::Confirm { title, text, paths, forever }),
+            },
+            Dialog::CloseOpen { title, text, paths } => match (key.code, ch) {
+                (KeyCode::Enter, _) | (_, Some('y' | 'Y')) => match coxswain_core::fs::close_on_way(&paths) {
+                    Ok(()) => self.transfer(Transfer::Delete(false), paths, PathBuf::new(), None, None),
+                    Err(e) => self.dialog = Some(failure(t!("bin.failed"), &e.to_string())),
+                },
+                _ if esc || matches!(ch, Some('n' | 'N')) => {}
+                _ => self.dialog = Some(Dialog::CloseOpen { title, text, paths }),
             },
             Dialog::Media { title, text, op, files } => match (key.code, ch) {
                 (KeyCode::Enter, _) | (_, Some('y' | 'Y')) => self.media_start(op, files),
@@ -7074,7 +7108,7 @@ mod tests {
         let d = crate::test_dir("panels");
         let mut app = app(d.clone(), d.clone());
         let (_tx, rx) = mpsc::channel();
-        app.job = Some(Job { op: Some(Transfer::Copy), src: vec![d.join("a.txt")], dst: d, password: None, select: None, line: "busy".into(), rx, stop: None, bytes: Arc::default() });
+        app.job = Some(Job { op: Some(Transfer::Copy), src: vec![d.join("a.txt")], dst: d, password: None, select: None, line: "busy".into(), rx, stop: None, bytes: Arc::default(), way: None });
         app.act(Action::Quit);
         assert!(app.quit && app.job.is_some(), "the first waits");
         assert!(app.status.as_deref().is_some_and(|s| s.contains("F10")), "{:?}", app.status);
@@ -7107,7 +7141,7 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         tx.send(JobMsg::At(0)).unwrap();
         drop(tx);
-        app.job = Some(Job { op: Some(Transfer::Copy), src: vec![d.join("a.txt")], dst: d, password: None, select: None, line: "busy".into(), rx, stop: None, bytes: Arc::default() });
+        app.job = Some(Job { op: Some(Transfer::Copy), src: vec![d.join("a.txt")], dst: d, password: None, select: None, line: "busy".into(), rx, stop: None, bytes: Arc::default(), way: None });
         app.poll_job();
         assert!(app.job.is_none());
         assert!(matches!(app.dialog, Some(Dialog::Message { .. })), "and says so");
@@ -7121,7 +7155,7 @@ mod tests {
         let mut app = app(d.clone(), d.clone());
         let (tx, rx) = mpsc::channel();
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        app.job = Some(Job { op: Some(Transfer::Copy), src: vec![d.join("a.txt")], dst: d.clone(), password: None, select: None, line: "busy".into(), rx, stop: Some(stop.clone()), bytes: Arc::default() });
+        app.job = Some(Job { op: Some(Transfer::Copy), src: vec![d.join("a.txt")], dst: d.clone(), password: None, select: None, line: "busy".into(), rx, stop: Some(stop.clone()), bytes: Arc::default(), way: None });
         assert!(app.job.as_ref().unwrap().shown().contains("Esc"), "the line says Esc stops it");
         app.key_typed(Key::new(KeyCode::Esc, false, false, false));
         assert!(stop.load(std::sync::atomic::Ordering::Relaxed), "stopped");

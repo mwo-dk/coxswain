@@ -140,9 +140,18 @@ way first. When a folder on the way to the file is someone else's, or others may
 without the sticky bit (`777`), or a shared group such as `users` may write it, the file stays
 where it is and the dialog of what could not be done says *Other users can change the folder …
 on the way: not moved to the bin, which could not put it back*, naming the folder. Marked among
-other files, the others still go to the bin. When the folder is yours, `chmod g-w,o-w` on it
-lets **F8** through; else move the file into a folder of yours first (**F6**), or delete it for
-good with **Shift+F8**. Run as root, a user's folder that only that user may write passes when
+other files, the others still go to the bin. The file never goes to the bin in your home
+folder instead: the disk's own bin is where it belongs.
+
+When every such folder is yours, the dialog offers the fix: *Close the folder to other users and
+move to the bin*, a button in the desktop app and **Enter** in the terminal app (its key line says
+*Enter Close the folder to other users and move to the bin · Esc Cancel*). It takes write access
+away from other users and the group (`chmod go-w`) on each of those folders, checks the way again
+by the same rule, and moves the file to the disk's bin. A folder that is someone else's (or
+root's), or that an ACL keeps open (on FreeBSD, NetBSD and illumos; on Linux `go-w` closes the
+ACL's mask too), gets no fix: the dialog says why, *The folder belongs to … not to you: only they
+or root can close it to other users*, or to change its ACL. Then move the file into a folder of
+yours first (**F6**), or delete it for good with **Shift+F8**. Run as root, a user's folder that only that user may write passes when
 the folder it is in is closed to others too, as for a restore; a user's `775` folder or one
 under a sticky top (a `/tmp` on a disk of its own) does not. In the Flatpak the desktop's own
 `gio trash` puts the file, without this check.

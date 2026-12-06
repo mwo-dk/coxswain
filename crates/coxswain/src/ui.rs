@@ -779,8 +779,9 @@ fn dialog(f: &mut Frame, app: &mut App) {
             input_line(f, app, b, &shown);
             f.render_widget(Paragraph::new(keys(&prompt.verb())).centered(), c);
         }
-        Dialog::Confirm { title, text, .. } | Dialog::Overwrite { title, text, .. } | Dialog::Switch { title, text, .. } | Dialog::Server { title, text, .. } | Dialog::Bin { title, text, .. } => {
+        Dialog::Confirm { title, text, .. } | Dialog::Overwrite { title, text, .. } | Dialog::Switch { title, text, .. } | Dialog::Server { title, text, .. } | Dialog::Bin { title, text, .. } | Dialog::CloseOpen { title, text, .. } => {
             let verb = match app.dialog.as_ref() {
+                Some(Dialog::CloseOpen { .. }) => t!("bin.close_and_trash"),
                 Some(Dialog::Overwrite { .. }) => t!("pick.overwrite_yes"),
                 Some(Dialog::Bin { free_name: true, .. }) => t!("bin.free_name"),
                 Some(Dialog::Bin { op, .. }) => Action::from_bin(*op).label(),

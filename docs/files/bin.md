@@ -194,7 +194,7 @@ sticky bit, could be swapped for a link while the file moves, so the restore sto
 dialog of what could not be done says *Other users can change the folder … on the way: not put
 back*, naming the folder. A folder its group may write (`775`) passes only when that group is
 your own (named as you are, your primary group, no other member); a shared group such as `users`
-does not. Run as root, a restore also passes a user's folder that only that user may write
+does not. (**F8** offers to close such a folder of yours for you: [Delete](delete.md#why-does-f8-say-other-users-can-change-a-folder).) Run as root, a restore also passes a user's folder that only that user may write
 (their home, a checkout of theirs: no sticky bit, no group or others writing) when the folder it
 is in is closed to others too, but never a second user's folder below it. `chmod g-w,o-w` on
 that folder lets the restore through, or copy the item out with **F5**. A folder with an ACL

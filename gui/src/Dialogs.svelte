@@ -787,6 +787,8 @@
         <div class="buttons">
           <!-- What is missing or off: Settings at the place to change it. -->
           {#if m.settings}<button onclick={() => (ui.modal = { kind: "settings", section: m.settings })}>{t("preview.settings")}</button>{/if}
+          <!-- F8 kept out by folders of the user's own open to others: close them and move (#1264). -->
+          {#if m.fix}<button onclick={m.fix.run}>{m.fix.label}</button>{/if}
           <button class="primary" bind:this={input} onclick={close}>{t("common.close")}</button>
         </div>
         <p class="keys">{t("dialog.keys_one", { verb: t("common.close") })}</p>

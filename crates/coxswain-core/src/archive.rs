@@ -2058,7 +2058,8 @@ pub fn extract(path: &Path, dest_dir: &Path) -> io::Result<PathBuf> {
     extract_locked(path, dest_dir, None)
 }
 
-/// The folder `extract` makes for `path` in `dest_dir`: the archive's name without its ending.
+/// The folder `extract` makes for `path` in `dest_dir`: the archive's name without its ending, or
+/// the first free `name (2)` when that is taken.
 pub(crate) fn extract_target(path: &Path, dest_dir: &Path) -> PathBuf {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let lower = name.to_lowercase();
@@ -2071,10 +2072,20 @@ pub(crate) fn extract_target(path: &Path, dest_dir: &Path) -> PathBuf {
             |e| name.len() - e.len(),
         );
     // An OCI layout's `index.json` comes out under its folder's name.
-    match path.parent().and_then(Path::file_name) {
-        Some(d) if crate::container_image::layout_index(path) => dest_dir.join(d),
-        _ => dest_dir.join(&name[..stem_len]),
+    let base = match path.parent().and_then(Path::file_name) {
+        Some(d) if crate::container_image::layout_index(path) => d.to_string_lossy().into_owned(),
+        _ => name[..stem_len].to_string(),
+    };
+    // A name taken (`twice` beside `twice.zip`, from `twice.tar` extracted before): the first
+    // free one, `twice (2)`, as a copy beside its source is named (#1269).
+    // An archive named only by its ending (`.zip`) keeps its plain place, refused when taken.
+    if base.is_empty() {
+        return dest_dir.join(base);
     }
+    (1..)
+        .map(|n| dest_dir.join(if n == 1 { base.clone() } else { format!("{base} ({n})") }))
+        .find(|p| std::fs::symlink_metadata(p).is_err())
+        .expect("a free name")
 }
 
 /// `extract`, with the password of a locked archive. Stopped half way, the folder keeps what
@@ -4202,10 +4213,8 @@ fn copy_out_with(
             .filter(|it| !it.dir && (it.name == inner || it.name.starts_with(&prefix)))
             .find(|it| !seen.insert(it.name))
         {
-            return Err(crate::fs::exists(&match it.name.strip_prefix(&prefix) {
-                Some(rest) => to.join(rest),
-                None => to.to_path_buf(),
-            }));
+            // Said as it is, not as a file in the way that is not there (#1269).
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, crate::t!("archive.name_twice_move", "name" => it.name)));
         }
         // A zip's list can hide it: the zip crate reads such a name once.
         if kind(archive) == Some(Kind::Zip) {
@@ -6043,6 +6052,7 @@ mod tests {
             assert_eq!(std::fs::read_to_string(got).unwrap(), "newer", "{pass}");
             let err = crate::fs::rename(&one.join("a.txt"), &out.join("moved.txt")).unwrap_err();
             assert_eq!(err.kind(), io::ErrorKind::AlreadyExists, "{pass}");
+            assert_eq!(err.to_string(), crate::t!("archive.name_twice_move", "name" => "a.txt"), "{pass}");
             assert!(!out.join("moved.txt").exists(), "{pass}: nothing written");
             assert_eq!(std::fs::read(&one).unwrap(), held, "{pass}: the tar as it was");
             list(&one, 10).unwrap();
@@ -8249,10 +8259,10 @@ mod tests {
             std::fs::read_to_string(out.join("sub/a.txt")).unwrap(),
             "hello"
         );
-        assert!(
-            extract(&zp, &d).is_err(),
-            "never extracts over an existing folder"
-        );
+        // Never over a folder that is there: beside it, under the first free name (#1269).
+        let again = extract(&zp, &d).unwrap();
+        assert_eq!(again, d.join("pack (2)"));
+        assert_eq!(std::fs::read_to_string(again.join("sub/a.txt")).unwrap(), "hello");
 
         let tp = d.join("pack2.tar.gz");
         let gz =
