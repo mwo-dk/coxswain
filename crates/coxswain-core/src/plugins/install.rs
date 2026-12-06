@@ -161,22 +161,40 @@ impl Package {
     /// Deletes the code compiled for this package when no installed plugin has the same entry:
     /// after an install declined, or a test of a package that is not installed.
     pub fn forget_compiled(&self) {
-        let installed = list().into_iter().flatten().any(|(m, dir)| {
-            read_plain(&dir.join(&m.entry), Limits::default().wasm_bytes)
-                .is_ok_and(|e| e == self.entry)
-        });
-        if !installed {
-            super::cache::forget(&self.entry);
-        }
+        forget_unless_installed(&self.entry);
     }
 
     /// Installs it, replacing an installed one of the same id only when `replace`. Call `load`
-    /// first. Returns the plugin's folder.
+    /// first. Returns the plugin's folder. The code compiled for it is kept only when it is
+    /// installed; a replaced version's goes.
     pub fn install(&self, replace: bool) -> Result<PathBuf, String> {
         let root = folder().ok_or_else(|| t!("plugin.no_folder"))?;
+        let old = installed_in(&root, &self.manifest.id)
+            .and_then(Result::ok)
+            .and_then(|(m, dir)| {
+                read_plain(&dir.join(&m.entry), Limits::default().wasm_bytes).ok()
+            });
         let done = install_in(&root, self, replace);
+        match &done {
+            Err(_) => self.forget_compiled(),
+            Ok(_) => {
+                if let Some(old) = old.filter(|o| *o != self.entry) {
+                    forget_unless_installed(&old);
+                }
+            }
+        }
         super::registry::changed();
         done
+    }
+}
+
+/// Deletes the code compiled for the entry `wasm` when no installed plugin has it.
+fn forget_unless_installed(wasm: &[u8]) {
+    let installed = list().into_iter().flatten().any(|(m, dir)| {
+        read_plain(&dir.join(&m.entry), Limits::default().wasm_bytes).is_ok_and(|e| e == wasm)
+    });
+    if !installed {
+        super::cache::forget(wasm);
     }
 }
 
@@ -219,8 +237,8 @@ fn shown_entry(name: &str) -> String {
 /// are unpacked, each after its local header is found to agree with the directory, and with its
 /// cap counted while it is (a size the archive states falsely gains nothing).
 fn read_zip(path: &Path) -> Result<Package, String> {
-    use std::collections::HashSet;
     use crate::zip_dir::{self, Central};
+    use std::collections::HashSet;
     let shown = super::content::plain_error(&path.display().to_string());
     let refused = |why: String| t!("plugin.zip_refused", "path" => shown, "why" => why);
     let unreadable = |e: std::io::Error| {
@@ -239,7 +257,11 @@ fn read_zip(path: &Path) -> Result<Package, String> {
     let mut seen = HashSet::new();
     let mut wrong = None;
     zip_dir::entries(&mut file, &mut |c| {
-        let name = c.name.strip_suffix('/').unwrap_or(&c.name).to_ascii_lowercase();
+        let name = c
+            .name
+            .strip_suffix('/')
+            .unwrap_or(&c.name)
+            .to_ascii_lowercase();
         let n = shown_entry(&c.name);
         let kind = c.unix_type();
         wrong = if all.len() == MAX_ENTRIES {
@@ -274,14 +296,20 @@ fn read_zip(path: &Path) -> Result<Package, String> {
     let mut data_at = Vec::with_capacity(all.len());
     for (_, c) in &all {
         if c.stored_later() {
-            return Err(refused(t!("plugin.zip_stored_later", "name" => shown_entry(&c.name))));
+            return Err(refused(
+                t!("plugin.zip_stored_later", "name" => shown_entry(&c.name)),
+            ));
         }
         match c.local_record(&mut file).map_err(unreadable)? {
             Some((data, end)) => {
                 records.push((c.at, end));
                 data_at.push(data);
             }
-            None => return Err(refused(t!("plugin.zip_headers", "name" => shown_entry(&c.name)))),
+            None => {
+                return Err(refused(
+                    t!("plugin.zip_headers", "name" => shown_entry(&c.name)),
+                ));
+            }
         }
     }
     records.sort_unstable();
@@ -301,7 +329,9 @@ fn read_zip(path: &Path) -> Result<Package, String> {
         while let Some(i) = name[at..].find('/') {
             let parent = &name[..at + i];
             if files.iter().any(|(f, _)| f.eq_ignore_ascii_case(parent)) {
-                return Err(refused(t!("plugin.zip_twice", "name" => shown_entry(parent))));
+                return Err(refused(
+                    t!("plugin.zip_twice", "name" => shown_entry(parent)),
+                ));
             }
             at += i + 1;
         }
@@ -356,7 +386,9 @@ fn read_zip(path: &Path) -> Result<Package, String> {
         let mut sum = flate2::Crc::new();
         sum.update(&out);
         if !whole || out.len() as u64 != c.size || sum.sum() != crc {
-            return Err(refused(t!("plugin.zip_headers", "name" => shown_entry(&c.name))));
+            return Err(refused(
+                t!("plugin.zip_headers", "name" => shown_entry(&c.name)),
+            ));
         }
         Ok(out)
     };

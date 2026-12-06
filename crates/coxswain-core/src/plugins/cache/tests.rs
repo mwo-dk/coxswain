@@ -193,6 +193,11 @@ fn the_least_recently_used_go_when_a_write_passes_the_cap() {
 /// A component of one core module with one function of type `params` i32s -> (), its `locals`
 /// i32 locals, and `code` (its `end` added).
 fn function(params: usize, locals: u32, code: &[u8]) -> Vec<u8> {
+    functions(1, params, locals, code)
+}
+
+/// `n` such functions, in a module with a table of 10 functions (`call_indirect`, `table.*`).
+fn functions(n: usize, params: usize, locals: u32, code: &[u8]) -> Vec<u8> {
     let mut body = Vec::new();
     if locals == 0 {
         body.push(0);
@@ -203,9 +208,12 @@ fn function(params: usize, locals: u32, code: &[u8]) -> Vec<u8> {
     }
     body.extend_from_slice(code);
     body.push(0x0b);
-    let mut code = vec![1];
-    leb(body.len(), &mut code);
-    code.extend_from_slice(&body);
+    let mut code = Vec::new();
+    leb(n, &mut code);
+    for _ in 0..n {
+        leb(body.len(), &mut code);
+        code.extend_from_slice(&body);
+    }
     let mut ty = vec![1, 0x60];
     leb(params, &mut ty);
     ty.extend(std::iter::repeat_n(0x7f, params));
@@ -214,7 +222,15 @@ fn function(params: usize, locals: u32, code: &[u8]) -> Vec<u8> {
     module.push(1);
     leb(ty.len(), &mut module);
     module.extend_from_slice(&ty);
-    module.extend_from_slice(&[3, 2, 1, 0, 10]);
+    let mut funcs = Vec::new();
+    leb(n, &mut funcs);
+    funcs.extend(std::iter::repeat_n(0, n));
+    module.push(3);
+    leb(funcs.len(), &mut module);
+    module.extend_from_slice(&funcs);
+    // A table of funcref, 10 at least.
+    module.extend_from_slice(&[4, 4, 1, 0x70, 0x00, 10]);
+    module.push(10);
     leb(code.len(), &mut module);
     module.extend_from_slice(&code);
     let mut b = b"\0asm\x0d\x00\x01\x00".to_vec();
@@ -319,6 +335,25 @@ fn a_function_that_would_take_gigabytes_or_minutes_to_compile_is_refused_unread_
         ),
         "taking or giving values",
     );
+    // What wasmtime makes several blocks of: 25,000 call_indirect (125 KiB) took 6.5 s, 100,000
+    // ran 60 s and 1.8 GB; 25,000 table.copy took 9 s and 0.9 GB.
+    let call_indirect = |n| [0x20, 0x00, 0x11, 0x00, 0x00].repeat(n);
+    refused(
+        &function(0, 1, &call_indirect(8_001)),
+        "blocks and branches",
+    );
+    refused(
+        &function(0, 1, &call_indirect(25_000)),
+        "blocks and branches",
+    );
+    let table_copy = [0x20, 0x00, 0x20, 0x00, 0x20, 0x00, 0xfc, 0x0e, 0x00, 0x00].repeat(5_334);
+    refused(&function(0, 1, &table_copy), "blocks and branches");
+    // Many functions each under the cap: in this process, where nothing else bounds the time,
+    // the file's total is capped; the child (bounded by its deadline and memory) takes it.
+    let many = functions(60, 0, 1, &call_indirect(7_999));
+    let m = wasm::screen(&many, &wasm::IN_PROCESS).unwrap_err();
+    assert!(m.contains("in all"), "{m}");
+    wasm::screen(&many, &wasm::CHILD).unwrap();
     // The real shapes pass: componentize-py's 280 variables and 16,299 blocks, componentize-js's
     // 186 and 9,531 with 1,254 ifs with a result.
     for caps in [&wasm::IN_PROCESS, &wasm::CHILD] {
@@ -344,7 +379,13 @@ fn measure() {
         let wasm = std::fs::read(&p).unwrap();
         wasm::screen(&wasm, &wasm::CHILD).unwrap();
         let (mut v, mut b, mut vb, mut bytes, mut c, mut cv) = (0, 0, 0, 0, 0, 0);
+        // Each function's blocks once, at its end (a function's first shape has 0 blocks).
+        let (mut total, mut last) = (0, 0);
         wasm::walk(&wasm, |s| {
+            if s.blocks == 0 {
+                total += last;
+            }
+            last = s.blocks;
             c = c.max(s.typed);
             cv = cv.max(s.carried);
             v = v.max(s.variables);
@@ -354,8 +395,9 @@ fn measure() {
             Ok(())
         })
         .unwrap();
+        total += last;
         println!(
-            "{}: variables {v}, blocks {b}, variables x blocks {vb}, typed blocks {c} carrying {cv}, largest {bytes} bytes",
+            "{}: total blocks {total}, variables {v}, blocks {b}, variables x blocks {vb}, typed blocks {c} carrying {cv}, largest {bytes} bytes",
             p.display()
         );
     }
@@ -536,4 +578,61 @@ fn a_child_refuses_a_component_importing_what_the_contract_does_not_give() {
         matches!(&got, Err(Error::Load(m)) if m.contains("coxswain:plugin/secret")),
         "{got:?}"
     );
+}
+
+#[test]
+fn a_failed_load_leaves_no_lock() {
+    let wasm = component_importing("coxswain:plugin/secret-too@0.1.0");
+    let key = Key::new(&wasm::engine_with(false).unwrap(), &wasm);
+    assert!(Plugin::load_cached(&wasm, &Limits::default()).is_err());
+    let lock = format!("{}.lock", key.name());
+    assert!(!cache_dir().entries().iter().any(|(n, ..)| *n == lock));
+}
+
+#[test]
+fn a_replaced_version_takes_its_compiled_code_with_it() {
+    use super::super::install::{self, Package};
+    let sample = Path::new(&std::env::var_os("COXSWAIN_SAMPLE_PLUGIN").unwrap())
+        .parent()
+        .unwrap()
+        .join("sample-plugin");
+    // A second version: the same plugin with a custom section added, under its own id.
+    let t = Tmp::new();
+    let pkg = |version: &str, extra: &[u8]| {
+        let d = t.0.join(version);
+        std::fs::create_dir_all(&d).unwrap();
+        let toml = std::fs::read_to_string(sample.join("plugin.toml"))
+            .unwrap()
+            .replace("id = \"sample\"", "id = \"sample-replaced\"")
+            .replace("version = \"0.1.0\"", &format!("version = \"{version}\""));
+        std::fs::write(d.join("plugin.toml"), toml).unwrap();
+        let mut wasm = std::fs::read(sample.join("sample.wasm")).unwrap();
+        wasm.extend_from_slice(extra);
+        std::fs::write(d.join("sample.wasm"), &wasm).unwrap();
+        (Package::read(&d).unwrap(), wasm)
+    };
+    let (one, wasm_one) = pkg("0.1.0", &[]);
+    // A custom section: id 0, size 2, name of length 1, "x".
+    let (two, wasm_two) = pkg("0.2.0", &[0, 2, 1, b'x']);
+    let compiled = |wasm: &[u8]| {
+        let prefix = format!("{}-", hex(&Sha256::digest(wasm)));
+        cache_dir()
+            .entries()
+            .iter()
+            .any(|(n, ..)| n.starts_with(&prefix) && n.ends_with(SUFFIX))
+    };
+    one.load().unwrap();
+    one.install(true).unwrap();
+    assert!(compiled(&wasm_one));
+    two.load().unwrap();
+    two.install(true).unwrap();
+    assert!(compiled(&wasm_two));
+    assert!(!compiled(&wasm_one), "the replaced version's code went");
+    // An install refused (already installed, not to be replaced) keeps nothing of its own.
+    let (three, wasm_three) = pkg("0.3.0", &[0, 2, 1, b'y']);
+    three.load().unwrap();
+    assert!(three.install(false).is_err());
+    assert!(!compiled(&wasm_three));
+    install::remove("sample-replaced").unwrap();
+    assert!(!compiled(&wasm_two));
 }

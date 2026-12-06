@@ -146,10 +146,13 @@ a preview starts at once.
   start one compile; the second waits for it.
 - **Its memory is bounded.** The compiling process is held to 4 GiB and writes no core file: on
   Linux, the BSDs and illumos by a resource limit on its address space, on Windows by a job. macOS
-  does not enforce that limit, so there Coxswain watches the process's resident size while it
-  waits and stops it past 4 GiB (*compiling took more than 4 GiB*). On every system the screen
-  below keeps one function's need far under that. A program that cannot start that process (a
-  library using Coxswain's core) compiles in its own process with no limit but the screen.
+  does not enforce that limit, so there Coxswain watches the process's footprint (compressed
+  memory included) while it waits and stops it past 4 GiB (*compiling took more than 4 GiB*).
+- **What bounds a compile.** In that process: the deadline and the memory limit. The screen below
+  is a filter for the shapes known to be costly, so that ordinary plugins never come near them; it
+  is not the bound. A program that cannot start that process (a library using Coxswain's core)
+  compiles in its own, with no deadline or memory limit: there only the screen bounds it, with a
+  cap on the whole file as well (below).
 - **What would make Cranelift take gigabytes, or minutes, is refused before it compiles.** Each
   function is validated and counted first, in time linear in its size:
 
@@ -157,24 +160,35 @@ a preview starts at once.
   |---|---|---|---|
   | Code | The function's size | 512 KiB (128 KiB in the app's own process) | Compiling time grows faster than size |
   | Variables | Parameters, locals, and the most values its stack holds at once | 4,096 | 50,000 locals in 64 KiB took 3.5 GB |
-  | Blocks and branches | Every block, `else`, branch, `br_table` target and return (calls cost little: 64,000 took 0.9 s) | 32,000 | Time grows with their square: 20,000 `if`s took 3.2 s, 32,000 8 s, 64,000 26 s, 125,000 `br_if`s 125 s |
+  | Blocks and branches | Every block, `else`, branch, `br_table` target and return; `call_indirect`, `call_ref`, `table.get`, `table.grow` and `table.init` count 4 each, `table.copy` 6, `table.fill` 2 (wasmtime makes several blocks of each; plain calls cost little: 64,000 took 0.9 s) | 32,000 | Time grows with their square: 20,000 `if`s took 3.2 s, 32,000 8 s, 64,000 26 s, 125,000 `br_if`s 125 s; 25,000 `table.copy`s 9 s and 0.9 GB |
   | Variables × blocks | Values live across blocks | 2,000,000 | 62 locals read after 32,000 `if`s took 0.37 GB; eight such functions at once 2.8 GB |
   | Blocks taking or giving values | An `if` with a result, a block with a function type | 4,000, carrying 20,000 values | 16,000 `if`s with a result took 1.6 GB, 4,000 0.12 GB; 1,000 values carried through 19,990 blocks passed 4 GiB |
 
+  | Blocks and branches in the whole file | In the app's own process only | 64,000 | Two functions at the cap: three took 15.5 s on one thread |
+
   The measurements are of one function compiled on 8 threads in a release build. At the caps the
-  dearest shapes found take 8 seconds and 0.2-0.4 GB a function, under 3 GB for eight at once.
+  dearest shapes found take 8 seconds and 0.2-0.4 GB a function, under 3 GB for eight at once;
+  60 functions of 7,999 `call_indirect`s each took 4.5 s and 1.8 GB, 60 of 5,333 `table.copy`s
+  6.8 s and 2.5 GB. A `select` of any type and `memory.grow` cost little (25,000: 0.03 s and
+  0.18 s).
+- **Adapters between components.** wasmtime makes adapter functions where one component inside a
+  plugin calls another; the screen does not see them. Measured: an adapter that copies through
+  memory (a large record, a string, a list) needs two memories, which the engine does not allow,
+  so such a plugin is refused before anything is compiled; one without memory passes at most 16
+  values, and 2,000 of them took 0.19 s and 73 MB.
 - **The caps, measured** ([#1216](https://github.com/mwo-dk/coxswain/issues/1216)). The smallest
   components of other languages' toolchains embed their interpreter. Their largest functions:
 
   | Toolchain | `.wasm` | Largest function | Variables | Blocks and branches | Variables × blocks | Blocks with values | Compiled, one core / every core | Peak | Kept |
   |---|---|---|---|---|---|---|---|---|---|
-  | componentize-py 0.25 | 18 MB | 417 KiB | 280 | 16,299 | 223,896 | 1 | 24-27 s / 3 s | 0.5 GB | 40 MB |
-  | jco 1.18 (componentize-js) | 12 MB | 168 KiB | 186 | 9,531 | 701,220 | 1,254 | 24-31 s / 3-5 s | 0.6 GB | 43 MB |
-  | TinyGo 0.40, the sample | 0.9 MB | 17 KiB | 117 | 636 | 66,780 | 8 | well under 1 s | | |
-  | Rust (`wasm32-unknown-unknown`), the sample | 62 KB | 10 KiB | 28 | 389 | 10,892 | 0 | well under 1 s | | |
+  | componentize-py 0.25 | 18 MB | 417 KiB | 280 | 16,299 (419,715 in the file) | 246,240 | 1 | 24-27 s / 3 s | 0.5 GB | 40 MB |
+  | jco 1.18 (componentize-js) | 12 MB | 168 KiB | 186 | 9,795 (502,725) | 780,084 | 1,254 | 24-31 s / 3-5 s | 0.6 GB | 43 MB |
+  | TinyGo 0.40, the sample | 0.9 MB | 17 KiB | 117 | 636 (13,528) | 66,780 | 8 | well under 1 s | | |
+  | Rust (`wasm32-unknown-unknown`), the sample | 62 KB | 10 KiB | 28 | 401 (3,090) | 11,228 | 0 | well under 1 s | | |
 
   So the caps leave room of two (blocks) to fifteen (variables) times the largest seen, and 64
-  MiB for the whole `.wasm`.
+  MiB for the whole `.wasm`. componentize-py and componentize-js are too large to compile in the
+  app's own process (8 MiB, 64,000 blocks in all); they need the apps.
 - **The boundary is your own account.** wasmtime runs whatever machine code it is given back, so
   the cache folder is trusted as yours: it is used only when it is yours alone (on Unix: owned by
   you, writable by nobody else, reached without following a link; on Windows: not a link or a

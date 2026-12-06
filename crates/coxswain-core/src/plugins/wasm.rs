@@ -50,11 +50,17 @@ pub(super) struct Caps {
     pub function_bytes: u64,
     /// Cranelift on every core.
     pub parallel: bool,
+    /// Blocks and branches in all the file's functions together, when nothing else bounds the
+    /// compile's time (in this process: no deadline, no memory limit).
+    pub file_blocks: Option<u64>,
 }
 pub(super) const IN_PROCESS: Caps = Caps {
     wasm_bytes: 8 * 1024 * 1024,
     function_bytes: 128 * 1024,
     parallel: false,
+    // Two functions at the per-function cap: 32,000 `br_if`s each took 5 s on one thread (three
+    // 15.5 s, 0.22 GB). The TinyGo sample has 13,528, the Rust sample 3,090.
+    file_blocks: Some(64_000),
 };
 /// Measured (#1216): componentize-py 0.25's smallest component is 18 MB with a 417 KiB function,
 /// componentize-js's 12 MB with a 168 KiB one; each compiles in 3-5 s on every core.
@@ -62,21 +68,25 @@ pub(super) const CHILD: Caps = Caps {
     wasm_bytes: 64 * 1024 * 1024,
     function_bytes: 512 * 1024,
     parallel: true,
+    // Bounded by the deadline and the memory limit instead: componentize-py has 419,715,
+    // componentize-js 502,725.
+    file_blocks: None,
 };
 /// What Cranelift's cost for one function depends on, at most (#1216, measured on a release
 /// build, 8 threads; `docs/plugins/security.md` has the table):
 /// - variables: parameters, locals, and the most values its operand stack holds at once;
-/// - blocks and branches: every block, `else`, branch, `br_table` target and return (calls cost
-///   little: 64,000 took 0.9 s); time grows with their square (20,000 `if`s 3.2 s, 32,000 8 s,
+/// - blocks and branches: every block, `else`, branch, `br_table` target and return, and what
+///   wasmtime makes several blocks of weighted (`edges`; plain calls cost little: 64,000 took
+///   0.9 s); time grows with their square (20,000 `if`s 3.2 s, 32,000 8 s,
 ///   64,000 26 s, 125,000 `br_if`s 125 s);
 /// - variables times blocks, the memory of SSA building when values live across blocks (62
 ///   locals read after 32,000 `if`s: 0.37 GB; eight such functions at once 2.8 GB);
 /// - blocks that take or give values, and those values added up, each far dearer than a plain
 ///   block (16,000 `if`s with a result: 1.6 GB; 4,000: 0.12 GB).
 ///
-/// Largest in real components: componentize-py 280 variables, 16,299 blocks, 223,896 variables
-/// times blocks, 1 block with values; componentize-js 186, 9,531, 701,220, 1,254 carrying
-/// 1,254 values; TinyGo's sample 117, 636, 66,780, 8; the Rust sample 28, 389, 10,892, 0. The
+/// Largest in real components: componentize-py 280 variables, 16,299 blocks, 246,240 variables
+/// times blocks, 1 block with values; componentize-js 186, 9,795, 780,084, 1,254 carrying
+/// 1,254 values; TinyGo's sample 117, 636, 66,780, 8; the Rust sample 28, 401, 11,228, 0. The
 /// same in both places.
 pub(super) const MAX_VARIABLES: u64 = 4_096;
 pub(super) const MAX_BLOCKS: u64 = 32_000;
@@ -273,12 +283,23 @@ fn edges(op: &wasmparser::Operator) -> u64 {
         | O::BrOnCastFail { .. }
         | O::Return
         | O::ReturnCall { .. }
-        | O::ReturnCallIndirect { .. }
-        | O::ReturnCallRef { .. }
         | O::Throw { .. }
         | O::ThrowRef
         | O::Rethrow { .. }
-        | O::Unreachable => 1,
+        | O::Unreachable
+        | O::TableSet { .. }
+        | O::MemoryGrow { .. } => 1,
+        O::TableFill { .. } => 2,
+        // wasmtime makes several blocks of each (a table's lazy start, a signature check):
+        // 25,000 in one function took as long or as much memory as 2-5 times as many `if`s.
+        O::CallIndirect { .. }
+        | O::ReturnCallIndirect { .. }
+        | O::CallRef { .. }
+        | O::ReturnCallRef { .. }
+        | O::TableGet { .. }
+        | O::TableGrow { .. }
+        | O::TableInit { .. } => 4,
+        O::TableCopy { .. } => 6,
         _ => 0,
     }
 }
@@ -372,7 +393,14 @@ pub(super) fn walk(
 /// What Cranelift is not handed: a function past `caps` or the counts above, or strings in an
 /// encoding other than UTF-8 (the contract's, and what the lifting budget counts).
 pub(super) fn screen(wasm: &[u8], caps: &Caps) -> Result<(), String> {
+    // The blocks of the functions before this one, and of this one so far (a function's walk
+    // starts at 0 blocks).
+    let (mut before, mut this) = (0u64, 0u64);
     walk(wasm, |s| {
+        if s.blocks == 0 {
+            before += this;
+        }
+        this = s.blocks;
         if s.bytes > caps.function_bytes {
             Err(format!(
                 "a function of {} KiB, at most {} KiB",
@@ -396,6 +424,10 @@ pub(super) fn screen(wasm: &[u8], caps: &Caps) -> Result<(), String> {
                 "a function of {} variables and more than {} blocks and branches",
                 s.variables,
                 MAX_VARIABLES_BY_BLOCKS / s.variables.max(1)
+            ))
+        } else if let Some(most) = caps.file_blocks.filter(|m| before + this > *m) {
+            Err(format!(
+                "more than {most} blocks and branches in all, compiled here"
             ))
         } else {
             Ok(())
@@ -490,7 +522,7 @@ impl Plugin {
             return Err(e);
         }
         // One compile per key: another load waits here, then finds the file.
-        let _lock = cache::lock(&dir, &key);
+        let lock = cache::lock(&dir, &key);
         if let Some(p) = Plugin::from_cache(&engine, &dir, &key) {
             return p;
         }
@@ -502,7 +534,7 @@ impl Plugin {
             Some(Err(e)) => Err(e),
             // No compiler registered (a library user, a test): compiled in this process, under
             // its tight caps, and kept.
-            None => {
+            None => (|| {
                 if wasm.len() > IN_PROCESS.wasm_bytes {
                     return Err(Error::TooLarge);
                 }
@@ -510,11 +542,13 @@ impl Plugin {
                 // Not kept is no failure: it is compiled again next time.
                 let _ = cache::write(&dir, &key, &body);
                 let component = unsafe_deserialize(&engine, &body)?;
-                return Plugin::linked(engine, &component);
-            }
+                Plugin::linked(engine, &component)
+            })(),
         };
         if let Err(e) = &got {
             cache::note_failed(&key, e);
+            // Nothing to wait for any more: its lock goes.
+            cache::unlock_failed(&dir, &key, lock);
         }
         got
     }

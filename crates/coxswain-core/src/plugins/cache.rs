@@ -514,6 +514,13 @@ pub(super) fn lock(dir: &Dir, key: &Key) -> Option<File> {
     Some(f)
 }
 
+/// Releases and removes the lock of a key whose compile failed (it is not tried again in this
+/// run, so no lock is waited on).
+pub(super) fn unlock_failed(dir: &Dir, key: &Key, lock: Option<File>) {
+    drop(lock);
+    dir.remove(&format!("{}.lock", key.name()));
+}
+
 /// Keys whose compile failed or ran out of time in this run: not tried again until the next.
 static FAILED: OnceLock<Mutex<HashMap<[u8; 32], Error>>> = OnceLock::new();
 
@@ -686,7 +693,7 @@ pub(super) fn run_child(
         String::from_utf8_lossy(&s).into_owned()
     });
     let started = Instant::now();
-    // macOS does not enforce the child's address space: its resident size is watched here.
+    // macOS does not enforce the child's address space: its footprint is watched here.
     let over = |_pid: u32| {
         #[cfg(target_os = "macos")]
         return resident(_pid).is_some_and(|r| r > CHILD_MEMORY);
@@ -737,22 +744,20 @@ pub(super) fn run_child(
     }
 }
 
-/// A process's resident size in bytes (macOS).
+/// A process's physical footprint in bytes, compressed memory included (macOS).
 #[cfg(target_os = "macos")]
 fn resident(pid: u32) -> Option<u64> {
-    let mut info: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
-    let size = std::mem::size_of::<libc::proc_taskinfo>() as libc::c_int;
-    // SAFETY: proc_pidinfo writes at most `size` bytes into the struct it is given.
+    let mut info: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
+    // SAFETY: proc_pid_rusage writes a `rusage_info_v2` for `RUSAGE_INFO_V2` into the struct it
+    // is given.
     let got = unsafe {
-        libc::proc_pidinfo(
+        libc::proc_pid_rusage(
             pid as libc::c_int,
-            libc::PROC_PIDTASKINFO,
-            0,
+            libc::RUSAGE_INFO_V2,
             (&raw mut info).cast(),
-            size,
         )
     };
-    (got == size).then_some(info.pti_resident_size)
+    (got == 0).then_some(info.ri_phys_footprint)
 }
 
 #[cfg(test)]
