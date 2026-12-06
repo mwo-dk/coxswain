@@ -23,7 +23,8 @@ the search syntax and where the config file is.
 
 1. Press **F9**. The *Commands* list opens.
 2. Type part of an action's name: `sort`, `tab`, `size`. The list keeps the entries whose
-   name contains it, in any case.
+   name contains it, in any case: the entry named exactly what you typed first, then those that
+   start with it, so `the bin` puts *The bin* above *Undo: move "a.txt" to the bin*.
 3. **Up** and **Down** move, **Enter** runs the entry, **Esc** closes. In the desktop app a
    click runs an entry too.
 

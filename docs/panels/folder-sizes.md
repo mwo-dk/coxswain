@@ -42,7 +42,7 @@ first start; see [Renamed in 2.0](../reference/configuration.md#renamed-in-20)).
 | Before it is measured | `SUB-DIR` in the Size column | An empty Size cell |
 | Measured | The size in the Size column | The size in the Size column; with the *Files* column on, the number of files inside, all levels down |
 | While measuring on request | – | Status line: `Measuring 12 folders…` |
-| The `..` row (the folder above) | Its size in place of `UP--DIR` when it is already known, else `UP--DIR` | Its size when it is already known, else an empty Size cell |
+| The `..` row (the folder above) | Its size in place of `UP--DIR` when it is already known, else `UP--DIR`; always `UP--DIR` inside an archive and in the bin | Its size when it is already known, else an empty Size cell |
 | Marked folders | Counted in `… in 3 marked` once measured | Counted in `3 marked (…)` once measured |
 
 ## Where the sizes come from
@@ -69,7 +69,8 @@ skipped. `/proc`, `/sys`, `/dev` and `/run` are never measured.
 already at hand, either measured in the last five minutes (you were just in it, or picked
 **Folder sizes** there) or a sum in the search helper's store (inside the folders search
 reads). Otherwise the row stays as it was: `UP--DIR` in the terminal app, an empty Size cell
-in the desktop app. Walking the folder above would mean walking everything beside the folder
+in the desktop app. Inside an archive and in the bin, `..` leads out of it, and the terminal
+app shows `UP--DIR` there always. Walking the folder above would mean walking everything beside the folder
 you are in, often the whole disk.
 
 ## A folder in the preview pane and in Properties

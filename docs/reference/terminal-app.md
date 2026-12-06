@@ -199,7 +199,8 @@ Find's footer says *meaning for 3,437* once the helper has it running. Full deta
 
 - **The panels:** double blue frames, the folder path in the title (with `[archive]` inside an
   archive), columns Name, Size and Modified; `SUB-DIR` in the Size column until a folder is
-  measured, and on `..` the size of the folder above once known, else `UP--DIR`.
+  measured, and on `..` the size of the folder above once known, else `UP--DIR` (always inside an
+  archive and in the bin).
 - **Changes on disk** show by themselves: a file another program writes, copies in or deletes
   appears or goes in the panel within a second, the cursor staying on its name, and the git line
   follows commits and checkouts (the panels' folders and their repository's `.git` are
