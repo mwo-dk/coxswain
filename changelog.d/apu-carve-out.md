@@ -1,1 +1,0 @@
-| **A Ryzen AI Max with more than 8 GB carved out is no longer taken for a graphics card.** Smart search setup counts what its Radeon may borrow, not only what the BIOS set aside, and suggests models to match. | [Set up smart search](search/setup.md#is-it-using-the-graphics-card) |
