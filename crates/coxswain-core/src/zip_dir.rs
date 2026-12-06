@@ -66,25 +66,47 @@ impl Central {
     pub fn unix_type(&self) -> Option<u32> {
         (self.external >> 16 != 0).then_some((self.external >> 16) & 0o170000)
     }
-    /// Whether its local header in `file` says what the central directory says: the same name
-    /// bytes, method, locked and sizes-after flags (bits 0 and 3), and, without bit 3, the same
-    /// CRC and sizes. A zip whose two headers differ is read differently by different tools.
+    /// Where its local record (header, name, extra field, packed bytes and, with bit 3, the
+    /// descriptor after them) ends in `file`, when its local header says what the central
+    /// directory says: the same name bytes, method, locked and sizes-after flags (bits 0 and 3),
+    /// without bit 3 the same CRC and sizes, and no extra field that gives a name or sizes of its
+    /// own (Info-ZIP's Unicode path, zip64). `None` when the two differ: such a zip is read one
+    /// way by one tool and another way by the next.
     #[cfg(feature = "plugins")]
-    pub fn local_agrees<R: Read + Seek>(&self, file: &mut R) -> io::Result<bool> {
+    pub fn local_record<R: Read + Seek>(&self, file: &mut R) -> io::Result<Option<u64>> {
         let mut local = [0u8; 30];
         file.seek(SeekFrom::Start(self.at))?;
         file.read_exact(&mut local)?;
-        let mut name = vec![0u8; u16_at(&local, 26) as usize];
-        file.read_exact(&mut name)?;
+        let mut rest = vec![0u8; u16_at(&local, 26) as usize + u16_at(&local, 28) as usize];
+        file.read_exact(&mut rest)?;
+        let (name, mut extra) = rest.split_at(u16_at(&local, 26) as usize);
+        while extra.len() >= 4 {
+            if matches!(u16_at(extra, 0), 0x0001 | 0x7075) {
+                return Ok(None);
+            }
+            extra = extra.get(4 + u16_at(extra, 2) as usize..).unwrap_or_default();
+        }
         let flags = u16_at(&local, 6);
-        Ok(local[..4] == *b"PK\x03\x04"
+        let agrees = local[..4] == *b"PK\x03\x04"
             && name == self.name.as_bytes()
             && u16_at(&local, 8) == self.method
             && flags & 0b1001 == self.flags & 0b1001
             && (flags & 0b1000 != 0
                 || (u32_at(&local, 14) == self.crc
                     && u64::from(u32_at(&local, 18)) == self.packed
-                    && u64::from(u32_at(&local, 22)) == self.size)))
+                    && u64::from(u32_at(&local, 22)) == self.size));
+        if !agrees {
+            return Ok(None);
+        }
+        let mut end = self.at.saturating_add(30 + rest.len() as u64).saturating_add(self.packed);
+        if flags & 0b1000 != 0 {
+            // A descriptor: CRC and both sizes, after its own signature or without one.
+            let mut sig = [0u8; 4];
+            file.seek(SeekFrom::Start(end))?;
+            file.read_exact(&mut sig)?;
+            end += if sig == *b"PK\x07\x08" { 16 } else { 12 };
+        }
+        Ok(Some(end))
     }
     /// Whether a Unix tool wrote it as a symbolic link.
     pub fn link(&self) -> bool {
@@ -319,13 +341,14 @@ pub(crate) fn entries<R: Read + Seek>(
     Ok(())
 }
 
-/// Whether the zip in `file` is laid out plainly: nothing before its first entry, no zip64, one
-/// disk, the directory ending where the end record starts and the end record (with its comment)
-/// ending the file. A package (`plugins::install`) must be; a zip with room for other readings is
-/// refused there.
+/// Where the directory of the zip in `file` starts, when the zip is laid out plainly: no zip64,
+/// one disk, no offset moved by bytes before it, and the end record (with its comment) ending
+/// the file. Whether its local records tile the bytes before the directory is the caller's to
+/// check (`Central::local_record`). A package (`plugins::install`) must be; a zip with room for
+/// other readings is refused there.
 #[cfg(feature = "plugins")]
-pub(crate) fn plain_layout(file: &mut (impl Read + Seek)) -> io::Result<bool> {
-    let (start, size, _, before) = directory(file)?;
+pub(crate) fn plain_layout(file: &mut (impl Read + Seek)) -> io::Result<Option<u64>> {
+    let (start, _, _, before) = directory(file)?;
     let len = file.seek(SeekFrom::End(0))?;
     let tail = len.min(22 + 65_535);
     file.seek(SeekFrom::Start(len - tail))?;
@@ -333,16 +356,16 @@ pub(crate) fn plain_layout(file: &mut (impl Read + Seek)) -> io::Result<bool> {
     file.read_exact(&mut buf)?;
     // The same end record `directory` took: the last.
     let Some(end) = (0..buf.len().saturating_sub(21)).rev().find(|&i| buf[i..i + 4] == *b"PK\x05\x06") else {
-        return Ok(false);
+        return Ok(None);
     };
     let at_end = len - tail + end as u64;
     let e = &buf[end..];
     let zip64 = u16_at(e, 10) == 0xFFFF || u32_at(e, 12) == 0xFFFF_FFFF || u32_at(e, 16) == 0xFFFF_FFFF;
-    Ok(!zip64
+    Ok((!zip64
         && before == 0
-        && start + size == at_end
         && u16_at(e, 8) == u16_at(e, 10)
         && at_end + 22 + u64::from(u16_at(e, 20)) == len)
+        .then_some(start))
 }
 
 /// The entry named `name` (a file, not a folder), found by going through the directory: the

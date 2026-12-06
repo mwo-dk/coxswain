@@ -260,11 +260,11 @@ fn read_zip(path: &Path) -> Result<Package, String> {
         })
     };
     let mut file = std::io::Cursor::new(read_plain(path, MAX_ZIP)?);
-    if !zip_dir::plain_layout(&mut file).map_err(unreadable)? {
+    let Some(directory) = zip_dir::plain_layout(&mut file).map_err(unreadable)? else {
         return Err(refused(t!("plugin.zip_unusual")));
-    }
-    let mut files: Vec<(String, Central)> = Vec::new();
-    let mut all = Vec::new();
+    };
+    let mut files: Vec<(String, usize)> = Vec::new();
+    let mut all: Vec<(String, Central)> = Vec::new();
     let mut seen = HashSet::new();
     let mut wrong = None;
     zip_dir::entries(&mut file, &mut |c| {
@@ -286,19 +286,39 @@ fn read_zip(path: &Path) -> Result<Package, String> {
         } else {
             None
         };
-        all.push(name.clone());
         if !c.dir() {
-            let exact = c.name.clone();
-            files.push((exact, c));
+            files.push((c.name.clone(), all.len()));
         }
+        all.push((name, c));
         wrong.is_none()
     })
     .map_err(unreadable)?;
     if let Some(why) = wrong {
         return Err(refused(why));
     }
+    // The local records, in their order, fill the file from its start to the directory with no
+    // gap and no overlap, each agreeing with the directory: no bytes another tool could read as
+    // other entries.
+    let mut records = Vec::with_capacity(all.len());
+    for (_, c) in &all {
+        match c.local_record(&mut file).map_err(unreadable)? {
+            Some(end) => records.push((c.at, end)),
+            None => return Err(refused(t!("plugin.zip_headers", "name" => shown_entry(&c.name)))),
+        }
+    }
+    records.sort_unstable();
+    let mut at = 0;
+    for (start, end) in records {
+        if start != at {
+            return Err(refused(t!("plugin.zip_unusual")));
+        }
+        at = end;
+    }
+    if at != directory {
+        return Err(refused(t!("plugin.zip_unusual")));
+    }
     // A file that is also the folder of another entry: one of them cannot be unpacked.
-    for name in &all {
+    for (name, _) in &all {
         let mut at = 0;
         while let Some(i) = name[at..].find('/') {
             let parent = &name[..at + i];
@@ -322,9 +342,6 @@ fn read_zip(path: &Path) -> Result<Package, String> {
     let mut unpack = |c: &Central, max: usize| {
         let inner = format!("{shown}: {}", shown_entry(&c.name));
         let too_large = || t!("plugin.too_large", "path" => inner, "size" => crate::settings::human(max as u64));
-        if !c.local_agrees(&mut file).map_err(unreadable)? {
-            return Err(refused(t!("plugin.zip_headers", "name" => shown_entry(&c.name))));
-        }
         if c.size > max as u64 {
             return Err(too_large());
         }
@@ -337,13 +354,13 @@ fn read_zip(path: &Path) -> Result<Package, String> {
         }
         Ok(out)
     };
-    let toml = unpack(toml_at, manifest::MAX_BYTES)?;
+    let toml = unpack(&all[*toml_at].1, manifest::MAX_BYTES)?;
     let manifest = parsed(&toml)?;
     let entry_name = format!("{folder}{}", manifest.entry);
     let Some((_, entry_at)) = files.iter().find(|(n, _)| *n == entry_name) else {
         return Err(refused(t!("plugin.zip_no_entry", "name" => manifest.entry)));
     };
-    let entry = unpack(entry_at, Limits::default().wasm_bytes)?;
+    let entry = unpack(&all[*entry_at].1, Limits::default().wasm_bytes)?;
     Ok(Package {
         manifest,
         toml,

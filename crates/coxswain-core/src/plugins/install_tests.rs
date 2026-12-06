@@ -384,6 +384,37 @@ fn a_zip_read_two_ways_is_refused() {
         fs::write(&z, b).unwrap();
         assert!(refusal(&z).contains("no plain zip"));
     }
+    // Another zip's local records put before it, every offset moved past them: the directory
+    // reads the same, but bytes before the first record would be another tool's entries.
+    let z = plain();
+    let evil = d.zip("evil.zip", &[("foo.wasm", b"EVIL")]);
+    let e = fs::read(&evil).unwrap();
+    let e_dir = u32::from_le_bytes(e[e.len() - 6..e.len() - 2].try_into().unwrap()) as usize;
+    let prefix = &e[..e_dir];
+    let mut b = fs::read(&z).unwrap();
+    let end = b.len() - 22;
+    let dir = u32::from_le_bytes(b[end + 16..end + 20].try_into().unwrap()) as usize;
+    let mut i = dir;
+    while b[i..i + 4] == *b"PK\x01\x02" {
+        let at = u32::from_le_bytes(b[i + 42..i + 46].try_into().unwrap()) + prefix.len() as u32;
+        b[i + 42..i + 46].copy_from_slice(&at.to_le_bytes());
+        let n = |o: usize| u16::from_le_bytes([b[i + o], b[i + o + 1]]) as usize;
+        i += 46 + n(28) + n(30) + n(32);
+    }
+    b[end + 16..end + 20].copy_from_slice(&((dir + prefix.len()) as u32).to_le_bytes());
+    fs::write(&z, [prefix, &b].concat()).unwrap();
+    assert!(refusal(&z).contains("no plain zip"), "{}", refusal(&z));
+    // A local extra field that gives a name of its own (Info-ZIP's Unicode path).
+    let z = d.zip_with("x.zip", |w| {
+        add(w, "plugin.toml", t.as_bytes());
+        let mut o = zip::write::FullFileOptions::default();
+        o.add_extra_data(0x6666, vec![0; 8].into_boxed_slice(), false).unwrap();
+        w.start_file("foo.wasm", o).unwrap();
+        std::io::Write::write_all(w, b"x").unwrap();
+    });
+    Package::read(&z).unwrap();
+    patch_at(&z, &[0x66, 0x66, 8, 0], &[0x75, 0x70, 8, 0], Some(0));
+    assert!(refusal(&z).contains("two headers"), "{}", refusal(&z));
     // A name that is no UTF-8: the directory reader is unsure of it.
     let z = plain();
     patch(&z, b"other", b"ot\xffer");
