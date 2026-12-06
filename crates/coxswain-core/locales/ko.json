@@ -4867,7 +4867,7 @@
  "plugins.tui_type": "Enter로 다음 선택으로 넘어갑니다.",
  "plugins.tui_confirm": "Enter: 설치 · Esc: 취소 · v: 매니페스트 전체",
  "plugins.tui_remove": "Enter: 제거 · Esc: 유지",
- "feature.plugins.what": "설정 → 플러그인: 플러그인을 수동으로 설치하고, 읽을 수 있는 것을 확인하고, 파일 형식마다 보여 줄 플러그인을 고르고, 제거합니다",
+ "feature.plugins.what": "플러그인이 읽는 파일은 미리 보기와 {view}로 보여 줍니다. 설정 → 플러그인: 플러그인을 수동으로 설치하고, 읽을 수 있는 것을 확인하고, 파일 형식마다 보여 줄 플러그인을 고르고, 제거합니다",
  "feature.plugins.q1": "플러그인은 어떻게 설치하나요?",
  "feature.plugins.a1": "{settings}로 설정을 열고 플러그인으로 갑니다. 파일에서 설치에 플러그인 폴더를 입력하고(커서 아래 파일이 제안됨), 보여 주는 내용을 확인한 뒤 설치합니다.",
  "feature.plugins.q2": "플러그인이 읽는 파일을 왜 Coxswain이 직접 보여 주나요?",
@@ -4949,5 +4949,9 @@
  "plugins.game_keys": "판을 클릭한 뒤 ←와 →로 수를 넘기고, Home과 End로 처음과 끝으로 갑니다.",
  "plugins.picture_tui": "{size} {format} 그림: 데스크톱 앱이 그립니다.",
  "plugins.none_claims": "이 파일을 읽는 설치된 플러그인이 없습니다",
- "plugins.svg_bad": "SVG 그림이 올바른 XML이 아닙니다"
+ "plugins.svg_bad": "SVG 그림을 그리지 않습니다: {why}",
+ "plugins.more": "… 나머지 {n}개는 여기에 표시되지 않습니다",
+ "plugins.busy_tui": "플러그인이 아직 파일을 읽고 있습니다. 기다려 주세요.",
+ "plugins.stopped_tui": "플러그인이 아무것도 돌려주기 전에 멈췄습니다.",
+ "plugins.ready_tui": "{name}이(가) {file}을(를) 읽었습니다. 그 위에서 F3을 누르면 보입니다."
 }

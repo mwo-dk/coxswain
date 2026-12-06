@@ -5063,7 +5063,7 @@
  "plugins.tui_type": "Retorn pren l'opció següent.",
  "plugins.tui_confirm": "Retorn: instal·la · Esc: cancel·la · v: el manifest sencer",
  "plugins.tui_remove": "Retorn: elimina · Esc: conserva'l",
- "feature.plugins.what": "Paràmetres → Connectors: instal·leu un connector a mà, vegeu què pot llegir, trieu quin connector mostra cada tipus de fitxer, elimineu-lo",
+ "feature.plugins.what": "Un fitxer que llegeix un connector es mostra al quadre de previsualització i amb {view}. Paràmetres → Connectors: instal·leu un connector a mà, vegeu què pot llegir, trieu quin connector mostra cada tipus de fitxer, elimineu-lo",
  "feature.plugins.q1": "Com instal·lo un connector?",
  "feature.plugins.a1": "Obriu els Paràmetres amb {settings} i aneu a Connectors. A Instal·la des d'un fitxer indiqueu la carpeta del connector (s'ofereix el fitxer sota el cursor), reviseu què mostra i instal·leu-lo.",
  "feature.plugins.q2": "Per què el Coxswain encara mostra un fitxer ell mateix quan un connector el llegeix?",
@@ -5145,5 +5145,9 @@
  "plugins.game_keys": "Feu clic al tauler; llavors ← i → passen per les jugades, Inici i Fi van al principi i al final.",
  "plugins.picture_tui": "Una imatge {format} de {size}: l'aplicació d'escriptori la dibuixa.",
  "plugins.none_claims": "cap connector instal·lat llegeix aquest fitxer",
- "plugins.svg_bad": "la seva imatge SVG no és un XML ben format"
+ "plugins.svg_bad": "la seva imatge SVG no es dibuixa: {why}",
+ "plugins.more": "… {n} més que no es mostren aquí",
+ "plugins.busy_tui": "Un connector encara llegeix un fitxer: espereu-lo.",
+ "plugins.stopped_tui": "El connector s'ha aturat abans de donar res.",
+ "plugins.ready_tui": "{name} ha llegit {file}: F3 a sobre el mostra."
 }

@@ -5063,7 +5063,7 @@
  "plugins.tui_type": "Enter paima kitą pasirinkimą.",
  "plugins.tui_confirm": "Enter: įdiegti · Esc: atšaukti · v: visas manifestas",
  "plugins.tui_remove": "Enter: pašalinti · Esc: palikti",
- "feature.plugins.what": "Parametrai → Papildiniai: įdiekite papildinį rankiniu būdu, pažiūrėkite, ką jis gali skaityti, pasirinkite, kuris papildinys rodo kiekvieną failo tipą, pašalinkite jį",
+ "feature.plugins.what": "Papildinio skaitomas failas rodomas peržiūroje ir klavišu {view}. Parametrai → Papildiniai: įdiekite papildinį rankiniu būdu, pažiūrėkite, ką jis gali skaityti, pasirinkite, kuris papildinys rodo kiekvieną failo tipą, pašalinkite jį",
  "feature.plugins.q1": "Kaip įdiegti papildinį?",
  "feature.plugins.a1": "Atverkite Parametrus klavišu {settings} ir eikite į Papildiniai. Skiltyje Įdiegti iš failo nurodykite papildinio aplanką (siūlomas failas po žymekliu), patikrinkite, ką rodo, ir įdiekite.",
  "feature.plugins.q2": "Kodėl Coxswain pats rodo failą, nors jį skaito papildinys?",
@@ -5145,5 +5145,9 @@
  "plugins.game_keys": "Spustelėkite lentą; tada ← ir → eina per ėjimus, Home ir End – į pradžią ir pabaigą.",
  "plugins.picture_tui": "{format} paveikslas, {size}: jį nupiešia darbalaukio programa.",
  "plugins.none_claims": "joks įdiegtas papildinys neskaito šio failo",
- "plugins.svg_bad": "jo SVG paveikslas nėra taisyklingas XML"
+ "plugins.svg_bad": "jo SVG paveikslas nepiešiamas: {why}",
+ "plugins.more": "… dar {n} čia nerodoma",
+ "plugins.busy_tui": "Papildinys dar skaito failą: palaukite.",
+ "plugins.stopped_tui": "Papildinys sustojo nieko negrąžinęs.",
+ "plugins.ready_tui": "{name} perskaitė {file}: F3 ant jo jį parodo."
 }

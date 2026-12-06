@@ -5066,7 +5066,7 @@
  "plugins.tui_type": "Enter vezme další volbu.",
  "plugins.tui_confirm": "Enter: instalovat · Esc: zrušit · v: celý manifest",
  "plugins.tui_remove": "Enter: odebrat · Esc: ponechat",
- "feature.plugins.what": "Nastavení → Zásuvné moduly: nainstalujte modul ručně, podívejte se, co smí číst, zvolte, který modul zobrazí který typ souboru, odeberte ho",
+ "feature.plugins.what": "Soubor, který čte modul, se zobrazí v náhledu a klávesou {view}. Nastavení → Zásuvné moduly: nainstalujte modul ručně, podívejte se, co smí číst, zvolte, který modul zobrazí který typ souboru, odeberte ho",
  "feature.plugins.q1": "Jak nainstaluji zásuvný modul?",
  "feature.plugins.a1": "Otevřete nastavení klávesou {settings} a přejděte na Zásuvné moduly. V Instalovat ze souboru zadejte složku modulu (nabídne se soubor pod kurzorem), zkontrolujte, co ukáže, a nainstalujte ho.",
  "feature.plugins.q2": "Proč Coxswain soubor zobrazuje sám, i když ho modul čte?",
@@ -5148,5 +5148,9 @@
  "plugins.game_keys": "Klepněte na šachovnici; pak ← a → procházejí tahy, Home a End jdou na začátek a konec.",
  "plugins.picture_tui": "Obrázek {format} o velikosti {size}: vykreslí ho desktopová aplikace.",
  "plugins.none_claims": "žádný nainstalovaný modul tento soubor nečte",
- "plugins.svg_bad": "jeho obrázek SVG není správně utvořené XML"
+ "plugins.svg_bad": "jeho obrázek SVG se nevykreslí: {why}",
+ "plugins.more": "… dalších {n} zde není zobrazeno",
+ "plugins.busy_tui": "Modul ještě čte soubor: počkejte na něj.",
+ "plugins.stopped_tui": "Modul skončil dřív, než něco vrátil.",
+ "plugins.ready_tui": "{name} přečetl {file}: F3 na něm ho ukáže."
 }

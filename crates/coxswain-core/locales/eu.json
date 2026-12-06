@@ -4965,7 +4965,7 @@
  "plugins.tui_type": "Enter-ek hurrengo aukera hartzen du.",
  "plugins.tui_confirm": "Enter: instalatu · Esc: utzi · v: manifestu osoa",
  "plugins.tui_remove": "Enter: kendu · Esc: mantendu",
- "feature.plugins.what": "Ezarpenak → Pluginak: instalatu plugin bat eskuz, ikusi zer irakur dezakeen, aukeratu zein pluginek erakusten duen fitxategi mota bakoitza, kendu",
+ "feature.plugins.what": "Plugin batek irakurtzen duen fitxategia aurrebistan eta {view} teklarekin erakusten da. Ezarpenak → Pluginak: instalatu plugin bat eskuz, ikusi zer irakur dezakeen, aukeratu zein pluginek erakusten duen fitxategi mota bakoitza, kendu",
  "feature.plugins.q1": "Nola instalatzen dut plugin bat?",
  "feature.plugins.a1": "Ireki ezarpenak {settings} teklarekin eta joan Pluginak atalera. Instalatu fitxategitik atalean eman pluginaren karpeta (kurtsorearen azpiko fitxategia proposatzen da), begiratu zer erakusten duen eta instalatu.",
  "feature.plugins.q2": "Zergatik erakusten du Coxswainek fitxategi bat berak plugin batek irakurtzen badu ere?",
@@ -5047,5 +5047,9 @@
  "plugins.game_keys": "Egin klik taulan; gero ← eta → mugimenduetan zehar doaz, Home eta End hasierara eta amaierara.",
  "plugins.picture_tui": "{format} irudi bat, {size}: mahaigaineko aplikazioak marrazten du.",
  "plugins.none_claims": "instalatutako pluginik ez du fitxategi hau irakurtzen",
- "plugins.svg_bad": "bere SVG irudia ez da ondo osatutako XML"
+ "plugins.svg_bad": "bere SVG irudia ez da marrazten: {why}",
+ "plugins.more": "… beste {n} ez dira hemen erakusten",
+ "plugins.busy_tui": "Plugin bat oraindik fitxategi bat irakurtzen ari da: itxaron.",
+ "plugins.stopped_tui": "Pluginak ezer eman aurretik gelditu da.",
+ "plugins.ready_tui": "{name}(e)k {file} irakurri du: F3 gainean erakusten du."
 }

@@ -58,7 +58,6 @@ companions = ["*.fooidx"]
 | `systems` | no | The systems it runs on, as Rust spells them: `freebsd`, `dragonfly`, `openbsd`, `netbsd`, `illumos`, `solaris`, `linux`, `android`, `macos`, `windows`. Left out: every system | Empty, a name not in that list, a name twice |
 | `arch` | programs only | The architectures a program is built for: `x86_64`, `aarch64`, `x86`, `arm`, `riscv64`, `powerpc64`, `loongarch64`, `s390x` | Given for WebAssembly, missing or empty for a program, a name not in the list, a name twice |
 | `permissions` | no | `cache`: a private cache store, handed in as a handle (not built yet) | Anything else, a permission twice |
-| `content` | no | The version of the text it gives Find and Ask, 1 and up (1 when left out). Raise it when that text changes: every store then reads the plugin's types of file again, and only those. A new `version` with the same `content` reads nothing again | Not a whole number from 1 to 1000000 |
 
 A plugin that does not name this system (or, for a program, this architecture) is refused when
 it is installed or tested, saying what it is made for.
@@ -97,8 +96,8 @@ rule and says which read took each file.
 In the apps, Coxswain's own viewers come first, its text viewer too: a file that is text goes to
 a plugin only when the user gave its type to that plugin or ticked *also for text files* under
 the read's part in Settings → Plugins ([Plugins in the apps](using.md#file-types)). A text
-format told by magic bytes (a game record, say) works once that tick is set. Several plugins that read one type: the first by id, until the user
-chooses.
+format told by magic bytes (a game record, say) works once that tick is set. Several plugins
+that read one type: the first by id, until the user chooses.
 
 ## Questions
 

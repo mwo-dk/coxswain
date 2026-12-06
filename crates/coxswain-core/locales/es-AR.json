@@ -5063,7 +5063,7 @@
  "plugins.tui_type": "Intro toma la opción siguiente.",
  "plugins.tui_confirm": "Intro: instalar · Esc: cancelar · v: el manifiesto completo",
  "plugins.tui_remove": "Intro: quitar · Esc: conservarlo",
- "feature.plugins.what": "Configuración → Complementos: instalá un complemento a mano, mirá qué puede leer, elegí qué complemento muestra cada tipo de archivo, quitalo",
+ "feature.plugins.what": "Un archivo que lee un complemento se muestra en la vista previa y con {view}. Configuración → Complementos: instalá un complemento a mano, mirá qué puede leer, elegí qué complemento muestra cada tipo de archivo, quitalo",
  "feature.plugins.q1": "¿Cómo instalo un complemento?",
  "feature.plugins.a1": "Abrí la configuración con {settings} y andá a Complementos. En Instalar desde archivo indicá la carpeta del complemento (se ofrece el archivo bajo el cursor), revisá lo que muestra e instalalo.",
  "feature.plugins.q2": "¿Por qué Coxswain sigue mostrando un archivo él mismo si un complemento lo lee?",
@@ -5145,5 +5145,9 @@
  "plugins.game_keys": "Hacé clic en el tablero; luego ← y → recorren las jugadas, Inicio y Fin van al principio y al final.",
  "plugins.picture_tui": "Una imagen {format} de {size}: la dibuja la app de escritorio.",
  "plugins.none_claims": "ningún complemento instalado lee este archivo",
- "plugins.svg_bad": "su imagen SVG no es un XML bien formado"
+ "plugins.svg_bad": "su imagen SVG no se dibuja: {why}",
+ "plugins.more": "… {n} más no se muestran aquí",
+ "plugins.busy_tui": "Un complemento todavía lee un archivo: esperalo.",
+ "plugins.stopped_tui": "El complemento se detuvo antes de dar algo.",
+ "plugins.ready_tui": "{name} leyó {file}: F3 sobre él lo muestra."
 }

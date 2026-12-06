@@ -4,8 +4,8 @@
 
 > **A preview for plugin authors.** No release of Coxswain carries plugins yet. You run your
 > plugin with a terminal app built with `--features plugins`
-> ([Installing and testing a plugin](install-and-test.md#building-coxswain-with-plugins)); neither
-> app previews files through a plugin yet ([#1199](https://github.com/mwo-dk/coxswain/issues/1199)).
+> ([Installing and testing a plugin](install-and-test.md#building-coxswain-with-plugins)); both apps
+> built that way preview files through it ([Plugins in the apps](using.md)).
 
 In about fifteen minutes this page takes you from nothing to a plugin that shows CSV files as a
 table, tested with `coxswain --plugin test` and installed. It uses the Rust SDK, the crate

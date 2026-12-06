@@ -4878,7 +4878,7 @@
  "plugins.tui_type": "Enter 选下一个选项。",
  "plugins.tui_confirm": "Enter：安装 · Esc：取消 · v：完整清单",
  "plugins.tui_remove": "Enter：移除 · Esc：保留",
- "feature.plugins.what": "设置 → 插件：手动安装插件，查看它能读取什么，选择每种文件类型由哪个插件显示，移除它",
+ "feature.plugins.what": "插件读取的文件会在预览窗格中显示，按 {view} 也可查看。设置 → 插件：手动安装插件，查看它能读取什么，选择每种文件类型由哪个插件显示，移除它",
  "feature.plugins.q1": "如何安装插件？",
  "feature.plugins.a1": "用 {settings} 打开设置，进入插件。在“从文件安装”中给出插件的文件夹（会建议光标下的文件），检查显示的内容后安装。",
  "feature.plugins.q2": "为什么插件能读取的文件仍由 Coxswain 自己显示？",
@@ -4960,5 +4960,9 @@
  "plugins.game_keys": "点击棋盘，然后用 ← 和 → 逐步查看着法，Home 和 End 跳到开头和结尾。",
  "plugins.picture_tui": "{size} 的 {format} 图片：由桌面应用绘制。",
  "plugins.none_claims": "没有已安装的插件读取此文件",
- "plugins.svg_bad": "其 SVG 图片不是格式正确的 XML"
+ "plugins.svg_bad": "其 SVG 图片未绘制：{why}",
+ "plugins.more": "… 另有 {n} 项未在此显示",
+ "plugins.busy_tui": "插件仍在读取文件：请稍候。",
+ "plugins.stopped_tui": "插件在返回任何内容前就停止了。",
+ "plugins.ready_tui": "{name} 已读取 {file}：在其上按 F3 即可显示。"
 }

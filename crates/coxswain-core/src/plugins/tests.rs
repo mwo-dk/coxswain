@@ -535,8 +535,7 @@ fn the_sealed_wasi_keeps_its_limits() {
 }
 
 /// #1199: the sample installed (in the tests' own home) shows a sample file once its type is
-/// given to it (a text file stays Coxswain's until then); the preview runs through it, and Find
-/// and Ask get its text.
+/// given to it (a text file stays Coxswain's until then); the preview runs through it.
 #[test]
 fn an_installed_plugin_shows_and_reads_a_file_it_claims() {
     let wasm = std::path::PathBuf::from(std::env::var_os("COXSWAIN_SAMPLE_PLUGIN").expect("COXSWAIN_SAMPLE_PLUGIN"));
@@ -558,8 +557,7 @@ fn an_installed_plugin_shows_and_reads_a_file_it_claims() {
     let p = run::preview(&f, &c).unwrap();
     assert!(matches!(p.content, Content::Table(_)), "{p:?}");
     assert!(content::lines(&p).contains("a │ b\n──┼──\n1 │ 2"), "{}", content::lines(&p));
-    assert_eq!(crate::extract::text_of(&f, 30, 1 << 20).as_deref(), Some("smp text"), "the read the type was given to");
-    assert_eq!(registry::shown_extensions().iter().find(|(m, _)| m.id == "sample").map(|(_, e)| e.clone()), Some(vec!["smp".to_string()]));
+    assert_eq!(p.text, "smp text", "the read the type was given to");
     // The part turned off: the choice no longer stands.
     cfg.off.push("sample/smp".into());
     registry::set(&cfg);

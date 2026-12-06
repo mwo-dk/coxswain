@@ -57,20 +57,20 @@ middle).
 `read-file(kind)` returns a `preview` or an error message. `kind` is the id of the manifest's
 `[[reads]]` entry the file matched.
 
-When the apps preview through plugins ([#1199](https://github.com/mwo-dk/coxswain/issues/1199)),
-each kind is drawn so:
+The apps preview through plugins ([Plugins in the apps](using.md)); each kind is drawn so:
 
 | Content | Coxswain draws |
 |---|---|
 | `text` | The text, as the viewer shows plain text |
 | `table` | Columns and the first page of rows; `total` says how many rows the file has, when known |
 | `tree` | Nodes in pre-order with their depth, label and detail (a size, a type) |
-| `picture` | A PNG or an SVG; an SVG is drawn only as an image, its scripts, links and outside references stripped |
+| `picture` | A PNG, or an SVG that Coxswain draws into a PNG itself (nothing outside it loaded, its text not drawn) |
 | `game` | A board: header fields, piece names, moves as written, and the position before the first move and after each |
 
-Every preview has a title and plain `text` as well, so Find and Ask work on the file without
-drawing anything. The texts may hold anything a file holds; Coxswain will replace control and
-direction characters when it shows them (`coxswain --plugin test` does already).
+Every preview has a title and plain `text` as well, so Find and Ask can work on the file without
+drawing anything (they read it from [#1288](https://github.com/mwo-dk/coxswain/issues/1288) on).
+The texts may hold anything a file holds; Coxswain replaces control characters and direction
+overrides when it shows them, and keeps joiners and direction marks.
 
 ## Limits
 

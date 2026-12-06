@@ -1123,6 +1123,7 @@ dependencies = [
  "quick-xml 0.42.0",
  "rayon",
  "regex",
+ "resvg",
  "rusqlite",
  "ruzstd",
  "serde",

@@ -5063,7 +5063,7 @@
  "plugins.tui_type": "Enter ņem nākamo izvēli.",
  "plugins.tui_confirm": "Enter: instalēt · Esc: atcelt · v: viss manifests",
  "plugins.tui_remove": "Enter: noņemt · Esc: paturēt",
- "feature.plugins.what": "Iestatījumi → Spraudņi: instalējiet spraudni ar roku, skatiet, ko tas drīkst lasīt, izvēlieties, kurš spraudnis rāda katru failu tipu, noņemiet to",
+ "feature.plugins.what": "Spraudņa lasīts fails tiek rādīts priekšskatījumā un ar {view}. Iestatījumi → Spraudņi: instalējiet spraudni ar roku, skatiet, ko tas drīkst lasīt, izvēlieties, kurš spraudnis rāda katru failu tipu, noņemiet to",
  "feature.plugins.q1": "Kā instalēt spraudni?",
  "feature.plugins.a1": "Atveriet iestatījumus ar {settings} un dodieties uz Spraudņi. Sadaļā Instalēt no faila norādiet spraudņa mapi (tiek piedāvāts fails zem kursora), pārbaudiet, ko tas rāda, un instalējiet.",
  "feature.plugins.q2": "Kāpēc Coxswain pats rāda failu, ko lasa spraudnis?",
@@ -5145,5 +5145,9 @@
  "plugins.game_keys": "Noklikšķiniet uz dēļa; tad ← un → iet cauri gājieniem, Home un End – uz sākumu un beigām.",
  "plugins.picture_tui": "{format} attēls, {size}: to zīmē darbvirsmas lietotne.",
  "plugins.none_claims": "neviens instalēts spraudnis nelasa šo failu",
- "plugins.svg_bad": "tā SVG attēls nav pareizi veidots XML"
+ "plugins.svg_bad": "tā SVG attēls netiek zīmēts: {why}",
+ "plugins.more": "… vēl {n} šeit nav parādīti",
+ "plugins.busy_tui": "Spraudnis vēl lasa failu: pagaidiet.",
+ "plugins.stopped_tui": "Spraudnis apstājās, pirms kaut ko atdeva.",
+ "plugins.ready_tui": "{name} nolasīja {file}: F3 uz tā to parāda."
 }

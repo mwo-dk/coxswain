@@ -349,6 +349,19 @@ def mk_plugin():
     return run
 
 
+def mk_plugin_files():
+    """The sample plugin installed and a sample file of its .smp type, removed again after."""
+    def run():
+        undo = mk_plugin()()
+        d = demo("Documents", "samples")
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "launches.smp").write_text("SAMPLE1 table\nmission\tdate\tcrew\nOrbit 1\t2026-03-02\t3\nOrbit 2\t2026-05-19\t4\nLunar 1\t2026-09-30\t3\n")
+        return lambda: (shutil.rmtree(d, ignore_errors=True), undo())
+    return run
+
+
+scene("plugin-preview-tui.png", args=["/home/demo/Documents/samples", "/home/demo"], guide=False, setup=mk_plugin_files(),
+      config='plugins.types = { smp = "sample/smp" }\n', keys=["wait:2", "Down", "F3", "wait:3"], needs=plugins_here)
 scene("plugins-settings-tui.png", args=at("plugins"), guide=False, setup=mk_plugin(), keys=["wait:2", "Down"], needs=plugins_here)
 
 scene("tui-settings-modules.png", keys=START + ["F12", "wait:1", "Right", "Right", "Right", "wait:1", "Down*14"],

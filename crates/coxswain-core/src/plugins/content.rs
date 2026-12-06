@@ -314,23 +314,36 @@ pub fn plain_error(m: &str) -> String {
     out
 }
 
-/// A plugin's text as it is shown: control and disguising characters replaced, its line breaks
-/// and tabs kept.
+/// What a plugin's text may not carry onto a screen: C0 and C1 controls (but for line breaks
+/// and tabs where they are kept), and the direction overrides and isolates that reorder what is
+/// around them. Joiners, variation selectors, soft hyphens and the direction marks Persian and
+/// Hebrew need stay.
+fn unsafe_char(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
+/// A plugin's text as it is shown: its line breaks (CRLF made LF) and tabs kept, `unsafe_char`s
+/// replaced.
 pub fn shown(s: &str) -> String {
-    s.chars().map(|c| if c != '\n' && c != '\t' && super::manifest::disguising(c) { '\u{FFFD}' } else { c }).collect()
+    s.replace("\r\n", "\n").chars().map(|c| if c != '\n' && c != '\t' && unsafe_char(c) { '\u{FFFD}' } else { c }).collect()
 }
 
 /// A cell, a label, a field, a title: one line, shown, its line breaks and tabs replaced too.
 pub fn line(s: &str) -> String {
-    s.chars().map(|c| if super::manifest::disguising(c) { '\u{FFFD}' } else { c }).collect()
+    s.chars().map(|c| if unsafe_char(c) { '\u{FFFD}' } else { c }).collect()
 }
 
 /// The widest a table's column is drawn in plain lines.
 const COLUMN: usize = 40;
+/// The most `lines` writes: past it, a line saying how much more there is.
+pub const MAX_LINES_TEXT: usize = 4 * MIB;
+/// The most moves a game's list shows.
+pub const MAX_MOVES_SHOWN: usize = 2000;
 
-/// The preview as plain lines, as the terminal app shows it: its title, then its content. A
-/// picture is named with its alt text (it is drawn in the desktop app); a game shows its
-/// fields, its moves, then the board before the first move and after each move.
+/// The preview as plain lines, as the terminal app shows it: its title, then its content, at
+/// most `MAX_LINES_TEXT` (a mark says what is left out). A picture is named with its alt text
+/// (it is drawn in the desktop app); a game shows its fields, its moves, then the board before
+/// the first move and after each move, as many as fit.
 pub fn lines(p: &Preview) -> String {
     // shortcut: columns counted in characters, so wide letters (CJK) misalign; unicode-width if asked.
     let width = |s: &str| s.chars().count();
@@ -338,14 +351,26 @@ pub fn lines(p: &Preview) -> String {
     let fit = |s: &str, w: usize| {
         let mut t = String::new();
         for c in s.chars() {
-            if width(&t) + 1 > w { t.push('…'); break; }
+            if width(&t) + 1 > w {
+                t.push('…');
+                break;
+            }
             t.push(c);
         }
         let pad = w.saturating_sub(width(&t));
         t + &" ".repeat(pad)
     };
+    let full = |out: &String| out.len() >= MAX_LINES_TEXT;
+    let more = |out: &mut String, n: usize| out.push_str(&format!("\n{}\n", crate::t!("plugins.more", "n" => n)));
     match &p.content {
-        Content::Text(t) => out.push_str(&shown(t)),
+        Content::Text(t) => {
+            let t = shown(t);
+            let cut = (0..=MAX_LINES_TEXT.min(t.len())).rev().find(|&i| t.is_char_boundary(i)).unwrap_or(0);
+            out.push_str(&t[..cut]);
+            if cut < t.len() {
+                more(&mut out, t[cut..].lines().count());
+            }
+        }
         Content::Table(t) => {
             let cells = |r: &[String]| r.iter().map(|c| line(c)).collect::<Vec<_>>();
             let head = cells(&t.columns);
@@ -356,7 +381,11 @@ pub fn lines(p: &Preview) -> String {
             out.push('\n');
             out.push_str(&widths.iter().map(|w| "─".repeat(*w)).collect::<Vec<_>>().join("─┼─"));
             out.push('\n');
-            for r in &rows {
+            for (i, r) in rows.iter().enumerate() {
+                if full(&out) {
+                    more(&mut out, rows.len() - i);
+                    break;
+                }
                 out.push_str(&row(r));
                 out.push('\n');
             }
@@ -365,7 +394,11 @@ pub fn lines(p: &Preview) -> String {
             }
         }
         Content::Tree(nodes) => {
-            for n in nodes {
+            for (i, n) in nodes.iter().enumerate() {
+                if full(&out) {
+                    more(&mut out, nodes.len() - i);
+                    break;
+                }
                 let detail = if n.detail.is_empty() { String::new() } else { format!("  {}", line(&n.detail)) };
                 out.push_str(&format!("{}{}{detail}\n", "  ".repeat(n.depth.min(64) as usize), line(&n.label)));
             }
@@ -378,9 +411,18 @@ pub fn lines(p: &Preview) -> String {
             for f in &g.fields {
                 out.push_str(&format!("{}: {}\n", line(&f.name), line(&f.value)));
             }
+            let shown_moves: Vec<String> = g.moves.iter().take(MAX_MOVES_SHOWN).enumerate().map(|(i, m)| format!("{}. {}", i + 1, line(m))).collect();
+            out.push_str(&format!("\n{}\n", shown_moves.join("  ")));
+            if g.moves.len() > MAX_MOVES_SHOWN {
+                more(&mut out, g.moves.len() - MAX_MOVES_SHOWN);
+            }
             let pieces: Vec<String> = g.pieces.iter().map(|p| line(p)).collect();
             let w = pieces.iter().map(|p| width(p)).max().unwrap_or(1).max(1);
             for (i, b) in g.positions.iter().enumerate() {
+                if full(&out) {
+                    more(&mut out, g.positions.len() - i);
+                    break;
+                }
                 let head = match i {
                     0 => crate::t!("plugins.game_start"),
                     i => format!("{i}. {}", line(&g.moves[i - 1])),
@@ -397,58 +439,19 @@ pub fn lines(p: &Preview) -> String {
     out
 }
 
-/// An SVG with what could reach outside it or run taken out: scripts, `<style>`, foreign
-/// content, event handlers, links and references to anything but its own `#ids`, and its
-/// document type (entities). Shown only as an `<img>`, which runs and fetches nothing anyway:
-/// this is a second wall. None when it is no well-formed XML.
-pub fn clean_svg(svg: &str) -> Option<String> {
-    use quick_xml::events::{BytesStart, Event};
-    use quick_xml::{Reader, Writer};
-    const DROP: &[&str] = &["script", "style", "foreignobject", "iframe", "object", "embed", "audio", "video", "animate", "set", "animatemotion", "animatetransform", "handler", "listener"];
-    let local = |n: &str| n.rsplit(':').next().unwrap_or(n).to_ascii_lowercase();
-    let dropped = |e: &BytesStart| DROP.contains(&local(e.name().as_ref()).as_str());
-    let keep = |e: &BytesStart| -> Option<BytesStart<'static>> {
-        let mut out = BytesStart::new(e.name().as_ref().to_string());
-        for a in e.attributes() {
-            let a = a.ok()?;
-            let key = local(a.key.as_ref());
-            let value = a.value.to_ascii_lowercase();
-            let outside = value.contains("url(") && !value.split("url(").skip(1).all(|u| u.trim_start_matches(['"', '\'', ' ']).starts_with('#'));
-            if key.starts_with("on") || ((key == "href" || key == "src") && !value.trim_start().starts_with('#')) || outside || value.contains("javascript:") {
-                continue;
-            }
-            out.push_attribute((a.key.as_ref(), a.value.as_ref()));
-        }
-        Some(out)
-    };
-    let mut r = Reader::from_str(svg);
-    let mut w = Writer::new(Vec::new());
-    let mut skip = 0usize;
-    loop {
-        match r.read_event().ok()? {
-            Event::Eof => break,
-            Event::Start(e) if skip > 0 || dropped(&e) => skip += 1,
-            Event::End(_) if skip > 0 => skip -= 1,
-            _ if skip > 0 => {}
-            Event::Empty(e) if dropped(&e) => {}
-            Event::Start(e) => w.write_event(Event::Start(keep(&e)?)).ok()?,
-            Event::Empty(e) => w.write_event(Event::Empty(keep(&e)?)).ok()?,
-            Event::DocType(_) | Event::PI(_) => {}
-            e => w.write_event(e).ok()?,
-        }
-    }
-    String::from_utf8(w.into_inner()).ok()
+/// `bytes` in base64, for the desktop app (a picture's `data:` address, a board's squares).
+pub fn base64(bytes: &[u8]) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
-/// A picture as a `data:` address for the desktop app's `<img>`: a PNG as it is, an SVG
-/// cleaned first (`clean_svg`). None for an SVG that is no well-formed XML.
-pub fn picture_url(p: &Picture) -> Option<String> {
-    use base64::Engine;
-    let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
-    Some(match p.format {
-        PictureFormat::Png => format!("data:image/png;base64,{}", b64(&p.data)),
-        PictureFormat::Svg => format!("data:image/svg+xml;base64,{}", b64(clean_svg(std::str::from_utf8(&p.data).ok()?)?.as_bytes())),
-    })
+/// A picture as a PNG: a PNG as it is, an SVG drawn into one here (`svg::png`), so no SVG a
+/// plugin wrote is handed to a web view or a terminal. The reason when an SVG is not drawn.
+pub fn picture_png(p: &Picture) -> Result<std::borrow::Cow<'_, [u8]>, String> {
+    match p.format {
+        PictureFormat::Png => Ok(std::borrow::Cow::Borrowed(&p.data)),
+        PictureFormat::Svg => super::svg::png(&p.data).map(std::borrow::Cow::Owned),
+    }
 }
 
 #[cfg(test)]
@@ -456,16 +459,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_svg_keeps_its_drawing_and_loses_what_reaches_out() {
-        let svg = r##"<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY x "y">]><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" onload="alert(1)"><script>alert(2)</script><style>@import url(http://evil/x.css);</style><a xlink:href="http://evil/"><rect width="5" height="5" fill="url(#g)" onclick="x()"/></a><image href="http://evil/p.png"/><use href="#r"/><circle style="fill:url(http://evil/f)" r="1"/><foreignObject><div>hi</div></foreignObject><text>ok &amp; fine</text></svg>"##;
-        let out = clean_svg(svg).unwrap();
-        for gone in ["onload", "script", "alert", "@import", "evil", "onclick", "foreignObject", "DOCTYPE", "ENTITY"] {
-            assert!(!out.contains(gone), "{gone} in {out}");
-        }
-        for kept in ["<rect", "fill=\"url(#g)\"", "<use href=\"#r\"", "ok &amp; fine"] {
-            assert!(out.contains(kept), "{kept} not in {out}");
-        }
-        assert!(clean_svg("<svg><g></svg>").is_none());
+    fn shown_keeps_what_scripts_need_and_replaces_what_reorders() {
+        // Persian with a zero-width non-joiner, Hebrew with a right-to-left mark, an emoji with
+        // its variation selector: kept. Controls and overrides: replaced. CRLF: LF.
+        let fa = "می\u{200C}خواهم";
+        let he = "שלום\u{200F} 12";
+        assert_eq!(shown(fa), fa);
+        assert_eq!(shown(he), he);
+        assert_eq!(shown("\u{2764}\u{FE0F}"), "\u{2764}\u{FE0F}");
+        assert_eq!(shown("a\r\nb\u{202E}c\u{2066}d\u{1b}e\u{85}f"), "a\nb\u{FFFD}c\u{FFFD}d\u{FFFD}e\u{FFFD}f");
+        assert_eq!(line("a\nb\tc"), "a\u{FFFD}b\u{FFFD}c");
+    }
+
+    #[test]
+    fn lines_stay_within_their_bound() {
+        let p = |content| Preview { title: "t".into(), text: String::new(), content };
+        let board = Board { files: 32, ranks: 32, squares: vec![1; 1024] };
+        let g = Game { fields: vec![], pieces: vec!["wK".into()], moves: vec!["a1-a2".into(); 10_000], positions: vec![board; 10_001] };
+        let out = lines(&p(Content::Game(g)));
+        assert!(out.len() < MAX_LINES_TEXT + 64 * 1024, "{}", out.len());
+        assert!(out.trim_end().lines().last().is_some_and(|l| l.starts_with('…')), "a mark at the end");
+        let text = lines(&p(Content::Text("x\n".repeat(4 * MIB))));
+        assert!(text.len() < MAX_LINES_TEXT + 1024);
     }
 
     #[test]
@@ -475,7 +490,7 @@ mod tests {
         let tree = lines(&p(Content::Tree(vec![TreeNode { depth: 0, label: "root".into(), detail: String::new() }, TreeNode { depth: 1, label: "leaf".into(), detail: "1 KiB".into() }])));
         assert!(tree.ends_with("root\n  leaf  1 KiB\n"), "{tree}");
         let g = lines(&p(Content::Game(Game { fields: vec![], pieces: vec!["K".into(), "q".into()], moves: vec!["Ka2".into()], positions: vec![Board { files: 2, ranks: 2, squares: vec![1, 0, 0, 2] }, Board { files: 2, ranks: 2, squares: vec![0, 0, 1, 2] }] })));
-        assert!(g.contains("K ·\n· q\n") && g.contains("1. Ka2\n· ·\nK q\n"), "{g}");
+        assert!(g.contains("\n1. Ka2\n") && g.contains("K ·\n· q\n") && g.contains("1. Ka2\n· ·\nK q\n"), "{g}");
     }
 
     fn preview(content: Content) -> Preview {

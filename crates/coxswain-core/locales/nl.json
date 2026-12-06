@@ -4965,7 +4965,7 @@
  "plugins.tui_type": "Enter neemt de volgende keuze.",
  "plugins.tui_confirm": "Enter: installeren · Esc: annuleren · v: het hele manifest",
  "plugins.tui_remove": "Enter: verwijderen · Esc: behouden",
- "feature.plugins.what": "Instellingen → Plug-ins: installeer een plug-in met de hand, zie wat het mag lezen, kies welke plug-in elk bestandstype toont, verwijder het",
+ "feature.plugins.what": "Een bestand dat een plug-in leest, wordt getoond in het voorbeeld en met {view}. Instellingen → Plug-ins: installeer een plug-in met de hand, zie wat het mag lezen, kies welke plug-in elk bestandstype toont, verwijder het",
  "feature.plugins.q1": "Hoe installeer ik een plug-in?",
  "feature.plugins.a1": "Open Instellingen met {settings} en ga naar Plug-ins. Geef onder Installeren uit bestand de map van de plug-in (het bestand onder de cursor wordt voorgesteld), controleer wat het toont en installeer het.",
  "feature.plugins.q2": "Waarom toont Coxswain een bestand nog zelf als een plug-in het leest?",
@@ -5047,5 +5047,9 @@
  "plugins.game_keys": "Klik op het bord; dan lopen ← en → door de zetten, Home en End gaan naar begin en eind.",
  "plugins.picture_tui": "Een {format}-afbeelding van {size}: de desktop-app tekent die.",
  "plugins.none_claims": "geen geïnstalleerde plug-in leest dit bestand",
- "plugins.svg_bad": "de SVG-afbeelding is geen welgevormde XML"
+ "plugins.svg_bad": "de SVG-afbeelding wordt niet getekend: {why}",
+ "plugins.more": "… nog {n} hier niet getoond",
+ "plugins.busy_tui": "Een plug-in leest nog een bestand: wacht erop.",
+ "plugins.stopped_tui": "De plug-in stopte voordat hij iets gaf.",
+ "plugins.ready_tui": "{name} heeft {file} gelezen: F3 erop toont het."
 }

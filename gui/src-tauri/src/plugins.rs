@@ -179,22 +179,58 @@ pub fn plugin_claims(path: PathBuf) -> Option<String> {
     registry::claim(&path).map(|c| c.manifest.name)
 }
 
-/// The file at `path` through the plugin that claims it: what the preview draws.
-#[tauri::command(async)]
-pub fn plugin_preview(path: PathBuf) -> Res<serde_json::Value> {
+/// What the desktop app draws of a plugin's result at most: the rest is counted, not sent.
+const ROWS: usize = 200;
+const NODES: usize = 2000;
+const MOVES: usize = 2000;
+const TEXT: usize = 1 << 20;
+
+/// One plugin run at a time; a request for a file the user has left by then is not run.
+static RUN: Mutex<()> = Mutex::new(());
+static WANTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The file at `path` through the plugin that claims it: what the preview draws, cut to what
+/// a pane shows (`ROWS`, `NODES`, `MOVES`, `TEXT`, each with how much more there is). `wanted`
+/// is the preview's count of files asked for: a run asked for a file the cursor has left since
+/// is not started ("stale"). On the blocking pool, one at a time.
+#[tauri::command]
+pub async fn plugin_preview(path: PathBuf, wanted: u64) -> Res<serde_json::Value> {
+    use std::sync::atomic::Ordering;
+    WANTED.store(wanted, Ordering::Relaxed);
+    crate::blocking(move || {
+        let _one = RUN.lock().unwrap_or_else(|e| e.into_inner());
+        if WANTED.load(Ordering::Relaxed) != wanted {
+            return Err("stale".into());
+        }
+        shown(&path)
+    })
+    .await
+}
+
+fn shown(path: &std::path::Path) -> Res<serde_json::Value> {
     use coxswain_core::plugins::content::{self, Content};
     use serde_json::json;
-    crate::here(&path)?;
-    let c = registry::claim(&path).ok_or_else(|| coxswain_core::t!("plugins.none_claims"))?;
-    let named = |e: String| format!("{}: {e}", c.manifest.name);
-    let p = coxswain_core::plugins::run::preview(&path, &c).map_err(|e| named(e.to_string()))?;
+    crate::here(path)?;
+    let c = registry::claim(path).ok_or_else(|| coxswain_core::t!("plugins.none_claims"))?;
+    let named = |e: String| format!("{}: {e}", content::line(&c.manifest.name));
+    let p = coxswain_core::plugins::run::preview(path, &c).map_err(|e| named(e.to_string()))?;
     let line = content::line;
+    let lines = |v: &[String], n: usize| v.iter().take(n).map(|s| line(s)).collect::<Vec<_>>();
     let content = match &p.content {
-        Content::Text(t) => json!({ "kind": "text", "text": content::shown(t) }),
-        Content::Table(t) => json!({ "kind": "table", "columns": t.columns.iter().map(|s| line(s)).collect::<Vec<_>>(), "rows": t.rows.iter().map(|r| r.iter().map(|s| line(s)).collect::<Vec<_>>()).collect::<Vec<_>>(), "total": t.total }),
-        Content::Tree(n) => json!({ "kind": "tree", "nodes": n.iter().map(|n| json!({ "depth": n.depth, "label": line(&n.label), "detail": line(&n.detail) })).collect::<Vec<_>>() }),
-        Content::Picture(pic) => json!({ "kind": "picture", "url": content::picture_url(pic).ok_or_else(|| named(coxswain_core::t!("plugins.svg_bad")))?, "alt": line(&pic.alt) }),
-        Content::Game(g) => json!({ "kind": "game", "fields": g.fields.iter().map(|f| (line(&f.name), line(&f.value))).collect::<Vec<_>>(), "pieces": g.pieces.iter().map(|s| line(s)).collect::<Vec<_>>(), "moves": g.moves.iter().map(|s| line(s)).collect::<Vec<_>>(), "positions": g.positions.iter().map(|b| json!({ "files": b.files, "ranks": b.ranks, "squares": b.squares })).collect::<Vec<_>>() }),
+        Content::Text(t) => {
+            let t = content::shown(t);
+            let cut = (0..=TEXT.min(t.len())).rev().find(|&i| t.is_char_boundary(i)).unwrap_or(0);
+            json!({ "kind": "text", "text": &t[..cut], "more": t[cut..].lines().count() })
+        }
+        Content::Table(t) => json!({ "kind": "table", "columns": lines(&t.columns, usize::MAX), "rows": t.rows.iter().take(ROWS).map(|r| lines(r, usize::MAX)).collect::<Vec<_>>(), "total": t.total.unwrap_or(t.rows.len() as u64) }),
+        Content::Tree(n) => json!({ "kind": "tree", "nodes": n.iter().take(NODES).map(|n| json!({ "depth": n.depth, "label": line(&n.label), "detail": line(&n.detail) })).collect::<Vec<_>>(), "more": n.len().saturating_sub(NODES) }),
+        Content::Picture(pic) => {
+            // An SVG is drawn here into a PNG: no SVG a plugin wrote reaches the page.
+            let png = content::picture_png(pic).map_err(|e| named(coxswain_core::t!("plugins.svg_bad", "why" => e)))?;
+            json!({ "kind": "picture", "url": format!("data:image/png;base64,{}", content::base64(&png)), "alt": line(&pic.alt) })
+        }
+        // Each position's squares as one base64 string: a list of numbers would be ten times larger.
+        Content::Game(g) => json!({ "kind": "game", "fields": g.fields.iter().map(|f| (line(&f.name), line(&f.value))).collect::<Vec<_>>(), "pieces": lines(&g.pieces, usize::MAX), "moves": lines(&g.moves, MOVES), "moves_total": g.moves.len(), "positions": g.positions.iter().map(|b| json!({ "files": b.files, "ranks": b.ranks, "squares": content::base64(&b.squares) })).collect::<Vec<_>>() }),
     };
     Ok(json!({ "plugin": line(&c.manifest.name), "version": c.manifest.version, "title": line(&p.title), "content": content }))
 }

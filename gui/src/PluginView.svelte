@@ -9,17 +9,26 @@
   let shown = $state(null);
   let error = $state("");
   let at = $state(0);
+  /** Files asked for, counted: the core runs a plugin only for the one asked for last. */
+  let asked = 0;
   $effect(() => {
     const p = path;
     shown = null;
     error = "";
     at = 0;
-    invoke("plugin_preview", { path: p }).then(
-      (v) => p === path && (shown = v),
-      (e) => p === path && (error = String(e)),
-    );
+    // The cursor running over files starts nothing: only where it stops (150 ms).
+    const wanted = ++asked;
+    const wait = setTimeout(() => {
+      invoke("plugin_preview", { path: p, wanted }).then(
+        (v) => wanted === asked && (shown = v),
+        (e) => wanted === asked && String(e) !== "stale" && (error = String(e)),
+      );
+    }, 150);
+    return () => clearTimeout(wait);
   });
   const game = $derived(shown?.content?.kind === "game" ? shown.content : null);
+  /** A position's squares, sent as base64 bytes. */
+  const squares = (b) => Array.from(atob(b.squares), (c) => c.charCodeAt(0));
   const step = (to) => game && (at = Math.max(0, Math.min(game.positions.length - 1, to)));
   function key(e) {
     if (!game) return;
@@ -43,31 +52,34 @@
     {@const c = shown.content}
     {#if c.kind === "text"}
       <pre>{c.text}</pre>
+      {#if c.more}<p class="hint">{t("plugins.more", { n: c.more })}</p>{/if}
     {:else if c.kind === "table"}
       <table>
         <thead><tr>{#each c.columns as h, i (i)}<th>{h}</th>{/each}</tr></thead>
         <tbody>{#each c.rows as r, i (i)}<tr>{#each r as cell, j (j)}<td>{cell}</td>{/each}</tr>{/each}</tbody>
       </table>
-      {#if c.total != null && c.total > c.rows.length}<p class="hint">{t("plugins.rows_of", { shown: c.rows.length, total: c.total })}</p>{/if}
+      {#if c.total > c.rows.length}<p class="hint">{t("plugins.rows_of", { shown: c.rows.length, total: c.total })}</p>{/if}
     {:else if c.kind === "tree"}
       <ul class="tree">{#each c.nodes as n, i (i)}<li style:padding-left="{Math.min(n.depth, 64) * 1.2}em">{n.label}{#if n.detail}<span class="hint"> {n.detail}</span>{/if}</li>{/each}</ul>
+      {#if c.more}<p class="hint">{t("plugins.more", { n: c.more })}</p>{/if}
     {:else if c.kind === "picture"}
       <img src={c.url} alt={c.alt} />
     {:else if c.kind === "game"}
       {#if c.fields.length}<dl>{#each c.fields as [k, v], i (i)}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>{/if}
       {@const b = c.positions[at]}
-      <div class="board" style:grid-template-columns="repeat({b.files}, 2.2em)" role="grid" aria-label={at ? `${at}. ${c.moves[at - 1]}` : t("plugins.game_start")}>
-        {#each b.squares as s, i (i)}<span class="sq" class:dark={(Math.floor(i / b.files) + (i % b.files)) % 2 === 1}>{s ? c.pieces[s - 1] : ""}</span>{/each}
+      <div class="board" style:grid-template-columns="repeat({b.files}, 2.2em)" role="grid" aria-label={at ? `${at}. ${c.moves[at - 1] ?? ""}` : t("plugins.game_start")}>
+        {#each squares(b) as s, i (i)}<span class="sq" class:dark={(Math.floor(i / b.files) + (i % b.files)) % 2 === 1}>{s ? c.pieces[s - 1] : ""}</span>{/each}
       </div>
       <div class="buttons">
         <button title="Home" onclick={() => step(0)}>⏮</button>
         <button title="←" onclick={() => step(at - 1)}>◀</button>
-        <span>{at ? `${at}. ${c.moves[at - 1]}` : t("plugins.game_start")}</span>
+        <span>{at ? `${at}. ${c.moves[at - 1] ?? ""}` : t("plugins.game_start")}</span>
         <button title="→" onclick={() => step(at + 1)}>▶</button>
         <button title="End" onclick={() => step(c.positions.length - 1)}>⏭</button>
       </div>
       <p class="hint">{t("plugins.game_keys")}</p>
       <ol class="moves">{#each c.moves as m, i (i)}<li><button class="link" class:on={at === i + 1} onclick={() => step(i + 1)}>{m}</button></li>{/each}</ol>
+      {#if c.moves_total > c.moves.length}<p class="hint">{t("plugins.more", { n: c.moves_total - c.moves.length })}</p>{/if}
     {/if}
   {/if}
 </div>

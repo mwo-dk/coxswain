@@ -102,10 +102,6 @@ pub struct Manifest {
     pub arch: Vec<String>,
     pub permissions: Vec<Permission>,
     pub reads: Vec<Read>,
-    /// The version of what it gives Find and Ask, 1 and up: raising it reads the plugin's types
-    /// of file again in every store (`readers.plugin.<id>`); a new version that reads the same
-    /// leaves it, so nothing is read again.
-    pub content: u32,
 }
 
 /// One file type a plugin reads. A file matches when its extension is one of `extensions` (or
@@ -212,16 +208,7 @@ struct RawPlugin {
     arch: Option<Vec<String>>,
     #[serde(default)]
     permissions: Vec<Permission>,
-    #[serde(default = "first_content")]
-    content: u32,
 }
-
-fn first_content() -> u32 {
-    1
-}
-
-/// The largest `content` a manifest may give.
-const MAX_CONTENT: u32 = 1_000_000;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -496,9 +483,6 @@ pub fn parse(bytes: &[u8]) -> Result<Manifest, Refusal> {
         }
         _ => return refuse("plugin.arch", Why::Arch),
     };
-    if !(1..=MAX_CONTENT).contains(&p.content) {
-        return refuse("plugin.content", Why::Form("a whole number from 1 to 1000000"));
-    }
     let mut seen = std::collections::HashSet::new();
     for (i, perm) in p.permissions.iter().enumerate() {
         if !seen.insert(*perm) {
@@ -613,7 +597,6 @@ pub fn parse(bytes: &[u8]) -> Result<Manifest, Refusal> {
         arch,
         permissions: p.permissions,
         reads,
-        content: p.content,
     })
 }
 
@@ -676,15 +659,6 @@ id = "bar"
 name = "Bar tables"
 magic = [{ offset = 128, bytes = "42415221" }]
 "#;
-
-    #[test]
-    fn content_is_one_unless_given_and_never_zero() {
-        assert_eq!(parse(WASM.as_bytes()).unwrap().content, 1);
-        let with = |c: &str| parse(WASM.replace("kind = \"wasm\"", &format!("kind = \"wasm\"\ncontent = {c}")).as_bytes());
-        assert_eq!(with("3").unwrap().content, 3);
-        assert_eq!(with("0").unwrap_err().field, "plugin.content");
-        assert!(with("1000001").is_err() && with("\"2\"").is_err());
-    }
 
     #[test]
     fn a_read_matches_by_extension_and_magic() {

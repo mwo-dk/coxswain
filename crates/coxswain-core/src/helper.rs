@@ -438,9 +438,6 @@ fn serve_here() -> io::Result<()> {
     // The rest of the settings for transcripts (their model, how whisper.cpp runs), its
     // `[search]` the one kept even when the rest is refused.
     let config = Config { search: search.clone(), ..Config::load().unwrap_or_default() };
-    // Which plugin reads which type of file (#1199), as the apps have it.
-    #[cfg(feature = "plugins")]
-    crate::plugins::registry::set(&config.plugins);
     // First, or the store cannot be made on a machine that has no cache folder yet.
     std::fs::create_dir_all(&dir)?;
     // A store locked for a moment (a helper still leaving, a compaction) is waited for, up to

@@ -4867,7 +4867,7 @@
  "plugins.tui_type": "Enter で次の選択肢に進みます。",
  "plugins.tui_confirm": "Enter: インストール · Esc: キャンセル · v: マニフェスト全体",
  "plugins.tui_remove": "Enter: 削除 · Esc: 残す",
- "feature.plugins.what": "設定 → プラグイン：プラグインを手動でインストールし、読めるものを確認し、ファイルの種類ごとに表示するプラグインを選び、削除します",
+ "feature.plugins.what": "プラグインが読むファイルは、プレビューと {view} で表示されます。設定 → プラグイン：プラグインを手動でインストールし、読めるものを確認し、ファイルの種類ごとに表示するプラグインを選び、削除します",
  "feature.plugins.q1": "プラグインはどうインストールしますか？",
  "feature.plugins.a1": "{settings} で設定を開き、プラグインへ進みます。「ファイルからインストール」でプラグインのフォルダーを指定し（カーソル位置のファイルが候補になります）、表示内容を確認してインストールします。",
  "feature.plugins.q2": "プラグインが読むファイルを、なぜ Coxswain が自分で表示するのですか？",
@@ -4949,5 +4949,9 @@
  "plugins.game_keys": "盤面をクリックすると、← と → で手順を進め、Home と End で最初と最後へ移ります。",
  "plugins.picture_tui": "{size} の {format} 画像：デスクトップアプリで描画されます。",
  "plugins.none_claims": "このファイルを読むプラグインはインストールされていません",
- "plugins.svg_bad": "SVG 画像が整形式の XML ではありません"
+ "plugins.svg_bad": "SVG 画像は描画されません：{why}",
+ "plugins.more": "… ほか {n} 件はここに表示されません",
+ "plugins.busy_tui": "プラグインがまだファイルを読んでいます。お待ちください。",
+ "plugins.stopped_tui": "プラグインは何も返さずに止まりました。",
+ "plugins.ready_tui": "{name} が {file} を読みました。その上で F3 を押すと表示します。"
 }

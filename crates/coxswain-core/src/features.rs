@@ -339,7 +339,7 @@ pub const FEATURES: &[Feature] = &[
     f("macos", "systems/macos.md", &[]),
     f("windows_arm", "systems/windows-arm.md", &[]),
     // plugins: only in a build with them (`shown`)
-    f("plugins", "plugins/using.md", &[Settings]),
+    f("plugins", "plugins/using.md", &[Settings, View]),
 ];
 
 impl Feature {

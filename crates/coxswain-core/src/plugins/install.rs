@@ -82,9 +82,20 @@ pub(crate) fn open_file(path: &Path, no_link: bool) -> std::io::Result<fs::File>
         let link = if no_link { libc::O_NOFOLLOW } else { 0 };
         o.custom_flags(libc::O_NONBLOCK | link);
     }
-    #[cfg(not(unix))]
+    // Windows: a link (a reparse point) is opened as itself, not followed, and refused below.
+    #[cfg(windows)]
+    if no_link {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        o.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    #[cfg(not(any(unix, windows)))]
     let _ = no_link;
-    o.open(path)
+    let f = o.open(path)?;
+    if no_link && f.metadata()?.file_type().is_symlink() {
+        return Err(std::io::Error::other("a link"));
+    }
+    Ok(f)
 }
 
 /// Why a plugin does not run here, or none (#863 decision 16).
@@ -184,6 +195,7 @@ impl Package {
             }
         }
         super::registry::changed();
+        super::run::forget(&self.manifest.id);
         done
     }
 }
@@ -623,6 +635,7 @@ pub fn remove(id: &str) -> Result<(), String> {
         super::cache::forget(&wasm);
     }
     super::registry::changed();
+    super::run::forget(id);
     done
 }
 
@@ -665,8 +678,11 @@ pub fn companions(file: &Path, read: &manifest::Read) -> (Vec<fs::File>, Vec<Str
     let (mut files, mut missing) = (Vec::new(), Vec::new());
     for ext in &read.companions {
         let c = file.with_extension(ext);
-        match open_file(&c, true) {
-            Ok(f) if missing.is_empty() && f.metadata().is_ok_and(|m| m.is_file()) => files.push(f),
+        // Only in the cloud: missing, as it is never downloaded for a plugin.
+        let away = crate::cloud::unasked(&c) || crate::cloud::keep_out(&c);
+        // Asked before it is opened: opening may be what downloads it.
+        match (!away).then(|| open_file(&c, true).ok()).flatten() {
+            Some(f) if missing.is_empty() && f.metadata().is_ok_and(|m| m.is_file()) => files.push(f),
             _ => missing.push(c.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
         }
     }

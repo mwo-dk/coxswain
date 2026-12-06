@@ -7,8 +7,9 @@
 > the desktop app takes the same flag: `cargo build --release -p coxswain-gui --features plugins`).
 > No release turns it on yet ([#1206](https://github.com/mwo-dk/coxswain/issues/1206)).
 
-A plugin shows a type of file Coxswain does not read itself: in the desktop app's preview pane,
-in the terminal app's viewer (**F3**), and to Find and Ask as text. **Settings → Plugins**, in
+A plugin shows a type of file Coxswain does not read itself: in the desktop app's preview pane
+and in the terminal app's viewer (**F3**). Find and Ask do not read a plugin's text yet
+([#1288](https://github.com/mwo-dk/coxswain/issues/1288)). **Settings → Plugins**, in
 both apps, lists the plugins installed, installs one from its folder after showing what it is,
 removes one, and says which plugin shows which type of file. Nothing here leaves the machine:
 a plugin is installed only by hand, from a folder on the disk.
@@ -16,7 +17,6 @@ a plugin is installed only by hand, from a folder on the disk.
 ## Contents
 
 - [A file shown through a plugin](#a-file-shown-through-a-plugin)
-- [Find and Ask](#find-and-ask)
 - [Opening Settings → Plugins](#opening-settings--plugins)
 - [Installed plugins](#installed-plugins)
 - [Install from file](#install-from-file)
@@ -34,36 +34,43 @@ shows it:
 
 - **Desktop app:** the preview pane says *Shown by the plugin* with its name and version, then
   the file's title and its content, drawn by Coxswain: text as text, a table as a table (the
-  first page of rows, with how many there are in all), a tree indented, a picture as a picture
-  (a PNG, or an SVG with its scripts, links and outside references taken out), a board game as a
-  board with the piece names on its squares. For a game, click the board, then **←** and **→**
+  first 200 rows of the first page, with how many there are in all), a tree indented (its first
+  2,000 nodes), a picture as a picture, a board game as a board with the piece names on its
+  squares and its first 2,000 moves listed. Long text is cut at 1 MiB, saying how much more there
+  is. An SVG picture is drawn into a PNG by Coxswain first, at most 2,048 pixels a side: nothing
+  outside it is loaded, its scripts and links do nothing, and text in it is not drawn (a plugin
+  that needs text draws it as shapes, or sends a PNG). An SVG that is too large, holds a `<use>`
+  that leads back to itself or expands past 100,000 elements is not drawn; the pane says why. For a game, click the board, then **←** and **→**
   step through the moves, **Home** and **End** go to the start and the end; the buttons under
   the board and the list of moves do the same.
 - **Terminal app:** **F3** reads the file with the plugin (the status line says *Reading with …*
   meanwhile) and opens the result in the viewer, its title saying *through* the plugin's name:
   a table with its columns lined up, a tree indented, a game's fields and then the board before
-  the first move and after each move, one under the other (the viewer's **/** finds a move). A
-  picture is named with its size and its description: the terminal app does not draw it.
+  the first move and after each move, one under the other (the viewer's **/** finds a move), up
+  to 4 MiB of lines in all, then a line saying how much more there is. A picture is named with
+  its size and its description: the terminal app does not draw it. While a plugin reads, **F3**
+  on another such file says so and starts nothing; when the cursor has moved on (or a dialog is
+  open) by the time it is done, the status line says it is ready instead of opening it.
 
-Everything a plugin returns is shown as text: control and direction characters are replaced, and
-nothing it sends is run or followed. When the plugin fails (it says it cannot read the file, runs
+Everything a plugin returns is shown as text: control characters and direction overrides are
+replaced (joiners and the direction marks Persian and Hebrew need are kept), and nothing it sends
+is run or followed. When the plugin fails (it says it cannot read the file, runs
 out of fuel or memory, takes longer than 10 seconds, or breaks the contract), the preview pane
 or the status line says so with the plugin's name, and nothing else happens. The plugin gets the
 file read-only and the companion files its manifest names, which Coxswain opens for it beside the
-file (a link is not followed); a file only in the cloud is never read by a plugin.
+file (a link is not followed, on Windows a reparse point neither); a file only in the cloud is
+never read by a plugin, nor a companion that is only in the cloud (it counts as missing). In the
+desktop app a plugin runs once the cursor rests on a file for a moment, one run at a time.
 
 A plugin is compiled the first time it shows a file, then kept while the app runs.
 
 ![The desktop app's preview pane on table.smp, a sample file whose type is given to the sample plugin: Shown by the plugin Sample reader 0.1.0, the title, and a table of three columns and two rows drawn by Coxswain](../screenshots/plugin-preview.png)
 
-## Find and Ask
+![The desktop app's preview pane on game.smp: Shown by the plugin Sample reader 0.1.0, the game's field White A, a board of two squares with the piece wK, the buttons to step through the moves, the key line, and the move list](../screenshots/plugin-preview-game.png)
 
-The text a plugin gives with each preview is what Find (words and meaning) and Ask read of the
-file, as any other reader's text. Installing a plugin reads the types of file it shows once (by
-their extensions); a new version of a plugin reads them again only when its manifest's `content`
-went up ([the manifest](manifest.md)). A type told only by its first bytes is read as its files
-change. After installing, removing or choosing in Settings → Plugins, the search helper starts again
-once, when Settings closes, so it reads with what shows each type now.
+![The desktop app's preview pane on loop.smp, a file the sample plugin loops on: one red line, Sample reader: the plugin ran out of fuel](../screenshots/plugin-preview-error.png)
+
+![The terminal app's viewer on launches.smp through the sample plugin: its title says through Sample reader, and the table's columns mission, date and crew are lined up with a rule under them](../screenshots/plugin-preview-tui.png)
 
 ## Opening Settings → Plugins
 

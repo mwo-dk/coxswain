@@ -276,7 +276,7 @@
  "feature.pick.a3": "Empieza con --save NOMBRE. Enter pide el nombre en la carpeta que se ve; un archivo que ya existe se reemplaza solo después de que digas que sí.",
  "feature.plugins.a1": "Abre la configuración con {settings} y ve a Complementos. En Instalar desde archivo indica la carpeta del complemento (se ofrece el archivo bajo el cursor), revisa lo que muestra e instálalo.",
  "feature.plugins.a2": "Los visores propios de Coxswain van primero. En Tipos de archivo, en Configuración → Complementos, elige el complemento para ese tipo.",
- "feature.plugins.what": "Configuración → Complementos: instala un complemento a mano, mira qué puede leer, elige qué complemento muestra cada tipo de archivo, quitalo",
+ "feature.plugins.what": "Un archivo que lee un complemento se muestra en la vista previa y con {view}. Configuración → Complementos: instala un complemento a mano, mira qué puede leer, elige qué complemento muestra cada tipo de archivo, quitalo",
  "feature.preview_data.a1": "No se puede leer, o pesa más de 512 KB y se cortó. En su lugar se muestra el código fuente; corrige el error o ábrelo con {edit}.",
  "feature.preview_diagrams.a2": "Las formas de las bibliotecas adicionales de draw.io (AWS, Azure, Cisco) vienen de la web, y la vista previa nunca descarga nada. Abre el archivo en draw.io para ver los íconos reales.",
  "feature.preview_diagrams.a3": "plantuml no está instalado y la imagen del contenedor todavía no se descargó. Una descarga nunca empieza sola: haz clic en Renderizar una vez, o Descargar la imagen en Configuración → Vistas previas.",

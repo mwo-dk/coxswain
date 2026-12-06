@@ -5063,7 +5063,7 @@
  "plugins.tui_type": "Entrée prend le choix suivant.",
  "plugins.tui_confirm": "Entrée : installer · Échap : annuler · v : tout le manifeste",
  "plugins.tui_remove": "Entrée : retirer · Échap : la garder",
- "feature.plugins.what": "Réglages → Extensions : installez une extension à la main, voyez ce qu'elle peut lire, choisissez quelle extension affiche chaque type de fichier, retirez-la",
+ "feature.plugins.what": "Un fichier qu'une extension lit s'affiche dans l'aperçu et avec {view}. Réglages → Extensions : installez une extension à la main, voyez ce qu'elle peut lire, choisissez quelle extension affiche chaque type de fichier, retirez-la",
  "feature.plugins.q1": "Comment installer une extension ?",
  "feature.plugins.a1": "Ouvrez les Réglages avec {settings} et allez dans Extensions. Sous Installer depuis un fichier, indiquez le dossier de l'extension (le fichier sous le curseur est proposé), vérifiez ce qu'il montre, puis installez-la.",
  "feature.plugins.q2": "Pourquoi Coxswain affiche-t-il encore lui-même un fichier qu'une extension lit ?",
@@ -5145,5 +5145,9 @@
  "plugins.game_keys": "Cliquez sur l'échiquier ; ensuite ← et → parcourent les coups, Début et Fin vont au début et à la fin.",
  "plugins.picture_tui": "Une image {format} de {size} : l'application de bureau la dessine.",
  "plugins.none_claims": "aucune extension installée ne lit ce fichier",
- "plugins.svg_bad": "son image SVG n'est pas un XML bien formé"
+ "plugins.svg_bad": "son image SVG n'est pas dessinée : {why}",
+ "plugins.more": "… {n} de plus non affichés ici",
+ "plugins.busy_tui": "Une extension lit encore un fichier : attendez-la.",
+ "plugins.stopped_tui": "L'extension s'est arrêtée avant de rendre quoi que ce soit.",
+ "plugins.ready_tui": "{name} a lu {file} : F3 dessus l'affiche."
 }

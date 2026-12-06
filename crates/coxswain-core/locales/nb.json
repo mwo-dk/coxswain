@@ -4965,7 +4965,7 @@
  "plugins.tui_type": "Enter tar neste valg.",
  "plugins.tui_confirm": "Enter: installer · Esc: avbryt · v: hele manifestet",
  "plugins.tui_remove": "Enter: fjern · Esc: behold det",
- "feature.plugins.what": "Innstillinger → Programtillegg: installer et tillegg for hånd, se hva det kan lese, velg hvilket tillegg som viser hver filtype, fjern det",
+ "feature.plugins.what": "En fil et tillegg leser, vises i forhåndsvisningen og med {view}. Innstillinger → Programtillegg: installer et tillegg for hånd, se hva det kan lese, velg hvilket tillegg som viser hver filtype, fjern det",
  "feature.plugins.q1": "Hvordan installerer jeg et programtillegg?",
  "feature.plugins.a1": "Åpne innstillingene med {settings} og gå til Programtillegg. Under Installer fra fil oppgir du mappen til tillegget (filen under markøren foreslås), sjekker hva det viser, og installerer det.",
  "feature.plugins.q2": "Hvorfor viser Coxswain fortsatt en fil selv når et tillegg leser den?",
@@ -5047,5 +5047,9 @@
  "plugins.game_keys": "Klikk på brettet; da går ← og → gjennom trekkene, Home og End går til start og slutt.",
  "plugins.picture_tui": "Et {format}-bilde på {size}: skrivebordsappen tegner det.",
  "plugins.none_claims": "ingen installerte tillegg leser denne filen",
- "plugins.svg_bad": "SVG-bildet er ikke velformet XML"
+ "plugins.svg_bad": "SVG-bildet tegnes ikke: {why}",
+ "plugins.more": "… {n} til vises ikke her",
+ "plugins.busy_tui": "Et tillegg leser fortsatt en fil: vent på det.",
+ "plugins.stopped_tui": "Tillegget stoppet før det ga noe.",
+ "plugins.ready_tui": "{name} har lest {file}: F3 på den viser den."
 }

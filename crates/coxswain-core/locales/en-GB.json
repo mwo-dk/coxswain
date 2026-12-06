@@ -4976,7 +4976,7 @@
  "plugins.tui_type": "Enter takes the next choice.",
  "plugins.tui_confirm": "Enter: install · Esc: cancel · v: the whole manifest",
  "plugins.tui_remove": "Enter: remove · Esc: keep it",
- "feature.plugins.what": "Settings → Plugins: install a plugin by hand, see what it may read, choose which plugin shows each type of file, remove it",
+ "feature.plugins.what": "A file a plugin reads is shown in the preview pane and with {view}. Settings → Plugins: install a plugin by hand, see what it may read, choose which plugin shows each type of file, remove it",
  "feature.plugins.q1": "How do I install a plugin?",
  "feature.plugins.a1": "Open Settings with {settings} and go to Plugins. Under Install from file give the plugin's folder (the file under the cursor is offered), check what it shows, then install it.",
  "feature.plugins.q2": "Why does Coxswain still show a file itself when a plugin reads it?",
@@ -5058,5 +5058,9 @@
  "plugins.game_keys": "Click the board, then ← and → step through the moves, Home and End go to the start and the end.",
  "plugins.picture_tui": "A {format} picture of {size}: the desktop app draws it.",
  "plugins.none_claims": "no installed plugin reads this file",
- "plugins.svg_bad": "its SVG picture is no well-formed XML"
+ "plugins.svg_bad": "its SVG picture is not drawn: {why}",
+ "plugins.more": "… {n} more not shown here",
+ "plugins.busy_tui": "A plugin is still reading a file: wait for it.",
+ "plugins.stopped_tui": "The plugin stopped before it gave anything.",
+ "plugins.ready_tui": "{name} has read {file}: F3 on it shows it."
 }

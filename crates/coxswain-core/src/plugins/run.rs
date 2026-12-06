@@ -14,9 +14,15 @@ use std::sync::{Arc, Mutex};
 /// and time, so a plugin installed again under the same version is compiled again.
 type Key = (String, String, u64, Option<std::time::SystemTime>);
 
-/// The plugins compiled so far: a preview does not compile one again.
-// shortcut: kept until the app ends (a few MiB each); a cap or a drop on remove if many are used.
-static LOADED: Mutex<Vec<(Key, Arc<Plugin>)>> = Mutex::new(Vec::new());
+/// The plugins compiled so far, or why one did not compile: a preview does not compile one
+/// again, nor try again one that failed, until it is installed anew.
+type Loaded = Result<Arc<Plugin>, Error>;
+static LOADED: Mutex<Vec<(Key, Loaded)>> = Mutex::new(Vec::new());
+
+/// The plugin `id` installed or removed: its compiled code goes.
+pub fn forget(id: &str) {
+    LOADED.lock().unwrap_or_else(|e| e.into_inner()).retain(|(k, _)| k.0 != id);
+}
 
 fn loaded(c: &Claim) -> Result<Arc<Plugin>, Error> {
     let m = &c.manifest;
@@ -24,14 +30,13 @@ fn loaded(c: &Claim) -> Result<Arc<Plugin>, Error> {
     let key: Key = (m.id.clone(), m.version.clone(), meta.len(), meta.modified().ok());
     let mut all = LOADED.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, p)) = all.iter().find(|(k, _)| *k == key) {
-        return Ok(p.clone());
+        return p.clone();
     }
     // Compiled with the lock held: two previews of one plugin at once compile it once.
-    let wasm = install::entry(m, &c.dir).map_err(Error::Io)?;
-    let p = Arc::new(Plugin::load(&wasm, &Limits::default())?);
+    let p = install::entry(m, &c.dir).map_err(Error::Io).and_then(|wasm| Plugin::load(&wasm, &Limits::default())).map(Arc::new);
     all.retain(|(k, _)| k.0 != key.0);
     all.push((key, p.clone()));
-    Ok(p)
+    p
 }
 
 /// The preview of the file at `path` by the plugin read `c` claims it with.

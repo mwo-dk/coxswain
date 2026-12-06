@@ -4965,7 +4965,7 @@
  "plugins.tui_type": "Enter tager det næste valg.",
  "plugins.tui_confirm": "Enter: installer · Esc: annuller · v: hele manifestet",
  "plugins.tui_remove": "Enter: fjern · Esc: behold det",
- "feature.plugins.what": "Indstillinger → Plugins: installer et plugin i hånden, se hvad det må læse, vælg hvilket plugin der viser hver filtype, fjern det",
+ "feature.plugins.what": "En fil, som et plugin læser, vises i forhåndsvisningen og med {view}. Indstillinger → Plugins: installer et plugin i hånden, se hvad det må læse, vælg hvilket plugin der viser hver filtype, fjern det",
  "feature.plugins.q1": "Hvordan installerer jeg et plugin?",
  "feature.plugins.a1": "Åbn Indstillinger med {settings} og gå til Plugins. Under Installer fra fil angiver du pluginets mappe (filen under markøren foreslås), tjekker hvad det viser, og installerer det.",
  "feature.plugins.q2": "Hvorfor viser Coxswain stadig en fil selv, når et plugin læser den?",
@@ -5047,5 +5047,9 @@
  "plugins.game_keys": "Klik på brættet; så går ← og → gennem trækkene, Home og End går til start og slut.",
  "plugins.picture_tui": "Et {format}-billede på {size}: skrivebordsappen tegner det.",
  "plugins.none_claims": "intet installeret plugin læser denne fil",
- "plugins.svg_bad": "dets SVG-billede er ikke velformet XML"
+ "plugins.svg_bad": "dets SVG-billede tegnes ikke: {why}",
+ "plugins.more": "… {n} mere vises ikke her",
+ "plugins.busy_tui": "Et plugin læser stadig en fil: vent på det.",
+ "plugins.stopped_tui": "Pluginet stoppede, før det gav noget.",
+ "plugins.ready_tui": "{name} har læst {file}: F3 på den viser den."
 }
