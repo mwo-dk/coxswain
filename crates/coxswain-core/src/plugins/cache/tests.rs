@@ -596,7 +596,8 @@ fn a_replaced_version_takes_its_compiled_code_with_it() {
         .parent()
         .unwrap()
         .join("sample-plugin");
-    // A second version: the same plugin with a custom section added, under its own id.
+    // Versions of the same plugin under its own id, each with a custom section of its own, so
+    // no other test meets their compiled files.
     let t = Tmp::new();
     let pkg = |version: &str, extra: &[u8]| {
         let d = t.0.join(version);
@@ -611,7 +612,7 @@ fn a_replaced_version_takes_its_compiled_code_with_it() {
         std::fs::write(d.join("sample.wasm"), &wasm).unwrap();
         (Package::read(&d).unwrap(), wasm)
     };
-    let (one, wasm_one) = pkg("0.1.0", &[]);
+    let (one, wasm_one) = pkg("0.1.0", &[0, 2, 1, b'w']);
     // A custom section: id 0, size 2, name of length 1, "x".
     let (two, wasm_two) = pkg("0.2.0", &[0, 2, 1, b'x']);
     let compiled = |wasm: &[u8]| {
