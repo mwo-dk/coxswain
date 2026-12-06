@@ -60,6 +60,10 @@ impl Central {
         Ok((start.checked_add(self.size).is_some_and(|e| e <= end)).then_some((start, self.size)))
     }
 
+    /// Its Unix file type bits (`0o170000` of the mode), when a Unix tool wrote it.
+    pub fn unix_type(&self) -> Option<u32> {
+        (self.made_by >> 8 == 3).then_some((self.external >> 16) & 0o170000)
+    }
     /// Whether a Unix tool wrote it as a symbolic link.
     pub fn link(&self) -> bool {
         self.made_by >> 8 == 3 && (self.external >> 16) & 0o170000 == 0o120000

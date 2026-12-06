@@ -1,11 +1,14 @@
 //! Plugins installed by hand (#1195) into a per-user folder, and run on files without the UI
 //! (`coxswain --plugin test`, #1196).
 //!
-//! A package is a folder holding `plugin.toml` and the entry file it names. It is a trust
-//! boundary: both files must be plain files (no links), within their sizes, the manifest must
-//! pass its parser, the plugin must name this system, and a WebAssembly entry must load in the
-//! host (so an import outside the contract is refused now, not at first use). Only those two
-//! files are copied; nothing else in the folder is read. Nothing leaves the machine.
+//! A package is a folder holding `plugin.toml` and the entry file it names, or the same as one
+//! `.zip` (#1223). It is a trust boundary: both files must be plain files (no links), within
+//! their sizes, the manifest must pass its parser, the plugin must name this system, and a
+//! WebAssembly entry must load in the host (so an import outside the contract is refused now,
+//! not at first use). Only those two files are copied; nothing else in the folder is read. A
+//! `.zip` is read whole into memory (at most `MAX_ZIP`) and every entry's name and kind checked
+//! before anything in it is unpacked; then only those two are unpacked, each counted against its
+//! cap while it is. Nothing leaves the machine.
 //!
 //! Installed plugins live in `<data>/coxswain/plugins/<id>/<version>/`. An install is written to
 //! a folder of its own beside them and moved into place; one already there is replaced only when
@@ -19,6 +22,10 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 const MANIFEST: &str = "plugin.toml";
+/// A `.zip` package at most: the entry's cap and room for the manifest and a few small files.
+const MAX_ZIP: usize = 16 * 1024 * 1024;
+/// Entries a `.zip` package may hold: its two files, a folder above them, a licence, a readme.
+const MAX_ENTRIES: usize = 64;
 
 /// Where installed plugins are kept.
 // `crate::dirs` is the sanctioned way (tests get a home of their own); clippy sees the `dirs`
@@ -115,17 +122,20 @@ fn package_dir(path: &Path) -> &Path {
 }
 
 impl Package {
-    /// The package in `path`: a folder, or its `plugin.toml`.
+    /// The package in `path`: a folder, its `plugin.toml`, or a `.zip` holding them.
     pub fn read(path: &Path) -> Result<Package, String> {
+        if path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+        {
+            return read_zip(path);
+        }
         let dir = package_dir(path);
         if !dir.is_dir() || fs::symlink_metadata(dir.join(MANIFEST)).is_err() {
             return Err(t!("plugin.not_package", "path" => path.display()));
         }
         let toml = read_plain(&dir.join(MANIFEST), manifest::MAX_BYTES)?;
-        let manifest = manifest::parse(&toml).map_err(|r| r.to_string())?;
-        if manifest.kind == Kind::Program {
-            return Err(t!("plugin.program_later"));
-        }
+        let manifest = parsed(&toml)?;
         let entry = read_plain(&dir.join(&manifest.entry), Limits::default().wasm_bytes)?;
         Ok(Package {
             manifest,
@@ -197,6 +207,109 @@ impl Package {
         let root = folder().ok_or_else(|| t!("plugin.no_folder"))?;
         install_in(&root, self, replace)
     }
+}
+
+/// The manifest in `toml`, refused when it is a program's (#1203).
+fn parsed(toml: &[u8]) -> Result<Manifest, String> {
+    let manifest = manifest::parse(toml).map_err(|r| r.to_string())?;
+    if manifest.kind == Kind::Program {
+        return Err(t!("plugin.program_later"));
+    }
+    Ok(manifest)
+}
+
+/// A name inside a package `.zip` that could be a path in any folder on any system: what the
+/// archives code calls sound, and no `\\`, `:` or device name on any system, so a package made
+/// on one system is judged the same on every other.
+fn zip_name_ok(name: &str) -> bool {
+    crate::archive::sound(name)
+        && !name.contains(['\\', ':'])
+        && !name.split('/').any(crate::archive::device)
+}
+
+/// The package in the `.zip` at `path`. Its central directory is walked an entry at a time
+/// (`zip_dir`), and every entry checked before one is unpacked: at most `MAX_ENTRIES`, each a
+/// plain file or folder (no link, device or pipe), not locked, with a sound name given once
+/// (compared in lower case, as a case-blind disk would). A zip that directory reader is unsure of
+/// (a name that is no UTF-8, a Unicode path field, a directory that does not add up) is refused,
+/// not handed to the `zip` crate, which keeps one of two entries of the same name. `plugin.toml`
+/// is at the top or in one folder there, and its entry beside it. Only those two are unpacked,
+/// each with its cap counted while it is (a size the archive states falsely gains nothing).
+fn read_zip(path: &Path) -> Result<Package, String> {
+    use std::collections::HashSet;
+    let shown = path.display();
+    let refused = |why: String| t!("plugin.zip_refused", "path" => shown, "why" => why);
+    let unreadable = |e: std::io::Error| refused(t!("plugin.zip_unreadable", "error" => e));
+    let mut file = std::io::Cursor::new(read_plain(path, MAX_ZIP)?);
+    let mut entries = Vec::new();
+    let mut seen = HashSet::new();
+    let mut wrong = None;
+    crate::zip_dir::entries(&mut file, &mut |c| {
+        let name = c.name.strip_suffix('/').unwrap_or(&c.name).to_string();
+        let shown_name = super::content::plain_error(&c.name);
+        let odd_type = c.link()
+            || c.unix_type()
+                .is_some_and(|m| !matches!(m, 0 | 0o100000 | 0o040000) || (m == 0o040000) != c.dir());
+        wrong = if entries.len() == MAX_ENTRIES {
+            Some(t!("plugin.zip_entries", "max" => MAX_ENTRIES))
+        } else if !zip_name_ok(&name) {
+            Some(t!("plugin.zip_name", "name" => shown_name))
+        } else if c.encrypted() {
+            Some(t!("plugin.zip_locked", "name" => shown_name))
+        } else if odd_type {
+            Some(t!("plugin.zip_not_plain", "name" => shown_name))
+        } else if !seen.insert(name.to_lowercase()) {
+            Some(t!("plugin.zip_twice", "name" => shown_name))
+        } else {
+            None
+        };
+        if !c.dir() {
+            entries.push((name, c));
+        }
+        wrong.is_none()
+    })
+    .map_err(unreadable)?;
+    if let Some(why) = wrong {
+        return Err(refused(why));
+    }
+    let mut tomls = entries.iter().filter(|(n, _)| {
+        n == MANIFEST
+            || n.strip_suffix(MANIFEST)
+                .is_some_and(|d| d.ends_with('/') && d.matches('/').count() == 1)
+    });
+    let (toml_name, toml_at) = match (tomls.next(), tomls.next()) {
+        (Some(t), None) => t,
+        (None, _) => return Err(refused(t!("plugin.zip_no_manifest"))),
+        (Some(_), Some(_)) => return Err(refused(t!("plugin.zip_manifests"))),
+    };
+    let folder = &toml_name[..toml_name.len() - MANIFEST.len()];
+    let mut unpack = |c: &crate::zip_dir::Central, name: &str, max: usize| {
+        let inner = format!("{shown}: {name}");
+        let too_large = || t!("plugin.too_large", "path" => inner, "size" => crate::settings::human(max as u64));
+        if c.size > max as u64 {
+            return Err(too_large());
+        }
+        let mut out = Vec::new();
+        c.open(&mut file)
+            .and_then(|f| f.take(max as u64 + 1).read_to_end(&mut out))
+            .map_err(unreadable)?;
+        if out.len() > max {
+            return Err(too_large());
+        }
+        Ok(out)
+    };
+    let toml = unpack(toml_at, toml_name, manifest::MAX_BYTES)?;
+    let manifest = parsed(&toml)?;
+    let entry_name = format!("{folder}{}", manifest.entry);
+    let Some((_, entry_at)) = entries.iter().find(|(n, _)| *n == entry_name) else {
+        return Err(refused(t!("plugin.zip_no_entry", "name" => manifest.entry)));
+    };
+    let entry = unpack(entry_at, &entry_name, Limits::default().wasm_bytes)?;
+    Ok(Package {
+        manifest,
+        toml,
+        entry,
+    })
 }
 
 fn io(path: &Path) -> impl Fn(std::io::Error) -> String + '_ {

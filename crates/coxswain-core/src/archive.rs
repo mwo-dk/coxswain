@@ -3197,7 +3197,7 @@ fn streamed(archive: &Path) -> bool {
 
 /// A name inside an archive that can be a path through it: no `..`, nothing empty, and no
 /// deeper than 64 folders (search builds its tree of them by recursion).
-fn sound(name: &str) -> bool {
+pub(crate) fn sound(name: &str) -> bool {
     name.split('/').count() <= 64
         && name.split('/').all(|p| {
             !p.is_empty() && p != "." && p != ".." && !(cfg!(windows) && (p.contains([':', '\\']) || device(p)))
