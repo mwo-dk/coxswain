@@ -81,6 +81,12 @@ pub(crate) fn during<T>(stop: &Arc<AtomicBool>, f: impl FnOnce() -> T) -> T {
     f()
 }
 
+/// This thread's Stop, for work that looks at it itself (a long read); one nobody sets when
+/// there is none.
+pub(crate) fn flag() -> Arc<AtomicBool> {
+    NOW.with(|n| n.borrow().clone()).unwrap_or_default()
+}
+
 /// Whether Stop was pressed for the operation on this thread.
 pub(crate) fn asked() -> bool {
     #[cfg(test)]

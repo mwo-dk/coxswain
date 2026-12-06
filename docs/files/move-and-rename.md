@@ -93,8 +93,8 @@ On FreeBSD, the other BSDs, illumos, Linux and macOS the copy keeps what a renam
 as the other disk and your rights allow: each file's and folder's date and permissions, its
 extended attributes (a SELinux label, a tag, and on Linux an ACL; not on illumos), its owner
 (run as root) and its group (one you are in), and two names of one file (a hard link) stay one
-file there (up to 65,536 such files in one move; past them, or when the first copy no longer
-holds the same bytes, each name is a file of its own). A
+file there (up to 65,536 such files in one move; past them, or when the file or its copy changed
+meanwhile, each name is a file of its own). A
 folder that you may not write (`555`, a read-only checkout) is opened for the move and has its
 own permissions again on the other disk, or where it was when the move fails or is stopped. A
 file that also has a name outside what you move ends up as two files, one on each disk. A link's
