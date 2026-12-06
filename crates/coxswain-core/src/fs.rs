@@ -1226,9 +1226,9 @@ pub(crate) struct Moved {
     /// out: path, device, inode, mode, closed again by `close` where the move left them.
     opened: Vec<(PathBuf, u64, u64, u32)>,
     /// A file with more than one name, by device and inode: where its first name went, that
-    /// copy's date, the file's own date and birth time (where the system keeps one), and how many
-    /// of its names are to come. Nothing is held open: names outside what is moved never come, and a move
-    /// holding their files would run out of open files (#1265).
+    /// copy's date, the file's own date and birth time (`birth`), and how many of its names are
+    /// to come. Nothing is held open: names outside what is moved never come, and a move holding
+    /// their files would run out of open files (#1265).
     #[cfg(unix)]
     linked: std::collections::HashMap<(u64, u64), Linked>,
 }
@@ -1270,7 +1270,7 @@ fn move_across(src: &Path, to: &Path, log: &mut Moved) -> io::Result<()> {
             use std::os::unix::fs::MetadataExt;
             if meta.is_file() && meta.nlink() > 1 && log.linked.len() < LINKED {
                 let copied = fs::symlink_metadata(to).and_then(|c| c.modified()).ok();
-                let e = Linked { first: to.to_path_buf(), copied, dated: meta.modified().ok(), born: meta.created().ok(), left: meta.nlink() - 1 };
+                let e = Linked { first: to.to_path_buf(), copied, dated: meta.modified().ok(), born: birth(&meta), left: meta.nlink() - 1 };
                 log.linked.insert((meta.dev(), meta.ino()), e);
             }
         }
@@ -1311,9 +1311,9 @@ fn move_across(src: &Path, to: &Path, log: &mut Moved) -> io::Result<()> {
 /// A second name of a file this move took already: made a link to its copy, then the name
 /// removed. Its inode is not held, so it may be another file's by now (every other name
 /// removed meanwhile): linked only when the copy and the file are unchanged since the copy was
-/// made (as long, as dated) and the name is the same file still, by its birth time where the system keeps one,
-/// else by its bytes. False when it is no such name, or the copy cannot be linked: then it is
-/// copied as a file of its own.
+/// made (as long, as dated) and the name is the same file still, by its birth time where it
+/// tells (`birth`), else by its bytes. False when it is no such name, or the copy cannot be
+/// linked: then it is copied as a file of its own.
 #[cfg(unix)]
 fn linked(src: &Path, to: &Path, meta: &fs::Metadata, log: &mut Moved) -> io::Result<bool> {
     use std::os::unix::fs::MetadataExt;
@@ -1328,8 +1328,8 @@ fn linked(src: &Path, to: &Path, meta: &fs::Metadata, log: &mut Moved) -> io::Re
         && meta.modified().ok() == e.dated
         && fs::symlink_metadata(&e.first).is_ok_and(|c| c.is_file() && c.len() == meta.len() && c.modified().ok() == e.copied);
     let same = unchanged
-        && match (e.born, meta.created().ok()) {
-            (Some(a), Some(b)) => a == b,
+        && match (e.born, birth(meta)) {
+            (Some(a), Some(b)) if a == b => true,
             _ => crate::compare::folders::same_bytes(src, &e.first, &crate::stop::flag()).unwrap_or(false),
         };
     if !same || fs::hard_link(&e.first, to).is_err() {
@@ -1346,6 +1346,14 @@ fn linked(src: &Path, to: &Path, meta: &fs::Metadata, log: &mut Moved) -> io::Re
         }
     }
     Ok(true)
+}
+
+/// A file's birth time where it tells one file from another: Linux's, which only the kernel
+/// sets and leaves out where the disk keeps none. The BSDs and macOS give a constant one on
+/// disks without it (NFS, UFS1), and `utimes` sets it back to an older date (UFS2, APFS).
+#[cfg(unix)]
+fn birth(meta: &fs::Metadata) -> Option<std::time::SystemTime> {
+    if cfg!(any(target_os = "linux", target_os = "android")) { meta.created().ok() } else { None }
 }
 
 /// What a rename would have kept of `src` (`meta`, read before it moved), given to its copy
@@ -3434,7 +3442,7 @@ mod tests {
         let entry = |born| Linked { first: first.clone(), copied, dated: meta.modified().ok(), born, left: 1 };
         let mut log = Moved::default();
         let key = (meta.dev(), meta.ino());
-        // Another birth time: another file, whatever its bytes.
+        // Another birth time and other bytes.
         let other = Some(std::time::UNIX_EPOCH);
         log.linked.insert(key, entry(other));
         assert!(!linked(&src, &to, &meta, &mut log).unwrap());
@@ -3442,6 +3450,9 @@ mod tests {
         log.linked.insert(key, entry(None));
         assert!(!linked(&src, &to, &meta, &mut log).unwrap());
         assert!(src.exists() && !to.exists());
+        // The file changed since its first name was copied: not linked.
+        log.linked.insert(key, Linked { dated: Some(std::time::UNIX_EPOCH), ..entry(None) });
+        assert!(!linked(&src, &to, &meta, &mut log).unwrap());
         std::fs::write(&first, "new").unwrap();
         let copied = std::fs::metadata(&first).unwrap().modified().ok();
         log.linked.insert(key, Linked { copied, ..entry(None) });
