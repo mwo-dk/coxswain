@@ -40,27 +40,55 @@ there with *plugins cannot run on this system yet*.
 `coxswain --help` in a build with plugins ends with these lines:
 
 ```
-  --plugin install PATH    install a plugin from its folder (plugin.toml and its entry file):
-                           shows what it is and asks first; replaces one installed only when
-                           you agree
+  --plugin install PATH    install a plugin from its folder (plugin.toml and its entry file)
+                           or from one .zip holding them: shows what it is and asks first;
+                           replaces one installed only when you agree
   --plugin list            the plugins installed, and where
   --plugin remove ID       remove an installed plugin: its own folder only
-  --plugin test PLUGIN FILE...  run a plugin (an installed id or a folder) on files without the
+  --plugin test PLUGIN FILE...  run a plugin (an installed id, a folder or a .zip) on files without the
                            UI: what it read each as, what came back, whether the contract
                            is kept, the fuel and memory used; exit 1 when one failed
 ```
 
 ## Installing
 
-`coxswain --plugin install PATH` takes a plugin's folder (or the `plugin.toml` in it). The folder
-holds two files: `plugin.toml`, [the manifest](manifest.md), and the entry file it names,
-such as `csv-reader.wasm`. Nothing else in the folder is read or copied.
+`coxswain --plugin install PATH` takes a plugin's folder (or the `plugin.toml` in it), or one
+`.zip` holding the same. The folder holds two files: `plugin.toml`, [the manifest](manifest.md),
+and the entry file it names, such as `csv-reader.wasm`. Nothing else in the folder is read or
+copied.
+
+### A package as one .zip
+
+A `.zip` holds `plugin.toml` and its entry either at its top or in one folder there
+(`csv-reader-1.0.0/plugin.toml`, as zipping the folder makes it); a readme or a licence beside
+them is allowed and left out. The `.zip` is read into memory whole (at most 16 MiB) and every
+entry in it is checked before anything is unpacked. Any one of these refuses the whole package,
+with *PATH is refused as a plugin package:* and the reason:
+
+| Refused | Why |
+|---|---|
+| Anything before the zip, between its files or after its end record, zip64, a name that is no UTF-8, or a directory holding more entries than its end record counts | *it is no plain zip*: such a zip can read one way in one tool and another way in the next |
+| More than 64 entries, folders counted | a package is two files and a few beside them |
+| A name that is not printable ASCII, or has `..`, `.`, an empty part, a leading `/`, a `\`, a `:`, one of `<>"\|?*`, a part ending in `.` or a space, or a device name (`CON`, `NUL`, `CONIN$`, `COM0` to `COM9`, `LPT1` … with any ending) | on every system alike, so a package refused on Windows is refused everywhere |
+| A link, a device or a pipe (by the entry's type bits, whichever system wrote it) | only plain files and folders are packages |
+| A folder by its name that is a file by its type bits, or the other way round | the two must agree |
+| An entry locked with a password | nothing in a package is secret |
+| The same name twice, also in another case (`plugin.toml` and `PLUGIN.TOML`), or a file that is also another entry's folder (`a` and `a/b`) | a case-blind disk would hold one |
+| No `plugin.toml` at the top or one folder down, or more than one | which manifest counts must be plain |
+| The entry not beside `plugin.toml` | the manifest names a file, not a path |
+| A file whose local header or data descriptor says another name, method, CRC or size than the directory, carries a name or sizes of its own in its extra field, or whose deflate stream ends before its packed bytes or unpacks to another size or CRC | *the two headers of … say different things* |
+| A file stored (not packed) with its sizes written after it (a data descriptor), unless it is empty | *… is stored with its sizes written after it*: its end could only be told from the directory |
+| A compression method other than stored or deflate | as the archives code reads them |
+
+Only `plugin.toml` and its entry are unpacked, each against its cap (64 KiB and 8 MiB) as it is
+unpacked, so a zip bomb, or an entry whose stated size is false, stops at the cap. Then the same
+checks as for a folder follow.
 
 Before anything is written, Coxswain checks the package:
 
 | Check | Refused with |
 |---|---|
-| Both files are plain files | *is a link or not a plain file*: a link is never followed |
+| Both files are plain files (the folder's, or the `.zip` itself) | *is a link or not a plain file*: a link is never followed |
 | `plugin.toml` is at most 64 KiB, the entry at most 8 MiB | *is larger than …* |
 | The manifest passes its parser | the field and the rule, as `plugin.toml, plugin.version: must be three numbers, as 1.2.3` |
 | The plugin is a WebAssembly component | separate programs cannot be installed yet |
@@ -108,8 +136,9 @@ id (such as `..`) or not installed is refused, and a link in its place is left a
 ## Testing a plugin on files
 
 `coxswain --plugin test PLUGIN FILE...` runs a plugin as Coxswain would, on each file, without the
-UI. `PLUGIN` is an installed id or a plugin's folder, so an author can test a build before
-installing it. An installed id comes first: to test a folder named like one, write `./name`.
+UI. `PLUGIN` is an installed id, a plugin's folder or its `.zip`, so an author can test a build
+before installing it. An installed id comes first: to test a folder named like one, write
+`./name`.
 
 ```
 $ coxswain --plugin test target/sample-plugin notes.sample
@@ -150,11 +179,27 @@ file passed and 1 when one failed, so it fits an author's CI.
 
 ## Questions
 
-#### Why is there no `.zip` package?
+#### Can I install from a `.zip`?
 
-A plain folder keeps the trust boundary small: two named files, both plain, no unpacking, no
-names inside an archive to check. A package as one `.zip`, every name in it checked, is
-[#1223](https://github.com/mwo-dk/coxswain/issues/1223).
+Yes: `coxswain --plugin install csv-reader.zip`, and `--plugin test csv-reader.zip FILE` runs it
+without installing. Zip the folder holding `plugin.toml` and the entry, or the two files
+themselves. Every name in it is checked first ([A package as one .zip](#a-package-as-one-zip)),
+and only those two files are taken.
+
+#### Why was my `.zip` refused though it unpacks fine?
+
+A check above failed for an entry the plugin does not even need: a link, a name with `:` (a
+Windows stream) or an entry locked with a password anywhere in it refuses the whole package,
+while the `__MACOSX/` folder a Mac adds passes. Zip only the plugin's folder, with `zip -r` and
+without `-y` (which stores links as links).
+
+#### Why is my `.zip` refused as "stored with its sizes written after it"?
+
+The tool that made it wrote a file without packing it and put its sizes after its bytes, as
+`zip - … > x.zip` does when it writes to a pipe. Such a file's end can only be told from the zip's
+directory, so another tool could read it differently, and a package must read one way only. Zip
+it to a file (`zip -r csv-reader.zip csv-reader`), or let it pack (deflate). Empty files stored
+this way are fine.
 
 #### Why does install load the plugin?
 

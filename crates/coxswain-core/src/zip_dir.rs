@@ -60,6 +60,81 @@ impl Central {
         Ok((start.checked_add(self.size).is_some_and(|e| e <= end)).then_some((start, self.size)))
     }
 
+    /// Its Unix file type bits (`0o170000` of the mode), when the external attributes' upper
+    /// half holds a mode, whichever system the archive says wrote it.
+    #[cfg(feature = "plugins")]
+    pub fn unix_type(&self) -> Option<u32> {
+        (self.external >> 16 != 0).then_some((self.external >> 16) & 0o170000)
+    }
+    /// Where its packed bytes start and its local record (header, name, extra field, packed
+    /// bytes and, with bit 3, the descriptor after them) ends in `file`, when its local header
+    /// and descriptor say what the central directory says: the same name bytes, method, locked
+    /// and sizes-after flags (bits 0 and 3); the same CRC and sizes in the local header (with bit
+    /// 3 each may be 0 instead) and, with bit 3, in its descriptor (12 bytes, or 16 with its
+    /// signature); bit 3 never on a stored entry, whose end only its size tells; and no extra
+    /// field that gives a name or sizes of its own (Info-ZIP's Unicode path, zip64). `None` when
+    /// they differ: such a zip is read one way by one tool and another way by the next. For a
+    /// package only (`plugins::install`); browsing reads what tools write, as it is.
+    #[cfg(feature = "plugins")]
+    pub fn local_record<R: Read + Seek>(&self, file: &mut R) -> io::Result<Option<(u64, u64)>> {
+        let mut local = [0u8; 30];
+        file.seek(SeekFrom::Start(self.at))?;
+        file.read_exact(&mut local)?;
+        let mut rest = vec![0u8; u16_at(&local, 26) as usize + u16_at(&local, 28) as usize];
+        file.read_exact(&mut rest)?;
+        let (name, mut extra) = rest.split_at(u16_at(&local, 26) as usize);
+        while extra.len() >= 4 {
+            if matches!(u16_at(extra, 0), 0x0001 | 0x7075) {
+                return Ok(None);
+            }
+            extra = extra.get(4 + u16_at(extra, 2) as usize..).unwrap_or_default();
+        }
+        let flags = u16_at(&local, 6);
+        let later = flags & 0b1000 != 0;
+        // Each of CRC, packed and size: the directory's, or with bit 3 also 0.
+        let same = |v: u64, c: u64| v == c || (later && v == 0);
+        let agrees = local[..4] == *b"PK\x03\x04"
+            && name == self.name.as_bytes()
+            && u16_at(&local, 8) == self.method
+            && flags & 0b1001 == self.flags & 0b1001
+            && !self.stored_later()
+            && same(u32_at(&local, 14).into(), self.crc.into())
+            && same(u32_at(&local, 18).into(), self.packed)
+            && same(u32_at(&local, 22).into(), self.size);
+        if !agrees {
+            return Ok(None);
+        }
+        let data = self.at + 30 + rest.len() as u64;
+        let mut end = data.saturating_add(self.packed);
+        if later {
+            let mut d = [0u8; 16];
+            file.seek(SeekFrom::Start(end))?;
+            let got = file.read(&mut d)?;
+            let (at, len) = if got >= 4 && d[..4] == *b"PK\x07\x08" { (4, 16) } else { (0, 12) };
+            if got < len
+                || u32_at(&d, at) != self.crc
+                || u64::from(u32_at(&d, at + 4)) != self.packed
+                || u64::from(u32_at(&d, at + 8)) != self.size
+            {
+                return Ok(None);
+            }
+            end += len as u64;
+        }
+        Ok(Some((data, end)))
+    }
+    /// Whether it is stored (not packed) with its sizes written after it (bit 3) and has any
+    /// bytes: its end then could only be told by the size the directory states, which a tool
+    /// that reads the local header cannot know. An empty one (as Info-ZIP's zip and ditto write
+    /// empty files) has nothing to tell.
+    #[cfg(feature = "plugins")]
+    pub fn stored_later(&self) -> bool {
+        self.method == 0 && self.flags & 0b1000 != 0 && (self.packed != 0 || self.size != 0)
+    }
+    /// Its packing method and CRC, for a caller that unpacks its bytes itself.
+    #[cfg(feature = "plugins")]
+    pub fn method_and_crc(&self) -> (u16, u32) {
+        (self.method, self.crc)
+    }
     /// Whether a Unix tool wrote it as a symbolic link.
     pub fn link(&self) -> bool {
         self.made_by >> 8 == 3 && (self.external >> 16) & 0o170000 == 0o120000
@@ -286,7 +361,38 @@ pub(crate) fn entries<R: Read + Seek>(
             return Ok(());
         }
     }
+    // More directory than its count says: entries no count names, which some tools list.
+    if r.read(&mut [0u8])? != 0 {
+        return Err(unsure());
+    }
     Ok(())
+}
+
+/// Where the directory of the zip in `file` starts, when the zip is laid out plainly: no zip64,
+/// one disk, no offset moved by bytes before it, and the end record (with its comment) ending
+/// the file. Whether its local records tile the bytes before the directory is the caller's to
+/// check (`Central::local_record`). A package (`plugins::install`) must be; a zip with room for
+/// other readings is refused there.
+#[cfg(feature = "plugins")]
+pub(crate) fn plain_layout(file: &mut (impl Read + Seek)) -> io::Result<Option<u64>> {
+    let (start, _, _, before) = directory(file)?;
+    let len = file.seek(SeekFrom::End(0))?;
+    let tail = len.min(22 + 65_535);
+    file.seek(SeekFrom::Start(len - tail))?;
+    let mut buf = vec![0; tail as usize];
+    file.read_exact(&mut buf)?;
+    // The same end record `directory` took: the last.
+    let Some(end) = (0..buf.len().saturating_sub(21)).rev().find(|&i| buf[i..i + 4] == *b"PK\x05\x06") else {
+        return Ok(None);
+    };
+    let at_end = len - tail + end as u64;
+    let e = &buf[end..];
+    let zip64 = u16_at(e, 10) == 0xFFFF || u32_at(e, 12) == 0xFFFF_FFFF || u32_at(e, 16) == 0xFFFF_FFFF;
+    Ok((!zip64
+        && before == 0
+        && u16_at(e, 8) == u16_at(e, 10)
+        && at_end + 22 + u64::from(u16_at(e, 20)) == len)
+        .then_some(start))
 }
 
 /// The entry named `name` (a file, not a folder), found by going through the directory: the

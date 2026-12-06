@@ -5770,12 +5770,12 @@ fn fail(e: impl std::fmt::Display, code: i32) -> ! {
 
 /// `coxswain --help`'s lines for plugins, printed after `USAGE` in a build with them (a preview:
 /// no release turns the `plugins` feature on yet, #1206).
-const PLUGIN_USAGE: &str = "  --plugin install PATH    install a plugin from its folder (plugin.toml and its entry file):
-                           shows what it is and asks first; replaces one installed only when
-                           you agree
+const PLUGIN_USAGE: &str = "  --plugin install PATH    install a plugin from its folder (plugin.toml and its entry file)
+                           or from one .zip holding them: shows what it is and asks first;
+                           replaces one installed only when you agree
   --plugin list            the plugins installed, and where
   --plugin remove ID       remove an installed plugin: its own folder only
-  --plugin test PLUGIN FILE...  run a plugin (an installed id or a folder) on files without the
+  --plugin test PLUGIN FILE...  run a plugin (an installed id, a folder or a .zip) on files without the
                            UI: what it read each as, what came back, whether the contract
                            is kept, the fuel and memory used; exit 1 when one failed";
 
@@ -5850,7 +5850,7 @@ fn plugin(rest: &[String]) {
             Err(e) => fail(e, 1),
         },
         ("test", [which, files @ ..]) if !files.is_empty() => {
-            // An installed id first, then a folder: a folder named like a plugin's id (the
+            // An installed id first, then a folder or a .zip: a folder named like a plugin's id (the
             // plugin's own source, say) is given as `./name`.
             let dir = match install::installed(which) {
                 Some(Ok((_, dir))) => dir,
