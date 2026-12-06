@@ -504,7 +504,9 @@ fn nvidia_in_smi(text: &str, ram: u64) -> Option<((Vendor, String, Option<u64>),
         let gb = (ram > 0).then(|| shared_gb(ram));
         return Some(((Vendor::Nvidia, name.into(), gb), true));
     }
-    let mb: Option<u64> = gpus.iter().map(|(_, m)| m.parse::<u64>().ok()).sum();
+    // A card that reports no number (fallen off the bus) adds nothing.
+    let sizes: Vec<u64> = gpus.iter().filter_map(|(_, m)| m.parse().ok()).collect();
+    let mb = (!sizes.is_empty()).then(|| sizes.iter().sum::<u64>());
     let same = gpus.iter().all(|(n, _)| *n == name);
     let name = if gpus.len() > 1 && same { format!("{name} ×{}", gpus.len()) } else { name.into() };
     Some(((Vendor::Nvidia, name, mb.map(|mb| mb.div_ceil(1024))), false))
@@ -571,10 +573,8 @@ const BIG_CARVE_OUT: [&str; 9] =
 /// than its VRAM, so a card counts its VRAM alone. A card is told from an APU by files amdgpu
 /// makes for a card only: `board_info` (Linux 6.7 and later) and `pcie_bw` (older kernels too;
 /// its PCIe counters do not work on an APU, so amdgpu hides it there). Without power
-/// management (`amdgpu.dpm=0`, some virtual machines) a card has neither, and no `pp_dpm_sclk`
-/// either, so VRAM above 8 GB without that file marks a card; with it (power management on, so
-/// `pcie_bw` would be there on a card) it is a Ryzen whose BIOS carves out more than 8 GB and
-/// that `BIG_CARVE_OUT` does not list. A device in `BIG_CARVE_OUT` (a Ryzen AI Max allows 16–96 GB) is a
+/// management (`amdgpu.dpm=0`, some virtual machines) a card has neither, so VRAM above 8 GB
+/// also marks a card. A device in `BIG_CARVE_OUT` (a Ryzen AI Max allows 16–96 GB) is a
 /// Radeon in a Ryzen whatever its files and VRAM say: it counts its carve-out or its GTT,
 /// whichever is larger (a large carve-out leaves less memory for GTT).
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -586,7 +586,7 @@ fn amd_device_on_linux(dev: &std::path::Path) -> ((Vendor, String, Option<u64>),
     let card = !apu
         && (dev.join("board_info").exists()
             || dev.join("pcie_bw").exists()
-            || (vram.is_some_and(|v| v > 8 << 30) && !dev.join("pp_dpm_sclk").exists()));
+            || (vram.is_some_and(|v| v > 8 << 30)));
     let shared = apu || (!card && gtt > vram);
     let gb = if shared { gtt.max(vram) } else { vram }.map(|b| b.div_ceil(1 << 30));
     let name = std::fs::read_to_string(dev.join("product_name"))
@@ -677,7 +677,11 @@ fn dxgi_adapters() -> Vec<Adapter> {
         }
         let len = d.Description.iter().position(|&c| c == 0).unwrap_or(128);
         out.push(Adapter {
-            uma: adapter_is_uma(&adapter),
+            // Only where the answer can change the result (a card of a processor's make with little
+            // memory of its own); asking NVIDIA's would wake a sleeping card.
+            uma: (matches!(d.VendorId, 0x1002 | 0x8086) && (d.DedicatedVideoMemory as u64) <= 2 << 30)
+                .then(|| adapter_is_uma(&adapter))
+                .flatten(),
             vendor: d.VendorId,
             device: d.DeviceId,
             name: String::from_utf16_lossy(&d.Description[..len]).trim().to_string(),
@@ -2450,17 +2454,6 @@ mod tests {
                 ("mem_info_gtt_total", &(32 * GIB).to_string()),
             ],
         );
-        // A Ryzen of a generation not in `BIG_CARVE_OUT`, 16 GB carved out, on a kernel before
-        // 6.7: power management is on (`pp_dpm_sclk`) and `pcie_bw` hidden, so not a card.
-        let unlisted = dev(
-            "unlisted",
-            &[
-                ("device", "0x9999\n"),
-                ("pp_dpm_sclk", "0: 400Mhz\n"),
-                ("mem_info_vram_total", &(16 * GIB).to_string()),
-                ("mem_info_gtt_total", &(40 * GIB).to_string()),
-            ],
-        );
         // A desktop Ryzen's small Radeon listed before a card: the card.
         let both: Vec<_> = ryzen.iter().chain(&card).cloned().collect();
         let got = |d| amd_on_linux(d).map(|((_, n, gb), s)| (n, gb, s));
@@ -2480,7 +2473,6 @@ mod tests {
         assert_eq!(got(&big_carve), Some(("AMD Radeon".into(), Some(60), true)));
         assert_eq!(got(&ai_max), Some(("AMD Radeon".into(), Some(64), true)));
         assert_eq!(got(&ai_max_small), Some(("AMD Radeon".into(), Some(56), true)));
-        assert_eq!(got(&unlisted), Some(("AMD Radeon".into(), Some(40), true)));
         assert_eq!(got(&big_card), Some(("AMD Radeon".into(), Some(24), false)));
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -2524,6 +2516,10 @@ mod tests {
         assert_eq!(
             read("GeForce RTX 3060, 12288\nGeForce RTX 3060, 12288\n"),
             Some(("GeForce RTX 3060 ×2".into(), Some(24), false))
+        );
+        assert_eq!(
+            read("RTX 4090, 24564\nRTX 3060, [N/A]\n"),
+            Some(("RTX 4090".into(), Some(24), false))
         );
         assert_eq!(
             read("RTX 4090, 24564\nRTX 3060, 12288\n"),

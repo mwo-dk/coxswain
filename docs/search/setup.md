@@ -253,17 +253,15 @@ Some GPUs have (next to) no memory of their own and borrow the processor's: the 
 Ryzen (a 780M, an 890M, a Steam Deck, a Ryzen AI Max), NVIDIA's Jetson and GB10, Apple silicon.
 For them the memory counted is what they may borrow, not the small part the firmware sets
 aside: the kernel's GTT size for a Ryzen on Linux (on any kernel; a card is told by files amdgpu
-makes only for cards, or, where power management is off (no `pp_dpm_sclk`), by more than 8 GB of
-memory of its own, unless its PCI device id is that
+makes only for cards, or by more than 8 GB of memory of its own, unless its PCI device id is that
 of a Ryzen's Radeon that may carve out more: a Ryzen AI Max, Strix Point, Krackan Point, Phoenix,
-Hawk Point or Rembrandt, which counts its carve-out or its GTT size, whichever is larger; a Ryzen
-of another generation with more than 8 GB carved out counts the same on any kernel while power
-management is on),
+Hawk Point or Rembrandt, which counts its carve-out or its GTT size, whichever is larger),
 Lemonade's figure for its integrated GPU wherever Lemonade runs, on Windows without Lemonade
 what DXGI says the GPU may share (`SharedSystemMemory`, about half the memory) or its carve-out,
 whichever is larger, and two thirds of the machine's memory for NVIDIA's (whose `nvidia-smi`
 reports no memory of its own), for a Mac and for the graphics in an Intel processor. On Windows a
-GPU that Direct3D 12 calls a unified-memory adapter, or a Radeon whose device id is one of the
+GPU that Direct3D 12 calls a unified-memory adapter (asked only of an AMD or Intel one with 2 GB of its own
+or less), or a Radeon whose device id is one of the
 Ryzens above, counts as one that shares the memory (an adapter Direct3D 12 does not run on counts
 as one when it has 2 GB of its own or less). On FreeBSD a Ryzen's Radeon (the same device ids)
 counts two thirds of the memory. A graphics card of its own counts only its own memory, and a card
