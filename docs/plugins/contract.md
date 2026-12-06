@@ -64,7 +64,7 @@ The apps preview through plugins ([Plugins in the apps](using.md)); each kind is
 | `text` | The text, as the viewer shows plain text |
 | `table` | Columns and the first page of rows; `total` says how many rows the file has, when known |
 | `tree` | Nodes in pre-order with their depth, label and detail (a size, a type) |
-| `picture` | A PNG, or an SVG that Coxswain draws into a PNG itself (nothing outside it loaded, its text not drawn) |
+| `picture` | A PNG, or an SVG that Coxswain draws into a PNG itself (nothing outside it loaded, its text not drawn). An SVG with a marker (`<marker>` or a `marker…` attribute or style), `feImage`, a `pattern` or a filter is not drawn, nor one nested more than 64 deep (`<use>` references followed) or of more than 100,000 elements once every `<use>` is expanded: their cost is known only once drawn. Draw such pictures yourself and send a PNG |
 | `game` | A board: header fields, piece names, moves as written, and the position before the first move and after each |
 
 Every preview has a title and plain `text` as well, so Find and Ask can work on the file without

@@ -108,8 +108,10 @@ never the program. `coxswain --plugin test` shows the fuel and memory each file 
 - The apps show the texts a plugin returns with control characters and direction overrides
   replaced (joiners and direction marks kept), never as markup. An SVG picture is drawn into a PNG
   by Coxswain (resvg) before either app shows it: no SVG text a plugin wrote reaches the desktop
-  app's web view, nothing outside the picture is loaded, and its size and expanded elements are
-  capped before it is drawn.
+  app's web view, nothing outside the picture is loaded, and it is checked before it is drawn: no
+  markers, `feImage`, patterns or filters (their cost shows only once drawn), at most 64 deep with
+  `<use>` references followed, at most 100,000 elements with every `<use>` expanded, and its sides
+  and pixels within the contract's caps.
 
 ## Installing is a boundary too
 

@@ -39,8 +39,9 @@ shows it:
   squares and its first 2,000 moves listed. Long text is cut at 1 MiB, saying how much more there
   is. An SVG picture is drawn into a PNG by Coxswain first, at most 2,048 pixels a side: nothing
   outside it is loaded, its scripts and links do nothing, and text in it is not drawn (a plugin
-  that needs text draws it as shapes, or sends a PNG). An SVG that is too large, holds a `<use>`
-  that leads back to itself or expands past 100,000 elements is not drawn; the pane says why. For a game, click the board, then **←** and **→**
+  that needs text draws it as shapes, or sends a PNG). An SVG that is too large, nests deeper
+  than 64, expands past 100,000 elements, or holds markers, patterns, filters or `feImage` is
+  not drawn; the pane says why. For a game, click the board, then **←** and **→**
   step through the moves, **Home** and **End** go to the start and the end; the buttons under
   the board and the list of moves do the same.
 - **Terminal app:** **F3** reads the file with the plugin (the status line says *Reading with …*
