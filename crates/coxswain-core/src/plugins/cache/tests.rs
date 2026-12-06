@@ -3,9 +3,7 @@
 //! gigabytes is refused before it is compiled. The tests that compile use the sample plugin
 //! (COXSWAIN_SAMPLE_PLUGIN, as `plugins::tests`).
 
-use super::super::tests::{
-    component_importing, component_with_a_function_of, component_with_body, leb,
-};
+use super::super::tests::{component_importing, component_with_a_function_of, leb};
 use super::super::{Limits, Plugin, wasm};
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -192,33 +190,174 @@ fn the_least_recently_used_go_when_a_write_passes_the_cap() {
     assert!(t.0.join(".tmp-1-1").exists() && !t.0.join(".tmp-1-2").exists());
 }
 
-/// A function of `locals` i32 locals and `ifs` blocks, each reading local 0.
-fn many_locals(locals: u32, ifs: usize) -> Vec<u8> {
-    let mut body = vec![1];
-    leb(locals as usize, &mut body);
-    body.push(0x7f);
-    for _ in 0..ifs {
-        body.extend_from_slice(&[0x20, 0x00, 0x04, 0x40, 0x0b]);
+/// A component of one core module with one function of type `params` i32s -> (), its `locals`
+/// i32 locals, and `code` (its `end` added).
+fn function(params: usize, locals: u32, code: &[u8]) -> Vec<u8> {
+    let mut body = Vec::new();
+    if locals == 0 {
+        body.push(0);
+    } else {
+        body.push(1);
+        leb(locals as usize, &mut body);
+        body.push(0x7f);
     }
+    body.extend_from_slice(code);
     body.push(0x0b);
-    component_with_body(&body)
+    let mut code = vec![1];
+    leb(body.len(), &mut code);
+    code.extend_from_slice(&body);
+    let mut ty = vec![1, 0x60];
+    leb(params, &mut ty);
+    ty.extend(std::iter::repeat_n(0x7f, params));
+    ty.push(0);
+    let mut module = b"\0asm\x01\0\0\0".to_vec();
+    module.push(1);
+    leb(ty.len(), &mut module);
+    module.extend_from_slice(&ty);
+    module.extend_from_slice(&[3, 2, 1, 0, 10]);
+    leb(code.len(), &mut module);
+    module.extend_from_slice(&code);
+    let mut b = b"\0asm\x0d\x00\x01\x00".to_vec();
+    b.push(1);
+    leb(module.len(), &mut b);
+    b.extend_from_slice(&module);
+    b
+}
+
+/// `n` times `local.get 0; if; end`.
+fn ifs(n: usize) -> Vec<u8> {
+    [0x20, 0x00, 0x04, 0x40, 0x0b].repeat(n)
+}
+
+/// A function carrying `values` i32s through `n` blocks: it pushes them, then each block takes
+/// and gives them all back (a block type (values i32) -> (values i32), type 1), then drops them.
+fn carried(values: usize, n: usize) -> Vec<u8> {
+    let mut code = [0x41, 0x00].repeat(values);
+    code.extend([0x02, 0x01, 0x0b].repeat(n));
+    code.extend(std::iter::repeat_n(0x1a, values));
+    let mut body = vec![0];
+    body.extend_from_slice(&code);
+    body.push(0x0b);
+    let mut code = vec![1];
+    leb(body.len(), &mut code);
+    code.extend_from_slice(&body);
+    let mut ty = vec![2, 0x60, 0, 0, 0x60];
+    for _ in 0..2 {
+        leb(values, &mut ty);
+        ty.extend(std::iter::repeat_n(0x7f, values));
+    }
+    let mut module = b"\0asm\x01\0\0\0".to_vec();
+    module.push(1);
+    leb(ty.len(), &mut module);
+    module.extend_from_slice(&ty);
+    module.extend_from_slice(&[3, 2, 1, 0, 10]);
+    leb(code.len(), &mut module);
+    module.extend_from_slice(&code);
+    let mut b = b"\0asm\x0d\x00\x01\x00".to_vec();
+    b.push(1);
+    leb(module.len(), &mut b);
+    b.extend_from_slice(&module);
+    b
 }
 
 #[test]
-fn a_function_that_would_take_gigabytes_to_compile_is_refused_unread_by_cranelift() {
+fn a_function_that_would_take_gigabytes_or_minutes_to_compile_is_refused_unread_by_cranelift() {
+    let refused = |wasm: &[u8], why: &str| {
+        for caps in [&wasm::IN_PROCESS, &wasm::CHILD] {
+            let m = wasm::screen(wasm, caps).unwrap_err();
+            assert!(m.contains(why), "{m}");
+        }
+    };
     // 50,000 locals: 16 KiB of such a function took Cranelift 0.25 GB, 64 KiB 3.5 GB.
+    refused(&function(0, 50_000, &ifs(3_000)), "variables");
+    // 1,000 parameters, no locals, 19,990 ifs: 4 s and 2 GB.
+    refused(&function(1_000, 0, &ifs(19_990)), "variables and more than");
+    // 1,000 values carried through 19,990 blocks, no locals: past 4 GiB.
+    refused(&carried(1_000, 19_990), "taking or giving values");
+    refused(&carried(10, 2_001), "taking or giving values");
+    // 1,000 values left on the stack while 19,990 ifs pass.
+    let mut held = [0x41, 0x00].repeat(1_000);
+    held.extend(ifs(19_990));
+    held.extend(std::iter::repeat_n(0x1a, 1_000));
+    refused(&function(0, 1, &held), "variables and more than");
+    // Branches without a block: 4,096 locals and 125,000 br_if took 96 s and 2 GB (488 KiB,
+    // a size only the child takes).
+    let br_ifs = |n| [0x20, 0x00, 0x0d, 0x00].repeat(n);
+    let m = wasm::screen(&function(0, 4_096, &br_ifs(125_000)), &wasm::CHILD).unwrap_err();
+    assert!(m.contains("variables"), "{m}");
+    refused(&function(0, 4_096, &br_ifs(30_000)), "variables");
+    refused(
+        &function(0, 4_000, &br_ifs(30_000)),
+        "variables and more than",
+    );
+    refused(
+        &function(0, 2, &[0x0c, 0x00].repeat(40_000)),
+        "blocks and branches",
+    );
+    // A br_table's targets are edges too.
+    let mut table = vec![0x02, 0x40, 0x20, 0x00, 0x0e];
+    leb(40_000, &mut table);
+    table.extend(std::iter::repeat_n(0x00, 40_001));
+    table.push(0x0b);
+    refused(&function(0, 1, &table), "blocks and branches");
+    // Few variables, blocks enough for Cranelift's time to grow past a minute.
+    refused(
+        &function(0, 1, &[0x0c, 0x00].repeat(MAX_TEST_BLOCKS)),
+        "blocks and branches",
+    );
+    let m = wasm::screen(&function(0, 1, &ifs(MAX_TEST_BLOCKS)), &wasm::CHILD).unwrap_err();
+    assert!(m.contains("blocks and branches"), "{m}");
+    // 4,001 ifs with a result.
+    refused(
+        &function(
+            0,
+            1,
+            &[
+                0x20, 0x00, 0x04, 0x7f, 0x41, 0x01, 0x05, 0x41, 0x02, 0x0b, 0x1a,
+            ]
+            .repeat(4_001),
+        ),
+        "taking or giving values",
+    );
+    // The real shapes pass: componentize-py's 280 variables and 16,299 blocks, componentize-js's
+    // 186 and 9,531 with 1,254 ifs with a result.
     for caps in [&wasm::IN_PROCESS, &wasm::CHILD] {
-        let m = wasm::screen(&many_locals(50_000, 3_000), caps).unwrap_err();
-        assert!(m.contains("more than 4096 locals"), "{m}");
-        let m = wasm::screen(&many_locals(1_000, 10_000), caps).unwrap_err();
-        assert!(m.contains("1000 locals and more than 2000 blocks"), "{m}");
-        // Few locals, but blocks enough for Cranelift's time to grow past a minute.
-        let m = wasm::screen(&many_locals(1, 20_000), caps).unwrap_err();
-        assert!(m.contains("more than 20000 blocks"), "{m}");
-        // The largest real ones: componentize-py's 271 locals in 249 blocks, componentize-js's
-        // 44 in 4,309.
-        wasm::screen(&many_locals(271, 249), caps).unwrap();
-        wasm::screen(&many_locals(44, 4_309), caps).unwrap();
+        wasm::screen(&function(0, 270, &ifs(7_000)), caps).unwrap();
+        let mut js = [
+            0x20, 0x00, 0x04, 0x7f, 0x41, 0x01, 0x05, 0x41, 0x02, 0x0b, 0x1a,
+        ]
+        .repeat(1_254);
+        js.extend(ifs(3_000));
+        wasm::screen(&function(2, 180, &js), caps).unwrap();
+    }
+}
+
+const MAX_TEST_BLOCKS: usize = wasm::MAX_BLOCKS as usize;
+
+/// Not run by default: the largest shapes of the components named in COXSWAIN_MEASURE_WASM
+/// (paths joined by the system's separator), for setting the caps; each must pass the child's
+/// screen.
+#[test]
+#[ignore]
+fn measure() {
+    for p in std::env::split_paths(&std::env::var_os("COXSWAIN_MEASURE_WASM").unwrap()) {
+        let wasm = std::fs::read(&p).unwrap();
+        wasm::screen(&wasm, &wasm::CHILD).unwrap();
+        let (mut v, mut b, mut vb, mut bytes, mut c, mut cv) = (0, 0, 0, 0, 0, 0);
+        wasm::walk(&wasm, |s| {
+            c = c.max(s.typed);
+            cv = cv.max(s.carried);
+            v = v.max(s.variables);
+            b = b.max(s.blocks);
+            vb = vb.max(s.variables * s.blocks);
+            bytes = bytes.max(s.bytes);
+            Ok(())
+        })
+        .unwrap();
+        println!(
+            "{}: variables {v}, blocks {b}, variables x blocks {vb}, typed blocks {c} carrying {cv}, largest {bytes} bytes",
+            p.display()
+        );
     }
 }
 
@@ -272,29 +411,54 @@ fn child_command(what: &str) -> Command {
     c
 }
 
+/// A compile in a child, as the apps start it but for the command.
+fn compile(dir: &Dir, key: &Key, wasm: &[u8]) -> Result<(), Error> {
+    let limit = crate::test_limit(deadline());
+    run_child(child_command("compile"), dir, key, wasm, limit, &|_, w| {
+        w < limit
+    })
+}
+
 fn cache_dir() -> Dir {
     Dir::open(&folder().unwrap(), true).unwrap()
 }
 
 #[test]
-fn a_compile_that_hangs_is_stopped_at_its_deadline_and_its_half_file_removed() {
+fn a_compile_that_hangs_is_stopped_and_its_half_file_removed() {
     let dir = cache_dir();
     let key = Key::new(&engine(), b"hangs");
+    // Waited for until the child has begun its file (a limit only against a hang), then
+    // stopped as at its deadline.
+    let seen = std::cell::Cell::new(None);
+    let limit = crate::test_limit(Duration::from_secs(10));
     let got = run_child(
         child_command("hang"),
         &dir,
         &key,
         b"\0asm",
-        Duration::from_secs(3),
+        limit,
+        &|pid, waited| {
+            let begun = dir
+                .entries()
+                .iter()
+                .any(|(n, ..)| *n == format!(".tmp-{pid}-1"));
+            if begun {
+                seen.set(Some(pid));
+            }
+            !begun && waited < limit
+        },
     );
     assert!(
         matches!(&got, Err(Error::Load(m)) if m.contains("longer")),
         "{got:?}"
     );
+    let pid = seen
+        .get()
+        .expect("the child began its file before it was stopped");
     assert!(
         !dir.entries()
             .iter()
-            .any(|(n, ..)| n.starts_with(".tmp-") && n.ends_with("-1")),
+            .any(|(n, ..)| *n == format!(".tmp-{pid}-1")),
         "the stopped child's temporary file is gone"
     );
 }
@@ -320,16 +484,7 @@ fn a_compile_in_the_child_is_kept_loaded_from_the_cache_and_removed_with_its_plu
     let dir = cache_dir();
     let key = Key::new(&wasm::engine_with(false).unwrap(), &wasm);
     drop_file(&dir, &key);
-    assert_eq!(
-        run_child(
-            child_command("compile"),
-            &dir,
-            &key,
-            &wasm,
-            crate::test_limit(deadline())
-        ),
-        Ok(())
-    );
+    assert_eq!(compile(&dir, &key, &wasm), Ok(()));
     let file = folder().unwrap().join(key.name());
     assert!(file.exists(), "the child wrote the cache file");
 
@@ -353,13 +508,7 @@ fn a_compile_in_the_child_is_kept_loaded_from_the_cache_and_removed_with_its_plu
 
     // A child of another version refuses to write under a key it would not make.
     let other = Key::of(&wasm::engine_with(false).unwrap(), &wasm, "0.0.1");
-    let got = run_child(
-        child_command("compile"),
-        &dir,
-        &other,
-        &wasm,
-        crate::test_limit(deadline()),
-    );
+    let got = compile(&dir, &other, &wasm);
     assert!(
         matches!(&got, Err(Error::Load(m)) if m.contains("updated")),
         "{got:?}"
@@ -381,14 +530,8 @@ fn a_compile_in_the_child_is_kept_loaded_from_the_cache_and_removed_with_its_plu
 #[test]
 fn a_child_refuses_a_component_importing_what_the_contract_does_not_give() {
     let wasm = component_importing("coxswain:plugin/secret@0.1.0");
-    let key = Key::new(&engine(), &wasm);
-    let got = run_child(
-        child_command("compile"),
-        &cache_dir(),
-        &key,
-        &wasm,
-        crate::test_limit(deadline()),
-    );
+    let key = Key::new(&wasm::engine_with(false).unwrap(), &wasm);
+    let got = compile(&cache_dir(), &key, &wasm);
     assert!(
         matches!(&got, Err(Error::Load(m)) if m.contains("coxswain:plugin/secret")),
         "{got:?}"

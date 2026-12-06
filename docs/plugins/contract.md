@@ -88,7 +88,7 @@ the plugin's memory, so a result past a limit fails the call without costing Cox
 | Error message | 1 KiB is shown |
 | The whole result | 64 MiB, counting strings and bytes and each list element at the host's size of it; 1,000,000 strings |
 | One call | 5,000,000,000 fuel (about one per instruction), 256 MiB of memory for all the plugin's memories together, 10 seconds |
-| The `.wasm` file | 64 MiB; one function at most 512 KiB of code, 4,096 locals, 20,000 blocks and 2,000,000 locals times blocks; compiled within 60 seconds on four cores or more ([why](security.md#compiled-once-and-kept)) |
+| The `.wasm` file | 64 MiB; one function at most 512 KiB of code, 4,096 variables, 32,000 blocks and branches, 2,000,000 variables times blocks and 4,000 blocks taking values; compiled within 60 seconds on four cores or more ([why](security.md#compiled-once-and-kept)) |
 
 The Rust SDK's builders keep within these: [What the SDK gives you](first-plugin-rust.md#what-the-sdk-gives-you).
 

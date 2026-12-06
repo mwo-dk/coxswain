@@ -94,6 +94,14 @@ const OWN: &[(&str, &[&str], bool)] = &[
 pub const ALL_IMAGES: &str = "images";
 pub const REBUILDABLE: &str = "rebuildable";
 
+fn has_compiled(dir: &Path) -> bool {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|e| e.file_name().to_string_lossy().ends_with(".cwasm"))
+}
+
 fn size(paths: &[PathBuf]) -> u64 {
     paths.iter().map(|p| crate::fs::dir_size(p).0).sum()
 }
@@ -124,6 +132,8 @@ pub fn items(cfg: &Config, loaded: &crate::models::Loaded, images: bool) -> Vec<
                     .iter()
                     .map(|n| cache.join(n))
                     .filter(|p| p.exists() || (p.ends_with(names[0]) && !matches!(*id, "picked" | "plugins")))
+                    // Compiled plugins: shown only when there is one (a lock alone is no row).
+                    .filter(|p| *id != "plugins" || has_compiled(p))
                     .collect()
             };
             // Shown only when there are some.

@@ -165,8 +165,9 @@ windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_
 # Spectre mitigations off too, so wasmtime installs its SIGSEGV, SIGILL and SIGFPE handlers.
 [target.'cfg(not(any(target_os = "openbsd", target_os = "netbsd")))'.dependencies]
 wasmtime = { version = "51", optional = true, default-features = false, features = ["runtime", "cranelift", "component-model", "std", "parallel-compilation"] }
-# A plugin's functions and string encoding looked at before Cranelift sees it (wasmtime's own).
-wasmparser = { version = "0.263", optional = true, default-features = false, features = ["std", "component-model"] }
+# A plugin's functions and string encoding looked at before Cranelift sees it (wasmtime's own):
+# each function validated as it is counted, so its operand stack is known.
+wasmparser = { version = "0.263", optional = true, default-features = false, features = ["std", "component-model", "validate", "features", "simd"] }
 
 # Search by meaning on Apple's GPU: the built-in model tries Metal first on a Mac (it falls back to
 # the CPU when Metal is missing or disagrees). Only on macOS: other builds and the musl terminal

@@ -100,6 +100,10 @@ pub(super) struct Dir {
     path: PathBuf,
     #[cfg(unix)]
     fd: std::os::fd::OwnedFd,
+    /// Held open, without sharing deletion, so the folder cannot be renamed away or replaced by
+    /// a junction while it is used (Windows opens its files by path).
+    #[cfg(not(unix))]
+    _held: File,
 }
 
 #[cfg(unix)]
@@ -245,13 +249,19 @@ mod sys {
         Ok(())
     }
 
-    /// The folder, opened without following a link (a junction or a symbolic link).
-    pub fn check_dir(path: &Path) -> io::Result<()> {
+    const FILE_SHARE_READ: u32 = 1;
+    const FILE_SHARE_WRITE: u32 = 2;
+
+    /// The folder, opened without following a link (a junction or a symbolic link) and held
+    /// so that it cannot be renamed or deleted while open.
+    pub fn open_dir(path: &Path) -> io::Result<File> {
         let f = OpenOptions::new()
             .read(true)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
             .open(path)?;
-        plain(&f, &path.display().to_string(), true)
+        plain(&f, &path.display().to_string(), true)?;
+        Ok(f)
     }
 
     pub fn open_file(path: &Path) -> io::Result<File> {
@@ -280,12 +290,10 @@ impl Dir {
             fd: sys::open_dir(path)?,
         });
         #[cfg(not(unix))]
-        {
-            sys::check_dir(path)?;
-            Ok(Dir {
-                path: path.to_path_buf(),
-            })
-        }
+        Ok(Dir {
+            _held: sys::open_dir(path)?,
+            path: path.to_path_buf(),
+        })
     }
 
     fn open_file(&self, name: &str) -> std::io::Result<File> {
@@ -302,6 +310,18 @@ impl Dir {
         std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
+            .open(self.path.join(name))
+    }
+
+    fn lock_file(&self, name: &str) -> std::io::Result<File> {
+        #[cfg(unix)]
+        return sys::lock_file(&self.fd, name);
+        #[cfg(not(unix))]
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
             .open(self.path.join(name))
     }
 
@@ -424,8 +444,15 @@ fn trim(dir: &Dir, cap: u64, keep: &str) {
         if !plain {
             continue;
         }
-        if name.starts_with(".tmp-") || name.ends_with(".lock") {
+        if name.starts_with(".tmp-") {
             if stale {
+                dir.remove(&name);
+            } else {
+                total += len;
+            }
+        } else if name.ends_with(".lock") {
+            // A lock somebody holds is never swept, however old.
+            if stale && dir.lock_file(&name).is_ok_and(|f| f.try_lock().is_ok()) {
                 dir.remove(&name);
             } else {
                 total += len;
@@ -447,8 +474,8 @@ fn trim(dir: &Dir, cap: u64, keep: &str) {
     }
 }
 
-/// Deletes every compiled copy of the plugin whose `.wasm` is `wasm` (its removal, or an install
-/// declined).
+/// Deletes every compiled copy of the plugin whose `.wasm` is `wasm`, and their locks (its
+/// removal, or an install declined).
 pub fn forget(wasm: &[u8]) {
     let Some(dir) = folder().and_then(|f| Dir::open(&f, false).ok()) else {
         return;
@@ -466,21 +493,24 @@ pub(super) fn drop_file(dir: &Dir, key: &Key) {
     dir.remove(&key.name());
 }
 
-/// Held while `key` is compiled, so two loads start one child: the second waits, then finds
-/// the file. None when no lock can be had (it is compiled without one).
+/// Held while `key` is compiled, so two loads start one child: the second waits (asking again,
+/// never blocking, so a network file system cannot hang it) until the first is done or the
+/// compile's deadline has passed, then finds the file. None when no lock can be had in that time
+/// (it is compiled without one). A lock taken is marked used now.
 pub(super) fn lock(dir: &Dir, key: &Key) -> Option<File> {
-    let name = format!("{}.lock", hex(&key.full[..16]));
-    #[cfg(unix)]
-    let f = sys::lock_file(&dir.fd, &name).ok()?;
-    #[cfg(not(unix))]
-    let f = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(dir.path.join(&name))
-        .ok()?;
-    f.lock().ok()?;
+    let f = dir.lock_file(&format!("{}.lock", key.name())).ok()?;
+    let started = Instant::now();
+    let wait = deadline() + Duration::from_secs(5);
+    loop {
+        match f.try_lock() {
+            Ok(()) => break,
+            Err(std::fs::TryLockError::WouldBlock) if started.elapsed() < wait => {
+                std::thread::sleep(Duration::from_millis(50))
+            }
+            Err(_) => return None,
+        }
+    }
+    let _ = f.set_modified(SystemTime::now());
     Some(f)
 }
 
@@ -578,14 +608,15 @@ pub(super) fn child() -> i32 {
         .read_to_end(&mut wasm)
         .map_err(|e| Error::Io(e.to_string()))
         .and_then(|_| {
-            let (engine, body) = super::wasm::compile(&wasm, &super::wasm::CHILD)?;
-            let key = Key::new(&engine, &wasm);
-            // The app that started this is another version (updated in place while it ran).
+            // The app that started this is another version (updated in place while it ran):
+            // refused before any work.
+            let key = Key::new(&super::wasm::engine_with(true)?, &wasm);
             if std::env::var(KEY).ok().as_deref() != Some(hex(&key.full).as_str()) {
                 return Err(Error::Load(
                     "Coxswain was updated while it ran: start it again".into(),
                 ));
             }
+            let (_, body) = super::wasm::compile(&wasm, &super::wasm::CHILD)?;
             let dir = folder()
                 .ok_or_else(|| Error::Load("no cache folder".into()))
                 .and_then(|f| Dir::open(&f, true).map_err(|e| Error::Io(e.to_string())))?;
@@ -610,17 +641,22 @@ pub(super) fn compile_in_child(dir: &Dir, key: &Key, wasm: &[u8]) -> Option<Resu
     let exe = COMPILER.get()?;
     let mut c = Command::new(exe);
     c.arg(ARG);
-    Some(run_child(c, dir, key, wasm, deadline()))
+    let limit = deadline();
+    Some(run_child(c, dir, key, wasm, limit, &|_, waited| {
+        waited < limit
+    }))
 }
 
-/// `compile_in_child` with the child's command given. The environment is passed untouched, so
-/// an AppImage's child finds its libraries as the app did.
+/// `compile_in_child` with the child's command given, waited for while `keep_waiting(its PID,
+/// time waited)` (the deadline, which its message names). The environment is passed untouched,
+/// so an AppImage's child finds its libraries as the app did.
 pub(super) fn run_child(
     mut c: Command,
     dir: &Dir,
     key: &Key,
     wasm: &[u8],
     deadline: Duration,
+    keep_waiting: &dyn Fn(u32, Duration) -> bool,
 ) -> Result<(), Error> {
     c.env(KEY, hex(&key.full))
         .stdin(Stdio::piped())
@@ -650,10 +686,19 @@ pub(super) fn run_child(
         String::from_utf8_lossy(&s).into_owned()
     });
     let started = Instant::now();
+    // macOS does not enforce the child's address space: its resident size is watched here.
+    let over = |_pid: u32| {
+        #[cfg(target_os = "macos")]
+        return resident(_pid).is_some_and(|r| r > CHILD_MEMORY);
+        #[cfg(not(target_os = "macos"))]
+        false
+    };
+    let mut too_large;
     let status = loop {
+        too_large = over(pid);
         match child.try_wait() {
             Ok(Some(s)) => break Some(s),
-            Ok(None) if started.elapsed() < deadline => {
+            Ok(None) if !too_large && keep_waiting(pid, started.elapsed()) => {
                 std::thread::sleep(Duration::from_millis(20))
             }
             _ => {
@@ -675,6 +720,10 @@ pub(super) fn run_child(
         }
     }
     match status {
+        None if too_large => Err(Error::Load(format!(
+            "compiling took more than {} GiB",
+            CHILD_MEMORY >> 30
+        ))),
         None => Err(Error::Load(format!(
             "compiling took longer than {} s; it is tried again when Coxswain next starts",
             deadline.as_secs()
@@ -686,6 +735,24 @@ pub(super) fn run_child(
                 .unwrap_or("the compiler stopped (out of memory?)"),
         ))),
     }
+}
+
+/// A process's resident size in bytes (macOS).
+#[cfg(target_os = "macos")]
+fn resident(pid: u32) -> Option<u64> {
+    let mut info: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_taskinfo>() as libc::c_int;
+    // SAFETY: proc_pidinfo writes at most `size` bytes into the struct it is given.
+    let got = unsafe {
+        libc::proc_pidinfo(
+            pid as libc::c_int,
+            libc::PROC_PIDTASKINFO,
+            0,
+            (&raw mut info).cast(),
+            size,
+        )
+    };
+    (got == size).then_some(info.pti_resident_size)
 }
 
 #[cfg(test)]

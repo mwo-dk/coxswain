@@ -93,7 +93,7 @@ Before anything is written, Coxswain checks the package:
 | The manifest passes its parser | the field and the rule, as `plugin.toml, plugin.version: must be three numbers, as 1.2.3` |
 | The plugin is a WebAssembly component | separate programs cannot be installed yet |
 | It names this system in `systems` | *this plugin is made for linux, not for freebsd* |
-| The component compiles within 60 seconds (no function over 512 KiB of code or 4,096 locals), and imports nothing but the contract and the sealed WASI | *the plugin cannot be loaded: …*, naming the import or the limit |
+| The component compiles within 60 seconds (no function over 512 KiB of code, 4,096 variables or 32,000 blocks and branches), and imports nothing but the contract and the sealed WASI | *the plugin cannot be loaded: …*, naming the import or the limit |
 
 Then it shows the manifest, one line each: name, id, publisher, version, kind, systems,
 permissions and the file types it reads. The publisher is what the plugin says; nothing checks
