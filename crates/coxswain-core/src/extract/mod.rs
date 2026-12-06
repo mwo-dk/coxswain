@@ -219,6 +219,12 @@ pub fn text_up_to(path: &Path, size: u64, max: u64, cap: usize) -> Option<String
     read_text(path, size, max, cap, true)
 }
 
+/// `text_up_to` of a file inside an archive (a copy of it): never through a plugin, as the
+/// preview does not run plugins on archive members either.
+pub fn text_inside(path: &Path, size: u64, max: u64, cap: usize) -> Option<String> {
+    read_text(path, size, max, cap, false)
+}
+
 /// `text_up_to`; `plugins`: a file a plugin claims is read through it (the search store only).
 fn read_text(path: &Path, size: u64, max: u64, cap: usize, plugins: bool) -> Option<String> {
     #[cfg(feature = "plugins")]
@@ -232,14 +238,18 @@ fn read_text(path: &Path, size: u64, max: u64, cap: usize, plugins: bool) -> Opt
     if size == 0 || (size > max && !streamed) || crate::cloud::keep_out(path) {
         return None;
     }
-    // A file a plugin shows (#1288): the text its preview gives, in the search helper's limits,
-    // a file over `max` not handed in. A plugin that failed too often this scan leaves the file
-    // unread, for a later scan.
+    // A file a plugin shows (#1288): the text its preview gives, in the search helper's limits.
+    // A file over `max` is not handed in (Coxswain's own reader takes it). A plugin that failed
+    // too often this scan leaves the file unread, for a later scan.
     #[cfg(feature = "plugins")]
-    if plugins && let Some(c) = crate::plugins::registry::claim(path) {
+    if plugins
+        && size <= max
+        && crate::plugins::run::scan_knows()
+        && let Some(c) = crate::plugins::registry::claim(path)
+    {
         use crate::plugins::run::{self, Text};
         let part = crate::plugins::registry::part(&c.manifest.id, &c.read);
-        let got = run::text(path, &c, size, max);
+        let got = run::text(path, &c);
         BY_PLUGIN.with(|b| {
             *b.borrow_mut() = match &got {
                 Text::Read(_) => ByPlugin { part: Some(part), ..Default::default() },

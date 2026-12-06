@@ -25,6 +25,32 @@ static CHOICES: RwLock<Option<PluginsConfig>> = RwLock::new(None);
 /// Uses `cfg`'s choices from now on, as `modules::set_off` does for the modules.
 pub fn set(cfg: &PluginsConfig) {
     *CHOICES.write().unwrap_or_else(|e| e.into_inner()) = Some(cfg.clone());
+    UNKNOWN.store(false, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The choices could not be read (config.toml did not load): `known` says so until `set`.
+static UNKNOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The search helper's config.toml did not load: what plugins show is not known.
+pub fn set_unknown() {
+    UNKNOWN.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether what the plugins show is known: the choices were read, and the plugins folder could
+/// be listed (it is there and readable, or not there at all). When it is not, the search store
+/// leaves what plugins read as it is (`store::plugin_readers` is not run, their files not
+/// read again) rather than take every plugin for gone.
+pub fn known() -> bool {
+    if UNKNOWN.load(std::sync::atomic::Ordering::Relaxed) {
+        return false;
+    }
+    match install::folder() {
+        Some(root) => match std::fs::read_dir(&root) {
+            Ok(_) => true,
+            Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+        },
+        None => true,
+    }
 }
 
 fn choices() -> PluginsConfig {
@@ -178,6 +204,10 @@ fn chosen(installed: &[(Manifest, PathBuf)], cfg: &PluginsConfig, ext: &str) -> 
 /// its start, as `viewers` tells binary files), unless the user chose that plugin for its
 /// type. Cheap when no installed plugin reads its extension: nothing of the file is read then.
 pub fn claim(path: &Path) -> Option<Claim> {
+    // No engine to run one here (OpenBSD and NetBSD, #1198): no plugin takes a file.
+    if cfg!(any(target_os = "openbsd", target_os = "netbsd")) {
+        return None;
+    }
     let name = path.file_name()?.to_string_lossy().into_owned();
     // A file only in the cloud is not read to be told apart: it would download.
     if crate::cloud::unasked(path) {

@@ -581,15 +581,23 @@ fn an_installed_plugin_shows_and_reads_a_file_it_claims() {
     std::fs::create_dir_all(&docs).unwrap();
     let launches = docs.join("launches.smp");
     std::fs::write(&launches, "SAMPLE1 table\nmission\tcrew\nOrbit\t3\n").unwrap();
+    let note = docs.join("note.smp");
+    std::fs::write(&note, "just plain words\n").unwrap();
     let words = docs.join("words.txt");
     std::fs::write(&words, "harbour schedule\n").unwrap();
+    // A sample file inside an archive: read by Coxswain, never through a plugin.
+    let src = dir.join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("packed.smp"), "SAMPLE1 table\nvoyage\tcrew\nSea\t2\n").unwrap();
+    crate::archive::create(&docs.join("bundle.zip"), &[src.join("packed.smp")]).unwrap();
     let store = Store::open(&dir.join("search.db")).unwrap();
-    let scfg = crate::config::SearchConfig { text_roots: vec![docs.clone()], ..Default::default() };
+    let scfg = crate::config::SearchConfig { text_roots: vec![docs.clone()], archives: true, ..Default::default() };
     let go = AtomicBool::new(false);
     let names = |q: &str| store.search(q, None, 10).hits.iter().map(|h| h.path.file_name().unwrap().to_string_lossy().into_owned()).collect::<Vec<_>>();
     scan(&store, &scfg, &go).unwrap();
     assert_eq!(names("mission"), ["launches.smp"], "Coxswain's own text first");
     assert!(names("smp").is_empty());
+    store.put_chunk(&note);
     // Not chosen: the plugin may take only files without text, so nothing with text is read again.
     store.plugin_readers(&registry::readers()).unwrap();
     assert_eq!((store.read_state(&launches), store.read_state(&words)), (Some(true), Some(true)), "a text file is not read again on install");
@@ -598,11 +606,46 @@ fn an_installed_plugin_shows_and_reads_a_file_it_claims() {
     chosen.types.insert("smp".into(), "sample/smp".into());
     registry::set(&chosen);
     scan(&store, &scfg, &go).unwrap();
-    assert_eq!(names("smp"), ["launches.smp"], "the plugin's text");
+    assert_eq!(names("smp"), ["launches.smp"], "the plugin's text, and none of the archive's member");
     assert!(names("mission").is_empty());
+    assert_eq!(names("voyage").len(), 1, "the member read by Coxswain");
     assert_eq!(names("harbour"), ["words.txt"], "the rest as it was");
+    assert_eq!(store.part_of(&launches).as_deref(), Some("sample/smp"));
+    assert_eq!((store.part_of(&note), store.chunks_of(&note)), (None, 1), "read again, not taken by the plugin: its vectors kept");
     // Compare and a mail's attachments never run a plugin.
     assert!(crate::extract::text_of(&launches, 40, 1 << 20).is_some_and(|t| t.contains("mission")));
+    // What plugins show not known (the plugins folder cannot be listed, config.toml did not
+    // load): what they read stays as it is.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let root = install::folder().unwrap();
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let readable = std::fs::read_dir(&root).is_ok();
+        scan(&store, &scfg, &go).unwrap();
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // (A test run as root reads it anyway: nothing to prove then.)
+        if !readable {
+            assert_eq!(names("smp"), ["launches.smp"], "kept while the folder cannot be listed");
+        }
+    }
+    registry::set_unknown();
+    scan(&store, &scfg, &go).unwrap();
+    assert_eq!(names("smp"), ["launches.smp"], "kept while config.toml does not load");
+    registry::set(&chosen);
+    // The manifest's content raised: what the part read is read again, its passages dropped.
+    store.put_chunk(&launches);
+    let raised = dir.join("raised");
+    std::fs::create_dir_all(&raised).unwrap();
+    let pkg_dir = wasm.with_file_name("sample-plugin");
+    std::fs::copy(pkg_dir.join("sample.wasm"), raised.join("sample.wasm")).unwrap();
+    let toml = std::fs::read_to_string(pkg_dir.join("plugin.toml")).unwrap().replace("kind = \"wasm\"", "kind = \"wasm\"\ncontent = 2");
+    std::fs::write(raised.join("plugin.toml"), toml).unwrap();
+    install::Package::read(&raised).unwrap().install(true).unwrap();
+    store.plugin_readers(&registry::readers()).unwrap();
+    assert_eq!((store.chunks_of(&launches), store.read_state(&launches)), (0, None), "dropped and waiting to be read");
+    scan(&store, &scfg, &go).unwrap();
+    assert_eq!(names("smp"), ["launches.smp"]);
     // Five fuel loops and a sixth: the sixth is left unread, the plugin named once.
     for i in 0..6 {
         std::fs::write(docs.join(format!("loop{i}.smp")), "SAMPLE1 loop\n").unwrap();
@@ -611,9 +654,17 @@ fn an_installed_plugin_shows_and_reads_a_file_it_claims() {
     let unread = (0..6).filter(|i| store.read_state(&docs.join(format!("loop{i}.smp"))).is_none()).count();
     assert_eq!(unread, 2, "the fifth failure and the sixth file wait for the next scan");
     assert!(store.noted().iter().any(|(p, w)| p.as_deref() == Some("Sample reader") && w == crate::store::NOTED[3].0), "{:?}", store.noted());
+    // Files gone: their rows go; a file coming after (its id may be reused) has none.
+    let rows = store.plugin_rows();
     for i in 0..6 {
         std::fs::remove_file(docs.join(format!("loop{i}.smp"))).unwrap();
     }
+    scan(&store, &scfg, &go).unwrap();
+    assert!(store.plugin_rows() < rows, "{} of {rows}", store.plugin_rows());
+    let later = docs.join("later.txt");
+    std::fs::write(&later, "afterwards\n").unwrap();
+    scan(&store, &scfg, &go).unwrap();
+    assert_eq!(store.part_of(&later), None);
     // The plugin removed: its files go back to Coxswain's reader.
     install::remove("sample").unwrap();
     registry::set(&crate::config::PluginsConfig::default());

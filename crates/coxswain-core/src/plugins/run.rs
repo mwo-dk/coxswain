@@ -65,57 +65,77 @@ fn helper_limits() -> Limits {
 /// Failures a plugin may have in one scan before it gets no more files in it.
 pub const FAILURES: u32 = 5;
 
-/// Per plugin id, its failures (out of time, fuel or memory, a trap) in this scan.
-static FAILED: Mutex<Vec<(String, u32)>> = Mutex::new(Vec::new());
+thread_local! {
+    /// Per plugin id, its failed or slow calls in this scan. A thread's own: the search helper
+    /// scans one store on one thread, so no store's scan counts another's.
+    static FAILED: std::cell::RefCell<Vec<(String, u32)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
 
-/// A scan begins: every plugin gets files again.
-pub fn scan_started() {
-    FAILED.lock().unwrap_or_else(|e| e.into_inner()).clear();
+thread_local! {
+    /// What plugins show was known when this thread's scan began (`registry::known`).
+    static KNOWN: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// A scan begins on this thread: every plugin gets files again, and whether what plugins show
+/// is known is asked once for the scan. Returns that.
+pub fn scan_started() -> bool {
+    FAILED.with(|f| f.borrow_mut().clear());
+    let known = super::registry::known();
+    KNOWN.with(|k| k.set(known));
+    known
+}
+
+/// Whether this thread's scan knows what plugins show: when not, no plugin is run.
+pub fn scan_knows() -> bool {
+    KNOWN.with(|k| k.get())
 }
 
 /// A file's text through a plugin, for the search store.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Text {
-    /// Its text, or none (the plugin found none, said it cannot read it, broke the contract,
-    /// or the file is larger than `max`).
+    /// Its text, or none (the plugin found none or failed).
     Read(Option<String>),
     /// The plugin failed `FAILURES` times this scan: the file stays unread, for a later scan.
     /// `first` the first file so left, when the store says why.
     Left { first: bool },
 }
 
-/// The text of the file at `path`, `size` bytes, for Find and Ask through the plugin `c` claims
-/// it with, in the search helper's limits: none for a file over `max` (`text_max_size`).
-pub fn text(path: &Path, c: &Claim, size: u64, max: u64) -> Text {
+/// The text of the file at `path` for Find and Ask through the plugin `c` claims it with, in
+/// the search helper's limits. Every call that fails (whatever the reason) or takes more than
+/// half its deadline counts against the plugin; at `FAILURES` in a scan it gets no more files.
+pub fn text(path: &Path, c: &Claim) -> Text {
     let id = &c.manifest.id;
-    let failures = |f: &Vec<(String, u32)>| f.iter().find(|(i, _)| i == id).map_or(0, |(_, n)| *n);
-    if failures(&FAILED.lock().unwrap_or_else(|e| e.into_inner())) >= FAILURES {
+    let failures = || FAILED.with(|f| f.borrow().iter().find(|(i, _)| i == id).map_or(0, |(_, n)| *n));
+    if failures() >= FAILURES {
         return Text::Left { first: false };
     }
-    if size > max {
-        return Text::Read(None);
-    }
+    let limits = helper_limits();
+    let began = std::time::Instant::now();
     let got = loaded(c).and_then(|plugin| {
         let shown = install::open_shown(path).map_err(Error::Io)?;
         let (more, _missing) = install::companions(path, c.read());
-        plugin.preview(&c.read, std::iter::once(shown).chain(more).collect(), &helper_limits())
+        plugin.preview(&c.read, std::iter::once(shown).chain(more).collect(), &limits)
     });
-    match got {
-        Ok(p) => Text::Read(Some(p.text)),
-        Err(Error::TimedOut | Error::OutOfFuel | Error::OutOfMemory | Error::Trap(_)) => {
-            let mut f = FAILED.lock().unwrap_or_else(|e| e.into_inner());
-            let n = match f.iter_mut().find(|(i, _)| i == id) {
-                Some((_, n)) => {
-                    *n += 1;
-                    *n
-                }
-                None => {
-                    f.push((id.clone(), 1));
-                    1
-                }
-            };
-            if n >= FAILURES { Text::Left { first: n == FAILURES } } else { Text::Read(None) }
+    let slow = began.elapsed() > limits.deadline / 2;
+    if got.is_ok() && !slow {
+        return Text::Read(got.ok().map(|p| p.text));
+    }
+    let n = FAILED.with(|f| {
+        let mut f = f.borrow_mut();
+        match f.iter_mut().find(|(i, _)| i == id) {
+            Some((_, n)) => {
+                *n += 1;
+                *n
+            }
+            None => {
+                f.push((id.clone(), 1));
+                1
+            }
         }
-        Err(_) => Text::Read(None),
+    });
+    if n >= FAILURES {
+        Text::Left { first: n == FAILURES }
+    } else {
+        Text::Read(got.ok().map(|p| p.text))
     }
 }

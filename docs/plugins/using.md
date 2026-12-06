@@ -83,14 +83,16 @@ read* (`text_max_size`). A plugin that runs out of time, fuel or memory, or stop
 one scan gets no more files in that scan: the rest stay unread for the next one, and the search
 store's list of errors names the plugin once (its report under *Disk use*,
 [Disk use](../reference/disk-use.md)). Compare and
-a mail's attachments never run a plugin.
+a mail's attachments never run a plugin, nor do files inside archives (as the preview). When
+config.toml cannot be read, or the plugins folder cannot be listed, the scan leaves what plugins
+read as it is until both can be.
 
 What a user's machine reads again, and nothing more:
 
 | What changed | Read again |
 |---|---|
-| A plugin installed, its type not chosen | Only the files of its extensions the store has no text for (Coxswain's text files stay as they are); for a part told by its first bytes, every file without text |
-| A type chosen for a plugin, or *also for text files* ticked | Every file of that extension, and its passages are made again |
+| A plugin installed, its type not chosen | Only the files of its extensions the store has no text for (Coxswain's text files stay as they are); for a part told by its first bytes, the files without text that Coxswain shows as text (no viewer of its own) |
+| A type chosen for a plugin, or *also for text files* ticked | Every file of that extension is read again; only those the plugin takes get their passages made again |
 | A choice taken back, a tick taken off, a part turned off, the plugin removed | The files that plugin read: their text and passages go at once, and Coxswain's own reader reads them again |
 | A new version whose manifest's `content` went up | The files that plugin read, and what it can take now |
 | A new version with the same `content` | Nothing |
@@ -227,6 +229,12 @@ The line names the plugin and why: the plugin's own message, *ran out of fuel* o
 *took too long*, or *broke the contract*. The file is not changed; Coxswain stopped the call.
 Tell the plugin's publisher, or turn its part off under its name in Settings → Plugins so
 Coxswain shows the file as text again.
+
+#### Do Find and Ask find what a plugin shows?
+
+Yes: the text a plugin gives with its preview is what Find and Ask read of that file. Installing a
+plugin reads only the files of its types that had no text; choosing it for a type reads that type
+again. See [Find and Ask](#find-and-ask).
 
 #### Is the publisher checked?
 

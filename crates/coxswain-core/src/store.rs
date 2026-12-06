@@ -539,7 +539,7 @@ impl Store {
         self.cleared.store(true, Ordering::SeqCst);
         let db = self.db.lock().unwrap();
         // The vacuum goes to the write-ahead log first: written back and emptied, the room is free.
-        let done = db.execute_batch("DELETE FROM text; DELETE FROM files; DELETE FROM skipped; DELETE FROM hashes; DELETE FROM chunks; DELETE FROM positions; DELETE FROM errors; DELETE FROM slow; VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
+        let done = db.execute_batch("DELETE FROM text; DELETE FROM files; DELETE FROM skipped; DELETE FROM hashes; DELETE FROM chunks; DELETE FROM positions; DELETE FROM plugin_files; DELETE FROM errors; DELETE FROM slow; VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
         // After the rows went and the store is let go (`away_files` takes the two the other way).
         drop(db);
         self.forget_away();
@@ -1710,6 +1710,7 @@ impl Store {
             // With the rows of a file kept whole still being written (`embed_streamed`).
             format!("DELETE FROM chunks WHERE file IN (SELECT -id FROM files WHERE {at})"),
             format!("DELETE FROM positions WHERE file IN ({ids})"),
+            format!("DELETE FROM plugin_files WHERE file IN ({ids})"),
             format!("DELETE FROM files WHERE {at}"),
             format!("DELETE FROM hashes WHERE {at}"),
             format!("DELETE FROM skipped WHERE {at}"),
@@ -1733,6 +1734,8 @@ impl Store {
             tx.prepare_cached("DELETE FROM chunks WHERE file = ?1")?
                 .execute([id])?;
             tx.prepare_cached("DELETE FROM positions WHERE file = ?1")?
+                .execute([id])?;
+            tx.prepare_cached("DELETE FROM plugin_files WHERE file = ?1")?
                 .execute([id])?;
             if whole {
                 tx.prepare_cached("DELETE FROM chunks WHERE file = ?1")?
@@ -2072,6 +2075,10 @@ impl Store {
                 [new],
             )?;
             tx.execute(
+                &format!("DELETE FROM plugin_files WHERE file IN (SELECT id FROM files WHERE {named})"),
+                [new],
+            )?;
+            tx.execute(
                 &format!(
                     "UPDATE files SET has_text = 0, embedded = NULL WHERE has_text = 1 AND {named}"
                 ),
@@ -2121,15 +2128,18 @@ impl Store {
     /// read with (`readers.plugin.*` in `meta`, the part that read each file in
     /// `plugin_files`). What a user's machine redoes, and no more:
     ///
-    /// - a reader new, or whose `content` went up: an ending taken whole (`all`, chosen for the
-    ///   part or ticked for text) has all its files read again and their vectors made again; else
-    ///   only its files without text (`has_text = 0`), the only ones the plugin can take, are
-    ///   read (a part told by its first bytes: every file without text);
+    /// - a reader new, or whose `content` went up: the files it can take are read again (their
+    ///   vectors kept unless their text changes, `plugin_read`): of an ending taken whole (`all`,
+    ///   chosen for the part or ticked for text) every file; else only its files without text
+    ///   (`has_text = 0`); a part told by its first bytes, the files without text that Coxswain
+    ///   shows as text (no viewer of its own, as `claim` decides);
     /// - a reader no longer there (a choice changed, a tick, a part off, the plugin removed) or
     ///   at another `content`: the files it read go back to Coxswain's own reader, their text and
-    ///   vectors dropped at once, read again.
+    ///   vectors dropped at once (the signs too), read again.
     ///
     /// A reader at a higher `content` than the plugin now gives (a newer one read them) is left.
+    /// One pass over the files' names for every new reader together, in Rust, then one update;
+    /// all in one transaction.
     #[cfg(feature = "plugins")]
     pub(crate) fn plugin_readers(&self, now: &[crate::plugins::registry::Reader]) -> rusqlite::Result<()> {
         let mut db = self.db.lock().unwrap();
@@ -2138,8 +2148,10 @@ impl Store {
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?;
         let content = |key: &str| had.iter().find(|(k, _)| k == key).and_then(|(_, v)| v.parse::<u32>().ok());
+        let new: Vec<&crate::plugins::registry::Reader> = now.iter().filter(|r| content(&r.key).is_none_or(|c| c < r.content)).collect();
         let tx = db.transaction()?;
         // Gone or changed: what they read goes back to Coxswain's readers, at once.
+        let mut dropped = false;
         for (key, _) in &had {
             let r = now.iter().find(|r| r.key == *key);
             if r.is_some_and(|r| content(key).is_some_and(|c| c >= r.content)) {
@@ -2152,42 +2164,72 @@ impl Store {
             let like = if end == "bytes" { "%".to_string() } else { format!("%.{end}") };
             let mine = "SELECT p.file FROM plugin_files p JOIN files f ON f.id = p.file WHERE p.part = ?1 AND lower(f.path) LIKE ?2";
             tx.execute(&format!("DELETE FROM text WHERE rowid IN ({mine})"), params![part, like])?;
-            tx.execute(&format!("DELETE FROM chunks WHERE file IN ({mine})"), params![part, like])?;
+            dropped |= tx.execute(&format!("DELETE FROM chunks WHERE file IN ({mine})"), params![part, like])? > 0;
             tx.execute(&format!("UPDATE files SET has_text = NULL, embedded = NULL WHERE id IN ({mine})"), params![part, like])?;
             tx.execute(&format!("DELETE FROM plugin_files WHERE file IN ({mine})"), params![part, like])?;
             if r.is_none() {
                 tx.execute("DELETE FROM meta WHERE key = ?1", [key])?;
             }
         }
-        // New or raised: what the plugin can take is read.
-        for r in now {
-            if content(&r.key).is_some_and(|c| c >= r.content) {
-                continue;
+        // New or raised: what the plugin can take is read again, in one pass over the names.
+        if !new.is_empty() {
+            let rows: Vec<(i64, String, bool)> = tx
+                .prepare("SELECT id, path, has_text FROM files WHERE has_text IS NOT NULL")?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect::<rusqlite::Result<_>>()?;
+            let mut again = tx.prepare("UPDATE files SET has_text = NULL WHERE id = ?1")?;
+            for (id, path, has_text) in rows {
+                let name = path.rsplit(['/', '\\']).next().unwrap_or(&path).to_lowercase();
+                let ext = name.rsplit_once('.').map(|(_, e)| e);
+                let takes = new.iter().any(|r| match &r.end {
+                    Some(e) => ext == Some(e.as_str()) && (r.all || !has_text),
+                    None => !has_text && crate::viewers::kind_of(&name, false) == "text",
+                });
+                if takes {
+                    again.execute([id])?;
+                }
             }
-            let like = r.end.as_ref().map_or_else(|| "%".to_string(), |e| format!("%.{e}"));
-            if r.all {
-                tx.execute("UPDATE files SET has_text = NULL, embedded = NULL WHERE lower(path) LIKE ?1", [&like])?;
-            } else {
-                tx.execute("UPDATE files SET has_text = NULL WHERE has_text = 0 AND lower(path) LIKE ?1", [&like])?;
+            drop(again);
+            for r in new {
+                tx.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)", params![r.key, r.content.to_string()])?;
             }
-            tx.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)", params![r.key, r.content.to_string()])?;
         }
-        tx.commit()
+        if dropped {
+            self.commit_signs(|| tx.commit(), SignsChange::Reset)
+        } else {
+            tx.commit()
+        }
     }
 
     /// Which plugin part read each file just read, or none (Coxswain's own reader): kept, so the
-    /// files a removed or changed reader read can be found (`plugin_readers`).
+    /// files a removed or changed reader read can be found (`plugin_readers`). A file whose
+    /// reader changed (a plugin took it over, or gave it back) gets its passages made again;
+    /// one read again by the same reader keeps them.
     #[cfg(feature = "plugins")]
     fn plugin_read(&self, files: &[(i64, Option<String>)]) -> rusqlite::Result<()> {
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
+        let mut stale = HashSet::new();
         for (id, part) in files {
+            let before: Option<String> = tx.prepare_cached("SELECT part FROM plugin_files WHERE file = ?1")?.query_row([id], |r| r.get(0)).ok();
+            if before != *part {
+                tx.prepare_cached("UPDATE files SET embedded = NULL WHERE id = ?1")?.execute([id])?;
+                if tx.prepare_cached("DELETE FROM chunks WHERE file = ?1")?.execute([id])? > 0 {
+                    stale.insert(*id);
+                }
+            }
             match part {
                 Some(p) => tx.prepare_cached("INSERT OR REPLACE INTO plugin_files(file, part) VALUES (?1, ?2)")?.execute(params![id, p])?,
                 None => tx.prepare_cached("DELETE FROM plugin_files WHERE file = ?1")?.execute([id])?,
             };
         }
-        tx.commit()
+        self.commit_signs(|| tx.commit(), SignsChange::Drop(stale))
+    }
+
+    /// The part that read the file `id`, if a plugin did.
+    #[cfg(feature = "plugins")]
+    fn plugin_part(&self, id: i64) -> Option<String> {
+        self.db.lock().unwrap().query_row("SELECT part FROM plugin_files WHERE file = ?1", [id], |r| r.get(0)).ok()
     }
 
     /// For a test: whether the file at `path` was read and found to have text (`None`: not read
@@ -2195,6 +2237,29 @@ impl Store {
     #[cfg(test)]
     pub(crate) fn read_state(&self, path: &Path) -> Option<bool> {
         self.db.lock().unwrap().query_row("SELECT has_text FROM files WHERE path = ?1", [path.to_string_lossy()], |r| r.get::<_, Option<bool>>(0)).ok().flatten()
+    }
+
+    /// For a test: the file at `path`'s passages kept, a passage given to it, the part that read it.
+    #[cfg(test)]
+    pub(crate) fn chunks_of(&self, path: &Path) -> i64 {
+        self.db.lock().unwrap().query_row("SELECT count(*) FROM chunks WHERE file = (SELECT id FROM files WHERE path = ?1)", [path.to_string_lossy()], |r| r.get(0)).unwrap()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn put_chunk(&self, path: &Path) {
+        let db = self.db.lock().unwrap();
+        db.execute("INSERT OR REPLACE INTO chunks(file, n, vector) SELECT id, 0, x'00' FROM files WHERE path = ?1", [path.to_string_lossy()]).unwrap();
+        db.execute("UPDATE files SET embedded = 1 WHERE path = ?1", [path.to_string_lossy()]).unwrap();
+    }
+
+    #[cfg(all(test, feature = "plugins"))]
+    pub(crate) fn part_of(&self, path: &Path) -> Option<String> {
+        self.db.lock().unwrap().query_row("SELECT p.part FROM plugin_files p JOIN files f ON f.id = p.file WHERE f.path = ?1", [path.to_string_lossy()], |r| r.get(0)).ok()
+    }
+
+    #[cfg(all(test, feature = "plugins"))]
+    pub(crate) fn plugin_rows(&self) -> i64 {
+        self.db.lock().unwrap().query_row("SELECT count(*) FROM plugin_files", [], |r| r.get(0)).unwrap()
     }
 
     #[cfg(test)]
@@ -3842,7 +3907,7 @@ fn scan_for(
     let began = now();
     // Every plugin gets files again in this scan, whatever failed in the last (#1288).
     #[cfg(feature = "plugins")]
-    crate::plugins::run::scan_started();
+    let plugins_known = crate::plugins::run::scan_started();
     // Changes no longer kept go at once, before the walk.
     drop_changes(store, cfg)?;
     let (roots, offline) = place(store, cfg)?;
@@ -3936,8 +4001,12 @@ fn scan_for(
     store.reader_changed("readers.msg-dbf", "1", &[".msg", ".dbf"])?;
     // Each plugin's part is a reader of its own per ending (#1288), tagged with its manifest's
     // `content` (`plugin_readers`): only what it can claim is read again.
+    // Not when what plugins show is not known (config.toml did not load, the plugins folder
+    // could not be listed): what they read stays as it is, rather than be dropped and redone.
     #[cfg(feature = "plugins")]
-    store.plugin_readers(&crate::plugins::registry::readers())?;
+    if plugins_known {
+        store.plugin_readers(&crate::plugins::registry::readers())?;
+    }
     // Apache Tika, once it is turned on and its image is there: its own version, so a change
     // to what it gets reads only its files again. Nothing while it is off.
     if !tika.is_empty() {
@@ -4891,6 +4960,11 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Resul
             let cap = if keep { crate::extract::EVERYTHING_TEXT } else { crate::extract::MAX_TEXT };
             // A file that ran past a program's time limit (a LibreOffice that never ends) is
             // not given another two minutes each time its program comes back, until it changes.
+            // What plugins show not known this scan: a file a plugin read is left as it is.
+            #[cfg(feature = "plugins")]
+            if !crate::plugins::run::scan_knows() && store.plugin_part(*id).is_some() {
+                continue;
+            }
             let text = if left_out_file(path, cfg) {
                 None
             } else if store.too_long(*id) {
@@ -5074,7 +5148,7 @@ fn read_inside(
             });
             let text = copied.ok().and_then(|n| {
                 left.set(left.get().saturating_sub(n));
-                (n <= limit).then(|| crate::extract::text_up_to(&file, n, max, cap)).flatten()
+                (n <= limit).then(|| crate::extract::text_inside(&file, n, max, cap)).flatten()
             });
             let _ = std::fs::remove_file(&file);
             text
