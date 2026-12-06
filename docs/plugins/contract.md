@@ -88,7 +88,7 @@ the plugin's memory, so a result past a limit fails the call without costing Cox
 | Error message | 1 KiB is shown |
 | The whole result | 64 MiB, counting strings and bytes and each list element at the host's size of it; 1,000,000 strings |
 | One call | 5,000,000,000 fuel (about one per instruction), 256 MiB of memory for all the plugin's memories together, 10 seconds |
-| The `.wasm` file | 8 MiB |
+| The `.wasm` file | 64 MiB; one function at most 512 KiB of code, 4,096 variables, 32,000 blocks and branches, 2,000,000 variables times blocks and 4,000 blocks taking values; compiled within 60 seconds on four cores or more ([why](security.md#compiled-once-and-kept)) |
 
 The Rust SDK's builders keep within these: [What the SDK gives you](first-plugin-rust.md#what-the-sdk-gives-you).
 
@@ -306,10 +306,11 @@ next. A cache of its own comes with the `cache` permission, later.
 Any that can make a WebAssembly component importing the contract and WASI 0.2 at most. Rust with
 [the Rust SDK](first-plugin-rust.md), and Go with TinyGo: `plugins/samples/tinygo/` is a TSV
 reader built with `tinygo build -target=wasip2` and bindings from `wit-bindgen-go` (its
-`build.sh` shows the steps). JavaScript (componentize-js) and Python (componentize-py) make
-components of 11 and 18 MiB whose largest functions take 167 and 416 KiB, past the 8 MiB and
-128 KiB a plugin may have today, because compiling them takes seconds
-([#1216](https://github.com/mwo-dk/coxswain/issues/1216)).
+`build.sh` shows the steps). JavaScript (jco with componentize-js) and Python (componentize-py)
+make components of 12 and 18 MB whose largest functions take 168 and 417 KiB: within the caps,
+and compiled once, at install, in a few seconds
+([Compiled once, and kept](security.md#compiled-once-and-kept)). A JavaScript component is built
+with `jco componentize … --disable http fetch-event`, since the sealed WASI gives no `wasi:http`.
 
 ---
 [← Previous: The manifest](manifest.md) · [Next: The security model →](security.md)

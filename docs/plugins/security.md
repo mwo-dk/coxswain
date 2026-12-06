@@ -19,6 +19,7 @@ hold Coxswain up, and cannot pass off its output or its manifest as something el
 - [Limits on every call](#limits-on-every-call)
 - [What comes back is checked](#what-comes-back-is-checked)
 - [Installing is a boundary too](#installing-is-a-boundary-too)
+- [Compiled once, and kept](#compiled-once-and-kept)
 - [What is not covered yet](#what-is-not-covered-yet)
 - [Questions](#questions)
 
@@ -87,7 +88,8 @@ newer WASI, anything else) is still refused at install. The tests run a TinyGo p
 | Memory | 256 MiB, all memories together | *the plugin ran out of memory*; the next call starts afresh |
 | Wall time | 10 seconds | *the plugin took too long* |
 | Stack | 512 KiB of wasm stack, on a thread of its own | A trap, never a crash of Coxswain |
-| Size of the `.wasm` | 8 MiB, checked before compiling; no function over 128 KiB of code | Refused at load |
+| Size of the `.wasm` | 64 MiB, checked before compiling; no function over 512 KiB of code, 4,096 variables, 32,000 blocks and branches, 2,000,000 variables times blocks, or 4,000 blocks taking values ([why](#compiled-once-and-kept)) | Refused at install, or at load |
+| Compiling | 60 seconds with four cores or more (longer with fewer), 4 GiB, in a process of its own | That process is stopped; *compiling took longer than 60 s* |
 | Tables and instances | 8 tables, 100,000 elements, 16 instances | Refused |
 | WASI handles | 10,000 at once | A trap |
 | Output | 64 KiB of stdout and stderr kept | The rest is dropped; the call goes on |
@@ -129,6 +131,88 @@ never the program. `coxswain --plugin test` shows the fuel and memory each file 
 - Remove deletes the plugin's own folder and nothing else; a link in its place is left alone.
 - Nothing is downloaded: installing is by hand, from a folder or a `.zip` you give.
 
+## Compiled once, and kept
+
+Cranelift turns a plugin into machine code once, when it is installed, and Coxswain keeps that
+code in its cache folder (`plugins/`, a row of [Disk use](../reference/disk-use.md#the-rows)), so
+a preview starts at once.
+
+- **In a process of its own.** The app starts itself again (`--plugin-compile`, refused when its
+  input is a terminal), hands it the `.wasm` and the key it must make, and stops that process, by
+  its own PID, after 60 seconds on a machine of four cores or more (Cranelift runs on every core,
+  up to 8 threads; 120 seconds on two cores, 240 on one). Past that the install fails with
+  *compiling took longer than 60 s; it is tried again when Coxswain next starts*: within one run
+  a plugin that failed to compile is not tried again. Two previews of a plugin not compiled yet
+  start one compile; the second waits for it.
+- **Its memory is bounded.** The compiling process is held to 4 GiB and writes no core file: on
+  Linux, the BSDs and illumos by a resource limit on its address space, on Windows by a job. macOS
+  does not enforce that limit, so there Coxswain watches the process's footprint (compressed
+  memory included) while it waits and stops it past 4 GiB (*compiling took more than 4 GiB*).
+- **What bounds a compile.** In that process: the deadline and the memory limit. The screen below
+  is a filter for the shapes known to be costly, so that ordinary plugins never come near them; it
+  is not the bound. A program that cannot start that process (a library using Coxswain's core)
+  compiles in its own, with no deadline or memory limit: there only the screen bounds it, with a
+  cap on the whole file as well (below).
+- **What would make Cranelift take gigabytes, or minutes, is refused before it compiles.** Each
+  function is validated and counted first, in time linear in its size:
+
+  | Count | What it is | Cap | Why |
+  |---|---|---|---|
+  | Code | The function's size | 512 KiB (128 KiB in the app's own process) | Compiling time grows faster than size |
+  | Variables | Parameters, locals, and the most values its stack holds at once | 4,096 | 50,000 locals in 64 KiB took 3.5 GB |
+  | Blocks and branches | Every block, `else`, branch, `br_table` target and return; `call_indirect`, `call_ref`, `table.get`, `table.grow` and `table.init` count 4 each, `table.copy` 6, `table.fill` 2 (wasmtime makes several blocks of each; plain calls cost little: 64,000 took 0.9 s) | 32,000 | Time grows with their square: 20,000 `if`s took 3.2 s, 32,000 8 s, 64,000 26 s, 125,000 `br_if`s 125 s; 25,000 `table.copy`s 9 s and 0.9 GB |
+  | Variables × blocks | Values live across blocks | 2,000,000 | 62 locals read after 32,000 `if`s took 0.37 GB; eight such functions at once 2.8 GB |
+  | Blocks taking or giving values | An `if` with a result, a block with a function type | 4,000, carrying 20,000 values | 16,000 `if`s with a result took 1.6 GB, 4,000 0.12 GB; 1,000 values carried through 19,990 blocks passed 4 GiB |
+
+  | Blocks and branches in the whole file | In the app's own process only | 64,000 | Two functions at the cap: three took 15.5 s on one thread |
+
+  The measurements are of one function compiled on 8 threads in a release build. At the caps the
+  dearest shapes found take 8 seconds and 0.2-0.4 GB a function, under 3 GB for eight at once;
+  60 functions of 7,999 `call_indirect`s each took 4.5 s and 1.8 GB, 60 of 5,333 `table.copy`s
+  6.8 s and 2.5 GB. A `select` of any type and `memory.grow` cost little (25,000: 0.03 s and
+  0.18 s).
+- **Adapters between components.** wasmtime makes adapter functions where one component inside a
+  plugin calls another; the screen does not see them. Measured: an adapter that copies through
+  memory (a large record, a string, a list) needs two memories, which the engine does not allow,
+  so such a plugin is refused before anything is compiled; one without memory passes at most 16
+  values, and 2,000 of them took 0.19 s and 73 MB.
+- **The caps, measured** ([#1216](https://github.com/mwo-dk/coxswain/issues/1216)). The smallest
+  components of other languages' toolchains embed their interpreter. Their largest functions:
+
+  | Toolchain | `.wasm` | Largest function | Variables | Blocks and branches | Variables × blocks | Blocks with values | Compiled, one core / every core | Peak | Kept |
+  |---|---|---|---|---|---|---|---|---|---|
+  | componentize-py 0.25 | 18 MB | 417 KiB | 280 | 16,299 (419,715 in the file) | 246,240 | 1 | 24-27 s / 3 s | 0.5 GB | 40 MB |
+  | jco 1.18 (componentize-js) | 12 MB | 168 KiB | 186 | 9,795 (502,725) | 780,084 | 1,254 | 24-31 s / 3-5 s | 0.6 GB | 43 MB |
+  | TinyGo 0.40, the sample | 0.9 MB | 17 KiB | 117 | 636 (13,528) | 66,780 | 8 | well under 1 s | | |
+  | Rust (`wasm32-unknown-unknown`), the sample | 62 KB | 10 KiB | 28 | 401 (3,090) | 11,228 | 0 | well under 1 s | | |
+
+  So the caps leave room of two (blocks) to fifteen (variables) times the largest seen, and 64
+  MiB for the whole `.wasm`. componentize-py and componentize-js are too large to compile in the
+  app's own process (8 MiB, 64,000 blocks in all); they need the apps.
+- **The boundary is your own account.** wasmtime runs whatever machine code it is given back, so
+  the cache folder is trusted as yours: it is used only when it is yours alone (on Unix: owned by
+  you, writable by nobody else, reached without following a link; on Windows: not a link or a
+  junction, and held open while it is used so that it cannot be renamed away or swapped). On Unix
+  a kept file is used only when it is a plain file you own, writable by nobody else, with no
+  second name, opened through the folder without following a link; on Windows only when it is no
+  link (Windows has no owner or second-name check here). Every kept file must be named after its
+  key, and its header
+  (Coxswain's mark, the key in full, the length and the SHA-256 of the code) matches before
+  wasmtime sees a byte. That header guards against damage and mix-ups; it is no signature: a
+  program running as you could write a valid file, as it could change Coxswain itself. The key is
+  made of the plugin's SHA-256, Coxswain's version and the engine's settings, so a file never
+  serves another plugin, another version or another engine. A file that fails a check is deleted
+  and the plugin compiled again. Files are written under a temporary name only you can read and
+  renamed, so none is seen half written.
+- **A folder that fails the check stops every plugin.** Coxswain does not compile or load any
+  plugin then; each says *the plugin cache … cannot be used: … is not this user's alone*. Make the
+  folder yours alone again (`chmod 700 ~/.cache/coxswain/plugins`, or remove it and the link in its
+  place: it is made again), or clear it in Disk use.
+- **Bounded.** One kept plugin is at most 256 MiB, the folder 1 GB, temporary files counted: past
+  it the ones used longest ago go. Removing a plugin deletes its compiled code too, and so does an
+  install you decline or a `--plugin test` of a package that is not installed; **Clear** in Disk
+  use deletes all of it.
+
 ## What is not covered yet
 
 - **Separate programs** are not installed yet. They will run in the system's sandbox where it has
@@ -160,6 +244,13 @@ them its plugins would not load.
 #### What happens when a plugin hangs or loops?
 
 Its fuel runs out, or its 10 seconds pass, and the call ends with an error. Coxswain goes on.
+
+#### Why does installing a plugin take a few seconds?
+
+That is Cranelift compiling it, once, in a process of its own, so that every preview after it
+starts at once. A Rust plugin takes well under a second; one from componentize-py or
+componentize-js, which carries a whole interpreter, a few seconds on a machine with several
+cores. See [Compiled once, and kept](#compiled-once-and-kept).
 
 #### Does the engine install signal handlers in Coxswain?
 

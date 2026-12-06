@@ -5897,6 +5897,8 @@ fn plugin(rest: &[String]) {
             let mut answer = String::new();
             let _ = std::io::stdin().read_line(&mut answer);
             if !matches!(answer.trim(), "y" | "Y" | "j" | "J") {
+                // Compiled when it was loaded above: not kept for a plugin not installed.
+                pkg.forget_compiled();
                 println!("{}", t!("plugin.cancelled"));
                 std::process::exit(1);
             }
@@ -5938,10 +5940,10 @@ fn plugin(rest: &[String]) {
         ("test", [which, files @ ..]) if !files.is_empty() => {
             // An installed id first, then a folder or a .zip: a folder named like a plugin's id (the
             // plugin's own source, say) is given as `./name`.
-            let dir = match install::installed(which) {
-                Some(Ok((_, dir))) => dir,
+            let (dir, installed) = match install::installed(which) {
+                Some(Ok((_, dir))) => (dir, true),
                 Some(Err(e)) => fail(e, 1),
-                None if Path::new(which).exists() => PathBuf::from(which),
+                None if Path::new(which).exists() => (PathBuf::from(which), false),
                 None => fail(t!("plugin.not_installed", "id" => which), 1),
             };
             let pkg = Package::read(&dir).unwrap_or_else(|e| fail(e, 1));
@@ -6001,6 +6003,10 @@ fn plugin(rest: &[String]) {
                 }
             }
             println!();
+            // A package's compiled code is kept only while it is installed.
+            if !installed {
+                pkg.forget_compiled();
+            }
             if failed > 0 {
                 fail(t!("plugin.test_failed", "failed" => failed, "files" => files.len()), 1);
             }
@@ -6361,6 +6367,9 @@ fn take_terminal() -> std::io::Result<Box<dyn std::io::Write>> {
 
 /// The program, under both its names (`coxswain` and `cox`).
 pub fn main() {
+    // A run started only to compile a plugin (#1201) does that and nothing else.
+    #[cfg(feature = "plugins")]
+    coxswain_core::plugins::start();
     coxswain_core::sizes::deep_stacks();
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     // `--settings[=area|option] [LEFT] [RIGHT]`: start with Settings open, there.

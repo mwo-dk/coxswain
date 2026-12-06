@@ -158,14 +158,16 @@ windows-sys = { version = "0.61.2", features = ["Wdk_Foundation", "Win32_Foundat
 # does not have. Already in the tree through sysinfo and trash.
 windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi"] }
 
-# Plugins' WebAssembly engine (`plugins`, off by default): Cranelift compiles each plugin once. Not
+# Plugins' WebAssembly engine (`plugins`, off by default): Cranelift compiles each plugin once, in a
+# child process on every core (`parallel-compilation`: rayon, already in the tree), kept per version. Not
 # on OpenBSD and NetBSD, where it does not build or run (#863's spike); wasmi will serve them (#1198).
 # Signals-based traps stay on (wasmtime's default, a runtime setting): turning them off needs its
 # Spectre mitigations off too, so wasmtime installs its SIGSEGV, SIGILL and SIGFPE handlers.
 [target.'cfg(not(any(target_os = "openbsd", target_os = "netbsd")))'.dependencies]
-wasmtime = { version = "51", optional = true, default-features = false, features = ["runtime", "cranelift", "component-model", "std"] }
-# A plugin's functions and string encoding looked at before Cranelift sees it (wasmtime's own).
-wasmparser = { version = "0.263", optional = true, default-features = false, features = ["std", "component-model"] }
+wasmtime = { version = "51", optional = true, default-features = false, features = ["runtime", "cranelift", "component-model", "std", "parallel-compilation"] }
+# A plugin's functions and string encoding looked at before Cranelift sees it (wasmtime's own):
+# each function validated as it is counted, so its operand stack is known.
+wasmparser = { version = "0.263", optional = true, default-features = false, features = ["std", "component-model", "validate", "features", "simd"] }
 
 # Search by meaning on Apple's GPU: the built-in model tries Metal first on a Mac (it falls back to
 # the CPU when Metal is missing or disagrees). Only on macOS: other builds and the musl terminal
