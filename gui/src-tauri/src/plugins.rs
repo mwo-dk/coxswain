@@ -119,12 +119,27 @@ pub fn plugin_cancel() {
     }
 }
 
-/// *Remove*: the plugin's own folder and everything in it, nothing else.
+#[derive(Serialize)]
+pub struct Removed {
+    cfg: UiConfig,
+    /// Removed, but its choices could not be taken out of config.toml: why.
+    warning: Option<String>,
+}
+
+/// *Remove*: the plugin's own folder and everything in it, nothing else; then its choices
+/// (`registry::forget`), so none comes back for another plugin installed under that id.
 #[tauri::command(async)]
-pub fn plugin_remove(id: String, ctx: tauri::State<Ctx>) -> Res<UiConfig> {
+pub fn plugin_remove(id: String, ctx: tauri::State<Ctx>) -> Res<Removed> {
     install::remove(&id)?;
-    // Its choices go with it: none comes back for another plugin installed under that id.
-    saved(registry::forget(&config_path()?, &id)?, ctx)
+    changed();
+    let warning = match config_path().and_then(|p| registry::forget(&p, &id)) {
+        Ok(cfg) => {
+            *ctx.cfg.write().map_err(|e| e.to_string())? = cfg;
+            None
+        }
+        Err(e) => Some(e),
+    };
+    Ok(Removed { cfg: crate::get_config(ctx)?, warning })
 }
 
 fn saved(cfg: Config, ctx: tauri::State<Ctx>) -> Res<UiConfig> {

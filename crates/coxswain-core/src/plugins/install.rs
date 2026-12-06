@@ -576,6 +576,8 @@ pub fn remove(id: &str) -> Result<(), String> {
 
 /// What the user typed as a package's path, as a path: `~` the home folder, a relative path
 /// from `base` (the active pane's folder), surrounding spaces and quotes taken off.
+// `crate::dirs` is the sanctioned way (tests get a home of their own), as in `folder`.
+#[allow(clippy::disallowed_methods)]
 pub fn resolve(typed: &str, base: &Path) -> PathBuf {
     let t = typed.trim().trim_matches(|c| c == '"' || c == '\'');
     let p = match (t.strip_prefix('~'), crate::dirs::home_dir()) {

@@ -5857,7 +5857,13 @@ fn plugin(rest: &[String]) {
             }
         }
         ("remove", [id]) => match install::remove(id) {
-            Ok(()) => println!("{}", t!("plugin.removed", "id" => id)),
+            Ok(()) => {
+                println!("{}", t!("plugin.removed", "id" => id));
+                // Its choices in [plugins] go with it, as Settings → Plugins does it.
+                if let Some(Err(e)) = Config::path().map(|p| coxswain_core::plugins::registry::forget(&p, id)) {
+                    fail(e, 1);
+                }
+            }
             Err(e) => fail(e, 1),
         },
         ("test", [which, files @ ..]) if !files.is_empty() => {

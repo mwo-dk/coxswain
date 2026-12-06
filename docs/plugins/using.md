@@ -153,7 +153,9 @@ a plugin only from a source you trust.
 #### What does Remove delete?
 
 The plugin's own folder under the plugins folder, with everything in it, and nothing else on
-the disk. In `config.toml` its choices under `[plugins]` go too. Your choices in `[plugins]` stay; a choice of a plugin that is gone counts as none.
+the disk. In `config.toml` its choices under `[plugins]` go too (`coxswain --plugin remove`
+does the same). A plugin folder deleted by hand leaves its choices in `[plugins]`; a choice of a
+plugin that is gone counts as none.
 
 ---
 [← Previous: Installing and testing a plugin](install-and-test.md) · [Next: Questions, collected →](../faq.md)

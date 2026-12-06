@@ -146,8 +146,10 @@
   async function pluginRemove(p) {
     pluginError = "";
     try {
-      ui.cfg = await invoke("plugin_remove", { id: p.id });
+      const r = await invoke("plugin_remove", { id: p.id });
+      ui.cfg = r.cfg;
       pluginSaid = t("plugin.removed", { id: p.id });
+      if (r.warning) pluginError = r.warning;
     } catch (e) {
       pluginError = String(e);
     }
