@@ -168,12 +168,13 @@ fn ask_server(kind: Kind, url: &str, key: Option<&str>) -> Option<Found> {
     match kind {
         Kind::Ollama => {
             let tags = get(&quick, &format!("{url}/api/tags"), key)?;
+            tags["models"].as_array()?;
+            let here = runs_here(&tags);
             // Each model on a thread of its own, with one `/api/show` at most: it has what the
             // list lacks (an older Ollama's capabilities, a chat model's context).
             let models = std::thread::scope(|s| {
-                let each: Vec<_> = tags["models"]
-                    .as_array()?
-                    .iter()
+                let each: Vec<_> = here
+                    .into_iter()
                     .filter_map(|m| {
                         let name = m["name"].as_str()?.to_string();
                         let slow = &slow;
@@ -1145,6 +1146,19 @@ fn meaning_servers<'a>(
     look.gpu_servers()
         .into_iter()
         .filter(|(f, _)| !server_ask || same_server(&f.url, &url))
+        .collect()
+}
+
+/// The models of an Ollama `/api/tags` reply that run on that server. A cloud model (by its name,
+/// or one made from one, listed with `remote_host`) has Ollama send every prompt on to
+/// ollama.com, so the setup guide neither lists nor chooses one: the user names it by hand.
+fn runs_here(tags: &serde_json::Value) -> Vec<&serde_json::Value> {
+    let away = crate::settings::ollama_remotes(tags);
+    tags["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|m| m["name"].as_str().is_some_and(|n| !crate::settings::ollama_cloud(n) && !away.iter().any(|(a, _)| a == n)))
         .collect()
 }
 
@@ -3174,5 +3188,19 @@ mod tests {
         for f in &found {
             println!("{} {} {:?}", f.kind.name(), f.url, f.models);
         }
+    }
+
+    /// A model Ollama sends on to its cloud is never listed or chosen by the setup guide, by its
+    /// name or by its listing.
+    #[test]
+    fn a_cloud_model_is_never_offered() {
+        let tags = serde_json::json!({"models": [
+            {"name": "qwen3-coder:480b-cloud", "remote_model": "qwen3-coder:480b", "remote_host": "https://ollama.com:443"},
+            {"name": "mine:latest", "remote_host": "https://ollama.com:443"},
+            {"name": "gemma4:cloud"},
+            {"name": "llama3:8b", "details": {"parameter_size": "8B"}}
+        ]});
+        let names: Vec<_> = runs_here(&tags).iter().map(|m| m["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["llama3:8b"]);
     }
 }

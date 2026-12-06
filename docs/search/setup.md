@@ -350,7 +350,9 @@ not found: type its address under *A server on another machine*, e.g. `http://lo
 
 Only models that can answer are listed. On Ollama a model whose capabilities lack `completion`
 (an embedding model such as `bge-m3`) is left out. On llama.cpp, Jan and LocalAI, a model that
-did not answer the one-word test is left out. Load it in the server, then press **Look again**.
+did not answer the one-word test is left out. Load it in the server, then press **Look again**. An Ollama cloud model (`gpt-oss:120b-cloud`, `gemma4:cloud`, or one made from one) is left out
+too: Ollama sends every question to it on to `ollama.com`. To use one anyway, type its name in
+*Chat model* in Settings; the option then shows *can leave this machine (ollama.com)*.
 
 #### Which is better, the built-in model or a server?
 
