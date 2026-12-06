@@ -127,7 +127,7 @@ fn too_many_rows_break_the_contract() {
     let Err(Error::Contract(m)) = run("rows") else {
         panic!()
     };
-    assert!(m.contains("1000 rows"), "{m}");
+    assert!(m.iter().any(|m| m.contains("1000 rows")), "{m:?}");
 }
 
 #[test]
@@ -136,7 +136,7 @@ fn a_result_past_its_budget_is_refused_while_it_is_lifted() {
         let r = run(what);
         assert_eq!(
             r,
-            Err(Error::Contract("the result, or what the plugin handed the host, is larger than 64 MiB".into())),
+            Err(Error::Contract(vec!["the result, or what the plugin handed the host, is larger than 64 MiB".into()])),
             "{what}"
         );
     }

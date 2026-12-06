@@ -73,8 +73,9 @@ pub enum Error {
     Trap(String),
     /// The plugin said why it cannot read the file.
     Plugin(String),
-    /// What the plugin returned breaks the contract's limits or shapes.
-    Contract(String),
+    /// What the plugin returned breaks the contract's limits or shapes: every rule it broke, at
+    /// most `content::MAX_PROBLEMS`.
+    Contract(Vec<String>),
 }
 
 impl std::fmt::Display for Error {
@@ -89,7 +90,7 @@ impl std::fmt::Display for Error {
             Error::OutOfMemory => write!(f, "the plugin ran out of memory"),
             Error::Trap(m) => write!(f, "the plugin stopped: {m}"),
             Error::Plugin(m) => write!(f, "{m}"),
-            Error::Contract(m) => write!(f, "the plugin broke the contract: {m}"),
+            Error::Contract(m) => write!(f, "the plugin broke the contract: {}", m.join("; ")),
         }
     }
 }

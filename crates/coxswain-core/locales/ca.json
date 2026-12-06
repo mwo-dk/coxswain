@@ -4980,6 +4980,7 @@
  "plugin.test_usage": "combustible {fuel} de {fuel_limit}, memòria {memory} de {memory_limit}",
  "plugin.test_output": "escrit a stdout i stderr: {bytes}, se'n mostren els primers {kept}",
  "plugin.test_kept": "es compleix el contracte",
+ "plugin.test_broken": "el contracte no es compleix; han fallat aquestes comprovacions (se n'anomenen com a màxim {max}):",
  "plugin.test_failed": "han fallat {failed} de {files} fitxers",
  "plugin.test_passed": "els {files} fitxers han passat",
  "plugin.off": "Aquest coxswain està compilat sense connectors: compileu-lo amb --features plugins"

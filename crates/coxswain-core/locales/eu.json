@@ -4882,6 +4882,7 @@
  "plugin.test_usage": "erregaia {fuel} / {fuel_limit}, memoria {memory} / {memory_limit}",
  "plugin.test_output": "stdout eta stderr-en idatzita: {bytes}, lehen {kept} erakusten dira",
  "plugin.test_kept": "kontratua betetzen da",
+ "plugin.test_broken": "kontratua ez da betetzen; egiaztapen hauek huts egin dute (gehienez {max} aipatzen dira):",
  "plugin.test_failed": "{files} fitxategitik {failed}k huts egin dute",
  "plugin.test_passed": "{files} fitxategi guztiek gainditu dute",
  "plugin.off": "Coxswain hau pluginik gabe eraiki da: eraiki ezazu --features plugins aukerarekin"

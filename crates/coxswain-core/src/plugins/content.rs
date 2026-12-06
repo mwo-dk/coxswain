@@ -72,171 +72,186 @@ pub use super::limits::*;
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
-fn len(what: &str, s: &str, max: usize) -> Result<(), String> {
-    if s.len() > max {
-        Err(format!("{what} is longer than {max} bytes"))
-    } else {
-        Ok(())
-    }
-}
+/// At most this many broken rules are named; the rest are counted only by the first being there.
+pub const MAX_PROBLEMS: usize = 20;
 
-fn count<T>(what: &str, v: &[T], max: usize) -> Result<(), String> {
-    if v.len() > max {
-        Err(format!("more than {max} {what}"))
-    } else {
-        Ok(())
+/// The broken rules found so far, at most `MAX_PROBLEMS`.
+#[derive(Default)]
+struct Problems(Vec<String>);
+
+impl Problems {
+    fn full(&self) -> bool {
+        self.0.len() >= MAX_PROBLEMS
+    }
+    fn add(&mut self, m: String) {
+        if !self.full() {
+            self.0.push(m);
+        }
+    }
+    fn len(&mut self, what: &str, s: &str, max: usize) {
+        if s.len() > max {
+            self.add(format!("{what} is longer than {max} bytes"));
+        }
+    }
+    fn count<T>(&mut self, what: &str, v: &[T], max: usize) {
+        if v.len() > max {
+            self.add(format!("more than {max} {what}"));
+        }
     }
 }
 
 impl Preview {
-    /// Every limit and shape `wit/plugin.wit` states; the reason when one is broken.
-    pub fn check(&self) -> Result<(), String> {
+    /// Every limit and shape `wit/plugin.wit` states; every broken one (at most
+    /// `MAX_PROBLEMS`, in the order they are found) when any is.
+    pub fn check(&self) -> Result<(), Vec<String>> {
+        let mut p = Problems::default();
         if self.strings() > MAX_STRINGS {
-            return Err(format!("more than {MAX_STRINGS} strings"));
+            p.add(format!("more than {MAX_STRINGS} strings"));
         }
-        len("the title", &self.title, MAX_TITLE)?;
-        len("the text", &self.text, MAX_TEXT)?;
+        p.len("the title", &self.title, MAX_TITLE);
+        p.len("the text", &self.text, MAX_TEXT);
         match &self.content {
-            Content::Text(t) => len("the text content", t, MAX_TEXT),
-            Content::Table(t) => {
-                count("columns", &t.columns, MAX_COLUMNS)?;
-                count("rows", &t.rows, MAX_ROWS)?;
-                let mut bytes = 0;
-                for c in &t.columns {
-                    len("a column name", c, MAX_CELL)?;
-                    bytes += c.len();
-                }
-                for (i, r) in t.rows.iter().enumerate() {
-                    if r.len() != t.columns.len() {
-                        return Err(format!(
-                            "row {i} has {} cells for {} columns",
-                            r.len(),
-                            t.columns.len()
-                        ));
-                    }
-                    for c in r {
-                        len("a cell", c, MAX_CELL)?;
-                        bytes += c.len();
-                    }
-                }
-                if bytes > MAX_TABLE {
-                    return Err(format!("the table is larger than {} MiB", MAX_TABLE / MIB));
-                }
-                match t.total {
-                    Some(n) if n < t.rows.len() as u64 => Err(format!(
-                        "a total of {n} rows, fewer than the {} given",
-                        t.rows.len()
-                    )),
-                    _ => Ok(()),
-                }
-            }
+            Content::Text(t) => p.len("the text content", t, MAX_TEXT),
+            Content::Table(t) => table(&mut p, t),
             Content::Tree(nodes) => {
-                count("tree nodes", nodes, MAX_TREE_NODES)?;
+                p.count("tree nodes", nodes, MAX_TREE_NODES);
                 let mut before: Option<u32> = None;
                 for (i, n) in nodes.iter().enumerate() {
+                    if p.full() {
+                        break;
+                    }
                     let most = before.map_or(0, |d| d + 1);
                     if n.depth > most || n.depth > MAX_TREE_DEPTH {
-                        return Err(format!(
+                        p.add(format!(
                             "tree node {i} has depth {}, at most {} there",
                             n.depth,
                             most.min(MAX_TREE_DEPTH)
                         ));
                     }
-                    len("a tree label", &n.label, MAX_LABEL)?;
-                    len("a tree detail", &n.detail, MAX_LABEL)?;
+                    p.len("a tree label", &n.label, MAX_LABEL);
+                    p.len("a tree detail", &n.detail, MAX_LABEL);
                     before = Some(n.depth);
                 }
-                Ok(())
             }
-            Content::Picture(p) => {
-                if p.data.len() > MAX_PICTURE {
-                    return Err(format!(
-                        "the picture is larger than {} MiB",
-                        MAX_PICTURE / MIB
-                    ));
-                }
-                len("the alt text", &p.alt, MAX_LABEL)?;
-                match p.format {
-                    PictureFormat::Png
-                        if p.data.len() < 24
-                            || !p.data.starts_with(PNG)
-                            || p.data.get(12..16) != Some(b"IHDR") =>
-                    {
-                        Err("the PNG picture has no PNG signature and header".into())
-                    }
-                    PictureFormat::Png => {
-                        let side =
-                            |at: usize| u32::from_be_bytes(p.data[at..at + 4].try_into().unwrap());
-                        let (w, h) = (side(16), side(20));
-                        if w == 0
-                            || h == 0
-                            || w > MAX_PICTURE_SIDE
-                            || h > MAX_PICTURE_SIDE
-                            || u64::from(w) * u64::from(h) > MAX_PICTURE_PIXELS
-                        {
-                            Err(format!(
-                                "the PNG picture is {w} by {h} pixels, at most {MAX_PICTURE_SIDE} a side and 64 megapixels"
-                            ))
-                        } else {
-                            Ok(())
-                        }
-                    }
-                    PictureFormat::Svg if std::str::from_utf8(&p.data).is_err() => {
-                        Err("the SVG picture is not UTF-8".into())
-                    }
-                    _ => Ok(()),
-                }
+            Content::Picture(pic) => picture(&mut p, pic),
+            Content::Game(g) => game(&mut p, g),
+        }
+        if p.0.is_empty() { Ok(()) } else { Err(p.0) }
+    }
+}
+
+fn table(p: &mut Problems, t: &Table) {
+    p.count("columns", &t.columns, MAX_COLUMNS);
+    p.count("rows", &t.rows, MAX_ROWS);
+    let mut bytes = 0;
+    for c in &t.columns {
+        p.len("a column name", c, MAX_CELL);
+        bytes += c.len();
+    }
+    for (i, r) in t.rows.iter().enumerate() {
+        if r.len() != t.columns.len() {
+            p.add(format!(
+                "row {i} has {} cells for {} columns",
+                r.len(),
+                t.columns.len()
+            ));
+        }
+        for c in r {
+            p.len("a cell", c, MAX_CELL);
+            bytes += c.len();
+        }
+    }
+    if bytes > MAX_TABLE {
+        p.add(format!("the table is larger than {} MiB", MAX_TABLE / MIB));
+    }
+    if let Some(n) = t.total.filter(|&n| n < t.rows.len() as u64) {
+        p.add(format!(
+            "a total of {n} rows, fewer than the {} given",
+            t.rows.len()
+        ));
+    }
+}
+
+fn picture(p: &mut Problems, pic: &Picture) {
+    if pic.data.len() > MAX_PICTURE {
+        p.add(format!(
+            "the picture is larger than {} MiB",
+            MAX_PICTURE / MIB
+        ));
+    }
+    p.len("the alt text", &pic.alt, MAX_LABEL);
+    let d = &pic.data;
+    match pic.format {
+        PictureFormat::Png
+            if d.len() < 24 || !d.starts_with(PNG) || d.get(12..16) != Some(b"IHDR") =>
+        {
+            p.add("the PNG picture has no PNG signature and header".into());
+        }
+        PictureFormat::Png => {
+            let side = |at: usize| u32::from_be_bytes(d[at..at + 4].try_into().unwrap());
+            let (w, h) = (side(16), side(20));
+            if w == 0
+                || h == 0
+                || w > MAX_PICTURE_SIDE
+                || h > MAX_PICTURE_SIDE
+                || u64::from(w) * u64::from(h) > MAX_PICTURE_PIXELS
+            {
+                p.add(format!(
+                    "the PNG picture is {w} by {h} pixels, at most {MAX_PICTURE_SIDE} a side and 64 megapixels"
+                ));
             }
-            Content::Game(g) => {
-                count("fields", &g.fields, MAX_FIELDS)?;
-                count("moves", &g.moves, MAX_MOVES)?;
-                count("pieces", &g.pieces, MAX_PIECES)?;
-                for p in &g.pieces {
-                    if p.is_empty() {
-                        return Err("a piece without a name".into());
-                    }
-                    len("a piece", p, MAX_PIECE)?;
-                }
-                for f in &g.fields {
-                    len("a field name", &f.name, MAX_FIELD_NAME)?;
-                    len("a field value", &f.value, MAX_FIELD_VALUE)?;
-                }
-                for m in &g.moves {
-                    len("a move", m, MAX_MOVE)?;
-                }
-                if g.positions.len() != g.moves.len() + 1 {
-                    return Err(format!(
-                        "{} positions for {} moves, not one more",
-                        g.positions.len(),
-                        g.moves.len()
-                    ));
-                }
-                for (i, b) in g.positions.iter().enumerate() {
-                    if !(1..=MAX_BOARD_SIDE).contains(&b.files)
-                        || !(1..=MAX_BOARD_SIDE).contains(&b.ranks)
-                    {
-                        return Err(format!(
-                            "position {i} is {} by {}, each side 1 to {MAX_BOARD_SIDE}",
-                            b.files, b.ranks
-                        ));
-                    }
-                    if b.squares.len() != b.files as usize * b.ranks as usize {
-                        return Err(format!(
-                            "position {i} has {} squares for {} by {}",
-                            b.squares.len(),
-                            b.files,
-                            b.ranks
-                        ));
-                    }
-                    if let Some(s) = b.squares.iter().find(|&&s| usize::from(s) > g.pieces.len()) {
-                        return Err(format!(
-                            "position {i} names piece {s} of {}",
-                            g.pieces.len()
-                        ));
-                    }
-                }
-                Ok(())
-            }
+        }
+        PictureFormat::Svg if std::str::from_utf8(d).is_err() => {
+            p.add("the SVG picture is not UTF-8".into());
+        }
+        PictureFormat::Svg => {}
+    }
+}
+
+fn game(p: &mut Problems, g: &Game) {
+    p.count("fields", &g.fields, MAX_FIELDS);
+    p.count("moves", &g.moves, MAX_MOVES);
+    p.count("pieces", &g.pieces, MAX_PIECES);
+    for piece in &g.pieces {
+        if piece.is_empty() {
+            p.add("a piece without a name".into());
+        }
+        p.len("a piece", piece, MAX_PIECE);
+    }
+    for f in &g.fields {
+        p.len("a field name", &f.name, MAX_FIELD_NAME);
+        p.len("a field value", &f.value, MAX_FIELD_VALUE);
+    }
+    for m in &g.moves {
+        p.len("a move", m, MAX_MOVE);
+    }
+    if g.positions.len() != g.moves.len() + 1 {
+        p.add(format!(
+            "{} positions for {} moves, not one more",
+            g.positions.len(),
+            g.moves.len()
+        ));
+    }
+    for (i, b) in g.positions.iter().enumerate() {
+        if p.full() {
+            break;
+        }
+        if !(1..=MAX_BOARD_SIDE).contains(&b.files) || !(1..=MAX_BOARD_SIDE).contains(&b.ranks) {
+            p.add(format!(
+                "position {i} is {} by {}, each side 1 to {MAX_BOARD_SIDE}",
+                b.files, b.ranks
+            ));
+        }
+        if b.squares.len() != b.files as usize * b.ranks as usize {
+            p.add(format!(
+                "position {i} has {} squares for {} by {}",
+                b.squares.len(),
+                b.files,
+                b.ranks
+            ));
+        }
+        if let Some(s) = b.squares.iter().find(|&&s| usize::from(s) > g.pieces.len()) {
+            p.add(format!("position {i} names piece {s} of {}", g.pieces.len()));
         }
     }
 }
@@ -351,7 +366,7 @@ mod tests {
         for c in good {
             preview(c.clone())
                 .check()
-                .unwrap_or_else(|e| panic!("{e}: {c:?}"));
+                .unwrap_or_else(|e| panic!("{e:?}: {c:?}"));
         }
         let bad = [
             table(2, vec![vec!["a".into(), "b".into()]; MAX_ROWS + 1], None),
@@ -443,6 +458,31 @@ mod tests {
         let mut long = preview(Content::Text(String::new()));
         long.title = "x".repeat(MAX_TITLE + 1);
         assert!(long.check().is_err());
+    }
+
+    #[test]
+    fn every_broken_rule_is_named_up_to_the_cap() {
+        let mut p = preview(Content::Table(Table {
+            columns: vec!["c".into()],
+            rows: vec![vec![], vec!["x".repeat(MAX_CELL + 1)]],
+            total: Some(0),
+        }));
+        p.title = "x".repeat(MAX_TITLE + 1);
+        let e = p.check().unwrap_err();
+        assert_eq!(e.len(), 4, "{e:?}");
+        assert!(e[0].starts_with("the title"), "{e:?}");
+        assert!(e[1].starts_with("row 0 has 0 cells"), "{e:?}");
+        assert!(e[2].starts_with("a cell"), "{e:?}");
+        assert!(e[3].starts_with("a total of 0 rows"), "{e:?}");
+        // Many broken rows: the first MAX_PROBLEMS are named, in order.
+        let many = preview(Content::Table(Table {
+            columns: vec!["c".into()],
+            rows: vec![vec![]; 100],
+            total: None,
+        }));
+        let e = many.check().unwrap_err();
+        assert_eq!(e.len(), MAX_PROBLEMS);
+        assert!(e[19].starts_with("row 19 "), "{e:?}");
     }
 
     #[test]
