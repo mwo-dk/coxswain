@@ -144,7 +144,9 @@ pub fn leaves_to(s: &SearchConfig, name: &str) -> Option<String> {
         "ask_model" => &s.ask_model,
         _ => &s.ask_code_model,
     };
-    ollama_remote(&url, model)
+    // An OpenAI-style server elsewhere than Ollama's port is no Ollama: its name alone tells.
+    let ollama = s.meaning_engine != "openai" || url.contains(":11434");
+    ollama_remote(&url, model, ollama)
 }
 
 /// `costs` as they show for the option `name` with these settings: `Leaves` only when `name`
@@ -815,60 +817,99 @@ pub fn is_local(url: &str) -> bool {
 
 /// Where the model `model` of the Ollama at `url` (on this machine) really runs, when that is
 /// elsewhere: a cloud model (`gemma4:cloud`, `gpt-oss:120b-cloud`) or one made from one, which
-/// Ollama sends every prompt on to (`ollama.com`, or the `remote_host` its list names).
-pub fn ollama_remote(url: &str, model: &str) -> Option<String> {
-    if model.is_empty() {
+/// Ollama sends every prompt on to (`ollama.com`, or the `remote_host` its list names). `list`:
+/// the server may be an Ollama, so its list of models is read too (else only the name tells).
+pub fn ollama_remote(url: &str, model: &str, list: bool) -> Option<String> {
+    let name = ollama_name(model)?;
+    let listed = if list { ollama_listed(url) } else { vec![] };
+    match listed.into_iter().find(|(n, _)| ollama_name(n).as_deref() == Some(name.as_str())) {
+        Some((_, h)) => Some(host(&h).to_string()),
+        None => ollama_cloud(&name).then(|| "ollama.com".to_string()),
+    }
+}
+
+/// Whether the name says a cloud model: the tag `cloud` or one ending in `-cloud`.
+pub fn ollama_cloud(model: &str) -> bool {
+    ollama_name(model).is_some_and(|n| n.rsplit_once(':').is_some_and(|(_, t)| t == "cloud" || t.ends_with("-cloud")))
+}
+
+/// A model's name as Ollama resolves it: `Mine` and `library/mine` are `mine:latest`.
+fn ollama_name(model: &str) -> Option<String> {
+    let m = model.trim().to_lowercase();
+    let m = m.strip_prefix("registry.ollama.ai/").unwrap_or(&m);
+    let m = m.strip_prefix("library/").unwrap_or(m);
+    let last = m.rsplit('/').next().unwrap_or(m);
+    (!m.is_empty()).then(|| if last.contains(':') { m.to_string() } else { format!("{m}:latest") })
+}
+
+/// The models of the Ollama at `url` that run elsewhere, with their `remote_host`, from its
+/// `/api/tags`, asked only of a server on this machine (one elsewhere has everything leave
+/// anyway). The first time it waits for the answer (half a second at most); after that it gives
+/// what it has and asks again in the background every 30 seconds, keeping the last answer when
+/// none comes, so a server that hangs never holds up the terminal app's drawing.
+fn ollama_listed(url: &str) -> Vec<(String, String)> {
+    let base = url.trim_end_matches('/').trim_end_matches("/v1").trim_end_matches("/api").trim_end_matches('/').to_string();
+    let wait = std::time::Duration::from_millis(500);
+    let known = {
+        let mut listed = OLLAMA_LISTED.lock().unwrap_or_else(|e| e.into_inner());
+        match listed.get_mut(&base) {
+            Some((at, v)) => {
+                let stale = at.elapsed() >= std::time::Duration::from_secs(30);
+                if stale {
+                    *at = std::time::Instant::now();
+                }
+                Some((v.clone(), stale))
+            }
+            None => None,
+        }
+    };
+    // Tests never ask a real Ollama: they say what it lists with `note_ollama_tags`.
+    if !is_local(&base) || cfg!(any(test, feature = "test-home")) {
+        return known.map(|(v, _)| v).unwrap_or_default();
+    }
+    match known {
+        Some((v, stale)) => {
+            if stale {
+                std::thread::spawn(move || {
+                    if let Some(v) = ask_ollama_tags(&base, wait) {
+                        note_ollama_tags(&base, v);
+                    }
+                });
+            }
+            v
+        }
+        None => {
+            let v = ask_ollama_tags(&base, wait).unwrap_or_default();
+            note_ollama_tags(&base, v.clone());
+            v
+        }
+    }
+}
+
+/// What the Ollama at `base` lists of its models that run elsewhere; None when it does not answer.
+fn ask_ollama_tags(base: &str, wait: std::time::Duration) -> Option<Vec<(String, String)>> {
+    let agent = crate::meaning::agent(|b| b.timeout_global(Some(wait)).http_status_as_error(false));
+    let mut res = agent.get(&format!("{base}/api/tags")).call().ok()?;
+    if res.status().as_u16() >= 400 {
         return None;
     }
-    let full = if model.contains(':') { model.to_string() } else { format!("{model}:latest") };
-    let listed = ollama_listed(url).into_iter().find(|(n, _)| *n == full).map(|(_, h)| h);
-    let tag = full.rsplit_once(':').map_or("", |(_, t)| t);
-    let cloud = tag == "cloud" || tag.ends_with("-cloud");
-    match listed {
-        Some(h) if !h.is_empty() => Some(host(&h).to_string()),
-        _ => cloud.then(|| "ollama.com".to_string()),
-    }
-}
-
-/// The models of the Ollama at `url` that run elsewhere, with their `remote_host`: from its
-/// `/api/tags`, asked at most every 30 seconds, and only of a server on this machine (one
-/// elsewhere has everything leave anyway).
-fn ollama_listed(url: &str) -> Vec<(String, String)> {
-    let base = url.trim_end_matches('/').trim_end_matches("/v1").trim_end_matches("/api").to_string();
-    if let Some((at, v)) = OLLAMA_LISTED.lock().unwrap_or_else(|e| e.into_inner()).get(&base)
-        && at.elapsed() < std::time::Duration::from_secs(30)
-    {
-        return v.clone();
-    }
-    // Tests never ask a real Ollama here: they say what it lists with `note_ollama_tags`.
-    if !is_local(&base) || cfg!(test) {
-        return vec![];
-    }
-    let v = ask_ollama_tags(&base);
-    note_ollama_tags(&base, v.clone());
-    v
-}
-
-/// What the Ollama at `base` lists of its models that run elsewhere; nothing when it does not answer.
-fn ask_ollama_tags(base: &str) -> Vec<(String, String)> {
-    let agent = crate::meaning::agent(|b| b.timeout_global(Some(std::time::Duration::from_millis(500))).http_status_as_error(false));
-    let tags = agent.get(&format!("{base}/api/tags")).call().ok().and_then(|mut r| r.body_mut().read_to_string().ok());
-    tags.and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).map(|t| ollama_remotes(&t)).unwrap_or_default()
+    let tags: serde_json::Value = serde_json::from_str(&res.body_mut().read_to_string().ok()?).ok()?;
+    Some(ollama_remotes(&tags))
 }
 
 /// The models of an Ollama `/api/tags` reply that run elsewhere: (name, `remote_host`).
 pub(crate) fn ollama_remotes(tags: &serde_json::Value) -> Vec<(String, String)> {
+    let set = |v: &serde_json::Value| v.as_str().is_some_and(|h| !h.is_empty());
     tags["models"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|m| m["remote_host"].as_str().is_some_and(|h| !h.is_empty()) || m["remote_model"].as_str().is_some_and(|h| !h.is_empty()))
+        .filter(|m| set(&m["remote_host"]) || set(&m["remote_model"]))
         .filter_map(|m| Some((m["name"].as_str()?.to_string(), m["remote_host"].as_str().filter(|h| !h.is_empty()).unwrap_or("https://ollama.com").to_string())))
         .collect()
 }
 
-/// Keeps what the Ollama at `base` said of its models that run elsewhere (the setup guide's
-/// probe reads the same list).
+/// Keeps what the Ollama at `base` said of its models that run elsewhere.
 pub(crate) fn note_ollama_tags(base: &str, remote: Vec<(String, String)>) {
     OLLAMA_LISTED.lock().unwrap_or_else(|e| e.into_inner()).insert(base.trim_end_matches('/').to_string(), (std::time::Instant::now(), remote));
 }
@@ -1861,9 +1902,14 @@ mod tests {
         assert_eq!(ollama_remotes(&tags), [("mine:latest".to_string(), "https://ollama.com:443".to_string()), ("gemma4:cloud".to_string(), "https://ollama.com".to_string())]);
         let url = "http://127.0.0.1:47311";
         note_ollama_tags(url, ollama_remotes(&tags));
-        assert_eq!(ollama_remote(url, "mine"), Some("ollama.com:443".to_string()), "made from a cloud model: listed");
-        assert_eq!(ollama_remote(url, "qwen3:8b"), None);
-        assert_eq!(ollama_remote(url, "gpt-oss:120b-cloud"), Some("ollama.com".to_string()), "by its name, unlisted");
+        assert_eq!(ollama_remote(url, "mine", true), Some("ollama.com:443".to_string()), "made from a cloud model: listed");
+        for same in ["Mine", " mine:latest", "library/mine", "registry.ollama.ai/library/mine"] {
+            assert_eq!(ollama_remote(url, same, true), Some("ollama.com:443".to_string()), "{same}");
+        }
+        assert_eq!(ollama_remote(url, "mine", false), None, "not an Ollama: the name alone tells");
+        assert_eq!(ollama_remote(url, "qwen3:8b", true), None);
+        assert_eq!(ollama_remote(url, "gpt-oss:120b-cloud", true), Some("ollama.com".to_string()), "by its name, unlisted");
+        assert!(ollama_cloud("Gemma4:Cloud") && ollama_cloud("localhost:5000/x/y:7b-cloud") && !ollama_cloud("localhost:5000/cloud") && !ollama_cloud("cloudy:7b"));
         let mut s = SearchConfig::default();
         s.meaning_engine = "ollama".into();
         s.meaning_url = url.into();
@@ -1900,7 +1946,8 @@ mod tests {
             let _ = c.read(&mut buf);
             let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
         });
-        assert_eq!(ask_ollama_tags(&format!("http://127.0.0.1:{port}")).len(), 2);
+        let listed = ask_ollama_tags(&format!("http://127.0.0.1:{port}"), crate::test_limit(std::time::Duration::from_secs(5)));
+        assert_eq!(listed.map(|v| v.len()), Some(2));
         answer.join().unwrap();
     }
 }

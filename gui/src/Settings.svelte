@@ -859,7 +859,7 @@
             {#if server}
               {#snippet url()}
                 <input id="in-meaning_url" value={s.meaning_url} spellcheck="false" placeholder={server === "ollama" ? "http://localhost:11434" : "http://localhost:8000/api/v1"} onchange={(e) => set("meaning_url", e.currentTarget.value.trim())} />
-                <p class="hint">{models.ok ? t("settings.meaning_server_ok") : models.error}{#if !ui.cfg.server_local}<br /><strong>{t("settings.meaning_remote", { host: ui.cfg.server_host })}</strong>{/if}</p>
+                <p class="hint">{models.ok ? t("settings.meaning_server_ok") : models.error}{#if ui.cfg.meaning_leaves}<br /><strong>{t("settings.meaning_remote", { host: ui.cfg.meaning_leaves })}</strong>{/if}</p>
               {/snippet}
               {@render field("meaning_url", url)}
               {#snippet model()}
@@ -934,7 +934,7 @@
               {#if chat?.error}<p class="err">{chat.error}</p>{/if}
               {#if askProblem}<p class="err">{askProblem}</p>{/if}
               {#if trial && !trial.busy}<p class="hint" class:err={trial.error}>{trial.error ?? t("setup.try_done", { seconds: (trial.ms / 1000).toFixed(1) })}</p>{/if}
-              {#if !builtinAsk && !ui.cfg.server_local}<p class="hint"><strong>{t("settings.ask_remote", { host: ui.cfg.server_host })}</strong></p>{/if}
+              {#if ui.cfg.ask_leaves}<p class="hint"><strong>{t("settings.ask_remote", { host: ui.cfg.ask_leaves })}</strong></p>{/if}
               <p class="hint">{t("settings.ask_builtin_hint")}</p>
             {/snippet}
             {#snippet codeModel()}

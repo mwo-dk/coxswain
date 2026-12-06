@@ -168,13 +168,13 @@ fn ask_server(kind: Kind, url: &str, key: Option<&str>) -> Option<Found> {
     match kind {
         Kind::Ollama => {
             let tags = get(&quick, &format!("{url}/api/tags"), key)?;
-            crate::settings::note_ollama_tags(url, crate::settings::ollama_remotes(&tags));
+            tags["models"].as_array()?;
+            let here = runs_here(&tags);
             // Each model on a thread of its own, with one `/api/show` at most: it has what the
             // list lacks (an older Ollama's capabilities, a chat model's context).
             let models = std::thread::scope(|s| {
-                let each: Vec<_> = tags["models"]
-                    .as_array()?
-                    .iter()
+                let each: Vec<_> = here
+                    .into_iter()
                     .filter_map(|m| {
                         let name = m["name"].as_str()?.to_string();
                         let slow = &slow;
@@ -1149,6 +1149,19 @@ fn meaning_servers<'a>(
         .collect()
 }
 
+/// The models of an Ollama `/api/tags` reply that run on that server. A cloud model (by its name,
+/// or one made from one, listed with `remote_host`) has Ollama send every prompt on to
+/// ollama.com, so the setup guide neither lists nor chooses one: the user names it by hand.
+fn runs_here(tags: &serde_json::Value) -> Vec<&serde_json::Value> {
+    let away = crate::settings::ollama_remotes(tags);
+    tags["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|m| m["name"].as_str().is_some_and(|n| !crate::settings::ollama_cloud(n) && !away.iter().any(|(a, _)| a == n)))
+        .collect()
+}
+
 /// A model of `f` that answers (`chat`) or makes vectors: the one named like `hint` (the size
 /// that suits the graphics card), else a Qwen or one of the known embedding models, else the first.
 fn pick(f: &Found, chat: bool, hint: &str) -> Option<String> {
@@ -1156,8 +1169,6 @@ fn pick(f: &Found, chat: bool, hint: &str) -> Option<String> {
         .models
         .iter()
         .filter(|m| if chat { m.chat } else { m.embed })
-        // Never one Ollama sends on to its cloud: the user's text would leave the machine.
-        .filter(|m| f.engine != "ollama" || crate::settings::ollama_remote(&f.url, &m.name).is_none())
         .map(|m| m.name.as_str())
         .collect();
     let hint = hint.to_lowercase();
@@ -3179,16 +3190,17 @@ mod tests {
         }
     }
 
-    /// A model Ollama sends on to its cloud is never chosen for the user, by its name or its listing.
+    /// A model Ollama sends on to its cloud is never listed or chosen by the setup guide, by its
+    /// name or by its listing.
     #[test]
-    fn a_cloud_model_is_never_picked() {
-        let url = "http://127.0.0.1:47312";
-        crate::settings::note_ollama_tags(url, vec![("mine:latest".into(), "https://ollama.com:443".into())]);
-        let chat = |name: &str| Model { name: name.into(), chat: true, ..Default::default() };
-        let f = Found { kind: Kind::Ollama, url: url.into(), engine: "ollama".into(), models: vec![chat("qwen3-coder:480b-cloud"), chat("mine"), chat("gemma4:cloud"), chat("llama3:8b")] };
-        assert_eq!(pick(&f, true, "qwen").as_deref(), Some("llama3:8b"));
-        assert_eq!(pick(&f, true, "").as_deref(), Some("llama3:8b"));
-        let only = Found { models: vec![chat("gemma4:cloud")], ..f.clone() };
-        assert_eq!(pick(&only, true, ""), None);
+    fn a_cloud_model_is_never_offered() {
+        let tags = serde_json::json!({"models": [
+            {"name": "qwen3-coder:480b-cloud", "remote_model": "qwen3-coder:480b", "remote_host": "https://ollama.com:443"},
+            {"name": "mine:latest", "remote_host": "https://ollama.com:443"},
+            {"name": "gemma4:cloud"},
+            {"name": "llama3:8b", "details": {"parameter_size": "8B"}}
+        ]});
+        let names: Vec<_> = runs_here(&tags).iter().map(|m| m["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["llama3:8b"]);
     }
 }

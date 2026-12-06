@@ -213,11 +213,12 @@ struct UiConfig {
     options: &'static [coxswain_core::settings::Opt],
     sections: Vec<(&'static str, coxswain_core::settings::Area, Option<&'static str>)>,
     outbound: Vec<coxswain_core::settings::Out>,
-    /// The server search by meaning and Ask use (`settings::server_url`), its host and whether
-    /// it is this machine.
+    /// The server search by meaning and Ask use (`settings::server_url`).
     server_url: String,
-    server_host: String,
-    server_local: bool,
+    /// The host the text of the user's files goes to for meaning, and the one Ask's questions go
+    /// to, when not this machine: a server elsewhere, or the cloud an Ollama here sends a model on to.
+    meaning_leaves: Option<String>,
+    ask_leaves: Option<String>,
     /// The server the update check asks, whether or not it is on.
     update_host: String,
     paths: Vec<(&'static str, Option<PathBuf>)>,
@@ -326,8 +327,8 @@ fn get_config(ctx: tauri::State<Ctx>) -> Res<UiConfig> {
         options: coxswain_core::settings::OPTIONS,
         sections: coxswain_core::settings::sections(),
         outbound: coxswain_core::settings::outbound(&cfg),
-        server_host: coxswain_core::settings::host(&server_url).to_string(),
-        server_local: coxswain_core::settings::is_local(&server_url),
+        meaning_leaves: coxswain_core::settings::leaves_to(&cfg.search, "meaning_url"),
+        ask_leaves: coxswain_core::settings::leaves_to(&cfg.search, "ask_model").or_else(|| coxswain_core::settings::leaves_to(&cfg.search, "ask_code_model")),
         server_url,
         update_host: coxswain_core::update::host(),
         paths: Config::paths(),
