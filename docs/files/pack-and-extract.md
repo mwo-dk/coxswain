@@ -232,7 +232,7 @@ The later entry is the one you get, as tar and other programs give it, with **Ct
 and when it is opened (**F3**, the preview), out of a tar, a zip or a 7z alike. A move out (**F6**) of such a name, the file or a folder holding
 it, is refused before anything is written, as taking it out of the archive would take both
 entries: *The archive gives a.txt twice: moving it out would take both entries out of it and
-keep one, so nothing was moved*. The archive keeps both. A zip that holds a name twice is read with that name once, so
+keep only one, so nothing was moved*. The archive keeps both. A zip that holds a name twice is read with that name once, so
 it is left as it is: a move out of it and anything that writes it anew (adding, renaming, a new
 folder) is refused with *This zip gives a name twice*; a folder given twice (as in some `.jar`
 files) loses nothing, so such a zip is changed as any other. Names that differ only in case (`xt_CONNMARK.h` and

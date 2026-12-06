@@ -2078,6 +2078,10 @@ pub(crate) fn extract_target(path: &Path, dest_dir: &Path) -> PathBuf {
     };
     // A name taken (`twice` beside `twice.zip`, from `twice.tar` extracted before): the first
     // free one, `twice (2)`, as a copy beside its source is named (#1269).
+    // An archive named only by its ending (`.zip`) keeps its plain place, refused when taken.
+    if base.is_empty() {
+        return dest_dir.join(base);
+    }
     (1..)
         .map(|n| dest_dir.join(if n == 1 { base.clone() } else { format!("{base} ({n})") }))
         .find(|p| std::fs::symlink_metadata(p).is_err())

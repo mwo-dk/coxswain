@@ -295,13 +295,15 @@
     if (!way || ui.modal !== m) return;
     const [why, fix, kept] = way;
     const close = async () => {
+      // Closed first: a second click does not run it twice.
+      if (ui.modal?.fix?.run !== close) return;
+      ui.modal = null;
       try {
         await invoke("bin_close_way", { paths: kept });
       } catch (e) {
         ui.modal = failure(t("bin.failed"), e);
         return;
       }
-      ui.modal = null;
       await trash(kept);
     };
     ui.modal = { ...m, notes: [why, ...(m.notes ?? [])], fix: fix ? { label: fix, run: close } : null };
