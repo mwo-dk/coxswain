@@ -1,6 +1,7 @@
 //! F1 → Features, in both apps: every feature, by area as `docs/README.md` has them, each with
 //! a line on what it does, its keys as configured, two or three questions answered, and its docs
-//! page (*Read more*, in the full guide built in; GitHub without it). The texts are `feature.<id>.title`, `.what`, `.q1`/`.a1` … in the locales;
+//! page (*Read more*, in the full guide built in; GitHub without it); for the most used, *Try
+//! it*: a short tour, `.try1` … `.try5`. The texts are `feature.<id>.title`, `.what`, `.q1`/`.a1` … in the locales;
 //! `{action}` in them (`{copy}`) is that action's key in the user's keymap.
 
 use serde::Serialize;
@@ -375,6 +376,9 @@ pub struct Entry {
     pub keys: Vec<(String, String)>,
     /// The questions with their answers (only those that match, when filtered by them).
     pub qa: Vec<(String, String)>,
+    /// *Try it*: three to five steps to try it now, with the keys in force; none for a feature
+    /// that has no tour yet.
+    pub tour: Vec<String>,
     pub url: String,
 }
 
@@ -455,6 +459,7 @@ pub fn entry(cfg: &Config, f: &Feature, gui: bool) -> Entry {
             .map(|&a| (a.label(), cfg.keys_shown(a)))
             .collect(),
         qa,
+        tour: (1..=5).map_while(|i| text(cfg, &format!("feature.{}.try{i}", f.id))).collect(),
         url: f.url(),
     }
 }
@@ -519,6 +524,23 @@ mod tests {
         "plugins/security.md",
         "plugins/install-and-test.md",
     ];
+
+    /// The most used features have a tour of three to five steps (#1240); a tour's steps are
+    /// numbered without a gap.
+    #[test]
+    fn the_most_used_features_have_a_tour() {
+        let cfg = Config::default();
+        let most_used = ["find_file", "ask", "delete", "archives", "compare_files", "marking", "text_and_code", "search_setup", "tabs_and_panes", "settings_window"];
+        for f in FEATURES {
+            let n = entry(&cfg, f, true).tour.len();
+            if most_used.contains(&f.id) {
+                assert!((3..=5).contains(&n), "{}: {n} steps", f.id);
+            }
+            for i in n + 1..=9 {
+                assert!(crate::i18n::tr(&format!("feature.{}.try{i}", f.id), &[]).starts_with("feature."), "{}: a gap in its steps", f.id);
+            }
+        }
+    }
 
     #[test]
     fn every_docs_feature_page_has_an_entry() {

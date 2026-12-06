@@ -836,6 +836,14 @@
                   <button title={t("features.read_more_tip")} onclick={() => readMore(m, f)}>{t("features.read_more")}</button>
                 </div>
                 <p>{f.what}</p>
+                {#if f.tour?.length}
+                  <!-- Try it: a few steps with the keys in force, then the feature's page. -->
+                  <details class="tour">
+                    <summary title={t("features.try_it_tip")}>{t("features.try_it")}</summary>
+                    <ol>{#each f.tour as step, i (i)}<li>{step}</li>{/each}</ol>
+                    <button class="link" onclick={() => readMore(m, f)}>{t("features.full_guide_link")}</button>
+                  </details>
+                {/if}
                 <dl>
                   {#each f.qa as [q, a] (q)}<dt>{q}</dt><dd>{a}</dd>{/each}
                 </dl>
@@ -1926,6 +1934,13 @@
     align-items: center;
     gap: 6px;
     color: var(--dialog-fg);
+  }
+  .tour summary {
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .tour ol {
+    margin: 4px 0;
   }
   .help {
     overflow: auto;

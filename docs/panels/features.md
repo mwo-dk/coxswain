@@ -7,12 +7,13 @@ as these docs are, each with a line on what it does, its keys as your config has
 two or three questions people ask about it, answered in a sentence or two. Type to filter.
 **Read more** opens the feature's page in the [full guide](full-guide.md) built into the app.
 
-![The desktop app's Help on its Features and questions tab, filtered by "archive": Search inside archives, Archives as folders and Archive passwords, each with its keys, its line, its questions and a Read more button](../screenshots/panels-features.png)
-![The terminal app's Features and questions, filtered by "archive": the filter at the top, Search inside archives under the cursor with Find Alt+F7 / Ctrl+F and its questions, Archives as folders and Archive passwords under it, the key line at the bottom](../screenshots/panels-features-tui.png)
+![The desktop app's Help on its Features and questions tab, filtered by "archive": Search inside archives, Archives as folders and Archive passwords, each with its keys, its line, its questions and a Read more button; Archives as folders with its Try it folded out: four numbered steps and Full guide (English) under them](../screenshots/panels-features.png)
+![The terminal app's Features and questions, filtered by "archive": the filter at the top, Search inside archives under the cursor with Find Alt+F7 / Ctrl+F and its questions, Archives as folders under it with its questions, then Try it and its first numbered steps, the key line at the bottom](../screenshots/panels-features-tui.png)
 
 - [How to open it](#how-to-open-it)
 - [What you see](#what-you-see)
 - [Filtering](#filtering)
+- [Try it](#try-it)
 - [Read more](#read-more)
 - [F1 inside a dialog](#f1-inside-a-dialog)
 - [Settings and config.toml](#settings-and-configtoml)
@@ -75,6 +76,23 @@ The filter ignores case and diacritics: `große` finds *Grösse*, `etiquette` fi
 | **Tab** | Moves through the tabs and buttons | Back to the keys of Help |
 | **Esc** | Closes (back to the dialog it came from) | The same |
 | **F1** | Closes (back to the dialog it came from), like Esc | Closes |
+
+## Try it
+
+The most used features have a short tour, *Try it*: three to five steps that name the keys in
+force and what the screen shows after each, so you can try the feature at once. It ends with
+the feature's page in the [full guide](full-guide.md). The tours are in every language, like the
+questions.
+
+| | Desktop app | Terminal app |
+|---|---|---|
+| Where | *Try it* under the feature's line: click it to fold the steps out; *Full guide (English)* under the last step opens the page | *Try it* and the numbered steps under the feature's line; **Enter** opens the page |
+
+Tours so far: Find, Ask, Delete (with the bin and undo), Archives as folders, Compare files,
+Marking files (with copying), Text and code in the preview, Smart search setup, Tabs and panes,
+and Settings. The other features follow. A step that only the desktop app has says so (the
+preview pane, tabs), with the terminal app's way beside it where there is one. In the terminal
+app the tour comes after the feature's questions.
 
 ## Read more
 
@@ -148,6 +166,11 @@ Find, or **Esc** to go back to the list.
 
 Each feature has its two or three most asked questions; its page has more. Press **Read more**
 for the page, or see [Questions, collected](../faq.md).
+
+#### What is Try it?
+
+A few steps to try the feature now, with your keys: what to press and what you then see. The
+most used features have one; under the last step is the feature's page in the full guide.
 
 #### Is it in my language?
 
