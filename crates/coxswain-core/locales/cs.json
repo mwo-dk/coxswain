@@ -4995,5 +4995,8 @@
  "plugin.zip_no_manifest": "nemá plugin.toml nahoře ani v jedné složce tam",
  "plugin.zip_manifests": "má více než jeden plugin.toml",
  "plugin.zip_no_entry": "{name}, soubor, který jeho plugin.toml uvádí, neleží vedle něj",
+ "plugin.zip_unusual": "není to prostý zip: něco před ním nebo za ním, zip64, název, který není UTF-8, nebo adresář, který nesedí",
+ "plugin.zip_folder_file": "{name} je podle názvu složka a podle typu soubor, nebo naopak",
+ "plugin.zip_headers": "obě hlavičky {name} říkají něco jiného",
  "plugin.off": "Tento coxswain je sestaven bez zásuvných modulů: sestavte jej s volbou --features plugins"
 }

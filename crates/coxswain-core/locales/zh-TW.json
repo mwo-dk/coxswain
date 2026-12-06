@@ -4807,5 +4807,8 @@
  "plugin.zip_no_manifest": "最上層或其下某個資料夾中沒有 plugin.toml",
  "plugin.zip_manifests": "包含多個 plugin.toml",
  "plugin.zip_no_entry": "其 plugin.toml 指定的 {name} 不在旁邊",
+ "plugin.zip_unusual": "不是一般的 zip：前後有其他內容、zip64、名稱不是 UTF-8，或目錄對不上",
+ "plugin.zip_folder_file": "{name} 依名稱是資料夾，依類型是檔案，或相反",
+ "plugin.zip_headers": "{name} 的兩個檔頭內容不一致",
  "plugin.off": "此 coxswain 在建置時未包含外掛程式：請使用 --features plugins 建置"
 }

@@ -4894,5 +4894,8 @@
  "plugin.zip_no_manifest": "sel pole plugin.toml-i ülal ega seal ühes kaustas",
  "plugin.zip_manifests": "sel on rohkem kui üks plugin.toml",
  "plugin.zip_no_entry": "{name}, mille selle plugin.toml nimetab, pole selle kõrval",
+ "plugin.zip_unusual": "see pole lihtne zip: midagi enne või pärast seda, zip64, nimi, mis pole UTF-8, või kataloog, mis ei klapi",
+ "plugin.zip_folder_file": "{name} on nime järgi kaust ja tüübi järgi fail või vastupidi",
+ "plugin.zip_headers": "{name} kaks päist ütlevad eri asju",
  "plugin.off": "See coxswain on ehitatud ilma pistikprogrammideta: ehita see valikuga --features plugins"
 }

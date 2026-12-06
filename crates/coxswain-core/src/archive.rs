@@ -3204,14 +3204,15 @@ pub(crate) fn sound(name: &str) -> bool {
         })
 }
 
-/// Whether `part` is one of Windows' device names (`NUL`, `CON`, `COM1` …, with any ending):
-/// a file of that name there is the device, not a file.
+/// Whether `part` is one of Windows' device names (`NUL`, `CON`, `CONIN$`, `COM0` to `COM9`,
+/// `COM¹` …, with any ending): a file of that name there is the device, not a file.
 pub(crate) fn device(part: &str) -> bool {
     let stem = part.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
-    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || (stem.len() == 4
-            && (stem.starts_with("COM") || stem.starts_with("LPT"))
-            && matches!(stem.as_bytes()[3], b'1'..=b'9'))
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || ["COM", "LPT"].iter().any(|p| {
+            stem.strip_prefix(p)
+                .is_some_and(|n| matches!(n, "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"))
+        })
 }
 
 /// What search may know of `archive` (`size` bytes) by name: its first `SEARCH_ENTRIES`
@@ -5886,6 +5887,16 @@ mod tests {
     /// disk's rule of case (NTFS takes `ı` for `i`, `fold` does not), or a folder made for a file
     /// inside it: both kept, the later as `name (2)` (#1132). Case variants of one name, out by
     /// Extract or F5, each find a free name in about one try, not from (2) each time (#1133).
+    #[test]
+    fn windows_device_names_are_known_with_any_ending() {
+        for d in ["CON", "nul.txt", "Aux.tar.gz", "COM1", "com0", "LPT9.x", "lpt0", "COM¹", "LPT³.txt", "CONIN$", "conout$.log", "PRN "] {
+            assert!(device(d), "{d}");
+        }
+        for n in ["CONSOLE", "COM10", "COM", "LPT", "COMx", "nul_", "x.con", "COM⁴"] {
+            assert!(!device(n), "{n}");
+        }
+    }
+
     #[test]
     fn what_the_disk_takes_for_one_name_comes_out_twice() {
         let d = std::env::temp_dir().join(format!("coxswain-disk-rule-{}", std::process::id()));

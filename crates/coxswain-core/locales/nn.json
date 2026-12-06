@@ -4894,5 +4894,8 @@
  "plugin.zip_no_manifest": "han har ingen plugin.toml øvst eller i éi mappe der",
  "plugin.zip_manifests": "han har meir enn éin plugin.toml",
  "plugin.zip_no_entry": "{name}, som plugin.toml-fila hans peikar på, ligg ikkje ved sida av",
+ "plugin.zip_unusual": "han er ikkje ein vanleg zip: noko før eller etter han, zip64, eit namn som ikkje er UTF-8, eller ein katalog som ikkje stemmer",
+ "plugin.zip_folder_file": "{name} er ei mappe etter namnet og ei fil etter typen, eller omvendt",
+ "plugin.zip_headers": "dei to hovuda til {name} seier ulike ting",
  "plugin.off": "Denne coxswain er bygd utan programtillegg: bygg han med --features plugins"
 }

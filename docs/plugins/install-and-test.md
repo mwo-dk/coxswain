@@ -67,13 +67,16 @@ with *PATH is refused as a plugin package:* and the reason:
 
 | Refused | Why |
 |---|---|
-| More than 64 entries | a package is two files and a few beside them |
-| A name with `..`, `.`, an empty part, a leading `/`, a `\`, a `:`, a control, direction or invisible character, or a device name (`CON`, `NUL`, `COM1`, `LPT1` … with any ending) | on every system alike, so a package refused on Windows is refused everywhere |
-| A link, a device, a pipe, or a folder entry that is a file | only plain files and folders are packages |
+| Anything before the zip or after its end record, zip64, a name that is no UTF-8, or a directory holding more entries than its end record counts | *it is no plain zip*: such a zip can read one way in one tool and another way in the next |
+| More than 64 entries, folders counted | a package is two files and a few beside them |
+| A name that is not printable ASCII, or has `..`, `.`, an empty part, a leading `/`, a `\`, a `:`, one of `<>"\|?*`, a part ending in `.` or a space, or a device name (`CON`, `NUL`, `CONIN$`, `COM0` to `COM9`, `LPT1` … with any ending) | on every system alike, so a package refused on Windows is refused everywhere |
+| A link, a device or a pipe (by the entry's type bits, whichever system wrote it) | only plain files and folders are packages |
+| A folder by its name that is a file by its type bits, or the other way round | the two must agree |
 | An entry locked with a password | nothing in a package is secret |
-| The same name twice, also in another case (`plugin.toml` and `PLUGIN.TOML`) | a case-blind disk would hold one |
+| The same name twice, also in another case (`plugin.toml` and `PLUGIN.TOML`), or a file that is also another entry's folder (`a` and `a/b`) | a case-blind disk would hold one |
 | No `plugin.toml` at the top or one folder down, or more than one | which manifest counts must be plain |
 | The entry not beside `plugin.toml` | the manifest names a file, not a path |
+| A file whose local header says another name, method or size than the directory | *the two headers of … say different things* |
 | A compression method other than stored or deflate | as the archives code reads them |
 
 Only `plugin.toml` and its entry are unpacked, each against its cap (64 KiB and 8 MiB) as it is
@@ -132,8 +135,9 @@ id (such as `..`) or not installed is refused, and a link in its place is left a
 ## Testing a plugin on files
 
 `coxswain --plugin test PLUGIN FILE...` runs a plugin as Coxswain would, on each file, without the
-UI. `PLUGIN` is an installed id or a plugin's folder, so an author can test a build before
-installing it. An installed id comes first: to test a folder named like one, write `./name`.
+UI. `PLUGIN` is an installed id, a plugin's folder or its `.zip`, so an author can test a build
+before installing it. An installed id comes first: to test a folder named like one, write
+`./name`.
 
 ```
 $ coxswain --plugin test target/sample-plugin notes.sample

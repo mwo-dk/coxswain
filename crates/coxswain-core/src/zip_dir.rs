@@ -60,9 +60,31 @@ impl Central {
         Ok((start.checked_add(self.size).is_some_and(|e| e <= end)).then_some((start, self.size)))
     }
 
-    /// Its Unix file type bits (`0o170000` of the mode), when a Unix tool wrote it.
+    /// Its Unix file type bits (`0o170000` of the mode), when the external attributes' upper
+    /// half holds a mode, whichever system the archive says wrote it.
+    #[cfg(feature = "plugins")]
     pub fn unix_type(&self) -> Option<u32> {
-        (self.made_by >> 8 == 3).then_some((self.external >> 16) & 0o170000)
+        (self.external >> 16 != 0).then_some((self.external >> 16) & 0o170000)
+    }
+    /// Whether its local header in `file` says what the central directory says: the same name
+    /// bytes, method, locked and sizes-after flags (bits 0 and 3), and, without bit 3, the same
+    /// CRC and sizes. A zip whose two headers differ is read differently by different tools.
+    #[cfg(feature = "plugins")]
+    pub fn local_agrees<R: Read + Seek>(&self, file: &mut R) -> io::Result<bool> {
+        let mut local = [0u8; 30];
+        file.seek(SeekFrom::Start(self.at))?;
+        file.read_exact(&mut local)?;
+        let mut name = vec![0u8; u16_at(&local, 26) as usize];
+        file.read_exact(&mut name)?;
+        let flags = u16_at(&local, 6);
+        Ok(local[..4] == *b"PK\x03\x04"
+            && name == self.name.as_bytes()
+            && u16_at(&local, 8) == self.method
+            && flags & 0b1001 == self.flags & 0b1001
+            && (flags & 0b1000 != 0
+                || (u32_at(&local, 14) == self.crc
+                    && u64::from(u32_at(&local, 18)) == self.packed
+                    && u64::from(u32_at(&local, 22)) == self.size)))
     }
     /// Whether a Unix tool wrote it as a symbolic link.
     pub fn link(&self) -> bool {
@@ -290,7 +312,37 @@ pub(crate) fn entries<R: Read + Seek>(
             return Ok(());
         }
     }
+    // More directory than its count says: entries no count names, which some tools list.
+    if r.read(&mut [0u8])? != 0 {
+        return Err(unsure());
+    }
     Ok(())
+}
+
+/// Whether the zip in `file` is laid out plainly: nothing before its first entry, no zip64, one
+/// disk, the directory ending where the end record starts and the end record (with its comment)
+/// ending the file. A package (`plugins::install`) must be; a zip with room for other readings is
+/// refused there.
+#[cfg(feature = "plugins")]
+pub(crate) fn plain_layout(file: &mut (impl Read + Seek)) -> io::Result<bool> {
+    let (start, size, _, before) = directory(file)?;
+    let len = file.seek(SeekFrom::End(0))?;
+    let tail = len.min(22 + 65_535);
+    file.seek(SeekFrom::Start(len - tail))?;
+    let mut buf = vec![0; tail as usize];
+    file.read_exact(&mut buf)?;
+    // The same end record `directory` took: the last.
+    let Some(end) = (0..buf.len().saturating_sub(21)).rev().find(|&i| buf[i..i + 4] == *b"PK\x05\x06") else {
+        return Ok(false);
+    };
+    let at_end = len - tail + end as u64;
+    let e = &buf[end..];
+    let zip64 = u16_at(e, 10) == 0xFFFF || u32_at(e, 12) == 0xFFFF_FFFF || u32_at(e, 16) == 0xFFFF_FFFF;
+    Ok(!zip64
+        && before == 0
+        && start + size == at_end
+        && u16_at(e, 8) == u16_at(e, 10)
+        && at_end + 22 + u64::from(u16_at(e, 20)) == len)
 }
 
 /// The entry named `name` (a file, not a folder), found by going through the directory: the

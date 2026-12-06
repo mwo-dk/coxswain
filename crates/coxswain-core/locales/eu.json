@@ -4894,5 +4894,8 @@
  "plugin.zip_no_manifest": "ez du plugin.toml-ik goian edo bertako karpeta batean",
  "plugin.zip_manifests": "plugin.toml bat baino gehiago ditu",
  "plugin.zip_no_entry": "{name}, bere plugin.toml-ek izendatzen duena, ez dago ondoan",
+ "plugin.zip_unusual": "ez da zip arrunt bat: zerbait aurretik edo ondoren, zip64, UTF-8 ez den izen bat, edo bat ez datorren direktorio bat",
+ "plugin.zip_folder_file": "{name} karpeta da izenez eta fitxategia motaz, edo alderantziz",
+ "plugin.zip_headers": "{name}(r)en bi goiburuek gauza desberdinak diote",
  "plugin.off": "Coxswain hau pluginik gabe eraiki da: eraiki ezazu --features plugins aukerarekin"
 }

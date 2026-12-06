@@ -5090,5 +5090,8 @@
  "plugin.zip_no_manifest": "у ньому немає plugin.toml угорі чи в одній теці там",
  "plugin.zip_manifests": "у ньому більше одного plugin.toml",
  "plugin.zip_no_entry": "{name}, на який вказує його plugin.toml, не лежить поруч",
+ "plugin.zip_unusual": "це не звичайний zip: щось перед ним чи після нього, zip64, назва не в UTF-8 або каталог, що не сходиться",
+ "plugin.zip_folder_file": "{name} — тека за назвою і файл за типом, або навпаки",
+ "plugin.zip_headers": "два заголовки {name} кажуть різне",
  "plugin.off": "Цей coxswain зібрано без плагінів: зберіть його з --features plugins"
 }

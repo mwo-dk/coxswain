@@ -4992,5 +4992,8 @@
  "plugin.zip_no_manifest": "non ha nessun plugin.toml in cima né in una cartella lì",
  "plugin.zip_manifests": "ha più di un plugin.toml",
  "plugin.zip_no_entry": "{name}, il file indicato dal suo plugin.toml, non è accanto",
+ "plugin.zip_unusual": "non è uno zip semplice: qualcosa prima o dopo, zip64, un nome non UTF-8 o una directory che non torna",
+ "plugin.zip_folder_file": "{name} è una cartella per il nome e un file per il tipo, o viceversa",
+ "plugin.zip_headers": "le due intestazioni di {name} dicono cose diverse",
  "plugin.off": "Questo coxswain è compilato senza plugin: compilalo con --features plugins"
 }

@@ -4894,5 +4894,8 @@
  "plugin.zip_no_manifest": "δεν έχει plugin.toml στην κορυφή ή σε έναν φάκελο εκεί",
  "plugin.zip_manifests": "έχει περισσότερα από ένα plugin.toml",
  "plugin.zip_no_entry": "το {name}, που ορίζει το plugin.toml του, δεν βρίσκεται δίπλα του",
+ "plugin.zip_unusual": "δεν είναι απλό zip: κάτι πριν ή μετά από αυτό, zip64, όνομα που δεν είναι UTF-8 ή κατάλογος που δεν συμφωνεί",
+ "plugin.zip_folder_file": "το {name} είναι φάκελος κατά το όνομα και αρχείο κατά τον τύπο, ή το αντίστροφο",
+ "plugin.zip_headers": "οι δύο κεφαλίδες του {name} λένε διαφορετικά πράγματα",
  "plugin.off": "Αυτό το coxswain έχει μεταγλωττιστεί χωρίς πρόσθετα: μεταγλωττίστε το με --features plugins"
 }

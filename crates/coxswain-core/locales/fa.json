@@ -4887,5 +4887,8 @@
  "plugin.zip_no_manifest": "هیچ plugin.toml در بالای آن یا در یک پوشه در آنجا ندارد",
  "plugin.zip_manifests": "بیش از یک plugin.toml دارد",
  "plugin.zip_no_entry": "{name}، پرونده‌ای که plugin.toml آن نام می‌برد، کنارش نیست",
+ "plugin.zip_unusual": "یک zip ساده نیست: چیزی پیش یا پس از آن، zip64، نامی که UTF-8 نیست، یا فهرستی که جور درنمی‌آید",
+ "plugin.zip_folder_file": "{name} از روی نام پوشه است و از روی نوع پرونده، یا برعکس",
+ "plugin.zip_headers": "دو سرآیند {name} چیزهای متفاوتی می‌گویند",
  "plugin.off": "این coxswain بدون افزونه ساخته شده است: آن را با --features plugins بسازید"
 }

@@ -173,164 +173,241 @@ fn a_pipe_is_not_waited_on() {
     let _ = fs::remove_dir_all(&src);
 }
 
-/// A `.zip` of `entries` (name, bytes; a name ending in `/` a folder) in a folder of its own.
-fn zip_of(entries: &[(&str, &[u8])]) -> PathBuf {
-    use std::io::Write;
-    use zip::write::SimpleFileOptions;
-    let p = root().join("pkg.zip");
-    let mut w = zip::ZipWriter::new(fs::File::create(&p).unwrap());
-    let o = SimpleFileOptions::default();
-    for (n, b) in entries {
-        if let Some(d) = n.strip_suffix('/') {
-            w.add_directory(d, o).unwrap();
-        } else {
-            w.start_file(*n, o).unwrap();
-            w.write_all(b).unwrap();
-        }
+/// A folder of the test's own, removed when it is dropped.
+struct Tmp(PathBuf);
+
+impl Tmp {
+    fn new() -> Tmp {
+        Tmp(root())
     }
-    w.finish().unwrap();
-    p
+    /// A `.zip` of `entries` (name, bytes; a name ending in `/` a folder) in it, as `name`.
+    fn zip(&self, name: &str, entries: &[(&str, &[u8])]) -> PathBuf {
+        self.zip_with(name, |w| {
+            for (n, b) in entries {
+                add(w, n, b);
+            }
+        })
+    }
+    fn zip_with(&self, name: &str, f: impl FnOnce(&mut zip::ZipWriter<fs::File>)) -> PathBuf {
+        let p = self.0.join(name);
+        let mut w = zip::ZipWriter::new(fs::File::create(&p).unwrap());
+        f(&mut w);
+        w.finish().unwrap();
+        p
+    }
 }
 
-/// Every occurrence of `from` in the file at `p` made `to` (the same length): a name in both
-/// headers, or a field.
-fn patch(p: &Path, from: &[u8], to: &[u8]) {
+impl Drop for Tmp {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn add(w: &mut zip::ZipWriter<fs::File>, name: &str, bytes: &[u8]) {
+    let o = zip::write::SimpleFileOptions::default();
+    match name.strip_suffix('/') {
+        Some(d) => w.add_directory(d, o).unwrap(),
+        None => {
+            w.start_file(name, o).unwrap();
+            std::io::Write::write_all(w, bytes).unwrap();
+        }
+    }
+}
+
+/// `from` made `to` (the same length) in the file at `p`: every time, or only the `which`th
+/// (0 the first, -1 the last).
+fn patch_at(p: &Path, from: &[u8], to: &[u8], which: Option<isize>) {
     assert_eq!(from.len(), to.len());
     let mut b = fs::read(p).unwrap();
-    let mut n = 0;
-    let mut i = 0;
-    while let Some(at) = b[i..].windows(from.len()).position(|w| w == from) {
-        b[i + at..i + at + to.len()].copy_from_slice(to);
-        i += at + to.len();
-        n += 1;
+    let at: Vec<usize> = (0..=b.len() - from.len()).filter(|&i| &b[i..i + from.len()] == from).collect();
+    assert!(!at.is_empty(), "{from:?} not in the zip");
+    let chosen: Vec<usize> = match which {
+        None => at,
+        Some(i) if i < 0 => vec![at[at.len() - i.unsigned_abs()]],
+        Some(i) => vec![at[i as usize]],
+    };
+    for i in chosen {
+        b[i..i + to.len()].copy_from_slice(to);
     }
-    assert!(n > 0);
     fs::write(p, b).unwrap();
+}
+
+fn patch(p: &Path, from: &[u8], to: &[u8]) {
+    patch_at(p, from, to, None)
+}
+
+fn refusal(p: &Path) -> String {
+    Package::read(p).err().expect("refused")
 }
 
 #[test]
 fn a_zip_package_reads_from_its_top_or_one_folder() {
+    let d = Tmp::new();
     let t = toml("1.0.0");
-    let top = Package::read(&zip_of(&[("plugin.toml", t.as_bytes()), ("foo.wasm", b"one"), ("README.md", b"hi")])).unwrap();
+    let top = Package::read(&d.zip("a.zip", &[("plugin.toml", t.as_bytes()), ("foo.wasm", b"one"), ("README.md", b"hi")])).unwrap();
     assert_eq!((top.manifest.id.as_str(), top.entry.as_slice()), ("foo", &b"one"[..]));
-    let folder = zip_of(&[("foo-1/", b""), ("foo-1/plugin.toml", t.as_bytes()), ("foo-1/foo.wasm", b"two")]);
-    // The extension in any case.
-    let upper = folder.with_file_name("PKG.ZIP");
-    fs::rename(&folder, &upper).unwrap();
-    let p = Package::read(&upper).unwrap();
+    // In one folder, the extension in capitals.
+    let p = Package::read(&d.zip("B.ZIP", &[("foo-1/", b""), ("foo-1/plugin.toml", t.as_bytes()), ("foo-1/foo.wasm", b"two")])).unwrap();
     assert_eq!(p.entry, b"two");
-    let root = root();
-    let at = install_in(&root, &p, false).unwrap();
+    let root = Tmp::new();
+    let at = install_in(&root.0, &p, false).unwrap();
     assert_eq!(fs::read(at.join("foo.wasm")).unwrap(), b"two");
     assert_eq!(fs::read_dir(&at).unwrap().count(), 2, "only plugin.toml and its entry");
-    // Two folders deep, or the entry not beside it: no package.
-    for bad in [
-        zip_of(&[("a/b/plugin.toml", t.as_bytes()), ("a/b/foo.wasm", b"x")]),
-        zip_of(&[("a/plugin.toml", t.as_bytes()), ("foo.wasm", b"x")]),
-        zip_of(&[("plugin.toml", t.as_bytes()), ("a/plugin.toml", t.as_bytes()), ("foo.wasm", b"x")]),
-        zip_of(&[("foo.wasm", b"x")]),
+    // Exactly the most entries, folders counted.
+    let names: Vec<String> = (0..MAX_ENTRIES - 3).map(|i| format!("f{i}")).collect();
+    let mut many: Vec<(&str, &[u8])> = vec![("plugin.toml", t.as_bytes()), ("foo.wasm", b"x"), ("docs/", b"")];
+    many.extend(names.iter().map(|n| (n.as_str(), &b""[..])));
+    assert_eq!(many.len(), MAX_ENTRIES);
+    Package::read(&d.zip("full.zip", &many)).unwrap();
+    // Two folders deep, the entry not beside it, two manifests, none: no package.
+    for (name, bad) in [
+        ("deep", vec![("a/b/plugin.toml", t.as_bytes()), ("a/b/foo.wasm", &b"x"[..])]),
+        ("apart", vec![("a/plugin.toml", t.as_bytes()), ("foo.wasm", b"x")]),
+        ("two", vec![("plugin.toml", t.as_bytes()), ("a/plugin.toml", t.as_bytes()), ("foo.wasm", b"x")]),
+        ("none", vec![("foo.wasm", b"x")]),
     ] {
-        assert!(Package::read(&bad).is_err(), "{}", bad.display());
+        let e = refusal(&d.zip(&format!("{name}.zip"), &bad));
+        assert!(e.contains("plugin.toml"), "{name}: {e}");
     }
 }
 
 #[test]
-fn a_hostile_zip_is_refused_before_anything_is_unpacked() {
+fn a_hostile_name_is_refused_before_anything_is_unpacked() {
+    let d = Tmp::new();
     let t = toml("1.0.0");
-    let ok = |extra: &str| zip_of(&[("plugin.toml", t.as_bytes()), ("foo.wasm", b"x"), (extra, b"y")]);
-    // Names that are no safe path on some system: each refuses the whole package, though only
-    // plugin.toml and its entry would be unpacked.
-    for name in ["../evil", "a/../../evil", "/etc/evil", "a//b", "./a", "C:evil", "a\\..\\evil", "NUL.x", "con.txt", "lpt1/x", "aux/"] {
-        let z = ok("placeholder-name");
-        let padded = format!("{name:-<16}");
-        patch(&z, format!("{:-<16}", "placeholder-name").as_bytes(), padded.as_bytes());
-        let e = Package::read(&z).err().unwrap_or_else(|| panic!("{name} accepted"));
-        assert!(e.contains(".zip") && e.contains(&padded), "{name}: {e}");
+    // Each 16 bytes, written over a placeholder: no name that could be a path on some system,
+    // refuses the whole package, though only plugin.toml and its entry would be unpacked.
+    for name in [
+        "../evil_________", "a/../../evil____", "/etc/evil_______", "a//b____________", "./a_____________",
+        "C:evil__________", "a\\..\\evil_______", "NUL.x___________", "con.txt_________", "lpt1/x__________",
+        "aux/____________", "COM0.txt________", "conin$.x________", "____________a./b", "______________b ",
+        "_____________x<y", "______________\u{e9}", "\u{1b}[2J____________", "a\u{202e}txt.exe_____",
+    ] {
+        assert_eq!(name.len(), 16, "{name:?}");
+        let z = d.zip("n.zip", &[("plugin.toml", t.as_bytes()), ("foo.wasm", b"x"), ("placeholder-name", b"y")]);
+        patch(&z, b"placeholder-name", name.as_bytes());
+        let e = refusal(&z);
+        assert!(e.contains("is no safe path") && !e.contains('\u{1b}') && !e.contains('\u{202e}'), "{name:?}: {e:?}");
     }
-    // A terminal escape or a direction override in a name: refused, and never shown raw.
-    for name in ["\u{1b}[2Jx", "a\u{202e}txt.exe"] {
-        let z = ok("placeholder-name");
-        let padded = format!("{name}{}", "-".repeat(16 - name.len()));
-        patch(&z, b"placeholder-name", padded.as_bytes());
-        let e = Package::read(&z).err().unwrap();
-        assert!(e.contains(".zip") && !e.contains('\u{1b}') && !e.contains('\u{202e}'), "{e:?}");
-    }
-    // The same name twice, also in another case (one file on a case-blind disk).
-    for twin in [&b"plugin.toml"[..], b"PLUGIN.TOML"] {
-        let z = zip_of(&[("plugin.toml", t.as_bytes()), ("foo.wasm", b"x"), ("plugin.tomx", b"y")]);
-        patch(&z, b"plugin.tomx", twin);
-        let e = Package::read(&z).err().unwrap();
-        assert!(e.contains("twice"), "{e}");
-    }
-    // A name that is no UTF-8: the directory reader is unsure of it, so the package is refused.
-    let z = zip_of(&[("plugin.toml", t.as_bytes()), ("foo.wasm", b"x"), ("plugin.tomx", b"y")]);
-    patch(&z, b"plugin.tomx", b"plugin.to\xffx");
-    assert!(Package::read(&z).is_err());
-    // A link, a device and a pipe, by their Unix type bits; a file made a folder by its name.
-    for mode in [0o120777u32, 0o020644, 0o010644] {
-        use zip::write::SimpleFileOptions;
-        let p = root().join("pkg.zip");
-        let mut w = zip::ZipWriter::new(fs::File::create(&p).unwrap());
-        for (n, b) in [("plugin.toml", t.as_bytes()), ("foo.wasm", b"x")] {
-            w.start_file(n, SimpleFileOptions::default()).unwrap();
-            std::io::Write::write_all(&mut w, b).unwrap();
-        }
-        w.start_file("odd", SimpleFileOptions::default().unix_permissions(0o644)).unwrap();
-        w.finish().unwrap();
-        // The external attributes' high half is the mode: 0o100644 written, `mode` patched in.
-        patch(&p, &(0o100644u32 << 16).to_le_bytes(), &(mode << 16).to_le_bytes());
-        let e = Package::read(&p).err().unwrap();
-        assert!(e.contains("link, a device or a pipe"), "{mode:o}: {e}");
-    }
-    let link = {
-        let p = root().join("pkg.zip");
-        let mut w = zip::ZipWriter::new(fs::File::create(&p).unwrap());
-        for (n, b) in [("plugin.toml", t.as_bytes()), ("foo.wasm", b"x")] {
-            w.start_file(n, zip::write::SimpleFileOptions::default()).unwrap();
-            std::io::Write::write_all(&mut w, b).unwrap();
-        }
-        w.add_symlink("x", "/etc/passwd", zip::write::SimpleFileOptions::default()).unwrap();
-        w.finish().unwrap();
-        p
+}
+
+#[test]
+fn a_hostile_entry_is_refused_before_anything_is_unpacked() {
+    let d = Tmp::new();
+    let t = toml("1.0.0");
+    let two = |w: &mut zip::ZipWriter<fs::File>| {
+        add(w, "plugin.toml", t.as_bytes());
+        add(w, "foo.wasm", b"x");
     };
-    assert!(Package::read(&link).is_err());
+    // The same name twice, also in another case (one file on a case-blind disk), and a file
+    // that is another entry's folder.
+    for (twin, at) in [(&b"plugin.toml"[..], "plugin.tomx"), (b"PLUGIN.TOML", "plugin.tomx")] {
+        let z = d.zip("t.zip", &[("plugin.toml", t.as_bytes()), ("foo.wasm", b"x"), (at, b"y")]);
+        patch(&z, at.as_bytes(), twin);
+        assert!(refusal(&z).contains("twice"));
+    }
+    let z = d.zip("p.zip", &[("plugin.toml", t.as_bytes()), ("foo.wasm", b"x"), ("a", b"y"), ("a/b", b"z")]);
+    assert!(refusal(&z).contains("twice"));
+    // A link, a device and a pipe by their type bits; the bits count whichever system wrote it.
+    for (mode, host) in [(0o120777u32, 3u8), (0o020644, 3), (0o010644, 3), (0o120777, 0)] {
+        let z = d.zip_with("m.zip", |w| {
+            two(w);
+            w.start_file("odd", zip::write::SimpleFileOptions::default().unix_permissions(0o644)).unwrap();
+        });
+        // The last entry's external attributes, in the directory after every local header.
+        patch_at(&z, &(0o100644u32 << 16).to_le_bytes(), &(mode << 16).to_le_bytes(), Some(-1));
+        if host == 0 {
+            // Its "made by" byte: the directory's last entry is `odd`'s.
+            let b = fs::read(&z).unwrap();
+            let at = (0..b.len() - 4).rev().find(|&i| &b[i..i + 4] == b"PK\x01\x02").unwrap();
+            let mut b = b;
+            b[at + 5] = host;
+            fs::write(&z, b).unwrap();
+        }
+        let e = refusal(&z);
+        assert!(e.contains("link, a device or a pipe"), "{mode:o} {host}: {e}");
+    }
+    let z = d.zip_with("l.zip", |w| {
+        two(w);
+        w.add_symlink("x", "/etc/passwd", zip::write::SimpleFileOptions::default()).unwrap();
+    });
+    assert!(refusal(&z).contains("link, a device or a pipe"));
+    // A folder by its name with a file's type bits.
+    let z = d.zip_with("f.zip", |w| {
+        two(w);
+        w.add_directory("dir", zip::write::SimpleFileOptions::default().unix_permissions(0o755)).unwrap();
+    });
+    let b = fs::read(&z).unwrap();
+    let mode = (0..b.len() - 4).rev().find(|&i| &b[i..i + 4] == b"PK\x01\x02").map(|at| u32::from_le_bytes(b[at + 38..at + 42].try_into().unwrap())).unwrap();
+    assert_eq!(mode >> 16 & 0o170000, 0o040000, "the zip crate writes a folder's type");
+    patch_at(&z, &mode.to_le_bytes(), &((mode & !(0o170000 << 16)) | (0o100000 << 16)).to_le_bytes(), Some(-1));
+    assert!(refusal(&z).contains("a folder by its name"));
     // Locked.
-    let locked = {
-        let p = root().join("pkg.zip");
-        let mut w = zip::ZipWriter::new(fs::File::create(&p).unwrap());
-        w.start_file("plugin.toml", zip::write::SimpleFileOptions::default()).unwrap();
-        std::io::Write::write_all(&mut w, t.as_bytes()).unwrap();
+    let z = d.zip_with("k.zip", |w| {
+        add(w, "plugin.toml", t.as_bytes());
         let o = zip::write::SimpleFileOptions::default().with_aes_encryption(zip::AesMode::Aes256, "pw");
         w.start_file("foo.wasm", o).unwrap();
-        std::io::Write::write_all(&mut w, b"x").unwrap();
-        w.finish().unwrap();
-        p
-    };
-    assert!(Package::read(&locked).err().unwrap().contains("foo.wasm"));
-    // Too many entries.
-    let many: Vec<(String, &[u8])> = (0..=MAX_ENTRIES).map(|i| (format!("f{i}"), &b""[..])).collect();
-    let many: Vec<(&str, &[u8])> = many.iter().map(|(n, b)| (n.as_str(), *b)).collect();
-    assert!(Package::read(&zip_of(&many)).is_err());
+        std::io::Write::write_all(w, b"x").unwrap();
+    });
+    let e = refusal(&z);
+    assert!(e.contains("locked with a password") && e.contains("foo.wasm"), "{e}");
+    // One entry more than the most, folders counted.
+    let names: Vec<String> = (0..MAX_ENTRIES - 1).map(|i| format!("d{i}/")).collect();
+    let mut many: Vec<(&str, &[u8])> = vec![("plugin.toml", t.as_bytes()), ("foo.wasm", b"x")];
+    many.extend(names.iter().map(|n| (n.as_str(), &b""[..])));
+    let e = refusal(&d.zip("many.zip", &many));
+    assert!(e.contains(&format!("more than {MAX_ENTRIES}")), "{e}");
+}
+
+#[test]
+fn a_zip_read_two_ways_is_refused() {
+    let d = Tmp::new();
+    let t = toml("1.0.0");
+    let plain = || d.zip("z.zip", &[("plugin.toml", t.as_bytes()), ("foo.wasm", b"x"), ("other", b"y")]);
+    Package::read(&plain()).unwrap();
+    // The local header names another file than the directory does.
+    let z = plain();
+    patch_at(&z, b"foo.wasm", b"evil.exe", Some(0));
+    assert!(refusal(&z).contains("two headers"), "{}", refusal(&z));
+    // The end record counts fewer entries than the directory holds: the third is not hidden.
+    let z = plain();
+    let b = fs::read(&z).unwrap();
+    let end = (0..b.len() - 4).rev().find(|&i| &b[i..i + 4] == b"PK\x05\x06").unwrap();
+    let mut b = b;
+    b[end + 8..end + 12].copy_from_slice(&[2, 0, 2, 0]);
+    fs::write(&z, b).unwrap();
+    assert!(refusal(&z).contains("no plain zip"));
+    // Bytes before it, or after its end record.
+    for (before, after) in [(&b"MZ junk"[..], &b""[..]), (b"", b"trailing")] {
+        let z = plain();
+        let b = [before, &fs::read(&z).unwrap(), after].concat();
+        fs::write(&z, b).unwrap();
+        assert!(refusal(&z).contains("no plain zip"));
+    }
+    // A name that is no UTF-8: the directory reader is unsure of it.
+    let z = plain();
+    patch(&z, b"other", b"ot\xffer");
+    assert!(refusal(&z).contains("no plain zip"));
 }
 
 #[test]
 fn a_zip_bomb_unpacks_no_more_than_the_caps() {
+    let d = Tmp::new();
     let t = toml("1.0.0");
     let cap = Limits::default().wasm_bytes;
     // 9 MiB of zeros packs to a few KiB: its stated size refuses it before it is unpacked.
-    let big = vec![0u8; cap + MIB_TEST];
-    let z = zip_of(&[("plugin.toml", t.as_bytes()), ("foo.wasm", &big)]);
+    let big = vec![0u8; cap + 1024 * 1024];
+    let z = d.zip("b.zip", &[("plugin.toml", t.as_bytes()), ("foo.wasm", &big)]);
     assert!(fs::metadata(&z).unwrap().len() < 100_000);
-    assert!(Package::read(&z).err().unwrap().contains("foo.wasm"));
-    // The same with its stated sizes lowered to 1 byte: unpacking stops at the cap all the same
-    // (or the zip crate refuses it on the sizes it states).
-    let stated = (big.len() as u32).to_le_bytes();
-    patch(&z, &stated, &1u32.to_le_bytes());
-    assert!(Package::read(&z).is_err());
+    let e = refusal(&z);
+    assert!(e.contains("foo.wasm") && e.contains("larger than"), "{e}");
+    // Its stated size (in both headers) lowered to 1 byte: the zip crate unpacks no more than
+    // that and its CRC no longer matches, so it is refused unread.
+    patch(&z, &(big.len() as u32).to_le_bytes(), &1u32.to_le_bytes());
+    let e = refusal(&z);
+    assert!(e.contains("cannot be read as a zip"), "{e}");
     // A file over the package's own cap is not read at all.
-    let huge = root().join("huge.zip");
+    let huge = d.0.join("huge.zip");
     fs::File::create(&huge).unwrap().set_len(MAX_ZIP as u64 + 1).unwrap();
-    assert!(Package::read(&huge).is_err());
+    assert!(refusal(&huge).contains("larger than"));
 }
-
-const MIB_TEST: usize = 1024 * 1024;

@@ -4992,5 +4992,8 @@
  "plugin.zip_no_manifest": "no té cap plugin.toml a dalt de tot ni en una carpeta d'allà",
  "plugin.zip_manifests": "té més d'un plugin.toml",
  "plugin.zip_no_entry": "{name}, el fitxer que indica el seu plugin.toml, no és al costat",
+ "plugin.zip_unusual": "no és un zip senzill: hi ha alguna cosa abans o després, zip64, un nom que no és UTF-8 o un directori que no quadra",
+ "plugin.zip_folder_file": "{name} és una carpeta pel nom i un fitxer pel tipus, o a l'inrevés",
+ "plugin.zip_headers": "les dues capçaleres de {name} diuen coses diferents",
  "plugin.off": "Aquest coxswain està compilat sense connectors: compileu-lo amb --features plugins"
 }

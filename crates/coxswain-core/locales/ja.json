@@ -4796,5 +4796,8 @@
  "plugin.zip_no_manifest": "最上位にもその下の 1 つのフォルダーにも plugin.toml がありません",
  "plugin.zip_manifests": "plugin.toml が複数あります",
  "plugin.zip_no_entry": "plugin.toml が指定する {name} がその隣にありません",
+ "plugin.zip_unusual": "単純な zip ではありません(前後に何かがある、zip64、UTF-8 でない名前、または一致しないディレクトリ)",
+ "plugin.zip_folder_file": "{name} は名前ではフォルダー、種類ではファイル(またはその逆)です",
+ "plugin.zip_headers": "{name} の 2 つのヘッダーの内容が食い違っています",
  "plugin.off": "この coxswain はプラグインなしでビルドされています。--features plugins を付けてビルドしてください"
 }

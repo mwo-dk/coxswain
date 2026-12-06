@@ -4992,5 +4992,8 @@
  "plugin.zip_no_manifest": "jame nėra plugin.toml viršuje ar viename ten esančiame aplanke",
  "plugin.zip_manifests": "jame yra daugiau nei vienas plugin.toml",
  "plugin.zip_no_entry": "{name}, kurį nurodo jo plugin.toml, nėra šalia",
+ "plugin.zip_unusual": "tai nėra paprastas zip: kažkas prieš jį ar po jo, zip64, pavadinimas ne UTF-8 arba nesutampantis katalogas",
+ "plugin.zip_folder_file": "{name} pagal pavadinimą yra aplankas, o pagal tipą failas, arba atvirkščiai",
+ "plugin.zip_headers": "dvi {name} antraštės sako skirtingus dalykus",
  "plugin.off": "Šis coxswain sukompiliuotas be papildinių: sukompiliuokite jį su --features plugins"
 }

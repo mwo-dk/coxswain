@@ -19,7 +19,7 @@ file it was handed, never a path, a folder or the network.
 | [The manifest, plugin.toml](manifest.md) | Every field of `[plugin]` and `[[reads]]`, what each refusal means, the texts that are refused anywhere, how a file finds its plugin |
 | [The contract, plugin.wit](contract.md) | The interfaces and worlds, files by number, the preview's kinds, every limit, versions, split/work/merge (a draft), the whole `.wit` word for word |
 | [The security model](security.md) | What a plugin can reach and cannot, the limits on every call, how results are checked, installing as a boundary, what is not covered yet |
-| [Installing and testing a plugin](install-and-test.md) | A build with `--features plugins`; `coxswain --plugin install`, `list`, `remove` and `test`: what is checked before installing, the folder, a plugin run on files with every result and the fuel and memory it used |
+| [Installing and testing a plugin](install-and-test.md) | A build with `--features plugins`; `coxswain --plugin install`, `list`, `remove` and `test`: what is checked before installing, a package as a folder or one `.zip`, the folder, a plugin run on files with every result and the fuel and memory it used |
 
 Related issues: the spike [#1024](https://github.com/mwo-dk/coxswain/issues/1024), game readers
 shared with bragd [#862](https://github.com/mwo-dk/coxswain/issues/862) (replaced by the game

@@ -4992,5 +4992,8 @@
  "plugin.zip_no_manifest": "אין בו plugin.toml בראשו או בתיקייה אחת שם",
  "plugin.zip_manifests": "יש בו יותר מ־plugin.toml אחד",
  "plugin.zip_no_entry": "{name}, הקובץ שה־plugin.toml שלו מציין, אינו לצדו",
+ "plugin.zip_unusual": "זה אינו zip פשוט: משהו לפניו או אחריו, zip64, שם שאינו UTF-8, או ספרייה שאינה מתאימה",
+ "plugin.zip_folder_file": "{name} הוא תיקייה לפי שמו וקובץ לפי סוגו, או להפך",
+ "plugin.zip_headers": "שתי הכותרות של {name} אומרות דברים שונים",
  "plugin.off": "ה-coxswain הזה נבנה בלי תוספים: בנו אותו עם --features plugins"
 }

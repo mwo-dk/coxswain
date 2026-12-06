@@ -218,55 +218,78 @@ fn parsed(toml: &[u8]) -> Result<Manifest, String> {
     Ok(manifest)
 }
 
-/// A name inside a package `.zip` that could be a path in any folder on any system: what the
-/// archives code calls sound, no control, direction or invisible character, and no `\\`, `:` or device name on any system, so a package made
-/// on one system is judged the same on every other.
+/// A name inside a package `.zip` that could be a path in any folder on any system: printable
+/// ASCII only (so a case-blind comparison is exact), what the archives code calls sound, and no
+/// `\`, `:`, `<>"|?*`, part ending in `.` or a space, or device name on any system, so a
+/// package made on one system is judged the same on every other.
 fn zip_name_ok(name: &str) -> bool {
-    // No control, direction or invisible character: names are shown in messages.
-    !name.chars().any(|c| c.is_control() || manifest::disguising(c))
+    name.bytes().all(|b| (b' '..=b'~').contains(&b))
         && crate::archive::sound(name)
-        && !name.contains(['\\', ':'])
-        && !name.split('/').any(crate::archive::device)
+        && !name.contains(['\\', ':', '<', '>', '"', '|', '?', '*'])
+        && !name
+            .split('/')
+            .any(|p| p.ends_with(['.', ' ']) || crate::archive::device(p))
 }
 
-/// The package in the `.zip` at `path`. Its central directory is walked an entry at a time
-/// (`zip_dir`), and every entry checked before one is unpacked: at most `MAX_ENTRIES`, each a
-/// plain file or folder (no link, device or pipe), not locked, with a sound name given once
-/// (compared in lower case, as a case-blind disk would). A zip that directory reader is unsure of
-/// (a name that is no UTF-8, a Unicode path field, a directory that does not add up) is refused,
-/// not handed to the `zip` crate, which keeps one of two entries of the same name. `plugin.toml`
-/// is at the top or in one folder there, and its entry beside it. Only those two are unpacked,
-/// each with its cap counted while it is (a size the archive states falsely gains nothing).
+/// A name from inside a package as a message shows it: plain, and set apart (Unicode isolation).
+fn shown_entry(name: &str) -> String {
+    format!("\u{2068}{}\u{2069}", super::content::plain_error(name))
+}
+
+/// The package in the `.zip` at `path`. The zip must be laid out plainly (`zip_dir::plain_layout`:
+/// nothing before it or after its end record, no zip64), and its central directory is walked an
+/// entry at a time (`zip_dir`): a zip that reader is unsure of (a name that is no UTF-8, a Unicode
+/// path field, more directory than its count says) is refused, never handed to the `zip` crate,
+/// which keeps one of two entries of the same name. Every entry is checked before one is
+/// unpacked: at most `MAX_ENTRIES` (folders too), each a plain file or folder by its type bits
+/// whatever system wrote it (no link, device or pipe), not locked, with a sound ASCII name given
+/// once (case-blind, as a case-blind disk would hold it), no file the folder of another.
+/// `plugin.toml` is at the top or in one folder there, and its entry beside it. Only those two
+/// are unpacked, each after its local header is found to agree with the directory, and with its
+/// cap counted while it is (a size the archive states falsely gains nothing).
 fn read_zip(path: &Path) -> Result<Package, String> {
     use std::collections::HashSet;
-    let shown = path.display();
+    use crate::zip_dir::{self, Central};
+    let shown = super::content::plain_error(&path.display().to_string());
     let refused = |why: String| t!("plugin.zip_refused", "path" => shown, "why" => why);
-    let unreadable = |e: std::io::Error| refused(t!("plugin.zip_unreadable", "error" => e));
+    let unreadable = |e: std::io::Error| {
+        refused(if zip_dir::is_unsure(&e) {
+            t!("plugin.zip_unusual")
+        } else {
+            t!("plugin.zip_unreadable", "error" => e)
+        })
+    };
     let mut file = std::io::Cursor::new(read_plain(path, MAX_ZIP)?);
-    let mut entries = Vec::new();
+    if !zip_dir::plain_layout(&mut file).map_err(unreadable)? {
+        return Err(refused(t!("plugin.zip_unusual")));
+    }
+    let mut files: Vec<(String, Central)> = Vec::new();
+    let mut all = Vec::new();
     let mut seen = HashSet::new();
     let mut wrong = None;
-    crate::zip_dir::entries(&mut file, &mut |c| {
-        let name = c.name.strip_suffix('/').unwrap_or(&c.name).to_string();
-        let shown_name = super::content::plain_error(&c.name);
-        let odd_type = c.link()
-            || c.unix_type()
-                .is_some_and(|m| !matches!(m, 0 | 0o100000 | 0o040000) || (m == 0o040000) != c.dir());
-        wrong = if entries.len() == MAX_ENTRIES {
+    zip_dir::entries(&mut file, &mut |c| {
+        let name = c.name.strip_suffix('/').unwrap_or(&c.name).to_ascii_lowercase();
+        let n = shown_entry(&c.name);
+        let kind = c.unix_type();
+        wrong = if all.len() == MAX_ENTRIES {
             Some(t!("plugin.zip_entries", "max" => MAX_ENTRIES))
         } else if !zip_name_ok(&name) {
-            Some(t!("plugin.zip_name", "name" => shown_name))
+            Some(t!("plugin.zip_name", "name" => n))
         } else if c.encrypted() {
-            Some(t!("plugin.zip_locked", "name" => shown_name))
-        } else if odd_type {
-            Some(t!("plugin.zip_not_plain", "name" => shown_name))
-        } else if !seen.insert(name.to_lowercase()) {
-            Some(t!("plugin.zip_twice", "name" => shown_name))
+            Some(t!("plugin.zip_locked", "name" => n))
+        } else if c.link() || kind.is_some_and(|m| !matches!(m, 0 | 0o100000 | 0o040000)) {
+            Some(t!("plugin.zip_not_plain", "name" => n))
+        } else if kind.is_some_and(|m| m != 0 && (m == 0o040000) != c.dir()) {
+            Some(t!("plugin.zip_folder_file", "name" => n))
+        } else if !seen.insert(name.clone()) {
+            Some(t!("plugin.zip_twice", "name" => n))
         } else {
             None
         };
+        all.push(name.clone());
         if !c.dir() {
-            entries.push((name, c));
+            let exact = c.name.clone();
+            files.push((exact, c));
         }
         wrong.is_none()
     })
@@ -274,7 +297,18 @@ fn read_zip(path: &Path) -> Result<Package, String> {
     if let Some(why) = wrong {
         return Err(refused(why));
     }
-    let mut tomls = entries.iter().filter(|(n, _)| {
+    // A file that is also the folder of another entry: one of them cannot be unpacked.
+    for name in &all {
+        let mut at = 0;
+        while let Some(i) = name[at..].find('/') {
+            let parent = &name[..at + i];
+            if files.iter().any(|(f, _)| f.eq_ignore_ascii_case(parent)) {
+                return Err(refused(t!("plugin.zip_twice", "name" => shown_entry(parent))));
+            }
+            at += i + 1;
+        }
+    }
+    let mut tomls = files.iter().filter(|(n, _)| {
         n == MANIFEST
             || n.strip_suffix(MANIFEST)
                 .is_some_and(|d| d.ends_with('/') && d.matches('/').count() == 1)
@@ -285,9 +319,12 @@ fn read_zip(path: &Path) -> Result<Package, String> {
         (Some(_), Some(_)) => return Err(refused(t!("plugin.zip_manifests"))),
     };
     let folder = &toml_name[..toml_name.len() - MANIFEST.len()];
-    let mut unpack = |c: &crate::zip_dir::Central, name: &str, max: usize| {
-        let inner = format!("{shown}: {}", super::content::plain_error(name));
+    let mut unpack = |c: &Central, max: usize| {
+        let inner = format!("{shown}: {}", shown_entry(&c.name));
         let too_large = || t!("plugin.too_large", "path" => inner, "size" => crate::settings::human(max as u64));
+        if !c.local_agrees(&mut file).map_err(unreadable)? {
+            return Err(refused(t!("plugin.zip_headers", "name" => shown_entry(&c.name))));
+        }
         if c.size > max as u64 {
             return Err(too_large());
         }
@@ -300,13 +337,13 @@ fn read_zip(path: &Path) -> Result<Package, String> {
         }
         Ok(out)
     };
-    let toml = unpack(toml_at, toml_name, manifest::MAX_BYTES)?;
+    let toml = unpack(toml_at, manifest::MAX_BYTES)?;
     let manifest = parsed(&toml)?;
     let entry_name = format!("{folder}{}", manifest.entry);
-    let Some((_, entry_at)) = entries.iter().find(|(n, _)| *n == entry_name) else {
+    let Some((_, entry_at)) = files.iter().find(|(n, _)| *n == entry_name) else {
         return Err(refused(t!("plugin.zip_no_entry", "name" => manifest.entry)));
     };
-    let entry = unpack(entry_at, &entry_name, Limits::default().wasm_bytes)?;
+    let entry = unpack(entry_at, Limits::default().wasm_bytes)?;
     Ok(Package {
         manifest,
         toml,

@@ -5807,7 +5807,7 @@ fn plugin(rest: &[String]) {
             Err(e) => fail(e, 1),
         },
         ("test", [which, files @ ..]) if !files.is_empty() => {
-            // An installed id first, then a folder: a folder named like a plugin's id (the
+            // An installed id first, then a folder or a .zip: a folder named like a plugin's id (the
             // plugin's own source, say) is given as `./name`.
             let dir = match install::installed(which) {
                 Some(Ok((_, dir))) => dir,
