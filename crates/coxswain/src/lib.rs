@@ -497,6 +497,8 @@ pub enum MenuRun {
     SettingsAt(&'static str),
     /// Compare folders' menu (Ctrl+F2 while one is on).
     Folders(FoldersRun),
+    /// The guide page the menu was opened on (its `back`): translated, or English again.
+    Translate,
 }
 
 #[derive(Clone, Copy)]
@@ -559,8 +561,9 @@ pub enum Dialog {
     /// first row in sight, and what shows. Ask's questions and answers are in `App::chat`.
     Search { query: String, chip: Kind, here: bool, found: Found, cursor: usize, offset: usize, show: Show },
     /// `direct`: a typed key runs the item with that key (F2); otherwise it filters (F9).
-    /// `feature`: what F1 in it shows (`coxswain_core::features`).
-    Menu { title: String, filter: String, items: Vec<MenuItem>, cursor: usize, direct: bool, feature: &'static str },
+    /// `feature`: what F1 in it shows (`coxswain_core::features`). `back`: the dialog it was
+    /// opened from (the guide's viewer), shown again on Esc.
+    Menu { title: String, filter: String, items: Vec<MenuItem>, cursor: usize, direct: bool, feature: &'static str, back: Option<Box<Dialog>> },
     Help { scroll: u16 },
     /// F1 → Features (Tab in Help, F1 in a dialog): the filter, the features it keeps, the one
     /// under the cursor, what Enter (Read more) said, and the dialog Esc goes back to.
@@ -1983,7 +1986,7 @@ impl App {
                     };
                     MenuItem { key: String::new(), label, run, group: None }
                 }));
-                self.dialog = Some(Dialog::Menu { title, filter: String::new(), items, cursor: 0, direct: false, feature: "moving" });
+                self.dialog = Some(Dialog::Menu { title, filter: String::new(), items, cursor: 0, direct: false, feature: "moving", back: None });
             }
             Action::SameDir => {
                 let d = self.panel().dir.clone();
@@ -2223,7 +2226,7 @@ impl App {
                 items.push(MenuItem { key: String::new(), label: t!("usermenu.scripts_folder"), run: MenuRun::ScriptsFolder, group: None });
                 let key = if items.iter().any(|i| i.key == "+") { "" } else { "+" };
                 items.push(MenuItem { key: key.into(), label: t!("usermenu.add"), run: MenuRun::AddUser, group: None });
-                self.dialog = Some(Dialog::Menu { title: t!("tui.user_menu"), filter: String::new(), items, cursor: 0, direct: true, feature: "user_menu" });
+                self.dialog = Some(Dialog::Menu { title: t!("tui.user_menu"), filter: String::new(), items, cursor: 0, direct: true, feature: "user_menu", back: None });
             }
             Action::Menu => {
                 let items = Action::ALL
@@ -2231,7 +2234,7 @@ impl App {
                     .filter(|&&x| !x.gui_only() && !matches!(x, Action::Menu | Action::Up | Action::Down) && (x != Action::CommandLine || self.cfg.type_to_jump(false)))
                     .map(|&x| MenuItem { key: self.key_label(x).to_string(), label: self.action_label(x), run: MenuRun::Action(x), group: None })
                     .collect();
-                self.dialog = Some(Dialog::Menu { title: t!("menu.commands"), filter: String::new(), items, cursor: 0, direct: false, feature: "command_list" });
+                self.dialog = Some(Dialog::Menu { title: t!("menu.commands"), filter: String::new(), items, cursor: 0, direct: false, feature: "command_list", back: None });
             }
             Action::Help => self.dialog = Some(Dialog::Help { scroll: 0 }),
             Action::Features => self.features(String::new(), None),
@@ -2280,7 +2283,7 @@ impl App {
         }
         let src = self.panel().targets();
         let what = if src.is_empty() { t!("menu.this_folder") } else { Self::describe(&src) };
-        self.dialog = Some(Dialog::Menu { title: t!("menu.title", "what" => what), filter: String::new(), items, cursor: 0, direct: false, feature: "action_menu" });
+        self.dialog = Some(Dialog::Menu { title: t!("menu.title", "what" => what), filter: String::new(), items, cursor: 0, direct: false, feature: "action_menu", back: None });
     }
 
     /// F1 → Features, filtered by `filter`; Esc goes back to `back`.
@@ -2347,26 +2350,28 @@ impl App {
             v.retext(t!("manual.page_title", "title" => title), manual::text(&path).unwrap_or_default(), false, self.manual_keys(false));
             return self.dialog = Some(Dialog::View { v, back });
         }
-        let who = manual::translator(&self.cfg.search);
-        let model = match &who {
+        let (model, away) = match manual::translator(&self.cfg.search) {
             Translator::Off => {
                 v.say(t!("manual.translate_off"));
                 return self.dialog = Some(Dialog::View { v, back });
             }
-            Translator::Away { host, .. } if self.translate_sure.as_ref() != Some(&(host.clone(), path.clone())) => {
-                v.say(t!("manual.translate_away_tui", "host" => host));
-                self.translate_sure = Some((host.clone(), path.clone()));
-                return self.dialog = Some(Dialog::View { v, back });
-            }
-            Translator::Here { model } | Translator::Away { model, .. } => model.clone(),
+            Translator::Here { model } => (model, None),
+            Translator::Away { model, host } => (model, Some(host)),
         };
-        // Asked again for the next page.
-        self.translate_sure = None;
         let shown_title = t!("manual.machine_title", "title" => title, "model" => model);
+        // Kept from before: shown without asking, nothing is sent.
         if let Some(done) = manual::cached(&path, lang, &model) {
+            self.translate_sure = None;
             v.retext(shown_title, &done, true, self.manual_keys(true));
             return self.dialog = Some(Dialog::View { v, back });
         }
+        if let Some(host) = away.filter(|h| self.translate_sure.as_ref() != Some(&(h.clone(), path.clone()))) {
+            v.say(t!("manual.translate_away_tui", "host" => host));
+            self.translate_sure = Some((host, path));
+            return self.dialog = Some(Dialog::View { v, back });
+        }
+        // Asked again for the next page.
+        self.translate_sure = None;
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
         let (cfg, p, l, halt) = (self.cfg.search.clone(), path.clone(), lang.to_string(), stop.clone());
@@ -2381,10 +2386,37 @@ impl App {
         self.dialog = Some(Dialog::View { v, back });
     }
 
+    /// The action menu (Shift+F10) on a guide page: *Translate into <language>*, or *Show the
+    /// English page* on a translation; Esc goes back to the page.
+    fn manual_menu(&mut self, v: Box<viewer::Viewer>, back: Option<Box<Dialog>>) {
+        let title = t!("manual.page_title", "title" => coxswain_core::manual::title(v.guide.as_deref().unwrap_or_default()));
+        let english = coxswain_core::i18n::language().starts_with("en");
+        let label = if english {
+            t!("manual.english")
+        } else if v.translated {
+            t!("manual.show_english")
+        } else {
+            t!("manual.translate", "language" => coxswain_core::i18n::find(coxswain_core::i18n::language()).map_or("", |l| l.name))
+        };
+        // No one to translate (Ask off, or the app in English): why, instead.
+        let run = match coxswain_core::manual::translator(&self.cfg.search) {
+            coxswain_core::manual::Translator::Off if english => MenuRun::Say(t!("manual.english")),
+            coxswain_core::manual::Translator::Off => MenuRun::Say(t!("manual.translate_off")),
+            _ => MenuRun::Translate,
+        };
+        let items = vec![MenuItem { key: "t".into(), label, run, group: None }];
+        self.dialog = Some(Dialog::Menu { title, filter: String::new(), items, cursor: 0, direct: true, feature: "full_guide", back: Some(Box::new(Dialog::View { v, back })) });
+    }
+
     /// A translation as it comes, into the viewer showing it; stopped once that is closed or
     /// back in English.
     fn translate_poll(&mut self) {
         let Some((path, rx, stop)) = self.translating.take() else { return };
+        // The page's action menu, or F1 from it, over the viewer: it goes on, shown once back.
+        let over = |d: &Dialog| matches!(d, Dialog::Menu { back: Some(b), .. } if matches!(&**b, Dialog::View { v, .. } if v.guide.as_deref() == Some(path.as_str())));
+        if self.dialog.as_ref().is_some_and(|d| over(d) || matches!(d, Dialog::Features { back: Some(b), .. } if over(b))) {
+            return self.translating = Some((path, rx, stop));
+        }
         let Some(Dialog::View { v, .. }) = &mut self.dialog else {
             return stop.store(true, std::sync::atomic::Ordering::Relaxed);
         };
@@ -3206,7 +3238,7 @@ impl App {
             .map(|(i, op)| MenuItem { key: (i + 1).to_string(), label: op.label(), run: MenuRun::Media(op, files.clone()), group: None })
             .collect();
         let action = media_action(program);
-        self.dialog = Some(Dialog::Menu { title: self.action_label(action), filter: String::new(), items, cursor: 0, direct: true, feature: media_feature(program) });
+        self.dialog = Some(Dialog::Menu { title: self.action_label(action), filter: String::new(), items, cursor: 0, direct: true, feature: media_feature(program), back: None });
     }
 
     /// *Preview with…* on the file under the cursor: the choices for its kind of file
@@ -3243,7 +3275,7 @@ impl App {
         }
         items.push(MenuItem { key: "s".into(), label: t!("ptools.menu_settings"), run: MenuRun::SettingsAt("preview_tools"), group: None });
         let title = format!("{} {}", self.action_label(Action::PreviewWith), r.title);
-        self.dialog = Some(Dialog::Menu { title, filter: String::new(), items, cursor: 0, direct: true, feature: "preview_tools" });
+        self.dialog = Some(Dialog::Menu { title, filter: String::new(), items, cursor: 0, direct: true, feature: "preview_tools", back: None });
     }
 
     /// *Long files: sample or everything…* on the folder under the cursor: *Everything here*,
@@ -3262,7 +3294,7 @@ impl App {
             .map(|(i, c)| MenuItem { key: (i + 1).to_string(), label: c.cost.map_or_else(|| c.label.clone(), |w| format!("{}: {w}", c.label)), run: MenuRun::Save(c.changes, name.clone()), group: None })
             .collect();
         let title = format!("{} {name}", self.action_label(Action::LongFiles));
-        self.dialog = Some(Dialog::Menu { title, filter: String::new(), items, cursor: 0, direct: true, feature: "long_files" });
+        self.dialog = Some(Dialog::Menu { title, filter: String::new(), items, cursor: 0, direct: true, feature: "long_files", back: None });
     }
 
     /// A choice of *Preview with…* written into config.toml and used at once.
@@ -3417,7 +3449,7 @@ impl App {
             .enumerate()
             .map(|(i, a)| MenuItem { key: (i + 1).to_string(), label: t!("sums.algo", "algo" => a.name(), "file" => coxswain_core::checksum::target(&dir, a).file_name().unwrap_or_default().to_string_lossy()), run: MenuRun::Sums(a, files.clone()), group: None })
             .collect();
-        self.dialog = Some(Dialog::Menu { title: self.action_label(Action::MakeChecksums), filter: String::new(), items, cursor: 0, direct: true, feature: "checksums" });
+        self.dialog = Some(Dialog::Menu { title: self.action_label(Action::MakeChecksums), filter: String::new(), items, cursor: 0, direct: true, feature: "checksums", back: None });
     }
 
     fn work_start(&mut self, action: Action, run: impl FnOnce(&std::sync::atomic::AtomicBool, &dyn Fn(&coxswain_core::checksum::Progress)) -> WorkMsg + Send + 'static) {
@@ -3463,7 +3495,7 @@ impl App {
             .collect();
         items.push(MenuItem { key: (items.len() + 1).to_string(), label: t!("split.size.other"), run: MenuRun::Split(e.path.clone(), None), group: None });
         let title = format!("{} {}", self.action_label(Action::SplitFile), e.name);
-        self.dialog = Some(Dialog::Menu { title, filter: String::new(), items, cursor: 0, direct: true, feature: "split_and_join" });
+        self.dialog = Some(Dialog::Menu { title, filter: String::new(), items, cursor: 0, direct: true, feature: "split_and_join", back: None });
     }
 
     fn split_start(&mut self, file: PathBuf, size: u64) {
@@ -3479,7 +3511,7 @@ impl App {
         let there = std::fs::symlink_metadata(&target).is_ok();
         let label = if there { t!("split.replace", "name" => &name) } else { tn!("split.join_into", n, "name" => &name) };
         let items = vec![MenuItem { key: "1".into(), label, run: MenuRun::Join(first, there), group: None }];
-        self.dialog = Some(Dialog::Menu { title: self.action_label(Action::JoinParts), filter: String::new(), items, cursor: 0, direct: true, feature: "split_and_join" });
+        self.dialog = Some(Dialog::Menu { title: self.action_label(Action::JoinParts), filter: String::new(), items, cursor: 0, direct: true, feature: "split_and_join", back: None });
     }
 
     fn join_start(&mut self, first: PathBuf, replace: bool) {
@@ -3627,7 +3659,7 @@ impl App {
             .enumerate()
             .map(|(i, op)| MenuItem { key: (i + 1).to_string(), label: op.label(), run: MenuRun::Export(op, files.clone()), group: None })
             .collect();
-        self.dialog = Some(Dialog::Menu { title: self.action_label(Action::DrawioExport), filter: String::new(), items, cursor: 0, direct: true, feature: "drawio_export" });
+        self.dialog = Some(Dialog::Menu { title: self.action_label(Action::DrawioExport), filter: String::new(), items, cursor: 0, direct: true, feature: "drawio_export", back: None });
     }
 
     /// The question, worked out on a thread (asking podman for the image takes a moment).
@@ -3845,7 +3877,7 @@ impl App {
             item("5", t!("compare.make_right"), FoldersRun::Make(1)),
             item("6", t!("compare.make_left"), FoldersRun::Make(0)),
         ];
-        self.dialog = Some(Dialog::Menu { title: self.action_label(Action::CompareFolders), filter: String::new(), items, cursor: 0, direct: true, feature: "compare_folders" });
+        self.dialog = Some(Dialog::Menu { title: self.action_label(Action::CompareFolders), filter: String::new(), items, cursor: 0, direct: true, feature: "compare_folders", back: None });
     }
 
     fn folders_start(&mut self, mode: coxswain_core::compare::folders::Mode) {
@@ -4936,10 +4968,10 @@ impl App {
                     self.find_away_gen = on_away.then_some(self.search_gen);
                 }
             }
-            Dialog::Menu { title, mut filter, items, mut cursor, direct, feature } => {
+            Dialog::Menu { title, mut filter, items, mut cursor, direct, feature, back } => {
                 let visible = menu_visible(&items, &filter);
                 let run = match (key.code, ch) {
-                    _ if esc => return,
+                    _ if esc => return self.dialog = back.map(|b| *b),
                     (KeyCode::Enter, _) => visible.get(cursor).copied(),
                     (_, Some(c)) if direct => items.iter().position(|it| it.key == c.to_string()),
                     (KeyCode::Up, _) => {
@@ -4963,7 +4995,7 @@ impl App {
                     _ => None,
                 };
                 match run.map(|i| &items[i].run) {
-                    Some(r) if self.pick.is_some() && !matches!(r, MenuRun::Action(_) | MenuRun::Goto(..) | MenuRun::Say(_) | MenuRun::Bin(_)) => self.status = Some(t!("pick.refused")),
+                    Some(r) if self.pick.is_some() && !matches!(r, MenuRun::Action(_) | MenuRun::Goto(..) | MenuRun::Say(_) | MenuRun::Bin(_) | MenuRun::Translate) => self.status = Some(t!("pick.refused")),
                     Some(MenuRun::Action(a)) => {
                         self.act(*a);
                         // Run from F9 or the menu again and again, never by its key: the key is named.
@@ -4981,7 +5013,17 @@ impl App {
                     Some(MenuRun::AddUser) => self.add_user(),
                     Some(MenuRun::Goto(side, None)) => self.goto_prompt(*side),
                     Some(MenuRun::Goto(side, Some(dir))) => self.cd(*side, dir.clone()),
-                    Some(MenuRun::Say(why)) => self.status = Some(why.clone()),
+                    // Said in the viewer the menu was opened on, back on it.
+                    Some(MenuRun::Say(why)) => match back.map(|b| *b) {
+                        Some(Dialog::View { mut v, back }) => {
+                            v.say(why.clone());
+                            self.dialog = Some(Dialog::View { v, back });
+                        }
+                        other => {
+                            self.dialog = other;
+                            self.status = Some(why.clone());
+                        }
+                    },
                     Some(MenuRun::Bin(side)) => self.open_bin(*side),
                     Some(MenuRun::Export(op, files)) => self.export_ask(*op, files.clone()),
                     Some(MenuRun::Media(op, files)) => self.media_chose(op.clone(), files.clone()),
@@ -5011,7 +5053,14 @@ impl App {
                     }
                     Some(MenuRun::SettingsAt(at)) => self.dialog = Some(Dialog::Settings(Box::new(settings::Settings::open(self, at)))),
                     Some(MenuRun::Folders(r)) => self.folders_run(*r),
-                    None => self.dialog = Some(Dialog::Menu { title, filter, items, cursor, direct, feature }),
+                    Some(MenuRun::Translate) => match back.map(|b| *b) {
+                        Some(Dialog::View { v, back }) => {
+                            let page = v.guide.clone().unwrap_or_default();
+                            self.manual_translate(v, back, page);
+                        }
+                        other => self.dialog = other,
+                    },
+                    None => self.dialog = Some(Dialog::Menu { title, filter, items, cursor, direct, feature, back }),
                 }
             }
             Dialog::Help { .. } if matches!(ch, Some('g' | 'G')) => self.dialog = Some(Dialog::Guide(Box::default())),
@@ -5144,6 +5193,7 @@ impl App {
                 // A facts card's file as it is (hex for a model); Esc comes back to the card.
                 viewer::Outcome::Original(file) => self.view_in(&file, Some(Box::new(Dialog::View { v, back }))),
                 viewer::Outcome::Translate(page) => self.manual_translate(v, back, page),
+                viewer::Outcome::Menu => self.manual_menu(v, back),
             },
             Dialog::Edit { mut e, back } => match e.key(key, action) {
                 editor::Outcome::Stay => self.dialog = Some(Dialog::Edit { e, back }),
@@ -5321,7 +5371,7 @@ impl App {
         let title = t!("app.drop_title", "what" => Self::describe(&src), "folder" => ui::printable(&folder));
         let item = |key: &str, label, mv| MenuItem { key: key.into(), label, run: MenuRun::Drop(src.clone(), mv), group: None };
         let items = vec![item("c", t!("app.copy_here"), false), item("m", t!("app.move_here"), true)];
-        self.dialog = Some(Dialog::Menu { title, filter: String::new(), items, cursor: 0, direct: true, feature: "drag_and_drop" });
+        self.dialog = Some(Dialog::Menu { title, filter: String::new(), items, cursor: 0, direct: true, feature: "drag_and_drop", back: None });
     }
 
     fn on_mouse(&mut self, m: MouseEvent) {
@@ -7182,6 +7232,26 @@ mod tests {
         let _ = std::fs::remove_dir_all(d);
     }
 
+    /// Shift+F10 on a guide page: its menu offers Translate (t); choosing it or Esc is back on the page.
+    #[test]
+    fn a_guide_page_has_translate_in_its_action_menu() {
+        let d = std::env::temp_dir().join(format!("coxswain-test-guide-menu-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("other")).unwrap();
+        let mut app = app(d.clone(), d.join("other"));
+        app.manual_page(coxswain_core::manual::INDEX, 0, None);
+        app.on_key(KeyEvent::new(CK::F(10), KeyModifiers::SHIFT));
+        let Some(Dialog::Menu { items, feature: "full_guide", back: Some(_), .. }) = &app.dialog else { panic!("no menu") };
+        assert!(items.len() == 1 && items[0].key == "t");
+        // With no one to translate (Ask off here) it says why, on the page.
+        app.dialog_key(Key::new(KeyCode::Enter, false, false, false));
+        assert!(matches!(&app.dialog, Some(Dialog::View { v, .. }) if v.guide.as_deref() == Some(coxswain_core::manual::INDEX)));
+        app.on_key(KeyEvent::new(CK::F(10), KeyModifiers::SHIFT));
+        app.dialog_key(Key::new(KeyCode::Esc, false, false, false));
+        assert!(matches!(&app.dialog, Some(Dialog::View { v, .. }) if v.guide.as_deref() == Some(coxswain_core::manual::INDEX)));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn the_action_menu_renames_what_is_under_the_cursor() {
         let d = std::env::temp_dir().join(format!("coxswain-test-menu-{}", std::process::id()));
@@ -7814,7 +7884,7 @@ mod panel_tests {
         let index = crate::test_index(&cfg);
         let mut app = App::with_index(cfg, d.clone(), d, index).unwrap();
         let items = vec![MenuItem { key: "1".into(), label: "One".into(), run: MenuRun::Say(String::new()), group: None }];
-        app.dialog = Some(Dialog::Menu { title: "M".into(), filter: String::new(), items, cursor: 0, direct: false, feature: "" });
+        app.dialog = Some(Dialog::Menu { title: "M".into(), filter: String::new(), items, cursor: 0, direct: false, feature: "", back: None });
         for h in 1..=5 {
             let mut term = ratatui::Terminal::new(TestBackend::new(40, h)).unwrap();
             term.draw(|f| ui::draw(f, &mut app)).unwrap();

@@ -1244,6 +1244,10 @@ pub fn outbound(cfg: &Config) -> Vec<Out> {
         },
         None => {}
     }
+    // A guide page goes to Ask's model when the user says yes to Send: named where it goes.
+    if let crate::manual::Translator::Away { host, .. } = crate::manual::translator(s) {
+        v.push(out("settings.out.guide", &host, false));
+    }
     if s.cloud == "all" || !s.cloud_read.is_empty() {
         v.push(out(
             "settings.out.cloud",
