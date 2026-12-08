@@ -221,6 +221,8 @@ fn f1_texts_name_keys_by_their_action() {
     const NOT_THE_ACTION: &[(&str, &str)] = &[
         ("feature.change_keys.a2", "*"),
         ("feature.clipboard.a3", "Ctrl+C"),
+        ("feature.change_keys.try3", "Ctrl+K"),
+        ("feature.editor.try3", "*"),
         ("feature.find_file.a3", "*"),
         ("feature.settings_window.q3", "Ctrl+,"),
         ("feature.settings_window.a3", "Ctrl+,"),
