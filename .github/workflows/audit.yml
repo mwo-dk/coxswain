@@ -9,7 +9,7 @@ on:
     # Only when a dependency can have changed; master and the Monday run check the rest.
     paths:
       - "**/Cargo.toml"
-      - "Cargo.lock"
+      - "**/Cargo.lock"
       - "deny.toml"
       - "gui/package.json"
       - "gui/package-lock.json"
@@ -33,6 +33,12 @@ jobs:
       - uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
         with:
           command: check advisories licenses bans sources
+      # The plugin SDK and its samples are a workspace of their own, packed with each release.
+      - uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
+        with:
+          manifest-path: plugins/Cargo.toml
+          arguments: --all-features
+          command: check advisories
 
   # The release's SBOMs, CBOM and notices (tools/bom/README.md), made on every change so that a
   # new crypto dependency, moved code or a licence outside the list fails here, not at release.
