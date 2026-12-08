@@ -3805,6 +3805,7 @@
  "settings.cost.cpu": "زمان پردازنده",
  "settings.cost.disk": "فضای دیسک",
  "settings.cost.leaves": "می‌تواند از این دستگاه بیرون برود",
+ "settings.ollama_maybe": "شاید ollama.com",
  "settings.cost.network": "دانلودها",
  "settings.details": "جزئیات",
  "settings.find": "یافتن یک تنظیم…",

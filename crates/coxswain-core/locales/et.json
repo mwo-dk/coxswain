@@ -3818,6 +3818,7 @@
  "settings.cost.cpu": "protsessori aeg",
  "settings.cost.disk": "kettaruum",
  "settings.cost.leaves": "võib sellest masinast lahkuda",
+ "settings.ollama_maybe": "võib-olla ollama.com",
  "settings.cost.network": "allalaadimised",
  "settings.details": "Üksikasjad",
  "settings.find": "Otsi sätet…",

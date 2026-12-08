@@ -3818,6 +3818,7 @@
  "settings.cost.cpu": "prozesadore-denbora",
  "settings.cost.disk": "diskoko lekua",
  "settings.cost.leaves": "makina honetatik atera daiteke",
+ "settings.ollama_maybe": "agian ollama.com",
  "settings.cost.network": "deskargak",
  "settings.details": "Xehetasunak",
  "settings.find": "Bilatu ezarpen bat…",

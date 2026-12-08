@@ -3818,6 +3818,7 @@
  "settings.cost.cpu": "Prozessorzeit",
  "settings.cost.disk": "Speicherplatz",
  "settings.cost.leaves": "kann diesen Rechner verlassen",
+ "settings.ollama_maybe": "vielleicht ollama.com",
  "settings.cost.network": "Downloads",
  "settings.details": "Details",
  "settings.find": "Einstellung suchen…",

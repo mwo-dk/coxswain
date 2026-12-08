@@ -629,6 +629,19 @@ mod tests {
         assert_eq!(translator_for(&cfg, "da"), Translator::Away { model: "gpt-oss:120b-cloud".into(), host: "ollama.com".into() });
     }
 
+    /// While the Ollama here has not said what its models are, a model under a plain name may
+    /// be made from a cloud model: asked first.
+    #[test]
+    fn an_unknown_ollama_list_is_asked_first() {
+        let mut cfg = crate::config::SearchConfig::default();
+        cfg.meaning = true;
+        cfg.meaning_engine = "ollama".into();
+        cfg.meaning_url = "http://localhost:47314".into();
+        cfg.ask_model = "mine".into();
+        crate::settings::note_ollama_tags(&cfg.meaning_url, crate::settings::Tags::Unknown);
+        assert_eq!(translator_for(&cfg, "da"), Translator::Away { model: "mine".into(), host: crate::t!("settings.ollama_maybe") });
+    }
+
     #[test]
     fn anchors_as_github_makes_them() {
         assert_eq!(slug("Questions"), "questions");

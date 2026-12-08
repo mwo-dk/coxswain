@@ -3742,6 +3742,7 @@
  "settings.cost.cpu": "处理器时间",
  "settings.cost.disk": "磁盘空间",
  "settings.cost.leaves": "可能离开这台电脑",
+ "settings.ollama_maybe": "可能是 ollama.com",
  "settings.cost.network": "下载",
  "settings.details": "详细信息",
  "settings.find": "搜索设置…",

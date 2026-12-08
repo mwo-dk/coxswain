@@ -3818,6 +3818,7 @@
  "settings.cost.cpu": "suoritinaikaa",
  "settings.cost.disk": "levytilaa",
  "settings.cost.leaves": "voi lähteä tältä koneelta",
+ "settings.ollama_maybe": "ehkä ollama.com",
  "settings.cost.network": "latauksia",
  "settings.details": "Tiedot",
  "settings.find": "Etsi asetus…",

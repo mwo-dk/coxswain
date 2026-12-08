@@ -92,7 +92,10 @@ heading).
 **Nothing leaves the machine** with the built-in chat model or a model on a server on this
 machine (`localhost`, `127.0.0.1`, `::1`). With a server elsewhere, or an Ollama cloud model
 (`:cloud`, `-cloud`, or one made from one) on Ollama here, which sends it on to `ollama.com`,
-the page goes there, so the button's tip names the server and the app asks first: *This page
+the page goes there, so the button's tip names the server and the app asks first. It also asks
+while Ollama has not said what its models are (it did not answer within half a second), or does
+not list this model yet: any model under a plain name may be made from a cloud model, so the
+host is then *perhaps ollama.com*. The question: *This page
 goes to <host> to be translated, the only thing that leaves this machine. Send it?* (desktop
 app: **Send** or **Cancel**; terminal app: press **t** again to send it). It asks again for every
 page; a page translated before shows at once, without asking, since nothing is sent for it.

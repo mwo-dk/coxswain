@@ -3742,6 +3742,7 @@
  "settings.cost.cpu": "CPU 時間",
  "settings.cost.disk": "ディスク容量",
  "settings.cost.leaves": "このコンピューターの外に出る場合あり",
+ "settings.ollama_maybe": "ollama.com（可能性あり）",
  "settings.cost.network": "ダウンロード",
  "settings.details": "詳細",
  "settings.find": "設定を検索…",

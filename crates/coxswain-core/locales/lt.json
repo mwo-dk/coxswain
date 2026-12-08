@@ -3894,6 +3894,7 @@
  "settings.cost.cpu": "procesoriaus laikas",
  "settings.cost.disk": "vieta diske",
  "settings.cost.leaves": "gali išeiti iš šio kompiuterio",
+ "settings.ollama_maybe": "galbūt ollama.com",
  "settings.cost.network": "atsisiuntimai",
  "settings.details": "Išsamiau",
  "settings.find": "Rasti parametrą…",

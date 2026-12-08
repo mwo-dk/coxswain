@@ -3894,6 +3894,7 @@
  "settings.cost.cpu": "tempo di CPU",
  "settings.cost.disk": "spazio su disco",
  "settings.cost.leaves": "può uscire da questo computer",
+ "settings.ollama_maybe": "forse ollama.com",
  "settings.cost.network": "download",
  "settings.details": "Dettagli",
  "settings.find": "Trova un’impostazione…",
