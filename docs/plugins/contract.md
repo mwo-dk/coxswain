@@ -57,20 +57,20 @@ middle).
 `read-file(kind)` returns a `preview` or an error message. `kind` is the id of the manifest's
 `[[reads]]` entry the file matched.
 
-When the apps preview through plugins ([#1199](https://github.com/mwo-dk/coxswain/issues/1199)),
-each kind is drawn so:
+The apps preview through plugins ([Plugins in the apps](using.md)); each kind is drawn so:
 
 | Content | Coxswain draws |
 |---|---|
 | `text` | The text, as the viewer shows plain text |
 | `table` | Columns and the first page of rows; `total` says how many rows the file has, when known |
 | `tree` | Nodes in pre-order with their depth, label and detail (a size, a type) |
-| `picture` | A PNG or an SVG; an SVG is drawn only as an image, its scripts, links and outside references stripped |
+| `picture` | A PNG, its header read before it is decoded (16,384 pixels a side and 64 megapixels at most). The desktop app's preview draws one of up to 16 megapixels (16 bits a sample counting twice) and 8 MiB, not animated; a larger one is named with its size and its alt text. An SVG is refused for now with *SVG pictures from plugins are not supported yet; send a PNG*: it will be drawn in a process of its own with limits on memory and time ([#1289](https://github.com/mwo-dk/coxswain/issues/1289)) |
 | `game` | A board: header fields, piece names, moves as written, and the position before the first move and after each |
 
-Every preview has a title and plain `text` as well, so Find and Ask work on the file without
-drawing anything. The texts may hold anything a file holds; Coxswain will replace control and
-direction characters when it shows them (`coxswain --plugin test` does already).
+Every preview has a title and plain `text` as well, so Find and Ask can work on the file without
+drawing anything (they read it from [#1288](https://github.com/mwo-dk/coxswain/issues/1288) on).
+The texts may hold anything a file holds; Coxswain replaces control characters and direction
+overrides when it shows them, and keeps joiners and direction marks.
 
 ## Limits
 
@@ -83,7 +83,7 @@ the plugin's memory, so a result past a limit fails the call without costing Cox
 | Text (for Find and Ask, and text content) | 16 MiB each |
 | Table | 256 columns, 1,000 rows, a cell 64 KiB, 16 MiB in all; every row one cell per column; `total` at least the rows given |
 | Tree | 100,000 nodes, depth 256, each node at most one deeper than the one before; label and detail 4 KiB each |
-| Picture | 32 MiB; 16,384 pixels a side and 64 megapixels; a PNG must start with its signature and header; an SVG must be UTF-8; alt text 4 KiB |
+| Picture | 32 MiB; 16,384 pixels a side and 64 megapixels; a PNG must start with its signature and header; an SVG is refused for now; alt text 4 KiB |
 | Game | 256 fields (name 256 bytes, value 64 KiB), 255 pieces of 1 to 16 bytes, 10,000 moves of 64 bytes, one more position than moves; a board 1 to 32 squares a side with exactly files × ranks squares, each 0 or a piece's number |
 | Error message | 1 KiB is shown |
 | The whole result | 64 MiB, counting strings and bytes and each list element at the host's size of it; 1,000,000 strings |
@@ -163,14 +163,14 @@ interface types {
   enum picture-format {
     /// Must start with the PNG signature.
     png,
-    /// UTF-8; Coxswain strips scripts, links and outside references before it is drawn.
+    /// UTF-8. Refused by the host for now (a picture must be a PNG): an SVG is drawn only once
+    /// it can be in a process of its own with limits on memory and time.
     svg,
   }
 
   /// A picture the plugin drew itself. At most 32 MiB; alt text at most 4 KiB. At most 16,384
-  /// pixels a side and 64 megapixels in all: a PNG's header is read before it is decoded, an
-  /// SVG's size attributes before it is drawn. An SVG is drawn only as an image (never inline in
-  /// a page); Coxswain caps its elements and nesting when it draws it.
+  /// pixels a side and 64 megapixels in all: a PNG's header is read before it is decoded. An SVG
+  /// is refused for now.
   record picture {
     format: picture-format,
     data: list<u8>,

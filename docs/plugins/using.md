@@ -7,13 +7,16 @@
 > the desktop app takes the same flag: `cargo build --release -p coxswain-gui --features plugins`).
 > No release turns it on yet ([#1206](https://github.com/mwo-dk/coxswain/issues/1206)).
 
-A plugin shows a type of file Coxswain does not read itself. **Settings → Plugins**, in both
-apps, lists the plugins installed, installs one from its folder after showing what it is,
+A plugin shows a type of file Coxswain does not read itself: in the desktop app's preview pane
+and in the terminal app's viewer (**F3**). Find and Ask do not read a plugin's text yet
+([#1288](https://github.com/mwo-dk/coxswain/issues/1288)). **Settings → Plugins**, in
+both apps, lists the plugins installed, installs one from its folder after showing what it is,
 removes one, and says which plugin shows which type of file. Nothing here leaves the machine:
 a plugin is installed only by hand, from a folder on the disk.
 
 ## Contents
 
+- [A file shown through a plugin](#a-file-shown-through-a-plugin)
 - [Opening Settings → Plugins](#opening-settings--plugins)
 - [Installed plugins](#installed-plugins)
 - [Install from file](#install-from-file)
@@ -21,6 +24,54 @@ a plugin is installed only by hand, from a folder on the disk.
 - [The terminal app and the desktop app](#the-terminal-app-and-the-desktop-app)
 - [config.toml](#configtoml)
 - [Questions](#questions)
+
+## A file shown through a plugin
+
+When the cursor comes to a file an installed plugin reads (by its extension, its first bytes,
+or both, as the plugin's manifest says), Coxswain has no viewer of its own for it and the file is
+no text, or when the type is given to that plugin under [File types](#file-types), the plugin
+shows it:
+
+- **Desktop app:** the preview pane says *Shown by the plugin* with its name and version, then
+  the file's title and its content, drawn by Coxswain: text as text, a table as a table (the
+  first 200 rows of the first page, with how many there are in all), a tree indented (its first
+  2,000 nodes), a picture as a picture, a board game as a board with the piece names on its
+  squares and its first 2,000 moves listed. Long text is cut at 1 MiB, saying how much more there
+  is. A picture is a PNG (its header is read first; the web view draws it), drawn up to
+  16 megapixels and 8 MiB and not animated; a larger or animated one is named with its size and
+  its description instead. An SVG from a plugin is refused for now: the pane says *SVG
+  pictures from plugins are not supported yet; send a PNG*, until SVGs can be drawn in a process
+  of their own with limits ([#1289](https://github.com/mwo-dk/coxswain/issues/1289)). For a game, click the board, then **←** and **→**
+  step through the moves, **Home** and **End** go to the start and the end; the buttons under
+  the board and the list of moves do the same.
+- **Terminal app:** **F3** reads the file with the plugin (the status line says *Reading with …*
+  meanwhile) and opens the result in the viewer, its title saying *through* the plugin's name:
+  a table with its columns lined up, a tree indented, a game's fields and then the board before
+  the first move and after each move, one under the other (the viewer's **/** finds a move), up
+  to 4 MiB of lines in all, then a line saying how much more there is. A picture is named with
+  its size and its description: the terminal app does not draw it. While a plugin reads, **F3**
+  on another such file says so and starts nothing; when the cursor has moved on (or a dialog is
+  open) by the time it is done, the status line says it is ready instead of opening it.
+
+Everything a plugin returns is shown as text: control characters and direction overrides are
+replaced (joiners and the direction marks Persian and Hebrew need are kept), and nothing it sends
+is run or followed. When the plugin fails (it says it cannot read the file, runs
+out of fuel or memory, takes longer than 10 seconds, or breaks the contract), the preview pane
+or the status line says so with the plugin's name, and nothing else happens. The plugin gets the
+file read-only and the companion files its manifest names, which Coxswain opens for it beside the
+file (a link is not followed, on Windows a reparse point neither); a file only in the cloud is
+never read by a plugin, nor a companion that is only in the cloud (it counts as missing). In the
+desktop app a plugin runs once the cursor rests on a file for a moment, one run at a time.
+
+A plugin is compiled the first time it shows a file, then kept while the app runs.
+
+![The desktop app's preview pane on table.smp, a sample file whose type is given to the sample plugin: Shown by the plugin Sample reader 0.1.0, the title, and a table of three columns and two rows drawn by Coxswain](../screenshots/plugin-preview.png)
+
+![The desktop app's preview pane on game.smp: Shown by the plugin Sample reader 0.1.0, the game's field White A, a board of two squares with the piece wK, the buttons to step through the moves, the key line, and the move list](../screenshots/plugin-preview-game.png)
+
+![The desktop app's preview pane on loop.smp, a file the sample plugin loops on: one red line, Sample reader: the plugin ran out of fuel](../screenshots/plugin-preview-error.png)
+
+![The terminal app's viewer on launches.smp through the sample plugin: its title says through Sample reader, and the table's columns mission, date and crew are lined up with a rule under them](../screenshots/plugin-preview-tui.png)
 
 ## Opening Settings → Plugins
 
@@ -144,6 +195,13 @@ terminal app **Enter**) picks the other one.
 A sealed plugin reads only the file it is handed and the companion files its manifest names,
 which Coxswain opens for it. It never sees a path, a folder or the network.
 [The security model](security.md) has the whole of it.
+
+#### A plugin's preview says it failed. What now?
+
+The line names the plugin and why: the plugin's own message, *ran out of fuel* or *of memory*,
+*took too long*, or *broke the contract*. The file is not changed; Coxswain stopped the call.
+Tell the plugin's publisher, or turn its part off under its name in Settings → Plugins so
+Coxswain shows the file as text again.
 
 #### Is the publisher checked?
 

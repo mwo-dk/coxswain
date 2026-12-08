@@ -8,6 +8,10 @@ use std::fs::File;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+/// Held by every test that installs or removes plugins in the tests' one home: they share its
+/// plugins folder and the compiled cache.
+pub(super) static INSTALLS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn sample() -> &'static Plugin {
     static P: OnceLock<Plugin> = OnceLock::new();
     P.get_or_init(|| {
@@ -71,7 +75,10 @@ fn every_kind_comes_back_typed() {
     let Content::Picture(p) = run("picture").unwrap().content else {
         panic!()
     };
-    assert_eq!((p.format, p.alt.as_str()), (PictureFormat::Svg, "nothing"));
+    assert_eq!((p.format, p.alt.as_str()), (PictureFormat::Png, "four squares"));
+    // An SVG: refused, for now, with a plain line.
+    let Err(Error::Contract(why)) = run("svg") else { panic!("an SVG passed") };
+    assert!(why.iter().any(|w| w == content::SVG_REFUSED), "{why:?}");
     let Content::Game(g) = run("game").unwrap().content else {
         panic!()
     };
@@ -532,4 +539,38 @@ fn the_sealed_wasi_keeps_its_limits() {
     let (p, usage) = t.preview_measured("spin", vec![file("a.tsv", "")], &limits);
     assert_eq!(p, Err(Error::OutOfFuel));
     assert!(usage.fuel >= limits.fuel, "{usage:?}");
+}
+
+/// #1199: the sample installed (in the tests' own home) shows a sample file once its type is
+/// given to it (a text file stays Coxswain's until then); the preview runs through it.
+#[test]
+fn an_installed_plugin_shows_and_reads_a_file_it_claims() {
+    let _one = INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
+    let wasm = std::path::PathBuf::from(std::env::var_os("COXSWAIN_SAMPLE_PLUGIN").expect("COXSWAIN_SAMPLE_PLUGIN"));
+    let pkg = install::Package::read(&wasm.with_file_name("sample-plugin")).expect("the sample's package beside it");
+    pkg.load().unwrap();
+    pkg.install(true).unwrap();
+    let dir = std::env::temp_dir().join(format!("coxswain-plugin-claim-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("numbers.smp");
+    std::fs::write(&f, "SAMPLE1 table\na\tb\n1\t2\n").unwrap();
+    let other = dir.join("notes.smp");
+    std::fs::write(&other, "just words\n").unwrap();
+    assert!(registry::claim(&f).is_none(), "text: Coxswain's until its type is given to the plugin");
+    let mut cfg = crate::config::PluginsConfig::default();
+    cfg.types.insert("smp".into(), "sample/smp".into());
+    registry::set(&cfg);
+    let c = registry::claim(&f).expect("the sample claims it, chosen for .smp");
+    assert!(registry::claim(&other).is_none(), "not its bytes");
+    let p = run::preview(&f, &c).unwrap();
+    assert!(matches!(p.content, Content::Table(_)), "{p:?}");
+    assert!(content::lines(&p).contains("a │ b\n──┼──\n1 │ 2"), "{}", content::lines(&p));
+    assert_eq!(p.text, "smp text", "the read the type was given to");
+    // The part turned off: the choice no longer stands.
+    cfg.off.push("sample/smp".into());
+    registry::set(&cfg);
+    assert!(registry::claim(&f).is_none());
+    registry::set(&crate::config::PluginsConfig::default());
+    install::remove("sample").unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
 }

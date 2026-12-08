@@ -105,10 +105,12 @@ never the program. `coxswain --plugin test` shows the fuel and memory each file 
   sizes, tree depths, board shapes, piece numbers, a PNG's header and pixel size.
 - A plugin's error message is cut to 1 KiB, its control and direction characters replaced, so it
   shows as one plain line.
-- When the apps preview through plugins ([#1199](https://github.com/mwo-dk/coxswain/issues/1199)),
-  the texts a plugin returns will be shown with control and direction characters replaced, and an
-  SVG drawn only as an image, its scripts, links and outside references removed. Today only
-  `coxswain --plugin test` shows them, its lines with those characters replaced.
+- The apps show the texts a plugin returns with control characters and direction overrides
+  replaced (joiners and direction marks kept), never as markup. A picture must be a PNG whose
+  header says at most 16,384 pixels a side and 64 megapixels; the desktop app's web view decodes
+  it as an image (nothing else does), the terminal app names it. An SVG from a plugin is refused
+  for now: no SVG a plugin wrote is parsed or drawn until it can be in a process of its own with
+  limits on memory and time ([#1289](https://github.com/mwo-dk/coxswain/issues/1289)).
 
 ## Installing is a boundary too
 

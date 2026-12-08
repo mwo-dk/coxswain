@@ -72,8 +72,14 @@ impl Reader for Sample {
                 tree.push(1, "leaf", "1 KiB");
                 preview("tree", tree.finish())
             }
+            // A PNG of 2 by 2 pixels: red, green, blue, white.
             "picture" => preview(
                 "picture",
+                coxswain_plugin::picture(PictureFormat::Png, vec![137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 2, 8, 2, 0, 0, 0, 253, 212, 154, 115, 0, 0, 0, 20, 73, 68, 65, 84, 120, 156, 99, 248, 207, 192, 192, 0, 194, 12, 255, 255, 255, 255, 15, 0, 31, 238, 5, 251, 176, 184, 151, 201, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130], "four squares")?,
+            ),
+            // An SVG, which the host refuses for now.
+            "svg" => preview(
+                "svg",
                 coxswain_plugin::picture(
                     PictureFormat::Svg,
                     b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>".to_vec(),

@@ -72,6 +72,9 @@ pub use super::limits::*;
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
+/// Why an SVG picture from a plugin is refused, for now.
+pub const SVG_REFUSED: &str = "SVG pictures from plugins are not supported yet; send a PNG";
+
 /// At most this many broken rules are named; the rest are counted only by the first being there.
 pub const MAX_PROBLEMS: usize = 20;
 
@@ -220,10 +223,8 @@ fn picture(p: &mut Problems, pic: &Picture) {
                 ));
             }
         }
-        PictureFormat::Svg if std::str::from_utf8(d).is_err() => {
-            p.add(|| "the SVG picture is not UTF-8".into());
-        }
-        PictureFormat::Svg => {}
+        // Drawn only once it can be in a process of its own with limits on memory and time.
+        PictureFormat::Svg => p.add(|| SVG_REFUSED.into()),
     }
 }
 
@@ -314,9 +315,186 @@ pub fn plain_error(m: &str) -> String {
     out
 }
 
+/// What a plugin's text may not carry onto a screen: C0 and C1 controls (but for line breaks
+/// and tabs where they are kept), and the direction overrides and isolates that reorder what is
+/// around them. Joiners, variation selectors, soft hyphens and the direction marks Persian and
+/// Hebrew need stay.
+fn unsafe_char(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
+/// A plugin's text as it is shown: its line breaks (CRLF made LF) and tabs kept, `unsafe_char`s
+/// replaced.
+pub fn shown(s: &str) -> String {
+    s.replace("\r\n", "\n").chars().map(|c| if c != '\n' && c != '\t' && unsafe_char(c) { '\u{FFFD}' } else { c }).collect()
+}
+
+/// A cell, a label, a field, a title: one line, shown, its line breaks and tabs replaced too.
+pub fn line(s: &str) -> String {
+    s.chars().map(|c| if unsafe_char(c) { '\u{FFFD}' } else { c }).collect()
+}
+
+/// The widest a table's column is drawn in plain lines.
+const COLUMN: usize = 40;
+/// The most `lines` writes: past it, a line saying how much more there is.
+pub const MAX_LINES_TEXT: usize = 4 * MIB;
+/// The most moves a game's list shows.
+pub const MAX_MOVES_SHOWN: usize = 2000;
+
+/// The preview as plain lines, as the terminal app shows it: its title, then its content, at
+/// most `MAX_LINES_TEXT` (a mark says what is left out). A picture is named with its alt text
+/// (it is drawn in the desktop app); a game shows its fields, its moves, then the board before
+/// the first move and after each move, as many as fit.
+pub fn lines(p: &Preview) -> String {
+    // shortcut: columns counted in characters, so wide letters (CJK) misalign; unicode-width if asked.
+    let width = |s: &str| s.chars().count();
+    let mut out = format!("{}\n\n", line(&p.title));
+    let fit = |s: &str, w: usize| {
+        let mut t = String::new();
+        for c in s.chars() {
+            if width(&t) + 1 > w {
+                t.push('…');
+                break;
+            }
+            t.push(c);
+        }
+        let pad = w.saturating_sub(width(&t));
+        t + &" ".repeat(pad)
+    };
+    let full = |out: &String| out.len() >= MAX_LINES_TEXT;
+    let more = |out: &mut String, n: usize| out.push_str(&format!("\n{}\n", crate::t!("plugins.more", "n" => n)));
+    match &p.content {
+        Content::Text(t) => {
+            let t = shown(t);
+            let cut = (0..=MAX_LINES_TEXT.min(t.len())).rev().find(|&i| t.is_char_boundary(i)).unwrap_or(0);
+            out.push_str(&t[..cut]);
+            if cut < t.len() {
+                more(&mut out, t[cut..].lines().count());
+            }
+        }
+        Content::Table(t) => {
+            let cells = |r: &[String]| r.iter().map(|c| line(c)).collect::<Vec<_>>();
+            let head = cells(&t.columns);
+            let rows: Vec<Vec<String>> = t.rows.iter().map(|r| cells(r)).collect();
+            let widths: Vec<usize> = (0..head.len()).map(|i| std::iter::once(&head).chain(&rows).map(|r| width(&r[i])).max().unwrap_or(0).min(COLUMN)).collect();
+            let row = |r: &[String]| r.iter().zip(&widths).map(|(c, w)| fit(c, *w)).collect::<Vec<_>>().join(" │ ").trim_end().to_string();
+            out.push_str(&row(&head));
+            out.push('\n');
+            out.push_str(&widths.iter().map(|w| "─".repeat(*w)).collect::<Vec<_>>().join("─┼─"));
+            out.push('\n');
+            for (i, r) in rows.iter().enumerate() {
+                if full(&out) {
+                    more(&mut out, rows.len() - i);
+                    break;
+                }
+                out.push_str(&row(r));
+                out.push('\n');
+            }
+            if let Some(n) = t.total.filter(|n| *n > t.rows.len() as u64) {
+                out.push_str(&format!("\n{}\n", crate::t!("plugins.rows_of", "shown" => t.rows.len(), "total" => n)));
+            }
+        }
+        Content::Tree(nodes) => {
+            for (i, n) in nodes.iter().enumerate() {
+                if full(&out) {
+                    more(&mut out, nodes.len() - i);
+                    break;
+                }
+                let detail = if n.detail.is_empty() { String::new() } else { format!("  {}", line(&n.detail)) };
+                out.push_str(&format!("{}{}{detail}\n", "  ".repeat(n.depth.min(64) as usize), line(&n.label)));
+            }
+        }
+        Content::Picture(pic) => {
+            // A PNG: `check` refuses an SVG for now.
+            let format = "PNG";
+            out.push_str(&format!("{}\n\n{}\n", crate::t!("plugins.picture_tui", "format" => format, "size" => crate::settings::human(pic.data.len() as u64)), line(&pic.alt)));
+        }
+        Content::Game(g) => {
+            for (i, f) in g.fields.iter().enumerate() {
+                if full(&out) {
+                    more(&mut out, g.fields.len() - i);
+                    break;
+                }
+                out.push_str(&format!("{}: {}\n", line(&f.name), line(&f.value)));
+            }
+            // Ten moves a line.
+            let shown_moves: Vec<String> = g.moves.iter().take(MAX_MOVES_SHOWN).enumerate().map(|(i, m)| format!("{}. {}", i + 1, line(m))).collect();
+            out.push('\n');
+            for ten in shown_moves.chunks(10) {
+                out.push_str(&ten.join("  "));
+                out.push('\n');
+            }
+            if g.moves.len() > MAX_MOVES_SHOWN {
+                more(&mut out, g.moves.len() - MAX_MOVES_SHOWN);
+            }
+            let pieces: Vec<String> = g.pieces.iter().map(|p| line(p)).collect();
+            let w = pieces.iter().map(|p| width(p)).max().unwrap_or(1).max(1);
+            for (i, b) in g.positions.iter().enumerate() {
+                if full(&out) {
+                    more(&mut out, g.positions.len() - i);
+                    break;
+                }
+                let head = match i {
+                    0 => crate::t!("plugins.game_start"),
+                    i => format!("{i}. {}", line(&g.moves[i - 1])),
+                };
+                out.push_str(&format!("\n{head}\n"));
+                for row in b.squares.chunks(usize::from(b.files.max(1))) {
+                    let cells: Vec<String> = row.iter().map(|&s| if s == 0 { fit("·", w) } else { fit(&pieces[usize::from(s) - 1], w) }).collect();
+                    out.push_str(cells.join(" ").trim_end());
+                    out.push('\n');
+                }
+            }
+        }
+    }
+    out
+}
+
+/// `bytes` in base64, for the desktop app (a picture's `data:` address, a board's squares).
+pub fn base64(bytes: &[u8]) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shown_keeps_what_scripts_need_and_replaces_what_reorders() {
+        // Persian with a zero-width non-joiner, Hebrew with a right-to-left mark, an emoji with
+        // its variation selector: kept. Controls and overrides: replaced. CRLF: LF.
+        let fa = "می\u{200C}خواهم";
+        let he = "שלום\u{200F} 12";
+        assert_eq!(shown(fa), fa);
+        assert_eq!(shown(he), he);
+        assert_eq!(shown("\u{2764}\u{FE0F}"), "\u{2764}\u{FE0F}");
+        assert_eq!(shown("a\r\nb\u{202E}c\u{2066}d\u{1b}e\u{85}f"), "a\nb\u{FFFD}c\u{FFFD}d\u{FFFD}e\u{FFFD}f");
+        assert_eq!(line("a\nb\tc"), "a\u{FFFD}b\u{FFFD}c");
+    }
+
+    #[test]
+    fn lines_stay_within_their_bound() {
+        let p = |content| Preview { title: "t".into(), text: String::new(), content };
+        let board = Board { files: 32, ranks: 32, squares: vec![1; 1024] };
+        let g = Game { fields: vec![], pieces: vec!["wK".into()], moves: vec!["a1-a2".into(); 10_000], positions: vec![board; 10_001] };
+        let out = lines(&p(Content::Game(g)));
+        assert!(out.len() < MAX_LINES_TEXT + 64 * 1024, "{}", out.len());
+        assert!(out.trim_end().lines().last().is_some_and(|l| l.starts_with('…')), "a mark at the end");
+        let text = lines(&p(Content::Text("x\n".repeat(4 * MIB))));
+        assert!(text.len() < MAX_LINES_TEXT + 1024);
+    }
+
+    #[test]
+    fn lines_show_each_kind_plainly() {
+        let p = |content| Preview { title: "T\u{202e}x".into(), text: String::new(), content };
+        assert!(lines(&p(Content::Text("a\u{1b}[31m\tb\nc".into()))).starts_with("T\u{fffd}x\n\na\u{fffd}[31m\tb\nc"));
+        let tree = lines(&p(Content::Tree(vec![TreeNode { depth: 0, label: "root".into(), detail: String::new() }, TreeNode { depth: 1, label: "leaf".into(), detail: "1 KiB".into() }])));
+        assert!(tree.ends_with("root\n  leaf  1 KiB\n"), "{tree}");
+        let g = lines(&p(Content::Game(Game { fields: vec![], pieces: vec!["K".into(), "q".into()], moves: vec!["Ka2".into()], positions: vec![Board { files: 2, ranks: 2, squares: vec![1, 0, 0, 2] }, Board { files: 2, ranks: 2, squares: vec![0, 0, 1, 2] }] })));
+        assert!(g.contains("\n1. Ka2\n") && g.contains("K ·\n· q\n") && g.contains("1. Ka2\n· ·\nK q\n"), "{g}");
+    }
 
     fn preview(content: Content) -> Preview {
         Preview {
@@ -372,11 +550,6 @@ mod tests {
             Content::Picture(Picture {
                 format: PictureFormat::Png,
                 data: png(16_384, 3_000),
-                alt: String::new(),
-            }),
-            Content::Picture(Picture {
-                format: PictureFormat::Svg,
-                data: b"<svg/>".to_vec(),
                 alt: String::new(),
             }),
             game(
@@ -438,7 +611,7 @@ mod tests {
             table(1, vec![vec!["x".repeat(MAX_CELL)]; 257], None),
             Content::Picture(Picture {
                 format: PictureFormat::Svg,
-                data: vec![0xff, 0xfe],
+                data: b"<svg/>".to_vec(),
                 alt: String::new(),
             }),
             game(1, vec![board(8, 8)]),

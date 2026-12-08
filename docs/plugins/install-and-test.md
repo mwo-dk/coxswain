@@ -4,8 +4,7 @@
 
 > **A preview for plugin authors.** No release of Coxswain carries plugins yet: the commands on
 > this page exist only in a terminal app built with `--features plugins`. Both apps built that way
-> also have [Settings → Plugins](using.md), and no preview uses an installed plugin yet
-> ([#1199](https://github.com/mwo-dk/coxswain/issues/1199)).
+> also have [Settings → Plugins](using.md) and preview files through the plugins installed.
 
 These commands install a plugin into your own plugins folder, list and remove what is installed,
 and run a plugin on files without the UI, checking what it returns against the contract. Nothing

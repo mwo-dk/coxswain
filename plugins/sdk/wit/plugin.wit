@@ -53,14 +53,14 @@ interface types {
   enum picture-format {
     /// Must start with the PNG signature.
     png,
-    /// UTF-8; Coxswain strips scripts, links and outside references before it is drawn.
+    /// UTF-8. Refused by the host for now (a picture must be a PNG): an SVG is drawn only once
+    /// it can be in a process of its own with limits on memory and time.
     svg,
   }
 
   /// A picture the plugin drew itself. At most 32 MiB; alt text at most 4 KiB. At most 16,384
-  /// pixels a side and 64 megapixels in all: a PNG's header is read before it is decoded, an
-  /// SVG's size attributes before it is drawn. An SVG is drawn only as an image (never inline in
-  /// a page); Coxswain caps its elements and nesting when it draws it.
+  /// pixels a side and 64 megapixels in all: a PNG's header is read before it is decoded. An SVG
+  /// is refused for now.
   record picture {
     format: picture-format,
     data: list<u8>,
