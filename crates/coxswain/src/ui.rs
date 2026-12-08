@@ -181,6 +181,13 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         Some(Dialog::Space(v)) => v.draw(f, &theme),
         Some(Dialog::Settings(_)) => crate::settings::draw(f, app),
         Some(Dialog::Guide(_)) => crate::guide::draw(f, app),
+        // A guide page's action menu: over the page, which stays in sight.
+        Some(Dialog::Menu { back: Some(b), .. }) if matches!(**b, Dialog::View { .. }) => {
+            if let Dialog::View { v, .. } = &mut **b {
+                v.draw(f, &theme);
+            }
+            dialog(f, app)
+        }
         Some(_) => dialog(f, app),
         None => {}
     }
@@ -904,7 +911,8 @@ fn dialog(f: &mut Frame, app: &mut App) {
                 lines.push((Some(i), ""));
             }
             let h = (lines.len() as u16 + 2 + !direct as u16).min(full.height.saturating_sub(2));
-            let inner = frame(f, app, centered(full, (kw + lw + 6) as u16, h), title);
+            // As wide as its title too: a guide page's menu is named after the page.
+            let inner = frame(f, app, centered(full, (kw + lw + 6).max(title.width() + 4) as u16, h), title);
             let mut y = inner.y;
             if !direct {
                 input_line(f, app, Rect { y, height: 1, ..inner }, filter);
