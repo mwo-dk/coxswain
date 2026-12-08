@@ -7241,8 +7241,16 @@ mod tests {
         let mut app = app(d.clone(), d.join("other"));
         app.manual_page(coxswain_core::manual::INDEX, 0, None);
         app.on_key(KeyEvent::new(CK::F(10), KeyModifiers::SHIFT));
-        let Some(Dialog::Menu { items, feature: "full_guide", back: Some(_), .. }) = &app.dialog else { panic!("no menu") };
+        let Some(Dialog::Menu { title, items, feature: "full_guide", back: Some(_), .. }) = &app.dialog else { panic!("no menu") };
         assert!(items.len() == 1 && items[0].key == "t");
+        // Drawn over the page, which stays in sight, with its whole title.
+        let title = title.clone();
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+        term.draw(|f| ui::draw(f, &mut app)).unwrap();
+        let buf = term.backend().buffer();
+        let rows: Vec<String> = (0..30).map(|y| (0..100).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>()).collect();
+        assert!(rows.iter().any(|r| r.contains(&title)), "{rows:#?}");
+        assert!(rows[0].contains("Markdown"), "the page's own title row: {rows:#?}");
         // With no one to translate (Ask off here) it says why, on the page.
         app.dialog_key(Key::new(KeyCode::Enter, false, false, false));
         assert!(matches!(&app.dialog, Some(Dialog::View { v, .. }) if v.guide.as_deref() == Some(coxswain_core::manual::INDEX)));
