@@ -334,9 +334,10 @@ fn shown(line: &str) -> String {
 pub enum Translator {
     /// Ask is off, or its built-in model is not downloaded: no button, a notice says why once.
     Off,
-    /// The built-in chat model, or a server on this machine: nothing leaves it.
+    /// The built-in chat model, or a model on a server on this machine: nothing leaves it.
     Here { model: String },
-    /// A server elsewhere: the page goes to `host`, asked first.
+    /// A server elsewhere, or an Ollama cloud model (`ollama.com`): the page goes to `host`,
+    /// asked first.
     Away { model: String, host: String },
 }
 
@@ -353,12 +354,12 @@ fn translator_for(cfg: &crate::config::SearchConfig, lang: &str) -> Translator {
     if let Some(m) = crate::chat::of(&cfg.ask_model) {
         return if m.installed() { Translator::Here { model: m.name.to_string() } } else { Translator::Off };
     }
-    let url = crate::settings::server_url(cfg);
     let model = cfg.ask_model.clone();
-    if crate::settings::is_local(&url) {
-        Translator::Here { model }
-    } else {
-        Translator::Away { model, host: crate::settings::host(&url).to_string() }
+    // A server elsewhere, or an Ollama cloud model on this one, which sends the page on to
+    // ollama.com: where Settings says Ask's questions go.
+    match crate::settings::leaves_to(cfg, "ask_model") {
+        None => Translator::Here { model },
+        Some(host) => Translator::Away { model, host },
     }
 }
 
@@ -614,6 +615,18 @@ mod tests {
         assert_eq!(translator_for(&cfg, "en-GB"), Translator::Off, "nothing to translate into");
         cfg.meaning_url = "http://gpu-box:11434".into();
         assert_eq!(translator_for(&cfg, "da"), Translator::Away { model: "qwen3:8b".into(), host: "gpu-box:11434".into() });
+    }
+
+    /// An Ollama cloud model on Ollama here sends the page on to ollama.com: asked first, as for
+    /// a server elsewhere.
+    #[test]
+    fn a_cloud_model_here_is_asked_first() {
+        let mut cfg = crate::config::SearchConfig::default();
+        cfg.meaning = true;
+        cfg.meaning_engine = "ollama".into();
+        cfg.meaning_url = "http://localhost:11434".into();
+        cfg.ask_model = "gpt-oss:120b-cloud".into();
+        assert_eq!(translator_for(&cfg, "da"), Translator::Away { model: "gpt-oss:120b-cloud".into(), host: "ollama.com".into() });
     }
 
     #[test]

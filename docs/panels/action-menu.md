@@ -174,6 +174,9 @@ back* under it ([The command line](../commands/command-line.md#the-output-flashe
 *Settings* shows **F12** there, the key every terminal passes on. It is drawn as a dialog with the headings in bold; letters filter it. The hint sits
 on the command line after the prompt, dimmed, and goes as soon as you type. Right-click with
 the mouse follows the *Right-click* setting; there is no **⋯** button and no Ctrl+right-click.
+On a page of the [full guide](full-guide.md#translate-this-page), **Shift+F10** opens that page's
+menu: *Translate into <language>* (*Show the English page* on a translation; with no model for
+it, or the app in English, choosing it says why), **Esc** back to the page.
 
 ## Questions
 

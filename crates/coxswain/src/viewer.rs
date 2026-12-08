@@ -120,6 +120,8 @@ pub enum Outcome {
     Original(PathBuf),
     /// A page of the built-in guide: translate it, or back to English (**t**).
     Translate(String),
+    /// A page of the built-in guide: its action menu (Shift+F10).
+    Menu,
 }
 
 /// What the file is read as.
@@ -994,6 +996,7 @@ impl Viewer {
             }
             (_, Some('p')) if !self.path.as_os_str().is_empty() => return Outcome::Pager(self.path.clone()),
             (_, Some('t')) if self.guide.is_some() => return Outcome::Translate(self.guide.clone().unwrap_or_default()),
+            _ if self.guide.is_some() && action == Some(Action::ActionMenu) => return Outcome::Menu,
             (_, Some('h')) if self.original.is_some() => return Outcome::Original(self.original.clone().unwrap_or_default()),
             (_, Some('F' | 'E')) if file && self.still() => {}
             (_, Some('F')) if file => self.set_follow(!self.follow),

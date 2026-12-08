@@ -74,10 +74,10 @@ model on your server. Nothing else is used, and nothing is downloaded for it.
 
 | | Desktop app | Terminal app |
 |---|---|---|
-| Start | *Translate into <language>* at the top of the guide | **t** in the viewer of a page (the key line names it) |
+| Start | *Translate into <language>* at the top of the guide | **t** in the viewer of a page (the key line names it), or *Translate into <language>* in its action menu (**Shift+F10**) |
 | While it comes | The page fills in as it is translated, under *Translating with <model>… Esc stops* | The text fills in, the line under it says *Translating with <model>… Esc stops* |
 | Marked | *Machine translation by <model>: it may be wrong. The English page is the guide.* above the page | The viewer's title ends *— machine translation by <model>* |
-| English again | *Show the English page* | **t** again |
+| English again | *Show the English page* | **t** again, or *Show the English page* in its action menu |
 
 A page goes to the model in pieces of a few paragraphs; code blocks are kept as they are and not
 sent. A whole translation is kept in Coxswain's cache, under `previews/guide/<language>/`, named
@@ -85,12 +85,19 @@ by the English page's text and the model: the next time it shows at once, and a 
 version is translated anew. Clear it with the previews in [Disk use](../reference/disk-use.md).
 A translation stopped half-way, or one the model cut short or left empty, is not kept: the page
 shows in English again with *The translation came back cut short or empty, so it was not kept.*
+A translated page keeps the English page's anchors on its headings, in order, so the contents and
+links to a part of the page land there in the translation too (as long as the model kept every
+heading).
 
-**Nothing leaves the machine** with the built-in chat model or a server on this machine
-(`localhost`, `127.0.0.1`, `::1`). With a server elsewhere the page goes there, so the button's
-tip names the server and the app asks first: *This page goes to <host> to be translated, the only
-thing that leaves this machine. Send it?* (desktop app: **Send** or **Cancel**; terminal app:
-press **t** again to send it). It asks again for every page.
+**Nothing leaves the machine** with the built-in chat model or a model on a server on this
+machine (`localhost`, `127.0.0.1`, `::1`). With a server elsewhere, or an Ollama cloud model
+(`:cloud`, `-cloud`, or one made from one) on Ollama here, which sends it on to `ollama.com`,
+the page goes there, so the button's tip names the server and the app asks first: *This page
+goes to <host> to be translated, the only thing that leaves this machine. Send it?* (desktop
+app: **Send** or **Cancel**; terminal app: press **t** again to send it). It asks again for every
+page; a page translated before shows at once, without asking, since nothing is sent for it.
+Settings → *Privacy and updates* lists it under what can leave, with the server: *Pages of the
+full guide you translate, after you say yes to each*.
 
 With Ask off, or the built-in chat model not downloaded, there is no *Translate* and the guide
 says once why: *Translate this page needs Ask with a model: the built-in chat model, or a
@@ -113,7 +120,7 @@ back to the list with **Esc**, or search for the page's name. **D** in Help open
 
 #### Can I read the guide in my language?
 
-With Ask set up, yes: *Translate into <language>* (terminal app: **t** on a page) has your own
+With Ask set up, yes: *Translate into <language>* (terminal app: **t** or **Shift+F10** on a page) has your own
 model translate the page, marked as a machine translation, the English one a click away. Without
 it the guide is in English; the features and their questions in F1 are in your language.
 

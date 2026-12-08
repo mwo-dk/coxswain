@@ -37,7 +37,7 @@ impl App {
             .enumerate()
             .map(|(i, &to)| MenuItem { key: (i + 1).to_string(), label: coxswain_core::i18n::tr(&format!("ebook.to_{to}"), &[]), run: MenuRun::Ebook(to, books.clone()), group: None })
             .collect();
-        self.dialog = Some(Dialog::Menu { title: t!("action.convert_ebook"), filter: String::new(), items, cursor: 0, direct: true, feature: "ebooks" });
+        self.dialog = Some(Dialog::Menu { title: t!("action.convert_ebook"), filter: String::new(), items, cursor: 0, direct: true, feature: "ebooks", back: None });
     }
 
     /// F3 on a book: its text in the viewer, made by calibre (once; then from the cache).

@@ -44,13 +44,17 @@
   /** Translate the page shown: kept from before, or made now and shown as it comes. `sure`:
    *  the user said yes to sending it to a server elsewhere. */
   async function translate(sure = false) {
-    if (tr.who.kind === "away" && !sure) return void (asking = true);
     asking = false;
     trError = "";
     const [path, me] = [m.path, ++run];
+    // Who translates now: a model's place can have been learnt since the guide opened.
+    tr = await invoke("manual_translator").then((x) => ({ ...x, off: tr.off }), () => tr);
+    if (me !== run) return;
+    // Kept from before: shown without asking, nothing is sent.
     const kept = await invoke("manual_cached", { path });
     if (me !== run) return;
     if (kept != null) return void (translated = kept);
+    if (tr.who.kind === "away" && !sure) return void (asking = true);
     const on = new Channel();
     on.onmessage = (text) => me === run && (translated = text);
     [translating, translated] = [true, ""];
@@ -70,7 +74,11 @@
     [translated, translating, asking, trError] = [null, false, false, ""];
   }
 
-  const close = () => (ui.modal = m.back ?? null);
+  /** Close; a translation on its way stops. */
+  function close() {
+    english();
+    ui.modal = m.back ?? null;
+  }
 
   /** Go to `path` at `anchor`; Back returns to where it was. */
   function go(path, anchor = "") {
@@ -91,16 +99,26 @@
   /** GitHub's anchor for a heading's text, as `manual::slug` makes it from the Markdown. */
   const slug = (s) => [...s.toLowerCase()].filter((c) => /[\p{L}\p{N}_ -]/u.test(c)).join("").replaceAll(" ", "-");
 
-  /** The page's HTML with its headings' anchors as GitHub has them (each made from its own
-   *  text, a repeated one `-1`, `-2` …), and each picture a link. */
-  function prepare(raw) {
-    const doc = new DOMParser().parseFromString(raw, "text/html");
+  const HEADINGS = "h1, h2, h3, h4, h5, h6";
+  /** The anchors of a page's headings as GitHub has them: each made from its own text, a
+   *  repeated one `-1`, `-2` … */
+  function anchors(doc) {
     const seen = {};
-    for (const h of doc.querySelectorAll("h1, h2, h3, h4, h5, h6")) {
+    return [...doc.querySelectorAll(HEADINGS)].map((h) => {
       const s = slug(h.textContent.trim());
       const n = (seen[s] = (seen[s] ?? -1) + 1);
-      h.id = n ? `${s}-${n}` : s;
-    }
+      return n ? `${s}-${n}` : s;
+    });
+  }
+
+  /** The page's HTML with its headings' anchors, and each picture a link. A translation's
+   *  headings take the English page's anchors (`english`, its HTML) in order, so the contents
+   *  and links to `#anchor` land on it too. */
+  function prepare(raw, english = null) {
+    const doc = new DOMParser().parseFromString(raw, "text/html");
+    const own = anchors(doc);
+    const ids = english == null ? own : anchors(new DOMParser().parseFromString(english, "text/html"));
+    doc.querySelectorAll(HEADINGS).forEach((h, i) => (h.id = ids[i] ?? own[i]));
     for (const p of doc.querySelectorAll("picture, img")) {
       if (!p.isConnected) continue;
       const img = p.tagName === "IMG" ? p : p.querySelector("img");
@@ -123,7 +141,8 @@
         if (key !== drawn) {
           if (page?.path !== path) page = await invoke("manual_page", { path });
           const p = page;
-          const out = prepare(await renderMarkdown(text ?? p.text));
+          if (text != null) p.html ??= await renderMarkdown(p.text);
+          const out = prepare(await renderMarkdown(text ?? p.text), text == null ? null : p.html);
           if (m.path !== path || translated !== text) return;
           const moved = drawn.split("\n")[0] !== path;
           [html, title, error, drawn] = [out, p.title, "", key];
