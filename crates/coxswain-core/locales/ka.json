@@ -3805,6 +3805,7 @@
  "settings.cost.cpu": "პროცესორის დრო",
  "settings.cost.disk": "ადგილი დისკზე",
  "settings.cost.leaves": "შეიძლება დატოვოს ეს კომპიუტერი",
+ "settings.ollama_maybe": "შესაძლოა ollama.com",
  "settings.cost.network": "ჩამოტვირთვები",
  "settings.details": "დეტალები",
  "settings.find": "პარამეტრის ძებნა…",

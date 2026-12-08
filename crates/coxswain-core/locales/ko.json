@@ -3742,6 +3742,7 @@
  "settings.cost.cpu": "CPU 시간",
  "settings.cost.disk": "디스크 공간",
  "settings.cost.leaves": "이 컴퓨터 밖으로 나갈 수 있음",
+ "settings.ollama_maybe": "ollama.com(가능성 있음)",
  "settings.cost.network": "다운로드",
  "settings.details": "자세히",
  "settings.find": "설정 찾기…",

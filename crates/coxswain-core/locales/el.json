@@ -3818,6 +3818,7 @@
  "settings.cost.cpu": "χρόνος επεξεργαστή",
  "settings.cost.disk": "χώρος στον δίσκο",
  "settings.cost.leaves": "μπορεί να φύγει από αυτόν τον υπολογιστή",
+ "settings.ollama_maybe": "ίσως ollama.com",
  "settings.cost.network": "λήψεις",
  "settings.details": "Λεπτομέρειες",
  "settings.find": "Εύρεση ρύθμισης…",

@@ -3818,6 +3818,7 @@
  "settings.cost.cpu": "processortid",
  "settings.cost.disk": "diskplads",
  "settings.cost.leaves": "kan forlade denne maskine",
+ "settings.ollama_maybe": "måske ollama.com",
  "settings.cost.network": "downloads",
  "settings.details": "Detaljer",
  "settings.find": "Find en indstilling…",

@@ -3805,6 +3805,7 @@
  "settings.cost.cpu": "պրոցեսորի ժամանակ",
  "settings.cost.disk": "սկավառակի տարածք",
  "settings.cost.leaves": "կարող է լքել այս համակարգիչը",
+ "settings.ollama_maybe": "գուցե ollama.com",
  "settings.cost.network": "ներբեռնումներ",
  "settings.details": "Մանրամասներ",
  "settings.find": "Գտնել կարգավորում…",

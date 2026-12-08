@@ -3894,6 +3894,7 @@
  "settings.cost.cpu": "čas procesoru",
  "settings.cost.disk": "místo na disku",
  "settings.cost.leaves": "může opustit tento počítač",
+ "settings.ollama_maybe": "možná ollama.com",
  "settings.cost.network": "stahování",
  "settings.details": "Podrobnosti",
  "settings.find": "Najít nastavení…",

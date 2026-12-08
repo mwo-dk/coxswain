@@ -3818,6 +3818,7 @@
  "settings.cost.cpu": "processor time",
  "settings.cost.disk": "disk space",
  "settings.cost.leaves": "can leave this machine",
+ "settings.ollama_maybe": "perhaps ollama.com",
  "settings.cost.network": "downloads",
  "settings.details": "Details",
  "settings.find": "Find a setting…",

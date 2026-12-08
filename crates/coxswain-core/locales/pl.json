@@ -3970,6 +3970,7 @@
  "settings.cost.cpu": "czas procesora",
  "settings.cost.disk": "miejsce na dysku",
  "settings.cost.leaves": "może opuścić ten komputer",
+ "settings.ollama_maybe": "może ollama.com",
  "settings.cost.network": "pobieranie",
  "settings.details": "Szczegóły",
  "settings.find": "Znajdź ustawienie…",

@@ -3818,6 +3818,7 @@
  "settings.cost.cpu": "processortijd",
  "settings.cost.disk": "schijfruimte",
  "settings.cost.leaves": "kan deze computer verlaten",
+ "settings.ollama_maybe": "misschien ollama.com",
  "settings.cost.network": "downloads",
  "settings.details": "Details",
  "settings.find": "Een instelling zoeken…",

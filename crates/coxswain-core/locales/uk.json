@@ -3970,6 +3970,7 @@
  "settings.cost.cpu": "час процесора",
  "settings.cost.disk": "місце на диску",
  "settings.cost.leaves": "може залишити цей комп’ютер",
+ "settings.ollama_maybe": "можливо ollama.com",
  "settings.cost.network": "завантаження",
  "settings.details": "Подробиці",
  "settings.find": "Знайти налаштування…",

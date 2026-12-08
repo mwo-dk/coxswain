@@ -3818,6 +3818,7 @@
  "settings.cost.cpu": "prosessortid",
  "settings.cost.disk": "diskplass",
  "settings.cost.leaves": "kan forlate denne maskinen",
+ "settings.ollama_maybe": "kanskje ollama.com",
  "settings.cost.network": "nedlastingar",
  "settings.details": "Detaljar",
  "settings.find": "Søk etter ei innstilling…",
