@@ -6,6 +6,11 @@
 
 #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
 pub mod cache;
+/// No engine, so nothing compiled to keep (#1198).
+#[cfg(any(target_os = "openbsd", target_os = "netbsd"))]
+pub mod cache {
+    pub fn forget(_wasm: &[u8]) {}
+}
 pub mod content;
 pub mod install;
 pub mod limits;
@@ -124,6 +129,9 @@ pub struct Plugin(());
 #[cfg(any(target_os = "openbsd", target_os = "netbsd"))]
 impl Plugin {
     pub fn load(_wasm: &[u8], _limits: &Limits) -> Result<Plugin, Error> {
+        Err(Error::NoEngine)
+    }
+    pub fn load_cached(_wasm: &[u8], _limits: &Limits) -> Result<Plugin, Error> {
         Err(Error::NoEngine)
     }
     pub fn preview(
