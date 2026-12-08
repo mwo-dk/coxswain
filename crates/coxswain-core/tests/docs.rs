@@ -227,6 +227,10 @@ fn f1_texts_name_keys_by_their_action() {
         ("feature.settings_window.q3", "Ctrl+,"),
         ("feature.settings_window.a3", "Ctrl+,"),
         ("help.also4", "Ctrl+U"),
+        ("feature.first_run.try3", "Backspace"),
+        ("feature.moving.a3", "Backspace"),
+        ("feature.moving.q3", "Backspace"),
+        ("feature.quick_search.try3", "Backspace"),
     ];
     let cfg = Config::default();
     // An F-key or a key with a modifier: `Enter`, `+` or `Space` are words too.
@@ -236,6 +240,13 @@ fn f1_texts_name_keys_by_their_action() {
         .map(|k| written(k))
         .filter(|k| (k.len() > 1 && k.contains('+')) || (k.starts_with('F') && k[1..].parse::<u8>().is_ok()))
         .collect();
+    // One-word defaults checked too, but not the keys of dialogs, prompts and lists, which no
+    // action has.
+    const DIALOG_KEYS: &[&str] = &["Enter", "Esc", "Tab", "Space", "Delete", "Insert", "Home", "End", "PageUp", "PageDown", "Up", "Down", "Left", "Right", "Menu"];
+    let mut keys = keys;
+    keys.extend(Action::ALL.iter().flat_map(|a| cfg.keys.get(a).into_iter().flatten()).map(|k| written(k)).filter(|k| k.len() > 1 && !k.contains('+') && k.chars().all(|c| c.is_ascii_alphabetic()) && !DIALOG_KEYS.contains(&k.as_str())));
+    keys.sort();
+    keys.dedup();
     let edge = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '+');
     let mut found = vec![];
     for e in std::fs::read_dir(root().join("crates/coxswain-core/locales")).unwrap() {

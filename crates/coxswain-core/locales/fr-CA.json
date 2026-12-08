@@ -827,7 +827,7 @@
  "feature.zfs_snapshots.q3": "Puis-je créer ou détruire des instantanés depuis Coxswain?",
  "feature.zfs_snapshots.try1": "Il faut un dossier sur ZFS (FreeBSD, Linux avec OpenZFS, macOS avec OpenZFS, ou illumos dans l’app de terminal) avec au moins un instantané; aucun root n’est nécessaire. Rien n’est jamais écrit dans un instantané.",
  "feature.zfs_snapshots.try3": "Appuyez sur Enter sur un instantané : le dossier tel qu’il était alors. Déplacez-vous; sur un fichier, le volet d’aperçu de l’app de bureau ({toggle_preview}) le montre avec un commutateur Fichier / Diff; dans l’app de terminal, Enter montre le diff.",
- "feature.zfs_snapshots.try4": "Mettez le curseur sur un ancien fichier et appuyez sur {copy} : la boîte propose le dossier de l’autre panneau, et Enter copie l’ancienne version vers l’extérieur, jamais par-dessus un fichier existant. Backspace remonte et revient à la liste; {snapshots} dans un instantané y revient directement.",
+ "feature.zfs_snapshots.try4": "Mettez le curseur sur un ancien fichier et appuyez sur {copy} : la boîte propose le dossier de l’autre panneau, et Enter copie l’ancienne version vers l’extérieur, jamais par-dessus un fichier existant. {parent} remonte et revient à la liste; {snapshots} dans un instantané y revient directement.",
  "feature.zfs_snapshots.what": "{snapshots} liste les instantanés d’un dataset ZFS; ouvrez-en un pour parcourir le dossier tel qu’il était et recopier d’anciens fichiers.",
  "find.empty": "Tapez un nom (*.pdf, ext:md), des mots tirés d’un fichier ou une question terminée par?",
  "geo.to.cog": "En GeoTIFF optimisé pour l’infonuagique",
