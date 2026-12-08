@@ -61,7 +61,8 @@ The pictures are not built in (they are some 60 MB): each shows as *Picture: …
 description, a link that opens it on GitHub. Built in, the guide adds about 1 MB to each app:
 its Markdown, compressed.
 
-A copy of the terminal app built from crates.io (`cargo install coxswain`) has no `docs/` to
+A copy of the terminal app built from crates.io (`cargo install coxswain`, and so a pkgsrc
+package that builds from the crates.io files) has no `docs/` to
 build the guide from: there **Read more** and *Full guide* open the page on GitHub in your
 browser instead, and say so.
 
