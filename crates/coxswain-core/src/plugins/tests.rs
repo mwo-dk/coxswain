@@ -8,6 +8,10 @@ use std::fs::File;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+/// Held by every test that installs or removes plugins in the tests' one home: they share its
+/// plugins folder and the compiled cache.
+pub(super) static INSTALLS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn sample() -> &'static Plugin {
     static P: OnceLock<Plugin> = OnceLock::new();
     P.get_or_init(|| {
@@ -541,6 +545,7 @@ fn the_sealed_wasi_keeps_its_limits() {
 /// given to it (a text file stays Coxswain's until then); the preview runs through it.
 #[test]
 fn an_installed_plugin_shows_and_reads_a_file_it_claims() {
+    let _one = INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
     let wasm = std::path::PathBuf::from(std::env::var_os("COXSWAIN_SAMPLE_PLUGIN").expect("COXSWAIN_SAMPLE_PLUGIN"));
     let pkg = install::Package::read(&wasm.with_file_name("sample-plugin")).expect("the sample's package beside it");
     pkg.load().unwrap();

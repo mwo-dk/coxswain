@@ -3,7 +3,7 @@
 //! gigabytes is refused before it is compiled. The tests that compile use the sample plugin
 //! (COXSWAIN_SAMPLE_PLUGIN, as `plugins::tests`).
 
-use super::super::tests::{component_importing, component_with_a_function_of, leb};
+use super::super::tests::{INSTALLS, component_importing, component_with_a_function_of, leb};
 use super::super::{Limits, Plugin, wasm};
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -522,6 +522,7 @@ fn ino(p: &Path) -> u64 {
 
 #[test]
 fn a_compile_in_the_child_is_kept_loaded_from_the_cache_and_removed_with_its_plugin() {
+    let _one = INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
     let wasm = sample();
     let dir = cache_dir();
     let key = Key::new(&wasm::engine_with(false).unwrap(), &wasm);
@@ -591,6 +592,7 @@ fn a_failed_load_leaves_no_lock() {
 
 #[test]
 fn a_replaced_version_takes_its_compiled_code_with_it() {
+    let _one = INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
     use super::super::install::{self, Package};
     let sample = Path::new(&std::env::var_os("COXSWAIN_SAMPLE_PLUGIN").unwrap())
         .parent()
