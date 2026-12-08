@@ -639,3 +639,52 @@ fn a_replaced_version_takes_its_compiled_code_with_it() {
     install::remove("sample-replaced").unwrap();
     assert!(!compiled(&wasm_two));
 }
+
+/// #1292: a plugin larger than this process compiles (8 MiB) is compiled at install, in the
+/// child, and kept; a preview loads that code, so the plugin shows its files.
+#[test]
+fn a_plugin_too_large_for_this_process_shows_files_from_the_code_compiled_at_install() {
+    let _one = INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
+    use super::super::{install, registry, run};
+    let sample = Path::new(&std::env::var_os("COXSWAIN_SAMPLE_PLUGIN").unwrap())
+        .parent()
+        .unwrap()
+        .join("sample-plugin");
+    let t = Tmp::new();
+    let d = t.0.join("package");
+    std::fs::create_dir_all(&d).unwrap();
+    let toml = std::fs::read_to_string(sample.join("plugin.toml"))
+        .unwrap()
+        .replace("id = \"sample\"", "id = \"sample-large\"");
+    std::fs::write(d.join("plugin.toml"), toml).unwrap();
+    // The sample with a custom section of 9 MiB: id 0, its size, a name of length 1, "p", zeros.
+    let mut wasm = std::fs::read(sample.join("sample.wasm")).unwrap();
+    let pad = 9 * 1024 * 1024;
+    wasm.push(0);
+    leb(pad + 2, &mut wasm);
+    wasm.extend_from_slice(&[1, b'p']);
+    wasm.resize(wasm.len() + pad, 0);
+    std::fs::write(d.join("sample.wasm"), &wasm).unwrap();
+    assert!(matches!(
+        Plugin::load(&wasm, &Limits::default()),
+        Err(Error::TooLarge)
+    ));
+    // The apps compile it in their child when it is installed; here this test binary is that
+    // child, and the install finds its code kept.
+    let key = Key::new(&wasm::engine_with(false).unwrap(), &wasm);
+    assert_eq!(compile(&cache_dir(), &key, &wasm), Ok(()));
+    let pkg = install::Package::read(&d).unwrap();
+    pkg.load().unwrap();
+    pkg.install(true).unwrap();
+
+    let f = t.0.join("numbers.smp");
+    std::fs::write(&f, "SAMPLE1 table\na\tb\n1\t2\n").unwrap();
+    let mut cfg = crate::config::PluginsConfig::default();
+    cfg.types.insert("smp".into(), "sample-large/smp".into());
+    registry::set(&cfg);
+    let shown = registry::claim(&f).map(|c| run::preview(&f, &c));
+    registry::set(&crate::config::PluginsConfig::default());
+    install::remove("sample-large").unwrap();
+    let p = shown.expect("claimed by the large plugin, chosen for .smp");
+    assert!(p.is_ok(), "{p:?}");
+}
