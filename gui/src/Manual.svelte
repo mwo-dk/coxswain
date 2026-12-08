@@ -68,6 +68,9 @@
     }
   }
   /** Back to the English page; a translation still coming stops. */
+  // A model whose place is not known yet may go to ollama.com: asked as "may go", not "goes to perhaps".
+  const unsure = () => tr.who.host === t("settings.ollama_maybe");
+
   function english() {
     if (translating) invoke("manual_translate_stop");
     run++;
@@ -212,7 +215,7 @@
       <span class="note">{t("manual.english")}</span>
       <span class="grow"></span>
       {#if tr.who.kind !== "off" && translated == null && !asking}
-        <button title={tr.who.kind === "away" ? t("manual.translate_away_tip", { host: tr.who.host }) : t("manual.translate_tip", { model: tr.who.model })} onclick={() => translate()}>{t("manual.translate", { language: tr.language })}</button>
+        <button title={tr.who.kind === "away" ? t(unsure() ? "manual.translate_maybe_tip" : "manual.translate_away_tip", { host: tr.who.host }) : t("manual.translate_tip", { model: tr.who.model })} onclick={() => translate()}>{t("manual.translate", { language: tr.language })}</button>
       {/if}
       <button disabled={!m.history?.length} title={t("manual.back_tip")} onclick={back}>← {t("manual.back")}</button>
       <button onclick={() => go("docs/README.md")}>{t("manual.contents")}</button>
@@ -220,7 +223,7 @@
     </header>
     {#if tr.off}<p class="note">{tr.off}</p>{/if}
     {#if asking}
-      <p class="ask">{t("manual.translate_away", { host: tr.who.host })} <button class="primary" onclick={() => translate(true)}>{t("manual.send")}</button> <button onclick={english}>{t("common.cancel")}</button></p>
+      <p class="ask">{t(unsure() ? "manual.translate_maybe" : "manual.translate_away", { host: tr.who.host })} <button class="primary" onclick={() => translate(true)}>{t("manual.send")}</button> <button onclick={english}>{t("common.cancel")}</button></p>
     {/if}
     {#if translated != null}
       <p class="machine">{translating ? t("manual.translating", { model: tr.who.model }) : t("manual.machine", { model: tr.who.model })} <button onclick={english}>{t("manual.show_english")}</button></p>

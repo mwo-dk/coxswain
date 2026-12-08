@@ -869,6 +869,8 @@
  "long.saved": "Fichiers longs dans {name} : enregistré; l’assistant de recherche le prend en compte.",
  "manual.translate_away": "Cette page part vers {host} pour être traduite, la seule chose qui quitte cette machine. L’envoyer?",
  "manual.translate_away_tip": "Envoie cette page à {host} pour la traduire; demande d’abord",
+ "manual.translate_maybe": "Cette page peut partir vers ollama.com pour être traduite, la seule chose qui quitte cette machine. L’envoyer?",
+ "manual.translate_maybe_tip": "Peut envoyer cette page à ollama.com pour la traduire; demande d’abord",
  "manual.translate_tip": "Traduit cette page avec {model} sur cette machine; rien ne la quitte",
  "models.confirm": "{model} est utilisé. Le supprimer quand même?",
  "notice.bin_mac": "macOS : Coxswain ne liste la corbeille qu’avec l’accès complet au disque (Réglages Système → Confidentialité et sécurité → Accès complet au disque); sans lui, la corbeille s’ouvre dans le Finder. Coxswain ne peut pas remettre les fichiers en place, seulement les supprimer définitivement.",

@@ -581,7 +581,7 @@ async fn manual_translate(path: String, sure: bool, on_text: tauri::ipc::Channel
     let cfg = ctx.cfg().search.clone();
     match coxswain_core::manual::translator(&cfg) {
         Translator::Off => return Err(coxswain_core::t!("manual.translate_off")),
-        Translator::Away { host, .. } if !sure => return Err(coxswain_core::t!("manual.translate_away", "host" => host)),
+        Translator::Away { host, .. } if !sure => return Err(coxswain_core::manual::send_question(&host, false)),
         _ => {}
     }
     let me = TRANSLATING.fetch_add(1, Ordering::SeqCst) + 1;
