@@ -22,8 +22,9 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 const MANIFEST: &str = "plugin.toml";
-/// A `.zip` package at most: the entry's cap and room for the manifest and a few small files.
-const MAX_ZIP: usize = 16 * 1024 * 1024;
+/// A `.zip` package at most: the entry's cap (`Limits::default().wasm_bytes`, 64 MiB, stored
+/// unpacked at worst) and room for the manifest and a few small files.
+const MAX_ZIP: usize = 65 * 1024 * 1024;
 /// Entries a `.zip` package may hold: its two files, a folder above them, a licence, a readme.
 const MAX_ENTRIES: usize = 64;
 

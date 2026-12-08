@@ -60,7 +60,7 @@ copied.
 
 A `.zip` holds `plugin.toml` and its entry either at its top or in one folder there
 (`csv-reader-1.0.0/plugin.toml`, as zipping the folder makes it); a readme or a licence beside
-them is allowed and left out. The `.zip` is read into memory whole (at most 16 MiB) and every
+them is allowed and left out. The `.zip` is read into memory whole (at most 65 MiB) and every
 entry in it is checked before anything is unpacked. Any one of these refuses the whole package,
 with *PATH is refused as a plugin package:* and the reason:
 
@@ -79,7 +79,7 @@ with *PATH is refused as a plugin package:* and the reason:
 | A file stored (not packed) with its sizes written after it (a data descriptor), unless it is empty | *… is stored with its sizes written after it*: its end could only be told from the directory |
 | A compression method other than stored or deflate | as the archives code reads them |
 
-Only `plugin.toml` and its entry are unpacked, each against its cap (64 KiB and 8 MiB) as it is
+Only `plugin.toml` and its entry are unpacked, each against its cap (64 KiB and 64 MiB) as it is
 unpacked, so a zip bomb, or an entry whose stated size is false, stops at the cap. Then the same
 checks as for a folder follow.
 

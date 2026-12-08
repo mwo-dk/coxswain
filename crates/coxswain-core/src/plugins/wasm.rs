@@ -508,7 +508,7 @@ impl Plugin {
             return Err(Error::TooLarge);
         }
         let dir = cache::Dir::open(&folder, true).map_err(|e| {
-            Error::Load(format!(
+            Error::Again(format!(
                 "the plugin cache {} cannot be used: {e}",
                 folder.display()
             ))
@@ -530,7 +530,7 @@ impl Plugin {
             // Read twice: once more after a passing fault.
             Some(Ok(())) => Plugin::from_cache(&engine, &dir, &key)
                 .or_else(|| Plugin::from_cache(&engine, &dir, &key))
-                .unwrap_or_else(|| Err(Error::Load("the compiled plugin was not kept".into()))),
+                .unwrap_or_else(|| Err(Error::Again("the compiled plugin was not kept".into()))),
             Some(Err(e)) => Err(e),
             // No compiler registered (a library user, a test): compiled in this process, under
             // its tight caps, and kept.
@@ -546,7 +546,10 @@ impl Plugin {
             })(),
         };
         if let Err(e) = &got {
-            cache::note_failed(&key, e);
+            // One that may pass is tried again (`run`'s slots say when).
+            if !matches!(e, Error::Again(_)) {
+                cache::note_failed(&key, e);
+            }
             // Nothing to wait for any more: its lock goes.
             cache::unlock_failed(&dir, &key, lock);
         }

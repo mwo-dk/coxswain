@@ -491,7 +491,7 @@ fn a_compile_that_hangs_is_stopped_and_its_half_file_removed() {
         },
     );
     assert!(
-        matches!(&got, Err(Error::Load(m)) if m.contains("longer")),
+        matches!(&got, Err(Error::Again(m)) if m.contains("longer")),
         "{got:?}"
     );
     let pid = seen
@@ -553,7 +553,7 @@ fn a_compile_in_the_child_is_kept_loaded_from_the_cache_and_removed_with_its_plu
     let other = Key::of(&wasm::engine_with(false).unwrap(), &wasm, "0.0.1");
     let got = compile(&dir, &other, &wasm);
     assert!(
-        matches!(&got, Err(Error::Load(m)) if m.contains("updated")),
+        matches!(&got, Err(Error::Again(m)) if m.contains("updated")),
         "{got:?}"
     );
 

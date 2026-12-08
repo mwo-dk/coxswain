@@ -29,6 +29,8 @@ use std::time::{Duration, Instant, SystemTime};
 /// stdin, the key it must have in `KEY`; the child writes its cache file, which the parent then
 /// checks like any other.
 pub const ARG: &str = "--plugin-compile";
+/// The child's exit status for a failure that may pass.
+const AGAIN: i32 = 3;
 const KEY: &str = "COXSWAIN_PLUGIN_KEY";
 const MAGIC: &[u8; 8] = b"CXPLGC01";
 const HEADER: usize = 8 + 32 + 8 + 32;
@@ -521,7 +523,8 @@ pub(super) fn unlock_failed(dir: &Dir, key: &Key, lock: Option<File>) {
     dir.remove(&format!("{}.lock", key.name()));
 }
 
-/// Keys whose compile failed or ran out of time in this run: not tried again until the next.
+/// Keys whose compile failed in this run: not tried again until the next. A failure that may
+/// pass (`Error::Again`) is not kept here.
 static FAILED: OnceLock<Mutex<HashMap<[u8; 32], Error>>> = OnceLock::new();
 
 pub(super) fn failed(key: &Key) -> Option<Error> {
@@ -619,7 +622,7 @@ pub(super) fn child() -> i32 {
             // refused before any work.
             let key = Key::new(&super::wasm::engine_with(true)?, &wasm);
             if std::env::var(KEY).ok().as_deref() != Some(hex(&key.full).as_str()) {
-                return Err(Error::Load(
+                return Err(Error::Again(
                     "Coxswain was updated while it ran: start it again".into(),
                 ));
             }
@@ -632,9 +635,18 @@ pub(super) fn child() -> i32 {
     match got {
         Ok(()) => 0,
         Err(e) => {
-            // The parent says *cannot be loaded* itself.
+            // The parent says *cannot be loaded* itself. Exit 3: a failure that may pass (this
+            // run is another version, the cache could not be written), tried again later.
             match e {
                 Error::Load(m) => eprintln!("{m}"),
+                Error::Again(m) => {
+                    eprintln!("{m}");
+                    return AGAIN;
+                }
+                Error::Io(m) => {
+                    eprintln!("the compiled plugin cannot be kept: {m}");
+                    return AGAIN;
+                }
                 e => eprintln!("{e}"),
             }
             1
@@ -672,13 +684,13 @@ pub(super) fn run_child(
     // CREATE_NO_WINDOW: the desktop app's child flashes no console.
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000);
-    let cannot = |e: std::io::Error| Error::Load(format!("the compiler cannot be started: {e}"));
+    let cannot = |e: std::io::Error| Error::Again(format!("the compiler cannot be started: {e}"));
     let mut child = c.spawn().map_err(cannot)?;
     let pid = child.id();
     let (Some(mut stdin), Some(mut stderr)) = (child.stdin.take(), child.stderr.take()) else {
         let _ = child.kill();
         let _ = child.wait();
-        return Err(Error::Load("the compiler cannot be started".into()));
+        return Err(Error::Again("the compiler cannot be started".into()));
     };
     let wasm = wasm.to_vec();
     // A child that stops reading cannot hold the write: it runs on a thread of its own.
@@ -731,16 +743,19 @@ pub(super) fn run_child(
             "compiling took more than {} GiB",
             CHILD_MEMORY >> 30
         ))),
-        None => Err(Error::Load(format!(
-            "compiling took longer than {} s; it is tried again when Coxswain next starts",
+        None => Err(Error::Again(format!(
+            "compiling took longer than {} s",
             deadline.as_secs()
         ))),
         Some(s) if s.success() => Ok(()),
-        Some(_) => Err(Error::Load(super::content::plain_error(
-            said.lines()
-                .next()
-                .unwrap_or("the compiler stopped (out of memory?)"),
-        ))),
+        Some(s) => {
+            let said = super::content::plain_error(
+                said.lines()
+                    .next()
+                    .unwrap_or("the compiler stopped (out of memory?)"),
+            );
+            Err(if s.code() == Some(AGAIN) { Error::Again(said) } else { Error::Load(said) })
+        }
     }
 }
 

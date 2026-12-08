@@ -590,6 +590,8 @@ fn a_zip_bomb_unpacks_no_more_than_the_caps() {
     );
     patch(&z, &4096u32.to_le_bytes(), &4095u32.to_le_bytes());
     assert!(refusal(&z).contains("two headers"));
+    // A package holds any entry the host takes, stored unpacked (#1293).
+    assert!(MAX_ZIP > Limits::default().wasm_bytes);
     // A file over the package's own cap is not read at all.
     let huge = d.0.join("huge.zip");
     fs::File::create(&huge)

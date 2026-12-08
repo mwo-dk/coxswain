@@ -9,6 +9,7 @@ use super::registry::Claim;
 use super::{Error, Limits, Plugin, install};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 /// What tells an installed plugin's build apart: its id, version, and its entry file's size
 /// and time, so a plugin installed again under the same version is compiled again.
@@ -17,14 +18,34 @@ type Key = (String, String, u64, Option<std::time::SystemTime>);
 /// The plugins compiled so far, or why one did not compile: a preview does not compile one
 /// again, nor try again one that failed, until it is installed anew. Each plugin has a slot of
 /// its own, filled without `LOADED` held: a compile in the child (up to its deadline) makes
-/// only the previews of that plugin wait.
+/// only the previews of that plugin wait. A failure that may pass (`Error::Again`: the compile
+/// ran out of time, the compiler could not start) is tried again after `RETRY`, `TRIES` times.
 type Loaded = Result<Arc<Plugin>, Error>;
 type Slot = Arc<OnceLock<Loaded>>;
-static LOADED: Mutex<Vec<(Key, Slot)>> = Mutex::new(Vec::new());
+struct Entry {
+    key: Key,
+    slot: Slot,
+    since: Instant,
+    tries: u8,
+}
+static LOADED: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
+const RETRY: Duration = Duration::from_secs(10 * 60);
+const TRIES: u8 = 3;
 
 /// The plugin `id` installed or removed: its compiled code goes.
 pub fn forget(id: &str) {
-    LOADED.lock().unwrap_or_else(|e| e.into_inner()).retain(|(k, _)| k.0 != id);
+    LOADED.lock().unwrap_or_else(|e| e.into_inner()).retain(|e| e.key.0 != id);
+}
+
+impl Entry {
+    /// A failure that may pass, kept `RETRY`: its slot is made anew for one more try.
+    fn renew(&mut self, now: Instant) {
+        if matches!(self.slot.get(), Some(Err(Error::Again(_)))) && now.saturating_duration_since(self.since) >= RETRY && self.tries < TRIES {
+            self.slot = Slot::default();
+            self.since = now;
+            self.tries += 1;
+        }
+    }
 }
 
 fn loaded(c: &Claim) -> Result<Arc<Plugin>, Error> {
@@ -33,20 +54,23 @@ fn loaded(c: &Claim) -> Result<Arc<Plugin>, Error> {
     let key: Key = (m.id.clone(), m.version.clone(), meta.len(), meta.modified().ok());
     let slot = {
         let mut all = LOADED.lock().unwrap_or_else(|e| e.into_inner());
-        match all.iter().find(|(k, _)| *k == key) {
-            Some((_, s)) => s.clone(),
+        match all.iter_mut().find(|e| e.key == key) {
+            Some(e) => {
+                e.renew(Instant::now());
+                e.slot.clone()
+            }
             None => {
-                let s = Slot::default();
-                all.retain(|(k, _)| k.0 != key.0);
-                all.push((key, s.clone()));
-                s
+                let slot = Slot::default();
+                all.retain(|e| e.key.0 != key.0);
+                all.push(Entry { key, slot: slot.clone(), since: Instant::now(), tries: 1 });
+                slot
             }
         }
     };
     // Loaded once per slot (from the code compiled at install, #1201, or compiled again when
     // that is gone): two previews of one plugin at once load it once. A failure (one that does
     // not compile, or an entry that could not be read) is kept too, until the plugin is
-    // installed again or the app starts again.
+    // installed again or the app starts again; one that may pass, until `RETRY`.
     slot.get_or_init(|| install::entry(m, &c.dir).map_err(Error::Io).and_then(|wasm| Plugin::load_cached(&wasm, &Limits::default())).map(Arc::new)).clone()
 }
 
@@ -163,4 +187,24 @@ pub fn text(path: &Path, c: &Claim) -> Text {
     } else {
         Text::Read(got.ok().map(|p| p.text))
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_failure_that_may_pass_is_tried_again_after_a_while_and_a_few_times_only() {
+    let since = Instant::now();
+    let entry = |e: Error, tries| {
+        let slot = Slot::default();
+        let _ = slot.set(Err(e));
+        Entry { key: (String::new(), String::new(), 0, None), slot, since, tries }
+    };
+    let again = || Error::Again("compiling took longer than 60 s".into());
+    let tried = |mut e: Entry, ago: Duration| {
+        e.renew(since + ago);
+        e.slot.get().is_none()
+    };
+    assert!(tried(entry(again(), 1), RETRY));
+    assert!(!tried(entry(again(), 1), RETRY / 2), "not yet");
+    assert!(!tried(entry(again(), TRIES), RETRY), "tried enough");
+    assert!(!tried(entry(Error::Load("not a component".into()), 1), RETRY), "a failure that stays");
 }

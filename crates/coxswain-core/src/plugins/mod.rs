@@ -79,6 +79,9 @@ pub enum Error {
     TooLarge,
     /// Not a component, or one that imports what the contract does not give.
     Load(String),
+    /// It could not be loaded for a reason that may pass (the compile ran out of time, the
+    /// compiler could not be started, Coxswain was updated while it ran): tried again later.
+    Again(String),
     /// A handed file could not be read.
     Io(String),
     OutOfFuel,
@@ -100,6 +103,7 @@ impl std::fmt::Display for Error {
             Error::NoEngine => write!(f, "plugins cannot run on this system yet"),
             Error::TooLarge => write!(f, "the plugin's file is too large"),
             Error::Load(m) => write!(f, "the plugin cannot be loaded: {m}"),
+            Error::Again(m) => write!(f, "the plugin cannot be loaded now: {m}"),
             Error::Io(m) => write!(f, "the file cannot be read: {m}"),
             Error::OutOfFuel => write!(f, "the plugin ran out of fuel"),
             Error::TimedOut => write!(f, "the plugin took too long"),
