@@ -137,7 +137,9 @@ never the program. `coxswain --plugin test` shows the fuel and memory each file 
 
 Cranelift turns a plugin into machine code once, when it is installed, and Coxswain keeps that
 code in its cache folder (`plugins/`, a row of [Disk use](../reference/disk-use.md#the-rows)), so
-a preview starts at once.
+a preview starts at once. Previews, Find and Ask all run that kept code, so the cache folder is
+trusted as the plugins folder is: it is yours alone, and a file in it that is not wholly
+Coxswain's is compiled again.
 
 - **In a process of its own.** The app starts itself again (`--plugin-compile`, refused when its
   input is a terminal), hands it the `.wasm` and the key it must make, and stops that process, by

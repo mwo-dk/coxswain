@@ -65,8 +65,9 @@ never read by a plugin, nor a companion that is only in the cloud (it counts as 
 desktop app a plugin runs once the cursor rests on a file for a moment, one run at a time.
 
 A plugin is compiled once, when it is installed, and its machine code kept in Coxswain's cache
-folder, so its first preview starts at once; when that code is gone (the cache emptied, Coxswain
-updated), the next file it shows compiles it again. See
+folder, so its first preview starts at once. When that code is gone (the cache emptied, Coxswain
+updated), the next file it shows, or the next file Find and Ask read through it, compiles it
+again: that file waits (up to 60 seconds with four cores or more) while other plugins go on. See
 [Compiled once, and kept](security.md#compiled-once-and-kept).
 
 ![The desktop app's preview pane on table.smp, a sample file whose type is given to the sample plugin: Shown by the plugin Sample reader 0.1.0, the title, and a table of three columns and two rows drawn by Coxswain](../screenshots/plugin-preview.png)
