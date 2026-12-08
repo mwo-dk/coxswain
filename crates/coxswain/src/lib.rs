@@ -2366,7 +2366,7 @@ impl App {
             return self.dialog = Some(Dialog::View { v, back });
         }
         if let Some(host) = away.filter(|h| self.translate_sure.as_ref() != Some(&(h.clone(), path.clone()))) {
-            v.say(t!("manual.translate_away_tui", "host" => host));
+            v.say(manual::send_question(&host, true));
             self.translate_sure = Some((host, path));
             return self.dialog = Some(Dialog::View { v, back });
         }

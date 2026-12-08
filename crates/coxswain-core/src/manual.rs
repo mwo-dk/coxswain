@@ -341,6 +341,18 @@ pub enum Translator {
     Away { model: String, host: String },
 }
 
+/// The question asked before a page goes to `host` to be translated (`tui`: the terminal app's,
+/// which asks for the key again): a model whose place is not known yet *may* go to ollama.com.
+pub fn send_question(host: &str, tui: bool) -> String {
+    let key = match (host == crate::t!("settings.ollama_maybe"), tui) {
+        (true, false) => "manual.translate_maybe",
+        (true, true) => "manual.translate_maybe_tui",
+        (false, false) => "manual.translate_away",
+        (false, true) => "manual.translate_away_tui",
+    };
+    crate::t!(key, "host" => host)
+}
+
 /// Who would translate the guide into the app's language with these settings: no one when
 /// that is English.
 pub fn translator(cfg: &crate::config::SearchConfig) -> Translator {
@@ -640,6 +652,11 @@ mod tests {
         cfg.ask_model = "mine".into();
         crate::settings::note_ollama_tags(&cfg.meaning_url, crate::settings::Tags::Unknown);
         assert_eq!(translator_for(&cfg, "da"), Translator::Away { model: "mine".into(), host: crate::t!("settings.ollama_maybe") });
+        // Asked in plain words: it may go there, not "goes to perhaps ollama.com".
+        let maybe = crate::t!("settings.ollama_maybe");
+        assert_eq!(send_question(&maybe, false), crate::t!("manual.translate_maybe"));
+        assert_eq!(send_question(&maybe, true), crate::t!("manual.translate_maybe_tui"));
+        assert_eq!(send_question("gpu-box:11434", false), crate::t!("manual.translate_away", "host" => "gpu-box:11434"));
     }
 
     #[test]
