@@ -67,10 +67,10 @@
       if (me === run) translating = false;
     }
   }
-  /** Back to the English page; a translation still coming stops. */
   // A model whose place is not known yet may go to ollama.com: asked as "may go", not "goes to perhaps".
   const unsure = () => tr.who.host === t("settings.ollama_maybe");
 
+  /** Back to the English page; a translation still coming stops. */
   function english() {
     if (translating) invoke("manual_translate_stop");
     run++;
