@@ -605,7 +605,6 @@
  "feature.pick.try3": "Pon el cursor sobre un archivo y presiona {open}: el selector se cierra e imprime la ruta en la salida estándar (x=$(coxswain --pick) la pone en una variable). Con --multiple, {mark} marca varios antes.",
  "feature.pick.try4": "Ejecútalo de nuevo y presiona Esc: no se imprime nada y el estado de salida es 1, que es como un programa se entera de que cancelaste.",
  "feature.plugins.a1": "Abre la configuración con {settings} y ve a Complementos. En Instalar desde archivo indica la carpeta del complemento (se ofrece el archivo bajo el cursor), revisa lo que muestra e instálalo.",
- "feature.plugins.a2": "Los visores propios de Coxswain van primero. En Tipos de archivo, en Configuración → Complementos, elige el complemento para ese tipo.",
  "feature.plugins.try1": "Presiona {settings} y elige Complementos en la lista de la izquierda. El área existe solo en una compilación hecha con --features plugins, y ninguna versión publicada la tiene todavía.",
  "feature.plugins.try2": "Primero seleccioná la carpeta o el .zip de un complemento en un panel y abre Complementos: Instalar desde archivo ya lo contiene. Presiona Mostrar qué es: aparecen su nombre, su editor (marcado como no verificado), lo que lee y sus archivos acompañantes, y todavía no se instaló nada.",
  "feature.plugins.try3": "Presiona Instalar. El complemento aparece en Complementos instalados. Desmarca una de sus lecturas y sus archivos se muestran como si el complemento no estuviera.",

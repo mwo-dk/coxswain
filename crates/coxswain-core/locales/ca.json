@@ -5628,8 +5628,8 @@
  "feature.plugins.what": "Un fitxer que llegeix un connector es mostra al quadre de previsualització i amb {view}. Paràmetres → Connectors: instal·leu un connector a mà, vegeu què pot llegir, trieu quin connector mostra cada tipus de fitxer, elimineu-lo",
  "feature.plugins.q1": "Com instal·lo un connector?",
  "feature.plugins.a1": "Obriu els Paràmetres amb {settings} i aneu a Connectors. A Instal·la des d'un fitxer indiqueu la carpeta del connector (s'ofereix el fitxer sota el cursor), reviseu què mostra i instal·leu-lo.",
- "feature.plugins.q2": "Per què el Coxswain encara mostra un fitxer ell mateix quan un connector el llegeix?",
- "feature.plugins.a2": "Els visors propis del Coxswain van primer. A Tipus de fitxer, a Paràmetres → Connectors, trieu el connector per a aquest tipus.",
+ "feature.plugins.q2": "Cerca i Pregunta troben el que mostra un connector?",
+ "feature.plugins.a2": "Sí: el text que dona un connector amb la previsualització és el que Cerca i Pregunta llegeixen d'aquell fitxer. Instal·lar un connector només rellegeix els fitxers dels seus tipus que no tenien text; triar-lo per a un tipus rellegeix aquell tipus.",
  "feature.plugins.q3": "Un connector pot llegir els meus altres fitxers?",
  "feature.plugins.a3": "Un connector segellat només llegeix el fitxer que se li dona i els fitxers acompanyants que el manifest anomena, que el Coxswain obre per ell. Mai no veu un camí, una carpeta ni la xarxa.",
  "feature.plugins.try1": "Premeu {settings} i trieu Connectors a la llista de l'esquerra. L'àrea només existeix en una compilació feta amb --features plugins, i cap versió publicada no la té encara.",
@@ -5720,5 +5720,7 @@
  "plugins.stopped_tui": "El connector s'ha aturat abans de donar res.",
  "plugins.ready_tui": "{name} ha llegit {file}: {view} a sobre el mostra.",
  "plugins.picture_too_large": "la imatge és massa gran per previsualitzar-la ({size})",
- "plugins.more_columns": "{n} columnes més"
+ "plugins.more_columns": "{n} columnes més",
+ "disk.report.error.plugin": "aquest connector ha fallat cinc vegades: no llegeix més fitxers fins a la propera exploració",
+ "disk.report.error.plugins_unknown": "no s'han pogut llegir les opcions dels connectors: els fitxers que llegeixen es deixen com estan"
 }

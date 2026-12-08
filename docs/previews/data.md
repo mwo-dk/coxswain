@@ -86,7 +86,7 @@ store by its tables), so a copy elsewhere, under another name, is shown too; *Wh
 | *Files read, by kind* | The twelve extensions with the most files read, then *N other kinds*, git commits and files inside archives |
 | *Meaning* | Passages with their vectors and the files they are of (a long file with the vectors of the part read in time counts too), the model that made them, files waiting for theirs |
 | *Size per part* | Text, vectors, duplicate hashes, files and sizes, the rest: SQLite's own count of each table's pages |
-| *Latest errors* | The last ten, newest first: when, the file, what (a server that refused a file, a scan that failed, *took too long*, *could not be read to its end*, *read only in part*), the store's own words in your language |
+| *Latest errors* | The last ten, newest first: when, the file, what (a server that refused a file, a scan that failed, *took too long*, *could not be read to its end*, *read only in part*, and, in a build with plugins, a plugin named with *this plugin failed five times: it reads no more files until the next scan*, and *plugins' choices could not be read: files plugins read are left as they are* when `config.toml` or the plugins folder could not be read), the store's own words in your language |
 
 Above them: **Settings at Disk use** opens Settings at *Privacy and updates* → *Disk use*
 ([Disk use](../reference/disk-use.md)), and on the one Coxswain uses **Clear** (a second click

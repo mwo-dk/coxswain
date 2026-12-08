@@ -181,7 +181,31 @@ pub(crate) fn streams(path: &Path) -> bool {
 /// and a blank line between its parts. None for a file only in the cloud, unless the settings
 /// read those: reading it would download it.
 pub fn text_of(path: &Path, size: u64, max: u64) -> Option<String> {
-    text_up_to(path, size, max, MAX_TEXT)
+    // Compare and a mail's attachments: never through a plugin (they run on demand, not in the
+    // search helper's limits).
+    read_text(path, size, max, MAX_TEXT, false)
+}
+
+/// What a plugin did with the file the search store last read on this thread (#1288): the part
+/// that read it, and whether the file is left unread because that plugin failed too often in
+/// this scan (with its name the first time).
+#[cfg(feature = "plugins")]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct ByPlugin {
+    pub part: Option<String>,
+    pub left: bool,
+    pub first_left: Option<String>,
+}
+
+#[cfg(feature = "plugins")]
+thread_local! {
+    static BY_PLUGIN: std::cell::RefCell<ByPlugin> = std::cell::RefCell::new(ByPlugin::default());
+}
+
+/// `ByPlugin` of the last `text_up_to` on this thread, taken.
+#[cfg(feature = "plugins")]
+pub fn by_plugin() -> ByPlugin {
+    BY_PLUGIN.with(|b| b.take())
 }
 
 /// The most text *Everything* (`long_files`) keeps of a file read line by line. Search by
@@ -192,12 +216,49 @@ pub const EVERYTHING_TEXT: usize = 256 << 20;
 /// `text_of`, keeping up to `cap` bytes of the text of a file read line by line (text, code,
 /// CSV, logs); every other reader stops at `MAX_TEXT` as ever.
 pub fn text_up_to(path: &Path, size: u64, max: u64, cap: usize) -> Option<String> {
+    read_text(path, size, max, cap, true)
+}
+
+/// `text_up_to` of a file inside an archive (a copy of it): never through a plugin, as the
+/// preview does not run plugins on archive members either.
+pub fn text_inside(path: &Path, size: u64, max: u64, cap: usize) -> Option<String> {
+    read_text(path, size, max, cap, false)
+}
+
+/// `text_up_to`; `plugins`: a file a plugin claims is read through it (the search store only).
+fn read_text(path: &Path, size: u64, max: u64, cap: usize, plugins: bool) -> Option<String> {
+    #[cfg(feature = "plugins")]
+    BY_PLUGIN.with(|b| b.take());
+    #[cfg(not(feature = "plugins"))]
+    let _ = plugins;
     // A PGN file of any size: its reader stops after a line per game for MAX_TEXT bytes.
     let pgn = matches!(crate::chess::format(path), Some(crate::chess::Format::Pgn | crate::chess::Format::Pdn | crate::chess::Format::Kif | crate::chess::Format::Csa | crate::chess::Format::Pbn));
     // Plain text, code, CSV and logs of any size: read line by line, they stop at MAX_TEXT.
     let streamed = pgn || streams(path);
     if size == 0 || (size > max && !streamed) || crate::cloud::keep_out(path) {
         return None;
+    }
+    // A file a plugin shows (#1288): the text its preview gives, in the search helper's limits.
+    // A file over `max` is not handed in (Coxswain's own reader takes it). A plugin that failed
+    // too often this scan leaves the file unread, for a later scan.
+    #[cfg(feature = "plugins")]
+    if plugins
+        && size <= max
+        && crate::plugins::run::scan_knows()
+        && let Some(c) = crate::plugins::registry::claim(path)
+    {
+        use crate::plugins::run::{self, Text};
+        let part = crate::plugins::registry::part(&c.manifest.id, &c.read);
+        let got = run::text(path, &c);
+        BY_PLUGIN.with(|b| {
+            *b.borrow_mut() = match &got {
+                Text::Read(_) => ByPlugin { part: Some(part), ..Default::default() },
+                Text::Left { first } => ByPlugin { part: None, left: true, first_left: first.then(|| c.manifest.name.clone()) },
+            }
+        });
+        let Text::Read(Some(t)) = got else { return None };
+        let text = tidy(&strip(&t));
+        return (!text.trim().is_empty()).then_some(text);
     }
     let code = crate::code::is_code(&path.to_string_lossy());
     let text = match reader(path) {
@@ -209,6 +270,14 @@ pub fn text_up_to(path: &Path, size: u64, max: u64, cap: usize) -> Option<String
         None => plain::tidied_up_to(path, code, cap)?,
     };
     (!text.trim().is_empty()).then_some(text)
+}
+
+/// A plugin's text for the store: control characters and direction overrides taken out, not
+/// replaced (`content::shown` marks them for the eye; search needs them gone).
+#[cfg(feature = "plugins")]
+fn strip(s: &str) -> String {
+    use crate::plugins::content::unsafe_char;
+    s.replace("\r\n", "\n").chars().filter(|&c| c == '\n' || c == '\t' || !unsafe_char(c)).collect()
 }
 
 /// The text of a PDF's own text layer, as `text_of` gives it, never by OCR: `None` for a scan

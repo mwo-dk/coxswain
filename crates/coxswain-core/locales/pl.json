@@ -5726,8 +5726,8 @@
  "feature.plugins.what": "Plik czytany przez wtyczkę jest pokazywany w podglądzie i klawiszem {view}. Ustawienia → Wtyczki: zainstaluj wtyczkę ręcznie, zobacz, co może czytać, wybierz, która wtyczka pokazuje dany typ pliku, usuń ją",
  "feature.plugins.q1": "Jak zainstalować wtyczkę?",
  "feature.plugins.a1": "Otwórz ustawienia klawiszem {settings} i przejdź do Wtyczek. W Zainstaluj z pliku podaj folder wtyczki (proponowany jest plik pod kursorem), sprawdź, co pokazuje, i zainstaluj.",
- "feature.plugins.q2": "Dlaczego Coxswain nadal sam pokazuje plik, który czyta wtyczka?",
- "feature.plugins.a2": "Własne przeglądarki Coxswaina mają pierwszeństwo. W Typach plików w Ustawienia → Wtyczki wybierz wtyczkę dla tego typu.",
+ "feature.plugins.q2": "Czy Znajdź i Zapytaj znajdują to, co pokazuje wtyczka?",
+ "feature.plugins.a2": "Tak: tekst, który wtyczka daje z podglądem, jest tym, co Znajdź i Zapytaj czytają z pliku. Instalacja wtyczki czyta ponownie tylko pliki jej typów bez tekstu; wybranie jej dla typu czyta ten typ ponownie.",
  "feature.plugins.q3": "Czy wtyczka może czytać moje inne pliki?",
  "feature.plugins.a3": "Zapieczętowana wtyczka czyta tylko przekazany jej plik i pliki towarzyszące wskazane w manifeście, które otwiera dla niej Coxswain. Nigdy nie widzi ścieżki, folderu ani sieci.",
  "feature.plugins.try1": "Naciśnij {settings} i wybierz Wtyczki na liście po lewej. Ten obszar jest tylko w kompilacji z --features plugins i żadne wydanie jeszcze go nie ma.",
@@ -5818,5 +5818,7 @@
  "plugins.stopped_tui": "Wtyczka zatrzymała się, zanim cokolwiek zwróciła.",
  "plugins.ready_tui": "{name} przeczytał {file}: {view} na nim go pokazuje.",
  "plugins.picture_too_large": "obraz jest za duży na podgląd ({size})",
- "plugins.more_columns": "jeszcze {n} kolumn"
+ "plugins.more_columns": "jeszcze {n} kolumn",
+ "disk.report.error.plugin": "ta wtyczka zawiodła pięć razy: do następnego przeszukania nie czyta więcej plików",
+ "disk.report.error.plugins_unknown": "nie udało się odczytać wyborów wtyczek: pliki czytane przez wtyczki zostają bez zmian"
 }

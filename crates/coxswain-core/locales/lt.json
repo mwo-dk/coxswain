@@ -5628,8 +5628,8 @@
  "feature.plugins.what": "Papildinio skaitomas failas rodomas peržiūroje ir klavišu {view}. Parametrai → Papildiniai: įdiekite papildinį rankiniu būdu, pažiūrėkite, ką jis gali skaityti, pasirinkite, kuris papildinys rodo kiekvieną failo tipą, pašalinkite jį",
  "feature.plugins.q1": "Kaip įdiegti papildinį?",
  "feature.plugins.a1": "Atverkite Parametrus klavišu {settings} ir eikite į Papildiniai. Skiltyje Įdiegti iš failo nurodykite papildinio aplanką (siūlomas failas po žymekliu), patikrinkite, ką rodo, ir įdiekite.",
- "feature.plugins.q2": "Kodėl Coxswain pats rodo failą, nors jį skaito papildinys?",
- "feature.plugins.a2": "Coxswain žiūryklės yra pirmos. Parametrai → Papildiniai → Failų tipai pasirinkite tam tipui papildinį.",
+ "feature.plugins.q2": "Ar Ieškoti ir Klausti randa tai, ką rodo papildinys?",
+ "feature.plugins.a2": "Taip: tekstas, kurį papildinys pateikia su peržiūra, yra tai, ką Ieškoti ir Klausti skaito iš to failo. Įdiegus perskaitomi tik jo tipų failai be teksto; pasirinkus tipui, tas tipas perskaitomas iš naujo.",
  "feature.plugins.q3": "Ar papildinys gali skaityti kitus mano failus?",
  "feature.plugins.a3": "Užsandarintas papildinys skaito tik jam perduotą failą ir manifeste nurodytus lydimuosius failus, kuriuos jam atveria Coxswain. Jis niekada nemato kelio, aplanko ar tinklo.",
  "feature.plugins.try1": "Paspauskite {settings} ir kairiajame sąraše pasirinkite Papildiniai. Ši sritis yra tik versijoje, sukurtoje su --features plugins, ir joks leidimas jos dar neturi.",
@@ -5720,5 +5720,7 @@
  "plugins.stopped_tui": "Papildinys sustojo nieko negrąžinęs.",
  "plugins.ready_tui": "{name} perskaitė {file}: {view} ant jo jį parodo.",
  "plugins.picture_too_large": "paveikslas per didelis peržiūrai ({size})",
- "plugins.more_columns": "dar {n} stulpelių"
+ "plugins.more_columns": "dar {n} stulpelių",
+ "disk.report.error.plugin": "šis papildinys nepavyko penkis kartus: iki kito peržiūrėjimo jis daugiau failų neskaito",
+ "disk.report.error.plugins_unknown": "nepavyko perskaityti papildinių pasirinkimų: papildinių skaitomi failai paliekami, kokie yra"
 }

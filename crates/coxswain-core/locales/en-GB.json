@@ -5541,8 +5541,8 @@
  "feature.plugins.what": "A file a plugin reads is shown in the preview pane and with {view}. Settings → Plugins: install a plugin by hand, see what it may read, choose which plugin shows each type of file, remove it",
  "feature.plugins.q1": "How do I install a plugin?",
  "feature.plugins.a1": "Open Settings with {settings} and go to Plugins. Under Install from file give the plugin's folder (the file under the cursor is offered), check what it shows, then install it.",
- "feature.plugins.q2": "Why does Coxswain still show a file itself when a plugin reads it?",
- "feature.plugins.a2": "Coxswain's own viewers come first. Under File types in Settings → Plugins, choose the plugin for that type.",
+ "feature.plugins.q2": "Do Find and Ask find what a plugin shows?",
+ "feature.plugins.a2": "Yes: the text a plugin gives with its preview is what Find and Ask read of that file. Installing a plugin reads only the files of its types that had no text; choosing it for a type reads that type again.",
  "feature.plugins.q3": "Can a plugin read my other files?",
  "feature.plugins.a3": "A sealed plugin reads only the file it is handed and the companion files its manifest names, which Coxswain opens for it. It never sees a path, a folder or the network.",
  "feature.plugins.try1": "Press {settings} and choose Plugins in the list on the left. The area exists only in a build made with --features plugins, and no release has it yet.",
@@ -5633,5 +5633,7 @@
  "plugins.stopped_tui": "The plugin stopped before it gave anything.",
  "plugins.ready_tui": "{name} has read {file}: {view} on it shows it.",
  "plugins.picture_too_large": "the picture is too large to preview ({size})",
- "plugins.more_columns": "{n} more columns"
+ "plugins.more_columns": "{n} more columns",
+ "disk.report.error.plugin": "this plugin failed five times: it reads no more files until the next scan",
+ "disk.report.error.plugins_unknown": "plugins' choices could not be read: files plugins read are left as they are"
 }

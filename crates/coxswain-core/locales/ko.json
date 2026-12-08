@@ -5432,8 +5432,8 @@
  "feature.plugins.what": "플러그인이 읽는 파일은 미리 보기와 {view}로 보여 줍니다. 설정 → 플러그인: 플러그인을 수동으로 설치하고, 읽을 수 있는 것을 확인하고, 파일 형식마다 보여 줄 플러그인을 고르고, 제거합니다",
  "feature.plugins.q1": "플러그인은 어떻게 설치하나요?",
  "feature.plugins.a1": "{settings}로 설정을 열고 플러그인으로 갑니다. 파일에서 설치에 플러그인 폴더를 입력하고(커서 아래 파일이 제안됨), 보여 주는 내용을 확인한 뒤 설치합니다.",
- "feature.plugins.q2": "플러그인이 읽는 파일을 왜 Coxswain이 직접 보여 주나요?",
- "feature.plugins.a2": "Coxswain 자체 뷰어가 먼저입니다. 설정 → 플러그인의 파일 형식에서 그 형식에 플러그인을 고르세요.",
+ "feature.plugins.q2": "찾기와 묻기가 플러그인이 보여 주는 내용을 찾나요?",
+ "feature.plugins.a2": "네. 플러그인이 미리 보기와 함께 주는 텍스트를 찾기와 묻기가 그 파일의 내용으로 읽습니다. 설치하면 텍스트가 없던 그 형식의 파일만 다시 읽고, 형식에 선택하면 그 형식을 다시 읽습니다.",
  "feature.plugins.q3": "플러그인이 내 다른 파일을 읽을 수 있나요?",
  "feature.plugins.a3": "봉인된 플러그인은 건네받은 파일과 매니페스트에 적힌 동반 파일(Coxswain이 대신 엶)만 읽습니다. 경로, 폴더, 네트워크는 절대 보지 못합니다.",
  "feature.plugins.try1": "{settings}를 누르고 왼쪽 목록에서 플러그인을 고릅니다. 이 영역은 --features plugins로 빌드한 버전에만 있으며 아직 어떤 릴리스에도 없습니다.",
@@ -5524,5 +5524,7 @@
  "plugins.stopped_tui": "플러그인이 아무것도 돌려주기 전에 멈췄습니다.",
  "plugins.ready_tui": "{name}이(가) {file}을(를) 읽었습니다. 그 위에서 {view}을 누르면 보입니다.",
  "plugins.picture_too_large": "그림이 너무 커서 미리 볼 수 없습니다({size})",
- "plugins.more_columns": "열 {n}개 더"
+ "plugins.more_columns": "열 {n}개 더",
+ "disk.report.error.plugin": "이 플러그인이 다섯 번 실패했습니다. 다음 검색까지 파일을 더 읽지 않습니다",
+ "disk.report.error.plugins_unknown": "플러그인 선택을 읽을 수 없습니다. 플러그인이 읽는 파일은 그대로 둡니다"
 }

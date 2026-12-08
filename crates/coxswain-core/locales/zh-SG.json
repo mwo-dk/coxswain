@@ -5443,8 +5443,8 @@
  "feature.plugins.what": "插件读取的文件会在预览窗格中显示，按 {view} 也可查看。设置 → 插件：手动安装插件，查看它能读取什么，选择每种文件类型由哪个插件显示，移除它",
  "feature.plugins.q1": "如何安装插件？",
  "feature.plugins.a1": "用 {settings} 打开设置，进入插件。在“从文件安装”中给出插件的文件夹（会建议光标下的文件），检查显示的内容后安装。",
- "feature.plugins.q2": "为什么插件能读取的文件仍由 Coxswain 自己显示？",
- "feature.plugins.a2": "Coxswain 自己的查看器优先。在设置 → 插件的“文件类型”中为该类型选择插件。",
+ "feature.plugins.q2": "查找和提问能找到插件显示的内容吗？",
+ "feature.plugins.a2": "能：插件随预览给出的文本，就是查找和提问从该文件读取的内容。安装插件只重新读取其类型中原本没有文本的文件；为某类型选择它会重新读取该类型。",
  "feature.plugins.q3": "插件能读取我的其他文件吗？",
  "feature.plugins.a3": "封闭插件只读取交给它的文件和清单中列出的伴随文件，这些文件由 Coxswain 为它打开。它绝不会看到路径、文件夹或网络。",
  "feature.plugins.try1": "按 {settings}，在左边的列表中选择插件。此项只在用 --features plugins 构建的版本中有，目前还没有任何发布版带有它。",
@@ -5535,5 +5535,7 @@
  "plugins.stopped_tui": "插件在返回任何内容前就停止了。",
  "plugins.ready_tui": "{name} 已读取 {file}：在其上按 {view} 即可显示。",
  "plugins.picture_too_large": "图片太大，无法预览（{size}）",
- "plugins.more_columns": "另有 {n} 列"
+ "plugins.more_columns": "另有 {n} 列",
+ "disk.report.error.plugin": "此插件已失败五次：在下次扫描前不再读取文件",
+ "disk.report.error.plugins_unknown": "无法读取插件的选择：插件读取的文件保持原样"
 }

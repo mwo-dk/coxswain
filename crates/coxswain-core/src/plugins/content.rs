@@ -319,7 +319,7 @@ pub fn plain_error(m: &str) -> String {
 /// and tabs where they are kept), and the direction overrides and isolates that reorder what is
 /// around them. Joiners, variation selectors, soft hyphens and the direction marks Persian and
 /// Hebrew need stay.
-fn unsafe_char(c: char) -> bool {
+pub fn unsafe_char(c: char) -> bool {
     c.is_control() || matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 

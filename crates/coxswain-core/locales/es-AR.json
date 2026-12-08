@@ -5628,8 +5628,8 @@
  "feature.plugins.what": "Un archivo que lee un complemento se muestra en la vista previa y con {view}. Configuración → Complementos: instalá un complemento a mano, mirá qué puede leer, elegí qué complemento muestra cada tipo de archivo, quitalo",
  "feature.plugins.q1": "¿Cómo instalo un complemento?",
  "feature.plugins.a1": "Abrí la configuración con {settings} y andá a Complementos. En Instalar desde archivo indicá la carpeta del complemento (se ofrece el archivo bajo el cursor), revisá lo que muestra e instalalo.",
- "feature.plugins.q2": "¿Por qué Coxswain sigue mostrando un archivo él mismo si un complemento lo lee?",
- "feature.plugins.a2": "Los visores propios de Coxswain van primero. En Tipos de archivo, en Configuración → Complementos, elegí el complemento para ese tipo.",
+ "feature.plugins.q2": "¿Buscar y Preguntar encuentran lo que muestra un complemento?",
+ "feature.plugins.a2": "Sí: el texto que da un complemento con su vista previa es lo que Buscar y Preguntar leen de ese archivo. Instalar un complemento vuelve a leer solo los archivos de sus tipos sin texto; elegirlo para un tipo vuelve a leer ese tipo.",
  "feature.plugins.q3": "¿Un complemento puede leer mis otros archivos?",
  "feature.plugins.a3": "Un complemento sellado lee solo el archivo que recibe y los archivos acompañantes que nombra su manifiesto, que Coxswain abre por él. Nunca ve una ruta, una carpeta ni la red.",
  "feature.plugins.try1": "Apretá {settings} y elegí Complementos en la lista de la izquierda. El área existe solo en una compilación hecha con --features plugins, y ninguna versión publicada la tiene todavía.",
@@ -5720,5 +5720,7 @@
  "plugins.stopped_tui": "El complemento se detuvo antes de dar algo.",
  "plugins.ready_tui": "{name} leyó {file}: {view} sobre él lo muestra.",
  "plugins.picture_too_large": "la imagen es demasiado grande para la vista previa ({size})",
- "plugins.more_columns": "{n} columnas más"
+ "plugins.more_columns": "{n} columnas más",
+ "disk.report.error.plugin": "este complemento falló cinco veces: no lee más archivos hasta el próximo recorrido",
+ "disk.report.error.plugins_unknown": "no se pudieron leer las opciones de los complementos: los archivos que leen quedan como están"
 }

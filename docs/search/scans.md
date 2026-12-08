@@ -164,6 +164,15 @@ the words in it, by OCRmyPDF, which any PDF reader can then search and select. F
 copy as any PDF, all its pages, without tesseract. Nothing is read so in the background: only
 when you ask.
 
+#### What does a plugin make the scan read again?
+
+In a build with plugins, a plugin reads the types of file it shows for Find and Ask, and the scan
+reads again only what it can take: after an install, the files of its types that have no text;
+after its type is chosen for it (or *also for text files* is ticked), every file of that type; when
+it is removed, a choice is taken back or its manifest's `content` goes up, the files it read. Files
+inside archives are never read through a plugin. The whole table is in
+[Plugins in the apps](../plugins/using.md#find-and-ask).
+
 #### Will reading pictures slow my machine?
 
 The programs run at the lowest priority, one file at a time, with rests between batches, and not

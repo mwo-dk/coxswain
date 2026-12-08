@@ -55,3 +55,94 @@ pub fn text_copy(path: &Path, p: &Preview) -> std::io::Result<PathBuf> {
     let name = format!("{}.txt", path.file_name().unwrap_or_default().to_string_lossy());
     crate::archive::peek_write(path, &name, super::content::lines(p).as_bytes())
 }
+
+/// What a plugin may use for Find and Ask in the search helper: less than a preview, as it runs
+/// on file after file in the background.
+fn helper_limits() -> Limits {
+    Limits { memory: 64 * 1024 * 1024, fuel: 1_000_000_000, deadline: std::time::Duration::from_secs(2), ..Limits::default() }
+}
+
+/// Failures a plugin may have in one scan before it gets no more files in it.
+pub const FAILURES: u32 = 5;
+
+thread_local! {
+    /// Per plugin id, its failed or slow calls in this scan. A thread's own: the search helper
+    /// scans one store on one thread, so no store's scan counts another's.
+    static FAILED: std::cell::RefCell<Vec<(String, u32)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+thread_local! {
+    /// What plugins show was known when this thread's scan began (`registry::known`).
+    static KNOWN: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// A scan begins on this thread: every plugin gets files again, and what plugins read is
+/// asked once for the scan (`registry::readers`). Returns that, `None` when it is not known.
+pub fn scan_started() -> Option<Vec<super::registry::Reader>> {
+    FAILED.with(|f| f.borrow_mut().clear());
+    let readers = super::registry::readers();
+    KNOWN.with(|k| k.set(readers.is_some()));
+    readers
+}
+
+/// Whether this thread's scan knows what plugins show: when not, no plugin is run.
+pub fn scan_knows() -> bool {
+    KNOWN.with(|k| k.get())
+}
+
+/// A file's text through a plugin, for the search store.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Text {
+    /// Its text, or none (the plugin found none or failed).
+    Read(Option<String>),
+    /// The plugin failed `FAILURES` times this scan: the file stays unread, for a later scan.
+    /// `first` the first file so left, when the store says why.
+    Left { first: bool },
+}
+
+/// The text of the file at `path` for Find and Ask through the plugin `c` claims it with, in
+/// the search helper's limits. Every call that fails or takes more than half its deadline
+/// counts against the plugin, except a plugin's own refusal of a file (`Error::Plugin`) or a
+/// file that cannot be read (`Error::Io`) when quick; at `FAILURES` in a scan it gets no more
+/// files. The clock starts once the plugin is compiled, so its first file is not slow for that.
+pub fn text(path: &Path, c: &Claim) -> Text {
+    let id = &c.manifest.id;
+    let failures = || FAILED.with(|f| f.borrow().iter().find(|(i, _)| i == id).map_or(0, |(_, n)| *n));
+    if failures() >= FAILURES {
+        return Text::Left { first: false };
+    }
+    let limits = helper_limits();
+    let mut began = std::time::Instant::now();
+    let got = loaded(c).and_then(|plugin| {
+        began = std::time::Instant::now();
+        let shown = install::open_shown(path).map_err(Error::Io)?;
+        let (more, _missing) = install::companions(path, c.read());
+        plugin.preview(&c.read, std::iter::once(shown).chain(more).collect(), &limits)
+    });
+    let slow = began.elapsed() > limits.deadline / 2;
+    let counts = match &got {
+        Ok(_) | Err(Error::Plugin(_) | Error::Io(_)) => slow,
+        Err(_) => true,
+    };
+    if !counts {
+        return Text::Read(got.ok().map(|p| p.text));
+    }
+    let n = FAILED.with(|f| {
+        let mut f = f.borrow_mut();
+        match f.iter_mut().find(|(i, _)| i == id) {
+            Some((_, n)) => {
+                *n += 1;
+                *n
+            }
+            None => {
+                f.push((id.clone(), 1));
+                1
+            }
+        }
+    });
+    if n >= FAILURES {
+        Text::Left { first: n == FAILURES }
+    } else {
+        Text::Read(got.ok().map(|p| p.text))
+    }
+}

@@ -67,8 +67,8 @@ The apps preview through plugins ([Plugins in the apps](using.md)); each kind is
 | `picture` | A PNG, its header read before it is decoded (16,384 pixels a side and 64 megapixels at most). The desktop app's preview draws one of up to 16 megapixels (16 bits a sample counting twice) and 8 MiB, not animated; a larger one is named with its size and its alt text. An SVG is refused for now with *SVG pictures from plugins are not supported yet; send a PNG*: it will be drawn in a process of its own with limits on memory and time ([#1289](https://github.com/mwo-dk/coxswain/issues/1289)) |
 | `game` | A board: header fields, piece names, moves as written, and the position before the first move and after each |
 
-Every preview has a title and plain `text` as well, so Find and Ask can work on the file without
-drawing anything (they read it from [#1288](https://github.com/mwo-dk/coxswain/issues/1288) on).
+Every preview has a title and plain `text` as well, so Find and Ask work on the file without
+drawing anything ([Find and Ask](using.md#find-and-ask)).
 The texts may hold anything a file holds; Coxswain replaces control characters and direction
 overrides when it shows them, and keeps joiners and direction marks.
 

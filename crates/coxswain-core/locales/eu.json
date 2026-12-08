@@ -5530,8 +5530,8 @@
  "feature.plugins.what": "Plugin batek irakurtzen duen fitxategia aurrebistan eta {view} teklarekin erakusten da. Ezarpenak → Pluginak: instalatu plugin bat eskuz, ikusi zer irakur dezakeen, aukeratu zein pluginek erakusten duen fitxategi mota bakoitza, kendu",
  "feature.plugins.q1": "Nola instalatzen dut plugin bat?",
  "feature.plugins.a1": "Ireki ezarpenak {settings} teklarekin eta joan Pluginak atalera. Instalatu fitxategitik atalean eman pluginaren karpeta (kurtsorearen azpiko fitxategia proposatzen da), begiratu zer erakusten duen eta instalatu.",
- "feature.plugins.q2": "Zergatik erakusten du Coxswainek fitxategi bat berak plugin batek irakurtzen badu ere?",
- "feature.plugins.a2": "Coxswainen ikustaileak lehenak dira. Ezarpenak → Pluginak ataleko Fitxategi motak atalean, aukeratu mota horretarako plugina.",
+ "feature.plugins.q2": "Bilatu eta Galdetu-k aurkitzen dute plugin batek erakusten duena?",
+ "feature.plugins.a2": "Bai: plugin batek aurrebistarekin ematen duen testua da Bilatu eta Galdetu-k fitxategitik irakurtzen dutena. Instalatzeak bere moten testurik gabeko fitxategiak soilik irakurtzen ditu berriro; mota baterako aukeratzeak mota hori berriro irakurtzen du.",
  "feature.plugins.q3": "Plugin batek nire beste fitxategiak irakur ditzake?",
  "feature.plugins.a3": "Plugin zigilatu batek ematen zaion fitxategia eta bere manifestuak aipatzen dituen fitxategi lagungarriak soilik irakurtzen ditu, Coxswainek irekitzen dizkionak. Ez du inoiz biderik, karpetarik edo sarerik ikusten.",
  "feature.plugins.try1": "Sakatu {settings} eta aukeratu Pluginak ezkerreko zerrendan. Eremu hori --features plugins bidez eraikitako bertsioan baino ez dago, eta oraindik ez dauka argitaratutako bertsiorik.",
@@ -5622,5 +5622,7 @@
  "plugins.stopped_tui": "Pluginak ezer eman aurretik gelditu da.",
  "plugins.ready_tui": "{name}(e)k {file} irakurri du: {view} gainean erakusten du.",
  "plugins.picture_too_large": "irudia handiegia da aurrebistarako ({size})",
- "plugins.more_columns": "beste {n} zutabe"
+ "plugins.more_columns": "beste {n} zutabe",
+ "disk.report.error.plugin": "plugin honek bost aldiz huts egin du: ez du fitxategi gehiagorik irakurriko hurrengo arakatzera arte",
+ "disk.report.error.plugins_unknown": "ezin izan dira pluginen aukerak irakurri: pluginek irakurtzen dituzten fitxategiak dauden bezala uzten dira"
 }

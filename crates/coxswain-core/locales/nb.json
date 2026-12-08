@@ -5530,8 +5530,8 @@
  "feature.plugins.what": "En fil et tillegg leser, vises i forhåndsvisningen og med {view}. Innstillinger → Programtillegg: installer et tillegg for hånd, se hva det kan lese, velg hvilket tillegg som viser hver filtype, fjern det",
  "feature.plugins.q1": "Hvordan installerer jeg et programtillegg?",
  "feature.plugins.a1": "Åpne innstillingene med {settings} og gå til Programtillegg. Under Installer fra fil oppgir du mappen til tillegget (filen under markøren foreslås), sjekker hva det viser, og installerer det.",
- "feature.plugins.q2": "Hvorfor viser Coxswain fortsatt en fil selv når et tillegg leser den?",
- "feature.plugins.a2": "Coxswains egne visninger kommer først. Under Filtyper i Innstillinger → Programtillegg velger du tillegget for den typen.",
+ "feature.plugins.q2": "Finner Finn og Spør det et tillegg viser?",
+ "feature.plugins.a2": "Ja: teksten et tillegg gir med forhåndsvisningen, er det Finn og Spør leser av filen. Å installere et tillegg leser bare filene av typene uten tekst på nytt; å velge det for en type leser den typen på nytt.",
  "feature.plugins.q3": "Kan et tillegg lese de andre filene mine?",
  "feature.plugins.a3": "Et forseglet tillegg leser bare filen det får og følgefilene manifestet nevner, som Coxswain åpner for det. Det ser aldri en sti, en mappe eller nettverket.",
  "feature.plugins.try1": "Trykk {settings} og velg Programtillegg i listen til venstre. Området finnes bare i en versjon bygget med --features plugins, og ingen utgivelse har det ennå.",
@@ -5622,5 +5622,7 @@
  "plugins.stopped_tui": "Tillegget stoppet før det ga noe.",
  "plugins.ready_tui": "{name} har lest {file}: {view} på den viser den.",
  "plugins.picture_too_large": "bildet er for stort til forhåndsvisning ({size})",
- "plugins.more_columns": "{n} kolonner til"
+ "plugins.more_columns": "{n} kolonner til",
+ "disk.report.error.plugin": "dette tillegget feilet fem ganger: det leser ikke flere filer før neste gjennomgang",
+ "disk.report.error.plugins_unknown": "valgene for tilleggene kunne ikke leses: filer tilleggene leser, blir værende som de er"
 }

@@ -5631,8 +5631,8 @@
  "feature.plugins.what": "Soubor, který čte modul, se zobrazí v náhledu a klávesou {view}. Nastavení → Zásuvné moduly: nainstalujte modul ručně, podívejte se, co smí číst, zvolte, který modul zobrazí který typ souboru, odeberte ho",
  "feature.plugins.q1": "Jak nainstaluji zásuvný modul?",
  "feature.plugins.a1": "Otevřete nastavení klávesou {settings} a přejděte na Zásuvné moduly. V Instalovat ze souboru zadejte složku modulu (nabídne se soubor pod kurzorem), zkontrolujte, co ukáže, a nainstalujte ho.",
- "feature.plugins.q2": "Proč Coxswain soubor zobrazuje sám, i když ho modul čte?",
- "feature.plugins.a2": "Vlastní prohlížeče Coxswainu mají přednost. V Typech souborů v Nastavení → Zásuvné moduly zvolte pro ten typ modul.",
+ "feature.plugins.q2": "Najde Hledání a Dotaz to, co ukazuje modul?",
+ "feature.plugins.a2": "Ano: text, který modul dává s náhledem, je to, co Hledání a Dotaz z toho souboru čtou. Instalace modulu znovu čte jen soubory jeho typů bez textu; zvolení pro typ znovu čte ten typ.",
  "feature.plugins.q3": "Může modul číst mé další soubory?",
  "feature.plugins.a3": "Zapečetěný modul čte jen soubor, který dostane, a doprovodné soubory, které jmenuje jeho manifest; ty mu otevře Coxswain. Nikdy nevidí cestu, složku ani síť.",
  "feature.plugins.try1": "Stiskněte {settings} a vyberte v seznamu vlevo Zásuvné moduly. Tato oblast existuje jen v sestavení s --features plugins a žádné vydání ji zatím nemá.",
@@ -5723,5 +5723,7 @@
  "plugins.stopped_tui": "Modul skončil dřív, než něco vrátil.",
  "plugins.ready_tui": "{name} přečetl {file}: {view} na něm ho ukáže.",
  "plugins.picture_too_large": "obrázek je na náhled příliš velký ({size})",
- "plugins.more_columns": "dalších sloupců: {n}"
+ "plugins.more_columns": "dalších sloupců: {n}",
+ "disk.report.error.plugin": "tento modul selhal pětkrát: do příštího procházení nečte další soubory",
+ "disk.report.error.plugins_unknown": "volby modulů nelze přečíst: soubory, které moduly čtou, zůstávají, jak jsou"
 }

@@ -5530,8 +5530,8 @@
  "feature.plugins.what": "Ei fil eit tillegg les, blir vist i førehandsvisinga og med {view}. Innstillingar → Programtillegg: installer eit tillegg for hand, sjå kva det kan lese, vel kva for tillegg som viser kvar filtype, fjern det",
  "feature.plugins.q1": "Korleis installerer eg eit programtillegg?",
  "feature.plugins.a1": "Opne innstillingane med {settings} og gå til Programtillegg. Under Installer frå fil oppgjev du mappa til tillegget (fila under markøren blir føreslegen), sjekkar kva det viser, og installerer det.",
- "feature.plugins.q2": "Kvifor viser Coxswain framleis ei fil sjølv når eit tillegg les ho?",
- "feature.plugins.a2": "Coxswain sine eigne visingar kjem først. Under Filtypar i Innstillingar → Programtillegg vel du tillegget for den typen.",
+ "feature.plugins.q2": "Finn Finn og Spør det eit tillegg viser?",
+ "feature.plugins.a2": "Ja: teksten eit tillegg gjev med førehandsvisinga, er det Finn og Spør les av fila. Å installere eit tillegg les berre filene av typane utan tekst på nytt; å velje det for ein type les den typen på nytt.",
  "feature.plugins.q3": "Kan eit tillegg lese dei andre filene mine?",
  "feature.plugins.a3": "Eit forsegla tillegg les berre fila det får og følgjefilene manifestet nemner, som Coxswain opnar for det. Det ser aldri ein sti, ei mappe eller nettverket.",
  "feature.plugins.try1": "Trykk {settings} og vel Programtillegg i lista til venstre. Området finst berre i ei utgåve bygd med --features plugins, og inga utgjeving har det enno.",
@@ -5622,5 +5622,7 @@
  "plugins.stopped_tui": "Tillegget stoppa før det gav noko.",
  "plugins.ready_tui": "{name} har lese {file}: {view} på ho viser ho.",
  "plugins.picture_too_large": "biletet er for stort til førehandsvising ({size})",
- "plugins.more_columns": "{n} kolonnar til"
+ "plugins.more_columns": "{n} kolonnar til",
+ "disk.report.error.plugin": "dette tillegget feila fem gonger: det les ikkje fleire filer før neste gjennomgang",
+ "disk.report.error.plugins_unknown": "vala for tillegga kunne ikkje lesast: filer tillegga les, blir verande som dei er"
 }

@@ -8,8 +8,8 @@
 > No release turns it on yet ([#1206](https://github.com/mwo-dk/coxswain/issues/1206)).
 
 A plugin shows a type of file Coxswain does not read itself: in the desktop app's preview pane
-and in the terminal app's viewer (**F3**). Find and Ask do not read a plugin's text yet
-([#1288](https://github.com/mwo-dk/coxswain/issues/1288)). **Settings → Plugins**, in
+and in the terminal app's viewer (**F3**), and Find and Ask read the text it gives
+([Find and Ask](#find-and-ask)). **Settings → Plugins**, in
 both apps, lists the plugins installed, installs one from its folder after showing what it is,
 removes one, and says which plugin shows which type of file. Nothing here leaves the machine:
 a plugin is installed only by hand, from a folder on the disk.
@@ -17,6 +17,7 @@ a plugin is installed only by hand, from a folder on the disk.
 ## Contents
 
 - [A file shown through a plugin](#a-file-shown-through-a-plugin)
+- [Find and Ask](#find-and-ask)
 - [Opening Settings → Plugins](#opening-settings--plugins)
 - [Installed plugins](#installed-plugins)
 - [Install from file](#install-from-file)
@@ -72,6 +73,36 @@ A plugin is compiled the first time it shows a file, then kept while the app run
 ![The desktop app's preview pane on loop.smp, a file the sample plugin loops on: one red line, Sample reader: the plugin ran out of fuel](../screenshots/plugin-preview-error.png)
 
 ![The terminal app's viewer on launches.smp through the sample plugin: its title says through Sample reader, and the table's columns mission, date and crew are lined up with a rule under them](../screenshots/plugin-preview-tui.png)
+
+## Find and Ask
+
+The text a plugin gives with each preview is what Find (words and meaning) and Ask read of a file
+the plugin shows, as of any other reader. The search helper calls the plugin with less than a
+preview gets: 2 seconds, 64 MiB and fuel to match, and never for a file larger than *Largest file
+read* (`text_max_size`). A plugin that runs out of time, fuel or memory, or stops, five times in
+one scan gets no more files in that scan (a file it declines, or one that cannot be read, counts
+only when it took more than a second): the rest stay unread for the next one, and the search
+store's list of errors names the plugin once (its report under *Disk use*,
+[Disk use](../reference/disk-use.md)). Compare and
+a mail's attachments never run a plugin, nor do files inside archives (as the preview). When
+config.toml cannot be read, or the plugins folder, a plugin's folder or its `plugin.toml` cannot
+be read, the scan leaves what plugins read as it is, and leaves unread the files a plugin may
+take (of its extensions, and for a part told by its first bytes the files Coxswain shows as text
+that are not text, or all of them when the part is ticked for text files), until all can be; the list of errors says *plugins' choices could not be read: files
+plugins read are left as they are* once a scan.
+
+What a user's machine reads again, and nothing more:
+
+| What changed | Read again |
+|---|---|
+| A plugin installed, its type not chosen | Only the files of its extensions the store has no text for (Coxswain's text files stay as they are); for a part told by its first bytes, the files without text that Coxswain shows as text (no viewer of its own) |
+| A type chosen for a plugin, or *also for text files* ticked | Every file of that extension is read again; only those the plugin takes get their passages made again |
+| A choice taken back, a tick taken off, a part turned off, the plugin removed | The files that plugin read: their text and passages go at once, and Coxswain's own reader reads them again |
+| A new version whose manifest's `content` went up | The files that plugin read, and what it can take now |
+| A new version with the same `content` | Nothing |
+
+A part told by its first bytes and ticked for text files reads a text file when that file changes:
+which text files start with its bytes is not known before they are read.
 
 ## Opening Settings → Plugins
 
@@ -202,6 +233,12 @@ The line names the plugin and why: the plugin's own message, *ran out of fuel* o
 *took too long*, or *broke the contract*. The file is not changed; Coxswain stopped the call.
 Tell the plugin's publisher, or turn its part off under its name in Settings → Plugins so
 Coxswain shows the file as text again.
+
+#### Do Find and Ask find what a plugin shows?
+
+Yes: the text a plugin gives with its preview is what Find and Ask read of that file. Installing a
+plugin reads only the files of its types that had no text; choosing it for a type reads that type
+again. See [Find and Ask](#find-and-ask).
 
 #### Is the publisher checked?
 
