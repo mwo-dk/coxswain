@@ -1,0 +1,1 @@
+| **Try it for every feature.** F1 → Features now has a short tour, three to five steps with your keys and what the screen shows, for every other feature too, in every language. | [Features and questions](panels/features.md#try-it) | <!-- feature -->
