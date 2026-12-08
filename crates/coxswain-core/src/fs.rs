@@ -1250,7 +1250,8 @@ pub(crate) struct Moved {
 struct Refused {
     /// Disks of originals without extended attributes (`listxattr` not supported).
     list: std::collections::HashSet<u64>,
-    /// A copy's disk and an attribute namespace (`user`, `system`, …) it keeps none of.
+    /// A copy's disk and what of an attribute it keeps none of: a namespace (`user`, `trusted`)
+    /// or a whole name (`refusal`).
     set: std::collections::HashSet<(u64, String)>,
     /// A copy's disk and an owner and group this user may not give a copy, nor that group.
     owners: std::collections::HashSet<(u64, u32, u32)>,
@@ -1419,6 +1420,17 @@ fn birth(meta: &fs::Metadata) -> Option<std::time::SystemTime> {
     if cfg!(any(target_os = "linux", target_os = "android")) { meta.created().ok() } else { None }
 }
 
+/// What a disk's refusal of the attribute `name` stands for: `user.*` and `trusted.*` by
+/// namespace; `security.*`, `system.*` and names without one (macOS `com.apple.…`) by the whole
+/// name: a disk may keep `system.posix_acl_access` and refuse `system.nfs4_acl`, or keep
+/// `security.capability` and refuse `security.selinux`.
+#[cfg(unix)]
+fn refusal(name: &std::ffi::OsStr) -> String {
+    let n = name.to_string_lossy();
+    let ns = n.split('.').next().unwrap_or_default();
+    if matches!(ns, "user" | "trusted") { ns.to_string() } else { n.into_owned() }
+}
+
 /// What a rename would have kept of `src` (`meta`, read before it moved), given to its copy
 /// `to`: its extended attributes, then its owner and group (only root may give a file away;
 /// a user keeps a group they are in), each where the disk and the user's rights allow.
@@ -1452,14 +1464,7 @@ fn keep(meta: &fs::Metadata, src: &Path, to: &Path) {
                 }
                 Err(_) => {}
                 Ok(names) => {
-                    // Refused by namespace (`user`, `trusted`, …); `system.*` and names without one
-                    // (macOS `com.apple.…`) by the whole name: a disk may keep
-                    // `system.posix_acl_access` and refuse `system.nfs4_acl`.
-                    let space = |n: &std::ffi::OsStr| {
-                        let n = n.to_string_lossy();
-                        let ns = n.split('.').next().unwrap_or_default();
-                        (copy.dev(), if matches!(ns, "user" | "trusted" | "security") { ns.to_string() } else { n.into_owned() })
-                    };
+                    let space = |n: &std::ffi::OsStr| (copy.dev(), refusal(n));
                     let names: Vec<_> = names.filter(|n| !refused.set.contains(&space(n))).collect();
                     // A read-only file takes no `user.*` attribute (Linux): writable while they
                     // are set, and only when it has any to set.
@@ -2083,7 +2088,13 @@ fn open_way_said(open: &[OpenFolder]) -> Option<(String, Option<String>)> {
         Some(o) if o.owner != unsafe { libc::getuid() } => {
             let owner = owner_names(o.owner, o.gid);
             let owner = owner.split(':').next().unwrap_or_default();
-            (crate::t!("bin.open_way_owner", "folder" => o.folder.display(), "owner" => owner), None)
+            // Root is told what it can do: the fix changes no other user's folder, even for root.
+            let why = if unsafe { libc::getuid() } == 0 {
+                crate::t!("bin.open_way_root", "folder" => o.folder.display(), "owner" => owner)
+            } else {
+                crate::t!("bin.open_way_owner", "folder" => o.folder.display(), "owner" => owner)
+            };
+            (why, None)
         }
         Some(o) => (crate::t!("bin.open_way_acl", "folder" => o.folder.display()), None),
     })
@@ -3878,6 +3889,19 @@ mod tests {
         assert!(super::REFUSED.with_borrow(Option::is_none));
     }
 
+    /// A refused attribute stands for its namespace only in `user` and `trusted`: one refused
+    /// `security.*` or `system.*` name does not stop the others (#1299).
+    #[cfg(unix)]
+    #[test]
+    fn a_refused_attribute_stands_for_its_namespace_only_where_one_refuses_all() {
+        let r = |n: &str| super::refusal(std::ffi::OsStr::new(n));
+        assert_eq!(r("user.a"), r("user.b"));
+        assert_eq!(r("trusted.a"), r("trusted.b"));
+        assert_ne!(r("security.selinux"), r("security.capability"));
+        assert_ne!(r("system.nfs4_acl"), r("system.posix_acl_access"));
+        assert_ne!(r("com.apple.quarantine"), r("com.apple.FinderInfo"));
+    }
+
     /// F8 refused for a folder on the way that others may write (#1264): a folder of the user's
     /// own is offered the fix, which closes it (`go-w`) and lets the put through to the disk's
     /// bin; another owner's, or one an ACL still opens, is not, and says why. Never the home bin.
@@ -3920,7 +3944,13 @@ mod tests {
         let (why, fix) = super::open_way_said(&[theirs]).unwrap();
         let owner = super::owner_names(uid + 1, 0);
         let owner = owner.split(':').next().unwrap();
-        assert_eq!((why, fix), (crate::t!("bin.open_way_owner", "folder" => open.display(), "owner" => owner), None));
+        // Root is told that Coxswain changes no other user's folder, even for root (#1299).
+        let said = if uid == 0 {
+            crate::t!("bin.open_way_root", "folder" => open.display(), "owner" => owner)
+        } else {
+            crate::t!("bin.open_way_owner", "folder" => open.display(), "owner" => owner)
+        };
+        assert_eq!((why, fix), (said, None));
     }
 
     /// A put of many items off the home bin's disk reads the mount table once for the whole
