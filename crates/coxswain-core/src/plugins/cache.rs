@@ -29,8 +29,9 @@ use std::time::{Duration, Instant, SystemTime};
 /// stdin, the key it must have in `KEY`; the child writes its cache file, which the parent then
 /// checks like any other.
 pub const ARG: &str = "--plugin-compile";
-/// The child's exit status for a failure that may pass.
-const AGAIN: i32 = 3;
+/// The child's exit status for a failure that may pass: EX_TEMPFAIL, which no C runtime's
+/// `abort` uses (3 is MSVC's).
+const AGAIN: i32 = 75;
 const KEY: &str = "COXSWAIN_PLUGIN_KEY";
 const MAGIC: &[u8; 8] = b"CXPLGC01";
 const HEADER: usize = 8 + 32 + 8 + 32;
@@ -516,11 +517,14 @@ pub(super) fn lock(dir: &Dir, key: &Key) -> Option<File> {
     Some(f)
 }
 
-/// Releases and removes the lock of a key whose compile failed (it is not tried again in this
-/// run, so no lock is waited on).
-pub(super) fn unlock_failed(dir: &Dir, key: &Key, lock: Option<File>) {
+/// Releases the lock of a key whose compile failed. One that stays failed (not tried again in
+/// this run) has its lock file removed too; one that may pass (`again`) keeps it, as another
+/// load may be waiting on it (`trim` sweeps old locks).
+pub(super) fn unlock_failed(dir: &Dir, key: &Key, lock: Option<File>, again: bool) {
     drop(lock);
-    dir.remove(&format!("{}.lock", key.name()));
+    if !again {
+        dir.remove(&format!("{}.lock", key.name()));
+    }
 }
 
 /// Keys whose compile failed in this run: not tried again until the next. A failure that may
@@ -616,7 +620,7 @@ pub(super) fn child() -> i32 {
     let got = std::io::stdin()
         .take(super::wasm::CHILD.wasm_bytes as u64 + 1)
         .read_to_end(&mut wasm)
-        .map_err(|e| Error::Io(e.to_string()))
+        .map_err(|e| Error::Again(format!("the plugin could not be read: {e}")))
         .and_then(|_| {
             // The app that started this is another version (updated in place while it ran):
             // refused before any work.
@@ -627,24 +631,25 @@ pub(super) fn child() -> i32 {
                 ));
             }
             let (_, body) = super::wasm::compile(&wasm, &super::wasm::CHILD)?;
+            // Too large is so every time; a folder or a write that fails may pass.
+            if body.len() as u64 > MAX_FILE - HEADER as u64 {
+                return Err(Error::Load("the compiled plugin is too large to keep".into()));
+            }
+            let kept = |e: std::io::Error| Error::Again(format!("the compiled plugin cannot be kept: {e}"));
             let dir = folder()
                 .ok_or_else(|| Error::Load("no cache folder".into()))
-                .and_then(|f| Dir::open(&f, true).map_err(|e| Error::Io(e.to_string())))?;
-            write(&dir, &key, &body).map_err(|e| Error::Io(e.to_string()))
+                .and_then(|f| Dir::open(&f, true).map_err(kept))?;
+            write(&dir, &key, &body).map_err(kept)
         });
     match got {
         Ok(()) => 0,
         Err(e) => {
-            // The parent says *cannot be loaded* itself. Exit 3: a failure that may pass (this
-            // run is another version, the cache could not be written), tried again later.
+            // The parent says *cannot be loaded* itself. Exit `AGAIN`: a failure that may pass
+            // (this run is another version, the cache could not be written), tried again later.
             match e {
                 Error::Load(m) => eprintln!("{m}"),
                 Error::Again(m) => {
                     eprintln!("{m}");
-                    return AGAIN;
-                }
-                Error::Io(m) => {
-                    eprintln!("the compiled plugin cannot be kept: {m}");
                     return AGAIN;
                 }
                 e => eprintln!("{e}"),
@@ -754,7 +759,16 @@ pub(super) fn run_child(
                     .next()
                     .unwrap_or("the compiler stopped (out of memory?)"),
             );
-            Err(if s.code() == Some(AGAIN) { Error::Again(said) } else { Error::Load(said) })
+            // Stopped from outside (the system short of memory, a user): may pass. The child's
+            // own memory limit ends it with an abort and a message instead.
+            #[cfg(unix)]
+            let killed = matches!(
+                std::os::unix::process::ExitStatusExt::signal(&s),
+                Some(libc::SIGKILL | libc::SIGTERM)
+            );
+            #[cfg(not(unix))]
+            let killed = false;
+            Err(if killed || s.code() == Some(AGAIN) { Error::Again(said) } else { Error::Load(said) })
         }
     }
 }

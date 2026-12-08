@@ -71,7 +71,14 @@ fn loaded(c: &Claim) -> Result<Arc<Plugin>, Error> {
     // that is gone): two previews of one plugin at once load it once. A failure (one that does
     // not compile, or an entry that could not be read) is kept too, until the plugin is
     // installed again or the app starts again; one that may pass, until `RETRY`.
-    slot.get_or_init(|| install::entry(m, &c.dir).map_err(Error::Io).and_then(|wasm| Plugin::load_cached(&wasm, &Limits::default())).map(Arc::new)).clone()
+    let got = slot.get_or_init(|| install::entry(m, &c.dir).map_err(Error::Io).and_then(|wasm| Plugin::load_cached(&wasm, &Limits::default())).map(Arc::new)).clone();
+    if matches!(got, Err(Error::Again(_))) {
+        // `RETRY` counts from the failure, not from when the try began (a long wait and compile).
+        if let Some(e) = LOADED.lock().unwrap_or_else(|e| e.into_inner()).iter_mut().find(|e| Arc::ptr_eq(&e.slot, &slot)) {
+            e.since = e.since.max(Instant::now());
+        }
+    }
+    got
 }
 
 /// The preview of the file at `path` by the plugin read `c` claims it with.

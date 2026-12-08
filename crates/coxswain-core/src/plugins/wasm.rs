@@ -547,11 +547,12 @@ impl Plugin {
         };
         if let Err(e) = &got {
             // One that may pass is tried again (`run`'s slots say when).
-            if !matches!(e, Error::Again(_)) {
+            let again = matches!(e, Error::Again(_));
+            if !again {
                 cache::note_failed(&key, e);
             }
             // Nothing to wait for any more: its lock goes.
-            cache::unlock_failed(&dir, &key, lock);
+            cache::unlock_failed(&dir, &key, lock, again);
         }
         got
     }

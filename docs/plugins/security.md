@@ -147,11 +147,11 @@ Coxswain's is compiled again.
   up to 8 threads; 120 seconds on two cores, 240 on one). Past that the install fails with
   *compiling took longer than 60 s* (install it again to try once more). A plugin that does not
   compile is not tried again until Coxswain next starts. One that failed for a reason that may
-  pass (out of time, the compiling process could not start, Coxswain updated while it ran, the
-  cache folder could not be written) is tried again by a preview, or by Find and Ask, 10 minutes
-  later, twice at most in one run; until then its files are not read for Find and Ask but left
-  for a later scan. Two previews of a plugin not compiled yet start one compile; the second
-  waits for it.
+  pass (out of time, the compiling process could not start or was stopped from outside, Coxswain
+  updated while it ran, the cache folder could not be written) is tried again by a preview, or
+  by Find and Ask, 10 minutes after it failed, twice at most in one run; until then its files
+  are not read for Find and Ask but left for a later scan. Two previews of a plugin not compiled
+  yet start one compile; the second waits for it.
 - **Its memory is bounded.** The compiling process is held to 4 GiB and writes no core file: on
   Linux, the BSDs and illumos by a resource limit on its address space, on Windows by a job. macOS
   does not enforce that limit, so there Coxswain watches the process's footprint (compressed
