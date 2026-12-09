@@ -835,11 +835,12 @@ const ENOUGH_VRAM_GB: u64 = 4;
 /// Only said, never installed.
 pub fn faster_with_ollama(m: &Machine, found: &[Found], os: &str) -> Option<Faster> {
     let (vendor, name, vram) = m.gpu.as_ref()?;
-    // A Ryzen's Radeon is Lemonade's (`advise_server`), as it was while it read 1 GB.
+    // A Ryzen's Radeon is Lemonade's (`advise_server`), as it was while it read 1 GB; on
+    // FreeBSD, which has no Lemonade, it is Ollama's on Vulkan like any card.
     if !found.is_empty()
         || !m.gpu_for_models()
         || *vendor == Vendor::Apple
-        || (*vendor == Vendor::Amd && m.shared)
+        || (*vendor == Vendor::Amd && m.shared && os != "freebsd")
         || vram.is_some_and(|v| v < ENOUGH_VRAM_GB)
     {
         return None;
@@ -1583,16 +1584,18 @@ pub fn context_advice(cfg: &crate::config::SearchConfig, look: Option<&Look>) ->
     else {
         return ContextAdvice::default();
     };
-    if ctx >= now * 2 {
-        let suggest = (ctx.min(CONTEXT_PLENTY) / 1024) * 1024;
+    // Only a change for the better: more, up to CONTEXT_PLENTY; or less, down to what Ask allows.
+    let more = (ctx.min(CONTEXT_PLENTY) / 1024) * 1024;
+    let less = (ctx / 1024) * 1024;
+    if ctx >= now * 2 && more > now {
         ContextAdvice {
             why: t!("setup.context_more", "model" => model.as_str(), "ctx" => ctx, "now" => now),
-            suggest: Some(suggest),
+            suggest: Some(more),
         }
-    } else if ctx < now {
+    } else if ctx < now && less >= 2048 {
         ContextAdvice {
             why: t!("setup.context_over", "model" => model.as_str(), "ctx" => ctx, "now" => now),
-            suggest: Some((ctx / 1024) * 1024),
+            suggest: Some(less),
         }
     } else {
         ContextAdvice::default()
@@ -2206,6 +2209,13 @@ mod tests {
             // Too little memory of its own for the models: nothing.
             assert_eq!(says(&card(v, Some(2)), &[], os), None, "{os}");
         }
+        // A Ryzen's Radeon: Lemonade's on Linux, but FreeBSD has none, and advises Ollama on
+        // Vulkan for it like any card, so says how to get it.
+        let ryzen = Machine { shared: true, ..card(Vendor::Amd, Some(32)) };
+        assert_eq!(says(&ryzen, &[], "linux"), None);
+        let f = says(&ryzen, &[], "freebsd").expect("FreeBSD");
+        assert_eq!(f.copy.as_deref(), Some("pkg install ollama"));
+        assert!(f.text.contains("Vulkan"), "{}", f.text);
         // macOS: the built-in models use Metal (Ollama on an Intel Mac uses the processor).
         assert_eq!(says(&card(Vendor::Apple, None), &[], "macos"), None);
         assert_eq!(says(&card(Vendor::Amd, Some(8)), &[], "macos"), None);
@@ -3097,6 +3107,27 @@ mod tests {
             context_advice(&cfg("qwen3:8b", 8192), None),
             ContextAdvice::default(),
             "no look yet"
+        );
+        // Already as much as it is given by default, or more: no line that would keep or
+        // lower it.
+        for now in [32_768, 65_536] {
+            assert_eq!(
+                context_advice(
+                    &cfg("llama3.1:8b", now),
+                    Some(&look(vec![m("llama3.1:8b", Some(131_072))]))
+                ),
+                ContextAdvice::default(),
+                "{now}"
+            );
+        }
+        // A model that takes less than the least Ask gives: nothing to change to.
+        assert_eq!(
+            context_advice(
+                &cfg("tiny", 4096),
+                Some(&look(vec![m("tiny", Some(1500))]))
+            ),
+            ContextAdvice::default(),
+            "under 2048"
         );
         assert_eq!(
             ctx_of(&serde_json::json!({ "max_context_window": 40960 })),

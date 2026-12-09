@@ -79,7 +79,7 @@ What it names follows the system and the card:
 
 | System | Backend named | How to get Ollama |
 |---|---|---|
-| FreeBSD | Vulkan, for every card | `pkg install ollama` |
+| FreeBSD | Vulkan, for every card and for the Radeon in a Ryzen (FreeBSD has no Lemonade) | `pkg install ollama` |
 | Linux | CUDA (NVIDIA), ROCm / Vulkan (AMD), Vulkan (Intel) | `curl -fsSL https://ollama.com/install.sh \| sh`, Ollama's own installer |
 | Windows | CUDA (NVIDIA), ROCm / Vulkan (AMD), Vulkan (Intel); the GPU in a processor gets no line | The download page, `https://ollama.com/download/windows` |
 
