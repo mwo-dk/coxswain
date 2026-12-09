@@ -64,7 +64,7 @@ fn zfs(args: &[&str]) -> io::Result<String> {
 // ---------------------------------------------------------------- which dataset
 
 /// The ZFS mounts in `/proc/self/mountinfo` (Linux), snapshots left out.
-pub fn parse_mountinfo(mountinfo: &[u8]) -> Vec<Dataset> {
+pub(crate) fn parse_mountinfo(mountinfo: &[u8]) -> Vec<Dataset> {
     crate::machine::mountinfo(mountinfo)
         .filter(|m| m.fstype == "zfs" && !m.source.contains('@'))
         .map(|m| Dataset { name: m.source, mountpoint: m.point })
@@ -459,7 +459,7 @@ mod tests {
         let text = "\
 29 1 0:24 / / rw,relatime shared:1 - zfs rpool/ROOT/ubuntu rw,xattr,posixacl
 30 29 0:25 / /home rw,relatime shared:2 - zfs rpool/home rw,xattr
-31 30 0:26 / /home/my\\040files rw - zfs rpool/home/files rw
+31 30 0:26 / /home/my\\040files rw - zfs rpool/home/my\\040files rw
 32 30 0:27 / /home/.zfs/snapshot/daily rw - zfs rpool/home@daily ro
 40 29 8:1 / /boot rw - ext4 /dev/sda1 rw";
         let v = parse_mountinfo(text.as_bytes());
@@ -472,6 +472,7 @@ mod tests {
             }
         );
         assert_eq!(v[2].mountpoint, Path::new("/home/my files"));
+        assert_eq!(v[2].name, "rpool/home/my files");
     }
 
     #[test]

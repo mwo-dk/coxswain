@@ -944,6 +944,11 @@ mod tests {
         // A backslash written as `\134` stays one, before what would read as an escape.
         let m: Vec<_> = mountinfo(b"1 0 8:2 / /mnt/a\\134040b rw - ext4 /dev/sda3 rw\n").collect();
         assert_eq!(m[0].point, Path::new("/mnt/a\\040b"));
+        // Any octal escape the kernel writes is undone (`#` as `\043` in a share's source); a
+        // backslash before anything else stays as it is.
+        let m: Vec<_> = mountinfo(b"1 0 0:40 / /mnt/x\\ rw - cifs //nas/c\\043 rw\n2 0 0:41 / /mnt/\\9\\400 rw - nfs a rw\n").collect();
+        assert_eq!((m[0].point.as_path(), m[0].source.as_str()), (Path::new("/mnt/x\\"), "//nas/c#"));
+        assert_eq!(m[1].point, Path::new("/mnt/\\9\\400"));
     }
 
     /// A mount point that is not UTF-8 (a Latin-1 name) is read with its bytes, and the mounts
