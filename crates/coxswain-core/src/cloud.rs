@@ -275,8 +275,8 @@ pub fn cloud_fs(fstype: &str) -> bool {
     !LOCAL_FUSE.contains(&kind) && !kind.to_lowercase().contains("appimage")
 }
 
-/// The cloud mounts in `/proc/self/mountinfo`'s text: (mount point, file system type).
-pub fn cloud_mounts(mountinfo: &str) -> Vec<(PathBuf, String)> {
+/// The cloud mounts in `/proc/self/mountinfo`: (mount point, file system type).
+pub fn cloud_mounts(mountinfo: &[u8]) -> Vec<(PathBuf, String)> {
     crate::machine::mountinfo(mountinfo)
         .filter(|m| cloud_fs(&m.fstype))
         .map(|m| (m.point, m.fstype))
@@ -294,9 +294,7 @@ pub fn mount_of(path: &Path) -> Option<(PathBuf, String)> {
         match &*m {
             Some((at, v)) if at.elapsed() < Duration::from_secs(10) => v.clone(),
             _ => {
-                let v = std::sync::Arc::new(cloud_mounts(
-                    &std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default(),
-                ));
+                let v = std::sync::Arc::new(cloud_mounts(&crate::machine::read_mountinfo()));
                 *m = Some((Instant::now(), v.clone()));
                 v
             }
@@ -373,7 +371,7 @@ mod tests {
 104 29 0:55 / /tmp/.mount_Obsidi rw - fuse.Obsidian-1.5.AppImage Obsidian rw
 105 29 0:56 / /run/user/1000/gvfs rw - fuse.gvfsd-fuse gvfsd-fuse rw
 106 29 8:17 / /media/usb rw - fuseblk /dev/sdb1 rw";
-        let found: Vec<(PathBuf, String)> = cloud_mounts(info);
+        let found: Vec<(PathBuf, String)> = cloud_mounts(info.as_bytes());
         assert_eq!(
             found,
             [
