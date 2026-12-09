@@ -48,7 +48,7 @@ pub fn places() -> Vec<Place> {
     found.extend(sync_roots());
     #[cfg(target_os = "linux")]
     {
-        let text = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
+        let text = crate::machine::read_mountinfo();
         let mounts = crate::machine::mountinfo(&text).map(|m| (m.point, m.fstype, m.source));
         found.extend(mounts_named(mounts));
     }

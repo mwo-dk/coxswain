@@ -510,26 +510,63 @@ pub(crate) struct Mount {
     pub source: String,
 }
 
-/// The mounts in mountinfo's text: `id parent major:minor root mountpoint options … - fstype
-/// source superoptions`, with a space, tab, newline or backslash in a field written in octal.
-pub(crate) fn mountinfo(text: &str) -> impl Iterator<Item = Mount> + '_ {
-    let unescape = |s: &str| {
-        s.replace("\\040", " ")
-            .replace("\\011", "\t")
-            .replace("\\012", "\n")
-            .replace("\\134", "\\")
-    };
-    text.lines().filter_map(move |l| {
-        let (left, right) = l.split_once(" - ")?;
-        let mut f = left.split(' ').skip(3);
+/// `/proc/self/mountinfo` as it is, in bytes: a mount point or source need not be UTF-8, and
+/// one that is not must not hide the others. Empty when it cannot be read.
+#[cfg(target_os = "linux")]
+pub(crate) fn read_mountinfo() -> Vec<u8> {
+    std::fs::read("/proc/self/mountinfo").unwrap_or_default()
+}
+
+/// A field of mountinfo with its octal escapes (`\040` for a space; the kernel writes a space,
+/// tab, newline and backslash so) turned back into their bytes.
+fn unescape_mountinfo(s: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(s.len());
+    let mut i = 0;
+    while i < s.len() {
+        let code = s.get(i + 1..i + 4).filter(|d| s[i] == b'\\' && d.iter().all(|c| (b'0'..=b'7').contains(c)));
+        match code.map(|d| d.iter().fold(0u32, |n, c| n * 8 + u32::from(c - b'0'))) {
+            Some(n) if n <= 255 => {
+                out.push(n as u8);
+                i += 4;
+            }
+            _ => {
+                out.push(s[i]);
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
+/// A path of mountinfo with its bytes as they are (on Windows, where no mountinfo is read but
+/// in tests, as text).
+fn mountinfo_path(bytes: Vec<u8>) -> PathBuf {
+    #[cfg(unix)]
+    return <std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(bytes).into();
+    #[cfg(not(unix))]
+    return String::from_utf8_lossy(&bytes).into_owned().into();
+}
+
+/// The mounts in mountinfo: `id parent major:minor root mountpoint options … - fstype source
+/// superoptions`, with a space, tab, newline or backslash in a field written in octal. The
+/// paths keep their bytes; the type and source are text (a byte that is not UTF-8 there is
+/// replaced).
+pub(crate) fn mountinfo(text: &[u8]) -> impl Iterator<Item = Mount> + '_ {
+    fn words(s: &[u8]) -> impl Iterator<Item = &[u8]> {
+        s.split(|&b| b == b' ')
+    }
+    let text_of = |s: &[u8]| String::from_utf8_lossy(&unescape_mountinfo(s)).into_owned();
+    text.split(|&b| b == b'\n').filter_map(move |l| {
+        let at = l.windows(3).position(|w| w == b" - ")?;
+        let mut f = words(&l[..at]).skip(3);
         let (root, point) = (f.next()?, f.next()?);
-        let mut r = right.split(' ');
+        let mut r = words(&l[at + 3..]);
         let (fstype, source) = (r.next()?, r.next()?);
         Some(Mount {
-            root: unescape(root).into(),
-            point: unescape(point).into(),
-            fstype: unescape(fstype),
-            source: unescape(source),
+            root: mountinfo_path(unescape_mountinfo(root)),
+            point: mountinfo_path(unescape_mountinfo(point)),
+            fstype: text_of(fstype),
+            source: text_of(source),
         })
     })
 }
@@ -593,7 +630,7 @@ fn read_mount_points() -> Vec<PathBuf> {
         }
     }
     #[cfg(target_os = "linux")]
-    return mountinfo(&std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default())
+    return mountinfo(&read_mountinfo())
         .map(|m| m.point)
         .collect();
     #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
@@ -648,7 +685,7 @@ fn read_mount_points() -> Vec<PathBuf> {
 /// Every mounted file system, from mountinfo.
 #[cfg(target_os = "linux")]
 fn all_mounts() -> Vec<Mount> {
-    mountinfo(&std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default()).collect()
+    mountinfo(&read_mountinfo()).collect()
 }
 
 /// Mounted devices as (device, part of it mounted, mount point).
@@ -869,7 +906,7 @@ mod tests {
                     2 1 0:40 / /mnt/share rw - nfs4 nas:/export rw\n\
                     3 1 0:41 /sub /mnt/bound rw - tmpfs tmpfs rw\n\
                     4 1 0:42 / /mnt/auto rw - autofs systemd-1 rw\n";
-        let at = |p: &str| holding(mountinfo(text).collect(), Path::new(p));
+        let at = |p: &str| holding(mountinfo(text.as_bytes()).collect(), Path::new(p));
         let share = at("/mnt/share/papers").unwrap();
         assert_eq!(share_id(&share).as_deref(), Some("nas:/export on /mnt/share"));
         assert_eq!(under(&share.point, &share.root, Path::new("/papers")), Some(PathBuf::from("/mnt/share/papers")));
@@ -888,7 +925,7 @@ mod tests {
     #[test]
     fn mountinfo_fields_are_unescaped() {
         let text = "36 25 0:32 /@home /home/a\\040b\\012c rw - btrfs /dev/sda2 rw\nbroken line\n";
-        let m: Vec<_> = mountinfo(text).collect();
+        let m: Vec<_> = mountinfo(text.as_bytes()).collect();
         assert_eq!(m.len(), 1);
         assert_eq!(
             (
@@ -904,6 +941,28 @@ mod tests {
                 "/dev/sda2"
             )
         );
+        // A backslash written as `\134` stays one, before what would read as an escape.
+        let m: Vec<_> = mountinfo(b"1 0 8:2 / /mnt/a\\134040b rw - ext4 /dev/sda3 rw\n").collect();
+        assert_eq!(m[0].point, Path::new("/mnt/a\\040b"));
+        // Any octal escape the kernel writes is undone (`#` as `\043` in a share's source); a
+        // backslash before anything else stays as it is.
+        let m: Vec<_> = mountinfo(b"1 0 0:40 / /mnt/x\\ rw - cifs //nas/c\\043 rw\n2 0 0:41 / /mnt/\\9\\400 rw - nfs a rw\n").collect();
+        assert_eq!((m[0].point.as_path(), m[0].source.as_str()), (Path::new("/mnt/x\\"), "//nas/c#"));
+        assert_eq!(m[1].point, Path::new("/mnt/\\9\\400"));
+    }
+
+    /// A mount point that is not UTF-8 (a Latin-1 name) is read with its bytes, and the mounts
+    /// around it are all there: one odd line once hid every mount (#1317).
+    #[test]
+    #[cfg(unix)]
+    fn a_mount_point_that_is_not_utf8_hides_nothing() {
+        use std::os::unix::ffi::OsStrExt;
+        let text = b"1 0 8:2 / / rw - ext4 /dev/sda2 rw\n2 1 8:17 / /mnt/\xe9t\xe9\\040x rw - vfat /dev/sdb1 rw\n3 1 0:40 / /mnt/share rw - nfs4 nas:/\xe9 rw\n";
+        let m: Vec<_> = mountinfo(text).collect();
+        assert_eq!(m.len(), 3);
+        assert_eq!(m[1].point.as_os_str().as_bytes(), b"/mnt/\xe9t\xe9 x");
+        assert_eq!(m[1].source, "/dev/sdb1");
+        assert_eq!((m[2].point.as_path(), m[2].source.as_str()), (Path::new("/mnt/share"), "nas:/\u{fffd}"));
     }
 
     #[test]

@@ -63,26 +63,11 @@ fn zfs(args: &[&str]) -> io::Result<String> {
 
 // ---------------------------------------------------------------- which dataset
 
-/// The ZFS mounts in `/proc/self/mountinfo`'s text (Linux), snapshots left out.
-pub fn parse_mountinfo(mountinfo: &str) -> Vec<Dataset> {
-    let unescape = |s: &str| {
-        s.replace("\\040", " ")
-            .replace("\\011", "\t")
-            .replace("\\012", "\n")
-            .replace("\\134", "\\")
-    };
-    mountinfo
-        .lines()
-        .filter_map(|l| {
-            let (left, right) = l.split_once(" - ")?;
-            let point = left.split(' ').nth(4)?;
-            let mut r = right.split(' ');
-            let (fstype, source) = (r.next()?, r.next()?);
-            (fstype == "zfs" && !source.contains('@')).then(|| Dataset {
-                name: unescape(source),
-                mountpoint: PathBuf::from(unescape(point)),
-            })
-        })
+/// The ZFS mounts in `/proc/self/mountinfo` (Linux), snapshots left out.
+pub fn parse_mountinfo(mountinfo: &[u8]) -> Vec<Dataset> {
+    crate::machine::mountinfo(mountinfo)
+        .filter(|m| m.fstype == "zfs" && !m.source.contains('@'))
+        .map(|m| Dataset { name: m.source, mountpoint: m.point })
         .collect()
 }
 
@@ -97,8 +82,7 @@ pub fn dataset_of(dir: &Path) -> Option<Dataset> {
 
 #[cfg(target_os = "linux")]
 fn mounted(dir: &Path) -> Option<Dataset> {
-    let text = std::fs::read_to_string("/proc/self/mountinfo").ok()?;
-    parse_mountinfo(&text)
+    parse_mountinfo(&crate::machine::read_mountinfo())
         .into_iter()
         .filter(|d| dir.starts_with(&d.mountpoint))
         .max_by_key(|d| d.mountpoint.as_os_str().len())
@@ -475,10 +459,10 @@ mod tests {
         let text = "\
 29 1 0:24 / / rw,relatime shared:1 - zfs rpool/ROOT/ubuntu rw,xattr,posixacl
 30 29 0:25 / /home rw,relatime shared:2 - zfs rpool/home rw,xattr
-31 30 0:26 / /home/my\\040files rw - zfs rpool/home/files rw
+31 30 0:26 / /home/my\\040files rw - zfs rpool/home/my\\040files rw
 32 30 0:27 / /home/.zfs/snapshot/daily rw - zfs rpool/home@daily ro
 40 29 8:1 / /boot rw - ext4 /dev/sda1 rw";
-        let v = parse_mountinfo(text);
+        let v = parse_mountinfo(text.as_bytes());
         assert_eq!(v.len(), 3);
         assert_eq!(
             v[0],
@@ -488,6 +472,7 @@ mod tests {
             }
         );
         assert_eq!(v[2].mountpoint, Path::new("/home/my files"));
+        assert_eq!(v[2].name, "rpool/home/my files");
     }
 
     #[test]
