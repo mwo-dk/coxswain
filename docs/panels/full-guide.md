@@ -106,6 +106,9 @@ With Ask off, or the built-in chat model not downloaded, there is no *Translate*
 says once why: *Translate this page needs Ask with a model: the built-in chat model, or a
 server, in Settings → Ask.* In English there is nothing to translate into, so no button.
 
+The button names your language as a sentence in it does: *Oversæt til dansk*, *Přeložit do
+češtiny*, *Auf Deutsch übersetzen*, not the name it has in the list of languages.
+
 ## Settings and config.toml
 
 | Action | Config name | Default key |

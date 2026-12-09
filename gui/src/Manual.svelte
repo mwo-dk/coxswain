@@ -25,8 +25,8 @@
   let drawn = "";
   // The page last read, so a translation growing piece by piece does not read it again.
   let page = null;
-  // Who translates (`manual::Translator`), the language, and why there is none (said once).
-  let tr = $state({ who: { kind: "off" }, language: "", off: null });
+  // Who translates (`manual::Translator`), and why there is none (said once).
+  let tr = $state({ who: { kind: "off" }, off: null });
   // The page's translation shown (so far, while it comes), and whether it is still coming; a
   // server elsewhere waiting for the user's yes.
   let translated = $state(null);
@@ -215,7 +215,7 @@
       <span class="note">{t("manual.english")}</span>
       <span class="grow"></span>
       {#if tr.who.kind !== "off" && translated == null && !asking}
-        <button title={tr.who.kind === "away" ? t(unsure() ? "manual.translate_maybe_tip" : "manual.translate_away_tip", { host: tr.who.host }) : t("manual.translate_tip", { model: tr.who.model })} onclick={() => translate()}>{t("manual.translate", { language: tr.language })}</button>
+        <button title={tr.who.kind === "away" ? t(unsure() ? "manual.translate_maybe_tip" : "manual.translate_away_tip", { host: tr.who.host }) : t("manual.translate_tip", { model: tr.who.model })} onclick={() => translate()}>{t("manual.translate")}</button>
       {/if}
       <button disabled={!m.history?.length} title={t("manual.back_tip")} onclick={back}>← {t("manual.back")}</button>
       <button onclick={() => go("docs/README.md")}>{t("manual.contents")}</button>

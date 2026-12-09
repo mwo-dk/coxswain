@@ -558,7 +558,7 @@ fn manual_search(query: String) -> Vec<coxswain_core::manual::Hit> {
 #[tauri::command(async)]
 fn manual_translator(ctx: tauri::State<Ctx>) -> serde_json::Value {
     let cfg = ctx.cfg().search.clone();
-    serde_json::json!({ "who": coxswain_core::manual::translator(&cfg), "off": coxswain_core::manual::translate_off_notice(&cfg), "language": coxswain_core::i18n::find(coxswain_core::i18n::language()).map_or("", |l| l.name) })
+    serde_json::json!({ "who": coxswain_core::manual::translator(&cfg), "off": coxswain_core::manual::translate_off_notice(&cfg) })
 }
 
 /// The page's translation into the app's language, made before.
