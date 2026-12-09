@@ -2130,16 +2130,17 @@ fn close_held(o: &OpenFolder) -> io::Result<()> {
     let refused = || io::Error::new(io::ErrorKind::PermissionDenied, crate::t!("bin.put_open_folder", "folder" => o.folder.display()));
     let rest = o.folder.strip_prefix(&o.top).map_err(|_| refused())?;
     let c = |s: &std::ffi::OsStr| std::ffi::CString::new(s.as_bytes()).map_err(|_| refused());
-    // Searched on the way, read at the end: `fchmod` needs a handle that is no `O_PATH`.
+    // On Linux every folder is held with `O_PATH`, as the put's walk holds them, so one of the
+    // user's own that they may not read (`0333`) is closed too; elsewhere each is read.
     #[cfg(target_os = "linux")]
     let search = libc::O_PATH;
     #[cfg(not(target_os = "linux"))]
     let search = libc::O_RDONLY;
     let flags = libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
     let parts: Vec<_> = rest.components().map(|p| p.as_os_str().to_owned()).collect();
-    let open_at = |at: libc::c_int, name: &std::ffi::CStr, last: bool| -> io::Result<fs::File> {
+    let open_at = |at: libc::c_int, name: &std::ffi::CStr| -> io::Result<fs::File> {
         // SAFETY: a held folder (or the working folder) and a valid C string.
-        let fd = unsafe { libc::openat(at, name.as_ptr(), flags | if last { libc::O_RDONLY } else { search }) };
+        let fd = unsafe { libc::openat(at, name.as_ptr(), flags | search) };
         if fd < 0 {
             return Err(io::Error::last_os_error());
         }
@@ -2149,11 +2150,11 @@ fn close_held(o: &OpenFolder) -> io::Result<()> {
     // The folder that failed, named.
     let named = |at: &Path, e: io::Error| io::Error::new(e.kind(), format!("{}: {e}", at.display()));
     let mut at = o.top.clone();
-    let mut held = open_at(libc::AT_FDCWD, &c(o.top.as_os_str())?, parts.is_empty()).map_err(|e| named(&at, e))?;
+    let mut held = open_at(libc::AT_FDCWD, &c(o.top.as_os_str())?).map_err(|e| named(&at, e))?;
     let dev = held.metadata()?.dev();
-    for (i, part) in parts.iter().enumerate() {
+    for part in &parts {
         at.push(part);
-        let next = open_at(held.as_raw_fd(), &c(part)?, i + 1 == parts.len()).map_err(|e| named(&at, e))?;
+        let next = open_at(held.as_raw_fd(), &c(part)?).map_err(|e| named(&at, e))?;
         if next.metadata()?.dev() != dev {
             return Err(refused());
         }
@@ -2164,7 +2165,29 @@ fn close_held(o: &OpenFolder) -> io::Result<()> {
     if !m.is_dir() || (m.dev(), m.ino()) != (o.dev, o.ino) || m.uid() != unsafe { libc::getuid() } {
         return Err(refused());
     }
-    held.set_permissions(fs::Permissions::from_mode(m.mode() & 0o7777 & !0o022)).map_err(|e| named(&at, e))
+    let closed = fs::Permissions::from_mode(m.mode() & 0o7777 & !0o022);
+    // `fchmod` takes no `O_PATH` handle: the folder held, through its handle's name in a real
+    // /proc, which leads to it and nowhere else. Without one (or refused there), a folder this
+    // user may read is opened from its handle and changed through that, as before.
+    #[cfg(target_os = "linux")]
+    let held = {
+        if crate::attrs::real_proc() && fs::set_permissions(format!("/proc/self/fd/{}", held.as_raw_fd()), closed.clone()).is_ok() {
+            return Ok(());
+        }
+        // SAFETY: a held folder and a valid C string.
+        let fd = unsafe { libc::openat(held.as_raw_fd(), c".".as_ptr(), flags | libc::O_RDONLY) };
+        if fd < 0 {
+            return Err(named(&at, io::Error::last_os_error()));
+        }
+        // SAFETY: a descriptor just opened, owned here alone.
+        let read = fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
+        let r = read.metadata()?;
+        if (r.dev(), r.ino()) != (m.dev(), m.ino()) {
+            return Err(refused());
+        }
+        read
+    };
+    held.set_permissions(closed).map_err(|e| named(&at, e))
 }
 
 /// Where `path` really is: its folder with every link in it resolved, so a pane's folder that
@@ -3932,10 +3955,30 @@ mod tests {
         assert_eq!(std::fs::metadata(&open).unwrap().mode() & 0o777, 0o755);
         assert_eq!(super::open_way(&items), None);
         let ran = crate::undo::run(crate::undo::Op::Trash, &items, Path::new(""), None, &Default::default(), |_| {});
-        TABLE.set(None);
-        super::OFF_HOME.set(false);
         assert!(ran.failed.is_empty(), "{:?}", ran.failed);
         assert!(top.join(format!(".Trash-{uid}/files/a.txt")).exists(), "into the disk's own bin");
+        // On Linux the put's walk needs no reading of the folders on the way: one of the user's
+        // own they may not read (`0333`) is offered the fix, and the fix closes it (#1319).
+        #[cfg(target_os = "linux")]
+        {
+            let unread = top.join("drop");
+            std::fs::create_dir(&unread).unwrap();
+            let item = unread.join("b.txt");
+            std::fs::write(&item, "b").unwrap();
+            std::fs::set_permissions(&unread, std::fs::Permissions::from_mode(0o333)).unwrap();
+            let items = vec![item.clone()];
+            let offered = super::open_way(&items).map(|w| w.1.is_some());
+            let closed = super::close_on_way(&items).map(|_| std::fs::metadata(&unread).unwrap().mode() & 0o777);
+            let ran = crate::undo::run(crate::undo::Op::Trash, &items, Path::new(""), None, &Default::default(), |_| {});
+            // Readable again before any assert, so the scratch folder can go whatever fails.
+            std::fs::set_permissions(&unread, std::fs::Permissions::from_mode(0o755)).unwrap();
+            assert_eq!(offered, Some(true), "offered");
+            assert_eq!(closed.unwrap(), 0o311);
+            assert!(ran.failed.is_empty(), "{:?}", ran.failed);
+            assert!(top.join(format!(".Trash-{uid}/files/b.txt")).exists());
+        }
+        TABLE.set(None);
+        super::OFF_HOME.set(false);
         // Another owner's folder open to all, or one an ACL keeps open: no fix, and why.
         assert_eq!(super::closable(uid + 1, 0, 0o40777, uid, None, None, || false), Some(false));
         assert_eq!(super::closable(uid, 0, 0o40777, uid, None, None, || false), Some(true));
