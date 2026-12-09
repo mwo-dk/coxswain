@@ -59,6 +59,12 @@ key: `name_exclude`, `archives`, `cloud`.
 With meaning on and words off (set by hand) no level is chosen, and a red line says meaning
 needs the words.
 
+Each level carries the badges of what it adds. *Names, text and meaning* shows *can leave this
+machine* in red, naming the host, while its model server is another machine or an Ollama model
+that goes on to `ollama.com` (*perhaps ollama.com* while Ollama has not said what its models
+are), as *Server* does below; *Names, text, meaning and Ask* shows it when the questions go to
+such a server. With the built-in models, or a server on this machine, neither shows it.
+
 ## Details
 
 Six groups: *What is read* (open at first), *Folders*, *Meaning*, *Ask*, *Built-in models* and
