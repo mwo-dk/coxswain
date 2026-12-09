@@ -276,7 +276,7 @@ pub fn cloud_fs(fstype: &str) -> bool {
 }
 
 /// The cloud mounts in `/proc/self/mountinfo`: (mount point, file system type).
-pub(crate) fn cloud_mounts(mountinfo: &[u8]) -> Vec<(PathBuf, String)> {
+pub fn cloud_mounts(mountinfo: &[u8]) -> Vec<(PathBuf, String)> {
     crate::machine::mountinfo(mountinfo)
         .filter(|m| cloud_fs(&m.fstype))
         .map(|m| (m.point, m.fstype))

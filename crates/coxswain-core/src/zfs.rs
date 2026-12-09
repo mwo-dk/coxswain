@@ -64,7 +64,7 @@ fn zfs(args: &[&str]) -> io::Result<String> {
 // ---------------------------------------------------------------- which dataset
 
 /// The ZFS mounts in `/proc/self/mountinfo` (Linux), snapshots left out.
-pub(crate) fn parse_mountinfo(mountinfo: &[u8]) -> Vec<Dataset> {
+pub fn parse_mountinfo(mountinfo: &[u8]) -> Vec<Dataset> {
     crate::machine::mountinfo(mountinfo)
         .filter(|m| m.fstype == "zfs" && !m.source.contains('@'))
         .map(|m| Dataset { name: m.source, mountpoint: m.point })
