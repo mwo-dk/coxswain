@@ -1564,8 +1564,9 @@ pub struct ContextAdvice {
 const CONTEXT_PLENTY: usize = 32_768;
 
 /// `ContextAdvice` for `cfg` on this machine as `look` saw it: when the model takes at least
-/// twice what Ask gives it, suggest up to `CONTEXT_PLENTY`; when it takes less than Ask gives,
-/// suggest what it takes. The built-in models keep their own sizes.
+/// twice what Ask gives it, suggest up to `CONTEXT_PLENTY`, if that is more than Ask gives; when
+/// it takes less than Ask gives, suggest what it takes, if that is at least the 2048 Ask allows.
+/// The built-in models keep their own sizes.
 pub fn context_advice(cfg: &crate::config::SearchConfig, look: Option<&Look>) -> ContextAdvice {
     use crate::t;
     let now = cfg.ask_context.clamp(2048, 131_072);
