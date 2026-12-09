@@ -308,8 +308,10 @@ Since 2.21.0 you need not know this: the servers say how much a model takes (Oll
 takes at least twice what Ask gives it, a line under the setting and under the model in the
 setup guide says so, *Qwen3-8B-GGUF takes up to 40960 tokens, and Ask gives it 8192 …*, with a
 **Use 32768** button (up to 32,768; the terminal app's Settings shows the line under the field,
-type the number). The other way round, Ask set to more than the model takes, the line says the
-server will refuse long questions and the button sets what the model takes.
+type the number). With 32,768 or more already, there is no line: more holds more of the card's
+memory, and an answer rarely needs more of your files. The other way round, Ask set to more than
+the model takes, the line says the server will refuse long questions and the button sets what the
+model takes (at least 2,048, the least Ask gives; a model that takes less gets no line).
 
 #### My OpenAI-style server says the prompt is too long. Why?
 
