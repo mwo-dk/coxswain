@@ -608,8 +608,10 @@ to `config.toml` by hand, or in the other app's Settings, are read when an app s
 
 That, with the settings as they are, something of yours goes to a server that is not this machine:
 the text of your files to the model server that finds their meaning, or your questions and
-passages to Ask's chat model. The badge names the host. With the built-in models, or a server on
-this machine (Ollama at `localhost`), the badge is not shown, as nothing leaves. *Privacy and
+passages to Ask's chat model. The badge names the host. The levels carry it too: *Names, text and
+meaning* for the text of your files, *Names, text, meaning and Ask* for your questions. With the
+built-in models, or a server on this machine (Ollama at `localhost`), the badge is not shown, as
+nothing leaves. *Privacy and
 updates* lists what can leave with your settings as they are, and where to.
 
 #### Where is the Settings key if Ctrl+, does nothing?
