@@ -293,8 +293,8 @@ them.
   or `google-noto-sans-arabic-fonts`, `google-noto-sans-armenian-fonts` and
   `google-noto-sans-georgian-fonts` (Fedora); Vazirmatn, drawn for Persian, is `fonts-vazirmatn`
   on Debian and Ubuntu. When Coxswain speaks one of these and `fc-list` knows no font for it,
-  *Settings → Overview → What's new* says once *No font for فارسی is installed…* with these
-  packages.
+  *Settings → Overview → What's new* says once, in that language, that no font for it is
+  installed (*هیچ قلمی برای فارسی نصب نیست…*), with these packages.
 - **Persian in the desktop app** is right to left, laid out as Hebrew is (see
   [Right to left](#right-to-left)); its letters join as they should, and headings that other
   languages write in spaced capitals are written plain, as spacing pulls joined letters apart.

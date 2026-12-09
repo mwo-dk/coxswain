@@ -1,0 +1,1 @@
+| **The guide's Translate button names your language as a sentence does.** It read *Oversæt til Dansk* or *Přeložit do jazyka Čeština*; now *Oversæt til dansk* and *Přeložit do češtiny*, in every language, in both apps. The notice of a missing Armenian or Georgian font reads right too. | [Full guide](panels/full-guide.md#translate-this-page) |

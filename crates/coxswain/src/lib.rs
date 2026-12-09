@@ -2334,7 +2334,7 @@ impl App {
         match coxswain_core::manual::translator(&self.cfg.search) {
             coxswain_core::manual::Translator::Off => t!("manual.keys_page"),
             _ if translated => format!("{} · {}", t!("manual.keys_page"), t!("manual.key_english")),
-            _ => format!("{} · {}", t!("manual.keys_page"), t!("manual.key_translate", "language" => coxswain_core::i18n::find(coxswain_core::i18n::language()).map_or("", |l| l.name))),
+            _ => format!("{} · {}", t!("manual.keys_page"), t!("manual.key_translate")),
         }
     }
 
@@ -2396,7 +2396,7 @@ impl App {
         } else if v.translated {
             t!("manual.show_english")
         } else {
-            t!("manual.translate", "language" => coxswain_core::i18n::find(coxswain_core::i18n::language()).map_or("", |l| l.name))
+            t!("manual.translate")
         };
         // No one to translate (Ask off, or the app in English): why, instead.
         let run = match coxswain_core::manual::translator(&self.cfg.search) {

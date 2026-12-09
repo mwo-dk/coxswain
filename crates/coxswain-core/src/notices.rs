@@ -353,7 +353,7 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
                     None => t!("notice.cjk_font"),
                 },
                 _ => {
-                    t!("notice.script_font", "language" => crate::i18n::find(lang).map_or(lang, |l| l.name), "fonts" => crate::tools::script_fonts(lang))
+                    t!("notice.script_font", "fonts" => crate::tools::script_fonts(lang))
                 }
             };
             all.push(Notice::new(

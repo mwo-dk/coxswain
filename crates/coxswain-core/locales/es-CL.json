@@ -947,7 +947,7 @@
  "notice.macos_folders": "macOS puede preguntar si Coxswain puede abrir Escritorio, Documentos, Descargas, o un volumen extraíble o de red: el asistente de búsqueda lee ahí tus archivos para encontrarlos por nombre y texto. Permítelo una vez y macOS lo recuerda. Coxswain nunca lee datos de otras apps (~/Library, Fotos, Mail, Mensajes) y no necesita acceso total al disco.",
  "notice.meaning": "Nuevo: la búsqueda por significado encuentra archivos sobre tus palabras, en cualquier idioma. Actívala",
  "notice.migrate_failed": "No se pudo actualizar config.toml ({path}: {why}). Haz estos cambios tú mismo: {changes}.",
- "notice.script_font": "No hay ninguna fuente para {language} instalada, así que sus letras pueden verse como cuadraditos. Instala una, por ejemplo {fonts}.",
+ "notice.script_font": "No hay ninguna fuente para este idioma instalada, así que sus letras pueden verse como cuadraditos. Instala una, por ejemplo {fonts}.",
  "notice.sync_binned": "Una sincronización de carpetas que terminó antes de tiempo había apartado {n} archivos ({size}) que reemplazó o eliminó en {folder}. Ahora están en la papelera, donde puedes recuperarlos; {undo} ya no deshace esa sincronización.",
  "notice.termux_storage": "En Termux: ejecuta una vez termux-setup-storage y {key} lista las carpetas de tu teléfono (almacenamiento compartido, Downloads, DCIM …)",
  "notice.tesseract": "Instala tesseract para buscar las palabras en escaneos, capturas de pantalla e imágenes",
