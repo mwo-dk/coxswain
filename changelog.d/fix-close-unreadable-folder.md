@@ -1,0 +1,1 @@
+| **F8's close-and-move works on a folder of yours you may not read.** On Linux, a folder of your own that others may write but you may not read (mode `0333`) was offered *close and move to the bin*, which then failed with *Permission denied*; it now closes it and the move goes through. | [Delete](files/delete.md#why-does-f8-say-other-users-can-change-a-folder) |
