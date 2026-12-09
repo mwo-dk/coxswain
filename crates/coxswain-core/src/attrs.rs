@@ -362,6 +362,17 @@ fn set_at(place: &Place, want: Id, old: Was, w: Was) -> std::io::Result<pinned::
     }
 }
 
+/// Whether `/proc` is the kernel's: only a real one leads from `/proc/self/fd/N` to the handle's
+/// own inode; anything else at that path is not to be trusted.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+pub(crate) fn real_proc() -> bool {
+    // SAFETY: zeroes are a valid statfs, which the call fills in.
+    let mut fs: libc::statfs = unsafe { std::mem::zeroed() };
+    // SAFETY: a NUL-terminated path and `fs` ours to fill.
+    let got = unsafe { libc::statfs(c"/proc".as_ptr(), &mut fs) };
+    got == 0 && fs.f_type as i64 == 0x9fa0
+}
+
 /// As `set_at`, for an entry that cannot be opened to read: an `O_PATH` handle opened in its
 /// held folder without following a link, checked to be `want` exactly, and changed through
 /// `/proc/self/fd`, which leads to that very inode.
@@ -384,11 +395,7 @@ fn set_through_path(place: &Place, want: Id, old: Was, w: Was) -> std::io::Resul
     if now.kind != Entry::Dir && now.nlink > 1 {
         return Err(std::io::Error::other(t!("pinned.hard_link")));
     }
-    // Only a real /proc leads to the handle's own inode; anything else at that path is refused.
-    // SAFETY: zeroes are a valid statfs, which the call fills in.
-    let mut fs: libc::statfs = unsafe { std::mem::zeroed() };
-    // SAFETY: a NUL-terminated path and `fs` ours to fill.
-    if unsafe { libc::statfs(c"/proc".as_ptr(), &mut fs) } != 0 || fs.f_type as i64 != 0x9fa0 {
+    if !real_proc() {
         return Err(std::io::Error::other(t!("pinned.no_open")));
     }
     let proc = std::ffi::CString::new(format!("/proc/self/fd/{}", f.as_raw_fd())).map_err(std::io::Error::other)?;

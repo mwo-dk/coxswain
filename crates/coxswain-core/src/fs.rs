@@ -2166,11 +2166,27 @@ fn close_held(o: &OpenFolder) -> io::Result<()> {
         return Err(refused());
     }
     let closed = fs::Permissions::from_mode(m.mode() & 0o7777 & !0o022);
-    // `fchmod` takes no `O_PATH` handle: the folder held, through its handle's name in /proc,
-    // which leads to it and nowhere else.
+    // `fchmod` takes no `O_PATH` handle: the folder held, through its handle's name in a real
+    // /proc, which leads to it and nowhere else. Without one (or refused there), a folder this
+    // user may read is opened from its handle and changed through that, as before.
     #[cfg(target_os = "linux")]
-    return fs::set_permissions(format!("/proc/self/fd/{}", held.as_raw_fd()), closed).map_err(|e| named(&at, e));
-    #[cfg(not(target_os = "linux"))]
+    let held = {
+        if crate::attrs::real_proc() && fs::set_permissions(format!("/proc/self/fd/{}", held.as_raw_fd()), closed.clone()).is_ok() {
+            return Ok(());
+        }
+        // SAFETY: a held folder and a valid C string.
+        let fd = unsafe { libc::openat(held.as_raw_fd(), c".".as_ptr(), flags | libc::O_RDONLY) };
+        if fd < 0 {
+            return Err(named(&at, io::Error::last_os_error()));
+        }
+        // SAFETY: a descriptor just opened, owned here alone.
+        let read = fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
+        let r = read.metadata()?;
+        if (r.dev(), r.ino()) != (m.dev(), m.ino()) {
+            return Err(refused());
+        }
+        read
+    };
     held.set_permissions(closed).map_err(|e| named(&at, e))
 }
 
@@ -3951,11 +3967,13 @@ mod tests {
             std::fs::write(&item, "b").unwrap();
             std::fs::set_permissions(&unread, std::fs::Permissions::from_mode(0o333)).unwrap();
             let items = vec![item.clone()];
-            assert_eq!(super::open_way(&items).map(|w| w.1.is_some()), Some(true), "offered");
-            super::close_on_way(&items).unwrap();
-            assert_eq!(std::fs::metadata(&unread).unwrap().mode() & 0o777, 0o311);
+            let offered = super::open_way(&items).map(|w| w.1.is_some());
+            let closed = super::close_on_way(&items).map(|_| std::fs::metadata(&unread).unwrap().mode() & 0o777);
             let ran = crate::undo::run(crate::undo::Op::Trash, &items, Path::new(""), None, &Default::default(), |_| {});
+            // Readable again before any assert, so the scratch folder can go whatever fails.
             std::fs::set_permissions(&unread, std::fs::Permissions::from_mode(0o755)).unwrap();
+            assert_eq!(offered, Some(true), "offered");
+            assert_eq!(closed.unwrap(), 0o311);
             assert!(ran.failed.is_empty(), "{:?}", ran.failed);
             assert!(top.join(format!(".Trash-{uid}/files/b.txt")).exists());
         }
