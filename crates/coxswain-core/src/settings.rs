@@ -588,6 +588,10 @@ impl Level {
 
     /// What it costs with these settings, beyond the level below it.
     pub fn badges(self, s: &SearchConfig) -> Vec<Badge> {
+        // Meaning sends the text of files to its model server, as *Server* (`meaning_url`) says.
+        if self != Level::Ask {
+            return badges(self.costs(), "meaning_url", s);
+        }
         // Before Ask is chosen no model is set: count the server it would use.
         let mut c = s.clone();
         // A server on this machine has no model to send on yet.
@@ -607,7 +611,7 @@ impl Level {
         match self {
             Level::Names => &[],
             Level::Text => &[Disk, Cpu],
-            Level::Meaning => &[Disk, Cpu, Network],
+            Level::Meaning => &[Disk, Cpu, Network, Leaves],
             Level::Ask => &[Leaves],
         }
     }
@@ -1376,6 +1380,7 @@ mod tests {
         s.meaning_engine = "builtin".into();
         s.ask_model = format!("{}{}", crate::chat::PREFIX, crate::chat::MODELS[0].id);
         assert!(!any(&s), "built-in models send nothing");
+        assert!(Level::Meaning.badges(&s).iter().all(|b| b.cost != Cost::Leaves));
         s.ask_model = String::new();
         s.meaning_url = "https://api.example.com/v1".into();
         assert!(Level::Ask.badges(&s).iter().any(|b| b.cost == Cost::Leaves), "Ask not chosen yet");
@@ -1400,6 +1405,8 @@ mod tests {
             assert!(b.last().unwrap().label().ends_with("(api.example.com)"));
         }
         assert!(Level::Ask.badges(&s).iter().any(|b| b.cost == Cost::Leaves));
+        let m = Level::Meaning.badges(&s);
+        assert_eq!(m.last().map(|b| b.to.clone()), Some(Some("api.example.com".to_string())), "{m:?}");
         // A built-in chat model on a remote embedding server: the questions stay.
         s.ask_model = format!("{}{}", crate::chat::PREFIX, crate::chat::MODELS[0].id);
         s.ask_code_model = String::new();
@@ -1978,6 +1985,7 @@ mod tests {
         s.meaning_model = "gemma4:cloud".into();
         assert_eq!(leaves_to(&s, "ask_model").as_deref(), Some("ollama.com:443"));
         assert_eq!(leaves_to(&s, "meaning_url").as_deref(), Some("ollama.com"));
+        assert_eq!(Level::Meaning.badges(&s).last().map(|b| b.label()), Some(format!("{} (ollama.com)", Cost::Leaves.label())));
         let o = OPTIONS.iter().find(|o| o.name == "ask_model").unwrap();
         assert_eq!(o.badges(&s).last().map(|b| b.label()), Some(format!("{} (ollama.com:443)", Cost::Leaves.label())));
         let mut cfg = Config::default();
@@ -2086,6 +2094,7 @@ mod tests {
             s.ask_model = "mine".into();
             s.meaning_model = "mine".into();
             assert_eq!(leaves_to(&s, "ask_model").as_ref(), Some(&maybe), "{engine}");
+            assert_eq!(Level::Meaning.badges(&s).last().and_then(|b| b.to.clone()).as_ref(), Some(&maybe), "{engine}");
             let o = OPTIONS.iter().find(|o| o.name == "ask_model").unwrap();
             assert_eq!(o.badges(&s).last().map(|b| b.label()), Some(format!("{} ({maybe})", Cost::Leaves.label())));
             let mut cfg = Config::default();

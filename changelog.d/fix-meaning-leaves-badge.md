@@ -1,0 +1,1 @@
+| **The Meaning level says when the text of your files can leave the machine.** In Settings, *Names, text and meaning* now shows the red *can leave this machine* badge, with the host, while its model server is another machine or an Ollama cloud model, as Ask's level and the *Server* option already did. | [Search settings](search/settings.md#the-levels) |
