@@ -62,7 +62,7 @@ pub const MODULES: &[Module] = &[
     m("old_formats", "old_formats", &["picture", "tracker"], &["image", "jxl-oxide"], &[], &[]),
     m("geodata", "geodata", &["geo", "gpx"], &[], &["gdalinfo"], &["gdal"]),
     m("neural_networks", "neural_networks", &["netron", "model"], &["Netron"], &[], &[]),
-    also(m("games", "chess", &["chess", "go"], &["cozy-chess"], &["stockfish"], &[]), &["si4", "si5", "pgn.gz", "bin"]),
+    also(m("games", "chess", &["chess", "go"], &["bragd-gamefiles", "rules-chess", "rules-go", "rules-shogi", "rules-xiangqi", "rules-draughts", "cozy-chess"], &["stockfish"], &[]), &["si4", "si5", "pgn.gz", "bin"]),
     also(m("bom", "cbom", &["bom"], &[], &[], &[]), &["cdx.json", "cdx.xml", "cbom.json", "bom.json", "bom.xml"]),
     also(m("provenance", "provenance", &["provenance"], &["x509-parser"], &[], &[]), &["intoto.jsonl", "sigstore.json", "dsse.json", "provenance.json", "build.slsa"]),
     m("disk_images", "disk_images", &["disk_image"], &[], &["7z"], &[]),

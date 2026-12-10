@@ -36,7 +36,7 @@ media = ["dep:lofty"]
 old_formats = ["dep:jxl-oxide", "image/tiff", "image/tga", "image/pnm", "image/dds", "image/hdr", "image/exr", "image/qoi", "image/ff"]
 geodata = []
 neural_networks = []
-games = ["dep:cozy-chess"]
+games = ["dep:cozy-chess", "dep:bragd-gamefiles"]
 bom = []
 provenance = ["dep:x509-parser"]
 disk_images = []
@@ -104,7 +104,11 @@ sevenz-rust2 = { version = "0.25", features = ["aes256"] }
 # F3 on a Parquet file in the terminal app: its columns and first rows. Pure Rust codecs only
 # (snappy, gzip, lz4, brotli); a zstd file shows its columns and row count.
 parquet = { version = "60", optional = true, default-features = false, features = ["snap", "flate2-zlib-rs", "lz4", "brotli"] }
+# Playing on a position and asking an engine (`chess::play`, `chess::review`).
 cozy-chess = { version = "0.3.4", optional = true }
+# The game file readers, the games table's rows and the position index (#862): kept in bragd,
+# pinned to an exact version.
+bragd-gamefiles = { version = "=0.1.1", optional = true }
 # Names sort by the language's alphabet: ICU4X's collator, pure Rust, with the tables of only
 # Coxswain's languages baked in (`src/collate/data`, made by tools/collation-data.sh).
 icu_collator = { version = "2.3.1", default-features = false }

@@ -422,6 +422,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "bragd-gamefiles"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eee99a2406eb154bfb530c045f1043b6e8d3d1d4cb5c290f51e53523e857131f"
+dependencies = [
+ "blake3",
+ "encoding_rs",
+ "memchr",
+ "rules-chess",
+ "rules-draughts",
+ "rules-go",
+ "rules-shogi",
+ "rules-xiangqi",
+ "serde",
+]
+
+[[package]]
 name = "brotli"
 version = "9.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1088,6 +1105,7 @@ version = "2.39.0"
 dependencies = [
  "base64 0.23.1",
  "blake3",
+ "bragd-gamefiles",
  "bzip2",
  "cab",
  "candle-core",
@@ -6073,6 +6091,36 @@ checksum = "353b74f9810d5b085b6c42c9d86a5f0fdb795553235cdd48753b32e3809d18a7"
 dependencies = [
  "thiserror 2.0.21",
 ]
+
+[[package]]
+name = "rules-chess"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a8acea8c176c7f1a76707e0e190e51890b602f88752c1d294c1fe2bc0791f81c"
+
+[[package]]
+name = "rules-draughts"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c93698a7bb33d0b1b8a5c0ad1f3d7cf78a497e41a171d3ed05e5e0e4bedfe75f"
+
+[[package]]
+name = "rules-go"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "04994451a75ed1bcd8c6d598ea6a959eb60f7ecbba451aa502d785141cc3931a"
+
+[[package]]
+name = "rules-shogi"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "efe5d22a73e8cc14611f4b462b4dac10b1093c69f4b192b3177ad002fbee0081"
+
+[[package]]
+name = "rules-xiangqi"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3a94b4ce128fdda482ef21612b945211e1201fd952fac60c2096428027e132ad"
 
 [[package]]
 name = "rusqlite"

@@ -18,8 +18,7 @@ use std::time::{Duration, SystemTime};
 use rusqlite::{Connection, OpenFlags, params};
 use serde::{Deserialize, Serialize};
 
-/// A game's row on the disk.
-pub(crate) const ROW: usize = 52;
+pub(crate) use bragd_gamefiles::chess::table::{ROW, Rec};
 /// What the folder holds changes form: an older form is never read.
 pub(crate) const FORM: &str = "2";
 /// A table not opened for this long goes.
@@ -30,67 +29,6 @@ pub const MOST: u64 = 4 << 30;
 const STALE: Duration = Duration::from_secs(10 * 60);
 /// Rows read at a time when the table is gone through.
 const CHUNK: usize = 1 << 16;
-
-/// One game in the table.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct Rec {
-    pub offset: u64,
-    pub len: u32,
-    pub white: u32,
-    pub black: u32,
-    pub event: u32,
-    /// The opening's name; `u32::MAX` for none, as every name.
-    pub opening: u32,
-    /// yyyymmdd, unknown parts 0.
-    pub date: u32,
-    /// The result as written (draughts writes `2-0`); `u32::MAX` for chess.
-    pub result_name: u32,
-    pub white_elo: u16,
-    pub black_elo: u16,
-    /// 'A'..'E' as 1..5 times 100 plus the number, 0 for none.
-    pub eco: u16,
-    pub plies: u16,
-    /// 1 White won, 2 Black won, 3 a draw, 0 anything else.
-    pub result: u8,
-    /// The site, for the search (`games::search_text`).
-    pub site: u32,
-}
-
-impl Rec {
-    fn put(&self, b: &mut [u8]) {
-        b[..8].copy_from_slice(&self.offset.to_le_bytes());
-        for (i, v) in [self.len, self.white, self.black, self.event, self.opening, self.date, self.result_name].into_iter().enumerate() {
-            b[8 + 4 * i..12 + 4 * i].copy_from_slice(&v.to_le_bytes());
-        }
-        for (i, v) in [self.white_elo, self.black_elo, self.eco, self.plies].into_iter().enumerate() {
-            b[36 + 2 * i..38 + 2 * i].copy_from_slice(&v.to_le_bytes());
-        }
-        b[44] = self.result;
-        b[45..48].fill(0);
-        b[48..52].copy_from_slice(&self.site.to_le_bytes());
-    }
-
-    fn get(b: &[u8]) -> Rec {
-        let u32_at = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
-        let u16_at = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
-        Rec {
-            offset: u64::from_le_bytes(b[..8].try_into().expect("8 bytes")),
-            len: u32_at(8),
-            white: u32_at(12),
-            black: u32_at(16),
-            event: u32_at(20),
-            opening: u32_at(24),
-            date: u32_at(28),
-            result_name: u32_at(32),
-            white_elo: u16_at(36),
-            black_elo: u16_at(38),
-            eco: u16_at(40),
-            plies: u16_at(42),
-            result: b[44],
-            site: u32_at(48),
-        }
-    }
-}
 
 /// What `done` says: the table is whole, of the database as it was then.
 #[derive(Serialize, Deserialize)]
@@ -370,7 +308,7 @@ impl Table {
                 f.read_exact(&mut buf[..n * ROW])?;
             }
             for k in 0..n {
-                each(i + k as u32, &Rec::get(&buf[k * ROW..(k + 1) * ROW]));
+                each(i + k as u32, &Rec::get(buf[k * ROW..(k + 1) * ROW].try_into().expect("a row")));
             }
             i += n as u32;
         }
@@ -519,14 +457,6 @@ pub(crate) fn prune_in(root: &Path, age: Duration, most: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_row_back_as_it_went() {
-        let r = Rec { offset: 1 << 40, len: 7, white: 1, black: 2, event: u32::MAX, opening: 3, date: 18581102, result_name: u32::MAX, white_elo: 2690, black_elo: 0, eco: 341, plies: 9, result: 1, site: 5 };
-        let mut b = [0u8; ROW];
-        r.put(&mut b);
-        assert_eq!(Rec::get(&b), r);
-    }
 
     #[test]
     fn kept_until_the_database_changes_or_goes() {
