@@ -1,0 +1,527 @@
+/// DRAFT for #1325: not built, not bound, not served. It records the design in
+/// `docs/plugins/interactive.md` for the owner to read before any code is written; until that
+/// design is agreed, `plugin.wit` (`coxswain:plugin@0.1.0`) is the contract the apps run.
+///
+/// The interactive preview: one contract for any file type, spoken by Coxswain's own previews
+/// (as the Rust trait `coxswain_core::preview::Preview`, in process), by bragd's boards crate
+/// (the same trait, compiled in) and by sealed plugins (this `.wit`). A plugin opens a session on
+/// a file, answers with a view, and answers each user event with the next view. Large content is
+/// never sent whole: a view names its large blocks and their sizes, and Coxswain fetches only the
+/// ranges or tiles on screen.
+///
+/// Every value a plugin returns is checked against the limits written here while it is lifted
+/// out of the plugin's memory, as in 0.1. Strings are UTF-8, and texts from files may hold
+/// anything: Coxswain replaces control and direction characters when it shows them.
+///
+/// The manifest's `contract` names this package's `major.minor`; before 1.0 the minor must match.
+/// 0.2 replaces 0.1 whole: no release ships 0.1, so nothing is kept for it.
+package coxswain:preview@0.2.0 {
+
+interface types {
+  /// A file Coxswain opened for the plugin, read-only: 0 is the file handed in, 1 and up its
+  /// companion files in the order the manifest names them. The plugin never sees a path.
+  type file = u32;
+
+  /// Which app asks.
+  enum app {
+    terminal,
+    desktop,
+  }
+
+  /// The two kinds of view (decision 4). A plugin's manifest names the kinds it can give; the
+  /// app offers the kinds it can draw, and the plugin answers with the richest it supports.
+  enum kind {
+    /// Building blocks Coxswain draws, in both apps.
+    blocks,
+    /// A sealed web view: the plugin's own HTML, JavaScript and CSS in a frame with no network,
+    /// no files and no Coxswain API. Desktop app only.
+    web,
+  }
+
+  /// What the app offers when it opens a session.
+  record offer {
+    app: app,
+    /// The kinds this app draws, richest first: the desktop app offers [web, blocks], the
+    /// terminal app [blocks].
+    kinds: list<kind>,
+    /// The user's language, as a BCP 47 tag ("da", "de-CH"), for the plugin's own labels.
+    language: string,
+    /// The preview's size when it opens, in cells (terminal) or CSS pixels (desktop). A hint
+    /// only: Coxswain lays the blocks out and fetches what fits.
+    width: u32,
+    height: u32,
+  }
+
+  /// A range of items a large block numbers itself (lines, rows, pages, steps, bytes), from
+  /// `start` up to, not including, `end`. `start` <= `end`.
+  record range {
+    start: u64,
+    end: u64,
+  }
+
+  /// How much of something there is: an exact count, or at least this many while the plugin is
+  /// still counting (a plain PGN on its first pass). Coxswain asks again with `sizes` until it is
+  /// exact, and shows "at least n" meanwhile.
+  variant count {
+    exact(u64),
+    at-least(u64),
+  }
+
+  /// A named role a span of text or a cell is drawn in; each app maps it to the user's theme.
+  /// The names are a versioned part of this contract.
+  enum role {
+    plain,
+    heading,
+    dim,
+    strong,
+    emphasis,
+    code,
+    link,
+    keyword,
+    %string,
+    number,
+    comment,
+    added,
+    removed,
+    changed,
+    match,
+    warning,
+    error,
+  }
+
+  /// A run of text in one role. At most 64 KiB.
+  record span {
+    text: string,
+    role: role,
+  }
+
+  /// One line of text: its spans in order. At most 1 MiB in all.
+  type line = list<span>;
+
+  /// A name and its value: a header field, a property. Name at most 256 bytes, value 64 KiB.
+  record field {
+    name: string,
+    value: string,
+  }
+
+  /// A thing the user can pick in a view, named by the block it is in. Picking is the general
+  /// form of "click this": a row, a tree node, a cell, a page, a step, a region of a picture.
+  variant target {
+    /// A row of a table block, or a line of a text block.
+    row(u64),
+    /// A node of a tree block, by the id the plugin gave it.
+    node(u64),
+    /// A cell of a grid block: column, then row, from the top left.
+    cell(tuple<u32, u32>),
+    /// A page of a pager block, or a step of a timeline block.
+    item(u64),
+    /// A region of a picture block, by its index in `regions`.
+    region(u32),
+  }
+
+  /// How a thing is marked. The app draws each mark its own way (a tint, a frame, a dot).
+  enum mark {
+    /// Picked, the thing the user acts on.
+    selected,
+    /// Where a pick can go next (a legal target of the picked piece).
+    target,
+    /// What changed last (the last move's two squares).
+    last,
+    /// Needs attention (a king in check, a parse error).
+    alert,
+    /// A search hit.
+    hit,
+    /// Can be picked at all; things without it ignore a pick.
+    pickable,
+  }
+
+  /// A thing and its marks, for marks the plugin sets on things fetched by range.
+  record marked {
+    target: target,
+    marks: list<mark>,
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // The building blocks. A view is a flat list of blocks; containers (tabs, split) name their
+  // children by index in that list, always a later index, so a view is a tree with no cycles.
+  // Small blocks come whole. Large ones (text, bytes, table, tree, pager, timeline, a tiled
+  // picture) come as a size and an id; Coxswain fetches what is on screen with `fetch`.
+  // ---------------------------------------------------------------------------------------
+
+  /// Text by lines, fetched by range. Code is highlighted by Coxswain when `language` is set
+  /// (its own grammars, the same as for any text file), or drawn in the plugin's roles.
+  record text-block {
+    lines: count,
+    /// A language Coxswain highlights ("rust", "json"), or empty for the plugin's roles.
+    language: string,
+    wrap: bool,
+  }
+
+  /// Bytes of a file, drawn by Coxswain as hex and characters, fetched by range.
+  record bytes-block {
+    file: file,
+    /// The bytes shown: the whole file, or a part (an entry inside an archive the plugin
+    /// mapped to a range of the file).
+    range: range,
+  }
+
+  /// A table: columns now, rows by range. Sorting and filtering are events (`sort`, `query`),
+  /// answered with the same block and a new `revision`, so a million rows are never sent.
+  record table-block {
+    /// At most 256 names.
+    columns: list<string>,
+    rows: count,
+    /// The column sorted by, and whether descending; none when in file order.
+    sorted: option<tuple<u32, bool>>,
+    /// Whether the user may type a query that filters the rows (the plugin decides what it
+    /// matches).
+    query: bool,
+  }
+
+  /// A tree, or a list (a tree of one level). Children are fetched by parent and range, so a
+  /// folder of a million entries in an archive opens at once.
+  record tree-block {
+    /// The roots, as a count; fetched with `children` and no parent.
+    roots: count,
+  }
+
+  /// A picture: whole when small, in tiles when large.
+  record picture-block {
+    width: u32,
+    height: u32,
+    /// None: one picture, fetched as tile (0, 0, 0). Some(n): tiles of n x n pixels at levels
+    /// 0 (full size) up, each level half the last, fetched as Coxswain zooms and pans.
+    tile: option<u32>,
+    /// What it shows, for a reader and for the terminal when it draws no pictures.
+    alt: string,
+    /// Parts the user can point at or pick (decision 1's "click"): at most 4,096.
+    regions: list<region>,
+  }
+
+  /// A part of a picture: a rectangle in full-size pixels and its tooltip, at most 1 KiB.
+  record region {
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+    tip: string,
+  }
+
+  /// A pager: numbered pages, one shown at a time (a PDF, a slide deck, the games of a
+  /// database seen one by one). Each page is fetched as a view of its own (`page`).
+  record pager-block {
+    pages: count,
+    current: u64,
+  }
+
+  /// A timeline: numbered steps with labels, one current (a game's moves, a log's events, a
+  /// file's versions). Labels are fetched by range; picking a step is an event.
+  record timeline-block {
+    steps: count,
+    current: u64,
+  }
+
+  /// A grid of cells: a board, a calendar, a puzzle. Sent whole: at most 64 x 64 cells.
+  record grid-block {
+    columns: u32,
+    rows: u32,
+    /// Row by row from the top left, `columns` x `rows` of them.
+    cells: list<cell>,
+    /// Labels along the edges ("a".."h", "1".."8"), or empty: `columns` and `rows` long.
+    column-labels: list<string>,
+    row-labels: list<string>,
+    /// Arrows from one cell to another (an engine's best move, a drawn plan): at most 64.
+    arrows: list<tuple<tuple<u32, u32>, tuple<u32, u32>>>,
+  }
+
+  /// One cell of a grid.
+  record cell {
+    /// A piece, named `family:code` (`chess:wN`, `shogi:+R`, `xiangqi:rC`, `go:b`), which each
+    /// app draws in its own art and the theme's colours; or a short text (a date, a number) when
+    /// the family is `text`: `text:17`. Empty when the cell is empty. At most 32 bytes.
+    piece: string,
+    marks: list<mark>,
+  }
+
+  /// Buttons: actions the user can take. A button is pressed by a click, by its key, from the
+  /// action menu (Shift+F10) and from F9's command list, so none is hidden.
+  record buttons-block {
+    /// At most 64.
+    buttons: list<button>,
+  }
+
+  record button {
+    /// The plugin's own id, sent back in `press`. At most 64 bytes.
+    id: string,
+    label: string,
+    /// A key the plugin suggests ("n", "ctrl+right"); Coxswain uses it only when it is free in
+    /// the preview and names it beside the label. May be empty.
+    key: string,
+    enabled: bool,
+  }
+
+  /// A choice: one of several options (a variation to follow, a sheet of a workbook, a
+  /// language). Sent back in `choose`.
+  record choice-block {
+    id: string,
+    label: string,
+    /// At most 256.
+    options: list<string>,
+    chosen: u32,
+  }
+
+  /// A question the view asks before the event it came from is done: the promotion piece, a
+  /// shogi drop or promotion, which of two draughts captures, which die. Coxswain shows it at
+  /// the thing picked (a menu at the square, a dialog in the terminal) and sends the answer
+  /// back in `answer`; Esc sends none, and the plugin answers with the view before the pick.
+  record ask {
+    question: string,
+    /// At most 256. An option may name a piece (`chess:wQ`), drawn as the piece.
+    options: list<string>,
+  }
+
+  /// One block of a view.
+  variant block {
+    /// A short text, sent whole: at most 64 KiB, as lines.
+    note(list<line>),
+    /// Name and value pairs, sent whole: at most 256.
+    fields(list<field>),
+    text(text-block),
+    bytes(bytes-block),
+    table(table-block),
+    tree(tree-block),
+    picture(picture-block),
+    pager(pager-block),
+    timeline(timeline-block),
+    grid(grid-block),
+    buttons(buttons-block),
+    choice(choice-block),
+    /// Tabs: labels and the index of each tab's block; the shown one first in `shown`.
+    tabs(tabs-block),
+    /// Blocks side by side (`across`) or one above another, with their shares of the space.
+    split(split-block),
+    /// Sound or video of a range of a file, played by the app's own player, which Coxswain
+    /// feeds by range. Desktop app; the terminal app shows the block's `alt` instead.
+    media(media-block),
+    /// The sealed web view (kind `web` only): the bundle's entry page, by its path inside the
+    /// plugin's package. Desktop app only; the frame talks to the plugin with `message`.
+    web(string),
+  }
+
+  record media-block {
+    file: file,
+    range: range,
+    /// A media type ("video/mp4", "audio/ogg") the player is told.
+    mime: string,
+    alt: string,
+  }
+
+  record tabs-block {
+    labels: list<string>,
+    children: list<u32>,
+    shown: u32,
+  }
+
+  record split-block {
+    across: bool,
+    children: list<u32>,
+    /// Shares in percent, one per child, adding up to 100.
+    shares: list<u8>,
+  }
+
+  /// A block in a view, with the id the plugin fetches and events name it by. When a large
+  /// block's content changes (sorted, filtered, a new game), its `revision` changes too, and
+  /// Coxswain drops what it fetched for the old one; a block with the same id and revision
+  /// keeps its fetched ranges across views, so a step on a board does not fetch the game list
+  /// again.
+  record placed {
+    id: u32,
+    revision: u32,
+    block: block,
+  }
+
+  /// What the user sees. At most 256 blocks; block 0 is the root.
+  record view {
+    /// At most 256 bytes.
+    title: string,
+    blocks: list<placed>,
+    /// The thing focused when the view opens, and its block.
+    focus: option<tuple<u32, target>>,
+    /// Work still going on that changes this view by itself (a list still filling, a page
+    /// still being made). While it is true, Coxswain sends `tick` about four times a second
+    /// and draws the answer; the status line says what is going on.
+    busy: bool,
+    /// A question to answer before anything else (see `ask`).
+    ask: option<ask>,
+    /// A line for the status bar, at most 1 KiB. May be empty.
+    status: string,
+    /// The position shown, in its family's own notation (`chess:` and a FEN, `shogi:` and an
+    /// SFEN, `go:` and an SGF setup), for the engines Coxswain runs itself, outside this
+    /// contract. Empty when the view shows no position. At most 4 KiB.
+    position: string,
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // Fetching what is on screen.
+  // ---------------------------------------------------------------------------------------
+
+  /// What Coxswain asks for.
+  variant want {
+    /// Lines of a text block, or step labels of a timeline. At most 10,000 a call.
+    lines(range),
+    /// Rows of a table block. At most 1,000 a call.
+    rows(range),
+    /// Children of a tree node (none: the roots), by range. At most 1,000 a call.
+    children(tuple<option<u64>, range>),
+    /// One tile of a picture block: level, column, row.
+    tile(tuple<u32, u32, u32>),
+    /// One page of a pager block, as a view of its own (blocks with ids of their own).
+    page(u64),
+    /// The block's sizes again, for counts that were `at-least`.
+    sizes,
+  }
+
+  /// A node of a tree.
+  record node {
+    /// The plugin's own id, unique in the tree; children are fetched by it.
+    id: u64,
+    label: line,
+    /// Shown beside the label (a size, a date); may be empty.
+    detail: string,
+    /// How many children it has; zero for a leaf.
+    children: count,
+  }
+
+  /// What a fetch answers.
+  variant got {
+    lines(list<line>),
+    rows(list<list<line>>),
+    nodes(list<node>),
+    /// A PNG, at most 32 MiB, 16,384 pixels a side.
+    tile(list<u8>),
+    page(view),
+    sizes(list<tuple<u32, count>>),
+  }
+
+  /// A fetch's answer with the marks on the things it holds (search hits, the selected row).
+  record chunk {
+    got: got,
+    marks: list<marked>,
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // Events: the user did something; the plugin answers with the next view.
+  // ---------------------------------------------------------------------------------------
+
+  variant event {
+    /// The user picked a thing: clicked it, or pressed Enter on it.
+    pick(tuple<u32, target>),
+    /// The user pressed a button, by its id.
+    press(string),
+    /// The user chose an option of a choice block.
+    choose(tuple<string, u32>),
+    /// The user answered the view's question with an option (its index).
+    answer(u32),
+    /// The user stepped in a timeline or pager block: by a count (negative back), or to its
+    /// first or last item.
+    step(tuple<u32, step>),
+    /// The user sorted a table block by a column.
+    sort(tuple<u32, u32, bool>),
+    /// The user typed a query in a table block, or in the preview's own search (block none).
+    query(tuple<option<u32>, string>),
+    /// Play a move written in the family's notation (a SAN or UCI move from an engine line, an
+    /// opening book or the opening tree). The plugin checks it with its rules, as any move.
+    play(string),
+    /// The view said it is busy, and a quarter of a second has passed.
+    tick,
+    /// The sealed web view sent a message, at most 1 MiB.
+    message(string),
+  }
+
+  variant step {
+    by(s64),
+    first,
+    last,
+  }
+
+  /// The answer to an event.
+  variant next {
+    /// A new view.
+    view(view),
+    /// Nothing changed (a pick on a thing that cannot be picked).
+    same,
+    /// A change to the file, which Coxswain shows, asks about, saves and adds to Undo
+    /// (decision 7). Only from a plugin whose manifest says `edits = true`.
+    propose(proposal),
+    /// For the sealed web view: a message to its frame, at most 1 MiB.
+    reply(string),
+  }
+
+  /// A proposed change to file 0: its whole new content, fetched by Coxswain with
+  /// `proposed` in ranges of at most 1 MiB, and a line saying what changed. Coxswain writes it
+  /// beside the file, shows the difference (text or bytes), asks, and on yes replaces the file
+  /// atomically and adds the change to Undo; on no it drops it. Then it sends `decided`.
+  record proposal {
+    summary: string,
+    length: u64,
+  }
+
+  /// A short message for the user, at most 1 KiB.
+  type error = string;
+}
+
+/// What Coxswain gives a plugin: its files, read-only, by number, as in 0.1.
+interface host {
+  use types.{file};
+
+  /// The size of a file in bytes; none when the plugin was handed no such file.
+  size: func(file: file) -> option<u64>;
+
+  /// Up to `length` bytes of a file from `offset`: fewer at its end, none past it. `length` is
+  /// at most 1 MiB. Reading costs fuel by the bytes read.
+  read: func(file: file, offset: u64, length: u32) -> option<list<u8>>;
+}
+
+/// What every plugin exports: sessions.
+interface preview {
+  use types.{offer, kind, view, event, next, want, chunk, range, error};
+
+  /// One open preview (decision 6). It lives while the preview is open; Coxswain drops it when
+  /// the preview closes, when it has been idle for the session's idle time, or when it passes a
+  /// cap, and opens a new one if the user comes back.
+  ///
+  /// Caps, per call: fuel, a deadline and the result's size (as 0.1: 64 MiB of strings and
+  /// bytes, 1,000,000 strings). Per session: the memory the instance may grow to (256 MiB), the
+  /// fuel of all calls together, and the idle time (5 minutes). A cap passed ends the session
+  /// with a message; the preview shows it and an Open again button.
+  resource session {
+    /// Open file 0. `kind` is the id of the manifest's `[[reads]]` entry it matched. The answer
+    /// is the kind chosen (one of `offer.kinds` the manifest declares) and the first view.
+    open: static func(kind: string, offer: offer) -> result<tuple<session, kind, view>, error>;
+
+    /// The next view after a user event.
+    event: func(event: event) -> result<next, error>;
+
+    /// Part of a large block: block id, the revision it was fetched for, what is wanted. A
+    /// stale revision fails the call; Coxswain fetches again with the new one.
+    fetch: func(block: u32, revision: u32, want: want) -> result<chunk, error>;
+
+    /// Text for Find and Ask, by range of the plugin's own numbering (pages, games, entries),
+    /// at most 1 MiB a call, until an empty answer: never the file whole at once.
+    text: func(part: range) -> result<string, error>;
+
+    /// Bytes of a proposal, by range, at most 1 MiB a call.
+    proposed: func(part: range) -> result<list<u8>, error>;
+
+    /// What the user decided about the last proposal; the next view follows.
+    decided: func(saved: bool) -> result<view, error>;
+  }
+}
+
+/// A plugin: sessions on files.
+world previewer {
+  import host;
+  export preview;
+}
+
+}
