@@ -268,4 +268,4 @@ They act only on faults in the plugin's compiled code; any other fault goes on t
 usual handling.
 
 ---
-[← Previous: The contract](contract.md) · [Next: Installing and testing a plugin →](install-and-test.md)
+[← Previous: Interactive previews, one contract](interactive.md) · [Next: Installing and testing a plugin →](install-and-test.md)
