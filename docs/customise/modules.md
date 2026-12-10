@@ -39,7 +39,7 @@ not installed (the desktop app marks those with the *downloads* badge). In the d
 bottom. A change is saved to `config.toml` at once and used straight away, by the panel you are
 in as much as by the next file.
 
-![The terminal app's Settings at Modules, Classic blue: Modules chosen on the left; on the right the heading Viewers and every module with [x], the cursor on [ ] Chess games; at the bottom its endings, uses bragd-gamefiles, the rules crates, cozy-chess, stockfish and docs/previews/chess.md](../screenshots/tui-settings-modules.png)
+![The terminal app's Settings at Modules, Classic blue: Modules chosen on the left; on the right the heading Viewers and every module with [x], the cursor on [ ] Chess games; at the bottom its endings, uses bragd-gamefiles, the rules crates, cozy-chess and stockfish, and docs/previews/chess.md](../screenshots/tui-settings-modules.png)
 
 ## The modules
 
