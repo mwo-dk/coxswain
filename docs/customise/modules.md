@@ -152,7 +152,7 @@ Its libraries are left out of the program with it, and with them what else uses 
 | `media` | lofty; in the desktop app kamadak-exif | | Transcribe does not know a recording's length beforehand |
 | `old_formats` | jxl-oxide, `image`'s old formats | | Compare shows no TIFF or other old picture side by side |
 | `neural_networks` | | Netron | |
-| `games` | cozy-chess (the chess rules); resvg (the terminal app's piece pictures) | the piece pictures | |
+| `games` | bragd-gamefiles (the game files, with the rules-chess, rules-go, rules-shogi, rules-xiangqi and rules-draughts boards); cozy-chess (playing on, the engines); resvg (the terminal app's piece pictures) | the piece pictures | |
 | `provenance` | x509-parser (who signed) | | |
 
 A module left out also takes its own code along, the readers and viewers only it uses:

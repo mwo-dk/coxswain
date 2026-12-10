@@ -2,17 +2,18 @@
 //! each game starts and its headers (on a thread of its own, the table filling as it goes);
 //! a game's moves are read when it is opened. `.pgn.gz` and `.pgn.zst` are read as they unpack.
 
-use std::collections::HashMap;
+
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use super::pgn;
-use bragd_gamefiles::chess::scan::{BLACK, Counted, DATE, EVENT, Head, MAX_GAME, RESULT, SITE, WANTED, WHITE, scan, scid_heads, text};
+pub use bragd_gamefiles::chess::scan::MAX_GAME;
+use bragd_gamefiles::chess::scan::{BLACK, Counted, DATE, EVENT, Head, RESULT, SITE, WANTED, WHITE, scan, scid_heads, text};
 pub use bragd_gamefiles::chess::scan::MAX_LINE;
 use bragd_gamefiles::chess::table::{Indexer, NAME_COST, date_text, eco_text, result_text};
 pub use bragd_gamefiles::chess::table::{Query, Row, Sort};

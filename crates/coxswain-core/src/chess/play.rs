@@ -1082,7 +1082,7 @@ pub(crate) fn fen(b: &Board) -> String {
 /// A cozy-chess board from FEN, as lenient as can be: the counters may be missing, castling rights the
 /// pieces do not allow are dropped, and an en passant square that cannot be taken too.
 pub(crate) fn board(fen: &str) -> Option<Board> {
-    let full = full_fen(fen);
+    let full = pgn::full_fen(fen);
     // Shredder-FEN's castling (HAha) too, for Chess960, before anything is dropped.
     let read = |f: &str| Board::from_fen(f, false).or_else(|_| Board::from_fen(f, true)).ok();
     if let Some(b) = read(&full) {

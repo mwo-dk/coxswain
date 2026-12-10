@@ -9,7 +9,6 @@ pub use bragd_gamefiles::xiangqi::*;
 
 #[cfg(test)]
 mod tests {
-    use super::*;
 
     const DHTML: &str = "\u{feff}[DhtmlXQ]\n[DhtmlXQ_ver]www_vietcotuong_com[/DhtmlXQ_ver]\n[DhtmlXQ_title]0001-对兵互进右马局[/DhtmlXQ_title]\n[DhtmlXQ_event][/DhtmlXQ_event]\n[DhtmlXQ_date]2009-11-26[/DhtmlXQ_date]\n[DhtmlXQ_place]华山[/DhtmlXQ_place]\n[DhtmlXQ_red]布局圣手[/DhtmlXQ_red]\n[DhtmlXQ_black]兰帝[/DhtmlXQ_black]\n[DhtmlXQ_result]红胜[/DhtmlXQ_result]\n[DhtmlXQ_open]E42 对兵互进右马局[/DhtmlXQ_open]\n[DhtmlXQ_binit]0919293949596979891777062646668600102030405060708012720323436383[/DhtmlXQ_binit]\n[DhtmlXQ_movelist]262563641927[/DhtmlXQ_movelist]\n[DhtmlXQ_comment0]A start||on two lines[/DhtmlXQ_comment0]\n[DhtmlXQ_comment2]Black {answers}[/DhtmlXQ_comment2]\n[DhtmlXQ_move_0_2_1]70621927[/DhtmlXQ_move_0_2_1]\n[DhtmlXQ_move_1_3_2]7747[/DhtmlXQ_move_1_3_2]\n[DhtmlXQ_comment1_2]Or the horse[/DhtmlXQ_comment1_2]\n";
 

@@ -38,7 +38,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use bragd_gamefiles::chess::positions::{BLOCK, Chess, Entry, FORM, Info, Kind, Stream, Sums, TreePart, Work, Writer, Xiangqi, entry, key_of, merge_to, parts, plies, tree, walk};
+use bragd_gamefiles::chess::positions::{BLOCK, Chess, Entry, FORM, Info, Kind, Stream, TreePart, Work, Writer, Xiangqi, entry, key_of, merge_to, parts, plies, walk};
 pub use bragd_gamefiles::chess::positions::{Tree, TreeMove};
 use serde::{Deserialize, Serialize};
 
@@ -243,7 +243,7 @@ fn tree_of<K: Kind>(k: &K, idx: &Index, lib: &Library, fen: &str) -> io::Result<
     // The games' rows are read only when they are the index's games: of the same table, or of
     // a file that only grew. Else a stale index gives what it keeps, without the rows'.
     let rows = fresh(idx, lib) || grown(idx, &lib.path);
-    tree(k, &idx.look, fen, idx.depth(), &|g| if rows { lib.rec(g) } else { None }, &|id| lib.name(id))
+    bragd_gamefiles::chess::positions::tree(k, &idx.look, fen, idx.depth(), &|g| if rows { lib.rec(g) } else { None }, &|id| lib.name(id))
 }
 
 // ---------------------------------------------------------------- building
@@ -255,7 +255,8 @@ struct Job {
     phase: AtomicU8,
     done: AtomicU64,
     of: AtomicU64,
-    stop: AtomicBool,
+    /// The merges' stop, and their work counted (`merge_to`).
+    work: Work,
     error: Mutex<Option<String>>,
     /// The database's stamp it builds for.
     stamp: Mutex<String>,
@@ -267,8 +268,6 @@ struct Job {
     most: AtomicU64,
     /// Entries sorted into runs, for the merge's progress.
     entries: AtomicU64,
-    /// Entries the merges read: the work, counted.
-    merged: AtomicU64,
     /// The runs' bytes when the merging began, and the most the folder held after a merge
     /// before its runs went: the disk, counted.
     runs_held: AtomicU64,
@@ -350,7 +349,7 @@ fn runs<K: Kind + Sync>(k: &K, lib: &Library, from: u32, count: u32, plies: usiz
                 let mut buf: Vec<Entry> = Vec::with_capacity(RUN);
                 let fail = |e: io::Error| {
                     failed.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert(e);
-                    job.stop.store(true, Ordering::Relaxed);
+                    job.work.stop.store(true, Ordering::Relaxed);
                 };
                 loop {
                     let batch = rx.lock().unwrap_or_else(|e| e.into_inner()).recv();
@@ -397,7 +396,7 @@ fn runs<K: Kind + Sync>(k: &K, lib: &Library, from: u32, count: u32, plies: usiz
                         break;
                     }
                     for g in first as u32..(first + CHUNK).min(count as u64) as u32 {
-                        if job.stop.load(Ordering::Relaxed) {
+                        if job.work.stop.load(Ordering::Relaxed) {
                             break 'chunks;
                         }
                         match lib.text(g) {
@@ -421,7 +420,7 @@ fn runs<K: Kind + Sync>(k: &K, lib: &Library, from: u32, count: u32, plies: usiz
     if let Some(e) = failed.into_inner().unwrap_or_else(|e| e.into_inner()) {
         return Err(e);
     }
-    if job.stop.load(Ordering::Relaxed) {
+    if job.work.stop.load(Ordering::Relaxed) {
         return Err(stopped());
     }
     Ok(made.into_inner().unwrap_or_else(|e| e.into_inner()))
@@ -461,7 +460,7 @@ fn build_in(lib: &Library, depth: u32, dir: &Path, old: Option<(&Index, u32)>, j
         let rest = runs.split_off(FAN);
         let p = runs_dir.join(format!("merged-{n}"));
         n += 1;
-        let (_, blocks, _) = merge_to(&runs, ranges, job, &p, |_| Ok(()), |_, _| Ok(()))?;
+        let (_, blocks, _) = merge_into(&runs, ranges, job, &p, |_| Ok(()), |_, _| Ok(()))?;
         job.most_held.fetch_max(held(dir), Ordering::Relaxed);
         for r in &runs {
             let _ = std::fs::remove_file(&r.path);
@@ -474,8 +473,8 @@ fn build_in(lib: &Library, depth: u32, dir: &Path, old: Option<(&Index, u32)>, j
         // The old entries of the games kept: a run of its own, without the rest.
         let p = runs_dir.join("old");
         let mut w = Writer::new(BufWriter::with_capacity(1 << 20, File::create(&p)?));
-        let mut s = Stream::open(&old.dir.join("postings"))?;
-        while let Some(e) = s.next()? {
+        let mut s = Stream::new(BufReader::with_capacity(64 << 10, File::open(old.dir.join("postings"))?));
+        while let Some(e) = s.next_entry()? {
             if parts(e).1 < keep {
                 w.push(e)?;
             }
@@ -486,82 +485,26 @@ fn build_in(lib: &Library, depth: u32, dir: &Path, old: Option<(&Index, u32)>, j
     }
     total += job.entries.load(Ordering::Relaxed);
     job.done.store(0, Ordering::Relaxed);
+    job.work.written.store(0, Ordering::Relaxed);
     // Each entry counted when it is merged, and again when it is written.
     job.of.store(2 * total.max(1), Ordering::Relaxed);
     let at = |g: u32| info.get(g as usize).copied();
-    let close = |key: u64, sums: Option<Vec<Sums>>, tree: &mut BufWriter<File>| -> io::Result<()> {
-        let Some(mut s) = sums else { return Ok(()) };
-        s.sort_by_key(|s| s.code);
-        let mut b = [0u8; SUMS];
-        for x in &s {
-            x.put(key, &mut b);
-            tree.write_all(&b)?;
-        }
-        Ok(())
-    };
-    /// A range's tree, and the position being merged: its entries, until it has `HOT`, then
-    /// its sums.
-    struct Part {
-        path: PathBuf,
-        tree: BufWriter<File>,
-        group: Vec<(u32, u16)>,
-        sums: Option<Vec<Sums>>,
-        key: Option<u64>,
-        last_game: Option<u32>,
-        pushed: u64,
-    }
     // Each range of positions merged straight into the postings, and into a tree of its own, on
     // several threads; a position is in one range, so the trees are joined in order.
-    let (made, blocks, entries) = merge_to(
+    let (made, blocks, entries) = merge_into(
         &runs,
         ranges,
         job,
         &dir.join("postings"),
         |i| {
             let path = runs_dir.join(format!("tree-{i}"));
-            let tree = BufWriter::with_capacity(1 << 20, File::create(&path)?);
-            Ok(Part { path, tree, group: vec![], sums: None, key: None, last_game: None, pushed: 0 })
+            Ok((TreePart::new(BufWriter::with_capacity(1 << 20, File::create(&path)?)), path))
         },
-        |p, e| {
-            let (k, g, c) = parts(e);
-            if p.key != Some(k) {
-                if let Some(old) = p.key {
-                    close(old, p.sums.take(), &mut p.tree)?;
-                }
-                (p.key, p.last_game) = (Some(k), None);
-                p.group.clear();
-            }
-            p.pushed += 1;
+        |(p, _), e| {
+            p.push(e, &at)?;
             if p.pushed.is_multiple_of(BLOCK as u64) {
                 job.done.fetch_add(BLOCK as u64, Ordering::Relaxed);
             }
-            match p.sums.as_mut() {
-                Some(s) => {
-                    let Some(i) = at(g) else { return Ok(()) };
-                    let reach = s.iter_mut().find(|x| x.code == REACH).expect("the position's own");
-                    if p.last_game != Some(g) {
-                        reach.add(g, &i);
-                    }
-                    if c & !BLACK != END {
-                        match s.iter_mut().find(|x| x.code == c) {
-                            Some(x) => x.add(g, &i),
-                            None => {
-                                let mut x = Sums::new(c);
-                                x.add(g, &i);
-                                s.push(x);
-                            }
-                        }
-                    }
-                }
-                None => {
-                    p.group.push((g, c));
-                    if p.group.len() >= HOT {
-                        p.sums = Some(tally(&p.group, &at));
-                        p.group.clear();
-                    }
-                }
-            }
-            p.last_game = Some(g);
             Ok(())
         },
     )?;
@@ -572,15 +515,12 @@ fn build_in(lib: &Library, depth: u32, dir: &Path, old: Option<(&Index, u32)>, j
     }
     File::options().write(true).open(dir.join("postings"))?.sync_all()?;
     let mut tree = BufWriter::with_capacity(1 << 20, File::create(dir.join("tree"))?);
-    for mut p in made {
-        if let Some(k) = p.key {
-            close(k, p.sums.take(), &mut p.tree)?;
-        }
-        job.done.fetch_add(p.pushed % BLOCK as u64, Ordering::Relaxed);
-        p.tree.flush()?;
-        drop(p.tree);
-        io::copy(&mut File::open(&p.path)?, &mut tree)?;
-        let _ = std::fs::remove_file(&p.path);
+    for (p, path) in made {
+        let pushed = p.pushed;
+        drop(p.finish()?);
+        job.done.fetch_add(pushed % BLOCK as u64, Ordering::Relaxed);
+        io::copy(&mut File::open(&path)?, &mut tree)?;
+        let _ = std::fs::remove_file(&path);
     }
     tree.into_inner().map_err(|e| e.into_error())?.sync_all()?;
     let mut b = Vec::with_capacity(blocks.len() * 16);
@@ -656,7 +596,7 @@ fn own(dir: &Path) -> bool {
 /// on (or, on Windows, holds a file open) while its folder goes.
 pub(crate) fn sweep_own() {
     let jobs: Vec<Arc<Job>> = JOBS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|j| j.values().cloned().collect()).unwrap_or_default();
-    jobs.iter().for_each(|j| j.stop.store(true, Ordering::Relaxed));
+    jobs.iter().for_each(|j| j.work.stop.store(true, Ordering::Relaxed));
     // shortcut: a build that does not see its stop within 2 s may leave its folder (Windows), as
     // the program is ending; a stop seen sooner in every phase would close that.
     let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
@@ -806,7 +746,8 @@ pub fn status(lib: &Library, depth: u32) -> Status {
     if let Some(j) = job(path) {
         match j.phase.load(Ordering::Relaxed) {
             0 | 1 => {
-                let (d, of) = (j.done.load(Ordering::Relaxed), j.of.load(Ordering::Relaxed).max(1));
+                // Entries merged into the trees, and written by the merges.
+                let (d, of) = (j.done.load(Ordering::Relaxed) + j.work.written.load(Ordering::Relaxed), j.of.load(Ordering::Relaxed).max(1));
                 let part = (d as f32 / of as f32).min(1.0);
                 s.building = Some(if j.phase.load(Ordering::Relaxed) == 0 { part * 0.8 } else { 0.8 + part * 0.2 });
             }
@@ -852,7 +793,7 @@ pub fn build(lib: Arc<Library>, depth: u32) {
     let job = j.clone();
     let run = move || {
         while !lib.progress().done {
-            if j.stop.load(Ordering::Relaxed) {
+            if j.work.stop.load(Ordering::Relaxed) {
                 return Err(stopped());
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
@@ -880,7 +821,7 @@ pub fn build(lib: Arc<Library>, depth: u32) {
         // Put in place under the lock `remove` takes: removed meanwhile, it is not put in.
         let before = {
             let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
-            if j.stop.load(Ordering::Relaxed) {
+            if j.work.stop.load(Ordering::Relaxed) {
                 drop(open);
                 drop(new);
                 let _ = std::fs::remove_dir_all(&dir);
@@ -972,7 +913,7 @@ pub fn keep_up(lib: &Arc<Library>, cfg: &crate::config::ChessConfig) {
 /// Stops the build of `path`'s index, if one is under way.
 pub fn stop(path: &Path) {
     if let Some(j) = job(path) {
-        j.stop.store(true, Ordering::Relaxed);
+        j.work.stop.store(true, Ordering::Relaxed);
     }
 }
 
@@ -1031,16 +972,23 @@ pub fn play_tree_move(format: super::Format, fen: &str, uci: &str, last: Option<
     if format != super::Format::Xiangqi {
         return super::play::play(fen, uci);
     }
-    let rules = crate::xiangqi::Xiangqi;
-    let (b, _) = rules.start(&[("FEN".to_string(), fen.to_string())], "");
-    let (red, _) = rules.turn(&b);
-    let (_, after, from, to) = rules.play(&b, uci)?;
+    // An ICCS move (`h2e2`) as the index codes it: cells `x + 9y`, rows from Black's side.
+    let cell = |s: &[u8]| -> Option<u16> {
+        let (x, r) = (s.first()?.to_ascii_lowercase().checked_sub(b'a')?, s.get(1)?.checked_sub(b'0')?);
+        (x < 9 && r <= 9).then(|| x as u16 + 9 * (9 - r as u16))
+    };
+    let u = uci.as_bytes();
+    let (from, to) = (cell(u.get(..2)?)?, cell(u.get(2..4)?)?);
+    let b = Xiangqi.start(Some(fen))?;
+    let red = !Xiangqi.black(&b);
+    let (_, _, after) = Xiangqi.shown(&b, from | to << 7)?;
+    let (from, to) = (from as u8, to as u8);
     let number = match last {
         Some((true, n)) => n,
         Some((false, n)) => n + 1,
         None => 1,
     };
-    Some(super::play::Played { san: uci.to_string(), uci: uci.to_string(), fen: after, from: from?, to: to?, white: red, number, promotion: None })
+    Some(super::play::Played { san: uci.to_string(), uci: uci.to_string(), fen: after, from, to, white: red, number, promotion: None })
 }
 
 /// The index is of the database as it is now. A stale one still gives its counts, but never its
@@ -1065,7 +1013,7 @@ pub fn opens(lib: &Library) -> bool {
 /// index, or while it is stale (`fresh`).
 pub fn games_at(lib: &Library, fen: &str) -> Option<Vec<u32>> {
     let idx = opened(&lib.path).filter(|i| fresh(i, lib))?;
-    idx.reaching(key_of(lib, fen)?).ok()
+    idx.reaching(key_of(lib.format, fen)?).ok()
 }
 
 /// The index in `dir` removed (Disk use's *Remove*): every index of its database.

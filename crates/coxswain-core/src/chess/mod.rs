@@ -8,7 +8,6 @@ pub mod cbh;
 pub mod cbv;
 pub mod games;
 pub mod memory;
-pub(crate) use bragd_gamefiles::chess::lex;
 pub use bragd_gamefiles::chess::openings;
 pub mod pgn;
 pub mod play;
@@ -20,7 +19,7 @@ pub mod positions;
 
 pub use games::{Library, Progress, Query, Row, Sort};
 pub use pgn::{Game, Node, Token};
-pub use bragd_gamefiles::chess::{Format, MAX_POSITIONS, Position, nag, nags, positions, show_san, squares};
+pub use bragd_gamefiles::chess::{Format, MAX_POSITIONS, Position, nag, nags, show_san, squares};
 
 use std::path::Path;
 
@@ -76,6 +75,11 @@ pub fn read_positions(path: &Path) -> std::io::Result<Vec<Position>> {
         std::fs::File::open(path)?.take(games::MAX_GAME as u64).read_to_end(&mut bytes)?;
     }
     Ok(positions(&String::from_utf8_lossy(&bytes)))
+}
+
+/// The positions of an EPD or FEN file: each line that is not empty.
+pub fn positions(text: &str) -> Vec<Position> {
+    bragd_gamefiles::chess::positions(text)
 }
 
 /// How moves are written.

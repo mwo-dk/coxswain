@@ -235,8 +235,9 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert_eq!(lib.progress().games, 2);
-        assert_eq!(lib.game(0).unwrap().main_line().len(), 5);
-        assert_eq!(lib.game(1).unwrap().main_line().len(), 2);
+        // The second game is the second database's: its record names it above.
+        assert_eq!((lib.rec(0).unwrap().offset >> 32, lib.rec(1).unwrap().offset >> 32), (0, 1));
+        assert_eq!(lib.game(1).unwrap().main_line().len(), 5);
         std::fs::remove_dir_all(&d).unwrap();
     }
 
