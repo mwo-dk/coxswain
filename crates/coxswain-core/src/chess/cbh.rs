@@ -23,22 +23,22 @@ fn headers(path: &Path) -> io::Result<Vec<PathBuf>> {
 }
 
 /// A game as the `.cbh` file lists it: its record, its tags, and its length in moves.
-pub(crate) struct Listed {
+pub(crate) struct Listed<'a> {
     /// Its database (an archive's place among them, else 0) above, its `.cbh` record below.
     pub record: u64,
-    pub tags: Vec<(&'static str, String)>,
+    pub tags: &'a [(&'static str, String)],
     pub moves: u32,
 }
 
 /// The games of the database at `path` (an archive's databases one after the other), in order,
 /// each handed to `each` until it says to stop; `read` is told the bytes of the `.cbh` files
 /// read so far.
-pub(crate) fn scan(path: &Path, stop: &dyn Fn() -> bool, read: &dyn Fn(u64), mut each: impl FnMut(&Listed) -> bool) -> io::Result<()> {
+pub(crate) fn scan(path: &Path, stop: &dyn Fn() -> bool, read: &dyn Fn(u64), mut each: impl FnMut(&Listed<'_>) -> bool) -> io::Result<()> {
     let mut base = 0u64;
     for (db, path) in headers(path)?.iter().enumerate() {
         let mut go_on = true;
         cbh::scan(&*super::beside(path), stop, &|n| read(base + n), |g| {
-            go_on = each(&Listed { record: (db as u64) << 32 | g.record as u64, tags: g.tags.clone(), moves: g.moves });
+            go_on = each(&Listed { record: (db as u64) << 32 | g.record as u64, tags: &g.tags, moves: g.moves });
             go_on
         })?;
         if !go_on || stop() {

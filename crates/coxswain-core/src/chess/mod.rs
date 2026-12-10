@@ -26,10 +26,14 @@ use std::path::Path;
 use crate::config::Theme;
 
 /// The files beside `path` under its name (a SCID or ChessBase database's), each opened by its
-/// ending: the same case first, else in capitals.
+/// ending: `path` itself for its own ending in any case, else the same case first, else in
+/// capitals.
 pub(crate) fn beside(path: &Path) -> Box<bragd_gamefiles::Files> {
     let p = path.to_path_buf();
     Box::new(move |ext| {
+        if p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext)) {
+            return Ok(Box::new(std::fs::File::open(&p)?) as Box<dyn bragd_gamefiles::Source>);
+        }
         let exact = p.with_extension(ext);
         let file = if exact.exists() { exact } else { p.with_extension(ext.to_ascii_uppercase()) };
         Ok(Box::new(std::fs::File::open(file)?) as Box<dyn bragd_gamefiles::Source>)

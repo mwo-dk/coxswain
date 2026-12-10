@@ -265,7 +265,7 @@ fn scan_cbh(path: &Path, stop: &AtomicBool, read: &AtomicU64, size: u64, full: b
         for t in &mut head.tags {
             t.clear();
         }
-        for (k, v) in &g.tags {
+        for (k, v) in g.tags {
             if let Some(i) = WANTED.iter().position(|w| w == k) {
                 head.tags[i].clone_from(v);
             }
