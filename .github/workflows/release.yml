@@ -435,7 +435,7 @@ jobs:
         with:
           key: boms
           save-if: false # the Dependencies workflow keeps it, from master
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - run: npm ci --no-audit --no-fund
@@ -484,7 +484,7 @@ jobs:
           targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
       # No rust-cache here or in `terminal`: twelve caches written once a week would push the
       # nightly systems' and CI's out of the repository's 10 GB (and were gone by the next week).
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - run: npm ci --no-audit --no-fund
@@ -899,7 +899,7 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ needs.draft.outputs.sha }}
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - name: Frontend
@@ -983,7 +983,7 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ needs.draft.outputs.sha }}
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: matrix.sys == 'netbsd' || matrix.sys == 'openbsd'
         with:
           node-version: 24
