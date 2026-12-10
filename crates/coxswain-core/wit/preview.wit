@@ -13,7 +13,7 @@
 /// Limits. Every value a plugin returns is checked while it is lifted out of the plugin's memory,
 /// as in 0.1: at most 64 MiB of strings and bytes in one answer, and 1,000,000 strings. Unless a
 /// field says otherwise, a label, id, name, key, question, option, column name, language, media
-/// type or alt text is at most 1 KiB, and a list at most 256 items. Strings are UTF-8; texts from
+/// type or alt text is at most 1 KiB, and a list at most 256 items (a line at most 4,096 spans). Strings are UTF-8; texts from
 /// files may hold anything, and Coxswain replaces control and direction characters when it shows
 /// them. Coxswain also checks, and fails the call when one does not hold: every index (`shown`,
 /// `chosen`, `current`, `focus`, a container's children) is in range; each child has one parent,
@@ -104,11 +104,13 @@ interface types {
     role: role,
     /// For role `link`: where it goes. An `https:` or `http:` address opens in the user's
     /// browser after Coxswain shows it and the user agrees; anything else is sent back as
-    /// `follow`. Empty for other roles.
-    link: string,
+    /// `follow`. At most 2 KiB; none for other roles. Coxswain shows the whole address, with
+    /// the plugin's name, before it opens one.
+    link: option<string>,
   }
 
-  /// One line of text: its spans in order, at most 1 MiB in all (64 KiB in a table cell).
+  /// One line of text: its spans in order, at most 4,096 of them and 1 MiB in all (64 KiB in a
+  /// table cell).
   type line = list<span>;
 
   /// A name and its value: a header field, a property. Value at most 64 KiB.
@@ -209,7 +211,8 @@ interface types {
     tiles(option<u32>),
     /// A range of a file handed in, which Coxswain decodes itself as it does an image today
     /// (JPEG, PNG, WebP, GIF with its animation, AVIF). The media type must be one of those;
-    /// SVG only from trusted code until a plugin's SVG can be drawn in a process of its own.
+    /// SVG only from trusted code until a plugin's SVG can be drawn in a process of its own. An
+    /// app that cannot decode a type (the terminal app and AVIF) shows the alt text.
     file(tuple<file, range, string>),
   }
 
@@ -340,7 +343,8 @@ interface types {
     /// out of it.
     entry: string,
     /// Ranges of the files handed in that the frame may read, served read-only at addresses of
-    /// this session only (`file/0`, `file/1`, …), with range requests. At most 64.
+    /// this session only, by their index in this list (`serves/0`, `serves/1`, …), with range
+    /// requests. At most 64.
     serves: list<tuple<file, range>>,
   }
 
@@ -496,7 +500,9 @@ interface types {
   /// `proposed`, at most 1 MiB a call; their length is at most 64 MiB or four times the file's
   /// size, whichever is more, and the disk must have room for it.
   variant change {
-    /// A new file beside file 0, by its name (no folder): a saved line, an export.
+    /// A new file beside file 0, by its name: a saved line, an export. A name with a separator,
+    /// `..` or nothing in it is refused; a name already taken gets a free one (`name (2).pgn`),
+    /// so nothing is overwritten.
     new-file(tuple<string, u64>),
     /// Bytes added at the end of file 0.
     append(u64),
@@ -550,14 +556,17 @@ interface preview {
   use types.{offer, kind, view, event, next, want, chunk, error};
 
   /// One open preview (decision 6). It lives while the preview is open. Coxswain drops it when
-  /// the preview closes, after 5 minutes with no user event (ticks do not count), or when it
-  /// passes a cap; the next user event opens a new one with the last view's `state`, so the
-  /// user comes back where they were.
+  /// the preview closes, after 5 minutes with no user input (a key, a click, a scroll; ticks do
+  /// not count), or when it passes a cap. The next input, a scroll's fetch included, opens a new
+  /// one with the last view's `state`, so the user comes back where they were; after a reopen
+  /// every block counts as a new revision, and the apps drop what they fetched.
   ///
   /// Caps per call: fuel, a deadline, the answer's size. Per session: memory, at most 256 MiB;
-  /// fuel, a store of 100 calls' worth that each user event fills up again, so normal use never
-  /// empties it and a plugin that is busy for ever does; at most 4 sessions of one plugin at
-  /// once. A cap passed ends the session with a message, and the preview says why.
+  /// fuel, a store of 100 calls' worth that each call made for the user's input (an event or a
+  /// fetch) fills up again, so normal use never empties it and a plugin busy for ever on ticks
+  /// does. At most 4 preview sessions of one plugin at once; text sessions for Find and Ask
+  /// (`open-text`) are counted apart, at most one a search thread. A cap passed ends the session
+  /// with a message, and the preview says why.
   resource session {
     /// Open file 0 for `offer`'s app. `kind` is the id of the manifest's `[[reads]]` entry it
     /// matched; `state` is the last view's state when Coxswain reopens a session it stopped.

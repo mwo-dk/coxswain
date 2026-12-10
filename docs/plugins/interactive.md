@@ -173,10 +173,13 @@ the file would have shown ([The manifest](#the-manifest)).
 **The sealed frame** has no network, no Coxswain API and no files but those Coxswain serves it.
 Its `web` block names an entry page inside the package's `web/` folder (a relative path, no `..`,
 no link out of the folder) and the ranges of the files handed in that the frame may read. Coxswain
-serves them read-only, with range requests, at addresses of this session only. The frame runs with
-`sandbox="allow-scripts"` and nothing more (no same origin, no top navigation, no pop-ups), under a
-content security policy with no `connect-src` but the session's own addresses. Its only other
-channel is `message` and `reply` with its own session. This is how Netron gets a 512 MB model, by
+serves them read-only, with range requests, at addresses of this session only, one for each range
+by its index in the list. The frame runs with `sandbox="allow-scripts"` and nothing more (no same
+origin, no top navigation, no pop-ups), under a content security policy of `default-src 'none'`
+with the session's own addresses allowed for scripts, styles, pictures, fonts and fetches, and
+`form-action 'none'`; the web view's navigation handler refuses every address but the session's,
+so the frame cannot send what it read anywhere by loading a page. Its only other channel is
+`message` and `reply` with its own session. This is how Netron gets a 512 MB model, by
 ranges, without a channel of 1 MiB messages.
 
 The built-in previews negotiate the same way. Netron, draw.io and the rendered documents give
@@ -210,8 +213,9 @@ whole. Large ones come as a size and an id, and Coxswain fetches what is on scre
 
 Text is drawn in named roles (`heading`, `dim`, `keyword`, `link`, `added`, `removed`, `match`,
 `warning`, …), which each app maps to the user's theme; the names are part of the contract. A
-`link` span carries its target: a web address opens in the user's browser once the user agrees,
-anything else comes back as `follow`. Marks (`selected`, `target`, `last`, `alert`, `hit`,
+`link` span carries its target (at most 2 KiB): a web address opens in the user's browser once the
+user has seen the whole address, with the plugin's name, and agreed; anything else comes back as
+`follow`. Marks (`selected`, `target`, `last`, `alert`, `hit`,
 `pickable`) are a set of flags on a thing; each app draws them its own way.
 
 A grid cell holds a symbol named `family:code`. A family an app knows is drawn in its own art:
@@ -297,10 +301,11 @@ The plugin decides what can be picked and what is allowed, every time. Coxswain 
 ### Sessions and caps
 
 A session lives while its preview is open (decision 6). Coxswain opens it with `open`, sends
-events and fetches, and drops it when the preview closes, after 5 minutes with no user event, or
-when it passes a cap. Ticks do not count as use. Every view carries a `state` (at most 64 KiB:
-the page, the game, the step), and the next user event after a stop reopens the session with it,
-so the user comes back where they were without noticing. A session stopped by a cap does not
+events and fetches, and drops it when the preview closes, after 5 minutes with no user input (a
+key, a click, a scroll), or when it passes a cap. Ticks do not count as use. Every view carries a
+`state` (at most 64 KiB: the page, the game, the step), and the next input after a stop, a
+scroll's fetch included, reopens the session with it, so the user comes back where they were
+without noticing; every block then counts as a new revision. A session stopped by a cap does not
 reopen by itself: the preview says why, with an **Open again** button.
 
 Plugins run as today's 0.1 plugins do, in the apps' child process with its deadline and memory
@@ -308,9 +313,9 @@ limit (`plugins/run.rs`), one instance a session.
 
 | Cap | Per call | Per session |
 |---|---|---|
-| Fuel | As 0.1 (`limits.fuel`), reads costing fuel by their bytes | A store of 100 calls' worth, filled up again by each user event: normal use never empties it; a plugin busy for ever does |
+| Fuel | As 0.1 (`limits.fuel`), reads costing fuel by their bytes | A store of 100 calls' worth, filled up again by each call made for the user's input (an event or a scroll's fetch): normal use never empties it; a plugin busy for ever on ticks does |
 | Time | The 0.1 deadline | 5 minutes with no user event |
-| Memory | | The instance's memory, at most 256 MiB; at most 4 sessions of one plugin at once |
+| Memory | | The instance's memory, at most 256 MiB; at most 4 preview sessions of one plugin at once, and text sessions for Find and Ask counted apart, one a search thread |
 | Answer | 64 MiB of strings and bytes, 1,000,000 strings, and each field's limit in the `.wit` | |
 
 Coxswain also checks every answer's shape: indexes in range, each child with one parent at a later
@@ -330,7 +335,7 @@ changes, and the change, one of four kinds, so a small change stays small:
 
 | Change | For | What Coxswain fetches |
 |---|---|---|
-| `new-file(name, length)` | A new file beside file 0: a saved line, an export | The new file's bytes |
+| `new-file(name, length)` | A new file beside file 0: a saved line, an export. A name with a separator, `..` or nothing in it is refused; a taken name gets a free one, so nothing is overwritten | The new file's bytes |
 | `append(length)` | Bytes added at the end | The added bytes |
 | `splice(range, length)` | A range replaced | The replacing bytes |
 | `whole(length)` | The whole new content | All of it |
@@ -427,7 +432,8 @@ needed:
   borrow checker accepts a host that keeps the arena between calls.
 - **No allocation per event.** The arena's vectors are emptied and reused (`Arena::recycle`, which
   clears each vector and gives it the new lifetime without unsafe code: `Vec::into_iter().map(..)
-  .collect()` reuses the buffer when only the lifetime differs). After the first views a step on a
+  .collect()` reuses the buffer when only the lifetime differs). That reuse is an optimisation of
+  the standard library, not a promise, so a test in issue B asserts the capacity is kept. After the first views a step on a
   board allocates nothing. Texts borrow from the session; a text made for one view (a status line
   with a number) goes into the arena's one `String`.
 - **No conversion.** Trusted code hands Rust values; only the plugin host converts, once, at the
@@ -480,15 +486,14 @@ pub struct Arena<'s> {
 
 pub enum Text<'s> { Borrowed(&'s str), Made(Range<u32>) }
 
-#[derive(Clone, Copy)]
-pub struct Cell<'s> { pub symbol: &'s str, pub marks: Marks }   // Marks: bit flags
+pub struct Cell<'s> { pub symbol: Text<'s>, pub marks: Marks }   // Marks: bit flags
 
 pub struct Placed { pub id: u32, pub revision: u32, pub block: Block }
 
 pub enum Block {                              // ranges index the arena's vectors
     Note { lines: Range<u32> },
     Fields { pairs: Range<u32> },
-    Text { lines: Count, language: Range<u32>, wrap: bool },
+    Text { lines: Count, language: u32, wrap: bool },     // one text: an index into `texts`
     Bytes { file: u32, range: Range<u64> },
     Table { columns: Range<u32>, rows: Count, sorted: Option<(u32, bool)>, query: bool },
     Tree { columns: Range<u32>, roots: Count, sorted: Option<(u32, bool)> },
@@ -547,7 +552,7 @@ them:
 |---|---|
 | `open` | `bragd_boards::open(source, range)`; the first view is the games table (a database) or the board (one game); `state` names the game and the move |
 | `event` | Maps one to one: `step` to step, `pick` on a step to go to a move, `pick` on a cell to pick a cell, `answer` to bragd's answer; keeps bragd's `View` |
-| `view` | Borrows bragd's `View`: the header as `fields` (pairs of borrowed strings), the moves as a `timeline`, the cells into the arena's `cells` (a few hundred `Copy` values), the question as `ask` |
+| `view` | Borrows bragd's `View`: the header as `fields` (pairs of borrowed strings), the moves as a `timeline`, the cells into the arena's `cells` (a few hundred small values, the symbols borrowed), the question as `ask` |
 | `fetch` and `chunk` rows | `Games` rows by range, as the games table pages today |
 | `fetch` and `chunk` labels | The move list by range, borrowed |
 | `text` | Not used in 2.41.0: search keeps its own game readers ([Find and Ask](#find-and-ask)) |
@@ -633,7 +638,7 @@ Mapping the previews found these gaps; the draft `.wit` closes each one it can:
 |---|---|---|
 | A hex view of a file range | Hex | `bytes` |
 | Sound, video, PDF and font samples by the app's own viewers | Media, PDF, fonts | `media`, with an allowed list of media types |
-| Pictures that are files (JPEG, animated GIF), decoded without a round trip | Images | `picture` from a file range |
+| Pictures that are files (JPEG, animated GIF), decoded without a round trip | Images | `picture` from a file range; an app that cannot decode a type (the terminal app and AVIF) shows the alt text |
 | Work that changes a view with no user event | Games table filling, converters, checks, follow mode | `busy` and `tick` |
 | Links | Markdown, AsciiDoc | `link` spans and `follow` |
 | Typed input other than a query (go to a page, a value) | Text, PDF | A button's `prompt` |
@@ -721,7 +726,9 @@ table and its query as #862 leaves them, so the baseline is taken after #862 mer
 ### Where it runs
 
 The counts do not depend on the system, so the gate runs on Linux only: a test binary of its own,
-`crates/coxswain-core/tests/preview_speed.rs`, one `#[test]` a scenario, built in release (a debug
+`crates/coxswain-core/tests/preview_speed.rs`, one `#[test]` that makes the files under its fake
+`HOME` and runs the scenarios in order (as `million_games.rs` is the only test of its binary),
+built in release (a debug
 build reads 1.1 GB too slowly). CI has no release test build today, so it is a step of its own, in
 the nightly and Release runs, and on pull requests that change a preview (by `paths`). It costs a
 release build of core's tests, and the 1.1 GB file takes about a minute to make and read.
