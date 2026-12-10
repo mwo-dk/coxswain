@@ -65,7 +65,7 @@ impl Drop for Viewer {
 
 impl Viewer {
     pub fn open(path: &Path, cfg: &coxswain_core::config::Config, theme: &Theme) -> std::io::Result<Viewer> {
-        let games = Collection::open(path)?;
+        let games = go::open(path)?;
         let [light, _] = coxswain_core::chess::board_colours(theme, &cfg.chess.board);
         let pieces = crate::pieces::pieces(cfg);
         let pictures = if pieces == Pieces::Pictures { crate::pictures::support().map(crate::pictures::Pieces::new) } else { None };
@@ -473,7 +473,7 @@ impl Viewer {
         out.push(Line::styled(fit(&t!("chess.game_of", "n" => o.index + 1, "total" => self.games.progress().games), w), dim));
         out.push(Line::from(""));
         let total = g.nodes[g.end_of_line(o.at) as usize].number;
-        let mv = g.move_text(o.at);
+        let mv = go::move_text(&g, o.at);
         let now = if mv.is_empty() { t!("go.start") } else { format!("{mv}  ({})", t!("go.move_of", "n" => p.number, "total" => total)) };
         out.push(Line::styled(fit(&now, w), sty(&theme.dialog_input)));
         out.push(Line::styled(fit(&t!(if p.black_next { "chess.black_to_move" } else { "chess.white_to_move" }), w), dim));
@@ -484,7 +484,7 @@ impl Viewer {
             out.push(Line::styled(fit(&t!("go.variation_of", "n" => k + 1, "total" => sibs.len()), w), base));
         }
         if !branches.is_empty() {
-            let list: Vec<String> = branches.iter().enumerate().map(|(k, &c)| format!("{} {}", (b'A' + (k as u8 % 26)) as char, g.move_text(c))).collect();
+            let list: Vec<String> = branches.iter().enumerate().map(|(k, &c)| format!("{} {}", (b'A' + (k as u8 % 26)) as char, go::move_text(&g, c))).collect();
             out.push(Line::styled(fit(&t!("go.branches", "list" => list.join(", ")), w), base));
         }
         let node = &g.nodes[o.at as usize];
@@ -543,7 +543,7 @@ mod tests {
         v.key(key(KeyCode::Right), None);
         v.key(key(KeyCode::Down), None);
         let o = v.open.as_ref().unwrap();
-        assert_eq!(o.game.move_text(o.at), "3 ● G7");
+        assert_eq!(go::move_text(&o.game, o.at), "3 ● G7");
         v.key(key(KeyCode::PageDown), None);
         assert_eq!(v.open.as_ref().unwrap().game.info.black, "Two");
         v.key(key(KeyCode::Esc), None);

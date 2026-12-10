@@ -11,326 +11,26 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
-use super::openings;
-use super::pgn::{self, Word};
+use super::pgn;
+use bragd_gamefiles::chess::scan::{BLACK, Counted, DATE, EVENT, Head, MAX_GAME, RESULT, SITE, WANTED, WHITE, scan, scid_heads, text};
+pub use bragd_gamefiles::chess::scan::MAX_LINE;
+use bragd_gamefiles::chess::table::{Indexer, NAME_COST, date_text, eco_text, result_text};
+pub use bragd_gamefiles::chess::table::{Query, Row, Sort};
 
-/// The tags the table and the search read, by their place in `Head::tags`.
-const WANTED: [&str; 11] =
-    ["White", "Black", "WhiteElo", "BlackElo", "Result", "Date", "Event", "Site", "ECO", "Opening", "Variation"];
-const WHITE: usize = 0;
-const BLACK: usize = 1;
-const WHITE_ELO: usize = 2;
-const BLACK_ELO: usize = 3;
-const RESULT: usize = 4;
-const DATE: usize = 5;
-const EVENT: usize = 6;
-const SITE: usize = 7;
-const ECO: usize = 8;
-const OPENING: usize = 9;
-const VARIATION: usize = 10;
-/// The first moves kept to name the opening.
-const FIRST_MOVES: usize = 24;
-
-/// A game as the pass sees it: where it is, the headers wanted, its length in half-moves and
-/// its first moves.
-pub(crate) struct Head {
-    pub offset: u64,
-    pub len: u64,
-    pub tags: [String; WANTED.len()],
-    pub plies: u32,
-    pub sans: Vec<String>,
-    /// The game's bytes, up to `MAX_GAME` of them, when `scan` is asked to keep them.
-    pub text: Vec<u8>,
-    /// A chess game (`Pgn`), else draughts (`Pdn`) or xiangqi, which have no openings by name.
-    pub format: super::Format,
-}
-
-impl Head {
-    fn tag(&self, i: usize) -> &str {
-        self.tags[i].trim()
-    }
-
-    /// ECO code and opening name: the file's own, else by the moves, else by the code.
-    pub(crate) fn opening(&self) -> (String, String) {
-        if self.format == super::Format::Pbn {
-            // A deal's contract stands where a game's opening does.
-            return (String::new(), self.tag(OPENING).to_string());
-        }
-        if self.format != super::Format::Pgn {
-            return Default::default();
-        }
-        let eco = self.tag(ECO).to_string();
-        let mut name = self.tag(OPENING).to_string();
-        if !name.is_empty() && !self.tag(VARIATION).is_empty() {
-            name = format!("{name}: {}", self.tag(VARIATION));
-        }
-        if name.is_empty() {
-            match openings::by_moves(self.sans.iter().map(String::as_str)) {
-                Some((code, n)) if eco.is_empty() || eco == code => return (code.to_string(), n.to_string()),
-                _ => name = openings::by_eco(&eco).unwrap_or_default().to_string(),
-            }
-        }
-        (eco, name)
-    }
-
-    /// The game in one line, as the search store keeps it: players, event, site, date, opening
-    /// and result.
-    pub(crate) fn line(&self) -> String {
-        let (eco, opening) = self.opening();
-        let parts = [
-            format!("{} – {}", self.tag(WHITE), self.tag(BLACK)),
-            self.tag(EVENT).to_string(),
-            self.tag(SITE).to_string(),
-            self.tag(DATE).to_string(),
-            format!("{eco} {opening}").trim().to_string(),
-            self.tag(RESULT).to_string(),
-        ];
-        let parts: Vec<&str> = parts.iter().map(|s| s.as_str()).filter(|s| !s.is_empty() && *s != "?" && *s != "????.??.??").collect();
-        parts.join(" · ")
-    }
-}
-
-/// Bytes as text: UTF-8, else Windows-1252 (old PGN files are Latin-1).
-pub(crate) fn text(b: &[u8]) -> std::borrow::Cow<'_, str> {
-    match std::str::from_utf8(b) {
-        Ok(s) => s.into(),
-        Err(_) => encoding_rs::WINDOWS_1252.decode_without_bom_handling(b).0,
-    }
-}
-
-pub use super::lex::MAX_LINE;
-use super::lex::{Lexer, Movetext, Tok};
-/// The most of one game read to show it.
-pub const MAX_GAME: u32 = 16 << 20;
-
-/// The games of `r`, in order, each handed to `each` until it says to stop. Never fails on
-/// what it reads: lines that are no PGN are taken for moves, and skipped there.
-/// `format`: whose moves they are, chess's (`Pgn`), draughts' or xiangqi's. `full`: the moves
-/// counted to the end of each game (`Head::plies`); else past its first moves only where its
-/// comments start and end is looked at, to know where the next game starts. `keep`: each game's
-/// bytes kept in `Head::text` (PGN, PDN and xiangqi), its moves not looked at unless `full`.
-pub(crate) fn scan(r: impl BufRead, stop: &AtomicBool, format: super::Format, full: bool, keep: bool, mut each: impl FnMut(&Head) -> bool) -> io::Result<()> {
-    let mut r = Lexer::new(r);
-    if matches!(format, super::Format::Kif | super::Format::Csa) {
-        return scan_shogi(&mut r, stop, format, each);
-    }
-    if format == super::Format::Pbn {
-        return scan_pbn(&mut r, stop, each);
-    }
-    let mut head = Head { offset: 0, len: 0, tags: Default::default(), plies: 0, sans: vec![], text: vec![], format };
-    let mut line = Vec::new();
-    let (mut has_tags, mut has_moves, mut in_brace, mut depth) = (false, false, false, 0u32);
-    loop {
-        let mut at = r.at;
-        let n = r.line(&mut line)?;
-        // A byte order mark before the first tag is no part of the game.
-        if at == 0 && line.starts_with(b"\xEF\xBB\xBF") {
-            line.drain(..3);
-            at = 3;
-        }
-        // An unclosed `{` ends at the next game's first tag, at the start of a line.
-        if in_brace && line.starts_with(b"[Event \"") {
-            in_brace = false;
-        }
-        let starts = |head: &mut Head| {
-            for t in &mut head.tags {
-                t.clear();
-            }
-            head.offset = at;
-            head.plies = 0;
-            head.sans.clear();
-            head.text.clear();
-        };
-        let trimmed = line.trim_ascii_start();
-        let is_tag = n > 0 && !in_brace && trimmed.first() == Some(&b'[');
-        // A new game: tags after moves, an Event tag a second time, or the end.
-        let new = n == 0 || (is_tag && (has_moves || (trimmed.starts_with(b"[Event ") && !head.tags[EVENT].is_empty())));
-        if new && (has_tags || has_moves) {
-            head.len = at - head.offset;
-            if !each(&head) || stop.load(Ordering::Relaxed) {
-                return Ok(());
-            }
-            (has_tags, has_moves, in_brace, depth) = (false, false, false, 0);
-        }
-        if n == 0 {
-            return Ok(());
-        }
-        if new || (!has_tags && !has_moves) {
-            starts(&mut head);
-        }
-        if keep && head.text.len() + line.len() <= MAX_GAME as usize {
-            head.text.extend_from_slice(&line);
-        }
-        if is_tag {
-            if let Some((k, v)) = pgn::tag_pair(&text(&line))
-                // Xiangqi names its first player Red.
-                && let Some(i) = WANTED.iter().position(|w| w.eq_ignore_ascii_case(&k)).or_else(|| k.eq_ignore_ascii_case("Red").then_some(WHITE))
-            {
-                head.tags[i] = v;
-            }
-            has_tags = true;
-        } else if !trimmed.is_empty() && (trimmed[0] != b'%' || in_brace) {
-            has_moves = true;
-            moves(&text(&line), &mut head, &mut in_brace, &mut depth, full, keep && !full);
-        }
-    }
-}
-
-/// The games of a KIF or CSA file (`crate::shogi`), read as they stream by: a CSA file's games
-/// end at a line of `/`, a KIF file is one game. Each game is read in full for its tags and
-/// moves, up to `MAX_GAME` bytes of it.
-fn scan_shogi(r: &mut Lexer<impl BufRead>, stop: &AtomicBool, format: super::Format, mut each: impl FnMut(&Head) -> bool) -> io::Result<()> {
-    let (mut game, mut line) = (Vec::new(), Vec::new());
-    let mut start = 0u64;
-    let mut emit = |game: &mut Vec<u8>, start: u64, end: u64| -> bool {
-        let keep = game.iter().any(|c| !c.is_ascii_whitespace());
-        let g = crate::shogi::parse(&crate::shogi::decode(game), format);
-        game.clear();
-        if !keep {
-            return true;
-        }
-        let mut head = Head { offset: start, len: end - start, tags: Default::default(), plies: g.main_line().len() as u32, sans: vec![], text: vec![], format };
-        for (k, v) in &g.tags {
-            if let Some(i) = WANTED.iter().position(|w| w.eq_ignore_ascii_case(k)) {
-                head.tags[i] = v.clone();
-            }
-        }
-        head.tags[RESULT] = g.result.clone();
-        each(&head)
-    };
-    loop {
-        let at = r.at;
-        if r.line(&mut line)? == 0 {
-            emit(&mut game, start, at);
-            return Ok(());
-        }
-        if format == super::Format::Csa && line.trim_ascii() == b"/" {
-            if !emit(&mut game, start, at) || stop.load(Ordering::Relaxed) {
-                return Ok(());
-            }
-            start = r.at;
-            continue;
-        }
-        if game.len() + line.len() <= MAX_GAME as usize {
-            game.extend_from_slice(&line);
-        }
-    }
-}
-
-/// The deals of a PBN file (`crate::bridge`), read as they stream by: a deal ends at an empty
-/// line before the next one's tags. Each deal is read in full, up to `MAX_GAME` bytes of it;
-/// a tag whose value is `#` takes the deal before's, as PBN says.
-fn scan_pbn(r: &mut Lexer<impl BufRead>, stop: &AtomicBool, mut each: impl FnMut(&Head) -> bool) -> io::Result<()> {
-    let (mut game, mut line) = (Vec::new(), Vec::new());
-    let (mut start, mut blank) = (0u64, true);
-    let mut last: HashMap<String, String> = HashMap::new();
-    let mut emit = |game: &mut Vec<u8>, start: u64, end: u64| -> bool {
-        if !game.iter().any(|c| !c.is_ascii_whitespace()) {
-            game.clear();
-            return true;
-        }
-        let mut g = crate::bridge::parse(&text(game));
-        game.clear();
-        for (k, v) in &mut g.tags {
-            if v == "#" {
-                *v = last.get(k).cloned().unwrap_or_default();
-            } else if last.len() < 64 || last.contains_key(k) {
-                last.insert(k.clone(), v.clone());
-            }
-        }
-        let (pairs, contract) = crate::bridge::summary(&g);
-        let mut head = Head { offset: start, len: end - start, tags: Default::default(), plies: g.nodes.len() as u32, sans: vec![], text: vec![], format: super::Format::Pbn };
-        let tag = |k: &str| g.tag(k).unwrap_or("").to_string();
-        head.tags[WHITE] = pairs[0].clone();
-        head.tags[BLACK] = pairs[1].clone();
-        head.tags[EVENT] = tag("Event");
-        head.tags[SITE] = tag("Site");
-        head.tags[DATE] = tag("Date");
-        head.tags[OPENING] = contract;
-        head.tags[RESULT] = g.result.clone();
-        each(&head)
-    };
-    loop {
-        let at = r.at;
-        if r.line(&mut line)? == 0 {
-            emit(&mut game, start, at);
-            return Ok(());
-        }
-        let t = line.trim_ascii();
-        if t.starts_with(b"[") && blank && !game.is_empty() {
-            if !emit(&mut game, start, at) || stop.load(Ordering::Relaxed) {
-                return Ok(());
-            }
-            start = at;
-        }
-        blank = t.is_empty();
-        if game.is_empty() {
-            start = at;
-        }
-        if game.len() + line.len() <= MAX_GAME as usize {
-            game.extend_from_slice(&line);
-        }
-    }
-}
-
-/// A line of movetext: counts the main line's moves and keeps the first few. Not `full`, once
-/// the first few are kept, only where comments start and end is looked at; `skim`, only that.
-fn moves(line: &str, head: &mut Head, in_brace: &mut bool, depth: &mut u32, full: bool, skim: bool) {
-    let mut toks = Movetext::new(line, *in_brace);
-    while !skim && (full || head.sans.len() < FIRST_MOVES) {
-        let Some(tok) = toks.next() else {
-            *in_brace = toks.in_brace;
-            return;
-        };
-        match tok {
-            Tok::Open => *depth = depth.saturating_add(1),
-            Tok::Close => *depth = depth.saturating_sub(1),
-            Tok::Word(w) if *depth == 0 => {
-                let mv = match head.format {
-                    super::Format::Pdn if crate::draughts::is_move(w) => Word::Move(w, None),
-                    super::Format::Xiangqi if crate::xiangqi::is_move(w) => Word::Move(w, None),
-                    super::Format::Pdn | super::Format::Xiangqi => Word::Other,
-                    _ => pgn::word(w),
-                };
-                if let Word::Move(san, _) = mv {
-                    head.plies = head.plies.saturating_add(1);
-                    if head.sans.len() < FIRST_MOVES {
-                        head.sans.push(san.to_string());
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    // Past the first moves, not `full`: only where comments start and end.
-    let (mut s, mut open) = (toks.rest(), toks.in_brace);
-    loop {
-        let b = s.as_bytes();
-        if open {
-            let Some(e) = memchr::memchr(b'}', b) else { break };
-            (s, open) = (&s[e + 1..], false);
-        } else {
-            match memchr::memchr2(b'{', b';', b) {
-                Some(i) if b[i] == b'{' => (s, open) = (&s[i + 1..], true),
-                _ => break,
-            }
-        }
-    }
-    *in_brace = open;
-}
-
-/// Counts the bytes read through it, for the progress.
-pub(crate) struct Counted<R> {
-    pub(crate) inner: R,
-    pub(crate) read: Arc<AtomicU64>,
-}
-
-impl<R: Read> Read for Counted<R> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let n = self.inner.read(buf)?;
-        self.read.fetch_add(n as u64, Ordering::Relaxed);
-        Ok(n)
-    }
+/// Game `h` in one line, as the search store keeps it: players, event, site, date, opening and
+/// result.
+fn line(h: &Head) -> String {
+    let (eco, opening) = h.opening();
+    let parts = [
+        format!("{} – {}", h.tag(WHITE), h.tag(BLACK)),
+        h.tag(EVENT).to_string(),
+        h.tag(SITE).to_string(),
+        h.tag(DATE).to_string(),
+        format!("{eco} {opening}").trim().to_string(),
+        h.tag(RESULT).to_string(),
+    ];
+    let parts: Vec<&str> = parts.iter().map(|s| s.as_str()).filter(|s| !s.is_empty() && *s != "?" && *s != "????.??.??").collect();
+    parts.join(" · ")
 }
 
 /// How the file is packed, by its name; a DhtmlXQ game by its first bytes, read as the PGN it
@@ -509,7 +209,7 @@ pub(crate) fn scan_file(path: &Path, each: impl FnMut(&Head) -> bool) -> io::Res
     }
     // The search store reads every PGN file: 1 GiB unpacked of each is plenty.
     if super::scid::is_scid(path) {
-        return scan_scid(&super::scid::Base::open(path)?, &AtomicBool::new(false), &Arc::default(), each);
+        return scid_heads(&super::scid::open(path)?, &AtomicBool::new(false), &Arc::default(), each);
     }
     let format = kind(path);
     let r = reader(path, Arc::default(), 1 << 30)?;
@@ -527,35 +227,6 @@ fn archived_pgn(path: &Path) -> Option<PathBuf> {
         return None;
     }
     super::cbv::unpacked(path).ok()?.into_iter().next().filter(|p| is_pgn(p))
-}
-
-/// The games of a SCID database (`scid`), from its index as it streams by: a game's place in
-/// the index is its `offset`. `read` counts the index bytes read, for the progress.
-fn scan_scid(base: &super::scid::Base, stop: &AtomicBool, read: &AtomicU64, mut each: impl FnMut(&Head) -> bool) -> io::Result<()> {
-    let mut last = 0u32;
-    let res = base.entries(|n, e| {
-        let mut head = Head { offset: n as u64, len: 0, tags: Default::default(), plies: e.plies, sans: vec![], text: vec![], format: super::Format::Pgn };
-        head.tags[WHITE] = base.white(e).to_string();
-        head.tags[BLACK] = base.black(e).to_string();
-        head.tags[EVENT] = base.event(e).to_string();
-        head.tags[SITE] = base.site(e).to_string();
-        head.tags[DATE] = e.date.clone();
-        head.tags[ECO] = e.eco.clone();
-        head.tags[RESULT] = ["*", "1-0", "0-1", "1/2-1/2"][e.result as usize & 3].to_string();
-        for (i, elo) in [(WHITE_ELO, e.white_elo), (BLACK_ELO, e.black_elo)] {
-            if elo > 0 {
-                head.tags[i] = elo.to_string();
-            }
-        }
-        // Deleted games, skipped, count as read too.
-        last = n + 1;
-        read.store(last as u64 * base.entry_len(), Ordering::Relaxed);
-        each(&head) && !stop.load(Ordering::Relaxed)
-    });
-    if !stop.load(Ordering::Relaxed) && last > 0 {
-        read.store(base.count as u64 * base.entry_len(), Ordering::Relaxed);
-    }
-    res
 }
 
 /// The games of a ChessBase database (`cbh`), as the pass over a PGN file sees them: a game's
@@ -636,50 +307,6 @@ struct Shared {
     capped: bool,
     error: Option<String>,
     kept: bool,
-}
-
-fn result_code(r: &str) -> u8 {
-    match r {
-        "1-0" | "2-0" => 1,
-        "0-1" | "0-2" => 2,
-        "1/2-1/2" | "½-½" | "1-1" => 3,
-        _ => 0,
-    }
-}
-
-fn result_text(r: u8) -> &'static str {
-    ["*", "1-0", "0-1", "½-½"][r as usize & 3]
-}
-
-fn date_code(d: &str) -> u32 {
-    let mut parts = d.split(['.', '-', '/']).map(|p| p.trim().parse::<u32>().unwrap_or(0));
-    let y = parts.next().unwrap_or(0).min(9999);
-    let m = parts.next().unwrap_or(0).min(12);
-    let day = parts.next().unwrap_or(0).min(31);
-    y * 10000 + m * 100 + day
-}
-
-fn date_text(d: u32) -> String {
-    let (y, m, day) = (d / 10000, d / 100 % 100, d % 100);
-    match (y, m, day) {
-        (0, _, _) => String::new(),
-        (y, 0, _) => format!("{y}"),
-        (y, m, 0) => format!("{y}.{m:02}"),
-        (y, m, d) => format!("{y}.{m:02}.{d:02}"),
-    }
-}
-
-fn eco_code(e: &str) -> u16 {
-    let b = e.trim().as_bytes();
-    if b.len() == 3 && (b'A'..=b'E').contains(&b[0].to_ascii_uppercase()) && b[1].is_ascii_digit() && b[2].is_ascii_digit() {
-        (b[0].to_ascii_uppercase() - b'A' + 1) as u16 * 100 + ((b[1] - b'0') * 10 + b[2] - b'0') as u16
-    } else {
-        0
-    }
-}
-
-fn eco_text(e: u16) -> String {
-    if e == 0 { String::new() } else { format!("{}{:02}", (b'A' + (e / 100) as u8 - 1) as char, e % 100) }
 }
 
 /// Where the games come from when one is read: the file, or an unpacker kept where it stopped,
@@ -765,78 +392,6 @@ pub struct Progress {
     pub kept: bool,
 }
 
-/// What the table shows: which games, in what order.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Query {
-    /// In White's or Black's name.
-    pub player: String,
-    /// In the opening's name, or the start of its ECO code.
-    pub opening: String,
-    /// `1-0`, `0-1`, `1/2-1/2`, or empty for any.
-    pub result: String,
-    pub from: Option<u16>,
-    pub to: Option<u16>,
-    /// Both players rated at least this.
-    pub elo: Option<u16>,
-    /// Only the games that reach this position (a FEN), by the position index (`positions`);
-    /// empty for any.
-    pub position: String,
-    pub sort: Sort,
-    pub desc: bool,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Sort {
-    #[default]
-    Number,
-    White,
-    Black,
-    WhiteElo,
-    BlackElo,
-    Result,
-    Date,
-    Event,
-    Eco,
-    Opening,
-    Moves,
-}
-
-impl Sort {
-    pub const ALL: [Sort; 11] = [
-        Sort::Number,
-        Sort::White,
-        Sort::WhiteElo,
-        Sort::Black,
-        Sort::BlackElo,
-        Sort::Result,
-        Sort::Date,
-        Sort::Event,
-        Sort::Eco,
-        Sort::Opening,
-        Sort::Moves,
-    ];
-}
-
-/// A game as the table shows it.
-#[derive(Clone, Debug, Default, Serialize)]
-pub struct Row {
-    /// Its place in the file, from 1.
-    pub n: u32,
-    pub white: String,
-    pub black: String,
-    pub white_elo: Option<u16>,
-    pub black_elo: Option<u16>,
-    pub result: String,
-    pub date: String,
-    pub event: String,
-    pub eco: String,
-    pub opening: String,
-    /// Full moves.
-    pub moves: u32,
-}
-
 /// The games of one PGN file, in a table on the disk (`table`): a file of any number of games
 /// takes the same memory, and opened again unchanged it is not read again.
 pub struct Library {
@@ -899,7 +454,7 @@ impl Library {
         let streamed = inside && packing == Pack::None && kind(path) == super::Format::Pgn && size > limits.keep;
         let entry = if inside && packing == Pack::None && !streamed { Some(crate::entry_file::EntryFile::open(path)?) } else { None };
         let source = Mutex::new(Source { path: path.to_path_buf(), open: None, points: None, entry, pack: packing });
-        let scid = if super::scid::is_scid(path) { Some(Arc::new(super::scid::Base::open(path)?)) } else { None };
+        let scid = if super::scid::is_scid(path) { Some(Arc::new(super::scid::open(path)?)) } else { None };
         let cbh = super::cbh::is_cbh(path);
         let format = if scid.is_some() || cbh { super::Format::Pgn } else { kind(path) };
         let extra = if streamed { format!("{limits:?} {GAMES_FORM}") } else { format!("{limits:?}") };
@@ -942,7 +497,7 @@ impl Library {
         let thread = std::thread::Builder::new().name("chess-games".into());
         if let Some(base) = &scid {
             let b = base.clone();
-            thread.spawn(move || index(|each| scan_scid(&b, &st, &rd, each), &sh, &t, &st, super::Format::Pgn, limits, || false))?;
+            thread.spawn(move || index(|each| scid_heads(&b, &st, &rd, each), &sh, &t, &st, super::Format::Pgn, limits, || false))?;
             return Ok(lib(shared, size));
         }
         if cbh {
@@ -1029,83 +584,20 @@ impl Library {
     /// they are sorted) and a byte a name.
     pub fn query(&self, q: &Query) -> Vec<u32> {
         let (count, names) = self.count();
-        let all = Query { sort: q.sort, desc: q.desc, ..Query::default() };
-        if *q == all && q.sort == Sort::Number {
-            // Every game in the file's order, as while the table fills: nothing to read.
-            let ids = 0..count;
-            return if q.desc { ids.rev().collect() } else { ids.collect() };
+        /// The table's names, their order worked out once for as many names as there are.
+        struct Names<'a>(&'a Library, u32);
+        impl bragd_gamefiles::chess::table::Names for Names<'_> {
+            fn matching(&self, needle: &str) -> Vec<bool> {
+                self.0.table.matching(needle)
+            }
+            fn ranks(&self) -> Arc<Vec<u32>> {
+                self.0.ranks(self.1)
+            }
         }
-        let player = q.player.trim().to_lowercase();
-        let opening = q.opening.trim().to_lowercase();
-        // The names that match, looked at once each rather than per game.
-        let players = if player.is_empty() { vec![] } else { self.table.matching(&player) };
-        let openings = if opening.is_empty() { vec![] } else { self.table.matching(&opening) };
-        let result = result_code(q.result.trim());
-        let hit = |ids: &Vec<bool>, i: u32| ids.get(i as usize).copied().unwrap_or(false);
         // The games that reach the position: none of them without an index.
         let within = (!q.position.trim().is_empty()).then(|| super::positions::games_at(self, q.position.trim()).unwrap_or_default());
-        // No index, or a stale one: no games, without reading the rows.
-        if within.as_ref().is_some_and(|w| w.is_empty()) {
-            return vec![];
-        }
-        if let Some(w) = &within
-            && q.sort == Sort::Number
-            && *q == (Query { position: q.position.clone(), ..all.clone() })
-        {
-            // Those games in the file's order: nothing else to read.
-            let ids = w.iter().copied().filter(|&i| i < count);
-            return if q.desc { ids.rev().collect() } else { ids.collect() };
-        }
-        let pass = |i: u32, r: &Rec| {
-            within.as_ref().is_none_or(|w| w.binary_search(&i).is_ok())
-                && (player.is_empty() || hit(&players, r.white) || hit(&players, r.black))
-                && (opening.is_empty() || hit(&openings, r.opening) || eco_text(r.eco).to_lowercase().starts_with(&opening))
-                && (q.result.trim().is_empty() || r.result == result)
-                && q.from.is_none_or(|y| r.date / 10000 >= y as u32)
-                && q.to.is_none_or(|y| r.date / 10000 <= y as u32 && r.date > 0)
-                && q.elo.is_none_or(|e| r.white_elo.min(r.black_elo) >= e)
-        };
-        let rank = matches!(q.sort, Sort::White | Sort::Black | Sort::Event | Sort::Opening).then(|| self.ranks(names));
-        // Every key fits in 32 bits: a name's rank (none last), an Elo, a date as yyyymmdd.
-        let key = |r: &Rec| -> u32 {
-            let name = |id: u32| rank.as_ref().and_then(|k| k.get(id as usize).copied()).unwrap_or(u32::MAX);
-            match q.sort {
-                Sort::Number => 0,
-                Sort::White => name(r.white),
-                Sort::Black => name(r.black),
-                Sort::Event => name(r.event),
-                Sort::Opening => name(r.opening),
-                Sort::WhiteElo => r.white_elo as u32,
-                Sort::BlackElo => r.black_elo as u32,
-                Sort::Result => r.result as u32,
-                Sort::Date => r.date,
-                Sort::Eco => r.eco as u32,
-                Sort::Moves => r.plies as u32,
-            }
-        };
-        let mut ids: Vec<u32> = if q.sort == Sort::Number {
-            let mut ids = vec![];
-            let _ = self.table.each(count, |i, r| {
-                if pass(i, r) {
-                    ids.push(i);
-                }
-            });
-            ids
-        } else {
-            // The key above the game's number: sorted, equal keys stay in the file's order.
-            let mut keyed: Vec<u64> = vec![];
-            let _ = self.table.each(count, |i, r| {
-                if pass(i, r) {
-                    keyed.push((key(r) as u64) << 32 | i as u64);
-                }
-            });
-            keyed.sort_unstable();
-            keyed.into_iter().map(|k| k as u32).collect()
-        };
-        if q.desc {
-            ids.reverse();
-        }
-        ids
+        let mut rows = |each: &mut dyn FnMut(u32, &Rec)| self.table.each(count, each);
+        bragd_gamefiles::chess::table::query(q, count, &mut rows, &Names(self, names), within.as_deref()).unwrap_or_default()
     }
 
     /// Waits until the table is whole, or its reading failed or stopped, or this thread's
@@ -1131,23 +623,7 @@ impl Library {
 
     /// The game at index `i`, as the table shows it.
     pub fn row(&self, i: u32) -> Option<Row> {
-        let r = self.rec(i)?;
-        let name = |id: u32| self.table.name(id);
-        Some(Row {
-            n: i + 1,
-            white: name(r.white),
-            black: name(r.black),
-            white_elo: (r.white_elo > 0).then_some(r.white_elo),
-            black_elo: (r.black_elo > 0).then_some(r.black_elo),
-            result: if self.format == super::Format::Pgn || r.result_name == u32::MAX { result_text(r.result).into() } else { name(r.result_name) },
-            date: date_text(r.date),
-            event: name(r.event),
-            eco: eco_text(r.eco),
-            opening: name(r.opening),
-            // Shogi counts every move; chess, draughts and xiangqi a move of each side as one.
-            // Bridge counts the tricks played.
-            moves: if matches!(self.format, super::Format::Kif | super::Format::Csa | super::Format::Pbn) { r.plies as u32 } else { (r.plies as u32).div_ceil(2) },
-        })
+        Some(bragd_gamefiles::chess::table::row(i, &self.rec(i)?, self.format, &|id| self.table.name(id)))
     }
 
     /// The text of the game at index `i`, read now.
@@ -1471,72 +947,34 @@ fn from_archive(path: &Path, dir: &Path, stop: &AtomicBool, read: &Arc<AtomicU64
     block.side.get_ref().sync_all()
 }
 
-/// What a name costs in memory while the file is read: its entry in the lookup of the names
-/// met, by their hash (the names themselves go to the table on the disk).
-const NAME_COST: usize = 32;
 
 /// The pass over the games: their rows, handed to the table in batches so it fills as the file
 /// is read. `cut`: the packed file was unpacked as far as the limits allow. Stopped (`stop`),
 /// the table is left unfinished, and goes.
 #[allow(clippy::too_many_arguments)]
 fn index(feed: impl FnOnce(&mut dyn FnMut(&Head) -> bool) -> io::Result<()>, shared: &Mutex<Shared>, table: &Table, stop: &AtomicBool, format: super::Format, limits: Limits, cut: impl Fn() -> bool) {
-    use std::hash::BuildHasher;
-    let chess = format == super::Format::Pgn;
     let (mut games, mut capped) = (0usize, false);
-    // Names by a 64-bit hash, seeded for this pass: two names alike in it (one in billions)
-    // would show as one.
-    let seed = std::collections::hash_map::RandomState::new();
-    let mut ids: HashMap<u64, u32> = HashMap::new();
-    let mut fresh: Vec<(u32, Box<str>)> = vec![];
+    let mut ix = Indexer::new(format);
     let mut batch: Vec<Rec> = vec![];
     let mut failed: Option<io::Error> = None;
-    let intern = |s: &str, ids: &mut HashMap<u64, u32>, fresh: &mut Vec<(u32, Box<str>)>| -> u32 {
-        let s = s.trim();
-        if s.is_empty() || s == "?" {
-            return u32::MAX;
-        }
-        let next = ids.len() as u32;
-        *ids.entry(seed.hash_one(s)).or_insert_with(|| {
-            fresh.push((next, s.into()));
-            next
-        })
-    };
-    let flush = |batch: &mut Vec<Rec>, fresh: &mut Vec<(u32, Box<str>)>, names: u32| -> io::Result<()> {
-        table.append(batch, fresh)?;
+    let flush = |batch: &mut Vec<Rec>, ix: &mut Indexer| -> io::Result<()> {
+        table.append(batch, &ix.take_fresh())?;
         let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
         s.count += batch.len() as u32;
-        s.names = names;
+        s.names = ix.names();
         batch.clear();
-        fresh.clear();
         Ok(())
     };
     let mut last = std::time::Instant::now();
     let res = feed(&mut |h| {
-        if games >= limits.games || ids.len() * NAME_COST >= limits.names {
+        if games >= limits.games || ix.names() as usize * NAME_COST >= limits.names {
             capped = true;
             return false;
         }
         games += 1;
-        let (eco, opening) = h.opening();
-        let rec = Rec {
-            offset: h.offset,
-            len: h.len.min(MAX_GAME as u64) as u32,
-            white: intern(h.tag(WHITE), &mut ids, &mut fresh),
-            black: intern(h.tag(BLACK), &mut ids, &mut fresh),
-            event: intern(h.tag(EVENT), &mut ids, &mut fresh),
-            site: intern(h.tag(SITE), &mut ids, &mut fresh),
-            opening: intern(&opening, &mut ids, &mut fresh),
-            date: date_code(h.tag(DATE)),
-            white_elo: h.tag(WHITE_ELO).parse().unwrap_or(0),
-            black_elo: h.tag(BLACK_ELO).parse().unwrap_or(0),
-            eco: eco_code(&eco),
-            plies: h.plies.min(u16::MAX as u32) as u16,
-            result: result_code(h.tag(RESULT)),
-            result_name: if chess { u32::MAX } else { intern(h.tag(RESULT), &mut ids, &mut fresh) },
-        };
-        batch.push(rec);
+        batch.push(ix.rec(h));
         if batch.len() >= 4096 && last.elapsed().as_millis() >= 200 {
-            if let Err(e) = flush(&mut batch, &mut fresh, ids.len() as u32) {
+            if let Err(e) = flush(&mut batch, &mut ix) {
                 failed = Some(e);
                 return false;
             }
@@ -1546,7 +984,7 @@ fn index(feed: impl FnOnce(&mut dyn FnMut(&Head) -> bool) -> io::Result<()>, sha
     });
     let res = res.and_then(|()| match failed {
         Some(e) => Err(e),
-        None => flush(&mut batch, &mut fresh, ids.len() as u32),
+        None => flush(&mut batch, &mut ix),
     });
     let capped = capped || cut();
     let res = res.and_then(|()| if stop.load(Ordering::Relaxed) { Ok(()) } else { table.finish(games as u32, capped) });
@@ -1845,7 +1283,7 @@ pub fn search_text(path: &Path, max: usize) -> Option<String> {
     }
     let mut out = String::new();
     scan_file(path, |h| {
-        let line = h.line();
+        let line = line(h);
         if out.len() + line.len() + 1 > max {
             return false;
         }
@@ -1949,7 +1387,7 @@ impl Hit {
 /// The game a Find hit in a PGN file is about, by its snippet (`Hit`): its index, from 0.
 pub fn game_of_hit(path: &Path, snippet: &str) -> Option<u32> {
     let mut hit = Hit::new(snippet)?;
-    scan_file(path, |h| hit.feed(&h.line())).ok()?;
+    scan_file(path, |h| hit.feed(&line(h))).ok()?;
     hit.found()
 }
 
@@ -1979,7 +1417,7 @@ pub fn positions(path: &Path, stop: &dyn Fn() -> bool, mut each: impl FnMut(u32,
     if super::scid::is_scid(path) {
         // The games as the table lists them (`scan_scid`: deleted ones left out), so a game's
         // index here is its row's, not its place in the SCID index.
-        let base = super::scid::Base::open(path)?;
+        let base = super::scid::open(path)?;
         let mut games = vec![];
         base.entries(|n, _| {
             games.push(n);
@@ -2273,7 +1711,7 @@ mod tests {
         assert_eq!(super::super::polyglot::moves_at(&bin, &s.moves[0].fen)[0].san, "c5");
         let p = super::super::read_positions(&epd).unwrap();
         assert_eq!((p.len(), p[1].about.contains("two")), (2, true));
-        let c = crate::go::Collection::open(&sgf).unwrap();
+        let c = crate::go::open(&sgf).unwrap();
         let limit = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(60));
         while !c.progress().done {
             assert!(std::time::Instant::now() < limit, "games never listed");

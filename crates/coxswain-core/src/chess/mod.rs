@@ -8,8 +8,8 @@ pub mod cbh;
 pub mod cbv;
 pub mod games;
 pub mod memory;
-pub(crate) mod lex;
-pub mod openings;
+pub(crate) use bragd_gamefiles::chess::lex;
+pub use bragd_gamefiles::chess::openings;
 pub mod pgn;
 pub mod play;
 pub mod review;
@@ -20,34 +20,21 @@ pub mod positions;
 
 pub use games::{Library, Progress, Query, Row, Sort};
 pub use pgn::{Game, Node, Token};
+pub use bragd_gamefiles::chess::{Format, MAX_POSITIONS, Position, nag, nags, positions, show_san, squares};
 
-use serde::Serialize;
 use std::path::Path;
 
 use crate::config::Theme;
 
-/// What kind of chess file a name is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Format {
-    /// Games: `.pgn`, `.pgn.gz`, `.pgn.zst`, a SCID database's `.si4` or `.si5` (`scid`), and a ChessBase
-    /// database's `.cbh` (`cbh`), each read as the PGN it holds.
-    Pgn,
-    /// Positions, one a line: `.epd`, `.fen`.
-    Epd,
-    /// Go games: `.sgf` (`crate::go`), shown by the same action.
-    Sgf,
-    /// A Polyglot opening book (`polyglot`): a `.bin` file that is one, by its bytes.
-    Book,
-    /// Draughts games: `.pdn` (`crate::draughts`), in the same table as PGN games.
-    Pdn,
-    /// Xiangqi games: a PGN file whose tags say so (`games::kind`, `crate::xiangqi`).
-    Xiangqi,
-    /// Shogi games (`crate::shogi`): KIF (`.kif`, `.kifu`) and CSA (`.csa`).
-    Kif,
-    Csa,
-    /// Bridge deals: `.pbn` (`crate::bridge`).
-    Pbn,
+/// The files beside `path` under its name (a SCID or ChessBase database's), each opened by its
+/// ending: the same case first, else in capitals.
+pub(crate) fn beside(path: &Path) -> Box<bragd_gamefiles::Files> {
+    let p = path.to_path_buf();
+    Box::new(move |ext| {
+        let exact = p.with_extension(ext);
+        let file = if exact.exists() { exact } else { p.with_extension(ext.to_ascii_uppercase()) };
+        Ok(Box::new(std::fs::File::open(file)?) as Box<dyn bragd_gamefiles::Source>)
+    })
 }
 
 /// The chess file `path` is, by its name.
@@ -78,20 +65,6 @@ pub fn sniff(path: &Path) -> Option<Format> {
 }
 
 
-/// A position of an EPD or FEN file.
-#[derive(Clone, Debug, Serialize)]
-pub struct Position {
-    /// Its line in the file, from 1.
-    pub line: usize,
-    /// The full FEN (`pgn::full_fen`); `None` when the line is no position.
-    pub fen: Option<String>,
-    /// The rest of an EPD line: its operations (`bm Nf3; id "WAC.001";`).
-    pub about: String,
-}
-
-/// The most positions read from one file.
-pub const MAX_POSITIONS: usize = 100_000;
-
 /// The positions of the EPD or FEN file at `path`, from its first 16 MB (inside an archive,
 /// unpacked into memory, no copy).
 pub fn read_positions(path: &Path) -> std::io::Result<Vec<Position>> {
@@ -103,24 +76,6 @@ pub fn read_positions(path: &Path) -> std::io::Result<Vec<Position>> {
         std::fs::File::open(path)?.take(games::MAX_GAME as u64).read_to_end(&mut bytes)?;
     }
     Ok(positions(&String::from_utf8_lossy(&bytes)))
-}
-
-/// The positions of an EPD or FEN file: each line that is not empty.
-pub fn positions(text: &str) -> Vec<Position> {
-    text.lines()
-        .enumerate()
-        .filter(|(_, l)| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
-        .take(MAX_POSITIONS)
-        .map(|(i, l)| {
-            let fields: Vec<&str> = l.split_whitespace().collect();
-            // FEN has six fields (counters last), EPD four and then operations.
-            let counters = fields.len() >= 6 && fields[4].parse::<u32>().is_ok() && fields[5].parse::<u32>().is_ok();
-            let n = if counters { 6 } else { fields.len().min(4) };
-            let fen = fields[..n].join(" ");
-            let ok = pgn::board(&fen).map(|b| b.to_string());
-            Position { line: i + 1, fen: ok, about: fields[n..].join(" ") }
-        })
-        .collect()
 }
 
 /// How moves are written.
@@ -149,78 +104,6 @@ pub fn pieces(notation: Notation) -> [String; 5] {
         }
     }
     out
-}
-
-/// A move as shown: its piece letters (and a promotion's) in `pieces` (`pieces()`), the rest
-/// as in the file. `Nf3` is `♘f3`, `e8=Q+` is `e8=♕+`.
-pub fn show_san(san: &str, pieces: &[String; 5]) -> String {
-    let mut out = String::with_capacity(san.len() + 4);
-    for (i, c) in san.chars().enumerate() {
-        let k = match c {
-            'K' => 0,
-            'Q' => 1,
-            'R' => 2,
-            'B' => 3,
-            'N' => 4,
-            // A pawn's own letter, which some files write, is not shown.
-            'P' if i == 0 => continue,
-            c => {
-                out.push(c);
-                continue;
-            }
-        };
-        out.push_str(&pieces[k]);
-    }
-    out
-}
-
-/// A NAG as its symbol: `$1` is `!`, `$14` is `⩲`. One without a symbol is shown as `$n`.
-pub fn nag(n: u8) -> String {
-    let s = match n {
-        1 => "!",
-        2 => "?",
-        3 => "‼",
-        4 => "⁇",
-        5 => "⁉",
-        6 => "⁈",
-        7 => "□",
-        10..=12 => "=",
-        13 => "∞",
-        14 => "⩲",
-        15 => "⩱",
-        16 => "±",
-        17 => "∓",
-        18 | 20 => "+−",
-        19 | 21 => "−+",
-        22 | 23 => "⨀",
-        32 | 33 => "⟳",
-        36 | 37 => "↑",
-        40 | 41 => "→",
-        44 | 45 => "=∞",
-        132 | 133 => "⇆",
-        138 | 139 => "⊕",
-        140 => "∆",
-        142 => "⌓",
-        145 => "RR",
-        146 => "N",
-        _ => return format!("${n}"),
-    };
-    s.to_string()
-}
-
-/// The NAGs of a move as shown after it: move marks (`!?`) glued on, the rest after a space.
-pub fn nags(list: &[u8]) -> (String, String) {
-    let mut glued = String::new();
-    let mut apart = vec![];
-    for &n in list {
-        if (1..=6).contains(&n) {
-            // ‼ and friends as two plain characters, which every font has.
-            glued.push_str(["!", "?", "!!", "??", "!?", "?!"][n as usize - 1]);
-        } else {
-            apart.push(nag(n));
-        }
-    }
-    (glued, apart.join(" "))
 }
 
 /// The board's colours, light square then dark, as `#rrggbb`: the theme's (`board` = `theme`),
@@ -291,26 +174,6 @@ fn from_hsl(h: f32, s: f32, l: f32) -> (u8, u8, u8) {
     };
     let to = |v: f32| ((v + m) * 255.0).round().clamp(0.0, 255.0) as u8;
     (to(r), to(g), to(b))
-}
-
-/// The pieces on a board, from FEN: 64 squares from a1 to h8, each a piece letter (`K` White's
-/// king, `k` Black's) or `None`.
-pub fn squares(fen: &str) -> [Option<char>; 64] {
-    let mut out = [None; 64];
-    let placement = fen.split_whitespace().next().unwrap_or("");
-    for (r, row) in placement.split('/').take(8).enumerate() {
-        let rank = 7 - r;
-        let mut file = 0usize;
-        for c in row.chars() {
-            if let Some(d) = c.to_digit(10) {
-                file += d as usize;
-            } else if file < 8 {
-                out[rank * 8 + file] = Some(c);
-                file += 1;
-            }
-        }
-    }
-    out
 }
 
 #[cfg(test)]

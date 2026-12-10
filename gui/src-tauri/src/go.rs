@@ -14,7 +14,7 @@ static GAME: Mutex<Option<(PathBuf, usize, Arc<Game>)>> = Mutex::new(None);
 
 fn collection(path: &Path) -> Res<Arc<Collection>> {
     crate::here(path)?;
-    FILES.get(path, |_| true, || Collection::open(path).map_err(|e| e.to_string()))
+    FILES.get(path, |_| true, || go::open(path).map_err(|e| e.to_string()))
 }
 
 fn game(path: &Path, index: usize) -> Res<Arc<Game>> {
@@ -47,7 +47,7 @@ pub async fn go_games(path: PathBuf, from: usize, n: usize) -> Res<Games> {
         // An answer while the file is read waits a little for its first games, not for the whole
         // file and not for the rows asked.
         c.wait_up_to(2, std::time::Duration::from_millis(250));
-        let progress = c.progress();
+        let progress = go::progress(&c);
         Ok(Games { games: c.games(from, n.min(2000)), progress })
     })
     .await
@@ -98,8 +98,8 @@ pub async fn go_position(path: PathBuf, index: usize, node: u32) -> Res<Position
         let (w, h) = (position.width, position.height);
         let columns = (0..w).map(|x| go::point_name(w, h, x, 0).trim_end_matches(|c: char| c.is_ascii_digit()).trim_end_matches('-').to_string()).collect();
         Ok(PositionView {
-            text: g.move_text(node),
-            branches: g.branches(node).into_iter().map(|c| (c, g.move_text(c))).collect(),
+            text: go::move_text(&g, node),
+            branches: g.branches(node).into_iter().map(|c| (c, go::move_text(&g, c))).collect(),
             total: g.nodes[g.end_of_line(node) as usize].number,
             columns,
             stars: go::stars(w, h),

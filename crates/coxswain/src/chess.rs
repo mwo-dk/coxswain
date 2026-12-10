@@ -642,7 +642,7 @@ impl Viewer {
             return;
         };
         let g = &o.game;
-        let mut sans: Vec<String> = g.path_to(l.base).iter().map(|&n| g.nodes[n as usize].san.clone()).collect();
+        let mut sans: Vec<String> = chess::pgn::path_to(&g, l.base).iter().map(|&n| g.nodes[n as usize].san.clone()).collect();
         sans.extend(l.moves.iter().map(|m| m.san.clone()));
         let text = play::line_pgn(&g.tags, &g.start, &sans);
         self.save("line", text);
@@ -2113,7 +2113,7 @@ impl Viewer {
             let about = [tag("Event"), tag("Site"), tag("Date"), [tag("ECO"), tag("Opening")].join(" ").trim().to_string()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
             head.push(Line::styled(fit(&about, w), dim));
             if draughts {
-                head.push(Line::styled(fit(&coxswain_core::draughts::variant(g).name(), w), dim));
+                head.push(Line::styled(fit(&coxswain_core::draughts::name(&coxswain_core::draughts::variant(g)), w), dim));
             }
             if let Some(b) = g.tag("Board").filter(|_| self.bridge()) {
                 head.push(Line::styled(fit(&t!("bridge.board_n", "n" => b), w), dim));
@@ -2121,7 +2121,7 @@ impl Viewer {
             let total = self.lib.as_ref().map_or(0, |l| l.progress().games);
             head.push(Line::styled(fit(&t!("chess.game_of", "n" => o.index + 1, "total" => total), w), dim));
         } else if self.book_only {
-            let entries = polyglot::Book::open(&self.path).map_or(0, |b| b.entries());
+            let entries = polyglot::open(&self.path).map_or(0, |b| b.entries());
             head.push(Line::styled(fit(&t!("chess.book_entries", "n" => entries), w), base.add_modifier(Modifier::BOLD)));
         } else {
             head.push(Line::styled(fit(&t!("chess.position_of", "n" => o.index + 1, "total" => self.positions.len()), w), base.add_modifier(Modifier::BOLD)));

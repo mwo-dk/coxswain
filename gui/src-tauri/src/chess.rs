@@ -117,7 +117,7 @@ pub async fn chess_game(path: PathBuf, index: u32) -> Res<GameView> {
         let lib = library(&path)?;
         let game = lib.game(index).map_err(|e| e.to_string())?;
         let error = game.error.as_ref().map(|e| coxswain_core::t!("chess.cannot_play", "move" => e));
-        let variant = (lib.format == chess::Format::Pdn).then(|| coxswain_core::draughts::variant(&game).name());
+        let variant = (lib.format == chess::Format::Pdn).then(|| coxswain_core::draughts::name(&coxswain_core::draughts::variant(&game)));
         Ok(GameView { layout: game.layout(), game, variant, error })
     })
     .await
@@ -157,7 +157,7 @@ pub async fn chess_book(path: PathBuf, fen: String, ctx: tauri::State<'_, crate:
     tauri::async_runtime::spawn_blocking(move || {
         crate::here(&path)?;
         let Some(book) = chess::polyglot::find(&path, &configured) else { return Ok(None) };
-        let entries = chess::polyglot::Book::open(&book).map_or(0, |b| b.entries());
+        let entries = chess::polyglot::open(&book).map_or(0, |b| b.entries());
         let name = book.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         Ok(Some(BookView { name, entries, moves: chess::polyglot::moves_at(&book, &fen) }))
     })

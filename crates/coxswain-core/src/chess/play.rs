@@ -3,7 +3,7 @@
 //! UCI engine (Stockfish) asked for its best move and evaluation. The user's files are never
 //! changed: a line is kept in the view until it is saved as a file of its own.
 
-use cozy_chess::{Board, Color, Piece};
+use cozy_chess::{Board, Color, File, Move, Piece, Rank, Square};
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -30,7 +30,7 @@ pub struct Played {
 }
 
 fn played(b: &Board, m: cozy_chess::Move) -> Played {
-    let (from, to) = pgn::shown_squares(b, m);
+    let (from, to) = shown_squares(b, m);
     let mut after = b.clone();
     after.play_unchecked(m);
     let promotion = m.promotion.map(|p| match p {
@@ -40,9 +40,9 @@ fn played(b: &Board, m: cozy_chess::Move) -> Played {
         _ => 'q',
     });
     Played {
-        san: pgn::san(b, m),
-        uci: super::polyglot::uci(b, m),
-        fen: pgn::fen(&after),
+        san: san(b, m),
+        uci: uci(b, m),
+        fen: fen(&after),
         from,
         to,
         white: b.side_to_move() == Color::White,
@@ -54,7 +54,7 @@ fn played(b: &Board, m: cozy_chess::Move) -> Played {
 /// Every legal move from the position `fen`, by the square they leave, then the one they
 /// reach. None: `fen` is no position (or the game is over: an empty list).
 pub fn moves(fen: &str) -> Vec<Played> {
-    let Some(b) = pgn::board(fen) else { return vec![] };
+    let Some(b) = board(fen) else { return vec![] };
     let mut out = vec![];
     b.generate_moves(|ms| {
         out.extend(ms.into_iter().map(|m| played(&b, m)));
@@ -67,7 +67,7 @@ pub fn moves(fen: &str) -> Vec<Played> {
 /// The move `uci` (`e2e4`, `e7e8q`, castling as `e1g1` or as the king onto its rook) played on
 /// the position `fen`; None when it is no legal move there.
 pub fn play(fen: &str, uci: &str) -> Option<Played> {
-    let b = pgn::board(fen)?;
+    let b = board(fen)?;
     let sq = |s: &str| -> Option<u8> {
         let s = s.as_bytes();
         let (f, r) = (s.first()?.wrapping_sub(b'a'), s.get(1)?.wrapping_sub(b'1'));
@@ -116,7 +116,7 @@ pub fn line_pgn(tags: &[(String, String)], start: &str, sans: &[String]) -> Stri
     }
     out.push('\n');
     let mut words = vec![];
-    let mut b = pgn::board(&start);
+    let mut b = board(&start);
     for (i, san) in sans.iter().enumerate() {
         if let Some(board) = &b {
             let n = board.fullmove_number();
@@ -125,7 +125,7 @@ pub fn line_pgn(tags: &[(String, String)], start: &str, sans: &[String]) -> Stri
             } else if i == 0 {
                 words.push(format!("{n}..."));
             }
-            b = pgn::san_move(board, san).map(|m| {
+            b = san_move(board, san).map(|m| {
                 let mut nb = board.clone();
                 nb.play_unchecked(m);
                 nb
@@ -721,7 +721,7 @@ fn ignored_note(engine: &str, ignored: &[(String, String)]) -> Option<String> {
 /// on screen changed).
 /// A position analysed before the same way comes from `memory` without the engine.
 pub fn analyse(program: &Program, chess: &crate::config::ChessConfig, fen: &str, stop: &dyn Fn() -> bool) -> std::io::Result<Analysis> {
-    pgn::board(&pgn::full_fen(fen)).ok_or_else(|| std::io::Error::other("no position"))?;
+    board(&pgn::full_fen(fen)).ok_or_else(|| std::io::Error::other("no position"))?;
     let (key, settings) = (program.key(), super::memory::live(chess));
     if let Some(a) = super::memory::recall(&key, &settings, fen) {
         return Ok(a);
@@ -984,7 +984,7 @@ impl Engine {
     /// more use.
     pub fn think(&mut self, fen: &str, limit: Limit, lines: u32, stop: &dyn Fn() -> bool) -> std::io::Result<Analysis> {
         let fen = pgn::full_fen(fen);
-        let b = pgn::board(&fen).ok_or_else(|| std::io::Error::other("no position"))?;
+        let b = board(&fen).ok_or_else(|| std::io::Error::other("no position"))?;
         let wanted = lines.clamp(1, MAX_LINES) as usize;
         // Castling in Shredder-FEN (`pgn::fen`): a Chess960 position, which the engine must be told.
         let chess960 = fen.split(' ').nth(2).is_some_and(|c| c.chars().any(|c| !"KQkq-".contains(c)));
@@ -1064,6 +1064,247 @@ impl Engine {
     }
 }
 
+// ---------------------------------------------------------------- cozy-chess boards
+// The game files are read by bragd-gamefiles (rules-chess); playing on and the engines take
+// cozy-chess boards, made from the same FEN.
+
+/// A position's FEN; Shredder-FEN's castling (`HAha`) when a right is not the corner rook's
+/// with the king on its e-square (Chess960), so that `board` reads it back the same.
+pub(crate) fn fen(b: &Board) -> String {
+    let plain = Color::ALL.iter().all(|&c| {
+        let r = b.castle_rights(c);
+        (r.short.is_none() && r.long.is_none())
+            || (b.king(c).file() == File::E && r.short.is_none_or(|f| f == File::H) && r.long.is_none_or(|f| f == File::A))
+    });
+    if plain { b.to_string() } else { format!("{b:#}") }
+}
+
+/// A cozy-chess board from FEN, as lenient as can be: the counters may be missing, castling rights the
+/// pieces do not allow are dropped, and an en passant square that cannot be taken too.
+pub(crate) fn board(fen: &str) -> Option<Board> {
+    let full = full_fen(fen);
+    // Shredder-FEN's castling (HAha) too, for Chess960, before anything is dropped.
+    let read = |f: &str| Board::from_fen(f, false).or_else(|_| Board::from_fen(f, true)).ok();
+    if let Some(b) = read(&full) {
+        return Some(b);
+    }
+    let mut f: Vec<&str> = full.split(' ').collect();
+    if f.len() == 6 {
+        f[3] = "-";
+        if let Some(b) = read(&f.join(" ")) {
+            return Some(b);
+        }
+        f[2] = "-";
+        return read(&f.join(" "));
+    }
+    None
+}
+
+fn piece_of(c: char) -> Option<Piece> {
+    Some(match c {
+        'K' => Piece::King,
+        'Q' => Piece::Queen,
+        'R' => Piece::Rook,
+        'B' => Piece::Bishop,
+        'N' => Piece::Knight,
+        'P' => Piece::Pawn,
+        _ => return None,
+    })
+}
+
+/// The move `san` names on `b`: SAN as written by hand too (`0-0`, `e2-e4`, `Ng1f3`, `e8Q`, a
+/// missing `x`). None when no legal move fits, or more than one does.
+pub(crate) fn san_move(b: &Board, san: &str) -> Option<Move> {
+    let s: String = san
+        .chars()
+        .filter(|c| !matches!(c, '+' | '#' | 'x' | ':' | '-' | '=' | '!' | '?'))
+        .collect();
+    let castle = san.trim_end_matches(['+', '#', '!', '?']);
+    let short = matches!(castle, "O-O" | "0-0" | "o-o");
+    let long = matches!(castle, "O-O-O" | "0-0-0" | "o-o-o");
+    let mut found = None;
+    let mut count = 0;
+    let king = b.king(b.side_to_move());
+    if short || long {
+        b.generate_moves_for(b.pieces(Piece::King), |moves| {
+            for mv in moves {
+                // cozy-chess castles as the king taking its own rook.
+                if b.color_on(mv.to) == Some(b.side_to_move()) && mv.from == king {
+                    let kingside = mv.to.file() > mv.from.file();
+                    if kingside == short {
+                        found = Some(mv);
+                        count += 1;
+                    }
+                }
+            }
+            false
+        });
+        return (count == 1).then_some(found).flatten();
+    }
+    let mut chars: Vec<char> = s.chars().collect();
+    // The promotion piece at the end: e8Q (from e8=Q).
+    let mut promotion = None;
+    if chars.len() >= 3
+        && let Some(p) = chars.last().and_then(|&c| piece_of(c.to_ascii_uppercase()))
+        && chars[chars.len() - 2].is_ascii_digit()
+        && !matches!(p, Piece::King | Piece::Pawn)
+    {
+        promotion = Some(p);
+        chars.pop();
+    }
+    let role = match chars.first() {
+        Some(&c) if c.is_ascii_uppercase() => {
+            chars.remove(0);
+            piece_of(c)?
+        }
+        _ => Piece::Pawn,
+    };
+    if chars.len() < 2 {
+        return None;
+    }
+    let (f, r) = (chars[chars.len() - 2], chars[chars.len() - 1]);
+    if !('a'..='h').contains(&f) || !('1'..='8').contains(&r) {
+        return None;
+    }
+    let to_file = File::try_index(f as usize - 'a' as usize)?;
+    let to_rank = Rank::try_index(r as usize - '1' as usize)?;
+    let to = Square::new(to_file, to_rank);
+    let mut from_file = None;
+    let mut from_rank = None;
+    for &c in &chars[..chars.len() - 2] {
+        if c.is_ascii_lowercase() && ('a'..='h').contains(&c) {
+            from_file = File::try_index(c as usize - 'a' as usize);
+        } else if ('1'..='8').contains(&c) {
+            from_rank = Rank::try_index(c as usize - '1' as usize);
+        } else {
+            return None;
+        }
+    }
+    b.generate_moves(|moves| {
+        if moves.piece != role {
+            return false;
+        }
+        for mv in moves {
+            // A king never takes its own rook here: that is castling, named above.
+            if mv.to != to || b.color_on(mv.to) == Some(b.side_to_move()) {
+                continue;
+            }
+            if from_file.is_some_and(|f| mv.from.file() != f) || from_rank.is_some_and(|r| mv.from.rank() != r) {
+                continue;
+            }
+            let promo = mv.promotion;
+            if role == Piece::Pawn && promo.is_some() && promo != promotion.or(Some(Piece::Queen)) {
+                continue;
+            }
+            if promotion.is_some() && promo != promotion {
+                continue;
+            }
+            if found != Some(mv) {
+                count += 1;
+            }
+            found = Some(mv);
+        }
+        false
+    });
+    (count == 1).then_some(found).flatten()
+}
+
+/// A legal move on `b` in English SAN, as a book writes it: `Nbd2`, `exd5`, `O-O`, `e8=Q+`.
+pub(crate) fn san(b: &Board, mv: Move) -> String {
+    let piece = b.piece_on(mv.from).unwrap_or(Piece::Pawn);
+    let mut out = String::new();
+    if piece == Piece::King && b.color_on(mv.to) == b.color_on(mv.from) {
+        out.push_str(if mv.to.file() > mv.from.file() { "O-O" } else { "O-O-O" });
+    } else {
+        let capture = b.color_on(mv.to).is_some() || (piece == Piece::Pawn && mv.from.file() != mv.to.file());
+        if piece == Piece::Pawn {
+            if capture {
+                out.push(char::from(b'a' + mv.from.file() as u8));
+            }
+        } else {
+            out.push(match piece {
+                Piece::Knight => 'N',
+                Piece::Bishop => 'B',
+                Piece::Rook => 'R',
+                Piece::Queen => 'Q',
+                _ => 'K',
+            });
+            // Other pieces of its kind that reach the square: its file, else its rank, else both.
+            let mut others = vec![];
+            b.generate_moves_for(b.colored_pieces(b.side_to_move(), piece), |moves| {
+                for m in moves {
+                    if m.to == mv.to && m.from != mv.from {
+                        others.push(m.from);
+                    }
+                }
+                false
+            });
+            if !others.is_empty() {
+                let file = !others.iter().any(|s| s.file() == mv.from.file());
+                let rank = !others.iter().any(|s| s.rank() == mv.from.rank());
+                if file || !rank {
+                    out.push(char::from(b'a' + mv.from.file() as u8));
+                }
+                if !file {
+                    out.push(char::from(b'1' + mv.from.rank() as u8));
+                }
+            }
+        }
+        if capture {
+            out.push('x');
+        }
+        out.push_str(&mv.to.to_string());
+        if let Some(p) = mv.promotion {
+            out.push('=');
+            out.push(match p {
+                Piece::Knight => 'N',
+                Piece::Bishop => 'B',
+                Piece::Rook => 'R',
+                _ => 'Q',
+            });
+        }
+    }
+    let mut after = b.clone();
+    after.play_unchecked(mv);
+    if !after.checkers().is_empty() {
+        let mut any = false;
+        after.generate_moves(|_| {
+            any = true;
+            true
+        });
+        out.push(if any { '+' } else { '#' });
+    }
+    out
+}
+
+/// The square a move ends on as the eye sees it: castling goes to the king's square, not its
+/// rook's (cozy-chess's notation).
+pub(crate) fn shown_squares(b: &Board, mv: Move) -> (u8, u8) {
+    let to = if b.piece_on(mv.from) == Some(Piece::King) && b.color_on(mv.to) == b.color_on(mv.from) {
+        let file = if mv.to.file() > mv.from.file() { File::G } else { File::C };
+        Square::new(file, mv.from.rank())
+    } else {
+        mv.to
+    };
+    (mv.from as u8, to as u8)
+}
+
+/// A move in UCI, castling as the king's own move (`e1g1`).
+pub(crate) fn uci(b: &Board, m: Move) -> String {
+    let mut to = m.to;
+    if b.piece_on(m.from) == Some(Piece::King) && b.color_on(m.to) == b.color_on(m.from) {
+        to = Square::new(if m.to.file() > m.from.file() { File::G } else { File::C }, m.from.rank());
+    }
+    let p = match m.promotion {
+        Some(Piece::Knight) => "n",
+        Some(Piece::Bishop) => "b",
+        Some(Piece::Rook) => "r",
+        Some(Piece::Queen) => "q",
+        _ => "",
+    };
+    format!("{}{to}{p}", m.from)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -1085,6 +1326,27 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn san_as_people_write_it() {
+        assert_eq!(fen(&Board::default()), pgn::START);
+        let b = Board::default();
+        for s in ["e4", "e2-e4", "e2e4", "Pe4"] {
+            assert!(san_move(&b, s).is_some(), "{s}");
+        }
+        assert!(san_move(&b, "Nf3").is_some() && san_move(&b, "Ng1f3").is_some() && san_move(&b, "Ng1-f3").is_some());
+        assert!(san_move(&b, "Nc3").is_some() && san_move(&b, "Nd2").is_none());
+        assert!(san_move(&b, "e5").is_none() && san_move(&b, "Ke2").is_none() && san_move(&b, "O-O").is_none());
+        // Two knights reach d2: SAN says which.
+        let b = board("4k3/8/8/8/8/8/8/1N2KN2 w - - 0 1").unwrap();
+        assert!(san_move(&b, "Nd2").is_none());
+        assert!(san_move(&b, "Nbd2").is_some() && san_move(&b, "Nfd2").is_some());
+        // Promotion, with and without `=`, and castling with zeros.
+        let b = board("8/P5k1/8/8/8/8/8/R3K2R w KQ - 0 1").unwrap();
+        assert_eq!(san_move(&b, "a8=N").and_then(|m| m.promotion), Some(Piece::Knight));
+        assert_eq!(san_move(&b, "a8Q").and_then(|m| m.promotion), Some(Piece::Queen));
+        assert!(san_move(&b, "0-0").is_some() && san_move(&b, "O-O-O+").is_some());
+    }
 
     #[test]
     fn moves_and_promotions() {
