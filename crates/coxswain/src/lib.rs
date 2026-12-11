@@ -2351,6 +2351,11 @@ impl App {
             return self.dialog = Some(Dialog::View { v, back });
         }
         let (model, away) = match manual::translator(&self.cfg.search) {
+            // In English there is nothing to translate into, Ask or not (as the action menu says).
+            Translator::Off if lang.starts_with("en") => {
+                v.say(t!("manual.english"));
+                return self.dialog = Some(Dialog::View { v, back });
+            }
             Translator::Off => {
                 v.say(t!("manual.translate_off"));
                 return self.dialog = Some(Dialog::View { v, back });

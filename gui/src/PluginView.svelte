@@ -73,11 +73,11 @@
         {#each squares(b) as s, i (i)}<span class="sq" class:dark={(Math.floor(i / b.files) + (i % b.files)) % 2 === 1}>{s ? c.pieces[s - 1] : ""}</span>{/each}
       </div>
       <div class="buttons">
-        <button title="Home" onclick={() => step(0)}>⏮</button>
-        <button title="←" onclick={() => step(at - 1)}>◀</button>
+        <button title="{t('action.home')} (Home)" aria-label={t("action.home")} onclick={() => step(0)}>⏮</button>
+        <button title="{t('editor.previous')} (←)" aria-label={t("editor.previous")} onclick={() => step(at - 1)}>◀</button>
         <span>{at ? `${at}. ${c.moves[at - 1] ?? ""}` : t("plugins.game_start")}</span>
-        <button title="→" onclick={() => step(at + 1)}>▶</button>
-        <button title="End" onclick={() => step(c.positions.length - 1)}>⏭</button>
+        <button title="{t('editor.next')} (→)" aria-label={t("editor.next")} onclick={() => step(at + 1)}>▶</button>
+        <button title="{t('action.end')} (End)" aria-label={t("action.end")} onclick={() => step(c.positions.length - 1)}>⏭</button>
       </div>
       <p class="hint">{t("plugins.game_keys")}</p>
       <ol class="moves">{#each c.moves as m, i (i)}<li><button class="link" class:on={at === i + 1} onclick={() => step(i + 1)}>{m}</button></li>{/each}</ol>
