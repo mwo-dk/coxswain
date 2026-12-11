@@ -148,7 +148,7 @@ impl Package {
         }
         let toml = read_plain(&dir.join(MANIFEST), manifest::MAX_BYTES)?;
         let manifest = parsed(&toml)?;
-        let entry = read_plain(&dir.join(&manifest.entry), Limits::default().wasm_bytes)?;
+        let entry = entry(&manifest, dir)?;
         Ok(Package {
             manifest,
             toml,
@@ -184,7 +184,7 @@ impl Package {
         let old = installed_in(&root, &self.manifest.id)
             .and_then(Result::ok)
             .and_then(|(m, dir)| {
-                read_plain(&dir.join(&m.entry), Limits::default().wasm_bytes).ok()
+                entry(&m, &dir).ok()
             });
         let done = install_in(&root, self, replace);
         match &done {
@@ -204,7 +204,7 @@ impl Package {
 /// Deletes the code compiled for the entry `wasm` when no installed plugin has it.
 fn forget_unless_installed(wasm: &[u8]) {
     let installed = list().into_iter().flatten().any(|(m, dir)| {
-        read_plain(&dir.join(&m.entry), Limits::default().wasm_bytes).is_ok_and(|e| e == wasm)
+        entry(&m, &dir).is_ok_and(|e| e == wasm)
     });
     if !installed {
         super::cache::forget(wasm);
@@ -632,7 +632,7 @@ pub fn remove(id: &str) -> Result<(), String> {
     // Its compiled code goes with it (#1201).
     let entry = installed(id)
         .and_then(Result::ok)
-        .and_then(|(m, dir)| read_plain(&dir.join(&m.entry), Limits::default().wasm_bytes).ok());
+        .and_then(|(m, dir)| entry(&m, &dir).ok());
     let done = remove_in(&folder().ok_or_else(|| t!("plugin.no_folder"))?, id);
     if let (Ok(()), Some(wasm)) = (&done, entry) {
         forget_unless_installed(&wasm);
