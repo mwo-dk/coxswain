@@ -633,7 +633,7 @@ pub fn remove(id: &str) -> Result<(), String> {
         .and_then(|(m, dir)| read_plain(&dir.join(&m.entry), Limits::default().wasm_bytes).ok());
     let done = remove_in(&folder().ok_or_else(|| t!("plugin.no_folder"))?, id);
     if let (Ok(()), Some(wasm)) = (&done, entry) {
-        super::cache::forget(&wasm);
+        forget_unless_installed(&wasm);
     }
     super::registry::changed();
     super::run::forget(id);
