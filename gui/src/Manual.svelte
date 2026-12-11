@@ -5,7 +5,7 @@
   // only. Pictures are not built in: each is a link to it on GitHub. *Translate this page* has
   // Ask's model put it into the app's language (asked first for a server elsewhere), marked as
   // a machine translation, English a click away.
-  import { tick } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import { ui } from "./app.svelte.js";
   import { invoke } from "./lib.js";
   import { t } from "./i18n.svelte.js";
@@ -76,6 +76,9 @@
     run++;
     [translated, translating, asking, trError] = [null, false, false, ""];
   }
+
+  // Left another way (F1 opens Features over it): the page is no longer sent to the model.
+  onDestroy(() => translating && invoke("manual_translate_stop"));
 
   /** Close; a translation on its way stops. */
   function close() {
