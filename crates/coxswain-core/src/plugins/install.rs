@@ -659,7 +659,11 @@ fn remove_in(root: &Path, id: &str) -> Result<(), String> {
     if !manifest::is_id(id) || fs::symlink_metadata(&dir).is_err() {
         return Err(t!("plugin.not_installed", "id" => id));
     }
-    remove_own(&dir)
+    remove_own(&dir)?;
+    // What an install could not clean up: an old copy left aside would be put back as this
+    // plugin by its next install.
+    remove_own(&root.join(format!(".old-{id}")))?;
+    remove_own(&root.join(format!(".new-{id}")))
 }
 
 /// One file run through a plugin by `coxswain --plugin test`.

@@ -143,6 +143,24 @@ fn an_install_stopped_halfway_is_mended_by_the_next() {
     let _ = fs::remove_dir_all(&root);
 }
 
+/// A replace whose old copy could not be deleted (a reader holding a file of it) leaves it
+/// aside; removing the plugin takes that too, so a fresh install later does not bring it back.
+#[test]
+fn a_removed_plugin_does_not_come_back_from_an_old_copy() {
+    let (src, root) = (root(), root());
+    let one = Package::read(&package(&src, "1.0.0", b"one")).unwrap();
+    install_in(&root, &one, false).unwrap();
+    fs::create_dir_all(root.join(".old-foo/1.0.0")).unwrap();
+    fs::create_dir_all(root.join(".new-foo")).unwrap();
+    remove_in(&root, "foo").unwrap();
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+    let two = Package::read(&package(&src, "2.0.0", b"two")).unwrap();
+    install_in(&root, &two, false).unwrap();
+    assert_eq!(fs::read(root.join("foo/2.0.0/foo.wasm")).unwrap(), b"two");
+    let _ = fs::remove_dir_all(&src);
+    let _ = fs::remove_dir_all(&root);
+}
+
 /// A plugin's folder without a version in it, or with another plugin's manifest, is not
 /// listed as a plugin, and install replaces it when asked.
 #[test]
