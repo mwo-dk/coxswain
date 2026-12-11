@@ -114,7 +114,12 @@ fn plain(s: &str) -> String {
     while let Some(i) = rest.find("](") {
         let close = rest[i..].find(')').map(|j| i + j);
         let Some(close) = close else { break };
-        let open = rest[..i].rfind('[').unwrap_or(i);
+        // A link's text begun on the line before: this line holds its end and its target.
+        let Some(open) = rest[..i].rfind('[') else {
+            out.push_str(&rest[..i]);
+            rest = &rest[close + 1..];
+            continue;
+        };
         let bang = open > 0 && rest[..open].ends_with('!');
         out.push_str(&rest[..open - bang as usize]);
         out.push_str(&rest[open + 1..i]);
@@ -677,6 +682,13 @@ mod tests {
         assert!(search("the").len() <= MOST_HITS);
         let h = search("Find is one field for everything").into_iter().find(|h| h.path == "docs/search/find-file.md").unwrap();
         assert_eq!((h.path.as_str(), h.anchor.as_str()), ("docs/search/find-file.md", "find"));
+    }
+
+    /// A link whose text began on the line before: its `](` has no `[` on this line.
+    #[test]
+    fn a_link_wrapped_from_the_line_before_is_shown_without_its_target() {
+        assert_eq!(plain("  fused](meaning.md#x). Files [about](a.md) it"), "  fused. Files about it");
+        assert!(!search("fused").is_empty());
     }
 }
 
