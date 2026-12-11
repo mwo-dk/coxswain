@@ -610,6 +610,8 @@ fn list_in(root: &Path) -> Vec<Result<(Manifest, PathBuf), String>> {
         .into_iter()
         .flatten()
         .flatten()
+        // A file of no plugin's name (`desktop.ini`, `Thumbs.db`) is no plugin, nor a broken one.
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()) || e.file_name().to_str().is_some_and(manifest::is_id))
         .filter_map(|e| e.file_name().into_string().ok())
         .filter(|n| !n.starts_with('.'))
         .collect();

@@ -161,6 +161,22 @@ fn a_removed_plugin_does_not_come_back_from_an_old_copy() {
     let _ = fs::remove_dir_all(&root);
 }
 
+/// A file a system or a tool leaves in the plugins folder (`desktop.ini`, `.DS_Store`) is no
+/// plugin and no broken one: listing it as an error would keep Find from learning what
+/// plugins read (`registry::readers`).
+#[test]
+fn a_stray_file_in_the_plugins_folder_is_not_listed() {
+    let (src, root) = (root(), root());
+    install_in(&root, &Package::read(&package(&src, "1.0.0", b"one")).unwrap(), false).unwrap();
+    fs::write(root.join("desktop.ini"), b"").unwrap();
+    fs::write(root.join("Thumbs.db"), b"").unwrap();
+    let all = list_in(&root);
+    assert_eq!(all.len(), 1);
+    assert!(all[0].is_ok());
+    let _ = fs::remove_dir_all(&src);
+    let _ = fs::remove_dir_all(&root);
+}
+
 /// A plugin's folder without a version in it, or with another plugin's manifest, is not
 /// listed as a plugin, and install replaces it when asked.
 #[test]
