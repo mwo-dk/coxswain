@@ -3277,14 +3277,6 @@
  "place.pictures": "Εικόνες",
  "place.system": "Σύστημα",
  "place.videos": "Βίντεο",
- "preview.archive": {
-  "one": "{n} στοιχείο · το Ctrl+E κάνει εξαγωγή στο άλλο πάνελ",
-  "other": "{n} στοιχεία · το Ctrl+E κάνει εξαγωγή στο άλλο πάνελ"
- },
- "preview.archive_more": {
-  "one": "{n}+ στοιχεία · το Ctrl+E κάνει εξαγωγή στο άλλο πάνελ",
-  "other": "{n}+ στοιχεία · το Ctrl+E κάνει εξαγωγή στο άλλο πάνελ"
- },
  "preview.attachments": "Συνημμένα",
  "preview.built_with_errors": "Δημιουργήθηκε με σφάλματα: το πρώτο",
  "preview.ca": "{name} (CA)",
@@ -3298,7 +3290,6 @@
   "other": "{n} στήλες"
  },
  "preview.comic_empty": "Δεν υπάρχουν εικόνες σε αυτό το κόμικ.",
- "preview.comic_open": "Το {key} το ανοίγει σαν φάκελο: αντιγράψτε τις σελίδες του στο άλλο πάνελ.",
  "preview.command_output": "Έξοδος εντολής",
  "preview.contents": "Περιεχόμενα",
  "preview.contents_value": "{folders}, {files}",

@@ -3224,12 +3224,6 @@
  "place.pictures": "图片",
  "place.system": "系统",
  "place.videos": "视频",
- "preview.archive": {
-  "other": "{n} 个项目 · Ctrl+E 解压到另一个窗格"
- },
- "preview.archive_more": {
-  "other": "{n}+ 个项目 · Ctrl+E 解压到另一个窗格"
- },
  "preview.attachments": "附件",
  "preview.built_with_errors": "构建时出错，第一个错误",
  "preview.ca": "{name}（CA）",
@@ -3242,7 +3236,6 @@
   "other": "{n} 列"
  },
  "preview.comic_empty": "这本漫画里没有图片。",
- "preview.comic_open": "{key} 可像文件夹一样打开它：把页面复制到另一个面板。",
  "preview.command_output": "命令输出",
  "preview.contents": "内容",
  "preview.contents_value": "{folders}，{files}",

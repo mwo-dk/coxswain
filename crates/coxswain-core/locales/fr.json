@@ -3330,16 +3330,6 @@
  "place.pictures": "Images",
  "place.system": "Système",
  "place.videos": "Vidéos",
- "preview.archive": {
-  "many": "{n} entrées · Ctrl+E extrait vers l’autre panneau",
-  "one": "{n} entrée · Ctrl+E extrait vers l’autre panneau",
-  "other": "{n} entrées · Ctrl+E extrait vers l’autre panneau"
- },
- "preview.archive_more": {
-  "many": "{n}+ entrées · Ctrl+E extrait vers l’autre panneau",
-  "one": "{n}+ entrées · Ctrl+E extrait vers l’autre panneau",
-  "other": "{n}+ entrées · Ctrl+E extrait vers l’autre panneau"
- },
  "preview.attachments": "Pièces jointes",
  "preview.built_with_errors": "Compilé avec des erreurs : la première",
  "preview.ca": "{name} (AC)",
@@ -3354,7 +3344,6 @@
   "other": "{n} colonnes"
  },
  "preview.comic_empty": "Aucune image dans cette BD.",
- "preview.comic_open": "{key} l’ouvre comme un dossier : copiez-en les pages vers l’autre panneau.",
  "preview.command_output": "Sortie de la commande",
  "preview.contents": "Contenu",
  "preview.contents_value": "{folders}, {files}",

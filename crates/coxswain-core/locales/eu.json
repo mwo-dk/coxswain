@@ -3277,14 +3277,6 @@
  "place.pictures": "Irudiak",
  "place.system": "Sistema",
  "place.videos": "Bideoak",
- "preview.archive": {
-  "one": "Sarrera {n} · Ctrl+E beste panelera erauzten du",
-  "other": "{n} sarrera · Ctrl+E beste panelera erauzten du"
- },
- "preview.archive_more": {
-  "one": "{n}+ sarrera · Ctrl+E beste panelera erauzten du",
-  "other": "{n}+ sarrera · Ctrl+E beste panelera erauzten du"
- },
  "preview.attachments": "Eranskinak",
  "preview.built_with_errors": "Akatsekin sortua: lehenengoa",
  "preview.ca": "{name} (CA)",
@@ -3298,7 +3290,6 @@
   "other": "{n} zutabe"
  },
  "preview.comic_empty": "Ez dago irudirik komiki honetan.",
- "preview.comic_open": "{key}: karpeta bat bezala irekitzen du; kopiatu bere orriak beste panelera.",
  "preview.command_output": "Komandoaren irteera",
  "preview.contents": "Edukia",
  "preview.contents_value": "{folders}, {files}",

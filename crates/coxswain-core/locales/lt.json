@@ -3330,16 +3330,6 @@
  "place.pictures": "Paveikslėliai",
  "place.system": "Sistema",
  "place.videos": "Vaizdo įrašai",
- "preview.archive": {
-  "few": "{n} įrašai · Ctrl+E išskleidžia į kitą sritį",
-  "one": "{n} įrašas · Ctrl+E išskleidžia į kitą sritį",
-  "other": "{n} įrašų · Ctrl+E išskleidžia į kitą sritį"
- },
- "preview.archive_more": {
-  "few": "{n}+ įrašų · Ctrl+E išskleidžia į kitą sritį",
-  "one": "{n}+ įrašų · Ctrl+E išskleidžia į kitą sritį",
-  "other": "{n}+ įrašų · Ctrl+E išskleidžia į kitą sritį"
- },
  "preview.attachments": "Priedai",
  "preview.built_with_errors": "Sukurta su klaidomis: pirmoji",
  "preview.ca": "{name} (CA)",
@@ -3354,7 +3344,6 @@
   "other": "{n} stulpelių"
  },
  "preview.comic_empty": "Šiame komikse nėra paveikslėlių.",
- "preview.comic_open": "{key} atveria jį kaip aplanką: nukopijuokite jo puslapius į kitą sritį.",
  "preview.command_output": "Komandos išvestis",
  "preview.contents": "Turinys",
  "preview.contents_value": "{folders}, {files}",

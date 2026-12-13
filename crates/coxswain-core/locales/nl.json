@@ -3277,14 +3277,6 @@
  "place.pictures": "Afbeeldingen",
  "place.system": "Systeem",
  "place.videos": "Video's",
- "preview.archive": {
-  "one": "{n} item · Ctrl+E pakt uit naar het andere paneel",
-  "other": "{n} items · Ctrl+E pakt uit naar het andere paneel"
- },
- "preview.archive_more": {
-  "one": "{n}+ items · Ctrl+E pakt uit naar het andere paneel",
-  "other": "{n}+ items · Ctrl+E pakt uit naar het andere paneel"
- },
  "preview.attachments": "Bijlagen",
  "preview.built_with_errors": "Gebouwd met fouten: de eerste",
  "preview.ca": "{name} (CA)",
@@ -3298,7 +3290,6 @@
   "other": "{n} kolommen"
  },
  "preview.comic_empty": "Geen afbeeldingen in deze strip.",
- "preview.comic_open": "{key} opent hem als een map: kopieer de pagina's eruit naar het andere paneel.",
  "preview.command_output": "Opdrachtuitvoer",
  "preview.contents": "Inhoud",
  "preview.contents_value": "{folders}, {files}",

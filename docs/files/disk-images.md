@@ -56,7 +56,7 @@ Under the facts, one line says what more you can do, and how. It has three state
 |---|---|---|
 | The option is off | *Open it like a folder: turn on Open disk images, CHM and CBR like folders in Settings → Behaviour. Coxswain reads it with 7-Zip and never mounts it.* under the facts, in both apps | Turn it on ([How to use it](#how-to-use-it)) |
 | On, and no 7-Zip | *To look inside it, install 7-Zip: pkg install 7-zip* (the line for your system) under the facts, and in the terminal app's Properties. A [notice](../panels/notices.md) says it once too | Run the line ([What it needs](#what-it-needs)) |
-| On, and 7-Zip is there | *Enter opens it like a folder, read-only: copy files out of it to the other panel.* The desktop app lists what is inside below it | **Enter** |
+| On, and 7-Zip is there | No line: the preview shows what is inside as a tree below the facts, in both apps ([Archives in the preview](../previews/media.md#archives)). A file picked there larger than 64 KB says it is too large to look at: 7-Zip reads a file of an image whole, so copy it out | **Enter** |
 
 Off, **Enter** on an image does what it does with any file: the desktop app hands it to your
 system (which may mount it), the terminal app runs or views it as before.

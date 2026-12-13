@@ -3264,14 +3264,6 @@
  "place.pictures": "სურათები",
  "place.system": "სისტემა",
  "place.videos": "ვიდეოები",
- "preview.archive": {
-  "one": "{n} ელემენტი · Ctrl+E ხსნის მეორე პანელში",
-  "other": "{n} ელემენტი · Ctrl+E ხსნის მეორე პანელში"
- },
- "preview.archive_more": {
-  "one": "{n}+ ელემენტი · Ctrl+E ხსნის მეორე პანელში",
-  "other": "{n}+ ელემენტი · Ctrl+E ხსნის მეორე პანელში"
- },
  "preview.attachments": "დანართები",
  "preview.built_with_errors": "აწყობილია შეცდომებით: პირველი მათგანი",
  "preview.ca": "{name} (CA)",
@@ -3285,7 +3277,6 @@
   "other": "{n} სვეტი"
  },
  "preview.comic_empty": "ამ კომიქსში სურათები არ არის.",
- "preview.comic_open": "{key} მას საქაღალდესავით ხსნის: დააკოპირეთ მისი გვერდები მეორე პანელში.",
  "preview.command_output": "ბრძანების გამოტანა",
  "preview.contents": "შიგთავსი",
  "preview.contents_value": "{folders}, {files}",

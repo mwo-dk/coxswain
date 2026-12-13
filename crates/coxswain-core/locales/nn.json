@@ -3277,14 +3277,6 @@
  "place.pictures": "Bilete",
  "place.system": "System",
  "place.videos": "Videoar",
- "preview.archive": {
-  "one": "{n} oppføring · Ctrl+E pakkar ut til det andre panelet",
-  "other": "{n} oppføringar · Ctrl+E pakkar ut til det andre panelet"
- },
- "preview.archive_more": {
-  "one": "{n}+ oppføringar · Ctrl+E pakkar ut til det andre panelet",
-  "other": "{n}+ oppføringar · Ctrl+E pakkar ut til det andre panelet"
- },
  "preview.attachments": "Vedlegg",
  "preview.built_with_errors": "Bygd med feil: den første",
  "preview.ca": "{name} (CA)",
@@ -3298,7 +3290,6 @@
   "other": "{n} kolonnar"
  },
  "preview.comic_empty": "Ingen bilete i denne teikneserien.",
- "preview.comic_open": "{key} opnar han som ei mappe: kopier sidene ut til det andre panelet.",
  "preview.command_output": "Kommandoutdata",
  "preview.contents": "Innhald",
  "preview.contents_value": "{folders}, {files}",

@@ -3277,14 +3277,6 @@
  "place.pictures": "Pildid",
  "place.system": "Süsteem",
  "place.videos": "Videod",
- "preview.archive": {
-  "one": "{n} kirje · Ctrl+E pakib lahti teise paani",
-  "other": "{n} kirjet · Ctrl+E pakib lahti teise paani"
- },
- "preview.archive_more": {
-  "one": "{n}+ kirjet · Ctrl+E pakib lahti teise paani",
-  "other": "{n}+ kirjet · Ctrl+E pakib lahti teise paani"
- },
  "preview.attachments": "Manused",
  "preview.built_with_errors": "Koostatud vigadega: esimene",
  "preview.ca": "{name} (CA)",
@@ -3298,7 +3290,6 @@
   "other": "{n} veergu"
  },
  "preview.comic_empty": "Selles koomiksis pole pilte.",
- "preview.comic_open": "{key} avab selle nagu kausta: kopeeri selle lehed teise paneeli.",
  "preview.command_output": "Käsu väljund",
  "preview.contents": "Sisu",
  "preview.contents_value": "{folders}, {files}",

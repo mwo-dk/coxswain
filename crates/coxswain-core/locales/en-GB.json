@@ -3277,14 +3277,6 @@
  "place.pictures": "Pictures",
  "place.system": "System",
  "place.videos": "Videos",
- "preview.archive": {
-  "one": "{n} entry · Ctrl+E extracts to the other pane",
-  "other": "{n} entries · Ctrl+E extracts to the other pane"
- },
- "preview.archive_more": {
-  "one": "{n}+ entries · Ctrl+E extracts to the other pane",
-  "other": "{n}+ entries · Ctrl+E extracts to the other pane"
- },
  "preview.attachments": "Attachments",
  "preview.built_with_errors": "Built with errors: the first one",
  "preview.ca": "{name} (CA)",
@@ -3298,7 +3290,6 @@
   "other": "{n} columns"
  },
  "preview.comic_empty": "No pictures in this comic.",
- "preview.comic_open": "{key} opens it like a folder: copy its pages out to the other panel.",
  "preview.command_output": "Command output",
  "preview.contents": "Contents",
  "preview.contents_value": "{folders}, {files}",

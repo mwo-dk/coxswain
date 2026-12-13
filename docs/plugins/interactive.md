@@ -613,7 +613,7 @@ Friday 11 December; the plan below is built around that date.
 | 15 | Video, audio | `media`, `fields`, a poster `picture` | | Facts and the poster |
 | 16 | Fonts | `media` (`font/*`): the desktop app shows its sample as today | | Facts |
 | 17 | Tracker music | `fields` and a `table` of samples | | |
-| 18 | Archives | `tree` by parent and range, with size and date columns, sortable; picking an entry opens its own preview (the built-in opens entries itself) | | A tree in the preview, besides entering it as a folder |
+| 18 | Archives | `tree` by parent and range, with size and date columns, sortable; picking an entry shows its first 64 KiB beside the tree, as text or hex (2.41.0; its own preview stays with **Enter** in the panel) | | A tree in the preview, besides entering it as a folder |
 | 19 | Container images | `tree` (the merged layers) and `fields` | | |
 | 20 | Disk images | `fields`, and `tree` when listing is on | | |
 | 21 | Chess and its family | [Games](#games): `table`, `grid`, `timeline`, `choice`, `note`, `fields`, `buttons`, pick and ask; engines beside it | | |
@@ -677,8 +677,8 @@ beside them.
 | Items made | Rows, entries, games parsed, lines indexed, pages read, blocks unpacked | The same handle; bragd's counts through its own functions ([ask 11](#what-coxswain-asks-of-bragd)) |
 
 Read calls are not counted: their number follows buffer sizes, so a baseline of them breaks on any
-tuning. The existing thread-local counters (`archive::heads`, `HEADERS`, `PASSES`) miss work on
-threads; the gate does not use them, and issue A moves them onto the handle.
+tuning. The thread-local counters archives had (`archive::heads`, `HEADERS`, `PASSES`) missed work
+on threads; the gate never used them, and issue K moved them onto a `Work` (#1366).
 
 Each scenario below is run on the old code first, and its counts are written into the test as the
 **baseline**, a table beside it. A migrated preview must then count no more than its baseline, on

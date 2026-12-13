@@ -977,7 +977,6 @@
  "plugins.install_hint": "Indica la carpeta de un complemento, su plugin.toml o su paquete en un solo .zip. Antes de instalar nada se muestra qué es, qué lee y qué puede abrir.",
  "plugins.tui_install": "Intro, escribe la ruta, Intro otra vez: se muestra el manifiesto, y un tercer Intro lo instala.",
  "preview.archive_waits": "Un archivo comprimido grande: su lista se lee solo cuando lo pides, porque eso lo descomprime entero.",
- "preview.comic_open": "{key} la abre como una carpeta: copia sus páginas al otro panel.",
  "preview.media_appimage": "Esta AppImage reproduce video y sonido solo con plugins de GStreamer donde los tienen Debian y Ubuntu, y no hay ninguno. Instala Coxswain con tu gestor de paquetes, o abre el archivo en su app.",
  "preview.media_missing": "El video y el sonido necesitan los plugins good de GStreamer para reproducirse acá (gst-plugins-good; gstreamer1.0-plugins-good en Debian y Ubuntu). Instálalos y vuelve a abrir Coxswain.",
  "preview.media_missing_cmd": "El video y el sonido necesitan los plugins good de GStreamer para reproducirse acá. Instálalos con: {cmd}. Después vuelve a abrir Coxswain.",

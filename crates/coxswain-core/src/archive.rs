@@ -3475,6 +3475,15 @@ pub(crate) fn waits_to_be_opened(archive: &Path, size: u64) -> bool {
     }
 }
 
+/// Whether listing `archive` (`size` bytes) now means unpacking more than `most` bytes of it: a
+/// compressed tar whose list is neither in memory nor kept on the disk.
+pub(crate) fn unpacks_to_list(archive: &Path, size: u64, most: u64) -> bool {
+    matches!(kind(archive), Some(Kind::Tar(p)) if p != Pack::None)
+        && size > most
+        && !stamp(archive).is_ok_and(|st| cached(archive, st).is_some())
+        && !crate::tar_index::is_kept(archive)
+}
+
 /// Read the files of `archive` (`size` bytes) that `wanted` picks by name and size, in the
 /// order they are in it: `read` gets each with its names (more than one when the same bytes
 /// are there under several: links in a container image), and says whether to go on. Locked

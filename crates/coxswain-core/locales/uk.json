@@ -3383,18 +3383,6 @@
  "place.pictures": "Зображення",
  "place.system": "Система",
  "place.videos": "Відео",
- "preview.archive": {
-  "few": "{n} елементи · Ctrl+E розпаковує в іншу панель",
-  "many": "{n} елементів · Ctrl+E розпаковує в іншу панель",
-  "one": "{n} елемент · Ctrl+E розпаковує в іншу панель",
-  "other": "{n} елемента · Ctrl+E розпаковує в іншу панель"
- },
- "preview.archive_more": {
-  "few": "{n}+ елементів · Ctrl+E розпаковує в іншу панель",
-  "many": "{n}+ елементів · Ctrl+E розпаковує в іншу панель",
-  "one": "{n}+ елементів · Ctrl+E розпаковує в іншу панель",
-  "other": "{n}+ елементів · Ctrl+E розпаковує в іншу панель"
- },
  "preview.attachments": "Вкладення",
  "preview.built_with_errors": "Зібрано з помилками: перша з них",
  "preview.ca": "{name} (ЦС)",
@@ -3410,7 +3398,6 @@
   "other": "{n} стовпця"
  },
  "preview.comic_empty": "У цьому коміксі немає зображень.",
- "preview.comic_open": "{key} відкриває його як папку: копіюйте з нього сторінки в іншу панель.",
  "preview.command_output": "Вивід команди",
  "preview.contents": "Вміст",
  "preview.contents_value": "{folders}, {files}",

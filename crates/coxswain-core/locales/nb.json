@@ -3277,14 +3277,6 @@
  "place.pictures": "Bilder",
  "place.system": "System",
  "place.videos": "Videoer",
- "preview.archive": {
-  "one": "{n} oppføring · Ctrl+E pakker ut til det andre panelet",
-  "other": "{n} oppføringer · Ctrl+E pakker ut til det andre panelet"
- },
- "preview.archive_more": {
-  "one": "{n}+ oppføringer · Ctrl+E pakker ut til det andre panelet",
-  "other": "{n}+ oppføringer · Ctrl+E pakker ut til det andre panelet"
- },
  "preview.attachments": "Vedlegg",
  "preview.built_with_errors": "Bygget med feil: den første",
  "preview.ca": "{name} (CA)",
@@ -3298,7 +3290,6 @@
   "other": "{n} kolonner"
  },
  "preview.comic_empty": "Ingen bilder i denne tegneserien.",
- "preview.comic_open": "{key} åpner den som en mappe: kopier sidene ut til det andre panelet.",
  "preview.command_output": "Kommandoutdata",
  "preview.contents": "Innhold",
  "preview.contents_value": "{folders}, {files}",

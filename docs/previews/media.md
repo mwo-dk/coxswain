@@ -9,7 +9,7 @@ tracks for videos, the platform a program is built for. With ffmpeg or ImageMagi
 or as a container image, it also shows the videos and sound the player cannot play, HEIC, GIMP
 and RAW photos, and thumbnails of videos.
 
-<!-- screenshot: gui-archive.png: the desktop app (Cyber) with website-0.3.0.tar.gz under the cursor in Downloads: the preview pane shows the archive as a tree, the folder website open with its files, each with its size and date, and index.html picked, its first lines beside the tree -->
+![The desktop app with website-0.3.0.tar.gz under the cursor in Downloads: the preview pane shows the archive as a tree, the folder website open with its files, each with its size and date](../screenshots/gui-archive.png)
 *An archive in the preview: what is inside, as a tree.*
 
 ![The desktop app with wallpaper.jpg, a photo with EXIF, under the cursor: the picture and, under it, Camera Fujifilm X-T5, Lens, Taken, Exposure 1/250 s, Aperture f/5.6, ISO 200, Focal length 23 mm and Location](../screenshots/previews-photo.png)
@@ -140,8 +140,8 @@ and shared with the panels), and only the rows on screen are made, so a folder o
 opens and scrolls as quickly as one of 50. A name the archive gives twice shows once, with the
 later file's size, as unpacking gives it.
 
-A compressed tar (or a container image) over 256 MB that was never opened is not unpacked just
-because the cursor rests on it: the preview says *A large compressed archive: its list is read
+A compressed tar over 16 MB (or a container image over 256 MB) whose list is not kept yet is not
+unpacked just because the cursor rests on it: the preview says *A large compressed archive: its list is read
 only when you ask, as that unpacks all of it.* with the button *List what is inside* (also in
 **Shift+F10** and **F9**). Once listed, or opened with **Enter**, its list is kept and it shows
 at once.

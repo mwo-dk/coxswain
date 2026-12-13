@@ -3383,18 +3383,6 @@
  "place.pictures": "Obrazy",
  "place.system": "System",
  "place.videos": "Wideo",
- "preview.archive": {
-  "few": "{n} wpisy · Ctrl+E rozpakowuje do drugiego panelu",
-  "many": "{n} wpisów · Ctrl+E rozpakowuje do drugiego panelu",
-  "one": "{n} wpis · Ctrl+E rozpakowuje do drugiego panelu",
-  "other": "{n} wpisu · Ctrl+E rozpakowuje do drugiego panelu"
- },
- "preview.archive_more": {
-  "few": "{n}+ wpisów · Ctrl+E rozpakowuje do drugiego panelu",
-  "many": "{n}+ wpisów · Ctrl+E rozpakowuje do drugiego panelu",
-  "one": "{n}+ wpisów · Ctrl+E rozpakowuje do drugiego panelu",
-  "other": "{n}+ wpisów · Ctrl+E rozpakowuje do drugiego panelu"
- },
  "preview.attachments": "Załączniki",
  "preview.built_with_errors": "Zbudowano z błędami: pierwszy z nich",
  "preview.ca": "{name} (CA)",
@@ -3410,7 +3398,6 @@
   "other": "{n} kolumny"
  },
  "preview.comic_empty": "W tym komiksie nie ma obrazów.",
- "preview.comic_open": "{key} otwiera go jak folder: skopiuj z niego strony do drugiego panelu.",
  "preview.command_output": "Wynik polecenia",
  "preview.contents": "Zawartość",
  "preview.contents_value": "{folders}, {files}",

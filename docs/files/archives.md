@@ -106,7 +106,7 @@ at its top) opens as that image, its layers merged, read-only.
 - The preview pane for a file inside says *Opening it from website-0.3.0.tar.gz…* for a moment,
   then shows the file as it would any other: a picture, a PDF, code, a spreadsheet. A locked file
   says *This file is locked with a password.* with the link *Enter the password*; once given, the
-  preview comes, and the password is kept for the rest of the run. On an archive itself (not opened), the preview lists what is in it; see
+  preview comes, and the password is kept for the rest of the run. On an archive itself (not opened), the preview shows what is in it as a tree; see
   [Media and archives in the preview](../previews/media.md).
 - **F8** asks, in a dialog titled *Delete*: *Take "a.txt" out of tools.zip? The archive is
   written anew without it; there is no trash inside an archive.*

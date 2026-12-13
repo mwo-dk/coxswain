@@ -3330,16 +3330,6 @@
  "place.pictures": "Imágenes",
  "place.system": "Sistema",
  "place.videos": "Videos",
- "preview.archive": {
-  "many": "{n} entradas · Ctrl+E extrae en el otro panel",
-  "one": "{n} entrada · Ctrl+E extrae en el otro panel",
-  "other": "{n} entradas · Ctrl+E extrae en el otro panel"
- },
- "preview.archive_more": {
-  "many": "Más de {n} entradas · Ctrl+E extrae en el otro panel",
-  "one": "Más de {n} entrada · Ctrl+E extrae en el otro panel",
-  "other": "Más de {n} entradas · Ctrl+E extrae en el otro panel"
- },
  "preview.attachments": "Adjuntos",
  "preview.built_with_errors": "Compilado con errores: el primero",
  "preview.ca": "{name} (CA)",
@@ -3354,7 +3344,6 @@
   "other": "{n} columnas"
  },
  "preview.comic_empty": "Esta historieta no tiene imágenes.",
- "preview.comic_open": "{key} la abre como una carpeta: copiá sus páginas al otro panel.",
  "preview.command_output": "Salida del comando",
  "preview.contents": "Contenido",
  "preview.contents_value": "{folders}, {files}",

@@ -3277,14 +3277,6 @@
  "place.pictures": "Bilder",
  "place.system": "System",
  "place.videos": "Filmer",
- "preview.archive": {
-  "one": "{n} post · Ctrl+E packar upp till andra panelen",
-  "other": "{n} poster · Ctrl+E packar upp till andra panelen"
- },
- "preview.archive_more": {
-  "one": "{n}+ poster · Ctrl+E packar upp till andra panelen",
-  "other": "{n}+ poster · Ctrl+E packar upp till andra panelen"
- },
  "preview.attachments": "Bilagor",
  "preview.built_with_errors": "Byggd med fel: det första",
  "preview.ca": "{name} (CA)",
@@ -3298,7 +3290,6 @@
   "other": "{n} kolumner"
  },
  "preview.comic_empty": "Inga bilder i den här serietidningen.",
- "preview.comic_open": "{key} öppnar den som en mapp: kopiera ut sidorna till andra panelen.",
  "preview.command_output": "Kommandots utdata",
  "preview.contents": "Innehåll",
  "preview.contents_value": "{folders}, {files}",

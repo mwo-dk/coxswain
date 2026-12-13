@@ -3330,16 +3330,6 @@
  "place.pictures": "Imatges",
  "place.system": "Sistema",
  "place.videos": "Vídeos",
- "preview.archive": {
-  "many": "{n} d'entrades · Ctrl+E les extreu a l'altre plafó",
-  "one": "{n} entrada · Ctrl+E l'extreu a l'altre plafó",
-  "other": "{n} entrades · Ctrl+E les extreu a l'altre plafó"
- },
- "preview.archive_more": {
-  "many": "Més de {n} d'entrades · Ctrl+E les extreu a l'altre plafó",
-  "one": "Més de {n} entrada · Ctrl+E les extreu a l'altre plafó",
-  "other": "Més de {n} entrades · Ctrl+E les extreu a l'altre plafó"
- },
  "preview.attachments": "Adjunts",
  "preview.built_with_errors": "Compilat amb errors: el primer",
  "preview.ca": "{name} (CA)",
@@ -3354,7 +3344,6 @@
   "other": "{n} columnes"
  },
  "preview.comic_empty": "Aquest còmic no té imatges.",
- "preview.comic_open": "{key} l'obre com una carpeta: copieu-ne les pàgines a l'altre plafó.",
  "preview.command_output": "Sortida de l'ordre",
  "preview.contents": "Contingut",
  "preview.contents_value": "{folders}, {files}",

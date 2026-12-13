@@ -3277,14 +3277,6 @@
  "place.pictures": "Kuvat",
  "place.system": "Järjestelmä",
  "place.videos": "Videot",
- "preview.archive": {
-  "one": "{n} merkintä · Ctrl+E purkaa toiseen ruutuun",
-  "other": "{n} merkintää · Ctrl+E purkaa toiseen ruutuun"
- },
- "preview.archive_more": {
-  "one": "{n}+ merkintää · Ctrl+E purkaa toiseen ruutuun",
-  "other": "{n}+ merkintää · Ctrl+E purkaa toiseen ruutuun"
- },
  "preview.attachments": "Liitteet",
  "preview.built_with_errors": "Koottu virheineen: ensimmäinen",
  "preview.ca": "{name} (CA)",
@@ -3298,7 +3290,6 @@
   "other": "{n} saraketta"
  },
  "preview.comic_empty": "Tässä sarjakuvassa ei ole kuvia.",
- "preview.comic_open": "{key} avaa sen kuin kansion: kopioi sen sivut toiseen paneeliin.",
  "preview.command_output": "Komennon tuloste",
  "preview.contents": "Sisältö",
  "preview.contents_value": "{folders}, {files}",

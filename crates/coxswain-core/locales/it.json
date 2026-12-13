@@ -3330,16 +3330,6 @@
  "place.pictures": "Immagini",
  "place.system": "Sistema",
  "place.videos": "Video",
- "preview.archive": {
-  "many": "{n} voci · Ctrl+E estrae nell’altro pannello",
-  "one": "{n} voce · Ctrl+E estrae nell’altro pannello",
-  "other": "{n} voci · Ctrl+E estrae nell’altro pannello"
- },
- "preview.archive_more": {
-  "many": "{n}+ voci · Ctrl+E estrae nell’altro pannello",
-  "one": "{n}+ voci · Ctrl+E estrae nell’altro pannello",
-  "other": "{n}+ voci · Ctrl+E estrae nell’altro pannello"
- },
  "preview.attachments": "Allegati",
  "preview.built_with_errors": "Compilato con errori: il primo",
  "preview.ca": "{name} (CA)",
@@ -3354,7 +3344,6 @@
   "other": "{n} colonne"
  },
  "preview.comic_empty": "Nessuna immagine in questo fumetto.",
- "preview.comic_open": "{key} lo apre come una cartella: copia le sue pagine nell’altro pannello.",
  "preview.command_output": "Output del comando",
  "preview.contents": "Contenuto",
  "preview.contents_value": "{folders}, {files}",

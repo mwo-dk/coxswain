@@ -3277,14 +3277,6 @@
  "place.pictures": "Bilder",
  "place.system": "System",
  "place.videos": "Videos",
- "preview.archive": {
-  "one": "{n} Eintrag · Ctrl+E entpackt in das andere Fenster",
-  "other": "{n} Einträge · Ctrl+E entpackt in das andere Fenster"
- },
- "preview.archive_more": {
-  "one": "{n}+ Einträge · Ctrl+E entpackt in das andere Fenster",
-  "other": "{n}+ Einträge · Ctrl+E entpackt in das andere Fenster"
- },
  "preview.attachments": "Anhänge",
  "preview.built_with_errors": "Mit Fehlern erstellt: der erste",
  "preview.ca": "{name} (CA)",
@@ -3298,7 +3290,6 @@
   "other": "{n} Spalten"
  },
  "preview.comic_empty": "Keine Bilder in diesem Comic.",
- "preview.comic_open": "{key} öffnet ihn wie einen Ordner: Kopieren Sie seine Seiten ins andere Fenster.",
  "preview.command_output": "Befehlsausgabe",
  "preview.contents": "Inhalt",
  "preview.contents_value": "{folders}, {files}",

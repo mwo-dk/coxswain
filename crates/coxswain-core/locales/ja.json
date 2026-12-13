@@ -3224,12 +3224,6 @@
  "place.pictures": "ピクチャ",
  "place.system": "システム",
  "place.videos": "ビデオ",
- "preview.archive": {
-  "other": "{n} 個の項目 · Ctrl+E で反対パネルに展開"
- },
- "preview.archive_more": {
-  "other": "{n} 個以上の項目 · Ctrl+E で反対パネルに展開"
- },
  "preview.attachments": "添付ファイル",
  "preview.built_with_errors": "エラーありで作成。最初のエラー",
  "preview.ca": "{name} (CA)",
@@ -3242,7 +3236,6 @@
   "other": "{n} 列"
  },
  "preview.comic_empty": "このコミックには画像がありません。",
- "preview.comic_open": "{key} でフォルダーのように開きます。ページをコピーして反対パネルに取り出せます。",
  "preview.command_output": "コマンドの出力",
  "preview.contents": "内容",
  "preview.contents_value": "{folders}、{files}",

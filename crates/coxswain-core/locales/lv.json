@@ -3330,16 +3330,6 @@
  "place.pictures": "Attēli",
  "place.system": "Sistēma",
  "place.videos": "Video",
- "preview.archive": {
-  "one": "{n} ieraksts · Ctrl+E izpako otrā rūtī",
-  "other": "{n} ieraksti · Ctrl+E izpako otrā rūtī",
-  "zero": "{n} ieraksti · Ctrl+E izpako otrā rūtī"
- },
- "preview.archive_more": {
-  "one": "{n}+ ieraksti · Ctrl+E izpako otrā rūtī",
-  "other": "{n}+ ieraksti · Ctrl+E izpako otrā rūtī",
-  "zero": "{n}+ ieraksti · Ctrl+E izpako otrā rūtī"
- },
  "preview.attachments": "Pielikumi",
  "preview.built_with_errors": "Izveidots ar kļūdām: pirmā",
  "preview.ca": "{name} (CA)",
@@ -3354,7 +3344,6 @@
   "zero": "{n} kolonnas"
  },
  "preview.comic_empty": "Šajā komiksā nav attēlu.",
- "preview.comic_open": "{key} atver to kā mapi: kopējiet tā lappuses uz otru paneli.",
  "preview.command_output": "Komandas izvade",
  "preview.contents": "Saturs",
  "preview.contents_value": "{folders}, {files}",

@@ -44,6 +44,8 @@ const LIST: &str = "list";
 const ENTRY_MAX: u64 = 64 * 1024;
 /// Bytes on one line of hex.
 const HEX_ROW: usize = 16;
+/// The most of a compressed tar unpacked to list it when the preview opens.
+const UNPACK_MOST: u64 = 16 * 1024 * 1024;
 /// The largest comic page read out: what one tile may be.
 const PAGE_MAX: u64 = 32 * 1024 * 1024;
 
@@ -147,14 +149,14 @@ impl Tree {
                 }
             }
         }
-        // A folder's size is that of the files in it; a folder the archive does not date, its
-        // newest file's date. Children come after their parents.
+        // A folder's size is that of the files in it; its date the newest of its own and its
+        // files'. Children come after their parents.
         for n in (0..nodes.len()).rev() {
             let p = parents[n];
             if p != TOP {
                 let (size, modified) = (nodes[n].size, nodes[n].modified);
                 let parent = &mut nodes[p as usize];
-                parent.size += size;
+                parent.size = parent.size.saturating_add(size);
                 parent.modified = parent.modified.max(modified);
             }
         }
@@ -341,7 +343,13 @@ impl Archive {
         let path = inner.split('/').fold(self.path.clone(), |p, part| p.join(part));
         self.entry_revision = self.entry_revision.wrapping_add(1);
         self.entry = Some(match archive::head_in(&path, ENTRY_MAX, self.files.work()) {
-            Ok((bytes, _)) => Entry { lines: shown(&bytes), note: None },
+            Ok((mut bytes, more)) => {
+                // Cut at 64 KiB, perhaps inside a character: text up to the last whole one.
+                if more && let Err(e) = std::str::from_utf8(&bytes) && e.error_len().is_none() {
+                    bytes.truncate(e.valid_up_to());
+                }
+                Entry { lines: shown(&bytes), note: None }
+            }
             Err(e) if e.to_string().contains(archive::LOCKED) => {
                 self.locked = true;
                 Entry { lines: vec![], note: Some(crate::t!("archive.preview_locked")) }
@@ -403,7 +411,9 @@ impl Preview for Archive {
             What::Archive => vec![],
         };
         let size = std::fs::metadata(&path).map_or(0, |m| m.len());
-        let waits = what == What::Archive && archive::waits_to_be_opened(&path, size);
+        // A compressed tar is unpacked whole to be listed: past `UNPACK_MOST`, only when asked
+        // (a cursor resting on it in the desktop app opens this session).
+        let waits = what == What::Archive && (archive::waits_to_be_opened(&path, size) || archive::unpacks_to_list(&path, size, UNPACK_MOST));
         let mut a = Archive {
             texts: Texts::new(&path),
             files,
@@ -498,7 +508,7 @@ impl Preview for Archive {
         let first = u32::from(beside) + u32::from(stacked);
         if beside {
             let start = out.children.len() as u32;
-            out.children.extend([first.max(1), first + parts.len() as u32]);
+            out.children.extend([1, first + parts.len() as u32]);
             let s = out.shares.len() as u32;
             out.shares.extend([50, 50]);
             out.block(BESIDE, 0, Block::Split { across: true, children: start..start + 2, shares: s..s + 2 });
@@ -670,6 +680,7 @@ impl Comic {
         let got = match archive::head_in(&inner, PAGE_MAX, self.files.work()) {
             Ok((_, true)) => Err(archive::too_large(name).to_string()),
             Ok((bytes, false)) => picture(&inner, bytes),
+            Err(e) if e.to_string().contains(archive::LOCKED) => Err(crate::t!("archive.preview_locked")),
             Err(e) => Err(e.to_string()),
         };
         self.page = Some((n, got));
@@ -679,13 +690,18 @@ impl Comic {
 /// A page's bytes as the apps decode them (PNG, JPEG, GIF, WebP as they are; another kind made
 /// a PNG here), with its size.
 fn picture(inner: &Path, bytes: Vec<u8>) -> Result<(Vec<u8>, u32, u32), String> {
+    // The contract's most for a tile: 16,384 pixels a side, 64 megapixels.
+    let fits = |w: u32, h: u32| w <= 16_384 && h <= 16_384 && u64::from(w) * u64::from(h) <= 64 << 20;
     let r = image::ImageReader::new(std::io::Cursor::new(&bytes)).with_guessed_format().map_err(|e| e.to_string())?;
     if let Some(image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::Gif | image::ImageFormat::WebP) = r.format() {
         let (w, h) = r.into_dimensions().map_err(|e| e.to_string())?;
-        return Ok((bytes, w, h));
+        return if fits(w, h) { Ok((bytes, w, h)) } else { Err(crate::t!("pictures.too_large", "width" => w, "height" => h)) };
     }
     let p = crate::pictures::decode(inner, 0)?;
     let (w, h) = p.image.dimensions();
+    if !fits(w, h) {
+        return Err(crate::t!("pictures.too_large", "width" => w, "height" => h));
+    }
     let mut png = vec![];
     p.image.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).map_err(|e| e.to_string())?;
     Ok((png, w, h))
@@ -943,6 +959,69 @@ mod tests {
         assert_eq!(page(&mut c, 1), (3, 2));
         assert_eq!(c.event(Event::Step(PAGER, Step::By(-1))).unwrap(), Next::View);
         assert_eq!(c.current, 0);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_locked_file_picked_keeps_the_tree_beside_its_note_and_the_password_button() {
+        let d = folder("locked");
+        let src = d.join("secret.txt");
+        std::fs::write(&src, "very secret").unwrap();
+        let zip = d.join("l.zip");
+        archive::create_locked(&zip, &[src], Some("pw"), false).unwrap();
+        archive::forget(&zip);
+        let (mut a, _) = Archive::open(Files::path(&zip), "archive", &Offer::terminal("en-GB", 80, 24), None).unwrap();
+        let top = children(&mut a, None, 0..10);
+        assert_eq!(a.event(Event::Pick(TREE, Target::Node(top[0].1))).unwrap(), Next::View);
+        let mut v = Arena::default();
+        a.view(&mut v);
+        // Beside: on the left the stack of the button and the tree, on the right the note.
+        let Block::Split { across: true, children: beside, .. } = &v.blocks[0].block else { panic!("{:?}", v.blocks[0]) };
+        let kids: Vec<u32> = v.children[beside.start as usize..beside.end as usize].to_vec();
+        let Block::Split { across: false, children: stack, .. } = &v.blocks[kids[0] as usize].block else { panic!("{:?}", v.blocks[kids[0] as usize]) };
+        let stacked: Vec<u32> = v.children[stack.start as usize..stack.end as usize].iter().map(|&i| v.blocks[i as usize].id).collect();
+        assert_eq!(stacked, [BUTTONS, TREE]);
+        assert_eq!(v.blocks[kids[1] as usize].id, ENTRY_NOTE);
+        // The password opens it.
+        assert_eq!(a.event(Event::Press(UNLOCK, Some("pw"))).unwrap(), Next::View);
+        let top = children(&mut a, None, 0..10);
+        a.event(Event::Pick(TREE, Target::Node(top[0].1))).unwrap();
+        assert_eq!(a.entry.as_ref().unwrap().lines, ["very secret"]);
+        archive::forget(&zip);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_large_compressed_tar_is_listed_only_when_asked() {
+        let d = folder("waits");
+        let src = d.join("a.txt");
+        std::fs::write(&src, "a").unwrap();
+        let tgz = d.join("t.tar.gz");
+        archive::create(&tgz, &[src]).unwrap();
+        let size = std::fs::metadata(&tgz).unwrap().len();
+        assert!(archive::unpacks_to_list(&tgz, size, 0), "not listed yet: it would be unpacked");
+        assert!(!archive::unpacks_to_list(&tgz, size, size), "small enough");
+        archive::listed(&tgz, &crate::work::Work::new()).unwrap();
+        assert!(!archive::unpacks_to_list(&tgz, size, 0), "its list is kept now");
+        let zip = d.join("z.zip");
+        archive::create(&zip, &[d.join("a.txt")]).unwrap();
+        assert!(!archive::unpacks_to_list(&zip, u64::MAX, 0), "a zip's directory is read, not unpacked");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn text_cut_inside_a_character_stays_text() {
+        let d = folder("cut");
+        let src = d.join("ae.txt");
+        // 64 KiB and one byte more: the cut falls inside an æ.
+        std::fs::write(&src, format!("a{}", "æ".repeat(ENTRY_MAX as usize / 2))).unwrap();
+        let zip = d.join("c.zip");
+        archive::create(&zip, &[src]).unwrap();
+        let (mut a, _) = Archive::open(Files::path(&zip), "archive", &Offer::terminal("en-GB", 80, 24), None).unwrap();
+        let top = children(&mut a, None, 0..10);
+        a.event(Event::Pick(TREE, Target::Node(top[0].1))).unwrap();
+        let lines = &a.entry.as_ref().unwrap().lines;
+        assert!(lines.len() == 1 && lines[0].starts_with("aææ"), "{:?}", &lines[0][..20.min(lines[0].len())]);
         std::fs::remove_dir_all(&d).unwrap();
     }
 

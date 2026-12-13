@@ -48,6 +48,11 @@ fn file_for(archive: &Path) -> Option<PathBuf> {
     kept_file(archive, "")
 }
 
+/// Whether `archive`'s list, as it is now, is kept: nothing read of it.
+pub(crate) fn is_kept(archive: &Path) -> bool {
+    file_for(archive).is_some_and(|f| f.is_file())
+}
+
 /// The file what is kept of `archive` as it is now goes in, `part` naming which (empty: its
 /// list; a container image's tree or one of its layers: `container_image`).
 pub(crate) fn kept_file(archive: &Path, part: &str) -> Option<PathBuf> {

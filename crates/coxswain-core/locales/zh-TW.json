@@ -3224,12 +3224,6 @@
  "place.pictures": "圖片",
  "place.system": "系統",
  "place.videos": "影片",
- "preview.archive": {
-  "other": "{n} 個項目 · Ctrl+E 解壓縮到另一個窗格"
- },
- "preview.archive_more": {
-  "other": "{n}+ 個項目 · Ctrl+E 解壓縮到另一個窗格"
- },
  "preview.attachments": "附件",
  "preview.built_with_errors": "建置時發生錯誤，第一個錯誤",
  "preview.ca": "{name}（CA）",
@@ -3242,7 +3236,6 @@
   "other": "{n} 欄"
  },
  "preview.comic_empty": "這本漫畫裡沒有圖片。",
- "preview.comic_open": "{key} 可像資料夾一樣開啟它：把頁面複製到另一個面板。",
  "preview.command_output": "指令輸出",
  "preview.contents": "內容",
  "preview.contents_value": "{folders}，{files}",
