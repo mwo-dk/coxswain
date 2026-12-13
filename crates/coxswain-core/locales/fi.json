@@ -5693,5 +5693,17 @@
  "propose.keys_gui": "F2 Tallenna · Esc Hylkää · N seuraava · P edellinen · V rinnakkain",
  "propose.new_side": "(uusi tiedosto)",
  "undo.what.edit": "muuta {what}",
- "undo.what.new": "uusi tiedosto {what}"
+ "undo.what.new": "uusi tiedosto {what}",
+ "feature.proposed_edits.title": "Ehdotetut muutokset",
+ "feature.proposed_edits.what": "Esikatselu ehdottaa muutosta tiedostoonsa tai uutta tiedostoa sen viereen; Vertaa näyttää eron, eikä mitään kirjoiteta ennen kuin valitset Tallenna. {undo} kumoaa sen.",
+ "feature.proposed_edits.q1": "Voiko esikatselu muuttaa tiedostoani kysymättä?",
+ "feature.proposed_edits.a1": "Ei. Esikatselu vain ehdottaa muutosta: Coxswain pitää sen sivussa, näyttää eron Vertaa-näkymässä ja kirjoittaa vasta kun valitset Tallenna. Hylkää jättää tiedoston ennalleen.",
+ "feature.proposed_edits.q2": "Entä jos tiedosto muuttuu, kun luen eroa?",
+ "feature.proposed_edits.a2": "Tallennus estetään ja tiedosto jää nykyiselleen. Coxswain tallentaa vain juuri sen tiedoston päälle, jonka esikatselu luki, samalla koolla ja ajalla; tilarivi kertoo sen.",
+ "feature.proposed_edits.q3": "Miten kumoan tallennetun muutoksen?",
+ "feature.proposed_edits.a3": "Paina {undo}, kun esikatselu on suljettu: tiedosto palautuu ennalleen ja uusi tiedosto siirtyy roskakoriin. Kumoaminen estetään, jos tiedosto on muuttunut sen jälkeen.",
+ "feature.proposed_edits.try1": "Avaa pelitiedosto näppäimellä {view} ja paina sen painiketta, joka tallentaa pelatun linjan: Vertaa avautuu uuden tiedoston kanssa.",
+ "feature.proposed_edits.try2": "Lue ero ja valitse sitten alhaalta Tallenna tai Hylkää.",
+ "feature.proposed_edits.try3": "Sulje esikatselu ja paina {undo}: muutos perutaan.",
+ "propose.waiting": "Muutos odottaa tallennusta tai hylkäystä"
 }

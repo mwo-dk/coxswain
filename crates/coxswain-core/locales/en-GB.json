@@ -5704,5 +5704,17 @@
  "propose.keys_gui": "F2 Save · Esc Discard · N next · P previous · V side by side",
  "propose.new_side": "(new file)",
  "undo.what.edit": "change {what}",
- "undo.what.new": "new file {what}"
+ "undo.what.new": "new file {what}",
+ "feature.proposed_edits.title": "Proposed changes",
+ "feature.proposed_edits.what": "A preview proposes a change to its file or a new file beside it; Compare shows the difference, and nothing is written until you choose Save. {undo} undoes it.",
+ "feature.proposed_edits.q1": "Can a preview change my file without asking?",
+ "feature.proposed_edits.a1": "No. A preview only proposes a change: Coxswain keeps it aside, shows the difference with Compare and writes only when you choose Save. Discard leaves the file as it was.",
+ "feature.proposed_edits.q2": "What if the file changed while I read the difference?",
+ "feature.proposed_edits.a2": "Save is refused and the file stays as it is now. Coxswain saves only over the very file the preview read, with the same size and time; the status line says so.",
+ "feature.proposed_edits.q3": "How do I undo a saved change?",
+ "feature.proposed_edits.a3": "Press {undo} once the preview is closed: the file goes back to how it was, and a new file goes to the bin. Undo refuses when the file changed since.",
+ "feature.proposed_edits.try1": "Open a games file with {view} and press its button that saves the line played: Compare opens with the new file.",
+ "feature.proposed_edits.try2": "Read the difference, then choose Save or Discard at the bottom.",
+ "feature.proposed_edits.try3": "Close the preview and press {undo}: the change is taken back.",
+ "propose.waiting": "A change waits for Save or Discard"
 }

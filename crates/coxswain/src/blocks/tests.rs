@@ -731,6 +731,10 @@ fn a_proposed_change_is_shown_with_compare_and_saved_or_discarded() {
         s = screen(&mut v, 130, 30);
     }
     assert!(s.contains("Rocket: Shout it") && s.contains("HELLO") && s.contains("F2 save"), "{s}");
+    // A second proposal while the first is shown never reaches the screen or the file.
+    v.send(Event::Press("line", None));
+    assert!(screen(&mut v, 130, 30).contains("Rocket: Shout it"));
+    assert!(!d.join("line.txt").exists());
     assert_eq!(v.key(key(KeyCode::Esc), None), Outcome::Stay);
     assert!(!v.modal() && v.said().is_some());
     assert_eq!(std::fs::read(&p).unwrap(), b"hello\n");

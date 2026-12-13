@@ -5791,5 +5791,17 @@
  "propose.keys_gui": "F2 Guardar · Esc Descartar · N siguiente · P anterior · V lado a lado",
  "propose.new_side": "(archivo nuevo)",
  "undo.what.edit": "cambiar {what}",
- "undo.what.new": "archivo nuevo {what}"
+ "undo.what.new": "archivo nuevo {what}",
+ "feature.proposed_edits.title": "Cambios propuestos",
+ "feature.proposed_edits.what": "Una vista previa propone un cambio en su archivo o un archivo nuevo al lado; Comparar muestra la diferencia, y no se escribe nada hasta que elegís Guardar. {undo} lo deshace.",
+ "feature.proposed_edits.q1": "¿Una vista previa puede cambiar mi archivo sin preguntar?",
+ "feature.proposed_edits.a1": "No. Una vista previa solo propone un cambio: Coxswain lo guarda aparte, muestra la diferencia con Comparar y escribe solo cuando elegís Guardar. Descartar deja el archivo como estaba.",
+ "feature.proposed_edits.q2": "¿Y si el archivo cambia mientras leo la diferencia?",
+ "feature.proposed_edits.a2": "Guardar se rechaza y el archivo queda como está ahora. Coxswain guarda solo sobre el mismo archivo que leyó la vista previa, con el mismo tamaño y la misma hora; la línea de estado lo dice.",
+ "feature.proposed_edits.q3": "¿Cómo deshago un cambio guardado?",
+ "feature.proposed_edits.a3": "Presioná {undo} con la vista previa cerrada: el archivo vuelve a como estaba, y un archivo nuevo va a la papelera. Deshacer se rechaza si el archivo cambió desde entonces.",
+ "feature.proposed_edits.try1": "Abrí un archivo de partidas con {view} y presioná su botón que guarda la línea jugada: Comparar se abre con el archivo nuevo.",
+ "feature.proposed_edits.try2": "Leé la diferencia y elegí Guardar o Descartar abajo.",
+ "feature.proposed_edits.try3": "Cerrá la vista previa y presioná {undo}: el cambio se revierte.",
+ "propose.waiting": "Un cambio espera Guardar o Descartar"
 }

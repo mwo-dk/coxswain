@@ -23,6 +23,8 @@
   /** A web address a link asks to open, shown whole first. */
   let link = $state(null);
   let said = $state("");
+  /** A proposed change is shown in Compare: no ticks meanwhile. */
+  let proposing = false;
   let root = $state();
   let lastPick = null;
   /** The part a pick came from: it gets the focus back once the question is answered. */
@@ -135,6 +137,7 @@
   /** A proposed change, kept aside by the app: its difference in Compare, read only, until the
    *  user saves or discards it there (`preview_decide`). */
   function propose(r) {
+    proposing = true;
     const who = opened.plugin ?? title;
     ui.modal = {
       kind: "compare",
@@ -143,6 +146,7 @@
       right: r.new,
       proposal: {
         id: opened.id,
+        nonce: r.nonce,
         ask: t("propose.ask", { who, summary: r.summary }),
         name: r.new_file ? `${r.name} ${t("propose.new_side")}` : `${r.name} ✎`,
         done: decided,
@@ -152,6 +156,7 @@
 
   /** What Save or Discard left: the session's next view, the line said, Undo and the panes read again. */
   async function decided(r) {
+    proposing = false;
     if (gone) return;
     if (r.next === "view") show(r.view);
     said = r.said ?? "";
@@ -203,7 +208,7 @@
     if (!busy || asleep) return;
     let stop = false;
     let n;
-    const beat = () => (n = setTimeout(() => !stop && send("tick").then(() => !stop && beat()), 250));
+    const beat = () => (n = setTimeout(() => !stop && (proposing ? Promise.resolve() : send("tick")).then(() => !stop && beat()), 250));
     beat();
     return () => {
       stop = true;

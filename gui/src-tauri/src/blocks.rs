@@ -47,13 +47,15 @@ struct Open<P: Preview> {
     /// File 0 as the session read it: what a proposed change is checked against at Save.
     seen: Option<propose::Seen>,
     /// A proposed change kept aside, shown in Compare until Save or Discard.
-    staged: Option<propose::Staged>,
+    staged: Option<(u64, propose::Staged)>,
+    /// The number of the last proposal staged: `preview_decide` must name it.
+    nonce: u64,
 }
 
 impl<P: Preview> Drop for Open<P> {
     /// Closed with a change still proposed: what was kept aside for it goes.
     fn drop(&mut self) {
-        if let Some(s) = self.staged.take() {
+        if let Some((_, s)) = self.staged.take() {
             s.discard();
         }
     }
@@ -63,7 +65,7 @@ impl<P: Preview> Open<P> {
     fn new(host: Host<P>) -> Self {
         let files = host.files().clone();
         let seen = propose::Seen::of(&files);
-        Open { generation: host.generation(), host, files, ranges: HashMap::new(), picking: false, seen, staged: None }
+        Open { generation: host.generation(), host, files, ranges: HashMap::new(), picking: false, seen, staged: None, nonce: 0 }
     }
 }
 
@@ -480,7 +482,7 @@ impl<P: Preview> Open<P> {
     /// new_file }` for Compare; refused, the session hears it was not saved and the page gets
     /// `{ next, said }`.
     fn propose(&mut self, pr: &p::Proposal, now: Instant) -> Value {
-        if let Some(old) = self.staged.take() {
+        if let Some((_, old)) = self.staged.take() {
             old.discard();
         }
         let host = &mut self.host;
@@ -490,8 +492,9 @@ impl<P: Preview> Open<P> {
         };
         match staged {
             Ok(s) => {
-                let v = json!({ "next": "propose", "summary": shown(&pr.summary), "old": s.old, "new": s.new, "name": shown(&s.name()), "new_file": s.is_new() });
-                self.staged = Some(s);
+                self.nonce += 1;
+                let v = json!({ "next": "propose", "nonce": self.nonce, "summary": shown(&pr.summary), "old": s.old, "new": s.new, "name": shown(&s.name()), "new_file": s.is_new() });
+                self.staged = Some((self.nonce, s));
                 v
             }
             Err(why) => {
@@ -511,8 +514,12 @@ impl<P: Preview> Open<P> {
     }
 
     /// Save or Discard of the change proposed: `{ next, view?, said }`, and the record for Undo.
-    fn decide(&mut self, save: bool, now: Instant) -> (Value, Option<coxswain_core::undo::Record>) {
-        let Some(s) = self.staged.take() else { return (json!({ "next": "same" }), None) };
+    /// `nonce`: the proposal the user was shown; another one is never saved in its place.
+    fn decide(&mut self, save: bool, nonce: u64, now: Instant) -> (Value, Option<coxswain_core::undo::Record>) {
+        if self.staged.as_ref().is_none_or(|(n, _)| *n != nonce) {
+            return (json!({ "next": "same", "said": coxswain_core::t!("propose.gone") }), None);
+        }
+        let Some((_, s)) = self.staged.take() else { return (json!({ "next": "same" }), None) };
         let (said, record) = if save {
             match s.save() {
                 Ok(done) => {
@@ -645,9 +652,9 @@ pub async fn preview_fetch(id: u64, block: u32, revision: u32, want: Wants, redr
 /// Save (`save`) or Discard of the change the session proposed: `{ next, view?, said, undo? }`;
 /// a change saved goes into Undo (`undo`: its label).
 #[tauri::command]
-pub async fn preview_decide(id: u64, save: bool, ctx: tauri::State<'_, crate::Ctx>) -> Res<Value> {
+pub async fn preview_decide(id: u64, save: bool, nonce: u64, ctx: tauri::State<'_, crate::Ctx>) -> Res<Value> {
     let o = get(id)?;
-    let (mut v, record) = crate::blocking(move || Ok(o.lock().unwrap_or_else(|e| e.into_inner()).decide(save, Instant::now()))).await?;
+    let (mut v, record) = crate::blocking(move || Ok(o.lock().unwrap_or_else(|e| e.into_inner()).decide(save, nonce, Instant::now()))).await?;
     if let Some(r) = record.filter(|r| !r.is_empty()) {
         v["undo"] = r.label().into();
         ctx.undo.lock().map_err(|e| e.to_string())?.push(r);
@@ -739,11 +746,17 @@ mod tests {
         assert_eq!((r["next"].as_str(), r["summary"].as_str()), (Some("propose"), Some("Up\u{FFFD}")), "{r}");
         assert_eq!(std::fs::read(&d.0).unwrap(), b"0123456789", "nothing written before Save");
         assert_eq!(std::fs::read(r["new"].as_str().unwrap()).unwrap(), b"ABC3456789");
-        let (r, undo) = o.decide(false, Instant::now());
+        let n = r["nonce"].as_u64().unwrap();
+        // A second proposal while the first is shown is refused; a stale number saves nothing.
+        assert!(o.event(Ev::Press("edit".into(), None), Instant::now()).is_err());
+        let (_, undo) = o.decide(true, n + 1, Instant::now());
+        assert!(undo.is_none());
+        assert_eq!(std::fs::read(&d.0).unwrap(), b"0123456789");
+        let (r, undo) = o.decide(false, n, Instant::now());
         assert!(undo.is_none() && r["said"].is_string());
         assert_eq!(std::fs::read(&d.0).unwrap(), b"0123456789");
-        o.event(Ev::Press("edit".into(), None), Instant::now()).unwrap();
-        let (_, undo) = o.decide(true, Instant::now());
+        let r = o.event(Ev::Press("edit".into(), None), Instant::now()).unwrap();
+        let (_, undo) = o.decide(true, r["nonce"].as_u64().unwrap(), Instant::now());
         assert_eq!(std::fs::read(&d.0).unwrap(), b"ABC3456789");
         // Closed with a change still proposed (after its own change saved): the copy kept aside goes.
         let r = o.event(Ev::Press("edit".into(), None), Instant::now()).unwrap();

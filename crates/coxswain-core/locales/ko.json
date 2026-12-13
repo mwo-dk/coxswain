@@ -5595,5 +5595,17 @@
  "propose.keys_gui": "F2 저장 · Esc 버리기 · N 다음 · P 이전 · V 나란히",
  "propose.new_side": "(새 파일)",
  "undo.what.edit": "{what} 변경",
- "undo.what.new": "새 파일 {what}"
+ "undo.what.new": "새 파일 {what}",
+ "feature.proposed_edits.title": "제안된 변경",
+ "feature.proposed_edits.what": "미리 보기가 자기 파일의 변경이나 옆에 둘 새 파일을 제안합니다. 비교가 차이를 보여 주고, 저장을 고르기 전에는 아무것도 쓰지 않습니다. {undo}로 되돌립니다.",
+ "feature.proposed_edits.q1": "미리 보기가 묻지 않고 내 파일을 바꿀 수 있나요?",
+ "feature.proposed_edits.a1": "아니요. 미리 보기는 변경을 제안만 합니다. Coxswain이 그것을 따로 두고, 비교로 차이를 보여 주며, 저장을 고를 때만 씁니다. 버리기는 파일을 그대로 둡니다.",
+ "feature.proposed_edits.q2": "차이를 읽는 동안 파일이 바뀌면요?",
+ "feature.proposed_edits.a2": "저장이 거부되고 파일은 지금 그대로 남습니다. Coxswain은 미리 보기가 읽은 바로 그 파일(같은 크기와 시각) 위에만 저장합니다. 상태 줄이 알려 줍니다.",
+ "feature.proposed_edits.q3": "저장한 변경은 어떻게 되돌리나요?",
+ "feature.proposed_edits.a3": "미리 보기를 닫은 뒤 {undo}를 누르세요. 파일은 원래대로 돌아가고 새 파일은 휴지통으로 갑니다. 그 뒤 파일이 바뀌었으면 되돌리기가 거부됩니다.",
+ "feature.proposed_edits.try1": "대국 파일을 {view}로 열고 둔 수순을 저장하는 버튼을 누르세요. 새 파일로 비교가 열립니다.",
+ "feature.proposed_edits.try2": "차이를 읽고 아래에서 저장이나 버리기를 고르세요.",
+ "feature.proposed_edits.try3": "미리 보기를 닫고 {undo}를 누르면 변경이 되돌려집니다.",
+ "propose.waiting": "변경이 저장 또는 버리기를 기다립니다"
 }

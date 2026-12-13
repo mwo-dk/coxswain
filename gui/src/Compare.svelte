@@ -177,7 +177,7 @@
   async function decide(save) {
     if (deciding) return;
     deciding = true;
-    const r = await invoke("preview_decide", { id: pr.id, save }).catch((e) => ({ next: "same", said: String(e) }));
+    const r = await invoke("preview_decide", { id: pr.id, save, nonce: pr.nonce }).catch((e) => ({ next: "same", said: String(e) }));
     clearTimeout(timer);
     invoke("compare_close");
     ui.modal = null;

@@ -5794,5 +5794,17 @@
  "propose.keys_gui": "F2 Uložit · Esc Zahodit · N další · P předchozí · V vedle sebe",
  "propose.new_side": "(nový soubor)",
  "undo.what.edit": "změna {what}",
- "undo.what.new": "nový soubor {what}"
+ "undo.what.new": "nový soubor {what}",
+ "feature.proposed_edits.title": "Navržené změny",
+ "feature.proposed_edits.what": "Náhled navrhne změnu svého souboru nebo nový soubor vedle něj; Porovnat ukáže rozdíl a nic se nezapíše, dokud nezvolíte Uložit. {undo} to vrátí.",
+ "feature.proposed_edits.q1": "Může náhled změnit můj soubor bez ptaní?",
+ "feature.proposed_edits.a1": "Ne. Náhled změnu jen navrhne: Coxswain ji odloží stranou, ukáže rozdíl v Porovnat a zapíše jen po volbě Uložit. Zahodit nechá soubor, jak byl.",
+ "feature.proposed_edits.q2": "Co když se soubor změní, zatímco čtu rozdíl?",
+ "feature.proposed_edits.a2": "Uložení se odmítne a soubor zůstane, jak je teď. Coxswain ukládá jen přes tentýž soubor, který náhled přečetl, se stejnou velikostí a časem; stavový řádek to řekne.",
+ "feature.proposed_edits.q3": "Jak vrátím uloženou změnu?",
+ "feature.proposed_edits.a3": "Stiskněte {undo}, když je náhled zavřený: soubor bude jako dřív a nový soubor půjde do koše. Vrácení se odmítne, pokud se soubor mezitím změnil.",
+ "feature.proposed_edits.try1": "Otevřete soubor s partiemi přes {view} a stiskněte jeho tlačítko, které uloží zahranou linii: Porovnat se otevře s novým souborem.",
+ "feature.proposed_edits.try2": "Přečtěte si rozdíl a pak dole zvolte Uložit nebo Zahodit.",
+ "feature.proposed_edits.try3": "Zavřete náhled a stiskněte {undo}: změna se vezme zpět.",
+ "propose.waiting": "Změna čeká na Uložit nebo Zahodit"
 }

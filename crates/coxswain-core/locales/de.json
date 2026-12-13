@@ -5693,5 +5693,17 @@
  "propose.keys_gui": "F2 Speichern · Esc Verwerfen · N nächste · P vorige · V nebeneinander",
  "propose.new_side": "(neue Datei)",
  "undo.what.edit": "{what} ändern",
- "undo.what.new": "neue Datei {what}"
+ "undo.what.new": "neue Datei {what}",
+ "feature.proposed_edits.title": "Vorgeschlagene Änderungen",
+ "feature.proposed_edits.what": "Eine Vorschau schlägt eine Änderung ihrer Datei oder eine neue Datei daneben vor; Vergleichen zeigt den Unterschied, und nichts wird geschrieben, bevor Sie Speichern wählen. {undo} macht es rückgängig.",
+ "feature.proposed_edits.q1": "Kann eine Vorschau meine Datei ohne Nachfrage ändern?",
+ "feature.proposed_edits.a1": "Nein. Eine Vorschau schlägt eine Änderung nur vor: Coxswain legt sie beiseite, zeigt den Unterschied mit Vergleichen und schreibt erst, wenn Sie Speichern wählen. Verwerfen lässt die Datei, wie sie war.",
+ "feature.proposed_edits.q2": "Was, wenn sich die Datei ändert, während ich den Unterschied lese?",
+ "feature.proposed_edits.a2": "Speichern wird abgelehnt, und die Datei bleibt, wie sie jetzt ist. Coxswain speichert nur über genau die Datei, die die Vorschau gelesen hat, mit derselben Größe und Zeit; die Statuszeile sagt es.",
+ "feature.proposed_edits.q3": "Wie mache ich eine gespeicherte Änderung rückgängig?",
+ "feature.proposed_edits.a3": "Drücken Sie {undo}, wenn die Vorschau geschlossen ist: Die Datei wird, wie sie war, und eine neue Datei kommt in den Papierkorb. Rückgängig lehnt ab, wenn sich die Datei seitdem geändert hat.",
+ "feature.proposed_edits.try1": "Öffnen Sie eine Partiendatei mit {view} und drücken Sie ihre Schaltfläche, die die gespielte Linie speichert: Vergleichen öffnet sich mit der neuen Datei.",
+ "feature.proposed_edits.try2": "Lesen Sie den Unterschied und wählen Sie dann unten Speichern oder Verwerfen.",
+ "feature.proposed_edits.try3": "Schließen Sie die Vorschau und drücken Sie {undo}: Die Änderung wird zurückgenommen.",
+ "propose.waiting": "Eine Änderung wartet auf Speichern oder Verwerfen"
 }

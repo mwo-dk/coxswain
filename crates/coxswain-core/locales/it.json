@@ -5791,5 +5791,17 @@
  "propose.keys_gui": "F2 Salva · Esc Scarta · N successiva · P precedente · V affiancati",
  "propose.new_side": "(nuovo file)",
  "undo.what.edit": "modifica {what}",
- "undo.what.new": "nuovo file {what}"
+ "undo.what.new": "nuovo file {what}",
+ "feature.proposed_edits.title": "Modifiche proposte",
+ "feature.proposed_edits.what": "Un’anteprima propone una modifica al suo file o un nuovo file accanto; Confronta mostra la differenza, e nulla viene scritto finché non scegli Salva. {undo} la annulla.",
+ "feature.proposed_edits.q1": "Un’anteprima può modificare il mio file senza chiedere?",
+ "feature.proposed_edits.a1": "No. Un’anteprima propone soltanto una modifica: Coxswain la mette da parte, mostra la differenza con Confronta e scrive solo quando scegli Salva. Scarta lascia il file com’era.",
+ "feature.proposed_edits.q2": "E se il file cambia mentre leggo la differenza?",
+ "feature.proposed_edits.a2": "Il salvataggio viene rifiutato e il file resta com’è ora. Coxswain salva solo sopra lo stesso file che l’anteprima ha letto, con la stessa dimensione e data; la riga di stato lo dice.",
+ "feature.proposed_edits.q3": "Come annullo una modifica salvata?",
+ "feature.proposed_edits.a3": "Premi {undo} quando l’anteprima è chiusa: il file torna com’era, e un nuovo file va nel cestino. L’annullamento è rifiutato se il file è cambiato nel frattempo.",
+ "feature.proposed_edits.try1": "Apri un file di partite con {view} e premi il suo pulsante che salva la linea giocata: Confronta si apre con il nuovo file.",
+ "feature.proposed_edits.try2": "Leggi la differenza, poi scegli Salva o Scarta in basso.",
+ "feature.proposed_edits.try3": "Chiudi l’anteprima e premi {undo}: la modifica viene ritirata.",
+ "propose.waiting": "Una modifica attende Salva o Scarta"
 }

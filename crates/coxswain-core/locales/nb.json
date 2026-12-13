@@ -5693,5 +5693,17 @@
  "propose.keys_gui": "F2 Lagre · Esc Forkast · N neste · P forrige · V side om side",
  "propose.new_side": "(ny fil)",
  "undo.what.edit": "endre {what}",
- "undo.what.new": "ny fil {what}"
+ "undo.what.new": "ny fil {what}",
+ "feature.proposed_edits.title": "Foreslåtte endringer",
+ "feature.proposed_edits.what": "En forhåndsvisning foreslår en endring av filen sin eller en ny fil ved siden av; Sammenlign viser forskjellen, og ingenting skrives før du velger Lagre. {undo} angrer det.",
+ "feature.proposed_edits.q1": "Kan en forhåndsvisning endre filen min uten å spørre?",
+ "feature.proposed_edits.a1": "Nei. En forhåndsvisning foreslår bare en endring: Coxswain legger den til side, viser forskjellen med Sammenlign og skriver bare når du velger Lagre. Forkast lar filen være som den var.",
+ "feature.proposed_edits.q2": "Hva om filen endres mens jeg leser forskjellen?",
+ "feature.proposed_edits.a2": "Lagre avvises, og filen blir som den er nå. Coxswain lagrer bare over nøyaktig den filen forhåndsvisningen leste, med samme størrelse og tid; statuslinjen sier det.",
+ "feature.proposed_edits.q3": "Hvordan angrer jeg en lagret endring?",
+ "feature.proposed_edits.a3": "Trykk {undo} når forhåndsvisningen er lukket: filen blir som den var, og en ny fil legges i papirkurven. Angre avviser hvis filen er endret siden.",
+ "feature.proposed_edits.try1": "Åpne en fil med partier med {view} og trykk på knappen som lagrer den spilte linjen: Sammenlign åpnes med den nye filen.",
+ "feature.proposed_edits.try2": "Les forskjellen, og velg så Lagre eller Forkast nederst.",
+ "feature.proposed_edits.try3": "Lukk forhåndsvisningen og trykk {undo}: endringen tas tilbake.",
+ "propose.waiting": "En endring venter på Lagre eller Forkast"
 }

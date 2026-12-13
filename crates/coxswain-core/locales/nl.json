@@ -5693,5 +5693,17 @@
  "propose.keys_gui": "F2 Opslaan · Esc Verwerpen · N volgende · P vorige · V naast elkaar",
  "propose.new_side": "(nieuw bestand)",
  "undo.what.edit": "{what} wijzigen",
- "undo.what.new": "nieuw bestand {what}"
+ "undo.what.new": "nieuw bestand {what}",
+ "feature.proposed_edits.title": "Voorgestelde wijzigingen",
+ "feature.proposed_edits.what": "Een voorbeeld stelt een wijziging van zijn bestand voor of een nieuw bestand ernaast; Vergelijken toont het verschil, en er wordt niets geschreven tot je Opslaan kiest. {undo} maakt het ongedaan.",
+ "feature.proposed_edits.q1": "Kan een voorbeeld mijn bestand wijzigen zonder te vragen?",
+ "feature.proposed_edits.a1": "Nee. Een voorbeeld stelt alleen een wijziging voor: Coxswain legt die opzij, toont het verschil met Vergelijken en schrijft pas als je Opslaan kiest. Verwerpen laat het bestand zoals het was.",
+ "feature.proposed_edits.q2": "Wat als het bestand verandert terwijl ik het verschil lees?",
+ "feature.proposed_edits.a2": "Opslaan wordt geweigerd en het bestand blijft zoals het nu is. Coxswain slaat alleen op over precies het bestand dat het voorbeeld las, met dezelfde grootte en tijd; de statusregel zegt het.",
+ "feature.proposed_edits.q3": "Hoe maak ik een opgeslagen wijziging ongedaan?",
+ "feature.proposed_edits.a3": "Druk op {undo} als het voorbeeld dicht is: het bestand wordt weer zoals het was, en een nieuw bestand gaat naar de prullenbak. Ongedaan maken weigert als het bestand sindsdien veranderd is.",
+ "feature.proposed_edits.try1": "Open een bestand met partijen met {view} en druk op de knop die de gespeelde lijn opslaat: Vergelijken opent met het nieuwe bestand.",
+ "feature.proposed_edits.try2": "Lees het verschil en kies dan onderaan Opslaan of Verwerpen.",
+ "feature.proposed_edits.try3": "Sluit het voorbeeld en druk op {undo}: de wijziging wordt teruggedraaid.",
+ "propose.waiting": "Een wijziging wacht op Opslaan of Verwerpen"
 }

@@ -5693,5 +5693,17 @@
  "propose.keys_gui": "F2 Spara · Esc Kassera · N nästa · P föregående · V sida vid sida",
  "propose.new_side": "(ny fil)",
  "undo.what.edit": "ändra {what}",
- "undo.what.new": "ny fil {what}"
+ "undo.what.new": "ny fil {what}",
+ "feature.proposed_edits.title": "Föreslagna ändringar",
+ "feature.proposed_edits.what": "En förhandsvisning föreslår en ändring av sin fil eller en ny fil bredvid; Jämför visar skillnaden, och inget skrivs förrän du väljer Spara. {undo} ångrar det.",
+ "feature.proposed_edits.q1": "Kan en förhandsvisning ändra min fil utan att fråga?",
+ "feature.proposed_edits.a1": "Nej. En förhandsvisning föreslår bara en ändring: Coxswain lägger den åt sidan, visar skillnaden med Jämför och skriver bara när du väljer Spara. Kassera lämnar filen som den var.",
+ "feature.proposed_edits.q2": "Vad händer om filen ändras medan jag läser skillnaden?",
+ "feature.proposed_edits.a2": "Spara nekas och filen förblir som den är nu. Coxswain sparar bara över exakt den fil förhandsvisningen läste, med samma storlek och tid; statusraden säger det.",
+ "feature.proposed_edits.q3": "Hur ångrar jag en sparad ändring?",
+ "feature.proposed_edits.a3": "Tryck {undo} när förhandsvisningen är stängd: filen blir som den var, och en ny fil hamnar i papperskorgen. Ångra nekar om filen har ändrats sedan.",
+ "feature.proposed_edits.try1": "Öppna en fil med partier med {view} och tryck på dess knapp som sparar den spelade linjen: Jämför öppnas med den nya filen.",
+ "feature.proposed_edits.try2": "Läs skillnaden och välj sedan Spara eller Kassera längst ned.",
+ "feature.proposed_edits.try3": "Stäng förhandsvisningen och tryck {undo}: ändringen tas tillbaka.",
+ "propose.waiting": "En ändring väntar på Spara eller Kassera"
 }

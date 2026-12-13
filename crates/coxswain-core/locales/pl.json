@@ -5889,5 +5889,17 @@
  "propose.keys_gui": "F2 Zapisz · Esc Odrzuć · N następna · P poprzednia · V obok siebie",
  "propose.new_side": "(nowy plik)",
  "undo.what.edit": "zmiana {what}",
- "undo.what.new": "nowy plik {what}"
+ "undo.what.new": "nowy plik {what}",
+ "feature.proposed_edits.title": "Proponowane zmiany",
+ "feature.proposed_edits.what": "Podgląd proponuje zmianę swojego pliku albo nowy plik obok; Porównaj pokazuje różnicę, a nic nie jest zapisywane, dopóki nie wybierzesz Zapisz. {undo} ją cofa.",
+ "feature.proposed_edits.q1": "Czy podgląd może zmienić mój plik bez pytania?",
+ "feature.proposed_edits.a1": "Nie. Podgląd tylko proponuje zmianę: Coxswain odkłada ją na bok, pokazuje różnicę w Porównaj i zapisuje dopiero, gdy wybierzesz Zapisz. Odrzuć zostawia plik bez zmian.",
+ "feature.proposed_edits.q2": "A jeśli plik zmieni się, gdy czytam różnicę?",
+ "feature.proposed_edits.a2": "Zapis zostaje odrzucony, a plik zostaje taki, jaki jest. Coxswain zapisuje tylko na tym samym pliku, który odczytał podgląd, o tym samym rozmiarze i czasie; mówi o tym wiersz stanu.",
+ "feature.proposed_edits.q3": "Jak cofnąć zapisaną zmianę?",
+ "feature.proposed_edits.a3": "Naciśnij {undo} po zamknięciu podglądu: plik wraca do poprzedniej postaci, a nowy plik trafia do kosza. Cofnięcie zostaje odrzucone, jeśli plik od tego czasu się zmienił.",
+ "feature.proposed_edits.try1": "Otwórz plik partii przez {view} i naciśnij jego przycisk zapisujący rozegraną linię: Porównaj otworzy się z nowym plikiem.",
+ "feature.proposed_edits.try2": "Przeczytaj różnicę, a potem wybierz na dole Zapisz albo Odrzuć.",
+ "feature.proposed_edits.try3": "Zamknij podgląd i naciśnij {undo}: zmiana zostaje cofnięta.",
+ "propose.waiting": "Zmiana czeka na Zapisz lub Odrzuć"
 }

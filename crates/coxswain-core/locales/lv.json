@@ -5791,5 +5791,17 @@
  "propose.keys_gui": "F2 Saglabāt · Esc Atmest · N nākamā · P iepriekšējā · V blakus",
  "propose.new_side": "(jauns fails)",
  "undo.what.edit": "mainīt {what}",
- "undo.what.new": "jauns fails {what}"
+ "undo.what.new": "jauns fails {what}",
+ "feature.proposed_edits.title": "Ieteiktās izmaiņas",
+ "feature.proposed_edits.what": "Priekšskatījums iesaka sava faila izmaiņu vai jaunu failu blakus; Salīdzināt parāda atšķirību, un nekas netiek rakstīts, kamēr neizvēlies Saglabāt. {undo} to atsauc.",
+ "feature.proposed_edits.q1": "Vai priekšskatījums var mainīt manu failu bez jautāšanas?",
+ "feature.proposed_edits.a1": "Nē. Priekšskatījums tikai iesaka izmaiņu: Coxswain to noliek malā, parāda atšķirību ar Salīdzināt un raksta tikai tad, kad izvēlies Saglabāt. Atmest atstāj failu, kāds tas bija.",
+ "feature.proposed_edits.q2": "Ko darīt, ja fails mainās, kamēr lasu atšķirību?",
+ "feature.proposed_edits.a2": "Saglabāšana tiek atteikta, un fails paliek, kāds tas ir tagad. Coxswain saglabā tikai pāri tieši tam failam, ko nolasīja priekšskatījums, ar to pašu izmēru un laiku; statusa rinda to pasaka.",
+ "feature.proposed_edits.q3": "Kā atsaukt saglabātu izmaiņu?",
+ "feature.proposed_edits.a3": "Nospied {undo}, kad priekšskatījums ir aizvērts: fails kļūst, kāds bija, un jauns fails nonāk atkritnē. Atsaukšana tiek atteikta, ja fails kopš tā laika ir mainījies.",
+ "feature.proposed_edits.try1": "Atver partiju failu ar {view} un nospied tā pogu, kas saglabā izspēlēto līniju: Salīdzināt atveras ar jauno failu.",
+ "feature.proposed_edits.try2": "Izlasi atšķirību un tad apakšā izvēlies Saglabāt vai Atmest.",
+ "feature.proposed_edits.try3": "Aizver priekšskatījumu un nospied {undo}: izmaiņa tiek atsaukta.",
+ "propose.waiting": "Izmaiņa gaida Saglabāt vai Atmest"
 }

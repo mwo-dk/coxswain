@@ -5693,5 +5693,17 @@
  "propose.keys_gui": "F2 Salvesta · Esc Loobu · N järgmine · P eelmine · V kõrvuti",
  "propose.new_side": "(uus fail)",
  "undo.what.edit": "muuda {what}",
- "undo.what.new": "uus fail {what}"
+ "undo.what.new": "uus fail {what}",
+ "feature.proposed_edits.title": "Pakutud muudatused",
+ "feature.proposed_edits.what": "Eelvaade pakub oma faili muudatust või uut faili selle kõrvale; Võrdle näitab erinevust ja midagi ei kirjutata enne, kui valid Salvesta. {undo} võtab selle tagasi.",
+ "feature.proposed_edits.q1": "Kas eelvaade saab mu faili küsimata muuta?",
+ "feature.proposed_edits.a1": "Ei. Eelvaade ainult pakub muudatust: Coxswain paneb selle kõrvale, näitab erinevust Võrdle abil ja kirjutab alles siis, kui valid Salvesta. Loobu jätab faili nagu oli.",
+ "feature.proposed_edits.q2": "Mis siis, kui fail muutub, kui ma erinevust loen?",
+ "feature.proposed_edits.a2": "Salvestamine keelatakse ja fail jääb nagu praegu. Coxswain salvestab ainult täpselt selle faili peale, mille eelvaade luges, sama suuruse ja ajaga; olekurida ütleb seda.",
+ "feature.proposed_edits.q3": "Kuidas salvestatud muudatust tagasi võtta?",
+ "feature.proposed_edits.a3": "Vajuta {undo}, kui eelvaade on suletud: fail saab selliseks nagu oli ja uus fail läheb prügikasti. Tagasivõtmine keelatakse, kui fail on vahepeal muutunud.",
+ "feature.proposed_edits.try1": "Ava partiifail klahviga {view} ja vajuta selle nuppu, mis salvestab mängitud liini: Võrdle avaneb uue failiga.",
+ "feature.proposed_edits.try2": "Loe erinevust ja vali siis all Salvesta või Loobu.",
+ "feature.proposed_edits.try3": "Sulge eelvaade ja vajuta {undo}: muudatus võetakse tagasi.",
+ "propose.waiting": "Muudatus ootab Salvesta või Loobu valikut"
 }
