@@ -5586,5 +5586,10 @@
  "feature.blocks.a3": "每个字符格以半格方块上下画出两个像素：看得出是什么图片，但看不到细节。桌面应用程序会显示图片本身。",
  "feature.blocks.try1": "将光标移到预览由多个部分组成的文件上，例如棋谱文件、电子表格或压缩文件，然后按 {view}：它会以全屏打开，每个部分各有边框。",
  "feature.blocks.try2": "按 Tab：焦点移到下一部分，其边框变为强调色。用方向键在其中移动，按 Enter 选取一行、一个节点或一格。",
- "feature.blocks.try3": "按 {action_menu}：会列出预览的按钮。{help} 会连同预览本身的按键列出它们；Esc 关闭预览。"
+ "feature.blocks.try3": "按 {action_menu}：会列出预览的按钮。{help} 会连同预览本身的按键列出它们；Esc 关闭预览。",
+ "preview.key.numbers": "行号开或关",
+ "preview.key.wrap": "长行换行开或关",
+ "preview.key.pager": "在您的分页程序中显示文件",
+ "preview.key.edit": "编辑文件",
+ "preview.no_file_here": "此预览没有可分页或编辑的文件"
 }

@@ -5673,5 +5673,10 @@
  "feature.blocks.a3": "Elke tekencel tekent twee pixels boven elkaar, met halve blokken: je ziet wat de afbeelding is, niet de details. De desktop-app toont de afbeelding zelf.",
  "feature.blocks.try1": "Zet de cursor op een bestand waarvan de voorvertoning uit delen bestaat, zoals een partijbestand, een spreadsheet of een archief, en druk op {view}: die opent schermvullend, elk deel in een kader.",
  "feature.blocks.try2": "Druk op Tab: de focus gaat naar het volgende deel, het kader in de accentkleur. Beweeg erin met de pijlen en druk op Enter om een rij, een knoop of een vak te kiezen.",
- "feature.blocks.try3": "Druk op {action_menu}: de knoppen van de voorvertoning staan in een lijst. {help} toont ze met de eigen toetsen van de voorvertoning; Esc sluit de voorvertoning."
+ "feature.blocks.try3": "Druk op {action_menu}: de knoppen van de voorvertoning staan in een lijst. {help} toont ze met de eigen toetsen van de voorvertoning; Esc sluit de voorvertoning.",
+ "preview.key.numbers": "Regelnummers aan of uit",
+ "preview.key.wrap": "Lange regels afbreken aan of uit",
+ "preview.key.pager": "Het bestand in je pager tonen",
+ "preview.key.edit": "Het bestand bewerken",
+ "preview.no_file_here": "Deze voorvertoning heeft geen eigen bestand om te bladeren of te bewerken"
 }

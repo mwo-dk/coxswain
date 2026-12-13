@@ -5771,5 +5771,10 @@
  "feature.blocks.a3": "Cada cel·la de caràcter dibuixa dos píxels, l’un sobre l’altre, amb mitjos blocs: mostra què és la imatge, no els detalls. L’aplicació d’escriptori mostra la imatge mateixa.",
  "feature.blocks.try1": "Poseu el cursor sobre un fitxer la previsualització del qual està feta de parts, com un fitxer de partides, un full de càlcul o un arxiu, i premeu {view}: s’obre a pantalla completa, cada part en un marc.",
  "feature.blocks.try2": "Premeu Tab: el focus passa a la part següent, amb el marc en el color d’accent. Moveu-vos-hi amb les fletxes i premeu Retorn per triar una fila, un node o una casella.",
- "feature.blocks.try3": "Premeu {action_menu}: es llisten els botons de la previsualització. {help} els llista amb les tecles pròpies de la previsualització; Esc la tanca."
+ "feature.blocks.try3": "Premeu {action_menu}: es llisten els botons de la previsualització. {help} els llista amb les tecles pròpies de la previsualització; Esc la tanca.",
+ "preview.key.numbers": "Números de línia sí o no",
+ "preview.key.wrap": "Ajust de línies llargues sí o no",
+ "preview.key.pager": "Mostra el fitxer al vostre paginador",
+ "preview.key.edit": "Edita el fitxer",
+ "preview.no_file_here": "Aquesta previsualització no té cap fitxer propi per paginar o editar"
 }

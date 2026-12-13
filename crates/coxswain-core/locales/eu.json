@@ -5673,5 +5673,10 @@
  "feature.blocks.a3": "Karaktere-gelaxka bakoitzak bi pixel marrazten ditu, bata bestearen gainean, bloke erdiekin: irudia zer den erakusten du, ez xehetasunak. Mahaigaineko aplikazioak irudia bera erakusten du.",
  "feature.blocks.try1": "Jarri kurtsorea zatiz egindako aurrebista duen fitxategi batean, hala nola partida-fitxategi, kalkulu-orri edo artxibo batean, eta sakatu {view}: pantaila osoan irekitzen da, zati bakoitza marko batean.",
  "feature.blocks.try2": "Sakatu Tab: fokua hurrengo zatira pasatzen da, bere markoa nabarmentze-kolorean. Mugitu barruan geziekin eta sakatu Enter errenkada, nodo edo lauki bat aukeratzeko.",
- "feature.blocks.try3": "Sakatu {action_menu}: aurrebistaren botoiak zerrendatzen dira. {help}-k aurrebistaren tekla propioekin zerrendatzen ditu; Esc-ek aurrebista ixten du."
+ "feature.blocks.try3": "Sakatu {action_menu}: aurrebistaren botoiak zerrendatzen dira. {help}-k aurrebistaren tekla propioekin zerrendatzen ditu; Esc-ek aurrebista ixten du.",
+ "preview.key.numbers": "Lerro-zenbakiak bai edo ez",
+ "preview.key.wrap": "Lerro luzeak egokitu bai edo ez",
+ "preview.key.pager": "Erakutsi fitxategia zure orrikatzailean",
+ "preview.key.edit": "Editatu fitxategia",
+ "preview.no_file_here": "Aurrebista honek ez du orrikatzeko edo editatzeko fitxategi propiorik"
 }

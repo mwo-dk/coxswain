@@ -5673,5 +5673,10 @@
  "feature.blocks.a3": "Kvar teiknrute teiknar to pikslar, den eine over den andre, med halve blokker: ho viser kva biletet er, ikkje detaljane. Skrivebordsappen viser sjølve biletet.",
  "feature.blocks.try1": "Set markøren på ei fil der førehandsvisinga er laga av delar, som ei partifil, eit rekneark eller eit arkiv, og trykk {view}: ho opnar seg i fullskjerm, kvar del i ei ramme.",
  "feature.blocks.try2": "Trykk Tab: fokus flyttar til neste del, med ramma i aksentfargen. Flytt i han med pilene, og trykk Enter for å velje ei rad, ein node eller ei rute.",
- "feature.blocks.try3": "Trykk {action_menu}: knappane i førehandsvisinga blir viste. {help} viser dei med dei eigne tastane til førehandsvisinga; Esc lukkar førehandsvisinga."
+ "feature.blocks.try3": "Trykk {action_menu}: knappane i førehandsvisinga blir viste. {help} viser dei med dei eigne tastane til førehandsvisinga; Esc lukkar førehandsvisinga.",
+ "preview.key.numbers": "Linjenummer på eller av",
+ "preview.key.wrap": "Bryt lange linjer på eller av",
+ "preview.key.pager": "Vis fila i pageren din",
+ "preview.key.edit": "Rediger fila",
+ "preview.no_file_here": "Denne førehandsvisinga har inga eiga fil å bla i eller redigere"
 }

@@ -5774,5 +5774,10 @@
  "feature.blocks.a3": "Každá buňka znaku kreslí dva pixely nad sebou pomocí půlbloků: je vidět, co obrázek je, ne jeho podrobnosti. Desktopová aplikace ukáže obrázek samotný.",
  "feature.blocks.try1": "Dejte kurzor na soubor, jehož náhled se skládá z částí, třeba soubor partií, tabulku nebo archiv, a stiskněte {view}: otevře se na celou obrazovku, každá část v rámečku.",
  "feature.blocks.try2": "Stiskněte Tab: fokus přejde na další část, její rámeček ve zvýrazňující barvě. Pohybujte se v ní šipkami a Enterem vyberte řádek, uzel nebo pole.",
- "feature.blocks.try3": "Stiskněte {action_menu}: zobrazí se tlačítka náhledu. {help} je vypíše s vlastními klávesami náhledu; Esc náhled zavře."
+ "feature.blocks.try3": "Stiskněte {action_menu}: zobrazí se tlačítka náhledu. {help} je vypíše s vlastními klávesami náhledu; Esc náhled zavře.",
+ "preview.key.numbers": "Čísla řádků zapnout nebo vypnout",
+ "preview.key.wrap": "Zalamování dlouhých řádků zapnout nebo vypnout",
+ "preview.key.pager": "Zobrazit soubor ve vašem pageru",
+ "preview.key.edit": "Upravit soubor",
+ "preview.no_file_here": "Tento náhled nemá vlastní soubor k listování ani úpravám"
 }

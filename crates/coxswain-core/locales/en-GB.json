@@ -5684,5 +5684,10 @@
  "feature.blocks.a3": "Each character cell draws two pixels, one above the other, in half blocks: it shows what the picture is, not its detail. The desktop app shows the picture itself.",
  "feature.blocks.try1": "Put the cursor on a file whose preview is made of parts, such as a games file, a spreadsheet or an archive, and press {view}: it opens full screen, each part in a frame.",
  "feature.blocks.try2": "Press Tab: the focus moves to the next part, its frame in the accent colour. Move in it with the arrows and press Enter to pick a row, a node or a square.",
- "feature.blocks.try3": "Press {action_menu}: the preview's buttons are listed. {help} lists them with the preview's own keys; Esc closes the preview."
+ "feature.blocks.try3": "Press {action_menu}: the preview's buttons are listed. {help} lists them with the preview's own keys; Esc closes the preview.",
+ "preview.key.numbers": "Line numbers on or off",
+ "preview.key.wrap": "Wrap long lines on or off",
+ "preview.key.pager": "Show the file in your pager",
+ "preview.key.edit": "Edit the file",
+ "preview.no_file_here": "This preview has no file of its own to page or edit"
 }

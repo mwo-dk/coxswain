@@ -5673,5 +5673,10 @@
  "feature.blocks.a3": "Jede Zeichenzelle zeigt zwei Pixel übereinander, in Halbblöcken: Man sieht, was das Bild ist, nicht seine Einzelheiten. Die Desktop-App zeigt das Bild selbst.",
  "feature.blocks.try1": "Den Cursor auf eine Datei setzen, deren Vorschau aus Teilen besteht, etwa eine Partiedatei, eine Tabelle oder ein Archiv, und {view} drücken: Sie öffnet sich im Vollbild, jeder Teil in einem Rahmen.",
  "feature.blocks.try2": "Tab drücken: Der Fokus geht zum nächsten Teil, sein Rahmen in der Akzentfarbe. Mit den Pfeiltasten darin bewegen und mit Enter eine Zeile, einen Knoten oder ein Feld wählen.",
- "feature.blocks.try3": "{action_menu} drücken: Die Schaltflächen der Vorschau werden aufgelistet. {help} listet sie mit den eigenen Tasten der Vorschau; Esc schließt die Vorschau."
+ "feature.blocks.try3": "{action_menu} drücken: Die Schaltflächen der Vorschau werden aufgelistet. {help} listet sie mit den eigenen Tasten der Vorschau; Esc schließt die Vorschau.",
+ "preview.key.numbers": "Zeilennummern an oder aus",
+ "preview.key.wrap": "Lange Zeilen umbrechen an oder aus",
+ "preview.key.pager": "Die Datei im Pager zeigen",
+ "preview.key.edit": "Die Datei bearbeiten",
+ "preview.no_file_here": "Diese Vorschau hat keine eigene Datei zum Blättern oder Bearbeiten"
 }

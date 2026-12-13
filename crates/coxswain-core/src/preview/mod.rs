@@ -12,8 +12,8 @@ mod files;
 mod host;
 
 pub use arena::{
-    Arena, Ask, Block, Button, Cell, Got, GridOn, Head, Marks, Node, PictureSource, Placed, Region,
-    Role, Span, Text,
+    Arena, Arrow, Ask, Block, Button, Cell, Got, GridOn, Head, Marks, Node, PictureSource, Placed,
+    Region, Role, Span, Text, Tint,
 };
 pub use files::{Files, Reader, Source};
 pub use host::{Host, IDLE, Stop};

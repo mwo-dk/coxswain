@@ -5771,5 +5771,10 @@
  "feature.blocks.a3": "Kiekvienas simbolio langelis pusiniais blokais piešia du taškus vieną virš kito: matyti, kas tai per paveikslas, bet ne jo detalės. Darbalaukio programa rodo patį paveikslą.",
  "feature.blocks.try1": "Užveskite žymeklį ant failo, kurio peržiūra sudaryta iš dalių, pvz., partijų failo, skaičiuoklės ar archyvo, ir paspauskite {view}: ji atsiveria visame ekrane, kiekviena dalis rėmelyje.",
  "feature.blocks.try2": "Paspauskite Tab: židinys pereina į kitą dalį, jos rėmelis paryškinimo spalva. Judėkite joje rodyklėmis ir paspauskite Enter, kad pasirinktumėte eilutę, mazgą ar langelį.",
- "feature.blocks.try3": "Paspauskite {action_menu}: išvardijami peržiūros mygtukai. {help} juos parodo su pačios peržiūros klavišais; Esc užveria peržiūrą."
+ "feature.blocks.try3": "Paspauskite {action_menu}: išvardijami peržiūros mygtukai. {help} juos parodo su pačios peržiūros klavišais; Esc užveria peržiūrą.",
+ "preview.key.numbers": "Eilučių numeriai įjungti ar išjungti",
+ "preview.key.wrap": "Ilgų eilučių laužymas įjungti ar išjungti",
+ "preview.key.pager": "Rodyti failą jūsų puslapiuoklyje",
+ "preview.key.edit": "Taisyti failą",
+ "preview.no_file_here": "Ši peržiūra neturi savo failo, kurį būtų galima vartyti ar taisyti"
 }
