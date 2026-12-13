@@ -1,1 +1,0 @@
-| **A Rust plugin takes `coxswain-plugin` from crates.io.** The first-plugin page now shows the crates.io line instead of a git dependency. | [Your first plugin in Rust](plugins/first-plugin-rust.md) |

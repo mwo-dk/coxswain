@@ -52,7 +52,7 @@ crate-type = ["cdylib"]
 [dependencies]
 # The version of Coxswain you test with (`~` keeps its minor: the contract can change
 # between minors before 1.0):
-coxswain-plugin = "~2.39"
+coxswain-plugin = "~2.40"
 
 [profile.release]
 opt-level = "s"

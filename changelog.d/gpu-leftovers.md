@@ -1,1 +1,0 @@
-| **The machine line counts more graphics right.** Several NVIDIA cards add up, a Ryzen's Radeon on FreeBSD counts the memory it borrows, and a Windows card with 2 GB is told from a processor's graphics by Direct3D 12. | [Setup](search/setup.md#is-it-using-the-graphics-card) |
