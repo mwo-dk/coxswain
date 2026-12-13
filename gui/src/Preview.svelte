@@ -153,6 +153,17 @@
   );
   // Read so that a change of `[modules] off` shows at once (`setModulesOff` follows it).
   const kind = $derived((ui.cfg?.settings?.modules_off, moduleOff(kindAny) ? "text" : kindAny));
+  /** The one door (#1325): core opens the preview session of the file shown and names its arm
+   *  (`preview_open`). `legacy` is what this file draws below, by `kind`; each part of #1325
+   *  adds the renderer of its arm. Until core answers, `legacy`. */
+  let opened = $state({ path: "", kind: "", arm: "legacy" });
+  $effect(() => {
+    const cur = e;
+    const k = kindAny;
+    if (!cur || cur.is_dir || ["output", "online", "locked", "in-archive"].includes(k)) return;
+    invoke("preview_open", { path: cur.path, kind: k }).then((arm) => e?.path === cur.path && kindAny === k && (opened = { path: cur.path, kind: k, arm }), () => {});
+  });
+  const arm = $derived(opened.path === e?.path && opened.kind === kindAny ? opened.arm : "legacy");
   // The first time a file of a module that is off is shown as text: which module would show it
   // (asked once a module while the page is open; the core remembers it for good).
   const noticed = new Set();
@@ -903,6 +914,7 @@
 
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="body" class:flush={(kind === "bom" || kind === "chess" || kind === "go" || (kind === "provenance" && !statement)) && !source && !diffing} class:logs={!!logPath && logPath === e.path && !diffing} onclick={linkClick}>
+      {#if arm === "legacy"}
       {#if kind === "online"}
         <p class="more">{"\u{f0c2}"} <b>{t("preview.online")}</b> {t("preview.online_hint", { key: ui.cfg.actions.open?.[1] ?? "Enter" })}</p>
         <button class="render" onclick={() => { const path = raw.path; invoke("cloud_fetch", { path }).then(() => fetched.push(path)); }}>{t("preview.online_download")}</button>
@@ -1324,6 +1336,7 @@
         <dl class="facts extra">
           {#each facts as [k, v], i (i)}<dt>{k}</dt><dd>{v}</dd>{/each}
         </dl>
+      {/if}
       {/if}
     </div>
 
