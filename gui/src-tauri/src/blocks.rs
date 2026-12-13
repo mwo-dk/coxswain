@@ -352,7 +352,8 @@ pub enum Ev {
     Sort(u32, u32, bool),
     Query(Option<u32>, String),
     Follow(String),
-    Picked(Option<u32>),
+    /// The file the user picked after `pick_file`, or none.
+    Picked(Option<PathBuf>),
     Tick,
     Message(String),
     View,
@@ -396,6 +397,7 @@ impl<P: Preview> Open<P> {
         let r = match &ev {
             Ev::View => Ok(Next::View),
             Ev::OpenAgain => self.host.open_again(now).map(|()| Next::View),
+            Ev::Picked(path) => self.host.picked(path.clone().map(p::Source::Path), now),
             ev => self.host.event(event(ev), now),
         };
         Ok(match r {
@@ -409,7 +411,9 @@ impl<P: Preview> Open<P> {
         })
     }
 
-    fn fetch(&mut self, block: u32, revision: u32, want: Wants, now: Instant) -> Res<Value> {
+    /// `redraw`: no user asked (a count grown while busy): it neither keeps the session alive
+    /// nor wakes it.
+    fn fetch(&mut self, block: u32, revision: u32, want: Wants, redraw: bool, now: Instant) -> Res<Value> {
         let want = match want {
             Wants::Bytes(a, b) => return self.bytes(block, at_most(a, b, MAX_READ)),
             Wants::Lines(a, b) => Want::Lines(at_most(a, b, p::MAX_LINES)),
@@ -424,7 +428,9 @@ impl<P: Preview> Open<P> {
         };
         let Open { host, files, ranges } = self;
         // A page's view may name file ranges too: they add to the view's.
-        host.fetch(block, revision, want, now, |a| Out { a, ranges, files }.chunk()).map_err(|e| match e {
+        let draw = |a: &Arena<'_>| Out { a, ranges, files }.chunk();
+        let r = if redraw { host.refetch(block, revision, want, draw) } else { host.fetch(block, revision, want, now, draw) };
+        r.map_err(|e| match e {
             Error::Stale => "stale".to_string(),
             e => e.to_string(),
         })
@@ -459,9 +465,8 @@ fn event(ev: &Ev) -> Event<'_> {
         Ev::Sort(b, c, d) => Event::Sort(*b, *c, *d),
         Ev::Query(b, q) => Event::Query(*b, q),
         Ev::Follow(l) => Event::Follow(l),
-        Ev::Picked(n) => Event::Picked(*n),
         Ev::Message(m) => Event::Message(m),
-        Ev::Tick | Ev::View | Ev::OpenAgain => Event::Tick,
+        Ev::Tick | Ev::View | Ev::OpenAgain | Ev::Picked(_) => Event::Tick,
     }
 }
 
@@ -501,10 +506,11 @@ pub async fn preview_open(path: PathBuf, kind: String, width: u32, height: u32) 
     crate::blocking(move || {
         let files = Files::path(path);
         let offer = Offer::desktop(coxswain_core::i18n::language(), width, height);
-        let host = Host::<Session>::open(files.clone(), &kind, offer, Instant::now()).map_err(|e| e.to_string())?;
+        let host = Host::<Session>::open(files, &kind, offer, Instant::now()).map_err(|e| e.to_string())?;
         let legacy = matches!(host.session(), Some(Session::Legacy(_)));
+        let files = host.files().clone();
         let mut o = Open { host, files, ranges: HashMap::new() };
-        let kind = if o.host.kind() == Kind::Web { "web" } else { "blocks" };
+        let kind = if o.host.view_kind() == Kind::Web { "web" } else { "blocks" };
         let view = if legacy { Value::Null } else { o.view() };
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         if !legacy {
@@ -530,9 +536,9 @@ pub async fn preview_event(id: u64, event: Ev) -> Res<Value> {
 /// `{ page }` (a view), `{ hits }` or `{ bytes, start }` (base64), each with `marks`. Fails with
 /// "stale" when the block has a new revision: the page takes the view again.
 #[tauri::command]
-pub async fn preview_fetch(id: u64, block: u32, revision: u32, want: Wants) -> Res<Value> {
+pub async fn preview_fetch(id: u64, block: u32, revision: u32, want: Wants, redraw: Option<bool>) -> Res<Value> {
     let o = get(id)?;
-    crate::blocking(move || o.lock().unwrap_or_else(|e| e.into_inner()).fetch(block, revision, want, Instant::now())).await
+    crate::blocking(move || o.lock().unwrap_or_else(|e| e.into_inner()).fetch(block, revision, want, redraw.unwrap_or(false), Instant::now())).await
 }
 
 #[tauri::command]
@@ -648,14 +654,14 @@ mod tests {
         assert_eq!(o.event(Ev::Tick, now).unwrap()["next"], "same");
 
         let w: Wants = serde_json::from_value(json!({ "lines": [0, 50] })).unwrap();
-        let c = o.fetch(7, 0, w.clone(), now).unwrap();
+        let c = o.fetch(7, 0, w.clone(), false, now).unwrap();
         assert_eq!(c["lines"][0][0]["t"], "a\u{FFFD}b");
         assert_eq!(c["marks"], json!([[{ "row": 0 }, 16]]));
-        assert_eq!(o.fetch(7, 1, w, now).unwrap_err(), "stale");
+        assert_eq!(o.fetch(7, 1, w, true, now).unwrap_err(), "stale");
 
-        let b = o.fetch(6, 0, Wants::Bytes(0, 4), now).unwrap();
+        let b = o.fetch(6, 0, Wants::Bytes(0, 4), false, now).unwrap();
         assert_eq!((b["bytes"].as_str(), b["start"].as_u64()), (Some(base64(b"23").as_str()), Some(2)), "only the block's range");
-        assert_eq!(o.fetch(1, 0, Wants::Bytes(0, 4), now).unwrap_err(), "stale", "a block with no file range reads nothing");
+        assert_eq!(o.fetch(1, 0, Wants::Bytes(0, 4), false, now).unwrap_err(), "stale", "a block with no file range reads nothing");
 
         let e: Ev = serde_json::from_value(json!({ "press": ["cap", null] })).unwrap();
         assert_eq!(o.event(e, now).unwrap()["view"], json!({ "stopped": "fuel" }));
