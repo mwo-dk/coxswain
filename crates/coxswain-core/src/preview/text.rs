@@ -173,11 +173,11 @@ impl TextFile {
     pub fn hex_rows(&self, a: usize, b: usize) -> Vec<String> {
         let Body::Bytes(len) = self.body else { return vec![] };
         let from = (a as u64).saturating_mul(16).min(len);
-        let to = (b as u64).saturating_mul(16).min(len);
+        let to = (b as u64).saturating_mul(16).clamp(from, len);
         let mut buf = Vec::new();
         let read = self.files.open(0).and_then(|mut r| {
             r.seek(SeekFrom::Start(from))?;
-            r.take(to - from).read_to_end(&mut buf)
+            r.take(to.saturating_sub(from)).read_to_end(&mut buf)
         });
         if read.is_err() {
             return vec![];
@@ -373,8 +373,14 @@ impl TextFile {
             self.said = t!("viewer.stopped_at_error", "line" => line + 1);
             return;
         }
+        // The end shown again only when lines came; a search's hits are found again over them.
+        if known > self.followed_to {
+            self.focus = Some(self.count().get().saturating_sub(1));
+            if !self.query.is_empty() {
+                self.bumps = self.bumps.wrapping_add(1);
+            }
+        }
         self.followed_to = known;
-        self.focus = Some(self.count().get().saturating_sub(1));
     }
 
     /// The rows `a..b` with their text, level and folded lines; for a log in columns, its
@@ -452,13 +458,15 @@ fn fit(s: &str, w: usize) -> String {
     }
 }
 
-/// The role a log line is drawn in, by its level.
+/// The role a log line is drawn in, by its level: the colours `Level::slot` gives the terminal
+/// viewer (info the git-added green, as `added` is drawn).
 fn role(level: Option<Level>) -> Role {
     match level {
         Some(Level::Error) => Role::Error,
         Some(Level::Warn) => Role::Warning,
+        Some(Level::Info) => Role::Added,
         Some(Level::Debug) => Role::Dim,
-        _ => Role::Plain,
+        None => Role::Plain,
     }
 }
 
@@ -474,6 +482,8 @@ impl Preview for TextFile {
 
     fn event(&mut self, event: Event<'_>) -> Result<Next, Error> {
         self.said.clear();
+        // A row is brought into view once, by the view after the event that moved it.
+        self.focus = None;
         let lines = self.lines().is_some();
         let log = self.lines().is_some_and(|v| v.log);
         match event {
@@ -602,11 +612,11 @@ impl Preview for TextFile {
         }
         self.got = match want {
             Want::Lines(r) => {
-                let rows = self.rows(r.start as usize, r.end.min(r.start + super::MAX_LINES) as usize);
+                let rows = self.rows(r.start as usize, r.end.min(r.start.saturating_add(super::MAX_LINES)) as usize);
                 self.files.work().made(rows.len() as u64);
                 Fetched::Lines(r.start, rows)
             }
-            Want::Hits(r) => Fetched::Hits(self.hits(r.start..r.end.min(r.start + super::MAX_HITS))),
+            Want::Hits(r) => Fetched::Hits(self.hits(r.start..r.end.min(r.start.saturating_add(super::MAX_HITS)))),
             _ => return Err(Error::Failed("no such part".into())),
         };
         Ok(())
@@ -637,16 +647,37 @@ impl Preview for TextFile {
         }
     }
 
+    /// The text, decoded as it is shown: held lines by line (the cursor a line number), a file
+    /// read by lines by byte, each chunk ending on a whole character.
     fn text(&mut self, cursor: u64, out: &mut String) -> Result<Option<u64>, Error> {
-        if matches!(self.body, Body::Bytes(_)) {
-            return Ok(None);
-        }
+        let utf8 = match &self.body {
+            Body::Bytes(_) => return Ok(None),
+            Body::Whole(lines) => {
+                let mut i = cursor as usize;
+                while let Some(l) = lines.get(i) {
+                    if out.len() + l.len() + 1 > super::MAX_CHUNK && i > cursor as usize {
+                        return Ok(Some(i as u64));
+                    }
+                    out.push_str(l);
+                    out.push('\n');
+                    i += 1;
+                }
+                return Ok(None);
+            }
+            Body::Lines(v) => v.reader().utf8,
+        };
         let mut r = self.files.open(0)?;
         r.seek(SeekFrom::Start(cursor))?;
         let mut buf = Vec::new();
         r.take(super::MAX_CHUNK as u64).read_to_end(&mut buf)?;
-        out.push_str(&String::from_utf8_lossy(&buf));
-        Ok((buf.len() == super::MAX_CHUNK).then_some(cursor + buf.len() as u64))
+        let full = buf.len() == super::MAX_CHUNK;
+        // A character cut off at the chunk's end goes to the next chunk.
+        let keep = match std::str::from_utf8(&buf) {
+            Err(e) if utf8 && full && e.error_len().is_none() => e.valid_up_to(),
+            _ => buf.len(),
+        };
+        out.push_str(&crate::view::decode_line(&buf[..keep], utf8));
+        Ok(full.then_some(cursor + keep as u64))
     }
 }
 

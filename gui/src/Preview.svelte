@@ -167,6 +167,9 @@
     const k = kindAny;
     // The session of the file shown before closed with its blocks: never draw it again.
     if (untrack(() => opened.path) !== path || untrack(() => opened.kind) !== k) opened = { path: "", kind: "", arm: "legacy" };
+    // Diff and blame are drawn here, from the file: no session while they show (its blocks
+    // closed it), and a new one after.
+    if (diffing || blaming) return void (opened = { path: "", kind: "", arm: "legacy" });
     if (!path || ["output", "online", "locked", "in-archive"].includes(k)) return;
     const size = untrack(() => ({ width: Math.round(bodyW), height: Math.round(bodyH) }));
     invoke("preview_open", { path, kind: k, ...size }).then(
@@ -182,7 +185,8 @@
         }
         opened = { path, kind: k, ...o };
       },
-      () => {},
+      // No session: drawn here (`legacy`), now that the door has answered.
+      () => !paneGone && e?.path === path && kindAny === k && (opened = { path, kind: k, arm: "legacy" }),
     );
   });
   /** A command's output, as a text preview (`preview_output`). */
@@ -301,8 +305,9 @@
     const diff = diffing;
     const stmt = statement;
     if (!cur || cur.is_dir || !(TEXTUAL.includes(k) || diff)) return;
-    // A text, a log or JSON Lines on the blocks (`preview::text`) reads itself; its diff is read here.
-    if (arm !== "legacy" && !diff) return;
+    // A text, a log or JSON Lines on the blocks (`preview::text`) reads itself; its diff is read
+    // here. Until the door has answered for it, nothing is read (it may need nothing).
+    if (!diff && (arm !== "legacy" || (["text", "log", "jsonl"].includes(k) && opened.path !== cur.path))) return;
     // The BOM and provenance views read the file themselves; only the source (and provenance's
     // decoded statements) are read here.
     if (k === "bom" && !src && !diff) return;

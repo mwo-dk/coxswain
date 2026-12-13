@@ -41,6 +41,10 @@ const SLACK: u64 = 4096;
 /// - pgn: the games table (`chess::Library`), which reads every game at open on its own thread.
 ///   Items: games read, rows made, games parsed. Taken before #862 (bragd-gamefiles), and taken
 ///   again after it.
+/// - log: a 2,000,000-line log (about 120 MB), the terminal viewer's and the desktop log view's
+///   old way (`logs::View`, read 50 rows at a time), taken before part J. Items: rows given.
+/// - hex: a 1 GiB file of bytes, the old hex dump of both apps (its first 64 KB read and made
+///   into 4,096 rows at open, nothing more to scroll to), taken before part J. Items: rows made.
 #[rustfmt::skip]
 const BASELINE: &[(&str, &str, u64, u64)] = &[
     ("zip", "open", 15489405, 201205),
@@ -61,6 +65,12 @@ const BASELINE: &[(&str, &str, u64, u64)] = &[
     ("pgn", "open", 1564109839, 10000050),
     ("pgn", "scroll", 1564225970, 10001050),
     ("pgn", "end", 1564232090, 10001101),
+    ("log", "open", 122698240, 50),
+    ("log", "scroll", 122887251, 1050),
+    ("log", "end", 122897402, 1100),
+    ("hex", "open", 73851, 4096),
+    ("hex", "scroll", 73851, 4096),
+    ("hex", "end", 73851, 4096),
 ];
 
 #[test]
