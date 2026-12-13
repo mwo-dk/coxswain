@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 import { chunksFor, CHUNK, keyAct, nextSort, buttonFor, isWeb, symbol, markClasses, treeList, hexLines, unbase64 } from "./blocks.js";
 
 test("only the chunks around the screen are fetched, once", () => {
-  assert.deepEqual(chunksFor(0, 30, 1_000_000, new Set()), [[0, CHUNK]]);
-  const far = chunksFor(500_000, 500_030, 1_000_000, new Set());
+  assert.deepEqual(chunksFor(0, 30, 1_000_000, new Map()), [[0, CHUNK]]);
+  const far = chunksFor(500_000, 500_030, 1_000_000, new Map());
   assert.ok(far.length <= 2 && far.every(([a]) => a >= 499_800 && a <= 500_200), JSON.stringify(far));
-  assert.deepEqual(chunksFor(0, 30, 1_000_000, new Set([0])), []);
-  assert.deepEqual(chunksFor(0, 10, 50, new Set()), [[0, 50]], "not past the count");
+  assert.deepEqual(chunksFor(0, 30, 1_000_000, new Map([[0, CHUNK]])), []);
+  assert.deepEqual(chunksFor(0, 10, 50, new Map()), [[0, 50]], "not past the count");
+  assert.deepEqual(chunksFor(0, 10, 5000, new Map([[0, 37]])), [[0, CHUNK]], "a list that grew is asked again");
 });
 
 test("keys follow the focused block, as in the terminal app", () => {
@@ -37,6 +38,7 @@ test("only web addresses open in the browser; symbols and marks", () => {
   assert.deepEqual(symbol("go:b").text, "●");
   assert.deepEqual(symbol("text:17"), { text: "17", cls: "code" });
   assert.deepEqual(symbol("shogi:+R"), { text: "+R", cls: "code" }, "a family not known: its code");
+  assert.deepEqual(symbol("Time: 10:30"), { text: "Time: 10:30", cls: "" }, "plain text with a colon stays whole");
   assert.equal(markClasses(1 | 16), "selected hit");
 });
 
@@ -55,6 +57,10 @@ test("a tree's open branches make one list, without walking its roots", () => {
   assert.deepEqual([l.at(4).parent, l.at(4).index], [null, 2]);
   assert.equal(l.at(1_000_000).node.id, "z");
   assert.ok(l.segs.length <= 3);
+  // A child that repeats an open ancestor's id is drawn closed, not walked for ever.
+  const loop = new Map([[null, new Map([[0, { id: "7", count: 1 }]])], ["7", new Map([[0, { id: "7", count: 1 }]])]]);
+  const ll = treeList(1, new Map([["7", 1]]), (p) => loop.get(p) ?? new Map());
+  assert.equal(ll.length, 2);
 });
 
 test("hex lines and base64", () => {

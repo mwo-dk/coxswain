@@ -7,21 +7,24 @@
 export const CHUNK = 200;
 
 /** The chunks (`[from, to)`) to fetch so rows `first..last` and a screen around them are on
- *  hand, skipping those `have` (a Set of chunk starts) holds or asked for already. */
-export function chunksFor(first, last, count, have) {
+ *  hand. `asked` maps a chunk's start to the end it was asked up to: a chunk is asked again only
+ *  when the count has grown past that (a list still filling keeps its revision). */
+export function chunksFor(first, last, count, asked) {
   const margin = Math.max(CHUNK / 2, last - first);
   const a = Math.max(0, first - margin);
   const b = Math.min(count, last + margin);
   const out = [];
   for (let c = Math.floor(a / CHUNK) * CHUNK; c < b; c += CHUNK) {
-    if (!have.has(c)) out.push([c, Math.min(count, c + CHUNK)]);
+    const end = Math.min(count, c + CHUNK);
+    if ((asked.get(c) ?? -1) < end) out.push([c, end]);
   }
   return out;
 }
 
-/** Fetched parts of one large block: by index, and which chunks were asked for. */
+/** Fetched parts of one large block at one revision: items by index, the chunks asked (start
+ *  to end), marks, a tree's children and open nodes, a pager's pages, a blob's URL. */
 export function store() {
-  return { items: new Map(), asked: new Set() };
+  return { items: new Map(), asked: new Map(), marks: new Map(), kids: new Map(), open: new Map(), pages: new Map(), url: null, hits: null, dropped: false };
 }
 
 /** What `key` (as `keyString` writes it) does in a block of `type`: the keys every preview in
@@ -86,8 +89,11 @@ const CHESS_BLACK = { K: "♚", Q: "♛", R: "♜", B: "♝", N: "♞", P: "♟"
  *  shortcut: figurines and stones, not the app's piece art; the games' part (#1350) draws it. */
 export function symbol(s) {
   if (!s) return { text: "", cls: "" };
+  // Only `family:code` with no space is a symbol; any other text (an option "Time: 10:30") is
+  // shown whole.
+  if (!/^[a-z]+:\S+$/.test(s)) return { text: s, cls: "" };
   const i = s.indexOf(":");
-  const [family, code] = i < 0 ? ["text", s] : [s.slice(0, i), s.slice(i + 1)];
+  const [family, code] = [s.slice(0, i), s.slice(i + 1)];
   if (family === "chess" && /^[wb][KQRBNP]$/.test(code)) return { text: (code[0] === "w" ? CHESS : CHESS_BLACK)[code[1]], cls: `piece ${code[0]}` };
   if (family === "go" && (code === "b" || code === "w")) return { text: code === "b" ? "●" : "○", cls: `stone ${code}` };
   return { text: code, cls: "code" };
@@ -101,6 +107,9 @@ export function markClasses(m) {
 /** A count as the user reads it: "120", or "120+" while still counting. */
 export const countText = (c) => (c ? `${c.n}${c.exact ? "" : "+"}` : "");
 
+/** How deep a tree's branches open. */
+export const MAX_TREE_DEPTH = 64;
+
 /** A tree's open branches as one list. `open` maps a node key to its child count (or is absent
  *  when closed); `kids(parent)` gives what was fetched of a parent's children (a Map by index,
  *  each `{ id, count }`). Returns `{ length, at(i) }`: `at` gives `{ parent, index, depth, node }`
@@ -108,16 +117,22 @@ export const countText = (c) => (c ? `${c.n}${c.exact ? "" : "+"}` : "");
  *  of a million roots costs the open branches, not the roots. */
 export function treeList(rootCount, open, kids) {
   const segs = [];
+  /** The open nodes on the way down: a node whose id repeats one of them (a plugin's symlink
+   *  loop) is drawn closed, and no branch goes deeper than `MAX_TREE_DEPTH`. */
+  const path = new Set();
   const walk = (parent, count, depth) => {
     const fetched = kids(parent);
     const opened = [];
-    for (const [i, n] of fetched) if (n && open.has(n.id)) opened.push(i);
+    if (depth < MAX_TREE_DEPTH) for (const [i, n] of fetched) if (n && open.has(n.id) && !path.has(n.id)) opened.push(i);
     opened.sort((a, b) => a - b);
     let from = 0;
     for (const i of opened) {
       if (i >= count) break;
       segs.push({ parent, from, to: i + 1, depth });
-      walk(fetched.get(i).id, open.get(fetched.get(i).id), depth + 1);
+      const id = fetched.get(i).id;
+      path.add(id);
+      walk(id, open.get(id), depth + 1);
+      path.delete(id);
       from = i + 1;
     }
     if (from < count) segs.push({ parent, from, to: count, depth });

@@ -2,25 +2,23 @@
   // One block of a preview's view (Blocks.svelte): drawn by its type, its large parts fetched
   // only where they are on screen (Rows.svelte draws only those), its keys from coxswain-core.
   // Containers draw their children with this component again. Every text is drawn as text.
-  import { onDestroy, tick } from "svelte";
+  import { tick } from "svelte";
   import Rows from "./Rows.svelte";
   import Block from "./Block.svelte";
   import { t } from "./i18n.svelte.js";
   import { keyString } from "./lib.js";
-  import { CHUNK, chunksFor, store, keyAct, nextSort, symbol, markClasses, countText, treeList, hexLines, unbase64 } from "./blocks.js";
+  import { CHUNK, chunksFor, keyAct, nextSort, symbol, markClasses, countText, treeList, hexLines, unbase64 } from "./blocks.js";
 
-  let { view, index, ctx } = $props();
+  /** `depth`: how deep in containers and pages; past `MAX_DEPTH` nothing more is drawn. */
+  let { view, index, ctx, depth = 0 } = $props();
+  const MAX_DEPTH = 16;
 
-  const b = $derived(view.blocks[index]);
+  const b = $derived(depth > MAX_DEPTH ? null : view.blocks[index]);
   const ROW = 20;
   /** Bumped when a fetch lands: what is drawn from the store is drawn again. */
   let version = $state(0);
-  const st = $derived.by(() => {
-    const key = `${ctx.gen}:${b.id}:${b.revision}`;
-    let s = ctx.stores.get(key);
-    if (!s) ctx.stores.set(key, (s = { ...store(), kids: new Map(), open: new Map(), marks: new Map(), pages: new Map(), url: null }));
-    return s;
-  });
+  /** What was fetched for this block at this revision (Blocks.svelte keeps it while it lasts). */
+  const st = $derived(b ? ctx.store(b.id, b.revision) : null);
   let cursor = $state(0);
   let cell = $state([0, 0]);
   let tab = $state(-1);
@@ -30,62 +28,87 @@
 
   // The thing the view focuses, when it is in this block.
   $effect(() => {
-    const f = ctx.focus;
+    const f = view.focus;
     if (f?.block !== index || !f.target) return;
     if (f.target.cell) cell = f.target.cell;
     if (f.target.row !== undefined) cursor = f.target.row;
   });
+  // A tab the user chose stays until the view shows another one.
+  let lastShown;
+  $effect(() => {
+    if (b?.shown !== lastShown) {
+      lastShown = b?.shown;
+      tab = -1;
+    }
+  });
 
   const tkey = (tg) => JSON.stringify(tg);
-  const marked = (tg) => (version, markClasses(st.marks.get(tkey(tg)) ?? 0));
+  const marked = (tg) => (version, markClasses(st?.marks.get(tkey(tg)) ?? 0));
 
-  /** Fetched answer into the store: marks, then the chunk's items from `from`. */
-  function land(r, from, items) {
+  /** A fetched answer into the store it was asked for: marks, then the items from `from`. */
+  function land(s, r, from, items) {
     if (!r) return;
-    for (const [tg, m] of r.marks ?? []) st.marks.set(tkey(tg), m);
-    items(r).forEach((x, i) => st.items.set(from + i, x));
+    for (const [tg, m] of r.marks ?? []) s.marks.set(tkey(tg), m);
+    items(r).forEach((x, i) => s.items.set(from + i, x));
     version++;
   }
 
+  /** The range drawn last: a fetch for the same range came from a count that grew, not from
+   *  the user (`redraw`: it keeps no session alive). */
+  let drawn = "";
+  const fresh = (first, last) => {
+    const now = `${first}:${last}`;
+    const same = now === drawn;
+    drawn = now;
+    return same;
+  };
+
   function fetchRange(first, last) {
-    const n = b.count?.n ?? 0;
-    for (const [a, z] of chunksFor(first, last, n, st.asked)) {
-      st.asked.add(a);
-      const want = b.type === "table" ? { rows: [a, z] } : { lines: [a, z] };
-      ctx.fetch(b.id, b.revision, want).then((r) => land(r, a, (r) => (b.type === "table" ? r.rows : r.lines) ?? []));
+    const s = st;
+    const redraw = fresh(first, last);
+    for (const [a, z] of chunksFor(first, last, b.count?.n ?? 0, s.asked)) {
+      s.asked.set(a, z);
+      const table = b.type === "table";
+      ctx.fetch(b.id, b.revision, table ? { rows: [a, z] } : { lines: [a, z] }, redraw).then((r) => land(s, r, a, (r) => (table ? r.rows : r.lines) ?? []));
     }
   }
 
   function fetchBytes(first, last) {
-    const n = Math.ceil((b.end - b.start) / 16);
-    for (const [a, z] of chunksFor(first, last, n, st.asked)) {
-      st.asked.add(a);
-      ctx.fetch(b.id, b.revision, { bytes: [b.start + a * 16, Math.min(b.end, b.start + z * 16)] }).then((r) => r && land(r, a, (r) => hexLines(unbase64(r.bytes), r.start)));
+    const s = st;
+    const { start, end } = b;
+    for (const [a, z] of chunksFor(first, last, Math.ceil((end - start) / 16), s.asked)) {
+      s.asked.set(a, z);
+      ctx.fetch(b.id, b.revision, { bytes: [start + a * 16, Math.min(end, start + z * 16)] }).then((r) => r && land(s, r, a, (r) => hexLines(unbase64(r.bytes), r.start)));
     }
   }
 
   // A tree: the open branches as one list; children fetched by parent and chunk.
   const tree = $derived.by(() => {
     version;
-    return b.type === "tree" ? treeList(b.count.n, st.open, (p) => st.kids.get(p) ?? new Map()) : null;
+    return b?.type === "tree" ? treeList(b.count.n, st.open, (p) => st.kids.get(p) ?? new Map()) : null;
   });
   function fetchTree(first, last) {
+    const s = st;
+    const t = tree;
+    const redraw = fresh(first, last);
     const a = Math.max(0, first - CHUNK / 2);
-    const z = Math.min(tree.length, last + CHUNK / 2);
+    const z = Math.min(t.length, last + CHUNK / 2);
     for (let i = a; i < z; i++) {
-      const at = tree.at(i);
+      const at = t.at(i);
       if (at.node) continue;
       const c = Math.floor(at.index / CHUNK) * CHUNK;
+      const count = at.parent === null ? b.count.n : s.open.get(at.parent);
+      const end = Math.min(count, c + CHUNK);
       const key = `${at.parent}:${c}`;
-      if (st.asked.has(key)) continue;
-      st.asked.add(key);
-      const count = at.parent === null ? b.count.n : st.open.get(at.parent);
-      ctx.fetch(b.id, b.revision, { children: [at.parent, c, Math.min(count, c + CHUNK)] }).then((r) => {
+      // Asked already, unless the count grew past what was asked.
+      if ((s.asked.get(key) ?? -1) >= end) continue;
+      s.asked.set(key, end);
+      ctx.fetch(b.id, b.revision, { children: [at.parent, c, end] }, redraw).then((r) => {
         if (!r?.nodes) return;
-        for (const [tg, m] of r.marks ?? []) st.marks.set(tkey(tg), m);
-        const kids = st.kids.get(at.parent) ?? new Map();
+        for (const [tg, m] of r.marks ?? []) s.marks.set(tkey(tg), m);
+        const kids = s.kids.get(at.parent) ?? new Map();
         r.nodes.forEach((n, j) => kids.set(c + j, n));
-        st.kids.set(at.parent, kids);
+        s.kids.set(at.parent, kids);
         version++;
       });
     }
@@ -97,59 +120,72 @@
     version++;
   }
 
-  /** The rows Rows.svelte draws: any list with `length` and `slice`, items fetched or not. */
+  /** The rows Rows.svelte draws: one list for the store, whose length and items follow what
+   *  lands, so a fetch draws again without Rows taking it for a new list (and scrolling). */
   const rows = $derived.by(() => {
-    version;
-    const at = (i) => (tree ? { path: i, ...tree.at(i) } : { path: i, v: st.items.get(i) });
-    const length = tree ? tree.length : b.type === "bytes" ? Math.ceil((b.end - b.start) / 16) : (b.count?.n ?? 0);
-    return { length, listed: version, slice: (a, z) => Array.from({ length: Math.max(0, Math.min(z, length) - a) }, (_, j) => at(a + j)) };
+    const s = st;
+    const blk = b;
+    if (!s || !blk) return { length: 0, slice: () => [] };
+    const length = () => (tree ? tree.length : blk.type === "bytes" ? Math.ceil((blk.end - blk.start) / 16) : (blk.count?.n ?? 0));
+    return {
+      listed: 0,
+      get length() {
+        version;
+        return length();
+      },
+      slice(a, z) {
+        version;
+        const n = length();
+        return Array.from({ length: Math.max(0, Math.min(z, n) - a) }, (_, j) => (tree ? { path: a + j, ...tree.at(a + j) } : { path: a + j, v: s.items.get(a + j) }));
+      },
+    };
   });
 
-  // A picture or media from a file: its bytes as a blob, shown by the app's own viewers.
-  // A picture of tiles: the level that fits the pane, each tile fetched once.
+  // A picture or media from a file: its bytes as a blob, shown by the app's own viewers, read
+  // once for the store. A picture of tiles: the level that fits the pane, each tile once.
   let tiles = $state.raw([]);
   $effect(() => {
+    if (!b) return;
     const src = b.type === "picture" ? b.source : b.type === "media" ? { file: [b.start, b.end], mime: b.mime } : null;
     if (!src) return;
-    let alive = true;
+    const s = st;
     if (src.file) {
-      if (st.url) return;
+      if (s.asked.has("file")) return;
+      s.asked.set("file", 1);
       ctx.fetch(b.id, b.revision, { bytes: src.file }).then((r) => {
-        if (!alive || !r) return;
-        st.url = URL.createObjectURL(new Blob([unbase64(r.bytes)], { type: src.mime }));
+        if (!r || s.dropped) return;
+        s.url = URL.createObjectURL(new Blob([unbase64(r.bytes)], { type: src.mime }));
         version++;
       });
     } else if (src.tiles !== undefined) {
       const n = src.tiles;
       const fit = Math.max(1, width || 600);
-      const level = n ? Math.max(0, Math.ceil(Math.log2(b.width / fit))) : 0;
-      const side = n ?? Math.max(b.width, b.height);
-      const cols = Math.min(16, Math.ceil((b.width >> level) / side));
-      const rws = Math.min(16, Math.ceil((b.height >> level) / side));
+      const level = n ? Math.min(30, Math.max(0, Math.ceil(Math.log2(b.width / fit)))) : 0;
+      const side = Math.max(1, n ?? Math.max(b.width, b.height));
+      const cols = Math.min(16, Math.ceil(Math.floor(b.width / 2 ** level) / side));
+      const rws = Math.min(16, Math.ceil(Math.floor(b.height / 2 ** level) / side));
       const want = [];
       for (let r = 0; r < rws; r++) for (let c = 0; c < cols; c++) want.push([level, c, r]);
       tiles = want.map(([l, c, r]) => ({ key: `${l}/${c}/${r}`, c, r, side, level: l }));
       for (const [l, c, r] of want) {
         const k = `tile ${l}/${c}/${r}`;
-        if (st.items.has(k) || st.asked.has(k)) continue;
-        st.asked.add(k);
-        ctx.fetch(b.id, b.revision, { tile: [l, c, r] }).then((x) => x?.tile && (st.items.set(k, `data:image/png;base64,${x.tile}`), version++));
+        if (s.items.has(k) || s.asked.has(k)) continue;
+        s.asked.set(k, 1);
+        ctx.fetch(b.id, b.revision, { tile: [l, c, r] }).then((x) => x?.tile && (s.items.set(k, `data:image/png;base64,${x.tile}`), version++));
       }
     }
-    return () => (alive = false);
-  });
-  onDestroy(() => {
-    // A blob stays while its block may come back in the next view; the store goes with the session.
   });
 
-  // A pager's page, fetched as a view of its own.
+  // A pager's page, fetched as a view of its own (blocks.rs drops a pager inside it).
   const page = $derived.by(() => {
     version;
-    if (b.type !== "pager") return null;
-    const p = st.pages.get(b.current);
+    if (b?.type !== "pager") return null;
+    const s = st;
+    const at = b.current;
+    const p = s.pages.get(at);
     if (p === undefined) {
-      st.pages.set(b.current, null);
-      ctx.fetch(b.id, b.revision, { page: b.current }).then((r) => r?.page && (st.pages.set(b.current, r.page), version++));
+      s.pages.set(at, null);
+      ctx.fetch(b.id, b.revision, { page: at }).then((r) => r?.page && (s.pages.set(at, r.page), version++));
     }
     return p ?? null;
   });
@@ -171,6 +207,7 @@
     const n = rows.length;
     const screen = Math.max(1, Math.floor(height / ROW) - 1);
     const to = (i) => (cursor = Math.max(0, Math.min(n - 1, i)));
+    if (n === 0 && (act.move || act.screen || act.ends !== undefined || act === "pick") && b.type !== "grid") return;
     if (act.step) step(act.step);
     else if (act.tab) tab = Math.max(0, Math.min(b.labels.length - 1, shownTab + act.tab));
     else if (b.type === "grid" && act.move) cell = [Math.max(0, Math.min(b.columns - 1, cell[0] + act.move[0])), Math.max(0, Math.min(b.rows - 1, cell[1] + act.move[1]))];
@@ -227,12 +264,12 @@
     if (ev.key === "Escape" && !b.query) filtering = false;
     el.focus();
   }
-  const takesKeys = $derived(["text", "bytes", "table", "tree", "grid", "pager", "timeline", "tabs"].includes(b.type) || (b.type === "picture" && b.regions.length > 0));
-  const shownTab = $derived(tab >= 0 && tab < (b.children?.length ?? 0) ? tab : (b.shown ?? 0));
+  const takesKeys = $derived(["text", "bytes", "table", "tree", "grid", "pager", "timeline", "tabs"].includes(b?.type) || (b?.type === "picture" && b?.regions.length > 0));
+  const shownTab = $derived(tab >= 0 && tab < (b?.children?.length ?? 0) ? tab : (b?.shown ?? 0));
   /** A grid's cells start past its labels: every item is placed, so the arrows can lie over them. */
-  const gx = $derived(b.row_labels?.length ? 1 : 0);
-  const gy = $derived(b.column_labels?.length ? 1 : 0);
-  const scale = $derived(b.type === "picture" && b.width ? Math.min(1, (width || b.width) / b.width) : 1);
+  const gx = $derived(b?.row_labels?.length ? 1 : 0);
+  const gy = $derived(b?.column_labels?.length ? 1 : 0);
+  const scale = $derived(b?.type === "picture" && b?.width ? Math.min(1, (width || b?.width) / b?.width) : 1);
 </script>
 
 {#snippet spans(line)}
@@ -313,7 +350,7 @@
         <button title="End" onclick={() => step("last")}>⏭</button>
       </div>
       {#if b.type === "pager"}
-        {#if page?.blocks?.[0]}<div class="page"><Block view={page} index={0} {ctx} /></div>{:else}<p class="more">{t("preview.reading")}</p>{/if}
+        {#if page?.blocks?.[0]}<div class="page"><Block view={page} index={0} {ctx} depth={depth + 1} /></div>{:else}<p class="more">{t("preview.reading")}</p>{/if}
       {:else}
         <Rows class="lines" items={rows} rowH={ROW} cursor={b.current} onrange={fetchRange}>
           {#snippet row(e, i)}
@@ -346,7 +383,7 @@
       </div>
     {:else if b.type === "buttons"}
       <div class="buttons">
-        {#each b.buttons as x (x.id)}
+        {#each b.buttons as x, i (i)}
           {#if prompting === x.id}
             <!-- svelte-ignore a11y_autofocus -->
             <input autofocus placeholder={x.prompt} aria-label={x.prompt} bind:value={typed}
@@ -364,7 +401,7 @@
       </div>
     {:else if b.type === "choice"}
       <label class="choice">{b.label}
-        <select value={b.chosen} onchange={(ev) => ctx.send({ choose: [b.id, +ev.currentTarget.value] })}>
+        <select value={b.chosen} onchange={(ev) => ctx.send({ choose: [b.choice, +ev.currentTarget.value] })}>
           {#each b.options as o, i (i)}<option value={i}>{o}</option>{/each}
         </select>
       </label>
@@ -380,10 +417,10 @@
       <div class="tabs" role="tablist">
         {#each b.labels as l, i (i)}<button role="tab" class:on={i === shownTab} aria-selected={i === shownTab} onclick={() => (tab = i)}>{l}</button>{/each}
       </div>
-      {#if b.children[shownTab] !== undefined}<div class="tabbody">{#key b.children[shownTab]}<Block {view} index={b.children[shownTab]} {ctx} />{/key}</div>{/if}
+      {#if b.children[shownTab] !== undefined}<div class="tabbody">{#key b.children[shownTab]}<Block {view} index={b.children[shownTab]} {ctx} depth={depth + 1} />{/key}</div>{/if}
     {:else if b.type === "split"}
       <div class="split" class:across={b.across}>
-        {#each b.children as c, i (c)}<div class="part" style:flex="{b.shares[i] ?? 1} 1 0"><Block {view} index={c} {ctx} /></div>{/each}
+        {#each b.children as c, i (c)}<div class="part" style:flex="{b.shares[i] ?? 1} 1 0"><Block {view} index={c} {ctx} depth={depth + 1} /></div>{/each}
       </div>
     {:else if b.type === "web"}
       <!-- The sealed web view (#1348) mounts here, given as `web` to Blocks.svelte. -->

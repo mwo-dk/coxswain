@@ -383,7 +383,9 @@ export function viewEnd(layout, i) {
  *  list, the BOM tree): "theirs" when it is not in one or is a function key, "panels" for Esc,
  *  which gives the keys back to the panels (blurring the view), "view" for the rest. */
 export function keyOwner(el, k) {
-  if (!el?.closest?.(".bom-keys, .chess-keys, .log-keys, .block-keys") || /^F\d+$/.test(k)) return "theirs";
+  // Function keys with any modifier (Shift+F10 opens the action menu) and the menu key are the
+  // app's everywhere.
+  if (!el?.closest?.(".bom-keys, .chess-keys, .log-keys, .block-keys") || /(^|\+)F\d+$/.test(k) || k === "Menu") return "theirs";
   return k === "Esc" ? "panels" : "view";
 }
 

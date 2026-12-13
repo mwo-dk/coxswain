@@ -27,12 +27,29 @@ type Res<T> = Result<T, String>;
 const MAX_READ: u64 = 64 << 20;
 /// The most cells of a grid (64 x 64).
 const MAX_CELLS: u32 = 64 * 64;
+/// The most items of a list a view sends whole (note lines, fields, buttons, regions, labels,
+/// options, columns, arrows) and the most spans of a line: a page draws these all at once.
+const MAX_WHOLE: usize = 2000;
+/// The deepest containers (tabs and splits) nest.
+const MAX_DEPTH: u32 = 16;
 
 /// One preview open: its host, and the file ranges its last view lets the page read, by block id.
 struct Open<P: Preview> {
     host: Host<P>,
     files: Files,
+    /// Kept across views (a page the page keeps names its own), dropped with the generation.
     ranges: HashMap<u32, (u32, Range<u64>)>,
+    /// The generation `ranges` belong to.
+    generation: u32,
+    /// The session asked for a file (`pick_file`): only then is one handed in.
+    picking: bool,
+}
+
+impl<P: Preview> Open<P> {
+    fn new(host: Host<P>) -> Self {
+        let files = host.files().clone();
+        Open { generation: host.generation(), host, files, ranges: HashMap::new(), picking: false }
+    }
 }
 
 type Shared = Arc<Mutex<Open<Session>>>;
@@ -80,6 +97,9 @@ fn part<'v, T>(v: &'v [T], r: &Range<u32>) -> &'v [T] {
 
 struct Out<'a, 'b> {
     a: &'a Arena<'b>,
+    /// Drawing a pager's page: a pager inside it is dropped, as the contract says, so pages
+    /// never nest.
+    page: bool,
     ranges: &'a mut HashMap<u32, (u32, Range<u64>)>,
     files: &'a Files,
 }
@@ -96,12 +116,13 @@ impl Out<'_, '_> {
         self.a.texts.get(i as usize).map(|t| self.text(t)).unwrap_or_default()
     }
     fn texts(&self, r: &Range<u32>) -> Vec<String> {
-        part(&self.a.texts, r).iter().map(|t| self.text(t)).collect()
+        part(&self.a.texts, r).iter().take(MAX_WHOLE).map(|t| self.text(t)).collect()
     }
     /// A line: its spans, each `{t, r}` (text, role), a link with `l`.
     fn spans(&self, r: &Range<u32>) -> Value {
         part(&self.a.spans, r)
             .iter()
+            .take(MAX_WHOLE)
             .map(|s| {
                 let mut o = json!({ "t": self.text(&s.text), "r": role(s.role) });
                 if let Some(l) = &s.link {
@@ -115,7 +136,10 @@ impl Out<'_, '_> {
             .collect()
     }
     fn lines(&self, r: &Range<u32>) -> Vec<Value> {
-        part(&self.a.lines, r).iter().map(|l| self.spans(l)).collect()
+        self.lines_at_most(r, MAX_WHOLE)
+    }
+    fn lines_at_most(&self, r: &Range<u32>, most: usize) -> Vec<Value> {
+        part(&self.a.lines, r).iter().take(most).map(|l| self.spans(l)).collect()
     }
 
     /// A file range the page may read, clamped to the file; none for a file not handed in.
@@ -137,14 +161,16 @@ impl Out<'_, '_> {
         }
         let mut owned = HashSet::new();
         let mut children: Vec<Vec<u32>> = vec![vec![]; a.blocks.len()];
+        let mut depth = vec![0u32; a.blocks.len()];
         for i in 0..a.blocks.len() {
-            if !reach[i] {
+            if !reach[i] || depth[i] >= MAX_DEPTH {
                 continue;
             }
             if let Block::Tabs { children: r, .. } | Block::Split { children: r, .. } = &a.blocks[i].block {
-                for &c in part(&a.children, r) {
+                for &c in part(&a.children, r).iter().take(MAX_WHOLE) {
                     if (c as usize) > i && (c as usize) < reach.len() && owned.insert(c) {
                         reach[c as usize] = true;
+                        depth[c as usize] = depth[i] + 1;
                         children[i].push(c);
                     }
                 }
@@ -156,7 +182,8 @@ impl Out<'_, '_> {
             "title": self.text(&h.title),
             "status": self.text(&h.status),
             "busy": h.busy,
-            "focus": h.focus.map(|(b, t)| json!({ "block": b, "target": target(t) })),
+            // A view's focus names a block by its index: one not drawn is no focus.
+            "focus": h.focus.filter(|(b, _)| reach.get(*b as usize) == Some(&true)).map(|(b, t)| json!({ "block": b, "target": target(t) })),
             "ask": ask,
             "blocks": blocks,
         })
@@ -170,7 +197,7 @@ impl Out<'_, '_> {
             Block::Note { lines } => json!({ "type": "note", "lines": self.lines(lines) }),
             Block::Fields { pairs } => json!({
                 "type": "fields",
-                "pairs": part(&a.pairs, pairs).iter().map(|(k, v)| [self.text(k), self.text(v)]).collect::<Vec<_>>(),
+                "pairs": part(&a.pairs, pairs).iter().take(MAX_WHOLE).map(|(k, v)| [self.text(k), self.text(v)]).collect::<Vec<_>>(),
             }),
             Block::Text { lines, language, wrap } => json!({ "type": "text", "count": count(*lines), "language": self.texted(*language), "wrap": wrap }),
             Block::Bytes { file, range } => match self.range(id, *file, range) {
@@ -196,9 +223,10 @@ impl Out<'_, '_> {
                 };
                 json!({
                     "type": "picture", "width": width, "height": height, "source": source, "alt": self.texted(*alt),
-                    "regions": part(&a.regions, regions).iter().map(|r| json!([r.x, r.y, r.width, r.height, self.text(&r.tip)])).collect::<Vec<_>>(),
+                    "regions": part(&a.regions, regions).iter().take(MAX_WHOLE).map(|r| json!([r.x, r.y, r.width, r.height, self.text(&r.tip)])).collect::<Vec<_>>(),
                 })
             }
+            Block::Pager { .. } if self.page => Value::Null,
             Block::Pager { pages, current } => json!({ "type": "pager", "count": count(*pages), "current": current }),
             Block::Timeline { steps, current } => json!({ "type": "timeline", "count": count(*steps), "current": current }),
             Block::Grid { on, columns, rows, cells, column_labels, row_labels, arrows } => {
@@ -208,17 +236,17 @@ impl Out<'_, '_> {
                 json!({
                     "type": "grid", "points": *on == GridOn::Points, "columns": columns, "rows": rows, "cells": cells,
                     "column_labels": labels(column_labels, columns), "row_labels": labels(row_labels, rows),
-                    "arrows": part(&a.arrows, arrows).iter().filter(|((c0, r0), (c1, r1))| *c0.max(c1) < columns && *r0.max(r1) < rows).map(|(f, t)| [f.0, f.1, t.0, t.1]).collect::<Vec<_>>(),
+                    "arrows": part(&a.arrows, arrows).iter().take(MAX_WHOLE).filter(|((c0, r0), (c1, r1))| *c0.max(c1) < columns && *r0.max(r1) < rows).map(|(f, t)| [f.0, f.1, t.0, t.1]).collect::<Vec<_>>(),
                 })
             }
             Block::Buttons { buttons } => json!({
                 "type": "buttons",
-                "buttons": part(&a.buttons, buttons).iter().map(|b| json!({
+                "buttons": part(&a.buttons, buttons).iter().take(MAX_WHOLE).map(|b| json!({
                     "id": self.text(&b.id), "label": self.text(&b.label), "key": usable(&self.text(&b.key)), "enabled": b.enabled, "prompt": self.text(&b.prompt),
                 })).collect::<Vec<_>>(),
             }),
             Block::Choice { id: cid, label, options, chosen } => json!({
-                "type": "choice", "id": self.texted(*cid), "label": self.texted(*label), "options": self.texts(options), "chosen": chosen,
+                "type": "choice", "choice": self.texted(*cid), "label": self.texted(*label), "options": self.texts(options), "chosen": chosen,
             }),
             Block::Media { file, range, mime, alt } => {
                 let mime = self.texted(*mime);
@@ -229,7 +257,7 @@ impl Out<'_, '_> {
             }
             Block::Tabs { labels, shown, .. } => json!({ "type": "tabs", "labels": self.texts(labels), "children": children, "shown": shown }),
             Block::Split { across, shares, .. } => json!({
-                "type": "split", "across": across, "children": children, "shares": part(&a.shares, shares),
+                "type": "split", "across": across, "children": children, "shares": part(&a.shares, shares).iter().take(MAX_WHOLE).collect::<Vec<_>>(),
             }),
             // The sealed web view (#1348) mounts where the page meets this block.
             Block::Web { entry, .. } => json!({ "type": "web", "entry": self.texted(*entry) }),
@@ -244,17 +272,21 @@ impl Out<'_, '_> {
     /// A chunk: what `fetch` got ready, with the marks on fetched things.
     fn chunk(&mut self) -> Value {
         let a = self.a;
-        let marks: Vec<Value> = a.marks.iter().map(|(t, m)| json!([target(*t), m.0])).collect();
+        let marks: Vec<Value> = a.marks.iter().take(p::MAX_HITS as usize).map(|(t, m)| json!([target(*t), m.0])).collect();
         let mut o = match a.got {
             p::Got::None => json!({}),
-            p::Got::Lines => json!({ "lines": self.lines(&(0..a.lines.len() as u32)) }),
-            p::Got::Rows => json!({ "rows": a.rows.iter().map(|r| self.lines(r)).collect::<Vec<_>>() }),
+            // No more than one fetch may ask for, whatever the session wrote.
+            p::Got::Lines => json!({ "lines": self.lines_at_most(&(0..a.lines.len() as u32), p::MAX_LINES as usize) }),
+            p::Got::Rows => json!({ "rows": a.rows.iter().take(p::MAX_ROWS as usize).map(|r| self.lines(r)).collect::<Vec<_>>() }),
             p::Got::Nodes => json!({
-                "nodes": a.nodes.iter().map(|n| json!({ "id": n.id.to_string(), "label": self.spans(&n.label), "cells": self.texts(&n.cells), "count": count(n.children) })).collect::<Vec<_>>(),
+                "nodes": a.nodes.iter().take(p::MAX_NODES as usize).map(|n| json!({ "id": n.id.to_string(), "label": self.spans(&n.label), "cells": self.texts(&n.cells), "count": count(n.children) })).collect::<Vec<_>>(),
             }),
             p::Got::Tile(png) => json!({ "tile": base64(png) }),
-            p::Got::Page => json!({ "page": self.view() }),
-            p::Got::Hits => json!({ "hits": a.hits }),
+            p::Got::Page => {
+                self.page = true;
+                json!({ "page": self.view() })
+            }
+            p::Got::Hits => json!({ "hits": a.hits.iter().take(p::MAX_HITS as usize).collect::<Vec<_>>() }),
         };
         o["marks"] = marks.into();
         o
@@ -381,13 +413,16 @@ fn at_most(a: u64, b: u64, max: u64) -> Range<u64> {
 
 impl<P: Preview> Open<P> {
     fn view(&mut self) -> Value {
-        let Open { host, files, ranges } = self;
+        let Open { host, files, ranges, generation: was, .. } = self;
         if let Some(Stop::Capped(why)) = host.stopped() {
             return json!({ "stopped": shown(why) });
         }
         let generation = host.generation();
-        ranges.clear();
-        let v = host.view(|a| Out { a, ranges, files }.view());
+        if generation != *was {
+            ranges.clear();
+            *was = generation;
+        }
+        let v = host.view(|a| Out { a, page: false, ranges, files }.view());
         let mut v = v.unwrap_or_else(|| json!({ "blocks": [] }));
         v["generation"] = generation.into();
         v
@@ -397,9 +432,24 @@ impl<P: Preview> Open<P> {
         let r = match &ev {
             Ev::View => Ok(Next::View),
             Ev::OpenAgain => self.host.open_again(now).map(|()| Next::View),
-            Ev::Picked(path) => self.host.picked(path.clone().map(p::Source::Path), now),
+            Ev::Picked(_) if !self.picking => return Err("no file was asked for".into()),
+            Ev::Picked(path) => {
+                if let Some(p) = path {
+                    crate::here(p)?;
+                }
+                self.picking = false;
+                self.host.picked(path.clone().map(p::Source::Path), now)
+            }
             ev => self.host.event(event(ev), now),
         };
+        if let Ok(Next::PickFile(_)) = &r {
+            self.picking = true;
+        }
+        // A tick on a session stopped while idle wakes nothing: the page stops ticking until the
+        // user does something.
+        if matches!(ev, Ev::Tick) && self.host.stopped().is_some() {
+            return Ok(json!({ "next": "same", "asleep": true }));
+        }
         Ok(match r {
             Ok(Next::View) => json!({ "next": "view", "view": self.view() }),
             Ok(Next::Same) => json!({ "next": "same" }),
@@ -426,9 +476,9 @@ impl<P: Preview> Open<P> {
             Wants::Page(n) => Want::Page(n),
             Wants::Hits(a, b) => Want::Hits(at_most(a, b, p::MAX_HITS)),
         };
-        let Open { host, files, ranges } = self;
+        let Open { host, files, ranges, .. } = self;
         // A page's view may name file ranges too: they add to the view's.
-        let draw = |a: &Arena<'_>| Out { a, ranges, files }.chunk();
+        let draw = |a: &Arena<'_>| Out { a, page: false, ranges, files }.chunk();
         let r = if redraw { host.refetch(block, revision, want, draw) } else { host.fetch(block, revision, want, now, draw) };
         r.map_err(|e| match e {
             Error::Stale => "stale".to_string(),
@@ -493,8 +543,7 @@ pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, heigh
             return Ok(json!({ "arm": "legacy" }));
         }
         let arm = if host.view_kind() == Kind::Web { "web" } else { "blocks" };
-        let files = host.files().clone();
-        let mut o = Open { host, files, ranges: HashMap::new() };
+        let mut o = Open::new(host);
         let view = o.view();
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         OPEN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(id, Arc::new(Mutex::new(o)));
@@ -523,11 +572,15 @@ pub async fn preview_fetch(id: u64, block: u32, revision: u32, want: Wants, redr
     crate::blocking(move || o.lock().unwrap_or_else(|e| e.into_inner()).fetch(block, revision, want, redraw.unwrap_or(false), Instant::now())).await
 }
 
+/// Drops the session, off the main thread: a plugin's instance may take a moment to go.
 #[tauri::command]
-pub fn preview_close(id: u64) {
-    if let Some(open) = OPEN.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-        open.remove(&id);
-    }
+pub async fn preview_close(id: u64) -> Res<()> {
+    let gone = OPEN.lock().unwrap_or_else(|e| e.into_inner()).as_mut().and_then(|open| open.remove(&id));
+    crate::blocking(move || {
+        drop(gone);
+        Ok(())
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -602,9 +655,8 @@ mod tests {
     fn demo(name: &str) -> (Open<Demo>, Gone) {
         let f = std::env::temp_dir().join(format!("coxswain-blocks-{name}-{}", std::process::id()));
         std::fs::write(&f, b"0123456789").unwrap();
-        let files = Files::path(&f);
-        let host = Host::<Demo>::open(files.clone(), "demo", Offer::desktop("en-GB", 800, 600), Instant::now()).unwrap();
-        (Open { host, files, ranges: HashMap::new() }, Gone(f))
+        let host = Host::<Demo>::open(Files::path(&f), "demo", Offer::desktop("en-GB", 800, 600), Instant::now()).unwrap();
+        (Open::new(host), Gone(f))
     }
 
     #[test]
@@ -646,6 +698,8 @@ mod tests {
         assert_eq!((b["bytes"].as_str(), b["start"].as_u64()), (Some(base64(b"23").as_str()), Some(2)), "only the block's range");
         assert_eq!(o.fetch(1, 0, Wants::Bytes(0, 4), false, now).unwrap_err(), "stale", "a block with no file range reads nothing");
 
+        assert!(o.event(Ev::Picked(Some("/etc/passwd".into())), now).is_err(), "no file handed in unasked");
+
         let e: Ev = serde_json::from_value(json!({ "press": ["cap", null] })).unwrap();
         assert_eq!(o.event(e, now).unwrap()["view"], json!({ "stopped": "fuel" }));
         let r = o.event(Ev::OpenAgain, now).unwrap();
@@ -654,9 +708,27 @@ mod tests {
     }
 
     #[test]
+    fn a_page_holds_no_pager_and_wide_lists_are_cut() {
+        let files = Files::default();
+        let mut ranges = HashMap::new();
+        let mut a: Arena<'static> = Arena::default();
+        a.block(1, 0, Block::Pager { pages: Count::Exact(3), current: 0 });
+        let v = Out { a: &a, page: true, ranges: &mut ranges, files: &files }.view();
+        assert_eq!(v["blocks"][0], Value::Null, "pages never nest");
+        let mut a: Arena<'static> = Arena::default();
+        let r = a.texts((0..MAX_WHOLE * 3).map(|_| "x"));
+        a.block(1, 0, Block::Choice { id: 0, label: 0, options: r, chosen: 0 });
+        a.children.extend((1..10_000).collect::<Vec<u32>>());
+        let v = Out { a: &a, page: false, ranges: &mut ranges, files: &files }.view();
+        assert_eq!(v["blocks"][0]["options"].as_array().unwrap().len(), MAX_WHOLE);
+        assert_eq!(v["blocks"][0]["choice"], "x", "the choice's own id, apart from the block's");
+    }
+
+    #[test]
     fn json_in_and_out() {
         assert_eq!(usable("m").as_deref(), Some("m"));
-        assert_eq!(usable("ctrl+right").as_deref(), Some("Ctrl+Right"));
+        assert_eq!(usable("ctrl+s").as_deref(), Some("Ctrl+s"));
+        assert_eq!(usable("ctrl+right"), None, "the arrows are the preview's with any modifier");
         for taken in ["Left", "Enter", "Tab", "F3", "s", "n", "/", "Esc", "", "nonsense"] {
             assert_eq!(usable(taken), None, "{taken}");
         }
