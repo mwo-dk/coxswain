@@ -47,6 +47,7 @@ use coxswain_core::history::{self, Lasts};
 use coxswain_core::helper::{self, Client};
 use coxswain_core::find::{self, Found, Kind, Off, Row};
 use coxswain_core::index::{self, State};
+use coxswain_core::preview::{Files, Offer, Preview, Session};
 use coxswain_core::tools::Line;
 use coxswain_core::undo::Record;
 use ratatui::crossterm::event::{self, Event, KeyCode as CK, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
@@ -2063,82 +2064,18 @@ impl App {
                     {
                         return self.plugin_view(e, c);
                     }
-                    let any = if a == Action::View { coxswain_core::viewers::detect_any(&e) } else { "" };
-                    // Its module off (`[modules] off`): shown as text or hex, and the first time,
-                    // which module would show it.
-                    let mut kind = any;
-                    if let Some(m) = coxswain_core::modules::off_for(any) {
-                        // Provenance off, a statement that carries a CycloneDX BOM: the BOM viewer.
-                        if m.id == "provenance" && coxswain_core::modules::on("bom") && coxswain_core::bom::sniff(&e) {
-                            kind = "bom";
-                        } else {
-                            self.view_or_edit(a, &e);
-                            return self.module_off(m);
-                        }
+                    if a != Action::View {
+                        return self.view_or_edit(a, &e);
                     }
-                    // An e-book calibre reads: its title, authors and text.
-                    #[cfg(feature = "ebooks")]
-                    if kind == "ebook" {
-                        return self.ebook_view(e);
+                    // The one door (#1325): core opens the file's preview session by its kind,
+                    // and the session's arm draws it. Each part of #1325 adds its arm here.
+                    let any = coxswain_core::viewers::detect_any(&e);
+                    let (w, h) = terminal::size().unwrap_or((80, 24));
+                    let offer = Offer::terminal(coxswain_core::i18n::language(), w.into(), h.into());
+                    match Session::open(Files::path(e.clone()), any, &offer, None) {
+                        Ok((Session::Legacy(_), _)) => self.legacy_view(e, any),
+                        Err(err) => self.status = Some(err.to_string()),
                     }
-                    // An old picture, a tracker module, a model, a workbook, an Outlook message: what
-                    // it holds, as text. Also a local model known only by its bytes (a store's blob).
-                    if a == Action::View
-                        && let Some(r) = coxswain_core::facts::text_copy(&e)
-                    {
-                        match r {
-                            Ok((text, format)) => return self.view_copy(&text, &e, format),
-                            Err(err) => self.status = Some(err),
-                        }
-                    }
-                    // A database, a dBase table or a Parquet file: its tables and first rows, as text.
-                    #[cfg(feature = "data")]
-                    if matches!(kind, "sqlite" | "parquet") {
-                        match coxswain_core::tables::text_copy(&e) {
-                            Ok(text) => return self.view_copy(&text, &e, coxswain_core::tables::format(&e).into()),
-                            // Not a database after all: the pager shows it as it is.
-                            Err(err) => self.status = Some(err),
-                        }
-                    }
-                    // A statement whose provenance does not open may still carry a CycloneDX BOM.
-                    #[cfg_attr(not(feature = "provenance"), allow(unused_mut))]
-                    #[cfg_attr(not(feature = "bom"), allow(unused_variables, unused_assignments))]
-                    let mut bom = kind == "bom";
-                    #[cfg(feature = "provenance")]
-                    if kind == "provenance" {
-                        let other = Some(self.panels[self.active ^ 1].dir.clone());
-                        match provenance::Viewer::open(&e, other) {
-                            Ok(v) => return self.dialog = Some(Dialog::Provenance(Box::new(v))),
-                            // Not readable as provenance after all: a BOM, or the pager shows it as it is.
-                            Err(err) => {
-                                self.status = Some(err.to_string());
-                                bom = coxswain_core::bom::sniff(&e);
-                            }
-                        }
-                    }
-                    // A recording with its transcript: the transcript, as text.
-                    if a == Action::View
-                        && coxswain_core::transcribe::is_speech(&e)
-                        && let Some(tr) = self.index.transcript(&e).filter(|t| !t.text.is_empty())
-                    {
-                        match coxswain_core::transcribe::text_copy(&e, &tr) {
-                            Ok(copy) => return self.view_copy(&copy, &e, t!("whisper.transcript")),
-                            Err(err) => self.status = Some(err),
-                        }
-                    }
-                    if matches!(kind, "chess" | "go") {
-                        return self.chess(&e, None);
-                    }
-                    // A statement whose provenance did not open, with the BOM module off: as text.
-                    #[cfg(feature = "bom")]
-                    if bom && coxswain_core::modules::on("bom") {
-                        match bom::Viewer::open(&e) {
-                            Ok(v) => return self.dialog = Some(Dialog::Bom(Box::new(v))),
-                            // Not readable as a BOM after all: the pager shows it as it is.
-                            Err(err) => self.status = Some(err.to_string()),
-                        }
-                    }
-                    self.view_or_edit(a, &e);
                 }
             }
             // In the bin F8 deletes for good; nothing is moved, renamed or made in it.
@@ -3808,6 +3745,85 @@ impl App {
         }
         let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
         self.run = Some(Run::Shell { line: config::edit_command(&editor, file, line), typed: false, dir, wait: false });
+    }
+
+    /// F3 on a file whose preview is not on the contract yet (`Session::Legacy`): today's
+    /// chain of viewers by its kind (`viewers::detect_any`). Each part of #1325 takes its kinds
+    /// out of it as it gives them an arm of their own.
+    fn legacy_view(&mut self, e: PathBuf, any: &str) {
+        // Its module off (`[modules] off`): shown as text or hex, and the first time,
+        // which module would show it.
+        let mut kind = any;
+        if let Some(m) = coxswain_core::modules::off_for(any) {
+            // Provenance off, a statement that carries a CycloneDX BOM: the BOM viewer.
+            if m.id == "provenance" && coxswain_core::modules::on("bom") && coxswain_core::bom::sniff(&e) {
+                kind = "bom";
+            } else {
+                self.view_or_edit(Action::View, &e);
+                return self.module_off(m);
+            }
+        }
+        // An e-book calibre reads: its title, authors and text.
+        #[cfg(feature = "ebooks")]
+        if kind == "ebook" {
+            return self.ebook_view(e);
+        }
+        // An old picture, a tracker module, a model, a workbook, an Outlook message: what
+        // it holds, as text. Also a local model known only by its bytes (a store's blob).
+        if let Some(r) = coxswain_core::facts::text_copy(&e)
+        {
+            match r {
+                Ok((text, format)) => return self.view_copy(&text, &e, format),
+                Err(err) => self.status = Some(err),
+            }
+        }
+        // A database, a dBase table or a Parquet file: its tables and first rows, as text.
+        #[cfg(feature = "data")]
+        if matches!(kind, "sqlite" | "parquet") {
+            match coxswain_core::tables::text_copy(&e) {
+                Ok(text) => return self.view_copy(&text, &e, coxswain_core::tables::format(&e).into()),
+                // Not a database after all: the pager shows it as it is.
+                Err(err) => self.status = Some(err),
+            }
+        }
+        // A statement whose provenance does not open may still carry a CycloneDX BOM.
+        #[cfg_attr(not(feature = "provenance"), allow(unused_mut))]
+        #[cfg_attr(not(feature = "bom"), allow(unused_variables, unused_assignments))]
+        let mut bom = kind == "bom";
+        #[cfg(feature = "provenance")]
+        if kind == "provenance" {
+            let other = Some(self.panels[self.active ^ 1].dir.clone());
+            match provenance::Viewer::open(&e, other) {
+                Ok(v) => return self.dialog = Some(Dialog::Provenance(Box::new(v))),
+                // Not readable as provenance after all: a BOM, or the pager shows it as it is.
+                Err(err) => {
+                    self.status = Some(err.to_string());
+                    bom = coxswain_core::bom::sniff(&e);
+                }
+            }
+        }
+        // A recording with its transcript: the transcript, as text.
+        if coxswain_core::transcribe::is_speech(&e)
+            && let Some(tr) = self.index.transcript(&e).filter(|t| !t.text.is_empty())
+        {
+            match coxswain_core::transcribe::text_copy(&e, &tr) {
+                Ok(copy) => return self.view_copy(&copy, &e, t!("whisper.transcript")),
+                Err(err) => self.status = Some(err),
+            }
+        }
+        if matches!(kind, "chess" | "go") {
+            return self.chess(&e, None);
+        }
+        // A statement whose provenance did not open, with the BOM module off: as text.
+        #[cfg(feature = "bom")]
+        if bom && coxswain_core::modules::on("bom") {
+            match bom::Viewer::open(&e) {
+                Ok(v) => return self.dialog = Some(Dialog::Bom(Box::new(v))),
+                // Not readable as a BOM after all: the pager shows it as it is.
+                Err(err) => self.status = Some(err.to_string()),
+            }
+        }
+        self.view_or_edit(Action::View, &e);
     }
 
     /// View, edit (in the editor set, else the built-in one) or edit here (the built-in one).
