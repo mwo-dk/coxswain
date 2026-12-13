@@ -7,8 +7,7 @@ description: "Runs Coxswain's Friday, Saturday or Sunday drill: a cold session o
 
 The drill proves that any session on any machine can carry on from GitHub alone (CLAUDE.md,
 *Any session can carry on from GitHub alone*). It starts in a new session, on a machine that
-has had no part in the week's work, with only a fresh clone, `gh` logged in and the synced
-notes. Nothing is copied over from the machine that did the week's work, and nobody fills a
+has had no part in the week's work, with only a fresh clone and `gh` logged in. Nothing is copied over from the machine that did the week's work, and nobody fills a
 gap by hand during the drill: a gap is what the drill is for.
 
 ## 1. Before you start
@@ -32,7 +31,6 @@ Tick each line or write what was missing.
       Node and `npm` for the desktop app, `python3`, `uv`, `shellcheck`, `podman` for pictures,
       the test VMs (`tools/vms/`, in the folder `COXSWAIN_VMS` points to) for BSD or illumos
       code.
-- [ ] The synced notes are there and current (their last change is this week).
 - [ ] The `resume` skill gives a report that matches GitHub: every open issue of the milestone,
       its owner, its last step and what is next. Anything it got wrong is missing.
 - [ ] The tracking issue (`Tracking X.Y.Z`) exists and its last comment says what is next.
@@ -52,10 +50,11 @@ Done: the issue is closed by a merged pull request, and every step has its comme
 
 ### Saturday: watch the rehearsal
 
-1. Run `watch-release` on the 06:17 UTC rehearsal (GitHub starts it late; it runs only when
-   `changelog.d/` has rows; with none, run one by hand:
-   `gh workflow run release.yml -f rehearsal=true`).
-2. Fix what it finds by pull request, then rehearse again by hand until it is green.
+1. Run `watch-release` on the 06:17 UTC rehearsal. GitHub starts it late. It rehearses only
+   when `changelog.d/` has rows; a run by hand needs them too. With none, record "no rehearsal
+   this week" as the result.
+2. Fix what it finds by pull request, then rehearse again by hand
+   (`gh workflow run release.yml -f rehearsal=true`) until it is green.
 
 Done: a green rehearsal run, and every fix merged.
 
@@ -75,7 +74,7 @@ For each line that was missing, slow or needed a guess, open one issue:
 - body: which drill, which step, what happened, what would have made it work from GitHub alone;
 - milestone: the current one, or the next when it cannot be done this week.
 
-Then post one comment on the tracking issue and on the drills issue: the drill, the date, the
+Then post one comment on the tracking issue and on the drills issue (#1033): the drill, the date, the
 checklist with each line ticked or linked to its new issue, and whether the day's task was
 done.
 

@@ -15,9 +15,12 @@ a clone, `gh` logged in, and the rules in `CLAUDE.md`: no notes from another mac
 Run these from the root of a clone, after `git fetch --prune origin`.
 
 1. **The version and the milestone.** The version is `version` under `[workspace.package]` in
-   `Cargo.toml`. The work under way is the lowest open milestone above it:
-   `gh api repos/:owner/:repo/milestones -q '.[] | "\(.title) \(.open_issues)"'`.
-2. **The tracking issue.** `gh issue list --milestone <X.Y.Z> --search "Tracking in:title"`.
+   `Cargo.toml`. The work under way is the lowest open milestone by version number: the
+   version's own when it has no GitHub release yet (`gh release view vX.Y.Z` fails), else the
+   lowest above it. List them with
+   `gh api 'repos/:owner/:repo/milestones?state=open&per_page=100' -q '.[] | "\(.title) \(.open_issues)"' | sort -V`.
+2. **The tracking issue.**
+   `gh issue list --milestone <X.Y.Z> --state open --search "Tracking X.Y.Z in:title"`.
    Read its last comments: the last handoff says what was under way and what is next.
 3. **Each open issue of the milestone.**
    `gh issue list --milestone <X.Y.Z> --state open --json number,title,assignees,labels`.

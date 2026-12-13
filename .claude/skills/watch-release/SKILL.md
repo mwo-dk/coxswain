@@ -42,7 +42,8 @@ Read it first: `gh run view <id> --log-failed`. Then decide whose fault it is.
 |-------|------------|
 | GitHub's or a mirror's: a cancelled job, HTTP 5xx, a hung or failed download, a runner lost | `gh run rerun <id> --failed`, **unless** the failed job is one of those below. |
 | Any fault in a job between the draft and publishing: `boms`, a build job, `macos-sign`, `crates-pack`, `verify`, `rehearse`, `publish` | `discard` has deleted the draft, so rerun the whole run: `gh run rerun <id>` (tests and all). With `--failed` it stops at its first upload (`.github/draft-check.sh`). If the fault is ours, fix it first (next row). |
-| Ours: a test, a build, a script, a missing file, a channel job that still fails after its retries | Fix it in a pull request (reviewed, watched to merge, as any other). Then start Release by hand on `master`: `gh workflow run release.yml`. A rerun would build the old commit, and the fix's own push only tests. For a rehearsal: `gh workflow run release.yml -f rehearsal=true`. |
+| Ours: a test, a build, a script, a missing file, a channel job that still fails after its retries | Fix it in a pull request (reviewed, watched to merge, as any other). Then start Release by hand on `master`: `gh workflow run release.yml`. A rerun would build the old commit, and the fix's own push only tests. After publishing, a run by hand releases only what is missing, so it also finishes a failed channel. For a rehearsal: `gh workflow run release.yml -f rehearsal=true`. |
+| Ours, in `freebsd-bugzilla` (the filing step) | Rerunning that job runs the release's old script. Fix `packaging/freebsd/file-bugzilla.py` by pull request, then `gh workflow run freebsd-bugzilla.yml -f tag=vX.Y.Z -f run=<Release run id>`. It never files twice. |
 | A secret missing or refused (`preflight`: `CARGO_REGISTRY_TOKEN`, `TAP_TOKEN`; `release-pr.yml`: `RELEASE_PR_TOKEN`) | Nothing was published. Tell the owner which secret: only the owner sets secrets. |
 
 Until the version is published, every later Release run and the nightly run go red naming it
@@ -68,22 +69,28 @@ but check by hand as well.
    folder after.
 2. **crates.io.** All three crates at `X.Y.Z`: `coxswain-core`, `coxswain` and
    `coxswain-plugin`, e.g. `cargo search coxswain-plugin --limit 1` or
-   `curl -s https://crates.io/api/v1/crates/<name> | jq -r .crate.max_version`.
+   `curl -s -A coxswain-release-check https://crates.io/api/v1/crates/<name> | jq -r .crate.max_version`
+   (crates.io refuses a request without a user agent; `cargo search` reads the index, which
+   can lag a few minutes).
 3. **Homebrew.** In `mwo-dk/homebrew-coxswain`, both `Formula/coxswain.rb` and
    `Casks/coxswain-gui.rb` name `X.Y.Z`:
    `gh api repos/mwo-dk/homebrew-coxswain/contents/<file> -H "Accept: application/vnd.github.raw" | grep -E 'version|releases/download'`.
 4. **FreeBSD port.** The run's `freebsd-port` job is green and its `freebsd-port` artifact is
-   there (`gh run view <id>` lists artifacts). For a minor release or a security fix, the
-   `freebsd-bugzilla` job's log has the line `Filed https://bugs.freebsd.org/bugzilla/show_bug.cgi?id=…`
-   (`gh run view <id> --job <job-id> --log | grep Filed`); open it and check it names `X.Y.Z`.
-   A patch release has a notice instead, and that is right. A notice that
-   `FREEBSD_BUGZILLA_KEY` is not set means the owner files it by hand
-   (`packaging/freebsd/README.md`): say so.
+   there (`gh run view <id>` lists artifacts). For a minor or major release (`X.Y.0`), the
+   `freebsd-bugzilla` job's log has the line `Filed https://bugs.freebsd.org/bugzilla/show_bug.cgi?id=…`.
+   Find the job's id with `gh run view <id> --json jobs -q '.jobs[] | "\(.databaseId) \(.name)"'`,
+   then `gh run view <id> --job <job-id> --log | grep Filed`; open the bug and check it names
+   `X.Y.Z`. Instead of that line, a notice:
+   - a patch release: right, nothing is filed. A security fix is filed after
+     `gh variable set FREEBSD_FILE_PATCH --body vX.Y.Z` and a rerun of that job;
+   - `FREEBSD_BUGZILLA_KEY` is not set, or `sysutils/coxswain` is not in the ports tree yet:
+     the owner files it by hand (`packaging/freebsd/README.md`). Say so.
 5. **WinGet.** Not in the Release run. `winget.yml` runs on Mondays (06:00 UTC, often late) and
    files one pull request per package (`mwo-dk.Coxswain`, `mwo-dk.Coxswain.Terminal`) in
    `microsoft/winget-pkgs`. After it: `gh run list --workflow winget.yml --limit 1` is green and
-   `gh pr list -R microsoft/winget-pkgs --search "mwo-dk.Coxswain X.Y.Z" --state all` shows
-   both. Until Monday, say WinGet follows; `release-check.yml` fails a release left more than 8
+   `packaging/winget-listed.sh mwo-dk.Coxswain X.Y.Z mwo-dk` and
+   `packaging/winget-listed.sh mwo-dk.Coxswain.Terminal X.Y.Z mwo-dk` both exit 0 (1 is no,
+   2 is GitHub not answering, never a no). Until Monday, say WinGet follows; `release-check.yml` fails a release left more than 8
    days without one.
 
 Say a release is out only after steps 1 to 4 pass; WinGet may follow later. A rehearsal has
