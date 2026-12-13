@@ -5671,5 +5671,9 @@
  "feature.blocks.a3": "Varje teckencell ritar två pixlar, den ena över den andra, med halvblock: den visar vad bilden är, inte detaljerna. Skrivbordsappen visar själva bilden.",
  "feature.blocks.try1": "Ställ markören på en fil vars förhandsvisning består av delar, som en partifil, ett kalkylark eller ett arkiv, och tryck {view}: den öppnas i helskärm, varje del i en ram.",
  "feature.blocks.try2": "Tryck Tab: fokus flyttar till nästa del, med ramen i accentfärgen. Flytta i den med pilarna och tryck Enter för att välja en rad, en nod eller en ruta.",
- "feature.blocks.try3": "Tryck {action_menu}: förhandsvisningens knappar listas. {help} listar dem med förhandsvisningens egna tangenter; Esc stänger förhandsvisningen."
+ "feature.blocks.try3": "Tryck {action_menu}: förhandsvisningens knappar listas. {help} listar dem med förhandsvisningens egna tangenter; Esc stänger förhandsvisningen.",
+ "preview.stopped": "Förhandsvisningen stoppade: {why}",
+ "preview.reading": "Läser…",
+ "preview.step": "Steg {n} av {count}",
+ "preview.open_in_browser": "Öppna den här adressen i webbläsaren?"
 }

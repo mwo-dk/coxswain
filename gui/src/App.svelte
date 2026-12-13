@@ -721,6 +721,7 @@
         filter: "",
         cursor: 0,
         items: [
+          ...previewItems(),
           // Under the group headings of F1; the themes close the last group (App).
           ...ui.cfg.groups.flatMap(([group, names]) =>
             names
@@ -730,7 +731,8 @@
           ...themeIds().map((id) => ({ key: id === ui.theme ? t("app.current") : "", label: t("app.theme", { name: themeName(id) }), group: ui.cfg.groups.at(-1)?.[0], icon: "\u{f53f}", run: () => setTheme(id, true) })),
         ],
       }),
-    help: () => (ui.modal = { kind: "help" }),
+    // A preview that had the focus keeps its part of F1 while the dialog has the focus.
+    help: () => (ui.modal = { kind: "help", preview: ui.preview }),
     features: () => (ui.modal = { kind: "help", tab: "features", filter: "" }),
     full_guide: () => openManual(),
     new_tab: () => addTab(pane()),
@@ -803,7 +805,8 @@
    *  headings of F1 and F9, each with its key: Enter runs one, Esc closes. */
   async function actionMenu() {
     const groups = await invoke("action_menu", { subject: subject() }).catch(() => []);
-    if (!groups.length) return void (ui.status = t("menu.none"));
+    const preview = previewItems();
+    if (!groups.length && !preview.length) return void (ui.status = t("menu.none"));
     const paths = await targets();
     ui.modal = {
       kind: "menu",
@@ -812,9 +815,13 @@
       direct: false,
       filter: "",
       cursor: 0,
-      items: groups.flatMap(([group, names]) => names.map((n) => ({ key: ui.cfg.actions[n][1], label: ui.cfg.actions[n][0], group, run: () => ranFromMenu(n) }))),
+      items: [...preview, ...groups.flatMap(([group, names]) => names.map((n) => ({ key: ui.cfg.actions[n][1], label: ui.cfg.actions[n][0], group, run: () => ranFromMenu(n) })))],
     };
   }
+
+  /** The buttons of a preview drawn in blocks that has the focus, first in the action menu and
+   *  F9, under "This preview". */
+  const previewItems = () => (ui.preview?.buttons ?? []).map((b) => ({ key: b.key, label: b.label, group: t("preview.this_preview"), run: b.run }));
   hooks.actionMenu = actionMenu;
 
   // The hint for what is under the cursor, worked out again when that changes; not while

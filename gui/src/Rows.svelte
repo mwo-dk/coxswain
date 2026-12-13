@@ -3,9 +3,11 @@
   // A scrolling list that keeps only the rows in view in the DOM, so a folder of 100,000
   // files costs what a screenful does: the rest is empty space of the right height. Every
   // row is exactly `rowH` pixels high. `cursor` is kept in view, as scrollIntoView would.
-  /** @type {{ items: any[], rowH: number, cursor?: number, top?: number, row: import("svelte").Snippet<[any, number]>, [k: string]: any }} */
+  /** @type {{ items: any[] | { length: number, slice: (a: number, b: number) => any[], listed?: number }, rowH: number, cursor?: number, top?: number, onrange?: (first: number, last: number) => void, row: import("svelte").Snippet<[any, number]>, [k: string]: any }} */
   // `top` (how far it is scrolled) can be bound, so a tab keeps its place while another shows.
-  let { items, rowH, cursor = -1, top = $bindable(0), row, ...rest } = $props();
+  // `items` may be any list with `length` and `slice` (a preview's block fetches only the rows
+  // `onrange` names: those drawn).
+  let { items, rowH, cursor = -1, top = $bindable(0), onrange, row, ...rest } = $props();
   let el = $state();
   let height = $state(0);
   /** Rows rendered beyond the edges, so a scroll never shows a gap before the next render. */
@@ -23,6 +25,8 @@
   const first = $derived(Math.max(0, Math.min(items.length, Math.floor(at / rowH)) - OVER));
   const last = $derived(Math.min(items.length, Math.ceil((at + height) / rowH) + OVER));
   const pad = $derived(Math.max(0, top + first * rowH - at));
+
+  $effect(() => onrange?.(first, last));
 
   $effect(() => {
     if (!el) return;

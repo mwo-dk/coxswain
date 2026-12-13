@@ -5769,5 +5769,9 @@
  "feature.blocks.a3": "Chaque cellule de caractère dessine deux pixels l’un au-dessus de l’autre, en demi-blocs : on voit ce qu’est l’image, pas ses détails. L’application de bureau montre l’image elle-même.",
  "feature.blocks.try1": "Placez le curseur sur un fichier dont l’aperçu est fait de parties, comme un fichier de parties, un tableur ou une archive, et appuyez sur {view} : il s’ouvre en plein écran, chaque partie dans un cadre.",
  "feature.blocks.try2": "Appuyez sur Tab : le focus passe à la partie suivante, son cadre dans la couleur d’accent. Déplacez-vous dedans avec les flèches et appuyez sur Entrée pour choisir une ligne, un nœud ou une case.",
- "feature.blocks.try3": "Appuyez sur {action_menu} : les boutons de l’aperçu sont listés. {help} les liste avec les touches propres à l’aperçu ; Échap ferme l’aperçu."
+ "feature.blocks.try3": "Appuyez sur {action_menu} : les boutons de l’aperçu sont listés. {help} les liste avec les touches propres à l’aperçu ; Échap ferme l’aperçu.",
+ "preview.stopped": "Cet aperçu s'est arrêté : {why}",
+ "preview.reading": "Lecture…",
+ "preview.step": "Étape {n} sur {count}",
+ "preview.open_in_browser": "Ouvrir cette adresse dans votre navigateur ?"
 }
