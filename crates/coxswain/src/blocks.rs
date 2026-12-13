@@ -18,6 +18,7 @@ use coxswain_core::config::{Action, Key, KeyCode, Theme};
 use coxswain_core::preview::{
     self as pv, Arena, Block as B, Count, Error, Event, Files, Got, GridOn, Host, Marks, Next, PictureSource, Preview, Role, Source, Step, Stop, Target, Tint, Want, Arrow,
 };
+use coxswain_core::preview::{place, propose};
 use coxswain_core::preview_keys;
 use coxswain_core::t;
 use ratatui::Frame;
@@ -257,6 +258,8 @@ pub trait Driver {
     fn picked(&mut self, source: Option<Source>, now: Instant) -> Result<Next, Error>;
     /// What the user decided about a proposed change.
     fn decided(&mut self, saved: bool, now: Instant) -> Result<Next, Error>;
+    /// The new bytes of the last proposal from `offset`.
+    fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error>;
     fn files(&self) -> Files;
     fn idle(&mut self, now: Instant) -> bool;
     fn stopped(&self) -> Option<Stop>;
@@ -285,6 +288,9 @@ impl<P: Preview> Driver for Host<P> {
     }
     fn decided(&mut self, saved: bool, now: Instant) -> Result<Next, Error> {
         Host::decided(self, saved, now)
+    }
+    fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
+        Host::proposed(self, offset, out)
     }
     fn idle(&mut self, now: Instant) -> bool {
         Host::idle(self, now)
@@ -389,6 +395,8 @@ pub enum Outcome {
     Pager(std::path::PathBuf),
     /// The file previewed, in the editor of this action (Edit or EditHere), as the viewer does.
     Edit(std::path::PathBuf, Action),
+    /// A proposed change saved: its record for the app's Undo is in `Viewer::take_saved`.
+    Saved,
 }
 
 pub struct Viewer {
@@ -418,6 +426,24 @@ pub struct Viewer {
     moved: bool,
     /// Line numbers in text blocks (**l**).
     numbers: bool,
+    /// File 0 as the session read it: what a proposed change is checked against at Save.
+    seen: Option<propose::Seen>,
+    /// A proposed change kept aside, shown with Compare until Save or Discard.
+    proposal: Option<(propose::Staged, Box<crate::compare::Viewer>)>,
+    /// The record of a change saved, until the app takes it for Undo.
+    saved: Option<coxswain_core::undo::Record>,
+    /// A new file from a file inside an archive: Save asks where; `Some(text)` while a folder is
+    /// typed.
+    asking_where: Option<Option<String>>,
+}
+
+impl Drop for Viewer {
+    /// Closed with a change still proposed: what was kept aside for it goes.
+    fn drop(&mut self) {
+        if let Some((s, _)) = self.proposal.take() {
+            s.discard();
+        }
+    }
 }
 
 fn now() -> Instant {
@@ -429,6 +455,7 @@ impl Viewer {
     /// `title` the file's name, `plugin` the plugin's name when one makes the view.
     pub fn new(driver: Box<dyn Driver>, title: String, plugin: Option<String>) -> Viewer {
         let files = driver.files();
+        let seen = propose::Seen::of(&files);
         let mut v = Viewer {
             driver,
             files,
@@ -448,6 +475,10 @@ impl Viewer {
             ticked: now(),
             moved: false,
             numbers: true,
+            seen,
+            proposal: None,
+            saved: None,
+            asking_where: None,
         };
         v.refresh();
         v
@@ -524,12 +555,29 @@ impl Viewer {
         match r {
             Ok(Next::View) => self.refresh(),
             Ok(Next::Same | Next::Reply(_)) => {}
-            // shortcut: proposals are drawn by part G (#1351); until then the change is said and
-            // declined, so the session does not wait for an answer that cannot come.
+            // Fetched and kept aside, then shown with Compare until Save or Discard; refused
+            // (the file cannot be changed here, no room), the session hears it was not saved.
             Ok(Next::Propose(p)) => {
-                self.said = Some(p.summary);
-                let r = self.driver.decided(false, now());
-                self.answered(r);
+                let driver = &mut self.driver;
+                let staged = match &self.seen {
+                    Some(seen) => propose::stage(seen, &p, |at, out| driver.proposed(at, out)),
+                    None => Err(t!("propose.gone")),
+                };
+                match staged {
+                    Ok(s) => {
+                        let who = self.plugin.clone().unwrap_or_else(|| self.title.clone());
+                        let ask = t!("propose.ask", "who" => who, "summary" => p.summary);
+                        // The right side: the new file, or file 0 as it would be (✎).
+                        let name = if s.is_new() { format!("{} {}", s.name(), t!("propose.new_side")) } else { format!("{} ✎", s.name()) };
+                        let cmp = crate::compare::Viewer::proposal(&s.old, &s.new, name, ask);
+                        self.proposal = Some((s, Box::new(cmp)));
+                    }
+                    Err(why) => {
+                        self.said = Some(why);
+                        let r = self.driver.decided(false, now());
+                        self.answered(r);
+                    }
+                }
             }
             Ok(Next::PickFile(prompt)) if self.typing.is_none() => self.typing = Some(Typing::File { prompt, value: String::new() }),
             Ok(Next::PickFile(_)) => {
@@ -585,7 +633,7 @@ impl Viewer {
     /// Whether the preview waits for an answer of its own (a question, a typed line, a link):
     /// a menu over it must not act behind it.
     pub fn modal(&self) -> bool {
-        self.link.is_some() || self.typing.is_some() || (self.view.ask.is_some() && self.capped().is_none())
+        self.proposal.is_some() || self.link.is_some() || self.typing.is_some() || (self.view.ask.is_some() && self.capped().is_none())
     }
 
     /// The buttons of the view and of the page shown, as the action menu lists them: key shown,
@@ -631,6 +679,21 @@ impl Viewer {
         }
     }
 
+    /// The record of the change saved last, for the app's Undo.
+    pub fn take_saved(&mut self) -> Option<coxswain_core::undo::Record> {
+        self.saved.take()
+    }
+
+    /// The line the preview says last, if any.
+    pub fn said(&self) -> Option<String> {
+        self.said.clone()
+    }
+
+    /// Says `line` on the preview's status line.
+    pub fn say(&mut self, line: String) {
+        self.said = Some(line);
+    }
+
     /// The view's own question, when it asks one.
     pub fn asks(&self) -> bool {
         self.view.ask.is_some()
@@ -639,6 +702,30 @@ impl Viewer {
     // ------------------------------------------------------------ keys
 
     pub fn key(&mut self, key: Key, action: Option<Action>) -> Outcome {
+        if let Some((_, cmp)) = &mut self.proposal {
+            // Quit leaves the preview too, the change discarded.
+            if action == Some(Action::Quit) {
+                self.decide(false);
+                return Outcome::Close;
+            }
+            if self.asking_where.is_some() {
+                return self.where_key(key);
+            }
+            return match cmp.key(key, action) {
+                crate::compare::Outcome::Stay => Outcome::Stay,
+                crate::compare::Outcome::Close => {
+                    self.decide(false);
+                    Outcome::Stay
+                }
+                // From a file inside an archive: where, first.
+                crate::compare::Outcome::Save if self.proposal.as_ref().is_some_and(|(s, _)| s.is_new() && s.archived().is_some()) => {
+                    self.asking_where = Some(None);
+                    self.ask_where();
+                    Outcome::Stay
+                }
+                crate::compare::Outcome::Save => self.decide(true),
+            };
+        }
         if action == Some(Action::Quit) {
             return Outcome::Close;
         }
@@ -1055,7 +1142,104 @@ impl Viewer {
 
     // ------------------------------------------------------------ drawing
 
+    /// The question where a new file from a file inside an archive goes, on Compare's info line.
+    fn ask_where(&mut self) {
+        let Some((s, cmp)) = &mut self.proposal else { return };
+        let Some(a) = s.archived() else { return };
+        let archive = crate::ui::printable(&a.archive.file_name().unwrap_or_default().to_string_lossy()).into_owned();
+        let ask = match &self.asking_where {
+            Some(Some(dir)) => format!("{}: {dir}▏", t!("chess.save_folder")),
+            _ if a.writable => t!("chess.save_where_in", "archive" => archive),
+            _ => t!("chess.save_where", "archive" => archive),
+        };
+        cmp.set_ask(ask);
+    }
+
+    /// A key while Save asks where: b or Enter beside the archive, f a folder typed, i inside
+    /// it (when it can be written), Esc back to the difference.
+    fn where_key(&mut self, key: Key) -> Outcome {
+        let writable = self.proposal.as_ref().and_then(|(s, _)| s.archived()).is_some_and(|a| a.writable);
+        let to = match (&mut self.asking_where, key.code) {
+            (Some(Some(_)) | Some(None), KeyCode::Esc) => {
+                self.asking_where = None;
+                if let Some((s, cmp)) = &mut self.proposal {
+                    let who = self.plugin.clone().unwrap_or_else(|| self.title.clone());
+                    cmp.set_ask(t!("propose.ask", "who" => who, "summary" => s.summary.clone()));
+                }
+                return Outcome::Stay;
+            }
+            (Some(Some(dir)), KeyCode::Enter) => Some(place::Place::Folder(std::path::PathBuf::from(dir.as_str()))),
+            (Some(Some(dir)), KeyCode::Backspace) => {
+                dir.pop();
+                None
+            }
+            (Some(Some(dir)), KeyCode::Char(c)) if !key.ctrl && !key.alt => {
+                dir.push(c);
+                None
+            }
+            (Some(None), KeyCode::Enter | KeyCode::Char('b')) => Some(place::Place::Beside),
+            (Some(None), KeyCode::Char('i')) if writable => Some(place::Place::Inside),
+            (Some(None), KeyCode::Char('f')) => {
+                self.asking_where = Some(Some(String::new()));
+                None
+            }
+            _ => None,
+        };
+        match to {
+            Some(to) => {
+                self.asking_where = None;
+                self.decide_to(true, &to)
+            }
+            None => {
+                self.ask_where();
+                Outcome::Stay
+            }
+        }
+    }
+
+    /// Save or Discard of the change proposed: written (or not), and the session told which.
+    fn decide(&mut self, save: bool) -> Outcome {
+        self.decide_to(save, &place::Place::Beside)
+    }
+
+    /// As `decide`, a new file from a file inside an archive put `to` where the user chose.
+    fn decide_to(&mut self, save: bool, to: &place::Place) -> Outcome {
+        self.asking_where = None;
+        let Some((s, _)) = self.proposal.take() else { return Outcome::Stay };
+        let mut out = Outcome::Stay;
+        let saved = if save {
+            match s.save_to(to) {
+                Ok(done) => {
+                    // The session's own change is what it reads from now on.
+                    if let Some(seen) = done.seen {
+                        self.seen = Some(seen);
+                    }
+                    self.said = Some(done.said);
+                    self.saved = Some(done.record);
+                    out = Outcome::Saved;
+                    true
+                }
+                Err(why) => {
+                    self.said = Some(why);
+                    false
+                }
+            }
+        } else {
+            s.discard();
+            self.said = Some(t!("propose.discarded"));
+            false
+        };
+        let r = self.driver.decided(saved, now());
+        let said = self.said.take();
+        self.answered(r);
+        self.said = self.said.take().or(said);
+        out
+    }
+
     pub fn draw(&mut self, f: &mut Frame, theme: &Theme) {
+        if let Some((_, cmp)) = &mut self.proposal {
+            return cmp.draw(f, theme);
+        }
         let area = f.area();
         let base = sty(&theme.panel);
         let bg = base.bg.unwrap_or(Color::Reset);

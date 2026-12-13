@@ -12,6 +12,8 @@ mod files;
 mod host;
 #[cfg(feature = "documents")]
 mod pdf;
+pub mod place;
+pub mod propose;
 
 pub use arena::{
     Arena, Arrow, Ask, Block, Button, Cell, Got, GridOn, Head, Marks, Node, PictureSource, Placed,

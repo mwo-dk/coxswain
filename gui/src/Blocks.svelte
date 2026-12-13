@@ -7,14 +7,14 @@
   // come from a plugin: it is drawn as text, never as HTML.
   import { onDestroy, tick, untrack } from "svelte";
   import { invoke, keyString } from "./lib.js";
-  import { ui } from "./app.svelte.js";
+  import { ui, refreshUndo, reloadAll } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
   import { buttonFor, buttonsOf, keyAct, isWeb, symbol, store } from "./blocks.js";
   import Block from "./Block.svelte";
 
   /** `opened`: what `preview_open` answered for this file (the door, Preview.svelte, opens it
    *  and hands it here). `web`: the sealed web view's snippet (#1348), given a `web` block. */
-  let { opened, web = null } = $props();
+  let { opened, web = null, title = "" } = $props();
 
   let view = $state.raw(null);
   let busy = $state(false);
@@ -23,6 +23,8 @@
   /** A web address a link asks to open, shown whole first. */
   let link = $state(null);
   let said = $state("");
+  /** A proposed change is shown in Compare: no ticks meanwhile. */
+  let proposing = false;
   let root = $state();
   let lastPick = null;
   /** The part a pick came from: it gets the focus back once the question is answered. */
@@ -126,9 +128,45 @@
       shownSeq = seq;
       show(r.view);
     }
-    // shortcut: proposed edits (#1349) and a second file are not drawn yet; their parts add them.
-    else if (r.next === "propose") said = r.summary;
+    // shortcut: a second file is not picked yet; its part adds it.
+    else if (r.next === "propose") propose(r);
     else if (r.next === "pick_file") said = r.prompt;
+    if (r.said) said = r.said;
+  }
+
+  /** A proposed change, kept aside by the app: its difference in Compare, read only, until the
+   *  user saves or discards it there (`preview_decide`). */
+  function propose(r) {
+    proposing = true;
+    const who = opened.plugin ?? title;
+    ui.modal = {
+      kind: "compare",
+      feature: "proposed_edits",
+      left: r.old,
+      right: r.new,
+      proposal: {
+        id: opened.id,
+        nonce: r.nonce,
+        archived: r.archived ?? null,
+        ask: t("propose.ask", { who, summary: r.summary }),
+        name: r.new_file ? `${r.name} ${t("propose.new_side")}` : `${r.name} ✎`,
+        done: decided,
+      },
+    };
+  }
+
+  /** What Save or Discard left: the session's next view, the line said, Undo and the panes read again. */
+  async function decided(r) {
+    proposing = false;
+    if (gone) return;
+    if (r.next === "view") show(r.view);
+    said = r.said ?? "";
+    if (r.undo) {
+      await refreshUndo(r.said);
+      said = ui.status;
+      reloadAll();
+    }
+    root?.focus?.();
   }
 
   /** The view before, to tell a new focus or question from the same one again. */
@@ -171,7 +209,7 @@
     if (!busy || asleep) return;
     let stop = false;
     let n;
-    const beat = () => (n = setTimeout(() => !stop && send("tick").then(() => !stop && beat()), 250));
+    const beat = () => (n = setTimeout(() => !stop && (proposing ? Promise.resolve() : send("tick")).then(() => !stop && beat()), 250));
     beat();
     return () => {
       stop = true;
