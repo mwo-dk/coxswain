@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: See the NOTICE file distributed with this work for additional information regarding copyright ownership
 // SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one or more contributor license agreements
+// Changed for Coxswain: apache/arrow-rs#12345 (dates and timestamps formatted without chrono) applied to 60.2.0.
 
 //! Contains Row enum that is used to represent record in Rust.
 
