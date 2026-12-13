@@ -5750,5 +5750,17 @@
  "preview.page": "Pagina {n} di {count}",
  "preview.step": "Passo {n} di {count}",
  "preview.filter": "Filtra",
- "preview.open_link": "Aprire questo indirizzo nel browser?"
+ "preview.open_link": "Aprire questo indirizzo nel browser?",
+ "feature.preview_blocks.title": "Anteprime in cui si lavora",
+ "feature.preview_blocks.what": "Alcune anteprime sono disegnate in parti in cui si lavora, in entrambe le app: spostarsi tra di esse, scegliere una riga, un nodo o una casella, rispondere a una domanda e premere i pulsanti dell'anteprima, presenti anche in {action_menu}, {menu} e {help}.",
+ "feature.preview_blocks.q1": "Come mi sposto tra le parti di un'anteprima?",
+ "feature.preview_blocks.a1": "Portate il focus nell'anteprima (un clic nell'app desktop). Il tasto che passa da una parte all'altra, e tutti gli altri tasti che usa, sono elencati sotto Questa anteprima in {help} finché ha il focus.",
+ "feature.preview_blocks.q2": "Dove sono i pulsanti di un'anteprima quando uso la tastiera?",
+ "feature.preview_blocks.a2": "Finché l'anteprima ha il focus, i suoi pulsanti vengono per primi in {action_menu} e {menu}, sotto Questa anteprima, ciascuno con il tasto che prende quando è libero.",
+ "feature.preview_blocks.q3": "Perché un link chiede prima di aprirsi?",
+ "feature.preview_blocks.a3": "Un'anteprima può venire da un plugin. Un indirizzo web si apre nel browser solo dopo che l'avete visto per intero e avete detto sì; gli altri link restano nell'anteprima.",
+ "feature.preview_blocks.try1": "Aprite l'anteprima ({toggle_preview}) su un file la cui anteprima ha delle parti: una tabella, un albero, dei passi o una scacchiera.",
+ "feature.preview_blocks.try2": "Portateci il focus. La parte con il focus è incorniciata; Questa anteprima in {help} indica il tasto per la parte successiva.",
+ "feature.preview_blocks.try3": "Scegliete una riga, un nodo o una casella. Quando l'anteprima fa una domanda, si apre un piccolo menu accanto a ciò che avete scelto.",
+ "feature.preview_blocks.try4": "Aprite {action_menu}: i pulsanti dell'anteprima vengono per primi, sotto Questa anteprima."
 }

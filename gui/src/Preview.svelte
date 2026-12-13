@@ -8,6 +8,7 @@
   import CopyLine from "./CopyLine.svelte";
   import DiskNext from "./DiskNext.svelte";
   import LogView from "./LogView.svelte";
+  import Blocks from "./Blocks.svelte";
     import { t, tn, num } from "./i18n.svelte.js";
 
   /** Set by App when the command output should show here instead of the file. */
@@ -157,11 +158,20 @@
    *  (`preview_open`). `legacy` is what this file draws below, by `kind`; each part of #1325
    *  adds the renderer of its arm. Until core answers, `legacy`. */
   let opened = $state({ path: "", kind: "", arm: "legacy" });
+  let bodyW = $state(0);
+  let bodyH = $state(0);
   $effect(() => {
     const cur = e;
     const k = kindAny;
+    // The session of the file shown before closed with its blocks: never draw it again.
+    if (untrack(() => opened.path) !== cur?.path || untrack(() => opened.kind) !== k) opened = { path: "", kind: "", arm: "legacy" };
     if (!cur || cur.is_dir || ["output", "online", "locked", "in-archive"].includes(k)) return;
-    invoke("preview_open", { path: cur.path, kind: k }).then((arm) => e?.path === cur.path && kindAny === k && (opened = { path: cur.path, kind: k, arm }), () => {});
+    const size = untrack(() => ({ width: Math.round(bodyW), height: Math.round(bodyH) }));
+    invoke("preview_open", { path: cur.path, kind: k, ...size }).then(
+      // A session opened for a file or kind no longer shown is closed at once; the blocks close theirs.
+      (o) => (e?.path === cur.path && kindAny === k ? (opened = { path: cur.path, kind: k, ...o }) : o.id && invoke("preview_close", { id: o.id })),
+      () => {},
+    );
   });
   const arm = $derived(opened.path === e?.path && opened.kind === kindAny ? opened.arm : "legacy");
   // The first time a file of a module that is off is shown as text: which module would show it
@@ -913,8 +923,10 @@
     </header>
 
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="body" class:flush={(kind === "bom" || kind === "chess" || kind === "go" || (kind === "provenance" && !statement)) && !source && !diffing} class:logs={!!logPath && logPath === e.path && !diffing} onclick={linkClick}>
-      {#if arm === "legacy"}
+    <div class="body" class:flush={(kind === "bom" || kind === "chess" || kind === "go" || (kind === "provenance" && !statement)) && !source && !diffing} class:logs={!!logPath && logPath === e.path && !diffing} onclick={linkClick} bind:clientWidth={bodyW} bind:clientHeight={bodyH}>
+      {#if arm !== "legacy"}
+        {#key opened.id}<Blocks {opened} />{/key}
+      {:else}
       {#if kind === "online"}
         <p class="more">{"\u{f0c2}"} <b>{t("preview.online")}</b> {t("preview.online_hint", { key: ui.cfg.actions.open?.[1] ?? "Enter" })}</p>
         <button class="render" onclick={() => { const path = raw.path; invoke("cloud_fetch", { path }).then(() => fetched.push(path)); }}>{t("preview.online_download")}</button>

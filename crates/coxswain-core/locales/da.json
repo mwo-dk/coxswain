@@ -5652,5 +5652,17 @@
  "preview.page": "Side {n} af {count}",
  "preview.step": "Trin {n} af {count}",
  "preview.filter": "Filtrér",
- "preview.open_link": "Åbn denne adresse i din browser?"
+ "preview.open_link": "Åbn denne adresse i din browser?",
+ "feature.preview_blocks.title": "Forhåndsvisninger, du arbejder i",
+ "feature.preview_blocks.what": "Nogle forhåndsvisninger er tegnet i dele, du arbejder i, i begge programmer: skift mellem dem, vælg en række, en knude eller et felt, svar på et spørgsmål og tryk på forhåndsvisningens egne knapper, som også er i {action_menu}, {menu} og {help}.",
+ "feature.preview_blocks.q1": "Hvordan skifter jeg mellem delene af en forhåndsvisning?",
+ "feature.preview_blocks.a1": "Sæt fokus i forhåndsvisningen (et klik i skrivebordsprogrammet). Tasten, der skifter mellem delene, og alle andre taster den bruger, står under Denne forhåndsvisning i {help}, mens den har fokus.",
+ "feature.preview_blocks.q2": "Hvor er en forhåndsvisnings knapper, når jeg bruger tastaturet?",
+ "feature.preview_blocks.a2": "Mens forhåndsvisningen har fokus, kommer dens knapper først i {action_menu} og {menu} under Denne forhåndsvisning, hver med den tast, den tager, når tasten er fri.",
+ "feature.preview_blocks.q3": "Hvorfor spørger et link, før det åbner?",
+ "feature.preview_blocks.a3": "En forhåndsvisning kan komme fra et plugin. En webadresse åbner kun i din browser, når du har set hele adressen og sagt ja; andre links bliver i forhåndsvisningen.",
+ "feature.preview_blocks.try1": "Åbn forhåndsvisningen ({toggle_preview}) på en fil, hvis forhåndsvisning har dele: en tabel, et træ, trin eller et bræt.",
+ "feature.preview_blocks.try2": "Sæt fokus i den. Delen med fokus har en ramme; Denne forhåndsvisning i {help} nævner tasten, der går til næste del.",
+ "feature.preview_blocks.try3": "Vælg en række, en knude eller et felt. Når forhåndsvisningen stiller et spørgsmål, åbner en lille menu ved det valgte.",
+ "feature.preview_blocks.try4": "Åbn {action_menu}: forhåndsvisningens knapper kommer først under Denne forhåndsvisning."
 }

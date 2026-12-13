@@ -5750,5 +5750,17 @@
  "preview.page": "Pàgina {n} de {count}",
  "preview.step": "Pas {n} de {count}",
  "preview.filter": "Filtra",
- "preview.open_link": "Voleu obrir aquesta adreça al navegador?"
+ "preview.open_link": "Voleu obrir aquesta adreça al navegador?",
+ "feature.preview_blocks.title": "Previsualitzacions on es treballa",
+ "feature.preview_blocks.what": "Algunes previsualitzacions es dibuixen en parts on es treballa, a les dues aplicacions: passar d'una a l'altra, triar una fila, un node o una casella, respondre una pregunta i prémer els botons de la previsualització, també a {action_menu}, {menu} i {help}.",
+ "feature.preview_blocks.q1": "Com passo d'una part d'una previsualització a una altra?",
+ "feature.preview_blocks.a1": "Poseu el focus a la previsualització (un clic a l'aplicació d'escriptori). La tecla que passa d'una part a l'altra, i totes les altres que fa servir, surten a Aquesta previsualització a {help} mentre té el focus.",
+ "feature.preview_blocks.q2": "On són els botons d'una previsualització quan faig servir el teclat?",
+ "feature.preview_blocks.a2": "Mentre la previsualització té el focus, els seus botons surten primer a {action_menu} i {menu}, a Aquesta previsualització, cadascun amb la tecla que pren quan és lliure.",
+ "feature.preview_blocks.q3": "Per què un enllaç pregunta abans d'obrir-se?",
+ "feature.preview_blocks.a3": "Una previsualització pot venir d'un connector. Una adreça web només s'obre al navegador després que l'hàgiu vista sencera i hàgiu dit que sí; els altres enllaços es queden dins la previsualització.",
+ "feature.preview_blocks.try1": "Obriu la previsualització ({toggle_preview}) d'un fitxer amb parts: una taula, un arbre, passos o un tauler.",
+ "feature.preview_blocks.try2": "Poseu-hi el focus. La part amb el focus està emmarcada; Aquesta previsualització a {help} diu la tecla que passa a la part següent.",
+ "feature.preview_blocks.try3": "Trieu una fila, un node o una casella. Quan la previsualització fa una pregunta, s'obre un menú petit al costat del que heu triat.",
+ "feature.preview_blocks.try4": "Obriu {action_menu}: els botons de la previsualització surten primer, a Aquesta previsualització."
 }

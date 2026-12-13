@@ -5554,5 +5554,17 @@
  "preview.page": "{count}쪽 중 {n}쪽",
  "preview.step": "{count}단계 중 {n}단계",
  "preview.filter": "필터",
- "preview.open_link": "이 주소를 브라우저에서 여시겠습니까?"
+ "preview.open_link": "이 주소를 브라우저에서 여시겠습니까?",
+ "feature.preview_blocks.title": "작업할 수 있는 미리 보기",
+ "feature.preview_blocks.what": "일부 미리 보기는 작업할 수 있는 부분으로 그려집니다(두 앱 모두). 부분 사이를 이동하고, 행·노드·칸을 고르고, 질문에 답하고, 미리 보기 자체의 버튼을 누를 수 있으며, 버튼은 {action_menu}, {menu}, {help}에도 있습니다.",
+ "feature.preview_blocks.q1": "미리 보기의 부분 사이는 어떻게 이동하나요?",
+ "feature.preview_blocks.a1": "미리 보기에 포커스를 둡니다(데스크톱 앱에서는 클릭). 부분 사이를 이동하는 키와 다른 모든 키는 포커스가 있는 동안 {help}의 이 미리 보기 아래에 나옵니다.",
+ "feature.preview_blocks.q2": "키보드를 쓸 때 미리 보기의 버튼은 어디에 있나요?",
+ "feature.preview_blocks.a2": "미리 보기에 포커스가 있는 동안 그 버튼은 {action_menu}와 {menu}의 이 미리 보기 아래에 먼저 나오며, 키가 비어 있으면 그 키도 함께 표시됩니다.",
+ "feature.preview_blocks.q3": "링크가 열리기 전에 왜 묻나요?",
+ "feature.preview_blocks.a3": "미리 보기는 플러그인에서 올 수 있습니다. 웹 주소는 전체를 보고 예라고 답한 뒤에만 브라우저에서 열리고, 다른 링크는 미리 보기 안에 머뭅니다.",
+ "feature.preview_blocks.try1": "부분이 있는 미리 보기(표, 트리, 단계, 판)의 파일에서 미리 보기({toggle_preview})를 엽니다.",
+ "feature.preview_blocks.try2": "그곳에 포커스를 둡니다. 포커스가 있는 부분에 테두리가 생기고, {help}의 이 미리 보기에 다음 부분으로 가는 키가 있습니다.",
+ "feature.preview_blocks.try3": "행, 노드 또는 칸을 고릅니다. 미리 보기가 질문하면 고른 것 옆에 작은 메뉴가 열립니다.",
+ "feature.preview_blocks.try4": "{action_menu}를 엽니다. 미리 보기의 버튼이 이 미리 보기 아래에 먼저 나옵니다."
 }

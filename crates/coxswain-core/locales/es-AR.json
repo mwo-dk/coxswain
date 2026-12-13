@@ -5750,5 +5750,17 @@
  "preview.page": "Página {n} de {count}",
  "preview.step": "Paso {n} de {count}",
  "preview.filter": "Filtrar",
- "preview.open_link": "¿Abrir esta dirección en tu navegador?"
+ "preview.open_link": "¿Abrir esta dirección en tu navegador?",
+ "feature.preview_blocks.title": "Vistas previas en las que trabajás",
+ "feature.preview_blocks.what": "Algunas vistas previas se dibujan en partes en las que trabajás, en las dos aplicaciones: pasar de una a otra, elegir una fila, un nodo o una casilla, responder una pregunta y apretar los botones propios de la vista previa, también en {action_menu}, {menu} y {help}.",
+ "feature.preview_blocks.q1": "¿Cómo paso de una parte de una vista previa a otra?",
+ "feature.preview_blocks.a1": "Poné el foco en la vista previa (un clic en la aplicación de escritorio). La tecla que pasa de una parte a otra, y todas las demás que usa, aparecen en Esta vista previa en {help} mientras tiene el foco.",
+ "feature.preview_blocks.q2": "¿Dónde están los botones de una vista previa cuando uso el teclado?",
+ "feature.preview_blocks.a2": "Mientras la vista previa tiene el foco, sus botones van primero en {action_menu} y {menu}, en Esta vista previa, cada uno con la tecla que toma cuando está libre.",
+ "feature.preview_blocks.q3": "¿Por qué un enlace pregunta antes de abrirse?",
+ "feature.preview_blocks.a3": "Una vista previa puede venir de un plugin. Una dirección web se abre en tu navegador solo después de que la viste entera y dijiste que sí; los demás enlaces quedan dentro de la vista previa.",
+ "feature.preview_blocks.try1": "Abrí la vista previa ({toggle_preview}) de un archivo cuya vista previa tiene partes: una tabla, un árbol, pasos o un tablero.",
+ "feature.preview_blocks.try2": "Poné el foco ahí. La parte con el foco está recuadrada; Esta vista previa en {help} nombra la tecla que pasa a la parte siguiente.",
+ "feature.preview_blocks.try3": "Elegí una fila, un nodo o una casilla. Cuando la vista previa hace una pregunta, se abre un menú chico junto a lo elegido.",
+ "feature.preview_blocks.try4": "Abrí {action_menu}: los botones de la vista previa van primero, en Esta vista previa."
 }

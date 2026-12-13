@@ -5652,5 +5652,17 @@
  "preview.page": "Pagina {n} van {count}",
  "preview.step": "Stap {n} van {count}",
  "preview.filter": "Filteren",
- "preview.open_link": "Dit adres in je browser openen?"
+ "preview.open_link": "Dit adres in je browser openen?",
+ "feature.preview_blocks.title": "Voorvertoningen waarin je werkt",
+ "feature.preview_blocks.what": "Sommige voorvertoningen zijn getekend in delen waarin je werkt, in beide apps: wissel ertussen, kies een rij, een knoop of een veld, beantwoord een vraag en druk op de eigen knoppen van de voorvertoning, die ook in {action_menu}, {menu} en {help} staan.",
+ "feature.preview_blocks.q1": "Hoe wissel ik tussen de delen van een voorvertoning?",
+ "feature.preview_blocks.a1": "Zet de focus in de voorvertoning (een klik in de desktopapp). De toets die tussen de delen wisselt, en alle andere toetsen die ze gebruikt, staan onder Deze voorvertoning in {help} zolang ze de focus heeft.",
+ "feature.preview_blocks.q2": "Waar zijn de knoppen van een voorvertoning als ik het toetsenbord gebruik?",
+ "feature.preview_blocks.a2": "Zolang de voorvertoning de focus heeft, staan haar knoppen bovenaan in {action_menu} en {menu}, onder Deze voorvertoning, elk met de toets die ze krijgt als die vrij is.",
+ "feature.preview_blocks.q3": "Waarom vraagt een link iets voor hij opent?",
+ "feature.preview_blocks.a3": "Een voorvertoning kan van een plug-in komen. Een webadres opent pas in je browser nadat je het helemaal hebt gezien en ja hebt gezegd; andere links blijven in de voorvertoning.",
+ "feature.preview_blocks.try1": "Open de voorvertoning ({toggle_preview}) van een bestand waarvan de voorvertoning delen heeft: een tabel, een boom, stappen of een bord.",
+ "feature.preview_blocks.try2": "Zet de focus erin. Het deel met de focus heeft een rand; Deze voorvertoning in {help} noemt de toets naar het volgende deel.",
+ "feature.preview_blocks.try3": "Kies een rij, een knoop of een veld. Als de voorvertoning een vraag stelt, opent een klein menu bij wat je koos.",
+ "feature.preview_blocks.try4": "Open {action_menu}: de knoppen van de voorvertoning staan bovenaan, onder Deze voorvertoning."
 }

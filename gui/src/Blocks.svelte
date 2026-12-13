@@ -25,6 +25,8 @@
   let said = $state("");
   let root = $state();
   let lastPick = null;
+  /** The part a pick came from: it gets the focus back once the question is answered. */
+  let pickedIn = null;
   let gone = false;
 
   const ctx = {
@@ -47,6 +49,7 @@
     send,
     pick(block, target, el) {
       lastPick = el?.getBoundingClientRect?.() ?? null;
+      pickedIn = el?.closest?.("[data-index]") ?? null;
       return send({ pick: [block, target] });
     },
     follow(l) {
@@ -131,11 +134,18 @@
   function keydown(e) {
     const k = keyString(e);
     if (!k) return;
+    if (link && k === "Esc") {
+      e.preventDefault();
+      e.stopPropagation();
+      link = null;
+      return;
+    }
     if (asked) {
       if (k === "Esc") {
         e.preventDefault();
         e.stopPropagation();
         asked = null;
+        pickedIn?.focus();
         send({ answer: null });
       }
       return;
@@ -165,6 +175,7 @@
 
   function answer(i) {
     asked = null;
+    pickedIn?.focus();
     send({ answer: i });
   }
 </script>
@@ -193,7 +204,7 @@
       <div class="link-ask" role="dialog" aria-label={t("preview.open_link")}>
         <p>{t("preview.open_link")}</p>
         <p class="address"><bdi>{link}</bdi></p>
-        <button class="primary" onclick={() => (invoke("open_path", { path: link }), (link = null))}>{t("preview.open_link")}</button>
+        <button class="primary" onclick={() => (invoke("open_path", { path: link }), (link = null))}>{t("action.open")}</button>
         <button onclick={() => (link = null)}>{t("common.cancel")}</button>
       </div>
     {/if}

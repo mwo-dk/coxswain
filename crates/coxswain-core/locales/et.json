@@ -5652,5 +5652,17 @@
  "preview.page": "Leht {n}/{count}",
  "preview.step": "Samm {n}/{count}",
  "preview.filter": "Filtreeri",
- "preview.open_link": "Kas avada see aadress brauseris?"
+ "preview.open_link": "Kas avada see aadress brauseris?",
+ "feature.preview_blocks.title": "Eelvaated, milles töötad",
+ "feature.preview_blocks.what": "Mõned eelvaated on joonistatud osadena, milles töötad, mõlemas rakenduses: liigu nende vahel, vali rida, sõlm või ruut, vasta küsimusele ja vajuta eelvaate enda nuppe, mis on ka menüüdes {action_menu}, {menu} ja {help}.",
+ "feature.preview_blocks.q1": "Kuidas liikuda eelvaate osade vahel?",
+ "feature.preview_blocks.a1": "Vii fookus eelvaatesse (töölauarakenduses klõpsuga). Klahv, mis liigub osade vahel, ja kõik teised klahvid on kirjas {help} all jaotises See eelvaade, kuni sellel on fookus.",
+ "feature.preview_blocks.q2": "Kus on eelvaate nupud, kui kasutan klaviatuuri?",
+ "feature.preview_blocks.a2": "Kuni eelvaatel on fookus, on selle nupud esimesena menüüdes {action_menu} ja {menu} jaotises See eelvaade, igaüks klahviga, mille ta saab, kui see on vaba.",
+ "feature.preview_blocks.q3": "Miks link enne avamist küsib?",
+ "feature.preview_blocks.a3": "Eelvaade võib tulla pluginast. Veebiaadress avaneb brauseris alles siis, kui oled seda tervikuna näinud ja jah öelnud; teised lingid jäävad eelvaatesse.",
+ "feature.preview_blocks.try1": "Ava eelvaade ({toggle_preview}) failil, mille eelvaatel on osad: tabel, puu, sammud või laud.",
+ "feature.preview_blocks.try2": "Vii fookus sinna. Fookusega osa on raamitud; See eelvaade {help} all nimetab klahvi järgmise osa juurde.",
+ "feature.preview_blocks.try3": "Vali rida, sõlm või ruut. Kui eelvaade küsib midagi, avaneb valitu juures väike menüü.",
+ "feature.preview_blocks.try4": "Ava {action_menu}: eelvaate nupud on esimesena jaotises See eelvaade."
 }

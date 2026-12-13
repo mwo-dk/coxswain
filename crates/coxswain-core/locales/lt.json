@@ -5750,5 +5750,17 @@
  "preview.page": "Puslapis {n} iš {count}",
  "preview.step": "Žingsnis {n} iš {count}",
  "preview.filter": "Filtruoti",
- "preview.open_link": "Atverti šį adresą naršyklėje?"
+ "preview.open_link": "Atverti šį adresą naršyklėje?",
+ "feature.preview_blocks.title": "Peržiūros, kuriose dirbate",
+ "feature.preview_blocks.what": "Kai kurios peržiūros nupieštos dalimis, kuriose dirbate, abiejose programose: pereiti tarp jų, pasirinkti eilutę, mazgą ar langelį, atsakyti į klausimą ir spausti pačios peržiūros mygtukus, kurie yra ir {action_menu}, {menu} bei {help}.",
+ "feature.preview_blocks.q1": "Kaip pereiti tarp peržiūros dalių?",
+ "feature.preview_blocks.a1": "Perkelkite fokusą į peržiūrą (darbalaukio programoje spustelėjimu). Klavišas, kuriuo pereinama tarp dalių, ir visi kiti jos klavišai išvardyti {help} skiltyje Ši peržiūra, kol ji turi fokusą.",
+ "feature.preview_blocks.q2": "Kur peržiūros mygtukai, kai naudoju klaviatūrą?",
+ "feature.preview_blocks.a2": "Kol peržiūra turi fokusą, jos mygtukai būna pirmi {action_menu} ir {menu} skiltyje Ši peržiūra, kiekvienas su klavišu, kurį gauna, kai jis laisvas.",
+ "feature.preview_blocks.q3": "Kodėl nuoroda klausia prieš atsiverdama?",
+ "feature.preview_blocks.a3": "Peržiūra gali būti iš papildinio. Žiniatinklio adresas naršyklėje atsiveria tik tada, kai pamatote jį visą ir sutinkate; kitos nuorodos lieka peržiūroje.",
+ "feature.preview_blocks.try1": "Atverkite peržiūrą ({toggle_preview}) failui, kurio peržiūra turi dalių: lentelę, medį, žingsnius ar lentą.",
+ "feature.preview_blocks.try2": "Perkelkite į ją fokusą. Dalis su fokusu apvesta rėmeliu; Ši peržiūra {help} nurodo klavišą kitai daliai.",
+ "feature.preview_blocks.try3": "Pasirinkite eilutę, mazgą ar langelį. Kai peržiūra klausia, prie pasirinkto atsiveria mažas meniu.",
+ "feature.preview_blocks.try4": "Atverkite {action_menu}: peržiūros mygtukai būna pirmi skiltyje Ši peržiūra."
 }

@@ -5652,5 +5652,17 @@
  "preview.page": "Side {n} av {count}",
  "preview.step": "Trinn {n} av {count}",
  "preview.filter": "Filtrer",
- "preview.open_link": "Åpne denne adressen i nettleseren?"
+ "preview.open_link": "Åpne denne adressen i nettleseren?",
+ "feature.preview_blocks.title": "Forhåndsvisninger du arbeider i",
+ "feature.preview_blocks.what": "Noen forhåndsvisninger er tegnet i deler du arbeider i, i begge appene: flytt mellom dem, velg en rad, en node eller en rute, svar på et spørsmål og trykk på forhåndsvisningens egne knapper, som også finnes i {action_menu}, {menu} og {help}.",
+ "feature.preview_blocks.q1": "Hvordan flytter jeg mellom delene av en forhåndsvisning?",
+ "feature.preview_blocks.a1": "Sett fokus i forhåndsvisningen (et klikk i skrivebordsappen). Tasten som flytter mellom delene, og alle andre taster den bruker, står under Denne forhåndsvisningen i {help} mens den har fokus.",
+ "feature.preview_blocks.q2": "Hvor er knappene til en forhåndsvisning når jeg bruker tastaturet?",
+ "feature.preview_blocks.a2": "Mens forhåndsvisningen har fokus, kommer knappene først i {action_menu} og {menu} under Denne forhåndsvisningen, hver med tasten den får når tasten er ledig.",
+ "feature.preview_blocks.q3": "Hvorfor spør en lenke før den åpnes?",
+ "feature.preview_blocks.a3": "En forhåndsvisning kan komme fra et tillegg. En nettadresse åpnes i nettleseren bare etter at du har sett hele og sagt ja; andre lenker blir i forhåndsvisningen.",
+ "feature.preview_blocks.try1": "Åpne forhåndsvisningen ({toggle_preview}) på en fil der forhåndsvisningen har deler: en tabell, et tre, trinn eller et brett.",
+ "feature.preview_blocks.try2": "Sett fokus i den. Delen med fokus har ramme; Denne forhåndsvisningen i {help} nevner tasten til neste del.",
+ "feature.preview_blocks.try3": "Velg en rad, en node eller en rute. Når forhåndsvisningen spør om noe, åpnes en liten meny ved det valgte.",
+ "feature.preview_blocks.try4": "Åpne {action_menu}: forhåndsvisningens knapper kommer først under Denne forhåndsvisningen."
 }

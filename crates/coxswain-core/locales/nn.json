@@ -5652,5 +5652,17 @@
  "preview.page": "Side {n} av {count}",
  "preview.step": "Steg {n} av {count}",
  "preview.filter": "Filtrer",
- "preview.open_link": "Opne denne adressa i nettlesaren?"
+ "preview.open_link": "Opne denne adressa i nettlesaren?",
+ "feature.preview_blocks.title": "Førehandsvisingar du arbeider i",
+ "feature.preview_blocks.what": "Nokre førehandsvisingar er teikna i delar du arbeider i, i begge appane: flytt mellom dei, vel ei rad, ein node eller ei rute, svar på eit spørsmål og trykk på knappane til førehandsvisinga, som òg finst i {action_menu}, {menu} og {help}.",
+ "feature.preview_blocks.q1": "Korleis flyttar eg mellom delane av ei førehandsvising?",
+ "feature.preview_blocks.a1": "Set fokus i førehandsvisinga (eit klikk i skrivebordsappen). Tasten som flyttar mellom delane, og alle andre tastar ho brukar, står under Denne førehandsvisinga i {help} medan ho har fokus.",
+ "feature.preview_blocks.q2": "Kvar er knappane til ei førehandsvising når eg brukar tastaturet?",
+ "feature.preview_blocks.a2": "Medan førehandsvisinga har fokus, kjem knappane fyrst i {action_menu} og {menu} under Denne førehandsvisinga, kvar med tasten han får når tasten er ledig.",
+ "feature.preview_blocks.q3": "Kvifor spør ei lenkje før ho opnar?",
+ "feature.preview_blocks.a3": "Ei førehandsvising kan kome frå eit tillegg. Ei nettadresse opnar i nettlesaren berre etter at du har sett heile og sagt ja; andre lenkjer blir i førehandsvisinga.",
+ "feature.preview_blocks.try1": "Opne førehandsvisinga ({toggle_preview}) på ei fil der førehandsvisinga har delar: ein tabell, eit tre, steg eller eit brett.",
+ "feature.preview_blocks.try2": "Set fokus i ho. Delen med fokus har ramme; Denne førehandsvisinga i {help} nemner tasten til neste del.",
+ "feature.preview_blocks.try3": "Vel ei rad, ein node eller ei rute. Når førehandsvisinga spør om noko, opnar ein liten meny ved det valde.",
+ "feature.preview_blocks.try4": "Opne {action_menu}: knappane til førehandsvisinga kjem fyrst under Denne førehandsvisinga."
 }

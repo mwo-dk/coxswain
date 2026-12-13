@@ -157,6 +157,7 @@ mindmap
 | Page | What it covers |
 |---|---|
 | [The preview pane](previews/README.md) | Opening and closing it, what it shows, the switches, every format with its page, keys; desktop-only and why |
+| [Previews you work in](previews/blocks.md) | Previews drawn in parts, in both apps: Tab between the parts, the cursor, picking and the question menu, the preview's buttons in Shift+F10, F9 and F1 under This preview, links asked first, long lists read as you scroll, Open again |
 | [Text and code](previews/text-and-code.md) | Highlighted code, hex dumps, the git diff (File / Diff), Markdown with Mermaid and math |
 | [Logs: follow, filter, columns](previews/logs.md) | Logs, JSON Lines and big text files of any size in both apps: coloured by level, followed as written (stop at errors), filtered by level, text or `name=value`, fields as columns, stack traces folded; JSON Lines, logfmt, access logs, syslog, W3C |
 | [Documents: PDF, Word, EPUB, notebooks, mail, calendars](previews/documents.md) | PDF (and the line offering to make a scan searchable), Word .docx, EPUB, Jupyter notebooks, e-mail, AsciiDoc, reStructuredText, Typst, PostScript, XPS, calendars and contacts |
