@@ -11,6 +11,14 @@ WebKit's inspector. Linux only.
     uv run tools/preview-check.py            # every kind
     uv run tools/preview-check.py tex md     # some
 
+With --terminal, the terminal app's F3 on each kind instead (`TERMINAL`), in a tmux server of its
+own (nothing appears on screen), read from the screen tmux keeps; a preview in blocks is checked
+like any other, by the text it must show:
+
+    cargo build --release -p coxswain
+    uv run tools/preview-check.py --terminal          # every kind
+    uv run tools/preview-check.py --terminal md xlsx  # some
+
 A kind that shows nothing within its time fails the run (exit code 1).
 """
 
@@ -21,6 +29,7 @@ import websockets
 
 REPO = Path(__file__).resolve().parent.parent
 APP = REPO / "target/release/coxswain-gui"
+TUI = REPO / "target/release/coxswain"
 PORT, DISPLAY, INSPECTOR = 8095, ":15", 9395
 # Broadway has no screen resolution, which WebKitGTK turns into a negative page size (nothing
 # that needs one, such as a draw.io diagram, is drawn). As in docs/screenshots/cap.py, the app
@@ -203,6 +212,61 @@ def files(d):
     }
 
 
+# The terminal app: the file, and a text F3 on it must show, within so many seconds.
+TERMINAL = {
+    "md": ("a.md", "Fuel and", 10),
+    "parquet": ("b.parquet", "Aalborg", 10),
+    "db": ("c.db", "launch", 10),
+    "docx": ("f.docx", "Rocket report", 10),
+    "xlsx": ("g.xlsx", "Tern", 10),
+    "html": ("j.html", "Rocket page", 10),
+    "dbf": ("s.dbf", "Vostok", 10),
+    "log": ("zc.log", "valve stuck", 10),
+    "jsonl": ("zd.jsonl", "bob", 10),
+    "big_text": ("ze.txt", "line 0 of the big text", 10),
+    "onnx_facts": ("rocket-vision.onnx", "float32", 10),
+    "gguf": ("lm.gguf", "GGUF", 10),
+}
+
+
+def terminal(home, d, wanted):
+    """F3 on each kind in the terminal app, each in a tmux session of a server of its own."""
+    import shlex
+    if not TUI.exists():
+        sys.exit(f"{TUI} is missing: build the release first (see the top of this file)")
+    server = f"coxswain-preview-check-{os.getpid()}"
+    tmux = lambda *a: subprocess.run(["tmux", "-L", server, "-f", "/dev/null", *a], capture_output=True, text=True)
+    env = " ".join(f"{k}={shlex.quote(v)}" for k, v in {"HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config"), "XDG_CACHE_HOME": str(home / ".cache"),
+                                                      "XDG_DATA_HOME": str(home / ".local/share"), "LANG": "C.UTF-8", "TERM": "xterm-256color"}.items())
+    screen = lambda: tmux("capture-pane", "-p", "-t", "check").stdout
+    failed = False
+    try:
+        for kind in wanted:
+            name, text, limit = TERMINAL[kind]
+            tmux("new-session", "-d", "-s", "check", "-x", "140", "-y", "40", f"env -i PATH=/usr/bin:/bin {env} {shlex.quote(str(TUI))} {shlex.quote(str(d / name))}")
+            # The panels, the cursor on the file.
+            end = time.time() + 20
+            while time.time() < end and name not in screen():
+                time.sleep(0.1)
+            t0 = time.time()
+            tmux("send-keys", "-t", "check", "F3")
+            shown = ""
+            while time.time() - t0 < limit:
+                shown = screen()
+                if text in shown:
+                    break
+                time.sleep(0.05)
+            ok = text in shown
+            failed |= not ok
+            ms = round((time.time() - t0) * 1000)
+            print(f"{kind:10} {f'{ms} ms' if ok else 'FAILED: nothing shown: ' + ' '.join(shown.split())[:200]}")
+            tmux("kill-session", "-t", "check")
+    finally:
+        # Our own server only, by its socket's name.
+        tmux("kill-server")
+    return failed
+
+
 MEASURE = """(async () => {
   const [name, ready, text, limit] = ARGS;
   const key = (k) => { document.activeElement?.blur?.(); window.dispatchEvent(new KeyboardEvent("keydown", { key: k, code: k, bubbles: true })); };
@@ -265,13 +329,26 @@ async def evaluate(expr, timeout):
 
 
 def main():
-    if not APP.exists():
+    args = sys.argv[1:]
+    tui = "--terminal" in args
+    args = [a for a in args if a != "--terminal"]
+    if not tui and not APP.exists():
         sys.exit(f"{APP} is missing: build the release first (see the top of this file)")
     home = Path(tempfile.mkdtemp(prefix="coxswain-preview-check-"))
     d = home / "files"
     d.mkdir()
     kinds = files(d)
-    wanted = sys.argv[1:] or list(kinds)
+    if tui:
+        (home / ".config/coxswain").mkdir(parents=True)
+        (home / ".config/coxswain/config.toml").write_text(f'[search]\nname_roots = ["{home}"]\ntext = false\n')
+        (home / ".local/share/coxswain").mkdir(parents=True)
+        (home / ".local/share/coxswain/state.json").write_text('{"guide_seen": true}')
+        try:
+            failed = terminal(home, d, args or list(TERMINAL))
+        finally:
+            shutil.rmtree(home, ignore_errors=True)
+        sys.exit(1 if failed else 0)
+    wanted = args or list(kinds)
     env = {"HOME": str(home), "USER": "demo", "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "XDG_RUNTIME_DIR": os.environ.get("XDG_RUNTIME_DIR", str(home)),
            "XDG_CONFIG_HOME": str(home / ".config"), "XDG_CACHE_HOME": str(home / ".cache"), "XDG_DATA_HOME": str(home / ".local/share"),
            "GDK_BACKEND": "broadway", "BROADWAY_DISPLAY": DISPLAY, "WEBKIT_INSPECTOR_HTTP_SERVER": f"127.0.0.1:{INSPECTOR}", "WEBKIT_DISABLE_DMABUF_RENDERER": "1"}

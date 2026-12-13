@@ -3,7 +3,7 @@
 //! the rules (ranges out of bounds, cycles, huge counts) drawn without a panic.
 
 use super::*;
-use coxswain_core::preview::{Arena, Ask, Block as B, Button as PB, Cell, Count, Error, Event, Files, GridOn, Head, Kind, Next, Node as PN, Offer, Placed, Preview, Region as PR, Role, Span, Want};
+use coxswain_core::preview::{Arena, Ask, Block as B, Button as PB, Cell, Count, Error, Event, Files, GridOn, Head, Kind, Next, Node as PN, Offer, Preview, Region as PR, Role, Span, Want};
 use std::cell::RefCell;
 
 thread_local! {
@@ -17,6 +17,11 @@ fn log(s: String) {
 
 fn heard() -> Vec<String> {
     LOG.with(|l| std::mem::take(&mut *l.borrow_mut()))
+}
+
+/// What the previews heard but fetches.
+fn events() -> Vec<String> {
+    heard().into_iter().filter(|l| !l.starts_with("fetch")).collect()
 }
 
 /// A preview drawing one of a few views by its kind, which answers events as a game would.
@@ -133,6 +138,12 @@ impl Preview for Demo {
                 out.regions.push(PR { x: 0, y: 0, width: 4, height: 4, tip: "top left".into() });
                 out.block(1, 0, B::Picture { width: 8, height: 8, source: PictureSource::File { file: 0, range: 0..u64::MAX, mime }, alt, regions: r..r + 1 });
             }
+            // A picture of tiles that says it is as large as can be.
+            "huge" => {
+                let alt = out.text("a huge map");
+                out.block(1, 0, B::Picture { width: u32::MAX, height: u32::MAX, source: PictureSource::Tiles(Some(16)), alt, regions: 0..0 });
+                out.head.focus = Some((0, Target::Region(u32::MAX)));
+            }
             "bytes" => {
                 out.block(1, 0, B::Bytes { file: 0, range: 0..u64::MAX });
             }
@@ -235,7 +246,7 @@ impl Preview for Demo {
 fn viewer(kind: &str, files: Files) -> Viewer {
     heard();
     let host: Host<Demo> = Host::open(files.clone(), kind, Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
-    Viewer::new(Box::new(host), files, "rocket.demo".into(), Some("Rocket".into()))
+    Viewer::new(Box::new(host), "rocket.demo".into(), Some("Rocket".into()))
 }
 
 fn screen(v: &mut Viewer, w: u16, h: u16) -> String {
@@ -309,20 +320,20 @@ fn the_grid_has_a_cursor_enter_picks_and_a_question_is_asked() {
     screen(&mut v, 100, 30);
     v.focus = Some(105);
     v.key(key(KeyCode::Enter), None);
-    assert_eq!(heard(), vec!["Pick(105, Cell(0, 0))"]);
+    assert_eq!(events(), vec!["Pick(105, Cell(0, 0))"]);
     v.key(key(KeyCode::Right), None);
     v.key(key(KeyCode::Down), None);
     v.key(key(KeyCode::Left), None);
     v.key(key(KeyCode::Up), None);
     // Back on a8's knight's square: picked again, the view asks.
     v.key(key(KeyCode::Enter), None);
-    assert_eq!(heard(), vec!["Pick(105, Cell(0, 0))"]);
+    assert_eq!(events(), vec!["Pick(105, Cell(0, 0))"]);
     assert!(v.asks());
     let s = screen(&mut v, 100, 30);
     assert!(s.contains("Promote to?") && s.contains("♛ chess:wQ"), "{s}");
     v.key(key(KeyCode::Down), None);
     v.key(key(KeyCode::Enter), None);
-    assert_eq!(heard(), vec!["Answer(Some(1))"]);
+    assert_eq!(events(), vec!["Answer(Some(1))"]);
     assert!(!v.asks());
 }
 
@@ -336,7 +347,7 @@ fn esc_on_a_question_answers_none_and_keeps_the_preview() {
     assert!(v.asks());
     heard();
     assert_eq!(v.key(key(KeyCode::Esc), None), Outcome::Stay);
-    assert_eq!(heard(), vec!["Answer(None)"]);
+    assert_eq!(events(), vec!["Answer(None)"]);
     assert_eq!(v.key(key(KeyCode::Esc), None), Outcome::Close);
 }
 
@@ -345,7 +356,7 @@ fn buttons_by_key_by_enter_and_with_a_prompt_and_menus_list_them() {
     let mut v = viewer("mixed", Files::default());
     screen(&mut v, 100, 30);
     v.key(ch('f'), None);
-    assert_eq!(heard(), vec!["Press(\"flip\", None)"]);
+    assert_eq!(events(), vec!["Press(\"flip\", None)"]);
     // The focused buttons: Right to "Go to", Enter asks for its line.
     v.focus = Some(102);
     v.key(key(KeyCode::Right), None);
@@ -356,7 +367,7 @@ fn buttons_by_key_by_enter_and_with_a_prompt_and_menus_list_them() {
     let s = screen(&mut v, 100, 30);
     assert!(s.contains("Move: e4"), "{s}");
     v.key(key(KeyCode::Enter), None);
-    assert_eq!(heard(), vec!["Press(\"goto\", Some(\"e4\"))"]);
+    assert_eq!(events(), vec!["Press(\"goto\", Some(\"e4\"))"]);
     // Shift+F10 and F9 go to the app; its menus list every button with the plugin's name.
     assert_eq!(v.key(key(KeyCode::F(10)), Some(Action::ActionMenu)), Outcome::Menu);
     assert_eq!(v.key(key(KeyCode::F(9)), Some(Action::Menu)), Outcome::Commands);
@@ -365,7 +376,7 @@ fn buttons_by_key_by_enter_and_with_a_prompt_and_menus_list_them() {
     assert!(b[0].1.contains("Rocket") && b[0].1.contains("Flip") && b[0].0 == "f", "{b:?}");
     assert_eq!(b[1].0, "", "a reserved key is not shown");
     v.press("flip");
-    assert_eq!(heard(), vec!["Press(\"flip\", None)"]);
+    assert_eq!(events(), vec!["Press(\"flip\", None)"]);
 }
 
 #[test]
@@ -397,7 +408,7 @@ fn a_tree_opens_its_nodes_and_fetches_children_by_parent() {
         v.key(key(KeyCode::Down), None);
     }
     v.key(key(KeyCode::Enter), None);
-    assert_eq!(heard(), vec!["Pick(1, Node(1))"]);
+    assert_eq!(events(), vec!["Pick(1, Node(1))"]);
     // Up to a child, Left: to its parent; Left again closes it.
     v.key(key(KeyCode::Up), None);
     v.key(key(KeyCode::Left), None);
@@ -428,7 +439,7 @@ fn a_timeline_steps_and_a_choice_chooses() {
     assert_eq!(heard().into_iter().filter(|l| !l.starts_with("fetch")).collect::<Vec<_>>(), vec!["Step(2, By(1))", "Step(2, Last)"]);
     v.key(key(KeyCode::Tab), None);
     v.key(key(KeyCode::Right), None);
-    assert_eq!(heard(), vec!["Choose(\"level\", 1)"]);
+    assert_eq!(events(), vec!["Choose(\"level\", 1)"]);
 }
 
 #[test]
@@ -462,7 +473,7 @@ fn a_picture_is_drawn_in_half_blocks_and_its_region_picked() {
     assert!(red > 4, "red cells: {red}");
     assert!(s.contains("top left"), "the focused region's tip: {s}");
     v.key(key(KeyCode::Enter), None);
-    assert_eq!(heard(), vec!["Pick(1, Region(0))"]);
+    assert_eq!(events(), vec!["Pick(1, Region(0))"]);
     // A file that is no picture: its alt text.
     std::fs::write(&p, b"no picture").unwrap();
     let mut v = viewer("picture", Files::path(&p));
@@ -502,7 +513,7 @@ fn media_web_and_notes_in_tabs_and_a_link_asks_first() {
     assert!(s.contains("https://example.org/a") && s.contains("Rocket"), "{s}");
     assert_eq!(v.key(ch('y'), None), Outcome::Browse("https://example.org/a".into()));
     v.follow("chapter-2".into());
-    assert_eq!(heard(), vec!["Follow(\"chapter-2\")"]);
+    assert_eq!(events(), vec!["Follow(\"chapter-2\")"]);
 }
 
 #[test]
@@ -537,6 +548,53 @@ fn a_view_that_breaks_every_rule_is_drawn_without_a_panic() {
             screen(&mut v, 80, 24);
         }
     }
+}
+
+#[test]
+fn a_narrow_terminal_draws_questions_and_links_without_a_panic() {
+    let mut v = viewer("mixed", Files::default());
+    screen(&mut v, 100, 30);
+    v.focus = Some(105);
+    v.key(key(KeyCode::Enter), None);
+    v.key(key(KeyCode::Enter), None);
+    assert!(v.asks());
+    for w in 1..24 {
+        screen(&mut v, w, 6);
+    }
+    v.key(key(KeyCode::Esc), None);
+    v.follow("https://example.org/a".into());
+    for w in 1..24 {
+        screen(&mut v, w, 4);
+    }
+}
+
+#[test]
+fn a_picture_of_tiles_is_put_together_no_larger_than_a_terminal_shows() {
+    let mut v = viewer("huge", Files::default());
+    screen(&mut v, 80, 24);
+    // Every tile asked for is at a level that keeps the canvas within its bounds.
+    let tiles: Vec<String> = heard().into_iter().filter(|l| l.starts_with("fetch 1 Tile")).collect();
+    assert!(!tiles.is_empty() && tiles.len() as u32 <= MOST_TILES, "{tiles:?}");
+    let pic = v.states[&1].picture.as_ref().unwrap();
+    if let Some(img) = &pic.image {
+        assert!(img.width() <= CANVAS && img.height() <= CANVAS, "{:?}", img.dimensions());
+    }
+    for k in [KeyCode::Right, KeyCode::Left, KeyCode::Enter] {
+        v.focus = Some(1);
+        v.key(key(k), None);
+    }
+}
+
+#[test]
+fn row_of_counts_the_open_nodes_above() {
+    let mut s = State::default();
+    s.open.insert(7, (None, 3, 100));
+    s.open.insert(70, (Some(7), 5, 4));
+    assert_eq!(row_of(&s, None, 2), 2);
+    assert_eq!(row_of(&s, None, 4), 4 + 104);
+    assert_eq!(row_of(&s, Some(7), 0), 4);
+    assert_eq!(row_of(&s, Some(70), 1), 4 + 6 + 1);
+    assert_eq!(flatten(&s, 10, row_of(&s, Some(70), 1), 1), vec![(Some(70), 1, 2)]);
 }
 
 #[test]

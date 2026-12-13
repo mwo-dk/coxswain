@@ -234,6 +234,7 @@ pub const FEATURES: &[Feature] = &[
         "previews/safety.md",
         &[Open, Edit, TogglePreview],
     ),
+    f("blocks", "previews/blocks.md", &[View, ActionMenu, Menu, Help]),
     // files
     f("copy", "files/copy.md", &[Copy]),
     f(
