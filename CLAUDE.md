@@ -97,6 +97,19 @@ These rules hold for every contributor and every Claude session in this reposito
   (`gh issue edit <n> --add-assignee @me`; without the rights for that, comment "Taking this").
   An assigned issue belongs to its assignee. A pull request is finished on its own (`Closes #n`,
   its changelog row, its docs), so someone else can take it over if you stop.
+- **Any session can carry on from GitHub alone.** A session may end, or move to another
+  machine, at any time, and the next one reads only GitHub. So:
+  - every agent comments on its issue at each step: started (naming the branch), tests pass,
+    review findings and what was done about each, pushed (naming the pull request), merged. The
+    last comment says what is next, or that nothing is;
+  - work in progress is pushed to its branch early and often, at least after every commit. A
+    push to a branch starts no CI (CI runs on pull requests and `master`), so it costs nothing;
+    the pull request is still opened once, when the work is ready;
+  - a handoff is a comment on the milestone's tracking issue (titled `Tracking X.Y.Z`, labelled
+    `post-release` so it never holds the release; the first session that needs one opens it),
+    not only a note on one machine.
+  The project skills in `.claude/skills/` carry this out: `resume` picks the work back up,
+  `watch-release` follows a Release run or the rehearsal to its end, `drill` runs a drill.
 - **All changes go through pull requests.** `master` is protected: no direct pushes, CI must
   pass on Linux, macOS and Windows, squash merge only. Work on a branch, open the PR with
   `gh pr create`, then `gh pr merge --auto --squash` so it merges itself once CI is green.
