@@ -973,6 +973,8 @@ fn index(feed: impl FnOnce(&mut dyn FnMut(&Head) -> bool) -> io::Result<()>, sha
             return false;
         }
         games += 1;
+        #[cfg(test)]
+        hold::at(games);
         batch.push(ix.rec(h));
         if batch.len() >= 4096 && last.elapsed().as_millis() >= 200 {
             if let Err(e) = flush(&mut batch, &mut ix) {
@@ -994,6 +996,40 @@ fn index(feed: impl FnOnce(&mut dyn FnMut(&Head) -> bool) -> io::Result<()>, sha
     s.capped = capped;
     if let Err(e) = res {
         s.error = Some(e.to_string());
+    }
+}
+
+/// A test's hold on the listing threads: the one that lists game number `AT` waits there until
+/// the test lets it go, so a test can see what a view shows before the listing is done, by the
+/// count and not by a race.
+#[cfg(test)]
+pub(crate) mod hold {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Condvar, Mutex};
+
+    /// The game a listing waits at; 0: none. A number no other test's file reaches.
+    pub(crate) static AT: AtomicUsize = AtomicUsize::new(0);
+    static GO: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+
+    pub(crate) fn at(games: usize) {
+        if games != AT.load(Ordering::Relaxed) {
+            return;
+        }
+        let (go, cv) = &GO;
+        let g = go.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = cv.wait_timeout_while(g, crate::test_limit(std::time::Duration::from_secs(10)), |go| !*go);
+    }
+
+    /// Holds listings at game `n` until [`release`].
+    pub(crate) fn set(n: usize) {
+        *GO.0.lock().unwrap_or_else(|e| e.into_inner()) = false;
+        AT.store(n, Ordering::Relaxed);
+    }
+
+    pub(crate) fn release() {
+        AT.store(0, Ordering::Relaxed);
+        *GO.0.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        GO.1.notify_all();
     }
 }
 

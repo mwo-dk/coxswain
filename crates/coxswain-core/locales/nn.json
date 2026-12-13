@@ -5682,5 +5682,16 @@
  "preview.stopped": "Førehandsvisinga stoppa: {why}",
  "preview.reading": "Les…",
  "preview.step": "Steg {n} av {count}",
- "preview.open_in_browser": "Opne denne adressa i nettlesaren?"
+ "preview.open_in_browser": "Opne denne adressa i nettlesaren?",
+ "chess.prev_game": "Førre parti",
+ "chess.next_game": "Neste parti",
+ "chess.variations": "Variantar",
+ "chess.col_position": "Stilling",
+ "chess.book_btn": "Opningsbok",
+ "chess.review_eval": "Vurdering",
+ "chess.filters_clear": "Fjern filter",
+ "chess.notation": "Notasjon",
+ "chess.best_btn": "Beste trekk",
+ "preview.place_bad_name": "Det namnet kan ikkje vere namnet på ei fil",
+ "preview.place_no_name": "Det finst ikkje noko ledig namn til den nye fila"
 }

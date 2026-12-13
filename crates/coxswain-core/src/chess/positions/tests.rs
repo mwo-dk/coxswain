@@ -1,10 +1,8 @@
 use super::*;
-// The games are made up on cozy-chess boards (`play`), as the apps play on: the index reads
-// them with rules-chess, so the two agree on every move.
-use crate::chess::pgn;
-use crate::chess::play::{fen, san, san_move};
+// The games are made up on rules-chess boards, as the index reads them.
+use crate::chess::pgn::{self, fen, san, san_move};
 use bragd_gamefiles::chess::positions::{Info, Stream, merge, read_block, tally};
-use cozy_chess::Board;
+use rules_chess::Position as Board;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
@@ -68,16 +66,16 @@ fn file(d: &Dir, name: &str, games: &[String]) -> PathBuf {
     p
 }
 
-/// The Polyglot key of a cozy-chess board.
+/// The Polyglot key of a board.
 fn key(b: &Board) -> u64 {
-    crate::chess::polyglot::key(&pgn::board(&fen(b)).unwrap())
+    crate::chess::polyglot::key(b)
 }
 
 fn fen_after(moves: &[&str]) -> String {
-    let mut b = Board::default();
+    let mut b = Board::starting();
     for m in moves {
         let mv = san_move(&b, m).unwrap();
-        b.play_unchecked(mv);
+        b = b.make_move(mv);
     }
     fen(&b)
 }
@@ -185,21 +183,17 @@ fn the_tree_is_the_games_counted_kept_or_not() {
     let mut texts = vec![];
     let mut lines = vec![];
     for g in 0..300 {
-        let mut b = Board::default();
+        let mut b = Board::starting();
         let mut sans = vec![];
         for ply in 0..16 {
-            let mut ms = vec![];
-            b.generate_moves(|m| {
-                ms.extend(m);
-                false
-            });
+            let ms = b.legal_moves().as_slice().to_vec();
             if ms.is_empty() {
                 break;
             }
             // Few choices early, so positions are shared by many games.
             let m = ms[if ply < 4 { rnd(2) } else { rnd(ms.len()) }];
             sans.push(san(&b, m));
-            b.play_unchecked(m);
+            b = b.make_move(m);
         }
         let moves = sans.join(" ");
         let result = ["1-0", "0-1", "1/2-1/2", "*"][rnd(4)];
@@ -213,11 +207,11 @@ fn the_tree_is_the_games_counted_kept_or_not() {
     // Counted by hand: position (by key: move orders that meet are one) -> move -> games.
     let mut want: BTreeMap<u64, (String, BTreeMap<String, BTreeSet<u32>>)> = BTreeMap::new();
     for (g, sans) in lines.iter().enumerate() {
-        let mut b = Board::default();
+        let mut b = Board::starting();
         for s in sans {
             let e = want.entry(key(&b)).or_insert_with(|| (fen(&b), BTreeMap::new()));
             e.1.entry(s.clone()).or_default().insert(g as u32);
-            b.play_unchecked(san_move(&b, s).unwrap());
+            b = b.make_move(san_move(&b, s).unwrap());
         }
     }
     let idx = opened(&p).unwrap();
@@ -255,20 +249,16 @@ fn random_lines(n: usize, seed: u64) -> Vec<Vec<String>> {
     };
     (0..n)
         .map(|_| {
-            let mut b = Board::default();
+            let mut b = Board::starting();
             let mut sans = vec![];
             for _ in 0..16 {
-                let mut ms = vec![];
-                b.generate_moves(|m| {
-                    ms.extend(m);
-                    false
-                });
+                let ms = b.legal_moves().as_slice().to_vec();
                 if ms.is_empty() {
                     break;
                 }
                 let m = ms[rnd(ms.len())];
                 sans.push(san(&b, m));
-                b.play_unchecked(m);
+                b = b.make_move(m);
             }
             sans
         })
@@ -439,7 +429,7 @@ fn xiangqi_games_have_a_tree_too() {
 
 #[test]
 fn a_chess_tree_move_plays_by_the_rules() {
-    let start = fen(&Board::default());
+    let start = fen(&Board::starting());
     let m = play_tree_move(crate::chess::Format::Pgn, &start, "e2e4", None).unwrap();
     assert_eq!((m.fen, m.san.as_str(), m.white, m.number), (fen_after(&["e4"]), "e4", true, 1));
     assert!(play_tree_move(crate::chess::Format::Pgn, &start, "e2e5", None).is_none());
@@ -502,7 +492,7 @@ fn a_rare_position_of_a_stale_index_shows_its_counts() {
     let text = std::fs::read_to_string(&p).unwrap().replacen("1.e4 e5", "1.Nf3 e5", 1);
     std::fs::write(&p, text).unwrap();
     let lib = opened_lib(&p);
-    assert!(opened(&p).unwrap().look.kept(key(&Board::default())).unwrap().is_empty(), "a rare position");
+    assert!(opened(&p).unwrap().look.kept(key(&Board::starting())).unwrap().is_empty(), "a rare position");
     let t = tree(&lib, &fen_after(&["e4"])).unwrap();
     assert!(t.stale && !t.opens);
     assert_eq!((t.games, t.moves.iter().map(|m| (m.san.as_str(), m.games)).collect::<Vec<_>>()), (3, vec![("e5", 3)]));

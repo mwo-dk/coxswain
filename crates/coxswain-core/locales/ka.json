@@ -5675,5 +5675,16 @@
  "preview.stopped": "ეს გადახედვა შეჩერდა: {why}",
  "preview.reading": "იკითხება…",
  "preview.step": "ნაბიჯი {n} / {count}",
- "preview.open_in_browser": "გავხსნა ეს მისამართი ბრაუზერში?"
+ "preview.open_in_browser": "გავხსნა ეს მისამართი ბრაუზერში?",
+ "chess.prev_game": "წინა პარტია",
+ "chess.next_game": "შემდეგი პარტია",
+ "chess.variations": "ვარიანტები",
+ "chess.col_position": "პოზიცია",
+ "chess.book_btn": "წიგნი",
+ "chess.review_eval": "შეფასება",
+ "chess.filters_clear": "ფილტრების გასუფთავება",
+ "chess.notation": "ნოტაცია",
+ "chess.best_btn": "საუკეთესო სვლა",
+ "preview.place_bad_name": "ეს სახელი ვერ იქნება ფაილის სახელი",
+ "preview.place_no_name": "ახალი ფაილისთვის თავისუფალი სახელი არ არის"
 }

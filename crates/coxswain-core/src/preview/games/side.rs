@@ -1,0 +1,686 @@
+//! Beside the board: the opening tree and the book of the position shown, an engine's lines and
+//! a game review, each a `table` the user picks a move from, and the games that reach the
+//! position as the games table cut to them. The engines run outside the contract (the host's
+//! runner, `chess::play` and `chess::review`): the host hands their answers in with
+//! [`Games::set_analysis`] and [`Games::set_review`], and the next view shows them.
+
+use std::ops::Range;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use super::{Games, Listing, Shown};
+use crate::chess::play::Analysis;
+use crate::chess::polyglot::BookMove;
+use crate::chess::positions::{self, Tree};
+use crate::chess::review::Review;
+use crate::chess::{self, Format};
+use crate::preview::{Arena, Block, Button, Change, Count, Error, Next, Proposal, Span, Target, Text};
+
+/// Block ids of the side tables.
+pub(super) const TREE: u32 = 11;
+pub(super) const BOOK: u32 = 12;
+pub(super) const ENGINE: u32 = 13;
+pub(super) const REVIEW: u32 = 14;
+const SIDE_NOTE: u32 = 15;
+const REVIEW_NOTE: u32 = 16;
+const TREE_NOTE: u32 = 20;
+pub(super) const GRAPH: u32 = 19;
+
+/// The review's graph: pixels a point (the start, then each move), and its height.
+const GRAPH_STEP: u32 = 6;
+const GRAPH_HEIGHT: u32 = 100;
+/// The widest graph; a longer game gets fewer pixels a move.
+const GRAPH_WIDTH: u32 = 1200;
+
+/// What the session asks of the host's engine runner, which runs outside the contract: the
+/// host takes it after each event ([`Games::take_asked`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HostAsk {
+    /// Analyse the position shown ([`Games::position`]), then [`Games::set_analysis`].
+    Engine,
+    /// Review the game ([`Games::review_game`]), handing its progress to [`Games::set_review`].
+    Review,
+    /// Stop the review.
+    StopReview,
+}
+
+/// The pane the user opened beside the moves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Pane {
+    Tree,
+    Book,
+}
+
+pub(super) struct Texts {
+    tree: String,
+    book: String,
+    list: String,
+    index: String,
+    annotated: String,
+    graph: String,
+    tree_columns: [String; 6],
+    book_columns: [String; 3],
+    review_columns: [String; 3],
+    tree_none: String,
+    browse_play: String,
+    engine: String,
+    best: String,
+    no_best: String,
+    review: String,
+    review_stop: String,
+    index_stop: String,
+    index_remove: String,
+    browse_back: String,
+    tree_no_moves: String,
+    book_none: String,
+}
+
+impl Texts {
+    pub(super) fn new() -> Texts {
+        let t = |k: &str| crate::t!(k);
+        Texts {
+            tree: t("chess.tree_btn"),
+            book: t("chess.book_btn"),
+            list: t("chess.tree_games"),
+            index: t("chess.index_build"),
+            annotated: t("chess.review_save"),
+            graph: t("chess.review_graph"),
+            tree_columns: [t("chess.tree_move"), t("chess.tree_games_col"), t("chess.tree_score"), t("chess.col_elo"), t("chess.tree_years"), t("chess.tree_best")],
+            book_columns: [t("chess.tree_move"), "%".into(), String::new()],
+            review_columns: [t("chess.tree_move"), t("chess.review_eval"), String::new()],
+            tree_none: t("chess.tree_none"),
+            browse_play: t("chess.engine_browse_play"),
+            engine: t("chess.engine_btn"),
+            best: t("chess.best_btn"),
+            no_best: t("chess.engine_no_best"),
+            review: t("chess.review_btn"),
+            review_stop: t("chess.review_stop"),
+            index_stop: t("chess.index_stop"),
+            index_remove: t("chess.index_remove"),
+            browse_back: t("chess.engine_browse_back"),
+            tree_no_moves: t("chess.tree_no_moves"),
+            book_none: t("chess.book_none"),
+        }
+    }
+}
+
+/// An engine's line stepped through on the board, the game's own position left as it was.
+struct Browse {
+    /// The line's number among the engine's lines.
+    line: usize,
+    /// The position shown, then the line's moves.
+    game: bragd_boards::Game,
+    /// The moves of the line, in UCI, to play when asked.
+    ucis: Vec<String>,
+}
+
+/// What is beside the board, made again when the position changes.
+pub(super) struct Side {
+    pub(super) pane: Option<Pane>,
+    /// The side tables' revision: a new one at each position.
+    pub(super) rev: u32,
+    tree: Option<Tree>,
+    /// The opening book for this file (the file itself when it is one), and its moves here.
+    pub(super) book: Option<PathBuf>,
+    /// The book's entries, read when its pane first opens.
+    book_entries: Option<u64>,
+    book_moves: Vec<BookMove>,
+    analysis: Option<Analysis>,
+    review: Option<Review>,
+    /// An engine line shown on the board without being played.
+    browse: Option<Browse>,
+    /// What the host is asked to do next.
+    asked: Option<HostAsk>,
+    /// The graph's PNG, made at its fetch.
+    graph: Vec<u8>,
+    /// The depth of a position index built from here (`[chess] position_depth`).
+    depth: u32,
+    pub(super) texts: Texts,
+}
+
+impl Side {
+    pub(super) fn new(book: Option<PathBuf>, depth: u32) -> Side {
+        Side { pane: None, rev: 0, tree: None, book, book_entries: None, book_moves: vec![], analysis: None, review: None, browse: None, asked: None, graph: vec![], depth, texts: Texts::new() }
+    }
+
+    /// The board of the engine line stepped through, instead of the game's.
+    pub(super) fn browsed(&self) -> Option<&bragd_boards::View> {
+        self.browse.as_ref().map(|b| b.game.view())
+    }
+
+    /// The review's evaluations as White's share, the start first.
+    fn shares(&self) -> Vec<f64> {
+        let Some(r) = &self.review else { return vec![] };
+        r.start.into_iter().chain(r.plies.iter().map(|p| p.cp)).map(chess::review::share).collect()
+    }
+
+    /// The evaluation over the game as a PNG: White's share below the line, Black's above, the
+    /// middle marked, and the position shown (`at`) as a line across.
+    fn graph_png(&self, at: u32) -> Vec<u8> {
+        let shares = self.shares();
+        let n = shares.len().max(2) as u32;
+        let step = (GRAPH_WIDTH / n).clamp(1, GRAPH_STEP);
+        let (w, h) = (n * step, GRAPH_HEIGHT);
+        let mut img = image::GrayImage::from_pixel(w, h, image::Luma([0x40]));
+        for x in 0..w {
+            let i = (x / step) as usize;
+            let share = shares.get(i).copied().unwrap_or(0.5);
+            let top = ((1.0 - share) * h as f64).round() as u32;
+            for y in top.min(h)..h {
+                img.put_pixel(x, y, image::Luma([0xf0]));
+            }
+            img.put_pixel(x, h / 2, image::Luma([0x90]));
+            if x / step == at {
+                for y in 0..h {
+                    img.put_pixel(x, y, image::Luma([0x80]));
+                }
+            }
+        }
+        let mut png = vec![];
+        let _ = img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png);
+        png
+    }
+
+    /// The status line while an engine line is stepped through: which line, which move.
+    pub(super) fn browsing(&self) -> Option<String> {
+        let b = self.browse.as_ref()?;
+        let v = b.game.view();
+        Some(crate::t!("chess.engine_browse", "n" => b.line + 1, "at" => v.step, "total" => v.line.len()))
+    }
+
+    /// The status line while a review runs.
+    pub(super) fn reviewing(&self) -> Option<String> {
+        let r = self.review.as_ref().filter(|r| !r.done)?;
+        Some(crate::t!("chess.review_running", "n" => r.plies.len(), "total" => r.total))
+    }
+
+    pub(super) fn review(&self) -> Option<&Review> {
+        self.review.as_ref()
+    }
+
+    fn rows(&self, block: u32) -> u64 {
+        (match block {
+            TREE => self.tree.as_ref().map_or(0, |t| t.moves.len()),
+            BOOK => self.book_moves.len(),
+            ENGINE => self.analysis.as_ref().map_or(0, |a| a.lines.len()),
+            REVIEW => self.review.as_ref().map_or(0, |r| r.plies.len()),
+            _ => 0,
+        }) as u64
+    }
+}
+
+/// Where a games file's position index stands, as the tree's note says it.
+fn index_state(i: &positions::Status) -> String {
+    let size = crate::settings::human(i.bytes);
+    let depth = if i.depth == 0 { crate::t!("settings.chess_depth_all") } else { crate::t!("chess.index_depth", "n" => i.depth) };
+    if let Some(b) = i.building {
+        let s = crate::t!("chess.index_building", "percent" => (b * 100.0) as u32);
+        if i.ready { format!("{s} · {}", crate::t!("chess.index_old_in_use")) } else { s }
+    } else if i.ready {
+        let s = crate::t!("chess.index_ready", "depth" => depth, "size" => size);
+        if i.stale { format!("{s} · {}", crate::t!("chess.index_stale")) } else { s }
+    } else {
+        let est = crate::t!("chess.index_estimate", "size" => crate::settings::human(i.estimate_bytes), "minutes" => (i.estimate_seconds / 60).max(1));
+        let s = format!("{} ({est})", crate::t!("chess.index_build"));
+        match &i.error {
+            Some(e) => format!("{s} · {e}"),
+            None => s,
+        }
+    }
+}
+
+/// The half-moves played before the position `fen`, from its move number and side to move.
+fn plies(fen: &str) -> u32 {
+    let mut f = fen.split_whitespace().skip(1);
+    let black = f.next() == Some("b");
+    let number: u32 = f.nth(3).and_then(|n| n.parse().ok()).unwrap_or(1);
+    number.saturating_sub(1) * 2 + black as u32
+}
+
+impl Games {
+    /// What the host's engine runner is asked to do, once: after each event the host takes it.
+    pub fn take_asked(&mut self) -> Option<HostAsk> {
+        self.side.asked.take()
+    }
+
+    /// An engine's lines for the position shown (none: take them away). The host's runner asks
+    /// the engine about [`Games::position`]; a pick on a line plays its first move.
+    pub fn set_analysis(&mut self, a: Option<Analysis>) {
+        self.side.analysis = a;
+        self.side.rev = self.side.rev.wrapping_add(1);
+    }
+
+    /// The review of the game shown, as far as it has come (`chess::review::Reviewer::now`).
+    pub fn set_review(&mut self, r: Option<Review>) {
+        self.side.review = r;
+        self.side.rev = self.side.rev.wrapping_add(1);
+    }
+
+    /// The game shown as the review reads it (`chess::review::Reviewer::start`).
+    pub fn review_game(&self) -> Option<chess::Game> {
+        let s = self.shown.as_ref()?;
+        match &self.listing {
+            Listing::Games(l) => l.game(s.number).ok(),
+            _ => None,
+        }
+    }
+
+    /// The position shown changed: the tree and the book are read for it, and an engine's lines
+    /// for the last one are dropped.
+    pub(super) fn position_changed(&mut self) {
+        self.moves.sync(self.shown.as_ref());
+        self.side.analysis = None;
+        self.side.browse = None;
+        self.side.rev = self.side.rev.wrapping_add(1);
+        let Some(fen) = self.position().map(|p| p.into_owned()) else { return };
+        match self.side.pane {
+            Some(Pane::Tree) => {
+                self.side.tree = match &self.listing {
+                    Listing::Games(l) => positions::tree(l, &fen),
+                    _ => None,
+                }
+            }
+            Some(Pane::Book) => {
+                if self.side.book_entries.is_none() {
+                    self.side.book_entries = self.side.book.as_deref().and_then(|b| chess::polyglot::summary(b).ok()).map(|s| s.entries);
+                }
+                self.side.book_moves = self.side.book.as_deref().map(|b| chess::polyglot::moves_at(b, &fen)).unwrap_or_default();
+            }
+            None => {}
+        }
+    }
+
+    fn chess_games(&self) -> Option<&Arc<chess::Library>> {
+        match &self.listing {
+            Listing::Games(l) if l.format == Format::Pgn => Some(l),
+            _ => None,
+        }
+    }
+
+    /// The side's buttons, after the game's own.
+    pub(super) fn side_buttons<'s>(&'s self, out: &mut Arena<'s>) {
+        let t = &self.side.texts;
+        let mut button = |id: &'static str, label: &'s str, key: &'static str, enabled: bool| {
+            out.buttons.push(Button { id: id.into(), label: label.into(), key: key.into(), enabled, prompt: "".into() });
+        };
+        if let Some(l) = self.chess_games() {
+            button("tree", &t.tree, "t", true);
+            if self.side.pane == Some(Pane::Tree) {
+                if let Some(tree) = &self.side.tree {
+                    button("list", &t.list, "", tree.opens && tree.games > 0);
+                }
+                let st = positions::status(l, self.side.depth);
+                if st.building.is_some() {
+                    button("index_stop", &t.index_stop, "", true);
+                } else {
+                    // Built again too, when it is out of date.
+                    button("index", &t.index, "i", st.can && (!st.ready || st.stale));
+                }
+                if st.ready {
+                    button("index_remove", &t.index_remove, "", true);
+                }
+            }
+        }
+        if self.side.book.is_some() && self.format == Format::Pgn {
+            button("book", &t.book, "", true);
+        }
+        if self.shown.as_ref().is_some_and(|s| s.game.family() == bragd_boards::Family::Chess) {
+            button("engine", &t.engine, "a", true);
+            let best = self.side.analysis.as_ref().and_then(|a| a.lines.first()).is_some_and(|l| l.best.is_some());
+            button("best", &t.best, "b", best);
+            if self.chess_games().is_some() {
+                match &self.side.review {
+                    Some(r) if !r.done => button("review_stop", &t.review_stop, "", true),
+                    _ => button("review", &t.review, "g", true),
+                }
+            }
+        }
+        if self.side.browse.is_some() {
+            button("browse_play", &t.browse_play, "", true);
+            button("browse_back", &t.browse_back, "", true);
+        }
+        if self.side.review.as_ref().is_some_and(|r| r.done && r.error.is_none()) {
+            button("annotated", &t.annotated, "w", true);
+        }
+    }
+
+    /// The side's blocks, each with its share of the side's height.
+    pub(super) fn side_blocks<'s>(&'s self, s: &'s Shown, out: &mut Arena<'s>, kids: &mut Vec<u32>, shares: &mut Vec<u8>) {
+        let t = &self.side.texts;
+        let rev = self.side.rev;
+        let note = |out: &mut Arena<'s>, id: u32, text: Text<'s>| {
+            let line = out.line([Span { text, ..Span::default() }]);
+            out.block(id, 0, Block::Note { lines: line..line + 1 })
+        };
+        match self.side.pane {
+            Some(Pane::Tree) => {
+                // Where the index stands, then the tree or why there is none.
+                if let Some(l) = self.chess_games() {
+                    let state = index_state(&positions::status(l, self.side.depth));
+                    let text = out.make(format_args!("{state}"));
+                    kids.push(note(out, SIDE_NOTE, text));
+                    shares.push(5);
+                }
+                match &self.side.tree {
+                    Some(tree) if !tree.moves.is_empty() => {
+                        let columns = out.texts(t.tree_columns.iter().map(String::as_str));
+                        kids.push(out.block(TREE, rev, Block::Table { columns, rows: Count::Exact(self.side.rows(TREE)), sorted: Some((1, true)), query: false }));
+                        shares.push(25);
+                    }
+                    Some(tree) => {
+                        let past = tree.depth > 0 && self.position().is_some_and(|f| plies(&f) >= tree.depth * 2);
+                        let text = if past { out.make(format_args!("{}", crate::t!("chess.tree_past", "depth" => tree.depth))) } else { Text::Borrowed(&t.tree_no_moves) };
+                        kids.push(note(out, TREE_NOTE, text));
+                        shares.push(5);
+                    }
+                    None => {
+                        kids.push(note(out, TREE_NOTE, Text::Borrowed(&t.tree_none)));
+                        shares.push(5);
+                    }
+                }
+            }
+            Some(Pane::Book) if self.side.book_moves.is_empty() => {
+                self.book_note(out, kids, shares);
+                kids.push(note(out, TREE_NOTE, Text::Borrowed(&t.book_none)));
+                shares.push(5);
+            }
+            Some(Pane::Book) => {
+                self.book_note(out, kids, shares);
+                let columns = out.texts(t.book_columns.iter().map(String::as_str));
+                kids.push(out.block(BOOK, rev, Block::Table { columns, rows: Count::Exact(self.side.rows(BOOK)), sorted: None, query: false }));
+                shares.push(20);
+            }
+            None => {}
+        }
+        if let Some(a) = &self.side.analysis {
+            let head = out.make(format_args!("{}", crate::t!("chess.engine", "name" => a.engine, "depth" => a.depth)));
+            let columns = out.texts([head, Text::Borrowed(&t.tree_columns[0])]);
+            kids.push(out.block(ENGINE, rev, Block::Table { columns, rows: Count::Exact(self.side.rows(ENGINE)), sorted: None, query: false }));
+            shares.push(15);
+        }
+        if let Some(r) = &self.side.review {
+            // The evaluation of the move shown, and what the engine would have played.
+            let v = s.game.view();
+            let node = v.step.checked_sub(1).and_then(|i| v.line.get(i as usize));
+            if let Some(p) = node.and_then(|&n| r.plies.iter().find(|p| p.node == n)) {
+                let mark = p.mark.map(chess::nag).unwrap_or_default();
+                let best = p.best.iter().map(|m| chess::show_san(m, &self.pieces)).collect::<Vec<_>>().join(" ");
+                let text = out.make(format_args!("{} {mark} {best}", p.eval));
+                kids.push(note(out, REVIEW_NOTE, text));
+                shares.push(5);
+            }
+            // The evaluation over the game: a picture, each point a region picked to go there.
+            let points = r.start.iter().count() as u32 + r.plies.len() as u32;
+            if points > 0 {
+                let n = points.max(2);
+                let step = (GRAPH_WIDTH / n).clamp(1, GRAPH_STEP);
+                let regions = out.regions.len() as u32;
+                for i in 0..points {
+                    let ply = (i as usize).checked_sub(r.start.iter().count()).and_then(|k| r.plies.get(k));
+                    let tip = match ply {
+                        Some(p) => {
+                            let san = chess::show_san(s.game.label(p.node), &self.pieces);
+                            out.make(format_args!("{san} {}", p.eval))
+                        }
+                        None => out.make(format_args!("{}", chess::review::shown(r.start.unwrap_or(0)))),
+                    };
+                    out.regions.push(crate::preview::Region { x: i * step, y: 0, width: step, height: GRAPH_HEIGHT, tip });
+                }
+                let alt = out.text(Text::Borrowed(&t.graph));
+                let regions = regions..out.regions.len() as u32;
+                kids.push(out.block(GRAPH, rev, Block::Picture { width: n * step, height: GRAPH_HEIGHT, source: crate::preview::PictureSource::Tiles(None), alt, regions }));
+                shares.push(10);
+            }
+            let columns = out.texts(t.review_columns.iter().map(String::as_str));
+            let rows = if r.done { Count::Exact(self.side.rows(REVIEW)) } else { Count::AtLeast(self.side.rows(REVIEW)) };
+            kids.push(out.block(REVIEW, rev, Block::Table { columns, rows, sorted: None, query: false }));
+            shares.push(15);
+        }
+    }
+
+    /// The book's name and its entries, above its moves.
+    fn book_note<'s>(&'s self, out: &mut Arena<'s>, kids: &mut Vec<u32>, shares: &mut Vec<u8>) {
+        let Some(n) = self.side.book_entries else { return };
+        let name = self.side.book.as_deref().and_then(|b| b.file_name()).map(|n| n.to_string_lossy()).unwrap_or_default();
+        let text = out.make(format_args!("{name} · {}", crate::t!("chess.book_entries", "n" => n)));
+        let line = out.line([Span { text, ..Span::default() }]);
+        kids.push(out.block(SIDE_NOTE, 0, Block::Note { lines: line..line + 1 }));
+        shares.push(5);
+    }
+
+    /// The side's events; none for one that is not the side's.
+    pub(super) fn side_event(&mut self, event: &crate::preview::Event<'_>) -> Option<Result<Next, Error>> {
+        use crate::preview::Event::*;
+        let pane = |g: &mut Games, p: Pane| {
+            g.side.pane = if g.side.pane == Some(p) { None } else { Some(p) };
+            g.position_changed();
+            Ok(Next::View)
+        };
+        Some(match *event {
+            Press("tree", _) if self.chess_games().is_some() => pane(self, Pane::Tree),
+            Press("book", _) if self.side.book.is_some() => pane(self, Pane::Book),
+            // Right at the end of the line plays the book's first move, as before.
+            Step(super::MOVES | super::BOARD, crate::preview::Step::By(1))
+                if self.side.pane == Some(Pane::Book) && !self.side.book_moves.is_empty() && self.shown.as_ref().is_some_and(|s| s.game.view().step as usize == s.game.view().line.len()) =>
+            {
+                let uci = self.side.book_moves[0].uci.clone();
+                Ok(self.play_here(&uci))
+            }
+            Press("engine", _) => {
+                self.side.asked = Some(HostAsk::Engine);
+                Ok(Next::Same)
+            }
+            Press("review", _) => {
+                self.side.asked = Some(HostAsk::Review);
+                Ok(Next::Same)
+            }
+            Press("review_stop", _) => {
+                self.side.asked = Some(HostAsk::StopReview);
+                Ok(Next::Same)
+            }
+            Press("best", _) => {
+                let best = self.side.analysis.as_ref().and_then(|a| a.lines.first()).and_then(|l| l.best.as_ref()).map(|b| b.uci.clone());
+                Ok(match best {
+                    Some(uci) => self.play_here(&uci),
+                    None => {
+                        self.said = Some(self.side.texts.no_best.clone());
+                        Next::View
+                    }
+                })
+            }
+            Press("index_stop", _) => {
+                positions::stop(&self.path);
+                Ok(Next::View)
+            }
+            Press("index_remove", _) => {
+                positions::remove(&self.path);
+                self.position_changed();
+                Ok(Next::View)
+            }
+            Press("index", _) => {
+                if let Listing::Games(l) = &self.listing {
+                    positions::build(l.clone(), self.side.depth);
+                }
+                Ok(Next::View)
+            }
+            // The games list cut to the games that reach the position.
+            Press("list", _) => {
+                let fen = self.position()?.into_owned();
+                self.query.position = fen;
+                self.set_query();
+                self.shown = None;
+                Ok(Next::View)
+            }
+            Press("annotated", _) => Ok(self.propose_annotated()),
+            Pick(TREE, Target::Row(i)) => {
+                let uci = self.side.tree.as_ref()?.moves.get(i as usize)?.uci.clone();
+                Ok(self.play_here(&uci))
+            }
+            Pick(BOOK, Target::Row(i)) => {
+                let uci = self.side.book_moves.get(i as usize)?.uci.clone();
+                Ok(self.play_here(&uci))
+            }
+            // A line picked is shown on the board, its first move made; Left and Right step
+            // through it, and Play this line plays it up to the move shown.
+            Pick(ENGINE, Target::Row(i)) => {
+                let line = self.side.analysis.as_ref()?.lines.get(i as usize)?;
+                let start = self.position()?.into_owned();
+                let text = chess::play::line_pgn(&[], &start, &line.moves);
+                let mut game = bragd_boards::Game::open(Format::Pgn, text.as_bytes());
+                if self.shown.as_ref().is_some_and(|s| s.game.view().flipped) {
+                    game.apply(bragd_boards::Event::Flip);
+                }
+                game.apply(bragd_boards::Event::Go(1));
+                let ucis = line.steps.iter().map(|p| p.uci.clone()).collect();
+                self.side.browse = Some(Browse { line: i as usize, game, ucis });
+                Ok(Next::View)
+            }
+            Step(super::MOVES | super::BOARD, step) if self.side.browse.is_some() => {
+                let b = self.side.browse.as_mut()?;
+                let len = b.game.view().line.len() as i64;
+                let now = b.game.view().step as i64;
+                let to = match step {
+                    crate::preview::Step::By(n) => now + n,
+                    crate::preview::Step::First => 1,
+                    crate::preview::Step::Last => len,
+                };
+                Ok(if b.game.apply(bragd_boards::Event::Go(to.clamp(1, len.max(1)) as u32)) { Next::View } else { Next::Same })
+            }
+            Press("browse_back" | "back", _) if self.side.browse.is_some() => {
+                self.side.browse = None;
+                Ok(Next::View)
+            }
+            Press("browse_play", _) => {
+                let b = self.side.browse.take()?;
+                let upto = b.game.view().step as usize;
+                for uci in b.ucis.iter().take(upto) {
+                    if !self.play(uci) {
+                        break;
+                    }
+                }
+                Ok(Next::View)
+            }
+            // shortcut: a review is of the main line, so its row i is step i + 1 of it; a pick
+            // while a variation is shown goes to that step of the variation.
+            Pick(GRAPH, Target::Region(i)) => {
+                // Point 0 is the start when the review has it.
+                let from_start = self.side.review.as_ref().is_some_and(|r| r.start.is_some());
+                let step = if from_start { i } else { i + 1 };
+                Ok(self.board(bragd_boards::Event::Go(step)))
+            }
+            Pick(REVIEW, Target::Row(i)) => Ok(self.board(bragd_boards::Event::Go(i.min(u32::MAX as u64 - 1) as u32 + 1))),
+            // The index being built: its progress, and its tree once it is done.
+            Tick if self.side.pane == Some(Pane::Tree) && self.side.tree.is_none() && self.chess_games().is_some() => {
+                self.position_changed();
+                return if self.side.tree.is_some() || self.chess_games().and_then(|l| positions::status(l, self.side.depth).building).is_some() {
+                    Some(Ok(Next::View))
+                } else {
+                    None
+                };
+            }
+            _ => return None,
+        })
+    }
+
+    fn play_here(&mut self, uci: &str) -> Next {
+        if self.play(uci) { Next::View } else { Next::Same }
+    }
+
+    /// The game with the review's evaluations and marks, as a new file beside this one.
+    fn propose_annotated(&mut self) -> Next {
+        let (Some(g), Some(r)) = (self.review_game(), self.side.review.as_ref()) else { return Next::Same };
+        let text = chess::review::annotated_pgn(&g, r).into_bytes();
+        let name = chess::play::save_name(&self.path, "annotated", 1);
+        let len = text.len() as u64;
+        self.proposal = Some(text);
+        Next::Propose(Proposal { summary: self.side.texts.annotated.clone(), change: Change::NewFile(name, len) })
+    }
+
+    /// Makes the review's graph for its fetch, the position shown marked.
+    pub(super) fn graph_fetch(&mut self, revision: u32) -> Result<(), Error> {
+        if revision != self.side.rev {
+            return Err(Error::Stale);
+        }
+        let from_start = self.side.review.as_ref().is_some_and(|r| r.start.is_some());
+        let step = self.shown.as_ref().map_or(0, |s| s.game.view().step);
+        let at = if from_start { step } else { step.saturating_sub(1) };
+        self.side.graph = self.side.graph_png(at);
+        Ok(())
+    }
+
+    pub(super) fn graph(&self) -> &[u8] {
+        &self.side.graph
+    }
+
+    /// Gets rows of a side table ready; none when `block` is no side table.
+    pub(super) fn side_fetch(&mut self, block: u32, revision: u32, rows: Range<u64>) -> Option<Result<Range<u64>, Error>> {
+        if !matches!(block, TREE | BOOK | ENGINE | REVIEW) {
+            return None;
+        }
+        if revision != self.side.rev {
+            return Some(Err(Error::Stale));
+        }
+        let end = rows.end.min(self.side.rows(block));
+        Some(Ok(rows.start.min(end)..end))
+    }
+
+    /// Writes rows of a side table.
+    pub(super) fn side_chunk<'s>(&'s self, out: &mut Arena<'s>, block: u32, rows: Range<u64>) {
+        let san = |out: &mut Arena<'s>, s: &str| out.make(format_args!("{}", chess::show_san(s, &self.pieces)));
+        for i in rows {
+            let i = i as usize;
+            let first = out.lines.len() as u32;
+            let cell = |out: &mut Arena<'s>, text: Text<'s>| {
+                out.line([Span { text, ..Span::default() }]);
+            };
+            match block {
+                TREE => {
+                    let Some(m) = self.side.tree.as_ref().and_then(|t| t.moves.get(i)) else { break };
+                    let t = san(out, &m.san);
+                    cell(out, t);
+                    let t = out.make(format_args!("{}", m.games));
+                    cell(out, t);
+                    let t = out.make(format_args!("{}·{}·{}", m.white, m.draws, m.black));
+                    cell(out, t);
+                    let t = m.elo.map_or(Text::Borrowed(""), |e| out.make(format_args!("{e}")));
+                    cell(out, t);
+                    let t = match (m.first, m.last) {
+                        (Some(a), Some(b)) if a != b => out.make(format_args!("{a}–{b}")),
+                        (Some(a), _) => out.make(format_args!("{a}")),
+                        _ => Text::Borrowed(""),
+                    };
+                    cell(out, t);
+                    let t = m.best.as_ref().map_or(Text::Borrowed(""), |(name, elo)| out.make(format_args!("{name} {elo}")));
+                    cell(out, t);
+                }
+                BOOK => {
+                    let Some(m) = self.side.book_moves.get(i) else { break };
+                    let t = san(out, &m.san);
+                    cell(out, t);
+                    let t = out.make(format_args!("{:.0}", m.share));
+                    cell(out, t);
+                    let t = if m.learn > 0 { out.make(format_args!("{}", crate::t!("chess.book_learn", "n" => m.learn))) } else { Text::Borrowed("") };
+                    cell(out, t);
+                }
+                ENGINE => {
+                    let Some(l) = self.side.analysis.as_ref().and_then(|a| a.lines.get(i)) else { break };
+                    cell(out, Text::Borrowed(&l.eval));
+                    let line = l.moves.iter().map(|m| chess::show_san(m, &self.pieces)).collect::<Vec<_>>().join(" ");
+                    let t = out.make(format_args!("{line}"));
+                    cell(out, t);
+                }
+                REVIEW => {
+                    let Some(p) = self.side.review.as_ref().and_then(|r| r.plies.get(i)) else { break };
+                    let label = self.shown.as_ref().map_or("", |s| s.game.label(p.node));
+                    let t = san(out, label);
+                    cell(out, t);
+                    cell(out, Text::Borrowed(&p.eval));
+                    let t = p.mark.map_or(Text::Borrowed(""), |m| out.make(format_args!("{}", chess::nag(m))));
+                    cell(out, t);
+                }
+                _ => break,
+            }
+            out.rows.push(first..out.lines.len() as u32);
+        }
+    }
+}

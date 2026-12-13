@@ -5682,5 +5682,16 @@
  "preview.stopped": "See eelvaade peatus: {why}",
  "preview.reading": "Loen…",
  "preview.step": "Samm {n}/{count}",
- "preview.open_in_browser": "Kas avada see aadress brauseris?"
+ "preview.open_in_browser": "Kas avada see aadress brauseris?",
+ "chess.prev_game": "Eelmine partii",
+ "chess.next_game": "Järgmine partii",
+ "chess.variations": "Variandid",
+ "chess.col_position": "Seis",
+ "chess.book_btn": "Raamat",
+ "chess.review_eval": "Hinnang",
+ "chess.filters_clear": "Tühjenda filtrid",
+ "chess.notation": "Notatsioon",
+ "chess.best_btn": "Parim käik",
+ "preview.place_bad_name": "See nimi ei saa olla faili nimi",
+ "preview.place_no_name": "Uuele failile pole vaba nime"
 }

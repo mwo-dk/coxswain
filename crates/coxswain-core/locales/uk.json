@@ -5878,5 +5878,16 @@
  "preview.stopped": "Цей перегляд зупинився: {why}",
  "preview.reading": "Читання…",
  "preview.step": "Крок {n} з {count}",
- "preview.open_in_browser": "Відкрити цю адресу в браузері?"
+ "preview.open_in_browser": "Відкрити цю адресу в браузері?",
+ "chess.prev_game": "Попередня партія",
+ "chess.next_game": "Наступна партія",
+ "chess.variations": "Варіанти",
+ "chess.col_position": "Позиція",
+ "chess.book_btn": "Книга",
+ "chess.review_eval": "Оцінка",
+ "chess.filters_clear": "Очистити фільтри",
+ "chess.notation": "Нотація",
+ "chess.best_btn": "Найкращий хід",
+ "preview.place_bad_name": "Ця назва не може бути назвою файлу",
+ "preview.place_no_name": "Немає вільної назви для нового файлу"
 }

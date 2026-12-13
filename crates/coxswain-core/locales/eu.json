@@ -5682,5 +5682,16 @@
  "preview.stopped": "Aurrebista hau gelditu da: {why}",
  "preview.reading": "Irakurtzen…",
  "preview.step": "{n}. urratsa ({count} guztira)",
- "preview.open_in_browser": "Helbide hau nabigatzailean ireki?"
+ "preview.open_in_browser": "Helbide hau nabigatzailean ireki?",
+ "chess.prev_game": "Aurreko partida",
+ "chess.next_game": "Hurrengo partida",
+ "chess.variations": "Aldaerak",
+ "chess.col_position": "Posizioa",
+ "chess.book_btn": "Liburua",
+ "chess.review_eval": "Balorazioa",
+ "chess.filters_clear": "Garbitu iragazkiak",
+ "chess.notation": "Notazioa",
+ "chess.best_btn": "Mugimendu onena",
+ "preview.place_bad_name": "Izen hori ezin da fitxategi baten izena izan",
+ "preview.place_no_name": "Ez dago izen librerik fitxategi berrirako"
 }

@@ -5584,5 +5584,16 @@
  "preview.stopped": "이 미리 보기가 멈췄습니다: {why}",
  "preview.reading": "읽는 중…",
  "preview.step": "{count}단계 중 {n}단계",
- "preview.open_in_browser": "이 주소를 브라우저에서 여시겠습니까?"
+ "preview.open_in_browser": "이 주소를 브라우저에서 여시겠습니까?",
+ "chess.prev_game": "이전 대국",
+ "chess.next_game": "다음 대국",
+ "chess.variations": "변화",
+ "chess.col_position": "국면",
+ "chess.book_btn": "오프닝 북",
+ "chess.review_eval": "평가",
+ "chess.filters_clear": "필터 지우기",
+ "chess.notation": "기보법",
+ "chess.best_btn": "최선의 수",
+ "preview.place_bad_name": "이 이름은 파일 이름이 될 수 없습니다",
+ "preview.place_no_name": "새 파일에 쓸 수 있는 이름이 없습니다"
 }

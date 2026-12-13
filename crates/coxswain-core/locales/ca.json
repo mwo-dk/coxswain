@@ -5780,5 +5780,16 @@
  "preview.stopped": "Aquesta previsualització s'ha aturat: {why}",
  "preview.reading": "S'està llegint…",
  "preview.step": "Pas {n} de {count}",
- "preview.open_in_browser": "Voleu obrir aquesta adreça al navegador?"
+ "preview.open_in_browser": "Voleu obrir aquesta adreça al navegador?",
+ "chess.prev_game": "Partida anterior",
+ "chess.next_game": "Partida següent",
+ "chess.variations": "Variants",
+ "chess.col_position": "Posició",
+ "chess.book_btn": "Llibre",
+ "chess.review_eval": "Valoració",
+ "chess.filters_clear": "Esborra els filtres",
+ "chess.notation": "Notació",
+ "chess.best_btn": "Millor jugada",
+ "preview.place_bad_name": "Aquest nom no pot ser el nom d'un fitxer",
+ "preview.place_no_name": "No hi ha cap nom lliure per al fitxer nou"
 }

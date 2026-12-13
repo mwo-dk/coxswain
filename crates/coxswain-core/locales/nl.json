@@ -5682,5 +5682,16 @@
  "preview.stopped": "Deze voorvertoning is gestopt: {why}",
  "preview.reading": "Lezen…",
  "preview.step": "Stap {n} van {count}",
- "preview.open_in_browser": "Dit adres in je browser openen?"
+ "preview.open_in_browser": "Dit adres in je browser openen?",
+ "chess.prev_game": "Vorige partij",
+ "chess.next_game": "Volgende partij",
+ "chess.variations": "Varianten",
+ "chess.col_position": "Stelling",
+ "chess.book_btn": "Openingsboek",
+ "chess.review_eval": "Evaluatie",
+ "chess.filters_clear": "Filters wissen",
+ "chess.notation": "Notatie",
+ "chess.best_btn": "Beste zet",
+ "preview.place_bad_name": "Die naam kan geen bestandsnaam zijn",
+ "preview.place_no_name": "Geen vrije naam voor het nieuwe bestand"
 }

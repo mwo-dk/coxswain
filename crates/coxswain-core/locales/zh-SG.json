@@ -5595,5 +5595,16 @@
  "preview.stopped": "此预览已停止：{why}",
  "preview.reading": "正在读取…",
  "preview.step": "第 {n} 步，共 {count} 步",
- "preview.open_in_browser": "在浏览器中打开此地址？"
+ "preview.open_in_browser": "在浏览器中打开此地址？",
+ "chess.prev_game": "上一局",
+ "chess.next_game": "下一局",
+ "chess.variations": "变着",
+ "chess.col_position": "局面",
+ "chess.book_btn": "开局库",
+ "chess.review_eval": "评估",
+ "chess.filters_clear": "清除筛选",
+ "chess.notation": "记谱法",
+ "chess.best_btn": "最佳着法",
+ "preview.place_bad_name": "这个名称不能作为文件名",
+ "preview.place_no_name": "新文件没有可用的名称"
 }

@@ -1,0 +1,561 @@
+use super::*;
+use crate::preview::{Got, Offer, Session};
+
+const TWO: &str = "[Event \"Paris\"]\n[White \"Morphy, Paul\"]\n[Black \"Duke Karl\"]\n[Result \"1-0\"]\n[Date \"1858.11.02\"]\n\n1.e4 e5 2.Nf3 d6 {Philidor} 3.d4 Bg4 (3...exd4) 4.dxe5 1-0\n\n[Event \"London\"]\n[White \"Anderssen, Adolf\"]\n[Black \"Kieseritzky, Lionel\"]\n[Result \"1-0\"]\n\n1.e4 e5 2.f4 exf4 3.Bc4 1-0\n";
+
+struct Dir(PathBuf);
+impl Dir {
+    fn new(name: &str, text: &str) -> (Dir, PathBuf) {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let d = std::env::temp_dir().join(format!("coxswain-preview-games-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join(name);
+        std::fs::write(&p, text).unwrap();
+        (Dir(d), p)
+    }
+}
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Opened, and ticked as the app does until the table is listed.
+fn open(p: &Path, state: Option<&[u8]>) -> Games {
+    let (mut g, kind) = Games::open(Files::path(p), "chess", &Offer::terminal("en-GB", 80, 24), state).unwrap();
+    assert_eq!(kind, Kind::Blocks);
+    g.set_notation(Notation::Letters);
+    let limit = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));
+    while !g.count_exact() || g.waiting.is_some() {
+        g.event(Event::Tick).unwrap();
+        assert!(std::time::Instant::now() < limit, "the table never listed");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    g
+}
+
+/// The view now, as the host draws it: its blocks by id, and a copy of what the test reads.
+fn with_view<R>(g: &Games, f: impl FnOnce(&Arena<'_>) -> R) -> R {
+    let mut a = Arena::default();
+    g.view(&mut a);
+    f(&a)
+}
+
+fn block<'a>(a: &'a Arena<'_>, id: u32) -> Option<&'a crate::preview::Placed> {
+    a.blocks.iter().find(|b| b.id == id)
+}
+
+fn labels(g: &mut Games, from: u64, to: u64) -> Vec<String> {
+    let rev = with_view(g, |a| block(a, MOVES).unwrap().revision);
+    g.fetch(MOVES, rev, Want::Lines(from..to)).unwrap();
+    let mut a = Arena::default();
+    g.chunk(&mut a);
+    assert_eq!(a.got, Got::Lines);
+    a.lines.iter().map(|l| a.spans[l.start as usize..l.end as usize].iter().map(|s| a.str(&s.text)).collect()).collect()
+}
+
+fn symbol(a: &Arena<'_>, column: u32, row: u32) -> (String, Marks) {
+    let Some(Block::Grid { columns, cells, .. }) = block(a, BOARD).map(|b| &b.block) else { panic!("no board") };
+    let c = &a.cells[(cells.start + row * columns + column) as usize];
+    (a.str(&c.symbol).to_string(), c.marks)
+}
+
+#[test]
+fn a_games_file_is_a_table_and_a_game_a_board() {
+    let (_d, p) = Dir::new("two.pgn", TWO);
+    let mut g = open(&p, None);
+    // Two games: the table, not a board; filled by the time a small file shows.
+    with_view(&g, |a| {
+        let Some(Block::Table { rows, query, .. }) = block(a, TABLE).map(|b| &b.block) else { panic!("{:?}", a.blocks) };
+        assert_eq!((*rows, *query), (Count::Exact(2), true));
+        assert!(!a.head.busy);
+    });
+    g.fetch(TABLE, g.table_rev, Want::Rows(0..50)).unwrap();
+    let mut a = Arena::default();
+    g.chunk(&mut a);
+    assert_eq!((a.got, a.rows.len()), (Got::Rows, 2));
+    let cell = |row: usize, col: u32| a.str(&a.spans[a.lines[(a.rows[row].start + col) as usize].start as usize].text).to_string();
+    assert_eq!((cell(0, 1), cell(1, 1), cell(1, 0)), ("Morphy, Paul".to_string(), "Anderssen, Adolf".to_string(), "2".to_string()));
+    drop(a);
+    // A stale revision fails, and the app takes the view again.
+    assert!(matches!(g.fetch(TABLE, g.table_rev + 1, Want::Rows(0..50)), Err(Error::Stale)));
+
+    // The first game: a board with its pieces, edge labels, the moves from the start.
+    assert_eq!(g.event(Event::Pick(TABLE, Target::Row(0))).unwrap(), Next::View);
+    with_view(&g, |a| {
+        assert_eq!(symbol(a, 0, 7).0, "chess:wR");
+        assert_eq!(symbol(a, 4, 0).0, "chess:bK");
+        assert_eq!(symbol(a, 4, 4).0, "");
+        let Some(Block::Grid { column_labels, row_labels, on, .. }) = block(a, BOARD).map(|b| &b.block) else { panic!() };
+        assert_eq!((a.str(&a.texts[column_labels.start as usize]), a.str(&a.texts[row_labels.start as usize]), *on), ("a", "8", GridOn::Cells));
+        let Some(Block::Timeline { steps, current }) = block(a, MOVES).map(|b| &b.block) else { panic!() };
+        assert_eq!((*steps, *current), (Count::Exact(8), 0));
+        assert_eq!(a.str(&a.head.title), "Morphy, Paul – Duke Karl");
+        assert!(a.pairs.iter().any(|(k, v)| a.str(k) == "Event" && a.str(v) == "Paris"));
+    });
+    let l = labels(&mut g, 0, 8);
+    assert_eq!(l.len(), 8);
+    assert_eq!((l[1].as_str(), l[3].as_str(), l[7].as_str()), ("e4", "Nf3", "dxe5"));
+
+    // Stepping: the pawn has gone to e4, marked as the last move; the comment after d6.
+    assert_eq!(g.event(Event::Step(MOVES, Step::By(1))).unwrap(), Next::View);
+    with_view(&g, |a| {
+        let (s, m) = symbol(a, 4, 4);
+        assert_eq!(s, "chess:wP");
+        assert!(m.contains(Marks::LAST));
+        assert_eq!(a.state, b"0 1");
+    });
+    g.event(Event::Pick(MOVES, Target::Item(4))).unwrap();
+    with_view(&g, |a| {
+        let Some(Block::Note { lines }) = block(a, COMMENT).map(|b| &b.block) else { panic!("no comment: {:?}", a.blocks) };
+        assert_eq!(a.str(&a.spans[a.lines[lines.start as usize].start as usize].text), "Philidor");
+    });
+    // At move 3 the line branches: 3.d4 Bg4 or 3...exd4.
+    g.event(Event::Step(MOVES, Step::By(1))).unwrap();
+    with_view(&g, |a| {
+        let Some(Block::Choice { options, .. }) = block(a, BRANCHES).map(|b| &b.block) else { panic!("no branches: {:?}", a.blocks) };
+        let o: Vec<&str> = options.clone().map(|i| a.str(&a.texts[i as usize])).collect();
+        assert_eq!(o, ["Bg4", "exd4"]);
+    });
+    let rev = with_view(&g, |a| block(a, MOVES).unwrap().revision);
+    assert_eq!(g.event(Event::Choose("branch", 1)).unwrap(), Next::View);
+    assert_ne!(with_view(&g, |a| block(a, MOVES).unwrap().revision), rev, "a new line, new labels");
+    assert_eq!(labels(&mut g, 6, 7), ["exd4"]);
+
+    // The next game, and back to the table.
+    g.event(Event::Press("next", None)).unwrap();
+    with_view(&g, |a| assert_eq!(a.str(&a.head.title), "Anderssen, Adolf – Kieseritzky, Lionel"));
+    g.event(Event::Press("back", None)).unwrap();
+    with_view(&g, |a| assert!(block(a, TABLE).is_some()));
+}
+
+#[test]
+fn a_query_and_a_sort_make_a_new_table() {
+    let (_d, p) = Dir::new("two.pgn", TWO);
+    let mut g = open(&p, None);
+    let rev = g.table_rev;
+    g.event(Event::Query(Some(TABLE), "anders")).unwrap();
+    assert_ne!(g.table_rev, rev);
+    with_view(&g, |a| assert!(matches!(block(a, TABLE).map(|b| &b.block), Some(Block::Table { rows: Count::Exact(1), .. }))));
+    g.event(Event::Pick(TABLE, Target::Row(0))).unwrap();
+    with_view(&g, |a| assert_eq!(a.str(&a.head.title), "Anderssen, Adolf – Kieseritzky, Lionel"));
+    g.event(Event::Press("back", None)).unwrap();
+    g.event(Event::Query(Some(TABLE), "")).unwrap();
+    g.event(Event::Sort(TABLE, 1, false)).unwrap();
+    g.fetch(TABLE, g.table_rev, Want::Rows(0..2)).unwrap();
+    let mut a = Arena::default();
+    g.chunk(&mut a);
+    assert_eq!(a.str(&a.spans[a.lines[(a.rows[0].start + 1) as usize].start as usize].text), "Anderssen, Adolf");
+}
+
+#[test]
+fn a_piece_picked_shows_its_moves_and_a_promotion_asks() {
+    let (_d, p) = Dir::new("promo.pgn", "[White \"A\"]\n[Black \"B\"]\n[SetUp \"1\"]\n[FEN \"8/P7/8/8/8/8/8/k6K w - - 0 1\"]\n\n*\n");
+    let mut g = open(&p, None);
+    // One game: its board at once.
+    with_view(&g, |a| assert!(block(a, BOARD).is_some() && block(a, TABLE).is_none(), "{:?}", a.blocks));
+    assert_eq!(g.event(Event::Pick(BOARD, Target::Cell(0, 1))).unwrap(), Next::View);
+    with_view(&g, |a| {
+        assert!(symbol(a, 0, 1).1.contains(Marks::SELECTED));
+        assert!(symbol(a, 7, 7).1.contains(Marks::PICKABLE), "the king can move");
+        assert!(symbol(a, 0, 0).1.contains(Marks::TARGET));
+    });
+    g.event(Event::Pick(BOARD, Target::Cell(0, 0))).unwrap();
+    let options = with_view(&g, |a| {
+        let ask = a.head.ask.as_ref().expect("which piece");
+        ask.options.clone().map(|i| a.str(&a.texts[i as usize]).to_string()).collect::<Vec<_>>()
+    });
+    assert!(options.contains(&"chess:wQ".to_string()), "{options:?}");
+    // Esc: back to the view before the pick, nothing picked; then a queen.
+    g.event(Event::Answer(None)).unwrap();
+    with_view(&g, |a| assert!(a.head.ask.is_none() && symbol(a, 0, 1) == ("chess:wP".into(), Marks::PICKABLE)));
+    g.event(Event::Pick(BOARD, Target::Cell(0, 1))).unwrap();
+    g.event(Event::Pick(BOARD, Target::Cell(0, 0))).unwrap();
+    let q = options.iter().position(|o| o == "chess:wQ").unwrap() as u32;
+    g.event(Event::Answer(Some(q))).unwrap();
+    with_view(&g, |a| assert_eq!(symbol(a, 0, 0).0, "chess:wQ"));
+    assert!(g.position().unwrap().starts_with("Q7/"));
+
+    // The line saved: a new file beside this one, proposed, never written by the session.
+    let Next::Propose(Proposal { change: Change::NewFile(name, len), .. }) = g.event(Event::Press("save", None)).unwrap() else { panic!() };
+    assert_eq!(name, "promo line.pgn");
+    let mut bytes = vec![];
+    g.proposed(0, &mut bytes).unwrap();
+    assert_eq!(bytes.len() as u64, len);
+    let text = String::from_utf8(bytes).unwrap();
+    assert!(text.contains("a8=Q") && text.contains("[FEN \"8/P7/8/8/8/8/8/k6K w - - 0 1\"]"), "{text}");
+    assert!(!p.with_file_name("promo line.pgn").exists());
+    assert_eq!(g.decided(false).unwrap(), Next::Same);
+    assert!(matches!(g.proposed(0, &mut vec![]), Err(Error::NothingProposed)));
+
+    // An engine's move, in UCI.
+    g.event(Event::Step(MOVES, Step::First)).unwrap();
+    assert!(g.play("a7a8n") && g.position().unwrap().starts_with("N7/"));
+    assert!(!g.play("h1h5"));
+}
+
+#[test]
+fn a_state_reopens_where_it_was() {
+    let (_d, p) = Dir::new("two.pgn", TWO);
+    let mut g = open(&p, None);
+    g.event(Event::Pick(TABLE, Target::Row(1))).unwrap();
+    g.event(Event::Step(MOVES, Step::Last)).unwrap();
+    let state = with_view(&g, |a| a.state.clone());
+    assert_eq!(state, b"1 5");
+    let g = open(&p, Some(&state));
+    with_view(&g, |a| {
+        assert_eq!(a.str(&a.head.title), "Anderssen, Adolf – Kieseritzky, Lionel");
+        assert!(matches!(block(a, MOVES).map(|b| &b.block), Some(Block::Timeline { current: 5, .. })));
+    });
+}
+
+#[test]
+fn positions_of_an_epd_file() {
+    let (_d, p) = Dir::new("two.epd", "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - bm e5;\n8/8/8/8/8/8/8/K6k w - -\n");
+    let mut g = open(&p, None);
+    with_view(&g, |a| assert!(matches!(block(a, TABLE).map(|b| &b.block), Some(Block::Table { rows: Count::Exact(2), query: false, .. }))));
+    g.fetch(TABLE, g.table_rev, Want::Rows(0..10)).unwrap();
+    let mut a = Arena::default();
+    g.chunk(&mut a);
+    assert_eq!(a.rows.len(), 2);
+    assert_eq!(a.str(&a.spans[a.lines[(a.rows[0].start + 1) as usize].start as usize].text), "bm e5;");
+    drop(a);
+    g.event(Event::Pick(TABLE, Target::Row(1))).unwrap();
+    with_view(&g, |a| assert_eq!((symbol(a, 0, 7).0.as_str(), symbol(a, 7, 7).0.as_str()), ("chess:wK", "chess:bK")));
+}
+
+#[test]
+fn a_small_packed_file_shows_before_it_is_listed() {
+    use std::io::Write;
+    // Past every other test's file, so only this one's listing is held there.
+    const HELD: usize = 77_777;
+    const GAMES: usize = 80_000;
+    let (_d, p) = Dir::new("many.pgn.gz", "");
+    let mut z = flate2::write::GzEncoder::new(std::fs::File::create(&p).unwrap(), flate2::Compression::fast());
+    for _ in 0..GAMES {
+        z.write_all(b"[White \"a\"]\n\n1. e4 *\n\n").unwrap();
+    }
+    z.finish().unwrap();
+    assert!(std::fs::metadata(&p).unwrap().len() < 1 << 20, "a small file that unpacks to megabytes");
+    // The listing waits at game HELD: a first view that waited for it would never come.
+    crate::chess::games::hold::set(HELD);
+    let opened = Games::open(Files::path(&p), "chess", &Offer::terminal("en-GB", 80, 24), None);
+    let first = opened.as_ref().ok().map(|(g, _)| with_view(g, |a| (block(a, TABLE).map(|b| b.block.clone()), a.head.busy)));
+    crate::chess::games::hold::release();
+    let (mut g, _) = opened.unwrap();
+    let (table, busy) = first.unwrap();
+    let Some(Block::Table { rows: Count::AtLeast(n), .. }) = table else { panic!("{table:?}") };
+    assert!(busy && (n as usize) < HELD, "{n}");
+    // Let go, the ticks list every game.
+    let limit = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));
+    while !g.count_exact() {
+        g.event(Event::Tick).unwrap();
+        assert!(std::time::Instant::now() < limit, "the table never listed");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert_eq!(g.count(), Count::Exact(GAMES as u64));
+}
+
+#[test]
+fn steps_reuse_the_arena() {
+    let (_d, p) = Dir::new("two.pgn", TWO);
+    let mut g = open(&p, None);
+    g.event(Event::Pick(TABLE, Target::Row(0))).unwrap();
+    let mut arena: Arena<'static> = Arena::default();
+    let mut caps = None;
+    for i in 0..14 {
+        g.event(Event::Step(MOVES, if i % 2 == 0 { Step::Last } else { Step::First })).unwrap();
+        let mut out = arena.recycle();
+        g.view(&mut out);
+        let now = (out.blocks.capacity(), out.texts.capacity(), out.cells.capacity(), out.pairs.capacity(), out.made.capacity());
+        // After the first views the buffers have grown to the view's size, and stay.
+        if i >= 2 {
+            assert_eq!(Some(now), caps);
+        }
+        caps = Some(now);
+        arena = out.recycle();
+    }
+}
+
+#[test]
+fn the_session_opens_games_files_and_leaves_the_rest() {
+    let (_d, p) = Dir::new("two.pgn", TWO);
+    let (s, _) = Session::open(Files::path(&p), "chess", &Offer::desktop("en-GB", 800, 600), None).unwrap();
+    assert!(matches!(s, Session::Games(_)));
+    let (_d2, sgf) = Dir::new("a.sgf", "(;GM[1]SZ[9];B[ee])");
+    let (s, _) = Session::open(Files::path(&sgf), "go", &Offer::desktop("en-GB", 800, 600), None).unwrap();
+    assert!(matches!(s, Session::Legacy(_)));
+    // Xiangqi keeps its own preview until bragd plays it: today's plays its tree's moves.
+    let (_d3, xq) = Dir::new("xq.pgn", "[Game \"Chinese Chess\"]\n[Red \"Hu\"]\n[Black \"Lin\"]\n\n1. h2e2 h9g7 *\n");
+    let (s, _) = Session::open(Files::path(&xq), "chess", &Offer::desktop("en-GB", 800, 600), None).unwrap();
+    assert!(matches!(s, Session::Legacy(_)));
+    let (_d4, pdn) = Dir::new("d.pdn", "[White \"A\"]\n[Black \"B\"]\n\n1. 32-28 19-23 *\n");
+    let (s, _) = Session::open(Files::path(&pdn), "chess", &Offer::desktop("en-GB", 800, 600), None).unwrap();
+    assert!(matches!(s, Session::Games(_)));
+}
+
+/// Rows of a side table, each its cells' texts.
+fn side_rows(g: &mut Games, block: u32) -> Vec<Vec<String>> {
+    let rev = with_view(g, |a| block_of(a, block).map(|b| b.revision)).unwrap_or_else(|| panic!("no block {block}"));
+    g.fetch(block, rev, Want::Rows(0..50)).unwrap();
+    let mut a = Arena::default();
+    g.chunk(&mut a);
+    a.rows
+        .iter()
+        .map(|r| r.clone().map(|l| a.spans[a.lines[l as usize].clone().start as usize..a.lines[l as usize].end as usize].iter().map(|s| a.str(&s.text)).collect()).collect())
+        .collect()
+}
+
+fn block_of<'a>(a: &'a Arena<'_>, id: u32) -> Option<&'a crate::preview::Placed> {
+    a.blocks.iter().find(|b| b.id == id)
+}
+
+#[test]
+fn a_book_shows_its_moves_and_plays_them() {
+    let (d, _) = Dir::new("x.txt", "");
+    let p = crate::chess::polyglot::tests::book(&d.0);
+    let mut g = open(&p, None);
+    // The start position, with the book's moves by weight; the one no rule allows left out.
+    with_view(&g, |a| assert_eq!(symbol(a, 4, 7).0, "chess:wK"));
+    let rows = side_rows(&mut g, side::BOOK);
+    assert_eq!(rows.iter().map(|r| r[0].as_str()).collect::<Vec<_>>(), ["e4", "d4", "Nf3"]);
+    assert_eq!((rows[0][1].as_str(), rows[2][2].is_empty()), ("60", false));
+    assert_eq!(g.event(Event::Pick(side::BOOK, Target::Row(0))).unwrap(), Next::View);
+    with_view(&g, |a| assert_eq!(symbol(a, 4, 4).0, "chess:wP"));
+    assert_eq!(side_rows(&mut g, side::BOOK)[0][0], "c5");
+    with_view(&g, |a| assert!(a.lines.iter().any(|l| a.spans[l.start as usize..l.end as usize].iter().any(|s| a.str(&s.text) == "tiny.bin · Polyglot opening book · 5 entries"))));
+    // Right at the end of the line plays the book's first move.
+    g.event(Event::Step(MOVES, Step::By(1))).unwrap();
+    with_view(&g, |a| assert_eq!(symbol(a, 2, 3).0, "chess:bP"));
+    // No way back to a table a book has none of.
+    assert_eq!(g.event(Event::Press("back", None)).unwrap(), Next::Same);
+}
+
+#[test]
+fn the_opening_tree_from_the_index_and_its_games() {
+    let (_d, p) = Dir::new("tree.pgn", TWO);
+    let mut g = open(&p, None);
+    g.event(Event::Pick(TABLE, Target::Row(0))).unwrap();
+    g.event(Event::Press("tree", None)).unwrap();
+    // No index yet: a note, and a button that builds one in the background.
+    with_view(&g, |a| {
+        assert!(block_of(a, side::TREE).is_none());
+        assert!(a.buttons.iter().any(|b| a.str(&b.id) == "index" && b.enabled));
+    });
+    g.event(Event::Press("index", None)).unwrap();
+    let limit = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(30));
+    while with_view(&g, |a| block_of(a, side::TREE).is_none()) {
+        g.event(Event::Tick).unwrap();
+        assert!(std::time::Instant::now() < limit, "the index never came");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    // Both games open with 1.e4.
+    let rows = side_rows(&mut g, side::TREE);
+    assert_eq!((rows.len(), rows[0][0].as_str(), rows[0][1].as_str()), (1, "e4", "2"));
+    with_view(&g, |a| {
+        assert!(a.lines.iter().any(|l| a.spans[l.start as usize..l.end as usize].iter().any(|s| a.str(&s.text).starts_with("Position index:"))));
+        assert!(a.buttons.iter().any(|b| a.str(&b.id) == "index_remove"));
+        assert!(a.buttons.iter().any(|b| a.str(&b.id) == "index" && !b.enabled), "built, and not out of date");
+    });
+    g.event(Event::Pick(side::TREE, Target::Row(0))).unwrap();
+    let rows = side_rows(&mut g, side::TREE);
+    assert_eq!(rows[0][0], "e5");
+    // The games that reach the position: the table cut to them.
+    g.event(Event::Press("list", None)).unwrap();
+    with_view(&g, |a| assert!(matches!(block_of(a, TABLE).map(|b| &b.block), Some(Block::Table { rows: Count::Exact(2), .. }))));
+    crate::chess::positions::remove(&p);
+}
+
+#[test]
+fn an_engines_lines_and_a_review_beside_the_board() {
+    use crate::chess::play::{Analysis, EngineLine};
+    use crate::chess::review::{Ply, Review};
+    let (_d, p) = Dir::new("two.pgn", TWO);
+    let mut g = open(&p, None);
+    g.event(Event::Pick(TABLE, Target::Row(0))).unwrap();
+    // The engine and the review run in the host: the session asks for them, once.
+    assert_eq!(g.event(Event::Press("engine", None)).unwrap(), Next::Same);
+    assert_eq!((g.take_asked(), g.take_asked()), (Some(HostAsk::Engine), None));
+    g.event(Event::Press("best", None)).unwrap();
+    with_view(&g, |a| assert!(a.str(&a.head.status).starts_with("The engine has no move")));
+    g.event(Event::Press("review", None)).unwrap();
+    assert_eq!(g.take_asked(), Some(HostAsk::Review));
+    let e4 = crate::chess::play::play(crate::chess::pgn::START, "e2e4").unwrap();
+    let e5 = crate::chess::play::play(&e4.fen, "e7e5").unwrap();
+    let line = EngineLine { eval: "+0.30".into(), cp: Some(30), best: Some(e4.clone()), moves: vec!["e4".into(), "e5".into()], steps: vec![e4, e5], ..Default::default() };
+    g.set_analysis(Some(Analysis { engine: "Fish".into(), depth: 12, lines: vec![line], ..Default::default() }));
+    let rows = side_rows(&mut g, side::ENGINE);
+    assert_eq!(rows, [["+0.30", "e4 e5"]]);
+    // A pick shows the line on the board without playing it, and steps through it.
+    g.event(Event::Pick(side::ENGINE, Target::Row(0))).unwrap();
+    with_view(&g, |a| {
+        assert_eq!(symbol(a, 4, 4).0, "chess:wP");
+        assert!(a.str(&a.head.status).starts_with("Line 1, move 1 of 2"), "{}", a.str(&a.head.status));
+        assert!(matches!(block(a, MOVES).map(|b| &b.block), Some(Block::Timeline { current: 0, .. })), "the game stays where it was");
+    });
+    g.event(Event::Step(MOVES, Step::By(1))).unwrap();
+    with_view(&g, |a| assert_eq!(symbol(a, 4, 3).0, "chess:bP"));
+    // Back to the game; then the line played up to the move shown.
+    g.event(Event::Press("browse_back", None)).unwrap();
+    with_view(&g, |a| assert_eq!(symbol(a, 4, 4).0, ""));
+    g.event(Event::Pick(side::ENGINE, Target::Row(0))).unwrap();
+    g.event(Event::Step(MOVES, Step::Last)).unwrap();
+    g.event(Event::Press("browse_play", None)).unwrap();
+    with_view(&g, |a| {
+        assert!(matches!(block(a, MOVES).map(|b| &b.block), Some(Block::Timeline { current: 2, .. })));
+        assert!(block(a, side::ENGINE).is_none(), "the lines were for the position before");
+    });
+    // A review: its table, the note at the move shown, and the annotated game proposed.
+    g.event(Event::Pick(MOVES, Target::Item(1))).unwrap();
+    let node = g.line[0];
+    let review = Review { engine: "Fish".into(), plies: vec![Ply { node, cp: 30, eval: "+0.30".into(), mark: Some(6), best: vec!["d4".into()] }], total: 7, done: true, ..Default::default() };
+    g.set_review(Some(Review { total: 7, plies: vec![], ..Default::default() }));
+    with_view(&g, |a| {
+        assert_eq!(a.str(&a.head.status), "Analysing the game: 0 of 7 moves");
+        assert!(a.buttons.iter().any(|b| a.str(&b.id) == "review_stop"));
+    });
+    g.set_review(Some(review));
+    assert_eq!(side_rows(&mut g, side::REVIEW), [["e4", "+0.30", "⁈"]]);
+    with_view(&g, |a| assert!(a.lines.iter().any(|l| a.spans[l.start as usize..l.end as usize].iter().any(|s| a.str(&s.text).contains("⁈ d4")))));
+    let Next::Propose(Proposal { change: Change::NewFile(name, _), .. }) = g.event(Event::Press("annotated", None)).unwrap() else { panic!() };
+    assert_eq!(name, "two annotated.pgn");
+    // The graph: a point for the start and each move, picked to go there.
+    let review = Review { engine: "Fish".into(), start: Some(20), plies: vec![Ply { node, cp: 30, eval: "+0.30".into(), mark: None, best: vec![] }], total: 7, done: true, ..Default::default() };
+    g.set_review(Some(review));
+    let (rev, regions) = with_view(&g, |a| {
+        let b = block(a, side::GRAPH).expect("a graph");
+        let Block::Picture { regions, .. } = &b.block else { panic!() };
+        (b.revision, regions.len())
+    });
+    assert_eq!(regions, 2);
+    g.fetch(side::GRAPH, rev, Want::Tile(0, 0, 0)).unwrap();
+    let mut a = Arena::default();
+    g.chunk(&mut a);
+    assert!(matches!(a.got, Got::Tile(png) if png.starts_with(b"\x89PNG")));
+    drop(a);
+    g.event(Event::Pick(side::GRAPH, Target::Region(0))).unwrap();
+    with_view(&g, |a| assert!(matches!(block(a, MOVES).map(|b| &b.block), Some(Block::Timeline { current: 0, .. }))));
+}
+
+#[test]
+fn a_bridge_deal_round_its_table_trick_by_trick() {
+    const DEALS: &str = "% PBN 2.1\n[Event \"Club pairs\"]\n[Board \"1\"]\n[West \"Ada\"]\n[North \"Ben\"]\n[East \"Cy\"]\n[South \"Di\"]\n[Dealer \"N\"]\n[Deal \"N:AKQ5.T98.765.432 JT9.J765.432.AKQ 876.432.AKQJ.JT9 432.AKQ.T98.8765\"]\n[Declarer \"S\"]\n[Contract \"3NT\"]\n[Result \"9\"]\n[Auction \"N\"]\n1C Pass 1D Pass\n3NT AP\n[Play \"W\"]\nHA H8 H5 H2\nC5 C2 CA C9\n*\n\n[Event \"#\"]\n[Board \"2\"]\n[North \"Eve\"]\n[South \"Fay\"]\n[Contract \"4S\"]\n[Declarer \"N\"]\n[Result \"8\"]\n";
+    let (_d, p) = Dir::new("club.pbn", DEALS);
+    let mut g = open(&p, None);
+    with_view(&g, |a| {
+        let Some(Block::Table { columns, rows, .. }) = block(a, TABLE).map(|b| &b.block) else { panic!() };
+        assert_eq!((a.str(&a.texts[columns.start as usize + 1]), *rows), ("North–South", Count::Exact(2)));
+    });
+    g.event(Event::Pick(TABLE, Target::Row(0))).unwrap();
+    let cell = |g: &Games, i: usize| with_view(g, |a| {
+        let Some(Block::Grid { cells, columns: 3, rows: 3, .. }) = block(a, 20).map(|b| &b.block) else { panic!("{:?}", a.blocks) };
+        a.str(&a.cells[cells.start as usize + i].symbol).to_string()
+    });
+    // The auction from West's column (North dealt), and the contract.
+    with_view(&g, |a| {
+        let Some(Block::Grid { cells, columns: 4, .. }) = block(a, 22).map(|b| &b.block) else { panic!("{:?}", a.blocks) };
+        let row: Vec<&str> = (0..4).map(|i| a.str(&a.cells[cells.start as usize + i].symbol)).collect();
+        assert_eq!(row, ["", "text:1♣", "text:Pass", "text:1♦"]);
+        assert!(a.lines.iter().any(|l| a.spans[l.start as usize..l.end as usize].iter().any(|s| a.str(&s.text).starts_with("Contract 3NT by S"))));
+    });
+    // North at the top, its hand whole before the first trick.
+    assert_eq!(cell(&g, 1), "text:♠AKQ5 ♥1098 ♦765 ♣432");
+    assert_eq!(cell(&g, 4), "text:");
+    g.event(Event::Step(MOVES, Step::Last)).unwrap();
+    assert_eq!(cell(&g, 1), "text:♠AKQ5 ♥109 ♦765 ♣43");
+    assert!(cell(&g, 4).contains("♣A"));
+    // West's ace of hearts won the first trick, East's ace of clubs the second.
+    with_view(&g, |a| assert!(a.lines.iter().any(|l| a.spans[l.start as usize..l.end as usize].iter().any(|s| a.str(&s.text) == "Tricks: North–South 0 · East–West 2")), "{:?}", a.spans));
+    assert_eq!(labels(&mut g, 0, 3)[1], "♥A ♥8 ♥5 ♥2");
+    // The next deal, and back.
+    g.event(Event::Press("next", None)).unwrap();
+    with_view(&g, |a| assert_eq!(a.str(&a.head.title), "Board 2"));
+    g.event(Event::Press("back", None)).unwrap();
+    with_view(&g, |a| assert!(block(a, TABLE).is_some()));
+}
+
+#[test]
+fn squares_and_arrows_a_comment_draws() {
+    let (_d, p) = Dir::new("marks.pgn", "[White \"A\"]\n[Black \"B\"]\n\n1. e4 { [%csl Ge4,Rd5][%cal Gg1f3] } e5 *\n");
+    let mut g = open(&p, None);
+    g.event(Event::Step(MOVES, Step::By(1))).unwrap();
+    with_view(&g, |a| {
+        let Some(Block::Grid { cells, arrows, .. }) = block(a, BOARD).map(|b| &b.block) else { panic!() };
+        let tint = |col: u32, row: u32| a.cells[(cells.start + row * 8 + col) as usize].tint;
+        assert_eq!((tint(4, 4), tint(3, 3), tint(0, 0)), (Tint::Green, Tint::Red, Tint::None));
+        assert_eq!(&a.arrows[arrows.start as usize..arrows.end as usize], [Arrow { from: (6, 7), to: (5, 5), tint: Tint::Green }]);
+    });
+    // Flipped: the same squares, drawn from Black's side.
+    g.event(Event::Press("flip", None)).unwrap();
+    with_view(&g, |a| {
+        let Some(Block::Grid { cells, .. }) = block(a, BOARD).map(|b| &b.block) else { panic!() };
+        assert_eq!(a.cells[(cells.start + 3 * 8 + 3) as usize].tint, Tint::Green);
+    });
+}
+
+#[test]
+fn the_whole_move_tree_as_text_with_links() {
+    let (_d, p) = Dir::new("two.pgn", TWO);
+    let mut g = open(&p, None);
+    g.event(Event::Pick(TABLE, Target::Row(0))).unwrap();
+    let text = |g: &mut Games| {
+        let (rev, n) = with_view(g, |a| match block(a, moves::TREE_TEXT).map(|b| (b.revision, b.block.clone())) {
+            Some((rev, Block::Text { lines, .. })) => (rev, lines.get()),
+            other => panic!("{other:?}"),
+        });
+        g.fetch(moves::TREE_TEXT, rev, Want::Lines(0..n)).unwrap();
+        let mut a = Arena::default();
+        g.chunk(&mut a);
+        let lines: Vec<String> = a.lines.iter().map(|l| a.spans[l.start as usize..l.end as usize].iter().map(|s| a.str(&s.text)).collect()).collect();
+        let links: Vec<(String, String)> = a.spans.iter().filter_map(|s| Some((a.str(&s.text).to_string(), a.str(s.link.as_ref()?).to_string()))).collect();
+        let current: Vec<String> = a.spans.iter().filter(|s| s.role == crate::preview::Role::Match).map(|s| a.str(&s.text).to_string()).collect();
+        (lines, links, current)
+    };
+    // The main line, the variation on a line of its own, and the rest.
+    let (lines, links, current) = text(&mut g);
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    assert!(lines[0].contains("Nf3") && lines[0].contains("Philidor") && lines[1].starts_with('(') && lines[1].contains("exd4") && lines[2].contains("dxe5"), "{lines:?}");
+    assert!(current.is_empty());
+    // A link goes to its move, through the variation.
+    let (_, target) = links.iter().find(|(t, _)| t == "exd4").unwrap().clone();
+    assert_eq!(g.event(Event::Follow(&target)).unwrap(), Next::View);
+    with_view(&g, |a| assert!(matches!(block(a, MOVES).map(|b| &b.block), Some(Block::Timeline { current: 6, .. }))));
+    assert_eq!(text(&mut g).2, ["exd4"]);
+    // A move played is a variation of its own in the tree.
+    g.event(Event::Step(MOVES, Step::First)).unwrap();
+    assert!(g.play("d2d4"));
+    let (lines, _, current) = text(&mut g);
+    assert!(lines.iter().any(|l| l == "(1.d4)"), "{lines:?}");
+    assert_eq!(current, ["d4"]);
+}
+
+#[test]
+fn filters_the_notation_and_a_move_typed() {
+    let (_d, p) = Dir::new("two.pgn", TWO);
+    let mut g = open(&p, None);
+    with_view(&g, |a| {
+        assert_eq!(a.str(&a.head.status), "Games: 2 of 2");
+        assert!(a.buttons.iter().any(|b| a.str(&b.id) == "clear" && !b.enabled));
+        assert!(block(a, RESULT).is_some());
+    });
+    // A result, a rating, then all games again.
+    g.event(Event::Choose("result", 2)).unwrap();
+    with_view(&g, |a| assert!(matches!(block(a, TABLE).map(|b| &b.block), Some(Block::Table { rows: Count::Exact(0), .. }))));
+    g.event(Event::Choose("result", 0)).unwrap();
+    g.event(Event::Press("elo", Some("2600"))).unwrap();
+    with_view(&g, |a| assert!(matches!(block(a, TABLE).map(|b| &b.block), Some(Block::Table { rows: Count::Exact(0), .. }))));
+    g.event(Event::Press("clear", None)).unwrap();
+    with_view(&g, |a| assert_eq!(a.str(&a.head.status), "Games: 2 of 2"));
+
+    g.event(Event::Pick(TABLE, Target::Row(0))).unwrap();
+    with_view(&g, |a| assert_eq!(a.str(&a.head.status), "Game 1 of 2"));
+    assert_eq!(labels(&mut g, 3, 4), ["Nf3"]);
+    g.event(Event::Press("notation", None)).unwrap();
+    assert_eq!(labels(&mut g, 3, 4), ["♘f3"]);
+    // A move typed: played when it fits, said when it does not.
+    g.event(Event::Press("move", Some("Nh3"))).unwrap();
+    with_view(&g, |a| assert_eq!(symbol(a, 7, 5).0, "chess:wN"));
+    g.event(Event::Press("move", Some("Ke5"))).unwrap();
+    with_view(&g, |a| assert!(a.str(&a.head.status).starts_with("no move fits")));
+}

@@ -5780,5 +5780,16 @@
  "preview.stopped": "Ši peržiūra sustojo: {why}",
  "preview.reading": "Skaitoma…",
  "preview.step": "Žingsnis {n} iš {count}",
- "preview.open_in_browser": "Atverti šį adresą naršyklėje?"
+ "preview.open_in_browser": "Atverti šį adresą naršyklėje?",
+ "chess.prev_game": "Ankstesnė partija",
+ "chess.next_game": "Kita partija",
+ "chess.variations": "Variantai",
+ "chess.col_position": "Pozicija",
+ "chess.book_btn": "Knyga",
+ "chess.review_eval": "Įvertinimas",
+ "chess.filters_clear": "Išvalyti filtrus",
+ "chess.notation": "Žymėjimas",
+ "chess.best_btn": "Geriausias ėjimas",
+ "preview.place_bad_name": "Šis vardas negali būti failo vardas",
+ "preview.place_no_name": "Naujam failui nėra laisvo vardo"
 }

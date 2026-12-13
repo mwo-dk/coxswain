@@ -9,7 +9,10 @@
 
 mod arena;
 mod files;
+#[cfg(feature = "games")]
+pub mod games;
 mod host;
+pub mod place;
 
 pub use arena::{
     Arena, Arrow, Ask, Block, Button, Cell, Got, GridOn, Head, Marks, Node, PictureSource, Placed,
@@ -315,6 +318,9 @@ pub trait Preview: Sized {
 pub enum Session {
     /// A preview not moved to the contract yet: the app draws it with its own code.
     Legacy(Legacy),
+    /// Chess and its family, EPD and FEN (`games`, #1350).
+    #[cfg(feature = "games")]
+    Games(Box<games::Games>),
 }
 
 /// A preview the app still draws itself, by its kind (`viewers::detect_any`). It writes empty
@@ -370,6 +376,14 @@ impl Preview for Session {
         state: Option<&[u8]>,
     ) -> Result<(Self, Kind), Error> {
         // Each part of #1325 adds its kinds here, before the fallback.
+        #[cfg(feature = "games")]
+        if kind == "chess"
+            && crate::modules::off_for(kind).is_none()
+            && files.source(0).is_some_and(|Source::Path(p)| games::Games::reads(&p))
+        {
+            let (s, k) = games::Games::open(files, kind, offer, state)?;
+            return Ok((Session::Games(Box::new(s)), k));
+        }
         let (s, k) = Legacy::open(files, kind, offer, state)?;
         Ok((Session::Legacy(s), k))
     }
@@ -379,41 +393,57 @@ impl Preview for Session {
     fn event(&mut self, event: Event<'_>) -> Result<Next, Error> {
         match self {
             Session::Legacy(s) => s.event(event),
+            #[cfg(feature = "games")]
+            Session::Games(s) => s.event(event),
         }
     }
     fn view<'s>(&'s self, out: &mut Arena<'s>) {
         match self {
             Session::Legacy(s) => s.view(out),
+            #[cfg(feature = "games")]
+            Session::Games(s) => s.view(out),
         }
     }
     fn fetch(&mut self, block: u32, revision: u32, want: Want) -> Result<(), Error> {
         match self {
             Session::Legacy(s) => s.fetch(block, revision, want),
+            #[cfg(feature = "games")]
+            Session::Games(s) => s.fetch(block, revision, want),
         }
     }
     fn chunk<'s>(&'s self, out: &mut Arena<'s>) {
         match self {
             Session::Legacy(s) => s.chunk(out),
+            #[cfg(feature = "games")]
+            Session::Games(s) => s.chunk(out),
         }
     }
     fn text(&mut self, cursor: u64, out: &mut String) -> Result<Option<u64>, Error> {
         match self {
             Session::Legacy(s) => s.text(cursor, out),
+            #[cfg(feature = "games")]
+            Session::Games(s) => s.text(cursor, out),
         }
     }
     fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
         match self {
             Session::Legacy(s) => s.proposed(offset, out),
+            #[cfg(feature = "games")]
+            Session::Games(s) => s.proposed(offset, out),
         }
     }
     fn decided(&mut self, saved: bool) -> Result<Next, Error> {
         match self {
             Session::Legacy(s) => s.decided(saved),
+            #[cfg(feature = "games")]
+            Session::Games(s) => s.decided(saved),
         }
     }
     fn idles(&self) -> bool {
         match self {
             Session::Legacy(s) => s.idles(),
+            #[cfg(feature = "games")]
+            Session::Games(s) => s.idles(),
         }
     }
 }

@@ -5675,5 +5675,16 @@
  "preview.stopped": "Այս նախադիտումը կանգ առավ. {why}",
  "preview.reading": "Կարդում է…",
  "preview.step": "Քայլ {n}՝ {count}-ից",
- "preview.open_in_browser": "Բացե՞լ այս հասցեն դիտարկիչում"
+ "preview.open_in_browser": "Բացե՞լ այս հասցեն դիտարկիչում",
+ "chess.prev_game": "Նախորդ պարտիան",
+ "chess.next_game": "Հաջորդ պարտիան",
+ "chess.variations": "Տարբերակներ",
+ "chess.col_position": "Դիրք",
+ "chess.book_btn": "Գիրք",
+ "chess.review_eval": "Գնահատական",
+ "chess.filters_clear": "Մաքրել զտիչները",
+ "chess.notation": "Գրառում",
+ "chess.best_btn": "Լավագույն քայլը",
+ "preview.place_bad_name": "Այս անունը չի կարող ֆայլի անուն լինել",
+ "preview.place_no_name": "Նոր ֆայլի համար ազատ անուն չկա"
 }

@@ -5682,5 +5682,16 @@
  "preview.stopped": "Förhandsvisningen stoppade: {why}",
  "preview.reading": "Läser…",
  "preview.step": "Steg {n} av {count}",
- "preview.open_in_browser": "Öppna den här adressen i webbläsaren?"
+ "preview.open_in_browser": "Öppna den här adressen i webbläsaren?",
+ "chess.prev_game": "Föregående parti",
+ "chess.next_game": "Nästa parti",
+ "chess.variations": "Varianter",
+ "chess.col_position": "Ställning",
+ "chess.book_btn": "Öppningsbok",
+ "chess.review_eval": "Värdering",
+ "chess.filters_clear": "Rensa filter",
+ "chess.notation": "Notation",
+ "chess.best_btn": "Bästa draget",
+ "preview.place_bad_name": "Det namnet kan inte vara ett filnamn",
+ "preview.place_no_name": "Det finns inget ledigt namn för den nya filen"
 }

@@ -5595,5 +5595,16 @@
  "preview.stopped": "此預覽已停止：{why}",
  "preview.reading": "正在讀取…",
  "preview.step": "第 {n} 步，共 {count} 步",
- "preview.open_in_browser": "在瀏覽器中開啟此位址？"
+ "preview.open_in_browser": "在瀏覽器中開啟此位址？",
+ "chess.prev_game": "上一局",
+ "chess.next_game": "下一局",
+ "chess.variations": "變著",
+ "chess.col_position": "局面",
+ "chess.book_btn": "開局庫",
+ "chess.review_eval": "評估",
+ "chess.filters_clear": "清除篩選",
+ "chess.notation": "記譜法",
+ "chess.best_btn": "最佳著法",
+ "preview.place_bad_name": "這個名稱不能當作檔案名稱",
+ "preview.place_no_name": "新檔案沒有可用的名稱"
 }

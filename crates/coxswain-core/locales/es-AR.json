@@ -5780,5 +5780,16 @@
  "preview.stopped": "Esta vista previa se detuvo: {why}",
  "preview.reading": "Leyendo…",
  "preview.step": "Paso {n} de {count}",
- "preview.open_in_browser": "¿Abrir esta dirección en tu navegador?"
+ "preview.open_in_browser": "¿Abrir esta dirección en tu navegador?",
+ "chess.prev_game": "Partida anterior",
+ "chess.next_game": "Partida siguiente",
+ "chess.variations": "Variantes",
+ "chess.col_position": "Posición",
+ "chess.book_btn": "Libro",
+ "chess.review_eval": "Evaluación",
+ "chess.filters_clear": "Quitar filtros",
+ "chess.notation": "Notación",
+ "chess.best_btn": "Mejor jugada",
+ "preview.place_bad_name": "Ese nombre no puede ser el nombre de un archivo",
+ "preview.place_no_name": "No hay un nombre libre para el archivo nuevo"
 }

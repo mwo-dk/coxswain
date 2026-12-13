@@ -5675,5 +5675,16 @@
  "preview.stopped": "این پیش‌نمایش متوقف شد: {why}",
  "preview.reading": "در حال خواندن…",
  "preview.step": "گام {n} از {count}",
- "preview.open_in_browser": "این نشانی در مرورگر باز شود؟"
+ "preview.open_in_browser": "این نشانی در مرورگر باز شود؟",
+ "chess.prev_game": "بازی قبلی",
+ "chess.next_game": "بازی بعدی",
+ "chess.variations": "شاخه‌ها",
+ "chess.col_position": "وضعیت",
+ "chess.book_btn": "کتاب",
+ "chess.review_eval": "ارزیابی",
+ "chess.filters_clear": "پاک کردن فیلترها",
+ "chess.notation": "نمادگذاری",
+ "chess.best_btn": "بهترین حرکت",
+ "preview.place_bad_name": "این نام نمی‌تواند نام یک پرونده باشد",
+ "preview.place_no_name": "نام آزادی برای پروندهٔ تازه نیست"
 }

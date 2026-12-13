@@ -5780,5 +5780,16 @@
  "preview.stopped": "תצוגה מקדימה זו נעצרה: {why}",
  "preview.reading": "קורא…",
  "preview.step": "צעד {n} מתוך {count}",
- "preview.open_in_browser": "לפתוח כתובת זו בדפדפן?"
+ "preview.open_in_browser": "לפתוח כתובת זו בדפדפן?",
+ "chess.prev_game": "המשחק הקודם",
+ "chess.next_game": "המשחק הבא",
+ "chess.variations": "וריאציות",
+ "chess.col_position": "עמדה",
+ "chess.book_btn": "ספר",
+ "chess.review_eval": "הערכה",
+ "chess.filters_clear": "ניקוי מסננים",
+ "chess.notation": "כתיב",
+ "chess.best_btn": "המסע הטוב ביותר",
+ "preview.place_bad_name": "השם הזה אינו יכול להיות שם של קובץ",
+ "preview.place_no_name": "אין שם פנוי לקובץ החדש"
 }

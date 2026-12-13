@@ -422,18 +422,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "bragd-boards"
+version = "0.1.0"
+source = "git+https://github.com/mwo-dk/bragd?rev=b0d6412c#b0d6412cc861dd25332a1b8b29d734690b0ad594"
+dependencies = [
+ "bragd-gamefiles",
+ "rules-chess",
+ "rules-go",
+ "rules-shogi",
+]
+
+[[package]]
 name = "bragd-gamefiles"
-version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eee99a2406eb154bfb530c045f1043b6e8d3d1d4cb5c290f51e53523e857131f"
+version = "0.2.0"
+source = "git+https://github.com/mwo-dk/bragd?rev=b0d6412c#b0d6412cc861dd25332a1b8b29d734690b0ad594"
 dependencies = [
  "blake3",
  "encoding_rs",
  "memchr",
+ "rules-backgammon",
  "rules-chess",
  "rules-draughts",
  "rules-go",
+ "rules-senet",
  "rules-shogi",
+ "rules-tafl",
+ "rules-ur",
  "rules-xiangqi",
  "serde",
 ]
@@ -1106,6 +1120,7 @@ version = "2.40.0"
 dependencies = [
  "base64 0.23.1",
  "blake3",
+ "bragd-boards",
  "bragd-gamefiles",
  "bzip2",
  "cab",
@@ -1113,7 +1128,6 @@ dependencies = [
  "candle-nn",
  "candle-transformers",
  "cfb 0.16.0",
- "cozy-chess",
  "crc32fast",
  "dirs",
  "dunce",
@@ -1143,6 +1157,7 @@ dependencies = [
  "quick-xml 0.42.0",
  "rayon",
  "regex",
+ "rules-chess",
  "rusqlite",
  "ruzstd",
  "serde",
@@ -1192,21 +1207,6 @@ dependencies = [
  "toml_edit",
  "x509-parser",
 ]
-
-[[package]]
-name = "cozy-chess"
-version = "0.3.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "27029a361056fc4f85ee27c02c8b3d219be061cb5ee95392541d4d5fc8aaff68"
-dependencies = [
- "cozy-chess-types",
-]
-
-[[package]]
-name = "cozy-chess-types"
-version = "0.2.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "276b4804775347af35852c80665ad23d62a9ee742a14656e7da6a7b1cee74ee9"
 
 [[package]]
 name = "cpp_demangle"
@@ -2045,7 +2045,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2847,7 +2847,7 @@ dependencies = [
  "gobject-sys",
  "libc",
  "system-deps 9.0.1",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5110,7 +5110,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d8fae84b431384b68627d0f9b3b1245fcf9f46f6c0e3dc902e9dce64edd1967"
 dependencies = [
  "libc",
- "windows-sys 0.45.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6095,34 +6095,49 @@ dependencies = [
 ]
 
 [[package]]
+name = "rules-backgammon"
+version = "0.1.0"
+source = "git+https://github.com/mwo-dk/bragd?rev=b0d6412c#b0d6412cc861dd25332a1b8b29d734690b0ad594"
+
+[[package]]
 name = "rules-chess"
 version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a8acea8c176c7f1a76707e0e190e51890b602f88752c1d294c1fe2bc0791f81c"
+source = "git+https://github.com/mwo-dk/bragd?rev=b0d6412c#b0d6412cc861dd25332a1b8b29d734690b0ad594"
 
 [[package]]
 name = "rules-draughts"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c93698a7bb33d0b1b8a5c0ad1f3d7cf78a497e41a171d3ed05e5e0e4bedfe75f"
+source = "git+https://github.com/mwo-dk/bragd?rev=b0d6412c#b0d6412cc861dd25332a1b8b29d734690b0ad594"
 
 [[package]]
 name = "rules-go"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "04994451a75ed1bcd8c6d598ea6a959eb60f7ecbba451aa502d785141cc3931a"
+source = "git+https://github.com/mwo-dk/bragd?rev=b0d6412c#b0d6412cc861dd25332a1b8b29d734690b0ad594"
+
+[[package]]
+name = "rules-senet"
+version = "0.1.0"
+source = "git+https://github.com/mwo-dk/bragd?rev=b0d6412c#b0d6412cc861dd25332a1b8b29d734690b0ad594"
 
 [[package]]
 name = "rules-shogi"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "efe5d22a73e8cc14611f4b462b4dac10b1093c69f4b192b3177ad002fbee0081"
+source = "git+https://github.com/mwo-dk/bragd?rev=b0d6412c#b0d6412cc861dd25332a1b8b29d734690b0ad594"
+
+[[package]]
+name = "rules-tafl"
+version = "0.1.0"
+source = "git+https://github.com/mwo-dk/bragd?rev=b0d6412c#b0d6412cc861dd25332a1b8b29d734690b0ad594"
+
+[[package]]
+name = "rules-ur"
+version = "0.1.0"
+source = "git+https://github.com/mwo-dk/bragd?rev=b0d6412c#b0d6412cc861dd25332a1b8b29d734690b0ad594"
 
 [[package]]
 name = "rules-xiangqi"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3a94b4ce128fdda482ef21612b945211e1201fd952fac60c2096428027e132ad"
+source = "git+https://github.com/mwo-dk/bragd?rev=b0d6412c#b0d6412cc861dd25332a1b8b29d734690b0ad594"
 
 [[package]]
 name = "rusqlite"
@@ -6179,7 +6194,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6236,7 +6251,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7389,7 +7404,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -8845,7 +8860,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

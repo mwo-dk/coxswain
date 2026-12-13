@@ -5783,5 +5783,16 @@
  "preview.stopped": "Tento náhled se zastavil: {why}",
  "preview.reading": "Čte se…",
  "preview.step": "Krok {n} z {count}",
- "preview.open_in_browser": "Otevřít tuto adresu v prohlížeči?"
+ "preview.open_in_browser": "Otevřít tuto adresu v prohlížeči?",
+ "chess.prev_game": "Předchozí partie",
+ "chess.next_game": "Další partie",
+ "chess.variations": "Varianty",
+ "chess.col_position": "Pozice",
+ "chess.book_btn": "Kniha",
+ "chess.review_eval": "Hodnocení",
+ "chess.filters_clear": "Zrušit filtry",
+ "chess.notation": "Notace",
+ "chess.best_btn": "Nejlepší tah",
+ "preview.place_bad_name": "Tento název nemůže být názvem souboru",
+ "preview.place_no_name": "Pro nový soubor není volný název"
 }

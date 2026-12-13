@@ -5584,5 +5584,16 @@
  "preview.stopped": "このプレビューは停止しました: {why}",
  "preview.reading": "読み込み中…",
  "preview.step": "{count} ステップ中 {n}",
- "preview.open_in_browser": "このアドレスをブラウザーで開きますか?"
+ "preview.open_in_browser": "このアドレスをブラウザーで開きますか?",
+ "chess.prev_game": "前の対局",
+ "chess.next_game": "次の対局",
+ "chess.variations": "変化",
+ "chess.col_position": "局面",
+ "chess.book_btn": "定跡",
+ "chess.review_eval": "評価値",
+ "chess.filters_clear": "絞り込みを解除",
+ "chess.notation": "表記",
+ "chess.best_btn": "最善手",
+ "preview.place_bad_name": "この名前はファイル名にできません",
+ "preview.place_no_name": "新しいファイルに使える名前がありません"
 }

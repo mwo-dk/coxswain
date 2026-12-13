@@ -5780,5 +5780,16 @@
  "preview.stopped": "Šis priekšskatījums apstājās: {why}",
  "preview.reading": "Lasa…",
  "preview.step": "Solis {n} no {count}",
- "preview.open_in_browser": "Vai atvērt šo adresi pārlūkā?"
+ "preview.open_in_browser": "Vai atvērt šo adresi pārlūkā?",
+ "chess.prev_game": "Iepriekšējā partija",
+ "chess.next_game": "Nākamā partija",
+ "chess.variations": "Varianti",
+ "chess.col_position": "Pozīcija",
+ "chess.book_btn": "Grāmata",
+ "chess.review_eval": "Novērtējums",
+ "chess.filters_clear": "Notīrīt filtrus",
+ "chess.notation": "Pieraksts",
+ "chess.best_btn": "Labākais gājiens",
+ "preview.place_bad_name": "Šis nosaukums nevar būt faila nosaukums",
+ "preview.place_no_name": "Jaunajam failam nav brīva nosaukuma"
 }
