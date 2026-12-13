@@ -49,7 +49,9 @@
   let flying = 0;
   const queue = [];
   const next = () => {
-    while (flying < IN_FLIGHT && queue.length) queue.shift()();
+    // The newest first: while a scrollbar is dragged, the rows on screen now come before those
+    // it passed.
+    while (flying < IN_FLIGHT && queue.length) queue.pop()();
   };
 
   const ctx = {
@@ -129,19 +131,24 @@
     else if (r.next === "pick_file") said = r.prompt;
   }
 
+  /** The view before, to tell a new focus or question from the same one again. */
+  let view_was = null;
   function show(v) {
     view = v;
     said = "";
     // The view's focus and its question take the keys only when the preview has them already:
     // never while the user moves through the panels.
     const here = !!root?.contains(document.activeElement);
+    const askNew = JSON.stringify(v?.ask ?? null) !== JSON.stringify(view_was?.ask ?? null);
+    const focusNew = JSON.stringify(v?.focus ?? null) !== JSON.stringify(view_was?.focus ?? null);
+    view_was = v;
     if (v?.ask) {
       const r = lastPick ?? root?.getBoundingClientRect();
       const box = root?.getBoundingClientRect();
       asked = { ...v.ask, x: r && box ? r.left - box.left : 0, y: r && box ? r.bottom - box.top : 0 };
-      if (here) tick().then(() => root?.querySelector(".ask button")?.focus());
+      if (here && askNew) tick().then(() => root?.querySelector(".ask button")?.focus());
     } else asked = null;
-    if (v?.focus && here) tick().then(() => root?.querySelector(`[data-index="${v.focus.block}"]`)?.focus());
+    if (v?.focus && here && focusNew) tick().then(() => root?.querySelector(`[data-index="${v.focus.block}"]`)?.focus());
     // The buttons the menus show follow the view.
     if (here) offer();
   }
@@ -219,8 +226,13 @@
       // Tab: the next or the previous part that takes keys (a block, a button, a choice, a
       // tab strip), by where it sits on the page from the focused element.
       const stops = [...root.querySelectorAll("[data-index][tabindex='0'], [data-index] button[data-button]:not(:disabled), [data-index] select, [data-index] input")];
-      const after = (x) => !!(e.target.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING) && !e.target.contains(x);
-      const next = act.focus > 0 ? (stops.find(after) ?? stops[0]) : (stops.findLast((x) => x !== e.target && !after(x) && !x.contains(e.target)) ?? stops.at(-1));
+      // `stops` is in document order: the focused element's place, or where it would be.
+      let at = stops.indexOf(e.target);
+      if (at < 0) {
+        const later = stops.findIndex((x) => !!(e.target.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING));
+        at = (later < 0 ? stops.length : later) - (act.focus > 0 ? 1 : 0);
+      }
+      const next = stops[(at + act.focus + stops.length) % stops.length];
       if (next) {
         e.preventDefault();
         e.stopPropagation();

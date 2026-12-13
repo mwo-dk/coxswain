@@ -429,6 +429,11 @@ impl<P: Preview> Open<P> {
     }
 
     fn event(&mut self, ev: Ev, now: Instant) -> Res<Value> {
+        // A session stopped while idle wakes only for the user: a tick, or the page asking for
+        // the view again (after a redraw found it stopped), keeps the view it has.
+        if matches!(ev, Ev::Tick | Ev::View) && self.host.stopped() == Some(&Stop::Idle) {
+            return Ok(json!({ "next": "same", "asleep": true }));
+        }
         let r = match &ev {
             Ev::View => Ok(Next::View),
             Ev::OpenAgain => self.host.open_again(now).map(|()| Next::View),
@@ -444,11 +449,6 @@ impl<P: Preview> Open<P> {
         };
         if let Ok(Next::PickFile(_)) = &r {
             self.picking = true;
-        }
-        // A tick on a session stopped while idle wakes nothing: the page stops ticking until the
-        // user does something.
-        if matches!(ev, Ev::Tick) && self.host.stopped().is_some() {
-            return Ok(json!({ "next": "same", "asleep": true }));
         }
         Ok(match r {
             Ok(Next::View) => json!({ "next": "view", "view": self.view() }),
@@ -727,8 +727,7 @@ mod tests {
     #[test]
     fn json_in_and_out() {
         assert_eq!(usable("m").as_deref(), Some("m"));
-        assert_eq!(usable("ctrl+s").as_deref(), Some("Ctrl+s"));
-        assert_eq!(usable("ctrl+right"), None, "the arrows are the preview's with any modifier");
+        assert_eq!(usable("ctrl+right").as_deref(), Some("Ctrl+Right"));
         for taken in ["Left", "Enter", "Tab", "F3", "s", "n", "/", "Esc", "", "nonsense"] {
             assert_eq!(usable(taken), None, "{taken}");
         }

@@ -173,6 +173,7 @@
  "feature.blocks.q1": "Comment passer d’une partie d’un aperçu à l’autre?",
  "feature.blocks.q2": "Où sont les boutons d’un aperçu?",
  "feature.blocks.q3": "Pourquoi une image paraît-elle grossière dans l’application terminal?",
+ "feature.blocks.try3": "Appuyez sur {action_menu} : les boutons de l’aperçu sont listés. {help} les liste avec les touches propres à l’aperçu; Échap ferme l’aperçu.",
  "feature.bridge.a2": "D’après les cartes jouées et l’atout du contrat : le plus gros atout, sinon la plus haute carte de la couleur entamée; la levée suivante part de cette place.",
  "feature.bridge.q1": "Quels fichiers lit-il?",
  "feature.bridge.q2": "Comment trouve-t-on qui gagne une levée?",

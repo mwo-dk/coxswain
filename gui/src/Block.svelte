@@ -27,8 +27,13 @@
   let height = $state(0);
 
   // The thing the view focuses, when it is in this block.
+  let focusWas = "";
   $effect(() => {
     const f = view.focus;
+    // The same focus in the next view (a tick) leaves the cursor where the user put it.
+    const now = JSON.stringify(f ?? null);
+    if (now === focusWas) return;
+    focusWas = now;
     if (f?.block !== index || !f.target) return;
     if (f.target.cell) cell = f.target.cell;
     if (f.target.row !== undefined) cursor = f.target.row;
@@ -107,7 +112,11 @@
         if (!r?.nodes) return;
         for (const [tg, m] of r.marks ?? []) s.marks.set(tkey(tg), m);
         const kids = s.kids.get(at.parent) ?? new Map();
-        r.nodes.forEach((n, j) => kids.set(c + j, n));
+        r.nodes.forEach((n, j) => {
+          kids.set(c + j, n);
+          // An open node whose children grew shows the new ones.
+          if (s.open.has(n.id)) s.open.set(n.id, n.count.n);
+        });
         s.kids.set(at.parent, kids);
         version++;
       });
@@ -124,22 +133,23 @@
    *  lands, so a fetch draws again without Rows taking it for a new list (and scrolling). */
   const rows = $derived.by(() => {
     const s = st;
-    const blk = b;
-    if (!s || !blk) return { length: 0, slice: () => [] };
-    const length = () => (tree ? tree.length : blk.type === "bytes" ? Math.ceil((blk.end - blk.start) / 16) : (blk.count?.n ?? 0));
-    return {
+    if (!s) return { length: 0, slice: () => [] };
+    // One list per store, reading the block as it is now: a new view (a tick) is no new list.
+    return (s.rows ??= {
       listed: 0,
       get length() {
         version;
-        return length();
+        return count();
       },
       slice(a, z) {
         version;
-        const n = length();
+        const n = count();
         return Array.from({ length: Math.max(0, Math.min(z, n) - a) }, (_, j) => (tree ? { path: a + j, ...tree.at(a + j) } : { path: a + j, v: s.items.get(a + j) }));
       },
-    };
+    });
   });
+  /** How many rows the block has now. */
+  const count = () => (tree ? tree.length : b?.type === "bytes" ? Math.ceil((b.end - b.start) / 16) : (b?.count?.n ?? 0));
 
   // A picture or media from a file: its bytes as a blob, shown by the app's own viewers, read
   // once for the store. A picture of tiles: the level that fits the pane, each tile once.
@@ -261,7 +271,11 @@
     if (ev.key !== "Enter" && ev.key !== "Escape") return;
     ev.preventDefault();
     ev.stopPropagation();
-    if (ev.key === "Escape" && !b.query) filtering = false;
+    if (ev.key === "Escape" && !b.query) {
+      // The box goes, and its filter with it: no filter stays on unseen.
+      filtering = false;
+      if (filter) query((filter = ""));
+    }
     el.focus();
   }
   const takesKeys = $derived(["text", "bytes", "table", "tree", "grid", "pager", "timeline", "tabs"].includes(b?.type) || (b?.type === "picture" && b?.regions.length > 0));
@@ -324,7 +338,7 @@
         {/snippet}
       </Rows>
     {:else if b.type === "picture"}
-      {@const src = b.source?.tiles !== undefined ? null : st.url}
+      {@const src = (version, b.source?.tiles !== undefined ? null : st.url)}
       <div class="pic" style:width="{b.width * scale}px" style:height="{b.height * scale}px">
         {#if src}
           <img src={src} alt={b.alt} style:width="100%" style:height="100%" />
