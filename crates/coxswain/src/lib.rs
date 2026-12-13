@@ -33,6 +33,7 @@ mod setup;
 mod space;
 mod ui;
 mod blame;
+mod blocks;
 mod viewer;
 mod editor;
 mod split_escape;
@@ -500,6 +501,20 @@ pub enum MenuRun {
     Folders(FoldersRun),
     /// The guide page the menu was opened on (its `back`): translated, or English again.
     Translate,
+    /// Something for the preview in blocks the menu was opened on (its `back`).
+    Preview(PreviewRun),
+}
+
+/// What a menu over a preview in blocks does to it (`blocks`).
+pub enum PreviewRun {
+    /// Press the session's button with this id.
+    Press(String),
+    /// A key of the preview's own, as if typed in it (F1's "This preview").
+    Key(Key),
+    /// Open again, after a cap stopped the session.
+    OpenAgain,
+    /// F1 → Features, at previews in blocks.
+    Features,
 }
 
 #[derive(Clone, Copy)]
@@ -625,6 +640,8 @@ pub enum Dialog {
     Go(Box<go::Viewer>),
     /// Where the space goes, full screen (Alt+U).
     Space(Box<space::Viewer>),
+    /// A preview drawn in blocks (`blocks`, `coxswain_core::preview`), full screen (F3).
+    Preview(Box<blocks::Viewer>),
     /// Settings, full screen (F12, F9 → Settings, `--settings`).
     Settings(Box<settings::Settings>),
     /// The first-run guide, full screen (the first start, F1 → G, Settings → Overview).
@@ -679,6 +696,7 @@ fn feature_of(d: &Dialog) -> Option<&'static str> {
         #[cfg(feature = "games")]
         Dialog::Go(_) => "go",
         Dialog::Space(_) => "space",
+        Dialog::Preview(_) => "blocks",
         Dialog::Settings(_) => "settings_window",
         Dialog::Guide(_) => "first_run",
         Dialog::Refused { .. } => "configuration",
@@ -2343,6 +2361,75 @@ impl App {
         };
         let items = vec![MenuItem { key: "t".into(), label, run, group: None }];
         self.dialog = Some(Dialog::Menu { title, filter: String::new(), items, cursor: 0, direct: true, feature: "full_guide", back: Some(Box::new(Dialog::View { v, back })) });
+    }
+
+    /// A key in a preview in blocks, and what follows it: its menus, the browser, closing.
+    fn preview_key(&mut self, mut v: Box<blocks::Viewer>, key: Key, action: Option<Action>) {
+        match v.key(key, action) {
+            blocks::Outcome::Stay => self.dialog = Some(Dialog::Preview(v)),
+            blocks::Outcome::Close => {}
+            blocks::Outcome::Browse(url) => {
+                self.status = Some(Self::show_me(&url));
+                self.dialog = Some(Dialog::Preview(v));
+            }
+            blocks::Outcome::Menu => {
+                let items = self.preview_items(&v);
+                if items.is_empty() {
+                    self.status = Some(t!("menu.none"));
+                    return self.dialog = Some(Dialog::Preview(v));
+                }
+                let title = t!("preview.this_preview");
+                self.dialog = Some(Dialog::Menu { title, filter: String::new(), items, cursor: 0, direct: false, feature: "blocks", back: Some(Box::new(Dialog::Preview(v))) });
+            }
+            // F9: the preview's buttons first, then every command.
+            blocks::Outcome::Commands => {
+                let group = Some(t!("preview.this_preview"));
+                let mut items: Vec<MenuItem> = self.preview_items(&v).into_iter().map(|i| MenuItem { group: group.clone(), ..i }).collect();
+                let commands = Some(t!("menu.commands"));
+                items.extend(
+                    Action::ALL
+                        .iter()
+                        .filter(|&&x| !x.gui_only() && !matches!(x, Action::Menu | Action::Up | Action::Down) && (x != Action::CommandLine || self.cfg.type_to_jump(false)))
+                        .map(|&x| MenuItem { key: self.key_label(x).to_string(), label: self.action_label(x), run: MenuRun::Action(x), group: commands.clone() }),
+                );
+                self.dialog = Some(Dialog::Menu { title: t!("menu.commands"), filter: String::new(), items, cursor: 0, direct: false, feature: "blocks", back: Some(Box::new(Dialog::Preview(v))) });
+            }
+        }
+    }
+
+    /// The preview's buttons as menu items, with Open again while a cap stops it.
+    fn preview_items(&self, v: &blocks::Viewer) -> Vec<MenuItem> {
+        let mut items: Vec<MenuItem> = v
+            .buttons()
+            .into_iter()
+            .filter(|b| b.3)
+            .map(|(key, label, id, _)| MenuItem { key, label, run: MenuRun::Preview(PreviewRun::Press(id)), group: None })
+            .collect();
+        if v.capped().is_some() {
+            items.push(MenuItem { key: "Enter".into(), label: coxswain_core::preview::Label::OpenAgain.text(), run: MenuRun::Preview(PreviewRun::OpenAgain), group: None });
+        }
+        items
+    }
+
+    /// F1 in a preview in blocks: "This preview", its keys and its buttons, each run from here;
+    /// last, the feature in F1 → Features.
+    fn this_preview(&mut self, v: Box<blocks::Viewer>) {
+        let keys_group = Some(t!("preview.keys"));
+        let mut items: Vec<MenuItem> = coxswain_core::preview_keys::keys()
+            .into_iter()
+            .map(|(k, what)| {
+                // The first key of each line runs it; the arrows say only what they do.
+                let run = match k.split_whitespace().next().and_then(|first| first.parse::<Key>().ok()) {
+                    Some(key) if !k.starts_with('↑') => MenuRun::Preview(PreviewRun::Key(key)),
+                    _ => MenuRun::Say(what.clone()),
+                };
+                MenuItem { key: k.to_string(), label: what, run, group: keys_group.clone() }
+            })
+            .collect();
+        let buttons = Some(t!("preview.buttons"));
+        items.extend(self.preview_items(&v).into_iter().map(|i| MenuItem { group: buttons.clone(), ..i }));
+        items.push(MenuItem { key: String::new(), label: t!("preview.about"), run: MenuRun::Preview(PreviewRun::Features), group: None });
+        self.dialog = Some(Dialog::Menu { title: t!("preview.this_preview"), filter: String::new(), items, cursor: 0, direct: false, feature: "blocks", back: Some(Box::new(Dialog::Preview(v))) });
     }
 
     /// A translation as it comes, into the viewer showing it; stopped once that is closed or
@@ -4669,6 +4756,11 @@ impl App {
         let ch = typed(&key);
         let esc = key.code == KeyCode::Esc || action == Some(Action::Quit);
         let Some(dialog) = self.dialog.take() else { return };
+        // F1 in a preview in blocks: "This preview", its keys and buttons.
+        if action == Some(Action::Help) && matches!(dialog, Dialog::Preview(_)) {
+            let Dialog::Preview(v) = dialog else { unreachable!() };
+            return self.this_preview(v);
+        }
         // F1 in a dialog: Features, at what it is about; Esc comes back.
         if action == Some(Action::Help) && !matches!(dialog, Dialog::Help { .. } | Dialog::Features { .. } | Dialog::Search { .. }) {
             let filter = feature_of(&dialog).map(|id| t!(&format!("feature.{id}.title"))).unwrap_or_default();
@@ -5010,7 +5102,7 @@ impl App {
                     _ => None,
                 };
                 match run.map(|i| &items[i].run) {
-                    Some(r) if self.pick.is_some() && !matches!(r, MenuRun::Action(_) | MenuRun::Goto(..) | MenuRun::Say(_) | MenuRun::Bin(_) | MenuRun::Translate) => self.status = Some(t!("pick.refused")),
+                    Some(r) if self.pick.is_some() && !matches!(r, MenuRun::Action(_) | MenuRun::Goto(..) | MenuRun::Say(_) | MenuRun::Bin(_) | MenuRun::Translate | MenuRun::Preview(_)) => self.status = Some(t!("pick.refused")),
                     Some(MenuRun::Action(a)) => {
                         self.act(*a);
                         // Run from F9 or the menu again and again, never by its key: the key is named.
@@ -5073,6 +5165,27 @@ impl App {
                             let page = v.guide.clone().unwrap_or_default();
                             self.manual_translate(v, back, page);
                         }
+                        other => self.dialog = other,
+                    },
+                    Some(MenuRun::Preview(r)) => match back.map(|b| *b) {
+                        Some(Dialog::Preview(mut v)) => match r {
+                            PreviewRun::Press(id) => {
+                                v.press(id);
+                                self.dialog = Some(Dialog::Preview(v));
+                            }
+                            PreviewRun::OpenAgain => {
+                                v.open_again();
+                                self.dialog = Some(Dialog::Preview(v));
+                            }
+                            PreviewRun::Key(k) => {
+                                let k = *k;
+                                self.preview_key(v, k, None);
+                            }
+                            PreviewRun::Features => {
+                                let filter = t!("feature.blocks.title");
+                                self.features(filter, Some(Box::new(Dialog::Preview(v))));
+                            }
+                        },
                         other => self.dialog = other,
                     },
                     None => self.dialog = Some(Dialog::Menu { title, filter, items, cursor, direct, feature, back }),
@@ -5210,6 +5323,7 @@ impl App {
                 viewer::Outcome::Translate(page) => self.manual_translate(v, back, page),
                 viewer::Outcome::Menu => self.manual_menu(v, back),
             },
+            Dialog::Preview(v) => self.preview_key(v, key, action),
             Dialog::Edit { mut e, back } => match e.key(key, action) {
                 editor::Outcome::Stay => self.dialog = Some(Dialog::Edit { e, back }),
                 editor::Outcome::Close => {
@@ -5680,6 +5794,16 @@ impl App {
         }
         if let Some(Dialog::View { v, .. }) = &mut self.dialog {
             v.poll();
+        }
+        // A busy preview in blocks ticks; one left alone stops. Under its menus too.
+        match &mut self.dialog {
+            Some(Dialog::Preview(v)) => v.poll(),
+            Some(Dialog::Menu { back: Some(b), .. }) => {
+                if let Dialog::Preview(v) = &mut **b {
+                    v.poll();
+                }
+            }
+            _ => {}
         }
         if let Some(Dialog::Edit { e, .. }) = &mut self.dialog {
             e.poll();
