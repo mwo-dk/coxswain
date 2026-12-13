@@ -5633,6 +5633,8 @@
  "plugins.picture_too_large": "bilden är för stor för förhandsvisning ({size})",
  "plugins.more_columns": "{n} kolumner till",
  "disk.report.error.plugin": "det här insticksprogrammet misslyckades fem gånger: det läser inga fler filer förrän nästa genomgång",
+ "disk.report.error.plugin_time": "det här insticksprogrammet tog 30 sekunder i den här genomgången: det läser inga fler filer förrän nästa genomgång",
+ "disk.report.error.plugin_load": "det här insticksprogrammet läser inga filer förrän nästa genomgång",
  "disk.report.error.plugins_unknown": "insticksprogrammens val kunde inte läsas: filer som insticksprogram läser lämnas som de är",
  "preview.open_again": "Öppna igen",
  "preview.desktop_only": "Bara skrivbordsappen",

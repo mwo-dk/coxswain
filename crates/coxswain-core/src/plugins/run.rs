@@ -48,7 +48,9 @@ impl Entry {
     }
 }
 
-fn loaded(c: &Claim) -> Result<Arc<Plugin>, Error> {
+/// The plugin `c` names, loaded (compiled first when its code is not kept): the desktop app
+/// loads it before it takes its turn to run, so one plugin's compile holds no other's preview.
+pub fn loaded(c: &Claim) -> Result<Arc<Plugin>, Error> {
     let m = &c.manifest;
     let meta = std::fs::symlink_metadata(c.dir.join(&m.entry)).map_err(|e| Error::Io(e.to_string()))?;
     let key: Key = (m.id.clone(), m.version.clone(), meta.len(), meta.modified().ok());
@@ -85,7 +87,7 @@ fn loaded(c: &Claim) -> Result<Arc<Plugin>, Error> {
 pub fn preview(path: &Path, c: &Claim) -> Result<Preview, Error> {
     let plugin = loaded(c)?;
     let shown = install::open_shown(path).map_err(Error::Io)?;
-    let (more, _missing) = install::companions(path, c.read());
+    let (more, _missing) = install::companions(path, c.read(), u64::MAX, |_| false);
     plugin.preview(&c.read, std::iter::once(shown).chain(more).collect(), &Limits::default())
 }
 
@@ -105,21 +107,92 @@ fn helper_limits() -> Limits {
 /// Failures a plugin may have in one scan before it gets no more files in it.
 pub const FAILURES: u32 = 5;
 
+/// The time a plugin's slow calls (over `SLOW`) may take in one scan together before it gets no
+/// more files in it: a plugin that takes a little under its deadline on every file counts no
+/// failure.
+pub const BUDGET: std::time::Duration = std::time::Duration::from_secs(30);
+/// A call that takes longer than this spends `BUDGET`; a quicker one does not.
+pub const SLOW: std::time::Duration = std::time::Duration::from_millis(500);
+const _: () = assert!(BUDGET.as_secs() == 30, "the store's note (`store::NOTED`) and the docs say 30 seconds");
+
+/// Why a plugin gets no more files in this scan, said once per scan in the store's errors.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Why {
+    /// It failed `FAILURES` times.
+    Failed,
+    /// Its calls took `BUDGET` together.
+    Time,
+    /// It could not be loaded: the reason.
+    Load(String),
+}
+
+/// One plugin's calls in this scan.
+#[derive(Default)]
+struct Count {
+    id: String,
+    failed: u32,
+    spent: Duration,
+    /// It could not be loaded: why.
+    load: Option<String>,
+    /// Its `Why` was given once.
+    said: bool,
+}
+
 thread_local! {
-    /// Per plugin id, its failed or slow calls in this scan. A thread's own: the search helper
-    /// scans one store on one thread, so no store's scan counts another's.
-    static FAILED: std::cell::RefCell<Vec<(String, u32)>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// Per plugin id, its calls in this scan. A thread's own: the search helper scans one store
+    /// on one thread, so no store's scan counts another's.
+    static COUNTS: std::cell::RefCell<Vec<Count>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The plugin `id`'s count in this scan, made when it has none.
+fn counted<T>(id: &str, f: impl FnOnce(&mut Count) -> T) -> T {
+    COUNTS.with(|c| {
+        let mut c = c.borrow_mut();
+        let at = match c.iter().position(|n| n.id == id) {
+            Some(at) => at,
+            None => {
+                c.push(Count { id: id.to_string(), ..Count::default() });
+                c.len() - 1
+            }
+        };
+        f(&mut c[at])
+    })
+}
+
+/// Whether the plugin `id` gets no more files in this scan: `Some` with why the first time it
+/// is asked (`None` after), for the store to say once.
+fn gone(id: &str) -> Option<Option<Why>> {
+    counted(id, |c| {
+        let why = if let Some(e) = &c.load {
+            Why::Load(e.clone())
+        } else if c.failed >= FAILURES {
+            Why::Failed
+        } else if c.spent >= BUDGET {
+            Why::Time
+        } else {
+            return None;
+        };
+        let first = !c.said;
+        c.said = true;
+        Some(first.then_some(why))
+    })
 }
 
 thread_local! {
     /// What plugins show was known when this thread's scan began (`registry::known`).
     static KNOWN: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+    /// This scan's `text_exclude` and `text_max_size`, which a companion obeys as the file does
+    /// (#1300). Until a scan begins, no companion is handed in.
+    static RULE: std::cell::RefCell<(Vec<String>, u64)> = const { std::cell::RefCell::new((Vec::new(), 0)) };
 }
 
-/// A scan begins on this thread: every plugin gets files again, and what plugins read is
-/// asked once for the scan (`registry::readers`). Returns that, `None` when it is not known.
-pub fn scan_started() -> Option<Vec<super::registry::Reader>> {
-    FAILED.with(|f| f.borrow_mut().clear());
+/// A scan begins on this thread under `cfg`: what the apps chose for plugins is read again
+/// (`registry::refresh`), every plugin gets files again, and what plugins read is asked once
+/// for the scan (`registry::readers`). Returns that, `None` when it is not known.
+pub fn scan_started(cfg: &crate::config::SearchConfig) -> Option<Vec<super::registry::Reader>> {
+    super::registry::refresh();
+    COUNTS.with(|c| c.borrow_mut().clear());
+    RULE.with(|r| *r.borrow_mut() = (cfg.text_exclude.clone(), cfg.text_max_size));
     let readers = super::registry::readers();
     KNOWN.with(|k| k.set(readers.is_some()));
     readers
@@ -135,65 +208,125 @@ pub fn scan_knows() -> bool {
 pub enum Text {
     /// Its text, or none (the plugin found none or failed).
     Read(Option<String>),
-    /// The plugin failed `FAILURES` times this scan: the file stays unread, for a later scan.
-    /// `first` the first file so left, when the store says why.
-    Left { first: bool },
+    /// The plugin gets no more files this scan: the file stays unread, for a later scan. `why`
+    /// with the first file so left, when the store says why.
+    Left { why: Option<Why> },
 }
 
 /// The text of the file at `path` for Find and Ask through the plugin `c` claims it with, in
-/// the search helper's limits. Every call that fails or takes more than half its deadline
-/// counts against the plugin, except a plugin's own refusal of a file (`Error::Plugin`) or a
-/// file that cannot be read (`Error::Io`) when quick; at `FAILURES` in a scan it gets no more
-/// files; a plugin that cannot be loaded gets none. The clock starts once the plugin is
-/// compiled, so its first file is not slow for that.
+/// the search helper's limits. A call that fails counts against the plugin, except a plugin's
+/// own refusal of a file (`Error::Plugin`) or a file that cannot be read (`Error::Io`) when
+/// quick; a call that gives text never does, however long it took. At `FAILURES` in a scan, or
+/// once its calls took `BUDGET` together, it gets no more files; a plugin that cannot be loaded
+/// gets none. The clock starts once the plugin is compiled, so its first file is not slow for
+/// that. A companion `text_exclude` leaves out, or larger than `text_max_size`, is missing.
 pub fn text(path: &Path, c: &Claim) -> Text {
     let id = &c.manifest.id;
-    let failures = || FAILED.with(|f| f.borrow().iter().find(|(i, _)| i == id).map_or(0, |(_, n)| *n));
-    if failures() >= FAILURES {
-        return Text::Left { first: false };
+    if let Some(why) = gone(id) {
+        return Text::Left { why };
     }
     let limits = helper_limits();
-    let Ok(plugin) = loaded(c) else {
+    let plugin = match loaded(c) {
+        Ok(p) => p,
         // The plugin itself cannot run (it did not compile, its entry cannot be read): no file
         // of this scan goes through it, each is left for a later scan.
-        FAILED.with(|f| {
-            let mut f = f.borrow_mut();
-            f.retain(|(i, _)| i != id);
-            f.push((id.clone(), FAILURES));
-        });
-        return Text::Left { first: true };
+        Err(e) => {
+            counted(id, |n| n.load = Some(e.to_string()));
+            return Text::Left { why: gone(id).flatten() };
+        }
     };
-    let began = std::time::Instant::now();
-    let got = install::open_shown(path).map_err(Error::Io).and_then(|shown| {
-        let (more, _missing) = install::companions(path, c.read());
-        plugin.preview(&c.read, std::iter::once(shown).chain(more).collect(), &limits)
-    });
-    let slow = began.elapsed() > limits.deadline / 2;
-    let counts = match &got {
-        Ok(_) | Err(Error::Plugin(_) | Error::Io(_)) => slow,
+    // The clock starts once the files are opened: a slow disk is not the plugin's time.
+    let opened = install::open_shown(path).map(|shown| std::iter::once(shown).chain(text_companions(path, c.read())).collect());
+    let began = Instant::now();
+    let got = opened.map_err(Error::Io).and_then(|files| plugin.preview(&c.read, files, &limits));
+    let spent = began.elapsed();
+    let failed = match &got {
+        Ok(_) => false,
+        Err(Error::Plugin(_) | Error::Io(_)) => spent > limits.deadline / 2,
         Err(_) => true,
     };
-    if !counts {
-        return Text::Read(got.ok().map(|p| p.text));
-    }
-    let n = FAILED.with(|f| {
-        let mut f = f.borrow_mut();
-        match f.iter_mut().find(|(i, _)| i == id) {
-            Some((_, n)) => {
-                *n += 1;
-                *n
-            }
-            None => {
-                f.push((id.clone(), 1));
-                1
-            }
+    counted(id, |n| {
+        // Only slow calls spend the budget: a plugin quick on many files reads them all.
+        if spent > SLOW {
+            n.spent += spent;
         }
+        n.failed += u32::from(failed);
     });
-    if n >= FAILURES {
-        Text::Left { first: n == FAILURES }
-    } else {
-        Text::Read(got.ok().map(|p| p.text))
+    // A failure that ends its files: this one waits with the rest. Text it gave is kept.
+    if failed && let Some(why) = gone(id) {
+        return Text::Left { why };
     }
+    Text::Read(got.ok().map(|p| p.text))
+}
+
+/// The companions `read` names for `path`, as this scan's `text_exclude` and `text_max_size`
+/// let them be handed in (#1300): a file Find and Ask never read is never read as another's.
+fn text_companions(path: &Path, read: &super::manifest::Read) -> Vec<std::fs::File> {
+    let (exclude, max) = RULE.with(|r| r.borrow().clone());
+    // Both in lower case: on a file system blind to case, `server.key` opens `server.KEY`, which
+    // `*.KEY` leaves out. Leaving out a little more is the safe side.
+    let exclude: Vec<String> = exclude.iter().map(|x| x.to_lowercase()).collect();
+    let left_out = |p: &Path| crate::store::left_out_name(&p.to_string_lossy().to_lowercase(), &exclude);
+    install::companions(path, read, max, left_out).0
+}
+
+#[cfg(test)]
+#[test]
+fn a_companion_obeys_text_exclude_and_text_max_size_as_the_file_does() {
+    let dir = std::env::temp_dir().join(format!("coxswain-plugin-companions-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let crt = dir.join("server.crt");
+    std::fs::write(&crt, "certificate").unwrap();
+    std::fs::write(dir.join("server.key"), "secret key").unwrap();
+    let read = super::manifest::Read { id: "crt".into(), name: "Certificates".into(), extensions: vec!["crt".into()], magic: vec![], companions: vec!["key".into()] };
+    let with = |text_exclude: &[&str], text_max_size: u64| {
+        let cfg = crate::config::SearchConfig { text_exclude: text_exclude.iter().map(|s| s.to_string()).collect(), text_max_size, ..Default::default() };
+        RULE.with(|r| *r.borrow_mut() = (cfg.text_exclude.clone(), cfg.text_max_size));
+        text_companions(&crt, &read).len()
+    };
+    assert_eq!(with(&[], 1 << 20), 1, "handed in");
+    assert_eq!(with(&["*.key"], 1 << 20), 0, "left out by name");
+    assert_eq!(with(&["*.KEY"], 1 << 20), 0, "whatever the case: the file system may be blind to it");
+    assert_eq!(with(&["*.log"], 9), 0, "larger than text_max_size");
+    assert_eq!(with(&["*.log"], 10), 1, "as large as it may be");
+    RULE.with(|r| *r.borrow_mut() = (Vec::new(), 0));
+    assert_eq!(text_companions(&crt, &read).len(), 0, "no scan begun: none");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[cfg(test)]
+#[test]
+fn a_plugin_gets_no_more_files_after_its_failures_or_its_time_and_says_why_once() {
+    let spend = |id: &str, spent: Duration, failed: bool| {
+        counted(id, |n| {
+            n.spent += if spent > SLOW { spent } else { Duration::ZERO };
+            n.failed += u32::from(failed);
+        })
+    };
+    COUNTS.with(|c| c.borrow_mut().clear());
+    for _ in 1..FAILURES {
+        spend("f", Duration::ZERO, true);
+    }
+    assert_eq!(gone("f"), None, "one failure short");
+    spend("f", Duration::ZERO, true);
+    assert_eq!(gone("f"), Some(Some(Why::Failed)));
+    assert_eq!(gone("f"), Some(None), "said once");
+    // Slow calls that gave text: no failure, yet they spend the scan's time.
+    let n = BUDGET.as_millis() / 990;
+    for _ in 0..n {
+        spend("t", Duration::from_millis(990), false);
+    }
+    assert_eq!(gone("t"), None, "{n} calls of 0.99 s");
+    spend("t", Duration::from_millis(990), false);
+    assert_eq!(gone("t"), Some(Some(Why::Time)));
+    for _ in 0..10_000 {
+        spend("q", SLOW, false);
+    }
+    assert_eq!(gone("q"), None, "quick calls spend nothing, however many");
+    counted("l", |n| n.load = Some("x".into()));
+    assert_eq!(gone("l"), Some(Some(Why::Load("x".into()))));
+    COUNTS.with(|c| c.borrow_mut().clear());
+    assert_eq!((gone("f"), gone("t"), gone("l")), (None, None, None), "a new scan");
 }
 
 #[cfg(test)]

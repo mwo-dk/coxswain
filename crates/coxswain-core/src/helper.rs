@@ -438,13 +438,11 @@ fn serve_here() -> io::Result<()> {
     // The rest of the settings for transcripts (their model, how whisper.cpp runs), its
     // `[search]` the one kept even when the rest is refused.
     let loaded = Config::load();
-    // Which plugin reads which type of file (#1288), as the apps have it; when config.toml does
-    // not load, not known: what plugins read in the store is left as it is.
+    // Which plugin reads which type of file (#1288), as the apps have it, read again as each
+    // scan begins; when config.toml does not load, not known: what plugins read in the store
+    // is left as it is.
     #[cfg(feature = "plugins")]
-    match &loaded {
-        Ok(c) => crate::plugins::registry::set(&c.plugins),
-        Err(_) => crate::plugins::registry::set_unknown(),
-    }
+    crate::plugins::registry::follow_config();
     let config = Config { search: search.clone(), ..loaded.unwrap_or_default() };
     // First, or the store cannot be made on a machine that has no cache folder yet.
     std::fs::create_dir_all(&dir)?;

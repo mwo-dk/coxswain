@@ -155,7 +155,8 @@ folder.
 - **2000 commits** at most in a list; the oldest are left out. The repository's own history
   (`..` at its top) is the longest one; a single file's is usually short.
 - **Four seconds** at most for git to answer a list, so a huge repository stays usable; a file
-  that changed rarely in a very long history may then show fewer commits than it has.
+  that changed rarely in a very long history may then show fewer commits than it has. When git has given
+  nothing at all in that time, the list says "Took too long" instead of showing no commits.
 - **Renames are followed** for a file on its branch: its history goes on past the commits that
   renamed it (`git log --follow`); its history of all branches (**Alt+A**) is not. A folder's history is the folder's path as it is. In a
   [Jujutsu](jujutsu.md) repository renames are not followed: jj lists the commits of the path as it is now.

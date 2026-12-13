@@ -86,7 +86,7 @@ fn a_million_games_in_bounded_memory() {
     let sgf = dir.join("many.sgf");
     let n = coxswain_core::go::MAX_GAMES + 50_000;
     write(&sgf, n, |i| format!("(;GM[1]SZ[19]PB[Black {i}]PW[White]C[{}];B[pd];W[dp](;B[qp])(;B[dd]))\n", "x".repeat(200)));
-    let c = coxswain_core::go::Collection::open(&sgf).unwrap();
+    let c = coxswain_core::go::open(&sgf).unwrap();
     c.wait(usize::MAX);
     let p = c.progress();
     assert_eq!((p.games, p.capped, p.error.as_deref()), (coxswain_core::go::MAX_GAMES, true, None));

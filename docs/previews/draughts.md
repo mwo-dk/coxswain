@@ -103,9 +103,9 @@ line above the board says *… could not be played*.
 |---|---|---|---|
 | International (`GameType "20"`, PDN's default) | 10×10, squares 1–50 | White | Men capture forwards and backwards; kings move and capture any distance along a diagonal |
 | English draughts, checkers (`GameType "21"`) | 8×8, squares 1–32 | Black | Men move and capture forwards only; kings one square at a time |
-| Pool, Russian, Brazilian (`23`, `25`, `26`) | 8×8 | White (Pool: Black) | As international; in Russian draughts a man crowned in a capture captures on as a king |
+| Pool, Brazilian (`23`, `26`) | 8×8 | White (Pool: Black) | As international |
 | Canadian (`27`) | 12×12 | White | As international |
-| Others (Italian, Spanish, Czech, …) | 8×8, or the size their tag gives | White | As English draughts (men forwards only, kings one square) |
+| Others (Russian, Italian, Spanish, Czech, …) | 8×8, or the size their tag gives | White | As English draughts (men forwards only, kings one square) |
 
 The `GameType` tag may give more: `20,W,10,10,N2,0` names who starts (`W` or `B`) and the
 board's width and height, even, from 4 to 12. A capture the rules of a variant other than
@@ -155,8 +155,8 @@ played, and its line stops.
 #### Which kinds of draughts does it read?
 
 International draughts (10×10) and English draughts or checkers (8×8), by the file's
-`GameType` tag, else by the first move; Russian, Brazilian, Pool and Canadian draughts by their
-tag too. Other `GameType`s are shown on the board size their tag gives. See
+`GameType` tag, else by the first move; Brazilian, Pool and Canadian draughts by their tag
+too. Other `GameType`s are shown on the board size their tag gives. See
 [Which draughts](#which-draughts).
 
 #### How is a capture of several pieces shown?

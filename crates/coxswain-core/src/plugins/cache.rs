@@ -67,6 +67,8 @@ fn hex(b: &[u8]) -> String {
 #[derive(Clone)]
 pub(super) struct Key {
     wasm: [u8; 32],
+    /// This Coxswain and engine, whatever the plugin.
+    build: [u8; 32],
     full: [u8; 32],
 }
 
@@ -85,16 +87,19 @@ impl Key {
         k.update(version.as_bytes());
         k.update(b"\0");
         k.update(h.finish().to_le_bytes());
+        let build: [u8; 32] = k.clone().finalize().into();
         k.update(plugin);
         Key {
             wasm: plugin,
+            build,
             full: k.finalize().into(),
         }
     }
 
-    /// The file's name: the plugin's hash first, so removing a plugin finds its files.
+    /// The file's name: the plugin's hash first, so removing a plugin finds its files; then the
+    /// build's, so another Coxswain's files are told apart (`trim`).
     fn name(&self) -> String {
-        format!("{}-{}{SUFFIX}", hex(&self.wasm), hex(&self.full[..16]))
+        format!("{}-{}-{}{SUFFIX}", hex(&self.wasm), hex(&self.build[..8]), hex(&self.full[..16]))
     }
 }
 
@@ -437,8 +442,14 @@ fn write_capped(dir: &Dir, key: &Key, body: &[u8], cap: u64) -> std::io::Result<
     Ok(())
 }
 
+/// The build part of a compiled plugin's file name (`Key::name`).
+fn build_of(name: &str) -> Option<&str> {
+    name.split('-').nth(1)
+}
+
 /// Deletes the least recently used compiled plugins until the folder holds at most `cap` bytes,
-/// counting temporary files too, never `keep`; and temporary files and locks older than a day.
+/// counting temporary files too, never `keep`; and temporary files and locks older than a day,
+/// and code another build of Coxswain compiled (an older version's) unused for a day.
 fn trim(dir: &Dir, cap: u64, keep: &str) {
     let mut total = 0;
     let mut files = Vec::new();
@@ -461,6 +472,10 @@ fn trim(dir: &Dir, cap: u64, keep: &str) {
                 total += len;
             }
         } else if name.ends_with(SUFFIX) {
+            if stale && build_of(&name) != build_of(keep) {
+                dir.remove(&name);
+                continue;
+            }
             total += len;
             if name != keep {
                 files.push((when, len, name));
@@ -489,6 +504,19 @@ pub fn forget(wasm: &[u8]) {
             dir.remove(&name);
         }
     }
+}
+
+/// The folder swept as a write sweeps it (`trim`), at each load: another build's code goes a
+/// day after it was last used, though this one compiles nothing new.
+pub(super) fn sweep(dir: &Dir, key: &Key) {
+    trim(dir, MAX_FOLDER, &key.name());
+}
+
+/// Whether the lock `lock` took for `key` is still in the folder: `forget` (the plugin removed)
+/// deletes it, held or not, so a compile it held finds that out and drops what it wrote.
+pub(super) fn still_locked(dir: &Dir, key: &Key) -> bool {
+    let lock = format!("{}.lock", key.name());
+    dir.entries().iter().any(|(n, ..)| *n == lock)
 }
 
 /// Deletes the cache file for `key` (one wasmtime refused).

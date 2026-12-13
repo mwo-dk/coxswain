@@ -217,9 +217,13 @@ Coxswain's is compiled again.
   folder yours alone again (`chmod 700 ~/.cache/coxswain/plugins`, or remove it and the link in its
   place: it is made again), or clear it in Disk use.
 - **Bounded.** One kept plugin is at most 256 MiB, the folder 1 GB, temporary files counted: past
-  it the ones used longest ago go. Removing a plugin deletes its compiled code too, and so does an
-  install you decline or a `--plugin test` of a package that is not installed; **Clear** in Disk
-  use deletes all of it.
+  it the ones used longest ago go. Code another version of Coxswain compiled goes once it has not
+  been used for a day. Removing a plugin deletes its compiled code too, even when it is being
+  compiled at that moment (the compile drops what it wrote; on a Windows file system that keeps a
+  deleted lock file listed until it is closed, such as FAT or a network share, that code stays
+  until the cap or **Clear** takes it), and so does an install you decline
+  or a `--plugin test` of a package that is not installed; **Clear** in Disk use deletes all of
+  it.
 
 ## What is not covered yet
 
@@ -268,4 +272,4 @@ They act only on faults in the plugin's compiled code; any other fault goes on t
 usual handling.
 
 ---
-[← Previous: The contract](contract.md) · [Next: Installing and testing a plugin →](install-and-test.md)
+[← Previous: Interactive previews, one contract](interactive.md) · [Next: Installing and testing a plugin →](install-and-test.md)
