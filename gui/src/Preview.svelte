@@ -172,7 +172,9 @@
     if (diffing || blaming) return void (opened = { path: "", kind: "", arm: "legacy" });
     if (!path || ["output", "online", "locked", "in-archive"].includes(k)) return;
     const size = untrack(() => ({ width: Math.round(bodyW), height: Math.round(bodyH) }));
-    invoke("preview_open", { path, kind: k, ...size }).then(
+    // The cursor running over files opens nothing: only where it stops (150 ms), as a plugin's
+    // preview waits.
+    const wait = setTimeout(() => invoke("preview_open", { path, kind: k, ...size }).then(
       // A session opened for a file or kind no longer shown, or after the pane closed, is closed
       // at once; the blocks close theirs.
       async (o) => {
@@ -187,7 +189,8 @@
       },
       // No session: drawn here (`legacy`), now that the door has answered.
       () => !paneGone && e?.path === path && kindAny === k && (opened = { path, kind: k, arm: "legacy" }),
-    );
+    ), 150);
+    return () => clearTimeout(wait);
   });
   /** A command's output, as a text preview (`preview_output`). */
   let outputOpened = $state(null);

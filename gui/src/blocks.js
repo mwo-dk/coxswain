@@ -99,6 +99,10 @@ export function symbol(s) {
   return { text: code, cls: "code" };
 }
 
+/** A tint (`preview::Tint`: "green", "red", "yellow", "blue", or none) as a class; anything
+ *  else draws no colour. */
+export const tintClass = (t) => (["green", "red", "yellow", "blue"].includes(t) ? `tint-${t}` : "");
+
 /** The `pickable` mark (`preview::Marks::PICKABLE`): a thing a pick goes to. */
 export const PICKABLE = 1 << 5;
 

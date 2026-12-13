@@ -7,7 +7,7 @@
   import Block from "./Block.svelte";
   import { t } from "./i18n.svelte.js";
   import { keyString } from "./lib.js";
-  import { CHUNK, chunksFor, keyAct, nextSort, symbol, markClasses, countText, treeList, hexLines, unbase64, htmlLines, PICKABLE } from "./blocks.js";
+  import { CHUNK, chunksFor, keyAct, tintClass, nextSort, symbol, markClasses, countText, treeList, hexLines, unbase64, htmlLines, PICKABLE } from "./blocks.js";
   import { hljs } from "./hl.js";
   import { load } from "./grammars.js";
 
@@ -430,14 +430,14 @@
           {#each Array.from({ length: b.columns }) as _, c (c)}
             {@const x = b.cells[r * b.columns + c]}
             {@const s = symbol(x?.[0])}
-            <button class="gcell {markClasses(x?.[1] ?? 0)}" style:grid-row={r + 1 + gy} style:grid-column={c + 1 + gx} class:dark={!b.points && (r + c) % 2 === 1} class:cur={cell[0] === c && cell[1] === r} tabindex="-1" aria-label={x?.[0] ?? ""} onclick={(ev) => (el.focus(), (cell = [c, r]), ctx.pick(b.id, { cell: [c, r] }, ev.currentTarget))}><span class={s.cls}>{s.text}</span></button>
+            <button class="gcell {markClasses(x?.[1] ?? 0)} {tintClass(x?.[2])}" style:grid-row={r + 1 + gy} style:grid-column={c + 1 + gx} class:dark={!b.points && (r + c) % 2 === 1} class:cur={cell[0] === c && cell[1] === r} tabindex="-1" aria-label={x?.[0] ?? ""} onclick={(ev) => (el.focus(), (cell = [c, r]), ctx.pick(b.id, { cell: [c, r] }, ev.currentTarget))}><span class={s.cls}>{s.text}</span></button>
           {/each}
         {/each}
         {#if b.arrows.length}
           <!-- Over the cells: placed in the grid's own tracks, past the labels. -->
           <svg class="arrows" viewBox="0 0 {b.columns} {b.rows}" preserveAspectRatio="none" aria-hidden="true"
             style:grid-column="{1 + gx} / span {b.columns}" style:grid-row="{1 + gy} / span {b.rows}">
-            {#each b.arrows as [c0, r0, c1, r1], i (i)}<line x1={c0 + 0.5} y1={r0 + 0.5} x2={c1 + 0.5} y2={r1 + 0.5} />{/each}
+            {#each b.arrows as [c0, r0, c1, r1, tint], i (i)}<line class={tintClass(tint)} x1={c0 + 0.5} y1={r0 + 0.5} x2={c1 + 0.5} y2={r1 + 0.5} />{/each}
           </svg>
         {/if}
       </div>
@@ -525,6 +525,16 @@
   .gcell.alert { color: var(--st-red); }
   .glabel { display: flex; align-items: center; justify-content: center; color: var(--hidden-fg); font-size: 0.8em; padding: 0 0.3em; }
   .arrows { pointer-events: none; width: 100%; height: 100%; stroke: var(--accent-bg); stroke-width: 0.08; opacity: 0.8; }
+  /* A colour the file's author drew (a PGN's [%csl] squares and [%cal] arrows), in the theme's
+     colours: under the cell, or the arrow's own. */
+  .gcell.tint-green { background: color-mix(in srgb, var(--git-added-fg) 45%, transparent); }
+  .gcell.tint-red { background: color-mix(in srgb, var(--st-red) 45%, transparent); }
+  .gcell.tint-yellow { background: color-mix(in srgb, var(--st-yellow) 45%, transparent); }
+  .gcell.tint-blue { background: color-mix(in srgb, var(--directory-fg) 45%, transparent); }
+  .arrows .tint-green { stroke: var(--git-added-fg); }
+  .arrows .tint-red { stroke: var(--st-red); }
+  .arrows .tint-yellow { stroke: var(--st-yellow); }
+  .arrows .tint-blue { stroke: var(--directory-fg); }
   .piece, .stone { font-size: 1.6em; line-height: 1; }
   .code { font-size: 0.85em; }
   .hit { background: color-mix(in srgb, var(--search-hit-fg) 30%, transparent); }

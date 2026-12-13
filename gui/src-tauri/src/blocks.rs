@@ -239,7 +239,7 @@ impl Out<'_, '_> {
                 json!({
                     "type": "grid", "points": *on == GridOn::Points, "columns": columns, "rows": rows, "cells": cells,
                     "column_labels": labels(column_labels, columns), "row_labels": labels(row_labels, rows),
-                    "arrows": part(&a.arrows, arrows).iter().take(MAX_WHOLE).filter(|((c0, r0), (c1, r1))| *c0.max(c1) < columns && *r0.max(r1) < rows).map(|(f, t)| [f.0, f.1, t.0, t.1]).collect::<Vec<_>>(),
+                    "arrows": part(&a.arrows, arrows).iter().take(MAX_WHOLE).filter(|w| w.from.0.max(w.to.0) < columns && w.from.1.max(w.to.1) < rows).map(|w| [w.from.0, w.from.1, w.to.0, w.to.1]).collect::<Vec<_>>(),
                 })
             }
             Block::Buttons { buttons } => json!({
@@ -648,7 +648,7 @@ mod tests {
             out.block(9, 0, Block::Tabs { labels, children: 0..9, shown: 0 });
             out.block(1, 0, Block::Note { lines: note..note + 1 });
             out.block(2, 3, Block::Timeline { steps: Count::Exact(10), current: self.at });
-            out.cells.extend([Cell { symbol: "chess:wN".into(), marks: Marks::SELECTED }, Cell::default()]);
+            out.cells.extend([Cell { symbol: "chess:wN".into(), marks: Marks::SELECTED, ..Cell::default() }, Cell::default()]);
             out.block(3, 0, Block::Grid { on: GridOn::Cells, columns: 1, rows: 1, cells: 0..2, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 });
             out.buttons.push(Button { id: "go".into(), label: "Go".into(), key: "Left".into(), enabled: true, prompt: "".into() });
             out.block(4, 0, Block::Buttons { buttons: 0..1 });
