@@ -66,6 +66,8 @@ has chosen to give full rights ([below](#trusted-programs-and-services)).
 
 ## What a plugin shows
 
+> **Being replaced.** Previews become interactive sessions for any file type: building blocks Coxswain draws in both apps, or a sealed web view in the desktop app; the terminal grid a plugin draws into and the interactive picture below give way to them. [Interactive previews, one contract](interactive.md) (#1325) is the newer design.
+
 A plugin brings its own UI; Coxswain only hosts it. (This replaces an earlier decision that
 plugins return typed content only and draw nothing.)
 
@@ -180,6 +182,8 @@ Search, meaning and caches stay Coxswain's.
 
 ## Games move to bragd's plugin
 
+> **Being replaced.** Games come from bragd's crates compiled in (#862), with bragd's rules, through the same contract as plugins; they are not a sealed plugin. [Interactive previews, one contract](interactive.md) (#1325) is the newer design.
+
 bragd, the owner's board-game app, builds one sealed game plugin. It reads chess, Go, shogi,
 xiangqi, draughts, bridge, shatranj, senet and Ur. Coxswain ships it preinstalled and updates it
 with each release.
@@ -221,7 +225,7 @@ Coxswain builds, tests, hosts and vouches for nothing on the list, and the apps 
 
 ## Open points
 
-- **Engine analysis.** Today's chess analysis runs an engine the user chose. In a sealed plugin
+- **Engine analysis** (settled in [Engines stay outside](interactive.md#engines-stay-outside): engines are outside the contract). Today's chess analysis runs an engine the user chose. In a sealed plugin
   that needs either a narrow permission, "may run the engine the user chose", or a trusted-program
   part of the plugin. Not decided.
 - **The spike's checks** ([#1024](https://github.com/mwo-dk/coxswain/issues/1024)):
