@@ -48,7 +48,7 @@ const SLACK: u64 = 4096;
 ///   `preview::archive`) over a copy of the same file (nothing kept from the old path's
 ///   reading), through the preview contract, counted on its own handle (`Files::work`): bytes
 ///   read, entries decoded (a tar's headers) and rows given. Held to the old path's counts.
-/// - picture: today's old-picture preview in the desktop app: `pictures::png` at 2,048 pixels a
+/// - picture: the desktop app, against today's old-picture preview there: `pictures::png` at 2,048 pixels a
 ///   side (`old_picture`), which reads the whole file and decodes it once, and the facts under it
 ///   (`facts::of`). Items: pictures decoded (one). Nothing more is read to show another part, so
 ///   the end costs what the open does.
@@ -717,7 +717,7 @@ fn picture(dir: &Path, got: &mut Vec<(String, String, u64, u64)>) {
     assert_eq!(std::fs::metadata(&path).unwrap().len(), PICTURE_BYTES);
     let m = Meter::new();
     let files = Files::path(&path);
-    let mut host = Host::<Session>::open(files.clone(), "picture", Offer::terminal("en-GB", 200, 60), Instant::now()).unwrap();
+    let mut host = Host::<Session>::open(files.clone(), "picture", Offer::desktop("en-GB", 1200, 800), Instant::now()).unwrap();
     assert!(matches!(host.session(), Some(Session::Media(_))));
     let (id, w, h) = host
         .view(|a| a.blocks.iter().find_map(|p| match p.block {
@@ -727,7 +727,8 @@ fn picture(dir: &Path, got: &mut Vec<(String, String, u64, u64)>) {
         .flatten()
         .expect("a picture block");
     assert_eq!((w, h), (2048, 2048), "made no larger than the old preview");
-    // Every tile of the full level, as the terminal app takes them.
+    // Every tile of the full level. The terminal app reads the same (its facts too, a header read,
+    // within the slack); its old F3 read only the header, as it drew no picture.
     let tile = 512;
     for row in 0..h.div_ceil(tile) {
         for col in 0..w.div_ceil(tile) {

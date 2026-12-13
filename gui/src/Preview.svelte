@@ -177,7 +177,8 @@
       // A session opened for a file or kind no longer shown, or after the pane closed, is closed
       // at once; the blocks close theirs.
       (o) => (!paneGone && e?.path === path && kindAny === k ? (opened = { path, kind: k, ...o }) : o.id && invoke("preview_close", { id: o.id })),
-      () => {},
+      // No session (a file inside an archive, one the door refuses): drawn here.
+      () => !paneGone && e?.path === path && kindAny === k && (opened = { path, kind: k, arm: "legacy" }),
     ), 150);
     return () => clearTimeout(wait);
   });

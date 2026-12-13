@@ -1656,20 +1656,23 @@ impl Viewer {
         }
         // Kitty's or sixel pictures where the terminal shows them, unless a dialog covers them
         // or the picture has parts to pick (marked on the half blocks).
-        let mut gfx = self.gfx.take().filter(|_| !self.covered && regions.is_empty());
-        let s = self.state(id, rev);
-        let Some(pic) = s.picture.as_mut() else { return };
-        if let (Some(g), Some(img)) = (gfx.as_mut(), &pic.image) {
-            let key = u64::from(rev) << 32 | u64::from(img.width()) << 16 | u64::from(img.height());
-            let drawn = g.image(buf, id, key, img, pic_area, pen.base.bg.unwrap_or(Color::Reset));
-            if self.gfx.is_none() {
-                self.gfx = gfx;
-            }
+        // Taken out only while it draws (the borrow of the picture's state), and always put back:
+        // dropping it would take its pictures out of the terminal.
+        if !self.covered && regions.is_empty()
+            && let Some(mut g) = self.gfx.take()
+        {
+            let s = self.state(id, rev);
+            let drawn = match s.picture.as_ref().and_then(|p| p.image.as_ref()) {
+                Some(img) => {
+                    let key = u64::from(rev) << 32 | u64::from(img.width()) << 16 | u64::from(img.height());
+                    g.image(buf, id, key, img, pic_area, pen.base.bg.unwrap_or(Color::Reset))
+                }
+                None => false,
+            };
+            self.gfx = Some(g);
             if drawn {
                 return;
             }
-        } else if gfx.is_some() {
-            self.gfx = gfx;
         }
         let s = self.state(id, rev);
         let Some(pic) = s.picture.as_mut() else { return };
@@ -1762,6 +1765,11 @@ impl Viewer {
 /// A picture's bytes decoded, at most `side` pixels a side and the limits; none for a kind not
 /// decoded here.
 fn decode(bytes: &[u8], side: u32) -> Option<image::RgbaImage> {
+    // The crates' decoders are other people's code, and the bytes a user's file: a panic is no picture.
+    std::panic::catch_unwind(|| decode_in(bytes, side)).ok().flatten()
+}
+
+fn decode_in(bytes: &[u8], side: u32) -> Option<image::RgbaImage> {
     let mut r = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(side);

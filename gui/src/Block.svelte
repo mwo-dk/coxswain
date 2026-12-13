@@ -373,11 +373,13 @@
         {/snippet}
       </Rows>
     {:else if b.type === "picture"}
-      {@const src = (version, b.source?.tiles !== undefined ? null : st.url)}
+      {@const src = (version, b.source?.tiles !== undefined || st.broken ? null : st.url)}
       <!-- A picture of a file whose size is not known here (an SVG): as large as it is, within the pane. -->
-      <div class="pic checker" style:width={b.width ? `${b.width * scale}px` : null} style:height={b.height ? `${b.height * scale}px` : null}>
+      <!-- A file shown by its path keeps its own size and turn (a phone photo's orientation), within the pane. -->
+      {@const natural = !!b.source?.path}
+      <div class="pic checker" style:width={b.width && !natural ? `${b.width * scale}px` : null} style:height={b.height && !natural ? `${b.height * scale}px` : null}>
         {#if src}
-          <img src={src} alt={b.alt} style:width={b.width ? "100%" : null} style:height={b.width ? "100%" : null} />
+          <img src={src} alt={b.alt} class:natural style:width={b.width && !natural ? "100%" : null} style:height={b.width && !natural ? "100%" : null} onerror={() => ((st.broken = true), version++)} />
         {:else if b.source?.tiles !== undefined}
           {#each tiles as tl (tl.key)}
             {@const url = (version, st.items.get(`tile ${tl.key}`))}
@@ -551,6 +553,7 @@
   iframe.pdf { width: 100%; min-height: 60vh; }
   .font p { margin: 0.3em 0; overflow-wrap: anywhere; }
   /* Transparent parts of a picture on a checker, as the panels' previews show them. */
+  img.natural { display: block; max-width: 100%; max-height: 60vh; }
   .checker { background: repeating-conic-gradient(color-mix(in srgb, var(--border-fg) 50%, transparent) 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
   .link { all: unset; cursor: pointer; text-decoration: underline; }
   .r-heading, .r-strong { font-weight: bold; }

@@ -431,6 +431,8 @@ pub struct Pieces {
     /// A preview's pictures, by its block's id: what each was made from (the picture's key and its
     /// size in cells) and its pieces (kitty's, each at most `MARKS` cells a side) or its sixel.
     images: HashMap<u32, ((u64, u16, u16), Option<Vec<(Rect, Made)>>)>,
+    /// The preview's pictures drawn in this frame, by block id (`finish` forgets the rest).
+    drawn: Vec<u32>,
     /// The squares with a picture in the frame before and in this one (`finish`).
     before: Vec<Rect>,
     now: Vec<Rect>,
@@ -438,7 +440,7 @@ pub struct Pieces {
 
 impl Pieces {
     pub fn new(support: Support) -> Pieces {
-        Pieces { support, made: HashMap::new(), images: HashMap::new(), before: vec![], now: vec![] }
+        Pieces { support, made: HashMap::new(), images: HashMap::new(), drawn: vec![], before: vec![], now: vec![] }
     }
 
     /// Draws each picture of a board whose top left cell is `at`, those within `clip`, then
@@ -537,6 +539,7 @@ impl Pieces {
                 forget(s.tmux, old.iter().map(|m| &m.1));
             }
         }
+        self.drawn.push(id);
         let Some((_, Some(pieces))) = self.images.get(&id) else { return false };
         // Centred across the area, at its top.
         let at = (area.x + (area.width - cols) / 2, area.y);
@@ -556,6 +559,14 @@ impl Pieces {
     /// After a frame's pictures: a square whose sixel is gone is written again in full, as
     /// its cells may look the same as before to ratatui while the picture still covers them.
     pub fn finish(&mut self, buf: &mut Buffer) {
+        // A preview's picture not drawn this frame (a page turned, a tab left): out of the terminal.
+        let drawn = std::mem::take(&mut self.drawn);
+        let gone: Vec<u32> = self.images.keys().filter(|id| !drawn.contains(id)).copied().collect();
+        for id in gone {
+            if let Some((_, Some(made))) = self.images.remove(&id) {
+                forget(self.support.tmux, made.iter().map(|m| &m.1));
+            }
+        }
         for r in std::mem::take(&mut self.before) {
             if self.now.contains(&r) {
                 continue;
@@ -660,8 +671,38 @@ fn make_image(s: Support, img: &image::RgbaImage, px: (u32, u32), cells: (u16, u
 
 /// An SVG file's picture, at most `side` pixels a side, for a preview drawn in blocks: no file,
 /// picture or font it names is read (text is not drawn). None for what does not parse.
+///
+/// A user's SVG can ask for minutes of work (a blur over a large region): it is drawn on a thread
+/// of its own and given up on after `SVG_TIME`, one at a time (while one is still being drawn, no
+/// other is begun), and a file over `SVG_BYTES` is not drawn at all.
 #[cfg(feature = "games")]
 pub fn svg(bytes: &[u8], side: u32) -> Option<image::RgbaImage> {
+    static DRAWING: AtomicBool = AtomicBool::new(false);
+    if bytes.len() > SVG_BYTES || DRAWING.swap(true, Ordering::AcqRel) {
+        return None;
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let bytes = bytes.to_vec();
+    let started = std::thread::Builder::new().name("svg".into()).spawn(move || {
+        let img = std::panic::catch_unwind(|| svg_now(&bytes, side)).ok().flatten();
+        DRAWING.store(false, Ordering::Release);
+        let _ = tx.send(img);
+    });
+    if started.is_err() {
+        DRAWING.store(false, Ordering::Release);
+        return None;
+    }
+    rx.recv_timeout(SVG_TIME).ok().flatten()
+}
+
+/// The largest SVG file drawn in the terminal app, and how long one may take.
+#[cfg(feature = "games")]
+const SVG_BYTES: usize = 8 * 1024 * 1024;
+#[cfg(feature = "games")]
+const SVG_TIME: std::time::Duration = std::time::Duration::from_secs(2);
+
+#[cfg(feature = "games")]
+fn svg_now(bytes: &[u8], side: u32) -> Option<image::RgbaImage> {
     let opt = usvg::Options {
         image_href_resolver: usvg::ImageHrefResolver { resolve_data: Box::new(|_, _, _| None), resolve_string: Box::new(|_, _| None) },
         ..usvg::Options::default()

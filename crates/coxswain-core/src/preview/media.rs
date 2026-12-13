@@ -37,6 +37,10 @@ pub const TILE: u32 = 512;
 /// The largest picture file the terminal app decodes itself (its `blocks::PICTURE_BYTES`):
 /// larger, the picture is made here.
 const TERMINAL_DECODES: u64 = 64 * 1024 * 1024;
+/// The largest side and the most pixels the terminal app decodes itself (`blocks::PICTURE_SIDE`,
+/// `PICTURE_PIXELS`).
+const TERMINAL_SIDE: u32 = 16_384;
+const TERMINAL_PIXELS: u64 = 64 * 1024 * 1024;
 /// The most tracker samples listed (`music` keeps at most 256 names).
 const MOST_NAMES: u64 = 256;
 
@@ -145,6 +149,10 @@ pub fn takes(kind: &str, path: &Path) -> bool {
 /// The size of a picture in pixels from its header only; zero for a kind not read here (SVG,
 /// AVIF, ICO).
 fn dimensions(path: &Path) -> (u32, u32) {
+    std::panic::catch_unwind(|| dimensions_in(path)).unwrap_or((0, 0))
+}
+
+fn dimensions_in(path: &Path) -> (u32, u32) {
     image::ImageReader::open(path)
         .ok()
         .and_then(|r| r.with_guessed_format().ok())
@@ -306,12 +314,14 @@ impl Preview for Media {
         let shown = match kind {
             "image" => {
                 let mime = picture_mime(&ext).ok_or_else(|| Error::Failed("not of this kind".into()))?;
-                // Larger than the terminal app decodes itself: made here, within `pictures`' caps.
-                if terminal && size > TERMINAL_DECODES && mime != "image/svg+xml" {
+                let (width, height) = dimensions(&path);
+                // Larger than the terminal app decodes itself (in bytes, or a side or the pixels):
+                // made here, within `pictures`' caps.
+                let large = size > TERMINAL_DECODES || width.max(height) > TERMINAL_SIDE || u64::from(width) * u64::from(height) > TERMINAL_PIXELS;
+                if terminal && large && mime != "image/svg+xml" {
                     files.work().made(1);
                     Shown::Made { pages: 1, page: 0, image: decode_large(&path).map(|i| fit(i, SIDE)) }
                 } else {
-                    let (width, height) = dimensions(&path);
                     Shown::File { mime, width, height }
                 }
             }
