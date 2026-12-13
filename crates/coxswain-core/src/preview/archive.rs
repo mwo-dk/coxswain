@@ -697,6 +697,9 @@ impl Preview for Archive {
     }
 }
 
+/// A page as the apps decode it, and its size in pixels.
+type Shown = (Vec<u8>, u32, u32);
+
 /// A page that wants the comic's password (said in the user's language when shown).
 const LOCKED_PAGE: &str = "locked";
 
@@ -716,7 +719,7 @@ pub struct Comic {
     texts: (String, String, String),
     /// The page read last: its number, bytes (a picture the apps decode), and size in pixels;
     /// or why it cannot be shown.
-    page: Option<(u64, Result<(Vec<u8>, u32, u32), String>)>,
+    page: Option<(u64, Result<Shown, String>)>,
     /// The last fetch was for the page's tile, not its view.
     tile: bool,
 }
@@ -746,7 +749,7 @@ impl Comic {
 
 /// A page's bytes as the apps decode them (PNG, JPEG, GIF, WebP as they are; another kind made
 /// a PNG here), with its size.
-fn picture(inner: &Path, bytes: Vec<u8>) -> Result<(Vec<u8>, u32, u32), String> {
+fn picture(inner: &Path, bytes: Vec<u8>) -> Result<Shown, String> {
     // The contract's most for a tile: 16,384 pixels a side, 64 megapixels.
     let fits = |w: u32, h: u32| w <= 16_384 && h <= 16_384 && u64::from(w) * u64::from(h) <= 64 << 20;
     let r = image::ImageReader::new(std::io::Cursor::new(&bytes)).with_guessed_format().map_err(|e| e.to_string())?;
@@ -923,7 +926,7 @@ mod tests {
         std::fs::write(src.join("bin.dat"), [0u8, 1, 2, 255, 65]).unwrap();
         for ending in ["zip", "7z", "tar.zst"] {
             let file = d.join(format!("a.{ending}"));
-            archive::create(&file, &[src.clone()]).unwrap();
+            archive::create(&file, std::slice::from_ref(&src)).unwrap();
             let files = Files::path(&file);
             let (mut a, _) = Archive::open(files.clone(), "archive", &Offer::terminal("en-GB", 80, 24), None).unwrap();
             let decoded = files.work().items();
