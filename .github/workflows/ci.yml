@@ -159,8 +159,9 @@ jobs:
           cargo build -p coxswain-gui --locked
           w="$RUNNER_TEMP/quit"
           mkdir -p "$w/home" "$w/config" "$w/cache" "$w/data"
-          fake() { env HOME="$w/home" CFFIXED_USER_HOME="$w/home" XDG_CONFIG_HOME="$w/config" XDG_CACHE_HOME="$w/cache" XDG_DATA_HOME="$w/data" "$@"; }
-          fake target/debug/coxswain-gui "$w/home" </dev/null >"$w/gui.log" 2>&1 &
+          # env itself in the background, so $! is the app's PID (env execs it).
+          env HOME="$w/home" CFFIXED_USER_HOME="$w/home" XDG_CONFIG_HOME="$w/config" XDG_CACHE_HOME="$w/cache" XDG_DATA_HOME="$w/data" \
+            target/debug/coxswain-gui "$w/home" </dev/null >"$w/gui.log" 2>&1 &
           pid=$!
           sleep 20
           kill -0 "$pid" || { cat "$w/gui.log"; echo "::error::the desktop app ended by itself"; exit 1; }
@@ -168,8 +169,8 @@ jobs:
           [ -n "$state" ] || { kill "$pid"; echo "::error::no state.json after 20 s"; exit 1; }
           rm "$state"
           # NSRunningApplication's terminate sends the quit Apple event, as the Dock's Quit does.
-          osascript -l JavaScript -e "ObjC.import('AppKit'); \$.NSRunningApplication.runningApplicationWithProcessIdentifier($pid).terminate" ||
-            { kill "$pid"; echo "::error::could not send the quit"; exit 1; }
+          sent=$(osascript -l JavaScript -e "ObjC.import('AppKit'); \$.NSRunningApplication.runningApplicationWithProcessIdentifier($pid).terminate" 2>&1) || true
+          [ "$sent" = true ] || { kill "$pid"; cat "$w/gui.log"; echo "::error::could not send the quit: $sent"; exit 1; }
           # A limit against a hang only; that the page answered is in the log (no timeout line).
           i=0
           while kill -0 "$pid" 2>/dev/null && [ $i -lt 120 ]; do sleep 0.5; i=$((i + 1)); done

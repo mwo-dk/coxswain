@@ -933,7 +933,9 @@ shot() {
 # start_gui LOG ARGS…: the desktop app in the background, its PID in GUI_PID
 start_gui() {
   local log=$1; shift
-  fake "$GUI_EXE" "$@" </dev/null >"$LOGS/$log" 2>&1 &
+  # A subshell that execs, so $! is the app's own PID on bash 3.2 too.
+  (exec env HOME="$FHOME" CFFIXED_USER_HOME="$FHOME" XDG_CONFIG_HOME="$WORK/config" XDG_CACHE_HOME="$WORK/cache" \
+    XDG_DATA_HOME="$WORK/data" LANG=en_GB.UTF-8 LC_ALL=en_GB.UTF-8 GIT_CONFIG_NOSYSTEM=1 "$GUI_EXE" "$@" </dev/null >"$LOGS/$log" 2>&1) &
   GUI_PID=$!
   PIDS="$PIDS $GUI_PID"
 }
@@ -956,7 +958,7 @@ quit_gui() {
   local i=0 state
   state=$(find "$WORK" -name state.json | head -1)
   [ -n "$state" ] && rm "$state"
-  if ! osascript -l JavaScript -e "ObjC.import('AppKit'); \$.NSRunningApplication.runningApplicationWithProcessIdentifier($GUI_PID).terminate" >/dev/null 2>&1; then
+  if [ "$(osascript -l JavaScript -e "ObjC.import('AppKit'); \$.NSRunningApplication.runningApplicationWithProcessIdentifier($GUI_PID).terminate" 2>&1)" != true ]; then
     result FAIL "Quit as the Dock sends it" "osascript could not send it"; stop_gui "desktop app"; return
   fi
   while kill -0 "$GUI_PID" 2>/dev/null && [ $i -lt 120 ]; do sleep 0.5; i=$((i + 1)); done

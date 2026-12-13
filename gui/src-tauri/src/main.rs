@@ -3324,8 +3324,12 @@ fn main() {
                 mac_menu::ask_before_terminate(app);
             }
             #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::ExitRequested { .. } = event {
-                mac_menu::exit_requested();
+            if let tauri::RunEvent::ExitRequested { api, .. } = &event
+                && mac_menu::exit_requested()
+            {
+                // AppKit's terminate ends the app (RunEvent::Exit still runs): tao's own stop
+                // would end only AppKit's wait, which could tell a logout it was cancelled.
+                api.prevent_exit();
             }
             if let tauri::RunEvent::Exit = event {
                 if let Some(ctx) = app.try_state::<Ctx>() {
@@ -3504,13 +3508,14 @@ mod mac_menu {
         }
     }
 
-    /// The last window is gone: the system's quit goes on (tao's own stop would end only the
-    /// wait AppKit runs while a reply is due).
-    pub fn exit_requested() {
+    /// The last window is gone: the system's quit goes on. True when it was one, so the app's
+    /// own exit is held back for AppKit's.
+    pub fn exit_requested() -> bool {
         let yes = gate().last_window_gone();
         if let Some(yes) = yes {
             reply(yes);
         }
+        yes.is_some()
     }
 
     /// Adds `applicationShouldTerminate:` to the class of the application's delegate (tao's), once
@@ -3525,12 +3530,12 @@ mod mac_menu {
             if delegate.is_null() {
                 return;
             }
-            // Set again, in case AppKit noted at `setDelegate:` which methods the delegate answers.
-            let _: () = msg_send![ns_app, setDelegate: delegate];
             let class = (*delegate).class() as *const AnyClass as *mut AnyClass;
             let imp: Imp = std::mem::transmute(should_terminate as extern "C-unwind" fn(&AnyObject, Sel, *mut AnyObject) -> usize);
             // NO when the class has the method already: then it is left as it is.
             ffi::class_addMethod(class, sel!(applicationShouldTerminate:), imp, c"Q@:@".as_ptr());
+            // Set again, in case AppKit noted at `setDelegate:` which methods the delegate answers.
+            let _: () = msg_send![ns_app, setDelegate: delegate];
         }
     }
 }

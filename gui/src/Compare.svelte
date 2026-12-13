@@ -130,7 +130,8 @@
       [cur, first] = [c, f];
       if (body) body.scrollTop = f * ROW;
       said = t("compare.saved");
-      if (force && m.quitAfter) close();
+      // Saved while the app was closing (the question's Save, Ctrl+S, Save over): it closes.
+      if (m.quitAfter) close();
       return true;
     } catch (e) {
       if (String(e) === "changed") asking = "changed";
@@ -157,8 +158,15 @@
     invoke("compare_close");
     ui.modal = null;
     if (wrote) reloadAll();
-    if (m.quitAfter) getCurrentWindow().close();
+    if (m.quitAfter) (quitting = true), getCurrentWindow().close();
   }
+
+  // Gone while the app waited to close (F1 over the question): the quit is called off, as by
+  // Cancel, so a logout does not wait for a question no longer shown.
+  let quitting = false;
+  onDestroy(() => {
+    if (m.quitAfter && !quitting) (m.quitAfter = false), invoke("quit_cancelled");
+  });
 
   // Cancel on the question: a quit the system asked for (the Dock, a logout) is called off too.
   function cancelAsk() {
@@ -173,7 +181,7 @@
   }
 
   async function saveAndClose() {
-    if (await save()) close();
+    if ((await save()) && !m.quitAfter) close();
   }
 
   m.key = (k, act) => {

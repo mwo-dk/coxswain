@@ -9,7 +9,7 @@
   // (edit.rs): the file keeps its encoding, line endings and permissions, and one that changed
   // on the disk since it was opened is not saved over without asking. The text is kept on the
   // modal, so F1 → Features and back keeps it; undo is this window's own.
-  import { tick } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import { ui, reloadAll, keyOf, lineHistory } from "./app.svelte.js";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { invoke, basename, parent } from "./lib.js";
@@ -296,8 +296,8 @@
       m.wrote = true;
       asking = null;
       said = t("editor.saved", { name });
-      // Saved over a changed file while the app was closing: nothing is unsaved now.
-      if (force && m.quitAfter) close();
+      // Saved while the app was closing (the question's Save, Ctrl+S, Save over): it closes.
+      if (m.quitAfter) close();
       return true;
     } catch (e) {
       if (String(e) === "changed") asking = "changed";
@@ -324,8 +324,15 @@
     ui.modal = m.back ?? null;
     kept.modal = null;
     if (m.wrote) reloadAll();
-    if (m.quitAfter) getCurrentWindow().close();
+    if (m.quitAfter) (quitting = true), getCurrentWindow().close();
   }
+
+  // Gone while the app waited to close (F1 over the question): the quit is called off, as by
+  // Cancel, so a logout does not wait for a question no longer shown.
+  let quitting = false;
+  onDestroy(() => {
+    if (m.quitAfter && !quitting) (m.quitAfter = false), invoke("quit_cancelled");
+  });
 
   // Cancel on the question: a quit the system asked for (the Dock, a logout) is called off too.
   function cancelAsk() {
@@ -340,7 +347,7 @@
   }
 
   async function saveAndClose() {
-    if (await save()) close();
+    if ((await save()) && !m.quitAfter) close();
   }
 
   /** Keys while the editor is open (Dialogs.svelte passes them on): true when taken. */
