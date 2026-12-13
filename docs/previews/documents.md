@@ -29,14 +29,14 @@ one without starting the program it belongs to.
 
 | Key | Desktop app | Terminal app |
 |---|---|---|
-| **Space** / **F3** | Shows or hides the pane | **F3** opens the file in the built-in viewer; an `.epub` as its text |
+| **Space** / **F3** | Shows or hides the pane | **F3** opens a PDF's pages full screen ([PDFs in the terminal app](#pdfs-in-the-terminal-app)); other documents in the built-in viewer, an `.epub` as its text |
 | **Enter** | Opens the file in its program | The same |
 
 ## Formats
 
 | Files | Preview | Done by |
 |---|---|---|
-| `.pdf` | The PDF, with paging and zoom, fitted to the pane's width | The webview's own PDF viewer |
+| `.pdf` | The PDF, with paging and zoom, fitted to the pane's width; in the terminal app its pages, as pictures and as text | The webview's own PDF viewer; in the terminal app [hayro](https://github.com/LaurenzV/hayro) draws the pages and Coxswain's PDF reader reads their text |
 | `.docx` | Headings, paragraphs, lists, tables and embedded pictures | [mammoth](https://github.com/mwilliamson/mammoth.js) |
 | `.epub` | The book's title and its first chapter with real text (covers and title pages are skipped), its first megabyte | Read in Rust |
 | `.ipynb` | Markdown cells, highlighted code with its `In [n]` number, and outputs: text, errors, tables, PNG and SVG plots | marked, highlight.js |
@@ -138,7 +138,38 @@ The PDFs for scans have `[preview.images] ocrmypdf` ([Make PDF searchable](../fi
 
 ## In the terminal app
 
-No preview pane (a terminal cannot draw pages or pictures). **Enter** opens the document in its
+### PDFs in the terminal app
+
+**F3** on a PDF opens its pages full screen, drawn in [blocks](blocks.md). The file is read once,
+when it opens, and its pages listed; each page is then read or drawn only when it is shown, so
+the last page of a 2,000-page PDF comes as quickly as the first.
+
+<!-- screenshot: tui-pdf.png: the terminal app with a PDF open full screen: the tabs Pictures, Text and Bytes, the Pictures tab showing page 1 in half blocks, "‹ Page 1 of 12 ›" above it and the Go to page button below -->
+
+- **Pictures** (the first tab) draws the page, fitted to the screen, in half blocks: two pixels
+  a character cell. It shows what the page looks like, not its small print.
+- **Text** (the second tab) gives the page's words, as search reads them; **Up**, **Down**,
+  **Page Up** and **Page Down** scroll a long page. A page with no text (a scan) says *This page
+  has no text (a scanned page has only a picture).*
+- **/** in a page's text searches it: type the words and press **Enter**; the lines that hold
+  them are marked, **N** goes to the next and **Shift+N** to the one before. The search stays as
+  you turn the pages; **/** and **Enter** on an empty line clears it.
+- **Bytes** (the third tab) shows the file itself in hex, as the built-in viewer does for any
+  file that is no text.
+- **Left** and **Right** (or **Page Up** and **Page Down** on the page line) turn the page,
+  **Home** and **End** go to the first and the last. *‹ Page 3 of 12 ›* above the page says where
+  you are.
+- **Go to page** (the button under the pages, **G**, also in **Shift+F10** and **F9**) asks for a
+  page number.
+- **Tab** moves between the tabs, the page and the button; **Esc** closes the PDF.
+
+A PDF over 256 MB, or one that cannot be read (damaged, or locked with a password), says so and
+names the desktop app, which shows it in the system's viewer. *Make PDF searchable* stays in the
+action menu on the file ([Make PDF searchable](../files/searchable-pdf.md)).
+
+### Other documents
+
+There is no preview pane. **Enter** opens the document in its
 program; **F3** opens it in the built-in viewer, which is useful for `.eml`, `.ics`, `.vcf` and
 `.rst`, which are text; an `.adoc` document it shows as readable text, formatted (headings
 underlined, lists with bullets, links as their text), and *Build PDF of AsciiDoc* in the action
@@ -200,6 +231,19 @@ Interactive outputs that need JavaScript (widgets, Plotly) do not run.
 
 No, the preview lists attachments with their sizes only. Open the `.eml` with **Enter** in your
 mail program to save one.
+
+#### Why are a PDF's pages coarse in the terminal app?
+
+A terminal draws characters, not pixels: each cell shows two pixels, one above the other, so a
+page of 80 columns is 80 pixels wide. That shows the layout, pictures and headings; for the
+words press **Tab** to the **Text** tab, and for the page itself use the desktop app or **Enter**
+(your PDF viewer). Terminals that show pictures (kitty, sixel) are not used for pages yet.
+
+#### Why does a PDF page say it has no text?
+
+The page is a picture, as a scan is: there are no words in it, only pixels. The **Pictures** tab
+shows it; *Make PDF searchable* in the action menu adds the words
+([Make PDF searchable](../files/searchable-pdf.md)).
 
 #### Why does the PDF viewer look different on Windows or macOS?
 

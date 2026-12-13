@@ -5584,5 +5584,16 @@
  "preview.stopped": "이 미리 보기가 멈췄습니다: {why}",
  "preview.reading": "읽는 중…",
  "preview.step": "{count}단계 중 {n}단계",
- "preview.open_in_browser": "이 주소를 브라우저에서 여시겠습니까?"
+ "preview.open_in_browser": "이 주소를 브라우저에서 여시겠습니까?",
+ "pdf.pictures": "그림",
+ "pdf.text": "텍스트",
+ "pdf.go": "페이지로 이동",
+ "pdf.go_prompt": "페이지 번호(1~{count})",
+ "pdf.no_text": "이 페이지에는 텍스트가 없습니다(스캔한 페이지에는 그림만 있습니다).",
+ "pdf.unreadable": "이 PDF는 여기서 읽을 수 없습니다. 데스크톱 앱은 시스템 PDF 뷰어로 보여 줍니다.",
+ "pdf.too_large": "이 PDF는 {mb}MB보다 큽니다. 여기서는 페이지를 읽지 않습니다. 데스크톱 앱은 시스템 PDF 뷰어로 보여 줍니다.",
+ "pdf.not_drawn": "이 페이지를 그리지 못했습니다.",
+ "feature.preview_documents.try5": "터미널 앱: PDF에서 {view}를 누르면 페이지가 전체 화면으로 열립니다. 그림 탭은 각 페이지를 그리고 텍스트 탭은 그 글자를 보여 줍니다. 왼쪽과 오른쪽 키로 페이지를 넘기고, 페이지로 이동은 {action_menu}에 있습니다.",
+ "pdf.not_read": "이 페이지를 읽지 못했습니다.",
+ "pdf.bytes": "바이트"
 }

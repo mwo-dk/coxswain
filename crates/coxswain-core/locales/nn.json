@@ -5682,5 +5682,16 @@
  "preview.stopped": "Førehandsvisinga stoppa: {why}",
  "preview.reading": "Les…",
  "preview.step": "Steg {n} av {count}",
- "preview.open_in_browser": "Opne denne adressa i nettlesaren?"
+ "preview.open_in_browser": "Opne denne adressa i nettlesaren?",
+ "pdf.pictures": "Bilete",
+ "pdf.text": "Tekst",
+ "pdf.go": "Gå til side",
+ "pdf.go_prompt": "Sidetal (1 til {count})",
+ "pdf.no_text": "Denne sida har ingen tekst (ei skanna side har berre eit bilete).",
+ "pdf.unreadable": "Denne PDF-en kan ikkje lesast her. Skrivebordsappen viser han i PDF-visinga til systemet.",
+ "pdf.too_large": "Denne PDF-en er større enn {mb} MB: sidene blir ikkje lesne her. Skrivebordsappen viser han i PDF-visinga til systemet.",
+ "pdf.not_drawn": "Denne sida kunne ikkje teiknast.",
+ "feature.preview_documents.try5": "Terminalappen: {view} på ein PDF opnar sidene i fullskjerm. Fana Bilete teiknar kvar side, fana Tekst gjev orda; Venstre og Høgre blar, og Gå til side finst i {action_menu}.",
+ "pdf.not_read": "Denne sida kunne ikkje lesast.",
+ "pdf.bytes": "Byte"
 }
