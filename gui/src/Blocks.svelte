@@ -37,7 +37,8 @@
     /** The thing the view focuses when it comes: { block, target }. */
     focus: null,
     fetch(block, revision, want) {
-      return invoke("preview_fetch", { id: opened.id, block, revision, want }).catch((e) => {
+      // While the view is busy, fetches follow its growth, not the user: they keep nothing alive.
+      return invoke("preview_fetch", { id: opened.id, block, revision, want, redraw: busy }).catch((e) => {
         if (String(e) === "stale") send("view");
         else said = String(e);
         return null;
@@ -143,8 +144,8 @@
     const act = keyAct(opened.keys, here?.dataset.type ?? "", k);
     if (act?.focus) {
       // Tab: the next or the previous block that takes keys.
-      const stops = [...root.querySelectorAll("[data-index][tabindex='0']")];
-      const i = stops.indexOf(here);
+      const stops = [...root.querySelectorAll("[data-index][tabindex='0'], [data-index] button[data-button]:not(:disabled), [data-index] select")];
+      const i = Math.max(stops.indexOf(e.target), stops.indexOf(here));
       const next = stops[(i + act.focus + stops.length) % stops.length];
       if (next) {
         e.preventDefault();
