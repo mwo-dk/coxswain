@@ -2137,7 +2137,7 @@
  "feature.office.try5": "Drücken Sie {open}, um die Datei in ihrem Programm zu öffnen.",
  "feature.old_formats.a1": "Ein Terminal hat nur Zeichenzellen. {properties} und {view} sagen, was das Bild ist: Format, Größe in Pixeln, Farben, Seiten und Ebenen. Die Vorschau der Desktop-App zeichnet es.",
  "feature.old_formats.a2": "{open} auf der .mbox öffnet sie wie einen Ordner, eine .eml-Datei pro Nachricht, schreibgeschützt. Die Vorschau der Desktop-App zeigt die Nachricht unter dem Cursor; {copy} kopiert Nachrichten heraus.",
- "feature.old_formats.a3": "In der Vorschau der Desktop-App, mit den Schaltflächen ‹ und › neben Seite 1 von 24 über dem Bild. Ein TIFF mit Seiten hat dieselben Schaltflächen.",
+ "feature.old_formats.a3": "In der Vorschau, in beiden Apps: Seite 1 von 24 steht über dem Bild, und Pfeil rechts oder Bild ab blättert zur nächsten Seite. Die Desktop-App hat dazu die Schaltflächen ‹ und ›, wie ein TIFF mit Seiten.",
  "feature.old_formats.q1": "Warum zeigt die Terminal-App das Bild nicht?",
  "feature.old_formats.q2": "Wie lese ich eine Nachricht aus einem Postfach?",
  "feature.old_formats.q3": "Wo ist die nächste Seite eines Comics?",

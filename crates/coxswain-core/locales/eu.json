@@ -2137,7 +2137,7 @@
  "feature.office.try5": "Sakatu {open} fitxategia bere programan irekitzeko.",
  "feature.old_formats.a1": "Terminal batek karaktere-gelaxkak baino ez ditu. {properties} eta {view} aukerek esaten dute zer den irudia: formatua, tamaina pixeletan, koloreak, orriak eta geruzak. Mahaigaineko aplikazioaren aurrebistak marrazten du.",
  "feature.old_formats.a2": "{open} .mbox fitxategian karpeta bat bezala irekitzen du, .eml fitxategi bat mezu bakoitzeko, irakurtzeko soilik. Mahaigaineko aplikazioaren aurrebistak kurtsorearen azpiko mezua erakusten du; {copy} mezuak kanpora kopiatzen ditu.",
- "feature.old_formats.a3": "Mahaigaineko aplikazioaren aurrebistan, irudiaren gaineko 1. orria / 24 testuaren ondoko ‹ eta › botoiekin. Orriak dituen TIFF batek botoi berak ditu.",
+ "feature.old_formats.a3": "Aurrebistan, bi aplikazioetan: 1. orria / 24 irudiaren gainean dago, eta eskuineko geziak edo Page Down teklak hurrengo orrira darama. Mahaigaineko aplikazioak ‹ eta › botoiak ere baditu, orriak dituen TIFF batek bezala.",
  "feature.old_formats.q1": "Zergatik ez du terminal-aplikazioak irudia erakusten?",
  "feature.old_formats.q2": "Nola irakurri postontzi bateko mezu bat?",
  "feature.old_formats.q3": "Non dago komiki baten hurrengo orria?",

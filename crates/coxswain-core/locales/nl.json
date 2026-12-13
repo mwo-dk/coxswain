@@ -2137,7 +2137,7 @@
  "feature.office.try5": "Druk op {open} om het bestand in zijn programma te openen.",
  "feature.old_formats.a1": "Een terminal heeft alleen tekencellen. {properties} en {view} zeggen wat de afbeelding is: het formaat, de grootte in pixels, de kleuren, pagina's en lagen. De voorvertoning van de desktop-app tekent haar.",
  "feature.old_formats.a2": "{open} op de .mbox opent hem als een map, elk bericht een .eml-bestand, alleen-lezen. De voorvertoning van de desktop-app toont het bericht onder de cursor; {copy} kopieert berichten eruit.",
- "feature.old_formats.a3": "In de voorvertoning van de desktop-app, met de knoppen ‹ en › naast Pagina 1 van 24 boven de afbeelding. Een TIFF met pagina's heeft dezelfde knoppen.",
+ "feature.old_formats.a3": "In de voorvertoning, in beide apps: Pagina 1 van 24 staat boven de afbeelding, en pijl rechts of Page Down gaat naar de volgende pagina. De desktop-app heeft ook de knoppen ‹ en ›, zoals een TIFF met pagina's.",
  "feature.old_formats.q1": "Waarom toont de terminal-app de afbeelding niet?",
  "feature.old_formats.q2": "Hoe lees ik één bericht uit een mailbox?",
  "feature.old_formats.q3": "Waar is de volgende pagina van een strip?",

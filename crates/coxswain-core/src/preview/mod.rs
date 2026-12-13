@@ -7,6 +7,7 @@
 //! [`Session`] (static dispatch, no `Box<dyn>`) inside a [`Host`], which keeps the [`Arena`]
 //! views are written into, the last view's state, and stops and reopens the session.
 
+pub mod archive;
 mod arena;
 mod files;
 mod host;
@@ -322,6 +323,10 @@ pub enum Session {
     /// A PDF: the platform's viewer in the desktop app, pages in a pager in the terminal app.
     #[cfg(feature = "documents")]
     Pdf(Pdf),
+    /// Archives, container images and disk images (`archive`, #1353).
+    Archive(Box<archive::Archive>),
+    /// Comics (`archive`, #1353).
+    Comic(Box<archive::Comic>),
 }
 
 /// A preview the app still draws itself, by its kind (`viewers::detect_any`). It writes empty
@@ -382,6 +387,16 @@ impl Preview for Session {
             let (s, k) = Pdf::open(files, kind, offer, state)?;
             return Ok((Session::Pdf(s), k));
         }
+        if let Some(Source::Path(p)) = files.source(0) {
+            if archive::Archive::reads(&p, kind) {
+                let (s, k) = archive::Archive::open(files, kind, offer, state)?;
+                return Ok((Session::Archive(Box::new(s)), k));
+            }
+            if archive::Comic::reads(&p, kind) {
+                let (s, k) = archive::Comic::open(files, kind, offer, state)?;
+                return Ok((Session::Comic(Box::new(s)), k));
+            }
+        }
         let (s, k) = Legacy::open(files, kind, offer, state)?;
         Ok((Session::Legacy(s), k))
     }
@@ -397,6 +412,8 @@ impl Preview for Session {
             Session::Legacy(s) => s.event(event),
             #[cfg(feature = "documents")]
             Session::Pdf(s) => s.event(event),
+            Session::Archive(s) => s.event(event),
+            Session::Comic(s) => s.event(event),
         }
     }
     fn view<'s>(&'s self, out: &mut Arena<'s>) {
@@ -404,6 +421,8 @@ impl Preview for Session {
             Session::Legacy(s) => s.view(out),
             #[cfg(feature = "documents")]
             Session::Pdf(s) => s.view(out),
+            Session::Archive(s) => s.view(out),
+            Session::Comic(s) => s.view(out),
         }
     }
     fn fetch(&mut self, block: u32, revision: u32, want: Want) -> Result<(), Error> {
@@ -411,6 +430,8 @@ impl Preview for Session {
             Session::Legacy(s) => s.fetch(block, revision, want),
             #[cfg(feature = "documents")]
             Session::Pdf(s) => s.fetch(block, revision, want),
+            Session::Archive(s) => s.fetch(block, revision, want),
+            Session::Comic(s) => s.fetch(block, revision, want),
         }
     }
     fn chunk<'s>(&'s self, out: &mut Arena<'s>) {
@@ -418,6 +439,8 @@ impl Preview for Session {
             Session::Legacy(s) => s.chunk(out),
             #[cfg(feature = "documents")]
             Session::Pdf(s) => s.chunk(out),
+            Session::Archive(s) => s.chunk(out),
+            Session::Comic(s) => s.chunk(out),
         }
     }
     fn text(&mut self, cursor: u64, out: &mut String) -> Result<Option<u64>, Error> {
@@ -425,6 +448,8 @@ impl Preview for Session {
             Session::Legacy(s) => s.text(cursor, out),
             #[cfg(feature = "documents")]
             Session::Pdf(s) => s.text(cursor, out),
+            Session::Archive(s) => s.text(cursor, out),
+            Session::Comic(s) => s.text(cursor, out),
         }
     }
     fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
@@ -432,6 +457,8 @@ impl Preview for Session {
             Session::Legacy(s) => s.proposed(offset, out),
             #[cfg(feature = "documents")]
             Session::Pdf(s) => s.proposed(offset, out),
+            Session::Archive(s) => s.proposed(offset, out),
+            Session::Comic(s) => s.proposed(offset, out),
         }
     }
     fn decided(&mut self, saved: bool) -> Result<Next, Error> {
@@ -439,6 +466,8 @@ impl Preview for Session {
             Session::Legacy(s) => s.decided(saved),
             #[cfg(feature = "documents")]
             Session::Pdf(s) => s.decided(saved),
+            Session::Archive(s) => s.decided(saved),
+            Session::Comic(s) => s.decided(saved),
         }
     }
     fn idles(&self) -> bool {
@@ -446,6 +475,8 @@ impl Preview for Session {
             Session::Legacy(s) => s.idles(),
             #[cfg(feature = "documents")]
             Session::Pdf(s) => s.idles(),
+            Session::Archive(s) => s.idles(),
+            Session::Comic(s) => s.idles(),
         }
     }
 }

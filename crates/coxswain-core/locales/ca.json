@@ -2187,7 +2187,7 @@
  "feature.office.try5": "Premeu {open} per obrir el fitxer al seu programa.",
  "feature.old_formats.a1": "Un terminal només té cel·les de caràcters. {properties} i {view} diuen què és la imatge: el format, la mida en píxels, els colors, les pàgines i les capes. La previsualització de l'aplicació d'escriptori la dibuixa.",
  "feature.old_formats.a2": "{open} sobre el .mbox l'obre com una carpeta, amb un fitxer .eml per missatge, només de lectura. La previsualització de l'aplicació d'escriptori mostra el missatge sota el cursor; {copy} en copia missatges a fora.",
- "feature.old_formats.a3": "A la previsualització de l'aplicació d'escriptori, amb els botons ‹ i › al costat de Pàgina 1 de 24, a sobre de la imatge. Un TIFF amb pàgines té els mateixos botons.",
+ "feature.old_formats.a3": "A la previsualització, a les dues aplicacions: Pàgina 1 de 24 és a sobre de la imatge, i la fletxa dreta o Av Pàg passa a la pàgina següent. L'aplicació d'escriptori també té els botons ‹ i ›, com un TIFF amb pàgines.",
  "feature.old_formats.q1": "Per què l'aplicació de terminal no mostra la imatge?",
  "feature.old_formats.q2": "Com llegeixo un missatge d'una bústia?",
  "feature.old_formats.q3": "On és la pàgina següent d'un còmic?",

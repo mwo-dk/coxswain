@@ -2187,7 +2187,7 @@
  "feature.office.try5": "Paspauskite {open}, kad atidarytumėte failą jo programoje.",
  "feature.old_formats.a1": "Terminalas turi tik simbolių langelius. {properties} ir {view} parodo, koks tai paveikslėlis: formatą, dydį pikseliais, spalvas, puslapius ir sluoksnius. Darbalaukio programos peržiūra jį nupiešia.",
  "feature.old_formats.a2": "{open} ant .mbox atveria jį kaip aplanką, kiekvienas laiškas yra vienas .eml failas, tik skaityti. Darbalaukio programos peržiūra rodo laišką po žymekliu; {copy} nukopijuoja laiškus.",
- "feature.old_formats.a3": "Darbalaukio programos peržiūroje, mygtukais ‹ ir › šalia „1 puslapis iš 24“ virš paveikslėlio. Daugiapuslapis TIFF turi tuos pačius mygtukus.",
+ "feature.old_formats.a3": "Peržiūroje, abiejose programose: „1 puslapis iš 24“ yra virš paveikslėlio, o rodyklė dešinėn arba Page Down pereina į kitą puslapį. Darbalaukio programa turi ir mygtukus ‹ ir ›, kaip daugiapuslapis TIFF.",
  "feature.old_formats.q1": "Kodėl terminalo programa nerodo paveikslėlio?",
  "feature.old_formats.q2": "Kaip perskaityti vieną pašto dėžutės laišką?",
  "feature.old_formats.q3": "Kur kitas komikso puslapis?",

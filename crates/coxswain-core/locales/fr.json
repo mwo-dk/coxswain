@@ -2187,7 +2187,7 @@
  "feature.office.try5": "Appuyez sur {open} pour ouvrir le fichier dans son programme.",
  "feature.old_formats.a1": "Un terminal n’a que des cellules de caractères. {properties} et {view} disent ce qu’est l’image : son format, sa taille en pixels, ses couleurs, ses pages et ses calques. L’aperçu de l’app de bureau la dessine.",
  "feature.old_formats.a2": "{open} sur le .mbox l’ouvre comme un dossier, un fichier .eml par message, en lecture seule. L’aperçu de l’app de bureau montre le message sous le curseur ; {copy} copie les messages à l’extérieur.",
- "feature.old_formats.a3": "Dans l’aperçu de l’app de bureau, avec les boutons ‹ et › à côté de Page 1 sur 24 au-dessus de l’image. Un TIFF à plusieurs pages a les mêmes boutons.",
+ "feature.old_formats.a3": "Dans l’aperçu, dans les deux apps : Page 1 sur 24 est au-dessus de l’image, et la flèche droite ou Page suivante passe à la page suivante. L’app de bureau a aussi les boutons ‹ et ›, comme un TIFF à plusieurs pages.",
  "feature.old_formats.q1": "Pourquoi l’app de terminal ne montre-t-elle pas l’image ?",
  "feature.old_formats.q2": "Comment lire un seul message d’une boîte aux lettres ?",
  "feature.old_formats.q3": "Où est la page suivante d’une BD ?",

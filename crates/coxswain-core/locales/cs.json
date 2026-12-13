@@ -2187,7 +2187,7 @@
  "feature.office.try5": "Stiskněte {open} a soubor se otevře ve svém programu.",
  "feature.old_formats.a1": "Terminál má jen znakové buňky. {properties} a {view} řeknou, co je obrázek zač: jeho formát, velikost v pixelech, barvy, stránky a vrstvy. Vykreslí ho náhled desktopové aplikace.",
  "feature.old_formats.a2": "{open} na souboru .mbox ho otevře jako složku, každá zpráva jako jeden soubor .eml, jen pro čtení. Náhled desktopové aplikace ukáže zprávu pod kurzorem; {copy} zkopíruje zprávy ven.",
- "feature.old_formats.a3": "V náhledu desktopové aplikace, tlačítky ‹ a › vedle Stránka 1 z 24 nad obrázkem. TIFF se stránkami má stejná tlačítka.",
+ "feature.old_formats.a3": "V náhledu, v obou aplikacích: nad obrázkem je Stránka 1 z 24 a šipka vpravo nebo Page Down přejde na další stránku. Desktopová aplikace má i tlačítka ‹ a ›, stejně jako TIFF se stránkami.",
  "feature.old_formats.q1": "Proč terminálová aplikace neukáže obrázek?",
  "feature.old_formats.q2": "Jak si přečtu jednu zprávu z poštovní schránky?",
  "feature.old_formats.q3": "Kde je další stránka komiksu?",

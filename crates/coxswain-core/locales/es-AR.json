@@ -2187,7 +2187,7 @@
  "feature.office.try5": "Apretá {open} para abrir el archivo en su programa.",
  "feature.old_formats.a1": "Una terminal solo tiene celdas de caracteres. {properties} y {view} dicen qué es la imagen: su formato, tamaño en píxeles, colores, páginas y capas. La vista previa de la app de escritorio la dibuja.",
  "feature.old_formats.a2": "{open} sobre el .mbox lo abre como una carpeta, un archivo .eml por mensaje, de solo lectura. La vista previa de la app de escritorio muestra el mensaje bajo el cursor; {copy} copia mensajes afuera.",
- "feature.old_formats.a3": "En la vista previa de la app de escritorio, con los botones ‹ y › junto a Página 1 de 24, arriba de la imagen. Un TIFF con páginas tiene los mismos botones.",
+ "feature.old_formats.a3": "En la vista previa, en las dos apps: Página 1 de 24 está arriba de la imagen, y la flecha derecha o Av Pág pasa a la página siguiente. La app de escritorio también tiene los botones ‹ y ›, como un TIFF con páginas.",
  "feature.old_formats.q1": "¿Por qué la app de terminal no muestra la imagen?",
  "feature.old_formats.q2": "¿Cómo leo un mensaje de un buzón?",
  "feature.old_formats.q3": "¿Dónde está la página siguiente de una historieta?",

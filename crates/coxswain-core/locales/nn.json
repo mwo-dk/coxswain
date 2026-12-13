@@ -2137,7 +2137,7 @@
  "feature.office.try5": "Trykk {open} for å opne fila i programmet sitt.",
  "feature.old_formats.a1": "Ein terminal har berre teiknruter. {properties} og {view} fortel kva biletet er: formatet, storleiken i pikslar, fargane, sidene og laga. Førehandsvisinga i skrivebordsappen teiknar det.",
  "feature.old_formats.a2": "{open} på .mbox-fila opnar ho som ei mappe, med ei .eml-fil per melding, skriveverna. Førehandsvisinga i skrivebordsappen viser meldinga under markøren; {copy} kopierer meldingar ut.",
- "feature.old_formats.a3": "I førehandsvisinga i skrivebordsappen, med knappane ‹ og › ved sida av Side 1 av 24 over biletet. Ein TIFF med fleire sider har dei same knappane.",
+ "feature.old_formats.a3": "I førehandsvisinga, i begge appane: Side 1 av 24 står over biletet, og høgre pil eller Page Down går til neste side. Skrivebordsappen har òg knappane ‹ og ›, slik ein TIFF med fleire sider har.",
  "feature.old_formats.q1": "Kvifor viser ikkje terminalappen biletet?",
  "feature.old_formats.q2": "Korleis les eg éi melding i ei postkasse?",
  "feature.old_formats.q3": "Kvar er neste side i ein teikneserie?",

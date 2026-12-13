@@ -78,10 +78,14 @@ pub(crate) fn kept_file(archive: &Path, part: &str) -> Option<PathBuf> {
 }
 
 /// The kept list of `archive`, if it has not changed since it was made and can be read.
-pub(crate) fn load(archive: &Path) -> Option<Vec<Listed>> {
+/// The bytes of the kept list are counted in `work` as read.
+pub(crate) fn load(archive: &Path, work: &crate::work::Work) -> Option<Vec<Listed>> {
     // Only of an archive that can be read now: what a user may no longer read is not told.
     File::open(archive).ok()?;
-    load_json(&file_for(archive)?)
+    let file = file_for(archive)?;
+    let all = load_json(&file)?;
+    work.read(std::fs::metadata(&file).map_or(0, |m| m.len()));
+    Some(all)
 }
 
 /// What a write cut short (`.tmp`, `.seek-tmp`) left in `dir`, a day old: removed, so the count
@@ -1156,7 +1160,7 @@ pub(crate) fn entry_from(archive: &Path, pack: crate::archive::Pack, name: &str,
         // A name given twice (as the list says): the later file, the one that comes out, as tar
         // gives it; else the first, and nothing after it is read.
         let twice = crate::archive::listed_twice(archive, &|n| n == name)?;
-        crate::archive::tar_named(tar.entries_with_seek()?, |n, _, e| {
+        crate::archive::tar_named(tar.entries_with_seek()?, &crate::work::Work::default(), |n, _, e| {
             if n == name && e.header().entry_type().is_file() {
                 found = Some((e.size(), spot.data(e.raw_file_position())));
             }
@@ -1166,7 +1170,7 @@ pub(crate) fn entry_from(archive: &Path, pack: crate::archive::Pack, name: &str,
         let Some((size, Some(data))) = found else { return Ok(None) };
         (0, size, Some(data))
     } else {
-        let Some(l) = load(archive).and_then(|all| all.into_iter().rfind(|l| l.name == name && l.file)) else { return Ok(None) };
+        let Some(l) = load(archive, &crate::work::Work::default()).and_then(|all| all.into_iter().rfind(|l| l.name == name && l.file)) else { return Ok(None) };
         (l.at, l.size, None)
     };
     if offset == 0 || offset >= size {
@@ -1181,7 +1185,7 @@ pub(crate) fn entry_from(archive: &Path, pack: crate::archive::Pack, name: &str,
             Some((Box::new(io::BufReader::new(crate::stop::Reader(f))) as Box<dyn Read>, 0))
         } else {
             match (from(archive, pack, place)?, start) {
-                (None, true) => Some((crate::archive::unpacked(archive, pack, None)?, place)),
+                (None, true) => Some((crate::archive::unpacked(archive, pack, None, &crate::work::Work::default())?, place)),
                 (found, _) => found,
             }
         };
@@ -1321,10 +1325,10 @@ mod tests {
         let mut w = lzma_rust2::XzWriter::new(File::create(&xz).unwrap(), opts).unwrap();
         io::Write::write_all(&mut w, &plain).unwrap();
         w.finish().unwrap();
-        assert!(load(&xz).is_none());
+        assert!(load(&xz, &crate::work::Work::default()).is_none());
         let (listed, more) = crate::archive::list(&xz, 1000).unwrap();
         assert!(!more && listed.len() == names.len());
-        let kept = load(&xz).expect("kept after a whole listing");
+        let kept = load(&xz, &crate::work::Work::default()).expect("kept after a whole listing");
         assert_eq!(
             kept.iter().map(|l| l.name.clone()).collect::<Vec<_>>(),
             names
@@ -1338,10 +1342,10 @@ mod tests {
         }
         // Changed: listed again, never from the old list.
         std::fs::write(&xz, b"no longer an archive").unwrap();
-        assert!(load(&xz).is_none());
+        assert!(load(&xz, &crate::work::Work::default()).is_none());
         // A list of names too long to keep is not kept.
         save(&xz, &[Listed { name: "n".repeat(KEPT_NAMES + 1), size: 0, dir: false, file: true, modified: 0, at: 0 }]);
-        assert!(load(&xz).is_none());
+        assert!(load(&xz, &crate::work::Work::default()).is_none());
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -1507,7 +1511,7 @@ mod tests {
         let points = load_points(&tar).expect("points kept");
         let size = std::fs::metadata(points_file(&tar).unwrap()).unwrap().len();
         eprintln!("{} points, {size} bytes kept", points.len());
-        let all = load(&tar).unwrap();
+        let all = load(&tar, &crate::work::Work::default()).unwrap();
         let files: Vec<&Listed> = all.iter().filter(|l| !l.dir && l.size > 0).collect();
         let out = std::env::temp_dir().join(format!("bench-bz2-{}", std::process::id()));
         for (what, l) in [("middle", files[files.len() / 2]), ("last", files[files.len() - 1])] {
@@ -1547,11 +1551,11 @@ mod tests {
         for archive in [&gz, &zst, &bz2] {
             let (listed, more) = crate::archive::list(archive, 1000).unwrap();
             assert!(!more && listed.len() == files.len());
-            assert!(load(archive).is_some());
+            assert!(load(archive, &crate::work::Work::default()).is_some());
             let points = load_points(archive).expect("points kept");
             assert!(points.iter().filter(|p| p.out > 0).count() >= 2, "{}", archive.display());
             for (i, (name, body)) in files.iter().enumerate() {
-                let at = load(archive).unwrap().into_iter().find(|l| &l.name == name).unwrap().at;
+                let at = load(archive, &crate::work::Work::default()).unwrap().into_iter().find(|l| &l.name == name).unwrap().at;
                 assert_eq!(
                     kept_from(archive, pack(archive), at)
                         .unwrap()

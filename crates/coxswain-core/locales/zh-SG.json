@@ -2058,7 +2058,7 @@
  "feature.office.try5": "按 {open} 在它的程序中打开该文件。",
  "feature.old_formats.a1": "终端只有字符单元格。{properties} 和 {view} 会说明图片的信息：格式、像素尺寸、颜色、页数和图层。桌面版的预览会把它画出来。",
  "feature.old_formats.a2": "在 .mbox 上按 {open} 会像文件夹一样打开它，每封邮件是一个只读的 .eml 文件。桌面版的预览会显示光标所在的邮件；{copy} 可把邮件复制出来。",
- "feature.old_formats.a3": "在桌面版的预览中，图片上方“第 1 页，共 24 页”两侧的 ‹ 和 › 按钮。多页的 TIFF 也有同样的按钮。",
+ "feature.old_formats.a3": "在预览中，两个应用都一样：图片上方是“第 1 页，共 24 页”，按右方向键或 Page Down 翻到下一页。桌面版还有 ‹ 和 › 按钮，和多页的 TIFF 一样。",
  "feature.old_formats.q1": "为什么终端版不显示图片？",
  "feature.old_formats.q2": "如何阅读邮箱中的一封邮件？",
  "feature.old_formats.q3": "漫画的下一页在哪里？",

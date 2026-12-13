@@ -2137,7 +2137,7 @@
  "feature.office.try5": "Tryck {open} för att öppna filen i dess program.",
  "feature.old_formats.a1": "En terminal har bara teckenceller. {properties} och {view} berättar vad bilden är: dess format, storlek i pixlar, färger, sidor och lager. Skrivbordsappens förhandsvisning ritar den.",
  "feature.old_formats.a2": "{open} på .mbox-filen öppnar den som en mapp, en .eml-fil per meddelande, skrivskyddad. Skrivbordsappens förhandsvisning visar meddelandet under markören; {copy} kopierar ut meddelanden.",
- "feature.old_formats.a3": "I skrivbordsappens förhandsvisning, med knapparna ‹ och › bredvid Sida 1 av 24 ovanför bilden. En TIFF med sidor har samma knappar.",
+ "feature.old_formats.a3": "I förhandsvisningen, i båda apparna: Sida 1 av 24 står ovanför bilden, och högerpil eller Page Down går till nästa sida. Skrivbordsappen har också knapparna ‹ och ›, som en TIFF med sidor.",
  "feature.old_formats.q1": "Varför visar terminalappen inte bilden?",
  "feature.old_formats.q2": "Hur läser jag ett meddelande i en brevlåda?",
  "feature.old_formats.q3": "Var är seriens nästa sida?",

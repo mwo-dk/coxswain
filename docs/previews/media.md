@@ -3,14 +3,14 @@
 # Media and files: pictures, video, audio, fonts, archives, folders
 
 Pictures show on a checkerboard with their camera facts, video and audio get a player, fonts
-show sample text, archives list what is inside, and a folder shows what it holds. Under many
+show sample text, archives show what is inside as a tree, and a folder shows what it holds. Under many
 files the pane adds a short list of facts: EXIF for photos, tags for music, length, size and
 tracks for videos, the platform a program is built for. With ffmpeg or ImageMagick, installed
 or as a container image, it also shows the videos and sound the player cannot play, HEIC, GIMP
 and RAW photos, and thumbnails of videos.
 
-![The desktop app with website-0.3.0.tar.gz under the cursor in Downloads: the preview pane lists the five entries inside with their sizes, under the line "5 entries · Ctrl+E extracts to the other pane"](../screenshots/gui-archive.png)
-*An archive in the preview: what is inside, and how to unpack it.*
+<!-- screenshot: gui-archive.png: the desktop app (Cyber) with website-0.3.0.tar.gz under the cursor in Downloads: the preview pane shows the archive as a tree, the folder website open with its files, each with its size and date, and index.html picked, its first lines beside the tree -->
+*An archive in the preview: what is inside, as a tree.*
 
 ![The desktop app with wallpaper.jpg, a photo with EXIF, under the cursor: the picture and, under it, Camera Fujifilm X-T5, Lens, Taken, Exposure 1/250 s, Aperture f/5.6, ISO 200, Focal length 23 mm and Location](../screenshots/previews-photo.png)
 
@@ -29,8 +29,9 @@ and RAW photos, and thumbnails of videos.
 
 1. Put the cursor on the file or folder and press **Space** or **F3**.
 2. Video and audio: press the player's play button (they never start by themselves).
-3. Archive: read the list; **Enter** opens the archive as a folder, **Ctrl+E** unpacks it into
-   the other panel.
+3. Archive: open its folders in the tree with **→** and pick a file with **Enter** to see its
+   first bytes beside the tree; **Enter** in the panel opens the archive as a folder, **Ctrl+E**
+   unpacks it into the other panel.
 4. Folder: click **Calculate** for its total size.
 
 | Key | Desktop app | Terminal app |
@@ -122,9 +123,26 @@ installs it and **Settings → Previews**, as for other [previews made by tools]
 ### Archives
 
 `.zip`, `.jar`, `.apk`, `.nupkg`, `.whl`, `.vsix`, `.7z`, `.tar`, `.tar.gz` / `.tgz`,
-`.tar.bz2` / `.tbz` / `.tbz2`, `.tar.xz` / `.txz` and `.tar.zst` / `.tzst` list the files
-inside, the first 2,000, with their sizes: *5 entries · Ctrl+E extracts to the other pane*
-(*2000+ entries* when there are more).
+`.tar.bz2` / `.tbz` / `.tbz2`, `.tar.xz` / `.txz`, `.tar.zst` / `.tzst` and the other formats
+of [Archives as folders](../files/archives.md) show what is inside as a tree, in
+[blocks](blocks.md), in both apps: every folder and file with its *Size* and *Modified* date,
+folders first. A folder's size is that of the files in it.
+
+| Key | What it does |
+|---|---|
+| **→** / **←** | Opens or closes the folder under the cursor |
+| **Enter** | On a file: its first 64 KB beside the tree, as text, or as hex with the printable characters when it is no text. On a folder: the tree alone again |
+| **s** | Sorts by the next column: *Size*, then *Modified*, each the other way round on the next press; folders stay first |
+| **↑** **↓** **PgUp** **PgDn** **Home** **End** | Move in the tree |
+
+Every entry is listed once, as the panel lists it when you open the archive (the list is kept
+and shared with the panels), and only the rows on screen are made, so a folder of 50,000 files
+opens and scrolls as quickly as one of 50. A name the archive gives twice shows once, with the
+later file's size, as unpacking gives it.
+
+A container image shows its facts above the tree ([Facts](#facts)), a disk image its facts and,
+while it opens like a folder, the tree ([Disk images](../files/disk-images.md)). A comic is shown
+page by page ([Comics](old-formats.md#comics)).
 
 Since archives open as folders ([Archives as folders](../files/archives.md)), **Enter** takes you
 inside. There the panel shows the archive's files, and the preview shows the one under the cursor:
@@ -170,7 +188,7 @@ Under the preview, some files get a short list:
   so; HEIC, GIMP and RAW photos on the checkerboard. Under every video, song and picture, the
   **Convert video or audio** or **Convert or edit pictures** button.
 - The facts as a two-column list under the preview.
-- An archive that cannot be read shows why, in place of the list.
+- An archive that cannot be read shows why, in place of the tree.
 
 ## Settings and config.toml
 
@@ -193,8 +211,8 @@ No preview pane: a terminal cannot show pictures, play media or draw fonts relia
 opens the file in its program (image viewer, media player). A video's facts (length, size,
 tracks) are in **Properties** (**Alt+Enter**), from an installed ffprobe or ffmpeg's pulled
 image, and *Convert video or audio* and *Convert or edit pictures* work there as in the desktop
-app. Archives work as in the desktop app:
-**Enter** goes inside, **F5** copies out, **Ctrl+E** extracts, and the panel's title says
+app. Archives work as in the desktop app: **F3** shows the archive's tree full screen
+([Archives](#archives)), **Enter** goes inside, **F5** copies out, **Ctrl+E** extracts, and the panel's title says
 *[archive]*. See [Archives as folders](../files/archives.md).
 
 ## Questions
@@ -267,9 +285,18 @@ a map yourself if you want to see the place.
 
 #### Why does a 7z archive say "This file is locked with a password."?
 
-Its file names are encrypted, so it cannot be listed without the password. Click *Enter the
-password* under it to list it, or press **Enter** to open it: Coxswain asks for the password (*Locked archive*) and keeps it in memory for this run.
+Its file names are encrypted, so it cannot be listed without the password. Press the button
+*Enter the password* under it (or pick it from **Shift+F10** or **F9**) and type the password to
+show its tree, or press **Enter** in the panel to open it: Coxswain asks for the password
+(*Locked archive*) and keeps it in memory for this run.
 See [Passwords](../files/archive-passwords.md).
+
+#### Is a large archive unpacked to show its tree?
+
+No. Its list of entries is read once (a zip's or a 7z's directory; a compressed tar is unpacked
+once, from its start, and its list kept on the disk for the next time), and only the rows on
+screen are made from it. A file you pick is unpacked up to its first 64 KB, no further, with no
+copy on the disk.
 
 #### Why does a zip with a password list its files?
 

@@ -2187,7 +2187,7 @@
  "feature.office.try5": "Nospiediet {open}, lai atvērtu failu tā programmā.",
  "feature.old_formats.a1": "Terminālim ir tikai rakstzīmju šūnas. {properties} un {view} pasaka, kas ir attēls: tā formātu, izmēru pikseļos, krāsas, lappuses un slāņus. Darbvirsmas lietotnes priekšskatījums to uzzīmē.",
  "feature.old_formats.a2": "{open} uz .mbox atver to kā mapi, katrs .eml fails ir viens ziņojums, tikai lasāms. Darbvirsmas lietotnes priekšskatījums rāda ziņojumu zem kursora; {copy} izkopē ziņojumus.",
- "feature.old_formats.a3": "Darbvirsmas lietotnes priekšskatījumā, ar pogām ‹ un › blakus „Lappuse 1 no 24“ virs attēla. TIFF ar lappusēm ir tādas pašas pogas.",
+ "feature.old_formats.a3": "Priekšskatījumā, abās lietotnēs: „Lappuse 1 no 24“ ir virs attēla, un bultiņa pa labi vai Page Down pāriet uz nākamo lappusi. Darbvirsmas lietotnei ir arī pogas ‹ un ›, tāpat kā TIFF ar lappusēm.",
  "feature.old_formats.q1": "Kāpēc termināļa lietotne nerāda attēlu?",
  "feature.old_formats.q2": "Kā izlasīt vienu pastkastes ziņojumu?",
  "feature.old_formats.q3": "Kur ir komiksa nākamā lappuse?",

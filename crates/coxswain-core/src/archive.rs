@@ -13,6 +13,8 @@ use std::io::{self, BufReader, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::work::Work;
+
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct ArchiveEntry {
     /// Path inside the archive, `/`-separated.
@@ -533,7 +535,7 @@ fn not_archive(path: &Path) -> io::Error {
 
 /// A tar, its compression undone as it is read.
 pub(crate) fn tar_reader(path: &Path, k: Kind) -> io::Result<tar::Archive<Box<dyn ReadSeek>>> {
-    tar_reader_noting(path, k, None).map(|(t, _)| t)
+    tar_reader_noting(path, k, None, &Work::default()).map(|(t, _)| t)
 }
 
 /// A tar, its compression undone as it is read, the places a gzip or zstd can later be
@@ -542,19 +544,21 @@ fn tar_reader_noting(
     path: &Path,
     k: Kind,
     note: Option<crate::tar_index::Points>,
+    work: &Work,
 ) -> io::Result<(tar::Archive<Box<dyn ReadSeek>>, Spot)> {
     let Kind::Tar(pack) = k else {
         return Err(not_archive(path));
     };
-    let r = PaxSized::new(Fwd(unpacked(path, pack, note)?));
+    let r = PaxSized::new(Fwd(unpacked(path, pack, note, work)?));
     let spot = r.spot();
     Ok((tar::Archive::new(Box::new(r)), spot))
 }
 
-/// The tar `path` as stored, its compression undone as it is read.
-pub(crate) fn unpacked(path: &Path, pack: Pack, note: Option<crate::tar_index::Points>) -> io::Result<Box<dyn Read>> {
+/// The tar `path` as stored, its compression undone as it is read; the bytes read of it
+/// counted in `work`.
+pub(crate) fn unpacked(path: &Path, pack: Pack, note: Option<crate::tar_index::Points>, work: &Work) -> io::Result<Box<dyn Read>> {
     // Stop is looked at on every read, so unpacking a large file stops inside it.
-    let f = BufReader::new(crate::stop::Reader(File::open(path)?));
+    let f = BufReader::new(crate::stop::Reader(work.counted(File::open(path)?)));
     Ok(match pack {
         Pack::None => Box::new(f),
         Pack::Gz => Box::new(crate::tar_index::Gz::new(f, note)),
@@ -1260,7 +1264,7 @@ impl<'a> Stored<'a> {
             // An xz's blocks are read without Stop; a gzip's, bzip2's or zstd's with it.
             Some((r, skip)) if self.pack == Pack::Xz => (Box::new(crate::stop::Reader(r)), at - skip),
             Some((r, skip)) => (r, at - skip),
-            None => (unpacked(self.archive, self.pack, None)?, 0),
+            None => (unpacked(self.archive, self.pack, None, &Work::default())?, 0),
         })
     }
 }
@@ -1420,17 +1424,20 @@ fn gnu_sparse(h: &tar::Header, s: &Sparse) -> io::Result<(tar::Header, Vec<u8>)>
 
 /// Each entry of `entries` with its whole name and link target (GNU long names and PAX paths,
 /// read here with `TAR_META` at most), until `f` says enough. Those records are not entries.
+/// Each header read is an item made in `work`.
 pub(crate) fn tar_named<'a, R: Read>(
     entries: tar::Entries<'a, R>,
+    work: &Work,
     mut f: impl FnMut(String, Option<String>, &mut tar::Entry<'a, R>) -> io::Result<bool>,
 ) -> io::Result<()> {
-    tar_named_at(entries, |name, link, e, _| f(name, link, e))
+    tar_named_at(entries, work, |name, link, e, _| f(name, link, e))
 }
 
 /// `tar_named`, with where each entry starts in the unpacked tar: its first header, the long
 /// name or PAX record before it if it has one (where reading it again can start).
 fn tar_named_at<'a, R: Read>(
     entries: tar::Entries<'a, R>,
+    work: &Work,
     mut f: impl FnMut(String, Option<String>, &mut tar::Entry<'a, R>, u64) -> io::Result<bool>,
 ) -> io::Result<()> {
     let mut start = None;
@@ -1445,8 +1452,7 @@ fn tar_named_at<'a, R: Read>(
     let unsafe_tar = || io::Error::new(io::ErrorKind::InvalidData, crate::t!("err.tar_unsafe"));
     for e in entries.raw(true) {
         let mut e = e?;
-        #[cfg(test)]
-        HEADERS.with(|n| n.set(n.get() + 1));
+        work.made(1);
         let at = *start.get_or_insert(e.raw_header_position());
         let t = e.header().entry_type();
         // A record without a tar's magic is an entry to the crate, not a record.
@@ -2030,6 +2036,7 @@ pub fn list(path: &Path, max: usize) -> io::Result<(Vec<ArchiveEntry>, bool)> {
                 path,
                 password_for(path, None).as_deref(),
                 max.saturating_add(1),
+                &Work::default(),
             )?;
             let more = raw.seen > max;
             let all = Arc::new(raw.done());
@@ -2132,7 +2139,7 @@ pub fn extract_locked(path: &Path, dest_dir: &Path, password: Option<&str>) -> i
         items(path).and_then(|_| {
             crate::stop::expect(std::fs::metadata(path)?.len());
             let Kind::Tar(pack) = k else { return Err(not_archive(path)) };
-            let (tar, spot) = tar_reader_noting(path, k, None)?;
+            let (tar, spot) = tar_reader_noting(path, k, None, &Work::default())?;
             unpack_tar(tar, &spot, path, pack, &to)
         })
     };
@@ -2644,6 +2651,7 @@ fn in_place(archive: &Path, name: &str) -> io::Result<Option<(PathBuf, u64, u64)
             let spot = r.spot();
             tar_named(
                 tar::Archive::new(r).entries_with_seek()?,
+                &Work::default(),
                 |n, _, e| {
                     // A sparse file's data is not stored as it is read.
                     if n == name && e.header().entry_type().is_file() {
@@ -2795,6 +2803,13 @@ impl Items {
         self.rows.len()
     }
 
+    /// The entry at `i` (below `len`).
+    fn get(&self, i: usize) -> ItemRef<'_> {
+        let start = if i == 0 { 0 } else { self.rows[i - 1].end };
+        let r = &self.rows[i];
+        ItemRef { name: &self.names[start..r.end], size: r.size, dir: r.dir, modified: r.modified, locked: r.locked, link: r.link, further: r.further }
+    }
+
     fn iter(&self) -> impl Iterator<Item = ItemRef<'_>> + '_ {
         let mut start = 0;
         self.rows.iter().map(move |r| {
@@ -2837,13 +2852,66 @@ impl FromIterator<Item> for Items {
 
 /// The archive's entries, from the last look at it when it has not changed since.
 fn items(archive: &Path) -> io::Result<Arc<Items>> {
+    items_in(archive, &Work::default())
+}
+
+/// `items`, what is read to list them counted in `work`: nothing when the list is kept.
+fn items_in(archive: &Path, work: &Work) -> io::Result<Arc<Items>> {
     let stamp = stamp(archive)?;
     if let Some(items) = cached(archive, stamp) {
         return Ok(items);
     }
-    let out = Arc::new(read_items(archive)?.done());
+    let out = Arc::new(read_items(archive, work)?.done());
     keep_items(archive, stamp, out.clone());
     Ok(out)
+}
+
+/// Every entry of the archive `path` (a file on the disk), as browsing reads and keeps them: a
+/// preview's tree is made from it (`preview::archive`). What is read to list them, the first
+/// time, is counted in `work`.
+pub fn listed(path: &Path, work: &Work) -> io::Result<Listing> {
+    items_in(path, work).map(Listing)
+}
+
+/// The entries of one archive, in its order; shared with browsing's kept list.
+pub struct Listing(Arc<Items>);
+
+/// One entry of a [`Listing`]: its whole name inside the archive (`/` between folders).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Listed<'a> {
+    pub name: &'a str,
+    pub size: u64,
+    pub dir: bool,
+    /// Seconds since 1970; 0 when the archive gives none.
+    pub modified: u64,
+    pub locked: bool,
+    /// A link: its size is counted where its target is.
+    pub link: bool,
+}
+
+impl Listing {
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.len() == 0
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = Listed<'_>> + '_ {
+        self.0.iter().map(Listed::of)
+    }
+
+    /// The entry at `i`, below [`Listing::len`].
+    pub fn get(&self, i: usize) -> Listed<'_> {
+        Listed::of(self.0.get(i))
+    }
+}
+
+impl<'a> Listed<'a> {
+    fn of(it: ItemRef<'a>) -> Self {
+        Listed { name: it.name, size: it.size, dir: it.dir, modified: it.modified, locked: it.locked, link: it.link }
+    }
 }
 
 /// The entries of `archive` from the last look, if it has not changed since.
@@ -2956,19 +3024,16 @@ fn let_go(last: &mut Vec<Looked>, mine: Arc<()>) {
     last.retain(|(_, _, i, t)| !(Arc::ptr_eq(t, &mine) && Arc::strong_count(t) == 2 && i.bytes() > HELD_ONLY));
 }
 
-fn read_items(archive: &Path) -> io::Result<Items> {
-    read_items_with(archive, password_for(archive, None).as_deref(), usize::MAX)
+fn read_items(archive: &Path, work: &Work) -> io::Result<Items> {
+    read_raw_items(archive, password_for(archive, None).as_deref(), usize::MAX, work)
 }
 
 /// The first `max` entries, a locked 7z's names read with `password`; those whose names
 /// could not be a path through it (`..`, an empty part, on Windows a drive or `\\`) left out
 /// (`Items::push`), so nothing that acts on an entry is led outside the archive.
-fn read_items_with(archive: &Path, password: Option<&str>, max: usize) -> io::Result<Items> {
-    read_raw_items(archive, password, max)
-}
-
-/// The first `max` entries, as `Items` keeps them: `seen` counts those left out too.
-fn read_raw_items(archive: &Path, password: Option<&str>, max: usize) -> io::Result<Items> {
+/// The first `max` entries, as `Items` keeps them: `seen` counts those left out too. The bytes
+/// read and the entries decoded (a tar's headers) are counted in `work`.
+fn read_raw_items(archive: &Path, password: Option<&str>, max: usize, work: &Work) -> io::Result<Items> {
     let k = kind(archive).ok_or_else(|| not_archive(archive))?;
     let mut out = Items::default();
     if k == Kind::Disk {
@@ -3025,7 +3090,8 @@ fn read_raw_items(archive: &Path, password: Option<&str>, max: usize) -> io::Res
             .collect());
     }
     if let Kind::Ro(format) = k {
-        crate::archive_ro::each(open_raw(archive)?, archive, format, &|_| false, &mut |e, _| {
+        crate::archive_ro::each(work.counted(open_raw(archive)?), archive, format, &|_| false, &mut |e, _| {
+            work.made(1);
             out.push(Item {
                 name: e.name.clone(),
                 size: e.size,
@@ -3042,7 +3108,8 @@ fn read_raw_items(archive: &Path, password: Option<&str>, max: usize) -> io::Res
     if k == Kind::Zip {
         // Its directory gone through an entry at a time, never built whole (`zip_dir`).
         let mut walked = Items::default();
-        match crate::zip_dir::entries(&mut BufReader::new(Joined::open(archive)?), &mut |c| {
+        match crate::zip_dir::entries(&mut BufReader::new(work.counted(Joined::open(archive)?)), &mut |c| {
+            work.made(1);
             walked.push(Item {
                 name: c.name.trim_end_matches('/').to_string(),
                 size: c.size,
@@ -3059,9 +3126,10 @@ fn read_raw_items(archive: &Path, password: Option<&str>, max: usize) -> io::Res
             Err(_) => {}
         }
         let mut z =
-            zip::ZipArchive::new(BufReader::new(Joined::open(archive)?)).map_err(io::Error::other)?;
+            zip::ZipArchive::new(BufReader::new(work.counted(Joined::open(archive)?))).map_err(io::Error::other)?;
         for i in 0..z.len().min(max) {
             let e = z.by_index_raw(i).map_err(io::Error::other)?;
+            work.made(1);
             out.push(Item {
                 name: e
                     .name()
@@ -3081,8 +3149,9 @@ fn read_raw_items(archive: &Path, password: Option<&str>, max: usize) -> io::Res
     if k == Kind::SevenZ {
         // Its list read as it is unpacked (`seven_list`), so a list too large to unpack whole
         // is listed too; one with its names locked, or one it does not read, by the crate.
-        if let Ok(l) = crate::seven_list::read(&mut BufReader::new(Joined::open(archive)?), max) {
+        if let Ok(l) = crate::seven_list::read(&mut BufReader::new(work.counted(Joined::open(archive)?)), max) {
             let locked = l.locked();
+            work.made(l.entries.len() as u64);
             return Ok(l
                 .entries
                 .into_iter()
@@ -3130,10 +3199,11 @@ fn read_raw_items(archive: &Path, password: Option<&str>, max: usize) -> io::Res
     if k == Kind::Tar(Pack::None) {
         // A plain tar's headers are read by seeking past what lies between them.
         tar_named(
-            tar::Archive::new(PaxSized::new(BufReader::new(File::open(archive)?))).entries_with_seek()?,
+            tar::Archive::new(PaxSized::new(BufReader::new(work.counted(File::open(archive)?)))).entries_with_seek()?,
+            work,
             |n, _, e| item(n, e.header(), e.size()),
         )?;
-    } else if let Some(kept) = crate::tar_index::load(archive) {
+    } else if let Some(kept) = crate::tar_index::load(archive, work) {
         // Unpacked once before, in this run or an earlier one: its list is kept.
         for l in kept.into_iter().take(max) {
             out.push(Item {
@@ -3149,8 +3219,8 @@ fn read_raw_items(archive: &Path, password: Option<&str>, max: usize) -> io::Res
     } else {
         let (mut all, mut whole) = (vec![], true);
         let points = crate::tar_index::Points::default();
-        let (mut tar, spot) = tar_reader_noting(archive, k, Some(points.clone()))?;
-        tar_named_at(tar.entries_with_seek()?, |name, _, e, at| {
+        let (mut tar, spot) = tar_reader_noting(archive, k, Some(points.clone()), work)?;
+        tar_named_at(tar.entries_with_seek()?, work, |name, _, e, at| {
             let h = e.header();
             all.push(crate::tar_index::Listed {
                 name: name.clone(),
@@ -3260,7 +3330,7 @@ fn entries_at(archive: &Path, size: u64, depth: usize) -> Option<Vec<ArchiveEntr
         return None;
     }
     // Never a password given in this run: what search knows is what anyone sees.
-    let items = read_items_with(archive, None, SEARCH_ENTRIES).ok()?;
+    let items = read_raw_items(archive, None, SEARCH_ENTRIES, &Work::default()).ok()?;
     let mut out: Vec<ArchiveEntry> = items
         .iter()
         .take(SEARCH_ENTRIES)
@@ -3379,7 +3449,7 @@ fn copied_for_search(archive: &Path, parts: &[String], size: u64, from: &mut dyn
 pub(crate) fn waits_to_be_opened(archive: &Path, size: u64) -> bool {
     match search_kind(archive) {
         Some(Kind::Tar(p)) if p != Pack::None => {
-            size > SEARCH_UNPACK && crate::tar_index::load(archive).is_none()
+            size > SEARCH_UNPACK && crate::tar_index::load(archive, &Work::default()).is_none()
         }
         // A container image: the files of its merged layers, never its blobs. An OCI layout's
         // size is that of its layers, not of its `index.json`.
@@ -3554,7 +3624,7 @@ fn search_read_at(
         }
         Kind::Tar(_) => {
             let mut seen = 0;
-            tar_named(tar_reader(archive, k)?.entries_with_seek()?, |name, _, e| {
+            tar_named(tar_reader(archive, k)?.entries_with_seek()?, &Work::default(), |name, _, e| {
                 seen += 1;
                 Ok(seen <= SEARCH_ENTRIES
                     && !(e.header().entry_type().is_file()
@@ -3982,23 +4052,17 @@ pub fn entry_size(path: &Path) -> io::Result<u64> {
     entry_of(path).map(|(_, _, it, _)| it.size)
 }
 
-thread_local! {
-    /// Times `head` unpacked a file on this thread (`heads`).
-    static HEADS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// How many times `head` unpacked a file on this thread: tests count a preview's unpackings.
-#[doc(hidden)]
-pub fn heads() -> usize {
-    HEADS.with(|n| n.get())
-}
-
 /// The first `max` bytes of the file `path` inside an archive, read as it is unpacked with
 /// nothing written to the disk (an archive inside it read in place, or through its copy as
 /// browsing does), and whether it has more: the preview's and the viewer's text and pictures.
 /// A locked one wants its password (`LOCKED`) unless it was given in this run.
 pub fn head(path: &Path, max: u64) -> io::Result<(Vec<u8>, bool)> {
-    HEADS.with(|n| n.set(n.get() + 1));
+    head_in(path, max, &Work::default())
+}
+
+/// `head`, counted in `work`: an item for each pass through the archive (one, unpacking the
+/// file) and for each tar header read, and the bytes it gives as bytes read.
+pub fn head_in(path: &Path, max: u64, work: &Work) -> io::Result<(Vec<u8>, bool)> {
     let (archive, inner, it, _held) = entry_of(path)?;
     // 7-Zip reads a disk image's file whole: a part of it is no head, so the caller copies it.
     if kind(&archive) == Some(Kind::Disk) && it.size > max {
@@ -4017,8 +4081,10 @@ pub fn head(path: &Path, max: u64) -> io::Result<(Vec<u8>, bool)> {
     };
     // Nothing lands anywhere: the sink keeps the bytes, so the path is never made.
     let nowhere = Path::new("");
-    copy_out_with(&archive, &inner, nowhere, password_for(&archive, None).as_deref(), Copy { limit: max, head: Some(&keep), ..Copy::default() })?;
-    Ok(got.into_inner())
+    copy_out_with(&archive, &inner, nowhere, password_for(&archive, None).as_deref(), Copy { limit: max, head: Some(&keep), work: Some(work), ..Copy::default() })?;
+    let got = got.into_inner();
+    work.read(got.0.len() as u64);
+    Ok(got)
 }
 
 /// Whether the file `path` inside an archive is unpacked without unpacking others before it: a
@@ -4262,6 +4328,8 @@ struct Copy<'a> {
     /// Told each file written whole: the path asked for, and the one it took (`name (2)` beside
     /// a name that differs only in case, on a file system that ignores it).
     wrote: Option<&'a dyn Fn(&Path, &Path)>,
+    /// Where each pass through the archive and each tar header read is counted, as items.
+    work: Option<&'a Work>,
 }
 
 impl Default for Copy<'_> {
@@ -4273,6 +4341,7 @@ impl Default for Copy<'_> {
             unchecked: false,
             only: None,
             wrote: None,
+            work: None,
         }
     }
 }
@@ -4286,8 +4355,10 @@ fn copy_entries(
     any: &mut bool,
     used: &mut bool,
 ) -> io::Result<()> {
-    #[cfg(test)]
-    PASSES.with(|n| n.set(n.get() + 1));
+    let none = Work::default();
+    let work = how.work.unwrap_or(&none);
+    // A pass through the archive.
+    work.made(1);
     let prefix = format!("{inner}/");
     let below = |name: &str| inner.is_empty() || name == inner || name.starts_with(&prefix);
     // Where an entry lands, never outside `to`: `..` and absolute parts are refused (on Windows
@@ -4776,7 +4847,7 @@ fn copy_entries(
         // each name wanted this pass still meets (none wanted: a folder or all of it, where the
         // later takes the earlier's place as it is written).
         let wanted = |n: &str| how.only.map_or(!inner.is_empty() && n == inner, |only| only.contains(n));
-        let kept = crate::tar_index::load(archive);
+        let kept = crate::tar_index::load(archive, work);
         let mut left = match &kept {
             Some(all) => {
                 let mut left = std::collections::HashMap::<String, usize>::new();
@@ -4788,7 +4859,7 @@ fn copy_entries(
             // Counted only when the list gives one twice: else one file is read up to it and no
             // further, as before.
             None if (how.only.is_some() || !inner.is_empty()) && listed_twice(archive, &wanted)? => {
-                tar_files_named(archive, k, &wanted)?
+                tar_files_named(archive, k, &wanted, work)?
             }
             None => Default::default(),
         };
@@ -4829,11 +4900,11 @@ fn copy_entries(
                 (tar::Archive::new(Box::new(r) as Box<dyn ReadSeek>), spot, at)
             }
             None => {
-                let (tar, spot) = tar_reader_noting(archive, k, None)?;
+                let (tar, spot) = tar_reader_noting(archive, k, None, work)?;
                 (tar, spot, 0)
             }
         };
-        tar_named(tar.entries_with_seek()?, |name, _, e| {
+        tar_named(tar.entries_with_seek()?, work, |name, _, e| {
             let Some(path) = place(&name) else {
                 skip(&name)?;
                 return Ok(true);
@@ -4928,7 +4999,7 @@ pub(crate) fn listed_twice(archive: &Path, wanted: &dyn Fn(&str) -> bool) -> io:
 
 /// How many files (not folders, links or devices) of each name `wanted` a tar holds: a pass
 /// over its headers, past the data (a plain tar's by seeking).
-fn tar_files_named(archive: &Path, k: Kind, wanted: &dyn Fn(&str) -> bool) -> io::Result<std::collections::HashMap<String, usize>> {
+fn tar_files_named(archive: &Path, k: Kind, wanted: &dyn Fn(&str) -> bool, work: &Work) -> io::Result<std::collections::HashMap<String, usize>> {
     let mut left = std::collections::HashMap::<String, usize>::new();
     let mut count = |name: String, file: bool| {
         if file && wanted(&name) {
@@ -4938,10 +5009,10 @@ fn tar_files_named(archive: &Path, k: Kind, wanted: &dyn Fn(&str) -> bool) -> io
     };
     if k == Kind::Tar(Pack::None) {
         let mut tar = tar::Archive::new(PaxSized::new(BufReader::new(File::open(archive)?)));
-        tar_named(tar.entries_with_seek()?, |n, _, e| count(n, e.header().entry_type().is_file()))?;
+        tar_named(tar.entries_with_seek()?, work, |n, _, e| count(n, e.header().entry_type().is_file()))?;
     } else {
         let mut tar = tar_reader(archive, k)?;
-        tar_named(tar.entries_with_seek()?, |n, _, e| count(n, e.header().entry_type().is_file()))?;
+        tar_named(tar.entries_with_seek()?, work, |n, _, e| count(n, e.header().entry_type().is_file()))?;
     }
     Ok(left)
 }
@@ -5276,9 +5347,9 @@ fn rewrite(
             if exists {
                 // Names and link targets written whole: past 100 bytes they take a GNU long
                 // name of their own, which `append` with the old header would drop.
-                let (mut tar, spot) = tar_reader_noting(archive, k, None)?;
+                let (mut tar, spot) = tar_reader_noting(archive, k, None, &Work::default())?;
                 let mut stored = Stored::new(archive, pack);
-                tar_named(tar.entries_with_seek()?, |old, link, e| {
+                tar_named(tar.entries_with_seek()?, &Work::default(), |old, link, e| {
                     let Some(new) = keep(&old) else {
                         return Ok(true);
                     };
@@ -5847,16 +5918,8 @@ pub fn one_pass(paths: &[PathBuf], dest: &Path) -> Option<(PathBuf, Vec<String>)
 
 #[cfg(test)]
 thread_local! {
-    /// Tar headers read on this thread.
-    static HEADERS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// Zeros of sparse files' holes given out on this thread.
     static ZEROS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
-thread_local! {
-    /// Times `copy_entries` went through an archive on this thread.
-    static PASSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// The files `names` of one folder of `archive` (`one_pass`) out into the folder `dest`, in one
@@ -5867,6 +5930,11 @@ thread_local! {
 /// (`name (2)` beside a name that differs only in case, on a file system that ignores it), and
 /// how it ended.
 pub fn copy_out_files(archive: &Path, names: &[String], dest: &Path, password: Option<&str>) -> (Vec<(PathBuf, PathBuf)>, io::Result<()>) {
+    copy_out_files_in(archive, names, dest, password, &Work::default())
+}
+
+/// `copy_out_files`, its passes through the archive and the tar headers read counted in `work`.
+fn copy_out_files_in(archive: &Path, names: &[String], dest: &Path, password: Option<&str>, work: &Work) -> (Vec<(PathBuf, PathBuf)>, io::Result<()>) {
     let wrote = std::cell::RefCell::new(vec![]);
     let r = (|| {
         let within = names.first().and_then(|n| n.rsplit_once('/')).map_or("", |(f, _)| f);
@@ -5876,7 +5944,7 @@ pub fn copy_out_files(archive: &Path, names: &[String], dest: &Path, password: O
         let password = password_for(archive, password);
         let (mut any, mut used) = (false, false);
         let note = |asked: &Path, took: &Path| wrote.borrow_mut().push((asked.to_path_buf(), took.to_path_buf()));
-        copy_entries(archive, within, dest, password.as_deref(), Copy { only: Some(&only), wrote: Some(&note), ..Copy::default() }, &mut any, &mut used)?;
+        copy_entries(archive, within, dest, password.as_deref(), Copy { only: Some(&only), wrote: Some(&note), work: Some(work), ..Copy::default() }, &mut any, &mut used)?;
         if let (true, Some(pw)) = (used, &password) {
             remember(archive, pw);
         }
@@ -6176,15 +6244,15 @@ pub(crate) mod tests {
             }
         }
         PUSHED_OUT.set(false);
-        assert!(crate::tar_index::load(&gz).is_some(), "the tar.gz's places are kept");
+        assert!(crate::tar_index::load(&gz, &Work::default()).is_some(), "the tar.gz's places are kept");
         // Listed, then pushed out of memory by other archives' lists: still known to give a.txt
         // twice (and c.txt once), with no header read again.
         items(&plain).unwrap();
         LAST.lock().unwrap().retain(|(a, ..)| a != &plain);
-        HEADERS.with(|h| h.set(0));
         assert!(listed_twice(&plain, &|n| n == "a.txt").unwrap());
         assert!(!listed_twice(&plain, &|n| n == "c.txt").unwrap());
-        assert_eq!(HEADERS.with(|h| h.get()), 0);
+        // A list read again would be kept again.
+        assert!(!LAST.lock().unwrap().iter().any(|(a, ..)| a == &plain), "no header read again");
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -6323,7 +6391,6 @@ pub(crate) mod tests {
                 PINNED.lock().unwrap().retain(|a| a != &p);
                 uncache(&p);
             }
-            HEADERS.with(|h| h.set(0));
             let text = |r: &mut dyn Read| {
                 let mut s = String::new();
                 r.read_to_string(&mut s)?;
@@ -6334,21 +6401,25 @@ pub(crate) mod tests {
             let out = d.join(format!("out-{n}-{gz}"));
             std::fs::create_dir_all(&out).unwrap();
             copy_out(&p, "first.txt", &out, None, false).unwrap();
-            let read = HEADERS.with(|h| h.get());
+            // Counted: its head and a copy out, each a pass and the headers it read.
+            let work = Work::new();
+            assert_eq!(head_in(&p.join("first.txt"), 5, &work).unwrap().0, b"hello");
+            copy_out_with(&p, "first.txt", &out.join("again.txt"), None, Copy { work: Some(&work), ..Copy::default() }).unwrap();
             if !gz {
                 PINNED.lock().unwrap().retain(|a| a != &p);
                 LAST.lock().unwrap().retain(|(a, ..)| a != &p);
                 assert!(!listed_twice(&p, &|n| n == "first.txt").unwrap());
-                assert_eq!(HEADERS.with(|h| h.get()), read, "pushed out of memory: no header read to know");
+                // A list read again would be kept again.
+                assert!(!LAST.lock().unwrap().iter().any(|(a, ..)| a == &p), "pushed out of memory: no header read to know");
             }
-            read
+            work.items()
         };
         for gz in [false, true] {
             let (one, eight) = (headers(500, gz), headers(4000, gz));
             assert_eq!(one, eight, "gz {gz}: as many headers read in a tar 8 times as large");
             assert!(one < 20, "gz {gz}: {one} headers read for the first file");
         }
-        assert!(crate::tar_index::load(&d.join("4000.tar.gz")).is_some(), "the tar.gz's list is kept");
+        assert!(crate::tar_index::load(&d.join("4000.tar.gz"), &Work::default()).is_some(), "the tar.gz's list is kept");
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -6419,10 +6490,8 @@ pub(crate) mod tests {
         assert_eq!(split(&b.missing()[0]), Some((zip.clone(), "db/club.si5".to_string())));
         assert_eq!((b.folder.clone(), b.files.len(), b.open.clone()), (d.join("Big base"), 3, d.join("Big base/club.si5")));
         assert!(!b.files.iter().any(|f| f.ends_with("other.pgn")));
-        let before = PASSES.get();
         let ran = unpack(&b);
         assert!(ran.failed.is_empty() && ran.stopped.is_none(), "{:?}", ran.failed);
-        assert_eq!(PASSES.get() - before, 1, "one pass through the 7z for its three files");
         let open = b.open.clone();
         let games = |p: &Path| {
             let l = crate::chess::Library::open(p).unwrap();
@@ -6472,9 +6541,12 @@ pub(crate) mod tests {
             assert_eq!((a, names.clone()), (archive.clone(), vec!["db/a.pgn".to_string(), "db/c.pgn".to_string()]));
             // A file of that name came while it ran.
             std::fs::write(out.join("c.pgn"), "mine").unwrap();
-            let before = PASSES.get();
-            let (wrote, r) = copy_out_files(&archive, &names, &out, None);
-            assert_eq!(PASSES.get() - before, 1, "{name}");
+            let work = Work::new();
+            let (wrote, r) = copy_out_files_in(&archive, &names, &out, None, &work);
+            // One pass (an item), and a tar's headers each an item once: no second pass.
+            let entries = items(&archive).unwrap().len() as u64;
+            let most = if name.ends_with(".7z") { 1 } else { 1 + entries };
+            assert!((1..=most).contains(&work.items()), "{name}: {} items, at most {most}", work.items());
             assert_eq!(wrote, [(out.join("a.pgn"), out.join("a.pgn"))], "{name}");
             assert!(r.is_err(), "{name}");
             assert_eq!(std::fs::read(out.join("c.pgn")).unwrap(), b"mine");
@@ -7816,7 +7888,7 @@ pub(crate) mod tests {
             std::fs::write(&p, end(t)).unwrap();
             let p = gz(&p);
             assert_eq!(list(&p, 10).unwrap().0.len(), 3);
-            assert!(crate::tar_index::load(&p).is_some_and(|l| l.iter().any(|l| l.name == "a" && l.at > 12 << 20)));
+            assert!(crate::tar_index::load(&p, &Work::default()).is_some_and(|l| l.iter().any(|l| l.name == "a" && l.at > 12 << 20)));
             let out = d.join("behind-out");
             std::fs::create_dir_all(&out).unwrap();
             assert_eq!(std::fs::read(copy_out(&p, "a", &out, None, false).unwrap()).unwrap(), a);

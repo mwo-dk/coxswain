@@ -2187,7 +2187,7 @@
  "feature.office.try5": "Premi {open} per aprire il file nel suo programma.",
  "feature.old_formats.a1": "Un terminale ha solo celle di caratteri. {properties} e {view} dicono che immagine è: formato, dimensioni in pixel, colori, pagine e livelli. L’anteprima dell’app desktop la disegna.",
  "feature.old_formats.a2": "{open} sul file .mbox lo apre come una cartella, un file .eml per messaggio, in sola lettura. L’anteprima dell’app desktop mostra il messaggio sotto il cursore; {copy} copia fuori i messaggi.",
- "feature.old_formats.a3": "Nell’anteprima dell’app desktop, con i pulsanti ‹ e › accanto a Pagina 1 di 24 sopra l’immagine. Un TIFF con più pagine ha gli stessi pulsanti.",
+ "feature.old_formats.a3": "Nell’anteprima, in entrambe le app: Pagina 1 di 24 sta sopra l’immagine, e la freccia destra o Pag giù passa alla pagina successiva. L’app desktop ha anche i pulsanti ‹ e ›, come un TIFF con più pagine.",
  "feature.old_formats.q1": "Perché l’app da terminale non mostra l’immagine?",
  "feature.old_formats.q2": "Come leggo un solo messaggio di una casella di posta?",
  "feature.old_formats.q3": "Dov’è la pagina successiva di un fumetto?",
