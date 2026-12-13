@@ -2244,7 +2244,7 @@
  "feature.preview_data.what": "Muestra JSON, YAML y TOML como árboles, CSV y libros de cálculo como tablas, bases de datos como tablas y certificados como datos.",
  "feature.preview_data.try1": "Poné el cursor en un archivo .json, .yaml o .toml y apretá {toggle_preview}. App de escritorio: se muestra un árbol plegable, con cantidades por nivel como 12 keys entre llaves, y los dos primeros niveles abiertos. App de terminal: {view} lo abre en el visor integrado.",
  "feature.preview_data.try2": "Hacé clic en un ▶ para abrir un nivel. Árbol / Código fuente cambia al texto.",
- "feature.preview_data.try3": "Andá a un archivo .csv: todas las filas se muestran como una tabla; presioná S para ordenar por una columna y / para filtrar. Un libro (.xlsx, .ods) muestra sus primeras 200 filas, con un botón por hoja.",
+ "feature.preview_data.try3": "Andá a un archivo .csv o un libro (.xlsx, .ods): todas las filas se muestran como una tabla, una pestaña por hoja; presioná S para ordenar por una columna y / para filtrar.",
  "feature.preview_data.try4": "Andá a un archivo SQLite (.db, .sqlite): una pestaña por tabla con todas las filas, y Esquema con los tipos de las columnas. Un archivo Parquet muestra sus primeras 200 filas y su esquema (app de terminal: todas las filas).",
  "feature.preview_data.try5": "Pasá a un certificado .pem o .crt: se muestran su sujeto, su emisor y una línea Vence, en amarillo si faltan menos de 30 días y en rojo cuando ya venció. Apretá {open} para abrir un archivo en su programa.",
  "feature.preview_diagrams.a1": "No. Los tres los dibuja código que viene con Coxswain. PlantUML, D2 y los demás tipos necesitan su programa instalado o un contenedor.",

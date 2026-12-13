@@ -21,6 +21,8 @@ use quick_xml::events::{BytesStart, Event};
 
 use super::{MAX_ENTRY, MAX_TEXT, Text, attr, page_text, start, xml_text};
 
+/// The most times a repeated cell is shown in a grid; the rest only take their places.
+const REPEATS: u32 = 256;
 /// The most sheets read of one workbook. Each is unpacked on its own.
 const MOST_SHEETS: usize = 256;
 /// The most cell formats kept of one workbook. Excel itself stops at 65,490.
@@ -129,8 +131,11 @@ const WHOLE: u64 = 4 << 30;
 
 // ---------------------------------------------------------------- the text, as it grows
 
-/// Starts a line, unless the text is at the start of one.
+/// Starts a line, unless the text is at the start of one. In a grid: the next row.
 fn line(out: &mut Text) {
+    if let Some(g) = out.grid.as_mut() {
+        return g.next_row();
+    }
     if !out.is_empty() && !out.ends_with('\n') {
         out.push('\n');
     }
@@ -146,6 +151,10 @@ fn add(built: &mut String, text: &str) {
 /// becomes a space, so that a row stays a line.
 fn cell(out: &mut Text, text: &str) {
     let text = start(text, MAX_TEXT.saturating_sub(out.len()));
+    // In a grid an empty cell takes its column too.
+    if let Some(g) = out.grid.as_mut() {
+        return g.put(text);
+    }
     if text.is_empty() {
         return;
     }
@@ -155,11 +164,58 @@ fn cell(out: &mut Text, text: &str) {
     out.extend(text.chars().map(|c| if c.is_control() { ' ' } else { c }));
 }
 
-/// A text on a line of its own: the name of a sheet, a note on a cell.
+/// A text on a line of its own: a note on a cell, which a grid leaves out.
 fn alone(out: &mut Text, text: &str) {
+    if out.grid.is_some() {
+        return;
+    }
     line(out);
     cell(out, text);
     line(out);
+}
+
+/// A sheet's name: a line of the text; in a grid, a sheet begins.
+fn sheet(out: &mut Text, name: &str) {
+    match out.grid.as_mut() {
+        Some(g) => g.sheet(name),
+        None => alone(out, name),
+    }
+}
+
+/// Where the next cell lies, for a grid (rows and columns from 0); the text has no places.
+fn at(out: &mut Text, row: Option<u32>, column: Option<u32>) {
+    if let Some(g) = out.grid.as_mut() {
+        g.at(row, column);
+    }
+}
+
+/// A cell's place as Excel writes it, `B5`: row and column from 0.
+fn place(r: &str) -> (Option<u32>, Option<u32>) {
+    let letters = r.bytes().take_while(u8::is_ascii_alphabetic).count();
+    let column = (1..=3).contains(&letters).then(|| r.bytes().take(letters).fold(0u32, |c, b| c * 26 + u32::from(b.to_ascii_uppercase() - b'A') + 1) - 1);
+    let row = r[letters..].parse::<u32>().ok().and_then(|n| n.checked_sub(1));
+    (row, column)
+}
+
+/// A workbook's cells by sheet and place, for the preview's tables, read whole (as far as
+/// `Grid::BYTES`). A web page or text named as a workbook gives one sheet of its lines, its
+/// cells apart by tabs. `None` when it cannot be read.
+pub fn grid(path: &Path) -> Option<super::Grid> {
+    if packed_file(path)? {
+        let mut out = Text::grid();
+        read_into(path, u64::MAX, &mut out)?;
+        return out.grid.take();
+    }
+    let text = text(path, u64::MAX)?;
+    let mut g = super::Grid::default();
+    g.sheet("");
+    for line in text.lines() {
+        g.next_row();
+        for c in line.split('\t') {
+            g.put(c);
+        }
+    }
+    Some(g)
 }
 
 // ---------------------------------------------------------------- numbers and dates
@@ -561,7 +617,7 @@ fn excel(zip: &mut Zip, out: &mut Text) -> Option<()> {
         if out.len() > MAX_TEXT {
             return Some(());
         }
-        alone(out, &name);
+        sheet(out, &name);
         if let Some(p) = parts.iter().find(|p| p[0] == id) {
             zip.stream(&p[2], |sheet| match records {
                 true => xlsb_sheet(sheet, &book, out),
@@ -714,8 +770,17 @@ fn xlsx_sheet(xml: impl Read, book: &Book, out: &mut Text) {
     walk(xml, |part| {
         match part {
             Part::Open(e) => match e.local_name().as_ref() {
-                "row" => line(out),
+                "row" => {
+                    line(out);
+                    let row = attr(e, "r").and_then(|r| r.parse::<u32>().ok()).and_then(|r| r.checked_sub(1));
+                    at(out, row, Some(0));
+                }
                 "c" => {
+                    if out.grid.is_some()
+                        && let Some((row, column)) = attr(e, "r").map(|r| place(&r))
+                    {
+                        at(out, row, column);
+                    }
                     sort = attr(e, "t").unwrap_or_default();
                     format = attr(e, "s").and_then(|s| s.parse().ok()).unwrap_or(0);
                     value.clear();
@@ -879,13 +944,17 @@ fn xlsb_sheet(part: impl Read, book: &Book, out: &mut Text) {
                 0x12 => le32(data, 4).map(|at| book.string(at as usize)),
                 _ => None,
             };
-            cell(out, &shown.unwrap_or_default());
+            // An empty cell gives no text: only its place, in a grid.
+            if let Some(shown) = shown {
+                cell(out, &shown);
+            }
             return out.len() <= MAX_TEXT;
         }
         let format = le32(data, 4).map_or(0, |f| f & 0xFF_FFFF) as usize;
         let shown = match id {
             0x00 => {
                 line(out);
+                at(out, le32(data, 0), Some(0));
                 None
             }
             0x02 => packed(data, 8).map(|v| book.number(v, format)),
@@ -900,7 +969,10 @@ fn xlsb_sheet(part: impl Read, book: &Book, out: &mut Text) {
             0x92 => return false,
             _ => None,
         };
-        cell(out, &shown.unwrap_or_default());
+        if let Some(shown) = shown {
+            at(out, None, le32(data, 0));
+            cell(out, &shown);
+        }
         out.len() <= MAX_TEXT
     });
 }
@@ -912,6 +984,9 @@ fn xlsb_sheet(part: impl Read, book: &Book, out: &mut Text) {
 /// language of the one who wrote it (1.840,00 and 14/03/26), the value does not.
 fn ods(xml: impl Read, out: &mut Text) {
     let (mut value, mut text, mut note) = (None, String::new(), String::new());
+    // A row or cell said to repeat: read once for the text; in a grid its place counts them
+    // all, and a cell with a value is shown in each (as far as `REPEATS`).
+    let (mut rows, mut columns) = (1u32, 1u32);
     let (mut paragraphs, mut noting, mut signed, mut linked) = (0usize, false, false, false);
     walk(xml, |part| {
         let written = if noting { &mut note } else { &mut text };
@@ -923,10 +998,14 @@ fn ods(xml: impl Read, out: &mut Text) {
             Part::Open(e) => match e.local_name().as_ref() {
                 "table" => match attr(e, "name").unwrap_or_default() {
                     name if name.starts_with('\'') && name.contains("'#") => linked = true,
-                    name => alone(out, &name),
+                    name => sheet(out, &name),
                 },
-                "table-row" => line(out),
+                "table-row" => {
+                    line(out);
+                    rows = attr(e, "number-rows-repeated").and_then(|n| n.parse().ok()).unwrap_or(1);
+                }
                 "table-cell" | "covered-table-cell" => {
+                    columns = attr(e, "number-columns-repeated").and_then(|n| n.parse().ok()).unwrap_or(1);
                     value = ods_value(e);
                     text.clear();
                     note.clear();
@@ -943,12 +1022,23 @@ fn ods(xml: impl Read, out: &mut Text) {
                 "s" | "tab" | "line-break" => written.push(' '),
                 _ => {}
             },
+            Part::Close("table-row") => {
+                if let Some(g) = out.grid.as_mut() {
+                    g.rows_skipped(rows.saturating_sub(1));
+                }
+            }
             Part::Close("table-cell" | "covered-table-cell") => {
                 // OnlyOffice writes what went wrong in a formula as a string.
-                if !ERRORS.contains(&text.trim()) {
-                    cell(out, value.as_deref().unwrap_or(&text));
+                let shown = if ERRORS.contains(&text.trim()) { "" } else { value.as_deref().unwrap_or(&text) };
+                cell(out, shown);
+                if let Some(g) = out.grid.as_mut() {
+                    for _ in 1..columns.min(REPEATS) {
+                        g.put(shown);
+                    }
+                    g.skip(columns.saturating_sub(REPEATS));
+                } else {
+                    cell(out, &note);
                 }
-                cell(out, &note);
                 (value, noting, signed, paragraphs) = (None, false, false, 0);
                 text.clear();
                 note.clear();
@@ -1067,7 +1157,7 @@ fn xls<F: Read + std::io::Seek>(file: F, out: &mut Text) -> Option<()> {
     // stream. A file that points every sheet at the same records is stopped by that.
     let mut left = length;
     for (start, sort, name) in sheets {
-        alone(out, &name);
+        sheet(out, &name);
         // A chart or a macro has a sheet of its own, with no cells.
         if sort != Some(0) || records.seek(start).is_none() {
             continue;
@@ -1236,7 +1326,10 @@ fn xls_cell(
         // A string lies in the record that follows and takes the place of the formula.
         0x0006 if le16(data, 12) != Some(0xFFFF) => real(data, 6).map(|v| book.number(v, format)),
         0x0006 if data.get(6) == Some(&1) => data.get(8).map(truth),
+        // In the place of the formula before it, which gave no cell of its own.
         0x0207 => return cell(out, &xls_string(data, 0, 2, unicode).unwrap_or_default()),
+        // A note is no cell of a grid.
+        0x001C if out.grid.is_some() => return,
         // Before 1997 a note on a cell lay in a record like a cell, without a format.
         0x001C if !unicode => xls_string(data, 4, 2, unicode),
         0x0006 | 0x00BD => None,
@@ -1246,7 +1339,12 @@ fn xls_cell(
         line(out);
         *row = le16(data, 0);
     }
-    cell(out, &shown.unwrap_or_default());
+    at(out, le16(data, 0).map(u32::from), le16(data, 2).map(u32::from));
+    // A formula whose string follows, and the first of numbers side by side, give no text
+    // here: in a grid they leave their place to what follows.
+    if let Some(shown) = shown {
+        cell(out, &shown);
+    }
     // Numbers side by side in a row: the first column, a format and a number for each column,
     // the last column.
     if id == 0x00BD {
@@ -1604,7 +1702,7 @@ impl<F> std::io::Seek for Chain<F> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     /// `ods` of a whole document, its text kept.
     fn ods_of(xml: &[u8]) -> String {
         let mut out = Text::new();
@@ -1694,7 +1792,7 @@ mod tests {
         ])
     }
 
-    fn xlsx(path: &Path) {
+    pub(crate) fn xlsx(path: &Path) {
         let workbook = "<workbook xmlns:r=\"r\"><workbookPr date1904=\"false\"/><sheets>\
             <sheet name=\"Budget\" sheetId=\"1\" r:id=\"rId1\"/><sheet name=\"Rejse &amp; æøå\" sheetId=\"2\" r:id=\"rId2\"/></sheets></workbook>";
         let strings = "<sst><si><t>Post</t></si><si><t>Beløb</t></si>\
@@ -3272,6 +3370,84 @@ mod tests {
             "{:?}",
             started.elapsed()
         );
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// The search text of every fixture, held to what it was before the readers learnt cell
+    /// positions for the preview's tables (#1355): nothing is read anew for search.
+    #[test]
+    fn search_text_is_unchanged_by_the_preview_grid() {
+        let d = folder("sheet-unchanged");
+        xlsx(&d.join("budget.xlsx"));
+        xlsb(&d.join("budget.xlsb"));
+        ods_file(&d.join("budget.ods"));
+        std::fs::write(d.join("budget.xls"), compound("Workbook", &xls_stream())).unwrap();
+        let mut all = String::new();
+        for name in ["budget.xlsx", "budget.xlsb", "budget.ods", "budget.xls"] {
+            all += &text(&d.join(name), u64::MAX).unwrap_or_default();
+            all += "\u{0}";
+            let mut whole = String::new();
+            let mut sink = |s: &str| whole.push_str(s);
+            let mut out = Text::to(&mut sink);
+            let _ = read_into(&d.join(name), u64::MAX, &mut out);
+            out.end();
+            all += &whole;
+            all += "\u{0}";
+        }
+        let hash = all.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100000001b3));
+        // Taken on the readers before they knew places.
+        assert_eq!((all.len(), hash), (1144, 2621847569559420171), "{all}");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// A grid's sheet as lines, its cells apart by tabs, empty ones too.
+    fn rows_of(s: &crate::extract::GridSheet) -> Vec<String> {
+        let mut rows: Vec<Vec<String>> = vec![];
+        for (r, c, t) in &s.cells {
+            let (r, c) = (*r as usize, *c as usize);
+            if rows.len() <= r {
+                rows.resize(r + 1, vec![]);
+            }
+            if rows[r].len() <= c {
+                rows[r].resize(c + 1, String::new());
+            }
+            rows[r][c] = t.clone();
+        }
+        rows.into_iter().map(|r| r.join("\t")).collect()
+    }
+
+    #[test]
+    fn the_grid_puts_every_cell_in_its_place() {
+        let d = folder("sheet-grid");
+        xlsx(&d.join("budget.xlsx"));
+        xlsb(&d.join("budget.xlsb"));
+        ods_file(&d.join("budget.ods"));
+        std::fs::write(d.join("budget.xls"), compound("Workbook", &xls_stream())).unwrap();
+        for name in ["budget.xlsx", "budget.xlsb", "budget.ods", "budget.xls"] {
+            let g = grid(&d.join(name)).unwrap();
+            let budget = g.sheets.iter().find(|s| s.name == "Budget").unwrap();
+            // Every format puts the cells where the workbook has them: an empty one keeps its column.
+            let rows = rows_of(budget);
+            assert_eq!(rows[..2], ["Post\tBeløb", "Café München\t1840\t2026-03-14\t12.5%"], "{name}");
+            // The .ods says its empty cell repeats: TRUE lies that many columns on.
+            assert!(rows[2].starts_with("שלום\t你好世界\t\t") && rows[2].ends_with("\tTRUE"), "{name}");
+            assert!(rows[3].ends_with("\t1852.5\t0.3\t\t07:45:10") || name == "budget.ods", "{name}");
+            let rejse = g.sheets.iter().find(|s| s.name == "Rejse & æøå").unwrap();
+            let last = rejse.cells.last().unwrap();
+            assert_eq!(last.2, "3", "{name}");
+            let (row, column) = match name {
+                "budget.xls" => (65535, 255),
+                "budget.ods" => (last.0, last.1),
+                _ => (1048575, 16383),
+            };
+            assert_eq!((last.0, last.1), (row, column), "{name}: at the very end of the sheet");
+            if name == "budget.ods" {
+                assert_eq!(rejse.cells.iter().filter(|c| c.2 == "Ærøskøbing").count(), REPEATS as usize, "a repeated cell shown as far as REPEATS");
+            }
+        }
+        assert_eq!(place("B5"), (Some(4), Some(1)));
+        assert_eq!(place("XFD1048576"), (Some(1048575), Some(16383)));
+        assert_eq!(place("5"), (Some(4), None));
         let _ = std::fs::remove_dir_all(d);
     }
 }

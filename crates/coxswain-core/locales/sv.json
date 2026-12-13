@@ -2194,7 +2194,7 @@
  "feature.preview_data.what": "Visar JSON, YAML och TOML som träd, CSV och arbetsböcker som tabeller, databaser som tabeller, certifikat som fakta.",
  "feature.preview_data.try1": "Ställ markören på en .json-, .yaml- eller .toml-fil och tryck {toggle_preview}. Skrivbordsappen: ett hopfällbart träd visas, med antal per nivå, till exempel 12 keys inom klamrar, och de två första nivåerna är öppna. Terminalappen: {view} öppnar den i den inbyggda visaren.",
  "feature.preview_data.try2": "Klicka på en ▶ för att öppna en nivå. Träd / Källa växlar till texten.",
- "feature.preview_data.try3": "Gå till en .csv-fil: alla rader visas som en tabell; tryck S för att sortera efter en kolumn och / för att filtrera. En arbetsbok (.xlsx, .ods) visar de första 200 raderna, med en knapp per blad.",
+ "feature.preview_data.try3": "Gå till en .csv-fil eller en arbetsbok (.xlsx, .ods): alla rader visas som en tabell, en flik per blad; tryck S för att sortera efter en kolumn och / för att filtrera.",
  "feature.preview_data.try4": "Gå till en SQLite-fil (.db, .sqlite): en flik per tabell med alla rader, och Schema med kolumnernas typer. En Parquet-fil visar de första 200 raderna och sitt schema (terminalappen: alla rader).",
  "feature.preview_data.try5": "Flytta till ett .pem- eller .crt-certifikat: dess ämne, utfärdare och en rad Går ut visas, gul inom 30 dagar och röd när det gått ut. Tryck {open} för att öppna en fil i dess program.",
  "feature.preview_diagrams.a1": "Nej. Alla tre ritas av kod som följer med Coxswain. PlantUML, D2 och de andra sorterna kräver sitt program installerat eller en container.",

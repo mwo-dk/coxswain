@@ -663,6 +663,83 @@ pub(crate) struct Text<'a> {
     pub until: Option<std::time::Instant>,
     /// Whether the reader stopped at `until`, before the end of the file.
     pub late: bool,
+    /// A workbook's cells by position, for the preview's tables (`Text::grid`); the text is
+    /// then not kept.
+    pub grid: Option<Grid>,
+}
+
+/// A workbook's cells by sheet, row and column, as a spreadsheet reader finds them
+/// (`sheet::grid`). A reader that knows where a cell is says so (`at`); one that does not
+/// gives its cells in order, a row at a time.
+#[derive(Debug, Default)]
+pub struct Grid {
+    pub sheets: Vec<GridSheet>,
+    row: Option<u32>,
+    column: u32,
+    bytes: usize,
+}
+
+/// One sheet: its name and its cells that hold something, as (row, column, text).
+#[derive(Debug, Default)]
+pub struct GridSheet {
+    pub name: String,
+    pub cells: Vec<(u32, u32, String)>,
+}
+
+impl Grid {
+    /// The most rows and columns of a sheet, as in Excel: a cell said to be past them is left
+    /// out.
+    pub const ROWS: u32 = 1 << 20;
+    pub const COLUMNS: u32 = 1 << 14;
+    /// The most bytes of cell text kept of a workbook: past it the reader stops.
+    pub const BYTES: usize = 256 << 20;
+
+    pub(crate) fn sheet(&mut self, name: &str) {
+        self.sheets.push(GridSheet { name: name.to_string(), cells: vec![] });
+        (self.row, self.column) = (None, 0);
+    }
+
+    pub(crate) fn next_row(&mut self) {
+        self.row = Some(self.row.map_or(0, |r| r.saturating_add(1)));
+        self.column = 0;
+    }
+
+    pub(crate) fn rows_skipped(&mut self, n: u32) {
+        self.row = self.row.map(|r| r.saturating_add(n));
+    }
+
+    pub(crate) fn at(&mut self, row: Option<u32>, column: Option<u32>) {
+        if let Some(r) = row {
+            self.row = Some(r);
+        }
+        if let Some(c) = column {
+            self.column = c;
+        }
+    }
+
+    /// A cell at the place reached, and the next column.
+    pub(crate) fn put(&mut self, text: &str) {
+        let row = *self.row.get_or_insert(0);
+        if !text.is_empty() && row < Self::ROWS && self.column < Self::COLUMNS && self.bytes <= Self::BYTES {
+            if self.sheets.is_empty() {
+                self.sheet("");
+            }
+            self.bytes += text.len();
+            if let Some(s) = self.sheets.last_mut() {
+                s.cells.push((row, self.column, text.to_string()));
+            }
+        }
+        self.column = self.column.saturating_add(1);
+    }
+
+    /// `n` columns passed over.
+    pub(crate) fn skip(&mut self, n: u32) {
+        self.column = self.column.saturating_add(n);
+    }
+
+    pub(crate) fn full(&self) -> bool {
+        self.bytes > Self::BYTES
+    }
 }
 
 impl std::ops::Deref for Text<'_> {
@@ -683,6 +760,15 @@ impl<'a> Text<'a> {
             waited: std::time::Duration::ZERO,
             until: None,
             late: false,
+            grid: None,
+        }
+    }
+
+    /// No text: a workbook's cells by position (`Grid`), read whole.
+    pub fn grid() -> Text<'a> {
+        Text {
+            grid: Some(Grid::default()),
+            ..Text::new()
         }
     }
 
@@ -703,12 +789,16 @@ impl<'a> Text<'a> {
         self.late
     }
 
-    /// Whether the text goes to a sink.
+    /// Whether the text goes to a sink, or the cells to a grid: either way, read whole.
     pub fn whole(&self) -> bool {
-        self.sink.is_some()
+        self.sink.is_some() || self.grid.is_some()
     }
 
+    /// What is held; for a grid past its bytes, more than any reader keeps, so it stops.
     pub fn len(&self) -> usize {
+        if self.grid.as_ref().is_some_and(Grid::full) {
+            return usize::MAX / 2;
+        }
         self.held.len()
     }
 

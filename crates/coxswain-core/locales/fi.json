@@ -2194,7 +2194,7 @@
  "feature.preview_data.what": "Näyttää JSONin, YAMLin ja TOMLin puina, CSV:n ja työkirjat taulukkoina, tietokannat tauluina ja varmenteet tietoina.",
  "feature.preview_data.try1": "Siirrä kohdistin .json-, .yaml- tai .toml-tiedostoon ja paina {toggle_preview}. Työpöytäsovellus: näkyy supistettava puu, jossa on kunkin tason lukumäärät, kuten 12 keys aaltosulkeissa, ja kaksi ensimmäistä tasoa auki. Päätesovellus: {view} avaa sen sisäisessä katselimessa.",
  "feature.preview_data.try2": "Napsauta ▶ avataksesi tason. Puu / Lähde vaihtaa tekstiin.",
- "feature.preview_data.try3": "Siirry .csv-tiedostoon: kaikki rivit näkyvät taulukkona; S lajittelee sarakkeen mukaan ja / suodattaa. Työkirja (.xlsx, .ods) näyttää ensimmäiset 200 riviä, painike kullekin taulukolle.",
+ "feature.preview_data.try3": "Siirry .csv-tiedostoon tai työkirjaan (.xlsx, .ods): kaikki rivit näkyvät taulukkona, välilehti kullekin taulukolle; S lajittelee sarakkeen mukaan ja / suodattaa.",
  "feature.preview_data.try4": "Siirry SQLite-tiedostoon (.db, .sqlite): välilehti kullekin taululle kaikkine riveineen ja Rakenne sarakkeiden tyyppeineen. Parquet-tiedosto näyttää ensimmäiset 200 riviä ja rakenteensa (päätesovellus: kaikki rivit).",
  "feature.preview_data.try5": "Siirry .pem- tai .crt-varmenteeseen: näkyvät sen kohde, myöntäjä ja Vanhenee-rivi, keltaisena 30 päivän sisällä ja punaisena vanhenemisen jälkeen. Paina {open} avataksesi tiedoston sen ohjelmassa.",
  "feature.preview_diagrams.a1": "Ei. Kaikki kolme piirtää Coxswainin mukana tuleva koodi. PlantUML, D2 ja muut lajit tarvitsevat oman asennetun ohjelmansa tai kontin.",

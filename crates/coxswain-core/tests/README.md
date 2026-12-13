@@ -8,15 +8,13 @@ run (`.github/workflows/nightly.yml`), never on pull requests. `preview_speed.rs
 ## Real files
 
 `real_files.rs` downloads files that Excel and ChessBase made, from where they are published,
-and reads each as the apps do: a workbook's preview text and search text (and its passages
-from the whole file), a ChessBase archive's table of games, every game on the board (no move
+and reads each as the apps do: a workbook's sheets as the preview's tables show them (every
+cell in its place), its text and search text (and its passages from the whole file), a ChessBase archive's table of games, every game on the board (no move
 left unplayed, none cut short), its annotations and Find's line per game; then the search store
-reads the folder of them all and must find each by a word of its own. `gui/src/real-files.test.js`
-then shows each workbook's sheets as the desktop app's table preview does (SheetJS).
+reads the folder of them all and must find each by a word of its own.
 
 ```sh
 COXSWAIN_REAL_FILES=1 cargo test -p coxswain-core --test real_files -- --nocapture
-cd gui && COXSWAIN_REAL_FILES=1 node --test src/real-files.test.js
 ```
 
 - Each file is pinned by its SHA-256 and kept in `target/tmp/real-files` (never the user's

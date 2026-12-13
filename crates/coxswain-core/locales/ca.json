@@ -2244,7 +2244,7 @@
  "feature.preview_data.what": "Mostra JSON, YAML i TOML com a arbres, CSV i llibres de càlcul com a taules, bases de dades com a taules, certificats com a dades.",
  "feature.preview_data.try1": "Poseu el cursor sobre un fitxer .json, .yaml o .toml i premeu {toggle_preview}. Aplicació d'escriptori: es mostra un arbre desplegable, amb recomptes per nivell com 12 claus entre claus, i els dos primers nivells oberts. Aplicació de terminal: {view} l'obre al visor integrat.",
  "feature.preview_data.try2": "Feu clic a un ▶ per obrir un nivell. Arbre / Codi font canvia al text.",
- "feature.preview_data.try3": "Aneu a un fitxer .csv: totes les files es mostren com una taula; premeu S per ordenar per una columna i / per filtrar. Un llibre (.xlsx, .ods) mostra les primeres 200 files, amb un botó per full.",
+ "feature.preview_data.try3": "Aneu a un fitxer .csv o un llibre (.xlsx, .ods): totes les files es mostren com una taula, una pestanya per full; premeu S per ordenar per una columna i / per filtrar.",
  "feature.preview_data.try4": "Aneu a un fitxer SQLite (.db, .sqlite): una pestanya per taula amb totes les files, i Esquema amb els tipus de les columnes. Un fitxer Parquet mostra les primeres 200 files i el seu esquema (aplicació de terminal: totes les files).",
  "feature.preview_data.try5": "Aneu a un certificat .pem o .crt: es mostren el subjecte, l'emissor i una línia Caducitat, en groc dins dels 30 dies i en vermell quan ha caducat. Premeu {open} per obrir un fitxer al seu programa.",
  "feature.preview_diagrams.a1": "No. Tots tres els dibuixa codi que ve amb el Coxswain. PlantUML, D2 i els altres tipus necessiten el seu programa instal·lat o un contenidor.",

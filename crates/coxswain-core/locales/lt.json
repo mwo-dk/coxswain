@@ -2244,7 +2244,7 @@
  "feature.preview_data.what": "JSON, YAML ir TOML rodo kaip medžius, CSV ir skaičiuokles kaip lenteles, duomenų bazes kaip lenteles, sertifikatus kaip faktus.",
  "feature.preview_data.try1": "Užveskite žymeklį ant .json, .yaml arba .toml failo ir paspauskite {toggle_preview}. Darbalaukio programa: rodomas suskleidžiamas medis su kiekvieno lygio skaičiais, pavyzdžiui, 12 raktų riestiniuose skliaustuose; pirmieji du lygiai atverti. Terminalo programa: {view} atidaro jį įtaisytoje žiūryklėje.",
  "feature.preview_data.try2": "Spustelėkite ▶, kad atvertumėte lygį. Medis / Šaltinis perjungia į tekstą.",
- "feature.preview_data.try3": "Eikite į .csv failą: visos eilutės rodomos lentele; S rikiuoja pagal stulpelį, / filtruoja. Darbaknygė (.xlsx, .ods) rodo pirmas 200 eilučių, su mygtuku kiekvienam lapui.",
+ "feature.preview_data.try3": "Eikite į .csv failą ar darbaknygę (.xlsx, .ods): visos eilutės rodomos lentele, skirtukas kiekvienam lapui; S rikiuoja pagal stulpelį, / filtruoja.",
  "feature.preview_data.try4": "Eikite į SQLite failą (.db, .sqlite): skirtukas kiekvienai lentelei su visomis eilutėmis ir Schema su stulpelių tipais. Parquet failas rodo pirmas 200 eilučių ir savo schemą (terminalo programa: visas eilutes).",
  "feature.preview_data.try5": "Pereikite prie .pem arba .crt sertifikato: rodomas jo subjektas, išdavėjas ir eilutė Galioja iki – geltona likus iki 30 dienų, raudona pasibaigus galiojimui. Paspauskite {open}, kad atidarytumėte failą jo programoje.",
  "feature.preview_diagrams.a1": "Ne. Visas tris piešia kodas, pateikiamas kartu su Coxswain. PlantUML, D2 ir kitoms rūšims reikia įdiegtos jų programos arba konteinerio.",

@@ -2115,7 +2115,7 @@
  "feature.preview_data.what": "以樹狀結構顯示 JSON、YAML 和 TOML，以表格顯示 CSV、活頁簿和資料庫，以重點資訊顯示憑證。",
  "feature.preview_data.try1": "把游標移到 .json、.yaml 或 .toml 檔案上並按 {toggle_preview}。桌面版：顯示可摺疊的樹，每一層都有計數，例如大括號裡的 12 keys，前兩層是展開的。終端機版：{view} 在內建檢視器中開啟它。",
  "feature.preview_data.try2": "點選 ▶ 展開一層。「樹狀 / 原始碼」切換到文字。",
- "feature.preview_data.try3": "移到 .csv 檔案：所有列顯示為表格；按 S 依欄排序，按 / 篩選。活頁簿（.xlsx、.ods）顯示前 200 列，每個工作表一個按鈕。",
+ "feature.preview_data.try3": "移到 .csv 檔案或活頁簿（.xlsx、.ods）：所有列顯示為表格，每個工作表一個分頁；按 S 依欄排序，按 / 篩選。",
  "feature.preview_data.try4": "移到 SQLite 檔案（.db、.sqlite）：每個資料表一個分頁，含所有列，另有「結構描述」列出各欄類型。Parquet 檔案顯示前 200 列和結構描述（終端機版：所有列）。",
  "feature.preview_data.try5": "移到 .pem 或 .crt 憑證：顯示它的主體、簽發者與「到期」一行，30 天內為黃色，過期後為紅色。按 {open} 在它的程式中開啟檔案。",
  "feature.preview_diagrams.a1": "不用。這三種都由 Coxswain 內附的程式碼繪製。PlantUML、D2 等其他種類則需要安裝其程式或使用容器。",

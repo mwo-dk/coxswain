@@ -2244,7 +2244,7 @@
  "feature.preview_data.what": "Rāda JSON, YAML un TOML kā kokus, CSV un darbgrāmatas kā tabulas, datubāzes kā tabulas, sertifikātus kā faktus.",
  "feature.preview_data.try1": "Novietojiet kursoru uz .json, .yaml vai .toml faila un nospiediet {toggle_preview}. Darbvirsmas lietotne: redzams sakļaujams koks ar skaitļiem katram līmenim, piemēram, 12 atslēgas figūriekavās; pirmie divi līmeņi ir atvērti. Termināļa lietotne: {view} atver to iebūvētajā skatītājā.",
  "feature.preview_data.try2": "Noklikšķiniet uz ▶, lai atvērtu līmeni. Koks / Avots pārslēdz uz tekstu.",
- "feature.preview_data.try3": "Dodieties uz .csv failu: visas rindas redzamas tabulā; S kārto pēc kolonnas, / filtrē. Darbgrāmata (.xlsx, .ods) rāda pirmās 200 rindas ar pogu katrai lapai.",
+ "feature.preview_data.try3": "Dodieties uz .csv failu vai darbgrāmatu (.xlsx, .ods): visas rindas redzamas tabulā, cilne katrai lapai; S kārto pēc kolonnas, / filtrē.",
  "feature.preview_data.try4": "Dodieties uz SQLite failu (.db, .sqlite): cilne katrai tabulai ar visām rindām un Shēma ar kolonnu tipiem. Parquet fails rāda pirmās 200 rindas un savu shēmu (termināļa lietotne: visas rindas).",
  "feature.preview_data.try5": "Pārejiet uz .pem vai .crt sertifikātu: tiek rādīts tā subjekts, izdevējs un rinda Beidzas — dzeltena 30 dienu laikā un sarkana pēc derīguma beigām. Nospiediet {open}, lai atvērtu failu tā programmā.",
  "feature.preview_diagrams.a1": "Nē. Visas trīs zīmē kods, kas nāk kopā ar Coxswain. PlantUML, D2 un citiem veidiem vajag instalētu to programmu vai konteineru.",

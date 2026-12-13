@@ -2294,7 +2294,7 @@
  "feature.preview_data.what": "Pokazuje JSON, YAML i TOML jako drzewa, CSV i skoroszyty jako tabele, bazy danych jako tabele, certyfikaty jako fakty.",
  "feature.preview_data.try1": "Ustaw kursor na pliku .json, .yaml albo .toml i naciśnij {toggle_preview}. Aplikacja desktopowa: pojawia się zwijane drzewo z liczbą elementów na każdym poziomie, np. 12 keys w nawiasach klamrowych, a dwa pierwsze poziomy są rozwinięte. Aplikacja terminalowa: {view} otwiera go we wbudowanej przeglądarce.",
  "feature.preview_data.try2": "Kliknij ▶, aby rozwinąć poziom. Drzewo / Źródło przełącza na tekst.",
- "feature.preview_data.try3": "Przejdź do pliku .csv: wszystkie wiersze widać w tabeli; S sortuje według kolumny, / filtruje. Skoroszyt (.xlsx, .ods) pokazuje pierwsze 200 wierszy, z przyciskiem dla każdego arkusza.",
+ "feature.preview_data.try3": "Przejdź do pliku .csv lub skoroszytu (.xlsx, .ods): wszystkie wiersze widać w tabeli, karta dla każdego arkusza; S sortuje według kolumny, / filtruje.",
  "feature.preview_data.try4": "Przejdź do pliku SQLite (.db, .sqlite): karta dla każdej tabeli ze wszystkimi wierszami i Schemat z typami kolumn. Plik Parquet pokazuje pierwsze 200 wierszy i swój schemat (aplikacja terminalowa: wszystkie wiersze).",
  "feature.preview_data.try5": "Przejdź do certyfikatu .pem albo .crt: widać jego podmiot, wystawcę i wiersz Wygasa, żółty w ciągu 30 dni i czerwony po wygaśnięciu. Naciśnij {open}, aby otworzyć plik w jego programie.",
  "feature.preview_diagrams.a1": "Nie. Wszystkie trzy rysuje kod dostarczany z Coxswain. PlantUML, D2 i inne rodzaje wymagają zainstalowanego programu albo kontenera.",

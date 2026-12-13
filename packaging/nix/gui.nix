@@ -72,9 +72,6 @@ craneLib.buildPackage (
     npmRoot = "gui";
     npmDeps = importNpmLock {
       npmRoot = ../../gui;
-      # SheetJS comes from a tarball in gui/vendor (`file:` in the lock), which importNpmLock
-      # cannot resolve by itself.
-      packageSourceOverrides."node_modules/xlsx" = ../../gui/vendor/xlsx-0.20.3.tgz;
     };
 
     nativeBuildInputs = common.nativeBuildInputs ++ [

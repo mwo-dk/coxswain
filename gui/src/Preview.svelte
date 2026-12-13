@@ -1,7 +1,7 @@
 <script>
   import { untrack, onDestroy } from "svelte";
   import { ui, tab, item, keyOf, lineHistory, openHistory, openGitView, switchBranch, newBranch, remoteRun, gitTool, openGitConfig, makeSearchable, makeExport, openSpace, convertMedia, resortSoon, convertEbook, transcribe, isSpeech } from "./app.svelte.js";
-  import { pageUrl, renderPptx, renderDrawio, drawioPages, renderMarkdown, renderMermaid, highlight, highlightOff, renderDocx, readSheet, renderNotebook, loadFont, clean, parseData, calendar, contacts, renderGraphviz, renderAsciidoc, readParquet } from "./renderers.js";
+  import { pageUrl, renderPptx, renderDrawio, drawioPages, renderMarkdown, renderMermaid, highlight, highlightOff, renderDocx, renderNotebook, loadFont, clean, parseData, calendar, contacts, renderGraphviz, renderAsciidoc, readParquet } from "./renderers.js";
   import { invoke, convertFileSrc, basename, size, date, age, ageColor, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, CONVERTER, LOCKED, NEEDS_COPY, diskSeen, isOldPicture, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
   import { BomView, ProvenanceView, ChessView, NetronView, GoView } from "./views.js";
   import PluginView from "./PluginView.svelte";
@@ -51,7 +51,7 @@
    *  memory as the archive unpacks it, or else a copy. A deck is read whole. */
   const reads = (f) => (deck(f) ? "whole" : viewerReads(previewKind(f)));
   /** The most of a file read whole: what its reader takes (`bytes`, 25 MB), else `MAX_WHOLE`. */
-  const most = (f) => (["docx", "sheet", "notebook"].includes(previewKind(f)) || deck(f) ? 25 * 1024 * 1024 : MAX_WHOLE);
+  const most = (f) => (["docx", "notebook"].includes(previewKind(f)) || deck(f) ? 25 * 1024 * 1024 : MAX_WHOLE);
   // A `.bin` (maybe an opening book, told by `chess_is_book` below) is read from memory up to 64 MB.
   const direct = $derived(inside && !inHistory && (reads(raw) === "stream" || (reads(raw) === "whole" && raw.size <= most(raw))) && !(/\.bin$/i.test(raw.name) && raw.size > MAX_WHOLE) && !copied.includes(raw.path));
   /** A locked file read from memory whose password is wanted: asked for here, then read again
@@ -380,9 +380,8 @@
     return () => clearTimeout(timer);
   });
 
-  // Documents, notebooks, spreadsheets and fonts, each rendered by a library loaded on first use.
+  // Documents, notebooks and fonts, each rendered by a library loaded on first use.
   let rich = $state(null);
-  let sheetName = $state("");
   $effect(() => {
     const cur = e;
     const k = kind;
@@ -396,7 +395,7 @@
       if (unpacked) failed(cur.path);
       throw err;
     });
-    if (!["docx", "notebook", "sheet", "font", "parquet", "drawio"].includes(k) && !deck) return;
+    if (!["docx", "notebook", "font", "parquet", "drawio"].includes(k) && !deck) return;
     const timer = setTimeout(async () => {
       let r;
       try {
@@ -410,8 +409,6 @@
           const xml = await invoke("drawio_xml", { path: cur.path });
           r = xml ? { drawio: xml, pages: drawioPages(xml) } : { error: t("preview.drawio_none") };
         }
-
-        else r = { sheet: await read(readSheet) };
       } catch (err) {
         r = { error: String(err?.message ?? err) };
       }
@@ -419,12 +416,10 @@
         if (r.face) document.fonts.delete(r.face);
         return;
       }
-      if (r.sheet) sheetName = r.sheet.names[0] ?? "";
       rich = r;
     }, 80);
     return () => clearTimeout(timer);
   });
-  const rows = $derived(rich?.sheet && sheetName ? rich.sheet.rows(sheetName) : []);
 
   // Formats read by the Rust side: SQLite, EPUB, certificates, e-mail, property lists.
   let backend = $state(null);
@@ -1255,15 +1250,6 @@
           <p style:font-size="1.1em">ABCDEFGHIJKLMNOPQRSTUVWXYZ<br />abcdefghijklmnopqrstuvwxyz<br />0123456789 &amp;@#$%*(){"{}"}[]&lt;&gt;?!</p>
           <p style:font-size="0.85em">{t("preview.font_sample3")}</p>
         </div>
-      {:else if rich?.sheet}
-        {#if rich.sheet.names.length > 1}
-          <div class="modes sheets" role="group" aria-label={t("preview.sheet")}>
-            {#each rich.sheet.names as n (n)}<button class:on={n === sheetName} onclick={() => (sheetName = n)}>{n}</button>{/each}
-          </div>
-        {/if}
-        <!-- The first row is the header: 200 rows under it. -->
-        {@render grid(rows)}
-        {#if rows.length > 201}<p class="more">{tn("preview.first_rows", 200)}</p>{/if}
       {:else if kind === "plugin"}
         <PluginView path={e.path} />
       {:else if kind === "text"}

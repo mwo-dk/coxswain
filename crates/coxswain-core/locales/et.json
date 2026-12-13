@@ -2194,7 +2194,7 @@
  "feature.preview_data.what": "Näitab JSON-i, YAML-i ja TOML-i puudena, CSV-d ja töövihikuid tabelitena, andmebaase tabelitena, sertifikaate faktidena.",
  "feature.preview_data.try1": "Pane kursor .json-, .yaml- või .toml-failile ja vajuta {toggle_preview}. Töölauarakendus: näidatakse kokkuvolditavat puud, tasemete kaupa arvudega nagu 12 keys sulgudes, ja kaks esimest taset on avatud. Terminalirakendus: {view} avab selle sisseehitatud vaaturis.",
  "feature.preview_data.try2": "Klõpsa ▶-l, et tase avada. Puu / Lähtekood lülitab teksti peale.",
- "feature.preview_data.try3": "Mine .csv-failile: kõik read on tabelina näha; S sorteerib veeru järgi ja / filtreerib. Töövihik (.xlsx, .ods) näitab esimest 200 rida, iga lehe jaoks nupp.",
+ "feature.preview_data.try3": "Mine .csv-failile või töövihikule (.xlsx, .ods): kõik read on tabelina näha, iga lehe jaoks vahekaart; S sorteerib veeru järgi ja / filtreerib.",
  "feature.preview_data.try4": "Mine SQLite'i failile (.db, .sqlite): iga tabeli jaoks vahekaart kõigi ridadega ja Skeem veergude tüüpidega. Parquet-fail näitab esimest 200 rida ja oma skeemi (terminalirakendus: kõik read).",
  "feature.preview_data.try5": "Liigu .pem- või .crt-sertifikaadile: näidatakse selle subjekt, väljaandja ja rida Aegub, kollane alla 30 päeva jäänuna ja punane pärast aegumist. Vajuta {open}, et avada fail selle programmis.",
  "feature.preview_diagrams.a1": "Ei. Kõiki kolme joonistab kood, mis tuleb Coxswainiga kaasa. PlantUML, D2 ja teised liigid vajavad oma paigaldatud programmi või konteinerit.",

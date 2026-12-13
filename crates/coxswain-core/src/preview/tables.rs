@@ -47,6 +47,8 @@ enum Format {
     Dbf,
     Parquet,
     Csv,
+    /// A workbook: Excel's `.xlsx`, `.xlsm`, `.xlsb`, `.xls`, or OpenDocument's `.ods`.
+    Workbook,
 }
 
 impl Format {
@@ -57,6 +59,7 @@ impl Format {
             ("sqlite", _) => Some(Format::Sqlite),
             ("parquet", _) => Some(Format::Parquet),
             ("sheet", "csv" | "tsv") => Some(Format::Csv),
+            ("sheet", "xlsx" | "xlsm" | "xlsb" | "xls" | "ods") => Some(Format::Workbook),
             _ => None,
         }
     }
@@ -67,6 +70,7 @@ impl Format {
             Format::Dbf => "dBase",
             Format::Parquet => "Parquet",
             Format::Csv => "CSV",
+            Format::Workbook => "Excel",
         }
     }
 }
@@ -112,6 +116,8 @@ enum Data {
     Sqlite(Arc<Mutex<Db>>),
     Dbf(std::fs::File, crate::dbf::Table),
     Parquet(parquet::file::reader::SerializedFileReader<std::fs::File>),
+    /// A workbook's sheets, read whole at open: each its cells (row, column, text) in order.
+    Workbook(Vec<Vec<(u32, u32, String)>>),
     /// `next`: the row the reader is at and its offset, so the next screen reads on.
     Csv { file: BufReader<super::Reader>, sep: u8, utf8: bool, body: u64, next: Option<(u64, u64)> },
 }
@@ -126,6 +132,8 @@ impl std::fmt::Debug for Data {
 #[derive(Debug)]
 pub struct Tables {
     format: Format,
+    /// The format as the preview's title says it.
+    title: &'static str,
     data: Data,
     tables: Vec<Table>,
     index: Arc<Mutex<Vec<Index>>>,
@@ -392,6 +400,25 @@ impl Tables {
                 let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
                 (Data::Parquet(r), vec![table(name, columns, types, None)])
             }
+            Format::Workbook => {
+                // shortcut: a workbook is read whole at open, as today's preview read it (cell
+                // text up to `Grid::BYTES`); read by range when one is too large for that.
+                let grid = crate::extract::sheet::grid(&path).ok_or_else(|| Error::Failed("not a workbook".into()))?;
+                files.work().made(grid.sheets.iter().map(|s| s.cells.len() as u64).sum());
+                let (mut sheets, mut tables) = (vec![], vec![]);
+                for (i, mut g) in grid.sheets.into_iter().enumerate() {
+                    g.cells.sort_unstable_by_key(|c| (c.0, c.1));
+                    let rows = g.cells.last().map_or(0, |c| u64::from(c.0) + 1);
+                    let width = g.cells.iter().map(|c| c.1 + 1).max().unwrap_or(0).min(MAX_FIELDS as u32);
+                    let name = if g.name.is_empty() { format!("{} {}", crate::t!("preview.sheet"), i + 1) } else { g.name };
+                    // Columns as a spreadsheet names them: A, B, … Z, AA.
+                    let columns = (0..width).map(letters).collect();
+                    tables.push(table(name, columns, vec![], None));
+                    index.push(Index { rows, done: true, ..Index::default() });
+                    sheets.push(g.cells);
+                }
+                (Data::Workbook(sheets), tables)
+            }
             Format::Csv => {
                 let mut file = BufReader::new(files.open(0)?);
                 let head = file.fill_buf()?.to_vec();
@@ -409,8 +436,10 @@ impl Tables {
                 (Data::Csv { file, sep, utf8, body, next: Some((0, body)) }, vec![table(name, columns, vec![], None)])
             }
         };
+        let ods = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ods"));
         let mut s = Tables {
             format,
+            title: if ods { "OpenDocument" } else { format.name() },
             data,
             seen: vec![],
             tables,
@@ -459,7 +488,7 @@ impl Tables {
         std::thread::spawn(move || {
             let alive = || !stop.load(Ordering::Relaxed);
             match format {
-                Format::Parquet => {}
+                Format::Parquet | Format::Workbook => {}
                 Format::Sqlite => {
                     let Some(db) = shared else { return };
                     let lock = || db.lock().unwrap_or_else(|e| e.into_inner());
@@ -593,6 +622,27 @@ impl Tables {
                     }
                     out.len() < want
                 });
+            }
+            Data::Workbook(sheets) => {
+                let cells = &sheets[t];
+                for row in from..from.saturating_add(take) {
+                    let Ok(row) = u32::try_from(row) else { break };
+                    let a = cells.partition_point(|c| c.0 < row);
+                    let b = cells.partition_point(|c| c.0 <= row);
+                    if a == cells.len() && row > cells.last().map_or(0, |c| c.0) {
+                        break;
+                    }
+                    let mut shown = vec![];
+                    for (_, column, text) in &cells[a..b] {
+                        let c = *column as usize;
+                        if c >= MAX_FIELDS {
+                            break;
+                        }
+                        shown.resize(c, String::new());
+                        shown.push(cell(text));
+                    }
+                    out.push(shown);
+                }
             }
             Data::Parquet(r) => {
                 use parquet::file::reader::FileReader;
@@ -816,6 +866,18 @@ fn zstd(e: String) -> String {
     if e.contains("zstd") || e.contains("ZSTD") { crate::t!("preview.parquet_zstd") } else { e }
 }
 
+/// A spreadsheet's name of column `n` (from 0): A, B, … Z, AA, AB.
+fn letters(n: u32) -> String {
+    let (mut n, mut out) = (n + 1, vec![]);
+    while n > 0 {
+        n -= 1;
+        out.push(b'A' + (n % 26) as u8);
+        n /= 26;
+    }
+    out.reverse();
+    String::from_utf8(out).unwrap_or_default()
+}
+
 /// A name as an SQL string literal.
 fn quoted_text(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
@@ -905,7 +967,7 @@ impl Preview for Tables {
     }
 
     fn view<'s>(&'s self, out: &mut Arena<'s>) {
-        out.head.title = self.format.name().into();
+        out.head.title = self.title.into();
         out.head.busy = self.seen.iter().any(|s| s.1);
         out.head.status = self.status.as_str().into();
         let n = self.tables.len() as u32;
@@ -1301,6 +1363,25 @@ mod tests {
         let mut a = Arena::default();
         s.chunk(&mut a);
         assert_eq!(a.hits, [2], "the line found, case aside");
+        std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_workbook_gives_each_sheet_with_its_cells_in_place() {
+        let p = temp("budget.xlsx");
+        crate::extract::sheet::tests::xlsx(&p);
+        let mut s = open(&p, "sheet");
+        assert_eq!(s.title, "Excel");
+        let (names, tables) = labels(&mut s);
+        assert_eq!(names, ["Budget · 4", "Rejse & æøå · 1048576"], "a tab a sheet, each with its rows");
+        assert_eq!(tables[0].1, Count::Exact(4));
+        assert_eq!(s.tables[0].columns, ["A", "B", "C", "D", "E"], "columns named as the sheet names them");
+        assert_eq!(rows(&mut s, 1, 1..3), [["Café München", "1840", "2026-03-14", "12.5%", ""], ["שלום", "你好世界", "", "TRUE", ""]], "an empty cell keeps its place");
+        assert_eq!(rows(&mut s, 2, 1048575..1048576)[0].len(), MAX_FIELDS, "a row as wide as is shown");
+        s.event(Event::Sort(1, 1, false)).unwrap();
+        let firsts: Vec<String> = rows(&mut s, 1, 0..4).into_iter().map(|r| r[1].clone()).collect();
+        assert_eq!(firsts, ["1840", "1852.5", "Beløb", "你好世界"], "numbers as numbers, before text, as a spreadsheet sorts");
+        assert_eq!((letters(0), letters(25), letters(26), letters(16383)), ("A".into(), "Z".into(), "AA".into(), "XFD".into()));
         std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
 }

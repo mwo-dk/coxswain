@@ -2194,7 +2194,7 @@
  "feature.preview_data.what": "Zeigt JSON, YAML und TOML als Bäume, CSV und Arbeitsmappen als Tabellen, Datenbanken als Tabellen, Zertifikate als Fakten.",
  "feature.preview_data.try1": "Setzen Sie den Cursor auf eine .json-, .yaml- oder .toml-Datei und drücken Sie {toggle_preview}. Desktop-App: Ein zuklappbarer Baum erscheint, mit Anzahlen je Ebene wie 12 Schlüssel in geschweiften Klammern, die ersten zwei Ebenen offen. Terminal-App: {view} öffnet sie im eingebauten Betrachter.",
  "feature.preview_data.try2": "Klicken Sie auf ein ▶, um eine Ebene zu öffnen. Baum / Quelle schaltet auf den Text um.",
- "feature.preview_data.try3": "Gehen Sie zu einer .csv-Datei: Jede Zeile erscheint in einer Tabelle; S sortiert nach einer Spalte, / filtert. Eine Arbeitsmappe (.xlsx, .ods) zeigt ihre ersten 200 Zeilen, mit einer Schaltfläche pro Blatt.",
+ "feature.preview_data.try3": "Gehen Sie zu einer .csv-Datei oder Arbeitsmappe (.xlsx, .ods): Jede Zeile erscheint in einer Tabelle, ein Reiter pro Blatt; S sortiert nach einer Spalte, / filtert.",
  "feature.preview_data.try4": "Gehen Sie zu einer SQLite-Datei (.db, .sqlite): ein Reiter pro Tabelle mit jeder Zeile, und Schema mit den Typen der Spalten. Eine Parquet-Datei zeigt ihre ersten 200 Zeilen und ihr Schema (Terminal-App: jede Zeile).",
  "feature.preview_data.try5": "Gehen Sie auf ein .pem- oder .crt-Zertifikat: Sein Subjekt, der Aussteller und eine Zeile Läuft ab erscheinen, gelb innerhalb von 30 Tagen und rot nach Ablauf. Drücken Sie {open}, um eine Datei in ihrem Programm zu öffnen.",
  "feature.preview_diagrams.a1": "Nein. Alle drei zeichnet Code, der mit Coxswain kommt. PlantUML, D2 und die anderen Arten brauchen ihr installiertes Programm oder einen Container.",

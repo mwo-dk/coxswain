@@ -2244,7 +2244,7 @@
  "feature.preview_data.what": "Mostra JSON, YAML e TOML come alberi, CSV e cartelle di lavoro come tabelle, database come tabelle, certificati come dati essenziali.",
  "feature.preview_data.try1": "Metti il cursore su un file .json, .yaml o .toml e premi {toggle_preview}. App desktop: compare un albero comprimibile, con i conteggi per livello come 12 keys tra graffe, e i primi due livelli aperti. App da terminale: {view} lo apre nel visualizzatore integrato.",
  "feature.preview_data.try2": "Fai clic su un ▶ per aprire un livello. Albero / Sorgente passa al testo.",
- "feature.preview_data.try3": "Vai su un file .csv: tutte le righe appaiono in una tabella; S ordina per una colonna e / filtra. Una cartella di lavoro (.xlsx, .ods) mostra le prime 200 righe, con un pulsante per foglio.",
+ "feature.preview_data.try3": "Vai su un file .csv o una cartella di lavoro (.xlsx, .ods): tutte le righe appaiono in una tabella, una scheda per foglio; S ordina per una colonna e / filtra.",
  "feature.preview_data.try4": "Vai su un file SQLite (.db, .sqlite): una scheda per tabella con tutte le righe, e Schema con i tipi delle colonne. Un file Parquet mostra le prime 200 righe e il suo schema (app da terminale: tutte le righe).",
  "feature.preview_data.try5": "Spostati su un certificato .pem o .crt: compaiono il soggetto, l’emittente e una riga Scadenza, gialla entro 30 giorni e rossa quando è scaduto. Premi {open} per aprire un file nel suo programma.",
  "feature.preview_diagrams.a1": "No. Tutti e tre sono disegnati da codice incluso in Coxswain. PlantUML, D2 e gli altri tipi richiedono il loro programma installato o un container.",
