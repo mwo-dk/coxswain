@@ -5707,5 +5707,14 @@
  "feature.proposed_edits.try1": "Åbn en fil med partier med {view} og tryk på dens knap der gemmer den spillede linje: Sammenlign åbner med den nye fil.",
  "feature.proposed_edits.try2": "Læs forskellen, og vælg så Gem eller Kassér nederst.",
  "feature.proposed_edits.try3": "Luk forhåndsvisningen og tryk {undo}: ændringen tages tilbage.",
- "propose.waiting": "En ændring venter på Gem eller Kassér"
+ "propose.waiting": "En ændring venter på Gem eller Kassér",
+ "plugins.no_edits": "{name} må ikke foreslå ændringer i filer: dets manifest siger ikke edits = true",
+ "plugins.too_many": "Et plugin viser højst {n} forhåndsvisninger ad gangen: luk en først",
+ "plugin.field_views": "Visninger",
+ "plugin.views_blocks": "Blokke, som Coxswain tegner, i begge programmer",
+ "plugin.views_both": "Sin egen webside i skrivebordsprogrammet, blokke i terminalprogrammet",
+ "plugin.field_edits": "Ændringer i filer",
+ "plugin.edits_none": "Foreslår aldrig nogen",
+ "plugin.web_missing": "Dette plugin giver en webvisning, men dets pakke har ingen web/-mappe",
+ "plugin.web_too_many": "Et plugins web/-mappe rummer højst {files} filer, {size} i alt, fire mapper dybt"
 }

@@ -5707,5 +5707,14 @@
  "feature.proposed_edits.try1": "Ava partiifail klahviga {view} ja vajuta selle nuppu, mis salvestab mängitud liini: Võrdle avaneb uue failiga.",
  "feature.proposed_edits.try2": "Loe erinevust ja vali siis all Salvesta või Loobu.",
  "feature.proposed_edits.try3": "Sulge eelvaade ja vajuta {undo}: muudatus võetakse tagasi.",
- "propose.waiting": "Muudatus ootab Salvesta või Loobu valikut"
+ "propose.waiting": "Muudatus ootab Salvesta või Loobu valikut",
+ "plugins.no_edits": "{name} ei tohi faile muuta pakkuda: selle manifest ei ütle edits = true",
+ "plugins.too_many": "Plugin näitab korraga kuni {n} eelvaadet: sulgege kõigepealt üks",
+ "plugin.field_views": "Vaated",
+ "plugin.views_blocks": "Plokid, mida Coxswain joonistab, mõlemas rakenduses",
+ "plugin.views_both": "Oma veebileht töölauarakenduses, plokid terminalirakenduses",
+ "plugin.field_edits": "Failimuudatused",
+ "plugin.edits_none": "Ei paku kunagi",
+ "plugin.web_missing": "See plugin annab veebivaate, kuid selle paketil pole kausta web/",
+ "plugin.web_too_many": "Plugina kaustas web/ on kuni {files} faili, kokku {size}, neli kausta sügavuti"
 }

@@ -5805,5 +5805,14 @@
  "feature.proposed_edits.try1": "Ouvrez un fichier de parties avec {view} et appuyez sur son bouton qui enregistre la ligne jouée : Comparer s’ouvre avec le nouveau fichier.",
  "feature.proposed_edits.try2": "Lisez la différence, puis choisissez Enregistrer ou Abandonner en bas.",
  "feature.proposed_edits.try3": "Fermez l’aperçu et appuyez sur {undo} : la modification est reprise.",
- "propose.waiting": "Une modification attend Enregistrer ou Abandonner"
+ "propose.waiting": "Une modification attend Enregistrer ou Abandonner",
+ "plugins.no_edits": "{name} ne peut pas proposer de modifications de fichiers : son manifeste ne dit pas edits = true",
+ "plugins.too_many": "Un module montre au plus {n} aperçus à la fois : fermez-en un d’abord",
+ "plugin.field_views": "Vues",
+ "plugin.views_blocks": "Des blocs que Coxswain dessine, dans les deux applications",
+ "plugin.views_both": "Sa propre page web dans l’application de bureau, des blocs dans l’application de terminal",
+ "plugin.field_edits": "Modifications de fichiers",
+ "plugin.edits_none": "N’en propose jamais",
+ "plugin.web_missing": "Ce module donne une vue web, mais son paquet n’a pas de dossier web/",
+ "plugin.web_too_many": "Le dossier web/ d’un module contient au plus {files} fichiers, {size} en tout, sur quatre niveaux"
 }

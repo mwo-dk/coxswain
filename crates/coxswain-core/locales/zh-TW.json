@@ -5620,5 +5620,14 @@
  "feature.proposed_edits.try1": "用 {view} 開啟棋譜檔，按下儲存已下棋步的按鈕：比較會以新檔案開啟。",
  "feature.proposed_edits.try2": "看完差異後，在下方選擇儲存或捨棄。",
  "feature.proposed_edits.try3": "關閉預覽並按 {undo}：變更就會撤回。",
- "propose.waiting": "有變更正等待儲存或捨棄"
+ "propose.waiting": "有變更正等待儲存或捨棄",
+ "plugins.no_edits": "{name} 不能建議修改檔案：其資訊清單未寫 edits = true",
+ "plugins.too_many": "一個外掛程式最多同時顯示 {n} 個預覽：請先關閉一個",
+ "plugin.field_views": "檢視",
+ "plugin.views_blocks": "由 Coxswain 繪製的區塊，兩個應用程式皆可",
+ "plugin.views_both": "桌面應用程式中為其自己的網頁，終端應用程式中為區塊",
+ "plugin.field_edits": "檔案修改",
+ "plugin.edits_none": "從不建議",
+ "plugin.web_missing": "此外掛程式提供網頁檢視，但其套件沒有 web/ 資料夾",
+ "plugin.web_too_many": "外掛程式的 web/ 資料夾最多包含 {files} 個檔案，共 {size}，深四層資料夾"
 }

@@ -5707,5 +5707,14 @@
  "feature.proposed_edits.try1": "Ireki partida-fitxategi bat {view} bidez eta sakatu jokatutako lerroa gordetzen duen botoia: Konparatu irekitzen da fitxategi berriarekin.",
  "feature.proposed_edits.try2": "Irakurri aldea, eta aukeratu behean Gorde edo Baztertu.",
  "feature.proposed_edits.try3": "Itxi aurrebista eta sakatu {undo}: aldaketa atzera egiten da.",
- "propose.waiting": "Aldaketa bat Gorde edo Baztertu zain dago"
+ "propose.waiting": "Aldaketa bat Gorde edo Baztertu zain dago",
+ "plugins.no_edits": "{name} ezin du fitxategietan aldaketarik proposatu: bere manifestuak ez du edits = true esaten",
+ "plugins.too_many": "Plugin batek gehienez {n} aurrebista erakusten ditu aldi berean: itxi bat lehenik",
+ "plugin.field_views": "Ikuspegiak",
+ "plugin.views_blocks": "Coxswainek marrazten dituen blokeak, bi aplikazioetan",
+ "plugin.views_both": "Bere web-orria mahaigaineko aplikazioan, blokeak terminalekoan",
+ "plugin.field_edits": "Fitxategietako aldaketak",
+ "plugin.edits_none": "Ez du inoiz proposatzen",
+ "plugin.web_missing": "Plugin honek web-ikuspegi bat ematen du, baina bere paketeak ez du web/ karpetarik",
+ "plugin.web_too_many": "Plugin baten web/ karpetak gehienez {files} fitxategi ditu, guztira {size}, lau karpeta sakon"
 }

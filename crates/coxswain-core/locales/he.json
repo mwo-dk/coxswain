@@ -5805,5 +5805,14 @@
  "feature.proposed_edits.try1": "פתחו קובץ משחקים עם {view} ולחצו על הכפתור ששומר את הקו ששוחק: השוואה נפתחת עם הקובץ החדש.",
  "feature.proposed_edits.try2": "קראו את ההבדל ובחרו למטה שמירה או דחייה.",
  "feature.proposed_edits.try3": "סגרו את התצוגה המקדימה ולחצו {undo}: השינוי מבוטל.",
- "propose.waiting": "שינוי ממתין לשמירה או לדחייה"
+ "propose.waiting": "שינוי ממתין לשמירה או לדחייה",
+ "plugins.no_edits": "{name} אינו רשאי להציע שינויים בקבצים: המניפסט שלו אינו אומר edits = true",
+ "plugins.too_many": "תוסף מציג לכל היותר {n} תצוגות מקדימות בבת אחת: סגרו אחת קודם",
+ "plugin.field_views": "תצוגות",
+ "plugin.views_blocks": "בלוקים ש־Coxswain מצייר, בשתי האפליקציות",
+ "plugin.views_both": "דף אינטרנט משלו באפליקציית שולחן העבודה, בלוקים באפליקציית המסוף",
+ "plugin.field_edits": "שינויים בקבצים",
+ "plugin.edits_none": "לעולם אינו מציע",
+ "plugin.web_missing": "תוסף זה נותן תצוגת אינטרנט, אך בחבילה שלו אין תיקייה web/",
+ "plugin.web_too_many": "תיקיית web/ של תוסף מכילה לכל היותר {files} קבצים, {size} בסך הכול, בעומק ארבע תיקיות"
 }

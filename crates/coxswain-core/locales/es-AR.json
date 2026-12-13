@@ -5805,5 +5805,14 @@
  "feature.proposed_edits.try1": "Abrí un archivo de partidas con {view} y presioná su botón que guarda la línea jugada: Comparar se abre con el archivo nuevo.",
  "feature.proposed_edits.try2": "Leé la diferencia y elegí Guardar o Descartar abajo.",
  "feature.proposed_edits.try3": "Cerrá la vista previa y presioná {undo}: el cambio se revierte.",
- "propose.waiting": "Un cambio espera Guardar o Descartar"
+ "propose.waiting": "Un cambio espera Guardar o Descartar",
+ "plugins.no_edits": "{name} no puede proponer cambios en archivos: su manifiesto no dice edits = true",
+ "plugins.too_many": "Un complemento muestra como mucho {n} vistas previas a la vez: cerrá una primero",
+ "plugin.field_views": "Vistas",
+ "plugin.views_blocks": "Bloques que dibuja Coxswain, en las dos aplicaciones",
+ "plugin.views_both": "Su propia página web en la aplicación de escritorio, bloques en la de terminal",
+ "plugin.field_edits": "Cambios en archivos",
+ "plugin.edits_none": "Nunca propone ninguno",
+ "plugin.web_missing": "Este complemento da una vista web, pero su paquete no tiene carpeta web/",
+ "plugin.web_too_many": "La carpeta web/ de un complemento tiene como mucho {files} archivos, {size} en total, cuatro carpetas de profundidad"
 }

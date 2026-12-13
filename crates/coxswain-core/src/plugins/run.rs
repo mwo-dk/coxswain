@@ -1,13 +1,10 @@
-//! A file shown through the plugin that claims it (#1199), in both apps: the plugin compiled
-//! once per installed version and kept, the file and its companions opened by Coxswain and
-//! handed in, the call run on the caller's thread (each app calls it off its UI thread), and
-//! the typed result as the apps draw it: plain lines for the terminal app, a picture as a
-//! `data:` address for the desktop app's `<img>`.
+//! The plugins compiled once per installed version and kept (#1199), for the preview sessions
+//! of both apps (`session`), and a file's text for Find and Ask through the plugin that claims
+//! it, in the search helper's limits.
 
-use super::content::Preview;
 use super::registry::Claim;
 use super::{Error, Limits, Plugin, install};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -83,24 +80,9 @@ pub fn loaded(c: &Claim) -> Result<Arc<Plugin>, Error> {
     got
 }
 
-/// The preview of the file at `path` by the plugin read `c` claims it with.
-pub fn preview(path: &Path, c: &Claim) -> Result<Preview, Error> {
-    let plugin = loaded(c)?;
-    let shown = install::open_shown(path).map_err(Error::Io)?;
-    let (more, _missing) = install::companions(path, c.read(), u64::MAX, |_| false);
-    plugin.preview(&c.read, std::iter::once(shown).chain(more).collect(), &Limits::default())
-}
-
-/// The preview as plain lines in a file of its own (`content::lines`), for the terminal app's
-/// viewer, which pages through it.
-pub fn text_copy(path: &Path, p: &Preview) -> std::io::Result<PathBuf> {
-    let name = format!("{}.txt", path.file_name().unwrap_or_default().to_string_lossy());
-    crate::archive::peek_write(path, &name, super::content::lines(p).as_bytes())
-}
-
 /// What a plugin may use for Find and Ask in the search helper: less than a preview, as it runs
 /// on file after file in the background.
-fn helper_limits() -> Limits {
+pub(super) fn helper_limits() -> Limits {
     Limits { memory: 64 * 1024 * 1024, fuel: 1_000_000_000, deadline: std::time::Duration::from_secs(2), ..Limits::default() }
 }
 
@@ -235,10 +217,16 @@ pub fn text(path: &Path, c: &Claim) -> Text {
             return Text::Left { why: gone(id).flatten() };
         }
     };
-    // The clock starts once the files are opened: a slow disk is not the plugin's time.
-    let opened = install::open_shown(path).map(|shown| std::iter::once(shown).chain(text_companions(path, c.read())).collect());
+    // The clock starts once the file is known plain: a slow disk is not the plugin's time.
+    let files = install::open_shown(path).map(|_| {
+        let files = crate::preview::Files::path(path);
+        for p in text_companions(path, c.read()) {
+            files.add(crate::preview::Source::Path(p));
+        }
+        files
+    });
     let began = Instant::now();
-    let got = opened.map_err(Error::Io).and_then(|files| plugin.preview(&c.read, files, &limits));
+    let got = files.map_err(Error::Io).and_then(|files| super::session::Live::open_text_with(&plugin, c, files, &limits)?.all_text());
     let spent = began.elapsed();
     let failed = match &got {
         Ok(_) => false,
@@ -256,12 +244,12 @@ pub fn text(path: &Path, c: &Claim) -> Text {
     if failed && let Some(why) = gone(id) {
         return Text::Left { why };
     }
-    Text::Read(got.ok().map(|p| p.text))
+    Text::Read(got.ok())
 }
 
 /// The companions `read` names for `path`, as this scan's `text_exclude` and `text_max_size`
 /// let them be handed in (#1300): a file Find and Ask never read is never read as another's.
-fn text_companions(path: &Path, read: &super::manifest::Read) -> Vec<std::fs::File> {
+fn text_companions(path: &Path, read: &super::manifest::Read) -> Vec<std::path::PathBuf> {
     let (exclude, max) = RULE.with(|r| r.borrow().clone());
     // Both in lower case: on a file system blind to case, `server.key` opens `server.KEY`, which
     // `*.KEY` leaves out. Leaving out a little more is the safe side.

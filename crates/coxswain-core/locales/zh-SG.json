@@ -5620,5 +5620,14 @@
  "feature.proposed_edits.try1": "用 {view} 打开棋谱文件，按下保存已下着法的按钮：比较会以新文件打开。",
  "feature.proposed_edits.try2": "看完差异后，在下方选择保存或舍弃。",
  "feature.proposed_edits.try3": "关闭预览并按 {undo}：更改就会撤回。",
- "propose.waiting": "有更改正等待保存或舍弃"
+ "propose.waiting": "有更改正等待保存或舍弃",
+ "plugins.no_edits": "{name} 不能建议修改文件：其清单未写 edits = true",
+ "plugins.too_many": "一个插件最多同时显示 {n} 个预览：请先关闭一个",
+ "plugin.field_views": "视图",
+ "plugin.views_blocks": "由 Coxswain 绘制的区块，两个应用皆可",
+ "plugin.views_both": "桌面应用中为其自己的网页，终端应用中为区块",
+ "plugin.field_edits": "文件修改",
+ "plugin.edits_none": "从不建议",
+ "plugin.web_missing": "此插件提供网页视图，但其软件包没有 web/ 文件夹",
+ "plugin.web_too_many": "插件的 web/ 文件夹最多包含 {files} 个文件，共 {size}，深四层文件夹"
 }

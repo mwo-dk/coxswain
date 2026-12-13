@@ -5805,5 +5805,14 @@
  "feature.proposed_edits.try1": "Obriu un fitxer de partides amb {view} i premeu el seu botó que desa la línia jugada: Compara s’obre amb el fitxer nou.",
  "feature.proposed_edits.try2": "Llegiu la diferència i trieu Desa o Descarta a baix.",
  "feature.proposed_edits.try3": "Tanqueu la previsualització i premeu {undo}: el canvi es desfà.",
- "propose.waiting": "Un canvi espera Desa o Descarta"
+ "propose.waiting": "Un canvi espera Desa o Descarta",
+ "plugins.no_edits": "{name} no pot proposar canvis en fitxers: el seu manifest no diu edits = true",
+ "plugins.too_many": "Un connector mostra com a molt {n} visualitzacions alhora: tanqueu-ne una primer",
+ "plugin.field_views": "Vistes",
+ "plugin.views_blocks": "Blocs que dibuixa Coxswain, a les dues aplicacions",
+ "plugin.views_both": "La seva pròpia pàgina web a l’aplicació d’escriptori, blocs a la de terminal",
+ "plugin.field_edits": "Canvis en fitxers",
+ "plugin.edits_none": "Mai no en proposa cap",
+ "plugin.web_missing": "Aquest connector dona una vista web, però el seu paquet no té carpeta web/",
+ "plugin.web_too_many": "La carpeta web/ d’un connector té com a molt {files} fitxers, {size} en total, quatre carpetes de fondària"
 }

@@ -5808,5 +5808,14 @@
  "feature.proposed_edits.try1": "Otevřete soubor s partiemi přes {view} a stiskněte jeho tlačítko, které uloží zahranou linii: Porovnat se otevře s novým souborem.",
  "feature.proposed_edits.try2": "Přečtěte si rozdíl a pak dole zvolte Uložit nebo Zahodit.",
  "feature.proposed_edits.try3": "Zavřete náhled a stiskněte {undo}: změna se vezme zpět.",
- "propose.waiting": "Změna čeká na Uložit nebo Zahodit"
+ "propose.waiting": "Změna čeká na Uložit nebo Zahodit",
+ "plugins.no_edits": "{name} nesmí navrhovat změny souborů: jeho manifest neříká edits = true",
+ "plugins.too_many": "Zásuvný modul ukazuje najednou nejvýš {n} náhledy: nejprve jeden zavřete",
+ "plugin.field_views": "Zobrazení",
+ "plugin.views_blocks": "Bloky, které kreslí Coxswain, v obou aplikacích",
+ "plugin.views_both": "Vlastní webová stránka v aplikaci pro plochu, bloky v aplikaci pro terminál",
+ "plugin.field_edits": "Změny souborů",
+ "plugin.edits_none": "Nikdy žádné nenavrhuje",
+ "plugin.web_missing": "Tento modul dává webové zobrazení, ale jeho balíček nemá složku web/",
+ "plugin.web_too_many": "Složka web/ modulu obsahuje nejvýš {files} souborů, celkem {size}, do hloubky čtyř složek"
 }

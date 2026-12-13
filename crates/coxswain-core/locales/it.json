@@ -5805,5 +5805,14 @@
  "feature.proposed_edits.try1": "Apri un file di partite con {view} e premi il suo pulsante che salva la linea giocata: Confronta si apre con il nuovo file.",
  "feature.proposed_edits.try2": "Leggi la differenza, poi scegli Salva o Scarta in basso.",
  "feature.proposed_edits.try3": "Chiudi l’anteprima e premi {undo}: la modifica viene ritirata.",
- "propose.waiting": "Una modifica attende Salva o Scarta"
+ "propose.waiting": "Una modifica attende Salva o Scarta",
+ "plugins.no_edits": "{name} non può proporre modifiche ai file: il suo manifesto non dice edits = true",
+ "plugins.too_many": "Un plugin mostra al massimo {n} anteprime alla volta: chiudine prima una",
+ "plugin.field_views": "Viste",
+ "plugin.views_blocks": "Blocchi disegnati da Coxswain, in entrambe le app",
+ "plugin.views_both": "Una propria pagina web nell’app desktop, blocchi nell’app da terminale",
+ "plugin.field_edits": "Modifiche ai file",
+ "plugin.edits_none": "Non ne propone mai",
+ "plugin.web_missing": "Questo plugin dà una vista web, ma il suo pacchetto non ha una cartella web/",
+ "plugin.web_too_many": "La cartella web/ di un plugin contiene al massimo {files} file, {size} in tutto, quattro cartelle di profondità"
 }

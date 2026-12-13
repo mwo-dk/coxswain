@@ -1,23 +1,27 @@
 //! Write a [Coxswain](https://github.com/mwo-dk/coxswain) plugin in Rust.
 //!
-//! A plugin reads a file format Coxswain does not read itself and hands back a typed preview
-//! (text, a table, a tree, a picture or a board game), which Coxswain draws in both apps. It runs
-//! as a sealed WebAssembly component: it gets the file it is asked about, read-only and by number,
-//! and nothing else (no files, network or real time; WASI, if a plugin imports it, is sealed).
+//! A plugin previews a file format Coxswain does not read itself. Coxswain opens a *session* on
+//! the file when its preview opens; the plugin answers with a *view*, a list of building blocks
+//! Coxswain draws in both apps (notes, fields, text, tables, trees, pictures, pages, steps, grids,
+//! buttons, choices), or a sealed web page in the desktop app. Each thing the user does (a step,
+//! a pick, a button) is an event the plugin answers with the next view. Large blocks are never
+//! sent whole: a view says how many lines or rows there are, and Coxswain fetches what is on
+//! screen. The plugin runs as a sealed WebAssembly component: it gets the files it is handed,
+//! read-only and by number, and nothing else (no files, network or real time; WASI, if a plugin
+//! imports it, is sealed).
 //!
 //! This crate holds:
 //!
-//! - the contract's bindings, generated from `plugin.wit` (Coxswain's `wit/plugin.wit`): the
-//!   types ([`Preview`], [`Content`], [`Table`] …), the [`Reader`] trait a plugin implements and
-//!   the [`export!`] macro that makes it the component's export;
-//! - [`File`], the file handed in, with [`std::io::Read`] and [`std::io::Seek`];
-//! - builders that keep within the host's [`limits`]: [`TableBuilder`], [`TreeBuilder`],
-//!   [`GameBuilder`], [`picture`], [`text`] and [`preview`]. Coxswain refuses a result past a
-//!   limit as a whole, so a plugin built on these shows the first part of a large file rather
-//!   than an error.
+//! - the contract's bindings, generated from `preview.wit` (Coxswain's `wit/preview.wit`): the
+//!   types ([`View`], [`Block`], [`Event`], [`Next`], [`Want`], [`Chunk`] …);
+//! - the [`Plugin`] trait a plugin implements, and [`export!`] that makes it the component's
+//!   export;
+//! - [`File`], a file handed in, with [`std::io::Read`] and [`std::io::Seek`];
+//! - [`ViewBuilder`] and helpers ([`note`], [`fields`], [`text`], [`table`], [`tree`],
+//!   [`buttons`], [`plain`], [`span`]) that keep within the host's [`limits`]: Coxswain refuses
+//!   a view past a limit as a whole.
 //!
-//! Plugins are a preview: no release of Coxswain carries them yet. Build Coxswain with
-//! `--features plugins` to run one.
+//! Plugins are a preview: they run only in a Coxswain built with plugins on.
 //!
 //! # A plugin
 //!
@@ -25,7 +29,7 @@
 //!
 //! ```toml
 //! [package]
-//! name = "csv-reader"
+//! name = "csv-preview"
 //! version = "0.1.0"
 //! edition = "2024"
 //!
@@ -35,28 +39,38 @@
 //! [dependencies]
 //! # Released with Coxswain, in step with its version. Before the contract is 1.0 it can change
 //! # between Coxswain's minors: `~` keeps the plugin on the minor it was tested with.
-//! coxswain-plugin = "~2.40"
+//! coxswain-plugin = "~2.41"
 //! ```
 //!
-//! `src/lib.rs`:
+//! `src/lib.rs`, a CSV file as a table whose rows Coxswain fetches as the user scrolls:
 //!
 //! ```no_run
-//! use coxswain_plugin::{File, Preview, Reader, TableBuilder, preview};
+//! use coxswain_plugin::*;
 //! use std::io::{BufRead, BufReader};
 //!
-//! struct Csv;
+//! struct Csv {
+//!     columns: Vec<String>,
+//!     rows: Vec<Vec<String>>,
+//! }
 //!
-//! impl Reader for Csv {
-//!     fn read_file(_kind: String) -> Result<Preview, String> {
-//!         let mut lines = BufReader::new(File::input()).lines();
-//!         let header = lines.next().ok_or("an empty file")?.map_err(|e| e.to_string())?;
-//!         let mut table = TableBuilder::new(header.split(',').map(String::from).collect());
-//!         for line in lines {
-//!             let line = line.map_err(|e| e.to_string())?;
-//!             // Past 1,000 rows a row is only counted, so the total is right.
-//!             table.push(line.split(',').map(String::from).collect());
-//!         }
-//!         Ok(preview("CSV", "", table.finish()))
+//! impl Plugin for Csv {
+//!     fn open(_kind: &str, _offer: &Offer, _state: Option<&[u8]>) -> Result<Self, String> {
+//!         let mut lines = BufReader::new(File::input()).lines().map_while(Result::ok);
+//!         let columns = lines.next().ok_or("an empty file")?.split(',').map(String::from).collect();
+//!         let rows = lines.map(|l| l.split(',').map(String::from).collect()).collect();
+//!         Ok(Csv { columns, rows })
+//!     }
+//!
+//!     fn view(&self) -> View {
+//!         let mut v = ViewBuilder::new("CSV");
+//!         v.block(1, 0, table(&self.columns, Count::Exact(self.rows.len() as u64)));
+//!         v.finish()
+//!     }
+//!
+//!     fn fetch(&mut self, _block: u32, _revision: u32, want: Want) -> Result<Chunk, String> {
+//!         let Want::Rows(r) = want else { return Err("not asked for".into()) };
+//!         let rows = self.rows.iter().skip(r.start as usize).take((r.end - r.start) as usize);
+//!         Ok(chunk(Got::Rows(rows.map(|row| row_of(row, self.columns.len())).collect())))
 //!     }
 //! }
 //!
@@ -69,25 +83,26 @@
 //! rustup target add wasm32-unknown-unknown
 //! cargo build --release --target wasm32-unknown-unknown
 //! cargo install wasm-tools
-//! wasm-tools component new target/wasm32-unknown-unknown/release/csv_reader.wasm -o csv-reader.wasm
+//! wasm-tools component new target/wasm32-unknown-unknown/release/csv_preview.wasm -o csv-preview.wasm
 //! ```
 //!
 //! Build for `wasm32-unknown-unknown`: the component imports nothing but the contract. A
 //! `wasm32-wasip2` build imports WASI too, which Coxswain gives sealed (no files, network or real
-//! time; stdout and stderr shown by `coxswain --plugin test`).
-//! The package is a folder holding `csv-reader.wasm` and its `plugin.toml`; `coxswain --plugin test`
-//! runs it on files and checks what it returns.
+//! time; stdout and stderr shown by `coxswain --plugin test`). The package is a folder holding
+//! `csv-preview.wasm` and its `plugin.toml`; `coxswain --plugin test` runs it on files and checks
+//! every answer against the contract.
 
-// The contract and the limits are copies of coxswain-core's (`wit/plugin.wit`,
+// The contract and the limits are copies of coxswain-core's (`wit/preview.wit`,
 // `src/plugins/limits.rs`), so the published crate holds them; CI checks they are the same.
 
 // The generated code names this crate by its name, from inside it too.
 extern crate self as coxswain_plugin;
 
 wit_bindgen::generate!({
-    world: "plugin",
+    world: "previewer",
     path: "wit",
     pub_export_macro: true,
+    export_macro_name: "__export_previewer",
     default_bindings_module: "coxswain_plugin",
     runtime_path: "coxswain_plugin::__rt",
 });
@@ -95,25 +110,155 @@ wit_bindgen::generate!({
 #[doc(hidden)]
 pub use wit_bindgen::rt as __rt;
 
-pub use coxswain::plugin::types::{
-    Board, Content, Field, Game, Picture, PictureFormat, Preview, Table, TreeNode,
+pub use coxswain::preview::types::{
+    App, Ask, Block, BytesBlock, ButtonsBlock, Button, Cell, Change, ChoiceBlock, Chunk, Count, Event, Field, File as FileNumber,
+    Got, GridBlock, GridOn, Kind, Line, Marked, Marks, MediaBlock, Next, Node, Offer, PagerBlock, PictureBlock, PictureSource,
+    Placed, Proposal, Range, Region, Role, Span, SplitBlock, Step, TableBlock, TabsBlock, Target, TextBlock, TimelineBlock,
+    TreeBlock, View, Want, WebBlock,
 };
-/// What a plugin implements: `read_file(kind)` reads file 0 into its preview. `kind` is the id of
-/// the manifest's `[[reads]]` entry the file matched. An error is a short message for the user
-/// (at most 1 KiB is shown).
-pub use exports::coxswain::plugin::reader::Guest as Reader;
 
 /// The contract's limits, as Coxswain checks them (the same file as Coxswain's own).
 pub mod limits {
     include!("limits.rs");
 }
 
-use coxswain::plugin::host;
+use coxswain::preview::host;
+use exports::coxswain::preview::preview as exported;
 use limits::*;
+use std::cell::RefCell;
 use std::io;
 
+/// What a plugin implements: one value of it is one session on a file, alive while its preview
+/// is open. Coxswain calls `open` when the preview opens (and again, with the last view's
+/// `state`, when it reopens a session it stopped while idle), then `view` for what to draw, and
+/// each user event with `event`. An error is a short message for the user (at most 1 KiB is
+/// shown); the session goes on.
+pub trait Plugin: Sized + 'static {
+    /// Opens file 0 ([`File::input`]) for `offer`'s app. `kind` is the id of the manifest's
+    /// `[[reads]]` entry the file matched; `state` the last view's state on a reopen.
+    fn open(kind: &str, offer: &Offer, state: Option<&[u8]>) -> Result<Self, String>;
+
+    /// The kind of view this session gives, one of `offer.kinds` and of the manifest's `kinds`:
+    /// by default blocks.
+    fn kind(&self, _offer: &Offer) -> Kind {
+        Kind::Blocks
+    }
+
+    /// The view now. Called after `open` and after each event answered with [`Reply::View`].
+    fn view(&self) -> View;
+
+    /// A user event: by default nothing changes.
+    fn event(&mut self, _event: Event) -> Result<Reply, String> {
+        Ok(Reply::Same)
+    }
+
+    /// Part of a large block the view named (its id and revision): what is on screen. A
+    /// revision the block no longer has is answered with `Err("stale")`.
+    fn fetch(&mut self, _block: u32, _revision: u32, _want: Want) -> Result<Chunk, String> {
+        Err("nothing to fetch".into())
+    }
+
+    /// Opens file 0 for its text only, for Find and Ask: by default as for a preview in the
+    /// terminal app.
+    fn open_text(kind: &str) -> Result<Self, String> {
+        Self::open(kind, &Offer { app: App::Terminal, kinds: vec![Kind::Blocks], language: "en".into(), width: 80, height: 24 }, None)
+    }
+
+    /// Text for Find and Ask from `cursor` (0 at the start), at most 1 MiB a call: the text and
+    /// the next cursor, none at the end. By default none.
+    fn text(&mut self, _cursor: u64) -> Result<(String, Option<u64>), String> {
+        Ok((String::new(), None))
+    }
+
+    /// Bytes of the last proposal from `offset`, at most `length` (only for a plugin whose
+    /// manifest says `edits = true`).
+    fn proposed(&mut self, _offset: u64, _length: u32) -> Result<Vec<u8>, String> {
+        Err("nothing proposed".into())
+    }
+
+    /// What the user decided about the last proposal.
+    fn decided(&mut self, _saved: bool) -> Result<Reply, String> {
+        Ok(Reply::Same)
+    }
+}
+
+/// The answer to an event: [`Next`] with the new view taken from [`Plugin::view`].
+pub enum Reply {
+    /// The view changed: Coxswain is sent [`Plugin::view`].
+    View,
+    /// Nothing changed.
+    Same,
+    /// A change to file 0, which Coxswain shows, asks about and saves.
+    Propose(Proposal),
+    /// Ask the user for another file, with this prompt.
+    PickFile(String),
+    /// A message to the sealed web view.
+    Message(String),
+}
+
+#[doc(hidden)]
+pub use exported::Guest as __Guest;
+
+#[doc(hidden)]
+pub struct Session<T>(RefCell<T>);
+
+impl<T: Plugin> Session<T> {
+    fn next(&self, r: Reply) -> Next {
+        match r {
+            Reply::View => Next::View(self.0.borrow().view()),
+            Reply::Same => Next::Same,
+            Reply::Propose(p) => Next::Propose(p),
+            Reply::PickFile(p) => Next::PickFile(clip(p, MAX_NAME)),
+            Reply::Message(m) => Next::Reply(m),
+        }
+    }
+}
+
+impl<T: Plugin> exported::GuestSession for Session<T> {
+    fn open(kind: String, offer: Offer, state: Option<Vec<u8>>) -> Result<(exported::Session, Kind, View), String> {
+        let t = T::open(&kind, &offer, state.as_deref())?;
+        let (k, v) = (t.kind(&offer), t.view());
+        Ok((exported::Session::new(Session(RefCell::new(t))), k, v))
+    }
+    fn open_text(kind: String) -> Result<exported::Session, String> {
+        Ok(exported::Session::new(Session(RefCell::new(T::open_text(&kind)?))))
+    }
+    fn event(&self, event: Event) -> Result<Next, String> {
+        let r = self.0.borrow_mut().event(event)?;
+        Ok(self.next(r))
+    }
+    fn fetch(&self, block: u32, revision: u32, want: Want) -> Result<Chunk, String> {
+        self.0.borrow_mut().fetch(block, revision, want)
+    }
+    fn text(&self, cursor: u64) -> Result<(String, Option<u64>), String> {
+        let (t, next) = self.0.borrow_mut().text(cursor)?;
+        Ok((clip(t, MAX_CHUNK), next))
+    }
+    fn proposed(&self, offset: u64, length: u32) -> Result<Vec<u8>, String> {
+        self.0.borrow_mut().proposed(offset, length.min(MAX_CHUNK as u32))
+    }
+    fn decided(&self, saved: bool) -> Result<Next, String> {
+        let r = self.0.borrow_mut().decided(saved)?;
+        Ok(self.next(r))
+    }
+}
+
+/// Makes `$t`, a type implementing [`Plugin`], the component's export.
+#[macro_export]
+macro_rules! export {
+    ($t:ty) => {
+        #[doc(hidden)]
+        struct __CoxswainPlugin;
+        impl $crate::__Guest for __CoxswainPlugin {
+            type Session = $crate::Session<$t>;
+        }
+        $crate::__export_previewer!(__CoxswainPlugin with_types_in $crate);
+    };
+}
+
 /// A file Coxswain handed in: read-only, by number. [`File::input`] is the file asked about;
-/// [`File::companion`] its companions, in the order the manifest's `companions` names them.
+/// [`File::companion`] its companions, in the order the manifest's `companions` names them;
+/// [`File::open`] any number, a file the user picked for the session included.
 ///
 /// Reads go to the host at most 1 MiB at a time; wrap it in a [`std::io::BufReader`] for many
 /// small reads.
@@ -125,13 +270,9 @@ pub struct File {
 }
 
 impl File {
-    /// The file the plugin is asked to read.
+    /// The file the plugin is asked to preview.
     pub fn input() -> File {
-        File::open(0).unwrap_or(File {
-            number: 0,
-            size: 0,
-            at: 0,
-        })
+        File::open(0).unwrap_or(File { number: 0, size: 0, at: 0 })
     }
 
     /// Companion `n` (1 for the first the manifest names); none when it is not there.
@@ -139,12 +280,14 @@ impl File {
         File::open(n).filter(|_| n > 0)
     }
 
-    fn open(number: u32) -> Option<File> {
-        host::size(number).map(|size| File {
-            number,
-            size,
-            at: 0,
-        })
+    /// File `number`; none when the plugin was handed no such file.
+    pub fn open(number: u32) -> Option<File> {
+        host::size(number).map(|size| File { number, size, at: 0 })
+    }
+
+    /// Its number, as a `bytes`, `media` or `web` block names it.
+    pub fn number(&self) -> u32 {
+        self.number
     }
 
     /// Its size in bytes.
@@ -153,8 +296,7 @@ impl File {
     }
 
     /// Up to `length` bytes from `offset` (at most [`limits::MAX_READ`] are asked for at once),
-    /// without moving the position: fewer at the end, none past it (or when the file is not
-    /// there, which Coxswain never does to file 0).
+    /// without moving the position: fewer at the end, none past it.
     pub fn read_at(&self, offset: u64, length: u32) -> Vec<u8> {
         host::read(self.number, offset, length.min(MAX_READ)).unwrap_or_default()
     }
@@ -167,8 +309,7 @@ impl io::Read for File {
         if want == 0 {
             return Ok(0);
         }
-        let got = host::read(self.number, self.at, want)
-            .ok_or_else(|| io::Error::other("the file is not there"))?;
+        let got = host::read(self.number, self.at, want).ok_or_else(|| io::Error::other("the file is not there"))?;
         let n = got.len().min(buf.len());
         buf[..n].copy_from_slice(&got[..n]);
         self.at += n as u64;
@@ -183,8 +324,7 @@ impl io::Seek for File {
             io::SeekFrom::End(d) => self.size.checked_add_signed(d),
             io::SeekFrom::Current(d) => self.at.checked_add_signed(d),
         };
-        let at =
-            at.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "seek out of range"))?;
+        let at = at.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "seek out of range"))?;
         self.at = at;
         Ok(at)
     }
@@ -202,300 +342,154 @@ pub fn clip(mut s: String, max: usize) -> String {
     s
 }
 
-/// A preview, its title and text cut to their limits.
-pub fn preview(title: impl Into<String>, text: impl Into<String>, content: Content) -> Preview {
-    Preview {
-        title: clip(title.into(), MAX_TITLE),
-        text: clip(text.into(), MAX_TEXT),
-        content,
-    }
+/// `v` cut to at most `max` items.
+fn most<T>(mut v: Vec<T>, max: usize) -> Vec<T> {
+    v.truncate(max);
+    v
 }
 
-/// Text content, cut to its limit.
-pub fn text(s: impl Into<String>) -> Content {
-    Content::Text(clip(s.into(), MAX_TEXT))
+/// A run of text in a role, cut to its limit.
+pub fn span(text: impl Into<String>, role: Role) -> Span {
+    Span { text: clip(text.into(), MAX_SPAN), role, link: None }
 }
 
-/// A table that keeps within the limits: at most 256 columns, 1,000 rows and 16 MiB, a cell cut
-/// to 64 KiB, every row given exactly one cell per column (cut, or filled with empty cells).
-/// Rows past the limits are counted, not kept, so the total stays right.
-#[derive(Debug, Clone)]
-pub struct TableBuilder {
-    columns: Vec<String>,
-    rows: Vec<Vec<String>>,
-    bytes: usize,
-    full: bool,
-    seen: u64,
+/// A link: `text` that goes to `to` (a web address opens in the user's browser once they agree;
+/// anything else comes back as [`Event::Follow`]).
+pub fn link(text: impl Into<String>, to: impl Into<String>) -> Span {
+    Span { text: clip(text.into(), MAX_SPAN), role: Role::Link, link: Some(clip(to.into(), MAX_LINK)) }
 }
 
-impl TableBuilder {
-    pub fn new(columns: Vec<String>) -> TableBuilder {
-        let columns: Vec<String> = columns
-            .into_iter()
-            .take(MAX_COLUMNS)
-            .map(|c| clip(c, MAX_CELL))
-            .collect();
-        // 256 names of 64 KiB are 16 MiB at most: the names alone always fit (checked below).
-        let bytes: usize = columns.iter().map(String::len).sum();
-        TableBuilder {
-            columns,
-            rows: Vec::new(),
-            bytes,
-            full: false,
-            seen: 0,
-        }
-    }
-
-    /// Adds a row; false once the table is full (the row is counted, not kept). The first row
-    /// that does not fit in the 16 MiB fills the table, even when later rows would be smaller,
-    /// so the rows kept are always the file's first ones.
-    pub fn push(&mut self, row: Vec<String>) -> bool {
-        self.seen += 1;
-        if self.full {
-            return false;
-        }
-        let mut row: Vec<String> = row
-            .into_iter()
-            .take(self.columns.len())
-            .map(|c| clip(c, MAX_CELL))
-            .collect();
-        row.resize(self.columns.len(), String::new());
-        let bytes: usize = row.iter().map(String::len).sum();
-        if self.rows.len() == MAX_ROWS || self.bytes + bytes > MAX_TABLE {
-            self.full = true;
-            return false;
-        }
-        self.bytes += bytes;
-        self.rows.push(row);
-        true
-    }
-
-    /// Whether more rows would only be counted.
-    pub fn is_full(&self) -> bool {
-        self.full || self.rows.len() == MAX_ROWS
-    }
-
-    /// The table, its total the rows pushed. Push every row, or use [`Self::finish_with_total`].
-    pub fn finish(self) -> Content {
-        let total = self.seen;
-        self.finish_with_total(Some(total))
-    }
-
-    /// The table with the total the plugin knows (at least the rows kept), or none.
-    pub fn finish_with_total(self, total: Option<u64>) -> Content {
-        let kept = self.rows.len() as u64;
-        Content::Table(Table {
-            columns: self.columns,
-            rows: self.rows,
-            total: total.map(|t| t.max(kept)),
-        })
-    }
+/// A line of plain text.
+pub fn plain(text: impl Into<String>) -> Line {
+    vec![span(text, Role::Plain)]
 }
 
-/// A tree within the limits, given in pre-order: at most 100,000 nodes and 32 MiB of labels and
-/// details (so the whole result stays under its 64 MiB), each cut to 4 KiB, a node's depth at
-/// most one deeper than the node before it and at most 256.
-#[derive(Debug, Clone, Default)]
-pub struct TreeBuilder {
-    nodes: Vec<TreeNode>,
-    bytes: usize,
-    full: bool,
+/// A short text, its lines as written, in all at most 64 KiB.
+pub fn note(text: &str) -> Block {
+    let text = clip(text.to_string(), MAX_SPAN);
+    Block::Note(most(text.lines().map(plain).collect(), MAX_LIST))
 }
 
-/// What a tree's labels and details may hold together.
-pub const MAX_TREE_BYTES: usize = 32 * MIB;
-
-// What each builder can make stays within the whole result's budget, as the host counts it while
-// lifting (string bytes, and each list element at the host's size of it, at most 64 bytes here),
-// beside a full title and text: a change to the limits that breaks this fails the build.
-const HEAD_BYTES: usize = MAX_TITLE + MAX_TEXT;
-const _: () = assert!(HEAD_BYTES + MAX_TREE_BYTES + MAX_TREE_NODES * 64 <= MAX_RESULT);
-const _: () = assert!(HEAD_BYTES + MAX_TABLE + (MAX_ROWS + 1) * MAX_COLUMNS * 64 <= MAX_RESULT);
-const _: () = assert!(HEAD_BYTES + MAX_PICTURE + MAX_LABEL <= MAX_RESULT);
-const _: () = assert!(MAX_COLUMNS * MAX_CELL <= MAX_TABLE);
-
-impl TreeBuilder {
-    pub fn new() -> TreeBuilder {
-        TreeBuilder::default()
-    }
-
-    /// Adds a node, its depth lowered to what may follow the node before; false once full.
-    pub fn push(
-        &mut self,
-        depth: u32,
-        label: impl Into<String>,
-        detail: impl Into<String>,
-    ) -> bool {
-        let (label, detail) = (
-            clip(label.into(), MAX_LABEL),
-            clip(detail.into(), MAX_LABEL),
-        );
-        let bytes = label.len() + detail.len();
-        if self.full || self.nodes.len() == MAX_TREE_NODES || self.bytes + bytes > MAX_TREE_BYTES {
-            self.full = true;
-            return false;
-        }
-        let most = self
-            .nodes
-            .last()
-            .map_or(0, |n| n.depth + 1)
-            .min(MAX_TREE_DEPTH);
-        self.bytes += bytes;
-        self.nodes.push(TreeNode {
-            depth: depth.min(most),
-            label,
-            detail,
-        });
-        true
-    }
-
-    pub fn is_full(&self) -> bool {
-        self.full || self.nodes.len() == MAX_TREE_NODES
-    }
-
-    pub fn finish(self) -> Content {
-        Content::Tree(self.nodes)
-    }
+/// Name and value pairs, each cut to its limit, at most 256.
+pub fn fields<N: Into<String>, V: Into<String>>(pairs: impl IntoIterator<Item = (N, V)>) -> Block {
+    Block::Fields(pairs.into_iter().take(MAX_LIST).map(|(n, v)| Field { name: clip(n.into(), MAX_NAME), value: clip(v.into(), MAX_SPAN) }).collect())
 }
 
-/// A board game within the limits: its pieces and starting position, then each move with the
-/// position after it, up to 10,000 moves.
-#[derive(Debug, Clone)]
-pub struct GameBuilder {
-    game: Game,
+/// A text block of `lines` lines, fetched as [`Want::Lines`]; `language` ("rust", "json") asks
+/// Coxswain to highlight it, empty for the plugin's own roles.
+pub fn text(lines: Count, language: &str) -> Block {
+    Block::Text(TextBlock { lines, language: clip(language.into(), MAX_NAME), wrap: false })
 }
 
-impl GameBuilder {
-    /// `pieces` are the names a square's number stands for (1 for the first), at most 255 of
-    /// 1 to 16 bytes each; `start` the position before the first move.
-    pub fn new(pieces: Vec<String>, start: Board) -> Result<GameBuilder, String> {
-        if pieces.len() > MAX_PIECES {
-            return Err(format!("more than {MAX_PIECES} pieces"));
-        }
-        if let Some(p) = pieces.iter().find(|p| p.is_empty() || p.len() > MAX_PIECE) {
-            return Err(format!(
-                "a piece's name must be 1 to {MAX_PIECE} bytes: {p:?}"
-            ));
-        }
-        let b = GameBuilder {
-            game: Game {
-                fields: Vec::new(),
-                pieces,
-                moves: Vec::new(),
-                positions: Vec::new(),
-            },
-        };
-        b.fits(&start)?;
-        let mut b = b;
-        b.game.positions.push(start);
-        Ok(b)
-    }
-
-    fn fits(&self, b: &Board) -> Result<(), String> {
-        let sides = 1..=MAX_BOARD_SIDE;
-        if !sides.contains(&b.files) || !sides.contains(&b.ranks) {
-            return Err(format!(
-                "a board is {} by {}, each side 1 to {MAX_BOARD_SIDE}",
-                b.files, b.ranks
-            ));
-        }
-        if b.squares.len() != usize::from(b.files) * usize::from(b.ranks) {
-            return Err(format!(
-                "a board has {} squares for {} by {}",
-                b.squares.len(),
-                b.files,
-                b.ranks
-            ));
-        }
-        match b
-            .squares
-            .iter()
-            .find(|&&s| usize::from(s) > self.game.pieces.len())
-        {
-            Some(s) => Err(format!(
-                "a square names piece {s} of {}",
-                self.game.pieces.len()
-            )),
-            None => Ok(()),
-        }
-    }
-
-    /// A header field, both parts cut to their limits; false past 256 fields.
-    pub fn field(&mut self, name: impl Into<String>, value: impl Into<String>) -> bool {
-        if self.game.fields.len() == MAX_FIELDS {
-            return false;
-        }
-        self.game.fields.push(Field {
-            name: clip(name.into(), MAX_FIELD_NAME),
-            value: clip(value.into(), MAX_FIELD_VALUE),
-        });
-        true
-    }
-
-    /// A move (cut to 64 bytes) and the position after it: false once 10,000 moves are kept, an
-    /// error when the board does not fit the game.
-    pub fn push(&mut self, mv: impl Into<String>, after: Board) -> Result<bool, String> {
-        if self.game.moves.len() == MAX_MOVES {
-            return Ok(false);
-        }
-        self.fits(&after)?;
-        self.game.moves.push(clip(mv.into(), MAX_MOVE));
-        self.game.positions.push(after);
-        Ok(true)
-    }
-
-    pub fn finish(self) -> Content {
-        Content::Game(self.game)
-    }
+/// A table of `columns` and `rows` rows, fetched as [`Want::Rows`]; no sort, no query.
+pub fn table(columns: &[String], rows: Count) -> Block {
+    Block::Table(TableBlock { columns: names(columns), rows, sorted: None, query: false })
 }
 
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+/// A tree of `roots` roots with `columns` after the label, fetched as [`Want::Children`].
+pub fn tree(columns: &[String], roots: Count) -> Block {
+    Block::Tree(TreeBlock { columns: most(names(columns), MAX_TREE_COLUMNS), roots, sorted: None })
+}
 
-/// A picture, checked as Coxswain checks it: at most 32 MiB; a PNG with its signature and a
-/// header of at most 16,384 pixels a side and 64 megapixels; an SVG in UTF-8. The alt text is cut
-/// to 4 KiB.
-pub fn picture(
-    format: PictureFormat,
-    data: Vec<u8>,
-    alt: impl Into<String>,
-) -> Result<Content, String> {
-    if data.len() > MAX_PICTURE {
-        return Err(format!(
-            "the picture is larger than {} MiB",
-            MAX_PICTURE / MIB
-        ));
+fn names(v: &[String]) -> Vec<String> {
+    v.iter().take(MAX_LIST).map(|s| clip(s.clone(), MAX_NAME)).collect()
+}
+
+/// A button: its id (sent back in [`Event::Press`]; never starting with `app:`) and label.
+pub fn button(id: &str, label: &str) -> Button {
+    Button { id: clip(id.into(), MAX_NAME), label: clip(label.into(), MAX_NAME), key: String::new(), enabled: true, prompt: String::new() }
+}
+
+/// A row of buttons, at most 256.
+pub fn buttons(b: Vec<Button>) -> Block {
+    Block::Buttons(ButtonsBlock { buttons: most(b, MAX_LIST) })
+}
+
+/// A table row: one line a cell, exactly `columns` of them (cut, or filled with empty cells),
+/// each cut to 64 KiB.
+pub fn row_of(cells: &[String], columns: usize) -> Vec<Line> {
+    (0..columns).map(|i| plain(cells.get(i).cloned().unwrap_or_default())).collect()
+}
+
+/// A fetch's answer without marks.
+pub fn chunk(got: Got) -> Chunk {
+    Chunk { got, marks: vec![] }
+}
+
+/// A view built block by block: [`ViewBuilder::block`] adds one and gives its index;
+/// [`ViewBuilder::child`] adds one under a container (a split or tabs) at a later index, as
+/// the contract wants. Block 0 is the root: with more than one block, make it a container.
+pub struct ViewBuilder {
+    view: View,
+}
+
+impl ViewBuilder {
+    pub fn new(title: &str) -> ViewBuilder {
+        ViewBuilder { view: View { title: clip(title.into(), MAX_TITLE), blocks: vec![], focus: None, busy: false, ask: None, status: String::new(), state: vec![] } }
     }
-    match format {
-        PictureFormat::Png => {
-            if data.len() < 24 || !data.starts_with(PNG) || &data[12..16] != b"IHDR" {
-                return Err("no PNG signature and header".into());
+
+    /// Adds a block with its id (unique in the session) and revision; its index.
+    pub fn block(&mut self, id: u32, revision: u32, block: Block) -> u32 {
+        self.view.blocks.push(Placed { id, revision, block });
+        self.view.blocks.len() as u32 - 1
+    }
+
+    /// Adds a block under the container at `parent` (a split, which then shares its space
+    /// evenly; or tabs, with the tab's `label`); its index.
+    pub fn child(&mut self, parent: u32, label: &str, id: u32, revision: u32, block: Block) -> u32 {
+        let at = self.block(id, revision, block);
+        match self.view.blocks.get_mut(parent as usize).map(|p| &mut p.block) {
+            Some(Block::Split(s)) if s.children.len() < MAX_SPLIT => {
+                s.children.push(at);
+                let n = s.children.len() as u8;
+                s.shares = (0..n).map(|i| 100 / n + u8::from(i < 100 % n)).collect();
             }
-            let side = |at: usize| {
-                u32::from_be_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]])
-            };
-            let (w, h) = (side(16), side(20));
-            if w == 0
-                || h == 0
-                || w > MAX_PICTURE_SIDE
-                || h > MAX_PICTURE_SIDE
-                || u64::from(w) * u64::from(h) > MAX_PICTURE_PIXELS
-            {
-                return Err(format!(
-                    "the PNG is {w} by {h} pixels, at most {MAX_PICTURE_SIDE} a side and 64 megapixels"
-                ));
+            Some(Block::Tabs(t)) => {
+                t.children.push(at);
+                t.labels.push(clip(label.into(), MAX_NAME));
             }
+            _ => {}
         }
-        PictureFormat::Svg => {
-            if std::str::from_utf8(&data).is_err() {
-                return Err("the SVG is not UTF-8".into());
-            }
-        }
+        at
     }
-    Ok(Content::Picture(Picture {
-        format,
-        data,
-        alt: clip(alt.into(), MAX_LABEL),
-    }))
+
+    /// A line for the status bar.
+    pub fn status(&mut self, s: &str) -> &mut Self {
+        self.view.status = clip(s.into(), MAX_NAME);
+        self
+    }
+
+    /// Work still going on that changes the view by itself: Coxswain sends [`Event::Tick`].
+    pub fn busy(&mut self, busy: bool) -> &mut Self {
+        self.view.busy = busy;
+        self
+    }
+
+    /// What `open` is handed back when Coxswain reopens the session (at most 64 KiB, else none).
+    pub fn state(&mut self, state: Vec<u8>) -> &mut Self {
+        self.view.state = if state.len() <= MAX_STATE { state } else { vec![] };
+        self
+    }
+
+    /// A question to answer before anything else.
+    pub fn ask(&mut self, question: &str, options: Vec<String>) -> &mut Self {
+        self.view.ask = Some(Ask { question: clip(question.into(), MAX_NAME), options: names(&options) });
+        self
+    }
+
+    pub fn finish(self) -> View {
+        self.view
+    }
+}
+
+/// A split of the blocks after it, side by side (`across`) or one above another.
+pub fn split(across: bool) -> Block {
+    Block::Split(SplitBlock { across, children: vec![], shares: vec![] })
+}
+
+/// Tabs of the blocks after it.
+pub fn tabs() -> Block {
+    Block::Tabs(TabsBlock { labels: vec![], children: vec![], shown: 0 })
 }
 
 #[cfg(test)]

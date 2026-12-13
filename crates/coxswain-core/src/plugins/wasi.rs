@@ -95,6 +95,15 @@ impl Wasi {
     }
 }
 
+impl Wasi {
+    /// A new call of a session's: its own budget, as large as the call's fuel. What the session
+    /// holds (its handles, its clock) stays.
+    pub fn renew(&mut self, fuel: u64) {
+        self.fuel = fuel;
+        self.spent = 0;
+    }
+}
+
 /// The trap for a function whose handle cannot exist.
 fn gone<T>() -> WResult<T> {
     wasmtime::bail!("no such handle")

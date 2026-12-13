@@ -1,13 +1,15 @@
-# The sample plugin's manifest: plugins/build.sh puts it beside sample.wasm in target/sample-plugin/,
-# a package `coxswain --plugin install` and `--plugin test` take.
+# The sample plugin's manifest: plugins/build.sh puts it beside sample.wasm and web/ in
+# target/sample-plugin/, a package `coxswain --plugin install` and `--plugin test` take. It gives
+# both kinds of view (`web` for its "web" sample, in the desktop app).
 [plugin]
 id = "sample"
 name = "Sample reader"
 publisher = "Coxswain"
-version = "0.1.0"
-contract = "0.1"
+version = "0.2.0"
+contract = "0.2"
 kind = "wasm"
 entry = "sample.wasm"
+kinds = ["web", "blocks"]
 
 [[reads]]
 id = "sample"

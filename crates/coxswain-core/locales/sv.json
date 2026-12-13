@@ -5707,5 +5707,14 @@
  "feature.proposed_edits.try1": "Öppna en fil med partier med {view} och tryck på dess knapp som sparar den spelade linjen: Jämför öppnas med den nya filen.",
  "feature.proposed_edits.try2": "Läs skillnaden och välj sedan Spara eller Kassera längst ned.",
  "feature.proposed_edits.try3": "Stäng förhandsvisningen och tryck {undo}: ändringen tas tillbaka.",
- "propose.waiting": "En ändring väntar på Spara eller Kassera"
+ "propose.waiting": "En ändring väntar på Spara eller Kassera",
+ "plugins.no_edits": "{name} får inte föreslå ändringar i filer: dess manifest säger inte edits = true",
+ "plugins.too_many": "Ett tillägg visar högst {n} förhandsvisningar åt gången: stäng en först",
+ "plugin.field_views": "Vyer",
+ "plugin.views_blocks": "Block som Coxswain ritar, i båda apparna",
+ "plugin.views_both": "En egen webbsida i skrivbordsappen, block i terminalappen",
+ "plugin.field_edits": "Ändringar i filer",
+ "plugin.edits_none": "Föreslår aldrig några",
+ "plugin.web_missing": "Det här tillägget ger en webbvy, men paketet har ingen web/-mapp",
+ "plugin.web_too_many": "Ett tilläggs web/-mapp rymmer högst {files} filer, {size} totalt, fyra mappar djupt"
 }

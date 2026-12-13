@@ -26,7 +26,6 @@ mod replace;
 mod guide;
 mod settings;
 #[cfg(feature = "plugins")]
-mod plugin_view;
 #[cfg(feature = "plugins")]
 mod settings_plugins;
 mod setup;
@@ -48,7 +47,15 @@ use coxswain_core::history::{self, Lasts};
 use coxswain_core::helper::{self, Client};
 use coxswain_core::find::{self, Found, Kind, Off, Row};
 use coxswain_core::index::{self, State};
-use coxswain_core::preview::{Files, Offer, Preview, Session};
+use coxswain_core::preview::{Files, Host, Offer, Preview, Session};
+
+/// A plugin's session opened on its thread (`App::open_plugin`).
+#[cfg(feature = "plugins")]
+struct PluginOpened {
+    file: PathBuf,
+    name: String,
+    host: Result<Host<Session>, String>,
+}
 use coxswain_core::tools::Line;
 use coxswain_core::undo::Record;
 use ratatui::crossterm::event::{self, Event, KeyCode as CK, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
@@ -882,9 +889,10 @@ pub struct App {
     /// each type now.
     #[cfg(feature = "plugins")]
     pub(crate) plugins_changed: bool,
-    /// F3 on a file a plugin shows: its preview made on a thread (`plugin_view`).
+    /// F3 on a file a plugin shows: its session opened on a thread (`open_plugin`), the UI
+    /// drawing on meanwhile; the file and the plugin's name come back with it.
     #[cfg(feature = "plugins")]
-    plugin_view: Option<mpsc::Receiver<plugin_view::Made>>,
+    plugin_opening: Option<mpsc::Receiver<PluginOpened>>,
     /// Checksums being made or checked, on their thread.
     work: Option<Work>,
     /// What opens once the copy under way is whole: a game database unpacked beside its
@@ -1266,7 +1274,7 @@ impl App {
             #[cfg(feature = "plugins")]
             plugins_changed: false,
             #[cfg(feature = "plugins")]
-            plugin_view: None,
+            plugin_opening: None,
             work: None,
             open_after: None,
             remote: None,
@@ -2075,12 +2083,12 @@ impl App {
                     // Which viewer: the core's table and, where a name is not enough, the bytes
                     // (`viewers::detect`), as the desktop app's preview has it.
                     // A file a plugin shows (Coxswain does not read it itself, or the plugin
-                    // was chosen for its type in Settings → Plugins): its preview, as text.
+                    // was chosen for its type in Settings → Plugins): its session, in blocks.
                     #[cfg(feature = "plugins")]
                     if a == Action::View
                         && let Some(c) = coxswain_core::plugins::registry::claim(&e)
                     {
-                        return self.plugin_view(e, c);
+                        return self.open_plugin(e, c.manifest.name);
                     }
                     if a != Action::View {
                         return self.view_or_edit(a, &e);
@@ -2092,6 +2100,9 @@ impl App {
                     let offer = Offer::terminal(coxswain_core::i18n::language(), w.into(), h.into());
                     match Session::open(Files::path(e.clone()), any, &offer, None) {
                         Ok((Session::Legacy(_), _)) => self.legacy_view(e, any),
+                        // `detect_any` never names the plugins' kind: their door is above.
+                        #[cfg(feature = "plugins")]
+                        Ok((Session::Plugin(_), _)) => {}
                         Err(err) => self.status = Some(err.to_string()),
                     }
                 }
@@ -2361,6 +2372,58 @@ impl App {
         };
         let items = vec![MenuItem { key: "t".into(), label, run, group: None }];
         self.dialog = Some(Dialog::Menu { title, filter: String::new(), items, cursor: 0, direct: true, feature: "full_guide", back: Some(Box::new(Dialog::View { v, back })) });
+    }
+
+    /// F3 on a file a plugin shows: its session opened on a thread (compiling the plugin, its
+    /// `open`, a call ends at its fuel, memory or deadline), then shown in blocks with the
+    /// plugin's name before its buttons. An error is said on the status line, never ends the app.
+    #[cfg(feature = "plugins")]
+    fn open_plugin(&mut self, file: PathBuf, name: String) {
+        // One at a time: F3 again while one opens says so, and starts nothing.
+        if self.plugin_opening.is_some() {
+            return self.status = Some(t!("plugins.busy_tui"));
+        }
+        let name = coxswain_core::plugins::content::line(&name);
+        self.status = Some(t!("plugins.reading_with", "name" => name));
+        let (w, h) = terminal::size().unwrap_or((80, 24));
+        let offer = Offer::terminal(coxswain_core::i18n::language(), w.into(), h.into());
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let host = Host::<Session>::open(Files::path(file.clone()), coxswain_core::plugins::KIND, offer, std::time::Instant::now()).map_err(|e| e.to_string());
+            let _ = tx.send(PluginOpened { file, name, host });
+        });
+        self.plugin_opening = Some(rx);
+    }
+
+    #[cfg(feature = "plugins")]
+    fn poll_plugin_open(&mut self) {
+        let Some(rx) = &self.plugin_opening else { return };
+        let m = match rx.try_recv() {
+            Ok(m) => m,
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.plugin_opening = None;
+                return self.status = Some(t!("plugins.stopped_tui"));
+            }
+        };
+        self.plugin_opening = None;
+        // Opened only where it was asked for: no dialog over the panels, the cursor still on
+        // the file. Else the status line says it is ready, and F3 there opens it again.
+        let here = self.dialog.is_none() && self.panel().current().is_some_and(|e| e.path == m.file);
+        match m.host {
+            Ok(host) if here => {
+                self.status = None;
+                let title = m.file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                // The plugin's own name, as its manifest gives it, before its buttons and links.
+                let plugin = match host.session() {
+                    Some(Session::Plugin(l)) => coxswain_core::plugins::content::line(l.plugin()),
+                    _ => m.name,
+                };
+                self.open_blocks(Box::new(host), title, Some(plugin));
+            }
+            Ok(_) => self.status = Some(t!("plugins.ready_tui", "name" => m.name, "file" => m.file.file_name().unwrap_or_default().to_string_lossy(), "view" => self.key_label(Action::View))),
+            Err(e) => self.status = Some(format!("{}: {}", m.name, coxswain_core::plugins::content::plain_error(&e))),
+        }
     }
 
     /// Opens a preview in blocks full screen: a session (`Host<Session>`, or any preview's host)
@@ -5857,7 +5920,8 @@ impl App {
         #[cfg(feature = "plugins")]
         self.settle_plugins();
         #[cfg(feature = "plugins")]
-        self.poll_plugin_view();
+        #[cfg(feature = "plugins")]
+        self.poll_plugin_open();
         self.poll_work();
         self.poll_remote();
         self.poll_transcribe_plan();

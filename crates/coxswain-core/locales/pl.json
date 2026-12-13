@@ -5903,5 +5903,14 @@
  "feature.proposed_edits.try1": "Otwórz plik partii przez {view} i naciśnij jego przycisk zapisujący rozegraną linię: Porównaj otworzy się z nowym plikiem.",
  "feature.proposed_edits.try2": "Przeczytaj różnicę, a potem wybierz na dole Zapisz albo Odrzuć.",
  "feature.proposed_edits.try3": "Zamknij podgląd i naciśnij {undo}: zmiana zostaje cofnięta.",
- "propose.waiting": "Zmiana czeka na Zapisz lub Odrzuć"
+ "propose.waiting": "Zmiana czeka na Zapisz lub Odrzuć",
+ "plugins.no_edits": "{name} nie może proponować zmian w plikach: jego manifest nie mówi edits = true",
+ "plugins.too_many": "Wtyczka pokazuje naraz najwyżej {n} podglądy: najpierw zamknij jeden",
+ "plugin.field_views": "Widoki",
+ "plugin.views_blocks": "Bloki rysowane przez Coxswain, w obu aplikacjach",
+ "plugin.views_both": "Własna strona WWW w aplikacji na pulpit, bloki w aplikacji terminalowej",
+ "plugin.field_edits": "Zmiany w plikach",
+ "plugin.edits_none": "Nigdy ich nie proponuje",
+ "plugin.web_missing": "Ta wtyczka daje widok WWW, ale jej pakiet nie ma folderu web/",
+ "plugin.web_too_many": "Folder web/ wtyczki mieści najwyżej {files} plików, łącznie {size}, cztery foldery w głąb"
 }

@@ -5805,5 +5805,14 @@
  "feature.proposed_edits.try1": "Atver partiju failu ar {view} un nospied tā pogu, kas saglabā izspēlēto līniju: Salīdzināt atveras ar jauno failu.",
  "feature.proposed_edits.try2": "Izlasi atšķirību un tad apakšā izvēlies Saglabāt vai Atmest.",
  "feature.proposed_edits.try3": "Aizver priekšskatījumu un nospied {undo}: izmaiņa tiek atsaukta.",
- "propose.waiting": "Izmaiņa gaida Saglabāt vai Atmest"
+ "propose.waiting": "Izmaiņa gaida Saglabāt vai Atmest",
+ "plugins.no_edits": "{name} nedrīkst ierosināt izmaiņas failos: tā manifestā nav edits = true",
+ "plugins.too_many": "Spraudnis vienlaikus rāda ne vairāk kā {n} priekšskatījumus: vispirms aizveriet vienu",
+ "plugin.field_views": "Skati",
+ "plugin.views_blocks": "Bloki, ko zīmē Coxswain, abās lietotnēs",
+ "plugin.views_both": "Sava tīmekļa lapa darbvirsmas lietotnē, bloki termināļa lietotnē",
+ "plugin.field_edits": "Izmaiņas failos",
+ "plugin.edits_none": "Nekad neierosina",
+ "plugin.web_missing": "Šis spraudnis dod tīmekļa skatu, bet tā pakotnē nav mapes web/",
+ "plugin.web_too_many": "Spraudņa mapē web/ ir ne vairāk kā {files} faili, kopā {size}, četras mapes dziļumā"
 }

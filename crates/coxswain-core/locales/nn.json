@@ -5707,5 +5707,14 @@
  "feature.proposed_edits.try1": "Opne ei fil med parti med {view} og trykk på knappen som lagrar den spela linja: Samanlikn opnar med den nye fila.",
  "feature.proposed_edits.try2": "Les skilnaden, og vel så Lagre eller Forkast nedst.",
  "feature.proposed_edits.try3": "Lukk førehandsvisinga og trykk {undo}: endringa vert teken tilbake.",
- "propose.waiting": "Ei endring ventar på Lagre eller Forkast"
+ "propose.waiting": "Ei endring ventar på Lagre eller Forkast",
+ "plugins.no_edits": "{name} kan ikkje føreslå endringar i filer: manifestet seier ikkje edits = true",
+ "plugins.too_many": "Eit programtillegg viser høgst {n} førehandsvisingar samstundes: lukk éi først",
+ "plugin.field_views": "Visingar",
+ "plugin.views_blocks": "Blokker Coxswain teiknar, i begge appane",
+ "plugin.views_both": "Eiga nettside i skrivebordsappen, blokker i terminalappen",
+ "plugin.field_edits": "Endringar i filer",
+ "plugin.edits_none": "Føreslår aldri nokon",
+ "plugin.web_missing": "Dette programtillegget gjev ei nettvising, men pakken har ingen web/-mappe",
+ "plugin.web_too_many": "Web/-mappa til eit programtillegg har høgst {files} filer, {size} i alt, fire mapper djupt"
 }

@@ -5707,5 +5707,14 @@
  "feature.proposed_edits.try1": "Avaa pelitiedosto näppäimellä {view} ja paina sen painiketta, joka tallentaa pelatun linjan: Vertaa avautuu uuden tiedoston kanssa.",
  "feature.proposed_edits.try2": "Lue ero ja valitse sitten alhaalta Tallenna tai Hylkää.",
  "feature.proposed_edits.try3": "Sulje esikatselu ja paina {undo}: muutos perutaan.",
- "propose.waiting": "Muutos odottaa tallennusta tai hylkäystä"
+ "propose.waiting": "Muutos odottaa tallennusta tai hylkäystä",
+ "plugins.no_edits": "{name} ei saa ehdottaa muutoksia tiedostoihin: sen manifesti ei sano edits = true",
+ "plugins.too_many": "Laajennus näyttää enintään {n} esikatselua kerrallaan: sulje ensin yksi",
+ "plugin.field_views": "Näkymät",
+ "plugin.views_blocks": "Coxswainin piirtämiä lohkoja, molemmissa sovelluksissa",
+ "plugin.views_both": "Oma verkkosivu työpöytäsovelluksessa, lohkoja päätesovelluksessa",
+ "plugin.field_edits": "Muutokset tiedostoihin",
+ "plugin.edits_none": "Ei koskaan ehdota",
+ "plugin.web_missing": "Tämä laajennus antaa verkkonäkymän, mutta sen paketissa ei ole web/-kansiota",
+ "plugin.web_too_many": "Laajennuksen web/-kansiossa on enintään {files} tiedostoa, yhteensä {size}, neljä kansiota syvä"
 }

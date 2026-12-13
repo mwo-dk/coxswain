@@ -5707,5 +5707,14 @@
  "feature.proposed_edits.try1": "Open een bestand met partijen met {view} en druk op de knop die de gespeelde lijn opslaat: Vergelijken opent met het nieuwe bestand.",
  "feature.proposed_edits.try2": "Lees het verschil en kies dan onderaan Opslaan of Verwerpen.",
  "feature.proposed_edits.try3": "Sluit het voorbeeld en druk op {undo}: de wijziging wordt teruggedraaid.",
- "propose.waiting": "Een wijziging wacht op Opslaan of Verwerpen"
+ "propose.waiting": "Een wijziging wacht op Opslaan of Verwerpen",
+ "plugins.no_edits": "{name} mag geen wijzigingen in bestanden voorstellen: het manifest zegt niet edits = true",
+ "plugins.too_many": "Een plug-in toont hoogstens {n} voorbeelden tegelijk: sluit er eerst een",
+ "plugin.field_views": "Weergaven",
+ "plugin.views_blocks": "Blokken die Coxswain tekent, in beide apps",
+ "plugin.views_both": "Een eigen webpagina in de desktop-app, blokken in de terminal-app",
+ "plugin.field_edits": "Wijzigingen in bestanden",
+ "plugin.edits_none": "Stelt er nooit een voor",
+ "plugin.web_missing": "Deze plug-in geeft een webweergave, maar het pakket heeft geen map web/",
+ "plugin.web_too_many": "De map web/ van een plug-in bevat hoogstens {files} bestanden, {size} in totaal, vier mappen diep"
 }

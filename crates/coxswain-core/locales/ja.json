@@ -5609,5 +5609,14 @@
  "feature.proposed_edits.try1": "対局ファイルを {view} で開き、指した手順を保存するボタンを押します。新しいファイルで比較が開きます。",
  "feature.proposed_edits.try2": "差分を読み、下で保存か破棄を選びます。",
  "feature.proposed_edits.try3": "プレビューを閉じて {undo} を押すと、変更が取り消されます。",
- "propose.waiting": "変更が保存か破棄を待っています"
+ "propose.waiting": "変更が保存か破棄を待っています",
+ "plugins.no_edits": "{name} はファイルの変更を提案できません: マニフェストに edits = true がありません",
+ "plugins.too_many": "プラグインが同時に表示できるプレビューは {n} 件までです: 先に一つ閉じてください",
+ "plugin.field_views": "ビュー",
+ "plugin.views_blocks": "Coxswain が描くブロック、両方のアプリで",
+ "plugin.views_both": "デスクトップアプリでは独自の Web ページ、端末アプリではブロック",
+ "plugin.field_edits": "ファイルの変更",
+ "plugin.edits_none": "提案しません",
+ "plugin.web_missing": "このプラグインは Web ビューを提供しますが、パッケージに web/ フォルダーがありません",
+ "plugin.web_too_many": "プラグインの web/ フォルダーに入れられるのは {files} ファイル、合計 {size}、深さ 4 フォルダーまでです"
 }

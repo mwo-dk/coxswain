@@ -5707,5 +5707,14 @@
  "feature.proposed_edits.try1": "Öffnen Sie eine Partiendatei mit {view} und drücken Sie ihre Schaltfläche, die die gespielte Linie speichert: Vergleichen öffnet sich mit der neuen Datei.",
  "feature.proposed_edits.try2": "Lesen Sie den Unterschied und wählen Sie dann unten Speichern oder Verwerfen.",
  "feature.proposed_edits.try3": "Schließen Sie die Vorschau und drücken Sie {undo}: Die Änderung wird zurückgenommen.",
- "propose.waiting": "Eine Änderung wartet auf Speichern oder Verwerfen"
+ "propose.waiting": "Eine Änderung wartet auf Speichern oder Verwerfen",
+ "plugins.no_edits": "{name} darf keine Änderungen an Dateien vorschlagen: sein Manifest sagt nicht edits = true",
+ "plugins.too_many": "Ein Plugin zeigt höchstens {n} Vorschauen zugleich: schließen Sie zuerst eine",
+ "plugin.field_views": "Ansichten",
+ "plugin.views_blocks": "Blöcke, die Coxswain zeichnet, in beiden Apps",
+ "plugin.views_both": "Eigene Webseite in der Desktop-App, Blöcke in der Terminal-App",
+ "plugin.field_edits": "Änderungen an Dateien",
+ "plugin.edits_none": "Schlägt nie welche vor",
+ "plugin.web_missing": "Dieses Plugin liefert eine Webansicht, aber sein Paket hat keinen Ordner web/",
+ "plugin.web_too_many": "Der Ordner web/ eines Plugins enthält höchstens {files} Dateien, insgesamt {size}, vier Ordner tief"
 }
