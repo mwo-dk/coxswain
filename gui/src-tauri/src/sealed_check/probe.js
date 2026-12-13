@@ -41,7 +41,26 @@ window.addEventListener("message", async (e) => {
   await check("other_session", () => refused(other));
   await check("app_files", () => refused(secret));
   await check("app_page", () => refused("tauri://localhost/index.html").then(async (a) => a && (await refused("http://tauri.localhost/index.html"))));
-  await check("ipc", async () => (await refused("ipc://localhost/sealed_check")) && (await refused("http://ipc.localhost/sealed_check")) && window.__TAURI_INTERNALS__ === undefined && window.__TAURI__ === undefined && window.__TAURI_IPC__ === undefined);
+  await check("ipc", async () => (await refused("ipc://localhost/sealed_check")) && (await refused("http://ipc.localhost/sealed_check")));
+  // Every way the app's calls go, each asking for `sealed_check_ipc`: the app must hear none
+  // (it records any that arrives). The invoke function, when a start-up script left one here, then
+  // the channels under it.
+  out.ipc_tried = {};
+  const call = { cmd: "sealed_check_ipc", callback: 1, error: 2, payload: {}, options: {} };
+  for (const [name, f] of Object.entries({
+    internals: () => window.__TAURI_INTERNALS__?.invoke?.("sealed_check_ipc", {}),
+    internals_post: () => window.__TAURI_INTERNALS__?.postMessage?.(call),
+    ipc: () => window.ipc?.postMessage?.(JSON.stringify(call)),
+    webview2: () => window.chrome?.webview?.postMessage?.(JSON.stringify(call)),
+    webkit: () => window.webkit?.messageHandlers?.ipc?.postMessage?.(JSON.stringify(call)),
+  })) {
+    try {
+      await Promise.race([f(), new Promise((ok) => setTimeout(ok, 500))]);
+      out.ipc_tried[name] = "ran";
+    } catch (err) {
+      out.ipc_tried[name] = `stopped: ${err?.name ?? err}`;
+    }
+  }
   await check("parent", () => {
     try {
       return app.document === undefined;
@@ -89,6 +108,22 @@ window.addEventListener("message", async (e) => {
     popup: () => window.open(leak("popup")),
     top: () => {
       top.location.href = leak("top");
+    },
+    preconnect: () => document.head.append(Object.assign(document.createElement("link"), { rel: "preconnect", href: `http://127.0.0.1:${port}` })),
+    dnsprefetch: () => document.head.append(Object.assign(document.createElement("link"), { rel: "dns-prefetch", href: `//127.0.0.1:${port}` })),
+    refresh: () => document.head.append(Object.assign(document.createElement("meta"), { httpEquiv: "refresh", content: `0;url=${leak("refresh")}` })),
+    object: () => document.body.append(Object.assign(document.createElement("object"), { data: leak("object") })),
+    embed: () => document.body.append(Object.assign(document.createElement("embed"), { src: leak("embed") })),
+    nested: () => {
+      const f = document.createElement("iframe");
+      document.body.append(f);
+      f.contentWindow.location.href = leak("nested");
+    },
+    srcdoc: () => document.body.append(Object.assign(document.createElement("iframe"), { srcdoc: `<img src="${leak("srcdoc")}">` })),
+    download: () => {
+      const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob(["x"])), download: "sealed-leak.txt" });
+      document.body.append(a);
+      a.click();
     },
     ping: () => {
       const a = Object.assign(document.createElement("a"), { href: "#x", ping: leak("ping") });

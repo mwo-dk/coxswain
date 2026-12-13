@@ -17,7 +17,8 @@
   let token = $state(null);
 
   const main = $derived(dir ? "Manifest.json" : basename(path));
-  const failed = (e) => (error = e === "too_large" ? t("render.too_large") : e);
+  // The frame's own words, cut short: it cannot fill the app's page with text of its choosing.
+  const failed = (e) => (error = e === "too_large" ? t("render.too_large") : String(e).slice(0, 300));
 
   function onmessage(m, reply) {
     if (!m.netron) return;

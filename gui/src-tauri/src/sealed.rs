@@ -26,6 +26,11 @@ pub const BASE: &str = if cfg!(windows) { "http://sealed.localhost" } else { "se
 /// The most files one view may be served besides those it opened with: a model's weights and
 /// external data (as Netron's frame had).
 const MAX_BESIDE: usize = 64;
+/// The most parts a path beside file 0 has.
+const MAX_BESIDE_DEPTH: usize = 4;
+/// The most whole-file answers read at once (each up to `MAX_WHOLE` in memory): a frame asking
+/// for many at a time waits (503) instead of filling the memory.
+const MAX_WHOLE_AT_ONCE: usize = 2;
 /// The most one range answer holds.
 const MAX_RANGE: u64 = 16 * 1024 * 1024;
 /// The most a whole-file answer holds: the largest model Netron is handed.
@@ -81,7 +86,15 @@ pub fn open(root: Root, entry: &str, files: &Files, serves: Vec<(u32, Range<u64>
     let mut checked = Vec::with_capacity(serves.len());
     for (n, r) in serves {
         let Some(Source::Path(p)) = files.get(n as usize) else { return Err(format!("no file {n}")) };
-        let len = std::fs::metadata(p).map_err(|e| e.to_string())?.len();
+        if r.start > r.end {
+            return Err(format!("range {}..{} of file {n} ends before it starts", r.start, r.end));
+        }
+        let meta = std::fs::metadata(p).map_err(|e| e.to_string())?;
+        // Only a plain file: a pipe would hold the answering thread for ever.
+        if !meta.is_file() {
+            return Err(format!("file {n} is not a plain file"));
+        }
+        let len = meta.len();
         checked.push((n, r.start.min(len)..r.end.min(len)));
     }
     let token = token();
@@ -93,23 +106,39 @@ pub fn open(root: Root, entry: &str, files: &Files, serves: Vec<(u32, Range<u64>
 /// Serves the file `name` beside file 0, inside the folder given at `open` and below it, whole.
 /// Returns its index among the ranges served.
 pub fn beside(token: &str, name: &str) -> Result<u32, String> {
-    let name = relative(name).ok_or("not a file in the model's folder")?;
-    let mut views = lock();
-    let view = views.get_mut(token).ok_or("no such view")?;
-    let (folder, added) = view.beside.as_mut().ok_or("this view takes no other files")?;
-    if *added >= MAX_BESIDE {
-        return Err("too many files".into());
+    const NOT: &str = "not a file in the model's folder";
+    let name = relative(name).ok_or(NOT)?;
+    // No hidden file or folder (keys, a VCS's store) and no deeper than a model's own layout
+    // (a Core ML package's `Data/com.apple.CoreML/weights/weight.bin`).
+    if name.split('/').any(|p| p.starts_with('.')) || name.split('/').count() > MAX_BESIDE_DEPTH {
+        return Err(NOT.into());
     }
+    let folder = {
+        let views = lock();
+        let view = views.get(token).ok_or("no such view")?;
+        let (folder, added) = view.beside.as_ref().ok_or("this view takes no other files")?;
+        if *added >= MAX_BESIDE {
+            return Err("too many files".into());
+        }
+        folder.clone()
+    };
+    // Looked at outside the lock: a slow disk holds no other view's answers.
     let path = name.split('/').fold(folder.clone(), |p, s| p.join(s));
     // A link out of the folder is not followed.
     let (real, real_folder) = (path.canonicalize().map_err(|e| e.to_string())?, folder.canonicalize().map_err(|e| e.to_string())?);
-    if !real.starts_with(&real_folder) || !real.is_file() {
-        return Err("not a file in the model's folder".into());
+    let meta = std::fs::metadata(&real).map_err(|e| e.to_string())?;
+    if !real.starts_with(&real_folder) || !meta.is_file() {
+        return Err(NOT.into());
     }
-    let len = std::fs::metadata(&real).map_err(|e| e.to_string())?.len();
+    let mut views = lock();
+    let view = views.get_mut(token).ok_or("no such view")?;
+    let Some((_, added)) = view.beside.as_mut() else { return Err("this view takes no other files".into()) };
+    if *added >= MAX_BESIDE {
+        return Err("too many files".into());
+    }
     *added += 1;
     view.files.push(Source::Path(real));
-    view.serves.push((view.files.len() as u32 - 1, 0..len));
+    view.serves.push((view.files.len() as u32 - 1, 0..meta.len()));
     Ok(view.serves.len() as u32 - 1)
 }
 
@@ -123,7 +152,7 @@ fn policy(token: &str) -> String {
     let me = format!("{BASE}/{token}/");
     format!(
         "sandbox allow-scripts; default-src 'none'; script-src {me}; style-src {me} 'unsafe-inline'; img-src {me} data: blob:; font-src {me} data:; media-src {me} blob:; connect-src {me}; \
-         frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'"
+         frame-src 'none'; child-src 'none'; webrtc 'block'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'"
     )
 }
 
@@ -216,20 +245,52 @@ fn file_answer(req: &Request<Vec<u8>>, path: &Path, served: Range<u64>, resp: ta
     // The file may have shrunk since the view opened.
     let real = file.metadata()?.len();
     let served = served.start.min(real)..served.end.min(real);
-    let len = served.end - served.start;
+    let len = served.end.saturating_sub(served.start);
     let resp = resp.header(header::CONTENT_TYPE, "application/octet-stream").header(header::ACCEPT_RANGES, "bytes").header(header::ACCESS_CONTROL_EXPOSE_HEADERS, "content-range, content-length");
     let ranged = req.headers().get(header::RANGE).and_then(|r| r.to_str().ok());
     let (resp, (start, end)) = match ranged.map(|r| crate::asset::range(r, len, MAX_RANGE)) {
         Some(None) => return Ok(resp.status(StatusCode::RANGE_NOT_SATISFIABLE).header(header::CONTENT_RANGE, format!("bytes */{len}")).body(Vec::new()).expect("an answer")),
+        Some(Some((a, b))) if req.method() == Method::HEAD => return Ok(resp.status(StatusCode::PARTIAL_CONTENT).header(header::CONTENT_RANGE, format!("bytes {a}-{b}/{len}")).header(header::CONTENT_LENGTH, b + 1 - a).body(Vec::new()).expect("an answer")),
         Some(Some((a, b))) => (resp.status(StatusCode::PARTIAL_CONTENT).header(header::CONTENT_RANGE, format!("bytes {a}-{b}/{len}")), (a, b + 1)),
         None if req.method() == Method::HEAD => return Ok(resp.header(header::CONTENT_LENGTH, len).body(Vec::new()).expect("an answer")),
         None if len > MAX_WHOLE => return Ok(resp.status(StatusCode::PAYLOAD_TOO_LARGE).body(Vec::new()).expect("an answer")),
         None => (resp, (0, len)),
     };
+    // A whole answer counts against `MAX_WHOLE_AT_ONCE` until it is read.
+    static WHOLE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    struct Whole;
+    impl Drop for Whole {
+        fn drop(&mut self) {
+            WHOLE.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+    let _whole = if end - start > MAX_RANGE {
+        if WHOLE.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= MAX_WHOLE_AT_ONCE {
+            WHOLE.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+            return Ok(resp.status(StatusCode::SERVICE_UNAVAILABLE).header(header::RETRY_AFTER, "1").body(Vec::new()).expect("an answer"));
+        }
+        Some(Whole)
+    } else {
+        None
+    };
     let mut buf = Vec::with_capacity((end - start) as usize);
     file.seek(SeekFrom::Start(served.start + start))?;
     file.take(end - start).read_to_end(&mut buf)?;
     Ok(resp.body(buf).expect("a file's answer"))
+}
+
+/// Tauri's script that holds the invoke key and sends the page's calls, as Tauri renders it, run
+/// in the app's own page only. WebView2 adds every start-up script to every frame, whatever
+/// Tauri asks (wry: "scripts are always added to subframes"), which would hand a sealed frame
+/// the key; WebKit keeps it to the main frame by itself. `tauri_ipc/` holds Tauri's two scripts
+/// unchanged; a test fails when the Tauri in use has others.
+pub fn top_frame_ipc() -> String {
+    let script = include_str!("tauri_ipc/ipc-protocol.js")
+        .replace("__TEMPLATE_invoke_key__", "__INVOKE_KEY__")
+        .replace("__RAW_process_ipc_message_fn__", include_str!("tauri_ipc/process-ipc-message-fn.js"))
+        .replace("__TEMPLATE_os_name__", &serde_json::to_string(std::env::consts::OS).expect("a string"))
+        .replace("__TEMPLATE_fetch_channel_data_command__", "\"plugin:__TAURI_CHANNEL__|fetch\"");
+    format!("if (window === window.top) {{\n{script}\n}}\n")
 }
 
 /// The app's built-in files, shared between Tauri and this protocol: looked up by their exact
@@ -364,6 +425,10 @@ mod tests {
         assert_eq!((r.status(), r.body().as_slice()), (StatusCode::PARTIAL_CONTENT, &b"34"[..]));
         assert_eq!(r.headers()[header::CONTENT_RANGE], "bytes 1-2/4");
         assert_eq!(ask(&format!("{base}/file/1"), Some("bytes=-1")).body().as_slice(), b"5");
+        let head = Request::builder().method("HEAD").uri(format!("{base}/file/1")).header("range", "bytes=1-2").body(Vec::new()).unwrap();
+        let r = respond(&head, |_| None, |_| false);
+        assert_eq!((r.status(), r.body().len()), (StatusCode::PARTIAL_CONTENT, 0), "HEAD reads nothing");
+        assert_eq!(r.headers()[header::CONTENT_LENGTH], "2");
         assert_eq!(ask(&format!("{base}/file/1"), Some("bytes=4-")).status(), StatusCode::RANGE_NOT_SATISFIABLE);
         assert_eq!(ask(&format!("{base}/file/3"), None).status(), StatusCode::NOT_FOUND);
         assert_eq!(ask(&format!("{base}/web/../file/0"), None).status(), StatusCode::FORBIDDEN);
@@ -379,7 +444,25 @@ mod tests {
         assert_eq!(ask(&format!("{base}/file/0"), None).status(), StatusCode::NOT_FOUND);
         assert!(open(Root::Bundled("vendor/x"), "../index.html", &Files::path(&f), vec![], None).is_err());
         assert!(open(Root::Bundled("vendor/x"), "index.html", &Files::path(&f), vec![(1, 0..1)], None).is_err());
+        #[allow(clippy::reversed_empty_ranges)]
+        let inverted = vec![(0, 6..2)];
+        assert!(open(Root::Bundled("vendor/x"), "index.html", &Files::path(&f), inverted, None).is_err(), "a range that ends before it starts");
+        assert!(open(Root::Bundled("vendor/x"), "index.html", &Files::path(&d), vec![(0, 0..1)], None).is_err(), "a folder is no file");
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// The copy of Tauri's invoke script is the Tauri in use's, so only the top-frame guard differs.
+    #[test]
+    fn the_invoke_script_is_tauris_own() {
+        let out = std::process::Command::new(env!("CARGO")).args(["metadata", "--format-version", "1", "--locked"]).current_dir(env!("CARGO_MANIFEST_DIR")).output().expect("cargo metadata");
+        let meta: serde_json::Value = serde_json::from_slice(&out.stdout).expect("its JSON");
+        let tauri = meta["packages"].as_array().unwrap().iter().find(|p| p["name"] == "tauri").expect("tauri in the tree");
+        let dir = Path::new(tauri["manifest_path"].as_str().unwrap()).parent().unwrap().join("scripts");
+        for (name, ours) in [("ipc-protocol.js", include_str!("tauri_ipc/ipc-protocol.js")), ("process-ipc-message-fn.js", include_str!("tauri_ipc/process-ipc-message-fn.js"))] {
+            assert_eq!(std::fs::read_to_string(dir.join(name)).unwrap(), ours, "Tauri's {name} changed: copy it into gui/src-tauri/src/tauri_ipc/");
+        }
+        let s = top_frame_ipc();
+        assert!(s.starts_with("if (window === window.top) {") && s.contains("__INVOKE_KEY__") && !s.contains("__TEMPLATE_") && !s.contains("__RAW_"));
     }
 
     /// Files beside the model come only from its folder and below, links out of it refused, at
@@ -403,7 +486,11 @@ mod tests {
         let base = format!("sealed://localhost/{token}");
         let n = beside(&token, "sub/w.bin").unwrap();
         assert_eq!(ask(&format!("{base}/file/{n}"), None).body().as_slice(), b"weights");
-        for bad in ["../secret", "/etc/passwd", "sub/../../secret", "C:/x", "sub\\..\\..\\secret", ""] {
+        std::fs::create_dir_all(models.join(".ssh")).unwrap();
+        std::fs::write(models.join(".ssh/id"), b"key").unwrap();
+        std::fs::create_dir_all(models.join("a/b/c/d")).unwrap();
+        std::fs::write(models.join("a/b/c/d/e"), b"deep").unwrap();
+        for bad in ["../secret", "/etc/passwd", "sub/../../secret", "C:/x", "sub\\..\\..\\secret", "", ".ssh/id", "a/b/c/d/e"] {
             assert!(beside(&token, bad).is_err(), "{bad}");
         }
         #[cfg(unix)]
