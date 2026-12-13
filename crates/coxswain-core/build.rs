@@ -29,22 +29,16 @@ fn manual() {
     let root = dir.join("../..");
     let mut pages = vec![];
     // Coxswain's own repository only: a vendored copy has no docs of ours above it.
-    if root.join("docs/README.md").exists() && root.join("crates/coxswain-core/Cargo.toml").exists()
-    {
+    if root.join("docs/README.md").exists() && root.join("crates/coxswain-core/Cargo.toml").exists() {
         println!("cargo:rerun-if-changed={}", root.join("docs").display());
-        println!(
-            "cargo:rerun-if-changed={}",
-            root.join("README.md").display()
-        );
+        println!("cargo:rerun-if-changed={}", root.join("README.md").display());
         pages.push("README.md".to_string());
         walk(&root, "docs", &mut pages);
     }
     pages.sort();
     let mut raw = vec![];
     for p in &pages {
-        let text = std::fs::read_to_string(root.join(p))
-            .unwrap()
-            .replace("\r\n", "\n");
+        let text = std::fs::read_to_string(root.join(p)).unwrap().replace("\r\n", "\n");
         raw.extend_from_slice(p.as_bytes());
         raw.push(0);
         raw.extend_from_slice(text.as_bytes());

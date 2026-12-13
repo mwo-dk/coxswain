@@ -78,10 +78,7 @@ fn text(bytes: &[u8], how: Decode) -> String {
     let s = match how {
         Decode::Utf8OrAnsi => match std::str::from_utf8(bytes) {
             Ok(s) => s.to_string(),
-            Err(_) => encoding_rs::WINDOWS_1252
-                .decode_without_bom_handling(bytes)
-                .0
-                .into_owned(),
+            Err(_) => encoding_rs::WINDOWS_1252.decode_without_bom_handling(bytes).0.into_owned(),
         },
         Decode::Dos(high) if bytes.is_ascii() => {
             let _ = high;
@@ -89,24 +86,11 @@ fn text(bytes: &[u8], how: Decode) -> String {
         }
         Decode::Dos(high) => {
             let high: Vec<char> = high.chars().collect();
-            bytes
-                .iter()
-                .map(|&b| {
-                    if b < 0x80 {
-                        b as char
-                    } else {
-                        high[usize::from(b - 0x80)]
-                    }
-                })
-                .collect()
+            bytes.iter().map(|&b| if b < 0x80 { b as char } else { high[usize::from(b - 0x80)] }).collect()
         }
         Decode::Other(e) => e.decode_without_bom_handling(bytes).0.into_owned(),
     };
-    s.chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect::<String>()
-        .trim()
-        .to_string()
+    s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().trim().to_string()
 }
 
 /// The table's header, `None` for a file that is no dBase table.
@@ -119,24 +103,7 @@ pub fn open(path: &Path) -> Option<(File, Table)> {
     f.read_exact(&mut h).ok()?;
     // The versions dBase, FoxPro and Clipper wrote: the low bits 2 to 5 (dBase II to 7).
     let version = h[0];
-    if !matches!(
-        version,
-        0x02 | 0x03
-            | 0x04
-            | 0x05
-            | 0x30
-            | 0x31
-            | 0x32
-            | 0x43
-            | 0x63
-            | 0x83
-            | 0x8b
-            | 0x8c
-            | 0xcb
-            | 0xe5
-            | 0xf5
-            | 0xfb
-    ) {
+    if !matches!(version, 0x02 | 0x03 | 0x04 | 0x05 | 0x30 | 0x31 | 0x32 | 0x43 | 0x63 | 0x83 | 0x8b | 0x8c | 0xcb | 0xe5 | 0xf5 | 0xfb) {
         return None;
     }
     let records = u32::from_le_bytes([h[4], h[5], h[6], h[7]]).into();
@@ -148,11 +115,7 @@ pub fn open(path: &Path) -> Option<(File, Table)> {
     }
     let updated = format!("{}-{month:02}-{day:02}", 1900 + u32::from(h[1]));
     // dBase 7 has 48-byte field descriptors after a header of 68.
-    let (desc, first) = if version & 0x07 == 0x04 {
-        (48, 68)
-    } else {
-        (32, 32)
-    };
+    let (desc, first) = if version & 0x07 == 0x04 { (48, 68) } else { (32, 32) };
     let mut head = vec![0u8; (start as usize).saturating_sub(first)];
     f.seek(SeekFrom::Start(first as u64)).ok()?;
     f.read_exact(&mut head).ok()?;
@@ -161,27 +124,15 @@ pub fn open(path: &Path) -> Option<(File, Table)> {
         if d[0] == 0x0d {
             break;
         }
-        let (name_len, kind_at, len_at) = if desc == 48 {
-            (32, 32, 33)
-        } else {
-            (11, 11, 16)
-        };
-        let name =
-            String::from_utf8_lossy(d[..name_len].split(|c| *c == 0).next().unwrap_or_default())
-                .trim()
-                .to_string();
+        let (name_len, kind_at, len_at) = if desc == 48 { (32, 32, 33) } else { (11, 11, 16) };
+        let name = String::from_utf8_lossy(d[..name_len].split(|c| *c == 0).next().unwrap_or_default()).trim().to_string();
         // A character field's length goes on in the decimals byte in Clipper and FoxPro.
         let kind = d[kind_at] as char;
         let mut len = usize::from(d[len_at]);
         if kind == 'C' && desc == 32 {
             len += usize::from(d[17]) << 8;
         }
-        fields.push(Field {
-            name,
-            kind,
-            len,
-            decimals: if kind == 'C' { 0 } else { d[len_at + 1] },
-        });
+        fields.push(Field { name, kind, len, decimals: if kind == 'C' { 0 } else { d[len_at + 1] } });
     }
     let sum: usize = 1 + fields.iter().map(|f| f.len).sum::<usize>();
     // A record holds the deleted mark and every field: one that cannot is no table.
@@ -196,9 +147,7 @@ pub fn open(path: &Path) -> Option<(File, Table)> {
     .then(|| {
         use std::io::Read;
         let mut label = Vec::new();
-        File::open(&cpg_path)
-            .and_then(|f| f.take(64).read_to_end(&mut label))
-            .ok()?;
+        File::open(&cpg_path).and_then(|f| f.take(64).read_to_end(&mut label)).ok()?;
         Encoding::for_label(String::from_utf8_lossy(&label).trim().as_bytes())
     })
     .flatten();
@@ -206,19 +155,7 @@ pub fn open(path: &Path) -> Option<(File, Table)> {
         Some(e) => (e.name(), Decode::Other(e)),
         None => code_page(h[29]),
     };
-    Some((
-        f,
-        Table {
-            version,
-            records,
-            fields,
-            updated,
-            code_page,
-            start,
-            record_len,
-            decode,
-        },
-    ))
+    Some((f, Table { version, records, fields, updated, code_page, start, record_len, decode }))
 }
 
 impl Table {
@@ -227,9 +164,7 @@ impl Table {
         self.fields
             .iter()
             .map(|f| match f.kind {
-                'N' | 'F' if f.decimals > 0 => {
-                    format!("{} {}({},{})", f.name, f.kind, f.len, f.decimals)
-                }
+                'N' | 'F' if f.decimals > 0 => format!("{} {}({},{})", f.name, f.kind, f.len, f.decimals),
                 k => format!("{} {k}({})", f.name, f.len),
             })
             .collect::<Vec<_>>()
@@ -238,10 +173,7 @@ impl Table {
 
     /// One field of a record as text.
     fn value(&self, f: &Field, raw: &[u8]) -> String {
-        let le = |n: usize| {
-            raw.get(..n)
-                .map(|b| b.iter().rev().fold(0u64, |v, x| (v << 8) | u64::from(*x)))
-        };
+        let le = |n: usize| raw.get(..n).map(|b| b.iter().rev().fold(0u64, |v, x| (v << 8) | u64::from(*x)));
         match f.kind {
             'D' if raw.len() == 8 && raw.iter().all(u8::is_ascii_digit) => {
                 let s = String::from_utf8_lossy(raw);
@@ -266,11 +198,7 @@ impl Table {
             'M' | 'G' | 'P' | 'B' => {
                 let t = text(raw, Decode::Utf8OrAnsi);
                 let binary = raw.len() == 4 && le(4).unwrap_or(0) != 0;
-                if t.trim_start_matches('0').is_empty() && !binary {
-                    String::new()
-                } else {
-                    crate::t!("dbf.memo")
-                }
+                if t.trim_start_matches('0').is_empty() && !binary { String::new() } else { crate::t!("dbf.memo") }
             }
             _ => text(raw, self.decode),
         }
@@ -291,8 +219,7 @@ impl Table {
         if self.record_len == 0 || f.seek(SeekFrom::Start(self.start)).is_err() {
             return;
         }
-        let mut r =
-            std::io::BufReader::new(f.take(self.records.saturating_mul(self.record_len as u64)));
+        let mut r = std::io::BufReader::new(f.take(self.records.saturating_mul(self.record_len as u64)));
         let mut rec = vec![0u8; self.record_len];
         while r.read_exact(&mut rec).is_ok() {
             if rec.first() == Some(&b'*') {
@@ -319,12 +246,7 @@ impl Table {
 /// until `MAX_TEXT`.
 pub fn search_text(path: &Path, _max: u64) -> Option<String> {
     let (mut f, t) = open(path)?;
-    let mut out = t
-        .fields
-        .iter()
-        .map(|f| f.name.as_str())
-        .collect::<Vec<_>>()
-        .join(" ");
+    let mut out = t.fields.iter().map(|f| f.name.as_str()).collect::<Vec<_>>().join(" ");
     // Record by record, until the text is as long as the store keeps.
     t.each(&mut f, |row| {
         out.push('\n');
@@ -340,12 +262,7 @@ pub(crate) mod tests {
 
     /// A dBase III table with a name, a number, a date and a yes/no, in code page 850.
     pub fn table(rows: &[(&[u8], &str, &str, bool)]) -> Vec<u8> {
-        let fields: [(&str, u8, u8, u8); 4] = [
-            ("NAME", b'C', 10, 0),
-            ("MASS", b'N', 8, 2),
-            ("LAUNCHED", b'D', 8, 0),
-            ("FLOWN", b'L', 1, 0),
-        ];
+        let fields: [(&str, u8, u8, u8); 4] = [("NAME", b'C', 10, 0), ("MASS", b'N', 8, 2), ("LAUNCHED", b'D', 8, 0), ("FLOWN", b'L', 1, 0)];
         let record_len = 1 + 10 + 8 + 8 + 1;
         let start = 32 + 32 * fields.len() + 1;
         let mut b = vec![0u8; 32];
@@ -382,33 +299,12 @@ pub(crate) mod tests {
         let d = crate::pictures::tests::folder("dbf");
         let p = d.join("fleet.dbf");
         // "Ørsted" in code page 850 is 0x9D then "rsted".
-        std::fs::write(
-            &p,
-            table(&[
-                (b"\x9drsted", "12.50", "19690716", true),
-                (b"gone", "1.00", "19700101", false),
-                (b"Vostok", "4.73", "19610412", false),
-            ]),
-        )
-        .unwrap();
+        std::fs::write(&p, table(&[(b"\x9drsted", "12.50", "19690716", true), (b"gone", "1.00", "19700101", false), (b"Vostok", "4.73", "19610412", false)])).unwrap();
         let (mut f, t) = open(&p).unwrap();
-        assert_eq!(
-            (t.records, t.fields.len(), t.code_page, t.updated.as_str()),
-            (3, 4, "850", "2026-10-19")
-        );
-        assert_eq!(
-            t.schema(),
-            "NAME C(10), MASS N(8,2), LAUNCHED D(8), FLOWN L(1)"
-        );
+        assert_eq!((t.records, t.fields.len(), t.code_page, t.updated.as_str()), (3, 4, "850", "2026-10-19"));
+        assert_eq!(t.schema(), "NAME C(10), MASS N(8,2), LAUNCHED D(8), FLOWN L(1)");
         let rows = t.rows(&mut f, 10);
-        assert_eq!(
-            rows,
-            [
-                vec!["Ørsted", "12.50", "1969-07-16", "✓"],
-                vec!["Vostok", "4.73", "1961-04-12", "✗"]
-            ],
-            "the deleted one left out"
-        );
+        assert_eq!(rows, [vec!["Ørsted", "12.50", "1969-07-16", "✓"], vec!["Vostok", "4.73", "1961-04-12", "✗"]], "the deleted one left out");
         let text = search_text(&p, u64::MAX).unwrap();
         assert!(text.starts_with("NAME MASS LAUNCHED FLOWN") && text.contains("Vostok"));
         // A shapefile's .cpg wins over the header's byte.
@@ -428,15 +324,10 @@ pub(crate) mod tests {
         std::fs::write(&p, &empty).unwrap();
         assert!(open(&p).is_none());
         // Search's text stops at its limit, however many records there are.
-        let many: Vec<(&[u8], &str, &str, bool)> =
-            vec![(b"Vostok", "4.73", "19610412", true); 200_000];
+        let many: Vec<(&[u8], &str, &str, bool)> = vec![(b"Vostok", "4.73", "19610412", true); 200_000];
         std::fs::write(&p, table(&many)).unwrap();
         let text = search_text(&p, u64::MAX).unwrap();
-        assert!(
-            text.len() < crate::extract::MAX_TEXT + 100,
-            "{}",
-            text.len()
-        );
+        assert!(text.len() < crate::extract::MAX_TEXT + 100, "{}", text.len());
         let good = table(&[(b"Ada", "1.00", "20261019", true)]);
         crate::pictures::tests::hostile(&good, |b| {
             std::fs::write(&p, b).unwrap();

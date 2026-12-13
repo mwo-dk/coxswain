@@ -44,19 +44,12 @@ impl Key {
     pub fn new(code: KeyCode, ctrl: bool, alt: bool, shift: bool) -> Self {
         // Normalise so "Shift+a" and "A" are the same chord.
         let (code, shift) = match code {
-            KeyCode::Char(c) if c.is_ascii_uppercase() => {
-                (KeyCode::Char(c.to_ascii_lowercase()), true)
-            }
+            KeyCode::Char(c) if c.is_ascii_uppercase() => (KeyCode::Char(c.to_ascii_lowercase()), true),
             KeyCode::Char(' ') => (KeyCode::Char(' '), shift),
             KeyCode::Char(c) if !c.is_ascii_alphabetic() => (KeyCode::Char(c), false),
             c => (c, shift),
         };
-        Key {
-            code,
-            ctrl,
-            alt,
-            shift,
-        }
+        Key { code, ctrl, alt, shift }
     }
 }
 
@@ -98,10 +91,7 @@ impl FromStr for Key {
             "right" => KeyCode::Right,
             "space" => KeyCode::Char(' '),
             "menu" => KeyCode::Menu,
-            f if f.len() >= 2
-                && f.starts_with('f')
-                && f[1..].parse::<u8>().is_ok_and(|n| (1..=24).contains(&n)) =>
-            {
+            f if f.len() >= 2 && f.starts_with('f') && f[1..].parse::<u8>().is_ok_and(|n| (1..=24).contains(&n)) => {
                 KeyCode::F(f[1..].parse().unwrap())
             }
             _ => {
@@ -132,15 +122,7 @@ impl fmt::Display for Key {
         match self.code {
             KeyCode::F(n) => write!(f, "F{n}"),
             KeyCode::Char(' ') => f.write_str("Space"),
-            KeyCode::Char(c) => write!(
-                f,
-                "{}",
-                if self.shift {
-                    c.to_ascii_uppercase()
-                } else {
-                    c
-                }
-            ),
+            KeyCode::Char(c) => write!(f, "{}", if self.shift { c.to_ascii_uppercase() } else { c }),
             c => write!(f, "{c:?}"),
         }
     }
@@ -149,9 +131,7 @@ impl fmt::Display for Key {
 /// A key as written on the keyboard, however config.toml spells it: `Ctrl+G` for `ctrl+g`,
 /// `Delete` for `del`.
 pub fn written(k: &str) -> String {
-    let k = k
-        .parse::<Key>()
-        .map_or_else(|_| k.to_string(), |k| k.to_string());
+    let k = k.parse::<Key>().map_or_else(|_| k.to_string(), |k| k.to_string());
     match k.rsplit_once('+') {
         Some((mods, c)) if c.chars().count() == 1 => format!("{mods}+{}", c.to_uppercase()),
         _ => k,
@@ -162,9 +142,7 @@ pub fn written(k: &str) -> String {
 
 /// `[keys]` without the actions this version does not know: a config.toml a newer Coxswain
 /// wrote (or one shared with it) still starts this one, and the file keeps them for that one.
-fn known_actions<'de, D: serde::Deserializer<'de>>(
-    d: D,
-) -> Result<BTreeMap<Action, Vec<String>>, D::Error> {
+fn known_actions<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<Action, Vec<String>>, D::Error> {
     let keys = BTreeMap::<String, Vec<String>>::deserialize(d)?;
     Ok(keys
         .into_iter()
@@ -198,43 +176,17 @@ macro_rules! actions {
 
 /// The headings F1 and F9 list actions under, in the order a new user needs them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Group {
-    Moving,
-    Panels,
-    Marking,
-    Files,
-    Archives,
-    Search,
-    Git,
-    Viewing,
-    App,
-}
+pub enum Group { Moving, Panels, Marking, Files, Archives, Search, Git, Viewing, App }
 
 impl Group {
-    pub const ALL: &[Group] = &[
-        Group::Moving,
-        Group::Panels,
-        Group::Marking,
-        Group::Files,
-        Group::Archives,
-        Group::Search,
-        Group::Git,
-        Group::Viewing,
-        Group::App,
-    ];
+    pub const ALL: &[Group] = &[Group::Moving, Group::Panels, Group::Marking, Group::Files, Group::Archives, Group::Search, Group::Git, Group::Viewing, Group::App];
     /// The heading, in the current language.
     pub fn label(self) -> String {
-        crate::i18n::tr(
-            &format!("group.{}", format!("{self:?}").to_lowercase()),
-            &[],
-        )
+        crate::i18n::tr(&format!("group.{}", format!("{self:?}").to_lowercase()), &[])
     }
     /// Its actions, the most used first (the order of the actions table).
     pub fn actions(self) -> impl Iterator<Item = Action> {
-        Action::ALL
-            .iter()
-            .copied()
-            .filter(move |a| a.group() == self)
+        Action::ALL.iter().copied().filter(move |a| a.group() == self)
     }
 }
 
@@ -460,24 +412,8 @@ impl Action {
         use Action::*;
         matches!(
             self,
-            NewTab
-                | CloseTab
-                | NextTab
-                | PrevTab
-                | TogglePreview
-                | ToggleView
-                | ToggleSidebar
-                | EditPath
-                | BatchRename
-                | Tag
-                | Notes
-                | Back
-                | Forward
-                | ClipCopy
-                | ClipCut
-                | Paste
-                | Columns
-                | Duplicates
+            NewTab | CloseTab | NextTab | PrevTab | TogglePreview | ToggleView | ToggleSidebar | EditPath | BatchRename | Tag | Notes | Back | Forward
+                | ClipCopy | ClipCut | Paste | Columns | Duplicates
         )
     }
 }
@@ -497,11 +433,7 @@ pub struct Style {
 }
 
 fn st(fg: &str, bg: &str) -> Style {
-    Style {
-        fg: fg.into(),
-        bg: bg.into(),
-        bold: false,
-    }
+    Style { fg: fg.into(), bg: bg.into(), bold: false }
 }
 fn bold(mut s: Style) -> Style {
     s.bold = true;
@@ -534,37 +466,10 @@ macro_rules! theme {
 }
 
 theme!(
-    panel,
-    border,
-    header,
-    directory,
-    executable,
-    hidden,
-    symlink,
-    cursor,
-    marked,
-    marked_cursor,
-    status,
-    keybar_num,
-    keybar_label,
-    cmdline,
-    dialog,
-    dialog_border,
-    dialog_input,
-    git_branch,
-    git_modified,
-    git_added,
-    git_untracked,
-    git_deleted,
-    git_renamed,
-    git_conflict,
-    git_ignored,
-    search_hit,
-    accent,
-    sidebar,
-    tab,
-    tab_active,
-    preview,
+    panel, border, header, directory, executable, hidden, symlink, cursor, marked, marked_cursor,
+    status, keybar_num, keybar_label, cmdline, dialog, dialog_border, dialog_input, git_branch,
+    git_modified, git_added, git_untracked, git_deleted, git_renamed, git_conflict, git_ignored,
+    search_hit, accent, sidebar, tab, tab_active, preview,
 );
 
 impl Default for Theme {
@@ -621,389 +526,151 @@ impl Theme {
     /// text with cyan folders, amber instead of red.
     pub fn cyber() -> Self {
         Theme::from_palette(&Palette {
-            look: "crt",
-            bg: "#020805",
-            alt: "#010503",
-            raised: "#06140b",
-            fg: "#33ff66",
-            sel_fg: "#d8ffe2",
-            dim: "#1c9c48",
-            border: "#0d3f1f",
-            accent: "#33ff66",
-            sel_bg: "#0f5528",
-            dir: "#5cf2ff",
-            red: "#ffa31a",
-            green: "#33ff66",
-            yellow: "#d4ff3a",
-            blue: "#3fd0ff",
-            magenta: "#3fffd2",
-            orange: "#ffb000",
+            look: "crt", bg: "#020805", alt: "#010503", raised: "#06140b", fg: "#33ff66", sel_fg: "#d8ffe2",
+            dim: "#1c9c48", border: "#0d3f1f", accent: "#33ff66", sel_bg: "#0f5528", dir: "#5cf2ff", red: "#ffa31a",
+            green: "#33ff66", yellow: "#d4ff3a", blue: "#3fd0ff", magenta: "#3fffd2", orange: "#ffb000",
         })
     }
 
     /// A modern dark scheme (Tokyo Night).
     pub fn midnight() -> Self {
         Theme::from_palette(&Palette {
-            look: "modern",
-            bg: "#1a1b26",
-            alt: "#16161e",
-            raised: "#24283b",
-            fg: "#c0caf5",
-            sel_fg: "#c0caf5",
-            dim: "#565f89",
-            border: "#292e42",
-            accent: "#7aa2f7",
-            sel_bg: "#283457",
-            dir: "#7aa2f7",
-            red: "#f7768e",
-            green: "#9ece6a",
-            yellow: "#e0af68",
-            blue: "#2ac3de",
-            magenta: "#bb9af7",
-            orange: "#ff9e64",
+            look: "modern", bg: "#1a1b26", alt: "#16161e", raised: "#24283b", fg: "#c0caf5", sel_fg: "#c0caf5", dim: "#565f89", border: "#292e42",
+            accent: "#7aa2f7", sel_bg: "#283457", dir: "#7aa2f7", red: "#f7768e", green: "#9ece6a", yellow: "#e0af68",
+            blue: "#2ac3de", magenta: "#bb9af7", orange: "#ff9e64",
         })
     }
 
     /// Neutral dark, blue accent.
     pub fn dark() -> Self {
         Theme::from_palette(&Palette {
-            look: "modern",
-            bg: "#1e1f22",
-            alt: "#18191b",
-            raised: "#2b2d31",
-            fg: "#dcdde1",
-            sel_fg: "#dcdde1",
-            dim: "#80848e",
-            border: "#313338",
-            accent: "#4c8dff",
-            sel_bg: "#2e436e",
-            dir: "#8ab4f8",
-            red: "#f28b82",
-            green: "#81c995",
-            yellow: "#fdd663",
-            blue: "#78d9ec",
-            magenta: "#c58af9",
-            orange: "#fcad70",
+            look: "modern", bg: "#1e1f22", alt: "#18191b", raised: "#2b2d31", fg: "#dcdde1", sel_fg: "#dcdde1", dim: "#80848e", border: "#313338",
+            accent: "#4c8dff", sel_bg: "#2e436e", dir: "#8ab4f8", red: "#f28b82", green: "#81c995", yellow: "#fdd663",
+            blue: "#78d9ec", magenta: "#c58af9", orange: "#fcad70",
         })
     }
 
     pub fn light() -> Self {
         Theme::from_palette(&Palette {
-            look: "modern",
-            bg: "#ffffff",
-            alt: "#f3f4f6",
-            raised: "#ffffff",
-            fg: "#1f2328",
-            sel_fg: "#1f2328",
-            dim: "#6e7781",
-            border: "#d8dee4",
-            accent: "#0969da",
-            sel_bg: "#cfe3ff",
-            dir: "#0550ae",
-            red: "#cf222e",
-            green: "#1a7f37",
-            yellow: "#9a6700",
-            blue: "#0598bc",
-            magenta: "#8250df",
-            orange: "#bc4c00",
+            look: "modern", bg: "#ffffff", alt: "#f3f4f6", raised: "#ffffff", fg: "#1f2328", sel_fg: "#1f2328", dim: "#6e7781", border: "#d8dee4",
+            accent: "#0969da", sel_bg: "#cfe3ff", dir: "#0550ae", red: "#cf222e", green: "#1a7f37", yellow: "#9a6700",
+            blue: "#0598bc", magenta: "#8250df", orange: "#bc4c00",
         })
     }
 
     pub fn nord() -> Self {
         Theme::from_palette(&Palette {
-            look: "modern",
-            bg: "#2e3440",
-            alt: "#272c36",
-            raised: "#3b4252",
-            fg: "#e5e9f0",
-            sel_fg: "#e5e9f0",
-            dim: "#7b88a1",
-            border: "#3b4252",
-            accent: "#88c0d0",
-            sel_bg: "#434c5e",
-            dir: "#88c0d0",
-            red: "#bf616a",
-            green: "#a3be8c",
-            yellow: "#ebcb8b",
-            blue: "#81a1c1",
-            magenta: "#b48ead",
-            orange: "#d08770",
+            look: "modern", bg: "#2e3440", alt: "#272c36", raised: "#3b4252", fg: "#e5e9f0", sel_fg: "#e5e9f0", dim: "#7b88a1", border: "#3b4252",
+            accent: "#88c0d0", sel_bg: "#434c5e", dir: "#88c0d0", red: "#bf616a", green: "#a3be8c", yellow: "#ebcb8b",
+            blue: "#81a1c1", magenta: "#b48ead", orange: "#d08770",
         })
     }
 
     /// Windows 3.11: white lists, grey chrome, navy selection.
     pub fn win31() -> Self {
         Theme::from_palette(&Palette {
-            look: "win31",
-            bg: "#ffffff",
-            alt: "#ffffff",
-            raised: "#c0c0c0",
-            fg: "#000000",
-            sel_fg: "#ffffff",
-            dim: "#808080",
-            border: "#000000",
-            accent: "#000080",
-            sel_bg: "#000080",
-            dir: "#000000",
-            red: "#800000",
-            green: "#008000",
-            yellow: "#808000",
-            blue: "#0000ff",
-            magenta: "#800080",
-            orange: "#808000",
+            look: "win31", bg: "#ffffff", alt: "#ffffff", raised: "#c0c0c0", fg: "#000000", sel_fg: "#ffffff",
+            dim: "#808080", border: "#000000", accent: "#000080", sel_bg: "#000080", dir: "#000000", red: "#800000",
+            green: "#008000", yellow: "#808000", blue: "#0000ff", magenta: "#800080", orange: "#808000",
         })
     }
 
     /// Windows 95 and 98: grey 3D chrome, navy selection.
     pub fn win95() -> Self {
         Theme::from_palette(&Palette {
-            look: "win95",
-            bg: "#ffffff",
-            alt: "#c0c0c0",
-            raised: "#c0c0c0",
-            fg: "#000000",
-            sel_fg: "#ffffff",
-            dim: "#808080",
-            border: "#808080",
-            accent: "#000080",
-            sel_bg: "#000080",
-            dir: "#000000",
-            red: "#800000",
-            green: "#008000",
-            yellow: "#808000",
-            blue: "#0000ff",
-            magenta: "#800080",
-            orange: "#808000",
+            look: "win95", bg: "#ffffff", alt: "#c0c0c0", raised: "#c0c0c0", fg: "#000000", sel_fg: "#ffffff",
+            dim: "#808080", border: "#808080", accent: "#000080", sel_bg: "#000080", dir: "#000000", red: "#800000",
+            green: "#008000", yellow: "#808000", blue: "#0000ff", magenta: "#800080", orange: "#808000",
         })
     }
 
     /// Windows XP (Luna): beige chrome, blue task pane, blue selection.
     pub fn winxp() -> Self {
         Theme::from_palette(&Palette {
-            look: "winxp",
-            bg: "#ffffff",
-            alt: "#d6dff7",
-            raised: "#ece9d8",
-            fg: "#000000",
-            sel_fg: "#ffffff",
-            dim: "#7f7f7f",
-            border: "#7f9db9",
-            accent: "#316ac5",
-            sel_bg: "#316ac5",
-            dir: "#000000",
-            red: "#c00000",
-            green: "#008000",
-            yellow: "#a07000",
-            blue: "#0000ff",
-            magenta: "#800080",
-            orange: "#c05000",
+            look: "winxp", bg: "#ffffff", alt: "#d6dff7", raised: "#ece9d8", fg: "#000000", sel_fg: "#ffffff",
+            dim: "#7f7f7f", border: "#7f9db9", accent: "#316ac5", sel_bg: "#316ac5", dir: "#000000", red: "#c00000",
+            green: "#008000", yellow: "#a07000", blue: "#0000ff", magenta: "#800080", orange: "#c05000",
         })
     }
 
     /// Windows 7 (Aero): pale blue navigation, glassy light-blue selection.
     pub fn win7() -> Self {
         Theme::from_palette(&Palette {
-            look: "win7",
-            bg: "#ffffff",
-            alt: "#f1f5fb",
-            raised: "#f0f0f0",
-            fg: "#1e1e1e",
-            sel_fg: "#000000",
-            dim: "#6d6d6d",
-            border: "#d5dfe5",
-            accent: "#3399ff",
-            sel_bg: "#cce8ff",
-            dir: "#1e1e1e",
-            red: "#c42b1c",
-            green: "#107c10",
-            yellow: "#9d5d00",
-            blue: "#0066cc",
-            magenta: "#881798",
-            orange: "#ca5010",
+            look: "win7", bg: "#ffffff", alt: "#f1f5fb", raised: "#f0f0f0", fg: "#1e1e1e", sel_fg: "#000000",
+            dim: "#6d6d6d", border: "#d5dfe5", accent: "#3399ff", sel_bg: "#cce8ff", dir: "#1e1e1e", red: "#c42b1c",
+            green: "#107c10", yellow: "#9d5d00", blue: "#0066cc", magenta: "#881798", orange: "#ca5010",
         })
     }
 
     /// Windows 10: flat and white, square corners.
     pub fn win10() -> Self {
         Theme::from_palette(&Palette {
-            look: "win10",
-            bg: "#ffffff",
-            alt: "#ffffff",
-            raised: "#f0f0f0",
-            fg: "#000000",
-            sel_fg: "#000000",
-            dim: "#6d6d6d",
-            border: "#e5e5e5",
-            accent: "#0078d7",
-            sel_bg: "#cce8ff",
-            dir: "#000000",
-            red: "#c42b1c",
-            green: "#107c10",
-            yellow: "#9d5d00",
-            blue: "#0063b1",
-            magenta: "#881798",
-            orange: "#ca5010",
+            look: "win10", bg: "#ffffff", alt: "#ffffff", raised: "#f0f0f0", fg: "#000000", sel_fg: "#000000",
+            dim: "#6d6d6d", border: "#e5e5e5", accent: "#0078d7", sel_bg: "#cce8ff", dir: "#000000", red: "#c42b1c",
+            green: "#107c10", yellow: "#9d5d00", blue: "#0063b1", magenta: "#881798", orange: "#ca5010",
         })
     }
 
     /// Windows 11 (Mica), light.
     pub fn win11() -> Self {
         Theme::from_palette(&Palette {
-            look: "win11",
-            bg: "#ffffff",
-            alt: "#f3f3f3",
-            raised: "#fbfbfb",
-            fg: "#1a1a1a",
-            sel_fg: "#1a1a1a",
-            dim: "#5f5f5f",
-            border: "#e5e5e5",
-            accent: "#005fb8",
-            sel_bg: "#d3e5f7",
-            dir: "#1a1a1a",
-            red: "#c42b1c",
-            green: "#0f7b0f",
-            yellow: "#9d5d00",
-            blue: "#005fb8",
-            magenta: "#881798",
-            orange: "#ca5010",
+            look: "win11", bg: "#ffffff", alt: "#f3f3f3", raised: "#fbfbfb", fg: "#1a1a1a", sel_fg: "#1a1a1a",
+            dim: "#5f5f5f", border: "#e5e5e5", accent: "#005fb8", sel_bg: "#d3e5f7", dir: "#1a1a1a", red: "#c42b1c",
+            green: "#0f7b0f", yellow: "#9d5d00", blue: "#005fb8", magenta: "#881798", orange: "#ca5010",
         })
     }
 
     /// Windows 11 (Mica), dark.
     pub fn win11_dark() -> Self {
         Theme::from_palette(&Palette {
-            look: "win11",
-            bg: "#1c1c1c",
-            alt: "#202020",
-            raised: "#2b2b2b",
-            fg: "#ffffff",
-            sel_fg: "#ffffff",
-            dim: "#9d9d9d",
-            border: "#333333",
-            accent: "#4cc2ff",
-            sel_bg: "#2e4a66",
-            dir: "#ffffff",
-            red: "#ff99a4",
-            green: "#6ccb5f",
-            yellow: "#fce100",
-            blue: "#60cdff",
-            magenta: "#d59dff",
-            orange: "#fcb57c",
+            look: "win11", bg: "#1c1c1c", alt: "#202020", raised: "#2b2b2b", fg: "#ffffff", sel_fg: "#ffffff",
+            dim: "#9d9d9d", border: "#333333", accent: "#4cc2ff", sel_bg: "#2e4a66", dir: "#ffffff", red: "#ff99a4",
+            green: "#6ccb5f", yellow: "#fce100", blue: "#60cdff", magenta: "#d59dff", orange: "#fcb57c",
         })
     }
 
     /// Macintosh System 7: black on white, one-pixel lines, inverted selection.
     pub fn system7() -> Self {
         Theme::from_palette(&Palette {
-            look: "system7",
-            bg: "#ffffff",
-            alt: "#ffffff",
-            raised: "#ffffff",
-            fg: "#000000",
-            sel_fg: "#ffffff",
-            dim: "#555555",
-            border: "#000000",
-            accent: "#000000",
-            sel_bg: "#000000",
-            dir: "#000000",
-            red: "#dd0806",
-            green: "#006411",
-            yellow: "#90713a",
-            blue: "#0000d4",
-            magenta: "#f20884",
-            orange: "#ff6403",
+            look: "system7", bg: "#ffffff", alt: "#ffffff", raised: "#ffffff", fg: "#000000", sel_fg: "#ffffff",
+            dim: "#555555", border: "#000000", accent: "#000000", sel_bg: "#000000", dir: "#000000", red: "#dd0806",
+            green: "#006411", yellow: "#90713a", blue: "#0000d4", magenta: "#f20884", orange: "#ff6403",
         })
     }
 
     /// Mac OS 8 and 9 (Platinum): grey bevels, lavender selection.
     pub fn platinum() -> Self {
         Theme::from_palette(&Palette {
-            look: "platinum",
-            bg: "#ffffff",
-            alt: "#dddddd",
-            raised: "#dddddd",
-            fg: "#000000",
-            sel_fg: "#000000",
-            dim: "#777777",
-            border: "#999999",
-            accent: "#6666cc",
-            sel_bg: "#ccccff",
-            dir: "#000000",
-            red: "#dd0806",
-            green: "#006411",
-            yellow: "#90713a",
-            blue: "#0000d4",
-            magenta: "#b000a0",
-            orange: "#d05000",
+            look: "platinum", bg: "#ffffff", alt: "#dddddd", raised: "#dddddd", fg: "#000000", sel_fg: "#000000",
+            dim: "#777777", border: "#999999", accent: "#6666cc", sel_bg: "#ccccff", dir: "#000000", red: "#dd0806",
+            green: "#006411", yellow: "#90713a", blue: "#0000d4", magenta: "#b000a0", orange: "#d05000",
         })
     }
 
     /// Mac OS X Aqua (10.0 to 10.4): pinstripes, gel buttons, blue selection.
     pub fn aqua() -> Self {
         Theme::from_palette(&Palette {
-            look: "aqua",
-            bg: "#ffffff",
-            alt: "#e8edf5",
-            raised: "#ececec",
-            fg: "#000000",
-            sel_fg: "#ffffff",
-            dim: "#808080",
-            border: "#a5a5a5",
-            accent: "#3875d7",
-            sel_bg: "#3875d7",
-            dir: "#000000",
-            red: "#c4161c",
-            green: "#1d8b2c",
-            yellow: "#a07000",
-            blue: "#1a5fd0",
-            magenta: "#9b30b0",
-            orange: "#d06000",
+            look: "aqua", bg: "#ffffff", alt: "#e8edf5", raised: "#ececec", fg: "#000000", sel_fg: "#ffffff",
+            dim: "#808080", border: "#a5a5a5", accent: "#3875d7", sel_bg: "#3875d7", dir: "#000000", red: "#c4161c",
+            green: "#1d8b2c", yellow: "#a07000", blue: "#1a5fd0", magenta: "#9b30b0", orange: "#d06000",
         })
     }
 
     /// Current macOS, light.
     pub fn macos() -> Self {
         Theme::from_palette(&Palette {
-            look: "macos",
-            bg: "#ffffff",
-            alt: "#ececec",
-            raised: "#f6f6f6",
-            fg: "#1d1d1f",
-            sel_fg: "#ffffff",
-            dim: "#86868b",
-            border: "#e0e0e0",
-            accent: "#007aff",
-            sel_bg: "#0064e1",
-            dir: "#1d1d1f",
-            red: "#d70015",
-            green: "#248a3d",
-            yellow: "#a05a00",
-            blue: "#0071e3",
-            magenta: "#8944ab",
-            orange: "#c93400",
+            look: "macos", bg: "#ffffff", alt: "#ececec", raised: "#f6f6f6", fg: "#1d1d1f", sel_fg: "#ffffff",
+            dim: "#86868b", border: "#e0e0e0", accent: "#007aff", sel_bg: "#0064e1", dir: "#1d1d1f", red: "#d70015",
+            green: "#248a3d", yellow: "#a05a00", blue: "#0071e3", magenta: "#8944ab", orange: "#c93400",
         })
     }
 
     /// Current macOS, dark.
     pub fn macos_dark() -> Self {
         Theme::from_palette(&Palette {
-            look: "macos",
-            bg: "#1e1e1e",
-            alt: "#2a2a2a",
-            raised: "#323232",
-            fg: "#e5e5e5",
-            sel_fg: "#ffffff",
-            dim: "#98989d",
-            border: "#3a3a3a",
-            accent: "#0a84ff",
-            sel_bg: "#0a5ad6",
-            dir: "#e5e5e5",
-            red: "#ff6961",
-            green: "#30d158",
-            yellow: "#ffd60a",
-            blue: "#64d2ff",
-            magenta: "#bf5af2",
-            orange: "#ff9f0a",
+            look: "macos", bg: "#1e1e1e", alt: "#2a2a2a", raised: "#323232", fg: "#e5e5e5", sel_fg: "#ffffff",
+            dim: "#98989d", border: "#3a3a3a", accent: "#0a84ff", sel_bg: "#0a5ad6", dir: "#e5e5e5", red: "#ff6961",
+            green: "#30d158", yellow: "#ffd60a", blue: "#64d2ff", magenta: "#bf5af2", orange: "#ff9f0a",
         })
     }
 
@@ -1644,18 +1311,13 @@ impl Theme {
 
     /// The group a theme is listed under: a `theme.group.*` key; *Your own* for one not built in.
     pub fn group(name: &str) -> &'static str {
-        Self::BUILTIN
-            .iter()
-            .find(|(n, ..)| *n == name)
-            .map_or("theme.group.own", |(_, g, _)| g)
+        Self::BUILTIN.iter().find(|(n, ..)| *n == name).map_or("theme.group.own", |(_, g, _)| g)
     }
 
     pub fn from_palette(p: &Palette) -> Self {
         // A dark theme's buttons are dark letters on a pastel accent: semibold, or they are
         // hard to read at 13 px (a light theme's are white on a deep accent and need nothing).
-        let dark = color_to_rgb(p.bg).is_some_and(|(r, g, b)| {
-            u32::from(r) * 30 + u32::from(g) * 59 + u32::from(b) * 11 < 12_800
-        });
+        let dark = color_to_rgb(p.bg).is_some_and(|(r, g, b)| u32::from(r) * 30 + u32::from(g) * 59 + u32::from(b) * 11 < 12_800);
         let accent = st(p.bg, p.accent);
         Theme {
             look: p.look.into(),
@@ -1720,36 +1382,28 @@ pub struct Palette {
 /// CGA palette for the 16 named colors, so the GUI can render names too.
 pub fn color_to_rgb(color: &str) -> Option<(u8, u8, u8)> {
     if let Some(hex) = color.strip_prefix('#') {
-        let v = u32::from_str_radix(hex, 16)
-            .ok()
-            .filter(|_| hex.len() == 6)?;
+        let v = u32::from_str_radix(hex, 16).ok().filter(|_| hex.len() == 6)?;
         return Some(((v >> 16) as u8, (v >> 8) as u8, v as u8));
     }
-    Some(
-        match color
-            .to_ascii_lowercase()
-            .replace(['_', '-', ' '], "")
-            .as_str()
-        {
-            "black" => (0, 0, 0),
-            "blue" => (0, 0, 170),
-            "green" => (0, 170, 0),
-            "cyan" => (0, 170, 170),
-            "red" => (170, 0, 0),
-            "magenta" => (170, 0, 170),
-            "yellow" => (170, 85, 0),
-            "gray" | "grey" => (170, 170, 170),
-            "darkgray" | "darkgrey" => (85, 85, 85),
-            "lightblue" => (85, 85, 255),
-            "lightgreen" => (85, 255, 85),
-            "lightcyan" => (85, 255, 255),
-            "lightred" => (255, 85, 85),
-            "lightmagenta" => (255, 85, 255),
-            "lightyellow" => (255, 255, 85),
-            "white" => (255, 255, 255),
-            _ => return None,
-        },
-    )
+    Some(match color.to_ascii_lowercase().replace(['_', '-', ' '], "").as_str() {
+        "black" => (0, 0, 0),
+        "blue" => (0, 0, 170),
+        "green" => (0, 170, 0),
+        "cyan" => (0, 170, 170),
+        "red" => (170, 0, 0),
+        "magenta" => (170, 0, 170),
+        "yellow" => (170, 85, 0),
+        "gray" | "grey" => (170, 170, 170),
+        "darkgray" | "darkgrey" => (85, 85, 85),
+        "lightblue" => (85, 85, 255),
+        "lightgreen" => (85, 255, 85),
+        "lightcyan" => (85, 255, 255),
+        "lightred" => (255, 85, 85),
+        "lightmagenta" => (255, 85, 255),
+        "lightyellow" => (255, 255, 85),
+        "white" => (255, 255, 255),
+        _ => return None,
+    })
 }
 
 // ---------------------------------------------------------------- glyphs
@@ -1851,41 +1505,17 @@ impl UserCommand {
     /// Substitute `%f`, `%d`, `%s` (shell-quoted) and `%%`, for `Line::command`. A name that
     /// starts with `-` comes as `./-name`, so a program does not take it for an option. On
     /// Windows `%d` is `.`, the folder the command runs in: cmd.exe would expand a `%` in it.
-    pub fn expand(
-        &self,
-        dir: &std::path::Path,
-        file: Option<&std::path::Path>,
-        selected: &[PathBuf],
-    ) -> crate::tools::Line {
+    pub fn expand(&self, dir: &std::path::Path, file: Option<&std::path::Path>, selected: &[PathBuf]) -> crate::tools::Line {
         let mut line = crate::tools::Line::default();
         let file_q = file
             .map(|f| {
-                let name = f
-                    .file_name()
-                    .map(|n| n.to_string_lossy())
-                    .unwrap_or_else(|| f.to_string_lossy());
-                let name = if name.starts_with('-') {
-                    format!(".{}{name}", std::path::MAIN_SEPARATOR)
-                } else {
-                    name.into_owned()
-                };
+                let name = f.file_name().map(|n| n.to_string_lossy()).unwrap_or_else(|| f.to_string_lossy());
+                let name = if name.starts_with('-') { format!(".{}{name}", std::path::MAIN_SEPARATOR) } else { name.into_owned() };
                 line.word(&name)
             })
             .unwrap_or_default();
-        let sel = if selected.is_empty() {
-            file_q.clone()
-        } else {
-            selected
-                .iter()
-                .map(|p| line.word(&p.to_string_lossy()))
-                .collect::<Vec<_>>()
-                .join(" ")
-        };
-        let dir_q = if cfg!(windows) {
-            ".".to_string()
-        } else {
-            quote(&dir.to_string_lossy())
-        };
+        let sel = if selected.is_empty() { file_q.clone() } else { selected.iter().map(|p| line.word(&p.to_string_lossy())).collect::<Vec<_>>().join(" ") };
+        let dir_q = if cfg!(windows) { ".".to_string() } else { quote(&dir.to_string_lossy()) };
         let mut out = String::new();
         let mut it = self.command.chars().peekable();
         while let Some(c) = it.next() {
@@ -1908,10 +1538,7 @@ impl UserCommand {
 
 /// Quote a word for the platform shell.
 pub fn quote(s: &str) -> String {
-    if !s.is_empty()
-        && s.chars()
-            .all(|c| c.is_ascii_alphanumeric() || "-_./+,:@".contains(c))
-    {
+    if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_./+,:@".contains(c)) {
         s.to_string()
     } else if cfg!(windows) {
         format!("\"{}\"", s.replace('"', "\"\""))
@@ -1924,9 +1551,7 @@ pub fn quote(s: &str) -> String {
 /// and `\'` inside single quotes, so `quote`'s `'x\'` would end its quoting early and run what
 /// follows. Any other shell takes `quote`'s.
 pub fn quote_for(shell: &str, s: &str) -> String {
-    let fish = std::path::Path::new(shell)
-        .file_name()
-        .is_some_and(|n| n == "fish");
+    let fish = std::path::Path::new(shell).file_name().is_some_and(|n| n == "fish");
     let q = quote(s);
     if cfg!(windows) || !fish || q == s {
         return q;
@@ -2090,11 +1715,7 @@ pub struct SearchConfig {
 /// The trees the kernel makes up, never indexed: Linux's `/proc`, `/sys`, `/dev` and `/run`;
 /// the BSDs have no `/sys` or `/run`, illumos has `/devices` and `/system` (contracts, objects).
 fn kernel_trees() -> &'static [&'static str] {
-    if cfg!(any(
-        target_os = "freebsd",
-        target_os = "netbsd",
-        target_os = "openbsd"
-    )) {
+    if cfg!(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd")) {
         &["/proc", "/dev"]
     } else if cfg!(any(target_os = "illumos", target_os = "solaris")) {
         &["/proc", "/dev", "/devices", "/system"]
@@ -2107,29 +1728,12 @@ impl Default for SearchConfig {
     fn default() -> Self {
         SearchConfig {
             roots: vec![],
-            exclude: kernel_trees()
-                .iter()
-                .copied()
-                .chain(["/tmp/.X11-unix"])
-                .map(String::from)
-                .collect(),
+            exclude: kernel_trees().iter().copied().chain(["/tmp/.X11-unix"]).map(String::from).collect(),
             max_results: 10_000,
             watch: true,
             text: true,
             text_roots: vec![],
-            text_exclude: [
-                "node_modules",
-                "target",
-                "build",
-                "dist",
-                "out",
-                "obj",
-                "vendor",
-                "__pycache__",
-                "Trash",
-            ]
-            .map(String::from)
-            .to_vec(),
+            text_exclude: ["node_modules", "target", "build", "dist", "out", "obj", "vendor", "__pycache__", "Trash"].map(String::from).to_vec(),
             names_only: vec![],
             meaning: false,
             meaning_engine: "builtin".into(),
@@ -2298,8 +1902,7 @@ pub struct ChessConfig {
     pub review_nodes: u64,
     /// The engines' own UCI options (`Threads`, `Hash`, `UCI_Elo` …), by engine name without
     /// its version (`[chess.engines.Stockfish]`): sent to it when it offers them.
-    pub engines:
-        std::collections::BTreeMap<String, std::collections::BTreeMap<String, toml::Value>>,
+    pub engines: std::collections::BTreeMap<String, std::collections::BTreeMap<String, toml::Value>>,
     /// Build a position index (the opening tree) for every games table opened, in the
     /// background. Off: only for a database whose table's *Build position index* is pressed.
     pub position_index: bool,
@@ -2310,26 +1913,7 @@ pub struct ChessConfig {
 
 impl Default for ChessConfig {
     fn default() -> Self {
-        ChessConfig {
-            notation: "figurines".into(),
-            board: "theme".into(),
-            book: String::new(),
-            pieces: "auto".into(),
-            analysis: false,
-            engine: String::new(),
-            engine_time: 1000,
-            engine_lines: 3,
-            review_time: 500,
-            engine_limit: "time".into(),
-            engine_depth: 20,
-            engine_nodes: 1_000_000,
-            review_limit: "time".into(),
-            review_depth: 14,
-            review_nodes: 300_000,
-            engines: Default::default(),
-            position_index: false,
-            position_depth: "30".into(),
-        }
+        ChessConfig { notation: "figurines".into(), board: "theme".into(), book: String::new(), pieces: "auto".into(), analysis: false, engine: String::new(), engine_time: 1000, engine_lines: 3, review_time: 500, engine_limit: "time".into(), engine_depth: 20, engine_nodes: 1_000_000, review_limit: "time".into(), review_depth: 14, review_nodes: 300_000, engines: Default::default(), position_index: false, position_depth: "30".into() }
     }
 }
 
@@ -2385,11 +1969,7 @@ pub struct GitConfig {
 
 impl Default for GitConfig {
     fn default() -> Self {
-        GitConfig {
-            last_commit: true,
-            tool: String::new(),
-            prefer_git: false,
-        }
+        GitConfig { last_commit: true, tool: String::new(), prefer_git: false }
     }
 }
 
@@ -2438,10 +2018,7 @@ fn mistake(text: &str) -> Result<Config, (usize, usize, String)> {
         Ok(d) => d,
         Err(e) => {
             let at = line_of(e.span().map_or(0, |s| s.start));
-            let header = text
-                .split('\n')
-                .nth(at)
-                .is_some_and(|l| l.trim_start().starts_with('['));
+            let header = text.split('\n').nth(at).is_some_and(|l| l.trim_start().starts_with('['));
             let to = if header { table_end(text, at) } else { at };
             let why = e.message().lines().next().unwrap_or_default().to_string();
             return Err((at, to, crate::t!("config.bad_toml", "why" => why)));
@@ -2450,8 +2027,7 @@ fn mistake(text: &str) -> Result<Config, (usize, usize, String)> {
     match toml::from_str::<Config>(text) {
         Err(e) => {
             let at = e.span().map_or(0, |s| s.start);
-            let (path, from, to) = entry_at(text, doc.as_table(), "", at)
-                .unwrap_or_else(|| (String::new(), line_of(at), line_of(at)));
+            let (path, from, to) = entry_at(text, doc.as_table(), "", at).unwrap_or_else(|| (String::new(), line_of(at), line_of(at)));
             Err((from, to, problem(&path, e.message())))
         }
         Ok(_) => Config::parse(text).map_err(|why| {
@@ -2460,30 +2036,19 @@ fn mistake(text: &str) -> Result<Config, (usize, usize, String)> {
             let keys = doc.get("keys").and_then(|k| k.as_table_like());
             let mut seen: HashMap<Key, &str> = HashMap::new();
             for (name, item) in keys.into_iter().flat_map(|t| t.iter()) {
-                let list = item
-                    .as_array()
-                    .map(|a| a.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>())
-                    .unwrap_or_default();
+                let list = item.as_array().map(|a| a.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>()).unwrap_or_default();
                 let wrong = list.iter().find_map(|k| match k.parse::<Key>() {
                     Err(e) => Some(e),
                     Ok(key) => match seen.insert(key, name) {
-                        Some(other) if other != name => {
-                            Some(crate::t!("err.key_twice", "key" => k, "a" => other, "b" => name))
-                        }
+                        Some(other) if other != name => Some(crate::t!("err.key_twice", "key" => k, "a" => other, "b" => name)),
                         _ => None,
                     },
                 });
                 if let Some(wrong) = wrong {
                     let span = keys.and_then(|t| t.key(name)).and_then(|k| k.span());
                     let from = span.map_or(0, |s| line_of(s.start));
-                    let to = item
-                        .span()
-                        .map_or(from, |s| line_of(s.end.saturating_sub(1)));
-                    return (
-                        from,
-                        to,
-                        crate::t!("config.wrong", "key" => format!("keys.{name}"), "why" => wrong),
-                    );
+                    let to = item.span().map_or(from, |s| line_of(s.end.saturating_sub(1)));
+                    return (from, to, crate::t!("config.wrong", "key" => format!("keys.{name}"), "why" => wrong));
                 }
             }
             (0, 0, why)
@@ -2496,27 +2061,16 @@ fn mistake(text: &str) -> Result<Config, (usize, usize, String)> {
 // ponytail: a line of a multi-line string that starts with `[` ends it early; rare in a config.
 fn table_end(text: &str, at: usize) -> usize {
     let lines: Vec<&str> = text.split('\n').collect();
-    (at + 1..lines.len())
-        .find(|&i| lines[i].trim_start().starts_with('['))
-        .map_or(lines.len() - 1, |i| i - 1)
+    (at + 1..lines.len()).find(|&i| lines[i].trim_start().starts_with('[')).map_or(lines.len() - 1, |i| i - 1)
 }
 
 /// The setting of `table` that byte `at` of `text` is in: its dotted name and its first and
 /// last line (from 0). A table of an array of tables (`[[user_menu]]`) whose own value is
 /// wrong (a key missing) is the whole table.
-fn entry_at(
-    text: &str,
-    table: &toml_edit::Table,
-    prefix: &str,
-    at: usize,
-) -> Option<(String, usize, usize)> {
+fn entry_at(text: &str, table: &toml_edit::Table, prefix: &str, at: usize) -> Option<(String, usize, usize)> {
     let line_of = |i: usize| text[..i.min(text.len())].matches('\n').count();
     for (name, item) in table.iter() {
-        let path = if prefix.is_empty() {
-            name.to_string()
-        } else {
-            format!("{prefix}.{name}")
-        };
+        let path = if prefix.is_empty() { name.to_string() } else { format!("{prefix}.{name}") };
         match item {
             toml_edit::Item::Table(t) => {
                 if let Some(found) = entry_at(text, t, &path, at) {
@@ -2534,20 +2088,12 @@ fn entry_at(
                     }
                 }
                 // The entry whose header comes last before `at`.
-                let head = a
-                    .iter()
-                    .filter_map(|t| t.span())
-                    .map(|s| s.start)
-                    .filter(|&s| s <= at)
-                    .max()?;
+                let head = a.iter().filter_map(|t| t.span()).map(|s| s.start).filter(|&s| s <= at).max()?;
                 let from = line_of(head);
                 return Some((path, from, table_end(text, from)));
             }
             toml_edit::Item::Value(v) => {
-                let start = table
-                    .key(name)
-                    .and_then(|k| k.span())
-                    .map_or(0, |s| s.start);
+                let start = table.key(name).and_then(|k| k.span()).map_or(0, |s| s.start);
                 let end = v.span().map_or(start, |s| s.end);
                 if (start..end.max(start + 1)).contains(&at) {
                     // Inside an inline table (`images = { latex = 5 }`): named by its key there,
@@ -2555,19 +2101,12 @@ fn entry_at(
                     let mut path = path;
                     let mut inner = v.as_inline_table();
                     while let Some(t) = inner.take() {
-                        if let Some((k, v)) = t
-                            .iter()
-                            .find(|(_, v)| v.span().is_some_and(|s| s.contains(&at)))
-                        {
+                        if let Some((k, v)) = t.iter().find(|(_, v)| v.span().is_some_and(|s| s.contains(&at))) {
                             path = format!("{path}.{k}");
                             inner = v.as_inline_table();
                         }
                     }
-                    return Some((
-                        path,
-                        line_of(start),
-                        line_of(end.saturating_sub(1).max(start)),
-                    ));
+                    return Some((path, line_of(start), line_of(end.saturating_sub(1).max(start))));
                 }
             }
             toml_edit::Item::None => {}
@@ -2579,26 +2118,16 @@ fn entry_at(
 /// What is wrong with the setting `key`, in words, from what serde said.
 fn problem(key: &str, said: &str) -> String {
     let said = said.lines().next().unwrap_or_default();
-    let expected = said
-        .rsplit_once("expected ")
-        .map(|(_, e)| e)
-        .unwrap_or_default();
+    let expected = said.rsplit_once("expected ").map(|(_, e)| e).unwrap_or_default();
     let must = if said.starts_with("unknown variant") {
-        Some(
-            crate::t!("config.must_one_of", "key" => key, "values" => expected.trim_start_matches("one of ")),
-        )
+        Some(crate::t!("config.must_one_of", "key" => key, "values" => expected.trim_start_matches("one of ")))
     } else if !said.starts_with("invalid type") {
         None
     } else if expected.contains("string") {
         Some(crate::t!("config.must_text", "key" => key))
     } else if expected.contains("bool") {
         Some(crate::t!("config.must_bool", "key" => key))
-    } else if [
-        "integer", "i64", "u64", "u32", "u16", "u8", "usize", "f64", "f32", "float", "number",
-    ]
-    .iter()
-    .any(|n| expected.contains(n))
-    {
+    } else if ["integer", "i64", "u64", "u32", "u16", "u8", "usize", "f64", "f32", "float", "number"].iter().any(|n| expected.contains(n)) {
         Some(crate::t!("config.must_number", "key" => key))
     } else if expected.contains("sequence") {
         Some(crate::t!("config.must_list", "key" => key))
@@ -2617,20 +2146,13 @@ fn problem(key: &str, said: &str) -> String {
 /// Most terminals never pass on Ctrl with a punctuation mark (Ctrl+,): the terminal app shows
 /// another key of the action when it has one.
 fn delivered(key: &str) -> bool {
-    let rest = key
-        .get(..5)
-        .filter(|p| p.eq_ignore_ascii_case("ctrl+"))
-        .map(|_| &key[5..]);
+    let rest = key.get(..5).filter(|p| p.eq_ignore_ascii_case("ctrl+")).map(|_| &key[5..]);
     !rest.is_some_and(|r| r.chars().count() == 1 && r.chars().all(|c| c.is_ascii_punctuation()))
 }
 
 impl Config {
     pub fn path() -> Option<PathBuf> {
-        Some(
-            crate::dirs::config_dir()?
-                .join("coxswain")
-                .join("config.toml"),
-        )
+        Some(crate::dirs::config_dir()?.join("coxswain").join("config.toml"))
     }
 
     /// config.toml ready to be opened at `[keys]` (Settings → Keys): its path and the line
@@ -2642,32 +2164,15 @@ impl Config {
     /// config.toml ready at `[preview.images]`, to name an image for `key` (one set to `""`):
     /// the line to open it at. Without that section, a commented example is added.
     pub fn prepare_images(key: &str) -> Result<(PathBuf, usize), String> {
-        prepare_at(
-            |l| l.starts_with("[preview.images]"),
-            &format!(
-                "# An image of your own for a preview tool: docs/previews/containers.md\n# [preview.images]\n# {key} = \"registry.example/{key}:latest\"\n"
-            ),
-        )
+        prepare_at(|l| l.starts_with("[preview.images]"), &format!("# An image of your own for a preview tool: docs/previews/containers.md\n# [preview.images]\n# {key} = \"registry.example/{key}:latest\"\n"))
     }
 
     /// config.toml ready at the table of the chess engine `key`'s own options
     /// (`[chess.engines.Stockfish]`): the line to open it at. Without it, a commented example.
     pub fn prepare_chess_engine(key: &str) -> Result<(PathBuf, usize), String> {
-        let quoted = if key
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-        {
-            key.to_string()
-        } else {
-            format!("\"{}\"", key.replace('"', ""))
-        };
+        let quoted = if key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') { key.to_string() } else { format!("\"{}\"", key.replace('"', "")) };
         let head = format!("[chess.engines.{quoted}]");
-        prepare_at(
-            |l| l.starts_with(&head),
-            &format!(
-                "# The chess engine's own options, as it names them: docs/previews/chess-play.md\n# {head}\n# Threads = 4\n"
-            ),
-        )
+        prepare_at(|l| l.starts_with(&head), &format!("# The chess engine's own options, as it names them: docs/previews/chess-play.md\n# {head}\n# Threads = 4\n"))
     }
 
     /// Where Coxswain keeps things, (what, path), for `--paths`.
@@ -2679,14 +2184,8 @@ impl Config {
             ("name index", crate::index::Index::cache_path()),
             ("search store", crate::store::Store::path()),
             ("models", crate::models::folder()),
-            (
-                "previews",
-                crate::dirs::cache_dir().map(|d| d.join("coxswain").join("previews")),
-            ),
-            (
-                "archive looks",
-                crate::dirs::cache_dir().map(|d| d.join("coxswain").join("peek")),
-            ),
+            ("previews", crate::dirs::cache_dir().map(|d| d.join("coxswain").join("previews"))),
+            ("archive looks", crate::dirs::cache_dir().map(|d| d.join("coxswain").join("peek"))),
         ]
     }
 
@@ -2738,10 +2237,7 @@ impl Config {
             while lines[from..=end].iter().all(|l| l.trim().is_empty()) {
                 if from == 0 {
                     refused.push(Refused { line: 1, problem });
-                    return Config {
-                        refused,
-                        ..Config::default()
-                    };
+                    return Config { refused, ..Config::default() };
                 }
                 from -= 1;
                 end = from;
@@ -2753,10 +2249,7 @@ impl Config {
                 Some(r) if r.problem == problem && (from == last.1 + 1 || end + 1 == last.0) => {
                     r.line = r.line.min(from + 1);
                 }
-                _ => refused.push(Refused {
-                    line: from + 1,
-                    problem,
-                }),
+                _ => refused.push(Refused { line: from + 1, problem }),
             }
             last = (from, end);
             lines[from..=end].iter_mut().for_each(String::clear);
@@ -2771,11 +2264,7 @@ impl Config {
             let (old, new) = (Config::lenient(old_text), Config::lenient(new_text));
             let had = |r: &Refused| old.refused.iter().any(|o| o.problem == r.problem);
             // A file that does not parse names at least one mistake, or it is not saved.
-            if !new.refused.is_empty() && new.refused.iter().all(had) {
-                Ok(new)
-            } else {
-                Err(e)
-            }
+            if !new.refused.is_empty() && new.refused.iter().all(had) { Ok(new) } else { Err(e) }
         })
     }
 
@@ -2801,9 +2290,7 @@ impl Config {
             }
             let item = table.get_mut(k).expect("there now");
             inline |= item.is_inline_table();
-            table = item
-                .as_table_like_mut()
-                .ok_or_else(|| crate::t!("err.not_a_table", "key" => k))?;
+            table = item.as_table_like_mut().ok_or_else(|| crate::t!("err.not_a_table", "key" => k))?;
         }
         // Update in place where the key exists, so its comments stay.
         match table.get_mut(last).and_then(|i| i.as_value_mut()) {
@@ -2823,19 +2310,11 @@ impl Config {
     /// A table this leaves empty goes too (`[chess.engines.Stockfish]` without its last
     /// option), and its parents when they are left empty, unless a comment sits on it.
     pub fn unset(text: &str, keys: &[&str]) -> Result<String, String> {
-        fn at<'a>(
-            doc: &'a mut toml_edit::DocumentMut,
-            keys: &[&str],
-        ) -> Option<&'a mut dyn toml_edit::TableLike> {
-            keys.iter().try_fold(
-                doc.as_table_mut() as &mut dyn toml_edit::TableLike,
-                |t, k| t.get_mut(k).and_then(|i| i.as_table_like_mut()),
-            )
+        fn at<'a>(doc: &'a mut toml_edit::DocumentMut, keys: &[&str]) -> Option<&'a mut dyn toml_edit::TableLike> {
+            keys.iter().try_fold(doc.as_table_mut() as &mut dyn toml_edit::TableLike, |t, k| t.get_mut(k).and_then(|i| i.as_table_like_mut()))
         }
         fn commented(d: &toml_edit::Decor) -> bool {
-            [d.prefix(), d.suffix()]
-                .into_iter()
-                .any(|r| r.and_then(|r| r.as_str()).is_some_and(|s| s.contains('#')))
+            [d.prefix(), d.suffix()].into_iter().any(|r| r.and_then(|r| r.as_str()).is_some_and(|s| s.contains('#')))
         }
         let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| format!("config: {e}"))?;
         let (last, parents) = keys.split_last().ok_or("config: no key")?;
@@ -2847,9 +2326,7 @@ impl Config {
             let Some(t) = at(&mut doc, up) else { break };
             let empty = match t.get(name) {
                 Some(toml_edit::Item::Table(x)) => x.is_empty() && !commented(x.decor()),
-                Some(toml_edit::Item::Value(toml_edit::Value::InlineTable(x))) => {
-                    x.is_empty() && !commented(x.decor())
-                }
+                Some(toml_edit::Item::Value(toml_edit::Value::InlineTable(x))) => x.is_empty() && !commented(x.decor()),
                 _ => false,
             };
             if !empty {
@@ -2875,11 +2352,7 @@ impl Config {
         if let Ok(doc) = text.parse::<toml::Table>()
             && let Some(keys) = doc.get("keys").and_then(toml::Value::as_table)
         {
-            c.unknown_actions = keys
-                .keys()
-                .filter(|n| !Action::ALL.iter().any(|a| a.name() == *n))
-                .cloned()
-                .collect();
+            c.unknown_actions = keys.keys().filter(|n| !Action::ALL.iter().any(|a| a.name() == *n)).cloned().collect();
         }
         c.fill_defaults();
         c.keymap()?;
@@ -2894,12 +2367,7 @@ impl Config {
             self.preview.images.entry(tool).or_insert(image);
         }
         // A key the user gave an action is that action's: another action's default loses it.
-        let mine: std::collections::HashSet<Key> = self
-            .keys
-            .values()
-            .flatten()
-            .filter_map(|k| k.parse().ok())
-            .collect();
+        let mine: std::collections::HashSet<Key> = self.keys.values().flatten().filter_map(|k| k.parse().ok()).collect();
         for &a in Action::ALL {
             self.keys.entry(a).or_insert_with(|| {
                 a.default_keys()
@@ -2922,13 +2390,8 @@ impl Config {
         let mut map = HashMap::new();
         for (&action, keys) in &self.keys {
             for k in keys {
-                if let Some(prev) = map
-                    .insert(k.parse::<Key>()?, action)
-                    .filter(|&p| p != action)
-                {
-                    return Err(
-                        crate::t!("err.key_twice", "key" => k, "a" => prev.name(), "b" => action.name()),
-                    );
+                if let Some(prev) = map.insert(k.parse::<Key>()?, action).filter(|&p| p != action) {
+                    return Err(crate::t!("err.key_twice", "key" => k, "a" => prev.name(), "b" => action.name()));
                 }
             }
         }
@@ -2945,23 +2408,14 @@ impl Config {
     /// texts are read in either (Settings' F12 over Ctrl+,).
     pub fn handy_key(&self, action: Action) -> Option<&str> {
         let keys = self.keys.get(&action)?;
-        let ctrl = |k: &&String| {
-            k.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("ctrl+")) && delivered(k)
-        };
-        keys.iter()
-            .find(ctrl)
-            .or_else(|| keys.iter().find(|k| delivered(k)))
-            .or(keys.first())
-            .map(String::as_str)
+        let ctrl = |k: &&String| k.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("ctrl+")) && delivered(k);
+        keys.iter().find(ctrl).or_else(|| keys.iter().find(|k| delivered(k))).or(keys.first()).map(String::as_str)
     }
 
     /// The first key of `action` a terminal delivers, else its first: what the terminal app shows.
     pub fn tty_key(&self, action: Action) -> Option<&str> {
         let keys = self.keys.get(&action)?;
-        keys.iter()
-            .find(|k| delivered(k))
-            .or(keys.first())
-            .map(String::as_str)
+        keys.iter().find(|k| delivered(k)).or(keys.first()).map(String::as_str)
     }
 
     /// The keys of `action` as texts show them, "F8 / Delete", or "—" with none.
@@ -2973,17 +2427,11 @@ impl Config {
     }
 
     pub fn theme(&self) -> Theme {
-        self.themes
-            .get(&self.theme)
-            .cloned()
-            .unwrap_or_else(Theme::nc)
+        self.themes.get(&self.theme).cloned().unwrap_or_else(Theme::nc)
     }
 
     pub fn gui_theme(&self, name: Option<&str>) -> Theme {
-        self.themes
-            .get(name.unwrap_or(&self.gui.theme))
-            .cloned()
-            .unwrap_or_else(Theme::cyber)
+        self.themes.get(name.unwrap_or(&self.gui.theme)).cloned().unwrap_or_else(Theme::cyber)
     }
 
     pub fn glyphs(&self) -> Glyphs {
@@ -3002,8 +2450,7 @@ impl Config {
 }
 
 /// What `[keys]` starts with when Settings opens config.toml there and it has none.
-const KEYS_EXAMPLE: &str =
-    "# Keys of your own: an action and its keys, in place of its default ones; [] unbinds it.
+const KEYS_EXAMPLE: &str = "# Keys of your own: an action and its keys, in place of its default ones; [] unbinds it.
 # Every action with its keys: coxswain --dump-config. Both apps read them when they start.
 [keys]
 # copy = [\"F5\", \"Ctrl+K\"]
@@ -3043,8 +2490,7 @@ pub(crate) fn update_config<T>(
         if crate::pick::choosing() {
             return Err(crate::t!("pick.refused"));
         }
-        crate::fs::replace(&path, new.as_bytes(), false)
-            .map_err(|e| format!("{}: {e}", path.display()))?;
+        crate::fs::replace(&path, new.as_bytes(), false).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     Ok(out)
 }
@@ -3052,15 +2498,8 @@ pub(crate) fn update_config<T>(
 /// The line (from 1) of `text` that `found` matches, commented out or not; when there is none,
 /// `example` is added at the end and the line is where it matches there, and the new text
 /// comes back too.
-pub(crate) fn at_line(
-    text: &str,
-    found: impl Fn(&str) -> bool,
-    example: &str,
-) -> (usize, Option<String>) {
-    let at = |t: &str| {
-        t.lines()
-            .position(|l| found(l.trim_start_matches(['#', ' ', '\t'])))
-    };
+pub(crate) fn at_line(text: &str, found: impl Fn(&str) -> bool, example: &str) -> (usize, Option<String>) {
+    let at = |t: &str| t.lines().position(|l| found(l.trim_start_matches(['#', ' ', '\t'])));
     if let Some(i) = at(text) {
         return (i + 1, None);
     }
@@ -3075,36 +2514,9 @@ pub(crate) fn at_line(
 
 /// `editor` opening `file` at `line`: `+line` for the editors known to take it, else the file.
 pub fn edit_command(editor: &str, file: &std::path::Path, line: usize) -> crate::tools::Line {
-    let name = editor
-        .split_whitespace()
-        .next()
-        .and_then(|p| std::path::Path::new(p).file_stem())
-        .map(|s| s.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
-    let plus = [
-        "vi",
-        "vim",
-        "nvim",
-        "gvim",
-        "view",
-        "nano",
-        "pico",
-        "emacs",
-        "emacsclient",
-        "micro",
-        "mg",
-        "joe",
-        "jed",
-        "ne",
-        "kak",
-        "mcedit",
-    ]
-    .contains(&name.as_str());
-    let at = if plus {
-        format!(" +{line}")
-    } else {
-        String::new()
-    };
+    let name = editor.split_whitespace().next().and_then(|p| std::path::Path::new(p).file_stem()).map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let plus = ["vi", "vim", "nvim", "gvim", "view", "nano", "pico", "emacs", "emacsclient", "micro", "mg", "joe", "jed", "ne", "kak", "mcedit"].contains(&name.as_str());
+    let at = if plus { format!(" +{line}") } else { String::new() };
     let mut l = crate::tools::Line::default();
     l.cmd = format!("{editor}{at} {}", l.word(&file.to_string_lossy()));
     l
@@ -3129,29 +2541,17 @@ mod tests {
     fn config_keys_given_twice_and_as_written() {
         // A key the user gives an action leaves the action it is a default of.
         let cfg = Config::parse("[keys]\npack = [\"F5\"]\n").unwrap();
-        assert_eq!(
-            cfg.keymap().unwrap()[&"F5".parse::<Key>().unwrap()],
-            Action::Pack
-        );
+        assert_eq!(cfg.keymap().unwrap()[&"F5".parse::<Key>().unwrap()], Action::Pack);
         assert!(!cfg.keys[&Action::Copy].iter().any(|k| k == "F5"));
         // One the user gives two actions is an error that names both.
         let e = Config::parse("[keys]\ncopy = [\"F9\"]\npack = [\"f9\"]\n").unwrap_err();
         assert!(e.contains("copy") && e.contains("pack"), "{e}");
-        let cfg = Config::parse(
-            "[keys]\nsearch = [\"Alt+F7\", \"ctrl+f\"]\ndelete = [\"F8\", \"del\"]\n",
-        )
-        .unwrap();
+        let cfg = Config::parse("[keys]\nsearch = [\"Alt+F7\", \"ctrl+f\"]\ndelete = [\"F8\", \"del\"]\n").unwrap();
         assert_eq!(cfg.handy_key(Action::Search), Some("ctrl+f"));
         // Settings' Ctrl+, never reaches most terminals: texts and the terminal app name F12.
         let d = Config::default();
-        assert_eq!(
-            (d.handy_key(Action::Settings), d.tty_key(Action::Settings)),
-            (Some("F12"), Some("F12"))
-        );
-        assert_eq!(
-            (d.key_for(Action::Settings), d.tty_key(Action::Search)),
-            (Some("Ctrl+,"), Some("Alt+F7"))
-        );
+        assert_eq!((d.handy_key(Action::Settings), d.tty_key(Action::Settings)), (Some("F12"), Some("F12")));
+        assert_eq!((d.key_for(Action::Settings), d.tty_key(Action::Search)), (Some("Ctrl+,"), Some("Alt+F7")));
         assert_eq!(written("ctrl+f"), "Ctrl+F");
         assert_eq!(cfg.keys_shown(Action::Delete), "F8 / Delete");
         let none = Config::parse("[keys]\nhelp = []\n").unwrap();
@@ -3160,10 +2560,7 @@ mod tests {
 
     #[test]
     fn config_edit_and_unset_go_into_inline_tables() {
-        for text in [
-            "[preview]\nimages = { latex = \"x\" }\n",
-            "preview = { theme = \"y\" }\n",
-        ] {
+        for text in ["[preview]\nimages = { latex = \"x\" }\n", "preview = { theme = \"y\" }\n"] {
             let new = Config::edit(text, &["preview", "images", "latex"], "z".into()).unwrap();
             let cfg = Config::parse(&new).unwrap();
             assert_eq!(cfg.preview.images["latex"], "z", "{new}");
@@ -3177,21 +2574,12 @@ mod tests {
     fn config_unset_drops_the_tables_it_empties() {
         let text = "[chess]\nanalysis = true\n\n[chess.engines.Stockfish]\nThreads = 4\n\n[keys]\ncopy = [\"F5\"]\n";
         let back = Config::unset(text, &["chess", "engines", "Stockfish", "Threads"]).unwrap();
-        assert_eq!(
-            back,
-            "[chess]\nanalysis = true\n\n[keys]\ncopy = [\"F5\"]\n"
-        );
+        assert_eq!(back, "[chess]\nanalysis = true\n\n[keys]\ncopy = [\"F5\"]\n");
         // A table with something left, or a comment on it, stays; a key not there changes nothing.
         let two = "[chess.engines.Stockfish]\nThreads = 4\nHash = 64\n";
-        assert_eq!(
-            Config::unset(two, &["chess", "engines", "Stockfish", "Hash"]).unwrap(),
-            "[chess.engines.Stockfish]\nThreads = 4\n"
-        );
+        assert_eq!(Config::unset(two, &["chess", "engines", "Stockfish", "Hash"]).unwrap(), "[chess.engines.Stockfish]\nThreads = 4\n");
         let noted = "# mine\n[chess.engines.Stockfish]\nThreads = 4\n";
-        assert_eq!(
-            Config::unset(noted, &["chess", "engines", "Stockfish", "Threads"]).unwrap(),
-            "# mine\n[chess.engines.Stockfish]\n"
-        );
+        assert_eq!(Config::unset(noted, &["chess", "engines", "Stockfish", "Threads"]).unwrap(), "# mine\n[chess.engines.Stockfish]\n");
         let empty = "[chess]\n";
         assert_eq!(Config::unset(empty, &["chess", "nothing"]).unwrap(), empty);
     }
@@ -3199,37 +2587,16 @@ mod tests {
     #[test]
     fn config_opens_at_its_keys() {
         let keys = |l: &str| l.starts_with("[keys]");
-        assert_eq!(
-            at_line("a = 1\n[keys]\ncopy = [\"F5\"]\n", keys, KEYS_EXAMPLE),
-            (2, None)
-        );
-        assert_eq!(
-            at_line("# [keys]\n", keys, KEYS_EXAMPLE),
-            (1, None),
-            "a commented-out table is found too"
-        );
+        assert_eq!(at_line("a = 1\n[keys]\ncopy = [\"F5\"]\n", keys, KEYS_EXAMPLE), (2, None));
+        assert_eq!(at_line("# [keys]\n", keys, KEYS_EXAMPLE), (1, None), "a commented-out table is found too");
         let (line, new) = at_line("a = 1", keys, KEYS_EXAMPLE);
         let new = new.unwrap();
         assert!(new.starts_with("a = 1\n\n# Keys"), "{new}");
         assert_eq!(new.lines().nth(line - 1), Some("[keys]"));
         Config::parse(&new).expect("still a config that is read");
-        assert_eq!(
-            edit_command("nvim", std::path::Path::new("/c/config.toml"), 7).cmd,
-            "nvim +7 /c/config.toml"
-        );
-        assert_eq!(
-            edit_command(
-                "/usr/bin/nvim -p",
-                std::path::Path::new("/c/config.toml"),
-                7
-            )
-            .cmd,
-            "/usr/bin/nvim -p +7 /c/config.toml"
-        );
-        assert_eq!(
-            edit_command("code --wait", std::path::Path::new("/c/config.toml"), 7).cmd,
-            "code --wait /c/config.toml"
-        );
+        assert_eq!(edit_command("nvim", std::path::Path::new("/c/config.toml"), 7).cmd, "nvim +7 /c/config.toml");
+        assert_eq!(edit_command("/usr/bin/nvim -p", std::path::Path::new("/c/config.toml"), 7).cmd, "/usr/bin/nvim -p +7 /c/config.toml");
+        assert_eq!(edit_command("code --wait", std::path::Path::new("/c/config.toml"), 7).cmd, "code --wait /c/config.toml");
     }
 
     #[test]
@@ -3239,59 +2606,28 @@ mod tests {
             assert!(g.actions().next().is_some(), "{g:?} is empty");
             assert!(!g.label().starts_with("group."), "{g:?} has no heading");
         }
-        assert_eq!(
-            Group::ALL
-                .iter()
-                .map(|g| g.actions().count())
-                .sum::<usize>(),
-            Action::ALL.len()
-        );
+        assert_eq!(Group::ALL.iter().map(|g| g.actions().count()).sum::<usize>(), Action::ALL.len());
     }
 
     #[test]
     fn preview_images_keep_defaults() {
-        let c =
-            Config::parse("[preview]\nprefer = \"container\"\nimages.latex = \"texlive:medium\"\n")
-                .unwrap();
+        let c = Config::parse("[preview]\nprefer = \"container\"\nimages.latex = \"texlive:medium\"\n").unwrap();
         assert_eq!(c.preview.prefer, "container");
         assert_eq!(c.preview.images["latex"], "texlive:medium");
-        assert_eq!(
-            crate::images::short(&c.preview.images["plantuml"]),
-            "docker.io/plantuml/plantuml:latest"
-        );
+        assert_eq!(crate::images::short(&c.preview.images["plantuml"]), "docker.io/plantuml/plantuml:latest");
         assert_eq!(Config::default().preview.timeout, 120);
     }
 
     #[test]
     fn config_key_roundtrip() {
-        for s in [
-            "F5",
-            "Ctrl+R",
-            "Alt+F7",
-            "Shift+F6",
-            "Ctrl+PageUp",
-            "Space",
-            "+",
-            "Alt+.",
-            "Tab",
-            "A",
-        ] {
+        for s in ["F5", "Ctrl+R", "Alt+F7", "Shift+F6", "Ctrl+PageUp", "Space", "+", "Alt+.", "Tab", "A"] {
             let k: Key = s.parse().unwrap();
             assert_eq!(k.to_string().parse::<Key>().unwrap(), k, "{s}");
         }
         assert_eq!("a".parse::<Key>().unwrap().to_string(), "a");
-        assert_eq!(
-            "Shift+a".parse::<Key>().unwrap(),
-            "A".parse::<Key>().unwrap()
-        );
-        assert_eq!(
-            "ctrl+alt+x".parse::<Key>().unwrap(),
-            Key::new(KeyCode::Char('x'), true, true, false)
-        );
-        assert_eq!(
-            "Ctrl+F".parse::<Key>().unwrap(),
-            Key::new(KeyCode::Char('f'), true, false, false)
-        );
+        assert_eq!("Shift+a".parse::<Key>().unwrap(), "A".parse::<Key>().unwrap());
+        assert_eq!("ctrl+alt+x".parse::<Key>().unwrap(), Key::new(KeyCode::Char('x'), true, true, false));
+        assert_eq!("Ctrl+F".parse::<Key>().unwrap(), Key::new(KeyCode::Char('f'), true, false, false));
         assert!("Ctrl+Shift+F".parse::<Key>().unwrap().shift);
         assert!("Ctrl+Nope".parse::<Key>().is_err());
     }
@@ -3300,11 +2636,7 @@ mod tests {
     fn config_every_theme_is_in_one_group() {
         let reference = crate::i18n::catalogue(crate::i18n::REFERENCE);
         // Every `theme.<name>` text is a built-in theme, listed once.
-        let mut named: Vec<&str> = reference
-            .keys()
-            .filter_map(|k| k.strip_prefix("theme."))
-            .filter(|k| !k.starts_with("group."))
-            .collect();
+        let mut named: Vec<&str> = reference.keys().filter_map(|k| k.strip_prefix("theme.")).filter(|k| !k.starts_with("group.")).collect();
         let mut listed: Vec<&str> = Theme::BUILTIN.iter().map(|(n, ..)| *n).collect();
         named.sort_unstable();
         listed.sort_unstable();
@@ -3334,27 +2666,13 @@ mod tests {
         assert_eq!(c.gui_theme(None).look, "crt");
         // The tube comes with the CRT look, and only there; `crt = true` gives it to any theme.
         assert!(c.gui_theme(None).crt && !c.theme().crt);
-        assert!(
-            Theme::builtin()
-                .iter()
-                .all(|(_, t)| t.crt == (t.look == "crt"))
-        );
+        assert!(Theme::builtin().iter().all(|(_, t)| t.crt == (t.look == "crt")));
         let own = Config::parse("[themes.mine]\nlook = \"win95\"\ncrt = true\n").unwrap();
         assert!(own.themes["mine"].crt && own.themes["mine"].look == "win95");
-        assert!(
-            c.to_toml().contains("crt = true")
-                && !Config::parse("[themes.x]\nlook = \"modern\"\n")
-                    .unwrap()
-                    .to_toml()
-                    .contains("[themes.x]\ncrt")
-        );
+        assert!(c.to_toml().contains("crt = true") && !Config::parse("[themes.x]\nlook = \"modern\"\n").unwrap().to_toml().contains("[themes.x]\ncrt"));
         // Exact RGB everywhere: named colors would follow the terminal's own palette.
         for (_, t) in Theme::builtin() {
-            assert!(t.slots().iter().all(|(_, s)| {
-                [&s.fg, &s.bg]
-                    .iter()
-                    .all(|c| c.is_empty() || c.starts_with('#'))
-            }));
+            assert!(t.slots().iter().all(|(_, s)| [&s.fg, &s.bg].iter().all(|c| c.is_empty() || c.starts_with('#'))));
         }
     }
 
@@ -3376,19 +2694,13 @@ mod tests {
         // with the rest of the settings.
         let newer = Config::parse("theme = \"mc\"\n[keys]\nlater_action = [\"Alt+Shift+K\"]\nquit = [\"Ctrl+Q\"]\n[search]\nmax_results = 7\n").unwrap();
         assert_eq!((newer.theme.as_str(), newer.search.max_results), ("mc", 7));
-        assert_eq!(
-            newer.keymap().unwrap()[&"Ctrl+Q".parse().unwrap()],
-            Action::Quit
-        );
+        assert_eq!(newer.keymap().unwrap()[&"Ctrl+Q".parse().unwrap()], Action::Quit);
         assert_eq!(newer.unknown_actions, ["later_action"]);
         // A key bound twice: the helper still reads with the user's search settings.
         let twice = "[keys]\nquit = [\"F5\"]\ncopy = [\"F5\"]\n[search]\narchives = false\ntext_exclude = [\"secret\"]\n";
         assert!(Config::parse(twice).is_err());
         let c = Config::lenient(twice);
-        assert_eq!(
-            (c.search.archives, c.search.text_exclude.as_slice()),
-            (false, ["secret".to_string()].as_slice())
-        );
+        assert_eq!((c.search.archives, c.search.text_exclude.as_slice()), (false, ["secret".to_string()].as_slice()));
         // The first binding stays, the second is left out and named.
         assert_eq!(c.keymap().unwrap()[&"F5".parse().unwrap()], Action::Quit);
         assert_eq!(c.refused.len(), 1);
@@ -3401,52 +2713,20 @@ mod tests {
         crate::i18n::set_language("en-GB");
         let lines = |c: &Config| c.refused.iter().map(|r| r.line).collect::<Vec<_>>();
         // A wrong type, at the top and in a table.
-        let c = Config::lenient(
-            "show_hidden = false\ntheme = 5\n[search]\nmax_results = \"many\"\narchives = false\n",
-        );
-        assert_eq!(
-            (
-                c.show_hidden,
-                c.theme.as_str(),
-                c.search.max_results,
-                c.search.archives
-            ),
-            (false, "nc", SearchConfig::default().max_results, false)
-        );
+        let c = Config::lenient("show_hidden = false\ntheme = 5\n[search]\nmax_results = \"many\"\narchives = false\n");
+        assert_eq!((c.show_hidden, c.theme.as_str(), c.search.max_results, c.search.archives), (false, "nc", SearchConfig::default().max_results, false));
         assert_eq!(lines(&c), [2, 4]);
         assert_eq!(c.refused[0].problem, "`theme` must be text");
-        assert_eq!(
-            c.refused[1].problem,
-            "`search.max_results` must be a number"
-        );
+        assert_eq!(c.refused[1].problem, "`search.max_results` must be a number");
         // Bad TOML: the line; a broken table header: its table.
-        let c = Config::lenient(
-            "show_hidden = false\nconfirm_delete = \n[search\narchives = false\n[gui]\nfont_size = 20.0\n",
-        );
-        assert_eq!(
-            (
-                c.show_hidden,
-                c.confirm_delete,
-                c.search.archives,
-                c.gui.font_size
-            ),
-            (false, true, true, 20.0)
-        );
+        let c = Config::lenient("show_hidden = false\nconfirm_delete = \n[search\narchives = false\n[gui]\nfont_size = 20.0\n");
+        assert_eq!((c.show_hidden, c.confirm_delete, c.search.archives, c.gui.font_size), (false, true, true, 20.0));
         assert_eq!(lines(&c), [2, 3]);
-        assert!(
-            c.refused[0].problem.starts_with("not valid TOML: "),
-            "{:?}",
-            c.refused
-        );
+        assert!(c.refused[0].problem.starts_with("not valid TOML: "), "{:?}", c.refused);
         // An unknown key name, and a value spread over lines.
-        let c = Config::lenient(
-            "[keys]\nquit = [\"Ctlr+Q\"]\nhelp = [\"F2\"]\n[search]\ntext_exclude = [\n  \"/a\",\n  5,\n]\nmax_results = 9\n",
-        );
+        let c = Config::lenient("[keys]\nquit = [\"Ctlr+Q\"]\nhelp = [\"F2\"]\n[search]\ntext_exclude = [\n  \"/a\",\n  5,\n]\nmax_results = 9\n");
         assert_eq!(c.keymap().unwrap()[&"F2".parse().unwrap()], Action::Help);
-        assert_eq!(
-            (c.search.text_exclude.clone(), c.search.max_results),
-            (SearchConfig::default().text_exclude, 9)
-        );
+        assert_eq!((c.search.text_exclude.clone(), c.search.max_results), (SearchConfig::default().text_exclude, 9));
         assert_eq!(lines(&c), [2, 5]);
         assert_eq!(c.refused[0].problem, "`keys.quit`: unknown key 'Ctlr+Q'");
         // A wrong type inside an inline table.
@@ -3467,12 +2747,7 @@ mod tests {
         assert_eq!(c.refused.len(), 1, "{:?}", c.refused);
         assert_eq!(c.refused[0].line, 2, "where the string opens");
         // Two lines wrong the same way apart from each other: both named.
-        assert_eq!(
-            Config::lenient("foo bar\nhints = false\nfoo bar\n")
-                .refused
-                .len(),
-            2
-        );
+        assert_eq!(Config::lenient("foo bar\nhints = false\nfoo bar\n").refused.len(), 2);
         // An unclosed array makes every line after it wrong the same way: named once each way.
         let mut text = String::from("theme = \"mc\"\n[search]\ntext_exclude = [\"/a\",\n");
         (0..30).for_each(|i| text += &format!("max_results = {i}\n"));
@@ -3483,13 +2758,7 @@ mod tests {
 
     #[test]
     fn config_user_command_expand() {
-        let u = UserCommand {
-            key: "x".into(),
-            label: "x".into(),
-            command: "vim %f %s 100%%".into(),
-            wait: false,
-            when: None,
-        };
+        let u = UserCommand { key: "x".into(), label: "x".into(), command: "vim %f %s 100%%".into(), wait: false, when: None };
         let dir = std::path::Path::new("/a b");
         let out = u.expand(dir, Some(&dir.join("it's.txt")), &[]);
         if cfg!(unix) {
@@ -3510,13 +2779,7 @@ mod tests {
     fn config_user_command_names_stay_names() {
         let dir = std::env::temp_dir();
         let run = |command: &str, file: &str, sel: &[PathBuf]| {
-            let u = UserCommand {
-                key: "x".into(),
-                label: "x".into(),
-                command: command.into(),
-                wait: false,
-                when: None,
-            };
+            let u = UserCommand { key: "x".into(), label: "x".into(), command: command.into(), wait: false, when: None };
             let mut c = u.expand(&dir, Some(&dir.join(file)), sel).command();
             assert_eq!(c.get_program(), "sh");
             let out = c.env("SHELL", "fish").output().unwrap();
@@ -3536,34 +2799,21 @@ mod tests {
     #[test]
     fn config_quote_for_fish() {
         let evil = "x\\';echo INJECTED;#";
-        assert_eq!(
-            quote_for("/usr/bin/fish", evil),
-            "'x\\\\\\';echo INJECTED;#'"
-        );
+        assert_eq!(quote_for("/usr/bin/fish", evil), "'x\\\\\\';echo INJECTED;#'");
         assert_eq!(quote_for("/bin/zsh", evil), quote(evil));
         assert_eq!(quote_for("/usr/bin/fish", "plain.txt"), "plain.txt");
-        let Some(fish) = crate::tools::which("fish") else {
-            return;
-        };
+        let Some(fish) = crate::tools::which("fish") else { return };
         let home = std::env::temp_dir().join("coxswain-quote-fish");
         for name in [evil, "a\\", "it's \\\\ here", " ;echo INJECTED;#"] {
             let out = std::process::Command::new(&fish)
-                .args([
-                    "--no-config",
-                    "-c",
-                    &format!("printf '%s\\n' {}", quote_for("fish", name)),
-                ])
+                .args(["--no-config", "-c", &format!("printf '%s\\n' {}", quote_for("fish", name))])
                 .env("HOME", &home)
                 .env("XDG_CONFIG_HOME", &home)
                 .env("XDG_DATA_HOME", &home)
                 .env("XDG_CACHE_HOME", &home)
                 .output()
                 .unwrap();
-            assert_eq!(
-                String::from_utf8_lossy(&out.stdout),
-                format!("{name}\n"),
-                "{name}"
-            );
+            assert_eq!(String::from_utf8_lossy(&out.stdout), format!("{name}\n"), "{name}");
         }
         let _ = std::fs::remove_dir_all(&home);
     }
@@ -3574,18 +2824,8 @@ mod tests {
     #[test]
     fn config_user_command_names_stay_names() {
         let dir = std::env::temp_dir();
-        let u = UserCommand {
-            key: "x".into(),
-            label: "x".into(),
-            command: "echo \"a b\" %f".into(),
-            wait: false,
-            when: None,
-        };
-        let out = u
-            .expand(&dir, Some(&dir.join("%PATH%x & echo INJECTED.txt")), &[])
-            .command()
-            .output()
-            .unwrap();
+        let u = UserCommand { key: "x".into(), label: "x".into(), command: "echo \"a b\" %f".into(), wait: false, when: None };
+        let out = u.expand(&dir, Some(&dir.join("%PATH%x & echo INJECTED.txt")), &[]).command().output().unwrap();
         let got = String::from_utf8_lossy(&out.stdout).trim().to_string();
         assert_eq!(got, "\"a b\" \"%PATH%x & echo INJECTED.txt\"");
     }

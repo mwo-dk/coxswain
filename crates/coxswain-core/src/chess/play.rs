@@ -54,9 +54,7 @@ fn played(b: &Board, m: cozy_chess::Move) -> Played {
 /// Every legal move from the position `fen`, by the square they leave, then the one they
 /// reach. None: `fen` is no position (or the game is over: an empty list).
 pub fn moves(fen: &str) -> Vec<Played> {
-    let Some(b) = pgn::board(fen) else {
-        return vec![];
-    };
+    let Some(b) = pgn::board(fen) else { return vec![] };
     let mut out = vec![];
     b.generate_moves(|ms| {
         out.extend(ms.into_iter().map(|m| played(&b, m)));
@@ -99,21 +97,10 @@ pub fn line_pgn(tags: &[(String, String)], start: &str, sans: &[String]) -> Stri
     let mut out = String::new();
     let mut tags: Vec<(String, String)> = tags
         .iter()
-        .filter(|(k, _)| {
-            !["Result", "SetUp", "FEN", "PlyCount"]
-                .iter()
-                .any(|t| t.eq_ignore_ascii_case(k))
-        })
+        .filter(|(k, _)| !["Result", "SetUp", "FEN", "PlyCount"].iter().any(|t| t.eq_ignore_ascii_case(k)))
         .cloned()
         .collect();
-    for (k, v) in [
-        ("Event", "?"),
-        ("Site", "?"),
-        ("Date", "????.??.??"),
-        ("Round", "?"),
-        ("White", "?"),
-        ("Black", "?"),
-    ] {
+    for (k, v) in [("Event", "?"), ("Site", "?"), ("Date", "????.??.??"), ("Round", "?"), ("White", "?"), ("Black", "?")] {
         if !tags.iter().any(|(n, _)| n.eq_ignore_ascii_case(k)) {
             tags.push((k.into(), v.into()));
         }
@@ -167,34 +154,21 @@ pub fn line_pgn(tags: &[(String, String)], start: &str, sans: &[String]) -> Stri
 /// The file name `<name> <word>.pgn` (`games line.pgn`), or `<name> <word> 2.pgn` and on, for a
 /// new PGN made from the game file `source`.
 fn save_name(source: &Path, word: &str, n: u32) -> String {
-    let name = source
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let name = source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let lower = name.to_ascii_lowercase();
-    let cut = [
-        ".pgn.gz", ".pgn.zst", ".pgn", ".si4", ".si5", ".cbh", ".cbv", ".epd", ".fen", ".bin",
-    ]
-    .iter()
-    .find(|e| lower.ends_with(*e))
-    .map_or(name.len(), |e| name.len() - e.len());
+    let cut = [".pgn.gz", ".pgn.zst", ".pgn", ".si4", ".si5", ".cbh", ".cbv", ".epd", ".fen", ".bin"]
+        .iter()
+        .find(|e| lower.ends_with(*e))
+        .map_or(name.len(), |e| name.len() - e.len());
     let stem = &name[..cut];
-    if n <= 1 {
-        format!("{stem} {word}.pgn")
-    } else {
-        format!("{stem} {word} {n}.pgn")
-    }
+    if n <= 1 { format!("{stem} {word}.pgn") } else { format!("{stem} {word} {n}.pgn") }
 }
 
 /// Writes `text` as a new PGN file in `dir`, named for the game file `source`. Never over a file.
 fn save_in(dir: &Path, source: &Path, word: &str, text: &str) -> std::io::Result<PathBuf> {
     for n in 1..10_000 {
         let p = dir.join(save_name(source, word, n));
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&p)
-        {
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&p) {
             Ok(mut f) => {
                 f.write_all(text.as_bytes())?;
                 return Ok(p);
@@ -209,12 +183,7 @@ fn save_in(dir: &Path, source: &Path, word: &str, text: &str) -> std::io::Result
 /// Writes `text` as a new PGN file next to the game file `source`: `<name> <word>.pgn` (`games
 /// line.pgn`), or `<name> <word> 2.pgn` and on when that is taken. Never over a file.
 pub fn save_beside(source: &Path, word: &str, text: &str) -> std::io::Result<PathBuf> {
-    save_in(
-        source.parent().unwrap_or(Path::new(".")),
-        source,
-        word,
-        text,
-    )
+    save_in(source.parent().unwrap_or(Path::new(".")), source, word, text)
 }
 
 /// Where a new PGN made from a game inside an archive is saved.
@@ -244,30 +213,17 @@ pub struct Origin {
 /// ever saved into the cache instead.
 pub fn origin(source: &Path) -> Result<Option<Origin>, String> {
     // A copy `peek` made, or a game file read from inside its archive (`games::streams`).
-    let from = crate::archive::peeked_from(source)
-        .or_else(|| super::games::in_archive(source).then(|| source.to_path_buf()));
+    let from = crate::archive::peeked_from(source).or_else(|| super::games::in_archive(source).then(|| source.to_path_buf()));
     let Some(from) = from else { return Ok(None) };
-    let (archive, inner) =
-        crate::archive::split(&from).ok_or_else(|| crate::t!("chess.save_archive_gone"))?;
-    let writable =
-        !crate::archive::read_only(&archive) && !crate::archive::nested(&archive, &inner, false);
-    Ok(Some(Origin {
-        archive,
-        inner,
-        writable,
-    }))
+    let (archive, inner) = crate::archive::split(&from).ok_or_else(|| crate::t!("chess.save_archive_gone"))?;
+    let writable = !crate::archive::read_only(&archive) && !crate::archive::nested(&archive, &inner, false);
+    Ok(Some(Origin { archive, inner, writable }))
 }
 
 /// Saves `text` as a new PGN made from the game file `source` where `at` says, and returns the
 /// status line that names where it went. `origin` is the archive the user was asked about (`None`
 /// for a file not from an archive: saved next to it).
-pub fn save_where(
-    source: &Path,
-    origin: Option<&Origin>,
-    at: &Where,
-    word: &str,
-    text: &str,
-) -> Result<String, String> {
+pub fn save_where(source: &Path, origin: Option<&Origin>, at: &Where, word: &str, text: &str) -> Result<String, String> {
     let failed = |e: std::io::Error| crate::t!("chess.line_not_saved", "error" => e);
     let Some(o) = origin else {
         let p = save_beside(source, word, text).map_err(failed)?;
@@ -282,22 +238,11 @@ pub fn save_where(
         return Err(crate::t!("chess.save_archive_gone"));
     }
     // Writability is the archive's today, whatever the caller was told.
-    let writable = !crate::archive::read_only(&o.archive)
-        && !crate::archive::nested(&o.archive, &o.inner, false);
-    let archive = o
-        .archive
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let writable = !crate::archive::read_only(&o.archive) && !crate::archive::nested(&o.archive, &o.inner, false);
+    let archive = o.archive.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     match at {
         Where::Beside => {
-            let p = save_in(
-                o.archive.parent().unwrap_or(Path::new(".")),
-                source,
-                word,
-                text,
-            )
-            .map_err(failed)?;
+            let p = save_in(o.archive.parent().unwrap_or(Path::new(".")), source, word, text).map_err(failed)?;
             Ok(crate::t!("chess.saved_beside", "name" => file_name(&p), "archive" => archive))
         }
         Where::Folder(typed) => {
@@ -313,18 +258,14 @@ pub fn save_where(
                 return Err(crate::t!("chess.save_inside_no", "archive" => archive));
             }
             let folder = o.inner.rsplit_once('/').map_or("", |(f, _)| f);
-            let name =
-                crate::archive::add_text(&o.archive, folder, &|n| save_name(source, word, n), text)
-                    .map_err(failed)?;
+            let name = crate::archive::add_text(&o.archive, folder, &|n| save_name(source, word, n), text).map_err(failed)?;
             Ok(crate::t!("chess.saved_inside", "name" => name, "archive" => archive))
         }
     }
 }
 
 fn file_name(p: &Path) -> String {
-    p.file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default()
+    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 /// What the engine says about a position: its best lines, the best first.
@@ -383,43 +324,18 @@ fn find(name: &str) -> Option<PathBuf> {
             let p = Path::new("/usr/games").join(name);
             (cfg!(unix) && p.is_file()).then_some(p)
         })
-        .or_else(|| {
-            if cfg!(windows) {
-                long_named(name, ".exe", windows_dirs())
-            } else {
-                None
-            }
-        })
+        .or_else(|| if cfg!(windows) { long_named(name, ".exe", windows_dirs()) } else { None })
 }
 
 /// PATH's folders, then WinGet's package folders and the one level inside each (its zips
 /// unpack into a folder of their own). Never the Downloads folder: whatever lands there
 /// would run as the engine.
 fn windows_dirs() -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
-        .map(|p| {
-            std::env::split_paths(&p)
-                .filter(|d| d.is_absolute())
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).filter(|d| d.is_absolute()).collect()).unwrap_or_default();
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
         let packages = Path::new(&local).join(r"Microsoft\WinGet\Packages");
-        for pkg in std::fs::read_dir(packages)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.is_dir())
-        {
-            dirs.extend(
-                std::fs::read_dir(&pkg)
-                    .into_iter()
-                    .flatten()
-                    .flatten()
-                    .map(|e| e.path())
-                    .filter(|p| p.is_dir()),
-            );
+        for pkg in std::fs::read_dir(packages).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()) {
+            dirs.extend(std::fs::read_dir(&pkg).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()));
             dirs.push(pkg);
         }
     }
@@ -430,27 +346,18 @@ fn windows_dirs() -> Vec<PathBuf> {
 /// and ending in `ext`, letter case aside: an engine downloaded under its long name.
 fn long_named(name: &str, ext: &str, dirs: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
     let name = name.to_ascii_lowercase();
-    dirs.into_iter()
-        .filter_map(|d| std::fs::read_dir(d).ok())
-        .find_map(|rd| {
-            let mut hits: Vec<PathBuf> = rd
-                .flatten()
-                .map(|e| e.path())
-                .filter(|p| {
-                    let f = p
-                        .file_name()
-                        .and_then(|f| f.to_str())
-                        .unwrap_or_default()
-                        .to_ascii_lowercase();
-                    f.strip_prefix(&name)
-                        .is_some_and(|r| r.starts_with(['-', '_']))
-                        && f.ends_with(ext)
-                        && p.is_file()
-                })
-                .collect();
-            hits.sort();
-            hits.into_iter().next()
-        })
+    dirs.into_iter().filter_map(|d| std::fs::read_dir(d).ok()).find_map(|rd| {
+        let mut hits: Vec<PathBuf> = rd
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                let f = p.file_name().and_then(|f| f.to_str()).unwrap_or_default().to_ascii_lowercase();
+                f.strip_prefix(&name).is_some_and(|r| r.starts_with(['-', '_'])) && f.ends_with(ext) && p.is_file()
+            })
+            .collect();
+        hits.sort();
+        hits.into_iter().next()
+    })
 }
 
 /// A UCI engine Settings offers to choose: its name, its program's names (the first is the
@@ -466,66 +373,16 @@ pub struct Known {
 /// The engines Settings lists; any other is chosen by its path. Only UCI engines: Crafty
 /// speaks the xboard protocol alone, and Komodo Dragon's site has closed.
 pub const KNOWN: &[Known] = &[
-    Known {
-        name: "Stockfish",
-        programs: &["stockfish"],
-        site: Some("https://stockfishchess.org/download/"),
-        note: None,
-    },
-    Known {
-        name: "Leela Chess Zero",
-        programs: &["lc0"],
-        site: Some("https://lczero.org/play/download/"),
-        note: Some("chess.note_lc0"),
-    },
-    Known {
-        name: "Berserk",
-        programs: &["berserk"],
-        site: Some("https://github.com/jhonnold/berserk/releases"),
-        note: None,
-    },
-    Known {
-        name: "Ethereal",
-        programs: &["ethereal-chess", "ethereal", "Ethereal"],
-        site: Some("https://github.com/AndyGrant/Ethereal"),
-        note: None,
-    },
-    Known {
-        name: "RubiChess",
-        programs: &["RubiChess", "rubichess"],
-        site: Some("https://github.com/Matthies/RubiChess/releases"),
-        note: None,
-    },
-    Known {
-        name: "Koivisto",
-        programs: &["Koivisto", "koivisto"],
-        site: Some("https://github.com/Luecx/Koivisto/releases"),
-        note: None,
-    },
-    Known {
-        name: "Igel",
-        programs: &["igel"],
-        site: Some("https://github.com/vshcherbyna/igel/releases"),
-        note: None,
-    },
-    Known {
-        name: "Arasan",
-        programs: &["arasanx-64", "arasanx"],
-        site: Some("https://www.arasanchess.org/"),
-        note: None,
-    },
-    Known {
-        name: "Fruit",
-        programs: &["fruit"],
-        site: None,
-        note: Some("chess.note_fruit"),
-    },
-    Known {
-        name: "Fairy-Stockfish",
-        programs: &["fairy-stockfish"],
-        site: Some("https://github.com/fairy-stockfish/Fairy-Stockfish/releases"),
-        note: Some("chess.note_fairy"),
-    },
+    Known { name: "Stockfish", programs: &["stockfish"], site: Some("https://stockfishchess.org/download/"), note: None },
+    Known { name: "Leela Chess Zero", programs: &["lc0"], site: Some("https://lczero.org/play/download/"), note: Some("chess.note_lc0") },
+    Known { name: "Berserk", programs: &["berserk"], site: Some("https://github.com/jhonnold/berserk/releases"), note: None },
+    Known { name: "Ethereal", programs: &["ethereal-chess", "ethereal", "Ethereal"], site: Some("https://github.com/AndyGrant/Ethereal"), note: None },
+    Known { name: "RubiChess", programs: &["RubiChess", "rubichess"], site: Some("https://github.com/Matthies/RubiChess/releases"), note: None },
+    Known { name: "Koivisto", programs: &["Koivisto", "koivisto"], site: Some("https://github.com/Luecx/Koivisto/releases"), note: None },
+    Known { name: "Igel", programs: &["igel"], site: Some("https://github.com/vshcherbyna/igel/releases"), note: None },
+    Known { name: "Arasan", programs: &["arasanx-64", "arasanx"], site: Some("https://www.arasanchess.org/"), note: None },
+    Known { name: "Fruit", programs: &["fruit"], site: None, note: Some("chess.note_fruit") },
+    Known { name: "Fairy-Stockfish", programs: &["fairy-stockfish"], site: Some("https://github.com/fairy-stockfish/Fairy-Stockfish/releases"), note: Some("chess.note_fairy") },
 ];
 
 /// A known engine as Settings shows it: where it is (only looked for, never run), else the
@@ -548,9 +405,7 @@ pub struct Listed {
 /// that engine, found there and chosen.
 pub fn listed(cfg: &crate::config::Config) -> Vec<Listed> {
     let chosen = cfg.chess.engine.trim();
-    let own = (chosen.starts_with('~') || chosen.contains(['/', '\\']))
-        .then(|| engine(chosen))
-        .flatten();
+    let own = (chosen.starts_with('~') || chosen.contains(['/', '\\'])).then(|| engine(chosen)).flatten();
     let named = |p: &Path, k: &Known| {
         let n = p.file_stem().and_then(|n| n.to_str()).unwrap_or_default();
         k.programs.contains(&n)
@@ -558,27 +413,15 @@ pub fn listed(cfg: &crate::config::Config) -> Vec<Listed> {
     KNOWN
         .iter()
         .map(|k| {
-            let by_path = own
-                .as_ref()
-                .filter(|p| named(p, k))
-                .map(|p| (chosen, p.clone()));
-            let found = by_path.clone().or_else(|| {
-                k.programs
-                    .iter()
-                    .find_map(|p| find(p).map(|path| (*p, path)))
-            });
+            let by_path = own.as_ref().filter(|p| named(p, k)).map(|p| (chosen, p.clone()));
+            let found = by_path.clone().or_else(|| k.programs.iter().find_map(|p| find(p).map(|path| (*p, path))));
             let program = found.as_ref().map_or(k.programs[0], |f| f.0).to_string();
             Listed {
                 name: k.name,
                 site: k.site,
                 note: k.note.map(|n| crate::t!(n)),
-                install: found
-                    .is_none()
-                    .then(|| crate::tools::install(k.programs[0]))
-                    .flatten(),
-                chosen: by_path.is_some()
-                    || k.programs.contains(&chosen)
-                    || (chosen.is_empty() && k.programs[0] == "stockfish"),
+                install: found.is_none().then(|| crate::tools::install(k.programs[0])).flatten(),
+                chosen: by_path.is_some() || k.programs.contains(&chosen) || (chosen.is_empty() && k.programs[0] == "stockfish"),
                 path: found.map(|f| f.1),
                 program,
             }
@@ -622,11 +465,7 @@ pub enum Program {
     Installed(PathBuf),
     /// Coxswain's Stockfish image (`[preview.images] stockfish`), pulled, run by podman or
     /// docker at `rt`: no network, a read-only root, no capabilities, bounded memory.
-    Container {
-        rt: &'static str,
-        path: PathBuf,
-        image: String,
-    },
+    Container { rt: &'static str, path: PathBuf, image: String },
 }
 
 impl Program {
@@ -661,9 +500,7 @@ pub fn engine_for(cfg: &crate::config::Config) -> Result<Program, String> {
         None => crate::t!("chess.engine_missing"),
     };
     if !cfg.chess.engine.trim().is_empty() {
-        return engine(&cfg.chess.engine)
-            .map(Program::Installed)
-            .ok_or_else(missing);
+        return engine(&cfg.chess.engine).map(Program::Installed).ok_or_else(missing);
     }
     let p = &cfg.preview;
     let pref = crate::preview_tools::choice(p, TOOL);
@@ -672,11 +509,7 @@ pub fn engine_for(cfg: &crate::config::Config) -> Result<Program, String> {
     let container = || {
         let (rt, path) = crate::tools::container_runtime(p)?;
         let image = image?;
-        crate::images::id(&path, image).map(|_| Program::Container {
-            rt,
-            path,
-            image: image.clone(),
-        })
+        crate::images::id(&path, image).map(|_| Program::Container { rt, path, image: image.clone() })
     };
     let found = match pref {
         "container" => container().or_else(local),
@@ -711,21 +544,7 @@ pub const CAP: std::time::Duration = std::time::Duration::from_secs(60);
 impl Limit {
     /// The limit these settings give a position; `review`: one of a game analysed as a whole.
     pub fn of(c: &crate::config::ChessConfig, review: bool) -> Limit {
-        let (kind, ms, depth, nodes) = if review {
-            (
-                &c.review_limit,
-                c.review_time,
-                c.review_depth,
-                c.review_nodes,
-            )
-        } else {
-            (
-                &c.engine_limit,
-                c.engine_time,
-                c.engine_depth,
-                c.engine_nodes,
-            )
-        };
+        let (kind, ms, depth, nodes) = if review { (&c.review_limit, c.review_time, c.review_depth, c.review_nodes) } else { (&c.engine_limit, c.engine_time, c.engine_depth, c.engine_nodes) };
         match kind.as_str() {
             "depth" => Limit::Depth(depth.clamp(1, 99)),
             "nodes" => Limit::Nodes(nodes.clamp(1_000, 10_000_000_000)),
@@ -780,9 +599,7 @@ fn parse_option(line: &str) -> Option<UciOption> {
     let mut field = "";
     for w in line.split_whitespace().skip(1) {
         // A name may hold any word but `type`.
-        if matches!(w, "name" | "type" | "default" | "min" | "max" | "var")
-            && (field != "name" || w == "type")
-        {
+        if matches!(w, "name" | "type" | "default" | "min" | "max" | "var") && (field != "name" || w == "type") {
             field = w;
             if w == "var" {
                 o.vars.push(String::new());
@@ -822,11 +639,7 @@ pub fn engine_key(name: &str) -> String {
     while w.len() > 1 && w.last().is_some_and(|l| version(l)) {
         w.pop();
     }
-    if w.is_empty() {
-        "engine".into()
-    } else {
-        w.join(" ")
-    }
+    if w.is_empty() { "engine".into() } else { w.join(" ") }
 }
 
 /// The most a spin option may be set to here: the engine's own most, and for `Threads` no more
@@ -862,9 +675,7 @@ pub fn check(o: &UciOption, v: &toml::Value, container: bool) -> Result<String, 
             };
             let (lo, hi) = (o.min.unwrap_or(i64::MIN), most(o, container));
             if n < lo || n > hi {
-                return Err(
-                    crate::t!("chess.option_range", "option" => &o.name, "min" => lo, "max" => hi),
-                );
+                return Err(crate::t!("chess.option_range", "option" => &o.name, "min" => lo, "max" => hi));
             }
             Ok(n.to_string())
         }
@@ -875,22 +686,14 @@ pub fn check(o: &UciOption, v: &toml::Value, container: bool) -> Result<String, 
         },
         "combo" => {
             let s = v.as_str().ok_or_else(bad)?;
-            o.vars
-                .iter()
-                .find(|x| x.eq_ignore_ascii_case(s))
-                .cloned()
-                .ok_or_else(bad)
+            o.vars.iter().find(|x| x.eq_ignore_ascii_case(s)).cloned().ok_or_else(bad)
         }
         "string" => {
             let s = v.as_str().ok_or_else(bad)?;
             if s.chars().count() > 1024 || s.chars().any(char::is_control) {
                 return Err(bad());
             }
-            Ok(if s.is_empty() {
-                "<empty>".into()
-            } else {
-                s.to_string()
-            })
+            Ok(if s.is_empty() { "<empty>".into() } else { s.to_string() })
         }
         _ => Err(bad()),
     }
@@ -908,13 +711,8 @@ fn ignored_note(engine: &str, ignored: &[(String, String)]) -> Option<String> {
         return None;
     }
     said.push(key);
-    let list: Vec<String> = ignored
-        .iter()
-        .map(|(n, why)| format!("{n}: {why}"))
-        .collect();
-    Some(
-        crate::t!("chess.options_ignored", "engine" => engine_key(engine), "options" => list.join("; ")),
-    )
+    let list: Vec<String> = ignored.iter().map(|(n, why)| format!("{n}: {why}")).collect();
+    Some(crate::t!("chess.options_ignored", "engine" => engine_key(engine), "options" => list.join("; ")))
 }
 
 /// Asks the engine `program` about the position `fen` as `chess` says (its limit, lines and
@@ -922,12 +720,7 @@ fn ignored_note(engine: &str, ignored: &[(String, String)]) -> Option<String> {
 /// machine. `stop` is asked at each line the engine writes: true ends it at once (the position
 /// on screen changed).
 /// A position analysed before the same way comes from `memory` without the engine.
-pub fn analyse(
-    program: &Program,
-    chess: &crate::config::ChessConfig,
-    fen: &str,
-    stop: &dyn Fn() -> bool,
-) -> std::io::Result<Analysis> {
+pub fn analyse(program: &Program, chess: &crate::config::ChessConfig, fen: &str, stop: &dyn Fn() -> bool) -> std::io::Result<Analysis> {
     pgn::board(&pgn::full_fen(fen)).ok_or_else(|| std::io::Error::other("no position"))?;
     let (key, settings) = (program.key(), super::memory::live(chess));
     if let Some(a) = super::memory::recall(&key, &settings, fen) {
@@ -943,18 +736,9 @@ pub fn analyse(
 
 /// What is known of `fen` without asking the engine: its live analysis kept before, else the
 /// game review's (marked `review`: the live analysis goes on to look deeper).
-pub fn remembered(
-    program: &Program,
-    chess: &crate::config::ChessConfig,
-    fen: &str,
-) -> Option<Analysis> {
+pub fn remembered(program: &Program, chess: &crate::config::ChessConfig, fen: &str) -> Option<Analysis> {
     let key = program.key();
-    super::memory::recall(&key, &super::memory::live(chess), fen).or_else(|| {
-        Some(Analysis {
-            review: true,
-            ..super::memory::recall(&key, &super::memory::review(chess), fen)?
-        })
-    })
+    super::memory::recall(&key, &super::memory::live(chess), fen).or_else(|| Some(Analysis { review: true, ..super::memory::recall(&key, &super::memory::review(chess), fen)? }))
 }
 
 /// The engine of these settings, asked what it is and what options it offers (Settings' *Test
@@ -992,19 +776,10 @@ pub fn info(cfg: &crate::config::Config) -> Result<EngineInfo, String> {
             if o.kind == "spin" {
                 option.max = Some(most(o, container));
             }
-            Shown {
-                option,
-                value: None,
-            }
+            Shown { option, value: None }
         })
         .collect();
-    let mut info = EngineInfo {
-        name: e.name.clone(),
-        key: engine_key(&e.name),
-        container,
-        options,
-        ignored: vec![],
-    };
+    let mut info = EngineInfo { name: e.name.clone(), key: engine_key(&e.name), container, options, ignored: vec![] };
     info.refresh(&cfg.chess);
     Ok(info)
 }
@@ -1014,13 +789,7 @@ impl EngineInfo {
     /// take, with why: after a change, without running the engine again.
     pub fn refresh(&mut self, chess: &crate::config::ChessConfig) {
         let set = chess.engines.get(&self.key);
-        let value = |name: &str| {
-            set.and_then(|s| {
-                s.iter()
-                    .find(|(n, _)| n.eq_ignore_ascii_case(name))
-                    .map(|(_, v)| v.clone())
-            })
-        };
+        let value = |name: &str| set.and_then(|s| s.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.clone()));
         for s in &mut self.options {
             s.value = value(&s.option.name);
         }
@@ -1028,17 +797,9 @@ impl EngineInfo {
         self.ignored = set
             .into_iter()
             .flatten()
-            .filter_map(|(n, v)| {
-                match self
-                    .options
-                    .iter()
-                    .find(|s| s.option.name.eq_ignore_ascii_case(n))
-                {
-                    None => Some((n.clone(), crate::t!("chess.option_unknown"))),
-                    Some(s) => check(&s.option, v, container)
-                        .err()
-                        .map(|why| (n.clone(), why)),
-                }
+            .filter_map(|(n, v)| match self.options.iter().find(|s| s.option.name.eq_ignore_ascii_case(n)) {
+                None => Some((n.clone(), crate::t!("chess.option_unknown"))),
+                Some(s) => check(&s.option, v, container).err().map(|why| (n.clone(), why)),
             })
             .collect();
     }
@@ -1047,18 +808,9 @@ impl EngineInfo {
 /// Sets the option `name` of the engine `info` describes in the config.toml at `path`, after
 /// checking `value` (a number, true or false, or text; a spin or check may come as text too);
 /// None takes it out, so the engine's default applies.
-pub fn set_option(
-    path: &Path,
-    info: &EngineInfo,
-    name: &str,
-    value: Option<&serde_json::Value>,
-) -> Result<crate::config::Config, String> {
+pub fn set_option(path: &Path, info: &EngineInfo, name: &str, value: Option<&serde_json::Value>) -> Result<crate::config::Config, String> {
     use serde_json::Value as J;
-    let s = info
-        .options
-        .iter()
-        .find(|s| s.option.name == name)
-        .ok_or_else(|| crate::t!("chess.option_unknown"))?;
+    let s = info.options.iter().find(|s| s.option.name == name).ok_or_else(|| crate::t!("chess.option_unknown"))?;
     let o = &s.option;
     let bad = || crate::t!("chess.option_bad", "option" => &o.name);
     let new = match value {
@@ -1066,9 +818,7 @@ pub fn set_option(
         Some(v) => {
             let tv = match (o.kind.as_str(), v) {
                 ("spin", J::Number(n)) => toml::Value::Integer(n.as_i64().ok_or_else(bad)?),
-                ("spin", J::String(t)) => {
-                    toml::Value::Integer(t.trim().parse().map_err(|_| bad())?)
-                }
+                ("spin", J::String(t)) => toml::Value::Integer(t.trim().parse().map_err(|_| bad())?),
                 ("check", J::Bool(b)) => toml::Value::Boolean(*b),
                 ("check", J::String(t)) => toml::Value::Boolean(t.parse().map_err(|_| bad())?),
                 (_, J::String(t)) => toml::Value::String(t.clone()),
@@ -1146,32 +896,20 @@ impl Drop for Engine {
 
 impl Engine {
     /// The next line it writes; Err when it ended, `stop` turned true or `deadline` passed.
-    fn line(
-        &self,
-        deadline: std::time::Instant,
-        stop: &dyn Fn() -> bool,
-    ) -> std::io::Result<String> {
+    fn line(&self, deadline: std::time::Instant, stop: &dyn Fn() -> bool) -> std::io::Result<String> {
         use std::sync::mpsc::RecvTimeoutError;
         loop {
             if stop() {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::Interrupted,
-                    "stopped",
-                ));
+                return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "stopped"));
             }
             let wait = deadline.saturating_duration_since(std::time::Instant::now());
             if wait.is_zero() {
                 return Err(failed(std::io::ErrorKind::TimedOut));
             }
-            match self
-                .out
-                .recv_timeout(wait.min(std::time::Duration::from_millis(100)))
-            {
+            match self.out.recv_timeout(wait.min(std::time::Duration::from_millis(100))) {
                 Ok(l) => return l,
                 Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => {
-                    return Err(failed(std::io::ErrorKind::UnexpectedEof));
-                }
+                Err(RecvTimeoutError::Disconnected) => return Err(failed(std::io::ErrorKind::UnexpectedEof)),
             }
         }
     }
@@ -1180,19 +918,9 @@ impl Engine {
     /// options; given up on as soon as `stop` is true.
     pub fn start(program: &Program, stop: &dyn Fn() -> bool) -> std::io::Result<Engine> {
         let (mut cmd, container) = program.command();
-        let mut child = cmd
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| failed(std::io::ErrorKind::BrokenPipe))?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| failed(std::io::ErrorKind::BrokenPipe))?;
+        let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
+        let stdin = child.stdin.take().ok_or_else(|| failed(std::io::ErrorKind::BrokenPipe))?;
+        let stdout = child.stdout.take().ok_or_else(|| failed(std::io::ErrorKind::BrokenPipe))?;
         let (tx, out) = std::sync::mpsc::channel();
         // Ends when the engine's output closes, at the latest when Drop kills it.
         std::thread::spawn(move || {
@@ -1202,14 +930,7 @@ impl Engine {
                 }
             }
         });
-        let mut e = Engine {
-            child,
-            stdin,
-            out,
-            name: String::new(),
-            options: vec![],
-            container,
-        };
+        let mut e = Engine { child, stdin, out, name: String::new(), options: vec![], container };
         writeln!(e.stdin, "uci")?;
         e.stdin.flush()?;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
@@ -1229,21 +950,11 @@ impl Engine {
     /// Sends the options `[chess.engines]` sets for this engine (by its name without the
     /// version): only ones it offers, with values that hold (`check`); the rest are not sent
     /// and come back with why. A UCI_Elo set turns UCI_LimitStrength on, unless that is set too.
-    pub fn configure(
-        &mut self,
-        chess: &crate::config::ChessConfig,
-    ) -> std::io::Result<Vec<(String, String)>> {
+    pub fn configure(&mut self, chess: &crate::config::ChessConfig) -> std::io::Result<Vec<(String, String)>> {
         let mut ignored = vec![];
-        let Some(set) = chess.engines.get(&engine_key(&self.name)) else {
-            return Ok(ignored);
-        };
+        let Some(set) = chess.engines.get(&engine_key(&self.name)) else { return Ok(ignored) };
         let container = self.container.is_some();
-        let offered = |name: &str| {
-            self.options
-                .iter()
-                .find(|o| o.settable() && o.name.eq_ignore_ascii_case(name))
-                .cloned()
-        };
+        let offered = |name: &str| self.options.iter().find(|o| o.settable() && o.name.eq_ignore_ascii_case(name)).cloned();
         let mut lines = String::new();
         for (name, v) in set {
             let Some(o) = offered(name) else {
@@ -1271,21 +982,12 @@ impl Engine {
     /// not answered by `Limit::cap` is told to stop, and given up on 30 seconds after that.
     /// `stop` is asked at each line the engine writes: true ends it, and the engine is of no
     /// more use.
-    pub fn think(
-        &mut self,
-        fen: &str,
-        limit: Limit,
-        lines: u32,
-        stop: &dyn Fn() -> bool,
-    ) -> std::io::Result<Analysis> {
+    pub fn think(&mut self, fen: &str, limit: Limit, lines: u32, stop: &dyn Fn() -> bool) -> std::io::Result<Analysis> {
         let fen = pgn::full_fen(fen);
         let b = pgn::board(&fen).ok_or_else(|| std::io::Error::other("no position"))?;
         let wanted = lines.clamp(1, MAX_LINES) as usize;
         // Castling in Shredder-FEN (`pgn::fen`): a Chess960 position, which the engine must be told.
-        let chess960 = fen
-            .split(' ')
-            .nth(2)
-            .is_some_and(|c| c.chars().any(|c| !"KQkq-".contains(c)));
+        let chess960 = fen.split(' ').nth(2).is_some_and(|c| c.chars().any(|c| !"KQkq-".contains(c)));
         write!(
             self.stdin,
             "setoption name UCI_Chess960 value {chess960}\nsetoption name MultiPV value {wanted}\nisready\nposition fen {fen}\n{}\n",
@@ -1293,13 +995,9 @@ impl Engine {
         )?;
         self.stdin.flush()?;
         let black = b.side_to_move() == Color::Black;
-        let mut a = Analysis {
-            engine: self.name.clone(),
-            ..Default::default()
-        };
+        let mut a = Analysis { engine: self.name.clone(), ..Default::default() };
         // Per line: its score (cp, mate) and its moves in UCI.
-        let mut pvs: Vec<(Option<i32>, Option<i32>, Vec<String>)> =
-            vec![Default::default(); wanted];
+        let mut pvs: Vec<(Option<i32>, Option<i32>, Vec<String>)> = vec![Default::default(); wanted];
         let mut deadline = std::time::Instant::now() + limit.cap();
         let mut told = false;
         loop {
@@ -1316,18 +1014,10 @@ impl Engine {
             };
             let w: Vec<&str> = line.split_whitespace().collect();
             match w.first() {
-                Some(&"info")
-                    if !w.contains(&"lowerbound")
-                        && !w.contains(&"upperbound")
-                        && w.contains(&"pv") =>
-                {
+                Some(&"info") if !w.contains(&"lowerbound") && !w.contains(&"upperbound") && w.contains(&"pv") => {
                     let at = |k: &str| w.iter().position(|x| *x == k).and_then(|i| w.get(i + 1));
-                    let k = at("multipv")
-                        .and_then(|k| k.parse::<usize>().ok())
-                        .unwrap_or(1);
-                    let Some(slot) = pvs.get_mut(k.wrapping_sub(1)) else {
-                        continue;
-                    };
+                    let k = at("multipv").and_then(|k| k.parse::<usize>().ok()).unwrap_or(1);
+                    let Some(slot) = pvs.get_mut(k.wrapping_sub(1)) else { continue };
                     if k == 1
                         && let Some(d) = at("depth").and_then(|d| d.parse().ok())
                     {
@@ -1352,12 +1042,7 @@ impl Engine {
                         pvs[0].2 = vec![m.to_string()];
                     }
                     for (cp, mate, pv) in pvs {
-                        let mut line = EngineLine {
-                            cp,
-                            mate,
-                            eval: eval_text(cp, mate),
-                            ..Default::default()
-                        };
+                        let mut line = EngineLine { cp, mate, eval: eval_text(cp, mate), ..Default::default() };
                         let mut f = fen.clone();
                         for m in pv.iter().take(12) {
                             let Some(p) = play(&f, m) else { break };
@@ -1383,30 +1068,19 @@ impl Engine {
 mod tests {
     #[test]
     fn long_named_downloads_are_found() {
-        let root =
-            std::env::temp_dir().join(format!("coxswain-engine-names-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("coxswain-engine-names-{}", std::process::id()));
         let (d, e) = (root.join("a"), root.join("b"));
         std::fs::create_dir_all(&d).unwrap();
         std::fs::create_dir_all(&e).unwrap();
-        for f in [
-            "stockfishbook.exe",
-            "fairy-stockfish-largeboard.exe",
-            "stockfish-notes.txt",
-        ] {
+        for f in ["stockfishbook.exe", "fairy-stockfish-largeboard.exe", "stockfish-notes.txt"] {
             std::fs::write(d.join(f), b"").unwrap();
         }
         std::fs::write(e.join("Stockfish-windows-x86-64-avx2.exe"), b"").unwrap();
         std::fs::write(e.join("stockfish_17_x64.exe"), b"").unwrap();
         let dirs = || vec![d.clone(), e.clone()];
-        assert_eq!(
-            super::long_named("stockfish", ".exe", dirs()),
-            Some(e.join("Stockfish-windows-x86-64-avx2.exe"))
-        );
+        assert_eq!(super::long_named("stockfish", ".exe", dirs()), Some(e.join("Stockfish-windows-x86-64-avx2.exe")));
         assert_eq!(super::long_named("lc0", ".exe", dirs()), None);
-        assert_eq!(
-            super::long_named("fairy-stockfish", ".exe", dirs()),
-            Some(d.join("fairy-stockfish-largeboard.exe"))
-        );
+        assert_eq!(super::long_named("fairy-stockfish", ".exe", dirs()), Some(d.join("fairy-stockfish-largeboard.exe")));
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -1417,21 +1091,12 @@ mod tests {
         let all = moves(pgn::START);
         assert_eq!(all.len(), 20);
         let e4 = play(pgn::START, "e2e4").unwrap();
-        assert_eq!(
-            (e4.san.as_str(), e4.from, e4.to, e4.white, e4.number),
-            ("e4", 12, 28, true, 1)
-        );
+        assert_eq!((e4.san.as_str(), e4.from, e4.to, e4.white, e4.number), ("e4", 12, 28, true, 1));
         assert!(play(pgn::START, "e2e5").is_none());
         // A pawn on the seventh: four moves to one square, one for each piece.
         let fen = "8/P6k/8/8/8/8/8/K7 w - - 0 1";
         let to_a8: Vec<_> = moves(fen).into_iter().filter(|m| m.to == 56).collect();
-        assert_eq!(
-            to_a8
-                .iter()
-                .map(|m| m.promotion.unwrap())
-                .collect::<String>(),
-            "qrbn"
-        );
+        assert_eq!(to_a8.iter().map(|m| m.promotion.unwrap()).collect::<String>(), "qrbn");
         assert_eq!(play(fen, "a7a8n").unwrap().san, "a8=N");
         // Castling as the king's move, and as the king onto its rook.
         let c = "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1";
@@ -1443,31 +1108,18 @@ mod tests {
 
     #[test]
     fn a_line_as_pgn() {
-        let tags = vec![
-            ("White".to_string(), "Morphy \"Paul\"".to_string()),
-            ("Result".to_string(), "1-0".to_string()),
-        ];
+        let tags = vec![("White".to_string(), "Morphy \"Paul\"".to_string()), ("Result".to_string(), "1-0".to_string())];
         let sans: Vec<String> = ["e4", "e5", "Nf3"].map(String::from).to_vec();
         let text = line_pgn(&tags, pgn::START, &sans);
-        assert!(
-            text.contains("[White \"Morphy \\\"Paul\\\"\"]")
-                && text.contains("[Result \"*\"]")
-                && !text.contains("FEN")
-        );
-        assert!(
-            text.ends_with("1. e4 e5 2. Nf3 *\n") || text.ends_with("1. e4 e5 2. Nf3 *\n"),
-            "{text}"
-        );
+        assert!(text.contains("[White \"Morphy \\\"Paul\\\"\"]") && text.contains("[Result \"*\"]") && !text.contains("FEN"));
+        assert!(text.ends_with("1. e4 e5 2. Nf3 *\n") || text.ends_with("1. e4 e5 2. Nf3 *\n"), "{text}");
         let g = pgn::parse(&text);
         assert_eq!(g.main_line().len(), 3);
         assert_eq!(g.tag("White"), Some("Morphy \"Paul\""));
         // From Black's move in a set-up position.
         let fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
         let text = line_pgn(&[], fen, &["c5".to_string()]);
-        assert!(
-            text.contains("[FEN \"") && text.contains("1... c5 *"),
-            "{text}"
-        );
+        assert!(text.contains("[FEN \"") && text.contains("1... c5 *"), "{text}");
         assert_eq!(pgn::parse(&text).nodes[0].fen.is_some(), true);
     }
 
@@ -1476,18 +1128,9 @@ mod tests {
         let d = std::env::temp_dir().join(format!("coxswain-line-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let src = d.join("games.pgn.gz");
-        assert_eq!(
-            save_beside(&src, "line", "x").unwrap(),
-            d.join("games line.pgn")
-        );
-        assert_eq!(
-            save_beside(&src, "line", "y").unwrap(),
-            d.join("games line 2.pgn")
-        );
-        assert_eq!(
-            std::fs::read_to_string(d.join("games line.pgn")).unwrap(),
-            "x"
-        );
+        assert_eq!(save_beside(&src, "line", "x").unwrap(), d.join("games line.pgn"));
+        assert_eq!(save_beside(&src, "line", "y").unwrap(), d.join("games line 2.pgn"));
+        assert_eq!(std::fs::read_to_string(d.join("games line.pgn")).unwrap(), "x");
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -1508,56 +1151,24 @@ mod tests {
 
         // Beside the archive, never over a file: the next free name.
         let said = save_where(&copy, Some(&o), &Where::Beside, "line", "a").unwrap();
-        assert!(
-            said.contains("games line.pgn") && said.contains("games.zip"),
-            "{said}"
-        );
+        assert!(said.contains("games line.pgn") && said.contains("games.zip"), "{said}");
         save_where(&copy, Some(&o), &Where::Beside, "line", "b").unwrap();
-        assert_eq!(
-            std::fs::read_to_string(d.join("games line.pgn")).unwrap(),
-            "a"
-        );
-        assert_eq!(
-            std::fs::read_to_string(d.join("games line 2.pgn")).unwrap(),
-            "b"
-        );
+        assert_eq!(std::fs::read_to_string(d.join("games line.pgn")).unwrap(), "a");
+        assert_eq!(std::fs::read_to_string(d.join("games line 2.pgn")).unwrap(), "b");
         // Not beside the cache copy.
         assert!(!copy.with_file_name("games line.pgn").exists());
 
         // Another folder.
-        let said = save_where(
-            &copy,
-            Some(&o),
-            &Where::Folder(d.join("other")),
-            "line",
-            "c",
-        )
-        .unwrap();
+        let said = save_where(&copy, Some(&o), &Where::Folder(d.join("other")), "line", "c").unwrap();
         assert!(said.contains("games line.pgn"), "{said}");
-        assert_eq!(
-            std::fs::read_to_string(d.join("other/games line.pgn")).unwrap(),
-            "c"
-        );
+        assert_eq!(std::fs::read_to_string(d.join("other/games line.pgn")).unwrap(), "c");
 
         // Into the archive: a new entry beside the game, a second time under the next name.
         let said = save_where(&copy, Some(&o), &Where::Inside, "line", "d").unwrap();
-        assert!(
-            said.contains("games line.pgn") && said.contains("inside")
-                || said.contains("games.zip"),
-            "{said}"
-        );
+        assert!(said.contains("games line.pgn") && said.contains("inside") || said.contains("games.zip"), "{said}");
         save_where(&copy, Some(&o), &Where::Inside, "line", "e").unwrap();
-        let names: Vec<String> = archive::list(&zip, 100)
-            .unwrap()
-            .0
-            .into_iter()
-            .map(|e| e.name)
-            .collect();
-        assert!(
-            names.contains(&"games line.pgn".to_string())
-                && names.contains(&"games line 2.pgn".to_string()),
-            "{names:?}"
-        );
+        let names: Vec<String> = archive::list(&zip, 100).unwrap().0.into_iter().map(|e| e.name).collect();
+        assert!(names.contains(&"games line.pgn".to_string()) && names.contains(&"games line 2.pgn".to_string()), "{names:?}");
         let inside = archive::peek(&zip.join("games line 2.pgn")).unwrap();
         assert_eq!(std::fs::read_to_string(inside).unwrap(), "e");
 
@@ -1570,52 +1181,25 @@ mod tests {
 
         // A typed folder that is empty or relative is refused, never turned into Beside.
         for bad in ["", "  ", "rel/dir"] {
-            assert!(
-                save_where(&copy, Some(&o), &Where::Folder(bad.into()), "line", "g").is_err(),
-                "{bad:?}"
-            );
+            assert!(save_where(&copy, Some(&o), &Where::Folder(bad.into()), "line", "g").is_err(), "{bad:?}");
         }
         // A forged origin (another archive, another game) is refused, nothing written.
         let other = d.join("other/evil.zip");
         std::fs::copy(&zip, &other).unwrap();
         let before = archive::list(&other, 100).unwrap().0.len();
-        let forged = Origin {
-            archive: other.clone(),
-            ..o.clone()
-        };
+        let forged = Origin { archive: other.clone(), ..o.clone() };
         assert!(save_where(&copy, Some(&forged), &Where::Inside, "line", "x").is_err());
         assert!(save_where(&copy, Some(&forged), &Where::Beside, "line", "x").is_err());
-        assert!(
-            save_where(
-                &copy,
-                Some(&Origin {
-                    inner: "Other/x.pgn".into(),
-                    ..o.clone()
-                }),
-                &Where::Beside,
-                "line",
-                "x"
-            )
-            .is_err()
-        );
-        assert!(
-            save_where(&plain, Some(&o), &Where::Beside, "line", "x").is_err(),
-            "not a peek copy"
-        );
-        assert_eq!(
-            archive::list(&other, 100).unwrap().0.len(),
-            before,
-            "nothing written into the forged archive"
-        );
+        assert!(save_where(&copy, Some(&Origin { inner: "Other/x.pgn".into(), ..o.clone() }), &Where::Beside, "line", "x").is_err());
+        assert!(save_where(&plain, Some(&o), &Where::Beside, "line", "x").is_err(), "not a peek copy");
+        assert_eq!(archive::list(&other, 100).unwrap().0.len(), before, "nothing written into the forged archive");
         // The archive gone: an error, and nothing in the cache or beside it.
         std::fs::remove_file(&zip).unwrap();
         assert!(origin(&copy).is_err());
         for at in [Where::Beside, Where::Inside] {
             assert!(save_where(&copy, Some(&o), &at, "line", "h").is_err());
         }
-        assert!(
-            !copy.with_file_name("games line.pgn").exists() && !d.join("games line 3.pgn").exists()
-        );
+        assert!(!copy.with_file_name("games line.pgn").exists() && !d.join("games line 3.pgn").exists());
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -1659,38 +1243,19 @@ mod tests {
         .unwrap();
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
         let fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
-        let three = crate::config::ChessConfig {
-            engine_time: 100,
-            engine_lines: 3,
-            ..Default::default()
-        };
-        let single = crate::config::ChessConfig {
-            engine_lines: 1,
-            ..three.clone()
-        };
+        let three = crate::config::ChessConfig { engine_time: 100, engine_lines: 3, ..Default::default() };
+        let single = crate::config::ChessConfig { engine_lines: 1, ..three.clone() };
         let a = analyse(&Program::Installed(p.clone()), &three, fen, &|| false).unwrap();
-        assert_eq!(
-            (a.engine.as_str(), a.depth, a.lines.len()),
-            ("Fake 1", 9, 2)
-        );
+        assert_eq!((a.engine.as_str(), a.depth, a.lines.len()), ("Fake 1", 9, 2));
         let (one, two) = (&a.lines[0], &a.lines[1]);
         assert_eq!((one.cp, one.eval.as_str()), (Some(-30), "−0.30"));
         assert_eq!(one.best.as_ref().unwrap().san, "e5");
         assert_eq!(one.moves, ["e5", "Nf3", "Nc6"]);
         // Each move with the position after it, to step through without playing it.
-        assert_eq!(
-            one.steps.iter().map(|p| p.san.as_str()).collect::<Vec<_>>(),
-            one.moves
-        );
-        assert_eq!(
-            one.steps[2].fen,
-            "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
-        );
+        assert_eq!(one.steps.iter().map(|p| p.san.as_str()).collect::<Vec<_>>(), one.moves);
+        assert_eq!(one.steps[2].fen, "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3");
         // Black to move and mating: plus for Black is minus from White's side.
-        assert_eq!(
-            (two.mate, two.eval.as_str(), two.moves[0].as_str()),
-            (Some(4), "#4", "c5")
-        );
+        assert_eq!((two.mate, two.eval.as_str(), two.moves[0].as_str()), (Some(4), "#4", "c5"));
         assert!(analyse(&Program::Installed(p.clone()), &single, fen, &|| true).is_err());
         assert_eq!(engine(&p.to_string_lossy()), Some(p.clone()));
         // A bare name is looked for on PATH only, never as a file in the working folder.
@@ -1713,55 +1278,27 @@ mod tests {
     #[test]
     fn options_read_and_checked() {
         let o = parse_option("option name Skill Level type spin default 20 min 0 max 20").unwrap();
-        assert_eq!(
-            (
-                o.name.as_str(),
-                o.kind.as_str(),
-                o.default.as_str(),
-                o.min,
-                o.max
-            ),
-            ("Skill Level", "spin", "20", Some(0), Some(20))
-        );
-        let c = parse_option(
-            "option name Backend type combo default cuda var cuda var opencl blas var eigen",
-        )
-        .unwrap();
+        assert_eq!((o.name.as_str(), o.kind.as_str(), o.default.as_str(), o.min, o.max), ("Skill Level", "spin", "20", Some(0), Some(20)));
+        let c = parse_option("option name Backend type combo default cuda var cuda var opencl blas var eigen").unwrap();
         assert_eq!(c.vars, ["cuda", "opencl blas", "eigen"]);
         let w = parse_option("option name WeightsFile type string default <empty>").unwrap();
         assert_eq!(w.default, "");
         assert!(parse_option("option name Clear Hash type button").is_some_and(|b| !b.settable()));
-        assert!(
-            !parse_option("option name MultiPV type spin default 1 min 1 max 500")
-                .unwrap()
-                .settable()
-        );
+        assert!(!parse_option("option name MultiPV type spin default 1 min 1 max 500").unwrap().settable());
         use toml::Value as V;
         assert_eq!(check(&o, &V::Integer(5), false), Ok("5".into()));
         assert!(check(&o, &V::Integer(21), false).is_err());
         assert!(check(&o, &V::String("x".into()), false).is_err());
-        assert_eq!(
-            check(&c, &V::String("EIGEN".into()), false),
-            Ok("eigen".into())
-        );
+        assert_eq!(check(&c, &V::String("EIGEN".into()), false), Ok("eigen".into()));
         assert!(check(&c, &V::String("metal".into()), false).is_err());
-        assert_eq!(
-            check(&w, &V::String(String::new()), false),
-            Ok("<empty>".into())
-        );
+        assert_eq!(check(&w, &V::String(String::new()), false), Ok("<empty>".into()));
         assert!(check(&w, &V::String("a\nquit".into()), false).is_err());
         assert!(check(&w, &V::String("x".repeat(1025)), false).is_err());
         let t = parse_option("option name Threads type spin default 1 min 1 max 1024").unwrap();
         let cpus = std::thread::available_parallelism().unwrap().get() as i64;
-        assert!(
-            check(&t, &V::Integer(cpus), false).is_ok()
-                && check(&t, &V::Integer(cpus + 1), false).is_err()
-        );
+        assert!(check(&t, &V::Integer(cpus), false).is_ok() && check(&t, &V::Integer(cpus + 1), false).is_err());
         let h = parse_option("option name Hash type spin default 16 min 1 max 33554432").unwrap();
-        assert!(
-            check(&h, &V::Integer(1024), true).is_ok()
-                && check(&h, &V::Integer(1025), true).is_err()
-        );
+        assert!(check(&h, &V::Integer(1024), true).is_ok() && check(&h, &V::Integer(1025), true).is_err());
         assert_eq!(engine_key("Stockfish 17.1"), "Stockfish");
         assert_eq!(engine_key("Lc0 v0.31.2"), "Lc0");
         assert_eq!(engine_key("Stockfish dev-20250101-abc"), "Stockfish");
@@ -1784,14 +1321,8 @@ mod tests {
         assert_eq!(Limit::of(&cfg, false), Limit::Time(1000));
         cfg.engine_limit = "depth".into();
         cfg.review_limit = "nodes".into();
-        assert_eq!(
-            (Limit::of(&cfg, false), Limit::of(&cfg, true)),
-            (Limit::Depth(20), Limit::Nodes(300_000))
-        );
-        assert_eq!(
-            (Limit::Depth(7).go(), Limit::Nodes(5000).go()),
-            ("go depth 7".to_string(), "go nodes 5000".to_string())
-        );
+        assert_eq!((Limit::of(&cfg, false), Limit::of(&cfg, true)), (Limit::Depth(20), Limit::Nodes(300_000)));
+        assert_eq!((Limit::Depth(7).go(), Limit::Nodes(5000).go()), ("go depth 7".to_string(), "go nodes 5000".to_string()));
     }
 
     /// A fake engine that writes down what it is sent: the limit as `go depth`, the options it
@@ -1814,49 +1345,20 @@ mod tests {
         )
         .unwrap();
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let mut chess = crate::config::ChessConfig {
-            engine_limit: "depth".into(),
-            engine_depth: 12,
-            engine_lines: 1,
-            ..Default::default()
-        };
-        let set: std::collections::BTreeMap<String, toml::Value> =
-            toml::from_str("Threads = 1\nUCI_Elo = 1500\nStyle = \"solid\"\nContempt = 5\n")
-                .unwrap();
+        let mut chess = crate::config::ChessConfig { engine_limit: "depth".into(), engine_depth: 12, engine_lines: 1, ..Default::default() };
+        let set: std::collections::BTreeMap<String, toml::Value> = toml::from_str("Threads = 1\nUCI_Elo = 1500\nStyle = \"solid\"\nContempt = 5\n").unwrap();
         chess.engines.insert("Fake".into(), set);
-        let a = analyse(&Program::Installed(p.clone()), &chess, pgn::START, &|| {
-            false
-        })
-        .unwrap();
+        let a = analyse(&Program::Installed(p.clone()), &chess, pgn::START, &|| false).unwrap();
         assert_eq!(a.lines[0].moves, ["e4"]);
         let note = a.note.clone().unwrap_or_default();
-        assert!(
-            note.contains("Contempt") && !note.contains("Threads"),
-            "{note}"
-        );
+        assert!(note.contains("Contempt") && !note.contains("Threads"), "{note}");
         let sent = std::fs::read_to_string(&log).unwrap();
-        for l in [
-            "setoption name Threads value 1",
-            "setoption name UCI_Elo value 1500",
-            "setoption name UCI_LimitStrength value true",
-            "setoption name Style value Solid",
-            "go depth 12",
-        ] {
+        for l in ["setoption name Threads value 1", "setoption name UCI_Elo value 1500", "setoption name UCI_LimitStrength value true", "setoption name Style value Solid", "go depth 12"] {
             assert!(sent.lines().any(|s| s == l), "{l} not in {sent}");
         }
-        assert!(
-            !sent.contains("Contempt") && !sent.contains("movetime"),
-            "{sent}"
-        );
+        assert!(!sent.contains("Contempt") && !sent.contains("movetime"), "{sent}");
         // Said once a session.
-        assert_eq!(
-            analyse(&Program::Installed(p.clone()), &chess, pgn::START, &|| {
-                false
-            })
-            .unwrap()
-            .note,
-            None
-        );
+        assert_eq!(analyse(&Program::Installed(p.clone()), &chess, pgn::START, &|| false).unwrap().note, None);
         // An engine that answers `go` only when told to stop: stopped at its cap (time + 5 s).
         let slow = d.join("slow");
         std::fs::write(&slow, "#!/bin/sh\nwhile read l; do case \"$l\" in uci) echo uciok;; stop) echo 'bestmove e2e4';; quit) exit 0;; esac; done\n").unwrap();

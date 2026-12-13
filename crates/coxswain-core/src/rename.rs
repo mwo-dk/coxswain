@@ -50,21 +50,14 @@ fn real(c: char) -> char {
 /// text before and after the edit) stays the characters it was, a C1 one or a `␊` that was in
 /// the name too; in what was typed, a picture becomes its control character.
 pub fn typed(name: &str, typed: &str) -> Option<String> {
-    let (old, new): (Vec<char>, Vec<char>) =
-        (shown(name).chars().collect(), typed.chars().collect());
+    let (old, new): (Vec<char>, Vec<char>) = (shown(name).chars().collect(), typed.chars().collect());
     if old == new {
         return None;
     }
     let orig: Vec<char> = name.chars().collect();
     let head = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
     let room = old.len().min(new.len()) - head;
-    let tail = old
-        .iter()
-        .rev()
-        .zip(new.iter().rev())
-        .take(room)
-        .take_while(|(a, b)| a == b)
-        .count();
+    let tail = old.iter().rev().zip(new.iter().rev()).take(room).take_while(|(a, b)| a == b).count();
     let out: String = orig[..head]
         .iter()
         .copied()
@@ -88,10 +81,7 @@ pub fn plan(
     flags: Flags,
 ) -> Result<Vec<Planned>, String> {
     // A control character's picture typed in a field is that character, as in a name.
-    let (pattern, replacement): (String, String) = (
-        pattern.chars().map(real).collect(),
-        replacement.chars().map(real).collect(),
-    );
+    let (pattern, replacement): (String, String) = (pattern.chars().map(real).collect(), replacement.chars().map(real).collect());
     let (pattern, replacement) = (pattern.as_str(), replacement.as_str());
     let re = regex::RegexBuilder::new(pattern)
         .case_insensitive(flags.case_insensitive)
@@ -105,10 +95,7 @@ pub fn plan(
         .map(|(i, from)| {
             let rep = counter.replace_all(replacement, |c: &regex::Captures| {
                 // At most 20 digits: `{n:999999999}` would pad each name to a gigabyte.
-                let w = c
-                    .get(1)
-                    .map_or(0, |m| m.as_str().parse().unwrap_or(0))
-                    .min(20);
+                let w = c.get(1).map_or(0, |m| m.as_str().parse().unwrap_or(0)).min(20);
                 format!("{:0w$}", i + 1)
             });
             // `$2_x` would mean a group named "2_x"; users mean group 2, so brace it.
@@ -316,14 +303,8 @@ mod tests {
         assert_eq!(typed(name, &shown(name)), None);
         assert_eq!(typed("plain.txt", "plain.txt"), None);
         // An edit elsewhere keeps every control character, the C1 one too.
-        assert_eq!(
-            typed(name, "X␊b␉c␛d␡e␦f").as_deref(),
-            Some("X\nb\tc\u{1b}d\u{7f}e\u{85}f")
-        );
-        assert_eq!(
-            typed(name, "a␊b␉c␛d␡e␦f.txt").as_deref(),
-            Some("a\nb\tc\u{1b}d\u{7f}e\u{85}f.txt")
-        );
+        assert_eq!(typed(name, "X␊b␉c␛d␡e␦f").as_deref(), Some("X\nb\tc\u{1b}d\u{7f}e\u{85}f"));
+        assert_eq!(typed(name, "a␊b␉c␛d␡e␦f.txt").as_deref(), Some("a\nb\tc\u{1b}d\u{7f}e\u{85}f.txt"));
         // A picture typed is the character; one that was in the name stays a picture.
         assert_eq!(typed("ab", "a␊b").as_deref(), Some("a\nb"));
         assert_eq!(typed("a␊b", "a␊bc").as_deref(), Some("a␊bc"));
@@ -485,16 +466,8 @@ mod tests {
         std::fs::write(d.join("img2.jpg"), "two").unwrap();
         let folds = d.join("img1.JPG").exists();
         let both = vec![
-            Planned {
-                from: "IMG1.jpg".into(),
-                to: "IMG.jpg".into(),
-                conflict: None,
-            },
-            Planned {
-                from: "img2.jpg".into(),
-                to: "img.jpg".into(),
-                conflict: None,
-            },
+            Planned { from: "IMG1.jpg".into(), to: "IMG.jpg".into(), conflict: None },
+            Planned { from: "img2.jpg".into(), to: "img.jpg".into(), conflict: None },
         ];
         let r = apply(&d, &both);
         if folds {
@@ -507,17 +480,11 @@ mod tests {
             assert_eq!(std::fs::read_to_string(d.join("IMG.jpg")).unwrap(), "one");
             assert_eq!(std::fs::read_to_string(d.join("img.jpg")).unwrap(), "two");
         }
-        let names: Vec<String> = std::fs::read_dir(&d)
-            .unwrap()
-            .flatten()
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .collect();
+        let names: Vec<String> =
+            std::fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         assert_eq!(names.len(), 2, "{names:?}");
         // CI's Windows and macOS disks fold case, so there the refusal is proven.
-        assert!(
-            folds || !cfg!(any(windows, target_os = "macos")),
-            "this temporary folder minds case"
-        );
+        assert!(folds || !cfg!(any(windows, target_os = "macos")), "this temporary folder minds case");
         std::fs::remove_dir_all(d).unwrap();
     }
 

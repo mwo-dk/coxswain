@@ -51,16 +51,8 @@ impl Query {
         if self.find.is_empty() {
             return Err(t!("replace.empty"));
         }
-        let pat = if self.regex {
-            self.find.clone()
-        } else {
-            regex::escape(&self.find)
-        };
-        let pat = if self.word {
-            format!(r"\b(?:{pat})\b")
-        } else {
-            pat
-        };
+        let pat = if self.regex { self.find.clone() } else { regex::escape(&self.find) };
+        let pat = if self.word { format!(r"\b(?:{pat})\b") } else { pat };
         regex::RegexBuilder::new(&pat)
             .case_insensitive(!self.case)
             .multi_line(true)
@@ -76,13 +68,7 @@ impl Query {
             return String::new();
         }
         // `$$` stays a dollar sign, as it is.
-        regex::Regex::new(r"\$\$|\$(\d+)")
-            .expect("valid")
-            .replace_all(&self.with, |c: &regex::Captures| {
-                c.get(1)
-                    .map_or_else(|| "$$".to_string(), |n| format!("${{{}}}", n.as_str()))
-            })
-            .into_owned()
+        regex::Regex::new(r"\$\$|\$(\d+)").expect("valid").replace_all(&self.with, |c: &regex::Captures| c.get(1).map_or_else(|| "$$".to_string(), |n| format!("${{{}}}", n.as_str()))).into_owned()
     }
 }
 
@@ -144,10 +130,7 @@ impl Plan {
 
     fn skip(&mut self, path: &Path, why: String) {
         if self.skipped.len() < pinned::SAID {
-            self.skipped.push(Skipped {
-                path: path.to_path_buf(),
-                why,
-            });
+            self.skipped.push(Skipped { path: path.to_path_buf(), why });
         } else {
             self.more += 1;
         }
@@ -241,9 +224,7 @@ fn read(node: &Node) -> Result<(Vec<u8>, pinned::Stat), String> {
         return Err(t!("pinned.extra"));
     }
     let mut bytes = Vec::with_capacity(s.size as usize);
-    f.take(edit::MOST + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| e.to_string())?;
+    f.take(edit::MOST + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
     if bytes.len() as u64 > edit::MOST {
         return Err(t!("replace.too_big", "size" => crate::settings::human(bytes.len() as u64)));
     }
@@ -252,34 +233,18 @@ fn read(node: &Node) -> Result<(Vec<u8>, pinned::Stat), String> {
 
 /// No one may write it: its bits (or on Windows its read-only attribute) say so.
 fn read_only(s: &pinned::Stat) -> bool {
-    if cfg!(windows) {
-        s.mode & 1 != 0
-    } else {
-        s.mode & 0o222 == 0
-    }
+    if cfg!(windows) { s.mode & 1 != 0 } else { s.mode & 0o222 == 0 }
 }
 
 /// The changes in `text`, numbered from 0: every match but an empty one. The plan and the run
 /// count through this one list, so a change left out is the very one the preview showed.
-fn matches<'t>(
-    re: &'t regex::Regex,
-    text: &'t str,
-) -> impl Iterator<Item = (usize, regex::Captures<'t>)> + 't {
-    re.captures_iter(text)
-        .filter(|c| c.get(0).is_some_and(|m| !m.is_empty()))
-        .enumerate()
+fn matches<'t>(re: &'t regex::Regex, text: &'t str) -> impl Iterator<Item = (usize, regex::Captures<'t>)> + 't {
+    re.captures_iter(text).filter(|c| c.get(0).is_some_and(|m| !m.is_empty())).enumerate()
 }
 
 /// `text` with the first `listed` changes replaced, but those numbered in `skip`; how many were.
 /// None when the result would be bigger than a file may be (`edit::MOST`).
-fn replaced(
-    text: &str,
-    re: &regex::Regex,
-    q: &Query,
-    template: &str,
-    skip: &HashSet<usize>,
-    listed: usize,
-) -> Option<(String, usize)> {
+fn replaced(text: &str, re: &regex::Regex, q: &Query, template: &str, skip: &HashSet<usize>, listed: usize) -> Option<(String, usize)> {
     let mut out = String::with_capacity(text.len());
     let (mut last, mut n) = (0, 0);
     for (i, caps) in matches(re, text) {
@@ -313,11 +278,7 @@ fn replaced(
 
 /// The most one replacement can be: the text, and each `$` group as long as the whole match.
 fn bound(q: &Query, template: &str, matched: usize) -> usize {
-    if q.regex {
-        template.len() + template.matches('$').count() * matched
-    } else {
-        q.with.len()
-    }
+    if q.regex { template.len() + template.matches('$').count() * matched } else { q.with.len() }
 }
 
 /// The text a change would make, too big to be written.
@@ -345,39 +306,21 @@ fn changes(text: &str, re: &regex::Regex, q: &Query, template: &str, room: usize
             with.push_str(&q.with);
         }
         let (head, tail) = (head(text, m.start()), tail(text, m.end()));
-        out.push(Change {
-            line,
-            before: format!("{head}{}{tail}", shown(m.as_str())),
-            after: format!("{head}{}{tail}", shown(&with)),
-        });
+        out.push(Change { line, before: format!("{head}{}{tail}", shown(m.as_str())), after: format!("{head}{}{tail}", shown(&with)) });
     }
     out
 }
 
 fn walk_spec<'a>(only: Option<&'a Set>) -> Walk<'a> {
-    Walk {
-        recursive: true,
-        skip: &SKIP_DIRS,
-        only,
-    }
+    Walk { recursive: true, skip: &SKIP_DIRS, only }
 }
 
 /// What `q` would change in the files under `roots` (files, and folders walked through). `stop`
 /// ends it early with what was found so far; `progress` counts as it goes.
-pub fn plan(
-    roots: &[PathBuf],
-    q: &Query,
-    stop: &AtomicBool,
-    progress: &Progress,
-) -> Result<Plan, String> {
+pub fn plan(roots: &[PathBuf], q: &Query, stop: &AtomicBool, progress: &Progress) -> Result<Plan, String> {
     let re = q.compile()?;
     let template = q.template();
-    let mut plan = Plan {
-        roots: roots.to_vec(),
-        query: q.clone(),
-        token: pinned::token(),
-        ..Default::default()
-    };
+    let mut plan = Plan { roots: roots.to_vec(), query: q.clone(), token: pinned::token(), ..Default::default() };
     let (mut set, mut said, mut counted) = (Set::any_ctime(), Said::default(), 0);
     pinned::walk(roots, &walk_spec(None), stop, &mut said, |node| {
         match node.stat.kind {
@@ -422,8 +365,7 @@ pub fn plan(
             return true;
         }
         // A character the file's encoding has no byte for: the file is left as it is.
-        let Some((new, _)) = replaced(&text, &re, q, &template, &HashSet::new(), found.len())
-        else {
+        let Some((new, _)) = replaced(&text, &re, q, &template, &HashSet::new(), found.len()) else {
             plan.skip(&node.path, too_big());
             return true;
         };
@@ -433,13 +375,7 @@ pub fn plan(
         }
         set.add(node);
         counted += found.len();
-        plan.files.push(FilePlan {
-            path: node.path.clone(),
-            encoding,
-            id: stat.id,
-            hash,
-            changes: found,
-        });
+        plan.files.push(FilePlan { path: node.path.clone(), encoding, id: stat.id, hash, changes: found });
         progress.changes.store(counted, Ordering::Relaxed);
         if counted >= MOST_CHANGES {
             plan.full = true;
@@ -504,12 +440,8 @@ fn keep_dir() -> std::io::Result<PathBuf> {
     let mut last = std::io::Error::from(std::io::ErrorKind::AlreadyExists);
     for _ in 0..16 {
         let n = RUN.fetch_add(1, Ordering::Relaxed);
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos());
-        let salt =
-            blake3::hash(format!("{}-{n}-{nanos}-{:p}", std::process::id(), &last).as_bytes())
-                .to_hex();
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+        let salt = blake3::hash(format!("{}-{n}-{nanos}-{:p}", std::process::id(), &last).as_bytes()).to_hex();
         let name = format!("coxswain-replace-{}-{}", crate::spill::run(), &salt[..16]);
         let dir = std::env::temp_dir().join(&name);
         #[cfg(unix)]
@@ -519,9 +451,7 @@ fn keep_dir() -> std::io::Result<PathBuf> {
         match private_dir(&making) {
             Ok(()) => {
                 let f = locked_in(&making, &dir)?;
-                HELD.lock()
-                    .map_err(|_| std::io::Error::other("lock"))?
-                    .push((dir.clone(), f));
+                HELD.lock().map_err(|_| std::io::Error::other("lock"))?.push((dir.clone(), f));
                 return Ok(dir);
             }
             Err(e) => last = e,
@@ -562,9 +492,7 @@ fn locked_in(making: &Path, dir: &Path) -> std::io::Result<std::fs::File> {
 /// Whether `name` is a folder of undo copies: `coxswain-replace-…`, or one a crash left under its
 /// passing name `.making-coxswain-replace-…`.
 fn kept_name(name: &str) -> bool {
-    name.strip_prefix(".making-")
-        .unwrap_or(name)
-        .starts_with("coxswain-replace-")
+    name.strip_prefix(".making-").unwrap_or(name).starts_with("coxswain-replace-")
 }
 
 /// Every folder of undo copies in the temporary folder that is this user's own, a live run's
@@ -600,15 +528,11 @@ pub(crate) fn sweep() {
         use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
         let tmp = std::env::temp_dir();
         // Only where no one else may rename what is ours: a sticky folder, or one only we write.
-        let Ok(t) = std::fs::metadata(&tmp) else {
-            return;
-        };
+        let Ok(t) = std::fs::metadata(&tmp) else { return };
         if t.mode() & 0o1000 == 0 && t.mode() & 0o022 != 0 {
             return;
         }
-        let Ok(rd) = std::fs::read_dir(&tmp) else {
-            return;
-        };
+        let Ok(rd) = std::fs::read_dir(&tmp) else { return };
         // SAFETY: geteuid has no preconditions.
         let me = unsafe { libc::geteuid() };
         let own = format!("coxswain-replace-{}-", crate::spill::run());
@@ -619,27 +543,19 @@ pub(crate) fn sweep() {
             if !kept_name(&name) || name.trim_start_matches(".making-").starts_with(&own) {
                 continue;
             }
-            let Ok(m) = std::fs::symlink_metadata(e.path()) else {
-                continue;
-            };
+            let Ok(m) = std::fs::symlink_metadata(e.path()) else { continue };
             if !m.is_dir() || m.uid() != me {
                 continue;
             }
-            let lock = std::fs::OpenOptions::new()
-                .read(true)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-                .open(e.path().join(".lock"));
+            let lock = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(e.path().join(".lock"));
             let free = match &lock {
                 // A lock no one holds: its run has ended (`keep_dir` locks a folder before it
                 // gives it this name). Under its passing name, a run may be between making the
                 // lock and taking it: only one ten minutes old goes.
                 // SAFETY: an open file; the lock, if got, goes with the handle.
                 Ok(f) => {
-                    (!making
-                        || f.metadata()
-                            .is_ok_and(|l| l.mtime() < crate::fs::now() as i64 - 600))
-                        && (unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) })
-                            == 0
+                    (!making || f.metadata().is_ok_and(|l| l.mtime() < crate::fs::now() as i64 - 600))
+                        && (unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) }) == 0
                 }
                 // No lock at all: an older version's folder it was making this moment is left
                 // (it named the folder before locking it); an old one goes.
@@ -651,9 +567,7 @@ pub(crate) fn sweep() {
                 // folder being new, leaves it ten minutes.
                 use std::io::ErrorKind::{AlreadyExists, DirectoryNotEmpty};
                 for _ in 0..20 {
-                    let Err(err) = std::fs::remove_dir_all(e.path()) else {
-                        break;
-                    };
+                    let Err(err) = std::fs::remove_dir_all(e.path()) else { break };
                     if !matches!(err.kind(), AlreadyExists | DirectoryNotEmpty) {
                         break;
                     }
@@ -665,17 +579,10 @@ pub(crate) fn sweep() {
     // Windows: the temp folder is this user's own; a folder goes when its run ended
     // (`spill::in_use`), and one a live run holds cannot be removed while its lock file is open.
     #[cfg(not(unix))]
-    for e in std::fs::read_dir(std::env::temp_dir())
-        .into_iter()
-        .flatten()
-        .flatten()
-    {
+    for e in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() {
         let p = e.path();
-        if e.file_name()
-            .to_string_lossy()
-            .starts_with("coxswain-replace-")
-            && std::fs::symlink_metadata(&p)
-                .is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
+        if e.file_name().to_string_lossy().starts_with("coxswain-replace-")
+            && std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
             && !crate::spill::in_use(&p)
         {
             let _ = std::fs::remove_dir_all(&p);
@@ -705,17 +612,8 @@ pub(crate) fn read_kept(path: &Path) -> std::io::Result<Vec<u8>> {
         use std::os::unix::fs::MetadataExt;
         // SAFETY: geteuid has no preconditions.
         let me = unsafe { libc::geteuid() };
-        let (m, d) = (
-            f.metadata()?,
-            std::fs::symlink_metadata(path.parent().unwrap_or(Path::new("/")))?,
-        );
-        if !m.is_file()
-            || m.uid() != me
-            || m.nlink() != 1
-            || !d.is_dir()
-            || d.uid() != me
-            || d.mode() & 0o077 != 0
-        {
+        let (m, d) = (f.metadata()?, std::fs::symlink_metadata(path.parent().unwrap_or(Path::new("/")))?);
+        if !m.is_file() || m.uid() != me || m.nlink() != 1 || !d.is_dir() || d.uid() != me || d.mode() & 0o077 != 0 {
             return Err(pinned::changed());
         }
     }
@@ -729,9 +627,7 @@ pub(crate) fn read_kept(path: &Path) -> std::io::Result<Vec<u8>> {
 pub(crate) fn write_back(path: &Path, bytes: &[u8], pin: Pin) -> std::io::Result<()> {
     let p = pinned::Place::reopen(path, pin.dir)?;
     // The very file written, with the very content written.
-    let Some(sum) = pin.sum else {
-        return Err(pinned::changed());
-    };
+    let Some(sum) = pin.sum else { return Err(pinned::changed()) };
     let now = same_content(&p, &pin.file, &sum)?;
     p.rewrite(now.id, bytes).map(drop)
 }
@@ -760,157 +656,100 @@ fn same_content(p: &pinned::Place, file: &Id, sum: &str) -> std::io::Result<pinn
 
 /// Write the ticked changes of `picks` in the files of `plan`, as the plan read them; `stop`
 /// ends it between files.
-pub fn apply(
-    plan: &Plan,
-    picks: &[Pick],
-    stop: &AtomicBool,
-    progress: &Progress,
-) -> Result<Applied, String> {
+pub fn apply(plan: &Plan, picks: &[Pick], stop: &AtomicBool, progress: &Progress) -> Result<Applied, String> {
     let q = &plan.query;
     let re = q.compile()?;
     let template = q.template();
     // By device and inode: the plan's set meets a file whatever its ctime (`Set::any_ctime`), and
     // the content is checked below.
-    let by_id: HashMap<(u64, u128), usize> = plan
-        .files
-        .iter()
-        .enumerate()
-        .map(|(i, f)| ((f.id.dev, f.id.ino), i))
-        .collect();
-    let picked: HashMap<usize, HashSet<usize>> = picks
-        .iter()
-        .filter(|p| p.file < plan.files.len())
-        .map(|p| (p.file, p.skip.iter().copied().collect()))
-        .collect();
-    let mut done = Applied {
-        replaced: 0,
-        files: 0,
-        failed: vec![],
-        record: Record::new(Kind::Replace),
-    };
+    let by_id: HashMap<(u64, u128), usize> = plan.files.iter().enumerate().map(|(i, f)| ((f.id.dev, f.id.ino), i)).collect();
+    let picked: HashMap<usize, HashSet<usize>> = picks.iter().filter(|p| p.file < plan.files.len()).map(|p| (p.file, p.skip.iter().copied().collect())).collect();
+    let mut done = Applied { replaced: 0, files: 0, failed: vec![], record: Record::new(Kind::Replace) };
     sweep();
     let (mut keep, mut kept) = (None::<PathBuf>, 0u64);
     let (mut reached, mut said) = (HashSet::new(), Said::default());
-    pinned::walk(
-        &plan.roots,
-        &walk_spec(Some(&plan.set)),
-        stop,
-        &mut said,
-        |node| {
-            let Some(i) = by_id
-                .get(&(node.stat.id.dev, node.stat.id.ino))
-                .copied()
-                .filter(|i| picked.contains_key(i))
-            else {
-                return true;
-            };
-            if !reached.insert(i) {
-                return true;
+    pinned::walk(&plan.roots, &walk_spec(Some(&plan.set)), stop, &mut said, |node| {
+        let Some(i) = by_id.get(&(node.stat.id.dev, node.stat.id.ino)).copied().filter(|i| picked.contains_key(i)) else { return true };
+        if !reached.insert(i) {
+            return true;
+        }
+        progress.files.store(reached.len(), Ordering::Relaxed);
+        let file = &plan.files[i];
+        let fail = |why: String| format!("{}: {why}", node.path.display());
+        let written = (|| {
+            let (raw, stat) = read(node)?;
+            // The very content the plan showed.
+            if hash(&raw) != file.hash {
+                return Err(t!("pinned.changed"));
             }
-            progress.files.store(reached.len(), Ordering::Relaxed);
-            let file = &plan.files[i];
-            let fail = |why: String| format!("{}: {why}", node.path.display());
-            let written = (|| {
-                let (raw, stat) = read(node)?;
-                // The very content the plan showed.
-                if hash(&raw) != file.hash {
-                    return Err(t!("pinned.changed"));
-                }
-                // Made read-only since the plan (which leaves those out): its ctime alone told.
-                if read_only(&stat) {
-                    return Err(t!("replace.read_only"));
-                }
-                let Some((text, encoding)) = edit::decode(&raw) else {
-                    return Err(t!("replace.binary"));
-                };
-                let (new, n) = replaced(&text, &re, q, &template, &picked[&i], file.changes.len())
-                    .ok_or_else(too_big)?;
-                if n == 0 {
-                    return Ok(None);
-                }
-                let bytes = edit::encode(&new, encoding, false)
-                    .map_err(|c| t!("replace.unencodable", "char" => c))?;
-                // The file as it was read, kept from the bytes read, in a folder made here for this
-                // user alone: the temp folder is everyone's.
-                if keep.is_none() {
-                    keep = Some(keep_dir().map_err(|_| t!("replace.no_keep"))?);
-                }
-                kept += raw.len() as u64;
-                if kept > KEPT_MOST {
-                    return Err(t!("replace.no_keep"));
-                }
-                let was = keep.as_ref().expect("made above").join(i.to_string());
-                let mut o = std::fs::OpenOptions::new();
-                o.write(true).create_new(true);
-                #[cfg(unix)]
-                std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-                let written = o
-                    .open(&was)
-                    .and_then(|mut f| {
-                        std::io::Write::write_all(&mut f, &raw).and_then(|_| f.sync_all())
+            // Made read-only since the plan (which leaves those out): its ctime alone told.
+            if read_only(&stat) {
+                return Err(t!("replace.read_only"));
+            }
+            let Some((text, encoding)) = edit::decode(&raw) else { return Err(t!("replace.binary")) };
+            let (new, n) = replaced(&text, &re, q, &template, &picked[&i], file.changes.len()).ok_or_else(too_big)?;
+            if n == 0 {
+                return Ok(None);
+            }
+            let bytes = edit::encode(&new, encoding, false).map_err(|c| t!("replace.unencodable", "char" => c))?;
+            // The file as it was read, kept from the bytes read, in a folder made here for this
+            // user alone: the temp folder is everyone's.
+            if keep.is_none() {
+                keep = Some(keep_dir().map_err(|_| t!("replace.no_keep"))?);
+            }
+            kept += raw.len() as u64;
+            if kept > KEPT_MOST {
+                return Err(t!("replace.no_keep"));
+            }
+            let was = keep.as_ref().expect("made above").join(i.to_string());
+            let mut o = std::fs::OpenOptions::new();
+            o.write(true).create_new(true);
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+            let written = o
+                .open(&was)
+                .and_then(|mut f| std::io::Write::write_all(&mut f, &raw).and_then(|_| f.sync_all()))
+                .and_then(|_| {
+                    // Its ctime moved by itself since it was read: written still when it is the
+                    // same file with the content read.
+                    node.place.rewrite(node.stat.id, &bytes).or_else(|e| {
+                        if e.to_string() != t!("pinned.changed") {
+                            return Err(e);
+                        }
+                        match same_content(&node.place, &node.stat.id, &file.hash) {
+                            Ok(now) if !read_only(&now) => node.place.rewrite(now.id, &bytes),
+                            _ => Err(e),
+                        }
                     })
-                    .and_then(|_| {
-                        // Its ctime moved by itself since it was read: written still when it is the
-                        // same file with the content read.
-                        node.place.rewrite(node.stat.id, &bytes).or_else(|e| {
-                            if e.to_string() != t!("pinned.changed") {
-                                return Err(e);
-                            }
-                            match same_content(&node.place, &node.stat.id, &file.hash) {
-                                Ok(now) if !read_only(&now) => node.place.rewrite(now.id, &bytes),
-                                _ => Err(e),
-                            }
-                        })
-                    });
-                match written {
-                    Ok(id) => Ok(Some((
-                        n,
-                        was,
-                        Pin {
-                            dir: node.place.dir_id(),
-                            file: id,
-                            sum: Some(hash(&bytes)),
-                        },
-                    ))),
-                    Err(e) => {
-                        // Nothing half kept is left behind.
-                        let _ = std::fs::remove_file(&was);
-                        Err(e.to_string())
-                    }
-                }
-            })();
+                });
             match written {
-                Ok(Some((n, was, pin))) => {
-                    done.record.done_pinned(&was, &node.path, pin);
-                    done.replaced += n;
-                    done.files += 1;
-                    progress.changes.store(done.replaced, Ordering::Relaxed);
+                Ok(id) => Ok(Some((n, was, Pin { dir: node.place.dir_id(), file: id, sum: Some(hash(&bytes)) }))),
+                Err(e) => {
+                    // Nothing half kept is left behind.
+                    let _ = std::fs::remove_file(&was);
+                    Err(e.to_string())
                 }
-                Ok(None) => {}
-                Err(why) => done.failed.push(fail(why)),
             }
-            true
-        },
-    );
+        })();
+        match written {
+            Ok(Some((n, was, pin))) => {
+                done.record.done_pinned(&was, &node.path, pin);
+                done.replaced += n;
+                done.files += 1;
+                progress.changes.store(done.replaced, Ordering::Relaxed);
+            }
+            Ok(None) => {}
+            Err(why) => done.failed.push(fail(why)),
+        }
+        true
+    });
     // What the plan read but the run did not find as it was: left as it is.
     if !stop.load(Ordering::Relaxed) {
-        let mut missed: Vec<usize> = picked
-            .keys()
-            .filter(|i| !reached.contains(*i))
-            .copied()
-            .collect();
+        let mut missed: Vec<usize> = picked.keys().filter(|i| !reached.contains(*i)).copied().collect();
         missed.sort();
-        done.failed.extend(
-            missed
-                .into_iter()
-                .map(|i| format!("{}: {}", plan.files[i].path.display(), t!("pinned.changed"))),
-        );
+        done.failed.extend(missed.into_iter().map(|i| format!("{}: {}", plan.files[i].path.display(), t!("pinned.changed"))));
     }
-    done.failed.extend(
-        said.lines
-            .into_iter()
-            .map(|(p, why)| format!("{}: {why}", p.display())),
-    );
+    done.failed.extend(said.lines.into_iter().map(|(p, why)| format!("{}: {why}", p.display())));
     if done.files == 0
         && let Some(keep) = &keep
     {
@@ -922,9 +761,7 @@ pub fn apply(
 
 /// Every change of a plan ticked: what a run takes when nothing is left out.
 pub fn picks(plan: &Plan) -> Vec<Pick> {
-    (0..plan.files.len())
-        .map(|file| Pick { file, skip: vec![] })
-        .collect()
+    (0..plan.files.len()).map(|file| Pick { file, skip: vec![] }).collect()
 }
 
 #[cfg(test)]
@@ -932,12 +769,7 @@ pub(crate) mod tests {
     use super::*;
 
     fn q(find: &str, with: &str) -> Query {
-        Query {
-            find: find.into(),
-            with: with.into(),
-            case: true,
-            ..Default::default()
-        }
+        Query { find: find.into(), with: with.into(), case: true, ..Default::default() }
     }
 
     fn plan_of(roots: &[PathBuf], q: &Query) -> Plan {
@@ -945,13 +777,7 @@ pub(crate) mod tests {
     }
 
     fn apply_all(plan: &Plan) -> Applied {
-        apply(
-            plan,
-            &picks(plan),
-            &AtomicBool::new(false),
-            &Progress::default(),
-        )
-        .unwrap()
+        apply(plan, &picks(plan), &AtomicBool::new(false), &Progress::default()).unwrap()
     }
 
     fn run(roots: &[PathBuf], q: &Query) -> (Plan, Applied) {
@@ -966,10 +792,7 @@ pub(crate) mod tests {
         let a = d.join("a.txt");
         std::fs::write(&a, "one foo\r\ntwo\nfoo foo\r\n").unwrap();
         let utf16 = d.join("w.txt");
-        let bytes: Vec<u8> = [0xff, 0xfe]
-            .into_iter()
-            .chain("say foo\r\n".encode_utf16().flat_map(u16::to_le_bytes))
-            .collect();
+        let bytes: Vec<u8> = [0xff, 0xfe].into_iter().chain("say foo\r\n".encode_utf16().flat_map(u16::to_le_bytes)).collect();
         std::fs::write(&utf16, &bytes).unwrap();
         let latin = d.join("l.txt");
         std::fs::write(&latin, b"caf\xe9 foo\n").unwrap();
@@ -982,43 +805,22 @@ pub(crate) mod tests {
         assert_eq!(plan.files.len(), 3);
         assert_eq!(plan.binary, 1);
         let first = &plan.files[0];
-        assert_eq!(
-            first.changes.iter().map(|c| c.line).collect::<Vec<_>>(),
-            [1, 3, 3]
-        );
+        assert_eq!(first.changes.iter().map(|c| c.line).collect::<Vec<_>>(), [1, 3, 3]);
         assert_eq!(first.changes[0].before, "one foo");
         assert_eq!(first.changes[0].after, "one bär");
         assert_eq!((done.replaced, done.files), (5, 3), "{:?}", done.failed);
         assert_eq!(done.summary(), "Replaced 5 in 3 files");
-        assert_eq!(
-            std::fs::read_to_string(&a).unwrap(),
-            "one bär\r\ntwo\nbär bär\r\n"
-        );
-        let want: Vec<u8> = [0xff, 0xfe]
-            .into_iter()
-            .chain("say bär\r\n".encode_utf16().flat_map(u16::to_le_bytes))
-            .collect();
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "one bär\r\ntwo\nbär bär\r\n");
+        let want: Vec<u8> = [0xff, 0xfe].into_iter().chain("say bär\r\n".encode_utf16().flat_map(u16::to_le_bytes)).collect();
         assert_eq!(std::fs::read(&utf16).unwrap(), want);
         assert_eq!(std::fs::read(&latin).unwrap(), b"caf\xe9 b\xe4r\n");
         assert_eq!(std::fs::read(d.join(".git/config")).unwrap(), b"foo");
         #[cfg(unix)]
-        assert_eq!(
-            std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&a).unwrap().permissions())
-                & 0o777,
-            0o751
-        );
+        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&a).unwrap().permissions()) & 0o777, 0o751);
         // One undo puts every file back as it was.
         let undone = done.record.undo(|_| {});
-        assert_eq!(
-            (undone.done, undone.refused.len()),
-            (3, 0),
-            "{:?}",
-            undone.refused
-        );
-        assert_eq!(
-            std::fs::read_to_string(&a).unwrap(),
-            "one foo\r\ntwo\nfoo foo\r\n"
-        );
+        assert_eq!((undone.done, undone.refused.len()), (3, 0), "{:?}", undone.refused);
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "one foo\r\ntwo\nfoo foo\r\n");
         assert_eq!(std::fs::read(&utf16).unwrap(), bytes);
     }
 
@@ -1035,12 +837,7 @@ pub(crate) mod tests {
         let done = apply(&plan, &picks, &AtomicBool::new(false), &Progress::default()).unwrap();
         assert_eq!(std::fs::read_to_string(&a).unwrap(), "y x y");
         assert_eq!(std::fs::read_to_string(&b).unwrap(), "x changed");
-        assert_eq!(
-            (done.replaced, done.files, done.failed.len()),
-            (2, 1, 1),
-            "{:?}",
-            done.failed
-        );
+        assert_eq!((done.replaced, done.files, done.failed.len()), (2, 1, 1), "{:?}", done.failed);
         // Changed after the run: its undo is refused.
         std::fs::write(&a, "mine now").unwrap();
         let undone = done.record.undo(|_| {});
@@ -1054,13 +851,8 @@ pub(crate) mod tests {
         use std::os::unix::fs::MetadataExt;
         let m = std::fs::metadata(p).unwrap();
         let start = std::time::Instant::now();
-        while std::fs::metadata(p)
-            .is_ok_and(|n| (n.ctime(), n.ctime_nsec()) == (m.ctime(), m.ctime_nsec()))
-        {
-            assert!(
-                start.elapsed() < crate::test_limit(std::time::Duration::from_secs(10)),
-                "the ctime never moves"
-            );
+        while std::fs::metadata(p).is_ok_and(|n| (n.ctime(), n.ctime_nsec()) == (m.ctime(), m.ctime_nsec())) {
+            assert!(start.elapsed() < crate::test_limit(std::time::Duration::from_secs(10)), "the ctime never moves");
             std::fs::set_permissions(p, m.permissions()).unwrap();
             std::thread::yield_now();
         }
@@ -1107,11 +899,7 @@ pub(crate) mod tests {
         assert_eq!(std::fs::read_to_string(&a).unwrap(), "y");
         assert_eq!(std::fs::read_to_string(&b).unwrap(), "x");
         assert_eq!((done.files, done.failed.len()), (1, 1), "{:?}", done.failed);
-        assert!(
-            done.failed[0].ends_with(&t!("replace.read_only")),
-            "{:?}",
-            done.failed
-        );
+        assert!(done.failed[0].ends_with(&t!("replace.read_only")), "{:?}", done.failed);
     }
 
     #[test]
@@ -1123,46 +911,14 @@ pub(crate) mod tests {
         query.word = true;
         query.case = false;
         run(&[a.clone()], &query);
-        assert_eq!(
-            std::fs::read_to_string(&a).unwrap(),
-            "dog dog concat\nv1.2 v3.4\n"
-        );
-        let query = Query {
-            find: r"v(\d)\.(\d)$".into(),
-            with: "$2_$1".into(),
-            regex: true,
-            case: true,
-            word: false,
-        };
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "dog dog concat\nv1.2 v3.4\n");
+        let query = Query { find: r"v(\d)\.(\d)$".into(), with: "$2_$1".into(), regex: true, case: true, word: false };
         run(&[a.clone()], &query);
-        assert_eq!(
-            std::fs::read_to_string(&a).unwrap(),
-            "dog dog concat\nv1.2 4_3\n"
-        );
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "dog dog concat\nv1.2 4_3\n");
         // `$$` is a dollar sign: `$$1` writes `$1`.
-        run(
-            &[a.clone()],
-            &Query {
-                find: "4_3".into(),
-                with: "$$1".into(),
-                regex: true,
-                case: true,
-                word: false,
-            },
-        );
-        assert_eq!(
-            std::fs::read_to_string(&a).unwrap(),
-            "dog dog concat\nv1.2 $1\n"
-        );
-        assert!(
-            Query {
-                find: "(".into(),
-                regex: true,
-                ..Default::default()
-            }
-            .compile()
-            .is_err()
-        );
+        run(&[a.clone()], &Query { find: "4_3".into(), with: "$$1".into(), regex: true, case: true, word: false });
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "dog dog concat\nv1.2 $1\n");
+        assert!(Query { find: "(".into(), regex: true, ..Default::default() }.compile().is_err());
         assert!(Query::default().compile().is_err());
     }
 
@@ -1170,10 +926,7 @@ pub(crate) mod tests {
     #[test]
     fn links_are_not_followed_and_read_only_files_are_refused() {
         use std::os::unix::fs::PermissionsExt;
-        let (d, out) = (
-            crate::fs::Scratch::named("replace-4"),
-            crate::fs::Scratch::named("replace-5"),
-        );
+        let (d, out) = (crate::fs::Scratch::named("replace-4"), crate::fs::Scratch::named("replace-5"));
         let far = out.join("far.txt");
         std::fs::write(&far, "foo").unwrap();
         std::os::unix::fs::symlink(&far, d.join("link.txt")).unwrap();
@@ -1191,10 +944,7 @@ pub(crate) mod tests {
     #[cfg(unix)]
     #[test]
     fn a_link_swapped_in_after_the_plan_is_not_written_through() {
-        let (d, out) = (
-            crate::fs::Scratch::named("replace-swap"),
-            crate::fs::Scratch::named("replace-swap-out"),
-        );
+        let (d, out) = (crate::fs::Scratch::named("replace-swap"), crate::fs::Scratch::named("replace-swap-out"));
         let (a, far) = (d.join("a.txt"), out.join("far.txt"));
         std::fs::write(&a, "foo").unwrap();
         std::fs::write(&far, "foo").unwrap();
@@ -1204,12 +954,7 @@ pub(crate) mod tests {
         let done = apply_all(&plan);
         assert_eq!((done.files, done.failed.len()), (0, 1), "{:?}", done.failed);
         assert_eq!(std::fs::read_to_string(&far).unwrap(), "foo");
-        assert!(
-            std::fs::symlink_metadata(&a)
-                .unwrap()
-                .file_type()
-                .is_symlink()
-        );
+        assert!(std::fs::symlink_metadata(&a).unwrap().file_type().is_symlink());
     }
 
     #[test]
@@ -1219,12 +964,7 @@ pub(crate) mod tests {
         std::fs::write(&a, "foo").unwrap();
         std::fs::hard_link(&a, &b).unwrap();
         let (plan, done) = run(&[a.clone()], &q("foo", "bar"));
-        assert_eq!(
-            (plan.skipped.len(), done.files),
-            (1, 0),
-            "{:?}",
-            plan.skipped
-        );
+        assert_eq!((plan.skipped.len(), done.files), (1, 0), "{:?}", plan.skipped);
         assert_eq!(std::fs::read_to_string(&b).unwrap(), "foo");
         // One swapped in after the plan: not written either.
         std::fs::remove_file(&b).unwrap();
@@ -1256,13 +996,7 @@ pub(crate) mod tests {
         let a = d.join("a");
         std::fs::write(&a, "x y x").unwrap();
         // `x*` also matches empty between the letters; the changes are the two x's only.
-        let query = Query {
-            find: "x*".into(),
-            with: "Z".into(),
-            regex: true,
-            case: true,
-            word: false,
-        };
+        let query = Query { find: "x*".into(), with: "Z".into(), regex: true, case: true, word: false };
         let plan = plan_of(&[a.clone()], &query);
         assert_eq!(plan.files[0].changes.len(), 2);
         let mut picks = picks(&plan);
@@ -1285,24 +1019,13 @@ pub(crate) mod tests {
 
     #[test]
     fn a_folder_swapped_for_a_link_after_the_plan_is_not_written_and_undo_keeps_to_its_folder() {
-        let (d, out) = (
-            crate::fs::Scratch::named("replace-dirswap"),
-            crate::fs::Scratch::named("replace-dirswap-out"),
-        );
+        let (d, out) = (crate::fs::Scratch::named("replace-dirswap"), crate::fs::Scratch::named("replace-dirswap-out"));
         std::fs::create_dir(d.join("sub")).unwrap();
         std::fs::write(d.join("sub/a"), "foo").unwrap();
         std::fs::write(out.join("a"), "foo").unwrap();
         // The outside file given the very same time.
-        let t = std::fs::metadata(d.join("sub/a"))
-            .unwrap()
-            .modified()
-            .unwrap();
-        std::fs::File::options()
-            .write(true)
-            .open(out.join("a"))
-            .unwrap()
-            .set_modified(t)
-            .unwrap();
+        let t = std::fs::metadata(d.join("sub/a")).unwrap().modified().unwrap();
+        std::fs::File::options().write(true).open(out.join("a")).unwrap().set_modified(t).unwrap();
         let plan = plan_of(&[d.to_path_buf()], &q("foo", "bar"));
         std::fs::rename(d.join("sub"), d.join("moved")).unwrap();
         crate::pinned::link_dir(&out, &d.join("sub"));
@@ -1311,20 +1034,11 @@ pub(crate) mod tests {
         assert_eq!(std::fs::read_to_string(out.join("a")).unwrap(), "foo");
         // Written where it is: the file beside takes the file's own permissions.
         #[cfg(unix)]
-        std::fs::set_permissions(
-            d.join("moved/a"),
-            std::os::unix::fs::PermissionsExt::from_mode(0o640),
-        )
-        .unwrap();
+        std::fs::set_permissions(d.join("moved/a"), std::os::unix::fs::PermissionsExt::from_mode(0o640)).unwrap();
         let (_, done) = run(&[d.join("moved/a")], &q("foo", "bar"));
         assert_eq!(done.files, 1, "{:?}", done.failed);
         #[cfg(unix)]
-        assert_eq!(
-            std::os::unix::fs::PermissionsExt::mode(
-                &std::fs::metadata(d.join("moved/a")).unwrap().permissions()
-            ) & 0o777,
-            0o640
-        );
+        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(d.join("moved/a")).unwrap().permissions()) & 0o777, 0o640);
         // Its folder swapped for a link before the undo: refused, nothing written outside.
         std::fs::rename(d.join("moved"), d.join("moved2")).unwrap();
         crate::pinned::link_dir(&out, &d.join("moved"));
@@ -1336,10 +1050,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_folder_renamed_in_after_the_plan_is_not_written() {
-        let (d, out) = (
-            crate::fs::Scratch::named("replace-renamed-in"),
-            crate::fs::Scratch::named("replace-renamed-in-out"),
-        );
+        let (d, out) = (crate::fs::Scratch::named("replace-renamed-in"), crate::fs::Scratch::named("replace-renamed-in-out"));
         std::fs::create_dir(d.join("sub")).unwrap();
         std::fs::write(d.join("sub/a"), "foo").unwrap();
         std::fs::create_dir(out.join("sub")).unwrap();
@@ -1360,10 +1071,7 @@ pub(crate) mod tests {
         // Content changed with length and time kept: refused.
         let plan = plan_of(&[d.join("a")], &q("foo", "bar"));
         let t = std::fs::metadata(d.join("a")).unwrap().modified().unwrap();
-        let f = std::fs::File::options()
-            .write(true)
-            .open(d.join("a"))
-            .unwrap();
+        let f = std::fs::File::options().write(true).open(d.join("a")).unwrap();
         std::io::Write::write_all(&mut &f, b"fo0").unwrap();
         f.set_modified(t).unwrap();
         drop(f);
@@ -1396,42 +1104,19 @@ pub(crate) mod tests {
         // An ACL, where setfacl can give one: left out.
         std::fs::write(d.join("acl"), "foo").unwrap();
         // POSIX.1e (Linux, UFS), else NFSv4 (ZFS on FreeBSD).
-        let acl = ["u:nobody:r", "u:nobody:read_data::allow"].iter().any(|e| {
-            std::process::Command::new("setfacl")
-                .args(["-m", e])
-                .arg(d.join("acl"))
-                .output()
-                .is_ok_and(|o| o.status.success())
-        });
+        let acl = ["u:nobody:r", "u:nobody:read_data::allow"].iter().any(|e| std::process::Command::new("setfacl").args(["-m", e]).arg(d.join("acl")).output().is_ok_and(|o| o.status.success()));
         if acl {
             let plan = plan_of(&[d.join("acl")], &q("foo", "bar"));
-            assert_eq!(
-                (plan.files.len(), plan.skipped.len()),
-                (0, 1),
-                "{:?}",
-                plan.skipped
-            );
+            assert_eq!((plan.files.len(), plan.skipped.len()), (0, 1), "{:?}", plan.skipped);
             assert_eq!(plan.skipped[0].why, t!("pinned.extra"));
         }
         #[cfg(target_os = "linux")]
         {
             let p = std::ffi::CString::new(d.join("was").as_os_str().as_encoded_bytes()).unwrap();
             // SAFETY: NUL-terminated path and name, a value of the length given.
-            if unsafe {
-                libc::setxattr(
-                    p.as_ptr(),
-                    c"user.coxswain-test".as_ptr(),
-                    b"x".as_ptr().cast(),
-                    1,
-                    0,
-                )
-            } == 0
-            {
+            if unsafe { libc::setxattr(p.as_ptr(), c"user.coxswain-test".as_ptr(), b"x".as_ptr().cast(), 1, 0) } == 0 {
                 let plan = plan_of(&[d.join("was")], &q("foo", "bar"));
-                assert_eq!(
-                    plan.skipped.first().map(|s| s.why.clone()),
-                    Some(t!("pinned.extra"))
-                );
+                assert_eq!(plan.skipped.first().map(|s| s.why.clone()), Some(t!("pinned.extra")));
             }
         }
     }
@@ -1445,13 +1130,7 @@ pub(crate) mod tests {
         let making = std::env::temp_dir().join(format!(".making-{name}"));
         private_dir(&making).unwrap();
         // The rename fails: no such folder to put it in.
-        assert!(
-            locked_in(
-                &making,
-                &std::env::temp_dir().join("no-such-folder").join(&name)
-            )
-            .is_err()
-        );
+        assert!(locked_in(&making, &std::env::temp_dir().join("no-such-folder").join(&name)).is_err());
         assert!(!making.exists(), "removed again on the fault");
         // A crash left one: fresh, it is left (a run may be locking it); old, it goes.
         private_dir(&making).unwrap();
@@ -1459,12 +1138,8 @@ pub(crate) mod tests {
         assert!(kept_dirs().contains(&making));
         sweep();
         assert!(making.exists());
-        let lock = std::fs::OpenOptions::new()
-            .write(true)
-            .open(making.join(".lock"))
-            .unwrap();
-        lock.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600))
-            .unwrap();
+        let lock = std::fs::OpenOptions::new().write(true).open(making.join(".lock")).unwrap();
+        lock.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600)).unwrap();
         drop(lock);
         for _ in 0..250 {
             sweep();
@@ -1530,8 +1205,7 @@ pub(crate) mod tests {
             t.join().unwrap();
         }
         // Another test's sweep may hold a lock a moment longer: the limit only guards a hang.
-        let limit =
-            std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));
+        let limit = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));
         loop {
             sweep();
             made.retain(|d| d.exists());
@@ -1576,23 +1250,9 @@ pub(crate) mod tests {
         assert!(c.before.len() < 2 * AROUND + 20);
         // A match of the whole file shows only its ends.
         std::fs::write(&a, "x".repeat(1 << 20)).unwrap();
-        let plan = plan_of(
-            &[a.clone()],
-            &Query {
-                find: "x+".into(),
-                with: "$0$0".into(),
-                regex: true,
-                case: true,
-                word: false,
-            },
-        );
+        let plan = plan_of(&[a.clone()], &Query { find: "x+".into(), with: "$0$0".into(), regex: true, case: true, word: false });
         let c = &plan.files[0].changes[0];
-        assert!(
-            c.before.len() <= MATCH_SHOWN + 10 && c.after.len() <= MATCH_SHOWN + 10,
-            "{} {}",
-            c.before.len(),
-            c.after.len()
-        );
+        assert!(c.before.len() <= MATCH_SHOWN + 10 && c.after.len() <= MATCH_SHOWN + 10, "{} {}", c.before.len(), c.after.len());
         std::fs::write(&a, "x ".repeat(MOST_CHANGES + 5)).unwrap();
         let plan = plan_of(&[a.clone()], &q("x", "y"));
         assert!(plan.full);

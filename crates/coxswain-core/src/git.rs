@@ -40,10 +40,7 @@ pub fn output(c: Command) -> Option<std::process::Output> {
 }
 
 /// What `c` printed, ended past `limit` (a `TimedOut` error then), with no input.
-pub(crate) fn output_within(
-    c: Command,
-    limit: std::time::Duration,
-) -> std::io::Result<std::process::Output> {
+pub(crate) fn output_within(c: Command, limit: std::time::Duration) -> std::io::Result<std::process::Output> {
     // A git ended here is not the file this thread reads taking too long (`took_too_long`).
     let before = crate::tools::took_too_long();
     let out = crate::tools::capture(c, limit, u64::MAX);
@@ -159,11 +156,7 @@ pub(crate) fn readable(dir: &Path) -> bool {
             },
             Ok(_) => return false,
             // A bare repository, as git finds one.
-            Err(_)
-                if a.join("HEAD").exists()
-                    && a.join("objects").is_dir()
-                    && a.join("refs").is_dir() =>
-            {
+            Err(_) if a.join("HEAD").exists() && a.join("objects").is_dir() && a.join("refs").is_dir() => {
                 (None, a.to_path_buf())
             }
             Err(_) => continue,
@@ -192,25 +185,17 @@ pub(crate) fn readable(dir: &Path) -> bool {
 /// Windows also a path whose last part names a device (`CON`, `com1.txt`), which opens the
 /// device wherever it stands.
 fn waits(p: &Path) -> bool {
-    (cfg!(windows) && names_device(p))
-        || std::fs::metadata(p).is_ok_and(|m| !m.is_file() && !m.is_dir())
+    (cfg!(windows) && names_device(p)) || std::fs::metadata(p).is_ok_and(|m| !m.is_file() && !m.is_dir())
 }
 
 /// Whether Windows takes `p`'s last part for a device: `CON`, `PRN`, `AUX`, `NUL`, `COM0`-`COM9`,
 /// `LPT0`-`LPT9` (also with ¹ ² ³), `CONIN$`, `CONOUT$`, in any case, whatever follows a dot or a
 /// colon, and with trailing spaces or dots.
 fn names_device(p: &Path) -> bool {
-    let Some(name) = p.file_name() else {
-        return false;
-    };
+    let Some(name) = p.file_name() else { return false };
     let name = name.to_string_lossy();
     let name = name.trim_end_matches([' ', '.']);
-    let stem = name
-        .split(['.', ':'])
-        .next()
-        .unwrap_or("")
-        .trim_end_matches(' ')
-        .to_uppercase();
+    let stem = name.split(['.', ':']).next().unwrap_or("").trim_end_matches(' ').to_uppercase();
     match stem.as_str() {
         "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" => true,
         s => {
@@ -244,11 +229,7 @@ fn config_readable(file: &Path, top: &Path, depth: u32) -> bool {
     // Section and key names are plain words in the file (no escapes, no line joins there), so
     // a file without these words names none: git is asked only about the others.
     let low = text.to_ascii_lowercase();
-    if depth > 10
-        || !["include", "excludesfile", "attributesfile"]
-            .iter()
-            .any(|w| low.contains(w))
-    {
+    if depth > 10 || !["include", "excludesfile", "attributesfile"].iter().any(|w| low.contains(w)) {
         return true;
     }
     // git reads the file itself (its quoting and `~`), without its includes. Started where no
@@ -275,11 +256,7 @@ fn config_readable(file: &Path, top: &Path, depth: u32) -> bool {
             return true;
         };
         let include = key.starts_with("include");
-        let from = if include {
-            file.parent().unwrap_or(top)
-        } else {
-            top
-        };
+        let from = if include { file.parent().unwrap_or(top) } else { top };
         let p = from.join(value);
         !waits(&p) && (!include || config_readable(&p, top, depth + 1))
     })
@@ -817,33 +794,10 @@ mod tests {
 
     #[test]
     fn windows_device_names_are_known() {
-        for d in [
-            "CON",
-            "con",
-            "Nul.txt",
-            "aux.tar.gz",
-            "COM1",
-            "lpt9",
-            "COM\u{b9}",
-            "conin$",
-            "PRN ",
-            "NUL.",
-            "CON:x",
-            "a/b/LPT3.log",
-        ] {
+        for d in ["CON", "con", "Nul.txt", "aux.tar.gz", "COM1", "lpt9", "COM\u{b9}", "conin$", "PRN ", "NUL.", "CON:x", "a/b/LPT3.log"] {
             assert!(names_device(Path::new(d)), "{d}");
         }
-        for d in [
-            "CONS",
-            "COM",
-            "COM10",
-            "lpt",
-            "xcon",
-            "con_x",
-            "a/CON/b",
-            ".gitconfig",
-            "",
-        ] {
+        for d in ["CONS", "COM", "COM10", "lpt", "xcon", "con_x", "a/CON/b", ".gitconfig", ""] {
             assert!(!names_device(Path::new(d)), "{d}");
         }
     }
@@ -859,11 +813,7 @@ mod tests {
         let plain = std::fs::read_to_string(&config).unwrap();
         std::fs::write(&config, format!("{plain}[include]\n\tpath = ../CON\n")).unwrap();
         assert!(!readable(&d), "an include of CON");
-        std::fs::write(
-            &config,
-            format!("{plain}[core]\n\texcludesFile = com1.txt\n"),
-        )
-        .unwrap();
+        std::fs::write(&config, format!("{plain}[core]\n\texcludesFile = com1.txt\n")).unwrap();
         assert!(!readable(&d), "excludes that are COM1");
         std::fs::write(&config, &plain).unwrap();
         assert!(readable(&d));
@@ -900,21 +850,14 @@ mod tests {
 
         fifo(&d.join(".git/pipe"));
         std::fs::write(d.join("inc"), "[INCLUDE]\n\tpath = \".git/pipe\"\n").unwrap();
-        assert!(
-            !readable(&d.join("sub")) && !status(&d),
-            "an included include of a FIFO"
-        );
+        assert!(!readable(&d.join("sub")) && !status(&d), "an included include of a FIFO");
         assert!(repo_filters(&d).is_none());
         assert!(crate::git_config::read(&d).is_err());
         // A bad line after the include: git has read the include before it gets there.
         std::fs::write(d.join("inc"), "[include]\n\tpath = .git/pipe\n[bad").unwrap();
         assert!(!readable(&d), "an include before a bad line");
 
-        std::fs::write(
-            &config,
-            format!("{plain}[core]\n\texcludesFile = .git/pipe\n"),
-        )
-        .unwrap();
+        std::fs::write(&config, format!("{plain}[core]\n\texcludesFile = .git/pipe\n")).unwrap();
         assert!(!readable(&d) && !status(&d), "excludes that are a FIFO");
 
         std::fs::write(&config, &plain).unwrap();

@@ -55,11 +55,7 @@ const XML_2003_SKIP: [&str; 7] = [
 /// when it cannot be read.
 pub(super) fn packed_file(path: &Path) -> Option<bool> {
     let mut head = vec![];
-    std::fs::File::open(path)
-        .ok()?
-        .take(8)
-        .read_to_end(&mut head)
-        .ok()?;
+    std::fs::File::open(path).ok()?.take(8).read_to_end(&mut head).ok()?;
     Some(head.starts_with(b"PK") || head == COMPOUND)
 }
 
@@ -540,18 +536,10 @@ fn excel(zip: &mut Zip, out: &mut Text) -> Option<()> {
     };
     let (mut strings, mut kinds) = (vec![], vec![]);
     part(strings_part, &mut |part| {
-        strings = if records {
-            xlsb_strings(part)
-        } else {
-            xlsx_strings(part)
-        }
+        strings = if records { xlsb_strings(part) } else { xlsx_strings(part) }
     });
     part(styles_part, &mut |part| {
-        kinds = if records {
-            xlsb_kinds(part)
-        } else {
-            xlsx_kinds(part)
-        }
+        kinds = if records { xlsb_kinds(part) } else { xlsx_kinds(part) }
     });
     let book = Book {
         strings,
@@ -790,16 +778,12 @@ fn xlsb_records(part: impl Read, mut each: impl FnMut(u32, &[u8]) -> bool) {
     while let (Some(id), Some(length)) = (packed(&mut part, 2), packed(&mut part, 4)) {
         data.clear();
         if length as usize > MOST_RECORD {
-            if std::io::copy(&mut (&mut part).take(length as u64), &mut std::io::sink()).ok()
-                != Some(length as u64)
-            {
+            if std::io::copy(&mut (&mut part).take(length as u64), &mut std::io::sink()).ok() != Some(length as u64) {
                 return;
             }
             continue;
         }
-        if (&mut part).take(length as u64).read_to_end(&mut data).ok() != Some(length as usize)
-            || !each(id, &data)
-        {
+        if (&mut part).take(length as u64).read_to_end(&mut data).ok() != Some(length as usize) || !each(id, &data) {
             return;
         }
     }
@@ -1059,7 +1043,9 @@ fn xls<F: Read + std::io::Seek>(file: F, out: &mut Text) -> Option<()> {
             }
             // The shared strings run on over the records that follow them. No more of them
             // is held than the strings kept of them may be (`keep`).
-            0x00FC | 0x003C if (id == 0x00FC || last == 0x00FC) && held <= MAX_ENTRY as usize => {
+            0x00FC | 0x003C
+                if (id == 0x00FC || last == 0x00FC) && held <= MAX_ENTRY as usize =>
+            {
                 held += data.len();
                 shared.push(data.to_vec());
             }
@@ -1526,13 +1512,7 @@ fn workbook<'f, F: Read + std::io::Seek + 'f>(mut file: F) -> Option<(Box<dyn St
     // The first name in the directory is the root, and its stream is the one of the small
     // sectors. A workbook in small sectors is less than 4096 bytes, and is read whole.
     let root = root?;
-    let smalls = chain(
-        le32(&root, 116)?,
-        &table,
-        (le32(&root, 120)? as u64).min(end),
-        size,
-        end,
-    );
+    let smalls = chain(le32(&root, 116)?, &table, (le32(&root, 120)? as u64).min(end), size, end);
     let small_table = chain(le32(&header, 60)?, &table, end, size, end);
     let (mut bytes, mut at, mut piece) = (vec![], first, vec![0u8; small as usize]);
     while (bytes.len() as u64) < length {
@@ -1567,19 +1547,11 @@ fn chain(first: u32, table: &[u32], length: u64, size: u64, end: u64) -> Vec<u32
 
 /// Reads into `buf` from `position` of the stream in `sectors`, as far as one read of the
 /// file goes: across sectors that lie one after the other. How many bytes were read.
-fn read_in(
-    file: &mut (impl Read + std::io::Seek),
-    sectors: &[u32],
-    size: u64,
-    position: u64,
-    buf: &mut [u8],
-) -> usize {
+fn read_in(file: &mut (impl Read + std::io::Seek), sectors: &[u32], size: u64, position: u64, buf: &mut [u8]) -> usize {
     let mut done = 0;
     while done < buf.len() {
         let place = position + done as u64;
-        let Some(&first) = sectors.get((place / size) as usize) else {
-            break;
-        };
+        let Some(&first) = sectors.get((place / size) as usize) else { break };
         let within = place % size;
         // Sectors that follow one another in the file are read at once, as many as are asked
         // for: not the whole run each time, which would make a long stream cost its square.
@@ -1590,10 +1562,7 @@ fn read_in(
             run += 1;
         }
         let most = ((run as u64 * size - within) as usize).min(buf.len() - done);
-        if file
-            .seek(std::io::SeekFrom::Start((first as u64 + 1) * size + within))
-            .is_err()
-        {
+        if file.seek(std::io::SeekFrom::Start((first as u64 + 1) * size + within)).is_err() {
             break;
         }
         match file.read(&mut buf[done..done + most]) {
@@ -1616,13 +1585,7 @@ struct Chain<F> {
 impl<F: Read + std::io::Seek> Read for Chain<F> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         let most = buf.len().min(self.length.saturating_sub(self.at) as usize);
-        let n = read_in(
-            &mut self.file,
-            &self.sectors,
-            self.size,
-            self.at,
-            &mut buf[..most],
-        );
+        let n = read_in(&mut self.file, &self.sectors, self.size, self.at, &mut buf[..most]);
         self.at += n as u64;
         Ok(n)
     }
@@ -2118,9 +2081,7 @@ mod tests {
             kinds: vec![Kind::Number, Kind::Date],
             from_1904: false,
         };
-        let short = |id: u32, format: u32, value: &[u8]| {
-            record(id, &[&format.to_le_bytes()[..], value].concat())
-        };
+        let short = |id: u32, format: u32, value: &[u8]| record(id, &[&format.to_le_bytes()[..], value].concat());
         let rows = [
             record(0, &[0; 4]),
             cell_of(0x06, 0, 0, &counted("Tank")),
@@ -2141,52 +2102,22 @@ mod tests {
     #[test]
     fn whole_xls_and_xlsb_go_past_what_is_kept() {
         let d = folder("sheet-whole");
-        let line = |i: usize| {
-            format!(
-                "crew {i} checks the valve and the fuel line of the harbour tank, then the pumps and the gauges, ok"
-            )
-        };
+        let line = |i: usize| format!("crew {i} checks the valve and the fuel line of the harbour tank, then the pumps and the gauges, ok");
         let rows = 52_000;
         // A .xls: the list of sheets, then a sheet of a string a row.
-        let cells: Vec<u8> = (0..rows)
-            .flat_map(|i| at(0x0204, i as u16, 0, 0, &marked(&line(i), 2)))
-            .collect();
+        let cells: Vec<u8> = (0..rows).flat_map(|i| at(0x0204, i as u16, 0, 0, &marked(&line(i), 2))).collect();
         let globals = |start: usize| [begin(5), listed(start, 0, "Fuel"), END.to_vec()].concat();
         let stream = [globals(globals(0).len()), begin(16), cells, END.to_vec()].concat();
         std::fs::write(d.join("long.xls"), compound("Workbook", &stream)).unwrap();
         // A .xlsb: the same rows as records.
-        let sheet: Vec<u8> = (0..rows)
-            .flat_map(|i| [record(0, &[0; 4]), cell_of(0x06, 0, 0, &counted(&line(i)))].concat())
-            .collect();
-        let workbook = [
-            record(0x83, &[]),
-            record(0x8F, &[]),
-            record(
-                0x9C,
-                &[
-                    &[0u8; 4][..],
-                    &1u32.to_le_bytes(),
-                    &counted("rId1"),
-                    &counted("Fuel"),
-                ]
-                .concat(),
-            ),
-            record(0x90, &[]),
-            record(0x84, &[]),
-        ]
-        .concat();
+        let sheet: Vec<u8> = (0..rows).flat_map(|i| [record(0, &[0; 4]), cell_of(0x06, 0, 0, &counted(&line(i)))].concat()).collect();
+        let workbook = [record(0x83, &[]), record(0x8F, &[]), record(0x9C, &[&[0u8; 4][..], &1u32.to_le_bytes(), &counted("rId1"), &counted("Fuel")].concat()), record(0x90, &[]), record(0x84, &[])].concat();
         zip_file(
             &d.join("long.xlsb"),
             &[
-                (
-                    "_rels/.rels",
-                    relations_of(&[("officeDocument", "xl/workbook.bin")]).as_bytes(),
-                ),
+                ("_rels/.rels", relations_of(&[("officeDocument", "xl/workbook.bin")]).as_bytes()),
                 ("xl/workbook.bin", &workbook),
-                (
-                    "xl/_rels/workbook.bin.rels",
-                    relations_of(&[("worksheet", "worksheets/sheet1.bin")]).as_bytes(),
-                ),
+                ("xl/_rels/workbook.bin.rels", relations_of(&[("worksheet", "worksheets/sheet1.bin")]).as_bytes()),
                 ("xl/worksheets/sheet1.bin", &sheet),
             ],
         );
@@ -2196,20 +2127,9 @@ mod tests {
             let mut lines = vec![];
             assert!(crate::extract::whole_lines(&p, &mut |l| lines.push(l.to_string())).unwrap());
             let whole = lines.join("\n");
-            assert!(
-                text.len() <= MAX_TEXT && whole.len() > MAX_TEXT,
-                "{name}: {} {}",
-                text.len(),
-                whole.len()
-            );
-            assert!(
-                whole.starts_with(&text[..text.len() - 200]),
-                "{name}: the same start"
-            );
-            assert!(
-                whole.contains(&line(rows - 1)) && !text.contains(&line(rows - 1)),
-                "{name}: to the end"
-            );
+            assert!(text.len() <= MAX_TEXT && whole.len() > MAX_TEXT, "{name}: {} {}", text.len(), whole.len());
+            assert!(whole.starts_with(&text[..text.len() - 200]), "{name}: the same start");
+            assert!(whole.contains(&line(rows - 1)) && !text.contains(&line(rows - 1)), "{name}: to the end");
         }
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -2456,10 +2376,7 @@ mod tests {
         assert!(workbook(&tiny).is_none());
         // A small stream is still read from its small sectors.
         let small = chance(3000, 9);
-        assert_eq!(
-            workbook(&compound("Workbook", &small)).as_deref(),
-            Some(&small[..])
-        );
+        assert_eq!(workbook(&compound("Workbook", &small)).as_deref(), Some(&small[..]));
     }
 
     #[test]
@@ -3135,10 +3052,10 @@ mod tests {
         xlsb_sheet(&rows[..], &Book::default(), &mut out);
         assert!(full(&out), "{}", out.len());
         let rows = times(1, &[shown("", &long)]).repeat(6000);
-        assert!(full(&ods_of(
-            format!("<d xmlns:table=\"t\" xmlns:text=\"x\"><table:table>{rows}</table:table></d>")
-                .as_bytes()
-        )));
+        assert!(full(&ods_of(format!(
+            "<d xmlns:table=\"t\" xmlns:text=\"x\"><table:table>{rows}</table:table></d>"
+        )
+        .as_bytes())));
         let rows: Vec<u8> = (0..6000)
             .flat_map(|row| at(0x0204, row, 0, 0, &marked(&long, 2)))
             .collect();
@@ -3223,8 +3140,7 @@ mod tests {
             6000
         );
         assert_eq!(
-            xlsb_strings(&record(0x13, &[&[0u8][..], &counted(&long)].concat()).repeat(6000)[..])
-                .len(),
+            xlsb_strings(&record(0x13, &[&[0u8][..], &counted(&long)].concat()).repeat(6000)[..]).len(),
             6000
         );
         assert_eq!(

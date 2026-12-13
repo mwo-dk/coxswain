@@ -32,10 +32,10 @@ const MAX_FACT: usize = 512;
 /// The largest board SGF allows.
 pub const MAX_SIZE: u8 = 52;
 
+
 /// Whether the file is an SGF file, by its name.
 pub fn is_sgf(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("sgf"))
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("sgf"))
 }
 
 /// A value as text: escapes undone, a soft line break (`\` before it) taken out, UTF-8 or the
@@ -49,9 +49,7 @@ fn text(raw: &[u8], charset: &str, simple: bool) -> String {
                 i += 1;
                 // A soft line break: \ before \n, \r\n, \r or \n\r.
                 if matches!(raw[i], b'\n' | b'\r') {
-                    let pair = i + 1 < raw.len()
-                        && matches!(raw[i + 1], b'\n' | b'\r')
-                        && raw[i + 1] != raw[i];
+                    let pair = i + 1 < raw.len() && matches!(raw[i + 1], b'\n' | b'\r') && raw[i + 1] != raw[i];
                     i += 1 + pair as usize;
                     continue;
                 }
@@ -68,24 +66,15 @@ fn text(raw: &[u8], charset: &str, simple: bool) -> String {
             // No CA, yet whole UTF-8 characters around a broken one (servers cut names mid-character):
             // UTF-8 with the broken one marked, not every character as Windows-1252.
             let lossy = String::from_utf8_lossy(&b);
-            if charset.trim().is_empty()
-                && lossy
-                    .chars()
-                    .any(|c| c > '\u{7f}' && c != char::REPLACEMENT_CHARACTER)
-            {
+            if charset.trim().is_empty() && lossy.chars().any(|c| c > '\u{7f}' && c != char::REPLACEMENT_CHARACTER) {
                 lossy.into_owned()
             } else {
-                let enc = encoding_rs::Encoding::for_label(charset.trim().as_bytes())
-                    .unwrap_or(encoding_rs::WINDOWS_1252);
+                let enc = encoding_rs::Encoding::for_label(charset.trim().as_bytes()).unwrap_or(encoding_rs::WINDOWS_1252);
                 enc.decode_without_bom_handling(&b).0.into_owned()
             }
         }
     };
-    if simple {
-        s.split_whitespace().collect::<Vec<_>>().join(" ")
-    } else {
-        s.trim().to_string()
-    }
+    if simple { s.split_whitespace().collect::<Vec<_>>().join(" ") } else { s.trim().to_string() }
 }
 
 /// A point of the board, from its two letters: `a`…`z` are 0…25, `A`…`Z` 26…51.
@@ -135,11 +124,7 @@ pub struct Info {
 
 impl Info {
     fn new() -> Info {
-        Info {
-            width: 19,
-            height: 19,
-            ..Info::default()
-        }
+        Info { width: 19, height: 19, ..Info::default() }
     }
 
     /// A property of the first node.
@@ -173,12 +158,7 @@ impl Info {
             "SZ" => {
                 let s = v();
                 let (w, h) = s.split_once(':').unwrap_or((&s, &s));
-                let n = |t: &str| {
-                    t.trim()
-                        .parse::<u8>()
-                        .ok()
-                        .filter(|n| (1..=MAX_SIZE).contains(n))
-                };
+                let n = |t: &str| t.trim().parse::<u8>().ok().filter(|n| (1..=MAX_SIZE).contains(n));
                 if let (Some(w), Some(h)) = (n(w), n(h)) {
                     (self.width, self.height) = (w, h);
                 }
@@ -189,53 +169,22 @@ impl Info {
 
     /// The board's size as written: `19`, or `19×13` for one that is not square.
     pub fn size(&self) -> String {
-        if self.width == self.height {
-            self.width.to_string()
-        } else {
-            format!("{}×{}", self.width, self.height)
-        }
+        if self.width == self.height { self.width.to_string() } else { format!("{}×{}", self.width, self.height) }
     }
 
     /// The players with their ranks: "Honinbo Shusaku 4d – Gennan Inseki 8d". Black first,
     /// who plays first.
     pub fn players(&self) -> String {
-        let one = |name: &str, rank: &str| {
-            if rank.is_empty() {
-                name.to_string()
-            } else {
-                format!("{name} {rank}")
-            }
-        };
-        format!(
-            "{} – {}",
-            one(&self.black, &self.black_rank),
-            one(&self.white, &self.white_rank)
-        )
+        let one = |name: &str, rank: &str| if rank.is_empty() { name.to_string() } else { format!("{name} {rank}") };
+        format!("{} – {}", one(&self.black, &self.black_rank), one(&self.white, &self.white_rank))
     }
 
     /// The game in one line, as the search store keeps it: players, name, event, round, place,
     /// date and result.
     pub fn line(&self) -> String {
-        let players = if self.black.is_empty() && self.white.is_empty() {
-            String::new()
-        } else {
-            self.players()
-        };
-        let parts = [
-            &players,
-            &self.name,
-            &self.event,
-            &self.round,
-            &self.place,
-            &self.date,
-            &self.result,
-        ];
-        parts
-            .iter()
-            .map(|s| s.trim())
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join(" · ")
+        let players = if self.black.is_empty() && self.white.is_empty() { String::new() } else { self.players() };
+        let parts = [&players, &self.name, &self.event, &self.round, &self.place, &self.date, &self.result];
+        parts.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ")
     }
 }
 
@@ -243,11 +192,7 @@ impl Info {
 /// says, each handed to `each` until it says to stop. One pass, no game read in full; past the
 /// first node only the moves' names are read, not their values. True when it stopped at
 /// `MAX_GAMES`.
-fn scan_from(
-    r: impl BufRead,
-    stop: &AtomicBool,
-    mut each: impl FnMut(Info) -> bool,
-) -> io::Result<bool> {
+fn scan_from(r: impl BufRead, stop: &AtomicBool, mut each: impl FnMut(Info) -> bool) -> io::Result<bool> {
     let mut lex = Lexer::new(r);
     let mut depth = 0usize;
     let mut info = Info::new();
@@ -388,16 +333,8 @@ pub struct Game {
 /// The game in `b` (one game tree), read in full.
 pub fn parse(b: &[u8]) -> Game {
     let (mut infos, _) = scan(b);
-    let info = if infos.is_empty() {
-        Info::new()
-    } else {
-        infos.swap_remove(0)
-    };
-    let mut g = Game {
-        nodes: vec![],
-        capped: false,
-        info,
-    };
+    let info = if infos.is_empty() { Info::new() } else { infos.swap_remove(0) };
+    let mut g = Game { nodes: vec![], capped: false, info };
     let (w, h) = (g.info.width, g.info.height);
     let mut cur: Option<u32> = None;
     let mut stack: Vec<Option<u32>> = vec![];
@@ -432,12 +369,7 @@ pub fn parse(b: &[u8]) -> Game {
                     let p = &g.nodes[p as usize];
                     (p.number, p.depth + (!p.children.is_empty()) as u32)
                 });
-                g.nodes.push(Node {
-                    parent,
-                    number,
-                    depth,
-                    ..Node::default()
-                });
+                g.nodes.push(Node { parent, number, depth, ..Node::default() });
                 if let Some(p) = parent {
                     g.nodes[p as usize].children.push(id);
                 }
@@ -449,10 +381,7 @@ pub fn parse(b: &[u8]) -> Game {
                 match name.as_str() {
                     "B" | "W" if n.mv.is_none() => {
                         let p = point(&values[0]).filter(|&(x, y)| x < w && y < h);
-                        n.mv = Some(Move {
-                            black: name == "B",
-                            at: p,
-                        });
+                        n.mv = Some(Move { black: name == "B", at: p });
                         n.number += 1;
                     }
                     "AB" | "AW" | "AE" => {
@@ -482,12 +411,7 @@ pub fn parse(b: &[u8]) -> Game {
                     }
                     "C" => n.comment = text(&values[0], &g.info.charset, false),
                     "N" => n.name = text(&values[0], &g.info.charset, true),
-                    "PL" => {
-                        n.player = Some(matches!(
-                            values[0].trim_ascii().first(),
-                            Some(b'B' | b'b' | b'1')
-                        ))
-                    }
+                    "PL" => n.player = Some(matches!(values[0].trim_ascii().first(), Some(b'B' | b'b' | b'1'))),
                     "MN" => {
                         if let Ok(m) = text(&values[0], "", true).parse::<u32>() {
                             n.number = m;
@@ -531,15 +455,7 @@ impl Game {
     /// The board after node `at`: every node from the start to it played out.
     pub fn position(&self, at: u32) -> Position {
         let (w, h) = (self.info.width, self.info.height);
-        let mut p = Position {
-            width: w,
-            height: h,
-            stones: vec![0; w as usize * h as usize],
-            captures: [0, 0],
-            last: None,
-            black_next: true,
-            number: 0,
-        };
+        let mut p = Position { width: w, height: h, stones: vec![0; w as usize * h as usize], captures: [0, 0], last: None, black_next: true, number: 0 };
         let mut path = vec![];
         let mut n = Some(at.min(self.nodes.len().saturating_sub(1) as u32));
         while let Some(i) = n {
@@ -611,8 +527,7 @@ impl Game {
         let n = &self.nodes[at as usize];
         let Some(m) = n.mv else { return String::new() };
         let stone = if m.black { "●" } else { "○" };
-        let at =
-            m.at.map_or_else(|| crate::t!("go.pass"), |(x, y)| self.point_name(x, y));
+        let at = m.at.map_or_else(|| crate::t!("go.pass"), |(x, y)| self.point_name(x, y));
         format!("{} {stone} {at}", n.number)
     }
 }
@@ -621,11 +536,7 @@ impl Game {
 pub fn point_name(w: u8, h: u8, x: u8, y: u8) -> String {
     const LETTERS: &[u8] = b"ABCDEFGHJKLMNOPQRSTUVWXYZ";
     let row = h as u32 - y as u32;
-    if (w as usize) <= LETTERS.len() {
-        format!("{}{row}", LETTERS[x as usize] as char)
-    } else {
-        format!("{}-{row}", x as u32 + 1)
-    }
+    if (w as usize) <= LETTERS.len() { format!("{}{row}", LETTERS[x as usize] as char) } else { format!("{}-{row}", x as u32 + 1) }
 }
 
 /// The star points of a square board (the dots drawn on it): none on a small or odd-shaped one.
@@ -638,10 +549,7 @@ pub fn stars(w: u8, h: u8) -> Vec<(u8, u8)> {
     if w % 2 == 1 && (w >= 13 || w == 9) {
         lines.insert(1, w / 2);
     }
-    lines
-        .iter()
-        .flat_map(|&x| lines.iter().map(move |&y| (x, y)))
-        .collect()
+    lines.iter().flat_map(|&x| lines.iter().map(move |&y| (x, y))).collect()
 }
 
 /// A stone of Black (else White) played at `x`, `y`: the other side's groups without a
@@ -653,14 +561,7 @@ fn play(p: &mut Position, seen: &mut [bool], budget: &mut u64, black: bool, x: u
     p.stones[at] = me;
     let neighbours = |i: usize| {
         let (x, y) = (i % w, i / w);
-        [
-            (x > 0).then(|| i - 1),
-            (x + 1 < w).then(|| i + 1),
-            (y > 0).then(|| i - w),
-            (y + 1 < h).then(|| i + w),
-        ]
-        .into_iter()
-        .flatten()
+        [(x > 0).then(|| i - 1), (x + 1 < w).then(|| i + 1), (y > 0).then(|| i - w), (y + 1 < h).then(|| i + w)].into_iter().flatten()
     };
     // A group without liberties, taken off: how many stones.
     let take = |p: &mut Position, seen: &mut [bool], budget: &mut u64, from: usize| -> u32 {
@@ -744,66 +645,44 @@ impl Collection {
     /// Starts listing the file's games.
     pub fn open(path: &Path) -> io::Result<Collection> {
         let read = Arc::new(AtomicU64::new(0));
-        let bytes = if crate::chess::games::in_archive(path) {
-            Some(crate::chess::games::whole(path)?)
-        } else {
-            None
-        };
+        let bytes = if crate::chess::games::in_archive(path) { Some(crate::chess::games::whole(path)?) } else { None };
         let (size, r): (u64, Box<dyn Read + Send>) = match &bytes {
-            Some(b) => (
-                b.len() as u64,
-                Box::new(crate::chess::games::Counted {
-                    inner: io::Cursor::new(b.clone()),
-                    read: read.clone(),
-                }),
-            ),
-            None => (
-                std::fs::metadata(path)?.len(),
-                crate::chess::games::reader(path, read.clone(), u64::MAX)?,
-            ),
+            Some(b) => (b.len() as u64, Box::new(crate::chess::games::Counted { inner: io::Cursor::new(b.clone()), read: read.clone() })),
+            None => (std::fs::metadata(path)?.len(), crate::chess::games::reader(path, read.clone(), u64::MAX)?),
         };
         let listed = Arc::new(Mutex::new(Listed::default()));
         let stop = Arc::new(AtomicBool::new(false));
         let (l, st) = (listed.clone(), stop.clone());
-        std::thread::Builder::new()
-            .name("go-games".into())
-            .spawn(move || {
-                // Done however the pass ends, a panic too: nobody waits for ever.
-                struct Done(Arc<Mutex<Listed>>);
-                impl Drop for Done {
-                    fn drop(&mut self) {
-                        self.0.lock().unwrap_or_else(|e| e.into_inner()).done = true;
-                    }
+        std::thread::Builder::new().name("go-games".into()).spawn(move || {
+            // Done however the pass ends, a panic too: nobody waits for ever.
+            struct Done(Arc<Mutex<Listed>>);
+            impl Drop for Done {
+                fn drop(&mut self) {
+                    self.0.lock().unwrap_or_else(|e| e.into_inner()).done = true;
                 }
-                let _done = Done(l.clone());
-                let lock = || l.lock().unwrap_or_else(|e| e.into_inner());
-                let (mut batch, mut last, mut n) = (vec![], std::time::Instant::now(), 0usize);
-                let res = scan_from(BufReader::with_capacity(1 << 16, r), &st, |info| {
-                    batch.push(info);
-                    n += 1;
-                    // The first games at once, then a batch every so often.
-                    if n <= 2 || last.elapsed().as_millis() >= 50 {
-                        lock().games.append(&mut batch);
-                        last = std::time::Instant::now();
-                    }
-                    true
-                });
-                let mut l = lock();
-                l.games.append(&mut batch);
-                l.done = true;
-                match res {
-                    Ok(capped) => l.capped = capped,
-                    Err(e) => l.error = Some(e.to_string()),
+            }
+            let _done = Done(l.clone());
+            let lock = || l.lock().unwrap_or_else(|e| e.into_inner());
+            let (mut batch, mut last, mut n) = (vec![], std::time::Instant::now(), 0usize);
+            let res = scan_from(BufReader::with_capacity(1 << 16, r), &st, |info| {
+                batch.push(info);
+                n += 1;
+                // The first games at once, then a batch every so often.
+                if n <= 2 || last.elapsed().as_millis() >= 50 {
+                    lock().games.append(&mut batch);
+                    last = std::time::Instant::now();
                 }
-            })?;
-        Ok(Collection {
-            path: path.to_path_buf(),
-            listed,
-            read,
-            size,
-            stop,
-            bytes,
-        })
+                true
+            });
+            let mut l = lock();
+            l.games.append(&mut batch);
+            l.done = true;
+            match res {
+                Ok(capped) => l.capped = capped,
+                Err(e) => l.error = Some(e.to_string()),
+            }
+        })?;
+        Ok(Collection { path: path.to_path_buf(), listed, read, size, stop, bytes })
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Listed> {
@@ -813,26 +692,12 @@ impl Collection {
     /// How far the list has come.
     pub fn progress(&self) -> crate::chess::Progress {
         let l = self.lock();
-        crate::chess::Progress {
-            games: l.games.len(),
-            done: l.done,
-            read: self.read.load(Ordering::Relaxed).min(self.size),
-            size: self.size,
-            capped: l.capped,
-            error: l.error.clone(),
-            kept: false,
-        }
+        crate::chess::Progress { games: l.games.len(), done: l.done, read: self.read.load(Ordering::Relaxed).min(self.size), size: self.size, capped: l.capped, error: l.error.clone(), kept: false }
     }
 
     /// Up to `n` of the games listed so far, from the `from`th (from 0).
     pub fn games(&self, from: usize, n: usize) -> Vec<Info> {
-        self.lock()
-            .games
-            .iter()
-            .skip(from)
-            .take(n)
-            .cloned()
-            .collect()
+        self.lock().games.iter().skip(from).take(n).cloned().collect()
     }
 
     /// Game `i` of the list (from 0), once listed.
@@ -861,16 +726,12 @@ impl Collection {
     /// Game `i` (from 0), read now; waits for the list to reach it.
     pub fn game(&self, i: usize) -> io::Result<Game> {
         self.wait(i + 1);
-        let info = self
-            .info(i)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no such game"))?;
+        let info = self.info(i).ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no such game"))?;
         let mut b = vec![];
         match &self.bytes {
             Some(all) => {
                 let at = (info.offset as usize).min(all.len());
-                b.extend_from_slice(
-                    &all[at..at + (info.len.min(MAX_GAME) as usize).min(all.len() - at)],
-                );
+                b.extend_from_slice(&all[at..at + (info.len.min(MAX_GAME) as usize).min(all.len() - at)]);
             }
             None => {
                 let mut f = std::fs::File::open(&self.path)?;
@@ -890,12 +751,7 @@ impl Collection {
 /// 1 GiB of it at most.
 fn scan_file(path: &Path, stop: &AtomicBool, each: impl FnMut(Info) -> bool) -> io::Result<()> {
     let r = crate::chess::games::reader(path, Arc::default(), 1 << 30)?;
-    scan_from(
-        BufReader::with_capacity(1 << 16, r.take(1 << 30)),
-        stop,
-        each,
-    )
-    .map(|_| ())
+    scan_from(BufReader::with_capacity(1 << 16, r.take(1 << 30)), stop, each).map(|_| ())
 }
 
 /// The search store's text of an SGF file: a line per game (`Info::line`), up to `max` bytes.
@@ -939,24 +795,9 @@ mod tests {
         assert!(!capped);
         assert_eq!(games.len(), 2);
         let g = &games[0];
-        assert_eq!(
-            (
-                g.black.as_str(),
-                g.black_rank.as_str(),
-                g.white.as_str(),
-                g.result.as_str(),
-                g.moves
-            ),
-            ("Honinbo Shusaku", "4d", "Gennan Inseki", "B+2", 5)
-        );
-        assert_eq!(
-            g.line(),
-            "Honinbo Shusaku 4d – Gennan Inseki 8d · 1846 · B+2"
-        );
-        assert_eq!(
-            (games[1].width, games[1].handicap.as_str(), games[1].moves),
-            (9, "2", 2)
-        );
+        assert_eq!((g.black.as_str(), g.black_rank.as_str(), g.white.as_str(), g.result.as_str(), g.moves), ("Honinbo Shusaku", "4d", "Gennan Inseki", "B+2", 5));
+        assert_eq!(g.line(), "Honinbo Shusaku 4d – Gennan Inseki 8d · 1846 · B+2");
+        assert_eq!((games[1].width, games[1].handicap.as_str(), games[1].moves), (9, "2", 2));
     }
 
     #[test]
@@ -982,13 +823,7 @@ mod tests {
         assert_eq!(g.info.width, 9);
         assert!(!g.position(0).black_next);
         assert_eq!(g.position(2).last, None);
-        assert_eq!(
-            g.nodes[2].mv,
-            Some(Move {
-                black: true,
-                at: None
-            })
-        );
+        assert_eq!(g.nodes[2].mv, Some(Move { black: true, at: None }));
     }
 
     #[test]
@@ -1009,10 +844,7 @@ mod tests {
         // A stone without liberties that takes is no suicide: it stays, and the two go.
         let g = parse(b"(;SZ[3]AW[ba][ab]AB[ca][bb][ac];B[aa])");
         let p = g.position(1);
-        assert_eq!(
-            (p.at(0, 0), p.at(1, 0), p.at(0, 1), p.captures),
-            (1, 0, 0, [2, 0])
-        );
+        assert_eq!((p.at(0, 0), p.at(1, 0), p.at(0, 1), p.captures), (1, 0, 0, [2, 0]));
     }
 
     #[test]
@@ -1023,55 +855,22 @@ mod tests {
         assert_eq!(point_name(30, 30, 26, 0), "27-30");
         assert_eq!(stars(19, 19).len(), 9);
         assert_eq!(stars(13, 13).len(), 9);
-        assert_eq!(
-            stars(9, 9),
-            vec![
-                (2, 2),
-                (2, 4),
-                (2, 6),
-                (4, 2),
-                (4, 4),
-                (4, 6),
-                (6, 2),
-                (6, 4),
-                (6, 6)
-            ]
-        );
+        assert_eq!(stars(9, 9), vec![(2, 2), (2, 4), (2, 6), (4, 2), (4, 4), (4, 6), (6, 2), (6, 4), (6, 6)]);
         assert!(stars(19, 13).is_empty());
         let (g, _) = scan(b"(;SZ[19:13])(;SZ[99])(;SZ[x])");
-        assert_eq!(
-            (g[0].width, g[0].height, g[0].size()),
-            (19, 13, "19×13".to_string())
-        );
+        assert_eq!((g[0].width, g[0].height, g[0].size()), (19, 13, "19×13".to_string()));
         assert_eq!((g[1].width, g[2].width), (19, 19));
         // Points off the board are no moves there.
         let g = parse(b"(;SZ[9];B[zz];W[jj])");
-        assert_eq!(
-            (g.nodes[1].mv.unwrap().at, g.nodes[2].mv.unwrap().at),
-            (None, None)
-        );
+        assert_eq!((g.nodes[1].mv.unwrap().at, g.nodes[2].mv.unwrap().at), (None, None));
         let _ = g.position(2);
     }
 
     #[test]
     fn whatever_the_bytes() {
         for text in [
-            &b""[..],
-            b"(",
-            b")",
-            b"(;",
-            b"(;B[",
-            b"(;B[aa",
-            b"(;AB[aa:zz]",
-            b"((((((",
-            b")))(;",
-            b"(;C[\\",
-            b"(;SZ[1];B[aa];W[aa]",
-            b"[;]",
-            b"(;GM[1](;B[aa])(;W[bb](;B[cc]",
-            b"\xff\xfe(;PB[\xe9]",
-            b"(;AB[ss:aa]AW[aa:ss]AE[jj:jj])",
-            b"(;MN[x]PL[W]B[])",
+            &b""[..], b"(", b")", b"(;", b"(;B[", b"(;B[aa", b"(;AB[aa:zz]", b"((((((", b")))(;", b"(;C[\\", b"(;SZ[1];B[aa];W[aa]",
+            b"[;]", b"(;GM[1](;B[aa])(;W[bb](;B[cc]", b"\xff\xfe(;PB[\xe9]", b"(;AB[ss:aa]AW[aa:ss]AE[jj:jj])", b"(;MN[x]PL[W]B[])",
         ] {
             let (games, _) = scan(text);
             for i in 0..games.len() {
@@ -1091,21 +890,14 @@ mod tests {
         assert_eq!(g[0].black, "古力");
         // No CA: Latin-1 bytes stay Windows-1252, UTF-8 with one broken character stays UTF-8.
         let (g, _) = scan(b"(;PB[Bj\xf6rn]PW[\xe5\xad?\xe6\x9b\xbe\xe7\x89\x9b])");
-        assert_eq!(
-            (g[0].black.as_str(), g[0].white.as_str()),
-            ("Björn", "\u{fffd}?曾牛")
-        );
+        assert_eq!((g[0].black.as_str(), g[0].white.as_str()), ("Björn", "\u{fffd}?曾牛"));
     }
 
     /// A million variations in each other, and a line of a million moves: no stack used, and no
     /// more nodes than `MAX_NODES`.
     #[test]
     fn deep_and_long() {
-        let deep = format!(
-            "(;SZ[19]{}{})",
-            "(;B[aa]".repeat(1_000_000),
-            ")".repeat(1_000_000)
-        );
+        let deep = format!("(;SZ[19]{}{})", "(;B[aa]".repeat(1_000_000), ")".repeat(1_000_000));
         let long = format!("(;SZ[19]{})", ";B[aa];W[bb]".repeat(500_000));
         std::thread::Builder::new()
             .stack_size(256 * 1024)
@@ -1175,22 +967,9 @@ mod tests {
         let text = search_text(&p, 1 << 20).unwrap();
         assert_eq!(text.lines().count(), 2);
         let (o, cl) = crate::store::MARK;
-        assert_eq!(
-            game_of_hit(&p, &format!("{o}Kim{cl} – Lee"), &AtomicBool::new(false)),
-            Some(1)
-        );
-        assert_eq!(
-            game_of_hit(
-                &p,
-                &format!("…{o}Gennan{cl} Inseki 8d"),
-                &AtomicBool::new(false)
-            ),
-            Some(0)
-        );
-        assert!(
-            crate::extract::text_of(&p, TWO.len() as u64, 1 << 20)
-                .is_some_and(|t| t.contains("Shusaku"))
-        );
+        assert_eq!(game_of_hit(&p, &format!("{o}Kim{cl} – Lee"), &AtomicBool::new(false)), Some(1));
+        assert_eq!(game_of_hit(&p, &format!("…{o}Gennan{cl} Inseki 8d"), &AtomicBool::new(false)), Some(0));
+        assert!(crate::extract::text_of(&p, TWO.len() as u64, 1 << 20).is_some_and(|t| t.contains("Shusaku")));
         std::fs::remove_dir_all(&d).unwrap();
     }
 }

@@ -12,11 +12,7 @@ use serde::Serialize;
 use crate::features::fold;
 
 /// Where a link that leaves the guide goes: the file on GitHub, as it was in this version.
-pub const GITHUB: &str = concat!(
-    "https://github.com/mwo-dk/coxswain/blob/v",
-    env!("CARGO_PKG_VERSION"),
-    "/"
-);
+pub const GITHUB: &str = concat!("https://github.com/mwo-dk/coxswain/blob/v", env!("CARGO_PKG_VERSION"), "/");
 
 /// The guide's index, its first page.
 pub const INDEX: &str = "docs/README.md";
@@ -28,9 +24,7 @@ fn pages() -> &'static [(String, String)] {
     static PAGES: OnceLock<Vec<(String, String)>> = OnceLock::new();
     PAGES.get_or_init(|| {
         let raw = miniz_oxide::inflate::decompress_to_vec(PACKED).unwrap_or_default();
-        let mut parts = raw
-            .split(|&b| b == 0)
-            .map(|p| String::from_utf8_lossy(p).into_owned());
+        let mut parts = raw.split(|&b| b == 0).map(|p| String::from_utf8_lossy(p).into_owned());
         let mut out = vec![];
         while let (Some(path), Some(text)) = (parts.next(), parts.next()) {
             out.push((path, text));
@@ -47,20 +41,13 @@ pub fn built() -> bool {
 
 /// The text of the page `path`.
 pub fn text(path: &str) -> Option<&'static str> {
-    pages()
-        .iter()
-        .find(|(p, _)| p == path)
-        .map(|(_, t)| t.as_str())
+    pages().iter().find(|(p, _)| p == path).map(|(_, t)| t.as_str())
 }
 
 /// The page's title: its first `# ` heading, else its file name.
 pub fn title(path: &str) -> String {
     text(path)
-        .and_then(|t| {
-            prose(t)
-                .find_map(|(_, l)| l.strip_prefix("# "))
-                .map(|h| plain(h).trim().to_string())
-        })
+        .and_then(|t| prose(t).find_map(|(_, l)| l.strip_prefix("# ")).map(|h| plain(h).trim().to_string()))
         .unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path).to_string())
 }
 
@@ -84,9 +71,7 @@ pub fn contents() -> &'static [Page] {
         };
         add(INDEX.to_string(), &mut order);
         for href in links(text(INDEX).unwrap_or_default()) {
-            if let Some(Link::Page { path, .. }) = follow(INDEX, &href)
-                .filter(|l| !matches!(l, Link::Page { path, .. } if path == "README.md"))
-            {
+            if let Some(Link::Page { path, .. }) = follow(INDEX, &href).filter(|l| !matches!(l, Link::Page { path, .. } if path == "README.md")) {
                 // An area's index before its first page.
                 if let Some((dir, _)) = path.rsplit_once('/') {
                     add(format!("{dir}/README.md"), &mut order);
@@ -94,22 +79,12 @@ pub fn contents() -> &'static [Page] {
                 add(path, &mut order);
             }
         }
-        let mut rest: Vec<String> = pages()
-            .iter()
-            .map(|(p, _)| p.clone())
-            .filter(|p| p != "README.md")
-            .collect();
+        let mut rest: Vec<String> = pages().iter().map(|(p, _)| p.clone()).filter(|p| p != "README.md").collect();
         rest.sort();
         for p in rest.into_iter().chain(["README.md".to_string()]) {
             add(p, &mut order);
         }
-        order
-            .into_iter()
-            .map(|path| Page {
-                title: title(&path),
-                path,
-            })
-            .collect()
+        order.into_iter().map(|path| Page { title: title(&path), path }).collect()
     })
 }
 
@@ -196,17 +171,9 @@ pub fn headings(path: &str) -> Vec<Heading> {
             (1..=6).contains(&level).then_some(())?;
             let s = slug(rest.trim().trim_end_matches('#').trim());
             let n = seen.entry(s.clone()).or_default();
-            let anchor = if *n == 0 {
-                s.clone()
-            } else {
-                format!("{s}-{n}")
-            };
+            let anchor = if *n == 0 { s.clone() } else { format!("{s}-{n}") };
             *n += 1;
-            Some(Heading {
-                line,
-                level: level as u8,
-                anchor,
-            })
+            Some(Heading { line, level: level as u8, anchor })
         })
         .collect()
 }
@@ -221,11 +188,7 @@ pub fn line_of(path: &str, anchor: &str) -> usize {
         return h.line;
     }
     let (a, b) = (format!("id=\"{anchor}\""), format!("name=\"{anchor}\""));
-    text(path)
-        .unwrap_or_default()
-        .lines()
-        .position(|l| l.contains(&a) || l.contains(&b))
-        .unwrap_or(0)
+    text(path).unwrap_or_default().lines().position(|l| l.contains(&a) || l.contains(&b)).unwrap_or(0)
 }
 
 /// Where a link goes from a page of the guide.
@@ -244,25 +207,16 @@ pub enum Link {
 pub fn follow(from: &str, href: &str) -> Option<Link> {
     let href = href.trim();
     if href.starts_with("https://") || href.starts_with("http://") {
-        return Some(Link::Web {
-            url: href.to_string(),
-        });
+        return Some(Link::Web { url: href.to_string() });
     }
     if href.contains(':') && !href.starts_with('#') {
         return None;
     }
     let (target, anchor) = href.split_once('#').unwrap_or((href, ""));
     if target.is_empty() {
-        return Some(Link::Page {
-            path: from.to_string(),
-            anchor: anchor.to_string(),
-        });
+        return Some(Link::Page { path: from.to_string(), anchor: anchor.to_string() });
     }
-    let mut parts: Vec<&str> = if target.starts_with('/') {
-        vec![]
-    } else {
-        from.split('/').collect()
-    };
+    let mut parts: Vec<&str> = if target.starts_with('/') { vec![] } else { from.split('/').collect() };
     if !target.starts_with('/') {
         parts.pop();
     }
@@ -279,20 +233,11 @@ pub fn follow(from: &str, href: &str) -> Option<Link> {
     let index = format!("{path}/README.md");
     for p in [&path, &index] {
         if text(p).is_some() {
-            return Some(Link::Page {
-                path: p.clone(),
-                anchor: anchor.to_string(),
-            });
+            return Some(Link::Page { path: p.clone(), anchor: anchor.to_string() });
         }
     }
-    let at = if anchor.is_empty() {
-        String::new()
-    } else {
-        format!("#{anchor}")
-    };
-    Some(Link::Web {
-        url: format!("{GITHUB}{path}{at}"),
-    })
+    let at = if anchor.is_empty() { String::new() } else { format!("#{anchor}") };
+    Some(Link::Web { url: format!("{GITHUB}{path}{at}") })
 }
 
 /// The link targets of a Markdown text, in order: `[text](target)`.
@@ -303,13 +248,7 @@ fn links(text: &str) -> Vec<String> {
         while let Some(i) = rest.find("](") {
             let tail = &rest[i + 2..];
             let Some(j) = tail.find(')') else { break };
-            out.push(
-                tail[..j]
-                    .split_whitespace()
-                    .next()
-                    .unwrap_or_default()
-                    .to_string(),
-            );
+            out.push(tail[..j].split_whitespace().next().unwrap_or_default().to_string());
             rest = &tail[j..];
         }
     }
@@ -354,19 +293,8 @@ pub fn search(query: &str) -> Vec<Hit> {
         for (page, p) in contents().iter().enumerate() {
             let heads = headings(&p.path);
             for (n, text) in self::text(&p.path).unwrap_or_default().lines().enumerate() {
-                let anchor = heads
-                    .iter()
-                    .take_while(|h| h.line <= n)
-                    .last()
-                    .map(|h| h.anchor.clone())
-                    .unwrap_or_default();
-                out.push(Line {
-                    page,
-                    n,
-                    folded: fold(text),
-                    text,
-                    anchor,
-                });
+                let anchor = heads.iter().take_while(|h| h.line <= n).last().map(|h| h.anchor.clone()).unwrap_or_default();
+                out.push(Line { page, n, folded: fold(text), text, anchor });
             }
         }
         out
@@ -377,13 +305,7 @@ pub fn search(query: &str) -> Vec<Hit> {
             continue;
         }
         let page = &contents()[l.page];
-        out.push(Hit {
-            path: page.path.clone(),
-            title: page.title.clone(),
-            line: l.n,
-            anchor: l.anchor.clone(),
-            text: shown(l.text),
-        });
+        out.push(Hit { path: page.path.clone(), title: page.title.clone(), line: l.n, anchor: l.anchor.clone(), text: shown(l.text) });
         if out.len() == MOST_HITS {
             break;
         }
@@ -394,10 +316,7 @@ pub fn search(query: &str) -> Vec<Hit> {
 /// A line as a hit shows it: links as their text, no emphasis or heading marks, at most 160
 /// characters.
 fn shown(line: &str) -> String {
-    let s = plain(
-        line.trim()
-            .trim_start_matches(['#', '>', '-', '*', '|', ' ']),
-    );
+    let s = plain(line.trim().trim_start_matches(['#', '>', '-', '*', '|', ' ']));
     let s: String = s.chars().filter(|c| !matches!(c, '*' | '`')).collect();
     let s = s.trim();
     match s.char_indices().nth(160) {
@@ -445,13 +364,7 @@ fn translator_for(cfg: &crate::config::SearchConfig, lang: &str) -> Translator {
         return Translator::Off;
     }
     if let Some(m) = crate::chat::of(&cfg.ask_model) {
-        return if m.installed() {
-            Translator::Here {
-                model: m.name.to_string(),
-            }
-        } else {
-            Translator::Off
-        };
+        return if m.installed() { Translator::Here { model: m.name.to_string() } } else { Translator::Off };
     }
     let model = cfg.ask_model.clone();
     // A server elsewhere, or an Ollama cloud model on this one, which sends the page on to
@@ -466,10 +379,7 @@ fn translator_for(cfg: &crate::config::SearchConfig, lang: &str) -> Translator {
 /// built-in model is not downloaded. None when it is there, or said before.
 pub fn translate_off_notice(cfg: &crate::config::SearchConfig) -> Option<String> {
     let lang = crate::i18n::language();
-    (!lang.starts_with("en")
-        && translator(cfg) == Translator::Off
-        && crate::menu::first_time("manual.translate_off"))
-    .then(|| crate::t!("manual.translate_off"))
+    (!lang.starts_with("en") && translator(cfg) == Translator::Off && crate::menu::first_time("manual.translate_off")).then(|| crate::t!("manual.translate_off"))
 }
 
 /// What the model is told: the page's Markdown into `language`, its form kept.
@@ -528,10 +438,7 @@ fn pieces(text: &str) -> Vec<(bool, String)> {
 fn cached_at(path: &str, lang: &str, model: &str) -> Option<std::path::PathBuf> {
     use md5::Digest;
     let text = text(path)?;
-    let hash: String = md5::Md5::digest(format!("{model}\n{text}").as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
+    let hash: String = md5::Md5::digest(format!("{model}\n{text}").as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
     Some(guide_cache()?.join(lang).join(format!("{hash}.md")))
 }
 
@@ -598,18 +505,12 @@ pub fn translate(
         }
         done.push_str(out.trim_end());
         // The blank line between pieces, which the model may have dropped.
-        done.push_str(if piece.ends_with("\n\n") {
-            "\n\n"
-        } else {
-            "\n"
-        });
+        done.push_str(if piece.ends_with("\n\n") { "\n\n" } else { "\n" });
     }
     if let Some(at) = cached_at(path, lang, &model) {
         // Written beside and renamed: a crash or the other app never reads half of it.
         let tmp = at.with_extension(format!("tmp-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(at.parent().unwrap_or(&at))
-            .and_then(|_| std::fs::write(&tmp, &done))
-            .and_then(|_| std::fs::rename(&tmp, &at));
+        let _ = std::fs::create_dir_all(at.parent().unwrap_or(&at)).and_then(|_| std::fs::write(&tmp, &done)).and_then(|_| std::fs::rename(&tmp, &at));
         let _ = std::fs::remove_file(&tmp);
     }
     Ok(Some(done))
@@ -619,11 +520,7 @@ pub fn translate(
 /// itself began so.
 fn unfenced(out: &str, piece: &str) -> String {
     let t = out.trim();
-    if t.starts_with("```")
-        && !piece.trim_start().starts_with("```")
-        && t.ends_with("```")
-        && t.len() > 6
-    {
+    if t.starts_with("```") && !piece.trim_start().starts_with("```") && t.ends_with("```") && t.len() > 6 {
         let inner = &t[t.find('\n').unwrap_or(3)..t.len() - 3];
         return inner.trim_matches('\n').to_string();
     }
@@ -651,23 +548,11 @@ mod tests {
         }
         let mut files = vec![root.join("README.md")];
         walk(&root.join("docs"), &mut files);
-        assert_eq!(
-            pages().len(),
-            files.len(),
-            "pages added or removed since the build"
-        );
+        assert_eq!(pages().len(), files.len(), "pages added or removed since the build");
         for f in files {
-            let rel = f
-                .strip_prefix(&root)
-                .unwrap()
-                .to_string_lossy()
-                .replace('\\', "/");
+            let rel = f.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
             let want = std::fs::read_to_string(&f).unwrap().replace("\r\n", "\n");
-            assert_eq!(
-                text(&rel),
-                Some(want.as_str()),
-                "{rel} differs from the guide built in"
-            );
+            assert_eq!(text(&rel), Some(want.as_str()), "{rel} differs from the guide built in");
         }
         assert_eq!(contents().len(), pages().len());
         assert_eq!(contents()[0].path, INDEX);
@@ -684,19 +569,12 @@ mod tests {
             for href in links(text(&p.path).unwrap()) {
                 match follow(&p.path, &href) {
                     Some(Link::Page { path, anchor }) if !anchor.is_empty() => {
-                        let anchors: Vec<String> =
-                            headings(&path).into_iter().map(|h| h.anchor).collect();
+                        let anchors: Vec<String> = headings(&path).into_iter().map(|h| h.anchor).collect();
                         let named = text(&path).unwrap().contains(&format!("\"{anchor}\""));
                         assert!(anchors.contains(&anchor) || named, "{}: {href}", p.path);
                     }
                     // A docs page the guide lacks would open GitHub instead of the guide.
-                    Some(Link::Web { url }) => assert!(
-                        !(url.starts_with(GITHUB)
-                            && url[GITHUB.len()..].starts_with("docs/")
-                            && url.split('#').next().unwrap().ends_with(".md")),
-                        "{}: {href} is not in the guide",
-                        p.path
-                    ),
+                    Some(Link::Web { url }) => assert!(!(url.starts_with(GITHUB) && url[GITHUB.len()..].starts_with("docs/") && url.split('#').next().unwrap().ends_with(".md")), "{}: {href} is not in the guide", p.path),
                     _ => {}
                 }
             }
@@ -706,53 +584,13 @@ mod tests {
     #[test]
     fn links_are_followed_in_the_guide_or_to_the_browser() {
         let from = "docs/search/find-file.md";
-        assert_eq!(
-            follow(from, "ask.md#questions"),
-            Some(Link::Page {
-                path: "docs/search/ask.md".into(),
-                anchor: "questions".into()
-            })
-        );
-        assert_eq!(
-            follow(from, "../README.md"),
-            Some(Link::Page {
-                path: INDEX.into(),
-                anchor: "".into()
-            })
-        );
-        assert_eq!(
-            follow(from, "../../README.md"),
-            Some(Link::Page {
-                path: "README.md".into(),
-                anchor: "".into()
-            })
-        );
-        assert_eq!(
-            follow(from, "#contents"),
-            Some(Link::Page {
-                path: from.into(),
-                anchor: "contents".into()
-            })
-        );
-        assert_eq!(
-            follow(from, "../panels/"),
-            Some(Link::Page {
-                path: "docs/panels/README.md".into(),
-                anchor: "".into()
-            })
-        );
-        assert_eq!(
-            follow(from, "../screenshots/search-find.png"),
-            Some(Link::Web {
-                url: format!("{GITHUB}docs/screenshots/search-find.png")
-            })
-        );
-        assert_eq!(
-            follow(from, "https://example.org/x"),
-            Some(Link::Web {
-                url: "https://example.org/x".into()
-            })
-        );
+        assert_eq!(follow(from, "ask.md#questions"), Some(Link::Page { path: "docs/search/ask.md".into(), anchor: "questions".into() }));
+        assert_eq!(follow(from, "../README.md"), Some(Link::Page { path: INDEX.into(), anchor: "".into() }));
+        assert_eq!(follow(from, "../../README.md"), Some(Link::Page { path: "README.md".into(), anchor: "".into() }));
+        assert_eq!(follow(from, "#contents"), Some(Link::Page { path: from.into(), anchor: "contents".into() }));
+        assert_eq!(follow(from, "../panels/"), Some(Link::Page { path: "docs/panels/README.md".into(), anchor: "".into() }));
+        assert_eq!(follow(from, "../screenshots/search-find.png"), Some(Link::Web { url: format!("{GITHUB}docs/screenshots/search-find.png") }));
+        assert_eq!(follow(from, "https://example.org/x"), Some(Link::Web { url: "https://example.org/x".into() }));
         assert_eq!(follow(from, "../../../../etc/passwd"), None);
         assert_eq!(follow(from, "javascript:alert(1)"), None);
         assert_eq!(follow(from, "file:///etc/passwd"), None);
@@ -761,31 +599,14 @@ mod tests {
     /// A page goes to the model in pieces of whole paragraphs; fenced code stays as it is.
     #[test]
     fn pages_go_in_pieces_and_code_stays() {
-        let page = format!(
-            "# T\n\n{}\n\n```sh\ncoxswain --help\n\nmore\n```\nAfter.\n",
-            "A sentence. ".repeat(200)
-        );
+        let page = format!("# T\n\n{}\n\n```sh\ncoxswain --help\n\nmore\n```\nAfter.\n", "A sentence. ".repeat(200));
         let p = pieces(&page);
-        assert_eq!(
-            p.iter().map(|(_, t)| t.as_str()).collect::<String>(),
-            page,
-            "nothing lost"
-        );
-        assert!(
-            p.iter()
-                .any(|(send, t)| !send && t.starts_with("```sh") && t.ends_with("```\n"))
-        );
-        assert!(
-            p.iter()
-                .filter(|(send, _)| *send)
-                .all(|(_, t)| !t.contains("```"))
-        );
+        assert_eq!(p.iter().map(|(_, t)| t.as_str()).collect::<String>(), page, "nothing lost");
+        assert!(p.iter().any(|(send, t)| !send && t.starts_with("```sh") && t.ends_with("```\n")));
+        assert!(p.iter().filter(|(send, _)| *send).all(|(_, t)| !t.contains("```")));
         assert_eq!(p.last().unwrap(), &(true, "After.\n".to_string()));
         // A long table goes in several pieces, cut between rows; blank lines alone are not sent.
-        let table = format!(
-            "| a | b |\n|---|---|\n{}",
-            "| cell | another cell |\n".repeat(400)
-        );
+        let table = format!("| a | b |\n|---|---|\n{}", "| cell | another cell |\n".repeat(400));
         let p = pieces(&table);
         assert!(p.len() > 2 && p.iter().all(|(_, t)| t.len() <= 3100 && t.ends_with('\n')));
         let p = pieces("```\na\n```\n\n```\nb\n```\n");
@@ -802,23 +623,10 @@ mod tests {
         cfg.meaning = true;
         cfg.ask_model = "qwen3:8b".into();
         cfg.meaning_url = "http://localhost:11434".into();
-        assert!(matches!(
-            translator_for(&cfg, "da"),
-            Translator::Here { .. }
-        ));
-        assert_eq!(
-            translator_for(&cfg, "en-GB"),
-            Translator::Off,
-            "nothing to translate into"
-        );
+        assert!(matches!(translator_for(&cfg, "da"), Translator::Here { .. }));
+        assert_eq!(translator_for(&cfg, "en-GB"), Translator::Off, "nothing to translate into");
         cfg.meaning_url = "http://gpu-box:11434".into();
-        assert_eq!(
-            translator_for(&cfg, "da"),
-            Translator::Away {
-                model: "qwen3:8b".into(),
-                host: "gpu-box:11434".into()
-            }
-        );
+        assert_eq!(translator_for(&cfg, "da"), Translator::Away { model: "qwen3:8b".into(), host: "gpu-box:11434".into() });
     }
 
     /// An Ollama cloud model on Ollama here sends the page on to ollama.com: asked first, as for
@@ -830,13 +638,7 @@ mod tests {
         cfg.meaning_engine = "ollama".into();
         cfg.meaning_url = "http://localhost:11434".into();
         cfg.ask_model = "gpt-oss:120b-cloud".into();
-        assert_eq!(
-            translator_for(&cfg, "da"),
-            Translator::Away {
-                model: "gpt-oss:120b-cloud".into(),
-                host: "ollama.com".into()
-            }
-        );
+        assert_eq!(translator_for(&cfg, "da"), Translator::Away { model: "gpt-oss:120b-cloud".into(), host: "ollama.com".into() });
     }
 
     /// While the Ollama here has not said what its models are, a model under a plain name may
@@ -849,40 +651,19 @@ mod tests {
         cfg.meaning_url = "http://localhost:47314".into();
         cfg.ask_model = "mine".into();
         crate::settings::note_ollama_tags(&cfg.meaning_url, crate::settings::Tags::Unknown);
-        assert_eq!(
-            translator_for(&cfg, "da"),
-            Translator::Away {
-                model: "mine".into(),
-                host: crate::t!("settings.ollama_maybe")
-            }
-        );
+        assert_eq!(translator_for(&cfg, "da"), Translator::Away { model: "mine".into(), host: crate::t!("settings.ollama_maybe") });
         // Asked in plain words: it may go there, not "goes to perhaps ollama.com".
         let maybe = crate::t!("settings.ollama_maybe");
-        assert_eq!(
-            send_question(&maybe, false),
-            crate::t!("manual.translate_maybe")
-        );
-        assert_eq!(
-            send_question(&maybe, true),
-            crate::t!("manual.translate_maybe_tui")
-        );
-        assert_eq!(
-            send_question("gpu-box:11434", false),
-            crate::t!("manual.translate_away", "host" => "gpu-box:11434")
-        );
+        assert_eq!(send_question(&maybe, false), crate::t!("manual.translate_maybe"));
+        assert_eq!(send_question(&maybe, true), crate::t!("manual.translate_maybe_tui"));
+        assert_eq!(send_question("gpu-box:11434", false), crate::t!("manual.translate_away", "host" => "gpu-box:11434"));
     }
 
     #[test]
     fn anchors_as_github_makes_them() {
         assert_eq!(slug("Questions"), "questions");
-        assert_eq!(
-            slug("Why does `Ctrl+F` say <b>no</b>?"),
-            "why-does-ctrlf-say-no"
-        );
-        assert_eq!(
-            slug("The [screen](x.md) and `<name>`"),
-            "the-screen-and-name"
-        );
+        assert_eq!(slug("Why does `Ctrl+F` say <b>no</b>?"), "why-does-ctrlf-say-no");
+        assert_eq!(slug("The [screen](x.md) and `<name>`"), "the-screen-and-name");
         assert_eq!(slug("Größe ändern"), "größe-ändern");
     }
 
@@ -890,21 +671,12 @@ mod tests {
     fn search_finds_lines_in_reading_order() {
         let hits = search("FIND");
         assert!(!hits.is_empty());
-        assert!(
-            hits.iter().all(
-                |h| fold(&text(&h.path).unwrap().lines().nth(h.line).unwrap()).contains("find")
-            )
-        );
+        assert!(hits.iter().all(|h| fold(&text(&h.path).unwrap().lines().nth(h.line).unwrap()).contains("find")));
         assert!(search("zzqqxx-nothing").is_empty());
         assert!(search("  ").is_empty());
         assert!(search("the").len() <= MOST_HITS);
-        let h = search("Find is one field for everything")
-            .into_iter()
-            .find(|h| h.path == "docs/search/find-file.md")
-            .unwrap();
-        assert_eq!(
-            (h.path.as_str(), h.anchor.as_str()),
-            ("docs/search/find-file.md", "find")
-        );
+        let h = search("Find is one field for everything").into_iter().find(|h| h.path == "docs/search/find-file.md").unwrap();
+        assert_eq!((h.path.as_str(), h.anchor.as_str()), ("docs/search/find-file.md", "find"));
     }
 }
+

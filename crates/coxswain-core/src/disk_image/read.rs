@@ -6,7 +6,7 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::{CLEAR, SHARED, ends};
+use super::{ends, CLEAR, SHARED};
 
 // ---------------------------------------------------------------- the option
 
@@ -169,10 +169,7 @@ pub fn facts(path: &Path) -> Option<Facts> {
     }
     let (len, when) = (meta.len(), meta.modified().ok());
     let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(k) = known
-        .iter()
-        .find(|k| k.0 == path && k.1 == len && k.2 == when)
-    {
+    if let Some(k) = known.iter().find(|k| k.0 == path && k.1 == len && k.2 == when) {
         return k.3.clone();
     }
     drop(known);
@@ -219,9 +216,7 @@ fn read(f: &mut File, head: &[u8], tail: &[u8], len: u64) -> Option<Facts> {
         // The descriptor inside it says how it was made.
         let at = le64(head, 28).unwrap_or(0).saturating_mul(512) as usize;
         let n = le64(head, 36).unwrap_or(0).saturating_mul(512) as usize;
-        let desc = head
-            .get(at..at.saturating_add(n).min(head.len()))
-            .unwrap_or(&[]);
+        let desc = head.get(at..at.saturating_add(n).min(head.len())).unwrap_or(&[]);
         x.variant = vmdk_variant(&String::from_utf8_lossy(desc)).or(Some("dynamic"));
     } else if has(head, 0, b"# Disk DescriptorFile") {
         x.format = "VMDK";
@@ -397,11 +392,7 @@ fn file_system(b: &[u8]) -> Option<(&'static str, Option<String>)> {
         return Some(("FAT32", b.get(71..82).and_then(fat_label)));
     }
     if boot && has(b, 54, b"FAT") {
-        let fs = if has(b, 54, b"FAT12") {
-            "FAT12"
-        } else {
-            "FAT16"
-        };
+        let fs = if has(b, 54, b"FAT12") { "FAT12" } else { "FAT16" };
         return Some((fs, b.get(43..54).and_then(fat_label)));
     }
     if has(b, 1080, &[0x53, 0xEF]) {
@@ -570,7 +561,10 @@ pub fn lines(x: &Facts) -> Vec<(String, String)> {
         if !p.name.is_empty() {
             s = format!("{s} · {}", p.name);
         }
-        v.push((crate::t!("disk_image.partition", "n" => i + 1), s));
+        v.push((
+            crate::t!("disk_image.partition", "n" => i + 1),
+            s,
+        ));
     }
     v
 }
@@ -669,10 +663,7 @@ static CUT: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
 
 /// Whether `image`'s last listing was cut at `LIST_MAX`.
 pub(crate) fn was_cut(image: &Path) -> bool {
-    CUT.lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .iter()
-        .any(|p| p == image)
+    CUT.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|p| p == image)
 }
 
 /// The entries of `image`, all of them, as far as `LIST_MAX` of 7-Zip's listing holds
@@ -693,11 +684,7 @@ pub(crate) fn list(image: &Path) -> io::Result<Vec<Entry>> {
     drop(cuts);
     let text = String::from_utf8_lossy(&out.stdout);
     // The block the cut went through is left out, not taken for a whole entry.
-    let whole = if cut {
-        text.rsplit_once("\n\n").map_or("", |(w, _)| w)
-    } else {
-        &text
-    };
+    let whole = if cut { text.rsplit_once("\n\n").map_or("", |(w, _)| w) } else { &text };
     Ok(parse_list(whole, usize::MAX))
 }
 
@@ -706,11 +693,9 @@ fn parse_list(s: &str, max: usize) -> Vec<Entry> {
     let mut out = vec![];
     for block in s.replace("\r\n", "\n").split("\n\n") {
         let get = |k: &str| {
-            block.lines().find_map(|l| {
-                l.strip_prefix(k)?
-                    .strip_prefix(" = ")
-                    .or(l.strip_prefix(k)?.strip_prefix(" ="))
-            })
+            block
+                .lines()
+                .find_map(|l| l.strip_prefix(k)?.strip_prefix(" = ").or(l.strip_prefix(k)?.strip_prefix(" =")))
         };
         let Some(path) = get("Path").filter(|p| !p.is_empty()) else {
             continue;
@@ -720,16 +705,9 @@ fn parse_list(s: &str, max: usize) -> Vec<Entry> {
             .map_or(0, |t| t.max(0) as u64);
         out.push(Entry {
             // 7-Zip writes `\` between folders on Windows; elsewhere it is a letter of a name.
-            name: if cfg!(windows) {
-                path.replace('\\', "/")
-            } else {
-                path.to_string()
-            }
-            .trim_end_matches('/')
-            .to_string(),
+            name: if cfg!(windows) { path.replace('\\', "/") } else { path.to_string() }.trim_end_matches('/').to_string(),
             size: get("Size").and_then(|s| s.parse().ok()).unwrap_or(0),
-            dir: get("Folder") == Some("+")
-                || get("Attributes").is_some_and(|a| a.starts_with('D')),
+            dir: get("Folder") == Some("+") || get("Attributes").is_some_and(|a| a.starts_with('D')),
             modified,
             link: get("Symbolic Link").is_some_and(|l| !l.is_empty()),
         });
@@ -831,13 +809,7 @@ fn bulk_safe(banner: &str) -> bool {
         return false;
     }
     line.split_whitespace()
-        .find_map(|w| {
-            w.split('.')
-                .next()?
-                .parse::<u32>()
-                .ok()
-                .filter(|_| w.contains('.'))
-        })
+        .find_map(|w| w.split('.').next()?.parse::<u32>().ok().filter(|_| w.contains('.')))
         .is_some_and(|major| major >= 21)
 }
 
@@ -894,21 +866,11 @@ pub(crate) fn copy_tree(image: &Path, inner: &str, entries: &[Entry], to: &Path)
 /// (a `..` or an empty part is refused), links left out.
 fn one_by_one(image: &Path, inner: &str, entries: &[Entry], stage: &Path) -> io::Result<()> {
     let prefix = format!("{inner}/");
-    for e in entries
-        .iter()
-        .filter(|e| !e.link && (inner.is_empty() || e.name == inner || e.name.starts_with(&prefix)))
-    {
+    for e in entries.iter().filter(|e| !e.link && (inner.is_empty() || e.name == inner || e.name.starts_with(&prefix))) {
         let mut at = stage.to_path_buf();
         for part in e.name.split('/') {
-            if part.is_empty()
-                || part == "."
-                || part == ".."
-                || (cfg!(windows) && (part.contains([':', '\\']) || crate::archive::device(part)))
-            {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    crate::t!("err.not_in_the_archive", "name" => e.name),
-                ));
+            if part.is_empty() || part == "." || part == ".." || (cfg!(windows) && (part.contains([':', '\\']) || crate::archive::device(part))) {
+                return Err(io::Error::new(io::ErrorKind::InvalidData, crate::t!("err.not_in_the_archive", "name" => e.name)));
             }
             at.push(part);
         }
@@ -919,9 +881,7 @@ fn one_by_one(image: &Path, inner: &str, entries: &[Entry], stage: &Path) -> io:
         if let Some(p) = at.parent() {
             std::fs::create_dir_all(p)?;
         }
-        read_file(image, &e.name, e.size, &mut |r| {
-            io::copy(r, &mut File::create(&at)?).map(drop)
-        })?;
+        read_file(image, &e.name, e.size, &mut |r| io::copy(r, &mut File::create(&at)?).map(drop))?;
     }
     Ok(())
 }
@@ -955,16 +915,10 @@ pub(crate) mod tests {
 
     #[test]
     fn folders_come_out_at_once_only_with_a_7zip_known_to_make_no_links() {
-        assert!(bulk_safe(
-            "\n7-Zip (z) 26.04 (x64) : Copyright (c) 1999-2026 Igor Pavlov : 2026-04-04\n"
-        ));
+        assert!(bulk_safe("\n7-Zip (z) 26.04 (x64) : Copyright (c) 1999-2026 Igor Pavlov : 2026-04-04\n"));
         assert!(bulk_safe("7-Zip 21.07 (x64) : Copyright"));
-        assert!(!bulk_safe(
-            "7-Zip [64] 16.02 : Copyright (c) 1999-2016 Igor Pavlov : 2016-05-21\np7zip Version 16.02"
-        ));
-        assert!(!bulk_safe(
-            "p7zip Version 16.02 (locale=C,Utf16=off)\n7-Zip [64] 16.02"
-        ));
+        assert!(!bulk_safe("7-Zip [64] 16.02 : Copyright (c) 1999-2016 Igor Pavlov : 2016-05-21\np7zip Version 16.02"));
+        assert!(!bulk_safe("p7zip Version 16.02 (locale=C,Utf16=off)\n7-Zip [64] 16.02"));
         assert!(!bulk_safe("7-Zip 19.00 (x64)"));
         assert!(!bulk_safe(""));
         assert!(!bulk_safe("something else 30.1"));
@@ -1049,11 +1003,7 @@ pub(crate) mod tests {
         d[t + 6] = 1;
         for (at, le) in [(18 * B, true), (19 * B, false)] {
             d[at] = 1;
-            let ext = if le {
-                20u32.to_le_bytes()
-            } else {
-                20u32.to_be_bytes()
-            };
+            let ext = if le { 20u32.to_le_bytes() } else { 20u32.to_be_bytes() };
             d[at + 2..at + 6].copy_from_slice(&ext);
             d[at + 6..at + 8].copy_from_slice(&1u16.to_le_bytes());
         }
@@ -1080,36 +1030,22 @@ pub(crate) mod tests {
         let mut fixed = mbr_disk();
         fixed.extend(footer(2 << 20, 2));
         let f = facts_of("a.vhd", &fixed).unwrap();
-        assert_eq!(
-            (f.format, f.virtual_size, f.variant),
-            ("VHD", Some(2 << 20), Some("fixed"))
-        );
+        assert_eq!((f.format, f.virtual_size, f.variant), ("VHD", Some(2 << 20), Some("fixed")));
         assert_eq!(f.table, Some("MBR"));
         assert_eq!(
             f.partitions,
-            vec![Partition {
-                kind: "FAT32".into(),
-                start: 1 << 20,
-                size: 1 << 20,
-                name: String::new()
-            }]
+            vec![Partition { kind: "FAT32".into(), start: 1 << 20, size: 1 << 20, name: String::new() }]
         );
         // A dynamic one: the footer's copy at the start, then the rest.
         let mut dynamic = footer(40 << 30, 3);
         dynamic.extend(vec![0u8; 1024]);
         dynamic.extend(footer(40 << 30, 3));
         let f = facts_of("b.vhd", &dynamic).unwrap();
-        assert_eq!(
-            (f.virtual_size, f.variant),
-            (Some(40 << 30), Some("dynamic"))
-        );
+        assert_eq!((f.virtual_size, f.variant), (Some(40 << 30), Some("dynamic")));
         assert!(f.partitions.is_empty());
         let mut diff = vec![0u8; 512];
         diff.extend(footer(1 << 30, 4));
-        assert_eq!(
-            facts_of("c.vhd", &diff).unwrap().variant,
-            Some("differencing")
-        );
+        assert_eq!(facts_of("c.vhd", &diff).unwrap().variant, Some("differencing"));
     }
 
     #[test]
@@ -1127,10 +1063,7 @@ pub(crate) mod tests {
         std::fs::write(&v, &img).unwrap();
         assert!(is_disk_image(&v));
         // Search never reads the image as source: its start has zero bytes.
-        assert_eq!(
-            crate::extract::text_of(&v, img.len() as u64, u64::MAX),
-            None
-        );
+        assert_eq!(crate::extract::text_of(&v, img.len() as u64, u64::MAX), None);
         assert!(crate::extract::text_of(&p, src.len() as u64, u64::MAX).is_some());
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -1142,10 +1075,7 @@ pub(crate) mod tests {
         q[4..8].copy_from_slice(&3u32.to_be_bytes());
         q[24..32].copy_from_slice(&(10u64 << 30).to_be_bytes());
         let f = facts_of("a.qcow2", &q).unwrap();
-        assert_eq!(
-            (f.format, f.virtual_size, f.variant),
-            ("QCOW2", Some(10 << 30), Some("dynamic"))
-        );
+        assert_eq!((f.format, f.virtual_size, f.variant), ("QCOW2", Some(10 << 30), Some("dynamic")));
 
         let mut k = vec![0u8; 2048];
         k[..4].copy_from_slice(b"KDMV");
@@ -1155,33 +1085,21 @@ pub(crate) mod tests {
         let desc = b"# Disk DescriptorFile\ncreateType=\"streamOptimized\"\n";
         k[512..512 + desc.len()].copy_from_slice(desc);
         let f = facts_of("a.vmdk", &k).unwrap();
-        assert_eq!(
-            (f.format, f.virtual_size, f.variant),
-            ("VMDK", Some(1 << 30), Some("dynamic"))
-        );
+        assert_eq!((f.format, f.virtual_size, f.variant), ("VMDK", Some(1 << 30), Some("dynamic")));
 
         let text = "# Disk DescriptorFile\nversion=1\nparentCID=ffffffff\ncreateType=\"monolithicFlat\"\n\nRW 2048 FLAT \"a-flat.vmdk\" 0\nRW 2048 FLAT \"b-flat.vmdk\" 0\n";
         let f = facts_of("d.vmdk", text.as_bytes()).unwrap();
         assert_eq!((f.virtual_size, f.variant), (Some(2 << 20), Some("fixed")));
         // Extents whose sizes add up past what a number holds: the most, not a wrong size.
-        let text = format!(
-            "# Disk DescriptorFile\nRW {0} SPARSE \"a.vmdk\"\nRW {0} SPARSE \"b.vmdk\"\n",
-            u64::MAX
-        );
-        assert_eq!(
-            facts_of("e.vmdk", text.as_bytes()).unwrap().virtual_size,
-            Some(u64::MAX)
-        );
+        let text = format!("# Disk DescriptorFile\nRW {0} SPARSE \"a.vmdk\"\nRW {0} SPARSE \"b.vmdk\"\n", u64::MAX);
+        assert_eq!(facts_of("e.vmdk", text.as_bytes()).unwrap().virtual_size, Some(u64::MAX));
 
         let mut v = vec![0u8; 512];
         v[64..68].copy_from_slice(&0xBEDA_107Fu32.to_le_bytes());
         v[76..80].copy_from_slice(&2u32.to_le_bytes());
         v[368..376].copy_from_slice(&(8u64 << 30).to_le_bytes());
         let f = facts_of("a.vdi", &v).unwrap();
-        assert_eq!(
-            (f.format, f.virtual_size, f.variant),
-            ("VDI", Some(8 << 30), Some("fixed"))
-        );
+        assert_eq!((f.format, f.virtual_size, f.variant), ("VDI", Some(8 << 30), Some("fixed")));
 
         let mut dmg = vec![0u8; 1024];
         let t = dmg.len() - 512;
@@ -1195,10 +1113,7 @@ pub(crate) mod tests {
         assert_eq!(facts_of("a.wim", &w).unwrap().format, "WIM");
         let f = facts_of("help.chm", b"ITSF\x03\0\0\0").unwrap();
         assert_eq!((f.format, f.virtual_size), ("chm", None));
-        assert_eq!(
-            facts_of("issue.cbr", b"Rar!\x1a\x07\x01\0").unwrap().format,
-            "cbr"
-        );
+        assert_eq!(facts_of("issue.cbr", b"Rar!\x1a\x07\x01\0").unwrap().format, "cbr");
         // By their names alone they open; search still never reads them.
         assert!(named(Path::new("a.CHM")) && is_disk_image(Path::new("x.cbr")));
         assert!(!crate::archive::is_archive(Path::new("x.cbr")));
@@ -1243,10 +1158,7 @@ pub(crate) mod tests {
         d[m + 65536..m + 65544].copy_from_slice(&(127u64 << 30).to_le_bytes());
         d[m + 65548..m + 65552].copy_from_slice(&2u32.to_le_bytes());
         let f = facts_of("a.vhdx", &d).unwrap();
-        assert_eq!(
-            (f.format, f.virtual_size, f.variant),
-            ("VHDX", Some(127 << 30), Some("differencing"))
-        );
+        assert_eq!((f.format, f.virtual_size, f.variant), ("VHDX", Some(127 << 30), Some("differencing")));
     }
 
     #[test]
@@ -1279,12 +1191,7 @@ pub(crate) mod tests {
         assert_eq!(f.table, Some("GPT"));
         assert_eq!(
             f.partitions,
-            vec![Partition {
-                kind: "EFI".into(),
-                start: 1 << 20,
-                size: 1 << 20,
-                name: "boot".into()
-            }]
+            vec![Partition { kind: "EFI".into(), start: 1 << 20, size: 1 << 20, name: "boot".into() }]
         );
 
         let mut fat = vec![0u8; 4096];
@@ -1293,17 +1200,11 @@ pub(crate) mod tests {
         fat[54..59].copy_from_slice(b"FAT16");
         fat[43..54].copy_from_slice(b"DEMODISK   ");
         let f = facts_of("fat.img", &fat).unwrap();
-        assert_eq!(
-            (f.file_system, f.label.as_deref()),
-            (Some("FAT16"), Some("DEMODISK"))
-        );
+        assert_eq!((f.file_system, f.label.as_deref()), (Some("FAT16"), Some("DEMODISK")));
 
         let iso = iso("DEMO_ISO", b"hello\n");
         let f = facts_of("demo.iso", &iso).unwrap();
-        assert_eq!(
-            (f.format, f.label.as_deref(), f.virtual_size),
-            ("ISO 9660", Some("DEMO_ISO"), Some(23 * 2048))
-        );
+        assert_eq!((f.format, f.label.as_deref(), f.virtual_size), ("ISO 9660", Some("DEMO_ISO"), Some(23 * 2048)));
 
         // A picture, a text, nothing at all.
         assert!(facts_of("photo.img", b"\x89PNG\r\n\x1a\n").is_none());
@@ -1320,19 +1221,13 @@ pub(crate) mod tests {
         let e = parse_list(s, 100);
         assert_eq!(e.len(), 4);
         assert!(e[0].dir && e[0].modified > 0);
-        assert_eq!(
-            (e[1].name.as_str(), e[1].size, e[1].dir),
-            ("docs/notes.md", 5, false)
-        );
+        assert_eq!((e[1].name.as_str(), e[1].size, e[1].dir), ("docs/notes.md", 5, false));
         assert!(e[2].link && !e[3].dir);
         assert_eq!(parse_list(s, 2).len(), 2);
         // A CHM, as 7-Zip lists one (7-Zip cannot write CHM or RAR, so no real one is made here).
         let chm = "Path = #SYSTEM\nSize = 4232\nPacked Size = \nMethod = \nBlock = \n\nPath = index.html\nSize = 1520\nPacked Size = \nMethod = LZX:16\nBlock = 0\n\nPath = images/logo.png\nSize = 9312\nPacked Size = \nMethod = LZX:16\nBlock = 0\n\n";
         let e = parse_list(chm, 100);
-        assert_eq!(
-            e.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
-            ["#SYSTEM", "index.html", "images/logo.png"]
-        );
+        assert_eq!(e.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["#SYSTEM", "index.html", "images/logo.png"]);
         assert!(e.iter().all(|e| !e.dir));
         // A CBR (RAR 5), as 7-Zip lists one.
         let cbr = "Path = Issue 1\nFolder = +\nSize = 0\nPacked Size = 0\nModified = 2024-03-01 10:00:00.1234567\nAttributes = D\n\nPath = Issue 1/001.jpg\nFolder = -\nSize = 245760\nPacked Size = 240000\nModified = 2024-03-01 10:00:00.1234567\nAttributes = A\nEncrypted = -\nSolid = -\n\n";
@@ -1355,15 +1250,9 @@ pub(crate) mod tests {
         assert!(!crate::archive::opens(&image), "off by default");
         FORCE.with(|f| f.set(true));
         assert!(crate::archive::opens(&image));
-        assert!(
-            !crate::archive::is_archive(&image),
-            "search never looks inside"
-        );
+        assert!(!crate::archive::is_archive(&image), "search never looks inside");
         let inside = image.join("README.TXT");
-        assert_eq!(
-            crate::archive::split(&inside),
-            Some((image.clone(), "README.TXT".into()))
-        );
+        assert_eq!(crate::archive::split(&inside), Some((image.clone(), "README.TXT".into())));
         let (entries, locked) = crate::archive::listing(&image, "").unwrap();
         assert!(!locked);
         let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
@@ -1377,10 +1266,7 @@ pub(crate) mod tests {
         assert!(crate::archive::copy_out(&image, "*", &out, None, false).is_err());
         assert!(crate::archive::copy_out(&image, "-ao", &out, None, false).is_err());
         let all = crate::archive::extract(&image, &out).unwrap();
-        assert_eq!(
-            std::fs::read(all.join("README.TXT")).unwrap(),
-            b"hello from the iso\n"
-        );
+        assert_eq!(std::fs::read(all.join("README.TXT")).unwrap(), b"hello from the iso\n");
         // Nothing goes in, nothing is changed or taken out.
         let before = std::fs::read(&image).unwrap();
         let note = d.join("note.txt");
@@ -1413,16 +1299,8 @@ pub(crate) mod tests {
         let image = d.join("demo.iso");
         std::fs::write(&image, iso("DEMO", b"hello\n")).unwrap();
         let mut sink = vec![];
-        assert!(
-            read_file(&image, "NOT-THERE.TXT", 6, &mut |r| io::copy(r, &mut sink)
-                .map(drop))
-            .is_err()
-        );
-        assert!(
-            read_file(&image, "README.TXT", 6, &mut |r| io::copy(r, &mut sink)
-                .map(drop))
-            .is_ok()
-        );
+        assert!(read_file(&image, "NOT-THERE.TXT", 6, &mut |r| io::copy(r, &mut sink).map(drop)).is_err());
+        assert!(read_file(&image, "README.TXT", 6, &mut |r| io::copy(r, &mut sink).map(drop)).is_ok());
         assert_eq!(sink, b"hello\n");
         // A tar (7-Zip reads it the same way) with a link to outside, then a file through it.
         let outside = d.join("outside");
@@ -1456,10 +1334,7 @@ pub(crate) mod tests {
     #[test]
     fn a_backslash_is_part_of_a_name_on_unix() {
         let e = parse_list("Path = a\\b.txt\nSize = 1\n\n", 10);
-        assert_eq!(
-            e[0].name,
-            if cfg!(windows) { "a/b.txt" } else { "a\\b.txt" }
-        );
+        assert_eq!(e[0].name, if cfg!(windows) { "a/b.txt" } else { "a\\b.txt" });
     }
 
     /// Every format's header cut short at every length near what is read, and with each of its
@@ -1510,20 +1385,13 @@ pub(crate) mod tests {
             let tail = &b[b.len().saturating_sub(512)..];
             let _ = read(&mut f, head, tail, b.len() as u64);
         };
-        let near = |n: usize| {
-            (0..=2048)
-                .chain(32700..32900)
-                .chain(n.saturating_sub(600)..=n)
-        };
+        let near = |n: usize| (0..=2048).chain(32700..32900).chain(n.saturating_sub(600)..=n);
         for s in &samples {
             for len in near(s.len()).filter(|&l| l <= s.len()) {
                 feed(&s[..len]);
             }
             // Each field huge, in turn.
-            for at in (0..s.len().min(4096))
-                .step_by(4)
-                .chain((32768..32968).step_by(4))
-            {
+            for at in (0..s.len().min(4096)).step_by(4).chain((32768..32968).step_by(4)) {
                 if at + 8 <= s.len() {
                     let mut c = s.clone();
                     c[at..at + 8].fill(0xFF);
@@ -1534,10 +1402,7 @@ pub(crate) mod tests {
         // An ISO cut right after its volume descriptor's name: the crash the review found.
         let mut short = vec![0u8; 32800];
         short[32768..32774].copy_from_slice(b"\x01CD001");
-        assert_eq!(
-            facts_of("short.iso", &short).map(|f| f.format),
-            Some("ISO 9660")
-        );
+        assert_eq!(facts_of("short.iso", &short).map(|f| f.format), Some("ISO 9660"));
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -1576,12 +1441,7 @@ pub(crate) mod tests {
             on_disk: 1 << 20,
             variant: Some("fixed"),
             table: Some("MBR"),
-            partitions: vec![Partition {
-                kind: "FAT32".into(),
-                start: 1 << 20,
-                size: 1 << 20,
-                name: String::new(),
-            }],
+            partitions: vec![Partition { kind: "FAT32".into(), start: 1 << 20, size: 1 << 20, name: String::new() }],
             ..Facts::default()
         };
         let l = lines(&f);

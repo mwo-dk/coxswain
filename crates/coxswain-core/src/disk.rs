@@ -79,17 +79,7 @@ const OWN: &[(&str, &[&str], bool)] = &[
     // The work of conversions, scans and drags, one folder per run (`spill::RUN_FOLDERS`).
     (
         "work",
-        &[
-            "scratch",
-            "media",
-            "geo",
-            "ocr",
-            "export",
-            "clamscan",
-            "pull",
-            "drag",
-            "provenance",
-        ],
+        &["scratch", "media", "geo", "ocr", "export", "clamscan", "pull", "drag", "provenance"],
         true,
     ),
     // Chess analyses kept, and ChessBase archives unpacked to be read.
@@ -141,10 +131,7 @@ pub fn items(cfg: &Config, loaded: &crate::models::Loaded, images: bool) -> Vec<
                 names
                     .iter()
                     .map(|n| cache.join(n))
-                    .filter(|p| {
-                        p.exists()
-                            || (p.ends_with(names[0]) && !matches!(*id, "picked" | "plugins"))
-                    })
+                    .filter(|p| p.exists() || (p.ends_with(names[0]) && !matches!(*id, "picked" | "plugins")))
                     // Compiled plugins: shown only when there is one (a lock alone is no row).
                     .filter(|p| *id != "plugins" || has_compiled(p))
                     .collect()
@@ -176,10 +163,7 @@ pub fn items(cfg: &Config, loaded: &crate::models::Loaded, images: bool) -> Vec<
         }
     }
     // The text of commits' changes inside search.db, when kept: turned off, the room comes back.
-    if let Some(bytes) = crate::store::Store::path()
-        .map(|p| crate::store::changes_bytes(&p))
-        .filter(|b| *b > 0)
-    {
+    if let Some(bytes) = crate::store::Store::path().map(|p| crate::store::changes_bytes(&p)).filter(|b| *b > 0) {
         v.push(Item {
             id: "changes".into(),
             name: t!("disk.changes.name"),
@@ -197,17 +181,9 @@ pub fn items(cfg: &Config, loaded: &crate::models::Loaded, images: bool) -> Vec<
     // *Clear everything that can be built again*.
     #[cfg(feature = "games")]
     for k in crate::chess::positions::kept() {
-        let file = k
-            .source
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
+        let file = k.source.file_name().unwrap_or_default().to_string_lossy().into_owned();
         v.push(Item {
-            id: format!(
-                "positions:{}",
-                k.dir.file_name().unwrap_or_default().to_string_lossy()
-            ),
+            id: format!("positions:{}", k.dir.file_name().unwrap_or_default().to_string_lossy()),
             name: format!("positions/{file}"),
             what: t!("disk.positions.what", "file" => k.source.display()),
             cost: t!("disk.positions.cost"),
@@ -233,10 +209,7 @@ pub fn items(cfg: &Config, loaded: &crate::models::Loaded, images: bool) -> Vec<
             in_use: e.in_use,
         });
     }
-    for (tool, p) in made_outside()
-        .into_iter()
-        .filter(|(t, _)| t.id != KICAD_SETTINGS.id)
-    {
+    for (tool, p) in made_outside().into_iter().filter(|(t, _)| t.id != KICAD_SETTINGS.id) {
         v.push(Item {
             id: tool.id.into(),
             name: tool.name.into(),
@@ -262,77 +235,37 @@ pub fn items(cfg: &Config, loaded: &crate::models::Loaded, images: bool) -> Vec<
 /// that ended set aside where the bin could not take it.
 fn yours() -> Vec<Item> {
     let mut v = vec![];
-    let row =
-        |id: String, name: String, what: String, cost: String, paths: Vec<PathBuf>, clear: bool| {
-            Item {
-                id,
-                name,
-                what,
-                cost,
-                bytes: size(&paths),
-                paths,
-                kind: Kind::Yours,
-                rebuildable: false,
-                in_use: false,
-                clear,
-            }
-        };
-    if let Some(q) = crate::viruses::quarantine_dir()
-        .filter(|q| std::fs::read_dir(q).is_ok_and(|mut r| r.next().is_some()))
-    {
-        v.push(row(
-            "quarantine".into(),
-            "quarantine/".into(),
-            t!("disk.quarantine.what"),
-            t!("disk.quarantine.cost"),
-            vec![q],
-            false,
-        ));
+    let row = |id: String, name: String, what: String, cost: String, paths: Vec<PathBuf>, clear: bool| Item {
+        id,
+        name,
+        what,
+        cost,
+        bytes: size(&paths),
+        paths,
+        kind: Kind::Yours,
+        rebuildable: false,
+        in_use: false,
+        clear,
+    };
+    if let Some(q) = crate::viruses::quarantine_dir().filter(|q| std::fs::read_dir(q).is_ok_and(|mut r| r.next().is_some())) {
+        v.push(row("quarantine".into(), "quarantine/".into(), t!("disk.quarantine.what"), t!("disk.quarantine.cost"), vec![q], false));
     }
     // kicad-cli's settings, which an installed KiCad shares: shown, never cleared.
-    for (_, p) in made_outside()
-        .into_iter()
-        .filter(|(t, _)| t.id == KICAD_SETTINGS.id)
-    {
-        v.push(row(
-            KICAD_SETTINGS.id.into(),
-            "kicad/".into(),
-            t!(KICAD_SETTINGS.what),
-            t!(KICAD_SETTINGS.cost),
-            vec![p],
-            false,
-        ));
+    for (_, p) in made_outside().into_iter().filter(|(t, _)| t.id == KICAD_SETTINGS.id) {
+        v.push(row(KICAD_SETTINGS.id.into(), "kicad/".into(), t!(KICAD_SETTINGS.what), t!(KICAD_SETTINGS.cost), vec![p], false));
     }
     let undo = crate::replace::kept_dirs();
     if !undo.is_empty() {
-        v.push(row(
-            "replace".into(),
-            "coxswain-replace-…/".into(),
-            t!("disk.replace.what"),
-            t!("disk.replace.cost"),
-            undo,
-            true,
-        ));
+        v.push(row("replace".into(), "coxswain-replace-…/".into(), t!("disk.replace.what"), t!("disk.replace.cost"), undo, true));
     }
-    for l in crate::compare::aside::left()
-        .into_iter()
-        .filter(|l| !l.binned)
-    {
+    for l in crate::compare::aside::left().into_iter().filter(|l| !l.binned) {
         let p = l.path();
         if !std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir()) {
             continue;
         }
         let name = format!("{}/", p.file_name().unwrap_or_default().to_string_lossy());
-        let what =
-            t!("disk.sync.what", "n" => count(l.files as usize), "folder" => l.folder().display());
-        v.push(row(
-            format!("sync:{}", name.trim_end_matches('/')),
-            name,
-            what,
-            t!("disk.sync.cost"),
-            vec![p],
-            true,
-        ));
+        let what = t!("disk.sync.what", "n" => count(l.files as usize), "folder" => l.folder().display());
+        v.push(row(format!("sync:{}", name.trim_end_matches('/')), name, what, t!("disk.sync.cost"), vec![p], true));
     }
     v
 }
@@ -340,15 +273,12 @@ fn yours() -> Vec<Item> {
 /// The container images of `[preview] images` that podman or docker has, by their exact names;
 /// and a former default no tool is set to any more (`images::FORMER`), said as such, to clear.
 fn image_items(cfg: &PreviewConfig) -> Vec<Item> {
-    crate::tools::container_runtime(cfg)
-        .map_or_else(Vec::new, |(name, rt)| images_in(cfg, name, &rt))
+    crate::tools::container_runtime(cfg).map_or_else(Vec::new, |(name, rt)| images_in(cfg, name, &rt))
 }
 
 fn images_in(cfg: &PreviewConfig, name: &str, rt: &std::path::Path) -> Vec<Item> {
     let mut seen = std::collections::HashSet::new();
-    let former = crate::images::FORMER
-        .iter()
-        .map(|(image, tool)| (tool.to_string(), image.to_string(), true));
+    let former = crate::images::FORMER.iter().map(|(image, tool)| (tool.to_string(), image.to_string(), true));
     cfg.images
         .iter()
         .map(|(tool, image)| (tool.clone(), image.clone(), false))
@@ -365,11 +295,7 @@ fn images_in(cfg: &PreviewConfig, name: &str, rt: &std::path::Path) -> Vec<Item>
                     crate::images::about(&tool, &image)
                         .unwrap_or_else(|| t!("disk.image.what", "tool" => tool, "runtime" => name))
                 },
-                cost: t!(if former {
-                    "disk.image.former_cost"
-                } else {
-                    "disk.image.cost"
-                }),
+                cost: t!(if former { "disk.image.former_cost" } else { "disk.image.cost" }),
                 bytes,
                 paths: vec![],
                 kind: Kind::Outside,
@@ -496,9 +422,7 @@ pub fn clear(item: &Item, cfg: &Config, helper: &Client) -> Result<u64, String> 
         // helper is working on now stays (`spill::in_use`).
         (Kind::Own, _) => {
             for p in &item.paths {
-                if p.file_name()
-                    .is_some_and(|n| crate::spill::by_run(&n.to_string_lossy()))
-                {
+                if p.file_name().is_some_and(|n| crate::spill::by_run(&n.to_string_lossy())) {
                     crate::spill::clear_ended_in(p).map_err(|e| fail(p, e))?;
                 } else {
                     remove(p).map_err(|e| fail(p, e))?;
@@ -667,27 +591,18 @@ fn typst_caches() -> Vec<PathBuf> {
     if let Some(d) = std::env::var_os("TYPST_PACKAGE_CACHE_PATH").filter(|d| !d.is_empty()) {
         return vec![d.into()];
     }
-    crate::dirs::cache_dir()
-        .map(|b| b.join("typst"))
-        .into_iter()
-        .collect()
+    crate::dirs::cache_dir().map(|b| b.join("typst")).into_iter().collect()
 }
 
 /// kicad-cli's cache: `kicad/` in the system's cache folder.
 fn kicad_caches() -> Vec<PathBuf> {
-    crate::dirs::cache_dir()
-        .map(|b| b.join("kicad"))
-        .into_iter()
-        .collect()
+    crate::dirs::cache_dir().map(|b| b.join("kicad")).into_iter().collect()
 }
 
 /// kicad-cli's settings: `kicad/` in the system's preferences folder (`~/.config/kicad`,
 /// `~/Library/Preferences/kicad`, `%APPDATA%\kicad`).
 fn kicad_settings() -> Vec<PathBuf> {
-    crate::dirs::preference_dir()
-        .map(|b| b.join("kicad"))
-        .into_iter()
-        .collect()
+    crate::dirs::preference_dir().map(|b| b.join("kicad")).into_iter().collect()
 }
 
 /// The folders of `tool` that are there now: for one listed when a preview used it, made by it
@@ -699,10 +614,7 @@ pub fn present(tool: &Tool) -> Vec<PathBuf> {
 /// Before Coxswain runs `tool`: the places of its cache that are not there yet. Give them to
 /// `note_made` afterwards, which notes those that came.
 pub fn absent(tool: &Tool) -> Vec<PathBuf> {
-    (tool.caches)()
-        .into_iter()
-        .filter(|p| !p.exists())
-        .collect()
+    (tool.caches)().into_iter().filter(|p| !p.exists()).collect()
 }
 
 /// Note the folders of `absent` that are there now: Coxswain made them.
@@ -913,10 +825,7 @@ fn store_report(path: &Path, bytes: u64, f: crate::store::Facts) -> Report {
         kinds.push((t!("disk.report.commits"), count(f.commits)));
     }
     if f.changes > 0 {
-        kinds.push((
-            t!("disk.report.changes"),
-            format!("{} · {}", count(f.changes), human(f.changes_bytes)),
-        ));
+        kinds.push((t!("disk.report.changes"), format!("{} · {}", count(f.changes), human(f.changes_bytes))));
     }
     if f.inside > 0 {
         kinds.push((t!("disk.report.inside"), count(f.inside)));
@@ -935,10 +844,7 @@ fn store_report(path: &Path, bytes: u64, f: crate::store::Facts) -> Report {
             },
         ),
         (t!("disk.report.vectors_waiting"), count(f.vectors_waiting)),
-        (
-            t!("disk.report.vectors_changing"),
-            count(f.vectors_changing),
-        ),
+        (t!("disk.report.vectors_changing"), count(f.vectors_changing)),
     ];
     let parts = f
         .parts
@@ -1008,15 +914,7 @@ impl Report {
 /// `report` of `path` as text in a file of the cache, for the pager: F3.
 pub fn text_copy(path: &Path, report: &Report) -> Result<PathBuf, String> {
     let text = report.text();
-    let to = crate::archive::peek_write(
-        path,
-        &format!(
-            "{}.txt",
-            path.file_name().unwrap_or_default().to_string_lossy()
-        ),
-        text.as_bytes(),
-    )
-    .map_err(|e| e.to_string())?;
+    let to = crate::archive::peek_write(path, &format!("{}.txt", path.file_name().unwrap_or_default().to_string_lossy()), text.as_bytes()).map_err(|e| e.to_string())?;
     Ok(to)
 }
 
@@ -1065,8 +963,7 @@ mod tests {
     /// A cache folder not made yet (a fresh install): the note makes it, and is kept.
     #[test]
     fn what_was_made_is_noted_on_a_fresh_cache_folder() {
-        let root =
-            std::env::temp_dir().join(format!("coxswain-made-outside-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("coxswain-made-outside-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let made = root.join("tool-cache");
         std::fs::create_dir_all(&made).unwrap();
@@ -1074,10 +971,7 @@ mod tests {
         note_in(&f, &[&made]);
         let text = std::fs::read_to_string(&f).unwrap_or_default();
         std::fs::remove_dir_all(&root).unwrap();
-        assert_eq!(
-            text.lines().collect::<Vec<_>>(),
-            [made.display().to_string()]
-        );
+        assert_eq!(text.lines().collect::<Vec<_>>(), [made.display().to_string()]);
     }
 
     /// A folder noted again at each preview is listed once; KiCad's settings are shown under
@@ -1089,21 +983,10 @@ mod tests {
         note_made(&present(&KICAD_SETTINGS));
         note_made(&present(&KICAD_SETTINGS));
         let text = std::fs::read_to_string(made_file().unwrap()).unwrap();
-        assert_eq!(
-            text.lines().filter(|l| Path::new(l) == d).count(),
-            1,
-            "{text}"
-        );
-        let row = yours()
-            .into_iter()
-            .find(|i| i.id == KICAD_SETTINGS.id)
-            .expect("listed");
+        assert_eq!(text.lines().filter(|l| Path::new(l) == d).count(), 1, "{text}");
+        let row = yours().into_iter().find(|i| i.id == KICAD_SETTINGS.id).expect("listed");
         assert!(!row.clear && row.kind == Kind::Yours && !goes(&row, true, true));
-        assert!(
-            made_outside()
-                .iter()
-                .any(|(t, p)| t.id == KICAD_SETTINGS.id && *p == d)
-        );
+        assert!(made_outside().iter().any(|(t, p)| t.id == KICAD_SETTINGS.id && *p == d));
         forget_made(std::slice::from_ref(&d));
         let _ = std::fs::remove_dir(&d);
     }
@@ -1113,14 +996,8 @@ mod tests {
     /// A cleared image is named without its digest: the size freed is what must show.
     #[test]
     fn a_cleared_image_is_named_short() {
-        let said = cleared(
-            "docker.io/texlive/texlive:latest@sha256:e8148b126545105c4aeeaa212f8a7bd02d05b500351372881055e1e59ae67d33",
-            1 << 30,
-        );
-        assert!(
-            said.starts_with("docker.io/texlive/texlive:latest ") && !said.contains("sha256"),
-            "{said}"
-        );
+        let said = cleared("docker.io/texlive/texlive:latest@sha256:e8148b126545105c4aeeaa212f8a7bd02d05b500351372881055e1e59ae67d33", 1 << 30);
+        assert!(said.starts_with("docker.io/texlive/texlive:latest ") && !said.contains("sha256"), "{said}");
         assert!(cleared("search.db", 1).starts_with("search.db "));
     }
 
@@ -1137,25 +1014,11 @@ mod tests {
         let rt = d.join("podman");
         std::fs::write(&rt, format!("#!/bin/sh\n[ \"$1 $2\" = 'image inspect' ] && grep -qxF \"$5\" {}/has && echo 1000\n", d.display())).unwrap();
         std::fs::set_permissions(&rt, std::fs::Permissions::from_mode(0o755)).unwrap();
-        std::fs::write(
-            d.join("has"),
-            format!("{now}\ndocker.io/dstmodders/imagemagick:latest\n"),
-        )
-        .unwrap();
+        std::fs::write(d.join("has"), format!("{now}\ndocker.io/dstmodders/imagemagick:latest\n")).unwrap();
         let items = images_in(&cfg, "podman", &rt);
         let names: Vec<&str> = items.iter().map(|i| i.name.as_str()).collect();
-        assert_eq!(
-            names,
-            [now.as_str(), "docker.io/dstmodders/imagemagick:latest"]
-        );
-        assert_eq!(
-            (items[1].id.as_str(), &items[1].what, &items[1].cost),
-            (
-                "image:docker.io/dstmodders/imagemagick:latest",
-                &t!("disk.image.former", "tool" => "imagemagick"),
-                &t!("disk.image.former_cost")
-            )
-        );
+        assert_eq!(names, [now.as_str(), "docker.io/dstmodders/imagemagick:latest"]);
+        assert_eq!((items[1].id.as_str(), &items[1].what, &items[1].cost), ("image:docker.io/dstmodders/imagemagick:latest", &t!("disk.image.former", "tool" => "imagemagick"), &t!("disk.image.former_cost")));
         // Not there: no row.
         std::fs::write(d.join("has"), format!("{now}\n")).unwrap();
         assert_eq!(images_in(&cfg, "podman", &rt).len(), 1);

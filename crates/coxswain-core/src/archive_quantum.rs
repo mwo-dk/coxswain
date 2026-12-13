@@ -16,10 +16,7 @@ struct Model {
 
 impl Model {
     fn new(start: u16, n: u16) -> Model {
-        Model {
-            syms: (0..=n).map(|i| (start + i, n - i)).collect(),
-            shifts_left: 4,
-        }
+        Model { syms: (0..=n).map(|i| (start + i, n - i)).collect(), shifts_left: 4 }
     }
 
     /// Counts the symbol at `i` (and all before it) one more time, and rescales when the total
@@ -68,21 +65,12 @@ impl Model {
     }
 }
 
-const LENGTH_BASE: [u32; 27] = [
-    0, 1, 2, 3, 4, 5, 6, 8, 10, 12, 14, 18, 22, 26, 30, 38, 46, 54, 62, 78, 94, 110, 126, 158, 190,
-    222, 254,
-];
-const LENGTH_EXTRA: [u8; 27] = [
-    0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
-];
+const LENGTH_BASE: [u32; 27] = [0, 1, 2, 3, 4, 5, 6, 8, 10, 12, 14, 18, 22, 26, 30, 38, 46, 54, 62, 78, 94, 110, 126, 158, 190, 222, 254];
+const LENGTH_EXTRA: [u8; 27] = [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
 
 /// The distance a position slot starts at and the bits that follow it.
 fn slot(s: usize) -> (u32, u32) {
-    if s < 4 {
-        (s as u32, 0)
-    } else {
-        ((2 + (s as u32 & 1)) << (s / 2 - 1), s as u32 / 2 - 1)
-    }
+    if s < 4 { (s as u32, 0) } else { ((2 + (s as u32 & 1)) << (s / 2 - 1), s as u32 / 2 - 1) }
 }
 
 pub(crate) struct Quantum {
@@ -103,12 +91,7 @@ impl Quantum {
         Quantum {
             window: vec![0; 1 << bits],
             at: 0,
-            literal: [
-                Model::new(0, 64),
-                Model::new(0x40, 64),
-                Model::new(0x80, 64),
-                Model::new(0xc0, 64),
-            ],
+            literal: [Model::new(0, 64), Model::new(0x40, 64), Model::new(0x80, 64), Model::new(0xc0, 64)],
             pos3: Model::new(0, slots.min(24)),
             pos4: Model::new(0, slots.min(36)),
             pos_long: Model::new(0, slots),
@@ -124,23 +107,11 @@ impl Quantum {
     /// The block `data` unpacked to `out_len` bytes (at most `BLOCK`), appended to `out`.
     /// `last`: the folder's last block, which may end in the middle of a match its maker had in
     /// mind; in any other a match over the end is a broken block.
-    pub(crate) fn block(
-        &mut self,
-        data: &[u8],
-        out_len: usize,
-        last: bool,
-        out: &mut Vec<u8>,
-    ) -> io::Result<()> {
+    pub(crate) fn block(&mut self, data: &[u8], out_len: usize, last: bool, out: &mut Vec<u8>) -> io::Result<()> {
         if out_len > BLOCK {
             return Err(bad());
         }
-        let mut c = Coder {
-            data,
-            bit: 0,
-            h: 0xffff,
-            l: 0,
-            c: 0,
-        };
+        let mut c = Coder { data, bit: 0, h: 0xffff, l: 0, c: 0 };
         c.c = c.bits(16) as u16;
         let mask = self.window.len() - 1;
         let start = out.len();
@@ -156,11 +127,7 @@ impl Quantum {
                     continue;
                 }
                 4 | 5 => {
-                    let m = if sel == 4 {
-                        &mut self.pos3
-                    } else {
-                        &mut self.pos4
-                    };
+                    let m = if sel == 4 { &mut self.pos3 } else { &mut self.pos4 };
                     let (base, extra) = slot(c.symbol(m) as usize);
                     (sel as usize - 1, base + c.bits(extra) + 1)
                 }
@@ -173,21 +140,11 @@ impl Quantum {
                 _ => return Err(bad()),
             };
             if len > left && !last {
-                return Err(bad_at(
-                    "a match past the end of its block",
-                    out.len() - start,
-                    len,
-                    dist,
-                ));
+                return Err(bad_at("a match past the end of its block", out.len() - start, len, dist));
             }
             let len = len.min(left);
             if dist as usize > self.window.len() {
-                return Err(bad_at(
-                    "a distance past the window",
-                    out.len() - start,
-                    len,
-                    dist,
-                ));
+                return Err(bad_at("a distance past the window", out.len() - start, len, dist));
             }
             for _ in 0..len {
                 let b = self.window[(self.at + self.window.len() - dist as usize) & mask];
@@ -201,10 +158,7 @@ impl Quantum {
 }
 
 fn bad_at(what: &str, at: usize, len: usize, dist: u32) -> io::Error {
-    io::Error::new(
-        io::ErrorKind::InvalidData,
-        format!("{what} (at {at}, {len} by {dist})"),
-    )
+    io::Error::new(io::ErrorKind::InvalidData, format!("{what} (at {at}, {len} by {dist})"))
 }
 
 fn bad() -> io::Error {
@@ -236,12 +190,7 @@ impl Coder<'_> {
         let n = m.syms.len() - 1;
         let total = u32::from(m.syms[0].1);
         let range = u32::from(self.h.wrapping_sub(self.l)) + 1;
-        let f = (u32::from(self.c.wrapping_sub(self.l))
-            .wrapping_add(1)
-            .wrapping_mul(total)
-            .wrapping_sub(1)
-            / range)
-            & 0xffff;
+        let f = (u32::from(self.c.wrapping_sub(self.l)).wrapping_add(1).wrapping_mul(total).wrapping_sub(1) / range) & 0xffff;
         let mut i = 1;
         while i < n && u32::from(m.syms[i].1) > f {
             i += 1;
@@ -326,14 +275,7 @@ pub(crate) mod tests {
 
     /// `data` packed as one block by a decoder's twin `q` (its models and window go on).
     pub(crate) fn pack(q: &mut Quantum, data: &[u8]) -> Vec<u8> {
-        let mut e = Enc {
-            l: 0,
-            h: 0xffff,
-            pending: 0,
-            shifts: 0,
-            arith: vec![],
-            raws: vec![],
-        };
+        let mut e = Enc { l: 0, h: 0xffff, pending: 0, shifts: 0, arith: vec![], raws: vec![] };
         let mask = q.window.len() - 1;
         let mut i = 0;
         while i < data.len() {
@@ -341,9 +283,7 @@ pub(crate) mod tests {
             let mut best = (0, 0);
             for d in 1..=300usize.min(q.window.len()) {
                 let mut n = 0;
-                while n < (data.len() - i).min(40)
-                    && q.window[(q.at + q.window.len() - d + n % d) & mask] == data[i + n]
-                {
+                while n < (data.len() - i).min(40) && q.window[(q.at + q.window.len() - d + n % d) & mask] == data[i + n] {
                     n += 1;
                 }
                 if n > best.0 {
@@ -352,12 +292,7 @@ pub(crate) mod tests {
             }
             let (n, d) = best;
             // The slot a distance falls in.
-            let slot_of = |dist: usize| {
-                (0..42)
-                    .rev()
-                    .find(|&s| slot(s).0 as usize <= dist - 1)
-                    .unwrap()
-            };
+            let slot_of = |dist: usize| (0..42).rev().find(|&s| slot(s).0 as usize <= dist - 1).unwrap();
             if n >= 3 {
                 let s = slot_of(d);
                 let (base, extra) = slot(s);
@@ -366,10 +301,7 @@ pub(crate) mod tests {
                     e.symbol(if n == 3 { &mut q.pos3 } else { &mut q.pos4 }, s as u16);
                 } else {
                     e.symbol(&mut q.selector, 6);
-                    let l = (0..27)
-                        .rev()
-                        .find(|&l| LENGTH_BASE[l] as usize + 5 <= n)
-                        .unwrap();
+                    let l = (0..27).rev().find(|&l| LENGTH_BASE[l] as usize + 5 <= n).unwrap();
                     e.symbol(&mut q.len_long, l as u16);
                     e.raw(n as u32 - 5 - LENGTH_BASE[l], u32::from(LENGTH_EXTRA[l]));
                     e.symbol(&mut q.pos_long, s as u16);
@@ -403,13 +335,7 @@ pub(crate) mod tests {
             }
             bits.extend(e.arith.get(k));
         }
-        bits.chunks(8)
-            .map(|c| {
-                c.iter()
-                    .enumerate()
-                    .fold(0u8, |a, (i, &b)| a | u8::from(b) << (7 - i))
-            })
-            .collect()
+        bits.chunks(8).map(|c| c.iter().enumerate().fold(0u8, |a, (i, &b)| a | u8::from(b) << (7 - i))).collect()
     }
 
     #[test]
@@ -420,12 +346,7 @@ pub(crate) mod tests {
                 .iter()
                 .cycle()
                 .take(3000)
-                .chain(
-                    (0..2000u32)
-                        .map(|i| (i * 7 % 251) as u8)
-                        .collect::<Vec<_>>()
-                        .iter(),
-                )
+                .chain((0..2000u32).map(|i| (i * 7 % 251) as u8).collect::<Vec<_>>().iter())
                 .copied()
                 .collect();
             // Two blocks: the models and the window stay between them.
@@ -456,9 +377,7 @@ pub(crate) mod tests {
     fn nonsense_never_runs_away() {
         let mut q = Quantum::new(12);
         for seed in 0..200u32 {
-            let junk: Vec<u8> = (0..300u32)
-                .map(|i| (i.wrapping_mul(seed + 3) >> 3) as u8 ^ seed as u8)
-                .collect();
+            let junk: Vec<u8> = (0..300u32).map(|i| (i.wrapping_mul(seed + 3) >> 3) as u8 ^ seed as u8).collect();
             let mut out = vec![];
             let _ = q.block(&junk, BLOCK, false, &mut out);
             assert!(out.len() <= BLOCK);

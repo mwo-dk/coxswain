@@ -109,22 +109,15 @@ impl Lines {
     // ponytail: a side that large is only ever copied from (it cannot be changed here); one
     // that changed after the copy makes saving the other side fail, as it did before.
     fn hold(&mut self, path: &Path) -> bool {
-        let Source::File(_) = &self.source else {
-            return true;
-        };
-        let unchanged = || {
-            self.stamp
-                .is_some_and(|st| !crate::edit::changed(path, &st))
-        };
+        let Source::File(_) = &self.source else { return true };
+        let unchanged = || self.stamp.is_some_and(|st| !crate::edit::changed(path, &st));
         if std::fs::metadata(path).is_ok_and(|m| m.len() > crate::edit::MOST) {
             return true;
         }
         if !unchanged() {
             return false;
         }
-        let Ok(bytes) = std::fs::read(path) else {
-            return false;
-        };
+        let Ok(bytes) = std::fs::read(path) else { return false };
         if !unchanged() || (bytes.len() as u64) < self.starts.last().copied().unwrap_or(0) {
             return false;
         }
@@ -135,9 +128,7 @@ impl Lines {
     /// One line's bytes as text with nothing lost: strict UTF-8, or Windows-1252 byte for byte.
     fn decode(&self, line: &[u8]) -> Option<String> {
         match (&self.source, self.encoding) {
-            (Source::File(_) | Source::Held(_), Encoding::Windows1252) => {
-                Some(crate::view::cp1252(line))
-            }
+            (Source::File(_) | Source::Held(_), Encoding::Windows1252) => Some(crate::view::cp1252(line)),
             _ => String::from_utf8(line.to_vec()).ok(),
         }
     }
@@ -155,18 +146,10 @@ impl Lines {
             crate::view::decode_line(&raw[..raw.len().min(LONGEST)], self.utf8)
         };
         match &self.source {
-            Source::Text(t) => (a..b)
-                .map(|i| span(i))
-                .map(|(s, e)| tidy(&t.as_bytes()[s as usize..e as usize]))
-                .collect(),
-            Source::Held(h) => (a..b)
-                .map(|i| span(i))
-                .map(|(s, e)| tidy(&h[s as usize..e as usize]))
-                .collect(),
+            Source::Text(t) => (a..b).map(|i| span(i)).map(|(s, e)| tidy(&t.as_bytes()[s as usize..e as usize])).collect(),
+            Source::Held(h) => (a..b).map(|i| span(i)).map(|(s, e)| tidy(&h[s as usize..e as usize])).collect(),
             Source::File(p) => {
-                let Ok(mut f) = std::fs::File::open(p) else {
-                    return vec![String::new(); b - a];
-                };
+                let Ok(mut f) = std::fs::File::open(p) else { return vec![String::new(); b - a] };
                 let mut out = Vec::with_capacity(b - a);
                 let mut buf = vec![];
                 for i in a..b {
@@ -213,13 +196,7 @@ fn hash_line(line: &[u8], options: Options) -> u64 {
 }
 
 /// Lines of `text` (from `from` on): where each starts, and its hash.
-fn index(
-    r: &mut impl BufRead,
-    from: u64,
-    options: Options,
-    read: &AtomicU64,
-    stop: &AtomicBool,
-) -> Result<(Vec<u64>, Vec<u64>, bool, bool, bool), String> {
+fn index(r: &mut impl BufRead, from: u64, options: Options, read: &AtomicU64, stop: &AtomicBool) -> Result<(Vec<u64>, Vec<u64>, bool, bool, bool), String> {
     let (mut starts, mut hashes) = (vec![from], vec![]);
     let (mut at, mut line, mut crlf, mut cut) = (from, Vec::new(), 0usize, false);
     let mut last_eol = true;
@@ -229,11 +206,7 @@ fn index(
         }
         line.clear();
         // A line longer than `LONGEST` is hashed by its start, and its rest is passed over.
-        let n = r
-            .by_ref()
-            .take(LONGEST as u64 * 4)
-            .read_until(b'\n', &mut line)
-            .map_err(|e| e.to_string())?;
+        let n = r.by_ref().take(LONGEST as u64 * 4).read_until(b'\n', &mut line).map_err(|e| e.to_string())?;
         if n == 0 {
             break;
         }
@@ -277,19 +250,11 @@ fn index(
 }
 
 /// One side read: a text file as it is, a UTF-16 one as UTF-8, a document by its text.
-fn lines_of(
-    path: &Path,
-    document: bool,
-    options: Options,
-    read: &AtomicU64,
-    stop: &AtomicBool,
-) -> Result<Lines, String> {
+fn lines_of(path: &Path, document: bool, options: Options, read: &AtomicU64, stop: &AtomicBool) -> Result<Lines, String> {
     let meta = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let stamp = Some(crate::edit::Stamp::of(&meta));
     let mut head = vec![0u8; 64 * 1024];
-    let n = std::fs::File::open(path)
-        .and_then(|mut f| f.read(&mut head))
-        .map_err(|e| e.to_string())?;
+    let n = std::fs::File::open(path).and_then(|mut f| f.read(&mut head)).map_err(|e| e.to_string())?;
     head.truncate(n);
     let utf16 = head.starts_with(&[0xff, 0xfe]) || head.starts_with(&[0xfe, 0xff]);
     let text = if document && !super::looks_like_text(path) {
@@ -304,26 +269,12 @@ fn lines_of(
     };
     if let Some((t, encoding)) = text {
         read.fetch_add(meta.len(), Ordering::Relaxed);
-        let (starts, hashes, crlf, eol, cut) =
-            index(&mut t.as_bytes(), 0, options, &AtomicU64::new(0), stop)?;
-        return Ok(Lines {
-            source: Source::Text(t),
-            starts,
-            hashes,
-            utf8: true,
-            encoding,
-            crlf,
-            eol_at_end: eol,
-            stamp: stamp.filter(|_| !document),
-            cut,
-        });
+        let (starts, hashes, crlf, eol, cut) = index(&mut t.as_bytes(), 0, options, &AtomicU64::new(0), stop)?;
+        return Ok(Lines { source: Source::Text(t), starts, hashes, utf8: true, encoding, crlf, eol_at_end: eol, stamp: stamp.filter(|_| !document), cut });
     }
     let bom = head.starts_with(&[0xef, 0xbb, 0xbf]);
     let utf8 = crate::view::is_utf8(&head[if bom { 3 } else { 0 }..]);
-    let mut f = std::io::BufReader::with_capacity(
-        1 << 20,
-        std::fs::File::open(path).map_err(|e| e.to_string())?,
-    );
+    let mut f = std::io::BufReader::with_capacity(1 << 20, std::fs::File::open(path).map_err(|e| e.to_string())?);
     let from = if bom { 3 } else { 0 };
     f.seek(SeekFrom::Start(from)).map_err(|e| e.to_string())?;
     let (starts, hashes, crlf, eol, cut) = index(&mut f, from, options, read, stop)?;
@@ -332,17 +283,7 @@ fn lines_of(
         (false, true) => Encoding::Utf8,
         (false, false) => Encoding::Windows1252,
     };
-    Ok(Lines {
-        source: Source::File(path.to_path_buf()),
-        starts,
-        hashes,
-        utf8: utf8 || bom,
-        encoding,
-        crlf,
-        eol_at_end: eol,
-        stamp,
-        cut,
-    })
+    Ok(Lines { source: Source::File(path.to_path_buf()), starts, hashes, utf8: utf8 || bom, encoding, crlf, eol_at_end: eol, stamp, cut })
 }
 
 /// A stretch of both sides: the same lines, or a change (a hunk).
@@ -444,10 +385,7 @@ pub fn words(a: &str, b: &str) -> (Vec<(usize, usize)>, Vec<(usize, usize)>) {
     if a.len() > WORDS_MOST || b.len() > WORDS_MOST {
         return (vec![(0, a.len())], vec![(0, b.len())]);
     }
-    let diff = similar::TextDiff::configure()
-        .algorithm(Algorithm::Patience)
-        .timeout(Duration::from_millis(50))
-        .diff_words(a, b);
+    let diff = similar::TextDiff::configure().algorithm(Algorithm::Patience).timeout(Duration::from_millis(50)).diff_words(a, b);
     let (mut ma, mut mb) = (vec![], vec![]);
     let (mut ia, mut ib) = (0usize, 0usize);
     let add = |v: &mut Vec<(usize, usize)>, s: usize, e: usize| match v.last_mut() {
@@ -480,33 +418,13 @@ pub fn words(a: &str, b: &str) -> (Vec<(usize, usize)>, Vec<(usize, usize)>) {
 
 impl Compare {
     /// `a` and `b` read and compared; `stop` ends it early.
-    pub fn open(
-        a: &Path,
-        b: &Path,
-        kind: Kind,
-        options: Options,
-        read: &AtomicU64,
-        stop: &AtomicBool,
-    ) -> Result<Compare, String> {
+    pub fn open(a: &Path, b: &Path, kind: Kind, options: Options, read: &AtomicU64, stop: &AtomicBool) -> Result<Compare, String> {
         let document = kind == Kind::Document;
-        let sides = [
-            lines_of(a, document, options, read, stop)?,
-            lines_of(b, document, options, read, stop)?,
-        ];
+        let sides = [lines_of(a, document, options, read, stop)?, lines_of(b, document, options, read, stop)?];
         let (ha, hb) = (&sides[0].hashes, &sides[1].hashes);
         let pre = ha.iter().zip(hb).take_while(|(x, y)| x == y).count();
-        let post = ha[pre..]
-            .iter()
-            .rev()
-            .zip(hb[pre..].iter().rev())
-            .take_while(|(x, y)| x == y)
-            .count();
-        let ops = similar::capture_diff_slices_deadline(
-            Algorithm::Histogram,
-            &ha[pre..ha.len() - post],
-            &hb[pre..hb.len() - post],
-            Some(Instant::now() + PATIENCE),
-        );
+        let post = ha[pre..].iter().rev().zip(hb[pre..].iter().rev()).take_while(|(x, y)| x == y).count();
+        let ops = similar::capture_diff_slices_deadline(Algorithm::Histogram, &ha[pre..ha.len() - post], &hb[pre..hb.len() - post], Some(Instant::now() + PATIENCE));
         let mut segs: Vec<Seg> = vec![];
         let mut push = |at: [usize; 2], len: [usize; 2], same: bool| {
             if len == [0, 0] {
@@ -518,22 +436,13 @@ impl Compare {
                     last.len[0] += len[0];
                     last.len[1] += len[1];
                 }
-                _ => segs.push(Seg {
-                    at,
-                    len,
-                    hunk: (!same).then_some(0),
-                    taken: None,
-                }),
+                _ => segs.push(Seg { at, len, hunk: (!same).then_some(0), taken: None }),
             }
         };
         push([0, 0], [pre, pre], true);
         for op in &ops {
             let (o, n) = (op.old_range(), op.new_range());
-            push(
-                [o.start + pre, n.start + pre],
-                [o.len(), n.len()],
-                matches!(op, DiffOp::Equal { .. }),
-            );
+            push([o.start + pre, n.start + pre], [o.len(), n.len()], matches!(op, DiffOp::Equal { .. }));
         }
         push([ha.len() - post, hb.len() - post], [post, post], true);
         let mut h = 0;
@@ -542,20 +451,8 @@ impl Compare {
             h += 1;
         }
         let small = |p: &Path| std::fs::metadata(p).is_ok_and(|m| m.len() <= crate::edit::MOST);
-        let editable = [
-            !document && small(a) && !sides[0].cut,
-            !document && small(b) && !sides[1].cut,
-        ];
-        let mut c = Compare {
-            sides,
-            paths: [a.to_path_buf(), b.to_path_buf()],
-            segs,
-            firsts: [vec![], vec![]],
-            taken: vec![],
-            dirty: [false; 2],
-            kind,
-            editable,
-        };
+        let editable = [!document && small(a) && !sides[0].cut, !document && small(b) && !sides[1].cut];
+        let mut c = Compare { sides, paths: [a.to_path_buf(), b.to_path_buf()], segs, firsts: [vec![], vec![]], taken: vec![], dirty: [false; 2], kind, editable };
         c.count();
         Ok(c)
     }
@@ -580,17 +477,10 @@ impl Compare {
     }
 
     pub fn summary(&self) -> Summary {
-        let hunks = self
-            .segs
-            .iter()
-            .filter(|s| s.hunk.is_some() && s.taken.is_none());
+        let hunks = self.segs.iter().filter(|s| s.hunk.is_some() && s.taken.is_none());
         let (removed, added) = hunks.fold((0, 0), |(r, a), s| (r + s.len[0], a + s.len[1]));
         Summary {
-            changes: self
-                .segs
-                .iter()
-                .filter(|s| s.hunk.is_some() && s.taken.is_none())
-                .count(),
+            changes: self.segs.iter().filter(|s| s.hunk.is_some() && s.taken.is_none()).count(),
             lines: [self.sides[0].len(), self.sides[1].len()],
             removed,
             added,
@@ -605,10 +495,7 @@ impl Compare {
 
     /// The stretch row `row` is in.
     fn seg_of(&self, view: View, row: usize) -> usize {
-        self.firsts[view as usize]
-            .partition_point(|&f| f <= row)
-            .saturating_sub(1)
-            .min(self.segs.len().saturating_sub(1))
+        self.firsts[view as usize].partition_point(|&f| f <= row).saturating_sub(1).min(self.segs.len().saturating_sub(1))
     }
 
     /// Line numbers each side has now at the start of stretch `k` (changes copied counted).
@@ -643,36 +530,16 @@ impl Compare {
     }
 
     /// Rows `skip..skip + want` of stretch `s`, whose lines are numbered from `nums` + 1.
-    fn seg_rows(
-        &self,
-        view: View,
-        s: &Seg,
-        nums: [usize; 2],
-        skip: usize,
-        want: usize,
-        out: &mut Vec<Row>,
-    ) {
-        let cell = |no: usize, text: String, marks| Cell {
-            no: no + 1,
-            text,
-            marks,
-        };
+    fn seg_rows(&self, view: View, s: &Seg, nums: [usize; 2], skip: usize, want: usize, out: &mut Vec<Row>) {
+        let cell = |no: usize, text: String, marks| Cell { no: no + 1, text, marks };
         match (s.hunk, s.taken) {
             (None, _) | (Some(_), Some(_)) => {
                 let from = s.taken.unwrap_or(0);
                 let lines = self.sides[from].read(s.at[from] + skip, s.at[from] + skip + want);
-                let other = if s.taken.is_none() {
-                    self.sides[1].read(s.at[1] + skip, s.at[1] + skip + want)
-                } else {
-                    lines.clone()
-                };
+                let other = if s.taken.is_none() { self.sides[1].read(s.at[1] + skip, s.at[1] + skip + want) } else { lines.clone() };
                 for (i, (l, r)) in lines.into_iter().zip(other).enumerate() {
                     out.push(Row {
-                        tag: if s.taken.is_some() {
-                            Tag::Taken
-                        } else {
-                            Tag::Same
-                        },
+                        tag: if s.taken.is_some() { Tag::Taken } else { Tag::Same },
                         hunk: s.hunk,
                         left: Some(cell(nums[0] + skip + i, l, vec![])),
                         right: Some(cell(nums[1] + skip + i, r, vec![])),
@@ -683,18 +550,8 @@ impl Compare {
                 let [la, lb] = s.len;
                 // Only lines that have a partner get their words compared.
                 let pair = |i: usize| -> (Option<String>, Option<String>) {
-                    let l = (i < la).then(|| {
-                        self.sides[0]
-                            .read(s.at[0] + i, s.at[0] + i + 1)
-                            .pop()
-                            .unwrap_or_default()
-                    });
-                    let r = (i < lb).then(|| {
-                        self.sides[1]
-                            .read(s.at[1] + i, s.at[1] + i + 1)
-                            .pop()
-                            .unwrap_or_default()
-                    });
+                    let l = (i < la).then(|| self.sides[0].read(s.at[0] + i, s.at[0] + i + 1).pop().unwrap_or_default());
+                    let r = (i < lb).then(|| self.sides[1].read(s.at[1] + i, s.at[1] + i + 1).pop().unwrap_or_default());
                     (l, r)
                 };
                 let marked = |l: &Option<String>, r: &Option<String>| match (l, r) {
@@ -713,36 +570,17 @@ impl Compare {
                                 (Some(_), None) => Tag::Removed,
                                 _ => Tag::Added,
                             };
-                            out.push(Row {
-                                tag,
-                                hunk: Some(h),
-                                left: l.map(|t| cell(nums[0] + row, t, ml)),
-                                right: r.map(|t| cell(nums[1] + row, t, mr)),
-                            });
+                            out.push(Row { tag, hunk: Some(h), left: l.map(|t| cell(nums[0] + row, t, ml)), right: r.map(|t| cell(nums[1] + row, t, mr)) });
                         }
                         View::Inline => {
                             // The old lines, then the new, each marked against its partner.
-                            let (i, old) = if row < la {
-                                (row, true)
-                            } else {
-                                (row - la, false)
-                            };
+                            let (i, old) = if row < la { (row, true) } else { (row - la, false) };
                             let (l, r) = pair(i);
                             let (ml, mr) = marked(&l, &r);
                             out.push(if old {
-                                Row {
-                                    tag: Tag::Removed,
-                                    hunk: Some(h),
-                                    left: l.map(|t| cell(nums[0] + i, t, ml)),
-                                    right: None,
-                                }
+                                Row { tag: Tag::Removed, hunk: Some(h), left: l.map(|t| cell(nums[0] + i, t, ml)), right: None }
                             } else {
-                                Row {
-                                    tag: Tag::Added,
-                                    hunk: Some(h),
-                                    left: None,
-                                    right: r.map(|t| cell(nums[1] + i, t, mr)),
-                                }
+                                Row { tag: Tag::Added, hunk: Some(h), left: None, right: r.map(|t| cell(nums[1] + i, t, mr)) }
                             });
                         }
                     }
@@ -754,17 +592,8 @@ impl Compare {
     /// The first row of the change after (or before, `back`) row `row`, none past the last.
     pub fn next(&self, view: View, row: usize, back: bool) -> Option<usize> {
         let firsts = &self.firsts[view as usize];
-        let starts = self
-            .segs
-            .iter()
-            .enumerate()
-            .filter(|(_, s)| s.hunk.is_some() && s.taken.is_none())
-            .map(|(k, _)| firsts[k]);
-        if back {
-            starts.filter(|&r| r < row).last()
-        } else {
-            starts.into_iter().find(|&r| r > row)
-        }
+        let starts = self.segs.iter().enumerate().filter(|(_, s)| s.hunk.is_some() && s.taken.is_none()).map(|(k, _)| firsts[k]);
+        if back { starts.filter(|&r| r < row).last() } else { starts.into_iter().find(|&r| r > row) }
     }
 
     /// The change row `row` is in, if it is in one not copied yet.
@@ -778,12 +607,7 @@ impl Compare {
     /// are held as they were read from then on, so saving needs neither file as it is now.
     pub fn take(&mut self, hunk: usize, from: Side) -> Result<(), String> {
         let to = from ^ 1;
-        let Some(k) = self
-            .segs
-            .iter()
-            .position(|s| s.hunk == Some(hunk) && s.taken.is_none())
-            .filter(|_| self.editable[to])
-        else {
+        let Some(k) = self.segs.iter().position(|s| s.hunk == Some(hunk) && s.taken.is_none()).filter(|_| self.editable[to]) else {
             return Err(crate::t!("compare.read_only"));
         };
         for side in [to, from] {
@@ -821,10 +645,7 @@ impl Compare {
             }
             let l = &self.sides[from];
             // A side held is read as it was; one still on the disk only while unchanged.
-            if matches!(l.source, Source::File(_))
-                && l.stamp
-                    .is_some_and(|st| crate::edit::changed(&self.paths[from], &st))
-            {
+            if matches!(l.source, Source::File(_)) && l.stamp.is_some_and(|st| crate::edit::changed(&self.paths[from], &st)) {
                 return Err(SaveError::Io(crate::t!("compare.cannot_save")));
             }
             let raw = l.raw(a, b).map_err(|e| SaveError::Io(e.to_string()))?;
@@ -833,10 +654,7 @@ impl Compare {
                 let line = &raw[(l.starts[i] - base) as usize..(l.starts[i + 1] - base) as usize];
                 let line = line.strip_suffix(b"\n").unwrap_or(line);
                 let line = line.strip_suffix(b"\r").unwrap_or(line);
-                text.push_str(
-                    &l.decode(line)
-                        .ok_or_else(|| SaveError::Io(crate::t!("compare.cannot_save")))?,
-                );
+                text.push_str(&l.decode(line).ok_or_else(|| SaveError::Io(crate::t!("compare.cannot_save")))?);
                 text.push('\n');
             }
             eol = if b == l.len() { l.eol_at_end } else { true };
@@ -859,10 +677,7 @@ impl Compare {
                 continue;
             }
             let l = &self.sides[side];
-            if !force
-                && l.stamp
-                    .is_some_and(|st| crate::edit::changed(&self.paths[side], &st))
-            {
+            if !force && l.stamp.is_some_and(|st| crate::edit::changed(&self.paths[side], &st)) {
                 return Err(SaveError::Changed);
             }
             let text = self.text(side)?;
@@ -874,13 +689,7 @@ impl Compare {
         for (side, text) in texts.into_iter().enumerate() {
             let Some(text) = text else { continue };
             let l = &self.sides[side];
-            crate::edit::save(
-                &self.paths[side],
-                &text,
-                l.encoding,
-                l.crlf,
-                if force { None } else { l.stamp.as_ref() },
-            )?;
+            crate::edit::save(&self.paths[side], &text, l.encoding, l.crlf, if force { None } else { l.stamp.as_ref() })?;
             self.dirty[side] = false;
         }
         Ok(())
@@ -901,38 +710,17 @@ mod tests {
         let (pa, pb) = (d.join("a.txt"), d.join("b.txt"));
         std::fs::write(&pa, a).unwrap();
         std::fs::write(&pb, b).unwrap();
-        (
-            Compare::open(
-                &pa,
-                &pb,
-                Kind::Text,
-                options,
-                &AtomicU64::new(0),
-                &AtomicBool::new(false),
-            )
-            .unwrap(),
-            d,
-        )
+        (Compare::open(&pa, &pb, Kind::Text, options, &AtomicU64::new(0), &AtomicBool::new(false)).unwrap(), d)
     }
 
     #[test]
     fn rows_side_by_side_and_inline() {
-        let (c, d) = compare(
-            "one\ntwo\nthree\nfour\n",
-            "one\nTWO 2\nthree\nfour\nfive\n",
-            Options::default(),
-        );
+        let (c, d) = compare("one\ntwo\nthree\nfour\n", "one\nTWO 2\nthree\nfour\nfive\n", Options::default());
         let s = c.summary();
         assert_eq!((s.changes, s.removed, s.added), (2, 1, 2));
         let rows = c.rows(View::Split, 0, 100);
-        assert_eq!(
-            rows.iter().map(|r| r.tag).collect::<Vec<_>>(),
-            [Tag::Same, Tag::Changed, Tag::Same, Tag::Same, Tag::Added]
-        );
-        assert_eq!(
-            rows[4].right.as_ref().map(|c| (c.no, c.text.as_str())),
-            Some((5, "five"))
-        );
+        assert_eq!(rows.iter().map(|r| r.tag).collect::<Vec<_>>(), [Tag::Same, Tag::Changed, Tag::Same, Tag::Same, Tag::Added]);
+        assert_eq!(rows[4].right.as_ref().map(|c| (c.no, c.text.as_str())), Some((5, "five")));
         assert!(rows[4].left.is_none());
         let inline = c.rows(View::Inline, 1, 2);
         assert_eq!(inline[0].left.as_ref().unwrap().text, "two");
@@ -947,14 +735,7 @@ mod tests {
 
     #[test]
     fn options_set_spaces_and_case_aside() {
-        let (c, d) = compare(
-            "a  b\nC\n",
-            "a b\nc\n",
-            Options {
-                whitespace: true,
-                case: true,
-            },
-        );
+        let (c, d) = compare("a  b\nC\n", "a b\nc\n", Options { whitespace: true, case: true });
         assert_eq!(c.summary().changes, 0);
         std::fs::remove_dir_all(d).unwrap();
         let (c, d) = compare("a  b\nC\n", "a b\nc\n", Options::default());
@@ -970,11 +751,7 @@ mod tests {
 
     #[test]
     fn a_change_copied_saved_and_undone() {
-        let (mut c, d) = compare(
-            "one\r\ntwo\r\nthree\r\n",
-            "one\nTWO\nthree\nfour",
-            Options::default(),
-        );
+        let (mut c, d) = compare("one\r\ntwo\r\nthree\r\n", "one\nTWO\nthree\nfour", Options::default());
         assert_eq!(c.summary().changes, 2);
         let first = c.hunk_at(View::Split, 1).unwrap();
         assert!(c.take(first, 0).is_ok());
@@ -983,28 +760,14 @@ mod tests {
         assert_eq!(c.undo(View::Split), Some(1));
         assert!(c.take(first, 0).is_ok());
         c.save(false).unwrap();
-        assert_eq!(
-            std::fs::read_to_string(d.join("b.txt")).unwrap(),
-            "one\ntwo\nthree\nfour"
-        );
+        assert_eq!(std::fs::read_to_string(d.join("b.txt")).unwrap(), "one\ntwo\nthree\nfour");
         // A side written is read again before anything more is taken from it.
-        let mut c = Compare::open(
-            &d.join("a.txt"),
-            &d.join("b.txt"),
-            Kind::Text,
-            Options::default(),
-            &AtomicU64::new(0),
-            &AtomicBool::new(false),
-        )
-        .unwrap();
+        let mut c = Compare::open(&d.join("a.txt"), &d.join("b.txt"), Kind::Text, Options::default(), &AtomicU64::new(0), &AtomicBool::new(false)).unwrap();
         // The other way, onto the CRLF file: its line endings stay.
         let last = c.hunk_at(View::Split, 3).unwrap();
         assert!(c.take(last, 1).is_ok());
         c.save(false).unwrap();
-        assert_eq!(
-            std::fs::read_to_string(d.join("a.txt")).unwrap(),
-            "one\r\ntwo\r\nthree\r\nfour"
-        );
+        assert_eq!(std::fs::read_to_string(d.join("a.txt")).unwrap(), "one\r\ntwo\r\nthree\r\nfour");
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -1017,28 +780,12 @@ mod tests {
         std::fs::write(&pa, &left).unwrap();
         // Windows-1252: é is one byte, and a "\xc3\xa9" that would read as UTF-8 é stays two.
         std::fs::write(&pb, b"caf\xe9 \xc3\xa9\nsame\n").unwrap();
-        let mut c = Compare::open(
-            &pa,
-            &pb,
-            Kind::Text,
-            Options::default(),
-            &AtomicU64::new(0),
-            &AtomicBool::new(false),
-        )
-        .unwrap();
+        let mut c = Compare::open(&pa, &pb, Kind::Text, Options::default(), &AtomicU64::new(0), &AtomicBool::new(false)).unwrap();
         assert!(c.take(0, 0).is_ok());
         c.save(false).unwrap();
         assert_eq!(std::fs::read_to_string(&pb).unwrap(), left);
         std::fs::write(&pb, b"caf\xe9 \xc3\xa9\nsame\n").unwrap();
-        let mut c = Compare::open(
-            &pa,
-            &pb,
-            Kind::Text,
-            Options::default(),
-            &AtomicU64::new(0),
-            &AtomicBool::new(false),
-        )
-        .unwrap();
+        let mut c = Compare::open(&pa, &pb, Kind::Text, Options::default(), &AtomicU64::new(0), &AtomicBool::new(false)).unwrap();
         assert!(c.take(0, 1).is_ok());
         c.save(false).unwrap();
         // The line as text, in the left file's UTF-8: é stays é, and the two bytes stay Ã©.
@@ -1063,14 +810,8 @@ mod tests {
         std::thread::sleep(Duration::from_millis(20));
         std::fs::write(d.join("b.txt"), "inserted\nlines\ntwo\nsame\ny\n").unwrap();
         c.save(false).unwrap();
-        assert_eq!(
-            std::fs::read_to_string(d.join("a.txt")).unwrap(),
-            "one\nsame\ny\n"
-        );
-        assert_eq!(
-            std::fs::read_to_string(d.join("b.txt")).unwrap(),
-            "inserted\nlines\ntwo\nsame\ny\n"
-        );
+        assert_eq!(std::fs::read_to_string(d.join("a.txt")).unwrap(), "one\nsame\ny\n");
+        assert_eq!(std::fs::read_to_string(d.join("b.txt")).unwrap(), "inserted\nlines\ntwo\nsame\ny\n");
         std::fs::remove_dir_all(d).unwrap();
 
         // Changed before the copy: it is not copied from, and says why.
@@ -1100,10 +841,7 @@ mod tests {
         std::fs::write(d.join("b.txt"), "a longer first line\nsame\ny\n").unwrap();
         assert_eq!(c.save(false), Err(SaveError::Changed));
         c.save(true).unwrap();
-        assert_eq!(
-            std::fs::read_to_string(d.join("b.txt")).unwrap(),
-            "second\nsame\nx\n"
-        );
+        assert_eq!(std::fs::read_to_string(d.join("b.txt")).unwrap(), "second\nsame\nx\n");
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -1113,14 +851,8 @@ mod tests {
         assert!(c.take(0, 0).is_ok(), "a over b");
         assert!(c.take(1, 1).is_ok(), "y over x");
         c.save(false).unwrap();
-        assert_eq!(
-            std::fs::read_to_string(d.join("a.txt")).unwrap(),
-            "a\nsame\ny\n"
-        );
-        assert_eq!(
-            std::fs::read_to_string(d.join("b.txt")).unwrap(),
-            "a\nsame\ny\n"
-        );
+        assert_eq!(std::fs::read_to_string(d.join("a.txt")).unwrap(), "a\nsame\ny\n");
+        assert_eq!(std::fs::read_to_string(d.join("b.txt")).unwrap(), "a\nsame\ny\n");
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -1131,23 +863,11 @@ mod tests {
         std::fs::write(&pa, "日\nsame\nx\n").unwrap();
         // Windows-1252, which has no 日.
         std::fs::write(&pb, b"caf\xe9\nsame\ny\n").unwrap();
-        let mut c = Compare::open(
-            &pa,
-            &pb,
-            Kind::Text,
-            Options::default(),
-            &AtomicU64::new(0),
-            &AtomicBool::new(false),
-        )
-        .unwrap();
+        let mut c = Compare::open(&pa, &pb, Kind::Text, Options::default(), &AtomicU64::new(0), &AtomicBool::new(false)).unwrap();
         assert!(c.take(0, 0).is_ok(), "日 over café");
         assert!(c.take(1, 1).is_ok(), "y over x");
         assert!(matches!(c.save(false), Err(SaveError::Unencodable('日'))));
-        assert_eq!(
-            std::fs::read_to_string(&pa).unwrap(),
-            "日\nsame\nx\n",
-            "the left side is not written either"
-        );
+        assert_eq!(std::fs::read_to_string(&pa).unwrap(), "日\nsame\nx\n", "the left side is not written either");
         std::fs::remove_dir_all(d).unwrap();
     }
 }

@@ -171,8 +171,7 @@ fn input(name: &str, make: impl FnOnce(&Path) -> io::Result<()>) -> Option<PathB
         return Some(at);
     }
     // `COXSWAIN_BENCH_INPUTS=games-2m-flat.7z,…`: only those are made.
-    if std::env::var("COXSWAIN_BENCH_INPUTS").is_ok_and(|only| !only.split(',').any(|o| o == name))
-    {
+    if std::env::var("COXSWAIN_BENCH_INPUTS").is_ok_and(|only| !only.split(',').any(|o| o == name)) {
         return None;
     }
     let part = dir().join(format!("{name}.part"));
@@ -421,13 +420,7 @@ fn xls(to: &Path) -> io::Result<()> {
         biff(&mut out, 0x0809, &[0, 6, 5, 0]);
         for (n, start) in starts.iter().enumerate() {
             let name = format!("Data {}", n + 1);
-            let data = [
-                &(*start as u32).to_le_bytes()[..],
-                &[0, 0],
-                &[name.len() as u8, 0],
-                name.as_bytes(),
-            ]
-            .concat();
+            let data = [&(*start as u32).to_le_bytes()[..], &[0, 0], &[name.len() as u8, 0], name.as_bytes()].concat();
             biff(&mut out, 0x0085, &data);
         }
         for (n, r) in records.iter().enumerate() {
@@ -481,14 +474,7 @@ fn xlsb(to: &Path) -> io::Result<()> {
     let mut w = Words::new(37);
     let counted = |text: &str| {
         let units: Vec<u16> = text.encode_utf16().collect();
-        [
-            &(units.len() as u32).to_le_bytes()[..],
-            &units
-                .iter()
-                .flat_map(|u| u.to_le_bytes())
-                .collect::<Vec<u8>>(),
-        ]
-        .concat()
+        [&(units.len() as u32).to_le_bytes()[..], &units.iter().flat_map(|u| u.to_le_bytes()).collect::<Vec<u8>>()].concat()
     };
     let mut sst = vec![];
     for _ in 0..strings {
@@ -497,29 +483,13 @@ fn xlsb(to: &Path) -> io::Result<()> {
     let mut sheet = vec![];
     let mut row = 0u32;
     while (sheet.len() as u64) < PART {
-        brt(
-            &mut sheet,
-            0x00,
-            &[&row.to_le_bytes()[..], &[0; 21]].concat(),
-        );
+        brt(&mut sheet, 0x00, &[&row.to_le_bytes()[..], &[0; 21]].concat());
         for column in 0..8u32 {
             let head = [&column.to_le_bytes()[..], &[0, 0, 0, 0]].concat();
             if column % 2 == 0 {
-                brt(
-                    &mut sheet,
-                    0x07,
-                    &[&head[..], &(w.next() as u32 % strings).to_le_bytes()].concat(),
-                );
+                brt(&mut sheet, 0x07, &[&head[..], &(w.next() as u32 % strings).to_le_bytes()].concat());
             } else {
-                brt(
-                    &mut sheet,
-                    0x02,
-                    &[
-                        &head[..],
-                        &((w.next() as u32 % 100_000) << 2 | 2).to_le_bytes(),
-                    ]
-                    .concat(),
-                );
+                brt(&mut sheet, 0x02, &[&head[..], &((w.next() as u32 % 100_000) << 2 | 2).to_le_bytes()].concat());
             }
         }
         row += 1;
@@ -527,17 +497,7 @@ fn xlsb(to: &Path) -> io::Result<()> {
     let mut book = vec![];
     brt(&mut book, 0x83, &[]);
     brt(&mut book, 0x8F, &[]);
-    brt(
-        &mut book,
-        0x9C,
-        &[
-            &[0u8; 4][..],
-            &1u32.to_le_bytes(),
-            &counted("rId1"),
-            &counted("Data"),
-        ]
-        .concat(),
-    );
+    brt(&mut book, 0x9C, &[&[0u8; 4][..], &1u32.to_le_bytes(), &counted("rId1"), &counted("Data")].concat());
     brt(&mut book, 0x90, &[]);
     brt(&mut book, 0x84, &[]);
     let rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -781,25 +741,13 @@ fn seven_many(to: &Path, n: usize) -> io::Result<()> {
             let name = if i + 1 == n {
                 "kgs-19-2019-games/last.sgf".to_string()
             } else {
-                format!(
-                    "kgs-19-2019-games/{:02}/{}-vs-{}-{i:07}.sgf",
-                    i % 12,
-                    words.word().to_string(),
-                    words.word().to_string()
-                )
+                format!("kgs-19-2019-games/{:02}/{}-vs-{}-{i:07}.sgf", i % 12, words.word().to_string(), words.word().to_string())
             };
             entries.push(sevenz_rust2::ArchiveEntry::new_file(&name));
-            let game = format!(
-                "(;GM[1]FF[4]SZ[19]PB[{}]PW[{}];B[pd];W[dp];B[pp];W[dd])\n",
-                words.word().to_string(),
-                words.word().to_string()
-            );
-            readers.push(sevenz_rust2::SourceReader::from(io::Cursor::new(
-                game.into_bytes(),
-            )));
+            let game = format!("(;GM[1]FF[4]SZ[19]PB[{}]PW[{}];B[pd];W[dp];B[pp];W[dd])\n", words.word().to_string(), words.word().to_string());
+            readers.push(sevenz_rust2::SourceReader::from(io::Cursor::new(game.into_bytes())));
         }
-        w.push_archive_entries(entries, readers)
-            .map_err(io::Error::other)?;
+        w.push_archive_entries(entries, readers).map_err(io::Error::other)?;
     }
     w.finish().map_err(io::Error::other)?;
     Ok(())
@@ -819,17 +767,10 @@ fn seven_flat(to: &Path, n: usize) -> io::Result<()> {
                 format!("3d/2019-{:02}-{:02}-{i:07}.sgf", i % 12 + 1, i % 28 + 1)
             };
             entries.push(sevenz_rust2::ArchiveEntry::new_file(&name));
-            let game = format!(
-                "(;GM[1]FF[4]SZ[19]PB[{}]PW[{}];B[pd];W[dp])\n",
-                words.word().to_string(),
-                words.word().to_string()
-            );
-            readers.push(sevenz_rust2::SourceReader::from(io::Cursor::new(
-                game.into_bytes(),
-            )));
+            let game = format!("(;GM[1]FF[4]SZ[19]PB[{}]PW[{}];B[pd];W[dp])\n", words.word().to_string(), words.word().to_string());
+            readers.push(sevenz_rust2::SourceReader::from(io::Cursor::new(game.into_bytes())));
         }
-        w.push_archive_entries(entries, readers)
-            .map_err(io::Error::other)?;
+        w.push_archive_entries(entries, readers).map_err(io::Error::other)?;
     }
     w.finish().map_err(io::Error::other)?;
     Ok(())
@@ -847,8 +788,7 @@ fn search_folder(to: &Path) -> io::Result<()> {
     for i in 0..200 {
         let mut data = vec![];
         write_text(&mut data, MB, 500 + i, |w, _| w.line(14))?;
-        z.start_file(format!("notes/n{i:03}.txt"), o)
-            .map_err(io::Error::other)?;
+        z.start_file(format!("notes/n{i:03}.txt"), o).map_err(io::Error::other)?;
         z.write_all(&data)?;
         let mut h = tar::Header::new_gnu();
         h.set_size(data.len() as u64);
@@ -1048,10 +988,7 @@ fn cases() -> Vec<Case> {
     }
     // Each case is a process of its own with the same cache: a list keeps what the peeks
     // after it use.
-    for (file, what, gz) in [
-        ("image-10-layers.tar", "", false),
-        ("image-10-gz-layers.tar", "gzip ", true),
-    ] {
+    for (file, what, gz) in [("image-10-layers.tar", "", false), ("image-10-gz-layers.tar", "gzip ", true)] {
         let img = input(file, |p| image(p, 10, 50 * MB, gz));
         add(
             &format!("container image, 10 {what}layers of 50 MB: list"),
@@ -1068,11 +1005,7 @@ fn cases() -> Vec<Case> {
             img.clone(),
             Do::CopyOut("usr/share/layer9/data.txt"),
         );
-        add(
-            &format!("container image, {what}layers: list again, in a new run"),
-            img,
-            Do::List,
-        );
+        add(&format!("container image, {what}layers: list again, in a new run"), img, Do::List);
     }
     let seven = tar.as_ref().and_then(|_| {
         input("solid.7z", |p| {
@@ -1114,22 +1047,10 @@ fn cases() -> Vec<Case> {
         Do::Peek("d199/f199999.txt"),
     );
     let flat = input("games-2m-flat.7z", |p| seven_flat(p, 2_000_000));
-    add(
-        "7z, 2,000,000 games in one folder: list the folder",
-        flat.clone(),
-        Do::Folder("3d"),
-    );
-    add(
-        "7z, 2,000,000 games in one folder: peek the last entry",
-        flat,
-        Do::Peek("3d/last.sgf"),
-    );
+    add("7z, 2,000,000 games in one folder: list the folder", flat.clone(), Do::Folder("3d"));
+    add("7z, 2,000,000 games in one folder: peek the last entry", flat, Do::Peek("3d/last.sgf"));
     let games = input("games-900k.7z", |p| seven_many(p, 900_000));
-    add(
-        "7z, 900,000 games, a 90 MB list: list",
-        games.clone(),
-        Do::List,
-    );
+    add("7z, 900,000 games, a 90 MB list: list", games.clone(), Do::List);
     add(
         "7z, 900,000 games: peek the last entry",
         games,
@@ -1139,11 +1060,7 @@ fn cases() -> Vec<Case> {
         .as_ref()
         .and_then(|t| input("big.tar.bz2", |p| packed(t, p, &["bzip2", "-1", "-c"])));
     add("tar.bz2 2 GB: list", bz.clone(), Do::List);
-    add(
-        "tar.bz2 2 GB: peek the last entry",
-        bz,
-        Do::Peek("data/last.txt"),
-    );
+    add("tar.bz2 2 GB: peek the last entry", bz, Do::Peek("data/last.txt"));
     let inner = input("inner.tar", |p| tar_of(p, 5, 40 * MB))
         .and_then(|t| input("inner.tar.gz", |p| packed(&t, p, &["gzip", "-1", "-c"])));
     let outer = inner.and_then(|i| {
@@ -1274,11 +1191,7 @@ fn memory_case() {
         .expect("a case of that name");
     // A folder's size is its files'.
     let size = match std::fs::read_dir(&case.input) {
-        Ok(d) => d
-            .flatten()
-            .filter_map(|e| e.metadata().ok())
-            .map(|m| m.len())
-            .sum(),
+        Ok(d) => d.flatten().filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum(),
         Err(_) => std::fs::metadata(&case.input).unwrap().len(),
     };
     // The peak so far is forgotten: from here on it is this case's.
@@ -1337,9 +1250,7 @@ fn memory_case() {
                     libc::malloc_trim(0);
                 }
                 let kept = (status("VmRSS:") - base).max(0.0);
-                format!(
-                    "{n} entries ({first:.2} s; top {top} and back {back} in {again:.2} s), {held:.0} MB while listed, {kept:.0} MB kept after"
-                )
+                format!("{n} entries ({first:.2} s; top {top} and back {back} in {again:.2} s), {held:.0} MB while listed, {kept:.0} MB kept after")
             }
             Err(e) => format!("error: {e}"),
         },
@@ -1382,11 +1293,7 @@ fn memory_case() {
             Ok(c) => {
                 c.wait(usize::MAX);
                 let p = c.progress();
-                format!(
-                    "{} games{}",
-                    p.games,
-                    if p.capped { ", capped" } else { "" }
-                )
+                format!("{} games{}", p.games, if p.capped { ", capped" } else { "" })
             }
             Err(e) => format!("error: {e}"),
         },
@@ -1403,9 +1310,7 @@ fn memory_case() {
                 ..Default::default()
             };
             let store = Store::open(&db).unwrap();
-            store
-                .hurry
-                .store(true, std::sync::atomic::Ordering::Relaxed);
+            store.hurry.store(true, std::sync::atomic::Ordering::Relaxed);
             store::scan(&store, &cfg, &std::sync::atomic::AtomicBool::new(false)).unwrap();
             let r = format!("{} texts", store.texts());
             drop(store);

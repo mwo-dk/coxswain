@@ -141,10 +141,7 @@ fn restore(path: &Path, name: &Path, since: i64) -> io::Result<()> {
     // The crate's own check follows links: a link to nothing at the place would be replaced.
     #[cfg(windows)]
     if std::fs::symlink_metadata(&want).is_ok() {
-        return Err(io::Error::new(
-            io::ErrorKind::AlreadyExists,
-            t!("undo.taken"),
-        ));
+        return Err(io::Error::new(io::ErrorKind::AlreadyExists, t!("undo.taken")));
     }
     #[cfg(windows)]
     os_limited::restore_all([item]).map_err(|e| match e {
@@ -159,16 +156,7 @@ fn restore(path: &Path, name: &Path, since: i64) -> io::Result<()> {
 /// crate's id for it) put back as the bin's Restore does (`bin::fd`): never over a file, and
 /// across disks too. The crate's `restore_all` claims the place with an empty file and then
 /// cannot rename from another disk, leaving that empty file (#977). The undo holds the locks.
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "android",
-        target_os = "illumos",
-        target_os = "solaris"
-    ))
-))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 fn restore_item(info: &Path, want: &Path) -> io::Result<()> {
     let gone = || io::Error::new(io::ErrorKind::NotFound, t!("undo.not_in_trash"));
     let (Some(bin), Some(name)) = (info.parent().and_then(Path::parent), info.file_stem()) else {
@@ -177,9 +165,7 @@ fn restore_item(info: &Path, want: &Path) -> io::Result<()> {
     let bin = crate::bin::fd::Bin::at(bin.to_path_buf());
     // Put back where the bin's info file says, which must be where the crate said (an info file
     // with a relative path in the home bin is read otherwise by each).
-    let origin = fs::read(info)
-        .ok()
-        .and_then(|t| crate::bin::fd::parse(&String::from_utf8_lossy(&t), bin.top.as_deref()));
+    let origin = fs::read(info).ok().and_then(|t| crate::bin::fd::parse(&String::from_utf8_lossy(&t), bin.top.as_deref()));
     if origin.is_none_or(|(o, _)| comparable(&o) != want) {
         return Err(gone());
     }
@@ -188,10 +174,7 @@ fn restore_item(info: &Path, want: &Path) -> io::Result<()> {
     if done.done == 1 {
         Ok(())
     } else if !done.taken.is_empty() {
-        Err(io::Error::new(
-            io::ErrorKind::AlreadyExists,
-            t!("undo.taken"),
-        ))
+        Err(io::Error::new(io::ErrorKind::AlreadyExists, t!("undo.taken")))
     } else {
         Err(io::Error::other(done.failed.join("; ")))
     }
@@ -285,41 +268,17 @@ impl Record {
     /// A file changed where it is (`replace`, `attrs`): `from` what undo takes back (the file
     /// as it was, kept aside), `file` the file, `pin` where and what it is now.
     pub fn done_pinned(&mut self, from: &Path, file: &Path, pin: crate::pinned::Pin) {
-        self.items.push(Item {
-            from: from.to_path_buf(),
-            to: file.to_path_buf(),
-            stamp: None,
-            was: None,
-            pin: Some(pin),
-        });
+        self.items.push(Item { from: from.to_path_buf(), to: file.to_path_buf(), stamp: None, was: None, pin: Some(pin) });
     }
 
     /// A file whose bits or times were changed (`attrs`), and what it had before.
-    pub fn done_attrs(
-        &mut self,
-        path: &Path,
-        before: crate::attrs::Was,
-        after: crate::attrs::Was,
-        pin: crate::pinned::Pin,
-    ) {
-        self.items.push(Item {
-            from: path.to_path_buf(),
-            to: path.to_path_buf(),
-            stamp: None,
-            was: Some((before, after)),
-            pin: Some(pin),
-        });
+    pub fn done_attrs(&mut self, path: &Path, before: crate::attrs::Was, after: crate::attrs::Was, pin: crate::pinned::Pin) {
+        self.items.push(Item { from: path.to_path_buf(), to: path.to_path_buf(), stamp: None, was: Some((before, after)), pin: Some(pin) });
     }
 
     /// `to` made like `from` (`compare::sync`), and how to undo it.
     pub fn done_sync(&mut self, from: &Path, u: std::sync::Arc<crate::compare::sync::Undo>) {
-        self.items.push(Item {
-            from: from.to_path_buf(),
-            to: u.touched(),
-            stamp: None,
-            was: None,
-            pin: None,
-        });
+        self.items.push(Item { from: from.to_path_buf(), to: u.touched(), stamp: None, was: None, pin: None });
         self.sync = Some(u);
     }
 
@@ -410,12 +369,7 @@ impl Record {
         let kept = self.kind == Kind::Replace;
         self.items
             .iter()
-            .flat_map(|i| {
-                [
-                    (!kept).then(|| i.from.clone()),
-                    (!trash).then(|| i.to.clone()),
-                ]
-            })
+            .flat_map(|i| [(!kept).then(|| i.from.clone()), (!trash).then(|| i.to.clone())])
             .flatten()
             .collect()
     }
@@ -459,9 +413,7 @@ impl Record {
                 t!("undo.what.extract", "what" => what(&first.from), "dir" => into(&first.to))
             }
             Kind::Replace => t!("undo.what.replace", "what" => what(&first.to)),
-            Kind::Sync => {
-                t!("undo.what.sync", "dir" => name(&first.to), "from" => name(&first.from))
-            }
+            Kind::Sync => t!("undo.what.sync", "dir" => name(&first.to), "from" => name(&first.from)),
         }
     }
 
@@ -614,10 +566,7 @@ impl Record {
             }
             // The file as it was, written back over it; the copy kept aside goes.
             Kind::Replace => {
-                let pin = item
-                    .pin
-                    .clone()
-                    .ok_or_else(|| format!("{}: {}", item.to.display(), t!("undo.changed")))?;
+                let pin = item.pin.clone().ok_or_else(|| format!("{}: {}", item.to.display(), t!("undo.changed")))?;
                 let was = crate::replace::read_kept(&item.from).map_err(|e| err(&item.from, e))?;
                 crate::replace::write_back(&item.to, &was, pin).map_err(|e| err(&item.to, e))?;
                 let _ = fs::remove_file(&item.from);
@@ -728,11 +677,7 @@ impl Op {
 /// how many did not, "3 of 4 copied; 1 could not be copied". A pack is one archive: when it
 /// fails, none of its items went in.
 pub fn failure_title(op: Op, what: &str, all: usize, failed: usize) -> String {
-    let failed = if matches!(op, Op::Pack { .. }) {
-        all
-    } else {
-        failed.min(all)
-    };
+    let failed = if matches!(op, Op::Pack { .. }) { all } else { failed.min(all) };
     if all <= 1 {
         return match op {
             Op::Copy => crate::t!("error.copy", "what" => what),
@@ -746,25 +691,13 @@ pub fn failure_title(op: Op, what: &str, all: usize, failed: usize) -> String {
     }
     let done = all - failed;
     match op {
-        Op::Copy => {
-            crate::tn!("error.counted_copy", failed, "done" => crate::i18n::digits(done.to_string()), "all" => crate::i18n::digits(all.to_string()))
-        }
-        Op::Move => {
-            crate::tn!("error.counted_move", failed, "done" => crate::i18n::digits(done.to_string()), "all" => crate::i18n::digits(all.to_string()))
-        }
-        Op::Extract => {
-            crate::tn!("error.counted_extract", failed, "done" => crate::i18n::digits(done.to_string()), "all" => crate::i18n::digits(all.to_string()))
-        }
-        Op::Trash => {
-            crate::tn!("error.counted_trash", failed, "done" => crate::i18n::digits(done.to_string()), "all" => crate::i18n::digits(all.to_string()))
-        }
-        Op::Forever => {
-            crate::tn!("error.counted_delete", failed, "done" => crate::i18n::digits(done.to_string()), "all" => crate::i18n::digits(all.to_string()))
-        }
+        Op::Copy => crate::tn!("error.counted_copy", failed, "done" => crate::i18n::digits(done.to_string()), "all" => crate::i18n::digits(all.to_string())),
+        Op::Move => crate::tn!("error.counted_move", failed, "done" => crate::i18n::digits(done.to_string()), "all" => crate::i18n::digits(all.to_string())),
+        Op::Extract => crate::tn!("error.counted_extract", failed, "done" => crate::i18n::digits(done.to_string()), "all" => crate::i18n::digits(all.to_string())),
+        Op::Trash => crate::tn!("error.counted_trash", failed, "done" => crate::i18n::digits(done.to_string()), "all" => crate::i18n::digits(all.to_string())),
+        Op::Forever => crate::tn!("error.counted_delete", failed, "done" => crate::i18n::digits(done.to_string()), "all" => crate::i18n::digits(all.to_string())),
         Op::Mkdir => crate::t!("error.create", "what" => what),
-        Op::Pack { .. } => {
-            crate::tn!("error.counted_pack", failed, "done" => crate::i18n::digits(done.to_string()), "all" => crate::i18n::digits(all.to_string()))
-        }
+        Op::Pack { .. } => crate::tn!("error.counted_pack", failed, "done" => crate::i18n::digits(done.to_string()), "all" => crate::i18n::digits(all.to_string())),
     }
 }
 
@@ -803,13 +736,7 @@ pub fn run_counted(
     bytes: &Arc<Bytes>,
     at: impl FnMut(usize),
 ) -> Ran {
-    crate::stop::during(stop, || {
-        crate::stop::counting(bytes, || {
-            crate::machine::mounts_once(|| {
-                cfs::refusals_once(|| run_items(op, items, dst, password, at))
-            })
-        })
-    })
+    crate::stop::during(stop, || crate::stop::counting(bytes, || crate::machine::mounts_once(|| cfs::refusals_once(|| run_items(op, items, dst, password, at)))))
 }
 
 pub use crate::stop::Bytes;
@@ -833,16 +760,8 @@ fn run_items(
     // folder would hide the bin from then on.
     if !matches!(op, Op::Trash | Op::Forever) && crate::bin::inside(dst) {
         let no = || io::Error::new(io::ErrorKind::PermissionDenied, crate::t!("bin.read_only"));
-        let failed = if items.is_empty() {
-            vec![(dst.to_path_buf(), no())]
-        } else {
-            items.iter().map(|i| (i.clone(), no())).collect()
-        };
-        return Ran {
-            failed,
-            rec,
-            stopped: None,
-        };
+        let failed = if items.is_empty() { vec![(dst.to_path_buf(), no())] } else { items.iter().map(|i| (i.clone(), no())).collect() };
+        return Ran { failed, rec, stopped: None };
     }
     let stopped = |done: usize| Some(stopped_line(op, done, items.len()));
     if let Op::Pack { hide_names } = op {
@@ -850,28 +769,12 @@ fn run_items(
         return match crate::archive::create_locked(dst, items, password, hide_names) {
             Ok(()) => {
                 rec.done(dst, dst);
-                Ran {
-                    failed: vec![],
-                    rec,
-                    stopped: None,
-                }
+                Ran { failed: vec![], rec, stopped: None }
             }
-            Err(e) if crate::stop::is(&e) => Ran {
-                failed: vec![],
-                rec,
-                stopped: stopped(0),
-            },
+            Err(e) if crate::stop::is(&e) => Ran { failed: vec![], rec, stopped: stopped(0) },
             // Failed for a cause of its own while Stop was pressed: both are said.
-            Err(e) if crate::stop::asked() => Ran {
-                failed: vec![(dst.to_path_buf(), e)],
-                rec,
-                stopped: stopped(0),
-            },
-            Err(e) => Ran {
-                failed: vec![(dst.to_path_buf(), e)],
-                rec,
-                stopped: None,
-            },
+            Err(e) if crate::stop::asked() => Ran { failed: vec![(dst.to_path_buf(), e)], rec, stopped: stopped(0) },
+            Err(e) => Ran { failed: vec![(dst.to_path_buf(), e)], rec, stopped: None },
         };
     }
     let mut failed = vec![];
@@ -895,30 +798,14 @@ fn run_items(
             }
         }
         return match r {
-            Err(e) if crate::stop::is(&e) => Ran {
-                failed: vec![],
-                rec,
-                stopped: stopped(done),
-            },
-            Err(_) if crate::stop::asked() => Ran {
-                failed,
-                rec,
-                stopped: stopped(done),
-            },
-            _ => Ran {
-                failed,
-                rec,
-                stopped: None,
-            },
+            Err(e) if crate::stop::is(&e) => Ran { failed: vec![], rec, stopped: stopped(done) },
+            Err(_) if crate::stop::asked() => Ran { failed, rec, stopped: stopped(done) },
+            _ => Ran { failed, rec, stopped: None },
         };
     }
     for (i, p) in items.iter().enumerate() {
         if crate::stop::asked() {
-            return Ran {
-                stopped: stopped(i - failed.len()),
-                failed,
-                rec,
-            };
+            return Ran { stopped: stopped(i - failed.len()), failed, rec };
         }
         at(i);
         let r = match op {
@@ -927,31 +814,19 @@ fn run_items(
         };
         match r {
             Err(e) if crate::stop::is(&e) => {
-                return Ran {
-                    stopped: stopped(i - failed.len()),
-                    failed,
-                    rec,
-                };
+                return Ran { stopped: stopped(i - failed.len()), failed, rec };
             }
             // Failed for a cause of its own while Stop was pressed: both are said.
             Err(e) if crate::stop::asked() => {
                 let done = i - failed.len();
                 failed.push((p.clone(), e));
-                return Ran {
-                    stopped: stopped(done),
-                    failed,
-                    rec,
-                };
+                return Ran { stopped: stopped(done), failed, rec };
             }
             Err(e) => failed.push((p.clone(), e)),
             Ok(()) => {}
         }
     }
-    Ran {
-        failed,
-        rec,
-        stopped: None,
-    }
+    Ran { failed, rec, stopped: None }
 }
 
 /// "Stopped: 120 of 400 copied": how far `op` got of `all` items when it was stopped.
@@ -1244,10 +1119,7 @@ mod tests {
     fn a_one_pass_copy_of_names_in_two_cases_is_recorded_as_written() {
         let d = tmp("two-cases");
         let tgz = d.join("h.tar.gz");
-        let mut t = tar::Builder::new(flate2::write::GzEncoder::new(
-            fs::File::create(&tgz).unwrap(),
-            flate2::Compression::default(),
-        ));
+        let mut t = tar::Builder::new(flate2::write::GzEncoder::new(fs::File::create(&tgz).unwrap(), flate2::Compression::default()));
         for (name, text) in [("inc/x.h", "lower"), ("inc/X.h", "upper")] {
             let mut h = tar::Header::new_gnu();
             h.set_size(text.len() as u64);
@@ -1259,15 +1131,10 @@ mod tests {
         fs::write(d.join("probe"), "").unwrap();
         let ignores_case = d.join("PROBE").exists();
         let items = [tgz.join("inc/x.h"), tgz.join("inc/X.h")];
-        assert!(
-            crate::archive::one_pass(&items, &d.join("out")).is_some(),
-            "one pass"
-        );
+        assert!(crate::archive::one_pass(&items, &d.join("out")).is_some(), "one pass");
         let (failed, rec) = run(Op::Copy, &items, &d.join("out"), None, |_| {});
         assert!(failed.is_empty(), "{failed:?}");
-        let upper = d
-            .join("out")
-            .join(if ignores_case { "X (2).h" } else { "X.h" });
+        let upper = d.join("out").join(if ignores_case { "X (2).h" } else { "X.h" });
         let tos: Vec<_> = rec.items.iter().map(|i| i.to.clone()).collect();
         assert_eq!(tos, [d.join("out/x.h"), upper.clone()]);
         assert_eq!(fs::read_to_string(&upper).unwrap(), "upper");
@@ -1327,16 +1194,7 @@ mod tests {
     /// Undo of a delete made through a folder that is a link to another disk: the info file
     /// names the place from that disk's top, and undo, asked for the place as the pane named
     /// it, finds it the same and puts it back there.
-    #[cfg(all(
-        unix,
-        not(any(
-            target_os = "macos",
-            target_os = "ios",
-            target_os = "android",
-            target_os = "illumos",
-            target_os = "solaris"
-        ))
-    ))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
     #[test]
     fn undo_trash_through_a_linked_folder() {
         let d = crate::fs::Scratch::named("undo-link");
@@ -1353,11 +1211,7 @@ mod tests {
         let real = cfs::real_place(&d.join("link/f.txt")).unwrap();
         let name = crate::xdg_trash::put_in_bin(&bin, &real).unwrap();
         let info = bin.join("info").join(format!("{name}.trashinfo"));
-        assert!(
-            fs::read_to_string(&info)
-                .unwrap()
-                .contains("\nPath=f.txt\n")
-        );
+        assert!(fs::read_to_string(&info).unwrap().contains("\nPath=f.txt\n"));
         restore_item(&info, &comparable(&d.join("link/f.txt"))).unwrap();
         assert_eq!(fs::read_to_string(big.join("f.txt")).unwrap(), "f");
         assert!(fs::symlink_metadata(&info).is_err());
@@ -1366,16 +1220,7 @@ mod tests {
     /// Undo of a delete whose file went to the home bin from another disk: back across, with its
     /// bytes, and no empty file left at its place (#977); a place taken since is refused and
     /// kept.
-    #[cfg(all(
-        unix,
-        not(any(
-            target_os = "macos",
-            target_os = "ios",
-            target_os = "android",
-            target_os = "illumos",
-            target_os = "solaris"
-        ))
-    ))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
     #[test]
     fn undo_trash_restores_across_disks() {
         let d = crate::fs::Scratch::named("undo-across");
@@ -1387,14 +1232,7 @@ mod tests {
             fs::write(bin.join("files").join(name), "bytes").unwrap();
             let info = bin.join("info").join(format!("{name}.trashinfo"));
             let at = d.join("place/report.txt");
-            fs::write(
-                &info,
-                format!(
-                    "[Trash Info]\nPath={}\nDeletionDate=2026-11-18T12:00:00\n",
-                    at.display()
-                ),
-            )
-            .unwrap();
+            fs::write(&info, format!("[Trash Info]\nPath={}\nDeletionDate=2026-11-18T12:00:00\n", at.display())).unwrap();
             info
         };
         let info = put("report.txt");
@@ -1402,10 +1240,7 @@ mod tests {
         let r = restore_item(&info, &comparable(&d.join("place/report.txt")));
         cfs::ACROSS.set(false);
         r.unwrap();
-        assert_eq!(
-            fs::read_to_string(d.join("place/report.txt")).unwrap(),
-            "bytes"
-        );
+        assert_eq!(fs::read_to_string(d.join("place/report.txt")).unwrap(), "bytes");
         assert!(fs::symlink_metadata(bin.join("files/report.txt")).is_err());
         assert!(fs::symlink_metadata(&info).is_err());
         // Its place taken since: refused, the file there and the item both kept.
@@ -1415,14 +1250,8 @@ mod tests {
         let r = restore_item(&info, &comparable(&d.join("place/report.txt")));
         cfs::ACROSS.set(false);
         assert_eq!(r.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
-        assert_eq!(
-            fs::read_to_string(d.join("place/report.txt")).unwrap(),
-            "new"
-        );
-        assert_eq!(
-            fs::read_to_string(bin.join("files/report.txt")).unwrap(),
-            "bytes"
-        );
+        assert_eq!(fs::read_to_string(d.join("place/report.txt")).unwrap(), "new");
+        assert_eq!(fs::read_to_string(bin.join("files/report.txt")).unwrap(), "bytes");
     }
 
     /// An undo out of a bin another Coxswain is busy in waits, and Stop ends the wait: refused,
@@ -1467,23 +1296,11 @@ mod tests {
     #[test]
     fn failure_title_counts_what_went_through() {
         crate::i18n::set_language("en-GB");
-        assert_eq!(
-            failure_title(Op::Copy, "\"a\"", 1, 1),
-            "Could not copy \"a\""
-        );
-        assert_eq!(
-            failure_title(Op::Copy, "4 items", 4, 1),
-            "3 of 4 copied; 1 could not be copied"
-        );
-        assert_eq!(
-            failure_title(Op::Trash, "2 items", 2, 2),
-            "0 of 2 moved to the bin; 2 could not be moved to the bin"
-        );
+        assert_eq!(failure_title(Op::Copy, "\"a\"", 1, 1), "Could not copy \"a\"");
+        assert_eq!(failure_title(Op::Copy, "4 items", 4, 1), "3 of 4 copied; 1 could not be copied");
+        assert_eq!(failure_title(Op::Trash, "2 items", 2, 2), "0 of 2 moved to the bin; 2 could not be moved to the bin");
         // A pack is one archive: all or nothing.
-        assert_eq!(
-            failure_title(Op::Pack { hide_names: true }, "3 items", 3, 1),
-            "0 of 3 packed; 3 could not be packed"
-        );
+        assert_eq!(failure_title(Op::Pack { hide_names: true }, "3 items", 3, 1), "0 of 3 packed; 3 could not be packed");
     }
 
     // ------------------------------------------------------------ Stop
@@ -1507,20 +1324,13 @@ mod tests {
     /// Every file below `root`, by its path inside, with its bytes' hash.
     fn files(root: &Path) -> std::collections::BTreeMap<PathBuf, blake3::Hash> {
         let mut out = std::collections::BTreeMap::new();
-        fn walk(
-            root: &Path,
-            at: &Path,
-            out: &mut std::collections::BTreeMap<PathBuf, blake3::Hash>,
-        ) {
+        fn walk(root: &Path, at: &Path, out: &mut std::collections::BTreeMap<PathBuf, blake3::Hash>) {
             for e in fs::read_dir(at).unwrap().flatten() {
                 let p = e.path();
                 if p.is_dir() {
                     walk(root, &p, out);
                 } else {
-                    out.insert(
-                        p.strip_prefix(root).unwrap().to_path_buf(),
-                        blake3::hash(&fs::read(&p).unwrap()),
-                    );
+                    out.insert(p.strip_prefix(root).unwrap().to_path_buf(), blake3::hash(&fs::read(&p).unwrap()));
                 }
             }
         }
@@ -1562,26 +1372,17 @@ mod tests {
             for (p, h) in &copied {
                 assert_eq!(before.get(p), Some(h), "{k}: {p:?} is not the original");
             }
-            assert!(
-                fs::read_dir(&to)
-                    .unwrap()
-                    .flatten()
-                    .all(|e| !e.file_name().to_string_lossy().contains("coxswain-tmp"))
-            );
+            assert!(fs::read_dir(&to).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().contains("coxswain-tmp")));
             // Undo has each item it left.
             assert_eq!(r.rec.items.len(), fs::read_dir(&to).unwrap().count(), "{k}");
-            cut_in_big |=
-                r.stopped.is_some() && to.join("sub").exists() && !to.join("sub/big.bin").exists();
+            cut_in_big |= r.stopped.is_some() && to.join("sub").exists() && !to.join("sub/big.bin").exists();
             let go_on = r.stopped.is_some();
             if !go_on {
                 assert_eq!(copied, before, "all of it when not stopped");
             }
             go_on
         });
-        assert!(
-            cut_in_big,
-            "one stop came inside the folder, before the large file was whole"
-        );
+        assert!(cut_in_big, "one stop came inside the folder, before the large file was whole");
     }
 
     /// A private file's copy is never readable by others: not while it is written, not when it
@@ -1603,12 +1404,7 @@ mod tests {
             crate::stop::LOOK.set(Some(Box::new(move || {
                 for e in fs::read_dir(&seen).unwrap().flatten() {
                     let mode = e.metadata().unwrap().permissions().mode();
-                    assert_eq!(
-                        mode & 0o077,
-                        0,
-                        "{:?} readable by others while it is written",
-                        e.file_name()
-                    );
+                    assert_eq!(mode & 0o077, 0, "{:?} readable by others while it is written", e.file_name());
                 }
             })));
             let r = stopped_at(k, Op::Copy, std::slice::from_ref(&key), &to);
@@ -1617,16 +1413,9 @@ mod tests {
                 assert_eq!(m.permissions().mode() & 0o077, 0, "{k}: readable by others");
             }
             if r.stopped.is_some() {
-                assert_eq!(
-                    fs::read_dir(&to).unwrap().count(),
-                    0,
-                    "{k}: no half copy, under any name"
-                );
+                assert_eq!(fs::read_dir(&to).unwrap().count(), 0, "{k}: no half copy, under any name");
             } else {
-                assert_eq!(
-                    fs::metadata(&copy).unwrap().permissions().mode() & 0o777,
-                    0o600
-                );
+                assert_eq!(fs::metadata(&copy).unwrap().permissions().mode() & 0o777, 0o600);
             }
             r.stopped.is_some()
         });
@@ -1659,11 +1448,7 @@ mod tests {
             let u = r.rec.undo(|_| {});
             assert!(u.refused.is_empty(), "{k}: {:?}", u.refused);
             assert_eq!(files(&src), before, "{k}: all back");
-            assert_eq!(
-                fs::read_dir(&to).unwrap().count(),
-                0,
-                "{k}: nothing left over there"
-            );
+            assert_eq!(fs::read_dir(&to).unwrap().count(), 0, "{k}: nothing left over there");
             go_on
         });
         cfs::ACROSS.set(false);
@@ -1677,14 +1462,7 @@ mod tests {
         cfs::ACROSS.set(true);
         cfs::COPIES.set(0);
         cfs::FULL.set(full);
-        let r = super::run(
-            Op::Move,
-            &[d.join("src")],
-            &d.join("to"),
-            None,
-            &Arc::default(),
-            |_| {},
-        );
+        let r = super::run(Op::Move, &[d.join("src")], &d.join("to"), None, &Arc::default(), |_| {});
         cfs::FULL.set(0);
         r
     }
@@ -1700,20 +1478,9 @@ mod tests {
             cfs::ACROSS.set(false);
             assert_eq!(r.failed.len(), 1, "{n}");
             assert_eq!(r.failed[0].1.kind(), io::ErrorKind::StorageFull, "{n}");
-            assert_eq!(
-                files(&d.join("src")),
-                before,
-                "{n}: the source is whole again"
-            );
-            assert_eq!(
-                fs::read_dir(d.join("to")).unwrap().count(),
-                0,
-                "{n}: nothing left over there"
-            );
-            assert!(
-                r.rec.items.is_empty() && r.rec.made.is_empty(),
-                "{n}: nothing to undo"
-            );
+            assert_eq!(files(&d.join("src")), before, "{n}: the source is whole again");
+            assert_eq!(fs::read_dir(d.join("to")).unwrap().count(), 0, "{n}: nothing left over there");
+            assert!(r.rec.items.is_empty() && r.rec.made.is_empty(), "{n}: nothing to undo");
         }
     }
 
@@ -1727,10 +1494,7 @@ mod tests {
         assert_eq!(r.failed.len(), 1);
         let msg = r.failed[0].1.to_string();
         assert!(msg.contains(&d.join("src").display().to_string()), "{msg}");
-        assert!(
-            msg.contains(&d.join("to").join("src").display().to_string()),
-            "{msg}"
-        );
+        assert!(msg.contains(&d.join("to").join("src").display().to_string()), "{msg}");
         let (left, moved) = (files(&d.join("src")), files(&d.join("to/src")));
         assert!(!moved.is_empty(), "some of it stayed over there");
         for (p, h) in &before {
@@ -1791,9 +1555,7 @@ mod tests {
         let d = tmp("extract-bytes");
         let big = d.join("games.pgn");
         // Text that does not pack to nothing: more reads than one buffer.
-        let text: String = (0..200_000)
-            .map(|i| format!("{} ", i * 7919 % 100_003))
-            .collect();
+        let text: String = (0..200_000).map(|i| format!("{} ", i * 7919 % 100_003)).collect();
         fs::write(&big, &text).unwrap();
         for name in ["one.zip", "one.7z", "one.tar.zst"] {
             let archive = d.join(name);
@@ -1803,31 +1565,14 @@ mod tests {
             let bytes = Arc::new(Bytes::default());
             let seen = std::rc::Rc::new(std::cell::RefCell::new(vec![]));
             let (b, s) = (bytes.clone(), seen.clone());
-            crate::stop::LOOK
-                .with(|l| *l.borrow_mut() = Some(Box::new(move || s.borrow_mut().push(b.now()))));
-            let r = run_counted(
-                Op::Extract,
-                std::slice::from_ref(&archive),
-                &to,
-                None,
-                &Arc::default(),
-                &bytes,
-                |_| {},
-            );
+            crate::stop::LOOK.with(|l| *l.borrow_mut() = Some(Box::new(move || s.borrow_mut().push(b.now()))));
+            let r = run_counted(Op::Extract, std::slice::from_ref(&archive), &to, None, &Arc::default(), &bytes, |_| {});
             crate::stop::LOOK.with(|l| *l.borrow_mut() = None);
             assert!(r.failed.is_empty(), "{name}: {:?}", r.failed);
             let (done, all) = bytes.now().unwrap();
             assert_eq!(done, all, "{name}: all done at the end");
-            let between = seen
-                .borrow()
-                .iter()
-                .flatten()
-                .filter(|(d, a)| *d > 0 && d < a)
-                .count();
-            assert!(
-                between >= 2,
-                "{name}: how far moved on inside the file ({between} looks between)"
-            );
+            let between = seen.borrow().iter().flatten().filter(|(d, a)| *d > 0 && d < a).count();
+            assert!(between >= 2, "{name}: how far moved on inside the file ({between} looks between)");
             assert!(bytes.line().is_some_and(|l| !l.starts_with("job.")));
         }
     }
@@ -1849,11 +1594,7 @@ mod tests {
                 for (p, h) in files(&to.join("tree")) {
                     assert_eq!(before.get(&p), Some(&h), "{name} {k}: {p:?} came out half");
                 }
-                assert_eq!(
-                    r.rec.items.len(),
-                    usize::from(to.join("tree").exists()),
-                    "{name} {k}: undo has it"
-                );
+                assert_eq!(r.rec.items.len(), usize::from(to.join("tree").exists()), "{name} {k}: undo has it");
                 r.stopped.is_some()
             });
         }
@@ -1867,14 +1608,10 @@ mod tests {
         crate::archive::create(&zip, &items[..1]).unwrap();
         let old = fs::read(&zip).unwrap();
         let leftovers = || {
-            fs::read_dir(&*d)
-                .unwrap()
-                .flatten()
-                .filter(|e| {
-                    let n = e.file_name().to_string_lossy().into_owned();
-                    n.ends_with(".coxswain-tmp") || n.ends_with(".coxswain-tar")
-                })
-                .count()
+            fs::read_dir(&*d).unwrap().flatten().filter(|e| {
+                let n = e.file_name().to_string_lossy().into_owned();
+                n.ends_with(".coxswain-tmp") || n.ends_with(".coxswain-tar")
+            }).count()
         };
         // Added to one that is there.
         let mut stops = 0;
@@ -1885,10 +1622,7 @@ mod tests {
             }
             stops += 1;
             assert!(r.failed.is_empty(), "{:?}", r.failed);
-            assert!(
-                fs::read(&zip).unwrap() == old,
-                "{k}: the archive is as it was"
-            );
+            assert!(fs::read(&zip).unwrap() == old, "{k}: the archive is as it was");
             assert_eq!(leftovers(), 0, "{k}");
             assert!(r.rec.is_empty());
             true
@@ -1932,9 +1666,7 @@ mod tests {
         if !in_ci() || !trash_restores() || !cfs::trash_takes(&items) {
             return;
         }
-        let d = std::env::current_dir()
-            .unwrap()
-            .join(format!("target-stop-trash-{}", std::process::id()));
+        let d = std::env::current_dir().unwrap().join(format!("target-stop-trash-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         let items: Vec<PathBuf> = ["a", "b", "c"].iter().map(|n| d.join(n)).collect();
@@ -1953,4 +1685,5 @@ mod tests {
         assert!(items.iter().all(|p| p.exists()));
         fs::remove_dir_all(&d).unwrap();
     }
+
 }

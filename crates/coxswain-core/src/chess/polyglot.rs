@@ -31,57 +31,28 @@ pub struct BookMove {
 pub fn key(b: &Board) -> u64 {
     let mut k = 0u64;
     for &colour in &[Color::White, Color::Black] {
-        for (p, piece) in [
-            Piece::Pawn,
-            Piece::Knight,
-            Piece::Bishop,
-            Piece::Rook,
-            Piece::Queen,
-            Piece::King,
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        for (p, piece) in [Piece::Pawn, Piece::Knight, Piece::Bishop, Piece::Rook, Piece::Queen, Piece::King].into_iter().enumerate() {
             let kind = 2 * p + (colour == Color::White) as usize;
             for sq in b.colored_pieces(colour, piece) {
                 k ^= RANDOM[64 * kind + 8 * sq.rank() as usize + sq.file() as usize];
             }
         }
     }
-    for (i, (colour, short)) in [
-        (Color::White, true),
-        (Color::White, false),
-        (Color::Black, true),
-        (Color::Black, false),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    for (i, (colour, short)) in [(Color::White, true), (Color::White, false), (Color::Black, true), (Color::Black, false)].into_iter().enumerate() {
         let r = b.castle_rights(colour);
-        if if short {
-            r.short.is_some()
-        } else {
-            r.long.is_some()
-        } {
+        if if short { r.short.is_some() } else { r.long.is_some() } {
             k ^= RANDOM[768 + i];
         }
     }
     // The en passant file counts only when a pawn of the side to move stands beside it.
     if let Some(file) = b.en_passant() {
         let us = b.side_to_move();
-        let rank = if us == Color::White {
-            Rank::Fifth
-        } else {
-            Rank::Fourth
-        };
+        let rank = if us == Color::White { Rank::Fifth } else { Rank::Fourth };
         let f = file as usize;
-        let beside = [f.checked_sub(1), (f < 7).then_some(f + 1)]
-            .into_iter()
-            .flatten()
-            .any(|g| {
-                let sq = Square::new(File::index(g), rank);
-                b.piece_on(sq) == Some(Piece::Pawn) && b.color_on(sq) == Some(us)
-            });
+        let beside = [f.checked_sub(1), (f < 7).then_some(f + 1)].into_iter().flatten().any(|g| {
+            let sq = Square::new(File::index(g), rank);
+            b.piece_on(sq) == Some(Piece::Pawn) && b.color_on(sq) == Some(us)
+        });
         if beside {
             k ^= RANDOM[772 + f];
         }
@@ -103,12 +74,7 @@ fn entry(e: &[u8; 16]) -> (u64, u16, u16, u32) {
 
 /// A book's move as cozy-chess has it: castling is the king onto its rook in both.
 fn book_move(b: &Board, mv: u16) -> Option<Move> {
-    let sq = |bits: u16| {
-        Square::new(
-            File::index((bits & 7) as usize),
-            Rank::index(((bits >> 3) & 7) as usize),
-        )
-    };
+    let sq = |bits: u16| Square::new(File::index((bits & 7) as usize), Rank::index(((bits >> 3) & 7) as usize));
     let promotion = match (mv >> 12) & 7 {
         0 => None,
         1 => Some(Piece::Knight),
@@ -117,11 +83,7 @@ fn book_move(b: &Board, mv: u16) -> Option<Move> {
         4 => Some(Piece::Queen),
         _ => return None,
     };
-    let m = Move {
-        from: sq(mv >> 6),
-        to: sq(mv),
-        promotion,
-    };
+    let m = Move { from: sq(mv >> 6), to: sq(mv), promotion };
     b.is_legal(m).then_some(m)
 }
 
@@ -143,20 +105,12 @@ impl Book {
         }
         let file = crate::fs::open_regular(path)?;
         let len = file.metadata()?.len();
-        Ok(Book {
-            file: Box::new(file),
-            len,
-            entries: len / 16,
-        })
+        Ok(Book { file: Box::new(file), len, entries: len / 16 })
     }
 
     fn of(bytes: impl AsRef<[u8]> + Send + 'static) -> Book {
         let len = bytes.as_ref().len() as u64;
-        Book {
-            file: Box::new(std::io::Cursor::new(bytes)),
-            len,
-            entries: len / 16,
-        }
+        Book { file: Box::new(std::io::Cursor::new(bytes)), len, entries: len / 16 }
     }
 
     /// How many entries it has.
@@ -210,11 +164,7 @@ impl Book {
                     san: super::pgn::san(b, m),
                     uci: uci(b, m),
                     weight,
-                    share: if total == 0 {
-                        0.0
-                    } else {
-                        weight as f32 * 100.0 / total as f32
-                    },
+                    share: if total == 0 { 0.0 } else { weight as f32 * 100.0 / total as f32 },
                     learn,
                     fen: super::pgn::fen(&after),
                 }
@@ -229,14 +179,7 @@ impl Book {
 pub(crate) fn uci(b: &Board, m: Move) -> String {
     let mut to = m.to;
     if b.piece_on(m.from) == Some(Piece::King) && b.color_on(m.to) == b.color_on(m.from) {
-        to = Square::new(
-            if m.to.file() > m.from.file() {
-                File::G
-            } else {
-                File::C
-            },
-            m.from.rank(),
-        );
+        to = Square::new(if m.to.file() > m.from.file() { File::G } else { File::C }, m.from.rank());
     }
     let p = match m.promotion {
         Some(Piece::Knight) => "n",
@@ -251,25 +194,18 @@ pub(crate) fn uci(b: &Board, m: Move) -> String {
 /// Whether the file is a Polyglot book: a `.bin` file of whole 16-byte entries whose first and
 /// last keys are in order and whose moves are moves. Reads a few KB of it.
 pub fn is_book(path: &Path) -> bool {
-    if !path
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("bin"))
-    {
+    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("bin")) {
         return false;
     }
     // Inside an archive, a `.bin` of another kind is not unpacked whole to tell: its size and its
     // first entries first.
     if super::games::in_archive(path) {
-        if !crate::archive::entry_size(path)
-            .is_ok_and(|n| n % 16 == 0 && n <= super::games::IN_MEMORY)
-        {
+        if !crate::archive::entry_size(path).is_ok_and(|n| n % 16 == 0 && n <= super::games::IN_MEMORY) {
             return false;
         }
         // A locked one or one in a disk image has no head to read: told from the whole (a locked
         // one without its password is refused at once).
-        if crate::archive::streamable(path)
-            && !crate::archive::head(path, 64 * 16).is_ok_and(|(first, _)| Book::of(first).sane())
-        {
+        if crate::archive::streamable(path) && !crate::archive::head(path, 64 * 16).is_ok_and(|(first, _)| Book::of(first).sane()) {
             return false;
         }
     }
@@ -283,15 +219,11 @@ impl Book {
         if n == 0 || self.len % 16 != 0 {
             return false;
         }
-        let sample: Vec<u64> = (0..n.min(64))
-            .chain(n.saturating_sub(64).max(64)..n)
-            .collect();
+        let sample: Vec<u64> = (0..n.min(64)).chain(n.saturating_sub(64).max(64)..n).collect();
         let mut last = None;
         let mut keys = 0u64;
         for i in sample {
-            let Some((key, mv, ..)) = self.read(i) else {
-                return false;
-            };
+            let Some((key, mv, ..)) = self.read(i) else { return false };
             let (from, to, promo) = ((mv >> 6) & 63, mv & 63, (mv >> 12) & 7);
             if from == to || promo > 4 || mv >> 15 != 0 || last.is_some_and(|l| key < l) {
                 return false;
@@ -340,10 +272,7 @@ pub struct Summary {
 
 pub fn summary(path: &Path) -> std::io::Result<Summary> {
     let mut b = Book::open(path)?;
-    Ok(Summary {
-        entries: b.entries,
-        moves: b.moves(&Board::default()),
-    })
+    Ok(Summary { entries: b.entries, moves: b.moves(&Board::default()) })
 }
 
 /// The book's moves for the position `fen`, from the book at `path`.
@@ -563,9 +492,7 @@ pub(crate) mod tests {
     fn after(moves: &[&str]) -> Board {
         let mut b = Board::default();
         for m in moves {
-            let mv = super::super::pgn::san_move(&b, m)
-                .or_else(|| m.parse::<Move>().ok().filter(|mv| b.is_legal(*mv)))
-                .unwrap_or_else(|| panic!("{m}"));
+            let mv = super::super::pgn::san_move(&b, m).or_else(|| m.parse::<Move>().ok().filter(|mv| b.is_legal(*mv))).unwrap_or_else(|| panic!("{m}"));
             b.play_unchecked(mv);
         }
         b
@@ -583,10 +510,7 @@ pub(crate) mod tests {
             (&["e4", "d5", "e5", "f5", "Ke2"], 0x652a607ca3f242c1),
             (&["e4", "d5", "e5", "f5", "Ke2", "Kf7"], 0x00fdd303c946bdd9),
             (&["a4", "b5", "h4", "b4", "c4"], 0x3c8123ea7b067637),
-            (
-                &["a4", "b5", "h4", "b4", "c4", "bxc3", "Ra3"],
-                0x5c3f9b829b279560,
-            ),
+            (&["a4", "b5", "h4", "b4", "c4", "bxc3", "Ra3"], 0x5c3f9b829b279560),
         ];
         for (moves, want) in cases {
             assert_eq!(key(&after(moves)), want, "{moves:?}");
@@ -633,27 +557,13 @@ pub(crate) mod tests {
         assert!(is_book(&p));
         let s = summary(&p).unwrap();
         assert_eq!(s.entries, 5);
-        let moves: Vec<(&str, &str, u16, u32)> = s
-            .moves
-            .iter()
-            .map(|m| (m.san.as_str(), m.uci.as_str(), m.weight, m.learn))
-            .collect();
-        assert_eq!(
-            moves,
-            vec![
-                ("e4", "e2e4", 60, 0),
-                ("d4", "d2d4", 30, 0),
-                ("Nf3", "g1f3", 10, 7)
-            ]
-        );
+        let moves: Vec<(&str, &str, u16, u32)> = s.moves.iter().map(|m| (m.san.as_str(), m.uci.as_str(), m.weight, m.learn)).collect();
+        assert_eq!(moves, vec![("e4", "e2e4", 60, 0), ("d4", "d2d4", 30, 0), ("Nf3", "g1f3", 10, 7)]);
         assert!((s.moves[0].share - 60.0).abs() < 0.01);
         assert_eq!(moves_at(&p, &s.moves[0].fen)[0].san, "c5");
         assert!(moves_at(&p, "8/8/8/8/8/8/8/K6k w - - 0 1").is_empty());
         assert_eq!(find(&d.join("games.pgn"), ""), Some(p.clone()));
-        assert_eq!(
-            find(&d.join("games.pgn"), &p.to_string_lossy()),
-            Some(p.clone())
-        );
+        assert_eq!(find(&d.join("games.pgn"), &p.to_string_lossy()), Some(p.clone()));
         // Not books: a file of the wrong length, keys out of order, nothing, no .bin.
         let other = d.join("other.bin");
         std::fs::write(&other, [1u8; 17]).unwrap();

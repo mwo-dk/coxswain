@@ -7,10 +7,7 @@
 //! or a file system in user mode, opens by path and could follow a junction swapped in there.
 //! The same calls as `dir.rs` on Unix.
 
-use super::imp::{
-    DELETE, GENERIC_READ, GENERIC_WRITE, LIST_DIRECTORY, READ_ATTRIBUTES, SHARE_ALL, SYNCHRONIZE,
-    WRITE_ATTRIBUTES, basic, create_in, local_disk, nt, open_in,
-};
+use super::imp::{DELETE, GENERIC_READ, GENERIC_WRITE, LIST_DIRECTORY, READ_ATTRIBUTES, SHARE_ALL, SYNCHRONIZE, WRITE_ATTRIBUTES, basic, create_in, local_disk, nt, open_in};
 use super::{Id, Kind, Stat, changed, other, stat_of};
 use crate::t;
 use std::ffi::{OsStr, OsString};
@@ -21,17 +18,9 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use windows_sys::Wdk::Foundation::OBJECT_ATTRIBUTES;
-use windows_sys::Wdk::Storage::FileSystem::{
-    FILE_CREATE, FILE_DIRECTORY_FILE, FILE_NON_DIRECTORY_FILE, FILE_OPEN,
-    FILE_SYNCHRONOUS_IO_NONALERT, FileRenameInformation, NtCreateFile, NtSetInformationFile,
-};
+use windows_sys::Wdk::Storage::FileSystem::{FILE_CREATE, FILE_DIRECTORY_FILE, FILE_NON_DIRECTORY_FILE, FILE_OPEN, FILE_SYNCHRONOUS_IO_NONALERT, FileRenameInformation, NtCreateFile, NtSetInformationFile};
 use windows_sys::Win32::Foundation::{HANDLE, UNICODE_STRING};
-use windows_sys::Win32::Storage::FileSystem::{
-    FILE_BASIC_INFO, FILE_CASE_SENSITIVE_INFO, FILE_DISPOSITION_INFO, FILE_ID_BOTH_DIR_INFO,
-    FILE_RENAME_INFO, FILE_STREAM_INFO, FileBasicInfo, FileCaseSensitiveInfo, FileDispositionInfo,
-    FileIdBothDirectoryInfo, FileIdBothDirectoryRestartInfo, FileStreamInfo,
-    GetFileInformationByHandleEx, GetFinalPathNameByHandleW, SetFileInformationByHandle,
-};
+use windows_sys::Win32::Storage::FileSystem::{FILE_BASIC_INFO, FILE_CASE_SENSITIVE_INFO, FILE_DISPOSITION_INFO, FILE_ID_BOTH_DIR_INFO, FILE_RENAME_INFO, FILE_STREAM_INFO, FileBasicInfo, FileCaseSensitiveInfo, FileDispositionInfo, FileIdBothDirectoryInfo, FileIdBothDirectoryRestartInfo, FileStreamInfo, GetFileInformationByHandleEx, GetFinalPathNameByHandleW, SetFileInformationByHandle};
 use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
 
 /// FILE_TRAVERSE: names in the folder can be opened through it.
@@ -60,12 +49,7 @@ fn last() -> std::io::Error {
 /// One name in a folder: never a path, a stream, `.` or `..`.
 fn wide(name: &OsStr) -> std::io::Result<Vec<u16>> {
     let w: Vec<u16> = name.encode_wide().collect();
-    let plain = !w.is_empty()
-        && w != [b'.' as u16]
-        && w != [b'.' as u16, b'.' as u16]
-        && !w
-            .iter()
-            .any(|&c| c == b'\\' as u16 || c == b'/' as u16 || c == b':' as u16 || c == 0);
+    let plain = !w.is_empty() && w != [b'.' as u16] && w != [b'.' as u16, b'.' as u16] && !w.iter().any(|&c| c == b'\\' as u16 || c == b'/' as u16 || c == b':' as u16 || c == 0);
     if !plain || w.len() > 32_000 {
         return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
     }
@@ -79,53 +63,22 @@ fn raw(f: &std::fs::File) -> HANDLE {
 /// A name of its own beside `name`, for a file being written (process, time, a count).
 fn temp_name(name: &OsStr) -> Vec<u16> {
     static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let stem: String = name
-        .to_string_lossy()
-        .chars()
-        .filter(|c| !matches!(c, '\\' | '/' | ':' | '\0'))
-        .take(40)
-        .collect();
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.subsec_nanos())
-        .unwrap_or(0);
+    let stem: String = name.to_string_lossy().chars().filter(|c| !matches!(c, '\\' | '/' | ':' | '\0')).take(40).collect();
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
     let n = N.fetch_add(1, Ordering::Relaxed);
-    format!(".{stem}.coxswain-{}-{nanos}-{n}.tmp", crate::spill::run())
-        .encode_utf16()
-        .collect()
+    format!(".{stem}.coxswain-{}-{nanos}-{n}.tmp", crate::spill::run()).encode_utf16().collect()
 }
 
 /// A time as Windows keeps it: 100 ns steps since 1601.
 fn filetime((s, n): (i64, u32)) -> i64 {
-    (s + 11_644_473_600)
-        .saturating_mul(10_000_000)
-        .saturating_add(i64::from(n / 100))
+    (s + 11_644_473_600).saturating_mul(10_000_000).saturating_add(i64::from(n / 100))
 }
 
 /// The open entry `f` given `attributes` (0: as they are) and, where not 0, these times.
-fn set_basic(
-    f: &std::fs::File,
-    attributes: u32,
-    accessed: i64,
-    modified: i64,
-) -> std::io::Result<()> {
-    let info = FILE_BASIC_INFO {
-        CreationTime: 0,
-        LastAccessTime: accessed,
-        LastWriteTime: modified,
-        ChangeTime: 0,
-        FileAttributes: attributes,
-    };
+fn set_basic(f: &std::fs::File, attributes: u32, accessed: i64, modified: i64) -> std::io::Result<()> {
+    let info = FILE_BASIC_INFO { CreationTime: 0, LastAccessTime: accessed, LastWriteTime: modified, ChangeTime: 0, FileAttributes: attributes };
     // SAFETY: an open handle with write-attributes access, `info` of the size given.
-    if unsafe {
-        SetFileInformationByHandle(
-            raw(f),
-            FileBasicInfo,
-            std::ptr::from_ref(&info).cast(),
-            std::mem::size_of::<FILE_BASIC_INFO>() as u32,
-        )
-    } == 0
-    {
+    if unsafe { SetFileInformationByHandle(raw(f), FileBasicInfo, std::ptr::from_ref(&info).cast(), std::mem::size_of::<FILE_BASIC_INFO>() as u32) } == 0 {
         return Err(last());
     }
     Ok(())
@@ -143,24 +96,12 @@ fn rename(f: &std::fs::File, to: HANDLE, name: &[u16]) -> std::io::Result<()> {
         let r = buf.as_mut_ptr().cast::<FILE_RENAME_INFO>();
         (*r).RootDirectory = to;
         (*r).FileNameLength = (name.len() * 2) as u32;
-        std::ptr::copy_nonoverlapping(
-            name.as_ptr(),
-            buf.as_mut_ptr().cast::<u8>().add(head).cast::<u16>(),
-            name.len(),
-        );
+        std::ptr::copy_nonoverlapping(name.as_ptr(), buf.as_mut_ptr().cast::<u8>().add(head).cast::<u16>(), name.len());
     }
     // SAFETY: zeroes are a valid IO_STATUS_BLOCK.
     let mut io: IO_STATUS_BLOCK = unsafe { std::mem::zeroed() };
     // SAFETY: an open handle, the rename record of the size given.
-    let st = unsafe {
-        NtSetInformationFile(
-            raw(f),
-            &mut io,
-            buf.as_ptr().cast(),
-            size as u32,
-            FileRenameInformation,
-        )
-    };
+    let st = unsafe { NtSetInformationFile(raw(f), &mut io, buf.as_ptr().cast(), size as u32, FileRenameInformation) };
     match st {
         0.. => Ok(()),
         COLLISION => Err(other(t!("sync.taken"))),
@@ -181,8 +122,7 @@ fn delete(f: &std::fs::File) -> std::io::Result<()> {
     let mut io: IO_STATUS_BLOCK = unsafe { std::mem::zeroed() };
     // SAFETY: an open handle (with DELETE), four bytes of flags; class 64 is
     // FileDispositionInformationEx.
-    let st =
-        unsafe { NtSetInformationFile(raw(f), &mut io, std::ptr::from_ref(&flags).cast(), 4, 64) };
+    let st = unsafe { NtSetInformationFile(raw(f), &mut io, std::ptr::from_ref(&flags).cast(), 4, 64) };
     if st >= 0 {
         return Ok(());
     }
@@ -207,27 +147,11 @@ fn plain_delete(f: &std::fs::File) -> std::io::Result<()> {
     let was = basic(f).map(|b| b.FileAttributes).unwrap_or(0);
     let read_only = was & READ_ONLY != 0;
     if read_only {
-        set_basic(
-            f,
-            match was & !READ_ONLY {
-                0 => NORMAL,
-                a => a,
-            },
-            0,
-            0,
-        )?;
+        set_basic(f, match was & !READ_ONLY { 0 => NORMAL, a => a }, 0, 0)?;
     }
     let gone = FILE_DISPOSITION_INFO { DeleteFile: true };
     // SAFETY: an open handle (with DELETE), the plain record of the size given.
-    if unsafe {
-        SetFileInformationByHandle(
-            raw(f),
-            FileDispositionInfo,
-            std::ptr::from_ref(&gone).cast(),
-            std::mem::size_of::<FILE_DISPOSITION_INFO>() as u32,
-        )
-    } == 0
-    {
+    if unsafe { SetFileInformationByHandle(raw(f), FileDispositionInfo, std::ptr::from_ref(&gone).cast(), std::mem::size_of::<FILE_DISPOSITION_INFO>() as u32) } == 0 {
         let e = last();
         if read_only {
             let _ = set_basic(f, was, 0, 0);
@@ -241,59 +165,23 @@ fn plain_delete(f: &std::fs::File) -> std::io::Result<()> {
 /// handle, never by a path: to read it (`create` false) or as a new one, to be written and, if
 /// it cannot be whole, deleted through its handle.
 fn stream(f: &std::fs::File, name: &[u16], create: bool) -> std::io::Result<std::fs::File> {
-    if name.first() != Some(&(b':' as u16))
-        || name
-            .iter()
-            .any(|&c| c == b'\\' as u16 || c == b'/' as u16 || c == 0)
-        || name.len() > 600
-    {
+    if name.first() != Some(&(b':' as u16)) || name.iter().any(|&c| c == b'\\' as u16 || c == b'/' as u16 || c == 0) || name.len() > 600 {
         return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
     }
-    let us = UNICODE_STRING {
-        Length: (name.len() * 2) as u16,
-        MaximumLength: (name.len() * 2) as u16,
-        Buffer: name.as_ptr() as *mut u16,
-    };
-    let oa = OBJECT_ATTRIBUTES {
-        Length: std::mem::size_of::<OBJECT_ATTRIBUTES>() as u32,
-        RootDirectory: raw(f),
-        ObjectName: &us,
-        Attributes: 0x40,
-        SecurityDescriptor: std::ptr::null(),
-        SecurityQualityOfService: std::ptr::null(),
-    };
+    let us = UNICODE_STRING { Length: (name.len() * 2) as u16, MaximumLength: (name.len() * 2) as u16, Buffer: name.as_ptr() as *mut u16 };
+    let oa = OBJECT_ATTRIBUTES { Length: std::mem::size_of::<OBJECT_ATTRIBUTES>() as u32, RootDirectory: raw(f), ObjectName: &us, Attributes: 0x40, SecurityDescriptor: std::ptr::null(), SecurityQualityOfService: std::ptr::null() };
     let mut h: HANDLE = std::ptr::null_mut();
     // SAFETY: zeroes are a valid IO_STATUS_BLOCK, which the call fills in.
     let mut io: IO_STATUS_BLOCK = unsafe { std::mem::zeroed() };
-    let (access, disposition, share) = if create {
-        (GENERIC_WRITE | DELETE, FILE_CREATE, 0)
-    } else {
-        (GENERIC_READ, FILE_OPEN, SHARE_ALL)
-    };
+    let (access, disposition, share) = if create { (GENERIC_WRITE | DELETE, FILE_CREATE, 0) } else { (GENERIC_READ, FILE_OPEN, SHARE_ALL) };
     // SAFETY: an open file handle, a stream name that outlives the call, `h` and `io` ours to
     // fill; synchronous, so the handle works as a std File.
-    let st = unsafe {
-        NtCreateFile(
-            &mut h,
-            access | SYNCHRONIZE,
-            &oa,
-            &mut io,
-            std::ptr::null(),
-            0x80,
-            share,
-            disposition,
-            FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT,
-            std::ptr::null(),
-            0,
-        )
-    };
+    let st = unsafe { NtCreateFile(&mut h, access | SYNCHRONIZE, &oa, &mut io, std::ptr::null(), 0x80, share, disposition, FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT, std::ptr::null(), 0) };
     if st < 0 {
         return Err(nt(st));
     }
     // SAFETY: just opened, owned here.
-    Ok(std::fs::File::from(unsafe {
-        std::os::windows::io::OwnedHandle::from_raw_handle(h as _)
-    }))
+    Ok(std::fs::File::from(unsafe { std::os::windows::io::OwnedHandle::from_raw_handle(h as _) }))
 }
 
 /// The data streams of the open file `f` besides its own (`:name:$DATA`), with their sizes:
@@ -303,15 +191,7 @@ fn streams(f: &std::fs::File) -> std::io::Result<Vec<(Vec<u16>, u64)>> {
     let mut buf = vec![0u64; 8 * 1024];
     loop {
         // SAFETY: an open file, a buffer of the length given.
-        if unsafe {
-            GetFileInformationByHandleEx(
-                raw(f),
-                FileStreamInfo,
-                buf.as_mut_ptr().cast(),
-                (buf.len() * 8) as u32,
-            )
-        } != 0
-        {
+        if unsafe { GetFileInformationByHandleEx(raw(f), FileStreamInfo, buf.as_mut_ptr().cast(), (buf.len() * 8) as u32) } != 0 {
             break;
         }
         let e = last();
@@ -333,22 +213,13 @@ fn streams(f: &std::fs::File) -> std::io::Result<Vec<(Vec<u16>, u64)>> {
         // SAFETY: a record the call wrote, inside the buffer (checked above); unaligned reads.
         let e = unsafe { base.add(at).cast::<FILE_STREAM_INFO>() };
         // SAFETY: as above.
-        let (next, len, size) = unsafe {
-            (
-                std::ptr::addr_of!((*e).NextEntryOffset).read_unaligned(),
-                std::ptr::addr_of!((*e).StreamNameLength).read_unaligned(),
-                std::ptr::addr_of!((*e).StreamSize).read_unaligned(),
-            )
-        };
+        let (next, len, size) = unsafe { (std::ptr::addr_of!((*e).NextEntryOffset).read_unaligned(), std::ptr::addr_of!((*e).StreamNameLength).read_unaligned(), std::ptr::addr_of!((*e).StreamSize).read_unaligned()) };
         let name_at = at + std::mem::offset_of!(FILE_STREAM_INFO, StreamName);
         if name_at + len as usize > end {
             return Err(std::io::Error::from(std::io::ErrorKind::InvalidData));
         }
         // SAFETY: the name's bytes, inside the buffer (checked above), copied out.
-        let name: Vec<u16> = unsafe { std::slice::from_raw_parts(base.add(name_at), len as usize) }
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
-            .collect();
+        let name: Vec<u16> = unsafe { std::slice::from_raw_parts(base.add(name_at), len as usize) }.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         if name != main {
             out.push((name, u64::try_from(size).unwrap_or(0)));
         }
@@ -361,13 +232,7 @@ fn streams(f: &std::fs::File) -> std::io::Result<Vec<(Vec<u16>, u64)>> {
 
 /// The stream `name` of `from` (`size` bytes as listed) written into a new stream of `to`, a
 /// megabyte at a time; one cut short (stopped, or changed meanwhile) is deleted again.
-fn copy_stream(
-    from: &std::fs::File,
-    to: &std::fs::File,
-    name: &[u16],
-    size: u64,
-    stop: &AtomicBool,
-) -> std::io::Result<()> {
+fn copy_stream(from: &std::fs::File, to: &std::fs::File, name: &[u16], size: u64, stop: &AtomicBool) -> std::io::Result<()> {
     let mut src = stream(from, name, false)?;
     let mut dst = stream(to, name, true)?;
     let done = (|| {
@@ -402,8 +267,7 @@ fn final_path(f: &std::fs::File) -> Option<PathBuf> {
     loop {
         // SAFETY: an open handle and a buffer of the length given.
         // VOLUME_NAME_NT.
-        let n = unsafe { GetFinalPathNameByHandleW(raw(f), buf.as_mut_ptr(), buf.len() as u32, 2) }
-            as usize;
+        let n = unsafe { GetFinalPathNameByHandleW(raw(f), buf.as_mut_ptr(), buf.len() as u32, 2) } as usize;
         if n == 0 {
             return None;
         }
@@ -422,11 +286,7 @@ impl Dir {
     /// opened as a folder without following a link at its end, on a local disk only.
     pub fn root(path: &Path) -> std::io::Result<Dir> {
         let real = std::fs::canonicalize(path)?;
-        let h = std::fs::OpenOptions::new()
-            .access_mode(LIST_DIRECTORY | TRAVERSE | READ_ATTRIBUTES | SYNCHRONIZE)
-            .share_mode(SHARE_ALL)
-            .custom_flags(FLAGS)
-            .open(real)?;
+        let h = std::fs::OpenOptions::new().access_mode(LIST_DIRECTORY | TRAVERSE | READ_ATTRIBUTES | SYNCHRONIZE).share_mode(SHARE_ALL).custom_flags(FLAGS).open(real)?;
         let d = Dir { h };
         match d.stat()?.kind {
             Kind::Dir => {}
@@ -441,19 +301,14 @@ impl Dir {
 
     /// The same folder, a handle of its own.
     pub fn try_clone(&self) -> std::io::Result<Dir> {
-        Ok(Dir {
-            h: self.h.try_clone()?,
-        })
+        Ok(Dir { h: self.h.try_clone()? })
     }
 
     /// Whether this folder is no longer in the folder `other`, nor anywhere under it (it was
     /// moved elsewhere), by where the system says each handle is now.
     pub fn parent_is_not(&self, other: &Dir) -> bool {
         match (final_path(&self.h), final_path(&other.h)) {
-            (Some(me), Some(o)) => !me.to_string_lossy().to_lowercase().starts_with(&format!(
-                "{}\\",
-                o.to_string_lossy().to_lowercase().trim_end_matches('\\')
-            )),
+            (Some(me), Some(o)) => !me.to_string_lossy().to_lowercase().starts_with(&format!("{}\\", o.to_string_lossy().to_lowercase().trim_end_matches('\\'))),
             _ => false,
         }
     }
@@ -468,34 +323,13 @@ impl Dir {
     pub fn case_sensitive(&self) -> bool {
         let mut i = FILE_CASE_SENSITIVE_INFO { Flags: 0 };
         // SAFETY: an open folder, `i` of the size given.
-        let ok = unsafe {
-            GetFileInformationByHandleEx(
-                raw(&self.h),
-                FileCaseSensitiveInfo,
-                std::ptr::from_mut(&mut i).cast(),
-                std::mem::size_of::<FILE_CASE_SENSITIVE_INFO>() as u32,
-            )
-        } != 0;
+        let ok = unsafe { GetFileInformationByHandleEx(raw(&self.h), FileCaseSensitiveInfo, std::ptr::from_mut(&mut i).cast(), std::mem::size_of::<FILE_CASE_SENSITIVE_INFO>() as u32) } != 0;
         ok && i.Flags & 1 != 0
     }
 
     /// The entry `name` here opened with `access`, never through a link: the reparse point itself.
-    fn open(
-        &self,
-        name: &OsStr,
-        access: u32,
-        disposition: u32,
-        options: u32,
-        share: u32,
-    ) -> std::io::Result<std::fs::File> {
-        open_in(
-            raw(&self.h),
-            &wide(name)?,
-            access,
-            disposition,
-            options,
-            share,
-        )
+    fn open(&self, name: &OsStr, access: u32, disposition: u32, options: u32, share: u32) -> std::io::Result<std::fs::File> {
+        open_in(raw(&self.h), &wide(name)?, access, disposition, options, share)
     }
 
     /// The entry `name` here, as it is now, never through a link.
@@ -507,21 +341,9 @@ impl Dir {
     /// handle to be `want` exactly (same folder, same change time); with `same_file`, the same
     /// folder whatever its change time (undo, after the run changed it).
     pub fn sub(&self, name: &OsStr, want: Id, same_file: bool) -> std::io::Result<Dir> {
-        let h = self.open(
-            name,
-            LIST_DIRECTORY | TRAVERSE | READ_ATTRIBUTES,
-            FILE_OPEN,
-            FILE_DIRECTORY_FILE,
-            SHARE_ALL,
-        )?;
+        let h = self.open(name, LIST_DIRECTORY | TRAVERSE | READ_ATTRIBUTES, FILE_OPEN, FILE_DIRECTORY_FILE, SHARE_ALL)?;
         let s = stat_of(&h)?;
-        if s.kind != Kind::Dir
-            || if same_file {
-                !s.id.same_file(&want)
-            } else {
-                s.id != want
-            }
-        {
+        if s.kind != Kind::Dir || if same_file { !s.id.same_file(&want) } else { s.id != want } {
             return Err(changed());
         }
         Ok(Dir { h })
@@ -536,15 +358,7 @@ impl Dir {
         let mut class = FileIdBothDirectoryRestartInfo;
         loop {
             // SAFETY: an open folder, a buffer of the length given.
-            if unsafe {
-                GetFileInformationByHandleEx(
-                    raw(&self.h),
-                    class,
-                    buf.as_mut_ptr().cast(),
-                    (buf.len() * 8) as u32,
-                )
-            } == 0
-            {
+            if unsafe { GetFileInformationByHandleEx(raw(&self.h), class, buf.as_mut_ptr().cast(), (buf.len() * 8) as u32) } == 0 {
                 let e = last();
                 // ERROR_NO_MORE_FILES: the end. Anything else cuts the listing short: said.
                 if e.raw_os_error() == Some(18) {
@@ -562,22 +376,13 @@ impl Dir {
                 // SAFETY: a record the call wrote at `at`, inside the buffer (checked above).
                 let e = unsafe { base.add(at).cast::<FILE_ID_BOTH_DIR_INFO>() };
                 // SAFETY: as above; unaligned reads, whatever the offsets.
-                let (next, len) = unsafe {
-                    (
-                        std::ptr::addr_of!((*e).NextEntryOffset).read_unaligned(),
-                        std::ptr::addr_of!((*e).FileNameLength).read_unaligned(),
-                    )
-                };
+                let (next, len) = unsafe { (std::ptr::addr_of!((*e).NextEntryOffset).read_unaligned(), std::ptr::addr_of!((*e).FileNameLength).read_unaligned()) };
                 let name_at = at + std::mem::offset_of!(FILE_ID_BOTH_DIR_INFO, FileName);
                 if name_at + len as usize > buf.len() * 8 {
                     return Err(std::io::Error::from(std::io::ErrorKind::InvalidData));
                 }
                 // SAFETY: the name's bytes, inside the buffer (checked above), copied out.
-                let name: Vec<u16> =
-                    unsafe { std::slice::from_raw_parts(base.add(name_at), len as usize) }
-                        .chunks_exact(2)
-                        .map(|c| u16::from_le_bytes([c[0], c[1]]))
-                        .collect();
+                let name: Vec<u16> = unsafe { std::slice::from_raw_parts(base.add(name_at), len as usize) }.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
                 if name != [b'.' as u16] && name != [b'.' as u16, b'.' as u16] {
                     names.push(OsString::from_wide(&name));
                 }
@@ -595,20 +400,8 @@ impl Dir {
     /// junction is never opened through.
     pub fn open_file(&self, name: &OsStr, want: Id) -> std::io::Result<(std::fs::File, Stat)> {
         let f = self
-            .open(
-                name,
-                GENERIC_READ | READ_ATTRIBUTES,
-                FILE_OPEN,
-                FILE_NON_DIRECTORY_FILE,
-                SHARE_ALL,
-            )
-            .map_err(|e| {
-                if e.kind() == std::io::ErrorKind::PermissionDenied {
-                    other(t!("pinned.no_open"))
-                } else {
-                    e
-                }
-            })?;
+            .open(name, GENERIC_READ | READ_ATTRIBUTES, FILE_OPEN, FILE_NON_DIRECTORY_FILE, SHARE_ALL)
+            .map_err(|e| if e.kind() == std::io::ErrorKind::PermissionDenied { other(t!("pinned.no_open")) } else { e })?;
         let s = stat_of(&f)?;
         match s.kind {
             Kind::Link => return Err(other(t!("pinned.link"))),
@@ -629,14 +422,7 @@ impl Dir {
 
     /// Two files here and there the same, by their bytes (read through their handles, a
     /// megabyte at a time).
-    pub fn same_bytes(
-        &self,
-        name: &OsStr,
-        a: Id,
-        there: &Dir,
-        b: Id,
-        stop: &AtomicBool,
-    ) -> std::io::Result<bool> {
+    pub fn same_bytes(&self, name: &OsStr, a: Id, there: &Dir, b: Id, stop: &AtomicBool) -> std::io::Result<bool> {
         let (mut fa, _) = self.open_file(name, a)?;
         let (mut fb, _) = there.open_file(name, b)?;
         let (mut x, mut y) = (vec![0u8; 1 << 20], vec![0u8; 1 << 20]);
@@ -661,27 +447,13 @@ impl Dir {
     /// read-only after when `was` is. Encrypted (EFS), it is made encrypted or not at all.
     /// Stopped half way, nothing is left. What it is now, and whether it got all `was` carries
     /// (false: in place without a stream or read-only).
-    pub fn create_file(
-        &self,
-        name: &OsStr,
-        from: &mut std::fs::File,
-        was: &Stat,
-        stop: &AtomicBool,
-    ) -> std::io::Result<(Stat, bool)> {
+    pub fn create_file(&self, name: &OsStr, from: &mut std::fs::File, was: &Stat, stop: &AtomicBool) -> std::io::Result<(Stat, bool)> {
         let n = wide(name)?;
         // An encrypted file (EFS) is made encrypted, for this user, before a byte goes in; where
         // that cannot be (FAT, ReFS, EFS turned off), it is not copied: never as plain data.
         let encrypted = basic(from)?.FileAttributes & ENCRYPTED != 0;
         let access = GENERIC_WRITE | READ_ATTRIBUTES | WRITE_ATTRIBUTES | DELETE;
-        let made_new = create_in(
-            raw(&self.h),
-            &temp_name(name),
-            access,
-            FILE_CREATE,
-            FILE_NON_DIRECTORY_FILE,
-            0,
-            if encrypted { ENCRYPTED } else { NORMAL },
-        );
+        let made_new = create_in(raw(&self.h), &temp_name(name), access, FILE_CREATE, FILE_NON_DIRECTORY_FILE, 0, if encrypted { ENCRYPTED } else { NORMAL });
         let mut f = match made_new {
             Err(_) if encrypted => return Err(other(t!("pinned.efs"))),
             r => r?,
@@ -712,16 +484,7 @@ impl Dir {
             }
             // Its other streams, as they are now; one that cannot be listed is said, not lost.
             let extra = streams(from).ok();
-            set_basic(
-                &f,
-                if was.mode & HIDDEN != 0 {
-                    HIDDEN
-                } else {
-                    NORMAL
-                },
-                filetime(was.accessed),
-                filetime(was.modified),
-            )?;
+            set_basic(&f, if was.mode & HIDDEN != 0 { HIDDEN } else { NORMAL }, filetime(was.accessed), filetime(was.modified))?;
             rename(&f, raw(&self.h), &n)?;
             Ok(extra)
         })();
@@ -743,40 +506,18 @@ impl Dir {
         // (the same change time, write time and size); written, it stays even should this fail,
         // and that is said.
         drop(f);
-        let Ok(g) = open_in(
-            raw(&self.h),
-            &n,
-            READ_ATTRIBUTES | WRITE_ATTRIBUTES,
-            FILE_OPEN,
-            FILE_NON_DIRECTORY_FILE,
-            SHARE_ALL,
-        ) else {
-            return Ok((made, false));
-        };
-        if !stat_of(&g)
-            .is_ok_and(|s| s.id == made.id && (s.size, s.modified) == (made.size, made.modified))
-        {
+        let Ok(g) = open_in(raw(&self.h), &n, READ_ATTRIBUTES | WRITE_ATTRIBUTES, FILE_OPEN, FILE_NON_DIRECTORY_FILE, SHARE_ALL) else { return Ok((made, false)) };
+        if !stat_of(&g).is_ok_and(|s| s.id == made.id && (s.size, s.modified) == (made.size, made.modified)) {
             return Ok((made, false));
         }
         // Each stream tried, whatever became of the one before.
-        let marked = extra.is_some_and(|all| {
-            all.iter()
-                .filter(|(name, size)| copy_stream(from, &g, name, *size, stop).is_err())
-                .count()
-                == 0
-        });
+        let marked = extra.is_some_and(|all| all.iter().filter(|(name, size)| copy_stream(from, &g, name, *size, stop).is_err()).count() == 0);
         // The times again (a new stream moves them), and read-only.
         let attributes = match was.mode & (READ_ONLY | HIDDEN) {
             0 => NORMAL,
             a => a,
         };
-        let set = set_basic(
-            &g,
-            attributes,
-            filetime(was.accessed),
-            filetime(was.modified),
-        )
-        .is_ok();
+        let set = set_basic(&g, attributes, filetime(was.accessed), filetime(was.modified)).is_ok();
         Ok((stat_of(&g).unwrap_or(made), marked && set))
     }
 
@@ -784,33 +525,16 @@ impl Dir {
     /// is refused, as the call makes it new and opens it at once). Its times come last
     /// (`finish`), once what goes into it is in.
     pub fn make_dir(&self, name: &OsStr) -> std::io::Result<Dir> {
-        let h = self
-            .open(
-                name,
-                LIST_DIRECTORY | TRAVERSE | READ_ATTRIBUTES | WRITE_ATTRIBUTES,
-                FILE_CREATE,
-                FILE_DIRECTORY_FILE,
-                SHARE_ALL,
-            )
-            .map_err(|e| {
-                if e.kind() == std::io::ErrorKind::AlreadyExists {
-                    other(t!("sync.taken"))
-                } else {
-                    e
-                }
-            })?;
+        let h = self.open(name, LIST_DIRECTORY | TRAVERSE | READ_ATTRIBUTES | WRITE_ATTRIBUTES, FILE_CREATE, FILE_DIRECTORY_FILE, SHARE_ALL).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::AlreadyExists { other(t!("sync.taken")) } else { e }
+        })?;
         Ok(Dir { h })
     }
 
     /// This folder (one `make_dir` made) given `was`'s times and hidden attribute, now that it
     /// is filled.
     pub fn finish(&self, was: &Stat) -> std::io::Result<()> {
-        set_basic(
-            &self.h,
-            if was.mode & HIDDEN != 0 { HIDDEN } else { 0 },
-            filetime(was.accessed),
-            filetime(was.modified),
-        )
+        set_basic(&self.h, if was.mode & HIDDEN != 0 { HIDDEN } else { 0 }, filetime(was.accessed), filetime(was.modified))
     }
 
     /// Links are not made on Windows: see `read_link`.
@@ -831,22 +555,11 @@ impl Dir {
         self.move_checked(name, want, true, to, new)
     }
 
-    fn move_checked(
-        &self,
-        name: &OsStr,
-        want: Id,
-        same_file: bool,
-        to: &Dir,
-        new: &OsStr,
-    ) -> std::io::Result<()> {
+    fn move_checked(&self, name: &OsStr, want: Id, same_file: bool, to: &Dir, new: &OsStr) -> std::io::Result<()> {
         let m = wide(new)?;
         let e = self.open(name, DELETE | READ_ATTRIBUTES, FILE_OPEN, 0, SHARE_ALL)?;
         let s = stat_of(&e)?;
-        if if same_file {
-            !s.id.same_file(&want)
-        } else {
-            s.id != want
-        } {
+        if if same_file { !s.id.same_file(&want) } else { s.id != want } {
             return Err(changed());
         }
         rename(&e, raw(&to.h), &m)
@@ -859,22 +572,12 @@ impl Dir {
         // Write-attributes too: an older Windows deletes a read-only file only once read-only
         // is taken off (`plain_delete`). Where the file's rights grant delete but not that, it
         // is opened without it: a current Windows deletes it all the same.
-        let e = match self.open(
-            name,
-            DELETE | READ_ATTRIBUTES | WRITE_ATTRIBUTES,
-            FILE_OPEN,
-            0,
-            SHARE_ALL,
-        ) {
-            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-                self.open(name, DELETE | READ_ATTRIBUTES, FILE_OPEN, 0, SHARE_ALL)?
-            }
+        let e = match self.open(name, DELETE | READ_ATTRIBUTES | WRITE_ATTRIBUTES, FILE_OPEN, 0, SHARE_ALL) {
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => self.open(name, DELETE | READ_ATTRIBUTES, FILE_OPEN, 0, SHARE_ALL)?,
             r => r?,
         };
         let s = stat_of(&e)?;
-        let same = s.id.same_file(&want.id)
-            && s.kind == want.kind
-            && (s.kind == Kind::Dir || (s.size, s.modified) == (want.size, want.modified));
+        let same = s.id.same_file(&want.id) && s.kind == want.kind && (s.kind == Kind::Dir || (s.size, s.modified) == (want.size, want.modified));
         if !same {
             return Err(changed());
         }

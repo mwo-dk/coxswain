@@ -270,14 +270,8 @@ fn locale_variant_rules() {
         chilean("x", "Escribí un comando y apretá Enter; tildalo si querés."),
         "Escribe un comando y presiona Enter; márcalo si quieres."
     );
-    assert_eq!(
-        chilean("feature.undo.q2", "Solo abrí el archivo."),
-        "Solo abrí el archivo."
-    );
-    assert_eq!(
-        chilean("x", "en esta computadora, para vos"),
-        "en este computador, para ti"
-    );
+    assert_eq!(chilean("feature.undo.q2", "Solo abrí el archivo."), "Solo abrí el archivo.");
+    assert_eq!(chilean("x", "en esta computadora, para vos"), "en este computador, para ti");
     assert_eq!(
         computadora("x", "en este computador; Computadores hogareños"),
         "en esta computadora; Computadoras hogareñas"

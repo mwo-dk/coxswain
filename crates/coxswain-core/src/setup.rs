@@ -410,11 +410,7 @@ pub fn machine(found: &[Found]) -> Machine {
             .output()
             .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
             .unwrap_or_default();
-        m.gpu = Some((
-            Vendor::Apple,
-            apple_gpu(&brand),
-            (m.ram > 0).then(|| shared_gb(m.ram)),
-        ));
+        m.gpu = Some((Vendor::Apple, apple_gpu(&brand), (m.ram > 0).then(|| shared_gb(m.ram))));
         m.shared = true;
     }
     #[cfg(target_os = "linux")]
@@ -481,11 +477,7 @@ const INTEL_IGPU: &str = "Intel Graphics";
 /// Vulkan driver offers three quarters, so two thirds stays on the safe side).
 fn intel_igpu(name: &str, ram: u64) -> ((Vendor, String, Option<u64>), bool) {
     (
-        (
-            Vendor::Intel,
-            name.into(),
-            (ram > 0).then(|| shared_gb(ram)),
-        ),
+        (Vendor::Intel, name.into(), (ram > 0).then(|| shared_gb(ram))),
         true,
     )
 }
@@ -516,15 +508,8 @@ fn nvidia_in_smi(text: &str, ram: u64) -> Option<((Vendor, String, Option<u64>),
     let sizes: Vec<u64> = gpus.iter().filter_map(|(_, m)| m.parse().ok()).collect();
     let mb = (!sizes.is_empty()).then(|| sizes.iter().sum::<u64>());
     let same = gpus.iter().all(|(n, _)| *n == name);
-    let name = if gpus.len() > 1 && same {
-        format!("{name} ×{}", gpus.len())
-    } else {
-        name.into()
-    };
-    Some((
-        (Vendor::Nvidia, name, mb.map(|mb| mb.div_ceil(1024))),
-        false,
-    ))
+    let name = if gpus.len() > 1 && same { format!("{name} ×{}", gpus.len()) } else { name.into() };
+    Some(((Vendor::Nvidia, name, mb.map(|mb| mb.div_ceil(1024))), false))
 }
 
 /// An AMD GPU in Lemonade's `/system-info`: an integrated one (`"integrated": true`) may use
@@ -579,9 +564,8 @@ fn amd_on_linux(
 /// Strix Halo (Ryzen AI Max, 0x1586), Strix Point (0x150e), Krackan Point (0x1114, 0x1902),
 /// Phoenix and Hawk Point (0x15bf, 0x15c8, 0x1900, 0x1901), Rembrandt (0x1681). A card never
 /// has one of them.
-const BIG_CARVE_OUT: [&str; 9] = [
-    "0x1586", "0x150e", "0x1114", "0x1902", "0x15bf", "0x15c8", "0x1900", "0x1901", "0x1681",
-];
+const BIG_CARVE_OUT: [&str; 9] =
+    ["0x1586", "0x150e", "0x1114", "0x1902", "0x15bf", "0x15c8", "0x1900", "0x1901", "0x1681"];
 
 /// One AMD GPU from the kernel's view of it, and whether it shares the system's memory. A
 /// Ryzen's Radeon has only a carve-out as VRAM (of any size the BIOS sets) and borrows the
@@ -640,35 +624,16 @@ fn intel_on_linux(
 fn card_in_pciconf(list: &str, ram: u64) -> Option<((Vendor, String, Option<u64>), bool)> {
     let display = |l: &&str| l.contains("class=0x03");
     let lines: Vec<&str> = list.lines().filter(display).collect();
-    let amd: Vec<&&str> = lines
-        .iter()
-        .filter(|l| l.contains("vendor=0x1002"))
-        .collect();
-    let apu = |l: &&&str| {
-        BIG_CARVE_OUT
-            .iter()
-            .any(|d| l.contains(&format!("device={d} ")))
-    };
+    let amd: Vec<&&str> = lines.iter().filter(|l| l.contains("vendor=0x1002")).collect();
+    let apu = |l: &&&str| BIG_CARVE_OUT.iter().any(|d| l.contains(&format!("device={d} ")));
     if amd.iter().any(|l| !apu(l)) {
         return Some(((Vendor::Amd, "AMD Radeon".into(), None), false));
     }
-    let intel_card = lines
-        .iter()
-        .any(|l| l.contains("vendor=0x8086") && !l.contains("@pci0:0:2:0:"));
+    let intel_card = lines.iter().any(|l| l.contains("vendor=0x8086") && !l.contains("@pci0:0:2:0:"));
     if !amd.is_empty() && !intel_card {
-        return Some((
-            (
-                Vendor::Amd,
-                "AMD Radeon".into(),
-                (ram > 0).then(|| shared_gb(ram)),
-            ),
-            true,
-        ));
+        return Some(((Vendor::Amd, "AMD Radeon".into(), (ram > 0).then(|| shared_gb(ram))), true));
     }
-    let intel: Vec<&&str> = lines
-        .iter()
-        .filter(|l| l.contains("vendor=0x8086"))
-        .collect();
+    let intel: Vec<&&str> = lines.iter().filter(|l| l.contains("vendor=0x8086")).collect();
     if intel_card {
         return Some(((Vendor::Intel, INTEL_CARD.into(), None), false));
     }
@@ -714,15 +679,12 @@ fn dxgi_adapters() -> Vec<Adapter> {
         out.push(Adapter {
             // Only where the answer can change the result (a card of a processor's make with little
             // memory of its own); asking NVIDIA's would wake a sleeping card.
-            uma: (matches!(d.VendorId, 0x1002 | 0x8086)
-                && (d.DedicatedVideoMemory as u64) <= 2 << 30)
+            uma: (matches!(d.VendorId, 0x1002 | 0x8086) && (d.DedicatedVideoMemory as u64) <= 2 << 30)
                 .then(|| adapter_is_uma(&adapter))
                 .flatten(),
             vendor: d.VendorId,
             device: d.DeviceId,
-            name: String::from_utf16_lossy(&d.Description[..len])
-                .trim()
-                .to_string(),
+            name: String::from_utf16_lossy(&d.Description[..len]).trim().to_string(),
             own: d.DedicatedVideoMemory as u64,
             shared: d.SharedSystemMemory as u64,
         });
@@ -1242,11 +1204,7 @@ fn runs_here(tags: &serde_json::Value) -> Vec<&serde_json::Value> {
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|m| {
-            m["name"].as_str().is_some_and(|n| {
-                !crate::settings::ollama_cloud(n) && !away.iter().any(|(a, _)| a == n)
-            })
-        })
+        .filter(|m| m["name"].as_str().is_some_and(|n| !crate::settings::ollama_cloud(n) && !away.iter().any(|(a, _)| a == n)))
         .collect()
 }
 
@@ -2254,10 +2212,7 @@ mod tests {
         }
         // A Ryzen's Radeon: Lemonade's on Linux, but FreeBSD has none, and advises Ollama on
         // Vulkan for it like any card, so says how to get it.
-        let ryzen = Machine {
-            shared: true,
-            ..card(Vendor::Amd, Some(32))
-        };
+        let ryzen = Machine { shared: true, ..card(Vendor::Amd, Some(32)) };
         assert_eq!(says(&ryzen, &[], "linux"), None);
         let f = says(&ryzen, &[], "freebsd").expect("FreeBSD");
         assert_eq!(f.copy.as_deref(), Some("pkg install ollama"));
@@ -2299,10 +2254,7 @@ mod tests {
             card_in_pciconf(ryzen, 48),
             Some(((Vendor::Amd, "AMD Radeon".into(), Some(32)), true))
         );
-        assert_eq!(
-            card_in_pciconf(&format!("{ryzen}{radeon}"), 48).map(|c| c.1),
-            Some(false)
-        );
+        assert_eq!(card_in_pciconf(&format!("{ryzen}{radeon}"), 48).map(|c| c.1), Some(false));
     }
 
     /// The graphics in an Intel processor (at 00:02.0, i915 or xe) borrow two thirds of the
@@ -2351,35 +2303,11 @@ mod tests {
             shared,
             uma: None,
         };
-        let uhd = a(
-            0x8086,
-            0x4680,
-            "Intel(R) UHD Graphics 770",
-            GIB / 8,
-            16 * GIB - 1,
-        );
-        let radeon780 = a(
-            0x1002,
-            0x15bf,
-            "AMD Radeon 780M Graphics",
-            2 * GIB,
-            15 * GIB,
-        );
-        let halo = a(
-            0x1002,
-            0x1586,
-            "AMD Radeon 8060S Graphics",
-            64 * GIB,
-            31 * GIB,
-        );
+        let uhd = a(0x8086, 0x4680, "Intel(R) UHD Graphics 770", GIB / 8, 16 * GIB - 1);
+        let radeon780 = a(0x1002, 0x15bf, "AMD Radeon 780M Graphics", 2 * GIB, 15 * GIB);
+        let halo = a(0x1002, 0x1586, "AMD Radeon 8060S Graphics", 64 * GIB, 31 * GIB);
         let rx = a(0x1002, 0x744c, "AMD Radeon RX 7900 XTX", 24 * GIB, 31 * GIB);
-        let rtx = a(
-            0x10de,
-            0x2786,
-            "NVIDIA GeForce RTX 4070",
-            12 * GIB,
-            16 * GIB,
-        );
+        let rtx = a(0x10de, 0x2786, "NVIDIA GeForce RTX 4070", 12 * GIB, 16 * GIB);
         assert_eq!(
             gpu_in_dxgi(std::slice::from_ref(&uhd)),
             Some(((Vendor::Intel, uhd.name.clone(), Some(15)), true))
@@ -2396,42 +2324,20 @@ mod tests {
         // A card beside the processor's graphics is the one counted, with its own memory.
         assert_eq!(
             gpu_in_dxgi(&[uhd, rx]),
-            Some((
-                (Vendor::Amd, "AMD Radeon RX 7900 XTX".into(), Some(24)),
-                false
-            ))
+            Some(((Vendor::Amd, "AMD Radeon RX 7900 XTX".into(), Some(24)), false))
         );
         assert_eq!(gpu_in_dxgi(&[rtx]), None);
         // An old card with 2 GB of its own: D3D12 says it is no UMA adapter, so it counts its
         // own memory; a processor's graphics with 4 GB carved out say they are.
-        let old = Adapter {
-            uma: Some(false),
-            ..a(0x1002, 0x6810, "AMD Radeon HD 7850", 2 * GIB, 8 * GIB)
-        };
+        let old = Adapter { uma: Some(false), ..a(0x1002, 0x6810, "AMD Radeon HD 7850", 2 * GIB, 8 * GIB) };
         assert_eq!(
             gpu_in_dxgi(std::slice::from_ref(&old)),
             Some(((Vendor::Amd, old.name.clone(), Some(2)), false))
         );
-        let xe = Adapter {
-            uma: Some(true),
-            ..a(
-                0x8086,
-                0x9a49,
-                "Intel(R) Iris(R) Xe Graphics",
-                4 * GIB,
-                16 * GIB,
-            )
-        };
+        let xe = Adapter { uma: Some(true), ..a(0x8086, 0x9a49, "Intel(R) Iris(R) Xe Graphics", 4 * GIB, 16 * GIB) };
         assert_eq!(
             gpu_in_dxgi(&[xe]),
-            Some((
-                (
-                    Vendor::Intel,
-                    "Intel(R) Iris(R) Xe Graphics".into(),
-                    Some(16)
-                ),
-                true
-            ))
+            Some(((Vendor::Intel, "Intel(R) Iris(R) Xe Graphics".into(), Some(16)), true))
         );
     }
 
@@ -2577,10 +2483,7 @@ mod tests {
         assert_eq!(got(&mixed), Some(("AMD Radeon".into(), Some(2), false)));
         assert_eq!(got(&big_carve), Some(("AMD Radeon".into(), Some(60), true)));
         assert_eq!(got(&ai_max), Some(("AMD Radeon".into(), Some(64), true)));
-        assert_eq!(
-            got(&ai_max_small),
-            Some(("AMD Radeon".into(), Some(56), true))
-        );
+        assert_eq!(got(&ai_max_small), Some(("AMD Radeon".into(), Some(56), true)));
         assert_eq!(got(&big_card), Some(("AMD Radeon".into(), Some(24), false)));
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -3220,7 +3123,10 @@ mod tests {
         }
         // A model that takes less than the least Ask gives: nothing to change to.
         assert_eq!(
-            context_advice(&cfg("tiny", 4096), Some(&look(vec![m("tiny", Some(1500))]))),
+            context_advice(
+                &cfg("tiny", 4096),
+                Some(&look(vec![m("tiny", Some(1500))]))
+            ),
             ContextAdvice::default(),
             "under 2048"
         );
@@ -3405,10 +3311,7 @@ mod tests {
             {"name": "gemma4:cloud"},
             {"name": "llama3:8b", "details": {"parameter_size": "8B"}}
         ]});
-        let names: Vec<_> = runs_here(&tags)
-            .iter()
-            .map(|m| m["name"].as_str().unwrap())
-            .collect();
+        let names: Vec<_> = runs_here(&tags).iter().map(|m| m["name"].as_str().unwrap()).collect();
         assert_eq!(names, ["llama3:8b"]);
     }
 }

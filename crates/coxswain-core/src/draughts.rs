@@ -44,22 +44,8 @@ pub struct Variant {
     pub flying: bool,
 }
 
-const INTERNATIONAL: Variant = Variant {
-    kind: 20,
-    width: 10,
-    height: 10,
-    black_first: false,
-    men_back: true,
-    flying: true,
-};
-const ENGLISH: Variant = Variant {
-    kind: 21,
-    width: 8,
-    height: 8,
-    black_first: true,
-    men_back: false,
-    flying: false,
-};
+const INTERNATIONAL: Variant = Variant { kind: 20, width: 10, height: 10, black_first: false, men_back: true, flying: true };
+const ENGLISH: Variant = Variant { kind: 21, width: 8, height: 8, black_first: true, men_back: false, flying: false };
 
 impl Variant {
     /// The variant of a `GameType` tag: `20`, or in full `20,W,10,10,N2,0` (type, who starts,
@@ -71,25 +57,10 @@ impl Variant {
             20 => INTERNATIONAL,
             21 => ENGLISH,
             // Pool, Russian, Brazilian: flying kings, men capturing backwards, on 8×8.
-            23 | 25 | 26 => Variant {
-                kind,
-                width: 8,
-                height: 8,
-                black_first: kind == 23,
-                ..INTERNATIONAL
-            },
-            27 => Variant {
-                kind,
-                width: 12,
-                height: 12,
-                ..INTERNATIONAL
-            },
+            23 | 25 | 26 => Variant { kind, width: 8, height: 8, black_first: kind == 23, ..INTERNATIONAL },
+            27 => Variant { kind, width: 12, height: 12, ..INTERNATIONAL },
             // Italian, Spanish, Portuguese, Czech and the rest: 8×8, men forward only.
-            _ => Variant {
-                kind,
-                black_first: false,
-                ..ENGLISH
-            },
+            _ => Variant { kind, black_first: false, ..ENGLISH },
         };
         if let Some(c) = f.get(1) {
             match c.to_ascii_uppercase().as_str() {
@@ -98,11 +69,7 @@ impl Variant {
                 _ => {}
             }
         }
-        let size = |i: usize| {
-            f.get(i)
-                .and_then(|s| s.parse::<u8>().ok())
-                .filter(|n| (4..=MAX_SIZE).contains(n) && n % 2 == 0)
-        };
+        let size = |i: usize| f.get(i).and_then(|s| s.parse::<u8>().ok()).filter(|n| (4..=MAX_SIZE).contains(n) && n % 2 == 0);
         if let (Some(w), Some(h)) = (size(2), size(3)) {
             (v.width, v.height) = (w, h);
         }
@@ -113,29 +80,16 @@ impl Variant {
     /// move starts at a square up to 20 (Black's men in English draughts) or a FEN tag has no
     /// square past 32, else international draughts, PDN's default.
     pub fn of(tags: &[(String, String)], first_move: Option<&str>) -> Variant {
-        let tag = |k: &str| {
-            tags.iter()
-                .find(|(n, _)| n.eq_ignore_ascii_case(k))
-                .map(|(_, v)| v.as_str())
-        };
+        let tag = |k: &str| tags.iter().find(|(n, _)| n.eq_ignore_ascii_case(k)).map(|(_, v)| v.as_str());
         if let Some(v) = tag("GameType").and_then(Variant::by_type) {
             return v;
         }
         if let Some(fen) = tag("FEN") {
-            let big = fen
-                .split(|c: char| !c.is_ascii_digit())
-                .filter_map(|n| n.parse::<u32>().ok())
-                .any(|n| n > 32);
+            let big = fen.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse::<u32>().ok()).any(|n| n > 32);
             return if big { INTERNATIONAL } else { ENGLISH };
         }
-        let from = first_move
-            .and_then(|m| m.split(['-', 'x', 'X', ':']).next())
-            .and_then(|s| s.parse::<u32>().ok());
-        if from.is_some_and(|n| n <= 20) {
-            ENGLISH
-        } else {
-            INTERNATIONAL
-        }
+        let from = first_move.and_then(|m| m.split(['-', 'x', 'X', ':']).next()).and_then(|s| s.parse::<u32>().ok());
+        if from.is_some_and(|n| n <= 20) { ENGLISH } else { INTERNATIONAL }
     }
 
     /// The variant's name, as the board's heading says it.
@@ -214,12 +168,7 @@ pub(crate) struct Board {
 impl Board {
     /// The start: Black's men on the top rows, White's on the bottom ones, two rows between.
     fn start(v: Variant) -> Board {
-        let mut b = Board {
-            v,
-            cells: vec![0; v.width as usize * v.height as usize],
-            white: !v.black_first,
-            number: 1,
-        };
+        let mut b = Board { v, cells: vec![0; v.width as usize * v.height as usize], white: !v.black_first, number: 1 };
         let rows = v.height as u32 / 2 - 1;
         let half = v.width as u32 / 2;
         for n in 1..=v.squares() {
@@ -238,12 +187,7 @@ impl Board {
     /// A PDN FEN: `W:W31,32,K46:B1-5,K10`: who moves, then each side's squares, a king's with
     /// `K`, runs as `1-5`. None when it names no square.
     fn from_fen(v: Variant, fen: &str) -> Option<Board> {
-        let mut b = Board {
-            v,
-            cells: vec![0; v.width as usize * v.height as usize],
-            white: !v.black_first,
-            number: 1,
-        };
+        let mut b = Board { v, cells: vec![0; v.width as usize * v.height as usize], white: !v.black_first, number: 1 };
         let mut any = false;
         let fen = fen.trim().trim_end_matches('.');
         for (i, part) in fen.split(':').enumerate() {
@@ -331,11 +275,7 @@ impl Board {
     /// The row a side's men become kings on.
     fn crowned(&self, c: usize, white_side: bool) -> bool {
         let y = self.xy(c).1;
-        if white_side {
-            y == 0
-        } else {
-            y == self.v.height as i32 - 1
-        }
+        if white_side { y == 0 } else { y == self.v.height as i32 - 1 }
     }
 
     /// Every capture the piece on `from` can make, each as the squares it lands on (from
@@ -361,9 +301,7 @@ impl Board {
                 Some(true) => {}
             }
             let free = |c: usize| self.cells[c] == 0 || c == from;
-            let foe = |c: usize| {
-                self.cells[c] != 0 && c != from && white(self.cells[c]) != me && !taken.contains(&c)
-            };
+            let foe = |c: usize| self.cells[c] != 0 && c != from && white(self.cells[c]) != me && !taken.contains(&c);
             let (x, y) = self.xy(at);
             let forward = if me { -1 } else { 1 };
             let mut next = vec![];
@@ -385,9 +323,7 @@ impl Board {
                     }
                     k += 1;
                 }
-                let Some((c, k)) = hit.filter(|&(c, _)| foe(c)) else {
-                    continue;
-                };
+                let Some((c, k)) = hit.filter(|&(c, _)| foe(c)) else { continue };
                 // The squares beyond it: one, or every free one for a flying king.
                 let mut j = k + 1;
                 while let Some(land) = self.at(x + dx * j, y + dy * j) {
@@ -434,10 +370,7 @@ impl Board {
     /// `mv` (`32-28`, `28x19x10`, `28x10`, `c3-d4`) played: None when it cannot be.
     fn play(&self, mv: &str, rules: &Draughts) -> Option<(Board, usize, usize)> {
         let capture = mv.contains(['x', 'X', ':']);
-        let squares: Vec<usize> = mv
-            .split(['-', 'x', 'X', ':'])
-            .map(|s| self.v.parse_square(s))
-            .collect::<Option<_>>()?;
+        let squares: Vec<usize> = mv.split(['-', 'x', 'X', ':']).map(|s| self.v.parse_square(s)).collect::<Option<_>>()?;
         let (&from, &to) = (squares.first()?, squares.last()?);
         let piece = self.cells[from];
         if squares.len() < 2 || piece == 0 || white(piece) != self.white {
@@ -455,9 +388,7 @@ impl Board {
                 .filter(|(path, _)| {
                     path.last() == Some(&to) && {
                         let mut it = path.iter();
-                        squares[1..squares.len() - 1]
-                            .iter()
-                            .all(|s| it.any(|p| p == s))
+                        squares[1..squares.len() - 1].iter().all(|s| it.any(|p| p == s))
                     }
                 })
                 .max_by_key(|(_, taken)| taken.len())
@@ -540,17 +471,11 @@ fn word(w: &str) -> Word<'_> {
         let b = s.as_bytes();
         match b.first() {
             Some(c) if c.is_ascii_digit() => b.len() <= 3 && b.iter().all(u8::is_ascii_digit),
-            Some(c) if c.is_ascii_alphabetic() => {
-                (2..=3).contains(&b.len()) && b[1..].iter().all(u8::is_ascii_digit)
-            }
+            Some(c) if c.is_ascii_alphabetic() => (2..=3).contains(&b.len()) && b[1..].iter().all(u8::is_ascii_digit),
             _ => false,
         }
     };
-    if parts.len() >= 2 && parts.iter().all(|p| square(p)) {
-        Word::Move(body, nag)
-    } else {
-        Word::Other
-    }
+    if parts.len() >= 2 && parts.iter().all(|p| square(p)) { Word::Move(body, nag) } else { Word::Other }
 }
 
 /// The first move of a game's movetext, outside variations and comments.
@@ -580,10 +505,7 @@ pub(crate) struct Draughts {
 
 impl Draughts {
     fn new() -> Draughts {
-        Draughts {
-            budget: Cell::new(MAX_GAME_SEARCH),
-            cache: RefCell::default(),
-        }
+        Draughts { budget: Cell::new(MAX_GAME_SEARCH), cache: RefCell::default() }
     }
 
     /// `Board::captures`, once per position and square, shared, not copied. A cached answer
@@ -611,13 +533,8 @@ impl Rules for Draughts {
 
     fn start(&self, tags: &[(String, String)], moves: &str) -> (Board, String) {
         let v = Variant::of(tags, first_move(moves));
-        let fen = tags
-            .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case("FEN"))
-            .map(|(_, f)| f.as_str());
-        let b = fen
-            .and_then(|f| Board::from_fen(v, f))
-            .unwrap_or_else(|| Board::start(v));
+        let fen = tags.iter().find(|(k, _)| k.eq_ignore_ascii_case("FEN")).map(|(_, f)| f.as_str());
+        let b = fen.and_then(|f| Board::from_fen(v, f)).unwrap_or_else(|| Board::start(v));
         let fen = b.fen();
         (b, fen)
     }
@@ -645,10 +562,7 @@ pub fn parse(text: &str) -> Game {
 
 /// The variant of a game read by `parse`.
 pub fn variant(g: &Game) -> Variant {
-    Variant::of(
-        &g.tags,
-        g.roots.first().map(|&r| g.nodes[r as usize].san.as_str()),
-    )
+    Variant::of(&g.tags, g.roots.first().map(|&r| g.nodes[r as usize].san.as_str()))
 }
 
 /// The word `w` of movetext as the table counts it: a move or not.
@@ -702,9 +616,7 @@ mod tests {
 
     fn last(g: &Game) -> String {
         let main = g.main_line();
-        main.last().map_or(g.start.clone(), |&n| {
-            g.nodes[n as usize].fen.clone().unwrap_or_default()
-        })
+        main.last().map_or(g.start.clone(), |&n| g.nodes[n as usize].fen.clone().unwrap_or_default())
     }
 
     #[test]
@@ -724,36 +636,16 @@ mod tests {
             assert_eq!(square_number(10, c % 10, c / 10), Some(n as usize));
         }
         let b = Board::start(INTERNATIONAL);
-        assert_eq!(
-            b.fen(),
-            "1m1m1m1m1m/m1m1m1m1m1/1m1m1m1m1m/m1m1m1m1m1/10/10/1M1M1M1M1M/M1M1M1M1M1/1M1M1M1M1M/M1M1M1M1M1 w"
-        );
+        assert_eq!(b.fen(), "1m1m1m1m1m/m1m1m1m1m1/1m1m1m1m1m/m1m1m1m1m1/10/10/1M1M1M1M1M/M1M1M1M1M1/1M1M1M1M1M/M1M1M1M1M1 w");
         assert_eq!(Board::start(ENGLISH).fen().split(' ').nth(1), Some("b"));
-        assert_eq!(
-            cells(&b.fen())[0],
-            [
-                None,
-                Some('m'),
-                None,
-                Some('m'),
-                None,
-                Some('m'),
-                None,
-                Some('m'),
-                None,
-                Some('m')
-            ]
-        );
+        assert_eq!(cells(&b.fen())[0], [None, Some('m'), None, Some('m'), None, Some('m'), None, Some('m'), None, Some('m')]);
     }
 
     #[test]
     fn variants_by_tag_and_moves() {
         let t = |k: &str, v: &str| vec![(k.to_string(), v.to_string())];
         assert_eq!(Variant::of(&t("GameType", "21"), None), ENGLISH);
-        assert_eq!(
-            Variant::of(&t("GameType", "20,W,10,10,N2,0"), None),
-            INTERNATIONAL
-        );
+        assert_eq!(Variant::of(&t("GameType", "20,W,10,10,N2,0"), None), INTERNATIONAL);
         let v = Variant::of(&t("GameType", "25,W,8,8,A0,0"), None);
         assert_eq!((v.width, v.flying, v.men_back), (8, true, true));
         // A size past the largest, or odd, is not taken.
@@ -766,9 +658,7 @@ mod tests {
 
     #[test]
     fn an_international_game() {
-        let g = parse(
-            "[White \"A\"]\n[Black \"B\"]\n[Result \"2-0\"]\n\n1. 32-28 19-23 2. 28x19 14x23 {back} 3. 37-32 (3. 33-28 23x32 4. 38x27) 3... 10-14 2-0\n",
-        );
+        let g = parse("[White \"A\"]\n[Black \"B\"]\n[Result \"2-0\"]\n\n1. 32-28 19-23 2. 28x19 14x23 {back} 3. 37-32 (3. 33-28 23x32 4. 38x27) 3... 10-14 2-0\n");
         assert_eq!(g.error, None, "{:?}", g.nodes);
         assert_eq!(g.result, "2-0");
         let main = g.main_line();
@@ -782,10 +672,7 @@ mod tests {
             let c = INTERNATIONAL.cell(n).unwrap();
             b[c / 10][c % 10]
         };
-        assert_eq!(
-            (at(19), at(23), at(14), at(28)),
-            (None, Some('m'), None, None)
-        );
+        assert_eq!((at(19), at(23), at(14), at(28)), (None, Some('m'), None, None));
         // The variation's capture backwards by a man: 38x27 takes the man on 32.
         let v = g.nodes.iter().find(|n| n.san == "38x27").unwrap();
         assert!(v.fen.is_some() && v.depth == 1);
@@ -813,10 +700,7 @@ mod tests {
         assert_eq!(b.iter().flatten().filter(|p| p.is_some()).count(), 1);
         // English draughts: a man takes forward only, and a king one square at a time.
         let g = play(Some("B:W18:B23"), "21", "1. 23x14");
-        assert!(
-            g.error.is_some(),
-            "a man takes forward only: 23 cannot take 18 backwards"
-        );
+        assert!(g.error.is_some(), "a man takes forward only: 23 cannot take 18 backwards");
         let g = play(Some("B:W18:B14"), "21", "1. 14x23");
         assert_eq!(g.error, None);
         let g = play(Some("B:W18:BK9"), "21", "1. 9x23");
@@ -831,18 +715,10 @@ mod tests {
     fn checkers_numbers_moves_by_black_first() {
         let g = parse("[GameType \"21\"]\n\n1. 11-15 23-19 2. 8-11 22-17 *");
         assert_eq!(g.error, None);
-        let w: Vec<String> = g
-            .layout()
-            .iter()
-            .filter_map(|t| match t {
-                pgn::Token::Move { node, number } => Some(format!(
-                    "{}{}",
-                    number.clone().unwrap_or_default(),
-                    g.nodes[*node as usize].san
-                )),
-                _ => None,
-            })
-            .collect();
+        let w: Vec<String> = g.layout().iter().filter_map(|t| match t {
+            pgn::Token::Move { node, number } => Some(format!("{}{}", number.clone().unwrap_or_default(), g.nodes[*node as usize].san)),
+            _ => None,
+        }).collect();
         assert_eq!(w, ["1.11-15", "23-19", "2.8-11", "22-17"]);
     }
 
@@ -861,21 +737,7 @@ mod tests {
     /// Hostile text: any bytes, deep variations, many moves, a capture with countless paths.
     #[test]
     fn whatever_the_text() {
-        for t in [
-            "",
-            "[",
-            "[GameType \"20,W,0,0\"]",
-            "[FEN \"W:W1-99999999:B\"]\n1. 1-6",
-            "1. 99-1",
-            "((((",
-            "1. 32x1x2x3x4x5",
-            "[GameType \"255,X,12,12\"]\n1. 1-2",
-            "1. a1-zz9",
-            "[FEN \"::::K:W,,K\"]",
-            "[FEN \"W:Wé5:B1\"]\n1. é5-1",
-            "[FEN \"W:W\u{1F600},K\u{e9}:B\u{3042}1\"]",
-            "1. \u{e9}5x10",
-        ] {
+        for t in ["", "[", "[GameType \"20,W,0,0\"]", "[FEN \"W:W1-99999999:B\"]\n1. 1-6", "1. 99-1", "((((", "1. 32x1x2x3x4x5", "[GameType \"255,X,12,12\"]\n1. 1-2", "1. a1-zz9", "[FEN \"::::K:W,,K\"]", "[FEN \"W:Wé5:B1\"]\n1. é5-1", "[FEN \"W:W\u{1F600},K\u{e9}:B\u{3042}1\"]", "1. \u{e9}5x10"] {
             let g = parse(t);
             let _ = variant(&g);
             for n in &g.nodes {
@@ -883,17 +745,8 @@ mod tests {
             }
         }
         // Deeper than MAX_DEPTH: skipped, no stack used.
-        let deep = format!(
-            "1. 32-28 {}19-23{}",
-            "( 33-28 ".repeat(100_000),
-            ")".repeat(100_000)
-        );
-        let g = std::thread::Builder::new()
-            .stack_size(256 * 1024)
-            .spawn(move || parse(&deep))
-            .unwrap()
-            .join()
-            .unwrap();
+        let deep = format!("1. 32-28 {}19-23{}", "( 33-28 ".repeat(100_000), ")".repeat(100_000));
+        let g = std::thread::Builder::new().stack_size(256 * 1024).spawn(move || parse(&deep)).unwrap().join().unwrap();
         assert!(g.nodes.len() <= pgn::MAX_DEPTH as usize + 3);
         // More than MAX_MOVES: the rest not read.
         let long = "1. 32-28 19-23 2. 28-32 23-19 ".repeat(pgn::MAX_MOVES);
@@ -904,17 +757,12 @@ mod tests {
     fn capture_search_is_capped() {
         // Kings everywhere: a white king among black men with gaps, many paths.
         let mut fen = String::from("W:WK46:B");
-        let blacks: Vec<String> = (7..=44)
-            .filter(|n| n % 3 == 0)
-            .map(|n| n.to_string())
-            .collect();
+        let blacks: Vec<String> = (7..=44).filter(|n| n % 3 == 0).map(|n| n.to_string()).collect();
         fen.push_str(&blacks.join(","));
         let v = INTERNATIONAL;
         let b = Board::from_fen(v, &fen).unwrap();
         let start = std::time::Instant::now();
-        let paths = b
-            .captures(v.cell(46).unwrap(), &Cell::new(usize::MAX))
-            .unwrap();
+        let paths = b.captures(v.cell(46).unwrap(), &Cell::new(usize::MAX)).unwrap();
         assert!(paths.len() <= MAX_SEARCH);
         // An empty budget: no capture at all.
         assert!(b.captures(v.cell(46).unwrap(), &Cell::new(0)).is_none());
@@ -922,11 +770,7 @@ mod tests {
         // And a 12×12 board full of pieces: still bounded.
         let v = Variant::of(&[("GameType".into(), "27".into())], None);
         let mut b = Board::start(v);
-        b.cells
-            .iter_mut()
-            .filter(|c| **c == WM)
-            .take(1)
-            .for_each(|c| *c = WK);
+        b.cells.iter_mut().filter(|c| **c == WM).take(1).for_each(|c| *c = WK);
         for c in 0..b.cells.len() {
             let _ = b.captures(c, &Cell::new(MAX_SEARCH));
         }
@@ -944,33 +788,15 @@ mod tests {
         }
         assert_eq!(lib.progress().games, 2);
         let r = lib.row(0).unwrap();
-        assert_eq!(
-            (
-                r.white.as_str(),
-                r.result.as_str(),
-                r.moves,
-                r.eco.as_str(),
-                r.opening.as_str()
-            ),
-            ("Anna", "2-0", 2, "", "")
-        );
-        let q = crate::chess::Query {
-            result: "1-0".into(),
-            ..Default::default()
-        };
+        assert_eq!((r.white.as_str(), r.result.as_str(), r.moves, r.eco.as_str(), r.opening.as_str()), ("Anna", "2-0", 2, "", ""));
+        let q = crate::chess::Query { result: "1-0".into(), ..Default::default() };
         assert_eq!(lib.query(&q), vec![0]);
         let g = lib.game(1).unwrap();
         assert_eq!((g.error.clone(), variant(&g)), (None, ENGLISH));
         let text = crate::extract::text_of(&p, 1000, 1 << 20).unwrap();
-        assert!(
-            text.contains("Carl – Dora") && !text.contains("11-15"),
-            "{text}"
-        );
+        assert!(text.contains("Carl – Dora") && !text.contains("11-15"), "{text}");
         let (o, c) = crate::store::MARK;
-        assert_eq!(
-            crate::chess::games::game_of_hit(&p, &format!("{o}Dora{c}")),
-            Some(1)
-        );
+        assert_eq!(crate::chess::games::game_of_hit(&p, &format!("{o}Dora{c}")), Some(1));
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -978,35 +804,16 @@ mod tests {
     /// pieces with countless paths. It is read fast, its search held to the game's budget.
     #[test]
     fn crafted_captures_cost_little() {
-        let blacks: Vec<String> = (7..=44)
-            .filter(|n| n % 3 == 0)
-            .map(|n| n.to_string())
-            .collect();
-        let mut text = format!(
-            "[GameType \"20\"]\n[FEN \"W:WK46,K50:B{}\"]\n\n1. 46x5 ",
-            blacks.join(",")
-        );
+        let blacks: Vec<String> = (7..=44).filter(|n| n % 3 == 0).map(|n| n.to_string()).collect();
+        let mut text = format!("[GameType \"20\"]\n[FEN \"W:WK46,K50:B{}\"]\n\n1. 46x5 ", blacks.join(","));
         for k in 0..5000 {
             // Other kings' captures too, so that not every one is the same position.
-            text.push_str(if k % 2 == 0 {
-                "(1. 46x5) "
-            } else {
-                "(1. 50x1) "
-            });
+            text.push_str(if k % 2 == 0 { "(1. 46x5) " } else { "(1. 50x1) " });
         }
         let start = std::time::Instant::now();
-        let g = std::thread::Builder::new()
-            .stack_size(256 * 1024)
-            .spawn(move || parse(&text))
-            .unwrap()
-            .join()
-            .unwrap();
+        let g = std::thread::Builder::new().stack_size(256 * 1024).spawn(move || parse(&text)).unwrap().join().unwrap();
         assert!(g.nodes.len() > 5000);
-        assert!(
-            start.elapsed() < crate::test_limit(std::time::Duration::from_secs(3)),
-            "{:?}",
-            start.elapsed()
-        );
+        assert!(start.elapsed() < crate::test_limit(std::time::Duration::from_secs(3)), "{:?}", start.elapsed());
         // Without the cache, the budget alone ends it: each position new.
         let r = Draughts::new();
         let b = Board::from_fen(INTERNATIONAL, &format!("W:WK46:B{}", blacks.join(","))).unwrap();
@@ -1023,10 +830,7 @@ mod tests {
     /// the captures are not played, fast.
     #[test]
     fn cached_captures_are_charged() {
-        let blacks: Vec<String> = (6..=45)
-            .filter(|n| n % 2 == 0 && n % 10 != 0)
-            .map(|n| n.to_string())
-            .collect();
+        let blacks: Vec<String> = (6..=45).filter(|n| n % 2 == 0 && n % 10 != 0).map(|n| n.to_string()).collect();
         let fen = format!("W:WK46,K50,K1,K5:B{}", blacks.join(","));
         let mut text = format!("[GameType \"20\"]\n[FEN \"{fen}\"]\n\n1. 46x5 ");
         for _ in 0..50_000 {
@@ -1037,10 +841,6 @@ mod tests {
         let g = pgn::parse_with(&text, &r);
         assert!(g.nodes.len() > 1000);
         assert!(r.budget.get() < MAX_GAME_SEARCH, "hits are charged");
-        assert!(
-            start.elapsed() < crate::test_limit(std::time::Duration::from_secs(5)),
-            "{:?}",
-            start.elapsed()
-        );
+        assert!(start.elapsed() < crate::test_limit(std::time::Duration::from_secs(5)), "{:?}", start.elapsed());
     }
 }

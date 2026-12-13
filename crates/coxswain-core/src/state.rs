@@ -110,14 +110,7 @@ pub struct Repo {
 static PICKED_STATE: std::sync::Mutex<Option<AppState>> = std::sync::Mutex::new(None);
 
 fn picked_state() -> Option<AppState> {
-    crate::pick::choosing()
-        .then(|| {
-            PICKED_STATE
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .clone()
-        })
-        .flatten()
+    crate::pick::choosing().then(|| PICKED_STATE.lock().unwrap_or_else(|e| e.into_inner()).clone()).flatten()
 }
 
 impl AppState {
@@ -166,11 +159,7 @@ impl AppState {
             }
         };
         if let Some(panes) = self.session.get_mut("panes").and_then(|v| v.as_array_mut()) {
-            for tab in panes
-                .iter_mut()
-                .filter_map(|p| p.get_mut("tabs")?.as_array_mut())
-                .flatten()
-            {
+            for tab in panes.iter_mut().filter_map(|p| p.get_mut("tabs")?.as_array_mut()).flatten() {
                 if let Some(dir) = tab.get_mut("dir").filter(|d| d.is_string()) {
                     let mut p = PathBuf::from(dir.as_str().unwrap_or_default());
                     plain(&mut p);
@@ -190,9 +179,7 @@ impl AppState {
         dedup(&mut self.pinned_repos);
         // A path saved both ways keeps what was saved under the plain one, the newer.
         for map in [&mut self.tags, &mut self.notes] {
-            let (keep, old): (BTreeMap<_, _>, BTreeMap<_, _>) = std::mem::take(map)
-                .into_iter()
-                .partition(|(k, _)| crate::fs::without_verbatim(k) == k.as_path());
+            let (keep, old): (BTreeMap<_, _>, BTreeMap<_, _>) = std::mem::take(map).into_iter().partition(|(k, _)| crate::fs::without_verbatim(k) == k.as_path());
             *map = keep;
             for (mut k, v) in old {
                 plain(&mut k);
@@ -337,14 +324,8 @@ impl AppState {
             })
             .collect();
         let name = |p: &Path| {
-            let n = p
-                .file_name()
-                .map(|n| n.to_string_lossy())
-                .unwrap_or_default();
-            (
-                crate::features::fold(&n),
-                crate::features::fold(&p.to_string_lossy()),
-            )
+            let n = p.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
+            (crate::features::fold(&n), crate::features::fold(&p.to_string_lossy()))
         };
         if by_name {
             v.sort_by_cached_key(|r| (!r.pinned, name(&r.path)));
@@ -383,22 +364,9 @@ mod tests {
         for n in ["Zeta", "alpha", "Émile", "beta"] {
             s.touch_repo(&p(n));
         }
-        let names = |s: &AppState, by_name| {
-            s.repos(by_name)
-                .iter()
-                .map(|r| r.path.file_name().unwrap().to_string_lossy().into_owned())
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(
-            names(&s, true),
-            ["alpha", "beta", "Émile", "Zeta"],
-            "case and accents aside"
-        );
-        assert_eq!(
-            names(&s, false),
-            ["beta", "Émile", "alpha", "Zeta"],
-            "newest first"
-        );
+        let names = |s: &AppState, by_name| s.repos(by_name).iter().map(|r| r.path.file_name().unwrap().to_string_lossy().into_owned()).collect::<Vec<_>>();
+        assert_eq!(names(&s, true), ["alpha", "beta", "Émile", "Zeta"], "case and accents aside");
+        assert_eq!(names(&s, false), ["beta", "Émile", "alpha", "Zeta"], "newest first");
         assert!(s.pin_repo(&p("Zeta"), true));
         assert!(!s.pin_repo(&p("Zeta"), true));
         assert_eq!(names(&s, true)[0], "Zeta", "pinned first");
@@ -410,11 +378,7 @@ mod tests {
         assert_eq!(s.recent_repos.len(), RECENT_MAX + 1);
         assert!(s.recent_repos.contains(&p("Zeta")));
         assert!(s.pin_repo(&p("Zeta"), false));
-        assert_eq!(
-            s.recent_repos.len(),
-            RECENT_MAX,
-            "unpinned: the oldest goes"
-        );
+        assert_eq!(s.recent_repos.len(), RECENT_MAX, "unpinned: the oldest goes");
         assert!(s.remove_repo(&p("r19")));
         assert!(!s.remove_repo(&p("r19")));
         assert!(!s.recent_repos.contains(&p("r19")));
@@ -439,19 +403,9 @@ mod tests {
         }"#).unwrap();
         let st = AppState::load_from(&f);
         let (ann, music, a, repo) = if cfg!(windows) {
-            (
-                r"C:\Users\ann",
-                r"D:\Music",
-                r"C:\Users\ann\a.txt",
-                r"C:\src\x",
-            )
+            (r"C:\Users\ann", r"D:\Music", r"C:\Users\ann\a.txt", r"C:\src\x")
         } else {
-            (
-                r"\\?\C:\Users\ann",
-                r"\\?\D:\Music",
-                r"\\?\C:\Users\ann\a.txt",
-                r"\\?\C:\src\x",
-            )
+            (r"\\?\C:\Users\ann", r"\\?\D:\Music", r"\\?\C:\Users\ann\a.txt", r"\\?\C:\src\x")
         };
         let tabs = &st.session["panes"][0]["tabs"];
         assert_eq!(tabs[0]["dir"], ann);
@@ -461,26 +415,12 @@ mod tests {
         assert_eq!(st.session["dual"], true);
         assert_eq!(st.favorites[0].paths, [PathBuf::from(music)]);
         assert_eq!(st.tags.get(Path::new(a)).map(String::as_str), Some("red"));
-        assert_eq!(
-            st.notes.get(Path::new(ann)).map(String::as_str),
-            Some("todo")
-        );
-        assert_eq!(
-            st.tags.get(Path::new(r"C:\b")).map(String::as_str),
-            Some("new"),
-            "the plain one wins"
-        );
+        assert_eq!(st.notes.get(Path::new(ann)).map(String::as_str), Some("todo"));
+        assert_eq!(st.tags.get(Path::new(r"C:\b")).map(String::as_str), Some("new"), "the plain one wins");
         if cfg!(windows) {
-            assert_eq!(
-                st.recent_repos,
-                [PathBuf::from(repo)],
-                "saved both ways: once"
-            );
+            assert_eq!(st.recent_repos, [PathBuf::from(repo)], "saved both ways: once");
         } else {
-            assert_eq!(
-                st.recent_repos,
-                [PathBuf::from(repo), PathBuf::from(r"C:\src\x")]
-            );
+            assert_eq!(st.recent_repos, [PathBuf::from(repo), PathBuf::from(r"C:\src\x")]);
         }
         assert_eq!(st.pinned_repos, [PathBuf::from(repo)]);
         let mut kept = AppState::default();
@@ -544,11 +484,7 @@ mod tests {
             assert_eq!(AppState::load_from(&f), s);
         }
         // What a newer version wrote is saved again as it was.
-        std::fs::write(
-            &f,
-            r#"{"tags": {"/a": "red"}, "later_thing": {"x": [1, 2]}}"#,
-        )
-        .unwrap();
+        std::fs::write(&f, r#"{"tags": {"/a": "red"}, "later_thing": {"x": [1, 2]}}"#).unwrap();
         let older = AppState::load_from(&f);
         older.save_to(&f).unwrap();
         let back: serde_json::Value = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();

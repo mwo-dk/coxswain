@@ -1,7 +1,7 @@
 //! Dates and times: local time as the system's zone has it, and the few formats the apps read.
 //! Every `*_in` takes the zone, so a test can fix it.
 
-use jiff::{Timestamp, civil, tz::TimeZone};
+use jiff::{civil, tz::TimeZone, Timestamp};
 
 /// `secs` since 1970 written as `format` (strftime), in local time; `None` past what a date holds.
 pub fn local(secs: i64, format: &str) -> Option<String> {
@@ -9,23 +9,12 @@ pub fn local(secs: i64, format: &str) -> Option<String> {
 }
 
 pub fn local_in(secs: i64, zone: &TimeZone, format: &str) -> Option<String> {
-    Some(
-        Timestamp::from_second(secs)
-            .ok()?
-            .to_zoned_datetime(zone.clone())
-            .strftime(format)
-            .to_string(),
-    )
+    Some(Timestamp::from_second(secs).ok()?.to_zoned_datetime(zone.clone()).strftime(format).to_string())
 }
 
 /// `secs` since 1970 written as `format`, in UTC.
 pub fn utc(secs: i64, format: &str) -> Option<String> {
-    Some(
-        Timestamp::from_second(secs)
-            .ok()?
-            .strftime(format)
-            .to_string(),
-    )
+    Some(Timestamp::from_second(secs).ok()?.strftime(format).to_string())
 }
 
 /// Now, written as `format`, in local time.
@@ -45,12 +34,7 @@ pub fn from_local(t: civil::DateTime) -> Option<i64> {
 }
 
 pub fn from_local_in(t: civil::DateTime, zone: &TimeZone) -> Option<i64> {
-    Some(
-        zone.to_ambiguous_timestamp(t)
-            .compatible()
-            .ok()?
-            .as_second(),
-    )
+    Some(zone.to_ambiguous_timestamp(t).compatible().ok()?.as_second())
 }
 
 /// `s` as local date and time by `format` (strptime), as seconds since 1970; all of `s` must fit.
@@ -78,18 +62,9 @@ mod tests {
     #[test]
     fn local_time_follows_the_zone() {
         let plus2 = TimeZone::fixed(offset(2));
-        assert_eq!(
-            local_in(T, &plus2, "%Y-%m-%d %H:%M:%S").unwrap(),
-            "2026-10-01 14:00:00"
-        );
-        assert_eq!(
-            local_in(T, &TimeZone::UTC, "%Y%m%d-%H%M%S").unwrap(),
-            "20261001-120000"
-        );
-        assert_eq!(
-            utc(T, "%Y-%m-%d %H:%M UTC").unwrap(),
-            "2026-10-01 12:00 UTC"
-        );
+        assert_eq!(local_in(T, &plus2, "%Y-%m-%d %H:%M:%S").unwrap(), "2026-10-01 14:00:00");
+        assert_eq!(local_in(T, &TimeZone::UTC, "%Y%m%d-%H%M%S").unwrap(), "20261001-120000");
+        assert_eq!(utc(T, "%Y-%m-%d %H:%M UTC").unwrap(), "2026-10-01 12:00 UTC");
         assert_eq!(local(i64::MAX, "%Y"), None);
     }
 
@@ -110,14 +85,8 @@ mod tests {
     #[test]
     fn parsing_wants_the_whole_text() {
         assert!(parse_local("2026-10-01 12:00:00", "%Y-%m-%d %H:%M:%S").is_some());
-        assert_eq!(
-            parse_local("2026-10-01 12:00:00x", "%Y-%m-%d %H:%M:%S"),
-            None
-        );
-        assert_eq!(
-            parse_local("2026-13-01 12:00:00", "%Y-%m-%d %H:%M:%S"),
-            None
-        );
+        assert_eq!(parse_local("2026-10-01 12:00:00x", "%Y-%m-%d %H:%M:%S"), None);
+        assert_eq!(parse_local("2026-13-01 12:00:00", "%Y-%m-%d %H:%M:%S"), None);
         assert_eq!(rfc3339("2026-10-01T14:00:00+02:00"), Some(T));
         assert_eq!(rfc3339("2026-10-01T12:00:00Z"), Some(T));
         assert_eq!(rfc3339("2026-10-01"), None);
@@ -126,9 +95,6 @@ mod tests {
     #[test]
     fn mail_dates_are_rfc_2822() {
         assert_eq!(rfc2822(0).unwrap(), "Thu, 1 Jan 1970 00:00:00 +0000");
-        assert_eq!(
-            rfc2822(T + 86_400 * 12).unwrap(),
-            "Tue, 13 Oct 2026 12:00:00 +0000"
-        );
+        assert_eq!(rfc2822(T + 86_400 * 12).unwrap(), "Tue, 13 Oct 2026 12:00:00 +0000");
     }
 }

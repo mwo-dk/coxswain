@@ -44,11 +44,7 @@ pub fn read(path: &Path) -> Option<Module> {
         return None;
     }
     let mut b = vec![];
-    std::fs::File::open(path)
-        .ok()?
-        .take(MAX_READ)
-        .read_to_end(&mut b)
-        .ok()?;
+    std::fs::File::open(path).ok()?.take(MAX_READ).read_to_end(&mut b).ok()?;
     parse(&b)
 }
 
@@ -69,17 +65,7 @@ pub fn parse(b: &[u8]) -> Option<Module> {
 /// commands left out, trimmed. Old trackers wrote code page 437, which is ASCII for names.
 fn name(b: &[u8]) -> String {
     let b = b.split(|c| *c == 0).next().unwrap_or_default();
-    b.iter()
-        .map(|&c| {
-            if (0x20..0x7f).contains(&c) {
-                c as char
-            } else {
-                ' '
-            }
-        })
-        .collect::<String>()
-        .trim()
-        .to_string()
+    b.iter().map(|&c| if (0x20..0x7f).contains(&c) { c as char } else { ' ' }).collect::<String>().trim().to_string()
 }
 
 fn u16le(b: &[u8], o: usize) -> Option<usize> {
@@ -101,18 +87,14 @@ fn protracker(b: &[u8]) -> Option<Module> {
         b"M.K." | b"M!K!" | b"M&K!" | b"N.T." | b"FLT4" | b"4CHN" => 4,
         b"FLT8" | b"CD81" | b"OKTA" | b"OCTA" | b"8CHN" => 8,
         [d, b'C', b'H', b'N'] if d.is_ascii_digit() => usize::from(d - b'0'),
-        [a, b, b'C', b'H' | b'N'] if a.is_ascii_digit() && b.is_ascii_digit() => {
-            usize::from((a - b'0') * 10 + (b - b'0'))
-        }
+        [a, b, b'C', b'H' | b'N'] if a.is_ascii_digit() && b.is_ascii_digit() => usize::from((a - b'0') * 10 + (b - b'0')),
         [b'T', b'D', b'Z', d] if d.is_ascii_digit() => usize::from(d - b'0'),
         _ => return None,
     };
     let positions = usize::from(*b.get(950)?).min(128);
     let orders = b.get(952..1080)?;
     let patterns = orders.iter().map(|p| usize::from(*p)).max().unwrap_or(0) + 1;
-    let samples = (0..31)
-        .filter(|i| u16::from_be_bytes([b[20 + i * 30 + 22], b[20 + i * 30 + 23]]) > 0)
-        .count();
+    let samples = (0..31).filter(|i| u16::from_be_bytes([b[20 + i * 30 + 22], b[20 + i * 30 + 23]]) > 0).count();
     Some(Module {
         format: format!("ProTracker MOD ({})", String::from_utf8_lossy(tag)),
         title: name(&b[..20]),
@@ -142,16 +124,10 @@ fn xm(b: &[u8]) -> Option<Module> {
     let (mut names, mut samples) = (vec![], 0);
     for _ in 0..instruments.min(256) {
         let Some(size) = u32le(b, at) else { break };
-        let Some(raw) = b.get(at + 4..at + 26) else {
-            break;
-        };
+        let Some(raw) = b.get(at + 4..at + 26) else { break };
         names.push(name(raw));
         let n = u16le(b, at + 27).unwrap_or(0);
-        let sample_header = if n > 0 {
-            u32le(b, at + 29).unwrap_or(40)
-        } else {
-            40
-        };
+        let sample_header = if n > 0 { u32le(b, at + 29).unwrap_or(40) } else { 40 };
         samples += n;
         let mut next = at.checked_add(size.max(29))?;
         let mut data = 0usize;
@@ -162,9 +138,7 @@ fn xm(b: &[u8]) -> Option<Module> {
                 names.push(name(raw));
             }
         }
-        next = next
-            .checked_add(n.min(16) * sample_header)?
-            .checked_add(data)?;
+        next = next.checked_add(n.min(16) * sample_header)?.checked_add(data)?;
         at = next;
     }
     Some(Module {
@@ -227,11 +201,7 @@ fn it(b: &[u8]) -> Option<Module> {
     let smp = u16le(b, 0x24)?;
     let patterns = u16le(b, 0x26)?;
     let flags = u16le(b, 0x2c)?;
-    let channels = b
-        .get(0x40..0x80)?
-        .iter()
-        .filter(|p| **p & 0x80 == 0)
-        .count();
+    let channels = b.get(0x40..0x80)?.iter().filter(|p| **p & 0x80 == 0).count();
     let list = b.get(0xc0..0xc0 + orders)?;
     let positions = list.iter().filter(|o| **o < 254).count();
     let pointers = 0xc0 + orders;
@@ -239,13 +209,9 @@ fn it(b: &[u8]) -> Option<Module> {
     // With instruments their names are listed, else those of the samples.
     let uses_instruments = flags & 4 != 0 && ins > 0;
     let names: Vec<String> = if uses_instruments {
-        (0..ins.min(MAX_NAMES))
-            .filter_map(|i| Some(name(b.get(at(i)? + 0x20..at(i)? + 0x3a)?)))
-            .collect()
+        (0..ins.min(MAX_NAMES)).filter_map(|i| Some(name(b.get(at(i)? + 0x20..at(i)? + 0x3a)?))).collect()
     } else {
-        (0..smp.min(MAX_NAMES))
-            .filter_map(|i| Some(name(b.get(at(ins + i)? + 0x14..at(ins + i)? + 0x2e)?)))
-            .collect()
+        (0..smp.min(MAX_NAMES)).filter_map(|i| Some(name(b.get(at(ins + i)? + 0x14..at(ins + i)? + 0x2e)?))).collect()
     };
     Some(Module {
         format: "Impulse Tracker IT".into(),
@@ -272,10 +238,7 @@ pub fn facts(m: &Module) -> Vec<(String, String)> {
         out.push((t!("facts.instruments"), m.instruments.to_string()));
     }
     out.push((t!("facts.samples"), m.samples.to_string()));
-    out.push((
-        t!("facts.length"),
-        tn!("facts.positions", m.positions as u64),
-    ));
+    out.push((t!("facts.length"), tn!("facts.positions", m.positions as u64)));
     if !m.tracker.is_empty() {
         out.push((t!("facts.made_with"), m.tracker.clone()));
     }
@@ -303,16 +266,7 @@ pub(crate) mod tests {
     #[test]
     fn modules_of_each_kind() {
         let m = parse(&protracker_bytes()).unwrap();
-        assert_eq!(
-            (
-                m.title.as_str(),
-                m.channels,
-                m.patterns,
-                m.samples,
-                m.positions
-            ),
-            ("launch", 4, 2, 2, 3)
-        );
+        assert_eq!((m.title.as_str(), m.channels, m.patterns, m.samples, m.positions), ("launch", 4, 2, 2, 3));
         assert_eq!(m.names, ["kick", "greetings to all"]);
         // Modula-2 source is no module.
         assert!(parse(b"MODULE Hello;\nBEGIN\nEND Hello.\n").is_none());
@@ -338,16 +292,7 @@ pub(crate) mod tests {
         ins.extend([0, 0, 0]);
         xm.extend(ins);
         let m = parse(&xm).unwrap();
-        assert_eq!(
-            (
-                m.title.as_str(),
-                m.channels,
-                m.patterns,
-                m.instruments,
-                m.tracker.as_str()
-            ),
-            ("Orbit", 8, 1, 1, "FastTracker v2.00")
-        );
+        assert_eq!((m.title.as_str(), m.channels, m.patterns, m.instruments, m.tracker.as_str()), ("Orbit", 8, 1, 1, "FastTracker v2.00"));
         assert_eq!(m.names, ["lead synth"]);
 
         let mut s3m = b"Space".to_vec();
@@ -370,10 +315,7 @@ pub(crate) mod tests {
         s3m.extend(b"bass drum");
         s3m.resize(112 + 80, 0);
         let m = parse(&s3m).unwrap();
-        assert_eq!(
-            (m.channels, m.positions, m.samples, m.tracker.as_str()),
-            (4, 1, 1, "Scream Tracker 3.20")
-        );
+        assert_eq!((m.channels, m.positions, m.samples, m.tracker.as_str()), (4, 1, 1, "Scream Tracker 3.20"));
         assert_eq!(m.names, ["bass drum"]);
         assert_eq!(facts(&m).len(), 7);
 

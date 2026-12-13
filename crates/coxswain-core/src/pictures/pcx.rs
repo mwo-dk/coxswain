@@ -44,12 +44,7 @@ fn describe(h: &Head) -> String {
 
 pub(super) fn info(b: &[u8]) -> Option<Info> {
     let h = head(b)?;
-    Some(Info {
-        width: h.w.into(),
-        height: h.h.into(),
-        colours: describe(&h),
-        ..Info::default()
-    })
+    Some(Info { width: h.w.into(), height: h.h.into(), colours: describe(&h), ..Info::default() })
 }
 
 pub(super) fn decode(b: &[u8]) -> Result<RgbaImage, String> {
@@ -58,25 +53,14 @@ pub(super) fn decode(b: &[u8]) -> Result<RgbaImage, String> {
     check_size(h.w.into(), h.h.into())?;
     let (w, hgt) = (h.w as usize, h.h as usize);
     let need = (w * usize::from(h.bits)).div_ceil(8);
-    if !matches!(
-        (h.bits, h.planes),
-        (1 | 2 | 4 | 8, 1) | (1, 2..=4) | (8, 3 | 4)
-    ) || h.line < need
-    {
+    if !matches!((h.bits, h.planes), (1 | 2 | 4 | 8, 1) | (1, 2..=4) | (8, 3 | 4)) || h.line < need {
         return Err(bad(&format!("{} bits, {} planes", h.bits, h.planes)));
     }
     let scan = h.line * usize::from(h.planes);
     // The 16 colours of the header, and a VGA palette of 256 after the pixels (0x0C, then 768).
-    let ega: Vec<[u8; 3]> = b[16..64]
-        .chunks_exact(3)
-        .map(|c| [c[0], c[1], c[2]])
-        .collect();
-    let vga = (b.len() >= 128 + 769 && b[b.len() - 769] == 0x0c).then(|| {
-        b[b.len() - 768..]
-            .chunks_exact(3)
-            .map(|c| [c[0], c[1], c[2]])
-            .collect::<Vec<_>>()
-    });
+    let ega: Vec<[u8; 3]> = b[16..64].chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+    let vga = (b.len() >= 128 + 769 && b[b.len() - 769] == 0x0c)
+        .then(|| b[b.len() - 768..].chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect::<Vec<_>>());
     let pal: Vec<[u8; 3]> = match (h.bits, h.planes) {
         (8, 1) => vga.unwrap_or_else(|| (0..256).map(|i| [i as u8; 3]).collect()),
         (1, 1) => vec![[0, 0, 0], [255, 255, 255]],
@@ -170,11 +154,7 @@ pub(crate) mod tests {
         let b = pcx8(3, 2, &[0, 200, 7, 1, 2, 255]);
         let img = decode(&b).unwrap();
         assert_eq!(img.dimensions(), (3, 2));
-        assert_eq!(
-            img.get_pixel(1, 0).0,
-            [200, 200, 55, 255],
-            "from the VGA palette"
-        );
+        assert_eq!(img.get_pixel(1, 0).0, [200, 200, 55, 255], "from the VGA palette");
         assert_eq!(img.get_pixel(2, 1).0, [255, 255, 0, 255]);
         assert_eq!(info(&b).unwrap().width, 3);
         // 24-bit: three planes of one byte each, a run of 2 for the red plane.

@@ -69,49 +69,25 @@ pub const MODELS: &[Model] = &[
     Model {
         id: "tiny",
         name: "Whisper tiny",
-        file: Pinned {
-            repo: REPO,
-            revision: REVISION,
-            name: "ggml-tiny.bin",
-            sha: "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21",
-            len: 77_691_713,
-        },
+        file: Pinned { repo: REPO, revision: REVISION, name: "ggml-tiny.bin", sha: "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21", len: 77_691_713 },
         cost: 1.0,
     },
     Model {
         id: "base",
         name: "Whisper base",
-        file: Pinned {
-            repo: REPO,
-            revision: REVISION,
-            name: "ggml-base.bin",
-            sha: "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
-            len: 147_951_465,
-        },
+        file: Pinned { repo: REPO, revision: REVISION, name: "ggml-base.bin", sha: "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe", len: 147_951_465 },
         cost: 1.9,
     },
     Model {
         id: "small",
         name: "Whisper small",
-        file: Pinned {
-            repo: REPO,
-            revision: REVISION,
-            name: "ggml-small.bin",
-            sha: "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
-            len: 487_601_967,
-        },
+        file: Pinned { repo: REPO, revision: REVISION, name: "ggml-small.bin", sha: "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b", len: 487_601_967 },
         cost: 6.3,
     },
     Model {
         id: "large-v3-turbo",
         name: "Whisper large-v3-turbo",
-        file: Pinned {
-            repo: REPO,
-            revision: REVISION,
-            name: "ggml-large-v3-turbo-q5_0.bin",
-            sha: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
-            len: 574_041_195,
-        },
+        file: Pinned { repo: REPO, revision: REVISION, name: "ggml-large-v3-turbo-q5_0.bin", sha: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2", len: 574_041_195 },
         cost: 16.0,
     },
 ];
@@ -195,10 +171,7 @@ pub fn chosen(cfg: &Config) -> &'static Model {
 pub fn choices(cfg: &Config) -> Vec<(String, String)> {
     let local = matches!(engine(cfg), Ok(Engine::Local { .. }));
     let best = recommended(local, false);
-    let mut v = vec![(
-        String::new(),
-        t!("whisper.model_auto", "model" => best.name),
-    )];
+    let mut v = vec![(String::new(), t!("whisper.model_auto", "model" => best.name))];
     for m in MODELS {
         let mut label = format!("{} · {}", m.name, crate::settings::human(m.size()));
         if std::ptr::eq(m, best) {
@@ -217,15 +190,8 @@ pub fn choices(cfg: &Config) -> Vec<(String, String)> {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Engine {
     /// An installed `whisper-cli`, with `ffmpeg` when it is installed too.
-    Local {
-        cli: PathBuf,
-        ffmpeg: Option<PathBuf>,
-    },
-    Container {
-        rt: &'static str,
-        path: PathBuf,
-        image: String,
-    },
+    Local { cli: PathBuf, ffmpeg: Option<PathBuf> },
+    Container { rt: &'static str, path: PathBuf, image: String },
 }
 
 /// The way it runs here, or why it cannot.
@@ -233,10 +199,7 @@ pub fn engine(cfg: &Config) -> Result<Engine, String> {
     let p = &cfg.preview;
     let pref = crate::preview_tools::asked(p, TOOL);
     let pref = pref.as_str();
-    let local = crate::tools::which("whisper-cli").map(|cli| Engine::Local {
-        cli,
-        ffmpeg: crate::tools::which("ffmpeg"),
-    });
+    let local = crate::tools::which("whisper-cli").map(|cli| Engine::Local { cli, ffmpeg: crate::tools::which("ffmpeg") });
     let image = p.images.get(TOOL).filter(|i| !i.is_empty()).cloned();
     let container = match (crate::tools::container_runtime(p), image) {
         (Some((rt, path)), Some(image)) => Some(Engine::Container { rt, path, image }),
@@ -287,56 +250,25 @@ fn after_part(from: u64, length: Option<u64>, heard: Option<u64>) -> (u64, bool,
 
 /// The command for `secs` seconds of `file` from `start` (`secs` None: to its end).
 #[allow(clippy::too_many_arguments)]
-fn command(
-    engine: &Engine,
-    model: &Path,
-    file: &Path,
-    start: u64,
-    secs: Option<u64>,
-    scratch: &Path,
-    name: &str,
-) -> Option<Command> {
+fn command(engine: &Engine, model: &Path, file: &Path, start: u64, secs: Option<u64>, scratch: &Path, name: &str) -> Option<Command> {
     let model_name = model.file_name()?.to_str()?;
     let len = secs.unwrap_or(360_000).to_string();
     match engine {
         Engine::Container { rt, path, image } => {
             // The one file, under a name of the container's own: its ending is all it keeps.
-            let ending = ext(file)
-                .filter(|e| e.len() <= 8 && e.bytes().all(|b| b.is_ascii_alphanumeric()))
-                .unwrap_or_else(|| "bin".into());
+            let ending = ext(file).filter(|e| e.len() <= 8 && e.bytes().all(|b| b.is_ascii_alphanumeric())).unwrap_or_else(|| "bin".into());
             let at = format!("/src/in.{ending}");
             let mut c = crate::images::sealed_file(rt, path, name, file, &at, None);
             c.arg("--pull=never");
-            c.arg("--mount")
-                .arg(crate::images::bind(model.parent()?, "/models", true));
-            c.args([
-                "--entrypoint",
-                "sh",
-                image.as_str(),
-                "-c",
-                SCRIPT,
-                "sh",
-                &at,
-            ]);
-            c.args([
-                start.to_string(),
-                len,
-                model_name.to_string(),
-                threads().to_string(),
-            ]);
+            c.arg("--mount").arg(crate::images::bind(model.parent()?, "/models", true));
+            c.args(["--entrypoint", "sh", image.as_str(), "-c", SCRIPT, "sh", &at]);
+            c.args([start.to_string(), len, model_name.to_string(), threads().to_string()]);
             Some(c)
         }
         Engine::Local { cli, ffmpeg } => {
             let wav = scratch.join("a.wav");
             let mut c = crate::tools::low(cli);
-            c.arg("-m")
-                .arg(model)
-                .arg("-l")
-                .arg("auto")
-                .arg("-np")
-                .arg("-t")
-                .arg(threads().to_string())
-                .arg("-f");
+            c.arg("-m").arg(model).arg("-l").arg("auto").arg("-np").arg("-t").arg(threads().to_string()).arg("-f");
             match ffmpeg {
                 Some(_) => c.arg(&wav),
                 // Without ffmpeg whisper-cli reads WAV, MP3, FLAC and Ogg itself, whole.
@@ -348,50 +280,17 @@ fn command(
 }
 
 /// With an installed ffmpeg, the part of the sound wanted, as a WAV in `scratch`.
-fn cut(
-    ffmpeg: &Path,
-    file: &Path,
-    start: u64,
-    secs: Option<u64>,
-    scratch: &Path,
-) -> Result<(), String> {
+fn cut(ffmpeg: &Path, file: &Path, start: u64, secs: Option<u64>, scratch: &Path) -> Result<(), String> {
     let mut c = crate::tools::low(ffmpeg);
-    c.args([
-        "-nostdin",
-        "-loglevel",
-        "error",
-        "-y",
-        "-ss",
-        &start.to_string(),
-        "-t",
-        &secs.unwrap_or(360_000).to_string(),
-        "-i",
-    ]);
-    c.arg(format!(
-        "file:{}",
-        std::path::absolute(file)
-            .map_err(|e| e.to_string())?
-            .display()
-    ));
-    c.args(["-vn", "-ar", "16000", "-ac", "1", "-f", "wav"])
-        .arg(scratch.join("a.wav"));
-    let out =
-        crate::tools::capture(c, Duration::from_secs(600), 64 << 10).map_err(|e| e.to_string())?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(last_line(&out.stderr))
-    }
+    c.args(["-nostdin", "-loglevel", "error", "-y", "-ss", &start.to_string(), "-t", &secs.unwrap_or(360_000).to_string(), "-i"]);
+    c.arg(format!("file:{}", std::path::absolute(file).map_err(|e| e.to_string())?.display()));
+    c.args(["-vn", "-ar", "16000", "-ac", "1", "-f", "wav"]).arg(scratch.join("a.wav"));
+    let out = crate::tools::capture(c, Duration::from_secs(600), 64 << 10).map_err(|e| e.to_string())?;
+    if out.status.success() { Ok(()) } else { Err(last_line(&out.stderr)) }
 }
 
 fn last_line(b: &[u8]) -> String {
-    String::from_utf8_lossy(b)
-        .lines()
-        .rev()
-        .find(|l| !l.trim().is_empty())
-        .unwrap_or("")
-        .trim()
-        .to_string()
+    String::from_utf8_lossy(b).lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string()
 }
 
 /// whisper-cli's lines, `[00:01:02.500 --> 00:01:05.000]  text`, as `[1:02] text`, `start`
@@ -425,27 +324,16 @@ pub fn clock(secs: u64) -> String {
 
 /// Transcribe `secs` seconds of `file` from `start`; `stop` ends it at once (None then). With
 /// the text, the seconds of sound the part had, when it was cut by ffmpeg.
-fn run(
-    engine: &Engine,
-    model: &Path,
-    file: &Path,
-    start: u64,
-    secs: Option<u64>,
-    stop: &dyn Fn() -> bool,
-) -> Result<Option<(String, Option<u64>)>, String> {
+fn run(engine: &Engine, model: &Path, file: &Path, start: u64, secs: Option<u64>, stop: &dyn Fn() -> bool) -> Result<Option<(String, Option<u64>)>, String> {
     let scratch = crate::fs::Scratch::new().map_err(|e| e.to_string())?;
-    if let Engine::Local {
-        ffmpeg: Some(ff), ..
-    } = engine
-    {
+    if let Engine::Local { ffmpeg: Some(ff), .. } = engine {
         cut(ff, file, start, secs, &scratch)?;
         let came = heard(std::fs::metadata(scratch.join("a.wav")).map_or(0, |m| m.len()));
         // Past the end of the sound: nothing for whisper-cli.
         if came == 0 {
             return Ok(Some((String::new(), Some(0))));
         }
-        return run_cli(engine, model, file, start, secs, stop, &scratch)
-            .map(|o| o.map(|t| (lines(&t, start), Some(came))));
+        return run_cli(engine, model, file, start, secs, stop, &scratch).map(|o| o.map(|t| (lines(&t, start), Some(came))));
     }
     if let Engine::Local { ffmpeg: None, .. } = engine
         && !ext(file).is_some_and(|e| PLAIN.contains(&e.as_str()))
@@ -455,27 +343,14 @@ fn run(
     run_cli(engine, model, file, start, secs, stop, &scratch).map(|o| {
         o.map(|out| {
             // The container's first line: the bytes of the part it cut.
-            let came = out
-                .lines()
-                .next()
-                .and_then(|l| l.strip_prefix(HEARD))
-                .and_then(|n| n.trim().parse().ok())
-                .map(heard);
+            let came = out.lines().next().and_then(|l| l.strip_prefix(HEARD)).and_then(|n| n.trim().parse().ok()).map(heard);
             (lines(&out, start), came)
         })
     })
 }
 
 /// whisper-cli run (in the container, after its ffmpeg): what it printed.
-fn run_cli(
-    engine: &Engine,
-    model: &Path,
-    file: &Path,
-    start: u64,
-    secs: Option<u64>,
-    stop: &dyn Fn() -> bool,
-    scratch: &Path,
-) -> Result<Option<String>, String> {
+fn run_cli(engine: &Engine, model: &Path, file: &Path, start: u64, secs: Option<u64>, stop: &dyn Fn() -> bool, scratch: &Path) -> Result<Option<String>, String> {
     let name = crate::images::name("whisper");
     // Whether the runtime can bound memory and processes is found once, apart, by a probe;
     // never from what this run prints, which a file's name or its sound could make say anything.
@@ -483,18 +358,11 @@ fn run_cli(
         crate::images::bounds_work(path, image);
     }
     let mut c = command(engine, model, file, start, secs, scratch, &name).ok_or("no command")?;
-    let child = crate::tools::own_group(&mut c)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| e.to_string())?;
+    let child = crate::tools::own_group(&mut c).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
     // Long enough for the slowest model on a slow machine: three times as long as the part
     // plays, at least half an hour.
     let most = Duration::from_secs((secs.unwrap_or(CHUNK) * 3).max(1800));
-    let Some(out) = watch(child, most, stop, || remove(engine, &name))? else {
-        return Ok(None);
-    };
+    let Some(out) = watch(child, most, stop, || remove(engine, &name))? else { return Ok(None) };
     if !out.status.success() {
         return Err(last_line(&out.stderr));
     }
@@ -503,36 +371,19 @@ fn run_cli(
 
 /// Wait for `child` up to `most`, its output kept within bounds; None when `stop` said so
 /// (it is killed, and `gone` removes what it left).
-fn watch(
-    mut child: std::process::Child,
-    most: Duration,
-    stop: &dyn Fn() -> bool,
-    gone: impl Fn(),
-) -> Result<Option<std::process::Output>, String> {
+fn watch(mut child: std::process::Child, most: Duration, stop: &dyn Fn() -> bool, gone: impl Fn()) -> Result<Option<std::process::Output>, String> {
     let drain = |p: Option<Box<dyn Read + Send>>| {
         std::thread::spawn(move || {
             let mut v = vec![];
             if let Some(mut p) = p {
-                let _ = (&mut p)
-                    .take(crate::extract::MAX_TEXT as u64)
-                    .read_to_end(&mut v);
+                let _ = (&mut p).take(crate::extract::MAX_TEXT as u64).read_to_end(&mut v);
                 let _ = std::io::copy(&mut p, &mut std::io::sink());
             }
             v
         })
     };
-    let o = drain(
-        child
-            .stdout
-            .take()
-            .map(|p| Box::new(p) as Box<dyn Read + Send>),
-    );
-    let e = drain(
-        child
-            .stderr
-            .take()
-            .map(|p| Box::new(p) as Box<dyn Read + Send>),
-    );
+    let o = drain(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let e = drain(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
     let began = Instant::now();
     let status = loop {
         // A run that ended is taken first: one ending just as the limit came is not too long.
@@ -543,29 +394,16 @@ fn watch(
         if stop() || late {
             crate::tools::kill_tree(&mut child);
             gone();
-            return if late {
-                Err(t!("whisper.too_long"))
-            } else {
-                Ok(None)
-            };
+            return if late { Err(t!("whisper.too_long")) } else { Ok(None) };
         }
         std::thread::sleep(Duration::from_millis(200));
     };
-    Ok(Some(std::process::Output {
-        status,
-        stdout: o.join().unwrap_or_default(),
-        stderr: e.join().unwrap_or_default(),
-    }))
+    Ok(Some(std::process::Output { status, stdout: o.join().unwrap_or_default(), stderr: e.join().unwrap_or_default() }))
 }
 
 fn remove(engine: &Engine, name: &str) {
     if let Engine::Container { path, .. } = engine {
-        let _ = crate::tools::command(path)
-            .args(["rm", "-f", name])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+        let _ = crate::tools::command(path).args(["rm", "-f", name]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
     }
 }
 
@@ -577,13 +415,9 @@ fn remove(engine: &Engine, name: &str) {
 pub fn duration(path: &Path) -> Option<u64> {
     use lofty::prelude::*;
     // The file comes from anywhere and lofty is other people's code: a panic is no length.
-    let secs = std::panic::catch_unwind(|| {
-        lofty::read_from_path(path)
-            .ok()
-            .map(|f| f.properties().duration().as_secs())
-    })
-    .ok()
-    .flatten()?;
+    let secs = std::panic::catch_unwind(|| lofty::read_from_path(path).ok().map(|f| f.properties().duration().as_secs()))
+        .ok()
+        .flatten()?;
     (secs > 0).then_some(secs)
 }
 
@@ -619,9 +453,7 @@ pub fn survey(paths: &[PathBuf]) -> Survey {
     // Folders as they are, links not followed: a link to a folder above would never end.
     let mut todo: Vec<PathBuf> = paths.to_vec();
     while let Some(p) = todo.pop() {
-        let Ok(meta) = std::fs::symlink_metadata(&p) else {
-            continue;
-        };
+        let Ok(meta) = std::fs::symlink_metadata(&p) else { continue };
         if meta.is_dir() {
             if let Ok(dir) = std::fs::read_dir(&p) {
                 let mut inside: Vec<PathBuf> = dir.flatten().map(|e| e.path()).collect();
@@ -661,23 +493,17 @@ pub fn span(secs: u64) -> String {
 /// The question before a request: how much sound, how long it takes here, how it runs, and
 /// what it fetches first.
 pub fn plan_text(cfg: &Config, s: &Survey, measured: Option<f64>) -> String {
-    let mut parts = vec![
-        t!("whisper.plan_files", "n" => crate::settings::count(s.files.len()), "length" => span(s.seconds)),
-    ];
+    let mut parts = vec![t!("whisper.plan_files", "n" => crate::settings::count(s.files.len()), "length" => span(s.seconds))];
     if s.unknown > 0 {
         parts.push(t!("whisper.plan_unknown", "n" => crate::settings::count(s.unknown)));
     }
     if let Some(work) = estimate(cfg, s.seconds, measured) {
-        parts.push(
-            t!("whisper.plan_time", "time" => span(work.max(1)), "model" => chosen(cfg).name),
-        );
+        parts.push(t!("whisper.plan_time", "time" => span(work.max(1)), "model" => chosen(cfg).name));
     }
     parts.push(t!("whisper.plan_background"));
     let m = chosen(cfg);
     if !m.installed() {
-        parts.push(
-            t!("whisper.plan_model", "model" => m.name, "size" => crate::settings::human(m.size())),
-        );
+        parts.push(t!("whisper.plan_model", "model" => m.name, "size" => crate::settings::human(m.size())));
     }
     if let Ok(Engine::Container { path, image, .. }) = engine(cfg)
         && crate::tools::image_size(&path, &image).is_none()
@@ -699,15 +525,7 @@ pub fn text_copy(path: &Path, t: &Transcript) -> Result<PathBuf, String> {
     };
     let body = if t.failed { "" } else { t.text.as_str() };
     let text = format!("{head}{body}\n");
-    let to = crate::archive::peek_write(
-        path,
-        &format!(
-            "{}.transcript.txt",
-            path.file_name().unwrap_or_default().to_string_lossy()
-        ),
-        text.as_bytes(),
-    )
-    .map_err(|e| e.to_string())?;
+    let to = crate::archive::peek_write(path, &format!("{}.transcript.txt", path.file_name().unwrap_or_default().to_string_lossy()), text.as_bytes()).map_err(|e| e.to_string())?;
     Ok(to)
 }
 
@@ -792,11 +610,7 @@ pub fn status(store: &Store) -> Option<Status> {
         left: estimate(cfg, left_secs, rate),
         rate,
         state,
-        pull: cfg
-            .preview
-            .images
-            .get(TOOL)
-            .and_then(|i| crate::images::pulls::failure(i)),
+        pull: cfg.preview.images.get(TOOL).and_then(|i| crate::images::pulls::failure(i)),
     })
 }
 
@@ -862,18 +676,11 @@ fn prepare(cfg: &Config, stop: &AtomicBool) -> Result<(Engine, PathBuf), String>
         let d2 = done.clone();
         std::thread::spawn(move || {
             while !d2.load(Ordering::Relaxed) {
-                set(State::Downloading(
-                    p2.done.load(Ordering::Relaxed),
-                    p2.total.load(Ordering::Relaxed),
-                ));
+                set(State::Downloading(p2.done.load(Ordering::Relaxed), p2.total.load(Ordering::Relaxed)));
                 std::thread::sleep(Duration::from_millis(500));
             }
         });
-        let r = crate::meaning::fetch(
-            &folder().ok_or("no cache folder")?,
-            std::slice::from_ref(&m.file),
-            &p,
-        );
+        let r = crate::meaning::fetch(&folder().ok_or("no cache folder")?, std::slice::from_ref(&m.file), &p);
         done.store(true, Ordering::Relaxed);
         r.map_err(|e| e.to_string())?;
         if stop.load(Ordering::Relaxed) {
@@ -891,13 +698,7 @@ fn prepare(cfg: &Config, stop: &AtomicBool) -> Result<(Engine, PathBuf), String>
                 crate::images::pulls::until_there(
                     image,
                     "whisper",
-                    || {
-                        if stop.load(Ordering::Relaxed) {
-                            Ok(())
-                        } else {
-                            crate::images::pull(path, image)
-                        }
-                    },
+                    || if stop.load(Ordering::Relaxed) { Ok(()) } else { crate::images::pull(path, image) },
                     || crate::tools::image_size(path, image).is_some(),
                     || crate::images::pulls::reachable(image),
                     |d, since| stop.load(Ordering::Relaxed) || crate::images::pulls::rest(d, since),
@@ -923,13 +724,7 @@ fn prepare(cfg: &Config, stop: &AtomicBool) -> Result<(Engine, PathBuf), String>
 }
 
 /// Transcribe the next part of `next`, and keep it.
-fn one_part(
-    store: &Store,
-    engine: &Engine,
-    model: &Path,
-    next: crate::store::Waiting,
-    stop: &AtomicBool,
-) {
+fn one_part(store: &Store, engine: &Engine, model: &Path, next: crate::store::Waiting, stop: &AtomicBool) {
     let path = PathBuf::from(&next.path);
     let Ok(meta) = std::fs::metadata(&path) else {
         let _ = store.transcript_gone(&next.path);
@@ -942,35 +737,16 @@ fn one_part(
     let pct = |done: u64| length.map_or(0, |l| ((done * 100) / l.max(1)).min(99) as u8);
     *CURRENT.lock().unwrap() = Some((path.clone(), pct(next.done)));
     let began = Instant::now();
-    let stopped = || {
-        stop.load(Ordering::Relaxed)
-            || PAUSED.load(Ordering::Relaxed)
-            || crate::machine::on_battery()
-    };
+    let stopped = || stop.load(Ordering::Relaxed) || PAUSED.load(Ordering::Relaxed) || crate::machine::on_battery();
     match run(engine, model, &path, next.done, secs, &stopped) {
         Ok(None) => {}
         Ok(Some((text, came))) => {
-            let (done, finished, length) = if whole {
-                (length.unwrap_or(0), true, length)
-            } else {
-                after_part(next.done, length, came)
-            };
-            let heard = if whole {
-                length
-            } else {
-                Some(done - next.done)
-            };
+            let (done, finished, length) = if whole { (length.unwrap_or(0), true, length) } else { after_part(next.done, length, came) };
+            let heard = if whole { length } else { Some(done - next.done) };
             if let Some(h) = heard.filter(|h| *h >= 30) {
                 let _ = store.transcribe_measured(began.elapsed().as_secs_f64() / h as f64);
             }
-            let _ = store.transcript_part(
-                &next.path,
-                crate::store::meta_of(&meta),
-                length,
-                done,
-                &text,
-                finished,
-            );
+            let _ = store.transcript_part(&next.path, crate::store::meta_of(&meta), length, done, &text, finished);
             *CURRENT.lock().unwrap() = (!finished).then(|| (path.clone(), pct(done)));
         }
         Err(why) => {
@@ -988,11 +764,7 @@ mod tests {
     fn a_damaged_sound_file_has_no_length() {
         let d = std::env::temp_dir().join(format!("coxswain-duration-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
-        for (name, bytes) in [
-            ("a.mp3", &b"ID3\x04\0\0\x7f\x7f\x7f\x7fnot a song"[..]),
-            ("b.wav", b"RIFF\xff\xff\xff\xffWAVEfmt "),
-            ("c.m4a", b"\0\0\0\x08ftyp"),
-        ] {
+        for (name, bytes) in [("a.mp3", &b"ID3\x04\0\0\x7f\x7f\x7f\x7fnot a song"[..]), ("b.wav", b"RIFF\xff\xff\xff\xffWAVEfmt "), ("c.m4a", b"\0\0\0\x08ftyp")] {
             std::fs::write(d.join(name), bytes).unwrap();
             assert_eq!(duration(&d.join(name)), None, "{name}");
         }
@@ -1005,177 +777,68 @@ mod tests {
     fn a_header_that_claims_ten_hours_ends_with_the_sound() {
         let ten_hours = Some(36_000);
         // Five seconds of sound: the first part is the last, and the length is cut to it.
-        assert_eq!(
-            after_part(0, ten_hours, Some(heard(44 + 5 * 32_000))),
-            (5, true, Some(5))
-        );
+        assert_eq!(after_part(0, ten_hours, Some(heard(44 + 5 * 32_000))), (5, true, Some(5)));
         // A whole part goes on; the last, shorter one ends where the length says.
-        assert_eq!(
-            after_part(0, ten_hours, Some(CHUNK)),
-            (CHUNK, false, ten_hours)
-        );
-        assert_eq!(
-            after_part(1200, Some(1205), Some(5)),
-            (1205, true, Some(1205))
-        );
+        assert_eq!(after_part(0, ten_hours, Some(CHUNK)), (CHUNK, false, ten_hours));
+        assert_eq!(after_part(1200, Some(1205), Some(5)), (1205, true, Some(1205)));
         // A part past the end of the sound has none, and finishes it.
-        assert_eq!(
-            after_part(CHUNK, ten_hours, Some(heard(44))),
-            (CHUNK, true, Some(CHUNK))
-        );
+        assert_eq!(after_part(CHUNK, ten_hours, Some(heard(44))), (CHUNK, true, Some(CHUNK)));
         // Not known how much came: as the length says.
         assert_eq!(after_part(0, ten_hours, None), (CHUNK, false, ten_hours));
         // No length known: part after part until one comes short, never all at once.
         assert_eq!(after_part(0, None, Some(CHUNK)), (CHUNK, false, None));
-        assert_eq!(
-            after_part(CHUNK, None, Some(7)),
-            (CHUNK + 7, true, Some(CHUNK + 7))
-        );
+        assert_eq!(after_part(CHUNK, None, Some(7)), (CHUNK + 7, true, Some(CHUNK + 7)));
         assert_eq!(after_part(0, None, None), (CHUNK, true, None));
         // The container says it first, before whisper-cli's lines.
-        assert!(
-            SCRIPT.contains(&format!("echo \"{HEARD}$n\""))
-                && SCRIPT.contains("-ge 32044 ] || exit 0")
-        );
+        assert!(SCRIPT.contains(&format!("echo \"{HEARD}$n\"")) && SCRIPT.contains("-ge 32044 ] || exit 0"));
     }
 
     #[test]
     fn whisper_lines_are_kept_with_their_times() {
         let out = "[00:00:00.000 --> 00:00:10.500]   And so, my fellow Americans,\n\n[00:01:02.000 --> 00:01:05.000]  ask not.\nwhisper_print_timings: x\n[00:00:09.000 --> 00:00:10.000]   \n";
-        assert_eq!(
-            lines(out, 0),
-            "[0:00] And so, my fellow Americans,\n[1:02] ask not."
-        );
-        assert_eq!(
-            lines(out, 3600),
-            "[1:00:00] And so, my fellow Americans,\n[1:01:02] ask not."
-        );
+        assert_eq!(lines(out, 0), "[0:00] And so, my fellow Americans,\n[1:02] ask not.");
+        assert_eq!(lines(out, 3600), "[1:00:00] And so, my fellow Americans,\n[1:01:02] ask not.");
         assert_eq!(clock(59), "0:59");
     }
 
     #[test]
     fn whisper_names_are_never_options_and_the_container_is_sealed() {
-        let e = Engine::Container {
-            rt: "podman",
-            path: "/nonexistent/podman".into(),
-            image: "ghcr.io/ggml-org/whisper.cpp:main@sha256:b3a5".into(),
-        };
-        let c = command(
-            &e,
-            Path::new("/m/whisper/ggml-tiny.bin"),
-            Path::new("/music/-rf $(id).mp3"),
-            600,
-            Some(600),
-            Path::new("/tmp/s"),
-            "n",
-        )
-        .unwrap();
-        let args: Vec<String> = c
-            .get_args()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
-        for want in [
-            "--network=none",
-            "--pull=never",
-            "--cap-drop=ALL",
-            "no-new-privileges",
-            "--read-only",
-            "/tmp:rw,size=1g",
-            "--memory=3g",
-            "--pids-limit=256",
-            "type=bind,\"source=/m/whisper\",target=/models,readonly",
-            "type=bind,\"source=/music/-rf $(id).mp3\",target=/src/in.mp3,readonly",
-        ] {
+        let e = Engine::Container { rt: "podman", path: "/nonexistent/podman".into(), image: "ghcr.io/ggml-org/whisper.cpp:main@sha256:b3a5".into() };
+        let c = command(&e, Path::new("/m/whisper/ggml-tiny.bin"), Path::new("/music/-rf $(id).mp3"), 600, Some(600), Path::new("/tmp/s"), "n").unwrap();
+        let args: Vec<String> = c.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        for want in ["--network=none", "--pull=never", "--cap-drop=ALL", "no-new-privileges", "--read-only", "/tmp:rw,size=1g", "--memory=3g", "--pids-limit=256", "type=bind,\"source=/m/whisper\",target=/models,readonly", "type=bind,\"source=/music/-rf $(id).mp3\",target=/src/in.mp3,readonly"] {
             assert!(args.iter().any(|a| a == want), "{want}: {args:?}");
         }
         // The one file is mounted under a name of the container's own; that name comes after
         // the script, as one of its arguments.
         let at = args.iter().position(|a| a == SCRIPT).unwrap();
         assert_eq!(args[at + 1..at + 4], ["sh", "/src/in.mp3", "600"]);
-        assert!(
-            !args.iter().any(|a| a == "-v" || a.contains("$(id).mp3:")),
-            "{args:?}"
-        );
+        assert!(!args.iter().any(|a| a == "-v" || a.contains("$(id).mp3:")), "{args:?}");
         assert!(SCRIPT.contains("\"file:$1\""));
         // A name that reads like a runtime's complaint changes nothing: the bounds are the
         // probe's, decided before the run.
-        let odd = command(
-            &e,
-            Path::new("/m/whisper/ggml-tiny.bin"),
-            Path::new("/music/cgroup memory.max pids.wav"),
-            0,
-            Some(600),
-            Path::new("/tmp/s"),
-            "n",
-        )
-        .unwrap();
-        let odd: Vec<String> = odd
-            .get_args()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
-        assert!(
-            odd.iter().any(|a| a == "--memory=3g") && odd.iter().any(|a| a == "--pids-limit=256"),
-            "{odd:?}"
-        );
-        assert!(
-            !include_str!("transcribe.rs")
-                .contains(concat!("String::from_utf8_lossy(&o.", "stderr).contains")),
-            "never decided from a run's output"
-        );
-        let l = Engine::Local {
-            cli: "/usr/bin/whisper-cli".into(),
-            ffmpeg: None,
-        };
-        let c = command(
-            &l,
-            Path::new("/m/ggml-tiny.bin"),
-            Path::new("/music/-x.mp3"),
-            0,
-            None,
-            Path::new("/tmp/s"),
-            "n",
-        )
-        .unwrap();
-        let args: Vec<String> = c
-            .get_args()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
+        let odd = command(&e, Path::new("/m/whisper/ggml-tiny.bin"), Path::new("/music/cgroup memory.max pids.wav"), 0, Some(600), Path::new("/tmp/s"), "n").unwrap();
+        let odd: Vec<String> = odd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert!(odd.iter().any(|a| a == "--memory=3g") && odd.iter().any(|a| a == "--pids-limit=256"), "{odd:?}");
+        assert!(!include_str!("transcribe.rs").contains(concat!("String::from_utf8_lossy(&o.", "stderr).contains")), "never decided from a run's output");
+        let l = Engine::Local { cli: "/usr/bin/whisper-cli".into(), ffmpeg: None };
+        let c = command(&l, Path::new("/m/ggml-tiny.bin"), Path::new("/music/-x.mp3"), 0, None, Path::new("/tmp/s"), "n").unwrap();
+        let args: Vec<String> = c.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         let f = args.iter().position(|a| a == "-f").unwrap();
-        assert_eq!(
-            std::path::Path::new(&args[f + 1]),
-            std::path::absolute("/music/-x.mp3").unwrap(),
-            "an absolute path after -f"
-        );
+        assert_eq!(std::path::Path::new(&args[f + 1]), std::path::absolute("/music/-x.mp3").unwrap(), "an absolute path after -f");
         assert!(std::path::Path::new(&args[f + 1]).is_absolute());
     }
 
     #[test]
     fn whisper_model_follows_the_machine() {
         // No machine measured here: base; tiny is the one with the least cost.
-        assert!(
-            MODELS
-                .windows(2)
-                .all(|w| w[0].cost < w[1].cost && w[0].size() < w[1].size()
-                    || w[1].id == "large-v3-turbo")
-        );
-        assert!(
-            MODELS[3].rate(true, false).unwrap() <= QUICK,
-            "turbo is quick on a Mac's GPU"
-        );
-        let pick = |ns: f64| {
-            MODELS
-                .iter()
-                .rev()
-                .find(|m| CPU * ns * m.cost <= QUICK)
-                .map_or("tiny", |m| m.id)
-        };
+        assert!(MODELS.windows(2).all(|w| w[0].cost < w[1].cost && w[0].size() < w[1].size() || w[1].id == "large-v3-turbo"));
+        assert!(MODELS[3].rate(true, false).unwrap() <= QUICK, "turbo is quick on a Mac's GPU");
+        let pick = |ns: f64| MODELS.iter().rev().find(|m| CPU * ns * m.cost <= QUICK).map_or("tiny", |m| m.id);
         assert_eq!(pick(0.0227), "small", "a Core Ultra 9 185H");
         assert_eq!(pick(0.05), "base", "a processor half as quick");
         assert_eq!(pick(0.3), "tiny", "a slow one");
-        assert!(
-            CPU * 0.05 * MODELS[3].cost > SLOW,
-            "turbo is slow on a processor"
-        );
+        assert!(CPU * 0.05 * MODELS[3].cost > SLOW, "turbo is slow on a processor");
     }
 
     #[test]
@@ -1196,25 +859,14 @@ mod tests {
         let model = PathBuf::from(std::env::var("COXSWAIN_WHISPER_MODEL").unwrap());
         let audio = PathBuf::from(std::env::var("COXSWAIN_WHISPER_AUDIO").unwrap());
         let engine = engine(&Config::default()).unwrap();
-        let (text, came) = run(&engine, &model, &audio, 0, Some(CHUNK), &|| false)
-            .unwrap()
-            .unwrap();
+        let (text, came) = run(&engine, &model, &audio, 0, Some(CHUNK), &|| false).unwrap().unwrap();
         assert!(text.to_lowercase().contains("country"), "{text}");
         // Shorter than a part: what came says so, so it is the last.
         assert!(came.is_some_and(|c| c > 0 && c < CHUNK), "{came:?}");
         // A part past the end of the sound has none, and no text.
-        assert_eq!(
-            run(&engine, &model, &audio, CHUNK, Some(CHUNK), &|| false)
-                .unwrap()
-                .unwrap(),
-            (String::new(), Some(0))
-        );
+        assert_eq!(run(&engine, &model, &audio, CHUNK, Some(CHUNK), &|| false).unwrap().unwrap(), (String::new(), Some(0)));
         let started = Instant::now();
         let stop_soon = || started.elapsed() > Duration::from_millis(300);
-        assert_eq!(
-            run(&engine, &model, &audio, 0, Some(CHUNK), &stop_soon).unwrap(),
-            None,
-            "stopped"
-        );
+        assert_eq!(run(&engine, &model, &audio, 0, Some(CHUNK), &stop_soon).unwrap(), None, "stopped");
     }
 }

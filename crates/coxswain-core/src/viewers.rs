@@ -44,18 +44,11 @@ fn name(re: &'static str, kind: &'static str) -> Rule {
     rule(Match::Name { re }, kind)
 }
 fn ending(endings: &[&'static str], kind: &'static str) -> Rule {
-    rule(
-        Match::Ending {
-            endings: endings.to_vec(),
-        },
-        kind,
-    )
+    rule(Match::Ending { endings: endings.to_vec() }, kind)
 }
 
 /// Pictures a web view shows itself.
-const IMAGE: &[&str] = &[
-    "png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "svg", "avif",
-];
+const IMAGE: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "svg", "avif"];
 /// Tracker music: facts and sample names, no playback.
 const TRACKER: &[&str] = &["mod", "xm", "s3m", "it"];
 const VIDEO: &[&str] = &["mp4", "webm", "mkv", "mov", "m4v", "ogv"];
@@ -78,10 +71,7 @@ const CONVERTED: &[(&str, &[&str])] = &[
     (
         "office",
         &[
-            "doc", "docm", "dot", "dotx", "odt", "ott", "rtf", "wri", "ppt", "pptx", "pps", "ppsx",
-            "pot", "potx", "odp", "otp", "odg", "vsd", "vsdx", "pub", "wpd", "wps", "wk1", "wks",
-            "123", "lwp", "sxw", "sxc", "sxi", "sxd", "abw", "cwk", "pages", "key", "numbers",
-            "fodt", "fods", "fodp", "fodg", "cdr", "pmd", "wmf", "emf",
+            "doc", "docm", "dot", "dotx", "odt", "ott", "rtf", "wri", "ppt", "pptx", "pps", "ppsx", "pot", "potx", "odp", "otp", "odg", "vsd", "vsdx", "pub", "wpd", "wps", "wk1", "wks", "123", "lwp", "sxw", "sxc", "sxi", "sxd", "abw", "cwk", "pages", "key", "numbers", "fodt", "fods", "fodp", "fodg", "cdr", "pmd", "wmf", "emf",
         ],
     ),
     ("xps", &["xps", "oxps"]),
@@ -130,12 +120,7 @@ fn build() -> Vec<Rule> {
     let vector: Vec<&'static str> = geo.get("vector").cloned().unwrap_or_default();
     let mut r = vec![
         // A Core ML package is a folder Netron draws.
-        rule(
-            Match::Dir {
-                re: Some(r"\.mlpackage$"),
-            },
-            "netron",
-        ),
+        rule(Match::Dir { re: Some(r"\.mlpackage$") }, "netron"),
         rule(Match::Dir { re: None }, "folder"),
         // Neural network models Netron draws (`neural::named`); a `.h5` is one only by its bytes.
         name(r"\.(onnx|tflite|mlmodel|keras)$", "netron"),
@@ -143,48 +128,24 @@ fn build() -> Vec<Rule> {
         name(r"\.(drawio|dio|drawio\.svg|drawio\.png)$", "drawio"),
         // Games (`chess::format`): Go on its own board, the rest on the games board.
         name(r"\.sgf$", "go"),
-        name(
-            r"\.(pgn(\.gz|\.zst)?|si[45]|cbh|cbv|epd|fen|pdn|kif|kifu|csa|pbn)$",
-            "chess",
-        ),
+        name(r"\.(pgn(\.gz|\.zst)?|si[45]|cbh|cbv|epd|fen|pdn|kif|kifu|csa|pbn)$", "chess"),
         // In-toto attestations and CycloneDX BOMs by name (`provenance::sniff_name`, `bom::sniff_name`).
-        name(
-            r"(\.intoto\.jsonl?|\.sigstore(\.json)?|\.dsse\.json|\.provenance\.json|\.build\.slsa|^provenance\.json)$",
-            "provenance",
-        ),
+        name(r"(\.intoto\.jsonl?|\.sigstore(\.json)?|\.dsse\.json|\.provenance\.json|\.build\.slsa|^provenance\.json)$", "provenance"),
         name(r"(\.cdx\.(json|xml)|\.cbom\.json|^bom\.(json|xml))$", "bom"),
         // A comic is a zip of pictures, shown page by page.
         name(r"\.cbz$", "comic"),
-        rule(
-            Match::Suffix {
-                suffixes: crate::archive::endings().0,
-            },
-            "archive",
-        ),
+        rule(Match::Suffix { suffixes: crate::archive::endings().0 }, "archive"),
         // A .vhd or .img that turns out to be none is shown as text (the preview).
-        rule(
-            Match::Suffix {
-                suffixes: crate::disk_image::endings(),
-            },
-            "disk_image",
-        ),
+        rule(Match::Suffix { suffixes: crate::disk_image::endings() }, "disk_image"),
         // A local model: its facts (`local_models::facts`); a pickle is named, never read.
-        name(
-            r"\.(gguf|safetensors|pt|pth|ckpt)$|^pytorch_model.*\.bin$",
-            "model",
-        ),
+        name(r"\.(gguf|safetensors|pt|pth|ckpt)$|^pytorch_model.*\.bin$", "model"),
         ending(&["pdf"], "pdf"),
     ];
     // Geodata: a map of its own shapes, a GPX file's drawn without GDAL.
     if vector.contains(&"gpx") {
         r.push(ending(&["gpx"], "gpx"));
     }
-    r.push(rule(
-        Match::Ending {
-            endings: vector.into_iter().filter(|e| *e != "gpx").collect(),
-        },
-        "geo",
-    ));
+    r.push(rule(Match::Ending { endings: vector.into_iter().filter(|e| *e != "gpx").collect() }, "geo"));
     r.extend([
         ending(FONT, "font"),
         ending(SHEET, "sheet"),
@@ -202,22 +163,12 @@ fn build() -> Vec<Rule> {
     r.extend(SPECIAL.iter().map(|(k, e)| ending(e, k)));
     r.extend(CONVERTED.iter().map(|(k, e)| ending(e, k)));
     for k in ["video_other", "audio_other", "heif", "magick", "raw"] {
-        r.push(rule(
-            Match::Ending {
-                endings: media.get(k).cloned().unwrap_or_default(),
-            },
-            k,
-        ));
+        r.push(rule(Match::Ending { endings: media.get(k).cloned().unwrap_or_default() }, k));
     }
     r.extend([
         ending(IMAGE, "image"),
         // A .hdr or .mod that is none (another program's header, Modula-2) is shown as text.
-        rule(
-            Match::Ending {
-                endings: crate::pictures::endings(),
-            },
-            "picture",
-        ),
+        rule(Match::Ending { endings: crate::pictures::endings() }, "picture"),
         ending(TRACKER, "tracker"),
         ending(VIDEO, "video"),
         ending(AUDIO, "audio"),
@@ -287,20 +238,14 @@ pub fn reads(kind: &str) -> Read {
         "text" | "markdown" | "data" | "log" | "jsonl" | "bom" | "provenance" => Read::Stream,
         // Documents, workbooks and notebooks: their page reader takes at most 25 MB (`renderers.js`);
         // an old picture is decoded by the core (`pictures`).
-        "image" | "picture" | "pdf" | "audio" | "video" | "font" | "docx" | "sheet"
-        | "notebook" | "parquet" => Read::Whole,
+        "image" | "picture" | "pdf" | "audio" | "video" | "font" | "docx" | "sheet" | "notebook" | "parquet" => Read::Whole,
         _ => Read::Copy,
     }
 }
 
 /// Every kind the table names, with what its viewer needs (`reads`): for the desktop app.
 pub fn reads_by_kind() -> std::collections::BTreeMap<&'static str, Read> {
-    rules()
-        .iter()
-        .map(|r| r.kind)
-        .chain(["text"])
-        .map(|k| (k, reads(k)))
-        .collect()
+    rules().iter().map(|r| r.kind).chain(["text"]).map(|k| (k, reads(k))).collect()
 }
 
 /// The kind the file at `path` on the disk is shown as: `kind_of` its name, then, where a name
@@ -317,10 +262,7 @@ pub fn detect(path: &Path) -> &'static str {
 
 /// `detect`, whatever modules are off: which module would show the file.
 pub fn detect_any(path: &Path) -> &'static str {
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let kind = by_name(&name, false);
     // Its module off: nothing is run on the bytes (a disk image's 7-Zip) to tell it apart.
     if crate::cloud::unasked(path) || crate::modules::off_for(kind).is_some() {
@@ -330,20 +272,12 @@ pub fn detect_any(path: &Path) -> &'static str {
     let ends = |e: &[&str]| e.iter().any(|x| lower.ends_with(x));
     match kind {
         "graphviz" if lower.ends_with(".dot") && binary(path) => "office",
-        "data" | "jsonl" | "text"
-            if ends(&[".json", ".jsonl", ".ndjson"]) && crate::provenance::sniff(path) =>
-        {
-            "provenance"
-        }
+        "data" | "jsonl" | "text" if ends(&[".json", ".jsonl", ".ndjson"]) && crate::provenance::sniff(path) => "provenance",
         "data" | "text" if ends(&[".json", ".xml"]) && crate::bom::sniff(path) => "bom",
         "text" if crate::chess::sniff(path).is_some() => "chess",
         "text" if lower.ends_with(".h5") && crate::neural::read(path).is_some() => "netron",
         "text" if crate::ebook::ending(path) == Some("pdb") => "ebook",
-        "disk_image"
-            if !crate::disk_image::sure(path) && crate::disk_image::facts(path).is_none() =>
-        {
-            "text"
-        }
+        "disk_image" if !crate::disk_image::sure(path) && crate::disk_image::facts(path).is_none() => "text",
         "picture" if !crate::pictures::readable(path) => "text",
         "tracker" if crate::music::read(path).is_none() => "text",
         k => k,
@@ -355,10 +289,7 @@ pub fn detect_any(path: &Path) -> &'static str {
 fn binary(path: &Path) -> bool {
     use std::io::Read;
     let mut head = Vec::with_capacity(8192);
-    std::fs::File::open(path)
-        .and_then(|f| f.take(8192).read_to_end(&mut head))
-        .is_ok()
-        && crate::view::decode(&head).is_none()
+    std::fs::File::open(path).and_then(|f| f.take(8192).read_to_end(&mut head)).is_ok() && crate::view::decode(&head).is_none()
 }
 
 /// Names the desktop app's evaluation of the table is checked against, each with its kind.
@@ -496,23 +427,14 @@ mod tests {
     /// written anew with `COXSWAIN_WRITE_VARIANTS=1`, and failing here while it is out of date.
     #[test]
     fn the_desktop_apps_copy_of_the_table_is_current() {
-        let cases: Vec<serde_json::Value> = CASES
-            .iter()
-            .map(|(n, d)| serde_json::json!({ "name": n, "is_dir": d, "kind": by_name(n, *d) }))
-            .collect();
+        let cases: Vec<serde_json::Value> = CASES.iter().map(|(n, d)| serde_json::json!({ "name": n, "is_dir": d, "kind": by_name(n, *d) })).collect();
         let want = serde_json::to_string_pretty(&serde_json::json!({ "rules": rules(), "reads": reads_by_kind(), "max_whole": MAX_WHOLE, "cases": cases })).unwrap() + "\n";
-        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../gui/src/viewer-kinds.json");
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gui/src/viewer-kinds.json");
         if std::env::var_os("COXSWAIN_WRITE_VARIANTS").is_some() {
             std::fs::write(&file, &want).unwrap();
         }
-        let have = std::fs::read_to_string(&file)
-            .unwrap_or_default()
-            .replace("\r\n", "\n");
-        assert!(
-            have == want,
-            "gui/src/viewer-kinds.json is out of date: run COXSWAIN_WRITE_VARIANTS=1 cargo test -p coxswain-core viewers"
-        );
+        let have = std::fs::read_to_string(&file).unwrap_or_default().replace("\r\n", "\n");
+        assert!(have == want, "gui/src/viewer-kinds.json is out of date: run COXSWAIN_WRITE_VARIANTS=1 cargo test -p coxswain-core viewers");
     }
 
     #[test]
@@ -520,20 +442,12 @@ mod tests {
         for r in rules() {
             if let Match::Dir { re: Some(s) } | Match::Name { re: s } = &r.when {
                 assert!(regex::Regex::new(s).is_ok(), "{s}");
-                assert_eq!(
-                    *s,
-                    s.to_lowercase(),
-                    "patterns are matched against the lower-case name"
-                );
+                assert_eq!(*s, s.to_lowercase(), "patterns are matched against the lower-case name");
             }
             assert!(!r.kind.is_empty());
         }
         assert_eq!(kind_of("Makefile", false), "text");
-        assert_eq!(
-            kind_of("x.onnx", true),
-            "folder",
-            "a folder named like a model is a folder"
-        );
+        assert_eq!(kind_of("x.onnx", true), "folder", "a folder named like a model is a folder");
     }
 
     /// What the bytes add to the name, a real file each.
@@ -566,4 +480,5 @@ mod tests {
             assert_eq!(detect(&file(name, bytes)), *want, "{name}");
         }
     }
+
 }

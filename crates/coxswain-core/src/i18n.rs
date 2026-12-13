@@ -334,18 +334,12 @@ pub fn suggest_url(code: &str) -> String {
     let enc = |s: &str| {
         s.bytes()
             .map(|b| match b {
-                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
-                    (b as char).to_string()
-                }
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => (b as char).to_string(),
                 _ => format!("%{b:02X}"),
             })
             .collect::<String>()
     };
-    format!(
-        "https://github.com/mwo-dk/coxswain/issues/new?title={}&body={}",
-        enc(&title),
-        enc(&body)
-    )
+    format!("https://github.com/mwo-dk/coxswain/issues/new?title={}&body={}", enc(&title), enc(&body))
 }
 
 /// Languages written right to left: the desktop app mirrors its layout for them.
@@ -375,13 +369,7 @@ pub fn date(secs: u64) -> String {
 }
 
 fn local(secs: u64, format: &str) -> String {
-    digits(
-        crate::clock::local(
-            secs.min(jiff::Timestamp::MAX.as_second() as u64) as i64,
-            format,
-        )
-        .unwrap_or_default(),
-    )
+    digits(crate::clock::local(secs.min(jiff::Timestamp::MAX.as_second() as u64) as i64, format).unwrap_or_default())
 }
 
 /// `s` in capitals, except Georgian: it has no capitals in running text, and its Mtavruli
@@ -708,9 +696,7 @@ pub fn tr(key: &str, args: &[(&str, &str)]) -> String {
 
 /// The text for `key` in the language `code`, whatever the current one is (the docs' English).
 pub fn tr_in(code: &str, key: &str) -> String {
-    lookup(code, key)
-        .and_then(|v| v.as_str())
-        .map_or_else(|| key.to_string(), str::to_string)
+    lookup(code, key).and_then(|v| v.as_str()).map_or_else(|| key.to_string(), str::to_string)
 }
 
 /// The text for `key` and count `n`, in the plural form the current language uses for it.
@@ -1023,10 +1009,7 @@ mod tests {
             assert_eq!(chain(variant), [variant, base, REFERENCE]);
             assert_eq!(catalogue(variant).len(), catalogue(REFERENCE).len());
         }
-        assert_eq!(
-            catalogue("fr-BE")["common.close"],
-            catalogue("fr")["common.close"]
-        );
+        assert_eq!(catalogue("fr-BE")["common.close"], catalogue("fr")["common.close"]);
         assert_eq!(chain("es-MX"), ["es-MX", "es-CL", "es-AR", REFERENCE]);
         assert_eq!(chain("es-AR"), ["es-AR", REFERENCE]);
         assert_eq!(chain("es-UY"), ["es-UY", "es-AR", REFERENCE]);
@@ -1034,22 +1017,9 @@ mod tests {
         // Tú from Chile, computadora of its own.
         let mx = catalogue("es-MX");
         assert_eq!(mx.len(), catalogue(REFERENCE).len());
-        assert!(
-            mx["sync.not_here"]
-                .as_str()
-                .unwrap()
-                .contains("esta computadora")
-        );
-        assert!(
-            catalogue("es-CO")["sync.not_here"]
-                .as_str()
-                .unwrap()
-                .contains("este computador")
-        );
-        assert_eq!(
-            mx["app.cmd_placeholder"],
-            catalogue("es-CL")["app.cmd_placeholder"]
-        );
+        assert!(mx["sync.not_here"].as_str().unwrap().contains("esta computadora"));
+        assert!(catalogue("es-CO")["sync.not_here"].as_str().unwrap().contains("este computador"));
+        assert_eq!(mx["app.cmd_placeholder"], catalogue("es-CL")["app.cmd_placeholder"]);
         assert_eq!(chain("de"), ["de", REFERENCE]);
         assert_eq!(ch["common.close"], "Schliessen");
     }
@@ -1157,10 +1127,7 @@ mod tests {
             ["other", "other", "other"]
         );
         for zh in ["zh-TW", "zh-SG"] {
-            assert_eq!(
-                [0, 1, 2].map(|n| plural(zh, n)),
-                ["other", "other", "other"]
-            );
+            assert_eq!([0, 1, 2].map(|n| plural(zh, n)), ["other", "other", "other"]);
         }
         assert_eq!([0, 1, 2].map(|n| plural("fa", n)), ["one", "one", "other"]);
         assert_eq!([0, 1, 2].map(|n| plural("hy", n)), ["one", "one", "other"]);

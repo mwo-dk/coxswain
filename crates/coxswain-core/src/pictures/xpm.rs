@@ -46,32 +46,16 @@ fn strings(b: &[u8]) -> Vec<&[u8]> {
 
 /// Width, height, colours and characters a pixel, from XPM's first string.
 fn values(s: &[u8]) -> Option<(u32, u32, usize, usize)> {
-    let mut it = std::str::from_utf8(s)
-        .ok()?
-        .split_ascii_whitespace()
-        .map(str::parse::<u64>);
-    let (w, h, n, cpp) = (
-        it.next()?.ok()?,
-        it.next()?.ok()?,
-        it.next()?.ok()?,
-        it.next()?.ok()?,
-    );
-    (w <= u32::MAX.into()
-        && h <= u32::MAX.into()
-        && (1..=8).contains(&cpp)
-        && n as usize <= MAX_COLOURS)
+    let mut it = std::str::from_utf8(s).ok()?.split_ascii_whitespace().map(str::parse::<u64>);
+    let (w, h, n, cpp) = (it.next()?.ok()?, it.next()?.ok()?, it.next()?.ok()?, it.next()?.ok()?);
+    (w <= u32::MAX.into() && h <= u32::MAX.into() && (1..=8).contains(&cpp) && n as usize <= MAX_COLOURS)
         .then_some((w as u32, h as u32, n as usize, cpp as usize))
 }
 
 pub(super) fn info_xpm(b: &[u8]) -> Option<Info> {
     let s = strings(b);
     let (w, h, n, _) = values(s.first()?)?;
-    Some(Info {
-        width: w.into(),
-        height: h.into(),
-        colours: palette(n),
-        ..Info::default()
-    })
+    Some(Info { width: w.into(), height: h.into(), colours: palette(n), ..Info::default() })
 }
 
 /// A colour of an XPM: `#rgb` in 1 to 4 hex digits each, `None`, or one of X11's commonest names.
@@ -108,28 +92,17 @@ fn colour(v: &str) -> Option<[u8; 4]> {
     ];
     let lower = v.to_ascii_lowercase().replace(' ', "");
     // `gray50`, `grey75`: a grey of that percentage.
-    if let Some(p) = lower
-        .strip_prefix("gray")
-        .or_else(|| lower.strip_prefix("grey"))
-        .and_then(|p| p.parse::<u32>().ok())
-    {
+    if let Some(p) = lower.strip_prefix("gray").or_else(|| lower.strip_prefix("grey")).and_then(|p| p.parse::<u32>().ok()) {
         let g = (p.min(100) * 255 / 100) as u8;
         return Some([g, g, g, 255]);
     }
-    named
-        .iter()
-        .find(|(n, _)| *n == lower)
-        .map(|(_, c)| [c[0], c[1], c[2], 255])
-        .or(Some([128, 128, 128, 255]))
+    named.iter().find(|(n, _)| *n == lower).map(|(_, c)| [c[0], c[1], c[2], 255]).or(Some([128, 128, 128, 255]))
 }
 
 pub(super) fn decode_xpm(b: &[u8]) -> Result<RgbaImage, String> {
     let bad = |why: &str| crate::t!("pictures.unreadable", "why" => why);
     let s = strings(b);
-    let (w, h, n, cpp) = s
-        .first()
-        .and_then(|v| values(v))
-        .ok_or_else(|| bad("values"))?;
+    let (w, h, n, cpp) = s.first().and_then(|v| values(v)).ok_or_else(|| bad("values"))?;
     check_size(w.into(), h.into())?;
     if s.len() < 1 + n {
         return Err(bad("colours"));
@@ -141,24 +114,14 @@ pub(super) fn decode_xpm(b: &[u8]) -> Result<RgbaImage, String> {
         }
         let (key, rest) = line.split_at(cpp);
         // Pairs of a context and a colour: the colour one (`c`) first, else grey, else mono.
-        let words: Vec<&str> = std::str::from_utf8(rest)
-            .unwrap_or_default()
-            .split_ascii_whitespace()
-            .collect();
+        let words: Vec<&str> = std::str::from_utf8(rest).unwrap_or_default().split_ascii_whitespace().collect();
         let pick = |ctx: &str| {
             let at = words.iter().position(|w| *w == ctx)?;
             // A name may have spaces: up to the next context word.
-            let end = words[at + 1..]
-                .iter()
-                .position(|w| ["c", "m", "g", "g4", "s"].contains(w))
-                .map_or(words.len(), |e| at + 1 + e);
+            let end = words[at + 1..].iter().position(|w| ["c", "m", "g", "g4", "s"].contains(w)).map_or(words.len(), |e| at + 1 + e);
             colour(&words.get(at + 1..end)?.join(" "))
         };
-        let c = pick("c")
-            .or_else(|| pick("g"))
-            .or_else(|| pick("g4"))
-            .or_else(|| pick("m"))
-            .unwrap_or([0, 0, 0, 255]);
+        let c = pick("c").or_else(|| pick("g")).or_else(|| pick("g4")).or_else(|| pick("m")).unwrap_or([0, 0, 0, 255]);
         map.insert(key, c);
     }
     let mut img = RgbaImage::new(w, h);
@@ -189,21 +152,13 @@ fn xbm_head(b: &[u8]) -> Option<(u32, u32, bool)> {
             h = value;
         }
     }
-    let short = text
-        .split('{')
-        .next()
-        .is_some_and(|before| before.contains("short"));
+    let short = text.split('{').next().is_some_and(|before| before.contains("short"));
     Some((w?, h?, short))
 }
 
 pub(super) fn info_xbm(b: &[u8]) -> Option<Info> {
     let (w, h, _) = xbm_head(b)?;
-    Some(Info {
-        width: w.into(),
-        height: h.into(),
-        colours: crate::t!("facts.black_white"),
-        ..Info::default()
-    })
+    Some(Info { width: w.into(), height: h.into(), colours: crate::t!("facts.black_white"), ..Info::default() })
 }
 
 pub(super) fn decode_xbm(b: &[u8]) -> Result<RgbaImage, String> {
@@ -215,12 +170,8 @@ pub(super) fn decode_xbm(b: &[u8]) -> Result<RgbaImage, String> {
     let mut bytes = vec![];
     for word in b[start..].split(|c| *c == b',' || *c == b'}') {
         let word = std::str::from_utf8(word).unwrap_or_default().trim();
-        let Some(hex) = word.strip_prefix("0x").or_else(|| word.strip_prefix("0X")) else {
-            continue;
-        };
-        let Ok(v) = u16::from_str_radix(hex, 16) else {
-            continue;
-        };
+        let Some(hex) = word.strip_prefix("0x").or_else(|| word.strip_prefix("0X")) else { continue };
+        let Ok(v) = u16::from_str_radix(hex, 16) else { continue };
         if short {
             bytes.extend(v.to_le_bytes());
         } else {
@@ -232,10 +183,7 @@ pub(super) fn decode_xbm(b: &[u8]) -> Result<RgbaImage, String> {
     let mut img = RgbaImage::from_pixel(w, h, image::Rgba([255, 255, 255, 255]));
     for y in 0..h as usize {
         for x in 0..w as usize {
-            if bytes
-                .get(y * row + x / 8)
-                .is_some_and(|v| v & (1 << (x % 8)) != 0)
-            {
+            if bytes.get(y * row + x / 8).is_some_and(|v| v & (1 << (x % 8)) != 0) {
                 img.put_pixel(x as u32, y as u32, image::Rgba([0, 0, 0, 255]));
             }
         }
@@ -266,11 +214,7 @@ static char *rocket[] = {
         assert_eq!(img.get_pixel(0, 0).0[3], 0, "None is clear");
         assert_eq!(img.get_pixel(1, 0).0, [255, 0, 0, 255]);
         assert_eq!(img.get_pixel(2, 0).0, [127, 127, 127, 255]);
-        assert_eq!(
-            colour("#fff0").map(|c| c[3]),
-            None,
-            "three equal parts or none"
-        );
+        assert_eq!(colour("#fff0").map(|c| c[3]), None, "three equal parts or none");
         assert_eq!(colour("#ffff00000000"), Some([255, 0, 0, 255]));
         assert!(is_xpm(XPM.as_bytes()));
         assert_eq!(info_xpm(XPM.as_bytes()).unwrap().height, 2);
@@ -284,17 +228,10 @@ static char *rocket[] = {
         let x = "#define dot_width 10\n#define dot_height 2\nstatic unsigned char dot_bits[] = {\n 0x01, 0x02, 0x00, 0x00 };\n";
         let img = decode_xbm(x.as_bytes()).unwrap();
         assert_eq!(img.get_pixel(0, 0).0, [0, 0, 0, 255]);
-        assert_eq!(
-            img.get_pixel(9, 0).0,
-            [0, 0, 0, 255],
-            "the second byte's bit 1: x = 9"
-        );
+        assert_eq!(img.get_pixel(9, 0).0, [0, 0, 0, 255], "the second byte's bit 1: x = 9");
         assert_eq!(img.get_pixel(1, 0).0, [255, 255, 255, 255]);
         let x10 = "#define a_width 2\n#define a_height 1\nstatic short a_bits[] = { 0x0002 };";
-        assert_eq!(
-            decode_xbm(x10.as_bytes()).unwrap().get_pixel(1, 0).0,
-            [0, 0, 0, 255]
-        );
+        assert_eq!(decode_xbm(x10.as_bytes()).unwrap().get_pixel(1, 0).0, [0, 0, 0, 255]);
         super::super::tests::hostile(x.as_bytes(), |b| {
             let _ = decode_xbm(b);
         });

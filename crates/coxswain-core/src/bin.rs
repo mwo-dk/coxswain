@@ -314,10 +314,7 @@ pub fn empty() -> Done {
 /// The free name for `name` in `dir`: itself, else `name (2)`, `name (3)` … As bytes, as
 /// `crate::fs::name_candidates` splits a name, so a name that is not UTF-8 keeps its bytes.
 fn free_in(dir: &Path, name: &std::ffi::OsStr) -> PathBuf {
-    let (stem, ext) = (
-        Path::new(name).file_stem().unwrap_or(name),
-        Path::new(name).extension(),
-    );
+    let (stem, ext) = (Path::new(name).file_stem().unwrap_or(name), Path::new(name).extension());
     let numbered = (2..).map(|n| {
         let mut s = stem.to_os_string();
         s.push(format!(" ({n})"));
@@ -400,10 +397,7 @@ pub(crate) mod fd {
             o.write(true).create(true).truncate(false);
             #[cfg(unix)]
             // Non-blocking: a pipe planted under the lock's name would block the open for ever.
-            std::os::unix::fs::OpenOptionsExt::custom_flags(
-                &mut o,
-                libc::O_NOFOLLOW | libc::O_NONBLOCK,
-            );
+            std::os::unix::fs::OpenOptionsExt::custom_flags(&mut o, libc::O_NOFOLLOW | libc::O_NONBLOCK);
             let Ok(f) = o.open(b.dir.join(LOCK)) else {
                 continue;
             };
@@ -603,8 +597,7 @@ pub(crate) mod fd {
         let Some(top) = &b.top else { return true };
         // SAFETY: getuid cannot fail.
         let uid = unsafe { libc::getuid() };
-        fs::symlink_metadata(top)
-            .is_ok_and(|m| crate::fs::trusted_disk_bin(top, &b.dir, uid, m.dev(), false))
+        fs::symlink_metadata(top).is_ok_and(|m| crate::fs::trusted_disk_bin(top, &b.dir, uid, m.dev(), false))
     }
 
     #[cfg(not(unix))]
@@ -749,9 +742,7 @@ pub(crate) mod fd {
             .find(|b| path.parent() == Some(b.dir.join("files").as_path()) && real(b))?;
         // That item alone: listing the whole bin for each one made Empty and a restore of
         // many items quadratic.
-        item(b, path.file_name()?)
-            .filter(|i| i.path == path)
-            .map(|i| (b, i))
+        item(b, path.file_name()?).filter(|i| i.path == path).map(|i| (b, i))
     }
 
     /// Where an item of `b` goes back to: `origin`, its info file's `Path=`, with the folders on
@@ -773,10 +764,7 @@ pub(crate) mod fd {
     /// on the way that someone else could change: `bin.put_open_folder`. A link or a file where
     /// a folder was, or another disk on the way, is reached only when the folders change under
     /// the put (its path is resolved before), and keeps the restore's text.
-    #[cfg_attr(
-        any(target_os = "android", target_os = "illumos", target_os = "solaris"),
-        allow(dead_code)
-    )]
+    #[cfg_attr(any(target_os = "android", target_os = "illumos", target_os = "solaris"), allow(dead_code))]
     pub(crate) fn way_back(b: &Bin, path: &Path) -> io::Result<()> {
         walk(b, path, false, true).map(drop)
     }
@@ -791,13 +779,8 @@ pub(crate) mod fd {
         };
         let bad = || io::Error::new(io::ErrorKind::InvalidInput, crate::t!("bin.bad_origin"));
         let rest = origin.strip_prefix(top).map_err(|_| bad())?;
-        let Some(name) = rest.file_name() else {
-            return Err(bad());
-        };
-        if rest
-            .components()
-            .any(|c| !matches!(c, std::path::Component::Normal(_)))
-        {
+        let Some(name) = rest.file_name() else { return Err(bad()) };
+        if rest.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
             return Err(bad());
         }
         #[cfg(unix)]
@@ -822,18 +805,8 @@ pub(crate) mod fd {
             // The user whose folder root's walk went into (after it, only theirs or root's), and
             // the mode of the folder held last (`None`: at the top).
             let (entered, parent) = (std::cell::Cell::new(None), std::cell::Cell::new(None));
-            let held = |fd: libc::c_int,
-                        dev: Option<u64>,
-                        at: libc::c_int,
-                        part: &std::ffi::CStr,
-                        folder: &Path|
-             -> io::Result<(std::os::fd::OwnedFd, u64)> {
-                let not_folder = || {
-                    io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        crate::t!("bin.not_a_folder", "folder" => folder.display()),
-                    )
-                };
+            let held = |fd: libc::c_int, dev: Option<u64>, at: libc::c_int, part: &std::ffi::CStr, folder: &Path| -> io::Result<(std::os::fd::OwnedFd, u64)> {
+                let not_folder = || io::Error::new(io::ErrorKind::InvalidInput, crate::t!("bin.not_a_folder", "folder" => folder.display()));
                 if fd < 0 {
                     let e = io::Error::last_os_error();
                     // A link or no folder at the name (each system says so its own way): bad,
@@ -845,24 +818,17 @@ pub(crate) mod fd {
                     let link = [libc::ELOOP, libc::ENOTDIR, libc::EMLINK];
                     // The folder named: "Permission denied" alone does not say where (#1264).
                     if !e.raw_os_error().is_some_and(|c| link.contains(&c)) {
-                        return Err(io::Error::new(
-                            e.kind(),
-                            format!("{}: {e}", folder.display()),
-                        ));
+                        return Err(io::Error::new(e.kind(), format!("{}: {e}", folder.display())));
                     }
                     // SAFETY: zeroed is a valid `stat`, filled by fstatat.
                     let mut st: libc::stat = unsafe { std::mem::zeroed() };
                     // SAFETY: a held folder (or the working folder) and a valid C string.
-                    let file = unsafe {
-                        libc::fstatat(at, part.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW)
-                    } == 0
+                    let file = unsafe { libc::fstatat(at, part.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } == 0
                         && st.st_mode & libc::S_IFMT != libc::S_IFLNK;
                     return Err(if file { not_folder() } else { bad() });
                 }
                 // SAFETY: a descriptor just opened, owned here alone.
-                let f = fs::File::from(unsafe {
-                    <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fd)
-                });
+                let f = fs::File::from(unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fd) });
                 let m = f.metadata()?;
                 if !m.is_dir() {
                     return Err(not_folder());
@@ -870,15 +836,7 @@ pub(crate) mod fd {
                 if dev.is_some_and(|d| d != m.dev()) {
                     return Err(bad());
                 }
-                if !crate::fs::passable(
-                    m.uid(),
-                    m.gid(),
-                    m.mode(),
-                    uid,
-                    parent.get(),
-                    entered.get(),
-                    || crate::fs::acl_fd(std::os::fd::AsRawFd::as_raw_fd(&f)),
-                ) {
+                if !crate::fs::passable(m.uid(), m.gid(), m.mode(), uid, parent.get(), entered.get(), || crate::fs::acl_fd(std::os::fd::AsRawFd::as_raw_fd(&f))) {
                     let text = if put {
                         crate::t!("bin.put_open_folder", "folder" => folder.display())
                     } else {
@@ -894,28 +852,14 @@ pub(crate) mod fd {
             };
             let top_c = c(top.as_os_str())?;
             // SAFETY: a valid C string.
-            let (mut dir, dev) = held(
-                unsafe { libc::open(top_c.as_ptr(), flags) },
-                None,
-                libc::AT_FDCWD,
-                &top_c,
-                top,
-            )?;
+            let (mut dir, dev) = held(unsafe { libc::open(top_c.as_ptr(), flags) }, None, libc::AT_FDCWD, &top_c, top)?;
             let mut folder = top.clone();
             for part in rest.parent().into_iter().flat_map(Path::components) {
                 folder.push(part);
                 let part = c(part.as_os_str())?;
                 let at = std::os::fd::AsRawFd::as_raw_fd(&dir);
                 // SAFETY: a held folder and a valid C string.
-                let open = || {
-                    held(
-                        unsafe { libc::openat(at, part.as_ptr(), flags) },
-                        Some(dev),
-                        at,
-                        &part,
-                        &folder,
-                    )
-                };
+                let open = || held(unsafe { libc::openat(at, part.as_ptr(), flags) }, Some(dev), at, &part, &folder);
                 dir = match open() {
                     Ok((d, _)) => d,
                     Err(e) if e.kind() == io::ErrorKind::NotFound && !make => {
@@ -936,24 +880,18 @@ pub(crate) mod fd {
                         // One made here that fails the rule all the same (a default ACL that
                         // lets the group write, an owner a network disk squashes): taken away
                         // again, so nothing is left past a refusal.
-                        open()
-                            .inspect_err(|_| {
-                                if made {
-                                    // SAFETY: a held folder and a valid C string.
-                                    unsafe {
-                                        libc::unlinkat(at, part.as_ptr(), libc::AT_REMOVEDIR)
-                                    };
-                                }
-                            })?
-                            .0
+                        open().inspect_err(|_| {
+                            if made {
+                                // SAFETY: a held folder and a valid C string.
+                                unsafe { libc::unlinkat(at, part.as_ptr(), libc::AT_REMOVEDIR) };
+                            }
+                        })?
+                        .0
                     }
                     Err(e) => return Err(e),
                 };
             }
-            Ok(Place {
-                path: origin.to_path_buf(),
-                at: Some((dir, c(name)?)),
-            })
+            Ok(Place { path: origin.to_path_buf(), at: Some((dir, c(name)?)) })
         }
         #[cfg(not(unix))]
         {
@@ -981,9 +919,7 @@ pub(crate) mod fd {
 
         #[cfg(unix)]
         fn at(&self) -> Option<(libc::c_int, *const libc::c_char)> {
-            self.at
-                .as_ref()
-                .map(|(d, n)| (std::os::fd::AsRawFd::as_raw_fd(d), n.as_ptr()))
+            self.at.as_ref().map(|(d, n)| (std::os::fd::AsRawFd::as_raw_fd(d), n.as_ptr()))
         }
 
         #[cfg(unix)]
@@ -994,11 +930,7 @@ pub(crate) mod fd {
 
         #[cfg(unix)]
         fn ok(r: libc::c_int) -> io::Result<()> {
-            if r == 0 {
-                Ok(())
-            } else {
-                Err(io::Error::last_os_error())
-            }
+            if r == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
         }
 
         fn id(&self) -> Option<Id> {
@@ -1015,12 +947,7 @@ pub(crate) mod fd {
                 #[cfg(not(target_os = "netbsd"))]
                 let nsec = st.st_ctime_nsec;
                 #[allow(clippy::unnecessary_cast)]
-                return Some((
-                    st.st_dev as u64,
-                    st.st_ino as u64,
-                    st.st_ctime as i64,
-                    nsec as i64,
-                ));
+                return Some((st.st_dev as u64, st.st_ino as u64, st.st_ctime as i64, nsec as i64));
             }
             id(&self.path)
         }
@@ -1063,29 +990,17 @@ pub(crate) mod fd {
         fn claim(&self) -> io::Result<Option<Id>> {
             #[cfg(unix)]
             if let Some((d, n)) = self.at() {
-                let flags = libc::O_WRONLY
-                    | libc::O_CREAT
-                    | libc::O_EXCL
-                    | libc::O_NOFOLLOW
-                    | libc::O_CLOEXEC;
+                let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC;
                 // SAFETY: a held folder and a valid C string.
                 let fd = unsafe { libc::openat(d, n, flags, 0o666 as libc::c_uint) };
                 if fd < 0 {
                     return Err(io::Error::last_os_error());
                 }
                 // SAFETY: a descriptor just opened, owned here alone.
-                let f = fs::File::from(unsafe {
-                    <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fd)
-                });
+                let f = fs::File::from(unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fd) });
                 return Ok(f.metadata().ok().map(|m| id_of(&m)));
             }
-            Ok(fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&self.path)?
-                .metadata()
-                .ok()
-                .map(|m| id_of(&m)))
+            Ok(fs::OpenOptions::new().write(true).create_new(true).open(&self.path)?.metadata().ok().map(|m| id_of(&m)))
         }
 
         /// `from`, an item of the user's own bin, copied to the name in the held folder, for when
@@ -1100,14 +1015,9 @@ pub(crate) mod fd {
         #[cfg(unix)]
         fn copy(&self, from: &Path, was: Option<Id>) -> io::Result<bool> {
             let inode = |i: Option<Id>| i.map(|i| (i.0, i.1));
-            let Some((d, n)) = self.at() else {
-                return Err(io::ErrorKind::CrossesDevices.into());
-            };
+            let Some((d, n)) = self.at() else { return Err(io::ErrorKind::CrossesDevices.into()) };
             if inode(id(from)) != inode(was) {
-                return Err(io::Error::new(
-                    io::ErrorKind::NotFound,
-                    crate::t!("err.not_in_trash"),
-                ));
+                return Err(io::Error::new(io::ErrorKind::NotFound, crate::t!("err.not_in_trash")));
             }
             // SAFETY: `n` is the held name's C string, alive with `self`.
             let n = unsafe { std::ffi::CStr::from_ptr(n) };
@@ -1115,19 +1025,10 @@ pub(crate) mod fd {
             // The new name itself written through to the disk (a folder read-only to us cannot
             // be opened for that: its copy is synced all the same).
             // SAFETY: a held folder and a valid C string.
-            let dot = unsafe {
-                libc::openat(
-                    d,
-                    c".".as_ptr(),
-                    libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
-                )
-            };
+            let dot = unsafe { libc::openat(d, c".".as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC) };
             if dot >= 0 {
                 // SAFETY: a descriptor just opened, owned here alone.
-                let _ = fs::File::from(unsafe {
-                    <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(dot)
-                })
-                .sync_all();
+                let _ = fs::File::from(unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(dot) }).sync_all();
             }
             midway();
             if inode(id(from)) != inode(was) {
@@ -1141,10 +1042,7 @@ pub(crate) mod fd {
                     && m.is_dir()
                 {
                     if m.permissions().mode() & 0o700 != 0o700 {
-                        let _ = fs::set_permissions(
-                            p,
-                            fs::Permissions::from_mode(m.permissions().mode() | 0o700),
-                        );
+                        let _ = fs::set_permissions(p, fs::Permissions::from_mode(m.permissions().mode() | 0o700));
                     }
                     for e in fs::read_dir(p).into_iter().flatten().flatten() {
                         writable(&e.path());
@@ -1170,40 +1068,23 @@ pub(crate) mod fd {
     /// synced; a folder is the user's alone until whole. Fails leaving nothing made. `was`: the
     /// file's device and inode when looked at, which the handle read from must have.
     #[cfg(unix)]
-    fn copy_at(
-        from: &Path,
-        d: libc::c_int,
-        n: &std::ffi::CStr,
-        was: Option<(u64, u64)>,
-    ) -> io::Result<()> {
+    fn copy_at(from: &Path, d: libc::c_int, n: &std::ffi::CStr, was: Option<(u64, u64)>) -> io::Result<()> {
         use std::os::unix::ffi::OsStrExt;
         use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
-        let ok = |r: libc::c_int| {
-            if r == 0 {
-                Ok(())
-            } else {
-                Err(io::Error::last_os_error())
-            }
-        };
+        let ok = |r: libc::c_int| if r == 0 { Ok(()) } else { Err(io::Error::last_os_error()) };
         let opened = |fd: libc::c_int| -> io::Result<fs::File> {
             if fd < 0 {
                 return Err(io::Error::last_os_error());
             }
             // SAFETY: a descriptor just opened, owned here alone.
-            Ok(fs::File::from(unsafe {
-                <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fd)
-            }))
+            Ok(fs::File::from(unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fd) }))
         };
         let m = fs::symlink_metadata(from)?;
         // SAFETY: getuid cannot fail.
         let uid = unsafe { libc::getuid() };
         // The copy is the user's: a file keeps no set-user or set-group bit another owner gave
         // it; a folder of the user's keeps its sticky and set-group bits.
-        let bits = if m.is_dir() && m.uid() == uid {
-            0o3777
-        } else {
-            0o777
-        };
+        let bits = if m.is_dir() && m.uid() == uid { 0o3777 } else { 0o777 };
         let kept = |f: &fs::File| {
             // A system that refuses the set-group bit (a seccomp filter, as in Nix's builds)
             // gets the folder without it rather than no restore.
@@ -1223,43 +1104,28 @@ pub(crate) mod fd {
             ok(unsafe { libc::symlinkat(to.as_ptr(), d, n.as_ptr()) })
         } else if t.is_file() {
             // Never waiting on a pipe swapped in since the look: the handle must be a plain file.
-            let mut src = fs::OpenOptions::new()
-                .read(true)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-                .open(from)?;
+            let mut src = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(from)?;
             let held = src.metadata()?;
             if !held.is_file() {
                 return Err(io::ErrorKind::Unsupported.into());
             }
             // The file looked at, not one put under its name since.
             if was.is_some_and(|w| w != (held.dev(), held.ino())) {
-                return Err(io::Error::new(
-                    io::ErrorKind::NotFound,
-                    crate::t!("err.not_in_trash"),
-                ));
+                return Err(io::Error::new(io::ErrorKind::NotFound, crate::t!("err.not_in_trash")));
             }
-            let flags =
-                libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+            let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC;
             // SAFETY: a held folder and a valid C string.
-            let mut dst =
-                opened(unsafe { libc::openat(d, n.as_ptr(), flags, 0o600 as libc::c_uint) })?;
-            io::copy(&mut src, &mut dst)
-                .and_then(|_| kept(&dst))
-                .inspect_err(|_| {
-                    // SAFETY: a held folder and a valid C string: the file made just now.
-                    unsafe { libc::unlinkat(d, n.as_ptr(), 0) };
-                })
+            let mut dst = opened(unsafe { libc::openat(d, n.as_ptr(), flags, 0o600 as libc::c_uint) })?;
+            io::copy(&mut src, &mut dst).and_then(|_| kept(&dst)).inspect_err(|_| {
+                // SAFETY: a held folder and a valid C string: the file made just now.
+                unsafe { libc::unlinkat(d, n.as_ptr(), 0) };
+            })
         } else if t.is_dir() {
             // Read by path, as no one else may swap what is in a folder of the user's that only
             // they can change; one of another's (which the removal after could not empty either)
             // or that others may change: not copied, the item stays in the bin.
-            if m.uid() != uid
-                || !crate::fs::only_ours(m.uid(), m.gid(), m.mode(), uid, || crate::fs::acl(from))
-            {
-                return Err(io::Error::new(
-                    io::ErrorKind::PermissionDenied,
-                    crate::t!("bin.copy_refused", "folder" => from.display()),
-                ));
+            if m.uid() != uid || !crate::fs::only_ours(m.uid(), m.gid(), m.mode(), uid, || crate::fs::acl(from)) {
+                return Err(io::Error::new(io::ErrorKind::PermissionDenied, crate::t!("bin.copy_refused", "folder" => from.display())));
             }
             // SAFETY: a held folder and a valid C string; fails when anything is at the name.
             ok(unsafe { libc::mkdirat(d, n.as_ptr(), 0o700) })?;
@@ -1271,8 +1137,7 @@ pub(crate) mod fd {
                 let r = fs::read_dir(from).and_then(|entries| {
                     for e in entries {
                         let e = e?;
-                        let name = std::ffi::CString::new(e.file_name().as_bytes())
-                            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+                        let name = std::ffi::CString::new(e.file_name().as_bytes()).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
                         copy_at(&e.path(), at, &name, None)?;
                         made.push((e.path(), name));
                     }
@@ -1310,8 +1175,7 @@ pub(crate) mod fd {
             let fd = unsafe { libc::openat(d, n.as_ptr(), flags) };
             if fd >= 0 {
                 // SAFETY: a descriptor just opened, owned here alone.
-                let dir =
-                    unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fd) };
+                let dir = unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fd) };
                 let at = std::os::fd::AsRawFd::as_raw_fd(&dir);
                 // A copy of a folder read-only to its owner: opened again for the removal.
                 // SAFETY: a descriptor held here.
@@ -1548,9 +1412,7 @@ pub(crate) mod fd {
                 crate::fs::rename(from, &to.path).map(|_| true)
             }
             #[cfg(unix)]
-            Err(e) if e.kind() == io::ErrorKind::CrossesDevices && !to.by_path() => {
-                to.copy(from, was)
-            }
+            Err(e) if e.kind() == io::ErrorKind::CrossesDevices && !to.by_path() => to.copy(from, was),
             r => r,
         }
     }
@@ -1991,7 +1853,8 @@ mod tests {
         assert_eq!(l[1].origin, Path::new(&home).join("other/a b.txt"));
         assert_eq!(l[1].path, b.dir.join("files/a.2.txt"));
         assert_eq!((l[0].size, l[2].size, l[2].is_dir), (3, 5, true));
-        let want = crate::clock::parse_local("2026-10-01T12:00:00", "%Y-%m-%dT%H:%M:%S").unwrap();
+        let want =
+            crate::clock::parse_local("2026-10-01T12:00:00", "%Y-%m-%dT%H:%M:%S").unwrap();
         assert_eq!(l[0].deleted, want);
     }
 
@@ -2197,10 +2060,7 @@ mod tests {
         for op in 0..3 {
             let at = d.join(format!("{op}"));
             let origin = at.join("home/a.txt");
-            let b = bin(
-                &at,
-                &[("a.txt", &origin.to_string_lossy(), "2026-10-01T12:00:00")],
-            );
+            let b = bin(&at, &[("a.txt", &origin.to_string_lossy(), "2026-10-01T12:00:00")]);
             let bins = [b.clone()];
             let a = b.dir.join("files/a.txt");
             MIDWAY.set(Some(other(b.dir.clone(), true)));
@@ -2211,18 +2071,12 @@ mod tests {
             };
             MIDWAY.set(None);
             assert!(not_in_bin(&r), "{op}: {r:?}");
-            assert!(
-                !origin.exists(),
-                "{op}: the new file is not restored in its place"
-            );
+            assert!(!origin.exists(), "{op}: the new file is not restored in its place");
             new_one_stays(&b);
         }
         // Only gone (another program's delete, its info file next): done, and its info file
         // is the other program's to remove.
-        let b = bin(
-            &d.join("gone"),
-            &[("a.txt", "/x/a.txt", "2026-10-01T12:00:00")],
-        );
+        let b = bin(&d.join("gone"), &[("a.txt", "/x/a.txt", "2026-10-01T12:00:00")]);
         MIDWAY.set(Some(other(b.dir.clone(), false)));
         let r = delete_in(std::slice::from_ref(&b), &[b.dir.join("files/a.txt")]);
         MIDWAY.set(None);
@@ -2238,20 +2092,15 @@ mod tests {
         let d = crate::fs::Scratch::named("bin-empty-linear");
         let empty = |n: usize| {
             let names: Vec<String> = (0..n).map(|i| format!("f{i}")).collect();
-            let items: Vec<(&str, &str, &str)> = names
-                .iter()
-                .map(|n| (n.as_str(), "/x/f", "2026-10-01T12:00:00"))
-                .collect();
+            let items: Vec<(&str, &str, &str)> =
+                names.iter().map(|n| (n.as_str(), "/x/f", "2026-10-01T12:00:00")).collect();
             let b = bin(&d, &items);
             LOOKS.set(0);
             assert_eq!(empty_in(std::slice::from_ref(&b)).done, n);
             LOOKS.get()
         };
         let (few, many) = (empty(150), empty(1200));
-        assert!(
-            few >= 150 && many <= 8 * few,
-            "{many} looks for 1200 items against {few} for 150"
-        );
+        assert!(few >= 150 && many <= 8 * few, "{many} looks for 1200 items against {few} for 150");
     }
 
     /// Between its look at an item and its removal, a delete for good or an Empty holds the
@@ -2370,9 +2219,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn bin_never_reaches_through_a_link() {
-        use std::os::unix::fs::{PermissionsExt, symlink};
-        let mode =
-            |p: &Path, m: u32| fs::set_permissions(p, fs::Permissions::from_mode(m)).unwrap();
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let mode = |p: &Path, m: u32| fs::set_permissions(p, fs::Permissions::from_mode(m)).unwrap();
         // SAFETY: getuid cannot fail.
         let uid = unsafe { libc::getuid() };
         let d = crate::fs::Scratch::named("bin-link");
@@ -2452,9 +2300,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn bin_takes_no_disk_bin_another_user_could_have_made() {
-        use std::os::unix::fs::{PermissionsExt, symlink};
-        let mode =
-            |p: &Path, m: u32| fs::set_permissions(p, fs::Permissions::from_mode(m)).unwrap();
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let mode = |p: &Path, m: u32| fs::set_permissions(p, fs::Permissions::from_mode(m)).unwrap();
         let d = crate::fs::Scratch::named("bin-planted");
         // SAFETY: getuid cannot fail.
         let uid = unsafe { libc::getuid() };
@@ -2466,11 +2313,7 @@ mod tests {
                 mode(p, 0o700);
             }
             fs::write(b.join("files/a.txt"), "planted").unwrap();
-            fs::write(
-                b.join("info/a.txt.trashinfo"),
-                "[Trash Info]\nPath=docs/a.txt\n",
-            )
-            .unwrap();
+            fs::write(b.join("info/a.txt.trashinfo"), "[Trash Info]\nPath=docs/a.txt\n").unwrap();
         };
         let own = top.join(format!(".Trash-{uid}"));
         make(&own);
@@ -2485,11 +2328,7 @@ mod tests {
             assert_eq!(restore_in(&bins, &[own.join("files/a.txt")], true).done, 0);
             assert_eq!(empty_in(&bins).done, 0);
             assert!(own.join("files/a.txt").exists() && !top.join("docs/a.txt").exists());
-            assert_eq!(
-                judged(vec![own.clone()]),
-                (vec![], Some(own.clone())),
-                "the notice names it"
-            );
+            assert_eq!(judged(vec![own.clone()]), (vec![], Some(own.clone())), "the notice names it");
             mode(&p, 0o700);
         }
         assert_eq!(judged(vec![own.clone()]), (bins.to_vec(), None));
@@ -2508,13 +2347,7 @@ mod tests {
         use std::os::unix::fs::MetadataExt;
         let dev = fs::metadata(&top).unwrap().dev();
         assert!(crate::fs::trusted_disk_bin(&top, &own, uid, dev, false));
-        assert!(!crate::fs::trusted_disk_bin(
-            &top,
-            &other,
-            uid + 1,
-            dev,
-            false
-        ));
+        assert!(!crate::fs::trusted_disk_bin(&top, &other, uid + 1, dev, false));
         // Nothing made by a look: a bin with no `files` yet is an empty bin, and stays so.
         let shared = top.join(".Trash");
         let mine = shared.join(uid.to_string());
@@ -2564,11 +2397,7 @@ mod tests {
             ("in.txt", format!("{}/docs/in.txt", top.display())),
         ] {
             fs::write(b.join("files").join(name), name).unwrap();
-            fs::write(
-                b.join("info").join(format!("{name}.trashinfo")),
-                format!("[Trash Info]\nPath={path}\n"),
-            )
-            .unwrap();
+            fs::write(b.join("info").join(format!("{name}.trashinfo")), format!("[Trash Info]\nPath={path}\n")).unwrap();
         }
         let bins = [Bin::at(b.clone())];
         // A folder on the way others may write without the sticky bit: they could swap it;
@@ -2583,11 +2412,7 @@ mod tests {
         // A link planted where a folder on the way was missing, after the look: nothing is
         // made or put inside where it leads.
         fs::write(b.join("files/planted.txt"), "planted").unwrap();
-        fs::write(
-            b.join("info/planted.txt.trashinfo"),
-            "[Trash Info]\nPath=gone/sub/planted.txt\n",
-        )
-        .unwrap();
+        fs::write(b.join("info/planted.txt.trashinfo"), "[Trash Info]\nPath=gone/sub/planted.txt\n").unwrap();
         MIDWAY.set(Some(Box::new({
             let (top, outside) = (top.clone(), outside.clone());
             move || {
@@ -2597,78 +2422,38 @@ mod tests {
         let r = restore_in(&bins, &[b.join("files/planted.txt")], true);
         MIDWAY.set(None);
         assert_eq!((r.done, r.failed.len()), (0, 1), "{:?}", r.failed);
-        assert!(
-            r.failed[0].ends_with(&crate::t!("bin.bad_origin")),
-            "{:?}",
-            r.failed
-        );
+        assert!(r.failed[0].ends_with(&crate::t!("bin.bad_origin")), "{:?}", r.failed);
         assert!(b.join("files/planted.txt").exists());
-        assert_eq!(
-            fs::read_dir(&outside).unwrap().count(),
-            0,
-            "nothing made through the link"
-        );
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0, "nothing made through the link");
         fs::remove_file(top.join("gone")).unwrap();
         fs::remove_file(b.join("files/planted.txt")).unwrap();
         fs::remove_file(b.join("info/planted.txt.trashinfo")).unwrap();
         assert_eq!(list_in(&bins).len(), 7, "listed all the same");
         let item = |n: &str| b.join("files").join(n);
-        let all = [
-            "linked.txt",
-            "top.txt",
-            "up.txt",
-            "deep.txt",
-            "whole.txt",
-            "ok.txt",
-            "in.txt",
-        ]
-        .map(item);
+        let all = ["linked.txt", "top.txt", "up.txt", "deep.txt", "whole.txt", "ok.txt", "in.txt"].map(item);
         let r = restore_in(&bins, &all, true);
         assert_eq!(r.done, 2, "{:?}", r.failed);
         assert_eq!(r.failed.len(), 5);
-        assert!(
-            r.failed
-                .iter()
-                .all(|f| f.ends_with(&crate::t!("bin.bad_origin"))),
-            "{:?}",
-            r.failed
-        );
-        assert_eq!(
-            fs::read_dir(&outside).unwrap().count(),
-            0,
-            "nothing put outside the top"
-        );
+        assert!(r.failed.iter().all(|f| f.ends_with(&crate::t!("bin.bad_origin"))), "{:?}", r.failed);
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0, "nothing put outside the top");
         assert!(top.join("docs/ok.txt").exists() && top.join("docs/in.txt").exists());
-        let mut beside: Vec<_> = fs::read_dir(&*d)
-            .unwrap()
-            .map(|e| e.unwrap().file_name())
-            .collect();
+        let mut beside: Vec<_> = fs::read_dir(&*d).unwrap().map(|e| e.unwrap().file_name()).collect();
         beside.sort();
         assert_eq!(beside, ["outside", "top"], "nothing put beside the top");
         // The home bin's places are the user's own, whole paths anywhere.
-        let home = Bin {
-            dir: d.join("Trash"),
-            top: None,
-        };
+        let home = Bin { dir: d.join("Trash"), top: None };
         assert!(place(&home, Path::new("/srv/a.txt"), false).is_ok());
         assert_eq!(empty_in(&bins).done, 5, "Empty takes them");
         // Into a held folder: without hard links (claimed, then renamed), and a folder.
         fs::write(b.join("files/nolink.txt"), "n").unwrap();
-        fs::write(
-            b.join("info/nolink.txt.trashinfo"),
-            "[Trash Info]\nPath=new/deep/nolink.txt\n",
-        )
-        .unwrap();
+        fs::write(b.join("info/nolink.txt.trashinfo"), "[Trash Info]\nPath=new/deep/nolink.txt\n").unwrap();
         fs::create_dir_all(b.join("files/dir/sub")).unwrap();
         fs::write(b.join("info/dir.trashinfo"), "[Trash Info]\nPath=new/dir\n").unwrap();
         NO_LINK.set(true);
         let r = restore_in(&bins, &[item("nolink.txt"), item("dir")], false);
         NO_LINK.set(false);
         assert_eq!((r.done, r.failed), (2, Vec::<String>::new()));
-        assert_eq!(
-            fs::read_to_string(top.join("new/deep/nolink.txt")).unwrap(),
-            "n"
-        );
+        assert_eq!(fs::read_to_string(top.join("new/deep/nolink.txt")).unwrap(), "n");
         assert!(top.join("new/dir/sub").is_dir() && list_in(&bins).is_empty());
     }
 
@@ -2691,11 +2476,7 @@ mod tests {
 
     #[cfg(unix)]
     fn trashed(b: &Bin, name: &str, path: &str) -> PathBuf {
-        fs::write(
-            b.dir.join("info").join(format!("{name}.trashinfo")),
-            format!("[Trash Info]\nPath={path}\n"),
-        )
-        .unwrap();
+        fs::write(b.dir.join("info").join(format!("{name}.trashinfo")), format!("[Trash Info]\nPath={path}\n")).unwrap();
         b.dir.join("files").join(name)
     }
 
@@ -2740,10 +2521,7 @@ mod tests {
         fs::set_permissions(top.join("team"), fs::Permissions::from_mode(0o777)).unwrap();
         fs::write(&item, "a").unwrap();
         let item = trashed(&b, "a.txt", "team/b.txt");
-        assert_eq!(
-            restore_in(&bins, std::slice::from_ref(&item), false).failed,
-            [format!("a.txt: {text}")]
-        );
+        assert_eq!(restore_in(&bins, std::slice::from_ref(&item), false).failed, [format!("a.txt: {text}")]);
         // The bin's own folders writable by the group: listed when it is the user's own (a bin
         // made under umask 002 by 2.37), refused for any other.
         fs::set_permissions(b.dir.join("files"), fs::Permissions::from_mode(0o770)).unwrap();
@@ -2756,10 +2534,7 @@ mod tests {
         fs::write(top.join("plain"), "").unwrap();
         let item = trashed(&b, "a.txt", "plain/a.txt");
         let text = crate::t!("bin.not_a_folder", "folder" => top.join("plain").display());
-        assert_eq!(
-            restore_in(&bins, std::slice::from_ref(&item), false).failed,
-            [format!("a.txt: {text}")]
-        );
+        assert_eq!(restore_in(&bins, std::slice::from_ref(&item), false).failed, [format!("a.txt: {text}")]);
         PERSONAL_GID.set(None);
     }
 
@@ -2777,10 +2552,7 @@ mod tests {
         fs::write(open.join("a.txt"), "a").unwrap();
         fs::set_permissions(&open, fs::Permissions::from_mode(0o777)).unwrap();
         let e = crate::xdg_trash::put_in_bin(&b.dir, &open.join("a.txt")).unwrap_err();
-        assert_eq!(
-            e.to_string(),
-            crate::t!("bin.put_open_folder", "folder" => open.display())
-        );
+        assert_eq!(e.to_string(), crate::t!("bin.put_open_folder", "folder" => open.display()));
         assert!(open.join("a.txt").exists());
         assert!(list_in(std::slice::from_ref(&b)).is_empty());
         fs::set_permissions(&open, fs::Permissions::from_mode(0o755)).unwrap();
@@ -2822,40 +2594,12 @@ mod tests {
         assert_eq!((r.done, &r.failed), (3, &Vec::<String>::new()));
         let docs = top.join("docs");
         assert_eq!(fs::read_to_string(docs.join("f.txt")).unwrap(), "file");
-        assert_eq!(
-            fs::metadata(docs.join("f.txt"))
-                .unwrap()
-                .permissions()
-                .mode()
-                & 0o7777,
-            0o750
-        );
-        assert_eq!(
-            fs::read_link(docs.join("l")).unwrap(),
-            Path::new("../elsewhere")
-        );
-        assert_eq!(
-            fs::read_to_string(docs.join("dir/sub/ro/x.txt")).unwrap(),
-            "x"
-        );
-        assert_eq!(
-            fs::read_link(docs.join("dir/sub/ro/y")).unwrap(),
-            Path::new("x.txt")
-        );
-        assert_eq!(
-            fs::metadata(docs.join("dir/sub/ro"))
-                .unwrap()
-                .permissions()
-                .mode()
-                & 0o777,
-            0o555
-        );
-        assert!(
-            list_in(&bins).is_empty()
-                && !file.exists()
-                && fs::symlink_metadata(&link).is_err()
-                && !dir.exists()
-        );
+        assert_eq!(fs::metadata(docs.join("f.txt")).unwrap().permissions().mode() & 0o7777, 0o750);
+        assert_eq!(fs::read_link(docs.join("l")).unwrap(), Path::new("../elsewhere"));
+        assert_eq!(fs::read_to_string(docs.join("dir/sub/ro/x.txt")).unwrap(), "x");
+        assert_eq!(fs::read_link(docs.join("dir/sub/ro/y")).unwrap(), Path::new("x.txt"));
+        assert_eq!(fs::metadata(docs.join("dir/sub/ro")).unwrap().permissions().mode() & 0o777, 0o555);
+        assert!(list_in(&bins).is_empty() && !file.exists() && fs::symlink_metadata(&link).is_err() && !dir.exists());
         // A pipe inside cannot be copied: nothing at the place, the item still listed whole.
         // Made first, and five read-only folders after it, so that in any order of the listing
         // (a tmpfs lists the newest first) some are copied whole before the pipe fails.
@@ -2872,10 +2616,7 @@ mod tests {
         }
         let r = restore_in(&bins, std::slice::from_ref(&dir), false);
         assert_eq!((r.done, r.failed.len()), (0, 1), "{:?}", r.failed);
-        assert!(
-            fs::symlink_metadata(docs.join("again")).is_err(),
-            "nothing left at the place"
-        );
+        assert!(fs::symlink_metadata(docs.join("again")).is_err(), "nothing left at the place");
         assert_eq!(list_in(&bins).len(), 1);
         assert_eq!(fs::read_to_string(ro[4].join("x.txt")).unwrap(), "x");
         // A folder in it that others may change: refused by name, nothing made, the item stays.
@@ -2957,15 +2698,8 @@ mod tests {
             move_new(&from, &to, was).unwrap_err().kind(),
             io::ErrorKind::NotFound
         );
-        assert_eq!(
-            fs::read_to_string(&from).unwrap(),
-            "another's",
-            "still in the bin"
-        );
-        assert!(
-            fs::symlink_metadata(&to).is_err(),
-            "no link left at the place"
-        );
+        assert_eq!(fs::read_to_string(&from).unwrap(), "another's", "still in the bin");
+        assert!(fs::symlink_metadata(&to).is_err(), "no link left at the place");
     }
 
     /// The same on a disk without hard links (Termux, FAT): the file put under the item's name
@@ -2996,16 +2730,8 @@ mod tests {
             NO_LINK.set(false);
             MIDWAY.set(None);
             assert_eq!(r.unwrap_err().kind(), io::ErrorKind::NotFound);
-            assert_eq!(
-                fs::read_to_string(&from).unwrap(),
-                "another's",
-                "still in the bin"
-            );
-            assert_eq!(
-                fs::symlink_metadata(&to).is_ok(),
-                saved,
-                "only a saved file at the place"
-            );
+            assert_eq!(fs::read_to_string(&from).unwrap(), "another's", "still in the bin");
+            assert_eq!(fs::symlink_metadata(&to).is_ok(), saved, "only a saved file at the place");
         }
     }
 
@@ -3176,8 +2902,7 @@ mod tests {
         // SAFETY: getuid cannot fail.
         let uid = unsafe { libc::getuid() };
         let (a, b, c) = (d.join("a"), d.join("b"), d.join("c"));
-        let mode =
-            |p: &Path, m: u32| fs::set_permissions(p, fs::Permissions::from_mode(m)).unwrap();
+        let mode = |p: &Path, m: u32| fs::set_permissions(p, fs::Permissions::from_mode(m)).unwrap();
         fs::create_dir_all(a.join(format!(".Trash-{uid}/info"))).unwrap();
         fs::create_dir_all(b.join(format!(".Trash/{uid}/info"))).unwrap();
         // Not sticky: anyone could have put it there; left out.
@@ -3186,11 +2911,7 @@ mod tests {
         for t in [&a, &b, &c] {
             mode(t, 0o755);
         }
-        for p in [
-            a.join(format!(".Trash-{uid}")),
-            b.join(format!(".Trash/{uid}")),
-            c.join(format!(".Trash/{uid}")),
-        ] {
+        for p in [a.join(format!(".Trash-{uid}")), b.join(format!(".Trash/{uid}")), c.join(format!(".Trash/{uid}"))] {
             mode(&p, 0o700);
             mode(&p.join("info"), 0o700);
         }

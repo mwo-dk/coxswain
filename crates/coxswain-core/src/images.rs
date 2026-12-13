@@ -48,35 +48,16 @@ pub fn sealed(rt: &str, rt_path: &Path, name: &str, src: &Path, out: Option<&Pat
     sealed_at(rt, rt_path, name, src, "/src", out)
 }
 
-fn sealed_at(
-    rt: &str,
-    rt_path: &Path,
-    name: &str,
-    src: &Path,
-    at: &str,
-    out: Option<&Path>,
-) -> Command {
+fn sealed_at(rt: &str, rt_path: &Path, name: &str, src: &Path, at: &str, out: Option<&Path>) -> Command {
     sweep(rt_path);
     let mut c = crate::tools::command(rt_path);
-    c.args([
-        "run",
-        "--rm",
-        "-i",
-        "--network=none",
-        "--security-opt",
-        "label=disable",
-        "--name",
-        name,
-    ]);
+    c.args(["run", "--rm", "-i", "--network=none", "--security-opt", "label=disable", "--name", name]);
     c.args(tight(rt_path));
     c.arg("--mount").arg(bind(src, at, true));
     if let Some(out) = out {
         c.arg("--mount").arg(bind(out, "/out", false));
     }
-    c.args(user(
-        rt == "podman" && rootless(rt_path),
-        out.unwrap_or(src),
-    ));
+    c.args(user(rt == "podman" && rootless(rt_path), out.unwrap_or(src)));
     c.args(["-e", "HOME=/tmp"]);
     c
 }
@@ -86,10 +67,7 @@ fn sealed_at(
 /// podman and docker read it, so a `,` or `"` in the path stays in it.
 pub(crate) fn bind(host: &Path, at: &str, ro: bool) -> String {
     let src = host.display().to_string().replace('"', "\"\"");
-    format!(
-        "type=bind,\"source={src}\",target={at}{}",
-        if ro { ",readonly" } else { "" }
-    )
+    format!("type=bind,\"source={src}\",target={at}{}", if ro { ",readonly" } else { "" })
 }
 
 /// A result a run wrote into its scratch folder (`/out`, which the container could write
@@ -100,10 +78,7 @@ pub(crate) fn bind(host: &Path, at: &str, ro: bool) -> String {
 pub fn take_result(path: &Path) -> Result<(std::fs::File, u64), String> {
     let refuse = || format!("{}: {}", path.display(), t!("convert.no_result"));
     if let Some(dir) = path.parent()
-        && std::fs::symlink_metadata(dir)
-            .map_err(|_| refuse())?
-            .file_type()
-            .is_symlink()
+        && std::fs::symlink_metadata(dir).map_err(|_| refuse())?.file_type().is_symlink()
     {
         return Err(refuse());
     }
@@ -115,11 +90,7 @@ pub fn take_result(path: &Path) -> Result<(std::fs::File, u64), String> {
         o.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
     #[cfg(not(unix))]
-    if std::fs::symlink_metadata(path)
-        .map_err(|_| refuse())?
-        .file_type()
-        .is_symlink()
-    {
+    if std::fs::symlink_metadata(path).map_err(|_| refuse())?.file_type().is_symlink() {
         return Err(refuse());
     }
     let f = o.open(path).map_err(|_| refuse())?;
@@ -135,11 +106,7 @@ pub fn take_result(path: &Path) -> Result<(std::fs::File, u64), String> {
 }
 
 /// `take_result`'s file read whole, when it is at most `max` bytes (`too_large` otherwise).
-pub fn read_result(
-    path: &Path,
-    max: u64,
-    too_large: impl FnOnce() -> String,
-) -> Result<Vec<u8>, String> {
+pub fn read_result(path: &Path, max: u64, too_large: impl FnOnce() -> String) -> Result<Vec<u8>, String> {
     let (f, len) = take_result(path)?;
     if len > max {
         return Err(too_large());
@@ -154,11 +121,7 @@ pub fn read_result(
 /// so the write never goes through a link.
 pub fn fresh_result(path: &Path) -> Result<std::fs::File, String> {
     let _ = std::fs::remove_file(path);
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .map_err(|e| format!("{}: {e}", path.display()))
+    std::fs::OpenOptions::new().write(true).create_new(true).open(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// The options that hold every container of Coxswain's (`sealed`, `sealed_file`, `sealed_bare`,
@@ -182,16 +145,7 @@ pub const TIGHT: &[&str] = &[
 pub fn sealed_bare(_rt: &str, rt_path: &Path, name: &str) -> Command {
     sweep(rt_path);
     let mut c = crate::tools::command(rt_path);
-    c.args([
-        "run",
-        "--rm",
-        "-i",
-        "--network=none",
-        "--security-opt",
-        "label=disable",
-        "--name",
-        name,
-    ]);
+    c.args(["run", "--rm", "-i", "--network=none", "--security-opt", "label=disable", "--name", name]);
     c.args(tight(rt_path));
     c
 }
@@ -199,14 +153,7 @@ pub fn sealed_bare(_rt: &str, rt_path: &Path, name: &str) -> Command {
 /// `sealed`, seeing one file only: `file`, read-only at `at` (`/src/in.heic`), instead of a
 /// folder at /src. Nothing else of its folder is there to be read, and `out` is the only place
 /// it can write.
-pub fn sealed_file(
-    rt: &str,
-    rt_path: &Path,
-    name: &str,
-    file: &Path,
-    at: &str,
-    out: Option<&Path>,
-) -> Command {
+pub fn sealed_file(rt: &str, rt_path: &Path, name: &str, file: &Path, at: &str, out: Option<&Path>) -> Command {
     sealed_at(rt, rt_path, name, file, at, out)
 }
 
@@ -220,22 +167,12 @@ pub fn sealed_file(
 pub fn name(tool: &str) -> String {
     static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    format!(
-        "coxswain-{tool}-{}-{}-{n}",
-        std::process::id(),
-        own_start().unwrap_or(0)
-    )
+    format!("coxswain-{tool}-{}-{}-{n}", std::process::id(), own_start().unwrap_or(0))
 }
 
 fn own_start() -> Option<u64> {
     static START: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
-    *START.get_or_init(|| {
-        if crate::tools::flatpak().is_some() {
-            None
-        } else {
-            started(std::process::id()).flatten()
-        }
-    })
+    *START.get_or_init(|| if crate::tools::flatpak().is_some() { None } else { started(std::process::id()).flatten() })
 }
 
 /// Stops the container `name` when its run is stopped or runs past its time: killed at once
@@ -243,12 +180,7 @@ fn own_start() -> Option<u64> {
 /// removed (`rm -f`), not left to `--rm` alone, which a `run` that is killed never gets to.
 pub fn stop(rt: &Path, name: &str) {
     for verb in [&["kill", name][..], &["rm", "-f", name]] {
-        let _ = crate::tools::command(rt)
-            .args(verb)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+        let _ = crate::tools::command(rt).args(verb).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
     }
 }
 
@@ -260,10 +192,7 @@ fn parse_name(name: &str) -> Option<(u32, Option<u64>)> {
     let tool = parts.next()?;
     let nums: Vec<&str> = parts.collect();
     let number = |s: &str| !s.is_empty() && s.len() <= 20 && s.bytes().all(|b| b.is_ascii_digit());
-    if tool.is_empty()
-        || !tool.bytes().all(|b| b.is_ascii_lowercase())
-        || !nums.iter().all(|n| number(n))
-    {
+    if tool.is_empty() || !tool.bytes().all(|b| b.is_ascii_lowercase()) || !nums.iter().all(|n| number(n)) {
         return None;
     }
     let pid = nums.first()?.parse().ok()?;
@@ -281,16 +210,7 @@ fn parse_name(name: &str) -> Option<(u32, Option<u64>)> {
 /// only while no process has its id: one that took the id keeps it for a later run. A process
 /// whose start cannot be read is taken as alive. `started` as the function of that name.
 fn leftover(name: &str, state: &str, started: &dyn Fn(u32) -> Option<Option<u64>>) -> bool {
-    let idle = [
-        "storage",
-        "created",
-        "configured",
-        "exited",
-        "stopped",
-        "dead",
-    ]
-    .iter()
-    .any(|s| state.eq_ignore_ascii_case(s));
+    let idle = ["storage", "created", "configured", "exited", "stopped", "dead"].iter().any(|s| state.eq_ignore_ascii_case(s));
     match parse_name(name) {
         _ if !idle => false,
         None | Some((_, Some(0))) => false,
@@ -305,17 +225,13 @@ fn leftover(name: &str, state: &str, started: &dyn Fn(u32) -> Option<Option<u64>
 /// The containers to remove in `ps`'s lines (`<id> <name> <state>`, the state's first word:
 /// podman can say `Exited (0) 2 hours ago`, `Up 3 minutes`): their ids, and whether each
 /// is in storage only (podman's `rm --storage`).
-fn leftovers<'a>(
-    ps: &'a str,
-    started: &dyn Fn(u32) -> Option<Option<u64>>,
-) -> Vec<(&'a str, bool)> {
+fn leftovers<'a>(ps: &'a str, started: &dyn Fn(u32) -> Option<Option<u64>>) -> Vec<(&'a str, bool)> {
     ps.lines()
         .filter_map(|l| {
             let mut w = l.split_whitespace();
             let (id, name, state) = (w.next()?, w.next()?, w.next()?);
             let id_ok = !id.is_empty() && id.bytes().all(|b| b.is_ascii_hexdigit());
-            (id_ok && leftover(name, state, started))
-                .then(|| (id, state.eq_ignore_ascii_case("storage")))
+            (id_ok && leftover(name, state, started)).then(|| (id, state.eq_ignore_ascii_case("storage")))
         })
         .collect()
 }
@@ -326,25 +242,15 @@ fn leftovers<'a>(
 /// holding its image, so the image cannot be removed. Only names Coxswain gives, never another
 /// container, image or anything else.
 pub(crate) fn sweep(rt: &Path) {
-    static DONE: Mutex<std::collections::BTreeSet<PathBuf>> =
-        Mutex::new(std::collections::BTreeSet::new());
+    static DONE: Mutex<std::collections::BTreeSet<PathBuf>> = Mutex::new(std::collections::BTreeSet::new());
     // Never in this crate's unit tests: it would act on the runtime of the machine they run on.
     // Other tests reach a real runtime only in `--ignored` runs, and only leftovers go.
-    if cfg!(test)
-        || own_start().is_none()
-        || !DONE
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(rt.to_path_buf())
-    {
+    if cfg!(test) || own_start().is_none() || !DONE.lock().unwrap_or_else(|e| e.into_inner()).insert(rt.to_path_buf()) {
         return;
     }
-    let docker = rt
-        .file_stem()
-        .is_some_and(|s| s.to_string_lossy().starts_with("docker"));
+    let docker = rt.file_stem().is_some_and(|s| s.to_string_lossy().starts_with("docker"));
     let mut c = crate::tools::command(rt);
-    c.args(["ps", "-a", "--format", "{{.ID}} {{.Names}} {{.State}}"])
-        .stdin(Stdio::null());
+    c.args(["ps", "-a", "--format", "{{.ID}} {{.Names}} {{.State}}"]).stdin(Stdio::null());
     if !docker {
         c.arg("--external");
     }
@@ -356,10 +262,7 @@ pub(crate) fn sweep(rt: &Path) {
     }
     for (id, storage) in leftovers(&String::from_utf8_lossy(&out.stdout), &started) {
         let mut c = crate::tools::command(rt);
-        c.arg("rm")
-            .args(storage.then_some("--storage"))
-            .arg(id)
-            .stdin(Stdio::null());
+        c.arg("rm").args(storage.then_some("--storage")).arg(id).stdin(Stdio::null());
         let _ = crate::tools::capture(c, std::time::Duration::from_secs(30), 4096);
     }
 }
@@ -373,10 +276,7 @@ fn started(pid: u32) -> Option<Option<u64>> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => unlisted(pid),
         Err(_) => Some(None),
         // Field 22, `starttime`, in clock ticks since boot; counted after the `(name)`.
-        Ok(s) => Some(
-            s.rfind(')')
-                .and_then(|i| s[i + 1..].split_whitespace().nth(19)?.parse().ok()),
-        ),
+        Ok(s) => Some(s.rfind(')').and_then(|i| s[i + 1..].split_whitespace().nth(19)?.parse().ok())),
     }
 }
 
@@ -384,15 +284,7 @@ fn started(pid: u32) -> Option<Option<u64>> {
 fn started(pid: u32) -> Option<Option<u64>> {
     let mut i: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
     let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
-    let n = unsafe {
-        libc::proc_pidinfo(
-            pid as libc::c_int,
-            libc::PROC_PIDTBSDINFO,
-            0,
-            (&raw mut i).cast(),
-            size,
-        )
-    };
+    let n = unsafe { libc::proc_pidinfo(pid as libc::c_int, libc::PROC_PIDTBSDINFO, 0, (&raw mut i).cast(), size) };
     if n == size {
         return Some(Some(i.pbi_start_tvsec * 1_000_000 + i.pbi_start_tvusec));
     }
@@ -401,12 +293,8 @@ fn started(pid: u32) -> Option<Option<u64>> {
 
 #[cfg(windows)]
 fn started(pid: u32) -> Option<Option<u64>> {
-    use windows_sys::Win32::Foundation::{
-        CloseHandle, ERROR_INVALID_PARAMETER, FILETIME, GetLastError, STILL_ACTIVE,
-    };
-    use windows_sys::Win32::System::Threading::{
-        GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-    };
+    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, FILETIME, GetLastError, STILL_ACTIVE};
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if h.is_null() {
@@ -414,10 +302,7 @@ fn started(pid: u32) -> Option<Option<u64>> {
             return (GetLastError() != ERROR_INVALID_PARAMETER).then_some(None);
         }
         let mut code = 0u32;
-        let z = FILETIME {
-            dwLowDateTime: 0,
-            dwHighDateTime: 0,
-        };
+        let z = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
         let (mut made, mut e, mut k, mut u) = (z, z, z, z);
         let ended = GetExitCodeProcess(h, &mut code) != 0 && code != STILL_ACTIVE as u32;
         let ok = GetProcessTimes(h, &mut made, &mut e, &mut k, &mut u) != 0;
@@ -432,21 +317,13 @@ fn started(pid: u32) -> Option<Option<u64>> {
 /// `started` for a process the system does not list: gone only when kill(0) says there is no
 /// such process. Hidden (Linux's `hidepid`, FreeBSD's `see_other_uids`) is not gone: another
 /// user's process answers with EPERM.
-#[cfg(any(
-    target_os = "linux",
-    target_os = "android",
-    target_os = "freebsd",
-    target_os = "netbsd",
-    target_os = "openbsd",
-    target_os = "illumos"
-))]
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd", target_os = "illumos"))]
 fn unlisted(pid: u32) -> Option<Option<u64>> {
     // Above i32::MAX kill() would ask for a process group: no process has such an id.
     if pid > i32::MAX as u32 {
         return None;
     }
-    let gone = unsafe { libc::kill(pid as libc::pid_t, 0) } != 0
-        && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
+    let gone = unsafe { libc::kill(pid as libc::pid_t, 0) } != 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
     (!gone).then_some(None)
 }
 
@@ -466,73 +343,27 @@ fn started(pid: u32) -> Option<Option<u64>> {
         return None;
     };
     #[cfg(target_os = "freebsd")]
-    let (mib, end) = (
-        [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_PID, p],
-        std::mem::offset_of!(Info, ki_start) + std::mem::size_of::<libc::timeval>(),
-    );
+    let (mib, end) = ([libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_PID, p], std::mem::offset_of!(Info, ki_start) + std::mem::size_of::<libc::timeval>());
     #[cfg(target_os = "netbsd")]
-    let (mib, end) = (
-        [
-            libc::CTL_KERN,
-            libc::KERN_PROC2,
-            libc::KERN_PROC_PID,
-            p,
-            size as libc::c_int,
-            1,
-        ],
-        std::mem::offset_of!(Info, p_ustart_usec) + 4,
-    );
+    let (mib, end) = ([libc::CTL_KERN, libc::KERN_PROC2, libc::KERN_PROC_PID, p, size as libc::c_int, 1], std::mem::offset_of!(Info, p_ustart_usec) + 4);
     #[cfg(target_os = "openbsd")]
-    let (mib, end) = (
-        [
-            libc::CTL_KERN,
-            libc::KERN_PROC,
-            libc::KERN_PROC_PID,
-            p,
-            size as libc::c_int,
-            1,
-        ],
-        std::mem::offset_of!(Info, p_ustart_usec) + 4,
-    );
+    let (mib, end) = ([libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_PID, p, size as libc::c_int, 1], std::mem::offset_of!(Info, p_ustart_usec) + 4);
     #[cfg(any(target_os = "freebsd", target_os = "openbsd"))]
     let boot = || {
         let mut t: libc::timeval = unsafe { std::mem::zeroed() };
         let mut len = std::mem::size_of::<libc::timeval>();
         let mib = [libc::CTL_KERN, libc::KERN_BOOTTIME];
-        let rc = unsafe {
-            libc::sysctl(
-                mib.as_ptr(),
-                2,
-                (&raw mut t).cast(),
-                &mut len,
-                std::ptr::null_mut(),
-                0,
-            )
-        };
-        (rc == 0 && len == std::mem::size_of::<libc::timeval>())
-            .then(|| t.tv_sec as i64 * 1_000_000 + t.tv_usec as i64)
+        let rc = unsafe { libc::sysctl(mib.as_ptr(), 2, (&raw mut t).cast(), &mut len, std::ptr::null_mut(), 0) };
+        (rc == 0 && len == std::mem::size_of::<libc::timeval>()).then(|| t.tv_sec as i64 * 1_000_000 + t.tv_usec as i64)
     };
     #[cfg(any(target_os = "freebsd", target_os = "openbsd"))]
     let before = boot();
     let mut i: Info = unsafe { std::mem::zeroed() };
     let mut len = size;
-    let rc = unsafe {
-        libc::sysctl(
-            mib.as_ptr(),
-            mib.len() as libc::c_uint,
-            (&raw mut i).cast(),
-            &mut len,
-            std::ptr::null_mut(),
-            0,
-        )
-    };
+    let rc = unsafe { libc::sysctl(mib.as_ptr(), mib.len() as libc::c_uint, (&raw mut i).cast(), &mut len, std::ptr::null_mut(), 0) };
     if rc != 0 {
         // FreeBSD says ESRCH for no such process; NetBSD and OpenBSD answer with nothing.
-        return if std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) {
-            unlisted(pid)
-        } else {
-            Some(None)
-        };
+        return if std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) { unlisted(pid) } else { Some(None) };
     }
     if len == 0 {
         return unlisted(pid);
@@ -544,11 +375,7 @@ fn started(pid: u32) -> Option<Option<u64>> {
     // A record of another process (FreeBSD looks a large number up as a thread id), or one
     // without its start (exiting, or NetBSD's lock taken), tells nothing.
     #[cfg(target_os = "freebsd")]
-    let (own, sec, usec) = (
-        i.ki_pid,
-        i.ki_start.tv_sec as i64,
-        i.ki_start.tv_usec as i64,
-    );
+    let (own, sec, usec) = (i.ki_pid, i.ki_start.tv_sec as i64, i.ki_start.tv_usec as i64);
     #[cfg(not(target_os = "freebsd"))]
     let (own, sec, usec) = (i.p_pid, i.p_ustart_sec as i64, i.p_ustart_usec as i64);
     #[cfg(target_os = "freebsd")]
@@ -650,24 +477,14 @@ static BOUNDS: Mutex<BTreeMap<(PathBuf, String), bool>> = Mutex::new(BTreeMap::n
 /// `TIGHT`, less its memory and process bounds where a probe (`bounds_work`) found that `rt`
 /// cannot keep them; all of it while nothing says so.
 pub fn tight(rt: &Path) -> Vec<&'static str> {
-    bounded(
-        !BOUNDS
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|((r, _), ok)| r == rt && !ok),
-    )
+    bounded(!BOUNDS.lock().unwrap().iter().any(|((r, _), ok)| r == rt && !ok))
 }
 
 /// `TIGHT`, with its memory and process bounds only when `bounds`: the one place every
 /// container's options come from, those `sealed` starts and those built by hand (Tika's
 /// server, calibre's).
 pub fn bounded(bounds: bool) -> Vec<&'static str> {
-    TIGHT
-        .iter()
-        .copied()
-        .filter(|a| bounds || !(a.starts_with("--memory") || a.starts_with("--pids-limit")))
-        .collect()
+    TIGHT.iter().copied().filter(|a| bounds || !(a.starts_with("--memory") || a.starts_with("--pids-limit"))).collect()
 }
 
 /// Whether the runtime at `rt` can bound a container's memory and processes (`--memory`,
@@ -685,27 +502,13 @@ pub fn bounds_work(rt: &Path, image: &str) -> bool {
     let out = crate::tools::capture(
         {
             let mut c = crate::tools::command(rt);
-            c.args([
-                "run",
-                "--rm",
-                "--pull=never",
-                "--network=none",
-                "--memory=64m",
-                "--pids-limit=16",
-                "--name",
-                &name("bounds"),
-                "--entrypoint",
-                "true",
-                image,
-            ]);
+            c.args(["run", "--rm", "--pull=never", "--network=none", "--memory=64m", "--pids-limit=16", "--name", &name("bounds"), "--entrypoint", "true", image]);
             c
         },
         std::time::Duration::from_secs(60),
         4096,
     );
-    let said = out
-        .ok()
-        .and_then(|o| bounds_said(o.status.success(), &String::from_utf8_lossy(&o.stderr)));
+    let said = out.ok().and_then(|o| bounds_said(o.status.success(), &String::from_utf8_lossy(&o.stderr)));
     match said {
         Some(ok) => {
             if !ok {
@@ -719,10 +522,7 @@ pub fn bounds_work(rt: &Path, image: &str) -> bool {
 }
 
 fn note(rt: &Path) {
-    crate::helper::note(format_args!(
-        "{}: no memory and process bounds for containers here",
-        rt.display()
-    ));
+    crate::helper::note(format_args!("{}: no memory and process bounds for containers here", rt.display()));
 }
 
 /// What a probe of `bounds_work` says: it ran (they work), it was refused for want of the
@@ -733,12 +533,8 @@ fn bounds_said(ran: bool, stderr: &str) -> Option<bool> {
         return Some(true);
     }
     let e = stderr.to_lowercase();
-    (["cgroup", "memory.max", "pids.max", "controller"]
-        .iter()
-        .any(|w| e.contains(w))
-        && !e.contains("image not known")
-        && !e.contains("no such image"))
-    .then_some(false)
+    (["cgroup", "memory.max", "pids.max", "controller"].iter().any(|w| e.contains(w)) && !e.contains("image not known") && !e.contains("no such image"))
+        .then_some(false)
 }
 
 /// The last progress line of every pull under way, by image, for the apps to show.
@@ -775,33 +571,17 @@ pub(crate) fn stops(image: &str) -> u64 {
 /// part it was downloading, which podman keeps in its temporary folder even when it ends on
 /// a signal, goes with that folder: the pull is given one of its own (`TMPDIR`) under the
 /// cache's `pull/`, removed when it ends, and by the next start when the run was killed.
-pub fn pull_until(
-    rt: &Path,
-    image: &str,
-    stop: &std::sync::atomic::AtomicBool,
-) -> Result<(), String> {
+pub fn pull_until(rt: &Path, image: &str, stop: &std::sync::atomic::AtomicBool) -> Result<(), String> {
     static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let since = stops(image);
-    let tmp = crate::helper::folder().map(|c| {
-        c.join("pull").join(format!(
-            "{}-{}",
-            crate::spill::run(),
-            N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ))
-    });
-    PULLING
-        .lock()
-        .unwrap()
-        .insert(image.to_string(), String::new());
+    let tmp = crate::helper::folder().map(|c| c.join("pull").join(format!("{}-{}", crate::spill::run(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed))));
+    PULLING.lock().unwrap().insert(image.to_string(), String::new());
     let result = (|| {
         let mut c = crate::tools::command(rt);
         c.args(["pull", image]);
         // Without a folder of its own (none could be made) it uses the runtime's own. Not without
         // XDG_RUNTIME_DIR: rootless podman would then keep its runroot under TMPDIR, which goes.
-        if let Some(t) = tmp.as_ref().filter(|t| {
-            (cfg!(test) || std::env::var_os("XDG_RUNTIME_DIR").is_some())
-                && std::fs::create_dir_all(t).is_ok()
-        }) {
+        if let Some(t) = tmp.as_ref().filter(|t| (cfg!(test) || std::env::var_os("XDG_RUNTIME_DIR").is_some()) && std::fs::create_dir_all(t).is_ok()) {
             c.env("TMPDIR", t);
         }
         let mut child = crate::tools::hosted(c)
@@ -863,14 +643,8 @@ fn follow(mut r: impl Read, image: &str) -> String {
             Ok(n) => n,
         };
         acc.push_str(&String::from_utf8_lossy(&buf[..n]));
-        let Some(i) = acc.rfind(['\n', '\r']) else {
-            continue;
-        };
-        if let Some(line) = acc[..i]
-            .rsplit(['\n', '\r'])
-            .map(str::trim)
-            .find(|l| !l.is_empty())
-        {
+        let Some(i) = acc.rfind(['\n', '\r']) else { continue };
+        if let Some(line) = acc[..i].rsplit(['\n', '\r']).map(str::trim).find(|l| !l.is_empty()) {
             last = line.to_string();
             // Only while the pull is under way: a reader that outlives a stopped one adds nothing.
             if let Some(l) = PULLING.lock().unwrap().get_mut(image) {
@@ -951,10 +725,7 @@ fn reference(image: &str) -> Option<(String, String, String)> {
     }
     let (host, repo) = image.split_once('/')?;
     // The host without its port: `localhost` and the loopback addresses are this machine's own.
-    let bare = host
-        .rsplit_once(':')
-        .filter(|(h, p)| !h.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
-        .map_or(host, |(h, _)| h);
+    let bare = host.rsplit_once(':').filter(|(h, p)| !h.is_empty() && p.bytes().all(|b| b.is_ascii_digit())).map_or(host, |(h, _)| h);
     let own = bare.eq_ignore_ascii_case("localhost") || bare.starts_with("127.") || bare == "[::1]";
     if repo.is_empty() || !(host.contains('.') || host.contains(':')) || own {
         return None;
@@ -962,21 +733,11 @@ fn reference(image: &str) -> Option<(String, String, String)> {
     let (host, repo) = (host.to_string(), repo.to_string());
     let slash = repo.rfind('/').map_or(0, |i| i + 1);
     let (repo, tag) = match repo[slash..].find(':') {
-        Some(c) => (
-            repo[..slash + c].to_string(),
-            repo[slash + c + 1..].to_string(),
-        ),
+        Some(c) => (repo[..slash + c].to_string(), repo[slash + c + 1..].to_string()),
         None => (repo, "latest".to_string()),
     };
     let (host, repo) = if host == "docker.io" || host == "index.docker.io" {
-        (
-            "registry-1.docker.io".to_string(),
-            if repo.contains('/') {
-                repo
-            } else {
-                format!("library/{repo}")
-            },
-        )
+        ("registry-1.docker.io".to_string(), if repo.contains('/') { repo } else { format!("library/{repo}") })
     } else {
         (host, repo)
     };
@@ -987,16 +748,9 @@ fn reference(image: &str) -> Option<(String, String, String)> {
 /// (with the anonymous pull token the registry asks for), nothing else leaves the machine.
 /// None: no answer (offline). Some(None): answered without a digest (pinned, refused).
 pub fn remote_digest(image: &str) -> Option<Option<String>> {
-    let Some((host, repo, tag)) = reference(image).filter(|_| asked(image)) else {
-        return Some(None);
-    };
+    let Some((host, repo, tag)) = reference(image).filter(|_| asked(image)) else { return Some(None) };
     // No redirect: it could take the name to a host `realm_ok` would refuse, or to http.
-    let agent = crate::meaning::agent(|b| {
-        b.timeout_global(Some(std::time::Duration::from_secs(30)))
-            .http_status_as_error(false)
-            .max_redirects(0)
-            .https_only(true)
-    });
+    let agent = crate::meaning::agent(|b| b.timeout_global(Some(std::time::Duration::from_secs(30))).http_status_as_error(false).max_redirects(0).https_only(true));
     let url = format!("https://{host}/v2/{repo}/manifests/{tag}");
     let head = |token: Option<&str>| {
         let mut req = agent.head(&url).header("Accept", ACCEPT);
@@ -1015,17 +769,9 @@ pub fn remote_digest(image: &str) -> Option<Option<String>> {
 /// to the registry itself or, for Docker Hub, to its own auth host: the repository's name goes
 /// nowhere else.
 fn realm_ok(host: &str, realm: &str) -> bool {
-    let Some(rest) = realm
-        .get(..8)
-        .filter(|s| s.eq_ignore_ascii_case("https://"))
-        .map(|_| &realm[8..])
-    else {
-        return false;
-    };
+    let Some(rest) = realm.get(..8).filter(|s| s.eq_ignore_ascii_case("https://")).map(|_| &realm[8..]) else { return false };
     let at = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    !at.contains('@')
-        && (at.eq_ignore_ascii_case(host)
-            || (host == "registry-1.docker.io" && at.eq_ignore_ascii_case("auth.docker.io")))
+    !at.contains('@') && (at.eq_ignore_ascii_case(host) || (host == "registry-1.docker.io" && at.eq_ignore_ascii_case("auth.docker.io")))
 }
 
 /// The registries.conf files podman may read: `CONTAINERS_REGISTRIES_CONF`, the user's
@@ -1035,13 +781,8 @@ fn realm_ok(host: &str, realm: &str) -> bool {
 /// leaves its images unasked. None when one exists but cannot be read or is not TOML: then
 /// where a pull goes is unknown, and nothing is asked.
 fn registries() -> Option<Vec<toml::Table>> {
-    let mut files: Vec<PathBuf> = std::env::var_os("CONTAINERS_REGISTRIES_CONF")
-        .map(PathBuf::from)
-        .into_iter()
-        .collect();
-    let mut dirs: Vec<PathBuf> = ["/etc/containers", "/usr/local/etc/containers"]
-        .map(PathBuf::from)
-        .into();
+    let mut files: Vec<PathBuf> = std::env::var_os("CONTAINERS_REGISTRIES_CONF").map(PathBuf::from).into_iter().collect();
+    let mut dirs: Vec<PathBuf> = ["/etc/containers", "/usr/local/etc/containers"].map(PathBuf::from).into();
     dirs.extend(crate::dirs::home_dir().map(|h| h.join(".config/containers")));
     dirs.extend(std::env::var_os("XDG_CONFIG_HOME").map(|x| PathBuf::from(x).join("containers")));
     for dir in dirs {
@@ -1088,13 +829,7 @@ fn canonical(name: &str, image: bool) -> String {
     if rest.is_empty() {
         return host;
     }
-    let one = image
-        && host == "docker.io"
-        && !rest
-            .split(['@', ':'])
-            .next()
-            .unwrap_or_default()
-            .contains('/');
+    let one = image && host == "docker.io" && !rest.split(['@', ':']).next().unwrap_or_default().contains('/');
     format!("{host}/{}{rest}", if one { "library/" } else { "" })
 }
 
@@ -1103,13 +838,8 @@ fn canonical(name: &str, image: bool) -> String {
 fn matches(prefix: &str, image: &str) -> Option<usize> {
     if let Some(domain) = prefix.strip_prefix("*.") {
         let host = image.split('/').next().unwrap_or_default();
-        let bare = host
-            .rsplit_once(':')
-            .filter(|(_, p)| p.bytes().all(|b| b.is_ascii_digit()))
-            .map_or(host, |(h, _)| h);
-        return bare
-            .ends_with(&format!(".{domain}"))
-            .then_some(prefix.len());
+        let bare = host.rsplit_once(':').filter(|(_, p)| p.bytes().all(|b| b.is_ascii_digit())).map_or(host, |(h, _)| h);
+        return bare.ends_with(&format!(".{domain}")).then_some(prefix.len());
     }
     let rest = image.strip_prefix(prefix)?;
     (rest.is_empty() || rest.starts_with(['/', ':', '@'])).then_some(prefix.len())
@@ -1124,49 +854,18 @@ fn routed(image: &str, confs: &[toml::Table]) -> bool {
     let host = image.split('/').next().unwrap_or_default().to_string();
     let mut best: Option<(usize, bool)> = None;
     for c in confs {
-        let v1 = c
-            .get("registries")
-            .and_then(|r| r.get("block"))
-            .and_then(|b| b.get("registries"))
-            .and_then(|r| r.as_array());
-        if v1.is_some_and(|l| {
-            l.iter()
-                .filter_map(|r| r.as_str())
-                .any(|r| canonical(r, false) == host)
-        }) {
+        let v1 = c.get("registries").and_then(|r| r.get("block")).and_then(|b| b.get("registries")).and_then(|r| r.as_array());
+        if v1.is_some_and(|l| l.iter().filter_map(|r| r.as_str()).any(|r| canonical(r, false) == host)) {
             return true;
         }
-        for r in c
-            .get("registry")
-            .and_then(|r| r.as_array())
-            .into_iter()
-            .flatten()
-        {
+        for r in c.get("registry").and_then(|r| r.as_array()).into_iter().flatten() {
             let s = |k: &str| r.get(k).and_then(|v| v.as_str()).filter(|v| !v.is_empty());
             let flag = |k: &str| r.get(k).and_then(|v| v.as_bool()) == Some(true);
-            let Some(prefix) = s("prefix").or(s("location")).map(|p| {
-                if p.starts_with("*.") {
-                    p.to_ascii_lowercase()
-                } else {
-                    canonical(p.trim_end_matches('/'), false)
-                }
-            }) else {
-                continue;
-            };
-            let Some(len) = matches(&prefix, &image) else {
-                continue;
-            };
+            let Some(prefix) = s("prefix").or(s("location")).map(|p| if p.starts_with("*.") { p.to_ascii_lowercase() } else { canonical(p.trim_end_matches('/'), false) }) else { continue };
+            let Some(len) = matches(&prefix, &image) else { continue };
             let tags = !flag("mirror-by-digest-only")
-                && r.get("mirror")
-                    .and_then(|m| m.as_array())
-                    .is_some_and(|ms| {
-                        ms.iter().any(|m| {
-                            m.get("pull-from-mirror").and_then(|v| v.as_str())
-                                != Some("digest-only")
-                        })
-                    });
-            let moved =
-                s("location").is_some_and(|l| canonical(l.trim_end_matches('/'), false) != prefix);
+                && r.get("mirror").and_then(|m| m.as_array()).is_some_and(|ms| ms.iter().any(|m| m.get("pull-from-mirror").and_then(|v| v.as_str()) != Some("digest-only")));
+            let moved = s("location").is_some_and(|l| canonical(l.trim_end_matches('/'), false) != prefix);
             let sent = flag("blocked") || tags || moved;
             // Of two entries as long, the one that sends elsewhere wins: never ask in doubt.
             if best.is_none_or(|(l, was)| len > l || (len == l && sent && !was)) {
@@ -1183,22 +882,11 @@ fn asked(image: &str) -> bool {
     reference(image).is_some() && registries().is_some_and(|c| !routed(image, &c))
 }
 
-fn digest_of(
-    agent: &ureq::Agent,
-    res: &mut ureq::http::Response<ureq::Body>,
-    host: &str,
-    repo: &str,
-    head: &dyn Fn(Option<&str>) -> Option<ureq::http::Response<ureq::Body>>,
-) -> Option<String> {
+fn digest_of(agent: &ureq::Agent, res: &mut ureq::http::Response<ureq::Body>, host: &str, repo: &str, head: &dyn Fn(Option<&str>) -> Option<ureq::http::Response<ureq::Body>>) -> Option<String> {
     let mut second;
     let mut res = res;
     if res.status().as_u16() == 401 {
-        let challenge = res
-            .headers()
-            .get("www-authenticate")?
-            .to_str()
-            .ok()?
-            .to_string();
+        let challenge = res.headers().get("www-authenticate")?.to_str().ok()?.to_string();
         // Only an anonymous bearer token over https; anything else is not asked.
         if !challenge.starts_with("Bearer ") {
             return None;
@@ -1207,35 +895,17 @@ fn digest_of(
             let at = challenge.find(&format!("{k}=\""))? + k.len() + 2;
             challenge[at..].split('"').next().map(str::to_string)
         };
-        let (realm, service) = (
-            field("realm").filter(|r| realm_ok(host, r))?,
-            field("service").unwrap_or_default(),
-        );
-        let got = agent
-            .get(&realm)
-            .query("service", &service)
-            .query("scope", format!("repository:{repo}:pull"))
-            .call()
-            .ok()?;
-        let body: serde_json::Value =
-            serde_json::from_str(&got.into_body().read_to_string().ok()?).ok()?;
-        let token = body["token"]
-            .as_str()
-            .or_else(|| body["access_token"].as_str())?
-            .to_string();
+        let (realm, service) = (field("realm").filter(|r| realm_ok(host, r))?, field("service").unwrap_or_default());
+        let got = agent.get(&realm).query("service", &service).query("scope", format!("repository:{repo}:pull")).call().ok()?;
+        let body: serde_json::Value = serde_json::from_str(&got.into_body().read_to_string().ok()?).ok()?;
+        let token = body["token"].as_str().or_else(|| body["access_token"].as_str())?.to_string();
         second = head(Some(&token))?;
         res = &mut second;
     }
     if !res.status().is_success() {
         return None;
     }
-    Some(
-        res.headers()
-            .get("docker-content-digest")?
-            .to_str()
-            .ok()?
-            .to_string(),
-    )
+    Some(res.headers().get("docker-content-digest")?.to_str().ok()?.to_string())
 }
 
 /// Is `image` one a check asks its registry about (`asked`)?
@@ -1245,23 +915,11 @@ pub fn checkable(image: &str) -> bool {
 
 /// The digests the runtime has for `image` (`RepoDigests`).
 pub fn local_digests(rt: &Path, image: &str) -> Vec<String> {
-    let Ok(out) = crate::tools::command(rt)
-        .args([
-            "image",
-            "inspect",
-            "--format",
-            "{{json .RepoDigests}}",
-            image,
-        ])
-        .stdin(Stdio::null())
-        .output()
-    else {
+    let Ok(out) = crate::tools::command(rt).args(["image", "inspect", "--format", "{{json .RepoDigests}}", image]).stdin(Stdio::null()).output() else {
         return vec![];
     };
     let all: Vec<String> = serde_json::from_slice(&out.stdout).unwrap_or_default();
-    all.iter()
-        .filter_map(|d| d.split_once('@').map(|(_, d)| d.to_string()))
-        .collect()
+    all.iter().filter_map(|d| d.split_once('@').map(|(_, d)| d.to_string())).collect()
 }
 
 /// The look of a round that only asks: image -> the build that is newer than the pulled copy
@@ -1295,21 +953,9 @@ pub fn check(
 }
 
 /// `check` on what the runtime `rt` has: the digest lookups are the only network use.
-pub fn check_now(
-    cfg: &PreviewConfig,
-    st: &AppState,
-    rt: &Path,
-) -> (BTreeMap<String, String>, bool) {
-    let pins: Vec<(String, String)> = superseded(cfg, st)
-        .into_iter()
-        .filter(|(old, _)| crate::tools::image_size(rt, old).is_some())
-        .collect();
-    check(
-        &pulled(cfg, rt),
-        &pins,
-        |i| local_digests(rt, i),
-        remote_digest,
-    )
+pub fn check_now(cfg: &PreviewConfig, st: &AppState, rt: &Path) -> (BTreeMap<String, String>, bool) {
+    let pins: Vec<(String, String)> = superseded(cfg, st).into_iter().filter(|(old, _)| crate::tools::image_size(rt, old).is_some()).collect();
+    check(&pulled(cfg, rt), &pins, |i| local_digests(rt, i), remote_digest)
 }
 
 /// The ask mode's round when it is due (`update_due` with `asks`), never on battery and never
@@ -1331,9 +977,7 @@ pub fn watch_in_terminal() {
         loop {
             std::thread::sleep(std::time::Duration::from_secs(wait));
             wait = 3600;
-            let Ok(cfg) = crate::config::Config::load() else {
-                continue;
-            };
+            let Ok(cfg) = crate::config::Config::load() else { continue };
             let now = crate::fs::now();
             let st = AppState::load();
             if let Some(found) = ask_round(&cfg.preview, &st, now) {
@@ -1349,12 +993,7 @@ pub fn watch_in_terminal() {
 
 /// Keep what a round found in `st` (read again just now), unless another round was kept since
 /// this one read `checked_before` (the other app's): then its finding stands. Whether `st` changed.
-pub fn keep_found(
-    st: &mut AppState,
-    checked_before: u64,
-    found: BTreeMap<String, String>,
-    now: u64,
-) -> bool {
+pub fn keep_found(st: &mut AppState, checked_before: u64, found: BTreeMap<String, String>, now: u64) -> bool {
     if st.images_checked != checked_before {
         return false;
     }
@@ -1365,9 +1004,7 @@ pub fn keep_found(
 /// `image` was pulled to its newest (Update, Pull, **P**): no newer build waits for it, and its
 /// notice is dismissed. Whether `st` changed.
 pub fn updated(st: &mut AppState, image: &str) -> bool {
-    let Some(build) = st.images_newer.remove(image) else {
-        return false;
-    };
+    let Some(build) = st.images_newer.remove(image) else { return false };
     crate::notices::dismiss(st, &crate::notices::image_id(image, &build));
     true
 }
@@ -1375,12 +1012,7 @@ pub fn updated(st: &mut AppState, image: &str) -> bool {
 /// *Update* on a notice: `image` is pulled, and the copy it replaced removed (`drop_old`; for
 /// the new pin of a default, the old pin's copy). The old images done with are returned, to be
 /// forgotten.
-pub fn apply(
-    rt: &Path,
-    image: &str,
-    pins: &[(String, String)],
-    pull: impl Fn(&str) -> Result<(), String>,
-) -> Result<Vec<String>, String> {
+pub fn apply(rt: &Path, image: &str, pins: &[(String, String)], pull: impl Fn(&str) -> Result<(), String>) -> Result<Vec<String>, String> {
     let mine: Vec<&(String, String)> = pins.iter().filter(|(_, new)| new == image).collect();
     if mine.is_empty() {
         update(rt, image, || pull(image))?;
@@ -1451,10 +1083,7 @@ pub fn former(image: &str) -> Option<&'static str> {
         let slash = i.rfind('/').map_or(0, |at| at + 1);
         i[..i[slash..].find(':').map_or(i.len(), |c| slash + c)].to_string()
     };
-    FORMER
-        .iter()
-        .find(|(old, _)| name(old) == name(image))
-        .map(|(_, key)| *key)
+    FORMER.iter().find(|(old, _)| name(old) == name(image)).map(|(_, key)| *key)
 }
 
 /// Copies of default images Coxswain ran in that no tool is set to now, each with the default
@@ -1464,19 +1093,10 @@ pub fn former(image: &str) -> Option<&'static str> {
 /// image of the user's own, or one they set before, is never part of it.
 pub fn superseded(cfg: &PreviewConfig, st: &AppState) -> Vec<(String, String)> {
     let defaults = crate::preview_tools::default_images();
-    let set: Vec<&String> = cfg
-        .images
-        .values()
-        .filter(|i| !i.is_empty() && defaults.values().any(|d| d == *i))
-        .collect();
+    let set: Vec<&String> = cfg.images.values().filter(|i| !i.is_empty() && defaults.values().any(|d| d == *i)).collect();
     let all: Vec<&String> = cfg.images.values().collect();
     let mut olds: Vec<&str> = st.images_used.keys().map(String::as_str).collect();
-    olds.extend(
-        FORMER
-            .iter()
-            .map(|(old, _)| *old)
-            .filter(|old| !st.images_used.contains_key(*old)),
-    );
+    olds.extend(FORMER.iter().map(|(old, _)| *old).filter(|old| !st.images_used.contains_key(*old)));
     olds.into_iter()
         .filter(|old| !all.iter().any(|i| i.as_str() == *old))
         .filter_map(|old| {
@@ -1493,17 +1113,10 @@ pub fn superseded(cfg: &PreviewConfig, st: &AppState) -> Vec<(String, String)> {
 /// pulled and the old copy removed (`drop_old`). The old images done with are returned, to be
 /// forgotten: those removed, and those the runtime no longer has. A pull that fails keeps the
 /// old copy for the next round.
-pub fn move_pins(
-    rt: &Path,
-    pairs: &[(String, String)],
-    pull: impl Fn(&str) -> Result<(), String>,
-) -> Vec<String> {
+pub fn move_pins(rt: &Path, pairs: &[(String, String)], pull: impl Fn(&str) -> Result<(), String>) -> Vec<String> {
     pairs
         .iter()
-        .filter(|(old, new)| {
-            crate::tools::image_size(rt, old).is_none()
-                || (pull(new).is_ok() && drop_pin(rt, old, new).is_ok())
-        })
+        .filter(|(old, new)| crate::tools::image_size(rt, old).is_none() || (pull(new).is_ok() && drop_pin(rt, old, new).is_ok()))
         .map(|(old, _)| old.clone())
         .collect()
 }
@@ -1545,10 +1158,7 @@ pub fn storage(rt: &Path) -> Option<u64> {
         .stdin(Stdio::null())
         .output()
         .ok()?;
-    out.status
-        .success()
-        .then(|| images_size(&String::from_utf8_lossy(&out.stdout)))
-        .flatten()
+    out.status.success().then(|| images_size(&String::from_utf8_lossy(&out.stdout))).flatten()
 }
 
 /// The images' row of `system df --format json`: podman's array, or docker's one object a line.
@@ -1557,9 +1167,7 @@ fn images_size(said: &str) -> Option<u64> {
         .ok()
         .or_else(|| said.lines().map(|l| serde_json::from_str(l).ok()).collect())?;
     let row = rows.iter().find(|r| r["Type"] == "Images")?;
-    row["RawSize"]
-        .as_u64()
-        .or_else(|| units(row["Size"].as_str()?))
+    row["RawSize"].as_u64().or_else(|| units(row["Size"].as_str()?))
 }
 
 /// "1.234GB", "512.5kB", "0B": docker's sizes, in powers of 1000.
@@ -1659,13 +1267,7 @@ fn full(name: &str) -> String {
     let name = short(name);
     let first = name.split('/').next().unwrap_or_default();
     let host = name.contains('/') && (first.contains(['.', ':']) || first == "localhost");
-    let mut s = if host {
-        name.to_string()
-    } else if name.contains('/') {
-        format!("docker.io/{name}")
-    } else {
-        format!("docker.io/library/{name}")
-    };
+    let mut s = if host { name.to_string() } else if name.contains('/') { format!("docker.io/{name}") } else { format!("docker.io/library/{name}") };
     if !s[s.rfind('/').map_or(0, |i| i + 1)..].contains(':') {
         s.push_str(":latest");
     }
@@ -1699,34 +1301,16 @@ mod tests {
     #[test]
     fn container_names_are_coxswains_own_and_parse_back() {
         use super::{name, parse_name};
-        let tools = [
-            "stockfish",
-            "calibre",
-            "export",
-            "media",
-            "probe",
-            "ocr",
-            "clamscan",
-            "freshclam",
-            "whisper",
-            "preview",
-            "bounds",
-        ];
+        let tools = ["stockfish", "calibre", "export", "media", "probe", "ocr", "clamscan", "freshclam", "whisper", "preview", "bounds"];
         for tool in tools {
             let n = name(tool);
-            assert!(
-                n.starts_with(&format!("coxswain-{tool}-{}-", std::process::id())),
-                "{n}"
-            );
+            assert!(n.starts_with(&format!("coxswain-{tool}-{}-", std::process::id())), "{n}");
             let (pid, start) = parse_name(&n).unwrap_or_else(|| panic!("{n}"));
             assert_eq!(pid, std::process::id());
             assert!(start.is_some(), "{n}");
         }
         assert_eq!(parse_name("coxswain-stockfish-4242-0"), Some((4242, None)));
-        assert_eq!(
-            parse_name("coxswain-stockfish-4242-77-3"),
-            Some((4242, Some(77)))
-        );
+        assert_eq!(parse_name("coxswain-stockfish-4242-77-3"), Some((4242, Some(77))));
         for other in [
             "coxswain-tika-1234abcd",
             "coxswain-tika-12345678",
@@ -1771,15 +1355,7 @@ mod tests {
         // Its start cannot be read: taken as alive.
         assert!(!is("coxswain-stockfish-11-400-0", "storage"));
         // Running, paused or on its way: never, whoever made it.
-        for s in [
-            "running",
-            "paused",
-            "stopping",
-            "removing",
-            "restarting",
-            "unknown",
-            "",
-        ] {
+        for s in ["running", "paused", "stopping", "removing", "restarting", "unknown", ""] {
             assert!(!is("coxswain-stockfish-20-500-0", s), "{s}");
         }
         // Start 0: made where it could not be read (a Flatpak): never.
@@ -1808,14 +1384,7 @@ def456 coxswain-media-20-500-1 exited
 ";
         assert_eq!(
             leftovers(ps, &started),
-            vec![
-                ("abc123", true),
-                ("def456", false),
-                ("444444", true),
-                ("555555", false),
-                ("666666", false),
-                ("888888", false)
-            ]
+            vec![("abc123", true), ("def456", false), ("444444", true), ("555555", false), ("666666", false), ("888888", false)]
         );
     }
 
@@ -1839,49 +1408,28 @@ def456 coxswain-media-20-500-1 exited
         assert_eq!(super::started(u32::MAX - 1), None);
         #[cfg(any(target_os = "macos", target_os = "netbsd", target_os = "illumos"))]
         {
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_micros() as u64;
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() as u64;
             let t = me.flatten().unwrap();
-            assert!(
-                t <= now && now - t < 86_400_000_000 * 365,
-                "start {t}, now {now}"
-            );
+            assert!(t <= now && now - t < 86_400_000_000 * 365, "start {t}, now {now}");
         }
     }
 
     /// A child started after this process has a start no earlier than this one's; once it has
     /// ended and been waited for, it is gone.
-    #[cfg(any(
-        target_os = "linux",
-        target_os = "android",
-        target_os = "macos",
-        target_os = "freebsd",
-        target_os = "netbsd",
-        target_os = "openbsd",
-        target_os = "illumos"
-    ))]
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd", target_os = "illumos"))]
     #[test]
     fn a_child_starts_later_and_is_gone_once_ended() {
-        let mut child = std::process::Command::new("sleep")
-            .arg("30")
-            .spawn()
-            .unwrap();
+        let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
         // A just-forked process may not have its start yet (NetBSD's `p_uvalid` is 0 until the
         // fork is done): wait by state until it is known, `started` itself keeps saying unknown.
-        let limit =
-            std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));
+        let limit = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));
         let mut it = super::started(child.id());
         while matches!(it, Some(None)) && std::time::Instant::now() < limit {
             std::thread::sleep(std::time::Duration::from_millis(1));
             it = super::started(child.id());
         }
         let me = super::started(std::process::id()).flatten().unwrap();
-        assert!(
-            matches!(it, Some(Some(t)) if t >= me),
-            "{it:?} against {me}"
-        );
+        assert!(matches!(it, Some(Some(t)) if t >= me), "{it:?} against {me}");
         child.kill().unwrap();
         child.wait().unwrap();
         assert_eq!(super::started(child.id()), None);
@@ -1919,26 +1467,13 @@ def456 coxswain-media-20-500-1 exited
         std::fs::hard_link(&secret, out.join("hard.png")).unwrap();
         let fifo = std::ffi::CString::new(out.join("fifo.png").to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
-        for bad in [
-            out.join("out.png"),
-            out.join("sheets").join("id_ed25519"),
-            out.join("hard.png"),
-            out.join("fifo.png"),
-            out.join("missing.png"),
-        ] {
+        for bad in [out.join("out.png"), out.join("sheets").join("id_ed25519"), out.join("hard.png"), out.join("fifo.png"), out.join("missing.png")] {
             assert!(take_result(&bad).is_err(), "{}", bad.display());
         }
         std::fs::write(out.join("ok.png"), "PNG").unwrap();
-        assert_eq!(
-            read_result(&out.join("ok.png"), 3, || "big".into()).unwrap(),
-            b"PNG"
-        );
-        assert_eq!(
-            read_result(&out.join("ok.png"), 2, || "big".into()),
-            Err("big".into())
-        );
-        std::io::Write::write_all(&mut fresh_result(&out.join("out.png")).unwrap(), b"made")
-            .unwrap();
+        assert_eq!(read_result(&out.join("ok.png"), 3, || "big".into()).unwrap(), b"PNG");
+        assert_eq!(read_result(&out.join("ok.png"), 2, || "big".into()), Err("big".into()));
+        std::io::Write::write_all(&mut fresh_result(&out.join("out.png")).unwrap(), b"made").unwrap();
         assert_eq!(std::fs::read_to_string(&secret).unwrap(), "SECRET");
         assert_eq!(take_result(&out.join("out.png")).unwrap().1, 4);
         std::fs::remove_dir_all(d).unwrap();
@@ -1992,72 +1527,20 @@ def456 coxswain-media-20-500-1 exited
     #[test]
     fn references_are_read_as_a_pull_reads_them() {
         let r = |i| reference(i);
-        assert_eq!(
-            r("docker.io/pandoc/core:latest"),
-            Some((
-                "registry-1.docker.io".into(),
-                "pandoc/core".into(),
-                "latest".into()
-            ))
-        );
-        assert_eq!(
-            r("docker.io/alpine"),
-            Some((
-                "registry-1.docker.io".into(),
-                "library/alpine".into(),
-                "latest".into()
-            ))
-        );
-        assert_eq!(
-            r("index.docker.io/alpine:3"),
-            Some((
-                "registry-1.docker.io".into(),
-                "library/alpine".into(),
-                "3".into()
-            ))
-        );
-        assert_eq!(
-            r("docker.io/library/alpine:3"),
-            Some((
-                "registry-1.docker.io".into(),
-                "library/alpine".into(),
-                "3".into()
-            ))
-        );
-        assert_eq!(
-            r("ghcr.io/mwo-dk/coxswain-magick:stable"),
-            Some((
-                "ghcr.io".into(),
-                "mwo-dk/coxswain-magick".into(),
-                "stable".into()
-            ))
-        );
-        assert_eq!(
-            r("registry.example:5000/x/y"),
-            Some((
-                "registry.example:5000".into(),
-                "x/y".into(),
-                "latest".into()
-            ))
-        );
-        assert_eq!(
-            r("docker.io/pandoc/core:latest@sha256:abc"),
-            None,
-            "a pinned image has no newer build to ask for"
-        );
+        assert_eq!(r("docker.io/pandoc/core:latest"), Some(("registry-1.docker.io".into(), "pandoc/core".into(), "latest".into())));
+        assert_eq!(r("docker.io/alpine"), Some(("registry-1.docker.io".into(), "library/alpine".into(), "latest".into())));
+        assert_eq!(r("index.docker.io/alpine:3"), Some(("registry-1.docker.io".into(), "library/alpine".into(), "3".into())));
+        assert_eq!(r("docker.io/library/alpine:3"), Some(("registry-1.docker.io".into(), "library/alpine".into(), "3".into())));
+        assert_eq!(r("ghcr.io/mwo-dk/coxswain-magick:stable"), Some(("ghcr.io".into(), "mwo-dk/coxswain-magick".into(), "stable".into())));
+        assert_eq!(r("registry.example:5000/x/y"), Some(("registry.example:5000".into(), "x/y".into(), "latest".into())));
+        assert_eq!(r("docker.io/pandoc/core:latest@sha256:abc"), None, "a pinned image has no newer build to ask for");
     }
 
     #[test]
     fn the_token_is_asked_only_of_the_registry_itself() {
-        assert!(realm_ok(
-            "registry-1.docker.io",
-            "https://auth.docker.io/token"
-        ));
+        assert!(realm_ok("registry-1.docker.io", "https://auth.docker.io/token"));
         assert!(realm_ok("ghcr.io", "https://ghcr.io/token"));
-        assert!(realm_ok(
-            "registry.example:5000",
-            "HTTPS://Registry.Example:5000/auth?x=1"
-        ));
+        assert!(realm_ok("registry.example:5000", "HTTPS://Registry.Example:5000/auth?x=1"));
         for (host, realm) in [
             ("ghcr.io", "http://ghcr.io/token"),
             ("ghcr.io", "https://evil.example/token"),
@@ -2076,105 +1559,43 @@ def456 coxswain-media-20-500-1 exited
         let conf = |t: &str| vec![t.parse::<toml::Table>().unwrap()];
         let hub = "docker.io/library/alpine:3";
         assert!(!routed(hub, &[]));
-        let dir =
-            std::env::temp_dir().join(format!("coxswain-test-registries-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("coxswain-test-registries-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (good, bad) = (dir.join("registries.conf"), dir.join("bad.conf"));
-        std::fs::write(
-            &good,
-            "[[registry]]\nprefix = \"docker.io\"\nlocation = \"mirror.example\"\n",
-        )
-        .unwrap();
+        std::fs::write(&good, "[[registry]]\nprefix = \"docker.io\"\nlocation = \"mirror.example\"\n").unwrap();
         std::fs::write(&bad, "[[registry]\n").unwrap();
         let read = confs(&[good.clone(), dir.join("none.conf")]);
         let broken = confs(&[good, bad]);
         std::fs::remove_dir_all(&dir).unwrap();
-        assert!(
-            routed(hub, &read.unwrap()),
-            "a file is read as podman reads it"
-        );
-        assert!(
-            broken.is_none(),
-            "a file that does not read: nothing is asked"
-        );
+        assert!(routed(hub, &read.unwrap()), "a file is read as podman reads it");
+        assert!(broken.is_none(), "a file that does not read: nothing is asked");
         for (image, toml) in [
-            (
-                hub,
-                "[[registry]]\nlocation = \"docker.io\"\nblocked = true",
-            ),
-            (
-                hub,
-                "[[registry]]\nprefix = \"docker.io\"\nlocation = \"docker.io\"\n[[registry.mirror]]\nlocation = \"mirror.example\"",
-            ),
-            (
-                hub,
-                "[[registry]]\nprefix = \"docker.io/library\"\nlocation = \"mirror.example/hub\"",
-            ),
-            (
-                "docker.io/alpine",
-                "[[registry]]\nprefix = \"docker.io/library/alpine\"\nblocked = true",
-            ),
-            (
-                "index.docker.io/alpine",
-                "[[registry]]\nlocation = \"registry-1.docker.io\"\nblocked = true",
-            ),
+            (hub, "[[registry]]\nlocation = \"docker.io\"\nblocked = true"),
+            (hub, "[[registry]]\nprefix = \"docker.io\"\nlocation = \"docker.io\"\n[[registry.mirror]]\nlocation = \"mirror.example\""),
+            (hub, "[[registry]]\nprefix = \"docker.io/library\"\nlocation = \"mirror.example/hub\""),
+            ("docker.io/alpine", "[[registry]]\nprefix = \"docker.io/library/alpine\"\nblocked = true"),
+            ("index.docker.io/alpine", "[[registry]]\nlocation = \"registry-1.docker.io\"\nblocked = true"),
             (hub, "[registries.block]\nregistries = [\"docker.io\"]"),
-            (
-                hub,
-                "[[registry]]\nprefix = \"\"\nlocation = \"docker.io\"\nblocked = true",
-            ),
-            (
-                "reg.corp.example/x",
-                "[[registry]]\nprefix = \"*.corp.example\"\nblocked = true",
-            ),
-            (
-                "reg.corp.example:5000/x",
-                "[[registry]]\nprefix = \"*.corp.example\"\nblocked = true",
-            ),
+            (hub, "[[registry]]\nprefix = \"\"\nlocation = \"docker.io\"\nblocked = true"),
+            ("reg.corp.example/x", "[[registry]]\nprefix = \"*.corp.example\"\nblocked = true"),
+            ("reg.corp.example:5000/x", "[[registry]]\nprefix = \"*.corp.example\"\nblocked = true"),
             // The longest prefix decides: here the narrower one sends elsewhere.
-            (
-                "docker.io/myorg/app:1",
-                "[[registry]]\nprefix = \"docker.io\"\nlocation = \"docker.io\"\n[[registry]]\nprefix = \"docker.io/myorg\"\nlocation = \"mirror.example/myorg\"",
-            ),
+            ("docker.io/myorg/app:1", "[[registry]]\nprefix = \"docker.io\"\nlocation = \"docker.io\"\n[[registry]]\nprefix = \"docker.io/myorg\"\nlocation = \"mirror.example/myorg\""),
         ] {
             assert!(routed(image, &conf(toml)), "{image} with {toml}");
         }
         for (image, toml) in [
-            (
-                hub,
-                "[[registry]]\nlocation = \"docker.io\"\ninsecure = true",
-            ),
-            (
-                hub,
-                "[[registry]]\nprefix = \"docker.io\"\nlocation = \"registry-1.docker.io/\"",
-            ),
+            (hub, "[[registry]]\nlocation = \"docker.io\"\ninsecure = true"),
+            (hub, "[[registry]]\nprefix = \"docker.io\"\nlocation = \"registry-1.docker.io/\""),
             (hub, "[[registry]]\nlocation = \"quay.io\"\nblocked = true"),
             (hub, "unqualified-search-registries = [\"docker.io\"]"),
-            (
-                "corp.example/x",
-                "[[registry]]\nprefix = \"*.corp.example\"\nblocked = true",
-            ),
+            ("corp.example/x", "[[registry]]\nprefix = \"*.corp.example\"\nblocked = true"),
             // Another part of the registry is mirrored, or only pulls by digest go to the mirror.
-            (
-                hub,
-                "[[registry]]\nprefix = \"docker.io/myorg\"\nlocation = \"mirror.example/myorg\"",
-            ),
-            (
-                "docker.io/libraryx/a",
-                "[[registry]]\nprefix = \"docker.io/library\"\nblocked = true",
-            ),
-            (
-                hub,
-                "[[registry]]\nlocation = \"docker.io\"\nmirror-by-digest-only = true\n[[registry.mirror]]\nlocation = \"mirror.example\"",
-            ),
-            (
-                hub,
-                "[[registry]]\nlocation = \"docker.io\"\n[[registry.mirror]]\nlocation = \"mirror.example\"\npull-from-mirror = \"digest-only\"",
-            ),
-            (
-                "docker.io/myorg/app:1",
-                "[[registry]]\nprefix = \"docker.io\"\nblocked = true\n[[registry]]\nprefix = \"docker.io/myorg\"\nlocation = \"docker.io/myorg\"",
-            ),
+            (hub, "[[registry]]\nprefix = \"docker.io/myorg\"\nlocation = \"mirror.example/myorg\""),
+            ("docker.io/libraryx/a", "[[registry]]\nprefix = \"docker.io/library\"\nblocked = true"),
+            (hub, "[[registry]]\nlocation = \"docker.io\"\nmirror-by-digest-only = true\n[[registry.mirror]]\nlocation = \"mirror.example\""),
+            (hub, "[[registry]]\nlocation = \"docker.io\"\n[[registry.mirror]]\nlocation = \"mirror.example\"\npull-from-mirror = \"digest-only\""),
+            ("docker.io/myorg/app:1", "[[registry]]\nprefix = \"docker.io\"\nblocked = true\n[[registry]]\nprefix = \"docker.io/myorg\"\nlocation = \"docker.io/myorg\""),
         ] {
             assert!(!routed(image, &conf(toml)), "{image} with {toml}");
         }
@@ -2184,66 +1605,28 @@ def456 coxswain-media-20-500-1 exited
     fn a_name_without_its_registry_or_on_localhost_is_never_sent_anywhere() {
         // podman may resolve a short name through registries.conf to a private registry: its
         // name must not go to docker.io, nor raise a false newer build from there.
-        for local in [
-            "alpine",
-            "alpine:3",
-            "pandoc/core:latest",
-            "me/private",
-            "localhost/x",
-            "localhost/x:1",
-            "localhost:5000/x/y",
-            "LOCALHOST:5000/x",
-            "127.0.0.1:5000/x",
-            "[::1]:5000/x",
-        ] {
+        for local in ["alpine", "alpine:3", "pandoc/core:latest", "me/private", "localhost/x", "localhost/x:1", "localhost:5000/x/y", "LOCALHOST:5000/x", "127.0.0.1:5000/x", "[::1]:5000/x"] {
             assert_eq!(reference(local), None, "{local}");
             assert!(!checkable(local), "{local}");
-            assert_eq!(
-                remote_digest(local),
-                Some(None),
-                "{local}: answered here, nothing sent"
-            );
+            assert_eq!(remote_digest(local), Some(None), "{local}: answered here, nothing sent");
         }
         let pulled = ["alpine:3", "localhost/x:1", "docker.io/library/alpine:3"].map(String::from);
         let asked = std::cell::RefCell::new(vec![]);
-        let (found, done) = check(
-            &pulled,
-            &[],
-            |_| vec!["sha256:old".into()],
-            |i| {
-                asked.borrow_mut().push(i.to_string());
-                Some(Some("sha256:new".into()))
-            },
-        );
+        let (found, done) = check(&pulled, &[], |_| vec!["sha256:old".into()], |i| {
+            asked.borrow_mut().push(i.to_string());
+            Some(Some("sha256:new".into()))
+        });
         assert_eq!(asked.into_inner(), ["docker.io/library/alpine:3"]);
-        assert_eq!(
-            found.keys().collect::<Vec<_>>(),
-            ["docker.io/library/alpine:3"]
-        );
+        assert_eq!(found.keys().collect::<Vec<_>>(), ["docker.io/library/alpine:3"]);
         assert!(done);
-        assert!(
-            check(
-                &["localhost/x:1".to_string()],
-                &[],
-                |_| vec![],
-                |_| panic!("asked")
-            )
-            .1,
-            "nothing to ask is done"
-        );
+        assert!(check(&["localhost/x:1".to_string()], &[], |_| vec![], |_| panic!("asked")).1, "nothing to ask is done");
     }
 
     #[test]
     fn a_round_kept_by_the_other_app_meanwhile_is_not_written_over() {
-        let mut st = AppState {
-            images_checked: 5,
-            ..AppState::default()
-        };
+        let mut st = AppState { images_checked: 5, ..AppState::default() };
         let found = BTreeMap::from([("docker.io/a:1".to_string(), "sha256:n".to_string())]);
-        assert!(
-            !keep_found(&mut st, 4, found.clone(), 9),
-            "the other app kept a round at 5"
-        );
+        assert!(!keep_found(&mut st, 4, found.clone(), 9), "the other app kept a round at 5");
         assert!(st.images_newer.is_empty() && st.images_checked == 5);
         assert!(keep_found(&mut st, 5, found.clone(), 9));
         assert_eq!((st.images_newer, st.images_checked), (found, 9));
@@ -2251,20 +1634,8 @@ def456 coxswain-media-20-500-1 exited
 
     #[test]
     fn a_check_names_the_images_whose_registry_digest_is_not_the_pulled_one() {
-        let pulled = [
-            "docker.io/a:1",
-            "docker.io/b:1",
-            "docker.io/c:1",
-            "docker.io/d:1@sha256:x",
-        ]
-        .map(String::from);
-        let local = |i: &str| {
-            if i == "docker.io/c:1" {
-                vec![]
-            } else {
-                vec!["sha256:old".to_string()]
-            }
-        };
+        let pulled = ["docker.io/a:1", "docker.io/b:1", "docker.io/c:1", "docker.io/d:1@sha256:x"].map(String::from);
+        let local = |i: &str| if i == "docker.io/c:1" { vec![] } else { vec!["sha256:old".to_string()] };
         let remote = |i: &str| match i {
             "docker.io/a:1" => Some(Some("sha256:new".to_string())),
             "docker.io/b:1" => Some(Some("sha256:old".to_string())),
@@ -2273,21 +1644,14 @@ def456 coxswain-media-20-500-1 exited
         };
         let pins = [("old".to_string(), "p:1@sha256:p".to_string())];
         let (found, done) = check(&pulled, &pins, local, remote);
-        assert_eq!(
-            found.keys().map(String::as_str).collect::<Vec<_>>(),
-            ["docker.io/a:1", "p:1@sha256:p"],
-            "b is current, c has no digest to compare"
-        );
+        assert_eq!(found.keys().map(String::as_str).collect::<Vec<_>>(), ["docker.io/a:1", "p:1@sha256:p"], "b is current, c has no digest to compare");
         assert_eq!(found["docker.io/a:1"], "sha256:new");
         assert!(done);
         // Every lookup failed (offline): not done, so the round stays due.
         assert!(!check(&pulled, &[], local, |_| None).1);
         // A refusal is an answer: the round is done and not asked again every hour.
         assert!(check(&["docker.io/p:1".to_string()], &[], local, |_| Some(None)).1);
-        assert!(
-            check(&[], &[], local, |_| None).1,
-            "nothing to look at is done"
-        );
+        assert!(check(&[], &[], local, |_| None).1, "nothing to look at is done");
     }
 
     #[test]
@@ -2323,33 +1687,11 @@ def456 coxswain-media-20-500-1 exited
     #[test]
     fn images_an_old_copy_goes_only_when_no_other_name_points_at_it() {
         let t = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert_eq!(
-            dropped_by(&[], "docker.io/library/alpine:3"),
-            Dropped::Id,
-            "no name left: by its id"
-        );
-        assert_eq!(
-            dropped_by(
-                &t(&["docker.io/library/alpine:3.19"]),
-                "docker.io/library/alpine:3"
-            ),
-            Dropped::Kept,
-            "the user's own name keeps it"
-        );
-        assert_eq!(
-            dropped_by(&t(&["alpine:3", "mine:1"]), "docker.io/library/alpine:3"),
-            Dropped::Kept,
-            "ours and another: kept"
-        );
+        assert_eq!(dropped_by(&[], "docker.io/library/alpine:3"), Dropped::Id, "no name left: by its id");
+        assert_eq!(dropped_by(&t(&["docker.io/library/alpine:3.19"]), "docker.io/library/alpine:3"), Dropped::Kept, "the user's own name keeps it");
+        assert_eq!(dropped_by(&t(&["alpine:3", "mine:1"]), "docker.io/library/alpine:3"), Dropped::Kept, "ours and another: kept");
         assert_eq!(dropped_by(&t(&["alpine:1"]), "b/x:1"), Dropped::Kept);
-        assert_eq!(
-            dropped_by(
-                &t(&["alpine:3.19"]),
-                "docker.io/library/alpine:3.19@sha256:old"
-            ),
-            Dropped::Names(t(&["alpine:3.19"])),
-            "only ours: by that name"
-        );
+        assert_eq!(dropped_by(&t(&["alpine:3.19"]), "docker.io/library/alpine:3.19@sha256:old"), Dropped::Names(t(&["alpine:3.19"])), "only ours: by that name");
         assert_eq!(full("alpine"), "docker.io/library/alpine:latest");
         assert_eq!(full("user/x:1@sha256:a"), "docker.io/user/x:1");
         assert_eq!(full("localhost:5000/x"), "localhost:5000/x:latest");
@@ -2359,15 +1701,8 @@ def456 coxswain-media-20-500-1 exited
     #[test]
     fn images_defaults_are_pinned_by_digest() {
         for (tool, image) in PreviewConfig::default().images {
-            let pinned = image.split_once('@').is_some_and(|(name, d)| {
-                name.rsplit('/').next().is_some_and(|n| n.contains(':'))
-                    && d.len() == 71
-                    && d.starts_with("sha256:")
-            });
-            assert!(
-                image.is_empty() || pinned,
-                "{tool}: {image} is not name:tag@sha256:…"
-            );
+            let pinned = image.split_once('@').is_some_and(|(name, d)| name.rsplit('/').next().is_some_and(|n| n.contains(':')) && d.len() == 71 && d.starts_with("sha256:"));
+            assert!(image.is_empty() || pinned, "{tool}: {image} is not name:tag@sha256:…");
         }
     }
 
@@ -2377,19 +1712,9 @@ def456 coxswain-media-20-500-1 exited
         let latex = cfg.images["latex"].clone();
         let pandoc = cfg.images["pandoc"].clone();
         let tag = short(&latex).to_string();
-        cfg.images.insert(
-            "plantuml".into(),
-            "ghcr.io/me/plantuml:1@sha256:mine".into(),
-        );
+        cfg.images.insert("plantuml".into(), "ghcr.io/me/plantuml:1@sha256:mine".into());
         let mut st = AppState::default();
-        for i in [
-            &format!("{tag}@sha256:old"),
-            &tag,
-            "docker.io/texlive/texlive:latest-medium",
-            &pandoc,
-            "ghcr.io/me/plantuml:1",
-            "docker.io/plantuml/plantuml:latest",
-        ] {
+        for i in [&format!("{tag}@sha256:old"), &tag, "docker.io/texlive/texlive:latest-medium", &pandoc, "ghcr.io/me/plantuml:1", "docker.io/plantuml/plantuml:latest"] {
             used(&mut st, i, 1);
         }
         let mut got = superseded(&cfg, &st);
@@ -2397,45 +1722,19 @@ def456 coxswain-media-20-500-1 exited
         let magick = cfg.images["imagemagick"].clone();
         assert_eq!(
             got,
-            [
-                (
-                    "docker.io/dstmodders/imagemagick:latest".into(),
-                    magick.clone()
-                ),
-                (tag.clone(), latex.clone()),
-                (format!("{tag}@sha256:old"), latex)
-            ],
+            [("docker.io/dstmodders/imagemagick:latest".into(), magick.clone()), (tag.clone(), latex.clone()), (format!("{tag}@sha256:old"), latex)],
             "another tag, the one in use, the user's own and a default the user replaced stay; a former default is always looked for"
         );
         // The former ImageMagick default, under another tag too, makes way for today's; not
         // when ImageMagick is set to an image of the user's own, nor when it is set to it.
-        assert_eq!(
-            (
-                former("dstmodders/imagemagick:7.1"),
-                former("docker.io/dstmodders/imagemagick@sha256:x"),
-                former("docker.io/dstmodders/ffmpeg:latest")
-            ),
-            (Some("imagemagick"), Some("imagemagick"), None)
-        );
+        assert_eq!((former("dstmodders/imagemagick:7.1"), former("docker.io/dstmodders/imagemagick@sha256:x"), former("docker.io/dstmodders/ffmpeg:latest")), (Some("imagemagick"), Some("imagemagick"), None));
         let mut st = AppState::default();
         used(&mut st, "docker.io/dstmodders/imagemagick:7.1", 1);
-        assert!(
-            superseded(&cfg, &st)
-                .contains(&("docker.io/dstmodders/imagemagick:7.1".into(), magick))
-        );
-        cfg.images
-            .insert("imagemagick".into(), "ghcr.io/me/magick:1".into());
-        assert!(
-            superseded(&cfg, &st)
-                .iter()
-                .all(|(old, _)| former(old).is_none())
-        );
+        assert!(superseded(&cfg, &st).contains(&("docker.io/dstmodders/imagemagick:7.1".into(), magick)));
+        cfg.images.insert("imagemagick".into(), "ghcr.io/me/magick:1".into());
+        assert!(superseded(&cfg, &st).iter().all(|(old, _)| former(old).is_none()));
         cfg.images.insert("imagemagick".into(), FORMER[0].0.into());
-        assert!(
-            superseded(&cfg, &st)
-                .iter()
-                .all(|(old, _)| old != FORMER[0].0)
-        );
+        assert!(superseded(&cfg, &st).iter().all(|(old, _)| old != FORMER[0].0));
     }
 
     /// Stop on an image ends its pull (inside a job here): the runtime is killed, the pull says it was stopped, and
@@ -2445,25 +1744,17 @@ def456 coxswain-media-20-500-1 exited
     #[test]
     fn images_stop_pull_ends_it_and_removes_its_folder() {
         use std::os::unix::fs::PermissionsExt;
-        let d =
-            std::env::temp_dir().join(format!("coxswain-test-stop-pull-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("coxswain-test-stop-pull-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let rt = d.join("podman");
         // `slow:1` downloads into its TMPDIR until killed; anything else is pulled at once.
-        std::fs::write(
-            &rt,
-            format!(
-                "#!/bin/sh
+        std::fs::write(&rt, format!("#!/bin/sh
 [ \"$2\" = slow:1 ] || exit 0
 echo \"$TMPDIR\" > {0}/tmpdir
 echo part > \"$TMPDIR/blob\"
 echo 'Copying blob 1'
 exec sleep 60
-",
-                d.display()
-            ),
-        )
-        .unwrap();
+", d.display())).unwrap();
         std::fs::set_permissions(&rt, std::fs::Permissions::from_mode(0o755)).unwrap();
         let image = "slow:1";
         let stopper = std::thread::spawn({
@@ -2471,10 +1762,7 @@ exec sleep 60
             move || {
                 let start = std::time::Instant::now();
                 while !d.join("tmpdir").exists() || !pulling().contains_key(image) {
-                    assert!(
-                        start.elapsed() < crate::test_limit(std::time::Duration::from_secs(30)),
-                        "the pull never started"
-                    );
+                    assert!(start.elapsed() < crate::test_limit(std::time::Duration::from_secs(30)), "the pull never started");
                     std::thread::sleep(std::time::Duration::from_millis(20));
                 }
                 stop_pull(image);
@@ -2483,30 +1771,15 @@ exec sleep 60
         let r = pulls::in_job(&rt, image, &std::sync::atomic::AtomicBool::new(false));
         stopper.join().unwrap();
         assert_eq!(r, Err(t!("convert.pull_stopped", "image" => image)));
-        assert_eq!(
-            pulls::failure(image),
-            None,
-            "a stopped pull is no failure to try again"
-        );
+        assert_eq!(pulls::failure(image), None, "a stopped pull is no failure to try again");
         let tmp = std::fs::read_to_string(d.join("tmpdir")).unwrap();
         let tmp = Path::new(tmp.trim());
-        assert!(
-            tmp.ends_with(Path::new("pull").join(tmp.file_name().unwrap()))
-                && tmp.to_string_lossy().contains(crate::spill::run()),
-            "{tmp:?}"
-        );
+        assert!(tmp.ends_with(Path::new("pull").join(tmp.file_name().unwrap())) && tmp.to_string_lossy().contains(crate::spill::run()), "{tmp:?}");
         assert!(!tmp.exists(), "the part downloaded goes with its folder");
         assert!(!pulling().contains_key(image));
-        assert_eq!(
-            pull_until(&rt, "quick:1", &std::sync::atomic::AtomicBool::new(false)),
-            Ok(())
-        );
+        assert_eq!(pull_until(&rt, "quick:1", &std::sync::atomic::AtomicBool::new(false)), Ok(()));
         stop_pull("quick:1");
-        assert_eq!(
-            pull_until(&rt, "quick:1", &std::sync::atomic::AtomicBool::new(false)),
-            Ok(()),
-            "a press before the pull does not stop it"
-        );
+        assert_eq!(pull_until(&rt, "quick:1", &std::sync::atomic::AtomicBool::new(false)), Ok(()), "a press before the pull does not stop it");
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -2521,37 +1794,19 @@ exec sleep 60
         std::fs::write(&rt, format!("#!/bin/sh\ncase \"$1 $2\" in\n'image inspect') grep -qxF \"$5\" {0}/has || exit 1; case \"$4\" in *RepoTags*) echo '[]';; *Id*) echo \"$5\";; *) echo 1;; esac;;\n'image rm') echo \"$3\" >> {0}/rm.log;;\nesac\n", d.display())).unwrap();
         std::fs::set_permissions(&rt, std::fs::Permissions::from_mode(0o755)).unwrap();
         std::fs::write(d.join("has"), "a:1@sha256:old\nb:1\n").unwrap();
-        let pairs = [
-            ("a:1@sha256:old", "a:1@sha256:new"),
-            ("b:1", "b:1@sha256:new"),
-            ("c:1@sha256:gone", "c:1@sha256:new"),
-        ]
-        .map(|(o, n)| (o.to_string(), n.to_string()));
+        let pairs = [("a:1@sha256:old", "a:1@sha256:new"), ("b:1", "b:1@sha256:new"), ("c:1@sha256:gone", "c:1@sha256:new")].map(|(o, n)| (o.to_string(), n.to_string()));
         let pulled = std::cell::RefCell::new(vec![]);
         let done = move_pins(&rt, &pairs, |i| {
             pulled.borrow_mut().push(i.to_string());
-            if i.starts_with("b:") {
-                return Err("offline".into());
-            }
+            if i.starts_with("b:") { return Err("offline".into()) }
             let mut has = std::fs::read_to_string(d.join("has")).unwrap();
             has.push_str(&format!("{i}\n"));
             std::fs::write(d.join("has"), has).unwrap();
             Ok(())
         });
-        assert_eq!(
-            *pulled.borrow(),
-            ["a:1@sha256:new", "b:1@sha256:new"],
-            "nothing pulled for a copy not there"
-        );
-        assert_eq!(
-            done,
-            ["a:1@sha256:old", "c:1@sha256:gone"],
-            "a failed pull keeps the old copy"
-        );
-        assert_eq!(
-            std::fs::read_to_string(d.join("rm.log")).unwrap(),
-            "a:1@sha256:old\n"
-        );
+        assert_eq!(*pulled.borrow(), ["a:1@sha256:new", "b:1@sha256:new"], "nothing pulled for a copy not there");
+        assert_eq!(done, ["a:1@sha256:old", "c:1@sha256:gone"], "a failed pull keeps the old copy");
+        assert_eq!(std::fs::read_to_string(d.join("rm.log")).unwrap(), "a:1@sha256:old\n");
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -2567,33 +1822,26 @@ exec sleep 60
         let rt = d.join("podman");
         // ids/<name> and tags/<name or id>: what inspect says; rm logs its argument.
         // Termux has no /bin/sh: the shell is under $PREFIX.
-        let sh = std::env::var_os("PREFIX")
-            .map(|p| Path::new(&p).join("bin/sh"))
-            .filter(|p| p.exists())
-            .unwrap_or_else(|| "/bin/sh".into());
+        let sh = std::env::var_os("PREFIX").map(|p| Path::new(&p).join("bin/sh")).filter(|p| p.exists()).unwrap_or_else(|| "/bin/sh".into());
         std::fs::write(&rt, format!("#!{1}\nf=$(echo \"$5\" | tr / _)\ncase \"$1 $2 $4\" in\n'image inspect {{{{.Id}}}}') cat {0}/ids/$f;;\n'image inspect {{{{json .RepoTags}}}}') cat {0}/tags/$f;;\n'image rm'*) echo \"$3\" >> {0}/rm.log;;\nesac\n", d.display(), sh.display())).unwrap();
         std::fs::set_permissions(&rt, std::fs::Permissions::from_mode(0o755)).unwrap();
         let w = |f: &str, s: &str| std::fs::write(d.join(f), s).unwrap();
         let rm = || std::fs::read_to_string(d.join("rm.log")).unwrap_or_default();
         let image = "docker.io/library/alpine:3";
-        for f in ["ids", "tags"] {
-            std::fs::create_dir_all(d.join(f)).unwrap()
-        }
+        for f in ["ids", "tags"] { std::fs::create_dir_all(d.join(f)).unwrap() }
         w("ids/docker.io_library_alpine:3", "old\n");
         update(&rt, image, || {
             w("ids/docker.io_library_alpine:3", "new\n");
             w("tags/old", "[\"docker.io/library/alpine:3.19\"]\n");
             Ok(())
-        })
-        .unwrap();
+        }).unwrap();
         assert_eq!(rm(), "", "the user's alpine:3.19 is kept");
         w("ids/docker.io_library_alpine:3", "old\n");
         update(&rt, image, || {
             w("ids/docker.io_library_alpine:3", "new\n");
             w("tags/old", "null\n");
             Ok(())
-        })
-        .unwrap();
+        }).unwrap();
         assert_eq!(rm(), "old\n", "no name left: removed by its id");
         std::fs::remove_dir_all(&d).unwrap();
     }
@@ -2639,45 +1887,22 @@ exec sleep 60
         });
         let start = std::time::Instant::now();
         assert!(pull_until(&rt, image, &stop).is_err());
-        assert!(
-            start.elapsed() < crate::test_limit(std::time::Duration::from_secs(5)),
-            "{:?}",
-            start.elapsed()
-        );
+        assert!(start.elapsed() < crate::test_limit(std::time::Duration::from_secs(5)), "{:?}", start.elapsed());
         assert!(crate::tools::image_size(&rt, image).is_none(), "not pulled");
         assert!(!pulling().contains_key(image));
     }
 
     #[test]
     fn images_mount_folders_with_colons_commas_and_quotes() {
-        assert_eq!(
-            bind(Path::new("/m/10:30, \"x\""), "/src", true),
-            "type=bind,\"source=/m/10:30, \"\"x\"\"\",target=/src,readonly"
-        );
-        assert_eq!(
-            bind(Path::new("/c"), "/out", false),
-            "type=bind,\"source=/c\",target=/out"
-        );
+        assert_eq!(bind(Path::new("/m/10:30, \"x\""), "/src", true), "type=bind,\"source=/m/10:30, \"\"x\"\"\",target=/src,readonly");
+        assert_eq!(bind(Path::new("/c"), "/out", false), "type=bind,\"source=/c\",target=/out");
     }
 
     #[test]
     fn images_bounds_stay_on_unless_the_runtime_lacks_them() {
         assert_eq!(bounds_said(true, ""), Some(true));
-        assert_eq!(
-            bounds_said(
-                false,
-                "Error: crun: opening file `memory.max` for writing: No such file or directory: OCI runtime attempted to invoke a command that was not found"
-            ),
-            Some(false)
-        );
-        assert_eq!(
-            bounds_said(
-                false,
-                "Error: docker.io/apache/tika:latest: image not known"
-            ),
-            None,
-            "not pulled yet: unknown, bounds stay on"
-        );
+        assert_eq!(bounds_said(false, "Error: crun: opening file `memory.max` for writing: No such file or directory: OCI runtime attempted to invoke a command that was not found"), Some(false));
+        assert_eq!(bounds_said(false, "Error: docker.io/apache/tika:latest: image not known"), None, "not pulled yet: unknown, bounds stay on");
         assert_eq!(bounds_said(false, "Error: cannot connect to Podman"), None);
         assert_eq!(bounds_said(false, ""), None);
     }
@@ -2697,105 +1922,33 @@ exec sleep 60
     fn images_diagram_kinds_share_krokis() {
         assert_eq!(key("d2"), "kroki");
         assert_eq!(key("latex"), "latex");
-        assert_eq!(
-            (key("waveform"), key("heif"), key("raw")),
-            ("ffmpeg", "imagemagick", "imagemagick")
-        );
-        let one = sealed_file(
-            "docker",
-            Path::new("/nonexistent/docker"),
-            "n",
-            Path::new("/home/me/-x.heic"),
-            "/src/in.heic",
-            None,
-        );
-        let args: Vec<String> = one
-            .get_args()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
-        assert!(
-            args.iter()
-                .any(|a| a == "type=bind,\"source=/home/me/-x.heic\",target=/src/in.heic,readonly")
-                && args.contains(&"--network=none".to_string()),
-            "{args:?}"
-        );
-        assert!(
-            !args.iter().any(|a| a.contains("target=/src,")),
-            "only the one file"
-        );
-        for want in [
-            "--rm",
-            "--network=none",
-            "--read-only",
-            "/tmp:rw,size=1g",
-            "--memory=3g",
-            "--pids-limit=256",
-            "--cap-drop=ALL",
-            "no-new-privileges",
-        ] {
+        assert_eq!((key("waveform"), key("heif"), key("raw")), ("ffmpeg", "imagemagick", "imagemagick"));
+        let one = sealed_file("docker", Path::new("/nonexistent/docker"), "n", Path::new("/home/me/-x.heic"), "/src/in.heic", None);
+        let args: Vec<String> = one.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert!(args.iter().any(|a| a == "type=bind,\"source=/home/me/-x.heic\",target=/src/in.heic,readonly") && args.contains(&"--network=none".to_string()), "{args:?}");
+        assert!(!args.iter().any(|a| a.contains("target=/src,")), "only the one file");
+        for want in ["--rm", "--network=none", "--read-only", "/tmp:rw,size=1g", "--memory=3g", "--pids-limit=256", "--cap-drop=ALL", "no-new-privileges"] {
             assert!(args.iter().any(|a| a == want), "{want}: {args:?}");
         }
-        assert_eq!(
-            args.iter()
-                .filter(|a| a.starts_with("type=bind") && !a.ends_with(",readonly"))
-                .count(),
-            0,
-            "no writable mount without an output folder"
-        );
-        let c = sealed(
-            "docker",
-            Path::new("/nonexistent/docker"),
-            "n",
-            Path::new("/a"),
-            Some(Path::new("/b")),
-        );
-        let args: Vec<String> = c
-            .get_args()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
-        for want in [
-            "--network=none",
-            "type=bind,\"source=/a\",target=/src,readonly",
-            "type=bind,\"source=/b\",target=/out",
-            "--read-only",
-            "--cap-drop=ALL",
-            "no-new-privileges",
-            "HOME=/tmp",
-        ] {
+        assert_eq!(args.iter().filter(|a| a.starts_with("type=bind") && !a.ends_with(",readonly")).count(), 0, "no writable mount without an output folder");
+        let c = sealed("docker", Path::new("/nonexistent/docker"), "n", Path::new("/a"), Some(Path::new("/b")));
+        let args: Vec<String> = c.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        for want in ["--network=none", "type=bind,\"source=/a\",target=/src,readonly", "type=bind,\"source=/b\",target=/out", "--read-only", "--cap-drop=ALL", "no-new-privileges", "HOME=/tmp"] {
             assert!(args.iter().any(|a| a == want), "{want}: {args:?}");
         }
         // Once: docker refuses a second `--tmpfs /tmp`.
         for one in ["--tmpfs", "--read-only", "--cap-drop=ALL"] {
-            assert_eq!(
-                args.iter().filter(|a| *a == one).count(),
-                1,
-                "{one}: {args:?}"
-            );
+            assert_eq!(args.iter().filter(|a| *a == one).count(), 1, "{one}: {args:?}");
         }
-        let file = sealed_file(
-            "docker",
-            Path::new("/nonexistent/docker"),
-            "n",
-            Path::new("/a/x"),
-            "/src/x",
-            None,
-        );
+        let file = sealed_file("docker", Path::new("/nonexistent/docker"), "n", Path::new("/a/x"), "/src/x", None);
         assert_eq!(file.get_args().filter(|a| *a == "--tmpfs").count(), 1);
-        assert_eq!(
-            user(true, Path::new("/")),
-            ["--user", "0:0"],
-            "rootless podman: you are its root"
-        );
+        assert_eq!(user(true, Path::new("/")), ["--user", "0:0"], "rootless podman: you are its root");
         #[cfg(unix)]
         {
             use std::os::unix::fs::MetadataExt;
             let tmp = std::env::temp_dir();
             let m = std::fs::metadata(&tmp).unwrap();
-            assert_eq!(
-                user(false, &tmp),
-                ["--user".to_string(), format!("{}:{}", m.uid(), m.gid())],
-                "rootful: the folder's owner"
-            );
+            assert_eq!(user(false, &tmp), ["--user".to_string(), format!("{}:{}", m.uid(), m.gid())], "rootful: the folder's owner");
         }
     }
 

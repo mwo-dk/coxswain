@@ -44,48 +44,30 @@ impl EntryReader {
     }
 
     /// `open`, from byte `offset` of the entry on; `unpacked` counts the bytes unpacked.
-    fn open_at(
-        path: &Path,
-        offset: u64,
-        unpacked: Arc<AtomicU64>,
-        known: bool,
-    ) -> io::Result<EntryReader> {
+    fn open_at(path: &Path, offset: u64, unpacked: Arc<AtomicU64>, known: bool) -> io::Result<EntryReader> {
         let (tx, rx) = sync_channel(IN_FLIGHT);
         let path = path.to_path_buf();
-        std::thread::Builder::new()
-            .name("archive-stream".into())
-            .spawn(move || {
-                let sent = tx.clone();
-                let done = crate::archive::stream_at(
-                    &path,
-                    offset,
-                    move |from, before| {
-                        unpacked.fetch_add(before, Ordering::Relaxed);
-                        loop {
-                            let mut buf = vec![0u8; CHUNK];
-                            let n = from.read(&mut buf)?;
-                            if n == 0 {
-                                return Ok(());
-                            }
-                            buf.truncate(n);
-                            unpacked.fetch_add(n as u64, Ordering::Relaxed);
-                            // The reader is gone: the unpacking stops.
-                            tx.send(Ok(buf)).map_err(|_| {
-                                io::Error::new(io::ErrorKind::Interrupted, "closed")
-                            })?;
-                        }
-                    },
-                    known,
-                );
-                if let Err(e) = done {
-                    let _ = sent.send(Err(e));
+        std::thread::Builder::new().name("archive-stream".into()).spawn(move || {
+            let sent = tx.clone();
+            let done = crate::archive::stream_at(&path, offset, move |from, before| {
+                unpacked.fetch_add(before, Ordering::Relaxed);
+                loop {
+                    let mut buf = vec![0u8; CHUNK];
+                    let n = from.read(&mut buf)?;
+                    if n == 0 {
+                        return Ok(());
+                    }
+                    buf.truncate(n);
+                    unpacked.fetch_add(n as u64, Ordering::Relaxed);
+                    // The reader is gone: the unpacking stops.
+                    tx.send(Ok(buf)).map_err(|_| io::Error::new(io::ErrorKind::Interrupted, "closed"))?;
                 }
-            })?;
-        let mut r = EntryReader {
-            rx,
-            chunk: vec![],
-            at: 0,
-        };
+            }, known);
+            if let Err(e) = done {
+                let _ = sent.send(Err(e));
+            }
+        })?;
+        let mut r = EntryReader { rx, chunk: vec![], at: 0 };
         r.fill()?;
         Ok(r)
     }
@@ -131,32 +113,14 @@ pub struct EntryFile {
 impl EntryFile {
     pub fn open(path: &Path) -> io::Result<EntryFile> {
         let size = crate::archive::entry_size(path)?;
-        let f = EntryFile {
-            path: path.to_path_buf(),
-            size,
-            cursor: Mutex::new(Cursor {
-                reader: None,
-                blocks: vec![],
-            }),
-            opened: Arc::default(),
-            unpacked: Arc::default(),
-        };
+        let f = EntryFile { path: path.to_path_buf(), size, cursor: Mutex::new(Cursor { reader: None, blocks: vec![] }), opened: Arc::default(), unpacked: Arc::default() };
         // A file that cannot be read so fails now, not at the first line.
         f.read_at(&mut [0u8; 1], 0)?;
         Ok(f)
     }
 
     pub fn try_clone(&self) -> io::Result<EntryFile> {
-        Ok(EntryFile {
-            path: self.path.clone(),
-            size: self.size,
-            cursor: Mutex::new(Cursor {
-                reader: None,
-                blocks: vec![],
-            }),
-            opened: self.opened.clone(),
-            unpacked: self.unpacked.clone(),
-        })
+        Ok(EntryFile { path: self.path.clone(), size: self.size, cursor: Mutex::new(Cursor { reader: None, blocks: vec![] }), opened: self.opened.clone(), unpacked: self.unpacked.clone() })
     }
 
     pub fn path(&self) -> &Path {
@@ -185,13 +149,7 @@ impl EntryFile {
 
     /// Bytes this cursor holds now.
     pub fn held(&self) -> usize {
-        self.cursor
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .blocks
-            .iter()
-            .map(|(_, b)| b.len())
-            .sum()
+        self.cursor.lock().unwrap_or_else(|e| e.into_inner()).blocks.iter().map(|(_, b)| b.len()).sum()
     }
 
     /// Where block `n` (bytes `n*BLOCK..`) is in `c.blocks`, unpacking up to it when it is not
@@ -209,20 +167,14 @@ impl EntryFile {
         // Going back (or no unpacking yet): from the blocks kept before `n`, where the archive
         // can start there (a tar), else from the entry's start.
         if c.reader.as_ref().is_none_or(|(_, at)| *at > want) {
-            c.reader = Some((
-                EntryReader::open_at(&self.path, back * BLOCK, self.unpacked.clone(), false)?,
-                back * BLOCK,
-            ));
+            c.reader = Some((EntryReader::open_at(&self.path, back * BLOCK, self.unpacked.clone(), false)?, back * BLOCK));
             self.opened.fetch_add(1, Ordering::Relaxed);
         }
         let first = back.max(c.reader.as_ref().map_or(0, |(_, at)| at.div_ceil(BLOCK)));
         let first = first.min(n);
         for k in first..=n {
             let (r, at) = c.reader.as_mut().expect("opened above");
-            let skipped = io::copy(
-                &mut r.take(k * BLOCK - (*at).min(k * BLOCK)),
-                &mut io::sink(),
-            )?;
+            let skipped = io::copy(&mut r.take(k * BLOCK - (*at).min(k * BLOCK)), &mut io::sink())?;
             let mut data = Vec::with_capacity(BLOCK as usize);
             let got = r.take(BLOCK).read_to_end(&mut data)?;
             // The bytes taken: an entry that ends before its listed size leaves `at` at its end,
@@ -273,9 +225,7 @@ mod tests {
         let d = crate::pictures::tests::folder(name);
         let src = d.join("src");
         std::fs::create_dir_all(&src).unwrap();
-        let text: String = (0..lines)
-            .map(|i| format!("2026-11-03 INFO line {i} of the log\n"))
-            .collect();
+        let text: String = (0..lines).map(|i| format!("2026-11-03 INFO line {i} of the log\n")).collect();
         std::fs::write(src.join("big.log"), &text).unwrap();
         let a = d.join("logs.zip");
         crate::archive::create(&a, &[src.join("big.log")]).unwrap();
@@ -335,19 +285,14 @@ mod tests {
         let d = crate::pictures::tests::folder("entry-file-kinds");
         let src = d.join("src");
         std::fs::create_dir_all(&src).unwrap();
-        let text: String = (0..300_000)
-            .map(|i| format!("line {i} of the log\n"))
-            .collect();
+        let text: String = (0..300_000).map(|i| format!("line {i} of the log\n")).collect();
         std::fs::write(src.join("app.log"), &text).unwrap();
         for name in ["logs.zip", "logs.tar.gz", "logs.7z", "logs.tar"] {
             let a = d.join(name);
             crate::archive::create(&a, &[src.join("app.log")]).unwrap();
             let inside = a.join("app.log");
             let mut all = vec![];
-            EntryReader::open(&inside)
-                .unwrap()
-                .read_to_end(&mut all)
-                .unwrap();
+            EntryReader::open(&inside).unwrap().read_to_end(&mut all).unwrap();
             assert!(all == text.as_bytes(), "{name}");
             // Dropped after a few bytes: the unpacking stops, nothing is left running.
             let mut r = EntryReader::open(&inside).unwrap();
@@ -358,11 +303,7 @@ mod tests {
             let f = EntryFile::open(&inside).unwrap();
             let mut buf = vec![0u8; 20];
             f.read_at(&mut buf, 3 * BLOCK + 7).unwrap();
-            assert_eq!(
-                buf,
-                &text.as_bytes()[3 * BLOCK as usize + 7..][..20],
-                "{name}"
-            );
+            assert_eq!(buf, &text.as_bytes()[3 * BLOCK as usize + 7..][..20], "{name}");
         }
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -375,17 +316,11 @@ mod tests {
         let d = crate::pictures::tests::folder("entry-file-seek");
         let src = d.join("src");
         std::fs::create_dir_all(&src).unwrap();
-        let text: String = (0..1_200_000)
-            .map(|i| format!("2026-11-03 INFO line {i} of the log {}\n", i % 977))
-            .collect();
+        let text: String = (0..1_200_000).map(|i| format!("2026-11-03 INFO line {i} of the log {}\n", i % 977)).collect();
         assert!(text.len() as u64 > 40 * BLOCK);
         std::fs::write(src.join("big.log"), &text).unwrap();
         let size = text.len() as u64;
-        for (name, smaller) in [
-            ("logs.tar.gz", true),
-            ("logs.tar", true),
-            ("logs.zip", false),
-        ] {
+        for (name, smaller) in [("logs.tar.gz", true), ("logs.tar", true), ("logs.zip", false)] {
             let a = d.join(name);
             crate::archive::create(&a, &[src.join("big.log")]).unwrap();
             // Listed once: a gzip keeps its restart places then.
@@ -398,18 +333,11 @@ mod tests {
             let to_far = f.unpacked();
             // Back to a line far above: the reader is past it, so the entry is opened again.
             f.read_at(&mut buf, 30 * BLOCK + 5).unwrap();
-            assert_eq!(
-                buf,
-                &text.as_bytes()[30 * BLOCK as usize + 5..][..100],
-                "{name}"
-            );
+            assert_eq!(buf, &text.as_bytes()[30 * BLOCK as usize + 5..][..100], "{name}");
             let back = f.unpacked() - to_far;
             if smaller {
                 assert!(to_far >= far, "{name}: forward is read on, as before");
-                assert!(
-                    back < 12 * BLOCK,
-                    "{name}: {back} bytes unpacked to go back"
-                );
+                assert!(back < 12 * BLOCK, "{name}: {back} bytes unpacked to go back");
             } else {
                 assert!(to_far >= far, "{name}");
                 assert!(back >= 27 * BLOCK, "{name}");

@@ -1099,8 +1099,8 @@ impl Calm {
         if suspect(&content) {
             self.suspects.insert(id);
         }
-        let shown = as_is.weight <= MAX_CONTENT
-            && (self.drawn.contains(&id) || is(stream, b"Subtype", b"Form"));
+        let shown =
+            as_is.weight <= MAX_CONTENT && (self.drawn.contains(&id) || is(stream, b"Subtype", b"Form"));
         match shown
             .then(|| rewritten(&content))
             .flatten()
@@ -1263,10 +1263,7 @@ fn hide(
     until: Instant,
 ) -> bool {
     let resources = doc.get_page_resources(page).ok().and_then(|(own, ids)| {
-        own.cloned().or_else(|| {
-            ids.first()
-                .and_then(|id| doc.get_dictionary(*id).ok().cloned())
-        })
+        own.cloned().or_else(|| ids.first().and_then(|id| doc.get_dictionary(*id).ok().cloned()))
     });
     let contents = doc.get_page_contents(page);
     let mut looked = HashSet::new();
@@ -1289,10 +1286,7 @@ fn hide(
         walk.stream(*id, resources.as_ref(), &mut paint, &mut drawn, DEPTH);
     }
     let Walk {
-        seen,
-        shows,
-        touched,
-        ..
+        seen, shows, touched, ..
     } = walk;
     (hidden.seen, hidden.shows) = (seen, shows);
     let mut changed = false;
@@ -1301,11 +1295,7 @@ fn hide(
             continue;
         };
         let hides = shows.contains(&true);
-        if hidden
-            .marked
-            .get(&id)
-            .map_or(!hides, |(had, _)| had == shows)
-        {
+        if hidden.marked.get(&id).map_or(!hides, |(had, _)| had == shows) {
             continue;
         }
         let Some(Object::Stream(stream)) = doc.objects.get(&id) else {
@@ -1321,14 +1311,8 @@ fn hide(
         };
         let written = hides
             .then(|| {
-                of_lopdf(|| Content::decode(&original)).and_then(|c| {
-                    of_lopdf(|| {
-                        Content {
-                            operations: marked(c.operations, shows),
-                        }
-                        .encode()
-                    })
-                })
+                of_lopdf(|| Content::decode(&original))
+                    .and_then(|c| of_lopdf(|| Content { operations: marked(c.operations, shows) }.encode()))
             })
             .flatten();
         let Some(Object::Stream(stream)) = doc.objects.get_mut(&id) else {
@@ -1373,16 +1357,9 @@ fn may_hide(
     }
     let clear = dict_at(doc, resources, b"ExtGState").is_some_and(|states| {
         states.iter().any(|(_, state)| {
-            doc.dereference(state)
-                .ok()
-                .and_then(|(_, s)| s.as_dict().ok())
-                .is_some_and(|s| {
-                    [&b"ca"[..], b"CA"].iter().any(|k| {
-                        held(doc, s, k)
-                            .and_then(|o| o.as_float().ok())
-                            .is_some_and(|a| a <= 0.01)
-                    })
-                })
+            doc.dereference(state).ok().and_then(|(_, s)| s.as_dict().ok()).is_some_and(|s| {
+                [&b"ca"[..], b"CA"].iter().any(|k| held(doc, s, k).and_then(|o| o.as_float().ok()).is_some_and(|a| a <= 0.01))
+            })
         })
     });
     clear
@@ -1393,16 +1370,7 @@ fn may_hide(
                         .objects
                         .get(&form)
                         .and_then(|o| o.as_stream().ok())
-                        .is_some_and(|f| {
-                            may_hide(
-                                doc,
-                                dict_at(doc, &f.dict, b"Resources"),
-                                suspects,
-                                looked,
-                                depth - 1,
-                                until,
-                            )
-                        }))
+                        .is_some_and(|f| may_hide(doc, dict_at(doc, &f.dict, b"Resources"), suspects, looked, depth - 1, until)))
         })
 }
 
@@ -1466,10 +1434,7 @@ fn suspect(content: &[u8]) -> bool {
         if c == b'/' {
             continue;
         }
-        if let Some(n) = std::str::from_utf8(token)
-            .ok()
-            .and_then(|t| t.parse::<f32>().ok())
-        {
+        if let Some(n) = std::str::from_utf8(token).ok().and_then(|t| t.parse::<f32>().ok()) {
             numbers[count % 4] = n;
             count += 1;
             continue;
@@ -1577,14 +1542,7 @@ impl Walk<'_> {
         }
     }
 
-    fn stream(
-        &mut self,
-        id: ObjectId,
-        resources: Option<&Dictionary>,
-        paint: &mut Paint,
-        page: &mut Page,
-        depth: usize,
-    ) {
+    fn stream(&mut self, id: ObjectId, resources: Option<&Dictionary>, paint: &mut Paint, page: &mut Page, depth: usize) {
         if !self.seen.insert((id, *paint, page.painted, page.picture)) {
             // Gone through just so: the same text is hidden, and what it paints is painted.
             page.painted = true;
@@ -1624,9 +1582,7 @@ impl Walk<'_> {
             match operation.operator.as_str() {
                 "q" => saved.push(*paint),
                 "Q" => *paint = saved.pop().unwrap_or(*paint),
-                "Tr" => {
-                    paint.mode = ops.first().and_then(|o| o.as_float().ok()).unwrap_or(0.0) as i64
-                }
+                "Tr" => paint.mode = ops.first().and_then(|o| o.as_float().ok()).unwrap_or(0.0) as i64,
                 "g" => paint.fill = (Space::Gray, white(Space::Gray, ops)),
                 "rg" => paint.fill = (Space::Rgb, white(Space::Rgb, ops)),
                 "k" => paint.fill = (Space::Cmyk, white(Space::Cmyk, ops)),
@@ -1639,34 +1595,20 @@ impl Walk<'_> {
                 "sc" | "scn" => paint.fill.1 = white(paint.fill.0, ops),
                 "SC" | "SCN" => paint.stroke.1 = white(paint.stroke.0, ops),
                 "gs" => {
-                    if let Some(state) = name_of(ops).and_then(|n| {
-                        dict_at(doc, resources?, b"ExtGState").and_then(|g| dict_at(doc, g, n))
-                    }) {
-                        let none = |key: &[u8]| {
-                            held(doc, state, key)
-                                .and_then(|o| o.as_float().ok())
-                                .map(|a| a <= 0.01)
-                        };
-                        paint.clear = (
-                            none(b"ca").unwrap_or(paint.clear.0),
-                            none(b"CA").unwrap_or(paint.clear.1),
-                        );
+                    if let Some(state) = name_of(ops).and_then(|n| dict_at(doc, resources?, b"ExtGState").and_then(|g| dict_at(doc, g, n))) {
+                        let none = |key: &[u8]| held(doc, state, key).and_then(|o| o.as_float().ok()).map(|a| a <= 0.01);
+                        paint.clear = (none(b"ca").unwrap_or(paint.clear.0), none(b"CA").unwrap_or(paint.clear.1));
                     }
                 }
                 "f" | "F" | "f*" => page.painted |= !(paint.fill.1 || paint.clear.0),
                 "S" | "s" => page.painted |= !(paint.stroke.1 || paint.clear.1),
-                "B" | "B*" | "b" | "b*" => {
-                    page.painted |=
-                        !(paint.fill.1 || paint.clear.0) || !(paint.stroke.1 || paint.clear.1)
-                }
+                "B" | "B*" | "b" | "b*" => page.painted |= !(paint.fill.1 || paint.clear.0) || !(paint.stroke.1 || paint.clear.1),
                 "sh" => page.painted = true,
                 // A picture within the content.
                 "BI" => (page.painted, page.picture) = (true, true),
                 "Do" => {
                     let form = name_of(ops)
-                        .and_then(|n| {
-                            dict_at(doc, resources?, b"XObject").and_then(|x| x.get(n).ok())
-                        })
+                        .and_then(|n| dict_at(doc, resources?, b"XObject").and_then(|x| x.get(n).ok()))
                         .and_then(|o| stream_at(doc, o));
                     match form {
                         Some((form, s)) if is(s, b"Subtype", b"Form") => {
@@ -1694,8 +1636,7 @@ fn invisible(paint: &Paint, page: &Page) -> bool {
         _ => (true, true),
     };
     let gone = |(_, white): (Space, bool), clear: bool| clear || (white && !page.painted);
-    !((fills && !gone(paint.fill, paint.clear.0))
-        || (strokes && !gone(paint.stroke, paint.clear.1)))
+    !((fills && !gone(paint.fill, paint.clear.0)) || (strokes && !gone(paint.stroke, paint.clear.1)))
 }
 
 /// Whether these numbers are white in `space`.
@@ -1740,10 +1681,7 @@ fn space_of(doc: &Document, resources: Option<&Dictionary>, name: &[u8]) -> Spac
         Object::Name(n) => by_name(n).unwrap_or(Space::Other),
         Object::Array(a) => match a.first() {
             Some(Object::Name(n)) if n == b"ICCBased" => {
-                let n = a
-                    .get(1)
-                    .and_then(|o| stream_at(doc, o))
-                    .and_then(|(_, s)| s.dict.get(b"N").ok()?.as_i64().ok());
+                let n = a.get(1).and_then(|o| stream_at(doc, o)).and_then(|(_, s)| s.dict.get(b"N").ok()?.as_i64().ok());
                 match n {
                     Some(1) => Space::Gray,
                     Some(3) => Space::Rgb,
@@ -1855,10 +1793,7 @@ thread_local! {
 fn tag(at: f64) -> Vec<Operation> {
     let tag = TAG.get();
     let mut path = vec![Operation::new("m", vec![at.into(), 0.0.into()])];
-    path.extend(
-        tag.chunks(2)
-            .map(|p| Operation::new("l", vec![f64::from(p[0]).into(), f64::from(p[1]).into()])),
-    );
+    path.extend(tag.chunks(2).map(|p| Operation::new("l", vec![f64::from(p[0]).into(), f64::from(p[1]).into()])));
     path
 }
 
@@ -1895,9 +1830,7 @@ fn new_sentinel() {
     }
     let r = u64::from_le_bytes(bytes[..8].try_into().unwrap());
     SENTINEL.set(-(((1u64 << 22) + r % (1 << 21)) as f64) - 0.5);
-    TAG.set(std::array::from_fn(|i| {
-        u16::from_le_bytes([bytes[8 + 2 * i], bytes[9 + 2 * i]])
-    }));
+    TAG.set(std::array::from_fn(|i| u16::from_le_bytes([bytes[8 + 2 * i], bytes[9 + 2 * i]])));
 }
 
 /// The UTF-16 units of a string of a PDF: with a byte order mark it is UTF-16, and without one
@@ -3060,22 +2993,8 @@ mod tests {
         page.set("XObject", Object::Dictionary(forms));
         let none = HashSet::new();
         let later = Instant::now() + crate::test_limit(Duration::from_secs(60));
-        assert!(!super::may_hide(
-            &doc,
-            Some(&page),
-            &none,
-            &mut HashSet::new(),
-            DEPTH,
-            later
-        ));
-        assert!(super::may_hide(
-            &doc,
-            Some(&page),
-            &none,
-            &mut HashSet::new(),
-            DEPTH,
-            Instant::now()
-        ));
+        assert!(!super::may_hide(&doc, Some(&page), &none, &mut HashSet::new(), DEPTH, later));
+        assert!(super::may_hide(&doc, Some(&page), &none, &mut HashSet::new(), DEPTH, Instant::now()));
     }
 
     #[test]
@@ -3109,19 +3028,8 @@ mod tests {
             0 0 0 rg 0 0 612 100 re f BT 1 g /F1 12 Tf 72 50 Td (White on black is read.) Tj ET";
         let file = document(FONT, &[], &[stream("", content)]);
         let text = read("hidden", &file).unwrap();
-        assert!(
-            !["Secret", "White words", "Tiny", "Clipped"]
-                .iter()
-                .any(|w| text.contains(w)),
-            "{text}"
-        );
-        for seen in [
-            "Seen",
-            "and seen.",
-            "Black again.",
-            "Scaled up is read.",
-            "White on black is read.",
-        ] {
+        assert!(!["Secret", "White words", "Tiny", "Clipped"].iter().any(|w| text.contains(w)), "{text}");
+        for seen in ["Seen", "and seen.", "Black again.", "Scaled up is read.", "White on black is read."] {
             assert!(text.contains(seen), "{seen}: {text}");
         }
     }
@@ -3162,15 +3070,7 @@ mod tests {
             stream("", content),
         ];
         let text = read("hidden-state", &pdf(&objects)).unwrap();
-        for hidden in [
-            "Decimalwhite",
-            "Iccwhite",
-            "Tintwhite",
-            "Spacedmode",
-            "Clearfill",
-            "Afterwhitebox",
-            "Formwhite",
-        ] {
+        for hidden in ["Decimalwhite", "Iccwhite", "Tintwhite", "Spacedmode", "Clearfill", "Afterwhitebox", "Formwhite"] {
             assert!(!text.contains(hidden), "{hidden}: {text}");
         }
         for seen in ["Seen1", "Seen2", "Formblack", "Seen3"] {
@@ -3181,14 +3081,8 @@ mod tests {
     #[test]
     fn pdf_suspects_only_content_that_may_hide_text() {
         for (content, may) in [
-            (
-                &b"BT /F1 12 Tf (Plain) Tj ET 0 g 0 0 0 RG 0.5 0.5 0.5 rg 0 0 0 1 k"[..],
-                false,
-            ),
-            (
-                b"BT (1 g in a string \\) 1 g) Tj ET % 1 g in a comment",
-                false,
-            ),
+            (&b"BT /F1 12 Tf (Plain) Tj ET 0 g 0 0 0 RG 0.5 0.5 0.5 rg 0 0 0 1 k"[..], false),
+            (b"BT (1 g in a string \\) 1 g) Tj ET % 1 g in a comment", false),
             (b"BI /W 1 /H 1 ID \xff 1 g \x00 EI Q", false),
             (b"1.0 g", true),
             (b"1 1.000 1 rg", true),
@@ -3198,12 +3092,7 @@ mod tests {
             (b"3\n  Tr", true),
             (b"7 Tr", true),
         ] {
-            assert_eq!(
-                suspect(content),
-                may,
-                "{}",
-                String::from_utf8_lossy(content)
-            );
+            assert_eq!(suspect(content), may, "{}", String::from_utf8_lossy(content));
         }
     }
 
@@ -3232,18 +3121,12 @@ mod tests {
         new_sentinel();
         let points = |at: f64, tag: [u16; 8]| {
             let mut ops = vec![MoveTo(at, 0.0)];
-            ops.extend(
-                tag.chunks(2)
-                    .map(|p| LineTo(f64::from(p[0]), f64::from(p[1]))),
-            );
+            ops.extend(tag.chunks(2).map(|p| LineTo(f64::from(p[0]), f64::from(p[1]))));
             ops.push(LineTo(1.0, 0.0));
             ops
         };
         let ours = TAG.get();
-        assert_eq!(
-            after_tag(&points(hide_at(), ours), hide_at()).map(<[_]>::len),
-            Some(1)
-        );
+        assert_eq!(after_tag(&points(hide_at(), ours), hide_at()).map(<[_]>::len), Some(1));
         // The right point with another tag, or the tag alone, is a path like any other.
         let mut guess = ours;
         guess[7] ^= 1;
@@ -3291,9 +3174,7 @@ mod tests {
             "/Type /XObject /Subtype /Form /BBox [0 0 600 800] /Resources << /Font << /F1 3 0 R >> >>",
             b"BT /F1 12 Tf 72 400 Td (Formtext) Tj ET",
         );
-        let page = |content: u32| {
-            format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> /XObject << /X 4 0 R >> >> /Contents {content} 0 R >>").into_bytes()
-        };
+        let page = |content: u32| format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> /XObject << /X 4 0 R >> >> /Contents {content} 0 R >>").into_bytes();
         let objects = vec![
             CATALOG.to_vec(),
             b"<< /Type /Pages /Kids [5 0 R 6 0 R 7 0 R] /Count 3 >>".to_vec(),
@@ -3304,39 +3185,22 @@ mod tests {
             page(10),
             stream("", b"q 1 1 1 rg /X Do Q BT /F1 12 Tf 72 700 Td (One) Tj ET"),
             // White set and put back: a page that may hide text, which is gone through.
-            stream(
-                "",
-                b"q 1 1 1 rg Q 0 0 0 rg 0 0 10 10 re f /X Do BT /F1 12 Tf 72 700 Td (Two) Tj ET",
-            ),
-            stream(
-                "",
-                b"q 1 1 1 rg /X Do Q BT /F1 12 Tf 72 700 Td (Three) Tj ET",
-            ),
+            stream("", b"q 1 1 1 rg Q 0 0 0 rg 0 0 10 10 re f /X Do BT /F1 12 Tf 72 700 Td (Two) Tj ET"),
+            stream("", b"q 1 1 1 rg /X Do Q BT /F1 12 Tf 72 700 Td (Three) Tj ET"),
         ];
         let text = read("form-pages", &pdf(&objects)).unwrap();
-        assert_eq!(
-            text.lines().collect::<Vec<_>>(),
-            ["One", "Formtext", "Two", "Formtext", "Three"],
-            "{text}"
-        );
+        assert_eq!(text.lines().collect::<Vec<_>>(), ["One", "Formtext", "Two", "Formtext", "Three"], "{text}");
     }
 
     #[test]
     fn pdf_keeps_the_invisible_words_over_a_scan() {
         // An OCR layer: the picture, then its words in render mode 3.
-        let content =
-            b"q 100 0 0 100 0 0 cm /Im1 Do Q BT 3 Tr /F1 12 Tf 72 720 Td (Scanned words) Tj ET";
-        let picture = stream(
-            "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8",
-            b"\x80",
-        );
-        let file = document(
-            &format!("{FONT} /XObject << /Im1 4 0 R >>"),
-            &[picture],
-            &[stream("", content)],
-        );
+        let content = b"q 100 0 0 100 0 0 cm /Im1 Do Q BT 3 Tr /F1 12 Tf 72 720 Td (Scanned words) Tj ET";
+        let picture = stream("/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8", b"\x80");
+        let file = document(&format!("{FONT} /XObject << /Im1 4 0 R >>"), &[picture], &[stream("", content)]);
         assert_eq!(read("scan", &file).as_deref(), Some("Scanned words"));
     }
+
 
     #[test]
     fn pdf_follows_the_map_of_a_font_to_hebrew_chinese_and_the_letters_of_a_ligature() {
@@ -3379,7 +3243,11 @@ mod tests {
         let (plain, empty) = (map(b"<0000> <0000> <0041> "), map(b"<0000> <FFFF> <D800> "));
         let out = String::from_utf8(map_of(&empty)).unwrap();
         assert!(out.ends_with("endbfrange\n"));
-        crate::assert_costs_at_most(10, || drop(map_of(&plain)), || drop(map_of(&empty)));
+        crate::assert_costs_at_most(
+            10,
+            || drop(map_of(&plain)),
+            || drop(map_of(&empty)),
+        );
     }
 
     #[test]
@@ -3525,8 +3393,7 @@ mod tests {
                 super::super::CLOCK.set(clock);
                 let _ = tx.send(read(name, &file));
             });
-            rx.recv_timeout(crate::test_limit(Duration::from_secs(60)))
-                .unwrap_or_else(|_| panic!("{name}: never ended"))
+            rx.recv_timeout(crate::test_limit(Duration::from_secs(60))).unwrap_or_else(|_| panic!("{name}: never ended"))
         };
         let listed = |count: usize| {
             document(
@@ -3739,21 +3606,13 @@ mod tests {
             };
             assert_eq!(s.content, b"\n");
         }
-        assert!(
-            calm.known.contains_key(&(7, 0)),
-            "the page's content is weighed"
-        );
+        assert!(calm.known.contains_key(&(7, 0)), "the page's content is weighed");
     }
 
     #[test]
     fn pdf_pages_are_made_ready_one_at_a_time() {
         let pages: Vec<Vec<u8>> = (1..=3)
-            .map(|n| {
-                packed(
-                    "",
-                    format!("BT /F1 12 Tf 72 720 Td (Page {n}) Tj ET").as_bytes(),
-                )
-            })
+            .map(|n| packed("", format!("BT /F1 12 Tf 72 720 Td (Page {n}) Tj ET").as_bytes()))
             .collect();
         let mut doc = Document::load_mem(&document(FONT, &[], &pages)).unwrap();
         let ids: Vec<ObjectId> = doc.page_iter().collect();
@@ -3765,9 +3624,7 @@ mod tests {
         for &later in &ids[1..] {
             let id = contents(&doc, later);
             assert!(!calm.settled.contains(&id) && !calm.known.contains_key(&id));
-            let Ok(Object::Stream(s)) = doc.get_object(id) else {
-                panic!()
-            };
+            let Ok(Object::Stream(s)) = doc.get_object(id) else { panic!() };
             assert!(s.dict.has(b"Filter"), "still packed");
         }
         // Each page is handed on as it is read, and the reader stops when told to.
@@ -3783,10 +3640,7 @@ mod tests {
     #[test]
     fn pdf_page_reaches_resources_by_any_name() {
         // Resources named as the keys a page leads away by are reached all the same.
-        let form = packed(
-            "/Type /XObject /Subtype /Form /BBox [0 0 9 9]",
-            b"0 0 1 1 re f",
-        );
+        let form = packed("/Type /XObject /Subtype /Form /BBox [0 0 9 9]", b"0 0 1 1 re f");
         let doc = Document::load_mem(&document(
             "/XObject << /Annots 4 0 R /Parent 4 0 R /A 4 0 R >>",
             &[form],
@@ -3796,11 +3650,7 @@ mod tests {
         let page = doc.page_iter().next().unwrap();
         let reached = reach(&doc, page, &HashSet::new(), Instant::now() + TIME).unwrap();
         assert!(reached.contains(&(4, 0)), "{reached:?}");
-        assert_eq!(
-            reach(&doc, page, &HashSet::new(), Instant::now() - TIME).map(|_| ()),
-            Some(()),
-            "a short walk ends before the clock is looked at"
-        );
+        assert_eq!(reach(&doc, page, &HashSet::new(), Instant::now() - TIME).map(|_| ()), Some(()), "a short walk ends before the clock is looked at");
     }
 
     #[test]
@@ -3819,10 +3669,7 @@ mod tests {
         let mut calm = Calm::new(&doc, Instant::now() + TIME);
         calm.ready(&mut doc, page, false).unwrap();
         assert!(calm.mended.contains(&(2, 0)), "the tree's node is mended");
-        assert!(
-            calm.mending.applied.contains(&(3, 0)),
-            "the map is written anew"
-        );
+        assert!(calm.mending.applied.contains(&(3, 0)), "the map is written anew");
     }
 
     fn pages_of(path: &Path, given: &mut Vec<String>, most: usize) {
@@ -4394,7 +4241,11 @@ mod tests {
         };
         let (small, large) = (file(12_500), file(100_000));
         assert!(rebuilt(&large).is_some());
-        crate::assert_costs_at_most(20, || drop(rebuilt(&small)), || drop(rebuilt(&large)));
+        crate::assert_costs_at_most(
+            20,
+            || drop(rebuilt(&small)),
+            || drop(rebuilt(&large)),
+        );
     }
 
     #[test]

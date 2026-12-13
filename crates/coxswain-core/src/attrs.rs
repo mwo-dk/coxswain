@@ -12,8 +12,8 @@
 //! left as they are. One undo puts back the old bits and times of the whole batch.
 
 use crate::pinned::{self, Id, Kind as Entry, Node, Pin, Place, Said, Set, Walk, secs};
-use crate::t;
 use crate::undo::{Kind, Record};
+use crate::t;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -53,11 +53,7 @@ pub struct Was {
 
 impl Was {
     pub fn of(s: &pinned::Stat) -> Was {
-        Was {
-            mode: s.mode,
-            modified: s.modified,
-            accessed: s.accessed,
-        }
+        Was { mode: s.mode, modified: s.modified, accessed: s.accessed }
     }
 }
 
@@ -109,21 +105,13 @@ pub fn parse_date(s: &str) -> Option<SystemTime> {
     let naive = ["%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"]
         .iter()
         .find_map(|f| DateTime::strptime(f, &s).ok())
-        .or_else(|| {
-            Date::strptime("%Y-%m-%d", &s)
-                .ok()
-                .map(|d| d.at(0, 0, 0, 0))
-        })?;
+        .or_else(|| Date::strptime("%Y-%m-%d", &s).ok().map(|d| d.at(0, 0, 0, 0)))?;
     // Within what every system's file times hold (Windows counts from 1601).
     if !(1601..=9999).contains(&naive.year()) {
         return None;
     }
     let secs = crate::clock::from_local(naive)?;
-    if secs >= 0 {
-        Some(crate::fs::epoch(secs as u64))
-    } else {
-        SystemTime::UNIX_EPOCH.checked_sub(std::time::Duration::from_secs(secs.unsigned_abs()))
-    }
+    if secs >= 0 { Some(crate::fs::epoch(secs as u64)) } else { SystemTime::UNIX_EPOCH.checked_sub(std::time::Duration::from_secs(secs.unsigned_abs())) }
 }
 
 /// A date for a person: `2026-10-21 14:30:05`, local time.
@@ -142,11 +130,7 @@ pub fn show_mode(m: u32) -> String {
         if m & 2 != 0 {
             v.push(t!("attrs.hidden"));
         }
-        return if v.is_empty() {
-            "–".into()
-        } else {
-            v.join(", ")
-        };
+        return if v.is_empty() { "–".into() } else { v.join(", ") };
     }
     let mut s = String::new();
     for shift in [6, 3, 0] {
@@ -154,11 +138,7 @@ pub fn show_mode(m: u32) -> String {
             s.push(if m >> shift & bit != 0 { c } else { '-' });
         }
     }
-    if m & 0o7000 != 0 {
-        format!("{:o} {s}", m & 0o7777)
-    } else {
-        s
-    }
+    if m & 0o7000 != 0 { format!("{:o} {s}", m & 0o7777) } else { s }
 }
 
 /// A mode as typed, applied to `old` of a file or (`dir`) a folder; why it is wrong when it is.
@@ -179,10 +159,7 @@ pub fn apply_mode(spec: &str, old: u32, dir: bool) -> Result<u32, String> {
         return Ok(m);
     }
     if !spec.is_empty() && spec.chars().all(|c| c.is_digit(8)) {
-        return u32::from_str_radix(spec, 8)
-            .ok()
-            .filter(|m| *m <= 0o7777 && spec.len() <= 4)
-            .ok_or_else(bad);
+        return u32::from_str_radix(spec, 8).ok().filter(|m| *m <= 0o7777 && spec.len() <= 4).ok_or_else(bad);
     }
     let mut m = old & 0o7777;
     for part in spec.split(',') {
@@ -190,11 +167,7 @@ pub fn apply_mode(spec: &str, old: u32, dir: bool) -> Result<u32, String> {
         let (who, rest) = part.split_at(at);
         let (op, perms) = rest.split_at(1);
         let mut mask = 0;
-        for c in if who.is_empty() {
-            "a".chars()
-        } else {
-            who.chars()
-        } {
+        for c in if who.is_empty() { "a".chars() } else { who.chars() } {
             mask |= match c {
                 'u' => 0o4700,
                 'g' => 0o2070,
@@ -217,13 +190,7 @@ pub fn apply_mode(spec: &str, old: u32, dir: bool) -> Result<u32, String> {
                 _ => return Err(bad()),
             };
         }
-        let bits = bits
-            & (mask
-                | if who.is_empty() || who.contains(['a', 'o']) {
-                    0o1000
-                } else {
-                    0
-                });
+        let bits = bits & (mask | if who.is_empty() || who.contains(['a', 'o']) { 0o1000 } else { 0 });
         m = match op {
             "+" => m | bits,
             "-" => m & !bits,
@@ -254,49 +221,23 @@ fn when(spec: &Spec, base: &Path) -> Result<Option<(i64, u32)>, String> {
 }
 
 fn walk_spec<'a>(spec: &Spec, only: Option<&'a Set>) -> Walk<'a> {
-    Walk {
-        recursive: spec.recursive,
-        skip: &[],
-        only,
-    }
+    Walk { recursive: spec.recursive, skip: &[], only }
 }
 
 /// What `said` holds, as lines, with "… and N more".
 fn lines(said: Said, out: &mut Vec<String>) {
-    out.extend(
-        said.lines
-            .into_iter()
-            .map(|(p, why)| format!("{}: {why}", p.display())),
-    );
+    out.extend(said.lines.into_iter().map(|(p, why)| format!("{}: {why}", p.display())));
     if said.more > 0 {
         out.push(crate::tn!("attrs.more", said.more));
     }
 }
 
 /// What `spec` would change under `roots`; `base` is where a file named in the date is.
-pub fn plan(
-    roots: &[PathBuf],
-    spec: &Spec,
-    base: &Path,
-    stop: &AtomicBool,
-    progress: &Progress,
-) -> Result<Plan, String> {
+pub fn plan(roots: &[PathBuf], spec: &Spec, base: &Path, stop: &AtomicBool, progress: &Progress) -> Result<Plan, String> {
     check(spec, base)?;
     let at = when(spec, base)?;
-    let mut plan = Plan {
-        roots: roots.to_vec(),
-        spec: spec.clone(),
-        at,
-        token: pinned::token(),
-        ..Default::default()
-    };
-    let (mut set, mut seen, mut said, mut bad, mut n) = (
-        Set::any_ctime(),
-        HashMap::new(),
-        Said::default(),
-        Said::default(),
-        0,
-    );
+    let mut plan = Plan { roots: roots.to_vec(), spec: spec.clone(), at, token: pinned::token(), ..Default::default() };
+    let (mut set, mut seen, mut said, mut bad, mut n) = (Set::any_ctime(), HashMap::new(), Said::default(), Said::default(), 0);
     pinned::walk(roots, &walk_spec(spec, None), stop, &mut said, |node| {
         n += 1;
         progress.files.store(n, Ordering::Relaxed);
@@ -309,18 +250,10 @@ pub fn plan(
                 match after(spec, at, before, is_dir) {
                     Ok(a) if a != before => {
                         set.add(node);
-                        seen.insert(
-                            (node.stat.id.dev, node.stat.id.ino),
-                            (before, node.stat.size),
-                        );
+                        seen.insert((node.stat.id.dev, node.stat.id.ino), (before, node.stat.size));
                         plan.total += 1;
                         if plan.rows.len() < SHOWN {
-                            plan.rows.push(Row {
-                                path: node.path.clone(),
-                                is_dir,
-                                before,
-                                after: a,
-                            });
+                            plan.rows.push(Row { path: node.path.clone(), is_dir, before, after: a });
                         }
                         if plan.total >= MOST {
                             bad.say(&node.path, t!("pinned.full", "n" => MOST));
@@ -362,9 +295,7 @@ fn set_at(place: &Place, want: Id, old: Was, w: Was) -> std::io::Result<pinned::
         Ok(x) => x,
         // One the owner may not even read (`chmod 000`): on Linux through a path handle instead.
         #[cfg(any(target_os = "linux", target_os = "android"))]
-        Err(e) if e.to_string() == t!("pinned.no_open") => {
-            return set_through_path(place, want, old, w);
-        }
+        Err(e) if e.to_string() == t!("pinned.no_open") => return set_through_path(place, want, old, w),
         Err(e) => return Err(e),
     };
     if now.kind != Entry::Dir && now.nlink > 1 {
@@ -375,23 +306,14 @@ fn set_at(place: &Place, want: Id, old: Was, w: Was) -> std::io::Result<pinned::
         use std::os::fd::AsRawFd;
         let last = std::io::Error::last_os_error;
         // SAFETY: the open entry and its new bits.
-        if w.mode != now.mode && unsafe { libc::fchmod(f.as_raw_fd(), w.mode as libc::mode_t) } != 0
-        {
+        if w.mode != now.mode && unsafe { libc::fchmod(f.as_raw_fd(), w.mode as libc::mode_t) } != 0 {
             return Err(last());
         }
         // Only the times that change; the others are left (UTIME_OMIT).
-        let ts = |(s, n): (i64, u32), keep: bool| libc::timespec {
-            tv_sec: s as libc::time_t,
-            tv_nsec: if keep { libc::UTIME_OMIT } else { n as _ },
-        };
-        let times = [
-            ts(w.accessed, w.accessed == old.accessed),
-            ts(w.modified, w.modified == old.modified),
-        ];
+        let ts = |(s, n): (i64, u32), keep: bool| libc::timespec { tv_sec: s as libc::time_t, tv_nsec: if keep { libc::UTIME_OMIT } else { n as _ } };
+        let times = [ts(w.accessed, w.accessed == old.accessed), ts(w.modified, w.modified == old.modified)];
         // SAFETY: the open entry, and two times.
-        if (w.modified != old.modified || w.accessed != old.accessed)
-            && unsafe { libc::futimens(f.as_raw_fd(), times.as_ptr()) } != 0
-        {
+        if (w.modified != old.modified || w.accessed != old.accessed) && unsafe { libc::futimens(f.as_raw_fd(), times.as_ptr()) } != 0 {
             return Err(last());
         }
         // Settled before it is read for undo: some file systems set the ctime lazily (UFS).
@@ -401,13 +323,9 @@ fn set_at(place: &Place, want: Id, old: Was, w: Was) -> std::io::Result<pinned::
     #[cfg(windows)]
     {
         use std::os::windows::io::AsRawHandle;
-        use windows_sys::Win32::Storage::FileSystem::{
-            FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_READONLY, FILE_BASIC_INFO,
-            FileBasicInfo, SetFileInformationByHandle,
-        };
+        use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_READONLY, FILE_BASIC_INFO, FileBasicInfo, SetFileInformationByHandle};
         if w.mode != now.mode {
-            let mut a = std::os::windows::fs::MetadataExt::file_attributes(&f.metadata()?)
-                & !(FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN);
+            let mut a = std::os::windows::fs::MetadataExt::file_attributes(&f.metadata()?) & !(FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN);
             if w.mode & 1 != 0 {
                 a |= FILE_ATTRIBUTE_READONLY;
             }
@@ -418,34 +336,16 @@ fn set_at(place: &Place, want: Id, old: Was, w: Was) -> std::io::Result<pinned::
                 a = FILE_ATTRIBUTE_NORMAL;
             }
             // Times of 0 are left as they are; only the attributes change.
-            let info = FILE_BASIC_INFO {
-                CreationTime: 0,
-                LastAccessTime: 0,
-                LastWriteTime: 0,
-                ChangeTime: 0,
-                FileAttributes: a,
-            };
+            let info = FILE_BASIC_INFO { CreationTime: 0, LastAccessTime: 0, LastWriteTime: 0, ChangeTime: 0, FileAttributes: a };
             // SAFETY: the handle is open for this call, `info` lives through it and its size is given.
-            let ok = unsafe {
-                SetFileInformationByHandle(
-                    f.as_raw_handle() as _,
-                    FileBasicInfo,
-                    std::ptr::from_ref(&info).cast(),
-                    std::mem::size_of::<FILE_BASIC_INFO>() as u32,
-                )
-            };
+            let ok = unsafe { SetFileInformationByHandle(f.as_raw_handle() as _, FileBasicInfo, std::ptr::from_ref(&info).cast(), std::mem::size_of::<FILE_BASIC_INFO>() as u32) };
             if ok == 0 {
                 return Err(std::io::Error::last_os_error());
             }
         }
         if w.modified != old.modified || w.accessed != old.accessed {
             let time = |(s, n): (i64, u32)| {
-                let t = if s >= 0 {
-                    SystemTime::UNIX_EPOCH.checked_add(std::time::Duration::new(s as u64, n))
-                } else {
-                    SystemTime::UNIX_EPOCH
-                        .checked_sub(std::time::Duration::new(s.unsigned_abs(), 0))
-                };
+                let t = if s >= 0 { SystemTime::UNIX_EPOCH.checked_add(std::time::Duration::new(s as u64, n)) } else { SystemTime::UNIX_EPOCH.checked_sub(std::time::Duration::new(s.unsigned_abs(), 0)) };
                 t.ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))
             };
             let mut t = std::fs::FileTimes::new();
@@ -482,13 +382,7 @@ fn set_through_path(place: &Place, want: Id, old: Was, w: Was) -> std::io::Resul
     let last = std::io::Error::last_os_error;
     let (dir, name) = place.at();
     // SAFETY: an open folder and a NUL-terminated name; a path handle only, never a link followed.
-    let fd = unsafe {
-        libc::openat(
-            dir,
-            name.as_ptr(),
-            libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-        )
-    };
+    let fd = unsafe { libc::openat(dir, name.as_ptr(), libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC) };
     if fd < 0 {
         return Err(last());
     }
@@ -504,24 +398,15 @@ fn set_through_path(place: &Place, want: Id, old: Was, w: Was) -> std::io::Resul
     if !real_proc() {
         return Err(std::io::Error::other(t!("pinned.no_open")));
     }
-    let proc = std::ffi::CString::new(format!("/proc/self/fd/{}", f.as_raw_fd()))
-        .map_err(std::io::Error::other)?;
+    let proc = std::ffi::CString::new(format!("/proc/self/fd/{}", f.as_raw_fd())).map_err(std::io::Error::other)?;
     // SAFETY: the path of the handle just checked, and its new bits.
     if w.mode != now.mode && unsafe { libc::chmod(proc.as_ptr(), w.mode as libc::mode_t) } != 0 {
         return Err(last());
     }
-    let ts = |(s, n): (i64, u32), keep: bool| libc::timespec {
-        tv_sec: s as libc::time_t,
-        tv_nsec: if keep { libc::UTIME_OMIT } else { n as _ },
-    };
-    let times = [
-        ts(w.accessed, w.accessed == old.accessed),
-        ts(w.modified, w.modified == old.modified),
-    ];
+    let ts = |(s, n): (i64, u32), keep: bool| libc::timespec { tv_sec: s as libc::time_t, tv_nsec: if keep { libc::UTIME_OMIT } else { n as _ } };
+    let times = [ts(w.accessed, w.accessed == old.accessed), ts(w.modified, w.modified == old.modified)];
     // SAFETY: as above, and two times.
-    if (w.modified != old.modified || w.accessed != old.accessed)
-        && unsafe { libc::utimensat(libc::AT_FDCWD, proc.as_ptr(), times.as_ptr(), 0) } != 0
-    {
+    if (w.modified != old.modified || w.accessed != old.accessed) && unsafe { libc::utimensat(libc::AT_FDCWD, proc.as_ptr(), times.as_ptr(), 0) } != 0 {
         return Err(last());
     }
     pinned::stat_of(&f)
@@ -539,18 +424,11 @@ pub(crate) fn undo(path: &Path, pin: Pin, before: Was, after: Was) -> std::io::R
     }
     for again in [false, true] {
         let stat = place.stat()?;
-        if !stat.id.same_file(&pin.file)
-            || !matches!(stat.kind, Entry::File | Entry::Dir)
-            || (stat.mode, stat.modified) != (after.mode, after.modified)
-        {
+        if !stat.id.same_file(&pin.file) || !matches!(stat.kind, Entry::File | Entry::Dir) || (stat.mode, stat.modified) != (after.mode, after.modified) {
             return Err(pinned::changed());
         }
         let now = Was::of(&stat);
-        let back = Was {
-            mode: pick(before.mode, after.mode, now.mode),
-            modified: pick(before.modified, after.modified, now.modified),
-            accessed: pick(before.accessed, after.accessed, now.accessed),
-        };
+        let back = Was { mode: pick(before.mode, after.mode, now.mode), modified: pick(before.modified, after.modified, now.modified), accessed: pick(before.accessed, after.accessed, now.accessed) };
         match set_at(&place, stat.id, now, back) {
             Ok(_) => return Ok(()),
             Err(e) if !again && e.to_string() == t!("pinned.changed") => {}
@@ -576,42 +454,23 @@ impl Applied {
 /// Make the changes of `plan`, each entry as the plan saw it: one changed since (written,
 /// swapped, moved in) is left as it is, and counted.
 pub fn apply(plan: &Plan, stop: &AtomicBool, progress: &Progress) -> Result<Applied, String> {
-    let mut done = Applied {
-        changed: 0,
-        failed: vec![],
-        record: Record::new(Kind::Attrs),
-    };
+    let mut done = Applied { changed: 0, failed: vec![], record: Record::new(Kind::Attrs) };
     let (mut said, mut bad, mut n, mut stale) = (Said::default(), Said::default(), 0, 0);
-    let met = pinned::walk(
-        &plan.roots,
-        &walk_spec(&plan.spec, Some(&plan.set)),
-        stop,
-        &mut said,
-        |node| {
-            n += 1;
-            progress.files.store(n, Ordering::Relaxed);
-            match change(plan, node) {
-                Ok(Some((before, a, id))) => {
-                    done.record.done_attrs(
-                        &node.path,
-                        before,
-                        a,
-                        Pin {
-                            dir: node.place.dir_id(),
-                            file: id,
-                            sum: None,
-                        },
-                    );
-                    done.changed += 1;
-                }
-                Ok(None) => {}
-                // Counted with those the walk passed over.
-                Err(e) if e == t!("pinned.changed") => stale += 1,
-                Err(e) => bad.say(&node.path, e),
+    let met = pinned::walk(&plan.roots, &walk_spec(&plan.spec, Some(&plan.set)), stop, &mut said, |node| {
+        n += 1;
+        progress.files.store(n, Ordering::Relaxed);
+        match change(plan, node) {
+            Ok(Some((before, a, id))) => {
+                done.record.done_attrs(&node.path, before, a, Pin { dir: node.place.dir_id(), file: id, sum: None });
+                done.changed += 1;
             }
-            true
-        },
-    );
+            Ok(None) => {}
+            // Counted with those the walk passed over.
+            Err(e) if e == t!("pinned.changed") => stale += 1,
+            Err(e) => bad.say(&node.path, e),
+        }
+        true
+    });
     lines(said, &mut done.failed);
     lines(bad, &mut done.failed);
     let missed = plan.set.len().saturating_sub(met) + stale;
@@ -628,9 +487,7 @@ pub fn apply(plan: &Plan, stop: &AtomicBool, progress: &Progress) -> Result<Appl
 /// with soft updates moves the ctime of a file saved (renamed into its name), and at times of its
 /// folder, by itself half a second to a few seconds later. What it was, what it is, and its Id.
 fn change(plan: &Plan, node: &Node) -> Result<Option<(Was, Was, Id)>, String> {
-    let Some((seen, size)) = plan.seen.get(&(node.stat.id.dev, node.stat.id.ino)) else {
-        return Err(t!("pinned.changed"));
-    };
+    let Some((seen, size)) = plan.seen.get(&(node.stat.id.dev, node.stat.id.ino)) else { return Err(t!("pinned.changed")) };
     let mut stat = node.stat;
     for again in [false, true] {
         let before = Was::of(&stat);
@@ -644,17 +501,7 @@ fn change(plan: &Plan, node: &Node) -> Result<Option<(Was, Was, Id)>, String> {
         match set_at(&node.place, stat.id, before, a) {
             // What the disk kept, for undo to compare with: a coarse clock (FAT's 2 s) rounds the
             // time, and a setgid bit the system will not set is dropped.
-            Ok(got) => {
-                return Ok(Some((
-                    before,
-                    Was {
-                        mode: got.mode,
-                        modified: got.modified,
-                        ..a
-                    },
-                    got.id,
-                )));
-            }
+            Ok(got) => return Ok(Some((before, Was { mode: got.mode, modified: got.modified, ..a }, got.id))),
             // Its ctime moved by itself between the walk and the open: once more, as it is now.
             Err(e) if !again && e.to_string() == t!("pinned.changed") => {
                 let now = node.place.stat().map_err(|e| e.to_string())?;
@@ -705,22 +552,11 @@ mod tests {
         let mode = std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o7777;
         #[cfg(windows)]
         let mode = std::os::windows::fs::MetadataExt::file_attributes(&m) & 3;
-        Was {
-            mode,
-            modified: secs(m.modified().unwrap()),
-            accessed: secs(m.accessed().unwrap()),
-        }
+        Was { mode, modified: secs(m.modified().unwrap()), accessed: secs(m.accessed().unwrap()) }
     }
 
     fn plan_of(roots: &[PathBuf], spec: &Spec, base: &Path) -> Plan {
-        plan(
-            roots,
-            spec,
-            base,
-            &AtomicBool::new(false),
-            &Progress::default(),
-        )
-        .unwrap()
+        plan(roots, spec, base, &AtomicBool::new(false), &Progress::default()).unwrap()
     }
 
     fn apply_all(plan: &Plan) -> Applied {
@@ -778,16 +614,7 @@ mod tests {
         }
         #[cfg(unix)]
         std::os::unix::fs::symlink(d.join("a"), d.join("link")).unwrap();
-        let spec = Spec {
-            mode: if cfg!(windows) {
-                "-w".into()
-            } else {
-                "u+x".into()
-            },
-            date: "2020-01-02 03:04".into(),
-            accessed: true,
-            recursive: true,
-        };
+        let spec = Spec { mode: if cfg!(windows) { "-w".into() } else { "u+x".into() }, date: "2020-01-02 03:04".into(), accessed: true, recursive: true };
         let roots = vec![d.to_path_buf()];
         let plan = plan_of(&roots, &spec, &d);
         assert_eq!(plan.total, 4, "{plan:?}");
@@ -795,12 +622,7 @@ mod tests {
         assert_eq!(plan.refused.len(), 1);
         let before = now_of(&d.join("sub/b"));
         let done = apply_all(&plan);
-        assert_eq!(
-            (done.changed, done.failed.len()),
-            (plan.total, 0),
-            "{:?}",
-            done.failed
-        );
+        assert_eq!((done.changed, done.failed.len()), (plan.total, 0), "{:?}", done.failed);
         let now = now_of(&d.join("sub/b"));
         assert_eq!(show_date(now.modified), "2020-01-02 03:04:00");
         assert_ne!(now.mode, before.mode);
@@ -815,12 +637,7 @@ mod tests {
         tick();
         std::fs::write(d.join("a"), "changed").unwrap();
         let undone = done.record.undo(|_| {});
-        assert_eq!(
-            (undone.done, undone.refused.len()),
-            (plan.total - 1, 1),
-            "{:?}",
-            undone.refused
-        );
+        assert_eq!((undone.done, undone.refused.len()), (plan.total - 1, 1), "{:?}", undone.refused);
         assert_eq!(now_of(&d.join("sub/b")).mode, before.mode);
         assert_eq!(now_of(&d.join("sub/b")).modified, before.modified);
     }
@@ -828,52 +645,30 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_link_swapped_in_after_the_plan_is_not_followed() {
-        let (d, out) = (
-            crate::fs::Scratch::named("attrs-swap"),
-            crate::fs::Scratch::named("attrs-swap-out"),
-        );
+        let (d, out) = (crate::fs::Scratch::named("attrs-swap"), crate::fs::Scratch::named("attrs-swap-out"));
         let (a, far) = (d.join("a"), out.join("far"));
         std::fs::write(&a, "x").unwrap();
         std::fs::write(&far, "x").unwrap();
         chmod(&far, 0o600);
-        let plan = plan_of(
-            &[a.clone()],
-            &Spec {
-                mode: "777".into(),
-                ..Default::default()
-            },
-            &d,
-        );
+        let plan = plan_of(&[a.clone()], &Spec { mode: "777".into(), ..Default::default() }, &d);
         std::fs::remove_file(&a).unwrap();
         std::os::unix::fs::symlink(&far, &a).unwrap();
         let done = apply_all(&plan);
-        assert_eq!(
-            (done.changed, done.failed.len()),
-            (0, 1),
-            "{:?}",
-            done.failed
-        );
+        assert_eq!((done.changed, done.failed.len()), (0, 1), "{:?}", done.failed);
         assert_eq!(mode(&far), 0o600);
     }
 
     #[cfg(unix)]
     #[test]
     fn a_folder_swapped_for_a_link_leads_nowhere_and_undo_keeps_to_its_folder() {
-        let (d, out) = (
-            crate::fs::Scratch::named("attrs-dirswap"),
-            crate::fs::Scratch::named("attrs-dirswap-out"),
-        );
+        let (d, out) = (crate::fs::Scratch::named("attrs-dirswap"), crate::fs::Scratch::named("attrs-dirswap-out"));
         std::fs::create_dir(d.join("sub")).unwrap();
         for f in [d.join("sub/f"), out.join("f")] {
             std::fs::write(&f, "x").unwrap();
             chmod(&f, 0o600);
         }
         // Group may read: the files change, the folders (which have it) do not.
-        let spec = Spec {
-            mode: "g+r".into(),
-            recursive: true,
-            ..Default::default()
-        };
+        let spec = Spec { mode: "g+r".into(), recursive: true, ..Default::default() };
         let plan = plan_of(&[d.join("sub")], &spec, &d);
         std::fs::rename(d.join("sub"), d.join("moved")).unwrap();
         std::os::unix::fs::symlink(&*out, d.join("sub")).unwrap();
@@ -894,24 +689,13 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_folder_renamed_in_after_the_plan_is_not_gone_into() {
-        let (d, out) = (
-            crate::fs::Scratch::named("attrs-renamed-in"),
-            crate::fs::Scratch::named("attrs-renamed-in-out"),
-        );
+        let (d, out) = (crate::fs::Scratch::named("attrs-renamed-in"), crate::fs::Scratch::named("attrs-renamed-in-out"));
         for root in [&d, &out] {
             std::fs::create_dir(root.join("sub")).unwrap();
             std::fs::write(root.join("sub/f"), "x").unwrap();
             chmod(&root.join("sub/f"), 0o600);
         }
-        let plan = plan_of(
-            &[d.to_path_buf()],
-            &Spec {
-                mode: "g+r".into(),
-                recursive: true,
-                ..Default::default()
-            },
-            &d,
-        );
+        let plan = plan_of(&[d.to_path_buf()], &Spec { mode: "g+r".into(), recursive: true, ..Default::default() }, &d);
         std::fs::rename(d.join("sub"), out.join("was")).unwrap();
         std::fs::rename(out.join("sub"), d.join("sub")).unwrap();
         let done = apply_all(&plan);
@@ -923,10 +707,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn pipes_hard_links_and_files_that_cannot_be_opened_are_left_out() {
-        let (d, out) = (
-            crate::fs::Scratch::named("attrs-hard"),
-            crate::fs::Scratch::named("attrs-hard-out"),
-        );
+        let (d, out) = (crate::fs::Scratch::named("attrs-hard"), crate::fs::Scratch::named("attrs-hard-out"));
         std::fs::write(out.join("f"), "x").unwrap();
         chmod(&out.join("f"), 0o600);
         std::fs::hard_link(out.join("f"), d.join("f")).unwrap();
@@ -935,26 +716,10 @@ mod tests {
         let fifo = std::ffi::CString::new(d.join("pipe").as_os_str().as_encoded_bytes()).unwrap();
         // SAFETY: a NUL-terminated path.
         assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
-        let spec = Spec {
-            mode: "u+rw".into(),
-            recursive: true,
-            ..Default::default()
-        };
+        let spec = Spec { mode: "u+rw".into(), recursive: true, ..Default::default() };
         let plan = plan_of(&[d.to_path_buf()], &spec, &d);
-        assert!(
-            plan.refused
-                .iter()
-                .any(|r| r.contains(&t!("pinned.hard_link"))),
-            "{:?}",
-            plan.refused
-        );
-        assert!(
-            plan.refused
-                .iter()
-                .any(|r| r.contains(&t!("pinned.special"))),
-            "{:?}",
-            plan.refused
-        );
+        assert!(plan.refused.iter().any(|r| r.contains(&t!("pinned.hard_link"))), "{:?}", plan.refused);
+        assert!(plan.refused.iter().any(|r| r.contains(&t!("pinned.special"))), "{:?}", plan.refused);
         let done = apply_all(&plan);
         assert_eq!(mode(&out.join("f")), 0o600);
         // One that cannot be opened is left as it is (root opens it anyway).
@@ -963,26 +728,13 @@ mod tests {
             // Through a path handle: it can be opened up again.
             assert_eq!(mode(&d.join("locked")), 0o600, "{:?}", done.failed);
         } else if unsafe { libc::geteuid() } != 0 {
-            assert!(
-                done.failed
-                    .iter()
-                    .any(|f| f.contains(&t!("pinned.no_open"))),
-                "{:?}",
-                done.failed
-            );
+            assert!(done.failed.iter().any(|f| f.contains(&t!("pinned.no_open"))), "{:?}", done.failed);
             assert_eq!(mode(&d.join("locked")), 0);
         }
         chmod(&d.join("locked"), 0o600);
         // A file swapped for a pipe after the plan: never opened, never waited on.
         std::fs::write(d.join("g"), "x").unwrap();
-        let plan = plan_of(
-            &[d.join("g")],
-            &Spec {
-                mode: "640".into(),
-                ..Default::default()
-            },
-            &d,
-        );
+        let plan = plan_of(&[d.join("g")], &Spec { mode: "640".into(), ..Default::default() }, &d);
         std::fs::remove_file(d.join("g")).unwrap();
         std::fs::rename(d.join("pipe"), d.join("g")).unwrap();
         assert_eq!(apply_all(&plan).changed, 0);
@@ -994,14 +746,7 @@ mod tests {
         let d = crate::fs::Scratch::named("attrs-partial");
         std::fs::write(d.join("a"), "x").unwrap();
         chmod(&d.join("a"), 0o644);
-        let done = apply_all(&plan_of(
-            &[d.join("a")],
-            &Spec {
-                date: "2020-01-02 03:04".into(),
-                ..Default::default()
-            },
-            &d,
-        ));
+        let done = apply_all(&plan_of(&[d.join("a")], &Spec { date: "2020-01-02 03:04".into(), ..Default::default() }, &d));
         assert_eq!(done.changed, 1);
         // Locked down since: undo must not open it up again.
         tick();
@@ -1010,26 +755,12 @@ mod tests {
         assert_eq!(mode(&d.join("a")), 0o600);
         // Unchanged since: the date goes back, the bits stay as they are.
         let before = now_of(&d.join("a"));
-        let done = apply_all(&plan_of(
-            &[d.join("a")],
-            &Spec {
-                date: "2021-01-02 03:04".into(),
-                ..Default::default()
-            },
-            &d,
-        ));
+        let done = apply_all(&plan_of(&[d.join("a")], &Spec { date: "2021-01-02 03:04".into(), ..Default::default() }, &d));
         assert_eq!(done.record.undo(|_| {}).done, 1);
         assert_eq!(now_of(&d.join("a")).modified, before.modified);
         assert_eq!(mode(&d.join("a")), 0o600);
         // An entry that changed after the plan is not changed by the run.
-        let plan = plan_of(
-            &[d.join("a")],
-            &Spec {
-                mode: "644".into(),
-                ..Default::default()
-            },
-            &d,
-        );
+        let plan = plan_of(&[d.join("a")], &Spec { mode: "644".into(), ..Default::default() }, &d);
         tick();
         chmod(&d.join("a"), 0o640);
         let done = apply_all(&plan);
@@ -1054,26 +785,13 @@ mod tests {
             std::fs::write(f, "x").unwrap();
             chmod(f, 0o600);
         }
-        let plan = plan_of(
-            &[d.to_path_buf()],
-            &Spec {
-                mode: "g+r".into(),
-                recursive: true,
-                ..Default::default()
-            },
-            &d,
-        );
+        let plan = plan_of(&[d.to_path_buf()], &Spec { mode: "g+r".into(), recursive: true, ..Default::default() }, &d);
         assert_eq!(plan.total, 3, "{plan:?}");
         ctime_moves(&a);
         ctime_moves(&sub);
         chmod(&b, 0o604);
         // Written since: a time of last change not the plan's, whatever the clock.
-        std::fs::File::options()
-            .write(true)
-            .open(&c)
-            .unwrap()
-            .set_modified(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000))
-            .unwrap();
+        std::fs::File::options().write(true).open(&c).unwrap().set_modified(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000)).unwrap();
         let done = apply_all(&plan);
         assert_eq!((mode(&a), mode(&b), mode(&c)), (0o640, 0o604, 0o600));
         assert_eq!(done.changed, 1);
@@ -1094,24 +812,12 @@ mod tests {
             std::fs::write(f, "x").unwrap();
             chmod(f, 0o600);
         }
-        let done = apply_all(&plan_of(
-            &[a.clone(), b.clone()],
-            &Spec {
-                mode: "g+r".into(),
-                ..Default::default()
-            },
-            &d,
-        ));
+        let done = apply_all(&plan_of(&[a.clone(), b.clone()], &Spec { mode: "g+r".into(), ..Default::default() }, &d));
         assert_eq!(done.changed, 2);
         ctime_moves(&a);
         chmod(&b, 0o644);
         let undone = done.record.undo(|_| {});
-        assert_eq!(
-            (undone.done, undone.refused.len()),
-            (1, 1),
-            "{:?}",
-            undone.refused
-        );
+        assert_eq!((undone.done, undone.refused.len()), (1, 1), "{:?}", undone.refused);
         assert_eq!((mode(&a), mode(&b)), (0o600, 0o644));
     }
 
@@ -1125,29 +831,13 @@ mod tests {
         let a = d.join("a");
         std::fs::write(&a, "x").unwrap();
         chmod(&a, 0o600);
-        let plan = plan_of(
-            &[a.clone()],
-            &Spec {
-                mode: "g+r".into(),
-                ..Default::default()
-            },
-            &d,
-        );
+        let plan = plan_of(&[a.clone()], &Spec { mode: "g+r".into(), ..Default::default() }, &d);
         let mut got = vec![];
-        pinned::walk(
-            &plan.roots,
-            &walk_spec(&plan.spec, Some(&plan.set)),
-            &AtomicBool::new(false),
-            &mut Said::default(),
-            |node| {
-                ctime_moves(&node.path);
-                got.push(
-                    change(&plan, node)
-                        .map(|c| c.map(|(b, a, _)| (b.mode & 0o777, a.mode & 0o777))),
-                );
-                true
-            },
-        );
+        pinned::walk(&plan.roots, &walk_spec(&plan.spec, Some(&plan.set)), &AtomicBool::new(false), &mut Said::default(), |node| {
+            ctime_moves(&node.path);
+            got.push(change(&plan, node).map(|c| c.map(|(b, a, _)| (b.mode & 0o777, a.mode & 0o777))));
+            true
+        });
         assert_eq!(got, [Ok(Some((0o600, 0o640)))]);
         assert_eq!(mode(&a), 0o640);
     }
@@ -1158,31 +848,10 @@ mod tests {
         std::fs::write(d.join("old"), "x").unwrap();
         std::fs::write(d.join("new"), "x").unwrap();
         let t = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
-        std::fs::File::options()
-            .write(true)
-            .open(d.join("old"))
-            .unwrap()
-            .set_times(std::fs::FileTimes::new().set_modified(t).set_accessed(t))
-            .unwrap();
-        apply_all(&plan_of(
-            &[d.join("new")],
-            &Spec {
-                date: "old".into(),
-                ..Default::default()
-            },
-            &d,
-        ));
+        std::fs::File::options().write(true).open(d.join("old")).unwrap().set_times(std::fs::FileTimes::new().set_modified(t).set_accessed(t)).unwrap();
+        apply_all(&plan_of(&[d.join("new")], &Spec { date: "old".into(), ..Default::default() }, &d));
         assert_eq!(now_of(&d.join("new")).modified, (1_000_000_000, 0));
-        assert!(
-            check(
-                &Spec {
-                    date: "nonsense".into(),
-                    ..Default::default()
-                },
-                &d
-            )
-            .is_err()
-        );
+        assert!(check(&Spec { date: "nonsense".into(), ..Default::default() }, &d).is_err());
         assert!(check(&Spec::default(), &d).is_err());
     }
 }

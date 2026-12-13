@@ -53,16 +53,8 @@ pub struct Stamp {
 
 impl Stamp {
     pub(crate) fn of(m: &std::fs::Metadata) -> Stamp {
-        let d = m
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
-            .unwrap_or_default();
-        Stamp {
-            len: m.len(),
-            secs: d.as_secs(),
-            nanos: d.subsec_nanos(),
-        }
+        let d = m.modified().ok().and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()).unwrap_or_default();
+        Stamp { len: m.len(), secs: d.as_secs(), nanos: d.subsec_nanos() }
     }
 }
 
@@ -112,17 +104,8 @@ pub fn open(path: &Path) -> Result<Doc, String> {
     let (text, encoding) = decode(&bytes).ok_or_else(|| crate::t!("editor.binary"))?;
     let (crlf, lone) = (text.matches("\r\n").count(), text.matches('\n').count());
     let crlf = crlf > 0 && crlf * 2 >= lone;
-    let text = if text.contains("\r\n") {
-        text.replace("\r\n", "\n")
-    } else {
-        text
-    };
-    Ok(Doc {
-        text,
-        encoding,
-        crlf,
-        stamp: Stamp::of(&m),
-    })
+    let text = if text.contains("\r\n") { text.replace("\r\n", "\n") } else { text };
+    Ok(Doc { text, encoding, crlf, stamp: Stamp::of(&m) })
 }
 
 /// Bytes as text in the encoding they are in; `None` when they are no text.
@@ -132,9 +115,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Option<(String, Encoding)> {
             return None;
         }
         let units = rest.chunks_exact(2).map(|c| unit([c[0], c[1]]));
-        char::decode_utf16(units)
-            .collect::<Result<String, _>>()
-            .ok()
+        char::decode_utf16(units).collect::<Result<String, _>>().ok()
     };
     if let Some(rest) = bytes.strip_prefix(&[0xff, 0xfe]) {
         return utf16(rest, u16::from_le_bytes).map(|t| (t, Encoding::Utf16Le));
@@ -146,47 +127,26 @@ pub(crate) fn decode(bytes: &[u8]) -> Option<(String, Encoding)> {
         return None;
     }
     if let Some(rest) = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]) {
-        return std::str::from_utf8(rest)
-            .ok()
-            .map(|t| (t.to_owned(), Encoding::Utf8Bom));
+        return std::str::from_utf8(rest).ok().map(|t| (t.to_owned(), Encoding::Utf8Bom));
     }
     match std::str::from_utf8(bytes) {
         Ok(t) => Some((t.to_owned(), Encoding::Utf8)),
-        Err(_) => Some((
-            crate::view::decode_line(bytes, false),
-            Encoding::Windows1252,
-        )),
+        Err(_) => Some((crate::view::decode_line(bytes, false), Encoding::Windows1252)),
     }
 }
 
 /// `text` as the bytes of a file in `encoding`, its lines ended in `\r\n` when `crlf`; the first
 /// character Windows-1252 has no byte for, when it has none.
 pub fn encode(text: &str, encoding: Encoding, crlf: bool) -> Result<Vec<u8>, char> {
-    let text = if crlf {
-        std::borrow::Cow::Owned(text.replace('\n', "\r\n"))
-    } else {
-        std::borrow::Cow::Borrowed(text)
-    };
+    let text = if crlf { std::borrow::Cow::Owned(text.replace('\n', "\r\n")) } else { std::borrow::Cow::Borrowed(text) };
     Ok(match encoding {
         Encoding::Utf8 => text.as_bytes().to_vec(),
         Encoding::Utf8Bom => [&[0xef, 0xbb, 0xbf][..], text.as_bytes()].concat(),
-        Encoding::Utf16Le => [0xff, 0xfe]
-            .into_iter()
-            .chain(text.encode_utf16().flat_map(u16::to_le_bytes))
-            .collect(),
-        Encoding::Utf16Be => [0xfe, 0xff]
-            .into_iter()
-            .chain(text.encode_utf16().flat_map(u16::to_be_bytes))
-            .collect(),
-        Encoding::Windows1252 => text
-            .chars()
-            .map(cp1252_byte)
-            .collect::<Option<Vec<u8>>>()
-            .ok_or_else(|| {
-                text.chars()
-                    .find(|&c| cp1252_byte(c).is_none())
-                    .unwrap_or('?')
-            })?,
+        Encoding::Utf16Le => [0xff, 0xfe].into_iter().chain(text.encode_utf16().flat_map(u16::to_le_bytes)).collect(),
+        Encoding::Utf16Be => [0xfe, 0xff].into_iter().chain(text.encode_utf16().flat_map(u16::to_be_bytes)).collect(),
+        Encoding::Windows1252 => text.chars().map(cp1252_byte).collect::<Option<Vec<u8>>>().ok_or_else(|| {
+            text.chars().find(|&c| cp1252_byte(c).is_none()).unwrap_or('?')
+        })?,
     })
 }
 
@@ -212,13 +172,7 @@ pub fn changed(path: &Path, stamp: &Stamp) -> bool {
 /// the very file with all it carries, when it has other hard links, is another user's, has an
 /// ACL or extended attributes (or that cannot be told), or its folder takes no new file. The
 /// new stamp.
-pub fn save(
-    path: &Path,
-    text: &str,
-    encoding: Encoding,
-    crlf: bool,
-    stamp: Option<&Stamp>,
-) -> Result<Stamp, SaveError> {
+pub fn save(path: &Path, text: &str, encoding: Encoding, crlf: bool, stamp: Option<&Stamp>) -> Result<Stamp, SaveError> {
     let bytes = encode(text, encoding, crlf).map_err(SaveError::Unencodable)?;
     let io = |e: std::io::Error| SaveError::Io(e.to_string());
     if stamp.is_some_and(|s| changed(path, s)) {
@@ -236,22 +190,14 @@ pub fn save(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(io(e)),
     };
-    let old = existing
-        .as_ref()
-        .map(|f| f.metadata())
-        .transpose()
-        .map_err(io)?;
+    let old = existing.as_ref().map(|f| f.metadata()).transpose().map_err(io)?;
     let in_place = match (&existing, &old) {
         (Some(f), Some(m)) => !renamed_over_safely(f, m),
         _ => false,
     };
     if !in_place {
         match beside(&target, &bytes, old.as_ref()) {
-            Ok(()) => {
-                return std::fs::metadata(&target)
-                    .map(|m| Stamp::of(&m))
-                    .map_err(io);
-            }
+            Ok(()) => return std::fs::metadata(&target).map(|m| Stamp::of(&m)).map_err(io),
             // No new file there, or its group cannot be given to one: in place, below.
             Err((_, true)) => {}
             // Anything else (a full disk, a quota) is said, the file left as it was.
@@ -260,20 +206,13 @@ pub fn save(
     }
     let mut f = match existing {
         Some(f) => f,
-        None => std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&target)
-            .map_err(io)?,
+        None => std::fs::OpenOptions::new().write(true).create(true).truncate(true).open(&target).map_err(io)?,
     };
     // Written over, then cut to length: never emptied first.
     f.write_all(&bytes).map_err(io)?;
     f.set_len(bytes.len() as u64).map_err(io)?;
     f.sync_all().map_err(io)?;
-    std::fs::metadata(&target)
-        .map(|m| Stamp::of(&m))
-        .map_err(io)
+    std::fs::metadata(&target).map(|m| Stamp::of(&m)).map_err(io)
 }
 
 /// Whether a new file renamed over `f` would be the same to its user: no other hard links,
@@ -317,10 +256,7 @@ fn extra_permissions(f: &std::fs::File) -> bool {
     {
         unsafe extern "C" {
             fn acl_get_fd_np(fd: libc::c_int, kind: libc::c_int) -> *mut libc::c_void;
-            fn acl_is_trivial_np(
-                acl: *const libc::c_void,
-                trivial: *mut libc::c_int,
-            ) -> libc::c_int;
+            fn acl_is_trivial_np(acl: *const libc::c_void, trivial: *mut libc::c_int) -> libc::c_int;
             fn acl_free(obj: *mut libc::c_void) -> libc::c_int;
         }
         // ACL_TYPE_NFS4 (ZFS), else ACL_TYPE_ACCESS (POSIX.1e, UFS): whichever it has.
@@ -348,14 +284,7 @@ fn extra_permissions(f: &std::fs::File) -> bool {
             }
         }
         // SAFETY: an open file; no buffer, only the length is asked for.
-        let n = unsafe {
-            libc::extattr_list_fd(
-                std::os::fd::AsRawFd::as_raw_fd(f),
-                libc::EXTATTR_NAMESPACE_USER,
-                std::ptr::null_mut(),
-                0,
-            )
-        };
+        let n = unsafe { libc::extattr_list_fd(std::os::fd::AsRawFd::as_raw_fd(f), libc::EXTATTR_NAMESPACE_USER, std::ptr::null_mut(), 0) };
         n > 0 || n < 0 && std::io::Error::last_os_error().raw_os_error() != Some(libc::EOPNOTSUPP)
     }
     // OpenBSD has neither ACLs nor extended attributes: nothing to lose.
@@ -368,11 +297,7 @@ fn extra_permissions(f: &std::fs::File) -> bool {
     {
         #[link(name = "sec")]
         unsafe extern "C" {
-            fn facl_get(
-                fd: libc::c_int,
-                flag: libc::c_int,
-                aclp: *mut *mut libc::c_void,
-            ) -> libc::c_int;
+            fn facl_get(fd: libc::c_int, flag: libc::c_int, aclp: *mut *mut libc::c_void) -> libc::c_int;
             fn acl_free(acl: *mut libc::c_void);
         }
         /// `facl_get` gives no ACL (a null one) when the file's is trivial: its mode bits alone.
@@ -392,16 +317,7 @@ fn extra_permissions(f: &std::fs::File) -> bool {
         unsafe { libc::fpathconf(std::os::fd::AsRawFd::as_raw_fd(f), libc::_PC_XATTR_EXISTS) != 0 }
     }
     // Elsewhere it cannot be told here: left as it is.
-    #[cfg(not(any(
-        target_os = "linux",
-        target_os = "android",
-        target_os = "macos",
-        target_os = "freebsd",
-        target_os = "netbsd",
-        target_os = "openbsd",
-        target_os = "illumos",
-        target_os = "solaris"
-    )))]
+    #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd", target_os = "illumos", target_os = "solaris")))]
     {
         let _ = f;
         true
@@ -415,29 +331,14 @@ fn xattrs_listed(f: &std::fs::File) -> bool {
     let mut names = vec![0u8; 64 * 1024];
     // SAFETY: an open file and a buffer of the length given.
     #[cfg(target_os = "macos")]
-    let n = unsafe {
-        libc::flistxattr(
-            std::os::fd::AsRawFd::as_raw_fd(f),
-            names.as_mut_ptr().cast(),
-            names.len(),
-            0,
-        )
-    };
+    let n = unsafe { libc::flistxattr(std::os::fd::AsRawFd::as_raw_fd(f), names.as_mut_ptr().cast(), names.len(), 0) };
     // SAFETY: as above.
     #[cfg(not(target_os = "macos"))]
-    let n = unsafe {
-        libc::flistxattr(
-            std::os::fd::AsRawFd::as_raw_fd(f),
-            names.as_mut_ptr().cast(),
-            names.len(),
-        )
-    };
+    let n = unsafe { libc::flistxattr(std::os::fd::AsRawFd::as_raw_fd(f), names.as_mut_ptr().cast(), names.len()) };
     if n < 0 {
         return std::io::Error::last_os_error().raw_os_error() != Some(libc::ENOTSUP);
     }
-    names[..n as usize]
-        .split(|&b| b == 0)
-        .any(|name| !name.is_empty() && name != b"security.selinux")
+    names[..n as usize].split(|&b| b == 0).any(|name| !name.is_empty() && name != b"security.selinux")
 }
 
 #[cfg(not(unix))]
@@ -448,20 +349,10 @@ fn renamed_over_safely(_: &std::fs::File, _: &std::fs::Metadata) -> bool {
 /// `bytes` written to a file beside `target`, for this user alone until it has the old file's
 /// group and permissions (set before a byte is written), then renamed over it. The error, and
 /// whether to write in place instead: no new file can be made there, or the group not given.
-fn beside(
-    target: &Path,
-    bytes: &[u8],
-    old: Option<&std::fs::Metadata>,
-) -> Result<(), (std::io::Error, bool)> {
+fn beside(target: &Path, bytes: &[u8], old: Option<&std::fs::Metadata>) -> Result<(), (std::io::Error, bool)> {
     let dir = target.parent().unwrap_or(Path::new("."));
     // Short whatever the file's name, so a name near the system's limit still saves.
-    let name: String = target
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .chars()
-        .take(40)
-        .collect();
+    let name: String = target.file_name().unwrap_or_default().to_string_lossy().chars().take(40).collect();
     let mut o = std::fs::OpenOptions::new();
     o.write(true).create_new(true);
     #[cfg(unix)]
@@ -473,22 +364,14 @@ fn beside(
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let mut tries = 0;
     let (tmp, mut f) = loop {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.subsec_nanos());
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
         let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let tmp = dir.join(format!(
-            ".{name}.coxswain-{}-{n}-{nanos:x}.tmp",
-            crate::spill::run()
-        ));
+        let tmp = dir.join(format!(".{name}.coxswain-{}-{n}-{nanos:x}.tmp", crate::spill::run()));
         match o.open(&tmp) {
             Ok(f) => break (tmp, f),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && tries < 8 => tries += 1,
             Err(e) => {
-                let no_room = matches!(
-                    e.kind(),
-                    std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ReadOnlyFilesystem
-                );
+                let no_room = matches!(e.kind(), std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ReadOnlyFilesystem);
                 return Err((e, no_room));
             }
         }
@@ -501,14 +384,11 @@ fn beside(
                 std::os::unix::fs::fchown(&f, None, Some(m.gid())).map_err(|e| (e, true))?;
             }
             // Its permission bits, not its set-user or set-group ones.
-            f.set_permissions(std::fs::Permissions::from_mode(m.mode() & 0o777))
-                .map_err(|e| (e, false))?;
+            f.set_permissions(std::fs::Permissions::from_mode(m.mode() & 0o777)).map_err(|e| (e, false))?;
         }
         #[cfg(not(unix))]
         let _ = old;
-        f.write_all(bytes)
-            .and_then(|_| f.sync_all())
-            .map_err(|e| (e, false))?;
+        f.write_all(bytes).and_then(|_| f.sync_all()).map_err(|e| (e, false))?;
         drop(f);
         std::fs::rename(&tmp, target).map_err(|e| (e, false))
     })();
@@ -562,23 +442,8 @@ impl Buffer {
         let lines: Vec<String> = text.split('\n').map(str::to_owned).collect();
         let tabs = lines.iter().filter(|l| l.starts_with('\t')).count();
         let spaces = lines.iter().filter(|l| l.starts_with("  ")).count();
-        let indent = if tabs > spaces {
-            "\t".into()
-        } else {
-            "    ".into()
-        };
-        Buffer {
-            lines,
-            cursor: Pos::default(),
-            anchor: None,
-            want: 0,
-            indent,
-            undo: vec![],
-            redo: vec![],
-            typing: false,
-            changes: 0,
-            touched: None,
-        }
+        let indent = if tabs > spaces { "\t".into() } else { "    ".into() };
+        Buffer { lines, cursor: Pos::default(), anchor: None, want: 0, indent, undo: vec![], redo: vec![], typing: false, changes: 0, touched: None }
     }
 
     /// The text, lines joined by `\n`.
@@ -600,13 +465,7 @@ impl Buffer {
     /// The selection, its start first; `None` when nothing is selected.
     pub fn selection(&self) -> Option<(Pos, Pos)> {
         let a = self.anchor?;
-        (a != self.cursor).then(|| {
-            if a < self.cursor {
-                (a, self.cursor)
-            } else {
-                (self.cursor, a)
-            }
-        })
+        (a != self.cursor).then(|| if a < self.cursor { (a, self.cursor) } else { (self.cursor, a) })
     }
 
     /// The text from `a` to `b`.
@@ -645,16 +504,10 @@ impl Buffer {
         let rest = self.lines[at.line].split_off(at.col);
         let mut parts = text.split('\n');
         self.lines[at.line].push_str(parts.next().unwrap_or(""));
-        let mut end = Pos {
-            line: at.line,
-            col: self.lines[at.line].len(),
-        };
+        let mut end = Pos { line: at.line, col: self.lines[at.line].len() };
         let new: Vec<String> = parts.map(str::to_owned).collect();
         if !new.is_empty() {
-            end = Pos {
-                line: at.line + new.len(),
-                col: new.last().map_or(0, String::len),
-            };
+            end = Pos { line: at.line + new.len(), col: new.last().map_or(0, String::len) };
             self.lines.splice(at.line + 1..at.line + 1, new);
         }
         self.lines[end.line].push_str(&rest);
@@ -684,20 +537,10 @@ impl Buffer {
 
     /// The selection taken out, kept for undo as part of the step that follows (`merge`).
     fn take_selection(&mut self) -> bool {
-        let Some((a, b)) = self.selection() else {
-            return false;
-        };
+        let Some((a, b)) = self.selection() else { return false };
         let before = self.cursor;
         let text = self.take_raw(a, b);
-        self.record(
-            Change {
-                at: a,
-                text,
-                put: false,
-                before,
-            },
-            false,
-        );
+        self.record(Change { at: a, text, put: false, before }, false);
         self.typing = false;
         self.cursor = a;
         self.anchor = None;
@@ -713,15 +556,7 @@ impl Buffer {
         self.cursor = self.put_raw(at, text);
         let word = text.chars().count() == 1 && !text.contains([' ', '\n', '\t']);
         // In one step with the selection it replaced, or with the letters typed before it.
-        self.record(
-            Change {
-                at,
-                text: text.to_owned(),
-                put: true,
-                before,
-            },
-            replaced || word && self.typing,
-        );
+        self.record(Change { at, text: text.to_owned(), put: true, before }, replaced || word && self.typing);
         self.typing = word;
         self.want = self.col_chars();
     }
@@ -729,10 +564,7 @@ impl Buffer {
     /// A new line, indented as the line it was started from.
     pub fn newline(&mut self) {
         let line = &self.lines[self.cursor.line];
-        let indent: String = line
-            .chars()
-            .take_while(|c| *c == ' ' || *c == '\t')
-            .collect();
+        let indent: String = line.chars().take_while(|c| *c == ' ' || *c == '\t').collect();
         let indent = &indent[..indent.len().min(self.cursor.col)];
         self.insert(&format!("\n{indent}"));
     }
@@ -763,15 +595,7 @@ impl Buffer {
         }
         let before = self.cursor;
         let text = self.take_raw(a, b);
-        self.record(
-            Change {
-                at: a,
-                text,
-                put: false,
-                before,
-            },
-            false,
-        );
+        self.record(Change { at: a, text, put: false, before }, false);
         self.typing = false;
         self.cursor = a;
         self.want = self.col_chars();
@@ -786,9 +610,7 @@ impl Buffer {
 
     /// Take back the last step; false when there is none.
     pub fn undo(&mut self) -> bool {
-        let Some(step) = self.undo.pop() else {
-            return false;
-        };
+        let Some(step) = self.undo.pop() else { return false };
         for c in step.iter().rev() {
             if c.put {
                 let end = self.end_of(c.at, &c.text);
@@ -806,9 +628,7 @@ impl Buffer {
 
     /// Do again what undo took back; false when there is nothing.
     pub fn redo(&mut self) -> bool {
-        let Some(step) = self.redo.pop() else {
-            return false;
-        };
+        let Some(step) = self.redo.pop() else { return false };
         for c in &step {
             if c.put {
                 self.cursor = self.put_raw(c.at, &c.text);
@@ -833,14 +653,8 @@ impl Buffer {
     /// Where `text` put in at `at` ends.
     fn end_of(&self, at: Pos, text: &str) -> Pos {
         match text.rfind('\n') {
-            Some(i) => Pos {
-                line: at.line + text.matches('\n').count(),
-                col: text.len() - i - 1,
-            },
-            None => Pos {
-                line: at.line,
-                col: at.col + text.len(),
-            },
+            Some(i) => Pos { line: at.line + text.matches('\n').count(), col: text.len() - i - 1 },
+            None => Pos { line: at.line, col: at.col + text.len() },
         }
     }
 
@@ -851,10 +665,7 @@ impl Buffer {
             let col = l[..p.col].char_indices().last().map_or(0, |(i, _)| i);
             Pos { line: p.line, col }
         } else if p.line > 0 {
-            Pos {
-                line: p.line - 1,
-                col: self.lines[p.line - 1].len(),
-            }
+            Pos { line: p.line - 1, col: self.lines[p.line - 1].len() }
         } else {
             p
         }
@@ -864,15 +675,9 @@ impl Buffer {
     fn after(&self, p: Pos) -> Pos {
         let l = &self.lines[p.line];
         if p.col < l.len() {
-            Pos {
-                line: p.line,
-                col: p.col + l[p.col..].chars().next().map_or(1, char::len_utf8),
-            }
+            Pos { line: p.line, col: p.col + l[p.col..].chars().next().map_or(1, char::len_utf8) }
         } else if p.line + 1 < self.lines.len() {
-            Pos {
-                line: p.line + 1,
-                col: 0,
-            }
+            Pos { line: p.line + 1, col: 0 }
         } else {
             p
         }
@@ -880,9 +685,7 @@ impl Buffer {
 
     /// The cursor's column in characters.
     fn col_chars(&self) -> usize {
-        self.lines[self.cursor.line][..self.cursor.col]
-            .chars()
-            .count()
+        self.lines[self.cursor.line][..self.cursor.col].chars().count()
     }
 
     /// The byte of line `line` at character column `chars` (its end when shorter).
@@ -916,12 +719,8 @@ impl Buffer {
     /// `by` lines up (negative) or down, keeping the column it had.
     pub fn vertical(&mut self, by: isize, select: bool) {
         self.select(select);
-        let line =
-            (self.cursor.line as isize + by).clamp(0, self.lines.len() as isize - 1) as usize;
-        self.cursor = Pos {
-            line,
-            col: self.byte_at(line, self.want),
-        };
+        let line = (self.cursor.line as isize + by).clamp(0, self.lines.len() as isize - 1) as usize;
+        self.cursor = Pos { line, col: self.byte_at(line, self.want) };
     }
 
     /// Home: the line's first character that is no space, then its very start.
@@ -929,11 +728,7 @@ impl Buffer {
         self.select(select);
         let l = &self.lines[self.cursor.line];
         let text_at = l.len() - l.trim_start_matches([' ', '\t']).len();
-        self.cursor.col = if self.cursor.col == text_at {
-            0
-        } else {
-            text_at
-        };
+        self.cursor.col = if self.cursor.col == text_at { 0 } else { text_at };
         self.want = self.col_chars();
     }
 
@@ -946,14 +741,7 @@ impl Buffer {
     /// The start of the text, or (`end`) its end.
     pub fn edge(&mut self, end: bool, select: bool) {
         self.select(select);
-        self.cursor = if end {
-            Pos {
-                line: self.lines.len() - 1,
-                col: self.lines.last().map_or(0, String::len),
-            }
-        } else {
-            Pos::default()
-        };
+        self.cursor = if end { Pos { line: self.lines.len() - 1, col: self.lines.last().map_or(0, String::len) } } else { Pos::default() };
         self.want = self.col_chars();
     }
 
@@ -989,10 +777,7 @@ impl Buffer {
     pub fn go_to(&mut self, n: usize) {
         self.anchor = None;
         self.typing = false;
-        self.cursor = Pos {
-            line: n.saturating_sub(1).min(self.lines.len() - 1),
-            col: 0,
-        };
+        self.cursor = Pos { line: n.saturating_sub(1).min(self.lines.len() - 1), col: 0 };
         self.want = 0;
     }
 
@@ -1004,23 +789,15 @@ impl Buffer {
         }
         let q = fold(q);
         let n = self.lines.len();
-        let from = self
-            .selection()
-            .map_or(self.cursor, |(a, b)| if back { a } else { b });
+        let from = self.selection().map_or(self.cursor, |(a, b)| if back { a } else { b });
         // Line by line from the cursor's, around the end, back to it.
         for k in 0..=n {
-            let line = if back {
-                (from.line + n * 2 - k) % n
-            } else {
-                (from.line + k) % n
-            };
+            let line = if back { (from.line + n * 2 - k) % n } else { (from.line + k) % n };
             let hits = folded_hits(&self.lines[line], &q);
             let hit = if back {
                 hits.into_iter().rev().find(|&(i, _)| k > 0 || i < from.col)
             } else {
-                hits.into_iter().find(|&(i, _)| {
-                    k > 0 && k < n || k == 0 && i >= from.col || k == n && i < from.col
-                })
+                hits.into_iter().find(|&(i, _)| k > 0 && k < n || k == 0 && i >= from.col || k == n && i < from.col)
             };
             if let Some((i, end)) = hit {
                 self.anchor = Some(Pos { line, col: i });
@@ -1041,11 +818,7 @@ impl Buffer {
         let ql = fold(q);
         let mut hits = vec![];
         for (line, l) in self.lines.iter().enumerate() {
-            hits.extend(
-                folded_hits(l, &ql)
-                    .into_iter()
-                    .map(|(a, b)| (Pos { line, col: a }, b)),
-            );
+            hits.extend(folded_hits(l, &ql).into_iter().map(|(a, b)| (Pos { line, col: a }, b)));
         }
         if hits.is_empty() {
             return 0;
@@ -1054,32 +827,16 @@ impl Buffer {
         let mut step = vec![];
         // From the end, so the places before stay where they are.
         for (at, end) in hits.iter().rev() {
-            let end = Pos {
-                line: at.line,
-                col: *end,
-            };
+            let end = Pos { line: at.line, col: *end };
             let text = self.take_raw(*at, end);
-            step.push(Change {
-                at: *at,
-                text,
-                put: false,
-                before,
-            });
+            step.push(Change { at: *at, text, put: false, before });
             self.put_raw(*at, with);
-            step.push(Change {
-                at: *at,
-                text: with.to_owned(),
-                put: true,
-                before,
-            });
+            step.push(Change { at: *at, text: with.to_owned(), put: true, before });
         }
         self.redo.clear();
         self.changes += step.len() as isize;
         self.undo.push(step);
-        self.cursor = Pos {
-            line: self.cursor.line.min(self.lines.len() - 1),
-            col: 0,
-        };
+        self.cursor = Pos { line: self.cursor.line.min(self.lines.len() - 1), col: 0 };
         self.after_jump();
         hits.len()
     }
@@ -1103,15 +860,8 @@ fn folded_hits(line: &str, ql: &str) -> Vec<(usize, usize)> {
         folded.extend(c.to_lowercase());
     }
     at.push((folded.len(), line.len()));
-    let back = |o: usize| {
-        at.binary_search_by_key(&o, |&(f, _)| f)
-            .ok()
-            .map(|k| at[k].1)
-    };
-    folded
-        .match_indices(ql)
-        .filter_map(|(s, _)| Some((back(s)?, back(s + ql.len())?)))
-        .collect()
+    let back = |o: usize| at.binary_search_by_key(&o, |&(f, _)| f).ok().map(|k| at[k].1);
+    folded.match_indices(ql).filter_map(|(s, _)| Some((back(s)?, back(s + ql.len())?))).collect()
 }
 
 #[cfg(test)]
@@ -1128,42 +878,11 @@ mod tests {
     fn a_file_is_saved_as_it_was_read() {
         let d = dir("round");
         for (name, bytes, enc, crlf) in [
-            (
-                "plain.txt",
-                "smørrebrød\nline two\n".as_bytes().to_vec(),
-                Encoding::Utf8,
-                false,
-            ),
-            (
-                "bom.txt",
-                b"\xef\xbb\xbfhi\r\nthere\r\n".to_vec(),
-                Encoding::Utf8Bom,
-                true,
-            ),
-            (
-                "old.txt",
-                b"\x93Caf\xe9\x94 \x81\n".to_vec(),
-                Encoding::Windows1252,
-                false,
-            ),
-            (
-                "wide.txt",
-                [0xff, 0xfe]
-                    .into_iter()
-                    .chain("a\r\nb".encode_utf16().flat_map(u16::to_le_bytes))
-                    .collect(),
-                Encoding::Utf16Le,
-                true,
-            ),
-            (
-                "big.txt",
-                [0xfe, 0xff]
-                    .into_iter()
-                    .chain("é".encode_utf16().flat_map(u16::to_be_bytes))
-                    .collect(),
-                Encoding::Utf16Be,
-                false,
-            ),
+            ("plain.txt", "smørrebrød\nline two\n".as_bytes().to_vec(), Encoding::Utf8, false),
+            ("bom.txt", b"\xef\xbb\xbfhi\r\nthere\r\n".to_vec(), Encoding::Utf8Bom, true),
+            ("old.txt", b"\x93Caf\xe9\x94 \x81\n".to_vec(), Encoding::Windows1252, false),
+            ("wide.txt", [0xff, 0xfe].into_iter().chain("a\r\nb".encode_utf16().flat_map(u16::to_le_bytes)).collect(), Encoding::Utf16Le, true),
+            ("big.txt", [0xfe, 0xff].into_iter().chain("é".encode_utf16().flat_map(u16::to_be_bytes)).collect(), Encoding::Utf16Be, false),
         ] {
             let p = d.join(name);
             std::fs::write(&p, &bytes).unwrap();
@@ -1175,10 +894,7 @@ mod tests {
         }
         // A stray byte in otherwise UTF-8 text makes it Windows-1252, so it is kept as it is.
         std::fs::write(d.join("stray.txt"), b"caf\xc3\xa9 \xff").unwrap();
-        assert_eq!(
-            open(&d.join("stray.txt")).unwrap().encoding,
-            Encoding::Windows1252
-        );
+        assert_eq!(open(&d.join("stray.txt")).unwrap().encoding, Encoding::Windows1252);
         assert_eq!(encode("€ ✓", Encoding::Windows1252, false), Err('✓'));
         // Binary and too big are refused.
         std::fs::write(d.join("a.bin"), b"MZ\0\x01").unwrap();
@@ -1194,10 +910,7 @@ mod tests {
         std::fs::write(&p, "one\n").unwrap();
         let doc = open(&p).unwrap();
         std::fs::write(&p, "one\ntwo, written elsewhere\n").unwrap();
-        assert_eq!(
-            save(&p, "mine\n", doc.encoding, doc.crlf, Some(&doc.stamp)),
-            Err(SaveError::Changed)
-        );
+        assert_eq!(save(&p, "mine\n", doc.encoding, doc.crlf, Some(&doc.stamp)), Err(SaveError::Changed));
         let stamp = save(&p, "mine\n", doc.encoding, doc.crlf, None).unwrap();
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "mine\n");
         assert!(!changed(&p, &stamp));
@@ -1210,43 +923,15 @@ mod tests {
             // Through a link, to the file it names; a hard link keeps seeing it.
             std::os::unix::fs::symlink(&s, d.join("link.sh")).unwrap();
             std::fs::hard_link(&s, d.join("hard.sh")).unwrap();
-            save(
-                &d.join("link.sh"),
-                "#!/bin/sh\necho hi\n",
-                Encoding::Utf8,
-                false,
-                None,
-            )
-            .unwrap();
-            assert!(
-                std::fs::symlink_metadata(d.join("link.sh"))
-                    .unwrap()
-                    .file_type()
-                    .is_symlink()
-            );
-            assert_eq!(
-                std::fs::metadata(&s).unwrap().permissions().mode() & 0o777,
-                0o750
-            );
-            assert_eq!(
-                std::fs::read_to_string(d.join("hard.sh")).unwrap(),
-                "#!/bin/sh\necho hi\n"
-            );
+            save(&d.join("link.sh"), "#!/bin/sh\necho hi\n", Encoding::Utf8, false, None).unwrap();
+            assert!(std::fs::symlink_metadata(d.join("link.sh")).unwrap().file_type().is_symlink());
+            assert_eq!(std::fs::metadata(&s).unwrap().permissions().mode() & 0o777, 0o750);
+            assert_eq!(std::fs::read_to_string(d.join("hard.sh")).unwrap(), "#!/bin/sh\necho hi\n");
             std::fs::remove_file(d.join("hard.sh")).unwrap();
             save(&s, "#!/bin/sh\n", Encoding::Utf8, false, None).unwrap();
-            assert_eq!(
-                std::fs::metadata(&s).unwrap().permissions().mode() & 0o777,
-                0o750,
-                "renamed over it"
-            );
+            assert_eq!(std::fs::metadata(&s).unwrap().permissions().mode() & 0o777, 0o750, "renamed over it");
         }
-        assert!(
-            std::fs::read_dir(&d).unwrap().all(|e| !e
-                .unwrap()
-                .file_name()
-                .to_string_lossy()
-                .ends_with(".tmp"))
-        );
+        assert!(std::fs::read_dir(&d).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with(".tmp")));
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -1257,11 +942,7 @@ mod tests {
         b.vertical(1, false);
         b.end(false);
         b.newline();
-        assert_eq!(
-            b.cursor,
-            Pos { line: 2, col: 4 },
-            "indented as the line above"
-        );
+        assert_eq!(b.cursor, Pos { line: 2, col: 4 }, "indented as the line above");
         for c in "let y".chars() {
             b.insert(&c.to_string());
         }
@@ -1321,28 +1002,13 @@ mod tests {
         assert_eq!(b.replace_all("ist", "IST"), 1);
         assert_eq!(b.lines[2], "İstanbul ISTanbul");
         assert!(b.find("İSTANBUL", false));
-        assert_eq!(
-            b.selection(),
-            Some((
-                Pos { line: 2, col: 0 },
-                Pos {
-                    line: 2,
-                    col: "İstanbul".len()
-                }
-            ))
-        );
+        assert_eq!(b.selection(), Some((Pos { line: 2, col: 0 }, Pos { line: 2, col: "İstanbul".len() })));
         b.undo();
         b.undo();
         b.undo();
-        assert_eq!(
-            b.text(),
-            "Maße STRAẞE\n\u{212A}=273 kelvin\nİstanbul istanbul"
-        );
+        assert_eq!(b.text(), "Maße STRAẞE\n\u{212A}=273 kelvin\nİstanbul istanbul");
         assert!(b.find("\u{212A}ELVIN", false));
-        assert_eq!(
-            b.selection(),
-            Some((Pos { line: 1, col: 8 }, Pos { line: 1, col: 14 }))
-        );
+        assert_eq!(b.selection(), Some((Pos { line: 1, col: 8 }, Pos { line: 1, col: 14 })));
     }
 
     #[test]
@@ -1381,40 +1047,19 @@ mod tests {
             let c = std::ffi::CString::new(p.as_os_str().as_encoded_bytes()).unwrap();
             #[cfg(any(target_os = "linux", target_os = "android"))]
             // SAFETY: a path and a value of the length given.
-            let set = unsafe {
-                libc::setxattr(
-                    c.as_ptr(),
-                    c"user.coxswain-test".as_ptr(),
-                    b"x".as_ptr().cast(),
-                    1,
-                    0,
-                )
-            } == 0;
+            let set = unsafe { libc::setxattr(c.as_ptr(), c"user.coxswain-test".as_ptr(), b"x".as_ptr().cast(), 1, 0) } == 0;
             #[cfg(not(any(target_os = "linux", target_os = "android")))]
-            let set = {
-                let _ = c;
-                false
-            };
+            let set = { let _ = c; false };
             if set {
                 let was = ino(&p);
                 save(&p, "with attributes\n", Encoding::Utf8, false, None).unwrap();
                 assert_eq!(ino(&p), was, "in place");
                 assert_eq!(std::fs::read_to_string(&p).unwrap(), "with attributes\n");
                 save(&p, "short\n", Encoding::Utf8, false, None).unwrap();
-                assert_eq!(
-                    std::fs::read_to_string(&p).unwrap(),
-                    "short\n",
-                    "cut to length"
-                );
+                assert_eq!(std::fs::read_to_string(&p).unwrap(), "short\n", "cut to length");
             }
         }
-        assert!(
-            std::fs::read_dir(&d).unwrap().all(|e| !e
-                .unwrap()
-                .file_name()
-                .to_string_lossy()
-                .ends_with(".tmp"))
-        );
+        assert!(std::fs::read_dir(&d).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with(".tmp")));
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -1422,10 +1067,7 @@ mod tests {
     fn find_goes_around_and_replace_all_is_one_step() {
         let mut b = Buffer::new("alpha\nBeta alpha\ngamma");
         assert!(b.find("ALPHA", false));
-        assert_eq!(
-            b.selection(),
-            Some((Pos { line: 0, col: 0 }, Pos { line: 0, col: 5 }))
-        );
+        assert_eq!(b.selection(), Some((Pos { line: 0, col: 0 }, Pos { line: 0, col: 5 })));
         assert!(b.find("alpha", false));
         assert_eq!(b.cursor, Pos { line: 1, col: 10 });
         assert!(b.find("alpha", false), "around the end");

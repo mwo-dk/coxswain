@@ -162,10 +162,7 @@ fn a_broken_contract_reads_as_one_short_line() {
     let e = |m: &[&str]| Error::Contract(m.iter().map(|s| s.to_string()).collect()).to_string();
     assert_eq!(e(&[]), "the plugin broke the contract");
     assert_eq!(e(&["a"]), "the plugin broke the contract: a");
-    assert_eq!(
-        e(&["a", "b", "c"]),
-        "the plugin broke the contract: a (and 2 more)"
-    );
+    assert_eq!(e(&["a", "b", "c"]), "the plugin broke the contract: a (and 2 more)");
 }
 
 #[cfg(all(test, not(any(target_os = "openbsd", target_os = "netbsd"))))]

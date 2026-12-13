@@ -595,10 +595,7 @@ mod tests {
                 },
                 &Progress::default(),
             );
-            assert!(
-                r.groups.is_empty() && r.folders.is_empty(),
-                "{roots:?}: {r:?}"
-            );
+            assert!(r.groups.is_empty() && r.folders.is_empty(), "{roots:?}: {r:?}");
         }
     }
 

@@ -107,8 +107,7 @@ pub fn named(path: &Path) -> bool {
 /// another program is not). Only the first bytes are read.
 pub fn readable(path: &Path) -> bool {
     if inside(path) {
-        return crate::archive::head(path, 64)
-            .is_ok_and(|(b, _)| kind(path, Src::Mem(&b)).is_some());
+        return crate::archive::head(path, 64).is_ok_and(|(b, _)| kind(path, Src::Mem(&b)).is_some());
     }
     kind(path, Src::File(path)).is_some()
 }
@@ -116,11 +115,7 @@ pub fn readable(path: &Path) -> bool {
 /// A picture a web view shows as it is, or one of these: a page of a comic.
 pub fn is_page(path: &Path) -> bool {
     const WEB: [&str; 8] = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "avif", "svg"];
-    named(path)
-        || path
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| WEB.contains(&e.to_ascii_lowercase().as_str()))
+    named(path) || path.extension().and_then(|e| e.to_str()).is_some_and(|e| WEB.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 /// The reader for the file: by its name, and its first bytes say so too. A `.hdr` that is a
@@ -173,9 +168,7 @@ impl<T: std::io::BufRead + std::io::Seek> BufReadSeek for T {}
 fn open<'a>(src: Src<'a>) -> Result<Box<dyn BufReadSeek + 'a>, String> {
     match src {
         Src::Mem(b) => Ok(Box::new(Cursor::new(b))),
-        Src::File(path) => Ok(Box::new(BufReader::new(
-            File::open(path).map_err(|e| e.to_string())?,
-        ))),
+        Src::File(path) => Ok(Box::new(BufReader::new(File::open(path).map_err(|e| e.to_string())?))),
     }
 }
 
@@ -204,10 +197,7 @@ fn read_head(src: Src, head: &mut [u8]) -> Option<usize> {
 fn sniff(k: Kind, h: &[u8]) -> bool {
     match k {
         Kind::Lib(ImageFormat::Tiff) => {
-            h.starts_with(b"II*\0")
-                || h.starts_with(b"MM\0*")
-                || h.starts_with(b"II+\0")
-                || h.starts_with(b"MM\0+")
+            h.starts_with(b"II*\0") || h.starts_with(b"MM\0*") || h.starts_with(b"II+\0") || h.starts_with(b"MM\0+")
         }
         Kind::Lib(ImageFormat::Tga) => h.len() >= 18,
         Kind::Lib(ImageFormat::Pnm) => h.len() > 2 && h[0] == b'P' && (b'1'..=b'7').contains(&h[1]),
@@ -220,11 +210,7 @@ fn sniff(k: Kind, h: &[u8]) -> bool {
         #[cfg(feature = "old_formats")]
         Kind::Jxl => h.starts_with(&[0xff, 0x0a]) || h.starts_with(b"\0\0\0\x0cJXL \r\n\x87\n"),
         #[cfg(feature = "old_formats")]
-        Kind::Iff => {
-            h.starts_with(b"FORM")
-                && h.len() >= 12
-                && (&h[8..12] == b"ILBM" || &h[8..12] == b"PBM ")
-        }
+        Kind::Iff => h.starts_with(b"FORM") && h.len() >= 12 && (&h[8..12] == b"ILBM" || &h[8..12] == b"PBM "),
         #[cfg(feature = "old_formats")]
         Kind::Pcx => h.len() >= 4 && h[0] == 0x0a && h[2] == 1 && [1, 2, 4, 8].contains(&h[3]),
         #[cfg(feature = "old_formats")]
@@ -335,16 +321,12 @@ fn read_all(src: Src) -> Result<Cow<[u8]>, String> {
 
 /// Page `page` (from 0) of the picture, and how many it has. A page past the last is the last.
 pub fn decode(path: &Path, page: usize) -> Result<Picture, String> {
-    with_src(path, |src| {
-        decode_in(path, src, page)?.ok_or_else(|| t!("pictures.not_this"))
-    })
+    with_src(path, |src| decode_in(path, src, page)?.ok_or_else(|| t!("pictures.not_this")))
 }
 
 /// `decode`; `None` when the first bytes say it is no picture of its kind.
 fn decode_in(path: &Path, src: Src, page: usize) -> Result<Option<Picture>, String> {
-    let Some(k) = kind(path, src) else {
-        return Ok(None);
-    };
+    let Some(k) = kind(path, src) else { return Ok(None) };
     // The crates' readers are other people's code: a panic in one is an error here.
     std::panic::catch_unwind(|| decode_kind(src, k, page))
         .unwrap_or_else(|_| Err(t!("pictures.unreadable", "why" => "panic")))
@@ -365,14 +347,10 @@ fn decode_kind(src: Src, k: Kind, page: usize) -> Result<Picture, String> {
             let pages = ifds.len().max(1);
             // The header is made to point at the page asked for: `image` reads the first. Bytes
             // in memory are copied only for a later page.
-            if let Some(&at) = ifds
-                .get(page.min(pages - 1))
-                .filter(|_| page.min(pages - 1) > 0)
-            {
+            if let Some(&at) = ifds.get(page.min(pages - 1)).filter(|_| page.min(pages - 1) > 0) {
                 point_at(bytes.to_mut(), at);
             }
-            let d = image::codecs::tiff::TiffDecoder::new(Cursor::new(bytes))
-                .map_err(|e| unreadable(&e))?;
+            let d = image::codecs::tiff::TiffDecoder::new(Cursor::new(bytes)).map_err(|e| unreadable(&e))?;
             let image = lib(d)?;
             Ok(Picture { image, pages })
         }
@@ -384,8 +362,8 @@ fn decode_kind(src: Src, k: Kind, page: usize) -> Result<Picture, String> {
         }
         #[cfg(feature = "old_formats")]
         Kind::Jxl => {
-            let d =
-                jxl_oxide::integration::JxlDecoder::new(open(src)?).map_err(|e| unreadable(&e))?;
+            let d = jxl_oxide::integration::JxlDecoder::new(open(src)?)
+                .map_err(|e| unreadable(&e))?;
             one(lib(d)?)
         }
         #[cfg(feature = "old_formats")]
@@ -405,8 +383,7 @@ fn decode_kind(src: Src, k: Kind, page: usize) -> Result<Picture, String> {
 fn lib(mut d: impl ImageDecoder) -> Result<RgbaImage, String> {
     let (w, h) = d.dimensions();
     check_size(w.into(), h.into())?;
-    d.set_limits(limits())
-        .map_err(|e| t!("pictures.unreadable", "why" => e))?;
+    d.set_limits(limits()).map_err(|e| t!("pictures.unreadable", "why" => e))?;
     let img = DynamicImage::from_decoder(d).map_err(|e| t!("pictures.unreadable", "why" => e))?;
     Ok(img.into_rgba8())
 }
@@ -430,27 +407,15 @@ fn tiff_pages_in(r: &mut (impl Read + std::io::Seek), len: u64) -> Vec<u64> {
     let le = read(0, 2).is_some_and(|b| &b[..2] == b"II");
     let u16_at = |o: u64| -> Option<u64> {
         let s = read(o, 2)?;
-        Some(if le {
-            u16::from_le_bytes([s[0], s[1]])
-        } else {
-            u16::from_be_bytes([s[0], s[1]])
-        } as u64)
+        Some(if le { u16::from_le_bytes([s[0], s[1]]) } else { u16::from_be_bytes([s[0], s[1]]) } as u64)
     };
     let u32_at = |o: u64| -> Option<u64> {
         let s: [u8; 4] = read(o, 4)?[..4].try_into().ok()?;
-        Some(if le {
-            u32::from_le_bytes(s)
-        } else {
-            u32::from_be_bytes(s)
-        } as u64)
+        Some(if le { u32::from_le_bytes(s) } else { u32::from_be_bytes(s) } as u64)
     };
     let u64_at = |o: u64| -> Option<u64> {
         let s = read(o, 8)?;
-        Some(if le {
-            u64::from_le_bytes(s)
-        } else {
-            u64::from_be_bytes(s)
-        })
+        Some(if le { u64::from_le_bytes(s) } else { u64::from_be_bytes(s) })
     };
     let big = u16_at(2) == Some(43);
     let mut at = if big { u64_at(8) } else { u32_at(4) };
@@ -473,20 +438,12 @@ fn tiff_pages_in(r: &mut (impl Read + std::io::Seek), len: u64) -> Vec<u64> {
 fn point_at(b: &mut [u8], at: u64) {
     let le = b.starts_with(b"II");
     if b.get(2..4) == Some(if le { &[43, 0] } else { &[0, 43] }) {
-        let v = if le {
-            at.to_le_bytes()
-        } else {
-            at.to_be_bytes()
-        };
+        let v = if le { at.to_le_bytes() } else { at.to_be_bytes() };
         if let Some(s) = b.get_mut(8..16) {
             s.copy_from_slice(&v);
         }
     } else if let (Ok(at), Some(s)) = (u32::try_from(at), b.get_mut(4..8)) {
-        s.copy_from_slice(&if le {
-            at.to_le_bytes()
-        } else {
-            at.to_be_bytes()
-        });
+        s.copy_from_slice(&if le { at.to_le_bytes() } else { at.to_be_bytes() });
     }
 }
 
@@ -512,12 +469,8 @@ pub(crate) fn info(path: &Path) -> Option<Info> {
     }
     kind_by_name(path)?;
     with_src(path, |src| {
-        let Some(k) = kind(path, src) else {
-            return Ok(None);
-        };
-        Ok(std::panic::catch_unwind(|| info_kind(src, k))
-            .ok()
-            .flatten())
+        let Some(k) = kind(path, src) else { return Ok(None) };
+        Ok(std::panic::catch_unwind(|| info_kind(src, k)).ok().flatten())
     })
     .ok()
     .flatten()
@@ -527,13 +480,7 @@ fn info_kind(src: Src, k: Kind) -> Option<Info> {
     let format = format_name(k);
     let from = |d: &dyn Fn() -> Option<((u32, u32), image::ColorType)>| {
         let ((w, h), c) = d()?;
-        Some(Info {
-            format,
-            width: w.into(),
-            height: h.into(),
-            colours: lib_colours(c),
-            ..Info::default()
-        })
+        Some(Info { format, width: w.into(), height: h.into(), colours: lib_colours(c), ..Info::default() })
     };
     match k {
         #[cfg(feature = "old_formats")]
@@ -582,10 +529,7 @@ pub fn facts(path: &Path) -> Option<Vec<(String, String)>> {
     let i = info(path)?;
     let mut out = vec![
         (t!("facts.format"), i.format.to_string()),
-        (
-            t!("facts.dimensions"),
-            t!("facts.dimensions_value", "width" => i.width, "height" => i.height),
-        ),
+        (t!("facts.dimensions"), t!("facts.dimensions_value", "width" => i.width, "height" => i.height)),
     ];
     if !i.colours.is_empty() {
         out.push((t!("facts.colours"), i.colours));
@@ -613,39 +557,17 @@ pub fn needs_copy(why: impl std::fmt::Display) -> String {
 /// how many pages it has. `bytes`: the picture's bytes, already in memory (one inside an
 /// archive, unpacked once for the whole preview); without them it is read here. `None`: its
 /// first bytes say it is no picture of its kind (a `.hdr` of another program).
-pub fn png(
-    path: &Path,
-    bytes: Option<&[u8]>,
-    page: usize,
-    side: u32,
-    to: &Path,
-) -> Result<Option<usize>, String> {
+pub fn png(path: &Path, bytes: Option<&[u8]>, page: usize, side: u32, to: &Path) -> Result<Option<usize>, String> {
     let picture = match bytes {
-        Some(b) => decode_in(path, Src::Mem(b), page).map_err(|e| {
-            if crate::geo::geotiff_tags(b) {
-                needs_copy(e)
-            } else {
-                e
-            }
-        }),
+        Some(b) => decode_in(path, Src::Mem(b), page).map_err(|e| if crate::geo::geotiff_tags(b) { needs_copy(e) } else { e }),
         None => with_src(path, |src| decode_in(path, src, page)),
     };
-    let Some(Picture { image, pages }) = picture? else {
-        return Ok(None);
-    };
+    let Some(Picture { image, pages }) = picture? else { return Ok(None) };
     let image = DynamicImage::ImageRgba8(image);
-    let image = if image.width().max(image.height()) > side {
-        image.thumbnail(side, side)
-    } else {
-        image
-    };
+    let image = if image.width().max(image.height()) > side { image.thumbnail(side, side) } else { image };
     let tmp = to.with_extension("part");
     let w = std::io::BufWriter::new(File::create(&tmp).map_err(|e| e.to_string())?);
-    let enc = image::codecs::png::PngEncoder::new_with_quality(
-        w,
-        image::codecs::png::CompressionType::Fast,
-        image::codecs::png::FilterType::Adaptive,
-    );
+    let enc = image::codecs::png::PngEncoder::new_with_quality(w, image::codecs::png::CompressionType::Fast, image::codecs::png::FilterType::Adaptive);
     image.write_with_encoder(enc).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, to).map_err(|e| e.to_string())?;
     Ok(Some(pages))
@@ -656,25 +578,15 @@ pub fn png(
 /// picture inside an archive. `None` for bytes it does not read; within `MAX_PIXELS`, no panic.
 pub fn thumbnail(bytes: &[u8], side: u32) -> Option<Vec<u8>> {
     std::panic::catch_unwind(|| {
-        let mut r = image::ImageReader::new(Cursor::new(bytes))
-            .with_guessed_format()
-            .ok()?;
+        let mut r = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?;
         r.limits(limits());
         let d = r.into_decoder().ok()?;
         let (w, h) = d.dimensions();
         check_size(w.into(), h.into()).ok()?;
         let image = DynamicImage::from_decoder(d).ok()?;
-        let image = if image.width().max(image.height()) > side {
-            image.thumbnail(side, side)
-        } else {
-            image
-        };
+        let image = if image.width().max(image.height()) > side { image.thumbnail(side, side) } else { image };
         let mut out = Vec::new();
-        let enc = image::codecs::png::PngEncoder::new_with_quality(
-            &mut out,
-            image::codecs::png::CompressionType::Fast,
-            image::codecs::png::FilterType::Adaptive,
-        );
+        let enc = image::codecs::png::PngEncoder::new_with_quality(&mut out, image::codecs::png::CompressionType::Fast, image::codecs::png::FilterType::Adaptive);
         image.write_with_encoder(enc).ok()?;
         Some(out)
     })
@@ -709,8 +621,7 @@ pub(crate) mod tests {
 
     /// A folder of its own for a test.
     pub fn folder(name: &str) -> std::path::PathBuf {
-        let d =
-            std::env::temp_dir().join(format!("coxswain-pictures-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("coxswain-pictures-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -728,10 +639,7 @@ pub(crate) mod tests {
         let zip = d.join("pics.zip");
         crate::archive::create(&zip, std::slice::from_ref(&ppm)).unwrap();
         let inner = zip.join("a.ppm");
-        let peek = crate::helper::folder()
-            .unwrap()
-            .join(format!("peek-{:?}", std::thread::current().id()))
-            .join(crate::spill::run());
+        let peek = crate::helper::folder().unwrap().join(format!("peek-{:?}", std::thread::current().id())).join(crate::spill::run());
         let copies = || std::fs::read_dir(&peek).map_or(0, |r| r.count());
         let before = copies();
         assert!(readable(&inner), "told by its first bytes, from the zip");
@@ -744,9 +652,7 @@ pub(crate) mod tests {
         assert_eq!(copies(), before, "no copy of it on the disk");
         // A grid's tile: a PNG of at most the side asked for.
         let mut big = Vec::new();
-        DynamicImage::ImageRgba8(RgbaImage::new(600, 300))
-            .write_to(&mut Cursor::new(&mut big), ImageFormat::Png)
-            .unwrap();
+        DynamicImage::ImageRgba8(RgbaImage::new(600, 300)).write_to(&mut Cursor::new(&mut big), ImageFormat::Png).unwrap();
         let tile = image::load_from_memory(&thumbnail(&big, 256).unwrap()).unwrap();
         assert_eq!((tile.width(), tile.height()), (256, 128));
         assert!(thumbnail(b"no picture at all", 256).is_none());
@@ -761,23 +667,12 @@ pub(crate) mod tests {
     fn a_picture_inside_an_archive_is_unpacked_once() {
         let d = folder("unpacked-once");
         let tif = d.join("a.tif");
-        DynamicImage::ImageRgba8(RgbaImage::new(3, 2))
-            .save_with_format(&tif, ImageFormat::Tiff)
-            .unwrap();
+        DynamicImage::ImageRgba8(RgbaImage::new(3, 2)).save_with_format(&tif, ImageFormat::Tiff).unwrap();
         // A directory with no entries, and one whose only entry is GeoTIFF's key directory.
         let spoiled = d.join("spoiled.tif");
         std::fs::write(&spoiled, b"II\x2a\x00\x08\x00\x00\x00\x00\x00").unwrap();
         let geo = d.join("geo.tif");
-        std::fs::write(
-            &geo,
-            [
-                &b"II\x2a\x00\x08\x00\x00\x00\x01\x00"[..],
-                &34735u16.to_le_bytes(),
-                &[0u8; 10],
-            ]
-            .concat(),
-        )
-        .unwrap();
+        std::fs::write(&geo, [&b"II\x2a\x00\x08\x00\x00\x00\x01\x00"[..], &34735u16.to_le_bytes(), &[0u8; 10]].concat()).unwrap();
         let zip = d.join("pics.zip");
         crate::archive::create(&zip, &[tif, spoiled, geo]).unwrap();
         let inner = zip.join("a.tif");
@@ -786,39 +681,18 @@ pub(crate) mod tests {
             f();
             crate::archive::heads() - before
         };
-        assert_eq!(
-            unpacked(&|| assert_eq!(decode(&inner, 0).unwrap().image.dimensions(), (3, 2))),
-            1
-        );
+        assert_eq!(unpacked(&|| assert_eq!(decode(&inner, 0).unwrap().image.dimensions(), (3, 2))), 1);
         assert_eq!(unpacked(&|| assert!(facts(&inner).is_some())), 1);
         let out = d.join("a.png");
-        assert_eq!(
-            unpacked(&|| assert_eq!(png(&inner, None, 0, 2048, &out), Ok(Some(1)))),
-            1
-        );
+        assert_eq!(unpacked(&|| assert_eq!(png(&inner, None, 0, 2048, &out), Ok(Some(1)))), 1);
         let bytes = crate::archive::head(&inner, INSIDE_MAX).unwrap().0;
-        assert_eq!(
-            unpacked(&|| assert_eq!(png(&inner, Some(&bytes), 0, 2048, &out), Ok(Some(1)))),
-            0
-        );
-        let bytes = crate::archive::head(&zip.join("spoiled.tif"), INSIDE_MAX)
-            .unwrap()
-            .0;
+        assert_eq!(unpacked(&|| assert_eq!(png(&inner, Some(&bytes), 0, 2048, &out), Ok(Some(1)))), 0);
+        let bytes = crate::archive::head(&zip.join("spoiled.tif"), INSIDE_MAX).unwrap().0;
         let e = png(&zip.join("spoiled.tif"), Some(&bytes), 0, 2048, &out).unwrap_err();
         assert!(!e.starts_with(NEEDS_COPY), "{e}");
-        let bytes = crate::archive::head(&zip.join("geo.tif"), INSIDE_MAX)
-            .unwrap()
-            .0;
-        assert!(
-            png(&zip.join("geo.tif"), Some(&bytes), 0, 2048, &out)
-                .unwrap_err()
-                .starts_with(NEEDS_COPY)
-        );
-        assert_eq!(
-            png(&zip.join("a.tif"), Some(b"not a TIFF"), 0, 2048, &out),
-            Ok(None),
-            "no picture of its kind"
-        );
+        let bytes = crate::archive::head(&zip.join("geo.tif"), INSIDE_MAX).unwrap().0;
+        assert!(png(&zip.join("geo.tif"), Some(&bytes), 0, 2048, &out).unwrap_err().starts_with(NEEDS_COPY));
+        assert_eq!(png(&zip.join("a.tif"), Some(b"not a TIFF"), 0, 2048, &out), Ok(None), "no picture of its kind");
         let _ = std::fs::remove_dir_all(d);
     }
 
@@ -866,13 +740,7 @@ pub(crate) mod tests {
         let page = |at: u32, next: u32, value: u8| -> Vec<u8> {
             let mut v = vec![];
             let entry = |tag: u16, kind: u16, count: u32, val: u32| -> Vec<u8> {
-                [
-                    tag.to_le_bytes().to_vec(),
-                    kind.to_le_bytes().to_vec(),
-                    count.to_le_bytes().to_vec(),
-                    val.to_le_bytes().to_vec(),
-                ]
-                .concat()
+                [tag.to_le_bytes().to_vec(), kind.to_le_bytes().to_vec(), count.to_le_bytes().to_vec(), val.to_le_bytes().to_vec()].concat()
             };
             let data = at + 2 + 8 * 12 + 4;
             v.extend(8u16.to_le_bytes());
@@ -904,22 +772,12 @@ pub(crate) mod tests {
         assert_eq!(tiff_pages(&bytes).len(), 2);
         // The same with seeks, over the file: what facts reads, never the whole file.
         let mut f = std::fs::File::open(&p).unwrap();
-        assert_eq!(
-            tiff_pages_in(&mut f, bytes.len() as u64),
-            tiff_pages(&bytes)
-        );
+        assert_eq!(tiff_pages_in(&mut f, bytes.len() as u64), tiff_pages(&bytes));
         let a = decode(&p, 0).unwrap();
         let b = decode(&p, 1).unwrap();
-        assert_eq!(
-            (a.pages, a.image.dimensions(), a.image.get_pixel(0, 0)[0]),
-            (2, (2, 1), 10)
-        );
+        assert_eq!((a.pages, a.image.dimensions(), a.image.get_pixel(0, 0)[0]), (2, (2, 1), 10));
         assert_eq!(b.image.get_pixel(1, 0)[0], 200, "the second page");
-        assert_eq!(
-            decode(&p, 9).unwrap().image.get_pixel(0, 0)[0],
-            200,
-            "past the last: the last"
-        );
+        assert_eq!(decode(&p, 9).unwrap().image.get_pixel(0, 0)[0], 200, "past the last: the last");
         let f = facts(&p).unwrap();
         assert!(f.iter().any(|(_, v)| v == "2"), "{f:?}");
         let out = d.join("out.png");
@@ -955,18 +813,12 @@ pub(crate) mod tests {
         qoi.extend(1u32.to_be_bytes());
         qoi.extend([4, 0, 0xfe, 10, 20, 30, 0, 0, 0, 0, 0, 0, 0, 1]);
         std::fs::write(&q, &qoi).unwrap();
-        assert_eq!(
-            decode(&q, 0).unwrap().image.get_pixel(0, 0).0,
-            [10, 20, 30, 255]
-        );
+        assert_eq!(decode(&q, 0).unwrap().image.get_pixel(0, 0).0, [10, 20, 30, 255]);
         // A `.hdr` that is another program's header is no picture: shown as text.
         let h = d.join("scan.hdr");
         std::fs::write(&h, "ENVI\nsamples = 10\n").unwrap();
         assert!(facts(&h).is_none() && decode(&h, 0).is_err() && named(&h));
-        assert!(
-            limits().max_alloc <= Some(512 << 20),
-            "no more than 512 MB for one picture"
-        );
+        assert!(limits().max_alloc <= Some(512 << 20), "no more than 512 MB for one picture");
         // Too many pixels are refused before they are made.
         let big = d.join("big.pgm");
         std::fs::write(&big, b"P5\n100000 100000\n255\n").unwrap();

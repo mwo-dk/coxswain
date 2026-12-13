@@ -132,9 +132,7 @@ pub(crate) fn not_on_disk(path: &Path) -> bool {
 /// take a frame of their thread's stack per folder level, and rayon's 2 MiB overflowed at
 /// about 1,900 nested folders. Called first thing by each app; later calls do nothing.
 pub fn deep_stacks() {
-    let _ = rayon::ThreadPoolBuilder::new()
-        .stack_size(64 << 20)
-        .build_global();
+    let _ = rayon::ThreadPoolBuilder::new().stack_size(64 << 20).build_global();
 }
 
 /// Symlinks are counted, not followed; unreadable parts, and other apps' data on a Mac below

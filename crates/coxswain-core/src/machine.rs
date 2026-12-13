@@ -523,9 +523,7 @@ fn unescape_mountinfo(s: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(s.len());
     let mut i = 0;
     while i < s.len() {
-        let code = s
-            .get(i + 1..i + 4)
-            .filter(|d| s[i] == b'\\' && d.iter().all(|c| (b'0'..=b'7').contains(c)));
+        let code = s.get(i + 1..i + 4).filter(|d| s[i] == b'\\' && d.iter().all(|c| (b'0'..=b'7').contains(c)));
         match code.map(|d| d.iter().fold(0u32, |n, c| n * 8 + u32::from(c - b'0'))) {
             Some(n) if n <= 255 => {
                 out.push(n as u8);
@@ -578,17 +576,7 @@ thread_local! {
     static ONCE: std::cell::RefCell<Option<Option<Vec<PathBuf>>>> = const { std::cell::RefCell::new(None) };
 }
 
-#[cfg(all(
-    test,
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "android",
-        target_os = "illumos",
-        target_os = "solaris"
-    ))
-))]
+#[cfg(all(test, unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 thread_local! {
     /// A test's mount table, in place of the machine's, and how often it was read.
     pub(crate) static TABLE: std::cell::RefCell<Option<Vec<PathBuf>>> = const { std::cell::RefCell::new(None) };
@@ -615,16 +603,7 @@ pub(crate) fn mounts_once<R>(f: impl FnOnce() -> R) -> R {
 
 /// Every mount point, the kernel's own file systems too, as the freedesktop.org bins are
 /// looked for (the trash crate's `trash_folders`), read once in `mounts_once`.
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "android",
-        target_os = "illumos",
-        target_os = "solaris"
-    ))
-))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 pub(crate) fn mount_points() -> Vec<PathBuf> {
     if let Some(Some(m)) = ONCE.with_borrow(Clone::clone) {
         return m;
@@ -641,16 +620,7 @@ pub(crate) fn mount_points() -> Vec<PathBuf> {
 /// The mount table as it is: Linux's mountinfo, the BSDs' getfsstat(2) into a buffer of our own
 /// (getmntinfo's is shared with the trash crate's listing), without asking any file system (a
 /// dead network share would hang). None elsewhere.
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "android",
-        target_os = "illumos",
-        target_os = "solaris"
-    ))
-))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 fn read_mount_points() -> Vec<PathBuf> {
     #[cfg(test)]
     {
@@ -660,7 +630,9 @@ fn read_mount_points() -> Vec<PathBuf> {
         }
     }
     #[cfg(target_os = "linux")]
-    return mountinfo(&read_mountinfo()).map(|m| m.point).collect();
+    return mountinfo(&read_mountinfo())
+        .map(|m| m.point)
+        .collect();
     #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
     return {
         use std::ffi::CStr;
@@ -690,9 +662,7 @@ fn read_mount_points() -> Vec<PathBuf> {
         let mut cap = n + 8;
         loop {
             let mut all: Vec<St> = Vec::with_capacity(cap);
-            let Ok(got) = usize::try_from(fill(all.as_mut_ptr(), all.capacity())) else {
-                return vec![];
-            };
+            let Ok(got) = usize::try_from(fill(all.as_mut_ptr(), all.capacity())) else { return vec![] };
             if got >= all.capacity() {
                 cap = all.capacity() * 2;
                 continue;
@@ -704,20 +674,11 @@ fn read_mount_points() -> Vec<PathBuf> {
                 // As the bins' list (the trash crate) leaves out one with no device named.
                 .filter(|f| f.f_mntfromname[0] != 0)
                 // SAFETY: the name ends with a NUL inside its array.
-                .map(|f| {
-                    PathBuf::from(std::ffi::OsStr::from_bytes(
-                        unsafe { CStr::from_ptr(f.f_mntonname.as_ptr()) }.to_bytes(),
-                    ))
-                })
+                .map(|f| PathBuf::from(std::ffi::OsStr::from_bytes(unsafe { CStr::from_ptr(f.f_mntonname.as_ptr()) }.to_bytes())))
                 .collect();
         }
     };
-    #[cfg(not(any(
-        target_os = "linux",
-        target_os = "freebsd",
-        target_os = "netbsd",
-        target_os = "openbsd"
-    )))]
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd")))]
     vec![]
 }
 
@@ -790,10 +751,7 @@ fn volume_of(path: &Path) -> Option<(String, PathBuf)> {
 #[cfg(target_os = "linux")]
 fn locate_on(id: &str, inside: &Path) -> Option<PathBuf> {
     // A share is found only where it was mounted: by its path, as the docs say.
-    if let Some(m) = all_mounts()
-        .into_iter()
-        .find(|m| share_id(m).as_deref() == Some(id))
-    {
+    if let Some(m) = all_mounts().into_iter().find(|m| share_id(m).as_deref() == Some(id)) {
         return under(&m.point, &m.root, inside);
     }
     let (_, device) = uuids().into_iter().find(|(u, _)| u == id)?;
@@ -853,11 +811,7 @@ fn mount_of(path: &Path) -> Option<PathBuf> {
         if libc::statfs(c.as_ptr(), &mut st) != 0 {
             return None;
         }
-        Some(PathBuf::from(
-            CStr::from_ptr(st.f_mntonname.as_ptr())
-                .to_string_lossy()
-                .into_owned(),
-        ))
+        Some(PathBuf::from(CStr::from_ptr(st.f_mntonname.as_ptr()).to_string_lossy().into_owned()))
     }
 }
 
@@ -884,11 +838,7 @@ fn locate_on(id: &str, inside: &Path) -> Option<PathBuf> {
         .flatten()?;
     // Through its firmlink when there is one: the path the folder was read by.
     let firmlinked = Path::new("/").join(inside);
-    Some(if point != Path::new("/") && same(&firmlinked, &at) {
-        firmlinked
-    } else {
-        at
-    })
+    Some(if point != Path::new("/") && same(&firmlinked, &at) { firmlinked } else { at })
 }
 
 /// The serial of the volume at a drive root such as `D:\`.
@@ -958,37 +908,17 @@ mod tests {
                     4 1 0:42 / /mnt/auto rw - autofs systemd-1 rw\n";
         let at = |p: &str| holding(mountinfo(text.as_bytes()).collect(), Path::new(p));
         let share = at("/mnt/share/papers").unwrap();
-        assert_eq!(
-            share_id(&share).as_deref(),
-            Some("nas:/export on /mnt/share")
-        );
-        assert_eq!(
-            under(&share.point, &share.root, Path::new("/papers")),
-            Some(PathBuf::from("/mnt/share/papers"))
-        );
-        assert_eq!(
-            share_id(&at("/mnt/bound/x").unwrap()).as_deref(),
-            Some("tmpfs on /mnt/bound")
-        );
-        assert_eq!(
-            share_id(&at("/home/a").unwrap()),
-            None,
-            "a device: its UUID tells it"
-        );
+        assert_eq!(share_id(&share).as_deref(), Some("nas:/export on /mnt/share"));
+        assert_eq!(under(&share.point, &share.root, Path::new("/papers")), Some(PathBuf::from("/mnt/share/papers")));
+        assert_eq!(share_id(&at("/mnt/bound/x").unwrap()).as_deref(), Some("tmpfs on /mnt/bound"));
+        assert_eq!(share_id(&at("/home/a").unwrap()), None, "a device: its UUID tells it");
         assert_eq!(at("/mnt/sharex").unwrap().point, Path::new("/"));
-        assert_eq!(
-            at("/mnt/auto/x").unwrap().point,
-            Path::new("/"),
-            "an automount point, its share away"
-        );
+        assert_eq!(at("/mnt/auto/x").unwrap().point, Path::new("/"), "an automount point, its share away");
         // The temporary folder, when it is on such a mount: told so, and found again there.
         let here = std::env::temp_dir();
         if let Some(id) = holding(all_mounts(), &here).as_ref().and_then(share_id) {
             let (got, inside) = volume(&here).unwrap();
-            assert_eq!(
-                (got.as_str(), locate(&id, &inside)),
-                (id.as_str(), Some(here.clone()))
-            );
+            assert_eq!((got.as_str(), locate(&id, &inside)), (id.as_str(), Some(here.clone())));
         }
     }
 
@@ -1017,10 +947,7 @@ mod tests {
         // Any octal escape the kernel writes is undone (`#` as `\043` in a share's source); a
         // backslash before anything else stays as it is.
         let m: Vec<_> = mountinfo(b"1 0 0:40 / /mnt/x\\ rw - cifs //nas/c\\043 rw\n2 0 0:41 / /mnt/\\9\\400 rw - nfs a rw\n").collect();
-        assert_eq!(
-            (m[0].point.as_path(), m[0].source.as_str()),
-            (Path::new("/mnt/x\\"), "//nas/c#")
-        );
+        assert_eq!((m[0].point.as_path(), m[0].source.as_str()), (Path::new("/mnt/x\\"), "//nas/c#"));
         assert_eq!(m[1].point, Path::new("/mnt/\\9\\400"));
     }
 
@@ -1035,10 +962,7 @@ mod tests {
         assert_eq!(m.len(), 3);
         assert_eq!(m[1].point.as_os_str().as_bytes(), b"/mnt/\xe9t\xe9 x");
         assert_eq!(m[1].source, "/dev/sdb1");
-        assert_eq!(
-            (m[2].point.as_path(), m[2].source.as_str()),
-            (Path::new("/mnt/share"), "nas:/\u{fffd}")
-        );
+        assert_eq!((m[2].point.as_path(), m[2].source.as_str()), (Path::new("/mnt/share"), "nas:/\u{fffd}"));
     }
 
     #[test]
@@ -1158,11 +1082,7 @@ mod tests {
         if std::env::current_dir().unwrap().starts_with("/Users") {
             let here = std::env::current_dir().unwrap();
             let point = mount_of(&here);
-            assert!(
-                volume(&here).is_some(),
-                "{here:?} on {point:?}: {:?}",
-                point.as_deref().and_then(diskutil)
-            );
+            assert!(volume(&here).is_some(), "{here:?} on {point:?}: {:?}", point.as_deref().and_then(diskutil));
         }
         assert_eq!(locate("no-such-disk", Path::new("/")), None);
         assert_eq!(
@@ -1222,12 +1142,7 @@ mod tests {
 
     /// The bins' mount points hold `/` and every mount the sidebar shows (NetBSD's first count
     /// of them was 0, so no disk there had a bin of its own).
-    #[cfg(any(
-        target_os = "linux",
-        target_os = "freebsd",
-        target_os = "netbsd",
-        target_os = "openbsd"
-    ))]
+    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
     #[test]
     fn mount_points_hold_the_root_and_every_mount() {
         // The sidebar's list (getmntinfo) first: a mount made between the two is in both.
@@ -1236,12 +1151,7 @@ mod tests {
         let points = mount_points();
         assert!(points.iter().any(|p| p == Path::new("/")), "{points:?}");
         #[cfg(not(target_os = "linux"))]
-        assert!(
-            shown
-                .iter()
-                .all(|m| m.device.is_empty() || points.contains(&m.mount)),
-            "{points:?}"
-        );
+        assert!(shown.iter().all(|m| m.device.is_empty() || points.contains(&m.mount)), "{points:?}");
     }
 
     #[test]

@@ -128,10 +128,7 @@ pub struct Plan {
 impl Plan {
     /// What it holds, in one line: the steps of each kind, what is kept, what was left out.
     pub fn summary(&self) -> String {
-        let to = self.to.file_name().map_or_else(
-            || self.to.display().to_string(),
-            |n| n.to_string_lossy().into_owned(),
-        );
+        let to = self.to.file_name().map_or_else(|| self.to.display().to_string(), |n| n.to_string_lossy().into_owned());
         let mut s = t!("sync.planned", "n" => self.total, "copies" => self.copies, "replaces" => self.replaces, "deletes" => self.deletes, "size" => crate::settings::human(self.bytes));
         if self.extra > 0 {
             s += &format!(" · {}", t!("sync.extra", "n" => self.extra, "dir" => to));
@@ -178,18 +175,11 @@ pub struct Progress {
 }
 
 fn shown(rel: &[OsString]) -> String {
-    rel.iter()
-        .map(|n| n.to_string_lossy())
-        .collect::<Vec<_>>()
-        .join("/")
+    rel.iter().map(|n| n.to_string_lossy()).collect::<Vec<_>>().join("/")
 }
 
 fn lines(said: Said, out: &mut Vec<String>) {
-    out.extend(
-        said.lines
-            .into_iter()
-            .map(|(p, why)| format!("{}: {why}", p.display())),
-    );
+    out.extend(said.lines.into_iter().map(|(p, why)| format!("{}: {why}", p.display())));
     if said.more > 0 {
         out.push(t!("attrs.left_out", "n" => said.more));
     }
@@ -198,14 +188,8 @@ fn lines(said: Said, out: &mut Vec<String>) {
 /// Why `from` and `to` cannot be made alike, if they cannot: not two folders on this computer
 /// (an archive, an image, a snapshot, a history), the same folder, or one inside the other.
 pub fn check(from: &Path, to: &Path) -> Result<(), String> {
-    let real = |p: &Path| {
-        std::fs::canonicalize(p)
-            .ok()
-            .filter(|r| std::fs::symlink_metadata(r).is_ok_and(|m| m.is_dir()))
-    };
-    let (Some(a), Some(b)) = (real(from), real(to)) else {
-        return Err(t!("sync.not_here"));
-    };
+    let real = |p: &Path| std::fs::canonicalize(p).ok().filter(|r| std::fs::symlink_metadata(r).is_ok_and(|m| m.is_dir()));
+    let (Some(a), Some(b)) = (real(from), real(to)) else { return Err(t!("sync.not_here")) };
     if a.starts_with(&b) || b.starts_with(&a) {
         return Err(t!("sync.nested"));
     }
@@ -232,11 +216,7 @@ impl Applied {
     /// says it.
     pub fn kept_text(&self) -> Option<String> {
         let p = self.kept_at.as_ref()?;
-        Some(if cfg!(windows) {
-            t!("sync.kept_windows", "path" => p.display())
-        } else {
-            t!("sync.kept", "path" => p.display())
-        })
+        Some(if cfg!(windows) { t!("sync.kept_windows", "path" => p.display()) } else { t!("sync.kept", "path" => p.display()) })
     }
 }
 
@@ -268,10 +248,7 @@ impl Undo {
     /// only once empty), then what it set aside put back where it was, never over what is there.
     /// `restore` brings the folder aside back out of the bin. How many were undone, and why the
     /// others were not.
-    pub fn undo(
-        &self,
-        restore: impl Fn(&Path, &Path) -> std::io::Result<()>,
-    ) -> (usize, Vec<String>) {
+    pub fn undo(&self, restore: impl Fn(&Path, &Path) -> std::io::Result<()>) -> (usize, Vec<String>) {
         imp::undo(self, restore)
     }
 }
@@ -297,27 +274,14 @@ mod imp {
 
     impl Planner<'_> {
         fn path(&self, side: usize, rel: &[OsString]) -> PathBuf {
-            let root = if side == 0 {
-                &self.plan.from
-            } else {
-                &self.plan.to
-            };
+            let root = if side == 0 { &self.plan.from } else { &self.plan.to };
             rel.iter().fold(root.clone(), |p, n| p.join(n))
         }
 
-        fn push(
-            &mut self,
-            rel: Rel,
-            act: Act,
-            src: Option<Stat>,
-            dst: Option<Stat>,
-            inside: Option<Inside>,
-            dst_name: Option<OsString>,
-        ) {
+        fn push(&mut self, rel: Rel, act: Act, src: Option<Stat>, dst: Option<Stat>, inside: Option<Inside>, dst_name: Option<OsString>) {
             if self.plan.total >= MOST {
                 if !self.full {
-                    self.said
-                        .say(&self.path(1, &rel), t!("pinned.full", "n" => MOST));
+                    self.said.say(&self.path(1, &rel), t!("pinned.full", "n" => MOST));
                     self.full = true;
                 }
                 return;
@@ -335,24 +299,10 @@ mod imp {
             if self.plan.rows.len() < SHOWN {
                 let older = matches!((src, dst), (Some(a), Some(b)) if a.kind == Kind::File && b.kind == Kind::File && a.modified.0 + SLACK < b.modified.0);
                 let is_dir = shown_stat.kind == Kind::Dir || inside.is_some();
-                self.plan.rows.push(Row {
-                    path: shown(&rel),
-                    act,
-                    is_dir,
-                    size: shown_stat.size,
-                    older,
-                    inside: inside.as_ref().map(|i| i.len()),
-                });
+                self.plan.rows.push(Row { path: shown(&rel), act, is_dir, size: shown_stat.size, older, inside: inside.as_ref().map(|i| i.len()) });
             }
             let dst_name = dst_name.filter(|n| Some(n) != rel.last());
-            self.steps.push(Step {
-                rel,
-                act,
-                src,
-                dst,
-                inside,
-                dst_name,
-            });
+            self.steps.push(Step { rel, act, src, dst, inside, dst_name });
         }
 
         fn busy(&self) -> bool {
@@ -371,14 +321,7 @@ mod imp {
                 return Ok(None);
             }
             let name = rel.last().cloned().unwrap_or_default();
-            let r = d.sub(&name, y.id, false).and_then(|sub| {
-                tree(
-                    &sub,
-                    self.devs[1],
-                    self.deepest.saturating_sub(rel.len()),
-                    self.stop,
-                )
-            });
+            let r = d.sub(&name, y.id, false).and_then(|sub| tree(&sub, self.devs[1], self.deepest.saturating_sub(rel.len()), self.stop));
             match r {
                 Ok(v) => Ok(Some(Arc::new(v))),
                 Err(e) => {
@@ -390,32 +333,17 @@ mod imp {
 
         /// A source entry to copy over (`dst`: what it replaces, in `d`, and its own name), and
         /// all inside it when a folder.
-        fn copy(
-            &mut self,
-            s: &Dir,
-            d: Option<&Dir>,
-            rel: Rel,
-            a: Stat,
-            dst: Option<(Stat, OsString)>,
-        ) {
+        fn copy(&mut self, s: &Dir, d: Option<&Dir>, rel: Rel, a: Stat, dst: Option<(Stat, OsString)>) {
             match a.kind {
                 Kind::Other => return self.said.say(&self.path(0, &rel), t!("pinned.special")),
                 // Making a link needs a right of its own on Windows: links are left out there.
-                Kind::Link if cfg!(windows) => {
-                    return self.said.say(&self.path(0, &rel), t!("pinned.link"));
-                }
+                Kind::Link if cfg!(windows) => return self.said.say(&self.path(0, &rel), t!("pinned.link")),
                 // Windows lets anyone link a file they cannot read into a folder they can write:
                 // its bytes would be copied with this user's rights. Another name of a file is
                 // left out there.
-                Kind::File if cfg!(windows) && a.nlink > 1 => {
-                    return self.said.say(&self.path(0, &rel), t!("pinned.hard_link"));
-                }
-                Kind::Dir if a.id.dev != self.devs[0] => {
-                    return self.said.say(&self.path(0, &rel), t!("pinned.other_disk"));
-                }
-                Kind::Dir if self.a_root(&a.id) => {
-                    return self.said.say(&self.path(0, &rel), t!("sync.nested"));
-                }
+                Kind::File if cfg!(windows) && a.nlink > 1 => return self.said.say(&self.path(0, &rel), t!("pinned.hard_link")),
+                Kind::Dir if a.id.dev != self.devs[0] => return self.said.say(&self.path(0, &rel), t!("pinned.other_disk")),
+                Kind::Dir if self.a_root(&a.id) => return self.said.say(&self.path(0, &rel), t!("sync.nested")),
                 _ => {}
             }
             let (dst, dst_name) = dst.unzip();
@@ -426,11 +354,7 @@ mod imp {
                 },
                 _ => None,
             };
-            let act = if dst.is_some() {
-                Act::Replace
-            } else {
-                Act::Copy
-            };
+            let act = if dst.is_some() { Act::Replace } else { Act::Copy };
             self.push(rel.clone(), act, Some(a), dst, inside, dst_name);
             if a.kind == Kind::Dir {
                 let name = rel.last().cloned().unwrap_or_default();
@@ -447,10 +371,7 @@ mod imp {
                 return;
             }
             if rel.len() >= self.deepest {
-                return self.said.say(
-                    &self.path(0, &rel),
-                    t!("pinned.too_deep", "n" => self.deepest),
-                );
+                return self.said.say(&self.path(0, &rel), t!("pinned.too_deep", "n" => self.deepest));
             }
             let fold = folds(s, d);
             let list = |side: usize, dir: &Dir, me: &mut Self| match dir.names() {
@@ -479,19 +400,13 @@ mod imp {
                     (Some(_), None) => std::cmp::Ordering::Less,
                     _ => std::cmp::Ordering::Greater,
                 };
-                let name = if order == std::cmp::Ordering::Greater {
-                    b[j].clone()
-                } else {
-                    a[i].clone()
-                };
+                let name = if order == std::cmp::Ordering::Greater { b[j].clone() } else { a[i].clone() };
                 let dst_name = (order != std::cmp::Ordering::Less).then(|| b[j].clone());
                 let mut sub = rel.clone();
                 sub.push(name.clone());
                 self.progress.files.fetch_add(1, Ordering::Relaxed);
                 let sa = (order != std::cmp::Ordering::Greater).then(|| s.stat_at(&name));
-                let sb = (order != std::cmp::Ordering::Less)
-                    .then(|| d.map(|d| d.stat_at(&name)))
-                    .flatten();
+                let sb = (order != std::cmp::Ordering::Less).then(|| d.map(|d| d.stat_at(&name))).flatten();
                 if order != std::cmp::Ordering::Greater {
                     i += 1;
                 }
@@ -527,13 +442,7 @@ mod imp {
                             self.plan.extra += 1;
                         }
                     }
-                    (Some(x), Some(y)) => self.both(
-                        s,
-                        d.expect("listed"),
-                        sub,
-                        x,
-                        (y, dst_name.expect("on both")),
-                    ),
+                    (Some(x), Some(y)) => self.both(s, d.expect("listed"), sub, x, (y, dst_name.expect("on both"))),
                     (None, None) => {}
                 }
             }
@@ -581,13 +490,11 @@ mod imp {
                             },
                         }
                 }
-                (Kind::Link, Kind::Link) => {
-                    match (s.read_link(&name, x.id), d.read_link(&name, y.id)) {
-                        (Ok(a), Ok(b)) => a == b,
-                        (Err(e), _) => return self.said.say(&self.path(0, &rel), e.to_string()),
-                        (_, Err(e)) => return self.said.say(&self.path(1, &rel), e.to_string()),
-                    }
-                }
+                (Kind::Link, Kind::Link) => match (s.read_link(&name, x.id), d.read_link(&name, y.id)) {
+                    (Ok(a), Ok(b)) => a == b,
+                    (Err(e), _) => return self.said.say(&self.path(0, &rel), e.to_string()),
+                    (_, Err(e)) => return self.said.say(&self.path(1, &rel), e.to_string()),
+                },
                 _ => false,
             };
             if !alike {
@@ -616,19 +523,10 @@ mod imp {
         #[cfg(windows)]
         if fold {
             use std::os::windows::ffi::OsStrExt;
-            let (x, y): (Vec<u16>, Vec<u16>) =
-                (a.encode_wide().collect(), b.encode_wide().collect());
+            let (x, y): (Vec<u16>, Vec<u16>) = (a.encode_wide().collect(), b.encode_wide().collect());
             // SAFETY: two buffers of the lengths given. CSTR_LESS_THAN 1, CSTR_EQUAL 2,
             // CSTR_GREATER_THAN 3; 0 on failure, never for names this short.
-            let r = unsafe {
-                windows_sys::Win32::Globalization::CompareStringOrdinal(
-                    x.as_ptr(),
-                    x.len() as i32,
-                    y.as_ptr(),
-                    y.len() as i32,
-                    1,
-                )
-            };
+            let r = unsafe { windows_sys::Win32::Globalization::CompareStringOrdinal(x.as_ptr(), x.len() as i32, y.as_ptr(), y.len() as i32, 1) };
             return (r - 2).cmp(&0);
         }
         let _ = fold;
@@ -642,24 +540,10 @@ mod imp {
     /// Every entry in the folder `d`, by its path under it, through folder handles, never
     /// through a link; refused when a folder in it is on another disk or more than `deepest`
     /// down.
-    fn tree(
-        d: &Dir,
-        dev: u64,
-        deepest: usize,
-        stop: &AtomicBool,
-    ) -> std::io::Result<Vec<(Rel, Id)>> {
-        fn go(
-            d: &Dir,
-            rel: &mut Rel,
-            dev: u64,
-            left: usize,
-            stop: &AtomicBool,
-            out: &mut Vec<(Rel, Id)>,
-        ) -> std::io::Result<()> {
+    fn tree(d: &Dir, dev: u64, deepest: usize, stop: &AtomicBool) -> std::io::Result<Vec<(Rel, Id)>> {
+        fn go(d: &Dir, rel: &mut Rel, dev: u64, left: usize, stop: &AtomicBool, out: &mut Vec<(Rel, Id)>) -> std::io::Result<()> {
             if left == 0 {
-                return Err(std::io::Error::other(
-                    t!("pinned.too_deep", "n" => crate::pinned::deepest()),
-                ));
+                return Err(std::io::Error::other(t!("pinned.too_deep", "n" => crate::pinned::deepest())));
             }
             for name in d.names()? {
                 if stop.load(Ordering::Relaxed) {
@@ -670,11 +554,7 @@ mod imp {
                 // A pipe set aside cannot be moved into a bin on another disk: left as it is.
                 if st.kind == Kind::Other {
                     let at = rel.iter().fold(PathBuf::new(), |p, n| p.join(n));
-                    return Err(std::io::Error::other(format!(
-                        "{}: {}",
-                        at.display(),
-                        t!("pinned.special")
-                    )));
+                    return Err(std::io::Error::other(format!("{}: {}", at.display(), t!("pinned.special"))));
                 }
                 out.push((rel.clone(), st.id));
                 if st.kind == Kind::Dir {
@@ -694,23 +574,10 @@ mod imp {
 
     /// Plan making `to` like `from`: every entry to copy over and to replace, and with `delete`
     /// every one only in `to` to delete (to the bin). Nothing is changed.
-    pub fn plan(
-        from: &Path,
-        to: &Path,
-        mode: Mode,
-        delete: bool,
-        stop: &AtomicBool,
-        progress: &Progress,
-    ) -> Result<Plan, String> {
+    pub fn plan(from: &Path, to: &Path, mode: Mode, delete: bool, stop: &AtomicBool, progress: &Progress) -> Result<Plan, String> {
         check(from, to)?;
-        let (s, d) = (
-            Dir::root(from).map_err(|e| format!("{}: {e}", from.display()))?,
-            Dir::root(to).map_err(|e| format!("{}: {e}", to.display()))?,
-        );
-        let (a, b) = (
-            s.stat().map_err(|e| e.to_string())?,
-            d.stat().map_err(|e| e.to_string())?,
-        );
+        let (s, d) = (Dir::root(from).map_err(|e| format!("{}: {e}", from.display()))?, Dir::root(to).map_err(|e| format!("{}: {e}", to.display()))?);
+        let (a, b) = (s.stat().map_err(|e| e.to_string())?, d.stat().map_err(|e| e.to_string())?);
         // One folder by two paths (a bind mount): never made like itself.
         if a.id.same_file(&b.id) {
             return Err(t!("sync.nested"));
@@ -720,18 +587,9 @@ mod imp {
             delete,
             stop,
             progress,
-            plan: Plan {
-                token: crate::pinned::token(),
-                from: from.to_path_buf(),
-                to: to.to_path_buf(),
-                roots: [Some(a), Some(b)],
-                ..Default::default()
-            },
+            plan: Plan { token: crate::pinned::token(), from: from.to_path_buf(), to: to.to_path_buf(), roots: [Some(a), Some(b)], ..Default::default() },
             steps: vec![],
-            dirs: [
-                HashMap::from([(vec![], a.id)]),
-                HashMap::from([(vec![], b.id)]),
-            ],
+            dirs: [HashMap::from([(vec![], a.id)]), HashMap::from([(vec![], b.id)])],
             devs: [a.id.dev, b.id.dev],
             said: Said::default(),
             deepest: crate::pinned::deepest(),
@@ -764,10 +622,7 @@ mod imp {
 
     impl Held {
         fn new(root: Dir) -> Held {
-            Held {
-                stack: vec![(vec![], root, None)],
-                lost: Default::default(),
-            }
+            Held { stack: vec![(vec![], root, None)], lost: Default::default() }
         }
 
         fn leave_to(&mut self, rel: &[OsString], said: &mut Vec<String>, root: &Path) {
@@ -776,12 +631,7 @@ mod imp {
                 if let Some(was) = made
                     && let Err(e) = dir.finish(&was)
                 {
-                    said.push(format!(
-                        "{}: {e}",
-                        r.iter()
-                            .fold(root.to_path_buf(), |p, n| p.join(n))
-                            .display()
-                    ));
+                    said.push(format!("{}: {e}", r.iter().fold(root.to_path_buf(), |p, n| p.join(n)).display()));
                 }
             }
         }
@@ -790,13 +640,7 @@ mod imp {
             self.lost.insert(rel.to_vec());
         }
 
-        fn at(
-            &mut self,
-            rel: &[OsString],
-            ids: impl Fn(&[OsString]) -> Option<Id>,
-            said: &mut Vec<String>,
-            root: &Path,
-        ) -> Option<&Dir> {
+        fn at(&mut self, rel: &[OsString], ids: impl Fn(&[OsString]) -> Option<Id>, said: &mut Vec<String>, root: &Path) -> Option<&Dir> {
             if (0..=rel.len()).any(|n| self.lost.contains(&rel[..n])) {
                 return None;
             }
@@ -805,18 +649,11 @@ mod imp {
                 let here = &self.stack.last().expect("held").1;
                 let next: Rel = rel[..self.stack.last().expect("held").0.len() + 1].to_vec();
                 let name = next.last().expect("a name");
-                let opened = ids(&next)
-                    .ok_or_else(crate::pinned::changed)
-                    .and_then(|id| here.sub(name, id, true));
+                let opened = ids(&next).ok_or_else(crate::pinned::changed).and_then(|id| here.sub(name, id, true));
                 match opened {
                     Ok(d) => self.stack.push((next, d, None)),
                     Err(e) => {
-                        said.push(format!(
-                            "{}: {e}",
-                            next.iter()
-                                .fold(root.to_path_buf(), |p, n| p.join(n))
-                                .display()
-                        ));
+                        said.push(format!("{}: {e}", next.iter().fold(root.to_path_buf(), |p, n| p.join(n)).display()));
                         self.lost.insert(next);
                         return None;
                     }
@@ -833,11 +670,7 @@ mod imp {
     /// The name of the folder aside: when, and which run.
     fn aside_name() -> OsString {
         let now = crate::clock::now_local("%Y%m%d-%H%M%S");
-        OsString::from(format!(
-            "{ASIDE}{now}-{}-{}",
-            crate::spill::run(),
-            crate::pinned::token()
-        ))
+        OsString::from(format!("{ASIDE}{now}-{}-{}", crate::spill::run(), crate::pinned::token()))
     }
 
     /// The name of the `k`th entry set aside: its number, and as much of its own name as fits.
@@ -872,19 +705,9 @@ mod imp {
         // only by path (the shell's), which a junction swapped in there would lead elsewhere,
         // and the folder held by its handle is what undo works through.
         if cfg!(windows) {
-            return apply_to(plan, stop, progress, |_| {
-                Err(std::io::Error::other(t!("undo.no_trash")))
-            });
+            return apply_to(plan, stop, progress, |_| Err(std::io::Error::other(t!("undo.no_trash"))));
         }
-        crate::machine::mounts_once(|| {
-            apply_to(plan, stop, progress, |p| {
-                if crate::fs::trash_takes(&[p.to_path_buf()]) && crate::fs::trash_renames(p) {
-                    crate::fs::trash_named(p, None)
-                } else {
-                    Err(std::io::Error::other(t!("undo.no_trash")))
-                }
-            })
-        })
+        crate::machine::mounts_once(|| apply_to(plan, stop, progress, |p| if crate::fs::trash_takes(&[p.to_path_buf()]) && crate::fs::trash_renames(p) { crate::fs::trash_named(p, None) } else { Err(std::io::Error::other(t!("undo.no_trash"))) }))
     }
 
     /// What is copied over, reached as planned.
@@ -895,12 +718,7 @@ mod imp {
     }
 
     /// `apply`, the folder aside going to the bin through `trash` (its name in Coxswain's own).
-    pub(super) fn apply_to(
-        plan: &Plan,
-        stop: &AtomicBool,
-        progress: &Progress,
-        trash: impl Fn(&Path) -> std::io::Result<Option<String>>,
-    ) -> Result<Applied, String> {
+    pub(super) fn apply_to(plan: &Plan, stop: &AtomicBool, progress: &Progress, trash: impl Fn(&Path) -> std::io::Result<Option<String>>) -> Result<Applied, String> {
         let (from, to) = (&plan.from, &plan.to);
         let open = |p: &Path, want: Option<Stat>| -> Result<Dir, String> {
             let d = Dir::root(p).map_err(|e| format!("{}: {e}", p.display()))?;
@@ -913,21 +731,12 @@ mod imp {
         let (s, d) = (open(from, plan.roots[0])?, open(to, plan.roots[1])?);
         let root = d.try_clone().map_err(|e| e.to_string())?;
         let mut failed = vec![];
-        let mut undo = Undo {
-            to: to.clone(),
-            dirs: plan.dirs[1].clone(),
-            made: vec![],
-            kept: vec![],
-            aside: None,
-            trashed: None,
-        };
+        let mut undo = Undo { to: to.clone(), dirs: plan.dirs[1].clone(), made: vec![], kept: vec![], aside: None, trashed: None };
         // What is replaced or deleted goes into a folder of the run's own at the target's top.
         let mut note = None;
         let aside = if plan.steps.iter().any(|s| s.act != Act::Copy) {
             let name = aside_name();
-            let a = root
-                .make_dir(&name)
-                .map_err(|e| format!("{}: {e}", to.join(&name).display()))?;
+            let a = root.make_dir(&name).map_err(|e| format!("{}: {e}", to.join(&name).display()))?;
             let st = a.stat().map_err(|e| e.to_string())?;
             // Noted until it went to the bin: a run cut short leaves it for the next start.
             note = super::super::aside::note(&to.join(&name));
@@ -944,10 +753,7 @@ mod imp {
                 break;
             }
             progress.files.store(k + 1, Ordering::Relaxed);
-            let (parent, name) = (
-                &step.rel[..step.rel.len() - 1],
-                step.rel.last().expect("a name"),
-            );
+            let (parent, name) = (&step.rel[..step.rel.len() - 1], step.rel.last().expect("a name"));
             let at = |side: &Path| step.rel.iter().fold(side.to_path_buf(), |p, n| p.join(n));
             let ids = |r: &[OsString]| made_dirs.get(r).or_else(|| plan.dirs[1].get(r)).copied();
             if dst.at(parent, ids, &mut failed, to).is_none() {
@@ -958,9 +764,7 @@ mod imp {
             let source = match step.src {
                 None => None,
                 Some(was) => {
-                    let Some(sd) =
-                        src.at(parent, |r| plan.dirs[0].get(r).copied(), &mut failed, from)
-                    else {
+                    let Some(sd) = src.at(parent, |r| plan.dirs[0].get(r).copied(), &mut failed, from) else {
                         dst.lost(&step.rel);
                         continue;
                     };
@@ -994,13 +798,7 @@ mod imp {
                     Some(inside) => dd
                         .sub(there, was.id, false)
                         .and_then(|sub| tree(&sub, was.id.dev, usize::MAX, stop))
-                        .and_then(|now| {
-                            if now == **inside {
-                                Ok(())
-                            } else {
-                                Err(crate::pinned::changed())
-                            }
-                        }),
+                        .and_then(|now| if now == **inside { Ok(()) } else { Err(crate::pinned::changed()) }),
                 };
                 if let Err(e) = unchanged.and_then(|()| dd.move_to(there, was.id, a, &k_name)) {
                     failed.push(format!("{}: {e}", at(to).display()));
@@ -1014,9 +812,7 @@ mod imp {
                 }
                 kept = Some((k_name, was));
             }
-            let Some((was, source)) = source else {
-                continue;
-            };
+            let Some((was, source)) = source else { continue };
             // A file comes in under a passing name: noted, so a crash leaves it for the next start.
             if matches!(source, From::File(_)) {
                 crate::spill::staging_in(at(to).parent().unwrap_or(to));
@@ -1042,11 +838,7 @@ mod imp {
                         undo.dirs.insert(step.rel.clone(), m.id);
                         dst.stack.push((step.rel.clone(), nd, Some(was)));
                     }
-                    if step.act == Act::Replace {
-                        replaced += 1
-                    } else {
-                        copied += 1
-                    }
+                    if step.act == Act::Replace { replaced += 1 } else { copied += 1 }
                 }
                 Err(e) => {
                     // A replace that could not be made: what was there comes back at once.
@@ -1056,8 +848,7 @@ mod imp {
                         undo.kept.push((back, k_name, old));
                         failed.push(format!("{}: {e}", at(to).display()));
                     }
-                    let stopped =
-                        stop.load(Ordering::Relaxed) && e.kind() == std::io::ErrorKind::Interrupted;
+                    let stopped = stop.load(Ordering::Relaxed) && e.kind() == std::io::ErrorKind::Interrupted;
                     if !stopped || step.act == Act::Replace {
                         failed.push(format!("{}: {e}", at(to).display()));
                     }
@@ -1083,18 +874,11 @@ mod imp {
             } else {
                 // Only while the target's path still leads to the very folder held, and the
                 // name in it to the very folder aside.
-                let same = Dir::root(to)
-                    .and_then(|r| r.stat())
-                    .is_ok_and(|now| now.id.same_file(&st_root(plan)))
-                    && root
-                        .stat_at(&name)
-                        .is_ok_and(|now| now.id.same_file(&st.id));
+                let same = Dir::root(to).and_then(|r| r.stat()).is_ok_and(|now| now.id.same_file(&st_root(plan)))
+                    && root.stat_at(&name).is_ok_and(|now| now.id.same_file(&st.id));
                 match if same { trash(&path).ok() } else { None } {
                     // Gone from the target's top, and not to another place in it.
-                    Some(n)
-                        if root.stat_at(&name).is_err()
-                            && (a.parent_is_not(&root) || a.stat().is_ok_and(|s| s.nlink == 0)) =>
-                    {
+                    Some(n) if root.stat_at(&name).is_err() && (a.parent_is_not(&root) || a.stat().is_ok_and(|s| s.nlink == 0)) => {
                         undo.trashed = Some(n.unwrap_or_default());
                         super::super::aside::done(note.as_deref());
                     }
@@ -1107,40 +891,20 @@ mod imp {
         if !undo.made.is_empty() || !undo.kept.is_empty() {
             record.done_sync(from, Arc::new(undo));
         }
-        Ok(Applied {
-            copied,
-            replaced,
-            deleted,
-            failed,
-            record,
-            kept_at,
-        })
+        Ok(Applied { copied, replaced, deleted, failed, record, kept_at })
     }
 
     fn st_root(plan: &Plan) -> Id {
         plan.roots[1].map(|s| s.id).unwrap_or_default()
     }
 
-    pub(super) fn undo(
-        u: &Undo,
-        restore: impl Fn(&Path, &Path) -> std::io::Result<()>,
-    ) -> (usize, Vec<String>) {
+    pub(super) fn undo(u: &Undo, restore: impl Fn(&Path, &Path) -> std::io::Result<()>) -> (usize, Vec<String>) {
         let mut refused = vec![];
         let mut done = 0;
         let path = |rel: &[OsString]| rel.iter().fold(u.to.clone(), |p, n| p.join(n));
         let root = match Dir::root(&u.to) {
-            Ok(r)
-                if r.stat()
-                    .is_ok_and(|s| u.dirs.get(&vec![]).is_some_and(|w| s.id.same_file(w))) =>
-            {
-                r
-            }
-            Ok(_) => {
-                return (
-                    0,
-                    vec![format!("{}: {}", u.to.display(), crate::pinned::changed())],
-                );
-            }
+            Ok(r) if r.stat().is_ok_and(|s| u.dirs.get(&vec![]).is_some_and(|w| s.id.same_file(w))) => r,
+            Ok(_) => return (0, vec![format!("{}: {}", u.to.display(), crate::pinned::changed())]),
             Err(e) => return (0, vec![format!("{}: {e}", u.to.display())]),
         };
         // A folder of the target by its path, each opened in the one above from the root
@@ -1159,14 +923,7 @@ mod imp {
             None => None,
             Some((name, st)) => {
                 if u.trashed.is_some() && !crate::undo::trash_restores() {
-                    return (
-                        0,
-                        vec![format!(
-                            "{}: {}",
-                            u.to.join(name).display(),
-                            t!("undo.no_restore")
-                        )],
-                    );
+                    return (0, vec![format!("{}: {}", u.to.join(name).display(), t!("undo.no_restore"))]);
                 }
                 if let Some(trash_name) = &u.trashed
                     && let Err(e) = restore(&u.to.join(name), Path::new(trash_name))
@@ -1189,19 +946,15 @@ mod imp {
         }
         // What the run made, the last first: a folder after what is in it.
         for (rel, st) in u.made.iter().rev() {
-            let r =
-                open(&rel[..rel.len() - 1]).and_then(|d| d.remove(rel.last().expect("a name"), st));
+            let r = open(&rel[..rel.len() - 1]).and_then(|d| d.remove(rel.last().expect("a name"), st));
             match r {
                 Ok(()) => done += 1,
                 Err(e) => refused.push(format!("{}: {e}", path(rel).display())),
             }
         }
-        let Some((aside, name, st)) = aside else {
-            return (done, refused);
-        };
+        let Some((aside, name, st)) = aside else { return (done, refused) };
         for (rel, kept, was) in u.kept.iter().rev() {
-            let r = open(&rel[..rel.len() - 1])
-                .and_then(|d| aside.move_back(kept, was.id, &d, rel.last().expect("a name")));
+            let r = open(&rel[..rel.len() - 1]).and_then(|d| aside.move_back(kept, was.id, &d, rel.last().expect("a name")));
             match r {
                 Ok(()) => done += 1,
                 Err(e) => refused.push(format!("{}: {e}", path(rel).display())),
@@ -1230,15 +983,7 @@ mod tests {
     }
 
     fn plan_of(l: &Path, r: &Path, delete: bool) -> Plan {
-        plan(
-            l,
-            r,
-            Mode::Quick,
-            delete,
-            &AtomicBool::new(false),
-            &Progress::default(),
-        )
-        .unwrap()
+        plan(l, r, Mode::Quick, delete, &AtomicBool::new(false), &Progress::default()).unwrap()
     }
 
     fn run(p: &Plan) -> Applied {
@@ -1255,20 +1000,12 @@ mod tests {
 
     fn old(p: &Path) {
         let t = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
-        fs::File::options()
-            .write(true)
-            .open(p)
-            .unwrap()
-            .set_modified(t)
-            .unwrap();
+        fs::File::options().write(true).open(p).unwrap().set_modified(t).unwrap();
     }
 
     /// The run, the folder aside left where it is: nothing reaches the user's bin.
     fn run_kept(p: &Plan) -> Applied {
-        imp::apply_to(p, &AtomicBool::new(false), &Progress::default(), |_| {
-            Err(std::io::Error::other("no bin in a test"))
-        })
-        .unwrap()
+        imp::apply_to(p, &AtomicBool::new(false), &Progress::default(), |_| Err(std::io::Error::other("no bin in a test"))).unwrap()
     }
 
     #[test]
@@ -1290,18 +1027,8 @@ mod tests {
         let copies = if cfg!(unix) { 4 } else { 3 };
         // Kept unless deleting is asked for.
         let p = plan_of(&l, &r, false);
-        assert_eq!(
-            (p.copies, p.replaces, p.deletes, p.extra),
-            (copies, 1, 0, 1),
-            "{:?}",
-            p.rows
-        );
-        assert_eq!(
-            p.refused.len(),
-            usize::from(cfg!(windows)),
-            "{:?}",
-            p.refused
-        );
+        assert_eq!((p.copies, p.replaces, p.deletes, p.extra), (copies, 1, 0, 1), "{:?}", p.rows);
+        assert_eq!(p.refused.len(), usize::from(cfg!(windows)), "{:?}", p.refused);
         let p = plan_of(&l, &r, true);
         assert_eq!(p.deletes, 1);
         let done = run(&p);
@@ -1313,10 +1040,7 @@ mod tests {
         assert_eq!(fs::read_link(r.join("link")).unwrap(), Path::new("same"));
         assert!(!r.join("extra").exists());
         // What was replaced or deleted is in the folder aside, which the plan never shows.
-        let kept = done
-            .kept_at
-            .clone()
-            .expect("kept where the bin cannot take it");
+        let kept = done.kept_at.clone().expect("kept where the bin cannot take it");
         assert_eq!(fs::read_dir(&kept).unwrap().count(), 2);
         // Alike now: nothing more to do.
         assert_eq!(plan_of(&l, &r, true).total, 0);
@@ -1326,10 +1050,7 @@ mod tests {
         assert_eq!(fs::read_to_string(r.join("changed")).unwrap(), "old");
         assert_eq!(fs::read_to_string(r.join("extra")).unwrap(), "only right");
         assert!(!r.join("new").exists() && !r.join("link").exists());
-        let names: Vec<_> = fs::read_dir(&r)
-            .unwrap()
-            .map(|e| e.unwrap().file_name())
-            .collect();
+        let names: Vec<_> = fs::read_dir(&r).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(names.len(), 3, "the folder aside is gone too: {names:?}");
     }
 
@@ -1342,9 +1063,7 @@ mod tests {
             return;
         }
         // In the folder of the tests, which is on the disk the user's trash is on.
-        let d = std::env::current_dir()
-            .unwrap()
-            .join(format!("target-sync-bin-{}", std::process::id()));
+        let d = std::env::current_dir().unwrap().join(format!("target-sync-bin-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         let (l, r) = (d.join("l"), d.join("r"));
         fs::create_dir_all(&l).unwrap();
@@ -1353,25 +1072,13 @@ mod tests {
             return fs::remove_dir_all(&d).unwrap();
         }
         fs::write(r.join("extra"), "kept in the bin").unwrap();
-        let done = apply(
-            &plan_of(&l, &r, true),
-            &AtomicBool::new(false),
-            &Progress::default(),
-        )
-        .unwrap();
+        let done = apply(&plan_of(&l, &r, true), &AtomicBool::new(false), &Progress::default()).unwrap();
         assert_eq!(done.deleted, 1, "{:?}", done.failed);
         assert!(done.kept_at.is_none());
-        assert_eq!(
-            fs::read_dir(&r).unwrap().count(),
-            0,
-            "the folder aside went to the bin"
-        );
+        assert_eq!(fs::read_dir(&r).unwrap().count(), 0, "the folder aside went to the bin");
         let u = done.record.undo(|_| {});
         assert!(u.refused.is_empty(), "{:?}", u.refused);
-        assert_eq!(
-            fs::read_to_string(r.join("extra")).unwrap(),
-            "kept in the bin"
-        );
+        assert_eq!(fs::read_to_string(r.join("extra")).unwrap(), "kept in the bin");
         assert_eq!(fs::read_dir(&r).unwrap().count(), 1);
         fs::remove_dir_all(&d).unwrap();
     }
@@ -1386,11 +1093,7 @@ mod tests {
         fs::write(l.join("clash"), "a file now").unwrap();
         let p = plan_of(&l, &r, true);
         assert_eq!((p.deletes, p.replaces), (1, 1), "{:?}", p.rows);
-        assert!(
-            p.rows.iter().all(|r| r.is_dir && r.inside.is_some()),
-            "{:?}",
-            p.rows
-        );
+        assert!(p.rows.iter().all(|r| r.is_dir && r.inside.is_some()), "{:?}", p.rows);
         // Something put deep inside after the plan: the folders stay.
         fs::write(r.join("gone/deep/late"), "theirs").unwrap();
         fs::write(r.join("clash/in/late"), "theirs").unwrap();
@@ -1413,10 +1116,7 @@ mod tests {
         }
         let done = run(&plan_of(&l, &r, false));
         assert_eq!(done.copied, 1, "{:?}", done.failed);
-        assert_eq!(
-            fs::metadata(r.join("tool")).unwrap().permissions().mode() & 0o7777,
-            0o755
-        );
+        assert_eq!(fs::metadata(r.join("tool")).unwrap().permissions().mode() & 0o7777, 0o755);
     }
 
     #[test]
@@ -1480,18 +1180,10 @@ mod tests {
         fs::write(d.join("secret"), "secret").unwrap();
         fs::rename(d.join("secret"), l.join("b")).unwrap();
         let done = run(&p);
-        assert_eq!(
-            done.copied + done.replaced + done.deleted,
-            0,
-            "{:?}",
-            done.failed
-        );
+        assert_eq!(done.copied + done.replaced + done.deleted, 0, "{:?}", done.failed);
         assert_eq!(fs::read_to_string(r.join("a")).unwrap(), "victim's");
         assert_eq!(fs::read_to_string(r.join("extra")).unwrap(), "victim's 2");
-        assert!(
-            !r.join("b").exists(),
-            "a file renamed in on the source side is not read"
-        );
+        assert!(!r.join("b").exists(), "a file renamed in on the source side is not read");
     }
 
     #[cfg(unix)]
@@ -1536,37 +1228,18 @@ mod tests {
         let p = plan_of(&l, &r, true);
         assert_eq!(p.total, 0, "{:?}", p.rows);
         assert_eq!(p.refused.len(), 3, "{:?}", p.refused);
-        assert!(
-            p.refused.iter().any(|l| l.contains("deep/pipe")),
-            "{:?}",
-            p.refused
-        );
+        assert!(p.refused.iter().any(|l| l.contains("deep/pipe")), "{:?}", p.refused);
     }
 
     /// The bin copied the folder aside over and deleted it (another disk): it is in the bin,
     /// not said to have gone somewhere else. Only a freedesktop.org bin copies: macOS's and
     /// Windows' move (and a folder removed while held need not show 0 links on APFS).
-    #[cfg(all(
-        unix,
-        not(any(
-            target_os = "macos",
-            target_os = "ios",
-            target_os = "android",
-            target_os = "illumos",
-            target_os = "solaris"
-        ))
-    ))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
     #[test]
     fn a_folder_aside_the_bin_copied_counts_as_in_the_bin() {
         let (_d, l, r) = pair("sync-bin-copied");
         fs::write(r.join("extra"), "x").unwrap();
-        let done = imp::apply_to(
-            &plan_of(&l, &r, true),
-            &AtomicBool::new(false),
-            &Progress::default(),
-            |p| fs::remove_dir_all(p).map(|()| None),
-        )
-        .unwrap();
+        let done = imp::apply_to(&plan_of(&l, &r, true), &AtomicBool::new(false), &Progress::default(), |p| fs::remove_dir_all(p).map(|()| None)).unwrap();
         assert!(done.failed.is_empty(), "{:?}", done.failed);
         assert!(done.kept_at.is_none() && done.deleted == 1);
     }
@@ -1583,10 +1256,7 @@ mod tests {
         fs::set_permissions(l.join("ro"), fs::Permissions::from_mode(0o555)).unwrap();
         let done = run(&plan_of(&l, &r, false));
         assert_eq!(done.copied, 3, "{:?}", done.failed);
-        assert_eq!(
-            fs::metadata(r.join("ro")).unwrap().permissions().mode() & 0o777,
-            0o555
-        );
+        assert_eq!(fs::metadata(r.join("ro")).unwrap().permissions().mode() & 0o777, 0o555);
         let u = done.record.undo(|_| {});
         assert!(u.refused.is_empty(), "{:?}", u.refused);
         assert!(!r.join("ro").exists());
@@ -1601,11 +1271,7 @@ mod tests {
         let name = OsString::from("€".repeat(100));
         let kept = imp::kept_name(7, &name);
         let s = kept.to_str().expect("still UTF-8");
-        assert!(
-            s.starts_with("7-") && s.len() <= 202 && s.len() >= 200,
-            "{}",
-            s.len()
-        );
+        assert!(s.starts_with("7-") && s.len() <= 202 && s.len() >= 200, "{}", s.len());
     }
 
     #[test]
@@ -1619,10 +1285,7 @@ mod tests {
         let done = run(&plan_of(&l, &r, true));
         assert_eq!(done.replaced, 1, "{:?}", done.failed);
         assert_eq!(fs::read_to_string(&out).unwrap(), "precious");
-        assert_eq!(
-            fs::read_to_string(r.join("f")).unwrap(),
-            "from the left, longer"
-        );
+        assert_eq!(fs::read_to_string(r.join("f")).unwrap(), "from the left, longer");
         // Undo brings the very link back.
         let u = done.record.undo(|_| {});
         assert!(u.refused.is_empty(), "{:?}", u.refused);
@@ -1630,10 +1293,7 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::MetadataExt;
-            assert_eq!(
-                fs::metadata(r.join("f")).unwrap().ino(),
-                fs::metadata(&out).unwrap().ino()
-            );
+            assert_eq!(fs::metadata(r.join("f")).unwrap().ino(), fs::metadata(&out).unwrap().ino());
         }
     }
 
@@ -1662,10 +1322,7 @@ mod tests {
         }
         let p = plan_of(&l, &r, true);
         let stop = AtomicBool::new(true);
-        let done = imp::apply_to(&p, &stop, &Progress::default(), |_| {
-            Err(std::io::Error::other("no bin"))
-        })
-        .unwrap();
+        let done = imp::apply_to(&p, &stop, &Progress::default(), |_| Err(std::io::Error::other("no bin"))).unwrap();
         assert_eq!(done.copied, 0);
         assert!(done.failed.is_empty());
         assert_eq!(fs::read_dir(&r).unwrap().count(), 0, "nothing left behind");
@@ -1736,38 +1393,18 @@ mod tests {
         assert_eq!((p.copies, p.replaces, p.deletes), (1, 1, 0), "{:?}", p.rows);
         let done = run(&p);
         assert!(done.failed.is_empty(), "{:?}", done.failed);
-        let names: Vec<_> = fs::read_dir(&r)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().into_string().unwrap())
-            .filter(|n| !n.starts_with(ASIDE))
-            .collect();
-        assert!(
-            names.contains(&"Readme.txt".to_string()) && names.contains(&"src".to_string()),
-            "{names:?}"
-        );
-        assert_eq!(
-            fs::read_to_string(r.join("Readme.txt")).unwrap(),
-            "new text"
-        );
+        let names: Vec<_> = fs::read_dir(&r).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).filter(|n| !n.starts_with(ASIDE)).collect();
+        assert!(names.contains(&"Readme.txt".to_string()) && names.contains(&"src".to_string()), "{names:?}");
+        assert_eq!(fs::read_to_string(r.join("Readme.txt")).unwrap(), "new text");
         assert_eq!(fs::read_to_string(r.join("src/a")).unwrap(), "a");
         // Set aside under its own name, and put back as it was named.
-        let aside = fs::read_dir(&r)
-            .unwrap()
-            .map(|e| e.unwrap().path())
-            .find(|p| p.file_name().unwrap().to_string_lossy().starts_with(ASIDE))
-            .unwrap();
-        let kept: Vec<_> = fs::read_dir(&aside)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().into_string().unwrap())
-            .collect();
+        let aside = fs::read_dir(&r).unwrap().map(|e| e.unwrap().path()).find(|p| p.file_name().unwrap().to_string_lossy().starts_with(ASIDE)).unwrap();
+        let kept: Vec<_> = fs::read_dir(&aside).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
         assert!(kept.iter().all(|k| k.ends_with("README.TXT")), "{kept:?}");
         let u = done.record.undo(|_| {});
         assert!(u.refused.is_empty(), "{:?}", u.refused);
         assert_eq!(fs::read_to_string(r.join("README.TXT")).unwrap(), "old");
-        let names: Vec<_> = fs::read_dir(&r)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().into_string().unwrap())
-            .collect();
+        let names: Vec<_> = fs::read_dir(&r).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
         assert!(names.contains(&"README.TXT".to_string()), "{names:?}");
         assert!(!r.join("src/a").exists());
     }
@@ -1778,13 +1415,7 @@ mod tests {
     #[test]
     fn names_pair_up_as_windows_compares_them() {
         let (_d, l, r) = pair("sync-case-fold");
-        let pairs = [
-            ("a\u{3c2}", "a\u{3c3}"),
-            ("\u{1c5}", "\u{1c6}"),
-            ("x\u{df}", "x\u{1e9e}"),
-            ("\u{130}", "i"),
-            ("caf\u{e9}", "CAF\u{c9}"),
-        ];
+        let pairs = [("a\u{3c2}", "a\u{3c3}"), ("\u{1c5}", "\u{1c6}"), ("x\u{df}", "x\u{1e9e}"), ("\u{130}", "i"), ("caf\u{e9}", "CAF\u{c9}")];
         let mut same = 0;
         for (a, b) in pairs {
             fs::write(r.join(b), "old").unwrap();
@@ -1794,12 +1425,7 @@ mod tests {
         }
         assert!(same >= 1, "the plain accent pair is one name");
         let p = plan_of(&l, &r, false);
-        assert_eq!(
-            (p.replaces, p.copies, p.extra),
-            (same, pairs.len() - same, pairs.len() - same),
-            "{:?}",
-            p.rows
-        );
+        assert_eq!((p.replaces, p.copies, p.extra), (same, pairs.len() - same, pairs.len() - same), "{:?}", p.rows);
     }
 
     /// In a folder marked case-sensitive (as WSL makes them) two names that differ in case are
@@ -1808,11 +1434,7 @@ mod tests {
     #[test]
     fn a_case_sensitive_folder_pairs_names_as_they_are() {
         let (_d, l, r) = pair("sync-case-sensitive");
-        let on = std::process::Command::new("fsutil")
-            .args(["file", "setCaseSensitiveInfo"])
-            .arg(&r)
-            .arg("enable")
-            .output();
+        let on = std::process::Command::new("fsutil").args(["file", "setCaseSensitiveInfo"]).arg(&r).arg("enable").output();
         if !on.is_ok_and(|o| o.status.success()) {
             eprintln!("fsutil cannot mark a folder case-sensitive here: not tested");
             return;
@@ -1848,11 +1470,7 @@ mod tests {
     fn windows_keeps_the_mark_of_a_download_and_leaves_hard_links_out() {
         let (d, l, r) = pair("sync-zone");
         fs::write(l.join("setup.exe"), "MZ").unwrap();
-        fs::write(
-            PathBuf::from(format!("{}:Zone.Identifier", l.join("setup.exe").display())),
-            "[ZoneTransfer]\r\nZoneId=3\r\n",
-        )
-        .unwrap();
+        fs::write(PathBuf::from(format!("{}:Zone.Identifier", l.join("setup.exe").display())), "[ZoneTransfer]\r\nZoneId=3\r\n").unwrap();
         fs::write(d.join("secret"), "secret").unwrap();
         fs::hard_link(d.join("secret"), l.join("linked")).unwrap();
         let p = plan_of(&l, &r, true);
@@ -1861,14 +1479,7 @@ mod tests {
         let done = run(&p);
         assert!(done.failed.is_empty(), "{:?}", done.failed);
         assert!(done.kept_at.is_none());
-        assert_eq!(
-            fs::read_to_string(PathBuf::from(format!(
-                "{}:Zone.Identifier",
-                r.join("setup.exe").display()
-            )))
-            .unwrap(),
-            "[ZoneTransfer]\r\nZoneId=3\r\n"
-        );
+        assert_eq!(fs::read_to_string(PathBuf::from(format!("{}:Zone.Identifier", r.join("setup.exe").display()))).unwrap(), "[ZoneTransfer]\r\nZoneId=3\r\n");
         assert!(!r.join("linked").exists());
     }
 
@@ -1882,11 +1493,7 @@ mod tests {
         fs::write(l.join("f"), "main").unwrap();
         fs::write(stream(&l.join("f"), "notes"), "a note").unwrap();
         fs::write(stream(&l.join("f"), "big"), &big).unwrap();
-        fs::write(
-            stream(&l.join("f"), "Zone.Identifier"),
-            "[ZoneTransfer]\r\nZoneId=3\r\n",
-        )
-        .unwrap();
+        fs::write(stream(&l.join("f"), "Zone.Identifier"), "[ZoneTransfer]\r\nZoneId=3\r\n").unwrap();
         let mut ro = fs::metadata(l.join("f")).unwrap().permissions();
         ro.set_readonly(true);
         fs::set_permissions(l.join("f"), ro).unwrap();
@@ -1896,15 +1503,8 @@ mod tests {
         assert_eq!(fs::read_to_string(&t).unwrap(), "main");
         assert_eq!(fs::read_to_string(stream(&t, "notes")).unwrap(), "a note");
         assert!(fs::read(stream(&t, "big")).unwrap() == big);
-        assert!(
-            fs::read_to_string(stream(&t, "Zone.Identifier"))
-                .unwrap()
-                .contains("ZoneId=3")
-        );
-        assert!(
-            fs::metadata(&t).unwrap().permissions().readonly(),
-            "read-only after the streams"
-        );
+        assert!(fs::read_to_string(stream(&t, "Zone.Identifier")).unwrap().contains("ZoneId=3"));
+        assert!(fs::metadata(&t).unwrap().permissions().readonly(), "read-only after the streams");
         // Undo as an older Windows deletes (no POSIX semantics): read-only is taken off first.
         crate::pinned::dir::OLD_DELETE.set(true);
         let u = done.record.undo(|_| {});
@@ -1927,11 +1527,7 @@ mod tests {
         assert!(done.failed.is_empty(), "{:?}", done.failed);
         let t = r.join("f");
         // Everyone (S-1-1-0) denied write-attributes; delete stays allowed.
-        let st = std::process::Command::new("icacls")
-            .arg(&t)
-            .args(["/deny", "*S-1-1-0:(WA)"])
-            .status()
-            .unwrap();
+        let st = std::process::Command::new("icacls").arg(&t).args(["/deny", "*S-1-1-0:(WA)"]).status().unwrap();
         assert!(st.success());
         let u = done.record.undo(|_| {});
         assert!(u.refused.is_empty(), "{:?}", u.refused);
@@ -1945,54 +1541,25 @@ mod tests {
         use std::os::windows::fs::MetadataExt;
         let (_d, l, r) = pair("sync-efs");
         fs::write(l.join("secret.txt"), "secret").unwrap();
-        let ok = std::process::Command::new("cipher")
-            .arg("/e")
-            .arg(l.join("secret.txt"))
-            .output()
-            .is_ok_and(|o| o.status.success());
-        if !ok
-            || fs::metadata(l.join("secret.txt"))
-                .unwrap()
-                .file_attributes()
-                & 0x4000
-                == 0
-        {
+        let ok = std::process::Command::new("cipher").arg("/e").arg(l.join("secret.txt")).output().is_ok_and(|o| o.status.success());
+        if !ok || fs::metadata(l.join("secret.txt")).unwrap().file_attributes() & 0x4000 == 0 {
             // GitHub's Windows runners have EFS: there it must be tested.
-            assert!(
-                std::env::var_os("GITHUB_ACTIONS").is_none(),
-                "cipher /e failed on CI"
-            );
+            assert!(std::env::var_os("GITHUB_ACTIONS").is_none(), "cipher /e failed on CI");
             eprintln!("EFS is not available here: not tested");
             return;
         }
         let done = run(&plan_of(&l, &r, false));
         let t = r.join("secret.txt");
         // On CI, an NTFS disk with EFS: the copy is made, encrypted.
-        assert!(
-            std::env::var_os("GITHUB_ACTIONS").is_none() || t.exists(),
-            "{:?}",
-            done.failed
-        );
+        assert!(std::env::var_os("GITHUB_ACTIONS").is_none() || t.exists(), "{:?}", done.failed);
         if t.exists() {
             assert!(done.failed.is_empty(), "{:?}", done.failed);
-            assert_ne!(
-                fs::metadata(&t).unwrap().file_attributes() & 0x4000,
-                0,
-                "the copy is encrypted"
-            );
+            assert_ne!(fs::metadata(&t).unwrap().file_attributes() & 0x4000, 0, "the copy is encrypted");
             assert_eq!(fs::read_to_string(&t).unwrap(), "secret");
         } else {
-            assert!(
-                done.failed.iter().any(|f| f.contains(&t!("pinned.efs"))),
-                "{:?}",
-                done.failed
-            );
+            assert!(done.failed.iter().any(|f| f.contains(&t!("pinned.efs"))), "{:?}", done.failed);
         }
-        let leftovers: Vec<_> = fs::read_dir(&r)
-            .unwrap()
-            .map(|e| e.unwrap().file_name())
-            .filter(|n| n != "secret.txt")
-            .collect();
+        let leftovers: Vec<_> = fs::read_dir(&r).unwrap().map(|e| e.unwrap().file_name()).filter(|n| n != "secret.txt").collect();
         assert!(leftovers.is_empty(), "{leftovers:?}");
     }
 
@@ -2003,20 +1570,11 @@ mod tests {
     fn windows_keeps_the_folder_aside_in_the_target() {
         let (_d, l, r) = pair("sync-aside-win");
         fs::write(r.join("extra"), "x").unwrap();
-        let done = apply(
-            &plan_of(&l, &r, true),
-            &AtomicBool::new(false),
-            &Progress::default(),
-        )
-        .unwrap();
+        let done = apply(&plan_of(&l, &r, true), &AtomicBool::new(false), &Progress::default()).unwrap();
         assert_eq!(done.deleted, 1, "{:?}", done.failed);
         let kept = done.kept_at.clone().expect("kept in the target");
         assert!(kept.starts_with(&r));
-        assert!(
-            done.kept_text()
-                .unwrap()
-                .contains(&kept.display().to_string())
-        );
+        assert!(done.kept_text().unwrap().contains(&kept.display().to_string()));
         let u = done.record.undo(|_| {});
         assert!(u.refused.is_empty(), "{:?}", u.refused);
         assert_eq!(fs::read_to_string(r.join("extra")).unwrap(), "x");

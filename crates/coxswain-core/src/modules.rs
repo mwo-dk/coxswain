@@ -40,15 +40,7 @@ const fn m(
     tools: &'static [&'static str],
     images: &'static [&'static str],
 ) -> Module {
-    Module {
-        id,
-        feature,
-        kinds,
-        libraries,
-        tools,
-        images,
-        also: &[],
-    }
+    Module { id, feature, kinds, libraries, tools, images, also: &[] }
 }
 
 const fn also(m: Module, also: &'static [&'static str]) -> Module {
@@ -57,196 +49,23 @@ const fn also(m: Module, also: &'static [&'static str]) -> Module {
 
 /// Every module, in the order Settings shows them.
 pub const MODULES: &[Module] = &[
-    m(
-        "documents",
-        "preview_documents",
-        &[
-            "pdf",
-            "docx",
-            "epub",
-            "notebook",
-            "xps",
-            "rst",
-            "asciidoc",
-            "typst",
-            "postscript",
-            "mail",
-            "calendar",
-            "contacts",
-        ],
-        &[
-            "mammoth",
-            "Asciidoctor.js",
-            "marked",
-            "KaTeX",
-            "mail-parser",
-            "cfb",
-        ],
-        &["pandoc", "typst", "gs", "asciidoctor-pdf"],
-        &["pandoc", "typst", "ghostscript"],
-    ),
-    m(
-        "office",
-        "office",
-        &["office"],
-        &["pptx-to-html"],
-        &["soffice"],
-        &["libreoffice"],
-    ),
-    m(
-        "ebooks",
-        "ebooks",
-        &["ebook", "comic"],
-        &["jszip"],
-        &["ebook-convert"],
-        &["calibre"],
-    ),
-    m(
-        "latex",
-        "latex",
-        &["latex"],
-        &[],
-        &["latexmk", "tectonic", "pdflatex"],
-        &["latex"],
-    ),
+    m("documents", "preview_documents", &["pdf", "docx", "epub", "notebook", "xps", "rst", "asciidoc", "typst", "postscript", "mail", "calendar", "contacts"], &["mammoth", "Asciidoctor.js", "marked", "KaTeX", "mail-parser", "cfb"], &["pandoc", "typst", "gs", "asciidoctor-pdf"], &["pandoc", "typst", "ghostscript"]),
+    m("office", "office", &["office"], &["pptx-to-html"], &["soffice"], &["libreoffice"]),
+    m("ebooks", "ebooks", &["ebook", "comic"], &["jszip"], &["ebook-convert"], &["calibre"]),
+    m("latex", "latex", &["latex"], &[], &["latexmk", "tectonic", "pdflatex"], &["latex"]),
     m("html", "html", &["html"], &["DOMPurify"], &[], &[]),
-    m(
-        "diagrams",
-        "preview_diagrams",
-        &[
-            "graphviz",
-            "mermaid",
-            "plantuml",
-            "d2",
-            "ditaa",
-            "svgbob",
-            "pikchr",
-            "nomnoml",
-            "wavedrom",
-            "vega",
-            "vegalite",
-            "dbml",
-            "erd",
-            "bytefield",
-            "drawio",
-        ],
-        &["Viz.js", "Mermaid"],
-        &["dot", "plantuml", "d2", "drawio"],
-        &["kroki", "plantuml", "drawio"],
-    ),
-    m(
-        "openscad",
-        "openscad",
-        &["scad"],
-        &[],
-        &["openscad"],
-        &["openscad"],
-    ),
-    m(
-        "kicad",
-        "kicad",
-        &["kicad"],
-        &[],
-        &["kicad-cli"],
-        &["kicad"],
-    ),
-    m(
-        "data",
-        "preview_data",
-        &["sheet", "sqlite", "parquet", "duckdb", "plist", "cert"],
-        &[
-            "SheetJS",
-            "rusqlite",
-            "parquet",
-            "hyparquet",
-            "plist",
-            "x509-parser",
-        ],
-        &["duckdb"],
-        &["duckdb"],
-    ),
-    m(
-        "media",
-        "preview_media",
-        &[
-            "image",
-            "video",
-            "audio",
-            "video_other",
-            "audio_other",
-            "heif",
-            "magick",
-            "raw",
-            "font",
-        ],
-        &["lofty", "kamadak-exif"],
-        &["ffmpeg", "magick"],
-        &["ffmpeg", "imagemagick"],
-    ),
-    m(
-        "old_formats",
-        "old_formats",
-        &["picture", "tracker"],
-        &["image", "jxl-oxide"],
-        &[],
-        &[],
-    ),
-    m(
-        "geodata",
-        "geodata",
-        &["geo", "gpx"],
-        &[],
-        &["gdalinfo"],
-        &["gdal"],
-    ),
-    m(
-        "neural_networks",
-        "neural_networks",
-        &["netron", "model"],
-        &["Netron"],
-        &[],
-        &[],
-    ),
-    also(
-        m(
-            "games",
-            "chess",
-            &["chess", "go"],
-            &["cozy-chess"],
-            &["stockfish"],
-            &[],
-        ),
-        &["si4", "si5", "pgn.gz", "bin"],
-    ),
-    also(
-        m("bom", "cbom", &["bom"], &[], &[], &[]),
-        &["cdx.json", "cdx.xml", "cbom.json", "bom.json", "bom.xml"],
-    ),
-    also(
-        m(
-            "provenance",
-            "provenance",
-            &["provenance"],
-            &["x509-parser"],
-            &[],
-            &[],
-        ),
-        &[
-            "intoto.jsonl",
-            "sigstore.json",
-            "dsse.json",
-            "provenance.json",
-            "build.slsa",
-        ],
-    ),
-    m(
-        "disk_images",
-        "disk_images",
-        &["disk_image"],
-        &[],
-        &["7z"],
-        &[],
-    ),
+    m("diagrams", "preview_diagrams", &["graphviz", "mermaid", "plantuml", "d2", "ditaa", "svgbob", "pikchr", "nomnoml", "wavedrom", "vega", "vegalite", "dbml", "erd", "bytefield", "drawio"], &["Viz.js", "Mermaid"], &["dot", "plantuml", "d2", "drawio"], &["kroki", "plantuml", "drawio"]),
+    m("openscad", "openscad", &["scad"], &[], &["openscad"], &["openscad"]),
+    m("kicad", "kicad", &["kicad"], &[], &["kicad-cli"], &["kicad"]),
+    m("data", "preview_data", &["sheet", "sqlite", "parquet", "duckdb", "plist", "cert"], &["SheetJS", "rusqlite", "parquet", "hyparquet", "plist", "x509-parser"], &["duckdb"], &["duckdb"]),
+    m("media", "preview_media", &["image", "video", "audio", "video_other", "audio_other", "heif", "magick", "raw", "font"], &["lofty", "kamadak-exif"], &["ffmpeg", "magick"], &["ffmpeg", "imagemagick"]),
+    m("old_formats", "old_formats", &["picture", "tracker"], &["image", "jxl-oxide"], &[], &[]),
+    m("geodata", "geodata", &["geo", "gpx"], &[], &["gdalinfo"], &["gdal"]),
+    m("neural_networks", "neural_networks", &["netron", "model"], &["Netron"], &[], &[]),
+    also(m("games", "chess", &["chess", "go"], &["cozy-chess"], &["stockfish"], &[]), &["si4", "si5", "pgn.gz", "bin"]),
+    also(m("bom", "cbom", &["bom"], &[], &[], &[]), &["cdx.json", "cdx.xml", "cbom.json", "bom.json", "bom.xml"]),
+    also(m("provenance", "provenance", &["provenance"], &["x509-parser"], &[], &[]), &["intoto.jsonl", "sigstore.json", "dsse.json", "provenance.json", "build.slsa"]),
+    m("disk_images", "disk_images", &["disk_image"], &[], &["7z"], &[]),
 ];
 
 /// The module that shows `kind`; `None` for what is always shown (text, folders, archives …).
@@ -287,10 +106,7 @@ pub fn built(id: &str) -> bool {
 /// What a reader of the module `id` says when the module is left out of the build: it cannot
 /// read the file (its notice's text).
 pub fn not_built(id: &str) -> String {
-    find(id).map_or_else(
-        || id.to_string(),
-        |m| crate::t!("modules.not_built_notice", "module" => m.label()),
-    )
+    find(id).map_or_else(|| id.to_string(), |m| crate::t!("modules.not_built_notice", "module" => m.label()))
 }
 
 static OFF: RwLock<Vec<String>> = RwLock::new(Vec::new());
@@ -315,10 +131,7 @@ pub fn on(id: &str) -> bool {
     if let Some(off) = FORCE.with(|f| f.borrow().clone()) {
         return !off.iter().any(|o| o == id);
     }
-    !OFF.read()
-        .unwrap_or_else(|e| e.into_inner())
-        .iter()
-        .any(|o| o == id)
+    !OFF.read().unwrap_or_else(|e| e.into_inner()).iter().any(|o| o == id)
 }
 
 /// The module that would show `kind`, when it is off: the file is shown as text or hex then.
@@ -328,11 +141,7 @@ pub fn off_for(kind: &str) -> Option<&'static Module> {
 
 /// `kind`, or `text` when its module is off.
 pub fn gate(kind: &'static str) -> &'static str {
-    if off_for(kind).is_some() {
-        "text"
-    } else {
-        kind
-    }
+    if off_for(kind).is_some() { "text" } else { kind }
 }
 
 impl Module {
@@ -343,10 +152,7 @@ impl Module {
 
     /// Its page under `docs/`.
     pub fn docs(&self) -> &'static str {
-        crate::features::FEATURES
-            .iter()
-            .find(|f| f.id == self.feature)
-            .map_or("", |f| f.docs)
+        crate::features::FEATURES.iter().find(|f| f.id == self.feature).map_or("", |f| f.docs)
     }
 
     /// The file endings it shows, from the rules that name them by ending (a few more are known
@@ -354,15 +160,10 @@ impl Module {
     pub fn endings(&self) -> Vec<&'static str> {
         use crate::viewers::Match;
         let mut v: Vec<&'static str> = vec![];
-        for r in crate::viewers::rules()
-            .iter()
-            .filter(|r| self.kinds.contains(&r.kind))
-        {
+        for r in crate::viewers::rules().iter().filter(|r| self.kinds.contains(&r.kind)) {
             match &r.when {
                 Match::Ending { endings } => v.extend(endings.iter().filter(|e| !e.is_empty())),
-                Match::Suffix { suffixes } => {
-                    v.extend(suffixes.iter().map(|s| s.trim_start_matches('.')))
-                }
+                Match::Suffix { suffixes } => v.extend(suffixes.iter().map(|s| s.trim_start_matches('.'))),
                 Match::Name { re } => v.extend(pattern_endings(re)),
                 Match::Dir { .. } => {}
             }
@@ -375,13 +176,7 @@ impl Module {
 
     /// One line for Settings: what it shows, then what it uses.
     pub fn about(&self) -> String {
-        let mut parts = vec![
-            self.endings()
-                .iter()
-                .map(|e| format!(".{e}"))
-                .collect::<Vec<_>>()
-                .join(" "),
-        ];
+        let mut parts = vec![self.endings().iter().map(|e| format!(".{e}")).collect::<Vec<_>>().join(" ")];
         let uses: Vec<&str> = self.libraries.iter().chain(self.tools).copied().collect();
         if !uses.is_empty() {
             parts.push(crate::t!("modules.uses", "what" => uses.join(", ")));
@@ -396,29 +191,14 @@ impl Module {
 /// The plain endings in a rule's pattern of the form `\.(a|b|c)$`: what Settings can list.
 fn pattern_endings(re: &'static str) -> Vec<&'static str> {
     let word = |e: &'static str| {
-        let n = e
-            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-            .unwrap_or(e.len());
+        let n = e.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(e.len());
         // `pgn(\.gz|\.zst)?` gives `pgn`; `si[45]` nothing.
         (n > 0 && !e[n..].starts_with('[')).then(|| &e[..n])
     };
-    if let Some(one) = re
-        .strip_prefix(r"\.")
-        .and_then(|r| r.strip_suffix('$'))
-        .filter(|r| !r.starts_with('('))
-    {
-        return word(one)
-            .into_iter()
-            .filter(|w| w.len() == one.len())
-            .collect();
+    if let Some(one) = re.strip_prefix(r"\.").and_then(|r| r.strip_suffix('$')).filter(|r| !r.starts_with('(')) {
+        return word(one).into_iter().filter(|w| w.len() == one.len()).collect();
     }
-    let Some(inner) = re
-        .strip_prefix(r"\.(")
-        .and_then(|r| r.split_once(")$"))
-        .map(|(a, _)| a)
-    else {
-        return vec![];
-    };
+    let Some(inner) = re.strip_prefix(r"\.(").and_then(|r| r.split_once(")$")).map(|(a, _)| a) else { return vec![] };
     inner.split('|').filter_map(word).collect()
 }
 
@@ -443,21 +223,8 @@ pub fn rows(off: &[String]) -> Vec<Row> {
         .iter()
         .map(|m| {
             let built = built(m.id);
-            let about = if built {
-                m.about()
-            } else {
-                format!("{} · {}", crate::t!("modules.not_built"), m.about())
-            };
-            Row {
-                id: m.id,
-                feature: m.feature,
-                label: m.label(),
-                about,
-                docs: m.docs(),
-                on: built && !off.iter().any(|o| o == m.id),
-                downloads: !m.images.is_empty(),
-                built,
-            }
+            let about = if built { m.about() } else { format!("{} · {}", crate::t!("modules.not_built"), m.about()) };
+            Row { id: m.id, feature: m.feature, label: m.label(), about, docs: m.docs(), on: built && !off.iter().any(|o| o == m.id), downloads: !m.images.is_empty(), built }
         })
         .collect()
 }
@@ -467,34 +234,16 @@ pub fn rows(off: &[String]) -> Vec<Row> {
 pub fn toggled(off: &[String], id: &str, on: bool) -> Vec<String> {
     MODULES
         .iter()
-        .filter(|m| {
-            if m.id == id && built(id) {
-                !on
-            } else {
-                off.iter().any(|o| o == m.id)
-            }
-        })
+        .filter(|m| if m.id == id && built(id) { !on } else { off.iter().any(|o| o == m.id) })
         .map(|m| m.id.to_string())
         .collect()
 }
 
 /// The first time a file of a module that is off is shown as text: which module would show
 /// it, and where to turn it on; `None` after that (remembered with the dismissed notices).
-pub fn notice(
-    state: &mut crate::state::AppState,
-    m: &Module,
-    settings_key: &str,
-) -> Option<String> {
+pub fn notice(state: &mut crate::state::AppState, m: &Module, settings_key: &str) -> Option<String> {
     // Its own id when left out of the build: a notice seen while it was only off says otherwise.
-    let id = format!(
-        "{}:{}",
-        if built(m.id) {
-            "module-off"
-        } else {
-            "module-not-built"
-        },
-        m.id
-    );
+    let id = format!("{}:{}", if built(m.id) { "module-off" } else { "module-not-built" }, m.id);
     if state.notices_dismissed.contains(&id) {
         return None;
     }
@@ -527,11 +276,8 @@ mod tests {
     /// table names, and only the base kinds are in none.
     #[test]
     fn every_viewer_belongs_to_one_module() {
-        let kinds: std::collections::BTreeSet<&str> =
-            crate::viewers::rules().iter().map(|r| r.kind).collect();
-        let base = [
-            "folder", "archive", "text", "markdown", "data", "log", "jsonl",
-        ];
+        let kinds: std::collections::BTreeSet<&str> = crate::viewers::rules().iter().map(|r| r.kind).collect();
+        let base = ["folder", "archive", "text", "markdown", "data", "log", "jsonl"];
         for k in &kinds {
             let n = MODULES.iter().filter(|m| m.kinds.contains(k)).count();
             if base.contains(k) {
@@ -544,18 +290,9 @@ mod tests {
             for k in m.kinds {
                 assert!(kinds.contains(k), "{}: {k} is no kind of the table", m.id);
             }
-            assert!(
-                !m.docs().is_empty(),
-                "{}: its feature {} is in F1 → Features",
-                m.id,
-                m.feature
-            );
+            assert!(!m.docs().is_empty(), "{}: its feature {} is in F1 → Features", m.id, m.feature);
             assert!(!m.endings().is_empty(), "{} lists its endings", m.id);
-            assert!(
-                m.id.chars().all(|c| c.is_ascii_lowercase() || c == '_'),
-                "{}",
-                m.id
-            );
+            assert!(m.id.chars().all(|c| c.is_ascii_lowercase() || c == '_'), "{}", m.id);
         }
     }
 
@@ -566,26 +303,11 @@ mod tests {
         FORCE.with(|f| *f.borrow_mut() = Some(vec![]));
         for m in MODULES {
             let b = built(m.id);
-            assert_eq!(
-                b,
-                cfg!(feature = "modules"),
-                "{}: built without its feature, or left out with it",
-                m.id
-            );
+            assert_eq!(b, cfg!(feature = "modules"), "{}: built without its feature, or left out with it", m.id);
             assert_eq!(on(m.id), b, "{}", m.id);
             assert_eq!(off_for(m.kinds[0]).is_some(), !b, "{}", m.id);
-            assert_eq!(
-                toggled(&[], m.id, false),
-                if b { vec![m.id.to_string()] } else { vec![] },
-                "{}",
-                m.id
-            );
-            assert_eq!(
-                off_text(m, "F9").contains("F9"),
-                b,
-                "{}: the notice points at Settings only when it can help",
-                m.id
-            );
+            assert_eq!(toggled(&[], m.id, false), if b { vec![m.id.to_string()] } else { vec![] }, "{}", m.id);
+            assert_eq!(off_text(m, "F9").contains("F9"), b, "{}: the notice points at Settings only when it can help", m.id);
         }
         for r in rows(&[]) {
             assert_eq!((r.on, r.built), (built(r.id), built(r.id)), "{}", r.id);
@@ -623,10 +345,7 @@ mod tests {
     fn pattern_endings_are_read_from_simple_patterns_only() {
         assert_eq!(pattern_endings(r"\.(onnx|tflite)$"), ["onnx", "tflite"]);
         assert!(pattern_endings(r"\.log(\.[0-9]+)?$").is_empty());
-        assert_eq!(
-            pattern_endings(r"\.(pgn(\.gz|\.zst)?|si[45]|cbh)$"),
-            ["pgn", "cbh"]
-        );
+        assert_eq!(pattern_endings(r"\.(pgn(\.gz|\.zst)?|si[45]|cbh)$"), ["pgn", "cbh"]);
         assert_eq!(pattern_endings(r"\.sgf$"), ["sgf"]);
         assert!(pattern_endings(r"(\.cdx\.(json|xml)|^bom\.json)$").is_empty());
     }

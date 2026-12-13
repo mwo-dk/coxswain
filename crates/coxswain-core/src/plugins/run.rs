@@ -34,19 +34,13 @@ const TRIES: u8 = 3;
 
 /// The plugin `id` installed or removed: its compiled code goes.
 pub fn forget(id: &str) {
-    LOADED
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .retain(|e| e.key.0 != id);
+    LOADED.lock().unwrap_or_else(|e| e.into_inner()).retain(|e| e.key.0 != id);
 }
 
 impl Entry {
     /// A failure that may pass, kept `RETRY`: its slot is made anew for one more try.
     fn renew(&mut self, now: Instant) {
-        if matches!(self.slot.get(), Some(Err(Error::Again(_))))
-            && now.saturating_duration_since(self.since) >= RETRY
-            && self.tries < TRIES
-        {
+        if matches!(self.slot.get(), Some(Err(Error::Again(_)))) && now.saturating_duration_since(self.since) >= RETRY && self.tries < TRIES {
             self.slot = Slot::default();
             self.since = now;
             self.tries += 1;
@@ -56,14 +50,8 @@ impl Entry {
 
 fn loaded(c: &Claim) -> Result<Arc<Plugin>, Error> {
     let m = &c.manifest;
-    let meta =
-        std::fs::symlink_metadata(c.dir.join(&m.entry)).map_err(|e| Error::Io(e.to_string()))?;
-    let key: Key = (
-        m.id.clone(),
-        m.version.clone(),
-        meta.len(),
-        meta.modified().ok(),
-    );
+    let meta = std::fs::symlink_metadata(c.dir.join(&m.entry)).map_err(|e| Error::Io(e.to_string()))?;
+    let key: Key = (m.id.clone(), m.version.clone(), meta.len(), meta.modified().ok());
     let slot = {
         let mut all = LOADED.lock().unwrap_or_else(|e| e.into_inner());
         match all.iter_mut().find(|e| e.key == key) {
@@ -74,12 +62,7 @@ fn loaded(c: &Claim) -> Result<Arc<Plugin>, Error> {
             None => {
                 let slot = Slot::default();
                 all.retain(|e| e.key.0 != key.0);
-                all.push(Entry {
-                    key,
-                    slot: slot.clone(),
-                    since: Instant::now(),
-                    tries: 1,
-                });
+                all.push(Entry { key, slot: slot.clone(), since: Instant::now(), tries: 1 });
                 slot
             }
         }
@@ -88,22 +71,10 @@ fn loaded(c: &Claim) -> Result<Arc<Plugin>, Error> {
     // that is gone): two previews of one plugin at once load it once. A failure (one that does
     // not compile, or an entry that could not be read) is kept too, until the plugin is
     // installed again or the app starts again; one that may pass, until `RETRY`.
-    let got = slot
-        .get_or_init(|| {
-            install::entry(m, &c.dir)
-                .map_err(Error::Io)
-                .and_then(|wasm| Plugin::load_cached(&wasm, &Limits::default()))
-                .map(Arc::new)
-        })
-        .clone();
+    let got = slot.get_or_init(|| install::entry(m, &c.dir).map_err(Error::Io).and_then(|wasm| Plugin::load_cached(&wasm, &Limits::default())).map(Arc::new)).clone();
     if matches!(got, Err(Error::Again(_))) {
         // `RETRY` counts from the failure, not from when the try began (a long wait and compile).
-        if let Some(e) = LOADED
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .iter_mut()
-            .find(|e| Arc::ptr_eq(&e.slot, &slot))
-        {
+        if let Some(e) = LOADED.lock().unwrap_or_else(|e| e.into_inner()).iter_mut().find(|e| Arc::ptr_eq(&e.slot, &slot)) {
             e.since = e.since.max(Instant::now());
         }
     }
@@ -115,32 +86,20 @@ pub fn preview(path: &Path, c: &Claim) -> Result<Preview, Error> {
     let plugin = loaded(c)?;
     let shown = install::open_shown(path).map_err(Error::Io)?;
     let (more, _missing) = install::companions(path, c.read());
-    plugin.preview(
-        &c.read,
-        std::iter::once(shown).chain(more).collect(),
-        &Limits::default(),
-    )
+    plugin.preview(&c.read, std::iter::once(shown).chain(more).collect(), &Limits::default())
 }
 
 /// The preview as plain lines in a file of its own (`content::lines`), for the terminal app's
 /// viewer, which pages through it.
 pub fn text_copy(path: &Path, p: &Preview) -> std::io::Result<PathBuf> {
-    let name = format!(
-        "{}.txt",
-        path.file_name().unwrap_or_default().to_string_lossy()
-    );
+    let name = format!("{}.txt", path.file_name().unwrap_or_default().to_string_lossy());
     crate::archive::peek_write(path, &name, super::content::lines(p).as_bytes())
 }
 
 /// What a plugin may use for Find and Ask in the search helper: less than a preview, as it runs
 /// on file after file in the background.
 fn helper_limits() -> Limits {
-    Limits {
-        memory: 64 * 1024 * 1024,
-        fuel: 1_000_000_000,
-        deadline: std::time::Duration::from_secs(2),
-        ..Limits::default()
-    }
+    Limits { memory: 64 * 1024 * 1024, fuel: 1_000_000_000, deadline: std::time::Duration::from_secs(2), ..Limits::default() }
 }
 
 /// Failures a plugin may have in one scan before it gets no more files in it.
@@ -189,14 +148,7 @@ pub enum Text {
 /// compiled, so its first file is not slow for that.
 pub fn text(path: &Path, c: &Claim) -> Text {
     let id = &c.manifest.id;
-    let failures = || {
-        FAILED.with(|f| {
-            f.borrow()
-                .iter()
-                .find(|(i, _)| i == id)
-                .map_or(0, |(_, n)| *n)
-        })
-    };
+    let failures = || FAILED.with(|f| f.borrow().iter().find(|(i, _)| i == id).map_or(0, |(_, n)| *n));
     if failures() >= FAILURES {
         return Text::Left { first: false };
     }
@@ -212,16 +164,10 @@ pub fn text(path: &Path, c: &Claim) -> Text {
         return Text::Left { first: true };
     };
     let began = std::time::Instant::now();
-    let got = install::open_shown(path)
-        .map_err(Error::Io)
-        .and_then(|shown| {
-            let (more, _missing) = install::companions(path, c.read());
-            plugin.preview(
-                &c.read,
-                std::iter::once(shown).chain(more).collect(),
-                &limits,
-            )
-        });
+    let got = install::open_shown(path).map_err(Error::Io).and_then(|shown| {
+        let (more, _missing) = install::companions(path, c.read());
+        plugin.preview(&c.read, std::iter::once(shown).chain(more).collect(), &limits)
+    });
     let slow = began.elapsed() > limits.deadline / 2;
     let counts = match &got {
         Ok(_) | Err(Error::Plugin(_) | Error::Io(_)) => slow,
@@ -244,9 +190,7 @@ pub fn text(path: &Path, c: &Claim) -> Text {
         }
     });
     if n >= FAILURES {
-        Text::Left {
-            first: n == FAILURES,
-        }
+        Text::Left { first: n == FAILURES }
     } else {
         Text::Read(got.ok().map(|p| p.text))
     }
@@ -259,12 +203,7 @@ fn a_failure_that_may_pass_is_tried_again_after_a_while_and_a_few_times_only() {
     let entry = |e: Error, tries| {
         let slot = Slot::default();
         let _ = slot.set(Err(e));
-        Entry {
-            key: (String::new(), String::new(), 0, None),
-            slot,
-            since,
-            tries,
-        }
+        Entry { key: (String::new(), String::new(), 0, None), slot, since, tries }
     };
     let again = || Error::Again("compiling took longer than 60 s".into());
     let tried = |mut e: Entry, ago: Duration| {
@@ -274,8 +213,5 @@ fn a_failure_that_may_pass_is_tried_again_after_a_while_and_a_few_times_only() {
     assert!(tried(entry(again(), 1), RETRY));
     assert!(!tried(entry(again(), 1), RETRY / 2), "not yet");
     assert!(!tried(entry(again(), TRIES), RETRY), "tried enough");
-    assert!(
-        !tried(entry(Error::Load("not a component".into()), 1), RETRY),
-        "a failure that stays"
-    );
+    assert!(!tried(entry(Error::Load("not a component".into()), 1), RETRY), "a failure that stays");
 }

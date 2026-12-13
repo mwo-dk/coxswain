@@ -126,12 +126,7 @@ pub(crate) fn records(c: Command, sep: u8, f: impl FnMut(&[u8]) -> bool) -> io::
 }
 
 /// `records`, git given `budget`.
-pub(crate) fn records_within(
-    mut c: Command,
-    sep: u8,
-    budget: Duration,
-    mut f: impl FnMut(&[u8]) -> bool,
-) -> io::Result<bool> {
+pub(crate) fn records_within(mut c: Command, sep: u8, budget: Duration, mut f: impl FnMut(&[u8]) -> bool) -> io::Result<bool> {
     let mut child = c.stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
     let out = child
         .stdout
@@ -174,20 +169,14 @@ fn quiet_watch(
     let (done, told) = std::sync::mpsc::channel::<()>();
     let watch = std::thread::spawn(move || {
         loop {
-            if told.recv_timeout(Duration::from_secs(1).min(limit))
-                != Err(std::sync::mpsc::RecvTimeoutError::Timeout)
-            {
+            if told.recv_timeout(Duration::from_secs(1).min(limit)) != Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
                 // Still running (a copy stopped by an error): with what it started.
                 if !matches!(child.try_wait(), Ok(Some(_))) {
                     crate::tools::kill_tree(&mut child);
                 }
                 return false;
             }
-            if quiet(
-                start.elapsed(),
-                last.load(std::sync::atomic::Ordering::Relaxed),
-            ) > limit
-            {
+            if quiet(start.elapsed(), last.load(std::sync::atomic::Ordering::Relaxed)) > limit {
                 crate::tools::kill_tree(&mut child);
                 return true;
             }
@@ -218,13 +207,9 @@ struct Ticking<R> {
 
 impl<R: Read> Read for Ticking<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.last.store(
-            self.start.elapsed().as_millis() as u64,
-            std::sync::atomic::Ordering::Relaxed,
-        );
+        self.last.store(self.start.elapsed().as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
         let n = self.r.read(buf);
-        self.last
-            .store(NOT_WAITING, std::sync::atomic::Ordering::Relaxed);
+        self.last.store(NOT_WAITING, std::sync::atomic::Ordering::Relaxed);
         n
     }
 }
@@ -242,10 +227,7 @@ fn record(r: &mut impl BufRead, sep: u8, buf: &mut Vec<u8>) -> io::Result<usize>
         if got.is_empty() {
             return Ok(read);
         }
-        let (used, done) = got
-            .iter()
-            .position(|&b| b == sep)
-            .map_or((got.len(), false), |i| (i + 1, true));
+        let (used, done) = got.iter().position(|&b| b == sep).map_or((got.len(), false), |i| (i + 1, true));
         buf.extend_from_slice(&got[..used.min(RECORD_MOST.saturating_sub(buf.len()))]);
         r.consume(used);
         read += used;
@@ -303,11 +285,7 @@ pub fn scoped(dir: &Path) -> bool {
 pub fn switch_scope(dir: &Path, target: &Path, scope: Scope) -> Option<PathBuf> {
     match split(dir) {
         Some(at) if at.view == View::History => {
-            let to = if at.scope == scope {
-                Scope::Branch
-            } else {
-                scope
-            };
+            let to = if at.scope == scope { Scope::Branch } else { scope };
             Some(path_in(&at.target, to, None))
         }
         Some(_) => None,
@@ -481,14 +459,7 @@ pub(crate) fn graph_log(at: &At, max: usize) -> io::Result<(Vec<Commit>, bool)> 
         ));
     }
     let mut c = git(&at.base);
-    c.args([
-        "log",
-        "-z",
-        GRAPH_FORMAT,
-        "--date-order",
-        "-n",
-        &(max + 1).to_string(),
-    ]);
+    c.args(["log", "-z", GRAPH_FORMAT, "--date-order", "-n", &(max + 1).to_string()]);
     c.arg(if follow { "--follow" } else { "--parents" });
     c.args(at.scope.revs()).args(["--", &spec]);
     let mut out = vec![];
@@ -667,19 +638,9 @@ pub fn read(at: &At, max: usize) -> io::Result<(Vec<u8>, bool)> {
 /// The first `max` bytes of `c`'s output, and whether there was more; ended past `git::LIMIT`.
 pub(crate) fn read_out(mut c: Command, max: usize) -> io::Result<(Vec<u8>, bool)> {
     crate::tools::own_group(&mut c);
-    let mut child = c
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    let out = child
-        .stdout
-        .take()
-        .ok_or_else(|| io::Error::other("no output"))?;
-    let mut err = child
-        .stderr
-        .take()
-        .ok_or_else(|| io::Error::other("no output"))?;
+    let mut child = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    let out = child.stdout.take().ok_or_else(|| io::Error::other("no output"))?;
+    let mut err = child.stderr.take().ok_or_else(|| io::Error::other("no output"))?;
     let errs = std::thread::spawn(move || {
         let mut s = String::new();
         let _ = (&mut err).take(64 << 10).read_to_string(&mut s);
@@ -692,9 +653,7 @@ pub(crate) fn read_out(mut c: Command, max: usize) -> io::Result<(Vec<u8>, bool)
     let watch = std::thread::spawn(move || {
         match told.recv_timeout(crate::git::LIMIT) {
             // Its output ended: it gets the limit once more to end too.
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                crate::tools::wait(&mut child, crate::git::LIMIT)
-            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => crate::tools::wait(&mut child, crate::git::LIMIT),
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                 crate::tools::kill_tree(&mut child);
                 Err(io::Error::new(io::ErrorKind::TimedOut, "took too long"))
@@ -721,9 +680,7 @@ pub(crate) fn read_out(mut c: Command, max: usize) -> io::Result<(Vec<u8>, bool)
     }
     if !status.success() {
         let why = why.trim();
-        return Err(io::Error::other(
-            if why.is_empty() { "git failed" } else { why }.to_string(),
-        ));
+        return Err(io::Error::other(if why.is_empty() { "git failed" } else { why }.to_string()));
     }
     Ok((buf, false))
 }
@@ -757,10 +714,7 @@ pub fn diff(at: &At) -> io::Result<String> {
         )
     })?;
     let out = crate::vcs::of(&at.base).diff(&at.base, rev, &at.inner)?;
-    Ok(String::from_utf8_lossy(&out)
-        .chars()
-        .take(512 * 1024)
-        .collect())
+    Ok(String::from_utf8_lossy(&out).chars().take(512 * 1024).collect())
 }
 
 pub(crate) fn git_diff(base: &Path, rev: &str, inner: &str) -> io::Result<Vec<u8>> {
@@ -778,12 +732,7 @@ pub(crate) fn git_diff(base: &Path, rev: &str, inner: &str) -> io::Result<Vec<u8
     run(c)
 }
 
-pub(crate) fn git_read(
-    base: &Path,
-    rev: &str,
-    inner: &str,
-    max: usize,
-) -> io::Result<(Vec<u8>, bool)> {
+pub(crate) fn git_read(base: &Path, rev: &str, inner: &str, max: usize) -> io::Result<(Vec<u8>, bool)> {
     let mut c = git(base);
     c.args(["cat-file", "blob", &format!("{rev}:./{inner}")]);
     read_out(c, max)
@@ -791,11 +740,7 @@ pub(crate) fn git_read(
 
 /// The entries of the folder `inner` (below `base`) at `rev`: name, kind (`tree`, `blob`,
 /// `exec`, `link`, `commit`) and size.
-pub(crate) fn git_tree(
-    base: &Path,
-    rev: &str,
-    inner: &str,
-) -> io::Result<Vec<(String, &'static str, u64)>> {
+pub(crate) fn git_tree(base: &Path, rev: &str, inner: &str) -> io::Result<Vec<(String, &'static str, u64)>> {
     let mut c = git(base);
     c.args(["ls-tree", "-z", "-l", rev, "--", &inner_spec(inner)]);
     let prefix = if inner.is_empty() {
@@ -807,9 +752,7 @@ pub(crate) fn git_tree(
         .split(|&b| b == 0)
         .filter_map(|rec| {
             let (p, kind, size, _) = tree_line(rec)?;
-            let name = p
-                .strip_prefix(&prefix)
-                .filter(|n| !n.is_empty() && !n.contains('/'))?;
+            let name = p.strip_prefix(&prefix).filter(|n| !n.is_empty() && !n.contains('/'))?;
             Some((name.to_string(), kind, size))
         })
         .collect())
@@ -966,10 +909,7 @@ pub(crate) fn git_write_tree(at: &At, rev: &str, to: &Path) -> io::Result<()> {
     let start = std::time::Instant::now();
     let last = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let mut out = BufReader::new(Ticking {
-        r: child
-            .stdout
-            .take()
-            .ok_or_else(|| io::Error::other("no output"))?,
+        r: child.stdout.take().ok_or_else(|| io::Error::other("no output"))?,
         start,
         last: last.clone(),
     });
@@ -1208,10 +1148,7 @@ fn keep_graph(dir: &Path, commits: &Arc<Vec<Commit>>) {
     if all.len() >= 8 {
         all.remove(0);
     }
-    all.push((
-        dir.to_path_buf(),
-        crate::graph::Layout::new(commits.clone()),
-    ));
+    all.push((dir.to_path_buf(), crate::graph::Layout::new(commits.clone())));
 }
 
 /// A cache by (folder, commit, path below it).
@@ -1333,10 +1270,7 @@ pub fn sort_by_last(entries: &mut [Entry], lasts: &Lasts, reverse: bool) {
     crate::fs::sort_keyed(entries, false, |a, ka, b, kb| {
         let group = |e: &Entry| (!e.is_parent(), !e.is_dir);
         group(a).cmp(&group(b)).then_with(|| {
-            let ord = when(b)
-                .cmp(&when(a))
-                .then_with(|| ka.name.cmp(kb.name))
-                .then_with(|| a.name.cmp(&b.name));
+            let ord = when(b).cmp(&when(a)).then_with(|| ka.name.cmp(kb.name)).then_with(|| a.name.cmp(&b.name));
             if reverse { ord.reverse() } else { ord }
         })
     });
@@ -1375,46 +1309,18 @@ fn is_hg(root: &Path) -> bool {
 /// The log of the commits from `head` back (to `since`, at most `max`) with each one's changes
 /// after its line: `\x1e` and `template` (git's `--format`, hg's `-T`, the same fields), then
 /// the diff, `unified` lines of context.
-fn changes_log(
-    root: &Path,
-    head: &str,
-    since: Option<&str>,
-    max: usize,
-    git_format: &str,
-    hg_template: &str,
-    unified: Option<u32>,
-) -> io::Result<Command> {
+fn changes_log(root: &Path, head: &str, since: Option<&str>, max: usize, git_format: &str, hg_template: &str, unified: Option<u32>) -> io::Result<Command> {
     if is_hg(root) {
         let mut c = crate::vcs::hg_log(root, head, since, max)?;
         // `showfunc`: the function's line in each hunk's header, as git has by itself.
-        c.args([
-            "-p",
-            "--config",
-            "diff.showfunc=1",
-            "--config",
-            "diff.nobinary=1",
-            "-T",
-            hg_template,
-        ]);
+        c.args(["-p", "--config", "diff.showfunc=1", "--config", "diff.nobinary=1", "-T", hg_template]);
         if let Some(u) = unified {
             c.args(["--config", &format!("diff.unified={u}")]);
         }
         return Ok(c);
     }
     let mut c = git(root);
-    c.args([
-        "log",
-        "-p",
-        "--no-color",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--no-renames",
-        "--date=short",
-        git_format,
-        "-n",
-        &max.to_string(),
-        head,
-    ]);
+    c.args(["log", "-p", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--date=short", git_format, "-n", &max.to_string(), head]);
     if let Some(u) = unified {
         c.arg(format!("-U{u}"));
     }
@@ -1459,23 +1365,8 @@ const NAMES_BUDGET: Duration = Duration::from_secs(30);
 /// The functions (and other named items) each commit after `since` changed, by commit id: the
 /// name in each hunk's header (`@@ -1,2 +1,3 @@ fn parse_config(…)`), and each item a line it
 /// added or took out starts. At most `NAMES` a commit; what git shows in `NAMES_BUDGET`.
-fn changed_names(
-    root: &Path,
-    head: &str,
-    since: Option<&str>,
-    max: usize,
-) -> HashMap<String, Vec<String>> {
-    let Ok(c) = changes_log(
-        root,
-        head,
-        since,
-        max,
-        "--format=%x1e%H",
-        r"\x1e{node}\n",
-        Some(0),
-    ) else {
-        return HashMap::new();
-    };
+fn changed_names(root: &Path, head: &str, since: Option<&str>, max: usize) -> HashMap<String, Vec<String>> {
+    let Ok(c) = changes_log(root, head, since, max, "--format=%x1e%H", r"\x1e{node}\n", Some(0)) else { return HashMap::new() };
     let mut out: HashMap<String, Vec<String>> = HashMap::new();
     let mut cur: Option<String> = None;
     let _ = records_within(c, b'\n', NAMES_BUDGET, |line| {
@@ -1483,24 +1374,15 @@ fn changed_names(
             cur = Some(String::from_utf8_lossy(id).into_owned());
             return true;
         }
-        let Some(names) = cur.as_ref().map(|c| out.entry(c.clone()).or_default()) else {
-            return true;
-        };
+        let Some(names) = cur.as_ref().map(|c| out.entry(c.clone()).or_default()) else { return true };
         if names.len() >= NAMES {
             return true;
         }
         let name = if line.starts_with(b"@@ ") {
             // `@@ -a,b +c,d @@ context`: the context after the second `@@`.
             let s = String::from_utf8_lossy(line);
-            s.splitn(3, "@@")
-                .nth(2)
-                .map(str::trim)
-                .filter(|t| !t.is_empty())
-                .and_then(crate::code::item_name)
-        } else if (line.starts_with(b"+") || line.starts_with(b"-"))
-            && !line.starts_with(b"+++")
-            && !line.starts_with(b"---")
-        {
+            s.splitn(3, "@@").nth(2).map(str::trim).filter(|t| !t.is_empty()).and_then(crate::code::item_name)
+        } else if (line.starts_with(b"+") || line.starts_with(b"-")) && !line.starts_with(b"+++") && !line.starts_with(b"---") {
             crate::code::keyword_item(&String::from_utf8_lossy(&line[1..]))
         } else {
             None
@@ -1585,9 +1467,7 @@ pub fn changes_key(root: &Path, hash: &str) -> String {
 /// The history path a store key names: a commit's changes go to the commit.
 pub fn from_key(key: &str) -> Option<PathBuf> {
     let k = key.strip_prefix("git:")?;
-    let k = k
-        .strip_suffix(CHANGES)
-        .map_or(k, |k| k.trim_end_matches(['/', '\\']));
+    let k = k.strip_suffix(CHANGES).map_or(k, |k| k.trim_end_matches(['/', '\\']));
     Some(PathBuf::from(k))
 }
 
@@ -1599,12 +1479,7 @@ pub const CHANGES_MOST: usize = 64 << 20;
 /// What the commits of `root` after `since` (all when `None`, at most `max`) changed, for the
 /// store: (id, time, text), the text starting with which commit it is, then its diff, at most
 /// `CHANGE_MOST` of each and `CHANGES_MOST` in all. git (Jujutsu through its git) and Mercurial.
-pub fn changes_for_search(
-    root: &Path,
-    head: &str,
-    since: Option<&str>,
-    max: usize,
-) -> io::Result<Vec<(String, u64, String)>> {
+pub fn changes_for_search(root: &Path, head: &str, since: Option<&str>, max: usize) -> io::Result<Vec<(String, u64, String)>> {
     let c = changes_log(
         root,
         head,
@@ -1620,10 +1495,7 @@ pub fn changes_for_search(
             let s = String::from_utf8_lossy(head);
             let f: Vec<&str> = s.splitn(4, '\x1f').collect();
             if let [hash, time, author, date] = f[..] {
-                let text = format!(
-                    "commit {} · {author} · {date} · changes\n",
-                    &hash[..hash.len().min(7)]
-                );
+                let text = format!("commit {} · {author} · {date} · changes\n", &hash[..hash.len().min(7)]);
                 total += text.len();
                 out.push((hash.to_string(), time.parse().unwrap_or(0), text));
             }
@@ -1646,23 +1518,12 @@ pub fn changes_for_search(
 pub fn changes_cost(root: &Path, max: usize) -> (usize, u64) {
     let c = if is_hg(root) {
         // `{diffstat}`: `3: +10/-2`, read below as git's line is.
-        let Ok(mut c) = crate::vcs::hg_log(root, ".", None, max) else {
-            return (0, 0);
-        };
+        let Ok(mut c) = crate::vcs::hg_log(root, ".", None, max) else { return (0, 0) };
         c.args(["-T", r"\x1e\n{diffstat}\n"]);
         c
     } else {
         let mut c = git(root);
-        c.args([
-            "log",
-            "--shortstat",
-            "--no-renames",
-            "--format=%x1e",
-            "-n",
-            &max.to_string(),
-            "HEAD",
-            "--",
-        ]);
+        c.args(["log", "--shortstat", "--no-renames", "--format=%x1e", "-n", &max.to_string(), "HEAD", "--"]);
         c
     };
     let (mut commits, mut bytes, mut this) = (0usize, 0u64, 0u64);
@@ -1677,15 +1538,8 @@ pub fn changes_cost(root: &Path, max: usize) -> (usize, u64) {
         // context and headers (57 to 124 measured in real repositories).
         let s = String::from_utf8_lossy(line);
         let lines: u64 = match s.split_once(": ") {
-            Some((_, hg)) => hg
-                .split('/')
-                .filter_map(|p| p.trim_start_matches(['+', '-']).trim().parse::<u64>().ok())
-                .sum(),
-            None => s
-                .split(',')
-                .skip(1)
-                .filter_map(|p| p.split_whitespace().next()?.parse::<u64>().ok())
-                .sum(),
+            Some((_, hg)) => hg.split('/').filter_map(|p| p.trim_start_matches(['+', '-']).trim().parse::<u64>().ok()).sum(),
+            None => s.split(',').skip(1).filter_map(|p| p.split_whitespace().next()?.parse::<u64>().ok()).sum(),
         };
         this += lines * 80;
         true
@@ -1710,11 +1564,7 @@ pub(crate) mod tests {
             let mut child = c.stdout(Stdio::piped()).spawn().unwrap();
             let start = std::time::Instant::now();
             let last = Arc::new(std::sync::atomic::AtomicU64::new(0));
-            let mut out = BufReader::new(Ticking {
-                r: child.stdout.take().unwrap(),
-                start,
-                last: last.clone(),
-            });
+            let mut out = BufReader::new(Ticking { r: child.stdout.take().unwrap(), start, last: last.clone() });
             // Read before the watch starts, so a slow machine cannot make it quiet too soon.
             let mut line = String::new();
             out.read_line(&mut line).unwrap();
@@ -1737,34 +1587,21 @@ pub(crate) mod tests {
     #[test]
     fn our_own_writing_is_not_silence() {
         let last = Arc::new(std::sync::atomic::AtomicU64::new(0));
-        let load =
-            |l: &Arc<std::sync::atomic::AtomicU64>| l.load(std::sync::atomic::Ordering::Relaxed);
+        let load = |l: &Arc<std::sync::atomic::AtomicU64>| l.load(std::sync::atomic::Ordering::Relaxed);
         let hour = Duration::from_secs(3600);
         assert_eq!(quiet(hour, load(&last)), hour, "waiting from the start");
         // The inner read sees the wait noted while it is under way.
         struct Peek(Arc<std::sync::atomic::AtomicU64>);
         impl Read for Peek {
             fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-                assert_ne!(
-                    self.0.load(std::sync::atomic::Ordering::Relaxed),
-                    NOT_WAITING,
-                    "a read under way is waiting"
-                );
+                assert_ne!(self.0.load(std::sync::atomic::Ordering::Relaxed), NOT_WAITING, "a read under way is waiting");
                 buf[0] = b'x';
                 Ok(1)
             }
         }
-        let mut t = Ticking {
-            r: Peek(last.clone()),
-            start: std::time::Instant::now(),
-            last: last.clone(),
-        };
+        let mut t = Ticking { r: Peek(last.clone()), start: std::time::Instant::now(), last: last.clone() };
         assert_eq!(t.read(&mut [0u8; 4]).unwrap(), 1);
-        assert_eq!(
-            quiet(hour, load(&last)),
-            Duration::ZERO,
-            "an hour after the read, nothing is waiting"
-        );
+        assert_eq!(quiet(hour, load(&last)), Duration::ZERO, "an hour after the read, nothing is waiting");
     }
 
     /// A record longer than any line worth keeping (a diff line of a file without line
@@ -2099,31 +1936,13 @@ pub(crate) mod tests {
         assert_eq!((new.len(), new[0].0.as_str()), (1, two.as_str()));
         assert!(for_search(&d, "HEAD", Some(&two), 10).unwrap().is_empty());
         // A change to a function names it.
-        std::fs::write(
-            d.join("engine.rs"),
-            "fn ignite() {\n    spark();\n}\n\nfn parse_config() {\n    a();\n}\n",
-        )
-        .unwrap();
+        std::fs::write(d.join("engine.rs"), "fn ignite() {\n    spark();\n}\n\nfn parse_config() {\n    a();\n}\n").unwrap();
         commit_as(&d, "Cy", 1_700_200_000, "Add the parser");
-        std::fs::write(
-            d.join("engine.rs"),
-            "fn ignite() {\n    spark();\n}\n\nfn parse_config() {\n    b();\n}\n",
-        )
-        .unwrap();
+        std::fs::write(d.join("engine.rs"), "fn ignite() {\n    spark();\n}\n\nfn parse_config() {\n    b();\n}\n").unwrap();
         commit_as(&d, "Di", 1_700_300_000, "Read the new key");
         let all = for_search(&d, "HEAD", None, 10).unwrap();
-        assert!(
-            all[0].2.ends_with("\nChanged functions: fn parse_config"),
-            "{}",
-            all[0].2
-        );
-        assert!(
-            all[1]
-                .2
-                .contains("Changed functions: fn ignite, fn parse_config"),
-            "{}",
-            all[1].2
-        );
+        assert!(all[0].2.ends_with("\nChanged functions: fn parse_config"), "{}", all[0].2);
+        assert!(all[1].2.contains("Changed functions: fn ignite, fn parse_config"), "{}", all[1].2);
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -2154,10 +1973,7 @@ pub(crate) mod tests {
         .unwrap();
         let at = split(&path(&d.join("a.txt"), None)).unwrap();
         assert_eq!(list(&path(&d.join("a.txt"), None), &at).unwrap().len(), 2);
-        let commit = graph_log(&split(&path(&d, None)).unwrap(), 10)
-            .unwrap()
-            .0
-            .remove(0);
+        let commit = graph_log(&split(&path(&d, None)).unwrap(), 10).unwrap().0.remove(0);
         assert!(
             show(&d, &commit.hash).is_ok()
                 && diff(&split(&path(&d.join("a.txt"), Some(&commit.hash)).join("a.txt")).unwrap())
@@ -2294,11 +2110,7 @@ pub(crate) mod tests {
         let msg = format!("c{mark}");
         let mut s = format!(
             "commit {}\nmark :{mark}\ncommitter A <a@a> {} +0000\ndata {}\n{msg}\n",
-            if branch.starts_with("refs/") {
-                branch.to_string()
-            } else {
-                format!("refs/heads/{branch}")
-            },
+            if branch.starts_with("refs/") { branch.to_string() } else { format!("refs/heads/{branch}") },
             1_700_000_000 + mark,
             msg.len()
         );
@@ -2341,28 +2153,14 @@ pub(crate) mod tests {
         assert_eq!(rows, ["●─╮ c4", "│ ● c3", "● │ c2", "●─╯ c1"]);
         let all = path_in(&d, Scope::All, None);
         let (entries, rows) = graph_of(&all);
-        assert_eq!(
-            rows,
-            ["● c5", "│ ●─╮ c4", "│ │ ● c3", "●─╯ │ c2", "●───╯ c1"]
-        );
+        assert_eq!(rows, ["● c5", "│ ●─╮ c4", "│ │ ● c3", "●─╯ │ c2", "●───╯ c1"]);
         // The tips are named, HEAD's first; a commit of the list leads into the folder at it.
         let tips = graph(&all, 0, 2);
-        assert_eq!(
-            (tips[0].refs.clone(), tips[1].refs.clone()),
-            (vec!["feat".to_string()], vec!["HEAD -> main".to_string()])
-        );
+        assert_eq!((tips[0].refs.clone(), tips[1].refs.clone()), (vec!["feat".to_string()], vec!["HEAD -> main".to_string()]));
         let at = split(&entries[1].path).unwrap();
         assert_eq!((at.scope, at.commit.is_some()), (Scope::All, true));
-        assert!(
-            crate::fs::list(&entries[1].path, true)
-                .unwrap()
-                .iter()
-                .any(|e| e.name == "f5")
-        );
-        assert_eq!(
-            crate::fs::list(&entries[1].path, true).unwrap()[0].path,
-            all
-        );
+        assert!(crate::fs::list(&entries[1].path, true).unwrap().iter().any(|e| e.name == "f5"));
+        assert_eq!(crate::fs::list(&entries[1].path, true).unwrap()[0].path, all);
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -2383,17 +2181,7 @@ pub(crate) mod tests {
         // No upstream yet: said so, and nothing listed.
         let err = crate::fs::list(&list, true).unwrap_err().to_string();
         assert_eq!(err, crate::t!("history.no_upstream"));
-        let git = |args: &[&str]| {
-            assert!(
-                crate::tools::command("git")
-                    .arg("-C")
-                    .arg(&d)
-                    .args(args)
-                    .status()
-                    .unwrap()
-                    .success()
-            )
-        };
+        let git = |args: &[&str]| assert!(crate::tools::command("git").arg("-C").arg(&d).args(args).status().unwrap().success());
         git(&["remote", "add", "origin", "/nowhere/rocket.git"]);
         git(&["config", "branch.main.remote", "origin"]);
         git(&["config", "branch.main.merge", "refs/heads/main"]);
@@ -2401,32 +2189,17 @@ pub(crate) mod tests {
         let rows = graph(&list, 0, 2);
         let sides: Vec<_> = rows.iter().map(|r| r.side).collect();
         assert_eq!(entries.len(), 3);
-        assert_eq!(
-            sides,
-            [
-                Some(crate::graph::Side::Behind),
-                Some(crate::graph::Side::Ahead)
-            ]
-        );
+        assert_eq!(sides, [Some(crate::graph::Side::Behind), Some(crate::graph::Side::Ahead)]);
         assert!(entries[1].name.ends_with("c4") && entries[2].name.ends_with("c3"));
         assert_eq!(split(&entries[1].path).unwrap().scope, Scope::Upstream);
         let line = upstream_line(&d).unwrap();
-        assert!(
-            line.contains("origin/main") && line.contains(&crate::t!("git.facts_never_fetched")),
-            "{line}"
-        );
+        assert!(line.contains("origin/main") && line.contains(&crate::t!("git.facts_never_fetched")), "{line}");
         // Never a fetch: the remote is nowhere, and nothing asked it.
         assert!(!d.join(".git/FETCH_HEAD").exists());
         // Its switch leads there and back.
         assert_eq!(switch_scope(&d, &d, Scope::Upstream), Some(list.clone()));
-        assert_eq!(
-            switch_scope(&list, &d, Scope::Upstream),
-            Some(path(&d, None))
-        );
-        assert_eq!(
-            switch_scope(&list, &d, Scope::All),
-            Some(path_in(&d, Scope::All, None))
-        );
+        assert_eq!(switch_scope(&list, &d, Scope::Upstream), Some(path(&d, None)));
+        assert_eq!(switch_scope(&list, &d, Scope::All), Some(path_in(&d, Scope::All, None)));
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -2456,11 +2229,7 @@ pub(crate) mod tests {
             stream += &format!(
                 "commit refs/heads/main\nmark :{i}\ncommitter A <a@a> {} +0000\ndata 1\nc\n{}M 644 inline f\ndata {}\n{i}\n\n",
                 1_600_000_000 + i,
-                if i > 1 {
-                    format!("from :{}\n", i - 1)
-                } else {
-                    String::new()
-                },
+                if i > 1 { format!("from :{}\n", i - 1) } else { String::new() },
                 i.to_string().len() + 1,
             );
         }
@@ -2472,11 +2241,7 @@ pub(crate) mod tests {
         let n = crate::fs::list(&list, true).unwrap().len() - 1;
         assert_eq!(n, MAX_COMMITS);
         assert_eq!(graph(&list, n - 30, n).len(), 30);
-        assert!(
-            t.elapsed() < crate::test_limit(BUDGET + Duration::from_secs(1)),
-            "{:?}",
-            t.elapsed()
-        );
+        assert!(t.elapsed() < crate::test_limit(BUDGET + Duration::from_secs(1)), "{:?}", t.elapsed());
         std::fs::remove_dir_all(d).unwrap();
     }
 }
@@ -2539,11 +2304,7 @@ fn history_timings() {
 fn history_scopes_are_gits_only() {
     let d = std::env::temp_dir().join(format!("coxswain-history-scoped-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
-    for (dir, file) in [
-        ("svn/.svn", "wc.db"),
-        ("cvs/CVS", "Entries"),
-        ("git/.git", "HEAD"),
-    ] {
+    for (dir, file) in [("svn/.svn", "wc.db"), ("cvs/CVS", "Entries"), ("git/.git", "HEAD")] {
         std::fs::create_dir_all(d.join(dir)).unwrap();
         std::fs::write(d.join(dir).join(file), "").unwrap();
     }

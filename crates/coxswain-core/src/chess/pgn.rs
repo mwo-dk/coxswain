@@ -3,9 +3,9 @@
 //! all are read without a panic: a move that cannot be played ends the positions of its line
 //! (the moves after it are still listed), and what is not PGN is skipped.
 
-use super::lex::{Movetext, Tok};
 use cozy_chess::{Board, Color, File, Move, Piece, Rank, Square};
 use serde::Serialize;
+use super::lex::{Movetext, Tok};
 
 /// How deep variations may nest, and how many moves a game may have with its variations:
 /// far more than any real game, and what a made-up file cannot turn into gigabytes.
@@ -60,11 +60,7 @@ pub fn comment_eval(c: &str) -> Option<i32> {
             m if m > 0 => Some(cap + 100 - m.min(99)),
             m => Some(-(cap + 100 + m.max(-99))),
         },
-        None => v
-            .parse::<f64>()
-            .ok()
-            .filter(|p| p.is_finite())
-            .map(|p| (p * 100.0).round().clamp(-cap as f64, cap as f64) as i32),
+        None => v.parse::<f64>().ok().filter(|p| p.is_finite()).map(|p| (p * 100.0).round().clamp(-cap as f64, cap as f64) as i32),
     }
 }
 
@@ -84,14 +80,9 @@ pub fn take_marks(c: &str, marks: &mut Vec<Mark>) -> String {
     let mut out = String::new();
     let mut rest = c;
     while let Some(i) = rest.find("[%") {
-        let Some(end) = rest[i..].find(']').map(|e| i + e) else {
-            break;
-        };
+        let Some(end) = rest[i..].find(']').map(|e| i + e) else { break };
         let cmd = &rest[i + 2..end];
-        if cmd
-            .strip_prefix("evp")
-            .is_some_and(|r| r.is_empty() || r.starts_with(char::is_whitespace))
-        {
+        if cmd.strip_prefix("evp").is_some_and(|r| r.is_empty() || r.starts_with(char::is_whitespace)) {
             out.push_str(&rest[..i]);
             rest = &rest[end + 1..];
             continue;
@@ -110,9 +101,7 @@ pub fn take_marks(c: &str, marks: &mut Vec<Mark>) -> String {
         };
         for item in cmd[4..].split(',').map(str::trim) {
             let b = item.as_bytes();
-            let Some((&c, squares)) = b.split_first() else {
-                continue;
-            };
+            let Some((&c, squares)) = b.split_first() else { continue };
             let colour = (c as char).to_ascii_uppercase();
             if !"GRYB".contains(colour) || marks.len() >= 256 {
                 continue;
@@ -137,15 +126,9 @@ pub fn fen(b: &Board) -> String {
     let plain = Color::ALL.iter().all(|&c| {
         let r = b.castle_rights(c);
         (r.short.is_none() && r.long.is_none())
-            || (b.king(c).file() == File::E
-                && r.short.is_none_or(|f| f == File::H)
-                && r.long.is_none_or(|f| f == File::A))
+            || (b.king(c).file() == File::E && r.short.is_none_or(|f| f == File::H) && r.long.is_none_or(|f| f == File::A))
     });
-    if plain {
-        b.to_string()
-    } else {
-        format!("{b:#}")
-    }
+    if plain { b.to_string() } else { format!("{b:#}") }
 }
 
 /// A game read in full.
@@ -203,15 +186,11 @@ impl Game {
     pub fn layout(&self) -> Vec<Token> {
         let mut out = vec![];
         if !self.comment.is_empty() {
-            out.push(Token::Comment {
-                text: self.comment.clone(),
-            });
+            out.push(Token::Comment { text: self.comment.clone() });
         }
         self.line(&self.roots, 0, &mut out);
         if !self.result.is_empty() {
-            out.push(Token::Result {
-                text: self.result.clone(),
-            });
+            out.push(Token::Result { text: self.result.clone() });
         }
         out
     }
@@ -229,29 +208,15 @@ impl Game {
             /// Black's move gets its number at the start of a line and after anything else.
             numbered: bool,
         }
-        let Some((&start, alts)) = first.split_first() else {
-            return;
-        };
-        let mut stack = vec![Frame {
-            next: Some(start),
-            alts,
-            pending: &[],
-            depth,
-            numbered: true,
-        }];
+        let Some((&start, alts)) = first.split_first() else { return };
+        let mut stack = vec![Frame { next: Some(start), alts, pending: &[], depth, numbered: true }];
         while let Some(f) = stack.last_mut() {
             if let Some((&alt, rest)) = f.pending.split_first() {
                 f.pending = rest;
                 f.numbered = true;
                 let d = f.depth + 1;
                 out.push(Token::Open { depth: d });
-                stack.push(Frame {
-                    next: Some(alt),
-                    alts: &[],
-                    pending: &[],
-                    depth: d,
-                    numbered: true,
-                });
+                stack.push(Frame { next: Some(alt), alts: &[], pending: &[], depth: d, numbered: true });
                 continue;
             }
             let Some(at) = f.next else {
@@ -264,9 +229,7 @@ impl Game {
             };
             let n = &self.nodes[at as usize];
             if !n.before.is_empty() {
-                out.push(Token::Comment {
-                    text: n.before.clone(),
-                });
+                out.push(Token::Comment { text: n.before.clone() });
                 f.numbered = true;
             }
             let number = if n.white {
@@ -279,9 +242,7 @@ impl Game {
             out.push(Token::Move { node: at, number });
             f.numbered = false;
             if !n.after.is_empty() {
-                out.push(Token::Comment {
-                    text: n.after.clone(),
-                });
+                out.push(Token::Comment { text: n.after.clone() });
                 f.numbered = true;
             }
             f.pending = f.alts;
@@ -298,23 +259,12 @@ impl Game {
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum Token {
     /// A move, with its number when it is written: "12." or "12…".
-    Move {
-        node: u32,
-        number: Option<String>,
-    },
-    Comment {
-        text: String,
-    },
+    Move { node: u32, number: Option<String> },
+    Comment { text: String },
     /// A variation begins or ends, at this depth.
-    Open {
-        depth: u32,
-    },
-    Close {
-        depth: u32,
-    },
-    Result {
-        text: String,
-    },
+    Open { depth: u32 },
+    Close { depth: u32 },
+    Result { text: String },
 }
 
 /// The last token of `layout` to keep in view with the move at `i`: the move, the variations
@@ -377,14 +327,7 @@ pub fn tag_pair(line: &str) -> Option<(String, String)> {
     }
     // No closing quote: the value runs to the end, less a closing bracket.
     let name = name.chars().take(64).collect();
-    Some((
-        name,
-        value
-            .trim_end()
-            .trim_end_matches(']')
-            .trim_end_matches('"')
-            .to_string(),
-    ))
+    Some((name, value.trim_end().trim_end_matches(']').trim_end_matches('"').to_string()))
 }
 
 /// A word of the movetext, sorted.
@@ -449,11 +392,7 @@ pub fn full_fen(fen: &str) -> String {
 pub fn board(fen: &str) -> Option<Board> {
     let full = full_fen(fen);
     // Shredder-FEN's castling (HAha) too, for Chess960, before anything is dropped.
-    let read = |f: &str| {
-        Board::from_fen(f, false)
-            .or_else(|_| Board::from_fen(f, true))
-            .ok()
-    };
+    let read = |f: &str| Board::from_fen(f, false).or_else(|_| Board::from_fen(f, true)).ok();
     if let Some(b) = read(&full) {
         return Some(b);
     }
@@ -558,9 +497,7 @@ pub fn san_move(b: &Board, san: &str) -> Option<Move> {
             if mv.to != to || b.color_on(mv.to) == Some(b.side_to_move()) {
                 continue;
             }
-            if from_file.is_some_and(|f| mv.from.file() != f)
-                || from_rank.is_some_and(|r| mv.from.rank() != r)
-            {
+            if from_file.is_some_and(|f| mv.from.file() != f) || from_rank.is_some_and(|r| mv.from.rank() != r) {
                 continue;
             }
             let promo = mv.promotion;
@@ -585,14 +522,9 @@ pub fn san(b: &Board, mv: Move) -> String {
     let piece = b.piece_on(mv.from).unwrap_or(Piece::Pawn);
     let mut out = String::new();
     if piece == Piece::King && b.color_on(mv.to) == b.color_on(mv.from) {
-        out.push_str(if mv.to.file() > mv.from.file() {
-            "O-O"
-        } else {
-            "O-O-O"
-        });
+        out.push_str(if mv.to.file() > mv.from.file() { "O-O" } else { "O-O-O" });
     } else {
-        let capture =
-            b.color_on(mv.to).is_some() || (piece == Piece::Pawn && mv.from.file() != mv.to.file());
+        let capture = b.color_on(mv.to).is_some() || (piece == Piece::Pawn && mv.from.file() != mv.to.file());
         if piece == Piece::Pawn {
             if capture {
                 out.push(char::from(b'a' + mv.from.file() as u8));
@@ -656,13 +588,8 @@ pub fn san(b: &Board, mv: Move) -> String {
 /// The square a move ends on as the eye sees it: castling goes to the king's square, not its
 /// rook's (cozy-chess's notation).
 pub(crate) fn shown_squares(b: &Board, mv: Move) -> (u8, u8) {
-    let to = if b.piece_on(mv.from) == Some(Piece::King) && b.color_on(mv.to) == b.color_on(mv.from)
-    {
-        let file = if mv.to.file() > mv.from.file() {
-            File::G
-        } else {
-            File::C
-        };
+    let to = if b.piece_on(mv.from) == Some(Piece::King) && b.color_on(mv.to) == b.color_on(mv.from) {
+        let file = if mv.to.file() > mv.from.file() { File::G } else { File::C };
         Square::new(file, mv.from.rank())
     } else {
         mv.to
@@ -686,11 +613,7 @@ pub(crate) trait Rules {
     fn turn(&self, b: &Self::Board) -> (bool, u32);
     /// The move `mv` played on `b`: the board after it, its FEN, and the squares it went from and
     /// to (for the highlight). None when it cannot be played there.
-    fn play(
-        &self,
-        b: &Self::Board,
-        mv: &str,
-    ) -> Option<(Self::Board, String, Option<u8>, Option<u8>)>;
+    fn play(&self, b: &Self::Board, mv: &str) -> Option<(Self::Board, String, Option<u8>, Option<u8>)>;
 }
 
 /// Chess, by cozy-chess.
@@ -797,11 +720,7 @@ pub(crate) fn parse_with<R: Rules>(text: &str, rules: &R) -> Game {
                     Some(n) => &mut g.nodes[n as usize].marks,
                     None => &mut g.marks,
                 };
-                let c = if R::MARKS {
-                    take_marks(c, marks)
-                } else {
-                    c.split_whitespace().collect::<Vec<_>>().join(" ")
-                };
+                let c = if R::MARKS { take_marks(c, marks) } else { c.split_whitespace().collect::<Vec<_>>().join(" ") };
                 if c.is_empty() {
                     continue;
                 }
@@ -839,11 +758,7 @@ pub(crate) fn parse_with<R: Rules>(text: &str, rules: &R) -> Game {
             Tok::Word(w) => match rules.word(w) {
                 Word::Result(r) => {
                     if depth == 0 {
-                        g.result = if r == "½-½" {
-                            "1/2-1/2".into()
-                        } else {
-                            r.to_string()
-                        };
+                        g.result = if r == "½-½" { "1/2-1/2".into() } else { r.to_string() };
                     }
                 }
                 Word::Other => {}
@@ -859,18 +774,13 @@ pub(crate) fn parse_with<R: Rules>(text: &str, rules: &R) -> Game {
                             // Counted on from the move before.
                             let p = cur.map(|n| &g.nodes[n as usize]);
                             let white = p.is_none_or(|p| !p.white);
-                            let number =
-                                p.map_or(1, |p| if p.white { p.number } else { p.number + 1 });
+                            let number = p.map_or(1, |p| if p.white { p.number } else { p.number + 1 });
                             (white, number)
                         }
                     };
                     let mut node = Node {
                         // A null move is shown as `--`.
-                        san: if san == "Z0" {
-                            "--".into()
-                        } else {
-                            san.to_string()
-                        },
+                        san: if san == "Z0" { "--".into() } else { san.to_string() },
                         parent: cur,
                         white,
                         number,
@@ -891,11 +801,7 @@ pub(crate) fn parse_with<R: Rules>(text: &str, rules: &R) -> Game {
                             }
                             None => {
                                 if g.error.is_none() {
-                                    let n = if white {
-                                        format!("{number}.")
-                                    } else {
-                                        format!("{number}…")
-                                    };
+                                    let n = if white { format!("{number}.") } else { format!("{number}…") };
                                     g.error = Some(format!("{n}{san}"));
                                 }
                             }
@@ -941,17 +847,9 @@ mod tests {
     /// next move's variations (the other moves from the position shown), not the move after.
     #[test]
     fn the_variations_at_the_move_shown_are_kept_in_view() {
-        let g = parse(
-            "1. d4 Nf6 2. O-O Nc6 (2... a5 3. bxa5 $11) 3. Bb2 $14 a6 {Controls b5} (3... g6 4. Rfd1 (4. Nxd5 Qxd5)) 4. Rfd1 g6 1-0",
-        );
+        let g = parse("1. d4 Nf6 2. O-O Nc6 (2... a5 3. bxa5 $11) 3. Bb2 $14 a6 {Controls b5} (3... g6 4. Rfd1 (4. Nxd5 Qxd5)) 4. Rfd1 g6 1-0");
         let l = g.layout();
-        let at = |san: &str| {
-            l.iter()
-                .position(
-                    |t| matches!(t, Token::Move { node, .. } if g.nodes[*node as usize].san == san),
-                )
-                .unwrap()
-        };
+        let at = |san: &str| l.iter().position(|t| matches!(t, Token::Move { node, .. } if g.nodes[*node as usize].san == san)).unwrap();
         let shown = |i: usize| -> Vec<String> {
             l[i..=view_end(&l, i)]
                 .iter()
@@ -969,22 +867,7 @@ mod tests {
         // On 2…Nc6: its own variation, then 3.Bb2, which has none, up to 3…a6.
         assert_eq!(shown(at("Nc6")), ["Nc6", "(", "a5", "bxa5", ")", "Bb2"]);
         // On 3.Bb2: 3…a6 with its comment and its variation, a variation in it too.
-        assert_eq!(
-            shown(at("Bb2")),
-            [
-                "Bb2",
-                "a6",
-                "{Controls b5}",
-                "(",
-                "g6",
-                "Rfd1",
-                "(",
-                "Nxd5",
-                "Qxd5",
-                ")",
-                ")"
-            ]
-        );
+        assert_eq!(shown(at("Bb2")), ["Bb2", "a6", "{Controls b5}", "(", "g6", "Rfd1", "(", "Nxd5", "Qxd5", ")", ")"]);
         // In a variation: up to its end.
         assert_eq!(shown(at("a5")), ["a5", "bxa5", ")"]);
         // The last move: the result is not needed.
@@ -993,56 +876,17 @@ mod tests {
 
     #[test]
     fn comments_draw_squares_and_arrows() {
-        let e = parse(
-            "1. e4 {[%eval 0.35,20]} e5 {[%eval -1.5]} 2. Qh5 {[%eval #3]} Nc6 {[%eval #-2] x} 3. Bc4 {[%eval #0]}",
-        );
+        let e = parse("1. e4 {[%eval 0.35,20]} e5 {[%eval -1.5]} 2. Qh5 {[%eval #3]} Nc6 {[%eval #-2] x} 3. Bc4 {[%eval #0]}");
         let evals: Vec<Option<i32>> = e.nodes.iter().map(|n| n.eval).collect();
         let cap = super::super::review::CAP;
-        assert_eq!(
-            evals,
-            [
-                Some(35),
-                Some(-150),
-                Some(cap + 97),
-                Some(-(cap + 98)),
-                None
-            ]
-        );
+        assert_eq!(evals, [Some(35), Some(-150), Some(cap + 97), Some(-(cap + 98)), None]);
         assert_eq!(comment_eval("[%eval 999]"), Some(cap));
         assert_eq!(comment_eval("[%eval NaN]"), None);
-        let g = parse(
-            "{[%csl Ye4]} 1. e4 {Good [%cal Gg1f3, Rd2d4,Xa1a2,Gz9a1] [%clk 0:05:00] [%csl Rf7]} e5",
-        );
-        assert_eq!(
-            g.marks,
-            vec![Mark {
-                colour: 'Y',
-                from: 28,
-                to: 28
-            }]
-        );
+        let g = parse("{[%csl Ye4]} 1. e4 {Good [%cal Gg1f3, Rd2d4,Xa1a2,Gz9a1] [%clk 0:05:00] [%csl Rf7]} e5");
+        assert_eq!(g.marks, vec![Mark { colour: 'Y', from: 28, to: 28 }]);
         assert_eq!(g.comment, "");
         let n = &g.nodes[0];
-        assert_eq!(
-            n.marks,
-            vec![
-                Mark {
-                    colour: 'G',
-                    from: 6,
-                    to: 21
-                },
-                Mark {
-                    colour: 'R',
-                    from: 11,
-                    to: 27
-                },
-                Mark {
-                    colour: 'R',
-                    from: 53,
-                    to: 53
-                }
-            ]
-        );
+        assert_eq!(n.marks, vec![Mark { colour: 'G', from: 6, to: 21 }, Mark { colour: 'R', from: 11, to: 27 }, Mark { colour: 'R', from: 53, to: 53 }]);
         assert_eq!(n.after, "Good [%clk 0:05:00]");
         // ChessBase's evaluation profile is not comment text.
         let g = parse("1. e4 {[%evp 0,53,31,24,18,40] Annotated by a coach} e5");
@@ -1053,14 +897,7 @@ mod tests {
         let g = parse("1. e4 ({[%csl Gd4]} 1. d4 d5) 1... e5");
         assert!(g.nodes[0].marks.is_empty());
         assert_eq!(g.nodes[1].san, "d4");
-        assert_eq!(
-            g.nodes[1].marks,
-            vec![Mark {
-                colour: 'G',
-                from: 27,
-                to: 27
-            }]
-        );
+        assert_eq!(g.nodes[1].marks, vec![Mark { colour: 'G', from: 27, to: 27 }]);
         // A Chess960 position's FEN reads back the same, its castling in Shredder-FEN.
         let b = board("4k3/p7/8/8/8/8/8/5KR1 w G - 0 1").unwrap();
         assert_eq!(fen(&b), "4k3/p7/8/8/8/8/8/5KR1 w G - 0 1");
@@ -1076,50 +913,28 @@ mod tests {
         assert_eq!(main.len(), 33);
         let last = &g.nodes[*main.last().unwrap() as usize];
         assert_eq!(last.san, "Rd8#");
-        assert!(
-            last.fen
-                .as_deref()
-                .unwrap()
-                .starts_with("1n1Rkb1r/p4ppp/4q3/4p1B1/4P3/8/PPP2PPP/2K5 b k")
-        );
+        assert!(last.fen.as_deref().unwrap().starts_with("1n1Rkb1r/p4ppp/4q3/4p1B1/4P3/8/PPP2PPP/2K5 b k"));
         // 9…b5 $2 and 10.Nxb5!
         assert_eq!(g.nodes[main[17] as usize].nags, vec![2]);
         assert_eq!(g.nodes[main[18] as usize].nags, vec![1]);
-        assert_eq!(
-            g.nodes[main[5] as usize].after,
-            "This is a weak move already."
-        );
+        assert_eq!(g.nodes[main[5] as usize].after, "This is a weak move already.");
         // Castling long: e1 to c1 as shown.
         let castle = &g.nodes[main[22] as usize];
-        assert_eq!(
-            (castle.san.as_str(), castle.from, castle.to),
-            ("O-O-O", Some(4), Some(2))
-        );
+        assert_eq!((castle.san.as_str(), castle.from, castle.to), ("O-O-O", Some(4), Some(2)));
         // 15…Nxd7 has the variation 15…Qxd7, with one of its own.
         let nxd7 = &g.nodes[main[29] as usize];
         let parent = &g.nodes[nxd7.parent.unwrap() as usize];
         assert_eq!(parent.children.len(), 2);
         let qxd7 = &g.nodes[parent.children[1] as usize];
-        assert_eq!(
-            (qxd7.san.as_str(), qxd7.depth, qxd7.white),
-            ("Qxd7", 1, false)
-        );
-        assert!(
-            g.nodes
-                .iter()
-                .any(|n| n.san == "Bxf6+" && n.depth == 2 && n.fen.is_some())
-        );
+        assert_eq!((qxd7.san.as_str(), qxd7.depth, qxd7.white), ("Qxd7", 1, false));
+        assert!(g.nodes.iter().any(|n| n.san == "Bxf6+" && n.depth == 2 && n.fen.is_some()));
         assert_eq!(g.result, "1-0");
         // Written out: numbers where needed, the variations in brackets.
         let words: Vec<String> = g
             .layout()
             .iter()
             .map(|t| match t {
-                Token::Move { node, number } => format!(
-                    "{}{}",
-                    number.clone().unwrap_or_default(),
-                    g.nodes[*node as usize].san
-                ),
+                Token::Move { node, number } => format!("{}{}", number.clone().unwrap_or_default(), g.nodes[*node as usize].san),
                 Token::Open { .. } => "(".into(),
                 Token::Close { .. } => ")".into(),
                 Token::Comment { text } => format!("{{{text}}}"),
@@ -1127,16 +942,8 @@ mod tests {
             })
             .collect();
         let s = words.join(" ");
-        assert!(
-            s.starts_with("1.e4 e5 2.Nf3 d6 3.d4 Bg4 {This is a weak move already.} 4.dxe5"),
-            "{s}"
-        );
-        assert!(
-            s.contains(
-                "15.Bxd7+ Nxd7 ( 15…Qxd7 16.Qb8+ Ke7 17.Qxe5+ ( 17.Bxf6+ gxf6 ) 17…Kd8 ) 16.Qb8+"
-            ),
-            "{s}"
-        );
+        assert!(s.starts_with("1.e4 e5 2.Nf3 d6 3.d4 Bg4 {This is a weak move already.} 4.dxe5"), "{s}");
+        assert!(s.contains("15.Bxd7+ Nxd7 ( 15…Qxd7 16.Qb8+ Ke7 17.Qxe5+ ( 17.Bxf6+ gxf6 ) 17…Kd8 ) 16.Qb8+"), "{s}");
         assert!(s.ends_with("17.Rd8# 1-0"));
     }
 
@@ -1146,31 +953,17 @@ mod tests {
         for s in ["e4", "e2-e4", "e2e4", "Pe4"] {
             assert!(san_move(&b, s).is_some(), "{s}");
         }
-        assert!(
-            san_move(&b, "Nf3").is_some()
-                && san_move(&b, "Ng1f3").is_some()
-                && san_move(&b, "Ng1-f3").is_some()
-        );
+        assert!(san_move(&b, "Nf3").is_some() && san_move(&b, "Ng1f3").is_some() && san_move(&b, "Ng1-f3").is_some());
         assert!(san_move(&b, "Nc3").is_some() && san_move(&b, "Nd2").is_none());
-        assert!(
-            san_move(&b, "e5").is_none()
-                && san_move(&b, "Ke2").is_none()
-                && san_move(&b, "O-O").is_none()
-        );
+        assert!(san_move(&b, "e5").is_none() && san_move(&b, "Ke2").is_none() && san_move(&b, "O-O").is_none());
         // Two knights reach d2: SAN says which.
         let b = board("4k3/8/8/8/8/8/8/1N2KN2 w - - 0 1").unwrap();
         assert!(san_move(&b, "Nd2").is_none());
         assert!(san_move(&b, "Nbd2").is_some() && san_move(&b, "Nfd2").is_some());
         // Promotion, with and without `=`, and castling with zeros.
         let b = board("8/P5k1/8/8/8/8/8/R3K2R w KQ - 0 1").unwrap();
-        assert_eq!(
-            san_move(&b, "a8=N").and_then(|m| m.promotion),
-            Some(Piece::Knight)
-        );
-        assert_eq!(
-            san_move(&b, "a8Q").and_then(|m| m.promotion),
-            Some(Piece::Queen)
-        );
+        assert_eq!(san_move(&b, "a8=N").and_then(|m| m.promotion), Some(Piece::Knight));
+        assert_eq!(san_move(&b, "a8Q").and_then(|m| m.promotion), Some(Piece::Queen));
         assert!(san_move(&b, "0-0").is_some() && san_move(&b, "O-O-O+").is_some());
     }
 
@@ -1178,28 +971,9 @@ mod tests {
     fn nothing_breaks_it() {
         // Whatever the bytes, a game comes back.
         for text in [
-            "",
-            "[",
-            "[White",
-            "[White \"",
-            "{",
-            "(",
-            ")",
-            "))((",
-            "1.",
-            "1-0",
-            "$",
-            "$999",
-            "1.e4 (",
-            "1.e4 ) e5",
-            "1.Qh5 Qh4 2.e4",
-            "1. e4 e5 2. Nxe5?? {unclosed",
-            "%escape\n1.e4",
-            "\u{feff}[A \"b\"]\n1.e4 *",
-            "1.e4 ((e5) d5)",
-            "( 1.e4 ) 1.d4",
-            "1.♘f3",
-            "1.e4 e5 2.Ke2 Ke7 3.Ke1 Ke8 4.O-O",
+            "", "[", "[White", "[White \"", "{", "(", ")", "))((", "1.", "1-0", "$", "$999", "1.e4 (", "1.e4 ) e5",
+            "1.Qh5 Qh4 2.e4", "1. e4 e5 2. Nxe5?? {unclosed", "%escape\n1.e4", "\u{feff}[A \"b\"]\n1.e4 *",
+            "1.e4 ((e5) d5)", "( 1.e4 ) 1.d4", "1.♘f3", "1.e4 e5 2.Ke2 Ke7 3.Ke1 Ke8 4.O-O",
         ] {
             let g = parse(text);
             let _ = g.layout();
@@ -1210,13 +984,9 @@ mod tests {
         assert_eq!(g.main_line().len(), 7);
         assert!(g.nodes[6].fen.is_none());
         // A game from a set-up position.
-        let g =
-            parse("[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/4P3/4K3 b - - 0 40\"]\n40...Kd7 41.e4 *");
+        let g = parse("[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/4P3/4K3 b - - 0 40\"]\n40...Kd7 41.e4 *");
         assert_eq!(g.error, None);
-        assert_eq!(
-            (g.nodes[0].white, g.nodes[0].number, g.nodes[1].number),
-            (false, 40, 41)
-        );
+        assert_eq!((g.nodes[0].white, g.nodes[0].number, g.nodes[1].number), (false, 40, 41));
     }
 
     #[test]
@@ -1249,25 +1019,15 @@ mod tests {
                 let depth = g.nodes.iter().map(|n| n.depth).max().unwrap();
                 assert_eq!(depth, MAX_DEPTH);
                 let l = g.layout();
-                assert_eq!(
-                    l.iter().filter(|t| matches!(t, Token::Open { .. })).count(),
-                    MAX_DEPTH as usize
-                );
-                assert_eq!(
-                    l.iter()
-                        .filter(|t| matches!(t, Token::Close { .. }))
-                        .count(),
-                    MAX_DEPTH as usize
-                );
+                assert_eq!(l.iter().filter(|t| matches!(t, Token::Open { .. })).count(), MAX_DEPTH as usize);
+                assert_eq!(l.iter().filter(|t| matches!(t, Token::Close { .. })).count(), MAX_DEPTH as usize);
             })
             .unwrap()
             .join()
             .unwrap();
         // Moves no board has: no panic, just no move.
         let b = Board::default();
-        for s in [
-            "KQ1", "aA1", "e9", "Nz3", "Q@4", "N~3", "A1", "bxc0", "é4", "N1",
-        ] {
+        for s in ["KQ1", "aA1", "e9", "Nz3", "Q@4", "N~3", "A1", "bxc0", "é4", "N1"] {
             assert!(san_move(&b, s).is_none(), "{s}");
         }
         let g = parse("1.KQ1 2.aA1 *");
@@ -1302,9 +1062,7 @@ mod tests {
         let v = all("4k3/8/8/8/8/8/8/1N2KN2 w - - 0 1");
         assert!(v.contains(&"Nbd2".into()) && v.contains(&"Nfd2".into()));
         let v = all("8/P5k1/8/8/8/8/8/R3K2R w KQ - 0 1");
-        assert!(
-            v.contains(&"a8=Q".into()) && v.contains(&"O-O".into()) && v.contains(&"O-O-O".into())
-        );
+        assert!(v.contains(&"a8=Q".into()) && v.contains(&"O-O".into()) && v.contains(&"O-O-O".into()));
         let v = all("r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 0 1");
         assert!(v.contains(&"Qxf7#".into()));
         let v = all("rnbqkbnr/ppp1p1pp/8/3pPp2/8/8/PPPP1PPP/RNBQKBNR w KQkq f6 0 3");
@@ -1316,14 +1074,8 @@ mod tests {
 
     #[test]
     fn tags_with_escapes() {
-        assert_eq!(
-            tag_pair(r#"[Event "The \"Big\" One"]"#),
-            Some(("Event".into(), "The \"Big\" One".into()))
-        );
-        assert_eq!(
-            tag_pair("[Site \"Paris]"),
-            Some(("Site".into(), "Paris".into()))
-        );
+        assert_eq!(tag_pair(r#"[Event "The \"Big\" One"]"#), Some(("Event".into(), "The \"Big\" One".into())));
+        assert_eq!(tag_pair("[Site \"Paris]"), Some(("Site".into(), "Paris".into())));
         assert_eq!(tag_pair("[ ]"), None);
     }
 }

@@ -54,9 +54,7 @@ pub const FEATURES: &[Feature] = &[
     f(
         "moving",
         "panels/moving.md",
-        &[
-            Open, Parent, GotoLeft, GotoRight, EditPath, Refresh, SameDir, SwapPanels,
-        ],
+        &[Open, Parent, GotoLeft, GotoRight, EditPath, Refresh, SameDir, SwapPanels],
     ),
     f("quick_search", "panels/quick-search.md", &[CommandLine]),
     f(
@@ -72,15 +70,7 @@ pub const FEATURES: &[Feature] = &[
     f(
         "tabs_and_panes",
         "panels/tabs-and-panes.md",
-        &[
-            NewTab,
-            CloseTab,
-            NextTab,
-            PrevTab,
-            Back,
-            Forward,
-            TogglePanels,
-        ],
+        &[NewTab, CloseTab, NextTab, PrevTab, Back, Forward, TogglePanels],
     ),
     f("views", "panels/views.md", &[ToggleView, Columns]),
     f(
@@ -89,26 +79,10 @@ pub const FEATURES: &[Feature] = &[
         &[FolderSizes, Columns],
     ),
     f("space", "panels/space.md", &[SpaceView, Delete, View, Edit]),
-    f(
-        "git",
-        "panels/git.md",
-        &[History, Branches, Fetch, Pull, GitTool, Refresh],
-    ),
-    f(
-        "git_history",
-        "panels/git-history.md",
-        &[History, HistoryAll, HistoryUpstream],
-    ),
-    f(
-        "git_blame",
-        "panels/git-blame.md",
-        &[Blame, LineHistory, View, EditHere],
-    ),
-    f(
-        "git_line_history",
-        "panels/git-line-history.md",
-        &[LineHistory, Blame, EditHere],
-    ),
+    f("git", "panels/git.md", &[History, Branches, Fetch, Pull, GitTool, Refresh]),
+    f("git_history", "panels/git-history.md", &[History, HistoryAll, HistoryUpstream]),
+    f("git_blame", "panels/git-blame.md", &[Blame, LineHistory, View, EditHere]),
+    f("git_line_history", "panels/git-line-history.md", &[LineHistory, Blame, EditHere]),
     f(
         "git_branches",
         "panels/git-branches.md",
@@ -116,34 +90,10 @@ pub const FEATURES: &[Feature] = &[
     ),
     f("git_config", "panels/git-config.md", &[GitConfig, GitTool]),
     f("fetch_pull", "panels/fetch-and-pull.md", &[Fetch, Pull]),
-    f(
-        "jujutsu",
-        "panels/jujutsu.md",
-        &[History, Branches, Fetch, Pull, GitTool, Refresh],
-    ),
-    f(
-        "mercurial",
-        "panels/mercurial.md",
-        &[
-            History,
-            Branches,
-            SwitchBranch,
-            NewBranch,
-            Fetch,
-            Pull,
-            Refresh,
-        ],
-    ),
-    f(
-        "subversion",
-        "panels/subversion.md",
-        &[History, Open, Copy, Pull, GitTool, Refresh],
-    ),
-    f(
-        "cvs",
-        "panels/cvs.md",
-        &[History, Open, Copy, Pull, GitTool, Refresh],
-    ),
+    f("jujutsu", "panels/jujutsu.md", &[History, Branches, Fetch, Pull, GitTool, Refresh]),
+    f("mercurial", "panels/mercurial.md", &[History, Branches, SwitchBranch, NewBranch, Fetch, Pull, Refresh]),
+    f("subversion", "panels/subversion.md", &[History, Open, Copy, Pull, GitTool, Refresh]),
+    f("cvs", "panels/cvs.md", &[History, Open, Copy, Pull, GitTool, Refresh]),
     f("mouse", "panels/mouse.md", &[]),
     f("command_list", "panels/command-list.md", &[Menu, Help]),
     f("features", "panels/features.md", &[Help, Features]),
@@ -156,11 +106,7 @@ pub const FEATURES: &[Feature] = &[
     f("notes", "organise/notes.md", &[Notes]),
     f("favourites", "organise/favourites.md", &[ToggleSidebar]),
     f("sidebar", "organise/sidebar.md", &[ToggleSidebar]),
-    f(
-        "clouds",
-        "organise/clouds.md",
-        &[ToggleSidebar, GotoLeft, GotoRight],
-    ),
+    f("clouds", "organise/clouds.md", &[ToggleSidebar, GotoLeft, GotoRight]),
     // commands
     f(
         "command_line",
@@ -197,11 +143,7 @@ pub const FEATURES: &[Feature] = &[
     f("cloud_files", "search/cloud-files.md", &[]),
     f("removable_disks", "search/removable-disks.md", &[]),
     f("meaning", "search/meaning.md", &[Search]),
-    f(
-        "long_files",
-        "search/long-files.md",
-        &[LongFiles, ActionMenu, Settings],
-    ),
+    f("long_files", "search/long-files.md", &[LongFiles, ActionMenu, Settings]),
     f("servers", "search/servers.md", &[]),
     f("ask", "search/ask.md", &[Ask, Search]),
     f("ask_code", "search/ask-code.md", &[Ask]),
@@ -274,21 +216,9 @@ pub const FEATURES: &[Feature] = &[
         "previews/latex.md",
         &[TogglePreview, View, Edit, Open, Settings],
     ),
-    f(
-        "geodata",
-        "previews/geodata.md",
-        &[ConvertGeodata, ActionMenu, TogglePreview, Properties],
-    ),
-    f(
-        "openscad",
-        "previews/openscad.md",
-        &[ExportModel, ActionMenu, TogglePreview],
-    ),
-    f(
-        "kicad",
-        "previews/kicad.md",
-        &[ExportKicad, ActionMenu, TogglePreview],
-    ),
+    f("geodata", "previews/geodata.md", &[ConvertGeodata, ActionMenu, TogglePreview, Properties]),
+    f("openscad", "previews/openscad.md", &[ExportModel, ActionMenu, TogglePreview]),
+    f("kicad", "previews/kicad.md", &[ExportKicad, ActionMenu, TogglePreview]),
     f(
         "preview_tools",
         "previews/tools.md",
@@ -314,11 +244,7 @@ pub const FEATURES: &[Feature] = &[
     f("new_folder", "files/new-folder.md", &[NewFolder]),
     f("delete", "files/delete.md", &[Delete, DeleteForever]),
     f("undo", "files/undo.md", &[Undo]),
-    f(
-        "bin",
-        "files/bin.md",
-        &[Bin, BinRestore, BinDelete, BinEmpty],
-    ),
+    f("bin", "files/bin.md", &[Bin, BinRestore, BinDelete, BinEmpty]),
     f(
         "clipboard",
         "files/clipboard.md",
@@ -326,11 +252,7 @@ pub const FEATURES: &[Feature] = &[
     ),
     f("drag_and_drop", "files/drag-and-drop.md", &[]),
     f("batch_rename", "files/batch-rename.md", &[BatchRename]),
-    f(
-        "find_replace",
-        "files/find-and-replace.md",
-        &[Replace, Search, Undo],
-    ),
+    f("find_replace", "files/find-and-replace.md", &[Replace, Search, Undo]),
     f(
         "archives",
         "files/archives.md",
@@ -346,11 +268,7 @@ pub const FEATURES: &[Feature] = &[
         "files/archive-passwords.md",
         &[Pack, Extract],
     ),
-    f(
-        "container_images",
-        "files/container-images.md",
-        &[Open, Copy, Extract, Properties],
-    ),
+    f("container_images", "files/container-images.md", &[Open, Copy, Extract, Properties]),
     f(
         "disk_images",
         "files/disk-images.md",
@@ -366,75 +284,27 @@ pub const FEATURES: &[Feature] = &[
         "files/properties.md",
         &[Properties, Flags, Package],
     ),
-    f(
-        "permissions_and_dates",
-        "files/permissions-and-dates.md",
-        &[Attrs, Undo],
-    ),
+    f("permissions_and_dates", "files/permissions-and-dates.md", &[Attrs, Undo]),
     f("duplicates", "files/duplicates.md", &[Duplicates]),
     f("compare_files", "files/compare-files.md", &[CompareFiles]),
-    f(
-        "compare_folders",
-        "files/compare-folders.md",
-        &[CompareFolders, Copy, Undo],
-    ),
+    f("compare_folders", "files/compare-folders.md", &[CompareFolders, Copy, Undo]),
     f("zfs_snapshots", "files/zfs-snapshots.md", &[Snapshots]),
-    f(
-        "searchable_pdf",
-        "files/searchable-pdf.md",
-        &[SearchablePdf, TogglePreview],
-    ),
-    f(
-        "convert_media",
-        "files/convert-media.md",
-        &[ConvertMedia, ActionMenu, TogglePreview],
-    ),
-    f(
-        "edit_pictures",
-        "files/edit-pictures.md",
-        &[EditPictures, ActionMenu, TogglePreview],
-    ),
-    f(
-        "checksums",
-        "files/checksums.md",
-        &[MakeChecksums, VerifyChecksums, ActionMenu],
-    ),
-    f(
-        "split_and_join",
-        "files/split-and-join.md",
-        &[SplitFile, JoinParts, ActionMenu],
-    ),
-    f(
-        "adoc_pdf",
-        "files/asciidoc-pdf.md",
-        &[AdocPdf, ActionMenu, View],
-    ),
-    f(
-        "drawio_export",
-        "files/drawio-export.md",
-        &[DrawioExport, ActionMenu, Settings],
-    ),
-    f(
-        "virus_scan",
-        "files/virus-scan.md",
-        &[ScanViruses, Mark, ActionMenu, Settings],
-    ),
+    f("searchable_pdf", "files/searchable-pdf.md", &[SearchablePdf, TogglePreview]),
+    f("convert_media", "files/convert-media.md", &[ConvertMedia, ActionMenu, TogglePreview]),
+    f("edit_pictures", "files/edit-pictures.md", &[EditPictures, ActionMenu, TogglePreview]),
+    f("checksums", "files/checksums.md", &[MakeChecksums, VerifyChecksums, ActionMenu]),
+    f("split_and_join", "files/split-and-join.md", &[SplitFile, JoinParts, ActionMenu]),
+    f("adoc_pdf", "files/asciidoc-pdf.md", &[AdocPdf, ActionMenu, View]),
+    f("drawio_export", "files/drawio-export.md", &[DrawioExport, ActionMenu, Settings]),
+    f("virus_scan", "files/virus-scan.md", &[ScanViruses, Mark, ActionMenu, Settings]),
     // customise
     f("settings_window", "customise/settings.md", &[Settings]),
     f("modules", "customise/modules.md", &[Settings]),
     f("themes", "customise/themes.md", &[Settings]),
     f("looks", "customise/looks.md", &[]),
     f("own_theme", "customise/own-theme.md", &[]),
-    f(
-        "languages",
-        "customise/languages.md",
-        &[Settings, SuggestTranslation],
-    ),
-    f(
-        "change_keys",
-        "customise/keys.md",
-        &[Help, Settings, KeyTest],
-    ),
+    f("languages", "customise/languages.md", &[Settings, SuggestTranslation]),
+    f("change_keys", "customise/keys.md", &[Help, Settings, KeyTest]),
     f(
         "glyphs_and_fonts",
         "customise/glyphs-and-fonts.md",
@@ -463,11 +333,7 @@ pub const FEATURES: &[Feature] = &[
     ),
     f("bills_of_materials", "reference/bills-of-materials.md", &[]),
     // systems
-    f(
-        "freebsd",
-        "systems/freebsd.md",
-        &[Snapshots, Properties, Package, Flags],
-    ),
+    f("freebsd", "systems/freebsd.md", &[Snapshots, Properties, Package, Flags]),
     f("linux_arm", "systems/linux-arm.md", &[]),
     f("chromeos", "systems/chromeos.md", &[]),
     f("macos", "systems/macos.md", &[]),
@@ -593,9 +459,7 @@ pub fn entry(cfg: &Config, f: &Feature, gui: bool) -> Entry {
             .map(|&a| (a.label(), cfg.keys_shown(a)))
             .collect(),
         qa,
-        tour: (1..=5)
-            .map_while(|i| text(cfg, &format!("feature.{}.try{i}", f.id)))
-            .collect(),
+        tour: (1..=5).map_while(|i| text(cfg, &format!("feature.{}.try{i}", f.id))).collect(),
         url: f.url(),
     }
 }
@@ -670,12 +534,7 @@ mod tests {
             let n = entry(&cfg, f, true).tour.len();
             assert!((3..=5).contains(&n), "{}: {n} steps", f.id);
             for i in n + 1..=9 {
-                assert!(
-                    crate::i18n::tr(&format!("feature.{}.try{i}", f.id), &[])
-                        .starts_with("feature."),
-                    "{}: a gap in its steps",
-                    f.id
-                );
+                assert!(crate::i18n::tr(&format!("feature.{}.try{i}", f.id), &[]).starts_with("feature."), "{}: a gap in its steps", f.id);
             }
         }
     }
@@ -711,18 +570,10 @@ mod tests {
             .iter()
             .filter(|a| !cursor.contains(a) && !FEATURES.iter().any(|f| f.actions.contains(a)))
             .collect();
-        assert!(
-            keyless.is_empty(),
-            "actions in no Features entry: {keyless:?}"
-        );
+        assert!(keyless.is_empty(), "actions in no Features entry: {keyless:?}");
         for f in FEATURES {
             assert!(docs.join(f.docs).is_file(), "{}: no docs/{}", f.id, f.docs);
-            assert!(
-                map.contains(&format!("]({})", f.docs)),
-                "{}: docs/README.md does not link {}",
-                f.id,
-                f.docs
-            );
+            assert!(map.contains(&format!("]({})", f.docs)), "{}: docs/README.md does not link {}", f.id, f.docs);
             assert!(AREAS.contains(&f.area()), "{}: area {}", f.id, f.area());
             assert_eq!(
                 FEATURES.iter().filter(|g| g.id == f.id).count(),

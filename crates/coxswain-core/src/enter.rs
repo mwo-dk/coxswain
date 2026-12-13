@@ -61,26 +61,17 @@ pub fn enter(path: &Path, is_dir: bool, place: Place) -> Enter {
         Place::Disk if read => crate::archive::opens_as(path),
         Place::Disk => crate::archive::named_opens_as(path),
         // An OCI layout's `index.json` by the listing: an `oci-layout` beside it.
-        Place::Archive => crate::archive::opens_inside_as(path)
-            .or_else(|| crate::archive::layout_inside(path).then_some(Enter::Image)),
+        Place::Archive => crate::archive::opens_inside_as(path).or_else(|| crate::archive::layout_inside(path).then_some(Enter::Image)),
     };
     // A disk image's module off: Enter does what it does with any file.
     if let Some(k) = opens {
-        return if k == Enter::DiskImage && !crate::modules::on("disk_images") {
-            Enter::Other
-        } else {
-            k
-        };
+        return if k == Enter::DiskImage && !crate::modules::on("disk_images") { Enter::Other } else { k };
     }
     // Games' module off: their files are files like any other.
     if !crate::modules::on("games") {
         return Enter::Other;
     }
-    let games = if read {
-        crate::chess::sniff(path)
-    } else {
-        crate::chess::format(path)
-    };
+    let games = if read { crate::chess::sniff(path) } else { crate::chess::format(path) };
     use crate::chess::Format as F;
     match games {
         Some(F::Epd) => Enter::Positions,
@@ -95,27 +86,17 @@ pub fn enter(path: &Path, is_dir: bool, place: Place) -> Enter {
 pub fn view(path: &Path, place: Place) -> View {
     let kind = match place {
         Place::Disk => crate::viewers::detect(path),
-        Place::Archive => crate::viewers::kind_of(
-            &path.file_name().unwrap_or_default().to_string_lossy(),
-            false,
-        ),
+        Place::Archive => crate::viewers::kind_of(&path.file_name().unwrap_or_default().to_string_lossy(), false),
     };
-    if matches!(kind, "chess" | "go") {
-        View::Games
-    } else {
-        View::Itself
-    }
+    if matches!(kind, "chess" | "go") { View::Games } else { View::Itself }
 }
 
 /// Inside an archive, a file whose name does not say whether it is games but whose bytes may: a
 /// `.bin` opening book, a DhtmlXQ xiangqi game (`.che`, `.dhtmlxq`). Enter looks at a copy.
 pub fn may_be_games(path: &Path) -> bool {
     crate::modules::on("games")
-        && path.extension().is_some_and(|e| {
-            ["bin", "che", "dhtmlxq"]
-                .iter()
-                .any(|x| e.eq_ignore_ascii_case(x))
-        })
+        && path.extension()
+        .is_some_and(|e| ["bin", "che", "dhtmlxq"].iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
 /// What the key line says Enter does: "Enter: Open games". `None` for a folder and for a file
@@ -145,14 +126,8 @@ pub fn key_line(path: &Path, is_dir: bool, place: Place) -> Option<String> {
             return Some(crate::t!("enter.archive_or_image"));
         }
         if e == Enter::Other && may_be_games(path) {
-            let bin = path
-                .extension()
-                .is_some_and(|x| x.eq_ignore_ascii_case("bin"));
-            return if bin {
-                Some(crate::t!("enter.maybe_book"))
-            } else {
-                label(Enter::Games)
-            };
+            let bin = path.extension().is_some_and(|x| x.eq_ignore_ascii_case("bin"));
+            return if bin { Some(crate::t!("enter.maybe_book")) } else { label(Enter::Games) };
         }
     }
     label(e)
@@ -171,24 +146,14 @@ mod tests {
         // On the disk, files that are what they say (a container tar and a book are read).
         let book = d.join("openings.bin");
         // One Polyglot entry: a key, a move, a weight, a learn value; 16 bytes.
-        std::fs::write(
-            &book,
-            [
-                0x46, 0x3b, 0x96, 0x18, 0x16, 0x91, 0xfc, 0x9c, 0x01, 0x95, 0x00, 0x0c, 0, 0, 0, 0,
-            ],
-        )
-        .unwrap();
+        std::fs::write(&book, [0x46, 0x3b, 0x96, 0x18, 0x16, 0x91, 0xfc, 0x9c, 0x01, 0x95, 0x00, 0x0c, 0, 0, 0, 0]).unwrap();
         let noise = d.join("noise.bin");
         std::fs::write(&noise, b"not a book").unwrap();
         let places: Vec<(&str, Place, PathBuf)> = vec![
             ("disk", Place::Disk, d.to_path_buf()),
             ("zip", Place::Archive, PathBuf::from("/x/all.zip")),
             ("7z", Place::Archive, PathBuf::from("/x/all.7z")),
-            (
-                "nested",
-                Place::Archive,
-                PathBuf::from("/x/nested.zip/mid.tar.gz/inner.zip"),
-            ),
+            ("nested", Place::Archive, PathBuf::from("/x/nested.zip/mid.tar.gz/inner.zip")),
         ];
         use Enter::*;
         let cases: &[(&str, Enter)] = &[
@@ -228,16 +193,8 @@ mod tests {
                 if *place == Place::Disk {
                     std::fs::write(&p, b"").unwrap();
                 }
-                assert_eq!(
-                    enter(&p, false, *place),
-                    *want,
-                    "Enter on {name} ({place_name})"
-                );
-                let f3 = if matches!(want, Games | Positions | Book) {
-                    View::Games
-                } else {
-                    View::Itself
-                };
+                assert_eq!(enter(&p, false, *place), *want, "Enter on {name} ({place_name})");
+                let f3 = if matches!(want, Games | Positions | Book) { View::Games } else { View::Itself };
                 assert_eq!(view(&p, *place), f3, "F3 on {name} ({place_name})");
             }
             assert_eq!(enter(&base.join("folder"), true, *place), Folder);
@@ -246,10 +203,7 @@ mod tests {
         assert_eq!(enter(&book, false, Place::Disk), Book);
         assert_eq!(view(&book, Place::Disk), View::Games);
         assert_eq!(enter(&noise, false, Place::Disk), Other);
-        assert_eq!(
-            enter(Path::new("/x/all.zip/openings.bin"), false, Place::Archive),
-            Other
-        );
+        assert_eq!(enter(Path::new("/x/all.zip/openings.bin"), false, Place::Archive), Other);
         assert!(may_be_games(Path::new("/x/all.zip/openings.bin")));
         assert!(!may_be_games(Path::new("/x/all.zip/notes.txt")));
     }
@@ -260,34 +214,14 @@ mod tests {
     fn a_file_only_in_the_cloud_is_not_read_to_tell_what_enter_does() {
         let d = crate::fs::Scratch::named("enter-cloud");
         let image = d.join("demo.tar");
-        std::fs::write(
-            &image,
-            crate::container_image::tests::docker_tar_of(&[crate::container_image::tests::tar_of(
-                &[("a.txt", b"a")],
-            )]),
-        )
-        .unwrap();
+        std::fs::write(&image, crate::container_image::tests::docker_tar_of(&[crate::container_image::tests::tar_of(&[("a.txt", b"a")])])).unwrap();
         let book = d.join("openings.bin");
-        std::fs::write(
-            &book,
-            [
-                0x46, 0x3b, 0x96, 0x18, 0x16, 0x91, 0xfc, 0x9c, 0x01, 0x95, 0x00, 0x0c, 0, 0, 0, 0,
-            ],
-        )
-        .unwrap();
+        std::fs::write(&book, [0x46, 0x3b, 0x96, 0x18, 0x16, 0x91, 0xfc, 0x9c, 0x01, 0x95, 0x00, 0x0c, 0, 0, 0, 0]).unwrap();
         for p in [&image, &book] {
             crate::cloud::pretend(p, true);
         }
-        assert_eq!(
-            enter(&image, false, Place::Disk),
-            Enter::Archive,
-            "a tar by its name, not read"
-        );
-        assert_eq!(
-            enter(&book, false, Place::Disk),
-            Enter::Other,
-            "a .bin by its name, not read"
-        );
+        assert_eq!(enter(&image, false, Place::Disk), Enter::Archive, "a tar by its name, not read");
+        assert_eq!(enter(&book, false, Place::Disk), Enter::Other, "a .bin by its name, not read");
         for p in [&image, &book] {
             crate::cloud::pretend(p, false);
         }
@@ -303,19 +237,10 @@ mod tests {
         let iso = d.join("setup.iso");
         std::fs::write(&iso, b"").unwrap();
         assert_eq!(enter(&iso, false, Place::Disk), Enter::DiskImage);
-        assert_eq!(
-            enter(Path::new("/x/all.zip/setup.iso"), false, Place::Archive),
-            Enter::DiskImage
-        );
-        assert_eq!(
-            view(Path::new("/x/all.zip/setup.iso"), Place::Archive),
-            View::Itself
-        );
+        assert_eq!(enter(Path::new("/x/all.zip/setup.iso"), false, Place::Archive), Enter::DiskImage);
+        assert_eq!(view(Path::new("/x/all.zip/setup.iso"), Place::Archive), View::Itself);
         crate::disk_image::FORCE.with(|f| f.set(false));
-        assert_eq!(
-            enter(Path::new("/x/all.zip/setup.iso"), false, Place::Archive),
-            Enter::Other
-        );
+        assert_eq!(enter(Path::new("/x/all.zip/setup.iso"), false, Place::Archive), Enter::Other);
     }
 
     /// Inside an archive the key line says what Enter will do where the name alone cannot:
@@ -328,10 +253,7 @@ mod tests {
         assert_eq!(at("openings.bin"), Some(crate::t!("enter.maybe_book")));
         assert_eq!(at("game.che"), label(Enter::Games));
         assert_eq!(at("notes.txt"), None);
-        assert_eq!(
-            key_line(Path::new("/x/all.zip/sub.tar"), true, Place::Archive),
-            None
-        );
+        assert_eq!(key_line(Path::new("/x/all.zip/sub.tar"), true, Place::Archive), None);
         for k in ["enter.archive_or_image", "enter.maybe_book"] {
             assert!(!crate::t!(k).starts_with("enter."), "{k}");
         }
@@ -341,15 +263,7 @@ mod tests {
     fn the_key_line_names_what_enter_does() {
         assert_eq!(label(Enter::Folder), None);
         assert_eq!(label(Enter::Other), None);
-        for e in [
-            Enter::Archive,
-            Enter::DiskImage,
-            Enter::Image,
-            Enter::Mailbox,
-            Enter::Games,
-            Enter::Positions,
-            Enter::Book,
-        ] {
+        for e in [Enter::Archive, Enter::DiskImage, Enter::Image, Enter::Mailbox, Enter::Games, Enter::Positions, Enter::Book] {
             assert!(label(e).is_some_and(|l| !l.starts_with("enter.")), "{e:?}");
         }
     }

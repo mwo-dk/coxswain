@@ -17,10 +17,7 @@ use crate::t;
 pub const KICAD: &str = "kicad";
 
 fn ending(path: &Path) -> String {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase()
+    path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase()
 }
 
 /// A KiCad schematic by its name.
@@ -108,48 +105,20 @@ pub(crate) fn thumbnail(run: &mut Run, path: &Path) -> Result<String, String> {
         // The root sheet is named after the schematic; the others after it and their sheet.
         let stem = path.file_stem().unwrap_or_default().to_string_lossy();
         let root = run.scratch.join("sheets").join(format!("{stem}.svg"));
-        let first = if root.is_file() {
-            Some(root)
-        } else {
-            files(&run.scratch.join("sheets")).into_iter().next()
-        };
+        let first = if root.is_file() { Some(root) } else { files(&run.scratch.join("sheets")).into_iter().next() };
         let first = first.ok_or_else(|| t!("convert.no_result"))?;
-        return crate::images::read_result(&first, MAX_MADE, || t!("render.too_large"))
-            .map(|b| String::from_utf8_lossy(&b).into_owned());
+        return crate::images::read_result(&first, MAX_MADE, || t!("render.too_large")).map(|b| String::from_utf8_lossy(&b).into_owned());
     }
     let png = run.out("board.png");
-    run.go(
-        "kicad-cli",
-        &[
-            "pcb",
-            "render",
-            "-o",
-            &png,
-            "--width",
-            "1024",
-            "--height",
-            "768",
-            "--side",
-            "top",
-            "--quality",
-            "basic",
-            &input,
-        ],
-    )?;
-    let bytes = crate::images::read_result(&run.scratch.join("board.png"), MAX_MADE, || {
-        t!("render.too_large")
-    })?;
+    run.go("kicad-cli", &["pcb", "render", "-o", &png, "--width", "1024", "--height", "768", "--side", "top", "--quality", "basic", &input])?;
+    let bytes = crate::images::read_result(&run.scratch.join("board.png"), MAX_MADE, || t!("render.too_large"))?;
     Ok(crate::media::png_in_svg(&bytes, 1024, 768))
 }
 
 /// *Export from KiCad*: `path` as `to`, into `name` in the scratch folder.
 pub(crate) fn export(run: &mut Run, path: &Path, to: To, name: &str) -> Result<(), String> {
     if !to.takes(path) {
-        return Err(t!(if to == To::Bom {
-            "kicad.needs_schematic"
-        } else {
-            "kicad.needs_board"
-        }));
+        return Err(t!(if to == To::Bom { "kicad.needs_schematic" } else { "kicad.needs_board" }));
     }
     let (input, out) = (run.input.clone(), run.out(name));
     let sch = is_schematic(path);
@@ -159,26 +128,8 @@ pub(crate) fn export(run: &mut Run, path: &Path, to: To, name: &str) -> Result<(
             // A PDF of many pages is written into a folder, named after the board.
             let dir = run.out("pages");
             std::fs::create_dir_all(run.scratch.join("pages")).map_err(|e| e.to_string())?;
-            run.go(
-                "kicad-cli",
-                &[
-                    "pcb",
-                    "export",
-                    "pdf",
-                    "--layers",
-                    LAYERS,
-                    "--common-layers",
-                    OUTLINE,
-                    "--mode-multipage",
-                    "-o",
-                    &dir,
-                    &input,
-                ],
-            )?;
-            let pdf = files(&run.scratch.join("pages"))
-                .into_iter()
-                .find(|p| p.extension().is_some_and(|e| e == "pdf"))
-                .ok_or_else(|| t!("convert.no_result"))?;
+            run.go("kicad-cli", &["pcb", "export", "pdf", "--layers", LAYERS, "--common-layers", OUTLINE, "--mode-multipage", "-o", &dir, &input])?;
+            let pdf = files(&run.scratch.join("pages")).into_iter().find(|p| p.extension().is_some_and(|e| e == "pdf")).ok_or_else(|| t!("convert.no_result"))?;
             return std::fs::rename(pdf, run.scratch.join(name)).map_err(|e| e.to_string());
         }
         To::Svg if sch => {
@@ -187,36 +138,12 @@ pub(crate) fn export(run: &mut Run, path: &Path, to: To, name: &str) -> Result<(
             run.go("kicad-cli", &["sch", "export", "svg", "-o", &dir, &input])?;
             return zip(&run.scratch.join("parts"), &run.scratch.join(name));
         }
-        To::Svg => run.go(
-            "kicad-cli",
-            &[
-                "pcb",
-                "export",
-                "svg",
-                "--layers",
-                SVG_LAYERS,
-                "--mode-single",
-                "-o",
-                &out,
-                &input,
-            ],
-        ),
+        To::Svg => run.go("kicad-cli", &["pcb", "export", "svg", "--layers", SVG_LAYERS, "--mode-single", "-o", &out, &input]),
         To::Bom => run.go("kicad-cli", &["sch", "export", "bom", "-o", &out, &input]),
         To::Gerber => {
             let dir = format!("{}/", run.out("parts"));
             std::fs::create_dir_all(run.scratch.join("parts")).map_err(|e| e.to_string())?;
-            run.go(
-                "kicad-cli",
-                &[
-                    "pcb",
-                    "export",
-                    "gerbers",
-                    "--board-plot-params",
-                    "-o",
-                    &dir,
-                    &input,
-                ],
-            )?;
+            run.go("kicad-cli", &["pcb", "export", "gerbers", "--board-plot-params", "-o", &dir, &input])?;
             run.go("kicad-cli", &["pcb", "export", "drill", "-o", &dir, &input])?;
             return zip(&run.scratch.join("parts"), &run.scratch.join(name));
         }
@@ -226,13 +153,7 @@ pub(crate) fn export(run: &mut Run, path: &Path, to: To, name: &str) -> Result<(
 
 /// The plain files of `dir` (no links), by name.
 fn files(dir: &Path) -> Vec<std::path::PathBuf> {
-    let mut v: Vec<_> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-        .map(|e| e.path())
-        .collect();
+    let mut v: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_file())).map(|e| e.path()).collect();
     v.sort();
     v
 }
@@ -245,11 +166,9 @@ fn zip(dir: &Path, to: &Path) -> Result<(), String> {
     }
     let f = crate::images::fresh_result(to)?;
     let mut z = zip::ZipWriter::new(f);
-    let opts = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated);
+    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     for p in all {
-        z.start_file(p.file_name().unwrap_or_default().to_string_lossy(), opts)
-            .map_err(|e| e.to_string())?;
+        z.start_file(p.file_name().unwrap_or_default().to_string_lossy(), opts).map_err(|e| e.to_string())?;
         let (src, len) = crate::images::take_result(&p)?;
         std::io::copy(&mut std::io::Read::take(src, len), &mut z).map_err(|e| e.to_string())?;
     }
@@ -269,72 +188,33 @@ mod tests {
         use crate::media::{Op, Program};
         crate::i18n::set_language("en-GB");
         let dir = std::path::PathBuf::from(std::env::var("COXSWAIN_KICAD_PROJECT").unwrap());
-        let pick = |e: &str| {
-            files(&dir)
-                .into_iter()
-                .find(|p| p.extension().is_some_and(|x| x == e))
-                .unwrap()
-        };
+        let pick = |e: &str| files(&dir).into_iter().find(|p| p.extension().is_some_and(|x| x == e)).unwrap();
         let (sch, pcb) = (pick("kicad_sch"), pick("kicad_pcb"));
         let container = std::env::var("COXSWAIN_KICAD_CONTAINER").is_ok();
-        let cfg = crate::config::PreviewConfig {
-            prefer: if container { "container" } else { "local" }.into(),
-            ..Default::default()
-        };
+        let cfg = crate::config::PreviewConfig { prefer: if container { "container" } else { "local" }.into(), ..Default::default() };
         let stop = std::sync::atomic::AtomicBool::new(false);
         let run = |op: Op, f: &Path| {
-            crate::media::run_all(
-                &cfg,
-                &op,
-                &[f.to_path_buf()],
-                &stop,
-                |_| {},
-                |s| {
-                    if let crate::media::Said::Line(l) = s {
-                        eprintln!("{l}")
-                    }
-                },
-            )
+            crate::media::run_all(&cfg, &op, &[f.to_path_buf()], &stop, |_| {}, |s| {
+                if let crate::media::Said::Line(l) = s {
+                    eprintln!("{l}")
+                }
+            })
             .remove(0)
         };
         let mut made = vec![];
-        for (to, f, ending) in [
-            (To::Pdf, &sch, "pdf"),
-            (To::Svg, &sch, "svg.zip"),
-            (To::Bom, &sch, "bom.csv"),
-            (To::Pdf, &pcb, "pdf"),
-            (To::Svg, &pcb, "svg"),
-            (To::Gerber, &pcb, "gerbers.zip"),
-        ] {
+        for (to, f, ending) in [(To::Pdf, &sch, "pdf"), (To::Svg, &sch, "svg.zip"), (To::Bom, &sch, "bom.csv"), (To::Pdf, &pcb, "pdf"), (To::Svg, &pcb, "svg"), (To::Gerber, &pcb, "gerbers.zip")] {
             let out = run(Op::Kicad(to), f).unwrap_or_else(|e| panic!("{to:?}: {e}"));
-            assert!(
-                out.to_string_lossy().ends_with(ending)
-                    && std::fs::metadata(&out).unwrap().len() > 100,
-                "{}",
-                out.display()
-            );
+            assert!(out.to_string_lossy().ends_with(ending) && std::fs::metadata(&out).unwrap().len() > 100, "{}", out.display());
             made.push(out);
         }
-        assert_eq!(
-            run(Op::Kicad(To::Gerber), &sch).unwrap_err(),
-            t!("kicad.needs_board")
-        );
+        assert_eq!(run(Op::Kicad(To::Gerber), &sch).unwrap_err(), t!("kicad.needs_board"));
         let how = crate::media::how(&cfg, Program::Kicad).unwrap();
         let d = std::env::temp_dir().join(format!("coxswain-kicad-real-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
-        for (op, f, head) in [
-            (Op::Board, &pcb, "%PDF"),
-            (Op::BoardThumb, &pcb, "<svg"),
-            (Op::BoardThumb, &sch, "<svg"),
-        ] {
+        for (op, f, head) in [(Op::Board, &pcb, "%PDF"), (Op::BoardThumb, &pcb, "<svg"), (Op::BoardThumb, &sch, "<svg")] {
             let out = d.join("out");
             crate::media::preview(&how, &op, f, &out, std::time::Duration::from_secs(120)).unwrap();
-            assert!(
-                std::fs::read_to_string(&out)
-                    .map(|s| s.contains(head))
-                    .unwrap_or_else(|_| std::fs::read(&out).unwrap().starts_with(head.as_bytes())),
-                "{op:?}"
-            );
+            assert!(std::fs::read_to_string(&out).map(|s| s.contains(head)).unwrap_or_else(|_| std::fs::read(&out).unwrap().starts_with(head.as_bytes())), "{op:?}");
         }
         for m in made {
             std::fs::remove_file(m).unwrap();
@@ -345,14 +225,9 @@ mod tests {
     #[test]
     fn kicad_exports_take_their_kinds_and_zip_several_files() {
         let (s, b) = (Path::new("amp.kicad_sch"), Path::new("amp.kicad_pcb"));
-        assert!(
-            To::Bom.takes(s) && !To::Bom.takes(b) && To::Gerber.takes(b) && !To::Gerber.takes(s)
-        );
+        assert!(To::Bom.takes(s) && !To::Bom.takes(b) && To::Gerber.takes(b) && !To::Gerber.takes(s));
         assert!(To::Pdf.takes(s) && To::Svg.takes(b) && !To::Pdf.takes(Path::new("amp.kicad_pro")));
-        assert_eq!(
-            (To::Svg.result_ending(s), To::Svg.result_ending(b)),
-            ("svg.zip", "svg")
-        );
+        assert_eq!((To::Svg.result_ending(s), To::Svg.result_ending(b)), ("svg.zip", "svg"));
         assert_eq!(To::ALL.map(|t| To::parse(t.id())), To::ALL.map(Some));
         let d = std::env::temp_dir().join(format!("coxswain-kicad-{}", std::process::id()));
         let parts = d.join("parts");
@@ -360,8 +235,7 @@ mod tests {
         std::fs::write(parts.join("a-F_Cu.gtl"), "G04*").unwrap();
         std::fs::write(parts.join("a.drl"), "M48").unwrap();
         zip(&parts, &d.join("a.gerbers.zip")).unwrap();
-        let z =
-            zip::ZipArchive::new(std::fs::File::open(d.join("a.gerbers.zip")).unwrap()).unwrap();
+        let z = zip::ZipArchive::new(std::fs::File::open(d.join("a.gerbers.zip")).unwrap()).unwrap();
         assert_eq!(z.file_names().count(), 2);
         assert!(zip(&d.join("none"), &d.join("b.zip")).is_err());
         std::fs::remove_dir_all(d).unwrap();

@@ -40,30 +40,14 @@ pub fn how(cfg: &PreviewConfig) -> Result<(&'static str, PathBuf, String), Strin
         return Err(t!("viruses.off"));
     }
     // ClamAV's image is a Linux one: no container runs it on the BSDs or illumos.
-    if cfg!(any(
-        target_os = "freebsd",
-        target_os = "netbsd",
-        target_os = "openbsd",
-        target_os = "illumos",
-        target_os = "solaris"
-    )) {
+    if cfg!(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd", target_os = "illumos", target_os = "solaris")) {
         return Err(t!("viruses.not_here"));
     }
-    let image = cfg
-        .images
-        .get(TOOL)
-        .filter(|i| !i.is_empty())
-        .cloned()
-        .ok_or_else(|| t!("convert.no_image", "tool" => TOOL))?;
+    let image = cfg.images.get(TOOL).filter(|i| !i.is_empty()).cloned().ok_or_else(|| t!("convert.no_image", "tool" => TOOL))?;
     if cfg.container == "off" {
-        return Err(format!(
-            "{} {}",
-            t!("viruses.needs"),
-            t!("searchable.containers_off")
-        ));
+        return Err(format!("{} {}", t!("viruses.needs"), t!("searchable.containers_off")));
     }
-    let (rt, path) = crate::tools::container_runtime(cfg)
-        .ok_or_else(|| format!("{} {}", t!("viruses.needs"), crate::tools::no_runtime()))?;
+    let (rt, path) = crate::tools::container_runtime(cfg).ok_or_else(|| format!("{} {}", t!("viruses.needs"), crate::tools::no_runtime()))?;
     Ok((rt, path, image))
 }
 
@@ -81,18 +65,9 @@ pub fn quarantine_dir() -> Option<PathBuf> {
 /// no database.
 pub fn db_updated() -> Option<u64> {
     let dir = db_dir()?;
-    let has = ["main.cvd", "main.cld"]
-        .iter()
-        .any(|f| dir.join(f).is_file());
-    let stamp = std::fs::metadata(dir.join("updated"))
-        .and_then(|m| m.modified())
-        .ok()?;
-    has.then(|| {
-        stamp
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0)
-    })
+    let has = ["main.cvd", "main.cld"].iter().any(|f| dir.join(f).is_file());
+    let stamp = std::fs::metadata(dir.join("updated")).and_then(|m| m.modified()).ok()?;
+    has.then(|| stamp.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0))
 }
 
 /// Does a scan at `now` bring the database up to date first?
@@ -121,18 +96,12 @@ pub fn plan(cfg: &PreviewConfig, targets: &[PathBuf]) -> Result<Plan, String> {
     let targets = &chosen(targets)[..];
     let files = walk(targets, &AtomicBool::new(false)).0.len();
     let what = match targets {
-        [one] if one.is_dir() => {
-            t!("viruses.confirm_folder", "name" => shown(one), "n" => crate::i18n::digits(files.to_string()))
-        }
+        [one] if one.is_dir() => t!("viruses.confirm_folder", "name" => shown(one), "n" => crate::i18n::digits(files.to_string())),
         [one] => t!("viruses.confirm_one", "name" => shown(one)),
         _ => t!("viruses.confirm_many", "n" => crate::i18n::digits(files.to_string())),
     };
     let updated = db_updated();
-    let mut text = vec![
-        what,
-        t!("viruses.sealed", "runtime" => rt),
-        db_line(updated),
-    ];
+    let mut text = vec![what, t!("viruses.sealed", "runtime" => rt), db_line(updated)];
     if due(updated, crate::fs::now()) {
         text.push(t!(if updated.is_some() { "viruses.update" } else { "viruses.update_first" }, "server" => SERVER));
     }
@@ -143,32 +112,17 @@ pub fn plan(cfg: &PreviewConfig, targets: &[PathBuf]) -> Result<Plan, String> {
         } + ".");
     }
     text.push(t!("viruses.never_deletes"));
-    Ok(Plan {
-        files,
-        text: text.join(" "),
-    })
+    Ok(Plan { files, text: text.join(" ") })
 }
 
 fn shown(p: &Path) -> String {
-    p.file_name().map_or_else(
-        || p.display().to_string(),
-        |n| n.to_string_lossy().into_owned(),
-    )
+    p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
 
 /// The targets as chosen, a link among them resolved once (a marked `Downloads` that is a link
 /// is the folder it points to); links found inside them are never followed (`walk`).
 fn chosen(targets: &[PathBuf]) -> Vec<PathBuf> {
-    targets
-        .iter()
-        .map(|t| {
-            if std::fs::symlink_metadata(t).is_ok_and(|m| m.file_type().is_symlink()) {
-                std::fs::canonicalize(t).unwrap_or_else(|_| t.clone())
-            } else {
-                t.clone()
-            }
-        })
-        .collect()
+    targets.iter().map(|t| if std::fs::symlink_metadata(t).is_ok_and(|m| m.file_type().is_symlink()) { std::fs::canonicalize(t).unwrap_or_else(|_| t.clone()) } else { t.clone() }).collect()
 }
 
 /// The regular files under `targets` (as `chosen` gives them), each once, links and special
@@ -181,9 +135,7 @@ fn walk(targets: &[PathBuf], stop: &AtomicBool) -> (Vec<PathBuf>, usize) {
         if stop.load(Ordering::Relaxed) {
             break;
         }
-        let Ok(m) = std::fs::symlink_metadata(&p) else {
-            continue;
-        };
+        let Ok(m) = std::fs::symlink_metadata(&p) else { continue };
         if m.is_dir() {
             if let Ok(rd) = std::fs::read_dir(&p) {
                 todo.extend(rd.flatten().map(|e| e.path()));
@@ -241,9 +193,7 @@ impl Ident {
     pub fn of(p: &Path) -> Option<Ident> {
         #[cfg(unix)]
         {
-            let m = std::fs::symlink_metadata(p)
-                .ok()
-                .filter(|m| m.file_type().is_file())?;
+            let m = std::fs::symlink_metadata(p).ok().filter(|m| m.file_type().is_file())?;
             Some(Self::from(&m))
         }
         #[cfg(windows)]
@@ -260,13 +210,7 @@ impl Ident {
     #[cfg(unix)]
     fn from(m: &std::fs::Metadata) -> Ident {
         use std::os::unix::fs::MetadataExt;
-        Ident {
-            dev: m.dev(),
-            ino: m.ino(),
-            len: m.size(),
-            mtime: (m.mtime(), m.mtime_nsec()),
-            ctime: (m.ctime(), m.ctime_nsec()),
-        }
+        Ident { dev: m.dev(), ino: m.ino(), len: m.size(), mtime: (m.mtime(), m.mtime_nsec()), ctime: (m.ctime(), m.ctime_nsec()) }
     }
 
     /// The same file, whatever happened to it since (a rename changes its inode's time).
@@ -283,9 +227,8 @@ mod win {
     use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Storage::FileSystem::{
-        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
-        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
-        GetFileInformationByHandle,
+        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS,
+        FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, GetFileInformationByHandle,
     };
 
     pub fn ident(p: &std::path::Path) -> Option<super::Ident> {
@@ -302,8 +245,7 @@ mod win {
         if i.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
             return None;
         }
-        let write = (u64::from(i.ftLastWriteTime.dwHighDateTime) << 32)
-            | u64::from(i.ftLastWriteTime.dwLowDateTime);
+        let write = (u64::from(i.ftLastWriteTime.dwHighDateTime) << 32) | u64::from(i.ftLastWriteTime.dwLowDateTime);
         Some(super::Ident {
             dev: u64::from(i.dwVolumeSerialNumber),
             ino: (u64::from(i.nFileIndexHigh) << 32) | u64::from(i.nFileIndexLow),
@@ -354,8 +296,7 @@ impl Report {
             None => {
                 self.unread += 1;
                 if self.problems.len() < 20 {
-                    self.problems
-                        .push(clean(&format!("{}: {}", file.display(), verdict)));
+                    self.problems.push(clean(&format!("{}: {}", file.display(), verdict)));
                 }
             }
             Some(sig) if sig.starts_with("Heuristics.Limits.Exceeded") => {
@@ -368,11 +309,7 @@ impl Report {
             Some(sig) => {
                 self.scanned += 1;
                 if self.found.len() < FOUND_MAX {
-                    self.found.push(Finding {
-                        path: file.to_path_buf(),
-                        name: clean(sig),
-                        id: Ident::of(file),
-                    });
+                    self.found.push(Finding { path: file.to_path_buf(), name: clean(sig), id: Ident::of(file) });
                 } else {
                     self.more = true;
                 }
@@ -387,11 +324,7 @@ pub fn summary(r: &Report) -> String {
     if r.scanned > 0 {
         return t!("viruses.clean", "n" => crate::i18n::digits(r.scanned.to_string()));
     }
-    t!(if r.files == 0 && r.left_out == 0 {
-        "viruses.no_files"
-    } else {
-        "viruses.nothing_scanned"
-    })
+    t!(if r.files == 0 && r.left_out == 0 { "viruses.no_files" } else { "viruses.nothing_scanned" })
 }
 
 /// What a report says beyond its findings, a line each: the database, then (when there is
@@ -409,18 +342,10 @@ pub fn notes(r: &Report) -> Vec<String> {
         v.push(t!("viruses.more"));
     }
     if r.partly > 0 {
-        v.push(format!(
-            "{}\n{}",
-            t!("viruses.partly", "n" => r.partly),
-            r.partly_files.join("\n")
-        ));
+        v.push(format!("{}\n{}", t!("viruses.partly", "n" => r.partly), r.partly_files.join("\n")));
     }
     if r.unread > 0 || !r.problems.is_empty() {
-        v.push(format!(
-            "{}\n{}",
-            t!("viruses.unread", "n" => r.unread),
-            r.problems.join("\n")
-        ));
+        v.push(format!("{}\n{}", t!("viruses.unread", "n" => r.unread), r.problems.join("\n")));
     }
     if v.len() == 1 && r.scanned > 0 {
         v.clear();
@@ -432,12 +357,7 @@ static N: AtomicUsize = AtomicUsize::new(0);
 
 /// Scan `targets`: the database brought up to date when it is due, then every file under them
 /// read. `stop` ends it (and its container); a stopped scan is an error saying so.
-pub fn scan(
-    cfg: &PreviewConfig,
-    targets: &[PathBuf],
-    stop: &AtomicBool,
-    mut said: impl FnMut(Said),
-) -> Result<Report, String> {
+pub fn scan(cfg: &PreviewConfig, targets: &[PathBuf], stop: &AtomicBool, mut said: impl FnMut(Said)) -> Result<Report, String> {
     let (rt, rt_path, image) = how(cfg)?;
     let targets = &chosen(targets)[..];
     let who = who(rt, &rt_path)?;
@@ -453,18 +373,14 @@ pub fn scan(
                 }
                 std::thread::sleep(Duration::from_millis(300));
             }
-            puller
-                .join()
-                .map_err(|_| t!("convert.failed", "status" => "pull"))?
+            puller.join().map_err(|_| t!("convert.failed", "status" => "pull"))?
         })?;
     }
     let bounds = crate::images::bounds_work(&rt_path, &image);
     let scratch = Scratch::new()?;
     let mut report = Report::default();
     if due(db_updated(), crate::fs::now())
-        && let Err(e) = update(
-            &who, &rt_path, &image, &db, &scratch.0, bounds, stop, &mut said,
-        )
+        && let Err(e) = update(&who, &rt_path, &image, &db, &scratch.0, bounds, stop, &mut said)
     {
         if stop.load(Ordering::Relaxed) {
             return Err(t!("viruses.stopped"));
@@ -491,9 +407,7 @@ pub fn scan(
     let (mut list, mut odd) = (Vec::<u8>::new(), vec![]);
     for f in &files {
         let inside = match f.strip_prefix(&root) {
-            Ok(rel) if !bytes(rel).iter().any(|b| matches!(b, b'\n' | b'\r')) => {
-                [b"/src/".as_slice(), &bytes(rel)].concat()
-            }
+            Ok(rel) if !bytes(rel).iter().any(|b| matches!(b, b'\n' | b'\r')) => [b"/src/".as_slice(), &bytes(rel)].concat(),
             _ if odd.len() < ODD_MAX => {
                 odd.push(f.clone());
                 format!("/odd/{}", odd.len()).into_bytes()
@@ -511,57 +425,32 @@ pub fn scan(
     std::fs::write(scratch.0.join("files"), &list).map_err(|e| e.to_string())?;
     let name = crate::images::name("clamscan");
     let mut c = sealed(&rt_path, &name, &who, bounds, false);
-    c.arg("--mount")
-        .arg(crate::images::bind(&root, "/src", true));
+    c.arg("--mount").arg(crate::images::bind(&root, "/src", true));
     c.arg("--mount").arg(crate::images::bind(&db, "/db", true));
-    c.arg("--mount")
-        .arg(crate::images::bind(&scratch.0, "/list", true));
+    c.arg("--mount").arg(crate::images::bind(&scratch.0, "/list", true));
     for (i, f) in odd.iter().enumerate() {
-        c.arg("--mount")
-            .arg(crate::images::bind(f, &format!("/odd/{}", i + 1), true));
+        c.arg("--mount").arg(crate::images::bind(f, &format!("/odd/{}", i + 1), true));
     }
     // `--alert-exceeds-max`: a file past ClamAV's limits (size, depth, files in an archive) is
     // said to be, not taken for clean.
-    c.args([
-        "--entrypoint",
-        "clamscan",
-        image.as_str(),
-        "--database=/db",
-        "--file-list=/list/files",
-        "--tempdir=/tmp",
-        "--no-summary",
-        "--stdout",
-        "--alert-exceeds-max=yes",
-    ]);
+    c.args(["--entrypoint", "clamscan", image.as_str(), "--database=/db", "--file-list=/list/files", "--tempdir=/tmp", "--no-summary", "--stdout", "--alert-exceeds-max=yes"]);
     said(Said::Scanned(0, all));
     let (status, err) = follow(c, &rt_path, &name, stop, |line| {
-        let Some((path, verdict)) = parse(line) else {
-            return;
-        };
+        let Some((path, verdict)) = parse(line) else { return };
         let Some(file) = back.get(path) else { return };
         report.tally(file, verdict);
-        said(Said::Scanned(
-            (report.scanned + report.unread).min(all),
-            all,
-        ));
+        said(Said::Scanned((report.scanned + report.unread).min(all), all));
     })?;
     // 0: nothing found, 1: something found, 2: some files could not be read.
     match status {
         Some(0 | 1) => Ok(report),
         Some(2) if report.scanned + report.unread > 0 => {
-            report.problems.extend(
-                err.into_iter()
-                    .take(20usize.saturating_sub(report.problems.len())),
-            );
+            report.problems.extend(err.into_iter().take(20usize.saturating_sub(report.problems.len())));
             Ok(report)
         }
         s => {
             let tail = err.join("\n");
-            Err(if tail.is_empty() {
-                t!("convert.failed", "status" => s.map_or("?".into(), |s| s.to_string()))
-            } else {
-                tail
-            })
+            Err(if tail.is_empty() { t!("convert.failed", "status" => s.map_or("?".into(), |s| s.to_string())) } else { tail })
         }
     }
 }
@@ -587,21 +476,13 @@ fn root(targets: &[PathBuf]) -> PathBuf {
 /// error). The verdict comes last and has no `: ` in it, so a name with `: ` in it stays whole.
 fn parse(line: &[u8]) -> Option<(&[u8], &str)> {
     let at = line.windows(2).rposition(|w| w == b": ")?;
-    Some((
-        &line[..at],
-        std::str::from_utf8(&line[at + 2..]).ok()?.trim_end(),
-    ))
+    Some((&line[..at], std::str::from_utf8(&line[at + 2..]).ok()?.trim_end()))
 }
 
 /// Text from a container, safe to show: control characters (escape sequences) become spaces,
 /// and it is cut at 200 characters.
 fn clean(s: &str) -> String {
-    s.chars()
-        .take(200)
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect::<String>()
-        .trim()
-        .to_string()
+    s.chars().take(200).map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().trim().to_string()
 }
 
 #[cfg(unix)]
@@ -622,15 +503,7 @@ fn bytes(p: &Path) -> Vec<u8> {
 fn sealed(rt_path: &Path, name: &str, who: &[String], bounds: bool, net: bool) -> Command {
     crate::images::sweep(rt_path);
     let mut c = crate::tools::command(rt_path);
-    c.args([
-        "run",
-        "--rm",
-        "-i",
-        "--security-opt",
-        "label=disable",
-        "--name",
-        name,
-    ]);
+    c.args(["run", "--rm", "-i", "--security-opt", "label=disable", "--name", name]);
     if !net {
         c.arg("--network=none");
     }
@@ -658,12 +531,7 @@ fn who(rt: &str, rt_path: &Path) -> Result<Vec<String>, String> {
         if uid == 0 {
             return Err(t!("viruses.root"));
         }
-        Ok(vec![
-            "--user".into(),
-            format!("{uid}:{gid}"),
-            "-e".into(),
-            "HOME=/tmp".into(),
-        ])
+        Ok(vec!["--user".into(), format!("{uid}:{gid}"), "-e".into(), "HOME=/tmp".into()])
     }
     #[cfg(not(unix))]
     {
@@ -675,38 +543,15 @@ fn who(rt: &str, rt_path: &Path) -> Result<Vec<String>, String> {
 /// Bring the database in `db` up to date with freshclam, from `SERVER`. The container sees
 /// only `db`, and a config file of Coxswain's read-only; ten minutes at most.
 #[allow(clippy::too_many_arguments)]
-fn update(
-    who: &[String],
-    rt_path: &Path,
-    image: &str,
-    db: &Path,
-    scratch: &Path,
-    bounds: bool,
-    stop: &AtomicBool,
-    said: &mut impl FnMut(Said),
-) -> Result<(), String> {
+fn update(who: &[String], rt_path: &Path, image: &str, db: &Path, scratch: &Path, bounds: bool, stop: &AtomicBool, said: &mut impl FnMut(Said)) -> Result<(), String> {
     let conf = scratch.join("conf");
     std::fs::create_dir_all(&conf).map_err(|e| e.to_string())?;
-    std::fs::write(
-        conf.join("freshclam.conf"),
-        format!(
-            "DatabaseDirectory /db\nDatabaseMirror {SERVER}\nForeground yes\nConnectTimeout 30\n"
-        ),
-    )
-    .map_err(|e| e.to_string())?;
+    std::fs::write(conf.join("freshclam.conf"), format!("DatabaseDirectory /db\nDatabaseMirror {SERVER}\nForeground yes\nConnectTimeout 30\n")).map_err(|e| e.to_string())?;
     let name = crate::images::name("freshclam");
     let mut c = sealed(rt_path, &name, who, bounds, true);
     c.arg("--mount").arg(crate::images::bind(db, "/db", false));
-    c.arg("--mount")
-        .arg(crate::images::bind(&conf, "/conf", true));
-    c.args([
-        "--entrypoint",
-        "freshclam",
-        image,
-        "--config-file=/conf/freshclam.conf",
-        "--stdout",
-        "--log=/dev/null",
-    ]);
+    c.arg("--mount").arg(crate::images::bind(&conf, "/conf", true));
+    c.args(["--entrypoint", "freshclam", image, "--config-file=/conf/freshclam.conf", "--stdout", "--log=/dev/null"]);
     let started = std::time::Instant::now();
     let watch = AtomicBool::new(false);
     let mut last = vec![];
@@ -738,30 +583,15 @@ fn update(
         return Ok(());
     }
     last.extend(err);
-    Err(if last.is_empty() {
-        t!("convert.failed", "status" => status.map_or("?".into(), |s| s.to_string()))
-    } else {
-        last.join("\n")
-    })
+    Err(if last.is_empty() { t!("convert.failed", "status" => status.map_or("?".into(), |s| s.to_string())) } else { last.join("\n") })
 }
 
 /// Run `c`, each line of its output to `line` as it comes (64 KB at most a line), its last
 /// complaints kept. `stop` kills it and its container named `name`, and is an error. The exit
 /// code, and the last lines it complained.
-fn follow(
-    c: Command,
-    rt: &Path,
-    name: &str,
-    stop: &AtomicBool,
-    mut line: impl FnMut(&[u8]),
-) -> Result<(Option<i32>, Vec<String>), String> {
+fn follow(c: Command, rt: &Path, name: &str, stop: &AtomicBool, mut line: impl FnMut(&[u8])) -> Result<(Option<i32>, Vec<String>), String> {
     let mut c = crate::tools::hosted(c);
-    let mut child = c
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| e.to_string())?;
+    let mut child = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
     let err = child.stderr.take();
     let complaints = std::thread::spawn(move || {
         let mut b = vec![];
@@ -770,16 +600,7 @@ fn follow(
             // What is past the first MiB is read and dropped: a closed pipe would kill the run.
             let _ = std::io::copy(&mut e, &mut std::io::sink());
         }
-        String::from_utf8_lossy(&b)
-            .lines()
-            .map(clean)
-            .filter(|l| !l.is_empty())
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .take(8)
-            .rev()
-            .collect::<Vec<_>>()
+        String::from_utf8_lossy(&b).lines().map(clean).filter(|l| !l.is_empty()).collect::<Vec<_>>().into_iter().rev().take(8).rev().collect::<Vec<_>>()
     });
     let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
     let mut out = child.stdout.take().expect("piped");
@@ -845,18 +666,14 @@ pub fn act(f: &Finding, choice: Choice) -> Result<Option<PathBuf>, String> {
     if choice == Choice::Nothing {
         return Ok(None);
     }
-    let Some(was) = f.id else {
-        return Err(format!("{}: {}", f.path.display(), t!("viruses.unsure")));
-    };
+    let Some(was) = f.id else { return Err(format!("{}: {}", f.path.display(), t!("viruses.unsure"))) };
     same(f, was)?;
     match choice {
         Choice::Nothing => Ok(None),
         // ponytail: the bin is reached by path (the desktop's trash takes no folder handle), so
         // a file swapped in the instant between this check and the move would go to the bin;
         // it can be put back from there. Quarantine moves through the folder's handle.
-        Choice::Bin => crate::fs::trash(&f.path)
-            .map(|_| None)
-            .map_err(|e| format!("{}: {e}", f.path.display())),
+        Choice::Bin => crate::fs::trash(&f.path).map(|_| None).map_err(|e| format!("{}: {e}", f.path.display())),
         Choice::Quarantine => {
             let dir = quarantine_dir().ok_or_else(|| t!("viruses.no_quarantine"))?;
             quarantine(f, was, &dir).map(Some)
@@ -882,29 +699,16 @@ fn changed(p: &Path) -> String {
 fn quarantine(f: &Finding, was: Ident, dir: &Path) -> Result<PathBuf, String> {
     let err = |e: std::io::Error| format!("{}: {e}", f.path.display());
     std::fs::create_dir_all(dir).map_err(err)?;
-    let name = f
-        .path
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into_owned();
+    let name = f.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let now = crate::fs::now();
     let to = (1..)
-        .map(|n| {
-            dir.join(if n == 1 {
-                format!("{now}-{name}")
-            } else {
-                format!("{now}-{n}-{name}")
-            })
-        })
+        .map(|n| dir.join(if n == 1 { format!("{now}-{name}") } else { format!("{now}-{n}-{name}") }))
         .find(|p| std::fs::symlink_metadata(p).is_err())
         .expect("a free name");
     #[cfg(unix)]
     at::quarantine(&f.path, was, &to).map_err(|e| match e.kind() {
         std::io::ErrorKind::InvalidData => changed(&f.path),
-        std::io::ErrorKind::PermissionDenied => {
-            format!("{}: {}", f.path.display(), t!("viruses.not_yours"))
-        }
+        std::io::ErrorKind::PermissionDenied => format!("{}: {}", f.path.display(), t!("viruses.not_yours")),
         _ => err(e),
     })?;
     #[cfg(not(unix))]
@@ -915,19 +719,9 @@ fn quarantine(f: &Finding, was: Ident, dir: &Path) -> Result<PathBuf, String> {
         std::fs::rename(&f.path, &to).map_err(err)?;
     }
     use std::io::Write;
-    let log = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(dir.join("quarantine.log"));
+    let log = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("quarantine.log"));
     if let Ok(mut log) = log {
-        let _ = writeln!(
-            log,
-            "{}\t{}\t{}\t{}",
-            crate::i18n::date_time(now),
-            f.name,
-            f.path.display(),
-            to.display()
-        );
+        let _ = writeln!(log, "{}\t{}\t{}\t{}", crate::i18n::date_time(now), f.name, f.path.display(), to.display());
     }
     Ok(to)
 }
@@ -956,12 +750,7 @@ mod at {
         let dir = c(p.parent().ok_or(ErrorKind::InvalidInput)?.as_os_str())?;
         let name = c(p.file_name().ok_or(ErrorKind::InvalidInput)?)?;
         // SAFETY: a valid C string; the descriptor is owned from here on.
-        let fd = unsafe {
-            libc::open(
-                dir.as_ptr(),
-                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
-            )
-        };
+        let fd = unsafe { libc::open(dir.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC) };
         if fd < 0 {
             return Err(Error::last_os_error());
         }
@@ -972,13 +761,7 @@ mod at {
     /// regular file.
     fn open(dir: &OwnedFd, name: &CString) -> io::Result<File> {
         // SAFETY: an open folder and a valid C string.
-        let fd = unsafe {
-            libc::openat(
-                dir.as_raw_fd(),
-                name.as_ptr(),
-                libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
-            )
-        };
+        let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC) };
         if fd < 0 {
             return Err(Error::new(ErrorKind::InvalidData, Error::last_os_error()));
         }
@@ -991,11 +774,7 @@ mod at {
 
     /// The open file is the one found.
     fn check(f: &File, was: &Ident) -> io::Result<()> {
-        if Ident::from(&f.metadata()?) == *was {
-            Ok(())
-        } else {
-            Err(ErrorKind::InvalidData.into())
-        }
+        if Ident::from(&f.metadata()?) == *was { Ok(()) } else { Err(ErrorKind::InvalidData.into()) }
     }
 
     /// Locked first (`lock`, on the open file), then moved: a file that cannot be locked (not
@@ -1007,13 +786,7 @@ mod at {
         let file = open(&src, &name)?;
         check(&file, &was)?;
         let mode = file.metadata()?.permissions();
-        lock(&file).map_err(|e| {
-            if e.raw_os_error() == Some(libc::EPERM) {
-                Error::new(ErrorKind::PermissionDenied, e)
-            } else {
-                e
-            }
-        })?;
+        lock(&file).map_err(|e| if e.raw_os_error() == Some(libc::EPERM) { Error::new(ErrorKind::PermissionDenied, e) } else { e })?;
         let r = moved(&file, &src, &name, &dst, &new, was, to);
         if r.is_err() {
             let _ = file.set_permissions(mode);
@@ -1021,39 +794,14 @@ mod at {
         r
     }
 
-    fn moved(
-        file: &File,
-        src: &OwnedFd,
-        name: &CString,
-        dst: &OwnedFd,
-        new: &CString,
-        was: Ident,
-        to: &Path,
-    ) -> io::Result<()> {
+    fn moved(file: &File, src: &OwnedFd, name: &CString, dst: &OwnedFd, new: &CString, was: Ident, to: &Path) -> io::Result<()> {
         // SAFETY: open folders and valid C strings.
-        let r = unsafe {
-            libc::renameat(
-                src.as_raw_fd(),
-                name.as_ptr(),
-                dst.as_raw_fd(),
-                new.as_ptr(),
-            )
-        };
+        let r = unsafe { libc::renameat(src.as_raw_fd(), name.as_ptr(), dst.as_raw_fd(), new.as_ptr()) };
         if r == 0 {
             // What was moved is the file found (a rename changes only its inode's time); else
             // it goes back where it was.
-            if !open(dst, new)
-                .and_then(|m| m.metadata())
-                .is_ok_and(|m| Ident::from(&m).same_inode(&was))
-            {
-                unsafe {
-                    libc::renameat(
-                        dst.as_raw_fd(),
-                        new.as_ptr(),
-                        src.as_raw_fd(),
-                        name.as_ptr(),
-                    )
-                };
+            if !open(dst, new).and_then(|m| m.metadata()).is_ok_and(|m| Ident::from(&m).same_inode(&was)) {
+                unsafe { libc::renameat(dst.as_raw_fd(), new.as_ptr(), src.as_raw_fd(), name.as_ptr()) };
                 return Err(ErrorKind::InvalidData.into());
             }
             return Ok(());
@@ -1103,24 +851,14 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new() -> Result<Scratch, String> {
-        let base = crate::dirs::cache_dir()
-            .ok_or_else(|| t!("err.no_cache_folder"))?
-            .join("coxswain")
-            .join("clamscan");
+        let base = crate::dirs::cache_dir().ok_or_else(|| t!("err.no_cache_folder"))?.join("coxswain").join("clamscan");
         // What a run of an app that was killed left behind, a day on.
         for e in std::fs::read_dir(&base).into_iter().flatten().flatten() {
-            if e.metadata().and_then(|m| m.modified()).is_ok_and(|t| {
-                t.elapsed()
-                    .is_ok_and(|a| a > Duration::from_secs(24 * 3600))
-            }) {
+            if e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|a| a > Duration::from_secs(24 * 3600))) {
                 let _ = std::fs::remove_dir_all(e.path());
             }
         }
-        let dir = base.join(format!(
-            "{}-{}",
-            crate::spill::run(),
-            N.fetch_add(1, Ordering::Relaxed)
-        ));
+        let dir = base.join(format!("{}-{}", crate::spill::run(), N.fetch_add(1, Ordering::Relaxed)));
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         Ok(Scratch(dir))
     }
@@ -1138,23 +876,13 @@ mod tests {
 
     /// The EICAR test file: no virus, but every scanner reports it as one.
     pub(crate) fn eicar() -> String {
-        [
-            "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR",
-            "-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*",
-        ]
-        .concat()
+        ["X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR", "-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"].concat()
     }
 
     #[test]
     fn viruses_lines_are_read_from_the_right_and_only_for_listed_files() {
-        assert_eq!(
-            parse(b"/src/a: b: Eicar-Test-Signature FOUND"),
-            Some((b"/src/a: b".as_slice(), "Eicar-Test-Signature FOUND"))
-        );
-        assert_eq!(
-            parse(b"/src/x: OK: OK"),
-            Some((b"/src/x: OK".as_slice(), "OK"))
-        );
+        assert_eq!(parse(b"/src/a: b: Eicar-Test-Signature FOUND"), Some((b"/src/a: b".as_slice(), "Eicar-Test-Signature FOUND")));
+        assert_eq!(parse(b"/src/x: OK: OK"), Some((b"/src/x: OK".as_slice(), "OK")));
         assert_eq!(parse(b"no verdict"), None);
         assert_eq!(clean("Bad\x1b[31mName\n"), "Bad [31mName");
     }
@@ -1172,23 +900,9 @@ mod tests {
         let cfg = PreviewConfig::default();
         assert!(!cfg.virus_scan);
         assert_eq!(how(&cfg).unwrap_err(), t!("viruses.off"));
-        let on = PreviewConfig {
-            virus_scan: true,
-            container: "off".into(),
-            ..Default::default()
-        };
+        let on = PreviewConfig { virus_scan: true, container: "off".into(), ..Default::default() };
         // On the BSDs and illumos no container runs at all, and that is what it says.
-        let want = if cfg!(any(
-            target_os = "freebsd",
-            target_os = "netbsd",
-            target_os = "openbsd",
-            target_os = "illumos",
-            target_os = "solaris"
-        )) {
-            t!("viruses.not_here")
-        } else {
-            t!("searchable.containers_off")
-        };
+        let want = if cfg!(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd", target_os = "illumos", target_os = "solaris")) { t!("viruses.not_here") } else { t!("searchable.containers_off") };
         assert!(how(&on).unwrap_err().contains(&want));
     }
 
@@ -1212,61 +926,25 @@ mod tests {
     #[test]
     fn viruses_report_counts_only_what_was_read() {
         crate::i18n::set_language("en-GB");
-        let mut r = Report {
-            files: 5,
-            ..Default::default()
-        };
-        for (f, v) in [
-            ("a", "OK"),
-            ("e", "Empty file"),
-            ("x", "Access denied. ERROR"),
-            ("big.iso", "Heuristics.Limits.Exceeded.MaxFileSize FOUND"),
-            ("big.iso", "Virus(es) detected ERROR"),
-            ("v", "Win.Test.EICAR_HDB-1 FOUND"),
-        ] {
+        let mut r = Report { files: 5, ..Default::default() };
+        for (f, v) in [("a", "OK"), ("e", "Empty file"), ("x", "Access denied. ERROR"), ("big.iso", "Heuristics.Limits.Exceeded.MaxFileSize FOUND"), ("big.iso", "Virus(es) detected ERROR"), ("v", "Win.Test.EICAR_HDB-1 FOUND")] {
             r.tally(Path::new(f), v);
         }
         assert_eq!((r.scanned, r.unread, r.partly, r.found.len()), (4, 1, 1, 1));
-        assert_eq!(
-            (r.partly_files.as_slice(), r.found[0].name.as_str()),
-            (["big.iso".to_string()].as_slice(), "Win.Test.EICAR_HDB-1")
-        );
+        assert_eq!((r.partly_files.as_slice(), r.found[0].name.as_str()), (["big.iso".to_string()].as_slice(), "Win.Test.EICAR_HDB-1"));
         let said = notes(&r).join("\n");
-        assert!(
-            said.contains(&t!("viruses.partly", "n" => 1)) && said.contains("big.iso"),
-            "{said}"
-        );
-        assert!(
-            said.contains(&t!("viruses.unread", "n" => 1))
-                && said.contains("x: Access denied. ERROR"),
-            "{said}"
-        );
+        assert!(said.contains(&t!("viruses.partly", "n" => 1)) && said.contains("big.iso"), "{said}");
+        assert!(said.contains(&t!("viruses.unread", "n" => 1)) && said.contains("x: Access denied. ERROR"), "{said}");
         assert_eq!(summary(&r), t!("viruses.clean", "n" => "4"));
         // Clean and nothing else to say: no notes.
-        let ok = Report {
-            files: 1,
-            scanned: 1,
-            db: Some(1),
-            ..Default::default()
-        };
+        let ok = Report { files: 1, scanned: 1, db: Some(1), ..Default::default() };
         assert!(notes(&ok).is_empty());
         // Nothing read: never "no viruses found", and the reasons shown.
-        let none = Report {
-            files: 2,
-            unread: 2,
-            ..Default::default()
-        };
+        let none = Report { files: 2, unread: 2, ..Default::default() };
         assert_eq!(summary(&none), t!("viruses.nothing_scanned"));
-        assert!(
-            notes(&none)
-                .join(" ")
-                .contains(&t!("viruses.unread", "n" => 2))
-        );
+        assert!(notes(&none).join(" ").contains(&t!("viruses.unread", "n" => 2)));
         assert_eq!(summary(&Report::default()), t!("viruses.no_files"));
-        assert!(
-            !notes(&Report::default()).is_empty(),
-            "nothing read: a dialog, never only a status line"
-        );
+        assert!(!notes(&Report::default()).is_empty(), "nothing read: a dialog, never only a status line");
     }
 
     /// A marked folder that is a link is scanned as the folder it points to; links inside it
@@ -1274,29 +952,16 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn viruses_a_chosen_link_is_followed_once() {
-        let d =
-            std::env::temp_dir().join(format!("coxswain-viruses-chosen-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("coxswain-viruses-chosen-{}", std::process::id()));
         std::fs::create_dir_all(d.join("real")).unwrap();
         std::fs::write(d.join("real/a"), "a").unwrap();
         std::os::unix::fs::symlink(d.join("real"), d.join("Downloads")).unwrap();
         std::os::unix::fs::symlink("/etc", d.join("real/etc")).unwrap();
         let t = chosen(&[d.join("Downloads"), d.join("real/a")]);
-        assert_eq!(
-            t,
-            [
-                std::fs::canonicalize(d.join("real")).unwrap(),
-                d.join("real/a")
-            ]
-        );
+        assert_eq!(t, [std::fs::canonicalize(d.join("real")).unwrap(), d.join("real/a")]);
         let (files, _) = walk(&t, &AtomicBool::new(false));
-        assert!(
-            files.contains(&std::fs::canonicalize(d.join("real/a")).unwrap()),
-            "{files:?}"
-        );
-        assert!(
-            files.iter().all(|f| f.file_name().unwrap() == "a"),
-            "nothing through the link inside: {files:?}"
-        );
+        assert!(files.contains(&std::fs::canonicalize(d.join("real/a")).unwrap()), "{files:?}");
+        assert!(files.iter().all(|f| f.file_name().unwrap() == "a"), "nothing through the link inside: {files:?}");
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -1312,11 +977,7 @@ mod tests {
         let path = d.join("Downloads/eicar.com");
         std::fs::write(&path, eicar()).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let f = Finding {
-            path: path.clone(),
-            name: "Eicar-Test-Signature".into(),
-            id: Ident::of(&path),
-        };
+        let f = Finding { path: path.clone(), name: "Eicar-Test-Signature".into(), id: Ident::of(&path) };
         // The quarantine folder cannot be written to: the file stays, as it was.
         let shut = d.join("shut");
         std::fs::create_dir_all(&shut).unwrap();
@@ -1324,30 +985,15 @@ mod tests {
         let writable = std::fs::write(shut.join("probe"), "").is_ok(); // as root it is
         if !writable {
             assert!(quarantine(&f, f.id.unwrap(), &shut).is_err());
-            assert_eq!(
-                std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-                0o755
-            );
+            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o755);
             assert!(!shut.join("quarantine.log").exists());
         }
         std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let f = Finding {
-            id: Ident::of(&path),
-            ..f
-        };
+        let f = Finding { id: Ident::of(&path), ..f };
         let to = quarantine(&f, f.id.unwrap(), &d.join("q")).unwrap();
         assert!(!path.exists());
-        assert_eq!(
-            std::fs::metadata(&to).unwrap().permissions().mode() & 0o777,
-            0o400
-        );
-        assert_eq!(
-            std::fs::read_to_string(d.join("q/quarantine.log"))
-                .unwrap()
-                .lines()
-                .count(),
-            1
-        );
+        assert_eq!(std::fs::metadata(&to).unwrap().permissions().mode() & 0o777, 0o400);
+        assert_eq!(std::fs::read_to_string(d.join("q/quarantine.log")).unwrap().lines().count(), 1);
         std::fs::set_permissions(&to, std::fs::Permissions::from_mode(0o600)).unwrap();
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -1360,14 +1006,7 @@ mod tests {
         let mut c = Command::new("sh");
         c.args(["-c", "printf 'bad \\377 byte\\n' >&2; i=0; while [ $i -lt 40000 ]; do echo 'complaint number of some length' >&2; i=$((i+1)); done; echo done"]);
         let mut lines = vec![];
-        let (status, err) = follow(
-            c,
-            Path::new("/nonexistent"),
-            "n",
-            &AtomicBool::new(false),
-            |l| lines.push(l.to_vec()),
-        )
-        .unwrap();
+        let (status, err) = follow(c, Path::new("/nonexistent"), "n", &AtomicBool::new(false), |l| lines.push(l.to_vec())).unwrap();
         assert_eq!(status, Some(0));
         assert_eq!(lines, [b"done".to_vec()]);
         assert!(err.iter().any(|l| l.starts_with("complaint")), "{err:?}");
@@ -1381,11 +1020,7 @@ mod tests {
         let mut put = vec![];
         for _ in 0..2 {
             std::fs::write(d.join("eicar.com"), eicar()).unwrap();
-            let f = Finding {
-                path: d.join("eicar.com"),
-                name: "Eicar-Test-Signature".into(),
-                id: Ident::of(&d.join("eicar.com")),
-            };
+            let f = Finding { path: d.join("eicar.com"), name: "Eicar-Test-Signature".into(), id: Ident::of(&d.join("eicar.com")) };
             put.push(quarantine(&f, f.id.unwrap(), &q).unwrap());
             assert!(!f.path.exists());
         }
@@ -1393,18 +1028,11 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            assert_eq!(
-                std::fs::metadata(&put[0]).unwrap().permissions().mode() & 0o777,
-                0o400
-            );
+            assert_eq!(std::fs::metadata(&put[0]).unwrap().permissions().mode() & 0o777, 0o400);
         }
         let log = std::fs::read_to_string(q.join("quarantine.log")).unwrap();
         assert_eq!(log.lines().count(), 2);
-        assert!(
-            log.contains("Eicar-Test-Signature")
-                && log.contains(&d.join("eicar.com").display().to_string()),
-            "{log}"
-        );
+        assert!(log.contains("Eicar-Test-Signature") && log.contains(&d.join("eicar.com").display().to_string()), "{log}");
         #[cfg(unix)]
         for p in &put {
             use std::os::unix::fs::PermissionsExt;
@@ -1420,19 +1048,11 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let found = d.join("eicar.com");
         std::fs::write(&found, eicar()).unwrap();
-        let f = Finding {
-            path: found.clone(),
-            name: "Eicar-Test-Signature".into(),
-            id: Ident::of(&found),
-        };
+        let f = Finding { path: found.clone(), name: "Eicar-Test-Signature".into(), id: Ident::of(&found) };
         // Another file, the same name: refused.
         std::fs::remove_file(&found).unwrap();
         std::fs::write(&found, "something else, longer than before").unwrap();
-        assert!(
-            act(&f, Choice::Quarantine)
-                .unwrap_err()
-                .contains(&t!("viruses.changed"))
-        );
+        assert!(act(&f, Choice::Quarantine).unwrap_err().contains(&t!("viruses.changed")));
         // A link to a file of yours: refused, and that file's mode is as it was.
         #[cfg(unix)]
         {
@@ -1445,17 +1065,8 @@ mod tests {
             for c in [Choice::Quarantine, Choice::Bin] {
                 assert!(act(&f, c).unwrap_err().contains(&t!("viruses.changed")));
             }
-            assert_eq!(
-                std::fs::metadata(&other).unwrap().permissions().mode() & 0o777,
-                0o644
-            );
-            assert!(
-                std::fs::symlink_metadata(&found)
-                    .unwrap()
-                    .file_type()
-                    .is_symlink(),
-                "left where it was"
-            );
+            assert_eq!(std::fs::metadata(&other).unwrap().permissions().mode() & 0o777, 0o644);
+            assert!(std::fs::symlink_metadata(&found).unwrap().file_type().is_symlink(), "left where it was");
         }
         // One whose identity could not be told (no file id on this system): left alone, saying so.
         let none = Finding { id: None, ..f };
@@ -1475,11 +1086,7 @@ mod tests {
         assert_eq!(Ident::of(&d.join("a")), Some(id));
         assert_eq!(Ident::of(&d), None, "a folder has none");
         std::fs::write(d.join("b"), "a").unwrap();
-        assert_ne!(
-            Ident::of(&d.join("b")),
-            Some(id),
-            "another file, the same content"
-        );
+        assert_ne!(Ident::of(&d.join("b")), Some(id), "another file, the same content");
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -1493,26 +1100,17 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let q = shm.join(format!("coxswain-viruses-q-{}", std::process::id()));
         use std::os::unix::fs::MetadataExt;
-        if !shm.is_dir()
-            || std::fs::metadata(shm).unwrap().dev() == std::fs::metadata(&d).unwrap().dev()
-        {
+        if !shm.is_dir() || std::fs::metadata(shm).unwrap().dev() == std::fs::metadata(&d).unwrap().dev() {
             return std::fs::remove_dir_all(d).unwrap();
         }
         let path = d.join("eicar.com");
         std::fs::write(&path, eicar()).unwrap();
-        let f = Finding {
-            path: path.clone(),
-            name: "Eicar-Test-Signature".into(),
-            id: Ident::of(&path),
-        };
+        let f = Finding { path: path.clone(), name: "Eicar-Test-Signature".into(), id: Ident::of(&path) };
         let to = quarantine(&f, f.id.unwrap(), &q).unwrap();
         assert!(!path.exists());
         assert_eq!(std::fs::read_to_string(&to).unwrap(), eicar());
         use std::os::unix::fs::PermissionsExt;
-        assert_eq!(
-            std::fs::metadata(&to).unwrap().permissions().mode() & 0o777,
-            0o400
-        );
+        assert_eq!(std::fs::metadata(&to).unwrap().permissions().mode() & 0o777, 0o400);
         std::fs::set_permissions(&to, std::fs::Permissions::from_mode(0o600)).unwrap();
         std::fs::remove_dir_all(q).unwrap();
         std::fs::remove_dir_all(d).unwrap();
@@ -1527,10 +1125,7 @@ mod tests {
         if uid == 0 {
             assert!(w.is_err(), "as root: no scan");
         } else {
-            assert_eq!(
-                w.unwrap()[..2],
-                ["--user".to_string(), format!("{uid}:{gid}")]
-            );
+            assert_eq!(w.unwrap()[..2], ["--user".to_string(), format!("{uid}:{gid}")]);
         }
     }
 
@@ -1546,16 +1141,12 @@ mod tests {
         std::fs::write(d.join("sub/two\nlines.com"), eicar()).unwrap();
         std::fs::write(d.join("sub/clean.txt"), "hello").unwrap();
         // Past ClamAV's 100 MB limit: read in part, said so; one it may not read: not scanned.
-        std::fs::File::create(d.join("big.bin"))
-            .unwrap()
-            .set_len(101 << 20)
-            .unwrap();
+        std::fs::File::create(d.join("big.bin")).unwrap().set_len(101 << 20).unwrap();
         std::fs::write(d.join("locked.txt"), "x").unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(d.join("locked.txt"), std::fs::Permissions::from_mode(0o000))
-                .unwrap();
+            std::fs::set_permissions(d.join("locked.txt"), std::fs::Permissions::from_mode(0o000)).unwrap();
         }
         // Chosen through a link to the folder: the folder is scanned.
         let link = d.with_extension("link");
@@ -1563,52 +1154,25 @@ mod tests {
         std::os::unix::fs::symlink(&d, &link).unwrap();
         #[cfg(not(unix))]
         let link = d.clone();
-        let cfg = PreviewConfig {
-            virus_scan: true,
-            ..Default::default()
-        };
+        let cfg = PreviewConfig { virus_scan: true, ..Default::default() };
         let start = std::time::Instant::now();
-        let r = scan(
-            &cfg,
-            std::slice::from_ref(&link),
-            &AtomicBool::new(false),
-            |s| match s {
-                Said::Updating(l) | Said::Pulling(l) => eprintln!("{l}"),
-                Said::Scanned(n, all) => eprintln!("{n} of {all}"),
-            },
-        )
+        let r = scan(&cfg, std::slice::from_ref(&link), &AtomicBool::new(false), |s| match s {
+            Said::Updating(l) | Said::Pulling(l) => eprintln!("{l}"),
+            Said::Scanned(n, all) => eprintln!("{n} of {all}"),
+        })
         .unwrap();
         eprintln!("{r:?} in {:?}", start.elapsed());
         let unread = usize::from(cfg!(unix));
-        assert_eq!(
-            (r.files, r.scanned, r.left_out, r.unread, r.partly),
-            (5, 5 - unread, 0, unread, 1),
-            "{r:?}"
-        );
+        assert_eq!((r.files, r.scanned, r.left_out, r.unread, r.partly), (5, 5 - unread, 0, unread, 1), "{r:?}");
         assert!(r.partly_files[0].ends_with("big.bin"), "{r:?}");
         let mut found: Vec<_> = r.found.iter().map(|f| f.path.clone()).collect();
         found.sort();
         let real = std::fs::canonicalize(&d).unwrap();
-        assert_eq!(
-            found,
-            [
-                real.join("eicar: odd OK.com"),
-                real.join("sub/two\nlines.com")
-            ]
-        );
-        assert!(
-            r.found.iter().all(|f| f.name.contains("Eicar")),
-            "{:?}",
-            r.found
-        );
+        assert_eq!(found, [real.join("eicar: odd OK.com"), real.join("sub/two\nlines.com")]);
+        assert!(r.found.iter().all(|f| f.name.contains("Eicar")), "{:?}", r.found);
         assert!(r.db.is_some() && r.update_failed.is_none());
         // Stopped at once: an error, and no container left.
-        let r = scan(
-            &cfg,
-            std::slice::from_ref(&d),
-            &AtomicBool::new(true),
-            |_| {},
-        );
+        let r = scan(&cfg, std::slice::from_ref(&d), &AtomicBool::new(true), |_| {});
         assert_eq!(r.unwrap_err(), t!("viruses.stopped"));
         let _ = std::fs::remove_file(&link);
         std::fs::remove_dir_all(d).unwrap();

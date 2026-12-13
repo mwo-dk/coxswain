@@ -36,19 +36,13 @@ impl Bytes {
     pub fn line(&self) -> Option<String> {
         let (done, all) = self.now()?;
         let of = crate::t!("job.bytes", "done" => crate::settings::human(done), "all" => crate::settings::human(all));
-        let secs = self
-            .since
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .map_or(0.0, |s| s.elapsed().as_secs_f64());
+        let secs = self.since.lock().unwrap_or_else(|e| e.into_inner()).map_or(0.0, |s| s.elapsed().as_secs_f64());
         if secs < 1.0 || done == 0 || done >= all {
             return Some(of);
         }
         let rate = done as f64 / secs;
         let left = ((all - done) as f64 / rate).ceil() as u64;
-        Some(
-            crate::t!("job.bytes_rate", "of" => of, "rate" => crate::settings::human(rate as u64), "left" => crate::transcribe::span(left)),
-        )
+        Some(crate::t!("job.bytes_rate", "of" => of, "rate" => crate::settings::human(rate as u64), "left" => crate::transcribe::span(left)))
     }
 }
 
@@ -101,18 +95,10 @@ pub(crate) fn asked() -> bool {
     if TRIP.get() > 0 {
         TRIP.set(TRIP.get() - 1);
         if TRIP.get() == 0 {
-            NOW.with(|n| {
-                n.borrow()
-                    .as_ref()
-                    .map(|s| s.store(true, Ordering::Relaxed))
-            });
+            NOW.with(|n| n.borrow().as_ref().map(|s| s.store(true, Ordering::Relaxed)));
         }
     }
-    NOW.with(|n| {
-        n.borrow()
-            .as_ref()
-            .is_some_and(|s| s.load(Ordering::Relaxed))
-    })
+    NOW.with(|n| n.borrow().as_ref().is_some_and(|s| s.load(Ordering::Relaxed)))
 }
 
 #[cfg(test)]
@@ -174,11 +160,7 @@ impl<R: Read> Read for Reader<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         check()?;
         let n = self.0.read(buf)?;
-        BYTES.with(|b| {
-            b.borrow()
-                .as_ref()
-                .map(|b| b.done.fetch_add(n as u64, Ordering::Relaxed))
-        });
+        BYTES.with(|b| b.borrow().as_ref().map(|b| b.done.fetch_add(n as u64, Ordering::Relaxed)));
         Ok(n)
     }
 }

@@ -19,31 +19,20 @@ fn enc(p: &Path) -> String {
     #[cfg(unix)]
     let b: Vec<u8> = std::os::unix::ffi::OsStrExt::as_bytes(p.as_os_str()).to_vec();
     #[cfg(windows)]
-    let b: Vec<u8> = std::os::windows::ffi::OsStrExt::encode_wide(p.as_os_str())
-        .flat_map(u16::to_le_bytes)
-        .collect();
+    let b: Vec<u8> = std::os::windows::ffi::OsStrExt::encode_wide(p.as_os_str()).flat_map(u16::to_le_bytes).collect();
     #[cfg(not(any(unix, windows)))]
     let b: Vec<u8> = p.to_string_lossy().into_owned().into_bytes();
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 fn dec(s: &str) -> Option<PathBuf> {
-    let b: Vec<u8> = (0..s.len())
-        .step_by(2)
-        .map(|i| s.get(i..i + 2).and_then(|h| u8::from_str_radix(h, 16).ok()))
-        .collect::<Option<_>>()?;
+    let b: Vec<u8> = (0..s.len()).step_by(2).map(|i| s.get(i..i + 2).and_then(|h| u8::from_str_radix(h, 16).ok())).collect::<Option<_>>()?;
     #[cfg(unix)]
-    return Some(PathBuf::from(
-        <std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(b),
-    ));
+    return Some(PathBuf::from(<std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(b)));
     #[cfg(windows)]
-    return Some(PathBuf::from(
-        <std::ffi::OsString as std::os::windows::ffi::OsStringExt>::from_wide(
-            &b.chunks_exact(2)
-                .map(|c| u16::from_le_bytes([c[0], c[1]]))
-                .collect::<Vec<_>>(),
-        ),
-    ));
+    return Some(PathBuf::from(<std::ffi::OsString as std::os::windows::ffi::OsStringExt>::from_wide(
+        &b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>(),
+    )));
     #[cfg(not(any(unix, windows)))]
     Some(PathBuf::from(String::from_utf8(b).ok()?))
 }
@@ -57,9 +46,7 @@ pub(crate) fn note(aside: &Path) -> Option<PathBuf> {
 fn note_in(d: &Path, aside: &Path) -> Option<PathBuf> {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     crate::fs::private_dir(d).ok()?;
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |t| t.subsec_nanos());
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.subsec_nanos());
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let f = d.join(format!("{}-{n}-{nanos:x}", crate::spill::run()));
     std::fs::write(&f, enc(aside)).ok()?;
@@ -92,10 +79,7 @@ impl Left {
 
     /// The folder that was synced: the one the folder aside is in.
     pub fn folder(&self) -> PathBuf {
-        self.path()
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_default()
+        self.path().parent().map(Path::to_path_buf).unwrap_or_default()
     }
 
     /// The id of its notice, and of its row in Disk use.
@@ -107,10 +91,7 @@ impl Left {
 const RECORDS: &str = "left.json";
 
 fn load(d: &Path) -> Vec<Left> {
-    std::fs::read(d.join(RECORDS))
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
+    std::fs::read(d.join(RECORDS)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
 fn save(d: &Path, v: &[Left]) {
@@ -122,13 +103,7 @@ fn save(d: &Path, v: &[Left]) {
 
 /// Held while the notes and records change: two starts at once never take one note twice.
 fn locked(d: &Path) -> Option<std::fs::File> {
-    let f = std::fs::OpenOptions::new()
-        .create(true)
-        .read(true)
-        .write(true)
-        .truncate(false)
-        .open(d.join("lock"))
-        .ok()?;
+    let f = std::fs::OpenOptions::new().create(true).read(true).write(true).truncate(false).open(d.join("lock")).ok()?;
     f.lock().ok()?;
     Some(f)
 }
@@ -142,18 +117,13 @@ pub fn left() -> Vec<Left> {
 /// The bin takes `p` as a finished run sends it: never on Windows (whose bin goes by path), and
 /// only by a move.
 fn bin(p: &Path) -> bool {
-    !cfg!(windows)
-        && crate::fs::trash_takes(&[p.to_path_buf()])
-        && crate::fs::trash_renames(p)
-        && crate::fs::trash_named(p, None).is_ok()
+    !cfg!(windows) && crate::fs::trash_takes(&[p.to_path_buf()]) && crate::fs::trash_renames(p) && crate::fs::trash_named(p, None).is_ok()
 }
 
 /// At start: the folder aside of each run that ended, to the bin (or kept where the bin cannot
 /// take it), and the notices of those already dismissed forgotten.
 pub fn sweep() {
-    let Some(d) = dir().filter(|d| d.is_dir()) else {
-        return;
-    };
+    let Some(d) = dir().filter(|d| d.is_dir()) else { return };
     let dismissed = crate::state::AppState::load().notices_dismissed;
     sweep_in(&d, bin, &dismissed);
 }
@@ -165,23 +135,14 @@ fn sweep_in(d: &Path, bin: impl Fn(&Path) -> bool, dismissed: &[String]) {
     for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
         let p = e.path();
         // Notes only (named by a run's id), of runs that ended.
-        if !e
-            .file_name()
-            .to_string_lossy()
-            .starts_with(|c: char| c.is_ascii_digit())
-            || crate::spill::in_use(&p)
-        {
+        if !e.file_name().to_string_lossy().starts_with(|c: char| c.is_ascii_digit()) || crate::spill::in_use(&p) {
             continue;
         }
         let text = std::fs::read_to_string(&p).unwrap_or_default();
         let _ = std::fs::remove_file(&p);
-        let Some(aside) = dec(text.trim()) else {
-            continue;
-        };
+        let Some(aside) = dec(text.trim()) else { continue };
         // Only a folder of a run's own name, never through a link.
-        let ours = aside
-            .file_name()
-            .is_some_and(|n| n.to_string_lossy().starts_with(super::sync::ASIDE));
+        let ours = aside.file_name().is_some_and(|n| n.to_string_lossy().starts_with(super::sync::ASIDE));
         if !ours || !std::fs::symlink_metadata(&aside).is_ok_and(|m| m.is_dir()) {
             continue;
         }
@@ -190,25 +151,14 @@ fn sweep_in(d: &Path, bin: impl Fn(&Path) -> bool, dismissed: &[String]) {
             continue;
         }
         let (bytes, files) = crate::fs::dir_size(&aside);
-        let mut l = Left {
-            aside: enc(&aside),
-            files,
-            bytes,
-            binned: false,
-        };
+        let mut l = Left { aside: enc(&aside), files, bytes, binned: false };
         l.binned = bin(&aside);
         v.retain(|o| o.aside != l.aside);
         v.push(l);
     }
     // Forgotten: what went to the bin once its notice was dismissed, and a kept folder no longer
     // there (removed in Disk use, or by hand).
-    v.retain(|l| {
-        if l.binned {
-            !dismissed.contains(&l.id())
-        } else {
-            std::fs::symlink_metadata(l.path()).is_ok_and(|m| m.is_dir())
-        }
-    });
+    v.retain(|l| if l.binned { !dismissed.contains(&l.id()) } else { std::fs::symlink_metadata(l.path()).is_ok_and(|m| m.is_dir()) });
     if v != before {
         save(d, &v);
     }
@@ -221,14 +171,9 @@ pub fn remove(path: &Path) -> std::io::Result<()> {
     let _held = locked(&d);
     let mut v = load(&d);
     let known = v.iter().any(|l| !l.binned && l.path() == path);
-    let ours = path
-        .file_name()
-        .is_some_and(|n| n.to_string_lossy().starts_with(super::sync::ASIDE));
+    let ours = path.file_name().is_some_and(|n| n.to_string_lossy().starts_with(super::sync::ASIDE));
     if !known || !ours || !std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()) {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            path.display().to_string(),
-        ));
+        return Err(std::io::Error::new(std::io::ErrorKind::NotFound, path.display().to_string()));
     }
     std::fs::remove_dir_all(path)?;
     v.retain(|l| l.path() != path);
@@ -250,11 +195,7 @@ mod tests {
     #[test]
     fn a_path_comes_back_as_it_was() {
         #[cfg(unix)]
-        let p = PathBuf::from(
-            <std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(
-                b"/t/\xff\xfe odd".to_vec(),
-            ),
-        );
+        let p = PathBuf::from(<std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(b"/t/\xff\xfe odd".to_vec()));
         #[cfg(not(unix))]
         let p = PathBuf::from("C:\\t\\odd ø");
         assert_eq!(dec(&enc(&p)), Some(p));
@@ -267,12 +208,7 @@ mod tests {
     fn an_ended_runs_folder_aside_goes_to_the_bin_or_is_kept_and_said() {
         let d = folder("sweep");
         let notes = d.join("notes");
-        let (binned, kept, mine, empty) = (
-            d.join(".coxswain-sync-1-4000011-a"),
-            d.join(".coxswain-sync-1-4000012-b"),
-            d.join(".coxswain-sync-1-mine"),
-            d.join(".coxswain-sync-1-4000013-c"),
-        );
+        let (binned, kept, mine, empty) = (d.join(".coxswain-sync-1-4000011-a"), d.join(".coxswain-sync-1-4000012-b"), d.join(".coxswain-sync-1-mine"), d.join(".coxswain-sync-1-4000013-c"));
         for a in [&binned, &kept, &mine] {
             std::fs::create_dir_all(a.join("sub")).unwrap();
             std::fs::write(a.join("0-a.txt"), "old").unwrap();
@@ -287,35 +223,18 @@ mod tests {
         for (n, a) in [(11, &binned), (12, &kept), (13, &empty), (14, &user)] {
             let f = notes.join(format!("40000{n}-0-1"));
             std::fs::write(&f, enc(a)).unwrap();
-            std::fs::File::options()
-                .write(true)
-                .open(&f)
-                .unwrap()
-                .set_modified(
-                    std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 24 * 3600),
-                )
-                .unwrap();
+            std::fs::File::options().write(true).open(&f).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 24 * 3600)).unwrap();
         }
         let live = note_in(&notes, &mine).unwrap();
-        sweep_in(
-            &notes,
-            |p| p == binned && std::fs::remove_dir_all(p).is_ok(),
-            &[],
-        );
+        sweep_in(&notes, |p| p == binned && std::fs::remove_dir_all(p).is_ok(), &[]);
         let v = load(&notes);
         assert_eq!(v.len(), 2, "{v:?}");
         let b = v.iter().find(|l| l.binned).unwrap();
-        assert_eq!(
-            (b.path(), b.folder(), b.files),
-            (binned.clone(), d.clone(), 2)
-        );
+        assert_eq!((b.path(), b.folder(), b.files), (binned.clone(), d.clone(), 2));
         let k = v.iter().find(|l| !l.binned).unwrap();
         assert_eq!((k.path(), k.files, k.bytes), (kept.clone(), 2, 8));
         assert!(kept.join("sub/1-b.txt").exists() && user.exists() && !empty.exists());
-        assert!(
-            live.exists() && mine.join("0-a.txt").exists(),
-            "a live run's: left"
-        );
+        assert!(live.exists() && mine.join("0-a.txt").exists(), "a live run's: left");
         // Its notice dismissed, the binned one is forgotten; the kept one stays while it is there.
         sweep_in(&notes, |_| false, &[b.id()]);
         assert_eq!(load(&notes), vec![k.clone()]);

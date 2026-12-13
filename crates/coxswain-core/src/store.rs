@@ -80,12 +80,7 @@ struct Offline {
 
 impl Offline {
     fn path(at: &str) -> Offline {
-        Offline {
-            at: at.to_string(),
-            disk: None,
-            gone: false,
-            mount: None,
-        }
+        Offline { at: at.to_string(), disk: None, gone: false, mount: None }
     }
 }
 
@@ -341,9 +336,7 @@ impl Store {
         if version > VERSION {
             return Err(rusqlite::Error::SqliteFailure(
                 rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN),
-                Some(format!(
-                    "made by a newer Coxswain (store version {version}, this one reads {VERSION}): kept as it is; update Coxswain to search inside files"
-                )),
+                Some(format!("made by a newer Coxswain (store version {version}, this one reads {VERSION}): kept as it is; update Coxswain to search inside files")),
             ));
         }
         if version != VERSION {
@@ -389,10 +382,7 @@ impl Store {
         // text kept. NULL for every other file, whose passages are cut from its text.
         // Each on its own: a store left with one of them (stopped between the two) gets the other.
         for column in ["passage", "heading"] {
-            if db
-                .prepare(&format!("SELECT {column} FROM chunks LIMIT 0"))
-                .is_err()
-            {
+            if db.prepare(&format!("SELECT {column} FROM chunks LIMIT 0")).is_err() {
                 db.execute_batch(&format!("ALTER TABLE chunks ADD COLUMN {column} TEXT"))?;
             }
         }
@@ -437,19 +427,11 @@ impl Store {
         )?;
         one_model(&db)?;
         let renewing = passages_are(&db, crate::meaning::SCHEME)?;
-        let renew_model = db
-            .query_row("SELECT 1 FROM meta WHERE key = 'renew_model'", [], |_| {
-                Ok(())
-            })
-            .is_ok();
+        let renew_model = db.query_row("SELECT 1 FROM meta WHERE key = 'renew_model'", [], |_| Ok(())).is_ok();
         // What a passage took last time, kept: the cost of *Everything* is said before any
         // vector is made in this run.
         let measured: usize = db
-            .query_row(
-                "SELECT value FROM meta WHERE key = 'ms_per_passage'",
-                [],
-                |r| r.get::<_, String>(0),
-            )
+            .query_row("SELECT value FROM meta WHERE key = 'ms_per_passage'", [], |r| r.get::<_, String>(0))
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(0);
@@ -645,8 +627,7 @@ impl Store {
         let now = exts.join(",");
         let db = self.db.lock().unwrap();
         let meta = |key: &str| -> Option<String> {
-            db.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
-                .ok()
+            db.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0)).ok()
         };
         // Written by this app or a later one; else the list of an app from before (`tools`).
         let ours = meta("tools.2");
@@ -669,8 +650,7 @@ impl Store {
             .chain(now.split(','))
             .filter(|e| !e.is_empty())
             .collect();
-        let (was, is): (Vec<&str>, Vec<&str>) =
-            (before.split(',').collect(), now.split(',').collect());
+        let (was, is): (Vec<&str>, Vec<&str>) = (before.split(',').collect(), now.split(',').collect());
         for ext in kinds {
             let pattern = format!("%.{ext}");
             // New to the list: its program came, or the app that wrote the list did not know
@@ -692,16 +672,8 @@ impl Store {
         had_now.extend(is.iter().filter(|e| !e.is_empty() && !had.contains(e)));
         let had_now = had_now.join(",");
         // `tools` too, for the apps from before.
-        for (key, value) in [
-            ("tools", &now),
-            ("tools.2", &now),
-            ("tools.known", &now_known),
-            ("tools.had", &had_now),
-        ] {
-            db.execute(
-                "INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)",
-                [key, value],
-            )?;
+        for (key, value) in [("tools", &now), ("tools.2", &now), ("tools.known", &now_known), ("tools.had", &had_now)] {
+            db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)", [key, value])?;
         }
         Ok(())
     }
@@ -722,42 +694,22 @@ impl Store {
     /// those, `key.after`); one gone from the store or changed since is not looked for any more.
     /// Gone through `PART` files at a time, the store's lock let go between them: a search
     /// waits for one part, not for the whole store's text to be measured.
-    fn long_passages(
-        &self,
-        key: &str,
-        tag: &str,
-        margin: usize,
-        kind: fn(&Path, bool) -> Option<bool>,
-    ) -> rusqlite::Result<()> {
+    fn long_passages(&self, key: &str, tag: &str, margin: usize, kind: fn(&Path, bool) -> Option<bool>) -> rusqlite::Result<()> {
         const PART: i64 = 2000;
         if self.tag_reached(key, tag) {
             return Ok(());
         }
         let (at, away_at) = (format!("{key}.after"), format!("{key}.away"));
-        let kept = |k: &str| {
-            self.db
-                .lock()
-                .unwrap()
-                .query_row("SELECT value FROM meta WHERE key = ?1", [k], |r| {
-                    r.get::<_, String>(0)
-                })
-                .unwrap_or_default()
-        };
+        let kept = |k: &str| self.db.lock().unwrap().query_row("SELECT value FROM meta WHERE key = ?1", [k], |r| r.get::<_, String>(0)).unwrap_or_default();
         let mut after: i64 = kept(&at).parse().unwrap_or(0);
-        let away: Vec<i64> = kept(&away_at)
-            .split_whitespace()
-            .filter_map(|v| v.parse().ok())
-            .collect();
+        let away: Vec<i64> = kept(&away_at).split_whitespace().filter_map(|v| v.parse().ok()).collect();
         const PICK: &str = "SELECT f.id, f.path, length(CAST(t.body AS BLOB)) + ?1 >= ?2 FROM files f JOIN text t ON t.rowid = f.id WHERE f.embedded = 1";
         let pick = |sql: &str, n: i64| -> rusqlite::Result<Vec<(i64, String, bool)>> {
             self.db
                 .lock()
                 .unwrap()
                 .prepare_cached(sql)?
-                .query_map(
-                    rusqlite::params![margin as i64, crate::extract::MAX_TEXT as i64, n, PART],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-                )?
+                .query_map(rusqlite::params![margin as i64, crate::extract::MAX_TEXT as i64, n, PART], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
                 .collect()
         };
         // Those to make again; those not there to look at go to `still`. `kind` may open the
@@ -774,50 +726,29 @@ impl Store {
             let mut db = self.db.lock().unwrap();
             let tx = db.transaction()?;
             for id in redo {
-                tx.execute(
-                    "UPDATE files SET embedded = NULL WHERE id = ?1 AND embedded = 1",
-                    [id],
-                )?;
+                tx.execute("UPDATE files SET embedded = NULL WHERE id = ?1 AND embedded = 1", [id])?;
             }
             tx.commit()
         };
         let mut still = vec![];
         // `after` is i64::MAX once every file has had its turn.
         while after < i64::MAX {
-            let part = pick(
-                &format!("{PICK} AND f.id > ?3 ORDER BY f.id LIMIT ?4"),
-                after,
-            )?;
-            let Some(last) = part.last().map(|p| p.0) else {
-                break;
-            };
+            let part = pick(&format!("{PICK} AND f.id > ?3 ORDER BY f.id LIMIT ?4"), after)?;
+            let Some(last) = part.last().map(|p| p.0) else { break };
             after = last;
             look(part, &mut still)?;
         }
         // Those that were away: looked at once they are back.
         for id in away {
-            look(
-                pick(&format!("{PICK} AND f.id = ?3 LIMIT ?4"), id)?,
-                &mut still,
-            )?;
+            look(pick(&format!("{PICK} AND f.id = ?3 LIMIT ?4"), id)?, &mut still)?;
         }
         // `.away` first: stopped between the two, the pass starts again from the first file.
         // (A new `tag` for `key` must clear these two, or it starts where this one ended.)
         if !still.is_empty() {
-            self.set_tag(
-                &away_at,
-                &still
-                    .iter()
-                    .map(i64::to_string)
-                    .collect::<Vec<_>>()
-                    .join(" "),
-            )?;
+            self.set_tag(&away_at, &still.iter().map(i64::to_string).collect::<Vec<_>>().join(" "))?;
             return self.set_tag(&at, &i64::MAX.to_string());
         }
-        self.db
-            .lock()
-            .unwrap()
-            .execute("DELETE FROM meta WHERE key IN (?1, ?2)", [&at, &away_at])?;
+        self.db.lock().unwrap().execute("DELETE FROM meta WHERE key IN (?1, ?2)", [&at, &away_at])?;
         self.set_tag(key, tag)
     }
 
@@ -829,15 +760,11 @@ impl Store {
             .unwrap()
             .query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
             .unwrap_or_default();
-        before == tag
-            || matches!((before.parse::<u32>(), tag.parse::<u32>()), (Ok(a), Ok(b)) if a > b)
+        before == tag || matches!((before.parse::<u32>(), tag.parse::<u32>()), (Ok(a), Ok(b)) if a > b)
     }
 
     fn set_tag(&self, key: &str, tag: &str) -> rusqlite::Result<()> {
-        self.db.lock().unwrap().execute(
-            "INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)",
-            [key, tag],
-        )?;
+        self.db.lock().unwrap().execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)", [key, tag])?;
         Ok(())
     }
 
@@ -856,19 +783,8 @@ impl Store {
         if self.tag_reached(key, tag) {
             return Ok(());
         }
-        let kinds: &[&str] = if past_kept {
-            &["docx", "docm", "dotx", "odt", "ott"]
-        } else {
-            &[
-                "docx", "docm", "dotx", "odt", "ott", "epub", "html", "htm", "xhtml",
-            ]
-        };
-        let kind = |p: &str| {
-            Path::new(p)
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| kinds.iter().any(|k| e.eq_ignore_ascii_case(k)))
-        };
+        let kinds: &[&str] = if past_kept { &["docx", "docm", "dotx", "odt", "ott"] } else { &["docx", "docm", "dotx", "odt", "ott", "epub", "html", "htm", "xhtml"] };
+        let kind = |p: &str| Path::new(p).extension().and_then(|e| e.to_str()).is_some_and(|e| kinds.iter().any(|k| e.eq_ignore_ascii_case(k)));
         let rows: Vec<(i64, String, i64)> = self
             .db
             .lock()
@@ -884,17 +800,8 @@ impl Store {
                 .query_row("SELECT body FROM text WHERE rowid = ?1", [id], |r| r.get(0))
                 .unwrap_or_default();
             let kept = || crate::meaning::every_passage(&body, &path).len();
-            if long_text(&path, &body)
-                && (if past_kept {
-                    had as usize >= kept()
-                } else {
-                    kept() > had as usize
-                })
-            {
-                self.db.lock().unwrap().execute(
-                    "UPDATE files SET embedded = NULL WHERE id = ?1 AND embedded = 1",
-                    [id],
-                )?;
+            if long_text(&path, &body) && (if past_kept { had as usize >= kept() } else { kept() > had as usize }) {
+                self.db.lock().unwrap().execute("UPDATE files SET embedded = NULL WHERE id = ?1 AND embedded = 1", [id])?;
             }
         }
         self.set_tag(key, tag)
@@ -920,14 +827,7 @@ impl Store {
     /// new files are indexed first). A stop mid-file starts that file again at the next scan. A
     /// file in the cloud, on a disk not plugged in or left out is skipped for good: its table is made when it is next opened or changes.
     #[cfg(feature = "games")]
-    fn games_tables_made(
-        &self,
-        key: &str,
-        tag: &str,
-        left_out: &dyn Fn(&str) -> bool,
-        stop: &dyn Fn() -> bool,
-        until: Instant,
-    ) -> rusqlite::Result<()> {
+    fn games_tables_made(&self, key: &str, tag: &str, left_out: &dyn Fn(&str) -> bool, stop: &dyn Fn() -> bool, until: Instant) -> rusqlite::Result<()> {
         if self.tag_reached(key, tag) {
             return Ok(());
         }
@@ -940,16 +840,7 @@ impl Store {
             .collect::<rusqlite::Result<_>>()?;
         for path in paths {
             let p = Path::new(&path);
-            let games = matches!(
-                crate::chess::format(p),
-                Some(
-                    crate::chess::Format::Pgn
-                        | crate::chess::Format::Pdn
-                        | crate::chess::Format::Kif
-                        | crate::chess::Format::Csa
-                        | crate::chess::Format::Pbn
-                )
-            );
+            let games = matches!(crate::chess::format(p), Some(crate::chess::Format::Pgn | crate::chess::Format::Pdn | crate::chess::Format::Kif | crate::chess::Format::Csa | crate::chess::Format::Pbn));
             if !games {
                 continue;
             }
@@ -973,58 +864,28 @@ impl Store {
     }
 
     #[cfg(feature = "games")]
-    fn pgn_positions_renumbered(
-        &self,
-        key: &str,
-        tag: &str,
-        stop: &dyn Fn() -> bool,
-    ) -> rusqlite::Result<()> {
+    fn pgn_positions_renumbered(&self, key: &str, tag: &str, stop: &dyn Fn() -> bool) -> rusqlite::Result<()> {
         if self.tag_reached(key, tag) {
             return Ok(());
         }
         let (at, away_at) = (format!("{key}.after"), format!("{key}.away"));
-        let kept = |k: &str| {
-            self.db
-                .lock()
-                .unwrap()
-                .query_row("SELECT value FROM meta WHERE key = ?1", [k], |r| {
-                    r.get::<_, String>(0)
-                })
-                .unwrap_or_default()
-        };
+        let kept = |k: &str| self.db.lock().unwrap().query_row("SELECT value FROM meta WHERE key = ?1", [k], |r| r.get::<_, String>(0)).unwrap_or_default();
         let mut after: i64 = kept(&at).parse().unwrap_or(0);
-        let mut away: Vec<i64> = kept(&away_at)
-            .split_whitespace()
-            .filter_map(|v| v.parse().ok())
-            .collect();
+        let mut away: Vec<i64> = kept(&away_at).split_whitespace().filter_map(|v| v.parse().ok()).collect();
         let save = |after: i64, away: &[i64]| -> rusqlite::Result<()> {
             self.set_tag(&at, &after.to_string())?;
-            self.set_tag(
-                &away_at,
-                &away
-                    .iter()
-                    .map(i64::to_string)
-                    .collect::<Vec<_>>()
-                    .join(" "),
-            )
+            self.set_tag(&away_at, &away.iter().map(i64::to_string).collect::<Vec<_>>().join(" "))
         };
         const PICK: &str = "SELECT f.id, f.path FROM files f JOIN text t ON t.rowid = f.id
              WHERE f.has_text = 1 AND f.inside IS NULL AND (f.path LIKE '%.pgn' OR f.path LIKE '%.pgn.gz' OR f.path LIKE '%.pgn.zst')
              AND coalesce((SELECT max(game) FROM positions p WHERE p.file = f.id), -1) < (length(t.body) - length(replace(t.body, char(10), '')))";
         let pick = |sql: &str, n: i64| -> rusqlite::Result<Vec<(i64, String)>> {
-            self.db
-                .lock()
-                .unwrap()
-                .prepare_cached(sql)?
-                .query_map([n], |r| Ok((r.get(0)?, r.get(1)?)))?
-                .collect()
+            self.db.lock().unwrap().prepare_cached(sql)?.query_map([n], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
         };
         // Made again (or passed over): whether the file was there to read.
         let look = |(id, path): &(i64, String)| -> rusqlite::Result<bool> {
             let p = Path::new(path);
-            if crate::chess::format(p) != Some(crate::chess::Format::Pgn)
-                || crate::cloud::keep_out(p)
-            {
+            if crate::chess::format(p) != Some(crate::chess::Format::Pgn) || crate::cloud::keep_out(p) {
                 return Ok(true);
             }
             if !p.is_file() {
@@ -1035,10 +896,7 @@ impl Store {
         };
         // `after` is i64::MAX once every file has had its turn.
         while after < i64::MAX {
-            let part = pick(
-                &format!("{PICK} AND f.id > ?1 ORDER BY f.id LIMIT 100"),
-                after,
-            )?;
+            let part = pick(&format!("{PICK} AND f.id > ?1 ORDER BY f.id LIMIT 100"), after)?;
             if part.is_empty() {
                 after = i64::MAX;
                 break;
@@ -1071,10 +929,7 @@ impl Store {
         if !still.is_empty() {
             return save(after, &still);
         }
-        self.db
-            .lock()
-            .unwrap()
-            .execute("DELETE FROM meta WHERE key IN (?1, ?2)", [&at, &away_at])?;
+        self.db.lock().unwrap().execute("DELETE FROM meta WHERE key IN (?1, ?2)", [&at, &away_at])?;
         self.set_tag(key, tag)
     }
 
@@ -1104,30 +959,12 @@ impl Store {
             return Ok(());
         }
         let (at, away_at) = (format!("{key}.after"), format!("{key}.away"));
-        let kept = |k: &str| {
-            self.db
-                .lock()
-                .unwrap()
-                .query_row("SELECT value FROM meta WHERE key = ?1", [k], |r| {
-                    r.get::<_, String>(0)
-                })
-                .unwrap_or_default()
-        };
+        let kept = |k: &str| self.db.lock().unwrap().query_row("SELECT value FROM meta WHERE key = ?1", [k], |r| r.get::<_, String>(0)).unwrap_or_default();
         let mut after: i64 = kept(&at).parse().unwrap_or(0);
-        let mut away: Vec<i64> = kept(&away_at)
-            .split_whitespace()
-            .filter_map(|v| v.parse().ok())
-            .collect();
+        let mut away: Vec<i64> = kept(&away_at).split_whitespace().filter_map(|v| v.parse().ok()).collect();
         let save = |after: i64, away: &[i64]| -> rusqlite::Result<()> {
             self.set_tag(&at, &after.to_string())?;
-            self.set_tag(
-                &away_at,
-                &away
-                    .iter()
-                    .map(i64::to_string)
-                    .collect::<Vec<_>>()
-                    .join(" "),
-            )
+            self.set_tag(&away_at, &away.iter().map(i64::to_string).collect::<Vec<_>>().join(" "))
         };
         // Smaller ones only when their stored text is empty (#563).
         const PICK: &str = "SELECT id, path, size, modified FROM files WHERE has_text IS NOT NULL AND inside IS NULL AND cloud IS NULL AND size <= ?3 AND path LIKE '%.pdf' AND (size >= ?2 OR coalesce((SELECT length(CAST(body AS BLOB)) FROM text WHERE rowid = files.id), 0) = 0)";
@@ -1137,15 +974,9 @@ impl Store {
             let db = self.db.lock().unwrap();
             let rows: Vec<(i64, String, i64, i64)> = db
                 .prepare_cached(sql)?
-                .query_map(
-                    params![n, min_size as i64, max.min(i64::MAX as u64) as i64],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-                )?
+                .query_map(params![n, min_size as i64, max.min(i64::MAX as u64) as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
                 .collect::<rusqlite::Result<_>>()?;
-            Ok(rows
-                .into_iter()
-                .map(|(id, p, s, m)| (id, p, s, m, text_len(&db, id)))
-                .collect())
+            Ok(rows.into_iter().map(|(id, p, s, m)| (id, p, s, m, text_len(&db, id))).collect())
         };
         // Looked at: whether it was there to look at.
         let look = |(id, path, size, modified, had): &Pdf| -> rusqlite::Result<bool> {
@@ -1153,10 +984,7 @@ impl Store {
                 return Ok(false);
             }
             // A small one with no text is read again as any PDF is, by OCR where it needs it.
-            let again = (*size as u64) < min_size
-                || crate::extract::pdf_layer(Path::new(path), *size as u64, max)
-                    .map_or(0, |t| t.len())
-                    > *had;
+            let again = (*size as u64) < min_size || crate::extract::pdf_layer(Path::new(path), *size as u64, max).map_or(0, |t| t.len()) > *had;
             if again {
                 self.db.lock().unwrap().execute(
                     "UPDATE files SET has_text = NULL, embedded = NULL WHERE id = ?1 AND size = ?2 AND modified = ?3",
@@ -1200,10 +1028,7 @@ impl Store {
         if !still.is_empty() {
             return save(after, &still);
         }
-        self.db
-            .lock()
-            .unwrap()
-            .execute("DELETE FROM meta WHERE key IN (?1, ?2)", [&at, &away_at])?;
+        self.db.lock().unwrap().execute("DELETE FROM meta WHERE key IN (?1, ?2)", [&at, &away_at])?;
         self.set_tag(key, tag)
     }
 
@@ -1219,31 +1044,17 @@ impl Store {
             .db
             .lock()
             .unwrap()
-            .query_row("SELECT value FROM meta WHERE key = 'long_files'", [], |r| {
-                r.get(0)
-            })
+            .query_row("SELECT value FROM meta WHERE key = 'long_files'", [], |r| r.get(0))
             .ok();
         if before.as_deref() == Some(sig.as_str()) {
             return Ok(());
         }
         // Nothing kept whole, before or now: nothing to do but note the rule.
         let none_whole = || -> rusqlite::Result<bool> {
-            Ok(self.db.lock().unwrap().query_row(
-                "SELECT count(*) FROM files WHERE whole IS NOT NULL",
-                [],
-                |r| r.get::<_, i64>(0),
-            )? == 0)
+            Ok(self.db.lock().unwrap().query_row("SELECT count(*) FROM files WHERE whole IS NOT NULL", [], |r| r.get::<_, i64>(0))? == 0)
         };
-        let rows = if !rule.any() && none_whole()? {
-            vec![]
-        } else {
-            self.long_rows()?
-        };
-        let capped = if rule.any() {
-            self.capped()?
-        } else {
-            HashMap::new()
-        };
+        let rows = if !rule.any() && none_whole()? { vec![] } else { self.long_rows()? };
+        let capped = if rule.any() { self.capped()? } else { HashMap::new() };
         let mut back = vec![];
         {
             let mut db = self.db.lock().unwrap();
@@ -1259,22 +1070,13 @@ impl Store {
                     continue;
                 }
                 tx.execute("UPDATE files SET whole = modified WHERE id = ?1", [r.id])?;
-                if r.has_text
-                    && r.may_be_cut()
-                    && text_len(&tx, r.id) + LONG_MARGIN >= crate::extract::MAX_TEXT
-                {
-                    tx.execute(
-                        "UPDATE files SET has_text = NULL, embedded = NULL WHERE id = ?1",
-                        [r.id],
-                    )?;
+                if r.has_text && r.may_be_cut() && text_len(&tx, r.id) + LONG_MARGIN >= crate::extract::MAX_TEXT {
+                    tx.execute("UPDATE files SET has_text = NULL, embedded = NULL WHERE id = ?1", [r.id])?;
                 } else if capped.contains_key(&r.id) {
                     tx.execute("UPDATE files SET embedded = NULL WHERE id = ?1", [r.id])?;
                 }
             }
-            tx.execute(
-                "INSERT OR REPLACE INTO meta(key, value) VALUES ('long_files', ?1)",
-                [&sig],
-            )?;
+            tx.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('long_files', ?1)", [&sig])?;
             tx.commit()?;
         }
         if !back.is_empty() {
@@ -1305,13 +1107,9 @@ impl Store {
     /// The files with as many passages as `meaning::PASSAGES` keeps or more, and how many.
     fn capped(&self) -> rusqlite::Result<HashMap<i64, usize>> {
         let db = self.db.lock().unwrap();
-        let mut q = db.prepare(
-            "SELECT file, count(*) FROM chunks WHERE file > 0 GROUP BY file HAVING count(*) >= ?1",
-        )?;
-        q.query_map([crate::meaning::PASSAGES as i64], |r| {
-            Ok((r.get(0)?, r.get::<_, i64>(1)? as usize))
-        })?
-        .collect()
+        let mut q = db.prepare("SELECT file, count(*) FROM chunks WHERE file > 0 GROUP BY file HAVING count(*) >= ?1")?;
+        q.query_map([crate::meaning::PASSAGES as i64], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as usize)))?
+            .collect()
     }
 
     /// Files kept whole (`ids`, with their paths) back to *Sample*, without reading anything:
@@ -1337,10 +1135,7 @@ impl Store {
                         continue;
                     }
                     if *n != k {
-                        tx.execute(
-                            "UPDATE chunks SET n = ?3 WHERE file = ?1 AND n = ?2",
-                            [*id, *n, k],
-                        )?;
+                        tx.execute("UPDATE chunks SET n = ?3 WHERE file = ?1 AND n = ?2", [*id, *n, k])?;
                     }
                     k += 1;
                 }
@@ -1350,17 +1145,10 @@ impl Store {
                     .collect::<rusqlite::Result<_>>()?;
                 change = Some(SignsChange::Put(*id, vectors, true));
             }
-            let body: Option<String> = tx
-                .query_row("SELECT body FROM text WHERE rowid = ?1", [id], |r| r.get(0))
-                .ok();
-            if let Some(cut) =
-                body.and_then(|b| crate::extract::cut_back(&b, crate::code::is_code(path)))
-            {
+            let body: Option<String> = tx.query_row("SELECT body FROM text WHERE rowid = ?1", [id], |r| r.get(0)).ok();
+            if let Some(cut) = body.and_then(|b| crate::extract::cut_back(&b, crate::code::is_code(path))) {
                 tx.execute("DELETE FROM text WHERE rowid = ?1", [id])?;
-                tx.execute(
-                    "INSERT INTO text(rowid, body) VALUES (?1, ?2)",
-                    params![id, cut],
-                )?;
+                tx.execute("INSERT INTO text(rowid, body) VALUES (?1, ?2)", params![id, cut])?;
             }
             tx.execute("UPDATE files SET whole = NULL WHERE id = ?1", [id])?;
             match change {
@@ -1389,18 +1177,13 @@ impl Store {
     /// per `PASSAGE_BYTES` of text), the bytes that adds (their text twice over, text and
     /// index, and each passage's vector and text) and the bytes read again; and those kept
     /// whole that would not be, with the bytes that frees.
-    pub fn long_files_cost(
-        &self,
-        rule: &crate::long_files::Rule,
-    ) -> rusqlite::Result<crate::long_files::Cost> {
+    pub fn long_files_cost(&self, rule: &crate::long_files::Rule) -> rusqlite::Result<crate::long_files::Cost> {
         let rows = self.long_rows()?;
         let capped = self.capped()?;
         let meaning = self.meaning.load(Ordering::Relaxed);
         let db = self.db.lock().unwrap();
         let dims: u64 = db
-            .query_row("SELECT length(vector) FROM chunks LIMIT 1", [], |r| {
-                r.get::<_, i64>(0)
-            })
+            .query_row("SELECT length(vector) FROM chunks LIMIT 1", [], |r| r.get::<_, i64>(0))
             .map_or(384, |n| n as u64);
         let per_passage = dims + PASSAGE_ROW;
         let mut c = crate::long_files::Cost::default();
@@ -1412,8 +1195,7 @@ impl Store {
                     continue;
                 }
                 let len = text_len(&db, r.id);
-                let cut =
-                    r.has_text && r.may_be_cut() && len + LONG_MARGIN >= crate::extract::MAX_TEXT;
+                let cut = r.has_text && r.may_be_cut() && len + LONG_MARGIN >= crate::extract::MAX_TEXT;
                 if !cut && count == 0 {
                     continue;
                 }
@@ -1421,10 +1203,7 @@ impl Store {
                 let all = if cut { r.size as usize } else { len } / PASSAGE_BYTES;
                 if cut {
                     c.read += r.size;
-                    c.bytes += 2
-                        * ((r.size as usize)
-                            .min(crate::extract::EVERYTHING_TEXT)
-                            .saturating_sub(len)) as u64;
+                    c.bytes += 2 * ((r.size as usize).min(crate::extract::EVERYTHING_TEXT).saturating_sub(len)) as u64;
                 }
                 if meaning {
                     let more = all.saturating_sub(count);
@@ -1434,11 +1213,7 @@ impl Store {
             } else if !rule.whole(Path::new(&r.path)) && r.whole.is_some() {
                 let len = text_len(&db, r.id);
                 let fewer = count.saturating_sub(crate::meaning::PASSAGES) as u64;
-                let less = if crate::extract::streams(Path::new(&r.path)) {
-                    len.saturating_sub(crate::extract::MAX_TEXT) as u64
-                } else {
-                    0
-                };
+                let less = if crate::extract::streams(Path::new(&r.path)) { len.saturating_sub(crate::extract::MAX_TEXT) as u64 } else { 0 };
                 if fewer + less == 0 {
                     continue;
                 }
@@ -1456,43 +1231,28 @@ impl Store {
         let before: String = db
             .query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
             .unwrap_or_default();
-        if before == tag
-            || matches!((before.parse::<u32>(), tag.parse::<u32>()), (Ok(a), Ok(b)) if a > b)
-        {
+        if before == tag || matches!((before.parse::<u32>(), tag.parse::<u32>()), (Ok(a), Ok(b)) if a > b) {
             return Ok(());
         }
         db.execute(
             "UPDATE files SET has_text = NULL WHERE has_text = 0 AND size > ?1",
             [max as i64],
         )?;
-        db.execute(
-            "INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)",
-            rusqlite::params![key, tag],
-        )?;
+        db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)", rusqlite::params![key, tag])?;
         Ok(())
     }
 
     /// `readers_changed` for one reader, under its own `key` in the store, so a change to it
     /// reads only its own files again. Apps that know no such key leave it alone, and their
     /// own `readers` tag stays as they wrote it.
-    fn reader_changed<S: AsRef<str>>(
-        &self,
-        key: &str,
-        tag: &str,
-        ends: &[S],
-    ) -> rusqlite::Result<()> {
+    fn reader_changed<S: AsRef<str>>(&self, key: &str, tag: &str, ends: &[S]) -> rusqlite::Result<()> {
         self.reader_changed_to(key, tag, ends, false)
     }
 
     /// `reader_changed` for a reader that now leaves out what it read before (hidden text):
     /// the files' old text and the vectors of their passages go at once, so nothing of it is
     /// found, by words or by meaning, nor given to Ask, while the files wait to be read again.
-    fn reader_dropped<S: AsRef<str>>(
-        &self,
-        key: &str,
-        tag: &str,
-        ends: &[S],
-    ) -> rusqlite::Result<()> {
+    fn reader_dropped<S: AsRef<str>>(&self, key: &str, tag: &str, ends: &[S]) -> rusqlite::Result<()> {
         self.reader_changed_to(key, tag, ends, true)
     }
 
@@ -1516,14 +1276,8 @@ impl Store {
         for end in ends {
             let like = format!("%{}", end.as_ref());
             if forget {
-                tx.execute(
-                    "DELETE FROM text WHERE rowid IN (SELECT id FROM files WHERE path LIKE ?1)",
-                    [&like],
-                )?;
-                tx.execute(
-                    "DELETE FROM chunks WHERE file IN (SELECT id FROM files WHERE path LIKE ?1)",
-                    [&like],
-                )?;
+                tx.execute("DELETE FROM text WHERE rowid IN (SELECT id FROM files WHERE path LIKE ?1)", [&like])?;
+                tx.execute("DELETE FROM chunks WHERE file IN (SELECT id FROM files WHERE path LIKE ?1)", [&like])?;
             }
             tx.execute(
                 "UPDATE files SET has_text = NULL, embedded = NULL WHERE path LIKE ?1",
@@ -1676,13 +1430,7 @@ impl Store {
 
     /// The names of the disks that are not plugged in, for Find's line that shows their hits.
     pub fn away_labels(&self) -> Vec<String> {
-        let ats: Vec<String> = self
-            .offline
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|o| o.at.clone())
-            .collect();
+        let ats: Vec<String> = self.offline.lock().unwrap().iter().map(|o| o.at.clone()).collect();
         let mut labels: Vec<String> = vec![];
         for at in ats {
             if let Some(a) = self.away_at(&format!("{at}{}x", std::path::MAIN_SEPARATOR))
@@ -1716,11 +1464,7 @@ impl Store {
                     .collect()
             };
             let (a, b) = (normal(Path::new(&o.at)), normal(inside));
-            a.iter()
-                .rev()
-                .zip(b.iter().rev())
-                .take_while(|(x, y)| x == y)
-                .count()
+            a.iter().rev().zip(b.iter().rev()).take_while(|(x, y)| x == y).count()
         });
         // A folder of the system's own disk that went is named by itself, not as `/`. Where
         // the disk was mounted, when known, names it: a btrfs subvolume named as the folder it
@@ -1733,16 +1477,12 @@ impl Store {
             .or_else(|| at.ancestors().nth(depth))
             .filter(|m| *m != Path::new("/"))
             .unwrap_or(at);
-        let label = mount.file_name().map_or_else(
-            || mount.display().to_string(),
-            |n| n.to_string_lossy().into_owned(),
-        );
+        let label = mount
+            .file_name()
+            .map_or_else(|| mount.display().to_string(), |n| n.to_string_lossy().into_owned());
         Some(Away {
             label,
-            disk: o
-                .disk
-                .as_ref()
-                .map(|(id, inside)| (id.clone(), inside.join(rest))),
+            disk: o.disk.as_ref().map(|(id, inside)| (id.clone(), inside.join(rest))),
         })
     }
 
@@ -1758,14 +1498,8 @@ impl Store {
         max: usize,
         (roots, exclude): (&[PathBuf], &[String]),
     ) -> (Vec<Hit>, usize) {
-        let ranges: Vec<(String, String)> = self
-            .offline
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|o| !o.gone)
-            .map(|o| below(&o.at))
-            .collect();
+        let ranges: Vec<(String, String)> =
+            self.offline.lock().unwrap().iter().filter(|o| !o.gone).map(|o| below(&o.at)).collect();
         let Some(takes) = crate::index::matcher(query).filter(|_| !ranges.is_empty()) else {
             return (vec![], 0);
         };
@@ -1779,10 +1513,7 @@ impl Store {
             path.push_str(&away.dirs[dir as usize]);
             path.push(std::path::MAIN_SEPARATOR);
             path.push_str(name);
-            if scope
-                .as_ref()
-                .is_some_and(|(a, b)| path.as_str() <= a.as_str() || path.as_str() >= b.as_str())
-            {
+            if scope.as_ref().is_some_and(|(a, b)| path.as_str() <= a.as_str() || path.as_str() >= b.as_str()) {
                 continue;
             }
             if takes(Path::new(&path)) {
@@ -1817,8 +1548,7 @@ impl Store {
             return ids.clone();
         }
         let db = self.db.lock().unwrap();
-        let Ok(mut q) = db.prepare_cached("SELECT id FROM files WHERE path > ?1 AND path < ?2")
-        else {
+        let Ok(mut q) = db.prepare_cached("SELECT id FROM files WHERE path > ?1 AND path < ?2") else {
             return Arc::default();
         };
         let ids: Arc<HashSet<i64>> = Arc::new(
@@ -1836,23 +1566,13 @@ impl Store {
     }
 
     /// `AwayNames` for the disks of `ranges`, read from their rows when it is not kept for them.
-    fn away_files(
-        &self,
-        ranges: Vec<(String, String)>,
-        roots: &[PathBuf],
-        exclude: &[String],
-    ) -> Arc<AwayNames> {
+    fn away_files(&self, ranges: Vec<(String, String)>, roots: &[PathBuf], exclude: &[String]) -> Arc<AwayNames> {
         let mut kept = self.away_kept.lock().unwrap();
         let of = (ranges, roots.to_vec(), exclude.to_vec());
         if let Some(a) = kept.as_ref().filter(|a| a.of == of) {
             return a.clone();
         }
-        let mut a = AwayNames {
-            of,
-            dirs: vec![],
-            names: String::new(),
-            files: vec![],
-        };
+        let mut a = AwayNames { of, dirs: vec![], names: String::new(), files: vec![] };
         // Each folder once: whether the names index reaches it, and its number.
         let mut seen: HashMap<String, Option<u32>> = HashMap::new();
         let db = self.db.lock().unwrap();
@@ -1860,15 +1580,11 @@ impl Store {
             "SELECT path FROM files WHERE path > ?1 AND path < ?2 AND inside IS NULL ORDER BY path",
         ) {
             for (from, to) in &a.of.0 {
-                let Ok(rows) = q.query_map(params![from, to], |r| r.get::<_, String>(0)) else {
-                    continue;
-                };
+                let Ok(rows) = q.query_map(params![from, to], |r| r.get::<_, String>(0)) else { continue };
                 for p in rows.flatten() {
                     #[cfg(test)]
                     self.names_read.fetch_add(1, Ordering::Relaxed);
-                    let Some((dir, name)) = p.rsplit_once(std::path::MAIN_SEPARATOR) else {
-                        continue;
-                    };
+                    let Some((dir, name)) = p.rsplit_once(std::path::MAIN_SEPARATOR) else { continue };
                     // The folder as a path from the file's own (`C:\` of `C:\x`, not `C:`).
                     let parent = Path::new(&p).parent().unwrap_or(Path::new(dir));
                     let id = *seen.entry(dir.to_string()).or_insert_with(|| {
@@ -1881,9 +1597,7 @@ impl Store {
                     if let Some(id) = id {
                         a.names.push_str(name);
                         // Past 4 GB of names (some 200 million files) the rest are left out.
-                        let Ok(end) = u32::try_from(a.names.len()) else {
-                            break;
-                        };
+                        let Ok(end) = u32::try_from(a.names.len()) else { break };
                         a.files.push((id, end));
                     }
                 }
@@ -2084,14 +1798,10 @@ impl Store {
         }
         // What was listed waits no more, unless it still must be opened first.
         for (path, _) in &inside {
-            tx.prepare_cached("DELETE FROM meta WHERE key = ?1")?
-                .execute([format!("waiting:{path}")])?;
+            tx.prepare_cached("DELETE FROM meta WHERE key = ?1")?.execute([format!("waiting:{path}")])?;
         }
         for path in waiting {
-            tx.execute(
-                "INSERT OR REPLACE INTO meta(key, value) VALUES (?1, 'opened')",
-                [format!("waiting:{path}")],
-            )?;
+            tx.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, 'opened')", [format!("waiting:{path}")])?;
         }
         self.commit_signs(|| tx.commit(), SignsChange::Drop(stale))?;
         // Rows went (a folder forgotten): the names of the disks that are away are read again.
@@ -2216,8 +1926,7 @@ impl Store {
             let before: String = db
                 .query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
                 .unwrap_or_default();
-            let newer =
-                matches!((before.parse::<u32>(), tag.parse::<u32>()), (Ok(a), Ok(b)) if a > b);
+            let newer = matches!((before.parse::<u32>(), tag.parse::<u32>()), (Ok(a), Ok(b)) if a > b);
             if before == tag || newer {
                 return Ok(());
             }
@@ -2243,15 +1952,9 @@ impl Store {
             tx.execute("UPDATE files SET modified = -1 WHERE path = ?1", [path])?;
         }
         for path in away {
-            tx.execute(
-                "INSERT OR REPLACE INTO meta(key, value) VALUES (?1, 'image')",
-                [format!("waiting:{path}")],
-            )?;
+            tx.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, 'image')", [format!("waiting:{path}")])?;
         }
-        tx.execute(
-            "INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)",
-            [key, tag],
-        )?;
+        tx.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)", [key, tag])?;
         tx.commit()
     }
 
@@ -2298,10 +2001,7 @@ impl Store {
                 // Not what is on disk: the next walk lists it again.
                 tx.execute("UPDATE files SET modified = -1 WHERE path = ?1", [&path])?;
             }
-            tx.execute(
-                "DELETE FROM meta WHERE key = ?1",
-                [format!("waiting:{path}")],
-            )?;
+            tx.execute("DELETE FROM meta WHERE key = ?1", [format!("waiting:{path}")])?;
         }
         tx.commit()
     }
@@ -2322,26 +2022,17 @@ impl Store {
         }
         let tx = db.transaction()?;
         if on {
-            tx.execute(
-                "UPDATE files SET has_text = NULL, embedded = NULL WHERE inside IS NOT NULL",
-                [],
-            )?;
+            tx.execute("UPDATE files SET has_text = NULL, embedded = NULL WHERE inside IS NOT NULL", [])?;
             let paths: Vec<String> = tx
                 .prepare("SELECT path FROM files WHERE inside IS NULL")?
                 .query_map([], |r| r.get(0))?
                 .collect::<rusqlite::Result<_>>()?;
-            for path in paths
-                .into_iter()
-                .filter(|p| crate::archive::is_archive(Path::new(p)))
-            {
+            for path in paths.into_iter().filter(|p| crate::archive::is_archive(Path::new(p))) {
                 // Not what is on disk: the next walk lists it again.
                 tx.execute("UPDATE files SET modified = -1 WHERE path = ?1", [path])?;
             }
         }
-        tx.execute(
-            "INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)",
-            [key, tag],
-        )?;
+        tx.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)", [key, tag])?;
         tx.commit()
     }
 
@@ -2380,15 +2071,11 @@ impl Store {
                 [new],
             )?;
             tx.execute(
-                &format!(
-                    "DELETE FROM positions WHERE file IN (SELECT id FROM files WHERE {named})"
-                ),
+                &format!("DELETE FROM positions WHERE file IN (SELECT id FROM files WHERE {named})"),
                 [new],
             )?;
             tx.execute(
-                &format!(
-                    "DELETE FROM plugin_files WHERE file IN (SELECT id FROM files WHERE {named})"
-                ),
+                &format!("DELETE FROM plugin_files WHERE file IN (SELECT id FROM files WHERE {named})"),
                 [new],
             )?;
             tx.execute(
@@ -2411,10 +2098,8 @@ impl Store {
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
         for (id, whole, _) in files {
-            tx.prepare_cached(
-                "UPDATE files SET whole = CASE WHEN ?2 THEN modified END WHERE id = ?1",
-            )?
-            .execute(params![id, whole])?;
+            tx.prepare_cached("UPDATE files SET whole = CASE WHEN ?2 THEN modified END WHERE id = ?1")?
+                .execute(params![id, whole])?;
         }
         tx.commit()
     }
@@ -2456,24 +2141,14 @@ impl Store {
     /// One pass over the files' names for every new reader together, in Rust, then one update;
     /// all in one transaction.
     #[cfg(feature = "plugins")]
-    pub(crate) fn plugin_readers(
-        &self,
-        now: &[crate::plugins::registry::Reader],
-    ) -> rusqlite::Result<()> {
+    pub(crate) fn plugin_readers(&self, now: &[crate::plugins::registry::Reader]) -> rusqlite::Result<()> {
         let mut db = self.db.lock().unwrap();
         let had: Vec<(String, String)> = db
             .prepare("SELECT key, value FROM meta WHERE key LIKE 'readers.plugin.%'")?
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?;
-        let content = |key: &str| {
-            had.iter()
-                .find(|(k, _)| k == key)
-                .and_then(|(_, v)| v.parse::<u32>().ok())
-        };
-        let new: Vec<&crate::plugins::registry::Reader> = now
-            .iter()
-            .filter(|r| content(&r.key).is_none_or(|c| c < r.content))
-            .collect();
+        let content = |key: &str| had.iter().find(|(k, _)| k == key).and_then(|(_, v)| v.parse::<u32>().ok());
+        let new: Vec<&crate::plugins::registry::Reader> = now.iter().filter(|r| content(&r.key).is_none_or(|c| c < r.content)).collect();
         let tx = db.transaction()?;
         // Gone or changed: what they read goes back to Coxswain's readers, at once.
         let mut dropped = false;
@@ -2485,33 +2160,13 @@ impl Store {
             // `readers.plugin.<part>.<ending or bytes>.<all|bin>`
             let rest = &key["readers.plugin.".len()..];
             let mut parts = rest.rsplitn(3, '.');
-            let (_, end, part) = (
-                parts.next(),
-                parts.next().unwrap_or(""),
-                parts.next().unwrap_or(""),
-            );
-            let like = if end == "bytes" {
-                "%".to_string()
-            } else {
-                format!("%.{end}")
-            };
+            let (_, end, part) = (parts.next(), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+            let like = if end == "bytes" { "%".to_string() } else { format!("%.{end}") };
             let mine = "SELECT p.file FROM plugin_files p JOIN files f ON f.id = p.file WHERE p.part = ?1 AND lower(f.path) LIKE ?2";
-            tx.execute(
-                &format!("DELETE FROM text WHERE rowid IN ({mine})"),
-                params![part, like],
-            )?;
-            dropped |= tx.execute(
-                &format!("DELETE FROM chunks WHERE file IN ({mine})"),
-                params![part, like],
-            )? > 0;
-            tx.execute(
-                &format!("UPDATE files SET has_text = NULL, embedded = NULL WHERE id IN ({mine})"),
-                params![part, like],
-            )?;
-            tx.execute(
-                &format!("DELETE FROM plugin_files WHERE file IN ({mine})"),
-                params![part, like],
-            )?;
+            tx.execute(&format!("DELETE FROM text WHERE rowid IN ({mine})"), params![part, like])?;
+            dropped |= tx.execute(&format!("DELETE FROM chunks WHERE file IN ({mine})"), params![part, like])? > 0;
+            tx.execute(&format!("UPDATE files SET has_text = NULL, embedded = NULL WHERE id IN ({mine})"), params![part, like])?;
+            tx.execute(&format!("DELETE FROM plugin_files WHERE file IN ({mine})"), params![part, like])?;
             if r.is_none() {
                 tx.execute("DELETE FROM meta WHERE key = ?1", [key])?;
             }
@@ -2524,11 +2179,7 @@ impl Store {
                 let mut rows = q.query([])?;
                 while let Some(r) = rows.next()? {
                     let (path, has_text): (String, bool) = (r.get(1)?, r.get(2)?);
-                    let name = path
-                        .rsplit(['/', '\\'])
-                        .next()
-                        .unwrap_or(&path)
-                        .to_lowercase();
+                    let name = path.rsplit(['/', '\\']).next().unwrap_or(&path).to_lowercase();
                     let ext = name.rsplit_once('.').map(|(_, e)| e);
                     let takes = new.iter().any(|r| match &r.end {
                         Some(e) => ext == Some(e.as_str()) && (r.all || !has_text),
@@ -2545,10 +2196,7 @@ impl Store {
             }
             drop(again);
             for r in new {
-                tx.execute(
-                    "INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)",
-                    params![r.key, r.content.to_string()],
-                )?;
+                tx.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)", params![r.key, r.content.to_string()])?;
             }
         }
         if dropped {
@@ -2573,10 +2221,7 @@ impl Store {
         for key in keys {
             // `readers.plugin.<part>.<ending or bytes>.<all|bin>`
             let mut tail = key.rsplit('.');
-            let (mode, end) = (
-                tail.next().unwrap_or(""),
-                tail.next().unwrap_or("").to_string(),
-            );
+            let (mode, end) = (tail.next().unwrap_or(""), tail.next().unwrap_or("").to_string());
             if end == "bytes" {
                 if mode == "all" {
                     left.bytes_all = true;
@@ -2600,30 +2245,16 @@ impl Store {
         let tx = db.transaction()?;
         let mut stale = HashSet::new();
         for (id, part) in files {
-            let before: Option<String> = tx
-                .prepare_cached("SELECT part FROM plugin_files WHERE file = ?1")?
-                .query_row([id], |r| r.get(0))
-                .ok();
+            let before: Option<String> = tx.prepare_cached("SELECT part FROM plugin_files WHERE file = ?1")?.query_row([id], |r| r.get(0)).ok();
             if before != *part {
-                tx.prepare_cached("UPDATE files SET embedded = NULL WHERE id = ?1")?
-                    .execute([id])?;
-                if tx
-                    .prepare_cached("DELETE FROM chunks WHERE file = ?1")?
-                    .execute([id])?
-                    > 0
-                {
+                tx.prepare_cached("UPDATE files SET embedded = NULL WHERE id = ?1")?.execute([id])?;
+                if tx.prepare_cached("DELETE FROM chunks WHERE file = ?1")?.execute([id])? > 0 {
                     stale.insert(*id);
                 }
             }
             match part {
-                Some(p) => tx
-                    .prepare_cached(
-                        "INSERT OR REPLACE INTO plugin_files(file, part) VALUES (?1, ?2)",
-                    )?
-                    .execute(params![id, p])?,
-                None => tx
-                    .prepare_cached("DELETE FROM plugin_files WHERE file = ?1")?
-                    .execute([id])?,
+                Some(p) => tx.prepare_cached("INSERT OR REPLACE INTO plugin_files(file, part) VALUES (?1, ?2)")?.execute(params![id, p])?,
+                None => tx.prepare_cached("DELETE FROM plugin_files WHERE file = ?1")?.execute([id])?,
             };
         }
         self.commit_signs(|| tx.commit(), SignsChange::Drop(stale))
@@ -2632,88 +2263,44 @@ impl Store {
     /// The part that read the file `id`, if a plugin did.
     #[cfg(feature = "plugins")]
     fn plugin_part(&self, id: i64) -> Option<String> {
-        self.db
-            .lock()
-            .unwrap()
-            .query_row("SELECT part FROM plugin_files WHERE file = ?1", [id], |r| {
-                r.get(0)
-            })
-            .ok()
+        self.db.lock().unwrap().query_row("SELECT part FROM plugin_files WHERE file = ?1", [id], |r| r.get(0)).ok()
     }
 
     /// For a test: whether the file at `path` was read and found to have text (`None`: not read
     /// yet), and the errors noted, newest first.
     #[cfg(test)]
     pub(crate) fn read_state(&self, path: &Path) -> Option<bool> {
-        self.db
-            .lock()
-            .unwrap()
-            .query_row(
-                "SELECT has_text FROM files WHERE path = ?1",
-                [path.to_string_lossy()],
-                |r| r.get::<_, Option<bool>>(0),
-            )
-            .ok()
-            .flatten()
+        self.db.lock().unwrap().query_row("SELECT has_text FROM files WHERE path = ?1", [path.to_string_lossy()], |r| r.get::<_, Option<bool>>(0)).ok().flatten()
     }
 
     /// For a test: the file at `path`'s passages kept, a passage given to it, the part that read it.
     #[cfg(test)]
     pub(crate) fn chunks_of(&self, path: &Path) -> i64 {
-        self.db
-            .lock()
-            .unwrap()
-            .query_row(
-                "SELECT count(*) FROM chunks WHERE file = (SELECT id FROM files WHERE path = ?1)",
-                [path.to_string_lossy()],
-                |r| r.get(0),
-            )
-            .unwrap()
+        self.db.lock().unwrap().query_row("SELECT count(*) FROM chunks WHERE file = (SELECT id FROM files WHERE path = ?1)", [path.to_string_lossy()], |r| r.get(0)).unwrap()
     }
 
     #[cfg(test)]
     pub(crate) fn put_chunk(&self, path: &Path) {
         let db = self.db.lock().unwrap();
         db.execute("INSERT OR REPLACE INTO chunks(file, n, vector) SELECT id, 0, x'00' FROM files WHERE path = ?1", [path.to_string_lossy()]).unwrap();
-        db.execute(
-            "UPDATE files SET embedded = 1 WHERE path = ?1",
-            [path.to_string_lossy()],
-        )
-        .unwrap();
+        db.execute("UPDATE files SET embedded = 1 WHERE path = ?1", [path.to_string_lossy()]).unwrap();
     }
 
     #[cfg(all(test, feature = "plugins"))]
     pub(crate) fn part_of(&self, path: &Path) -> Option<String> {
-        self.db
-            .lock()
-            .unwrap()
-            .query_row(
-                "SELECT p.part FROM plugin_files p JOIN files f ON f.id = p.file WHERE f.path = ?1",
-                [path.to_string_lossy()],
-                |r| r.get(0),
-            )
-            .ok()
+        self.db.lock().unwrap().query_row("SELECT p.part FROM plugin_files p JOIN files f ON f.id = p.file WHERE f.path = ?1", [path.to_string_lossy()], |r| r.get(0)).ok()
     }
 
     #[cfg(all(test, feature = "plugins"))]
     pub(crate) fn plugin_rows(&self) -> i64 {
-        self.db
-            .lock()
-            .unwrap()
-            .query_row("SELECT count(*) FROM plugin_files", [], |r| r.get(0))
-            .unwrap()
+        self.db.lock().unwrap().query_row("SELECT count(*) FROM plugin_files", [], |r| r.get(0)).unwrap()
     }
 
     #[cfg(test)]
     pub(crate) fn noted(&self) -> Vec<(Option<String>, String)> {
         let db = self.db.lock().unwrap();
-        let mut q = db
-            .prepare("SELECT path, what FROM errors ORDER BY rowid DESC")
-            .unwrap();
-        q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
-            .unwrap()
-            .map(Result::unwrap)
-            .collect()
+        let mut q = db.prepare("SELECT path, what FROM errors ORDER BY rowid DESC").unwrap();
+        q.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect()
     }
 
     /// Files read, in one transaction. `text` is `None` for a file without text.
@@ -2759,9 +2346,7 @@ impl Store {
             let mut db = self.db.lock().unwrap();
             let tx = db.transaction()?;
             {
-                let mut put = tx.prepare_cached(
-                    "INSERT OR IGNORE INTO positions(hash, file, game) VALUES (?1, ?2, ?3)",
-                )?;
+                let mut put = tx.prepare_cached("INSERT OR IGNORE INTO positions(hash, file, game) VALUES (?1, ?2, ?3)")?;
                 for (k, game) in batch.drain(..) {
                     put.execute(params![k as i64, id, game])?;
                 }
@@ -2784,10 +2369,7 @@ impl Store {
         // Stopped part way (the app quits, or *Forget* cleared the store): what came in is not
         // all, so the file is read again, its positions with it; after a clear none go in.
         if stop() {
-            self.db
-                .lock()
-                .unwrap()
-                .execute("UPDATE files SET has_text = NULL WHERE id = ?1", [id])?;
+            self.db.lock().unwrap().execute("UPDATE files SET has_text = NULL WHERE id = ?1", [id])?;
             return Ok(());
         }
         flush(&mut batch)
@@ -2802,40 +2384,19 @@ impl Store {
         // Not those of folders gone from a disk that is here, left out before the limit.
         let gone = self.hidden(true);
         let filter: String = (0..gone.len())
-            .map(|i| {
-                format!(
-                    " AND NOT (f.path > ?{} AND f.path < ?{})",
-                    3 + 2 * i,
-                    4 + 2 * i
-                )
-            })
+            .map(|i| format!(" AND NOT (f.path > ?{} AND f.path < ?{})", 3 + 2 * i, 4 + 2 * i))
             .collect();
         let inner = if gone.is_empty() {
-            "SELECT file, game FROM positions WHERE hash = ?1 ORDER BY file, game LIMIT ?2"
-                .to_string()
+            "SELECT file, game FROM positions WHERE hash = ?1 ORDER BY file, game LIMIT ?2".to_string()
         } else {
-            format!(
-                "SELECT p.file, p.game FROM positions p JOIN files f ON f.id = p.file WHERE p.hash = ?1{filter} ORDER BY p.file, p.game LIMIT ?2"
-            )
+            format!("SELECT p.file, p.game FROM positions p JOIN files f ON f.id = p.file WHERE p.hash = ?1{filter} ORDER BY p.file, p.game LIMIT ?2")
         };
-        let mut q = db.prepare_cached(&format!(
-            "SELECT f.path, p.game FROM ({inner}) p JOIN files f ON f.id = p.file"
-        ))?;
-        let args: Vec<rusqlite::types::Value> = [
-            rusqlite::types::Value::from(hash as i64),
-            (max as i64).into(),
-        ]
-        .into_iter()
-        .chain(
-            gone.into_iter()
-                .flat_map(|(from, to)| [from.into(), to.into()]),
-        )
-        .collect();
-        let mut games: Vec<(PathBuf, u32)> = q
-            .query_map(rusqlite::params_from_iter(&args), |r| {
-                Ok((PathBuf::from(r.get::<_, String>(0)?), r.get::<_, u32>(1)?))
-            })?
-            .collect::<rusqlite::Result<_>>()?;
+        let mut q = db.prepare_cached(&format!("SELECT f.path, p.game FROM ({inner}) p JOIN files f ON f.id = p.file"))?;
+        let args: Vec<rusqlite::types::Value> = [rusqlite::types::Value::from(hash as i64), (max as i64).into()]
+            .into_iter()
+            .chain(gone.into_iter().flat_map(|(from, to)| [from.into(), to.into()]))
+            .collect();
+        let mut games: Vec<(PathBuf, u32)> = q.query_map(rusqlite::params_from_iter(&args), |r| Ok((PathBuf::from(r.get::<_, String>(0)?), r.get::<_, u32>(1)?)))?.collect::<rusqlite::Result<_>>()?;
         games.sort();
         Ok(games)
     }
@@ -2886,14 +2447,7 @@ impl Store {
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
         for (hash, time, text) in rows {
-            if tx
-                .query_row(
-                    "SELECT 1 FROM files WHERE path = ?1",
-                    [crate::history::key(root, hash)],
-                    |_| Ok(()),
-                )
-                .is_err()
-            {
+            if tx.query_row("SELECT 1 FROM files WHERE path = ?1", [crate::history::key(root, hash)], |_| Ok(())).is_err() {
                 continue;
             }
             if tx.execute(
@@ -2909,16 +2463,7 @@ impl Store {
 
     /// What taking out the changes of commits freed last time, and when.
     pub fn changes_freed(&self) -> Option<(u64, u64)> {
-        let v: String = self
-            .db
-            .lock()
-            .unwrap()
-            .query_row(
-                "SELECT value FROM meta WHERE key = 'changes_freed'",
-                [],
-                |r| r.get(0),
-            )
-            .ok()?;
+        let v: String = self.db.lock().unwrap().query_row("SELECT value FROM meta WHERE key = 'changes_freed'", [], |r| r.get(0)).ok()?;
         let (a, b) = v.split_once(' ')?;
         Some((a.parse().ok()?, b.parse().ok()?))
     }
@@ -2965,10 +2510,7 @@ impl Store {
         self.db
             .lock()
             .unwrap()
-            .execute(
-                "DELETE FROM chunks WHERE file < 0 AND -file NOT IN (SELECT id FROM files)",
-                [],
-            )
+            .execute("DELETE FROM chunks WHERE file < 0 AND -file NOT IN (SELECT id FROM files)", [])
             .map(drop)
     }
 
@@ -3129,19 +2671,13 @@ impl Store {
         self.db
             .lock()
             .unwrap()
-            .query_row("SELECT count(*) FROM chunks WHERE file > 0", [], |r| {
-                r.get::<_, i64>(0)
-            })
+            .query_row("SELECT count(*) FROM chunks WHERE file > 0", [], |r| r.get::<_, i64>(0))
             .unwrap_or(0) as usize
     }
 
     /// Up to `n` quiet files still to get their vectors, the last changed first: (id, path, text).
     fn unembedded(&self, n: usize) -> rusqlite::Result<Vec<(i64, String, String)>> {
-        Ok(self
-            .unembedded_whole(n)?
-            .into_iter()
-            .map(|(id, path, body, _)| (id, path, body))
-            .collect())
+        Ok(self.unembedded_whole(n)?.into_iter().map(|(id, path, body, _)| (id, path, body)).collect())
     }
 
     /// `unembedded`, with whether each file is kept whole (*Everything*).
@@ -3166,9 +2702,7 @@ impl Store {
         let mut q = db.prepare(
             "SELECT id, path, whole IS NOT NULL AND whole = modified FROM files WHERE has_text = 1 AND embedded IS NULL AND (modified <= ?2 OR settled = modified) ORDER BY modified DESC LIMIT ?1",
         )?;
-        let rows = q.query_map([n as i64, self.quiet_since()], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-        })?;
+        let rows = q.query_map([n as i64, self.quiet_since()], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         rows.collect()
     }
 
@@ -3177,9 +2711,7 @@ impl Store {
         use rusqlite::OptionalExtension;
         let db = self.db.lock().unwrap();
         Ok(db
-            .query_row("SELECT body FROM text WHERE rowid = ?1", [id], |r| {
-                r.get::<_, Option<String>>(0)
-            })
+            .query_row("SELECT body FROM text WHERE rowid = ?1", [id], |r| r.get::<_, Option<String>>(0))
             .optional()?
             .flatten()
             .unwrap_or_default())
@@ -3220,10 +2752,7 @@ impl Store {
                 params![file, n as i64, v, p.map(|p| p.text.as_str()), p.map(|p| p.heading.as_str()), starts.and_then(|s| s.get(n))],
             )?;
         }
-        tx.execute(
-            "UPDATE files SET embedded = 1, partial = NULL WHERE id = ?1",
-            [file],
-        )?;
+        tx.execute("UPDATE files SET embedded = 1, partial = NULL WHERE id = ?1", [file])?;
         self.commit_signs(
             || tx.commit(),
             SignsChange::Put(file, vectors.to_vec(), had),
@@ -3312,33 +2841,25 @@ impl Store {
     }
 
     /// `similar`; without the files of disks that are not plugged in unless `away`.
-    pub fn similar_with(
-        &self,
-        query: &str,
-        scope: Option<&Path>,
-        max: usize,
-        away: bool,
-    ) -> Vec<Hit> {
-        self.closest(query, max, true, away, None, |p| {
-            scope.is_none_or(|s| p.starts_with(s))
-        })
-        .into_iter()
-        .map(|(path, s, n, all)| {
-            let words: Vec<&str> = all[n].text.split_whitespace().collect();
-            let snippet = if words.len() > 24 {
-                format!("{} …", words[..24].join(" "))
-            } else {
-                words.join(" ")
-            };
-            Hit {
-                away: self.away(&path),
-                path,
-                snippet: Some(snippet),
-                similar: Some(s),
-                ..Hit::default()
-            }
-        })
-        .collect()
+    pub fn similar_with(&self, query: &str, scope: Option<&Path>, max: usize, away: bool) -> Vec<Hit> {
+        self.closest(query, max, true, away, None, |p| scope.is_none_or(|s| p.starts_with(s)))
+            .into_iter()
+            .map(|(path, s, n, all)| {
+                let words: Vec<&str> = all[n].text.split_whitespace().collect();
+                let snippet = if words.len() > 24 {
+                    format!("{} …", words[..24].join(" "))
+                } else {
+                    words.join(" ")
+                };
+                Hit {
+                    away: self.away(&path),
+                    path,
+                    snippet: Some(snippet),
+                    similar: Some(s),
+                    ..Hit::default()
+                }
+            })
+            .collect()
     }
 
     /// What Ask gives the chat model to answer from: excerpts of the files closest to what
@@ -3490,11 +3011,7 @@ impl Store {
         // before the best score is taken, so a hidden passage takes no place among the thousand
         // and cannot push live ones below its window.
         let hidden = self.hidden(away);
-        let skip = if hidden.is_empty() {
-            Arc::default()
-        } else {
-            self.hidden_ids(hidden.clone())
-        };
+        let skip = if hidden.is_empty() { Arc::default() } else { self.hidden_ids(hidden.clone()) };
         let close = self.with_signs(|s| s.closest(&signs(&pack(&q)), 1000, &skip));
         let db = self.db.lock().unwrap();
         let Ok(mut vec) = db.prepare_cached("SELECT c.vector, f.path FROM chunks c JOIN files f ON f.id = c.file WHERE c.file = ?1 AND c.n = ?2")
@@ -3510,11 +3027,7 @@ impl Store {
                 let (s, v, path) = vec
                     .query_row(params![file, n as i64], |r| {
                         let blob = r.get_ref(0)?.as_blob()?;
-                        let kept = if folded.is_some() {
-                            blob.to_vec()
-                        } else {
-                            vec![]
-                        };
+                        let kept = if folded.is_some() { blob.to_vec() } else { vec![] };
                         Ok((score(blob, &q), kept, r.get::<_, String>(1)?))
                     })
                     .ok()?;
@@ -3551,15 +3064,12 @@ impl Store {
             let path = &paths[&file];
             // Pairwise only with the passages given so far, `want` at most.
             if let (Some(folded), Some((shown, _))) = (folded.as_deref_mut(), path.as_ref())
-                && let Some((_, at, _)) = given.iter().find(|(of, _, g)| {
-                    *of != file && crate::meaning::packed_cosine(g, &v) > NEAR_COPY
-                })
+                && let Some((_, at, _)) = given
+                    .iter()
+                    .find(|(of, _, g)| *of != file && crate::meaning::packed_cosine(g, &v) > NEAR_COPY)
             {
                 let into: &PathBuf = &out[*at].0;
-                folded
-                    .entry(into.clone())
-                    .or_default()
-                    .insert(shown.clone());
+                folded.entry(into.clone()).or_default().insert(shown.clone());
                 continue;
             }
             let Some((path, kept)) = path.clone().filter(|(p, _)| accept(p)) else {
@@ -3599,18 +3109,9 @@ impl Store {
                     Ok(q) => q,
                     Err(_) => continue,
                 };
-                let rows = q.query_map(
-                    [file, i64::from(n.saturating_sub(1)), i64::from(n) + 1],
-                    |r| {
-                        Ok((
-                            r.get::<_, i64>(0)? as usize,
-                            crate::meaning::Passage {
-                                text: r.get(1)?,
-                                heading: r.get(2)?,
-                            },
-                        ))
-                    },
-                );
+                let rows = q.query_map([file, i64::from(n.saturating_sub(1)), i64::from(n) + 1], |r| {
+                    Ok((r.get::<_, i64>(0)? as usize, crate::meaning::Passage { text: r.get(1)?, heading: r.get(2)? }))
+                });
                 for (i, p) in rows.into_iter().flatten().flatten() {
                     if let Some(at) = passages.get_mut(i) {
                         *at = p;
@@ -3624,13 +3125,9 @@ impl Store {
                 out.push((path, s, n as usize, file));
             }
         }
-        let texts: HashMap<i64, std::rc::Rc<Vec<crate::meaning::Passage>>> = texts
-            .into_iter()
-            .map(|(f, p)| (f, std::rc::Rc::new(p)))
-            .collect();
-        out.into_iter()
-            .map(|(path, s, n, file)| (path, s, n, texts[&file].clone()))
-            .collect()
+        let texts: HashMap<i64, std::rc::Rc<Vec<crate::meaning::Passage>>> =
+            texts.into_iter().map(|(f, p)| (f, std::rc::Rc::new(p))).collect();
+        out.into_iter().map(|(path, s, n, file)| (path, s, n, texts[&file].clone())).collect()
     }
 
     /// Files whose text has every word of `query`; the last word may be the start of one. When
@@ -3648,13 +3145,7 @@ impl Store {
     }
 
     /// `search_words`; without the files of disks that are not plugged in unless `away`.
-    pub fn search_words_with(
-        &self,
-        query: &str,
-        scope: Option<&Path>,
-        max: usize,
-        away: bool,
-    ) -> (Results, usize) {
+    pub fn search_words_with(&self, query: &str, scope: Option<&Path>, max: usize, away: bool) -> (Results, usize) {
         /// Fewer files than this with every word: files with any of them follow.
         const ENOUGH: usize = 10;
         let start = Instant::now();
@@ -3707,25 +3198,13 @@ impl Store {
 
     /// The files whose text matches the FTS query `ask`, best first, up to `max`, and how many
     /// there are; only below `scope`, when given.
-    fn matching(
-        &self,
-        ask: &str,
-        scope: Option<&Path>,
-        max: usize,
-        away: bool,
-    ) -> (Vec<Hit>, usize) {
+    fn matching(&self, ask: &str, scope: Option<&Path>, max: usize, away: bool) -> (Vec<Hit>, usize) {
         let db = self.db.lock().unwrap();
         // Disks that are not plugged in keep their rows: found marked, or left out (`away`).
         // Folders gone from a disk that is here are always left out.
         let offline = self.hidden(away);
         let mut filter: String = (0..offline.len())
-            .map(|i| {
-                format!(
-                    " AND NOT (f.path > ?{} AND f.path < ?{})",
-                    2 + 2 * i,
-                    3 + 2 * i
-                )
-            })
+            .map(|i| format!(" AND NOT (f.path > ?{} AND f.path < ?{})", 2 + 2 * i, 3 + 2 * i))
             .collect();
         let mut args: Vec<rusqlite::types::Value> = std::iter::once(ask.to_string())
             .chain(offline.into_iter().flat_map(|(from, to)| [from, to]))
@@ -3827,8 +3306,10 @@ pub struct Facts {
 
 /// The files still to get their vectors, by `files_unembedded`: quiet since `?1` or dated in
 /// the future and unchanged across two scans (to go), or changed after it (changing).
-const TO_GO: &str = "SELECT count(*) FROM files WHERE has_text = 1 AND embedded IS NULL AND (modified <= ?1 OR settled = modified)";
-const CHANGING: &str = "SELECT count(*) FROM files WHERE has_text = 1 AND embedded IS NULL AND modified > ?1 AND settled IS NOT modified";
+const TO_GO: &str =
+    "SELECT count(*) FROM files WHERE has_text = 1 AND embedded IS NULL AND (modified <= ?1 OR settled = modified)";
+const CHANGING: &str =
+    "SELECT count(*) FROM files WHERE has_text = 1 AND embedded IS NULL AND modified > ?1 AND settled IS NOT modified";
 
 /// The latest `modified` of a file unchanged for `quiet` seconds now.
 fn quiet_since(quiet: u64) -> i64 {
@@ -3964,7 +3445,8 @@ pub(crate) fn roots(cfg: &SearchConfig) -> Vec<PathBuf> {
 
 /// Files that have their vectors: done (with or without passages), and those kept with the
 /// vectors they had or of a part read (`embedded` 2 or 3) that have some.
-const WITH_VECTORS: &str = "SELECT count(*) FROM files f WHERE embedded = 1 OR (embedded IN (2, 3) AND EXISTS (SELECT 1 FROM chunks c WHERE c.file = f.id))";
+const WITH_VECTORS: &str =
+    "SELECT count(*) FROM files f WHERE embedded = 1 OR (embedded IN (2, 3) AND EXISTS (SELECT 1 FROM chunks c WHERE c.file = f.id))";
 
 /// What a scan that does not know what plugins read leaves unread (`Store::plugin_left`): files
 /// of an ending a plugin reader had; with a reader told by first bytes, the files Coxswain shows
@@ -3980,15 +3462,8 @@ pub(crate) struct PluginLeft {
 #[cfg(feature = "plugins")]
 impl PluginLeft {
     pub(crate) fn takes(&self, path: &str) -> bool {
-        let name = path
-            .rsplit(['/', '\\'])
-            .next()
-            .unwrap_or(path)
-            .to_lowercase();
-        if name
-            .rsplit_once('.')
-            .is_some_and(|(_, e)| self.ends.iter().any(|x| x == e))
-        {
+        let name = path.rsplit(['/', '\\']).next().unwrap_or(path).to_lowercase();
+        if name.rsplit_once('.').is_some_and(|(_, e)| self.ends.iter().any(|x| x == e)) {
             return true;
         }
         (self.bytes_all || self.bytes_bin)
@@ -4002,18 +3477,9 @@ impl PluginLeft {
 pub(crate) const NOTED: [(&str, &str); 5] = [
     ("took too long", "disk.report.error.too_long"),
     ("could not be read to its end", "disk.report.error.unread"),
-    (
-        "read only in part: its reader's time ran out",
-        "disk.report.error.part",
-    ),
-    (
-        "this plugin failed five times: it reads no more files until the next scan",
-        "disk.report.error.plugin",
-    ),
-    (
-        "plugins' choices could not be read: files plugins read are left as they are",
-        "disk.report.error.plugins_unknown",
-    ),
+    ("read only in part: its reader's time ran out", "disk.report.error.part"),
+    ("this plugin failed five times: it reads no more files until the next scan", "disk.report.error.plugin"),
+    ("plugins' choices could not be read: files plugins read are left as they are", "disk.report.error.plugins_unknown"),
 ];
 
 /// A noted error as it is shown: in the user's language when it is one of the store's own.
@@ -4077,14 +3543,10 @@ pub(crate) fn cache_folder(dir: &Path) -> bool {
     static AT: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new();
     let at = AT.get_or_init(|| {
         let home = crate::dirs::home_dir().unwrap_or_default();
-        let mut v: Vec<PathBuf> = [
-            crate::dirs::cache_dir(),
-            crate::dirs::data_dir(),
-            crate::dirs::data_local_dir(),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
+        let mut v: Vec<PathBuf> = [crate::dirs::cache_dir(), crate::dirs::data_dir(), crate::dirs::data_local_dir()]
+            .into_iter()
+            .flatten()
+            .collect();
         v.extend([".local/share", "Library/Caches", "AppData/Local"].map(|p| home.join(p)));
         v.extend(["/var/cache", "/var/lib"].map(PathBuf::from));
         v
@@ -4214,10 +3676,7 @@ fn held(kept: &[(String, String)], path: &str) -> bool {
 
 /// Whether an error says the thing is not there: only then do its rows go.
 fn not_there(e: &std::io::Error) -> bool {
-    matches!(
-        e.kind(),
-        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
-    )
+    matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory)
 }
 
 /// Folders a test takes for ones the system refuses to list.
@@ -4260,23 +3719,15 @@ fn walk(
         .build()
         .expect("a thread");
     // Each folder with its parent's disk, so a folder's own is the one stat a mount takes.
-    let mut stack: Vec<(PathBuf, Option<u64>)> = dirs
-        .into_iter()
-        .map(|d| {
-            let up = d.parent().and_then(device);
-            (d, up)
-        })
-        .collect();
+    let mut stack: Vec<(PathBuf, Option<u64>)> =
+        dirs.into_iter().map(|d| { let up = d.parent().and_then(device); (d, up) }).collect();
     while let Some((dir, up)) = stack.pop() {
         if stop.load(Ordering::Relaxed) {
             return None;
         }
         let here = device(&dir);
         // Kept as `below` and `held` take them: a root set as `/mnt/x/` is `/mnt/x`.
-        if let Some(text) = dir
-            .to_str()
-            .map(|t| t.trim_end_matches(std::path::MAIN_SEPARATOR))
-        {
+        if let Some(text) = dir.to_str().map(|t| t.trim_end_matches(std::path::MAIN_SEPARATOR)) {
             if matches!((here, up), (Some(a), Some(b)) if a != b) {
                 found.mounts.push(text.to_string());
             } else if had_mounts.contains(text) && mount_away(&dir) {
@@ -4419,10 +3870,8 @@ fn by_files(ranked: Vec<(i64, f32, u32, Vec<u8>)>) -> Vec<(i64, f32, u32, Vec<u8
 /// open, and passages a newer Coxswain cut are left alone, so its vectors are never thrown away.
 fn one_model(db: &Connection) -> rusqlite::Result<()> {
     let meta = |key: &str| {
-        db.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| {
-            r.get::<_, String>(0)
-        })
-        .ok()
+        db.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get::<_, String>(0))
+            .ok()
     };
     if meta("one_model").is_some() {
         return Ok(());
@@ -4440,34 +3889,22 @@ fn one_model(db: &Connection) -> rusqlite::Result<()> {
     );
     if meta("meaning_digest").is_some() && !newer {
         if model.starts_with("ollama:") {
-            let had = tx.execute(
-                "UPDATE files SET embedded = NULL WHERE embedded IS NOT NULL",
-                [],
-            )?;
+            let had = tx.execute("UPDATE files SET embedded = NULL WHERE embedded IS NOT NULL", [])?;
             // A renewal under way counted every file with vectors then: the larger count stands.
-            let renew = meta("renew")
-                .and_then(|v| v.parse::<usize>().ok())
-                .unwrap_or(0)
-                .max(had);
+            let renew = meta("renew").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0).max(had);
             if renew > 0 {
                 tx.execute(
                     "INSERT OR REPLACE INTO meta(key, value) VALUES ('renew', ?1)",
                     [renew.to_string()],
                 )?;
                 // Why, for the notice (`Store::renew_model`): a renewal for passages says its own.
-                tx.execute(
-                    "INSERT OR REPLACE INTO meta(key, value) VALUES ('renew_model', '1')",
-                    [],
-                )?;
+                tx.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('renew_model', '1')", [])?;
             }
         } else {
             tx.execute("DELETE FROM meta WHERE key = 'meaning_digest'", [])?;
         }
     }
-    tx.execute(
-        "INSERT OR REPLACE INTO meta(key, value) VALUES ('one_model', '1')",
-        [],
-    )?;
+    tx.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('one_model', '1')", [])?;
     tx.commit()
 }
 
@@ -4545,9 +3982,7 @@ fn scan_for(
         // A root back in its place is found unmarked at once, not after the walk; so is a disk
         // mounted inside a root again.
         known.retain(|k| {
-            !roots
-                .iter()
-                .any(|r| key(r).as_deref() == Some(k.at.as_str()))
+            !roots.iter().any(|r| key(r).as_deref() == Some(k.at.as_str()))
                 && !(had_mounts.contains(&k.at) && !mounts_away.contains(&k.at))
         });
         for m in &mounts_away {
@@ -4566,16 +4001,8 @@ fn scan_for(
     store.forget_away();
     let tika = crate::extract::tika::extensions();
     let ebooks = crate::ebook::extensions();
-    let tools: Vec<&str> = crate::extract::installed::extensions()
-        .into_iter()
-        .chain(tika.iter().copied())
-        .chain(ebooks.iter().copied())
-        .collect();
-    let known: Vec<&str> = crate::extract::installed::kinds()
-        .into_iter()
-        .chain(crate::extract::tika::FORMATS.iter().copied())
-        .chain(crate::ebook::FORMATS.iter().copied())
-        .collect();
+    let tools: Vec<&str> = crate::extract::installed::extensions().into_iter().chain(tika.iter().copied()).chain(ebooks.iter().copied()).collect();
+    let known: Vec<&str> = crate::extract::installed::kinds().into_iter().chain(crate::extract::tika::FORMATS.iter().copied()).chain(crate::ebook::FORMATS.iter().copied()).collect();
     store.tools_changed(&tools, &known)?;
     // Diagrams got a sentence per arrow; code keeps its indentation and blank lines.
     let mut ends: Vec<String> = [
@@ -4590,22 +4017,13 @@ fn scan_for(
     // PostScript has a reader of its own (Ghostscript, else plain text): read once again.
     store.reader_changed("readers.postscript", "1", &[".ps", ".eps"])?;
     // Code in more languages (2.32): only the files with the endings new then are read again.
-    let added: Vec<String> = crate::code::SINCE_CODE_1
-        .iter()
-        .map(|e| format!(".{e}"))
-        .collect();
+    let added: Vec<String> = crate::code::SINCE_CODE_1.iter().map(|e| format!(".{e}")).collect();
     store.reader_changed("readers.code", "2", &added)?;
     // A build without the games module reads no game file (`extract`): its games readers' tags
     // say "off" and what a build with the module read of those files goes at once, text and
     // vectors, so a build with it reads them again. Only when the build changes; nothing else
     // is read again.
-    let games = |key: &str, tag: &str, ends: &[&str]| {
-        if cfg!(feature = "games") {
-            store.reader_changed(key, tag, ends)
-        } else {
-            store.reader_dropped(key, "off", ends)
-        }
-    };
+    let games = |key: &str, tag: &str, ends: &[&str]| if cfg!(feature = "games") { store.reader_changed(key, tag, ends) } else { store.reader_dropped(key, "off", ends) };
     // PGN files: a line per game (players, event, site, date, opening, result), read once
     // again; at 2, the positions of their games too (Find this position).
     games("readers.pgn", "2", &[".pgn", ".pgn.gz", ".pgn.zst"])?;
@@ -4625,10 +4043,7 @@ fn scan_for(
     // The other files of SCID and ChessBase databases (`.sn5`, `.cbg`, …) have no text of
     // their own (2.34): what was read of them goes at once, and they are passed over once
     // more, to stay without. Only files with those endings.
-    let ends: Vec<String> = crate::extract::CHESS_COMPANIONS
-        .iter()
-        .map(|e| format!(".{e}"))
-        .collect();
+    let ends: Vec<String> = crate::extract::CHESS_COMPANIONS.iter().map(|e| format!(".{e}")).collect();
     store.reader_dropped("readers.chess-companions", "1", &ends)?;
     // SGF files: a line per game (players, ranks, event, place, date, result), read once again.
     games("readers.sgf", "1", &[".sgf"])?;
@@ -4665,33 +4080,19 @@ fn scan_for(
     store.large_unread("readers.large", "1", cfg.text_max_size)?;
     // Their passages and those of every text, code, CSV or log file with more text than is
     // kept are made from the whole file (2.33): only those files get their vectors again, once.
-    store.long_passages("passages.whole", "1", LONG_MARGIN, |p, long| {
-        Some(long && crate::extract::streams(p))
-    })?;
+    store.long_passages("passages.whole", "1", LONG_MARGIN, |p, long| Some(long && crate::extract::streams(p)))?;
     // So are those of Word, OpenDocument, workbook and presentation files with nearly as much
     // text as is kept, or more (2.33): only those get their vectors again, once.
-    store.long_passages("passages.documents", "1", DOCUMENT_MARGIN, |p, long| {
-        Some(long && crate::extract::whole_document(p))
-    })?;
+    store.long_passages("passages.documents", "1", DOCUMENT_MARGIN, |p, long| Some(long && crate::extract::whole_document(p)))?;
     // And those of `.xls` and `.xlsb` workbooks (2.34): only those with nearly as much text as
     // is kept, or more, get their vectors again, once.
     store.long_passages("passages.workbooks", "1", DOCUMENT_MARGIN, |p, long| {
-        Some(
-            long && p
-                .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("xls") || e.eq_ignore_ascii_case("xlsb")),
-        )
+        Some(long && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("xls") || e.eq_ignore_ascii_case("xlsb")))
     })?;
     // And those of books and web pages (2.34): only those with nearly as much text as is kept,
     // or more, get their vectors again, once.
     store.long_passages("passages.books", "1", DOCUMENT_MARGIN, |p, long| {
-        Some(
-            long && p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-                ["epub", "html", "htm", "xhtml"]
-                    .iter()
-                    .any(|b| e.eq_ignore_ascii_case(b))
-            }),
-        )
+        Some(long && p.extension().and_then(|e| e.to_str()).is_some_and(|e| ["epub", "html", "htm", "xhtml"].iter().any(|b| e.eq_ignore_ascii_case(b))))
     })?;
     // What is kept of long files, *Sample* or *Everything* (2.34): only the long files whose
     // folder's choice changed are read again, get their vectors again, or are cut back.
@@ -4699,11 +4100,7 @@ fn scan_for(
     // PDF and Word files leave out hidden text (2.33): their old text and passages go, and
     // they are read and their passages made again, once.
     store.reader_dropped("readers.pdf", "1", &[".pdf"])?;
-    store.reader_dropped(
-        "readers.word",
-        "1",
-        &[".docx", ".docm", ".dotx", ".odt", ".ott"],
-    )?;
+    store.reader_dropped("readers.word", "1", &[".docx", ".docm", ".dotx", ".odt", ".ott"])?;
     // And those of Word and OpenDocument texts with less text than that but more than 16 MB of
     // XML, where the reader for search by words stops (2.36, #746): only those get their
     // vectors again, once, made from the whole file. Their text stays.
@@ -4723,15 +4120,7 @@ fn scan_for(
     store.pgn_positions_renumbered("readers.pgn", "3", &halt)?;
     // PDFs of 1 MB or more are looked at once by the page-at-a-time reader (2.35), up to a
     // minute a scan: only those whose own text is now longer are read again, never by OCR.
-    store.pdf_layers(
-        "readers.pdf-pages",
-        "1",
-        PDF_LOOKED_AT,
-        cfg.text_max_size,
-        &|p| left_out_file(p, cfg),
-        &halt,
-        Instant::now() + PDF_SLICE,
-    )?;
+    store.pdf_layers("readers.pdf-pages", "1", PDF_LOOKED_AT, cfg.text_max_size, &|p| left_out_file(p, cfg), &halt, Instant::now() + PDF_SLICE)?;
     // E-books through calibre, once they are turned on and calibre can run: a version of their
     // own, so a change to what it gets reads only these books again. Nothing while it is off.
     if !ebooks.is_empty() {
@@ -4797,13 +4186,7 @@ fn scan_for(
     // read once; nothing in the store is read or made again.
     #[cfg(feature = "games")]
     if MAKE_GAMES_TABLES {
-        store.games_tables_made(
-            "tables.games",
-            "1",
-            &|p| left_out_file(p, cfg),
-            &halt,
-            Instant::now() + PDF_SLICE,
-        )?;
+        store.games_tables_made("tables.games", "1", &|p| left_out_file(p, cfg), &halt, Instant::now() + PDF_SLICE)?;
     }
     // Git in a repository left in the cloud would download it.
     let repos = if cfg.history {
@@ -4936,8 +4319,7 @@ fn whole_read(path: &str, f: &mut dyn FnMut(&str)) -> Option<bool> {
 fn long_text(path: &str, body: &str) -> bool {
     let p = Path::new(path);
     (body.len() + LONG_MARGIN >= crate::extract::MAX_TEXT && crate::extract::streams(p))
-        || (body.len() + DOCUMENT_MARGIN >= crate::extract::MAX_TEXT
-            && crate::extract::whole_document(p))
+        || (body.len() + DOCUMENT_MARGIN >= crate::extract::MAX_TEXT && crate::extract::whole_document(p))
         || cut_at_xml(p)
 }
 
@@ -4950,9 +4332,7 @@ fn cut_at_xml(p: &Path) -> bool {
 
 fn word_text(p: &Path) -> bool {
     let ext = p.extension().and_then(|e| e.to_str()).unwrap_or_default();
-    ["docx", "docm", "dotx", "odt", "ott"]
-        .iter()
-        .any(|k| ext.eq_ignore_ascii_case(k))
+    ["docx", "docm", "dotx", "odt", "ott"].iter().any(|k| ext.eq_ignore_ascii_case(k))
 }
 
 /// The `passages.word-xml` pass's kind (`Store::long_passages`): a Word or OpenDocument text
@@ -5017,24 +4397,14 @@ fn embed_streamed(
     let (row, had, partial): ((i64, i64), usize, bool) = {
         let db = store.db.lock().unwrap();
         db.execute("DELETE FROM chunks WHERE file = ?1", [staged])?;
-        let (size, modified, partial) = match db.query_row(
-            "SELECT size, modified, partial IS NOT NULL FROM files WHERE id = ?1 AND path = ?2",
-            params![id, path],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        ) {
+        let (size, modified, partial) = match db.query_row("SELECT size, modified, partial IS NOT NULL FROM files WHERE id = ?1 AND path = ?2", params![id, path], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))) {
             Err(rusqlite::Error::QueryReturnedNoRows) => return Ok(Streamed::Moved),
             row => row?,
         };
         // Vectors `one_model` kept for meanwhile count for nothing: they go once it ends.
         // shortcut: while the repair lasts a long file out of time is read again daily (each
         // part a first part); upgrade with a mark of the kept vectors if repairs run for days.
-        let had: i64 = if store.renew_model.load(Ordering::Relaxed) {
-            0
-        } else {
-            db.query_row("SELECT count(*) FROM chunks WHERE file = ?1", [id], |r| {
-                r.get(0)
-            })?
-        };
+        let had: i64 = if store.renew_model.load(Ordering::Relaxed) { 0 } else { db.query_row("SELECT count(*) FROM chunks WHERE file = ?1", [id], |r| r.get(0))? };
         ((size, modified), had as usize, partial)
     };
     // Out of time, the part read is kept unless the file has the vectors of all of it.
@@ -5076,28 +4446,16 @@ fn embed_streamed(
         end = Streamed::Part(0);
     }
     // Looked at, not opened: opening a file left in the cloud may bring it down.
-    let there = matches!(end, Streamed::Unread)
-        && std::fs::metadata(path).is_ok()
-        && !crate::cloud::keep_out(Path::new(path));
+    let there = matches!(end, Streamed::Unread) && std::fs::metadata(path).is_ok() && !crate::cloud::keep_out(Path::new(path));
     let mut db = store.db.lock().unwrap();
     let tx = db.transaction()?;
     let same = "WHERE id = ?2 AND path = ?3 AND size = ?4 AND modified = ?5";
     // `embedded`, and `partial` as it is (`None`), cleared (0) or now.
     let set = |embedded: i64, part: Option<u64>| match part {
-        None => tx.execute(
-            &format!("UPDATE files SET embedded = ?1 {same}"),
-            params![embedded, id, path, row.0, row.1],
-        ),
+        None => tx.execute(&format!("UPDATE files SET embedded = ?1 {same}"), params![embedded, id, path, row.0, row.1]),
         Some(at) => tx.execute(
             &format!("UPDATE files SET embedded = ?1, partial = ?6 {same}"),
-            params![
-                embedded,
-                id,
-                path,
-                row.0,
-                row.1,
-                (at > 0).then_some(at as i64)
-            ],
+            params![embedded, id, path, row.0, row.1, (at > 0).then_some(at as i64)],
         ),
     };
     let done = match end {
@@ -5164,10 +4522,7 @@ fn put_batch(
     if batch.is_empty() {
         return Ok(None);
     }
-    let texts: Vec<String> = batch
-        .iter()
-        .map(|(p, _)| crate::meaning::shown_to_model(path, p))
-        .collect();
+    let texts: Vec<String> = batch.iter().map(|(p, _)| crate::meaning::shown_to_model(path, p)).collect();
     let vectors = match engine.passages(&texts) {
         Ok(v) => v,
         Err(e) => return Ok(Some(Streamed::Failed(e))),
@@ -5199,19 +4554,14 @@ struct LongRow {
 impl LongRow {
     /// Read line by line and large enough that its text may have been cut at `MAX_TEXT`.
     fn may_be_cut(&self) -> bool {
-        self.size as usize + LONG_MARGIN >= crate::extract::MAX_TEXT
-            && crate::extract::streams(Path::new(&self.path))
+        self.size as usize + LONG_MARGIN >= crate::extract::MAX_TEXT && crate::extract::streams(Path::new(&self.path))
     }
 }
 
 /// The bytes of a file's text in the store.
 fn text_len(db: &Connection, id: i64) -> usize {
-    db.query_row(
-        "SELECT length(CAST(body AS BLOB)) FROM text WHERE rowid = ?1",
-        [id],
-        |r| r.get::<_, i64>(0),
-    )
-    .map_or(0, |n| n as usize)
+    db.query_row("SELECT length(CAST(body AS BLOB)) FROM text WHERE rowid = ?1", [id], |r| r.get::<_, i64>(0))
+        .map_or(0, |n| n as usize)
 }
 
 /// About how many bytes of text a passage stands for (`meaning::WORDS` words less the
@@ -5261,10 +4611,7 @@ fn embed(store: &Store, stop: &AtomicBool, until: Option<Instant>) -> rusqlite::
         match engine.query("width") {
             Ok(q) => {
                 let n = crate::meaning::pack(&q).len() as i64;
-                let gone = store.db.lock().unwrap().execute(
-                    "DELETE FROM chunks WHERE file > 0 AND length(vector) != ?1",
-                    [n],
-                )?;
+                let gone = store.db.lock().unwrap().execute("DELETE FROM chunks WHERE file > 0 AND length(vector) != ?1", [n])?;
                 if gone > 0 {
                     store.commit_signs(|| Ok(()), SignsChange::Reset)?;
                 }
@@ -5334,22 +4681,13 @@ fn prepare(id: i64, path: String, body: String, everything: bool) -> Prepared {
     // a passage for every part of it, a batch at a time, never held whole. A file inside an
     // archive is read out of it again as it is unpacked (`archive::whole_lines_inside`).
     if everything && long_text(&path, &body) {
-        return Prepared {
-            id,
-            path,
-            streamed: true,
-            texts: vec![],
-            whole: None,
-            starts: None,
-        };
+        return Prepared { id, path, streamed: true, texts: vec![], whole: None, starts: None };
     }
     // Kept whole: every passage, kept with the vectors when there are more than
     // `meaning::passages` keeps (they are no longer what it cuts from the text), with
     // where sections start for going back to *Sample*.
     let (whole, starts) = if everything {
-        let (all, starts): (Vec<_>, Vec<_>) = crate::meaning::every_passage(&body, &path)
-            .into_iter()
-            .unzip();
+        let (all, starts): (Vec<_>, Vec<_>) = crate::meaning::every_passage(&body, &path).into_iter().unzip();
         if all.len() > crate::meaning::PASSAGES {
             (Some(all), Some(starts))
         } else {
@@ -5358,21 +4696,9 @@ fn prepare(id: i64, path: String, body: String, everything: bool) -> Prepared {
     } else {
         (whole_passages(&path, &body), None)
     };
-    let passages = whole
-        .clone()
-        .unwrap_or_else(|| crate::meaning::passages(&body, &path));
-    let texts = passages
-        .iter()
-        .map(|p| crate::meaning::shown_to_model(&path, p))
-        .collect();
-    Prepared {
-        id,
-        path,
-        streamed: false,
-        texts,
-        whole,
-        starts,
-    }
+    let passages = whole.clone().unwrap_or_else(|| crate::meaning::passages(&body, &path));
+    let texts = passages.iter().map(|p| crate::meaning::shown_to_model(&path, p)).collect();
+    Prepared { id, path, streamed: false, texts, whole, starts }
 }
 
 /// The files of `rx` given their vectors, each written whole or not at all. `Some(true)` when
@@ -5391,11 +4717,7 @@ fn embed_round(
         *store.meaning_error.lock().unwrap() = Some(e);
     };
     let refused = |id: i64| {
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute("UPDATE files SET embedded = 0 WHERE id = ?1", [id])?;
+        store.db.lock().unwrap().execute("UPDATE files SET embedded = 0 WHERE id = ?1", [id])?;
         store.drop_old(id).map(|_| 1)
     };
     let mut next = rx.recv().ok();
@@ -5406,14 +4728,7 @@ fn embed_round(
         while let Some(f) = next.take() {
             if f.streamed {
                 if group.is_empty() {
-                    match embed_streamed(
-                        store,
-                        engine,
-                        f.id,
-                        &f.path,
-                        &mut |l| whole_read(&f.path, l),
-                        stop,
-                    )? {
+                    match embed_streamed(store, engine, f.id, &f.path, &mut |l| whole_read(&f.path, l), stop)? {
                         Streamed::Done(n) => count += n,
                         Streamed::Stopped => return Ok(Some(false)),
                         Streamed::Failed(NoVectors::Down(e)) => {
@@ -5487,10 +4802,7 @@ fn embed_round(
                 *store.meaning_error.lock().unwrap() = None;
                 store.put_passages(
                     f.id,
-                    &vectors
-                        .iter()
-                        .map(|v| crate::meaning::pack(v))
-                        .collect::<Vec<_>>(),
+                    &vectors.iter().map(|v| crate::meaning::pack(v)).collect::<Vec<_>>(),
                     f.whole.as_deref(),
                     f.starts.as_deref(),
                 )?;
@@ -5517,16 +4829,9 @@ fn embed_round(
         let ms = (work + rest.min(Duration::from_secs(2))).as_millis() as usize / count.max(1);
         store.rest_after(rest, stop, until);
         let before = store.ms_per_passage.load(Ordering::Relaxed);
-        let ms = if before == 0 {
-            ms
-        } else {
-            (before * 7 + ms) / 8
-        };
+        let ms = if before == 0 { ms } else { (before * 7 + ms) / 8 };
         store.ms_per_passage.store(ms, Ordering::Relaxed);
-        store.db.lock().unwrap().execute(
-            "INSERT OR REPLACE INTO meta(key, value) VALUES ('ms_per_passage', ?1)",
-            [ms.to_string()],
-        )?;
+        store.db.lock().unwrap().execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('ms_per_passage', ?1)", [ms.to_string()])?;
         if until.is_some_and(|u| Instant::now() >= u) {
             return Ok(Some(true));
         }
@@ -5542,11 +4847,7 @@ fn place(store: &Store, cfg: &SearchConfig) -> rusqlite::Result<(Vec<PathBuf>, V
     let (mut online, mut offline) = (vec![], vec![]);
     // A root no longer read forgets that it was gone: added again, it is looked at afresh.
     {
-        let read: HashSet<String> = roots(cfg)
-            .iter()
-            .filter_map(|r| key(r))
-            .flat_map(|k| [format!("gone:{k}"), format!("mount:{k}")])
-            .collect();
+        let read: HashSet<String> = roots(cfg).iter().filter_map(|r| key(r)).flat_map(|k| [format!("gone:{k}"), format!("mount:{k}")]).collect();
         let db = store.db.lock().unwrap();
         let marks: Vec<String> = db
             .prepare("SELECT key FROM meta WHERE key LIKE 'gone:%' OR key LIKE 'mount:%'")?
@@ -5591,29 +4892,19 @@ fn place(store: &Store, cfg: &SearchConfig) -> rusqlite::Result<(Vec<PathBuf>, V
                     crate::machine::volume(&at)
                 };
                 // Where its disk is mounted, to name the disk by while it is away.
-                let mount = volume
-                    .as_ref()
-                    .and_then(|_| crate::machine::mount_point(&at))
-                    .and_then(|m| m.to_str().map(str::to_string));
+                let mount = volume.as_ref().and_then(|_| crate::machine::mount_point(&at)).and_then(|m| m.to_str().map(str::to_string));
                 store.place(&text, volume, &at_text, known.map(|k| k.2.as_str()))?;
                 let db = store.db.lock().unwrap();
                 db.execute("DELETE FROM meta WHERE key = ?1", [format!("gone:{text}")])?;
                 match mount {
-                    Some(m) => db.execute(
-                        "INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)",
-                        [format!("mount:{text}"), m],
-                    )?,
-                    None => {
-                        db.execute("DELETE FROM meta WHERE key = ?1", [format!("mount:{text}")])?
-                    }
+                    Some(m) => db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)", [format!("mount:{text}"), m])?,
+                    None => db.execute("DELETE FROM meta WHERE key = ?1", [format!("mount:{text}")])?,
                 };
                 drop(db);
                 online.push(at);
             }
             None => {
-                let Some((volume, inside, at)) = known else {
-                    continue;
-                };
+                let Some((volume, inside, at)) = known else { continue };
                 let mark = format!("gone:{text}");
                 // Its disk is mounted (anywhere), the folder is not on it: deleted or renamed.
                 // It stays gone if the disk is unplugged later, until the folder is back.
@@ -5626,39 +4917,19 @@ fn place(store: &Store, cfg: &SearchConfig) -> rusqlite::Result<(Vec<PathBuf>, V
                 // told mounted, so a folder gone there counts as away; upgrade with a device id.
                 let disk_of = |p: &Path| crate::machine::volume(p).map(|v| v.0);
                 let linked = root.ancestors().any(|a| {
-                    a.symlink_metadata()
-                        .is_ok_and(|m| m.file_type().is_symlink())
+                    a.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink())
                         && match (a.canonicalize(), a.parent()) {
                             (Ok(target), Some(parent)) => disk_of(&target) != disk_of(parent),
                             _ => true,
                         }
                 });
                 let missing = root.symlink_metadata().is_err_and(|e| not_there(&e));
-                let marked = || {
-                    store
-                        .db
-                        .lock()
-                        .unwrap()
-                        .query_row("SELECT 1 FROM meta WHERE key = ?1", [&mark], |_| Ok(()))
-                        .is_ok()
-                };
+                let marked = || store.db.lock().unwrap().query_row("SELECT 1 FROM meta WHERE key = ?1", [&mark], |_| Ok(())).is_ok();
                 let gone = missing && !linked && (located.is_some() || marked());
                 if gone {
-                    store.db.lock().unwrap().execute(
-                        "INSERT OR REPLACE INTO meta(key, value) VALUES (?1, '1')",
-                        [&mark],
-                    )?;
+                    store.db.lock().unwrap().execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, '1')", [&mark])?;
                 }
-                let mount = store
-                    .db
-                    .lock()
-                    .unwrap()
-                    .query_row(
-                        "SELECT value FROM meta WHERE key = ?1",
-                        [format!("mount:{text}")],
-                        |r| r.get::<_, String>(0),
-                    )
-                    .ok();
+                let mount = store.db.lock().unwrap().query_row("SELECT value FROM meta WHERE key = ?1", [format!("mount:{text}")], |r| r.get::<_, String>(0)).ok();
                 offline.push(Offline {
                     at: at.clone(),
                     disk: volume.clone().zip(inside.as_deref().map(PathBuf::from)),
@@ -5723,24 +4994,11 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Resul
     let mut after = 0;
     // A file that is not there now (its disk unplugged, or it went since the scan) is not read
     // as one without text: it keeps what it had, and waits for its disk or for the next scan.
-    let away: Vec<(String, String)> = store
-        .offline
-        .lock()
-        .unwrap()
-        .iter()
-        .map(|o| below(&o.at))
-        .collect();
-    let away = |p: &str| {
-        away.iter()
-            .any(|(from, to)| p > from.as_str() && p < to.as_str())
-    };
+    let away: Vec<(String, String)> = store.offline.lock().unwrap().iter().map(|o| below(&o.at)).collect();
+    let away = |p: &str| away.iter().any(|(from, to)| p > from.as_str() && p < to.as_str());
     // What plugins read not known this scan (`run::scan_started`): what they may take waits.
     #[cfg(feature = "plugins")]
-    let plugin_left = if crate::plugins::run::scan_knows() {
-        None
-    } else {
-        Some(store.plugin_left()?)
-    };
+    let plugin_left = if crate::plugins::run::scan_knows() { None } else { Some(store.plugin_left()?) };
     loop {
         let batch = store.unread_disk(after, 200)?;
         let Some(last) = batch.last() else { break };
@@ -5763,11 +5021,7 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Resul
                 break;
             }
             let keep = rule.whole(Path::new(path));
-            let cap = if keep {
-                crate::extract::EVERYTHING_TEXT
-            } else {
-                crate::extract::MAX_TEXT
-            };
+            let cap = if keep { crate::extract::EVERYTHING_TEXT } else { crate::extract::MAX_TEXT };
             // A file that ran past a program's time limit (a LibreOffice that never ends) is
             // not given another two minutes each time its program comes back, until it changes.
             // What plugins show not known this scan: a file a plugin read, or one a plugin may
@@ -5784,17 +5038,11 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Resul
                 store.transcript_of(*id)
             } else {
                 crate::tools::took_too_long();
-                let read =
-                    || crate::extract::text_up_to(Path::new(path), *size, cfg.text_max_size, cap);
+                let read = || crate::extract::text_up_to(Path::new(path), *size, cfg.text_max_size, cap);
                 // Only a game file read through its games table (`chess::games::search_text`)
                 // waits long enough to need watching.
-                let games = *size > crate::extract::MAX_TEXT as u64
-                    && crate::chess::format(Path::new(path)).is_some();
-                let text = if games {
-                    read_stoppably(&halt, read)
-                } else {
-                    read()
-                };
+                let games = *size > crate::extract::MAX_TEXT as u64 && crate::chess::format(Path::new(path)).is_some();
+                let text = if games { read_stoppably(&halt, read) } else { read() };
                 // A plugin that failed too often this scan: the file stays unread for a later
                 // one, and the store says so once, naming the plugin.
                 #[cfg(feature = "plugins")]
@@ -5915,20 +5163,13 @@ fn read_inside(
         .iter()
         .map(|(id, inner)| (inner.clone(), *id))
         .collect();
-    let keep = |inner: &str| {
-        rule.whole(
-            &inner
-                .split('/')
-                .fold(archive.to_path_buf(), |p, part| p.join(part)),
-        )
-    };
+    let keep = |inner: &str| rule.whole(&inner.split('/').fold(archive.to_path_buf(), |p, part| p.join(part)));
     // A folder of its own for each archive read: two read at once (scans of two stores in one
     // process) would otherwise unpack into one folder, take each other's same-named files and
     // remove the folder under each other, leaving files read as having no text.
     static READS: AtomicU64 = AtomicU64::new(0);
     let n = READS.fetch_add(1, Ordering::Relaxed);
-    let dir =
-        crate::helper::folder().map(|d| d.join(format!("inside-{}-{n}", crate::spill::run())));
+    let dir = crate::helper::folder().map(|d| d.join(format!("inside-{}-{n}", crate::spill::run())));
     let made = dir.as_ref().filter(|d| std::fs::create_dir_all(d).is_ok());
     #[cfg(unix)]
     if let Some(dir) = made {
@@ -5946,9 +5187,7 @@ fn read_inside(
     let (mut rows, mut whole, mut held) = (vec![], vec![], 0);
     let mut read: HashSet<i64> = HashSet::new();
     let mut failed = None;
-    let put = |rows: &mut Vec<(i64, Option<String>)>,
-               whole: &mut Vec<(i64, bool, bool)>|
-     -> rusqlite::Result<()> {
+    let put = |rows: &mut Vec<(i64, Option<String>)>, whole: &mut Vec<(i64, bool, bool)>| -> rusqlite::Result<()> {
         store.read(rows)?;
         store.mark_whole(whole)?;
         rows.clear();
@@ -5964,11 +5203,7 @@ fn read_inside(
     let _ = crate::archive::search_read(archive, size, &wanted, &inside, &mut |names, from| {
         let name = names[0];
         let kept = keep(name);
-        let cap = if kept {
-            crate::extract::EVERYTHING_TEXT
-        } else {
-            crate::extract::MAX_TEXT
-        };
+        let cap = if kept { crate::extract::EVERYTHING_TEXT } else { crate::extract::MAX_TEXT };
         let text = if streams(name) {
             crate::extract::text_from(Path::new(name), from, cap)
         } else {
@@ -5980,9 +5215,7 @@ fn read_inside(
             });
             let text = copied.ok().and_then(|n| {
                 left.set(left.get().saturating_sub(n));
-                (n <= limit)
-                    .then(|| crate::extract::text_inside(&file, n, max, cap))
-                    .flatten()
+                (n <= limit).then(|| crate::extract::text_inside(&file, n, max, cap)).flatten()
             });
             let _ = std::fs::remove_file(&file);
             text
@@ -6031,10 +5264,7 @@ pub fn changes_on(cfg: &SearchConfig, repo: &Path) -> bool {
 
 /// The repositories whose history the store at `path` keeps, read without writing anything.
 pub fn repositories(path: &Path) -> Vec<PathBuf> {
-    let Ok(db) = Connection::open_with_flags(
-        path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    ) else {
+    let Ok(db) = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX) else {
         return vec![];
     };
     db.prepare("SELECT substr(key, 9) FROM meta WHERE key LIKE 'history:%'")
@@ -6046,18 +5276,9 @@ pub fn repositories(path: &Path) -> Vec<PathBuf> {
 /// Bytes of the text of commits' changes the store at `path` keeps (`commit_changes`), read
 /// without writing anything.
 pub fn changes_bytes(path: &Path) -> u64 {
-    Connection::open_with_flags(
-        path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .and_then(|db| {
-        db.query_row(
-            "SELECT coalesce(sum(size), 0) FROM files WHERE has_text = 2",
-            [],
-            |r| r.get::<_, i64>(0),
-        )
-    })
-    .unwrap_or(0) as u64
+    Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX)
+        .and_then(|db| db.query_row("SELECT coalesce(sum(size), 0) FROM files WHERE has_text = 2", [], |r| r.get::<_, i64>(0)))
+        .unwrap_or(0) as u64
 }
 
 /// What turning on the changes of commits costs, or turning them off frees, said before it is
@@ -6065,14 +5286,8 @@ pub fn changes_bytes(path: &Path) -> u64 {
 pub fn changes_notice(old: &SearchConfig, new: &SearchConfig) -> Option<String> {
     let repos = Store::path().map(|p| repositories(&p)).unwrap_or_default();
     let (on, off): (Vec<&PathBuf>, Vec<&PathBuf>) = (
-        repos
-            .iter()
-            .filter(|r| changes_on(new, r) && !changes_on(old, r))
-            .collect(),
-        repos
-            .iter()
-            .filter(|r| !changes_on(new, r) && changes_on(old, r))
-            .collect(),
+        repos.iter().filter(|r| changes_on(new, r) && !changes_on(old, r)).collect(),
+        repos.iter().filter(|r| !changes_on(new, r) && changes_on(old, r)).collect(),
     );
     if !on.is_empty() {
         let started = std::time::Instant::now();
@@ -6083,17 +5298,13 @@ pub fn changes_notice(old: &SearchConfig, new: &SearchConfig) -> Option<String> 
         // Reading the changes and storing them took about twice as long as counting them, on
         // this machine's own disks (7 repositories: 18.7 s to count, 36 s to read).
         let secs = (started.elapsed().as_secs_f64() * 2.0).ceil().max(1.0) as u64;
-        return Some(
-            crate::t!("changes.cost", "repos" => on.len(), "commits" => crate::settings::count(commits), "size" => crate::settings::human(bytes * 2), "secs" => secs),
-        );
+        return Some(crate::t!("changes.cost", "repos" => on.len(), "commits" => crate::settings::count(commits), "size" => crate::settings::human(bytes * 2), "secs" => secs));
     }
     if !off.is_empty() {
         return Some(crate::t!("changes.off", "repos" => off.len()));
     }
     // On with no repository read yet: the cost comes with the first scan.
-    (new.commit_changes && !old.commit_changes
-        || new.commit_changes_in.len() > old.commit_changes_in.len())
-    .then(|| crate::t!("changes.cost_unknown"))
+    (new.commit_changes && !old.commit_changes || new.commit_changes_in.len() > old.commit_changes_in.len()).then(|| crate::t!("changes.cost_unknown"))
 }
 
 /// Take out the changes of the repositories whose changes are no longer kept, and give the
@@ -6102,46 +5313,28 @@ fn drop_changes(store: &Store, cfg: &SearchConfig) -> rusqlite::Result<Option<u6
     let roots: Vec<String> = {
         let db = store.db.lock().unwrap();
         let mut q = db.prepare("SELECT substr(key, 9) FROM meta WHERE key LIKE 'changes:%'")?;
-        q.query_map([], |r| r.get(0))?
-            .collect::<rusqlite::Result<_>>()?
+        q.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
     };
-    let gone: Vec<&String> = roots
-        .iter()
-        .filter(|r| !changes_on(cfg, Path::new(r)))
-        .collect();
+    let gone: Vec<&String> = roots.iter().filter(|r| !changes_on(cfg, Path::new(r))).collect();
     if gone.is_empty() {
         return Ok(None);
     }
     // What the file holds, the write-ahead log written back first.
-    store
-        .db
-        .lock()
-        .unwrap()
-        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+    store.db.lock().unwrap().execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
     let before = store.bytes();
     for root in gone {
-        let (from, to) = below(
-            crate::history::key(Path::new(root), "").trim_end_matches(std::path::MAIN_SEPARATOR),
-        );
+        let (from, to) = below(crate::history::key(Path::new(root), "").trim_end_matches(std::path::MAIN_SEPARATOR));
         let paths: Vec<String> = {
             let db = store.db.lock().unwrap();
-            let mut q = db
-                .prepare("SELECT path FROM files WHERE path > ?1 AND path < ?2 AND has_text = 2")?;
-            q.query_map([&from, &to], |r| r.get(0))?
-                .collect::<rusqlite::Result<_>>()?
+            let mut q = db.prepare("SELECT path FROM files WHERE path > ?1 AND path < ?2 AND has_text = 2")?;
+            q.query_map([&from, &to], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
         };
         store.apply(&paths, &[], &[], false, None)?;
-        store.db.lock().unwrap().execute(
-            "DELETE FROM meta WHERE key = ?1",
-            [format!("changes:{root}")],
-        )?;
+        store.db.lock().unwrap().execute("DELETE FROM meta WHERE key = ?1", [format!("changes:{root}")])?;
     }
     store.reclaim()?;
     let freed = before.saturating_sub(store.bytes());
-    store.db.lock().unwrap().execute(
-        "INSERT OR REPLACE INTO meta(key, value) VALUES ('changes_freed', ?1)",
-        [format!("{freed} {}", now())],
-    )?;
+    store.db.lock().unwrap().execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('changes_freed', ?1)", [format!("{freed} {}", now())])?;
     Ok(Some(freed))
 }
 
@@ -6188,7 +5381,10 @@ fn history(
             .collect::<rusqlite::Result<_>>()?
     };
     let now: HashSet<String> = repos.iter().filter_map(|r| key(r)).collect();
-    for root in had.iter().filter(|r| !now.contains(*r) && !held(kept, r)) {
+    for root in had
+        .iter()
+        .filter(|r| !now.contains(*r) && !held(kept, r))
+    {
         store.apply(&[rows(Path::new(root))], &[], &[], false, None)?;
         set(&format!("history:{root}"), None)?;
     }
@@ -6229,49 +5425,28 @@ fn history(
 
 /// The text of what the commits of `repo` changed, when it is kept: those after the ones read
 /// last time, or all again when the history was rewritten. Counted in `changes_left` meanwhile.
-fn changes(
-    store: &Store,
-    cfg: &SearchConfig,
-    repo: &Path,
-    root: &str,
-    head: &str,
-    stop: &AtomicBool,
-) -> rusqlite::Result<()> {
+fn changes(store: &Store, cfg: &SearchConfig, repo: &Path, root: &str, head: &str, stop: &AtomicBool) -> rusqlite::Result<()> {
     if !changes_on(cfg, repo) || stop.load(Ordering::Relaxed) {
         return Ok(());
     }
     let k = format!("changes:{root}");
-    let old: Option<String> = store
-        .db
-        .lock()
-        .unwrap()
-        .query_row("SELECT value FROM meta WHERE key = ?1", [&k], |r| r.get(0))
-        .ok();
+    let old: Option<String> = store.db.lock().unwrap().query_row("SELECT value FROM meta WHERE key = ?1", [&k], |r| r.get(0)).ok();
     if old.as_deref() == Some(head) {
         return Ok(());
     }
     let start = Instant::now();
     let since = old.filter(|o| crate::history::head(repo, Some(o)).is_some_and(|(_, grew)| grew));
-    let (from, to) =
-        below(crate::history::key(repo, "").trim_end_matches(std::path::MAIN_SEPARATOR));
-    let wanted: i64 = store.db.lock().unwrap().query_row(
-        "SELECT count(*) FROM files WHERE path > ?1 AND path < ?2 AND has_text = 1",
-        [&from, &to],
-        |r| r.get(0),
-    )?;
+    let (from, to) = below(crate::history::key(repo, "").trim_end_matches(std::path::MAIN_SEPARATOR));
+    let wanted: i64 = store.db.lock().unwrap().query_row("SELECT count(*) FROM files WHERE path > ?1 AND path < ?2 AND has_text = 1", [&from, &to], |r| r.get(0))?;
     store.changes_left.store(wanted as usize, Ordering::Relaxed);
     // Not read (no hg, git failing): nothing is written as read; tried again next scan.
-    let Ok(rows) = crate::history::changes_for_search(repo, head, since.as_deref(), HISTORY_MAX)
-    else {
+    let Ok(rows) = crate::history::changes_for_search(repo, head, since.as_deref(), HISTORY_MAX) else {
         store.changes_left.store(0, Ordering::Relaxed);
         return Ok(());
     };
     store.put_changes(repo, &rows)?;
     store.changes_left.store(0, Ordering::Relaxed);
-    store.db.lock().unwrap().execute(
-        "INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)",
-        [&k, head],
-    )?;
+    store.db.lock().unwrap().execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)", [&k, head])?;
     store.rest(start, stop);
     Ok(())
 }
@@ -6340,12 +5515,7 @@ pub fn refresh(
         }
         match std::fs::symlink_metadata(&path) {
             // Below a folder whose disk went: not gone, away (#983).
-            Err(e)
-                if not_there(&e)
-                    && !below_away_mount(mounts.get_or_init(|| store.mounts()), &path) =>
-            {
-                gone.push(text)
-            }
+            Err(e) if not_there(&e) && !below_away_mount(mounts.get_or_init(|| store.mounts()), &path) => gone.push(text),
             Err(e) if not_there(&e) => {}
             // Not there to look at for now (a mount that dropped, a refusal): its rows stay.
             Err(_) => {}
@@ -6610,16 +5780,10 @@ impl Store {
         let tx = db.transaction()?;
         let mut n = 0;
         for f in files {
-            let (Some(path), Ok(meta)) = (key(f), std::fs::metadata(f)) else {
-                continue;
-            };
+            let (Some(path), Ok(meta)) = (key(f), std::fs::metadata(f)) else { continue };
             let (size, modified) = meta_of(&meta);
             let kept: Option<(u64, i64, i64)> = tx
-                .query_row(
-                    "SELECT size, modified, finished FROM transcripts WHERE path = ?1",
-                    [&path],
-                    |r| Ok((r.get::<_, i64>(0)? as u64, r.get(1)?, r.get(2)?)),
-                )
+                .query_row("SELECT size, modified, finished FROM transcripts WHERE path = ?1", [&path], |r| Ok((r.get::<_, i64>(0)? as u64, r.get(1)?, r.get(2)?)))
                 .ok();
             if kept.is_some_and(|(s, m, f)| s == size && m == modified && f != 2) {
                 continue;
@@ -6652,26 +5816,12 @@ impl Store {
     /// A part of `path` transcribed, up to `done` seconds; `meta` is the file as it is now. A
     /// file that changed since its first part is begun again. Done, its text is the file's
     /// text in the store when the store reads the file, at once.
-    pub(crate) fn transcript_part(
-        &self,
-        path: &str,
-        meta: (u64, i64),
-        length: Option<u64>,
-        done: u64,
-        text: &str,
-        finished: bool,
-    ) -> rusqlite::Result<()> {
+    pub(crate) fn transcript_part(&self, path: &str, meta: (u64, i64), length: Option<u64>, done: u64, text: &str, finished: bool) -> rusqlite::Result<()> {
         let db = self.db.lock().unwrap();
         let kept: Option<(u64, i64, String)> = db
-            .query_row(
-                "SELECT size, modified, text FROM transcripts WHERE path = ?1 AND finished = 0",
-                [path],
-                |r| Ok((r.get::<_, i64>(0)? as u64, r.get(1)?, r.get(2)?)),
-            )
+            .query_row("SELECT size, modified, text FROM transcripts WHERE path = ?1 AND finished = 0", [path], |r| Ok((r.get::<_, i64>(0)? as u64, r.get(1)?, r.get(2)?)))
             .ok();
-        let Some((size, modified, before)) = kept else {
-            return Ok(());
-        };
+        let Some((size, modified, before)) = kept else { return Ok(()) };
         if (size, modified) != meta {
             db.execute("UPDATE transcripts SET size = ?2, modified = ?3, length = NULL, done = 0, text = '' WHERE path = ?1", params![path, meta.0 as i64, meta.1])?;
             return Ok(());
@@ -6686,48 +5836,32 @@ impl Store {
             params![path, length.map(|l| l as i64), done as i64, all, finished as i64],
         )?;
         let row: Option<i64> = db
-            .query_row(
-                "SELECT id FROM files WHERE path = ?1 AND size = ?2 AND modified = ?3",
-                params![path, meta.0 as i64, meta.1],
-                |r| r.get(0),
-            )
+            .query_row("SELECT id FROM files WHERE path = ?1 AND size = ?2 AND modified = ?3", params![path, meta.0 as i64, meta.1], |r| r.get(0))
             .ok();
         drop(db);
         if finished && let Some(id) = row {
             let text = crate::extract::tidy(&all);
             self.read(&[(id, (!text.trim().is_empty()).then_some(text))])?;
-            self.db
-                .lock()
-                .unwrap()
-                .execute("UPDATE files SET embedded = NULL WHERE id = ?1", [id])?;
+            self.db.lock().unwrap().execute("UPDATE files SET embedded = NULL WHERE id = ?1", [id])?;
         }
         Ok(())
     }
 
     /// `path` could not be transcribed: given up, with why, until it is asked for again.
     pub(crate) fn transcript_failed(&self, path: &str, why: &str) -> rusqlite::Result<()> {
-        self.db.lock().unwrap().execute(
-            "UPDATE transcripts SET finished = 2, text = ?2 WHERE path = ?1",
-            params![path, why],
-        )?;
+        self.db.lock().unwrap().execute("UPDATE transcripts SET finished = 2, text = ?2 WHERE path = ?1", params![path, why])?;
         Ok(())
     }
 
     /// `path` is gone from the disk.
     pub(crate) fn transcript_gone(&self, path: &str) -> rusqlite::Result<()> {
-        self.db
-            .lock()
-            .unwrap()
-            .execute("DELETE FROM transcripts WHERE path = ?1", [path])?;
+        self.db.lock().unwrap().execute("DELETE FROM transcripts WHERE path = ?1", [path])?;
         Ok(())
     }
 
     /// Every file waiting is let go; the transcripts done stay.
     pub fn transcribe_stop(&self) -> rusqlite::Result<()> {
-        self.db
-            .lock()
-            .unwrap()
-            .execute("DELETE FROM transcripts WHERE finished = 0", [])?;
+        self.db.lock().unwrap().execute("DELETE FROM transcripts WHERE finished = 0", [])?;
         Ok(())
     }
 
@@ -6743,26 +5877,13 @@ impl Store {
 
     /// Seconds of work a second of sound took here, last measured.
     pub(crate) fn transcribe_rate(&self) -> Option<f64> {
-        self.db
-            .lock()
-            .unwrap()
-            .query_row(
-                "SELECT value FROM meta WHERE key = 'whisper_rate'",
-                [],
-                |r| r.get::<_, String>(0),
-            )
-            .ok()?
-            .parse()
-            .ok()
+        self.db.lock().unwrap().query_row("SELECT value FROM meta WHERE key = 'whisper_rate'", [], |r| r.get::<_, String>(0)).ok()?.parse().ok()
     }
 
     /// A part took `rate` seconds of work a second of sound: kept, evened with the last.
     pub(crate) fn transcribe_measured(&self, rate: f64) -> rusqlite::Result<()> {
         let rate = self.transcribe_rate().map_or(rate, |r| (r + rate) / 2.0);
-        self.db.lock().unwrap().execute(
-            "INSERT OR REPLACE INTO meta(key, value) VALUES ('whisper_rate', ?1)",
-            [rate.to_string()],
-        )?;
+        self.db.lock().unwrap().execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('whisper_rate', ?1)", [rate.to_string()])?;
         Ok(())
     }
 
@@ -6771,44 +5892,23 @@ impl Store {
         let path = key(path)?;
         let db = self.db.lock().unwrap();
         let (text, finished, done, length, asked): (String, i64, i64, Option<i64>, i64) = db
-            .query_row(
-                "SELECT text, finished, done, length, asked FROM transcripts WHERE path = ?1",
-                [&path],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-            )
+            .query_row("SELECT text, finished, done, length, asked FROM transcripts WHERE path = ?1", [&path], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
             .ok()?;
         let place = (finished == 0).then(|| {
             db.query_row("SELECT count(*) FROM transcripts WHERE finished = 0 AND done = 0 AND (asked < ?1 OR (asked = ?1 AND path < ?2))", params![asked, path], |r| r.get::<_, i64>(0))
                 .unwrap_or(0) as usize
                 + db.query_row("SELECT count(*) FROM transcripts WHERE finished = 0 AND done > 0 AND path != ?1", [&path], |r| r.get::<_, i64>(0)).unwrap_or(0) as usize
         });
-        Some(crate::transcribe::Transcript {
-            text,
-            finished: finished == 1,
-            failed: finished == 2,
-            done: done as u64,
-            length: length.map(|l| l as u64),
-            place: place.map(|p| if done > 0 { 0 } else { p + 1 }),
-        })
+        Some(crate::transcribe::Transcript { text, finished: finished == 1, failed: finished == 2, done: done as u64, length: length.map(|l| l as u64), place: place.map(|p| if done > 0 { 0 } else { p + 1 }) })
     }
 
     /// The transcript of the file of row `id`, when it was made of the file as it is; a file
     /// that changed since is transcribed again (it was asked for once).
     fn transcript_of(&self, id: i64) -> Option<String> {
         let db = self.db.lock().unwrap();
-        let (path, size, modified): (String, i64, i64) = db
-            .query_row(
-                "SELECT path, size, modified FROM files WHERE id = ?1",
-                [id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )
-            .ok()?;
+        let (path, size, modified): (String, i64, i64) = db.query_row("SELECT path, size, modified FROM files WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).ok()?;
         let (tsize, tmod, finished, text): (i64, i64, i64, String) = db
-            .query_row(
-                "SELECT size, modified, finished, text FROM transcripts WHERE path = ?1",
-                [&path],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-            )
+            .query_row("SELECT size, modified, finished, text FROM transcripts WHERE path = ?1", [&path], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
             .ok()?;
         if (tsize, tmod) != (size, modified) {
             let _ = db.execute("UPDATE transcripts SET size = ?2, modified = ?3, length = NULL, done = 0, text = '', finished = 0 WHERE path = ?1", params![path, size, modified]);
@@ -7100,31 +6200,21 @@ mod tests {
         old.pragma_update(None, "user_version", VERSION + 1)
             .unwrap();
         drop(old);
-        let err = Store::open(&d.join("search.db"))
-            .err()
-            .expect("a newer store is refused");
+        let err = Store::open(&d.join("search.db")).err().expect("a newer store is refused");
         assert!(err.to_string().contains("newer Coxswain"), "{err}");
         let newer = Connection::open(d.join("search.db")).unwrap();
         assert_eq!(
             (
-                newer
-                    .pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))
-                    .unwrap(),
-                newer
-                    .query_row("SELECT count(*) FROM errors", [], |r| r.get::<_, i64>(0))
-                    .unwrap(),
-                newer
-                    .query_row("SELECT count(*) FROM chunks", [], |r| r.get::<_, i64>(0))
-                    .unwrap(),
+                newer.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0)).unwrap(),
+                newer.query_row("SELECT count(*) FROM errors", [], |r| r.get::<_, i64>(0)).unwrap(),
+                newer.query_row("SELECT count(*) FROM chunks", [], |r| r.get::<_, i64>(0)).unwrap(),
             ),
             (VERSION + 1, 1, 1),
             "the newer store keeps its version and its rows"
         );
 
         // The store of an older version is filled afresh.
-        newer
-            .pragma_update(None, "user_version", VERSION - 1)
-            .unwrap();
+        newer.pragma_update(None, "user_version", VERSION - 1).unwrap();
         drop(newer);
         let store = Store::open(&d.join("search.db")).unwrap();
         assert_eq!(store.texts(), 0);
@@ -7158,8 +6248,7 @@ mod tests {
     /// text and vectors; one that is gone loses them (#965).
     #[test]
     fn store_keeps_a_folder_it_cannot_list() {
-        let d =
-            std::env::temp_dir().join(format!("coxswain-store-unlisted-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("coxswain-store-unlisted-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let (home, mnt) = (d.join("home"), d.join("home/mnt"));
         std::fs::create_dir_all(mnt.join("deep")).unwrap();
@@ -7201,12 +6290,7 @@ mod tests {
             REFUSED.lock().unwrap().push(refused.clone());
             scan(&store, &cfg, &go).unwrap();
             REFUSED.lock().unwrap().retain(|p| *p != refused);
-            assert_eq!(
-                (found("ferry"), vectors()),
-                (1, 1),
-                "{} refused",
-                refused.display()
-            );
+            assert_eq!((found("ferry"), vectors()), (1, 1), "{} refused", refused.display());
         }
         assert_eq!(found("orbit"), 1, "the rest is walked as before");
 
@@ -7225,26 +6309,13 @@ mod tests {
     fn changes_wait_once_each() {
         let (waiting, over) = (Mutex::new(HashSet::new()), AtomicBool::new(false));
         for _ in 0..1000 {
-            wait_for(
-                &waiting,
-                vec![PathBuf::from("a"), PathBuf::from("b")],
-                &over,
-            );
+            wait_for(&waiting, vec![PathBuf::from("a"), PathBuf::from("b")], &over);
         }
         assert_eq!(waiting.lock().unwrap().len(), 2);
-        wait_for(
-            &waiting,
-            (0..=WAITING_MAX)
-                .map(|n| PathBuf::from(n.to_string()))
-                .collect(),
-            &over,
-        );
+        wait_for(&waiting, (0..=WAITING_MAX).map(|n| PathBuf::from(n.to_string())).collect(), &over);
         assert!(waiting.lock().unwrap().is_empty() && over.load(Ordering::Relaxed));
         wait_for(&waiting, vec![PathBuf::from("c")], &over);
-        assert!(
-            waiting.lock().unwrap().is_empty(),
-            "the scan to come sees it"
-        );
+        assert!(waiting.lock().unwrap().is_empty(), "the scan to come sees it");
     }
 
     /// A folder below a root where a disk was mounted, empty now and on its parent's disk (the
@@ -7273,11 +6344,9 @@ mod tests {
         let row = || {
             let db = store.db.lock().unwrap();
             let had: Option<(Option<i64>, Option<i64>)> = db
-                .query_row(
-                    "SELECT has_text, embedded FROM files WHERE path = ?1",
-                    [&log],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
+                .query_row("SELECT has_text, embedded FROM files WHERE path = ?1", [&log], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
                 .ok();
             let vectors: i64 = db
                 .query_row("SELECT count(*) FROM chunks", [], |r| r.get(0))
@@ -7309,26 +6378,13 @@ mod tests {
             assert_eq!(row(), read, "kept while away");
             assert_eq!(found("ferry"), 1, "found while away");
             let hit = store.search("ferry", None, 10).hits.remove(0);
-            assert_eq!(
-                hit.away.map(|a| a.label),
-                Some("mnt".to_string()),
-                "marked with its folder"
-            );
+            assert_eq!(hit.away.map(|a| a.label), Some("mnt".to_string()), "marked with its folder");
             assert_eq!(found("orbit"), 1, "the rest is walked as before");
-            assert!(
-                store.mounts().contains(&key(&mnt).unwrap()),
-                "still known as a mount"
-            );
+            assert!(store.mounts().contains(&key(&mnt).unwrap()), "still known as a mount");
         }
         // A helper's start knows nothing away: the mark is set before the walk (stopped here
         // at once), and taken off before it once the disk is mounted there again (#1141).
-        let marked = || {
-            store
-                .search("ferry", None, 10)
-                .hits
-                .first()
-                .is_some_and(|h| h.away.is_some())
-        };
+        let marked = || store.search("ferry", None, 10).hits.first().is_some_and(|h| h.away.is_some());
         store.offline.lock().unwrap().clear();
         go.store(true, Ordering::Relaxed);
         scan(&store, &cfg, &go).unwrap();
@@ -7389,11 +6445,7 @@ mod tests {
             AtomicBool::new(false),
         );
         scan(&store, &cfg, &go).unwrap();
-        assert_eq!(
-            store.size(&out).map(|s| s.0),
-            Some((15, 2)),
-            "left out: its total"
-        );
+        assert_eq!(store.size(&out).map(|s| s.0), Some((15, 2)), "left out: its total");
         std::fs::remove_file(out.join(".nosearch")).unwrap();
         REFUSED.lock().unwrap().push(out.join("sub"));
         measure(&store, &cfg, &mut [out.clone()].into_iter().collect(), &go).unwrap();
@@ -7441,12 +6493,7 @@ mod tests {
         drop(tx);
         assert!(alone, "ended without being stopped");
         assert!(
-            store
-                .error
-                .lock()
-                .unwrap()
-                .as_deref()
-                .is_some_and(|e| e.contains("a test's panic")),
+            store.error.lock().unwrap().as_deref().is_some_and(|e| e.contains("a test's panic")),
             "{:?}",
             store.error.lock().unwrap()
         );
@@ -7566,13 +6613,7 @@ mod tests {
         hg(&["init"]);
         std::fs::write(home.join("engine.rs"), "fn main() {}\n").unwrap();
         hg(&["add"]);
-        hg(&[
-            "commit",
-            "-m",
-            "Tune the rocket engine",
-            "-d",
-            "1700000000 0",
-        ]);
+        hg(&["commit", "-m", "Tune the rocket engine", "-d", "1700000000 0"]);
         let cfg = SearchConfig {
             text_roots: vec![home.clone()],
             ..SearchConfig::default()
@@ -7585,11 +6626,7 @@ mod tests {
         let at = crate::history::split(&found[0].path).expect("a commit's history folder");
         assert_eq!(at.target, home);
         assert!(crate::history::show(&home, at.commit.as_deref().unwrap()).is_ok());
-        assert_eq!(
-            store.search("engine.rs", None, 10).hits.len(),
-            1,
-            "by a path it changed"
-        );
+        assert_eq!(store.search("engine.rs", None, 10).hits.len(), 1, "by a path it changed");
         drop(store);
         let _ = std::fs::remove_file(&db);
         std::fs::remove_dir_all(home).unwrap();
@@ -7665,37 +6702,12 @@ mod tests {
         assert_eq!((rows(), hits("fuel").len()), (0, 0));
 
         // The text of the changes, turned on: found by a word only the diff has; no vectors.
-        let on = SearchConfig {
-            commit_changes: true,
-            ..cfg.clone()
-        };
+        let on = SearchConfig { commit_changes: true, ..cfg.clone() };
         scan(&store, &on, &go).unwrap();
         let found = hits("valve");
-        assert!(
-            found
-                .iter()
-                .any(|h| h.snippet.as_deref().is_some_and(|s| s.contains("changes"))),
-            "{found:?}"
-        );
-        assert!(
-            found
-                .iter()
-                .filter(|h| crate::history::is_history(&h.path))
-                .all(|h| crate::history::split(&h.path)
-                    .is_some_and(|at| at.commit.is_some() && at.inner.is_empty())),
-            "a change goes to its commit: {:?}",
-            found.iter().map(|h| h.path.clone()).collect::<Vec<_>>()
-        );
-        let changed = |store: &Store| {
-            store
-                .db
-                .lock()
-                .unwrap()
-                .query_row("SELECT count(*) FROM files WHERE has_text = 2", [], |r| {
-                    r.get::<_, i64>(0)
-                })
-                .unwrap()
-        };
+        assert!(found.iter().any(|h| h.snippet.as_deref().is_some_and(|s| s.contains("changes"))), "{found:?}");
+        assert!(found.iter().filter(|h| crate::history::is_history(&h.path)).all(|h| crate::history::split(&h.path).is_some_and(|at| at.commit.is_some() && at.inner.is_empty())), "a change goes to its commit: {:?}", found.iter().map(|h| h.path.clone()).collect::<Vec<_>>());
+        let changed = |store: &Store| store.db.lock().unwrap().query_row("SELECT count(*) FROM files WHERE has_text = 2", [], |r| r.get::<_, i64>(0)).unwrap();
         assert_eq!(changed(&store), 2);
         assert_eq!(rows(), 4, "two commits and their changes");
         scan(&store, &on, &go).unwrap();
@@ -7705,10 +6717,7 @@ mod tests {
         assert_eq!((changed(&store), rows()), (0, 2));
         assert!(store.changes_freed().is_some());
         // For one repository's folder alone.
-        let one = SearchConfig {
-            commit_changes_in: vec![home.clone()],
-            ..cfg.clone()
-        };
+        let one = SearchConfig { commit_changes_in: vec![home.clone()], ..cfg.clone() };
         scan(&store, &one, &go).unwrap();
         assert_eq!(changed(&store), 2);
         drop(store);
@@ -7722,105 +6731,33 @@ mod tests {
     fn taking_out_the_changes_of_commits_gives_the_room_back() {
         // A store made now gives back pages as it goes; one from before is vacuumed whole once.
         for old in [false, true] {
-            let d = std::env::temp_dir().join(format!(
-                "coxswain-store-changes-{old}-{}",
-                std::process::id()
-            ));
+            let d = std::env::temp_dir().join(format!("coxswain-store-changes-{old}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&d);
             std::fs::create_dir_all(&d).unwrap();
             if old {
-                Connection::open(d.join("search.db"))
-                    .unwrap()
-                    .execute_batch("PRAGMA auto_vacuum = NONE; CREATE TABLE before(a);")
-                    .unwrap();
+                Connection::open(d.join("search.db")).unwrap().execute_batch("PRAGMA auto_vacuum = NONE; CREATE TABLE before(a);").unwrap();
             }
             let store = Store::open(&d.join("search.db")).unwrap();
             let root = d.join("repo");
-            let commits: Vec<(String, u64, String)> = (0..40)
-                .map(|i| {
-                    (
-                        format!("{:012x}{:028x}", i + 1, 0),
-                        1_700_000_000 + i,
-                        format!("commit {i}"),
-                    )
-                })
-                .collect();
+            let commits: Vec<(String, u64, String)> = (0..40).map(|i| (format!("{:012x}{:028x}", i + 1, 0), 1_700_000_000 + i, format!("commit {i}"))).collect();
             store.put_commits(&root, &commits, HISTORY_MAX).unwrap();
             // Text that does not compress into a few pages: every line its own words.
-            let diff = |i: u64| {
-                (0..1500)
-                    .map(|n| {
-                        format!(
-                            "+ line {n} of change {i} word{}x{}\n",
-                            n * 7919 % 10007,
-                            i * 31
-                        )
-                    })
-                    .collect::<String>()
-            };
-            let rows: Vec<(String, u64, String)> = commits
-                .iter()
-                .map(|(h, t, _)| (h.clone(), *t, diff(*t)))
-                .collect();
+            let diff = |i: u64| (0..1500).map(|n| format!("+ line {n} of change {i} word{}x{}\n", n * 7919 % 10007, i * 31)).collect::<String>();
+            let rows: Vec<(String, u64, String)> = commits.iter().map(|(h, t, _)| (h.clone(), *t, diff(*t))).collect();
             store.put_changes(&root, &rows).unwrap();
-            let n: i64 = store
-                .db
-                .lock()
-                .unwrap()
-                .query_row("SELECT count(*) FROM files WHERE has_text = 2", [], |r| {
-                    r.get(0)
-                })
-                .unwrap();
+            let n: i64 = store.db.lock().unwrap().query_row("SELECT count(*) FROM files WHERE has_text = 2", [], |r| r.get(0)).unwrap();
             assert_eq!(n, 40);
-            store
-                .db
-                .lock()
-                .unwrap()
-                .execute(
-                    "INSERT INTO meta(key, value) VALUES (?1, 'x')",
-                    [format!("changes:{}", key(&root).unwrap())],
-                )
-                .unwrap();
-            store
-                .db
-                .lock()
-                .unwrap()
-                .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
-                .unwrap();
+            store.db.lock().unwrap().execute("INSERT INTO meta(key, value) VALUES (?1, 'x')", [format!("changes:{}", key(&root).unwrap())]).unwrap();
+            store.db.lock().unwrap().execute_batch("PRAGMA wal_checkpoint(TRUNCATE);").unwrap();
             let before = store.bytes();
-            let freed = drop_changes(&store, &SearchConfig::default())
-                .unwrap()
-                .expect("they were kept");
+            let freed = drop_changes(&store, &SearchConfig::default()).unwrap().expect("they were kept");
             assert!(freed > before / 2, "{freed} of {before}");
             assert_eq!(store.bytes(), before - freed);
             assert_eq!(store.changes_freed().map(|f| f.0), Some(freed));
             // The commits stay.
-            assert_eq!(
-                store
-                    .db
-                    .lock()
-                    .unwrap()
-                    .query_row("SELECT count(*) FROM files WHERE has_text = 1", [], |r| r
-                        .get::<_, i64>(
-                        0
-                    ))
-                    .unwrap(),
-                40
-            );
-            assert_eq!(
-                drop_changes(&store, &SearchConfig::default()).unwrap(),
-                None,
-                "nothing left to take out"
-            );
-            assert_eq!(
-                store
-                    .db
-                    .lock()
-                    .unwrap()
-                    .pragma_query_value(None, "auto_vacuum", |r| r.get::<_, i32>(0))
-                    .unwrap(),
-                2
-            );
+            assert_eq!(store.db.lock().unwrap().query_row("SELECT count(*) FROM files WHERE has_text = 1", [], |r| r.get::<_, i64>(0)).unwrap(), 40);
+            assert_eq!(drop_changes(&store, &SearchConfig::default()).unwrap(), None, "nothing left to take out");
+            assert_eq!(store.db.lock().unwrap().pragma_query_value(None, "auto_vacuum", |r| r.get::<_, i32>(0)).unwrap(), 2);
             drop(store);
             let _ = std::fs::remove_dir_all(&d);
         }
@@ -7943,10 +6880,7 @@ mod tests {
     /// nothing else; a store a newer reader made is left as it is.
     #[test]
     fn store_made_with_the_old_archive_reader_reads_its_archives_again_and_nothing_else() {
-        let d = std::env::temp_dir().join(format!(
-            "coxswain-store-archive-reader-{}",
-            std::process::id()
-        ));
+        let d = std::env::temp_dir().join(format!("coxswain-store-archive-reader-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let (home, src) = (d.join("home"), d.join("src"));
         std::fs::create_dir_all(&home).unwrap();
@@ -7957,99 +6891,40 @@ mod tests {
         let outer = home.join("outer.zip");
         crate::archive::create(&outer, &[src.join("notes.txt"), inner.clone()]).unwrap();
         std::fs::write(home.join("plain.txt"), "a note on disk").unwrap();
-        let cfg = SearchConfig {
-            text_roots: vec![home.clone()],
-            ..SearchConfig::default()
-        };
-        let (store, go) = (
-            Store::open(&d.join("search.db")).unwrap(),
-            AtomicBool::new(false),
-        );
+        let cfg = SearchConfig { text_roots: vec![home.clone()], ..SearchConfig::default() };
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
         scan(&store, &cfg, &go).unwrap();
         let entry = outer.join("notes.txt").to_string_lossy().into_owned();
-        let nested = outer
-            .join("inner.zip")
-            .join("notes.txt")
-            .to_string_lossy()
-            .into_owned();
+        let nested = outer.join("inner.zip").join("notes.txt").to_string_lossy().into_owned();
         let plain = home.join("plain.txt").to_string_lossy().into_owned();
         let has_text = |p: &str| -> Option<i64> {
-            store
-                .db
-                .lock()
-                .unwrap()
-                .query_row("SELECT has_text FROM files WHERE path = ?1", [p], |r| {
-                    r.get(0)
-                })
-                .ok()
+            store.db.lock().unwrap().query_row("SELECT has_text FROM files WHERE path = ?1", [p], |r| r.get(0)).ok()
         };
-        assert_eq!(
-            (has_text(&entry), has_text(&nested), has_text(&plain)),
-            (Some(1), Some(1), Some(1))
-        );
+        assert_eq!((has_text(&entry), has_text(&nested), has_text(&plain)), (Some(1), Some(1), Some(1)));
         // As the old reader left it: no archive inside an archive, no tag; and a mark that
         // shows whether a file was read again (no text, which only a reading puts right).
         let as_before = |tag: Option<&str>| {
             let db = store.db.lock().unwrap();
-            db.execute(
-                "DELETE FROM files WHERE path LIKE ?1",
-                [format!(
-                    "{}{}%",
-                    outer.join("inner.zip").to_string_lossy(),
-                    std::path::MAIN_SEPARATOR
-                )],
-            )
-            .unwrap();
-            db.execute(
-                "UPDATE files SET has_text = 0 WHERE path IN (?1, ?2)",
-                [&entry, &plain],
-            )
-            .unwrap();
+            db.execute("DELETE FROM files WHERE path LIKE ?1", [format!("{}{}%", outer.join("inner.zip").to_string_lossy(), std::path::MAIN_SEPARATOR)]).unwrap();
+            db.execute("UPDATE files SET has_text = 0 WHERE path IN (?1, ?2)", [&entry, &plain]).unwrap();
             match tag {
-                Some(t) => db
-                    .execute(
-                        "INSERT OR REPLACE INTO meta(key, value) VALUES ('readers.archive', ?1)",
-                        [t],
-                    )
-                    .unwrap(),
-                None => db
-                    .execute("DELETE FROM meta WHERE key = 'readers.archive'", [])
-                    .unwrap(),
+                Some(t) => db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('readers.archive', ?1)", [t]).unwrap(),
+                None => db.execute("DELETE FROM meta WHERE key = 'readers.archive'", []).unwrap(),
             };
         };
         as_before(None);
         scan(&store, &cfg, &go).unwrap();
-        assert_eq!(
-            has_text(&entry),
-            Some(1),
-            "the file inside the archive is read again"
-        );
-        assert_eq!(
-            has_text(&nested),
-            Some(1),
-            "the archive is listed again: the one inside it is looked into"
-        );
-        assert_eq!(
-            has_text(&plain),
-            Some(0),
-            "a file on disk is not read again"
-        );
+        assert_eq!(has_text(&entry), Some(1), "the file inside the archive is read again");
+        assert_eq!(has_text(&nested), Some(1), "the archive is listed again: the one inside it is looked into");
+        assert_eq!(has_text(&plain), Some(0), "a file on disk is not read again");
         // Once: the next scan reads nothing again.
         as_before(Some("1"));
         scan(&store, &cfg, &go).unwrap();
-        assert_eq!(
-            (has_text(&entry), has_text(&nested)),
-            (Some(0), None),
-            "read once, not every scan"
-        );
+        assert_eq!((has_text(&entry), has_text(&nested)), (Some(0), None), "read once, not every scan");
         // A newer reader's store: an older one leaves it be.
         as_before(Some("2"));
         scan(&store, &cfg, &go).unwrap();
-        assert_eq!(
-            (has_text(&entry), has_text(&nested)),
-            (Some(0), None),
-            "a newer reader's work stays"
-        );
+        assert_eq!((has_text(&entry), has_text(&nested)), (Some(0), None), "a newer reader's work stays");
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -8063,11 +6938,7 @@ mod tests {
         let (home, src) = (d.join("home"), d.join("src"));
         std::fs::create_dir_all(&home).unwrap();
         std::fs::create_dir_all(src.join("notes")).unwrap();
-        std::fs::write(
-            src.join("notes/deep.log"),
-            "a stratospheric balloon rose over the lake",
-        )
-        .unwrap();
+        std::fs::write(src.join("notes/deep.log"), "a stratospheric balloon rose over the lake").unwrap();
         std::fs::write(src.join("doc.txt"), "the subterranean river ran cold").unwrap();
         std::fs::write(src.join("bottom.txt"), "an abyssal note no one reads").unwrap();
         let tgz = d.join("inner.tar.gz");
@@ -8083,69 +6954,22 @@ mod tests {
         crate::archive::create(&inner, &[src.join("doc.txt"), l2.clone()]).unwrap();
         let outer = home.join("outer.zip");
         crate::archive::create(&outer, &[tgz.clone(), inner.clone()]).unwrap();
-        let cfg = SearchConfig {
-            text_roots: vec![home.clone()],
-            ..SearchConfig::default()
-        };
-        let (store, go) = (
-            Store::open(&d.join("search.db")).unwrap(),
-            AtomicBool::new(false),
-        );
+        let cfg = SearchConfig { text_roots: vec![home.clone()], ..SearchConfig::default() };
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
         scan(&store, &cfg, &go).unwrap();
-        let paths = |q: &str| {
-            store
-                .search(q, None, 10)
-                .hits
-                .into_iter()
-                .map(|h| h.path)
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(
-            paths("stratospheric"),
-            [outer.join("inner.tar.gz").join("notes").join("deep.log")]
-        );
-        assert_eq!(
-            paths("subterranean"),
-            [outer.join("inner.zip").join("doc.txt")]
-        );
-        assert_eq!(
-            paths("abyssal"),
-            Vec::<PathBuf>::new(),
-            "four deep: not looked into"
-        );
+        let paths = |q: &str| store.search(q, None, 10).hits.into_iter().map(|h| h.path).collect::<Vec<_>>();
+        assert_eq!(paths("stratospheric"), [outer.join("inner.tar.gz").join("notes").join("deep.log")]);
+        assert_eq!(paths("subterranean"), [outer.join("inner.zip").join("doc.txt")]);
+        assert_eq!(paths("abyssal"), Vec::<PathBuf>::new(), "four deep: not looked into");
         let known = |p: &Path| {
-            store
-                .db
-                .lock()
-                .unwrap()
-                .query_row(
-                    "SELECT count(*) FROM files WHERE path = ?1",
-                    [p.to_string_lossy()],
-                    |r| r.get::<_, i64>(0),
-                )
-                .unwrap()
+            store.db.lock().unwrap().query_row("SELECT count(*) FROM files WHERE path = ?1", [p.to_string_lossy()], |r| r.get::<_, i64>(0)).unwrap()
         };
         let deep = outer.join("inner.zip").join("l2.zip").join("l3.zip");
-        assert_eq!(
-            known(&deep.join("l4.zip")),
-            1,
-            "in the third: found by name"
-        );
-        assert_eq!(
-            known(&deep.join("l4.zip").join("bottom.txt")),
-            0,
-            "the fourth is not looked into"
-        );
+        assert_eq!(known(&deep.join("l4.zip")), 1, "in the third: found by name");
+        assert_eq!(known(&deep.join("l4.zip").join("bottom.txt")), 0, "the fourth is not looked into");
         // No copy is left behind.
-        let left = crate::helper::folder()
-            .map(|f| f.join("search-nested"))
-            .and_then(|f| std::fs::read_dir(f).ok());
-        assert!(
-            left.into_iter()
-                .flatten()
-                .flatten()
-                .all(|run| std::fs::read_dir(run.path()).is_ok_and(|mut d| d.next().is_none()))
-        );
+        let left = crate::helper::folder().map(|f| f.join("search-nested")).and_then(|f| std::fs::read_dir(f).ok());
+        assert!(left.into_iter().flatten().flatten().all(|run| std::fs::read_dir(run.path()).is_ok_and(|mut d| d.next().is_none())));
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -8158,53 +6982,21 @@ mod tests {
         std::fs::create_dir_all(&home).unwrap();
         use crate::container_image::tests::{docker_tar, tar_of};
         // A hard link: the same bytes under two names, each found by its text.
-        let low = tar_of(&[
-            ("app/", b""),
-            ("app/readme.txt", b"the payload manifest"),
-            ("app/old.txt", b"obsolete gizmo"),
-            ("app/copy.txt => app/readme.txt", b""),
-        ]);
+        let low = tar_of(&[("app/", b""), ("app/readme.txt", b"the payload manifest"), ("app/old.txt", b"obsolete gizmo"), ("app/copy.txt => app/readme.txt", b"")]);
         // Gzip-packed: a whiteout takes the old file away.
         let high = tar_of(&[("app/.wh.old.txt", b""), ("app/new.txt", b"fresh widget")]);
         let img = home.join("demo-image.tar");
         std::fs::write(&img, docker_tar(&[low, high])).unwrap();
-        let cfg = SearchConfig {
-            text_roots: vec![home.clone()],
-            ..SearchConfig::default()
-        };
-        let (store, go) = (
-            Store::open(&d.join("search.db")).unwrap(),
-            AtomicBool::new(false),
-        );
+        let cfg = SearchConfig { text_roots: vec![home.clone()], ..SearchConfig::default() };
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
         scan(&store, &cfg, &go).unwrap();
-        let paths = |q: &str| {
-            store
-                .search(q, None, 10)
-                .hits
-                .into_iter()
-                .map(|h| h.path)
-                .collect::<Vec<_>>()
-        };
+        let paths = |q: &str| store.search(q, None, 10).hits.into_iter().map(|h| h.path).collect::<Vec<_>>();
         let mut both = paths("payload");
         both.sort();
-        assert_eq!(
-            both,
-            [
-                img.join("app").join("copy.txt"),
-                img.join("app").join("readme.txt")
-            ]
-        );
+        assert_eq!(both, [img.join("app").join("copy.txt"), img.join("app").join("readme.txt")]);
         assert_eq!(paths("widget"), [img.join("app").join("new.txt")]);
-        assert_eq!(
-            paths("gizmo"),
-            Vec::<PathBuf>::new(),
-            "taken away by a later layer"
-        );
-        assert_eq!(
-            paths("RepoTags"),
-            Vec::<PathBuf>::new(),
-            "never the image's own blobs"
-        );
+        assert_eq!(paths("gizmo"), Vec::<PathBuf>::new(), "taken away by a later layer");
+        assert_eq!(paths("RepoTags"), Vec::<PathBuf>::new(), "never the image's own blobs");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -8215,46 +7007,20 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         let layout = d.join("home").join("demo-oci");
         use crate::container_image::tests::{oci_dir, tar_of};
-        oci_dir(
-            &layout,
-            &[tar_of(&[
-                ("srv/", b""),
-                ("srv/motd.txt", b"welcome aboard the spaceship"),
-            ])],
-        );
-        let cfg = SearchConfig {
-            text_roots: vec![d.join("home")],
-            ..SearchConfig::default()
-        };
-        let (store, go) = (
-            Store::open(&d.join("search.db")).unwrap(),
-            AtomicBool::new(false),
-        );
+        oci_dir(&layout, &[tar_of(&[("srv/", b""), ("srv/motd.txt", b"welcome aboard the spaceship")])]);
+        let cfg = SearchConfig { text_roots: vec![d.join("home")], ..SearchConfig::default() };
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
         scan(&store, &cfg, &go).unwrap();
-        let hits = store
-            .search("spaceship", None, 10)
-            .hits
-            .into_iter()
-            .map(|h| h.path)
-            .collect::<Vec<_>>();
-        assert_eq!(
-            hits,
-            [layout.join("index.json").join("srv").join("motd.txt")]
-        );
+        let hits = store.search("spaceship", None, 10).hits.into_iter().map(|h| h.path).collect::<Vec<_>>();
+        assert_eq!(hits, [layout.join("index.json").join("srv").join("motd.txt")]);
         // As a store made before layouts were looked into left it: listed again, once.
         {
             let db = store.db.lock().unwrap();
-            db.execute("DELETE FROM files WHERE inside IS NOT NULL", [])
-                .unwrap();
-            db.execute("DELETE FROM meta WHERE key = 'readers.image'", [])
-                .unwrap();
+            db.execute("DELETE FROM files WHERE inside IS NOT NULL", []).unwrap();
+            db.execute("DELETE FROM meta WHERE key = 'readers.image'", []).unwrap();
         }
         scan(&store, &cfg, &go).unwrap();
-        assert_eq!(
-            store.search("spaceship", None, 10).hits.len(),
-            1,
-            "a known layout listed again"
-        );
+        assert_eq!(store.search("spaceship", None, 10).hits.len(), 1, "a known layout listed again");
         drop(store);
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -8264,36 +7030,17 @@ mod tests {
     /// listed again once it is back, and the redo's tag is written meanwhile.
     #[test]
     fn a_large_image_opened_later_and_one_that_was_away_are_listed() {
-        let d =
-            std::env::temp_dir().join(format!("coxswain-store-image-wait-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("coxswain-store-image-wait-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let home = d.join("home");
         std::fs::create_dir_all(&home).unwrap();
         use crate::container_image::tests::{docker_tar, tar_of};
         let img = home.join("big-image.tar");
-        std::fs::write(
-            &img,
-            docker_tar(&[tar_of(&[
-                ("app/", b""),
-                ("app/readme.txt", b"the hidden treasure map"),
-            ])]),
-        )
-        .unwrap();
+        std::fs::write(&img, docker_tar(&[tar_of(&[("app/", b""), ("app/readme.txt", b"the hidden treasure map")])])).unwrap();
         // Past the size listed without opening: zeros after a tar's end are no entries.
-        std::fs::OpenOptions::new()
-            .write(true)
-            .open(&img)
-            .unwrap()
-            .set_len(crate::archive::SEARCH_UNPACK + 1)
-            .unwrap();
-        let cfg = SearchConfig {
-            text_roots: vec![home.clone()],
-            ..SearchConfig::default()
-        };
-        let (store, go) = (
-            Store::open(&d.join("search.db")).unwrap(),
-            AtomicBool::new(false),
-        );
+        std::fs::OpenOptions::new().write(true).open(&img).unwrap().set_len(crate::archive::SEARCH_UNPACK + 1).unwrap();
+        let cfg = SearchConfig { text_roots: vec![home.clone()], ..SearchConfig::default() };
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
         scan(&store, &cfg, &go).unwrap();
         let found = || store.search("treasure", None, 10).hits.len();
         assert_eq!(found(), 0, "not listed before it was opened");
@@ -8305,32 +7052,13 @@ mod tests {
         std::fs::rename(&img, &away).unwrap();
         let path = img.to_string_lossy().into_owned();
         let meta = |k: &str| -> Option<String> {
-            store
-                .db
-                .lock()
-                .unwrap()
-                .query_row("SELECT value FROM meta WHERE key = ?1", [k], |r| r.get(0))
-                .ok()
+            store.db.lock().unwrap().query_row("SELECT value FROM meta WHERE key = ?1", [k], |r| r.get(0)).ok()
         };
         let modified = || -> i64 {
-            store
-                .db
-                .lock()
-                .unwrap()
-                .query_row("SELECT modified FROM files WHERE path = ?1", [&path], |r| {
-                    r.get(0)
-                })
-                .unwrap()
+            store.db.lock().unwrap().query_row("SELECT modified FROM files WHERE path = ?1", [&path], |r| r.get(0)).unwrap()
         };
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute("DELETE FROM meta WHERE key = 'readers.image'", [])
-            .unwrap();
-        store
-            .image_reader_changed("readers.image", "1", true)
-            .unwrap();
+        store.db.lock().unwrap().execute("DELETE FROM meta WHERE key = 'readers.image'", []).unwrap();
+        store.image_reader_changed("readers.image", "1", true).unwrap();
         assert_eq!(meta("readers.image").as_deref(), Some("1"));
         assert_eq!(meta(&format!("waiting:{path}")).as_deref(), Some("image"));
         store.waiting_ready(true).unwrap();
@@ -8348,99 +7076,44 @@ mod tests {
     /// reader made is left as it is.
     #[test]
     fn store_made_with_the_old_image_reader_lists_its_images_again_and_nothing_else() {
-        let d = std::env::temp_dir().join(format!(
-            "coxswain-store-image-reader-{}",
-            std::process::id()
-        ));
+        let d = std::env::temp_dir().join(format!("coxswain-store-image-reader-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let (home, src) = (d.join("home"), d.join("src"));
         std::fs::create_dir_all(&home).unwrap();
         std::fs::create_dir_all(&src).unwrap();
         use crate::container_image::tests::{docker_tar, tar_of};
         let img = home.join("demo-image.tar");
-        std::fs::write(
-            &img,
-            docker_tar(&[tar_of(&[
-                ("app/", b""),
-                ("app/readme.txt", b"the payload manifest"),
-            ])]),
-        )
-        .unwrap();
+        std::fs::write(&img, docker_tar(&[tar_of(&[("app/", b""), ("app/readme.txt", b"the payload manifest")])])).unwrap();
         std::fs::write(src.join("notes.txt"), "the launch window opens in march").unwrap();
         let tar = home.join("plain.tar");
         crate::archive::create(&tar, &[src.join("notes.txt")]).unwrap();
         std::fs::write(home.join("plain.txt"), "a note on disk").unwrap();
-        let cfg = SearchConfig {
-            text_roots: vec![home.clone()],
-            ..SearchConfig::default()
-        };
-        let (store, go) = (
-            Store::open(&d.join("search.db")).unwrap(),
-            AtomicBool::new(false),
-        );
+        let cfg = SearchConfig { text_roots: vec![home.clone()], ..SearchConfig::default() };
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
         scan(&store, &cfg, &go).unwrap();
         let s = |p: PathBuf| p.to_string_lossy().into_owned();
-        let (inner, member, plain) = (
-            s(img.join("app").join("readme.txt")),
-            s(tar.join("notes.txt")),
-            s(home.join("plain.txt")),
-        );
+        let (inner, member, plain) = (s(img.join("app").join("readme.txt")), s(tar.join("notes.txt")), s(home.join("plain.txt")));
         let has_text = |p: &str| -> Option<i64> {
-            store
-                .db
-                .lock()
-                .unwrap()
-                .query_row("SELECT has_text FROM files WHERE path = ?1", [p], |r| {
-                    r.get(0)
-                })
-                .ok()
+            store.db.lock().unwrap().query_row("SELECT has_text FROM files WHERE path = ?1", [p], |r| r.get(0)).ok()
         };
-        assert_eq!(
-            (has_text(&inner), has_text(&member), has_text(&plain)),
-            (Some(1), Some(1), Some(1))
-        );
+        assert_eq!((has_text(&inner), has_text(&member), has_text(&plain)), (Some(1), Some(1), Some(1)));
         // As the old reader left it: nothing known inside the image, no tag; and marks that show
         // whether the plain tar was listed again (its member gone) or a file read again (no text).
         let as_before = |tag: Option<&str>| {
             let db = store.db.lock().unwrap();
-            db.execute(
-                "DELETE FROM files WHERE path LIKE ?1",
-                [format!(
-                    "{}{}%",
-                    img.to_string_lossy(),
-                    std::path::MAIN_SEPARATOR
-                )],
-            )
-            .unwrap();
-            db.execute("DELETE FROM files WHERE path = ?1", [&member])
-                .unwrap();
-            db.execute("UPDATE files SET has_text = 0 WHERE path = ?1", [&plain])
-                .unwrap();
+            db.execute("DELETE FROM files WHERE path LIKE ?1", [format!("{}{}%", img.to_string_lossy(), std::path::MAIN_SEPARATOR)]).unwrap();
+            db.execute("DELETE FROM files WHERE path = ?1", [&member]).unwrap();
+            db.execute("UPDATE files SET has_text = 0 WHERE path = ?1", [&plain]).unwrap();
             match tag {
-                Some(t) => db
-                    .execute(
-                        "INSERT OR REPLACE INTO meta(key, value) VALUES ('readers.image', ?1)",
-                        [t],
-                    )
-                    .unwrap(),
-                None => db
-                    .execute("DELETE FROM meta WHERE key = 'readers.image'", [])
-                    .unwrap(),
+                Some(t) => db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('readers.image', ?1)", [t]).unwrap(),
+                None => db.execute("DELETE FROM meta WHERE key = 'readers.image'", []).unwrap(),
             };
         };
         as_before(None);
         scan(&store, &cfg, &go).unwrap();
-        assert_eq!(
-            has_text(&inner),
-            Some(1),
-            "the image is listed again: its files are read"
-        );
+        assert_eq!(has_text(&inner), Some(1), "the image is listed again: its files are read");
         assert_eq!(has_text(&member), None, "a plain tar is not listed again");
-        assert_eq!(
-            has_text(&plain),
-            Some(0),
-            "a file on disk is not read again"
-        );
+        assert_eq!(has_text(&plain), Some(0), "a file on disk is not read again");
         // Once: the next scan lists nothing again.
         as_before(Some("1"));
         scan(&store, &cfg, &go).unwrap();
@@ -8667,16 +7340,7 @@ mod tests {
         let (all, none): (&[PathBuf], &[String]) = (std::slice::from_ref(&d), &[]);
         let names_of = |q: &str, scope: Option<&Path>| store.away_names(q, scope, 10, (all, none));
         let (names, total) = names_of("notes", None);
-        assert_eq!(
-            (
-                names
-                    .iter()
-                    .map(|h| (&h.path, h.away.is_some()))
-                    .collect::<Vec<_>>(),
-                total
-            ),
-            (vec![(&notes, true)], 1)
-        );
+        assert_eq!((names.iter().map(|h| (&h.path, h.away.is_some())).collect::<Vec<_>>(), total), (vec![(&notes, true)], 1));
         assert_eq!(names_of("*.txt", Some(&d.join("disk/photos"))).1, 1);
         assert_eq!(names_of("*.txt", Some(&d.join("other"))).1, 0);
         assert_eq!(names_of("plans", None).1, 0);
@@ -8687,26 +7351,12 @@ mod tests {
             store.away_names("notes", None, 10, (roots, &exclude)).1
         };
         assert_eq!(held(&[d.join("disk")], &[]), 1);
-        assert_eq!(
-            held(&[d.join("disk/photos/notes.txt")], &[]),
-            0,
-            "a file is no root"
-        );
+        assert_eq!(held(&[d.join("disk/photos/notes.txt")], &[]), 0, "a file is no root");
         assert_eq!(held(&[d.join("elsewhere")], &[]), 0);
         assert_eq!(held(&[], &[]), 0);
         assert_eq!(held(std::slice::from_ref(&d), &["photos"]), 0);
-        assert_eq!(
-            held(std::slice::from_ref(&d), &["notes.txt"]),
-            1,
-            "a file is not left out by name"
-        );
-        assert_eq!(
-            held(
-                std::slice::from_ref(&d),
-                &[d.join("disk").to_str().unwrap()]
-            ),
-            0
-        );
+        assert_eq!(held(std::slice::from_ref(&d), &["notes.txt"]), 1, "a file is not left out by name");
+        assert_eq!(held(std::slice::from_ref(&d), &[d.join("disk").to_str().unwrap()]), 0);
         assert_eq!(held(std::slice::from_ref(&d), &["other"]), 1);
         // The rows are read once while the same disks stay away, whatever is asked (#1175): of a
         // thousand photos and the notes, 1001 rows for the first query, none after.
@@ -8714,11 +7364,7 @@ mod tests {
             let db = store.db.lock().unwrap();
             for i in 0..1000 {
                 let photo = key(&d.join(format!("disk/photos/IMG_{i}.jpg"))).unwrap();
-                db.execute(
-                    "INSERT INTO files(path, size, modified) VALUES (?1, 1, 0)",
-                    [photo],
-                )
-                .unwrap();
+                db.execute("INSERT INTO files(path, size, modified) VALUES (?1, 1, 0)", [photo]).unwrap();
             }
         }
         // Rows come to a disk while it is away only here: what was kept goes, as after `apply`.
@@ -8735,68 +7381,32 @@ mod tests {
         assert_eq!(rows_read("notes|plans"), (1, 0));
         assert_eq!(rows_read("!notes"), (1000, 0));
         assert_eq!(rows_read("*"), (1001, 0));
-        assert_eq!(
-            store
-                .away_names("*", Some(&d.join("disk/photos")), 3, (all, none))
-                .0
-                .len(),
-            3
-        );
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute("DELETE FROM files WHERE instr(path, 'IMG_') > 0", [])
-            .unwrap();
+        assert_eq!(store.away_names("*", Some(&d.join("disk/photos")), 3, (all, none)).0.len(), 3);
+        store.db.lock().unwrap().execute("DELETE FROM files WHERE instr(path, 'IMG_') > 0", []).unwrap();
         store.forget_away();
         // Hidden: left out, as an app that cannot mark them gets them.
         assert_eq!(store.search_words_with("orbit", None, 10, false).0.total, 0);
         // Named by where the temporary folder's disk is mounted: `C:\` on Windows, else "disk".
-        assert_eq!(
-            store.away_labels(),
-            [hit.away.as_ref().unwrap().label.clone()]
-        );
+        assert_eq!(store.away_labels(), [hit.away.as_ref().unwrap().label.clone()]);
         // Opening it says to plug the disk in: it is not there, and nowhere else.
         let label = hit.away.as_ref().unwrap().label.clone();
-        assert_eq!(
-            crate::find::place(&hit),
-            Err(crate::t!("find.plug_in", "disk" => label))
-        );
+        assert_eq!(crate::find::place(&hit), Err(crate::t!("find.plug_in", "disk" => label)));
         let roots = store.root_sizes();
         assert_eq!((roots[0].1.clone(), roots[0].2.1), (None, 1));
         // A reader that learnt more asks for its files again while the disk is away: they keep
         // their text until it is back, and are read then.
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute("UPDATE files SET has_text = NULL", [])
-            .unwrap();
+        store.db.lock().unwrap().execute("UPDATE files SET has_text = NULL", []).unwrap();
         assert!(!read(&store, &cfg, &go).unwrap());
-        let kept: i64 = store
-            .db
-            .lock()
-            .unwrap()
-            .query_row("SELECT count(*) FROM text", [], |r| r.get(0))
-            .unwrap();
+        let kept: i64 = store.db.lock().unwrap().query_row("SELECT count(*) FROM text", [], |r| r.get(0)).unwrap();
         assert_eq!(kept, 1);
-        let unread: Option<bool> = store
-            .db
-            .lock()
-            .unwrap()
-            .query_row("SELECT has_text FROM files", [], |r| r.get(0))
-            .unwrap();
+        let unread: Option<bool> = store.db.lock().unwrap().query_row("SELECT has_text FROM files", [], |r| r.get(0)).unwrap();
         assert_eq!(unread, None);
 
         // Its names kept, as by a Find just before it comes back.
         assert_eq!(names_of("notes", None).1, 1);
         // Plugged in again: found again, unmarked, nothing read twice.
         std::fs::rename(d.join("away"), d.join("disk")).unwrap();
-        assert_eq!(
-            crate::find::place(&hit),
-            Ok(notes.clone()),
-            "opens once it is back"
-        );
+        assert_eq!(crate::find::place(&hit), Ok(notes.clone()), "opens once it is back");
         scan(&store, &cfg, &go).unwrap();
         assert_eq!(found(), 1);
         assert_eq!(store.search("orbit", None, 10).hits[0].away, None);
@@ -8824,12 +7434,7 @@ mod tests {
     #[cfg(test)]
     fn on_disk(store: &Store, id: &str) {
         let top = format!("{}disk", std::path::MAIN_SEPARATOR);
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute("UPDATE roots SET volume = ?1, inside = ?2", [id, &top])
-            .unwrap();
+        store.db.lock().unwrap().execute("UPDATE roots SET volume = ?1, inside = ?2", [id, &top]).unwrap();
     }
 
     /// A folder read that was deleted or renamed on a disk that is still here is not away: its
@@ -8845,14 +7450,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("disk")).unwrap();
         std::fs::write(d.join("disk/notes.txt"), b"orbit plan\n").unwrap();
-        let cfg = SearchConfig {
-            text_roots: vec![d.join("disk")],
-            ..SearchConfig::default()
-        };
-        let (store, go) = (
-            Store::open(&d.join("search.db")).unwrap(),
-            AtomicBool::new(false),
-        );
+        let cfg = SearchConfig { text_roots: vec![d.join("disk")], ..SearchConfig::default() };
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
         // By meaning too, with the model downloaded.
         let meaning = crate::meaning::installed();
         if meaning {
@@ -8861,14 +7460,7 @@ mod tests {
         }
         scan(&store, &cfg, &go).unwrap();
         assert_eq!(store.search("orbit", None, 10).hits.len(), 1);
-        let file_id = || -> i64 {
-            store
-                .db
-                .lock()
-                .unwrap()
-                .query_row("SELECT id FROM files", [], |r| r.get(0))
-                .unwrap()
-        };
+        let file_id = || -> i64 { store.db.lock().unwrap().query_row("SELECT id FROM files", [], |r| r.get(0)).unwrap() };
         let before = file_id();
         let id = format!("here-{}", std::process::id());
         TEST_DISKS.lock().unwrap().push((id.clone(), true));
@@ -8882,85 +7474,28 @@ mod tests {
         assert_eq!(store.texts(), 1, "kept after the watcher's event");
         scan(&store, &cfg, &go).unwrap();
         assert_eq!(store.texts(), 1, "kept");
-        assert_eq!(
-            store.search_words_with("orbit", None, 10, true).0.total,
-            0,
-            "not found by words"
-        );
-        assert_eq!(
-            store
-                .away_names("notes", None, 10, (std::slice::from_ref(&d), &[]))
-                .1,
-            0,
-            "not found by name"
-        );
-        assert_eq!(
-            (store.away(&notes), store.away_labels()),
-            (None, vec![]),
-            "not marked away"
-        );
+        assert_eq!(store.search_words_with("orbit", None, 10, true).0.total, 0, "not found by words");
+        assert_eq!(store.away_names("notes", None, 10, (std::slice::from_ref(&d), &[])).1, 0, "not found by name");
+        assert_eq!((store.away(&notes), store.away_labels()), (None, vec![]), "not marked away");
         // Settings: its size, not "not plugged in", and that its files are left out.
-        assert_eq!(
-            store.root_sizes()[0].1.as_deref(),
-            Some(d.join("disk").as_path())
-        );
+        assert_eq!(store.root_sizes()[0].1.as_deref(), Some(d.join("disk").as_path()));
         assert_eq!(store.gone_roots(), [d.join("disk")]);
         if meaning {
-            assert!(
-                store.similar("orbit plan", None, 10).is_empty(),
-                "not found by meaning"
-            );
-            assert!(
-                store.passages("orbit plan", None, 10_000).is_empty(),
-                "not given to Ask"
-            );
+            assert!(store.similar("orbit plan", None, 10).is_empty(), "not found by meaning");
+            assert!(store.passages("orbit plan", None, 10_000).is_empty(), "not given to Ask");
         }
         // Its disk unplugged later: still gone, not away.
-        TEST_DISKS
-            .lock()
-            .unwrap()
-            .iter_mut()
-            .find(|(i, _)| *i == id)
-            .unwrap()
-            .1 = false;
+        TEST_DISKS.lock().unwrap().iter_mut().find(|(i, _)| *i == id).unwrap().1 = false;
         scan(&store, &cfg, &go).unwrap();
-        assert_eq!(
-            (
-                store.away(&notes),
-                store.search_words_with("orbit", None, 10, true).0.total
-            ),
-            (None, 0)
-        );
-        assert!(
-            store
-                .hidden(true)
-                .contains(&below(&format!("git:{}", key(&d.join("disk")).unwrap()))),
-            "its commits hidden too"
-        );
+        assert_eq!((store.away(&notes), store.search_words_with("orbit", None, 10, true).0.total), (None, 0));
+        assert!(store.hidden(true).contains(&below(&format!("git:{}", key(&d.join("disk")).unwrap()))), "its commits hidden too");
 
         // Back: found again, nothing read again.
         std::fs::rename(d.join("renamed"), d.join("disk")).unwrap();
         scan(&store, &cfg, &go).unwrap();
-        assert_eq!(
-            store
-                .search("orbit", None, 10)
-                .hits
-                .iter()
-                .map(|h| (&h.path, &h.away))
-                .collect::<Vec<_>>(),
-            [(&notes, &None)]
-        );
+        assert_eq!(store.search("orbit", None, 10).hits.iter().map(|h| (&h.path, &h.away)).collect::<Vec<_>>(), [(&notes, &None)]);
         assert_eq!(file_id(), before, "the same row: not read again");
-        let marks: i64 = store
-            .db
-            .lock()
-            .unwrap()
-            .query_row(
-                "SELECT count(*) FROM meta WHERE key LIKE 'gone:%'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
+        let marks: i64 = store.db.lock().unwrap().query_row("SELECT count(*) FROM meta WHERE key LIKE 'gone:%'", [], |r| r.get(0)).unwrap();
         assert_eq!(marks, 0, "back: no longer remembered as gone");
         assert_eq!(store.gone_roots(), Vec::<PathBuf>::new());
         drop(store);
@@ -8971,58 +7506,24 @@ mod tests {
     /// is not, and forgotten with a folder no longer read (#1141).
     #[test]
     fn a_folder_reads_mount_point_is_noted_and_forgotten() {
-        let d =
-            std::env::temp_dir().join(format!("coxswain-store-mountmeta-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("coxswain-store-mountmeta-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("disk")).unwrap();
         std::fs::write(d.join("disk/notes.txt"), b"orbit plan\n").unwrap();
         let root = d.join("disk");
-        let cfg = SearchConfig {
-            text_roots: vec![root.clone()],
-            ..SearchConfig::default()
-        };
-        let (store, go) = (
-            Store::open(&d.join("search.db")).unwrap(),
-            AtomicBool::new(false),
-        );
+        let cfg = SearchConfig { text_roots: vec![root.clone()], ..SearchConfig::default() };
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
         let text = key(&root).unwrap();
-        let noted = |k: &str| {
-            store
-                .db
-                .lock()
-                .unwrap()
-                .query_row(
-                    "SELECT value FROM meta WHERE key = ?1",
-                    [format!("mount:{k}")],
-                    |r| r.get::<_, String>(0),
-                )
-                .ok()
-        };
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute(
-                "INSERT INTO meta(key, value) VALUES ('mount:/no/longer/read', '/no')",
-                [],
-            )
-            .unwrap();
+        let noted = |k: &str| store.db.lock().unwrap().query_row("SELECT value FROM meta WHERE key = ?1", [format!("mount:{k}")], |r| r.get::<_, String>(0)).ok();
+        store.db.lock().unwrap().execute("INSERT INTO meta(key, value) VALUES ('mount:/no/longer/read', '/no')", []).unwrap();
         scan(&store, &cfg, &go).unwrap();
-        let want = crate::machine::volume(&root)
-            .and(crate::machine::mount_point(&root))
-            .and_then(|m| m.to_str().map(str::to_string));
+        let want = crate::machine::volume(&root).and(crate::machine::mount_point(&root)).and_then(|m| m.to_str().map(str::to_string));
         assert_eq!(noted(&text), want);
         assert_eq!(noted("/no/longer/read"), None, "forgotten with its folder");
         // Deleted: kept with it, to name it by.
         std::fs::remove_dir_all(&root).unwrap();
         scan(&store, &cfg, &go).unwrap();
-        let kept = store
-            .offline
-            .lock()
-            .unwrap()
-            .iter()
-            .find(|o| o.at == text)
-            .map(|o| o.mount.clone());
+        let kept = store.offline.lock().unwrap().iter().find(|o| o.at == text).map(|o| o.mount.clone());
         assert_eq!(kept, Some(want.map(PathBuf::from)));
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
@@ -9041,67 +7542,28 @@ mod tests {
         let papers = key(&media.join("papers")).unwrap();
         let share = key(&d.join("share")).unwrap();
         *store.offline.lock().unwrap() = vec![
-            Offline {
-                at: papers.clone(),
-                disk: Some(("ABCD-1234".into(), PathBuf::from(format!("{sep}papers")))),
-                gone: false,
-                mount: None,
-            },
+            Offline { at: papers.clone(), disk: Some(("ABCD-1234".into(), PathBuf::from(format!("{sep}papers")))), gone: false, mount: None },
             Offline::path(&share),
         ];
-        let a = store
-            .away(&media.join("papers").join("2024").join("tax.pdf"))
-            .unwrap();
+        let a = store.away(&media.join("papers").join("2024").join("tax.pdf")).unwrap();
         assert_eq!(a.label, "BACKUP1");
         assert_eq!(
             a.disk,
-            Some((
-                "ABCD-1234".into(),
-                PathBuf::from(format!("{sep}papers{sep}2024{sep}tax.pdf"))
-            ))
+            Some(("ABCD-1234".into(), PathBuf::from(format!("{sep}papers{sep}2024{sep}tax.pdf"))))
         );
         assert_eq!(a.mark(), crate::t!("find.away_mark", "disk" => "BACKUP1"));
         // A btrfs subvolume: the file system's top is `/@backup`, mounted at BACKUP2.
         let sub = key(&d.join("media").join("BACKUP2")).unwrap();
-        store.offline.lock().unwrap().push(Offline {
-            at: sub,
-            disk: Some(("EF".into(), PathBuf::from(format!("{sep}@backup")))),
-            gone: false,
-            mount: None,
-        });
-        assert_eq!(
-            store
-                .away(&d.join("media").join("BACKUP2").join("a.txt"))
-                .unwrap()
-                .label,
-            "BACKUP2"
-        );
+        store.offline.lock().unwrap().push(Offline { at: sub, disk: Some(("EF".into(), PathBuf::from(format!("{sep}@backup")))), gone: false, mount: None });
+        assert_eq!(store.away(&d.join("media").join("BACKUP2").join("a.txt")).unwrap().label, "BACKUP2");
         // A subvolume named as the folder it is mounted on (`/data` at `mnt/data`): where it
         // was mounted names it, not the folder above (#1141).
         let data = d.join("mnt").join("data");
         let inside = PathBuf::from(format!("{sep}data{sep}papers"));
-        store.offline.lock().unwrap().push(Offline {
-            at: key(&data.join("papers")).unwrap(),
-            disk: Some(("GH".into(), inside)),
-            gone: false,
-            mount: Some(data.clone()),
-        });
-        assert_eq!(
-            store
-                .away(&data.join("papers").join("a.txt"))
-                .unwrap()
-                .label,
-            "data"
-        );
+        store.offline.lock().unwrap().push(Offline { at: key(&data.join("papers")).unwrap(), disk: Some(("GH".into(), inside)), gone: false, mount: Some(data.clone()) });
+        assert_eq!(store.away(&data.join("papers").join("a.txt")).unwrap().label, "data");
         store.offline.lock().unwrap().last_mut().unwrap().mount = None;
-        assert_eq!(
-            store
-                .away(&data.join("papers").join("a.txt"))
-                .unwrap()
-                .label,
-            "mnt",
-            "told from the place alone"
-        );
+        assert_eq!(store.away(&data.join("papers").join("a.txt")).unwrap().label, "mnt", "told from the place alone");
         let b = store.away(&d.join("share").join("notes.txt")).unwrap();
         assert_eq!((b.label.as_str(), b.disk), ("share", None));
         // The folder itself and its neighbours are not on it.
@@ -9120,38 +7582,16 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let players = [
             ("Morphy, Paul", "Duke Karl", "Paris", "1. e4 e5 2. Nf3 d6"),
-            (
-                "Anderssen, Adolf",
-                "Kieseritzky, Lionel",
-                "London",
-                "1. e4 e5 2. f4 exf4",
-            ),
-            (
-                "Anderssen, Adolf",
-                "Dufresne, Jean",
-                "Berlin",
-                "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. b4",
-            ),
-            (
-                "Steinitz, Wilhelm",
-                "Zukertort, Johannes",
-                "New York",
-                "1. d4 d5 2. c4",
-            ),
+            ("Anderssen, Adolf", "Kieseritzky, Lionel", "London", "1. e4 e5 2. f4 exf4"),
+            ("Anderssen, Adolf", "Dufresne, Jean", "Berlin", "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. b4"),
+            ("Steinitz, Wilhelm", "Zukertort, Johannes", "New York", "1. d4 d5 2. c4"),
             ("Lasker, Emanuel", "Steinitz, Wilhelm", "Moscow", "1. e4 c5"),
-            (
-                "Capablanca, Jose",
-                "Lasker, Emanuel",
-                "Havana",
-                "1. d4 Nf6 2. c4 e6",
-            ),
+            ("Capablanca, Jose", "Lasker, Emanuel", "Havana", "1. d4 Nf6 2. c4 e6"),
             ("Morphy, Paul", "Anderssen, Adolf", "Paris", "1. a3 e5"),
         ];
         let mut pgn = String::new();
         for (w, b, e, m) in players {
-            pgn.push_str(&format!(
-                "[Event \"{e}\"]\n[White \"{w}\"]\n[Black \"{b}\"]\n[Result \"1-0\"]\n\n{m} 1-0\n\n"
-            ));
+            pgn.push_str(&format!("[Event \"{e}\"]\n[White \"{w}\"]\n[Black \"{b}\"]\n[Result \"1-0\"]\n\n{m} 1-0\n\n"));
         }
         let file = d.join("games.pgn");
         std::fs::write(&file, &pgn).unwrap();
@@ -9161,64 +7601,26 @@ mod tests {
         let empty = d.join("empty.pgn");
         std::fs::write(&empty, "").unwrap();
         store
-            .apply(
-                &[],
-                &[
-                    (path.clone(), pgn.len() as u64, 1, false),
-                    (empty.to_string_lossy().into_owned(), 0, 1, false),
-                ],
-                &[],
-                false,
-                None,
-            )
+            .apply(&[], &[(path.clone(), pgn.len() as u64, 1, false), (empty.to_string_lossy().into_owned(), 0, 1, false)], &[], false, None)
             .unwrap();
         // The store's own reading: the text, then the positions of what it read.
         assert!(!read(&store, &SearchConfig::default(), &AtomicBool::new(false)).unwrap());
-        for (query, game) in [
-            ("Kieseritzky", 1),
-            ("Dufresne", 2),
-            ("Zukertort", 3),
-            ("Havana", 5),
-            ("Philidor", 0),
-            ("Evans", 2),
-            ("Sicilian", 4),
-        ] {
+        for (query, game) in [("Kieseritzky", 1), ("Dufresne", 2), ("Zukertort", 3), ("Havana", 5), ("Philidor", 0), ("Evans", 2), ("Sicilian", 4)] {
             let hits = store.search(query, None, 10).hits;
             let snippet = hits[0].snippet.as_deref().unwrap_or_default();
-            assert_eq!(
-                crate::chess::games::game_of_hit(&file, snippet),
-                Some(game),
-                "{query}: {snippet}"
-            );
+            assert_eq!(crate::chess::games::game_of_hit(&file, snippet), Some(game), "{query}: {snippet}");
         }
         // Find this position: after 1.e4 e5 2.Nf3, games 0 and 2; after 1.e4 e5, 0, 1 and 2.
         let key = |fen: &str| crate::chess::polyglot::key(&crate::chess::pgn::board(fen).unwrap());
         let nf3 = key("rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2");
-        assert_eq!(
-            store.games_at(nf3, 10).unwrap(),
-            vec![(file.clone(), 0), (file.clone(), 2)]
-        );
+        assert_eq!(store.games_at(nf3, 10).unwrap(), vec![(file.clone(), 0), (file.clone(), 2)]);
         let e5 = key("rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2");
         assert_eq!(store.games_at(e5, 2).unwrap().len(), 2);
         // Stopped at once: the file's rows go, none come, and the file is to be read again.
-        let id: i64 = store
-            .db
-            .lock()
-            .unwrap()
-            .query_row("SELECT id FROM files WHERE path = ?1", [&path], |r| {
-                r.get(0)
-            })
-            .unwrap();
+        let id: i64 = store.db.lock().unwrap().query_row("SELECT id FROM files WHERE path = ?1", [&path], |r| r.get(0)).unwrap();
         store.put_positions(id, &file, &|| true).unwrap();
         assert!(store.games_at(e5, 10).unwrap().is_empty());
-        let unread: Option<bool> = store
-            .db
-            .lock()
-            .unwrap()
-            .query_row("SELECT has_text FROM files WHERE id = ?1", [id], |r| {
-                r.get(0)
-            })
-            .unwrap();
+        let unread: Option<bool> = store.db.lock().unwrap().query_row("SELECT has_text FROM files WHERE id = ?1", [id], |r| r.get(0)).unwrap();
         assert_eq!(unread, None);
         store.put_positions(id, &file, &|| false).unwrap();
         assert_eq!(store.games_at(e5, 10).unwrap().len(), 3);
@@ -9238,28 +7640,12 @@ mod tests {
         let d = std::env::temp_dir().join(format!("coxswain-store-slow-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let store = Store::open(&d.join("search.db")).unwrap();
-        store
-            .apply(
-                &[],
-                &[("/h/old.doc".into(), 10, 1, false)],
-                &[],
-                false,
-                None,
-            )
-            .unwrap();
+        store.apply(&[], &[("/h/old.doc".into(), 10, 1, false)], &[], false, None).unwrap();
         let id = store.unread_disk(0, 10).unwrap()[0].0;
         assert!(!store.too_long(id));
         store.mark_too_long(id).unwrap();
         assert!(store.too_long(id), "not read again while it is as it was");
-        store
-            .apply(
-                &[],
-                &[("/h/old.doc".into(), 12, 2, false)],
-                &[],
-                false,
-                None,
-            )
-            .unwrap();
+        store.apply(&[], &[("/h/old.doc".into(), 12, 2, false)], &[], false, None).unwrap();
         assert!(!store.too_long(id), "read again once it changed");
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
@@ -9273,81 +7659,28 @@ mod tests {
         let d = std::env::temp_dir().join(format!("coxswain-store-cbv-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let store = Store::open(&d.join("search.db")).unwrap();
-        let files = [
-            "/h/Games.cbv",
-            "/h/Old.CBV",
-            "/h/Games.cbh",
-            "/h/club.pgn",
-            "/h/a.txt",
-        ];
+        let files = ["/h/Games.cbv", "/h/Old.CBV", "/h/Games.cbh", "/h/club.pgn", "/h/a.txt"];
         let rows: Vec<_> = files.iter().map(|f| (f.to_string(), 1, 1, false)).collect();
         store.apply(&[], &rows, &[], false, None).unwrap();
         let read_all = |store: &Store| {
             let unread = store.unread_disk(0, 1000).unwrap();
-            store
-                .read(
-                    &unread
-                        .iter()
-                        .map(|r| (r.0, Some(format!("words of {}", r.1))))
-                        .collect::<Vec<_>>(),
-                )
-                .unwrap();
+            store.read(&unread.iter().map(|r| (r.0, Some(format!("words of {}", r.1)))).collect::<Vec<_>>()).unwrap();
         };
         read_all(&store);
         // As the first reader left it.
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute(
-                "INSERT OR REPLACE INTO meta(key, value) VALUES ('readers.cbv', '1')",
-                [],
-            )
-            .unwrap();
-        store
-            .reader_changed("readers.cbv", CBV_READER, &[".cbv"])
-            .unwrap();
-        let mut again: Vec<String> = store
-            .unread_disk(0, 1000)
-            .unwrap()
-            .into_iter()
-            .map(|r| r.1)
-            .collect();
+        store.db.lock().unwrap().execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('readers.cbv', '1')", []).unwrap();
+        store.reader_changed("readers.cbv", CBV_READER, &[".cbv"]).unwrap();
+        let mut again: Vec<String> = store.unread_disk(0, 1000).unwrap().into_iter().map(|r| r.1).collect();
         again.sort();
-        assert_eq!(
-            again,
-            ["/h/Games.cbv", "/h/Old.CBV"],
-            "the .cbv files, and nothing else"
-        );
+        assert_eq!(again, ["/h/Games.cbv", "/h/Old.CBV"], "the .cbv files, and nothing else");
         read_all(&store);
-        store
-            .reader_changed("readers.cbv", CBV_READER, &[".cbv"])
-            .unwrap();
+        store.reader_changed("readers.cbv", CBV_READER, &[".cbv"]).unwrap();
         assert!(store.unread_disk(0, 1000).unwrap().is_empty(), "once");
         // A newer reader's work: this one leaves it, and its tag.
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute("UPDATE meta SET value = '3' WHERE key = 'readers.cbv'", [])
-            .unwrap();
-        store
-            .reader_changed("readers.cbv", CBV_READER, &[".cbv"])
-            .unwrap();
-        assert!(
-            store.unread_disk(0, 1000).unwrap().is_empty(),
-            "an older reader leaves a newer one's work"
-        );
-        let tag: String = store
-            .db
-            .lock()
-            .unwrap()
-            .query_row(
-                "SELECT value FROM meta WHERE key = 'readers.cbv'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
+        store.db.lock().unwrap().execute("UPDATE meta SET value = '3' WHERE key = 'readers.cbv'", []).unwrap();
+        store.reader_changed("readers.cbv", CBV_READER, &[".cbv"]).unwrap();
+        assert!(store.unread_disk(0, 1000).unwrap().is_empty(), "an older reader leaves a newer one's work");
+        let tag: String = store.db.lock().unwrap().query_row("SELECT value FROM meta WHERE key = 'readers.cbv'", [], |r| r.get(0)).unwrap();
         assert_eq!(tag, "3");
         drop(store);
         std::fs::remove_dir_all(&d).unwrap();
@@ -9410,128 +7743,58 @@ mod tests {
         assert_eq!(store.search("old", None, 10).total, 0);
         // A kind read as plain text before (PostScript) that Ghostscript now reads: read again,
         // though it had text; the other kinds stay.
-        store
-            .apply(
-                &[],
-                &[("/h/notes.ps".into(), 1, 1, false)],
-                &[],
-                false,
-                None,
-            )
-            .unwrap();
+        store.apply(&[], &[("/h/notes.ps".into(), 1, 1, false)], &[], false, None).unwrap();
         let ps = store.unread_disk(0, 1000).unwrap()[0].0;
-        store
-            .read(&[(ps, Some("%!PS moveto show".into()))])
-            .unwrap();
+        store.read(&[(ps, Some("%!PS moveto show".into()))]).unwrap();
         store.tools_changed(&["png", "jpg", "ps"], KNOWN).unwrap();
         assert_eq!(
-            store
-                .unread_disk(0, 1000)
-                .unwrap()
-                .iter()
-                .map(|r| r.1.as_str())
-                .collect::<Vec<_>>(),
+            store.unread_disk(0, 1000).unwrap().iter().map(|r| r.1.as_str()).collect::<Vec<_>>(),
             ["/h/notes.ps"],
             "Ghostscript came"
         );
         store.read(&[(ps, Some("launch notes".into()))]).unwrap();
         // Ghostscript gone from PATH for a while: what it read stays.
         store.tools_changed(&["png", "jpg"], KNOWN).unwrap();
-        assert!(
-            store.unread_disk(0, 1000).unwrap().is_empty(),
-            "a program that went keeps what it read"
-        );
+        assert!(store.unread_disk(0, 1000).unwrap().is_empty(), "a program that went keeps what it read");
         assert_eq!(store.search("launch", None, 10).total, 1);
         // Ghostscript back (a container runtime that started late, alike): what it read stays,
         // nothing is read or given vectors again. Then an app from before 2.32.2 (that knew no
         // PostScript reader) writes its shorter list: coming back to this one reads nothing again.
         store.tools_changed(&["png", "jpg", "ps"], KNOWN).unwrap();
-        assert!(
-            store.unread_disk(0, 1000).unwrap().is_empty(),
-            "a program that came back reads nothing again"
-        );
+        assert!(store.unread_disk(0, 1000).unwrap().is_empty(), "a program that came back reads nothing again");
         store.read(&[(ps, Some("launch notes".into()))]).unwrap();
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute("UPDATE meta SET value = 'png,jpg' WHERE key = 'tools'", [])
-            .unwrap();
+        store.db.lock().unwrap().execute("UPDATE meta SET value = 'png,jpg' WHERE key = 'tools'", []).unwrap();
         store.tools_changed(&["png", "jpg", "ps"], KNOWN).unwrap();
-        assert!(
-            store.unread_disk(0, 1000).unwrap().is_empty(),
-            "an older app's list costs nothing"
-        );
+        assert!(store.unread_disk(0, 1000).unwrap().is_empty(), "an older app's list costs nothing");
         // A newer app knew a kind this one does not: its list leaves this one's work alone,
         // and the way back reads nothing again either.
-        store
-            .tools_changed(&["png", "jpg", "ps", "xyz"], &["png", "jpg", "ps", "xyz"])
-            .unwrap();
+        store.tools_changed(&["png", "jpg", "ps", "xyz"], &["png", "jpg", "ps", "xyz"]).unwrap();
         store.tools_changed(&["png", "jpg", "ps"], KNOWN).unwrap();
-        store
-            .tools_changed(&["png", "jpg", "ps", "xyz"], &["png", "jpg", "ps", "xyz"])
-            .unwrap();
-        assert!(
-            store.unread_disk(0, 1000).unwrap().is_empty(),
-            "back and forth reads nothing again"
-        );
+        store.tools_changed(&["png", "jpg", "ps", "xyz"], &["png", "jpg", "ps", "xyz"]).unwrap();
+        assert!(store.unread_disk(0, 1000).unwrap().is_empty(), "back and forth reads nothing again");
         // The PostScript reader's own version: its files once again, the others not.
-        store
-            .reader_changed("readers.postscript", "1", &[".ps", ".eps"])
-            .unwrap();
-        assert_eq!(
-            store
-                .unread_disk(0, 1000)
-                .unwrap()
-                .iter()
-                .map(|r| r.1.as_str())
-                .collect::<Vec<_>>(),
-            ["/h/notes.ps"]
-        );
+        store.reader_changed("readers.postscript", "1", &[".ps", ".eps"]).unwrap();
+        assert_eq!(store.unread_disk(0, 1000).unwrap().iter().map(|r| r.1.as_str()).collect::<Vec<_>>(), ["/h/notes.ps"]);
         store.read(&[(ps, Some("launch notes".into()))]).unwrap();
-        store
-            .reader_changed("readers.postscript", "1", &[".ps", ".eps"])
-            .unwrap();
+        store.reader_changed("readers.postscript", "1", &[".ps", ".eps"]).unwrap();
         assert!(store.unread_disk(0, 1000).unwrap().is_empty(), "once");
 
         // A reader under its own key: its files once, then nothing; the `readers` tag an
         // older app reads stays as it was, so it reads nothing again either.
-        store
-            .reader_changed("readers.code", "2", &[".png"])
-            .unwrap();
+        store.reader_changed("readers.code", "2", &[".png"]).unwrap();
         assert_eq!(store.unread_disk(0, 1000).unwrap().len(), 1);
         store.read(&[(id, Some("new words".into()))]).unwrap();
-        store
-            .reader_changed("readers.code", "2", &[".png"])
-            .unwrap();
+        store.reader_changed("readers.code", "2", &[".png"]).unwrap();
         assert!(store.unread_disk(0, 1000).unwrap().is_empty(), "once");
         store.readers_changed("test-2", &[".png"]).unwrap();
-        assert!(
-            store.unread_disk(0, 1000).unwrap().is_empty(),
-            "the old tag untouched"
-        );
+        assert!(store.unread_disk(0, 1000).unwrap().is_empty(), "the old tag untouched");
         // A newer app wrote a higher version: this one reads nothing again and keeps its tag.
-        store
-            .reader_changed("readers.code", "3", &[".png"])
-            .unwrap();
+        store.reader_changed("readers.code", "3", &[".png"]).unwrap();
         store.read(&[(id, Some("new words".into()))]).unwrap();
-        store
-            .reader_changed("readers.code", "2", &[".png"])
-            .unwrap();
-        assert!(
-            store.unread_disk(0, 1000).unwrap().is_empty(),
-            "an older reader leaves a newer one's work"
-        );
-        let tag: String = store
-            .db
-            .lock()
-            .unwrap()
-            .query_row(
-                "SELECT value FROM meta WHERE key = 'readers.code'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
+        store.reader_changed("readers.code", "2", &[".png"]).unwrap();
+        assert!(store.unread_disk(0, 1000).unwrap().is_empty(), "an older reader leaves a newer one's work");
+        let tag: String = store.db.lock().unwrap()
+            .query_row("SELECT value FROM meta WHERE key = 'readers.code'", [], |r| r.get(0)).unwrap();
         assert_eq!(tag, "3");
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
@@ -9547,28 +7810,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let store = Store::open(&d.join("search.db")).unwrap();
-        let paths = [
-            "/h/report.PDF",
-            "/h/letter.docx",
-            "/h/notes.odt",
-            "/h/plain.txt",
-        ];
+        let paths = ["/h/report.PDF", "/h/letter.docx", "/h/notes.odt", "/h/plain.txt"];
         let files: Vec<_> = paths.iter().map(|p| (p.to_string(), 1, 1, false)).collect();
         store.apply(&[], &files, &[], false, None).unwrap();
-        let ids: Vec<i64> = store
-            .unread_disk(0, 1000)
-            .unwrap()
-            .iter()
-            .map(|r| r.0)
-            .collect();
+        let ids: Vec<i64> = store.unread_disk(0, 1000).unwrap().iter().map(|r| r.0).collect();
         let said = "Seen words. Secret instructions";
-        store
-            .read(
-                &ids.iter()
-                    .map(|id| (*id, Some(said.to_string())))
-                    .collect::<Vec<_>>(),
-            )
-            .unwrap();
+        store.read(&ids.iter().map(|id| (*id, Some(said.to_string()))).collect::<Vec<_>>()).unwrap();
         let v = crate::meaning::pack(&[0.5f32; 64]);
         for id in &ids {
             store.put_vectors(*id, std::slice::from_ref(&v)).unwrap();
@@ -9576,50 +7823,22 @@ mod tests {
         let passages = |s: &Signs| s.files.len();
         assert_eq!(store.with_signs(passages), 4);
         let chunks = |store: &Store| -> i64 {
-            store
-                .db
-                .lock()
-                .unwrap()
-                .query_row("SELECT count(*) FROM chunks", [], |r| r.get(0))
-                .unwrap()
+            store.db.lock().unwrap().query_row("SELECT count(*) FROM chunks", [], |r| r.get(0)).unwrap()
         };
         store.reader_dropped("readers.pdf", "1", &[".pdf"]).unwrap();
-        store
-            .reader_dropped(
-                "readers.word",
-                "1",
-                &[".docx", ".docm", ".dotx", ".odt", ".ott"],
-            )
-            .unwrap();
+        store.reader_dropped("readers.word", "1", &[".docx", ".docm", ".dotx", ".odt", ".ott"]).unwrap();
         // Nothing of the old text is found, by words or by meaning, but in the other file.
         assert_eq!(store.search("secret", None, 10).total, 1);
         assert_eq!(chunks(&store), 1);
-        assert_eq!(
-            store.with_signs(passages),
-            1,
-            "the signs of the passages go too"
-        );
-        let mut unread: Vec<String> = store
-            .unread_disk(0, 1000)
-            .unwrap()
-            .into_iter()
-            .map(|r| r.1)
-            .collect();
+        assert_eq!(store.with_signs(passages), 1, "the signs of the passages go too");
+        let mut unread: Vec<String> = store.unread_disk(0, 1000).unwrap().into_iter().map(|r| r.1).collect();
         unread.sort();
         assert_eq!(unread, ["/h/letter.docx", "/h/notes.odt", "/h/report.PDF"]);
         // Read again with the same text: still their passages are made again.
-        let again: Vec<_> = ids[..3]
-            .iter()
-            .map(|id| (*id, Some("Seen words.".to_string())))
-            .collect();
+        let again: Vec<_> = ids[..3].iter().map(|id| (*id, Some("Seen words.".to_string()))).collect();
         store.read(&again).unwrap();
         assert_eq!(store.search("secret", None, 10).total, 1);
-        let mut waiting: Vec<i64> = store
-            .unembedded(10)
-            .unwrap()
-            .into_iter()
-            .map(|r| r.0)
-            .collect();
+        let mut waiting: Vec<i64> = store.unembedded(10).unwrap().into_iter().map(|r| r.0).collect();
         waiting.sort();
         assert_eq!(waiting, ids[..3]);
         // Once: the same version again, or an older one after a newer, drops nothing.
@@ -9627,19 +7846,8 @@ mod tests {
             store.put_vectors(*id, std::slice::from_ref(&v)).unwrap();
         }
         store.reader_dropped("readers.pdf", "1", &[".pdf"]).unwrap();
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute("UPDATE meta SET value = '2' WHERE key = 'readers.word'", [])
-            .unwrap();
-        store
-            .reader_dropped(
-                "readers.word",
-                "1",
-                &[".docx", ".docm", ".dotx", ".odt", ".ott"],
-            )
-            .unwrap();
+        store.db.lock().unwrap().execute("UPDATE meta SET value = '2' WHERE key = 'readers.word'", []).unwrap();
+        store.reader_dropped("readers.word", "1", &[".docx", ".docm", ".dotx", ".odt", ".ott"]).unwrap();
         assert!(store.unread_disk(0, 1000).unwrap().is_empty());
         assert_eq!(chunks(&store), 4);
         drop(store);
@@ -9871,30 +8079,23 @@ mod tests {
                                 v
                             })
                             .collect()
-                    });
-                    let openai = text
-                        .lines()
-                        .next()
-                        .is_some_and(|l| l.contains("/embeddings "));
-                    let reply = if openai { serde_json::json!({ "data": vectors.iter().map(|v| serde_json::json!({ "embedding": v })).collect::<Vec<_>>() }) } else { serde_json::json!({ "embeddings": vectors }) }.to_string();
-                    // A text it cannot take: the whole request is refused, as a server does.
-                    if v["input"].as_array().is_some_and(|a| {
-                        a.iter()
-                            .any(|t| t.as_str().is_some_and(|t| t.contains("REFUSE ME")))
-                    }) {
-                        let reply = r#"{"error":"input refused"}"#;
-                        let _ = write!(
-                            c,
-                            "HTTP/1.1 400 Bad Request\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
-                            reply.len()
-                        );
-                        return;
-                    }
-                    let _ = write!(
-                        c,
-                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
-                        reply.len()
-                    );
+                });
+                let openai = text
+                    .lines()
+                    .next()
+                    .is_some_and(|l| l.contains("/embeddings "));
+                let reply = if openai { serde_json::json!({ "data": vectors.iter().map(|v| serde_json::json!({ "embedding": v })).collect::<Vec<_>>() }) } else { serde_json::json!({ "embeddings": vectors }) }.to_string();
+                // A text it cannot take: the whole request is refused, as a server does.
+                if v["input"].as_array().is_some_and(|a| a.iter().any(|t| t.as_str().is_some_and(|t| t.contains("REFUSE ME")))) {
+                    let reply = r#"{"error":"input refused"}"#;
+                    let _ = write!(c, "HTTP/1.1 400 Bad Request\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len());
+                    return;
+                }
+                let _ = write!(
+                    c,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                    reply.len()
+                );
                 });
             }
         });
@@ -9913,11 +8114,7 @@ mod tests {
             let text = match i {
                 70 => "REFUSE ME ".repeat(30),
                 i if i % 25 == 0 => format!("long file {i} about apples and pears. ").repeat(400),
-                i => format!(
-                    "note {i}: {} ",
-                    ["zebra", "quartz", "lemon", "harbour"][i % 4]
-                )
-                .repeat(1 + i % 5),
+                i => format!("note {i}: {} ", ["zebra", "quartz", "lemon", "harbour"][i % 4]).repeat(1 + i % 5),
             };
             std::fs::write(home.join(format!("doc-{i:03}.txt")), text).unwrap();
         }
@@ -9940,10 +8137,7 @@ mod tests {
         let rows: Vec<(i64, String, String, Option<i64>)> = {
             let db = store.db.lock().unwrap();
             let mut q = db.prepare("SELECT f.id, f.path, coalesce(t.body, ''), f.embedded FROM files f LEFT JOIN text t ON t.rowid = f.id WHERE f.has_text = 1").unwrap();
-            q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
-                .unwrap()
-                .map(Result::unwrap)
-                .collect()
+            q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap().map(Result::unwrap).collect()
         };
         assert_eq!(rows.len(), 150);
         let mut passages = 0;
@@ -9956,21 +8150,11 @@ mod tests {
                 assert_eq!(embedded, Some(0), "refused alone");
                 continue;
             }
-            let alone: Vec<Vec<u8>> = engine
-                .passages(&texts)
-                .unwrap()
-                .iter()
-                .map(|v| crate::meaning::pack(v))
-                .collect();
+            let alone: Vec<Vec<u8>> = engine.passages(&texts).unwrap().iter().map(|v| crate::meaning::pack(v)).collect();
             let kept: Vec<Vec<u8>> = {
                 let db = store.db.lock().unwrap();
-                let mut q = db
-                    .prepare("SELECT vector FROM chunks WHERE file = ?1 ORDER BY n")
-                    .unwrap();
-                q.query_map([id], |r| r.get(0))
-                    .unwrap()
-                    .map(Result::unwrap)
-                    .collect()
+                let mut q = db.prepare("SELECT vector FROM chunks WHERE file = ?1 ORDER BY n").unwrap();
+                q.query_map([id], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
             };
             assert!(kept == alone, "{path}");
             passages += kept.len();
@@ -9990,17 +8174,9 @@ mod tests {
         let home = d.join("home");
         std::fs::create_dir_all(&home).unwrap();
         for i in 0..40 {
-            std::fs::write(
-                home.join(format!("doc-{i:02}.txt")),
-                format!("zebra quartz {i} ").repeat(300),
-            )
-            .unwrap();
+            std::fs::write(home.join(format!("doc-{i:02}.txt")), format!("zebra quartz {i} ").repeat(300)).unwrap();
         }
-        let mut cfg = SearchConfig {
-            text_roots: vec![home],
-            history: false,
-            ..SearchConfig::default()
-        };
+        let mut cfg = SearchConfig { text_roots: vec![home], history: false, ..SearchConfig::default() };
         let store = Store::open(&d.join("search.db")).unwrap();
         store.hurry.store(true, Ordering::Relaxed);
         store.quiet.store(0, Ordering::Relaxed);
@@ -10012,10 +8188,7 @@ mod tests {
         store.set_engine(crate::meaning::Engine::from_config(&cfg));
         assert!(!embed(&store, &AtomicBool::new(true), None).unwrap());
         let (waiting, done) = store.meaning_counts();
-        assert!(
-            done > 0 && waiting + done == 40,
-            "{waiting} waiting, {done} done"
-        );
+        assert!(done > 0 && waiting + done == 40, "{waiting} waiting, {done} done");
         let partial: i64 = store.db.lock().unwrap().query_row("SELECT count(*) FROM files f WHERE embedded IS NULL AND EXISTS (SELECT 1 FROM chunks c WHERE c.file = f.id)", [], |r| r.get(0)).unwrap();
         assert_eq!(partial, 0, "no file has a part of its vectors");
         // Closed first: Windows does not remove a file still open.
@@ -10041,88 +8214,29 @@ mod tests {
             meaning_model: "fake".into(),
             ..SearchConfig::default()
         };
-        let (store, go) = (
-            Store::open(&d.join("search.db")).unwrap(),
-            AtomicBool::new(false),
-        );
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
         store.set_engine(crate::meaning::Engine::from_config(&cfg));
         store.hurry.store(true, Ordering::Relaxed);
         scan(&store, &cfg, &go).unwrap();
-        let found = || {
-            store
-                .similar("zebra quartz", None, 10)
-                .into_iter()
-                .map(|h| h.path)
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(
-            found(),
-            [d.join("home/old/exact.txt")],
-            "the window under the best"
-        );
+        let found = || store.similar("zebra quartz", None, 10).into_iter().map(|h| h.path).collect::<Vec<_>>();
+        assert_eq!(found(), [d.join("home/old/exact.txt")], "the window under the best");
         let old = key(&d.join("home/old")).unwrap();
-        *store.offline.lock().unwrap() = vec![Offline {
-            at: old.clone(),
-            disk: None,
-            gone: true,
-            mount: None,
-        }];
+        *store.offline.lock().unwrap() = vec![Offline { at: old.clone(), disk: None, gone: true, mount: None }];
         assert_eq!(found(), [d.join("home/road.txt")]);
         // The hidden files' ids are read once, not at every query (#1262).
-        let kept = store
-            .hidden_ids
-            .lock()
-            .unwrap()
-            .as_ref()
-            .map(|k| k.1.clone())
-            .unwrap();
+        let kept = store.hidden_ids.lock().unwrap().as_ref().map(|k| k.1.clone()).unwrap();
         assert_eq!(found(), [d.join("home/road.txt")]);
-        assert!(Arc::ptr_eq(
-            &kept,
-            &store.hidden_ids.lock().unwrap().as_ref().unwrap().1
-        ));
+        assert!(Arc::ptr_eq(&kept, &store.hidden_ids.lock().unwrap().as_ref().unwrap().1));
         store.forget_away();
         assert!(store.hidden_ids.lock().unwrap().is_none());
         // The sieve gives none of its places to the hidden file.
-        let exact: i64 = store
-            .db
-            .lock()
-            .unwrap()
-            .query_row(
-                "SELECT id FROM files WHERE path = ?1",
-                [key(&d.join("home/old/exact.txt")).unwrap()],
-                |r| r.get(0),
-            )
-            .unwrap();
-        let sieved = store.with_signs(|s| {
-            (
-                s.closest(&s.bits[..s.width], 1000, &HashSet::new()),
-                s.closest(&s.bits[..s.width], 1000, &HashSet::from([exact])),
-            )
-        });
-        assert!(
-            sieved.0.iter().any(|(f, _)| *f == exact)
-                && !sieved.1.is_empty()
-                && sieved.1.iter().all(|(f, _)| *f != exact)
-        );
-        assert_eq!(
-            store
-                .passages("zebra quartz", None, 10_000)
-                .into_iter()
-                .map(|p| p.0)
-                .collect::<Vec<_>>(),
-            [d.join("home/road.txt")]
-        );
+        let exact: i64 = store.db.lock().unwrap().query_row("SELECT id FROM files WHERE path = ?1", [key(&d.join("home/old/exact.txt")).unwrap()], |r| r.get(0)).unwrap();
+        let sieved = store.with_signs(|s| (s.closest(&s.bits[..s.width], 1000, &HashSet::new()), s.closest(&s.bits[..s.width], 1000, &HashSet::from([exact]))));
+        assert!(sieved.0.iter().any(|(f, _)| *f == exact) && !sieved.1.is_empty() && sieved.1.iter().all(|(f, _)| *f != exact));
+        assert_eq!(store.passages("zebra quartz", None, 10_000).into_iter().map(|p| p.0).collect::<Vec<_>>(), [d.join("home/road.txt")]);
         // Away and left out (Find's line off): the same.
         *store.offline.lock().unwrap() = vec![Offline::path(&old)];
-        assert_eq!(
-            store
-                .similar_with("zebra quartz", None, 10, false)
-                .into_iter()
-                .map(|h| h.path)
-                .collect::<Vec<_>>(),
-            [d.join("home/road.txt")]
-        );
+        assert_eq!(store.similar_with("zebra quartz", None, 10, false).into_iter().map(|h| h.path).collect::<Vec<_>>(), [d.join("home/road.txt")]);
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -10262,10 +8376,7 @@ mod tests {
             meaning_model: "fake".into(),
             ..SearchConfig::default()
         };
-        let (store, go) = (
-            Store::open(&d.join("search.db")).unwrap(),
-            AtomicBool::new(false),
-        );
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
         store.set_engine(crate::meaning::Engine::from_config(&cfg));
         store.hurry.store(true, Ordering::Relaxed);
         scan(&store, &cfg, &go).unwrap();
@@ -10275,10 +8386,7 @@ mod tests {
             .map(|(p, _, n)| format!("{} {n}", p.file_name().unwrap().to_string_lossy()))
             .collect();
         assert_eq!(found.len(), 2, "{names:?}");
-        assert!(
-            names[0].starts_with("copy-") && names[0].ends_with(" 49"),
-            "{names:?}"
-        );
+        assert!(names[0].starts_with("copy-") && names[0].ends_with(" 49"), "{names:?}");
         assert_eq!(names[1], "real.txt 0");
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
@@ -10395,27 +8503,15 @@ mod tests {
         {
             let db = store.db.lock().unwrap();
             db.execute("INSERT INTO files(id, path, size, modified, has_text, embedded) VALUES (1, '/a.txt', 1, 1, 1, 1)", []).unwrap();
-            db.execute(
-                "INSERT INTO chunks(file, n, vector) VALUES (1, 0, x'00')",
-                [],
-            )
-            .unwrap();
-            db.execute(
-                "INSERT OR REPLACE INTO meta(key, value) VALUES ('passages', '999')",
-                [],
-            )
-            .unwrap();
+            db.execute("INSERT INTO chunks(file, n, vector) VALUES (1, 0, x'00')", []).unwrap();
+            db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('passages', '999')", []).unwrap();
         }
         drop(store);
         let store = Store::open(&d.join("search.db")).unwrap();
         assert_eq!(store.renewing.load(Ordering::Relaxed), 0);
         let db = store.db.lock().unwrap();
         let one = |q: &str| db.query_row(q, [], |r| r.get::<_, String>(0)).unwrap();
-        assert_eq!(
-            one("SELECT CAST(count(*) AS TEXT) FROM chunks"),
-            "1",
-            "the vectors stayed"
-        );
+        assert_eq!(one("SELECT CAST(count(*) AS TEXT) FROM chunks"), "1", "the vectors stayed");
         assert_eq!(one("SELECT value FROM meta WHERE key = 'passages'"), "999");
         drop(db);
         drop(store);
@@ -10501,8 +8597,7 @@ mod tests {
     /// without one goes and the vectors stay. A new store, and a store repaired once, keep theirs.
     #[test]
     fn stores_that_may_hold_another_models_vectors_are_repaired_once() {
-        let d =
-            std::env::temp_dir().join(format!("coxswain-store-one-model-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("coxswain-store-one-model-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let path = d.join("search.db");
@@ -10513,189 +8608,74 @@ mod tests {
                 INSERT OR IGNORE INTO files(id, path, size, modified, has_text) VALUES (1, '/a.txt', 1, 1, 1), (2, '/b.txt', 1, 1, 1);
                 INSERT OR REPLACE INTO chunks(file, n, vector) VALUES (1, 0, x'00'), (2, 0, x'00');
                 UPDATE files SET embedded = 1;").unwrap();
-            db.execute(
-                "INSERT OR REPLACE INTO meta(key, value) VALUES ('meaning_model', ?1)",
-                [model],
-            )
-            .unwrap();
+            db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('meaning_model', ?1)", [model]).unwrap();
             if let Some(g) = digest {
-                db.execute(
-                    "INSERT OR REPLACE INTO meta(key, value) VALUES ('meaning_digest', ?1)",
-                    [g],
-                )
-                .unwrap();
+                db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('meaning_digest', ?1)", [g]).unwrap();
             }
         };
         let digest = |store: &Store| {
-            store
-                .db
-                .lock()
-                .unwrap()
-                .query_row(
-                    "SELECT value FROM meta WHERE key = 'meaning_digest'",
-                    [],
-                    |r| r.get::<_, String>(0),
-                )
+            store.db.lock().unwrap()
+                .query_row("SELECT value FROM meta WHERE key = 'meaning_digest'", [], |r| r.get::<_, String>(0))
                 .ok()
         };
-        assert_eq!(
-            (
-                store.renewing.load(Ordering::Relaxed),
-                store.meaning_counts()
-            ),
-            (0, (0, 0)),
-            "a new store"
-        );
+        assert_eq!((store.renewing.load(Ordering::Relaxed), store.meaning_counts()), (0, (0, 0)), "a new store");
         set(&store, "ollama:bge-m3:latest", Some("sha256:1"));
         drop(store);
         let store = Store::open(&path).unwrap();
         assert_eq!(
-            (
-                store.renewing.load(Ordering::Relaxed),
-                store.meaning_counts()
-            ),
+            (store.renewing.load(Ordering::Relaxed), store.meaning_counts()),
             (2, (2, 0)),
             "an Ollama model with its digest: every vector made again"
         );
-        assert_eq!(
-            digest(&store).as_deref(),
-            Some("sha256:1"),
-            "the digest stays"
-        );
+        assert_eq!(digest(&store).as_deref(), Some("sha256:1"), "the digest stays");
         // The old vectors stay until each file has new ones: found meanwhile, with the server
         // stopped or search by meaning off too (#1262). The notice names the reason.
-        let chunks: i64 = store
-            .db
-            .lock()
-            .unwrap()
-            .query_row("SELECT count(*) FROM chunks", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(
-            (chunks, store.renew_model.load(Ordering::Relaxed)),
-            (2, true)
-        );
+        let chunks: i64 = store.db.lock().unwrap().query_row("SELECT count(*) FROM chunks", [], |r| r.get(0)).unwrap();
+        assert_eq!((chunks, store.renew_model.load(Ordering::Relaxed)), (2, true));
         // A file that ends without new ones (refused, unreadable) loses the kept ones: another
         // model's never stay for good.
         store.drop_old(1).unwrap();
-        let left: i64 = store
-            .db
-            .lock()
-            .unwrap()
-            .query_row("SELECT count(*) FROM chunks WHERE file = 1", [], |r| {
-                r.get(0)
-            })
-            .unwrap();
+        let left: i64 = store.db.lock().unwrap().query_row("SELECT count(*) FROM chunks WHERE file = 1", [], |r| r.get(0)).unwrap();
         assert_eq!(left, 0);
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute(
-                "INSERT INTO chunks(file, n, vector) VALUES (1, 0, x'00')",
-                [],
-            )
-            .unwrap();
+        store.db.lock().unwrap().execute("INSERT INTO chunks(file, n, vector) VALUES (1, 0, x'00')", []).unwrap();
         drop(store);
         let store = Store::open(&path).unwrap();
-        assert_eq!(
-            store.renewing.load(Ordering::Relaxed),
-            2,
-            "still renewing after a restart"
-        );
+        assert_eq!(store.renewing.load(Ordering::Relaxed), 2, "still renewing after a restart");
         // Its new vectors made: opened again, nothing goes.
         store.db.lock().unwrap().execute_batch("INSERT OR REPLACE INTO chunks(file, n, vector) VALUES (1, 0, x'00'); UPDATE files SET embedded = 1; DELETE FROM meta WHERE key = 'renew';").unwrap();
         drop(store);
         let store = Store::open(&path).unwrap();
-        assert_eq!(
-            (
-                store.renewing.load(Ordering::Relaxed),
-                store.meaning_counts()
-            ),
-            (0, (0, 2)),
-            "repaired once only"
-        );
+        assert_eq!((store.renewing.load(Ordering::Relaxed), store.meaning_counts()), (0, (0, 2)), "repaired once only");
 
         // The built-in model with the digest of the Ollama model before it.
         set(&store, "builtin:bge-small", Some("sha256:1"));
         drop(store);
         let store = Store::open(&path).unwrap();
-        assert_eq!(
-            (
-                store.renewing.load(Ordering::Relaxed),
-                store.meaning_counts()
-            ),
-            (0, (0, 2)),
-            "its vectors stay"
-        );
+        assert_eq!((store.renewing.load(Ordering::Relaxed), store.meaning_counts()), (0, (0, 2)), "its vectors stay");
         assert_eq!(digest(&store), None, "the digest left behind goes");
         // Without it, the Ollama model coming back cannot keep the built-in model's vectors.
-        store
-            .model_is("ollama:bge-m3:latest", Some("sha256:1"))
-            .unwrap();
+        store.model_is("ollama:bge-m3:latest", Some("sha256:1")).unwrap();
         assert_eq!(store.meaning_counts(), (2, 0));
 
         // A renewal under way: its count stands when it is the larger.
         set(&store, "ollama:bge-m3:latest", Some("sha256:1"));
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute(
-                "INSERT OR REPLACE INTO meta(key, value) VALUES ('renew', '7')",
-                [],
-            )
-            .unwrap();
+        store.db.lock().unwrap().execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('renew', '7')", []).unwrap();
         drop(store);
         let store = Store::open(&path).unwrap();
-        assert_eq!(
-            (
-                store.renewing.load(Ordering::Relaxed),
-                store.meaning_counts()
-            ),
-            (7, (2, 0))
-        );
+        assert_eq!((store.renewing.load(Ordering::Relaxed), store.meaning_counts()), (7, (2, 0)));
         // Passages a newer Coxswain cut: its vectors stay.
         set(&store, "ollama:bge-m3:latest", Some("sha256:1"));
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute(
-                "INSERT OR REPLACE INTO meta(key, value) VALUES ('passages', '999')",
-                [],
-            )
-            .unwrap();
+        store.db.lock().unwrap().execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('passages', '999')", []).unwrap();
         drop(store);
         let store = Store::open(&path).unwrap();
-        assert_eq!(
-            (
-                store.renewing.load(Ordering::Relaxed),
-                store.meaning_counts()
-            ),
-            (0, (0, 2)),
-            "a newer version's vectors"
-        );
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute(
-                "INSERT OR REPLACE INTO meta(key, value) VALUES ('passages', ?1)",
-                [crate::meaning::SCHEME],
-            )
-            .unwrap();
+        assert_eq!((store.renewing.load(Ordering::Relaxed), store.meaning_counts()), (0, (0, 2)), "a newer version's vectors");
+        store.db.lock().unwrap().execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('passages', ?1)", [crate::meaning::SCHEME]).unwrap();
 
         // An Ollama model whose server never gave a digest: its vectors stay.
         set(&store, "ollama:bge-m3:latest", None);
         drop(store);
         let store = Store::open(&path).unwrap();
-        assert_eq!(
-            (
-                store.renewing.load(Ordering::Relaxed),
-                store.meaning_counts()
-            ),
-            (0, (0, 2))
-        );
+        assert_eq!((store.renewing.load(Ordering::Relaxed), store.meaning_counts()), (0, (0, 2)));
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -10918,11 +8898,7 @@ mod tests {
                 .unwrap()
         };
         scan(&store, &cfg, &go).unwrap();
-        assert_eq!(
-            store.search("zebra", None, 10).total,
-            1,
-            "its words at once"
-        );
+        assert_eq!(store.search("zebra", None, 10).total, 1, "its words at once");
         assert_eq!(state(&store), ((0, 0), 1), "changing, not to go");
         assert!(store.unembedded(8).unwrap().is_empty());
         assert!(!has_backlog(&store).unwrap());
@@ -10939,31 +8915,14 @@ mod tests {
         assert_eq!(state(&store), ((0, 0), 1), "saved again: changing again");
 
         date(&store, crate::fs::now() as i64 + 3600);
-        assert_eq!(
-            state(&store),
-            ((0, 0), 1),
-            "a date in the future is changing"
-        );
+        assert_eq!(state(&store), ((0, 0), 1), "a date in the future is changing");
         // Dated in the future on disk too: unchanged at the next scan, it is quiet.
         let ahead = std::time::SystemTime::now() + Duration::from_secs(7200);
-        std::fs::File::options()
-            .write(true)
-            .open(&file)
-            .unwrap()
-            .set_modified(ahead)
-            .unwrap();
+        std::fs::File::options().write(true).open(&file).unwrap().set_modified(ahead).unwrap();
         scan(&store, &cfg, &go).unwrap();
-        assert_eq!(
-            state(&store),
-            ((0, 0), 1),
-            "first seen with that date: changing"
-        );
+        assert_eq!(state(&store), ((0, 0), 1), "first seen with that date: changing");
         scan(&store, &cfg, &go).unwrap();
-        assert_eq!(
-            state(&store),
-            ((0, 1), 0),
-            "unchanged since: quiet, and the scan gave it its vectors"
-        );
+        assert_eq!(state(&store), ((0, 1), 0), "unchanged since: quiet, and the scan gave it its vectors");
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -10979,9 +8938,7 @@ mod tests {
         let mut text = String::new();
         let mut i = 0;
         while text.len() < crate::extract::MAX_TEXT * 3 / 2 {
-            text.push_str(&format!(
-                "line {i} of the engine log, pressure nominal and valves closed\n"
-            ));
+            text.push_str(&format!("line {i} of the engine log, pressure nominal and valves closed\n"));
             i += 1;
         }
         text.push_str("finally the rocket landed safely in the harbour after its long flight\n");
@@ -10996,11 +8953,7 @@ mod tests {
         assert!(!cut.iter().any(|p| p.text.contains("harbour")));
         assert_eq!(whole[0], cut[0], "the same start");
         let short = d.join("short.log");
-        std::fs::write(
-            &short,
-            "a short log of a launch, all well, nothing more to say here\n",
-        )
-        .unwrap();
+        std::fs::write(&short, "a short log of a launch, all well, nothing more to say here\n").unwrap();
         assert!(whole_passages(&short.to_string_lossy(), "a short log").is_none());
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -11017,37 +8970,18 @@ mod tests {
             let mut body: String = (0..n).map(|i| format!("<w:p><w:r><w:t>launch {i} of the rocket with its crew and fuel, all well</w:t></w:r></w:p>")).collect();
             body.push_str(&format!("<w:p><w:r><w:t>{last}</w:t></w:r></w:p>"));
             let p = d.join(name);
-            crate::extract::tests::zip_file(
-                &p,
-                &[(
-                    "word/document.xml",
-                    format!("<w:document xmlns:w=\"w\"><w:body>{body}</w:body></w:document>")
-                        .as_bytes(),
-                )],
-            );
+            crate::extract::tests::zip_file(&p, &[("word/document.xml", format!("<w:document xmlns:w=\"w\"><w:body>{body}</w:body></w:document>").as_bytes())]);
             p
         };
-        let long = docx(
-            "long.docx",
-            80_000,
-            "the ship reached the harbour at dawn and the crew went ashore",
-        );
+        let long = docx("long.docx", 80_000, "the ship reached the harbour at dawn and the crew went ashore");
         let path = long.to_string_lossy().into_owned();
-        let body =
-            crate::extract::text_of(&long, std::fs::metadata(&long).unwrap().len(), u64::MAX)
-                .unwrap();
+        let body = crate::extract::text_of(&long, std::fs::metadata(&long).unwrap().len(), u64::MAX).unwrap();
         let whole = whole_passages(&path, &body).expect("long: from the whole file");
         assert_eq!(whole.len(), crate::meaning::PASSAGES);
         assert!(whole.last().unwrap().text.contains("harbour"));
-        assert!(
-            !crate::meaning::passages(&body, &path)
-                .iter()
-                .any(|p| p.text.contains("harbour"))
-        );
+        assert!(!crate::meaning::passages(&body, &path).iter().any(|p| p.text.contains("harbour")));
         let short = docx("short.docx", 30, "the harbour");
-        let body =
-            crate::extract::text_of(&short, std::fs::metadata(&short).unwrap().len(), u64::MAX)
-                .unwrap();
+        let body = crate::extract::text_of(&short, std::fs::metadata(&short).unwrap().len(), u64::MAX).unwrap();
         assert!(whole_passages(&short.to_string_lossy(), &body).is_none());
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -11065,9 +8999,7 @@ mod tests {
             if body.len() >= crate::extract::MAX_TEXT - 1000 {
                 break;
             }
-            body.push_str(&format!(
-                "Crew {i} checks the valve and the fuel line by the harbour wall.\n"
-            ));
+            body.push_str(&format!("Crew {i} checks the valve and the fuel line by the harbour wall.\n"));
         }
         let n = crate::meaning::every_passage(&body, "/r/a.docx").len();
         // (id, path, chunks, whole, partial)
@@ -11090,107 +9022,40 @@ mod tests {
                     "INSERT INTO files(id, path, size, modified, has_text, embedded, whole, partial) VALUES (?1, ?2, 1, 7, 1, 1, ?3, ?4)",
                     params![id, path, whole.then_some(7), partial.then_some(7)],
                 ).unwrap();
-                tx.execute(
-                    "INSERT INTO text(rowid, body) VALUES (?1, ?2)",
-                    params![
-                        id,
-                        if id == 8 {
-                            "A short text."
-                        } else {
-                            body.as_str()
-                        }
-                    ],
-                )
-                .unwrap();
+                tx.execute("INSERT INTO text(rowid, body) VALUES (?1, ?2)", params![id, if id == 8 { "A short text." } else { body.as_str() }]).unwrap();
                 for k in 0..chunks {
-                    tx.execute(
-                        "INSERT INTO chunks(file, n, vector) VALUES (?1, ?2, x'00')",
-                        params![id, k as i64],
-                    )
-                    .unwrap();
+                    tx.execute("INSERT INTO chunks(file, n, vector) VALUES (?1, ?2, x'00')", params![id, k as i64]).unwrap();
                 }
             }
             tx.commit().unwrap();
         }
         let renewed = || -> Vec<i64> {
-            store
-                .db
-                .lock()
-                .unwrap()
-                .prepare("SELECT id FROM files WHERE embedded IS NULL ORDER BY id")
-                .unwrap()
-                .query_map([], |r| r.get(0))
-                .unwrap()
-                .collect::<rusqlite::Result<_>>()
-                .unwrap()
+            store.db.lock().unwrap().prepare("SELECT id FROM files WHERE embedded IS NULL ORDER BY id").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap()
         };
         // A newer version's tag: left be.
         store.set_tag("passages.whole-cut", "2").unwrap();
-        store
-            .whole_cut_short("passages.whole-cut", "1", false)
-            .unwrap();
+        store.whole_cut_short("passages.whole-cut", "1", false).unwrap();
         assert!(renewed().is_empty());
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute("DELETE FROM meta WHERE key = 'passages.whole-cut'", [])
-            .unwrap();
-        store
-            .whole_cut_short("passages.whole-cut", "1", false)
-            .unwrap();
-        assert_eq!(
-            renewed(),
-            [1, 6],
-            "only the Word text and the book cut short"
-        );
+        store.db.lock().unwrap().execute("DELETE FROM meta WHERE key = 'passages.whole-cut'", []).unwrap();
+        store.whole_cut_short("passages.whole-cut", "1", false).unwrap();
+        assert_eq!(renewed(), [1, 6], "only the Word text and the book cut short");
         // Their old vectors stay until the new ones are in.
-        let kept: i64 = store
-            .db
-            .lock()
-            .unwrap()
-            .query_row("SELECT count(*) FROM chunks WHERE file = 1", [], |r| {
-                r.get(0)
-            })
-            .unwrap();
+        let kept: i64 = store.db.lock().unwrap().query_row("SELECT count(*) FROM chunks WHERE file = 1", [], |r| r.get(0)).unwrap();
         assert_eq!(kept as usize, n / 5);
         // Once: done again as it was, nothing more.
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute("UPDATE files SET embedded = 1", [])
-            .unwrap();
-        store
-            .whole_cut_short("passages.whole-cut", "1", false)
-            .unwrap();
+        store.db.lock().unwrap().execute("UPDATE files SET embedded = 1", []).unwrap();
+        store.whole_cut_short("passages.whole-cut", "1", false).unwrap();
         assert!(renewed().is_empty());
         // #564: every long Word or OpenDocument text kept whole with as many passages as its
         // text kept gives, or more, once, under a tag of its own; not a short one, not a book.
         store.set_tag("passages.whole-past", "2").unwrap();
-        store
-            .whole_cut_short("passages.whole-past", "1", true)
-            .unwrap();
+        store.whole_cut_short("passages.whole-past", "1", true).unwrap();
         assert!(renewed().is_empty(), "a newer version's tag: left be");
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute("DELETE FROM meta WHERE key = 'passages.whole-past'", [])
-            .unwrap();
-        store
-            .whole_cut_short("passages.whole-past", "1", true)
-            .unwrap();
+        store.db.lock().unwrap().execute("DELETE FROM meta WHERE key = 'passages.whole-past'", []).unwrap();
+        store.whole_cut_short("passages.whole-past", "1", true).unwrap();
         assert_eq!(renewed(), [2, 7]);
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute("UPDATE files SET embedded = 1", [])
-            .unwrap();
-        store
-            .whole_cut_short("passages.whole-past", "1", true)
-            .unwrap();
+        store.db.lock().unwrap().execute("UPDATE files SET embedded = 1", []).unwrap();
+        store.whole_cut_short("passages.whole-past", "1", true).unwrap();
         assert!(renewed().is_empty(), "once");
         // What the rule rests on, on a real file: streamed to its end, a Word text cut at what is
         // kept has at least as many passages as that text gives, so a whole one is never taken
@@ -11200,24 +9065,15 @@ mod tests {
         let long = d.join("long.docx");
         crate::extract::tests::zip_file(&long, &[("word/document.xml", xml.as_bytes())]);
         let path = long.to_string_lossy().into_owned();
-        let body =
-            crate::extract::text_of(&long, std::fs::metadata(&long).unwrap().len(), u64::MAX)
-                .unwrap();
+        let body = crate::extract::text_of(&long, std::fs::metadata(&long).unwrap().len(), u64::MAX).unwrap();
         assert!(long_text(&path, &body));
         let mut streamed = 0;
-        crate::meaning::every_passage_streamed(
-            &path,
-            &mut |f| whole_lines(&path, f),
-            &mut |_, _| {
-                streamed += 1;
-                true
-            },
-        )
+        crate::meaning::every_passage_streamed(&path, &mut |f| whole_lines(&path, f), &mut |_, _| {
+            streamed += 1;
+            true
+        })
         .unwrap();
-        assert!(
-            streamed >= crate::meaning::every_passage(&body, &path).len(),
-            "{streamed}"
-        );
+        assert!(streamed >= crate::meaning::every_passage(&body, &path).len(), "{streamed}");
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -11234,16 +9090,8 @@ mod tests {
         // Each word in a run of its own with its fonts and size, as Word writes pasted text.
         // Long names in its tags, so that few words make the XML (and the test) no longer than it must be.
         let font = "Calibri Light ".repeat(30);
-        let run = |i: usize| {
-            format!(
-                "<w:r><w:rPr><w:rFonts w:ascii=\"{font}\" w:hAnsi=\"Calibri\" w:cs=\"Calibri\"/><w:sz w:val=\"24\"/></w:rPr><w:t xml:space=\"preserve\">word{i} </w:t></w:r>"
-            )
-        };
-        let span = |i: usize| {
-            format!(
-                "<text:span text:style-name=\"T1\" text:class-names=\"{font}\">word{i} </text:span>"
-            )
-        };
+        let run = |i: usize| format!("<w:r><w:rPr><w:rFonts w:ascii=\"{font}\" w:hAnsi=\"Calibri\" w:cs=\"Calibri\"/><w:sz w:val=\"24\"/></w:rPr><w:t xml:space=\"preserve\">word{i} </w:t></w:r>");
+        let span = |i: usize| format!("<text:span text:style-name=\"T1\" text:class-names=\"{font}\">word{i} </text:span>");
         let words = 36_000;
         let paragraphs = |open: &str, close: &str, piece: &dyn Fn(usize) -> String| -> String {
             let mut xml = String::new();
@@ -11255,20 +9103,11 @@ mod tests {
             xml + open + "the very last words" + close
         };
         let docx = d.join("tags.docx");
-        let xml = format!(
-            "<w:document xmlns:w=\"w\"><w:body>{}</w:body></w:document>",
-            paragraphs("<w:p>", "</w:p>", &run).replace(
-                "the very last words",
-                "<w:r><w:t>the very last words</w:t></w:r>"
-            )
-        );
+        let xml = format!("<w:document xmlns:w=\"w\"><w:body>{}</w:body></w:document>", paragraphs("<w:p>", "</w:p>", &run).replace("the very last words", "<w:r><w:t>the very last words</w:t></w:r>"));
         assert!(xml.len() as u64 > 16 << 20);
         crate::extract::tests::zip_file(&docx, &[("word/document.xml", xml.as_bytes())]);
         let odt = d.join("tags.odt");
-        let xml = format!(
-            "<office:document-content xmlns:office=\"o\" xmlns:text=\"t\"><office:body><office:text>{}</office:text></office:body></office:document-content>",
-            paragraphs("<text:p>", "</text:p>", &span)
-        );
+        let xml = format!("<office:document-content xmlns:office=\"o\" xmlns:text=\"t\"><office:body><office:text>{}</office:text></office:body></office:document-content>", paragraphs("<text:p>", "</text:p>", &span));
         assert!(xml.len() as u64 > 16 << 20);
         crate::extract::tests::zip_file(&odt, &[("content.xml", xml.as_bytes())]);
         let small = d.join("small.docx");
@@ -11276,26 +9115,13 @@ mod tests {
         let mut bodies = vec![];
         for file in [&docx, &odt] {
             let path = file.to_string_lossy().into_owned();
-            let body =
-                crate::extract::text_of(file, std::fs::metadata(file).unwrap().len(), u64::MAX)
-                    .unwrap();
+            let body = crate::extract::text_of(file, std::fs::metadata(file).unwrap().len(), u64::MAX).unwrap();
             // What is kept for words stops at the XML limit, far below the text kept of a file.
-            assert!(
-                !body.contains("the very last words")
-                    && body.len() + DOCUMENT_MARGIN < crate::extract::MAX_TEXT,
-                "{path}"
-            );
+            assert!(!body.contains("the very last words") && body.len() + DOCUMENT_MARGIN < crate::extract::MAX_TEXT, "{path}");
             assert!(long_text(&path, &body), "{path}");
-            assert!(
-                prepare(1, path.clone(), body.clone(), true).streamed,
-                "{path}"
-            );
+            assert!(prepare(1, path.clone(), body.clone(), true).streamed, "{path}");
             let mut last = String::new();
-            assert_eq!(
-                whole_read(&path, &mut |l| last = l.to_string()),
-                Some(true),
-                "{path}"
-            );
+            assert_eq!(whole_read(&path, &mut |l| last = l.to_string()), Some(true), "{path}");
             assert!(last.contains("the very last words"), "{path}: {last}");
             bodies.push((path, body));
         }
@@ -11306,110 +9132,47 @@ mod tests {
         let long = "x".repeat(crate::extract::MAX_TEXT);
         {
             let db = store.db.lock().unwrap();
-            let rows = [
-                (1, bodies[0].0.as_str(), bodies[0].1.as_str()),
-                (2, bodies[1].0.as_str(), bodies[1].1.as_str()),
-                (3, small_path.as_str(), "short"),
-                (4, bodies[0].0.as_str(), long.as_str()),
-            ];
+            let rows = [(1, bodies[0].0.as_str(), bodies[0].1.as_str()), (2, bodies[1].0.as_str(), bodies[1].1.as_str()), (3, small_path.as_str(), "short"), (4, bodies[0].0.as_str(), long.as_str())];
             for (id, path, body) in rows {
                 // The long one under another name, so the paths stay unique.
-                let path = if id == 4 {
-                    path.replace("tags", "long")
-                } else {
-                    path.to_string()
-                };
+                let path = if id == 4 { path.replace("tags", "long") } else { path.to_string() };
                 db.execute("INSERT INTO files(id, path, size, modified, has_text, embedded) VALUES (?1, ?2, 1, 0, 1, 1)", params![id, path]).unwrap();
-                db.execute(
-                    "INSERT INTO text(rowid, body) VALUES (?1, ?2)",
-                    params![id, body],
-                )
-                .unwrap();
+                db.execute("INSERT INTO text(rowid, body) VALUES (?1, ?2)", params![id, body]).unwrap();
             }
         }
         std::fs::copy(&docx, d.join("long.docx")).unwrap();
         let renewed = || -> Vec<i64> {
-            store
-                .db
-                .lock()
-                .unwrap()
-                .prepare("SELECT id FROM files WHERE embedded IS NULL ORDER BY id")
-                .unwrap()
-                .query_map([], |r| r.get(0))
-                .unwrap()
-                .collect::<rusqlite::Result<_>>()
-                .unwrap()
+            store.db.lock().unwrap().prepare("SELECT id FROM files WHERE embedded IS NULL ORDER BY id").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap()
         };
-        let pass = || {
-            store
-                .long_passages("passages.word-xml", "1", DOCUMENT_MARGIN, word_xml)
-                .unwrap()
-        };
+        let pass = || store.long_passages("passages.word-xml", "1", DOCUMENT_MARGIN, word_xml).unwrap();
         // A newer version's tag: left be.
         store.set_tag("passages.word-xml", "2").unwrap();
         pass();
         assert!(renewed().is_empty());
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute("DELETE FROM meta WHERE key = 'passages.word-xml'", [])
-            .unwrap();
+        store.db.lock().unwrap().execute("DELETE FROM meta WHERE key = 'passages.word-xml'", []).unwrap();
         pass();
         assert_eq!(renewed(), [1, 2], "the two texts of tags alone");
-        let text: i64 = store
-            .db
-            .lock()
-            .unwrap()
-            .query_row("SELECT count(*) FROM text", [], |r| r.get(0))
-            .unwrap();
+        let text: i64 = store.db.lock().unwrap().query_row("SELECT count(*) FROM text", [], |r| r.get(0)).unwrap();
         assert_eq!(text, 4, "their text stays");
         // Once.
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute("UPDATE files SET embedded = 1", [])
-            .unwrap();
+        store.db.lock().unwrap().execute("UPDATE files SET embedded = 1", []).unwrap();
         pass();
         assert!(renewed().is_empty());
         // On a disk not plugged in: kept for a later scan, never taken as done (#907).
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute("DELETE FROM meta WHERE key = 'passages.word-xml'", [])
-            .unwrap();
+        store.db.lock().unwrap().execute("DELETE FROM meta WHERE key = 'passages.word-xml'", []).unwrap();
         let gone = d.join("gone.docx");
         std::fs::rename(&docx, &gone).unwrap();
         pass();
         assert_eq!(renewed(), [2], "the one there");
-        assert!(
-            !store.tag_reached("passages.word-xml", "1"),
-            "not done while one is away"
-        );
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute("UPDATE files SET embedded = 1", [])
-            .unwrap();
+        assert!(!store.tag_reached("passages.word-xml", "1"), "not done while one is away");
+        store.db.lock().unwrap().execute("UPDATE files SET embedded = 1", []).unwrap();
         pass();
         assert!(renewed().is_empty(), "the rest is not looked at again");
         std::fs::rename(&gone, &docx).unwrap();
         pass();
         assert_eq!(renewed(), [1], "back: made again");
         assert!(store.tag_reached("passages.word-xml", "1"));
-        let left: i64 = store
-            .db
-            .lock()
-            .unwrap()
-            .query_row(
-                "SELECT count(*) FROM meta WHERE key LIKE 'passages.word-xml.%'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
+        let left: i64 = store.db.lock().unwrap().query_row("SELECT count(*) FROM meta WHERE key LIKE 'passages.word-xml.%'", [], |r| r.get(0)).unwrap();
         assert_eq!(left, 0);
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
@@ -11431,46 +9194,16 @@ mod tests {
         // Rows as a store of 2.35 holds them: the files read for text, sizes past the limit.
         let size = crate::extract::MAX_TEXT as u64 + 1;
         let file = |p: &Path| (p.to_string_lossy().into_owned(), size, 1, false);
-        store
-            .apply(&[], &[file(&big), file(&out)], &[], false, None)
-            .unwrap();
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute("UPDATE files SET has_text = 1", [])
-            .unwrap();
+        store.apply(&[], &[file(&big), file(&out)], &[], false, None).unwrap();
+        store.db.lock().unwrap().execute("UPDATE files SET has_text = 1", []).unwrap();
         let out_name = out.to_string_lossy().into_owned();
-        store
-            .games_tables_made(
-                "tables.games",
-                "1",
-                &|p| p == out_name,
-                &|| false,
-                Instant::now() + Duration::from_secs(60),
-            )
-            .unwrap();
+        store.games_tables_made("tables.games", "1", &|p| p == out_name, &|| false, Instant::now() + Duration::from_secs(60)).unwrap();
         assert!(store.tag_reached("tables.games", "1"));
-        let kept = |p: &Path| {
-            crate::chess::Library::open(p)
-                .map(|l| l.progress().kept)
-                .unwrap_or(false)
-        };
+        let kept = |p: &Path| crate::chess::Library::open(p).map(|l| l.progress().kept).unwrap_or(false);
         assert!(kept(&big), "its table was made by the pass");
-        assert!(
-            !kept(&out),
-            "a file left out got none (opening it now makes one)"
-        );
+        assert!(!kept(&out), "a file left out got none (opening it now makes one)");
         // Once: a second scan looks at no file.
-        store
-            .games_tables_made(
-                "tables.games",
-                "1",
-                &|_| panic!("looked at a file again"),
-                &|| false,
-                Instant::now() + Duration::from_secs(60),
-            )
-            .unwrap();
+        store.games_tables_made("tables.games", "1", &|_| panic!("looked at a file again"), &|| false, Instant::now() + Duration::from_secs(60)).unwrap();
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -11486,48 +9219,15 @@ mod tests {
         let odd = d.join("odd.pgn");
         std::fs::write(&odd, "[Event \"a\"]\n\n1.e4 {never closed\n\n[Event \"b\"]\n\n1.d4 d5 *\n[Event \"x\"]\n[Event \"c\"]\n\n1.c4 $1 e5 *\n").unwrap();
         let plain = d.join("plain.pgn");
-        std::fs::write(
-            &plain,
-            "[Event \"p\"]\n\n1.e4 e5 1-0\n\n[Event \"q\"]\n\n1.d4 d5 1-0\n",
-        )
-        .unwrap();
+        std::fs::write(&plain, "[Event \"p\"]\n\n1.e4 e5 1-0\n\n[Event \"q\"]\n\n1.d4 d5 1-0\n").unwrap();
         let store = Store::open(&d.join("search.db")).unwrap();
-        let file = |p: &Path| {
-            (
-                p.to_string_lossy().into_owned(),
-                std::fs::metadata(p).unwrap().len(),
-                1,
-                false,
-            )
-        };
-        store
-            .apply(&[], &[file(&odd), file(&plain)], &[], false, None)
-            .unwrap();
+        let file = |p: &Path| (p.to_string_lossy().into_owned(), std::fs::metadata(p).unwrap().len(), 1, false);
+        store.apply(&[], &[file(&odd), file(&plain)], &[], false, None).unwrap();
         assert!(!read(&store, &SearchConfig::default(), &AtomicBool::new(false)).unwrap());
-        let id = |p: &Path| -> i64 {
-            store
-                .db
-                .lock()
-                .unwrap()
-                .query_row(
-                    "SELECT id FROM files WHERE path = ?1",
-                    [p.to_string_lossy()],
-                    |r| r.get(0),
-                )
-                .unwrap()
-        };
+        let id = |p: &Path| -> i64 { store.db.lock().unwrap().query_row("SELECT id FROM files WHERE path = ?1", [p.to_string_lossy()], |r| r.get(0)).unwrap() };
         let (odd_id, plain_id) = (id(&odd), id(&plain));
         let games = |f: i64| -> Vec<i64> {
-            store
-                .db
-                .lock()
-                .unwrap()
-                .prepare("SELECT DISTINCT game FROM positions WHERE file = ?1 ORDER BY game")
-                .unwrap()
-                .query_map([f], |r| r.get(0))
-                .unwrap()
-                .collect::<rusqlite::Result<_>>()
-                .unwrap()
+            store.db.lock().unwrap().prepare("SELECT DISTINCT game FROM positions WHERE file = ?1 ORDER BY game").unwrap().query_map([f], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap()
         };
         let right = games(odd_id);
         assert_eq!(right, [0, 1, 3], "game 2, the lone Event tag, has no moves");
@@ -11535,96 +9235,27 @@ mod tests {
         // row of the plain file's that would go if it were read again.
         {
             let db = store.db.lock().unwrap();
-            db.execute(
-                "UPDATE OR IGNORE positions SET game = 0 WHERE file = ?1",
-                [odd_id],
-            )
-            .unwrap();
-            db.execute(
-                "DELETE FROM positions WHERE file = ?1 AND game > 0",
-                [odd_id],
-            )
-            .unwrap();
-            db.execute(
-                "INSERT INTO positions(hash, file, game) VALUES (12345, ?1, 0)",
-                [plain_id],
-            )
-            .unwrap();
-            db.execute(
-                "INSERT OR REPLACE INTO meta(key, value) VALUES ('readers.pgn', '2')",
-                [],
-            )
-            .unwrap();
+            db.execute("UPDATE OR IGNORE positions SET game = 0 WHERE file = ?1", [odd_id]).unwrap();
+            db.execute("DELETE FROM positions WHERE file = ?1 AND game > 0", [odd_id]).unwrap();
+            db.execute("INSERT INTO positions(hash, file, game) VALUES (12345, ?1, 0)", [plain_id]).unwrap();
+            db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('readers.pgn', '2')", []).unwrap();
         }
-        let text_before: String = store
-            .db
-            .lock()
-            .unwrap()
-            .query_row("SELECT body FROM text WHERE rowid = ?1", [odd_id], |r| {
-                r.get(0)
-            })
-            .unwrap();
-        store
-            .pgn_positions_renumbered("readers.pgn", "3", &|| false)
-            .unwrap();
+        let text_before: String = store.db.lock().unwrap().query_row("SELECT body FROM text WHERE rowid = ?1", [odd_id], |r| r.get(0)).unwrap();
+        store.pgn_positions_renumbered("readers.pgn", "3", &|| false).unwrap();
         assert_eq!(games(odd_id), right);
-        let kept: i64 = store
-            .db
-            .lock()
-            .unwrap()
-            .query_row(
-                "SELECT count(*) FROM positions WHERE file = ?1 AND hash = 12345",
-                [plain_id],
-                |r| r.get(0),
-            )
-            .unwrap();
+        let kept: i64 = store.db.lock().unwrap().query_row("SELECT count(*) FROM positions WHERE file = ?1 AND hash = 12345", [plain_id], |r| r.get(0)).unwrap();
         assert_eq!(kept, 1, "the plain file was not read again");
-        let text_after: String = store
-            .db
-            .lock()
-            .unwrap()
-            .query_row("SELECT body FROM text WHERE rowid = ?1", [odd_id], |r| {
-                r.get(0)
-            })
-            .unwrap();
+        let text_after: String = store.db.lock().unwrap().query_row("SELECT body FROM text WHERE rowid = ?1", [odd_id], |r| r.get(0)).unwrap();
         assert_eq!(text_before, text_after);
-        let has_text: Option<i64> = store
-            .db
-            .lock()
-            .unwrap()
-            .query_row("SELECT has_text FROM files WHERE id = ?1", [odd_id], |r| {
-                r.get(0)
-            })
-            .unwrap();
+        let has_text: Option<i64> = store.db.lock().unwrap().query_row("SELECT has_text FROM files WHERE id = ?1", [odd_id], |r| r.get(0)).unwrap();
         assert_eq!(has_text, Some(1), "not read again for its text");
         // Once: the old numbers again, and nothing is done.
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute(
-                "DELETE FROM positions WHERE file = ?1 AND game > 0",
-                [odd_id],
-            )
-            .unwrap();
-        store
-            .pgn_positions_renumbered("readers.pgn", "3", &|| false)
-            .unwrap();
+        store.db.lock().unwrap().execute("DELETE FROM positions WHERE file = ?1 AND game > 0", [odd_id]).unwrap();
+        store.pgn_positions_renumbered("readers.pgn", "3", &|| false).unwrap();
         assert_eq!(games(odd_id), [0]);
         // The version before leaves the newer tag be.
-        store
-            .reader_changed("readers.pgn", "2", &[".pgn", ".pgn.gz", ".pgn.zst"])
-            .unwrap();
-        let tag: String = store
-            .db
-            .lock()
-            .unwrap()
-            .query_row(
-                "SELECT value FROM meta WHERE key = 'readers.pgn'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
+        store.reader_changed("readers.pgn", "2", &[".pgn", ".pgn.gz", ".pgn.zst"]).unwrap();
+        let tag: String = store.db.lock().unwrap().query_row("SELECT value FROM meta WHERE key = 'readers.pgn'", [], |r| r.get(0)).unwrap();
         assert_eq!(tag, "3");
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
@@ -11644,141 +9275,48 @@ mod tests {
         let tail = d.join("tail.pgn");
         std::fs::write(&tail, "[Event \"a\"]\n\n1.e4 e5 1-0\n\n[Event \"b\"]\n\n1.d4 d5 1-0\n\n[Event \"stub\"]\n[Result \"*\"]\n\n*\n").unwrap();
         let store = Store::open(&d.join("search.db")).unwrap();
-        let file = |p: &Path| {
-            (
-                p.to_string_lossy().into_owned(),
-                std::fs::metadata(p).unwrap().len(),
-                1,
-                false,
-            )
-        };
+        let file = |p: &Path| (p.to_string_lossy().into_owned(), std::fs::metadata(p).unwrap().len(), 1, false);
         store.apply(&[], &[file(&tail)], &[], false, None).unwrap();
         assert!(!read(&store, &SearchConfig::default(), &AtomicBool::new(false)).unwrap());
         let gone = d.join("gone").join("x.pgn");
         let big = d.join("big.pgn");
         let (tail_id, gone_id, big_id) = {
             let db = store.db.lock().unwrap();
-            let tail_id: i64 = db
-                .query_row(
-                    "SELECT id FROM files WHERE path = ?1",
-                    [tail.to_string_lossy()],
-                    |r| r.get(0),
-                )
-                .unwrap();
+            let tail_id: i64 = db.query_row("SELECT id FROM files WHERE path = ?1", [tail.to_string_lossy()], |r| r.get(0)).unwrap();
             // On a disk not plugged in: a line of text, no game numbered past 0.
-            db.execute(
-                "INSERT INTO files(id, path, size, modified, has_text) VALUES (?1, ?2, 1, 1, 1)",
-                params![tail_id + 1, gone.to_string_lossy()],
-            )
-            .unwrap();
-            db.execute(
-                "INSERT INTO text(rowid, body) VALUES (?1, 'a\nb')",
-                [tail_id + 1],
-            )
-            .unwrap();
-            db.execute(
-                "INSERT INTO positions(hash, file, game) VALUES (1, ?1, 0)",
-                [tail_id + 1],
-            )
-            .unwrap();
+            db.execute("INSERT INTO files(id, path, size, modified, has_text) VALUES (?1, ?2, 1, 1, 1)", params![tail_id + 1, gone.to_string_lossy()]).unwrap();
+            db.execute("INSERT INTO text(rowid, body) VALUES (?1, 'a\nb')", [tail_id + 1]).unwrap();
+            db.execute("INSERT INTO positions(hash, file, game) VALUES (1, ?1, 0)", [tail_id + 1]).unwrap();
             // Its text keeps fewer games than its positions number.
-            db.execute(
-                "INSERT INTO files(id, path, size, modified, has_text) VALUES (?1, ?2, 1, 1, 1)",
-                params![tail_id + 2, big.to_string_lossy()],
-            )
-            .unwrap();
-            db.execute(
-                "INSERT INTO text(rowid, body) VALUES (?1, 'one line')",
-                [tail_id + 2],
-            )
-            .unwrap();
-            db.execute(
-                "INSERT INTO positions(hash, file, game) VALUES (1, ?1, 5)",
-                [tail_id + 2],
-            )
-            .unwrap();
-            db.execute(
-                "INSERT OR REPLACE INTO meta(key, value) VALUES ('readers.pgn', '2')",
-                [],
-            )
-            .unwrap();
+            db.execute("INSERT INTO files(id, path, size, modified, has_text) VALUES (?1, ?2, 1, 1, 1)", params![tail_id + 2, big.to_string_lossy()]).unwrap();
+            db.execute("INSERT INTO text(rowid, body) VALUES (?1, 'one line')", [tail_id + 2]).unwrap();
+            db.execute("INSERT INTO positions(hash, file, game) VALUES (1, ?1, 5)", [tail_id + 2]).unwrap();
+            db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('readers.pgn', '2')", []).unwrap();
             (tail_id, tail_id + 1, tail_id + 2)
         };
         let games = |f: i64| -> Vec<i64> {
-            store
-                .db
-                .lock()
-                .unwrap()
-                .prepare("SELECT DISTINCT game FROM positions WHERE file = ?1 ORDER BY game")
-                .unwrap()
-                .query_map([f], |r| r.get(0))
-                .unwrap()
-                .collect::<rusqlite::Result<_>>()
-                .unwrap()
+            store.db.lock().unwrap().prepare("SELECT DISTINCT game FROM positions WHERE file = ?1 ORDER BY game").unwrap().query_map([f], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap()
         };
         assert_eq!(games(tail_id), [0, 1], "the stub has no moves");
-        let mark = || {
-            store
-                .db
-                .lock()
-                .unwrap()
-                .execute(
-                    "INSERT OR IGNORE INTO positions(hash, file, game) VALUES (999, ?1, 0)",
-                    [tail_id],
-                )
-                .unwrap()
-        };
-        let marked = || -> i64 {
-            store
-                .db
-                .lock()
-                .unwrap()
-                .query_row(
-                    "SELECT count(*) FROM positions WHERE file = ?1 AND hash = 999",
-                    [tail_id],
-                    |r| r.get(0),
-                )
-                .unwrap()
-        };
+        let mark = || store.db.lock().unwrap().execute("INSERT OR IGNORE INTO positions(hash, file, game) VALUES (999, ?1, 0)", [tail_id]).unwrap();
+        let marked = || -> i64 { store.db.lock().unwrap().query_row("SELECT count(*) FROM positions WHERE file = ?1 AND hash = 999", [tail_id], |r| r.get(0)).unwrap() };
         mark();
-        store
-            .pgn_positions_renumbered("readers.pgn", "3", &|| false)
-            .unwrap();
+        store.pgn_positions_renumbered("readers.pgn", "3", &|| false).unwrap();
         assert_eq!((marked(), games(tail_id)), (0, vec![0, 1]), "made again");
-        assert!(
-            !store.tag_reached("readers.pgn", "3"),
-            "one waits for its disk"
-        );
+        assert!(!store.tag_reached("readers.pgn", "3"), "one waits for its disk");
         assert_eq!(games(big_id), [5], "left be");
         // The next scan, the disk still away: not made again.
         mark();
-        store
-            .pgn_positions_renumbered("readers.pgn", "3", &|| false)
-            .unwrap();
+        store.pgn_positions_renumbered("readers.pgn", "3", &|| false).unwrap();
         assert_eq!(marked(), 1, "made again once, not at every scan");
         assert!(!store.tag_reached("readers.pgn", "3"));
         // Back: made again, and the pass is done.
         std::fs::create_dir_all(gone.parent().unwrap()).unwrap();
-        std::fs::write(
-            &gone,
-            "[Event \"p\"]\n\n1.e4 e5 1-0\n\n[Event \"q\"]\n\n1.d4 d5 1-0\n",
-        )
-        .unwrap();
-        store
-            .pgn_positions_renumbered("readers.pgn", "3", &|| false)
-            .unwrap();
+        std::fs::write(&gone, "[Event \"p\"]\n\n1.e4 e5 1-0\n\n[Event \"q\"]\n\n1.d4 d5 1-0\n").unwrap();
+        store.pgn_positions_renumbered("readers.pgn", "3", &|| false).unwrap();
         assert_eq!((games(gone_id), marked()), (vec![0, 1], 1));
         assert!(store.tag_reached("readers.pgn", "3"));
-        let left: i64 = store
-            .db
-            .lock()
-            .unwrap()
-            .query_row(
-                "SELECT count(*) FROM meta WHERE key LIKE 'readers.pgn.%'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
+        let left: i64 = store.db.lock().unwrap().query_row("SELECT count(*) FROM meta WHERE key LIKE 'readers.pgn.%'", [], |r| r.get(0)).unwrap();
         assert_eq!(left, 0);
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
@@ -11801,16 +9339,8 @@ mod tests {
         }
         let table = file.len();
         file.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).bytes());
-        starts
-            .iter()
-            .for_each(|at| file.extend(format!("{at:010} 00000 n \n").bytes()));
-        file.extend(
-            format!(
-                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n",
-                objects.len() + 1
-            )
-            .bytes(),
-        );
+        starts.iter().for_each(|at| file.extend(format!("{at:010} 00000 n \n").bytes()));
+        file.extend(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n", objects.len() + 1).bytes());
         file
     }
 
@@ -11823,9 +9353,7 @@ mod tests {
         let d = std::env::temp_dir().join(format!("coxswain-pdf-layers-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
-        let text = one_page_pdf(
-            "BT /F1 12 Tf 72 700 Td (The crew checks the valve and the fuel line by the harbour.) Tj ET",
-        );
+        let text = one_page_pdf("BT /F1 12 Tf 72 700 Td (The crew checks the valve and the fuel line by the harbour.) Tj ET");
         let scan = one_page_pdf("0 0 1 rg 0 0 612 792 re f");
         let store = Store::open(&d.join("search.db")).unwrap();
         let layer = {
@@ -11834,31 +9362,14 @@ mod tests {
             crate::extract::pdf_layer(&p, text.len() as u64, u64::MAX).unwrap()
         };
         assert!(layer.contains("harbour"), "{layer}");
-        assert!(
-            crate::extract::pdf_layer(
-                &{
-                    let p = d.join("probe-scan.pdf");
-                    std::fs::write(&p, &scan).unwrap();
-                    p
-                },
-                scan.len() as u64,
-                u64::MAX
-            )
-            .is_none()
-        );
+        assert!(crate::extract::pdf_layer(&{ let p = d.join("probe-scan.pdf"); std::fs::write(&p, &scan).unwrap(); p }, scan.len() as u64, u64::MAX).is_none());
         // (id, name, file, stored text, size in the store)
         let rows: [(i64, &str, &[u8], Option<&str>, usize); 8] = [
             (1, "cut.pdf", &text, Some("The crew checks"), text.len()),
             (2, "ocr.pdf", &text, Some("Tho crow chocks"), text.len()),
             (3, "none.pdf", &text, None, text.len()),
             (4, "whole.pdf", &text, Some(&layer), text.len()),
-            (
-                5,
-                "scan.pdf",
-                &scan,
-                Some("words a scan shows, by OCR"),
-                scan.len(),
-            ),
+            (5, "scan.pdf", &scan, Some("words a scan shows, by OCR"), scan.len()),
             (6, "small.pdf", &text, Some("The crew"), 10),
             (7, "away/cut.pdf", &text, Some("The crew"), text.len()),
             // Small, with no text kept (#563): read again, by OCR where it needs it.
@@ -11878,43 +9389,16 @@ mod tests {
                     params![id, p.to_string_lossy(), size as i64, body.is_some()],
                 ).unwrap();
                 if let Some(body) = body {
-                    tx.execute(
-                        "INSERT INTO text(rowid, body) VALUES (?1, ?2)",
-                        params![id, body],
-                    )
-                    .unwrap();
+                    tx.execute("INSERT INTO text(rowid, body) VALUES (?1, ?2)", params![id, body]).unwrap();
                 }
             }
             tx.commit().unwrap();
         }
         let again = || -> Vec<i64> {
-            store
-                .db
-                .lock()
-                .unwrap()
-                .prepare(
-                    "SELECT id FROM files WHERE has_text IS NULL AND embedded IS NULL ORDER BY id",
-                )
-                .unwrap()
-                .query_map([], |r| r.get(0))
-                .unwrap()
-                .collect::<rusqlite::Result<_>>()
-                .unwrap()
+            store.db.lock().unwrap().prepare("SELECT id FROM files WHERE has_text IS NULL AND embedded IS NULL ORDER BY id").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap()
         };
         let min = text.len().min(scan.len()) as u64;
-        let run = |until: Instant| {
-            store
-                .pdf_layers(
-                    "readers.pdf-pages",
-                    "1",
-                    min,
-                    u64::MAX,
-                    &|_| false,
-                    &|| false,
-                    until,
-                )
-                .unwrap()
-        };
+        let run = |until: Instant| store.pdf_layers("readers.pdf-pages", "1", min, u64::MAX, &|_| false, &|| false, until).unwrap();
         // Out of time at once: nothing yet, and not done.
         run(Instant::now());
         assert!(again().is_empty());
@@ -11923,15 +9407,7 @@ mod tests {
         assert_eq!(again(), [1, 2, 3, 8]);
         // The one on the disk that is away waits for it, alone: the others are not looked at again.
         assert!(!store.tag_reached("readers.pdf-pages", "1"));
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute(
-                "UPDATE files SET has_text = 1, embedded = 1 WHERE id = 1",
-                [],
-            )
-            .unwrap();
+        store.db.lock().unwrap().execute("UPDATE files SET has_text = 1, embedded = 1 WHERE id = 1", []).unwrap();
         run(Instant::now() + Duration::from_secs(3600));
         assert_eq!(again(), [2, 3, 8]);
         assert!(!store.tag_reached("readers.pdf-pages", "1"));
@@ -11940,58 +9416,19 @@ mod tests {
         run(Instant::now() + Duration::from_secs(3600));
         assert_eq!(again(), [2, 3, 7, 8]);
         assert!(store.tag_reached("readers.pdf-pages", "1"));
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute(
-                "UPDATE files SET has_text = NULL, embedded = NULL WHERE id = 1",
-                [],
-            )
-            .unwrap();
+        store.db.lock().unwrap().execute("UPDATE files SET has_text = NULL, embedded = NULL WHERE id = 1", []).unwrap();
         // The store's own reading then gives them the text layer, not OCR.
         assert!(!read(&store, &SearchConfig::default(), &AtomicBool::new(false)).unwrap());
         for id in [1, 2, 3, 7, 8] {
-            let body: String = store
-                .db
-                .lock()
-                .unwrap()
-                .query_row("SELECT body FROM text WHERE rowid = ?1", [id], |r| r.get(0))
-                .unwrap();
+            let body: String = store.db.lock().unwrap().query_row("SELECT body FROM text WHERE rowid = ?1", [id], |r| r.get(0)).unwrap();
             assert_eq!(body, layer);
         }
-        let scan_text: String = store
-            .db
-            .lock()
-            .unwrap()
-            .query_row("SELECT body FROM text WHERE rowid = 5", [], |r| r.get(0))
-            .unwrap();
+        let scan_text: String = store.db.lock().unwrap().query_row("SELECT body FROM text WHERE rowid = 5", [], |r| r.get(0)).unwrap();
         assert_eq!(scan_text, "words a scan shows, by OCR");
         // Once: a small PDF with text never, and the small empty one not twice.
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute(
-                "UPDATE files SET has_text = 1, embedded = 1 WHERE id = 6",
-                [],
-            )
-            .unwrap();
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute("DELETE FROM text WHERE rowid = 8", [])
-            .unwrap();
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute(
-                "UPDATE files SET has_text = 0, embedded = 1 WHERE id = 8",
-                [],
-            )
-            .unwrap();
+        store.db.lock().unwrap().execute("UPDATE files SET has_text = 1, embedded = 1 WHERE id = 6", []).unwrap();
+        store.db.lock().unwrap().execute("DELETE FROM text WHERE rowid = 8", []).unwrap();
+        store.db.lock().unwrap().execute("UPDATE files SET has_text = 0, embedded = 1 WHERE id = 8", []).unwrap();
         run(Instant::now() + Duration::from_secs(3600));
         assert!(again().is_empty());
         drop(store);
@@ -12012,39 +9449,14 @@ mod tests {
             for id in 1..=2500i64 {
                 let ext = if id == 10 { "pdf" } else { "log" };
                 tx.execute("INSERT INTO files(id, path, size, modified, has_text, embedded) VALUES (?1, ?2, 1, 0, 1, 1)", params![id, format!("/r/{id}.{ext}")]).unwrap();
-                let body = if id == 10 || id == 2400 {
-                    long.as_str()
-                } else {
-                    "short"
-                };
-                tx.execute(
-                    "INSERT INTO text(rowid, body) VALUES (?1, ?2)",
-                    params![id, body],
-                )
-                .unwrap();
+                let body = if id == 10 || id == 2400 { long.as_str() } else { "short" };
+                tx.execute("INSERT INTO text(rowid, body) VALUES (?1, ?2)", params![id, body]).unwrap();
             }
             tx.commit().unwrap();
         }
-        store
-            .long_passages("passages.test", "1", LONG_MARGIN, |p, long| {
-                Some(long && crate::extract::streams(p))
-            })
-            .unwrap();
-        let renewed: Vec<i64> = store
-            .db
-            .lock()
-            .unwrap()
-            .prepare("SELECT id FROM files WHERE embedded IS NULL")
-            .unwrap()
-            .query_map([], |r| r.get(0))
-            .unwrap()
-            .collect::<rusqlite::Result<_>>()
-            .unwrap();
-        assert_eq!(
-            renewed,
-            [2400],
-            "the long log, past the first part; not the PDF"
-        );
+        store.long_passages("passages.test", "1", LONG_MARGIN, |p, long| Some(long && crate::extract::streams(p))).unwrap();
+        let renewed: Vec<i64> = store.db.lock().unwrap().prepare("SELECT id FROM files WHERE embedded IS NULL").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+        assert_eq!(renewed, [2400], "the long log, past the first part; not the PDF");
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -12057,19 +9469,9 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let path = d.join("search.db");
         drop(Store::open(&path).unwrap());
-        Connection::open(&path)
-            .unwrap()
-            .execute_batch("ALTER TABLE chunks DROP COLUMN heading")
-            .unwrap();
+        Connection::open(&path).unwrap().execute_batch("ALTER TABLE chunks DROP COLUMN heading").unwrap();
         let store = Store::open(&path).unwrap();
-        assert!(
-            store
-                .db
-                .lock()
-                .unwrap()
-                .prepare("SELECT passage, heading FROM chunks LIMIT 0")
-                .is_ok()
-        );
+        assert!(store.db.lock().unwrap().prepare("SELECT passage, heading FROM chunks LIMIT 0").is_ok());
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -12081,8 +9483,7 @@ mod tests {
     /// went while it was read gets nothing of what was read.
     #[test]
     fn a_file_kept_whole_read_part_way_keeps_the_vectors_it_had() {
-        let d =
-            std::env::temp_dir().join(format!("coxswain-streamed-unread-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("coxswain-streamed-unread-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let store = Store::open(&d.join("search.db")).unwrap();
@@ -12101,69 +9502,23 @@ mod tests {
         let path = file.to_str().unwrap();
         {
             let db = store.db.lock().unwrap();
-            db.execute(
-                "INSERT INTO files(id, path, size, modified, has_text) VALUES (?1, ?2, 1, 0, 1)",
-                params![id, path],
-            )
-            .unwrap();
+            db.execute("INSERT INTO files(id, path, size, modified, has_text) VALUES (?1, ?2, 1, 0, 1)", params![id, path]).unwrap();
             for n in 0..3i64 {
-                db.execute(
-                    "INSERT INTO chunks(file, n, vector) VALUES (?1, ?2, ?3)",
-                    params![id, n, vec![n as u8; 8]],
-                )
-                .unwrap();
+                db.execute("INSERT INTO chunks(file, n, vector) VALUES (?1, ?2, ?3)", params![id, n, vec![n as u8; 8]]).unwrap();
             }
         }
-        let rows = |file: i64| -> i64 {
-            store
-                .db
-                .lock()
-                .unwrap()
-                .query_row("SELECT count(*) FROM chunks WHERE file = ?1", [file], |r| {
-                    r.get(0)
-                })
-                .unwrap()
-        };
-        let embedded = || -> Option<i64> {
-            store
-                .db
-                .lock()
-                .unwrap()
-                .query_row("SELECT embedded FROM files WHERE id = ?1", [id], |r| {
-                    r.get(0)
-                })
-                .unwrap()
-        };
-        let again = || {
-            store
-                .db
-                .lock()
-                .unwrap()
-                .execute("UPDATE files SET embedded = NULL WHERE id = ?1", [id])
-                .unwrap()
-        };
+        let rows = |file: i64| -> i64 { store.db.lock().unwrap().query_row("SELECT count(*) FROM chunks WHERE file = ?1", [file], |r| r.get(0)).unwrap() };
+        let embedded = || -> Option<i64> { store.db.lock().unwrap().query_row("SELECT embedded FROM files WHERE id = ?1", [id], |r| r.get(0)).unwrap() };
+        let again = || store.db.lock().unwrap().execute("UPDATE files SET embedded = NULL WHERE id = ?1", [id]).unwrap();
         // A reader that gives up after 5,000 lines, well past the first batches.
-        let line =
-            |i: usize| format!("line {i} of the engine log, pressure nominal and valves closed");
+        let line = |i: usize| format!("line {i} of the engine log, pressure nominal and valves closed");
         let mut gives_up = |f: &mut dyn FnMut(&str)| {
             (0..5000).for_each(|i| f(&line(i)));
             None
         };
-        let end = embed_streamed(
-            &store,
-            &engine,
-            id,
-            path,
-            &mut gives_up,
-            &AtomicBool::new(false),
-        )
-        .unwrap();
+        let end = embed_streamed(&store, &engine, id, path, &mut gives_up, &AtomicBool::new(false)).unwrap();
         assert!(matches!(end, Streamed::Unread));
-        assert_eq!(
-            (rows(id), rows(-id), embedded()),
-            (3, 0, Some(2)),
-            "the vectors before stay, the part read goes, not tried again as it is"
-        );
+        assert_eq!((rows(id), rows(-id), embedded()), (3, 0, Some(2)), "the vectors before stay, the part read goes, not tried again as it is");
         // The next scan leaves it be; a change of the file brings it back (`apply`).
         store.again(now() + 2 * PART_AGAIN).unwrap();
         assert_eq!(embedded(), Some(2));
@@ -12172,16 +9527,7 @@ mod tests {
             (0..5000).for_each(|i| f(&line(i)));
             Some(true)
         };
-        let n = match embed_streamed(
-            &store,
-            &engine,
-            id,
-            path,
-            &mut whole,
-            &AtomicBool::new(false),
-        )
-        .unwrap()
-        {
+        let n = match embed_streamed(&store, &engine, id, path, &mut whole, &AtomicBool::new(false)).unwrap() {
             Streamed::Done(n) => n,
             other => panic!("read to its end: {other:?}"),
         };
@@ -12193,34 +9539,12 @@ mod tests {
             (0..1000).for_each(|i| f(&line(i)));
             Some(false)
         };
-        assert!(matches!(
-            embed_streamed(
-                &store,
-                &engine,
-                id,
-                path,
-                &mut late,
-                &AtomicBool::new(false)
-            )
-            .unwrap(),
-            Streamed::Part(0)
-        ));
+        assert!(matches!(embed_streamed(&store, &engine, id, path, &mut late, &AtomicBool::new(false)).unwrap(), Streamed::Part(0)));
         assert_eq!((rows(id), rows(-id), embedded()), (n as i64, 0, Some(2)));
         // One that cannot be opened now is tried at the next scan.
         std::fs::remove_file(&file).unwrap();
         again();
-        assert!(matches!(
-            embed_streamed(
-                &store,
-                &engine,
-                id,
-                path,
-                &mut gives_up,
-                &AtomicBool::new(false)
-            )
-            .unwrap(),
-            Streamed::Unread
-        ));
+        assert!(matches!(embed_streamed(&store, &engine, id, path, &mut gives_up, &AtomicBool::new(false)).unwrap(), Streamed::Unread));
         assert_eq!((rows(id), rows(-id), embedded()), (n as i64, 0, Some(0)));
         // Changed, or gone, while it was read: nothing of it is written.
         for gone in [false, true] {
@@ -12237,15 +9561,7 @@ mod tests {
                 (2500..5000).for_each(|i| f(&line(i)));
                 Some(true)
             };
-            let end = embed_streamed(
-                &store,
-                &engine,
-                id,
-                path,
-                &mut moves,
-                &AtomicBool::new(false),
-            )
-            .unwrap();
+            let end = embed_streamed(&store, &engine, id, path, &mut moves, &AtomicBool::new(false)).unwrap();
             assert!(matches!(end, Streamed::Moved), "gone: {gone}");
             assert_eq!((rows(id), rows(-id)), (n as i64, 0), "gone: {gone}");
         }
@@ -12265,25 +9581,10 @@ mod tests {
             let db = store.db.lock().unwrap();
             // (embedded, has passages): done without and with, kept, a part, kept with none,
             // refused, waiting.
-            for (id, (embedded, chunks)) in [
-                (Some(1), false),
-                (Some(1), true),
-                (Some(2), true),
-                (Some(3), true),
-                (Some(2), false),
-                (Some(0), false),
-                (None::<i64>, true),
-            ]
-            .into_iter()
-            .enumerate()
-            {
+            for (id, (embedded, chunks)) in [(Some(1), false), (Some(1), true), (Some(2), true), (Some(3), true), (Some(2), false), (Some(0), false), (None::<i64>, true)].into_iter().enumerate() {
                 db.execute("INSERT INTO files(id, path, size, modified, has_text, embedded) VALUES (?1, ?2, 1, 0, 1, ?3)", params![id as i64 + 1, format!("/r/{id}.txt"), embedded]).unwrap();
                 if chunks {
-                    db.execute(
-                        "INSERT INTO chunks(file, n, vector) VALUES (?1, 0, x'00')",
-                        [id as i64 + 1],
-                    )
-                    .unwrap();
+                    db.execute("INSERT INTO chunks(file, n, vector) VALUES (?1, 0, x'00')", [id as i64 + 1]).unwrap();
                 }
             }
         }
@@ -12319,58 +9620,26 @@ mod tests {
         let file = d.join("long.epub");
         std::fs::write(&file, "on the disk").unwrap();
         let path = file.to_str().unwrap();
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute(
-                "INSERT INTO files(id, path, size, modified, has_text) VALUES (?1, ?2, 1, 0, 1)",
-                params![id, path],
-            )
-            .unwrap();
-        let rows = |file: i64| -> i64 {
-            store
-                .db
-                .lock()
-                .unwrap()
-                .query_row("SELECT count(*) FROM chunks WHERE file = ?1", [file], |r| {
-                    r.get(0)
-                })
-                .unwrap()
-        };
+        store.db.lock().unwrap().execute("INSERT INTO files(id, path, size, modified, has_text) VALUES (?1, ?2, 1, 0, 1)", params![id, path]).unwrap();
+        let rows = |file: i64| -> i64 { store.db.lock().unwrap().query_row("SELECT count(*) FROM chunks WHERE file = ?1", [file], |r| r.get(0)).unwrap() };
         let state = || -> (Option<i64>, bool) {
-            store
-                .db
-                .lock()
-                .unwrap()
-                .query_row(
-                    "SELECT embedded, partial IS NOT NULL FROM files WHERE id = ?1",
-                    [id],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .unwrap()
+            store.db.lock().unwrap().query_row("SELECT embedded, partial IS NOT NULL FROM files WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).unwrap()
         };
-        let line =
-            |i: usize| format!("chapter {i}: the crew checks the valves and the pressure holds");
+        let line = |i: usize| format!("chapter {i}: the crew checks the valves and the pressure holds");
         let late = |lines: usize| {
             move |f: &mut dyn FnMut(&str)| {
                 (0..lines).for_each(|i| f(&line(i)));
                 Some(false)
             }
         };
-        let embed = |reader: &mut dyn FnMut(&mut dyn FnMut(&str)) -> Option<bool>| {
-            embed_streamed(&store, &engine, id, path, reader, &AtomicBool::new(false)).unwrap()
-        };
+        let embed = |reader: &mut dyn FnMut(&mut dyn FnMut(&str)) -> Option<bool>| embed_streamed(&store, &engine, id, path, reader, &AtomicBool::new(false)).unwrap();
         // Each says what came back instead: a request that failed on a slow machine shows as such.
         let first = match embed(&mut late(3000)) {
             Streamed::Part(n) => n,
             other => panic!("a part, not {other:?}"),
         };
         assert!(first > 64, "{first}");
-        assert_eq!(
-            (rows(id), rows(-id), state()),
-            (first as i64, 0, (Some(3), true))
-        );
+        assert_eq!((rows(id), rows(-id), state()), (first as i64, 0, (Some(3), true)));
         // Not before a day has gone by.
         store.again(now()).unwrap();
         assert_eq!(state(), (Some(3), true));
@@ -12382,31 +9651,15 @@ mod tests {
             other => panic!("a part, not {other:?}"),
         };
         assert!(second > first, "{second} {first}");
-        assert_eq!(
-            (rows(id), rows(-id), state()),
-            (second as i64, 0, (Some(2), true))
-        );
+        assert_eq!((rows(id), rows(-id), state()), (second as i64, 0, (Some(2), true)));
         store.again(now() + 3 * PART_AGAIN).unwrap();
         assert_eq!(state(), (Some(2), true));
         // A shorter part does not take the place of a longer one.
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute("UPDATE files SET embedded = NULL WHERE id = ?1", [id])
-            .unwrap();
+        store.db.lock().unwrap().execute("UPDATE files SET embedded = NULL WHERE id = ?1", [id]).unwrap();
         assert!(matches!(embed(&mut late(1000)), Streamed::Part(0)));
-        assert_eq!(
-            (rows(id), rows(-id), state()),
-            (second as i64, 0, (Some(2), true))
-        );
+        assert_eq!((rows(id), rows(-id), state()), (second as i64, 0, (Some(2), true)));
         // Read to its end: all of it, no longer partial.
-        store
-            .db
-            .lock()
-            .unwrap()
-            .execute("UPDATE files SET embedded = NULL WHERE id = ?1", [id])
-            .unwrap();
+        store.db.lock().unwrap().execute("UPDATE files SET embedded = NULL WHERE id = ?1", [id]).unwrap();
         let mut whole = |f: &mut dyn FnMut(&str)| {
             (0..6000).for_each(|i| f(&line(i)));
             Some(true)
@@ -12416,10 +9669,7 @@ mod tests {
             other => panic!("read to its end, not {other:?}"),
         };
         assert!(all >= second);
-        assert_eq!(
-            (rows(id), rows(-id), state()),
-            (all as i64, 0, (Some(1), false))
-        );
+        assert_eq!((rows(id), rows(-id), state()), (all as i64, 0, (Some(1), false)));
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -12439,36 +9689,15 @@ mod tests {
                 db.execute("INSERT INTO files(id, path, size, modified, has_text) VALUES (?1, ?2, 1, 0, 1)", params![id, path]).unwrap();
             }
             for file in [7i64, -7, -8, -9] {
-                db.execute(
-                    "INSERT INTO chunks(file, n, vector) VALUES (?1, 0, ?2)",
-                    params![file, vec![1u8; 8]],
-                )
-                .unwrap();
+                db.execute("INSERT INTO chunks(file, n, vector) VALUES (?1, 0, ?2)", params![file, vec![1u8; 8]]).unwrap();
             }
         }
-        let staged = || -> Vec<i64> {
-            store
-                .db
-                .lock()
-                .unwrap()
-                .prepare("SELECT file FROM chunks WHERE file < 0 ORDER BY file DESC")
-                .unwrap()
-                .query_map([], |r| r.get(0))
-                .unwrap()
-                .map(Result::unwrap)
-                .collect()
-        };
+        let staged = || -> Vec<i64> { store.db.lock().unwrap().prepare("SELECT file FROM chunks WHERE file < 0 ORDER BY file DESC").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect() };
         assert_eq!(store.passage_count(), 1, "staged rows are no passages");
-        store
-            .apply(&["/r/b.log".to_string()], &[], &[], true, None)
-            .unwrap();
+        store.apply(&["/r/b.log".to_string()], &[], &[], true, None).unwrap();
         assert_eq!(staged(), [-7, -9], "the deleted file's go with it");
         store.drop_staged().unwrap();
-        assert_eq!(
-            staged(),
-            [-7],
-            "those of a file gone go at the scan; a file still streaming keeps its own"
-        );
+        assert_eq!(staged(), [-7], "those of a file gone go at the scan; a file still streaming keeps its own");
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -12495,49 +9724,17 @@ mod tests {
         let path = d.join("gone.log").to_string_lossy().into_owned();
         {
             let db = store.db.lock().unwrap();
-            db.execute(
-                "INSERT INTO files(id, path, size, modified, has_text) VALUES (5, ?1, 1, 0, 1)",
-                [&path],
-            )
-            .unwrap();
-            db.execute(
-                "INSERT INTO chunks(file, n, vector) VALUES (5, 0, ?1)",
-                [vec![1u8; 8]],
-            )
-            .unwrap();
+            db.execute("INSERT INTO files(id, path, size, modified, has_text) VALUES (5, ?1, 1, 0, 1)", [&path]).unwrap();
+            db.execute("INSERT INTO chunks(file, n, vector) VALUES (5, 0, ?1)", [vec![1u8; 8]]).unwrap();
         }
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
-        tx.send(Prepared {
-            id: 5,
-            path: path.clone(),
-            streamed: true,
-            texts: vec![],
-            whole: None,
-            starts: None,
-        })
-        .unwrap();
+        tx.send(Prepared { id: 5, path: path.clone(), streamed: true, texts: vec![], whole: None, starts: None }).unwrap();
         drop(tx);
-        assert_eq!(
-            embed_round(&store, &engine, &rx, &AtomicBool::new(false), None).unwrap(),
-            None,
-            "the round goes on"
-        );
+        assert_eq!(embed_round(&store, &engine, &rx, &AtomicBool::new(false), None).unwrap(), None, "the round goes on");
         let db = store.db.lock().unwrap();
-        let embedded: Option<i64> = db
-            .query_row("SELECT embedded FROM files WHERE id = 5", [], |r| r.get(0))
-            .unwrap();
-        let chunks: i64 = db
-            .query_row("SELECT count(*) FROM chunks WHERE file = 5", [], |r| {
-                r.get(0)
-            })
-            .unwrap();
-        let noted: i64 = db
-            .query_row(
-                "SELECT count(*) FROM errors WHERE path = ?1",
-                [&path],
-                |r| r.get(0),
-            )
-            .unwrap();
+        let embedded: Option<i64> = db.query_row("SELECT embedded FROM files WHERE id = 5", [], |r| r.get(0)).unwrap();
+        let chunks: i64 = db.query_row("SELECT count(*) FROM chunks WHERE file = 5", [], |r| r.get(0)).unwrap();
+        let noted: i64 = db.query_row("SELECT count(*) FROM errors WHERE path = ?1", [&path], |r| r.get(0)).unwrap();
         assert_eq!((embedded, chunks, noted), (Some(0), 1, 1));
         drop(db);
         drop(store);
@@ -12556,9 +9753,7 @@ mod tests {
         let mut log = String::new();
         let mut i = 0;
         while log.len() < crate::extract::MAX_TEXT + (1 << 20) {
-            log.push_str(&format!(
-                "line {i} of the engine log, pressure nominal and valves closed\n"
-            ));
+            log.push_str(&format!("line {i} of the engine log, pressure nominal and valves closed\n"));
             i += 1;
         }
         log.push_str("finally the rocket landed safely in the harbour after its long flight\n");
@@ -12566,20 +9761,11 @@ mod tests {
         // More passages than Sample keeps, well within what is kept of its text.
         let notes: String = (0..400).map(|i| format!("Chapter {i}. The crew checked the fuel, the valves and the pressure of tank {i} before the launch.\n\n")).collect::<String>().repeat(6);
         std::fs::write(home.join("notes.txt"), &notes).unwrap();
-        std::fs::write(
-            home.join("short.txt"),
-            "a short note about the launch window and nothing more",
-        )
-        .unwrap();
+        std::fs::write(home.join("short.txt"), "a short note about the launch window and nothing more").unwrap();
         // A Word file with more text than is kept: its passages come from all of it.
         let paras: String = (0..80_000).map(|i| format!("<w:p><w:r><w:t>Report {i} of the mission control room, all systems nominal</w:t></w:r></w:p>")).collect();
-        let report = format!(
-            "<w:document xmlns:w=\"w\"><w:body>{paras}<w:p><w:r><w:t>the capsule splashed down near the lighthouse at dawn and the crew was well</w:t></w:r></w:p></w:body></w:document>"
-        );
-        crate::extract::tests::zip_file(
-            &home.join("report.docx"),
-            &[("word/document.xml", report.as_bytes())],
-        );
+        let report = format!("<w:document xmlns:w=\"w\"><w:body>{paras}<w:p><w:r><w:t>the capsule splashed down near the lighthouse at dawn and the crew was well</w:t></w:r></w:p></w:body></w:document>");
+        crate::extract::tests::zip_file(&home.join("report.docx"), &[("word/document.xml", report.as_bytes())]);
         let sample = SearchConfig {
             text_roots: vec![home.clone()],
             meaning: true,
@@ -12588,214 +9774,76 @@ mod tests {
             meaning_model: "fake".into(),
             ..SearchConfig::default()
         };
-        let everything = SearchConfig {
-            long_files_everything: vec![home.clone()],
-            ..sample.clone()
-        };
-        let (store, go) = (
-            Store::open(&d.join("search.db")).unwrap(),
-            AtomicBool::new(false),
-        );
-        let mode: i64 = store
-            .db
-            .lock()
-            .unwrap()
-            .pragma_query_value(None, "auto_vacuum", |r| r.get(0))
-            .unwrap();
+        let everything = SearchConfig { long_files_everything: vec![home.clone()], ..sample.clone() };
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
+        let mode: i64 = store.db.lock().unwrap().pragma_query_value(None, "auto_vacuum", |r| r.get(0)).unwrap();
         assert_eq!(mode, 2, "a new store vacuums incrementally");
         store.set_engine(crate::meaning::Engine::from_config(&sample));
         store.hurry.store(true, Ordering::Relaxed);
         scan(&store, &sample, &go).unwrap();
         let id = |name: &str| -> i64 {
-            store
-                .db
-                .lock()
-                .unwrap()
-                .query_row(
-                    "SELECT id FROM files WHERE path = ?1",
-                    [home.join(name).to_string_lossy()],
-                    |r| r.get(0),
-                )
-                .unwrap()
+            store.db.lock().unwrap().query_row("SELECT id FROM files WHERE path = ?1", [home.join(name).to_string_lossy()], |r| r.get(0)).unwrap()
         };
-        let (big, notes_id, short, docx) = (
-            id("big.log"),
-            id("notes.txt"),
-            id("short.txt"),
-            id("report.docx"),
-        );
+        let (big, notes_id, short, docx) = (id("big.log"), id("notes.txt"), id("short.txt"), id("report.docx"));
         let vectors = |file: i64| -> Vec<Vec<u8>> {
             let db = store.db.lock().unwrap();
-            let mut q = db
-                .prepare("SELECT vector FROM chunks WHERE file = ?1 ORDER BY n")
-                .unwrap();
-            q.query_map([file], |r| r.get(0))
-                .unwrap()
-                .map(Result::unwrap)
-                .collect()
+            let mut q = db.prepare("SELECT vector FROM chunks WHERE file = ?1 ORDER BY n").unwrap();
+            q.query_map([file], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
         };
-        let body = |file: i64| -> String {
-            store
-                .db
-                .lock()
-                .unwrap()
-                .query_row("SELECT body FROM text WHERE rowid = ?1", [file], |r| {
-                    r.get(0)
-                })
-                .unwrap()
-        };
+        let body = |file: i64| -> String { store.db.lock().unwrap().query_row("SELECT body FROM text WHERE rowid = ?1", [file], |r| r.get(0)).unwrap() };
         let size = || {
-            store
-                .db
-                .lock()
-                .unwrap()
-                .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
-                .unwrap();
+            store.db.lock().unwrap().execute_batch("PRAGMA wal_checkpoint(TRUNCATE);").unwrap();
             std::fs::metadata(d.join("search.db")).unwrap().len()
         };
         let (big_sampled, notes_sampled, big_text) = (vectors(big), vectors(notes_id), body(big));
         let docx_sampled = vectors(docx);
-        assert_eq!(
-            (big_sampled.len(), notes_sampled.len(), docx_sampled.len()),
-            (
-                crate::meaning::PASSAGES,
-                crate::meaning::PASSAGES,
-                crate::meaning::PASSAGES
-            )
-        );
-        let kept: Vec<String> = store
-            .db
-            .lock()
-            .unwrap()
-            .prepare(
-                "SELECT passage FROM chunks WHERE file = ?1 AND passage IS NOT NULL ORDER BY n",
-            )
-            .unwrap()
-            .query_map([docx], |r| r.get(0))
-            .unwrap()
-            .map(Result::unwrap)
-            .collect();
-        assert!(
-            kept.last().is_some_and(|p| p.contains("lighthouse")),
-            "Sample: the Word file's passages reach its end"
-        );
+        assert_eq!((big_sampled.len(), notes_sampled.len(), docx_sampled.len()), (crate::meaning::PASSAGES, crate::meaning::PASSAGES, crate::meaning::PASSAGES));
+        let kept: Vec<String> = store.db.lock().unwrap().prepare("SELECT passage FROM chunks WHERE file = ?1 AND passage IS NOT NULL ORDER BY n").unwrap().query_map([docx], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert!(kept.last().is_some_and(|p| p.contains("lighthouse")), "Sample: the Word file's passages reach its end");
         assert!(big_text.len() <= crate::extract::MAX_TEXT);
-        assert_eq!(
-            store.search("harbour", None, 10).total,
-            0,
-            "Sample keeps the first 4 MB of text"
-        );
+        assert_eq!(store.search("harbour", None, 10).total, 0, "Sample keeps the first 4 MB of text");
         let short_vectors = vectors(short);
 
         // The warning: the two long files, more passages and room, the log read again.
-        let cost = store
-            .long_files_cost(&crate::long_files::Rule::of(&everything))
-            .unwrap();
+        let cost = store.long_files_cost(&crate::long_files::Rule::of(&everything)).unwrap();
         assert_eq!((cost.files, cost.back), (3, 0), "{cost:?}");
-        assert!(
-            cost.passages > 5000 && cost.bytes > (1 << 20) && cost.read >= log.len() as u64,
-            "{cost:?}"
-        );
-        assert_eq!(
-            store
-                .long_files_cost(&crate::long_files::Rule::of(&sample))
-                .unwrap(),
-            crate::long_files::Cost::default(),
-            "nothing changes"
-        );
+        assert!(cost.passages > 5000 && cost.bytes > (1 << 20) && cost.read >= log.len() as u64, "{cost:?}");
+        assert_eq!(store.long_files_cost(&crate::long_files::Rule::of(&sample)).unwrap(), crate::long_files::Cost::default(), "nothing changes");
         let small = size();
 
         scan(&store, &everything, &go).unwrap();
         let (big_all, notes_all) = (vectors(big), vectors(notes_id));
-        assert!(
-            big_all.len() > 5000 && notes_all.len() > crate::meaning::PASSAGES,
-            "{} {}",
-            big_all.len(),
-            notes_all.len()
-        );
+        assert!(big_all.len() > 5000 && notes_all.len() > crate::meaning::PASSAGES, "{} {}", big_all.len(), notes_all.len());
         // Its first 4 MB of text would give about 5,800.
-        assert!(
-            vectors(docx).len() >= 7900,
-            "Everything: a passage for every part of the whole Word file: {}",
-            vectors(docx).len()
-        );
-        assert_eq!(
-            store.search("harbour", None, 10).total,
-            1,
-            "Everything keeps all the text"
-        );
+        assert!(vectors(docx).len() >= 7900, "Everything: a passage for every part of the whole Word file: {}", vectors(docx).len());
+        assert_eq!(store.search("harbour", None, 10).total, 1, "Everything keeps all the text");
         assert!(body(big).len() > crate::extract::MAX_TEXT);
-        assert_eq!(
-            vectors(short),
-            short_vectors,
-            "a short file stays as it was"
-        );
+        assert_eq!(vectors(short), short_vectors, "a short file stays as it was");
         assert!(store.meaning_counts().0 == 0, "every file has its vectors");
         let large = size();
         assert!(large > small, "{large} > {small}");
         // Found by what its last part is about.
-        assert!(
-            store
-                .similar("rocket landed harbour flight", None, 3)
-                .iter()
-                .any(|h| h.path.ends_with("big.log"))
-        );
+        assert!(store.similar("rocket landed harbour flight", None, 3).iter().any(|h| h.path.ends_with("big.log")));
         // Its passages past the 256th are numbered as they are kept, and read one by one.
-        let asked = store.passages(
-            "finally the rocket landed safely in the harbour",
-            None,
-            6000,
-        );
-        assert!(
-            asked
-                .iter()
-                .any(|(p, text, _)| p.ends_with("big.log") && text.contains("harbour")),
-            "{asked:?}"
-        );
+        let asked = store.passages("finally the rocket landed safely in the harbour", None, 6000);
+        assert!(asked.iter().any(|(p, text, _)| p.ends_with("big.log") && text.contains("harbour")), "{asked:?}");
 
         // The cost of going back, then going back: nothing read or embedded again.
-        let back = store
-            .long_files_cost(&crate::long_files::Rule::of(&sample))
-            .unwrap();
+        let back = store.long_files_cost(&crate::long_files::Rule::of(&sample)).unwrap();
         assert_eq!((back.files, back.back), (0, 3), "{back:?}");
         assert!(back.freed > (1 << 20), "{back:?}");
-        store
-            .long_files_changed(&crate::long_files::Rule::of(&sample))
-            .unwrap();
+        store.long_files_changed(&crate::long_files::Rule::of(&sample)).unwrap();
         assert_eq!(store.unread_count().unwrap(), 0, "nothing is read again");
-        assert!(
-            store.unembedded(8).unwrap().is_empty(),
-            "no vectors are made again"
-        );
+        assert!(store.unembedded(8).unwrap().is_empty(), "no vectors are made again");
         assert_eq!(vectors(big), big_sampled, "the log's vectors are Sample's");
-        assert_eq!(
-            vectors(notes_id),
-            notes_sampled,
-            "the notes' vectors are Sample's"
-        );
-        assert_eq!(
-            vectors(docx),
-            docx_sampled,
-            "the Word file's vectors are Sample's"
-        );
-        assert_eq!(
-            body(big),
-            big_text,
-            "the text is cut back as reading would cut it"
-        );
+        assert_eq!(vectors(notes_id), notes_sampled, "the notes' vectors are Sample's");
+        assert_eq!(vectors(docx), docx_sampled, "the Word file's vectors are Sample's");
+        assert_eq!(body(big), big_text, "the text is cut back as reading would cut it");
         assert_eq!(store.search("harbour", None, 10).total, 0);
-        let mode: i64 = store
-            .db
-            .lock()
-            .unwrap()
-            .pragma_query_value(None, "auto_vacuum", |r| r.get(0))
-            .unwrap();
+        let mode: i64 = store.db.lock().unwrap().pragma_query_value(None, "auto_vacuum", |r| r.get(0)).unwrap();
         assert_eq!(mode, 2);
         let after = size();
-        assert!(
-            after < large,
-            "the store gave the room back: {after} < {large}"
-        );
+        assert!(after < large, "the store gave the room back: {after} < {large}");
         // A scan after it changes nothing more.
         scan(&store, &sample, &go).unwrap();
         assert_eq!(vectors(big), big_sampled);
@@ -12817,22 +9865,14 @@ mod tests {
         let mut log = String::new();
         let mut i = 0;
         while log.len() < crate::extract::MAX_TEXT + (1 << 20) {
-            log.push_str(&format!(
-                "line {i} of the engine log, pressure nominal and valves closed\n"
-            ));
+            log.push_str(&format!("line {i} of the engine log, pressure nominal and valves closed\n"));
             i += 1;
         }
         log.push_str("finally the rocket landed safely in the harbour after its long flight\n");
         crate::extract::tests::zip_file(&home.join("logs.zip"), &[("big.log", log.as_bytes())]);
         // The other ends otherwise: passages near the same as one taken fold into it.
-        let other = log.replace(
-            "finally the rocket landed safely in the harbour after its long flight",
-            "at last the balloon drifted gently over the mountain lake at sunset",
-        );
-        crate::extract::tests::zip_file(
-            &sampled.join("logs.zip"),
-            &[("big.log", other.as_bytes())],
-        );
+        let other = log.replace("finally the rocket landed safely in the harbour after its long flight", "at last the balloon drifted gently over the mountain lake at sunset");
+        crate::extract::tests::zip_file(&sampled.join("logs.zip"), &[("big.log", other.as_bytes())]);
         let cfg = SearchConfig {
             text_roots: vec![home.clone(), sampled.clone()],
             long_files_everything: vec![home.clone()],
@@ -12842,91 +9882,37 @@ mod tests {
             meaning_model: "fake".into(),
             ..SearchConfig::default()
         };
-        let (store, go) = (
-            Store::open(&d.join("search.db")).unwrap(),
-            AtomicBool::new(false),
-        );
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
         store.set_engine(crate::meaning::Engine::from_config(&cfg));
         store.hurry.store(true, Ordering::Relaxed);
         let row = |at: &Path| -> (i64, Option<i64>, Option<i64>, i64, i64, usize) {
-            let entry = at
-                .join("logs.zip")
-                .join("big.log")
-                .to_string_lossy()
-                .into_owned();
+            let entry = at.join("logs.zip").join("big.log").to_string_lossy().into_owned();
             let db = store.db.lock().unwrap();
-            let (id, embedded, whole): (i64, Option<i64>, Option<i64>) = db
-                .query_row(
-                    "SELECT id, embedded, whole FROM files WHERE path = ?1",
-                    [&entry],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-                )
-                .unwrap();
-            let chunks = db
-                .query_row("SELECT count(*) FROM chunks WHERE file = ?1", [id], |r| {
-                    r.get(0)
-                })
-                .unwrap();
-            let errors = db
-                .query_row(
-                    "SELECT count(*) FROM errors WHERE path = ?1",
-                    [&entry],
-                    |r| r.get(0),
-                )
-                .unwrap();
-            let body: String = db
-                .query_row("SELECT body FROM text WHERE rowid = ?1", [id], |r| r.get(0))
-                .unwrap();
+            let (id, embedded, whole): (i64, Option<i64>, Option<i64>) =
+                db.query_row("SELECT id, embedded, whole FROM files WHERE path = ?1", [&entry], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+            let chunks = db.query_row("SELECT count(*) FROM chunks WHERE file = ?1", [id], |r| r.get(0)).unwrap();
+            let errors = db.query_row("SELECT count(*) FROM errors WHERE path = ?1", [&entry], |r| r.get(0)).unwrap();
+            let body: String = db.query_row("SELECT body FROM text WHERE rowid = ?1", [id], |r| r.get(0)).unwrap();
             (id, embedded, whole, chunks, errors, body.len())
         };
         for round in 0..2 {
             scan(&store, &cfg, &go).unwrap();
             let (_, embedded, whole, chunks, errors, len) = row(&home);
-            assert!(
-                len > crate::extract::MAX_TEXT,
-                "round {round}: all its text: {len}"
-            );
+            assert!(len > crate::extract::MAX_TEXT, "round {round}: all its text: {len}");
             assert!(whole.is_some(), "round {round}: kept whole");
             assert_ne!(embedded, Some(0), "round {round}: given its vectors");
-            assert!(
-                chunks > crate::meaning::PASSAGES as i64 * 4,
-                "round {round}: a passage for every part: {chunks}"
-            );
+            assert!(chunks > crate::meaning::PASSAGES as i64 * 4, "round {round}: a passage for every part: {chunks}");
             assert_eq!(errors, 0, "round {round}: no error noted");
             let (_, _, whole, chunks, errors, len) = row(&sampled);
-            assert!(
-                len <= crate::extract::MAX_TEXT && whole.is_none(),
-                "round {round}: sampled, {len}"
-            );
-            assert_eq!(
-                (chunks, errors),
-                (crate::meaning::PASSAGES as i64, 0),
-                "round {round}"
-            );
+            assert!(len <= crate::extract::MAX_TEXT && whole.is_none(), "round {round}: sampled, {len}");
+            assert_eq!((chunks, errors), (crate::meaning::PASSAGES as i64, 0), "round {round}");
         }
         assert!(store.meaning_counts().0 == 0, "every file has its vectors");
         let reached = |at: &Path, question: &str, word: &str| {
-            store
-                .passages(question, None, 20_000)
-                .iter()
-                .any(|(p, text, _)| p.starts_with(at) && text.contains(word))
+            store.passages(question, None, 20_000).iter().any(|(p, text, _)| p.starts_with(at) && text.contains(word))
         };
-        assert!(
-            reached(
-                &home,
-                "finally the rocket landed safely in the harbour",
-                "harbour"
-            ),
-            "kept whole: a passage of its end"
-        );
-        assert!(
-            reached(
-                &sampled,
-                "the balloon drifted gently over the mountain lake",
-                "balloon"
-            ),
-            "sampled: its passages are taken from all of it"
-        );
+        assert!(reached(&home, "finally the rocket landed safely in the harbour", "harbour"), "kept whole: a passage of its end");
+        assert!(reached(&sampled, "the balloon drifted gently over the mountain lake", "balloon"), "sampled: its passages are taken from all of it");
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -12938,18 +9924,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let old = Connection::open(d.join("search.db")).unwrap();
-        old.execute_batch("CREATE TABLE old(x); DROP TABLE old;")
-            .unwrap();
+        old.execute_batch("CREATE TABLE old(x); DROP TABLE old;").unwrap();
         drop(old);
         let store = Store::open(&d.join("search.db")).unwrap();
-        let mode = || -> i64 {
-            store
-                .db
-                .lock()
-                .unwrap()
-                .pragma_query_value(None, "auto_vacuum", |r| r.get(0))
-                .unwrap()
-        };
+        let mode = || -> i64 { store.db.lock().unwrap().pragma_query_value(None, "auto_vacuum", |r| r.get(0)).unwrap() };
         assert_eq!(mode(), 0);
         store.compact().unwrap();
         assert_eq!(mode(), 2);

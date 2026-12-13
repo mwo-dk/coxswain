@@ -62,19 +62,12 @@ pub struct Port {
 
 impl std::fmt::Display for Port {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.kind.is_empty() {
-            write!(f, "{}", self.name)
-        } else {
-            write!(f, "{} {}", self.name, self.kind)
-        }
+        if self.kind.is_empty() { write!(f, "{}", self.name) } else { write!(f, "{} {}", self.name, self.kind) }
     }
 }
 
 fn ending(path: &Path) -> String {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase()
+    path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase()
 }
 
 /// A model by its name: one of the endings, and a `.mlpackage` is a folder. Nothing is read.
@@ -114,19 +107,11 @@ pub fn read(path: &Path) -> Option<Model> {
 
 /// A `.mlpackage`'s model file, as its `Manifest.json` names it (inside the package only).
 pub fn package_model(dir: &Path) -> Option<PathBuf> {
-    let manifest: serde_json::Value =
-        serde_json::from_slice(&read_capped(&dir.join("Manifest.json"), 1 << 20)?).ok()?;
+    let manifest: serde_json::Value = serde_json::from_slice(&read_capped(&dir.join("Manifest.json"), 1 << 20)?).ok()?;
     let root = manifest.get("rootModelIdentifier")?.as_str()?;
-    let rel = manifest
-        .get("itemInfoEntries")?
-        .get(root)?
-        .get("path")?
-        .as_str()?;
+    let rel = manifest.get("itemInfoEntries")?.get(root)?.get("path")?.as_str()?;
     let rel = Path::new(rel);
-    if !rel
-        .components()
-        .all(|c| matches!(c, std::path::Component::Normal(_)))
-    {
+    if !rel.components().all(|c| matches!(c, std::path::Component::Normal(_))) {
         return None;
     }
     Some(dir.join("Data").join(rel))
@@ -134,11 +119,7 @@ pub fn package_model(dir: &Path) -> Option<PathBuf> {
 
 fn read_capped(path: &Path, max: u64) -> Option<Vec<u8>> {
     let mut b = vec![];
-    File::open(path)
-        .ok()?
-        .take(max + 1)
-        .read_to_end(&mut b)
-        .ok()?;
+    File::open(path).ok()?.take(max + 1).read_to_end(&mut b).ok()?;
     (b.len() as u64 <= max).then_some(b)
 }
 
@@ -154,12 +135,7 @@ fn count(n: u64) -> String {
 
 /// The ports as one line: the first four, and how many more.
 fn ports(list: &[Port], total: usize) -> String {
-    let mut s = list
-        .iter()
-        .take(4)
-        .map(Port::to_string)
-        .collect::<Vec<_>>()
-        .join(", ");
+    let mut s = list.iter().take(4).map(Port::to_string).collect::<Vec<_>>().join(", ");
     if total > 4 {
         s += &format!(", {}", t!("neural.more", "n" => total - 4));
     }
@@ -168,14 +144,7 @@ fn ports(list: &[Port], total: usize) -> String {
 
 /// The model's facts as (label, value) lines, each a single line.
 pub fn facts(m: &Model) -> Vec<(String, String)> {
-    let mut out = vec![(
-        t!("facts.format"),
-        if m.version.is_empty() {
-            m.format.clone()
-        } else {
-            format!("{} {}", m.format, m.version)
-        },
-    )];
+    let mut out = vec![(t!("facts.format"), if m.version.is_empty() { m.format.clone() } else { format!("{} {}", m.format, m.version) })];
     let mut add = |k: String, v: String| {
         if !v.is_empty() {
             out.push((k, v));
@@ -187,19 +156,8 @@ pub fn facts(m: &Model) -> Vec<(String, String)> {
     add(t!("neural.inputs"), ports(&m.inputs, m.input_count));
     add(t!("neural.outputs"), ports(&m.outputs, m.output_count));
     add(t!("neural.nodes"), m.nodes.map(count).unwrap_or_default());
-    add(
-        t!("neural.parameters"),
-        m.parameters.map(count).unwrap_or_default(),
-    );
-    add(
-        t!("neural.operators"),
-        m.ops
-            .iter()
-            .take(5)
-            .map(|(o, n)| format!("{o} × {n}"))
-            .collect::<Vec<_>>()
-            .join(", "),
-    );
+    add(t!("neural.parameters"), m.parameters.map(count).unwrap_or_default());
+    add(t!("neural.operators"), m.ops.iter().take(5).map(|(o, n)| format!("{o} × {n}")).collect::<Vec<_>>().join(", "));
     out
 }
 
@@ -212,26 +170,14 @@ pub fn text(name: &str, m: &Model) -> String {
     for (k, v) in &f {
         out += &format!("{k}{}  {v}\n", " ".repeat(w - k.chars().count()));
     }
-    for (label, list, total) in [
-        (t!("neural.inputs"), &m.inputs, m.input_count),
-        (t!("neural.outputs"), &m.outputs, m.output_count),
-    ] {
+    for (label, list, total) in [(t!("neural.inputs"), &m.inputs, m.input_count), (t!("neural.outputs"), &m.outputs, m.output_count)] {
         if list.is_empty() {
             continue;
         }
         out += &format!("\n{label}\n");
-        let w = list
-            .iter()
-            .map(|p| p.name.chars().count())
-            .max()
-            .unwrap_or(0);
+        let w = list.iter().map(|p| p.name.chars().count()).max().unwrap_or(0);
         for p in list.iter() {
-            out += &format!(
-                "  {}{}  {}\n",
-                p.name,
-                " ".repeat(w - p.name.chars().count()),
-                p.kind
-            );
+            out += &format!("  {}{}  {}\n", p.name, " ".repeat(w - p.name.chars().count()), p.kind);
         }
         if total > list.len() {
             out += &format!("  {}\n", t!("neural.more", "n" => total - list.len()));
@@ -292,23 +238,13 @@ impl Pb<BufReader<File>> {
     fn open(path: &Path) -> Option<Self> {
         let f = File::open(path).ok()?;
         let len = f.metadata().ok()?.len();
-        Some(Pb {
-            r: BufReader::with_capacity(64 << 10, f),
-            pos: 0,
-            len,
-            budget: MAX_FIELDS,
-        })
+        Some(Pb { r: BufReader::with_capacity(64 << 10, f), pos: 0, len, budget: MAX_FIELDS })
     }
 }
 
 impl<'a> Pb<std::io::Cursor<&'a [u8]>> {
     fn of(b: &'a [u8]) -> Self {
-        Pb {
-            r: std::io::Cursor::new(b),
-            pos: 0,
-            len: b.len() as u64,
-            budget: MAX_FIELDS,
-        }
+        Pb { r: std::io::Cursor::new(b), pos: 0, len: b.len() as u64, budget: MAX_FIELDS }
     }
 }
 
@@ -385,11 +321,7 @@ impl<R: BufRead + Seek> Pb<R> {
     }
     /// A message's fields until `end`, each given to `f`, which reads or skips a `Len` itself
     /// (or returns `false` to have it skipped). `None` when the bytes are broken.
-    fn each(
-        &mut self,
-        end: u64,
-        mut f: impl FnMut(&mut Self, u64, &W) -> Option<bool>,
-    ) -> Option<()> {
+    fn each(&mut self, end: u64, mut f: impl FnMut(&mut Self, u64, &W) -> Option<bool>) -> Option<()> {
         while self.pos < end {
             let (n, w) = self.field(end)?;
             let at = self.pos;
@@ -427,30 +359,9 @@ impl<R: BufRead + Seek> Pb<R> {
 
 fn onnx_type(t: i64) -> &'static str {
     const NAMES: [&str; 24] = [
-        "undefined",
-        "float32",
-        "uint8",
-        "int8",
-        "uint16",
-        "int16",
-        "int32",
-        "int64",
-        "string",
-        "bool",
-        "float16",
-        "float64",
-        "uint32",
-        "uint64",
-        "complex64",
-        "complex128",
-        "bfloat16",
-        "float8e4m3fn",
-        "float8e4m3fnuz",
-        "float8e5m2",
-        "float8e5m2fnuz",
-        "uint4",
-        "int4",
-        "float4e2m1",
+        "undefined", "float32", "uint8", "int8", "uint16", "int16", "int32", "int64", "string", "bool", "float16", "float64",
+        "uint32", "uint64", "complex64", "complex128", "bfloat16", "float8e4m3fn", "float8e4m3fnuz", "float8e5m2",
+        "float8e5m2fnuz", "uint4", "int4", "float4e2m1",
     ];
     NAMES.get(t as usize).copied().unwrap_or("?")
 }
@@ -474,9 +385,7 @@ fn onnx_value_type<R: BufRead + Seek>(p: &mut Pb<R>, end: u64) -> Option<String>
                         let mut d = vec![];
                         let end = p.pos + len;
                         p.each(end, |p, n, w| {
-                            let (1, W::Len(len)) = (n, w) else {
-                                return Some(false);
-                            };
+                            let (1, W::Len(len)) = (n, w) else { return Some(false) };
                             let mut dim = "?".to_string();
                             p.each(p.pos + len, |p, n, w| match (n, w) {
                                 (1, W::Int(v)) => {
@@ -545,12 +454,8 @@ fn onnx_port(b: &[u8]) -> Option<Port> {
 }
 
 fn onnx<R: BufRead + Seek>(p: &mut Pb<R>) -> Option<Model> {
-    let mut m = Model {
-        format: "ONNX".into(),
-        ..Default::default()
-    };
-    let (mut ir, mut name, mut version, mut graph_seen) =
-        (None, String::new(), String::new(), false);
+    let mut m = Model { format: "ONNX".into(), ..Default::default() };
+    let (mut ir, mut name, mut version, mut graph_seen) = (None, String::new(), String::new(), false);
     let mut inputs = vec![];
     let mut initializers = std::collections::HashSet::new();
     let (mut nodes, mut params) = (0u64, 0u64);
@@ -583,14 +488,7 @@ fn onnx<R: BufRead + Seek>(p: &mut Pb<R>) -> Option<Model> {
                 _ => Some(false),
             })?;
             if m.opsets.len() < 16 {
-                m.opsets.push(format!(
-                    "{} {v}",
-                    if domain.is_empty() {
-                        "ai.onnx"
-                    } else {
-                        &domain
-                    }
-                ));
+                m.opsets.push(format!("{} {v}", if domain.is_empty() { "ai.onnx" } else { &domain }));
             }
             Some(true)
         }
@@ -611,11 +509,7 @@ fn onnx<R: BufRead + Seek>(p: &mut Pb<R>) -> Option<Model> {
                         }
                         _ => Some(false),
                     })?;
-                    ops.add(&if domain.is_empty() || domain == "ai.onnx" {
-                        op
-                    } else {
-                        format!("{domain}.{op}")
-                    });
+                    ops.add(&if domain.is_empty() || domain == "ai.onnx" { op } else { format!("{domain}.{op}") });
                     Some(true)
                 }
                 // Initializers: their dimensions and names; the data is skipped.
@@ -635,11 +529,7 @@ fn onnx<R: BufRead + Seek>(p: &mut Pb<R>) -> Option<Model> {
                         }
                         _ => Some(false),
                     })?;
-                    params = params.saturating_add(
-                        dims.iter()
-                            .map(|&d| d.max(0) as u64)
-                            .fold(1u64, u64::saturating_mul),
-                    );
+                    params = params.saturating_add(dims.iter().map(|&d| d.max(0) as u64).fold(1u64, u64::saturating_mul));
                     Some(true)
                 }
                 (11 | 12, W::Len(len)) => {
@@ -666,10 +556,7 @@ fn onnx<R: BufRead + Seek>(p: &mut Pb<R>) -> Option<Model> {
     m.version = ir.map(|v| t!("neural.ir", "n" => v)).unwrap_or_default();
     m.producer = format!("{name} {version}").trim().to_string();
     // Older models list their weights among the inputs too.
-    m.inputs = inputs
-        .into_iter()
-        .filter(|i| !initializers.contains(&i.name))
-        .collect();
+    m.inputs = inputs.into_iter().filter(|i| !initializers.contains(&i.name)).collect();
     m.nodes = Some(nodes);
     m.parameters = Some(params);
     m.ops = ops.sorted();
@@ -752,10 +639,7 @@ fn coreml_feature(b: &[u8]) -> Option<Port> {
                             65552 => "float16",
                             _ => "array",
                         };
-                        port.kind = format!(
-                            "{ty}{}",
-                            shape(&dims.iter().map(i64::to_string).collect::<Vec<_>>())
-                        );
+                        port.kind = format!("{ty}{}", shape(&dims.iter().map(i64::to_string).collect::<Vec<_>>()));
                         Some(true)
                     }
                     _ => Some(false),
@@ -773,35 +657,25 @@ fn mil<R: BufRead + Seek>(p: &mut Pb<R>, end: u64, ops: &mut Ops, n_ops: &mut u6
     let mut done = false;
     // Program.functions: map entries (key, Function).
     p.each(end, |p, n, w| {
-        let (2, W::Len(len)) = (n, w) else {
-            return Some(false);
-        };
+        let (2, W::Len(len)) = (n, w) else { return Some(false) };
         if done {
             return Some(false);
         }
         done = true;
         p.each(p.pos + len, |p, n, w| {
-            let (2, W::Len(len)) = (n, w) else {
-                return Some(false);
-            };
+            let (2, W::Len(len)) = (n, w) else { return Some(false) };
             // Function.block_specializations: entries (opset, Block).
             let mut block_done = false;
             p.each(p.pos + len, |p, n, w| {
-                let (3, W::Len(len)) = (n, w) else {
-                    return Some(false);
-                };
+                let (3, W::Len(len)) = (n, w) else { return Some(false) };
                 if block_done {
                     return Some(false);
                 }
                 block_done = true;
                 p.each(p.pos + len, |p, n, w| {
-                    let (2, W::Len(len)) = (n, w) else {
-                        return Some(false);
-                    };
+                    let (2, W::Len(len)) = (n, w) else { return Some(false) };
                     p.each(p.pos + len, |p, n, w| {
-                        let (3, W::Len(len)) = (n, w) else {
-                            return Some(false);
-                        };
+                        let (3, W::Len(len)) = (n, w) else { return Some(false) };
                         *n_ops += 1;
                         p.each(p.pos + len, |p, n, w| match (n, w) {
                             (1, W::Len(len)) => {
@@ -823,12 +697,8 @@ fn mil<R: BufRead + Seek>(p: &mut Pb<R>, end: u64, ops: &mut Ops, n_ops: &mut u6
 }
 
 fn coreml<R: BufRead + Seek>(p: &mut Pb<R>) -> Option<Model> {
-    let mut m = Model {
-        format: "Core ML".into(),
-        ..Default::default()
-    };
-    let (mut spec, mut tools, mut source, mut layers) =
-        (None, String::new(), String::new(), None::<u64>);
+    let mut m = Model { format: "Core ML".into(), ..Default::default() };
+    let (mut spec, mut tools, mut source, mut layers) = (None, String::new(), String::new(), None::<u64>);
     let mut ops = Ops::default();
     let mut n_ops = 0;
     let end = p.len;
@@ -841,11 +711,7 @@ fn coreml<R: BufRead + Seek>(p: &mut Pb<R>) -> Option<Model> {
             p.each(p.pos + len, |p, n, w| match (n, w) {
                 (1 | 10, W::Len(len)) => {
                     let b = p.bytes(*len)?;
-                    let list = if n == 1 {
-                        &mut m.inputs
-                    } else {
-                        &mut m.outputs
-                    };
+                    let list = if n == 1 { &mut m.inputs } else { &mut m.outputs };
                     if list.len() < 100_000 {
                         list.push(coreml_feature(&b)?);
                     }
@@ -854,9 +720,7 @@ fn coreml<R: BufRead + Seek>(p: &mut Pb<R>) -> Option<Model> {
                 // Metadata: coremltools' version and what the model was converted from.
                 (100, W::Len(len)) => {
                     p.each(p.pos + len, |p, n, w| {
-                        let (100, W::Len(len)) = (n, w) else {
-                            return Some(false);
-                        };
+                        let (100, W::Len(len)) = (n, w) else { return Some(false) };
                         let (mut k, mut v) = (String::new(), String::new());
                         p.each(p.pos + len, |p, n, w| match (n, w) {
                             (1, W::Len(len)) => {
@@ -905,9 +769,7 @@ fn coreml<R: BufRead + Seek>(p: &mut Pb<R>) -> Option<Model> {
                 200..=202 => {
                     let mut c = 0;
                     p.each(p.pos + len, |p, n, w| {
-                        let (1, W::Len(len)) = (n, w) else {
-                            return Some(false);
-                        };
+                        let (1, W::Len(len)) = (n, w) else { return Some(false) };
                         p.each(p.pos + len, |_, n, _| {
                             if n == 1 {
                                 c += 1;
@@ -996,12 +858,7 @@ impl Fb {
     fn open(path: &Path) -> Option<Self> {
         let f = File::open(path).ok()?;
         let len = f.metadata().ok()?.len();
-        Some(Fb {
-            f,
-            len,
-            pages: HashMap::new(),
-            budget: MAX_FIELDS,
-        })
+        Some(Fb { f, len, pages: HashMap::new(), budget: MAX_FIELDS })
     }
     fn bytes<const N: usize>(&mut self, at: u64) -> Option<[u8; N]> {
         if at.checked_add(N as u64)? > self.len || self.budget == 0 {
@@ -1054,9 +911,7 @@ impl Fb {
     }
     /// A vector's start and length, of the field `i` of the table `t`.
     fn vector(&mut self, t: u64, i: u64) -> Option<(u64, u64)> {
-        let Some(at) = self.field(t, i)? else {
-            return Some((0, 0));
-        };
+        let Some(at) = self.field(t, i)? else { return Some((0, 0)) };
         let v = self.deref(at)?;
         Some((v + 4, u64::from(self.u32(v)?)))
     }
@@ -1075,9 +930,7 @@ impl Fb {
     }
     fn ints(&mut self, t: u64, i: u64) -> Option<Vec<i32>> {
         let (start, len) = self.vector(t, i)?;
-        (0..len.min(64))
-            .map(|k| self.u32(start + 4 * k).map(|v| v as i32))
-            .collect()
+        (0..len.min(64)).map(|k| self.u32(start + 4 * k).map(|v| v as i32)).collect()
     }
     fn scalar_u32(&mut self, t: u64, i: u64) -> Option<u32> {
         match self.field(t, i)? {
@@ -1089,25 +942,8 @@ impl Fb {
 
 fn tflite_type(t: u8) -> &'static str {
     const NAMES: [&str; 19] = [
-        "float32",
-        "float16",
-        "int32",
-        "uint8",
-        "int64",
-        "string",
-        "bool",
-        "int16",
-        "complex64",
-        "int8",
-        "float64",
-        "complex128",
-        "uint64",
-        "resource",
-        "variant",
-        "uint32",
-        "uint16",
-        "int4",
-        "bfloat16",
+        "float32", "float16", "int32", "uint8", "int64", "string", "bool", "int16", "complex64", "int8", "float64",
+        "complex128", "uint64", "resource", "variant", "uint32", "uint16", "int4", "bfloat16",
     ];
     NAMES.get(t as usize).copied().unwrap_or("?")
 }
@@ -1117,10 +953,7 @@ fn tflite(b: &mut Fb) -> Option<Model> {
         return None;
     }
     let root = b.deref(0)?;
-    let mut m = Model {
-        format: "TensorFlow Lite".into(),
-        ..Default::default()
-    };
+    let mut m = Model { format: "TensorFlow Lite".into(), ..Default::default() };
     m.version = t!("neural.schema", "n" => b.scalar_u32(root, 0)?);
     m.producer = b.string(root, 3)?.trim().to_string();
     // Operator names, by index.
@@ -1140,9 +973,7 @@ fn tflite(b: &mut Fb) -> Option<Model> {
         names.push(if code == 32 {
             b.string(c, 1)?
         } else {
-            TFLITE_OPS
-                .get(code as usize)
-                .map_or_else(|| format!("op {code}"), |s| s.to_string())
+            TFLITE_OPS.get(code as usize).map_or_else(|| format!("op {code}"), |s| s.to_string())
         });
     }
     // Which buffers hold data: the tensors that use them are weights.
@@ -1172,14 +1003,8 @@ fn tflite(b: &mut Fb) -> Option<Model> {
                 Some(at) => b.u8(at)?,
                 None => 0,
             };
-            let dims: Vec<String> = dims
-                .iter()
-                .map(|&d| if d < 0 { "?".into() } else { d.to_string() })
-                .collect();
-            Some(Port {
-                name: b.string(t, 3)?,
-                kind: format!("{}{}", tflite_type(ty), shape(&dims)),
-            })
+            let dims: Vec<String> = dims.iter().map(|&d| if d < 0 { "?".into() } else { d.to_string() }).collect();
+            Some(Port { name: b.string(t, 3)?, kind: format!("{}{}", tflite_type(ty), shape(&dims)) })
         };
         // The first subgraph is the model; the others are the bodies of its loops and conditions.
         if s == 0 {
@@ -1197,11 +1022,7 @@ fn tflite(b: &mut Fb) -> Option<Model> {
             let buffer = b.scalar_u32(t, 2)? as usize;
             if buffer > 0 && filled.get(buffer).copied().unwrap_or(false) {
                 let dims = b.ints(t, 0)?;
-                params = params.saturating_add(
-                    dims.iter()
-                        .map(|&d| d.max(0) as u64)
-                        .fold(1u64, u64::saturating_mul),
-                );
+                params = params.saturating_add(dims.iter().map(|&d| d.max(0) as u64).fold(1u64, u64::saturating_mul));
             }
         }
         let (opv, n_op) = b.vector(g, 3)?;
@@ -1226,51 +1047,26 @@ fn keras_config(m: &mut Model, c: &serde_json::Value) -> Option<()> {
     let layers = c.get("config")?.get("layers")?.as_array()?;
     m.nodes = Some(layers.len() as u64);
     let dims = |v: &serde_json::Value| -> Option<String> {
-        let d: Vec<String> = v
-            .as_array()?
-            .iter()
-            .take(16)
-            .map(|x| x.as_i64().map_or("?".into(), |n| n.to_string()))
-            .collect();
+        let d: Vec<String> = v.as_array()?.iter().take(16).map(|x| x.as_i64().map_or("?".into(), |n| n.to_string())).collect();
         Some(shape(&d))
     };
     for l in layers {
         let cfg = l.get("config");
-        let name = cfg
-            .and_then(|c| c.get("name"))
-            .and_then(|n| n.as_str())
-            .unwrap_or_default();
+        let name = cfg.and_then(|c| c.get("name")).and_then(|n| n.as_str()).unwrap_or_default();
         // An input: its own layer (Keras 3 batch_shape, Keras 2 batch_input_shape), or a
         // Sequential model's first layer with batch_input_shape.
         let batch = cfg.and_then(|c| c.get("batch_shape").or_else(|| c.get("batch_input_shape")));
-        if let Some(b) = batch.filter(|_| {
-            l.get("class_name").and_then(|n| n.as_str()) == Some("InputLayer")
-                || m.inputs.is_empty()
-        }) && m.inputs.len() < MAX_PORTS
+        if let Some(b) = batch.filter(|_| l.get("class_name").and_then(|n| n.as_str()) == Some("InputLayer") || m.inputs.is_empty())
+            && m.inputs.len() < MAX_PORTS
         {
-            let dtype = cfg
-                .and_then(|c| c.get("dtype"))
-                .and_then(|d| {
-                    d.as_str()
-                        .or_else(|| d.get("config")?.get("name")?.as_str())
-                })
-                .unwrap_or("float32");
-            m.inputs.push(Port {
-                name: name.into(),
-                kind: format!("{dtype}{}", dims(b).unwrap_or_default()),
-            });
+            let dtype = cfg.and_then(|c| c.get("dtype")).and_then(|d| d.as_str().or_else(|| d.get("config")?.get("name")?.as_str())).unwrap_or("float32");
+            m.inputs.push(Port { name: name.into(), kind: format!("{dtype}{}", dims(b).unwrap_or_default()) });
         }
     }
     if m.inputs.is_empty()
-        && let Some(s) = c
-            .get("build_config")
-            .and_then(|b| b.get("input_shape"))
-            .and_then(dims)
+        && let Some(s) = c.get("build_config").and_then(|b| b.get("input_shape")).and_then(dims)
     {
-        m.inputs.push(Port {
-            name: "input".into(),
-            kind: s,
-        });
+        m.inputs.push(Port { name: "input".into(), kind: s });
     }
     Some(())
 }
@@ -1285,14 +1081,8 @@ fn keras_archive(path: &Path) -> Option<Model> {
     };
     let config = json("config.json")?;
     let meta = json("metadata.json");
-    let mut m = Model {
-        format: "Keras".into(),
-        ..Default::default()
-    };
-    m.version = meta
-        .as_ref()
-        .and_then(|v| v.get("keras_version")?.as_str().map(str::to_string))
-        .unwrap_or_default();
+    let mut m = Model { format: "Keras".into(), ..Default::default() };
+    m.version = meta.as_ref().and_then(|v| v.get("keras_version")?.as_str().map(str::to_string)).unwrap_or_default();
     keras_config(&mut m, &config)?;
     Some(m)
 }
@@ -1301,37 +1091,23 @@ fn keras_archive(path: &Path) -> Option<Model> {
 /// file's first bytes. An HDF5 file without one is no Keras model.
 fn keras_h5(path: &Path) -> Option<Model> {
     let mut b = vec![];
-    File::open(path)
-        .ok()?
-        .take(H5_SCAN)
-        .read_to_end(&mut b)
-        .ok()?;
+    File::open(path).ok()?.take(H5_SCAN).read_to_end(&mut b).ok()?;
     if !b.starts_with(b"\x89HDF\r\n\x1a\n") {
         return None;
     }
-    let mut m = Model {
-        format: t!("neural.keras_h5"),
-        ..Default::default()
-    };
+    let mut m = Model { format: t!("neural.keras_h5"), ..Default::default() };
     let mut at = 0;
     while let Some(i) = find(&b[at..], b"{\"class_name\"") {
         let start = at + i;
-        if let Some(Ok(v)) = serde_json::Deserializer::from_slice(&b[start..])
-            .into_iter::<serde_json::Value>()
-            .next()
+        if let Some(Ok(v)) = serde_json::Deserializer::from_slice(&b[start..]).into_iter::<serde_json::Value>().next()
             && v.get("config").and_then(|c| c.get("layers")).is_some()
             && keras_config(&mut m, &v).is_some()
         {
             // keras_version is a short string attribute next to it.
             if let Some(i) = find(&b, b"keras_version") {
                 let tail = &b[i + 13..(i + 160).min(b.len())];
-                if let Some(v) = tail
-                    .windows(1)
-                    .position(|w| w[0].is_ascii_digit())
-                    .map(|p| &tail[p..])
-                    && let Some(end) = v
-                        .iter()
-                        .position(|c| !(c.is_ascii_alphanumeric() || *c == b'.'))
+                if let Some(v) = tail.windows(1).position(|w| w[0].is_ascii_digit()).map(|p| &tail[p..])
+                    && let Some(end) = v.iter().position(|c| !(c.is_ascii_alphanumeric() || *c == b'.'))
                     && v[..end].contains(&b'.')
                 {
                     m.version = String::from_utf8_lossy(&v[..end]).into_owned();
@@ -1350,216 +1126,38 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
 
 /// TensorFlow Lite's built-in operators, by code (schema.fbs `BuiltinOperator`).
 const TFLITE_OPS: &[&str] = &[
-    "ADD",
-    "AVERAGE_POOL_2D",
-    "CONCATENATION",
-    "CONV_2D",
-    "DEPTHWISE_CONV_2D",
-    "DEPTH_TO_SPACE",
-    "DEQUANTIZE",
-    "EMBEDDING_LOOKUP",
-    "FLOOR",
-    "FULLY_CONNECTED",
-    "HASHTABLE_LOOKUP",
-    "L2_NORMALIZATION",
-    "L2_POOL_2D",
-    "LOCAL_RESPONSE_NORMALIZATION",
-    "LOGISTIC",
-    "LSH_PROJECTION",
-    "LSTM",
-    "MAX_POOL_2D",
-    "MUL",
-    "RELU",
-    "RELU_N1_TO_1",
-    "RELU6",
-    "RESHAPE",
-    "RESIZE_BILINEAR",
-    "RNN",
-    "SOFTMAX",
-    "SPACE_TO_DEPTH",
-    "SVDF",
-    "TANH",
-    "CONCAT_EMBEDDINGS",
-    "SKIP_GRAM",
-    "CALL",
-    "CUSTOM",
-    "EMBEDDING_LOOKUP_SPARSE",
-    "PAD",
-    "UNIDIRECTIONAL_SEQUENCE_RNN",
-    "GATHER",
-    "BATCH_TO_SPACE_ND",
-    "SPACE_TO_BATCH_ND",
-    "TRANSPOSE",
-    "MEAN",
-    "SUB",
-    "DIV",
-    "SQUEEZE",
-    "UNIDIRECTIONAL_SEQUENCE_LSTM",
-    "STRIDED_SLICE",
-    "BIDIRECTIONAL_SEQUENCE_RNN",
-    "EXP",
-    "TOPK_V2",
-    "SPLIT",
-    "LOG_SOFTMAX",
-    "DELEGATE",
-    "BIDIRECTIONAL_SEQUENCE_LSTM",
-    "CAST",
-    "PRELU",
-    "MAXIMUM",
-    "ARG_MAX",
-    "MINIMUM",
-    "LESS",
-    "NEG",
-    "PADV2",
-    "GREATER",
-    "GREATER_EQUAL",
-    "LESS_EQUAL",
-    "SELECT",
-    "SLICE",
-    "SIN",
-    "TRANSPOSE_CONV",
-    "SPARSE_TO_DENSE",
-    "TILE",
-    "EXPAND_DIMS",
-    "EQUAL",
-    "NOT_EQUAL",
-    "LOG",
-    "SUM",
-    "SQRT",
-    "RSQRT",
-    "SHAPE",
-    "POW",
-    "ARG_MIN",
-    "FAKE_QUANT",
-    "REDUCE_PROD",
-    "REDUCE_MAX",
-    "PACK",
-    "LOGICAL_OR",
-    "ONE_HOT",
-    "LOGICAL_AND",
-    "LOGICAL_NOT",
-    "UNPACK",
-    "REDUCE_MIN",
-    "FLOOR_DIV",
-    "REDUCE_ANY",
-    "SQUARE",
-    "ZEROS_LIKE",
-    "FILL",
-    "FLOOR_MOD",
-    "RANGE",
-    "RESIZE_NEAREST_NEIGHBOR",
-    "LEAKY_RELU",
-    "SQUARED_DIFFERENCE",
-    "MIRROR_PAD",
-    "ABS",
-    "SPLIT_V",
-    "UNIQUE",
-    "CEIL",
-    "REVERSE_V2",
-    "ADD_N",
-    "GATHER_ND",
-    "COS",
-    "WHERE",
-    "RANK",
-    "ELU",
-    "REVERSE_SEQUENCE",
-    "MATRIX_DIAG",
-    "QUANTIZE",
-    "MATRIX_SET_DIAG",
-    "ROUND",
-    "HARD_SWISH",
-    "IF",
-    "WHILE",
-    "NON_MAX_SUPPRESSION_V4",
-    "NON_MAX_SUPPRESSION_V5",
-    "SCATTER_ND",
-    "SELECT_V2",
-    "DENSIFY",
-    "SEGMENT_SUM",
-    "BATCH_MATMUL",
-    "PLACEHOLDER_FOR_GREATER_OP_CODES",
-    "CUMSUM",
-    "CALL_ONCE",
-    "BROADCAST_TO",
-    "RFFT2D",
-    "CONV_3D",
-    "IMAG",
-    "REAL",
-    "COMPLEX_ABS",
-    "HASHTABLE",
-    "HASHTABLE_FIND",
-    "HASHTABLE_IMPORT",
-    "HASHTABLE_SIZE",
-    "REDUCE_ALL",
-    "CONV_3D_TRANSPOSE",
-    "VAR_HANDLE",
-    "READ_VARIABLE",
-    "ASSIGN_VARIABLE",
-    "BROADCAST_ARGS",
-    "RANDOM_STANDARD_NORMAL",
-    "BUCKETIZE",
-    "RANDOM_UNIFORM",
-    "MULTINOMIAL",
-    "GELU",
-    "DYNAMIC_UPDATE_SLICE",
-    "RELU_0_TO_1",
-    "UNSORTED_SEGMENT_PROD",
-    "UNSORTED_SEGMENT_MAX",
-    "UNSORTED_SEGMENT_SUM",
-    "ATAN2",
-    "UNSORTED_SEGMENT_MIN",
-    "SIGN",
-    "BITCAST",
-    "BITWISE_XOR",
-    "RIGHT_SHIFT",
-    "STABLEHLO_LOGISTIC",
-    "STABLEHLO_ADD",
-    "STABLEHLO_DIVIDE",
-    "STABLEHLO_MULTIPLY",
-    "STABLEHLO_MAXIMUM",
-    "STABLEHLO_RESHAPE",
-    "STABLEHLO_CLAMP",
-    "STABLEHLO_CONCATENATE",
-    "STABLEHLO_BROADCAST_IN_DIM",
-    "STABLEHLO_CONVOLUTION",
-    "STABLEHLO_SLICE",
-    "STABLEHLO_CUSTOM_CALL",
-    "STABLEHLO_REDUCE",
-    "STABLEHLO_ABS",
-    "STABLEHLO_AND",
-    "STABLEHLO_COSINE",
-    "STABLEHLO_EXPONENTIAL",
-    "STABLEHLO_FLOOR",
-    "STABLEHLO_LOG",
-    "STABLEHLO_MINIMUM",
-    "STABLEHLO_NEGATE",
-    "STABLEHLO_OR",
-    "STABLEHLO_POWER",
-    "STABLEHLO_REMAINDER",
-    "STABLEHLO_RSQRT",
-    "STABLEHLO_SELECT",
-    "STABLEHLO_SUBTRACT",
-    "STABLEHLO_TANH",
-    "STABLEHLO_SCATTER",
-    "STABLEHLO_COMPARE",
-    "STABLEHLO_CONVERT",
-    "STABLEHLO_DYNAMIC_SLICE",
-    "STABLEHLO_DYNAMIC_UPDATE_SLICE",
-    "STABLEHLO_PAD",
-    "STABLEHLO_IOTA",
-    "STABLEHLO_DOT_GENERAL",
-    "STABLEHLO_REDUCE_WINDOW",
-    "STABLEHLO_SORT",
-    "STABLEHLO_WHILE",
-    "STABLEHLO_GATHER",
-    "STABLEHLO_TRANSPOSE",
-    "DILATE",
-    "STABLEHLO_RNG_BIT_GENERATOR",
-    "REDUCE_WINDOW",
-    "STABLEHLO_COMPOSITE",
-    "STABLEHLO_SHIFT_LEFT",
-    "STABLEHLO_CBRT",
-    "STABLEHLO_CASE",
+    "ADD", "AVERAGE_POOL_2D", "CONCATENATION", "CONV_2D", "DEPTHWISE_CONV_2D", "DEPTH_TO_SPACE", "DEQUANTIZE",
+    "EMBEDDING_LOOKUP", "FLOOR", "FULLY_CONNECTED", "HASHTABLE_LOOKUP", "L2_NORMALIZATION", "L2_POOL_2D",
+    "LOCAL_RESPONSE_NORMALIZATION", "LOGISTIC", "LSH_PROJECTION", "LSTM", "MAX_POOL_2D", "MUL", "RELU",
+    "RELU_N1_TO_1", "RELU6", "RESHAPE", "RESIZE_BILINEAR", "RNN", "SOFTMAX", "SPACE_TO_DEPTH", "SVDF", "TANH",
+    "CONCAT_EMBEDDINGS", "SKIP_GRAM", "CALL", "CUSTOM", "EMBEDDING_LOOKUP_SPARSE", "PAD",
+    "UNIDIRECTIONAL_SEQUENCE_RNN", "GATHER", "BATCH_TO_SPACE_ND", "SPACE_TO_BATCH_ND", "TRANSPOSE", "MEAN", "SUB",
+    "DIV", "SQUEEZE", "UNIDIRECTIONAL_SEQUENCE_LSTM", "STRIDED_SLICE", "BIDIRECTIONAL_SEQUENCE_RNN", "EXP",
+    "TOPK_V2", "SPLIT", "LOG_SOFTMAX", "DELEGATE", "BIDIRECTIONAL_SEQUENCE_LSTM", "CAST", "PRELU", "MAXIMUM",
+    "ARG_MAX", "MINIMUM", "LESS", "NEG", "PADV2", "GREATER", "GREATER_EQUAL", "LESS_EQUAL", "SELECT", "SLICE",
+    "SIN", "TRANSPOSE_CONV", "SPARSE_TO_DENSE", "TILE", "EXPAND_DIMS", "EQUAL", "NOT_EQUAL", "LOG", "SUM", "SQRT",
+    "RSQRT", "SHAPE", "POW", "ARG_MIN", "FAKE_QUANT", "REDUCE_PROD", "REDUCE_MAX", "PACK", "LOGICAL_OR", "ONE_HOT",
+    "LOGICAL_AND", "LOGICAL_NOT", "UNPACK", "REDUCE_MIN", "FLOOR_DIV", "REDUCE_ANY", "SQUARE", "ZEROS_LIKE", "FILL",
+    "FLOOR_MOD", "RANGE", "RESIZE_NEAREST_NEIGHBOR", "LEAKY_RELU", "SQUARED_DIFFERENCE", "MIRROR_PAD", "ABS",
+    "SPLIT_V", "UNIQUE", "CEIL", "REVERSE_V2", "ADD_N", "GATHER_ND", "COS", "WHERE", "RANK", "ELU",
+    "REVERSE_SEQUENCE", "MATRIX_DIAG", "QUANTIZE", "MATRIX_SET_DIAG", "ROUND", "HARD_SWISH", "IF", "WHILE",
+    "NON_MAX_SUPPRESSION_V4", "NON_MAX_SUPPRESSION_V5", "SCATTER_ND", "SELECT_V2", "DENSIFY", "SEGMENT_SUM",
+    "BATCH_MATMUL", "PLACEHOLDER_FOR_GREATER_OP_CODES", "CUMSUM", "CALL_ONCE", "BROADCAST_TO", "RFFT2D", "CONV_3D",
+    "IMAG", "REAL", "COMPLEX_ABS", "HASHTABLE", "HASHTABLE_FIND", "HASHTABLE_IMPORT", "HASHTABLE_SIZE",
+    "REDUCE_ALL", "CONV_3D_TRANSPOSE", "VAR_HANDLE", "READ_VARIABLE", "ASSIGN_VARIABLE", "BROADCAST_ARGS",
+    "RANDOM_STANDARD_NORMAL", "BUCKETIZE", "RANDOM_UNIFORM", "MULTINOMIAL", "GELU", "DYNAMIC_UPDATE_SLICE",
+    "RELU_0_TO_1", "UNSORTED_SEGMENT_PROD", "UNSORTED_SEGMENT_MAX", "UNSORTED_SEGMENT_SUM", "ATAN2",
+    "UNSORTED_SEGMENT_MIN", "SIGN", "BITCAST", "BITWISE_XOR", "RIGHT_SHIFT", "STABLEHLO_LOGISTIC", "STABLEHLO_ADD",
+    "STABLEHLO_DIVIDE", "STABLEHLO_MULTIPLY", "STABLEHLO_MAXIMUM", "STABLEHLO_RESHAPE", "STABLEHLO_CLAMP",
+    "STABLEHLO_CONCATENATE", "STABLEHLO_BROADCAST_IN_DIM", "STABLEHLO_CONVOLUTION", "STABLEHLO_SLICE",
+    "STABLEHLO_CUSTOM_CALL", "STABLEHLO_REDUCE", "STABLEHLO_ABS", "STABLEHLO_AND", "STABLEHLO_COSINE",
+    "STABLEHLO_EXPONENTIAL", "STABLEHLO_FLOOR", "STABLEHLO_LOG", "STABLEHLO_MINIMUM", "STABLEHLO_NEGATE",
+    "STABLEHLO_OR", "STABLEHLO_POWER", "STABLEHLO_REMAINDER", "STABLEHLO_RSQRT", "STABLEHLO_SELECT",
+    "STABLEHLO_SUBTRACT", "STABLEHLO_TANH", "STABLEHLO_SCATTER", "STABLEHLO_COMPARE", "STABLEHLO_CONVERT",
+    "STABLEHLO_DYNAMIC_SLICE", "STABLEHLO_DYNAMIC_UPDATE_SLICE", "STABLEHLO_PAD", "STABLEHLO_IOTA",
+    "STABLEHLO_DOT_GENERAL", "STABLEHLO_REDUCE_WINDOW", "STABLEHLO_SORT", "STABLEHLO_WHILE", "STABLEHLO_GATHER",
+    "STABLEHLO_TRANSPOSE", "DILATE", "STABLEHLO_RNG_BIT_GENERATOR", "REDUCE_WINDOW", "STABLEHLO_COMPOSITE",
+    "STABLEHLO_SHIFT_LEFT", "STABLEHLO_CBRT", "STABLEHLO_CASE",
 ];
 
 #[cfg(test)]
@@ -1599,17 +1197,9 @@ pub(crate) mod tests {
     fn onnx_port(name: &str, dims: &[&str]) -> Vec<u8> {
         let shape: Vec<Vec<u8>> = dims
             .iter()
-            .map(|d| {
-                len(
-                    1,
-                    d.parse::<u64>().map_or_else(|_| len(2, d), |n| int(1, n)),
-                )
-            })
+            .map(|d| len(1, d.parse::<u64>().map_or_else(|_| len(2, d), |n| int(1, n))))
             .collect();
-        cat(&[
-            len(1, name),
-            len(2, len(1, cat(&[int(1, 1), len(2, shape.concat())]))),
-        ])
+        cat(&[len(1, name), len(2, len(1, cat(&[int(1, 1), len(2, shape.concat())])))])
     }
 
     /// A small ONNX model: Conv and Relu, two initializers (one also listed as an input, as
@@ -1639,13 +1229,7 @@ pub(crate) mod tests {
             len(11, onnx_port("w", &["8", "3", "3", "3"])),
             len(12, onnx_port("scores", &["batch", "8"])),
         ]);
-        cat(&[
-            int(1, 8),
-            len(2, "pytorch"),
-            len(3, "2.5.1"),
-            len(8, cat(&[len(1, ""), int(2, 17)])),
-            len(7, graph),
-        ])
+        cat(&[int(1, 8), len(2, "pytorch"), len(3, "2.5.1"), len(8, cat(&[len(1, ""), int(2, 17)])), len(7, graph)])
     }
 
     pub fn coreml_bytes() -> Vec<u8> {
@@ -1654,29 +1238,16 @@ pub(crate) mod tests {
             for &x in dims {
                 varint(x, &mut p);
             }
-            cat(&[
-                len(1, name),
-                len(3, len(5, cat(&[len(1, p), int(2, 65568)]))),
-            ])
+            cat(&[len(1, name), len(3, len(5, cat(&[len(1, p), int(2, 65568)])))])
         };
         let entry = |k: &str, v: &str| len(100, cat(&[len(1, k), len(2, v)]));
         let desc = cat(&[
             len(1, array("telemetry", &[1, 16])),
             len(10, array("thrust", &[1, 4])),
-            len(
-                100,
-                cat(&[
-                    entry("com.github.apple.coremltools.version", "8.1"),
-                    entry("com.github.apple.coremltools.source", "torch==2.5.1"),
-                ]),
-            ),
+            len(100, cat(&[entry("com.github.apple.coremltools.version", "8.1"), entry("com.github.apple.coremltools.source", "torch==2.5.1")])),
         ]);
         let layer = |name: &str| len(1, cat(&[len(1, name), len(130, len(10, b""))]));
-        cat(&[
-            int(1, 4),
-            len(2, desc),
-            len(500, cat(&[layer("dense"), layer("relu")])),
-        ])
+        cat(&[int(1, 4), len(2, desc), len(500, cat(&[layer("dense"), layer("relu")]))])
     }
 
     /// A flat buffer written front to back: each table's vtable just before it, children after.
@@ -1699,11 +1270,7 @@ pub(crate) mod tests {
             self.0[at..at + 4].copy_from_slice(&v.to_le_bytes());
         }
         pub fn table(&mut self, fields: &[(u16, F)]) -> usize {
-            let n = fields
-                .iter()
-                .map(|(i, _)| *i as usize + 1)
-                .max()
-                .unwrap_or(0);
+            let n = fields.iter().map(|(i, _)| *i as usize + 1).max().unwrap_or(0);
             self.align(2);
             let vt = self.0.len();
             self.0.extend(std::iter::repeat_n(0, 4 + 2 * n));
@@ -1723,8 +1290,7 @@ pub(crate) mod tests {
                     }
                 }
                 let off = (at - t) as u16;
-                self.0[vt + 4 + 2 * *i as usize..vt + 6 + 2 * *i as usize]
-                    .copy_from_slice(&off.to_le_bytes());
+                self.0[vt + 4 + 2 * *i as usize..vt + 6 + 2 * *i as usize].copy_from_slice(&off.to_le_bytes());
                 self.align(4);
             }
             let size = (self.0.len() - t) as u16;
@@ -1765,23 +1331,10 @@ pub(crate) mod tests {
     }
 
     pub fn tflite_bytes() -> Vec<u8> {
-        let tensor = |name: &str, shape: Vec<i32>, buffer: u32| {
-            vec![
-                (0, F::Ints(shape)),
-                (1, F::U8(0)),
-                (2, F::U32(buffer)),
-                (3, F::Str(name.into())),
-            ]
-        };
+        let tensor = |name: &str, shape: Vec<i32>, buffer: u32| vec![(0, F::Ints(shape)), (1, F::U8(0)), (2, F::U32(buffer)), (3, F::Str(name.into()))];
         let model = vec![
             (0, F::U32(3)),
-            (
-                1,
-                F::Tables(vec![
-                    vec![(0, F::U8(9)), (3, F::U32(9))],
-                    vec![(0, F::U8(25)), (3, F::U32(25))],
-                ]),
-            ),
+            (1, F::Tables(vec![vec![(0, F::U8(9)), (3, F::U32(9))], vec![(0, F::U8(25)), (3, F::U32(25))]])),
             (
                 2,
                 F::Tables(vec![vec![
@@ -1797,29 +1350,12 @@ pub(crate) mod tests {
                     ),
                     (1, F::Ints(vec![0])),
                     (2, F::Ints(vec![4])),
-                    (
-                        3,
-                        F::Tables(vec![
-                            vec![
-                                (0, F::U32(0)),
-                                (1, F::Ints(vec![0, 1, 2])),
-                                (2, F::Ints(vec![3])),
-                            ],
-                            vec![(0, F::U32(1)), (1, F::Ints(vec![3])), (2, F::Ints(vec![4]))],
-                        ]),
-                    ),
+                    (3, F::Tables(vec![vec![(0, F::U32(0)), (1, F::Ints(vec![0, 1, 2])), (2, F::Ints(vec![3]))], vec![(0, F::U32(1)), (1, F::Ints(vec![3])), (2, F::Ints(vec![4]))]])),
                     (4, F::Str("main".into())),
                 ]]),
             ),
             (3, F::Str("MLIR Converted.".into())),
-            (
-                4,
-                F::Tables(vec![
-                    vec![],
-                    vec![(0, F::Bytes(vec![0; 128]))],
-                    vec![(0, F::Bytes(vec![0; 16]))],
-                ]),
-            ),
+            (4, F::Tables(vec![vec![], vec![(0, F::Bytes(vec![0; 128]))], vec![(0, F::Bytes(vec![0; 16]))]])),
         ];
         let mut w = Fbw(vec![0; 8]);
         w.0[4..8].copy_from_slice(b"TFL3");
@@ -1844,22 +1380,13 @@ pub(crate) mod tests {
         assert_eq!(m.producer, "pytorch 2.5.1");
         assert_eq!(m.opsets, ["ai.onnx 17"]);
         // The weight listed as an input is no input.
-        assert_eq!(
-            m.inputs,
-            [Port {
-                name: "image".into(),
-                kind: "float32[batch,3,32,32]".into()
-            }]
-        );
+        assert_eq!(m.inputs, [Port { name: "image".into(), kind: "float32[batch,3,32,32]".into() }]);
         assert_eq!(m.outputs[0].kind, "float32[batch,8]");
         assert_eq!(m.nodes, Some(3));
         assert_eq!(m.parameters, Some(8 * 27 + 8));
         assert_eq!(m.ops[0], ("Relu".into(), 2));
         let f = facts(&m);
-        assert!(
-            f.iter().any(|(_, v)| v == "image float32[batch,3,32,32]"),
-            "{f:?}"
-        );
+        assert!(f.iter().any(|(_, v)| v == "image float32[batch,3,32,32]"), "{f:?}");
         assert!(text("net.onnx", &m).contains("scores  float32[batch,8]"));
         // Cut short anywhere, or random bytes: no facts, no panic.
         let b = onnx_bytes();
@@ -1879,22 +1406,11 @@ pub(crate) mod tests {
         std::fs::write(&p, tflite_bytes()).unwrap();
         let m = read(&p).unwrap();
         assert_eq!(m.producer, "MLIR Converted.");
-        assert_eq!(
-            m.inputs,
-            [Port {
-                name: "serving_default_x:0".into(),
-                kind: "float32[1,8]".into()
-            }]
-        );
+        assert_eq!(m.inputs, [Port { name: "serving_default_x:0".into(), kind: "float32[1,8]".into() }]);
         assert_eq!(m.outputs[0].name, "Identity");
         assert_eq!(m.nodes, Some(2));
         assert_eq!(m.parameters, Some(36));
-        assert!(
-            m.ops.iter().any(|(o, _)| o == "FULLY_CONNECTED")
-                && m.ops.iter().any(|(o, _)| o == "SOFTMAX"),
-            "{:?}",
-            m.ops
-        );
+        assert!(m.ops.iter().any(|(o, _)| o == "FULLY_CONNECTED") && m.ops.iter().any(|(o, _)| o == "SOFTMAX"), "{:?}", m.ops);
         let b = tflite_bytes();
         for n in [8, 12, b.len() / 2, b.len() - 1] {
             std::fs::write(&p, &b[..n]).unwrap();
@@ -1922,21 +1438,9 @@ pub(crate) mod tests {
         // A package: its manifest names the model; a path out of it is refused.
         let pkg = d.join("Thrust.mlpackage");
         std::fs::create_dir_all(pkg.join("Data/com.apple.CoreML")).unwrap();
-        std::fs::write(
-            pkg.join("Data/com.apple.CoreML/model.mlmodel"),
-            coreml_bytes(),
-        )
-        .unwrap();
-        let manifest = |path: &str| {
-            format!(
-                r#"{{"rootModelIdentifier":"A","itemInfoEntries":{{"A":{{"path":"{path}"}}}}}}"#
-            )
-        };
-        std::fs::write(
-            pkg.join("Manifest.json"),
-            manifest("com.apple.CoreML/model.mlmodel"),
-        )
-        .unwrap();
+        std::fs::write(pkg.join("Data/com.apple.CoreML/model.mlmodel"), coreml_bytes()).unwrap();
+        let manifest = |path: &str| format!(r#"{{"rootModelIdentifier":"A","itemInfoEntries":{{"A":{{"path":"{path}"}}}}}}"#);
+        std::fs::write(pkg.join("Manifest.json"), manifest("com.apple.CoreML/model.mlmodel")).unwrap();
         assert!(named(&pkg));
         assert_eq!(read(&pkg).unwrap().outputs[0].name, "thrust");
         std::fs::write(pkg.join("Manifest.json"), manifest("../Thrust.mlmodel")).unwrap();
@@ -1952,18 +1456,13 @@ pub(crate) mod tests {
             {"class_name":"Dense","config":{"name":"dense","units":4}}]}}"#;
         let p = d.join("lander.keras");
         let mut z = zip::ZipWriter::new(File::create(&p).unwrap());
-        z.start_file("config.json", zip::write::SimpleFileOptions::default())
-            .unwrap();
+        z.start_file("config.json", zip::write::SimpleFileOptions::default()).unwrap();
         std::io::Write::write_all(&mut z, config.as_bytes()).unwrap();
-        z.start_file("metadata.json", zip::write::SimpleFileOptions::default())
-            .unwrap();
+        z.start_file("metadata.json", zip::write::SimpleFileOptions::default()).unwrap();
         std::io::Write::write_all(&mut z, br#"{"keras_version":"3.6.0"}"#).unwrap();
         z.finish().unwrap();
         let m = read(&p).unwrap();
-        assert_eq!(
-            (m.version.as_str(), m.kind.as_str(), m.nodes),
-            ("3.6.0", "Sequential", Some(2))
-        );
+        assert_eq!((m.version.as_str(), m.kind.as_str(), m.nodes), ("3.6.0", "Sequential", Some(2)));
         assert_eq!(m.inputs[0].to_string(), "telemetry float32[?,16]");
         // HDF5: the configuration found in the file's bytes; an HDF5 file of no model has none.
         let h5 = d.join("lander.h5");
@@ -1971,15 +1470,7 @@ pub(crate) mod tests {
         b.extend(vec![0; 100]);
         b.extend(b"keras_version\0\0\x052.15.0\0");
         // As Keras 2 writes it: json.dumps, class_name first.
-        b.extend(
-            config
-                .replace(r#""module":"keras","#, "")
-                .replace(
-                    r#"{"class_name":"Sequential""#,
-                    r#"{"class_name": "Sequential""#,
-                )
-                .as_bytes(),
-        );
+        b.extend(config.replace(r#""module":"keras","#, "").replace(r#"{"class_name":"Sequential""#, r#"{"class_name": "Sequential""#).as_bytes());
         std::fs::write(&h5, &b).unwrap();
         let m = read(&h5).unwrap();
         assert_eq!((m.version.as_str(), m.nodes), ("2.15.0", Some(2)));

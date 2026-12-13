@@ -17,18 +17,11 @@ fn extra_paths(program: &str) -> Vec<PathBuf> {
         "tesseract" if cfg!(windows) => &[r"C:\Program Files\Tesseract-OCR\tesseract.exe"],
         "7z" if cfg!(windows) => &[r"C:\Program Files\7-Zip\7z.exe"],
         // Its installer adds nothing to PATH; `openscad.com` is the one for the command line.
-        "openscad" if cfg!(windows) => &[
-            r"C:\Program Files\OpenSCAD\openscad.com",
-            r"C:\Program Files\OpenSCAD (Nightly)\openscad.com",
-        ],
+        "openscad" if cfg!(windows) => &[r"C:\Program Files\OpenSCAD\openscad.com", r"C:\Program Files\OpenSCAD (Nightly)\openscad.com"],
         // KiCad's installers put kicad-cli on no PATH either.
         "kicad-cli" if cfg!(windows) => &[r"C:\Program Files\KiCad\9.0\bin\kicad-cli.exe"],
-        "kicad-cli" if cfg!(target_os = "macos") => {
-            &["/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli"]
-        }
-        "openscad" if cfg!(target_os = "macos") => {
-            &["/Applications/OpenSCAD.app/Contents/MacOS/OpenSCAD"]
-        }
+        "kicad-cli" if cfg!(target_os = "macos") => &["/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli"],
+        "openscad" if cfg!(target_os = "macos") => &["/Applications/OpenSCAD.app/Contents/MacOS/OpenSCAD"],
         _ => &[],
     };
     v.iter().map(PathBuf::from).collect()
@@ -321,8 +314,7 @@ pub fn media_missing() -> Option<String> {
 /// `fc-list` cannot be asked.
 pub fn script_font_missing() -> bool {
     let lang = crate::i18n::language();
-    if cfg!(any(windows, target_os = "macos"))
-        || !matches!(lang, "ja" | "ko" | "zh-TW" | "zh-SG" | "fa" | "hy" | "ka")
+    if cfg!(any(windows, target_os = "macos")) || !matches!(lang, "ja" | "ko" | "zh-TW" | "zh-SG" | "fa" | "hy" | "ka")
     {
         return false;
     }
@@ -465,32 +457,14 @@ pub fn install_line(program: &str, manager: Manager) -> Option<String> {
         ],
         // 7-Zip, which reads disk images (`disk_image`); p7zip where the system has no other.
         "7z" => [
-            "7-zip",
-            "7-zip",
-            "p7zip",
-            "compress/7zip",
-            "7zip",
-            "7zip",
-            "7zip",
-            "7zip",
-            "sevenzip",
-            "7zip.7zip",
+            "7-zip", "7-zip", "p7zip", "compress/7zip", "7zip", "7zip", "7zip", "7zip", "sevenzip", "7zip.7zip",
         ],
         "ocrmypdf" => [
             "", "", "ocrmypdf", "", "ocrmypdf", "ocrmypdf", "ocrmypdf", "", "ocrmypdf", "",
         ],
         // calibre's ebook-convert (`ebook`).
         "calibre" => [
-            "calibre",
-            "",
-            "",
-            "",
-            "calibre",
-            "calibre",
-            "calibre",
-            "calibre",
-            "--cask calibre",
-            "calibre.calibre",
+            "calibre", "", "", "", "calibre", "calibre", "calibre", "calibre", "--cask calibre", "calibre.calibre",
         ],
         "gs" => [
             "ghostscript10",
@@ -505,16 +479,7 @@ pub fn install_line(program: &str, manager: Manager) -> Option<String> {
             "ArtifexSoftware.GhostScript",
         ],
         "typst" => [
-            "typst",
-            "typst",
-            "typst",
-            "",
-            "typst",
-            "",
-            "typst",
-            "typst",
-            "typst",
-            "Typst.Typst",
+            "typst", "typst", "typst", "", "typst", "", "typst", "typst", "typst", "Typst.Typst",
         ],
         // ffmpeg and ffprobe, for video and sound (`media`); Fedora's is ffmpeg-free.
         "ffmpeg" => [
@@ -535,29 +500,11 @@ pub fn install_line(program: &str, manager: Manager) -> Option<String> {
         ],
         // KiCad's kicad-cli, for schematics and boards (`kicad`); OmniOS has none.
         "kicad-cli" => [
-            "kicad",
-            "kicad",
-            "kicad",
-            "",
-            "kicad",
-            "kicad",
-            "kicad",
-            "kicad",
-            "--cask kicad",
-            "KiCad.KiCad",
+            "kicad", "kicad", "kicad", "", "kicad", "kicad", "kicad", "kicad", "--cask kicad", "KiCad.KiCad",
         ],
         // OpenSCAD, for models (`scad`); OmniOS has none, Homebrew's is a cask.
         "openscad" => [
-            "openscad",
-            "openscad",
-            "openscad",
-            "",
-            "openscad",
-            "openscad",
-            "openscad",
-            "openscad",
-            "--cask openscad",
-            "OpenSCAD.OpenSCAD",
+            "openscad", "openscad", "openscad", "", "openscad", "openscad", "openscad", "openscad", "--cask openscad", "OpenSCAD.OpenSCAD",
         ],
         // ImageMagick 7 (`magick`), for pictures (`media`).
         "magick" => [
@@ -586,16 +533,7 @@ pub fn install_line(program: &str, manager: Manager) -> Option<String> {
         ],
         // *Build PDF of AsciiDoc* (`export`); Homebrew's asciidoctor has Asciidoctor PDF in it.
         "asciidoctor-pdf" => [
-            "rubygem-asciidoctor-pdf",
-            "",
-            "",
-            "",
-            "",
-            "ruby-asciidoctor-pdf",
-            "rubygem-asciidoctor-pdf",
-            "",
-            "asciidoctor",
-            "",
+            "rubygem-asciidoctor-pdf", "", "", "", "", "ruby-asciidoctor-pdf", "rubygem-asciidoctor-pdf", "", "asciidoctor", "",
         ],
         // *Export draw.io diagram* (`export`): draw.io's desktop app.
         // What the desktop app's preview and its letters need, where a notice names the line.
@@ -641,43 +579,14 @@ pub fn install_line(program: &str, manager: Manager) -> Option<String> {
         // only: Arch has them in the AUR alone, IPS has none. Fruit on FreeBSD and in Homebrew
         // is another program of that name.
         "stockfish" => [
-            "stockfish",
-            "stockfish",
-            "stockfish",
-            "",
-            "",
-            "stockfish",
-            "stockfish",
-            "stockfish",
-            "stockfish",
-            "Stockfish.Stockfish",
+            "stockfish", "stockfish", "stockfish", "", "", "stockfish", "stockfish", "stockfish", "stockfish", "Stockfish.Stockfish",
         ],
         "lc0" => ["", "", "", "", "", "", "", "", "lc0", ""],
         "ethereal-chess" => ["", "", "", "", "", "ethereal-chess", "", "", "", ""],
         "fruit" => ["", "fruit", "", "", "", "", "fruit", "", "", ""],
-        "fairy-stockfish" => [
-            "",
-            "",
-            "",
-            "",
-            "",
-            "fairy-stockfish",
-            "",
-            "",
-            "fairy-stockfish",
-            "",
-        ],
+        "fairy-stockfish" => ["", "", "", "", "", "fairy-stockfish", "", "", "fairy-stockfish", ""],
         "tig" => [
-            "tig",
-            "tig",
-            "",
-            "ooce/application/tig",
-            "tig",
-            "tig",
-            "tig",
-            "tig",
-            "tig",
-            "",
+            "tig", "tig", "", "ooce/application/tig", "tig", "tig", "tig", "tig", "tig", "",
         ],
         "nerd-font" => [
             "nerd-fonts",
@@ -882,15 +791,8 @@ pub fn spawn_watched(mut c: Command, grace: Duration) -> std::io::Result<()> {
                 let _ = e.read_to_string(&mut err);
             }
             let err = err.trim();
-            let text = if err.is_empty() {
-                status.to_string()
-            } else {
-                err.to_string()
-            };
-            return Err(std::io::Error::other(Exited {
-                code: status.code(),
-                text,
-            }));
+            let text = if err.is_empty() { status.to_string() } else { err.to_string() };
+            return Err(std::io::Error::other(Exited { code: status.code(), text }));
         }
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -1110,14 +1012,7 @@ mod tests {
         c.args(["-c", "echo nope >&2; exit 3"]);
         let err = spawn_watched(c, Duration::from_secs(2)).unwrap_err();
         assert_eq!(err.to_string(), "nope");
-        assert_eq!(
-            err.get_ref()
-                .unwrap()
-                .downcast_ref::<Exited>()
-                .unwrap()
-                .code,
-            Some(3)
-        );
+        assert_eq!(err.get_ref().unwrap().downcast_ref::<Exited>().unwrap().code, Some(3));
         let mut c = Command::new("sh");
         c.args(["-c", "sleep 2"]);
         assert!(spawn_watched(c, Duration::from_millis(100)).is_ok());
@@ -1177,26 +1072,11 @@ mod tests {
         );
         assert_eq!(install_line("tig", Manager::PkgAdd), None);
         // OmniOS: 7-Zip in its core repository, tig in omnios-extra; OpenBSD and NetBSD: Typst.
-        assert_eq!(
-            install_line("7z", Manager::Ips).as_deref(),
-            Some("pkg install compress/7zip")
-        );
-        assert_eq!(
-            install_line("tig", Manager::Ips).as_deref(),
-            Some("pkg install ooce/application/tig")
-        );
-        assert_eq!(
-            install_line("typst", Manager::PkgAdd).as_deref(),
-            Some("pkg_add typst")
-        );
-        assert_eq!(
-            install_line("typst", Manager::Pkgin).as_deref(),
-            Some("pkgin install typst")
-        );
-        assert_eq!(
-            install_line("ocrmypdf", Manager::PkgAdd).as_deref(),
-            Some("pkg_add ocrmypdf")
-        );
+        assert_eq!(install_line("7z", Manager::Ips).as_deref(), Some("pkg install compress/7zip"));
+        assert_eq!(install_line("tig", Manager::Ips).as_deref(), Some("pkg install ooce/application/tig"));
+        assert_eq!(install_line("typst", Manager::PkgAdd).as_deref(), Some("pkg_add typst"));
+        assert_eq!(install_line("typst", Manager::Pkgin).as_deref(), Some("pkgin install typst"));
+        assert_eq!(install_line("ocrmypdf", Manager::PkgAdd).as_deref(), Some("pkg_add ocrmypdf"));
         assert_eq!(
             install_line("gst-good", Manager::Apt),
             None,
@@ -1238,12 +1118,7 @@ mod tests {
             let (tx, rx) = std::sync::mpsc::channel();
             let (sh2, a) = (sh.clone(), args("sleep 600"));
             std::thread::spawn(move || {
-                let out = output(
-                    &sh2,
-                    &a.iter().map(|a| a.as_os_str()).collect::<Vec<_>>(),
-                    Duration::from_millis(200),
-                    100,
-                );
+                let out = output(&sh2, &a.iter().map(|a| a.as_os_str()).collect::<Vec<_>>(), Duration::from_millis(200), 100);
                 let _ = tx.send((out, took_too_long(), took_too_long()));
             });
             let (out, noted, again) = rx
@@ -1258,23 +1133,13 @@ mod tests {
             let pid = dir.join("pid");
             let script = format!("sleep 600 & echo $! > '{}'; wait", pid.display());
             assert_eq!(run(&script, 1000, 100), None);
-            let child: i32 = std::fs::read_to_string(&pid)
-                .unwrap()
-                .trim()
-                .parse()
-                .unwrap();
+            let child: i32 = std::fs::read_to_string(&pid).unwrap().trim().parse().unwrap();
             let gone = Instant::now();
             // Killed, then reaped by init: gone within moments.
-            while unsafe { libc::kill(child, 0) } == 0
-                && gone.elapsed() < crate::test_limit(Duration::from_secs(10))
-            {
+            while unsafe { libc::kill(child, 0) } == 0 && gone.elapsed() < crate::test_limit(Duration::from_secs(10)) {
                 std::thread::sleep(Duration::from_millis(20));
             }
-            assert_ne!(
-                unsafe { libc::kill(child, 0) },
-                0,
-                "the forked child is gone too"
-            );
+            assert_ne!(unsafe { libc::kill(child, 0) }, 0, "the forked child is gone too");
             std::fs::remove_dir_all(&dir).unwrap();
         }
     }

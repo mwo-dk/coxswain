@@ -345,11 +345,7 @@ fn sweep_list(path: &Path, run: &str, end: std::time::Instant) {
             let _ = done.send(());
         });
     }
-    let whole = (0..started).all(|_| {
-        all_done
-            .recv_timeout(end.saturating_duration_since(std::time::Instant::now()))
-            .is_ok()
-    });
+    let whole = (0..started).all(|_| all_done.recv_timeout(end.saturating_duration_since(std::time::Instant::now())).is_ok());
     if whole {
         // Removed while still held, so no run takes it up between.
         let _ = std::fs::remove_file(path);
@@ -619,9 +615,7 @@ mod tests {
         let d = folder("held");
         let list = d.join("list");
         std::fs::write(&list, "").unwrap();
-        let held = crate::fs::while_programs_start(|| {
-            (0..2000).filter(|_| held(&list) != Some(false)).count()
-        });
+        let held = crate::fs::while_programs_start(|| (0..2000).filter(|_| held(&list) != Some(false)).count());
         assert_eq!(held, 0);
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -768,21 +762,13 @@ mod tests {
         }
         std::fs::create_dir(&lists).unwrap();
         // The hung one first, as a list read one after another would be stuck on it.
-        std::fs::write(
-            lists.join("4247"),
-            format!("{}\n{}\n", line_of(&hung), line_of(&fine)),
-        )
-        .unwrap();
+        std::fs::write(lists.join("4247"), format!("{}\n{}\n", line_of(&hung), line_of(&fine))).unwrap();
         // Hung for an hour: a sweep held back by it would take that long. The limit only
         // guards against that, however slow the machine.
         *HANG.lock().unwrap() = Some((hung.clone(), Duration::from_secs(3600)));
         let t = std::time::Instant::now();
         sweep_staging_in(&lists, Duration::from_secs(5));
-        assert!(
-            t.elapsed() < crate::test_limit(Duration::from_secs(40)),
-            "{:?}",
-            t.elapsed()
-        );
+        assert!(t.elapsed() < crate::test_limit(Duration::from_secs(40)), "{:?}", t.elapsed());
         assert!(!fine.join(".a.txt.coxswain-tmp-4247-1").exists());
         assert!(hung.join(".a.txt.coxswain-tmp-4247-1").exists());
         assert!(lists.join("4247").exists(), "kept for the next start");
@@ -790,9 +776,7 @@ mod tests {
         *HANG.lock().unwrap() = None;
         // The first sweep's list thread may still be letting go of the list's lock.
         let t = std::time::Instant::now();
-        while lists.join("4247").exists()
-            && t.elapsed() < crate::test_limit(Duration::from_secs(30))
-        {
+        while lists.join("4247").exists() && t.elapsed() < crate::test_limit(Duration::from_secs(30)) {
             sweep_staging_in(&lists, SWEEP_WAIT);
             std::thread::sleep(Duration::from_millis(50));
         }

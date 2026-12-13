@@ -20,8 +20,8 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use crate::config::PreviewConfig;
@@ -59,17 +59,8 @@ pub fn is_ebook(path: &Path) -> bool {
 /// The type and creator a Palm database gives an e-book: PalmDOC, eReader, Plucker, MOBI.
 fn palm_book(path: &Path) -> bool {
     let mut h = [0u8; 68];
-    File::open(path)
-        .and_then(|mut f| f.read_exact(&mut h))
-        .is_ok()
-        && [
-            &b"TEXtREAd"[..],
-            b"PNRdPPrs",
-            b"DataPlkr",
-            b"BOOKMOBI",
-            b"TEXtTlDc",
-        ]
-        .contains(&&h[60..68])
+    File::open(path).and_then(|mut f| f.read_exact(&mut h)).is_ok()
+        && [&b"TEXtREAd"[..], b"PNRdPPrs", b"DataPlkr", b"BOOKMOBI", b"TEXtTlDc"].contains(&&h[60..68])
 }
 
 /// A MOBI or Kindle book whose header says it is locked with DRM (its encryption type is not
@@ -95,32 +86,18 @@ pub fn locked(path: &Path) -> bool {
 #[derive(Clone, Debug, PartialEq)]
 pub enum How {
     /// calibre's `ebook-convert`, installed, and its `ebook-meta` when there is one.
-    Local {
-        convert: PathBuf,
-        meta: Option<PathBuf>,
-    },
-    Container {
-        rt: &'static str,
-        path: PathBuf,
-        image: String,
-    },
+    Local { convert: PathBuf, meta: Option<PathBuf> },
+    Container { rt: &'static str, path: PathBuf, image: String },
 }
 
 /// The way calibre runs here, or why it cannot: what to install, or which setting to change.
 pub fn how(cfg: &PreviewConfig) -> Result<How, String> {
     let pref = crate::preview_tools::asked(cfg, TOOL);
     let pref = pref.as_str();
-    let local = crate::tools::which("ebook-convert").map(|convert| How::Local {
-        convert,
-        meta: crate::tools::which("ebook-meta"),
-    });
+    let local = crate::tools::which("ebook-convert").map(|convert| How::Local { convert, meta: crate::tools::which("ebook-meta") });
     let image = cfg.images.get(TOOL).filter(|i| !i.is_empty()).cloned();
     let container = match (crate::tools::container_runtime(cfg), &image) {
-        (Some((rt, path)), Some(image)) => Some(How::Container {
-            rt,
-            path,
-            image: image.clone(),
-        }),
+        (Some((rt, path)), Some(image)) => Some(How::Container { rt, path, image: image.clone() }),
         _ => None,
     };
     let found = match pref {
@@ -208,21 +185,9 @@ const MADE: &[(&str, u64)] = &[
 /// `FORMATS` and the format one of `TO`.
 fn script(ending: &str, want: Want) -> String {
     let to = want.format();
-    let nice = if want == Want::Text {
-        "nice -n 19 "
-    } else {
-        ""
-    };
-    let meta = if want == Want::Preview {
-        "ebook-meta in.EXT --get-cover=cover.jpg > meta.txt 2>/dev/null; "
-    } else {
-        ""
-    };
-    let extra = if want == Want::Preview {
-        " meta.txt $(ls cover.jpg 2>/dev/null)"
-    } else {
-        ""
-    };
+    let nice = if want == Want::Text { "nice -n 19 " } else { "" };
+    let meta = if want == Want::Preview { "ebook-meta in.EXT --get-cover=cover.jpg > meta.txt 2>/dev/null; " } else { "" };
+    let extra = if want == Want::Preview { " meta.txt $(ls cover.jpg 2>/dev/null)" } else { "" };
     format!("cd /tmp && cat > in.EXT && {nice}ebook-convert in.EXT out.TO >&2 && {meta}tar -cf - out.TO{extra}")
         .replace("EXT", ending)
         .replace("TO", to)
@@ -234,28 +199,11 @@ fn script(ending: &str, want: Want) -> String {
 /// its memory and processes bounded (`images::bounds_work`: off only where the runtime lacks
 /// the controllers).
 fn run_args(name: &str, image: &str, script: &str, bounds: bool) -> Vec<String> {
-    let mut v: Vec<String> = ["run", "--rm", "-i", "--pull=never", "--network=none"]
-        .map(String::from)
-        .to_vec();
+    let mut v: Vec<String> = ["run", "--rm", "-i", "--pull=never", "--network=none"].map(String::from).to_vec();
     // ffmpeg's and ImageMagick's: a read-only root, a small /tmp in memory, bounded memory and
     // processes, no capabilities, no new privileges.
     v.extend(crate::images::bounded(bounds).into_iter().map(String::from));
-    v.extend(
-        [
-            "--user",
-            "65534:65534",
-            "-e",
-            "HOME=/tmp",
-            "--name",
-            name,
-            "--entrypoint",
-            "sh",
-            image,
-            "-c",
-            script,
-        ]
-        .map(String::from),
-    );
+    v.extend(["--user", "65534:65534", "-e", "HOME=/tmp", "--name", name, "--entrypoint", "sh", image, "-c", script].map(String::from));
     v
 }
 
@@ -270,15 +218,7 @@ pub enum Said<'a> {
 /// calibre makes `want` of the book at `path` into the empty folder `out`. The image is pulled
 /// first when it is not there (only ever after the user said yes to a run that says so).
 /// `stop` and `timeout` end it, and its container with it.
-fn make(
-    how: &How,
-    path: &Path,
-    want: Want,
-    out: &Path,
-    stop: &AtomicBool,
-    timeout: Duration,
-    said: &mut dyn FnMut(Said),
-) -> Result<(), String> {
+fn make(how: &How, path: &Path, want: Want, out: &Path, stop: &AtomicBool, timeout: Duration, said: &mut dyn FnMut(Said)) -> Result<(), String> {
     let ending = ending(path).ok_or_else(|| t!("ebook.not_a_book"))?;
     if locked(path) {
         return Err(t!("ebook.drm"));
@@ -299,17 +239,14 @@ fn make(
                 && let Some(meta) = meta
             {
                 let mut c = crate::tools::low(meta);
-                c.arg(&path)
-                    .arg(format!("--get-cover={}", out.join("cover.jpg").display()));
+                c.arg(&path).arg(format!("--get-cover={}", out.join("cover.jpg").display()));
                 if let Ok(o) = crate::tools::capture(c, Duration::from_secs(60), 64 << 10) {
                     let _ = std::fs::write(out.join("meta.txt"), o.stdout);
                 }
             }
             Ok(())
         }
-        How::Container {
-            path: rt, image, ..
-        } => {
+        How::Container { path: rt, image, .. } => {
             if crate::tools::image_size(rt, image).is_none() {
                 // Stop ends the pull too: it runs on a scoped thread that watches `stop`.
                 std::thread::scope(|scope| {
@@ -320,29 +257,14 @@ fn make(
                         }
                         std::thread::sleep(Duration::from_millis(300));
                     }
-                    puller
-                        .join()
-                        .map_err(|_| t!("convert.failed", "status" => "pull"))?
+                    puller.join().map_err(|_| t!("convert.failed", "status" => "pull"))?
                 })?;
             }
             let name = crate::images::name("calibre");
             let mut c = crate::tools::command(rt);
-            c.args(run_args(
-                &name,
-                image,
-                &script(ending, want),
-                crate::images::bounds_work(rt, image),
-            ));
+            c.args(run_args(&name, image, &script(ending, want), crate::images::bounds_work(rt, image)));
             let book = File::open(path).map_err(|e| e.to_string())?;
-            go(
-                c,
-                Some(book),
-                stop,
-                timeout,
-                Some((rt, &name)),
-                Some(out),
-                said,
-            )
+            go(c, Some(book), stop, timeout, Some((rt, &name)), Some(out), said)
         }
     }
 }
@@ -360,17 +282,8 @@ fn go(
     said: &mut dyn FnMut(Said),
 ) -> Result<(), String> {
     let mut c = crate::tools::hosted(c);
-    crate::tools::own_group(&mut c)
-        .stdin(if input.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
-        .stdout(if untar.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
+    crate::tools::own_group(&mut c).stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdout(if untar.is_some() { Stdio::piped() } else { Stdio::null() })
         .stderr(Stdio::piped());
     let mut child = c.spawn().map_err(|e| e.to_string())?;
     let writer = child.stdin.take().zip(input).map(|(mut stdin, mut book)| {
@@ -378,11 +291,7 @@ fn go(
             let _ = std::io::copy(&mut book, &mut stdin);
         })
     });
-    let reader = child
-        .stdout
-        .take()
-        .zip(untar.map(Path::to_path_buf))
-        .map(|(stdout, dir)| std::thread::spawn(move || unpack(stdout, &dir)));
+    let reader = child.stdout.take().zip(untar.map(Path::to_path_buf)).map(|(stdout, dir)| std::thread::spawn(move || unpack(stdout, &dir)));
     let lines = crate::searchable::follow(&mut child);
     let (began, mut last) = (Instant::now(), Vec::<String>::new());
     let end = |child: &mut std::process::Child| {
@@ -425,18 +334,8 @@ fn go(
         if last.iter().any(|l| l.contains("DRMError")) {
             return Err(t!("ebook.drm"));
         }
-        let tail: Vec<&str> = last
-            .iter()
-            .rev()
-            .take(6)
-            .rev()
-            .map(String::as_str)
-            .collect();
-        return Err(if tail.is_empty() {
-            t!("convert.failed", "status" => status)
-        } else {
-            tail.join("\n")
-        });
+        let tail: Vec<&str> = last.iter().rev().take(6).rev().map(String::as_str).collect();
+        return Err(if tail.is_empty() { t!("convert.failed", "status" => status) } else { tail.join("\n") });
     }
     unpacked.unwrap_or(Ok(()))
 }
@@ -447,25 +346,15 @@ fn unpack(r: impl Read, dir: &Path) -> Result<(), String> {
     let mut archive = tar::Archive::new(r.take(MAX_OUT + (1 << 20)));
     for entry in archive.entries().map_err(|e| e.to_string())? {
         let mut entry = entry.map_err(|e| e.to_string())?;
-        let name = entry
-            .path()
-            .map_err(|e| e.to_string())?
-            .to_string_lossy()
-            .into_owned();
-        let Some((_, most)) = MADE.iter().find(|(n, _)| *n == name) else {
-            continue;
-        };
+        let name = entry.path().map_err(|e| e.to_string())?.to_string_lossy().into_owned();
+        let Some((_, most)) = MADE.iter().find(|(n, _)| *n == name) else { continue };
         if entry.header().entry_type() != tar::EntryType::Regular {
             continue;
         }
         if entry.header().size().map_err(|e| e.to_string())? > *most {
             return Err(t!("ebook.too_large"));
         }
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(dir.join(&name))
-            .map_err(|e| e.to_string())?;
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(dir.join(&name)).map_err(|e| e.to_string())?;
         std::io::copy(&mut (&mut entry).take(*most), &mut f).map_err(|e| e.to_string())?;
     }
     // What tar pads its end with, read too: a pipe closed early would stop it with an error.
@@ -499,43 +388,21 @@ pub fn shown(dir: &Path) -> Option<Preview> {
     let meta = std::fs::read(dir.join("meta.txt")).unwrap_or_default();
     let (mut title, authors) = meta_of(&String::from_utf8_lossy(&meta));
     if title.is_empty() {
-        title = crate::extract::book::first_chapter(&epub)
-            .map(|(t, _)| t)
-            .unwrap_or_default();
+        title = crate::extract::book::first_chapter(&epub).map(|(t, _)| t).unwrap_or_default();
     }
-    let cover =
-        Some(dir.join("cover.jpg")).filter(|c| std::fs::metadata(c).is_ok_and(|m| m.len() > 0));
-    Some(Preview {
-        title,
-        authors,
-        cover,
-        epub,
-    })
+    let cover = Some(dir.join("cover.jpg")).filter(|c| std::fs::metadata(c).is_ok_and(|m| m.len() > 0));
+    Some(Preview { title, authors, cover, epub })
 }
 
 #[cfg(feature = "ebooks")]
 /// Make the preview of the book at `path` into `dir`, a folder of its own (emptied first);
 /// `said` hears how a first pull goes.
-pub fn preview(
-    how: &How,
-    path: &Path,
-    dir: &Path,
-    timeout: Duration,
-    said: &mut dyn FnMut(Said),
-) -> Result<Preview, String> {
+pub fn preview(how: &How, path: &Path, dir: &Path, timeout: Duration, said: &mut dyn FnMut(Said)) -> Result<Preview, String> {
     let _ = std::fs::remove_dir_all(dir);
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     // Until calibre has made it whole: one cut short is made again, never shown half written.
     crate::spill::begin(dir);
-    let made = make(
-        how,
-        path,
-        Want::Preview,
-        dir,
-        &AtomicBool::new(false),
-        timeout,
-        said,
-    );
+    let made = make(how, path, Want::Preview, dir, &AtomicBool::new(false), timeout, said);
     if let Err(e) = made {
         let _ = std::fs::remove_dir_all(dir);
         return Err(e);
@@ -575,9 +442,7 @@ pub fn text_copy(p: &Preview) -> Result<PathBuf, String> {
 fn meta_of(text: &str) -> (String, String) {
     let (mut title, mut authors) = (String::new(), String::new());
     for line in text.lines().take(200) {
-        let Some((k, v)) = line.split_once(':') else {
-            continue;
-        };
+        let Some((k, v)) = line.split_once(':') else { continue };
         let v = v.trim();
         match k.trim() {
             "Title" if title.is_empty() => title = v.chars().take(500).collect(),
@@ -602,13 +467,7 @@ pub fn target(path: &Path, to: &str) -> PathBuf {
     let dir = path.parent().unwrap_or(Path::new("."));
     let stem = path.file_stem().unwrap_or_default().to_string_lossy();
     (1..)
-        .map(|n| {
-            dir.join(if n == 1 {
-                format!("{stem}.{to}")
-            } else {
-                format!("{stem} {n}.{to}")
-            })
-        })
+        .map(|n| dir.join(if n == 1 { format!("{stem}.{to}") } else { format!("{stem} {n}.{to}") }))
         .find(|p| !p.exists())
         .expect("a free name")
 }
@@ -652,23 +511,12 @@ pub fn run_all(
 /// One book. A folder that cannot be written to says so before calibre starts (a probe file,
 /// removed at once); the name is taken only when the result is written, with `create_new`, so
 /// nothing is overwritten and an app that ends mid-run leaves no empty file.
-fn convert(
-    how: &How,
-    book: &Path,
-    to: &'static str,
-    stop: &AtomicBool,
-    timeout: Duration,
-    said: &mut dyn FnMut(Said),
-) -> Result<PathBuf, String> {
+fn convert(how: &How, book: &Path, to: &'static str, stop: &AtomicBool, timeout: Duration, said: &mut dyn FnMut(Said)) -> Result<PathBuf, String> {
     if ending(book) == Some(to) {
         return Err(t!("ebook.same_format"));
     }
     let probe = target(book, to);
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&probe)
-        .map_err(|e| format!("{}: {e}", probe.display()))?;
+    std::fs::OpenOptions::new().write(true).create_new(true).open(&probe).map_err(|e| format!("{}: {e}", probe.display()))?;
     let _ = std::fs::remove_file(&probe);
     let scratch = crate::fs::Scratch::new().map_err(|e| e.to_string())?;
     make(how, book, Want::To(to), &scratch, stop, timeout, said)?;
@@ -678,20 +526,9 @@ fn convert(
     }
     let (to_path, mut file) = (0..100)
         .map(|_| target(book, to))
-        .find_map(|p| {
-            std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&p)
-                .ok()
-                .map(|f| (p, f))
-        })
+        .find_map(|p| std::fs::OpenOptions::new().write(true).create_new(true).open(&p).ok().map(|f| (p, f)))
         .ok_or_else(|| format!("{}: {}", probe.display(), t!("err.no_file_name")))?;
-    let copied = std::io::copy(
-        &mut File::open(&made).map_err(|e| e.to_string())?,
-        &mut file,
-    )
-    .and_then(|_| file.flush());
+    let copied = std::io::copy(&mut File::open(&made).map_err(|e| e.to_string())?, &mut file).and_then(|_| file.flush());
     if let Err(e) = copied {
         let _ = std::fs::remove_file(&to_path);
         return Err(format!("{}: {e}", to_path.display()));
@@ -727,12 +564,8 @@ pub fn prepare() {
 /// How calibre stands for the search, for the status lines: Ready once its image is there;
 /// None while text search is off, calibre runs without a container, or its image is not there.
 pub fn state() -> Option<crate::images::pulls::State> {
-    let How::Container { .. } = searching()? else {
-        return None;
-    };
-    READY
-        .load(Ordering::Relaxed)
-        .then_some(crate::images::pulls::State::Ready)
+    let How::Container { .. } = searching()? else { return None };
+    READY.load(Ordering::Relaxed).then_some(crate::images::pulls::State::Ready)
 }
 
 /// The endings the search reads with calibre now: none until it can run.
@@ -741,11 +574,7 @@ pub fn extensions() -> Vec<&'static str> {
     if !READY.load(Ordering::Relaxed) && searching().is_some_and(ready) {
         READY.store(true, Ordering::Relaxed);
     }
-    if searching().is_some() && READY.load(Ordering::Relaxed) {
-        FORMATS.to_vec()
-    } else {
-        vec![]
-    }
+    if searching().is_some() && READY.load(Ordering::Relaxed) { FORMATS.to_vec() } else { vec![] }
 }
 
 /// The text of the book at `path` for the search: its title, authors and chapters, from the
@@ -757,16 +586,7 @@ pub fn text(path: &Path, max: u64) -> Option<String> {
         return None;
     }
     let scratch = crate::fs::Scratch::new().ok()?;
-    make(
-        how,
-        path,
-        Want::Text,
-        &scratch,
-        &AtomicBool::new(false),
-        Duration::from_secs(300),
-        &mut |_| {},
-    )
-    .ok()?;
+    make(how, path, Want::Text, &scratch, &AtomicBool::new(false), Duration::from_secs(300), &mut |_| {}).ok()?;
     let epub = scratch.join("out.epub");
     let text = crate::extract::book::text(&epub, std::fs::metadata(&epub).ok()?.len())?;
     if let How::Container { image, .. } = how {
@@ -816,42 +636,17 @@ mod tests {
         std::fs::write(d.join("locked.azw3"), palm(b"BOOKMOBI", 2)).unwrap();
         std::fs::write(d.join("short.mobi"), b"BOOKMOBI").unwrap();
         std::fs::write(d.join("doc.pdb"), palm(b"TEXtREAd", 0)).unwrap();
-        std::fs::write(
-            d.join("symbols.pdb"),
-            b"Microsoft C/C++ MSF 7.00\r\n\x1aDS\0\0\0",
-        )
-        .unwrap();
+        std::fs::write(d.join("symbols.pdb"), b"Microsoft C/C++ MSF 7.00\r\n\x1aDS\0\0\0").unwrap();
         assert!(!locked(&d.join("open.mobi")));
         assert!(locked(&d.join("locked.azw3")));
         assert!(!locked(&d.join("short.mobi")), "too short to say");
-        assert!(
-            !locked(&d.join("doc.pdb")),
-            "PalmDOC has no encryption field"
-        );
+        assert!(!locked(&d.join("doc.pdb")), "PalmDOC has no encryption field");
         assert_eq!(ending(&d.join("doc.pdb")), Some("pdb"));
-        assert_eq!(
-            ending(&d.join("symbols.pdb")),
-            None,
-            "a debugging database is no book"
-        );
+        assert_eq!(ending(&d.join("symbols.pdb")), None, "a debugging database is no book");
         assert_eq!(ending(Path::new("/x/Book.AZW3")), Some("azw3"));
-        assert!(
-            !is_ebook(Path::new("/x/comic.cbz")) && !is_ebook(Path::new("/x/b.epub")),
-            "they have their own readers"
-        );
-        let how = How::Local {
-            convert: "/nonexistent/ebook-convert".into(),
-            meta: None,
-        };
-        let r = make(
-            &how,
-            &d.join("locked.azw3"),
-            Want::Text,
-            &d,
-            &AtomicBool::new(false),
-            Duration::from_secs(1),
-            &mut |_| {},
-        );
+        assert!(!is_ebook(Path::new("/x/comic.cbz")) && !is_ebook(Path::new("/x/b.epub")), "they have their own readers");
+        let how = How::Local { convert: "/nonexistent/ebook-convert".into(), meta: None };
+        let r = make(&how, &d.join("locked.azw3"), Want::Text, &d, &AtomicBool::new(false), Duration::from_secs(1), &mut |_| {});
         crate::i18n::set_language("en-GB");
         assert_eq!(r, Err(t!("ebook.drm")), "never sent to calibre");
     }
@@ -873,39 +668,15 @@ mod tests {
     #[test]
     fn ebooks_run_sealed_and_never_name_the_book() {
         let s = script("mobi", Want::Preview);
-        assert_eq!(
-            s,
-            "cd /tmp && cat > in.mobi && ebook-convert in.mobi out.epub >&2 && ebook-meta in.mobi --get-cover=cover.jpg > meta.txt 2>/dev/null; tar -cf - out.epub meta.txt $(ls cover.jpg 2>/dev/null)"
-        );
+        assert_eq!(s, "cd /tmp && cat > in.mobi && ebook-convert in.mobi out.epub >&2 && ebook-meta in.mobi --get-cover=cover.jpg > meta.txt 2>/dev/null; tar -cf - out.epub meta.txt $(ls cover.jpg 2>/dev/null)");
         assert!(script("fb2", Want::Text).contains("nice -n 19 ebook-convert in.fb2 out.epub"));
         assert!(script("lit", Want::To("pdf")).ends_with("tar -cf - out.pdf"));
-        assert!(
-            !run_args("n", IMAGE, "x", false)
-                .iter()
-                .any(|a| a.starts_with("--memory") || a.starts_with("--pids"))
-        );
+        assert!(!run_args("n", IMAGE, "x", false).iter().any(|a| a.starts_with("--memory") || a.starts_with("--pids")));
         let args = run_args("n", IMAGE, "x", true);
-        for want in [
-            "--rm",
-            "--pull=never",
-            "--network=none",
-            "--cap-drop=ALL",
-            "no-new-privileges",
-            "--read-only",
-            "/tmp:rw,size=1g",
-            "--memory=3g",
-            "--pids-limit=256",
-            "65534:65534",
-        ] {
+        for want in ["--rm", "--pull=never", "--network=none", "--cap-drop=ALL", "no-new-privileges", "--read-only", "/tmp:rw,size=1g", "--memory=3g", "--pids-limit=256", "65534:65534"] {
             assert!(args.iter().any(|a| a == want), "{want}: {args:?}");
         }
-        assert!(
-            !args.iter().any(|a| a.starts_with("-v")
-                || a.starts_with("--mount")
-                || a.starts_with("-p")
-                || a.contains("label=disable")),
-            "{args:?}"
-        );
+        assert!(!args.iter().any(|a| a.starts_with("-v") || a.starts_with("--mount") || a.starts_with("-p") || a.contains("label=disable")), "{args:?}");
     }
 
     #[test]
@@ -922,49 +693,23 @@ mod tests {
             b.into_inner().unwrap()
         };
         let d = crate::fs::Scratch::named("ebook-unpack");
-        let t = tar_of(&[
-            ("out.epub", b"book", tar::EntryType::Regular),
-            ("x/out.pdf", b"x", tar::EntryType::Regular),
-            ("meta.txt", b"Title : T", tar::EntryType::Regular),
-            ("cover.jpg", b"", tar::EntryType::Symlink),
-        ]);
+        let t = tar_of(&[("out.epub", b"book", tar::EntryType::Regular), ("x/out.pdf", b"x", tar::EntryType::Regular), ("meta.txt", b"Title : T", tar::EntryType::Regular), ("cover.jpg", b"", tar::EntryType::Symlink)]);
         unpack(&t[..], &d).unwrap();
-        let mut names: Vec<String> = std::fs::read_dir(&*d)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-            .collect();
+        let mut names: Vec<String> = std::fs::read_dir(&*d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         names.sort();
         assert_eq!(names, ["meta.txt", "out.epub"]);
-        assert!(
-            unpack(
-                &tar_of(&[("out.epub", b"again", tar::EntryType::Regular)])[..],
-                &d
-            )
-            .is_err(),
-            "never written over"
-        );
+        assert!(unpack(&tar_of(&[("out.epub", b"again", tar::EntryType::Regular)])[..], &d).is_err(), "never written over");
         let big = vec![b'a'; (64 << 10) + 1];
         let e = crate::fs::Scratch::named("ebook-unpack-big");
-        assert!(
-            unpack(
-                &tar_of(&[("meta.txt", &big, tar::EntryType::Regular)])[..],
-                &e
-            )
-            .is_err()
-        );
+        assert!(unpack(&tar_of(&[("meta.txt", &big, tar::EntryType::Regular)])[..], &e).is_err());
     }
 
     #[test]
     #[cfg(feature = "ebooks")]
     fn ebooks_meta_and_targets() {
         assert_eq!(
-            meta_of(
-                "Title               : The Rocket Garden\nAuthor(s)           : Ada Lovelace & Grace Hopper [Lovelace, Ada & Hopper, Grace]\nLanguages : eng\n"
-            ),
-            (
-                "The Rocket Garden".into(),
-                "Ada Lovelace & Grace Hopper".into()
-            )
+            meta_of("Title               : The Rocket Garden\nAuthor(s)           : Ada Lovelace & Grace Hopper [Lovelace, Ada & Hopper, Grace]\nLanguages : eng\n"),
+            ("The Rocket Garden".into(), "Ada Lovelace & Grace Hopper".into())
         );
         assert_eq!(meta_of("No cover found\n"), (String::new(), String::new()));
         let d = crate::fs::Scratch::named("ebook-target");
@@ -983,57 +728,27 @@ mod tests {
     #[ignore]
     #[cfg(feature = "ebooks")]
     fn real_calibre_previews_converts_and_reads() {
-        let book = PathBuf::from(
-            std::env::var("COXSWAIN_TEST_BOOK").expect("COXSWAIN_TEST_BOOK: an e-book"),
-        );
+        let book = PathBuf::from(std::env::var("COXSWAIN_TEST_BOOK").expect("COXSWAIN_TEST_BOOK: an e-book"));
         let d = crate::fs::Scratch::named("ebook-real");
         let copy = d.join(format!("-x $(id).{}", ending(&book).unwrap()));
         std::fs::copy(&book, &copy).unwrap();
-        let how = How::Container {
-            rt: "podman",
-            path: crate::tools::which("podman").unwrap(),
-            image: IMAGE.into(),
-        };
+        let how = How::Container { rt: "podman", path: crate::tools::which("podman").unwrap(), image: IMAGE.into() };
         let started = Instant::now();
-        let p = preview(
-            &how,
-            &copy,
-            &d.join("preview"),
-            Duration::from_secs(120),
-            &mut |_| {},
-        )
-        .unwrap();
+        let p = preview(&how, &copy, &d.join("preview"), Duration::from_secs(120), &mut |_| {}).unwrap();
         eprintln!("{p:?} in {:?}", started.elapsed());
         assert!(!p.title.is_empty() && p.epub.is_file());
         let txt = std::fs::read_to_string(text_copy(&p).unwrap()).unwrap();
-        assert!(
-            txt.starts_with(&p.title) && txt.contains("Chapter"),
-            "{txt}"
-        );
+        assert!(txt.starts_with(&p.title) && txt.contains("Chapter"), "{txt}");
         let mut cfg = PreviewConfig::default();
         cfg.tools.insert("ebooks".into(), "container".into());
         for to in formats_for(&copy) {
-            let r = run_all(
-                &cfg,
-                to,
-                std::slice::from_ref(&copy),
-                &AtomicBool::new(false),
-                |_| {},
-                |_| {},
-            );
+            let r = run_all(&cfg, to, std::slice::from_ref(&copy), &AtomicBool::new(false), |_| {}, |_| {});
             let made = r.into_iter().next().unwrap().unwrap();
             assert_eq!(made, copy.with_extension(to));
             assert!(std::fs::metadata(&made).unwrap().len() > 100);
         }
         // Made again: next to the first, never over it.
-        let r = run_all(
-            &cfg,
-            "pdf",
-            std::slice::from_ref(&copy),
-            &AtomicBool::new(false),
-            |_| {},
-            |_| {},
-        );
+        let r = run_all(&cfg, "pdf", std::slice::from_ref(&copy), &AtomicBool::new(false), |_| {}, |_| {});
         assert!(r[0].as_ref().unwrap().to_string_lossy().ends_with(" 2.pdf"));
     }
 }

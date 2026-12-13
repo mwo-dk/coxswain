@@ -497,10 +497,7 @@ pub fn parse(bytes: &[u8]) -> Result<Manifest, Refusal> {
         _ => return refuse("plugin.arch", Why::Arch),
     };
     if !(1..=MAX_CONTENT).contains(&p.content) {
-        return refuse(
-            "plugin.content",
-            Why::Form("a whole number from 1 to 1000000"),
-        );
+        return refuse("plugin.content", Why::Form("a whole number from 1 to 1000000"));
     }
     let mut seen = std::collections::HashSet::new();
     for (i, perm) in p.permissions.iter().enumerate() {
@@ -683,15 +680,7 @@ magic = [{ offset = 128, bytes = "42415221" }]
     #[test]
     fn content_is_one_unless_given_and_never_zero() {
         assert_eq!(parse(WASM.as_bytes()).unwrap().content, 1);
-        let with = |c: &str| {
-            parse(
-                WASM.replace(
-                    "kind = \"wasm\"",
-                    &format!("kind = \"wasm\"\ncontent = {c}"),
-                )
-                .as_bytes(),
-            )
-        };
+        let with = |c: &str| parse(WASM.replace("kind = \"wasm\"", &format!("kind = \"wasm\"\ncontent = {c}")).as_bytes());
         assert_eq!(with("3").unwrap().content, 3);
         assert_eq!(with("0").unwrap_err().field, "plugin.content");
         assert!(with("1000001").is_err() && with("\"2\"").is_err());

@@ -47,10 +47,7 @@ pub fn open_regular(path: &Path) -> io::Result<fs::File> {
     std::os::unix::fs::OpenOptionsExt::custom_flags(&mut o, libc::O_NONBLOCK);
     let f = o.open(path)?;
     if !f.metadata()?.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "not a regular file",
-        ));
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a regular file"));
     }
     Ok(f)
 }
@@ -273,20 +270,13 @@ pub fn list_lean(dir: &Path, show_hidden: bool) -> io::Result<(Vec<Entry>, Optio
 /// The paths of `entries` (a listing of `dir`) that are `dir` joined with the name, left out.
 fn lean(dir: &Path, entries: &mut [Entry]) {
     for e in entries {
-        if !e.path.as_os_str().is_empty()
-            && e.path.parent() == Some(dir)
-            && e.path.file_name().is_some_and(|n| n == e.name.as_str())
-        {
+        if !e.path.as_os_str().is_empty() && e.path.parent() == Some(dir) && e.path.file_name().is_some_and(|n| n == e.name.as_str()) {
             e.path = PathBuf::new();
         }
     }
 }
 
-fn list_inner(
-    dir: &Path,
-    show_hidden: bool,
-    lean_paths: bool,
-) -> io::Result<(Vec<Entry>, Option<InArchive>)> {
+fn list_inner(dir: &Path, show_hidden: bool, lean_paths: bool) -> io::Result<(Vec<Entry>, Option<InArchive>)> {
     let (mut all, inside) = list_full(dir, show_hidden, lean_paths)?;
     if lean_paths {
         lean(dir, &mut all);
@@ -296,11 +286,7 @@ fn list_inner(
 
 /// `lean_paths`: the two that can be millions (a folder on disk, one in an archive) leave the
 /// paths out as they are made, so they are never all held at once.
-fn list_full(
-    dir: &Path,
-    show_hidden: bool,
-    lean_paths: bool,
-) -> io::Result<(Vec<Entry>, Option<InArchive>)> {
+fn list_full(dir: &Path, show_hidden: bool, lean_paths: bool) -> io::Result<(Vec<Entry>, Option<InArchive>)> {
     if !dir.is_dir()
         && let Some(at) = crate::history::split(dir)
     {
@@ -325,8 +311,7 @@ fn list_full(
     if !dir.is_dir()
         && let Some((archive, inner)) = crate::archive::split(dir)
     {
-        let (mut all, locked) =
-            crate::archive::listing_at(&archive, &inner, lean_paths.then_some(dir))?;
+        let (mut all, locked) = crate::archive::listing_at(&archive, &inner, lean_paths.then_some(dir))?;
         all.retain(|e| show_hidden || !e.hidden || e.is_parent());
         return Ok((all, Some((archive, locked))));
     }
@@ -425,17 +410,9 @@ pub fn sort_in(
     reverse: bool,
     measured: &std::collections::HashMap<PathBuf, u64>,
 ) {
-    let name = |p: &Path| {
-        p.file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or_default()
-            .to_owned()
-    };
+    let name = |p: &Path| p.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_owned();
     let commits = name(dir) == crate::history::MARKER
-        || [crate::history::ALL, crate::history::UPSTREAM].contains(&name(dir).as_str())
-            && dir
-                .parent()
-                .is_some_and(|p| name(p) == crate::history::MARKER);
+        || [crate::history::ALL, crate::history::UPSTREAM].contains(&name(dir).as_str()) && dir.parent().is_some_and(|p| name(p) == crate::history::MARKER);
     if commits
         || crate::history::split(dir)
             .is_some_and(|at| at.commit.is_none() && at.view != crate::history::View::History)
@@ -486,11 +463,7 @@ fn sort_sized(
             }
             let ord = match key {
                 SortKey::Name | SortKey::Commit => name(),
-                SortKey::Ext => ka
-                    .ext
-                    .cmp(kb.ext)
-                    .then_with(|| a.ext().cmp(b.ext()))
-                    .then_with(name),
+                SortKey::Ext => ka.ext.cmp(kb.ext).then_with(|| a.ext().cmp(b.ext())).then_with(name),
                 SortKey::Time => b.modified.cmp(&a.modified).then_with(name),
                 SortKey::Size => {
                     let (x, y) = sizes.unwrap_or_default();
@@ -542,11 +515,7 @@ impl Keys {
     #[cfg(test)]
     fn bytes(&self) -> usize {
         self.blocks.capacity() * std::mem::size_of::<(Vec<u8>, Vec<u32>)>()
-            + self
-                .blocks
-                .iter()
-                .map(|(b, e)| b.capacity() + e.capacity() * 4)
-                .sum::<usize>()
+            + self.blocks.iter().map(|(b, e)| b.capacity() + e.capacity() * 4).sum::<usize>()
     }
 }
 
@@ -566,10 +535,7 @@ pub(crate) fn sort_keyed(
 ) {
     let names = Keys::of(entries, |e| e.name.as_str());
     let exts = Keys::of(if ext { entries } else { &[] }, Entry::ext);
-    let key = |i: usize| Key {
-        name: names.get(i),
-        ext: if ext { exts.get(i) } else { &[] },
-    };
+    let key = |i: usize| Key { name: names.get(i), ext: if ext { exts.get(i) } else { &[] } };
     let mut order: Vec<usize> = (0..entries.len()).collect();
     order.sort_by(|&i, &j| cmp(&entries[i], key(i), &entries[j], key(j)));
     drop((names, exts));
@@ -812,11 +778,7 @@ fn copy_out_or_in(
         if real.ancestors().any(|a| same_file(a, src)) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                if whole {
-                    crate::t!("err.move_into_itself")
-                } else {
-                    crate::t!("err.copy_into_itself")
-                },
+                if whole { crate::t!("err.move_into_itself") } else { crate::t!("err.copy_into_itself") },
             ));
         }
         let name = src
@@ -920,10 +882,7 @@ fn copy_tree(src: &Path, to: &Path) -> io::Result<()> {
     })();
     if r.is_err() {
         // Never onto one that came meanwhile, as above.
-        if !(crate::stop::asked()
-            && fs::symlink_metadata(to).is_err()
-            && fs::rename(&tmp, to).is_ok())
-        {
+        if !(crate::stop::asked() && fs::symlink_metadata(to).is_err() && fs::rename(&tmp, to).is_ok()) {
             let _ = fs::remove_dir_all(&tmp);
         }
     }
@@ -982,9 +941,7 @@ fn copy_entry(src: &Path, to: &Path) -> io::Result<()> {
 #[cfg(windows)]
 fn junction_data(p: &Path) -> io::Result<Option<Vec<u8>>> {
     use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
-    use windows_sys::Win32::Storage::FileSystem::{
-        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
-    };
+    use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES};
     use windows_sys::Win32::System::IO::DeviceIoControl;
     const FSCTL_GET_REPARSE_POINT: u32 = 0x0009_00A8;
     const IO_REPARSE_TAG_MOUNT_POINT: u32 = 0xA000_0003;
@@ -997,38 +954,19 @@ fn junction_data(p: &Path) -> io::Result<Option<Vec<u8>>> {
     let mut n = 0u32;
     // SAFETY: an open handle; the buffer is writable for the length given, and outlives the call.
     let ok = unsafe {
-        DeviceIoControl(
-            f.as_raw_handle(),
-            FSCTL_GET_REPARSE_POINT,
-            std::ptr::null(),
-            0,
-            buf.as_mut_ptr().cast(),
-            buf.len() as u32,
-            &mut n,
-            std::ptr::null_mut(),
-        )
+        DeviceIoControl(f.as_raw_handle(), FSCTL_GET_REPARSE_POINT, std::ptr::null(), 0, buf.as_mut_ptr().cast(), buf.len() as u32, &mut n, std::ptr::null_mut())
     };
     if ok == 0 {
         return Err(io::Error::last_os_error());
     }
     buf.truncate(n as usize);
-    let u16_at = |i: usize| {
-        buf.get(i..i + 2)
-            .map_or(0, |b| u16::from_le_bytes([b[0], b[1]]) as usize)
-    };
-    let tag = buf
-        .get(..4)
-        .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let u16_at = |i: usize| buf.get(i..i + 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]) as usize);
+    let tag = buf.get(..4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
     // The substitute name, after the 16 bytes of headers: a volume's mount point
     // (`\??\Volume{…}`) belongs to the mount manager and is not made again this way.
     let (at, len) = (16 + u16_at(8), u16_at(10));
     let volume: Vec<u16> = r"\??\Volume{".encode_utf16().collect();
-    let name: Vec<u16> = buf
-        .get(at..at + len)
-        .unwrap_or_default()
-        .chunks_exact(2)
-        .map(|b| u16::from_le_bytes([b[0], b[1]]))
-        .collect();
+    let name: Vec<u16> = buf.get(at..at + len).unwrap_or_default().chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
     Ok((tag == Some(IO_REPARSE_TAG_MOUNT_POINT) && !name.starts_with(&volume)).then_some(buf))
 }
 
@@ -1039,19 +977,10 @@ fn local_drive(to: &Path) -> bool {
     use std::path::{Component, Prefix};
     use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
     const DRIVE_REMOTE: u32 = 4;
-    let Ok(abs) = std::path::absolute(to) else {
-        return false;
-    };
-    let Some(Component::Prefix(p)) = abs.components().next() else {
-        return false;
-    };
-    let (Prefix::Disk(l) | Prefix::VerbatimDisk(l)) = p.kind() else {
-        return false;
-    };
-    let root: Vec<u16> = std::ffi::OsStr::new(&format!("{}:\\", l as char))
-        .encode_wide()
-        .chain([0])
-        .collect();
+    let Ok(abs) = std::path::absolute(to) else { return false };
+    let Some(Component::Prefix(p)) = abs.components().next() else { return false };
+    let (Prefix::Disk(l) | Prefix::VerbatimDisk(l)) = p.kind() else { return false };
+    let root: Vec<u16> = std::ffi::OsStr::new(&format!("{}:\\", l as char)).encode_wide().chain([0]).collect();
     // SAFETY: a NUL-ended string that outlives the call.
     unsafe { GetDriveTypeW(root.as_ptr()) != DRIVE_REMOTE }
 }
@@ -1061,9 +990,7 @@ fn local_drive(to: &Path) -> bool {
 #[cfg(windows)]
 fn make_junction(data: &[u8], to: &Path) -> io::Result<()> {
     use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
-    use windows_sys::Win32::Storage::FileSystem::{
-        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-    };
+    use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT};
     use windows_sys::Win32::System::IO::DeviceIoControl;
     const FSCTL_SET_REPARSE_POINT: u32 = 0x0009_00A4;
     fs::create_dir(to)?;
@@ -1076,22 +1003,9 @@ fn make_junction(data: &[u8], to: &Path) -> io::Result<()> {
         let mut n = 0u32;
         // SAFETY: an open handle; `data` is readable for the length given, and outlives the call.
         let ok = unsafe {
-            DeviceIoControl(
-                f.as_raw_handle(),
-                FSCTL_SET_REPARSE_POINT,
-                data.as_ptr().cast(),
-                data.len() as u32,
-                std::ptr::null_mut(),
-                0,
-                &mut n,
-                std::ptr::null_mut(),
-            )
+            DeviceIoControl(f.as_raw_handle(), FSCTL_SET_REPARSE_POINT, data.as_ptr().cast(), data.len() as u32, std::ptr::null_mut(), 0, &mut n, std::ptr::null_mut())
         };
-        if ok == 0 {
-            Err(io::Error::last_os_error())
-        } else {
-            Ok(())
-        }
+        if ok == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
     })();
     if set.is_err() {
         let _ = fs::remove_dir(to);
@@ -1149,9 +1063,7 @@ fn copy_file(src: &Path, to: &Path, sync: bool) -> io::Result<()> {
     // The original's date (Windows and macOS copy it themselves). As the owner, a file
     // open for reading may be dated, a read-only one too.
     #[cfg(unix)]
-    let _ = meta
-        .modified()
-        .and_then(|t| fs::File::open(to)?.set_modified(t));
+    let _ = meta.modified().and_then(|t| fs::File::open(to)?.set_modified(t));
     Ok(())
 }
 
@@ -1277,12 +1189,7 @@ pub(crate) fn put(tmp: &Path, to: &Path) -> io::Result<()> {
 pub(crate) fn sync_file(f: &fs::File) -> io::Result<()> {
     let r = f.sync_all();
     #[cfg(target_vendor = "apple")]
-    if r.as_ref().is_err_and(|e| {
-        matches!(
-            e.raw_os_error(),
-            Some(libc::ENOTSUP | libc::ENOTTY | libc::EINVAL)
-        )
-    }) {
+    if r.as_ref().is_err_and(|e| matches!(e.raw_os_error(), Some(libc::ENOTSUP | libc::ENOTTY | libc::EINVAL))) {
         return f.sync_data();
     }
     r
@@ -1293,11 +1200,7 @@ pub(crate) fn sync_file(f: &fs::File) -> io::Result<()> {
 pub(crate) fn sync_dir(dir: &Path) {
     #[cfg(unix)]
     {
-        let dir = if dir.as_os_str().is_empty() {
-            Path::new(".")
-        } else {
-            dir
-        };
+        let dir = if dir.as_os_str().is_empty() { Path::new(".") } else { dir };
         let _ = fs::File::open(dir).and_then(|d| d.sync_all());
     }
     #[cfg(not(unix))]
@@ -1319,10 +1222,7 @@ fn sync_tree(to: &Path) {
 }
 
 pub(crate) fn exists(to: &Path) -> io::Error {
-    io::Error::new(
-        io::ErrorKind::AlreadyExists,
-        crate::t!("err.exists", "path" => to.display()),
-    )
+    io::Error::new(io::ErrorKind::AlreadyExists, crate::t!("err.exists", "path" => to.display()))
 }
 
 /// What a move across disks did when it ended half way (stopped, or failed): the files and
@@ -1394,9 +1294,7 @@ pub(crate) fn refusals_once<R>(f: impl FnOnce() -> R) -> R {
 /// An error that says the disk does not do it at all: not supported, or no such call.
 #[cfg(unix)]
 fn unsupported(e: &io::Error) -> bool {
-    e.kind() == io::ErrorKind::Unsupported
-        || e.raw_os_error()
-            .is_some_and(|c| c == libc::ENOTSUP || c == libc::EOPNOTSUPP || c == libc::ENOSYS)
+    e.kind() == io::ErrorKind::Unsupported || e.raw_os_error().is_some_and(|c| c == libc::ENOTSUP || c == libc::EOPNOTSUPP || c == libc::ENOSYS)
 }
 
 #[cfg(unix)]
@@ -1436,13 +1334,7 @@ fn move_across(src: &Path, to: &Path, log: &mut Moved) -> io::Result<()> {
             use std::os::unix::fs::MetadataExt;
             if meta.is_file() && meta.nlink() > 1 && log.linked.len() < LINKED {
                 let copied = fs::symlink_metadata(to).and_then(|c| c.modified()).ok();
-                let e = Linked {
-                    first: to.to_path_buf(),
-                    copied,
-                    dated: meta.modified().ok(),
-                    born: birth(&meta),
-                    left: meta.nlink() - 1,
-                };
+                let e = Linked { first: to.to_path_buf(), copied, dated: meta.modified().ok(), born: birth(&meta), left: meta.nlink() - 1 };
                 log.linked.insert((meta.dev(), meta.ino()), e);
             }
         }
@@ -1455,11 +1347,8 @@ fn move_across(src: &Path, to: &Path, log: &mut Moved) -> io::Result<()> {
     {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
         let mode = meta.permissions().mode();
-        if mode & 0o700 != 0o700
-            && fs::set_permissions(src, fs::Permissions::from_mode(mode | 0o700)).is_ok()
-        {
-            log.opened
-                .push((src.to_path_buf(), meta.dev(), meta.ino(), mode));
+        if mode & 0o700 != 0o700 && fs::set_permissions(src, fs::Permissions::from_mode(mode | 0o700)).is_ok() {
+            log.opened.push((src.to_path_buf(), meta.dev(), meta.ino(), mode));
         }
     }
     fs::create_dir(to)?;
@@ -1473,9 +1362,7 @@ fn move_across(src: &Path, to: &Path, log: &mut Moved) -> io::Result<()> {
     // Its own permissions and date once the files are in: a read-only folder would have kept
     // them out, and each file made in it changed its date.
     #[cfg(unix)]
-    let _ = meta
-        .modified()
-        .and_then(|t| fs::File::open(to)?.set_modified(t));
+    let _ = meta.modified().and_then(|t| fs::File::open(to)?.set_modified(t));
     let _ = fs::set_permissions(to, meta.permissions());
     fs::remove_dir(src)?;
     // Gone over whole: one item, the folder, instead of what is in it.
@@ -1495,9 +1382,7 @@ fn move_across(src: &Path, to: &Path, log: &mut Moved) -> io::Result<()> {
 fn linked(src: &Path, to: &Path, meta: &fs::Metadata, log: &mut Moved) -> io::Result<bool> {
     use std::os::unix::fs::MetadataExt;
     let key = (meta.dev(), meta.ino());
-    let Some(e) = log.linked.get(&key) else {
-        return Ok(false);
-    };
+    let Some(e) = log.linked.get(&key) else { return Ok(false) };
     // Never opened when it is no file: a pipe would wait for ever.
     if !meta.is_file() {
         return Ok(false);
@@ -1505,13 +1390,11 @@ fn linked(src: &Path, to: &Path, meta: &fs::Metadata, log: &mut Moved) -> io::Re
     let unchanged = e.copied.is_some()
         && e.dated.is_some()
         && meta.modified().ok() == e.dated
-        && fs::symlink_metadata(&e.first)
-            .is_ok_and(|c| c.is_file() && c.len() == meta.len() && c.modified().ok() == e.copied);
+        && fs::symlink_metadata(&e.first).is_ok_and(|c| c.is_file() && c.len() == meta.len() && c.modified().ok() == e.copied);
     let same = unchanged
         && match (e.born, birth(meta)) {
             (Some(a), Some(b)) if a == b => true,
-            _ => crate::compare::folders::same_bytes(src, &e.first, &crate::stop::flag())
-                .unwrap_or(false),
+            _ => crate::compare::folders::same_bytes(src, &e.first, &crate::stop::flag()).unwrap_or(false),
         };
     if !same || fs::hard_link(&e.first, to).is_err() {
         return Ok(false);
@@ -1534,11 +1417,7 @@ fn linked(src: &Path, to: &Path, meta: &fs::Metadata, log: &mut Moved) -> io::Re
 /// disks without it (NFS, UFS1), and `utimes` sets it back to an older date (UFS2, APFS).
 #[cfg(unix)]
 fn birth(meta: &fs::Metadata) -> Option<std::time::SystemTime> {
-    if cfg!(any(target_os = "linux", target_os = "android")) {
-        meta.created().ok()
-    } else {
-        None
-    }
+    if cfg!(any(target_os = "linux", target_os = "android")) { meta.created().ok() } else { None }
 }
 
 /// What a disk's refusal of the attribute `name` stands for: `user.*` and `trusted.*` by
@@ -1549,11 +1428,7 @@ fn birth(meta: &fs::Metadata) -> Option<std::time::SystemTime> {
 fn refusal(name: &std::ffi::OsStr) -> String {
     let n = name.to_string_lossy();
     let ns = n.split('.').next().unwrap_or_default();
-    if matches!(ns, "user" | "trusted") {
-        ns.to_string()
-    } else {
-        n.into_owned()
-    }
+    if matches!(ns, "user" | "trusted") { ns.to_string() } else { n.into_owned() }
 }
 
 /// What a rename would have kept of `src` (`meta`, read before it moved), given to its copy
@@ -1568,27 +1443,20 @@ fn keep(meta: &fs::Metadata, src: &Path, to: &Path) {
         let refused = kept.as_mut().unwrap_or(&mut once);
         // The owner first, and only when it differs: a change of owner takes the copy's
         // set-user and set-group bits (and a file's capabilities) away, given back below.
-        let Ok(copy) = fs::symlink_metadata(to) else {
-            return;
-        };
+        let Ok(copy) = fs::symlink_metadata(to) else { return };
         let bits = copy.permissions().mode() & 0o7777;
         let pair = (copy.dev(), meta.uid(), meta.gid());
-        let chowned = (copy.uid() != meta.uid() || copy.gid() != meta.gid())
-            && !refused.owners.contains(&pair)
-            && {
-                #[cfg(test)]
-                CHOWNS.set(CHOWNS.get() + 1);
-                let tried = std::os::unix::fs::lchown(to, Some(meta.uid()), Some(meta.gid()))
-                    .or_else(|_| std::os::unix::fs::lchown(to, None, Some(meta.gid())));
-                // Only "not allowed" stands for the files to come.
-                if tried
-                    .as_ref()
-                    .is_err_and(|e| e.kind() == io::ErrorKind::PermissionDenied)
-                {
-                    refused.owners.insert(pair);
-                }
-                tried.is_ok()
-            };
+        let chowned = (copy.uid() != meta.uid() || copy.gid() != meta.gid()) && !refused.owners.contains(&pair) && {
+            #[cfg(test)]
+            CHOWNS.set(CHOWNS.get() + 1);
+            let tried = std::os::unix::fs::lchown(to, Some(meta.uid()), Some(meta.gid()))
+                .or_else(|_| std::os::unix::fs::lchown(to, None, Some(meta.gid())));
+            // Only "not allowed" stands for the files to come.
+            if tried.as_ref().is_err_and(|e| e.kind() == io::ErrorKind::PermissionDenied) {
+                refused.owners.insert(pair);
+            }
+            tried.is_ok()
+        };
         if !refused.list.contains(&meta.dev()) {
             match xattr::list(src) {
                 Err(e) if unsupported(&e) => {
@@ -1597,15 +1465,10 @@ fn keep(meta: &fs::Metadata, src: &Path, to: &Path) {
                 Err(_) => {}
                 Ok(names) => {
                     let space = |n: &std::ffi::OsStr| (copy.dev(), refusal(n));
-                    let names: Vec<_> =
-                        names.filter(|n| !refused.set.contains(&space(n))).collect();
+                    let names: Vec<_> = names.filter(|n| !refused.set.contains(&space(n))).collect();
                     // A read-only file takes no `user.*` attribute (Linux): writable while they
                     // are set, and only when it has any to set.
-                    let opened = !names.is_empty()
-                        && copy.is_file()
-                        && bits & 0o200 == 0
-                        && fs::set_permissions(to, fs::Permissions::from_mode(bits | 0o200))
-                            .is_ok();
+                    let opened = !names.is_empty() && copy.is_file() && bits & 0o200 == 0 && fs::set_permissions(to, fs::Permissions::from_mode(bits | 0o200)).is_ok();
                     for n in names {
                         let space = space(&n);
                         if let Ok(Some(v)) = xattr::get(src, &n)
@@ -1861,11 +1724,7 @@ fn rename_logged(src: &Path, dst: &Path, log: &mut Moved) -> io::Result<PathBuf>
             if let Err(e) = move_across(src, &to, log) {
                 // Failed, not stopped (a full disk, a pipe, a file that changed): what went over
                 // comes back, so `src` is whole again. Stopped, it stays there, for undo.
-                let back = if crate::stop::is(&e) {
-                    true
-                } else {
-                    put_back(log)
-                };
+                let back = if crate::stop::is(&e) { true } else { put_back(log) };
                 close(log);
                 // The folders made that nothing went into (now) go again, the innermost first.
                 for m in log.made.iter().rev() {
@@ -1893,11 +1752,7 @@ fn rename_logged(src: &Path, dst: &Path, log: &mut Moved) -> io::Result<PathBuf>
 /// `left`: set when some of it stayed at `to` (it could not all come back).
 pub(crate) fn bin_move(src: &Path, to: &Path, left: &mut bool) -> io::Result<()> {
     #[cfg(test)]
-    let moved = if ACROSS.get() {
-        Err(io::ErrorKind::CrossesDevices.into())
-    } else {
-        fs::rename(src, to)
-    };
+    let moved = if ACROSS.get() { Err(io::ErrorKind::CrossesDevices.into()) } else { fs::rename(src, to) };
     #[cfg(not(test))]
     let moved = fs::rename(src, to);
     match moved {
@@ -1905,9 +1760,7 @@ pub(crate) fn bin_move(src: &Path, to: &Path, left: &mut bool) -> io::Result<()>
         r => return r,
     }
     let mut log = Moved::default();
-    let Err(e) = move_across(src, to, &mut log) else {
-        return Ok(());
-    };
+    let Err(e) = move_across(src, to, &mut log) else { return Ok(()) };
     let back = put_back(&mut log);
     close(&mut log);
     for m in log.made.iter().rev() {
@@ -1982,28 +1835,15 @@ pub(crate) fn trash_named(path: &Path, password: Option<&str>) -> io::Result<Opt
     // What cannot be moved from another disk (a pipe, a socket, a device): refused at once
     // (#978).
     if !trash_takes(std::slice::from_ref(&path.to_path_buf())) {
-        return Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            crate::t!("undo.no_trash"),
-        ));
+        return Err(io::Error::new(io::ErrorKind::Unsupported, crate::t!("undo.no_trash")));
     }
     // Coxswain's own put, never the trash crate's: its copy from another disk follows a link to
     // a folder, cannot be stopped, and leaves what it could not finish unlisted in the bin
     // (#997). Into the disk's own bin, else the home bin (from another disk file by file). The
     // name given is its info file, for undo.
-    #[cfg(all(
-        unix,
-        not(any(
-            target_os = "macos",
-            target_os = "ios",
-            target_os = "android",
-            target_os = "illumos",
-            target_os = "solaris"
-        ))
-    ))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
     {
-        let home = crate::xdg_trash::dir()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home folder"))?;
+        let home = crate::xdg_trash::dir().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home folder"))?;
         // Its folder resolved: one that is a link to another disk puts into that disk's bin, and
         // the info file names the place relative to that disk's top.
         let real = real_place(path);
@@ -2017,28 +1857,10 @@ pub(crate) fn trash_named(path: &Path, password: Option<&str>) -> io::Result<Opt
         let mut bins = vec![home.clone(), bin.clone()];
         bins.sort();
         bins.dedup();
-        let _held = crate::bin::fd::wait(
-            &bins
-                .into_iter()
-                .map(crate::bin::fd::Bin::at)
-                .collect::<Vec<_>>(),
-        )?;
+        let _held = crate::bin::fd::wait(&bins.into_iter().map(crate::bin::fd::Bin::at).collect::<Vec<_>>())?;
         // Looked at again under the lock, right before the move: still that bin, still sound.
-        let bin = if bin != home && put_bin(path).as_ref() != Some(&bin) {
-            home.clone()
-        } else {
-            bin
-        };
-        let put = |bin: &Path| {
-            crate::xdg_trash::put_in_bin(bin, path).map(|n| {
-                Some(
-                    bin.join("info")
-                        .join(format!("{n}.trashinfo"))
-                        .to_string_lossy()
-                        .into_owned(),
-                )
-            })
-        };
+        let bin = if bin != home && put_bin(path).as_ref() != Some(&bin) { home.clone() } else { bin };
+        let put = |bin: &Path| crate::xdg_trash::put_in_bin(bin, path).map(|n| Some(bin.join("info").join(format!("{n}.trashinfo")).to_string_lossy().into_owned()));
         return match put(&bin) {
             // A disk's bin that does not let this user write: the home bin, as the spec says.
             Err(e) if e.kind() == io::ErrorKind::PermissionDenied && bin != home => put(&home),
@@ -2071,24 +1893,14 @@ fn bin_takes(path: &Path, deep: bool) -> bool {
         let _ = deep;
         crate::xdg_trash::takes(path)
     };
-    #[cfg(all(
-        unix,
-        not(any(
-            target_os = "macos",
-            target_os = "ios",
-            target_os = "android",
-            target_os = "illumos",
-            target_os = "solaris"
-        ))
-    ))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
     return crate::tools::flatpak().is_some()
         || if deep {
             trash_renames(path) || copies(path)
         } else {
             // A file, a folder or a link is taken without asking where its bin is (which may
             // make one).
-            fs::symlink_metadata(path).is_ok_and(|m| m.is_file() || m.is_dir() || m.is_symlink())
-                || trash_renames(path)
+            fs::symlink_metadata(path).is_ok_and(|m| m.is_file() || m.is_dir() || m.is_symlink()) || trash_renames(path)
         };
     #[cfg(not(all(unix, not(any(target_os = "macos", target_os = "ios")))))]
     {
@@ -2099,22 +1911,11 @@ fn bin_takes(path: &Path, deep: bool) -> bool {
 
 /// Whether a move across disks takes `path` as it is: a file, a link (as a link), or a folder
 /// of those and folders.
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "android",
-        target_os = "illumos",
-        target_os = "solaris"
-    ))
-))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 fn copies(path: &Path) -> bool {
     match fs::symlink_metadata(path).map(|m| m.file_type()) {
         Ok(t) if t.is_file() || t.is_symlink() => true,
-        Ok(t) if t.is_dir() => {
-            fs::read_dir(path).is_ok_and(|rd| rd.flatten().all(|e| copies(&e.path())))
-        }
+        Ok(t) if t.is_dir() => fs::read_dir(path).is_ok_and(|rd| rd.flatten().all(|e| copies(&e.path()))),
         _ => false,
     }
 }
@@ -2124,32 +1925,14 @@ fn copies(path: &Path) -> bool {
 /// copying when `path` is on another disk than the home bin and the top of its disk has no bin
 /// for this user (`.Trash/<uid>`, or a `.Trash-<uid>` it may make).
 pub(crate) fn trash_renames(path: &Path) -> bool {
-    #[cfg(all(
-        unix,
-        not(any(
-            target_os = "macos",
-            target_os = "ios",
-            target_os = "android",
-            target_os = "illumos",
-            target_os = "solaris"
-        ))
-    ))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
     {
         // ponytail: a bind mount of the home bin's disk reads as that disk, though a rename
         // across it fails; Coxswain's own put then moves it file by file, refusing a pipe there
         // after all (#997).
         put_bin(path).is_some()
     }
-    #[cfg(not(all(
-        unix,
-        not(any(
-            target_os = "macos",
-            target_os = "ios",
-            target_os = "android",
-            target_os = "illumos",
-            target_os = "solaris"
-        ))
-    )))]
+    #[cfg(not(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris")))))]
     {
         let _ = path;
         true
@@ -2159,16 +1942,7 @@ pub(crate) fn trash_renames(path: &Path) -> bool {
 /// The bin a freedesktop.org put of `path` reaches by a rename: the home bin (on its disk) or
 /// its own disk's bin; `None` when neither (it is not there, or its disk has no bin for this
 /// user), so it goes to the home bin from another disk.
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "android",
-        target_os = "illumos",
-        target_os = "solaris"
-    ))
-))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 fn put_bin(path: &Path) -> Option<PathBuf> {
     use std::os::unix::fs::MetadataExt;
     let path = real_place(path)?;
@@ -2179,17 +1953,10 @@ fn put_bin(path: &Path) -> Option<PathBuf> {
     let dev_home = !OFF_HOME.get();
     #[cfg(not(test))]
     let dev_home = true;
-    if dev_home
-        && home
-            .ancestors()
-            .find_map(|a| fs::metadata(a).ok())
-            .is_some_and(|m| m.dev() == dev)
-    {
+    if dev_home && home.ancestors().find_map(|a| fs::metadata(a).ok()).is_some_and(|m| m.dev() == dev) {
         return Some(home);
     }
-    let top = disk_top(&path, dev, &crate::machine::mount_points(), |p| {
-        fs::metadata(p).ok().map(|m| m.dev())
-    })?;
+    let top = disk_top(&path, dev, &crate::machine::mount_points(), |p| fs::metadata(p).ok().map(|m| m.dev()))?;
     // SAFETY: getuid cannot fail.
     disk_bin(&top, unsafe { libc::getuid() }, dev)
 }
@@ -2217,16 +1984,7 @@ pub struct OpenFolder {
 /// first (a pipe), in the Flatpak (the host's `gio trash` puts there), and off the BSDs and Linux.
 pub fn open_on_way(paths: &[PathBuf]) -> (Vec<OpenFolder>, Vec<PathBuf>) {
     let (mut out, mut kept): (Vec<OpenFolder>, Vec<PathBuf>) = (vec![], vec![]);
-    #[cfg(all(
-        unix,
-        not(any(
-            target_os = "macos",
-            target_os = "ios",
-            target_os = "android",
-            target_os = "illumos",
-            target_os = "solaris"
-        ))
-    ))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
     crate::machine::mounts_once(|| {
         use std::os::unix::fs::MetadataExt;
         if crate::tools::flatpak().is_some() {
@@ -2236,22 +1994,11 @@ pub fn open_on_way(paths: &[PathBuf]) -> (Vec<OpenFolder>, Vec<PathBuf>) {
         let uid = unsafe { libc::getuid() };
         let home = crate::xdg_trash::dir();
         // Each folder holding items: whether its way has an open folder.
-        let mut seen: std::collections::HashMap<(PathBuf, u64), bool> =
-            std::collections::HashMap::new();
+        let mut seen: std::collections::HashMap<(PathBuf, u64), bool> = std::collections::HashMap::new();
         for p in paths {
-            let Some(path) =
-                real_place(p).filter(|p| fs::symlink_metadata(p).is_ok() && bin_takes(p, false))
-            else {
-                continue;
-            };
+            let Some(path) = real_place(p).filter(|p| fs::symlink_metadata(p).is_ok() && bin_takes(p, false)) else { continue };
             // By its folder and its own device: a mount point among the files has a bin of its own.
-            let Some(dir) = path
-                .parent()
-                .map(Path::to_path_buf)
-                .zip(fs::symlink_metadata(&path).ok().map(|m| m.dev()))
-            else {
-                continue;
-            };
+            let Some(dir) = path.parent().map(Path::to_path_buf).zip(fs::symlink_metadata(&path).ok().map(|m| m.dev())) else { continue };
             if let Some(&open) = seen.get(&dir) {
                 if open {
                     kept.push(p.clone());
@@ -2260,9 +2007,7 @@ pub fn open_on_way(paths: &[PathBuf]) -> (Vec<OpenFolder>, Vec<PathBuf>) {
             }
             let found = (|| {
                 let bin = put_bin(&path)?;
-                let top = crate::bin::fd::Bin::at(bin.clone())
-                    .top
-                    .filter(|_| Some(&bin) != home.as_ref())?;
+                let top = crate::bin::fd::Bin::at(bin.clone()).top.filter(|_| Some(&bin) != home.as_ref())?;
                 let rest = dir.0.strip_prefix(&top).ok()?;
                 let mut found = vec![];
                 let (mut parent, mut entered, mut folder) = (None, None, top.clone());
@@ -2270,41 +2015,25 @@ pub fn open_on_way(paths: &[PathBuf]) -> (Vec<OpenFolder>, Vec<PathBuf>) {
                     if let Some(part) = part {
                         folder.push(part);
                     }
-                    let Ok(m) = fs::symlink_metadata(&folder) else {
-                        break;
-                    };
+                    let Ok(m) = fs::symlink_metadata(&folder) else { break };
                     if !m.is_dir() {
                         break;
                     }
                     // Off Linux the put's walk (and the fix's) reads each folder: one this user
                     // may not read refuses it whatever is closed, so nothing is offered.
                     #[cfg(not(target_os = "linux"))]
-                    if !std::ffi::CString::new(std::os::unix::ffi::OsStrExt::as_bytes(
-                        folder.as_os_str(),
-                    ))
-                    // SAFETY: a valid C string.
-                    .is_ok_and(|c| unsafe { libc::access(c.as_ptr(), libc::R_OK) } == 0)
+                    if !std::ffi::CString::new(std::os::unix::ffi::OsStrExt::as_bytes(folder.as_os_str()))
+                        // SAFETY: a valid C string.
+                        .is_ok_and(|c| unsafe { libc::access(c.as_ptr(), libc::R_OK) } == 0)
                     {
                         return None;
                     }
                     let mut mode = m.mode();
-                    if let Some(closable) =
-                        closable(m.uid(), m.gid(), mode, uid, parent, entered, || {
-                            acl(&folder)
-                        })
-                    {
+                    if let Some(closable) = closable(m.uid(), m.gid(), mode, uid, parent, entered, || acl(&folder)) {
                         if closable {
                             mode &= !0o022;
                         }
-                        found.push(OpenFolder {
-                            folder: folder.clone(),
-                            owner: m.uid(),
-                            gid: m.gid(),
-                            closable,
-                            top: top.clone(),
-                            dev: m.dev(),
-                            ino: m.ino(),
-                        });
+                        found.push(OpenFolder { folder: folder.clone(), owner: m.uid(), gid: m.gid(), closable, top: top.clone(), dev: m.dev(), ino: m.ino() });
                     }
                     if m.uid() != 0 && m.uid() != uid {
                         entered = Some(m.uid());
@@ -2325,16 +2054,7 @@ pub fn open_on_way(paths: &[PathBuf]) -> (Vec<OpenFolder>, Vec<PathBuf>) {
             }
         }
     });
-    #[cfg(not(all(
-        unix,
-        not(any(
-            target_os = "macos",
-            target_os = "ios",
-            target_os = "android",
-            target_os = "illumos",
-            target_os = "solaris"
-        ))
-    )))]
+    #[cfg(not(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris")))))]
     let _ = (paths, &mut out, &mut kept);
     (out, kept)
 }
@@ -2343,27 +2063,9 @@ pub fn open_on_way(paths: &[PathBuf]) -> (Vec<OpenFolder>, Vec<PathBuf>) {
 /// whether this user can close it, `None` when it passes. Closed means without other users' and
 /// the group's write: only a folder of the user's own, that then passes (on the BSDs an ACL
 /// still counts, and is not closed so).
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "android",
-        target_os = "illumos",
-        target_os = "solaris"
-    ))
-))]
-fn closable(
-    owner: u32,
-    gid: u32,
-    mode: u32,
-    uid: u32,
-    parent: Option<u32>,
-    entered: Option<u32>,
-    acl: impl Fn() -> bool,
-) -> Option<bool> {
-    (!passable(owner, gid, mode, uid, parent, entered, &acl))
-        .then(|| owner == uid && passable(owner, gid, mode & !0o022, uid, parent, entered, &acl))
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+fn closable(owner: u32, gid: u32, mode: u32, uid: u32, parent: Option<u32>, entered: Option<u32>, acl: impl Fn() -> bool) -> Option<bool> {
+    (!passable(owner, gid, mode, uid, parent, entered, &acl)).then(|| owner == uid && passable(owner, gid, mode & !0o022, uid, parent, entered, &acl))
 }
 
 /// What F8 says when folders on the way keep `paths` out of their disk's bin (`open_on_way`):
@@ -2378,18 +2080,10 @@ pub fn open_way(paths: &[PathBuf]) -> Option<(String, Option<String>, Vec<PathBu
 
 /// `open_way` of the folders found.
 fn open_way_said(open: &[OpenFolder]) -> Option<(String, Option<String>)> {
-    let names = |o: &[OpenFolder]| {
-        o.iter()
-            .map(|o| o.folder.display().to_string())
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
+    let names = |o: &[OpenFolder]| o.iter().map(|o| o.folder.display().to_string()).collect::<Vec<_>>().join(", ");
     Some(match open.iter().find(|o| !o.closable) {
         None if open.is_empty() => return None,
-        None => (
-            crate::t!("bin.open_way_close", "folders" => names(open)),
-            Some(crate::t!("bin.close_and_trash")),
-        ),
+        None => (crate::t!("bin.open_way_close", "folders" => names(open)), Some(crate::t!("bin.close_and_trash"))),
         #[cfg(unix)]
         Some(o) if o.owner != unsafe { libc::getuid() } => {
             let owner = owner_names(o.owner, o.gid);
@@ -2402,10 +2096,7 @@ fn open_way_said(open: &[OpenFolder]) -> Option<(String, Option<String>)> {
             };
             (why, None)
         }
-        Some(o) => (
-            crate::t!("bin.open_way_acl", "folder" => o.folder.display()),
-            None,
-        ),
+        Some(o) => (crate::t!("bin.open_way_acl", "folder" => o.folder.display()), None),
     })
 }
 
@@ -2420,55 +2111,23 @@ pub fn close_on_way(paths: &[PathBuf]) -> io::Result<()> {
     if let Some((why, None)) = open_way_said(&open) {
         return Err(io::Error::new(io::ErrorKind::PermissionDenied, why));
     }
-    #[cfg(all(
-        unix,
-        not(any(
-            target_os = "macos",
-            target_os = "ios",
-            target_os = "android",
-            target_os = "illumos",
-            target_os = "solaris"
-        ))
-    ))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
     for o in &open {
         close_held(o)?;
     }
-    #[cfg(not(all(
-        unix,
-        not(any(
-            target_os = "macos",
-            target_os = "ios",
-            target_os = "android",
-            target_os = "illumos",
-            target_os = "solaris"
-        ))
-    )))]
+    #[cfg(not(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris")))))]
     let _ = open;
     Ok(())
 }
 
 /// `o`'s folder reached from its top through held folders (`O_NOFOLLOW`, same device), then
 /// `go-w` on it while it is the folder looked at (device, inode) and this user's.
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "android",
-        target_os = "illumos",
-        target_os = "solaris"
-    ))
-))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 fn close_held(o: &OpenFolder) -> io::Result<()> {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
-    let refused = || {
-        io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            crate::t!("bin.put_open_folder", "folder" => o.folder.display()),
-        )
-    };
+    let refused = || io::Error::new(io::ErrorKind::PermissionDenied, crate::t!("bin.put_open_folder", "folder" => o.folder.display()));
     let rest = o.folder.strip_prefix(&o.top).map_err(|_| refused())?;
     let c = |s: &std::ffi::OsStr| std::ffi::CString::new(s.as_bytes()).map_err(|_| refused());
     // On Linux every folder is held with `O_PATH`, as the put's walk holds them, so one of the
@@ -2478,10 +2137,7 @@ fn close_held(o: &OpenFolder) -> io::Result<()> {
     #[cfg(not(target_os = "linux"))]
     let search = libc::O_RDONLY;
     let flags = libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
-    let parts: Vec<_> = rest
-        .components()
-        .map(|p| p.as_os_str().to_owned())
-        .collect();
+    let parts: Vec<_> = rest.components().map(|p| p.as_os_str().to_owned()).collect();
     let open_at = |at: libc::c_int, name: &std::ffi::CStr| -> io::Result<fs::File> {
         // SAFETY: a held folder (or the working folder) and a valid C string.
         let fd = unsafe { libc::openat(at, name.as_ptr(), flags | search) };
@@ -2492,8 +2148,7 @@ fn close_held(o: &OpenFolder) -> io::Result<()> {
         Ok(fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) }))
     };
     // The folder that failed, named.
-    let named =
-        |at: &Path, e: io::Error| io::Error::new(e.kind(), format!("{}: {e}", at.display()));
+    let named = |at: &Path, e: io::Error| io::Error::new(e.kind(), format!("{}: {e}", at.display()));
     let mut at = o.top.clone();
     let mut held = open_at(libc::AT_FDCWD, &c(o.top.as_os_str())?).map_err(|e| named(&at, e))?;
     let dev = held.metadata()?.dev();
@@ -2516,13 +2171,7 @@ fn close_held(o: &OpenFolder) -> io::Result<()> {
     // user may read is opened from its handle and changed through that, as before.
     #[cfg(target_os = "linux")]
     let held = {
-        if crate::attrs::real_proc()
-            && fs::set_permissions(
-                format!("/proc/self/fd/{}", held.as_raw_fd()),
-                closed.clone(),
-            )
-            .is_ok()
-        {
+        if crate::attrs::real_proc() && fs::set_permissions(format!("/proc/self/fd/{}", held.as_raw_fd()), closed.clone()).is_ok() {
             return Ok(());
         }
         // SAFETY: a held folder and a valid C string.
@@ -2545,77 +2194,35 @@ fn close_held(o: &OpenFolder) -> io::Result<()> {
 /// is a link to another disk puts into that disk's bin, and `Path=` is written from that disk's
 /// top. `path` itself is not followed: a link is put in the bin as a link. `None` when it has
 /// no absolute form.
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "android",
-        target_os = "illumos",
-        target_os = "solaris"
-    ))
-))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 pub(crate) fn real_place(path: &Path) -> Option<PathBuf> {
     let path = std::path::absolute(path).ok()?;
-    Some(
-        match (
-            path.parent().and_then(|d| fs::canonicalize(d).ok()),
-            path.file_name(),
-        ) {
-            (Some(d), Some(n)) => d.join(n),
-            _ => path,
-        },
-    )
+    Some(match (path.parent().and_then(|d| fs::canonicalize(d).ok()), path.file_name()) {
+        (Some(d), Some(n)) => d.join(n),
+        _ => path,
+    })
 }
 
 /// The top of the disk `path` (on device `dev`) is on, for its bin: the nearest mount point
 /// above it (`mounts`), as the bins are listed (`bin::fd::bins`), and only when that is on the
 /// same device (`dev_of`). A folder on a device of its own that is no mount point (a nested
 /// btrfs subvolume) has no bin of its own, which no list would show: `None`, the home bin.
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "android",
-        target_os = "illumos",
-        target_os = "solaris"
-    ))
-))]
-fn disk_top(
-    path: &Path,
-    dev: u64,
-    mounts: &[PathBuf],
-    dev_of: impl Fn(&Path) -> Option<u64>,
-) -> Option<PathBuf> {
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+fn disk_top(path: &Path, dev: u64, mounts: &[PathBuf], dev_of: impl Fn(&Path) -> Option<u64>) -> Option<PathBuf> {
     let parent = path.parent()?;
-    let top = mounts
-        .iter()
-        .filter(|m| parent.starts_with(m))
-        .max_by_key(|m| m.as_os_str().len())?;
+    let top = mounts.iter().filter(|m| parent.starts_with(m)).max_by_key(|m| m.as_os_str().len())?;
     (dev_of(top) == Some(dev)).then(|| top.clone())
 }
+
 
 /// Whether the disk whose top folder is `top` (device `dev`) has a bin for `uid`, as the trash
 /// spec has it: `.Trash/<uid>` in a shared `.Trash` with the sticky bit, else `.Trash-<uid>`,
 /// made here when missing (as the bin would make it). That bin.
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "android",
-        target_os = "illumos",
-        target_os = "solaris"
-    ))
-))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 fn disk_bin(top: &Path, uid: u32, dev: u64) -> Option<PathBuf> {
-    [
-        top.join(".Trash").join(uid.to_string()),
-        top.join(format!(".Trash-{uid}")),
-    ]
-    .into_iter()
-    .find(|b| trusted_disk_bin(top, b, uid, dev, true))
+    [top.join(".Trash").join(uid.to_string()), top.join(format!(".Trash-{uid}"))]
+        .into_iter()
+        .find(|b| trusted_disk_bin(top, b, uid, dev, true))
 }
 
 /// Whether `bin` (`<top>/.Trash/<uid>` or `<top>/.Trash-<uid>`) is a bin of `uid` that no
@@ -2635,26 +2242,15 @@ pub(crate) fn trusted_disk_bin(top: &Path, bin: &Path, uid: u32, dev: u64, make:
     // folders; a top that lets that race be won is refused instead.
     // The top a folder of its own (no link), of this user or root: another owner could move
     // the bin away even on a sticky top.
-    let Ok(tm) = fs::symlink_metadata(top) else {
-        return false;
-    };
-    if !tm.is_dir()
-        || tm.dev() != dev
-        || !only_ours(tm.uid(), tm.gid(), tm.mode(), uid, || acl(top))
-    {
+    let Ok(tm) = fs::symlink_metadata(top) else { return false };
+    if !tm.is_dir() || tm.dev() != dev || !only_ours(tm.uid(), tm.gid(), tm.mode(), uid, || acl(top)) {
         return false;
     }
     let shared = top.join(".Trash");
     if bin == shared.join(uid.to_string()) {
         // The sticky bit does not stop `.Trash`'s owner from moving our folder: only root's or
         // the top's owner's is trusted.
-        fs::symlink_metadata(&shared).is_ok_and(|m| {
-            m.is_dir()
-                && m.dev() == dev
-                && m.permissions().mode() & 0o1000 != 0
-                && trusted_owner(m.uid(), tm.uid())
-                && !(acl_counts(m.mode()) && acl(&shared))
-        }) && own_bin(bin, uid, dev, make)
+        fs::symlink_metadata(&shared).is_ok_and(|m| m.is_dir() && m.dev() == dev && m.permissions().mode() & 0o1000 != 0 && trusted_owner(m.uid(), tm.uid()) && !(acl_counts(m.mode()) && acl(&shared))) && own_bin(bin, uid, dev, make)
     } else {
         bin == top.join(format!(".Trash-{uid}")) && own_bin(bin, uid, dev, make)
     }
@@ -2667,16 +2263,9 @@ pub(crate) fn trusted_disk_bin(top: &Path, bin: &Path, uid: u32, dev: u64, make:
 /// `acl`: whether it carries an ACL (`fs::acl`, `fs::acl_fd`), asked only where one could let
 /// another user write (`acl_counts`): such a folder is refused (#1151).
 #[cfg(unix)]
-pub(crate) fn only_ours(
-    owner: u32,
-    gid: u32,
-    mode: u32,
-    uid: u32,
-    acl: impl FnOnce() -> bool,
-) -> bool {
+pub(crate) fn only_ours(owner: u32, gid: u32, mode: u32, uid: u32, acl: impl FnOnce() -> bool) -> bool {
     (owner == uid || owner == 0)
-        && (mode & 0o1000 != 0
-            || (mode & 0o002 == 0 && (mode & 0o020 == 0 || personal_gid() == Some(gid))))
+        && (mode & 0o1000 != 0 || (mode & 0o002 == 0 && (mode & 0o020 == 0 || personal_gid() == Some(gid))))
         && !(acl_counts(mode) && acl())
 }
 
@@ -2688,23 +2277,11 @@ pub(crate) fn only_ours(
 /// and that user can steer the item only among folders already in theirs: the walk follows no
 /// link and leaves no disk.
 #[cfg(unix)]
-pub(crate) fn passable(
-    owner: u32,
-    gid: u32,
-    mode: u32,
-    uid: u32,
-    parent: Option<u32>,
-    entered: Option<u32>,
-    acl: impl FnOnce() -> bool,
-) -> bool {
+pub(crate) fn passable(owner: u32, gid: u32, mode: u32, uid: u32, parent: Option<u32>, entered: Option<u32>, acl: impl FnOnce() -> bool) -> bool {
     if owner == uid || owner == 0 {
         return only_ours(owner, gid, mode, uid, acl);
     }
-    uid == 0
-        && mode & 0o022 == 0
-        && parent.is_some_and(|p| p & 0o022 == 0)
-        && entered.is_none_or(|u| u == owner)
-        && !(acl_counts(mode) && acl())
+    uid == 0 && mode & 0o022 == 0 && parent.is_some_and(|p| p & 0o022 == 0) && entered.is_none_or(|u| u == owner) && !(acl_counts(mode) && acl())
 }
 
 #[cfg(all(unix, test))]
@@ -2734,10 +2311,7 @@ fn personal_gid() -> Option<u32> {
         // SAFETY: getuid and getgid cannot fail.
         let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
         // A lookup into a buffer grown while the system says it is too small.
-        fn look<T, R>(
-            f: impl Fn(*mut T, *mut libc::c_char, usize, *mut *mut T) -> libc::c_int,
-            then: impl Fn(&T) -> Option<R>,
-        ) -> Option<R> {
+        fn look<T, R>(f: impl Fn(*mut T, *mut libc::c_char, usize, *mut *mut T) -> libc::c_int, then: impl Fn(&T) -> Option<R>) -> Option<R> {
             let mut buf = vec![0 as libc::c_char; 4096];
             loop {
                 // SAFETY: zeroed is a valid passwd or group, filled by the lookup.
@@ -2751,26 +2325,15 @@ fn personal_gid() -> Option<u32> {
             }
         }
         // SAFETY: the buffers and the record are valid for the lengths given.
-        let login = look(
-            |p, b, n, o| unsafe { libc::getpwuid_r(uid, p, b, n, o) },
-            |p: &libc::passwd| {
-                // SAFETY: the lookup filled pw_name with a C string in the buffer.
-                Some(unsafe { CStr::from_ptr(p.pw_name) }.to_bytes().to_vec())
-            },
-        )?;
+        let login = look(|p, b, n, o| unsafe { libc::getpwuid_r(uid, p, b, n, o) }, |p: &libc::passwd| {
+            // SAFETY: the lookup filled pw_name with a C string in the buffer.
+            Some(unsafe { CStr::from_ptr(p.pw_name) }.to_bytes().to_vec())
+        })?;
         // SAFETY: as above.
-        let (name, members) = look(
-            |g, b, n, o| unsafe { libc::getgrgid_r(gid, g, b, n, o) },
-            |g: &libc::group| {
-                // SAFETY: the lookup filled gr_name and gr_mem (null-ended) with C strings.
-                unsafe {
-                    Some((
-                        CStr::from_ptr(g.gr_name).to_bytes().to_vec(),
-                        group_members(g.gr_mem),
-                    ))
-                }
-            },
-        )?;
+        let (name, members) = look(|g, b, n, o| unsafe { libc::getgrgid_r(gid, g, b, n, o) }, |g: &libc::group| {
+            // SAFETY: the lookup filled gr_name and gr_mem (null-ended) with C strings.
+            unsafe { Some((CStr::from_ptr(g.gr_name).to_bytes().to_vec(), group_members(g.gr_mem))) }
+        })?;
         #[cfg(target_os = "android")]
         let accounts = vec![];
         #[cfg(not(target_os = "android"))]
@@ -2829,14 +2392,7 @@ fn primary_groups() -> Vec<(u32, u32)> {
 /// (`login`, `uid`), no one else listed in it, and no other account's primary group (`accounts`:
 /// every uid and its primary group, the user's own among them, else the list is not whole).
 #[cfg(unix)]
-fn personal(
-    uid: u32,
-    gid: u32,
-    login: &[u8],
-    name: &[u8],
-    members: &[Vec<u8>],
-    accounts: &[(u32, u32)],
-) -> bool {
+fn personal(uid: u32, gid: u32, login: &[u8], name: &[u8], members: &[Vec<u8>], accounts: &[(u32, u32)]) -> bool {
     name == login
         && members.iter().all(|m| m == login)
         && accounts.iter().any(|&(u, _)| u == uid)
@@ -2857,8 +2413,8 @@ fn trusted_owner(owner: u32, top: u32) -> bool {
 /// alone; without, a missing `files` passes (an empty bin).
 #[cfg(unix)]
 fn own_bin(bin: &Path, uid: u32, dev: u64, make: bool) -> bool {
-    use std::os::unix::fs::PermissionsExt;
     use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+    use std::os::unix::fs::PermissionsExt;
     let ok = |p: &Path, may_lack: bool| {
         // mkdir never follows a link put at its name: it fails, and the look below says no.
         if make {
@@ -2893,12 +2449,7 @@ fn acl_counts(mode: u32) -> bool {
     if cfg!(target_os = "linux") {
         mode & 0o020 != 0
     } else {
-        cfg!(any(
-            target_os = "freebsd",
-            target_os = "netbsd",
-            target_os = "illumos",
-            target_os = "solaris"
-        ))
+        cfg!(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))
     }
 }
 
@@ -2907,9 +2458,7 @@ fn acl_counts(mode: u32) -> bool {
 #[cfg(unix)]
 pub(crate) fn acl(p: &Path) -> bool {
     use std::os::unix::ffi::OsStrExt;
-    let Ok(c) = std::ffi::CString::new(p.as_os_str().as_bytes()) else {
-        return true;
-    };
+    let Ok(c) = std::ffi::CString::new(p.as_os_str().as_bytes()) else { return true };
     acl_at(Acl::Path(&c))
 }
 
@@ -2920,16 +2469,7 @@ pub(crate) fn acl_fd(fd: libc::c_int) -> bool {
 }
 
 #[cfg(unix)]
-#[cfg_attr(
-    not(any(
-        target_os = "linux",
-        target_os = "freebsd",
-        target_os = "netbsd",
-        target_os = "illumos",
-        target_os = "solaris"
-    )),
-    allow(dead_code)
-)]
+#[cfg_attr(not(any(target_os = "linux", target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris")), allow(dead_code))]
 enum Acl<'a> {
     Path(&'a std::ffi::CStr),
     Fd(libc::c_int),
@@ -2966,13 +2506,7 @@ fn acl_at(at: Acl) -> bool {
             && matches!(last(), Some(libc::ENOENT) | Some(libc::ENOTDIR))
         {
             // SAFETY: a held folder; the one opened is closed below.
-            let dir = unsafe {
-                libc::openat(
-                    fd,
-                    c".".as_ptr(),
-                    libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
-                )
-            };
+            let dir = unsafe { libc::openat(fd, c".".as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC) };
             if dir < 0 {
                 return true;
             }
@@ -2992,10 +2526,7 @@ fn acl_at(at: Acl) -> bool {
         unsafe extern "C" {
             fn acl_get_fd_np(fd: libc::c_int, kind: libc::c_int) -> *mut libc::c_void;
             fn acl_get_link_np(path: *const libc::c_char, kind: libc::c_int) -> *mut libc::c_void;
-            fn acl_is_trivial_np(
-                acl: *const libc::c_void,
-                trivial: *mut libc::c_int,
-            ) -> libc::c_int;
+            fn acl_is_trivial_np(acl: *const libc::c_void, trivial: *mut libc::c_int) -> libc::c_int;
             fn acl_free(obj: *mut libc::c_void) -> libc::c_int;
         }
         let mut acl = std::ptr::null_mut();
@@ -3031,16 +2562,8 @@ fn acl_at(at: Acl) -> bool {
     {
         #[link(name = "sec")]
         unsafe extern "C" {
-            fn facl_get(
-                fd: libc::c_int,
-                flag: libc::c_int,
-                aclp: *mut *mut libc::c_void,
-            ) -> libc::c_int;
-            fn acl_get(
-                path: *const libc::c_char,
-                flag: libc::c_int,
-                aclp: *mut *mut libc::c_void,
-            ) -> libc::c_int;
+            fn facl_get(fd: libc::c_int, flag: libc::c_int, aclp: *mut *mut libc::c_void) -> libc::c_int;
+            fn acl_get(path: *const libc::c_char, flag: libc::c_int, aclp: *mut *mut libc::c_void) -> libc::c_int;
             fn acl_free(acl: *mut libc::c_void);
         }
         /// No ACL (a null one) when the folder's is trivial: its mode bits alone.
@@ -3064,13 +2587,7 @@ fn acl_at(at: Acl) -> bool {
         false
     }
     // OpenBSD has no ACLs; elsewhere the bin's folders are not judged here.
-    #[cfg(not(any(
-        target_os = "linux",
-        target_os = "freebsd",
-        target_os = "netbsd",
-        target_os = "illumos",
-        target_os = "solaris"
-    )))]
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris")))]
     {
         let _ = (at, last);
         false
@@ -3095,20 +2612,10 @@ pub fn delete_plan(paths: &[PathBuf], forever: bool, inside_archive: bool) -> De
     // A bin on another disk: for good only when it takes none of them, so one pipe among many files
     // is refused by the put alone and the rest still go to the bin (#978). Coxswain's own trash
     // takes all or none.
-    let own = cfg!(any(
-        target_os = "android",
-        target_os = "illumos",
-        target_os = "solaris"
-    ));
+    let own = cfg!(any(target_os = "android", target_os = "illumos", target_os = "solaris"));
     let takes = forever
         || inside_archive
-        || crate::machine::mounts_once(|| {
-            if own {
-                trash_takes(paths)
-            } else {
-                paths.iter().any(|p| bin_takes(p, false))
-            }
-        });
+        || crate::machine::mounts_once(|| if own { trash_takes(paths) } else { paths.iter().any(|p| bin_takes(p, false)) });
     plan_delete(forever, inside_archive, takes, crate::termux::active())
 }
 
@@ -3455,9 +2962,7 @@ pub fn properties(path: &Path) -> io::Result<Props> {
             crate::bsd::package_of(path)
         },
         flags: crate::flags::read(path),
-        facts: ((meta.is_file() || crate::neural::named(path)) && disk.is_none())
-            .then(|| crate::facts::of(path))
-            .flatten(),
+        facts: ((meta.is_file() || crate::neural::named(path)) && disk.is_none()).then(|| crate::facts::of(path)).flatten(),
         disk_image: disk.as_ref().map(crate::disk_image::lines),
         disk_next: disk.map(|_| crate::disk_image::next()),
         path: path.to_path_buf(),
@@ -3525,10 +3030,7 @@ pub fn open_default(path: &Path) -> io::Result<()> {
 /// not start keeps its error.
 #[cfg(not(windows))]
 fn opener_said(e: io::Error) -> io::Error {
-    let Some(x) = e
-        .get_ref()
-        .and_then(|r| r.downcast_ref::<crate::tools::Exited>())
-    else {
+    let Some(x) = e.get_ref().and_then(|r| r.downcast_ref::<crate::tools::Exited>()) else {
         return e;
     };
     if x.code == Some(3) || x.text.contains("No application knows how to open") {
@@ -3702,22 +3204,14 @@ impl Watch {
 /// reached) is left out, so it is tried again next time. One that `changed` names itself (removed,
 /// maybe made again) is watched again: its watch was of the folder that went (inotify, kqueue).
 /// One not there is not asked for: FSEvents restarts its whole stream for each watch asked.
-pub fn watch_dirs(
-    w: &mut impl notify::Watcher,
-    watched: &[PathBuf],
-    dirs: &[PathBuf],
-    changed: &[PathBuf],
-) -> Vec<PathBuf> {
+pub fn watch_dirs(w: &mut impl notify::Watcher, watched: &[PathBuf], dirs: &[PathBuf], changed: &[PathBuf]) -> Vec<PathBuf> {
     let changed: std::collections::HashSet<&PathBuf> = changed.iter().collect();
     let again = |d: &PathBuf| changed.contains(d);
     for d in watched.iter().filter(|d| !dirs.contains(d) || again(d)) {
         let _ = w.unwatch(d);
     }
     dirs.iter()
-        .filter(|d| {
-            (watched.contains(d) && !again(d))
-                || (d.is_dir() && w.watch(d, notify::RecursiveMode::NonRecursive).is_ok())
-        })
+        .filter(|d| (watched.contains(d) && !again(d)) || (d.is_dir() && w.watch(d, notify::RecursiveMode::NonRecursive).is_ok()))
         .cloned()
         .collect()
 }
@@ -3731,17 +3225,10 @@ pub fn changed_dirs<'a>(dirs: &'a [PathBuf], paths: &[PathBuf]) -> Vec<&'a PathB
     dirs.iter()
         .filter(|d| {
             hit(d)
-                || cfg!(target_os = "macos")
-                    && std::fs::canonicalize(d)
-                        .ok()
-                        .or_else(|| {
-                            Some(
-                                std::fs::canonicalize(d.parent()?)
-                                    .ok()?
-                                    .join(d.file_name()?),
-                            )
-                        })
-                        .is_some_and(|real| real != **d && hit(&real))
+                || cfg!(target_os = "macos") && std::fs::canonicalize(d)
+                    .ok()
+                    .or_else(|| Some(std::fs::canonicalize(d.parent()?).ok()?.join(d.file_name()?)))
+                    .is_some_and(|real| real != **d && hit(&real))
         })
         .collect()
 }
@@ -3818,9 +3305,7 @@ pub fn plain_kind(kind: io::ErrorKind) -> Option<String> {
         K::InvalidFilename => "oserr.bad_name",
         K::FileTooLarge => "oserr.too_large",
         K::TimedOut => "oserr.timed_out",
-        K::StaleNetworkFileHandle | K::NetworkDown | K::NetworkUnreachable | K::HostUnreachable => {
-            "oserr.network"
-        }
+        K::StaleNetworkFileHandle | K::NetworkDown | K::NetworkUnreachable | K::HostUnreachable => "oserr.network",
         K::ConnectionRefused => "oserr.refused",
         K::CrossesDevices => "oserr.other_disk",
         _ => return None,
@@ -3841,36 +3326,23 @@ pub fn plain(raw: &str) -> String {
 
 /// `plain` without the log: for a text drawn again and again.
 pub fn plain_words(raw: &str) -> String {
-    plain_line(
-        raw.lines()
-            .find(|l| !l.trim().is_empty())
-            .unwrap_or_default()
-            .trim(),
-    )
+    plain_line(raw.lines().find(|l| !l.trim().is_empty()).unwrap_or_default().trim())
 }
 
 fn plain_line(line: &str) -> String {
     // "…: Permission denied (os error 13)": the number says what it is on every system.
-    let (said, kind) = match line
-        .rsplit_once(" (os error ")
-        .and_then(|(t, n)| Some((t, n.strip_suffix(')')?.parse::<i32>().ok()?)))
-    {
+    let (said, kind) = match line.rsplit_once(" (os error ").and_then(|(t, n)| Some((t, n.strip_suffix(')')?.parse::<i32>().ok()?))) {
         Some((t, n)) => (t, io::Error::from_raw_os_error(n).kind()),
         None => {
             // An error made from a kind alone says it in English: "entity not found".
             let tail = line.rsplit_once(": ").map_or(line, |(_, t)| t);
-            match KINDS
-                .iter()
-                .find(|k| io::Error::from(**k).to_string() == tail)
-            {
+            match KINDS.iter().find(|k| io::Error::from(**k).to_string() == tail) {
                 Some(k) => (line, *k),
                 None => return line.to_string(),
             }
         }
     };
-    let Some(words) = plain_kind(kind) else {
-        return line.to_string();
-    };
+    let Some(words) = plain_kind(kind) else { return line.to_string() };
     match said.rsplit_once(": ") {
         Some((head, _)) => format!("{head}: {words}"),
         None => words,
@@ -3901,38 +3373,12 @@ mod tests {
     #[test]
     fn personal_group_is_the_users_alone() {
         let me = b"ann".to_vec();
-        assert!(super::personal(
-            1000,
-            1000,
-            &me,
-            b"ann",
-            &[],
-            &[(0, 0), (1000, 1000), (1001, 1001)]
-        ));
-        assert!(super::personal(
-            1000,
-            1000,
-            &me,
-            b"ann",
-            std::slice::from_ref(&me),
-            &[(1000, 1000)]
-        ));
-        assert!(
-            !super::personal(1000, 1000, &me, b"ann", &[], &[(1000, 1000), (1001, 1000)]),
-            "another's primary group"
-        );
-        assert!(
-            !super::personal(1000, 1000, &me, b"ann", &[b"bob".to_vec()], &[(1000, 1000)]),
-            "another listed"
-        );
-        assert!(
-            !super::personal(1000, 100, &me, b"users", &[], &[(1000, 100)]),
-            "not named as the user"
-        );
-        assert!(
-            !super::personal(1000, 1000, &me, b"ann", &[], &[(1001, 1001)]),
-            "the walk missed the user"
-        );
+        assert!(super::personal(1000, 1000, &me, b"ann", &[], &[(0, 0), (1000, 1000), (1001, 1001)]));
+        assert!(super::personal(1000, 1000, &me, b"ann", std::slice::from_ref(&me), &[(1000, 1000)]));
+        assert!(!super::personal(1000, 1000, &me, b"ann", &[], &[(1000, 1000), (1001, 1000)]), "another's primary group");
+        assert!(!super::personal(1000, 1000, &me, b"ann", &[b"bob".to_vec()], &[(1000, 1000)]), "another listed");
+        assert!(!super::personal(1000, 100, &me, b"users", &[], &[(1000, 100)]), "not named as the user");
+        assert!(!super::personal(1000, 1000, &me, b"ann", &[], &[(1001, 1001)]), "the walk missed the user");
         // The system's own answer, whatever it is, comes without failing.
         let _ = super::personal_gid();
     }
@@ -3946,42 +3392,15 @@ mod tests {
         super::PERSONAL_GID.set(Some(Some(0)));
         let p = Some(0o40755);
         assert!(super::passable(1001, 1001, 0o40755, 0, p, None, || false));
-        assert!(
-            super::passable(1001, 1001, 0o40755, 0, p, Some(1001), || false),
-            "the same user's again"
-        );
-        assert!(
-            !super::passable(1002, 1002, 0o40755, 0, p, Some(1001), || false),
-            "another user's after one"
-        );
-        assert!(
-            super::passable(0, 0, 0o40755, 0, p, Some(1001), || false),
-            "root's after one"
-        );
-        assert!(
-            !super::passable(1001, 1001, 0o41777, 0, p, None, || false),
-            "sticky: its owner swaps in it"
-        );
-        assert!(
-            !super::passable(1001, 0, 0o40775, 0, p, None, || false),
-            "its group may write, root's own group too"
-        );
-        assert!(
-            !super::passable(1001, 1001, 0o40777, 0, p, None, || false),
-            "anyone may write"
-        );
-        assert!(
-            !super::passable(1001, 1001, 0o40755, 0, Some(0o41777), None, || false),
-            "in a folder anyone may make it in"
-        );
-        assert!(
-            !super::passable(1001, 1001, 0o40755, 0, None, None, || false),
-            "the disk's top: the bin's own rule"
-        );
-        assert!(
-            !super::passable(1001, 1001, 0o40755, 1000, p, None, || false),
-            "a user passes only their own or root's"
-        );
+        assert!(super::passable(1001, 1001, 0o40755, 0, p, Some(1001), || false), "the same user's again");
+        assert!(!super::passable(1002, 1002, 0o40755, 0, p, Some(1001), || false), "another user's after one");
+        assert!(super::passable(0, 0, 0o40755, 0, p, Some(1001), || false), "root's after one");
+        assert!(!super::passable(1001, 1001, 0o41777, 0, p, None, || false), "sticky: its owner swaps in it");
+        assert!(!super::passable(1001, 0, 0o40775, 0, p, None, || false), "its group may write, root's own group too");
+        assert!(!super::passable(1001, 1001, 0o40777, 0, p, None, || false), "anyone may write");
+        assert!(!super::passable(1001, 1001, 0o40755, 0, Some(0o41777), None, || false), "in a folder anyone may make it in");
+        assert!(!super::passable(1001, 1001, 0o40755, 0, None, None, || false), "the disk's top: the bin's own rule");
+        assert!(!super::passable(1001, 1001, 0o40755, 1000, p, None, || false), "a user passes only their own or root's");
         assert!(super::passable(0, 0, 0o40755, 1000, None, None, || false));
         super::PERSONAL_GID.set(None);
     }
@@ -3992,17 +3411,11 @@ mod tests {
     #[test]
     fn group_members_are_read_at_any_offset() {
         let (ann, bob) = (c"ann", c"bob");
-        let list = [
-            ann.as_ptr().cast_mut(),
-            bob.as_ptr().cast_mut(),
-            std::ptr::null_mut(),
-        ];
+        let list = [ann.as_ptr().cast_mut(), bob.as_ptr().cast_mut(), std::ptr::null_mut()];
         let size = std::mem::size_of_val(&list);
         let mut buf = vec![0u8; size + 1];
         // SAFETY: the list's bytes copied past the buffer's first byte, inside it.
-        unsafe {
-            std::ptr::copy_nonoverlapping(list.as_ptr().cast::<u8>(), buf.as_mut_ptr().add(1), size)
-        };
+        unsafe { std::ptr::copy_nonoverlapping(list.as_ptr().cast::<u8>(), buf.as_mut_ptr().add(1), size) };
         // SAFETY: a null-ended list of C strings, read unaligned.
         let got = unsafe { super::group_members(buf.as_ptr().add(1).cast()) };
         assert_eq!(got, [b"ann".to_vec(), b"bob".to_vec()]);
@@ -4012,9 +3425,7 @@ mod tests {
 
     /// The bytes a listing holds for its entries' names and paths, past the entries themselves.
     fn held(v: &[super::Entry]) -> usize {
-        v.iter()
-            .map(|e| e.name.capacity() + e.path.capacity())
-            .sum()
+        v.iter().map(|e| e.name.capacity() + e.path.capacity()).sum()
     }
 
     /// A panel's listing (`list_lean`) of a folder deep down, on disk and in a zip, holds each
@@ -4023,45 +3434,17 @@ mod tests {
     #[test]
     fn sort_keys_hold_their_bytes_and_4_an_entry() {
         let entries = |k: usize| {
-            (0..k)
-                .map(|i| super::Entry {
-                    name: format!("Game {i:05} – Ålborg.sgf"),
-                    ..Default::default()
-                })
-                .collect::<Vec<_>>()
+            (0..k).map(|i| super::Entry { name: format!("Game {i:05} – Ålborg.sgf"), ..Default::default() }).collect::<Vec<_>>()
         };
         let (small, big) = (entries(1000), entries(8000));
-        let (ks, kb) = (
-            super::Keys::of(&small, |e| e.name.as_str()),
-            super::Keys::of(&big, |e| e.name.as_str()),
-        );
-        let own = |v: &[super::Entry]| {
-            v.iter()
-                .map(|e| crate::collate::key(&e.name).len() - 1 - e.name.len())
-                .sum::<usize>()
-        };
+        let (ks, kb) = (super::Keys::of(&small, |e| e.name.as_str()), super::Keys::of(&big, |e| e.name.as_str()));
+        let own = |v: &[super::Entry]| v.iter().map(|e| crate::collate::key(&e.name).len() - 1 - e.name.len()).sum::<usize>();
         // The keys' own bytes, 4 an entry, and some bytes a block: no more.
-        assert!(
-            ks.bytes() <= own(&small) + 4 * small.len() + 256,
-            "{} against {}",
-            ks.bytes(),
-            own(&small)
-        );
+        assert!(ks.bytes() <= own(&small) + 4 * small.len() + 256, "{} against {}", ks.bytes(), own(&small));
         assert!(kb.bytes() <= 8 * ks.bytes() + 2 * 256, "8n: eight times n");
         // Each key on its own, with its name again, took more than twice that.
-        let apart = |v: &[super::Entry]| {
-            v.iter()
-                .map(|e| {
-                    2 * std::mem::size_of::<Vec<u8>>() + crate::collate::key(&e.name).capacity()
-                })
-                .sum::<usize>()
-        };
-        assert!(
-            2 * kb.bytes() < apart(&big),
-            "{} against {}",
-            kb.bytes(),
-            apart(&big)
-        );
+        let apart = |v: &[super::Entry]| v.iter().map(|e| 2 * std::mem::size_of::<Vec<u8>>() + crate::collate::key(&e.name).capacity()).sum::<usize>();
+        assert!(2 * kb.bytes() < apart(&big), "{} against {}", kb.bytes(), apart(&big));
         // And they sort as those did.
         let mut a = big.clone();
         super::sort(&mut a, super::SortKey::Name, false);
@@ -4074,14 +3457,9 @@ mod tests {
     fn lean_listings_hold_names_not_paths() {
         use std::io::Write;
         let d = super::Scratch::named("lean");
-        let deep =
-            d.join("a-folder-with-a-long-name/another-folder-below-it/and-one-more-folder-below");
+        let deep = d.join("a-folder-with-a-long-name/another-folder-below-it/and-one-more-folder-below");
         let zip = d.join("games.zip");
-        let (n, names) = (250, |k: usize| {
-            (0..k)
-                .map(|i| format!("game-{i:05}.sgf"))
-                .collect::<Vec<_>>()
-        });
+        let (n, names) = (250, |k: usize| (0..k).map(|i| format!("game-{i:05}.sgf")).collect::<Vec<_>>());
         for (k, dir) in [(n, deep.join("n")), (8 * n, deep.join("8n"))] {
             std::fs::create_dir_all(&dir).unwrap();
             for f in names(k) {
@@ -4091,51 +3469,24 @@ mod tests {
         let mut z = zip::ZipWriter::new(std::fs::File::create(&zip).unwrap());
         for (k, top) in [(n, "n"), (8 * n, "8n")] {
             for f in names(k) {
-                z.start_file(
-                    format!("collections/{top}/{f}"),
-                    zip::write::SimpleFileOptions::default(),
-                )
-                .unwrap();
+                z.start_file(format!("collections/{top}/{f}"), zip::write::SimpleFileOptions::default()).unwrap();
                 z.write_all(b"(;)").unwrap();
             }
         }
         z.finish().unwrap();
         let name_bytes = |k: usize| names(k).iter().map(String::len).sum::<usize>();
-        for (n_dir, n8_dir) in [
-            (deep.join("n"), deep.join("8n")),
-            (zip.join("collections/n"), zip.join("collections/8n")),
-        ] {
+        for (n_dir, n8_dir) in [(deep.join("n"), deep.join("8n")), (zip.join("collections/n"), zip.join("collections/8n"))] {
             let (small, _) = super::list_lean(&n_dir, true).unwrap();
             let (mut big, _) = super::list_lean(&n8_dir, true).unwrap();
             let (mut full, _) = super::list_with_archive(&n8_dir, true).unwrap();
             big.sort_by(|a, b| a.name.cmp(&b.name));
             full.sort_by(|a, b| a.name.cmp(&b.name));
-            assert_eq!(
-                (small.len(), big.len(), full.len()),
-                (n + 1, 8 * n + 1, 8 * n + 1)
-            );
+            assert_eq!((small.len(), big.len(), full.len()), (n + 1, 8 * n + 1, 8 * n + 1));
             // `..` keeps its path; the rest hold their names, and nothing for a path.
-            let up = |v: &[super::Entry]| {
-                v.iter()
-                    .filter(|e| e.is_parent())
-                    .map(|e| e.name.capacity() + e.path.capacity())
-                    .sum::<usize>()
-            };
-            assert_eq!(
-                held(&small) - up(&small),
-                name_bytes(n),
-                "{}",
-                n_dir.display()
-            );
-            assert_eq!(
-                held(&big) - up(&big),
-                name_bytes(8 * n),
-                "8n: eight times the names, no more"
-            );
-            assert!(
-                held(&full) > held(&big) + 8 * n * n8_dir.as_os_str().len(),
-                "the full listing holds every path"
-            );
+            let up = |v: &[super::Entry]| v.iter().filter(|e| e.is_parent()).map(|e| e.name.capacity() + e.path.capacity()).sum::<usize>();
+            assert_eq!(held(&small) - up(&small), name_bytes(n), "{}", n_dir.display());
+            assert_eq!(held(&big) - up(&big), name_bytes(8 * n), "8n: eight times the names, no more");
+            assert!(held(&full) > held(&big) + 8 * n * n8_dir.as_os_str().len(), "the full listing holds every path");
             for (l, f) in big.iter().zip(&full) {
                 assert_eq!(l.path_in(&n8_dir), f.path.as_path());
             }
@@ -4148,10 +3499,7 @@ mod tests {
         let d = super::Scratch::named("canonical");
         let c = super::canonical(&d).unwrap();
         assert!(!c.to_string_lossy().starts_with(r"\\?\"), "{}", c.display());
-        assert_eq!(
-            std::fs::canonicalize(&c).unwrap(),
-            std::fs::canonicalize(&*d).unwrap()
-        );
+        assert_eq!(std::fs::canonicalize(&c).unwrap(), std::fs::canonicalize(&*d).unwrap());
     }
 
     /// A passing name for a file whose name is as long as names may be stays within 255
@@ -4169,22 +3517,11 @@ mod tests {
     /// owns) has no bin of the user's: what would go there goes to the home bin. A bin another
     /// user could lead elsewhere is never used (the spec's checks): a `.Trash` that is a link or
     /// not sticky, a bin or its `files` that is a link, of another user, or writable by others.
-    #[cfg(all(
-        unix,
-        not(any(
-            target_os = "macos",
-            target_os = "ios",
-            target_os = "android",
-            target_os = "illumos",
-            target_os = "solaris"
-        ))
-    ))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
     #[test]
     fn a_disk_bin_is_used_only_when_no_one_else_can_lead_it_elsewhere() {
-        use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
-        let mode = |p: &Path, m: u32| {
-            std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap()
-        };
+        use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
+        let mode = |p: &Path, m: u32| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
         let d = super::Scratch::named("disk-bin");
         // SAFETY: getuid cannot fail.
         let uid = unsafe { libc::getuid() };
@@ -4218,11 +3555,7 @@ mod tests {
         assert_eq!(super::disk_bin(&top, uid, dev), Some(own.clone()));
         assert_eq!(std::fs::metadata(&own).unwrap().mode() & 0o777, 0o700);
         mode(&own.join("info"), 0o777);
-        assert_eq!(
-            super::disk_bin(&top, uid, dev),
-            None,
-            "info writable by others"
-        );
+        assert_eq!(super::disk_bin(&top, uid, dev), None, "info writable by others");
         mode(&own.join("info"), 0o700);
         // Its info a link to elsewhere: not used.
         std::fs::rename(own.join("info"), d.join("info-was")).unwrap();
@@ -4252,20 +3585,10 @@ mod tests {
         mode(&other.join(".Trash").join(uid.to_string()), 0o700);
         mode(&other.join(".Trash"), 0o1777);
         mode(&other, 0o555);
-        assert_eq!(
-            super::disk_bin(&other, uid, dev),
-            Some(other.join(".Trash").join(uid.to_string()))
-        );
+        assert_eq!(super::disk_bin(&other, uid, dev), Some(other.join(".Trash").join(uid.to_string())));
         // Not sticky: anyone could swap the user's folder in it; not used.
         mode(&other.join(".Trash"), 0o777);
-        assert_eq!(
-            super::disk_bin(&other, uid, dev),
-            if root {
-                Some(other.join(format!(".Trash-{uid}")))
-            } else {
-                None
-            }
-        );
+        assert_eq!(super::disk_bin(&other, uid, dev), if root { Some(other.join(format!(".Trash-{uid}"))) } else { None });
         mode(&other, 0o755);
         // A sticky .Trash of another user than root and the top's owner: not trusted. (Owners
         // other than our own need root to make, so only the rule itself is tested here.)
@@ -4278,10 +3601,7 @@ mod tests {
         mode(&shared, 0o1777);
         std::fs::remove_dir_all(other.join(".Trash")).unwrap();
         symlink(&shared, other.join(".Trash")).unwrap();
-        assert_eq!(
-            super::disk_bin(&other, uid, dev),
-            Some(other.join(format!(".Trash-{uid}")))
-        );
+        assert_eq!(super::disk_bin(&other, uid, dev), Some(other.join(format!(".Trash-{uid}"))));
         mode(&shared, 0o755);
     }
 
@@ -4289,16 +3609,7 @@ mod tests {
     /// and every listed mount point's bin is the one a put on it uses. A folder on a device of
     /// its own that is no mount point (a nested btrfs subvolume) gets no bin of its
     /// own, which no list would show: the home bin, as in 2.37.1.
-    #[cfg(all(
-        unix,
-        not(any(
-            target_os = "macos",
-            target_os = "ios",
-            target_os = "android",
-            target_os = "illumos",
-            target_os = "solaris"
-        ))
-    ))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
     #[test]
     fn a_put_uses_only_a_disk_bin_the_list_shows() {
         let p = |s: &str| PathBuf::from(s);
@@ -4310,41 +3621,19 @@ mod tests {
         };
         let mounts = [p("/"), p("/home"), p("/mnt/big")];
         // The subvolume: its device is not its nearest mount point's.
-        assert_eq!(
-            super::disk_top(Path::new("/home/u/images/disk.img"), 2, &mounts, dev_of),
-            None
-        );
-        assert_eq!(
-            super::disk_top(Path::new("/home/u/images/a/b.txt"), 2, &mounts, dev_of),
-            None
-        );
+        assert_eq!(super::disk_top(Path::new("/home/u/images/disk.img"), 2, &mounts, dev_of), None);
+        assert_eq!(super::disk_top(Path::new("/home/u/images/a/b.txt"), 2, &mounts, dev_of), None);
         // Mounted there after all: its own bin, which the list shows.
         let more = [p("/"), p("/home"), p("/home/u/images"), p("/mnt/big")];
-        assert_eq!(
-            super::disk_top(Path::new("/home/u/images/disk.img"), 2, &more, dev_of),
-            Some(p("/home/u/images"))
-        );
+        assert_eq!(super::disk_top(Path::new("/home/u/images/disk.img"), 2, &more, dev_of), Some(p("/home/u/images")));
         // Every listed mount point's own files go to its bin, from deep down too.
         for m in &more {
             let dev = dev_of(m).unwrap();
-            assert_eq!(
-                super::disk_top(&m.join("f"), dev, &more, dev_of).as_ref(),
-                Some(m),
-                "{}",
-                m.display()
-            );
-            assert_eq!(
-                super::disk_top(&m.join("x/y/f"), dev, &more, dev_of).as_ref(),
-                Some(m),
-                "{}",
-                m.display()
-            );
+            assert_eq!(super::disk_top(&m.join("f"), dev, &more, dev_of).as_ref(), Some(m), "{}", m.display());
+            assert_eq!(super::disk_top(&m.join("x/y/f"), dev, &more, dev_of).as_ref(), Some(m), "{}", m.display());
         }
         // A mount point itself is on its parent's disk.
-        assert_eq!(
-            super::disk_top(Path::new("/mnt/big"), 3, &more, dev_of),
-            None
-        );
+        assert_eq!(super::disk_top(Path::new("/mnt/big"), 3, &more, dev_of), None);
     }
 
     /// A move across disks keeps what a rename keeps (#1138): a folder's date and mode, two
@@ -4354,22 +3643,19 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_move_across_disks_keeps_what_a_rename_keeps() {
-        use super::{ACROSS, COPIES, FULL, Scratch, bin_move};
+        use super::{bin_move, Scratch, ACROSS, COPIES, FULL};
         use std::io;
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
         use std::time::UNIX_EPOCH;
         let d = Scratch::named("across-keeps");
         let (src, to) = (d.join("src"), d.join("to"));
-        let mode = |p: &Path, m: u32| {
-            std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap()
-        };
+        let mode = |p: &Path, m: u32| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
         std::fs::create_dir_all(src.join("ro")).unwrap();
         std::fs::write(src.join("ro/f.txt"), "f").unwrap();
         std::fs::write(src.join("a.txt"), "a").unwrap();
         std::fs::write(src.join("z.txt"), "z").unwrap();
         // A disk without user attributes (tmpfs before Linux 6.6) cannot show these.
-        let attr = xattr::set(src.join("a.txt"), "user.coxswain", b"kept").is_ok()
-            && xattr::set(src.join("z.txt"), "user.coxswain", b"ro").is_ok();
+        let attr = xattr::set(src.join("a.txt"), "user.coxswain", b"kept").is_ok() && xattr::set(src.join("z.txt"), "user.coxswain", b"ro").is_ok();
         mode(&src.join("z.txt"), 0o444);
         mode(&src.join("ro"), 0o555);
         // Folders given their mode back when the test ends anyhow, so the scratch goes.
@@ -4377,10 +3663,7 @@ mod tests {
         impl Drop for Open {
             fn drop(&mut self) {
                 for p in ["src/ro", "to/ro"] {
-                    let _ = std::fs::set_permissions(
-                        self.0.join(p),
-                        std::fs::Permissions::from_mode(0o755),
-                    );
+                    let _ = std::fs::set_permissions(self.0.join(p), std::fs::Permissions::from_mode(0o755));
                 }
             }
         }
@@ -4414,23 +3697,10 @@ mod tests {
         assert_eq!(m("z.txt").mode() & 0o777, 0o444);
         assert_eq!(m("ro").modified().unwrap(), old);
         assert_eq!(m("").modified().unwrap(), old);
-        assert_eq!(
-            (m("a.txt").ino(), m("a.txt").nlink()),
-            (m("ro/a-again.txt").ino(), 2)
-        );
+        assert_eq!((m("a.txt").ino(), m("a.txt").nlink()), (m("ro/a-again.txt").ino(), 2));
         if attr {
-            assert_eq!(
-                xattr::get(to.join("a.txt"), "user.coxswain")
-                    .unwrap()
-                    .as_deref(),
-                Some(&b"kept"[..])
-            );
-            assert_eq!(
-                xattr::get(to.join("z.txt"), "user.coxswain")
-                    .unwrap()
-                    .as_deref(),
-                Some(&b"ro"[..])
-            );
+            assert_eq!(xattr::get(to.join("a.txt"), "user.coxswain").unwrap().as_deref(), Some(&b"kept"[..]));
+            assert_eq!(xattr::get(to.join("z.txt"), "user.coxswain").unwrap().as_deref(), Some(&b"ro"[..]));
         }
     }
 
@@ -4441,28 +3711,19 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_move_across_disks_holds_no_file_open_for_names_outside() {
-        use super::{ACROSS, Scratch, bin_move};
+        use super::{bin_move, Scratch, ACROSS};
         use std::os::unix::fs::MetadataExt;
         const CHILD: &str = "COXSWAIN_TEST_FEW_FILES";
         if std::env::var_os(CHILD).is_none() {
             let program = crate::TestProgram::new();
             let out = std::process::Command::new(program.path())
-                .args([
-                    "fs::tests::a_move_across_disks_holds_no_file_open_for_names_outside",
-                    "--exact",
-                    "--test-threads=1",
-                    "--nocapture",
-                ])
+                .args(["fs::tests::a_move_across_disks_holds_no_file_open_for_names_outside", "--exact", "--test-threads=1", "--nocapture"])
                 .env(CHILD, "1")
                 .output()
                 .unwrap();
             let said = String::from_utf8_lossy(&out.stdout);
             // `1 passed`: the child ran this test, not none.
-            assert!(
-                out.status.success() && said.contains("1 passed"),
-                "{said}{}",
-                String::from_utf8_lossy(&out.stderr)
-            );
+            assert!(out.status.success() && said.contains("1 passed"), "{said}{}", String::from_utf8_lossy(&out.stderr));
             return;
         }
         // SAFETY: zeroes are a valid rlimit, which getrlimit fills in; only the soft limit is lowered.
@@ -4492,10 +3753,7 @@ mod tests {
         r.unwrap();
         assert!(!src.exists() && !left);
         assert_eq!(std::fs::read_to_string(to.join("f599")).unwrap(), "599");
-        assert_eq!(
-            std::fs::read_to_string(outside.join("f599")).unwrap(),
-            "599"
-        );
+        assert_eq!(std::fs::read_to_string(outside.join("f599")).unwrap(), "599");
         let m = |p: &str| std::fs::metadata(to.join(p)).unwrap();
         assert_eq!((m("a").ino(), m("a").nlink()), (m("sub/a").ino(), 2));
         assert_eq!((m("f7").ino(), m("f7").nlink()), (m("sub/f7").ino(), 2));
@@ -4506,7 +3764,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_name_of_a_reused_inode_is_not_linked_to_another_files_copy() {
-        use super::{Linked, Moved, Scratch, linked};
+        use super::{linked, Linked, Moved, Scratch};
         use std::os::unix::fs::MetadataExt;
         let d = Scratch::named("across-reused");
         let (src, first, to) = (d.join("src"), d.join("first"), d.join("to"));
@@ -4514,13 +3772,7 @@ mod tests {
         std::fs::write(&first, "old").unwrap();
         let meta = std::fs::symlink_metadata(&src).unwrap();
         let copied = std::fs::metadata(&first).unwrap().modified().ok();
-        let entry = |born| Linked {
-            first: first.clone(),
-            copied,
-            dated: meta.modified().ok(),
-            born,
-            left: 1,
-        };
+        let entry = |born| Linked { first: first.clone(), copied, dated: meta.modified().ok(), born, left: 1 };
         let mut log = Moved::default();
         let key = (meta.dev(), meta.ino());
         // Another birth time and other bytes.
@@ -4532,29 +3784,13 @@ mod tests {
         assert!(!linked(&src, &to, &meta, &mut log).unwrap());
         assert!(src.exists() && !to.exists());
         // The file changed since its first name was copied: not linked.
-        log.linked.insert(
-            key,
-            Linked {
-                dated: Some(std::time::UNIX_EPOCH),
-                ..entry(None)
-            },
-        );
+        log.linked.insert(key, Linked { dated: Some(std::time::UNIX_EPOCH), ..entry(None) });
         assert!(!linked(&src, &to, &meta, &mut log).unwrap());
         std::fs::write(&first, "new").unwrap();
         let copied = std::fs::metadata(&first).unwrap().modified().ok();
-        log.linked.insert(
-            key,
-            Linked {
-                copied,
-                ..entry(None)
-            },
-        );
+        log.linked.insert(key, Linked { copied, ..entry(None) });
         assert!(linked(&src, &to, &meta, &mut log).unwrap());
-        assert!(
-            !src.exists()
-                && std::fs::metadata(&to).unwrap().ino()
-                    == std::fs::metadata(&first).unwrap().ino()
-        );
+        assert!(!src.exists() && std::fs::metadata(&to).unwrap().ino() == std::fs::metadata(&first).unwrap().ino());
         assert!(log.linked.is_empty());
     }
 
@@ -4562,16 +3798,7 @@ mod tests {
     /// rename, its `Path=` written from that disk's top, and undo puts it back there (2.37.1
     /// did; 2.38's first put copied it into the home bin). An item that is itself a link goes
     /// as a link.
-    #[cfg(all(
-        unix,
-        not(any(
-            target_os = "macos",
-            target_os = "ios",
-            target_os = "android",
-            target_os = "illumos",
-            target_os = "solaris"
-        ))
-    ))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
     #[test]
     fn a_put_through_a_linked_folder_goes_to_the_linked_disks_bin() {
         use std::os::unix::fs::symlink;
@@ -4581,45 +3808,29 @@ mod tests {
         let uid = unsafe { libc::getuid() };
         let big = d.join("big");
         std::fs::create_dir(&big).unwrap();
-        std::fs::set_permissions(&big, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-            .unwrap();
+        std::fs::set_permissions(&big, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         symlink(&big, d.join("link")).unwrap();
         std::fs::write(big.join("f.txt"), "f").unwrap();
         let mounts = vec![d.clone(), big.clone()];
-        let dev_of = |q: &Path| {
-            std::fs::metadata(q)
-                .ok()
-                .map(|m| std::os::unix::fs::MetadataExt::dev(&m))
-        };
+        let dev_of = |q: &Path| std::fs::metadata(q).ok().map(|m| std::os::unix::fs::MetadataExt::dev(&m));
         let dev = dev_of(&big).unwrap();
         // Through the link, as a pane names it: the linked disk's top.
         let real = super::real_place(&d.join("link/f.txt")).unwrap();
         assert_eq!(real, big.join("f.txt"));
-        assert_eq!(
-            super::disk_top(&real, dev, &mounts, dev_of),
-            Some(big.clone())
-        );
+        assert_eq!(super::disk_top(&real, dev, &mounts, dev_of), Some(big.clone()));
         // Put there: Path= from that top, and the file renamed in.
         let bin = super::disk_bin(&big, uid, dev).unwrap();
         let name = crate::xdg_trash::put_in_bin(&bin, &real).unwrap();
-        let info =
-            std::fs::read_to_string(bin.join("info").join(format!("{name}.trashinfo"))).unwrap();
+        let info = std::fs::read_to_string(bin.join("info").join(format!("{name}.trashinfo"))).unwrap();
         assert!(info.contains("\nPath=f.txt\n"), "{info}");
-        assert_eq!(
-            std::fs::read_to_string(bin.join("files").join(&name)).unwrap(),
-            "f"
-        );
+        assert_eq!(std::fs::read_to_string(bin.join("files").join(&name)).unwrap(), "f");
         // A link as the item: not followed, put as a link.
         std::fs::write(big.join("g.txt"), "g").unwrap();
         symlink(big.join("g.txt"), big.join("l")).unwrap();
         let real = super::real_place(&d.join("link/l")).unwrap();
         assert_eq!(real, big.join("l"));
         let name = crate::xdg_trash::put_in_bin(&bin, &real).unwrap();
-        assert!(
-            std::fs::symlink_metadata(bin.join("files").join(&name))
-                .unwrap()
-                .is_symlink()
-        );
+        assert!(std::fs::symlink_metadata(bin.join("files").join(&name)).unwrap().is_symlink());
         assert_eq!(std::fs::read_to_string(big.join("g.txt")).unwrap(), "g");
     }
 
@@ -4637,11 +3848,7 @@ mod tests {
         std::fs::create_dir(&p).unwrap();
         // Linux minds an ACL only where the group bits (its mask) let write: `775`, the user's
         // own group.
-        let mode = if cfg!(target_os = "linux") {
-            0o775
-        } else {
-            0o755
-        };
+        let mode = if cfg!(target_os = "linux") { 0o775 } else { 0o755 };
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(mode)).unwrap();
         let m = std::fs::metadata(&p).unwrap();
         super::PERSONAL_GID.set(Some(Some(m.gid())));
@@ -4659,33 +3866,16 @@ mod tests {
             unsafe { libc::close(fd) };
             named
         };
-        let ours = |m: &std::fs::Metadata| {
-            super::only_ours(m.uid(), m.gid(), m.mode(), m.uid(), || super::acl(&p))
-        };
+        let ours = |m: &std::fs::Metadata| super::only_ours(m.uid(), m.gid(), m.mode(), m.uid(), || super::acl(&p));
         assert!(!super::acl(&p) && !held() && ours(&m));
         let other = (m.uid() + 1).to_string();
-        let setfacl = |args: &[&str]| {
-            std::process::Command::new("setfacl")
-                .args(args)
-                .arg(&p)
-                .status()
-                .is_ok_and(|s| s.success())
-        };
-        let named = setfacl(&["-m", &format!("u:{other}:rwx")])
-            || setfacl(&["-a", "0", &format!("u:{other}:write_data::allow")]);
+        let setfacl = |args: &[&str]| std::process::Command::new("setfacl").args(args).arg(&p).status().is_ok_and(|s| s.success());
+        let named = setfacl(&["-m", &format!("u:{other}:rwx")]) || setfacl(&["-a", "0", &format!("u:{other}:write_data::allow")]);
         if named {
             let m = std::fs::metadata(&p).unwrap();
             assert!(super::acl(&p) && held());
             assert!(!ours(&m));
-            assert!(!super::passable(
-                m.uid(),
-                m.gid(),
-                m.mode(),
-                m.uid(),
-                None,
-                None,
-                || super::acl(&p)
-            ));
+            assert!(!super::passable(m.uid(), m.gid(), m.mode(), m.uid(), None, None, || super::acl(&p)));
             assert!(setfacl(&["-b"]));
         } else {
             eprintln!("no ACLs here (setfacl or the disk): only the plain folder was checked");
@@ -4738,16 +3928,7 @@ mod tests {
     /// F8 refused for a folder on the way that others may write (#1264): a folder of the user's
     /// own is offered the fix, which closes it (`go-w`) and lets the put through to the disk's
     /// bin; another owner's, or one an ACL still opens, is not, and says why. Never the home bin.
-    #[cfg(all(
-        unix,
-        not(any(
-            target_os = "macos",
-            target_os = "ios",
-            target_os = "android",
-            target_os = "illumos",
-            target_os = "solaris"
-        ))
-    ))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
     #[test]
     fn an_open_folder_of_the_users_own_is_closed_and_the_put_goes_through() {
         use crate::machine::TABLE;
@@ -4765,41 +3946,17 @@ mod tests {
         TABLE.set(Some(vec![top.clone()]));
         super::OFF_HOME.set(true);
         let items = vec![item.clone()];
-        let ran = crate::undo::run(
-            crate::undo::Op::Trash,
-            &items,
-            Path::new(""),
-            None,
-            &Default::default(),
-            |_| {},
-        );
+        let ran = crate::undo::run(crate::undo::Op::Trash, &items, Path::new(""), None, &Default::default(), |_| {});
         assert_eq!(ran.failed.len(), 1, "refused, not put in the home bin");
         assert!(item.exists());
         let (why, fix, kept) = super::open_way(&items).unwrap();
-        assert_eq!(
-            (why, fix, kept),
-            (
-                crate::t!("bin.open_way_close", "folders" => open.display()),
-                Some(crate::t!("bin.close_and_trash")),
-                items.clone()
-            )
-        );
+        assert_eq!((why, fix, kept), (crate::t!("bin.open_way_close", "folders" => open.display()), Some(crate::t!("bin.close_and_trash")), items.clone()));
         super::close_on_way(&items).unwrap();
         assert_eq!(std::fs::metadata(&open).unwrap().mode() & 0o777, 0o755);
         assert_eq!(super::open_way(&items), None);
-        let ran = crate::undo::run(
-            crate::undo::Op::Trash,
-            &items,
-            Path::new(""),
-            None,
-            &Default::default(),
-            |_| {},
-        );
+        let ran = crate::undo::run(crate::undo::Op::Trash, &items, Path::new(""), None, &Default::default(), |_| {});
         assert!(ran.failed.is_empty(), "{:?}", ran.failed);
-        assert!(
-            top.join(format!(".Trash-{uid}/files/a.txt")).exists(),
-            "into the disk's own bin"
-        );
+        assert!(top.join(format!(".Trash-{uid}/files/a.txt")).exists(), "into the disk's own bin");
         // On Linux the put's walk needs no reading of the folders on the way: one of the user's
         // own they may not read (`0333`) is offered the fix, and the fix closes it (#1319).
         #[cfg(target_os = "linux")]
@@ -4811,16 +3968,8 @@ mod tests {
             std::fs::set_permissions(&unread, std::fs::Permissions::from_mode(0o333)).unwrap();
             let items = vec![item.clone()];
             let offered = super::open_way(&items).map(|w| w.1.is_some());
-            let closed = super::close_on_way(&items)
-                .map(|_| std::fs::metadata(&unread).unwrap().mode() & 0o777);
-            let ran = crate::undo::run(
-                crate::undo::Op::Trash,
-                &items,
-                Path::new(""),
-                None,
-                &Default::default(),
-                |_| {},
-            );
+            let closed = super::close_on_way(&items).map(|_| std::fs::metadata(&unread).unwrap().mode() & 0o777);
+            let ran = crate::undo::run(crate::undo::Op::Trash, &items, Path::new(""), None, &Default::default(), |_| {});
             // Readable again before any assert, so the scratch folder can go whatever fails.
             std::fs::set_permissions(&unread, std::fs::Permissions::from_mode(0o755)).unwrap();
             assert_eq!(offered, Some(true), "offered");
@@ -4831,27 +3980,10 @@ mod tests {
         TABLE.set(None);
         super::OFF_HOME.set(false);
         // Another owner's folder open to all, or one an ACL keeps open: no fix, and why.
-        assert_eq!(
-            super::closable(uid + 1, 0, 0o40777, uid, None, None, || false),
-            Some(false)
-        );
-        assert_eq!(
-            super::closable(uid, 0, 0o40777, uid, None, None, || false),
-            Some(true)
-        );
-        assert_eq!(
-            super::closable(uid, 0, 0o40755, uid, None, None, || false),
-            None
-        );
-        let theirs = super::OpenFolder {
-            folder: open.clone(),
-            owner: uid + 1,
-            gid: 0,
-            closable: false,
-            top: top.clone(),
-            dev: 0,
-            ino: 0,
-        };
+        assert_eq!(super::closable(uid + 1, 0, 0o40777, uid, None, None, || false), Some(false));
+        assert_eq!(super::closable(uid, 0, 0o40777, uid, None, None, || false), Some(true));
+        assert_eq!(super::closable(uid, 0, 0o40755, uid, None, None, || false), None);
+        let theirs = super::OpenFolder { folder: open.clone(), owner: uid + 1, gid: 0, closable: false, top: top.clone(), dev: 0, ino: 0 };
         let (why, fix) = super::open_way_said(&[theirs]).unwrap();
         let owner = super::owner_names(uid + 1, 0);
         let owner = owner.split(':').next().unwrap();
@@ -4866,23 +3998,13 @@ mod tests {
 
     /// A put of many items off the home bin's disk reads the mount table once for the whole
     /// operation, not three times for each item (#1161): counted, with a test's mount table.
-    #[cfg(all(
-        unix,
-        not(any(
-            target_os = "macos",
-            target_os = "ios",
-            target_os = "android",
-            target_os = "illumos",
-            target_os = "solaris"
-        ))
-    ))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
     #[test]
     fn a_put_of_many_reads_the_mount_table_once() {
         use crate::machine::{READS, TABLE};
         let d = super::Scratch::named("put-mounts");
         let top = std::fs::canonicalize(&*d).unwrap();
-        std::fs::set_permissions(&top, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-            .unwrap();
+        std::fs::set_permissions(&top, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         // SAFETY: getuid cannot fail.
         let uid = unsafe { libc::getuid() };
         let items: Vec<PathBuf> = (0..8)
@@ -4895,14 +4017,7 @@ mod tests {
         TABLE.set(Some(vec![top.clone()]));
         super::OFF_HOME.set(true);
         READS.set(0);
-        let ran = crate::undo::run(
-            crate::undo::Op::Trash,
-            &items,
-            Path::new(""),
-            None,
-            &Default::default(),
-            |_| {},
-        );
+        let ran = crate::undo::run(crate::undo::Op::Trash, &items, Path::new(""), None, &Default::default(), |_| {});
         let one = READS.get();
         TABLE.set(None);
         super::OFF_HOME.set(false);
@@ -4916,31 +4031,17 @@ mod tests {
     /// A disk's bin made under umask 002 (its folders `775`, as 2.37 made them): of the user's
     /// own group, a put closes it to `700` and uses it, and the list shows it as it is. Any
     /// other group, or others writing it, is refused either way.
-    #[cfg(all(
-        unix,
-        not(any(
-            target_os = "macos",
-            target_os = "ios",
-            target_os = "android",
-            target_os = "illumos",
-            target_os = "solaris"
-        ))
-    ))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
     #[test]
     fn a_disk_bin_of_the_users_own_group_is_closed_and_used() {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
-        let mode = |p: &Path, m: u32| {
-            std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap()
-        };
+        let mode = |p: &Path, m: u32| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
         let d = super::Scratch::named("disk-bin-group");
         // SAFETY: getuid cannot fail.
         let uid = unsafe { libc::getuid() };
         let top = d.join("top");
         std::fs::create_dir(&top).unwrap();
-        let (dev, gid) = (
-            std::fs::metadata(&top).unwrap().dev(),
-            std::fs::metadata(&top).unwrap().gid(),
-        );
+        let (dev, gid) = (std::fs::metadata(&top).unwrap().dev(), std::fs::metadata(&top).unwrap().gid());
         mode(&top, 0o755);
         let own = top.join(format!(".Trash-{uid}"));
         let open = || {
@@ -4958,38 +4059,22 @@ mod tests {
         // The user's own: listed as it is, nothing changed by the look.
         super::PERSONAL_GID.set(Some(Some(gid)));
         assert!(super::trusted_disk_bin(&top, &own, uid, dev, false));
-        assert_eq!(
-            std::fs::metadata(&own.join("info")).unwrap().mode() & 0o777,
-            0o775
-        );
+        assert_eq!(std::fs::metadata(&own.join("info")).unwrap().mode() & 0o777, 0o775);
         // A put uses it, and closes each folder to the user alone.
         assert_eq!(super::disk_bin(&top, uid, dev), Some(own.clone()));
         for p in [own.clone(), own.join("files"), own.join("info")] {
-            assert_eq!(
-                std::fs::metadata(&p).unwrap().mode() & 0o777,
-                0o700,
-                "{}",
-                p.display()
-            );
+            assert_eq!(std::fs::metadata(&p).unwrap().mode() & 0o777, 0o700, "{}", p.display());
         }
         // An ACL that names a user (its group bits then the ACL's mask): refused to the list, as
         // that user may write it. Where `setfacl` and the disk have ACLs.
         #[cfg(target_os = "linux")]
         {
             open();
-            let named = std::process::Command::new("setfacl")
-                .arg("-m")
-                .arg(format!("u:{}:rwx", uid + 1))
-                .arg(&own)
-                .status()
-                .is_ok_and(|s| s.success());
+            let named = std::process::Command::new("setfacl").arg("-m").arg(format!("u:{}:rwx", uid + 1)).arg(&own).status().is_ok_and(|s| s.success());
             if named {
                 assert!(super::acl(&own));
                 assert!(!super::trusted_disk_bin(&top, &own, uid, dev, false));
-                let _ = std::process::Command::new("setfacl")
-                    .arg("-b")
-                    .arg(&own)
-                    .status();
+                let _ = std::process::Command::new("setfacl").arg("-b").arg(&own).status();
             }
             assert!(!super::acl(&own));
         }
@@ -5004,26 +4089,12 @@ mod tests {
     #[cfg(not(windows))]
     #[test]
     fn an_opener_that_stops_with_an_error_says_what_it_said() {
-        let exit = |code, text: &str| {
-            io::Error::other(crate::tools::Exited {
-                code: Some(code),
-                text: text.into(),
-            })
-        };
-        assert_eq!(
-            super::opener_said(exit(3, "xdg-open: no method available")).to_string(),
-            crate::t!("err.no_application")
-        );
+        let exit = |code, text: &str| io::Error::other(crate::tools::Exited { code: Some(code), text: text.into() });
+        assert_eq!(super::opener_said(exit(3, "xdg-open: no method available")).to_string(), crate::t!("err.no_application"));
         let mac = exit(1, "No application knows how to open /a/b");
-        assert_eq!(
-            super::opener_said(mac).to_string(),
-            crate::t!("err.no_application")
-        );
+        assert_eq!(super::opener_said(mac).to_string(), crate::t!("err.no_application"));
         for code in [2, 4] {
-            assert_eq!(
-                super::opener_said(exit(code, "File /a/b does not exist.\nmore")).to_string(),
-                "File /a/b does not exist."
-            );
+            assert_eq!(super::opener_said(exit(code, "File /a/b does not exist.\nmore")).to_string(), "File /a/b does not exist.");
         }
         let missing = super::opener_said(io::Error::from(io::ErrorKind::NotFound));
         assert_eq!(missing.kind(), io::ErrorKind::NotFound);
@@ -5032,23 +4103,11 @@ mod tests {
     #[test]
     fn plain_says_system_errors_in_words() {
         let e = io::Error::from_raw_os_error(if cfg!(windows) { 5 } else { 13 });
-        assert_eq!(
-            plain_line(&format!("Could not open: {e}")),
-            format!("Could not open: {}", crate::t!("oserr.permission"))
-        );
-        assert_eq!(
-            plain_line(&io::Error::from(io::ErrorKind::NotFound).to_string()),
-            crate::t!("oserr.not_found")
-        );
-        assert_eq!(
-            plain_line("/a/b: entity not found"),
-            format!("/a/b: {}", crate::t!("oserr.not_found"))
-        );
+        assert_eq!(plain_line(&format!("Could not open: {e}")), format!("Could not open: {}", crate::t!("oserr.permission")));
+        assert_eq!(plain_line(&io::Error::from(io::ErrorKind::NotFound).to_string()), crate::t!("oserr.not_found"));
+        assert_eq!(plain_line("/a/b: entity not found"), format!("/a/b: {}", crate::t!("oserr.not_found")));
         // Only the first line: an opener's stderr can run long.
-        assert_eq!(
-            plain_words("\nxdg-open: no method available\nmore\n"),
-            "xdg-open: no method available"
-        );
+        assert_eq!(plain_words("\nxdg-open: no method available\nmore\n"), "xdg-open: no method available");
         // Not a system error: left as it is.
         assert_eq!(plain_words("Copied 3 items"), "Copied 3 items");
     }
@@ -5072,19 +4131,12 @@ mod tests {
         std::os::unix::fs::symlink("loop2", d.join("loop1")).unwrap();
         std::os::unix::fs::symlink("loop1", d.join("loop2")).unwrap();
         fs::write(d.join("run.sh"), b"#!/bin/sh\n").unwrap();
-        fs::set_permissions(
-            d.join("run.sh"),
-            std::os::unix::fs::PermissionsExt::from_mode(0o755),
-        )
-        .unwrap();
+        fs::set_permissions(d.join("run.sh"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         std::os::unix::fs::symlink("run.sh", d.join("run-link")).unwrap();
         let all = list(&d, true).unwrap();
         let exec = |n: &str| all.iter().find(|e| e.name == n).unwrap().is_exec;
         assert!(!exec("gone") && !exec("loop1") && !exec("loop2"));
-        assert!(
-            exec("run.sh") && exec("run-link"),
-            "a link to a program is one"
-        );
+        assert!(exec("run.sh") && exec("run-link"), "a link to a program is one");
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -5321,8 +4373,7 @@ mod tests {
         let mut w = Watch::default();
         w.set(vec![d.clone()]);
         let heard = |w: &mut Watch, what: &dyn Fn(&[PathBuf]) -> bool| {
-            let end =
-                std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));
+            let end = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));
             let mut got: Vec<PathBuf> = vec![];
             while !what(&got) && std::time::Instant::now() < end {
                 std::thread::sleep(std::time::Duration::from_millis(50));
@@ -5332,18 +4383,10 @@ mod tests {
         };
         std::fs::remove_dir_all(&d).unwrap();
         std::fs::create_dir_all(&d).unwrap();
-        let got = heard(&mut w, &|got| {
-            !changed_dirs(std::slice::from_ref(&d), got).is_empty()
-        });
-        assert!(
-            !changed_dirs(std::slice::from_ref(&d), &got).is_empty(),
-            "made again: {got:?}"
-        );
+        let got = heard(&mut w, &|got| !changed_dirs(std::slice::from_ref(&d), got).is_empty());
+        assert!(!changed_dirs(std::slice::from_ref(&d), &got).is_empty(), "made again: {got:?}");
         std::fs::write(d.join("after.txt"), "x").unwrap();
-        let after = |got: &[PathBuf]| {
-            got.iter()
-                .any(|p| p.file_name().is_some_and(|n| n == "after.txt"))
-        };
+        let after = |got: &[PathBuf]| got.iter().any(|p| p.file_name().is_some_and(|n| n == "after.txt"));
         let got = heard(&mut w, &after);
         assert!(after(&got), "written into the new folder: {got:?}");
         std::fs::remove_dir_all(d).unwrap();
@@ -5359,11 +4402,7 @@ mod tests {
         let watched = watch_dirs(&mut w, &[], std::slice::from_ref(&d), &[]);
         assert!(watched.is_empty(), "not there: not watched");
         std::fs::create_dir_all(&d).unwrap();
-        assert_eq!(
-            watch_dirs(&mut w, &watched, std::slice::from_ref(&d), &[]),
-            [d.clone()],
-            "there now: watched"
-        );
+        assert_eq!(watch_dirs(&mut w, &watched, std::slice::from_ref(&d), &[]), [d.clone()], "there now: watched");
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -5379,16 +4418,9 @@ mod tests {
         let mut w = Watch::default();
         w.set(vec![dir.clone()]);
         let heard = |w: &mut Watch, dir: &PathBuf, name: &str| {
-            let end =
-                std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));
+            let end = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));
             // kqueue and event ports name the folder and only its first entry.
-            let folder_only = cfg!(any(
-                target_os = "freebsd",
-                target_os = "netbsd",
-                target_os = "openbsd",
-                target_os = "illumos",
-                target_os = "solaris"
-            ));
+            let folder_only = cfg!(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd", target_os = "illumos", target_os = "solaris"));
             let mut got: Vec<PathBuf> = vec![];
             while !(!changed_dirs(std::slice::from_ref(&dir), &got).is_empty()
                 && (folder_only || got.iter().any(|p| p.file_name().is_some_and(|n| n == name))))
@@ -5401,27 +4433,16 @@ mod tests {
         };
         std::fs::write(dir.join("new.txt"), "x").unwrap();
         let got = heard(&mut w, &dir, "new.txt");
-        assert_eq!(
-            changed_dirs(std::slice::from_ref(&dir), &got),
-            [&dir],
-            "written: {got:?}"
-        );
+        assert_eq!(changed_dirs(std::slice::from_ref(&dir), &got), [&dir], "written: {got:?}");
         std::fs::rename(d.join("elsewhere.part"), dir.join("done.txt")).unwrap();
         let got = heard(&mut w, &dir, "done.txt");
-        assert_eq!(
-            changed_dirs(std::slice::from_ref(&dir), &got),
-            [&dir],
-            "renamed in: {got:?}"
-        );
+        assert_eq!(changed_dirs(std::slice::from_ref(&dir), &got), [&dir], "renamed in: {got:?}");
         // A folder gone is still named, by its parent's real path: macOS only, the one system
         // that names changes by it (Windows' real path is the `\\?\` form, never in an event).
         if cfg!(target_os = "macos") {
             let gone = d.join("gone");
             let real_gone = std::fs::canonicalize(&d).unwrap().join("gone");
-            assert_eq!(
-                changed_dirs(std::slice::from_ref(&gone), &[real_gone]),
-                [&gone]
-            );
+            assert_eq!(changed_dirs(std::slice::from_ref(&gone), &[real_gone]), [&gone]);
         }
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -5481,36 +4502,18 @@ mod tests {
             e("x.txt", false, 10),
             e("y.txt", false, 20),
         ];
-        let measured: std::collections::HashMap<PathBuf, u64> =
-            [("one", 1 << 20), ("fifty", 50 << 20), ("five-g", 5 << 30)]
-                .map(|(n, b)| (PathBuf::from("/d").join(n), b))
-                .into();
+        let measured: std::collections::HashMap<PathBuf, u64> = [("one", 1 << 20), ("fifty", 50 << 20), ("five-g", 5 << 30)]
+            .map(|(n, b)| (PathBuf::from("/d").join(n), b))
+            .into();
         let order = |measured: &std::collections::HashMap<PathBuf, u64>, reverse: bool| {
             let mut v = all.to_vec();
             sort_in(Path::new("/d"), &mut v, SortKey::Size, reverse, measured);
             v.iter().map(|e| e.name.clone()).collect::<Vec<_>>()
         };
-        assert_eq!(
-            order(&measured, false),
-            [
-                "..", "five-g", "fifty", "one", "a-new", "b-new", "y.txt", "x.txt"
-            ],
-            "unmeasured after, by name"
-        );
-        assert_eq!(
-            order(&measured, true),
-            [
-                "..", "one", "fifty", "five-g", "a-new", "b-new", "x.txt", "y.txt"
-            ],
-            "unmeasured last either way"
-        );
+        assert_eq!(order(&measured, false), ["..", "five-g", "fifty", "one", "a-new", "b-new", "y.txt", "x.txt"], "unmeasured after, by name");
+        assert_eq!(order(&measured, true), ["..", "one", "fifty", "five-g", "a-new", "b-new", "x.txt", "y.txt"], "unmeasured last either way");
         // Folder sizes off: nothing measured, folders by name, never by their entry size.
-        assert_eq!(
-            order(&Default::default(), false),
-            [
-                "..", "a-new", "b-new", "fifty", "five-g", "one", "y.txt", "x.txt"
-            ]
-        );
+        assert_eq!(order(&Default::default(), false), ["..", "a-new", "b-new", "fifty", "five-g", "one", "y.txt", "x.txt"]);
         let mut v = all.to_vec();
         sort(&mut v, SortKey::Size, false);
         assert_eq!(v[1].name, "a-new");
@@ -5518,13 +4521,7 @@ mod tests {
         let d = tmp("size-sort");
         fs::write(d.join("a.zip"), "").unwrap();
         let mut v = all.to_vec();
-        sort_in(
-            &d.join("a.zip"),
-            &mut v,
-            SortKey::Size,
-            false,
-            &Default::default(),
-        );
+        sort_in(&d.join("a.zip"), &mut v, SortKey::Size, false, &Default::default());
         assert_eq!(v[1].name, "b-new");
         fs::remove_dir_all(d).unwrap();
     }
@@ -5560,55 +4557,33 @@ mod tests {
             SortKey::Commit,
         ] {
             let mut v = git.to_vec();
-            sort_in(
-                Path::new("/r/src/main.rs/@history"),
-                &mut v,
-                key,
-                false,
-                &Default::default(),
-            );
+            sort_in(Path::new("/r/src/main.rs/@history"), &mut v, key, false, &Default::default());
             assert_eq!(order(&v), ["..", "f0", "a1", "be", "0d"], "{key:?}");
         }
         // Reversed too, and in every branch's history: its graph is drawn in git's order.
         for dir in ["/r/src/main.rs/@history", "/r/src/@history/@all"] {
             let mut v = git.to_vec();
-            sort_in(
-                Path::new(dir),
-                &mut v,
-                SortKey::Name,
-                true,
-                &Default::default(),
-            );
+            sort_in(Path::new(dir), &mut v, SortKey::Name, true, &Default::default());
             assert_eq!(order(&v), ["..", "f0", "a1", "be", "0d"]);
         }
         // Anywhere else, as asked.
         let mut v = git.to_vec();
-        sort_in(
-            Path::new("/r/src"),
-            &mut v,
-            SortKey::Name,
-            false,
-            &Default::default(),
-        );
+        sort_in(Path::new("/r/src"), &mut v, SortKey::Name, false, &Default::default());
         assert_eq!(order(&v), ["..", "0d", "a1", "be", "f0"]);
     }
 
     #[test]
     fn fs_natural_order() {
         let names = |v: &[Entry]| v.iter().map(|e| e.name.clone()).collect::<Vec<_>>();
-        let mut v: Vec<Entry> = [
-            "x9z", "file10", "B", "file010a", "ab", "file2", "a", "x9y", "abc",
-        ]
-        .into_iter()
-        .map(|n| Entry {
-            name: n.into(),
-            ..Default::default()
-        })
-        .collect();
+        let mut v: Vec<Entry> = ["x9z", "file10", "B", "file010a", "ab", "file2", "a", "x9y", "abc"]
+            .into_iter()
+            .map(|n| Entry {
+                name: n.into(),
+                ..Default::default()
+            })
+            .collect();
         sort(&mut v, SortKey::Name, false);
-        let want = [
-            "a", "ab", "abc", "B", "file2", "file10", "file010a", "x9y", "x9z",
-        ];
+        let want = ["a", "ab", "abc", "B", "file2", "file10", "file010a", "x9y", "x9z"];
         assert_eq!(names(&v), want);
         sort(&mut v, SortKey::Name, true);
         assert_eq!(names(&v), want.iter().rev().copied().collect::<Vec<_>>());
@@ -5702,66 +4677,31 @@ mod tests {
         mkdir(&d.join("src")).unwrap();
         fs::write(d.join("src/real.txt"), "x").unwrap();
         let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
-        fs::File::open(d.join("src/real.txt"))
-            .unwrap()
-            .set_modified(old)
-            .unwrap();
+        fs::File::open(d.join("src/real.txt")).unwrap().set_modified(old).unwrap();
         let pipe = std::ffi::CString::new(d.join("src/pipe").as_os_str().as_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o600) }, 0);
         // A pipe is refused, not waited on for ever; the folder it is in leaves nothing behind,
         // so trying again is not refused as "exists".
         let err = |r: io::Result<PathBuf>| r.unwrap_err().kind();
-        assert_eq!(
-            err(copy(&d.join("src/pipe"), &d)),
-            io::ErrorKind::Unsupported
-        );
-        assert_eq!(
-            err(copy(&d.join("src"), &d.join("out"))),
-            io::ErrorKind::Unsupported
-        );
-        assert_eq!(
-            fs::read_dir(&d).unwrap().count(),
-            1,
-            "no copy, no passing name"
-        );
+        assert_eq!(err(copy(&d.join("src/pipe"), &d)), io::ErrorKind::Unsupported);
+        assert_eq!(err(copy(&d.join("src"), &d.join("out"))), io::ErrorKind::Unsupported);
+        assert_eq!(fs::read_dir(&d).unwrap().count(), 1, "no copy, no passing name");
         fs::remove_file(d.join("src/pipe")).unwrap();
         copy(&d.join("src"), &d.join("out")).unwrap();
-        assert_eq!(
-            fs::metadata(d.join("out/real.txt"))
-                .unwrap()
-                .modified()
-                .unwrap(),
-            old
-        );
+        assert_eq!(fs::metadata(d.join("out/real.txt")).unwrap().modified().unwrap(), old);
         // Moved into a zip, a link the zip would leave out stops the move before anything is
         // deleted.
         std::os::unix::fs::symlink("real.txt", d.join("src/lnk")).unwrap();
         crate::archive::create(&d.join("a.zip"), &[d.join("out/real.txt")]).unwrap();
-        assert_eq!(
-            err(rename(&d.join("src"), &d.join("a.zip"))),
-            io::ErrorKind::Unsupported
-        );
-        assert!(
-            fs::symlink_metadata(d.join("src/lnk"))
-                .unwrap()
-                .is_symlink()
-        );
+        assert_eq!(err(rename(&d.join("src"), &d.join("a.zip"))), io::ErrorKind::Unsupported);
+        assert!(fs::symlink_metadata(d.join("src/lnk")).unwrap().is_symlink());
         assert!(d.join("src/real.txt").exists());
         fs::remove_dir_all(d).unwrap();
     }
 
     /// What a put from another disk is not handed (#978): a pipe, and a folder holding one; a
     /// link goes as a link (#997), alone or inside a folder.
-    #[cfg(all(
-        unix,
-        not(any(
-            target_os = "macos",
-            target_os = "ios",
-            target_os = "android",
-            target_os = "illumos",
-            target_os = "solaris"
-        ))
-    ))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
     #[test]
     fn a_put_from_another_disk_is_not_handed_pipes() {
         use std::os::unix::ffi::OsStrExt;
@@ -5800,24 +4740,12 @@ mod tests {
         let moved = rename(&d.join("src"), &d.join("dst"));
         ACROSS.set(false);
         moved.unwrap();
-        assert!(
-            fs::symlink_metadata(d.join("src")).is_err(),
-            "not left behind"
-        );
-        assert!(
-            fs::symlink_metadata(d.join("dst/link"))
-                .unwrap()
-                .file_type()
-                .is_symlink()
-        );
+        assert!(fs::symlink_metadata(d.join("src")).is_err(), "not left behind");
+        assert!(fs::symlink_metadata(d.join("dst/link")).unwrap().file_type().is_symlink());
         // Still a junction, which needs no right of its own, not a symbolic link (#1049).
         #[cfg(windows)]
         assert!(junction_data(&d.join("dst/link")).unwrap().is_some());
-        assert_eq!(
-            fs::read_to_string(d.join("dst/link/keep.txt")).unwrap(),
-            "k",
-            "it leads where it did"
-        );
+        assert_eq!(fs::read_to_string(d.join("dst/link/keep.txt")).unwrap(), "k", "it leads where it did");
         // Copied (F5) too, and never made onto what is there.
         copy(&d.join("dst"), &d.join("copied")).unwrap();
         #[cfg(windows)]
@@ -5847,19 +4775,13 @@ mod tests {
         let err = |r: io::Result<PathBuf>| r.unwrap_err().kind();
         assert_eq!(err(rename(&zp, &zp)), io::ErrorKind::InvalidInput);
         assert_eq!(err(copy(&zp, &zp)), io::ErrorKind::InvalidInput);
-        assert_eq!(
-            err(rename(&d.join("box"), &zp)),
-            io::ErrorKind::InvalidInput
-        );
+        assert_eq!(err(rename(&d.join("box"), &zp)), io::ErrorKind::InvalidInput);
         assert_eq!(err(copy(&d.join("box"), &zp)), io::ErrorKind::InvalidInput);
         #[cfg(unix)]
         {
             // Reached through a link to it, too.
             std::os::unix::fs::symlink(&zp, d.join("lnk.zip")).unwrap();
-            assert_eq!(
-                err(rename(&zp, &d.join("lnk.zip"))),
-                io::ErrorKind::InvalidInput
-            );
+            assert_eq!(err(rename(&zp, &d.join("lnk.zip"))), io::ErrorKind::InvalidInput);
             fs::remove_file(d.join("lnk.zip")).unwrap();
         }
         // Its own name in another case, where case does not count: renamed, not lost.
@@ -5871,10 +4793,7 @@ mod tests {
         {
             // Another name of the same file (a hard link) is no case rename: refused, both kept.
             fs::hard_link(&zp, d.join("box/h.zip")).unwrap();
-            assert_eq!(
-                err(rename(&zp, &d.join("box/h.zip"))),
-                io::ErrorKind::InvalidInput
-            );
+            assert_eq!(err(rename(&zp, &d.join("box/h.zip"))), io::ErrorKind::InvalidInput);
             assert!(zp.exists());
             fs::remove_file(d.join("box/h.zip")).unwrap();
         }
@@ -5884,13 +4803,7 @@ mod tests {
         fs::write(d.join("b.txt"), "b").unwrap();
         rename(&d.join("b.txt"), &zp).unwrap();
         assert!(!d.join("b.txt").exists());
-        assert!(
-            list_with_archive(&zp, true)
-                .unwrap()
-                .0
-                .iter()
-                .any(|e| e.name == "b.txt")
-        );
+        assert!(list_with_archive(&zp, true).unwrap().0.iter().any(|e| e.name == "b.txt"));
         fs::remove_dir_all(d).unwrap();
     }
 

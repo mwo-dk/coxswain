@@ -1413,8 +1413,7 @@ fn a_bom_and_provenance_inside_an_archive_are_read_with_no_copy() {
     let (bom_file, statement) = (d.join("keycloak.cdx.json"), d.join("statement-v1.json"));
     std::fs::copy(fixture("cbomkit/keycloak.cdx.json"), &bom_file).unwrap();
     std::fs::copy(
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("src/provenance/testdata/made/statement-v1.json"),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/provenance/testdata/made/statement-v1.json"),
         &statement,
     )
     .unwrap();
@@ -1423,37 +1422,20 @@ fn a_bom_and_provenance_inside_an_archive_are_read_with_no_copy() {
     let written = || -> u64 {
         fn walk(p: &std::path::Path) -> u64 {
             std::fs::read_dir(p).map_or(0, |r| {
-                r.flatten()
-                    .map(|e| {
-                        if e.path().is_dir() {
-                            walk(&e.path())
-                        } else {
-                            e.metadata().map_or(0, |m| m.len())
-                        }
-                    })
-                    .sum()
+                r.flatten().map(|e| if e.path().is_dir() { walk(&e.path()) } else { e.metadata().map_or(0, |m| m.len()) }).sum()
             })
         }
         // This thread's peek folder, looked at without `peek_folder`, which empties it.
-        let peek = crate::helper::folder()
-            .unwrap()
-            .join(format!("peek-{:?}", std::thread::current().id()));
+        let peek = crate::helper::folder().unwrap().join(format!("peek-{:?}", std::thread::current().id()));
         walk(&peek.join(crate::spill::run()))
     };
     let before = written();
     let inside = load(&zip.join("keycloak.cdx.json")).unwrap();
     assert_eq!(inside.nodes.len(), load(&bom_file).unwrap().nodes.len());
     let a = crate::provenance::load(&zip.join("statement-v1.json")).unwrap();
-    assert_eq!(
-        a.entries.len(),
-        crate::provenance::load(&statement).unwrap().entries.len()
-    );
+    assert_eq!(a.entries.len(), crate::provenance::load(&statement).unwrap().entries.len());
     assert_eq!(written(), before, "nothing was copied to the disk");
     // The way it was read before: a copy of the whole file in the cache.
     crate::archive::peek(&zip.join("keycloak.cdx.json")).unwrap();
-    assert_eq!(
-        written(),
-        before + std::fs::metadata(&bom_file).unwrap().len(),
-        "the measure sees a copy"
-    );
+    assert_eq!(written(), before + std::fs::metadata(&bom_file).unwrap().len(), "the measure sees a copy");
 }

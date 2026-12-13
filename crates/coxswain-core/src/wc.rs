@@ -26,22 +26,16 @@ fn mark(st: &mut Status, path: PathBuf, kind: Kind) {
         _ => s.staged += 1,
     }
     let root = st.root.clone();
-    st.files.insert(
-        path.clone(),
-        FileStatus {
-            kind,
-            staged: false,
-        },
-    );
+    st.files.insert(path.clone(), FileStatus { kind, staged: false });
     for dir in path
         .ancestors()
         .skip(1)
         .take_while(|d| d.starts_with(&root) && *d != root)
     {
-        let e = st.files.entry(dir.to_path_buf()).or_insert(FileStatus {
-            kind,
-            staged: false,
-        });
+        let e = st
+            .files
+            .entry(dir.to_path_buf())
+            .or_insert(FileStatus { kind, staged: false });
         e.kind = e.kind.max(kind);
     }
 }
@@ -75,24 +69,8 @@ fn mtime(meta: &std::fs::Metadata) -> Option<(i64, i64)> {
 
 /// What Subversion ignores unless told otherwise (`global-ignores`).
 const SVN_IGNORES: &[&str] = &[
-    "*.o",
-    "*.lo",
-    "*.la",
-    "*.al",
-    ".libs",
-    "*.so",
-    "*.a",
-    "*.pyc",
-    "*.pyo",
-    "__pycache__",
-    "*.rej",
-    "*~",
-    "#*#",
-    ".#*",
-    ".*.swp",
-    ".DS_Store",
-    "Thumbs.db",
-    "thumbs.db",
+    "*.o", "*.lo", "*.la", "*.al", ".libs", "*.so", "*.a", "*.pyc", "*.pyo", "__pycache__",
+    "*.rej", "*~", "#*#", ".#*", ".*.swp", ".DS_Store", "Thumbs.db", "thumbs.db",
 ];
 
 /// The top of the Subversion working copy `dir` is in: the nearest folder with `.svn` holding
@@ -115,10 +93,7 @@ fn skel(b: &[u8]) -> Vec<String> {
                 while i < b.len() && b[i].is_ascii_digit() {
                     i += 1;
                 }
-                let n: usize = std::str::from_utf8(&b[start..i])
-                    .ok()
-                    .and_then(|s| s.parse().ok())
-                    .unwrap_or(0);
+                let n: usize = std::str::from_utf8(&b[start..i]).ok().and_then(|s| s.parse().ok()).unwrap_or(0);
                 if b.get(i).is_some_and(|c| c.is_ascii_whitespace()) {
                     i += 1;
                     let end = (i + n).min(b.len());
@@ -143,10 +118,7 @@ fn skel(b: &[u8]) -> Vec<String> {
 /// A property of a skel of properties.
 fn prop(props: &[u8], name: &str) -> Option<String> {
     let atoms = skel(props);
-    atoms
-        .chunks(2)
-        .find(|kv| kv[0] == name)
-        .and_then(|kv| kv.get(1).cloned())
+    atoms.chunks(2).find(|kv| kv[0] == name).and_then(|kv| kv.get(1).cloned())
 }
 
 /// What the line says of a repository path: `trunk`, a branch's or tag's name, else its last
@@ -158,9 +130,7 @@ fn svn_branch(repos_path: &str) -> String {
     {
         return name.to_string();
     }
-    parts
-        .last()
-        .map_or_else(|| "/".to_string(), |s| s.to_string())
+    parts.last().map_or_else(|| "/".to_string(), |s| s.to_string())
 }
 
 struct Node {
@@ -188,19 +158,13 @@ fn svn_db(db: &Path) -> Option<rusqlite::Connection> {
             | rusqlite::OpenFlags::SQLITE_OPEN_URI,
     )
     .ok()?;
-    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)
-        .ok()?;
-    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)
-        .ok()?;
-    conn.execute_batch("PRAGMA trusted_schema = OFF; PRAGMA query_only = ON;")
-        .ok()?;
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true).ok()?;
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false).ok()?;
+    conn.execute_batch("PRAGMA trusted_schema = OFF; PRAGMA query_only = ON;").ok()?;
     let _ = conn.busy_timeout(std::time::Duration::from_millis(500));
     let start = std::time::Instant::now();
-    conn.progress_handler(
-        10_000,
-        Some(move || start.elapsed() > std::time::Duration::from_secs(2)),
-    )
-    .ok()?;
+    conn.progress_handler(10_000, Some(move || start.elapsed() > std::time::Duration::from_secs(2)))
+        .ok()?;
     let plain: i64 = conn
         .query_row(
             "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND lower(name) IN ('nodes', 'actual_node')",
@@ -223,11 +187,7 @@ fn svn_db(db: &Path) -> Option<rusqlite::Connection> {
 /// would name another file.
 fn file_uri(path: &Path) -> Option<String> {
     let p = path.to_str()?.replace('\\', "/");
-    let p = if p.starts_with('/') {
-        p
-    } else {
-        format!("/{p}")
-    };
+    let p = if p.starts_with('/') { p } else { format!("/{p}") };
     let mut out = String::from("file:");
     for b in p.bytes() {
         if b.is_ascii_alphanumeric() || b"-._~/".contains(&b) || (cfg!(windows) && b == b':') {
@@ -245,9 +205,7 @@ fn safe_relpath(rel: &str) -> bool {
     rel.is_empty()
         || (!rel.contains(['\\', '\0'])
             && !(cfg!(windows) && rel.contains(':'))
-            && rel
-                .split('/')
-                .all(|c| !c.is_empty() && c != "." && c != ".."))
+            && rel.split('/').all(|c| !c.is_empty() && c != "." && c != ".."))
 }
 
 /// The SHA-1 of a `$sha1$…` checksum: 40 hex digits, or none.
@@ -301,11 +259,7 @@ pub fn svn_status(root: &Path) -> Option<Status> {
             if !safe_relpath(&path) {
                 continue;
             }
-            if node
-                .checksum
-                .as_deref()
-                .is_some_and(|c| sha1_of(c).is_none())
-            {
+            if node.checksum.as_deref().is_some_and(|c| sha1_of(c).is_none()) {
                 node.checksum = None;
             }
             if path.is_empty() && node.op_depth == 0 {
@@ -374,9 +328,7 @@ pub fn svn_status(root: &Path) -> Option<Status> {
             }
             "normal" => match std::fs::symlink_metadata(&path) {
                 Err(_) => Some(Kind::Deleted),
-                Ok(meta) if n.kind == "file" => {
-                    svn_changed(root, n, &path, &meta).then_some(Kind::Modified)
-                }
+                Ok(meta) if n.kind == "file" => svn_changed(root, n, &path, &meta).then_some(Kind::Modified),
                 Ok(_) => None,
             },
             _ => None,
@@ -396,36 +348,20 @@ pub fn svn_status(root: &Path) -> Option<Status> {
             .or_else(|| nodes.get(&rel).and_then(|n| n.props.as_ref()));
         let mut patterns: Vec<String> = SVN_IGNORES.iter().map(|s| s.to_string()).collect();
         if let Some(ignore) = props.and_then(|p| prop(p, "svn:ignore")) {
-            patterns.extend(
-                ignore
-                    .lines()
-                    .map(str::trim)
-                    .filter(|l| !l.is_empty())
-                    .map(String::from),
-            );
+            patterns.extend(ignore.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from));
         }
-        let Ok(read) = std::fs::read_dir(&dir) else {
-            continue;
-        };
+        let Ok(read) = std::fs::read_dir(&dir) else { continue };
         // ponytail: 100k unknown entries a folder at most; enough for any working copy one browses.
         for e in read.flatten().take(100_000) {
             let name = e.file_name().to_string_lossy().into_owned();
             if name == ".svn" {
                 continue;
             }
-            let child = if rel.is_empty() {
-                name.clone()
-            } else {
-                format!("{rel}/{name}")
-            };
+            let child = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
             if nodes.contains_key(&child) {
                 continue;
             }
-            let kind = if ignored(&name, &patterns) {
-                Kind::Ignored
-            } else {
-                Kind::Untracked
-            };
+            let kind = if ignored(&name, &patterns) { Kind::Ignored } else { Kind::Untracked };
             mark(&mut st, e.path(), kind);
         }
     }
@@ -456,7 +392,9 @@ fn svn_changed(root: &Path, n: &Node, path: &Path, meta: &std::fs::Metadata) -> 
     if !std::fs::symlink_metadata(&store).is_ok_and(|m| m.is_dir()) {
         return true;
     }
-    let pristine = store.join(&sha[..2]).join(format!("{sha}.svn-base"));
+    let pristine = store
+        .join(&sha[..2])
+        .join(format!("{sha}.svn-base"));
     let cap = n.size.map_or(meta.len(), |s| s.max(0) as u64);
     match (open_plain(&pristine), open_plain(path)) {
         (Ok(a), Ok(b)) => !same_bytes(a, b, cap),
@@ -523,17 +461,11 @@ fn svn_url(root: &Path) -> Option<String> {
 /// A host name as a server is named: letters, digits, `.`, `-`, `_`, never starting with `-`
 /// (an option to ssh), or an IPv6 address in brackets.
 fn host_ok(h: &str) -> bool {
-    let v6 = h.starts_with('[')
-        && h.ends_with(']')
-        && h.len() > 2
-        && h[1..h.len() - 1]
-            .bytes()
-            .all(|b| b.is_ascii_hexdigit() || b == b':');
+    let v6 = h.starts_with('[') && h.ends_with(']') && h.len() > 2 && h[1..h.len() - 1].bytes().all(|b| b.is_ascii_hexdigit() || b == b':');
     v6 || (!h.is_empty()
         && !h.starts_with('-')
         && h.len() <= 253
-        && h.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')))
+        && h.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')))
 }
 
 /// The server of a Subversion repository URL, as the question names it: `https://host[:port]`
@@ -551,23 +483,16 @@ pub fn svn_server_of(url: &str) -> Option<String> {
         return None;
     }
     let auth = rest.split('/').next()?;
-    let (user, hostport) = auth
-        .rsplit_once('@')
-        .map_or((None, auth), |(u, h)| (Some(u), h));
+    let (user, hostport) = auth.rsplit_once('@').map_or((None, auth), |(u, h)| (Some(u), h));
     // A user is no option to ssh, written plainly or `%`-escaped.
-    if user.is_some_and(|u| {
-        u.starts_with('-') || u.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("%2d"))
-    }) {
+    if user.is_some_and(|u| u.starts_with('-') || u.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("%2d"))) {
         return None;
     }
     let (host, port) = match hostport.rsplit_once(':') {
         Some((h, p)) if !h.ends_with(':') && !p.contains(']') => (h, Some(p)),
         _ => (hostport, None),
     };
-    if !host_ok(host)
-        || port
-            .is_some_and(|p| p.is_empty() || p.len() > 5 || !p.bytes().all(|b| b.is_ascii_digit()))
-    {
+    if !host_ok(host) || port.is_some_and(|p| p.is_empty() || p.len() > 5 || !p.bytes().all(|b| b.is_ascii_digit())) {
         return None;
     }
     Some(match port {
@@ -585,11 +510,7 @@ pub fn allow(servers: &[String]) {
 }
 
 fn allowed(server: &str) -> bool {
-    ALLOWED
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .iter()
-        .any(|s| s == server)
+    ALLOWED.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|s| s == server)
 }
 
 /// The server the history of the Subversion or CVS working copy `path` is in is read from,
@@ -627,11 +548,7 @@ pub fn ask_first(path: &Path) -> Option<Ask> {
         "svn" => ("Subversion", "svn"),
         _ => ("CVS", "cvs"),
     };
-    Some(Ask {
-        server,
-        system,
-        program,
-    })
+    Some(Ask { server, system, program })
 }
 
 /// Not said yes to: refused, naming the server.
@@ -646,11 +563,7 @@ fn not_asked(server: &str) -> io::Error {
 pub static SVN_MISSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub static CVS_MISSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-pub(crate) fn need(
-    program: &str,
-    system: &str,
-    flag: &std::sync::atomic::AtomicBool,
-) -> io::Result<()> {
+pub(crate) fn need(program: &str, system: &str, flag: &std::sync::atomic::AtomicBool) -> io::Result<()> {
     if crate::user_menu::installed(program) {
         return Ok(());
     }
@@ -669,11 +582,7 @@ const SERVER_TIME: std::time::Duration = std::time::Duration::from_secs(30);
 /// Runs `c`: at most `max` bytes of what it prints go to `out`, within `SERVER_TIME`. Returns
 /// whether it was cut, and its complaint when it failed (a run cut short was stopped, so that
 /// is no failure).
-fn run_server(
-    mut c: std::process::Command,
-    out: &mut dyn io::Write,
-    max: usize,
-) -> io::Result<(bool, Option<String>)> {
+fn run_server(mut c: std::process::Command, out: &mut dyn io::Write, max: usize) -> io::Result<(bool, Option<String>)> {
     use std::io::Read;
     c.stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
@@ -681,13 +590,7 @@ fn run_server(
         // Messages in English, dates as the tools write them by default.
         .env("LC_ALL", "C");
     let mut child = c.spawn()?;
-    let (mut stdout, mut err) = (
-        child
-            .stdout
-            .take()
-            .ok_or_else(|| io::Error::other("no output"))?,
-        child.stderr.take(),
-    );
+    let (mut stdout, mut err) = (child.stdout.take().ok_or_else(|| io::Error::other("no output"))?, child.stderr.take());
     let errs = std::thread::spawn(move || {
         let mut e = vec![];
         if let Some(err) = err.as_mut() {
@@ -727,23 +630,11 @@ fn run_server(
     // Writing failed (a full disk): that is the error.
     copied?;
     if late {
-        return Err(io::Error::new(
-            io::ErrorKind::TimedOut,
-            crate::t!("vcs.server_slow"),
-        ));
+        return Err(io::Error::new(io::ErrorKind::TimedOut, crate::t!("vcs.server_slow")));
     }
     let failed = (!status.success() && !cut).then(|| {
-        let why = String::from_utf8_lossy(&errs)
-            .trim()
-            .lines()
-            .last()
-            .unwrap_or_default()
-            .to_string();
-        if why.is_empty() {
-            "failed".to_string()
-        } else {
-            why
-        }
+        let why = String::from_utf8_lossy(&errs).trim().lines().last().unwrap_or_default().to_string();
+        if why.is_empty() { "failed".to_string() } else { why }
     });
     Ok((cut, failed))
 }
@@ -771,24 +662,13 @@ fn file_from_server(c: std::process::Command, max: usize) -> io::Result<(Vec<u8>
 
 /// A file copied out, written as it comes into `out`, never held whole: refused when the run
 /// fails or the file is larger than `OUT_MAX`.
-fn file_to(
-    c: std::process::Command,
-    out: &mut std::fs::File,
-    name: &str,
-    cap: u64,
-) -> io::Result<()> {
+fn file_to(c: std::process::Command, out: &mut std::fs::File, name: &str, cap: u64) -> io::Result<()> {
     let cap = cap.min(OUT_MAX as u64) as usize;
     match run_server(c, out, cap)? {
         (_, Some(why)) => Err(io::Error::other(why)),
         // Cut by what a drag may take in all, not by the size of one file.
-        (true, None) if cap < OUT_MAX => Err(io::Error::new(
-            io::ErrorKind::FileTooLarge,
-            crate::t!("drag.too_much"),
-        )),
-        (true, None) => Err(io::Error::new(
-            io::ErrorKind::FileTooLarge,
-            format!("{name}: larger than 1 GB"),
-        )),
+        (true, None) if cap < OUT_MAX => Err(io::Error::new(io::ErrorKind::FileTooLarge, crate::t!("drag.too_much"))),
+        (true, None) => Err(io::Error::new(io::ErrorKind::FileTooLarge, format!("{name}: larger than 1 GB"))),
         (false, None) => Ok(()),
     }
 }
@@ -835,10 +715,7 @@ fn svn_xml(xml: &[u8], mut on: impl FnMut(X)) {
 }
 
 fn attr<'a>(attrs: &'a [(String, String)], key: &str) -> Option<&'a str> {
-    attrs
-        .iter()
-        .find(|(k, _)| k == key)
-        .map(|(_, v)| v.as_str())
+    attrs.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
 }
 
 /// `svn log --xml` as commits, newest first: `r<revision>`, its time, author and first line.
@@ -848,10 +725,7 @@ pub fn parse_svn_log(xml: &[u8]) -> Vec<Commit> {
         X::Start("logentry", a) => {
             now = attr(&a, "revision")
                 .and_then(|r| r.parse::<u64>().ok())
-                .map(|rev| Commit {
-                    hash: format!("r{rev}"),
-                    ..Default::default()
-                })
+                .map(|rev| Commit { hash: format!("r{rev}"), ..Default::default() })
         }
         X::End(tag, text) => match (tag, now.as_mut()) {
             ("author", Some(c)) => c.author = text.to_string(),
@@ -902,9 +776,7 @@ fn seen(base: &Path, commits: &[Commit]) {
 
 fn seen_before(base: &Path, rev: &str) -> Option<Commit> {
     let s = SEEN.lock().unwrap_or_else(|e| e.into_inner());
-    s.iter()
-        .find(|(b, c)| b == base && !rev.is_empty() && c.hash.starts_with(rev))
-        .map(|(_, c)| c.clone())
+    s.iter().find(|(b, c)| b == base && !rev.is_empty() && c.hash.starts_with(rev)).map(|(_, c)| c.clone())
 }
 
 fn no_commit(rev: &str) -> io::Error {
@@ -921,23 +793,13 @@ fn not_in(inner: &str, rev: &str) -> io::Error {
 /// A path for a URL: every byte but letters, digits and `-._~/` percent-encoded.
 fn uri_path(p: &str) -> String {
     p.bytes()
-        .map(|b| {
-            if b.is_ascii_alphanumeric() || b"-._~/".contains(&b) {
-                (b as char).to_string()
-            } else {
-                format!("%{b:02X}")
-            }
-        })
+        .map(|b| if b.is_ascii_alphanumeric() || b"-._~/".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
         .collect()
 }
 
 /// A name a listing may show: one path part, no control characters.
 fn name_ok(n: &str) -> bool {
-    !n.is_empty()
-        && n != "."
-        && n != ".."
-        && !n.contains(['/', '\\'])
-        && !n.chars().any(char::is_control)
+    !n.is_empty() && n != "." && n != ".." && !n.contains(['/', '\\']) && !n.chars().any(char::is_control)
 }
 
 /// The Subversion working copy `base` is in, once its server was said yes to: the
@@ -950,12 +812,7 @@ fn svn_here(base: &Path) -> io::Result<(String, String, u64)> {
         return Err(not_asked(&server));
     }
     need("svn", "Subversion", &SVN_MISSING)?;
-    let rel = base
-        .strip_prefix(&root)
-        .ok()
-        .and_then(Path::to_str)
-        .ok_or_else(|| on_server("Subversion"))?
-        .replace('\\', "/");
+    let rel = base.strip_prefix(&root).ok().and_then(Path::to_str).ok_or_else(|| on_server("Subversion"))?.replace('\\', "/");
     let conn = svn_db(&root.join(".svn/wc.db")).ok_or_else(|| on_server("Subversion"))?;
     let (path, rev): (String, i64) = conn
         .query_row(
@@ -983,9 +840,7 @@ pub(crate) fn svn() -> std::process::Command {
 
 /// The revision a Subversion commit id names: `r12` is 12.
 fn svn_rev(rev: &str) -> io::Result<u64> {
-    rev.strip_prefix('r')
-        .and_then(|n| n.parse().ok())
-        .ok_or_else(|| no_commit(rev))
+    rev.strip_prefix('r').and_then(|n| n.parse().ok()).ok_or_else(|| no_commit(rev))
 }
 
 /// Where the folder `base` was at revision `n`: its URL then, traced from where it is now
@@ -994,23 +849,11 @@ fn svn_at(base: &Path, n: u64) -> io::Result<String> {
     static AT: std::sync::Mutex<Vec<((PathBuf, u64), String)>> = std::sync::Mutex::new(Vec::new());
     let (repo, url, peg) = svn_here(base)?;
     let key = (base.to_path_buf(), n);
-    if let Some((_, u)) = AT
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .iter()
-        .find(|(k, _)| *k == key)
-    {
+    if let Some((_, u)) = AT.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key) {
         return Ok(u.clone());
     }
     let mut c = svn();
-    c.args([
-        "info",
-        "--xml",
-        "-r",
-        &n.to_string(),
-        "--",
-        &format!("{url}@{peg}"),
-    ]);
+    c.args(["info", "--xml", "-r", &n.to_string(), "--", &format!("{url}@{peg}")]);
     let then = from_server(c, 1 << 20)
         .ok()
         .and_then(|(xml, _)| parse_svn_list(&xml).into_iter().next())
@@ -1018,8 +861,7 @@ fn svn_at(base: &Path, n: u64) -> io::Result<String> {
         // In the same repository: never another server.
         .filter(|u| {
             let repo = repo.trim_end_matches('/');
-            !u.chars().any(char::is_control)
-                && (u == repo || u.strip_prefix(repo).is_some_and(|r| r.starts_with('/')))
+            !u.chars().any(char::is_control) && (u == repo || u.strip_prefix(repo).is_some_and(|r| r.starts_with('/')))
         })
         .unwrap_or(url);
     let mut at = AT.lock().unwrap_or_else(|e| e.into_inner());
@@ -1049,16 +891,13 @@ fn svn_cat(url: &str, max: usize) -> io::Result<(Vec<u8>, bool)> {
 /// The history of `spec` (`.` or a name in `base`) from the Subversion server, once said yes to.
 fn svn_log(base: &Path, spec: &str, max: usize) -> io::Result<(Vec<Commit>, bool)> {
     let root = svn_root(base).ok_or_else(|| on_server("Subversion"))?;
-    let server = svn_url(&root)
-        .and_then(|u| svn_server_of(&u))
-        .ok_or_else(|| on_server("Subversion"))?;
+    let server = svn_url(&root).and_then(|u| svn_server_of(&u)).ok_or_else(|| on_server("Subversion"))?;
     if !allowed(&server) {
         return Err(not_asked(&server));
     }
     need("svn", "Subversion", &SVN_MISSING)?;
     let mut c = svn();
-    c.current_dir(base)
-        .args(["log", "--xml", "--limit", &(max + 1).to_string(), "--"]);
+    c.current_dir(base).args(["log", "--xml", "--limit", &(max + 1).to_string(), "--"]);
     // A trailing `@`: a name with `@` in it is never taken for a revision.
     c.arg(format!("{spec}@"));
     // svn starts its XML before it fails (a password it lacks, a server gone): a failure is one.
@@ -1074,26 +913,11 @@ fn svn_log(base: &Path, spec: &str, max: usize) -> io::Result<(Vec<Commit>, bool
 /// itself; what `cat` fetches it by). Never outside `to` nor a repository's folder there
 /// (`vcs::safe_out`); each file and folder gets `when` as its time. Files only: links and the
 /// executable bit are not carried over. `cat` gets the bytes still allowed of `max` in all.
-fn write_out(
-    to: &Path,
-    when: std::time::SystemTime,
-    files: Vec<(String, String)>,
-    max: u64,
-    cat: impl Fn(&str, &mut std::fs::File, u64) -> io::Result<()>,
-) -> io::Result<()> {
+fn write_out(to: &Path, when: std::time::SystemTime, files: Vec<(String, String)>, max: u64, cat: impl Fn(&str, &mut std::fs::File, u64) -> io::Result<()>) -> io::Result<()> {
     let files: Vec<(PathBuf, String)> = files
         .into_iter()
         .filter(|(rest, _)| crate::vcs::safe_out(rest))
-        .map(|(rest, src)| {
-            (
-                if rest.is_empty() {
-                    to.to_path_buf()
-                } else {
-                    to.join(rest)
-                },
-                src,
-            )
-        })
+        .map(|(rest, src)| (if rest.is_empty() { to.to_path_buf() } else { to.join(rest) }, src))
         .collect();
     // ponytail: one program run a file; one batch read if large folders copied out are slow.
     let mut used = 0;
@@ -1134,9 +958,7 @@ fn svn_out(at: &At, rev: &str) -> io::Result<Vec<(String, String, u64)>> {
     let url = svn_url_at(&at.base, n, &at.inner)?;
     let mut c = svn();
     c.args(["info", "--xml", "--", &url]);
-    let is_dir = parse_svn_list(&file_from_server(c, 1 << 20)?.0)
-        .first()
-        .is_some_and(|e| e.1);
+    let is_dir = parse_svn_list(&file_from_server(c, 1 << 20)?.0).first().is_some_and(|e| e.1);
     let mut c = svn();
     c.args(["list", "--xml"]);
     if is_dir {
@@ -1145,10 +967,7 @@ fn svn_out(at: &At, rev: &str) -> io::Result<Vec<(String, String, u64)>> {
     c.args(["--", &url]);
     let (xml, cut) = file_from_server(c, SERVER_MAX)?;
     if cut {
-        return Err(io::Error::new(
-            io::ErrorKind::FileTooLarge,
-            "svn list: more than 32 MB",
-        ));
+        return Err(io::Error::new(io::ErrorKind::FileTooLarge, "svn list: more than 32 MB"));
     }
     let list = parse_svn_list(&xml);
     let files: Vec<(String, String, u64)> = if is_dir {
@@ -1158,10 +977,7 @@ fn svn_out(at: &At, rev: &str) -> io::Result<Vec<(String, String, u64)>> {
             .map(|(p, _, size)| (p.clone(), format!("{at_url}/{}@{n}", uri_path(&p)), size))
             .collect()
     } else {
-        list.into_iter()
-            .take(1)
-            .map(|(.., size)| (String::new(), url.clone(), size))
-            .collect()
+        list.into_iter().take(1).map(|(.., size)| (String::new(), url.clone(), size)).collect()
     };
     if files.is_empty() {
         return Err(not_in(&at.inner, rev));
@@ -1174,9 +990,7 @@ fn svn_out(at: &At, rev: &str) -> io::Result<Vec<(String, String, u64)>> {
 /// comes, never held whole.
 pub(crate) fn measure(at: &At, rev: &str) -> io::Result<(u64, usize)> {
     if crate::vcs::of(&at.base).name() == "svn" {
-        return Ok(svn_out(at, rev)?
-            .iter()
-            .fold((0, 0), |(b, n), f| (b + f.2, n + 1)));
+        return Ok(svn_out(at, rev)?.iter().fold((0, 0), |(b, n), f| (b + f.2, n + 1)));
     }
     Ok((0, cvs_out(&*cvs_known(&at.base)?, at, rev)?.len()))
 }
@@ -1200,26 +1014,12 @@ impl Vcs for Svn {
         }
         let (repo, ..) = svn_here(base)?;
         let mut c = svn();
-        c.args([
-            "log",
-            "--xml",
-            "-r",
-            &n.to_string(),
-            "--limit",
-            "1",
-            "--",
-            &format!("{repo}@{n}"),
-        ]);
+        c.args(["log", "--xml", "-r", &n.to_string(), "--limit", "1", "--", &format!("{repo}@{n}")]);
         let found = parse_svn_log(&file_from_server(c, 1 << 20)?.0);
         seen(base, &found);
         found.into_iter().next().ok_or_else(|| no_commit(rev))
     }
-    fn tree(
-        &self,
-        base: &Path,
-        rev: &str,
-        inner: &str,
-    ) -> io::Result<Vec<(String, &'static str, u64)>> {
+    fn tree(&self, base: &Path, rev: &str, inner: &str) -> io::Result<Vec<(String, &'static str, u64)>> {
         let n = svn_rev(rev)?;
         let mut c = svn();
         c.args(["list", "--xml", "--", &svn_url_at(base, n, inner)?]);
@@ -1237,23 +1037,13 @@ impl Vcs for Svn {
         let n = svn_rev(rev)?;
         let mut c = svn();
         // `--internal-diff`: never the diff program the user's own config names.
-        c.args([
-            "diff",
-            "--internal-diff",
-            "-c",
-            &n.to_string(),
-            "--",
-            &svn_url_at(base, n, inner)?,
-        ]);
+        c.args(["diff", "--internal-diff", "-c", &n.to_string(), "--", &svn_url_at(base, n, inner)?]);
         let (out, cut) = from_server(c, DIFF_MAX)?;
         Ok(cut_note(out, cut))
     }
     fn export(&self, at: &At, rev: &str, to: &Path, max: u64) -> io::Result<()> {
         let when = crate::fs::epoch(self.show(&at.base, rev)?.time);
-        let files = svn_out(at, rev)?
-            .into_iter()
-            .map(|(rest, src, _)| (rest, src))
-            .collect();
+        let files = svn_out(at, rev)?.into_iter().map(|(rest, src, _)| (rest, src)).collect();
         write_out(to, when, files, max, |src, f, room| {
             let mut c = svn();
             c.args(["cat", "--", src]);
@@ -1273,37 +1063,9 @@ impl Vcs for Svn {
 
 /// What CVS ignores unless told otherwise.
 const CVS_IGNORES: &[&str] = &[
-    "RCS",
-    "SCCS",
-    "CVS",
-    "CVS.adm",
-    "RCSLOG",
-    "cvslog.*",
-    "tags",
-    "TAGS",
-    ".make.state",
-    ".nse_depinfo",
-    "*~",
-    "#*",
-    ".#*",
-    ",*",
-    "_$*",
-    "*$",
-    "*.old",
-    "*.bak",
-    "*.BAK",
-    "*.orig",
-    "*.rej",
-    ".del-*",
-    "*.a",
-    "*.olb",
-    "*.o",
-    "*.obj",
-    "*.so",
-    "*.exe",
-    "*.Z",
-    "*.elc",
-    "*.ln",
+    "RCS", "SCCS", "CVS", "CVS.adm", "RCSLOG", "cvslog.*", "tags", "TAGS", ".make.state",
+    ".nse_depinfo", "*~", "#*", ".#*", ",*", "_$*", "*$", "*.old", "*.bak", "*.BAK", "*.orig",
+    "*.rej", ".del-*", "*.a", "*.olb", "*.o", "*.obj", "*.so", "*.exe", "*.Z", "*.elc", "*.ln",
     "core",
 ];
 
@@ -1320,11 +1082,7 @@ pub fn cvs_root(dir: &Path) -> Option<PathBuf> {
 
 /// One line of `CVS/Entries`: a file (`/name/rev/time/options/tag`) or a folder (`D/name////`).
 enum Entry {
-    File {
-        name: String,
-        rev: String,
-        time: String,
-    },
+    File { name: String, rev: String, time: String },
     Dir(String),
 }
 
@@ -1369,14 +1127,10 @@ fn cvs_entries(dir: &Path) -> Vec<Entry> {
 /// `Wed Oct 21 10:00:00 2026` (UTC, as CVS writes it) in seconds since 1970.
 fn cvs_time(s: &str) -> Option<i64> {
     let f: Vec<&str> = s.split_whitespace().collect();
-    let [_, mon, day, hms, year] = f[..] else {
-        return None;
-    };
-    let month = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ]
-    .iter()
-    .position(|m| *m == mon)? as i64
+    let [_, mon, day, hms, year] = f[..] else { return None };
+    let month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        .iter()
+        .position(|m| *m == mon)? as i64
         + 1;
     let (day, year): (i64, i64) = (day.parse().ok()?, year.parse().ok()?);
     let t: Vec<i64> = hms.split(':').filter_map(|x| x.parse().ok()).collect();
@@ -1398,11 +1152,7 @@ const CVS_MAX_ENTRIES: usize = 500_000;
 
 /// A name in `CVS/Entries` that is one plain name in its folder.
 fn cvs_name_ok(n: &str) -> bool {
-    !n.is_empty()
-        && n != "."
-        && n != ".."
-        && !n.contains(['/', '\\', '\0'])
-        && !(cfg!(windows) && n.contains(':'))
+    !n.is_empty() && n != "." && n != ".." && !n.contains(['/', '\\', '\0']) && !(cfg!(windows) && n.contains(':'))
 }
 
 /// The status of the CVS working copy at `root`, from its `CVS/Entries` and the files on disk.
@@ -1468,10 +1218,7 @@ pub fn cvs_status(root: &Path) -> Option<Status> {
             }
         }
         let mut patterns: Vec<String> = CVS_IGNORES.iter().map(|s| s.to_string()).collect();
-        for text in [
-            home_ignores.clone(),
-            std::fs::read_to_string(dir.join(".cvsignore")).unwrap_or_default(),
-        ] {
+        for text in [home_ignores.clone(), std::fs::read_to_string(dir.join(".cvsignore")).unwrap_or_default()] {
             for p in text.split_whitespace() {
                 if p == "!" {
                     patterns.clear();
@@ -1480,20 +1227,14 @@ pub fn cvs_status(root: &Path) -> Option<Status> {
                 }
             }
         }
-        let Ok(read) = std::fs::read_dir(&dir) else {
-            continue;
-        };
+        let Ok(read) = std::fs::read_dir(&dir) else { continue };
         // ponytail: 100k unknown entries a folder at most; enough for any working copy one browses.
         for e in read.flatten().take(100_000) {
             let name = e.file_name().to_string_lossy().into_owned();
             if known.contains(&name) {
                 continue;
             }
-            let kind = if ignored(&name, &patterns) {
-                Kind::Ignored
-            } else {
-                Kind::Untracked
-            };
+            let kind = if ignored(&name, &patterns) { Kind::Ignored } else { Kind::Untracked };
             mark(&mut st, e.path(), kind);
         }
     }
@@ -1502,11 +1243,7 @@ pub fn cvs_status(root: &Path) -> Option<Status> {
     // `CVS/Tag`: `T` a branch, `N` a tag, `D` a date the working copy is held at.
     s.branch = std::fs::read_to_string(root.join("CVS/Tag"))
         .ok()
-        .and_then(|t| {
-            t.lines()
-                .next()
-                .map(|l| l.get(1..).unwrap_or_default().to_string())
-        })
+        .and_then(|t| t.lines().next().map(|l| l.get(1..).unwrap_or_default().to_string()))
         .filter(|t| !t.is_empty())
         .unwrap_or_else(|| "HEAD".into());
     Some(st)
@@ -1516,10 +1253,7 @@ pub fn cvs_status(root: &Path) -> Option<Status> {
 /// file is in.
 pub(crate) fn cvs_dir(path: &Path) -> Option<PathBuf> {
     let has = |d: &Path| d.join("CVS/Root").is_file();
-    [path, path.parent()?]
-        .into_iter()
-        .find(|d| has(d))
-        .map(Path::to_path_buf)
+    [path, path.parent()?].into_iter().find(|d| has(d)).map(Path::to_path_buf)
 }
 
 /// The server of the CVS working copy folder `dir`, from its `CVS/Root`: how the question
@@ -1547,11 +1281,7 @@ pub fn parse_cvs_root(root: &str) -> Option<(String, String)> {
         None => ("ext", root),
     };
     match method {
-        "local" | "fork" => {
-            return rest
-                .starts_with('/')
-                .then(|| (rest.to_string(), root.to_string()));
-        }
+        "local" | "fork" => return rest.starts_with('/').then(|| (rest.to_string(), root.to_string())),
         "pserver" | "ext" => {}
         _ => return None,
     }
@@ -1569,18 +1299,8 @@ pub fn parse_cvs_root(root: &str) -> Option<(String, String)> {
         Some((h, p)) => (h, Some(p)),
         None => (hostport, None),
     };
-    let name_ok = |u: &str| {
-        !u.is_empty()
-            && !u.starts_with('-')
-            && u.bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
-    };
-    if !host_ok(host)
-        || host.starts_with('[')
-        || user.is_some_and(|u| !name_ok(u))
-        || port
-            .is_some_and(|p| p.is_empty() || p.len() > 5 || !p.bytes().all(|b| b.is_ascii_digit()))
-    {
+    let name_ok = |u: &str| !u.is_empty() && !u.starts_with('-') && u.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'));
+    if !host_ok(host) || host.starts_with('[') || user.is_some_and(|u| !name_ok(u)) || port.is_some_and(|p| p.is_empty() || p.len() > 5 || !p.bytes().all(|b| b.is_ascii_digit())) {
         return None;
     }
     let id = match port {
@@ -1595,9 +1315,7 @@ fn cvs_log_time(s: &str) -> Option<u64> {
     let s = s.trim();
     let fixed = jiff::Timestamp::strptime("%Y-%m-%d %H:%M:%S %z", s).map(|t| t.as_second());
     let t = fixed.or_else(|_| {
-        jiff::civil::DateTime::strptime("%Y/%m/%d %H:%M:%S", s)?
-            .to_zoned_datetime(jiff::tz::TimeZone::UTC)
-            .map(|z| z.timestamp().as_second())
+        jiff::civil::DateTime::strptime("%Y/%m/%d %H:%M:%S", s)?.to_zoned_datetime(jiff::tz::TimeZone::UTC).map(|z| z.timestamp().as_second())
     });
     t.ok().filter(|t| *t >= 0).map(|t| t as u64)
 }
@@ -1625,25 +1343,17 @@ fn parse_cvs_revs(out: &str) -> Vec<CvsRev> {
             file = f.replace('\\', "/");
             continue;
         }
-        let Some(num) = line
-            .strip_prefix("revision ")
-            .and_then(|n| n.split_whitespace().next())
-            .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit() || b == b'.'))
-        else {
+        let Some(num) = line.strip_prefix("revision ").and_then(|n| n.split_whitespace().next()).filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit() || b == b'.')) else {
             continue;
         };
-        let Some(date) = lines.next().filter(|l| l.starts_with("date: ")) else {
-            continue;
-        };
+        let Some(date) = lines.next().filter(|l| l.starts_with("date: ")) else { continue };
         let mut fields = HashMap::new();
         for part in date.split(';') {
             if let Some((k, v)) = part.trim().split_once(": ") {
                 fields.insert(k.trim().to_string(), v.trim().to_string());
             }
         }
-        let Some(time) = fields.get("date").and_then(|d| cvs_log_time(d)) else {
-            continue;
-        };
+        let Some(time) = fields.get("date").and_then(|d| cvs_log_time(d)) else { continue };
         let mut msg = vec![];
         while let Some(l) = lines.peek() {
             if *l == "----------------------------" || l.starts_with("=============") {
@@ -1682,12 +1392,10 @@ fn cvs_commits(revs: &[CvsRev]) -> Vec<(Commit, Vec<usize>)> {
         // within five minutes is the first whose time is at most five minutes later.
         let same = match &r.id {
             Some(id) => by_id.get(id.as_str()).copied(),
-            None => by_text
-                .get(&(r.author.as_str(), r.msg.as_str()))
-                .and_then(|cs| {
-                    let at = cs.partition_point(|&c| out[c].0.time.abs_diff(r.time) > 300);
-                    cs.get(at).copied()
-                }),
+            None => by_text.get(&(r.author.as_str(), r.msg.as_str())).and_then(|cs| {
+                let at = cs.partition_point(|&c| out[c].0.time.abs_diff(r.time) > 300);
+                cs.get(at).copied()
+            }),
         };
         if let Some(at) = same {
             out[at].1.push(i);
@@ -1703,32 +1411,17 @@ fn cvs_commits(revs: &[CvsRev]) -> Vec<(Commit, Vec<usize>)> {
             Some(id) => {
                 by_id.insert(id, out.len());
             }
-            None => by_text
-                .entry((&r.author, &r.msg))
-                .or_default()
-                .push(out.len()),
+            None => by_text.entry((&r.author, &r.msg)).or_default().push(out.len()),
         }
         let subject = r.msg.lines().next().unwrap_or_default().to_string();
-        out.push((
-            Commit {
-                hash,
-                time: r.time,
-                author: r.author.clone(),
-                subject,
-                ..Default::default()
-            },
-            vec![i],
-        ));
+        out.push((Commit { hash, time: r.time, author: r.author.clone(), subject, ..Default::default() }, vec![i]));
     }
     out
 }
 
 /// `cvs log` as commits, newest first (`cvs_commits`).
 pub fn parse_cvs_log(out: &str) -> Vec<Commit> {
-    cvs_commits(&parse_cvs_revs(out))
-        .into_iter()
-        .map(|(c, _)| c)
-        .collect()
+    cvs_commits(&parse_cvs_revs(out)).into_iter().map(|(c, _)| c).collect()
 }
 
 /// A folder's `cvs log`, read: its revisions and commits.
@@ -1738,8 +1431,7 @@ struct CvsLog {
 }
 
 /// The last log read of each folder: opening a commit, its files and its diff read from it.
-static CVS_LOGS: std::sync::Mutex<Vec<(PathBuf, std::sync::Arc<CvsLog>)>> =
-    std::sync::Mutex::new(Vec::new());
+static CVS_LOGS: std::sync::Mutex<Vec<(PathBuf, std::sync::Arc<CvsLog>)>> = std::sync::Mutex::new(Vec::new());
 
 /// The root to hand to `cvs -d` for the working copy folder `base`, once its server was said
 /// yes to.
@@ -1771,10 +1463,7 @@ fn cvs_read_log(base: &Path) -> io::Result<(std::sync::Arc<CvsLog>, bool)> {
     c.args(["log", "-N"]);
     let (out, cut) = from_server(c, SERVER_MAX)?;
     let revs = parse_cvs_revs(&String::from_utf8_lossy(&out));
-    let log = std::sync::Arc::new(CvsLog {
-        commits: cvs_commits(&revs),
-        revs,
-    });
+    let log = std::sync::Arc::new(CvsLog { commits: cvs_commits(&revs), revs });
     let mut logs = CVS_LOGS.lock().unwrap_or_else(|e| e.into_inner());
     logs.retain(|(b, _)| b != base);
     if logs.len() >= 16 {
@@ -1787,12 +1476,7 @@ fn cvs_read_log(base: &Path) -> io::Result<(std::sync::Arc<CvsLog>, bool)> {
 /// The log of `base` as last read, or read now.
 fn cvs_known(base: &Path) -> io::Result<std::sync::Arc<CvsLog>> {
     cvs_here(base)?;
-    let kept = CVS_LOGS
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .iter()
-        .find(|(b, _)| b == base)
-        .map(|(_, l)| l.clone());
+    let kept = CVS_LOGS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(b, _)| b == base).map(|(_, l)| l.clone());
     match kept {
         Some(l) => Ok(l),
         None => Ok(cvs_read_log(base)?.0),
@@ -1801,10 +1485,7 @@ fn cvs_known(base: &Path) -> io::Result<std::sync::Arc<CvsLog>> {
 
 impl CvsLog {
     fn commit(&self, rev: &str) -> io::Result<&(Commit, Vec<usize>)> {
-        self.commits
-            .iter()
-            .find(|(c, _)| !rev.is_empty() && c.hash.starts_with(rev))
-            .ok_or_else(|| no_commit(rev))
+        self.commits.iter().find(|(c, _)| !rev.is_empty() && c.hash.starts_with(rev)).ok_or_else(|| no_commit(rev))
     }
     /// The files as they were at the commit `rev`: each one's revision in it, or else the last
     /// one before it on the trunk (or the vendor branch `1.1.1` an import leaves); none that
@@ -1814,20 +1495,13 @@ impl CvsLog {
         let main = |n: &str| n.matches('.').count() == 1 || n.starts_with("1.1.1.");
         let mut by: HashMap<&str, &CvsRev> = HashMap::new();
         // Newest first: the first found is the last one before the commit.
-        for r in self
-            .revs
-            .iter()
-            .filter(|r| r.time <= c.time && main(&r.num))
-        {
+        for r in self.revs.iter().filter(|r| r.time <= c.time && main(&r.num)) {
             by.entry(&r.file).or_insert(r);
         }
         for &i in members {
             by.insert(&self.revs[i].file, &self.revs[i]);
         }
-        let mut out: Vec<&CvsRev> = by
-            .into_values()
-            .filter(|r| !r.dead && r.file.split('/').all(name_ok))
-            .collect();
+        let mut out: Vec<&CvsRev> = by.into_values().filter(|r| !r.dead && r.file.split('/').all(name_ok)).collect();
         out.sort_by(|a, b| a.file.cmp(&b.file));
         Ok(out)
     }
@@ -1860,9 +1534,7 @@ fn cvs_cat_cmd(base: &Path, r: &CvsRev) -> io::Result<std::process::Command> {
 /// commits of the whole folder that touched it, so a commit is named alike in both.
 fn cvs_log(base: &Path, spec: &str, max: usize) -> io::Result<(Vec<Commit>, bool)> {
     let (log, cut) = cvs_read_log(base)?;
-    let mine = |f: &str| {
-        spec == "." || f == spec || f.strip_prefix(spec).is_some_and(|r| r.starts_with('/'))
-    };
+    let mine = |f: &str| spec == "." || f == spec || f.strip_prefix(spec).is_some_and(|r| r.starts_with('/'));
     let mut commits: Vec<Commit> = log
         .commits
         .iter()
@@ -1882,13 +1554,7 @@ fn cvs_out(log: &CvsLog, at: &At, rev: &str) -> io::Result<Vec<(String, String)>
         .files_at(rev)?
         .into_iter()
         .filter_map(|r| {
-            let rest = if at.inner.is_empty() {
-                r.file.as_str()
-            } else if r.file == at.inner {
-                ""
-            } else {
-                r.file.strip_prefix(&prefix)?
-            };
+            let rest = if at.inner.is_empty() { r.file.as_str() } else if r.file == at.inner { "" } else { r.file.strip_prefix(&prefix)? };
             crate::vcs::safe_out(rest).then(|| (rest.to_string(), r.file.clone()))
         })
         .collect();
@@ -1913,24 +1579,13 @@ impl Vcs for Cvs {
     fn show(&self, base: &Path, rev: &str) -> io::Result<Commit> {
         Ok(cvs_known(base)?.commit(rev)?.0.clone())
     }
-    fn tree(
-        &self,
-        base: &Path,
-        rev: &str,
-        inner: &str,
-    ) -> io::Result<Vec<(String, &'static str, u64)>> {
+    fn tree(&self, base: &Path, rev: &str, inner: &str) -> io::Result<Vec<(String, &'static str, u64)>> {
         let log = cvs_known(base)?;
-        let prefix = if inner.is_empty() {
-            String::new()
-        } else {
-            format!("{inner}/")
-        };
+        let prefix = if inner.is_empty() { String::new() } else { format!("{inner}/") };
         // CVS lists no sizes without reading every file: they show as 0.
         let mut out = std::collections::BTreeMap::new();
         for r in log.files_at(rev)? {
-            let Some(rest) = r.file.strip_prefix(&prefix) else {
-                continue;
-            };
+            let Some(rest) = r.file.strip_prefix(&prefix) else { continue };
             match rest.split_once('/') {
                 Some((dir, _)) => out.insert(dir.to_string(), "tree"),
                 None => out.insert(rest.to_string(), "blob"),
@@ -1941,10 +1596,7 @@ impl Vcs for Cvs {
     fn read(&self, base: &Path, rev: &str, inner: &str, max: usize) -> io::Result<(Vec<u8>, bool)> {
         let log = cvs_known(base)?;
         let files = log.files_at(rev)?;
-        let r = files
-            .iter()
-            .find(|r| r.file == inner)
-            .ok_or_else(|| not_in(inner, rev))?;
+        let r = files.iter().find(|r| r.file == inner).ok_or_else(|| not_in(inner, rev))?;
         cvs_cat(base, r, max)
     }
     fn diff(&self, base: &Path, rev: &str, inner: &str) -> io::Result<Vec<u8>> {
@@ -1955,13 +1607,7 @@ impl Vcs for Cvs {
             .iter()
             .map(|&i| &log.revs[i])
             .filter(|r| r.file.split('/').all(name_ok))
-            .filter(|r| {
-                inner.is_empty()
-                    || r.file == inner
-                    || r.file
-                        .strip_prefix(inner)
-                        .is_some_and(|x| x.starts_with('/'))
-            })
+            .filter(|r| inner.is_empty() || r.file == inner || r.file.strip_prefix(inner).is_some_and(|x| x.starts_with('/')))
             .collect();
         revs.sort_by(|a, b| a.file.cmp(&b.file));
         let mut out = vec![];
@@ -1979,9 +1625,7 @@ impl Vcs for Cvs {
             match cvs_before(&r.num) {
                 Some(before) => {
                     let mut c = cvs(base, &root);
-                    c.args([
-                        "diff", "-N", "-u", "-r", &before, "-r", &r.num, "--", &r.file,
-                    ]);
+                    c.args(["diff", "-N", "-u", "-r", &before, "-r", &r.num, "--", &r.file]);
                     let (bytes, more) = from_server(c, room)?;
                     out.extend(bytes);
                     cut |= more;
@@ -1991,15 +1635,7 @@ impl Vcs for Cvs {
                     let (text, _) = cvs_cat(base, r, room.min(1 << 20))?;
                     let text = String::from_utf8_lossy(&text);
                     let lines: Vec<&str> = text.lines().collect();
-                    out.extend(
-                        format!(
-                            "Index: {f}\n--- /dev/null\n+++ {f}\t{num}\n@@ -0,0 +1,{n} @@\n",
-                            f = r.file,
-                            num = r.num,
-                            n = lines.len()
-                        )
-                        .bytes(),
-                    );
+                    out.extend(format!("Index: {f}\n--- /dev/null\n+++ {f}\t{num}\n@@ -0,0 +1,{n} @@\n", f = r.file, num = r.num, n = lines.len()).bytes());
                     for l in lines {
                         out.extend(format!("+{l}\n").bytes());
                     }
@@ -2014,10 +1650,7 @@ impl Vcs for Cvs {
         let files = cvs_out(&log, at, rev)?;
         let files_at = log.files_at(rev)?;
         write_out(to, when, files, max, |file, f, room| {
-            let r = files_at
-                .iter()
-                .find(|r| r.file == file)
-                .ok_or_else(|| not_in(file, rev))?;
+            let r = files_at.iter().find(|r| r.file == file).ok_or_else(|| not_in(file, rev))?;
             file_to(cvs_cat_cmd(&at.base, r)?, f, file, room)
         })
     }
@@ -2037,28 +1670,16 @@ mod tests {
     fn wc_cvs_dates_are_utc() {
         // 2026-10-01 12:00:00 UTC, in both of CVS's spellings; an offset is applied.
         assert_eq!(cvs_log_time("2026/10/01 12:00:00"), Some(1_790_856_000));
-        assert_eq!(
-            cvs_log_time(" 2026-10-01 12:00:00 +0000 "),
-            Some(1_790_856_000)
-        );
-        assert_eq!(
-            cvs_log_time("2026-10-01 14:00:00 +0200"),
-            Some(1_790_856_000)
-        );
+        assert_eq!(cvs_log_time(" 2026-10-01 12:00:00 +0000 "), Some(1_790_856_000));
+        assert_eq!(cvs_log_time("2026-10-01 14:00:00 +0200"), Some(1_790_856_000));
         assert_eq!(cvs_log_time("1969-12-31 23:00:00 +0000"), None);
         assert_eq!(cvs_log_time("2026/10/01"), None);
     }
 
     #[test]
     fn wc_skel_and_branch_names() {
-        assert_eq!(
-            skel(b"(svn:ignore 12 build\n*.log\n)"),
-            ["svn:ignore", "build\n*.log\n"]
-        );
-        assert_eq!(
-            prop(b"(svn:eol-style 6 native svn:ignore 5 build)", "svn:ignore").as_deref(),
-            Some("build")
-        );
+        assert_eq!(skel(b"(svn:ignore 12 build\n*.log\n)"), ["svn:ignore", "build\n*.log\n"]);
+        assert_eq!(prop(b"(svn:eol-style 6 native svn:ignore 5 build)", "svn:ignore").as_deref(), Some("build"));
         assert_eq!(svn_branch("trunk"), "trunk");
         assert_eq!(svn_branch("project/branches/feature-x/src"), "feature-x");
         assert_eq!(svn_branch("tags/1.0"), "1.0");
@@ -2082,12 +1703,7 @@ mod tests {
         let file = |p: &str, text: &str| {
             let path = d.join(p);
             std::fs::write(&path, text).unwrap();
-            std::fs::File::options()
-                .write(true)
-                .open(&path)
-                .unwrap()
-                .set_modified(when)
-                .unwrap();
+            std::fs::File::options().write(true).open(&path).unwrap().set_modified(when).unwrap();
         };
         std::fs::create_dir_all(d.join("CVS")).unwrap();
         std::fs::create_dir_all(d.join("sub/CVS")).unwrap();
@@ -2098,11 +1714,7 @@ mod tests {
         )
         .unwrap();
         std::fs::write(d.join("CVS/Tag"), "Tstable-1\n").unwrap();
-        std::fs::write(
-            d.join("sub/CVS/Entries"),
-            format!("/inner.txt/1.1/{t}//\nD\n"),
-        )
-        .unwrap();
+        std::fs::write(d.join("sub/CVS/Entries"), format!("/inner.txt/1.1/{t}//\nD\n")).unwrap();
         file("same.txt", "a");
         file("changed.txt", "b");
         std::fs::write(d.join("changed.txt"), "b2").unwrap();
@@ -2122,10 +1734,7 @@ mod tests {
         assert_eq!(k("clash.txt"), Some(Kind::Conflict));
         assert_eq!(k("notes.txt"), Some(Kind::Untracked));
         assert_eq!(k("build.o"), Some(Kind::Ignored));
-        assert_eq!(
-            st.prompt(&crate::config::Glyphs::ascii()),
-            "cvs: stable-1 +1 ~1 -2 ?1 !1"
-        );
+        assert_eq!(st.prompt(&crate::config::Glyphs::ascii()), "cvs: stable-1 +1 ~1 -2 ?1 !1");
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -2150,21 +1759,8 @@ mod tests {
         };
         run(&d, &["svnadmin", "create", "repo"]);
         let url = format!("file://{}/repo", d.display());
-        run(
-            &d,
-            &[
-                "svn",
-                "mkdir",
-                "-q",
-                "-m",
-                "layout",
-                &format!("{url}/trunk"),
-            ],
-        );
-        run(
-            &d,
-            &["svn", "checkout", "-q", &format!("{url}/trunk"), "wc"],
-        );
+        run(&d, &["svn", "mkdir", "-q", "-m", "layout", &format!("{url}/trunk")]);
+        run(&d, &["svn", "checkout", "-q", &format!("{url}/trunk"), "wc"]);
         let wc = d.join("wc");
         std::fs::write(wc.join("a.txt"), "a\n").unwrap();
         std::fs::create_dir(wc.join("sub")).unwrap();
@@ -2181,12 +1777,7 @@ mod tests {
         std::fs::write(wc.join("notes.txt"), "?\n").unwrap();
         std::fs::create_dir(wc.join("build")).unwrap();
         // Touched, not changed: the bytes are compared.
-        std::fs::File::options()
-            .write(true)
-            .open(wc.join("same.txt"))
-            .unwrap()
-            .set_modified(std::time::SystemTime::now())
-            .unwrap();
+        std::fs::File::options().write(true).open(wc.join("same.txt")).unwrap().set_modified(std::time::SystemTime::now()).unwrap();
         let st = Svn.status(&wc.join("sub")).expect("status");
         let k = |p: &str| st.get(&wc.join(p)).map(|f| f.kind);
         assert_eq!(k("a.txt"), Some(Kind::Modified));
@@ -2195,85 +1786,33 @@ mod tests {
         assert_eq!(k("sub/b.txt"), Some(Kind::Deleted));
         assert_eq!(k("notes.txt"), Some(Kind::Untracked));
         assert_eq!(k("build"), Some(Kind::Ignored));
-        assert_eq!(
-            st.prompt(&crate::config::Glyphs::ascii()),
-            "svn: r2 trunk +1 ~1 -1 ?1"
-        );
+        assert_eq!(st.prompt(&crate::config::Glyphs::ascii()), "svn: r2 trunk +1 ~1 -1 ?1");
         std::fs::remove_dir_all(d).unwrap();
     }
 
     fn allow_also(server: &str) {
-        ALLOWED
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push(server.to_string());
+        ALLOWED.lock().unwrap_or_else(|e| e.into_inner()).push(server.to_string());
     }
 
     #[test]
     fn wc_servers_are_named_and_hostile_ones_refused() {
-        assert_eq!(
-            svn_server_of("https://ada@svn.example.org/repos/x").as_deref(),
-            Some("https://svn.example.org")
-        );
-        assert_eq!(
-            svn_server_of("svn://svn.example.org:3690/x").as_deref(),
-            Some("svn://svn.example.org:3690")
-        );
-        assert_eq!(
-            svn_server_of("svn+ssh://[::1]/x").as_deref(),
-            Some("svn+ssh://[::1]")
-        );
-        assert_eq!(
-            svn_server_of("file:///srv/repo/").as_deref(),
-            Some("file:///srv/repo")
-        );
-        assert_eq!(
-            svn_server_of("svn+ssh://-oProxyCommand=x@svn.example.org/x"),
-            None
-        );
-        assert_eq!(
-            svn_server_of("svn+ssh://%2DoProxyCommand=x@svn.example.org/x"),
-            None
-        );
-        for bad in [
-            "svn+ssh://-oProxyCommand=x/r",
-            "svn+evil://host/r",
-            "https://ho st/r",
-            "https://h:99999999/r",
-            "https://h\n/r",
-            "nonsense",
-        ] {
+        assert_eq!(svn_server_of("https://ada@svn.example.org/repos/x").as_deref(), Some("https://svn.example.org"));
+        assert_eq!(svn_server_of("svn://svn.example.org:3690/x").as_deref(), Some("svn://svn.example.org:3690"));
+        assert_eq!(svn_server_of("svn+ssh://[::1]/x").as_deref(), Some("svn+ssh://[::1]"));
+        assert_eq!(svn_server_of("file:///srv/repo/").as_deref(), Some("file:///srv/repo"));
+        assert_eq!(svn_server_of("svn+ssh://-oProxyCommand=x@svn.example.org/x"), None);
+        assert_eq!(svn_server_of("svn+ssh://%2DoProxyCommand=x@svn.example.org/x"), None);
+        for bad in ["svn+ssh://-oProxyCommand=x/r", "svn+evil://host/r", "https://ho st/r", "https://h:99999999/r", "https://h\n/r", "nonsense"] {
             assert_eq!(svn_server_of(bad), None, "{bad}");
         }
         let id = |r: &str| parse_cvs_root(r).map(|(id, _)| id);
-        assert_eq!(
-            id(":pserver:anon@cvs.example.org:/cvsroot").as_deref(),
-            Some("pserver://cvs.example.org")
-        );
-        assert_eq!(
-            id(":pserver:anon:secret@cvs.example.org:2401/cvsroot").as_deref(),
-            Some("pserver://cvs.example.org:2401")
-        );
-        assert_eq!(
-            id(":ext:ada@cvs.example.org:/cvs").as_deref(),
-            Some("ext://cvs.example.org")
-        );
-        assert_eq!(
-            id("ada@cvs.example.org:/cvs").as_deref(),
-            Some("ext://cvs.example.org")
-        );
+        assert_eq!(id(":pserver:anon@cvs.example.org:/cvsroot").as_deref(), Some("pserver://cvs.example.org"));
+        assert_eq!(id(":pserver:anon:secret@cvs.example.org:2401/cvsroot").as_deref(), Some("pserver://cvs.example.org:2401"));
+        assert_eq!(id(":ext:ada@cvs.example.org:/cvs").as_deref(), Some("ext://cvs.example.org"));
+        assert_eq!(id("ada@cvs.example.org:/cvs").as_deref(), Some("ext://cvs.example.org"));
         assert_eq!(id("/var/cvs").as_deref(), Some("/var/cvs"));
         assert_eq!(id(":local:/var/cvs").as_deref(), Some("/var/cvs"));
-        for bad in [
-            ":ext:-oProxyCommand=x:/cvs",
-            ":ext:-l@host:/cvs",
-            ":ext;CVS_RSH=sh:host:/cvs",
-            ":gserver:host:/cvs",
-            ":ext:host",
-            ":fork:relative",
-            ":ext:ho st:/cvs",
-            "",
-        ] {
+        for bad in [":ext:-oProxyCommand=x:/cvs", ":ext:-l@host:/cvs", ":ext;CVS_RSH=sh:host:/cvs", ":gserver:host:/cvs", ":ext:host", ":fork:relative", ":ext:ho st:/cvs", ""] {
             assert_eq!(parse_cvs_root(bad), None, "{bad}");
         }
     }
@@ -2288,14 +1827,7 @@ more</msg></logentry>
 </log>"#;
         let c = parse_svn_log(xml);
         assert_eq!(c.len(), 2);
-        assert_eq!(
-            (
-                c[0].hash.as_str(),
-                c[0].author.as_str(),
-                c[0].subject.as_str()
-            ),
-            ("r3", "ada", "Fix & tidy \u{263A}")
-        );
+        assert_eq!((c[0].hash.as_str(), c[0].author.as_str(), c[0].subject.as_str()), ("r3", "ada", "Fix & tidy \u{263A}"));
         assert_eq!(c[0].time, 1_790_856_000);
         assert_eq!((c[1].hash.as_str(), c[1].author.as_str()), ("r2", ""));
         assert!(parse_svn_log(b"<!DOCTYPE x [<!ENTITY a \"b\">]><log/>").is_empty());
@@ -2315,33 +1847,14 @@ more</msg></logentry>
         if crate::user_menu::installed("svn") && crate::user_menu::installed("svnadmin") {
             let d = top("svn-log");
             let run = |dir: &Path, args: &[&str]| {
-                let ok = std::process::Command::new(args[0])
-                    .current_dir(dir)
-                    .args(&args[1..])
-                    .env("HOME", &d)
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .status()
-                    .unwrap();
+                let ok = std::process::Command::new(args[0]).current_dir(dir).args(&args[1..]).env("HOME", &d)
+                    .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().unwrap();
                 assert!(ok.success(), "{args:?}");
             };
             run(&d, &["svnadmin", "create", "repo"]);
             let url = format!("file://{}/repo", d.display());
-            run(
-                &d,
-                &[
-                    "svn",
-                    "mkdir",
-                    "-q",
-                    "-m",
-                    "layout",
-                    &format!("{url}/trunk"),
-                ],
-            );
-            run(
-                &d,
-                &["svn", "checkout", "-q", &format!("{url}/trunk"), "wc"],
-            );
+            run(&d, &["svn", "mkdir", "-q", "-m", "layout", &format!("{url}/trunk")]);
+            run(&d, &["svn", "checkout", "-q", &format!("{url}/trunk"), "wc"]);
             let wc = d.join("wc");
             std::fs::write(wc.join("a@b.txt"), "a\n").unwrap();
             run(&wc, &["svn", "add", "-q", "a@b.txt@"]);
@@ -2351,10 +1864,7 @@ more</msg></logentry>
             run(&wc, &["svn", "update", "-q"]);
             let server = server(&wc).expect("a server");
             assert_eq!(server, url);
-            assert_eq!(
-                ask_first(&wc.join("a@b.txt")).map(|a| (a.server, a.program)),
-                Some((url.clone(), "svn"))
-            );
+            assert_eq!(ask_first(&wc.join("a@b.txt")).map(|a| (a.server, a.program)), Some((url.clone(), "svn")));
             let e = Svn.log(&wc, ".", 10).unwrap_err();
             assert_eq!(e.kind(), io::ErrorKind::PermissionDenied, "{e}");
             allow_also(&server);
@@ -2365,8 +1875,7 @@ more</msg></logentry>
             assert_eq!(all[0].subject, "second");
             let (one, more) = Svn.log(&wc, "a@b.txt", 1).unwrap();
             assert_eq!((one.len(), more), (1, true));
-            let at =
-                crate::history::split(&wc.join("a@b.txt").join(crate::history::MARKER)).unwrap();
+            let at = crate::history::split(&wc.join("a@b.txt").join(crate::history::MARKER)).unwrap();
             let list = crate::history::list(&at.target.join(crate::history::MARKER), &at).unwrap();
             assert_eq!(list.len(), 3, "{list:?}");
             assert!(list[1].name.contains("second"), "{list:?}");
@@ -2374,12 +1883,7 @@ more</msg></logentry>
             let hist = wc.join("a@b.txt").join(crate::history::MARKER);
             let r2 = crate::history::split(&hist.join("r2")).expect("r2 is a commit");
             let files = crate::history::list(&hist.join("r2"), &r2).unwrap();
-            assert!(
-                files
-                    .iter()
-                    .any(|e| e.name == "a@b.txt" && e.size == 2 && !e.is_dir),
-                "{files:?}"
-            );
+            assert!(files.iter().any(|e| e.name == "a@b.txt" && e.size == 2 && !e.is_dir), "{files:?}");
             let file = crate::history::split(&hist.join("r2/a@b.txt")).unwrap();
             assert_eq!(crate::history::read(&file, 100).unwrap().0, b"a\n");
             let file3 = crate::history::split(&hist.join("r3/a@b.txt")).unwrap();
@@ -2395,13 +1899,8 @@ more</msg></logentry>
             run(&wc, &["svn", "mv", "-q", "old", "new"]);
             run(&wc, &["svn", "commit", "-q", "-m", "moved"]);
             run(&wc, &["svn", "update", "-q"]);
-            let r4 = crate::history::split(&wc.join("new").join(crate::history::MARKER).join("r4"))
-                .unwrap();
-            let names: Vec<String> = crate::history::list(&wc.join("new/@history/r4"), &r4)
-                .unwrap()
-                .into_iter()
-                .map(|e| e.name)
-                .collect();
+            let r4 = crate::history::split(&wc.join("new").join(crate::history::MARKER).join("r4")).unwrap();
+            let names: Vec<String> = crate::history::list(&wc.join("new/@history/r4"), &r4).unwrap().into_iter().map(|e| e.name).collect();
             assert!(names.contains(&"x.txt".to_string()), "{names:?}");
             let out = d.join("out");
             std::fs::create_dir(&out).unwrap();
@@ -2414,65 +1913,28 @@ more</msg></logentry>
             assert_eq!(crate::history::measure(&file).unwrap(), (2, 1));
             assert_eq!(crate::history::measure(&r4).unwrap(), (2, 1));
             // A diff longer than is shown is cut, and says so on its first line.
-            std::fs::write(
-                wc.join("big.txt"),
-                "a line of text to make a long diff\n".repeat(80_000),
-            )
-            .unwrap();
+            std::fs::write(wc.join("big.txt"), "a line of text to make a long diff\n".repeat(80_000)).unwrap();
             run(&wc, &["svn", "add", "-q", "big.txt"]);
             run(&wc, &["svn", "commit", "-q", "-m", "big"]);
-            let big =
-                crate::history::split(&wc.join("big.txt").join(crate::history::MARKER).join("r6"))
-                    .unwrap();
+            let big = crate::history::split(&wc.join("big.txt").join(crate::history::MARKER).join("r6")).unwrap();
             let diff = crate::history::diff(&big).unwrap();
-            assert!(
-                diff.starts_with(&crate::t!("history.diff_cut")),
-                "{}",
-                &diff[..200]
-            );
-            assert!(
-                !crate::history::diff(&file3)
-                    .unwrap()
-                    .starts_with(&crate::t!("history.diff_cut"))
-            );
+            assert!(diff.starts_with(&crate::t!("history.diff_cut")), "{}", &diff[..200]);
+            assert!(!crate::history::diff(&file3).unwrap().starts_with(&crate::t!("history.diff_cut")));
             std::fs::remove_dir_all(d).unwrap();
         }
         if crate::user_menu::installed("cvs") {
             let d = top("cvs-log");
             let root = d.join("cvsroot");
             let run = |dir: &Path, args: &[&str]| {
-                let o = std::process::Command::new(args[0])
-                    .current_dir(dir)
-                    .args(&args[1..])
-                    .env("HOME", &d)
-                    .env("CVSROOT", &root)
-                    .stdin(std::process::Stdio::null())
-                    .output()
-                    .unwrap();
-                assert!(
-                    o.status.success(),
-                    "{args:?}: {}",
-                    String::from_utf8_lossy(&o.stderr)
-                );
+                let o = std::process::Command::new(args[0]).current_dir(dir).args(&args[1..]).env("HOME", &d).env("CVSROOT", &root)
+                    .stdin(std::process::Stdio::null()).output().unwrap();
+                assert!(o.status.success(), "{args:?}: {}", String::from_utf8_lossy(&o.stderr));
             };
             run(&d, &["cvs", "-f", "-q", "init"]);
             std::fs::create_dir(d.join("import")).unwrap();
             std::fs::write(d.join("import/a.txt"), "a\n").unwrap();
             std::fs::write(d.join("import/b.txt"), "b\n").unwrap();
-            run(
-                &d.join("import"),
-                &[
-                    "cvs",
-                    "-f",
-                    "-q",
-                    "import",
-                    "-m",
-                    "first one",
-                    "proj",
-                    "vendor",
-                    "start",
-                ],
-            );
+            run(&d.join("import"), &["cvs", "-f", "-q", "import", "-m", "first one", "proj", "vendor", "start"]);
             run(&d, &["cvs", "-f", "-q", "checkout", "proj"]);
             let wc = d.join("proj");
             // A second revision by a second import, not a commit: GNU CVS refuses to commit as
@@ -2481,34 +1943,15 @@ more</msg></logentry>
             std::thread::sleep(std::time::Duration::from_millis(1100));
             std::fs::write(d.join("import/a.txt"), "a\nc\n").unwrap();
             std::fs::write(d.join("import/b.txt"), "b\nc\n").unwrap();
-            run(
-                &d.join("import"),
-                &[
-                    "cvs",
-                    "-f",
-                    "-q",
-                    "import",
-                    "-m",
-                    "both changed",
-                    "proj",
-                    "vendor",
-                    "second",
-                ],
-            );
+            run(&d.join("import"), &["cvs", "-f", "-q", "import", "-m", "both changed", "proj", "vendor", "second"]);
             let server = server(&wc).expect("a server");
             assert_eq!(server, root.display().to_string());
-            assert_eq!(
-                Cvs.log(&wc, ".", 10).unwrap_err().kind(),
-                io::ErrorKind::PermissionDenied
-            );
+            assert_eq!(Cvs.log(&wc, ".", 10).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
             allow_also(&server);
             let (all, _) = Cvs.log(&wc, ".", 10).unwrap();
             let subjects: Vec<&str> = all.iter().map(|c| c.subject.as_str()).collect();
             assert_eq!(subjects[0], "both changed", "{all:?}");
-            assert!(
-                subjects.contains(&"first one") || subjects.contains(&"Initial revision"),
-                "{all:?}"
-            );
+            assert!(subjects.contains(&"first one") || subjects.contains(&"Initial revision"), "{all:?}");
             let (one, _) = Cvs.log(&wc, "a.txt", 10).unwrap();
             assert_eq!(one[0].subject, "both changed");
             // The commits opened: the files as they were in each, what the last one changed,
@@ -2517,56 +1960,35 @@ more</msg></logentry>
             let last = crate::history::path(&wc, Some(&all[0].hash));
             let first = crate::history::path(&wc, Some(&all[all.len() - 1].hash));
             let at = crate::history::split(&last).expect("a commit");
-            let names: Vec<String> = crate::history::list(&last, &at)
-                .unwrap()
-                .into_iter()
-                .map(|e| e.name)
-                .collect();
+            let names: Vec<String> = crate::history::list(&last, &at).unwrap().into_iter().map(|e| e.name).collect();
             assert_eq!(names, ["..", "a.txt", "b.txt"]);
             // A program the working copy names for updates never runs.
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
                 let prog = d.join("prog.sh");
-                std::fs::write(
-                    &prog,
-                    format!("#!/bin/sh\ntouch {}\n", d.join("ran").display()),
-                )
-                .unwrap();
+                std::fs::write(&prog, format!("#!/bin/sh\ntouch {}\n", d.join("ran").display())).unwrap();
                 std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
-                std::fs::write(wc.join("CVS/Update.prog"), format!("{}\n", prog.display()))
-                    .unwrap();
+                std::fs::write(wc.join("CVS/Update.prog"), format!("{}\n", prog.display())).unwrap();
             }
-            let read = |p: &Path| {
-                crate::history::read(&crate::history::split(p).unwrap(), 100)
-                    .unwrap()
-                    .0
-            };
+            let read = |p: &Path| crate::history::read(&crate::history::split(p).unwrap(), 100).unwrap().0;
             assert_eq!(read(&last.join("a.txt")), b"a\nc\n");
             assert_eq!(read(&first.join("a.txt")), b"a\n");
-            let diff =
-                crate::history::diff(&crate::history::split(&last.join("b.txt")).unwrap()).unwrap();
+            let diff = crate::history::diff(&crate::history::split(&last.join("b.txt")).unwrap()).unwrap();
             assert!(diff.contains("+c") && !diff.contains("a.txt"), "{diff}");
             let out = d.join("out");
             std::fs::create_dir(&out).unwrap();
-            let copied =
-                crate::history::copy_out(&crate::history::split(&first).unwrap(), &out).unwrap();
+            let copied = crate::history::copy_out(&crate::history::split(&first).unwrap(), &out).unwrap();
             assert_eq!(std::fs::read(copied.join("b.txt")).unwrap(), b"b\n");
-            assert_eq!(
-                crate::history::measure(&crate::history::split(&first).unwrap()).unwrap(),
-                (0, 2)
-            );
+            assert_eq!(crate::history::measure(&crate::history::split(&first).unwrap()).unwrap(), (0, 2));
             // CVS lists no sizes: a drag's limit is counted while writing, and passing it
             // leaves nothing.
             let out2 = d.join("out2");
             std::fs::create_dir(&out2).unwrap();
-            let e =
-                crate::history::copy_out_within(&crate::history::split(&first).unwrap(), &out2, 3)
-                    .unwrap_err();
+            let e = crate::history::copy_out_within(&crate::history::split(&first).unwrap(), &out2, 3).unwrap_err();
             assert_eq!(e.to_string(), crate::t!("drag.too_much"));
             assert_eq!(std::fs::read_dir(&out2).unwrap().count(), 0);
-            crate::history::copy_out_within(&crate::history::split(&first).unwrap(), &out2, 4)
-                .unwrap();
+            crate::history::copy_out_within(&crate::history::split(&first).unwrap(), &out2, 4).unwrap();
             assert!(hist.starts_with(&wc));
             assert!(!d.join("ran").exists(), "CVS/Update.prog ran");
             // A commit of more than 200 files: its diff is cut, and says so at its top.
@@ -2574,23 +1996,13 @@ more</msg></logentry>
             for i in 0..201 {
                 std::fs::write(d.join(format!("many-in/f{i}.txt")), "x\n").unwrap();
             }
-            run(
-                &d.join("many-in"),
-                &[
-                    "cvs", "-f", "-q", "import", "-m", "many", "many", "vendor", "one",
-                ],
-            );
+            run(&d.join("many-in"), &["cvs", "-f", "-q", "import", "-m", "many", "many", "vendor", "one"]);
             run(&d, &["cvs", "-f", "-q", "checkout", "many"]);
             let many = d.join("many");
             let (all, _) = Cvs.log(&many, ".", 10).unwrap();
-            let at =
-                crate::history::split(&crate::history::path(&many, Some(&all[0].hash))).unwrap();
+            let at = crate::history::split(&crate::history::path(&many, Some(&all[0].hash))).unwrap();
             let diff = crate::history::diff(&at).unwrap();
-            assert!(
-                diff.starts_with(&crate::t!("history.diff_cut")),
-                "{}",
-                &diff[..diff.len().min(200)]
-            );
+            assert!(diff.starts_with(&crate::t!("history.diff_cut")), "{}", &diff[..diff.len().min(200)]);
             std::fs::remove_dir_all(d).unwrap();
         }
     }
@@ -2605,78 +2017,29 @@ more</msg></logentry>
             c.args(["-c", script]);
             c
         };
-        assert_eq!(
-            from_server(sh("printf abc; exit 1"), 100).unwrap(),
-            (b"abc".to_vec(), false)
-        );
-        assert!(
-            from_server(sh("echo no >&2; exit 1"), 100)
-                .unwrap_err()
-                .to_string()
-                .contains("no")
-        );
-        assert!(
-            file_from_server(sh("printf abc; echo half >&2; exit 1"), 100)
-                .unwrap_err()
-                .to_string()
-                .contains("half")
-        );
-        assert_eq!(
-            file_from_server(sh("printf abcdef; exit 1"), 3).unwrap(),
-            (b"abc".to_vec(), true)
-        );
-        assert_eq!(
-            file_from_server(sh("printf abc"), 3).unwrap(),
-            (b"abc".to_vec(), false)
-        );
+        assert_eq!(from_server(sh("printf abc; exit 1"), 100).unwrap(), (b"abc".to_vec(), false));
+        assert!(from_server(sh("echo no >&2; exit 1"), 100).unwrap_err().to_string().contains("no"));
+        assert!(file_from_server(sh("printf abc; echo half >&2; exit 1"), 100).unwrap_err().to_string().contains("half"));
+        assert_eq!(file_from_server(sh("printf abcdef; exit 1"), 3).unwrap(), (b"abc".to_vec(), true));
+        assert_eq!(file_from_server(sh("printf abc"), 3).unwrap(), (b"abc".to_vec(), false));
         // A run that closes its output before it ends (CVS, cleaning up) is let
         // finish: not stopped, so not failed.
-        assert_eq!(
-            file_from_server(sh("printf abc; exec >&-; sleep 1; exit 0"), 100).unwrap(),
-            (b"abc".to_vec(), false)
-        );
+        assert_eq!(file_from_server(sh("printf abc; exec >&-; sleep 1; exit 0"), 100).unwrap(), (b"abc".to_vec(), false));
         let d = top("server-run");
         let mut f = std::fs::File::create(d.join("f")).unwrap();
         assert!(file_to(sh("printf abc; exit 1"), &mut f, "f", u64::MAX).is_err());
         let mut f = std::fs::File::create(d.join("g")).unwrap();
         file_to(sh("printf abc"), &mut f, "g", u64::MAX).unwrap();
         let mut f = std::fs::File::create(d.join("h")).unwrap();
-        assert_eq!(
-            file_to(sh("printf abc"), &mut f, "h", 2)
-                .unwrap_err()
-                .to_string(),
-            crate::t!("drag.too_much")
-        );
+        assert_eq!(file_to(sh("printf abc"), &mut f, "h", 2).unwrap_err().to_string(), crate::t!("drag.too_much"));
         assert_eq!(std::fs::read(d.join("g")).unwrap(), b"abc");
         // A copy out that fails half way leaves nothing (`history::copy_out` removes it).
         let out = d.join("out");
-        let files = vec![
-            ("a".to_string(), "printf a".to_string()),
-            ("b/c".to_string(), "printf c; exit 1".to_string()),
-        ];
-        assert!(
-            write_out(
-                &out,
-                std::time::SystemTime::now(),
-                files,
-                u64::MAX,
-                |src, f, room| file_to(sh(src), f, src, room)
-            )
-            .is_err()
-        );
+        let files = vec![("a".to_string(), "printf a".to_string()), ("b/c".to_string(), "printf c; exit 1".to_string())];
+        assert!(write_out(&out, std::time::SystemTime::now(), files, u64::MAX, |src, f, room| file_to(sh(src), f, src, room)).is_err());
         // What a drag may take in all: the second file finds no room left.
-        let files = vec![
-            ("a".to_string(), "printf ab".to_string()),
-            ("b".to_string(), "printf cd".to_string()),
-        ];
-        let e = write_out(
-            &d.join("out2"),
-            std::time::SystemTime::now(),
-            files,
-            3,
-            |src, f, room| file_to(sh(src), f, src, room),
-        )
-        .unwrap_err();
+        let files = vec![("a".to_string(), "printf ab".to_string()), ("b".to_string(), "printf cd".to_string())];
+        let e = write_out(&d.join("out2"), std::time::SystemTime::now(), files, 3, |src, f, room| file_to(sh(src), f, src, room)).unwrap_err();
         assert_eq!(e.to_string(), crate::t!("drag.too_much"));
         assert_eq!(std::fs::read(out.join("a")).unwrap(), b"a");
         std::fs::remove_dir_all(d).unwrap();
@@ -2722,66 +2085,30 @@ more</msg></logentry>
             if nodes_view {
                 c.execute_batch(&format!("CREATE TABLE real_nodes ({nodes}); CREATE VIEW nodes AS SELECT * FROM real_nodes;")).unwrap();
             } else {
-                c.execute_batch(&format!("CREATE TABLE nodes ({nodes});"))
-                    .unwrap();
+                c.execute_batch(&format!("CREATE TABLE nodes ({nodes});")).unwrap();
             }
             c.execute_batch("CREATE TABLE actual_node (local_relpath, properties, conflict_data, tree_conflict_data);").unwrap();
             let table = if nodes_view { "real_nodes" } else { "nodes" };
-            for (rel, sum) in [
-                ("", ""),
-                ("../outside.txt", ""),
-                ("/etc/passwd", ""),
-                ("a/./b", ""),
-                ("ok.txt", "$sha1$../../x"),
-            ] {
+            for (rel, sum) in [("", ""), ("../outside.txt", ""), ("/etc/passwd", ""), ("a/./b", ""), ("ok.txt", "$sha1$../../x")] {
                 c.execute(
                     &format!("INSERT INTO {table} VALUES (1, ?1, 0, 'normal', ?2, 1, 1, ?3, NULL, 'trunk', 3)"),
                     rusqlite::params![rel, if rel.is_empty() { "dir" } else { "file" }, if sum.is_empty() { None } else { Some(sum) }],
                 )
                 .unwrap();
             }
-            c.execute(
-                "INSERT INTO actual_node VALUES ('../../conflict', NULL, 'x', NULL)",
-                [],
-            )
-            .unwrap();
+            c.execute("INSERT INTO actual_node VALUES ('../../conflict', NULL, 'x', NULL)", []).unwrap();
         };
         make(false);
         std::fs::write(d.join("ok.txt"), "changed and longer").unwrap();
         let st = svn_status(&d).expect("status");
-        assert!(
-            st.files.keys().all(|p| p.starts_with(&d)
-                && !p.components().any(|c| c == std::path::Component::ParentDir)),
-            "{:?}",
-            st.files
-        );
-        assert_eq!(
-            st.get(&d.join("ok.txt")).map(|f| f.kind),
-            Some(Kind::Modified)
-        );
+        assert!(st.files.keys().all(|p| p.starts_with(&d) && !p.components().any(|c| c == std::path::Component::ParentDir)), "{:?}", st.files);
+        assert_eq!(st.get(&d.join("ok.txt")).map(|f| f.kind), Some(Kind::Modified));
         assert_eq!(st.summary.conflicts, 0);
-        assert!(
-            safe_relpath("a/b")
-                && safe_relpath("")
-                && !safe_relpath("a//b")
-                && !safe_relpath("/a")
-                && !safe_relpath("a/..")
-        );
-        assert!(
-            sha1_of("$sha1$3f786850e387550fdab836ed7e6dc881de23001b").is_some()
-                && sha1_of("$sha1$../x").is_none()
-        );
-        assert_eq!(
-            file_uri(Path::new("/a b/c?#%.db")).as_deref(),
-            Some("file:/a%20b/c%3F%23%25.db")
-        );
+        assert!(safe_relpath("a/b") && safe_relpath("") && !safe_relpath("a//b") && !safe_relpath("/a") && !safe_relpath("a/.."));
+        assert!(sha1_of("$sha1$3f786850e387550fdab836ed7e6dc881de23001b").is_some() && sha1_of("$sha1$../x").is_none());
+        assert_eq!(file_uri(Path::new("/a b/c?#%.db")).as_deref(), Some("file:/a%20b/c%3F%23%25.db"));
         #[cfg(unix)]
-        assert_eq!(
-            file_uri(Path::new(
-                <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"/a\xff")
-            )),
-            None
-        );
+        assert_eq!(file_uri(Path::new(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"/a\xff"))), None);
         make(true);
         assert!(svn_status(&d).is_none(), "nodes as a view");
         std::fs::remove_dir_all(d).unwrap();
@@ -2794,11 +2121,7 @@ more</msg></logentry>
         let d = top("cvs-hostile");
         std::fs::create_dir_all(d.join("CVS")).unwrap();
         std::fs::create_dir_all(d.join("sub/CVS")).unwrap();
-        std::fs::write(
-            d.join("CVS/Entries"),
-            "/../escape/1.1/x//\nD/..////\nD/.////\nD/sub////\nD/loop////\n/a\\b/1.1/x//\n",
-        )
-        .unwrap();
+        std::fs::write(d.join("CVS/Entries"), "/../escape/1.1/x//\nD/..////\nD/.////\nD/sub////\nD/loop////\n/a\\b/1.1/x//\n").unwrap();
         std::fs::write(d.join("sub/CVS/Entries"), "D/up////\n").unwrap();
         #[cfg(unix)]
         {
@@ -2806,17 +2129,11 @@ more</msg></logentry>
             std::os::unix::fs::symlink(&d, d.join("sub/up")).unwrap();
         }
         let st = cvs_status(&d).expect("status");
-        assert!(
-            st.files.keys().all(|p| p.starts_with(&d)
-                && !p.components().any(|c| c == std::path::Component::ParentDir)),
-            "{:?}",
-            st.files
-        );
-        assert!(
-            !cvs_name_ok("..") && !cvs_name_ok("a/b") && !cvs_name_ok("") && cvs_name_ok("main.c")
-        );
+        assert!(st.files.keys().all(|p| p.starts_with(&d) && !p.components().any(|c| c == std::path::Component::ParentDir)), "{:?}", st.files);
+        assert!(!cvs_name_ok("..") && !cvs_name_ok("a/b") && !cvs_name_ok("") && cvs_name_ok("main.c"));
         std::fs::remove_dir_all(d).unwrap();
     }
+
 
     /// A pipe where a file was never hangs the read, and a `.svn` that is a link is no working
     /// copy.
@@ -2826,13 +2143,7 @@ more</msg></logentry>
         let d = top("svn-fifo");
         std::fs::write(d.join("f"), "x").unwrap();
         let fifo = d.join("pipe");
-        assert!(
-            std::process::Command::new("mkfifo")
-                .arg(&fifo)
-                .status()
-                .unwrap()
-                .success()
-        );
+        assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
         let t = std::time::Instant::now();
         assert!(open_plain(&fifo).is_err());
         assert!(t.elapsed() < crate::test_limit(std::time::Duration::from_secs(2)));
@@ -2850,17 +2161,12 @@ more</msg></logentry>
         c.execute_batch("CREATE TABLE nodes (wc_id, local_relpath, op_depth, presence, kind, translated_size, last_mod_time, checksum, properties, repos_path, revision); CREATE TABLE actual_node (local_relpath, properties, conflict_data, tree_conflict_data); INSERT INTO nodes VALUES (1, '', 0, 'normal', 'dir', NULL, NULL, NULL, NULL, 'trunk', 1);").unwrap();
         drop(c);
         for side in ["wc.db-wal", "wc.db-shm", "wc.db-journal"] {
-            assert!(
-                std::process::Command::new("mkfifo")
-                    .arg(real.join(".svn").join(side))
-                    .status()
-                    .unwrap()
-                    .success()
-            );
+            assert!(std::process::Command::new("mkfifo").arg(real.join(".svn").join(side)).status().unwrap().success());
         }
         let t = std::time::Instant::now();
         assert!(svn_status(&real).is_some());
         assert!(t.elapsed() < crate::test_limit(std::time::Duration::from_secs(2)));
         std::fs::remove_dir_all(d).unwrap();
     }
+
 }

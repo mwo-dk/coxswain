@@ -135,13 +135,11 @@ impl Preview {
                     }
                     let most = before.map_or(0, |d| d + 1);
                     if n.depth > most || n.depth > MAX_TREE_DEPTH {
-                        p.add(|| {
-                            format!(
-                                "tree node {i} has depth {}, at most {} there",
-                                n.depth,
-                                most.min(MAX_TREE_DEPTH)
-                            )
-                        });
+                        p.add(|| format!(
+                            "tree node {i} has depth {}, at most {} there",
+                            n.depth,
+                            most.min(MAX_TREE_DEPTH)
+                        ));
                     }
                     p.len("a tree label", &n.label, MAX_LABEL);
                     p.len("a tree detail", &n.detail, MAX_LABEL);
@@ -171,13 +169,11 @@ fn table(p: &mut Problems, t: &Table) {
             return;
         }
         if r.len() != t.columns.len() {
-            p.add(|| {
-                format!(
-                    "row {i} has {} cells for {} columns",
-                    r.len(),
-                    t.columns.len()
-                )
-            });
+            p.add(|| format!(
+                "row {i} has {} cells for {} columns",
+                r.len(),
+                t.columns.len()
+            ));
         }
         for c in r.iter().take(MAX_COLUMNS + 1) {
             if p.full() {
@@ -191,13 +187,19 @@ fn table(p: &mut Problems, t: &Table) {
         p.add(|| format!("the table is larger than {} MiB", MAX_TABLE / MIB));
     }
     if let Some(n) = t.total.filter(|&n| n < t.rows.len() as u64) {
-        p.add(|| format!("a total of {n} rows, fewer than the {} given", t.rows.len()));
+        p.add(|| format!(
+            "a total of {n} rows, fewer than the {} given",
+            t.rows.len()
+        ));
     }
 }
 
 fn picture(p: &mut Problems, pic: &Picture) {
     if pic.data.len() > MAX_PICTURE {
-        p.add(|| format!("the picture is larger than {} MiB", MAX_PICTURE / MIB));
+        p.add(|| format!(
+            "the picture is larger than {} MiB",
+            MAX_PICTURE / MIB
+        ));
     }
     p.len("the alt text", &pic.alt, MAX_LABEL);
     let d = &pic.data;
@@ -253,35 +255,29 @@ fn game(p: &mut Problems, g: &Game) {
         p.len("a move", m, MAX_MOVE);
     }
     if g.positions.len() != g.moves.len() + 1 {
-        p.add(|| {
-            format!(
-                "{} positions for {} moves, not one more",
-                g.positions.len(),
-                g.moves.len()
-            )
-        });
+        p.add(|| format!(
+            "{} positions for {} moves, not one more",
+            g.positions.len(),
+            g.moves.len()
+        ));
     }
     for (i, b) in g.positions.iter().take(MAX_MOVES + 2).enumerate() {
         if p.full() {
             return;
         }
         if !(1..=MAX_BOARD_SIDE).contains(&b.files) || !(1..=MAX_BOARD_SIDE).contains(&b.ranks) {
-            p.add(|| {
-                format!(
-                    "position {i} is {} by {}, each side 1 to {MAX_BOARD_SIDE}",
-                    b.files, b.ranks
-                )
-            });
+            p.add(|| format!(
+                "position {i} is {} by {}, each side 1 to {MAX_BOARD_SIDE}",
+                b.files, b.ranks
+            ));
         }
         if b.squares.len() != b.files as usize * b.ranks as usize {
-            p.add(|| {
-                format!(
-                    "position {i} has {} squares for {} by {}",
-                    b.squares.len(),
-                    b.files,
-                    b.ranks
-                )
-            });
+            p.add(|| format!(
+                "position {i} has {} squares for {} by {}",
+                b.squares.len(),
+                b.files,
+                b.ranks
+            ));
         }
         if let Some(s) = b.squares.iter().find(|&&s| usize::from(s) > g.pieces.len()) {
             p.add(|| format!("position {i} names piece {s} of {}", g.pieces.len()));
@@ -330,23 +326,12 @@ pub fn unsafe_char(c: char) -> bool {
 /// A plugin's text as it is shown: its line breaks (CRLF made LF) and tabs kept, `unsafe_char`s
 /// replaced.
 pub fn shown(s: &str) -> String {
-    s.replace("\r\n", "\n")
-        .chars()
-        .map(|c| {
-            if c != '\n' && c != '\t' && unsafe_char(c) {
-                '\u{FFFD}'
-            } else {
-                c
-            }
-        })
-        .collect()
+    s.replace("\r\n", "\n").chars().map(|c| if c != '\n' && c != '\t' && unsafe_char(c) { '\u{FFFD}' } else { c }).collect()
 }
 
 /// A cell, a label, a field, a title: one line, shown, its line breaks and tabs replaced too.
 pub fn line(s: &str) -> String {
-    s.chars()
-        .map(|c| if unsafe_char(c) { '\u{FFFD}' } else { c })
-        .collect()
+    s.chars().map(|c| if unsafe_char(c) { '\u{FFFD}' } else { c }).collect()
 }
 
 /// The widest a table's column is drawn in plain lines.
@@ -377,16 +362,11 @@ pub fn lines(p: &Preview) -> String {
         t + &" ".repeat(pad)
     };
     let full = |out: &String| out.len() >= MAX_LINES_TEXT;
-    let more = |out: &mut String, n: usize| {
-        out.push_str(&format!("\n{}\n", crate::t!("plugins.more", "n" => n)))
-    };
+    let more = |out: &mut String, n: usize| out.push_str(&format!("\n{}\n", crate::t!("plugins.more", "n" => n)));
     match &p.content {
         Content::Text(t) => {
             let t = shown(t);
-            let cut = (0..=MAX_LINES_TEXT.min(t.len()))
-                .rev()
-                .find(|&i| t.is_char_boundary(i))
-                .unwrap_or(0);
+            let cut = (0..=MAX_LINES_TEXT.min(t.len())).rev().find(|&i| t.is_char_boundary(i)).unwrap_or(0);
             out.push_str(&t[..cut]);
             if cut < t.len() {
                 more(&mut out, t[cut..].lines().count());
@@ -396,34 +376,11 @@ pub fn lines(p: &Preview) -> String {
             let cells = |r: &[String]| r.iter().map(|c| line(c)).collect::<Vec<_>>();
             let head = cells(&t.columns);
             let rows: Vec<Vec<String>> = t.rows.iter().map(|r| cells(r)).collect();
-            let widths: Vec<usize> = (0..head.len())
-                .map(|i| {
-                    std::iter::once(&head)
-                        .chain(&rows)
-                        .map(|r| width(&r[i]))
-                        .max()
-                        .unwrap_or(0)
-                        .min(COLUMN)
-                })
-                .collect();
-            let row = |r: &[String]| {
-                r.iter()
-                    .zip(&widths)
-                    .map(|(c, w)| fit(c, *w))
-                    .collect::<Vec<_>>()
-                    .join(" │ ")
-                    .trim_end()
-                    .to_string()
-            };
+            let widths: Vec<usize> = (0..head.len()).map(|i| std::iter::once(&head).chain(&rows).map(|r| width(&r[i])).max().unwrap_or(0).min(COLUMN)).collect();
+            let row = |r: &[String]| r.iter().zip(&widths).map(|(c, w)| fit(c, *w)).collect::<Vec<_>>().join(" │ ").trim_end().to_string();
             out.push_str(&row(&head));
             out.push('\n');
-            out.push_str(
-                &widths
-                    .iter()
-                    .map(|w| "─".repeat(*w))
-                    .collect::<Vec<_>>()
-                    .join("─┼─"),
-            );
+            out.push_str(&widths.iter().map(|w| "─".repeat(*w)).collect::<Vec<_>>().join("─┼─"));
             out.push('\n');
             for (i, r) in rows.iter().enumerate() {
                 if full(&out) {
@@ -434,10 +391,7 @@ pub fn lines(p: &Preview) -> String {
                 out.push('\n');
             }
             if let Some(n) = t.total.filter(|n| *n > t.rows.len() as u64) {
-                out.push_str(&format!(
-                    "\n{}\n",
-                    crate::t!("plugins.rows_of", "shown" => t.rows.len(), "total" => n)
-                ));
+                out.push_str(&format!("\n{}\n", crate::t!("plugins.rows_of", "shown" => t.rows.len(), "total" => n)));
             }
         }
         Content::Tree(nodes) => {
@@ -446,16 +400,8 @@ pub fn lines(p: &Preview) -> String {
                     more(&mut out, nodes.len() - i);
                     break;
                 }
-                let detail = if n.detail.is_empty() {
-                    String::new()
-                } else {
-                    format!("  {}", line(&n.detail))
-                };
-                out.push_str(&format!(
-                    "{}{}{detail}\n",
-                    "  ".repeat(n.depth.min(64) as usize),
-                    line(&n.label)
-                ));
+                let detail = if n.detail.is_empty() { String::new() } else { format!("  {}", line(&n.detail)) };
+                out.push_str(&format!("{}{}{detail}\n", "  ".repeat(n.depth.min(64) as usize), line(&n.label)));
             }
         }
         Content::Picture(pic) => {
@@ -472,13 +418,7 @@ pub fn lines(p: &Preview) -> String {
                 out.push_str(&format!("{}: {}\n", line(&f.name), line(&f.value)));
             }
             // Ten moves a line.
-            let shown_moves: Vec<String> = g
-                .moves
-                .iter()
-                .take(MAX_MOVES_SHOWN)
-                .enumerate()
-                .map(|(i, m)| format!("{}. {}", i + 1, line(m)))
-                .collect();
+            let shown_moves: Vec<String> = g.moves.iter().take(MAX_MOVES_SHOWN).enumerate().map(|(i, m)| format!("{}. {}", i + 1, line(m))).collect();
             out.push('\n');
             for ten in shown_moves.chunks(10) {
                 out.push_str(&ten.join("  "));
@@ -500,16 +440,7 @@ pub fn lines(p: &Preview) -> String {
                 };
                 out.push_str(&format!("\n{head}\n"));
                 for row in b.squares.chunks(usize::from(b.files.max(1))) {
-                    let cells: Vec<String> = row
-                        .iter()
-                        .map(|&s| {
-                            if s == 0 {
-                                fit("·", w)
-                            } else {
-                                fit(&pieces[usize::from(s) - 1], w)
-                            }
-                        })
-                        .collect();
+                    let cells: Vec<String> = row.iter().map(|&s| if s == 0 { fit("·", w) } else { fit(&pieces[usize::from(s) - 1], w) }).collect();
                     out.push_str(cells.join(" ").trim_end());
                     out.push('\n');
                 }
@@ -525,6 +456,7 @@ pub fn base64(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -538,91 +470,30 @@ mod tests {
         assert_eq!(shown(fa), fa);
         assert_eq!(shown(he), he);
         assert_eq!(shown("\u{2764}\u{FE0F}"), "\u{2764}\u{FE0F}");
-        assert_eq!(
-            shown("a\r\nb\u{202E}c\u{2066}d\u{1b}e\u{85}f"),
-            "a\nb\u{FFFD}c\u{FFFD}d\u{FFFD}e\u{FFFD}f"
-        );
+        assert_eq!(shown("a\r\nb\u{202E}c\u{2066}d\u{1b}e\u{85}f"), "a\nb\u{FFFD}c\u{FFFD}d\u{FFFD}e\u{FFFD}f");
         assert_eq!(line("a\nb\tc"), "a\u{FFFD}b\u{FFFD}c");
     }
 
     #[test]
     fn lines_stay_within_their_bound() {
-        let p = |content| Preview {
-            title: "t".into(),
-            text: String::new(),
-            content,
-        };
-        let board = Board {
-            files: 32,
-            ranks: 32,
-            squares: vec![1; 1024],
-        };
-        let g = Game {
-            fields: vec![],
-            pieces: vec!["wK".into()],
-            moves: vec!["a1-a2".into(); 10_000],
-            positions: vec![board; 10_001],
-        };
+        let p = |content| Preview { title: "t".into(), text: String::new(), content };
+        let board = Board { files: 32, ranks: 32, squares: vec![1; 1024] };
+        let g = Game { fields: vec![], pieces: vec!["wK".into()], moves: vec!["a1-a2".into(); 10_000], positions: vec![board; 10_001] };
         let out = lines(&p(Content::Game(g)));
         assert!(out.len() < MAX_LINES_TEXT + 64 * 1024, "{}", out.len());
-        assert!(
-            out.trim_end()
-                .lines()
-                .last()
-                .is_some_and(|l| l.starts_with('…')),
-            "a mark at the end"
-        );
+        assert!(out.trim_end().lines().last().is_some_and(|l| l.starts_with('…')), "a mark at the end");
         let text = lines(&p(Content::Text("x\n".repeat(4 * MIB))));
         assert!(text.len() < MAX_LINES_TEXT + 1024);
     }
 
     #[test]
     fn lines_show_each_kind_plainly() {
-        let p = |content| Preview {
-            title: "T\u{202e}x".into(),
-            text: String::new(),
-            content,
-        };
-        assert!(
-            lines(&p(Content::Text("a\u{1b}[31m\tb\nc".into())))
-                .starts_with("T\u{fffd}x\n\na\u{fffd}[31m\tb\nc")
-        );
-        let tree = lines(&p(Content::Tree(vec![
-            TreeNode {
-                depth: 0,
-                label: "root".into(),
-                detail: String::new(),
-            },
-            TreeNode {
-                depth: 1,
-                label: "leaf".into(),
-                detail: "1 KiB".into(),
-            },
-        ])));
+        let p = |content| Preview { title: "T\u{202e}x".into(), text: String::new(), content };
+        assert!(lines(&p(Content::Text("a\u{1b}[31m\tb\nc".into()))).starts_with("T\u{fffd}x\n\na\u{fffd}[31m\tb\nc"));
+        let tree = lines(&p(Content::Tree(vec![TreeNode { depth: 0, label: "root".into(), detail: String::new() }, TreeNode { depth: 1, label: "leaf".into(), detail: "1 KiB".into() }])));
         assert!(tree.ends_with("root\n  leaf  1 KiB\n"), "{tree}");
-        let g = lines(&p(Content::Game(Game {
-            fields: vec![],
-            pieces: vec!["K".into(), "q".into()],
-            moves: vec!["Ka2".into()],
-            positions: vec![
-                Board {
-                    files: 2,
-                    ranks: 2,
-                    squares: vec![1, 0, 0, 2],
-                },
-                Board {
-                    files: 2,
-                    ranks: 2,
-                    squares: vec![0, 0, 1, 2],
-                },
-            ],
-        })));
-        assert!(
-            g.contains("\n1. Ka2\n")
-                && g.contains("K ·\n· q\n")
-                && g.contains("1. Ka2\n· ·\nK q\n"),
-            "{g}"
-        );
+        let g = lines(&p(Content::Game(Game { fields: vec![], pieces: vec!["K".into(), "q".into()], moves: vec!["Ka2".into()], positions: vec![Board { files: 2, ranks: 2, squares: vec![1, 0, 0, 2] }, Board { files: 2, ranks: 2, squares: vec![0, 0, 1, 2] }] })));
+        assert!(g.contains("\n1. Ka2\n") && g.contains("K ·\n· q\n") && g.contains("1. Ka2\n· ·\nK q\n"), "{g}");
     }
 
     fn preview(content: Content) -> Preview {
@@ -832,14 +703,8 @@ mod tests {
             .check()
             .unwrap_err();
         assert_eq!(e.len(), 2, "{e:?}");
-        assert!(
-            e[0].starts_with("tree node 0 has depth 4294967295, at most 0"),
-            "{e:?}"
-        );
-        assert!(
-            e[1].starts_with("tree node 2 has depth 4294967295, at most 1"),
-            "{e:?}"
-        );
+        assert!(e[0].starts_with("tree node 0 has depth 4294967295, at most 0"), "{e:?}");
+        assert!(e[1].starts_with("tree node 2 has depth 4294967295, at most 1"), "{e:?}");
     }
 
     #[test]

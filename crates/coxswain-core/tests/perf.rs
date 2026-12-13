@@ -113,9 +113,7 @@ fn perf_list_and_sort_100k() {
 #[test]
 #[ignore]
 fn perf_sort_200k_names() {
-    let words = [
-        "Rapport", "IMG_", "Æble", "øl", "dokument", "Faktura", "backup", "Ålborg", "src", "notes",
-    ];
+    let words = ["Rapport", "IMG_", "Æble", "øl", "dokument", "Faktura", "backup", "Ålborg", "src", "notes"];
     let v: Vec<fs::Entry> = (0..200_000usize)
         .map(|i| fs::Entry {
             name: format!("{} {} v{}.{}", words[i % 10], i % 997, i / 7, EXTS[i % 9]),

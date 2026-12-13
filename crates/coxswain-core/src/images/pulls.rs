@@ -53,12 +53,8 @@ impl State {
             return self;
         }
         match self {
-            State::Waiting { fault, at, .. } => State::Failed(
-                t!("settings.status.pull_again", "name" => name, "fault" => fault.text(), "time" => crate::i18n::time(at)),
-            ),
-            State::Unpulled { fault, .. } => State::Failed(
-                t!("settings.status.pull_unpulled", "name" => name, "fault" => fault.text()),
-            ),
+            State::Waiting { fault, at, .. } => State::Failed(t!("settings.status.pull_again", "name" => name, "fault" => fault.text(), "time" => crate::i18n::time(at))),
+            State::Unpulled { fault, .. } => State::Failed(t!("settings.status.pull_unpulled", "name" => name, "fault" => fault.text())),
             s => s,
         }
     }
@@ -66,12 +62,8 @@ impl State {
     /// What Settings → Previews says of an image a job could not pull; None for other states.
     pub fn job_line(&self) -> Option<String> {
         match self {
-            State::Waiting { fault, at, .. } => Some(
-                t!("ptools.pull_waiting", "fault" => fault.job_text(), "time" => crate::i18n::time(*at)),
-            ),
-            State::Unpulled { fault, .. } => {
-                Some(t!("ptools.pull_unpulled", "fault" => fault.job_text()))
-            }
+            State::Waiting { fault, at, .. } => Some(t!("ptools.pull_waiting", "fault" => fault.job_text(), "time" => crate::i18n::time(*at))),
+            State::Unpulled { fault, .. } => Some(t!("ptools.pull_unpulled", "fault" => fault.job_text())),
             _ => None,
         }
     }
@@ -79,11 +71,7 @@ impl State {
     /// The runtime's own error, when the state has one to show.
     pub fn details(&self) -> Option<&str> {
         match self {
-            State::Waiting { details, .. } | State::Unpulled { details, .. }
-                if !details.is_empty() =>
-            {
-                Some(details)
-            }
+            State::Waiting { details, .. } | State::Unpulled { details, .. } if !details.is_empty() => Some(details),
             _ => None,
         }
     }
@@ -112,34 +100,13 @@ impl Fault {
             Fault::Space
         // The registry's refusal only: a plain "permission denied" (rootless podman's own storage
         // or socket) is the machine's, and tried again.
-        } else if has(&[
-            "manifest unknown",
-            "name unknown",
-            "not found",
-            "unauthorized",
-            "denied: requested access",
-            "access denied",
-        ]) {
+        } else if has(&["manifest unknown", "name unknown", "not found", "unauthorized", "denied: requested access", "access denied"]) {
             Fault::Gone
         } else if has(&[
-            "name resolution",
-            "no such host",
-            "lookup ",
-            "dial tcp",
-            "connection refused",
-            "connection reset",
-            "network is unreachable",
-            "timeout",
-            "timed out",
-            "tls handshake",
-            "toomanyrequests",
-            "too many requests",
-            "service unavailable",
-            "bad gateway",
-            "internal server error",
-            "unexpected eof",
-            "cannot connect",
-            "daemon",
+            "name resolution", "no such host", "lookup ", "dial tcp", "connection refused", "connection reset",
+            "network is unreachable", "timeout", "timed out", "tls handshake", "toomanyrequests",
+            "too many requests", "service unavailable", "bad gateway", "internal server error", "unexpected eof",
+            "cannot connect", "daemon",
         ]) {
             Fault::Network
         } else {
@@ -195,20 +162,12 @@ static JOBS: Mutex<BTreeMap<String, (u32, u64)>> = Mutex::new(BTreeMap::new());
 /// Every image whose last pull failed, as `failure` says it. The apps' Settings list them.
 pub fn failures() -> BTreeMap<String, State> {
     let names: Vec<String> = FAILED.lock().unwrap().keys().cloned().collect();
-    names
-        .into_iter()
-        .filter_map(|i| failure(&i).map(|s| (i, s)))
-        .collect()
+    names.into_iter().filter_map(|i| failure(&i).map(|s| (i, s))).collect()
 }
 
 /// Where *Retry now* is, in the words of the job's message.
 fn retry_where() -> String {
-    format!(
-        "{} → {} → {}",
-        crate::t!("action.settings"),
-        crate::t!("settings.area.previews"),
-        crate::t!("ptools.title")
-    )
+    format!("{} → {} → {}", crate::t!("action.settings"), crate::t!("settings.area.previews"), crate::t!("ptools.title"))
 }
 
 /// A pull inside a job (a conversion, the virus scan, Make PDF searchable, *Pull* in Settings):
@@ -216,22 +175,13 @@ fn retry_where() -> String {
 /// after the same waits as the background pulls (`wait`), at once after *Retry now*, and for a
 /// network fault as soon as the registry answers; a lasting one by the next job. Before then
 /// the job fails at once with the reason, not after the runtime's own timeouts.
-pub fn in_job(
-    rt: &std::path::Path,
-    image: &str,
-    stop: &std::sync::atomic::AtomicBool,
-) -> Result<(), String> {
+pub fn in_job(rt: &std::path::Path, image: &str, stop: &std::sync::atomic::AtomicBool) -> Result<(), String> {
     pull_job(rt, image, stop, false)
 }
 
 /// `in_job`; `by_hand` (*Retry now*, *Pull* in Settings) pulls whatever the schedule says and
 /// fails with the runtime's own words, as Settings shows them.
-fn pull_job(
-    rt: &std::path::Path,
-    image: &str,
-    stop: &std::sync::atomic::AtomicBool,
-    by_hand: bool,
-) -> Result<(), String> {
+fn pull_job(rt: &std::path::Path, image: &str, stop: &std::sync::atomic::AtomicBool, by_hand: bool) -> Result<(), String> {
     // Only an image that failed wakes the waiting pulls: Pull on a healthy one wakes none.
     if by_hand && FAILED.lock().unwrap().contains_key(image) {
         retry_now();
@@ -260,22 +210,11 @@ fn pull_job(
             crate::helper::app_log(&format!("{image}: {e}"));
             let fault = Fault::of(&e);
             let n = tries.map_or(0, |t| t.0);
-            let at = fault
-                .passing()
-                .then(|| crate::fs::now() + wait(n).as_secs());
+            let at = fault.passing().then(|| crate::fs::now() + wait(n).as_secs());
             let details: String = e.trim().chars().take(4000).collect();
-            FAILED
-                .lock()
-                .unwrap()
-                .insert(image.to_string(), (fault, at, details));
-            JOBS.lock()
-                .unwrap()
-                .insert(image.to_string(), (n + 1, retries));
-            Err(if by_hand {
-                e
-            } else {
-                job_message(image, fault, at)
-            })
+            FAILED.lock().unwrap().insert(image.to_string(), (fault, at, details));
+            JOBS.lock().unwrap().insert(image.to_string(), (n + 1, retries));
+            Err(if by_hand { e } else { job_message(image, fault, at) })
         }
     }
 }
@@ -285,12 +224,8 @@ fn pull_job(
 fn job_message(image: &str, fault: Fault, at: Option<u64>) -> String {
     let (image, fault, place) = (super::short(image), fault.job_text(), retry_where());
     match at {
-        Some(at) => {
-            crate::t!("convert.pull_waiting", "image" => image, "fault" => fault, "time" => crate::i18n::time(at), "where" => place)
-        }
-        None => {
-            crate::t!("convert.pull_unpulled", "image" => image, "fault" => fault, "where" => place)
-        }
+        Some(at) => crate::t!("convert.pull_waiting", "image" => image, "fault" => fault, "time" => crate::i18n::time(at), "where" => place),
+        None => crate::t!("convert.pull_unpulled", "image" => image, "fault" => fault, "where" => place),
     }
 }
 
@@ -321,23 +256,12 @@ pub fn rest(d: Duration, since: u64) -> bool {
         if RETRIES.load(Ordering::SeqCst) > since {
             return true;
         }
-        if NET.load(Ordering::SeqCst) != net
-            && FAILED
-                .lock()
-                .unwrap()
-                .values()
-                .any(|f| f.0 == Fault::Network)
-        {
+        if NET.load(Ordering::SeqCst) != net && FAILED.lock().unwrap().values().any(|f| f.0 == Fault::Network) {
             // A new address comes before its route and name servers: a moment for them.
-            std::thread::sleep(
-                Duration::from_secs(3)
-                    .min(end.saturating_duration_since(std::time::Instant::now())),
-            );
+            std::thread::sleep(Duration::from_secs(3).min(end.saturating_duration_since(std::time::Instant::now())));
             return RETRIES.load(Ordering::SeqCst) > since;
         }
-        std::thread::sleep(
-            Duration::from_secs(1).min(end.saturating_duration_since(std::time::Instant::now())),
-        );
+        std::thread::sleep(Duration::from_secs(1).min(end.saturating_duration_since(std::time::Instant::now())));
     }
     RETRIES.load(Ordering::SeqCst) > since
 }
@@ -357,8 +281,7 @@ pub fn wait(tries: u32) -> Duration {
 /// The host a registry's address names: `docker.io/apache/tika:4` is Docker Hub's.
 fn registry(image: &str) -> String {
     let first = image.split('/').next().unwrap_or_default();
-    if !image.contains('/') || !(first.contains('.') || first.contains(':') || first == "localhost")
-    {
+    if !image.contains('/') || !(first.contains('.') || first.contains(':') || first == "localhost") {
         return "registry-1.docker.io:443".into();
     }
     match first {
@@ -371,9 +294,9 @@ fn registry(image: &str) -> String {
 /// Whether the registry of `image` answers a connection: the network is back. Nothing is sent.
 pub fn reachable(image: &str) -> bool {
     use std::net::ToSocketAddrs;
-    registry(image).to_socket_addrs().is_ok_and(|mut a| {
-        a.any(|a| std::net::TcpStream::connect_timeout(&a, Duration::from_secs(5)).is_ok())
-    })
+    registry(image)
+        .to_socket_addrs()
+        .is_ok_and(|mut a| a.any(|a| std::net::TcpStream::connect_timeout(&a, Duration::from_secs(5)).is_ok()))
 }
 
 /// `pull` until the image is `there`: after a passing fault again after `wait`, after a lasting
@@ -404,10 +327,7 @@ pub fn until_there(
         let wait = fault.passing().then(|| wait(tries));
         tries += 1;
         let details: String = e.trim().chars().take(4000).collect();
-        FAILED.lock().unwrap().insert(
-            image.to_string(),
-            (fault, wait.map(|w| crate::fs::now() + w.as_secs()), details),
-        );
+        FAILED.lock().unwrap().insert(image.to_string(), (fault, wait.map(|w| crate::fs::now() + w.as_secs()), details));
         if fault == Fault::Network {
             watch_network();
         }
@@ -421,16 +341,8 @@ pub fn until_there(
                 break false;
             }
             // Woken by the network signal: only the time it rested counts towards the wait.
-            waited += if NET.load(Ordering::SeqCst) == net {
-                step
-            } else {
-                began.elapsed().min(step)
-            };
-            look = if fault == Fault::Network {
-                LOOK
-            } else {
-                (look * 2).min(LOOK_MOST)
-            };
+            waited += if NET.load(Ordering::SeqCst) == net { step } else { began.elapsed().min(step) };
+            look = if fault == Fault::Network { LOOK } else { (look * 2).min(LOOK_MOST) };
             if there() {
                 break true;
             }
@@ -460,17 +372,13 @@ pub fn until_there(
 fn watch_network() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
-        let _ = std::thread::Builder::new()
-            .name("network-watch".into())
-            .spawn(|| {
-                if let Err(e) = listen(&|| {
-                    NET.fetch_add(1, Ordering::SeqCst);
-                }) {
-                    crate::helper::note(format_args!(
-                        "no network signal, the registry is asked every minute: {e}"
-                    ));
-                }
-            });
+        let _ = std::thread::Builder::new().name("network-watch".into()).spawn(|| {
+            if let Err(e) = listen(&|| {
+                NET.fetch_add(1, Ordering::SeqCst);
+            }) {
+                crate::helper::note(format_args!("no network signal, the registry is asked every minute: {e}"));
+            }
+        });
     });
 }
 
@@ -480,26 +388,14 @@ fn listen(changed: &dyn Fn()) -> std::io::Result<()> {
     // SAFETY: a socket of our own, a zeroed address with its family and groups set, and a
     // buffer as long as the length given.
     unsafe {
-        let fd = libc::socket(
-            libc::AF_NETLINK,
-            libc::SOCK_RAW | libc::SOCK_CLOEXEC,
-            libc::NETLINK_ROUTE,
-        );
+        let fd = libc::socket(libc::AF_NETLINK, libc::SOCK_RAW | libc::SOCK_CLOEXEC, libc::NETLINK_ROUTE);
         if fd < 0 {
             return Err(std::io::Error::last_os_error());
         }
         let mut sa: libc::sockaddr_nl = std::mem::zeroed();
         sa.nl_family = libc::AF_NETLINK as u16;
-        sa.nl_groups = (libc::RTMGRP_IPV4_IFADDR
-            | libc::RTMGRP_IPV6_IFADDR
-            | libc::RTMGRP_IPV4_ROUTE
-            | libc::RTMGRP_IPV6_ROUTE) as u32;
-        if libc::bind(
-            fd,
-            (&raw const sa).cast(),
-            std::mem::size_of::<libc::sockaddr_nl>() as u32,
-        ) < 0
-        {
+        sa.nl_groups = (libc::RTMGRP_IPV4_IFADDR | libc::RTMGRP_IPV6_IFADDR | libc::RTMGRP_IPV4_ROUTE | libc::RTMGRP_IPV6_ROUTE) as u32;
+        if libc::bind(fd, (&raw const sa).cast(), std::mem::size_of::<libc::sockaddr_nl>() as u32) < 0 {
             let e = std::io::Error::last_os_error();
             libc::close(fd);
             return Err(e);
@@ -583,12 +479,7 @@ fn listen(changed: &dyn Fn()) -> std::io::Result<()> {
 fn listen(changed: &dyn Fn()) -> std::io::Result<()> {
     loop {
         // SAFETY: no handle and no overlapped: the call waits until the table changes.
-        let r = unsafe {
-            windows_sys::Win32::NetworkManagement::IpHelper::NotifyAddrChange(
-                std::ptr::null_mut(),
-                std::ptr::null(),
-            )
-        };
+        let r = unsafe { windows_sys::Win32::NetworkManagement::IpHelper::NotifyAddrChange(std::ptr::null_mut(), std::ptr::null()) };
         if r != 0 {
             return Err(std::io::Error::from_raw_os_error(r as i32));
         }
@@ -614,40 +505,17 @@ mod tests {
     #[test]
     fn faults_are_told_by_the_runtimes_words() {
         assert_eq!(Fault::of(DNS), Fault::Network);
-        assert_eq!(
-            Fault::of("Error: writing blob: no space left on device"),
-            Fault::Space
-        );
-        assert_eq!(
-            Fault::of("reading manifest 4.1.0 in docker.io/apache/tika: manifest unknown"),
-            Fault::Gone
-        );
+        assert_eq!(Fault::of("Error: writing blob: no space left on device"), Fault::Space);
+        assert_eq!(Fault::of("reading manifest 4.1.0 in docker.io/apache/tika: manifest unknown"), Fault::Gone);
         assert_eq!(Fault::of("exit status 125"), Fault::Other);
-        assert_eq!(
-            Fault::of(
-                "Error: creating container storage: open /home/x/.local/share/containers/storage/overlay: permission denied"
-            ),
-            Fault::Other,
-            "the machine's, not the registry's"
-        );
-        assert_eq!(
-            Fault::of("denied: requested access to the resource is denied"),
-            Fault::Gone
-        );
-        assert_eq!(
-            Fault::of(
-                "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"
-            ),
-            Fault::Network
-        );
+        assert_eq!(Fault::of("Error: creating container storage: open /home/x/.local/share/containers/storage/overlay: permission denied"), Fault::Other, "the machine's, not the registry's");
+        assert_eq!(Fault::of("denied: requested access to the resource is denied"), Fault::Gone);
+        assert_eq!(Fault::of("Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"), Fault::Network);
     }
 
     #[test]
     fn registries_are_found_in_the_name() {
-        assert_eq!(
-            registry("docker.io/apache/tika:4.1.0@sha256:ab"),
-            "registry-1.docker.io:443"
-        );
+        assert_eq!(registry("docker.io/apache/tika:4.1.0@sha256:ab"), "registry-1.docker.io:443");
         assert_eq!(registry("ubuntu:24.04"), "registry-1.docker.io:443");
         assert_eq!(registry("ghcr.io/x/y:1"), "ghcr.io:443");
         assert_eq!(registry("localhost:5000/y"), "localhost:5000");
@@ -666,11 +534,7 @@ mod tests {
             || {
                 pulls += 1;
                 waits.push(slept.get());
-                if pulls < 3 {
-                    Err(DNS.to_string())
-                } else {
-                    Ok(())
-                }
+                if pulls < 3 { Err(DNS.to_string()) } else { Ok(()) }
             },
             || false,
             || false,
@@ -681,10 +545,7 @@ mod tests {
             },
         );
         assert_eq!(waits, [Duration::ZERO, wait(0), wait(0) + wait(1)]);
-        assert_eq!(
-            (wait(0).as_secs(), wait(1).as_secs(), wait(9).as_secs()),
-            (300, 600, 3600)
-        );
+        assert_eq!((wait(0).as_secs(), wait(1).as_secs(), wait(9).as_secs()), (300, 600, 3600));
         assert!(seen.iter().all(|s| matches!(s, Some(State::Waiting { fault: Fault::Network, details, .. }) if details.contains("name resolution"))), "{seen:?}");
         assert_eq!(failure(image), None, "pulled: no fault left");
     }
@@ -704,13 +565,7 @@ mod tests {
             },
             || {
                 looks += 1;
-                assert!(matches!(
-                    failure(image),
-                    Some(State::Unpulled {
-                        fault: Fault::Gone,
-                        ..
-                    })
-                ));
+                assert!(matches!(failure(image), Some(State::Unpulled { fault: Fault::Gone, .. })));
                 looks == 100
             },
             || unreachable!("only a network fault asks"),
@@ -730,55 +585,15 @@ mod tests {
     fn retry_now_and_the_network_coming_back_pull_at_once() {
         let image = "test.invalid/retry:1";
         let mut pulls = 0;
-        until_there(
-            image,
-            "test",
-            || {
-                pulls += 1;
-                if pulls < 2 {
-                    Err("manifest unknown".into())
-                } else {
-                    Ok(())
-                }
-            },
-            || false,
-            || false,
-            |_, _| true,
-        );
+        until_there(image, "test", || { pulls += 1; if pulls < 2 { Err("manifest unknown".into()) } else { Ok(()) } }, || false, || false, |_, _| true);
         assert_eq!(pulls, 2);
         // Down, then up: the pull comes after the second look, not after a whole wait.
         let (mut pulls, mut probes, mut rests) = (0, vec![false, true].into_iter(), 0);
-        until_there(
-            image,
-            "test",
-            || {
-                pulls += 1;
-                if pulls < 2 { Err(DNS.into()) } else { Ok(()) }
-            },
-            || false,
-            || probes.next().unwrap(),
-            |_, _| {
-                rests += 1;
-                false
-            },
-        );
+        until_there(image, "test", || { pulls += 1; if pulls < 2 { Err(DNS.into()) } else { Ok(()) } }, || false, || probes.next().unwrap(), |_, _| { rests += 1; false });
         assert_eq!((pulls, rests), (2, 1));
         // The registry answered all along: only the schedule pulls.
         let (mut pulls, mut rests) = (0, 0);
-        until_there(
-            image,
-            "test",
-            || {
-                pulls += 1;
-                if pulls < 2 { Err(DNS.into()) } else { Ok(()) }
-            },
-            || false,
-            || true,
-            |_, _| {
-                rests += 1;
-                false
-            },
-        );
+        until_there(image, "test", || { pulls += 1; if pulls < 2 { Err(DNS.into()) } else { Ok(()) } }, || false, || true, |_, _| { rests += 1; false });
         assert_eq!(pulls, 2);
         assert_eq!(rests, 5, "60 s looks until the 300 s were up");
     }
@@ -792,18 +607,9 @@ mod tests {
             m[4..6].copy_from_slice(&kind.to_ne_bytes());
             m
         };
-        assert!(
-            added(&msg(20)) && added(&msg(24)),
-            "a new address, a new route"
-        );
-        assert!(
-            !added(&msg(21)) && !added(&msg(25)) && !added(&[]),
-            "only taken away"
-        );
-        assert!(
-            added(&[msg(21), msg(24)].concat()),
-            "a new route after a removed address"
-        );
+        assert!(added(&msg(20)) && added(&msg(24)), "a new address, a new route");
+        assert!(!added(&msg(21)) && !added(&msg(25)) && !added(&[]), "only taken away");
+        assert!(added(&[msg(21), msg(24)].concat()), "a new route after a removed address");
     }
 
     /// A pull inside a job that fails is remembered and the next job fails at once with the
@@ -811,16 +617,9 @@ mod tests {
     #[test]
     fn a_job_that_cannot_pull_is_held_until_due_or_retried() {
         let _counting = RETRY_COUNT.lock().unwrap_or_else(|e| e.into_inner());
-        let (rt, image, stop) = (
-            std::path::Path::new("/nonexistent/coxswain-test-runtime"),
-            "test.invalid/job:1",
-            std::sync::atomic::AtomicBool::new(false),
-        );
+        let (rt, image, stop) = (std::path::Path::new("/nonexistent/coxswain-test-runtime"), "test.invalid/job:1", std::sync::atomic::AtomicBool::new(false));
         let first = in_job(rt, image, &stop).unwrap_err();
-        assert!(
-            first.contains("test.invalid/job:1") && first.contains("→"),
-            "{first}"
-        );
+        assert!(first.contains("test.invalid/job:1") && first.contains("→"), "{first}");
         assert!(matches!(failure(image), Some(State::Waiting { .. })));
         assert!(failures().contains_key(image));
         let tries = |n| assert_eq!(JOBS.lock().unwrap().get(image).map(|j| j.0), Some(n));
@@ -838,19 +637,12 @@ mod tests {
     #[test]
     fn a_healthy_image_wakes_nothing_and_a_found_one_forgets() {
         let _counting = RETRY_COUNT.lock().unwrap_or_else(|e| e.into_inner());
-        let (rt, stop) = (
-            std::path::Path::new("/nonexistent/coxswain-test-runtime"),
-            std::sync::atomic::AtomicBool::new(false),
-        );
+        let (rt, stop) = (std::path::Path::new("/nonexistent/coxswain-test-runtime"), std::sync::atomic::AtomicBool::new(false));
         let before = RETRIES.load(Ordering::SeqCst);
         let healthy = "test.invalid/healthy:1";
         let _ = retry_job(rt, healthy);
         // It failed just now, so it is a failed image from here on; before that nothing woke.
-        assert_eq!(
-            RETRIES.load(Ordering::SeqCst),
-            before,
-            "a healthy image bumped the counter"
-        );
+        assert_eq!(RETRIES.load(Ordering::SeqCst), before, "a healthy image bumped the counter");
         FAILED.lock().unwrap().remove(healthy);
         JOBS.lock().unwrap().remove(healthy);
         let image = "test.invalid/forget:1";
@@ -863,22 +655,9 @@ mod tests {
     /// one, or another state, as it is.
     #[test]
     fn states_reach_an_older_app_in_its_own_form() {
-        let w = State::Waiting {
-            fault: Fault::Network,
-            at: 0,
-            details: String::new(),
-        };
-        assert!(
-            matches!(w.clone().for_app("2.35.0", "Tika"), State::Failed(t) if t.contains(&Fault::Network.text()))
-        );
-        assert!(matches!(
-            State::Unpulled {
-                fault: Fault::Gone,
-                details: String::new()
-            }
-            .for_app("2.34.2", "Tika"),
-            State::Failed(_)
-        ));
+        let w = State::Waiting { fault: Fault::Network, at: 0, details: String::new() };
+        assert!(matches!(w.clone().for_app("2.35.0", "Tika"), State::Failed(t) if t.contains(&Fault::Network.text())));
+        assert!(matches!(State::Unpulled { fault: Fault::Gone, details: String::new() }.for_app("2.34.2", "Tika"), State::Failed(_)));
         assert_eq!(w.clone().for_app(STATES_SINCE, "Tika"), w);
         assert_eq!(w.clone().for_app("3.0.0", "Tika"), w);
         assert_eq!(State::Ready.for_app("2.0.0", "Tika"), State::Ready);

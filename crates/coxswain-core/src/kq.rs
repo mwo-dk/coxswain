@@ -19,9 +19,7 @@ struct Shared {
 /// The kqueue, also after a thread panicked holding it: the queue itself is still whole, and
 /// watching must not stop without a word.
 fn lock(shared: &Mutex<Shared>) -> std::sync::MutexGuard<'_, Shared> {
-    shared
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 pub struct KqueueWatcher {

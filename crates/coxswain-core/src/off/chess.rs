@@ -29,17 +29,10 @@ pub fn sniff(_: &Path) -> Option<Format> {
 
 /// The endings of the files the games module's readers read for search (`extract`), packed PGN
 /// and the databases' index files too: without it search reads none of them.
-const READ: [&str; 13] = [
-    ".pgn", ".pgn.gz", ".pgn.zst", ".si4", ".si5", ".cbh", ".cbv", ".sgf", ".pdn", ".kif", ".kifu",
-    ".csa", ".pbn",
-];
+const READ: [&str; 13] = [".pgn", ".pgn.gz", ".pgn.zst", ".si4", ".si5", ".cbh", ".cbv", ".sgf", ".pdn", ".kif", ".kifu", ".csa", ".pbn"];
 
 pub(crate) fn unread(path: &Path) -> bool {
-    let n = path
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .to_ascii_lowercase();
+    let n = path.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
     READ.iter().any(|e| n.ends_with(e))
 }
 
@@ -131,12 +124,7 @@ pub mod play {
         Err(off())
     }
 
-    pub fn set_option(
-        _: &Path,
-        _: &EngineInfo,
-        _: &str,
-        _: Option<&serde_json::Value>,
-    ) -> Result<crate::config::Config, String> {
+    pub fn set_option(_: &Path, _: &EngineInfo, _: &str, _: Option<&serde_json::Value>) -> Result<crate::config::Config, String> {
         Err(off())
     }
 

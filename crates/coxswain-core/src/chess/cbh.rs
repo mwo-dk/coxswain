@@ -34,19 +34,13 @@ const MAX_CACHE: usize = 200_000;
 /// Whether `path` is a ChessBase database's header file, or an archive of one (`cbv`), by its
 /// name.
 pub fn is_cbh(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("cbh"))
-        || super::cbv::is_cbv(path)
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("cbh")) || super::cbv::is_cbv(path)
 }
 
 /// The `.cbh` files to read for `path`: itself, or an archive's unpacked ones (one a database
 /// it holds). A game's record names its database in its high 32 bits (`scan`).
 fn headers(path: &Path) -> io::Result<Vec<PathBuf>> {
-    if super::cbv::is_cbv(path) {
-        super::cbv::unpacked(path)
-    } else {
-        Ok(vec![path.to_path_buf()])
-    }
+    if super::cbv::is_cbv(path) { super::cbv::unpacked(path) } else { Ok(vec![path.to_path_buf()]) }
 }
 
 /// The file beside `cbh` with the ending `ext`: the same case first, else any case.
@@ -64,8 +58,7 @@ fn be(b: &[u8]) -> u32 {
 }
 
 fn le_i32(b: &[u8], at: usize) -> i32 {
-    b.get(at..at + 4)
-        .map_or(0, |x| i32::from_le_bytes([x[0], x[1], x[2], x[3]]))
+    b.get(at..at + 4).map_or(0, |x| i32::from_le_bytes([x[0], x[1], x[2], x[3]]))
 }
 
 /// Text up to its first NUL: UTF-8, else Windows-1252.
@@ -86,16 +79,8 @@ struct Entities {
 
 impl Entities {
     fn open(path: &Path) -> Entities {
-        let none = Entities {
-            file: None,
-            header: 0,
-            record: 1,
-            count: 0,
-            cache: HashMap::new(),
-        };
-        let Ok(mut f) = File::open(path) else {
-            return none;
-        };
+        let none = Entities { file: None, header: 0, record: 1, count: 0, cache: HashMap::new() };
+        let Ok(mut f) = File::open(path) else { return none };
         let mut h = [0u8; 28];
         let len = f.metadata().map_or(0, |m| m.len());
         if f.read_exact(&mut h).is_err() {
@@ -107,13 +92,7 @@ impl Entities {
             return none;
         }
         let (header, record) = (28 + extra as u64, 9 + data as u64);
-        Entities {
-            file: Some(f),
-            header,
-            record,
-            count: len.saturating_sub(header) / record,
-            cache: HashMap::new(),
-        }
+        Entities { file: Some(f), header, record, count: len.saturating_sub(header) / record, cache: HashMap::new() }
     }
 
     /// The data of entity `id`; None past the file or for a deleted one.
@@ -134,8 +113,7 @@ impl Entities {
             return None;
         }
         let f = self.file.as_mut()?;
-        f.seek(SeekFrom::Start(self.header + id as u64 * self.record))
-            .ok()?;
+        f.seek(SeekFrom::Start(self.header + id as u64 * self.record)).ok()?;
         let mut r = vec![0; self.record as usize];
         f.read_exact(&mut r).ok()?;
         // A deleted record's left link.
@@ -147,27 +125,16 @@ impl Entities {
 
     /// A player as PGN names one: `Last, First`.
     fn player(&mut self, id: u32) -> String {
-        let Some(d) = self.get(id) else {
-            return String::new();
-        };
+        let Some(d) = self.get(id) else { return String::new() };
         let last = text(&d[..d.len().min(30)]);
         let first = text(d.get(30..50).unwrap_or_default());
-        if first.is_empty() {
-            last
-        } else {
-            format!("{last}, {first}")
-        }
+        if first.is_empty() { last } else { format!("{last}, {first}") }
     }
 
     /// A tournament: its title and its place.
     fn tournament(&mut self, id: u32) -> (String, String) {
-        let Some(d) = self.get(id) else {
-            return Default::default();
-        };
-        (
-            text(&d[..d.len().min(40)]),
-            text(d.get(40..70).unwrap_or_default()),
-        )
+        let Some(d) = self.get(id) else { return Default::default() };
+        (text(&d[..d.len().min(40)]), text(d.get(40..70).unwrap_or_default()))
     }
 }
 
@@ -187,23 +154,14 @@ struct Names {
 
 impl Names {
     fn open(cbh: &Path) -> Names {
-        Names {
-            players: Entities::open(&sibling(cbh, "cbp")),
-            tournaments: Entities::open(&sibling(cbh, "cbt")),
-        }
+        Names { players: Entities::open(&sibling(cbh, "cbp")), tournaments: Entities::open(&sibling(cbh, "cbt")) }
     }
 }
 
 /// A packed date (day 5 bits, month 4, year 12) as PGN writes one.
 fn date(v: u32) -> String {
     let (d, m, y) = (v & 31, v >> 5 & 15, v >> 9 & 0xfff);
-    let part = |n: u32, w: usize| {
-        if n == 0 {
-            "?".repeat(w)
-        } else {
-            format!("{n:0w$}")
-        }
-    };
+    let part = |n: u32, w: usize| if n == 0 { "?".repeat(w) } else { format!("{n:0w$}") };
     format!("{}.{}.{}", part(y, 4), part(m, 2), part(d, 2))
 }
 
@@ -262,13 +220,9 @@ fn open_cbh(path: &Path) -> io::Result<(File, u64)> {
     let mut f = File::open(path)?;
     let len = f.metadata()?.len();
     let mut h = [0u8; RECORD as usize];
-    f.read_exact(&mut h)
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "no ChessBase header"))?;
+    f.read_exact(&mut h).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "no ChessBase header"))?;
     if be(&h[3..5]) != RECORD as u32 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "not a ChessBase database",
-        ));
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "not a ChessBase database"));
     }
     Ok((f, len / RECORD))
 }
@@ -276,12 +230,7 @@ fn open_cbh(path: &Path) -> io::Result<(File, u64)> {
 /// The games of the database at `path` (an archive's databases one after the other), in order,
 /// each handed to `each` until it says to stop; `read` is told the bytes of the `.cbh` files
 /// read so far.
-pub(crate) fn scan(
-    path: &Path,
-    stop: &dyn Fn() -> bool,
-    read: &dyn Fn(u64),
-    mut each: impl FnMut(&Listed) -> bool,
-) -> io::Result<()> {
+pub(crate) fn scan(path: &Path, stop: &dyn Fn() -> bool, read: &dyn Fn(u64), mut each: impl FnMut(&Listed) -> bool) -> io::Result<()> {
     let mut base = 0u64;
     for (db, path) in headers(path)?.iter().enumerate() {
         let (f, records) = open_cbh(path)?;
@@ -299,11 +248,7 @@ pub(crate) fn scan(
             if !is_game(&rec) {
                 continue;
             }
-            let listed = Listed {
-                record: (db as u64) << 32 | n,
-                tags: tags(&rec, &mut names),
-                moves: rec[0x2d] as u32,
-            };
+            let listed = Listed { record: (db as u64) << 32 | n, tags: tags(&rec, &mut names), moves: rec[0x2d] as u32 };
             if !each(&listed) {
                 return Ok(());
             }
@@ -317,10 +262,7 @@ pub(crate) fn scan(
 /// Game `record` (as `scan` lists it) of the database at `path` as PGN: its tags, then its
 /// moves and variations.
 pub fn pgn(path: &Path, record: u64) -> io::Result<String> {
-    let path = &headers(path)?
-        .into_iter()
-        .nth((record >> 32) as usize)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no such game"))?;
+    let path = &headers(path)?.into_iter().nth((record >> 32) as usize).ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no such game"))?;
     let record = record as u32;
     let (mut f, records) = open_cbh(path)?;
     if record == 0 || record as u64 >= records {
@@ -333,20 +275,11 @@ pub fn pgn(path: &Path, record: u64) -> io::Result<String> {
         return Err(io::Error::new(io::ErrorKind::NotFound, "no such game"));
     }
     let mut tags = tags(&rec, &mut Names::open(path));
-    let result = tags
-        .iter()
-        .find(|t| t.0 == "Result")
-        .map_or("*".to_string(), |t| t.1.clone());
+    let result = tags.iter().find(|t| t.0 == "Result").map_or("*".to_string(), |t| t.1.clone());
     let (cbg, cba) = (sibling(path, "cbg"), sibling(path, "cba"));
     let short = (be(&rec[1..5]), be(&rec[5..9]));
-    let past_4gb = [&cbg, &cba]
-        .iter()
-        .any(|p| p.metadata().is_ok_and(|m| m.len() >> 32 != 0));
-    let (moves, notes) = if past_4gb {
-        wide(path, record, short)
-    } else {
-        (short.0 as u64, short.1 as u64)
-    };
+    let past_4gb = [&cbg, &cba].iter().any(|p| p.metadata().is_ok_and(|m| m.len() >> 32 != 0));
+    let (moves, notes) = if past_4gb { wide(path, record, short) } else { (short.0 as u64, short.1 as u64) };
     let (mut game, cut) = match read_game(&cbg, moves) {
         Ok(bytes) => decode(&bytes),
         Err(_) => (Tree::default(), true),
@@ -365,23 +298,14 @@ pub fn pgn(path: &Path, record: u64) -> io::Result<String> {
     }
     let mut out = String::new();
     for (k, v) in tags.iter().filter(|t| !t.1.is_empty()) {
-        out.push_str(&format!(
-            "[{k} \"{}\"]\n",
-            v.replace('\\', "\\\\").replace('"', "\\\"")
-        ));
+        out.push_str(&format!("[{k} \"{}\"]\n", v.replace('\\', "\\\\").replace('"', "\\\"")));
     }
     out.push('\n');
     if game.added_rights {
-        out.push_str(&format!(
-            "{{{}}} ",
-            crate::t!("chess.cbh_castling").replace(['{', '}'], "")
-        ));
+        out.push_str(&format!("{{{}}} ", crate::t!("chess.cbh_castling").replace(['{', '}'], "")));
     }
     if cut {
-        out.push_str(&format!(
-            "{{{}}} ",
-            crate::t!("chess.cbh_cut").replace(['{', '}'], "")
-        ));
+        out.push_str(&format!("{{{}}} ", crate::t!("chess.cbh_cut").replace(['{', '}'], "")));
     }
     if !game.comment.is_empty() {
         out.push_str(&format!("{{{}}} ", game.comment));
@@ -412,11 +336,7 @@ fn wide(cbh: &Path, id: u32, short: (u32, u32)) -> (u64, u64) {
         let long = |at: usize| u64::from_be_bytes(r[at..at + 8].try_into().unwrap_or_default());
         let (moves, notes) = (long(0x1e), long(0x0c));
         let agrees = |w: u64, s: u32| w >> 63 == 0 && w as u32 == s;
-        if agrees(moves, short.0) && agrees(notes, short.1) {
-            Ok((moves, notes))
-        } else {
-            Err(io::ErrorKind::InvalidData.into())
-        }
+        if agrees(moves, short.0) && agrees(notes, short.1) { Ok((moves, notes)) } else { Err(io::ErrorKind::InvalidData.into()) }
     };
     read().unwrap_or((short.0 as u64, short.1 as u64))
 }
@@ -427,10 +347,7 @@ fn read_game(cbg: &Path, at: u64) -> io::Result<Vec<u8>> {
     let mut f = File::open(cbg)?;
     let len = f.metadata()?.len();
     if at < 4 || at + 4 > len {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "game out of the file",
-        ));
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "game out of the file"));
     }
     f.seek(SeekFrom::Start(at))?;
     let mut head = [0u8; 4];
@@ -469,15 +386,8 @@ fn annotations(cba: &Path, at: u64, id: u32) -> Vec<Note> {
         let mut head = [0u8; 14];
         f.read_exact(&mut head)?;
         let size = be(&head[10..14]) as u64;
-        if be(&head[0..3]) != id
-            || head[3..7] != [1, 0, 0x0e, 0x0e]
-            || !(14..=MAX_NOTES).contains(&size)
-            || at + size > len
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "not this game's annotations",
-            ));
+        if be(&head[0..3]) != id || head[3..7] != [1, 0, 0x0e, 0x0e] || !(14..=MAX_NOTES).contains(&size) || at + size > len {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "not this game's annotations"));
         }
         let mut rec = head.to_vec();
         rec.resize(size as usize, 0);
@@ -493,11 +403,7 @@ fn annotations(cba: &Path, at: u64, id: u32) -> Vec<Note> {
             break;
         }
         let at = ((be(&h[0..3]) << 8) as i32) >> 8;
-        out.push(Note {
-            at,
-            kind: h[3],
-            data: rec[i + 6..i + size].to_vec(),
-        });
+        out.push(Note { at, kind: h[3], data: rec[i + 6..i + size].to_vec() });
         i += size;
     }
     out
@@ -505,9 +411,7 @@ fn annotations(cba: &Path, at: u64, id: u32) -> Vec<Note> {
 
 /// A square of the annotations, numbered from 1 a file at a time (a1 = 1, a2 = 2, b1 = 9).
 fn note_square(n: u8) -> Option<String> {
-    (1..=64)
-        .contains(&n)
-        .then(|| format!("{}{}", (b'a' + (n - 1) / 8) as char, (n - 1) % 8 + 1))
+    (1..=64).contains(&n).then(|| format!("{}{}", (b'a' + (n - 1) / 8) as char, (n - 1) % 8 + 1))
 }
 
 /// The colour letter `[%csl]` and `[%cal]` write: green, yellow, red.
@@ -524,13 +428,8 @@ fn note_colour(c: u8) -> Option<char> {
 /// braces as brackets, line breaks and control characters as spaces.
 fn note_text(b: &[u8]) -> String {
     let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
-    let t = super::games::text(&b[..end])
-        .replace('{', "(")
-        .replace('}', ")");
-    t.split(|c: char| c.is_whitespace() || c.is_control())
-        .filter(|w| !w.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ")
+    let t = super::games::text(&b[..end]).replace('{', "(").replace('}', ")");
+    t.split(|c: char| c.is_whitespace() || c.is_control()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
 impl Tree {
@@ -568,28 +467,12 @@ impl Tree {
                 0x02 | 0x82 if d.len() > 2 => {
                     let t = note_text(&d[2..]);
                     if !t.is_empty() {
-                        if n.kind == 0x82 {
-                            &mut p.before
-                        } else {
-                            &mut p.text
-                        }
-                        .push(t);
+                        if n.kind == 0x82 { &mut p.before } else { &mut p.text }.push(t);
                     }
                 }
                 0x03 => p.nags.extend(d.iter().take(3).filter(|&&x| x != 0)),
-                0x04 => {
-                    p.squares.extend(d.chunks_exact(2).filter_map(|c| {
-                        Some(format!("{}{}", note_colour(c[0])?, note_square(c[1])?))
-                    }))
-                }
-                0x05 => p.arrows.extend(d.chunks_exact(3).filter_map(|c| {
-                    Some(format!(
-                        "{}{}{}",
-                        note_colour(c[0])?,
-                        note_square(c[1])?,
-                        note_square(c[2])?
-                    ))
-                })),
+                0x04 => p.squares.extend(d.chunks_exact(2).filter_map(|c| Some(format!("{}{}", note_colour(c[0])?, note_square(c[1])?)))),
+                0x05 => p.arrows.extend(d.chunks_exact(3).filter_map(|c| Some(format!("{}{}{}", note_colour(c[0])?, note_square(c[1])?, note_square(c[2])?)))),
                 0x21 if d.len() == 6 => {
                     let short = |i: usize| i16::from_le_bytes([d[i], d[i + 1]]);
                     let (value, kind, depth) = (short(0), short(2), short(4));
@@ -598,15 +481,9 @@ impl Tree {
                         1 => format!("#{value}"),
                         _ => format!("{:.2}", value as f64 / 100.0),
                     };
-                    p.eval.push(if depth > 0 {
-                        format!("[%eval {score},{depth}]")
-                    } else {
-                        format!("[%eval {score}]")
-                    });
+                    p.eval.push(if depth > 0 { format!("[%eval {score},{depth}]") } else { format!("[%eval {score}]") });
                 }
-                0x07 if d.len() == 4 && d[1] < 60 && d[2] < 60 => p
-                    .eval
-                    .push(format!("[%emt {}:{:02}:{:02}]", d[0], d[1], d[2])),
+                0x07 if d.len() == 4 && d[1] < 60 && d[2] < 60 => p.eval.push(format!("[%emt {}:{:02}:{:02}]", d[0], d[1], d[2])),
                 _ => {}
             }
         }
@@ -621,12 +498,7 @@ impl Tree {
             after.extend(p.text);
             let (after, before) = (after.join(" "), p.before.join(" "));
             if to == game {
-                self.comment = [before, after]
-                    .iter()
-                    .filter(|s| !s.is_empty())
-                    .cloned()
-                    .collect::<Vec<_>>()
-                    .join(" ");
+                self.comment = [before, after].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" ");
                 continue;
             }
             let node = &mut self.nodes[to];
@@ -694,11 +566,7 @@ impl Tree {
                     let node = &self.nodes[n as usize];
                     let alts: &[u32] = if alternatives { &siblings(n)[1..] } else { &[] };
                     if let Some(&next) = node.children.first() {
-                        todo.push(Step::Line(
-                            next,
-                            true,
-                            !alts.is_empty() || !node.after.is_empty(),
-                        ));
+                        todo.push(Step::Line(next, true, !alts.is_empty() || !node.after.is_empty()));
                     }
                     for &a in alts.iter().rev() {
                         todo.push(Step::Close);
@@ -743,10 +611,7 @@ fn cb(s: Square) -> u8 {
 }
 
 fn square(n: u8) -> Square {
-    Square::new(
-        cozy_chess::File::index((n / 8 % 8) as usize),
-        Rank::index((n % 8) as usize),
-    )
+    Square::new(cozy_chess::File::index((n / 8 % 8) as usize), Rank::index((n % 8) as usize))
 }
 
 fn kind(p: Piece) -> Option<usize> {
@@ -765,9 +630,7 @@ impl Lists {
         let mut pawns = [0usize; 2];
         for n in 0..64 {
             let s = square(n);
-            let (Some(p), Some(c)) = (b.piece_on(s), b.color_on(s)) else {
-                continue;
-            };
+            let (Some(p), Some(c)) = (b.piece_on(s), b.color_on(s)) else { continue };
             if p == Piece::Pawn {
                 *l.pawns[c as usize].get_mut(pawns[c as usize]).ok_or(())? = Some(n);
                 pawns[c as usize] += 1;
@@ -797,9 +660,7 @@ impl Lists {
         }
         let taken = match target {
             Some((p, c)) if c != us => Some((p, to)),
-            _ if moving == Piece::Pawn && mv.from.file() != mv.to.file() => {
-                Some((Piece::Pawn, mv.to.file() as u8 * 8 + mv.from.rank() as u8))
-            }
+            _ if moving == Piece::Pawn && mv.from.file() != mv.to.file() => Some((Piece::Pawn, mv.to.file() as u8 * 8 + mv.from.rank() as u8)),
             _ => None,
         };
         if let Some((p, at)) = taken {
@@ -809,26 +670,13 @@ impl Lists {
                     let i = list.iter().position(|&s| s == at).ok_or(())?;
                     list.remove(i);
                 }
-                None => {
-                    *self.pawns[them]
-                        .iter_mut()
-                        .find(|s| **s == Some(at))
-                        .ok_or(())? = None
-                }
+                None => *self.pawns[them].iter_mut().find(|s| **s == Some(at)).ok_or(())? = None,
             }
         }
         match kind(moving) {
-            Some(k) => {
-                *self.kinds[me][k]
-                    .iter_mut()
-                    .find(|s| **s == from)
-                    .ok_or(())? = to
-            }
+            Some(k) => *self.kinds[me][k].iter_mut().find(|s| **s == from).ok_or(())? = to,
             None if moving == Piece::Pawn => {
-                let slot = self.pawns[me]
-                    .iter_mut()
-                    .find(|s| **s == Some(from))
-                    .ok_or(())?;
+                let slot = self.pawns[me].iter_mut().find(|s| **s == Some(from)).ok_or(())?;
                 match mv.promotion.and_then(kind) {
                     Some(k) => {
                         *slot = None;
@@ -950,15 +798,7 @@ const MODE_10: [u8; 256] = [
 fn decode(rec: &[u8]) -> (Tree, bool) {
     let mut add = 0u8;
     loop {
-        let mut d = Decoder {
-            tree: Tree::default(),
-            cur: None,
-            stack: vec![],
-            branch_next: false,
-            plies: 0,
-            ended: false,
-            missing: 0,
-        };
+        let mut d = Decoder { tree: Tree::default(), cur: None, stack: vec![], branch_next: false, plies: 0, ended: false, missing: 0 };
         let ok = d.run(rec, add).is_ok();
         let set_up = rec.first().is_some_and(|f| f & 0x40 != 0);
         if !ok && set_up && d.missing != 0 && add & d.missing == 0 {
@@ -983,26 +823,8 @@ struct Decoder {
     missing: u8,
 }
 
-const KING: [(i8, i8); 8] = [
-    (0, 1),
-    (1, 1),
-    (1, 0),
-    (1, -1),
-    (0, -1),
-    (-1, -1),
-    (-1, 0),
-    (-1, 1),
-];
-const KNIGHT: [(i8, i8); 8] = [
-    (2, 1),
-    (1, 2),
-    (-1, 2),
-    (-2, 1),
-    (-2, -1),
-    (-1, -2),
-    (1, -2),
-    (2, -1),
-];
+const KING: [(i8, i8); 8] = [(0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1)];
+const KNIGHT: [(i8, i8); 8] = [(2, 1), (1, 2), (-1, 2), (-2, 1), (-2, -1), (-1, -2), (1, -2), (2, -1)];
 const QUEEN: [(i8, i8); 4] = [(0, 1), (1, 0), (1, 1), (1, -1)];
 const ROOK: [(i8, i8); 2] = [(0, 1), (1, 0)];
 const BISHOP: [(i8, i8); 2] = [(1, 1), (1, -1)];
@@ -1019,11 +841,7 @@ impl Decoder {
         let mut board = Board::default();
         if flags & 0x40 != 0 {
             let start = rec.get(4..32).ok_or(())?;
-            let named = if chess960 {
-                Some(rec.get(32..40).ok_or(())?)
-            } else {
-                None
-            };
+            let named = if chess960 { Some(rec.get(32..40).ok_or(())?) } else { None };
             let fen = setup_fen(start, named, add).ok_or(())?;
             board = pgn::board(&fen).ok_or(())?;
             self.tree.added_rights = add != 0 && setup_fen(start, named, 0) != Some(fen);
@@ -1045,11 +863,7 @@ impl Decoder {
         let s = &rec[at..];
         let tr = |b: u8, plies: u32| {
             let n = plies as u8;
-            if pre {
-                table[b.wrapping_sub(n) as usize]
-            } else {
-                table[b as usize].wrapping_sub(n)
-            }
+            if pre { table[b.wrapping_sub(n) as usize] } else { table[b as usize].wrapping_sub(n) }
         };
         let mut i = 0;
         while i < s.len() && !self.ended {
@@ -1088,11 +902,7 @@ impl Decoder {
             }
         }
         // A game without moves may have no bytes at all; else its last line must be ended.
-        if self.ended || s.is_empty() {
-            Ok(())
-        } else {
-            Err(())
-        }
+        if self.ended || s.is_empty() { Ok(()) } else { Err(()) }
     }
 
     fn start_variation(&mut self) -> Result<(), ()> {
@@ -1119,14 +929,9 @@ impl Decoder {
         if self.tree.nodes.len() >= pgn::MAX_MOVES {
             return Err(());
         }
-        let saved = self
-            .branch_next
-            .then(|| (self.cur, board.clone(), lists.clone()));
+        let saved = self.branch_next.then(|| (self.cur, board.clone(), lists.clone()));
         self.branch_next = false;
-        let (white, number) = (
-            board.side_to_move() == Color::White,
-            board.fullmove_number() as u32,
-        );
+        let (white, number) = (board.side_to_move() == Color::White, board.fullmove_number() as u32);
         let san = match mv {
             Some(mv) => {
                 if !board.is_legal(mv) {
@@ -1141,18 +946,10 @@ impl Decoder {
                 *board = board.null_move().ok_or(())?;
                 "--".into()
             }
+
         };
         let id = self.tree.nodes.len() as u32;
-        self.tree.nodes.push(Node {
-            san,
-            parent: self.cur,
-            children: vec![],
-            white,
-            number,
-            nags: vec![],
-            before: String::new(),
-            after: String::new(),
-        });
+        self.tree.nodes.push(Node { san, parent: self.cur, children: vec![], white, number, nags: vec![], before: String::new(), after: String::new() });
         match self.cur {
             Some(p) => self.tree.nodes[p as usize].children.push(id),
             None => self.tree.roots.push(id),
@@ -1182,11 +979,7 @@ fn castle(b: &Board, short: bool) -> Result<Option<Move>, u8> {
     let bit = (if short { 2 } else { 1 }) << if us == Color::White { 0 } else { 2 };
     let file = if short { rights.short } else { rights.long }.ok_or(bit)?;
     let king = b.king(us);
-    Ok(Some(Move {
-        from: king,
-        to: Square::new(file, king.rank()),
-        promotion: None,
-    }))
+    Ok(Some(Move { from: king, to: Square::new(file, king.rank()), promotion: None }))
 }
 
 /// A move given by its squares (the two-byte form): from, to, and the promotion piece. In a
@@ -1195,11 +988,7 @@ fn by_squares(b: &Board, w: u16, chess960: bool) -> Result<Option<Move>, u8> {
     let (from, to) = ((w & 63) as u8, (w >> 6 & 63) as u8);
     let (f, t) = (square(from), square(to));
     let us = b.side_to_move();
-    let back = if us == Color::White {
-        Rank::First
-    } else {
-        Rank::Eighth
-    };
+    let back = if us == Color::White { Rank::First } else { Rank::Eighth };
     if from == to {
         return match t.file() {
             _ if w & 0x0fff == 0 => Ok(None),
@@ -1208,25 +997,16 @@ fn by_squares(b: &Board, w: u16, chess960: bool) -> Result<Option<Move>, u8> {
             _ => Err(0),
         };
     }
-    if !chess960
-        && b.piece_on(f) == Some(Piece::King)
-        && f == Square::new(cozy_chess::File::E, back)
-        && t.rank() == back
-    {
+    if !chess960 && b.piece_on(f) == Some(Piece::King) && f == Square::new(cozy_chess::File::E, back) && t.rank() == back {
         match t.file() {
             cozy_chess::File::G => return castle(b, true),
             cozy_chess::File::C => return castle(b, false),
             _ => {}
         }
     }
-    let promotion = (b.piece_on(f) == Some(Piece::Pawn)
-        && matches!(t.rank(), Rank::First | Rank::Eighth))
-    .then(|| [Piece::Queen, Piece::Rook, Piece::Bishop, Piece::Knight][(w >> 12 & 3) as usize]);
-    Ok(Some(Move {
-        from: f,
-        to: t,
-        promotion,
-    }))
+    let promotion = (b.piece_on(f) == Some(Piece::Pawn) && matches!(t.rank(), Rank::First | Rank::Eighth))
+        .then(|| [Piece::Queen, Piece::Rook, Piece::Bishop, Piece::Knight][(w >> 12 & 3) as usize]);
+    Ok(Some(Move { from: f, to: t, promotion }))
 }
 
 /// A one-byte move: a piece by its kind and number, and how it moves.
@@ -1240,11 +1020,7 @@ fn by_code(b: &Board, l: &Lists, code: u8) -> Result<Option<Move>, u8> {
         0 => return Ok(None),
         1..=8 => {
             let from = cb(b.king(us));
-            return Ok(Some(Move {
-                from: square(from),
-                to: step(from, KING[(code - 1) as usize]),
-                promotion: None,
-            }));
+            return Ok(Some(Move { from: square(from), to: step(from, KING[(code - 1) as usize]), promotion: None }));
         }
         9 => return castle(b, true),
         10 => return castle(b, false),
@@ -1264,11 +1040,7 @@ fn by_code(b: &Board, l: &Lists, code: u8) -> Result<Option<Move>, u8> {
             if matches!(to.rank(), Rank::First | Rank::Eighth) {
                 return Err(0);
             }
-            return Ok(Some(Move {
-                from: square(from),
-                to,
-                promotion: None,
-            }));
+            return Ok(Some(Move { from: square(from), to, promotion: None }));
         }
         143..=170 => (0, 1, line(code - 143, &QUEEN)),
         171..=198 => (0, 2, line(code - 171, &QUEEN)),
@@ -1278,11 +1050,7 @@ fn by_code(b: &Board, l: &Lists, code: u8) -> Result<Option<Move>, u8> {
         _ => return Err(0),
     };
     let from = *l.kinds[us as usize][kind].get(index).ok_or(0)?;
-    Ok(Some(Move {
-        from: square(from),
-        to: step(from, delta),
-        promotion: None,
-    }))
+    Ok(Some(Move { from: square(from), to: step(from, delta), promotion: None }))
 }
 
 /// The FEN of a set-up start: a marker byte, the side to move and en passant file, the castling
@@ -1305,13 +1073,9 @@ fn setup_fen(s: &[u8], named: Option<&[u8]>, add: u8) -> Option<String> {
         }
         let black = bit()? == 1;
         let code = bit()? << 2 | bit()? << 1 | bit()?;
-        let c = b" kqnbrp"
-            .get(code as usize)
-            .copied()
-            .filter(|&c| c != b' ')?;
+        let c = b" kqnbrp".get(code as usize).copied().filter(|&c| c != b' ')?;
         let sq = square(n);
-        cells[sq.rank() as usize * 8 + sq.file() as usize] =
-            Some(if black { c } else { c.to_ascii_uppercase() } as char);
+        cells[sq.rank() as usize * 8 + sq.file() as usize] = Some(if black { c } else { c.to_ascii_uppercase() } as char);
     }
     let mut fen = String::new();
     for rank in (0..8).rev() {
@@ -1338,29 +1102,15 @@ fn setup_fen(s: &[u8], named: Option<&[u8]>, add: u8) -> Option<String> {
     let black = s[1] & 0x10 != 0;
     let rights = (s[2] | add) & 0x0f;
     let mut castling = String::new();
-    for (bit, white, short) in [
-        (2u8, true, true),
-        (1, true, false),
-        (8, false, true),
-        (4, false, false),
-    ] {
+    for (bit, white, short) in [(2u8, true, true), (1, true, false), (8, false, true), (4, false, false)] {
         if rights & bit == 0 {
             continue;
         }
         let rank = if white { 0 } else { 7 };
-        let ours = |f: usize, p: char| {
-            cells[rank * 8 + f] == Some(if white { p.to_ascii_uppercase() } else { p })
-        };
-        let Some(king) = (0..8).find(|&f| ours(f, 'k')) else {
-            continue;
-        };
+        let ours = |f: usize, p: char| cells[rank * 8 + f] == Some(if white { p.to_ascii_uppercase() } else { p });
+        let Some(king) = (0..8).find(|&f| ours(f, 'k')) else { continue };
         // A square the 8 bytes name, when it is on this side's back rank: its file.
-        let name = |i: usize| {
-            named
-                .and_then(|n| n.get(i))
-                .filter(|&&q| q < 64 && (q % 8) as usize == rank)
-                .map(|&q| (q / 8) as usize)
-        };
+        let name = |i: usize| named.and_then(|n| n.get(i)).filter(|&&q| q < 64 && (q % 8) as usize == rank).map(|&q| (q / 8) as usize);
         let wing = |f: usize| ours(f, 'r') && (f > king) == short;
         let i = match (white, short) {
             (true, true) => 2,
@@ -1372,11 +1122,7 @@ fn setup_fen(s: &[u8], named: Option<&[u8]>, add: u8) -> Option<String> {
             _ if name(if white { 0 } else { 1 }).is_some_and(|k| k != king) => None,
             Some(_) => name(i).filter(|&f| wing(f)).or_else(|| {
                 let mut files = (0..8).filter(|&f| wing(f));
-                if short {
-                    files.next_back()
-                } else {
-                    files.next()
-                }
+                if short { files.next_back() } else { files.next() }
             }),
             None => Some(if short { 7 } else { 0 }).filter(|&f| king == 4 && wing(f)),
         };
@@ -1395,11 +1141,7 @@ fn setup_fen(s: &[u8], named: Option<&[u8]>, add: u8) -> Option<String> {
     Some(format!(
         "{fen} {} {} {ep} 0 {}",
         if black { 'b' } else { 'w' },
-        if castling.is_empty() {
-            "-".to_string()
-        } else {
-            castling
-        },
+        if castling.is_empty() { "-".to_string() } else { castling },
         s[3].max(1)
     ))
 }
@@ -1444,13 +1186,7 @@ pub(crate) mod tests {
 
     /// A database of one game: its `.cbg` record of `flags` and `body` (a set-up start, the
     /// moves' bytes), and its `.cba` record of `notes` (position, type, data) when given.
-    fn base_with(
-        dir: &Path,
-        name: &str,
-        flags: u8,
-        body: &[u8],
-        notes: Option<&[(i32, u8, Vec<u8>)]>,
-    ) -> PathBuf {
+    fn base_with(dir: &Path, name: &str, flags: u8, body: &[u8], notes: Option<&[(i32, u8, Vec<u8>)]>) -> PathBuf {
         let mut cbg = vec![0u8; 10];
         let size = (4 + body.len()) as u32;
         cbg.extend([flags, (size >> 16) as u8, (size >> 8) as u8, size as u8]);
@@ -1493,16 +1229,8 @@ pub(crate) mod tests {
         std::fs::write(&p, cbh).unwrap();
         std::fs::write(p.with_extension("cbg"), cbg).unwrap();
         std::fs::write(p.with_extension("cba"), cba).unwrap();
-        std::fs::write(
-            p.with_extension("cbp"),
-            entities(58, &[&[(0, "Morphy"), (30, "Paul")], &[(0, "Duke Karl")]]),
-        )
-        .unwrap();
-        std::fs::write(
-            p.with_extension("cbt"),
-            entities(90, &[&[(0, "Paris"), (40, "Paris Opera")]]),
-        )
-        .unwrap();
+        std::fs::write(p.with_extension("cbp"), entities(58, &[&[(0, "Morphy"), (30, "Paul")], &[(0, "Duke Karl")]])).unwrap();
+        std::fs::write(p.with_extension("cbt"), entities(90, &[&[(0, "Paris"), (40, "Paris Opera")]])).unwrap();
         p
     }
 
@@ -1531,25 +1259,10 @@ pub(crate) mod tests {
         let (record, tags, n) = &listed[0];
         assert_eq!((*record, *n), (1, 3));
         let tag = |k: &str| tags.iter().find(|t| t.0 == k).unwrap().1.as_str();
-        assert_eq!(
-            (tag("White"), tag("Black"), tag("Event"), tag("Site")),
-            ("Morphy, Paul", "Duke Karl", "Paris", "Paris Opera")
-        );
-        assert_eq!(
-            (
-                tag("Date"),
-                tag("Result"),
-                tag("ECO"),
-                tag("WhiteElo"),
-                tag("Round")
-            ),
-            ("1858.11.02", "1-0", "C44", "2690", "3")
-        );
+        assert_eq!((tag("White"), tag("Black"), tag("Event"), tag("Site")), ("Morphy, Paul", "Duke Karl", "Paris", "Paris Opera"));
+        assert_eq!((tag("Date"), tag("Result"), tag("ECO"), tag("WhiteElo"), tag("Round")), ("1858.11.02", "1-0", "C44", "2690", "3"));
         let text = pgn(&p, 1).unwrap();
-        assert!(
-            text.ends_with("1. e4 e5 2. Nf3 ( 2. f4 exf4 ) 2... Nc6 3. Bb5 1-0\n"),
-            "{text}"
-        );
+        assert!(text.ends_with("1. e4 e5 2. Nf3 ( 2. f4 exf4 ) 2... Nc6 3. Bb5 1-0\n"), "{text}");
         let g = pgn::parse(&text);
         assert_eq!(g.main_line().len(), 5);
         assert!(pgn(&p, 2).is_err(), "a deleted game");
@@ -1567,10 +1280,7 @@ pub(crate) mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         let row = lib.row(0).unwrap();
-        assert_eq!(
-            (row.white.as_str(), row.moves, row.eco.as_str()),
-            ("Morphy, Paul", 3, "C44")
-        );
+        assert_eq!((row.white.as_str(), row.moves, row.eco.as_str()), ("Morphy, Paul", 3, "C44"));
         assert_eq!(lib.game(0).unwrap().main_line().len(), 5);
         let text = crate::chess::games::search_text(&p, 1 << 20).unwrap();
         assert!(text.contains("Morphy, Paul – Duke Karl"), "{text}");
@@ -1665,10 +1375,7 @@ pub(crate) mod tests {
     #[ignore]
     fn write_demo_base() {
         let text = std::fs::read_to_string(std::env::var("COXSWAIN_CBH_PGN").unwrap()).unwrap();
-        let n = write_base(
-            &text,
-            &PathBuf::from(std::env::var("COXSWAIN_CBH_OUT").unwrap()),
-        );
+        let n = write_base(&text, &PathBuf::from(std::env::var("COXSWAIN_CBH_OUT").unwrap()));
         eprintln!("{n} games");
     }
 
@@ -1682,30 +1389,13 @@ pub(crate) mod tests {
         assert_eq!(write_base(text, &out), 1);
         let t = |s: &str| [&[0u8, 42][..], s.as_bytes()].concat();
         let sq = |s: &str| (s.as_bytes()[0] - b'a') * 8 + (s.as_bytes()[1] - b'1') + 1;
-        let eval = |v: i16, depth: i16| {
-            [v, 0, depth]
-                .iter()
-                .flat_map(|x| x.to_le_bytes())
-                .collect::<Vec<u8>>()
-        };
+        let eval = |v: i16, depth: i16| [v, 0, depth].iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
         let notes: Vec<(i32, u8, Vec<u8>)> = vec![
-            (
-                -1,
-                0x02,
-                t("Paris, at the opera: Morphy plays the Duke and the Count in their box."),
-            ),
-            (
-                5,
-                0x02,
-                t("A weak move already: the bishop is given for a knight."),
-            ),
+            (-1, 0x02, t("Paris, at the opera: Morphy plays the Duke and the Count in their box.")),
+            (5, 0x02, t("A weak move already: the bishop is given for a knight.")),
             (5, 0x03, vec![6, 0, 0]),
             (5, 0x05, vec![4, sq("g4"), sq("f3")]),
-            (
-                12,
-                0x02,
-                t("Morphy develops with tempo; the queen eyes f7 and b7."),
-            ),
+            (12, 0x02, t("Morphy develops with tempo; the queen eyes f7 and b7.")),
             (12, 0x04, vec![4, sq("f7"), 4, sq("b7")]),
             (12, 0x05, vec![2, sq("b3"), sq("f7")]),
             (12, 0x21, eval(150, 22)),
@@ -1714,7 +1404,7 @@ pub(crate) mod tests {
             (18, 0x05, vec![2, sq("c3"), sq("b5")]),
             (30, 0x03, vec![3, 0, 0]),
             (30, 0x02, t("The queen is given to open the d-file.")),
-            (30, 0x05, vec![2, sq("b3"), sq("b8")]),
+            (30, 0x05, vec![2, sq("b3"), sq("b8")], ),
             (30, 0x05, vec![4, sq("d1"), sq("d8")]),
             (32, 0x04, vec![4, sq("e8")]),
             (32, 0x02, t("Mate.")),
@@ -1746,16 +1436,9 @@ pub(crate) mod tests {
         let text = "[White \"Morphy, Paul\"]\n[Black \"Duke Karl\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 ( 15... Qxd7 16. Qb8+ Ke7 ) 16. Qb8+ Nxb8 17. Rd8# 1-0\n\n[White \"A\"]\n[Black \"B\"]\n[Result \"*\"]\n\n1. e4 d5 2. exd5 c6 3. dxc6 Nf6 4. cxb7 Nbd7 5. bxa8=N e6 6. Nf3 Bc5 7. Be2 O-O 8. O-O *\n";
         assert_eq!(write_base(text, &p), 2);
         let opera = pgn(&p, 1).unwrap();
-        assert!(
-            opera.contains("12. O-O-O Rd8")
-                && opera.contains("( 15... Qxd7 16. Qb8+ Ke7 ) 16. Qb8+ Nxb8 17. Rd8# 1-0"),
-            "{opera}"
-        );
+        assert!(opera.contains("12. O-O-O Rd8") && opera.contains("( 15... Qxd7 16. Qb8+ Ke7 ) 16. Qb8+ Nxb8 17. Rd8# 1-0"), "{opera}");
         let other = pgn(&p, 2).unwrap();
-        assert!(
-            other.contains("5. bxa8=N e6") && other.contains("7. Be2 O-O 8. O-O *"),
-            "{other}"
-        );
+        assert!(other.contains("5. bxa8=N e6") && other.contains("7. Be2 O-O 8. O-O *"), "{other}");
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -1765,24 +1448,16 @@ pub(crate) mod tests {
         let (mut cbh, mut cbg) = (vec![0u8; 46], vec![0u8; 10]);
         cbh[3..5].copy_from_slice(&46u16.to_be_bytes());
         for chunk in text.split("\n\n[").filter(|c| !c.trim().is_empty()) {
-            let g = pgn::parse(&if chunk.starts_with('[') {
-                chunk.to_string()
-            } else {
-                format!("[{chunk}")
-            });
+            let g = pgn::parse(&if chunk.starts_with('[') { chunk.to_string() } else { format!("[{chunk}") });
             let tag = |k: &str| g.tag(k).unwrap_or("").to_string();
-            let id =
-                |name: String, list: &mut Vec<String>| match list.iter().position(|n| *n == name) {
-                    Some(i) => i as u32,
-                    None => {
-                        list.push(name);
-                        list.len() as u32 - 1
-                    }
-                };
-            let (w, b) = (
-                id(tag("White"), &mut players),
-                id(tag("Black"), &mut players),
-            );
+            let id = |name: String, list: &mut Vec<String>| match list.iter().position(|n| *n == name) {
+                Some(i) => i as u32,
+                None => {
+                    list.push(name);
+                    list.len() as u32 - 1
+                }
+            };
+            let (w, b) = (id(tag("White"), &mut players), id(tag("Black"), &mut players));
             let ev = (tag("Event"), tag("Site"));
             let t = events.iter().position(|e| *e == ev).unwrap_or_else(|| {
                 events.push(ev);
@@ -1816,14 +1491,8 @@ pub(crate) mod tests {
                     Some('N') => 3,
                     _ => 0,
                 };
-                let word = sq(node.from.unwrap()) as u16
-                    | (sq(node.to.unwrap()) as u16) << 6
-                    | promo << 12;
-                bytes.extend([
-                    enc(235, plies),
-                    enc((word >> 8) as u8, plies),
-                    enc(word as u8, plies),
-                ]);
+                let word = sq(node.from.unwrap()) as u16 | (sq(node.to.unwrap()) as u16) << 6 | promo << 12;
+                bytes.extend([enc(235, plies), enc((word >> 8) as u8, plies), enc(word as u8, plies)]);
                 plies += 1;
                 push(&mut todo, &node.children);
             }
@@ -1837,10 +1506,7 @@ pub(crate) mod tests {
             r[0x09..0x0c].copy_from_slice(&w.to_be_bytes()[1..]);
             r[0x0c..0x0f].copy_from_slice(&b.to_be_bytes()[1..]);
             r[0x0f..0x12].copy_from_slice(&t.to_be_bytes()[1..]);
-            let mut d = tag("Date")
-                .split('.')
-                .map(|p| p.parse::<u32>().unwrap_or(0))
-                .collect::<Vec<_>>();
+            let mut d = tag("Date").split('.').map(|p| p.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>();
             d.resize(3, 0);
             r[0x18..0x1b].copy_from_slice(&(d[0] << 9 | d[1] << 5 | d[2]).to_be_bytes()[1..]);
             r[0x1b] = match tag("Result").as_str() {
@@ -1867,34 +1533,25 @@ pub(crate) mod tests {
                 None => vec![(0, p.clone())],
             })
             .collect();
-        let refs: Vec<Vec<(usize, &str)>> = names
-            .iter()
-            .map(|r| r.iter().map(|(a, s)| (*a, s.as_str())).collect())
-            .collect();
+        let refs: Vec<Vec<(usize, &str)>> = names.iter().map(|r| r.iter().map(|(a, s)| (*a, s.as_str())).collect()).collect();
         let refs: Vec<&[(usize, &str)]> = refs.iter().map(|r| r.as_slice()).collect();
         std::fs::write(out, cbh).unwrap();
         std::fs::write(out.with_extension("cbg"), cbg).unwrap();
         std::fs::write(out.with_extension("cbp"), entities(58, &refs)).unwrap();
-        let ev: Vec<[(usize, &str); 2]> = events
-            .iter()
-            .map(|(e, s)| [(0, e.as_str()), (40, s.as_str())])
-            .collect();
+        let ev: Vec<[(usize, &str); 2]> = events.iter().map(|(e, s)| [(0, e.as_str()), (40, s.as_str())]).collect();
         let ev: Vec<&[(usize, &str)]> = ev.iter().map(|r| r.as_slice()).collect();
         std::fs::write(out.with_extension("cbt"), entities(90, &ev)).unwrap();
         // It reads back as the PGN it came from: every game whole.
         let mut n = 0;
         scan(out, &|| false, &|_| {}, |g| {
-            assert!(
-                !pgn(out, g.record)
-                    .unwrap()
-                    .contains(&crate::t!("chess.cbh_cut"))
-            );
+            assert!(!pgn(out, g.record).unwrap().contains(&crate::t!("chess.cbh_cut")));
             n += 1;
             true
         })
         .unwrap();
         n
     }
+
 
     /// The 28 bytes of a set-up start: White to move, castling `rights`, move 1, the pieces
     /// `(square a1 = 0, letter)` a square at a time as ChessBase counts them (a1, a2 … h8).
@@ -1905,28 +1562,15 @@ pub(crate) mod tests {
             let at = sq.rank() as u8 * 8 + sq.file() as u8;
             match pieces.iter().find(|p| p.0 == at) {
                 Some(&(_, c)) => {
-                    let code = b" kqnbrp"
-                        .iter()
-                        .position(|&x| x == c.to_ascii_lowercase() as u8)
-                        .unwrap() as u8;
-                    bits.extend([
-                        1,
-                        c.is_ascii_lowercase() as u8,
-                        code >> 2 & 1,
-                        code >> 1 & 1,
-                        code & 1,
-                    ]);
+                    let code = b" kqnbrp".iter().position(|&x| x == c.to_ascii_lowercase() as u8).unwrap() as u8;
+                    bits.extend([1, c.is_ascii_lowercase() as u8, code >> 2 & 1, code >> 1 & 1, code & 1]);
                 }
                 None => bits.push(0),
             }
         }
         let mut s = vec![1u8, 0, rights, 1];
         for c in bits.chunks(8) {
-            s.push(
-                c.iter()
-                    .enumerate()
-                    .fold(0u8, |b, (i, &v)| b | v << (7 - i)),
-            );
+            s.push(c.iter().enumerate().fold(0u8, |b, (i, &v)| b | v << (7 - i)));
         }
         s.resize(28, 0);
         s
@@ -1957,10 +1601,7 @@ pub(crate) mod tests {
 
     /// A move's byte in encoding 10, `plies` moves before it.
     fn enc10(v: u8, plies: u32) -> u8 {
-        MODE_10
-            .iter()
-            .position(|&x| x == v.wrapping_add(plies as u8))
-            .unwrap() as u8
+        MODE_10.iter().position(|&x| x == v.wrapping_add(plies as u8)).unwrap() as u8
     }
 
     #[test]
@@ -1983,22 +1624,11 @@ pub(crate) mod tests {
             // e4 green; an arrow d2-d4 in red; colour 9 is not known and left out.
             (0, 0x04, vec![2, 36, 9, 1]),
             (0, 0x05, vec![4, 26, 28]),
-            (
-                0,
-                0x21,
-                [35i16, 0, 20]
-                    .iter()
-                    .flat_map(|v| v.to_le_bytes())
-                    .collect(),
-            ),
+            (0, 0x21, [35i16, 0, 20].iter().flat_map(|v| v.to_le_bytes()).collect()),
             (1, 0x82, text("Now")),
             (1, 0x07, vec![0, 1, 5, 0]),
             // A mate in 3 for Black, an unknown type, and one past the last move.
-            (
-                2,
-                0x21,
-                [-3i16, 1, 0].iter().flat_map(|v| v.to_le_bytes()).collect(),
-            ),
+            (2, 0x21, [-3i16, 1, 0].iter().flat_map(|v| v.to_le_bytes()).collect()),
             (2, 0x99, vec![1, 2, 3]),
             (99, 0x02, text("The end")),
         ];
@@ -2009,21 +1639,7 @@ pub(crate) mod tests {
         let g = pgn::parse(&text);
         assert_eq!(g.error, None);
         let first = &g.nodes[g.roots[0] as usize];
-        assert_eq!(
-            first.marks,
-            vec![
-                pgn::Mark {
-                    colour: 'G',
-                    from: 28,
-                    to: 28
-                },
-                pgn::Mark {
-                    colour: 'R',
-                    from: 11,
-                    to: 27
-                }
-            ]
-        );
+        assert_eq!(first.marks, vec![pgn::Mark { colour: 'G', from: 28, to: 28 }, pgn::Mark { colour: 'R', from: 11, to: 27 }]);
         // PGN reads a comment before a move as one after the move before it.
         assert_eq!(first.after, "[%eval 0.35,20] Best by test Now");
         // A record that is not this game's: no annotations, the moves all the same.
@@ -2045,29 +1661,16 @@ pub(crate) mod tests {
         body.extend([enc10(9, 0), enc10(111, 1), enc10(255, 2)]);
         let p = base_with(&d, "c960", 0x40 | 10, &body, None);
         let text = pgn(&p, 1).unwrap();
-        assert!(
-            text.contains("[Variant \"Chess960\"]")
-                && text.contains("[FEN \"4k3/p7/8/8/8/8/8/5KR1 w G - 0 1\"]"),
-            "{text}"
-        );
+        assert!(text.contains("[Variant \"Chess960\"]") && text.contains("[FEN \"4k3/p7/8/8/8/8/8/5KR1 w G - 0 1\"]"), "{text}");
         assert!(text.contains("1. O-O a6 1-0"), "{text}");
         let g = pgn::parse(&text);
         assert_eq!(g.error, None);
-        assert_eq!(
-            g.nodes[0].fen.as_deref(),
-            Some("4k3/p7/8/8/8/8/8/5RK1 b - - 1 1")
-        );
+        assert_eq!(g.nodes[0].fen.as_deref(), Some("4k3/p7/8/8/8/8/8/5RK1 b - - 1 1"));
         // The same castling in the two-byte form: the king's g1 named twice.
         let mut body = start(2, &[(5, 'K'), (6, 'R'), (60, 'k'), (48, 'p')]);
         body.extend([40, 39, 48, 64, 64, 64, 0, 0]);
         let w: u16 = 48 | 48 << 6;
-        body.extend([
-            enc10(235, 0),
-            enc10((w >> 8) as u8, 0),
-            enc10(w as u8, 0),
-            enc10(111, 1),
-            enc10(255, 2),
-        ]);
+        body.extend([enc10(235, 0), enc10((w >> 8) as u8, 0), enc10(w as u8, 0), enc10(111, 1), enc10(255, 2)]);
         let p = base_with(&d, "two", 0x40 | 10, &body, None);
         assert!(pgn(&p, 1).unwrap().contains("1. O-O a6 1-0"));
         // Encoding 11 is not known: the game says it was cut.
@@ -2080,35 +1683,15 @@ pub(crate) mod tests {
     fn a_set_up_game_gets_the_castling_rights_its_moves_use() {
         let d = dir("rights");
         // King e1 and rook h1, no rights stored; 1. O-O Ke7.
-        let body = |pieces: &[(u8, char)]| {
-            [start(0, pieces), vec![enc(9, 0), enc(5, 1), enc(255, 2)]].concat()
-        };
-        let p = base_with(
-            &d,
-            "rights",
-            0x40,
-            &body(&[(4, 'K'), (7, 'R'), (60, 'k')]),
-            None,
-        );
+        let body = |pieces: &[(u8, char)]| [start(0, pieces), vec![enc(9, 0), enc(5, 1), enc(255, 2)]].concat();
+        let p = base_with(&d, "rights", 0x40, &body(&[(4, 'K'), (7, 'R'), (60, 'k')]), None);
         let text = pgn(&p, 1).unwrap();
-        assert!(
-            text.contains("[FEN \"4k3/8/8/8/8/8/8/4K2R w K - 0 1\"]")
-                && text.contains("1. O-O Ke7 1-0"),
-            "{text}"
-        );
-        assert!(
-            text.contains(&crate::t!("chess.cbh_castling"))
-                && !text.contains(&crate::t!("chess.cbh_cut")),
-            "{text}"
-        );
+        assert!(text.contains("[FEN \"4k3/8/8/8/8/8/8/4K2R w K - 0 1\"]") && text.contains("1. O-O Ke7 1-0"), "{text}");
+        assert!(text.contains(&crate::t!("chess.cbh_castling")) && !text.contains(&crate::t!("chess.cbh_cut")), "{text}");
         // Without the rook the right cannot be: the game stops there and says so.
         let p = base_with(&d, "none", 0x40, &body(&[(4, 'K'), (60, 'k')]), None);
         let text = pgn(&p, 1).unwrap();
-        assert!(
-            text.contains(&crate::t!("chess.cbh_cut"))
-                && !text.contains(&crate::t!("chess.cbh_castling")),
-            "{text}"
-        );
+        assert!(text.contains(&crate::t!("chess.cbh_cut")) && !text.contains(&crate::t!("chess.cbh_castling")), "{text}");
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -2132,9 +1715,6 @@ pub(crate) mod tests {
             s.push(b);
         }
         s.resize(28, 0);
-        assert_eq!(
-            setup_fen(&s, None, 0).unwrap(),
-            "4k3/8/8/8/8/8/8/4K3 w - - 0 40"
-        );
+        assert_eq!(setup_fen(&s, None, 0).unwrap(), "4k3/8/8/8/8/8/8/4K3 w - - 0 40");
     }
 }
