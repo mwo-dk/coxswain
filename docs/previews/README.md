@@ -116,6 +116,7 @@ sticks: it applies to the next file of that kind too, and survives a restart.
 | [Containers](containers.md) | podman or docker, what a container may do, what each image gives and costs, pulling, updating and removing images |
 | [Safety, speed and limits](safety.md) | What a preview can never do, what loads when, and every size limit |
 | [Previews in blocks](blocks.md) | Previews made of parts, the same keys in each: Tab, the arrows, Enter to pick, questions, buttons in Shift+F10, F9 and F1 |
+| [Proposed changes](proposed-edits.md) | A preview's change to its file or a new file: the difference in Compare, F2 Save or Esc Discard, Undo |
 
 ## Every format, and its page
 

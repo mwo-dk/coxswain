@@ -235,6 +235,7 @@ pub const FEATURES: &[Feature] = &[
         &[Open, Edit, TogglePreview],
     ),
     f("blocks", "previews/blocks.md", &[View, ActionMenu, Menu, Help]),
+    f("proposed_edits", "previews/proposed-edits.md", &[View, Undo]),
     // files
     f("copy", "files/copy.md", &[Copy]),
     f(
