@@ -24,17 +24,39 @@ export function store() {
   return { items: new Map(), asked: new Set() };
 }
 
-/** What a block is, for its keys (`preview_keys::Focused`). */
-export function focusKind(type) {
-  if (type === "grid" || type === "pager" || type === "timeline") return type;
-  if (type === "text" || type === "table" || type === "tree") return "list";
-  return "other";
+/** What `key` (as `keyString` writes it) does in a block of `type`: the keys every preview in
+ *  blocks has, the same as in the terminal app (`coxswain_core::preview_keys::KEYS`, which F1
+ *  lists). Null when the preview leaves the key to a button or the app. */
+export function keyAct(type, key) {
+  if (key === "Tab") return { focus: 1 };
+  if (key === "Shift+Tab") return { focus: -1 };
+  if (key === "Enter") return "pick";
+  if (key === "Esc") return "cancel";
+  const list = type === "text" || type === "bytes" || type === "table" || type === "tree";
+  if (list) {
+    const a = { Up: { move: [0, -1] }, Down: { move: [0, 1] }, PageUp: { screen: -1 }, PageDown: { screen: 1 }, Home: { ends: false }, End: { ends: true } }[key];
+    if (a) return a;
+    if (type === "tree" && (key === "Right" || key === "Left")) return { open: key === "Right" };
+    if ((type === "table" || type === "tree") && key === "s") return "sort";
+    if ((type === "table" || type === "text") && key === "/") return "filter";
+    if ((type === "table" || type === "text") && (key === "n" || key === "Shift+N")) return { hit: key === "n" ? 1 : -1 };
+    return null;
+  }
+  if (type === "grid") return { Left: { move: [-1, 0] }, Right: { move: [1, 0] }, Up: { move: [0, -1] }, Down: { move: [0, 1] } }[key] ?? null;
+  if (type === "pager" || type === "timeline") {
+    const page = type === "timeline" ? 10 : 1;
+    return { Left: { step: { by: -1 } }, Up: { step: { by: -1 } }, Right: { step: { by: 1 } }, Down: { step: { by: 1 } }, PageUp: { step: { by: -page } }, PageDown: { step: { by: page } }, Home: { step: "first" }, End: { step: "last" } }[key] ?? null;
+  }
+  if (type === "tabs") return { Left: { tab: -1 }, Right: { tab: 1 } }[key] ?? null;
+  return null;
 }
 
-/** What `key` (as `keyString` writes it) does in a block of `type`, by the keys the session
- *  gave (`preview_open`'s `keys`); null when the preview leaves it to the app or a button. */
-export function keyAct(keys, type, key) {
-  return keys?.[focusKind(type)]?.[key] ?? null;
+/** The sort after `s`: a table or tree not sorted by column 0 up; sorted up, the same column
+ *  down; down, the next column up. `[column, descending]`. */
+export function nextSort(sorted, columns) {
+  if (!sorted) return [0, false];
+  if (!sorted[1]) return [sorted[0], true];
+  return [(sorted[0] + 1) % Math.max(1, columns), false];
 }
 
 /** The button whose usable key is `key`: buttons of every buttons block of the view. */

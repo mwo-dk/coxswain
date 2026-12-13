@@ -1,133 +1,172 @@
 [← README](../../README.md) · [Docs index](../README.md) · [The preview pane](README.md)
 
-# Previews you work in
+# Previews in blocks
 
-Some previews are more than a picture of the file: a table you sort and filter, a tree you open
-branch by branch, steps or pages you go through, a board you pick squares on, buttons. Coxswain
-draws these previews from a small set of parts (a list of lines, a table, a tree, a picture,
-pages, steps, a grid, buttons, a choice), in your theme and with the same keys in both apps,
-whether the preview is one of Coxswain's own or comes from a [plugin](../plugins/README.md).
+More and more previews are made of parts, which the app draws in its own theme with its own
+keys: a table of rows, a tree, a board, pages, a list of steps, a picture, buttons and choices.
+The same parts come from Coxswain's own previews, from bragd's games and from
+[plugins](../plugins/README.md), so every preview made of them is used the same way. This page
+says how, in both apps.
 
-Coxswain's previews move to this way of drawing one by one in coxswain 2.41.0; a preview's own
-page says what it shows and which buttons it has. This page is about what all of them share.
-
-<!-- screenshot: previews-blocks.png: the desktop app (Cyber) with a preview drawn in parts: a table with a sorted column and the cursor on a row, buttons with their keys, the focused part outlined -->
+<!-- screenshot: tui-blocks.png: the terminal app (Classic blue) with a preview in blocks full screen: a table on the left with its cursor row, a board on the right with its cursor square, buttons above, the key line at the bottom -->
 
 ## Contents
 
-- [Putting the focus in a preview](#putting-the-focus-in-a-preview)
+- [How to use it](#how-to-use-it)
+- [The parts and how each looks](#the-parts-and-how-each-looks)
 - [Keys](#keys)
-- [Buttons](#buttons)
-- [Picking and questions](#picking-and-questions)
-- [Links](#links)
-- [Long lists, work going on, and a stopped preview](#long-lists-work-going-on-and-a-stopped-preview)
-- [The two apps](#the-two-apps)
+- [Buttons, the menus and F1](#buttons-the-menus-and-f1)
+- [Pick and ask](#pick-and-ask)
+- [Only what is on screen is read](#only-what-is-on-screen-is-read)
+- [Desktop app and terminal app](#desktop-app-and-terminal-app)
 - [Questions](#questions)
 
-## Putting the focus in a preview
+## How to use it
 
-In the desktop app, click into the preview pane. The part with the focus has a thin outline in
-the theme's accent colour. While the preview has the focus it keeps its keys: the function keys
-(**F1** to **F12**) still work as everywhere, and **Esc** gives the keys back to the panels (when
-the preview is not asking a question).
+1. Put the cursor on a file whose preview is made of blocks and press **F3** (the terminal
+   app). The preview opens full screen, the file's name and the preview's title at the top,
+   a line for what the preview says and a key line at the bottom.
+2. Press **Tab** to move the focus to the next part, **Shift+Tab** to the one before. A part
+   with a frame of its own shows the focus in the accent colour; a row of buttons, tabs or a
+   choice shows it on the item under its cursor.
+3. Move inside the part with the arrows, **PgUp**, **PgDn**, **Home** and **End**, and press
+   **Enter** to pick what the cursor is on: a row, a tree node, a square, a page, a step.
+4. **Esc** closes the preview and you are back in the panels.
+
+## The parts and how each looks
+
+| Part | In the terminal app |
+|---|---|
+| Fields | Names in the faint colour, values beside them |
+| Note | Short text, wrapped, in its styles (headings, links, warnings in the theme's colours) |
+| Text | Numbered lines; code highlighted with the same grammars as the viewer; **→** and **←** scroll sideways |
+| Bytes | A hex dump, 16 bytes a row with their offset and the printable characters |
+| Table | Column names in the header colour, `▲` or `▼` after the sorted one; the cursor row in the cursor colour; a hit in the search colour |
+| Tree | Nodes with `▸` (closed) or `▾` (open), indented by level, columns on the right |
+| Picture | Two pixels a cell in half blocks (`▀`); a picked part reversed, its tip under the picture |
+| Pager | `‹ Page 3 of 12 ›`, and the page itself under it |
+| Steps | Numbered steps, the current one marked |
+| Board | Squares or points with their labels; chess pieces as figurines, Go stones as `●` and `○`, draughts as `⛀` `⛂`; any other piece as its name; the cursor square reversed, a selected one in the cursor colour, where it can go with `·` |
+| Buttons | `[f] Flip` side by side, the key in brackets where it is free; one that cannot be used now is faint |
+| Choice | Its label and every option, the chosen one marked |
+| Tabs | The tab names on the first row, the shown one marked; **←** and **→** switch |
+| Sound, video, PDF, font | What it is, its kind and size: the desktop app plays or shows it |
+| Web view | *Desktop app only* |
 
 ## Keys
 
-The keys are the same in every preview drawn in parts, and in both apps. F1 lists them under
-**This preview** while the preview has the focus.
+| Key | What it does |
+|---|---|
+| **Tab** / **Shift+Tab** | The next or the previous part |
+| **↑ ↓ ← →** | Move in the part: rows, nodes, squares, steps; in a tree **→** opens a node and **←** closes it or goes to its parent; in a pager **←** **→** turn the page |
+| **PgUp** / **PgDn** | A screen up or down (a page in a pager) |
+| **Home** / **End** | The first or the last |
+| **Enter** | Pick, or press the button under the cursor |
+| **S** | Sort a table or tree by the next column; again the other way |
+| **/** | Filter a table or text: type, then **Enter** |
+| **N** / **Shift+N** | The next or the previous row or line that matches |
+| **Esc** | Close (on a question: answer none) |
+| **F1** | *This preview*: these keys and the preview's buttons |
+| **Shift+F10** | The preview's buttons |
+| **F9** | The preview's buttons, then every command |
 
-| Key | In a table, a tree, lines | In a grid | In steps or pages |
-|---|---|---|---|
-| **Tab** / **Shift+Tab** | The next or the previous part | The same | The same |
-| **↑** **↓** | Move the cursor | Move the cursor | The previous or the next step or page |
-| **←** **→** | Close or open the tree's branch under the cursor | Move the cursor | The previous or the next step or page |
-| **Home** / **End** | The first or the last row | | The first or the last step or page |
-| **Page Up** / **Page Down** | A screen up or down | | Ten steps, or one page |
-| **Enter** | Pick the row or the node | Pick the square or the point | |
-| **Esc** | No answer to the question; then the keys go back to the panels | The same | The same |
+These keys are the preview's own. A button may suggest a key of its own; it gets it only when
+the key is none of these and none of the app's own keys (**F1**, **F9**, **Shift+F10**, **F10**).
 
-A click does what **Enter** does on a square, a point, a step or a picture's marked region; on a
-row or a node, a click puts the cursor there and a double click picks it. A column's heading
-sorts the table or tree by it; a second click sorts it the other way (▲ ▼ show which).
+## Buttons, the menus and F1
 
-## Buttons
+A preview's buttons are in the preview itself, and in two menus while it is open, so none is
+reached only by a key:
 
-A preview's buttons sit in it, each with its key beside the label when it has one. A key a
-preview suggests is used only when it is free in the preview: never one of the keys above, a
-function key, **Space**, or the keys that copy and select. A button with a prompt (go to a page,
-a new value) asks for its line in place: type it and press **Enter**, or **Esc** to leave it.
+- **Shift+F10** lists them, each with its key, under the title *This preview*.
+- **F9** lists them first, then every command.
+- **F1** opens *This preview*: the keys above under *Keys*, the buttons under *Buttons*, and
+  *About previews in blocks*, which opens this feature in F1 → Features. **Enter** on a line
+  runs it in the preview.
 
-While the preview has the focus, its buttons are also:
+A plugin's buttons carry its name first (*Rocket: Flip*), so one cannot pass for a command of
+Coxswain's own. A button that needs a line of text (go to a page, a new value) asks for it on
+the line above the key line; **Enter** sends it, **Esc** drops it.
 
-- first in the action menu (**Shift+F10**), under **This preview**;
-- first in the command list (**F9**), under **This preview**;
-- in **F1**, under **This preview**, after its keys.
+## Pick and ask
 
-## Picking and questions
+Picking is how any thing in a preview is acted on, the same for every kind of file:
 
-Picking is how anything in a preview is acted on, the same for every kind of file: pick a thing
-(a row, a node, a piece on a board), and the preview marks it and marks where it can go; pick a
-target, and the preview shows the result. When it needs to know more first (which piece a pawn
-becomes, which of two records to keep), a small menu opens at the thing picked. Click an
-option, or press **Esc** for none: the preview goes back to where it was before the pick.
+1. Move the cursor to a thing (a piece, a row, a node) and press **Enter**. The preview marks it
+   selected and marks where it can go.
+2. Move to a target and press **Enter** again. The preview shows the result, or asks a question
+   first: which piece to promote to, which of two records to keep.
+3. The question is a small dialog in the middle of the screen. **↑** and **↓** choose,
+   **Enter** answers, **Esc** answers none and the preview goes back to how it was.
 
-The preview decides what can be picked and what is allowed; Coxswain only draws it.
+A preview that asks for a second file (an older bill of materials to compare with) asks for its
+path on the line above the key line; **Enter** hands it over, **Esc** cancels.
 
-## Links
+A link in a text: **Enter** on its line follows it. A web address is shown whole, with who
+gave it, and opens in your browser only after **Enter** or **Y**.
 
-A link in a preview that leads to a web address does not open at once: a small box shows the
-whole address and asks **Open this address in your browser?**. Only **Open** sends it to your
-browser; **Cancel** leaves it. Any other link stays inside the preview (a chapter, another page).
+## Only what is on screen is read
 
-## Long lists, work going on, and a stopped preview
+A table of a million rows, a text of a gigabyte, a tree of an archive: the app asks the preview
+for what is on screen and a screen before and after, and keeps it while you look. A sort or a
+filter gives the part a new revision, and the app asks again. Bytes and pictures of the file
+are read by the app itself, only the range shown.
 
-- **Long lists:** a table of a million rows or a tree of an archive costs what a screenful does.
-  Only the rows on screen and a margin around them are read, in pieces, as you scroll; what was
-  read is kept while the preview is open.
-- **Work going on:** while a preview is still reading (a list filling, a page being made), its
-  status line says **Reading…** and the preview updates by itself. A count still growing reads
-  *at least 120*.
-- **A stopped preview:** a preview from a plugin that passes one of its limits stops, and says
-  why: *This preview stopped: …*, with **Open again**, which starts it again where you were.
-  One left alone for five minutes stops too, without a word, and comes back where it was at
-  your next key or scroll.
+A plugin's preview that has done nothing for five minutes is stopped; the next key starts it
+again where you were. One that passes a limit (time, memory) stops and says why, with *Open
+again* (**Enter**, or in **Shift+F10**).
 
-## The two apps
+## Desktop app and terminal app
 
-Both apps draw the same parts with the same keys, and the same buttons are in **Shift+F10**,
-**F9** and **F1**. The desktop app draws pictures, sound, video and fonts with its own viewers;
-it also has a sealed web view for the few previews that need one (a model's graph, a diagram).
-The terminal app draws pictures where the terminal can show them, and otherwise from block
-characters, as its [game boards](game-pieces.md) are.
+Both apps draw the same parts from the same preview, each in its own way: the desktop app with
+the mouse too, the terminal app with the keys above. Pictures are drawn in half blocks in the
+terminal app, so they are coarse there; sound, video, PDF pages and font samples play or show
+in the desktop app only, and a web view (Netron, draw.io) is desktop only too. The keys, the
+texts and F1's entry are the same.
 
-There is nothing to set in `config.toml` for this.
+In the desktop app the preview stays in the preview pane:
+
+- **Click** into the preview to give it the keys; the part with the focus has a thin outline in
+  the accent colour. **Esc** (when no question is open) gives the keys back to the panels and
+  leaves the pane open; the function keys work as everywhere.
+- **Click** a square, a point, a step or a marked part of a picture to pick it; a click on a row
+  or a node puts the cursor there and a double click picks it; a column's heading sorts by it.
+- A question opens as a small menu at the thing picked; click an option, or press **Esc** for
+  none.
+- A web address in a link is shown whole in a small box, *Open this address in your browser?*,
+  and opens only with **Open**; **Esc** or **Cancel** leaves it.
+- A preview from a plugin that stopped says *This preview stopped: …* with **Open again**.
+- **Shift+F10** and **F9** list the preview's buttons first, under *This preview*, while the
+  preview has the focus; **F1** lists its keys and buttons under *This preview*.
 
 ## Questions
 
-#### Why do the arrow keys not move the panel's cursor?
+#### How do I move between the parts of a preview?
 
-The preview has the focus. Press **Esc** (or click into a panel) to give the keys back to the
-panels; the preview pane stays open.
+**Tab** goes to the next part and **Shift+Tab** to the one before; the part with the focus is
+marked (its frame in the accent colour, or the item under its cursor). The arrows, **PgUp**,
+**PgDn**, **Home** and **End** move inside it, and **Enter** picks a row, a square or a step.
 
-#### Where are the preview's buttons when I use the keyboard?
+#### Where are a preview's buttons?
 
-While the preview has the focus, they are first in **Shift+F10** and **F9**, under **This
-preview**, each with its key when it has one. **F1** lists them too.
+In the preview itself, and in **Shift+F10** and **F9** while it is open; a plugin's buttons
+carry its name. **F1** in the preview lists them with their keys, beside the preview's own keys.
 
 #### Why does a button show no key?
 
-The key the preview suggested is taken in the preview (an arrow, **Enter**, a function key), so
-the button has none. Click it, or choose it in **Shift+F10** or **F9**.
+The key it suggests is taken: by the preview (**S**, **N**, **/**, the arrows, **Tab**,
+**Enter**, **Esc**) or by the app. Press it from **Shift+F10**, **F9** or **F1** instead, or
+move to it with **Tab** and the arrows and press **Enter**.
 
-#### Why does a link ask before it opens?
+#### Why does a picture look coarse in the terminal app?
 
-A preview may come from a plugin. A web address opens in your browser only after you have seen
-it whole and said yes, so a link cannot pass for another one or send you somewhere unseen.
+Each character cell draws two pixels, one above the other, in half blocks: it shows what the
+picture is, not its detail. The desktop app shows the picture itself.
 
-#### Can a preview change my file?
+#### Is a large file read whole when I open its preview?
 
-No. A preview only draws and answers what you pick. A change it proposes is shown as a
-difference first, and is written only when you press **Save**.
+No. Only the rows, lines, nodes or bytes on screen are asked for, with a screen's margin, and
+asked again only when you move past them or the preview sorts or filters.
 
 ---
-[← Previous: The preview pane](README.md) · [Next: Text and code →](text-and-code.md)
+[← Previous: Safety, speed and limits](safety.md) · [Next: Files →](../files/README.md)

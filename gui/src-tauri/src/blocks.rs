@@ -9,6 +9,7 @@ use coxswain_core::preview::{
     self as p, Arena, Block, Count, Error, Event, Files, GridOn, Host, Kind, Next, Offer, PictureSource, Preview, Session, Step,
     Stop, Target, Text, Want,
 };
+use coxswain_core::config::{Key, KeyCode};
 use coxswain_core::preview_keys;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -113,9 +114,6 @@ impl Out<'_, '_> {
             })
             .collect()
     }
-    fn line(&self, i: u32) -> Value {
-        self.a.lines.get(i as usize).map_or(json!([]), |r| self.spans(r))
-    }
     fn lines(&self, r: &Range<u32>) -> Vec<Value> {
         part(&self.a.lines, r).iter().map(|l| self.spans(l)).collect()
     }
@@ -216,7 +214,7 @@ impl Out<'_, '_> {
             Block::Buttons { buttons } => json!({
                 "type": "buttons",
                 "buttons": part(&a.buttons, buttons).iter().map(|b| json!({
-                    "id": self.text(&b.id), "label": self.text(&b.label), "key": preview_keys::usable(&self.text(&b.key)), "enabled": b.enabled, "prompt": self.text(&b.prompt),
+                    "id": self.text(&b.id), "label": self.text(&b.label), "key": usable(&self.text(&b.key)), "enabled": b.enabled, "prompt": self.text(&b.prompt),
                 })).collect::<Vec<_>>(),
             }),
             Block::Choice { id: cid, label, options, chosen } => json!({
@@ -335,7 +333,7 @@ impl From<To> for Target {
 
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
 #[serde(rename_all = "snake_case")]
-pub enum By {
+pub enum Move {
     By(i64),
     First,
     Last,
@@ -350,7 +348,7 @@ pub enum Ev {
     Press(String, Option<String>),
     Choose(String, u32),
     Answer(Option<u32>),
-    Step(u32, By),
+    Step(u32, Move),
     Sort(u32, u32, bool),
     Query(Option<u32>, String),
     Follow(String),
@@ -459,9 +457,9 @@ fn event(ev: &Ev) -> Event<'_> {
         Ev::Step(b, by) => Event::Step(
             *b,
             match by {
-                By::By(n) => Step::By(*n),
-                By::First => Step::First,
-                By::Last => Step::Last,
+                Move::By(n) => Step::By(*n),
+                Move::First => Step::First,
+                Move::Last => Step::Last,
             },
         ),
         Ev::Sort(b, c, d) => Event::Sort(*b, *c, *d),
@@ -472,37 +470,17 @@ fn event(ev: &Ev) -> Event<'_> {
     }
 }
 
-/// The preview's keys for the page: `[key, focused kinds, act]` for every key that does
-/// something, from `preview_keys`, so both apps keep the same keys.
-fn keys() -> Value {
-    use preview_keys::{Act, Focused};
-    let on = [("grid", Focused::Grid), ("pager", Focused::Pager), ("timeline", Focused::Timeline), ("list", Focused::List), ("other", Focused::Other)];
-    let names = ["Tab", "Shift+Tab", "Enter", "Esc", "Left", "Right", "Up", "Down", "Home", "End", "PageUp", "PageDown"];
-    let mut out = serde_json::Map::new();
-    for (kind, f) in on {
-        let mut m = serde_json::Map::new();
-        for k in names {
-            let Some(a) = preview_keys::act(k, f) else { continue };
-            m.insert(k.into(), match a {
-                Act::Focus(fwd) => json!({ "focus": if fwd { 1 } else { -1 } }),
-                Act::Pick => json!("pick"),
-                Act::Cancel => json!("cancel"),
-                Act::Move(c, r) => json!({ "move": [c, r] }),
-                Act::Screen(n) => json!({ "screen": n }),
-                Act::Ends(end) => json!({ "ends": end }),
-                Act::Open(open) => json!({ "open": open }),
-                Act::Step(s) => json!({ "step": match s { Step::By(n) => json!({ "by": n }), Step::First => json!("first"), Step::Last => json!("last") } }),
-            });
-        }
-        out.insert(kind.into(), m.into());
-    }
-    out.into()
+/// A key a button suggests, written as the apps write keys, when it is free in the preview: none
+/// of the preview's own keys (`preview_keys::reserved`) and no function key, which are the app's.
+fn usable(suggested: &str) -> Option<String> {
+    let k: Key = suggested.parse().ok()?;
+    (!preview_keys::reserved(&k) && !matches!(k.code, KeyCode::F(_) | KeyCode::Menu)).then(|| k.to_string())
 }
 
 /// The one door of the preview (#1325): opens a session on `path`, read as `kind`
 /// (`viewers::detect_any`), for a pane of `width` x `height` CSS pixels, and names its arm:
 /// `{ arm: "legacy" }` when `Preview.svelte` draws the file itself, by its kind (no preview of it
-/// has moved to the blocks yet), else `{ arm: "blocks" | "web", id, view, keys, help }`. Each
+/// has moved to the blocks yet), else `{ arm: "blocks" | "web", id, view, help }` (`help`: the keys F1 lists). Each
 /// part of #1325 adds its arm to `Session`.
 #[tauri::command]
 pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, height: Option<u32>) -> Res<Value> {
@@ -521,8 +499,8 @@ pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, heigh
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         OPEN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(id, Arc::new(Mutex::new(o)));
         sweep_idle();
-        let help: Vec<[String; 2]> = preview_keys::help().into_iter().map(|(k, w)| [k.to_string(), w]).collect();
-        Ok(json!({ "arm": arm, "id": id, "view": view, "keys": keys(), "help": help }))
+        let help: Vec<[String; 2]> = preview_keys::keys().into_iter().map(|(k, w)| [k.to_string(), w]).collect();
+        Ok(json!({ "arm": arm, "id": id, "view": view, "help": help }))
     })
     .await
 }
@@ -676,11 +654,12 @@ mod tests {
     }
 
     #[test]
-    fn the_page_gets_the_shared_keys() {
-        let k = keys();
-        assert_eq!(k["grid"]["Left"], json!({ "move": [-1, 0] }));
-        assert_eq!(k["timeline"]["PageDown"], json!({ "step": { "by": 10 } }));
-        assert_eq!(k["other"]["Tab"], json!({ "focus": 1 }));
+    fn json_in_and_out() {
+        assert_eq!(usable("m").as_deref(), Some("m"));
+        assert_eq!(usable("ctrl+right").as_deref(), Some("Ctrl+Right"));
+        for taken in ["Left", "Enter", "Tab", "F3", "s", "n", "/", "Esc", "", "nonsense"] {
+            assert_eq!(usable(taken), None, "{taken}");
+        }
         let to: Ev = serde_json::from_value(json!({ "pick": [3, { "node": "18446744073709551615" }] })).unwrap();
         assert_eq!(to, Ev::Pick(3, To::Node(u64::MAX)));
         assert_eq!(base64(b"Man"), "TWFu");

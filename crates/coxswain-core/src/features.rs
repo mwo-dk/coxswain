@@ -153,7 +153,6 @@ pub const FEATURES: &[Feature] = &[
     f("battery", "search/battery.md", &[]),
     f("search_settings", "search/settings.md", &[Settings]),
     // previews
-    f("preview_blocks", "previews/blocks.md", &[ActionMenu, Menu, Help, TogglePreview]),
     f(
         "text_and_code",
         "previews/text-and-code.md",
@@ -235,6 +234,7 @@ pub const FEATURES: &[Feature] = &[
         "previews/safety.md",
         &[Open, Edit, TogglePreview],
     ),
+    f("blocks", "previews/blocks.md", &[View, ActionMenu, Menu, Help]),
     // files
     f("copy", "files/copy.md", &[Copy]),
     f(

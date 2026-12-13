@@ -2,12 +2,12 @@
   // One block of a preview's view (Blocks.svelte): drawn by its type, its large parts fetched
   // only where they are on screen (Rows.svelte draws only those), its keys from coxswain-core.
   // Containers draw their children with this component again. Every text is drawn as text.
-  import { onDestroy } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import Rows from "./Rows.svelte";
   import Block from "./Block.svelte";
   import { t } from "./i18n.svelte.js";
   import { keyString } from "./lib.js";
-  import { CHUNK, chunksFor, store, keyAct, symbol, markClasses, countText, treeList, hexLines, unbase64 } from "./blocks.js";
+  import { CHUNK, chunksFor, store, keyAct, nextSort, symbol, markClasses, countText, treeList, hexLines, unbase64 } from "./blocks.js";
 
   let { view, index, ctx } = $props();
 
@@ -166,34 +166,68 @@
   /** A key in this block (`preview_keys`): moves, steps and picks; the rest is the view's. */
   function keydown(e) {
     const k = keyString(e);
-    const act = keyAct(ctx.keys, b.type, k);
+    const act = keyAct(b.type, k);
     if (!act || act.focus || e.target !== el) return;
     const n = rows.length;
     const screen = Math.max(1, Math.floor(height / ROW) - 1);
+    const to = (i) => (cursor = Math.max(0, Math.min(n - 1, i)));
     if (act.step) step(act.step);
+    else if (act.tab) tab = Math.max(0, Math.min(b.labels.length - 1, shownTab + act.tab));
     else if (b.type === "grid" && act.move) cell = [Math.max(0, Math.min(b.columns - 1, cell[0] + act.move[0])), Math.max(0, Math.min(b.rows - 1, cell[1] + act.move[1]))];
     else if (b.type === "grid" && act === "pick") ctx.pick(b.id, { cell }, el.querySelector(".cur"));
-    else if (act.move) cursor = Math.max(0, Math.min(n - 1, cursor + act.move[1]));
-    else if (act.screen) cursor = Math.max(0, Math.min(n - 1, cursor + act.screen * screen));
-    else if (act.ends !== undefined) cursor = act.ends ? n - 1 : 0;
-    else if (act.open !== undefined && tree) toggle(tree.at(cursor).node, act.open);
+    else if (act.move) to(cursor + act.move[1]);
+    else if (act.screen) to(cursor + act.screen * screen);
+    else if (act.ends !== undefined) to(act.ends ? n - 1 : 0);
+    else if (act.open !== undefined && tree) {
+      // → opens the node; ← closes it, or goes to its parent.
+      const at = tree.at(cursor);
+      if (act.open || st.open.has(at.node?.id)) toggle(at.node, act.open);
+      else if (at.parent !== null) for (let i = cursor - 1; i >= 0; i--) if (tree.at(i).node?.id === at.parent) return void (to(i), e.preventDefault(), e.stopPropagation());
+    } else if (act === "sort" && b.columns.length) {
+      const [c, d] = nextSort(b.sorted, b.columns.length);
+      ctx.send({ sort: [b.id, c, d] });
+    } else if (act === "filter") {
+      filtering = true;
+      tick().then(() => el.querySelector(".filter")?.focus());
+    } else if (act.hit) hit(act.hit);
     else if (act === "pick" && (b.type === "table" || b.type === "text" || b.type === "tree")) pickRow(cursor, { currentTarget: el.querySelector(".cursor") });
-    else if (act === "pick" && b.type === "timeline") ctx.pick(b.id, { item: cursor }, el);
+    else if (act === "pick" && (b.type === "timeline" || b.type === "pager")) ctx.pick(b.id, { item: b.current }, el);
     else return;
     e.preventDefault();
     e.stopPropagation();
+  }
+
+  /** N and Shift+N: the next or the previous row or line that matches the query. */
+  function hit(by) {
+    const go = (hits) => {
+      const next = by > 0 ? hits.find((h) => h > cursor) : hits.findLast((h) => h < cursor);
+      if (next === undefined) ctx.say(t("preview.no_more_hits"));
+      else cursor = next;
+    };
+    if (st.hits) return go(st.hits);
+    ctx.fetch(b.id, b.revision, { hits: [0, 10_000] }).then((r) => r?.hits && go((st.hits = r.hits)));
   }
 
   // A button with a prompt: its line, typed in the block.
   let prompting = $state(null);
   let typed = $state("");
   let filter = $state("");
+  /** The filter box: always for a table with a query, after / for the others. */
+  let filtering = $state(false);
   let filterWait;
   function query(v) {
     clearTimeout(filterWait);
     filterWait = setTimeout(() => ctx.send({ query: [b.id, v] }), 250);
   }
-  const takesKeys = $derived(["text", "bytes", "table", "tree", "grid", "pager", "timeline"].includes(b.type) || (b.type === "picture" && b.regions.length > 0));
+  /** Enter or Esc in the filter box: the keys back to the block (Esc also closes the box). */
+  function filterKey(ev) {
+    if (ev.key !== "Enter" && ev.key !== "Escape") return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (ev.key === "Escape" && !b.query) filtering = false;
+    el.focus();
+  }
+  const takesKeys = $derived(["text", "bytes", "table", "tree", "grid", "pager", "timeline", "tabs"].includes(b.type) || (b.type === "picture" && b.regions.length > 0));
   const shownTab = $derived(tab >= 0 && tab < (b.children?.length ?? 0) ? tab : (b.shown ?? 0));
   /** A grid's cells start past its labels: every item is placed, so the arrows can lie over them. */
   const gx = $derived(b.row_labels?.length ? 1 : 0);
@@ -213,6 +247,7 @@
     {:else if b.type === "fields"}
       <dl>{#each b.pairs as [k, v], i (i)}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>
     {:else if b.type === "text" || b.type === "bytes"}
+      {#if filtering}<input class="filter" placeholder={t("preview.filter")} bind:value={filter} oninput={() => query(filter)} onkeydown={filterKey} spellcheck="false" />{/if}
       <Rows class="lines" items={rows} rowH={ROW} {cursor} onrange={b.type === "text" ? fetchRange : fetchBytes}>
         {#snippet row(e, i)}
           <div class="line {marked({ row: i })}" class:cursor={i === cursor} role="presentation" onclick={() => (cursor = i)} ondblclick={(ev) => b.type === "text" && pickRow(i, ev)}>
@@ -226,7 +261,7 @@
       </Rows>
       {#if b.count && !b.count.exact}<p class="more">{t("preview.at_least", { count: countText(b.count).slice(0, -1) })}</p>{/if}
     {:else if b.type === "table" || b.type === "tree"}
-      {#if b.query}<input class="filter" placeholder={t("preview.filter")} bind:value={filter} oninput={() => query(filter)} spellcheck="false" />{/if}
+      {#if b.query || filtering}<input class="filter" placeholder={t("preview.filter")} bind:value={filter} oninput={() => query(filter)} onkeydown={filterKey} spellcheck="false" />{/if}
       <div class="head" role="row">
         {#if b.type === "tree"}<span class="label"></span>{/if}
         {#each b.columns as c, j (j)}

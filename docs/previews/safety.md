@@ -206,4 +206,4 @@ Only in the cache folder: tool results and LibreOffice's profile. *Settings → 
 Previews made so far → Clear* removes the results.
 
 ---
-[← Previous: Containers](containers.md) · [Next: Files →](../files/README.md)
+[← Previous: Containers](containers.md) · [Next: Previews in blocks →](blocks.md)

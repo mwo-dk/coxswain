@@ -199,4 +199,4 @@ Yes: press **Source** once. The choice sticks for every Markdown, HTML, diagram 
 until you press **Rendered** (or **Tree**) again, also after a restart.
 
 ---
-[← Previous: Previews you work in](blocks.md) · [Next: Logs: follow, filter, columns →](logs.md)
+[← Previous: The preview pane](README.md) · [Next: Logs: follow, filter, columns →](logs.md)
