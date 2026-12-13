@@ -130,6 +130,7 @@ has no web view; it shows these files as it did before.
 | Fetch, load or send anything on the network, or from another preview's addresses | Its content security policy allows scripts, styles, pictures, fonts and fetches from this preview's addresses alone, and no frames, workers, forms or base address |
 | Reach the app's page, its calls or its files | The frame is sandboxed to scripts alone: it has no origin, so no storage and no access to the page around it. The app's calls are set up in the app's own page only, never in a frame inside it, on WebView2 too (which runs the app's start-up scripts in every frame) |
 | Go to another page | The sandbox lets it open no window and move no page but its own, and the app's own policy lets a frame show only the app's files and sealed views, never a web page or the app itself (WebKit also asks the app for each page a frame goes to) |
+| Connect past its policy | A page can ask the engine to open a connection early (`preconnect`), which no engine checks against the policy. The web view's own network goes to a proxy inside the app that answers nothing, so such a connection reaches no server and looks up no name (FreeBSD, the other BSDs, illumos, Linux and Windows; on macOS the policy alone holds) |
 | Save a file | No page of the app may start a download, so no link or page in a frame can put a file in your Downloads folder |
 | Leave a trace | Nothing is cached, and the addresses stop answering when the preview closes |
 

@@ -279,6 +279,41 @@ fn file_answer(req: &Request<Vec<u8>>, path: &Path, served: Range<u64>, resp: ta
     Ok(resp.body(buf).expect("a file's answer"))
 }
 
+/// The web view's own network goes to a proxy in this process that answers nothing: what slips
+/// past a page's policy (a `preconnect`, which no engine checks against it) reaches no host and
+/// asks no name server. The app's pages need no network: its files come through its own
+/// protocols, and the update check and every download are Rust's. Not under `tauri dev`, whose
+/// page comes from a local server. macOS: WKWebView takes a proxy only through Tauri's
+/// `macos-proxy` (macOS 14 and later), not built in.
+pub fn no_network<'a, R: tauri::Runtime, M: tauri::Manager<R>>(builder: tauri::WebviewWindowBuilder<'a, R, M>) -> tauri::WebviewWindowBuilder<'a, R, M> {
+    if tauri::is_dev() || cfg!(target_os = "macos") {
+        return builder;
+    }
+    let Some(port) = sink() else { return builder };
+    #[cfg(windows)]
+    {
+        // wry's own arguments, then the proxy for every address, loopback included.
+        builder.additional_browser_args(&format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --proxy-server=http://127.0.0.1:{port} --proxy-bypass-list=<-loopback>"))
+    }
+    #[cfg(not(windows))]
+    {
+        builder.proxy_url(format!("http://127.0.0.1:{port}").parse().expect("a proxy address"))
+    }
+}
+
+/// A listener that closes every connection at once: the web view's proxy. Its port, or none
+/// when no port could be had (the web view then keeps its policies alone).
+fn sink() -> Option<u16> {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
+    let port = l.local_addr().ok()?.port();
+    std::thread::spawn(move || {
+        for c in l.incoming() {
+            drop(c);
+        }
+    });
+    Some(port)
+}
+
 /// Tauri's script that holds the invoke key and sends the page's calls, as Tauri renders it, run
 /// in the app's own page only. WebView2 adds every start-up script to every frame, whatever
 /// Tauri asks (wry: "scripts are always added to subframes"), which would hand a sealed frame
