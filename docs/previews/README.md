@@ -86,7 +86,6 @@ sticks: it applies to the next file of that kind too, and survives a restart.
 
 | Page | What it covers |
 |---|---|
-| [Previews you work in](blocks.md) | What every preview drawn in parts shares, in both apps: the focus, its keys, its buttons in Shift+F10, F9 and F1, picking and questions, links, long lists |
 | [Text and code](text-and-code.md) | Highlighted code, hex dumps, the git diff, Markdown with Mermaid and math |
 | [Logs: follow, filter, columns](logs.md) | Logs, JSON Lines and big text files of any size: coloured by level, followed, filtered by level, text or field, fields as columns, stack traces folded; both apps |
 | [Documents](documents.md) | PDF (with *Make PDF searchable* on a scan), Word `.docx`, EPUB, Jupyter notebooks, e-mail, AsciiDoc, reStructuredText, Typst, PostScript, XPS, calendars and contacts |
@@ -116,6 +115,7 @@ sticks: it applies to the next file of that kind too, and survives a restart.
 | [Previews made by tools](tools.md) | The engine buttons, rendering, the preview cache and clearing it, `[preview]` |
 | [Containers](containers.md) | podman or docker, what a container may do, what each image gives and costs, pulling, updating and removing images |
 | [Safety, speed and limits](safety.md) | What a preview can never do, what loads when, and every size limit |
+| [Previews in blocks](blocks.md) | Previews made of parts, the same keys in each: Tab, the arrows, Enter to pick, questions, buttons in Shift+F10, F9 and F1 |
 
 ## Every format, and its page
 
@@ -177,4 +177,4 @@ The names are those of the command list (**F9**); **Space** and **F3** can be gi
 in [`[keys]`](../customise/keys.md) as `toggle_preview` and `view`.
 
 ---
-[← Previous: Search settings](../search/settings.md) · [Next: Previews you work in →](blocks.md)
+[← Previous: Search settings](../search/settings.md) · [Next: Text and code →](text-and-code.md)

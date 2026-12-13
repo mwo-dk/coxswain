@@ -31,7 +31,6 @@
 
   const ctx = {
     get id() { return opened.id; },
-    get keys() { return opened.keys; },
     get gen() { return view?.generation ?? 0; },
     get web() { return web; },
     /** Fetched parts of large blocks, by generation, id and revision: kept while they stay. */
@@ -47,6 +46,10 @@
       });
     },
     send,
+    /** A line on the preview's status line until the next view. */
+    say(text) {
+      said = text;
+    },
     pick(block, target, el) {
       lastPick = el?.getBoundingClientRect?.() ?? null;
       pickedIn = el?.closest?.("[data-index]") ?? null;
@@ -151,7 +154,7 @@
       return;
     }
     const here = e.target.closest?.("[data-index]");
-    const act = keyAct(opened.keys, here?.dataset.type ?? "", k);
+    const act = keyAct(here?.dataset.type ?? "", k);
     if (act?.focus) {
       // Tab: the next or the previous block that takes keys.
       const stops = [...root.querySelectorAll("[data-index][tabindex='0'], [data-index] button[data-button]:not(:disabled), [data-index] select")];
@@ -201,8 +204,8 @@
       </div>
     {/if}
     {#if link}
-      <div class="link-ask" role="dialog" aria-label={t("preview.open_link")}>
-        <p>{t("preview.open_link")}</p>
+      <div class="link-ask" role="dialog" aria-label={t("preview.open_in_browser")}>
+        <p>{t("preview.open_in_browser")}</p>
         <p class="address"><bdi>{link}</bdi></p>
         <button class="primary" onclick={() => (invoke("open_path", { path: link }), (link = null))}>{t("action.open")}</button>
         <button onclick={() => (link = null)}>{t("common.cancel")}</button>

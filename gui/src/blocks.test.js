@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunksFor, CHUNK, keyAct, focusKind, buttonFor, isWeb, symbol, markClasses, treeList, hexLines, unbase64 } from "./blocks.js";
+import { chunksFor, CHUNK, keyAct, nextSort, buttonFor, isWeb, symbol, markClasses, treeList, hexLines, unbase64 } from "./blocks.js";
 
 test("only the chunks around the screen are fetched, once", () => {
   assert.deepEqual(chunksFor(0, 30, 1_000_000, new Set()), [[0, CHUNK]]);
@@ -10,15 +10,24 @@ test("only the chunks around the screen are fetched, once", () => {
   assert.deepEqual(chunksFor(0, 10, 50, new Set()), [[0, 50]], "not past the count");
 });
 
-test("keys follow the focused block, as the session gave them", () => {
-  const keys = { grid: { Left: { move: [-1, 0] } }, list: { Down: { move: [0, 1] } }, other: { Tab: { focus: 1 } } };
-  assert.equal(focusKind("table"), "list");
-  assert.deepEqual(keyAct(keys, "grid", "Left"), { move: [-1, 0] });
-  assert.deepEqual(keyAct(keys, "tree", "Down"), { move: [0, 1] });
-  assert.equal(keyAct(keys, "fields", "Down"), null);
-  const view = { blocks: [null, { type: "buttons", buttons: [{ id: "a", key: "n", enabled: false }, { id: "b", key: "n", enabled: true }] }] };
-  assert.equal(buttonFor(view, "n").id, "b");
-  assert.equal(buttonFor(view, "m"), null);
+test("keys follow the focused block, as in the terminal app", () => {
+  assert.deepEqual(keyAct("grid", "Left"), { move: [-1, 0] });
+  assert.deepEqual(keyAct("tree", "Down"), { move: [0, 1] });
+  assert.deepEqual(keyAct("tree", "Right"), { open: true });
+  assert.equal(keyAct("table", "Right"), null);
+  assert.deepEqual(keyAct("timeline", "PageDown"), { step: { by: 10 } });
+  assert.deepEqual(keyAct("pager", "PageDown"), { step: { by: 1 } });
+  assert.equal(keyAct("table", "s"), "sort");
+  assert.equal(keyAct("text", "/"), "filter");
+  assert.deepEqual(keyAct("table", "Shift+N"), { hit: -1 });
+  assert.deepEqual(keyAct("fields", "Tab"), { focus: 1 });
+  assert.equal(keyAct("fields", "Down"), null);
+  assert.deepEqual(nextSort(null, 3), [0, false]);
+  assert.deepEqual(nextSort([0, false], 3), [0, true]);
+  assert.deepEqual(nextSort([2, true], 3), [0, false]);
+  const view = { blocks: [null, { type: "buttons", buttons: [{ id: "a", key: "m", enabled: false }, { id: "b", key: "m", enabled: true }] }] };
+  assert.equal(buttonFor(view, "m").id, "b");
+  assert.equal(buttonFor(view, "x"), null);
 });
 
 test("only web addresses open in the browser; symbols and marks", () => {
