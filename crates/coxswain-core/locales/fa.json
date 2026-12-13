@@ -5628,5 +5628,11 @@
  "disk.report.error.plugin": "این افزونه پنج بار شکست خورد: تا پویش بعدی فایل دیگری نمی‌خواند",
  "disk.report.error.plugin_time": "این افزونه در این پویش ۳۰ ثانیه وقت گرفت: تا پویش بعدی فایل دیگری نمی‌خواند",
  "disk.report.error.plugin_load": "این افزونه تا پویش بعدی هیچ فایلی نمی‌خواند",
- "disk.report.error.plugins_unknown": "انتخاب‌های افزونه‌ها خوانده نشد: فایل‌هایی که افزونه‌ها می‌خوانند همان‌طور می‌مانند"
+ "disk.report.error.plugins_unknown": "انتخاب‌های افزونه‌ها خوانده نشد: فایل‌هایی که افزونه‌ها می‌خوانند همان‌طور می‌مانند",
+ "preview.open_again": "باز کردن دوباره",
+ "preview.desktop_only": "فقط برنامه‌ی دسکتاپ",
+ "preview.may_propose": "ممکن است تغییراتی در فایل‌ها پیشنهاد کند",
+ "preview.save": "ذخیره",
+ "preview.discard": "دور انداختن",
+ "preview.at_least": "دست‌کم {count}"
 }

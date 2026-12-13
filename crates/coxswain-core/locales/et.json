@@ -5635,5 +5635,11 @@
  "disk.report.error.plugin": "see pistikprogramm nurjus viis korda: see ei loe enne järgmist läbikäiku rohkem faile",
  "disk.report.error.plugin_time": "see pistikprogramm kulutas selles läbikäigus 30 sekundit: see ei loe enne järgmist läbikäiku rohkem faile",
  "disk.report.error.plugin_load": "see pistikprogramm ei loe enne järgmist läbikäiku ühtegi faili",
- "disk.report.error.plugins_unknown": "pistikprogrammide valikuid ei saanud lugeda: failid, mida need loevad, jäävad nii, nagu on"
+ "disk.report.error.plugins_unknown": "pistikprogrammide valikuid ei saanud lugeda: failid, mida need loevad, jäävad nii, nagu on",
+ "preview.open_again": "Ava uuesti",
+ "preview.desktop_only": "Ainult töölauarakendus",
+ "preview.may_propose": "Võib pakkuda failidesse muudatusi",
+ "preview.save": "Salvesta",
+ "preview.discard": "Loobu",
+ "preview.at_least": "vähemalt {count}"
 }

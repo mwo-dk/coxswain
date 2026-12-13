@@ -5635,5 +5635,11 @@
  "disk.report.error.plugin": "deze plug-in faalde vijf keer: hij leest geen bestanden meer tot de volgende doorloop",
  "disk.report.error.plugin_time": "deze plug-in deed 30 seconden over deze doorloop: hij leest geen bestanden meer tot de volgende doorloop",
  "disk.report.error.plugin_load": "deze plug-in leest geen bestanden tot de volgende doorloop",
- "disk.report.error.plugins_unknown": "de keuzes van de plug-ins konden niet worden gelezen: bestanden die plug-ins lezen blijven zoals ze zijn"
+ "disk.report.error.plugins_unknown": "de keuzes van de plug-ins konden niet worden gelezen: bestanden die plug-ins lezen blijven zoals ze zijn",
+ "preview.open_again": "Opnieuw openen",
+ "preview.desktop_only": "Alleen desktop-app",
+ "preview.may_propose": "Kan wijzigingen in bestanden voorstellen",
+ "preview.save": "Opslaan",
+ "preview.discard": "Verwerpen",
+ "preview.at_least": "minstens {count}"
 }

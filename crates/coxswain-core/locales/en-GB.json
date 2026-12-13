@@ -5646,5 +5646,11 @@
  "disk.report.error.plugin": "this plugin failed five times: it reads no more files until the next scan",
  "disk.report.error.plugin_time": "this plugin took 30 seconds in this scan: it reads no more files until the next scan",
  "disk.report.error.plugin_load": "this plugin reads no files until the next scan",
- "disk.report.error.plugins_unknown": "plugins' choices could not be read: files plugins read are left as they are"
+ "disk.report.error.plugins_unknown": "plugins' choices could not be read: files plugins read are left as they are",
+ "preview.open_again": "Open again",
+ "preview.desktop_only": "Desktop app only",
+ "preview.may_propose": "May propose changes to files",
+ "preview.save": "Save",
+ "preview.discard": "Discard",
+ "preview.at_least": "at least {count}"
 }

@@ -5635,5 +5635,11 @@
  "disk.report.error.plugin": "tämä liitännäinen epäonnistui viisi kertaa: se ei lue enempää tiedostoja ennen seuraavaa läpikäyntiä",
  "disk.report.error.plugin_time": "tämä liitännäinen käytti tässä läpikäynnissä 30 sekuntia: se ei lue enempää tiedostoja ennen seuraavaa läpikäyntiä",
  "disk.report.error.plugin_load": "tämä liitännäinen ei lue tiedostoja ennen seuraavaa läpikäyntiä",
- "disk.report.error.plugins_unknown": "liitännäisten valintoja ei voitu lukea: liitännäisten lukemat tiedostot jätetään ennalleen"
+ "disk.report.error.plugins_unknown": "liitännäisten valintoja ei voitu lukea: liitännäisten lukemat tiedostot jätetään ennalleen",
+ "preview.open_again": "Avaa uudelleen",
+ "preview.desktop_only": "Vain työpöytäsovellus",
+ "preview.may_propose": "Voi ehdottaa muutoksia tiedostoihin",
+ "preview.save": "Tallenna",
+ "preview.discard": "Hylkää",
+ "preview.at_least": "vähintään {count}"
 }

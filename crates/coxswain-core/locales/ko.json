@@ -5537,5 +5537,11 @@
  "disk.report.error.plugin": "이 플러그인이 다섯 번 실패했습니다. 다음 검색까지 파일을 더 읽지 않습니다",
  "disk.report.error.plugin_time": "이 플러그인이 이번 검색에서 30초를 썼습니다. 다음 검색까지 파일을 더 읽지 않습니다",
  "disk.report.error.plugin_load": "이 플러그인은 다음 검색까지 파일을 읽지 않습니다",
- "disk.report.error.plugins_unknown": "플러그인 선택을 읽을 수 없습니다. 플러그인이 읽는 파일은 그대로 둡니다"
+ "disk.report.error.plugins_unknown": "플러그인 선택을 읽을 수 없습니다. 플러그인이 읽는 파일은 그대로 둡니다",
+ "preview.open_again": "다시 열기",
+ "preview.desktop_only": "데스크톱 앱 전용",
+ "preview.may_propose": "파일 변경을 제안할 수 있음",
+ "preview.save": "저장",
+ "preview.discard": "버리기",
+ "preview.at_least": "{count} 이상"
 }

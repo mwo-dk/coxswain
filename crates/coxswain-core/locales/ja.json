@@ -5537,5 +5537,11 @@
  "disk.report.error.plugin": "このプラグインは 5 回失敗しました。次のスキャンまでファイルを読みません",
  "disk.report.error.plugin_time": "このプラグインはこのスキャンで 30 秒かかりました。次のスキャンまでファイルを読みません",
  "disk.report.error.plugin_load": "このプラグインは次のスキャンまでファイルを読みません",
- "disk.report.error.plugins_unknown": "プラグインの選択を読めませんでした。プラグインが読むファイルはそのままです"
+ "disk.report.error.plugins_unknown": "プラグインの選択を読めませんでした。プラグインが読むファイルはそのままです",
+ "preview.open_again": "もう一度開く",
+ "preview.desktop_only": "デスクトップアプリのみ",
+ "preview.may_propose": "ファイルの変更を提案することがあります",
+ "preview.save": "保存",
+ "preview.discard": "破棄",
+ "preview.at_least": "{count} 以上"
 }

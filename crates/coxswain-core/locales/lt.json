@@ -5733,5 +5733,11 @@
  "disk.report.error.plugin": "šis papildinys nepavyko penkis kartus: iki kito peržiūrėjimo jis daugiau failų neskaito",
  "disk.report.error.plugin_time": "šis papildinys šioje peržiūroje užtruko 30 sekundžių: iki kito peržiūrėjimo jis daugiau failų neskaito",
  "disk.report.error.plugin_load": "šis papildinys iki kito peržiūrėjimo neskaito jokių failų",
- "disk.report.error.plugins_unknown": "nepavyko perskaityti papildinių pasirinkimų: papildinių skaitomi failai paliekami, kokie yra"
+ "disk.report.error.plugins_unknown": "nepavyko perskaityti papildinių pasirinkimų: papildinių skaitomi failai paliekami, kokie yra",
+ "preview.open_again": "Atverti iš naujo",
+ "preview.desktop_only": "Tik darbalaukio programa",
+ "preview.may_propose": "Gali siūlyti failų pakeitimus",
+ "preview.save": "Įrašyti",
+ "preview.discard": "Atmesti",
+ "preview.at_least": "bent {count}"
 }
