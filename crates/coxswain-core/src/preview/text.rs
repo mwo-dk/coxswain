@@ -104,6 +104,11 @@ pub fn takes(files: &Files, kind: &str) -> bool {
     if !KINDS.contains(&kind) {
         return false;
     }
+    // A log is one by its name: nothing in it can make it another kind, so it is not looked at
+    // again (the terminal app's door has looked already).
+    if kind == "log" {
+        return true;
+    }
     let real = crate::viewers::detect_any(&path);
     KINDS.contains(&real) || crate::modules::off_for(real).is_some()
 }
