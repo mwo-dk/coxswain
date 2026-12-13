@@ -1069,6 +1069,8 @@ impl Viewer {
         let saved = if save {
             match s.save() {
                 Ok(done) => {
+                    // The session's own change is what it reads from now on.
+                    self.seen = propose::Seen::of(&self.files);
                     self.said = Some(done.said);
                     self.saved = Some(done.record);
                     out = Outcome::Saved;
