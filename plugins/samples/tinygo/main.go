@@ -1,9 +1,10 @@
 // A Coxswain plugin in Go, built with TinyGo for wasip2: TinyGo's runtime imports WASI, which
-// Coxswain's host gives sealed. It reads "tsv" files (a first line of column names, then rows,
-// cells split by tabs) into a table. Its other kinds exist for the host's tests: "probe" tries
-// every way out WASI names and says what each got, "print" writes far more than the host keeps
-// to stdout and stderr, "sleep" sleeps for an hour; "handles", "random", "exit" and "spin" go
-// past the sealed WASI's limits (handles kept, random bytes asked for, exit, calls made).
+// Coxswain's host gives sealed. It previews "tsv" files (a first line of column names, then rows,
+// cells split by tabs) as a table whose rows Coxswain fetches as the user scrolls. Its other
+// reads exist for the host's tests: "probe" tries every way out WASI names and says what each
+// got, "print" writes far more than the host keeps to stdout and stderr, "sleep" sleeps for an
+// hour; "handles", "random", "exit" and "spin" go past the sealed WASI's limits (handles kept,
+// random bytes asked for, exit, calls made).
 package main
 
 import (
@@ -13,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mwo-dk/coxswain/plugins/samples/tinygo/internal/coxswain/plugin/host"
-	"github.com/mwo-dk/coxswain/plugins/samples/tinygo/internal/coxswain/plugin/reader"
-	"github.com/mwo-dk/coxswain/plugins/samples/tinygo/internal/coxswain/plugin/types"
+	"github.com/mwo-dk/coxswain/plugins/samples/tinygo/internal/coxswain/preview/host"
+	"github.com/mwo-dk/coxswain/plugins/samples/tinygo/internal/coxswain/preview/preview"
+	"github.com/mwo-dk/coxswain/plugins/samples/tinygo/internal/coxswain/preview/types"
 	"github.com/mwo-dk/coxswain/plugins/samples/tinygo/internal/wasi/cli/stdout"
 	"github.com/mwo-dk/coxswain/plugins/samples/tinygo/internal/wasi/filesystem/preopens"
 	"github.com/mwo-dk/coxswain/plugins/samples/tinygo/internal/wasi/random/random"
@@ -50,24 +51,41 @@ func input() ([]byte, error) {
 
 func strs(s []string) cm.List[string] { return cm.ToList(s) }
 
-func tsv(data []byte) types.Preview {
-	lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
-	columns := strings.Split(lines[0], "\t")
-	var rows []cm.List[string]
-	for _, l := range lines[1:] {
-		if len(rows) == maxRows {
-			break
+func plain(s string) types.Line {
+	return types.Line(cm.ToList([]types.Span{{Text: s, Role: types.RolePlain}}))
+}
+
+// session is one open preview: the table's columns and rows, or a note of text.
+type session struct {
+	columns []string
+	rows    [][]string
+	note    string
+}
+
+var sessions = map[cm.Rep]*session{}
+var next cm.Rep = 1
+
+func (s *session) view() types.View {
+	var block types.Block
+	if s.columns != nil {
+		block = types.BlockTable(types.TableBlock{Columns: strs(s.columns), Rows: types.CountExact(uint64(len(s.rows)))})
+	} else {
+		var lines []types.Line
+		for _, l := range strings.Split(s.note, "\n") {
+			lines = append(lines, plain(l))
 		}
-		cells := strings.Split(l, "\t")
-		row := make([]string, len(columns))
-		copy(row, cells)
-		rows = append(rows, strs(row))
+		block = types.BlockNote(cm.ToList(lines))
 	}
-	return types.Preview{
-		Title:   "TSV",
-		Text:    string(data),
-		Content: types.ContentTable(types.Table{Columns: strs(columns), Rows: cm.ToList(rows), Total: cm.Some(uint64(len(lines) - 1))}),
+	return types.View{Title: "TSV", Blocks: cm.ToList([]types.Placed{{ID: 1, Revision: 0, Block: block}})}
+}
+
+func tsv(data []byte) *session {
+	lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
+	s := &session{columns: strings.Split(lines[0], "\t")}
+	for _, l := range lines[1:] {
+		s.rows = append(s.rows, strings.Split(l, "\t"))
 	}
+	return s
 }
 
 func result(err error) string {
@@ -125,29 +143,27 @@ func probe() string {
 	return strings.Join(out, "\n")
 }
 
-func readFile(kind string) cm.Result[reader.PreviewShape, types.Preview, string] {
-	type R = cm.Result[reader.PreviewShape, types.Preview, string]
-	text := func(title, t string) R {
-		return cm.OK[R](types.Preview{Title: title, Text: t, Content: types.ContentText(t)})
-	}
+// read makes the session for a read's id, or says why there is none.
+func read(kind string) (*session, string) {
+	note := func(t string) (*session, string) { return &session{note: t}, "" }
 	switch kind {
 	case "probe":
-		return text("probe", probe())
+		return note(probe())
 	case "print":
 		line := strings.Repeat("x", 1023) + "\n"
 		for i := 0; i < 4096; i++ { // 4 MiB each
 			os.Stdout.WriteString(line)
 			os.Stderr.WriteString(line)
 		}
-		return text("print", "printed")
+		return note("printed")
 	case "handles":
 		var kept []stdout.OutputStream
 		for i := 0; i < 20000; i++ {
 			kept = append(kept, stdout.GetStdout())
 		}
-		return text("handles", fmt.Sprint(len(kept)))
+		return note(fmt.Sprint(len(kept)))
 	case "random":
-		return text("random", fmt.Sprint(random.GetRandomBytes(2<<20).Len()))
+		return note(fmt.Sprint(random.GetRandomBytes(2 << 20).Len()))
 	case "exit":
 		os.Exit(3)
 	case "spin":
@@ -158,20 +174,81 @@ func readFile(kind string) cm.Result[reader.PreviewShape, types.Preview, string]
 	case "sleep":
 		start := time.Now()
 		time.Sleep(time.Hour)
-		return text("sleep", "slept "+time.Since(start).String())
+		return note("slept " + time.Since(start).String())
 	}
 	data, err := input()
 	if err != nil {
-		return cm.Err[R](err.Error())
+		return nil, err.Error()
 	}
 	if len(data) == 0 {
-		return cm.Err[R]("an empty file")
+		return nil, "an empty file"
 	}
-	return cm.OK[R](tsv(data))
+	return tsv(data), ""
 }
 
 func init() {
-	reader.Exports.ReadFile = readFile
+	type opened = cm.Result[preview.TupleSessionKindViewShape, cm.Tuple3[preview.Session, preview.Kind, preview.View], preview.Error]
+	type answered = cm.Result[preview.NextShape, preview.Next, preview.Error]
+	type fetched = cm.Result[preview.ChunkShape, preview.Chunk, preview.Error]
+	type texted = cm.Result[preview.TupleStringOptionU64Shape, cm.Tuple[string, cm.Option[uint64]], preview.Error]
+	keep := func(s *session) preview.Session {
+		rep := next
+		next++
+		sessions[rep] = s
+		return preview.SessionResourceNew(rep)
+	}
+	preview.Exports.Session.Open = func(kind string, offer preview.Offer, state cm.Option[cm.List[uint8]]) opened {
+		s, why := read(kind)
+		if s == nil {
+			return cm.Err[opened](preview.Error(why))
+		}
+		return cm.OK[opened](cm.Tuple3[preview.Session, preview.Kind, preview.View]{F0: keep(s), F1: types.KindBlocks, F2: s.view()})
+	}
+	preview.Exports.Session.OpenText = func(kind string) cm.Result[string, preview.Session, preview.Error] {
+		s, why := read(kind)
+		if s == nil {
+			return cm.Err[cm.Result[string, preview.Session, preview.Error]](preview.Error(why))
+		}
+		return cm.OK[cm.Result[string, preview.Session, preview.Error]](keep(s))
+	}
+	preview.Exports.Session.Destructor = func(self cm.Rep) { delete(sessions, self) }
+	preview.Exports.Session.Event = func(self cm.Rep, event preview.Event) answered {
+		return cm.OK[answered](types.NextSame())
+	}
+	preview.Exports.Session.Fetch = func(self cm.Rep, block uint32, revision uint32, want preview.Want) fetched {
+		s := sessions[self]
+		r := want.Rows()
+		if s == nil || r == nil || s.columns == nil {
+			return cm.Err[fetched]("nothing to fetch")
+		}
+		var rows []cm.List[types.Line]
+		for i := r.Start; i < r.End && i < uint64(len(s.rows)) && len(rows) < maxRows; i++ {
+			cells := make([]types.Line, len(s.columns))
+			for c := range cells {
+				v := ""
+				if c < len(s.rows[i]) {
+					v = s.rows[i][c]
+				}
+				cells[c] = plain(v)
+			}
+			rows = append(rows, cm.ToList(cells))
+		}
+		return cm.OK[fetched](types.Chunk{Got: types.GotRows(cm.ToList(rows))})
+	}
+	preview.Exports.Session.Text = func(self cm.Rep, cursor uint64) texted {
+		s := sessions[self]
+		t := s.note
+		for _, r := range s.rows {
+			t += strings.Join(r, "\t") + "\n"
+		}
+		return cm.OK[texted](cm.Tuple[string, cm.Option[uint64]]{F0: t, F1: cm.None[uint64]()})
+	}
+	preview.Exports.Session.Proposed = func(self cm.Rep, offset uint64, length uint32) cm.Result[cm.List[uint8], cm.List[uint8], preview.Error] {
+		return cm.Err[cm.Result[cm.List[uint8], cm.List[uint8], preview.Error]]("nothing proposed")
+	}
+	preview.Exports.Session.Decided = func(self cm.Rep, saved bool) answered {
+		return cm.OK[answered](types.NextSame())
+	}
 }
 
 func main() {}

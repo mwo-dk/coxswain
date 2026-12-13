@@ -3,6 +3,6 @@
 package coxswain:tinygo-sample;
 
 world sample {
-  include coxswain:plugin/plugin@0.1.0;
+  include coxswain:preview/previewer@0.2.0;
   include wasi:cli/imports@0.2.0;
 }
