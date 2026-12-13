@@ -179,8 +179,16 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         #[cfg(feature = "games")]
         Some(Dialog::Go(v)) => v.draw(f, &theme),
         Some(Dialog::Space(v)) => v.draw(f, &theme),
+        Some(Dialog::Preview(v)) => v.draw(f, &theme),
         Some(Dialog::Settings(_)) => crate::settings::draw(f, app),
         Some(Dialog::Guide(_)) => crate::guide::draw(f, app),
+        // A preview's menus and F1: over the preview, which stays in sight.
+        Some(Dialog::Menu { back: Some(b), .. }) if matches!(**b, Dialog::Preview(_)) => {
+            if let Dialog::Preview(v) = &mut **b {
+                v.draw(f, &theme);
+            }
+            dialog(f, app)
+        }
         // A guide page's action menu: over the page, which stays in sight.
         Some(Dialog::Menu { back: Some(b), .. }) if matches!(**b, Dialog::View { .. }) => {
             if let Dialog::View { v, .. } = &mut **b {
@@ -935,7 +943,7 @@ fn dialog(f: &mut Frame, app: &mut App) {
         Dialog::Bom(_) => {}
         #[cfg(feature = "provenance")]
         Dialog::Provenance(_) => {}
-        Dialog::GitConfig(_) | Dialog::Replace(_) | Dialog::Attrs(_) | Dialog::Sync(_) | Dialog::View { .. } | Dialog::Edit { .. } | Dialog::Compare(_) | Dialog::Space(_) | Dialog::Settings(_) | Dialog::Guide(_) => {}
+        Dialog::GitConfig(_) | Dialog::Replace(_) | Dialog::Attrs(_) | Dialog::Sync(_) | Dialog::View { .. } | Dialog::Edit { .. } | Dialog::Compare(_) | Dialog::Space(_) | Dialog::Settings(_) | Dialog::Guide(_) | Dialog::Preview(_) => {}
         #[cfg(feature = "games")]
         Dialog::Chess(_) | Dialog::Go(_) => {}
     }

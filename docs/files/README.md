@@ -96,4 +96,4 @@ only the desktop app has says so on the status line: *Batch rename is available 
 app (coxswain-gui)*.
 
 ---
-[← Previous: Safety, speed and limits](../previews/safety.md) · [Next: Copy (F5) →](copy.md)
+[← Previous: Previews in blocks](../previews/blocks.md) · [Next: Copy (F5) →](copy.md)
