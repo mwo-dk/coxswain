@@ -5776,5 +5776,9 @@
  "preview.key.wrap": "Garo rindu aplaušana ieslēgta vai izslēgta",
  "preview.key.pager": "Rādīt failu jūsu lapotājā",
  "preview.key.edit": "Rediģēt failu",
- "preview.no_file_here": "Šim priekšskatījumam nav sava faila, ko lapot vai rediģēt"
+ "preview.no_file_here": "Šim priekšskatījumam nav sava faila, ko lapot vai rediģēt",
+ "preview.stopped": "Šis priekšskatījums apstājās: {why}",
+ "preview.reading": "Lasa…",
+ "preview.step": "Solis {n} no {count}",
+ "preview.open_in_browser": "Vai atvērt šo adresi pārlūkā?"
 }
