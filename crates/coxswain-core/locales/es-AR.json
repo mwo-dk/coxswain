@@ -5766,5 +5766,8 @@
  "feature.blocks.q2": "¿Dónde están los botones de una vista previa?",
  "feature.blocks.a2": "En la vista previa misma, y en {action_menu} y {menu} mientras está abierta; los botones de un complemento llevan su nombre. {help} en la vista previa los lista con sus teclas, junto a las teclas propias de la vista previa.",
  "feature.blocks.q3": "¿Por qué una imagen se ve tosca en la app de terminal?",
- "feature.blocks.a3": "Cada celda de carácter dibuja dos píxeles, uno sobre otro, con medios bloques: muestra qué es la imagen, no sus detalles. La app de escritorio muestra la imagen en sí."
+ "feature.blocks.a3": "Cada celda de carácter dibuja dos píxeles, uno sobre otro, con medios bloques: muestra qué es la imagen, no sus detalles. La app de escritorio muestra la imagen en sí.",
+ "feature.blocks.try1": "Poné el cursor sobre un archivo cuya vista previa está hecha de partes, como un archivo de partidas, una planilla o un archivo comprimido, y presioná {view}: se abre a pantalla completa, cada parte en un marco.",
+ "feature.blocks.try2": "Presioná Tab: el foco pasa a la parte siguiente, con su marco en el color de acento. Movete dentro con las flechas y presioná Enter para elegir una fila, un nodo o una casilla.",
+ "feature.blocks.try3": "Presioná {action_menu}: se listan los botones de la vista previa. {help} los lista con las teclas propias de la vista previa; Esc cierra la vista previa."
 }

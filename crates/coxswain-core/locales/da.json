@@ -5668,5 +5668,8 @@
  "feature.blocks.q2": "Hvor er en forhåndsvisnings knapper?",
  "feature.blocks.a2": "I selve forhåndsvisningen, og i {action_menu} og {menu} mens den er åben; et plugins knapper bærer dets navn. {help} i forhåndsvisningen viser dem med deres taster, ved siden af forhåndsvisningens egne taster.",
  "feature.blocks.q3": "Hvorfor ser et billede groft ud i terminalappen?",
- "feature.blocks.a3": "Hver tegncelle tegner to pixels, den ene over den anden, med halve blokke: det viser hvad billedet er, ikke detaljerne. Skrivebordsappen viser selve billedet."
+ "feature.blocks.a3": "Hver tegncelle tegner to pixels, den ene over den anden, med halve blokke: det viser hvad billedet er, ikke detaljerne. Skrivebordsappen viser selve billedet.",
+ "feature.blocks.try1": "Sæt markøren på en fil hvis forhåndsvisning består af dele, fx en fil med partier, et regneark eller et arkiv, og tryk {view}: den åbner i fuld skærm, hver del i en ramme.",
+ "feature.blocks.try2": "Tryk Tab: fokus flytter til næste del, hvis ramme får accentfarven. Flyt i den med pilene, og tryk Enter for at vælge en række, en knude eller et felt.",
+ "feature.blocks.try3": "Tryk {action_menu}: forhåndsvisningens knapper vises. {help} viser dem med forhåndsvisningens egne taster; Esc lukker forhåndsvisningen."
 }

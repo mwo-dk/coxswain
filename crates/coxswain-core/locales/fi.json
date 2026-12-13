@@ -5668,5 +5668,8 @@
  "feature.blocks.q2": "Missä esikatselun painikkeet ovat?",
  "feature.blocks.a2": "Itse esikatselussa sekä valikoissa {action_menu} ja {menu} sen ollessa auki; laajennuksen painikkeissa on sen nimi. {help} esikatselussa luettelee ne näppäimineen esikatselun omien näppäinten rinnalla.",
  "feature.blocks.q3": "Miksi kuva näyttää karkealta päätesovelluksessa?",
- "feature.blocks.a3": "Jokainen merkkiruutu piirtää kaksi pikseliä päällekkäin puolikkailla lohkoilla: siitä näkee, mikä kuva on, mutta ei yksityiskohtia. Työpöytäsovellus näyttää itse kuvan."
+ "feature.blocks.a3": "Jokainen merkkiruutu piirtää kaksi pikseliä päällekkäin puolikkailla lohkoilla: siitä näkee, mikä kuva on, mutta ei yksityiskohtia. Työpöytäsovellus näyttää itse kuvan.",
+ "feature.blocks.try1": "Vie kohdistin tiedostoon, jonka esikatselu koostuu osista, kuten pelitiedostoon, laskentataulukkoon tai arkistoon, ja paina {view}: se avautuu koko näytölle, jokainen osa kehyksessään.",
+ "feature.blocks.try2": "Paina Tab: kohdistus siirtyy seuraavaan osaan, jonka kehys on korostusvärinen. Liiku siinä nuolilla ja valitse rivi, solmu tai ruutu Enterillä.",
+ "feature.blocks.try3": "Paina {action_menu}: esikatselun painikkeet luetellaan. {help} luettelee ne esikatselun omien näppäinten kanssa; Esc sulkee esikatselun."
 }

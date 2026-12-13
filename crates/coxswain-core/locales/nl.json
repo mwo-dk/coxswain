@@ -5668,5 +5668,8 @@
  "feature.blocks.q2": "Waar zijn de knoppen van een voorvertoning?",
  "feature.blocks.a2": "In de voorvertoning zelf, en in {action_menu} en {menu} zolang die open is; de knoppen van een plug-in dragen zijn naam. {help} in de voorvertoning toont ze met hun toetsen, naast de eigen toetsen van de voorvertoning.",
  "feature.blocks.q3": "Waarom ziet een afbeelding er grof uit in de terminal-app?",
- "feature.blocks.a3": "Elke tekencel tekent twee pixels boven elkaar, met halve blokken: je ziet wat de afbeelding is, niet de details. De desktop-app toont de afbeelding zelf."
+ "feature.blocks.a3": "Elke tekencel tekent twee pixels boven elkaar, met halve blokken: je ziet wat de afbeelding is, niet de details. De desktop-app toont de afbeelding zelf.",
+ "feature.blocks.try1": "Zet de cursor op een bestand waarvan de voorvertoning uit delen bestaat, zoals een partijbestand, een spreadsheet of een archief, en druk op {view}: die opent schermvullend, elk deel in een kader.",
+ "feature.blocks.try2": "Druk op Tab: de focus gaat naar het volgende deel, het kader in de accentkleur. Beweeg erin met de pijlen en druk op Enter om een rij, een knoop of een vak te kiezen.",
+ "feature.blocks.try3": "Druk op {action_menu}: de knoppen van de voorvertoning staan in een lijst. {help} toont ze met de eigen toetsen van de voorvertoning; Esc sluit de voorvertoning."
 }
