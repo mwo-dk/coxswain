@@ -856,6 +856,12 @@
         <div class="help" bind:this={input} tabindex="-1">
           <table>
             <tbody>
+              <!-- A preview drawn in blocks that had the focus: its own keys, then its buttons. -->
+              {#if m.preview}
+                <tr class="head"><th colspan="2">{t("preview.this_preview")}</th></tr>
+                {#each m.preview.help as [keys, what] (keys)}<tr><td>{what}</td><td>{#each keys.split(" / ") as k (k)}<kbd>{k}</kbd>{/each}</td></tr>{/each}
+                {#each m.preview.buttons as x, i (i)}<tr><td>{x.label}</td><td>{#if x.key}<kbd>{x.key}</kbd>{/if}</td></tr>{/each}
+              {/if}
               <!-- Under group headings, the most used first; the first configured key first, and a
                    letter key written as on the keyboard: Ctrl+G, not Ctrl+g. -->
               {#each ui.cfg.groups as [group, names] (group)}

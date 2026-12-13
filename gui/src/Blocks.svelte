@@ -1,0 +1,304 @@
+<script>
+  // A preview drawn in blocks (`coxswain_core::preview`, gui/src-tauri/src/blocks.rs): one
+  // session for the file shown, its view drawn by Block.svelte, events sent as the user picks,
+  // presses and steps, and large blocks fetched only where they are on screen. Its keys come
+  // from coxswain-core (`preview_keys`), the same as in the terminal app; its buttons are also in
+  // the action menu (Shift+F10), F9 and F1 while it has the focus. Everything a view holds may
+  // come from a plugin: it is drawn as text, never as HTML.
+  import { onDestroy, tick, untrack } from "svelte";
+  import { invoke, keyString } from "./lib.js";
+  import { ui } from "./app.svelte.js";
+  import { t } from "./i18n.svelte.js";
+  import { buttonFor, buttonsOf, keyAct, isWeb, symbol, store } from "./blocks.js";
+  import Block from "./Block.svelte";
+
+  /** `opened`: what `preview_open` answered for this file (the door, Preview.svelte, opens it
+   *  and hands it here). `web`: the sealed web view's snippet (#1348), given a `web` block. */
+  let { opened, web = null } = $props();
+
+  let view = $state.raw(null);
+  let busy = $state(false);
+  /** The question's menu, at the thing picked: { options, x, y }. */
+  let asked = $state(null);
+  /** A web address a link asks to open, shown whole first. */
+  let link = $state(null);
+  let said = $state("");
+  let root = $state();
+  let lastPick = null;
+  /** The part a pick came from: it gets the focus back once the question is answered. */
+  let pickedIn = null;
+  let gone = false;
+  /** Events are numbered: an answer older than the view shown is dropped. */
+  let sent = 0;
+  let shownSeq = 0;
+  /** A session stopped while idle answers ticks with `asleep`: no more ticks until the user acts. */
+  let asleep = $state(false);
+  /** Fetched parts of large blocks, by id, for one revision at a time (`blocks.js` `store`). */
+  const stores = new Map();
+  let storesGen = 0;
+  const drop = (s) => {
+    s.dropped = true;
+    if (s.url) URL.revokeObjectURL(s.url);
+  };
+  const dropAll = () => {
+    for (const s of stores.values()) drop(s);
+    stores.clear();
+  };
+  /** At most this many fetches wait on the session at once; the rest queue here. */
+  const IN_FLIGHT = 4;
+  let flying = 0;
+  const queue = [];
+  const next = () => {
+    // The newest first: while a scrollbar is dragged, the rows on screen now come before those
+    // it passed.
+    while (flying < IN_FLIGHT && queue.length) queue.pop()();
+  };
+
+  const ctx = {
+    get id() { return opened.id; },
+    get web() { return web; },
+    /** The store of block `id` at `revision`: kept while that revision lasts; another revision
+     *  or generation drops it (and its blob). */
+    store(id, revision) {
+      const gen = view?.generation ?? 0;
+      if (gen !== storesGen) {
+        dropAll();
+        storesGen = gen;
+      }
+      let s = stores.get(id);
+      if (s && s.revision !== revision) {
+        drop(s);
+        s = null;
+      }
+      if (!s) stores.set(id, (s = { ...store(), revision }));
+      return s;
+    },
+    /** `redraw`: no user asked (a count grew): it keeps no session alive. */
+    fetch(block, revision, want, redraw = false) {
+      return new Promise((done) => {
+        queue.push(() => {
+          flying++;
+          invoke("preview_fetch", { id: opened.id, block, revision, want, redraw })
+            .then(done, (e) => {
+              // A stale block or a stopped session: take the view again (it says why).
+              if (String(e) === "stale" || String(e) === "stopped") send("view");
+              else said = String(e);
+              done(null);
+            })
+            .finally(() => {
+              flying--;
+              next();
+            });
+        });
+        next();
+      });
+    },
+    send,
+    /** A line on the preview's status line until the next view. */
+    say(text) {
+      said = text;
+    },
+    pick(block, target, el) {
+      lastPick = el?.getBoundingClientRect?.() ?? null;
+      pickedIn = el?.closest?.("[data-index]") ?? null;
+      return send({ pick: [block, target] });
+    },
+    follow(l) {
+      if (isWeb(l)) link = l;
+      else send({ follow: l });
+    },
+  };
+
+  async function send(event) {
+    if (gone) return;
+    const seq = ++sent;
+    if (event !== "tick") asleep = false;
+    let r;
+    try {
+      r = await invoke("preview_event", { id: opened.id, event });
+    } catch (e) {
+      said = String(e);
+      return;
+    }
+    if (gone || seq < shownSeq) return;
+    if (r.asleep) asleep = true;
+    if (r.next === "view") {
+      shownSeq = seq;
+      show(r.view);
+    }
+    // shortcut: proposed edits (#1349) and a second file are not drawn yet; their parts add them.
+    else if (r.next === "propose") said = r.summary;
+    else if (r.next === "pick_file") said = r.prompt;
+  }
+
+  /** The view before, to tell a new focus or question from the same one again. */
+  let view_was = null;
+  function show(v) {
+    view = v;
+    said = "";
+    // The view's focus and its question take the keys only when the preview has them already:
+    // never while the user moves through the panels.
+    const here = !!root?.contains(document.activeElement);
+    const askNew = JSON.stringify(v?.ask ?? null) !== JSON.stringify(view_was?.ask ?? null);
+    const focusNew = JSON.stringify(v?.focus ?? null) !== JSON.stringify(view_was?.focus ?? null);
+    view_was = v;
+    if (v?.ask) {
+      const r = lastPick ?? root?.getBoundingClientRect();
+      const box = root?.getBoundingClientRect();
+      asked = { ...v.ask, x: r && box ? r.left - box.left : 0, y: r && box ? r.bottom - box.top : 0 };
+      if (here && askNew) tick().then(() => root?.querySelector(".ask button")?.focus());
+    } else asked = null;
+    if (v?.focus && here && focusNew) tick().then(() => root?.querySelector(`[data-index="${v.focus.block}"]`)?.focus());
+    // The buttons the menus show follow the view.
+    if (here) offer();
+  }
+
+  $effect(() => {
+    const o = opened;
+    gone = false;
+    untrack(() => show(o.view));
+    return () => {
+      gone = true;
+      dropAll();
+      invoke("preview_close", { id: o.id });
+    };
+  });
+
+  // Work going on by itself (a list filling): a tick about four times a second, the next one
+  // only once the last is answered.
+  $effect(() => {
+    busy = !!view?.busy && !view?.stopped;
+    if (!busy || asleep) return;
+    let stop = false;
+    let n;
+    const beat = () => (n = setTimeout(() => !stop && send("tick").then(() => !stop && beat()), 250));
+    beat();
+    return () => {
+      stop = true;
+      clearTimeout(n);
+    };
+  });
+
+  /** The view's buttons for Shift+F10, F9 and F1, while the preview has the focus. */
+  function offer() {
+    ui.preview = {
+      help: opened.help,
+      buttons: buttonsOf(view)
+        .filter((b) => b.enabled)
+        .map((b) => ({ label: b.label, key: b.key ?? "", run: () => press(b) })),
+    };
+  }
+  function leave(e) {
+    if (!root?.contains(e.relatedTarget)) ui.preview = null;
+  }
+  onDestroy(() => (ui.preview = null));
+
+  /** A button pressed: one with a prompt asks for its line first, in its block. */
+  function press(b) {
+    if (b.prompt) {
+      const el = root?.querySelector(`[data-button="${CSS.escape(b.id)}"]`);
+      el?.click();
+    } else send({ press: [b.id, null] });
+  }
+
+  function keydown(e) {
+    const k = keyString(e);
+    if (!k) return;
+    if (link && k === "Esc") {
+      e.preventDefault();
+      e.stopPropagation();
+      link = null;
+      return;
+    }
+    if (asked) {
+      if (k === "Esc") {
+        e.preventDefault();
+        e.stopPropagation();
+        asked = null;
+        pickedIn?.focus();
+        send({ answer: null });
+      }
+      return;
+    }
+    const here = e.target.closest?.("[data-index]");
+    const act = keyAct(here?.dataset.type ?? "", k);
+    if (act?.focus) {
+      // Tab: the next or the previous part that takes keys (a block, a button, a choice, a
+      // tab strip), by where it sits on the page from the focused element.
+      const stops = [...root.querySelectorAll("[data-index][tabindex='0'], [data-index] button[data-button]:not(:disabled), [data-index] select, [data-index] input")];
+      // `stops` is in document order: the focused element's place, or where it would be.
+      let at = stops.indexOf(e.target);
+      if (at < 0) {
+        const later = stops.findIndex((x) => !!(e.target.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING));
+        at = (later < 0 ? stops.length : later) - (act.focus > 0 ? 1 : 0);
+      }
+      const next = stops[(at + act.focus + stops.length) % stops.length];
+      if (next) {
+        e.preventDefault();
+        e.stopPropagation();
+        next.focus();
+      }
+      return;
+    }
+    if (e.target.closest?.("input, select, textarea")) return;
+    const b = buttonFor(view, k);
+    if (b) {
+      e.preventDefault();
+      e.stopPropagation();
+      press(b);
+    }
+  }
+
+  function answer(i) {
+    asked = null;
+    pickedIn?.focus();
+    send({ answer: i });
+  }
+</script>
+
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<div class="blocks block-keys" role="region" aria-label={view?.title || ""} bind:this={root} onkeydown={keydown} onfocusin={offer} onfocusout={leave}>
+  {#if view?.stopped}
+    <p class="stopped">{t("preview.stopped", { why: view.stopped })}</p>
+    <button onclick={() => send("open_again")}>{t("preview.open_again")}</button>
+  {:else if view}
+    {#if view.title}<h4>{view.title}</h4>{/if}
+    <div class="body">
+      {#if view.blocks[0]}<Block {view} index={0} {ctx} />{/if}
+    </div>
+    {#if said || view.status || busy}<p class="status">{said || view.status}{#if busy}<span class="busy">{t("preview.reading")}</span>{/if}</p>{/if}
+    {#if asked}
+      <div class="ask" role="menu" aria-label={asked.question} style:left="{asked.x}px" style:top="{asked.y}px">
+        <p>{asked.question}</p>
+        {#each asked.options as o, i (i)}
+          {@const s = symbol(o.includes(":") ? o : "")}
+          <button role="menuitem" onclick={() => answer(i)}>{#if s.text}<span class={s.cls}>{s.text}</span>{:else}{o}{/if}</button>
+        {/each}
+      </div>
+    {/if}
+    {#if link}
+      <div class="link-ask" role="dialog" aria-label={t("preview.open_in_browser")}>
+        <p>{t("preview.open_in_browser")}</p>
+        <p class="address"><bdi>{link}</bdi></p>
+        <button class="primary" onclick={() => (invoke("open_path", { path: link }), (link = null))}>{t("action.open")}</button>
+        <button onclick={() => (link = null)}>{t("common.cancel")}</button>
+      </div>
+    {/if}
+  {:else}
+    <p class="hint">{t("preview.reading")}</p>
+  {/if}
+</div>
+
+<style>
+  .blocks { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; box-sizing: border-box; padding: 0.4em; gap: 0.3em; }
+  .body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  h4 { margin: 0; }
+  .status { margin: 0; color: var(--hidden-fg); font-size: 0.9em; display: flex; gap: 1em; }
+  .busy { font-style: italic; }
+  .stopped { color: var(--st-red); }
+  .ask, .link-ask { position: absolute; z-index: 5; background: var(--dialog-bg); color: var(--dialog-fg); border: 1px solid var(--border-fg); border-radius: var(--r); box-shadow: var(--shadow); padding: 0.4em; display: flex; flex-wrap: wrap; gap: 0.3em; max-width: 90%; }
+  .ask p, .link-ask p { flex-basis: 100%; margin: 0 0 0.2em; }
+  .link-ask { left: 1em; top: 2em; }
+  .address { font-family: var(--mono-font); word-break: break-all; }
+  .piece, .stone { font-size: 1.6em; line-height: 1; }
+</style>

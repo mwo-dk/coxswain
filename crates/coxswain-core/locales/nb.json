@@ -5671,5 +5671,9 @@
  "feature.blocks.a3": "Hver tegncelle tegner to piksler, den ene over den andre, med halve blokker: den viser hva bildet er, ikke detaljene. Skrivebordsappen viser selve bildet.",
  "feature.blocks.try1": "Sett markøren på en fil der forhåndsvisningen består av deler, som en partifil, et regneark eller et arkiv, og trykk {view}: den åpnes i fullskjerm, hver del i en ramme.",
  "feature.blocks.try2": "Trykk Tab: fokus flytter til neste del, med rammen i aksentfargen. Flytt i den med pilene, og trykk Enter for å velge en rad, en node eller en rute.",
- "feature.blocks.try3": "Trykk {action_menu}: knappene i forhåndsvisningen vises. {help} viser dem med forhåndsvisningens egne taster; Esc lukker forhåndsvisningen."
+ "feature.blocks.try3": "Trykk {action_menu}: knappene i forhåndsvisningen vises. {help} viser dem med forhåndsvisningens egne taster; Esc lukker forhåndsvisningen.",
+ "preview.stopped": "Forhåndsvisningen stoppet: {why}",
+ "preview.reading": "Leser…",
+ "preview.step": "Trinn {n} av {count}",
+ "preview.open_in_browser": "Åpne denne adressen i nettleseren?"
 }
