@@ -129,7 +129,7 @@ is not read). The text is read in the code page the table names: DOS 437 and 850
 to 1256, and the Asian ones; a shapefile's `.cpg` beside it wins. In the terminal app **F3**
 opens it full screen.
 
-![The desktop app with fleet.dbf under the cursor: the preview pane shows the table fleet with 4 rows, its fields NAME C(12), MASS N(8,2), LAUNCHED D(8), FLOWN L(1), and the records Vostok 1, Mercury, Gemini, Apollo 11 with their dates and ticks](../screenshots/gui-dbf.png)
+![The desktop app with fleet.dbf under the cursor: the preview pane says dBase, with the tabs fleet · 4 and Schema, a Filter line, and the table NAME, MASS, LAUNCHED, FLOWN with Vostok 1, Mercury, Gemini and Apollo 11, their dates and ticks](../screenshots/gui-dbf.png), MASS N(8,2), LAUNCHED D(8), FLOWN L(1), and the records Vostok 1, Mercury, Gemini, Apollo 11 with their dates and ticks](../screenshots/gui-dbf.png)
 
 ## Tracker music
 

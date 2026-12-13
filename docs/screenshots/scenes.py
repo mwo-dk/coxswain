@@ -305,8 +305,8 @@ scene("panels-full-guide-tui.png", keys=START + ["F1", "d", "type:bin"])
 scene("panels-help.png", keys=START + ["F1"] + ["PageDown"] * 7)
 scene("panels-quick-search.png", args=["/home/demo/projects/rocket", "/home/demo/Documents"],
       keys=START + ["Tab", "M-e", "l", "e"])
-scene("tui-tables.png", args=["/home/demo/Documents", "/home/demo"],
-      keys=START + ["M-e", "type:launches.db", "Escape", "F3", "wait:2", "Right", "Tab", "s", "s", "s", "s", "Down*3"])
+scene("tui-tables.png", args=["/home/demo/Documents", "/home/demo/Documents"],
+      keys=START + ["wait:1", "Down*5", "F3", "wait:2", "Right", "Tab", "s", "s", "s", "s", "Down*3"])
 scene("tui-clouds.png", args=["/home/demo", "/home/demo/projects"], keys=START + ["M-F1"])
 scene("tui-config-mistakes.png", args=["/home/demo", "/home/demo"], keys=["wait:1"], guide=False,
       config='# Coxswain\ntheme = 3\n# 7 lines\ncheck_updates = false\n\n[search]\nmax_results = "many"\n')
