@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunksFor, CHUNK, keyAct, nextSort, buttonFor, isWeb, symbol, markClasses, treeList, hexLines, unbase64 } from "./blocks.js";
+import { chunksFor, CHUNK, keyAct, nextSort, buttonFor, tintClass, isWeb, symbol, markClasses, treeList, hexLines, unbase64 } from "./blocks.js";
 
 test("only the chunks around the screen are fetched, once", () => {
   assert.deepEqual(chunksFor(0, 30, 1_000_000, new Map()), [[0, CHUNK]]);
@@ -40,6 +40,8 @@ test("only web addresses open in the browser; symbols and marks", () => {
   assert.deepEqual(symbol("shogi:+R"), { text: "+R", cls: "code" }, "a family not known: its code");
   assert.deepEqual(symbol("Time: 10:30"), { text: "Time: 10:30", cls: "" }, "plain text with a colon stays whole");
   assert.equal(markClasses(1 | 16), "selected hit");
+  assert.equal(tintClass("green"), "tint-green");
+  assert.equal(tintClass("purple\" onclick=x"), "", "only the four named tints");
 });
 
 test("a tree's open branches make one list, without walking its roots", () => {

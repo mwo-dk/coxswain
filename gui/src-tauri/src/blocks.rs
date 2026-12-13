@@ -618,7 +618,7 @@ mod tests {
             out.block(9, 0, Block::Tabs { labels, children: 0..9, shown: 0 });
             out.block(1, 0, Block::Note { lines: note..note + 1 });
             out.block(2, 3, Block::Timeline { steps: Count::Exact(10), current: self.at });
-            out.cells.extend([Cell { symbol: "chess:wN".into(), marks: Marks::SELECTED }, Cell::default()]);
+            out.cells.extend([Cell { symbol: "chess:wN".into(), marks: Marks::SELECTED, ..Cell::default() }, Cell::default()]);
             out.block(3, 0, Block::Grid { on: GridOn::Cells, columns: 1, rows: 1, cells: 0..2, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 });
             out.buttons.push(Button { id: "go".into(), label: "Go".into(), key: "Left".into(), enabled: true, prompt: "".into() });
             out.block(4, 0, Block::Buttons { buttons: 0..1 });

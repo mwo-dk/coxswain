@@ -170,12 +170,15 @@
     if (untrack(() => opened.path) !== path || untrack(() => opened.kind) !== k) opened = { path: "", kind: "", arm: "legacy" };
     if (!path || ["output", "online", "locked", "in-archive"].includes(k)) return;
     const size = untrack(() => ({ width: Math.round(bodyW), height: Math.round(bodyH) }));
-    invoke("preview_open", { path, kind: k, ...size }).then(
+    // The cursor running over files opens nothing: only where it stops (150 ms), as a plugin's
+    // preview waits.
+    const wait = setTimeout(() => invoke("preview_open", { path, kind: k, ...size }).then(
       // A session opened for a file or kind no longer shown, or after the pane closed, is closed
       // at once; the blocks close theirs.
       (o) => (!paneGone && e?.path === path && kindAny === k ? (opened = { path, kind: k, ...o }) : o.id && invoke("preview_close", { id: o.id })),
       () => {},
-    );
+    ), 150);
+    return () => clearTimeout(wait);
   });
   let paneGone = false;
   onDestroy(() => (paneGone = true));
