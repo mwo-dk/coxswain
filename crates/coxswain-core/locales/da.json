@@ -5683,5 +5683,9 @@
  "preview.key.wrap": "Ombryd lange linjer til eller fra",
  "preview.key.pager": "Vis filen i din pager",
  "preview.key.edit": "Redigér filen",
- "preview.no_file_here": "Denne forhåndsvisning har ingen fil at vise i pager eller redigere"
+ "preview.no_file_here": "Denne forhåndsvisning har ingen fil at vise i pager eller redigere",
+ "preview.stopped": "Forhåndsvisningen stoppede: {why}",
+ "preview.reading": "Læser…",
+ "preview.step": "Trin {n} af {count}",
+ "preview.open_in_browser": "Åbn denne adresse i din browser?"
 }

@@ -5676,5 +5676,9 @@
  "preview.key.wrap": "شکستن خط‌های بلند روشن یا خاموش",
  "preview.key.pager": "نمایش فایل در صفحه‌نمای شما",
  "preview.key.edit": "ویرایش فایل",
- "preview.no_file_here": "این پیش‌نمایش فایلی از خود برای صفحه‌نما یا ویرایش ندارد"
+ "preview.no_file_here": "این پیش‌نمایش فایلی از خود برای صفحه‌نما یا ویرایش ندارد",
+ "preview.stopped": "این پیش‌نمایش متوقف شد: {why}",
+ "preview.reading": "در حال خواندن…",
+ "preview.step": "گام {n} از {count}",
+ "preview.open_in_browser": "این نشانی در مرورگر باز شود؟"
 }

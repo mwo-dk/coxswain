@@ -5683,5 +5683,9 @@
  "preview.key.wrap": "Bryt lange linjer på eller av",
  "preview.key.pager": "Vis filen i pageren din",
  "preview.key.edit": "Rediger filen",
- "preview.no_file_here": "Denne forhåndsvisningen har ingen egen fil å bla i eller redigere"
+ "preview.no_file_here": "Denne forhåndsvisningen har ingen egen fil å bla i eller redigere",
+ "preview.stopped": "Forhåndsvisningen stoppet: {why}",
+ "preview.reading": "Leser…",
+ "preview.step": "Trinn {n} av {count}",
+ "preview.open_in_browser": "Åpne denne adressen i nettleseren?"
 }

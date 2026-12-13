@@ -5683,5 +5683,9 @@
  "preview.key.wrap": "Lange regels afbreken aan of uit",
  "preview.key.pager": "Het bestand in je pager tonen",
  "preview.key.edit": "Het bestand bewerken",
- "preview.no_file_here": "Deze voorvertoning heeft geen eigen bestand om te bladeren of te bewerken"
+ "preview.no_file_here": "Deze voorvertoning heeft geen eigen bestand om te bladeren of te bewerken",
+ "preview.stopped": "Deze voorvertoning is gestopt: {why}",
+ "preview.reading": "Lezen…",
+ "preview.step": "Stap {n} van {count}",
+ "preview.open_in_browser": "Dit adres in je browser openen?"
 }

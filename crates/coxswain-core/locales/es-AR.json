@@ -5781,5 +5781,9 @@
  "preview.key.wrap": "Ajuste de líneas largas sí o no",
  "preview.key.pager": "Mostrar el archivo en tu paginador",
  "preview.key.edit": "Editar el archivo",
- "preview.no_file_here": "Esta vista previa no tiene un archivo propio para paginar o editar"
+ "preview.no_file_here": "Esta vista previa no tiene un archivo propio para paginar o editar",
+ "preview.stopped": "Esta vista previa se detuvo: {why}",
+ "preview.reading": "Leyendo…",
+ "preview.step": "Paso {n} de {count}",
+ "preview.open_in_browser": "¿Abrir esta dirección en tu navegador?"
 }

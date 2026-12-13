@@ -234,12 +234,12 @@ impl Out<'_, '_> {
             Block::Timeline { steps, current } => json!({ "type": "timeline", "count": count(*steps), "current": current }),
             Block::Grid { on, columns, rows, cells, column_labels, row_labels, arrows } => {
                 let (columns, rows) = (*columns.min(&64), *rows.min(&64));
-                let cells: Vec<Value> = part(&a.cells, cells).iter().take((columns * rows).min(MAX_CELLS) as usize).map(|c| json!([self.text(&c.symbol), c.marks.0])).collect();
+                let cells: Vec<Value> = part(&a.cells, cells).iter().take((columns * rows).min(MAX_CELLS) as usize).map(|c| json!([self.text(&c.symbol), c.marks.0, tint(c.tint)])).collect();
                 let labels = |r: &Range<u32>, n: u32| if r.len() == n as usize { self.texts(r) } else { vec![] };
                 json!({
                     "type": "grid", "points": *on == GridOn::Points, "columns": columns, "rows": rows, "cells": cells,
                     "column_labels": labels(column_labels, columns), "row_labels": labels(row_labels, rows),
-                    "arrows": part(&a.arrows, arrows).iter().take(MAX_WHOLE).filter(|w| w.from.0.max(w.to.0) < columns && w.from.1.max(w.to.1) < rows).map(|w| [w.from.0, w.from.1, w.to.0, w.to.1]).collect::<Vec<_>>(),
+                    "arrows": part(&a.arrows, arrows).iter().take(MAX_WHOLE).filter(|w| w.from.0.max(w.to.0) < columns && w.from.1.max(w.to.1) < rows).map(|w| json!([w.from.0, w.from.1, w.to.0, w.to.1, tint(w.tint)])).collect::<Vec<_>>(),
                 })
             }
             Block::Buttons { buttons } => json!({
@@ -308,6 +308,17 @@ fn picture_type(m: &str) -> bool {
 /// Media the app's own viewers show.
 fn media_type(m: &str) -> bool {
     picture_type(m) || m == "application/pdf" || ["audio/", "video/", "font/"].iter().any(|p| m.starts_with(p) && m.len() > p.len() && m.bytes().all(|b| b.is_ascii_alphanumeric() || b"/+-.".contains(&b)))
+}
+
+/// A tint by its name, as the page's `tintClass` reads it; none for no colour.
+fn tint(t: p::Tint) -> Value {
+    match t {
+        p::Tint::None => Value::Null,
+        p::Tint::Green => "green".into(),
+        p::Tint::Red => "red".into(),
+        p::Tint::Yellow => "yellow".into(),
+        p::Tint::Blue => "blue".into(),
+    }
 }
 
 fn role(r: p::Role) -> String {
@@ -648,7 +659,7 @@ mod tests {
             out.block(9, 0, Block::Tabs { labels, children: 0..9, shown: 0 });
             out.block(1, 0, Block::Note { lines: note..note + 1 });
             out.block(2, 3, Block::Timeline { steps: Count::Exact(10), current: self.at });
-            out.cells.extend([Cell { symbol: "chess:wN".into(), marks: Marks::SELECTED, ..Cell::default() }, Cell::default()]);
+            out.cells.extend([Cell { symbol: "chess:wN".into(), marks: Marks::SELECTED, tint: p::Tint::Green }, Cell::default()]);
             out.block(3, 0, Block::Grid { on: GridOn::Cells, columns: 1, rows: 1, cells: 0..2, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 });
             out.buttons.push(Button { id: "go".into(), label: "Go".into(), key: "Left".into(), enabled: true, prompt: "".into() });
             out.block(4, 0, Block::Buttons { buttons: 0..1 });
@@ -699,6 +710,7 @@ mod tests {
         assert_eq!(b[0]["children"], json!([1, 2, 3, 4, 5, 6, 7]), "only later blocks, each once");
         assert_eq!(b[1]["lines"][0][1], json!({ "t": "<b>x</b>", "r": "link", "l": "https://example.org" }));
         assert_eq!(b[3]["cells"].as_array().unwrap().len(), 1, "at most columns x rows");
+        assert_eq!(b[3]["cells"][0], json!(["chess:wN", 1, "green"]), "a cell's symbol, marks and tint");
         assert_eq!(b[4]["buttons"][0]["key"], Value::Null, "a key of the preview's own is not the button's");
         assert_eq!(b[5]["source"], Value::Null, "no SVG from a session");
         assert_eq!(b[5]["alt"], "", "a text out of range is empty");

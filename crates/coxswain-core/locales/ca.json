@@ -5781,5 +5781,9 @@
  "preview.key.wrap": "Ajust de línies llargues sí o no",
  "preview.key.pager": "Mostra el fitxer al vostre paginador",
  "preview.key.edit": "Edita el fitxer",
- "preview.no_file_here": "Aquesta previsualització no té cap fitxer propi per paginar o editar"
+ "preview.no_file_here": "Aquesta previsualització no té cap fitxer propi per paginar o editar",
+ "preview.stopped": "Aquesta previsualització s'ha aturat: {why}",
+ "preview.reading": "S'està llegint…",
+ "preview.step": "Pas {n} de {count}",
+ "preview.open_in_browser": "Voleu obrir aquesta adreça al navegador?"
 }
