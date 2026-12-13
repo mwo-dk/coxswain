@@ -240,8 +240,11 @@ this: it needs GDAL 3.7 or newer.* Upgrade GDAL, or install podman.
 
 #### Can I see the map in the terminal app?
 
-No: a terminal shows text. **Properties** (**Alt+Enter**) gives the facts, a GPX file's track
-length and time too, and *Convert geodata* works the same as in the desktop app.
+A GPX file's, yes: **F3** opens its facts (track length, time, waypoints) and its map full
+screen, drawn with kitty's graphics protocol or sixel where the terminal shows pictures, in
+half blocks elsewhere; **Esc** closes it. The other kinds' maps need GDAL, which only the
+desktop app's preview runs. **Properties** (**Alt+Enter**) gives their facts, and *Convert
+geodata* works the same as in the desktop app.
 
 ---
 [← Previous: LaTeX projects](latex.md) · [Next: OpenSCAD models →](openscad.md)

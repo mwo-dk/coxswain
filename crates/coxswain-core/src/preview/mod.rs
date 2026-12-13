@@ -13,6 +13,7 @@ mod files;
 mod host;
 #[cfg(feature = "documents")]
 mod pdf;
+mod media;
 
 pub use arena::{
     Arena, Arrow, Ask, Block, Button, Cell, Got, GridOn, Head, Marks, Node, PictureSource, Placed,
@@ -22,6 +23,7 @@ pub use files::{Files, Reader, Source};
 pub use host::{Host, IDLE, Stop};
 #[cfg(feature = "documents")]
 pub use pdf::Pdf;
+pub use media::Media;
 
 use std::ops::Range;
 
@@ -327,6 +329,8 @@ pub enum Session {
     Archive(Box<archive::Archive>),
     /// Comics (`archive`, #1353).
     Comic(Box<archive::Comic>),
+    /// Pictures, old pictures, fonts, tracker music and GPX maps (`media`).
+    Media(Media),
 }
 
 /// A preview the app still draws itself, by its kind (`viewers::detect_any`). It writes empty
@@ -387,6 +391,12 @@ impl Preview for Session {
             let (s, k) = Pdf::open(files, kind, offer, state)?;
             return Ok((Session::Pdf(s), k));
         }
+        if let Some(Source::Path(p)) = files.source(0)
+            && media::takes(kind, &p)
+            && let Ok((s, k)) = Media::open(files.clone(), kind, offer, state)
+        {
+            return Ok((Session::Media(s), k));
+        }
         if let Some(Source::Path(p)) = files.source(0) {
             if archive::Archive::reads(&p, kind) {
                 let (s, k) = archive::Archive::open(files, kind, offer, state)?;
@@ -414,6 +424,7 @@ impl Preview for Session {
             Session::Pdf(s) => s.event(event),
             Session::Archive(s) => s.event(event),
             Session::Comic(s) => s.event(event),
+            Session::Media(s) => s.event(event),
         }
     }
     fn view<'s>(&'s self, out: &mut Arena<'s>) {
@@ -423,6 +434,7 @@ impl Preview for Session {
             Session::Pdf(s) => s.view(out),
             Session::Archive(s) => s.view(out),
             Session::Comic(s) => s.view(out),
+            Session::Media(s) => s.view(out),
         }
     }
     fn fetch(&mut self, block: u32, revision: u32, want: Want) -> Result<(), Error> {
@@ -432,6 +444,7 @@ impl Preview for Session {
             Session::Pdf(s) => s.fetch(block, revision, want),
             Session::Archive(s) => s.fetch(block, revision, want),
             Session::Comic(s) => s.fetch(block, revision, want),
+            Session::Media(s) => s.fetch(block, revision, want),
         }
     }
     fn chunk<'s>(&'s self, out: &mut Arena<'s>) {
@@ -441,6 +454,7 @@ impl Preview for Session {
             Session::Pdf(s) => s.chunk(out),
             Session::Archive(s) => s.chunk(out),
             Session::Comic(s) => s.chunk(out),
+            Session::Media(s) => s.chunk(out),
         }
     }
     fn text(&mut self, cursor: u64, out: &mut String) -> Result<Option<u64>, Error> {
@@ -450,6 +464,7 @@ impl Preview for Session {
             Session::Pdf(s) => s.text(cursor, out),
             Session::Archive(s) => s.text(cursor, out),
             Session::Comic(s) => s.text(cursor, out),
+            Session::Media(s) => s.text(cursor, out),
         }
     }
     fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
@@ -459,6 +474,7 @@ impl Preview for Session {
             Session::Pdf(s) => s.proposed(offset, out),
             Session::Archive(s) => s.proposed(offset, out),
             Session::Comic(s) => s.proposed(offset, out),
+            Session::Media(s) => s.proposed(offset, out),
         }
     }
     fn decided(&mut self, saved: bool) -> Result<Next, Error> {
@@ -468,6 +484,7 @@ impl Preview for Session {
             Session::Pdf(s) => s.decided(saved),
             Session::Archive(s) => s.decided(saved),
             Session::Comic(s) => s.decided(saved),
+            Session::Media(s) => s.decided(saved),
         }
     }
     fn idles(&self) -> bool {
@@ -477,6 +494,7 @@ impl Preview for Session {
             Session::Pdf(s) => s.idles(),
             Session::Archive(s) => s.idles(),
             Session::Comic(s) => s.idles(),
+            Session::Media(s) => s.idles(),
         }
     }
 }

@@ -157,11 +157,15 @@ These two readers are new, so the [search store](../search/settings.md) reads ev
 
 ## In the terminal app
 
-A terminal has only character cells, so no picture is drawn. **Properties** (**Alt+Enter**)
-lists the facts of every kind above, and **F3** shows them in the built-in viewer, titled with
-the file's name and its format (*boing.iff · Amiga IFF ILBM*): a picture's facts with *A terminal
-cannot draw it: the desktop app's preview shows the picture.*, a module's facts and sample
-names, an Outlook message's headers, attachments and text, a dBase table's fields and records.
+**F3** on an old picture opens it full screen in the [preview blocks](blocks.md): its facts
+(format, size, colours, pages, layers) above the picture, drawn with kitty's graphics protocol
+or sixel where the terminal shows pictures, in half blocks (▀) elsewhere. A TIFF of several
+pages turns them with **←** and **→** (*Page 2 of 5* above the picture), **Home** and **End**.
+**F3** on a tracker module shows its facts and a table of its samples' names (**↑**, **↓**,
+**Page Up**, **Page Down**). **Tab** moves between the parts, **Esc** closes. **Properties**
+(**Alt+Enter**) lists the facts of every kind above, and **F3** on an Outlook message or a dBase
+table shows them in the built-in viewer: a message's headers, attachments and text, a table's
+fields and records.
 **Enter** opens a mailbox or a comic like a folder, as in the desktop app, and opens any other
 file in its program.
 
@@ -171,11 +175,13 @@ None. Everything here is built in and always on.
 
 ## Questions
 
-#### Why does the terminal app not show the picture?
+#### Why is the picture coarse in the terminal app?
 
-A terminal has only character cells. **Alt+Enter** (Properties) and **F3** say what the
-picture is: its format, size in pixels, colours, pages and layers. The desktop app's preview
-draws it.
+A terminal that does not show pictures gets the picture in half blocks: two pixels a character
+cell. In kitty, Ghostty, foot, WezTerm, xterm with sixel or Windows Terminal 1.22 or later
+**F3** draws the picture itself ([Which terminals show
+pictures](game-pieces.md#pictures-where-the-terminal-shows-them)). Either way it is made no larger than
+2,048 pixels a side, as in the desktop app.
 
 #### How do I read one message of a mailbox?
 

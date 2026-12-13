@@ -80,7 +80,7 @@
  "feature.geodata.title": "Géodonnées : cartes, faits et Convertir des géodonnées",
  "feature.geodata.what": "Affiche une carte d’un GeoPackage, shapefile, GeoJSON, KML, GPX ou GeoTIFF à partir de ses propres formes, ses couches, son système de coordonnées et son étendue, la longueur et la durée d’une trace GPX, et convertit entre les formats avec GDAL.",
  "feature.geodata.try1": "Mettez le curseur sur un fichier .geojson, .gpkg, .shp, .kml ou .gpx (une trace GPX d’une promenade n’a besoin de rien d’installé ; les autres ont besoin de GDAL, installé ou dans son image de conteneur).",
- "feature.geodata.try2": "Dans l’app de bureau, appuyez sur {toggle_preview} : le volet dessine les formes du fichier comme une carte, nord en haut, sans fond de carte et sans rien récupérer, avec ses données dessous (couches, système de coordonnées, étendue ; pour GPX, traces, longueur et durée). Dans l’app de terminal, appuyez sur {properties} pour les données ; il n’y a pas de carte.",
+ "feature.geodata.try2": "Dans l’app de bureau, appuyez sur {toggle_preview} : le volet dessine les formes du fichier comme une carte, nord en haut, sans fond de carte et sans rien récupérer, avec ses données dessous (couches, système de coordonnées, étendue ; pour GPX, traces, longueur et durée). Dans l’application terminal, appuyez sur {properties} pour les informations ; {view} sur un fichier GPX montre sa carte.",
  "feature.geodata.try3": "Pour GeoJSON, KML et GPX, Carte et Source en haut du volet basculent entre la carte et le texte du fichier (app de bureau).",
  "feature.geodata.try4": "Choisissez Convertir des géodonnées dans {action_menu} (ou dans {menu}), puis, par exemple, En GeoJSON ou En KML : une question dit ce qui est écrit à côté du fichier et que l’original n’est pas modifié. Enter le fait ; la ligne d’état dit ensuite Créé … .",
  "geo.areas": "surfaces",
@@ -1327,7 +1327,6 @@
   "other": "{n} couleurs d’une palette"
  },
  "facts.patterns": "Motifs",
- "facts.picture_tui": "Un terminal ne peut pas la dessiner : l’aperçu de l’app de bureau montre l’image.",
  "facts.positions": {
   "many": "{n} positions dans son ordre",
   "one": "{n} position dans son ordre",
@@ -2185,17 +2184,17 @@
  "feature.office.try3": "Placez le curseur sur un .odt, .rtf ou .doc : ils n’ont pas d’aperçu rapide. Avec LibreOffice ou podman, le PDF qu’il produit s’affiche. Sinon le volet indique ce qui manque, avec la ligne d’installation pour votre système et un bouton Copier.",
  "feature.office.try4": "Cliquez sur les boutons de moteur en haut (soffice ou celui de podman) pour refaire le rendu avec celui-ci. Réglages, Aperçus, Outils d’aperçu ({settings} ouvre les Réglages) choisit local, conteneur ou désactivé pour les documents Office.",
  "feature.office.try5": "Appuyez sur {open} pour ouvrir le fichier dans son programme.",
- "feature.old_formats.a1": "Un terminal n’a que des cellules de caractères. {properties} et {view} disent ce qu’est l’image : son format, sa taille en pixels, ses couleurs, ses pages et ses calques. L’aperçu de l’app de bureau la dessine.",
+ "feature.old_formats.a1": "Là où le terminal n’affiche pas d’images, elle est dessinée en demi-blocs, deux pixels par cellule de caractère. Dans kitty, Ghostty, foot, WezTerm ou Windows Terminal, {view} dessine l’image elle-même.",
  "feature.old_formats.a2": "{open} sur le .mbox l’ouvre comme un dossier, un fichier .eml par message, en lecture seule. L’aperçu de l’app de bureau montre le message sous le curseur ; {copy} copie les messages à l’extérieur.",
  "feature.old_formats.a3": "Dans l’aperçu, dans les deux apps : Page 1 sur 24 est au-dessus de l’image, et la flèche droite ou Page suivante passe à la page suivante. L’app de bureau a aussi les boutons ‹ et ›, comme un TIFF à plusieurs pages.",
- "feature.old_formats.q1": "Pourquoi l’app de terminal ne montre-t-elle pas l’image ?",
+ "feature.old_formats.q1": "Pourquoi l’image paraît-elle grossière dans l’application terminal ?",
  "feature.old_formats.q2": "Comment lire un seul message d’une boîte aux lettres ?",
  "feature.old_formats.q3": "Où est la page suivante d’une BD ?",
  "feature.old_formats.title": "Anciennes images et anciens fichiers",
  "feature.old_formats.what": "TIFF, Amiga IFF, PCX, Photoshop, JPEG XL et autres anciennes images dans l’aperçu ({toggle_preview}), BD page par page, boîtes aux lettres ouvertes comme des dossiers, messages Outlook, tables dBase et musique de tracker.",
  "feature.old_formats.try1": "Placez le curseur sur un ancien fichier comme un .tif, .tga, .psd, .iff, .pcx, une bande dessinée .cbz, une boîte .mbox, un message .msg, une table .dbf ou un module de tracker (.mod, .xm). Aucun programme n’est nécessaire ; Coxswain les lit lui-même.",
  "feature.old_formats.try2": "App de bureau : appuyez sur {toggle_preview} ; l’image, la page de la bande dessinée, le message ou la table s’affiche, avec les informations dessous. Un TIFF de plusieurs pages montre « Page 1 sur N » avec des boutons ‹ et ›.",
- "feature.old_formats.try3": "App de terminal : appuyez sur {properties} pour les informations (format, taille en pixels, couleurs, pages), ou sur {view} pour les voir, ainsi qu’une table ou un message, dans la visionneuse intégrée.",
+ "feature.old_formats.try3": "Application terminal : appuyez sur {view} pour les informations et l’image, les échantillons d’un module tracker aussi, ou sur {properties} pour les informations seules.",
  "feature.old_formats.try4": "Sur un .mbox ou un .cbz, appuyez sur {open} : il s’ouvre comme un dossier de messages ou de pages. Placez le curseur sur l’un d’eux et appuyez sur {copy} pour le copier dans l’autre panneau.",
  "feature.opening_files.a1": "L’ouvreur (xdg-open ou open) n’a trouvé aucune application pour ce type. Définissez une application par défaut dans les réglages de votre système, ou ouvrez le fichier avec {edit} ou une entrée du menu utilisateur.",
  "feature.opening_files.a2": "Il n’y a pas de menu Ouvrir avec. Ajoutez une entrée du menu utilisateur pour cette application, comme gimp %s, ou tapez-la sur la ligne de commande avec {copy_path} pour ajouter le nom.",
@@ -5757,7 +5756,7 @@
  "feature.blocks.q2": "Où sont les boutons d’un aperçu ?",
  "feature.blocks.a2": "Dans l’aperçu lui-même, et dans {action_menu} et {menu} tant qu’il est ouvert ; les boutons d’un module portent son nom. {help} dans l’aperçu les liste avec leurs touches, à côté des touches propres à l’aperçu.",
  "feature.blocks.q3": "Pourquoi une image paraît-elle grossière dans l’application terminal ?",
- "feature.blocks.a3": "Chaque cellule de caractère dessine deux pixels l’un au-dessus de l’autre, en demi-blocs : on voit ce qu’est l’image, pas ses détails. L’application de bureau montre l’image elle-même.",
+ "feature.blocks.a3": "Chaque cellule de caractère dessine deux pixels l’un au-dessus de l’autre, en demi-blocs : on voit ce qu’est l’image, pas ses détails. L’application de bureau montre l’image elle-même. Les terminaux qui affichent des images (kitty, Ghostty, foot, WezTerm, Windows Terminal) reçoivent l’image elle-même.",
  "feature.blocks.try1": "Placez le curseur sur un fichier dont l’aperçu est fait de parties, comme un fichier de parties, un tableur ou une archive, et appuyez sur {view} : il s’ouvre en plein écran, chaque partie dans un cadre.",
  "feature.blocks.try2": "Appuyez sur Tab : le focus passe à la partie suivante, son cadre dans la couleur d’accent. Déplacez-vous dedans avec les flèches et appuyez sur Entrée pour choisir une ligne, un nœud ou une case.",
  "feature.blocks.try3": "Appuyez sur {action_menu} : les boutons de l’aperçu sont listés. {help} les liste avec les touches propres à l’aperçu ; Échap ferme l’aperçu.",
@@ -5793,5 +5792,8 @@
   "one": "{n}+ entrées · Ctrl+E extrait vers l’autre panneau",
   "other": "{n}+ entrées · Ctrl+E extrait vers l’autre panneau"
  },
- "preview.comic_open": "{key} l’ouvre comme un dossier : copiez-en les pages vers l’autre panneau."
+ "preview.comic_open": "{key} l’ouvre comme un dossier : copiez-en les pages vers l’autre panneau.",
+ "preview.picture": "Image",
+ "preview.font": "Police",
+ "preview.bytes": "Octets"
 }

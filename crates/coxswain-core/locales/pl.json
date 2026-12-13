@@ -80,7 +80,7 @@
  "feature.geodata.title": "Dane geograficzne: mapy, informacje i Konwertuj dane geograficzne",
  "feature.geodata.what": "Pokazuje mapę pliku GeoPackage, shapefile, GeoJSON, KML, GPX lub GeoTIFF z jego własnych kształtów, jego warstwy, układ współrzędnych i zasięg, długość i czas śladu GPX, i konwertuje między formatami za pomocą GDAL.",
  "feature.geodata.try1": "Ustaw kursor na pliku .geojson, .gpkg, .shp, .kml lub .gpx (ślad GPX ze spaceru nie wymaga niczego zainstalowanego; pozostałe wymagają GDAL, zainstalowanego lub w jego obrazie kontenera).",
- "feature.geodata.try2": "W aplikacji desktopowej naciśnij {toggle_preview}: panel rysuje kształty pliku jako mapę, północ u góry, bez mapy w tle i bez pobierania czegokolwiek, a pod nią jego dane (warstwy, układ współrzędnych, zasięg; dla GPX ślady, długość i czas). W aplikacji terminalowej naciśnij {properties}, aby zobaczyć dane; mapy nie ma.",
+ "feature.geodata.try2": "W aplikacji desktopowej naciśnij {toggle_preview}: panel rysuje kształty pliku jako mapę, północ u góry, bez mapy w tle i bez pobierania czegokolwiek, a pod nią jego dane (warstwy, układ współrzędnych, zasięg; dla GPX ślady, długość i czas). W aplikacji terminalowej naciśnij {properties}, aby zobaczyć dane; {view} na pliku GPX pokazuje jego mapę.",
  "feature.geodata.try3": "Dla GeoJSON, KML i GPX Mapa i Źródło u góry panelu przełączają między mapą a tekstem pliku (aplikacja desktopowa).",
  "feature.geodata.try4": "Wybierz Konwertuj dane geograficzne w {action_menu} (albo w {menu}), a potem na przykład Do GeoJSON lub Do KML: pytanie mówi, co zapisuje obok pliku i że oryginał się nie zmienia. Enter to wykonuje; wiersz stanu mówi wtedy Utworzono … .",
  "geo.areas": "obszary",
@@ -1376,7 +1376,6 @@
   "other": "{n} koloru z palety"
  },
  "facts.patterns": "Wzorce",
- "facts.picture_tui": "Terminal nie potrafi go narysować: obraz pokazuje podgląd aplikacji desktopowej.",
  "facts.positions": {
   "few": "{n} pozycje w kolejności",
   "many": "{n} pozycji w kolejności",
@@ -2235,17 +2234,17 @@
  "feature.office.try3": "Przejdź do pliku .odt, .rtf albo .doc: nie mają szybkiego podglądu. Jeśli jest LibreOffice albo podman, widać wygenerowany PDF. W przeciwnym razie panel mówi, czego brakuje, podając wiersz instalacji dla Twojego systemu i przycisk Kopiuj.",
  "feature.office.try4": "Kliknij przyciski silników u góry (soffice albo ten od podmana), aby renderować ponownie za jego pomocą. Ustawienia, Podglądy, Narzędzia podglądu ({settings} otwiera Ustawienia) wybierają dla dokumentów Office tryb lokalny, kontener albo wyłączenie.",
  "feature.office.try5": "Naciśnij {open}, aby otworzyć plik w jego programie.",
- "feature.old_formats.a1": "Terminal ma tylko komórki znaków. {properties} i {view} mówią, czym jest obraz: jego format, rozmiar w pikselach, kolory, strony i warstwy. Rysuje go podgląd aplikacji desktopowej.",
+ "feature.old_formats.a1": "Tam, gdzie terminal nie pokazuje obrazów, jest rysowany półblokami, dwa piksele na komórkę znaku. W kitty, Ghostty, foot, WezTerm lub Windows Terminal {view} rysuje sam obraz.",
  "feature.old_formats.a2": "{open} na pliku .mbox otwiera go jak folder, każda wiadomość to jeden plik .eml, tylko do odczytu. Podgląd aplikacji desktopowej pokazuje wiadomość pod kursorem; {copy} kopiuje wiadomości na zewnątrz.",
  "feature.old_formats.a3": "W podglądzie, w obu aplikacjach: nad obrazem jest Strona 1 z 24, a strzałka w prawo lub Page Down przechodzi do następnej strony. Aplikacja desktopowa ma też przyciski ‹ i ›, jak TIFF ze stronami.",
- "feature.old_formats.q1": "Dlaczego aplikacja terminalowa nie pokazuje obrazu?",
+ "feature.old_formats.q1": "Dlaczego obraz w aplikacji terminalowej wygląda topornie?",
  "feature.old_formats.q2": "Jak przeczytać jedną wiadomość ze skrzynki pocztowej?",
  "feature.old_formats.q3": "Gdzie jest następna strona komiksu?",
  "feature.old_formats.title": "Stare obrazy i pliki",
  "feature.old_formats.what": "TIFF, Amiga IFF, PCX, Photoshop, JPEG XL i inne stare obrazy w podglądzie ({toggle_preview}), komiksy strona po stronie, skrzynki pocztowe otwierane jak foldery, wiadomości Outlook, tabele dBase i muzyka trackerowa.",
  "feature.old_formats.try1": "Ustaw kursor na starym pliku, takim jak .tif, .tga, .psd, .iff, .pcx, komiks .cbz, skrzynka .mbox, wiadomość .msg, tabela .dbf albo moduł trackera (.mod, .xm). Nie potrzeba żadnego programu; Coxswain czyta je sam.",
  "feature.old_formats.try2": "Aplikacja desktopowa: naciśnij {toggle_preview}; pojawia się obraz, strona komiksu, wiadomość albo tabela, a pod nimi dane. Wielostronicowy TIFF pokazuje „Strona 1 z N” z przyciskami ‹ i ›.",
- "feature.old_formats.try3": "Aplikacja terminalowa: naciśnij {properties}, aby zobaczyć dane (format, rozmiar w pikselach, kolory, strony), albo {view}, aby zobaczyć je, tabelę lub wiadomość we wbudowanej przeglądarce.",
+ "feature.old_formats.try3": "Aplikacja terminalowa: naciśnij {view}, aby zobaczyć dane i obraz, także sample modułu trackera, lub {properties} tylko dla danych.",
  "feature.old_formats.try4": "Na pliku .mbox lub .cbz naciśnij {open}: otwiera się jak folder z wiadomościami albo stronami. Ustaw kursor na jednej z nich i naciśnij {copy}, aby skopiować ją do drugiego panelu.",
  "feature.opening_files.a1": "Program otwierający (xdg-open lub open) nie znalazł aplikacji dla tego typu. Ustaw aplikację domyślną w ustawieniach systemu albo otwórz plik przez {edit} lub pozycję menu użytkownika.",
  "feature.opening_files.a2": "Nie ma menu Otwórz za pomocą. Dodaj pozycję menu użytkownika dla tej aplikacji, np. gimp %s, albo wpisz ją w wierszu poleceń, dodając nazwę przez {copy_path}.",
@@ -5853,7 +5852,7 @@
  "feature.blocks.q2": "Gdzie są przyciski podglądu?",
  "feature.blocks.a2": "W samym podglądzie oraz w {action_menu} i {menu}, póki jest otwarty; przyciski wtyczki mają jej nazwę. {help} w podglądzie pokazuje je z klawiszami, obok własnych klawiszy podglądu.",
  "feature.blocks.q3": "Dlaczego obraz wygląda w aplikacji terminalowej zgrubnie?",
- "feature.blocks.a3": "Każda komórka znaku rysuje dwa piksele, jeden nad drugim, półblokami: widać, czym jest obraz, ale nie szczegóły. Aplikacja na komputer pokazuje sam obraz.",
+ "feature.blocks.a3": "Każda komórka znaku rysuje dwa piksele, jeden nad drugim, półblokami: widać, czym jest obraz, ale nie szczegóły. Aplikacja na komputer pokazuje sam obraz. Terminale, które pokazują obrazy (kitty, Ghostty, foot, WezTerm, Windows Terminal), dostają sam obraz.",
  "feature.blocks.try1": "Ustaw kursor na pliku, którego podgląd składa się z części, np. pliku partii, arkusza lub archiwum, i naciśnij {view}: otworzy się na pełnym ekranie, każda część w ramce.",
  "feature.blocks.try2": "Naciśnij Tab: fokus przechodzi do następnej części, jej ramka w kolorze akcentu. Poruszaj się w niej strzałkami i naciśnij Enter, by wybrać wiersz, węzeł lub pole.",
  "feature.blocks.try3": "Naciśnij {action_menu}: pojawi się lista przycisków podglądu. {help} pokazuje je z własnymi klawiszami podglądu; Esc zamyka podgląd.",
@@ -5891,5 +5890,8 @@
   "one": "{n}+ wpisów · Ctrl+E rozpakowuje do drugiego panelu",
   "other": "{n}+ wpisów · Ctrl+E rozpakowuje do drugiego panelu"
  },
- "preview.comic_open": "{key} otwiera go jak folder: skopiuj z niego strony do drugiego panelu."
+ "preview.comic_open": "{key} otwiera go jak folder: skopiuj z niego strony do drugiego panelu.",
+ "preview.picture": "Obraz",
+ "preview.font": "Czcionka",
+ "preview.bytes": "Bajty"
 }

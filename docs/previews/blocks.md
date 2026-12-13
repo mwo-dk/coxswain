@@ -129,8 +129,10 @@ again* (**Enter**, or in **Shift+F10**).
 ## Desktop app and terminal app
 
 Both apps draw the same parts from the same preview, each in its own way: the desktop app with
-the mouse too, the terminal app with the keys above. Pictures are drawn in half blocks in the
-terminal app, so they are coarse there; sound, video, PDF pages and font samples play or show
+the mouse too, the terminal app with the keys above. Pictures are drawn with kitty's graphics
+protocol or sixel where the terminal shows pictures ([Which terminals show
+pictures](game-pieces.md#pictures-where-the-terminal-shows-them)), and in half blocks elsewhere, so they
+are coarse there; sound, video, PDF pages and font samples play or show
 in the desktop app only, and a web view (Netron, draw.io) is desktop only too. The keys, the
 texts and F1's entry are the same.
 

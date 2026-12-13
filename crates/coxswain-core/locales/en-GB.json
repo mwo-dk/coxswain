@@ -80,7 +80,7 @@
  "feature.geodata.title": "Geodata: maps, facts and Convert geodata",
  "feature.geodata.what": "Shows a map of a GeoPackage, shapefile, GeoJSON, KML, GPX or GeoTIFF from its own shapes, its layers, coordinate system and extent, a GPX track's length and time, and converts between the formats with GDAL.",
  "feature.geodata.try1": "Put the cursor on a .geojson, .gpkg, .shp, .kml or .gpx file (a GPX track from a walk needs nothing installed; the others need GDAL, installed or in its container image).",
- "feature.geodata.try2": "In the desktop app, press {toggle_preview}: the pane draws the file's shapes as a map, north up, with no background map and nothing fetched, and its facts under it (layers, coordinate system, extent; for GPX, tracks, length and time taken). In the terminal app, press {properties} for the facts; there is no map.",
+ "feature.geodata.try2": "In the desktop app, press {toggle_preview}: the pane draws the file's shapes as a map, north up, with no background map and nothing fetched, and its facts under it (layers, coordinate system, extent; for GPX, tracks, length and time taken). In the terminal app, press {properties} for the facts; {view} on a GPX file shows its map.",
  "feature.geodata.try3": "For GeoJSON, KML and GPX, Map and Source at the top of the pane switch between the map and the file's text (desktop app).",
  "feature.geodata.try4": "Pick Convert geodata in {action_menu} (or in {menu}), then, say, To GeoJSON or To KML: a question says what it writes next to the file and that the original is not changed. Enter makes it; the status line then says Made … .",
  "geo.install_gdal": "Install it (gdal.org), or run it in a container:",
@@ -1248,7 +1248,6 @@
   "other": "{n} colours from a palette"
  },
  "facts.patterns": "Patterns",
- "facts.picture_tui": "A terminal cannot draw it: the desktop app's preview shows the picture.",
  "facts.positions": {
   "one": "{n} position in its order",
   "other": "{n} positions in its order"
@@ -2105,17 +2104,17 @@
  "feature.office.try3": "Move to an .odt, .rtf or .doc: these have no quick view. With LibreOffice or podman there, the PDF it makes shows. Otherwise the pane says what is missing, with the install line for your system and a Copy button.",
  "feature.office.try4": "Click the engine buttons at the top (soffice or the podman one) to render again with that one. Settings, Previews, Preview tools ({settings} opens Settings) chooses local, container or off for Office documents.",
  "feature.office.try5": "Press {open} to open the file in its program.",
- "feature.old_formats.a1": "A terminal has only character cells. {properties} and {view} say what the picture is: its format, size in pixels, colours, pages and layers. The desktop app's preview draws it.",
+ "feature.old_formats.a1": "Where the terminal shows no pictures, it is drawn in half blocks, two pixels a character cell. In kitty, Ghostty, foot, WezTerm or Windows Terminal {view} draws the picture itself.",
  "feature.old_formats.a2": "{open} on the .mbox opens it like a folder, one .eml file a message, read-only. The desktop app's preview shows the message under the cursor; {copy} copies messages out.",
  "feature.old_formats.a3": "In its preview, in both apps: Page 1 of 24 sits above the picture, and the right arrow or Page Down turns to the next page. The desktop app also has the ‹ and › buttons, as a TIFF with pages does.",
- "feature.old_formats.q1": "Why does the terminal app not show the picture?",
+ "feature.old_formats.q1": "Why is the picture coarse in the terminal app?",
  "feature.old_formats.q2": "How do I read one message of a mailbox?",
  "feature.old_formats.q3": "Where is a comic's next page?",
  "feature.old_formats.title": "Old pictures and files",
  "feature.old_formats.what": "TIFF, Amiga IFF, PCX, Photoshop, JPEG XL and other old pictures in the preview ({toggle_preview}), comics page by page, mailboxes opened like folders, Outlook messages, dBase tables and tracker music.",
  "feature.old_formats.try1": "Put the cursor on an old file such as a .tif, .tga, .psd, .iff, .pcx, .cbz comic, .mbox mailbox, .msg message, .dbf table or tracker module (.mod, .xm). No program is needed; Coxswain reads them itself.",
  "feature.old_formats.try2": "Desktop app: press {toggle_preview}; the picture, the comic's page, the message or the table shows, and the facts sit under it. A multi-page TIFF shows 'Page 1 of N' with ‹ and › buttons.",
- "feature.old_formats.try3": "Terminal app: press {properties} for the facts (format, size in pixels, colours, pages), or {view} to see them, a table or a message in the built-in viewer.",
+ "feature.old_formats.try3": "Terminal app: press {view} for the facts and the picture, a tracker module's samples too, or {properties} for the facts alone.",
  "feature.old_formats.try4": "On a .mbox or .cbz press {open}: it opens like a folder of messages or pages. Put the cursor on one and press {copy} to copy it out to the other panel.",
  "feature.opening_files.a1": "The opener (xdg-open or open) found no application for that type. Set a default application in your system settings, or open the file with {edit} or a user-menu entry.",
  "feature.opening_files.a2": "There is no Open with menu. Add a user-menu entry for that application, such as gimp %s, or type it on the command line with {copy_path} to add the name.",
@@ -5672,7 +5671,7 @@
  "feature.blocks.q2": "Where are a preview's buttons?",
  "feature.blocks.a2": "In the preview itself, and in {action_menu} and {menu} while it is open; a plugin's buttons carry its name. {help} in the preview lists them with their keys, beside the preview's own keys.",
  "feature.blocks.q3": "Why does a picture look coarse in the terminal app?",
- "feature.blocks.a3": "Each character cell draws two pixels, one above the other, in half blocks: it shows what the picture is, not its detail. The desktop app shows the picture itself.",
+ "feature.blocks.a3": "Each character cell draws two pixels, one above the other, in half blocks: it shows what the picture is, not its detail. The desktop app shows the picture itself. Terminals that show pictures (kitty, Ghostty, foot, WezTerm, Windows Terminal) get the picture itself.",
  "feature.blocks.try1": "Put the cursor on a file whose preview is made of parts, such as a games file, a spreadsheet or an archive, and press {view}: it opens full screen, each part in a frame.",
  "feature.blocks.try2": "Press Tab: the focus moves to the next part, its frame in the accent colour. Move in it with the arrows and press Enter to pick a row, a node or a square.",
  "feature.blocks.try3": "Press {action_menu}: the preview's buttons are listed. {help} lists them with the preview's own keys; Esc closes the preview.",
@@ -5706,5 +5705,8 @@
   "one": "{n}+ entries · Ctrl+E extracts to the other pane",
   "other": "{n}+ entries · Ctrl+E extracts to the other pane"
  },
- "preview.comic_open": "{key} opens it like a folder: copy its pages out to the other panel."
+ "preview.comic_open": "{key} opens it like a folder: copy its pages out to the other panel.",
+ "preview.picture": "Picture",
+ "preview.font": "Font",
+ "preview.bytes": "Bytes"
 }
