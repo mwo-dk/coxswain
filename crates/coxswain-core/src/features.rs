@@ -521,6 +521,7 @@ mod tests {
         "plugins/first-plugin-rust.md",
         "plugins/manifest.md",
         "plugins/contract.md",
+        "plugins/interactive.md",
         "plugins/security.md",
         "plugins/install-and-test.md",
     ];

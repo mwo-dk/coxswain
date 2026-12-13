@@ -1095,6 +1095,7 @@ dependencies = [
  "candle-transformers",
  "cfb 0.16.0",
  "cozy-chess",
+ "crc32fast",
  "dirs",
  "dunce",
  "encoding_rs",

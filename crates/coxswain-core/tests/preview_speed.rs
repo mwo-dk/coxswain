@@ -1,0 +1,528 @@
+//! The speed gate of the previews (`docs/plugins/interactive.md`, *The speed gate*;
+//! `crates/coxswain-core/tests/README.md`): three large files made here, each driven through open, scroll
+//! and jump to the end, with the work counted, never timed. Today's previews set the baseline
+//! below; a preview moved to the preview contract must count no more than it, on both counts, in
+//! every scenario.
+//!
+//! Heavy (a 1.6 GB PGN and its 0.5 GB games table, a sparse 4 GiB zip; a minute or two), so it is ignored by `cargo test` and run in release
+//! by its own CI step (`.github/workflows/preview-speed.yml`):
+//!
+//!     cargo test --release -p coxswain-core --test preview_speed -- --ignored --nocapture
+//!
+//! A test binary of one test: bytes read are this process's (`work::process_bytes_read`), so
+//! nothing else may run in it.
+#![cfg(all(feature = "games", feature = "documents"))]
+
+use std::fmt::Write as _;
+use std::io::{BufWriter, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+
+use coxswain_core::work::process_bytes_read;
+
+/// Rows on one screen.
+const SCREEN: usize = 50;
+/// Screens (or pages) gone down in the scroll scenario.
+const SCREENS: usize = 20;
+/// What reading the process's count costs, and other reads that wobble by a few bytes (the
+/// count's own digits): a measurement may pass its baseline by this much.
+const SLACK: u64 = 4096;
+
+/// The baseline: today's previews, counted by this test (`--nocapture` prints the table to paste
+/// here when one is taken again). File, scenario, bytes read, items made, each counted from the
+/// file's open to the scenario's end (so a preview may do its work later than the old one, not
+/// more of it).
+///
+/// - zip: the panel's browse path (`archive::listing`), the desktop preview lists only 2,000
+///   entries. Items: the central directory's entries decoded (all, the first time) and the rows
+///   made.
+/// - pdf: today's only PDF code, the search text reader (`extract::pdf::pages`), a call for each
+///   scenario; the preview itself is the platform's viewer. Issue L's gate is a flat pager: page
+///   2,000 costs no more than page 1 plus the page index made at open. Items: pages given.
+/// - pgn: the games table (`chess::Library`), which reads every game at open on its own thread.
+///   Items: games read, rows made, games parsed. Taken before #862 (bragd-gamefiles), and taken
+///   again after it.
+#[rustfmt::skip]
+const BASELINE: &[(&str, &str, u64, u64)] = &[
+    ("zip", "open", 15489405, 201205),
+    ("zip", "scroll", 15489521, 251206),
+    ("zip", "end", 15489637, 251206),
+    ("pdf-flat-xref-table", "open", 710046, 1),
+    ("pdf-flat-xref-table", "scroll", 1420092, 22),
+    ("pdf-flat-xref-table", "end", 2130138, 2022),
+    ("pdf-balanced-xref-table", "open", 738486, 1),
+    ("pdf-balanced-xref-table", "scroll", 1476972, 22),
+    ("pdf-balanced-xref-table", "end", 2215458, 2022),
+    ("pdf-flat-xref-stream", "open", 644135, 1),
+    ("pdf-flat-xref-stream", "scroll", 1288270, 22),
+    ("pdf-flat-xref-stream", "end", 1932405, 2022),
+    ("pdf-balanced-xref-stream", "open", 668084, 1),
+    ("pdf-balanced-xref-stream", "scroll", 1336168, 22),
+    ("pdf-balanced-xref-stream", "end", 2004252, 2022),
+    ("pgn", "open", 1564109839, 10000050),
+    ("pgn", "scroll", 1564225970, 10001050),
+    ("pgn", "end", 1564232090, 10001101),
+];
+
+#[test]
+#[ignore = "heavy: run in release by the preview speed CI step"]
+fn previews_cost_no_more_than_their_baseline() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("preview-speed-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // A home of its own: archive listings and the games table are kept in the cache.
+    // SAFETY: the only test of this binary, before it starts a thread.
+    unsafe {
+        std::env::set_var("HOME", &dir);
+        for (var, sub) in [("XDG_CONFIG_HOME", ".config"), ("XDG_CACHE_HOME", ".cache"), ("XDG_DATA_HOME", ".local/share")] {
+            std::env::set_var(var, dir.join(sub));
+        }
+    }
+    struct Gone(PathBuf);
+    impl Drop for Gone {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _gone = Gone(dir.clone());
+    let mut got = vec![];
+    zip(&dir, &mut got);
+    pdf(&dir, &mut got);
+    pgn(&dir, &mut got);
+
+    let mut table = String::from("const BASELINE: &[(&str, &str, u64, u64)] = &[\n");
+    for (file, scenario, bytes, items) in &got {
+        writeln!(table, "    ({file:?}, {scenario:?}, {bytes}, {items}),").unwrap();
+    }
+    println!("{table}];");
+    let mut over = vec![];
+    for (file, scenario, bytes, items) in &got {
+        match BASELINE.iter().find(|b| b.0 == *file && b.1 == *scenario) {
+            Some(&(_, _, b, i)) if *bytes <= b + SLACK && *items <= i => {}
+            Some(&(_, _, b, i)) => over.push(format!("{file} {scenario}: {bytes} bytes, {items} items against {b}, {i}")),
+            None => over.push(format!("{file} {scenario}: no baseline")),
+        }
+    }
+    assert!(over.is_empty(), "more work than the baseline:\n{}", over.join("\n"));
+}
+
+/// Counts from `start` to now: bytes read by this process, and `items`.
+struct Meter {
+    start: u64,
+    items: u64,
+}
+
+impl Meter {
+    fn new() -> Self {
+        Self { start: process_bytes_read().expect("the process's bytes read (Linux)"), items: 0 }
+    }
+
+    fn take(&self, file: &str, scenario: &str, got: &mut Vec<(String, String, u64, u64)>) {
+        got.push((file.into(), scenario.into(), process_bytes_read().unwrap() - self.start, self.items));
+    }
+}
+
+// ---- A 4 GB zip ----------------------------------------------------------------------------
+
+/// Folders `f00`..`f99`, each with `g0`..`g9` of `SMALL` files, and `largest/` of `LARGEST`.
+const SMALL: usize = 150;
+const LARGEST: usize = 50_000;
+const HUGE: u64 = 4 << 30;
+
+/// 200,000 small stored files in nested folders (real bytes), after one stored 4 GiB file of
+/// zeros left as a hole, so the file is sparse and every entry after it lies past 4 GiB: zip64
+/// extra fields, a zip64 end record. Returns the entries' count.
+fn write_zip(path: &Path) -> usize {
+    struct Entry {
+        name: String,
+        crc: u32,
+        size: u64,
+        at: u64,
+    }
+    let mut f = BufWriter::new(std::fs::File::create(path).unwrap());
+    let mut at = 0u64;
+    let mut entries = vec![];
+    let local = |f: &mut BufWriter<std::fs::File>, name: &str, crc: u32, size: u64| -> u64 {
+        let big = size >= u32::MAX as u64;
+        let mut h = vec![];
+        h.extend(0x04034b50u32.to_le_bytes());
+        h.extend((if big { 45u16 } else { 10 }).to_le_bytes());
+        h.extend([0u8; 4]); // flags, method: stored
+        h.extend([0u8, 0x60, 0x21, 0x5a]); // 12:00, 2025-01-01
+        h.extend(crc.to_le_bytes());
+        let s32 = if big { u32::MAX } else { size as u32 };
+        h.extend(s32.to_le_bytes());
+        h.extend(s32.to_le_bytes());
+        h.extend((name.len() as u16).to_le_bytes());
+        h.extend((if big { 20u16 } else { 0 }).to_le_bytes());
+        h.extend(name.as_bytes());
+        if big {
+            h.extend(1u16.to_le_bytes());
+            h.extend(16u16.to_le_bytes());
+            h.extend(size.to_le_bytes());
+            h.extend(size.to_le_bytes());
+        }
+        f.write_all(&h).unwrap();
+        h.len() as u64
+    };
+    // The CRC-32 of 4 GiB of zeros: that of 1 MiB, combined with itself twelve times.
+    let mut crc = crc32fast::Hasher::new();
+    crc.update(&vec![0u8; 1 << 20]);
+    for _ in 0..12 {
+        let same = crc.clone();
+        crc.combine(&same);
+    }
+    let crc = crc.finalize();
+    let name = "huge.bin".to_string();
+    at += local(&mut f, &name, crc, HUGE);
+    entries.push(Entry { name, crc, size: HUGE, at: 0 });
+    f.seek(SeekFrom::Current(HUGE as i64)).unwrap();
+    at += HUGE;
+    let mut add = |f: &mut BufWriter<std::fs::File>, name: String, body: &[u8]| {
+        let crc = crc32fast::hash(body);
+        let start = at;
+        at += local(f, &name, crc, body.len() as u64);
+        f.write_all(body).unwrap();
+        at += body.len() as u64;
+        entries.push(Entry { name, crc, size: body.len() as u64, at: start });
+    };
+    for i in 0..100 {
+        add(&mut f, format!("f{i:02}/"), b"");
+        for j in 0..10 {
+            add(&mut f, format!("f{i:02}/g{j}/"), b"");
+            for k in 0..SMALL {
+                add(&mut f, format!("f{i:02}/g{j}/file{k:03}.txt"), format!("file {i} {j} {k}\n").as_bytes());
+            }
+        }
+    }
+    add(&mut f, "largest/".into(), b"");
+    for k in 0..LARGEST {
+        add(&mut f, format!("largest/file{k:05}.txt"), format!("largest {k}\n").as_bytes());
+    }
+    let central = at;
+    for e in &entries {
+        let mut extra = vec![];
+        let big = e.size >= u32::MAX as u64;
+        if big {
+            extra.extend(e.size.to_le_bytes());
+            extra.extend(e.size.to_le_bytes());
+        }
+        let far = e.at >= u32::MAX as u64;
+        if far {
+            extra.extend(e.at.to_le_bytes());
+        }
+        let mut h = vec![];
+        h.extend(0x02014b50u32.to_le_bytes());
+        h.extend((3u16 << 8 | 45).to_le_bytes());
+        h.extend((if big || far { 45u16 } else { 10 }).to_le_bytes());
+        h.extend([0u8; 4]);
+        h.extend([0u8, 0x60, 0x21, 0x5a]);
+        h.extend(e.crc.to_le_bytes());
+        let s32 = if big { u32::MAX } else { e.size as u32 };
+        h.extend(s32.to_le_bytes());
+        h.extend(s32.to_le_bytes());
+        h.extend((e.name.len() as u16).to_le_bytes());
+        h.extend((if extra.is_empty() { 0 } else { extra.len() as u16 + 4 }).to_le_bytes());
+        h.extend([0u8; 6]); // comment, disk, internal
+        let mode: u32 = if e.name.ends_with('/') { 0o040755 } else { 0o100644 };
+        h.extend((mode << 16).to_le_bytes());
+        h.extend((if far { u32::MAX } else { e.at as u32 }).to_le_bytes());
+        h.extend(e.name.as_bytes());
+        if !extra.is_empty() {
+            h.extend(1u16.to_le_bytes());
+            h.extend((extra.len() as u16).to_le_bytes());
+            h.extend(extra);
+        }
+        f.write_all(&h).unwrap();
+        at += h.len() as u64;
+    }
+    let (n, size) = (entries.len() as u64, at - central);
+    let end64 = at;
+    let mut t = vec![];
+    t.extend(0x06064b50u32.to_le_bytes());
+    t.extend(44u64.to_le_bytes());
+    t.extend((3u16 << 8 | 45).to_le_bytes());
+    t.extend(45u16.to_le_bytes());
+    t.extend([0u8; 8]); // this disk, the directory's disk
+    t.extend(n.to_le_bytes());
+    t.extend(n.to_le_bytes());
+    t.extend(size.to_le_bytes());
+    t.extend(central.to_le_bytes());
+    t.extend(0x07064b50u32.to_le_bytes());
+    t.extend(0u32.to_le_bytes());
+    t.extend(end64.to_le_bytes());
+    t.extend(1u32.to_le_bytes());
+    t.extend(0x06054b50u32.to_le_bytes());
+    t.extend([0u8; 4]);
+    t.extend([0xff; 4]); // entries: in the zip64 record
+    t.extend((size as u32).to_le_bytes());
+    t.extend(u32::MAX.to_le_bytes()); // the directory's place: in the zip64 record
+    t.extend(0u16.to_le_bytes());
+    f.write_all(&t).unwrap();
+    f.into_inner().unwrap().sync_all().unwrap();
+    entries.len()
+}
+
+fn zip(dir: &Path, got: &mut Vec<(String, String, u64, u64)>) {
+    let path = dir.join("four-gb.zip");
+    let entries = write_zip(&path);
+    let meta = std::fs::metadata(&path).unwrap();
+    assert!(meta.len() > HUGE);
+    #[cfg(unix)]
+    println!("zip: {} entries, {} MB on disk of {} MB", entries, std::os::unix::fs::MetadataExt::blocks(&meta) / 2048, meta.len() >> 20);
+    let mut m = Meter::new();
+    // Open: the root's listing, its first screen.
+    let (root, _) = coxswain_core::archive::listing(&path, "").unwrap();
+    let names: Vec<&str> = root.iter().take(SCREEN).map(|e| e.name.as_str()).collect();
+    assert_eq!(names[..3], ["..", "f00", "f01"]);
+    assert!(root.iter().any(|e| e.name == "huge.bin" && e.size == HUGE), "the zip64 entry's size");
+    // The whole directory is read the first time (`zip_dir`), and kept.
+    m.items += entries as u64 + root.len() as u64;
+    m.take("zip", "open", got);
+    // Scroll: into the largest folder, 20 screens down.
+    let (largest, _) = coxswain_core::archive::listing(&path, "largest").unwrap();
+    assert_eq!(largest.len(), LARGEST + 1);
+    m.items += largest.len() as u64;
+    let shown: Vec<&str> = largest[SCREEN * SCREENS..SCREEN * (SCREENS + 1)].iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(shown[1], format!("file{:05}.txt", SCREEN * SCREENS));
+    m.take("zip", "scroll", got);
+    // Jump to the end: the last screen, from the listing made.
+    assert_eq!(largest[largest.len() - 1].name, format!("file{:05}.txt", LARGEST - 1));
+    m.take("zip", "end", got);
+    std::fs::remove_file(&path).unwrap();
+}
+
+// ---- A 2,000-page PDF ----------------------------------------------------------------------
+
+const PAGES: usize = 2000;
+
+/// A PDF of `PAGES` pages, each a few lines naming its number: a flat page tree (one `/Kids` of
+/// 2,000) or a balanced one (ten to a node), with a classic cross-reference table, or with a
+/// cross-reference stream and the dictionaries in object streams.
+fn write_pdf(path: &Path, balanced: bool, streams: bool) {
+    // Objects by number from 1: (dictionary or stream text, may go in an object stream).
+    let mut objs: Vec<(Vec<u8>, bool)> = vec![];
+    let new = |objs: &mut Vec<(Vec<u8>, bool)>| {
+        objs.push((vec![], false));
+        objs.len()
+    };
+    let catalog = new(&mut objs);
+    let font = new(&mut objs);
+    let root = new(&mut objs);
+    let mut pages = vec![];
+    for n in 1..=PAGES {
+        let page = new(&mut objs);
+        let content = new(&mut objs);
+        let text = format!(
+            "BT /F1 12 Tf 72 720 Td (Page {n} of {PAGES}) Tj 0 -16 Td (The second line of page {n}.) Tj 0 -16 Td (Its third line.) Tj ET"
+        );
+        objs[content - 1] = (format!("<< /Length {} >>\nstream\n{text}\nendstream", text.len()).into_bytes(), false);
+        pages.push(page);
+    }
+    objs[catalog - 1] = (format!("<< /Type /Catalog /Pages {root} 0 R >>").into_bytes(), true);
+    objs[font - 1] = (b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(), true);
+    // The tree: each node's kids, then each kid's parent.
+    let mut parent = vec![root; PAGES];
+    let mut level: Vec<(usize, usize)> = pages.iter().map(|&p| (p, 1)).collect();
+    if balanced {
+        while level.len() > 10 {
+            let mut up = vec![];
+            for kids in level.chunks(10) {
+                let node = new(&mut objs);
+                let count: usize = kids.iter().map(|k| k.1).sum();
+                let refs: Vec<String> = kids.iter().map(|k| format!("{} 0 R", k.0)).collect();
+                objs[node - 1] = (format!("<< /Type /Pages /Parent {{P}} /Kids [{}] /Count {count} >>", refs.join(" ")).into_bytes(), true);
+                for k in kids {
+                    if let Some(i) = pages.iter().position(|&p| p == k.0) {
+                        parent[i] = node;
+                    } else {
+                        let o = &mut objs[k.0 - 1].0;
+                        *o = String::from_utf8(o.clone()).unwrap().replace("{P}", &format!("{node} 0 R")).into_bytes();
+                    }
+                }
+                up.push((node, count));
+            }
+            level = up;
+        }
+    }
+    for (node, _) in &level {
+        if !pages.contains(node) {
+            let o = &mut objs[node - 1].0;
+            *o = String::from_utf8(o.clone()).unwrap().replace("{P}", &format!("{root} 0 R")).into_bytes();
+        }
+    }
+    let refs: Vec<String> = level.iter().map(|k| format!("{} 0 R", k.0)).collect();
+    objs[root - 1] = (format!("<< /Type /Pages /Kids [{}] /Count {PAGES} >>", refs.join(" ")).into_bytes(), true);
+    for (i, &page) in pages.iter().enumerate() {
+        objs[page - 1] = (
+            format!("<< /Type /Page /Parent {} 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 {font} 0 R >> >> /Contents {} 0 R >>", parent[i], page + 1)
+                .into_bytes(),
+            true,
+        );
+    }
+
+    let mut out = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n".to_vec();
+    // Where each object is: (0, offset) in the file, (1, stream, index) in an object stream.
+    let mut at: Vec<(u8, u64, u16)> = vec![(0, 0, 0); objs.len() + 1];
+    let plain = |out: &mut Vec<u8>, at: &mut Vec<(u8, u64, u16)>, n: usize, body: &[u8]| {
+        at[n] = (1, out.len() as u64, 0);
+        out.extend(format!("{n} 0 obj\n").as_bytes());
+        out.extend(body);
+        out.extend(b"\nendobj\n");
+    };
+    if streams {
+        let packed: Vec<usize> = (1..=objs.len()).filter(|&n| objs[n - 1].1).collect();
+        for (n, (body, _)) in objs.iter().enumerate() {
+            if !body.is_empty() && !objs[n].1 {
+                plain(&mut out, &mut at, n + 1, body);
+            }
+        }
+        let mut count = objs.len();
+        for chunk in packed.chunks(100) {
+            count += 1;
+            let (mut head, mut data) = (String::new(), vec![]);
+            for (i, &n) in chunk.iter().enumerate() {
+                write!(head, "{n} {} ", data.len()).unwrap();
+                data.extend(&objs[n - 1].0);
+                data.push(b'\n');
+                at[n] = (2, count as u64, i as u16);
+            }
+            let mut body = format!("<< /Type /ObjStm /N {} /First {} /Length {} >>\nstream\n", chunk.len(), head.len(), head.len() + data.len()).into_bytes();
+            body.extend(head.as_bytes());
+            body.extend(&data);
+            body.extend(b"\nendstream");
+            at.push((0, 0, 0));
+            plain(&mut out, &mut at, count, &body);
+        }
+        let xref = count + 1;
+        at.push((0, 0, 0));
+        let start = out.len() as u64;
+        at[xref] = (1, start, 0);
+        let mut rows = vec![];
+        for (n, &(kind, a, b)) in at.iter().enumerate() {
+            let (kind, b) = if n == 0 { (0u8, 0xffffu16) } else { (kind, b) };
+            rows.push(kind);
+            rows.extend((a as u32).to_be_bytes());
+            rows.extend(b.to_be_bytes());
+        }
+        let mut body = format!("<< /Type /XRef /Size {} /W [1 4 2] /Root {catalog} 0 R /Length {} >>\nstream\n", at.len(), rows.len()).into_bytes();
+        body.extend(rows);
+        body.extend(b"\nendstream");
+        plain(&mut out, &mut at, xref, &body);
+        out.extend(format!("startxref\n{start}\n%%EOF\n").as_bytes());
+    } else {
+        for (n, (body, _)) in objs.iter().enumerate() {
+            plain(&mut out, &mut at, n + 1, body);
+        }
+        let start = out.len();
+        out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
+        for &(_, a, _) in &at[1..] {
+            out.extend(format!("{a:010} 00000 n \n").as_bytes());
+        }
+        out.extend(format!("trailer\n<< /Size {} /Root {catalog} 0 R >>\nstartxref\n{start}\n%%EOF\n", objs.len() + 1).as_bytes());
+    }
+    std::fs::write(path, out).unwrap();
+}
+
+fn pdf(dir: &Path, got: &mut Vec<(String, String, u64, u64)>) {
+    for (balanced, streams) in [(false, false), (true, false), (false, true), (true, true)] {
+        let name = format!("pdf-{}-{}", if balanced { "balanced" } else { "flat" }, if streams { "xref-stream" } else { "xref-table" });
+        let path = dir.join(format!("{name}.pdf"));
+        write_pdf(&path, balanced, streams);
+        println!("{name}: {} KB", std::fs::metadata(&path).unwrap().len() >> 10);
+        let mut m = Meter::new();
+        // The pages up to `last`, read as today's reader gives them: each call from the start.
+        let upto = |m: &mut Meter, last: usize| {
+            let mut n = 0;
+            coxswain_core::extract::pdf::pages(&path, u64::MAX, &mut |page| {
+                n += 1;
+                assert!(page.contains(&format!("Page {n} of {PAGES}")), "{name} page {n}: {page:?}");
+                n < last
+            })
+            .unwrap_or_else(|| panic!("{name}: not read"));
+            assert_eq!(n, last, "{name}");
+            m.items += n as u64;
+        };
+        upto(&mut m, 1);
+        m.take(&name, "open", got);
+        upto(&mut m, 1 + SCREENS);
+        m.take(&name, "scroll", got);
+        upto(&mut m, PAGES);
+        m.take(&name, "end", got);
+        std::fs::remove_file(&path).unwrap();
+    }
+}
+
+// ---- A 10-million-game PGN -----------------------------------------------------------------
+
+const GAMES: usize = 10_000_000;
+const RESULTS: [&str; 4] = ["1-0", "0-1", "1/2-1/2", "*"];
+const MOVES: [&str; 8] = ["e4 e5", "Nf3 Nc6", "Bb5 a6", "Ba4 Nf6", "O-O Be7", "Re1 b5", "Bb3 d6", "c3 O-O"];
+
+/// The games of `tests/million_games.rs`, ten times as many and varied: numbered players, four
+/// results, two to eight moves, and a comment holding a `[` in every seventh, so no reader can
+/// take a shortcut.
+fn write_pgn(path: &Path) {
+    let mut f = BufWriter::with_capacity(1 << 20, std::fs::File::create(path).unwrap());
+    let mut game = String::new();
+    for i in 0..GAMES {
+        game.clear();
+        let result = RESULTS[i % 4];
+        write!(
+            game,
+            "[Event \"Gate {}\"]\n[Date \"2026.{:02}.{:02}\"]\n[White \"Player {}\"]\n[Black \"Player {}\"]\n[Result \"{result}\"]\n\n",
+            i % 101,
+            i % 12 + 1,
+            i % 28 + 1,
+            i % 997,
+            i % 991
+        )
+        .unwrap();
+        for (m, moves) in MOVES.iter().take(2 + i % 7).enumerate() {
+            write!(game, "{}. {moves} ", m + 1).unwrap();
+            if m == 1 && i % 7 == 0 {
+                game.push_str("{a comment\n[not a tag]} ");
+            }
+        }
+        writeln!(game, "{result}\n").unwrap();
+        f.write_all(game.as_bytes()).unwrap();
+    }
+    f.into_inner().unwrap().sync_all().unwrap();
+}
+
+fn pgn(dir: &Path, got: &mut Vec<(String, String, u64, u64)>) {
+    let path = dir.join("ten-million.pgn");
+    write_pgn(&path);
+    println!("pgn: {GAMES} games, {} MB", std::fs::metadata(&path).unwrap().len() >> 20);
+    let mut m = Meter::new();
+    let lib = coxswain_core::chess::Library::open(&path).unwrap();
+    // Today's table reads every game on its thread unasked: its open is counted once it is done,
+    // so the count does not depend on when the first rows came.
+    let limit = std::time::Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(600));
+    while !lib.progress().done {
+        assert!(std::time::Instant::now() < limit, "the games table is not done");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let p = lib.progress();
+    assert_eq!((p.games, p.capped, p.error.as_deref()), (GAMES, false, None));
+    m.items += p.games as u64;
+    let rows = |m: &mut Meter, from: usize| {
+        for i in from..from + SCREEN {
+            let row = lib.row(i as u32).unwrap();
+            assert_eq!(row.white, format!("Player {}", i % 997));
+        }
+        m.items += SCREEN as u64;
+    };
+    rows(&mut m, 0);
+    m.take("pgn", "open", got);
+    for s in 1..=SCREENS {
+        rows(&mut m, s * SCREEN);
+    }
+    m.take("pgn", "scroll", got);
+    rows(&mut m, GAMES - SCREEN);
+    // The last game's board at its last move.
+    let last = lib.game(GAMES as u32 - 1).unwrap();
+    assert_eq!(last.main_line().len(), 2 * (2 + (GAMES - 1) % 7));
+    m.items += 1;
+    m.take("pgn", "end", got);
+    drop(lib);
+    std::fs::remove_file(&path).unwrap();
+}

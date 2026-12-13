@@ -11,6 +11,10 @@ and returns typed content (text, a table, a tree, a picture or a board game) tha
 in both apps, with plain text for Find and Ask. The whole file is [at the end of this
 page](#the-whole-file), word for word: a test fails when this page and the file differ.
 
+> **Being replaced.** The interactive contract, `coxswain:preview@0.2.0`, is designed in
+> [Interactive previews, one contract](interactive.md) (#1325); this page is the one the apps run
+> until it is built.
+
 ## Contents
 
 - [The shape](#the-shape)
@@ -313,4 +317,4 @@ and compiled once, at install, in a few seconds
 with `jco componentize … --disable http fetch-event`, since the sealed WASI gives no `wasi:http`.
 
 ---
-[← Previous: The manifest](manifest.md) · [Next: The security model →](security.md)
+[← Previous: The manifest](manifest.md) · [Next: Interactive previews, one contract →](interactive.md)

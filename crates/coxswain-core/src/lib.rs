@@ -137,6 +137,7 @@ pub mod modules;
 pub mod view;
 pub mod viewers;
 pub mod viruses;
+pub mod work;
 #[cfg(any(all(unix, not(any(target_os = "macos", target_os = "ios"))), all(test, unix)))]
 mod xdg_trash;
 #[cfg(feature = "games")]
@@ -228,8 +229,11 @@ pub(crate) fn slow_test_machine() -> bool {
 /// both timed here and now, so a slow or busy machine slows both alike and only the ratio
 /// counts. Busy moments only ever add time, so each is tried again, up to five times, and the
 /// least time of each is compared. Each should take some milliseconds at least, to be measured.
+/// `times` may be a fraction: the speed gate's tripwire allows a migrated preview 1.25 times the
+/// old one's (`tests/preview_speed.rs`).
 #[doc(hidden)]
-pub fn assert_costs_at_most(times: u32, mut good: impl FnMut(), mut bad: impl FnMut()) {
+pub fn assert_costs_at_most(times: impl Into<f64>, mut good: impl FnMut(), mut bad: impl FnMut()) {
+    let times = times.into();
     let time = |f: &mut dyn FnMut()| {
         let t = std::time::Instant::now();
         f();
@@ -239,7 +243,7 @@ pub fn assert_costs_at_most(times: u32, mut good: impl FnMut(), mut bad: impl Fn
     for _ in 0..5 {
         g = g.min(time(&mut good));
         b = b.min(time(&mut bad));
-        if b <= g * times {
+        if b.as_secs_f64() <= g.as_secs_f64() * times {
             return;
         }
     }
