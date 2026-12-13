@@ -84,7 +84,8 @@ cargo test --release -p coxswain-core --test preview_speed -- --ignored --nocapt
   jump to the end (the last screen; the PGN's last game on its board).
 - **Two counts**, each from the file's open to the scenario's end, so a preview may do its work
   later than the old one, never more of it: bytes read, and items made (entries decoded, rows,
-  games parsed, pages). The bytes are the process's own (`work::process_bytes_read`, Linux's
+  games parsed, pages; for today's previews counted by the test from what they return and the
+  directory they read whole, for a migrated one by its own `Work`). The bytes are the process's own (`work::process_bytes_read`, Linux's
   `rchar`): today's previews have no handle to count on, and a test binary of one test reads
   them alone. A preview on the contract also counts on its own handle (`work::Work`: its
   `Files` owns one, shared with its reader threads; `Work::counted` wraps a reader), which unit

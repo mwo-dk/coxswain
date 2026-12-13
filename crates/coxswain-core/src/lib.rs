@@ -135,8 +135,8 @@ pub mod wc;
 pub mod modules;
 pub mod view;
 pub mod viewers;
-pub mod work;
 pub mod viruses;
+pub mod work;
 #[cfg(any(all(unix, not(any(target_os = "macos", target_os = "ios"))), all(test, unix)))]
 mod xdg_trash;
 #[cfg(feature = "games")]

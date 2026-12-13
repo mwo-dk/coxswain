@@ -50,7 +50,9 @@ impl Work {
     }
 }
 
-/// A reader whose bytes read are counted in a `Work` (`Work::counted`).
+/// A reader whose bytes read are counted in a `Work` (`Work::counted`): what its caller took. Over
+/// a buffered reader that is less than the system read ahead (`process_bytes_read`), so a
+/// baseline is only ever compared with the same kind of count.
 pub struct Counted<R> {
     inner: R,
     work: Work,
