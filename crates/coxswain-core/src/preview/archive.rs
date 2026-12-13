@@ -37,6 +37,8 @@ const PAGE: u32 = 16;
 
 /// The button that asks for a locked archive's password.
 const UNLOCK: &str = "unlock";
+/// The button that lists a large compressed archive.
+const LIST: &str = "list";
 
 /// The most of a picked entry shown: its first 64 KiB.
 const ENTRY_MAX: u64 = 64 * 1024;
@@ -85,46 +87,62 @@ impl Tree {
         let mut parents: Vec<u32> = Vec::with_capacity(listing.len());
         let mut roots = vec![];
         {
-            let mut by_path: HashMap<&str, u32> = HashMap::new();
+            // Folders by their whole name; files only when the archive gives their name twice.
+            let twice: std::collections::HashSet<&str> = listing.twice().iter().map(String::as_str).collect();
+            let mut folders: HashMap<&str, u32> = HashMap::new();
+            let mut files: HashMap<&str, u32> = HashMap::new();
+            // The folder of the last entry: the next is in it, as a rule.
+            let mut last: (&str, u32) = ("", TOP);
             for i in 0..listing.len() {
                 let it = listing.get(i);
                 let name = it.name;
-                // Each folder on its way, made once.
-                let mut parent = TOP;
-                for (cut, _) in name.match_indices('/') {
-                    let at = &name[..cut];
-                    if at.is_empty() {
-                        continue;
-                    }
-                    parent = match by_path.get(at) {
-                        Some(&n) if nodes[n as usize].dir => n,
-                        // A file of a folder's name: the folder is made beside it.
-                        _ => {
-                            let n = nodes.len() as u32;
-                            nodes.push(Node { item: i as u32, len: cut as u32, size: 0, modified: 0, dir: true, children: vec![], sorted: None });
-                            parents.push(parent);
-                            add(&mut nodes, &mut roots, parent, n);
-                            by_path.insert(at, n);
-                            n
+                let at = name.rfind('/').map_or("", |cut| &name[..cut]);
+                let parent = if at == last.0 {
+                    last.1
+                } else {
+                    // Each folder on its way, made once.
+                    let mut parent = TOP;
+                    for (cut, _) in name.match_indices('/') {
+                        let path = &name[..cut];
+                        if path.is_empty() {
+                            continue;
                         }
-                    };
-                }
-                match by_path.get(name).copied() {
+                        parent = match folders.get(path) {
+                            Some(&n) => n,
+                            None => {
+                                let n = nodes.len() as u32;
+                                nodes.push(Node { item: i as u32, len: cut as u32, size: 0, modified: 0, dir: true, children: vec![], sorted: None });
+                                parents.push(parent);
+                                add(&mut nodes, &mut roots, parent, n);
+                                folders.insert(path, n);
+                                n
+                            }
+                        };
+                    }
+                    last = (at, parent);
+                    parent
+                };
+                let known = if it.dir { folders.get(name) } else if twice.contains(name) { files.get(name) } else { None };
+                match known.copied() {
                     // A folder named again, or a name given twice: the later one's facts.
-                    Some(n) if nodes[n as usize].dir == it.dir => {
+                    Some(n) => {
                         let node = &mut nodes[n as usize];
                         node.modified = it.modified;
                         if !it.dir {
                             (node.item, node.len, node.size) = (i as u32, name.len() as u32, if it.link { 0 } else { it.size });
                         }
                     }
-                    _ => {
+                    None => {
                         let n = nodes.len() as u32;
                         let size = if it.dir || it.link { 0 } else { it.size };
                         nodes.push(Node { item: i as u32, len: name.len() as u32, size, modified: it.modified, dir: it.dir, children: vec![], sorted: None });
                         parents.push(parent);
                         add(&mut nodes, &mut roots, parent, n);
-                        by_path.insert(name, n);
+                        if it.dir {
+                            folders.insert(name, n);
+                        } else if twice.contains(name) {
+                            files.insert(name, n);
+                        }
                     }
                 }
             }
@@ -236,6 +254,7 @@ struct Texts {
     columns: [String; 2],
     unlock: String,
     unlock_prompt: String,
+    list: String,
 }
 
 impl Texts {
@@ -245,6 +264,7 @@ impl Texts {
             columns: [crate::t!("details.col.size"), crate::t!("details.col.modified")],
             unlock: crate::t!("archive.preview_unlock"),
             unlock_prompt: crate::t!("archive.locked_label"),
+            list: crate::t!("preview.archive_list"),
         }
     }
 }
@@ -263,6 +283,8 @@ pub struct Archive {
     note: Vec<String>,
     /// Its names are locked: the password button.
     locked: bool,
+    /// Too large to unpack for a look: listed only with the list button.
+    waits: bool,
     sort: Option<(u32, bool)>,
     /// The tree's revision: a new one for each sort.
     revision: u32,
@@ -278,7 +300,14 @@ pub struct Archive {
 impl Archive {
     /// Whether this session shows `kind` for `path`: a file on the disk, its module on.
     pub fn reads(path: &Path, kind: &str) -> bool {
-        matches!(kind, "archive" | "disk_image") && crate::modules::off_for(kind).is_none() && path.is_file()
+        let disk = kind == "disk_image";
+        (kind == "archive" || disk)
+            && crate::modules::off_for(kind).is_none()
+            && path.is_file()
+            // Only on the disk: a file only in the cloud is not downloaded for a look.
+            && !crate::cloud::unasked(path)
+            // A .vhd or .img that is none (VHDL source) is no disk image.
+            && (!disk || crate::disk_image::sure(path) || crate::disk_image::facts(path).is_some())
     }
 
     fn list(&mut self) {
@@ -287,6 +316,12 @@ impl Archive {
         self.locked = false;
         self.tree = None;
         if self.what == What::Disk && !archive::opens(&self.path) {
+            return;
+        }
+        // A compressed tar (or container image) too large to unpack whose list is not kept: a
+        // cursor resting on it unpacks nothing, until the button is pressed.
+        if self.waits {
+            self.note.push(crate::t!("preview.archive_waits"));
             return;
         }
         match archive::listed(&self.path, &work) {
@@ -367,6 +402,8 @@ impl Preview for Archive {
             What::Archive if archive::is_image(&path) => crate::container_image::facts(&path).unwrap_or_default(),
             What::Archive => vec![],
         };
+        let size = std::fs::metadata(&path).map_or(0, |m| m.len());
+        let waits = what == What::Archive && archive::waits_to_be_opened(&path, size);
         let mut a = Archive {
             texts: Texts::new(&path),
             files,
@@ -376,6 +413,7 @@ impl Preview for Archive {
             fields,
             note: vec![],
             locked: false,
+            waits,
             sort: None,
             revision: 0,
             entry: None,
@@ -421,6 +459,12 @@ impl Preview for Archive {
                 self.revision = self.revision.wrapping_add(1);
                 Ok(Next::View)
             }
+            Event::Press(LIST, _) if self.waits => {
+                self.waits = false;
+                self.list();
+                self.revision = self.revision.wrapping_add(1);
+                Ok(Next::View)
+            }
             Event::Press(UNLOCK, Some(password)) if self.locked && !password.is_empty() => {
                 archive::remember(&self.path, password);
                 self.entry = None;
@@ -442,7 +486,7 @@ impl Preview for Archive {
         if !self.note.is_empty() {
             parts.push((NOTE, 1));
         }
-        if self.locked {
+        if self.locked || self.waits {
             parts.push((BUTTONS, 1));
         }
         if self.tree.is_some() {
@@ -487,12 +531,16 @@ impl Preview for Archive {
                 }
                 BUTTONS => {
                     let start = out.buttons.len() as u32;
-                    out.buttons.push(Button {
-                        id: UNLOCK.into(),
-                        label: self.texts.unlock.as_str().into(),
-                        key: "".into(),
-                        enabled: true,
-                        prompt: self.texts.unlock_prompt.as_str().into(),
+                    out.buttons.push(if self.waits {
+                        Button { id: LIST.into(), label: self.texts.list.as_str().into(), key: "".into(), enabled: true, prompt: "".into() }
+                    } else {
+                        Button {
+                            id: UNLOCK.into(),
+                            label: self.texts.unlock.as_str().into(),
+                            key: "".into(),
+                            enabled: true,
+                            prompt: self.texts.unlock_prompt.as_str().into(),
+                        }
                     });
                     out.block(BUTTONS, 0, Block::Buttons { buttons: start..start + 1 });
                 }
@@ -609,7 +657,7 @@ pub struct Comic {
 impl Comic {
     /// Whether this session shows `kind` for `path`: a comic on the disk, its module on.
     pub fn reads(path: &Path, kind: &str) -> bool {
-        kind == "comic" && crate::modules::off_for(kind).is_none() && path.is_file()
+        kind == "comic" && crate::modules::off_for(kind).is_none() && path.is_file() && !crate::cloud::unasked(path)
     }
 
     /// Page `n` read out of the comic, unless it is the one read last.
@@ -648,8 +696,7 @@ impl Preview for Comic {
         let path = path_of(&files)?;
         let (pages, note) = match archive::listed(&path, files.work()) {
             Ok(l) => {
-                let mut pages: Vec<String> = l.iter().filter(|e| !e.dir && crate::pictures::is_page(Path::new(e.name))).map(|e| e.name.to_string()).collect();
-                pages.sort_by_cached_key(|n| crate::collate::key(n));
+                let pages = l.pages();
                 let note = pages.is_empty().then(|| crate::t!("preview.comic_empty"));
                 (pages, note)
             }

@@ -5693,5 +5693,7 @@
  "pdf.not_drawn": "Ezin izan da orri hau marraztu.",
  "feature.preview_documents.try5": "Terminaleko aplikazioa: {view} PDF batean haren orriak pantaila osoan irekitzen ditu. Irudiak fitxak orri bakoitza marrazten du, Testua fitxak bere hitzak ematen ditu; Ezkerrak eta Eskuinak orria pasatzen dute, eta Joan orrira {action_menu}-n dago.",
  "pdf.not_read": "Ezin izan da orri hau irakurri.",
- "pdf.bytes": "Byteak"
+ "pdf.bytes": "Byteak",
+ "preview.archive_waits": "Artxibo konprimitu handia: zerrenda eskatzen duzunean bakarrik irakurtzen da, osorik deskonprimitu behar baita.",
+ "preview.archive_list": "Zerrendatu edukia"
 }

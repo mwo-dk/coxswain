@@ -5791,5 +5791,7 @@
  "pdf.not_drawn": "No se pudo dibujar esta página.",
  "feature.preview_documents.try5": "App de terminal: {view} sobre un PDF abre sus páginas a pantalla completa. La pestaña Imágenes dibuja cada página, la pestaña Texto da sus palabras; Izquierda y Derecha pasan de página, e Ir a la página está en {action_menu}.",
  "pdf.not_read": "No se pudo leer esta página.",
- "pdf.bytes": "Bytes"
+ "pdf.bytes": "Bytes",
+ "preview.archive_waits": "Un archivo comprimido grande: su lista se lee solo cuando lo pedís, porque eso lo descomprime entero.",
+ "preview.archive_list": "Listar el contenido"
 }

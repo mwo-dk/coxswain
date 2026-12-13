@@ -5693,5 +5693,7 @@
  "pdf.not_drawn": "Seda lehekülge ei saanud joonistada.",
  "feature.preview_documents.try5": "Terminalirakendus: {view} PDF-il avab selle leheküljed täisekraanil. Vaheleht Pildid joonistab iga lehekülje, vaheleht Tekst näitab selle sõnu; Vasak ja Parem pööravad lehte ning Mine lehele on menüüs {action_menu}.",
  "pdf.not_read": "Seda lehekülge ei saanud lugeda.",
- "pdf.bytes": "Baidid"
+ "pdf.bytes": "Baidid",
+ "preview.archive_waits": "Suur pakitud arhiiv: selle loend loetakse alles siis, kui seda palute, sest selleks pakitakse kogu arhiiv lahti.",
+ "preview.archive_list": "Näita sisu"
 }

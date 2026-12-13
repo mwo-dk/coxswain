@@ -59,6 +59,18 @@ const BASELINE: &[(&str, &str, u64, u64)] = &[
     ("zip-preview", "open", 15489405, 201205),
     ("zip-preview", "scroll", 15489521, 251206),
     ("zip-preview", "end", 15489637, 251206),
+    ("solid-7z", "open", 65480, 13022),
+    ("solid-7z", "scroll", 65601, 18023),
+    ("solid-7z", "end", 65722, 18023),
+    ("solid-7z-preview", "open", 65480, 13022),
+    ("solid-7z-preview", "scroll", 65601, 18023),
+    ("solid-7z-preview", "end", 65722, 18023),
+    ("tar-zst", "open", 231683, 13022),
+    ("tar-zst", "scroll", 231804, 18023),
+    ("tar-zst", "end", 231925, 18023),
+    ("tar-zst-preview", "open", 231683, 13022),
+    ("tar-zst-preview", "scroll", 231804, 18023),
+    ("tar-zst-preview", "end", 231925, 18023),
     ("pdf-flat-xref-table", "open", 710046, 1),
     ("pdf-flat-xref-table", "scroll", 1420092, 22),
     ("pdf-flat-xref-table", "end", 2130138, 2022),
@@ -306,6 +318,17 @@ fn zip(dir: &Path, got: &mut Vec<(String, String, u64, u64)>) {
     std::fs::rename(&path, &again).unwrap();
     let largest = archive_preview(&again, "zip-preview", "largest", got);
     assert_eq!(largest, LARGEST as u64);
+    // A tripwire beside the counts, for a cost they miss (a copy, the tree made at open): the
+    // preview's three scenarios against the browse path's, both with the zip's list kept.
+    coxswain_core::assert_costs_at_most(
+        1.25,
+        || {
+            let (root, _) = coxswain_core::archive::listing(&again, "").unwrap();
+            let (largest, _) = coxswain_core::archive::listing(&again, "largest").unwrap();
+            assert!(root.len() > SCREEN && largest.len() > LARGEST);
+        },
+        || assert_eq!(archive_preview(&again, "zip-timed", "largest", &mut vec![]), LARGEST as u64),
+    );
     std::fs::remove_file(&again).unwrap();
 }
 

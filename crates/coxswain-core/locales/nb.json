@@ -5693,5 +5693,7 @@
  "pdf.not_drawn": "Denne siden kunne ikke tegnes.",
  "feature.preview_documents.try5": "Terminalappen: {view} på en PDF åpner sidene i fullskjerm. Fanen Bilder tegner hver side, fanen Tekst gir ordene; Venstre og Høyre blar, og Gå til side finnes i {action_menu}.",
  "pdf.not_read": "Denne siden kunne ikke leses.",
- "pdf.bytes": "Byte"
+ "pdf.bytes": "Byte",
+ "preview.archive_waits": "Et stort komprimert arkiv: listen leses bare når du ber om det, siden det pakker ut hele arkivet.",
+ "preview.archive_list": "Vis innholdet"
 }

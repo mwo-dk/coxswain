@@ -478,13 +478,7 @@ pub fn is_comic(path: &Path) -> bool {
 
 /// The pages of a comic: its pictures, in the order of their names (`collate`: 2 before 10).
 pub fn pages(comic: &Path) -> io::Result<Vec<String>> {
-    let mut v: Vec<String> = items(comic)?
-        .iter()
-        .filter(|it| !it.dir && crate::pictures::is_page(Path::new(it.name)))
-        .map(|it| it.name.to_string())
-        .collect();
-    v.sort_by_cached_key(|n| crate::collate::key(n));
-    Ok(v)
+    Ok(listed(comic, &Work::default())?.pages())
 }
 
 /// The messages of a mailbox, from the last look when it has not changed since.
@@ -2870,11 +2864,15 @@ fn items_in(archive: &Path, work: &Work) -> io::Result<Arc<Items>> {
 /// preview's tree is made from it (`preview::archive`). What is read to list them, the first
 /// time, is counted in `work`.
 pub fn listed(path: &Path, work: &Work) -> io::Result<Listing> {
-    items_in(path, work).map(Listing)
+    let items = items_in(path, work)?;
+    let st = stamp(path)?;
+    let known = TWICE.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(p, s, ..)| p == path && *s == st).map(|t| t.2.clone());
+    let twice = known.unwrap_or_else(|| twice_of(&items).into_iter().map(str::to_string).collect());
+    Ok(Listing(items, twice))
 }
 
 /// The entries of one archive, in its order; shared with browsing's kept list.
-pub struct Listing(Arc<Items>);
+pub struct Listing(Arc<Items>, Arc<[String]>);
 
 /// One entry of a [`Listing`]: its whole name inside the archive (`/` between folders).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2898,8 +2896,20 @@ impl Listing {
         self.0.len() == 0
     }
 
+    /// The names of files the archive gives more than once, sorted (most give none).
+    pub fn twice(&self) -> &[String] {
+        &self.1
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = Listed<'_>> + '_ {
         self.0.iter().map(Listed::of)
+    }
+
+    /// A comic's pages: its pictures, in the order of their names (`collate`: 2 before 10).
+    pub fn pages(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.iter().filter(|e| !e.dir && crate::pictures::is_page(Path::new(e.name))).map(|e| e.name.to_string()).collect();
+        v.sort_by_cached_key(|n| crate::collate::key(n));
+        v
     }
 
     /// The entry at `i`, below [`Listing::len`].

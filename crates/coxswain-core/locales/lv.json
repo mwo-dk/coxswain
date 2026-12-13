@@ -5791,5 +5791,7 @@
  "pdf.not_drawn": "Šo lapu nevarēja uzzīmēt.",
  "feature.preview_documents.try5": "Termināļa lietotne: {view} uz PDF atver tā lapas pilnekrānā. Cilne Attēli zīmē katru lapu, cilne Teksts dod tās vārdus; Pa kreisi un Pa labi šķir lapas, un Iet uz lapu ir izvēlnē {action_menu}.",
  "pdf.not_read": "Šo lapu nevarēja nolasīt.",
- "pdf.bytes": "Baiti"
+ "pdf.bytes": "Baiti",
+ "preview.archive_waits": "Liels saspiests arhīvs: tā saraksts tiek nolasīts tikai pēc pieprasījuma, jo tam jāatspiež viss arhīvs.",
+ "preview.archive_list": "Rādīt saturu"
 }

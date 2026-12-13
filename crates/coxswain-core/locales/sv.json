@@ -5693,5 +5693,7 @@
  "pdf.not_drawn": "Den här sidan kunde inte ritas.",
  "feature.preview_documents.try5": "Terminalappen: {view} på en PDF öppnar dess sidor i helskärm. Fliken Bilder ritar varje sida, fliken Text visar dess ord; Vänster och Höger bläddrar, och Gå till sida finns i {action_menu}.",
  "pdf.not_read": "Den här sidan kunde inte läsas.",
- "pdf.bytes": "Byte"
+ "pdf.bytes": "Byte",
+ "preview.archive_waits": "Ett stort komprimerat arkiv: listan läses bara när du ber om det, eftersom hela arkivet då packas upp.",
+ "preview.archive_list": "Visa innehållet"
 }

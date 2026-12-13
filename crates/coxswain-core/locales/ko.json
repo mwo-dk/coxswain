@@ -5595,5 +5595,7 @@
  "pdf.not_drawn": "이 페이지를 그리지 못했습니다.",
  "feature.preview_documents.try5": "터미널 앱: PDF에서 {view}를 누르면 페이지가 전체 화면으로 열립니다. 그림 탭은 각 페이지를 그리고 텍스트 탭은 그 글자를 보여 줍니다. 왼쪽과 오른쪽 키로 페이지를 넘기고, 페이지로 이동은 {action_menu}에 있습니다.",
  "pdf.not_read": "이 페이지를 읽지 못했습니다.",
- "pdf.bytes": "바이트"
+ "pdf.bytes": "바이트",
+ "preview.archive_waits": "큰 압축 아카이브입니다. 목록을 읽으려면 전체를 풀어야 하므로 요청할 때만 읽습니다.",
+ "preview.archive_list": "내용 나열"
 }

@@ -5606,5 +5606,7 @@
  "pdf.not_drawn": "无法绘制此页。",
  "feature.preview_documents.try5": "终端应用程序：在 PDF 上按 {view} 会以全屏打开其页面。“图片”标签绘出每一页，“文字”标签显示其文字；左右键翻页，“前往页面”在 {action_menu} 中。",
  "pdf.not_read": "无法读取此页。",
- "pdf.bytes": "字节"
+ "pdf.bytes": "字节",
+ "preview.archive_waits": "大型压缩归档：只有在你要求时才读取其列表，因为这需要解压整个归档。",
+ "preview.archive_list": "列出内容"
 }

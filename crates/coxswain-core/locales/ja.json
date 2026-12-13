@@ -5595,5 +5595,7 @@
  "pdf.not_drawn": "このページを描画できませんでした。",
  "feature.preview_documents.try5": "ターミナルアプリ: PDF で {view} を押すとページを全画面で開きます。「画像」タブは各ページを描き、「テキスト」タブはその文字を示します。左右キーでページをめくり、「ページへ移動」は {action_menu} にあります。",
  "pdf.not_read": "このページを読めませんでした。",
- "pdf.bytes": "バイト"
+ "pdf.bytes": "バイト",
+ "preview.archive_waits": "大きな圧縮アーカイブです。一覧を読むと全体を展開するため、求められたときだけ読みます。",
+ "preview.archive_list": "中身を一覧表示"
 }

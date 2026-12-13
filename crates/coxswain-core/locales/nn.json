@@ -5693,5 +5693,7 @@
  "pdf.not_drawn": "Denne sida kunne ikkje teiknast.",
  "feature.preview_documents.try5": "Terminalappen: {view} på ein PDF opnar sidene i fullskjerm. Fana Bilete teiknar kvar side, fana Tekst gjev orda; Venstre og Høgre blar, og Gå til side finst i {action_menu}.",
  "pdf.not_read": "Denne sida kunne ikkje lesast.",
- "pdf.bytes": "Byte"
+ "pdf.bytes": "Byte",
+ "preview.archive_waits": "Eit stort komprimert arkiv: lista blir berre lesen når du ber om det, sidan det pakkar ut heile arkivet.",
+ "preview.archive_list": "Vis innhaldet"
 }

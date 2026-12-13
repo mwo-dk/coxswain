@@ -5791,5 +5791,7 @@
  "pdf.not_drawn": "Non è stato possibile disegnare questa pagina.",
  "feature.preview_documents.try5": "App da terminale: {view} su un PDF ne apre le pagine a schermo intero. La scheda Immagini disegna ogni pagina, la scheda Testo ne dà le parole; Sinistra e Destra girano pagina, e Vai alla pagina è in {action_menu}.",
  "pdf.not_read": "Non è stato possibile leggere questa pagina.",
- "pdf.bytes": "Byte"
+ "pdf.bytes": "Byte",
+ "preview.archive_waits": "Un grande archivio compresso: il suo elenco si legge solo quando lo chiedi, perché va decompresso tutto.",
+ "preview.archive_list": "Elenca il contenuto"
 }

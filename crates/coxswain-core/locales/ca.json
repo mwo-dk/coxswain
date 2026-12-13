@@ -5791,5 +5791,7 @@
  "pdf.not_drawn": "No s’ha pogut dibuixar aquesta pàgina.",
  "feature.preview_documents.try5": "Aplicació de terminal: {view} sobre un PDF n’obre les pàgines a pantalla completa. La pestanya Imatges dibuixa cada pàgina, la pestanya Text en dona les paraules; Esquerra i Dreta passen pàgina, i Ves a la pàgina és a {action_menu}.",
  "pdf.not_read": "No s’ha pogut llegir aquesta pàgina.",
- "pdf.bytes": "Bytes"
+ "pdf.bytes": "Bytes",
+ "preview.archive_waits": "Un arxiu comprimit gran: la seva llista només es llegeix quan ho demanes, perquè cal desempaquetar-lo tot.",
+ "preview.archive_list": "Llista'n el contingut"
 }

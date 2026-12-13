@@ -5693,5 +5693,7 @@
  "pdf.not_drawn": "Diese Seite konnte nicht gezeichnet werden.",
  "feature.preview_documents.try5": "Terminal-App: {view} auf einer PDF öffnet ihre Seiten im Vollbild. Der Reiter Bilder zeichnet jede Seite, der Reiter Text zeigt ihre Wörter; Links und Rechts blättern, und Gehe zu Seite steht in {action_menu}.",
  "pdf.not_read": "Diese Seite konnte nicht gelesen werden.",
- "pdf.bytes": "Bytes"
+ "pdf.bytes": "Bytes",
+ "preview.archive_waits": "Ein großes komprimiertes Archiv: Seine Liste wird erst gelesen, wenn Sie es wünschen, da dafür alles entpackt wird.",
+ "preview.archive_list": "Inhalt auflisten"
 }

@@ -5791,5 +5791,7 @@
  "pdf.not_drawn": "Šio puslapio nepavyko nupiešti.",
  "feature.preview_documents.try5": "Terminalo programa: {view} ant PDF atveria jo puslapius visame ekrane. Kortelė Paveikslai piešia kiekvieną puslapį, kortelė Tekstas rodo jo žodžius; Kairėn ir Dešinėn verčia puslapius, o Eiti į puslapį yra meniu {action_menu}.",
  "pdf.not_read": "Šio puslapio nepavyko perskaityti.",
- "pdf.bytes": "Baitai"
+ "pdf.bytes": "Baitai",
+ "preview.archive_waits": "Didelis suglaudintas archyvas: jo sąrašas skaitomas tik paprašius, nes tam reikia išskleisti visą archyvą.",
+ "preview.archive_list": "Rodyti turinį"
 }

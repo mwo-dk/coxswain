@@ -5693,5 +5693,7 @@
  "pdf.not_drawn": "Tätä sivua ei voitu piirtää.",
  "feature.preview_documents.try5": "Pääteohjelma: {view} PDF-tiedoston kohdalla avaa sen sivut koko näytölle. Kuvat-välilehti piirtää jokaisen sivun, Teksti-välilehti näyttää sen sanat; Vasen ja Oikea kääntävät sivua, ja Siirry sivulle on kohdassa {action_menu}.",
  "pdf.not_read": "Tätä sivua ei voitu lukea.",
- "pdf.bytes": "Tavut"
+ "pdf.bytes": "Tavut",
+ "preview.archive_waits": "Suuri pakattu arkisto: sen luettelo luetaan vasta pyynnöstä, koska se puretaan silloin kokonaan.",
+ "preview.archive_list": "Näytä sisältö"
 }

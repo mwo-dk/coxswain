@@ -5889,5 +5889,7 @@
  "pdf.not_drawn": "Nie udało się narysować tej strony.",
  "feature.preview_documents.try5": "Aplikacja terminalowa: {view} na pliku PDF otwiera jego strony na pełnym ekranie. Karta Obrazy rysuje każdą stronę, karta Tekst pokazuje jej słowa; Lewo i Prawo przewracają strony, a Przejdź do strony jest w {action_menu}.",
  "pdf.not_read": "Nie udało się odczytać tej strony.",
- "pdf.bytes": "Bajty"
+ "pdf.bytes": "Bajty",
+ "preview.archive_waits": "Duże skompresowane archiwum: jego lista jest czytana dopiero na żądanie, bo trzeba je wtedy całe rozpakować.",
+ "preview.archive_list": "Pokaż zawartość"
 }

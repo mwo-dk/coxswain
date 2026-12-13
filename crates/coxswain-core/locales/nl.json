@@ -5693,5 +5693,7 @@
  "pdf.not_drawn": "Deze pagina kon niet worden getekend.",
  "feature.preview_documents.try5": "Terminalapp: {view} op een pdf opent de pagina’s schermvullend. Het tabblad Afbeeldingen tekent elke pagina, het tabblad Tekst geeft de woorden; Links en Rechts slaan om, en Ga naar pagina staat in {action_menu}.",
  "pdf.not_read": "Deze pagina kon niet worden gelezen.",
- "pdf.bytes": "Bytes"
+ "pdf.bytes": "Bytes",
+ "preview.archive_waits": "Een groot gecomprimeerd archief: de lijst wordt pas gelezen als u erom vraagt, omdat het daarvoor helemaal wordt uitgepakt.",
+ "preview.archive_list": "Inhoud tonen"
 }

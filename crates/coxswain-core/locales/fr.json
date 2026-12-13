@@ -5791,5 +5791,7 @@
  "pdf.not_drawn": "Cette page n’a pas pu être dessinée.",
  "feature.preview_documents.try5": "Application terminal : {view} sur un PDF ouvre ses pages en plein écran. L’onglet Images dessine chaque page, l’onglet Texte en donne les mots ; Gauche et Droite tournent la page, et Aller à la page est dans {action_menu}.",
  "pdf.not_read": "Cette page n’a pas pu être lue.",
- "pdf.bytes": "Octets"
+ "pdf.bytes": "Octets",
+ "preview.archive_waits": "Une grande archive compressée : sa liste n’est lue que si vous le demandez, car il faut la décompresser entièrement.",
+ "preview.archive_list": "Lister le contenu"
 }

@@ -5704,5 +5704,7 @@
  "pdf.not_drawn": "This page could not be drawn.",
  "feature.preview_documents.try5": "Terminal app: {view} on a PDF opens its pages full screen. The Pictures tab draws each page, the Text tab gives its words; Left and Right turn the page, and Go to page is in {action_menu}.",
  "pdf.not_read": "This page could not be read.",
- "pdf.bytes": "Bytes"
+ "pdf.bytes": "Bytes",
+ "preview.archive_waits": "A large compressed archive: its list is read only when you ask, as that unpacks all of it.",
+ "preview.archive_list": "List what is inside"
 }

@@ -140,6 +140,12 @@ and shared with the panels), and only the rows on screen are made, so a folder o
 opens and scrolls as quickly as one of 50. A name the archive gives twice shows once, with the
 later file's size, as unpacking gives it.
 
+A compressed tar (or a container image) over 256 MB that was never opened is not unpacked just
+because the cursor rests on it: the preview says *A large compressed archive: its list is read
+only when you ask, as that unpacks all of it.* with the button *List what is inside* (also in
+**Shift+F10** and **F9**). Once listed, or opened with **Enter**, its list is kept and it shows
+at once.
+
 A container image shows its facts above the tree ([Facts](#facts)), a disk image its facts and,
 while it opens like a folder, the tree ([Disk images](../files/disk-images.md)). A comic is shown
 page by page ([Comics](old-formats.md#comics)).

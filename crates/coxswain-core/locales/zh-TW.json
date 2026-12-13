@@ -5606,5 +5606,7 @@
  "pdf.not_drawn": "無法繪製此頁。",
  "feature.preview_documents.try5": "終端機應用程式：在 PDF 上按 {view} 會以全螢幕開啟其頁面。「圖片」分頁繪出每一頁，「文字」分頁顯示其文字；左右鍵翻頁，「前往頁面」在 {action_menu} 中。",
  "pdf.not_read": "無法讀取此頁。",
- "pdf.bytes": "位元組"
+ "pdf.bytes": "位元組",
+ "preview.archive_waits": "大型壓縮封存檔：只有在你要求時才讀取其清單，因為這需要解壓整個封存檔。",
+ "preview.archive_list": "列出內容"
 }

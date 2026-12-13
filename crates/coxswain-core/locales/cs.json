@@ -5794,5 +5794,7 @@
  "pdf.not_drawn": "Tuto stranu se nepodařilo vykreslit.",
  "feature.preview_documents.try5": "Terminálová aplikace: {view} na PDF otevře jeho strany na celou obrazovku. Karta Obrázky vykreslí každou stranu, karta Text ukáže její slova; Vlevo a Vpravo listují a Přejít na stranu je v {action_menu}.",
  "pdf.not_read": "Tuto stranu se nepodařilo přečíst.",
- "pdf.bytes": "Bajty"
+ "pdf.bytes": "Bajty",
+ "preview.archive_waits": "Velký komprimovaný archiv: jeho seznam se čte, jen když o to požádáte, protože se přitom rozbalí celý.",
+ "preview.archive_list": "Vypsat obsah"
 }
