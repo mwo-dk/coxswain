@@ -5776,5 +5776,9 @@
  "preview.key.wrap": "A capo delle righe lunghe sì o no",
  "preview.key.pager": "Mostra il file nel tuo pager",
  "preview.key.edit": "Modifica il file",
- "preview.no_file_here": "Questa anteprima non ha un file suo da sfogliare o modificare"
+ "preview.no_file_here": "Questa anteprima non ha un file suo da sfogliare o modificare",
+ "preview.stopped": "Questa anteprima si è fermata: {why}",
+ "preview.reading": "Lettura…",
+ "preview.step": "Passo {n} di {count}",
+ "preview.open_in_browser": "Aprire questo indirizzo nel browser?"
 }

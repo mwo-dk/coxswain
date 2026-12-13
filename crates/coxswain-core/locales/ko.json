@@ -5580,5 +5580,9 @@
  "preview.key.wrap": "긴 줄 줄바꿈 켜기 또는 끄기",
  "preview.key.pager": "페이저에서 파일 보기",
  "preview.key.edit": "파일 편집",
- "preview.no_file_here": "이 미리 보기에는 페이저로 보거나 편집할 자체 파일이 없습니다"
+ "preview.no_file_here": "이 미리 보기에는 페이저로 보거나 편집할 자체 파일이 없습니다",
+ "preview.stopped": "이 미리 보기가 멈췄습니다: {why}",
+ "preview.reading": "읽는 중…",
+ "preview.step": "{count}단계 중 {n}단계",
+ "preview.open_in_browser": "이 주소를 브라우저에서 여시겠습니까?"
 }

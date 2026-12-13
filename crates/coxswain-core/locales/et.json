@@ -5678,5 +5678,9 @@
  "preview.key.wrap": "Pikkade ridade murdmine sisse või välja",
  "preview.key.pager": "Näita faili oma lehitsejas",
  "preview.key.edit": "Muuda faili",
- "preview.no_file_here": "Sellel eelvaatel pole oma faili, mida lehitseda või muuta"
+ "preview.no_file_here": "Sellel eelvaatel pole oma faili, mida lehitseda või muuta",
+ "preview.stopped": "See eelvaade peatus: {why}",
+ "preview.reading": "Loen…",
+ "preview.step": "Samm {n}/{count}",
+ "preview.open_in_browser": "Kas avada see aadress brauseris?"
 }

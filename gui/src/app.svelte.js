@@ -18,6 +18,9 @@ export const ui = $state({
   showHidden: true,
   showSidebar: true,
   showPreview: false,
+  /** A preview drawn in blocks that has the focus (Blocks.svelte): its keys for F1 (`help`) and
+   *  its buttons (`{ label, key, run }`) for the action menu, F9 and F1; null otherwise. */
+  preview: null,
   /** A log to follow once the preview pane shows it (the action Follow log). */
   followLog: "",
   sidebarW: 230,

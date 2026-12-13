@@ -5678,5 +5678,9 @@
  "preview.key.wrap": "Lange Zeilen umbrechen an oder aus",
  "preview.key.pager": "Die Datei im Pager zeigen",
  "preview.key.edit": "Die Datei bearbeiten",
- "preview.no_file_here": "Diese Vorschau hat keine eigene Datei zum Blättern oder Bearbeiten"
+ "preview.no_file_here": "Diese Vorschau hat keine eigene Datei zum Blättern oder Bearbeiten",
+ "preview.stopped": "Diese Vorschau wurde angehalten: {why}",
+ "preview.reading": "Wird gelesen…",
+ "preview.step": "Schritt {n} von {count}",
+ "preview.open_in_browser": "Diese Adresse im Browser öffnen?"
 }

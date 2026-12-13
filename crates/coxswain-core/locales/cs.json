@@ -5779,5 +5779,9 @@
  "preview.key.wrap": "Zalamování dlouhých řádků zapnout nebo vypnout",
  "preview.key.pager": "Zobrazit soubor ve vašem pageru",
  "preview.key.edit": "Upravit soubor",
- "preview.no_file_here": "Tento náhled nemá vlastní soubor k listování ani úpravám"
+ "preview.no_file_here": "Tento náhled nemá vlastní soubor k listování ani úpravám",
+ "preview.stopped": "Tento náhled se zastavil: {why}",
+ "preview.reading": "Čte se…",
+ "preview.step": "Krok {n} z {count}",
+ "preview.open_in_browser": "Otevřít tuto adresu v prohlížeči?"
 }

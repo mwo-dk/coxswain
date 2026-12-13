@@ -134,6 +134,21 @@ terminal app, so they are coarse there; sound, video, PDF pages and font samples
 in the desktop app only, and a web view (Netron, draw.io) is desktop only too. The keys, the
 texts and F1's entry are the same.
 
+In the desktop app the preview stays in the preview pane:
+
+- **Click** into the preview to give it the keys; the part with the focus has a thin outline in
+  the accent colour. **Esc** (when no question is open) gives the keys back to the panels and
+  leaves the pane open; the function keys work as everywhere.
+- **Click** a square, a point, a step or a marked part of a picture to pick it; a click on a row
+  or a node puts the cursor there and a double click picks it; a column's heading sorts by it.
+- A question opens as a small menu at the thing picked; click an option, or press **Esc** for
+  none.
+- A web address in a link is shown whole in a small box, *Open this address in your browser?*,
+  and opens only with **Open**; **Esc** or **Cancel** leaves it.
+- A preview from a plugin that stopped says *This preview stopped: …* with **Open again**.
+- **Shift+F10** and **F9** list the preview's buttons first, under *This preview*, while the
+  preview has the focus; **F1** lists its keys and buttons under *This preview*.
+
 ## Questions
 
 #### How do I move between the parts of a preview?
