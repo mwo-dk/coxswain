@@ -196,6 +196,57 @@ impl<R: Read> Read for In<R> {
     }
 }
 
+/// Where proposed changes and Undo's copies of them are kept: `proposed/` in Coxswain's cache
+/// folder, on disk (the temporary folder is often a small RAM disk, and gone after a crash),
+/// for this user alone. Copies of runs that ended (a crash) are swept on the way.
+pub fn kept_folder() -> std::io::Result<PathBuf> {
+    #[cfg(test)]
+    keep_in(std::env::temp_dir().join(format!("coxswain-test-proposed-{}", std::process::id())));
+    let base = match KEPT_IN.get() {
+        Some(b) => b.clone(),
+        None => crate::helper::folder().ok_or_else(|| std::io::Error::other(t!("err.no_cache_folder")))?.join("proposed"),
+    };
+    if let Some(up) = base.parent() {
+        std::fs::create_dir_all(up)?;
+    }
+    match crate::fs::private_dir(&base) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e),
+    }
+    // Only a folder of this user's own, closed to others, never through a link.
+    let m = std::fs::symlink_metadata(&base)?;
+    if !m.is_dir() {
+        return Err(pinned::changed());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        // SAFETY: geteuid has no preconditions.
+        if m.uid() != unsafe { libc::geteuid() } || m.mode() & 0o077 != 0 {
+            return Err(pinned::changed());
+        }
+    }
+    crate::replace::sweep_in(&base);
+    Ok(base)
+}
+
+/// Another folder for the copies, for the whole run: the apps' tests, which must not write in
+/// the user's own cache. The first call wins.
+#[doc(hidden)]
+pub fn keep_in(dir: PathBuf) {
+    let _ = KEPT_IN.set(dir);
+}
+
+static KEPT_IN: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// At start: copies kept by runs that ended without tidying (a crash) removed.
+pub fn sweep() {
+    if let Some(base) = crate::helper::folder().map(|d| d.join("proposed")).filter(|b| b.is_dir()) {
+        crate::replace::sweep_in(&base);
+    }
+}
+
 /// A new file in `dir`, for this user alone, never one that is there.
 fn private_file(path: &Path) -> std::io::Result<std::fs::File> {
     let mut o = std::fs::OpenOptions::new();
@@ -246,11 +297,11 @@ pub fn stage(seen: &Seen, proposal: &Proposal, fetch: impl FnMut(u64, &mut Vec<u
         Change::Whole(n) | Change::NewFile(_, n) => *n,
     };
     let kept = if matches!(proposal.change, Change::NewFile(..)) { 0 } else { seen.size() };
-    let temp = std::env::temp_dir();
-    if !room(&temp, whole.saturating_add(kept)) || !room(target.parent().unwrap_or(Path::new(".")), whole) {
+    let base = kept_folder().map_err(|_| no("replace.no_keep"))?;
+    if !room(&base, whole.saturating_add(kept)) || !room(target.parent().unwrap_or(Path::new(".")), whole) {
         return Err(no("propose.no_room"));
     }
-    let dir = crate::replace::keep_dir().map_err(|_| no("replace.no_keep"))?;
+    let dir = crate::replace::keep_dir_in(&base).map_err(|_| no("replace.no_keep"))?;
     let gone = |e: String| {
         crate::replace::release(&dir);
         let _ = std::fs::remove_dir_all(&dir);

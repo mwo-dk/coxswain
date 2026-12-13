@@ -778,6 +778,8 @@ mod tests {
     }
 
     fn demo(name: &str) -> (Open<Demo>, Gone) {
+        // Proposed changes kept in the temporary folder, never in the user's cache.
+        coxswain_core::preview::propose::keep_in(std::env::temp_dir().join(format!("coxswain-gui-proposed-{}", std::process::id())));
         let f = std::env::temp_dir().join(format!("coxswain-blocks-{name}-{}", std::process::id()));
         std::fs::write(&f, b"0123456789").unwrap();
         let host = Host::<Demo>::open(Files::path(&f), "demo", Offer::desktop("en-GB", 800, 600), Instant::now()).unwrap();

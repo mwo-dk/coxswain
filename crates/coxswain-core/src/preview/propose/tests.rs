@@ -306,3 +306,26 @@ fn a_file_written_over_right_after_save_is_not_taken_as_the_sessions() {
     assert!(s.save().is_err());
     assert_eq!(read(&p), b"someone else's, longer");
 }
+
+#[test]
+fn the_copy_is_kept_on_disk_in_a_folder_of_its_own_and_an_ended_runs_is_swept() {
+    let d = Dir::new("kept", false);
+    let (_, seen) = file(&d, "a.txt", b"abc");
+    let s = stage(&seen, &proposal(Change::Whole(1)), giving(b"x")).unwrap();
+    let base = kept_folder().unwrap();
+    assert!(s.new.starts_with(&base));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&base).unwrap().permissions().mode() & 0o777, 0o700);
+    }
+    s.discard();
+    // One a crashed run left (no lock held): gone on the next proposal.
+    let left = base.join("coxswain-replace-1_deadbeef-0000000000000000");
+    std::fs::create_dir(&left).unwrap();
+    std::fs::write(left.join("new"), b"x").unwrap();
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    std::fs::File::open(&left).unwrap().set_modified(old).unwrap();
+    stage(&seen, &proposal(Change::Whole(1)), giving(b"x")).unwrap().discard();
+    assert!(!left.exists());
+}

@@ -436,6 +436,12 @@ pub(crate) fn release(dir: &Path) {
 /// only then given its own, so a folder under a `coxswain-replace-` name is always locked while
 /// its run lives, and `sweep` can take one that is not at once.
 pub(crate) fn keep_dir() -> std::io::Result<PathBuf> {
+    keep_dir_in(&std::env::temp_dir())
+}
+
+/// As `keep_dir`, in `base` (a preview's proposed change keeps its copies in the cache folder,
+/// on disk: the temporary folder is often a small RAM disk).
+pub(crate) fn keep_dir_in(base: &Path) -> std::io::Result<PathBuf> {
     static RUN: AtomicUsize = AtomicUsize::new(0);
     let mut last = std::io::Error::from(std::io::ErrorKind::AlreadyExists);
     for _ in 0..16 {
@@ -443,9 +449,9 @@ pub(crate) fn keep_dir() -> std::io::Result<PathBuf> {
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
         let salt = blake3::hash(format!("{}-{n}-{nanos}-{:p}", std::process::id(), &last).as_bytes()).to_hex();
         let name = format!("coxswain-replace-{}-{}", crate::spill::run(), &salt[..16]);
-        let dir = std::env::temp_dir().join(&name);
+        let dir = base.join(&name);
         #[cfg(unix)]
-        let making = std::env::temp_dir().join(format!(".making-{name}"));
+        let making = base.join(format!(".making-{name}"));
         #[cfg(not(unix))]
         let making = dir.clone();
         match private_dir(&making) {
@@ -522,17 +528,21 @@ pub(crate) fn kept_dirs() -> Vec<PathBuf> {
 /// Folders kept by runs of an app that has ended (it can undo them no more): removed, when they
 /// are this user's own and no running app holds their lock.
 pub(crate) fn sweep() {
+    sweep_in(&std::env::temp_dir());
+}
+
+/// As `sweep`, in `tmp` (where `keep_dir_in` made them).
+pub(crate) fn sweep_in(tmp: &Path) {
     #[cfg(unix)]
     {
         use std::os::fd::AsRawFd;
         use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-        let tmp = std::env::temp_dir();
         // Only where no one else may rename what is ours: a sticky folder, or one only we write.
-        let Ok(t) = std::fs::metadata(&tmp) else { return };
+        let Ok(t) = std::fs::metadata(tmp) else { return };
         if t.mode() & 0o1000 == 0 && t.mode() & 0o022 != 0 {
             return;
         }
-        let Ok(rd) = std::fs::read_dir(&tmp) else { return };
+        let Ok(rd) = std::fs::read_dir(tmp) else { return };
         // SAFETY: geteuid has no preconditions.
         let me = unsafe { libc::geteuid() };
         let own = format!("coxswain-replace-{}-", crate::spill::run());
@@ -579,7 +589,7 @@ pub(crate) fn sweep() {
     // Windows: the temp folder is this user's own; a folder goes when its run ended
     // (`spill::in_use`), and one a live run holds cannot be removed while its lock file is open.
     #[cfg(not(unix))]
-    for e in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() {
+    for e in std::fs::read_dir(tmp).into_iter().flatten().flatten() {
         let p = e.path();
         if e.file_name().to_string_lossy().starts_with("coxswain-replace-")
             && std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())

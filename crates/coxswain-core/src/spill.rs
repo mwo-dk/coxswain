@@ -598,6 +598,8 @@ pub fn at_start() {
     #[cfg(feature = "games")]
     crate::chess::positions::sweep_ended();
     sweep_staging();
+    // A preview's proposed changes kept by a run that crashed.
+    crate::preview::propose::sweep();
     prune_previews();
 }
 

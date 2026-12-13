@@ -66,8 +66,9 @@ take the place of the one you are reading.
   read when it opened, with the same size and the same time of last change. A file changed
   meanwhile by another program (an editor, a sync) is left as it is now, and the status line
   says *The file changed since the preview read it: nothing saved*.
-- **All or nothing.** The new content is kept aside in a folder of Coxswain's own while you read
-  it, never in your folder. On Save it is written beside your file under a passing name, synced,
+- **All or nothing.** The new content is kept aside while you read it in `proposed/` in
+  Coxswain's cache folder (`~/.cache/coxswain/` on the BSDs, illumos and Linux), on disk and
+  readable by you alone, never in your folder. On Save it is written beside your file under a passing name, synced,
   and only then renamed over it, so the file is always either as it was or the new one, whole,
   even if the computer stops part way. A passing name a crash leaves is removed at the next
   start.
@@ -87,8 +88,8 @@ the preview is closed, or choose *Undo: change a.pgn* in the command list (**F9*
   file Save wrote, unchanged since.
 - A new file goes to the bin, only while it is unchanged since.
 
-The copy of the file as it was is kept in Coxswain's own folder until Undo can no longer reach
-it (it is pushed out of the history, or the app ends).
+The copy of the file as it was is kept in the same `proposed/` folder until Undo can no longer
+reach it (it is pushed out of the history, or the app ends).
 
 ## When a change is refused
 
@@ -122,9 +123,11 @@ goes to the bin. Undo refuses, with a reason, when the file changed after Save.
 
 #### Where is the change kept while I read it?
 
-In a folder of Coxswain's own in the system's temporary folder, readable by you alone, never
-beside your file. Discard, closing the preview or quitting the app removes it; one left by a
-crash is removed at the next start.
+In `proposed/` in Coxswain's cache folder, readable by you alone, never beside your file. It is
+on disk, not in the temporary folder, which is often a small RAM disk: a large change still has
+room there. Its disk must have room for the change and the file as it was. Discard, closing the
+preview or quitting the app removes it; one left by a crash is removed at the next start or the
+next proposal.
 
 #### Why does saving a game line make a new file?
 

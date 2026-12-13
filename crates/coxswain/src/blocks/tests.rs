@@ -285,6 +285,8 @@ impl Preview for Demo {
 const PROPOSED: &[u8] = b"HELLO\n";
 
 fn viewer(kind: &str, files: Files) -> Viewer {
+    // Proposed changes kept in the temporary folder, never in the user's cache.
+    coxswain_core::preview::propose::keep_in(std::env::temp_dir().join(format!("coxswain-blocks-proposed-{}", std::process::id())));
     heard();
     let host: Host<Demo> = Host::open(files.clone(), kind, Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
     Viewer::new(Box::new(host), "rocket.demo".into(), Some("Rocket".into()))
