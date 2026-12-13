@@ -175,7 +175,6 @@ mod tests {
         std::fs::remove_dir_all(&d).unwrap();
     }
 
-    /// An archive of `files` (name, bytes), each in stored blocks of 1000 bytes.
     /// The tests that unpack archives take `archive`'s lock: the archives kept (`KEPT`) are
     /// counted over all of them, and `archive::clean_up` (in tests that hold it) empties this
     /// run's `cbv` folder, so none may run beside another.
@@ -210,6 +209,7 @@ mod tests {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("src/chess/cbh-test/Games.cbh")
     }
 
+    /// An archive of `files` (name, bytes), each in stored blocks of 1000 bytes.
     fn archive(files: &[(String, Vec<u8>)]) -> Vec<u8> {
         let rec = 173usize;
         let mut out = vec![8u8, 0, files.len() as u8, 0, rec as u8, 0, 3, 0];
