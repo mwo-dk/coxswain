@@ -2,7 +2,8 @@
 
 Most tests here run with `cargo test --workspace`; a few are opt-in (each file's top comment
 says how). `real_files.rs` is one: it runs with `COXSWAIN_REAL_FILES=1`, and in every nightly
-run (`.github/workflows/nightly.yml`), never on pull requests.
+run (`.github/workflows/nightly.yml`), never on pull requests. `preview_speed.rs` is another
+(below).
 
 ## Real files
 
@@ -61,3 +62,42 @@ On a fast machine the reader gets through the tags in time: the second part then
 skipped. To try it there, slow the test process while it reads them, as the hand test for 2.36
 did: once the store holds about 5,800 staged passages (`SELECT count(*) FROM chunks WHERE file <
 0` in `slow.db`), stop and continue the process by its PID, 0.9 s stopped in every second.
+
+## The previews' speed gate
+
+`preview_speed.rs` holds every preview that moves to the preview contract
+([docs/plugins/interactive.md](../../../docs/plugins/interactive.md#the-speed-gate)) to the work
+today's preview does: at most as much, counted, never timed.
+
+```sh
+cargo test --release -p coxswain-core --test preview_speed -- --ignored --nocapture
+```
+
+- **Three files, made in the test** under `target/tmp` in a home of its own, and removed when it
+  ends (about 2.1 GB at the most, a minute or two): a zip of 4 GiB that takes about 30 MB of disk
+  (200,000 small files in nested folders behind one stored 4 GiB file of zeros left as a hole, so
+  every entry lies past 4 GiB: zip64), a PDF of 2,000 pages in four forms (a flat and a balanced
+  page tree, each with a cross-reference table and with a cross-reference stream and object
+  streams), and a PGN of 10 million varied games (1.6 GB).
+- **Three scenarios each, with a screen of 50 rows** (a page for the PDF): open (the first
+  screen), scroll (20 screens or pages down; the zip's in its largest folder, of 50,000 files) and
+  jump to the end (the last screen; the PGN's last game on its board).
+- **Two counts**, each from the file's open to the scenario's end, so a preview may do its work
+  later than the old one, never more of it: bytes read, and items made (entries decoded, rows,
+  games parsed, pages). The bytes are the process's own (`work::process_bytes_read`, Linux's
+  `rchar`): today's previews have no handle to count on, and a test binary of one test reads
+  them alone. A preview on the contract also counts on its own handle (`work::Work`: its
+  `Files` owns one, shared with its reader threads; `Work::counted` wraps a reader), which unit
+  tests read when several run at once. The number of read calls is not counted: it follows
+  buffer sizes.
+- **The baseline** is the table `BASELINE` at the top of the test, today's previews counted.
+  Each count may pass it by nothing (the bytes by 4 KiB, what reading the count costs). A
+  preview's migration replaces its old code in the same pull request and keeps the baseline;
+  while both exist there, `assert_costs_at_most(1.25, old, new)` times them too, a tripwire for a
+  cost the counts miss. The `--nocapture` output prints the table as measured, to paste in when
+  a baseline is taken again (a reader that does less work, a file changed), which a pull request
+  says and explains.
+- **Where it runs:** Linux only (the counts are the same everywhere), in
+  `.github/workflows/preview-speed.yml`: in every nightly and Release run, and on pull requests
+  that change a preview or a reader it measures (its `paths`). Never in `cargo test`, which skips
+  it (`#[ignore]`).
