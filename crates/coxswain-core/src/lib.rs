@@ -98,6 +98,7 @@ pub mod plugins;
 #[cfg(any(target_os = "illumos", target_os = "solaris"))]
 mod ports;
 pub mod preview;
+pub mod preview_keys;
 pub mod preview_tools;
 pub mod provenance;
 pub mod remote;
