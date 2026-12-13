@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::{
-    Arena, Block, Count, Error, Event, Files, Got, Kind, Next, Offer, Preview, Source, Span, Want,
+    Arena, Block, Count, Error, Event, Files, Got, Kind, Next, Offer, Preview, Role, Source, Span, Want,
 };
 
 /// Every this many rows a table keeps where the next starts.
@@ -34,6 +34,10 @@ const COUNTING: Duration = Duration::from_secs(120);
 /// quote cannot swallow the rest of the file.
 const MAX_FIELD: usize = 4096;
 const MAX_FIELDS: usize = 4096;
+/// CSV: the bytes kept of a line of its text.
+const TEXT_LINE: usize = 64 << 10;
+/// The most tables of a database shown, each a tab.
+const MAX_TABLES: usize = 1000;
 const MAX_RECORD: u64 = if cfg!(test) { 1 << 16 } else { 64 << 20 };
 
 /// The formats read here, by `viewers` kind and ending.
@@ -87,15 +91,19 @@ struct Table {
     /// The tab's label: a view says it is one.
     label: String,
     columns: Vec<String>,
-    /// The columns' types, where the format has them.
-    types: Vec<String>,
+    /// The schema's lines: the table's `CREATE` statement, or its columns and their types.
+    schema: Vec<String>,
     revision: u32,
     sorted: Option<(u32, bool)>,
     query: String,
     /// The rows shown, by number, when sorted or filtered.
     order: Option<Vec<u64>>,
-    /// SQLite: whether rows are found by rowid.
-    rowid: bool,
+    /// SQLite: the name rows are found by (`rowid`, or `_rowid_` or `oid` when a column has
+    /// that name); none for a view or a table without rowid, read by OFFSET.
+    rowid: Option<&'static str>,
+    /// The rows counted when `order` was made: a sort made while counting is made again
+    /// once the count is done.
+    ordered_from: u64,
 }
 
 /// What a session reads its rows with.
@@ -129,6 +137,9 @@ pub struct Tables {
     /// What the last fetch got: rows, or hit numbers.
     rows: Vec<Vec<String>>,
     hits: Option<Vec<u64>>,
+    /// CSV: lines of its text tab, the last fetched; and the lines its query found.
+    lines: Option<Vec<String>>,
+    text_hits: Vec<u64>,
     status: String,
 }
 
@@ -214,77 +225,86 @@ fn csv_cell(bytes: &[u8], utf8: bool) -> String {
 /// One record of CSV text from `r`: its length in bytes (0 at the end), and its fields into
 /// `cells` when given, quotes taken off and `""` inside them made `"`. A line break inside
 /// quotes stays in its field.
-fn record(r: &mut impl BufRead, sep: u8, mut cells: Option<&mut Vec<Vec<u8>>>) -> std::io::Result<u64> {
-    let (mut taken, mut quoted, mut closed) = (0u64, false, false);
+fn record(r: &mut impl BufRead, sep: u8, mut cells: Option<&mut Vec<Vec<u8>>>, mut raw: Option<&mut Vec<u8>>) -> std::io::Result<u64> {
+    // `start`: at a field's start, the one place a quote opens one (a stray `5" disk` is text).
+    // `closed`: a quote just closed, so a second one is a quote inside. `cut`: the field is
+    // past what is kept; it ends with a zero byte, which no kept byte is.
+    let (mut taken, mut quoted, mut closed, mut start, mut cut) = (0u64, false, false, true, false);
+    let keeping = cells.is_some();
     let mut field = Vec::new();
     if let Some(c) = cells.as_deref_mut() {
         c.clear();
     }
-    let end = |field: &mut Vec<u8>, cells: &mut Option<&mut Vec<Vec<u8>>>| {
+    let end = |field: &mut Vec<u8>, cut: &mut bool, cells: &mut Option<&mut Vec<Vec<u8>>>| {
+        if std::mem::take(cut) {
+            field.push(0);
+        }
         if let Some(c) = cells.as_deref_mut().filter(|c| c.len() < MAX_FIELDS) {
             c.push(std::mem::take(field));
         }
         field.clear();
     };
-    // A byte kept: a zero byte (never text) is a space, so a zero at the end marks a cut.
-    let keep = |field: &mut Vec<u8>, b: u8| {
-        if field.len() < MAX_FIELD {
-            field.push(if b == 0 { b' ' } else { b });
-        } else if field.len() == MAX_FIELD {
-            field.push(0);
+    let keep = |field: &mut Vec<u8>, cut: &mut bool, b: u8| {
+        if keeping && !*cut {
+            if field.len() < MAX_FIELD {
+                field.push(if b == 0 { b' ' } else { b });
+            } else {
+                *cut = true;
+            }
         }
     };
     loop {
         let buf = r.fill_buf()?;
         if buf.is_empty() {
             if taken > 0 {
-                end(&mut field, &mut cells);
+                end(&mut field, &mut cut, &mut cells);
             }
             return Ok(taken);
         }
         let (mut used, mut done) = (0, false);
         for &b in buf {
             used += 1;
+            // A quote open this long is a stray one: taken as closed, its field shown cut.
             if quoted && taken + used as u64 > MAX_RECORD {
                 quoted = false;
-                if cells.is_some() {
-                    keep(&mut field, b' ');
-                    field.truncate(MAX_FIELD);
-                    field.push(0);
-                }
+                cut = keeping;
             }
             if quoted {
                 if b == b'"' {
                     (quoted, closed) = (false, true);
-                } else if cells.is_some() {
-                    keep(&mut field, b);
+                } else {
+                    keep(&mut field, &mut cut, b);
                 }
                 continue;
             }
-            let after_quote = std::mem::take(&mut closed);
+            let (after_quote, at_start) = (std::mem::take(&mut closed), std::mem::replace(&mut start, false));
             match b {
                 // `""` inside quotes: one quote, and still inside.
                 b'"' if after_quote => {
                     quoted = true;
-                    if cells.is_some() {
-                        keep(&mut field, b'"');
-                    }
+                    keep(&mut field, &mut cut, b'"');
                 }
-                b'"' => quoted = true,
+                b'"' if at_start => quoted = true,
                 b'\n' => {
                     done = true;
                     break;
                 }
                 b'\r' => {}
-                _ if b == sep => end(&mut field, &mut cells),
-                _ if cells.is_some() => keep(&mut field, b),
-                _ => {}
+                _ if b == sep => {
+                    end(&mut field, &mut cut, &mut cells);
+                    start = true;
+                }
+                _ => keep(&mut field, &mut cut, b),
             }
+        }
+        if let Some(raw) = raw.as_deref_mut() {
+            let room = TEXT_LINE.saturating_sub(raw.len());
+            raw.extend_from_slice(&buf[..used.min(room)]);
         }
         r.consume(used);
         taken += used as u64;
         if done {
-            end(&mut field, &mut cells);
+            end(&mut field, &mut cut, &mut cells);
             return Ok(taken);
         }
     }
@@ -322,31 +342,29 @@ impl Tables {
     fn start(files: Files, kind: &str) -> Result<Tables, Error> {
         let path = Tables::path(&files)?;
         let format = Format::of(kind, &path).ok_or_else(|| Error::Failed(kind.into()))?;
-        let table = |name: String, columns: Vec<String>, types: Vec<String>, rowid: bool| Table { label: name.clone(), name, columns, types, revision: 0, sorted: None, query: String::new(), order: None, rowid };
+        let table = |name: String, columns: Vec<String>, schema: Vec<String>, rowid: Option<&'static str>| Table { label: name.clone(), name, columns, schema, revision: 0, sorted: None, query: String::new(), order: None, rowid, ordered_from: 0 };
         let mut index: Vec<Index> = vec![];
         let stop = Arc::new(AtomicBool::new(false));
         let (data, tables) = match format {
             Format::Sqlite => {
                 let db = Db::open(&path, stop.clone())?;
                 let conn = db.arm(QUERY);
-                let listed: Vec<(String, String)> = conn
-                    .prepare("SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' ORDER BY type, name")
-                    .and_then(|mut q| q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+                let listed: Vec<(String, String, String)> = conn
+                    .prepare("SELECT name, type, coalesce(sql, '') FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' ORDER BY type, name")
+                    .and_then(|mut q| q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect())
                     .map_err(failed)?;
                 let mut tables = vec![];
-                for (name, kind) in listed {
+                for (name, kind, sql) in listed.into_iter().take(MAX_TABLES) {
                     let mut columns = vec![];
-                    let mut types = vec![];
-                    if let Ok(mut q) = conn.prepare(&format!("SELECT name, type FROM pragma_table_info({})", quoted_text(&name))) {
-                        let _ = q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).map(|it| {
-                            for (c, t) in it.flatten() {
-                                columns.push(c);
-                                types.push(t);
-                            }
-                        });
+                    if let Ok(mut q) = conn.prepare(&format!("SELECT name FROM pragma_table_info({})", quoted_text(&name))) {
+                        let _ = q.query_map([], |r| r.get::<_, String>(0)).map(|it| columns.extend(it.flatten()));
                     }
-                    // A table has a rowid unless it says WITHOUT ROWID; a view has none.
-                    let rowid = kind == "table" && conn.prepare(&format!("SELECT rowid FROM {} LIMIT 0", quoted(&name))).is_ok();
+                    // Its statement as written, as today's preview showed it.
+                    let types = sql.lines().map(|l| l.chars().map(|c| if c.is_control() { ' ' } else { c }).collect()).collect();
+                    // A table has a rowid unless it says WITHOUT ROWID; a view has none. A column
+                    // may take one of its names, never all three.
+                    let free = ["rowid", "_rowid_", "oid"].into_iter().find(|a| !columns.iter().any(|c: &String| c.eq_ignore_ascii_case(a)));
+                    let rowid = free.filter(|a| kind == "table" && conn.prepare(&format!("SELECT {a} FROM {} LIMIT 0", quoted(&name))).is_ok());
                     let label = if kind == "view" { crate::t!("preview.view", "name" => name) } else { name.clone() };
                     tables.push(Table { label, ..table(name, columns, types, rowid) });
                     index.push(Index::default());
@@ -357,19 +375,22 @@ impl Tables {
                 let (f, t) = crate::dbf::open(&path).ok_or_else(|| Error::Failed(crate::t!("dbf.not_a_table")))?;
                 let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
                 let columns = t.fields.iter().map(|f| f.name.clone()).collect();
-                let types = t.fields.iter().map(|f| if f.decimals > 0 { format!("{}({},{})", f.kind, f.len, f.decimals) } else { format!("{}({})", f.kind, f.len) }).collect();
+                let types = t.fields.iter().map(|f| if f.decimals > 0 { format!("{} {}({},{})", f.name, f.kind, f.len, f.decimals) } else { format!("{} {}({})", f.name, f.kind, f.len) }).collect();
                 index.push(Index::default());
-                (Data::Dbf(f, t), vec![table(name, columns, types, false)])
+                (Data::Dbf(f, t), vec![table(name, columns, types, None)])
             }
             Format::Parquet => {
                 use parquet::file::reader::{FileReader, SerializedFileReader};
                 let r = SerializedFileReader::new(std::fs::File::open(&path)?).map_err(|e| Error::Failed(e.to_string()))?;
                 let meta = r.metadata().file_metadata();
-                let columns = meta.schema_descr().columns().iter().map(|c| c.path().string()).collect();
-                let types = meta.schema_descr().columns().iter().map(|c| c.physical_type().to_string()).collect();
+                // A row gives the top-level fields: a nested one is one column.
+                let fields = meta.schema_descr().root_schema().get_fields();
+                let columns = fields.iter().map(|f| f.name().to_string()).collect();
+                // The schema as today's: every leaf column's path and type, nested ones too.
+                let types = meta.schema_descr().columns().iter().map(|c| format!("{} {}", c.path().string(), c.physical_type())).collect();
                 index.push(Index { rows: meta.num_rows().max(0) as u64, done: true, ..Index::default() });
                 let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-                (Data::Parquet(r), vec![table(name, columns, types, false)])
+                (Data::Parquet(r), vec![table(name, columns, types, None)])
             }
             Format::Csv => {
                 let mut file = BufReader::new(files.open(0)?);
@@ -381,25 +402,33 @@ impl Tables {
                     file.consume(3);
                 }
                 let mut names = vec![];
-                let body = record(&mut file, sep, Some(&mut names))? + if head.starts_with(&[0xef, 0xbb, 0xbf]) { 3 } else { 0 };
+                let body = record(&mut file, sep, Some(&mut names), None)? + if head.starts_with(&[0xef, 0xbb, 0xbf]) { 3 } else { 0 };
                 let columns = names.iter().map(|n| csv_cell(n, utf8)).collect();
                 index.push(Index::default());
                 let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-                (Data::Csv { file, sep, utf8, body, next: Some((0, body)) }, vec![table(name, columns, vec![], false)])
+                (Data::Csv { file, sep, utf8, body, next: Some((0, body)) }, vec![table(name, columns, vec![], None)])
             }
         };
-        let s = Tables {
+        let mut s = Tables {
             format,
             data,
-            seen: vec![(Count::AtLeast(0), true); tables.len()],
+            seen: vec![],
             tables,
             index: Arc::new(Mutex::new(index)),
             stop,
             files,
             rows: vec![],
             hits: None,
+            lines: None,
+            text_hits: vec![],
             status: String::new(),
         };
+        s.seen = (0..s.tables.len()).map(|t| s.count_of(t)).collect();
+        // Opened as unchanging, a database leaves out what its write-ahead log holds.
+        let wal = PathBuf::from(format!("{}-wal", path.display()));
+        if format == Format::Sqlite && std::fs::metadata(wal).is_ok_and(|m| m.len() > 0) {
+            s.status = crate::t!("preview.sqlite_wal");
+        }
         s.count(path);
         Ok(s)
     }
@@ -407,7 +436,7 @@ impl Tables {
     /// Counts every table's rows on a thread of its own, keeping the marks.
     fn count(&self, path: PathBuf) {
         let (index, stop, work) = (self.index.clone(), self.stop.clone(), self.files.work().clone());
-        let names: Vec<(String, bool)> = self.tables.iter().map(|t| (t.name.clone(), t.rowid)).collect();
+        let names: Vec<(String, Option<&'static str>)> = self.tables.iter().map(|t| (t.name.clone(), t.rowid)).collect();
         let set = move |t: usize, rows: u64, mark: Option<u64>, done: bool, cut: bool| {
             let mut i = index.lock().unwrap_or_else(|e| e.into_inner());
             let x = &mut i[t];
@@ -437,10 +466,11 @@ impl Tables {
                     for (t, (name, rowid)) in names.iter().enumerate() {
                         let (mut n, mut cut) = (0u64, false);
                         let until = Instant::now() + COUNTING;
-                        if *rowid {
-                            // In batches, the connection free between them for the screen's rows.
-                            let sql = format!("SELECT rowid FROM {} WHERE rowid > ?1 ORDER BY rowid LIMIT {}", quoted(name), CHECK * 64);
-                            let mut last = i64::MIN;
+                        if let Some(id) = rowid {
+                            // In batches, the connection free between them for the screen's rows;
+                            // the first from the start (a rowid may be i64::MIN).
+                            let sql = format!("SELECT {id} FROM {} WHERE ?2 OR {id} > ?1 ORDER BY {id} LIMIT {}", quoted(name), CHECK * 64);
+                            let (mut last, mut first) = (i64::MIN, true);
                             loop {
                                 if !alive() {
                                     return;
@@ -451,7 +481,7 @@ impl Tables {
                                 }
                                 let got: Result<Vec<i64>, _> = {
                                     let db = lock();
-                                    db.arm(QUERY).prepare_cached(&sql).and_then(|mut q| q.query_map([last], |r| r.get(0))?.collect())
+                                    db.arm(QUERY).prepare_cached(&sql).and_then(|mut q| q.query_map(rusqlite::params![last, first], |r| r.get(0))?.collect())
                                 };
                                 let Ok(got) = got else {
                                     cut = true;
@@ -465,13 +495,15 @@ impl Tables {
                                 n += got.len() as u64;
                                 set(t, n, None, false, false);
                                 match got.last() {
-                                    Some(&id) if got.len() as u64 == CHECK * 64 => last = id,
+                                    Some(&id) if got.len() as u64 == CHECK * 64 => (last, first) = (id, false),
                                     _ => break,
                                 }
                             }
                         } else {
-                            let db = lock();
-                            match db.arm(COUNTING).query_row(&format!("SELECT count(*) FROM {}", quoted(name)), [], |r| r.get::<_, i64>(0)) {
+                            // A connection of its own: a view's count may take its whole time,
+                            // and the screen must not wait for it.
+                            let Ok(own) = Db::open(&path, stop.clone()) else { return };
+                            match own.arm(COUNTING).query_row(&format!("SELECT count(*) FROM {}", quoted(name)), [], |r| r.get::<_, i64>(0)) {
                                 Ok(c) => n = c.max(0) as u64,
                                 Err(_) => cut = true,
                             }
@@ -503,7 +535,7 @@ impl Tables {
                     let mut r = BufReader::with_capacity(1 << 16, r);
                     let (mut n, mut at) = (0u64, body);
                     while alive() {
-                        let Ok(len) = record(&mut r, sep, None) else { break };
+                        let Ok(len) = record(&mut r, sep, None, None) else { break };
                         if len == 0 {
                             break;
                         }
@@ -540,7 +572,7 @@ impl Tables {
                 let name = quoted(&table.name);
                 // From the mark's rowid, else (a view, a table without rowid) by OFFSET.
                 let (sql, at) = match mark {
-                    Some(m) if table.rowid => (format!("SELECT * FROM {name} WHERE rowid >= ?1 ORDER BY rowid LIMIT ?2 OFFSET ?3"), m as i64),
+                    Some(m) if let Some(id) = table.rowid => (format!("SELECT * FROM {name} WHERE {id} >= ?1 ORDER BY {id} LIMIT ?2 OFFSET ?3"), m as i64),
                     _ => (format!("SELECT * FROM {name} WHERE ?1 = ?1 LIMIT ?2 OFFSET ?3"), 0),
                 };
                 let db = db.lock().unwrap_or_else(|e| e.into_inner());
@@ -567,7 +599,7 @@ impl Tables {
                 let mut first = 0u64;
                 for g in 0..r.num_row_groups() {
                     let rows = r.metadata().row_group(g).num_rows().max(0) as u64;
-                    if first + rows > from && out.len() < want {
+                    if first.saturating_add(rows) > from && out.len() < want {
                         let group = r.get_row_group(g).map_err(|e| Error::Failed(e.to_string()))?;
                         let it = group.get_row_iter(None).map_err(|e| Error::Failed(zstd(e.to_string())))?;
                         for row in it.skip(from.saturating_sub(first) as usize).take(want - out.len()) {
@@ -575,7 +607,7 @@ impl Tables {
                             out.push(row.get_column_iter().map(|(_, v)| parquet_value(v)).collect());
                         }
                     }
-                    first += rows;
+                    first = first.saturating_add(rows);
                     if out.len() >= want {
                         break;
                     }
@@ -588,9 +620,11 @@ impl Tables {
                     Some((r, o)) if r <= from && r >= row => (row, at) = (r, o),
                     _ => _ = file.seek(SeekFrom::Start(at))?,
                 }
+                // Unknown until this read ends well.
+                *next = None;
                 let mut cells = vec![];
                 while out.len() < want {
-                    let len = record(file, *sep, (row >= from).then_some(&mut cells))?;
+                    let len = record(file, *sep, (row >= from).then_some(&mut cells), None)?;
                     if len == 0 {
                         break;
                     }
@@ -612,9 +646,52 @@ impl Tables {
         match self.tables[t].order.as_ref().map(|o| o[(range.start as usize).min(o.len())..(range.end as usize).min(o.len())].to_vec()) {
             None => self.read(t, range.start, range.end - range.start, &mut out)?,
             Some(nums) => {
-                for n in nums {
-                    self.read(t, n, 1, &mut out)?;
+                // Read in the file's order, a run of neighbours at a time (a Parquet row group
+                // once), then put back in the order shown.
+                let mut by: Vec<(u64, usize)> = nums.iter().enumerate().map(|(i, &n)| (n, i)).collect();
+                by.sort_unstable();
+                let mut got: Vec<Vec<String>> = vec![vec![]; by.len()];
+                if let Data::Parquet(r) = &self.data {
+                    use parquet::file::reader::FileReader;
+                    let (mut first, mut k) = (0u64, 0);
+                    for g in 0..r.num_row_groups() {
+                        let rows = r.metadata().row_group(g).num_rows().max(0) as u64;
+                        let end = first.saturating_add(rows);
+                        if k < by.len() && by[k].0 < end {
+                            let group = r.get_row_group(g).map_err(|e| Error::Failed(e.to_string()))?;
+                            let it = group.get_row_iter(None).map_err(|e| Error::Failed(zstd(e.to_string())))?;
+                            for (n, row) in (first..end).zip(it) {
+                                if k >= by.len() || by[k].0 >= end {
+                                    break;
+                                }
+                                if n == by[k].0 {
+                                    let row: Vec<String> = row.map_err(|e| Error::Failed(zstd(e.to_string())))?.get_column_iter().map(|(_, v)| parquet_value(v)).collect();
+                                    while k < by.len() && by[k].0 == n {
+                                        got[by[k].1] = row.clone();
+                                        k += 1;
+                                    }
+                                }
+                            }
+                        }
+                        first = end;
+                    }
+                    self.files.work().made(by.len() as u64);
+                } else {
+                    let mut k = 0;
+                    while k < by.len() {
+                        let mut j = k + 1;
+                        while j < by.len() && by[j].0 == by[j - 1].0 + 1 {
+                            j += 1;
+                        }
+                        let mut run = vec![];
+                        self.read(t, by[k].0, (j - k) as u64, &mut run)?;
+                        for (row, &(_, i)) in run.into_iter().zip(&by[k..j]) {
+                            got[i] = row;
+                        }
+                        k = j;
+                    }
                 }
+                out = got;
             }
         }
         Ok(out)
@@ -636,7 +713,14 @@ impl Tables {
         }
         let until = Instant::now() + ORDER;
         let rows = self.index.lock().unwrap_or_else(|e| e.into_inner())[t].rows;
-        let mut keyed: Vec<(String, u64)> = vec![];
+        self.tables[t].ordered_from = rows;
+        /// A sort key, made once a row: numbers before text, text without case.
+        #[derive(PartialEq, PartialOrd)]
+        enum Key {
+            Number(f64),
+            Text(String),
+        }
+        let mut keyed: Vec<(Key, u64)> = vec![];
         let mut chunk = vec![];
         let mut at = 0;
         // shortcut: every row is read here, on the event's thread; a table of millions of rows
@@ -654,24 +738,58 @@ impl Tables {
                 if !query.is_empty() && !row.iter().any(|c| c.to_lowercase().contains(query)) {
                     continue;
                 }
-                let key = sorted.and_then(|(c, _)| row.get_mut(c as usize)).map(std::mem::take).unwrap_or_default();
+                let key = sorted.and_then(|(c, _)| row.get(c as usize)).map_or(Key::Text(String::new()), |v| match v.trim().parse::<f64>() {
+                    Ok(x) if x.is_finite() => Key::Number(x),
+                    _ => Key::Text(v.to_lowercase()),
+                });
                 keyed.push((key, at + i as u64));
             }
             at += chunk.len() as u64;
         }
         if let Some((_, desc)) = sorted {
             keyed.sort_by(|a, b| {
-                let o = match (a.0.trim().parse::<f64>(), b.0.trim().parse::<f64>()) {
-                    (Ok(x), Ok(y)) => x.total_cmp(&y),
-                    (Ok(_), Err(_)) => std::cmp::Ordering::Less,
-                    (Err(_), Ok(_)) => std::cmp::Ordering::Greater,
-                    _ => a.0.to_lowercase().cmp(&b.0.to_lowercase()),
-                }
-                .then(a.1.cmp(&b.1));
+                let o = a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal).then(a.1.cmp(&b.1));
                 if desc { o.reverse() } else { o }
             });
         }
         Ok(Some(keyed.into_iter().map(|(_, n)| n).collect()))
+    }
+
+    /// The block id of a CSV file's text tab: after the tables and the schema.
+    fn text_block(&self) -> Option<u32> {
+        matches!(self.data, Data::Csv { .. }).then_some(self.tables.len() as u32 + 2)
+    }
+
+    /// Lines `from..` (at most `take`) of a CSV file's text: line 0 its header, then a line a
+    /// record (a line break inside quotes stays in its line), each to `each`, until it says stop.
+    fn text_lines(&mut self, from: u64, take: u64, mut each: impl FnMut(u64, &[u8]) -> bool) -> Result<(), Error> {
+        let Data::Csv { sep, body, .. } = &self.data else { return Ok(()) };
+        let (sep, body) = (*sep, *body);
+        // Line 0 from the file's start; line 1 + r, record r, from the mark before it.
+        let (start, mut line) = match from.checked_sub(1) {
+            None => (0, 0),
+            Some(row) => {
+                let i = self.index.lock().unwrap_or_else(|e| e.into_inner());
+                match i[0].marks.get((row / CHECK) as usize) {
+                    Some(&m) => (m, row / CHECK * CHECK + 1),
+                    None => (body, 1),
+                }
+            }
+        };
+        let mut r = BufReader::new(self.files.open(0)?);
+        r.seek(SeekFrom::Start(start))?;
+        let mut raw = vec![];
+        while line < from + take {
+            raw.clear();
+            if record(&mut r, sep, None, Some(&mut raw))? == 0 {
+                break;
+            }
+            if line >= from && !each(line, &raw) {
+                break;
+            }
+            line += 1;
+        }
+        Ok(())
     }
 
     /// How many rows table `t` shows, and whether counting goes on.
@@ -716,6 +834,24 @@ impl Preview for Tables {
     fn event(&mut self, event: Event<'_>) -> Result<Next, Error> {
         match event {
             Event::Tick => {
+                // A sort or filter made while counting is made again once the count is done.
+                for t in 0..self.tables.len() {
+                    let (rows, done) = {
+                        let i = self.index.lock().unwrap_or_else(|e| e.into_inner());
+                        (i[t].rows, i[t].done)
+                    };
+                    if done && self.tables[t].order.is_some() && self.tables[t].ordered_from != rows {
+                        let (sorted, query) = (self.tables[t].sorted, self.tables[t].query.clone());
+                        if let Err(e) = self.order(t, sorted, &query) {
+                            self.status = e.to_string();
+                            self.tables[t].ordered_from = rows;
+                        }
+                    }
+                }
+                // A count cut short says why it stays "at least".
+                if self.index.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|x| x.cut) && self.status.is_empty() {
+                    self.status = crate::t!("preview.count_stopped");
+                }
                 let now: Vec<(Count, bool)> = (0..self.tables.len()).map(|t| self.count_of(t)).collect();
                 if now == self.seen {
                     return Ok(Next::Same);
@@ -732,6 +868,26 @@ impl Preview for Tables {
                 self.order(t, Some((column, desc)), &query)?;
                 self.seen[t] = self.count_of(t);
                 Ok(Next::View)
+            }
+            Event::Query(Some(block), text) if Some(block) == self.text_block() => {
+                // The lines holding the text, case aside, for N and Shift+N.
+                let (query, utf8) = (text.trim().to_lowercase(), matches!(self.data, Data::Csv { utf8: true, .. }));
+                let (mut hits, until) = (vec![], Instant::now() + ORDER);
+                if !query.is_empty() {
+                    let mut late = false;
+                    self.text_lines(0, u64::MAX, |n, raw| {
+                        if crate::view::decode_line(raw, utf8).to_lowercase().contains(&query) {
+                            hits.push(n);
+                        }
+                        late = Instant::now() > until;
+                        !late && hits.len() < super::MAX_HITS as usize
+                    })?;
+                    if late {
+                        return Err(Error::Failed(crate::t!("oserr.timed_out")));
+                    }
+                }
+                self.text_hits = hits;
+                Ok(Next::Same)
             }
             Event::Query(block, text) => {
                 let which: Vec<usize> = match block {
@@ -753,13 +909,20 @@ impl Preview for Tables {
         out.head.busy = self.seen.iter().any(|s| s.1);
         out.head.status = self.status.as_str().into();
         let n = self.tables.len() as u32;
-        let schema = self.tables.iter().any(|t| !t.types.is_empty());
-        // Block 0 the tabs, 1 + t table t, 1 + n the columns' types.
+        let schema = self.tables.iter().any(|t| !t.schema.is_empty());
+        let text = self.text_block();
+        // Block 0 the tabs, 1 + t table t, 1 + n the schema, 2 + n a CSV file's text. A tab
+        // says its table's count, as today's list of tables did.
         let start = out.texts.len() as u32;
-        out.texts(self.tables.iter().map(|t| t.label.as_str()));
-        if schema {
-            let label = out.make(format_args!("{}", crate::t!("preview.schema")));
+        for (t, table) in self.tables.iter().enumerate() {
+            let label = out.make(format_args!("{} · {}", table.label, self.seen[t].0.label()));
             out.text(label);
+        }
+        for (on, key) in [(schema, "preview.schema"), (text.is_some(), "preview.source")] {
+            if on {
+                let label = out.make(format_args!("{}", crate::t!(key)));
+                out.text(label);
+            }
         }
         let labels = start..out.texts.len() as u32;
         let tabs = out.block(0, 0, Block::Tabs { labels: labels.clone(), children: 0..0, shown: 0 });
@@ -770,14 +933,27 @@ impl Preview for Tables {
             kids.push(out.block(1 + t as u32, table.revision, Block::Table { columns, rows, sorted: table.sorted, query: true }));
         }
         if schema {
-            let start = out.pairs.len() as u32;
-            for table in &self.tables {
-                for (c, ty) in table.columns.iter().zip(&table.types) {
-                    let name = if n > 1 { out.make(format_args!("{}.{c}", table.name)) } else { c.as_str().into() };
-                    out.pairs.push((name, ty.as_str().into()));
+            let first = out.lines.len() as u32;
+            for (i, table) in self.tables.iter().enumerate() {
+                if n > 1 {
+                    if i > 0 {
+                        out.line([]);
+                    }
+                    out.line([Span { text: table.label.as_str().into(), role: Role::Heading, link: None }]);
+                }
+                for l in &table.schema {
+                    out.line([Span { text: l.as_str().into(), role: Role::Code, link: None }]);
                 }
             }
-            kids.push(out.block(1 + n, 0, Block::Fields { pairs: start..out.pairs.len() as u32 }));
+            kids.push(out.block(1 + n, 0, Block::Note { lines: first..out.lines.len() as u32 }));
+        }
+        if let Some(id) = text {
+            let lines = match self.seen[0].0 {
+                Count::Exact(r) => Count::Exact(r + 1),
+                Count::AtLeast(r) => Count::AtLeast(r + 1),
+            };
+            let language = out.text("");
+            kids.push(out.block(id, 0, Block::Text { lines, language, wrap: false }));
         }
         let first = out.children.len() as u32;
         out.children.extend(kids);
@@ -785,11 +961,45 @@ impl Preview for Tables {
     }
 
     fn fetch(&mut self, block: u32, revision: u32, want: Want) -> Result<(), Error> {
+        if Some(block) == self.text_block() {
+            self.hits = None;
+            self.lines = None;
+            match want {
+                Want::Lines(r) => {
+                    let utf8 = matches!(self.data, Data::Csv { utf8: true, .. });
+                    let mut got = vec![];
+                    let take = r.end.saturating_sub(r.start).min(super::MAX_LINES);
+                    self.text_lines(r.start, take, |_, raw| {
+                        let line = raw.strip_suffix(b"\n").unwrap_or(raw);
+                        let line = line.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(line);
+                        let line = line.strip_suffix(b"\r").unwrap_or(line);
+                        let mut text: String = crate::view::decode_line(line, utf8).chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+                        if raw.len() >= TEXT_LINE {
+                            text.push('…');
+                        }
+                        got.push(text);
+                        true
+                    })?;
+                    self.lines = Some(got);
+                }
+                Want::Hits(r) => {
+                    let (a, b) = ((r.start as usize).min(self.text_hits.len()), (r.end as usize).min(self.text_hits.len()));
+                    self.hits = Some(self.text_hits[a..b.max(a)].iter().take(super::MAX_HITS as usize).copied().collect());
+                }
+                _ => return Err(Error::Failed("a text gives lines".into())),
+            }
+            return Ok(());
+        }
+        self.lines = None;
         let t = self.table_of(block)?;
         if revision != self.tables[t].revision {
             return Err(Error::Stale);
         }
-        let count = self.count_of(t).0.get();
+        // An "at least" count cut short does not hold back the rows past it.
+        let count = match self.count_of(t) {
+            (Count::AtLeast(_), false) if self.tables[t].order.is_none() => u64::MAX,
+            (c, _) => c.get(),
+        };
         match want {
             Want::Rows(r) => {
                 let end = r.end.min(r.start.saturating_add(super::MAX_ROWS)).min(count);
@@ -811,6 +1021,13 @@ impl Preview for Tables {
     }
 
     fn chunk<'s>(&'s self, out: &mut Arena<'s>) {
+        if let Some(lines) = &self.lines {
+            for l in lines {
+                out.line([Span { text: l.as_str().into(), ..Span::default() }]);
+            }
+            out.got = Got::Lines;
+            return;
+        }
         if let Some(h) = &self.hits {
             out.hits.extend_from_slice(h);
             out.got = Got::Hits;
@@ -835,6 +1052,7 @@ impl Preview for Tables {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::preview::Session;
 
     fn temp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("coxswain-tables-{}-{name}", std::process::id()));
@@ -885,7 +1103,14 @@ mod tests {
         drop(db);
         let mut s = open(&p, "sqlite");
         let (names, tables) = labels(&mut s);
-        assert_eq!(names, ["k", "we\"ird", "v (view)", "Schema"]);
+        assert_eq!(names, ["k · 2", "we\"ird · 1000", "v (view) · 500", "Schema"], "each with its count, as today's list");
+        // The schema as written: each table's CREATE statement under its name.
+        let mut a = Arena::default();
+        s.view(&mut a);
+        let note: Vec<String> = a.blocks.iter().find_map(|b| if let Block::Note { lines } = &b.block { Some(lines.clone()) } else { None }).unwrap()
+            .map(|l| a.spans[a.lines[l as usize].start as usize..a.lines[l as usize].end as usize].iter().map(|sp| a.str(&sp.text)).collect()).collect();
+        assert!(note.iter().any(|l| l.starts_with("CREATE TABLE \"we\"\"ird\"(id INTEGER PRIMARY KEY")), "{note:?}");
+        assert!(note.iter().any(|l| l.starts_with("CREATE VIEW v")), "{note:?}");
         assert_eq!(tables.iter().map(|t| t.1).collect::<Vec<_>>(), [Count::Exact(2), Count::Exact(1000), Count::Exact(500)]);
         assert_eq!(rows(&mut s, 2, 0..1), [["3", "n0999", "<2 bytes>"]]);
         assert_eq!(rows(&mut s, 2, 600..602), [["1803", "n0399", "<2 bytes>"], ["1806", "n0398", "<2 bytes>"]], "past a mark");
@@ -1012,6 +1237,70 @@ mod tests {
         assert!(cut[0].ends_with('…'), "the runaway quote's field shown cut: {:?}", &cut[0][..20]);
         let n = s.count_of(0).0.get();
         assert_eq!(rows(&mut s, 1, n - 1..n)[0][..2], ["after", "1"], "rows after it read");
+        std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn the_review_cases_read_right() {
+        // A stray quote inside a field is text, not the start of a quoted field.
+        let p = temp("inch.csv");
+        std::fs::write(&p, "id,what\n12,5\" disk\n13,3\" disk\n").unwrap();
+        let mut s = open(&p, "sheet");
+        s.event(Event::Tick).unwrap();
+        assert_eq!(s.count_of(0).0, Count::Exact(2));
+        assert_eq!(rows(&mut s, 1, 0..2), [["12", "5\" disk"], ["13", "3\" disk"]]);
+        // A sort made while counting is made again once the count is done.
+        s.event(Event::Sort(1, 0, true)).unwrap();
+        s.tables[0].ordered_from = 1;
+        let rev = s.tables[0].revision;
+        s.event(Event::Tick).unwrap();
+        assert_eq!(s.tables[0].revision, rev + 1, "ordered again");
+        // A column named rowid, a rowid of i64::MIN, a database with a write-ahead log.
+        let p = temp("rowid.db");
+        let db = rusqlite::Connection::open(&p).unwrap();
+        db.execute_batch("PRAGMA journal_mode = WAL; CREATE TABLE t(rowid TEXT, x); INSERT INTO t VALUES ('a', 1), ('b', 2); CREATE TABLE m(k INTEGER PRIMARY KEY, v); INSERT INTO m VALUES (-9223372036854775808, 'least'), (5, 'five');").unwrap();
+        // Checked in, then one row more that stays in the log.
+        db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); INSERT INTO m VALUES (6, 'six');").unwrap();
+        let mut s = open(&p, "sqlite");
+        assert_eq!(s.tables[1].rowid, Some("_rowid_"));
+        assert_eq!(labels(&mut s).1.iter().map(|t| t.1).collect::<Vec<_>>(), [Count::Exact(2), Count::Exact(2)]);
+        assert_eq!(rows(&mut s, 2, 0..2), [["a", "1"], ["b", "2"]]);
+        assert_eq!(rows(&mut s, 1, 0..1), [["-9223372036854775808", "least"]], "the least rowid counted and read");
+        assert_eq!(s.status, crate::t!("preview.sqlite_wal"), "said while the log is not checked in");
+        drop(db);
+        // A file named .db that is no database is shown as before.
+        let p = temp("Thumbs.db");
+        std::fs::write(&p, b"not a database at all").unwrap();
+        let (s, _) = Session::open(Files::path(&p), "sqlite", &Offer::terminal("en-GB", 80, 24), None).unwrap();
+        assert!(matches!(s, Session::Legacy(_)));
+        for p in ["inch.csv", "rowid.db", "Thumbs.db"] {
+            let _ = std::fs::remove_dir_all(temp(p).parent().unwrap());
+        }
+    }
+
+    #[test]
+    fn csv_keeps_its_text_with_search() {
+        let p = temp("text.csv");
+        std::fs::write(&p, "\u{feff}a,b\n1,\"two\nlines\"\n3,Four\n").unwrap();
+        let mut s = open(&p, "sheet");
+        s.event(Event::Tick).unwrap();
+        let (names, _) = labels(&mut s);
+        assert_eq!(names.last().unwrap(), &crate::t!("preview.source"), "the text a tab of its own");
+        let id = s.text_block().unwrap();
+        s.fetch(id, 0, Want::Lines(0..10)).unwrap();
+        let mut a = Arena::default();
+        s.chunk(&mut a);
+        let lines: Vec<&str> = a.lines.iter().map(|l| a.str(&a.spans[l.start as usize].text)).collect();
+        assert_eq!(lines, ["a,b", "1,\"two lines\"", "3,Four"], "a record a line, as written");
+        s.fetch(id, 0, Want::Lines(2..3)).unwrap();
+        let mut a = Arena::default();
+        s.chunk(&mut a);
+        assert_eq!(a.lines.len(), 1);
+        assert_eq!(s.event(Event::Query(Some(id), "four")).unwrap(), Next::Same);
+        s.fetch(id, 0, Want::Hits(0..10)).unwrap();
+        let mut a = Arena::default();
+        s.chunk(&mut a);
+        assert_eq!(a.hits, [2], "the line found, case aside");
         std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
 }

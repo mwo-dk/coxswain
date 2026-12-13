@@ -3363,6 +3363,8 @@
  "preview.parquet_summary": "{rows} · {columns}",
  "preview.parquet_zstd": "Read on pakitud zstd-ga, mida loeb ainult töölauarakenduse eelvaade.",
  "preview.not_a_database": "Pole loetav SQLite'i andmebaas",
+ "preview.sqlite_wal": "Muudatusi, mis on veel selle eelkirjutuslogis (-wal), ei näidata.",
+ "preview.count_stopped": "Loendamine peatus enne lõppu: ridu on vähemalt nii palju.",
  "preview.previous_page": "Eelmine leht",
  "preview.render_with": "Renderdaja",
  "preview.rendered": "Renderdatud",

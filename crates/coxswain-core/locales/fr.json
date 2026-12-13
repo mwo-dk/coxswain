@@ -3425,6 +3425,8 @@
  "preview.parquet_summary": "{rows} · {columns}",
  "preview.parquet_zstd": "Ses lignes sont compressées avec zstd, que seul l’aperçu de l’application de bureau lit.",
  "preview.not_a_database": "Pas une base de données SQLite lisible",
+ "preview.sqlite_wal": "Les modifications encore dans son journal d'écriture anticipée (-wal) ne sont pas affichées.",
+ "preview.count_stopped": "Le comptage s'est arrêté avant la fin : il y a au moins autant de lignes.",
  "preview.previous_page": "Page précédente",
  "preview.render_with": "Rendu avec",
  "preview.rendered": "Rendu",

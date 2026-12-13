@@ -3363,6 +3363,8 @@
  "preview.parquet_summary": "{rows} · {columns}",
  "preview.parquet_zstd": "Its rows are compressed with zstd, which only the desktop app's preview reads.",
  "preview.not_a_database": "Not a SQLite database that can be read",
+ "preview.sqlite_wal": "Changes still in its write-ahead log (-wal) are not shown.",
+ "preview.count_stopped": "Counting stopped before the end: there are at least this many rows.",
  "preview.previous_page": "Previous page",
  "preview.render_with": "Render with",
  "preview.rendered": "Rendered",

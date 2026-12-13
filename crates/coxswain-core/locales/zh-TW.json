@@ -3301,6 +3301,8 @@
  "preview.parquet_summary": "{rows} · {columns}",
  "preview.parquet_zstd": "它的資料列以 zstd 壓縮，只有桌面版的預覽能讀取。",
  "preview.not_a_database": "不是可讀取的 SQLite 資料庫",
+ "preview.sqlite_wal": "仍在預寫日誌（-wal）中的變更未顯示。",
+ "preview.count_stopped": "計數在結束前停止：列數至少有這麼多。",
  "preview.previous_page": "上一頁",
  "preview.render_with": "呈現工具",
  "preview.rendered": "已呈現",

@@ -3363,6 +3363,8 @@
  "preview.parquet_summary": "{rows} · {columns}",
  "preview.parquet_zstd": "De rijen zijn gecomprimeerd met zstd, dat alleen de voorbeeldweergave van de desktop-app leest.",
  "preview.not_a_database": "Geen leesbare SQLite-database",
+ "preview.sqlite_wal": "Wijzigingen die nog in het write-ahead-log (-wal) staan, worden niet getoond.",
+ "preview.count_stopped": "Het tellen stopte voor het einde: er zijn minstens zoveel rijen.",
  "preview.previous_page": "Vorige pagina",
  "preview.render_with": "Renderen met",
  "preview.rendered": "Gerenderd",

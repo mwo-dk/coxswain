@@ -3363,6 +3363,8 @@
  "preview.parquet_summary": "{rows} · {columns}",
  "preview.parquet_zstd": "Errenkadak zstd-rekin konprimituta daude, eta mahaigaineko aplikazioaren aurrebistak soilik irakurtzen du.",
  "preview.not_a_database": "Ez da irakur daitekeen SQLite datu-base bat",
+ "preview.sqlite_wal": "Aurretiko idazketa-erregistroan (-wal) dauden aldaketak ez dira erakusten.",
+ "preview.count_stopped": "Zenbaketa amaieraren aurretik gelditu da: gutxienez hainbat errenkada daude.",
  "preview.previous_page": "Aurreko orria",
  "preview.render_with": "Errendatu honekin",
  "preview.rendered": "Errendatua",

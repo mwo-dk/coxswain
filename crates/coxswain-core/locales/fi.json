@@ -3363,6 +3363,8 @@
  "preview.parquet_summary": "{rows} · {columns}",
  "preview.parquet_zstd": "Rivit on pakattu zstd:llä, jota vain työpöytäsovelluksen esikatselu lukee.",
  "preview.not_a_database": "Ei luettava SQLite-tietokanta",
+ "preview.sqlite_wal": "Muutoksia, jotka ovat vielä sen WAL-lokissa (-wal), ei näytetä.",
+ "preview.count_stopped": "Laskenta pysähtyi ennen loppua: rivejä on vähintään näin monta.",
  "preview.previous_page": "Edellinen sivu",
  "preview.render_with": "Renderöintityökalu",
  "preview.rendered": "Renderöity",

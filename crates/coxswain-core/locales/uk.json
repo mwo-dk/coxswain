@@ -3487,6 +3487,8 @@
  "preview.parquet_summary": "{rows} · {columns}",
  "preview.parquet_zstd": "Його рядки стиснуто zstd, який читає лише попередній перегляд настільної програми.",
  "preview.not_a_database": "Це не база даних SQLite, яку можна прочитати",
+ "preview.sqlite_wal": "Зміни, що ще лишаються в журналі попереднього запису (-wal), не показано.",
+ "preview.count_stopped": "Підрахунок зупинився до кінця: рядків щонайменше стільки.",
  "preview.previous_page": "Попередня сторінка",
  "preview.render_with": "Відтворити за допомогою",
  "preview.rendered": "Відтворено",

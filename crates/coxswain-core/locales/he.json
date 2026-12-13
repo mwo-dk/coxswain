@@ -3425,6 +3425,8 @@
  "preview.parquet_summary": "{rows} · {columns}",
  "preview.parquet_zstd": "השורות דחוסות ב-zstd, שרק התצוגה המקדימה של אפליקציית שולחן העבודה קוראת.",
  "preview.not_a_database": "זה לא מסד נתונים SQLite שאפשר לקרוא",
+ "preview.sqlite_wal": "שינויים שעדיין ביומן הכתיבה המוקדמת שלו (‎-wal) אינם מוצגים.",
+ "preview.count_stopped": "הספירה נעצרה לפני הסוף: יש לפחות כמה שורות כאלה.",
  "preview.previous_page": "העמוד הקודם",
  "preview.render_with": "עיבוד באמצעות",
  "preview.rendered": "מעובד",

@@ -3363,6 +3363,8 @@
  "preview.parquet_summary": "{rows} · {columns}",
  "preview.parquet_zstd": "Οι γραμμές του είναι συμπιεσμένες με zstd, που τις διαβάζει μόνο η προεπισκόπηση της εφαρμογής υπολογιστή.",
  "preview.not_a_database": "Δεν είναι αναγνώσιμη βάση δεδομένων SQLite",
+ "preview.sqlite_wal": "Οι αλλαγές που βρίσκονται ακόμη στο αρχείο καταγραφής εγγραφής (-wal) δεν εμφανίζονται.",
+ "preview.count_stopped": "Η καταμέτρηση σταμάτησε πριν από το τέλος: υπάρχουν τουλάχιστον τόσες γραμμές.",
  "preview.previous_page": "Προηγούμενη σελίδα",
  "preview.render_with": "Απόδοση με",
  "preview.rendered": "Αποδοσμένο",

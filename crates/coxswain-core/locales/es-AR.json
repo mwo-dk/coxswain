@@ -3425,6 +3425,8 @@
  "preview.parquet_summary": "{rows} · {columns}",
  "preview.parquet_zstd": "Sus filas están comprimidas con zstd, que solo lee la vista previa de la app de escritorio.",
  "preview.not_a_database": "No es una base de datos SQLite que se pueda leer",
+ "preview.sqlite_wal": "Los cambios que siguen en su registro de escritura anticipada (-wal) no se muestran.",
+ "preview.count_stopped": "El conteo se detuvo antes del final: hay al menos esa cantidad de filas.",
  "preview.previous_page": "Página anterior",
  "preview.render_with": "Renderizar con",
  "preview.rendered": "Renderizado",

@@ -3425,6 +3425,8 @@
  "preview.parquet_summary": "{rows} · {columns}",
  "preview.parquet_zstd": "Jeho řádky jsou komprimované pomocí zstd, které čte jen náhled desktopové aplikace.",
  "preview.not_a_database": "Není to databáze SQLite, kterou lze přečíst",
+ "preview.sqlite_wal": "Změny, které jsou ještě v jejím protokolu WAL (-wal), se nezobrazují.",
+ "preview.count_stopped": "Počítání se zastavilo před koncem: řádků je nejméně tolik.",
  "preview.previous_page": "Předchozí stránka",
  "preview.render_with": "Vykreslit pomocí",
  "preview.rendered": "Vykresleno",

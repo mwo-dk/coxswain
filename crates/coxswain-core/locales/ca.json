@@ -3425,6 +3425,8 @@
  "preview.parquet_summary": "{rows} · {columns}",
  "preview.parquet_zstd": "Les files estan comprimides amb zstd, que només llegeix la previsualització de l'aplicació d'escriptori.",
  "preview.not_a_database": "No és una base de dades SQLite que es pugui llegir",
+ "preview.sqlite_wal": "Els canvis que encara són al registre d'escriptura anticipada (-wal) no es mostren.",
+ "preview.count_stopped": "El recompte s'ha aturat abans del final: hi ha almenys tantes files.",
  "preview.previous_page": "Pàgina anterior",
  "preview.render_with": "Renderitza amb",
  "preview.rendered": "Renderitzat",

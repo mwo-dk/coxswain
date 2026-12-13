@@ -3363,6 +3363,8 @@
  "preview.parquet_summary": "{rows} · {columns}",
  "preview.parquet_zstd": "Radene er komprimert med zstd, som bare forhåndsvisningen i skrivebordsappen kan lese.",
  "preview.not_a_database": "Ikke en SQLite-database som kan leses",
+ "preview.sqlite_wal": "Endringer som fortsatt ligger i loggen (-wal), vises ikke.",
+ "preview.count_stopped": "Tellingen stoppet før slutten: det er minst så mange rader.",
  "preview.previous_page": "Forrige side",
  "preview.render_with": "Gjengi med",
  "preview.rendered": "Gjengitt",

@@ -41,10 +41,10 @@ certificates as the facts that matter, with expiry coloured.
 |---|---|---|
 | `.json`, `.geojson`, `.yaml`, `.yml`, `.toml` | A tree with counts per level (`{12}` keys, `[3]` items); strings, numbers, booleans and `null` coloured; at most 500 entries per level, then *… 120 more* | Built in, [yaml](https://eemeli.org/yaml/), [smol-toml](https://github.com/squirrelchat/smol-toml) |
 | `.jsonl`, `.ndjson` | Every line in the [log view](logs.md): a column per key (**Columns**), coloured by a `level` field, filtered by a key's value, followed as it is written | Built in, the same in both apps |
-| `.csv`, `.tsv` | [Every row as a table](#tables-every-row): the first line names the columns; comma, semicolon or tab, whichever the first line has most of (a `.tsv` is tab) | Built in |
+| `.csv`, `.tsv` | [Every row as a table](#tables-every-row): the first line names the columns; comma, semicolon or tab, whichever the first line has most of (a `.tsv` is tab); **Source** for the text | Built in |
 | `.xlsx`, `.xlsm`, `.xlsb`, `.xls`, `.ods` | The first 200 rows as a table, a button per sheet | [SheetJS](https://sheetjs.com/) |
 | `.dbf` | A dBase table: [every record](#tables-every-row) (not those marked deleted), and **Schema**: each field's type and length | Built in: [Old pictures and files](old-formats.md#dbase-tables) |
-| `.db`, `.sqlite`, `.sqlite3`, `.db3` | A tab per table and view (*name (view)*), [every row](#tables-every-row), and **Schema**: each table's columns and their types | [SQLite](https://sqlite.org/), opened read-only |
+| `.db`, `.sqlite`, `.sqlite3`, `.db3` | A tab per table and view (*name (view)*) with its row count, [every row](#tables-every-row), and **Schema**: each one's `CREATE` statement | [SQLite](https://sqlite.org/), opened read-only |
 | `.parquet`, `.pq` | Desktop app: row and column counts, the first 200 rows, and **Schema** (column, type, repetition). Terminal app: [every row](#tables-every-row) and **Schema** | Desktop app: [hyparquet](https://github.com/hyparam/hyparquet), with Snappy, Gzip, Zstd, Brotli and LZ4. Terminal app: [parquet](https://crates.io/crates/parquet), all but Zstd |
 | `.duckdb`, `.ddb` | Schema, table, estimated rows and column count per table | DuckDB, installed or in a container ([Previews made by tools](tools.md)) |
 | `.pem`, `.crt`, `.cer`, `.der` | Each certificate in the file (a chain shows all): *Subject*, *Issuer* (*(CA)* for an authority), *Valid*, *Expires*, *Names*, *Serial* | Read in Rust |
@@ -66,8 +66,12 @@ certificates as the facts that matter, with expiry coloured.
 
 A CSV or TSV file, a SQLite database and a dBase table (and a Parquet file in the terminal app)
 open as a [preview in blocks](blocks.md): in the desktop app in the pane, in the terminal app
-full screen on **F3**. Each table is a tab of its own (**Tab** to the tabs, **←** **→** to switch);
-**Schema** is the last tab where the format names its columns' types.
+full screen on **F3**. Each table is a tab of its own, named with its row count (`launch · 7`;
+**Tab** to the tabs, **←** **→** to switch). **Schema** comes after them: a database's
+`CREATE TABLE` and `CREATE VIEW` statements as written, a dBase table's fields
+(`NAME C(20)`), a Parquet file's columns with their types. A CSV or TSV file has **Source**
+instead: its text, a line a record (a line break inside quotes shown as a space), where **/**
+finds a text and **N** goes to the next line holding it.
 
 | Key | What it does |
 |---|---|
@@ -79,7 +83,9 @@ full screen on **F3**. Each table is a tab of its own (**Tab** to the tabs, **�
 
 The count of a large file grows while it is counted: *at least 120,000* until it is done. The
 counting goes on beside the table, which can be scrolled at once. Sorting and filtering read
-every row once, and stop after 20 seconds with *Took too long*.
+every row once, and stop after 20 seconds with *Took too long*. A sort made while the count
+still runs is made again once it is done. A column is a column of the table's first level: a
+Parquet file's nested field is one column.
 
 A value is shown on one line, cut with `…` after 200 characters. A CSV field longer than 4 KiB is
 read that far and shown cut; a line past 4,096 fields shows the first 4,096.
@@ -181,6 +187,11 @@ Yes. A SQLite file is opened read-only and as unchanging: Coxswain writes nothin
 lock and makes no `-journal` or `-wal` file beside it. Its views and triggers cannot call
 functions with side effects. Each read of rows stops after two and a half seconds (*Took too
 long*), so a huge database never holds up the pane or the terminal app.
+
+What the other program has written only to the database's write-ahead log (the `-wal` file
+beside it) and not yet into the file is not shown; the preview's line then says *Changes still
+in its write-ahead log (-wal) are not shown.* A file named `.db` that is no SQLite database (a
+`Thumbs.db`) is shown as it was before: in the built-in viewer, as text or hex.
 
 #### Why does search.db not show its tables like other databases?
 

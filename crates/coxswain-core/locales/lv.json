@@ -3425,6 +3425,8 @@
  "preview.parquet_summary": "{rows} · {columns}",
  "preview.parquet_zstd": "Rindas ir saspiestas ar zstd, ko lasa tikai darbvirsmas lietotnes priekšskatījums.",
  "preview.not_a_database": "Nav nolasāma SQLite datubāze",
+ "preview.sqlite_wal": "Izmaiņas, kas vēl ir tās priekšrakstīšanas žurnālā (-wal), netiek rādītas.",
+ "preview.count_stopped": "Skaitīšana apstājās pirms beigām: rindu ir vismaz tik daudz.",
  "preview.previous_page": "Iepriekšējā lappuse",
  "preview.render_with": "Renderēt ar",
  "preview.rendered": "Renderēts",

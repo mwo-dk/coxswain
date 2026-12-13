@@ -3425,6 +3425,8 @@
  "preview.parquet_summary": "{rows} · {columns}",
  "preview.parquet_zstd": "Le righe sono compresse con zstd, che solo l’anteprima dell’app desktop legge.",
  "preview.not_a_database": "Non è un database SQLite leggibile",
+ "preview.sqlite_wal": "Le modifiche ancora nel suo registro write-ahead (-wal) non sono mostrate.",
+ "preview.count_stopped": "Il conteggio si è fermato prima della fine: le righe sono almeno queste.",
  "preview.previous_page": "Pagina precedente",
  "preview.render_with": "Rendering con",
  "preview.rendered": "Rendering",

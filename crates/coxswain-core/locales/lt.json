@@ -3425,6 +3425,8 @@
  "preview.parquet_summary": "{rows} · {columns}",
  "preview.parquet_zstd": "Eilutės suglaudintos zstd, kurį skaito tik darbalaukio programos peržiūra.",
  "preview.not_a_database": "Tai ne skaitoma SQLite duomenų bazė",
+ "preview.sqlite_wal": "Pakeitimai, vis dar esantys jos išankstinio rašymo žurnale (-wal), nerodomi.",
+ "preview.count_stopped": "Skaičiavimas sustojo nepasiekęs galo: eilučių yra bent tiek.",
  "preview.previous_page": "Ankstesnis puslapis",
  "preview.render_with": "Atvaizduoti su",
  "preview.rendered": "Atvaizduota",

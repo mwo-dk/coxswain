@@ -3350,6 +3350,8 @@
  "preview.parquet_summary": "{rows} · {columns}",
  "preview.parquet_zstd": "Դրա տողերը սեղմված են zstd-ով, որը կարդում է միայն աշխատասեղանի ծրագրի նախադիտումը։",
  "preview.not_a_database": "Սա ընթեռնելի SQLite տվյալների բազա չէ",
+ "preview.sqlite_wal": "Նախագրման մատյանում (-wal) դեռ մնացած փոփոխությունները չեն ցուցադրվում։",
+ "preview.count_stopped": "Հաշվարկը դադարեց մինչև վերջ․ տողերը առնվազն այսքան են։",
  "preview.previous_page": "Նախորդ էջ",
  "preview.render_with": "Արտապատկերել:",
  "preview.rendered": "Արտապատկերված",

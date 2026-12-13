@@ -3301,6 +3301,8 @@
  "preview.parquet_summary": "{rows} · {columns}",
  "preview.parquet_zstd": "行が zstd で圧縮されています。読めるのはデスクトップアプリのプレビューだけです。",
  "preview.not_a_database": "読み取れる SQLite データベースではありません",
+ "preview.sqlite_wal": "先行書き込みログ (-wal) に残っている変更は表示されません。",
+ "preview.count_stopped": "数え終わる前に止まりました。行は少なくともこの数あります。",
  "preview.previous_page": "前のページ",
  "preview.render_with": "レンダリング方法",
  "preview.rendered": "レンダリング済み",

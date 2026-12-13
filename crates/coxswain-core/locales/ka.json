@@ -3350,6 +3350,8 @@
  "preview.parquet_summary": "{rows} · {columns}",
  "preview.parquet_zstd": "მისი სტრიქონები zstd-ით არის შეკუმშული, რასაც მხოლოდ დესკტოპის აპის გადახედვა კითხულობს.",
  "preview.not_a_database": "ეს არ არის წაკითხვადი SQLite მონაცემთა ბაზა",
+ "preview.sqlite_wal": "წინასწარი ჩაწერის ჟურნალში (-wal) დარჩენილი ცვლილებები არ ჩანს.",
+ "preview.count_stopped": "დათვლა დასრულებამდე შეჩერდა: მწკრივები სულ მცირე ამდენია.",
  "preview.previous_page": "წინა გვერდი",
  "preview.render_with": "რენდერი ამით",
  "preview.rendered": "რენდერირებული",
