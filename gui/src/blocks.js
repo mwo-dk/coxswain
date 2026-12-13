@@ -77,9 +77,32 @@ export function buttonsOf(view) {
   return (view?.blocks ?? []).flatMap((b) => (b?.type === "buttons" ? b.buttons : []));
 }
 
-/** A web address a link may open in the browser, after the user has seen it whole; anything
- *  else is the session's (`follow`). */
-export const isWeb = (l) => /^https?:\/\/[^\s]+$/i.test(l);
+/** Whether a link is meant for the browser (it then asks first) rather than the preview. */
+export const isWeb = (l) => /^https?:/i.test(l);
+
+/** The longest web address that may open, counted after percent-encoding. */
+const LONGEST_LINK = 2048;
+
+/** A web link made safe to show and open, stricter than the terminal app: an http(s) address
+ *  with a host of at most 253 characters (labels of 63), so its end stays on screen, and no user name (`https://bank.example@evil.example`), the host in ASCII (punycode,
+ *  so a look-alike letter shows as `xn--`), every byte that is not printable ASCII
+ *  percent-encoded, so no bidi mark, invisible letter or space can hide. `href` is both what is
+ *  shown and what opens. Null when the link must not open. */
+export function webLink(l) {
+  let u;
+  try {
+    u = new URL(l);
+  } catch {
+    return null;
+  }
+  const host = u.hostname;
+  if ((u.protocol !== "https:" && u.protocol !== "http:") || u.username || u.password) return null;
+  if (!host || host.length > 253 || /[^\x21-\x7e]/.test(host) || host.split(".").some((p) => p.length > 63)) return null;
+  const href = Array.from(new TextEncoder().encode(u.href), (b) =>
+    b > 0x20 && b < 0x7f ? String.fromCharCode(b) : "%" + b.toString(16).toUpperCase().padStart(2, "0"),
+  ).join("");
+  return href.length > LONGEST_LINK ? null : { href, host };
+}
 
 const CHESS = { K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙" };
 const CHESS_BLACK = { K: "♚", Q: "♛", R: "♜", B: "♝", N: "♞", P: "♟" };

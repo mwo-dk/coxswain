@@ -7,7 +7,7 @@
   import Block from "./Block.svelte";
   import { t } from "./i18n.svelte.js";
   import { keyString } from "./lib.js";
-  import { CHUNK, chunksFor, keyAct, tintClass, nextSort, symbol, markClasses, countText, treeList, hexLines, unbase64 } from "./blocks.js";
+  import { CHUNK, chunksFor, keyAct, tintClass, nextSort, symbol, markClasses, countText, treeList, hexLines, unbase64, isWeb, webLink } from "./blocks.js";
 
   /** `depth`: how deep in containers and pages; past `MAX_DEPTH` nothing more is drawn. */
   let { view, index, ctx, depth = 0 } = $props();
@@ -287,7 +287,7 @@
 </script>
 
 {#snippet spans(line)}
-  {#each line ?? [] as s, i (i)}{#if s.l !== undefined}<button class="link r-{s.r}" title={s.l} onclick={() => ctx.follow(s.l)}>{s.t}</button>{:else}<span class="r-{s.r}">{s.t}</span>{/if}{/each}
+  {#each line ?? [] as s, i (i)}{#if s.l !== undefined}<button class="link r-{s.r}" title={isWeb(s.l) ? (webLink(s.l)?.href ?? "") : s.l} onclick={() => ctx.follow(s.l)}>{s.t}</button>{:else}<span class="r-{s.r}">{s.t}</span>{/if}{/each}
 {/snippet}
 
 {#if b}

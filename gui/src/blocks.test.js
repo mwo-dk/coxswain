@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunksFor, CHUNK, keyAct, nextSort, buttonFor, tintClass, isWeb, symbol, markClasses, treeList, hexLines, unbase64 } from "./blocks.js";
+import { chunksFor, CHUNK, keyAct, nextSort, buttonFor, tintClass, isWeb, webLink, symbol, markClasses, treeList, hexLines, unbase64 } from "./blocks.js";
 
 test("only the chunks around the screen are fetched, once", () => {
   assert.deepEqual(chunksFor(0, 30, 1_000_000, new Map()), [[0, CHUNK]]);
@@ -31,9 +31,33 @@ test("keys follow the focused block, as in the terminal app", () => {
   assert.equal(buttonFor(view, "x"), null);
 });
 
+test("a web link shows its ASCII host and opens just what is shown", () => {
+  assert.deepEqual(webLink("https://example.org/a?b#c"), { href: "https://example.org/a?b#c", host: "example.org" });
+  // Cyrillic a in the host: shown as punycode.
+  assert.deepEqual(webLink("https://\u0430pple.com/"), { href: "https://xn--pple-43d.com/", host: "xn--pple-43d.com" });
+  // A right-to-left override, a zero-width space and a space after the host: percent-encoded.
+  const bidi = webLink("https://example.org/\u202Egnp.exe\u200B x");
+  assert.equal(bidi.href, "https://example.org/%E2%80%AEgnp.exe%E2%80%8B%20x");
+  assert.equal(bidi.host, "example.org");
+  assert.equal(webLink("https://example.org/?q=\u202E#\u202E").href, "https://example.org/?q=%E2%80%AE#%E2%80%AE");
+  assert.ok([...webLink("https://example.org/\u00e9\t\u0000").href].every((c) => c > " " && c < "\x7f"));
+  // A bidi mark in the host is no host at all.
+  assert.equal(webLink("https://exa\u202Emple.org/"), null);
+  // A user name before the host hides where it goes.
+  assert.equal(webLink("https://bank.example@evil.example/"), null);
+  assert.equal(webLink("https://bank.example:pw@evil.example/"), null);
+  for (const l of ["javascript:alert(1)", "data:text/html,<script>alert(1)</script>", "file:///etc/passwd", "ftp://example.org/", "#chapter-2", "https://a b", "https://", "not a url"])
+    assert.equal(webLink(l), null, l);
+  assert.equal(webLink("https://" + "a".repeat(60) + "." + "b".repeat(3000) + ".example/"), null, "a very long host");
+  assert.equal(webLink("https://accounts.example." + "a".repeat(60) + ".".repeat(1) + "b".repeat(60) + "." + "c".repeat(60) + "." + "d".repeat(60) + ".evil.example/"), null, "a host over 253");
+  assert.equal(webLink("https://accounts.example." + "a".repeat(64) + ".evil.example/"), null, "a label over 63");
+  assert.equal(webLink("https://example.org/" + "x".repeat(3000)), null, "a very long address");
+  assert.ok(webLink("https://example.org/" + "x".repeat(2000)));
+});
+
 test("only web addresses open in the browser; symbols and marks", () => {
   assert.ok(isWeb("https://example.org/a?b"));
-  assert.ok(!isWeb("javascript:alert(1)") && !isWeb("file:///etc/passwd") && !isWeb("#chapter-2") && !isWeb("https://a b"));
+  assert.ok(!isWeb("javascript:alert(1)") && !isWeb("file:///etc/passwd") && !isWeb("#chapter-2"));
   assert.deepEqual(symbol("chess:wN"), { text: "♘", cls: "piece w" });
   assert.deepEqual(symbol("go:b").text, "●");
   assert.deepEqual(symbol("text:17"), { text: "17", cls: "code" });
