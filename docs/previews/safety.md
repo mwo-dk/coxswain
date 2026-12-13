@@ -122,21 +122,23 @@ has no web view; it shows these files as it did before.
 |---|---|
 | Its viewer's own page, scripts and styles | Served by the app from inside itself, at addresses of this one preview only |
 | The file previewed | Served read-only at an address of this preview, whole or a range at a time; Netron reads a model up to 512 MB |
-| Files beside it (a model's weights, external data) | Only when the viewer asks, only from inside the file's folder (no link out of it), at most 64, each added by the app |
+| Files beside it (a model's weights, external data) | Only when the viewer asks, only from inside the file's folder and at most three folders down, never a hidden file or folder (no `.ssh`, no `.git`), no link out of it, at most 64, each added by the app |
 | The diagram (draw.io) | Sent by the app as a message |
 
 | What the frame cannot do | Why |
 |---|---|
 | Fetch, load or send anything on the network, or from another preview's addresses | Its content security policy allows scripts, styles, pictures, fonts and fetches from this preview's addresses alone, and no frames, workers, forms or base address |
-| Reach the app's page, its calls or its files | The frame is sandboxed to scripts alone: it has no origin, so no storage, no access to the page around it, and none of the app's calls, which only the app's own page can make |
-| Go to another page | The sandbox lets it open no window and move no page but its own; the app keeps every frame on its own pages (WebKit asks the app for each frame; on Windows, WebView2's frames are held by the app's own policy, which lets a frame load only the app's addresses) |
+| Reach the app's page, its calls or its files | The frame is sandboxed to scripts alone: it has no origin, so no storage and no access to the page around it. The app's calls are set up in the app's own page only, never in a frame inside it, on WebView2 too (which runs the app's start-up scripts in every frame) |
+| Go to another page | The sandbox lets it open no window and move no page but its own, and the app's own policy lets a frame show only the app's files and sealed views, never a web page or the app itself (WebKit also asks the app for each page a frame goes to) |
+| Save a file | No page of the app may start a download, so no link or page in a frame can put a file in your Downloads folder |
 | Leave a trace | Nothing is cached, and the addresses stop answering when the preview closes |
 
 The same frame and policy hold on every system's web view: WebKitGTK (Linux and the BSDs),
 WKWebView (macOS) and WebView2 (Windows). Each pull request's checks run a probe in a sealed web
 view on Linux, macOS and Windows that reads what it is served and tries every way out it knows
-(a fetch, a picture, a script, a style sheet, a font, a socket, a form, a pop-up, a new page,
-WebRTC) to a listener on the same machine; the check fails if the listener hears anything.
+(a fetch, a picture, a script, a style sheet, a font, a socket, a form, a pop-up, a new page, a
+frame inside it, a download, WebRTC, the app's own calls by every channel) to a listener on the
+same machine and to the app; the check fails if either hears anything.
 
 ## Speed
 

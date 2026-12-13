@@ -209,7 +209,7 @@
       drawioError = "";
       reply({ xml });
     } else if (m.shown) drawioShown = true;
-    else if (typeof m.error === "string") drawioError = m.error;
+    else if (typeof m.error === "string") drawioError = m.error.slice(0, 300);
   }
   function showPage(i) {
     drawioPage = i;
@@ -399,6 +399,8 @@
           // The file, or the diagram inside a .drawio.svg or .drawio.png (export::drawio_xml).
           const xml = await invoke("drawio_xml", { path: cur.path });
           r = xml ? { drawio: xml, pages: drawioPages(xml) } : { error: t("preview.drawio_none") };
+          // A new diagram starts unshown, on its first page, until its frame says otherwise.
+          (drawioShown = false), (drawioError = ""), (drawioPage = 0);
         }
 
         else r = { sheet: await read(readSheet) };

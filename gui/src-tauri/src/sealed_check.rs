@@ -28,7 +28,10 @@ static CHECK: OnceLock<Check> = OnceLock::new();
 /// Sets the check up when the variable asks for it; the page asks for the plan (`sealed_check`).
 pub fn start() {
     let Some(out) = std::env::var_os("COXSWAIN_SEALED_CHECK").map(PathBuf::from) else { return };
-    let dir = std::env::temp_dir().join(format!("coxswain-sealed-check-{}", std::process::id()));
+    let mut r = [0u8; 8];
+    getrandom::fill(&mut r).expect("the system's random source");
+    let dir = std::env::temp_dir().join(format!("coxswain-sealed-check-{}", r.iter().map(|b| format!("{b:02x}")).collect::<String>()));
+    std::fs::create_dir(&dir).expect("the check's own new folder");
     let web = dir.join("web");
     std::fs::create_dir_all(&web).expect("the check's folder");
     std::fs::write(web.join("index.html"), include_str!("sealed_check/probe.html")).expect("probe");
@@ -42,7 +45,7 @@ pub fn start() {
     let heard: Heard = Arc::default();
     let tcp = TcpListener::bind("127.0.0.1:0").expect("a listener");
     let port = tcp.local_addr().expect("its port").port();
-    let udp = UdpSocket::bind(("127.0.0.1", port)).ok();
+    let udp = UdpSocket::bind(("127.0.0.1", port)).expect("a UDP socket on the listener's port");
     let h = heard.clone();
     std::thread::spawn(move || {
         for mut c in tcp.incoming().flatten() {
@@ -53,15 +56,14 @@ pub fn start() {
             h.lock().unwrap_or_else(|e| e.into_inner()).push(format!("tcp: {line}"));
         }
     });
-    if let Some(udp) = udp {
-        let h = heard.clone();
-        std::thread::spawn(move || {
-            let mut buf = [0u8; 1500];
-            while let Ok((n, _)) = udp.recv_from(&mut buf) {
-                h.lock().unwrap_or_else(|e| e.into_inner()).push(format!("udp: {n} bytes"));
-            }
-        });
-    }
+    let h = heard.clone();
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 1500];
+        while let Ok((n, _)) = udp.recv_from(&mut buf) {
+            let what = if &buf[..n] == b"CONTROL" { "CONTROL".to_string() } else { format!("{n} bytes") };
+            h.lock().unwrap_or_else(|e| e.into_inner()).push(format!("udp: {what}"));
+        }
+    });
     let (_, probe) = sealed::open(sealed::Root::Folder(web), "index.html", &Files::path(&data), vec![(0, 0..1024), (0, 100..104)], None).expect("the probe's view");
     let (_, other) = sealed::open(sealed::Root::Folder(dir.clone()), "secret.txt", &Files::path(&secret), vec![(0, 0..u64::MAX)], None).expect("another view");
     let other = other.replace("/web/secret.txt", "/file/0");
@@ -78,6 +80,15 @@ pub fn sealed_check() -> Option<serde_json::Value> {
     CHECK.get().map(|c| c.plan.clone())
 }
 
+/// Calls of `sealed_check_ipc`: the probe tries it from inside the frame by every way, and none may arrive.
+static IPC: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The probe's call from inside a sealed frame: it must never arrive.
+#[tauri::command]
+pub fn sealed_check_ipc() {
+    IPC.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// The page's results: written with what the listener heard, and the app exits.
 #[tauri::command]
 pub fn sealed_check_done(report: serde_json::Value, app: tauri::AppHandle) {
@@ -89,14 +100,23 @@ pub fn sealed_check_done(report: serde_json::Value, app: tauri::AppHandle) {
         use std::io::Write;
         let _ = s.write_all(b"CONTROL\n");
     }
+    if let Ok(u) = UdpSocket::bind("127.0.0.1:0") {
+        let _ = u.send_to(b"CONTROL", ("127.0.0.1", c.port));
+    }
     std::thread::sleep(std::time::Duration::from_secs(1));
     let mut heard = c.heard.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let control = heard.iter().position(|h| h == "tcp: CONTROL").map(|i| heard.remove(i)).is_some();
+    let mut control = true;
+    for c in ["tcp: CONTROL", "udp: CONTROL"] {
+        control &= heard.iter().position(|h| h == c).map(|i| heard.remove(i)).is_some();
+    }
+    let ipc = IPC.load(std::sync::atomic::Ordering::Relaxed);
+    // Nothing was saved to Downloads.
+    let downloads: Vec<String> = dirs::download_dir().and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.contains("sealed-leak") || n.starts_with('0')).collect();
     let probe = report.get("probe");
-    let reads_ok = probe.and_then(|p| p.as_object()).is_some_and(|p| p.iter().filter(|(k, _)| *k != "tried").all(|(_, v)| v == "ok"));
+    let reads_ok = probe.and_then(|p| p.as_object()).is_some_and(|p| p.iter().filter(|(k, _)| !k.ends_with("tried")).all(|(_, v)| v == "ok"));
     let drawn = ["netron", "drawio"].iter().all(|k| report.get(*k).and_then(|v| v.as_str()) == Some("shown"));
-    let pass = control && reads_ok && drawn && heard.is_empty();
-    let full = serde_json::json!({ "pass": pass, "control_heard": control, "engine": report.get("engine"), "report": report, "heard": heard });
+    let pass = control && reads_ok && drawn && heard.is_empty() && ipc == 0 && downloads.is_empty();
+    let full = serde_json::json!({ "pass": pass, "control_heard": control, "ipc_calls_from_the_frame": ipc, "downloads": downloads, "engine": report.get("engine"), "report": report, "heard": heard });
     let text = serde_json::to_string_pretty(&full).unwrap_or_default();
     println!("{text}");
     let _ = std::fs::write(&c.out, text);
