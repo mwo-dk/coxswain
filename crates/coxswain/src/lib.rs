@@ -2385,13 +2385,7 @@ impl App {
             // preview is there again afterwards.
             blocks::Outcome::Pager(file) => {
                 self.dialog = Some(Dialog::Preview(v));
-                match coxswain_core::archive::split(&file).filter(|_| !file.exists()) {
-                    Some(_) => match coxswain_core::archive::peek(&file) {
-                        Ok(copy) => self.run_on(&pager(), &copy),
-                        Err(e) => self.status = Some(e.to_string()),
-                    },
-                    None => self.run_on(&pager(), &file),
-                }
+                self.run_on(&pager(), &file);
             }
             blocks::Outcome::Edit(file, a) => {
                 self.view_or_edit(a, &file);

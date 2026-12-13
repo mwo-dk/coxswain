@@ -360,7 +360,7 @@ struct State {
 impl State {
     /// Where the user is, without what was fetched: for a new revision.
     fn place(&self, revision: u32) -> State {
-        State { revision, top: self.top, cursor: self.cursor, left: self.left, x: self.x, y: self.y, tab: self.tab, ..State::default() }
+        State { revision, top: self.top, cursor: self.cursor, left: self.left, x: self.x, y: self.y, tab: self.tab, wrap: self.wrap, ..State::default() }
     }
 }
 
