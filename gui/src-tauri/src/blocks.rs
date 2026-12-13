@@ -763,6 +763,11 @@ mod tests {
         }
         let to: Ev = serde_json::from_value(json!({ "pick": [3, { "node": "18446744073709551615" }] })).unwrap();
         assert_eq!(to, Ev::Pick(3, To::Node(u64::MAX)));
+        // A span of a text line, both ways.
+        let to: Ev = serde_json::from_value(json!({ "pick": [3, { "span": [7, 2] }] })).unwrap();
+        assert_eq!(to, Ev::Pick(3, To::Span(7, 2)));
+        assert_eq!(Target::from(To::Span(7, 2)), Target::Span(7, 2));
+        assert_eq!(target(Target::Span(7, 2)), json!({ "span": [7, 2] }));
         assert_eq!(base64(b"Man"), "TWFu");
         assert_eq!(base64(b"Ma"), "TWE=");
         assert_eq!(base64(b"M"), "TQ==");

@@ -60,9 +60,9 @@ struct Row {
 }
 
 impl Row {
-    /// The whole row as text, for a search.
+    /// The row's text, for a search: not a fold's marker, which is no text of the file.
     fn text(&self) -> String {
-        self.spans.iter().map(|(t, ..)| t.as_str()).collect()
+        self.spans.iter().filter(|s| s.2 != Act::Unfold).map(|(t, ..)| t.as_str()).collect()
     }
 }
 
@@ -476,6 +476,11 @@ impl TextFile {
                 let Some(v) = self.lines() else { return false };
                 let text = v.texts(row as usize, row as usize + 1, logs::LONGEST_READ).pop().unwrap_or_default();
                 let (Some((cells, _)), Some((name, _))) = (v.cells(&text), v.columns.get(i)) else { return false };
+                // Only a name a typed filter reads as a field's (`Shape::typed`): else it would
+                // become a text filter that keeps nothing.
+                if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'-' | b'@')) {
+                    return false;
+                }
                 let typed = format!("{name}={}", cells.get(i).map_or("", |c| c.trim()));
                 self.reshape(|s, f| s.typed(f, &typed));
                 let typed = self.lines().map(|v| v.shape().typed_text()).unwrap_or_default();

@@ -349,6 +349,8 @@ struct State {
     lines: Window<Styled>,
     /// The fetched lines' own numbers, as `lines` (empty: numbered by row).
     numbers: Vec<u64>,
+    /// The widest number shown so far: the gutter does not grow and shrink as the window moves.
+    widest: u64,
     rows: Window<Vec<Styled>>,
     /// A tree's children by parent (none: the roots), and the nodes open: id to (parent, index).
     kids: HashMap<Option<u64>, Window<Node>>,
@@ -1310,7 +1312,8 @@ impl Viewer {
         let s = self.state(id, rev);
         // No numbers where they would leave no room for the text. A line's own number (a file's
         // line under a filter) where the session gives one, else its row's.
-        let widest = s.numbers.iter().copied().max().unwrap_or(0).max(n);
+        s.widest = s.widest.max(s.numbers.iter().copied().max().unwrap_or(0)).max(n);
+        let widest = s.widest;
         let gutter = Some(widest.max(1).to_string().len() + 1).filter(|&g| g * 2 <= area.width as usize).unwrap_or(0);
         if let Some((h, at)) = head {
             let shown: String = h.chars().skip(if wrap { 0 } else { s.left }).collect();

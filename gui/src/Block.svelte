@@ -78,17 +78,25 @@
       const table = b.type === "table";
       ctx.fetch(b.id, b.revision, table ? { rows: [a, z] } : { lines: [a, z] }, redraw).then((r) => {
         // A line's own number (a file's line under a filter), when the session gives them.
-        if (!table && r?.numbers?.length) (s.numbers ??= new Map()), r.numbers.forEach((n, j) => s.numbers.set(a + j, n));
+        if (!table && r?.numbers?.length) {
+          s.numbers ??= new Map();
+          r.numbers.forEach((n, j) => s.numbers.set(a + j, n));
+          s.widest = Math.max(s.widest ?? 0, ...r.numbers);
+        }
         land(s, r, a, (r) => (table ? r.rows : r.lines) ?? []);
         if (!table && b.language && r?.lines) colour(s, a, r.lines, b.language);
       });
     }
   }
 
+  /** The numbers' width: the widest number the block has shown, so the header and every line
+   *  start at the same place. */
+  const noW = $derived((version, `${Math.max(4, String(Math.max(b?.count?.n ?? 0, st?.widest ?? 0)).length)}ch`));
   /** How far the lines are scrolled sideways: the header goes with them. */
   let headLeft = $state(0);
   $effect(() => {
     const box = b?.header ? el?.querySelector(".lines") : null;
+    headLeft = box?.scrollLeft ?? 0;
     if (!box) return;
     const on = () => (headLeft = box.scrollLeft);
     box.addEventListener("scroll", on);
@@ -335,7 +343,7 @@
     {:else if b.type === "text" || b.type === "bytes"}
       {#if filtering}<input class="filter" placeholder={t("preview.filter")} bind:value={filter} oninput={() => query(filter)} onkeydown={filterKey} spellcheck="false" />{/if}
       <!-- The header (a log's column names), above the lines and scrolled sideways with them. -->
-      {#if b.header}<div class="headwrap"><div class="line headline" style:transform="translateX(-{headLeft}px)"><span class="no"></span><span>{b.header}</span></div></div>{/if}
+      {#if b.header}<div class="headwrap"><div class="line headline" style:transform="translateX(-{headLeft}px)"><span class="no" style:min-width={noW}></span><span>{b.header}</span></div></div>{/if}
       <Rows class="lines" items={rows} rowH={ROW} {cursor} onrange={b.type === "text" ? fetchRange : fetchBytes}>
         {#snippet row(e, i)}
           <div class="line {marked({ row: i })}" class:cursor={i === cursor} role="presentation" onclick={() => (cursor = i)} ondblclick={(ev) => b.type === "text" && pickRow(i, ev)}>
@@ -343,7 +351,7 @@
               {#if e.v}<span class="no">{e.v[0]}</span> <span>{e.v[1]}</span> <span class="r-dim">{e.v[2]}</span>{/if}
             {:else}
               <!-- highlight.js's HTML: it escapes the text, so nothing in the file is read as HTML. -->
-              <span class="no">{(version, st.numbers?.get(i)) ?? i + 1}</span>{#if e.v?.html !== undefined}<span class="hljs">{@html e.v.html}</span>{:else if e.v}{@render textSpans(e.v, i)}{/if}
+              <span class="no" style:min-width={noW}>{(version, st.numbers?.get(i)) ?? i + 1}</span>{#if e.v?.html !== undefined}<span class="hljs">{@html e.v.html}</span>{:else if e.v}{@render textSpans(e.v, i)}{/if}
             {/if}
           </div>
         {/snippet}
