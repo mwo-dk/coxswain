@@ -36,6 +36,31 @@ pub fn set_unknown() {
     UNKNOWN.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Set by the search helper: `refresh` reads the choices from config.toml again.
+static FOLLOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The search helper's: the choices come from config.toml, read again as each scan begins
+/// (`refresh`), so a choice made by hand, or in an app that quit with Settings open, is used by
+/// the next scan, not only after the helper starts again.
+pub fn follow_config() {
+    FOLLOW.store(true, std::sync::atomic::Ordering::Relaxed);
+    refresh();
+}
+
+/// After `follow_config`, the choices read from config.toml again (`set`, or `set_unknown`
+/// when it does not load or has a mistake); otherwise nothing.
+pub fn refresh() {
+    if !FOLLOW.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    // A file with a mistake (one being edited) is not taken as it reads: a choice blanked by
+    // it would drop what plugins read.
+    match crate::config::Config::load() {
+        Ok(c) if c.refused.is_empty() => set(&c.plugins),
+        _ => set_unknown(),
+    }
+}
+
 /// Whether what the plugins show is known: the choices were read, and the plugins folder could
 /// be listed (it is there and readable, or not there at all). When it is not, the search store
 /// leaves what plugins read as it is (`store::plugin_readers` is not run, their files not
@@ -107,6 +132,10 @@ pub(crate) fn installed() -> Installed {
     list
 }
 
+/// A reader's ending in its store key for a part told by its first bytes alone: never an
+/// extension, which is lower-case letters and digits only (`manifest::is_extension`).
+pub const BY_BYTES: &str = "*";
+
 /// A plugin's part as a reader of the search store (#1288): its key in the store's `meta`, the
 /// manifest's `content` as its version, the ending of the files it may read (none: a part told
 /// by its first bytes), and whether it takes that ending's text files too (`all`) or only the
@@ -142,7 +171,7 @@ fn readers_in(installed: &[(Manifest, PathBuf)], cfg: &PluginsConfig) -> Vec<Rea
     for (m, _, r) in parts_on(installed, cfg) {
         let p = part(&m.id, &r.id);
         let reader = |end: Option<&str>, all: bool| Reader {
-            key: format!("readers.plugin.{p}.{}.{}", end.unwrap_or("bytes"), if all { "all" } else { "bin" }),
+            key: format!("readers.plugin.{p}.{}.{}", end.unwrap_or(BY_BYTES), if all { "all" } else { "bin" }),
             part: p.clone(),
             content: m.content,
             end: end.map(String::from),
@@ -605,11 +634,11 @@ mod tests {
         let keys = |cfg: &PluginsConfig| readers_in(&all, cfg).into_iter().map(|r| r.key).collect::<Vec<_>>();
         let none = PluginsConfig::default();
         // .pdf is Coxswain's; .foo's files without text only; the magic read's too.
-        assert_eq!(keys(&none), ["readers.plugin.a/foo.foo.bin", "readers.plugin.a/m.bytes.bin"]);
+        assert_eq!(keys(&none), ["readers.plugin.a/foo.foo.bin", "readers.plugin.a/m.*.bin"]);
         let mut cfg = PluginsConfig::default();
         cfg.types.insert("pdf".into(), "a/foo".into());
         cfg.text.push("a/foo".into());
-        assert_eq!(keys(&cfg), ["readers.plugin.a/foo.foo.all", "readers.plugin.a/foo.pdf.all", "readers.plugin.a/m.bytes.bin"]);
+        assert_eq!(keys(&cfg), ["readers.plugin.a/foo.foo.all", "readers.plugin.a/foo.pdf.all", "readers.plugin.a/m.*.bin"]);
         cfg.off.push("a/m".into());
         cfg.types.insert("foo".into(), COXSWAIN.into());
         assert_eq!(keys(&cfg), ["readers.plugin.a/foo.pdf.all"]);
