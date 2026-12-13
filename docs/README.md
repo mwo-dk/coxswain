@@ -186,6 +186,7 @@ mindmap
 | [Previews made by tools](previews/tools.md) | The engine buttons, how rendering works, the preview cache and Clear, [preview] |
 | [Containers](previews/containers.md) | Podman or docker: what a container may do, what each image gives and costs, pulling and removing images, keeping them up to date, images in Settings |
 | [Safety, speed and limits](previews/safety.md) | What a preview never does, what reaches the network, speed, and every size limit |
+| [Previews in blocks](previews/blocks.md) | Previews made of parts (tables, trees, boards, pages, steps, pictures, buttons) in both apps: Tab between parts, the arrows and Enter to pick, questions, buttons in Shift+F10, F9 and F1's *This preview*, half-block pictures in the terminal app, only what is on screen read |
 
 ## [Files](files/README.md)
 

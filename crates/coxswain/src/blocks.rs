@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use coxswain_core::config::{Action, Key, KeyCode, Theme};
 use coxswain_core::preview::{
-    self as pv, Arena, Block as B, Count, Error, Event, Files, Got, GridOn, Host, Marks, Next, PictureSource, Preview, Role, Step, Stop, Target, Want,
+    self as pv, Arena, Block as B, Count, Error, Event, Files, Got, GridOn, Host, Marks, Next, PictureSource, Preview, Role, Source, Step, Stop, Target, Want,
 };
 use coxswain_core::preview_keys;
 use coxswain_core::t;
@@ -40,6 +40,8 @@ const PICTURE_BYTES: u64 = 64 * 1024 * 1024;
 /// The largest picture decoded: 16,384 pixels a side, 64 megapixels.
 const PICTURE_SIDE: u32 = 16_384;
 const PICTURE_PIXELS: u64 = 64 * 1024 * 1024;
+/// The most pixels a side of a picture put together from tiles: more than any terminal shows.
+const CANVAS: u32 = 2048;
 /// The most tiles of one picture fetched at once.
 const MOST_TILES: u32 = 64;
 /// How often a busy view is ticked.
@@ -115,7 +117,7 @@ pub struct Chunk {
 }
 
 /// `v[r]`, or nothing when the range is not in `v`.
-fn part<T>(v: &[T], r: &Range<u32>) -> &[T] {
+fn part<'a, T>(v: &'a [T], r: &Range<u32>) -> &'a [T] {
     v.get(r.start as usize..r.end as usize).unwrap_or(&[])
 }
 
@@ -211,7 +213,13 @@ impl Chunk {
 pub trait Driver {
     fn view(&mut self) -> Option<View>;
     fn event(&mut self, e: Event<'_>, now: Instant) -> Result<Next, Error>;
+    /// A fetch the user asked for by scrolling: it keeps the session alive, and wakes it.
     fn fetch(&mut self, block: u32, revision: u32, want: Want, now: Instant) -> Result<Chunk, Error>;
+    /// A fetch for a redraw: neither.
+    fn refetch(&mut self, block: u32, revision: u32, want: Want) -> Result<Chunk, Error>;
+    /// The file the user picked when the session asked for one.
+    fn picked(&mut self, source: Option<Source>, now: Instant) -> Result<Next, Error>;
+    fn files(&self) -> Files;
     fn idle(&mut self, now: Instant) -> bool;
     fn stopped(&self) -> Option<Stop>;
     fn open_again(&mut self, now: Instant) -> Result<(), Error>;
@@ -227,6 +235,15 @@ impl<P: Preview> Driver for Host<P> {
     }
     fn fetch(&mut self, block: u32, revision: u32, want: Want, now: Instant) -> Result<Chunk, Error> {
         Host::fetch(self, block, revision, want, now, Chunk::of)
+    }
+    fn refetch(&mut self, block: u32, revision: u32, want: Want) -> Result<Chunk, Error> {
+        Host::refetch(self, block, revision, want, Chunk::of)
+    }
+    fn picked(&mut self, source: Option<Source>, now: Instant) -> Result<Next, Error> {
+        Host::picked(self, source, now)
+    }
+    fn files(&self) -> Files {
+        Host::files(self).clone()
     }
     fn idle(&mut self, now: Instant) -> bool {
         Host::idle(self, now)
@@ -292,10 +309,12 @@ struct State {
     page_shown: Option<(u64, Rc<View>)>,
 }
 
-/// A line typed at the bottom: a button's prompt, or a block's filter.
+/// A line typed at the bottom: a button's prompt, a block's filter, or the path of a file the
+/// session asked for.
 enum Typing {
     Prompt { button: String, prompt: String, value: String },
     Query { block: u32, value: String },
+    File { prompt: String, value: String },
 }
 
 /// What the app does after a key.
@@ -330,6 +349,8 @@ pub struct Viewer {
     link: Option<String>,
     said: Option<String>,
     ticked: Instant,
+    /// A key moved something since the last draw: the draw's fetches are the user's.
+    moved: bool,
 }
 
 fn now() -> Instant {
@@ -339,7 +360,8 @@ fn now() -> Instant {
 impl Viewer {
     /// A viewer on a session: `files` as handed to it (a picture or bytes of them are read here),
     /// `title` the file's name, `plugin` the plugin's name when one makes the view.
-    pub fn new(driver: Box<dyn Driver>, files: Files, title: String, plugin: Option<String>) -> Viewer {
+    pub fn new(driver: Box<dyn Driver>, title: String, plugin: Option<String>) -> Viewer {
+        let files = driver.files();
         let mut v = Viewer {
             driver,
             files,
@@ -355,6 +377,7 @@ impl Viewer {
             link: None,
             said: None,
             ticked: now(),
+            moved: false,
         };
         v.refresh();
         v
@@ -401,16 +424,17 @@ impl Viewer {
 
     /// Sends an event and takes what follows.
     fn send(&mut self, e: Event<'_>) {
-        match self.driver.event(e, now()) {
+        let r = self.driver.event(e, now());
+        self.answered(r);
+    }
+
+    /// What follows an event.
+    fn answered(&mut self, r: Result<Next, Error>) {
+        match r {
             Ok(Next::View) => self.refresh(),
             Ok(Next::Same | Next::Reply(_)) => {}
             Ok(Next::Propose(p)) => self.said = Some(p.summary),
-            // shortcut: no second file can be handed to a running session yet (Host has no way
-            // to add one); the session hears it was cancelled. Upgrade when Host takes files.
-            Ok(Next::PickFile(_)) => {
-                self.said = Some(t!("preview.pick_file_none"));
-                let _ = self.driver.event(Event::Picked(None), now());
-            }
+            Ok(Next::PickFile(prompt)) => self.typing = Some(Typing::File { prompt, value: String::new() }),
             Err(Error::Stale) => self.refresh(),
             Err(e) => self.failed(e),
         }
@@ -490,11 +514,18 @@ impl Viewer {
                 _ => Outcome::Stay,
             };
         }
+        let picking = matches!(self.typing, Some(Typing::File { .. }));
         if let Some(typing) = &mut self.typing {
             let value = match typing {
-                Typing::Prompt { value, .. } | Typing::Query { value, .. } => value,
+                Typing::Prompt { value, .. } | Typing::Query { value, .. } | Typing::File { value, .. } => value,
             };
             match key.code {
+                // The session that asked for a file hears it was cancelled.
+                KeyCode::Esc if picking => {
+                    self.typing = None;
+                    let r = self.driver.picked(None, now());
+                    self.answered(r);
+                }
                 KeyCode::Esc => self.typing = None,
                 KeyCode::Backspace => _ = value.pop(),
                 KeyCode::Enter => match self.typing.take() {
@@ -506,6 +537,20 @@ impl Viewer {
                             s.hits = None;
                             s.cursor = 0;
                             s.top = 0;
+                        }
+                    }
+                    Some(Typing::File { prompt, value }) => {
+                        // A file, as typed: `~` is the home folder; a folder or nothing is said.
+                        let path = match value.strip_prefix("~/") {
+                            Some(rest) => std::env::var_os("HOME").map_or_else(|| value.clone().into(), |h| std::path::PathBuf::from(h).join(rest)),
+                            None => value.clone().into(),
+                        };
+                        if path.is_file() {
+                            let r = self.driver.picked(Some(Source::Path(path)), now());
+                            self.answered(r);
+                        } else {
+                            self.said = Some(t!("preview.no_file", "path" => value));
+                            self.typing = Some(Typing::File { prompt, value });
                         }
                     }
                     None => {}
@@ -540,6 +585,7 @@ impl Viewer {
             return Outcome::Stay;
         }
         self.said = None;
+        self.moved = true;
         match key.code {
             KeyCode::Esc => return Outcome::Close,
             KeyCode::Tab => {
@@ -649,13 +695,15 @@ impl Viewer {
                         let Some((node, children)) = s.kids.get(&parent).and_then(|w| w.get(index)).map(|n| (n.id, n.children)) else { return };
                         match code {
                             KeyCode::Enter => return self.send(Event::Pick(id, Target::Node(node))),
-                            KeyCode::Right if children > 0 => _ = s.open.insert(node, (parent, index, children)),
+                            // A node already open (the same id twice, or under itself) is not
+                            // opened again: open nodes form a tree, never a cycle.
+                            KeyCode::Right if children > 0 && !s.open.contains_key(&node) => _ = s.open.insert(node, (parent, index, children)),
                             KeyCode::Left if s.open.remove(&node).is_none() => {
                                 // On a closed node: up to its parent.
                                 if let Some(p) = parent
                                     && let Some(&(pp, pi, _)) = s.open.get(&p)
                                 {
-                                    s.cursor = row_of(s, roots, pp, pi);
+                                    s.cursor = row_of(s, pp, pi);
                                 }
                             }
                             _ => {}
@@ -670,8 +718,8 @@ impl Viewer {
                 let n = part(&view.regions, regions).len() as u32;
                 let s = self.state(id, rev);
                 match code {
-                    KeyCode::Right | KeyCode::Down if n > 0 => s.x = (s.x + 1) % n,
-                    KeyCode::Left | KeyCode::Up if n > 0 => s.x = (s.x + n - 1) % n,
+                    KeyCode::Right | KeyCode::Down if n > 0 => s.x = (s.x.min(n - 1) + 1) % n,
+                    KeyCode::Left | KeyCode::Up if n > 0 => s.x = (s.x.min(n - 1) + n - 1) % n,
                     KeyCode::Enter if n > 0 => {
                         let r = s.x.min(n - 1);
                         self.send(Event::Pick(id, Target::Region(r)));
@@ -705,9 +753,9 @@ impl Viewer {
                 let s = self.state(id, rev);
                 match code {
                     KeyCode::Left => s.x = s.x.saturating_sub(1),
-                    KeyCode::Right => s.x = (s.x + 1).min(w.saturating_sub(1)),
+                    KeyCode::Right => s.x = s.x.saturating_add(1).min(w.saturating_sub(1)),
                     KeyCode::Up => s.y = s.y.saturating_sub(1),
-                    KeyCode::Down => s.y = (s.y + 1).min(h.saturating_sub(1)),
+                    KeyCode::Down => s.y = s.y.saturating_add(1).min(h.saturating_sub(1)),
                     KeyCode::Home => s.x = 0,
                     KeyCode::End => s.x = w.saturating_sub(1),
                     KeyCode::PageUp => s.y = 0,
@@ -725,7 +773,7 @@ impl Viewer {
                 let s = self.state(id, rev);
                 match code {
                     KeyCode::Left | KeyCode::Up if n > 0 => s.x = s.x.min(n - 1).saturating_sub(1),
-                    KeyCode::Right | KeyCode::Down if n > 0 => s.x = (s.x + 1).min(n - 1),
+                    KeyCode::Right | KeyCode::Down if n > 0 => s.x = s.x.saturating_add(1).min(n - 1),
                     KeyCode::Home => s.x = 0,
                     KeyCode::End => s.x = n.saturating_sub(1),
                     KeyCode::Enter if n > 0 => {
@@ -793,7 +841,7 @@ impl Viewer {
         match at {
             Some(h) => {
                 s.cursor = h;
-                if h < s.top || h >= s.top + s.page.max(1) {
+                if h < s.top || h >= s.top.saturating_add(s.page.max(1)) {
                     s.top = h.saturating_sub(s.page / 2);
                 }
             }
@@ -825,6 +873,10 @@ impl Viewer {
         let [body, info, foot] = Layout::vertical([Constraint::Min(1), Constraint::Length(1), Constraint::Length(1)]).areas(inner);
         let pen = Pen::new(theme);
         self.order.clear();
+        // Before the first draw has found the blocks that take the focus: the first of them.
+        if self.focus.is_none() {
+            self.focus = self.view.blocks.iter().find(|p| takes_focus(&p.block, &self.view)).map(|p| p.id);
+        }
         if let Some(why) = self.capped() {
             let text = format!("{why}\n\n{}: Enter", pv::Label::OpenAgain.text());
             f.render_widget(Paragraph::new(text).style(base).wrap(Wrap { trim: false }).centered(), body);
@@ -834,6 +886,7 @@ impl Viewer {
                 self.draw_block(f.buffer_mut(), &pen, &view, 0, body, 0);
             }
         }
+        self.moved = false;
         if self.focus.is_none_or(|f| !self.order.contains(&f)) {
             self.focus = self.order.first().copied();
         }
@@ -841,6 +894,8 @@ impl Viewer {
         let info_text = match (&self.typing, &self.said) {
             (Some(Typing::Prompt { prompt, value, .. }), _) => format!("{prompt} {value}▏"),
             (Some(Typing::Query { value, .. }), _) => format!("{} {value}▏", t!("preview.filter")),
+            (Some(Typing::File { prompt, value }), Some(s)) => format!("{s} · {prompt} {value}▏"),
+            (Some(Typing::File { prompt, value }), None) => format!("{prompt} {value}▏"),
             (None, Some(s)) => s.clone(),
             (None, None) => self.view.status.clone(),
         };
@@ -849,13 +904,15 @@ impl Viewer {
         f.render_widget(Paragraph::new(fit(&keys, foot.width as usize)).style(faint(theme).bg(bg)), foot);
         if let Some((q, options)) = &self.view.ask {
             let items: Vec<String> = options.iter().map(|o| symbol_label(o)).collect();
-            let w = items.iter().map(|s| s.width()).chain([q.width()]).max().unwrap_or(10).clamp(16, area.width.saturating_sub(4) as usize) as u16 + 4;
-            let h = (items.len() as u16 + 4).min(area.height.saturating_sub(2));
+            // As wide as its longest line, 16 at least, within the screen however narrow.
+            let most = (area.width.saturating_sub(4) as usize).max(1);
+            let w = items.iter().map(|s| s.width()).chain([q.width()]).max().unwrap_or(10).max(16).min(most) as u16 + 4;
+            let h = (items.len().min(usize::from(u16::MAX - 4)) as u16 + 4).min(area.height.saturating_sub(2));
             let r = crate::ui::centered(area, w, h);
             let mut text: Vec<Line> = vec![Line::from(q.clone()), Line::from("")];
             for (i, o) in items.iter().enumerate() {
                 let st = if i == self.asking { sty(&theme.cursor) } else { sty(&theme.dialog) };
-                text.push(Line::styled(fit(&format!(" {o}"), (w - 2) as usize), st));
+                text.push(Line::styled(fit(&format!(" {o}"), w.saturating_sub(2) as usize), st));
             }
             f.render_widget(Clear, r);
             f.render_widget(Paragraph::new(text).style(sty(&theme.dialog)).block(Block::default().borders(Borders::ALL).border_style(sty(&theme.dialog_border))), r);
@@ -863,8 +920,8 @@ impl Viewer {
         if let Some(url) = &self.link {
             let text = t!("preview.open_link", "url" => url, "by" => self.plugin.clone().unwrap_or_else(|| self.title.clone()));
             let w = area.width.saturating_sub(8).min(70);
-            let lines = crate::ui::wrap(&text, (w - 2) as usize);
-            let r = crate::ui::centered(area, w, lines.len() as u16 + 2);
+            let lines = crate::ui::wrap(&text, (w.saturating_sub(2) as usize).max(1));
+            let r = crate::ui::centered(area, w, (lines.len().min(1000) as u16).saturating_add(2));
             f.render_widget(Clear, r);
             f.render_widget(Paragraph::new(lines.join("\n")).style(sty(&theme.dialog)).block(Block::default().borders(Borders::ALL).border_style(sty(&theme.dialog_border))), r);
         }
@@ -902,7 +959,7 @@ impl Viewer {
                 for (i, name) in names.iter().take(n as usize).enumerate() {
                     let st = if i as u32 == at { if focused { pen.cursor } else { pen.marked } } else { pen.base };
                     let label = format!(" {name} ");
-                    x = buf.set_stringn(x, area.y, &label, (area.right().saturating_sub(x)) as usize, st).0 + 1;
+                    x = buf.set_stringn(x, area.y, &label, (area.right().saturating_sub(x)) as usize, st).0.saturating_add(1);
                 }
                 if let Some(k) = kids.get(at as usize).and_then(|&c| child(c)) {
                     let rest = Rect { y: area.y + 1, height: area.height.saturating_sub(1), ..area };
@@ -959,21 +1016,11 @@ impl Viewer {
                 let shown = self.state(id, rev).page_shown.as_ref().filter(|(n, _)| n == current).map(|(_, v)| v.clone());
                 let page = match shown {
                     Some(v) => Some(v),
-                    None => match self.driver.fetch(id, rev, Want::Page(*current), now()) {
-                        Ok(c) => c.page.map(|v| {
-                            let v = Rc::new(v);
-                            self.state(id, rev).page_shown = Some((*current, v.clone()));
-                            v
-                        }),
-                        Err(Error::Stale) => {
-                            self.refresh();
-                            None
-                        }
-                        Err(e) => {
-                            self.failed(e);
-                            None
-                        }
-                    },
+                    None => self.fetch(id, rev, Want::Page(*current)).and_then(|c| c.page).map(|v| {
+                        let v = Rc::new(v);
+                        self.state(id, rev).page_shown = Some((*current, v.clone()));
+                        v
+                    }),
                 };
                 // A page holds no pager of its own.
                 if let Some(page) = page
@@ -1018,7 +1065,7 @@ impl Viewer {
                     if x >= area.right() {
                         break;
                     }
-                    x = buf.set_stringn(x, area.y, &label, area.right().saturating_sub(x) as usize, st).0 + 2;
+                    x = buf.set_stringn(x, area.y, &label, area.right().saturating_sub(x) as usize, st).0.saturating_add(2);
                 }
             }
             B::Choice { label, options, chosen, .. } => {
@@ -1029,7 +1076,7 @@ impl Viewer {
                     if x >= area.right() {
                         break;
                     }
-                    x = buf.set_stringn(x, area.y, format!(" {o} "), area.right().saturating_sub(x) as usize, st).0 + 1;
+                    x = buf.set_stringn(x, area.y, format!(" {o} "), area.right().saturating_sub(x) as usize, st).0.saturating_add(1);
                 }
             }
             B::Media { range, mime, alt, .. } => {
@@ -1057,9 +1104,11 @@ impl Viewer {
         self.draw_block(buf, pen, view, index, inner, depth);
     }
 
-    /// Fetches `want` of a block into its state; false when the view went stale (taken again).
+    /// Fetches `want` of a block for a draw: the user's after a key, else a redraw's. None when
+    /// the view went stale (it is taken again) or the session is stopped.
     fn fetch(&mut self, id: u32, rev: u32, want: Want) -> Option<Chunk> {
-        match self.driver.fetch(id, rev, want, now()) {
+        let r = if self.moved { self.driver.fetch(id, rev, want, now()) } else { self.driver.refetch(id, rev, want) };
+        match r {
             Ok(c) => Some(c),
             Err(Error::Stale) => {
                 self.refresh();
@@ -1162,8 +1211,9 @@ impl Viewer {
         }
         let s = self.state(id, rev);
         for (i, row) in (s.top..n.min(s.top + h)).enumerate() {
-            let at = (row - s.bytes.asked.start) as usize * 16;
-            let chunk = s.bytes.items.get(at..(at + 16).min(s.bytes.items.len())).unwrap_or(&[]);
+            // A row the last read did not reach (it failed) shows empty.
+            let at = row.checked_sub(s.bytes.asked.start).and_then(|k| usize::try_from(k).ok()).and_then(|k| k.checked_mul(16)).unwrap_or(usize::MAX);
+            let chunk = s.bytes.items.get(at..at.saturating_add(16).min(s.bytes.items.len())).unwrap_or(&[]);
             let hex: String = chunk.iter().map(|b| format!("{b:02x} ")).collect();
             let text: String = chunk.iter().map(|&b| if b.is_ascii_graphic() || b == b' ' { b as char } else { '.' }).collect();
             let line = format!("{:08x}  {hex:<48} {text}", range.start + row * 16);
@@ -1264,11 +1314,14 @@ impl Viewer {
             }
         }
         let s = self.state(id, rev);
-        let label_w = (area.width as usize).saturating_sub(cols.len() * 12).max(area.width as usize / 2);
+        let label_w = (area.width as usize).saturating_sub(cols.len().saturating_mul(12)).max(area.width as usize / 2);
+        // The columns that fit beside the label, each 12 wide.
+        let fits = (area.width as usize).saturating_sub(label_w) / 12;
+        let col_x = |c: usize| area.x + (label_w + c * 12) as u16;
         buf.set_stringn(area.x, area.y, fit("", label_w), label_w, pen.header);
-        for (c, name) in cols.iter().enumerate() {
-            let x = area.x + (label_w + c * 12) as u16;
-            if x < area.right() {
+        for (c, name) in cols.iter().take(fits).enumerate() {
+            let x = col_x(c);
+            {
                 buf.set_stringn(x, area.y, fit(&format!(" {name}"), 12), area.right().saturating_sub(x) as usize, pen.header);
             }
         }
@@ -1292,9 +1345,9 @@ impl Viewer {
             let mut cells: Vec<(char, Style)> = indent.chars().map(|c| (c, st)).collect();
             cells.extend(pen.cells(&node.label));
             put(buf, area.x, y, &cells, label_w, st);
-            for (c, v) in node.cells.iter().take(cols.len()).enumerate() {
-                let x = area.x + (label_w + c * 12) as u16;
-                if x < area.right() {
+            for (c, v) in node.cells.iter().take(cols.len().min(fits)).enumerate() {
+                let x = col_x(c);
+                {
                     let text = format!("{:>11}", printable(v));
                     buf.set_stringn(x, y, fit(&format!(" {text}"), 12), area.right().saturating_sub(x) as usize, st);
                 }
@@ -1396,12 +1449,16 @@ impl Viewer {
             PictureSource::Tiles(Some(n)) => {
                 let n = (*n).clamp(16, PICTURE_SIDE);
                 let (w, h) = (size.0.clamp(1, PICTURE_SIDE), size.1.clamp(1, PICTURE_SIDE));
-                // The smallest level whose tiles are at most MOST_TILES: the terminal shows few pixels.
+                // The largest level that is at most MOST_TILES tiles and CANVAS pixels a side: the
+                // terminal shows few pixels, and the size is the session's word.
                 let mut level = 0;
-                while level < 14 && (w >> level).div_ceil(n) * (h >> level).div_ceil(n) > MOST_TILES {
+                while level < 14 && ((w >> level).div_ceil(n) * (h >> level).div_ceil(n) > MOST_TILES || (w >> level) > CANVAS || (h >> level) > CANVAS) {
                     level += 1;
                 }
                 let (lw, lh) = ((w >> level).max(1), (h >> level).max(1));
+                if lw > CANVAS || lh > CANVAS {
+                    return None;
+                }
                 let mut canvas = image::RgbaImage::new(lw, lh);
                 for row in 0..lh.div_ceil(n) {
                     for col in 0..lw.div_ceil(n) {
@@ -1438,6 +1495,15 @@ fn fit_pixels(img: &image::RgbaImage, w: u32, h: u32) -> image::RgbaImage {
     let scale = (w as f64 / iw as f64).min(h as f64 / ih as f64);
     let (nw, nh) = (((iw as f64 * scale) as u32).clamp(1, w), ((ih as f64 * scale) as u32).clamp(1, h));
     image::imageops::thumbnail(img, nw, nh)
+}
+
+/// Whether a block takes the focus (Tab stops at it).
+fn takes_focus(b: &B, view: &View) -> bool {
+    match b {
+        B::Picture { regions, .. } => !part(&view.regions, regions).is_empty(),
+        B::Note { .. } | B::Fields { .. } | B::Media { .. } | B::Web { .. } | B::Split { .. } => false,
+        _ => true,
+    }
 }
 
 /// The range of items to fetch for `h` rows from `top`: a screen before and after as a margin,
@@ -1517,7 +1583,7 @@ fn walk(s: &State, parent: Option<u64>, count: u64, depth: usize, skip: &mut u64
     while i < count && out.len() < n {
         let o = next.peek().copied().copied();
         // Rows i up to and with the next open node (or to the end).
-        let end = o.map_or(count, |o| o.0 + 1);
+        let end = o.map_or(count, |o| o.0 + 1).max(i);
         let len = end - i;
         if *skip >= len {
             *skip -= len;
@@ -1542,22 +1608,24 @@ fn walk(s: &State, parent: Option<u64>, count: u64, depth: usize, skip: &mut u64
     }
 }
 
-/// The row of a tree node at `index` under `parent`.
-fn row_of(s: &State, roots: u64, parent: Option<u64>, index: u64) -> u64 {
-    // shortcut: a linear look through the rows above; trees open a few levels deep only.
-    let total = tree_rows(s, roots);
-    let mut lo = 0;
-    while lo < total {
-        let chunk = flatten(s, roots, lo, 1024);
-        if let Some(k) = chunk.iter().position(|&(p, i, _)| p == parent && i == index) {
-            return lo + k as u64;
+/// The row of a tree node at `index` under `parent`: the rows before it, counted from the
+/// open nodes, none read.
+fn row_of(s: &State, parent: Option<u64>, index: u64) -> u64 {
+    let mut row = 0u64;
+    let (mut parent, mut index) = (parent, index);
+    for _ in 0..=64 {
+        // The siblings before it, and what their open children add.
+        let before = open_under(s, parent).into_iter().filter(|o| o.0 < index).fold(index, |n, (_, id, c)| n.saturating_add(below(s, id, c, 0)));
+        row = row.saturating_add(before);
+        match parent.and_then(|p| s.open.get(&p)) {
+            Some(&(pp, pi, _)) => {
+                row = row.saturating_add(1);
+                (parent, index) = (pp, pi);
+            }
+            None => break,
         }
-        if chunk.is_empty() {
-            break;
-        }
-        lo += chunk.len() as u64;
     }
-    0
+    row
 }
 
 /// The node on a row: its parent, index and depth.
@@ -1689,7 +1757,7 @@ fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), 
     if !g.arrows.is_empty() {
         let name = |(c, r): (u32, u32)| format!("{}{}", g.columns.get(c as usize).map_or(c.to_string(), |s| s.clone()), g.rows.get(r as usize).map_or(r.to_string(), |s| s.clone()));
         let text: Vec<String> = g.arrows.iter().take(16).map(|&(a, b)| format!("{}→{}", name(a), name(b))).collect();
-        let y = y0 + g.h as u16 + 1;
+        let y = y0.saturating_add(g.h as u16 + 1);
         if y < area.bottom() {
             buf.set_stringn(area.x, y, fit(&text.join("  "), area.width as usize), area.width as usize, pen.dim);
         }
