@@ -86,6 +86,11 @@ jobs:
     needs: changed
     if: needs.changed.outputs.run == 'true'
     uses: ./.github/workflows/nix.yml
+  preview-speed:
+    name: Preview speed
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
+    uses: ./.github/workflows/preview-speed.yml
   # Files made by Excel and ChessBase, downloaded from where they are published (pinned by
   # SHA-256, kept in target/): crates/coxswain-core/tests/README.md. Not on pull requests.
   real-files:

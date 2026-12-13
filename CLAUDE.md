@@ -161,6 +161,13 @@ These rules hold for every contributor and every Claude session in this reposito
   (`coxswain_core::assert_costs_at_most`, also n against 8n for linear work). A time limit only
   guards against a hang, and every one, waits for a thread too, goes through
   `coxswain_core::test_limit`.
+- **The previews' speed gate:** a preview that moves to the preview contract counts no more
+  work than today's (bytes read, items made) on a 4 GB zip, a 2,000-page PDF and a
+  10-million-game PGN, in `crates/coxswain-core/tests/preview_speed.rs` against its `BASELINE`
+  table (`crates/coxswain-core/tests/README.md`). Ignored by `cargo test`; run it in release
+  (`cargo test --release -p coxswain-core --test preview_speed -- --ignored --nocapture`) before
+  pushing a preview change. `preview-speed.yml` runs it on such pull requests (by `paths`), nightly
+  and in every Release run.
 - **Test platform code in a VM before CI:** `tools/vms/rebuild/<vm>.sh` makes a FreeBSD,
   OpenBSD, NetBSD or OmniOS virtual machine (unattended), and `tools/vms/test-in.sh <system>`
   runs a checkout's tests in it (`tools/vms/README.md`). Use one before pushing a change to BSD
