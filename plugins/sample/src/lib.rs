@@ -18,6 +18,8 @@
 //! | `far` | a bytes block of a file never handed in |
 //! | `nest` | a split naming a child before it |
 //! | `huge-read` | asks to read 2 MiB at once |
+//! | `files` | file 0 whole as bytes, a picture and media, which the apps read themselves |
+//! | `text-forever`, `text-stuck` | text for Find and Ask that never ends: an empty one with a cursor one on each time, or the same cursor |
 //! | `reads` | reads past the end and an unknown file, and says what it got |
 //!
 //! The well-behaved views are built with the SDK's helpers; the misbehaving ones build the
@@ -152,6 +154,13 @@ impl Plugin for Sample {
                 );
                 v.block(1, 0, note(&report));
             }
+            "files" => {
+                let root = v.block(1, 0, split(false));
+                let all = Range { start: 0, end: u64::MAX };
+                v.child(root, "", 2, 0, Block::Bytes(BytesBlock { file: 0, range: all }));
+                v.child(root, "", 3, 0, Block::Picture(PictureBlock { width: 2, height: 2, source: PictureSource::File((0, all, "image/png".into())), alt: "file 0".into(), regions: vec![] }));
+                v.child(root, "", 4, 0, Block::Media(MediaBlock { file: 0, range: all, mime: "audio/ogg".into(), alt: "file 0".into() }));
+            }
             "busy" => {
                 v.block(1, 0, note(&format!("ticks {}", self.ticks)));
                 v.busy(true);
@@ -264,6 +273,12 @@ impl Plugin for Sample {
     }
 
     fn text(&mut self, cursor: u64) -> Result<(String, Option<u64>), String> {
+        match self.what.as_str() {
+            // Never done: nothing, with a cursor one further each time; or the same cursor.
+            "text-forever" => return Ok((String::new(), Some(cursor + 1))),
+            "text-stuck" => return Ok(("x".into(), Some(cursor))),
+            _ => {}
+        }
         // Two calls: the lines, then the read's id.
         Ok(match cursor {
             0 => (self.lines().join("\n"), Some(1)),

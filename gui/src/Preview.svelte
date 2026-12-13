@@ -5,7 +5,6 @@
   import { invoke, convertFileSrc, basename, size, date, age, ageColor, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, CONVERTER, LOCKED, NEEDS_COPY, diskSeen, isOldPicture, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
   import { BomView, ProvenanceView, ChessView, NetronView, GoView } from "./views.js";
   import SealedFrame from "./SealedFrame.svelte";
-  import PluginView from "./PluginView.svelte";
   import CopyLine from "./CopyLine.svelte";
   import DiskNext from "./DiskNext.svelte";
   import LogView from "./LogView.svelte";
@@ -171,12 +170,22 @@
     if (untrack(() => opened.path) !== path || untrack(() => opened.kind) !== k) opened = { path: "", kind: "", arm: "legacy" };
     if (!path || ["output", "online", "locked", "in-archive"].includes(k)) return;
     const size = untrack(() => ({ width: Math.round(bodyW), height: Math.round(bodyH) }));
-    invoke("preview_open", { path, kind: k, ...size }).then(
+    // A plugin's session starts only where the cursor stops (150 ms): one running over files
+    // starts none, and a plugin has at most four at once.
+    let gone = false;
+    const go = () => !gone && invoke("preview_open", { path, kind: k, ...size }).then(
       // A session opened for a file or kind no longer shown, or after the pane closed, is closed
       // at once; the blocks close theirs.
       (o) => (!paneGone && e?.path === path && kindAny === k ? (opened = { path, kind: k, ...o }) : o.id && invoke("preview_close", { id: o.id })),
-      () => {},
+      // A plugin that could not open says why where its preview would be.
+      (err) => k === "plugin" && !paneGone && e?.path === path && (opened = { path, kind: k, arm: "legacy", error: String(err?.message ?? err) }),
     );
+    if (k !== "plugin") return void go();
+    const wait = setTimeout(go, 150);
+    return () => {
+      gone = true;
+      clearTimeout(wait);
+    };
   });
   let paneGone = false;
   onDestroy(() => (paneGone = true));
@@ -939,7 +948,9 @@
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="body" class:flush={(kind === "bom" || kind === "chess" || kind === "go" || (kind === "provenance" && !statement)) && !source && !diffing} class:logs={!!logPath && logPath === e.path && !diffing} onclick={linkClick} bind:clientWidth={bodyW} bind:clientHeight={bodyH}>
       {#if arm !== "legacy"}
-        {#key opened.id}<Blocks {opened} title={e.name} />{/key}
+        <!-- A plugin's own web page, from its package's web/ folder, sealed; its messages go to its session. -->
+        {#snippet pluginWeb()}{#if opened.web?.url}<SealedFrame opened={opened.web} title={e.name} onmessage={(d, reply) => typeof d.message === "string" && invoke("preview_event", { id: opened.id, event: { message: d.message } }).then((r) => r?.next === "reply" && reply({ reply: r.text }), () => {})} />{:else if opened.web?.error}<p class="more">{opened.web.error}</p>{/if}{/snippet}
+        {#key opened.id}<Blocks {opened} title={e.name} web={opened.plugin ? pluginWeb : null} />{/key}
       {:else}
       {#if kind === "online"}
         <p class="more">{"\u{f0c2}"} <b>{t("preview.online")}</b> {t("preview.online_hint", { key: ui.cfg.actions.open?.[1] ?? "Enter" })}</p>
@@ -1288,7 +1299,7 @@
         {@render grid(rows)}
         {#if rows.length > 201}<p class="more">{tn("preview.first_rows", 200)}</p>{/if}
       {:else if kind === "plugin"}
-        <PluginView path={e.path} />
+        <p class="more">{opened.path === e.path && opened.error ? opened.error : t("plugins.reading")}</p>
       {:else if kind === "text"}
         {#if html}
           <pre class="mono code"><code class="hljs">{@html html}</code></pre>

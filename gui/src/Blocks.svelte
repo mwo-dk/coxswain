@@ -222,7 +222,8 @@
       help: opened.help,
       buttons: buttonsOf(view)
         .filter((b) => b.enabled)
-        .map((b) => ({ label: b.label, key: b.key ?? "", run: () => press(b) })),
+        // A plugin's name before its labels, so none passes for one of Coxswain's own commands.
+        .map((b) => ({ label: opened.plugin ? t("preview.by", { name: opened.plugin, label: b.label }) : b.label, key: b.key ?? "", run: () => press(b) })),
     };
   }
   function leave(e) {
@@ -315,7 +316,7 @@
     {/if}
     {#if link}
       <div class="link-ask" role="dialog" aria-label={t("preview.open_in_browser")}>
-        <p>{t("preview.open_in_browser")}</p>
+        <p>{opened.plugin ? t("preview.by", { name: opened.plugin, label: t("preview.open_in_browser") }) : t("preview.open_in_browser")}</p>
         <p class="address"><bdi>{link}</bdi></p>
         <button class="primary" onclick={() => (invoke("open_path", { path: link }), (link = null))}>{t("action.open")}</button>
         <button onclick={() => (link = null)}>{t("common.cancel")}</button>

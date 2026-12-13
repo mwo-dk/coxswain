@@ -326,6 +326,18 @@ fn at_most_four_preview_sessions_of_a_plugin_at_once() {
     assert!(session::Slot::take("four-only").is_ok(), "a closed preview frees its place");
 }
 
+/// A plugin whose text never ends (empty text with a cursor one on each time, or the same
+/// cursor) is stopped: the walk is bounded by its calls, its cursor and the one fuel store.
+#[test]
+fn text_that_never_ends_is_stopped() {
+    for what in ["text-forever", "text-stuck"] {
+        let f = file(what, &format!("SAMPLE1 {what}\n"));
+        let mut l = Live::open_text_with(sample(), &claim(false), Files::path(&f.0), &run::helper_limits()).unwrap();
+        let e = l.all_text().unwrap_err();
+        assert!(matches!(e, Error::Contract(_)), "{what}: {e:?}");
+    }
+}
+
 #[test]
 fn text_for_find_and_ask_comes_by_cursor() {
     let f = file("text", "SAMPLE1 text\nhead\nhello\tworld\n");

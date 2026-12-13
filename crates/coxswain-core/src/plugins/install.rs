@@ -209,6 +209,12 @@ impl Package {
         })
     }
 
+    /// The folder the package read from `path` sits in (its `web/` beside its manifest); for a
+    /// `.zip`, the `.zip` itself, whose `web/` is unpacked only when it is installed.
+    pub fn folder(&self, path: &Path) -> PathBuf {
+        package_dir(path).to_path_buf()
+    }
+
     /// Checks what installing and running need: this system, and the entry loading in the host.
     pub fn load(&self) -> Result<Plugin, String> {
         if let Some(why) = not_here(&self.manifest) {

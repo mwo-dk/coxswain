@@ -62,6 +62,25 @@ impl<P: Preview> Host<P> {
         })
     }
 
+    /// A host for a session opened already (`--plugin test`, a plugin's package not installed;
+    /// tests), as `open` would have made it.
+    pub fn with(files: Files, kind: &str, offer: Offer, session: P, chosen: Kind, now: Instant) -> Self {
+        Host {
+            files,
+            kind: kind.to_string(),
+            offer,
+            session: Some(session),
+            stop: None,
+            chosen,
+            arena: Arena::default(),
+            state: Vec::new(),
+            used: now,
+            generation: 0,
+            waiting: false,
+            proposing: false,
+        }
+    }
+
     /// The kind of view the session chose.
     pub fn view_kind(&self) -> Kind {
         self.chosen

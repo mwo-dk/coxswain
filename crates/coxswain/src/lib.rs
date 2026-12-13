@@ -6365,7 +6365,7 @@ fn plugin(rest: &[String]) {
             let limits = coxswain_core::plugins::Limits::default();
             let mut failed = 0;
             for f in files {
-                let tried = install::try_file(&pkg.manifest, &plugin, Path::new(f), &limits);
+                let tried = install::try_file(&pkg.manifest, &pkg.folder(&dir), &plugin, Path::new(f), &limits);
                 match &tried.read {
                     Some(k) => println!("\n{f}: {}", t!("plugin.test_read", "kind" => k)),
                     None => println!("\n{f}:"),
@@ -6373,23 +6373,16 @@ fn plugin(rest: &[String]) {
                 for c in &tried.missing {
                     println!("  {}", t!("plugin.test_companion_missing", "name" => c));
                 }
-                match &tried.result {
-                    Ok(p) => {
-                        for l in install::summary(p) {
-                            println!("  {l}");
-                        }
-                        println!("  {}", t!("plugin.test_kept"));
-                    }
-                    Err(coxswain_core::plugins::Error::Contract(broken)) => {
-                        failed += 1;
-                        println!("  {}", t!("plugin.test_broken", "max" => coxswain_core::plugins::content::MAX_PROBLEMS));
-                        for b in broken {
-                            println!("  - {b}");
-                        }
-                    }
-                    Err(e) => {
-                        failed += 1;
-                        println!("  {e}");
+                for l in &tried.shown {
+                    println!("  {}", coxswain_core::plugins::content::plain_error(l));
+                }
+                if tried.failed.is_empty() {
+                    println!("  {}", t!("plugin.test_kept"));
+                } else {
+                    failed += 1;
+                    println!("  {}", t!("plugin.test_broken", "max" => coxswain_core::plugins::content::MAX_PROBLEMS));
+                    for b in &tried.failed {
+                        println!("  - {}", coxswain_core::plugins::content::plain_error(b));
                     }
                 }
                 if tried.read.is_some() {

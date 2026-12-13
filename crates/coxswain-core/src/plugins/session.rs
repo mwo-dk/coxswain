@@ -30,6 +30,9 @@ pub const KIND: &str = "plugin";
 /// The most preview sessions one plugin has at once; text sessions for Find and Ask are counted
 /// apart (one a search thread, by how the search helper runs them).
 pub const MAX_SESSIONS: usize = 4;
+/// The most `text` calls for one file's text, and its walk's time in calls' deadlines.
+pub const TEXT_CALLS: usize = 256;
+pub const TEXT_TIME: u32 = 4;
 
 static OPEN: Mutex<Option<HashMap<String, usize>>> = Mutex::new(None);
 
@@ -67,6 +70,8 @@ pub struct Live {
     web: std::path::PathBuf,
     instance: Instance,
     handle: Handle,
+    /// One call's deadline, which the text walk's time is counted in.
+    deadline: std::time::Duration,
     files: Files,
     kind: Kind,
     view: w::View,
@@ -189,6 +194,7 @@ impl Live {
             web: c.dir.join("web"),
             instance,
             handle,
+            deadline: limits.deadline,
             files,
             kind,
             view,
@@ -212,6 +218,7 @@ impl Live {
             web: c.dir.join("web"),
             instance,
             handle,
+            deadline: limits.deadline,
             files,
             kind: Kind::Blocks,
             view: w::View { title: String::new(), blocks: vec![], focus: None, busy: false, ask: None, status: String::new(), state: vec![] },
@@ -221,26 +228,35 @@ impl Live {
     }
 
     /// All the text the plugin gives for Find and Ask, up to `MAX_TEXT`: `text` from cursor to
-    /// cursor until it says there is no more.
+    /// cursor until it says there is no more. Bounded whatever the plugin answers: the first call
+    /// fills the fuel store and no later one does, so the calls share it; at most `TEXT_CALLS`
+    /// calls; the cursor must grow; and the whole walk has `TEXT_TIME` times one call's deadline.
     pub fn all_text(&mut self) -> Result<String, PluginError> {
+        let began = std::time::Instant::now();
         let mut out = String::new();
         let mut cursor = Some(0u64);
+        let mut calls = 0;
         while let Some(at) = cursor {
-            let h = self.handle;
-            // Each call is made for the text the helper asked for: it fills the store.
+            if calls == TEXT_CALLS || began.elapsed() > self.deadline * TEXT_TIME {
+                return Err(PluginError::Contract(vec![format!("text for Find and Ask not done after {calls} calls")]));
+            }
+            let (h, first) = (self.handle, calls == 0);
+            calls += 1;
             let (t, next) = self
                 .instance
-                .call(true, move |store, p| p.coxswain_preview_preview().session().call_text(store, h, at))?
+                .call(first, move |store, p| p.coxswain_preview_preview().session().call_text(store, h, at))?
                 .map_err(|m| PluginError::Plugin(plain_error(&m)))?;
             if t.len() > MAX_CHUNK {
                 return Err(PluginError::Contract(vec![format!("text of more than {MAX_CHUNK} bytes in one call")]));
+            }
+            if next.is_some_and(|n| n <= at) {
+                return Err(PluginError::Contract(vec!["a text cursor that does not grow".into()]));
             }
             if out.len() + t.len() > MAX_TEXT {
                 break;
             }
             out.push_str(&t);
-            // A cursor that does not move would ask for ever.
-            cursor = next.filter(|n| *n != at);
+            cursor = next;
         }
         Ok(out)
     }
@@ -539,11 +555,11 @@ impl Preview for Live {
         }
         let (wt, h) = (want_to(&want), self.handle);
         let asked = wt.clone();
-        // A fetch is made for the user's scroll (`Host::fetch`); a redraw's goes through the
-        // same call, and both fill the store: a session that only ever redraws empties nothing.
+        // A fetch does not fill the fuel store: a redraw fetches too (`Host::refetch`), and a
+        // busy view redrawn on every tick would otherwise never empty it. The user's events do.
         let c = self
             .instance
-            .call(true, move |store, p| p.coxswain_preview_preview().session().call_fetch(store, h, block, revision, wt))
+            .call(false, move |store, p| p.coxswain_preview_preview().session().call_fetch(store, h, block, revision, wt))
             .map_err(stopped)?
             .map_err(|m| if m == "stale" { Error::Stale } else { Error::Failed(plain_error(&m)) })?;
         check::chunk(&c, &asked, block_of(&self.view, block), &Ctx { files: self.files.len(), web: false }).map_err(broken)?;
@@ -594,11 +610,14 @@ impl Preview for Live {
         let h = self.handle;
         let (t, next) = self
             .instance
-            .call(true, move |store, p| p.coxswain_preview_preview().session().call_text(store, h, cursor))
+            .call(cursor == 0, move |store, p| p.coxswain_preview_preview().session().call_text(store, h, cursor))
             .map_err(stopped)?
             .map_err(|m| Error::Failed(plain_error(&m)))?;
         if t.len() > MAX_CHUNK {
             return Err(broken(vec![format!("text of more than {MAX_CHUNK} bytes in one call")]));
+        }
+        if next.is_some_and(|n| n <= cursor) {
+            return Err(broken(vec!["a text cursor that does not grow".into()]));
         }
         out.push_str(&t);
         Ok(next)
