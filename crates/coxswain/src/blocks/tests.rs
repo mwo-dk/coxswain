@@ -68,6 +68,8 @@ impl Preview for Demo {
             }
             Event::Query(..) => self.revision += 1,
             Event::Press("cap", _) => return Err(Error::Capped("out of fuel".into())),
+            Event::Press("edit", _) => return Ok(Next::Propose(coxswain_core::preview::Proposal { summary: "Shout it".into(), change: coxswain_core::preview::Change::Whole(PROPOSED.len() as u64) })),
+            Event::Press("line", _) => return Ok(Next::Propose(coxswain_core::preview::Proposal { summary: "A line".into(), change: coxswain_core::preview::Change::NewFile("line.txt".into(), PROPOSED.len() as u64) })),
             _ => return Ok(Next::Same),
         }
         Ok(Next::View)
@@ -269,7 +271,18 @@ impl Preview for Demo {
     fn text(&mut self, _: u64, _: &mut String) -> Result<Option<u64>, Error> {
         Ok(None)
     }
+    fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
+        out.extend_from_slice(&PROPOSED[(offset as usize).min(PROPOSED.len())..]);
+        Ok(())
+    }
+    fn decided(&mut self, saved: bool) -> Result<Next, Error> {
+        log(format!("decided({saved})"));
+        Ok(Next::Same)
+    }
 }
+
+/// What the demo proposes.
+const PROPOSED: &[u8] = b"HELLO\n";
 
 fn viewer(kind: &str, files: Files) -> Viewer {
     heard();
@@ -699,4 +712,49 @@ fn symbols_of_known_families_are_drawn_and_others_as_their_code() {
     assert_eq!(symbol("text:17"), "17");
     assert_eq!(symbol("shogi:+R"), "+R");
     assert_eq!(symbol("plain\u{1b}[2J"), "plain?[2J");
+}
+
+#[test]
+fn a_proposed_change_is_shown_with_compare_and_saved_or_discarded() {
+    let d = scratch("propose");
+    let p = d.join("a.txt");
+    std::fs::write(&p, "hello\n").unwrap();
+    let mut v = viewer("mixed", Files::path(&p));
+    // Discard: the difference shown, Esc, nothing written, the session told.
+    v.send(Event::Press("edit", None));
+    assert!(v.modal());
+    // The compare reads on a thread of its own: drawn until it has.
+    let end = Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(10));
+    let mut s = screen(&mut v, 130, 30);
+    while !s.contains("HELLO") && Instant::now() < end {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        s = screen(&mut v, 130, 30);
+    }
+    assert!(s.contains("Rocket: Shout it") && s.contains("HELLO") && s.contains("F2 save"), "{s}");
+    assert_eq!(v.key(key(KeyCode::Esc), None), Outcome::Stay);
+    assert!(!v.modal() && v.said().is_some());
+    assert_eq!(std::fs::read(&p).unwrap(), b"hello\n");
+    assert!(events().contains(&"decided(false)".to_string()));
+    // Save: written, the session told, a record for Undo.
+    v.send(Event::Press("edit", None));
+    assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Saved);
+    assert_eq!(std::fs::read(&p).unwrap(), PROPOSED);
+    assert!(events().contains(&"decided(true)".to_string()));
+    let r = v.take_saved().unwrap();
+    assert_eq!(r.undo(|_| {}).done, 1);
+    assert_eq!(std::fs::read(&p).unwrap(), b"hello\n");
+    // A new file: beside the file, read only in the compare (> takes nothing over).
+    v.send(Event::Press("line", None));
+    assert_eq!(v.key(ch('>'), None), Outcome::Stay);
+    assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Saved);
+    assert_eq!(std::fs::read(d.join("line.txt")).unwrap(), PROPOSED);
+    assert_eq!(std::fs::read(&p).unwrap(), b"hello\n");
+    // Changed under the open difference: refused, said, the session hears it was not saved.
+    v.send(Event::Press("edit", None));
+    std::fs::write(&p, "hello again\n").unwrap();
+    assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Stay);
+    assert_eq!(v.said().as_deref(), Some(coxswain_core::t!("propose.changed").as_str()));
+    assert!(events().contains(&"decided(false)".to_string()));
+    assert_eq!(std::fs::read(&p).unwrap(), b"hello again\n");
+    let _ = std::fs::remove_dir_all(d);
 }

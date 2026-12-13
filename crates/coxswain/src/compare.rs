@@ -46,6 +46,8 @@ struct Seeking {
 pub enum Outcome {
     Stay,
     Close,
+    /// A proposed change shown (`Viewer::proposal`): the user chose Save. Close is Discard.
+    Save,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -73,6 +75,9 @@ pub struct Viewer {
     /// The cursor was put on the first change, once the compare was ready.
     placed: bool,
     seeking: Option<Seeking>,
+    /// A preview's proposed change: the question, Save or Discard; nothing is taken over or
+    /// saved from here.
+    ask: Option<String>,
 }
 
 impl Drop for Viewer {
@@ -107,7 +112,18 @@ impl Viewer {
             slots: HashMap::new(),
             placed: false,
             seeking: None,
+            ask: None,
         }
+    }
+
+    /// A preview's proposed change (`coxswain_core::preview::propose`): `old` beside `new` (the
+    /// file as it would be, shown under `name`), read only, with `ask` saying whose change it is.
+    /// F2 or Ctrl+S is Save, Esc is Discard.
+    pub fn proposal(old: &Path, new: &Path, name: String, ask: String) -> Viewer {
+        let mut v = Viewer::open(old, new);
+        v.names[1] = crate::ui::printable(&name).into_owned();
+        v.ask = Some(ask);
+        v
     }
 
     /// Looking for the next difference: the screen is drawn more often until it is found.
@@ -226,6 +242,15 @@ impl Viewer {
         let page = self.page.max(1) as isize;
         let view = self.view();
         let kind = self.s.kind;
+        if self.ask.is_some() {
+            match key.code {
+                _ if key.code == KeyCode::Esc || action == Some(Action::Quit) => return Outcome::Close,
+                _ if ctrl('s') || key.code == KeyCode::F(2) => return Outcome::Save,
+                // Read only: nothing taken over, undone or saved from here.
+                _ if matches!(ch, Some('>' | '<')) || ctrl('z') || key.alt && matches!(key.code, KeyCode::Right | KeyCode::Left) => return Outcome::Stay,
+                _ => {}
+            }
+        }
         match key.code {
             _ if key.code == KeyCode::Esc || action == Some(Action::Quit) => {
                 if !self.dirty() {
@@ -325,6 +350,7 @@ impl Viewer {
         let inner = block.inner(area);
         f.render_widget(block, area);
         let keys = t!(match self.s.kind {
+            _ if self.ask.is_some() => "propose.keys",
             Kind::Binary => "compare.keys_binary",
             Kind::Picture => "compare.keys_picture",
             Kind::Text | Kind::Document => "compare.keys",
@@ -341,7 +367,7 @@ impl Viewer {
             Some(Asking::Close) => t!("compare.ask_close"),
             Some(Asking::Changed) => t!("compare.ask_changed"),
             None if self.seeking.is_some() => t!("compare.seeking"),
-            None => self.said.clone().unwrap_or_default(),
+            None => self.said.clone().or_else(|| self.ask.clone()).unwrap_or_default(),
         };
         f.render_widget(Paragraph::new(fit(&info_text, inner.width as usize)).style(sty(&theme.status)), info);
         f.render_widget(Paragraph::new(keys).wrap(ratatui::widgets::Wrap { trim: true }).style(dim), foot);
