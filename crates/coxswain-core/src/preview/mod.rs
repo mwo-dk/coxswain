@@ -10,6 +10,7 @@
 mod arena;
 mod files;
 mod host;
+pub mod text;
 
 pub use arena::{
     Arena, Ask, Block, Button, Cell, Got, GridOn, Head, Marks, Node, PictureSource, Placed, Region,
@@ -315,6 +316,8 @@ pub trait Preview: Sized {
 pub enum Session {
     /// A preview not moved to the contract yet: the app draws it with its own code.
     Legacy(Legacy),
+    /// Text, code, logs, hex and command output (`text.rs`).
+    Text(text::TextFile),
 }
 
 /// A preview the app still draws itself, by its kind (`viewers::detect_any`). It writes empty
@@ -370,50 +373,68 @@ impl Preview for Session {
         state: Option<&[u8]>,
     ) -> Result<(Self, Kind), Error> {
         // Each part of #1325 adds its kinds here, before the fallback.
+        if text::takes(&files, kind)
+            && let Some(t) = text::TextFile::open_files(files.clone())?
+        {
+            return Ok((Session::Text(t), offer.choose(&[Kind::Blocks]).unwrap_or(Kind::Blocks)));
+        }
         let (s, k) = Legacy::open(files, kind, offer, state)?;
         Ok((Session::Legacy(s), k))
     }
     fn open_text(files: Files, kind: &str) -> Result<Self, Error> {
+        if text::takes(&files, kind)
+            && let Some(t) = text::TextFile::open_files(files.clone())?
+        {
+            return Ok(Session::Text(t));
+        }
         Legacy::open_text(files, kind).map(Session::Legacy)
     }
     fn event(&mut self, event: Event<'_>) -> Result<Next, Error> {
         match self {
             Session::Legacy(s) => s.event(event),
+            Session::Text(s) => s.event(event),
         }
     }
     fn view<'s>(&'s self, out: &mut Arena<'s>) {
         match self {
             Session::Legacy(s) => s.view(out),
+            Session::Text(s) => s.view(out),
         }
     }
     fn fetch(&mut self, block: u32, revision: u32, want: Want) -> Result<(), Error> {
         match self {
             Session::Legacy(s) => s.fetch(block, revision, want),
+            Session::Text(s) => s.fetch(block, revision, want),
         }
     }
     fn chunk<'s>(&'s self, out: &mut Arena<'s>) {
         match self {
             Session::Legacy(s) => s.chunk(out),
+            Session::Text(s) => s.chunk(out),
         }
     }
     fn text(&mut self, cursor: u64, out: &mut String) -> Result<Option<u64>, Error> {
         match self {
             Session::Legacy(s) => s.text(cursor, out),
+            Session::Text(s) => s.text(cursor, out),
         }
     }
     fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
         match self {
             Session::Legacy(s) => s.proposed(offset, out),
+            Session::Text(s) => s.proposed(offset, out),
         }
     }
     fn decided(&mut self, saved: bool) -> Result<Next, Error> {
         match self {
             Session::Legacy(s) => s.decided(saved),
+            Session::Text(s) => s.decided(saved),
         }
     }
     fn idles(&self) -> bool {
         match self {
             Session::Legacy(s) => s.idles(),
+            Session::Text(s) => s.idles(),
         }
     }
 }
