@@ -6958,8 +6958,10 @@ mod tests {
         // The archive inside itself can still go, as a file of the outer one.
         assert!(!nested(&outer, "top.txt", false));
         // A copy is made once while its archive does not change; the oldest go past the most kept.
+        // Only this test's own copies count: a test that does not take `nested_alone` may spill too.
+        let mine = |k: &&Spilled| k.outer.starts_with(&d);
         let copies = |n: &str| {
-            NESTED.lock().unwrap().iter().filter(|k| k.copy.file_name().is_some_and(|f| f == n)).count()
+            NESTED.lock().unwrap().iter().filter(mine).filter(|k| k.copy.file_name().is_some_and(|f| f == n)).count()
         };
         let _ = listing(&outer, "mid.zip").unwrap();
         assert_eq!(copies("mid.zip"), 1);
@@ -6984,9 +6986,9 @@ mod tests {
         assert!(err.to_string().contains(&NESTED_DEPTH.to_string()), "{err}");
         let shallower = path.rsplit_once('/').unwrap().0;
         assert!(listing(&last, shallower).is_ok());
-        assert!(NESTED.lock().unwrap().len() <= NESTED_KEPT, "the oldest copies went");
+        assert!(NESTED.lock().unwrap().iter().filter(mine).count() <= NESTED_KEPT, "the oldest copies went");
         // No copy is left whose archive went with an older one.
-        assert!(NESTED.lock().unwrap().iter().all(|k| k.outer.is_file() && k.copy.is_file()));
+        assert!(NESTED.lock().unwrap().iter().filter(mine).all(|k| k.outer.is_file() && k.copy.is_file()));
         clean_up();
         // Too large: what it claims is refused before anything is unpacked, and all the copies
         // together stay within NESTED_ALL, the oldest going first.
