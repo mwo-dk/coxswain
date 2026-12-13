@@ -55,7 +55,7 @@ database all speak it the same way.
 - [The migration, all in 2.41.0](#the-migration-all-in-2410)
   - [The issues](#the-issues)
   - [Order and what runs in parallel](#order-and-what-runs-in-parallel)
-- [Open decisions for the owner](#open-decisions-for-the-owner)
+- [The owner's answers](#the-owners-answers)
 - [Questions](#questions)
 
 ## The ten decisions
@@ -685,7 +685,7 @@ Each scenario below is run on the old code first, and its counts are written int
 both counters, in every scenario. In the migration's own pull request, while old and new code both
 exist, `assert_costs_at_most(2, old, new)` runs too, as a tripwire for a cost the counters miss
 (a conversion, a copy); its factor of 2 is for the owner to confirm
-([Open decisions](#open-decisions-for-the-owner)). The old code goes in that pull request, and the
+([The owner's answers](#the-owners-answers)). The old code goes in that pull request, and the
 counts stay as the gate.
 
 For the PDF the old cost is the platform viewer's, which Coxswain's code does not run. There the
@@ -735,14 +735,15 @@ release build of core's tests, and the 1.1 GB file takes about a minute to make 
 
 ## The migration, all in 2.41.0
 
-> **The schedule below is for the owner's decision**, and this section is rewritten once the work
-> is done. Each issue is one pull request, in milestone 2.41.0, with its own docs, F1 entries,
+> **The owner chose this schedule** (all in 2.41.0, released Sun 27 Dec), and this section is
+> rewritten once the work is done. Each issue is one pull request, in milestone 2.41.0, with its own docs, F1 entries,
 > texts in every language, pictures and changelog row, and each deletes the code it replaces in
 > the same pull request (no legacy).
 
-Release on Sunday 20 December 2026: the rehearsal runs on Saturday 19 December at 06:17 UTC, so
-every pull request below is merged by Friday 18 December, with one nightly run of every system
-after the last merges. Milestone 2.41.0 already holds 23 other open issues.
+Release on Sunday 27 December 2026, with no release on 20 December: the rehearsal runs on Saturday
+26 December at 06:17 UTC, so every pull request below is merged by Wednesday 23 December, leaving
+Thursday for the plugins' security review and the review pass, and Friday for repairs, with
+nightly runs of every system after the last merges. Milestone 2.41.0 already holds 23 other open issues.
 
 ### The issues
 
@@ -778,46 +779,49 @@ because waiting for bragd would leave them idle.
 
 | When | Runs at once |
 |---|---|
-| Fri 11 Dec | This design agreed with the owner and with bragd. A and B start |
-| Sat 12 Dec | R; C and D start on B's types |
-| Mon 14 Dec | H starts; F and G; J, K, M, N and P as C and D merge |
-| Tue 15 to Thu 17 Dec | H against `bragd-boards` 0.1.0 once #862 has merged; L; O and Q once F merges; E once F and G merge; I after H |
-| Fri 18 Dec | S, and the review pass |
-| Sat 19 Dec | The rehearsal |
-| Sun 20 Dec | 2.41.0 |
+| Sun 13 Dec | This design agreed with the owner and with bragd. A and B start |
+| Mon 14 Dec | R; C and D start on B's types; H starts on bragd's draft types |
+| Tue 15 to Thu 17 Dec | F and G; J, K, M, N and P as C and D merge; H against `bragd-boards` 0.1.0 once #862 has merged |
+| Fri 18 to Tue 22 Dec | L; O and Q once F merges; E once F and G merge; I after H |
+| Wed 23 Dec | S; the last merges |
+| Thu 24 Dec | The plugins' security review (#1206) and the review pass |
+| Fri 25 Dec | Repairs |
+| Sat 26 Dec | The rehearsal |
+| Sun 27 Dec | 2.41.0 |
 
-The critical path is B, R, C and D, then H, which waits for bragd on Tuesday and for #862. It has no
-slack: if bragd slips a day, the games stay on their old code in 2.41.0 (decision 10 allows it).
+The critical path is B, R, C and D, then H, which waits for bragd on Tuesday and for #862. It has about
+four days of slack; if bragd slips past them, the games stay on their old code in 2.41.0 and move
+to 2.42.0 (answer 2).
 With ten issues free at once after Monday, the plan needs about eight agents in parallel from
 Monday to Thursday, and every preview picture in both apps is taken again (the docs hold 314
 pictures; the preview pages are about 30).
 
-## Open decisions for the owner
+## The owner's answers
 
-1. **The schedule.** A review of this design judged "all in 2.41.0" not realistic: 19 issues, six
-   of them large, in six working days, with one nightly run after the last merge. Its proposal:
-   2.41.0 takes A, B, R, C, D, G, and the games (H, I); the other previews move one or two a week
-   after it, each behind its gate. Keep all in 2.41.0, or take that split?
-2. **A preview that fails the gate on Friday.** Decision 10 keeps it on its old code; "done =
-   milestone empty" then holds the release. Move its issue to 2.42.0, or hold 2.41.0?
-3. **The timer's factor.** `assert_costs_at_most(2, old, new)` as a tripwire beside the counts lets
-   the new code be up to twice as slow by the clock. 2, a smaller factor (flakier), or counts only?
-4. **The gate in CI:** a release build of core's tests, in the nightly and Release runs and on pull
-   requests that change a preview; or on every pull request?
-5. **The PDF in the terminal app** becomes pages of text. Drawing pages as pictures needs a PDF
-   rasteriser in pure Rust (such as `hayro`), a new dependency: now, later, or never?
-6. **The rendered documents** (Markdown, docx, pptx, AsciiDoc, …) move from the desktop app's main
-   page into the sealed web view, with the file served to them by range. Agreed?
-7. **Plugins built for 0.1** stop working: no release carries plugins, so nothing is kept for them,
-   and the samples move to 0.2. Agreed? And do plugins stay behind the `plugins` feature in 2.41.0
-   (#1206)? If so, E ships dark.
-8. **The terminal grid a plugin draws into** (the earlier design's "characters and colours drawn
-   into a grid Coxswain hands it") and the "interactive picture" are replaced by the blocks.
-   Agreed?
+The owner's answers to the open questions of this design (11–13 Dec 2026). They are numbered
+apart from [the ten decisions](#the-ten-decisions) above.
+
+1. **The schedule.** All of it in 2.41.0, released Sun 27 Dec. No release on 20 Dec.
+2. **A preview that fails the gate on Friday** stays on its old code; its issue moves to 2.42.0
+   and does not hold 2.41.0.
+3. **The timer's factor** is 1.25: the tripwire beside the counts allows the new code 1.25 times
+   the old one's work.
+4. **The gate in CI** runs on pull requests that change a preview, and in the nightly and Release
+   runs.
+5. **The PDF in the terminal app** draws its pages as pictures with `hayro`, if it passes vetting
+   (licence, pure Rust, musl, each BSD's packaged Rust); text pages are the fallback.
+6. **The rendered documents** move into the desktop app's sealed web view; the terminal app shows
+   them as blocks (headings, text, tables, lists).
+7. **Plugins built for 0.1** stop working, and the samples move to 0.2. Plugins are on by default
+   in 2.41.0 (#1206) if a Fable security review of this contract, with the fixes of #1300 and
+   #1301, passes on Thu 24 Dec; if anything serious is open then, plugins stay off and #1206
+   moves to 2.42.0.
+8. **The blocks replace** the earlier design's terminal grid a plugin draws into and the
+   "interactive picture". No block lets a plugin paint the terminal itself.
 9. **Search text stays with today's readers** in 2.41.0, so no store embeds anything again.
-   Moving built-ins to the contract's `text` later would change passages: a decision for then.
-10. **A plugin's game gets no engine** in 2.41.0, since engines are outside the contract and reach
-    only Coxswain's own games session. Agreed?
+   Moving built-ins to the contract's `text` later is a decision for then, with what is redone
+   named.
+10. **A plugin's game gets no engine** in 2.41.0. Engines serve Coxswain's own games and bragd's.
 
 ## Questions
 
