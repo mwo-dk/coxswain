@@ -20,12 +20,15 @@ pub const SNIFF: usize = 64 << 10;
 /// Whether a PGN file's first tags say it holds xiangqi.
 pub fn is_xiangqi(head: &[u8]) -> bool {
     let text = String::from_utf8_lossy(&head[..head.len().min(SNIFF)]).to_ascii_lowercase();
-    text.lines().filter(|l| l.trim_start().starts_with('[')).any(|l| {
-        pgn::tag_pair(l).is_some_and(|(k, v)| {
-            let (k, v) = (k.to_ascii_lowercase(), v.to_ascii_lowercase());
-            (k == "game" && (v.contains("chinese chess") || v.contains("xiangqi"))) || (k == "variant" && v.contains("xiangqi"))
+    text.lines()
+        .filter(|l| l.trim_start().starts_with('['))
+        .any(|l| {
+            pgn::tag_pair(l).is_some_and(|(k, v)| {
+                let (k, v) = (k.to_ascii_lowercase(), v.to_ascii_lowercase());
+                (k == "game" && (v.contains("chinese chess") || v.contains("xiangqi")))
+                    || (k == "variant" && v.contains("xiangqi"))
+            })
         })
-    })
 }
 
 /// A position: 90 cells row by row from the top (Black's side), each a FEN letter or none;
@@ -50,7 +53,11 @@ fn letter(c: char) -> Option<char> {
         'p' => 'p',
         _ => return None,
     };
-    Some(if c.is_ascii_uppercase() { l.to_ascii_uppercase() } else { l })
+    Some(if c.is_ascii_uppercase() {
+        l.to_ascii_uppercase()
+    } else {
+        l
+    })
 }
 
 impl Board {
@@ -81,7 +88,11 @@ impl Board {
             }
         }
         let red = !matches!(f.next(), Some("b" | "B"));
-        let number = f.nth(2).and_then(|n| n.parse::<u32>().ok()).filter(|&n| n > 0 && n < 100_000).unwrap_or(1);
+        let number = f
+            .nth(2)
+            .and_then(|n| n.parse::<u32>().ok())
+            .filter(|&n| n > 0 && n < 100_000)
+            .unwrap_or(1);
         Some(Board { cells, red, number })
     }
 
@@ -119,7 +130,13 @@ impl Board {
 
     /// The cell of the moving side's file `n` (1 to 9, from its own right).
     fn file(&self, n: u32) -> Option<usize> {
-        (1..=9).contains(&n).then(|| if self.red { 9 - n as usize } else { n as usize - 1 })
+        (1..=9).contains(&n).then(|| {
+            if self.red {
+                9 - n as usize
+            } else {
+                n as usize - 1
+            }
+        })
     }
 
     /// A move in ICCS: `h2e2`, `H2-E2`.
@@ -129,7 +146,9 @@ impl Board {
             return None;
         }
         let sq = |f: char, r: char| -> Option<usize> {
-            let x = (f.to_ascii_lowercase() as u32).checked_sub('a' as u32).filter(|&x| x < 9)?;
+            let x = (f.to_ascii_lowercase() as u32)
+                .checked_sub('a' as u32)
+                .filter(|&x| x < 9)?;
             let r = r.to_digit(10)?;
             Some(x as usize + (9 - r as usize) * W)
         };
@@ -153,7 +172,12 @@ impl Board {
         let (way, to) = (c[2], c[3].to_digit(10)?);
         let forward: i32 = if self.red { -1 } else { 1 };
         let ours = |x: usize| -> Vec<usize> {
-            (0..H).map(|y| x + y * W).filter(|&i| self.cells[i].is_some_and(|p| p.to_ascii_lowercase() == kind && self.mine(p))).collect()
+            (0..H)
+                .map(|y| x + y * W)
+                .filter(|&i| {
+                    self.cells[i].is_some_and(|p| p.to_ascii_lowercase() == kind && self.mine(p))
+                })
+                .collect()
         };
         let from = match at {
             '+' | '-' => {
@@ -172,7 +196,10 @@ impl Board {
                     1 => on[0],
                     0 => return None,
                     // Two on the file, not told apart: the one whose move fits.
-                    _ => *on.iter().find(|&&f| self.target(f, kind, way, to, forward).is_some_and(|t| self.cells[t].is_none_or(|p| !self.mine(p))))?,
+                    _ => *on.iter().find(|&&f| {
+                        self.target(f, kind, way, to, forward)
+                            .is_some_and(|t| self.cells[t].is_none_or(|p| !self.mine(p)))
+                    })?,
                 }
             }
         };
@@ -196,16 +223,26 @@ impl Board {
                     ('n', 2) => 1,
                     _ => return None,
                 };
-                (tx, y + if way == '+' { forward * dy } else { -forward * dy })
+                (
+                    tx,
+                    y + if way == '+' {
+                        forward * dy
+                    } else {
+                        -forward * dy
+                    },
+                )
             }
             _ => return None,
         };
-        ((0..W as i32).contains(&tx) && (0..H as i32).contains(&ty)).then(|| (tx + ty * W as i32) as usize)
+        ((0..W as i32).contains(&tx) && (0..H as i32).contains(&ty))
+            .then(|| (tx + ty * W as i32) as usize)
     }
 
     fn play(&self, mv: &str) -> Option<(Board, usize, usize)> {
         let wxf = chinese(mv);
-        let (from, to) = self.iccs(mv).or_else(|| self.wxf(wxf.as_deref().unwrap_or(mv)))?;
+        let (from, to) = self
+            .iccs(mv)
+            .or_else(|| self.wxf(wxf.as_deref().unwrap_or(mv)))?;
         let p = self.cells[from]?;
         if !self.mine(p) || from == to || self.cells[to].is_some_and(|q| self.mine(q)) {
             return None;
@@ -288,13 +325,23 @@ fn word(w: &str) -> Word<'_> {
     let ascii = body.is_ascii();
     let iccs = ascii && {
         let c: Vec<char> = body.chars().filter(|&c| c != '-').collect();
-        c.len() == 4 && c[0].is_ascii_alphabetic() && c[1].is_ascii_digit() && c[2].is_ascii_alphabetic() && c[3].is_ascii_digit()
+        c.len() == 4
+            && c[0].is_ascii_alphabetic()
+            && c[1].is_ascii_digit()
+            && c[2].is_ascii_alphabetic()
+            && c[3].is_ascii_digit()
     };
     let wxf = ascii && n == 4 && {
         let c: Vec<char> = body.chars().collect();
-        (letter(c[0]).is_some() || matches!(c[0], '+' | '-')) && matches!(c[2], '+' | '-' | '.' | '=') && c[3].is_ascii_digit()
+        (letter(c[0]).is_some() || matches!(c[0], '+' | '-'))
+            && matches!(c[2], '+' | '-' | '.' | '=')
+            && c[3].is_ascii_digit()
     };
-    if iccs || wxf || chinese(body).is_some() { Word::Move(body, nag) } else { Word::Other }
+    if iccs || wxf || chinese(body).is_some() {
+        Word::Move(body, nag)
+    } else {
+        Word::Other
+    }
 }
 
 /// Xiangqi, as `pgn::parse_with` plays it out.
@@ -351,7 +398,13 @@ pub fn glyph(p: char) -> char {
     match (p.to_ascii_lowercase(), red) {
         ('k', true) => '帥',
         ('k', false) => '將',
-        ('a', _) => if red { '仕' } else { '士' },
+        ('a', _) => {
+            if red {
+                '仕'
+            } else {
+                '士'
+            }
+        }
         ('b', true) => '相',
         ('b', false) => '象',
         ('n', true) => '傌',
@@ -370,7 +423,10 @@ pub fn glyph(p: char) -> char {
 /// (often with no ending at all, or `.che`, `.txt`). One game a file.
 pub fn is_dhtml(head: &[u8]) -> bool {
     let head = head.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(head);
-    let head = &head[head.iter().position(|b| !b.is_ascii_whitespace()).unwrap_or(head.len())..];
+    let head = &head[head
+        .iter()
+        .position(|b| !b.is_ascii_whitespace())
+        .unwrap_or(head.len())..];
     head.len() >= 8 && head[..8].eq_ignore_ascii_case(b"[DhtmlXQ")
 }
 
@@ -398,11 +454,17 @@ pub fn dhtml_to_pgn(text: &str) -> String {
             rest = body;
             continue;
         };
-        tags.entry(key.to_ascii_lowercase()).or_insert_with(|| body[..stop].trim().to_string());
+        tags.entry(key.to_ascii_lowercase())
+            .or_insert_with(|| body[..stop].trim().to_string());
         rest = &body[stop + close.len()..];
     }
     let tag = |k: &str| tags.get(k).map(String::as_str).unwrap_or("");
-    let digits = |s: &str| s.bytes().filter(u8::is_ascii_digit).map(|b| b - b'0').collect::<Vec<u8>>();
+    let digits = |s: &str| {
+        s.bytes()
+            .filter(u8::is_ascii_digit)
+            .map(|b| b - b'0')
+            .collect::<Vec<u8>>()
+    };
     // The start: the standard one, unless `binit` says otherwise.
     let mut cells = [None; W * H];
     let binit = digits(tag("binit"));
@@ -418,18 +480,34 @@ pub fn dhtml_to_pgn(text: &str) -> String {
     } else {
         cells.copy_from_slice(&Board::from_fen(START).expect("the start position").cells);
     }
-    let moves = |s: &str| digits(s).chunks_exact(4).map(|c| (c[0], c[1], c[2], c[3])).collect::<Vec<_>>();
+    let moves = |s: &str| {
+        digits(s)
+            .chunks_exact(4)
+            .map(|c| (c[0], c[1], c[2], c[3]))
+            .collect::<Vec<_>>()
+    };
     let main = moves(tag("movelist"));
     // Black first (a problem with Black to move): the first move's piece says so.
-    let red = main.first().is_none_or(|&(x, y, _, _)| (x as usize) >= W || (y as usize) >= H || cells[x as usize + y as usize * W].is_none_or(|p| p.is_ascii_uppercase()));
-    let start = Board { cells, red, number: 1 };
+    let red = main.first().is_none_or(|&(x, y, _, _)| {
+        (x as usize) >= W
+            || (y as usize) >= H
+            || cells[x as usize + y as usize * W].is_none_or(|p| p.is_ascii_uppercase())
+    });
+    let start = Board {
+        cells,
+        red,
+        number: 1,
+    };
     // Variations by the line and move they branch from; their moves and where they start.
     type Moves = Vec<(u8, u8, u8, u8)>;
     let mut lines: HashMap<u32, (u32, Moves)> = HashMap::new();
     let mut from: BTreeMap<(u32, u32), Vec<u32>> = BTreeMap::new();
     lines.insert(0, (1, main));
     for (k, v) in &tags {
-        let n: Vec<u32> = k.strip_prefix("move_").map(|r| r.split('_').filter_map(|x| x.parse().ok()).collect()).unwrap_or_default();
+        let n: Vec<u32> = k
+            .strip_prefix("move_")
+            .map(|r| r.split('_').filter_map(|x| x.parse().ok()).collect())
+            .unwrap_or_default();
         if let [a, b, c] = n[..]
             && c != 0
             && b > 0
@@ -440,10 +518,18 @@ pub fn dhtml_to_pgn(text: &str) -> String {
         }
     }
     let comment = |line: u32, ply: u32| {
-        let k = if line == 0 { format!("comment{ply}") } else { format!("comment{line}_{ply}") };
+        let k = if line == 0 {
+            format!("comment{ply}")
+        } else {
+            format!("comment{line}_{ply}")
+        };
         let c = tag(&k).replace("||", "\n").replace(['{', '}'], "");
         let c = c.trim();
-        if c.is_empty() { String::new() } else { format!("{{{c}}} ") }
+        if c.is_empty() {
+            String::new()
+        } else {
+            format!("{{{c}}} ")
+        }
     };
     let iccs = |(a, b, c, d): (u8, u8, u8, u8)| {
         let f = |x: u8, y: u8| format!("{}{}", (b'a' + x.min(25)) as char, 9i32 - y as i32);
@@ -460,9 +546,22 @@ pub fn dhtml_to_pgn(text: &str) -> String {
         _ => "*",
     };
     let date = tag("date").replace(['-', '/'], ".");
-    let event = if tag("event").is_empty() { tag("title") } else { tag("event") };
+    let event = if tag("event").is_empty() {
+        tag("title")
+    } else {
+        tag("event")
+    };
     out.push_str("[Game \"Chinese Chess\"]\n");
-    for (k, v) in [("Event", event), ("Site", tag("place")), ("Date", &date), ("Round", tag("round")), ("Red", tag("red")), ("Black", tag("black")), ("Opening", tag("open")), ("Result", result)] {
+    for (k, v) in [
+        ("Event", event),
+        ("Site", tag("place")),
+        ("Date", &date),
+        ("Round", tag("round")),
+        ("Red", tag("red")),
+        ("Black", tag("black")),
+        ("Opening", tag("open")),
+        ("Result", result),
+    ] {
         if !v.is_empty() {
             let _ = writeln!(out, "[{k} \"{}\"]", v.replace(['"', '\\', '\n', '\r'], " "));
         }
@@ -502,7 +601,13 @@ pub fn dhtml_to_pgn(text: &str) -> String {
         out.push_str(&comment(line, ply));
         stack.push((line, i + 1, false));
         // Pushed last, written first: the variations of this move, each opening its bracket.
-        let kids: Vec<u32> = from.get(&(line, ply)).into_iter().flatten().copied().filter(|c| seen.insert(*c)).collect();
+        let kids: Vec<u32> = from
+            .get(&(line, ply))
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|c| seen.insert(*c))
+            .collect();
         if !kids.is_empty() {
             // The move after them starts a new run of numbers.
             stack.last_mut().expect("pushed above").2 = true;
@@ -520,7 +625,9 @@ mod tests {
 
     fn last(g: &Game) -> String {
         let m = g.main_line();
-        m.last().map_or(g.start.clone(), |&n| g.nodes[n as usize].fen.clone().unwrap_or_default())
+        m.last().map_or(g.start.clone(), |&n| {
+            g.nodes[n as usize].fen.clone().unwrap_or_default()
+        })
     }
 
     #[test]
@@ -529,12 +636,20 @@ mod tests {
         let wxf = parse("1. C2.5 H8+7 2. H2+3 R9.8 *");
         let zh = parse("1. 炮二平五 马８进７ 2. 马二进三 车９平８ *");
         for g in [&iccs, &wxf, &zh] {
-            assert_eq!(g.error, None, "{:?}", g.nodes.iter().map(|n| &n.san).collect::<Vec<_>>());
+            assert_eq!(
+                g.error,
+                None,
+                "{:?}",
+                g.nodes.iter().map(|n| &n.san).collect::<Vec<_>>()
+            );
             assert_eq!(g.main_line().len(), 4);
         }
         assert_eq!(last(&iccs), last(&wxf));
         assert_eq!(last(&wxf), last(&zh));
-        assert_eq!(last(&iccs), "rnbakabr1/9/1c4nc1/p1p1p1p1p/9/9/P1P1P1P1P/1C2C1N2/9/RNBAKAB1R w");
+        assert_eq!(
+            last(&iccs),
+            "rnbakabr1/9/1c4nc1/p1p1p1p1p/9/9/P1P1P1P1P/1C2C1N2/9/RNBAKAB1R w"
+        );
         let first = &iccs.nodes[iccs.main_line()[0] as usize];
         assert!(first.white);
         // h2: file h, rank 2 from Red's side: x 7, y 7.
@@ -561,26 +676,53 @@ mod tests {
 
     #[test]
     fn files_are_sniffed() {
-        assert!(is_xiangqi(b"[Event \"x\"]\n[Game \"Chinese Chess\"]\n\n1. h2e2"));
+        assert!(is_xiangqi(
+            b"[Event \"x\"]\n[Game \"Chinese Chess\"]\n\n1. h2e2"
+        ));
         assert!(is_xiangqi(b"[Variant \"Xiangqi\"]\n"));
-        assert!(!is_xiangqi(b"[Event \"Chinese Chess Club\"]\n[White \"A\"]\n"));
+        assert!(!is_xiangqi(
+            b"[Event \"Chinese Chess Club\"]\n[White \"A\"]\n"
+        ));
         assert_eq!(glyph('R'), '俥');
         assert_eq!(glyph('k'), '將');
         assert_eq!(cells("nonsense").len(), 90);
-        assert!(is_move("C2.5") && is_move("h2-e2") && is_move("炮二平五") && !is_move("Nf3") && !is_move("12."));
+        assert!(
+            is_move("C2.5")
+                && is_move("h2-e2")
+                && is_move("炮二平五")
+                && !is_move("Nf3")
+                && !is_move("12.")
+        );
     }
 
     #[test]
     fn whatever_the_text() {
-        for t in ["", "[FEN \"\"]", "[FEN \"9/9/9/9/9/9/9/9/9/99999999999 w\"]\n1. h2e2", "[FEN \"rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 99999999999\"]",
-            "1. 炮二平 1. 炮炮炮炮 1. 前前前前 1. é2e2 1. h9h9 1. +X.1 1. +R+9 1. R9-9 1. H1+9 1. E3+9 1. A4+9", "1. z9z9 1. h2éé", "((((", "1. ８８８８"] {
+        for t in [
+            "",
+            "[FEN \"\"]",
+            "[FEN \"9/9/9/9/9/9/9/9/9/99999999999 w\"]\n1. h2e2",
+            "[FEN \"rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 99999999999\"]",
+            "1. 炮二平 1. 炮炮炮炮 1. 前前前前 1. é2e2 1. h9h9 1. +X.1 1. +R+9 1. R9-9 1. H1+9 1. E3+9 1. A4+9",
+            "1. z9z9 1. h2éé",
+            "((((",
+            "1. ８８８８",
+        ] {
             let g = parse(t);
             for n in &g.nodes {
                 let _ = n.fen.as_deref().map(cells);
             }
         }
-        let deep = format!("1. h2e2 {}h9g7{}", "( C2.5 ".repeat(100_000), ")".repeat(100_000));
-        let g = std::thread::Builder::new().stack_size(256 * 1024).spawn(move || parse(&deep)).unwrap().join().unwrap();
+        let deep = format!(
+            "1. h2e2 {}h9g7{}",
+            "( C2.5 ".repeat(100_000),
+            ")".repeat(100_000)
+        );
+        let g = std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(move || parse(&deep))
+            .unwrap()
+            .join()
+            .unwrap();
         assert!(g.nodes.len() <= pgn::MAX_DEPTH as usize + 3);
         let long = "1. h2e2 h9g7 2. e2h2 g7h9 ".repeat(pgn::MAX_MOVES);
         assert_eq!(parse(&long).nodes.len(), pgn::MAX_MOVES);
@@ -599,12 +741,26 @@ mod tests {
         }
         assert_eq!(lib.format, crate::chess::Format::Xiangqi);
         let r = lib.row(0).unwrap();
-        assert_eq!((r.white.as_str(), r.black.as_str(), r.moves, r.opening.as_str()), ("Hu", "Lin", 2, ""));
+        assert_eq!(
+            (
+                r.white.as_str(),
+                r.black.as_str(),
+                r.moves,
+                r.opening.as_str()
+            ),
+            ("Hu", "Lin", 2, "")
+        );
         assert_eq!(lib.game(1).unwrap().error, None);
         let text = crate::extract::text_of(&p, 1000, 1 << 20).unwrap();
-        assert!(text.contains("Wang – Zhao") && !text.contains("h2e2"), "{text}");
+        assert!(
+            text.contains("Wang – Zhao") && !text.contains("h2e2"),
+            "{text}"
+        );
         let (o, c) = crate::store::MARK;
-        assert_eq!(crate::chess::games::game_of_hit(&p, &format!("{o}Zhao{c}")), Some(1));
+        assert_eq!(
+            crate::chess::games::game_of_hit(&p, &format!("{o}Zhao{c}")),
+            Some(1)
+        );
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -614,24 +770,49 @@ mod tests {
 
     #[test]
     fn a_dhtml_game_read_as_pgn() {
-        assert!(is_dhtml(DHTML.as_bytes()) && is_dhtml(b"  [dhtmlxq_ver]") && !is_dhtml(b"[Event \"x\"]") && !is_dhtml(b"[Dht"));
+        assert!(
+            is_dhtml(DHTML.as_bytes())
+                && is_dhtml(b"  [dhtmlxq_ver]")
+                && !is_dhtml(b"[Event \"x\"]")
+                && !is_dhtml(b"[Dht")
+        );
         let pgn = dhtml_to_pgn(DHTML);
         assert!(is_xiangqi(pgn.as_bytes()), "{pgn}");
-        for tag in ["[Event \"0001-对兵互进右马局\"]", "[Site \"华山\"]", "[Date \"2009.11.26\"]", "[Red \"布局圣手\"]", "[Black \"兰帝\"]", "[Result \"1-0\"]", "[Opening \"E42 对兵互进右马局\"]"] {
+        for tag in [
+            "[Event \"0001-对兵互进右马局\"]",
+            "[Site \"华山\"]",
+            "[Date \"2009.11.26\"]",
+            "[Red \"布局圣手\"]",
+            "[Black \"兰帝\"]",
+            "[Result \"1-0\"]",
+            "[Opening \"E42 对兵互进右马局\"]",
+        ] {
             assert!(pgn.contains(tag), "{tag} in {pgn}");
         }
         // The usual start needs no FEN.
         assert!(!pgn.contains("[FEN"), "{pgn}");
         let g = parse(&pgn);
         assert_eq!(g.error, None, "{pgn}");
-        let main: Vec<&str> = g.main_line().iter().map(|&n| g.nodes[n as usize].san.as_str()).collect();
+        let main: Vec<&str> = g
+            .main_line()
+            .iter()
+            .map(|&n| g.nodes[n as usize].san.as_str())
+            .collect();
         assert_eq!(main.len(), 3, "{pgn}");
         // The pawn on c3 steps up; Black's on g6 answers; the horse.
         assert_eq!(main[0], "c3c4");
         // Both variations played out: 2 + 1 moves besides the main line's 3.
         assert_eq!(g.nodes.len(), 6, "{pgn}");
-        assert!(pgn.contains("{A start\non two lines}") && pgn.contains("{Black answers}") && pgn.contains("{Or the horse}"), "{pgn}");
-        assert!(pgn.contains("( 1... h9g7 {Or the horse} 2. b0c2 ( 2. h2e2 ) ) "), "{pgn}");
+        assert!(
+            pgn.contains("{A start\non two lines}")
+                && pgn.contains("{Black answers}")
+                && pgn.contains("{Or the horse}"),
+            "{pgn}"
+        );
+        assert!(
+            pgn.contains("( 1... h9g7 {Or the horse} 2. b0c2 ( 2. h2e2 ) ) "),
+            "{pgn}"
+        );
     }
 
     #[test]
@@ -641,8 +822,13 @@ mod tests {
         b.replace_range(8..10, "49");
         b.replace_range(32..34, "00");
         b.replace_range(40..42, "40");
-        let pgn = dhtml_to_pgn(&format!("[DhtmlXQ_binit]{b}[/DhtmlXQ_binit][DhtmlXQ_movelist]0001[/DhtmlXQ_movelist]"));
-        assert!(pgn.contains("[FEN \"r3k4/9/9/9/9/9/9/9/9/4K4 b - - 0 1\"]"), "{pgn}");
+        let pgn = dhtml_to_pgn(&format!(
+            "[DhtmlXQ_binit]{b}[/DhtmlXQ_binit][DhtmlXQ_movelist]0001[/DhtmlXQ_movelist]"
+        ));
+        assert!(
+            pgn.contains("[FEN \"r3k4/9/9/9/9/9/9/9/9/4K4 b - - 0 1\"]"),
+            "{pgn}"
+        );
         assert!(pgn.contains("1... a9a8"), "{pgn}");
         let g = parse(&pgn);
         assert_eq!((g.error.as_deref(), g.main_line().len()), (None, 1));
@@ -650,14 +836,38 @@ mod tests {
 
     #[test]
     fn whatever_the_dhtml() {
-        for t in ["", "[DhtmlXQ_", "[DhtmlXQ_movelist]", "[DhtmlXQ_movelist]99999999[/DhtmlXQ_movelist]", "[DhtmlXQ_binit]12[/DhtmlXQ_binit]",
+        for t in [
+            "",
+            "[DhtmlXQ_",
+            "[DhtmlXQ_movelist]",
+            "[DhtmlXQ_movelist]99999999[/DhtmlXQ_movelist]",
+            "[DhtmlXQ_binit]12[/DhtmlXQ_binit]",
             "[DhtmlXQ_move_0_0_0]1234[/DhtmlXQ_move_0_0_0][DhtmlXQ_move_5_1_5]1234[/DhtmlXQ_move_5_1_5][DhtmlXQ_move_1_1_1][/DhtmlXQ_move_1_1_1]",
-            "[DhtmlXQ_red]\"\\\n[/DhtmlXQ_red][DhtmlXQ_comment0]}}{{[/DhtmlXQ_comment0]", "[DhtmlXQ_é]é[/DhtmlXQ_é]"] {
+            "[DhtmlXQ_red]\"\\\n[/DhtmlXQ_red][DhtmlXQ_comment0]}}{{[/DhtmlXQ_comment0]",
+            "[DhtmlXQ_é]é[/DhtmlXQ_é]",
+        ] {
             let _ = parse(&dhtml_to_pgn(t));
         }
         // A thousand variations each inside the last: written without recursion, read within the depth kept.
-        let deep: String = (1..1000).map(|c| format!("[DhtmlXQ_move_{}_{}_{c}]26256364[/DhtmlXQ_move_{}_{}_{c}]", c - 1, c, c - 1, c)).collect();
-        let pgn = std::thread::Builder::new().stack_size(256 * 1024).spawn(move || dhtml_to_pgn(&format!("[DhtmlXQ_movelist]2625[/DhtmlXQ_movelist]{deep}"))).unwrap().join().unwrap();
+        let deep: String = (1..1000)
+            .map(|c| {
+                format!(
+                    "[DhtmlXQ_move_{}_{}_{c}]26256364[/DhtmlXQ_move_{}_{}_{c}]",
+                    c - 1,
+                    c,
+                    c - 1,
+                    c
+                )
+            })
+            .collect();
+        let pgn = std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(move || {
+                dhtml_to_pgn(&format!("[DhtmlXQ_movelist]2625[/DhtmlXQ_movelist]{deep}"))
+            })
+            .unwrap()
+            .join()
+            .unwrap();
         assert_eq!(pgn.matches('(').count(), pgn.matches(')').count());
     }
 
@@ -674,20 +884,37 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
         let r = lib.row(0).unwrap();
-        assert_eq!((r.white.as_str(), r.black.as_str(), r.moves), ("布局圣手", "兰帝", 2));
+        assert_eq!(
+            (r.white.as_str(), r.black.as_str(), r.moves),
+            ("布局圣手", "兰帝", 2)
+        );
         assert_eq!(lib.game(0).unwrap().error, None);
         // A name with a dot that is no file type's ending is sniffed too; a real ending is not.
-        for name in ["001-1.古谱的启示", "002.Opening game", "003.a-b", "game.abc", "004.xq2009"] {
+        for name in [
+            "001-1.古谱的启示",
+            "002.Opening game",
+            "003.a-b",
+            "game.abc",
+            "004.xq2009",
+        ] {
             let q = d.join(name);
             std::fs::write(&q, DHTML).unwrap();
-            assert_eq!(crate::chess::sniff(&q), Some(crate::chess::Format::Pgn), "{name}");
+            assert_eq!(
+                crate::chess::sniff(&q),
+                Some(crate::chess::Format::Pgn),
+                "{name}"
+            );
         }
         for name in ["game.rs", "game.PNG", "game.json"] {
             let q = d.join(name);
             std::fs::write(&q, DHTML).unwrap();
             assert_eq!(crate::chess::sniff(&q), None, "{name}");
         }
-        assert!(crate::chess::games::dhtml_name(".hidden") && crate::chess::games::dhtml_name("G.CHE") && !crate::chess::games::dhtml_name("x.json"));
+        assert!(
+            crate::chess::games::dhtml_name(".hidden")
+                && crate::chess::games::dhtml_name("G.CHE")
+                && !crate::chess::games::dhtml_name("x.json")
+        );
         // Any other file with no ending is no game, and a PGN file stays one.
         let other = d.join("README");
         std::fs::write(&other, "[DhtmX").unwrap();

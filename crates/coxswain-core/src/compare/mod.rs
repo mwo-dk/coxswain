@@ -37,25 +37,36 @@ const WEB_PICTURES: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp"];
 /// A picture both apps can compare by its pixels: one `pictures` decodes, or one of
 /// `WEB_PICTURES`.
 pub fn is_picture(path: &Path) -> bool {
-    let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
     WEB_PICTURES.contains(&ext.as_str()) || crate::pictures::named(path)
 }
 
 /// Documents compared by the text their reader takes out of them: only these, so a picture is
 /// never read by OCR, nor anything else by an installed program, to be compared.
 const DOCUMENTS: &[&str] = &[
-    "pdf", "docx", "docm", "dotx", "odt", "ott", "xlsx", "xlsm", "xls", "xlsb", "ods", "pptx", "ppsx", "potx", "odp", "epub", "rtf", "msg",
+    "pdf", "docx", "docm", "dotx", "odt", "ott", "xlsx", "xlsm", "xls", "xlsb", "ods", "pptx",
+    "ppsx", "potx", "odp", "epub", "rtf", "msg",
 ];
 
 fn is_document(path: &Path) -> bool {
-    let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
     DOCUMENTS.contains(&ext.as_str())
 }
 
 /// Text by its first 8 KB: no zero byte, or a UTF-16 byte order mark.
 fn looks_like_text(path: &Path) -> bool {
     let mut head = vec![0u8; 8192];
-    let n = std::fs::File::open(path).and_then(|mut f| std::io::Read::read(&mut f, &mut head)).unwrap_or(0);
+    let n = std::fs::File::open(path)
+        .and_then(|mut f| std::io::Read::read(&mut f, &mut head))
+        .unwrap_or(0);
     crate::view::decode(&head[..n]).is_some()
 }
 
@@ -97,7 +108,11 @@ fn decode_picture(path: &Path) -> Result<image::RgbaImage, String> {
     if crate::pictures::readable(path) {
         return crate::pictures::decode(path, 0).map(|p| p.image);
     }
-    let open = || image::ImageReader::open(path).and_then(|r| r.with_guessed_format()).map_err(|e| e.to_string());
+    let open = || {
+        image::ImageReader::open(path)
+            .and_then(|r| r.with_guessed_format())
+            .map_err(|e| e.to_string())
+    };
     // Its size first: the RGBA copy of a picture is 4 bytes a pixel, and no more than
     // `pictures::MAX_PIXELS` are decoded.
     let (w, h) = open()?.into_dimensions().map_err(|e| e.to_string())?;
@@ -109,15 +124,24 @@ fn decode_picture(path: &Path) -> Result<image::RgbaImage, String> {
     limits.max_image_height = Some(h);
     r.limits(limits);
     // Other people's decoders: a panic in one is an error here.
-    std::panic::catch_unwind(move || r.decode().map(|i| i.to_rgba8()).map_err(|e| e.to_string())).unwrap_or_else(|_| Err("panic".into()))
+    std::panic::catch_unwind(move || r.decode().map(|i| i.to_rgba8()).map_err(|e| e.to_string()))
+        .unwrap_or_else(|_| Err("panic".into()))
 }
 
 /// `a` and `b` compared pixel by pixel.
 pub fn pictures(a: &Path, b: &Path) -> Result<Pictures, String> {
     let (pa, pb) = (decode_picture(a)?, decode_picture(b)?);
-    let size = |p: &image::RgbaImage| Size { width: p.width(), height: p.height() };
-    let differ = (pa.dimensions() == pb.dimensions()).then(|| pa.pixels().zip(pb.pixels()).filter(|(x, y)| x != y).count() as u64);
-    Ok(Pictures { left: size(&pa), right: size(&pb), differ })
+    let size = |p: &image::RgbaImage| Size {
+        width: p.width(),
+        height: p.height(),
+    };
+    let differ = (pa.dimensions() == pb.dimensions())
+        .then(|| pa.pixels().zip(pb.pixels()).filter(|(x, y)| x != y).count() as u64);
+    Ok(Pictures {
+        left: size(&pa),
+        right: size(&pb),
+        differ,
+    })
 }
 
 // ---------------------------------------------------------------- the session
@@ -159,10 +183,18 @@ impl Session {
             stop: Arc::default(),
             done: Arc::default(),
         };
-        let (a, b, read, stop, done) = (s.left.clone(), s.right.clone(), s.read.clone(), s.stop.clone(), s.done.clone());
+        let (a, b, read, stop, done) = (
+            s.left.clone(),
+            s.right.clone(),
+            s.read.clone(),
+            s.stop.clone(),
+            s.done.clone(),
+        );
         std::thread::spawn(move || {
             let made = match kind {
-                Kind::Text | Kind::Document => text::Compare::open(&a, &b, kind, options, &read, &stop).map(Done::Text),
+                Kind::Text | Kind::Document => {
+                    text::Compare::open(&a, &b, kind, options, &read, &stop).map(Done::Text)
+                }
                 Kind::Binary => bytes::Bytes::open(&a, &b)
                     .map(|b| {
                         b.count(stop.clone());
@@ -171,7 +203,8 @@ impl Session {
                     .map_err(|e| e.to_string()),
                 Kind::Picture => pictures(&a, &b).map(Done::Pictures),
             };
-            *done.lock().unwrap_or_else(|e| e.into_inner()) = Some(made.unwrap_or_else(Done::Failed));
+            *done.lock().unwrap_or_else(|e| e.into_inner()) =
+                Some(made.unwrap_or_else(Done::Failed));
         });
         s
     }
@@ -188,7 +221,10 @@ impl Session {
 
     /// How far the reading is, in percent.
     pub fn percent(&self) -> usize {
-        crate::settings::percent(self.read.load(Ordering::Relaxed) as usize, self.total.max(1) as usize)
+        crate::settings::percent(
+            self.read.load(Ordering::Relaxed) as usize,
+            self.total.max(1) as usize,
+        )
     }
 
     pub fn stop(&self) {
@@ -218,13 +254,19 @@ mod tests {
             std::fs::write(&p, b).unwrap();
             p
         };
-        let (t1, t2, bin) = (w("a.rs", b"fn a() {}\n"), w("b.txt", b"hello\n"), w("c.bin", b"\0\x01\x02"));
+        let (t1, t2, bin) = (
+            w("a.rs", b"fn a() {}\n"),
+            w("b.txt", b"hello\n"),
+            w("c.bin", b"\0\x01\x02"),
+        );
         assert_eq!(kind(&t1, &t2), Kind::Text);
         assert_eq!(kind(&t1, &bin), Kind::Binary);
         let pdf = w("c.pdf", b"%PDF-1.4\n\0\0");
         assert_eq!(kind(&t1, &pdf), Kind::Document);
         let (p1, p2) = (d.join("x.png"), d.join("y.png"));
-        image::RgbaImage::from_pixel(3, 2, image::Rgba([1, 2, 3, 255])).save(&p1).unwrap();
+        image::RgbaImage::from_pixel(3, 2, image::Rgba([1, 2, 3, 255]))
+            .save(&p1)
+            .unwrap();
         let mut other = image::RgbaImage::from_pixel(3, 2, image::Rgba([1, 2, 3, 255]));
         other.put_pixel(1, 1, image::Rgba([9, 9, 9, 255]));
         other.save(&p2).unwrap();
@@ -255,14 +297,19 @@ mod tests {
         for &b in data {
             c ^= u32::from(b);
             for _ in 0..8 {
-                c = if c & 1 != 0 { 0xedb8_8320 ^ (c >> 1) } else { c >> 1 };
+                c = if c & 1 != 0 {
+                    0xedb8_8320 ^ (c >> 1)
+                } else {
+                    c >> 1
+                };
             }
         }
         !c
     }
 
     pub(crate) fn tempfile_dir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("coxswain-compare-{name}-{}", std::process::id()));
+        let d =
+            std::env::temp_dir().join(format!("coxswain-compare-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d

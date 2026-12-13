@@ -407,7 +407,11 @@ pub fn run(
             crate::local_models::find(q, scope, rows)
         };
         let new = models.len();
-        let rest: Vec<Hit> = r.hits.into_iter().filter(|h| !models.iter().any(|m| m.path == h.path)).collect();
+        let rest: Vec<Hit> = r
+            .hits
+            .into_iter()
+            .filter(|h| !models.iter().any(|m| m.path == h.path))
+            .collect();
         let mut hits = models;
         hits.extend(rest);
         // The files of disks that are not plugged in, by the names the store kept, after those
@@ -416,8 +420,16 @@ pub fn run(
             Ok(s) if away => s.away_names(q, scope, rows, cover),
             _ => (vec![], 0),
         };
-        let gone = gone - kept.iter().filter(|a| hits.iter().any(|h| h.path == a.path)).count();
-        hits.extend(kept.into_iter().filter(|a| !hits.iter().any(|h| h.path == a.path)).collect::<Vec<_>>());
+        let gone = gone
+            - kept
+                .iter()
+                .filter(|a| hits.iter().any(|h| h.path == a.path))
+                .count();
+        hits.extend(
+            kept.into_iter()
+                .filter(|a| !hits.iter().any(|h| h.path == a.path))
+                .collect::<Vec<_>>(),
+        );
         hits.truncate(rows.max(new));
         found.names = Group {
             hits,
@@ -499,11 +511,16 @@ pub fn run(
     #[cfg(feature = "games")]
     if kind != Kind::About && !syntax {
         // Only files Find reads: a table of a file opened elsewhere is not looked through.
-        let within = |p: &Path| scope.is_none_or(|s| p.starts_with(s)) && text_roots.iter().any(|r| p.starts_with(r));
+        let within = |p: &Path| {
+            scope.is_none_or(|s| p.starts_with(s)) && text_roots.iter().any(|r| p.starts_with(r))
+        };
         for (path, hits, n) in crate::chess::games::find(q, &within, rows) {
             // Among the rows shown: the file's own hit's place, else as far down as they fit.
             let last = rows.saturating_sub(hits.len());
-            let at = match in_files.iter().position(|h| h.path == path && h.game.is_none()) {
+            let at = match in_files
+                .iter()
+                .position(|h| h.path == path && h.game.is_none())
+            {
                 Some(i) => {
                     in_files.remove(i);
                     games_found += n.saturating_sub(1);
@@ -610,7 +627,9 @@ pub fn toggle_away(st: &mut crate::state::AppState) {
 /// Where a hit opens: its path; a hit on a disk that is not plugged in, where the disk is now,
 /// or what to say while it is away (`Away::open`).
 pub fn place(hit: &Hit) -> Result<PathBuf, String> {
-    hit.away.as_ref().map_or_else(|| Ok(hit.path.clone()), |a| a.open(&hit.path))
+    hit.away
+        .as_ref()
+        .map_or_else(|| Ok(hit.path.clone()), |a| a.open(&hit.path))
 }
 
 /// In *All*, each group shows this many hits; the rest are a Tab away.
@@ -760,7 +779,10 @@ pub fn footer(status: &crate::helper::Status) -> String {
         s += &format!(" · {}", t!("find.meaning_for", "n" => status.meaning_done));
     }
     if status.meaning && status.meaning_changing > 0 {
-        s += &format!(" · {}", crate::tn!("find.meaning_changing", status.meaning_changing));
+        s += &format!(
+            " · {}",
+            crate::tn!("find.meaning_changing", status.meaning_changing)
+        );
     }
     if status.pending > 0 {
         s += &t!("search.reading", "n" => status.pending);
@@ -907,27 +929,51 @@ mod tests {
     #[test]
     fn find_rows_mark_and_hide_hits_on_away_disks() {
         let away = |p: &str, label: &str| Hit {
-            away: Some(crate::store::Away { label: label.into(), disk: None }),
+            away: Some(crate::store::Away {
+                label: label.into(),
+                disk: None,
+            }),
             ..hit(p)
         };
         let found = Found {
-            names: Group { hits: vec![hit("/n"), away("/b/n", "BACKUP1")], total: 2 },
-            in_files: Group { hits: vec![away("/b/w", "BACKUP1"), away("/c/w", "OLD")], total: 2 },
+            names: Group {
+                hits: vec![hit("/n"), away("/b/n", "BACKUP1")],
+                total: 2,
+            },
+            in_files: Group {
+                hits: vec![away("/b/w", "BACKUP1"), away("/c/w", "OLD")],
+                total: 2,
+            },
             ..Found::default()
         };
         let hits = |r: &[Row]| r.iter().filter(|r| matches!(r, Row::Hit { .. })).count();
         let shown = rows("rocket", Kind::All, &found, Ok(()), None, |_| false);
         assert_eq!(hits(&shown), 4);
-        assert_eq!(shown.last(), Some(&Row::Away { disks: vec!["BACKUP1".into(), "OLD".into()], hidden: false }));
+        assert_eq!(
+            shown.last(),
+            Some(&Row::Away {
+                disks: vec!["BACKUP1".into(), "OLD".into()],
+                hidden: false
+            })
+        );
         // Hidden, the store left them out (`run`'s `away`) and named the disks away.
         let left_out = Found {
-            names: Group { hits: vec![hit("/n")], total: 1 },
+            names: Group {
+                hits: vec![hit("/n")],
+                total: 1,
+            },
             away: vec!["BACKUP1".into(), "OLD".into()],
             ..Found::default()
         };
         let hidden = rows("rocket", Kind::All, &left_out, Ok(()), None, |_| false);
         assert_eq!(hits(&hidden), 1, "only the hit on disk");
-        assert_eq!(hidden.last(), Some(&Row::Away { disks: vec!["BACKUP1".into(), "OLD".into()], hidden: true }));
+        assert_eq!(
+            hidden.last(),
+            Some(&Row::Away {
+                disks: vec!["BACKUP1".into(), "OLD".into()],
+                hidden: true
+            })
+        );
         assert!(away_shown(&[]) && !away_shown(&[AWAY_HIDDEN.to_string()]));
         assert!(away_text(&["BACKUP1".into()], true).contains("BACKUP1"));
         // Enter on the line turns it, and again back.

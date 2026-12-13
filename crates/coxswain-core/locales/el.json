@@ -5633,5 +5633,11 @@
  "plugins.picture_too_large": "η εικόνα είναι πολύ μεγάλη για προεπισκόπηση ({size})",
  "plugins.more_columns": "{n} ακόμη στήλες",
  "disk.report.error.plugin": "αυτό το πρόσθετο απέτυχε πέντε φορές: δεν διαβάζει άλλα αρχεία μέχρι την επόμενη σάρωση",
- "disk.report.error.plugins_unknown": "οι επιλογές των πρόσθετων δεν διαβάστηκαν: τα αρχεία που διαβάζουν μένουν όπως είναι"
+ "disk.report.error.plugins_unknown": "οι επιλογές των πρόσθετων δεν διαβάστηκαν: τα αρχεία που διαβάζουν μένουν όπως είναι",
+ "preview.open_again": "Άνοιγμα ξανά",
+ "preview.desktop_only": "Μόνο εφαρμογή υπολογιστή",
+ "preview.may_propose": "Μπορεί να προτείνει αλλαγές σε αρχεία",
+ "preview.save": "Αποθήκευση",
+ "preview.discard": "Απόρριψη",
+ "preview.at_least": "τουλάχιστον {count}"
 }

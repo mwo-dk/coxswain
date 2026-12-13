@@ -96,7 +96,11 @@ pub fn warning(cost: &Cost, cfg: &SearchConfig, measured: usize) -> String {
         let secs = cost.passages as f64 * ms_per_passage(cfg, measured) / 1000.0
             + cost.read as f64 / READ_SPEED;
         // Vectors are named only when meaning search will make them.
-        let key = if cfg.meaning { "long.more" } else { "long.more_read" };
+        let key = if cfg.meaning {
+            "long.more"
+        } else {
+            "long.more_read"
+        };
         parts.push(t!(key,
             "files" => crate::settings::count(cost.files),
             "size" => crate::settings::human(cost.bytes),
@@ -157,8 +161,14 @@ pub fn changes_for(s: &SearchConfig, dir: &Path, whole: Option<bool>) -> Map<Str
         Value::Array(v)
     };
     let mut m = Map::new();
-    m.insert("long_files_everything".into(), list(&s.long_files_everything, whole == Some(true)));
-    m.insert("long_files_sample".into(), list(&s.long_files_sample, whole == Some(false)));
+    m.insert(
+        "long_files_everything".into(),
+        list(&s.long_files_everything, whole == Some(true)),
+    );
+    m.insert(
+        "long_files_sample".into(),
+        list(&s.long_files_sample, whole == Some(false)),
+    );
     m
 }
 
@@ -167,7 +177,11 @@ fn with(s: &SearchConfig, changes: &Map<String, Value>) -> SearchConfig {
     let paths = |k: &str| -> Vec<PathBuf> {
         changes[k]
             .as_array()
-            .map(|a| a.iter().filter_map(|v| v.as_str().map(PathBuf::from)).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(PathBuf::from))
+                    .collect()
+            })
             .unwrap_or_default()
     };
     SearchConfig {
@@ -194,9 +208,21 @@ pub fn choices(
         t!("settings.long_files.sample")
     };
     [
-        (Some(true), t!("long.everything_here"), listed(&s.long_files_everything)),
-        (Some(false), t!("long.sample_here"), listed(&s.long_files_sample)),
-        (None, t!("long.inherit", "value" => above), !listed(&s.long_files_everything) && !listed(&s.long_files_sample)),
+        (
+            Some(true),
+            t!("long.everything_here"),
+            listed(&s.long_files_everything),
+        ),
+        (
+            Some(false),
+            t!("long.sample_here"),
+            listed(&s.long_files_sample),
+        ),
+        (
+            None,
+            t!("long.inherit", "value" => above),
+            !listed(&s.long_files_everything) && !listed(&s.long_files_sample),
+        ),
     ]
     .into_iter()
     .map(|(whole, label, current)| {
@@ -206,7 +232,12 @@ pub fn choices(
         } else {
             (label, change_notice(s, &with(s, &changes), measured, &cost))
         };
-        Choice { label, cost, current, changes }
+        Choice {
+            label,
+            cost,
+            current,
+            changes,
+        }
     })
     .collect()
 }
@@ -233,11 +264,20 @@ mod tests {
         assert!(!r.whole(Path::new("/home/me/logs2/a.log")));
         assert!(!r.whole(Path::new("/home/me/notes.txt")));
         let r = rule(true, &["/a/b/c"], &["/a"]);
-        assert!(r.whole(Path::new("/a/b/c/x")), "deeper Everything inside a Sample folder");
+        assert!(
+            r.whole(Path::new("/a/b/c/x")),
+            "deeper Everything inside a Sample folder"
+        );
         assert!(!r.whole(Path::new("/a/b/x")));
         assert!(r.whole(Path::new("/elsewhere/x")), "the default");
-        assert!(!rule(false, &["/a"], &["/a"]).whole(Path::new("/a/x")), "in both: Sample");
-        assert!(!rule(false, &[""], &[]).whole(Path::new("/a")), "an empty entry is no folder");
+        assert!(
+            !rule(false, &["/a"], &["/a"]).whole(Path::new("/a/x")),
+            "in both: Sample"
+        );
+        assert!(
+            !rule(false, &[""], &[]).whole(Path::new("/a")),
+            "an empty entry is no folder"
+        );
     }
 
     /// A folder's choices write it into one list (out of the other), or out of both.
@@ -256,7 +296,10 @@ mod tests {
         assert_eq!(c["long_files_sample"], serde_json::json!(["/y"]));
         assert!(!Rule::of(&with(&s, &c)).whole(Path::new("/a/f")));
         let picked = choices(&s, a, 0, |_| Some(Cost::default()));
-        assert_eq!(picked.iter().map(|c| c.current).collect::<Vec<_>>(), [true, false, false]);
+        assert_eq!(
+            picked.iter().map(|c| c.current).collect::<Vec<_>>(),
+            [true, false, false]
+        );
     }
 
     /// The warning gives the long files, the room and the time at the measured speed; what
@@ -264,22 +307,58 @@ mod tests {
     #[test]
     fn long_files_warning_numbers() {
         crate::i18n::set_language("en-GB");
-        let s = SearchConfig { meaning: true, ..SearchConfig::default() };
-        let c = Cost { files: 3, passages: 7200, bytes: 50 << 20, read: 0, back: 0, freed: 0 };
+        let s = SearchConfig {
+            meaning: true,
+            ..SearchConfig::default()
+        };
+        let c = Cost {
+            files: 3,
+            passages: 7200,
+            bytes: 50 << 20,
+            read: 0,
+            back: 0,
+            freed: 0,
+        };
         // 7,200 passages at 50 ms: six minutes.
         let w = warning(&c, &s, 50);
-        assert!(w.contains('3') && w.contains("50.0 MB") && w.contains("6 minutes"), "{w}");
+        assert!(
+            w.contains('3') && w.contains("50.0 MB") && w.contains("6 minutes"),
+            "{w}"
+        );
         assert!(w.contains("vectors"), "{w}");
         // Meaning search off: no vectors are made, so none are named or timed.
-        let off = SearchConfig { meaning: false, ..s.clone() };
+        let off = SearchConfig {
+            meaning: false,
+            ..s.clone()
+        };
         let w = warning(&c, &off, 50);
-        assert!(!w.contains("vectors") && !w.contains("minutes") && w.contains("50.0 MB"), "{w}");
-        let back = Cost { back: 2, freed: 3 << 30, ..Cost::default() };
+        assert!(
+            !w.contains("vectors") && !w.contains("minutes") && w.contains("50.0 MB"),
+            "{w}"
+        );
+        let back = Cost {
+            back: 2,
+            freed: 3 << 30,
+            ..Cost::default()
+        };
         let w = warning(&back, &s, 50);
-        assert!(w.contains("3.0 GB") && w.contains('2') && !w.contains("minutes"), "{w}");
+        assert!(
+            w.contains("3.0 GB") && w.contains('2') && !w.contains("minutes"),
+            "{w}"
+        );
         assert_eq!(warning(&Cost::default(), &s, 50), t!("long.none"));
-        assert_eq!(change_notice(&s, &s.clone(), 50, |_| None), None, "the same rule: nothing to say");
-        let new = SearchConfig { long_files: "everything".into(), ..s.clone() };
-        assert_eq!(change_notice(&s, &new, 50, |_| None), Some(t!("long.unknown")));
+        assert_eq!(
+            change_notice(&s, &s.clone(), 50, |_| None),
+            None,
+            "the same rule: nothing to say"
+        );
+        let new = SearchConfig {
+            long_files: "everything".into(),
+            ..s.clone()
+        };
+        assert_eq!(
+            change_notice(&s, &new, 50, |_| None),
+            Some(t!("long.unknown"))
+        );
     }
 }

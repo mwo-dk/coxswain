@@ -37,7 +37,18 @@ fn head(b: &[u8]) -> Option<Head> {
         return None;
     }
     let chunky = b.get(8..12)? == b"PBM ";
-    let mut h = Head { w: 0, h: 0, planes: 0, masking: 0, compressed: false, transparent: 0, chunky, cmap: vec![], mode: 0, body: None };
+    let mut h = Head {
+        w: 0,
+        h: 0,
+        planes: 0,
+        masking: 0,
+        compressed: false,
+        transparent: 0,
+        chunky,
+        cmap: vec![],
+        mode: 0,
+        body: None,
+    };
     let mut seen_bmhd = false;
     let mut at = 12usize;
     while at + 8 <= b.len() {
@@ -56,7 +67,13 @@ fn head(b: &[u8]) -> Option<Head> {
                 h.transparent = be16(c, 12)?;
                 seen_bmhd = true;
             }
-            b"CMAP" => h.cmap = c.chunks_exact(3).take(256).map(|x| [x[0], x[1], x[2]]).collect(),
+            b"CMAP" => {
+                h.cmap = c
+                    .chunks_exact(3)
+                    .take(256)
+                    .map(|x| [x[0], x[1], x[2]])
+                    .collect()
+            }
             b"CAMG" if c.len() >= 4 => h.mode = be32(c, 0)?,
             b"BODY" => {
                 h.body = Some((start, end));
@@ -74,7 +91,11 @@ fn head(b: &[u8]) -> Option<Head> {
 fn describe(h: &Head) -> (String, &'static str) {
     let ham = h.mode & HAM != 0 && (h.planes == 6 || h.planes == 8);
     let ehb = !ham && h.mode & EHB != 0 && h.planes == 6;
-    let format = if h.chunky { "Amiga IFF PBM (Deluxe Paint)" } else { "Amiga IFF ILBM" };
+    let format = if h.chunky {
+        "Amiga IFF PBM (Deluxe Paint)"
+    } else {
+        "Amiga IFF ILBM"
+    };
     let c = if ham {
         format!("HAM{}", h.planes)
     } else if ehb {
@@ -92,7 +113,13 @@ fn describe(h: &Head) -> (String, &'static str) {
 pub(super) fn info(b: &[u8]) -> Option<Info> {
     let h = head(b)?;
     let (colours, format) = describe(&h);
-    Some(Info { format, width: h.w.into(), height: h.h.into(), colours, ..Info::default() })
+    Some(Info {
+        format,
+        width: h.w.into(),
+        height: h.h.into(),
+        colours,
+        ..Info::default()
+    })
 }
 
 /// The palette as RGB: a CMAP written by old programs holds 4-bit values (0x0F), made 8-bit.
@@ -103,7 +130,11 @@ fn palette_of(h: &Head) -> Vec<[u8; 3]> {
         return (0..n).map(|i| [(i * 255 / top) as u8; 3]).collect();
     }
     let four_bit = h.cmap.iter().flatten().all(|v| v & 0xf0 == 0);
-    let mut p: Vec<[u8; 3]> = h.cmap.iter().map(|c| if four_bit { c.map(|v| v * 17) } else { *c }).collect();
+    let mut p: Vec<[u8; 3]> = h
+        .cmap
+        .iter()
+        .map(|c| if four_bit { c.map(|v| v * 17) } else { *c })
+        .collect();
     p.resize(n.max(p.len()), [0, 0, 0]);
     p
 }
@@ -119,8 +150,16 @@ pub(super) fn decode(b: &[u8]) -> Result<RgbaImage, String> {
         return Err(bad(&format!("{} bitplanes", h.planes)));
     }
     // One row of each plane (and of the mask) has a whole number of 16-bit words.
-    let row_bytes = if h.chunky { w + (w & 1) } else { w.div_ceil(16) * 2 };
-    let planes_in_row = if h.chunky { 1 } else { h.planes as usize + usize::from(h.masking == 1) };
+    let row_bytes = if h.chunky {
+        w + (w & 1)
+    } else {
+        w.div_ceil(16) * 2
+    };
+    let planes_in_row = if h.chunky {
+        1
+    } else {
+        h.planes as usize + usize::from(h.masking == 1)
+    };
     let row_len = row_bytes * planes_in_row;
     let mut img = RgbaImage::new(h.w, h.h);
     let pal = palette_of(&h);
@@ -161,9 +200,17 @@ pub(super) fn decode(b: &[u8]) -> Result<RgbaImage, String> {
                 let alpha = if h.planes == 32 { (v >> 24) as u8 } else { 255 };
                 [v as u8, (v >> 8) as u8, (v >> 16) as u8, alpha]
             } else if ham {
-                let (bits, ctl) = if h.planes == 6 { (4, v >> 4) } else { (6, v >> 6) };
+                let (bits, ctl) = if h.planes == 6 {
+                    (4, v >> 4)
+                } else {
+                    (6, v >> 6)
+                };
                 let val = v & ((1 << bits) - 1);
-                let wide = if bits == 4 { (val * 17) as u8 } else { ((val << 2) | (val >> 4)) as u8 };
+                let wide = if bits == 4 {
+                    (val * 17) as u8
+                } else {
+                    ((val << 2) | (val >> 4)) as u8
+                };
                 last = match ctl {
                     0 => pal[val as usize],
                     1 => [last[0], last[1], wide],
@@ -191,7 +238,15 @@ pub(crate) mod tests {
 
     /// An ILBM of `w`×`h` with `planes` bitplanes, a palette, a display mode and a BODY given
     /// as rows of plane bytes, ByteRun1 when `packed`.
-    pub fn ilbm(w: u16, h: u16, planes: u8, cmap: &[[u8; 3]], mode: u32, body: &[u8], packed: bool) -> Vec<u8> {
+    pub fn ilbm(
+        w: u16,
+        h: u16,
+        planes: u8,
+        cmap: &[[u8; 3]],
+        mode: u32,
+        body: &[u8],
+        packed: bool,
+    ) -> Vec<u8> {
         let chunk = |id: &[u8], data: &[u8]| -> Vec<u8> {
             let mut c = id.to_vec();
             c.extend((data.len() as u32).to_be_bytes());
@@ -232,7 +287,10 @@ pub(crate) mod tests {
         assert_eq!(img.get_pixel(8, 0).0, [0, 0, 0, 255]);
         // The same row packed with ByteRun1: a literal of 2, a run of 2 × 0x0F.
         let packed = [1, 0xff, 0x00, 0xff, 0x0f];
-        assert_eq!(decode(&ilbm(16, 1, 2, &pal, 0, &packed, true)).unwrap(), img);
+        assert_eq!(
+            decode(&ilbm(16, 1, 2, &pal, 0, &packed, true)).unwrap(),
+            img
+        );
         let i = info(&b).unwrap();
         assert_eq!((i.width, i.height, i.format), (16, 1, "Amiga IFF ILBM"));
 
@@ -248,8 +306,17 @@ pub(crate) mod tests {
         pal16[1] = [255, 0, 0];
         let ham = decode(&ilbm(16, 1, 6, &pal16, HAM, &planes.concat(), false)).unwrap();
         assert_eq!(ham.get_pixel(0, 0).0, [255, 0, 0, 255]);
-        assert_eq!(ham.get_pixel(1, 0).0, [255, 0, 255, 255], "red kept, blue set");
-        assert!(info(&ilbm(16, 1, 6, &pal16, HAM, &planes.concat(), false)).unwrap().colours.contains("HAM6"));
+        assert_eq!(
+            ham.get_pixel(1, 0).0,
+            [255, 0, 255, 255],
+            "red kept, blue set"
+        );
+        assert!(
+            info(&ilbm(16, 1, 6, &pal16, HAM, &planes.concat(), false))
+                .unwrap()
+                .colours
+                .contains("HAM6")
+        );
 
         // EHB: index 33 is colour 1 at half brightness.
         let mut planes = [[0u8; 2]; 6];

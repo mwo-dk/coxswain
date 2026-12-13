@@ -299,7 +299,10 @@ fn runs_in(dir: &Path) -> bool {
     };
     // Got: let go at once, by `Held`, so no program started meanwhile keeps it (#802). Shared,
     // so two apps looking at once never take each other for the helper.
-    matches!(crate::fs::Held::try_lock_shared(lock), Err(std::fs::TryLockError::WouldBlock))
+    matches!(
+        crate::fs::Held::try_lock_shared(lock),
+        Err(std::fs::TryLockError::WouldBlock)
+    )
 }
 
 /// Where a helper's errors go: `helper.log` beside its address.
@@ -371,7 +374,11 @@ fn is_token(theirs: &str, token: &str) -> bool {
 /// helper already runs.
 pub fn serve() -> io::Result<()> {
     SERVING.store(true, Ordering::Relaxed);
-    PROGRAM.get_or_init(|| std::env::current_exe().ok().and_then(|p| Some((program(&p)?, p))));
+    PROGRAM.get_or_init(|| {
+        std::env::current_exe()
+            .ok()
+            .and_then(|p| Some((program(&p)?, p)))
+    });
     // Not one that grows without end, when a helper fails again and again.
     keep_log_small();
     // Known as alive to the other runs' sweeps; what runs that ended left goes.
@@ -417,7 +424,10 @@ fn program(path: &Path) -> Option<Program> {
         len: m.len(),
         modified: m.modified().ok(),
         #[cfg(unix)]
-        id: (std::os::unix::fs::MetadataExt::dev(&m), std::os::unix::fs::MetadataExt::ino(&m)),
+        id: (
+            std::os::unix::fs::MetadataExt::dev(&m),
+            std::os::unix::fs::MetadataExt::ino(&m),
+        ),
     })
 }
 
@@ -445,7 +455,10 @@ fn serve_here() -> io::Result<()> {
         Ok(c) => crate::plugins::registry::set(&c.plugins),
         Err(_) => crate::plugins::registry::set_unknown(),
     }
-    let config = Config { search: search.clone(), ..loaded.unwrap_or_default() };
+    let config = Config {
+        search: search.clone(),
+        ..loaded.unwrap_or_default()
+    };
     // First, or the store cannot be made on a machine that has no cache folder yet.
     std::fs::create_dir_all(&dir)?;
     // A store locked for a moment (a helper still leaving, a compaction) is waited for, up to
@@ -493,7 +506,9 @@ fn serve_here() -> io::Result<()> {
     crate::ebook::prepare();
     // Transcripts, when they are turned on: what was asked for, in the background.
     if let Some(s) = store.clone() {
-        std::thread::spawn(move || crate::transcribe::work(s, config, Arc::new(AtomicBool::new(false))));
+        std::thread::spawn(move || {
+            crate::transcribe::work(s, config, Arc::new(AtomicBool::new(false)))
+        });
     }
     let cfg = search.clone();
     // Registered to start with the session: it stays when the apps have gone.
@@ -611,7 +626,12 @@ fn serve_in(
         std::thread::sleep(linger.min(Duration::from_millis(200)));
         turns = turns.wrapping_add(1);
         // About every 5 seconds: an update replaced the program it runs.
-        if turns % 25 == 0 && PROGRAM.get().and_then(Option::as_ref).is_some_and(|(was, at)| replaced(was, at)) {
+        if turns % 25 == 0
+            && PROGRAM
+                .get()
+                .and_then(Option::as_ref)
+                .is_some_and(|(was, at)| replaced(was, at))
+        {
             REPLACED.store(true, Ordering::SeqCst);
             break;
         }
@@ -859,18 +879,26 @@ fn answer(
                 size: store.and_then(|s| s.size(&path)),
             },
             Request::Away { paths } => Reply::Away {
-                away: paths.iter().map(|p| store.and_then(|s| s.away(p))).collect(),
+                away: paths
+                    .iter()
+                    .map(|p| store.and_then(|s| s.away(p)))
+                    .collect(),
             },
             Request::Transcribe { paths } => {
                 let files = crate::transcribe::survey(&paths).files;
                 Reply::Transcribing {
-                    files: store.map_or(Ok(0), |s| s.transcribe_ask(&files)).map_err(io::Error::other)?,
+                    files: store
+                        .map_or(Ok(0), |s| s.transcribe_ask(&files))
+                        .map_err(io::Error::other)?,
                 }
             }
             Request::TranscribePause { pause, stop } => {
                 crate::transcribe::pause(pause);
                 if stop {
-                    store.map(Store::transcribe_stop).transpose().map_err(io::Error::other)?;
+                    store
+                        .map(Store::transcribe_stop)
+                        .transpose()
+                        .map_err(io::Error::other)?;
                 }
                 Reply::Done
             }
@@ -948,7 +976,8 @@ fn answer(
                     meaning_changing: changing,
                     meaning_passages: passages,
                     meaning_renewing: store.map_or(0, |s| s.renewing.load(Ordering::Relaxed)),
-                    meaning_renew_model: store.is_some_and(|s| s.renew_model.load(Ordering::Relaxed)),
+                    meaning_renew_model: store
+                        .is_some_and(|s| s.renew_model.load(Ordering::Relaxed)),
                     meaning_ms_per_passage: store
                         .map_or(0, |s| s.ms_per_passage.load(Ordering::Relaxed)),
                     meaning_engine: store.and_then(Store::engine_id).unwrap_or_default(),
@@ -964,8 +993,12 @@ fn answer(
                     gone,
                     tools,
                     clouds: store.map(Store::clouds).unwrap_or_default(),
-                    tika: store.and(crate::extract::tika::state()).map(|s| s.for_app(&app_version, "Tika")),
-                    ebooks: store.and(crate::ebook::state()).map(|s| s.for_app(&app_version, "calibre")),
+                    tika: store
+                        .and(crate::extract::tika::state())
+                        .map(|s| s.for_app(&app_version, "Tika")),
+                    ebooks: store
+                        .and(crate::ebook::state())
+                        .map(|s| s.for_app(&app_version, "calibre")),
                     transcripts: store.and_then(crate::transcribe::status),
                     outdated: None,
                     changes_left: store.map_or(0, |s| s.changes_left.load(Ordering::Relaxed)),
@@ -1098,7 +1131,14 @@ impl Client {
     /// group. Without the helper, names alone from the app's own index: the store is the
     /// helper's alone.
     /// `away`: with the hits on disks that are not plugged in (`find::away_shown`).
-    pub fn find(&self, query: &str, scope: Option<&Path>, kind: Kind, rows: usize, away: bool) -> Found {
+    pub fn find(
+        &self,
+        query: &str,
+        scope: Option<&Path>,
+        kind: Kind,
+        rows: usize,
+        away: bool,
+    ) -> Found {
         match self.ask(&Request::Find {
             query: query.into(),
             scope: scope.map(Path::to_path_buf),
@@ -1152,7 +1192,9 @@ impl Client {
     /// Which of `paths` are on disks that are not plugged in, and those disks: Ask's sources,
     /// marked as Find's hits are. None of them without the helper.
     pub fn away(&self, paths: &[PathBuf]) -> Vec<Option<store::Away>> {
-        match self.ask(&Request::Away { paths: paths.to_vec() }) {
+        match self.ask(&Request::Away {
+            paths: paths.to_vec(),
+        }) {
             Some(Reply::Away { away }) if away.len() == paths.len() => away,
             _ => vec![None; paths.len()],
         }
@@ -1228,7 +1270,10 @@ impl Client {
 
     /// What keeping long files as `rule` says would cost, from the store; `None` without it
     /// (no helper, or words in files off).
-    pub fn long_files_cost(&self, rule: &crate::long_files::Rule) -> Option<crate::long_files::Cost> {
+    pub fn long_files_cost(
+        &self,
+        rule: &crate::long_files::Rule,
+    ) -> Option<crate::long_files::Cost> {
         match self.ask(&Request::LongFiles { rule: rule.clone() }) {
             Some(Reply::LongFiles { cost }) => cost,
             _ => None,
@@ -1243,7 +1288,9 @@ impl Client {
     /// Transcribe `paths` in the helper's background: how many files were taken in, or None
     /// when no helper answers (transcribing needs it).
     pub fn transcribe(&self, paths: &[PathBuf]) -> Option<usize> {
-        match self.ask(&Request::Transcribe { paths: paths.to_vec() }) {
+        match self.ask(&Request::Transcribe {
+            paths: paths.to_vec(),
+        }) {
             Some(Reply::Transcribing { files }) => Some(files),
             _ => None,
         }
@@ -1263,7 +1310,9 @@ impl Client {
 
     /// The transcript of `path`, done or under way.
     pub fn transcript(&self, path: &Path) -> Option<crate::transcribe::Transcript> {
-        match self.ask(&Request::Transcript { path: path.to_path_buf() }) {
+        match self.ask(&Request::Transcript {
+            path: path.to_path_buf(),
+        }) {
             Some(Reply::Transcript { transcript }) => transcript,
             _ => None,
         }
@@ -1425,7 +1474,10 @@ impl Client {
         }
         self.reachable.store(true, Ordering::Relaxed);
         *self.status.lock().unwrap() = None;
-        app_note(dir, format_args!("the helper answers: this app uses it again"));
+        app_note(
+            dir,
+            format_args!("the helper answers: this app uses it again"),
+        );
         true
     }
 
@@ -1584,7 +1636,11 @@ fn dial(dir: &Path) -> Option<(Line, String, Option<String>)> {
     #[cfg(test)]
     let hello_wait = crate::test_limit(hello_wait);
     stream.set_read_timeout(Some(hello_wait)).ok()?;
-    Some(((BufReader::new(stream.try_clone().ok()?), stream), token, proof))
+    Some((
+        (BufReader::new(stream.try_clone().ok()?), stream),
+        token,
+        proof,
+    ))
 }
 
 fn exchange((from, to): &mut Line, request: &Request) -> io::Result<Reply> {
@@ -1660,7 +1716,12 @@ fn detached(exe: &Path) -> std::process::Command {
         // stderr are: the helper kept `coxswain --meaning | more` (or a script reading its
         // output) waiting until it left, ten minutes later. Children that are to have them get
         // copies of their own from std, so ours need not be inheritable.
-        use windows_sys::Win32::{Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation}, System::Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE}};
+        use windows_sys::Win32::{
+            Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation},
+            System::Console::{
+                GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+            },
+        };
         for std in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
             // SAFETY: a handle of this process, or null or invalid, which the call refuses.
             unsafe { SetHandleInformation(GetStdHandle(std), HANDLE_FLAG_INHERIT, 0) };
@@ -1678,7 +1739,8 @@ mod tests {
     fn no_helper_is_seen_while_programs_start() {
         let d = crate::fs::Scratch::named("helper-runs-held");
         std::fs::write(d.join("index.lock"), "").unwrap();
-        let seen = crate::fs::while_programs_start(|| (0..2000).filter(|_| super::runs_in(&d)).count());
+        let seen =
+            crate::fs::while_programs_start(|| (0..2000).filter(|_| super::runs_in(&d)).count());
         assert_eq!(seen, 0);
     }
 
@@ -1757,7 +1819,11 @@ mod tests {
 
     /// The same, of another version. Its linger scaled as every wait of a test is
     /// (`test_limit`): on a slow VM a helper must not leave between two dials (#1246).
-    fn helper_of(ours: Ours, d: &Path, linger: Duration) -> impl Fn() + Send + Sync + Clone + 'static {
+    fn helper_of(
+        ours: Ours,
+        d: &Path,
+        linger: Duration,
+    ) -> impl Fn() + Send + Sync + Clone + 'static {
         lingering(ours, d, crate::test_limit(linger))
     }
 
@@ -1836,7 +1902,11 @@ mod tests {
         let mut sources = vec![];
         while sources.len() < 2 && wait.elapsed() < Duration::from_secs(120) {
             std::thread::sleep(Duration::from_millis(500));
-            sources = c.passages(question, None, 10, true).into_iter().map(|(p, t, _)| (p, t)).collect();
+            sources = c
+                .passages(question, None, 10, true)
+                .into_iter()
+                .map(|(p, t, _)| (p, t))
+                .collect();
         }
         assert!(!sources.is_empty(), "no passages");
         let (mut answer, mut pieces, start) = (String::new(), 0, Instant::now());
@@ -2329,7 +2399,10 @@ mod tests {
         assert_eq!(started.load(Ordering::SeqCst), 1);
         assert!(stranger.accept().is_err(), "the stranger was never dialled");
         let addr = std::fs::read_to_string(d.join("cache/index.addr")).unwrap();
-        assert!(!addr.starts_with(&format!("{port}\n")), "the helper's own address");
+        assert!(
+            !addr.starts_with(&format!("{port}\n")),
+            "the helper's own address"
+        );
         let _ = std::fs::remove_dir_all(d);
     }
 
@@ -2346,18 +2419,27 @@ mod tests {
         let answers = |proof: &'static str| {
             let (mut s, _) = stranger.accept().unwrap();
             let mut hello = String::new();
-            BufReader::new(s.try_clone().unwrap()).read_line(&mut hello).unwrap();
+            BufReader::new(s.try_clone().unwrap())
+                .read_line(&mut hello)
+                .unwrap();
             assert!(hello.contains("feed"));
-            s.write_all(format!("{{\"re\":\"hello\",\"same\":true{proof}}}\n").as_bytes()).unwrap();
+            s.write_all(format!("{{\"re\":\"hello\",\"same\":true{proof}}}\n").as_bytes())
+                .unwrap();
         };
         let c = Client::with(Some(d.join("cache")), &config(&d), |_| {});
         std::thread::scope(|s| {
             s.spawn(|| answers(""));
             assert!(matches!(c.hello(&d.join("cache")), Hi::Again), "no proof");
             s.spawn(|| answers(",\"proof\":\"dead\""));
-            assert!(matches!(c.hello(&d.join("cache")), Hi::Again), "a wrong proof");
+            assert!(
+                matches!(c.hello(&d.join("cache")), Hi::Again),
+                "a wrong proof"
+            );
             s.spawn(|| answers(",\"proof\":\"beef\""));
-            assert!(matches!(c.hello(&d.join("cache")), Hi::Served(_)), "the right one");
+            assert!(
+                matches!(c.hello(&d.join("cache")), Hi::Served(_)),
+                "the right one"
+            );
         });
         drop(lock);
         let _ = std::fs::remove_dir_all(d);

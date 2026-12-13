@@ -93,19 +93,30 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
     // Actions in [keys] this version does not know (a newer one's, or a typo): left out, once.
     if !cfg.unknown_actions.is_empty() {
         let names = cfg.unknown_actions.join(", ");
-        all.push(Notice::new(format!("unknown-actions:{names}"), t!("notice.unknown_actions", "names" => names), Some("keys")));
+        all.push(Notice::new(
+            format!("unknown-actions:{names}"),
+            t!("notice.unknown_actions", "names" => names),
+            Some("keys"),
+        ));
     }
     // A folder sync that ended left what it replaced or deleted: in the bin now, or still in
     // its folder where the bin could not take it (Disk use removes it). Each once.
     for l in crate::compare::aside::left() {
         let undo = cfg.key_for(crate::config::Action::Undo).unwrap_or("Ctrl+Z");
-        let (n, size) = (crate::settings::count(l.files as usize), crate::settings::human(l.bytes));
+        let (n, size) = (
+            crate::settings::count(l.files as usize),
+            crate::settings::human(l.bytes),
+        );
         let text = if l.binned {
             t!("notice.sync_binned", "n" => n, "size" => size, "folder" => l.folder().display(), "undo" => undo)
         } else {
             t!("notice.sync_kept", "n" => n, "size" => size, "path" => l.path().display(), "undo" => undo)
         };
-        all.push(Notice::new(l.id(), text, (!l.binned).then_some("disk_yours")));
+        all.push(Notice::new(
+            l.id(),
+            text,
+            (!l.binned).then_some("disk_yours"),
+        ));
     }
     // Search has stalled: why, before anything else. Dismissed, it comes back with another why.
     if let Some(why) = &status.error {
@@ -119,11 +130,23 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
     // for a newer one still. The terminal app names where to update it.
     if crate::images::asks(&cfg.preview.image_updates) && cfg.preview.container != "off" {
         // A short or localhost name is never checked: a finding from before that rule is not shown.
-        for (image, build) in state.images_newer.iter().filter(|(i, b)| cfg.preview.images.values().any(|c| c == *i) && (*b == "pin" || crate::images::checkable(i))) {
+        for (image, build) in state.images_newer.iter().filter(|(i, b)| {
+            cfg.preview.images.values().any(|c| c == *i)
+                && (*b == "pin" || crate::images::checkable(i))
+        }) {
             let name = crate::images::short(image);
-            let key = cfg.tty_key(crate::config::Action::Settings).unwrap_or("F12");
-            let text = if terminal { t!("notice.image_newer_tui", "image" => name, "key" => key) } else { t!("notice.image_newer", "image" => name) };
-            all.push(Notice { image: Some(image.clone()), ..Notice::new(image_id(image, build), text, Some("previews")) });
+            let key = cfg
+                .tty_key(crate::config::Action::Settings)
+                .unwrap_or("F12");
+            let text = if terminal {
+                t!("notice.image_newer_tui", "image" => name, "key" => key)
+            } else {
+                t!("notice.image_newer", "image" => name)
+            };
+            all.push(Notice {
+                image: Some(image.clone()),
+                ..Notice::new(image_id(image, build), text, Some("previews"))
+            });
         }
     }
     if let Some(why) = status.meaning_error.as_ref().filter(|_| status.meaning) {
@@ -176,7 +199,11 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
     }
     // Everything chosen for long files, with words in files off: nothing is kept, whole or not.
     if crate::long_files::Rule::of(&cfg.search).any() && !cfg.search.text {
-        all.push(Notice::new("long-files-text-off", t!("notice.long_files_text_off"), Some("search_text")));
+        all.push(Notice::new(
+            "long-files-text-off",
+            t!("notice.long_files_text_off"),
+            Some("search_text"),
+        ));
     }
     // Clouds found: their files that are only online are found by name, never downloaded.
     if cfg.search.cloud != "all" && !status.clouds.is_empty() {
@@ -208,11 +235,21 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
     // Not on a first run: someone who never knew the old defaults has nothing to be told.
     let earlier = !state.seen_version.is_empty() || state.guide_seen;
     if !terminal && earlier && cfg.right_click.is_empty() {
-        all.push(Notice::new("right-click-menu", t!("notice.right_click_menu", "mark" => cfg.keys_shown(crate::config::Action::Mark)), Some("right_click")));
+        all.push(Notice::new(
+            "right-click-menu",
+            t!("notice.right_click_menu", "mark" => cfg.keys_shown(crate::config::Action::Mark)),
+            Some("right_click"),
+        ));
     }
     if !terminal && earlier && cfg.typing.is_empty() {
-        let key = cfg.key_for(crate::config::Action::CommandLine).unwrap_or("F9");
-        all.push(Notice::new("typing-jumps", t!("notice.typing_jumps", "key" => key), Some("typing")));
+        let key = cfg
+            .key_for(crate::config::Action::CommandLine)
+            .unwrap_or("F9");
+        all.push(Notice::new(
+            "typing-jumps",
+            t!("notice.typing_jumps", "key" => key),
+            Some("typing"),
+        ));
     }
     // A repository was opened: its history is a key away.
     if !state.recent_repos.is_empty() {
@@ -254,17 +291,33 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
     // The bin was looked at where Coxswain sees only part of it: a Flatpak's own, a Mac's
     // without a way back (or, without Full Disk Access, not at all).
     if crate::bin::LIMITED.load(std::sync::atomic::Ordering::Relaxed) {
-        let text = if crate::tools::flatpak().is_some() { t!("notice.bin_flatpak") } else { t!("notice.bin_mac") };
+        let text = if crate::tools::flatpak().is_some() {
+            t!("notice.bin_flatpak")
+        } else {
+            t!("notice.bin_mac")
+        };
         all.push(Notice::new("bin-limited", text, None));
     }
     // A disk's bin with items that another user may have made or may lead elsewhere: its items
     // are not listed, put back or emptied. Once.
-    if let Some(p) = crate::bin::UNTRUSTED.lock().unwrap_or_else(|e| e.into_inner()).clone() {
-        all.push(Notice::new(format!("bin-untrusted:{}", p.display()), t!("notice.bin_untrusted", "path" => p.display()), None));
+    if let Some(p) = crate::bin::UNTRUSTED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+    {
+        all.push(Notice::new(
+            format!("bin-untrusted:{}", p.display()),
+            t!("notice.bin_untrusted", "path" => p.display()),
+            None,
+        ));
     }
     // A real folder named @bin in the home (another program made it): it hides the bin. Once.
     if let Some(p) = crate::bin::shadowed() {
-        all.push(Notice::new("bin-shadowed", t!("notice.bin_shadowed", "path" => p.display()), None));
+        all.push(Notice::new(
+            "bin-shadowed",
+            t!("notice.bin_shadowed", "path" => p.display()),
+            None,
+        ));
     }
     // A Mercurial repository was opened and hg is not installed.
     if crate::vcs::HG_MISSING.load(std::sync::atomic::Ordering::Relaxed) {
@@ -276,11 +329,16 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
         (&crate::wc::CVS_MISSING, "cvs-missing", "CVS", "cvs"),
     ] {
         if flag.load(std::sync::atomic::Ordering::Relaxed) {
-            all.push(Notice::new(id, t!("notice.wc_tool_missing", "system" => system, "program" => program), None));
+            all.push(Notice::new(
+                id,
+                t!("notice.wc_tool_missing", "system" => system, "program" => program),
+                None,
+            ));
         }
     }
     // Home is on ZFS: its snapshots are a key away.
-    if !seen("zfs") && crate::dirs::home_dir().is_some_and(|h| crate::zfs::dataset_of(&h).is_some()) {
+    if !seen("zfs") && crate::dirs::home_dir().is_some_and(|h| crate::zfs::dataset_of(&h).is_some())
+    {
         let key = cfg
             .key_for(crate::config::Action::Snapshots)
             .unwrap_or("F9");
@@ -423,14 +481,23 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
         && cfg.search.text
         && status.tika == Some(crate::images::pulls::State::NoRuntime)
     {
-        all.push(Notice::new("tika-runtime", t!("notice.tika_no_runtime"), Some("search_tika")));
+        all.push(Notice::new(
+            "tika-runtime",
+            t!("notice.tika_no_runtime"),
+            Some("search_tika"),
+        ));
     }
     // Transcribing is on, but cannot run here (no whisper.cpp, no podman or docker, no model).
     if cfg.search.whisper
         && cfg.search.text
-        && let Some(crate::transcribe::State::Off(why)) = status.transcripts.as_ref().map(|t| &t.state)
+        && let Some(crate::transcribe::State::Off(why)) =
+            status.transcripts.as_ref().map(|t| &t.state)
     {
-        all.push(Notice::new("whisper-off", t!("notice.whisper_off", "why" => why), Some("search_whisper")));
+        all.push(Notice::new(
+            "whisper-off",
+            t!("notice.whisper_off", "why" => why),
+            Some("search_whisper"),
+        ));
     }
     // Disk images open like folders, but no 7-Zip reads them: what to install. Once.
     if cfg.archive.disk_images && crate::disk_image::seven_zip().is_none() {
@@ -483,7 +550,10 @@ pub fn changes() -> Vec<Change> {
 pub fn text(c: &Change) -> String {
     c.parts
         .iter()
-        .map(|(t, url)| url.as_ref().map_or_else(|| t.clone(), |u| format!("{t} <{u}>")))
+        .map(|(t, url)| {
+            url.as_ref()
+                .map_or_else(|| t.clone(), |u| format!("{t} <{u}>"))
+        })
         .collect()
 }
 
@@ -496,7 +566,10 @@ pub fn text_file(c: &Change) -> std::io::Result<std::path::PathBuf> {
         .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '.')
         .collect();
     let to = crate::archive::run_folder("news", false)?.join(format!("coxswain-{name}.txt"));
-    std::fs::write(&to, format!("Coxswain {}  {}\n\n{}\n", c.version, c.date, text(c)))?;
+    std::fs::write(
+        &to,
+        format!("Coxswain {}  {}\n\n{}\n", c.version, c.date, text(c)),
+    )?;
     Ok(to)
 }
 
@@ -614,7 +687,11 @@ mod tests {
             "**One.** A `[%eval]` shows. [Chess](chess.md) **Two.** More [x] [Bin](files/bin.md)",
             "docs/",
         );
-        let links: Vec<_> = got.iter().filter(|(_, u)| u.is_some()).map(|(t, _)| t.as_str()).collect();
+        let links: Vec<_> = got
+            .iter()
+            .filter(|(_, u)| u.is_some())
+            .map(|(t, _)| t.as_str())
+            .collect();
         assert_eq!(links, ["Chess", "Bin"]);
         assert_eq!(got[0].0, "One. A [%eval] shows. ");
         assert_eq!(got[2].0, "\n\nTwo. More [x] ");
@@ -662,9 +739,24 @@ mod tests {
         // Nor whether the home folder is on ZFS (it is on illumos and many FreeBSD machines).
         dismiss(&mut state, "zfs");
         // The desktop app's changed defaults are told to whoever never set them.
-        let earlier = AppState { guide_seen: true, ..state.clone() };
-        assert!(all(&cfg, &status, &earlier, false).iter().any(|n| n.id == "right-click-menu") && !all(&cfg, &status, &earlier, true).iter().any(|n| n.id == "right-click-menu"));
-        assert!(!all(&cfg, &status, &state, false).iter().any(|n| n.id == "right-click-menu"), "a first run is told nothing about old defaults");
+        let earlier = AppState {
+            guide_seen: true,
+            ..state.clone()
+        };
+        assert!(
+            all(&cfg, &status, &earlier, false)
+                .iter()
+                .any(|n| n.id == "right-click-menu")
+                && !all(&cfg, &status, &earlier, true)
+                    .iter()
+                    .any(|n| n.id == "right-click-menu")
+        );
+        assert!(
+            !all(&cfg, &status, &state, false)
+                .iter()
+                .any(|n| n.id == "right-click-menu"),
+            "a first run is told nothing about old defaults"
+        );
         dismiss(&mut state, "right-click-menu");
         dismiss(&mut state, "typing-jumps");
         // On a Mac: the folder prompts explained, once.
@@ -768,17 +860,40 @@ mod tests {
         // has it; Update (`images::updated`) dismisses it; a short name's old finding is not shown.
         let mut cfg = cfg.clone();
         cfg.preview.image_updates = "ask".into();
-        cfg.preview.images.insert("x".into(), "docker.io/a/b:1".into());
-        cfg.preview.images.insert("y".into(), "localhost/c:1".into());
-        cfg.keys.insert(crate::config::Action::Settings, vec!["F11".into()]);
-        state.images_newer.insert("docker.io/a/b:1".into(), "sha256:n".into());
-        state.images_newer.insert("localhost/c:1".into(), "sha256:n".into());
-        let mine: Vec<Notice> = all(&cfg, &status, &state, true).into_iter().filter(|n| n.image.is_some()).collect();
+        cfg.preview
+            .images
+            .insert("x".into(), "docker.io/a/b:1".into());
+        cfg.preview
+            .images
+            .insert("y".into(), "localhost/c:1".into());
+        cfg.keys
+            .insert(crate::config::Action::Settings, vec!["F11".into()]);
+        state
+            .images_newer
+            .insert("docker.io/a/b:1".into(), "sha256:n".into());
+        state
+            .images_newer
+            .insert("localhost/c:1".into(), "sha256:n".into());
+        let mine: Vec<Notice> = all(&cfg, &status, &state, true)
+            .into_iter()
+            .filter(|n| n.image.is_some())
+            .collect();
         assert_eq!(mine.len(), 1, "{mine:?}");
-        assert!(mine[0].text.contains("F11") && !mine[0].text.contains("F12"), "{}", mine[0].text);
+        assert!(
+            mine[0].text.contains("F11") && !mine[0].text.contains("F12"),
+            "{}",
+            mine[0].text
+        );
         assert!(crate::images::updated(&mut state, "docker.io/a/b:1"));
-        assert!(state.notices_dismissed.contains(&mine[0].id) && !state.images_newer.contains_key("docker.io/a/b:1"));
-        assert!(!all(&cfg, &status, &state, false).iter().any(|n| n.image.is_some()));
+        assert!(
+            state.notices_dismissed.contains(&mine[0].id)
+                && !state.images_newer.contains_key("docker.io/a/b:1")
+        );
+        assert!(
+            !all(&cfg, &status, &state, false)
+                .iter()
+                .any(|n| n.image.is_some())
+        );
         state.images_newer.clear();
 
         // Updated while this app ran, to a version whose helper it cannot talk to: once.
@@ -822,7 +937,13 @@ mod tests {
         // The repair of a store that may hold another model's vectors says so (#1262).
         status.meaning_renew_model = true;
         let m = next(&cfg, &status, &state, true).unwrap();
-        assert_eq!((m.id.as_str(), m.text), (n.id.as_str(), t!("notice.meaning_renew_model", "n" => 3437, "time" => "69 minutes")));
+        assert_eq!(
+            (m.id.as_str(), m.text),
+            (
+                n.id.as_str(),
+                t!("notice.meaning_renew_model", "n" => 3437, "time" => "69 minutes")
+            )
+        );
         status.meaning_renew_model = false;
         // Five passages a file so far: five times as long.
         (status.meaning_done, status.meaning_passages) = (100, 500);

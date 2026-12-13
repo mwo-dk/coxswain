@@ -73,7 +73,9 @@ pub fn postscript(path: &Path, max: u64) -> Option<String> {
     let Some(gs) = program("gs") else {
         return super::plain::text(path, max);
     };
-    let eps = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("eps"));
+    let eps = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("eps"));
     let mut args = vec![
         OsStr::new("-dSAFER"),
         OsStr::new("-dBATCH"),

@@ -72,8 +72,13 @@ fn is_hub(dir: &Path) -> bool {
     if dir.file_name().is_some_and(|n| n == "hub") {
         return true;
     }
-    let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
-    env("HF_HUB_CACHE").is_some_and(|p| p == dir) || env("HF_HOME").is_some_and(|p| p.join("hub") == dir)
+    let env = |k: &str| {
+        std::env::var_os(k)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    env("HF_HUB_CACHE").is_some_and(|p| p == dir)
+        || env("HF_HOME").is_some_and(|p| p.join("hub") == dir)
 }
 
 /// At most this many entries are looked at in a store's folder.
@@ -82,9 +87,13 @@ const MAX_ENTRIES: usize = 100_000;
 /// `models--org--name` as `org/name` (`datasets--`, `spaces--` too).
 fn hf_hub(dir: &Path) -> HashMap<String, String> {
     let mut out = HashMap::new();
-    let Ok(rd) = std::fs::read_dir(dir) else { return out };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return out;
+    };
     for e in rd.flatten().take(MAX_ENTRIES) {
-        let Ok(name) = e.file_name().into_string() else { continue };
+        let Ok(name) = e.file_name().into_string() else {
+            continue;
+        };
         if let Some(n) = hf_repo(&name) {
             out.insert(name, n);
         }
@@ -94,7 +103,9 @@ fn hf_hub(dir: &Path) -> HashMap<String, String> {
 
 /// A cache folder's repository: `models--Qwen--Qwen3-0.6B` → `Qwen/Qwen3-0.6B`.
 fn hf_repo(folder: &str) -> Option<String> {
-    let rest = ["models--", "datasets--", "spaces--"].iter().find_map(|p| folder.strip_prefix(p))?;
+    let rest = ["models--", "datasets--", "spaces--"]
+        .iter()
+        .find_map(|p| folder.strip_prefix(p))?;
     (!rest.is_empty()).then(|| rest.replacen("--", "/", 1))
 }
 
@@ -102,12 +113,16 @@ fn hf_repo(folder: &str) -> Option<String> {
 /// with the repository's name.
 fn hf_blobs(blobs: &Path) -> HashMap<String, String> {
     let mut out: HashMap<String, String> = HashMap::new();
-    let Some(repo) = blobs.parent() else { return out };
+    let Some(repo) = blobs.parent() else {
+        return out;
+    };
     let named = repo.file_name().and_then(|n| n.to_str()).and_then(hf_repo);
     let mut todo = vec![(repo.join("snapshots"), 0)];
     let mut seen = 0;
     while let Some((d, depth)) = todo.pop() {
-        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
         for e in rd.flatten() {
             seen += 1;
             if seen > MAX_ENTRIES {
@@ -141,7 +156,9 @@ const MAX_MANIFEST: u64 = 1 << 20;
 /// Ollama's blobs by its manifests: `sha256-…` → `llama3.2:3b`, or `llama3.2:3b · template`
 /// for a blob that is not the model's weights. A blob several models share names them all.
 fn ollama(blobs: &Path) -> HashMap<String, String> {
-    let Some(root) = blobs.parent() else { return HashMap::new() };
+    let Some(root) = blobs.parent() else {
+        return HashMap::new();
+    };
     // blob → part → models
     let mut by: HashMap<String, BTreeMap<String, BTreeSet<String>>> = HashMap::new();
     let manifests = root.join("manifests");
@@ -149,13 +166,17 @@ fn ollama(blobs: &Path) -> HashMap<String, String> {
     // manifests/<host>/<namespace>/<model>/<tag>: four levels, each read once.
     let mut todo: Vec<(PathBuf, Vec<String>)> = vec![(manifests, vec![])];
     while let Some((d, parts)) = todo.pop() {
-        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
         for e in rd.flatten() {
             seen += 1;
             if seen > MAX_ENTRIES {
                 break;
             }
-            let Ok(n) = e.file_name().into_string() else { continue };
+            let Ok(n) = e.file_name().into_string() else {
+                continue;
+            };
             let mut parts = parts.clone();
             parts.push(n);
             let Ok(ft) = e.file_type() else { continue };
@@ -165,7 +186,11 @@ fn ollama(blobs: &Path) -> HashMap<String, String> {
             } else if ft.is_file() && parts.len() == 4 && !crate::cloud::keep_out(&e.path()) {
                 let model = ollama_name(&parts[0], &parts[1], &parts[2], &parts[3]);
                 for (digest, part) in manifest_layers(&e.path()) {
-                    by.entry(digest).or_default().entry(part).or_default().insert(model.clone());
+                    by.entry(digest)
+                        .or_default()
+                        .entry(part)
+                        .or_default()
+                        .insert(model.clone());
                 }
             }
         }
@@ -177,10 +202,18 @@ fn ollama(blobs: &Path) -> HashMap<String, String> {
                 .map(|(part, models)| {
                     let mut v: Vec<&str> = models.iter().map(String::as_str).take(3).collect();
                     let more = models.len().saturating_sub(3);
-                    let more = if more > 0 { format!(" +{more}") } else { String::new() };
+                    let more = if more > 0 {
+                        format!(" +{more}")
+                    } else {
+                        String::new()
+                    };
                     v.sort();
                     let names = format!("{}{more}", v.join(", "));
-                    if part.is_empty() { names } else { format!("{names} · {part}") }
+                    if part.is_empty() {
+                        names
+                    } else {
+                        format!("{names} · {part}")
+                    }
                 })
                 .collect::<Vec<_>>()
                 .join("; ");
@@ -202,23 +235,39 @@ fn ollama_name(host: &str, ns: &str, model: &str, tag: &str) -> String {
 /// A manifest's blobs, as file names (`sha256-…`), each with its part: empty for the
 /// weights, else `template`, `licence` … in words.
 fn manifest_layers(path: &Path) -> Vec<(String, String)> {
-    let Ok(f) = File::open(path) else { return vec![] };
+    let Ok(f) = File::open(path) else {
+        return vec![];
+    };
     let mut text = String::new();
     if f.take(MAX_MANIFEST).read_to_string(&mut text).is_err() {
         return vec![];
     }
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { return vec![] };
-    let blob = |l: &serde_json::Value| l["digest"].as_str().map(|d| d.replacen(':', "-", 1)).filter(|d| d.starts_with("sha256-") && !d.contains(['/', '\\']));
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return vec![];
+    };
+    let blob = |l: &serde_json::Value| {
+        l["digest"]
+            .as_str()
+            .map(|d| d.replacen(':', "-", 1))
+            .filter(|d| d.starts_with("sha256-") && !d.contains(['/', '\\']))
+    };
     let mut out = vec![];
     if let Some(d) = blob(&v["config"]) {
         out.push((d, t!("local_models.part.config")));
     }
     for l in v["layers"].as_array().into_iter().flatten().take(1000) {
         let Some(d) = blob(l) else { continue };
-        let kind = l["mediaType"].as_str().unwrap_or_default().rsplit('.').next().unwrap_or_default();
+        let kind = l["mediaType"]
+            .as_str()
+            .unwrap_or_default()
+            .rsplit('.')
+            .next()
+            .unwrap_or_default();
         let part = match kind {
             "model" => String::new(),
-            "template" | "license" | "params" | "system" | "projector" | "adapter" | "messages" => t!(&format!("local_models.part.{kind}")),
+            "template" | "license" | "params" | "system" | "projector" | "adapter" | "messages" => {
+                t!(&format!("local_models.part.{kind}"))
+            }
             other => other.chars().take(40).collect(),
         };
         out.push((d, part));
@@ -229,7 +278,11 @@ fn manifest_layers(path: &Path) -> Vec<(String, String)> {
 /// The stores Find looks in by name: Ollama's blobs (`~/.ollama/models`, `OLLAMA_MODELS`, the
 /// system service's) and the Hugging Face cache, those that are there.
 fn stores() -> Vec<PathBuf> {
-    let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let env = |k: &str| {
+        std::env::var_os(k)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
     let home = crate::dirs::home_dir();
     let mut v: Vec<PathBuf> = [
         env("OLLAMA_MODELS").map(|p| p.join("blobs")),
@@ -254,7 +307,12 @@ pub fn find(query: &str, scope: Option<&Path>, max: usize) -> Vec<crate::index::
     find_in(&stores(), query, scope, max)
 }
 
-fn find_in(stores: &[PathBuf], query: &str, scope: Option<&Path>, max: usize) -> Vec<crate::index::Hit> {
+fn find_in(
+    stores: &[PathBuf],
+    query: &str,
+    scope: Option<&Path>,
+    max: usize,
+) -> Vec<crate::index::Hit> {
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     if words.is_empty() {
         return vec![];
@@ -265,7 +323,9 @@ fn find_in(stores: &[PathBuf], query: &str, scope: Option<&Path>, max: usize) ->
         for (file, label) in n.iter() {
             let low = label.to_lowercase();
             let path = dir.join(file);
-            if words.iter().all(|w| low.contains(w.as_str())) && scope.is_none_or(|s| path.starts_with(s)) {
+            if words.iter().all(|w| low.contains(w.as_str()))
+                && scope.is_none_or(|s| path.starts_with(s))
+            {
                 hits.push((label.contains(" · "), label.clone(), path, false));
             }
         }
@@ -277,7 +337,11 @@ fn find_in(stores: &[PathBuf], query: &str, scope: Option<&Path>, max: usize) ->
         .map(|(_, label, path, _)| crate::index::Hit {
             is_dir: path.is_dir(),
             path,
-            snippet: Some(format!("{}{label}{}", crate::store::MARK.0, crate::store::MARK.1)),
+            snippet: Some(format!(
+                "{}{label}{}",
+                crate::store::MARK.0,
+                crate::store::MARK.1
+            )),
             similar: None,
             game: None,
             away: None,
@@ -290,16 +354,27 @@ fn find_in(stores: &[PathBuf], query: &str, scope: Option<&Path>, max: usize) ->
 /// Whether `path` is a model file whose facts `facts` gives (or a pickle it names): by its
 /// ending, or as a blob of a model store. For the hint; reads nothing but a folder's name.
 pub fn is_model(path: &Path) -> bool {
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
     matches!(ext.as_str(), "gguf" | "safetensors" | "pt" | "pth" | "ckpt")
-        || path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(".safetensors.index.json") || pickle_bin(path, n))
-        || path.parent().is_some_and(|d| d.file_name().is_some_and(|n| n == "blobs") && d.parent().is_some_and(|r| r.join("manifests").is_dir()))
+        || path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.ends_with(".safetensors.index.json") || pickle_bin(path, n))
+        || path.parent().is_some_and(|d| {
+            d.file_name().is_some_and(|n| n == "blobs")
+                && d.parent().is_some_and(|r| r.join("manifests").is_dir())
+        })
 }
 
 /// A `.bin` that is PyTorch's: `pytorch_model*.bin`, or one in a Hugging Face snapshot.
 fn pickle_bin(path: &Path, name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".bin")
-        && (name.starts_with("pytorch_model") || path.components().any(|c| c.as_os_str() == "snapshots"))
+        && (name.starts_with("pytorch_model")
+            || path.components().any(|c| c.as_os_str() == "snapshots"))
 }
 
 /// The facts of a model file as (label, value) lines; `None` for a file that is none. A
@@ -311,7 +386,11 @@ pub fn facts(path: &Path) -> Option<Vec<(String, String)>> {
 /// `facts`, and a GGUF's chat template in full, for the terminal app's F3 (`facts::as_text`).
 pub(crate) fn read(path: &Path) -> Option<(Vec<(String, String)>, Option<String>)> {
     let name = path.file_name()?.to_str()?;
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
     if matches!(ext.as_str(), "pt" | "pth" | "ckpt") || pickle_bin(path, name) {
         return Some((vec![(t!("facts.format"), t!("local_models.pickle"))], None));
     }
@@ -319,7 +398,9 @@ pub(crate) fn read(path: &Path) -> Option<(Vec<(String, String)>, Option<String>
     // A Hugging Face blob of a pickle: named by the file that links to it, never opened.
     if known.as_deref().is_some_and(|k| {
         let k = k.to_ascii_lowercase();
-        [".pt", ".pth", ".ckpt", ".bin"].iter().any(|e| k.ends_with(e))
+        [".pt", ".pth", ".ckpt", ".bin"]
+            .iter()
+            .any(|e| k.ends_with(e))
     }) {
         return Some((vec![(t!("facts.format"), t!("local_models.pickle"))], None));
     }
@@ -400,38 +481,91 @@ impl Model {
         add("local_models.name", self.name.clone());
         add("local_models.architecture", self.architecture.clone());
         if let Some((have, n)) = self.shards {
-            add("local_models.shards", Some(if have == n { n.to_string() } else { t!("local_models.shards_here", "have" => have, "n" => n) }));
+            add(
+                "local_models.shards",
+                Some(if have == n {
+                    n.to_string()
+                } else {
+                    t!("local_models.shards_here", "have" => have, "n" => n)
+                }),
+            );
         }
-        let params = self.tensors.iter().try_fold(0u64, |a, t| a.checked_add(t.1));
-        let params = params.filter(|&p| p > 0).map(count).or_else(|| self.size_label.clone());
+        let params = self
+            .tensors
+            .iter()
+            .try_fold(0u64, |a, t| a.checked_add(t.1));
+        let params = params
+            .filter(|&p| p > 0)
+            .map(count)
+            .or_else(|| self.size_label.clone());
         add("local_models.parameters", params);
         add("local_models.quantisation", self.quant.clone());
-        add("local_models.context", self.context.map(|c| t!("local_models.tokens", "n" => c)));
+        add(
+            "local_models.context",
+            self.context.map(|c| t!("local_models.tokens", "n" => c)),
+        );
         add("local_models.licence", self.licence.clone());
-        add("local_models.chat_template", self.template.as_deref().map(fold));
+        add(
+            "local_models.chat_template",
+            self.template.as_deref().map(fold),
+        );
         if !self.tensors.is_empty() {
             add("local_models.tensors", Some(self.tensors.len().to_string()));
             // Bytes by dtype, the largest first.
             let mut by: BTreeMap<&str, u64> = BTreeMap::new();
             for (_, _, ty, b) in &self.tensors {
-                *by.entry(ty).or_default() = by.get(ty.as_str()).copied().unwrap_or(0).saturating_add(b.unwrap_or(0));
+                *by.entry(ty).or_default() = by
+                    .get(ty.as_str())
+                    .copied()
+                    .unwrap_or(0)
+                    .saturating_add(b.unwrap_or(0));
             }
             let mut by: Vec<_> = by.into_iter().collect();
             by.sort_by_key(|b| std::cmp::Reverse(b.1));
-            add("local_models.types", Some(by.iter().take(6).map(|(t, b)| if *b > 0 { format!("{t} {}", crate::settings::human(*b)) } else { t.to_string() }).collect::<Vec<_>>().join(", ")));
-            for (i, line) in groups(self.tensors.iter().map(|t| (t.0.as_str(), t.1))).into_iter().enumerate() {
-                v.push((if i == 0 { t!("local_models.layers") } else { String::new() }, line));
+            add(
+                "local_models.types",
+                Some(
+                    by.iter()
+                        .take(6)
+                        .map(|(t, b)| {
+                            if *b > 0 {
+                                format!("{t} {}", crate::settings::human(*b))
+                            } else {
+                                t.to_string()
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                ),
+            );
+            for (i, line) in groups(self.tensors.iter().map(|t| (t.0.as_str(), t.1)))
+                .into_iter()
+                .enumerate()
+            {
+                v.push((
+                    if i == 0 {
+                        t!("local_models.layers")
+                    } else {
+                        String::new()
+                    },
+                    line,
+                ));
             }
         }
         // The weights, and the cache of keys and values for the context.
-        let tensor_bytes = self.tensors.iter().try_fold(0u64, |a, t| a.checked_add(t.3?));
+        let tensor_bytes = self
+            .tensors
+            .iter()
+            .try_fold(0u64, |a, t| a.checked_add(t.3?));
         let weights = tensor_bytes.filter(|&b| b > 0).unwrap_or(self.file_bytes);
         if weights > 0 {
             let tokens = self.context.unwrap_or(CONTEXT).min(CONTEXT);
             let kv = self.kv_per_token.map(|k| k.saturating_mul(tokens));
             let need = weights.saturating_add(kv.unwrap_or(0));
             let val = match kv {
-                Some(_) => t!("local_models.memory_context", "size" => crate::settings::human(need), "tokens" => tokens),
+                Some(_) => {
+                    t!("local_models.memory_context", "size" => crate::settings::human(need), "tokens" => tokens)
+                }
                 None => t!("local_models.memory_value", "size" => crate::settings::human(need)),
             };
             v.push((t!("local_models.memory"), val));
@@ -459,7 +593,13 @@ fn count_latin(n: u64) -> String {
 /// A chat template folded into one line: how long it is and how it starts.
 fn fold(s: &str) -> String {
     let lines = s.lines().count().max(1);
-    let first: String = s.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(40).collect();
+    let first: String = s
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(40)
+        .collect();
     t!("local_models.template_value", "lines" => lines, "start" => format!("{first}…"))
 }
 
@@ -470,7 +610,10 @@ fn groups<'a>(tensors: impl Iterator<Item = (&'a str, u64)>) -> Vec<String> {
     let mut rest: BTreeMap<String, u64> = BTreeMap::new();
     for (name, n) in tensors {
         let seg: Vec<&str> = name.split('.').collect();
-        match seg.iter().position(|s| !s.is_empty() && s.len() <= 6 && s.bytes().all(|b| b.is_ascii_digit())) {
+        match seg
+            .iter()
+            .position(|s| !s.is_empty() && s.len() <= 6 && s.bytes().all(|b| b.is_ascii_digit()))
+        {
             Some(i) if i > 0 => {
                 let e = layers.entry(seg[..i].join(".")).or_default();
                 if e.0.len() < 100_000 {
@@ -479,7 +622,11 @@ fn groups<'a>(tensors: impl Iterator<Item = (&'a str, u64)>) -> Vec<String> {
                 e.1 = e.1.saturating_add(n);
             }
             _ => {
-                let key = if seg.len() > 1 { seg[..seg.len() - 1].join(".") } else { name.to_string() };
+                let key = if seg.len() > 1 {
+                    seg[..seg.len() - 1].join(".")
+                } else {
+                    name.to_string()
+                };
                 let e = rest.entry(key).or_default();
                 *e = e.saturating_add(n);
             }
@@ -489,13 +636,28 @@ fn groups<'a>(tensors: impl Iterator<Item = (&'a str, u64)>) -> Vec<String> {
     layers.sort_by_key(|l| std::cmp::Reverse(l.1.1));
     let mut rest: Vec<_> = rest.into_iter().collect();
     rest.sort_by_key(|r| std::cmp::Reverse(r.1));
-    let mut out: Vec<String> = layers.iter().map(|(k, (ids, n))| format!("{} × {k}: {}", ids.len(), count(*n))).collect();
+    let mut out: Vec<String> = layers
+        .iter()
+        .map(|(k, (ids, n))| format!("{} × {k}: {}", ids.len(), count(*n)))
+        .collect();
     let room = 8usize.saturating_sub(out.len()).max(1);
-    let shown = if rest.len() > room { room - 1 } else { rest.len() };
-    out.extend(rest[..shown].iter().map(|(k, n)| format!("{k}: {}", count(*n))));
+    let shown = if rest.len() > room {
+        room - 1
+    } else {
+        rest.len()
+    };
+    out.extend(
+        rest[..shown]
+            .iter()
+            .map(|(k, n)| format!("{k}: {}", count(*n))),
+    );
     if rest.len() > shown {
-        let left: u64 = rest[shown..].iter().fold(0u64, |a, (_, n)| a.saturating_add(*n));
-        out.push(t!("local_models.more_tensors", "n" => rest.len() - shown, "params" => count(left)));
+        let left: u64 = rest[shown..]
+            .iter()
+            .fold(0u64, |a, (_, n)| a.saturating_add(*n));
+        out.push(
+            t!("local_models.more_tensors", "n" => rest.len() - shown, "params" => count(left)),
+        );
     }
     out
 }
@@ -513,10 +675,18 @@ fn fits(need: u64, m: &crate::setup::Machine) -> String {
     let shared = m.shared && m.ram > 0;
     // The graphics in an Intel processor are not advised for models: only the memory counts.
     match m.gpu.as_ref().filter(|_| m.gpu_for_models()) {
-        Some((_, name, Some(may))) if shared && need <= gb(*may) => t!("local_models.fits_shared", "gpu" => name, "gb" => may, "ram" => m.ram),
-        Some((_, name, Some(may))) if shared && need <= gb(m.ram) => t!("local_models.fits_ram_not_shared", "ram" => m.ram, "gpu" => name, "gb" => may),
-        Some((_, name, Some(vram))) if need <= gb(*vram) => t!("local_models.fits_gpu", "gpu" => name, "gb" => vram),
-        Some((_, name, Some(vram))) if m.ram == 0 || need <= gb(m.ram) => t!("local_models.fits_ram_not_gpu", "ram" => m.ram, "gpu" => name, "gb" => vram),
+        Some((_, name, Some(may))) if shared && need <= gb(*may) => {
+            t!("local_models.fits_shared", "gpu" => name, "gb" => may, "ram" => m.ram)
+        }
+        Some((_, name, Some(may))) if shared && need <= gb(m.ram) => {
+            t!("local_models.fits_ram_not_shared", "ram" => m.ram, "gpu" => name, "gb" => may)
+        }
+        Some((_, name, Some(vram))) if need <= gb(*vram) => {
+            t!("local_models.fits_gpu", "gpu" => name, "gb" => vram)
+        }
+        Some((_, name, Some(vram))) if m.ram == 0 || need <= gb(m.ram) => {
+            t!("local_models.fits_ram_not_gpu", "ram" => m.ram, "gpu" => name, "gb" => vram)
+        }
         _ if m.ram == 0 => t!("local_models.fits_unknown"),
         _ if need <= gb(m.ram) => t!("local_models.fits_ram", "ram" => m.ram),
         _ => t!("local_models.too_big", "ram" => m.ram),
@@ -566,10 +736,14 @@ impl Reader {
         self.r.seek_relative(n as i64).map_err(|_| "short")
     }
     fn u32(&mut self) -> Res<u32> {
-        Ok(u32::from_le_bytes(self.bytes(4)?.try_into().unwrap_or_default()))
+        Ok(u32::from_le_bytes(
+            self.bytes(4)?.try_into().unwrap_or_default(),
+        ))
     }
     fn u64(&mut self) -> Res<u64> {
-        Ok(u64::from_le_bytes(self.bytes(8)?.try_into().unwrap_or_default()))
+        Ok(u64::from_le_bytes(
+            self.bytes(8)?.try_into().unwrap_or_default(),
+        ))
     }
     fn string(&mut self, max: u64) -> Res<String> {
         let n = self.u64()?;
@@ -608,8 +782,13 @@ fn value(r: &mut Reader, ty: u32, keep: bool, depth: u32) -> Res<Val> {
             // Signed: kept only when not negative.
             1 | 3 | 5 | 11 => {
                 let bits = n * 8;
-                let neg = bits < 64 && (u64::from_le_bytes(w) >> (bits - 1)) & 1 == 1 || bits == 64 && (w[7] & 0x80) != 0;
-                if neg { Val::Other } else { Val::Int(u64::from_le_bytes(w)) }
+                let neg = bits < 64 && (u64::from_le_bytes(w) >> (bits - 1)) & 1 == 1
+                    || bits == 64 && (w[7] & 0x80) != 0;
+                if neg {
+                    Val::Other
+                } else {
+                    Val::Int(u64::from_le_bytes(w))
+                }
             }
             _ => Val::Other,
         });
@@ -725,12 +904,27 @@ fn file_type(n: u64) -> Option<&'static str> {
 
 /// The keys of the header kept: the rest are skipped.
 fn wanted(key: &str) -> bool {
-    key.starts_with("general.") || key == "tokenizer.chat_template" || key.split_once('.').is_some_and(|(_, k)| matches!(k, "context_length" | "block_count" | "embedding_length" | "attention.head_count" | "attention.head_count_kv"))
+    key.starts_with("general.")
+        || key == "tokenizer.chat_template"
+        || key.split_once('.').is_some_and(|(_, k)| {
+            matches!(
+                k,
+                "context_length"
+                    | "block_count"
+                    | "embedding_length"
+                    | "attention.head_count"
+                    | "attention.head_count_kv"
+            )
+        })
 }
 
 fn gguf(path: &Path, len: u64) -> Res<Model> {
     let f = File::open(path).map_err(|_| "open")?;
-    let mut r = Reader { r: BufReader::with_capacity(1 << 16, f), at: 0, end: len.min(MAX_HEADER) };
+    let mut r = Reader {
+        r: BufReader::with_capacity(1 << 16, f),
+        at: 0,
+        end: len.min(MAX_HEADER),
+    };
     if r.bytes(4)? != b"GGUF" {
         return Err("not GGUF");
     }
@@ -767,7 +961,9 @@ fn gguf(path: &Path, len: u64) -> Res<Model> {
         format: format!("GGUF v{version}"),
         name: text("general.name"),
         size_label: text("general.size_label"),
-        quant: int("general.file_type").and_then(file_type).map(str::to_string),
+        quant: int("general.file_type")
+            .and_then(file_type)
+            .map(str::to_string),
         context: a("context_length"),
         template: match kv.get("tokenizer.chat_template") {
             Some(Val::Text(s)) => Some(s.clone()),
@@ -778,9 +974,17 @@ fn gguf(path: &Path, len: u64) -> Res<Model> {
         ..Model::default()
     };
     // Keys and values, f16, per token: 2 × layers × the width of the keys' heads.
-    if let (Some(l), Some(e), Some(h)) = (a("block_count"), a("embedding_length"), a("attention.head_count").filter(|&h| h > 0)) {
+    if let (Some(l), Some(e), Some(h)) = (
+        a("block_count"),
+        a("embedding_length"),
+        a("attention.head_count").filter(|&h| h > 0),
+    ) {
         let kvh = a("attention.head_count_kv").unwrap_or(h);
-        m.kv_per_token = l.checked_mul(e).and_then(|x| x.checked_mul(kvh)).map(|x| x / h).and_then(|x| x.checked_mul(4));
+        m.kv_per_token = l
+            .checked_mul(e)
+            .and_then(|x| x.checked_mul(kvh))
+            .map(|x| x / h)
+            .and_then(|x| x.checked_mul(4));
     }
     m.architecture = arch;
     // The tensors: name, dimensions, type, offset. Cut short (a header past the cap) keeps
@@ -864,7 +1068,10 @@ fn st_tensors(h: &serde_json::Map<String, serde_json::Value>, data: u64) -> Res<
         if shape.len() > MAX_DIMS as usize {
             return Err("dimensions");
         }
-        let n = shape.iter().try_fold(1u64, |a, d| a.checked_mul(d.as_u64()?)).ok_or("shape")?;
+        let n = shape
+            .iter()
+            .try_fold(1u64, |a, d| a.checked_mul(d.as_u64()?))
+            .ok_or("shape")?;
         let off = v["data_offsets"].as_array().ok_or("offsets")?;
         let (a, b) = match off.as_slice() {
             [a, b] => (a.as_u64().ok_or("offsets")?, b.as_u64().ok_or("offsets")?),
@@ -873,17 +1080,30 @@ fn st_tensors(h: &serde_json::Map<String, serde_json::Value>, data: u64) -> Res<
         if a > b || b > data {
             return Err("offsets");
         }
-        if st_size(dtype).and_then(|s| s.checked_mul(n)).is_some_and(|want| want != b - a) {
+        if st_size(dtype)
+            .and_then(|s| s.checked_mul(n))
+            .is_some_and(|want| want != b - a)
+        {
             return Err("size");
         }
-        out.push((name.chars().take(200).collect(), n, dtype.chars().take(16).collect(), Some(b - a)));
+        out.push((
+            name.chars().take(200).collect(),
+            n,
+            dtype.chars().take(16).collect(),
+            Some(b - a),
+        ));
     }
     Ok(out)
 }
 
 fn safetensors(path: &Path, len: u64) -> Res<Model> {
     let (h, data) = st_header(path, len)?;
-    let mut m = Model { format: "safetensors".into(), file_bytes: data, tensors: st_tensors(&h, data)?, ..Model::default() };
+    let mut m = Model {
+        format: "safetensors".into(),
+        file_bytes: data,
+        tensors: st_tensors(&h, data)?,
+        ..Model::default()
+    };
     if let Some(meta) = h.get("__metadata__") {
         m.name = meta["name"].as_str().map(|s| s.chars().take(200).collect());
     }
@@ -898,9 +1118,18 @@ fn sharded(path: &Path) -> Option<Model> {
     f.take(16 << 20).read_to_string(&mut text).ok()?;
     let v: serde_json::Value = serde_json::from_str(&text).ok()?;
     let map = v["weight_map"].as_object()?;
-    let files: BTreeSet<&str> = map.values().filter_map(|f| f.as_str()).filter(|f| !f.contains(['/', '\\']) && *f != ".." && !f.is_empty()).take(10_000).collect();
+    let files: BTreeSet<&str> = map
+        .values()
+        .filter_map(|f| f.as_str())
+        .filter(|f| !f.contains(['/', '\\']) && *f != ".." && !f.is_empty())
+        .take(10_000)
+        .collect();
     let dir = path.parent()?;
-    let here: Vec<PathBuf> = files.iter().map(|f| dir.join(f)).filter(|p| p.is_file()).collect();
+    let here: Vec<PathBuf> = files
+        .iter()
+        .map(|f| dir.join(f))
+        .filter(|p| p.is_file())
+        .collect();
     let mut m = Model {
         format: t!("local_models.sharded"),
         file_bytes: v["metadata"]["total_size"].as_u64().unwrap_or(0),
@@ -947,7 +1176,10 @@ pub(crate) mod tests {
 
     /// A small GGUF: a llama with `layers` blocks of two tensors, embeddings and output.
     pub fn gguf_bytes(layers: u64) -> Vec<u8> {
-        let mut tensors: Vec<(String, Vec<u64>, u32)> = vec![("token_embd.weight".into(), vec![64, 100], 1), ("output.weight".into(), vec![64, 100], 1)];
+        let mut tensors: Vec<(String, Vec<u64>, u32)> = vec![
+            ("token_embd.weight".into(), vec![64, 100], 1),
+            ("output.weight".into(), vec![64, 100], 1),
+        ];
         for i in 0..layers {
             tensors.push((format!("blk.{i}.attn_q.weight"), vec![64, 64], 8));
             tensors.push((format!("blk.{i}.ffn_up.weight"), vec![64, 128], 8));
@@ -973,7 +1205,11 @@ pub(crate) mod tests {
         kv_u(&mut b, "llama.context_length", 131072);
         kv_u(&mut b, "llama.block_count", layers as u32);
         kv_u(&mut b, "llama.embedding_length", 64);
-        kv_s(&mut b, "tokenizer.chat_template", "{% for m in messages %}\n{{ m.content }}\n{% endfor %}");
+        kv_s(
+            &mut b,
+            "tokenizer.chat_template",
+            "{% for m in messages %}\n{{ m.content }}\n{% endfor %}",
+        );
         // An array of strings, skipped.
         s(&mut b, "tokenizer.ggml.tokens");
         b.extend(9u32.to_le_bytes());
@@ -1017,10 +1253,17 @@ pub(crate) mod tests {
         assert_eq!(val(&f, "local_models.quantisation"), Some("Q4_K_M"));
         assert_eq!(val(&f, "local_models.licence"), Some("llama3.2"));
         assert_eq!(val(&f, "local_models.tensors"), Some("58"));
-        assert!(val(&f, "local_models.chat_template").unwrap().contains('3'), "{f:?}");
+        assert!(
+            val(&f, "local_models.chat_template").unwrap().contains('3'),
+            "{f:?}"
+        );
         let layers = val(&f, "local_models.layers").unwrap();
         assert!(layers.starts_with("28 × blk:"), "{layers}");
-        assert!(f.iter().any(|(l, v)| l.is_empty() && v.starts_with("token_embd")), "{f:?}");
+        assert!(
+            f.iter()
+                .any(|(l, v)| l.is_empty() && v.starts_with("token_embd")),
+            "{f:?}"
+        );
         assert!(val(&f, "local_models.memory").is_some());
         // Cut anywhere, it is read no further: no panic, no facts or fewer.
         let all = gguf_bytes(4);
@@ -1107,13 +1350,23 @@ pub(crate) mod tests {
         g.extend((35u64 << 20).to_le_bytes());
         let p = d.join("big.gguf");
         std::fs::write(&p, &g).unwrap();
-        File::options().write(true).open(&p).unwrap().set_len(100 << 20).unwrap();
+        File::options()
+            .write(true)
+            .open(&p)
+            .unwrap()
+            .set_len(100 << 20)
+            .unwrap();
         let facts = super::facts(&p).unwrap();
         assert!(facts[0].1.contains("64 MB"), "{facts:?}");
         // A safetensors header of 17 MB: refused before it is read.
         let p = d.join("big.safetensors");
         std::fs::write(&p, (17u64 << 20).to_le_bytes()).unwrap();
-        File::options().write(true).open(&p).unwrap().set_len(20 << 20).unwrap();
+        File::options()
+            .write(true)
+            .open(&p)
+            .unwrap()
+            .set_len(20 << 20)
+            .unwrap();
         let facts = super::facts(&p).unwrap();
         assert!(facts[0].1.contains("16 MB"), "{facts:?}");
         std::fs::remove_dir_all(d).unwrap();
@@ -1131,7 +1384,10 @@ pub(crate) mod tests {
         let idx = d.join("model.safetensors.index.json");
         std::fs::write(&idx, r#"{"metadata":{"total_size":40},"weight_map":{"a":"model-00001-of-00002.safetensors","b":"model-00002-of-00002.safetensors","c":"../../etc/passwd"}}"#).unwrap();
         let f = facts(&idx).unwrap();
-        assert_eq!(val(&f, "local_models.shards"), Some(t!("local_models.shards_here", "have" => 1, "n" => 2).as_str()));
+        assert_eq!(
+            val(&f, "local_models.shards"),
+            Some(t!("local_models.shards_here", "have" => 1, "n" => 2).as_str())
+        );
         std::fs::copy(&p, d.join("model-00002-of-00002.safetensors")).unwrap();
         let f = facts(&idx).unwrap();
         assert_eq!(val(&f, "local_models.tensors"), Some("4"));
@@ -1158,13 +1414,25 @@ pub(crate) mod tests {
         std::fs::write(other.join("Q4_K_M"), r#"{"layers":[{"mediaType":"application/vnd.ollama.image.model","digest":"sha256:aaa"}]}"#).unwrap();
         let n = names(&blobs).unwrap();
         assert_eq!(n["sha256-aaa"], "hf.co/org/repo:Q4_K_M, llama3.2:3b");
-        assert_eq!(n["sha256-bbb"], format!("llama3.2:3b · {}", t!("local_models.part.template")));
+        assert_eq!(
+            n["sha256-bbb"],
+            format!("llama3.2:3b · {}", t!("local_models.part.template"))
+        );
         assert_eq!(n.len(), 3);
         assert!(is_model(&blobs.join("sha256-aaa")));
         // Space names the blob by its model too.
         let tree = crate::space::Tree::scan(&d, &crate::space::Progress::default()).unwrap();
-        assert_eq!(tree.label(tree.find(&blobs.join("sha256-aaa")).unwrap()), n["sha256-aaa"].as_str());
-        assert_eq!(val(&facts(&blobs.join("sha256-aaa")).unwrap(), "local_models.model"), Some("hf.co/org/repo:Q4_K_M, llama3.2:3b"));
+        assert_eq!(
+            tree.label(tree.find(&blobs.join("sha256-aaa")).unwrap()),
+            n["sha256-aaa"].as_str()
+        );
+        assert_eq!(
+            val(
+                &facts(&blobs.join("sha256-aaa")).unwrap(),
+                "local_models.model"
+            ),
+            Some("hf.co/org/repo:Q4_K_M, llama3.2:3b")
+        );
         // The Hugging Face cache.
         let hub = d.join("hub");
         let repo = hub.join("models--Qwen--Qwen3-0.6B");
@@ -1172,29 +1440,58 @@ pub(crate) mod tests {
         std::fs::create_dir_all(repo.join("snapshots/abc123")).unwrap();
         std::fs::write(repo.join("blobs/f00d"), safetensors_bytes()).unwrap();
         #[cfg(unix)]
-        std::os::unix::fs::symlink("../../blobs/f00d", repo.join("snapshots/abc123/model.safetensors")).unwrap();
+        std::os::unix::fs::symlink(
+            "../../blobs/f00d",
+            repo.join("snapshots/abc123/model.safetensors"),
+        )
+        .unwrap();
         std::fs::write(repo.join("blobs/beef"), b"\x80\x02c__builtin__\neval\n").unwrap();
         #[cfg(unix)]
-        std::os::unix::fs::symlink("../../blobs/beef", repo.join("snapshots/abc123/pytorch_model.bin")).unwrap();
-        assert_eq!(names(&hub).unwrap()["models--Qwen--Qwen3-0.6B"], "Qwen/Qwen3-0.6B");
+        std::os::unix::fs::symlink(
+            "../../blobs/beef",
+            repo.join("snapshots/abc123/pytorch_model.bin"),
+        )
+        .unwrap();
+        assert_eq!(
+            names(&hub).unwrap()["models--Qwen--Qwen3-0.6B"],
+            "Qwen/Qwen3-0.6B"
+        );
         #[cfg(unix)]
-        assert_eq!(names(&repo.join("blobs")).unwrap()["f00d"], "Qwen/Qwen3-0.6B · model.safetensors");
+        assert_eq!(
+            names(&repo.join("blobs")).unwrap()["f00d"],
+            "Qwen/Qwen3-0.6B · model.safetensors"
+        );
         // A pickle's blob, named by its link, is never opened.
         #[cfg(unix)]
-        assert_eq!(facts(&repo.join("blobs/beef")).unwrap()[0].1, t!("local_models.pickle"));
+        assert_eq!(
+            facts(&repo.join("blobs/beef")).unwrap()[0].1,
+            t!("local_models.pickle")
+        );
         // Find, by the model's name: every word, the weights before the other parts, in scope.
         let hits = find_in(&[blobs.clone(), hub.clone()], "LLAMA 3b", None, 10);
         assert_eq!(hits[0].path, blobs.join("sha256-aaa"));
         assert!(hits[0].snippet.as_deref().unwrap().contains("llama3.2:3b"));
         assert!(hits.iter().any(|h| h.path == blobs.join("sha256-bbb")));
-        assert_eq!(find_in(&[hub.clone()], "qwen3-0.6b", None, 10)[0].path, repo);
+        assert_eq!(
+            find_in(&[hub.clone()], "qwen3-0.6b", None, 10)[0].path,
+            repo
+        );
         assert!(find_in(&[blobs.clone()], "llama", Some(&hub), 10).is_empty());
         assert!(find_in(&[blobs.clone()], "mistral", None, 10).is_empty());
         // F3's text: the card, and the chat template in full.
         let text = crate::facts::as_text(&blobs.join("sha256-aaa")).unwrap();
-        assert!(text.contains("GGUF v3") && text.contains("{{ m.content }}"), "{text}");
+        assert!(
+            text.contains("GGUF v3") && text.contains("{{ m.content }}"),
+            "{text}"
+        );
         // A blob without an ending is still read by its header.
-        assert_eq!(val(&facts(&repo.join("blobs/f00d")).unwrap(), "local_models.tensors"), Some("2"));
+        assert_eq!(
+            val(
+                &facts(&repo.join("blobs/f00d")).unwrap(),
+                "local_models.tensors"
+            ),
+            Some("2")
+        );
         assert!(names(&d).is_none());
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -1202,19 +1499,56 @@ pub(crate) mod tests {
     #[test]
     fn fits_this_machine() {
         use crate::setup::{Machine, Vendor};
-        let m = Machine { gpu: Some((Vendor::Nvidia, "RTX".into(), Some(8))), npu: false, shared: false, ram: 32 };
-        assert_eq!(fits(4 << 30, &m), t!("local_models.fits_gpu", "gpu" => "RTX", "gb" => 8));
-        assert_eq!(fits(16 << 30, &m), t!("local_models.fits_ram_not_gpu", "ram" => 32, "gpu" => "RTX", "gb" => 8));
+        let m = Machine {
+            gpu: Some((Vendor::Nvidia, "RTX".into(), Some(8))),
+            npu: false,
+            shared: false,
+            ram: 32,
+        };
+        assert_eq!(
+            fits(4 << 30, &m),
+            t!("local_models.fits_gpu", "gpu" => "RTX", "gb" => 8)
+        );
+        assert_eq!(
+            fits(16 << 30, &m),
+            t!("local_models.fits_ram_not_gpu", "ram" => 32, "gpu" => "RTX", "gb" => 8)
+        );
         assert_eq!(fits(64 << 30, &m), t!("local_models.too_big", "ram" => 32));
-        let cpu = Machine { ram: 16, ..Machine::default() };
-        assert_eq!(fits(4 << 30, &cpu), t!("local_models.fits_ram", "ram" => 16));
+        let cpu = Machine {
+            ram: 16,
+            ..Machine::default()
+        };
+        assert_eq!(
+            fits(4 << 30, &cpu),
+            t!("local_models.fits_ram", "ram" => 16)
+        );
         // A GPU that shares the memory: named, with what it may borrow of it.
-        let mac = Machine { gpu: Some((Vendor::Apple, "Apple M3 Pro GPU".into(), Some(24))), npu: false, shared: true, ram: 36 };
-        assert_eq!(fits(16 << 30, &mac), t!("local_models.fits_shared", "gpu" => "Apple M3 Pro GPU", "gb" => 24, "ram" => 36));
-        assert_eq!(fits(30 << 30, &mac), t!("local_models.fits_ram_not_shared", "ram" => 36, "gpu" => "Apple M3 Pro GPU", "gb" => 24));
-        assert_eq!(fits(64 << 30, &mac), t!("local_models.too_big", "ram" => 36));
+        let mac = Machine {
+            gpu: Some((Vendor::Apple, "Apple M3 Pro GPU".into(), Some(24))),
+            npu: false,
+            shared: true,
+            ram: 36,
+        };
+        assert_eq!(
+            fits(16 << 30, &mac),
+            t!("local_models.fits_shared", "gpu" => "Apple M3 Pro GPU", "gb" => 24, "ram" => 36)
+        );
+        assert_eq!(
+            fits(30 << 30, &mac),
+            t!("local_models.fits_ram_not_shared", "ram" => 36, "gpu" => "Apple M3 Pro GPU", "gb" => 24)
+        );
+        assert_eq!(
+            fits(64 << 30, &mac),
+            t!("local_models.too_big", "ram" => 36)
+        );
         // The graphics in an Intel processor: not advised for models, so only the memory.
-        let igpu = Machine { gpu: Some((Vendor::Intel, "Intel Graphics".into(), Some(21))), ..mac };
-        assert_eq!(fits(4 << 30, &igpu), t!("local_models.fits_ram", "ram" => 36));
+        let igpu = Machine {
+            gpu: Some((Vendor::Intel, "Intel Graphics".into(), Some(21))),
+            ..mac
+        };
+        assert_eq!(
+            fits(4 << 30, &igpu),
+            t!("local_models.fits_ram", "ram" => 36)
+        );
     }
 }

@@ -5731,5 +5731,11 @@
  "plugins.picture_too_large": "paveikslas per didelis peržiūrai ({size})",
  "plugins.more_columns": "dar {n} stulpelių",
  "disk.report.error.plugin": "šis papildinys nepavyko penkis kartus: iki kito peržiūrėjimo jis daugiau failų neskaito",
- "disk.report.error.plugins_unknown": "nepavyko perskaityti papildinių pasirinkimų: papildinių skaitomi failai paliekami, kokie yra"
+ "disk.report.error.plugins_unknown": "nepavyko perskaityti papildinių pasirinkimų: papildinių skaitomi failai paliekami, kokie yra",
+ "preview.open_again": "Atverti iš naujo",
+ "preview.desktop_only": "Tik darbalaukio programa",
+ "preview.may_propose": "Gali siūlyti failų pakeitimus",
+ "preview.save": "Įrašyti",
+ "preview.discard": "Atmesti",
+ "preview.at_least": "bent {count}"
 }

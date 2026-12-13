@@ -37,7 +37,8 @@ pub fn make(trash: &Path) -> io::Result<()> {
     b.create(trash.join("info"))?;
     // One made readable by others before (Coxswain's own before 2.38): closed.
     for d in [trash.to_path_buf(), trash.join("files"), trash.join("info")] {
-        if fs::symlink_metadata(&d).is_ok_and(|m| m.is_dir() && m.permissions().mode() & 0o077 != 0) {
+        if fs::symlink_metadata(&d).is_ok_and(|m| m.is_dir() && m.permissions().mode() & 0o077 != 0)
+        {
             let _ = fs::set_permissions(&d, fs::Permissions::from_mode(0o700));
         }
     }
@@ -62,13 +63,17 @@ pub fn put(path: &Path) -> io::Result<String> {
 /// passes the restore's walk (`fd::way_back`), else it stays where it is, refused with why.
 pub fn put_in_bin(bin: &Path, path: &Path) -> io::Result<String> {
     let b = crate::bin::fd::Bin::at(bin.to_path_buf());
-    let top = (Some(bin) != dir().as_deref()).then_some(b.top.clone()).flatten();
+    let top = (Some(bin) != dir().as_deref())
+        .then_some(b.top.clone())
+        .flatten();
     if top.is_some() {
         // A folder on the way this user may pass but not read (`0711` on the BSDs, whose walk
         // opens to read) is a refusal too, never the fall-back to the home bin that a bin this
         // user may not write takes (`fs::trash_named`).
         crate::bin::fd::way_back(&b, &std::path::absolute(path)?).map_err(|e| match e.kind() {
-            io::ErrorKind::PermissionDenied => io::Error::new(io::ErrorKind::InvalidInput, e.to_string()),
+            io::ErrorKind::PermissionDenied => {
+                io::Error::new(io::ErrorKind::InvalidInput, e.to_string())
+            }
             _ => e,
         })?;
     }
@@ -92,13 +97,21 @@ fn put_in(trash: &Path, path: &Path, same: fn(&Path, &Path) -> bool) -> io::Resu
 }
 
 /// `put_in`; `top`: the disk's top folder, which `Path=` is written relative to.
-fn put_at(trash: &Path, top: Option<&Path>, path: &Path, same: fn(&Path, &Path) -> bool) -> io::Result<String> {
+fn put_at(
+    trash: &Path,
+    top: Option<&Path>,
+    path: &Path,
+    same: fn(&Path, &Path) -> bool,
+) -> io::Result<String> {
     let path = std::path::absolute(path)?;
     fs::symlink_metadata(&path)?;
     // A folder that holds the bin: moved across, it would walk into its own copy.
     let real = fs::canonicalize(trash).unwrap_or(std::path::absolute(trash)?);
     if std::path::absolute(trash)?.starts_with(&path) || real.starts_with(&path) {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, crate::t!("bin.holds_bin", "folder" => path.display())));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            crate::t!("bin.holds_bin", "folder" => path.display()),
+        ));
     }
     if !same(trash, &path) {
         return Err(io::Error::new(
@@ -124,7 +137,12 @@ fn put_at(trash: &Path, top: Option<&Path>, path: &Path, same: fn(&Path, &Path) 
             continue;
         }
         let i = info.join(format!("{n}.trashinfo"));
-        let mut f = match fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&i) {
+        let mut f = match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&i)
+        {
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             r => r?,
         };
@@ -252,7 +270,10 @@ mod tests {
         assert!(trash.join("files/dir/sub").is_dir());
         // The folder that holds the bin (F8 on `~/.local/share`) stays, and is told why.
         let e = put_in(&trash, &d, same_fs).unwrap_err();
-        assert_eq!(e.to_string(), crate::t!("bin.holds_bin", "folder" => d.display()));
+        assert_eq!(
+            e.to_string(),
+            crate::t!("bin.holds_bin", "folder" => d.display())
+        );
     }
 
     #[test]
@@ -353,7 +374,10 @@ mod tests {
         // A pipe is refused, and the rest stays too.
         let pipe = std::ffi::CString::new(dir.join("sub/pipe").as_os_str().as_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o600) }, 0);
-        assert_eq!(put_in(&trash, &dir, |_, _| true).unwrap_err().kind(), io::ErrorKind::Unsupported);
+        assert_eq!(
+            put_in(&trash, &dir, |_, _| true).unwrap_err().kind(),
+            io::ErrorKind::Unsupported
+        );
         whole(&dir);
         assert!(empty("files") && empty("info"));
         fs::remove_file(dir.join("sub/pipe")).unwrap();
@@ -366,11 +390,22 @@ mod tests {
         // A folder that holds the bin is refused, never walked into its own copy.
         fs::create_dir(d.join("held")).unwrap();
         let inner = d.join("held/Trash");
-        assert_eq!(put_in(&inner, &d.join("held"), |_, _| true).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(
+            put_in(&inner, &d.join("held"), |_, _| true)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidInput
+        );
         assert!(d.join("held").is_dir());
         // A disk's bin names it relative to the disk's top.
         fs::write(d.join("note.txt"), "n").unwrap();
-        let n = put_at(&d.join(".Trash-1000"), Some(&d), &d.join("note.txt"), |_, _| true).unwrap();
+        let n = put_at(
+            &d.join(".Trash-1000"),
+            Some(&d),
+            &d.join("note.txt"),
+            |_, _| true,
+        )
+        .unwrap();
         assert!(info(&d.join(".Trash-1000"), &n).contains("Path=note.txt\n"));
     }
 

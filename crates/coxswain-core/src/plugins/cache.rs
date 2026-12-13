@@ -633,9 +633,13 @@ pub(super) fn child() -> i32 {
             let (_, body) = super::wasm::compile(&wasm, &super::wasm::CHILD)?;
             // Too large is so every time; a folder or a write that fails may pass.
             if body.len() as u64 > MAX_FILE - HEADER as u64 {
-                return Err(Error::Load("the compiled plugin is too large to keep".into()));
+                return Err(Error::Load(
+                    "the compiled plugin is too large to keep".into(),
+                ));
             }
-            let kept = |e: std::io::Error| Error::Again(format!("the compiled plugin cannot be kept: {e}"));
+            let kept = |e: std::io::Error| {
+                Error::Again(format!("the compiled plugin cannot be kept: {e}"))
+            };
             let dir = folder()
                 .ok_or_else(|| Error::Load("no cache folder".into()))
                 .and_then(|f| Dir::open(&f, true).map_err(kept))?;
@@ -768,7 +772,11 @@ pub(super) fn run_child(
             );
             #[cfg(not(unix))]
             let killed = false;
-            Err(if killed || s.code() == Some(AGAIN) { Error::Again(said) } else { Error::Load(said) })
+            Err(if killed || s.code() == Some(AGAIN) {
+                Error::Again(said)
+            } else {
+                Error::Load(said)
+            })
         }
     }
 }

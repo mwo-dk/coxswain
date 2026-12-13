@@ -66,14 +66,21 @@ fn code() -> &'static str {
 fn named(code: &str, word: &str) -> bool {
     let part = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
     code.match_indices(word).any(|(i, _)| {
-        !code[..i].chars().next_back().is_some_and(part) && !code[i + word.len()..].chars().next().is_some_and(part)
+        !code[..i].chars().next_back().is_some_and(part)
+            && !code[i + word.len()..].chars().next().is_some_and(part)
     })
 }
 
 fn missing<'a>(what: &str, names: impl IntoIterator<Item = &'a str>, except: &[&str]) {
     let code = code();
-    let gone: Vec<&str> = names.into_iter().filter(|n| !except.contains(n) && !named(code, n)).collect();
-    assert!(gone.is_empty(), "{what} not named in docs/ (in `code`): {gone:?}");
+    let gone: Vec<&str> = names
+        .into_iter()
+        .filter(|n| !except.contains(n) && !named(code, n))
+        .collect();
+    assert!(
+        gone.is_empty(),
+        "{what} not named in docs/ (in `code`): {gone:?}"
+    );
 }
 
 #[test]
@@ -98,7 +105,9 @@ fn config_keys() -> Vec<String> {
     cfg.keys.clear();
     cfg.themes.clear();
     let mut keys = vec![];
-    let toml::Value::Table(top) = toml::Value::try_from(&cfg).unwrap() else { unreachable!() };
+    let toml::Value::Table(top) = toml::Value::try_from(&cfg).unwrap() else {
+        unreachable!()
+    };
     fn walk(prefix: &str, value: &toml::Value, keys: &mut Vec<String>) {
         let table = match value {
             toml::Value::Table(t) => t,
@@ -116,19 +125,46 @@ fn config_keys() -> Vec<String> {
     }
     walk("", &toml::Value::Table(top), &mut keys);
     // A theme of one's own: the look, the tube, and fg, bg and bold on every slot.
-    keys.extend(["themes", "keys", "themes.*.look", "themes.*.crt", "themes.*.*.fg", "themes.*.*.bg", "themes.*.*.bold"].map(String::from));
-    keys.extend(Theme::default().slots().into_iter().map(|(s, _)| format!("themes.*.{s}")));
+    keys.extend(
+        [
+            "themes",
+            "keys",
+            "themes.*.look",
+            "themes.*.crt",
+            "themes.*.*.fg",
+            "themes.*.*.bg",
+            "themes.*.*.bold",
+        ]
+        .map(String::from),
+    );
+    keys.extend(
+        Theme::default()
+            .slots()
+            .into_iter()
+            .map(|(s, _)| format!("themes.*.{s}")),
+    );
     // preview.images, preview.tools and plugins.types are maps of image and kind names, not keys.
-    keys.retain(|k| !k.starts_with("preview.images.") && !k.starts_with("preview.tools.") && !k.starts_with("plugins.types."));
+    keys.retain(|k| {
+        !k.starts_with("preview.images.")
+            && !k.starts_with("preview.tools.")
+            && !k.starts_with("plugins.types.")
+    });
     keys
 }
 
 #[test]
 fn every_config_key_is_in_the_docs() {
     let keys = config_keys();
-    assert!(keys.iter().any(|k| k == "search.name_roots") && keys.iter().any(|k| k == "user_menu.when"), "{keys:?}");
+    assert!(
+        keys.iter().any(|k| k == "search.name_roots") && keys.iter().any(|k| k == "user_menu.when"),
+        "{keys:?}"
+    );
     // The last part names it in the docs (`name_roots` under `[search]`, `crt = true` in a theme).
-    missing("config.toml keys", keys.iter().map(|k| k.rsplit('.').next().unwrap()), &[]);
+    missing(
+        "config.toml keys",
+        keys.iter().map(|k| k.rsplit('.').next().unwrap()),
+        &[],
+    );
 }
 
 /// The flags of both apps: the terminal app's `OPTIONS` with the values each takes, and the
@@ -137,7 +173,9 @@ fn flags() -> Vec<String> {
     let file = |p: &str| read(root().join(p));
     let mut flags = vec![];
     let tui = file("crates/coxswain/src/lib.rs");
-    let start = tui.find("const OPTIONS: &[(&str, &[&str])] = &[").expect("OPTIONS in crates/coxswain/src/lib.rs");
+    let start = tui
+        .find("const OPTIONS: &[(&str, &[&str])] = &[")
+        .expect("OPTIONS in crates/coxswain/src/lib.rs");
     let table = &tui[start..start + tui[start..].find("];").unwrap()];
     for line in table.lines().filter(|l| l.trim_start().starts_with("(\"")) {
         let words: Vec<&str> = line.split('"').skip(1).step_by(2).collect();
@@ -147,7 +185,11 @@ fn flags() -> Vec<String> {
     }
     let gui = file("gui/src-tauri/src/main.rs");
     for piece in gui.split('"').skip(1).step_by(2) {
-        if piece.starts_with("--") && piece[2..].chars().all(|c| c.is_ascii_lowercase() || c == '-') {
+        if piece.starts_with("--")
+            && piece[2..]
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c == '-')
+        {
             flags.push(piece.to_string());
         }
     }
@@ -161,15 +203,26 @@ fn flags() -> Vec<String> {
 #[test]
 fn every_flag_is_in_the_docs() {
     let flags = flags();
-    assert!(flags.iter().any(|f| f == "--meaning bench") && flags.iter().any(|f| f == "--duplicates"), "{flags:?}");
+    assert!(
+        flags.iter().any(|f| f == "--meaning bench") && flags.iter().any(|f| f == "--duplicates"),
+        "{flags:?}"
+    );
     missing("command-line flags", flags.iter().map(String::as_str), &[]);
 }
 
 #[test]
 fn a_name_counts_only_on_its_own() {
     let code = code();
-    assert!(named(code, "win11-dark") && named(code, "name_roots") && !named(code, "no_such_key_anywhere"));
-    assert!(!named("win11-dark", "win11") && !named("text_roots", "text") && named("a = text\n", "text"));
+    assert!(
+        named(code, "win11-dark")
+            && named(code, "name_roots")
+            && !named(code, "no_such_key_anywhere")
+    );
+    assert!(
+        !named("win11-dark", "win11")
+            && !named("text_roots", "text")
+            && named("a = text\n", "text")
+    );
     let (keys, flags) = (config_keys().len(), flags().len());
     assert!(keys > 80 && flags > 20, "{keys} keys, {flags} flags");
 }
@@ -181,9 +234,17 @@ fn every_settings_section_is_in_the_docs() {
     use coxswain_core::settings::{OPTIONS, sections};
     let options: Vec<&str> = OPTIONS.iter().map(|o| o.name).collect();
     let page = read(root().join("docs/reference/command-line-flags.md"));
-    let listed = |n: &str| page.contains(&format!("`{n}`")) || page.contains(&format!("--settings={n}`"));
-    let gone: Vec<&str> = sections().into_iter().map(|s| s.0).filter(|n| !options.contains(n) && !listed(n)).collect();
-    assert!(gone.is_empty(), "--settings= names not in docs/reference/command-line-flags.md: {gone:?}");
+    let listed =
+        |n: &str| page.contains(&format!("`{n}`")) || page.contains(&format!("--settings={n}`"));
+    let gone: Vec<&str> = sections()
+        .into_iter()
+        .map(|s| s.0)
+        .filter(|n| !options.contains(n) && !listed(n))
+        .collect();
+    assert!(
+        gone.is_empty(),
+        "--settings= names not in docs/reference/command-line-flags.md: {gone:?}"
+    );
     missing("Settings options", options, &[]);
 }
 
@@ -191,7 +252,10 @@ fn every_settings_section_is_in_the_docs() {
 #[test]
 fn the_flags_page_shows_the_help_as_it_is() {
     let src = read(root().join("crates/coxswain/src/lib.rs"));
-    let start = src.find("const USAGE: &str = \"").expect("USAGE in crates/coxswain/src/lib.rs") + 21;
+    let start = src
+        .find("const USAGE: &str = \"")
+        .expect("USAGE in crates/coxswain/src/lib.rs")
+        + 21;
     let usage = &src[start..start + src[start..].find("\";").unwrap()];
     let page = read(root().join("docs/reference/command-line-flags.md"));
     assert!(
@@ -199,15 +263,27 @@ fn the_flags_page_shows_the_help_as_it_is() {
         "docs/reference/command-line-flags.md must show coxswain --help as crates/coxswain/src/lib.rs's USAGE has it:\n{usage}"
     );
     // The plugin lines, printed after it in a build with plugins, on the plugins page.
-    let start = src.find("const PLUGIN_USAGE: &str = \"").expect("PLUGIN_USAGE in crates/coxswain/src/lib.rs") + 28;
+    let start = src
+        .find("const PLUGIN_USAGE: &str = \"")
+        .expect("PLUGIN_USAGE in crates/coxswain/src/lib.rs")
+        + 28;
     let plugins = &src[start..start + src[start..].find("\";").unwrap()];
     let page_p = read(root().join("docs/plugins/install-and-test.md"));
-    assert!(page_p.contains(&format!("```\n{plugins}\n```")), "docs/plugins/install-and-test.md must show the plugin lines of coxswain --help as crates/coxswain/src/lib.rs's PLUGIN_USAGE has them:\n{plugins}");
+    assert!(
+        page_p.contains(&format!("```\n{plugins}\n```")),
+        "docs/plugins/install-and-test.md must show the plugin lines of coxswain --help as crates/coxswain/src/lib.rs's PLUGIN_USAGE has them:\n{plugins}"
+    );
     // And `coxswain-gui --help`, as gui/src-tauri/src/main.rs's USAGE has it.
     let src = read(root().join("gui/src-tauri/src/main.rs"));
-    let start = src.find("const USAGE: &str = \"").expect("USAGE in gui/src-tauri/src/main.rs") + 21;
+    let start = src
+        .find("const USAGE: &str = \"")
+        .expect("USAGE in gui/src-tauri/src/main.rs")
+        + 21;
     let usage = &src[start..start + src[start..].find("\";").unwrap()];
-    assert!(page.contains(&format!("```\n{usage}\n```")), "docs/reference/command-line-flags.md must show coxswain-gui --help as gui/src-tauri/src/main.rs's USAGE has it:\n{usage}");
+    assert!(
+        page.contains(&format!("```\n{usage}\n```")),
+        "docs/reference/command-line-flags.md must show coxswain-gui --help as gui/src-tauri/src/main.rs's USAGE has it:\n{usage}"
+    );
 }
 
 /// F1 → Features (`feature.*`) and Help (`help.*`) in every language name an action's key as
@@ -238,13 +314,29 @@ fn f1_texts_name_keys_by_their_action() {
         .iter()
         .flat_map(|a| cfg.keys.get(a).into_iter().flatten())
         .map(|k| written(k))
-        .filter(|k| (k.len() > 1 && k.contains('+')) || (k.starts_with('F') && k[1..].parse::<u8>().is_ok()))
+        .filter(|k| {
+            (k.len() > 1 && k.contains('+')) || (k.starts_with('F') && k[1..].parse::<u8>().is_ok())
+        })
         .collect();
     // One-word defaults checked too, but not the keys of dialogs, prompts and lists, which no
     // action has.
-    const DIALOG_KEYS: &[&str] = &["Enter", "Esc", "Tab", "Space", "Delete", "Insert", "Home", "End", "PageUp", "PageDown", "Up", "Down", "Left", "Right", "Menu"];
+    const DIALOG_KEYS: &[&str] = &[
+        "Enter", "Esc", "Tab", "Space", "Delete", "Insert", "Home", "End", "PageUp", "PageDown",
+        "Up", "Down", "Left", "Right", "Menu",
+    ];
     let mut keys = keys;
-    keys.extend(Action::ALL.iter().flat_map(|a| cfg.keys.get(a).into_iter().flatten()).map(|k| written(k)).filter(|k| k.len() > 1 && !k.contains('+') && k.chars().all(|c| c.is_ascii_alphabetic()) && !DIALOG_KEYS.contains(&k.as_str())));
+    keys.extend(
+        Action::ALL
+            .iter()
+            .flat_map(|a| cfg.keys.get(a).into_iter().flatten())
+            .map(|k| written(k))
+            .filter(|k| {
+                k.len() > 1
+                    && !k.contains('+')
+                    && k.chars().all(|c| c.is_ascii_alphabetic())
+                    && !DIALOG_KEYS.contains(&k.as_str())
+            }),
+    );
     keys.sort();
     keys.dedup();
     let edge = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '+');
@@ -252,21 +344,37 @@ fn f1_texts_name_keys_by_their_action() {
     for e in std::fs::read_dir(root().join("crates/coxswain-core/locales")).unwrap() {
         let path = e.unwrap().path();
         let lang = path.file_stem().unwrap().to_string_lossy().into_owned();
-        let texts: serde_json::Map<String, serde_json::Value> = serde_json::from_str(&read(&path)).unwrap();
+        let texts: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(&read(&path)).unwrap();
         for (id, text) in &texts {
-            let Some(text) = text.as_str().filter(|_| id.starts_with("feature.") || id.starts_with("help.")) else { continue };
+            let Some(text) = text
+                .as_str()
+                .filter(|_| id.starts_with("feature.") || id.starts_with("help."))
+            else {
+                continue;
+            };
             for k in &keys {
-                if NOT_THE_ACTION.iter().any(|&(i, key)| i == id && (key == "*" || key == k)) {
+                if NOT_THE_ACTION
+                    .iter()
+                    .any(|&(i, key)| i == id && (key == "*" || key == k))
+                {
                     continue;
                 }
-                if text.match_indices(k.as_str()).any(|(i, _)| !edge(text[..i].chars().next_back()) && !edge(text[i + k.len()..].chars().next())) {
+                if text.match_indices(k.as_str()).any(|(i, _)| {
+                    !edge(text[..i].chars().next_back())
+                        && !edge(text[i + k.len()..].chars().next())
+                }) {
                     found.push(format!("{lang} {id}: {k}"));
                 }
             }
         }
     }
     found.sort();
-    assert!(found.is_empty(), "a default key written out in F1's texts; use its {{action}} placeholder:\n{}", found.join("\n"));
+    assert!(
+        found.is_empty(),
+        "a default key written out in F1's texts; use its {{action}} placeholder:\n{}",
+        found.join("\n")
+    );
 }
 
 /// The tables of docs/previews/tools.md come from `preview_tools`: the kinds with their programs
@@ -274,11 +382,23 @@ fn f1_texts_name_keys_by_their_action() {
 #[test]
 fn the_preview_tools_tables_are_the_cores() {
     let page = read(root().join("docs/previews/tools.md"));
-    for (name, want) in [("tools-table", coxswain_core::preview_tools::docs_table()), ("install-table", coxswain_core::preview_tools::docs_install_table())] {
+    for (name, want) in [
+        ("tools-table", coxswain_core::preview_tools::docs_table()),
+        (
+            "install-table",
+            coxswain_core::preview_tools::docs_install_table(),
+        ),
+    ] {
         let (start, end) = (format!("<!-- {name} -->\n"), format!("<!-- /{name} -->"));
-        let at = page.find(&start).unwrap_or_else(|| panic!("docs/previews/tools.md has no {start}")) + start.len();
+        let at = page
+            .find(&start)
+            .unwrap_or_else(|| panic!("docs/previews/tools.md has no {start}"))
+            + start.len();
         let got = &page[at..at + page[at..].find(&end).unwrap_or_else(|| panic!("no {end}"))];
-        assert!(got == want, "docs/previews/tools.md's {name} must be, from crates/coxswain-core/src/preview_tools.rs:\n{want}");
+        assert!(
+            got == want,
+            "docs/previews/tools.md's {name} must be, from crates/coxswain-core/src/preview_tools.rs:\n{want}"
+        );
     }
 }
 
@@ -287,5 +407,8 @@ fn the_preview_tools_tables_are_the_cores() {
 fn the_contract_page_holds_the_wit_as_it_is() {
     let wit = read(root().join("crates/coxswain-core/wit/plugin.wit"));
     let page = read(root().join("docs/plugins/contract.md"));
-    assert!(page.contains(&format!("```wit\n{wit}```")), "docs/plugins/contract.md must hold crates/coxswain-core/wit/plugin.wit word for word under The whole file");
+    assert!(
+        page.contains(&format!("```wit\n{wit}```")),
+        "docs/plugins/contract.md must hold crates/coxswain-core/wit/plugin.wit word for word under The whole file"
+    );
 }

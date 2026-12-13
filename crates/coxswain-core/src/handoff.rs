@@ -245,7 +245,11 @@ pub fn installed() -> Vec<&'static str> {
 pub fn handoff(tool: &str, term: &str, dir: &Path, terminal: bool) -> Result<Handoff, String> {
     let r = crate::terminals::here(|s| plan(tool, term, dir, terminal, &look, s));
     let missed = match &r {
-        Ok(Handoff { name: None, run: Run::Here(_), .. }) => OPENED_SHELL,
+        Ok(Handoff {
+            name: None,
+            run: Run::Here(_),
+            ..
+        }) => OPENED_SHELL,
         Ok(Handoff { name: None, .. }) => OPENED_TERMINAL,
         Err(Missing::Nothing) => OPENED_NOTHING,
         _ => 0,
@@ -355,7 +359,9 @@ fn plan(
         || os != "android" && var("WAYLAND_DISPLAY").or_else(|| var("DISPLAY")).is_some();
     let tools = known(os);
     let tool = tool.trim();
-    let found = if no_git_tool && (tool.is_empty() || tools.iter().any(|t| t.name.eq_ignore_ascii_case(tool))) {
+    let found = if no_git_tool
+        && (tool.is_empty() || tools.iter().any(|t| t.name.eq_ignore_ascii_case(tool)))
+    {
         None
     } else if tool.is_empty() {
         tools
@@ -370,7 +376,11 @@ fn plan(
         // terminal app runs in its terminal (a window of its own then holds it until closed).
         // On Windows cmd.exe reads the line, and expands `%` even inside quotes, so the path never
         // goes into it: `%d` is `.`, the repository the command runs in.
-        let at = if os == "windows" { ".".into() } else { quote(&root.to_string_lossy()) };
+        let at = if os == "windows" {
+            ".".into()
+        } else {
+            quote(&root.to_string_lossy())
+        };
         let cmd = tool.replace("%d", &at);
         let first = cmd
             .split_whitespace()
@@ -385,7 +395,11 @@ fn plan(
         let run = if terminal {
             Run::Here(cmd)
         } else if in_terminal {
-            let (sh, flag) = if os == "windows" { ("cmd", "/C") } else { ("sh", "-c") };
+            let (sh, flag) = if os == "windows" {
+                ("cmd", "/C")
+            } else {
+                ("sh", "-c")
+            };
             in_emulator(term, &root, &[sh.into(), flag.into(), cmd], s)
                 .ok_or_else(|| Missing::NoTerminal(first.clone()))?
         } else {
@@ -400,7 +414,11 @@ fn plan(
     // No tool: a shell in the repository, in this terminal or a new one.
     let Some(f) = found else {
         let run = if terminal {
-            let sh = if os == "windows" { "cmd".into() } else { var("SHELL").unwrap_or_else(|| "sh".into()) };
+            let sh = if os == "windows" {
+                "cmd".into()
+            } else {
+                var("SHELL").unwrap_or_else(|| "sh".into())
+            };
             Run::Here(quote(&sh))
         } else {
             in_emulator(term, &root, &[], s).ok_or(Missing::Nothing)?
@@ -430,11 +448,18 @@ fn plan(
 
 /// A new terminal window in `root` running `inner` (a program and its arguments), or the shell
 /// when `inner` is empty: the terminal `term` names, as F2's *Open a terminal here* opens it.
-fn in_emulator(term: &str, root: &Path, inner: &[String], s: &crate::terminals::Sys) -> Option<Run> {
-    Some(match crate::terminals::open(term, &root.to_string_lossy(), inner, s)? {
-        crate::terminals::How::Spawn(p, a) => Run::Spawn(p, a),
-        crate::terminals::How::Line(l) => Run::Line(l),
-    })
+fn in_emulator(
+    term: &str,
+    root: &Path,
+    inner: &[String],
+    s: &crate::terminals::Sys,
+) -> Option<Run> {
+    Some(
+        match crate::terminals::open(term, &root.to_string_lossy(), inner, s)? {
+            crate::terminals::How::Spawn(p, a) => Run::Spawn(p, a),
+            crate::terminals::How::Line(l) => Run::Line(l),
+        },
+    )
 }
 
 /// Start `h` (a `Run::Spawn` or `Run::Line`) in its repository, on its own: in a Flatpak, on
@@ -514,7 +539,13 @@ mod tests {
                     .map(|(_, x)| x.to_string())
             };
             let app = |_: &str| false;
-            let s = crate::terminals::Sys { os, has: &has, var: &var, app: &app, delegated: None };
+            let s = crate::terminals::Sys {
+                os,
+                has: &has,
+                var: &var,
+                app: &app,
+                delegated: None,
+            };
             plan(tool, "", dir, terminal, &look, &s)
         }
     }
@@ -579,7 +610,10 @@ mod tests {
         std::fs::create_dir_all(wc.join(".svn")).unwrap();
         std::fs::write(wc.join(".svn/wc.db"), "").unwrap();
         let h = f.plan("linux", "", &wc, true, X).unwrap();
-        assert_eq!((h.root, h.name, h.run), (wc.clone(), None, Run::Here("/bin/zsh".into())));
+        assert_eq!(
+            (h.root, h.name, h.run),
+            (wc.clone(), None, Run::Here("/bin/zsh".into()))
+        );
         let h = f.plan("linux", "lazygit", &wc, true, X).unwrap();
         assert_eq!(h.name, None);
         let co = f.top.join("co");
@@ -599,10 +633,7 @@ mod tests {
             "a terminal in the repository"
         );
         let h = f.plan("windows", "", &f.repo, false, &[]).unwrap();
-        assert_eq!(
-            h.run,
-            spawn("cmd", &["/C", "start", "", "powershell"])
-        );
+        assert_eq!(h.run, spawn("cmd", &["/C", "start", "", "powershell"]));
         let h = f.plan("macos", "", &f.repo, false, &[]).unwrap();
         assert_eq!(h.run, spawn("open", &["-a", "Terminal", &repo]));
         let h = f.plan("windows", "", &f.repo, true, &[]).unwrap();
@@ -636,14 +667,19 @@ mod tests {
         let h = f.plan("netbsd", "", &f.repo, false, &own).unwrap();
         assert_eq!(
             h.run,
-            spawn("wezterm", &["start", "--cwd", &f.repo.to_string_lossy(), "--", "tig"]),
+            spawn(
+                "wezterm",
+                &["start", "--cwd", &f.repo.to_string_lossy(), "--", "tig"]
+            ),
             "$TERMINAL first"
         );
         let h = f.plan("windows", "", &f.repo, false, &[]).unwrap();
         assert_eq!(h.run, spawn("wt", &["-d", ".", "tig"]));
         // No folder name reaches cmd.exe: `a&calc` would run calc.
         let evil = Fake::new("x&calc", &["cmd"]);
-        let h = evil.plan("windows", "mytool %d", &evil.repo, false, &[]).unwrap();
+        let h = evil
+            .plan("windows", "mytool %d", &evil.repo, false, &[])
+            .unwrap();
         assert!(!format!("{:?}", h.run).contains("calc"), "{:?}", h.run);
         let Run::Spawn(p, a) = f.plan("macos", "", &f.repo, false, &[]).unwrap().run else {
             panic!()
@@ -692,7 +728,10 @@ mod tests {
             "A" => Some(r"C:\a".to_string()),
             _ => None,
         };
-        assert_eq!(vars(r"%A%\x\%SELF%".into(), &var).as_deref(), Some(r"C:\a\x\%SELF%"));
+        assert_eq!(
+            vars(r"%A%\x\%SELF%".into(), &var).as_deref(),
+            Some(r"C:\a\x\%SELF%")
+        );
         assert_eq!(vars("%NONE%".into(), &var), None);
     }
 

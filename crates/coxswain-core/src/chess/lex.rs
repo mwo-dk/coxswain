@@ -87,7 +87,9 @@ impl<R: BufRead> Lexer<R> {
     pub fn sgf(&mut self, keep: bool) -> io::Result<Option<(u64, Sgf)>> {
         loop {
             let at = self.at;
-            let Some(c) = self.peek()? else { return Ok(None) };
+            let Some(c) = self.peek()? else {
+                return Ok(None);
+            };
             match c {
                 b'(' | b')' | b';' => {
                     self.consume(1);
@@ -118,7 +120,11 @@ impl<R: BufRead> Lexer<R> {
                         }
                         self.consume(1);
                         // Read on past the rest: a 52 × 52 board's setup needs 2704.
-                        let room = if keep && values.len() < MAX_VALUES { MAX_VALUE.min(MAX_PROP - kept) } else { 0 };
+                        let room = if keep && values.len() < MAX_VALUES {
+                            MAX_VALUE.min(MAX_PROP - kept)
+                        } else {
+                            0
+                        };
                         let v = self.value(room)?;
                         kept += v.len();
                         if values.len() < MAX_VALUES {
@@ -133,7 +139,11 @@ impl<R: BufRead> Lexer<R> {
                 _ => {
                     // Skipped at once up to the next byte that may start a piece.
                     let buf = self.fill()?;
-                    let n = buf.iter().position(|&c| matches!(c, b'(' | b')' | b';' | b'A'..=b'Z')).unwrap_or(buf.len()).max(1);
+                    let n = buf
+                        .iter()
+                        .position(|&c| matches!(c, b'(' | b')' | b';' | b'A'..=b'Z'))
+                        .unwrap_or(buf.len())
+                        .max(1);
                     self.consume(n);
                 }
             }
@@ -193,7 +203,11 @@ pub struct Movetext<'a> {
 
 impl<'a> Movetext<'a> {
     pub fn new(s: &'a str, in_brace: bool) -> Movetext<'a> {
-        Movetext { s, in_brace, line_start: true }
+        Movetext {
+            s,
+            in_brace,
+            line_start: true,
+        }
     }
 
     /// What is left to read.
@@ -254,7 +268,9 @@ impl<'a> Iterator for Movetext<'a> {
                     if c == b'(' { Tok::Open } else { Tok::Close }
                 }
                 b'$' => {
-                    let end = s[1..].find(|c: char| !c.is_ascii_digit()).map_or(s.len(), |e| 1 + e);
+                    let end = s[1..]
+                        .find(|c: char| !c.is_ascii_digit())
+                        .map_or(s.len(), |e| 1 + e);
                     self.s = &s[end..];
                     match s[1..end].parse::<u16>() {
                         Ok(n @ 1..=255) => Tok::Nag(n as u8),
@@ -267,7 +283,9 @@ impl<'a> Iterator for Movetext<'a> {
                     continue;
                 }
                 _ => {
-                    let end = s.find(|c: char| c.is_whitespace() || "{}();$".contains(c)).unwrap_or(s.len());
+                    let end = s
+                        .find(|c: char| c.is_whitespace() || "{}();$".contains(c))
+                        .unwrap_or(s.len());
                     let end = end.max(s.chars().next().map_or(1, char::len_utf8));
                     self.s = &s[end..];
                     Tok::Word(&s[..end])
@@ -296,7 +314,14 @@ mod tests {
             }
             seen.push((at, String::from_utf8(line.clone()).unwrap()));
         }
-        assert_eq!(seen, [(0, "[Event \"x\"]\r\n".into()), (13, "1.e4 *\n".into()), (20, "last".into())]);
+        assert_eq!(
+            seen,
+            [
+                (0, "[Event \"x\"]\r\n".into()),
+                (13, "1.e4 *\n".into()),
+                (20, "last".into())
+            ]
+        );
         let sgf = b"x(;FF[4]AddBlack[aa] [b\\]b]C[a\\\\];B[cc])";
         let mut l = Lexer::new(io::BufReader::with_capacity(2, &sgf[..]));
         let mut toks = vec![];
@@ -309,7 +334,10 @@ mod tests {
                 (1, Sgf::Open),
                 (2, Sgf::Node),
                 (3, Sgf::Prop("FF".into(), vec![b"4".to_vec()])),
-                (8, Sgf::Prop("AB".into(), vec![b"aa".to_vec(), b"b\\]b".to_vec()])),
+                (
+                    8,
+                    Sgf::Prop("AB".into(), vec![b"aa".to_vec(), b"b\\]b".to_vec()])
+                ),
                 (27, Sgf::Prop("C".into(), vec![b"a\\\\".to_vec()])),
                 (33, Sgf::Node),
                 (34, Sgf::Prop("B".into(), vec![b"cc".to_vec()])),
@@ -329,7 +357,18 @@ mod tests {
         let whole: Vec<_> = Movetext::new(text, false).collect();
         assert_eq!(
             whole,
-            [Word("1.e4"), Nag(1), Word("e5!?"), Comment("a\nb"), Open, Word("1...c5"), Comment(" x"), Close, Word("2.Nf3"), Word("1-0")]
+            [
+                Word("1.e4"),
+                Nag(1),
+                Word("e5!?"),
+                Comment("a\nb"),
+                Open,
+                Word("1...c5"),
+                Comment(" x"),
+                Close,
+                Word("2.Nf3"),
+                Word("1-0")
+            ]
         );
         // Line by line, the comment open across the break comes in two pieces.
         let mut in_brace = false;
@@ -341,25 +380,42 @@ mod tests {
         }
         assert_eq!(lines[3..5], [Comment("a\n"), Comment("b")]);
         assert_eq!(lines.len(), whole.len() + 1);
-        assert_eq!(Movetext::new("e4 {open", false).last(), Some(Comment("open")));
+        assert_eq!(
+            Movetext::new("e4 {open", false).last(),
+            Some(Comment("open"))
+        );
     }
 
     /// An endless line, an endless value, endless values: only so much kept.
     #[test]
     fn endless_input_stays_small() {
-        let mut l = Lexer::new(io::BufReader::new(io::Read::take(io::repeat(b'x'), 3 * MAX_LINE as u64)));
+        let mut l = Lexer::new(io::BufReader::new(io::Read::take(
+            io::repeat(b'x'),
+            3 * MAX_LINE as u64,
+        )));
         let mut line = vec![];
         assert_eq!(l.line(&mut line).unwrap(), 3 * MAX_LINE);
         assert_eq!(line.len(), MAX_LINE);
-        let big = [&b"(;C["[..], &vec![b'a'; 4 * MAX_VALUE], b"]AB", &b"[aa]".repeat(1_000_000), b")"].concat();
+        let big = [
+            &b"(;C["[..],
+            &vec![b'a'; 4 * MAX_VALUE],
+            b"]AB",
+            &b"[aa]".repeat(1_000_000),
+            b")",
+        ]
+        .concat();
         let toks: Vec<_> = std::iter::from_fn({
             let mut l = Lexer::new(&big[..]);
             move || l.sgf(true).unwrap()
         })
         .collect();
-        let Sgf::Prop(_, c) = &toks[2].1 else { panic!() };
+        let Sgf::Prop(_, c) = &toks[2].1 else {
+            panic!()
+        };
         assert_eq!(c[0].len(), MAX_VALUE);
-        let Sgf::Prop(_, ab) = &toks[3].1 else { panic!() };
+        let Sgf::Prop(_, ab) = &toks[3].1 else {
+            panic!()
+        };
         assert_eq!(ab.len(), MAX_VALUES);
         assert_eq!(toks.last().unwrap().1, Sgf::Close);
     }

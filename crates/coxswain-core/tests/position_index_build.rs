@@ -20,7 +20,11 @@ use cozy_chess::Board;
 
 fn peak_mb() -> u64 {
     let s = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    s.lines().find(|l| l.starts_with("VmHWM")).and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok()).unwrap_or(0) / 1024
+    s.lines()
+        .find(|l| l.starts_with("VmHWM"))
+        .and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok())
+        .unwrap_or(0)
+        / 1024
 }
 
 /// A plain random number from `s` (xorshift).
@@ -47,7 +51,11 @@ fn game(i: u64) -> String {
             break;
         }
         // The first moves from the first few of the list: games share their openings.
-        let pick = if ply < 12 { (next(&mut s) % 3).min(next(&mut s) % 4) as usize % legal.len() } else { (next(&mut s) % legal.len() as u64) as usize };
+        let pick = if ply < 12 {
+            (next(&mut s) % 3).min(next(&mut s) % 4) as usize % legal.len()
+        } else {
+            (next(&mut s) % legal.len() as u64) as usize
+        };
         let m = legal[pick];
         if ply % 2 == 0 {
             moves.push_str(&format!("{}. ", ply / 2 + 1));
@@ -72,8 +80,13 @@ fn game(i: u64) -> String {
 #[test]
 #[ignore]
 fn made_up_games() {
-    let Some(path) = std::env::var_os("COXSWAIN_POSITIONS_PGN") else { return };
-    let games: u64 = std::env::var("COXSWAIN_POSITIONS_GAMES").ok().and_then(|n| n.parse().ok()).unwrap_or(1_000_000);
+    let Some(path) = std::env::var_os("COXSWAIN_POSITIONS_PGN") else {
+        return;
+    };
+    let games: u64 = std::env::var("COXSWAIN_POSITIONS_GAMES")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(1_000_000);
     let mut out = BufWriter::with_capacity(1 << 20, std::fs::File::create(path).unwrap());
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get()) as u64;
     let chunk = 8192;
@@ -84,7 +97,11 @@ fn made_up_games() {
             let hs: Vec<_> = (0..threads)
                 .map(|t| {
                     let from = at + t * chunk;
-                    s.spawn(move || (from..(from + chunk).min(games)).map(game).collect::<String>())
+                    s.spawn(move || {
+                        (from..(from + chunk).min(games))
+                            .map(game)
+                            .collect::<String>()
+                    })
                 })
                 .collect();
             hs.into_iter().map(|h| h.join().unwrap()).collect()
@@ -100,18 +117,29 @@ fn made_up_games() {
 #[test]
 #[ignore]
 fn build_the_index() {
-    let Some(path) = std::env::var_os("COXSWAIN_POSITIONS_DB") else { return };
+    let Some(path) = std::env::var_os("COXSWAIN_POSITIONS_DB") else {
+        return;
+    };
     let t = Instant::now();
     let lib = Arc::new(Library::open(std::path::Path::new(&path)).unwrap());
     while !lib.progress().done {
         std::thread::sleep(Duration::from_millis(50));
     }
     let p = lib.progress();
-    println!("table: {} games, kept {}, error {:?}, in {:.1?}, peak {} MB", p.games, p.kept, p.error, t.elapsed(), peak_mb());
+    println!(
+        "table: {} games, kept {}, error {:?}, in {:.1?}, peak {} MB",
+        p.games,
+        p.kept,
+        p.error,
+        t.elapsed(),
+        peak_mb()
+    );
     if std::env::var_os("COXSWAIN_POSITIONS_READ").is_some() {
         // Every game's text read in order on one thread, as the build's reader does.
         let t = Instant::now();
-        let bytes: usize = (0..p.games as u32).map(|g| lib.text(g).map_or(0, |s| s.len())).sum();
+        let bytes: usize = (0..p.games as u32)
+            .map(|g| lib.text(g).map_or(0, |s| s.len()))
+            .sum();
         println!("read: {} MB of text in {:.1?}", bytes >> 20, t.elapsed());
     }
     let t = Instant::now();
@@ -129,5 +157,12 @@ fn build_the_index() {
         }
         std::thread::sleep(Duration::from_millis(50));
     };
-    println!("index: {} games, {} MB, error {:?}, in {:.1?}, peak {} MB", s.games, s.bytes >> 20, s.error, t.elapsed(), peak_mb());
+    println!(
+        "index: {} games, {} MB, error {:?}, in {:.1?}, peak {} MB",
+        s.games,
+        s.bytes >> 20,
+        s.error,
+        t.elapsed(),
+        peak_mb()
+    );
 }

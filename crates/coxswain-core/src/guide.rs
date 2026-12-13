@@ -85,8 +85,15 @@ mod tests {
         cfg.preview.container = "auto".into();
         let p = plan(&cfg);
         assert_eq!(p.last(), Some(&4));
-        assert_eq!(p.contains(&5), crate::tools::container_runtime(&cfg.preview).is_some());
-        assert!(IMAGE_CHOICES.iter().all(|c| every(c).is_some() || *c == "off"));
+        assert_eq!(
+            p.contains(&5),
+            crate::tools::container_runtime(&cfg.preview).is_some()
+        );
+        assert!(
+            IMAGE_CHOICES
+                .iter()
+                .all(|c| every(c).is_some() || *c == "off")
+        );
     }
 
     #[test]

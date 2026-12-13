@@ -137,11 +137,27 @@ pub fn mailbox(path: &Path) -> std::io::Result<Vec<Listed>> {
         let n = f.read(&mut head[..(end.saturating_sub(at) as usize).min(64 * 1024)])?;
         let raw = &head[..n];
         // The bytes after the line that parts the messages.
-        let skip = if raw.starts_with(b"From ") { memchr(b'\n', raw).map_or(raw.len(), |e| e + 1) } else { 0 };
+        let skip = if raw.starts_with(b"From ") {
+            memchr(b'\n', raw).map_or(raw.len(), |e| e + 1)
+        } else {
+            0
+        };
         let (kept, _) = split(&raw[skip..]);
         let h = headers(&kept);
-        let from = h.from.split(" <").next().unwrap_or_default().trim_matches('"').to_string();
-        out.push(Listed { start: at + skip as u64, len: end.saturating_sub(at + skip as u64), secs: h.secs, from, subject: h.subject });
+        let from = h
+            .from
+            .split(" <")
+            .next()
+            .unwrap_or_default()
+            .trim_matches('"')
+            .to_string();
+        out.push(Listed {
+            start: at + skip as u64,
+            len: end.saturating_sub(at + skip as u64),
+            secs: h.secs,
+            from,
+            subject: h.subject,
+        });
     }
     Ok(out)
 }
@@ -167,12 +183,20 @@ fn starts(f: &mut std::fs::File) -> std::io::Result<Vec<u64>> {
         buf.truncate(had + n);
         eof = n == 0;
         // Only whole lines are looked at; the rest waits for the next piece.
-        let upto = if eof { buf.len() } else { memchr::memrchr(b'\n', &buf).map_or(0, |i| i + 1) };
+        let upto = if eof {
+            buf.len()
+        } else {
+            memchr::memrchr(b'\n', &buf).map_or(0, |i| i + 1)
+        };
         for m in START.find_iter(&buf[..upto]) {
             starts.push(base + m.start() as u64);
         }
         // A line longer than two pieces starts no message.
-        let upto = if upto == 0 && buf.len() > 2 * PIECE { buf.len() } else { upto };
+        let upto = if upto == 0 && buf.len() > 2 * PIECE {
+            buf.len()
+        } else {
+            upto
+        };
         buf.drain(..upto);
         base += upto as u64;
     }
@@ -204,7 +228,10 @@ pub struct Summary {
 /// The first message of the file, or `None` when it holds more than `max` or no message. An
 /// Outlook `.msg` is read by `msg`.
 pub fn summary(path: &Path, max: u64) -> Option<Summary> {
-    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("msg")) {
+    if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("msg"))
+    {
         return super::msg::summary(path);
     }
     let (bytes, mailbox) = read(path, max)?;

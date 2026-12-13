@@ -5633,5 +5633,11 @@
  "plugins.picture_too_large": "billedet er for stort til forhåndsvisning ({size})",
  "plugins.more_columns": "{n} kolonner mere",
  "disk.report.error.plugin": "dette plugin fejlede fem gange: det læser ikke flere filer før næste gennemgang",
- "disk.report.error.plugins_unknown": "plugins' valg kunne ikke læses: filer, som plugins læser, bliver som de er"
+ "disk.report.error.plugins_unknown": "plugins' valg kunne ikke læses: filer, som plugins læser, bliver som de er",
+ "preview.open_again": "Åbn igen",
+ "preview.desktop_only": "Kun skrivebordsprogrammet",
+ "preview.may_propose": "Kan foreslå ændringer i filer",
+ "preview.save": "Gem",
+ "preview.discard": "Kassér",
+ "preview.at_least": "mindst {count}"
 }

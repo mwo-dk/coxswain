@@ -82,7 +82,11 @@ pub(crate) fn tidied_from(from: &mut dyn Read, code: bool, cap: usize) -> Option
 }
 
 /// `each_line` of the text read from `from`.
-pub(crate) fn each_line_from(from: &mut dyn Read, code: bool, f: &mut dyn FnMut(&str)) -> Option<()> {
+pub(crate) fn each_line_from(
+    from: &mut dyn Read,
+    code: bool,
+    f: &mut dyn FnMut(&str),
+) -> Option<()> {
     let mut lines = super::TidyLines::new(code, f);
     raw_lines_from(from, MAX_WHOLE, &mut |l| {
         lines.line(l);
@@ -104,7 +108,8 @@ fn raw_lines_from(from: &mut dyn Read, most: u64, f: &mut dyn FnMut(&str) -> boo
     let mut line = vec![];
     loop {
         line.clear();
-        let n = std::io::BufRead::read_until(&mut (&mut r).take(MAX_LINE), b'\n', &mut line).ok()?;
+        let n =
+            std::io::BufRead::read_until(&mut (&mut r).take(MAX_LINE), b'\n', &mut line).ok()?;
         if n == 0 {
             break;
         }
@@ -186,13 +191,28 @@ mod tests {
             x ^= x << 17;
             x
         };
-        let words = ["orbit", "fuel", "smørrebrød", "日本語", "\u{AD}soft", "tab\there", "x\u{7}y", "  ", "\u{FEFF}", "end."];
+        let words = [
+            "orbit",
+            "fuel",
+            "smørrebrød",
+            "日本語",
+            "\u{AD}soft",
+            "tab\there",
+            "x\u{7}y",
+            "  ",
+            "\u{FEFF}",
+            "end.",
+        ];
         let mut cases: Vec<Vec<u8>> = vec![
             b"".to_vec(),
             b"one line, no break".to_vec(),
             b"crlf\r\nlines\r\n\r\nand a lone\rcarriage\r".to_vec(),
             b"\n\n\nblank start\n\n\n\nblank end\n\n".to_vec(),
-            [&"smørrebrød ".repeat(50).into_bytes()[..], b"caf\xe9 after\nnext line"].concat(),
+            [
+                &"smørrebrød ".repeat(50).into_bytes()[..],
+                b"caf\xe9 after\nnext line",
+            ]
+            .concat(),
             b"plain words, caf\xe9 and after\nmore".to_vec(),
             b"latin \xe6\xf8\xe5 all through\n\xe6\xf8\xe5 again".to_vec(),
             [&b"a"[..], &vec![b'b'; MAX_TEXT + 10][..], b" c\nd"].concat(),
@@ -220,7 +240,8 @@ mod tests {
             for (ext, code) in [("txt", false), ("rs", true)] {
                 let p = d.join(format!("case{i}.{ext}"));
                 std::fs::write(&p, bytes).unwrap();
-                let whole = super::text(&p, u64::MAX).map(|t| if code { tidy_code(&t) } else { tidy(&t) });
+                let whole =
+                    super::text(&p, u64::MAX).map(|t| if code { tidy_code(&t) } else { tidy(&t) });
                 assert_eq!(super::tidied(&p, code), whole, "case {i} as .{ext}");
             }
         }

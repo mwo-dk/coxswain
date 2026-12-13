@@ -79,8 +79,7 @@ fn within(path: &Path, rows: usize, limit: std::time::Duration) -> Result<Vec<Ta
         let Ok(mut q) = db.prepare(&format!("SELECT * FROM {name} LIMIT {rows}")) else {
             continue;
         };
-        t.sample
-            .push(q.column_names().map(cell).collect());
+        t.sample.push(q.column_names().map(cell).collect());
         let n = q.column_count();
         let Ok(mut it) = q.query([]) else { continue };
         while let Ok(Some(row)) = it.next() {
@@ -278,7 +277,15 @@ pub fn as_text(path: &Path) -> Result<String, String> {
 /// `path` as text in a file of the cache, for the pager: F3.
 pub fn text_copy(path: &Path) -> Result<PathBuf, String> {
     let text = as_text(path)?;
-    let to = crate::archive::peek_write(path, &format!("{}.txt", path.file_name().unwrap_or_default().to_string_lossy()), text.as_bytes()).map_err(|e| e.to_string())?;
+    let to = crate::archive::peek_write(
+        path,
+        &format!(
+            "{}.txt",
+            path.file_name().unwrap_or_default().to_string_lossy()
+        ),
+        text.as_bytes(),
+    )
+    .map_err(|e| e.to_string())?;
     Ok(to)
 }
 
@@ -339,7 +346,8 @@ mod tests {
                 .set_compression(parquet::basic::Compression::SNAPPY)
                 .build(),
         );
-        let mut w = SerializedFileWriter::new(std::fs::File::create(&p).unwrap(), schema, props).unwrap();
+        let mut w =
+            SerializedFileWriter::new(std::fs::File::create(&p).unwrap(), schema, props).unwrap();
         let mut g = w.next_row_group().unwrap();
         let mut c = g.next_column().unwrap().unwrap();
         c.typed::<Int64Type>()

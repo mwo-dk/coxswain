@@ -53,7 +53,10 @@ impl Central {
         file.seek(SeekFrom::Start(self.at))?;
         file.read_exact(&mut local)?;
         if local[..4] != *b"PK\x03\x04" {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "no file at its place in the zip"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "no file at its place in the zip",
+            ));
         }
         let start = self.at + 30 + u16_at(&local, 26) as u64 + u16_at(&local, 28) as u64;
         let end = file.seek(SeekFrom::End(0))?;
@@ -87,7 +90,9 @@ impl Central {
             if matches!(u16_at(extra, 0), 0x0001 | 0x7075) {
                 return Ok(None);
             }
-            extra = extra.get(4 + u16_at(extra, 2) as usize..).unwrap_or_default();
+            extra = extra
+                .get(4 + u16_at(extra, 2) as usize..)
+                .unwrap_or_default();
         }
         let flags = u16_at(&local, 6);
         let later = flags & 0b1000 != 0;
@@ -110,7 +115,11 @@ impl Central {
             let mut d = [0u8; 16];
             file.seek(SeekFrom::Start(end))?;
             let got = file.read(&mut d)?;
-            let (at, len) = if got >= 4 && d[..4] == *b"PK\x07\x08" { (4, 16) } else { (0, 12) };
+            let (at, len) = if got >= 4 && d[..4] == *b"PK\x07\x08" {
+                (4, 16)
+            } else {
+                (0, 12)
+            };
             if got < len
                 || u32_at(&d, at) != self.crc
                 || u64::from(u32_at(&d, at + 4)) != self.packed
@@ -172,7 +181,9 @@ impl Central {
 pub(crate) fn readable<R: Read>(f: &zip::read::ZipFile<'_, R>) -> io::Result<()> {
     match f.compression() {
         zip::CompressionMethod::Stored | zip::CompressionMethod::Deflated => Ok(()),
-        m => Err(io::Error::other(format!("compression method not supported: {m:?}"))),
+        m => Err(io::Error::other(format!(
+            "compression method not supported: {m:?}"
+        ))),
     }
 }
 
@@ -271,7 +282,10 @@ pub(crate) fn only_folders_twice(file: &mut (impl Read + Seek), read: usize) -> 
         if r.read_exact(&mut extra).is_err() {
             return Ok(false);
         }
-        io::copy(&mut (&mut r).take(u16_at(&head, 32) as u64), &mut io::sink())?;
+        io::copy(
+            &mut (&mut r).take(u16_at(&head, 32) as u64),
+            &mut io::sink(),
+        )?;
         // A name the crate may read otherwise (no UTF-8, or given again in a Unicode path): the
         // raw names do not say which entries it hides.
         let mut x = extra.as_slice();
@@ -382,12 +396,16 @@ pub(crate) fn plain_layout(file: &mut (impl Read + Seek)) -> io::Result<Option<u
     let mut buf = vec![0; tail as usize];
     file.read_exact(&mut buf)?;
     // The same end record `directory` took: the last.
-    let Some(end) = (0..buf.len().saturating_sub(21)).rev().find(|&i| buf[i..i + 4] == *b"PK\x05\x06") else {
+    let Some(end) = (0..buf.len().saturating_sub(21))
+        .rev()
+        .find(|&i| buf[i..i + 4] == *b"PK\x05\x06")
+    else {
         return Ok(None);
     };
     let at_end = len - tail + end as u64;
     let e = &buf[end..];
-    let zip64 = u16_at(e, 10) == 0xFFFF || u32_at(e, 12) == 0xFFFF_FFFF || u32_at(e, 16) == 0xFFFF_FFFF;
+    let zip64 =
+        u16_at(e, 10) == 0xFFFF || u32_at(e, 12) == 0xFFFF_FFFF || u32_at(e, 16) == 0xFFFF_FFFF;
     Ok((!zip64
         && before == 0
         && u16_at(e, 8) == u16_at(e, 10)
@@ -397,7 +415,11 @@ pub(crate) fn plain_layout(file: &mut (impl Read + Seek)) -> io::Result<Option<u
 
 /// The entry named `name` (a file, not a folder), found by going through the directory: the
 /// first, or with `last` (a name given twice) the last, which the directory is read to its end for.
-pub(crate) fn find<R: Read + Seek>(file: &mut R, name: &str, last: bool) -> io::Result<Option<Central>> {
+pub(crate) fn find<R: Read + Seek>(
+    file: &mut R,
+    name: &str,
+    last: bool,
+) -> io::Result<Option<Central>> {
     let mut found = None;
     entries(file, &mut |c| {
         if c.name == name && !c.dir() {
@@ -477,7 +499,11 @@ mod tests {
                 // What matters of the mode is a file's run bits (a zip written on Windows has a DOS one,
                 // which the crate turns into a mode with none for a file).
                 if !dir {
-                    assert_eq!(c.unix_mode().map_or(0, |m| m & 0o111), mode.map_or(0, |m| m & 0o111), "{name}");
+                    assert_eq!(
+                        c.unix_mode().map_or(0, |m| m & 0o111),
+                        mode.map_or(0, |m| m & 0o111),
+                        "{name}"
+                    );
                 }
                 if !dir {
                     let mut want = vec![];

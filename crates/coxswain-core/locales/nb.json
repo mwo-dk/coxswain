@@ -5633,5 +5633,11 @@
  "plugins.picture_too_large": "bildet er for stort til forhåndsvisning ({size})",
  "plugins.more_columns": "{n} kolonner til",
  "disk.report.error.plugin": "dette tillegget feilet fem ganger: det leser ikke flere filer før neste gjennomgang",
- "disk.report.error.plugins_unknown": "valgene for tilleggene kunne ikke leses: filer tilleggene leser, blir værende som de er"
+ "disk.report.error.plugins_unknown": "valgene for tilleggene kunne ikke leses: filer tilleggene leser, blir værende som de er",
+ "preview.open_again": "Åpne igjen",
+ "preview.desktop_only": "Bare skrivebordsappen",
+ "preview.may_propose": "Kan foreslå endringer i filer",
+ "preview.save": "Lagre",
+ "preview.discard": "Forkast",
+ "preview.at_least": "minst {count}"
 }

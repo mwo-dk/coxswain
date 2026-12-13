@@ -62,7 +62,10 @@ fn stamp(path: &Path) -> io::Result<Stamp> {
 }
 
 fn bad(why: impl Into<String>) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, t!("container_image.broken", "why" => why.into()))
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        t!("container_image.broken", "why" => why.into()),
+    )
 }
 
 /// Where an image's blobs are: entries of its tar (name → where the bytes start, how many),
@@ -117,7 +120,10 @@ impl Store {
         match self {
             Store::Tar(..) => String::new(),
             Store::Dir(d) => match stamp(&d.join(name)) {
-                Ok((n, t)) => format!("{n}:{:?}", t.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())),
+                Ok((n, t)) => format!(
+                    "{n}:{:?}",
+                    t.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                ),
                 Err(_) => "missing".into(),
             },
         }
@@ -148,7 +154,9 @@ fn blob(digest: &str) -> Option<String> {
 /// An OCI layout's `index.json`: what opens of a layout folder.
 pub fn layout_index(path: &Path) -> bool {
     path.file_name().is_some_and(|n| n == "index.json")
-        && path.parent().is_some_and(|d| d.join("oci-layout").is_file())
+        && path
+            .parent()
+            .is_some_and(|d| d.join("oci-layout").is_file())
 }
 
 #[derive(Clone, Debug, Default)]
@@ -179,7 +187,12 @@ const TREES_KEPT: usize = 2;
 /// `path` as an image: `None` for a tar that is none (a plain tar).
 fn opened(path: &Path) -> io::Result<Option<Arc<Opened>>> {
     let st = stamp(path)?;
-    if let Some((.., o)) = SEEN.lock().unwrap().iter().find(|(p, s, _)| p == path && *s == st) {
+    if let Some((.., o)) = SEEN
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(p, s, _)| p == path && *s == st)
+    {
         return Ok(o.clone());
     }
     let o = read(path)?.map(Arc::new);
@@ -243,7 +256,8 @@ fn read(path: &Path) -> io::Result<Option<Opened>> {
             }
         }
         // A tar that cannot be read is no image here: it fails as a tar.
-        if r.is_err() || !(names.contains_key("manifest.json") || names.contains_key("oci-layout")) {
+        if r.is_err() || !(names.contains_key("manifest.json") || names.contains_key("oci-layout"))
+        {
             return Ok(None);
         }
         Store::Tar(path.to_path_buf(), names)
@@ -271,7 +285,9 @@ fn strings(v: &Value) -> Vec<String> {
 fn docker(store: &Store) -> io::Result<Image> {
     let m = store.json("manifest.json")?;
     let all = m.as_array().ok_or_else(|| bad("manifest.json"))?;
-    let first = all.first().ok_or_else(|| bad("manifest.json names no image"))?;
+    let first = all
+        .first()
+        .ok_or_else(|| bad("manifest.json names no image"))?;
     let mut tags = vec![];
     for i in all.iter().take(64) {
         tags.extend(strings(&i["RepoTags"]));
@@ -279,7 +295,9 @@ fn docker(store: &Store) -> io::Result<Image> {
     let layers = strings(&first["Layers"])
         .into_iter()
         .map(|l| {
-            let size = store.size(&l).ok_or_else(|| bad(format!("{l} is missing")))?;
+            let size = store
+                .size(&l)
+                .ok_or_else(|| bad(format!("{l} is missing")))?;
             Ok((l, size))
         })
         .collect::<io::Result<Vec<_>>>()?;
@@ -287,7 +305,13 @@ fn docker(store: &Store) -> io::Result<Image> {
         Some(c) => store.json(c)?,
         None => Value::Null,
     };
-    Ok(Image { format: "docker-archive", tags, platforms: vec![], layers, config })
+    Ok(Image {
+        format: "docker-archive",
+        tags,
+        platforms: vec![],
+        layers,
+        config,
+    })
 }
 
 fn platform(p: &Value) -> Option<String> {
@@ -326,14 +350,21 @@ fn oci(store: &Store) -> io::Result<Image> {
                 break;
             }
             let a = &d["annotations"];
-            for key in ["io.containerd.image.name", "org.opencontainers.image.ref.name"] {
+            for key in [
+                "io.containerd.image.name",
+                "org.opencontainers.image.ref.name",
+            ] {
                 if let Some(n) = a[key].as_str()
-                    && !tags.iter().any(|t: &String| t == n || t.ends_with(&format!(":{n}")))
+                    && !tags
+                        .iter()
+                        .any(|t: &String| t == n || t.ends_with(&format!(":{n}")))
                 {
                     tags.push(n.to_string());
                 }
             }
-            let Some(b) = d["digest"].as_str().and_then(blob) else { continue };
+            let Some(b) = d["digest"].as_str().and_then(blob) else {
+                continue;
+            };
             let media = d["mediaType"].as_str().unwrap_or_default();
             if media.ends_with("image.index.v1+json") || media.ends_with("manifest.list.v2+json") {
                 // Each index once (one naming itself, or another twice, is read once), and few.
@@ -350,7 +381,10 @@ fn oci(store: &Store) -> io::Result<Image> {
     let here = here();
     let pick = found
         .iter()
-        .find(|(p, _)| p.as_deref().is_some_and(|p| p == here || p.starts_with(&format!("{here}/"))))
+        .find(|(p, _)| {
+            p.as_deref()
+                .is_some_and(|p| p == here || p.starts_with(&format!("{here}/")))
+        })
         .or_else(|| found.iter().find(|(p, _)| p.is_some()))
         .or(found.first())
         .ok_or_else(|| bad("index.json names no image"))?;
@@ -360,8 +394,13 @@ fn oci(store: &Store) -> io::Result<Image> {
         .into_iter()
         .flatten()
         .map(|l| {
-            let b = l["digest"].as_str().and_then(blob).ok_or_else(|| bad("a layer's digest"))?;
-            let size = store.size(&b).ok_or_else(|| bad(format!("{b} is missing")))?;
+            let b = l["digest"]
+                .as_str()
+                .and_then(blob)
+                .ok_or_else(|| bad("a layer's digest"))?;
+            let size = store
+                .size(&b)
+                .ok_or_else(|| bad(format!("{b} is missing")))?;
             Ok((b, size))
         })
         .collect::<io::Result<Vec<_>>>()?;
@@ -372,7 +411,11 @@ fn oci(store: &Store) -> io::Result<Image> {
     Ok(Image {
         format: "OCI",
         tags,
-        platforms: if platforms.len() > 1 { platforms } else { vec![] },
+        platforms: if platforms.len() > 1 {
+            platforms
+        } else {
+            vec![]
+        },
         layers,
         config,
     })
@@ -381,7 +424,13 @@ fn oci(store: &Store) -> io::Result<Image> {
 /// What the panel's title shows inside the image: its first tag, else its format.
 pub fn title(path: &Path) -> Option<String> {
     let o = opened(path).ok().flatten()?;
-    Some(o.image.tags.first().cloned().unwrap_or_else(|| o.image.format.to_string()))
+    Some(
+        o.image
+            .tags
+            .first()
+            .cloned()
+            .unwrap_or_else(|| o.image.format.to_string()),
+    )
 }
 
 /// At most `n` characters of `s`, an ellipsis after a cut.
@@ -398,8 +447,12 @@ fn cut(s: String, n: usize) -> String {
 pub fn facts(path: &Path) -> Option<Vec<(String, String)>> {
     let i = image(path)?;
     let c = &i.config;
-    let mut out = vec![(t!("facts.format"), format!("{} {}", i.format, t!("container_image.kind")))];
-    let join = |v: Vec<String>, sep: &str| cut(v.into_iter().take(64).collect::<Vec<_>>().join(sep), 2000);
+    let mut out = vec![(
+        t!("facts.format"),
+        format!("{} {}", i.format, t!("container_image.kind")),
+    )];
+    let join =
+        |v: Vec<String>, sep: &str| cut(v.into_iter().take(64).collect::<Vec<_>>().join(sep), 2000);
     if !i.tags.is_empty() {
         out.push((t!("container_image.tags"), join(i.tags.clone(), ", ")));
     }
@@ -407,16 +460,36 @@ pub fn facts(path: &Path) -> Option<Vec<(String, String)>> {
         out.push((t!("container_image.platform"), p));
     }
     if !i.platforms.is_empty() {
-        out.push((t!("container_image.platforms"), join(i.platforms.clone(), ", ")));
+        out.push((
+            t!("container_image.platforms"),
+            join(i.platforms.clone(), ", "),
+        ));
     }
-    if let Some(d) = c["created"].as_str().and_then(crate::clock::rfc3339).and_then(|d| crate::clock::utc(d, "%Y-%m-%d %H:%M UTC")) {
+    if let Some(d) = c["created"]
+        .as_str()
+        .and_then(crate::clock::rfc3339)
+        .and_then(|d| crate::clock::utc(d, "%Y-%m-%d %H:%M UTC"))
+    {
         out.push((t!("container_image.created"), d));
     }
-    let sizes: Vec<String> = i.layers.iter().map(|(_, n)| crate::settings::human(*n)).collect();
-    out.push((t!("facts.layers"), format!("{}: {}", i.layers.len(), join(sizes, ", "))));
-    out.push((t!("preview.total_size"), crate::settings::human(i.layers.iter().map(|(_, n)| n).sum())));
+    let sizes: Vec<String> = i
+        .layers
+        .iter()
+        .map(|(_, n)| crate::settings::human(*n))
+        .collect();
+    out.push((
+        t!("facts.layers"),
+        format!("{}: {}", i.layers.len(), join(sizes, ", ")),
+    ));
+    out.push((
+        t!("preview.total_size"),
+        crate::settings::human(i.layers.iter().map(|(_, n)| n).sum()),
+    ));
     let cfg = &c["config"];
-    for (key, label) in [("Entrypoint", "container_image.entrypoint"), ("Cmd", "container_image.cmd")] {
+    for (key, label) in [
+        ("Entrypoint", "container_image.entrypoint"),
+        ("Cmd", "container_image.cmd"),
+    ] {
         let v = strings(&cfg[key]);
         if !v.is_empty() {
             out.push((t!(label), join(v, " ")));
@@ -427,10 +500,14 @@ pub fn facts(path: &Path) -> Option<Vec<(String, String)>> {
         out.push((t!("container_image.env"), join(env, ", ")));
     }
     let keys = |v: &Value| -> Vec<String> {
-        v.as_object().into_iter().flatten().map(|(k, v)| match v.as_str() {
-            Some(s) => format!("{k}={}", cut(s.to_string(), 200)),
-            None => k.clone(),
-        }).collect()
+        v.as_object()
+            .into_iter()
+            .flatten()
+            .map(|(k, v)| match v.as_str() {
+                Some(s) => format!("{k}={}", cut(s.to_string(), 200)),
+                None => k.clone(),
+            })
+            .collect()
     };
     let ports = keys(&cfg["ExposedPorts"]);
     if !ports.is_empty() {
@@ -500,13 +577,20 @@ fn pack_of(head: &[u8]) -> Pack {
 }
 
 fn cap(packed: u64) -> u64 {
-    packed.saturating_mul(UNPACK_RATIO).clamp(UNPACK_FLOOR, UNPACK_MAX)
+    packed
+        .saturating_mul(UNPACK_RATIO)
+        .clamp(UNPACK_FLOOR, UNPACK_MAX)
 }
 
 /// A layer's tar from its start, its compression (gzip, zstd, none) found from its first
 /// bytes, and what it unpacks to capped. With `note`, the places it can be unpacked from again
 /// (`tar_index`) are noted on the way.
-fn layer(store: &Store, name: &str, packed: u64, note: Option<crate::tar_index::Points>) -> io::Result<(Box<dyn Read>, Pack)> {
+fn layer(
+    store: &Store,
+    name: &str,
+    packed: u64,
+    note: Option<crate::tar_index::Points>,
+) -> io::Result<(Box<dyn Read>, Pack)> {
     let mut r = BufReader::new(store.open(name)?);
     let pack = pack_of(r.fill_buf()?);
     let un: Box<dyn Read> = match pack {
@@ -514,18 +598,33 @@ fn layer(store: &Store, name: &str, packed: u64, note: Option<crate::tar_index::
         Pack::Zst => Box::new(crate::tar_index::Zst::new(r, note)),
         Pack::Plain => Box::new(r),
     };
-    Ok((Box::new(Capped { inner: un, left: cap(packed) }), pack))
+    Ok((
+        Box::new(Capped {
+            inner: un,
+            left: cap(packed),
+        }),
+        pack,
+    ))
 }
 
 /// A layer's tar from a noted place on (`p.out` bytes into it).
-fn layer_from(store: &Store, name: &str, packed: u64, pack: Pack, p: &crate::tar_index::Point) -> io::Result<Box<dyn Read>> {
+fn layer_from(
+    store: &Store,
+    name: &str,
+    packed: u64,
+    pack: Pack,
+    p: &crate::tar_index::Point,
+) -> io::Result<Box<dyn Read>> {
     let src = BufReader::new(store.open_at(name, p.file)?);
     let un: Box<dyn Read> = match pack {
         Pack::Gz => Box::new(crate::tar_index::Gz::from(src, p)),
         Pack::Zst => Box::new(crate::tar_index::Zst::from(src, p)),
         Pack::Plain => Box::new(src),
     };
-    Ok(Box::new(Capped { inner: un, left: cap(packed) }))
+    Ok(Box::new(Capped {
+        inner: un,
+        left: cap(packed),
+    }))
 }
 
 /// Where the places a layer of the image at `path` can be unpacked from are kept.
@@ -586,7 +685,10 @@ impl<R: Read> Read for Capped<R> {
             // One byte more says whether it ends here.
             return match self.inner.read(&mut [0])? {
                 0 => Ok(0),
-                _ => Err(io::Error::new(io::ErrorKind::FileTooLarge, t!("container_image.unpacks_too_much"))),
+                _ => Err(io::Error::new(
+                    io::ErrorKind::FileTooLarge,
+                    t!("container_image.unpacks_too_much"),
+                )),
             };
         }
         let n = buf.len().min(self.left.min(usize::MAX as u64) as usize);
@@ -602,13 +704,20 @@ fn clean(name: &str) -> Option<String> {
     if name.contains('\0') || name.len() > 4096 {
         return None;
     }
-    let parts: Vec<&str> = name.split('/').filter(|p| !p.is_empty() && *p != ".").collect();
+    let parts: Vec<&str> = name
+        .split('/')
+        .filter(|p| !p.is_empty() && *p != ".")
+        .collect();
     (!parts.is_empty() && parts.len() <= 64 && !parts.contains(&"..")).then(|| parts.join("/"))
 }
 
 /// What is below `dir` (not `dir` itself), from layers under `layer`, taken away.
 fn remove_below(files: &mut BTreeMap<String, Node>, dir: &str, layer: usize) {
-    let prefix = if dir.is_empty() { String::new() } else { format!("{dir}/") };
+    let prefix = if dir.is_empty() {
+        String::new()
+    } else {
+        format!("{dir}/")
+    };
     let gone: Vec<String> = files
         .range(prefix.clone()..)
         .take_while(|(k, _)| k.starts_with(&prefix))
@@ -623,7 +732,12 @@ fn remove_below(files: &mut BTreeMap<String, Node>, dir: &str, layer: usize) {
 /// The image's layers applied in order into one tree.
 pub(crate) fn tree(path: &Path) -> io::Result<Arc<Tree>> {
     let st = stamp(path)?;
-    if let Some((.., t)) = TREES.lock().unwrap().iter().find(|(p, s, _)| p == path && *s == st) {
+    if let Some((.., t)) = TREES
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(p, s, _)| p == path && *s == st)
+    {
         return Ok(t.clone());
     }
     let o = opened(path)?.ok_or_else(|| bad("no manifest"))?;
@@ -655,7 +769,10 @@ pub(crate) fn tree(path: &Path) -> io::Result<Arc<Tree>> {
 fn kept_tree(file: &Path, o: &Opened) -> Option<Tree> {
     let t: Tree = crate::tar_index::load_json(file)?;
     let fits = t.files.len() <= FILES_MAX
-        && t.files.values().all(|n| n.src.is_none_or(|s| s.layer < o.image.layers.len() && s.size == n.size));
+        && t.files.values().all(|n| {
+            n.src
+                .is_none_or(|s| s.layer < o.image.layers.len() && s.size == n.size)
+        });
     fits.then_some(t)
 }
 
@@ -663,10 +780,17 @@ fn kept_tree(file: &Path, o: &Opened) -> Option<Tree> {
 /// memory, or kept by an earlier run.
 pub(crate) fn tree_known(path: &Path) -> bool {
     let Ok(st) = stamp(path) else { return false };
-    if TREES.lock().unwrap().iter().any(|(p, s, _)| p == path && *s == st) {
+    if TREES
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|(p, s, _)| p == path && *s == st)
+    {
         return true;
     }
-    let Ok(Some(o)) = opened(path) else { return false };
+    let Ok(Some(o)) = opened(path) else {
+        return false;
+    };
     tree_file(path, &o).is_some_and(|f| f.is_file())
 }
 
@@ -693,7 +817,9 @@ fn merge(o: &Opened, path: &Path) -> io::Result<Tree> {
                     t!("container_image.too_many", "n" => FILES_MAX.to_string()),
                 ));
             }
-            let Some(p) = clean(&raw) else { return Ok(true) };
+            let Some(p) = clean(&raw) else {
+                return Ok(true);
+            };
             let (parent, base) = p.rsplit_once('/').unwrap_or(("", &p));
             // Whiteouts: what lower layers have there goes.
             if base == ".wh..wh..opq" {
@@ -701,7 +827,11 @@ fn merge(o: &Opened, path: &Path) -> io::Result<Tree> {
                 return Ok(true);
             }
             if let Some(name) = base.strip_prefix(".wh.") {
-                let path = if parent.is_empty() { name.to_string() } else { format!("{parent}/{name}") };
+                let path = if parent.is_empty() {
+                    name.to_string()
+                } else {
+                    format!("{parent}/{name}")
+                };
                 gone.insert(path, true);
                 return Ok(true);
             }
@@ -718,17 +848,34 @@ fn merge(o: &Opened, path: &Path) -> io::Result<Tree> {
                 layer: l,
             };
             if ty.is_file() || ty.is_gnu_sparse() {
-                let start = spot.data(e.raw_file_position()).filter(|_| !ty.is_gnu_sparse());
+                let start = spot
+                    .data(e.raw_file_position())
+                    .filter(|_| !ty.is_gnu_sparse());
                 node.size = e.size();
-                node.src = Some(Src { layer: l, entry: at, at: start, size: node.size });
+                node.src = Some(Src {
+                    layer: l,
+                    entry: at,
+                    at: start,
+                    size: node.size,
+                });
             } else if ty.is_hard_link() {
                 // Only a file already in the merged tree.
-                let Some(target) = link.as_deref().and_then(clean) else { return Ok(true) };
-                let Some(t) = files.get(&target).filter(|t| !t.dir) else { return Ok(true) };
+                let Some(target) = link.as_deref().and_then(clean) else {
+                    return Ok(true);
+                };
+                let Some(t) = files.get(&target).filter(|t| !t.dir) else {
+                    return Ok(true);
+                };
                 // Its bytes are the target's: counted once, as `du` does (busybox's applets).
-                node = Node { layer: l, linked: true, ..t.clone() };
+                node = Node {
+                    layer: l,
+                    linked: true,
+                    ..t.clone()
+                };
             } else if ty.is_symlink() {
-                let Some(target) = link.filter(|t| !t.contains('\0') && t.len() <= 4096) else { return Ok(true) };
+                let Some(target) = link.filter(|t| !t.contains('\0') && t.len() <= 4096) else {
+                    return Ok(true);
+                };
                 node.link = Some(target);
             } else if !node.dir {
                 // A device or a pipe: not a file to copy out.
@@ -743,7 +890,15 @@ fn merge(o: &Opened, path: &Path) -> io::Result<Tree> {
             while !up.is_empty() {
                 match files.get_mut(up) {
                     Some(n) if n.dir => break,
-                    Some(n) => *n = Node { dir: true, size: 0, src: None, link: None, ..n.clone() },
+                    Some(n) => {
+                        *n = Node {
+                            dir: true,
+                            size: 0,
+                            src: None,
+                            link: None,
+                            ..n.clone()
+                        }
+                    }
                     None => {}
                 }
                 up = up.rsplit_once('/').map_or("", |(a, _)| a);
@@ -772,8 +927,11 @@ fn merge(o: &Opened, path: &Path) -> io::Result<Tree> {
         {
             crate::tar_index::save_points_to(&f, &points.borrow());
         }
-        let roots: Vec<(String, bool)> =
-            gone.iter().filter(|(p, _)| !covered(p)).map(|(p, s)| (p.clone(), *s)).collect();
+        let roots: Vec<(String, bool)> = gone
+            .iter()
+            .filter(|(p, _)| !covered(p))
+            .map(|(p, s)| (p.clone(), *s))
+            .collect();
         for (path, with_itself) in roots {
             if with_itself && files.get(&path).is_some_and(|n| n.layer < l) {
                 files.remove(&path);
@@ -790,23 +948,39 @@ fn merge(o: &Opened, path: &Path) -> io::Result<Tree> {
 /// (`/bin -> usr/bin`), so it can be opened and copied out like the folder. Links to nothing,
 /// round in circles, or to a folder they are in go.
 fn resolve_links(files: &mut BTreeMap<String, Node>) {
-    let links: Vec<String> = files.iter().filter(|(_, n)| n.link.is_some()).map(|(k, _)| k.clone()).collect();
+    let links: Vec<String> = files
+        .iter()
+        .filter(|(_, n)| n.link.is_some())
+        .map(|(k, _)| k.clone())
+        .collect();
     // Past the image's budget, the links left go.
     let mut work = LINK_WORK_MAX;
-    let targets: Vec<Option<String>> = links.iter().map(|at| resolve(files, at, &mut work)).collect();
+    let targets: Vec<Option<String>> = links
+        .iter()
+        .map(|at| resolve(files, at, &mut work))
+        .collect();
     let mut folders = vec![];
     for (at, to) in links.iter().zip(targets) {
         let link = files.remove(at).expect("listed");
         let Some(to) = to else { continue };
         match files.get(&to) {
             Some(n) if !n.dir && n.link.is_none() => {
-                let n = Node { layer: link.layer, modified: link.modified, linked: true, ..n.clone() };
+                let n = Node {
+                    layer: link.layer,
+                    modified: link.modified,
+                    linked: true,
+                    ..n.clone()
+                };
                 files.insert(at.clone(), n);
             }
             Some(n) if n.link.is_some() => {}
             // A folder, also one only named in the paths below it.
             Some(_) => folders.push((at.clone(), to, link)),
-            None if files.range(format!("{to}/")..).next().is_some_and(|(k, _)| k.starts_with(&format!("{to}/"))) => {
+            None if files
+                .range(format!("{to}/")..)
+                .next()
+                .is_some_and(|(k, _)| k.starts_with(&format!("{to}/"))) =>
+            {
                 folders.push((at.clone(), to, link))
             }
             None => {}
@@ -820,10 +994,28 @@ fn resolve_links(files: &mut BTreeMap<String, Node>) {
         if at == to || at.starts_with(&prefix) {
             continue;
         }
-        copies.push((at.clone(), Node { dir: true, size: 0, src: None, link: None, ..link }));
-        for (k, n) in files.range(prefix.clone()..).take_while(|(k, _)| k.starts_with(&prefix)) {
+        copies.push((
+            at.clone(),
+            Node {
+                dir: true,
+                size: 0,
+                src: None,
+                link: None,
+                ..link
+            },
+        ));
+        for (k, n) in files
+            .range(prefix.clone()..)
+            .take_while(|(k, _)| k.starts_with(&prefix))
+        {
             if n.link.is_none() {
-                copies.push((format!("{at}/{}", &k[prefix.len()..]), Node { linked: true, ..n.clone() }));
+                copies.push((
+                    format!("{at}/{}", &k[prefix.len()..]),
+                    Node {
+                        linked: true,
+                        ..n.clone()
+                    },
+                ));
             }
             if files.len() + copies.len() > FILES_MAX {
                 return;
@@ -898,7 +1090,10 @@ pub(crate) fn read_out(
     wanted: &[(Src, PathBuf, u64)],
     write: &dyn Fn(&Path, &mut dyn Read, u64) -> io::Result<()>,
 ) -> io::Result<()> {
-    let picked = wanted.iter().map(|(src, to, secs)| (*src, (to.as_path(), *secs))).collect();
+    let picked = wanted
+        .iter()
+        .map(|(src, to, secs)| (*src, (to.as_path(), *secs)))
+        .collect();
     each(path, picked, &mut |to: &[(&Path, u64)], r| {
         write(to[0].0, r, to[0].1)?;
         // The same bytes under other names (hard links, links to it): from the first.
@@ -935,15 +1130,16 @@ type Take<'a, T> = dyn FnMut(&[T], &mut dyn Read) -> io::Result<bool> + 'a;
 /// from the nearest place before it the layer can be unpacked from (`tar_index`'s points, kept
 /// when the tree was made; a plain layer: at once); others are found by reading their layer
 /// through, once. `f` says whether to go on.
-fn each<T>(
-    path: &Path,
-    wanted: Vec<(Src, T)>,
-    f: &mut Take<'_, T>,
-) -> io::Result<()> {
+fn each<T>(path: &Path, wanted: Vec<(Src, T)>, f: &mut Take<'_, T>) -> io::Result<()> {
     let o = opened(path)?.ok_or_else(|| bad("no manifest"))?;
     let mut by_layer: BTreeMap<usize, BTreeMap<Src, Vec<T>>> = BTreeMap::new();
     for (src, t) in wanted {
-        by_layer.entry(src.layer).or_default().entry(src).or_default().push(t);
+        by_layer
+            .entry(src.layer)
+            .or_default()
+            .entry(src)
+            .or_default()
+            .push(t);
     }
     for (l, want) in by_layer {
         let (name, packed) = o.image.layers.get(l).ok_or_else(|| bad("layer"))?;
@@ -984,7 +1180,9 @@ fn by_place<T>(
             cur = Some((Box::new(o.store.open_at(name, at)?), at));
         } else {
             let p = points.iter().rev().find(|p| p.out > 0 && p.out <= at);
-            let behind = cur.as_ref().is_none_or(|(_, pos)| p.is_some_and(|p| p.out > *pos));
+            let behind = cur
+                .as_ref()
+                .is_none_or(|(_, pos)| p.is_some_and(|p| p.out > *pos));
             if behind {
                 cur = Some(match p {
                     Some(p) => (layer_from(&o.store, name, packed, pack, p)?, p.out),
@@ -994,7 +1192,10 @@ fn by_place<T>(
         }
         let (r, pos) = cur.as_mut().expect("opened above");
         pass(r, at - *pos)?;
-        let mut e = Exact { inner: &mut *r, left: s.size };
+        let mut e = Exact {
+            inner: &mut *r,
+            left: s.size,
+        };
         let go = f(&ts, &mut e)?;
         // What `f` left of it, so the next file is where it is said to be.
         io::copy(&mut e, &mut io::sink())?;
@@ -1017,7 +1218,8 @@ fn by_entry<T>(
     let mut by_entry: HashMap<usize, Src> = want.keys().map(|s| (s.entry, *s)).collect();
     let mut ordinal = 0usize;
     let mut go = true;
-    let r = crate::archive::PaxSized::new(crate::archive::Fwd(layer(&o.store, name, packed, None)?.0));
+    let r =
+        crate::archive::PaxSized::new(crate::archive::Fwd(layer(&o.store, name, packed, None)?.0));
     crate::archive::tar_named(tar::Archive::new(r).entries_with_seek()?, |_, _, e| {
         let at = ordinal;
         ordinal += 1;
@@ -1079,7 +1281,10 @@ pub(crate) mod tests {
 
     fn digest(b: &[u8]) -> String {
         use sha2::Digest;
-        sha2::Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
+        sha2::Sha256::digest(b)
+            .iter()
+            .map(|x| format!("{x:02x}"))
+            .collect()
     }
 
     const CONFIG: &str = r#"{"architecture":"amd64","os":"linux","created":"2026-10-01T12:00:00Z",
@@ -1117,9 +1322,13 @@ pub(crate) mod tests {
             files.push((n, l));
         }
         files.push(("config.json".into(), CONFIG.as_bytes().to_vec()));
-        let m = serde_json::json!([{"Config": "config.json", "RepoTags": ["demo:1"], "Layers": names}]);
+        let m =
+            serde_json::json!([{"Config": "config.json", "RepoTags": ["demo:1"], "Layers": names}]);
         files.push(("manifest.json".into(), m.to_string().into_bytes()));
-        let refs: Vec<(&str, &[u8])> = files.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
+        let refs: Vec<(&str, &[u8])> = files
+            .iter()
+            .map(|(n, b)| (n.as_str(), b.as_slice()))
+            .collect();
         tar_of(&refs)
     }
 
@@ -1144,7 +1353,8 @@ pub(crate) mod tests {
             {"mediaType": "application/vnd.oci.image.manifest.v1+json", "digest": md, "size": mn, "platform": {"os": "unknown", "architecture": "unknown"}}
         ], "annotations": {}}).to_string();
         let mut ix: Value = serde_json::from_str(&ix).unwrap();
-        ix["manifests"][0]["annotations"] = serde_json::json!({"org.opencontainers.image.ref.name": "demo:2"});
+        ix["manifests"][0]["annotations"] =
+            serde_json::json!({"org.opencontainers.image.ref.name": "demo:2"});
         std::fs::write(dir.join("index.json"), ix.to_string()).unwrap();
         std::fs::write(dir.join("oci-layout"), r#"{"imageLayoutVersion":"1.0.0"}"#).unwrap();
     }
@@ -1157,14 +1367,28 @@ pub(crate) mod tests {
     fn layers_merge_with_whiteouts_and_links() {
         let dir = crate::pictures::tests::folder("image-merge");
         let low = tar_of(&[
-            ("etc/", b""), ("etc/os", b"alpine"), ("etc/gone", b"x"), ("var/", b""),
-            ("var/cache/", b""), ("var/cache/a", b"aa"), ("bin/", b""), ("bin/sh", b"#!sh"),
-            ("old/", b""), ("old/f", b"f"),
+            ("etc/", b""),
+            ("etc/os", b"alpine"),
+            ("etc/gone", b"x"),
+            ("var/", b""),
+            ("var/cache/", b""),
+            ("var/cache/a", b"aa"),
+            ("bin/", b""),
+            ("bin/sh", b"#!sh"),
+            ("old/", b""),
+            ("old/f", b"f"),
         ]);
         let high = tar_of(&[
-            ("etc/.wh.gone", b""), ("var/cache/.wh..wh..opq", b""), ("var/cache/b", b"bb"),
-            ("usr/", b""), ("usr/sh -> /bin/sh", b""), ("usr/up -> ../../../../etc/os", b""),
-            ("usr/dir -> /etc", b""), ("etc/me -> ../etc", b""), ("usr/loop -> loop", b""), ("usr/hard => bin/sh", b""),
+            ("etc/.wh.gone", b""),
+            ("var/cache/.wh..wh..opq", b""),
+            ("var/cache/b", b"bb"),
+            ("usr/", b""),
+            ("usr/sh -> /bin/sh", b""),
+            ("usr/up -> ../../../../etc/os", b""),
+            ("usr/dir -> /etc", b""),
+            ("etc/me -> ../etc", b""),
+            ("usr/loop -> loop", b""),
+            ("usr/hard => bin/sh", b""),
             ("old", b"now a file"),
         ]);
         let img = dir.join("demo.tar");
@@ -1173,7 +1397,23 @@ pub(crate) mod tests {
         let t = tree(&img).unwrap();
         assert_eq!(
             names(&t),
-            ["bin", "bin/sh", "etc", "etc/os", "old", "usr", "usr/dir", "usr/dir/os", "usr/hard", "usr/sh", "usr/up", "var", "var/cache", "var/cache/b", "zst.txt"]
+            [
+                "bin",
+                "bin/sh",
+                "etc",
+                "etc/os",
+                "old",
+                "usr",
+                "usr/dir",
+                "usr/dir/os",
+                "usr/hard",
+                "usr/sh",
+                "usr/up",
+                "var",
+                "var/cache",
+                "var/cache/b",
+                "zst.txt"
+            ]
         );
         // Links lead inside the image only, `..` stopping at its top.
         assert_eq!(t.files["usr/up"].src, t.files["etc/os"].src);
@@ -1188,9 +1428,15 @@ pub(crate) mod tests {
         let f = facts(&img).unwrap();
         let v = |k: &str| f.iter().find(|(l, _)| l == &t!(k)).map(|(_, v)| v.clone());
         assert_eq!(v("container_image.tags").as_deref(), Some("demo:1"));
-        assert_eq!(v("container_image.platform").as_deref(), Some("linux/amd64"));
+        assert_eq!(
+            v("container_image.platform").as_deref(),
+            Some("linux/amd64")
+        );
         assert_eq!(v("container_image.ports").as_deref(), Some("80/tcp"));
-        assert_eq!(v("container_image.created").as_deref(), Some("2026-10-01 12:00 UTC"));
+        assert_eq!(
+            v("container_image.created").as_deref(),
+            Some("2026-10-01 12:00 UTC")
+        );
         assert_eq!(title(&img).as_deref(), Some("demo:1"));
         assert!(crate::archive::read_only(&img));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1202,13 +1448,24 @@ pub(crate) mod tests {
     fn folder_sizes_count_a_linked_file_once() {
         let dir = crate::pictures::tests::folder("image-link-sizes");
         let layer = tar_of(&[
-            ("bin/", b""), ("bin/busybox", b"0123456789"), ("bin/ls -> busybox", b""), ("bin/cat -> /bin/busybox", b""), ("bin/sh => bin/busybox", b""),
-            ("usr/", b""), ("usr/bin -> /bin", b""), ("etc/", b""), ("etc/os", b"alpine"),
+            ("bin/", b""),
+            ("bin/busybox", b"0123456789"),
+            ("bin/ls -> busybox", b""),
+            ("bin/cat -> /bin/busybox", b""),
+            ("bin/sh => bin/busybox", b""),
+            ("usr/", b""),
+            ("usr/bin -> /bin", b""),
+            ("etc/", b""),
+            ("etc/os", b"alpine"),
         ]);
         let img = dir.join("alpine.tar");
         std::fs::write(&img, docker_tar(&[layer])).unwrap();
         let size = |inner: &str, name: &str| {
-            crate::archive::list_in(&img, inner).unwrap().into_iter().find(|e| e.name == name).map(|e| e.size)
+            crate::archive::list_in(&img, inner)
+                .unwrap()
+                .into_iter()
+                .find(|e| e.name == name)
+                .map(|e| e.size)
         };
         assert_eq!(size("bin", "ls"), Some(10), "a link shows as its file");
         assert_eq!(size("bin", "sh"), Some(10), "a hard link too");
@@ -1222,9 +1479,15 @@ pub(crate) mod tests {
     fn hostile_paths_stay_inside() {
         let dir = crate::pictures::tests::folder("image-hostile");
         let evil = tar_of(&[
-            ("../../escape", b"x"), ("/abs", b"abs"), ("a/../../b", b"x"), ("ok/./f", b"f"),
-            ("ok/out -> ../../../../etc/passwd", b""), ("ok/hl => ../../etc/passwd", b""),
-            ("ok/self -> self", b""), ("ok/a -> b", b""), ("ok/b -> a", b""),
+            ("../../escape", b"x"),
+            ("/abs", b"abs"),
+            ("a/../../b", b"x"),
+            ("ok/./f", b"f"),
+            ("ok/out -> ../../../../etc/passwd", b""),
+            ("ok/hl => ../../etc/passwd", b""),
+            ("ok/self -> self", b""),
+            ("ok/a -> b", b""),
+            ("ok/b -> a", b""),
         ]);
         let img = dir.join("evil.tar");
         std::fs::write(&img, docker_tar(&[evil])).unwrap();
@@ -1241,7 +1504,10 @@ pub(crate) mod tests {
     #[test]
     fn spoiled_images_fail_without_panic() {
         let dir = crate::pictures::tests::folder("image-spoiled");
-        let good = docker_tar(&[tar_of(&[("a/b.txt", b"b")]), tar_of(&[("a/.wh.b.txt", b""), ("c -> a", b"")])]);
+        let good = docker_tar(&[
+            tar_of(&[("a/b.txt", b"b")]),
+            tar_of(&[("a/.wh.b.txt", b""), ("c -> a", b"")]),
+        ]);
         let n = std::cell::Cell::new(0);
         crate::pictures::tests::hostile(&good, |b| {
             n.set(n.get() + 1);
@@ -1257,7 +1523,10 @@ pub(crate) mod tests {
         std::fs::write(&p, tar_of(&[("manifest.json", m.to_string().as_bytes())])).unwrap();
         assert!(!is_image(&p));
         let (l, _) = crate::archive::list(&p, 10).unwrap();
-        assert_eq!(l.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["manifest.json"]);
+        assert_eq!(
+            l.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
+            ["manifest.json"]
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1275,14 +1544,20 @@ pub(crate) mod tests {
         let dir = crate::pictures::tests::folder("image-index-loop");
         oci_dir(&dir, &[tar_of(&[("a.txt", b"a")])]);
         // A nested index that names itself a thousand times, and the real manifest.
-        let ix: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("index.json")).unwrap()).unwrap();
+        let ix: Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("index.json")).unwrap())
+                .unwrap();
         let real = ix["manifests"][0].clone();
         let me = "sha256:".to_string() + &"0".repeat(64);
         let mut loopy = serde_json::json!({"schemaVersion": 2, "manifests": [real]});
         for _ in 0..1000 {
             loopy["manifests"].as_array_mut().unwrap().push(serde_json::json!({"mediaType": "application/vnd.oci.image.index.v1+json", "digest": me}));
         }
-        std::fs::write(dir.join("blobs/sha256").join("0".repeat(64)), loopy.to_string()).unwrap();
+        std::fs::write(
+            dir.join("blobs/sha256").join("0".repeat(64)),
+            loopy.to_string(),
+        )
+        .unwrap();
         let top = serde_json::json!({"schemaVersion": 2, "manifests": [{"mediaType": "application/vnd.oci.image.index.v1+json", "digest": me}]});
         std::fs::write(dir.join("index.json"), top.to_string()).unwrap();
         let ix = dir.join("index.json");
@@ -1308,7 +1583,11 @@ pub(crate) mod tests {
         for i in 0..100_000 {
             // Half in folders of their own, half (again and again) in the lower tree's.
             let depth = 1 + i % 59;
-            let at = if i % 2 == 0 { format!("{}/o{i}", deep[..=depth].join("/")) } else { deep[..=depth].join("/") };
+            let at = if i % 2 == 0 {
+                format!("{}/o{i}", deep[..=depth].join("/"))
+            } else {
+                deep[..=depth].join("/")
+            };
             high.push((format!("{at}/.wh..wh..opq"), vec![]));
         }
         high.push(("l0 -> d0/f0".into(), vec![]));
@@ -1324,7 +1603,10 @@ pub(crate) mod tests {
         quick(20, || {
             let t = tree(&img).unwrap();
             assert!(t.files.contains_key("d0/f0") && t.files.contains_key("l0"));
-            assert!(!t.files.contains_key("d0/d1/f1"), "an opaque folder takes away what was below");
+            assert!(
+                !t.files.contains_key("d0/d1/f1"),
+                "an opaque folder takes away what was below"
+            );
             // Each hop adds parts: a chain past the caps is left out, not followed for ever.
             assert!(!t.files.contains_key("l1999"));
         });
@@ -1334,10 +1616,16 @@ pub(crate) mod tests {
     #[test]
     fn a_layer_bomb_is_stopped() {
         // 3 GiB of zeros packs to a few MB: far past 200 times that.
-        let mut c = Capped { inner: io::repeat(0).take(3 << 30), left: UNPACK_FLOOR };
+        let mut c = Capped {
+            inner: io::repeat(0).take(3 << 30),
+            left: UNPACK_FLOOR,
+        };
         let e = io::copy(&mut c, &mut io::sink()).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::FileTooLarge);
-        let mut ok = Capped { inner: io::repeat(0).take(10), left: 10 };
+        let mut ok = Capped {
+            inner: io::repeat(0).take(10),
+            left: 10,
+        };
         assert_eq!(io::copy(&mut ok, &mut io::sink()).unwrap(), 10);
     }
 
@@ -1350,7 +1638,10 @@ pub(crate) mod tests {
         assert!(layout_index(&ix) && crate::archive::opens(&ix));
         let f = facts(&ix).unwrap();
         let v = |k: &str| f.iter().find(|(l, _)| l == &t!(k)).map(|(_, v)| v.clone());
-        assert_eq!(v("container_image.platforms").as_deref(), Some("linux/amd64, linux/arm64/v8"));
+        assert_eq!(
+            v("container_image.platforms").as_deref(),
+            Some("linux/amd64, linux/arm64/v8")
+        );
         assert_eq!(v("container_image.tags").as_deref(), Some("demo:2"));
         let (entries, _) = crate::archive::listing(&ix, "").unwrap();
         assert!(entries.iter().any(|e| e.name == "hello.txt" && e.size == 2));
@@ -1375,11 +1666,20 @@ pub(crate) mod tests {
         use crate::enter::{Enter, Place, enter};
         assert_eq!(enter(&ix, false, Place::Archive), Enter::Image);
         // An index.json with no oci-layout beside it is a file.
-        assert_eq!(enter(&zip.join("index.json"), false, Place::Archive), Enter::Other);
+        assert_eq!(
+            enter(&zip.join("index.json"), false, Place::Archive),
+            Enter::Other
+        );
         let (entries, _) = crate::archive::listing(&zip, "rocket/index.json").unwrap();
-        assert!(entries.iter().any(|e| e.name == "hello.txt" && e.size == 2), "{:?}", entries.iter().map(|e| &e.name).collect::<Vec<_>>());
+        assert!(
+            entries.iter().any(|e| e.name == "hello.txt" && e.size == 2),
+            "{:?}",
+            entries.iter().map(|e| &e.name).collect::<Vec<_>>()
+        );
         // Inside it nothing is changed, as in any archive inside an archive; beside it, the zip is.
-        assert!(crate::archive::nested_dir(&ix) && !crate::archive::nested_dir(&zip.join("rocket")));
+        assert!(
+            crate::archive::nested_dir(&ix) && !crate::archive::nested_dir(&zip.join("rocket"))
+        );
         let copy = crate::archive::peek(&zip.join("rocket/index.json/hello.txt")).unwrap();
         assert_eq!(std::fs::read(copy).unwrap(), b"hi");
         let _ = std::fs::remove_dir_all(&dir);
@@ -1393,7 +1693,11 @@ pub(crate) mod tests {
                 x ^= x << 13;
                 x ^= x >> 17;
                 x ^= x << 5;
-                if i % 7 < 4 { b"the quick brown fox "[i % 20] } else { (x % 40) as u8 + b'0' }
+                if i % 7 < 4 {
+                    b"the quick brown fox "[i % 20]
+                } else {
+                    (x % 40) as u8 + b'0'
+                }
             })
             .collect()
     }
@@ -1407,21 +1711,35 @@ pub(crate) mod tests {
         let dir = crate::pictures::tests::folder("image-seek");
         // 12 MB of files in a gzip layer and in a zstd layer of 1 MB frames: far apart enough
         // for places to unpack from between them.
-        let files: Vec<(String, Vec<u8>)> = (0..8).map(|i| (format!("big/f{i}.txt"), text(1_500_000, i))).collect();
-        let refs: Vec<(&str, &[u8])> = files.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
+        let files: Vec<(String, Vec<u8>)> = (0..8)
+            .map(|i| (format!("big/f{i}.txt"), text(1_500_000, i)))
+            .collect();
+        let refs: Vec<(&str, &[u8])> = files
+            .iter()
+            .map(|(n, b)| (n.as_str(), b.as_slice()))
+            .collect();
         let plain = tar_of(&refs);
         let frames: Vec<u8> = plain.chunks(1 << 20).flat_map(zst).collect();
         let low = tar_of(&[("etc/", b""), ("etc/os", b"alpine")]);
         let img = dir.join("seek.tar");
         let mut packed = flate2::write::GzEncoder::new(vec![], flate2::Compression::default());
         io::Write::write_all(&mut packed, &plain).unwrap();
-        std::fs::write(&img, docker_tar_of(&[low, packed.finish().unwrap(), frames])).unwrap();
+        std::fs::write(
+            &img,
+            docker_tar_of(&[low, packed.finish().unwrap(), frames]),
+        )
+        .unwrap();
         let t = tree(&img).unwrap();
         let o = opened(&img).unwrap().unwrap();
         assert!(tree_file(&img, &o).unwrap().is_file(), "the tree is kept");
         for (name, _) in &o.image.layers[1..] {
-            let p = crate::tar_index::load_points_from(&points_file(&img, &o.store, name).unwrap()).expect("points kept");
-            assert!(p.iter().filter(|p| p.out > 0).count() >= 2, "{name}: {}", p.len());
+            let p = crate::tar_index::load_points_from(&points_file(&img, &o.store, name).unwrap())
+                .expect("points kept");
+            assert!(
+                p.iter().filter(|p| p.out > 0).count() >= 2,
+                "{name}: {}",
+                p.len()
+            );
         }
         assert!(t.files["big/f7.txt"].src.unwrap().at.is_some());
         // Each file comes out whole, from the place before it, in either layer.
@@ -1442,7 +1760,11 @@ pub(crate) mod tests {
         assert!(std::fs::read(all.join("seek/big/f5.txt")).unwrap() == files[5].1);
         // Damaged points are not followed: the layer is unpacked from its start.
         for (name, _) in &o.image.layers[1..] {
-            std::fs::write(points_file(&img, &o.store, name).unwrap(), b"CXSEEK1\nrubbish").unwrap();
+            std::fs::write(
+                points_file(&img, &o.store, name).unwrap(),
+                b"CXSEEK1\nrubbish",
+            )
+            .unwrap();
         }
         check("damaged");
         // A later run reads the kept tree, not the layers.
@@ -1456,25 +1778,48 @@ pub(crate) mod tests {
         assert!(tree(&img).unwrap().files.contains_key("etc/kept"));
         // One naming a layer the image does not have is no tree of it.
         let mut wrong = saved;
-        wrong.files.get_mut("etc/kept").unwrap().src.as_mut().unwrap().layer = 9;
+        wrong
+            .files
+            .get_mut("etc/kept")
+            .unwrap()
+            .src
+            .as_mut()
+            .unwrap()
+            .layer = 9;
         crate::tar_index::save_json(&kept, &wrong);
         forget(&img);
         assert!(!tree(&img).unwrap().files.contains_key("etc/kept"));
         // Search: the merged files by name, and their bytes.
         let size = std::fs::metadata(&img).unwrap().len();
-        let names: Vec<String> = crate::archive::search_entries(&img, size).unwrap().into_iter().map(|e| e.name).collect();
+        let names: Vec<String> = crate::archive::search_entries(&img, size)
+            .unwrap()
+            .into_iter()
+            .map(|e| e.name)
+            .collect();
         assert!(names.contains(&"big/f3.txt".to_string()) && names.contains(&"etc/os".to_string()));
-        assert!(!names.iter().any(|n| n.starts_with("blobs/")), "never the blobs");
+        assert!(
+            !names.iter().any(|n| n.starts_with("blobs/")),
+            "never the blobs"
+        );
         let mut got = vec![];
-        crate::archive::search_read(&img, size, &|n, _| n.ends_with("f2.txt") || n == "etc/os", &|_| false, &mut |n, r| {
-            let mut b = vec![];
-            r.read_to_end(&mut b).unwrap();
-            got.push((n[0].to_string(), b));
-            true
-        })
+        crate::archive::search_read(
+            &img,
+            size,
+            &|n, _| n.ends_with("f2.txt") || n == "etc/os",
+            &|_| false,
+            &mut |n, r| {
+                let mut b = vec![];
+                r.read_to_end(&mut b).unwrap();
+                got.push((n[0].to_string(), b));
+                true
+            },
+        )
         .unwrap();
         assert_eq!(got.len(), 2);
-        assert!(got.iter().any(|(n, b)| n == "big/f2.txt" && *b == files[2].1));
+        assert!(
+            got.iter()
+                .any(|(n, b)| n == "big/f2.txt" && *b == files[2].1)
+        );
         assert!(got.iter().any(|(n, b)| n == "etc/os" && b == b"alpine"));
         // Changed: neither its tree nor its points are taken for the new one.
         std::fs::write(&img, docker_tar_of(&[tar_of(&[("new.txt", b"new")])])).unwrap();

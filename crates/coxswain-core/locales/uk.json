@@ -5829,5 +5829,11 @@
  "plugins.picture_too_large": "зображення завелике для попереднього перегляду ({size})",
  "plugins.more_columns": "ще {n} стовпців",
  "disk.report.error.plugin": "цей плагін зазнав невдачі п'ять разів: до наступного перегляду він більше не читає файлів",
- "disk.report.error.plugins_unknown": "не вдалося прочитати вибір плагінів: файли, які читають плагіни, лишаються як є"
+ "disk.report.error.plugins_unknown": "не вдалося прочитати вибір плагінів: файли, які читають плагіни, лишаються як є",
+ "preview.open_again": "Відкрити знову",
+ "preview.desktop_only": "Лише настільна програма",
+ "preview.may_propose": "Може пропонувати зміни у файлах",
+ "preview.save": "Зберегти",
+ "preview.discard": "Відкинути",
+ "preview.at_least": "щонайменше {count}"
 }

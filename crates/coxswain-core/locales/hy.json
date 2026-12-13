@@ -5626,5 +5626,11 @@
  "plugins.picture_too_large": "նկարը չափազանց մեծ է նախադիտման համար ({size})",
  "plugins.more_columns": "ևս {n} սյունակ",
  "disk.report.error.plugin": "այս հավելումը հինգ անգամ ձախողվեց․ այն այլևս ֆայլ չի կարդա մինչև հաջորդ զննումը",
- "disk.report.error.plugins_unknown": "հավելումների ընտրությունները չհաջողվեց կարդալ․ նրանց կարդացած ֆայլերը մնում են ինչպես կան"
+ "disk.report.error.plugins_unknown": "հավելումների ընտրությունները չհաջողվեց կարդալ․ նրանց կարդացած ֆայլերը մնում են ինչպես կան",
+ "preview.open_again": "Կրկին բացել",
+ "preview.desktop_only": "Միայն աշխատասեղանի ծրագիր",
+ "preview.may_propose": "Կարող է առաջարկել ֆայլերի փոփոխություններ",
+ "preview.save": "Պահպանել",
+ "preview.discard": "Չեղարկել",
+ "preview.at_least": "առնվազն {count}"
 }

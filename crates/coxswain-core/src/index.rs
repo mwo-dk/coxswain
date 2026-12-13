@@ -253,7 +253,13 @@ impl Index {
     /// `scan` at `depth` below a root. From `sizes::DEEP` levels down one thread goes on alone:
     /// each parallel level nests rayon's frames, and those of the jobs it takes while it waits,
     /// on its worker's stack, and a deep tree overflowed it.
-    fn scan_at(&self, dir: &Path, before: Option<&Index>, look: bool, depth: usize) -> Vec<Scanned> {
+    fn scan_at(
+        &self,
+        dir: &Path,
+        before: Option<&Index>,
+        look: bool,
+        depth: usize,
+    ) -> Vec<Scanned> {
         let mut out = self.scan_one(dir);
         let one = |s: &mut Scanned| {
             let path = dir.join(&s.name);
@@ -264,9 +270,8 @@ impl Index {
                 Index::open_up(&path, s, before);
             }
         };
-        let wanted = |s: &&mut Scanned| {
-            s.is_dir || look && crate::archive::is_archive_in(dir, &s.name)
-        };
+        let wanted =
+            |s: &&mut Scanned| s.is_dir || look && crate::archive::is_archive_in(dir, &s.name);
         if depth >= crate::sizes::DEEP {
             // A plain loop: each level of a very deep tree costs only this frame and `one`'s,
             // not those of an iterator's adapters too (a debug build's stack, on Windows).
@@ -741,7 +746,11 @@ impl Index {
                 .path(id)
                 .map(|p| p.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/"))
                 .unwrap_or_default();
-            if q.case { s.into_bytes() } else { lowercase(&s) }
+            if q.case {
+                s.into_bytes()
+            } else {
+                lowercase(&s)
+            }
         };
         if !q.takes(name, n.flags & DIR != 0, full) {
             return false;
@@ -1136,8 +1145,13 @@ impl Query {
                 }
                 Pat::Sub(f, false) => f.find(name).is_some(),
                 Pat::Glob(g, false) => glob(g, name),
-                Pat::Sub(f, true) => f.find(path.get_or_insert_with(|| full.take().map(|f| f()).unwrap_or_default())).is_some(),
-                Pat::Glob(g, true) => glob(g, path.get_or_insert_with(|| full.take().map(|f| f()).unwrap_or_default())),
+                Pat::Sub(f, true) => f
+                    .find(path.get_or_insert_with(|| full.take().map(|f| f()).unwrap_or_default()))
+                    .is_some(),
+                Pat::Glob(g, true) => glob(
+                    g,
+                    path.get_or_insert_with(|| full.take().map(|f| f()).unwrap_or_default()),
+                ),
             });
             if hit == term.neg {
                 return false;
@@ -1184,9 +1198,20 @@ pub fn matcher(query: &str) -> Option<impl Fn(&Path) -> bool> {
     let q = Query::parse(query);
     (!q.terms.is_empty()).then(move || {
         move |p: &Path| {
-            let fold = |s: &str| if q.case { s.as_bytes().to_vec() } else { lowercase(s) };
-            let name = p.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
-            q.takes(&fold(&name), false, || fold(&p.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/")))
+            let fold = |s: &str| {
+                if q.case {
+                    s.as_bytes().to_vec()
+                } else {
+                    lowercase(s)
+                }
+            };
+            let name = p
+                .file_name()
+                .map(|n| n.to_string_lossy())
+                .unwrap_or_default();
+            q.takes(&fold(&name), false, || {
+                fold(&p.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/"))
+            })
         }
     })
 }
@@ -1311,7 +1336,9 @@ impl Service {
     pub fn cover(&self) -> (Vec<PathBuf>, Vec<String>) {
         let ix = self.index.read().unwrap();
         let roots = if self.every_drive {
-            (b'A'..=b'Z').map(|d| PathBuf::from(format!("{}:\\", d as char))).collect()
+            (b'A'..=b'Z')
+                .map(|d| PathBuf::from(format!("{}:\\", d as char)))
+                .collect()
         } else {
             ix.roots.clone()
         };
@@ -1445,7 +1472,8 @@ impl Service {
                 // made in it meanwhile is found by that read, and watched in turn.
                 for _ in 0..8 {
                     let Some(w) = watcher.as_mut() else { break };
-                    if new_dirs.is_empty() || !watch_new(w, &new_dirs, &roots, &exclude, &mut left) {
+                    if new_dirs.is_empty() || !watch_new(w, &new_dirs, &roots, &exclude, &mut left)
+                    {
                         break;
                     }
                     let again: HashSet<PathBuf> = new_dirs.into_iter().collect();
@@ -1610,7 +1638,13 @@ pub(crate) fn walk_reaches(roots: &[PathBuf], exclude: &[String], path: &Path) -
     roots.iter().any(|r| {
         path.starts_with(r)
             && path.ancestors().take_while(|a| a != r).all(|a| {
-                !excluded(exclude, a, &a.file_name().map(|n| n.to_string_lossy()).unwrap_or_default())
+                !excluded(
+                    exclude,
+                    a,
+                    &a.file_name()
+                        .map(|n| n.to_string_lossy())
+                        .unwrap_or_default(),
+                )
             })
     })
 }
@@ -1770,7 +1804,12 @@ mod tests {
     fn saves_at_once_leave_one_whole_index() {
         let d = tree("two-saves");
         let a = Index::build(std::slice::from_ref(&d), &[], None, None);
-        let b = Index::build(std::slice::from_ref(&d), &["skip".into(), "docs".into()], None, None);
+        let b = Index::build(
+            std::slice::from_ref(&d),
+            &["skip".into(), "docs".into()],
+            None,
+            None,
+        );
         assert_ne!(a.len(), b.len());
         let p = Path::new("cache/index.bin");
         let (one, two) = (crate::fs::passing(p), crate::fs::passing(p));
@@ -2194,7 +2233,12 @@ mod tests {
     fn index_leaves_other_apps_data_alone() {
         // The test home's ~/Library, filled as a Mac's is.
         let lib = crate::dirs::home_dir().unwrap().join("Library");
-        for d in ["Containers/com.x/Data", "Caches/app/blobs", "Mail/V10/box", "CloudStorage/a/b"] {
+        for d in [
+            "Containers/com.x/Data",
+            "Caches/app/blobs",
+            "Mail/V10/box",
+            "CloudStorage/a/b",
+        ] {
             fs::create_dir_all(lib.join(d)).unwrap();
         }
         let ix = Index::build(std::slice::from_ref(&lib), &[], None, None);

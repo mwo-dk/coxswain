@@ -63,7 +63,9 @@ impl Op {
     }
 
     pub fn from_id(id: &str) -> Option<Op> {
-        [Op::AdocPdf, Op::DrawioPng, Op::DrawioSvg, Op::DrawioPdf].into_iter().find(|o| o.id() == id)
+        [Op::AdocPdf, Op::DrawioPng, Op::DrawioSvg, Op::DrawioPdf]
+            .into_iter()
+            .find(|o| o.id() == id)
     }
 
     /// Its tool: `ADOC` or `DRAWIO`.
@@ -87,32 +89,57 @@ impl Op {
 
     /// Does it take `path`?
     pub fn takes(self, path: &Path) -> bool {
-        if self == Op::AdocPdf { is_adoc(path) } else { is_drawio(path) }
+        if self == Op::AdocPdf {
+            is_adoc(path)
+        } else {
+            is_drawio(path)
+        }
     }
 }
 
 /// An AsciiDoc document, by its name.
 pub fn is_adoc(path: &Path) -> bool {
-    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("adoc") || e.eq_ignore_ascii_case("asciidoc"))
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("adoc") || e.eq_ignore_ascii_case("asciidoc"))
 }
 
 /// A draw.io diagram, by its name: `.drawio`, `.dio`, or a picture with the diagram in it,
 /// `.drawio.svg` and `.drawio.png`.
 pub fn is_drawio(path: &Path) -> bool {
-    let n = path.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
-    [".drawio", ".dio", ".drawio.svg", ".drawio.png"].iter().any(|e| n.ends_with(e))
+    let n = path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_lowercase();
+    [".drawio", ".dio", ".drawio.svg", ".drawio.png"]
+        .iter()
+        .any(|e| n.ends_with(e))
 }
 
 /// The name without its diagram ending: `flow` of `flow.drawio.svg`, `guide` of `guide.adoc`.
 fn stem(path: &Path) -> String {
-    let n = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let n = path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
     let lower = n.to_lowercase();
-    for e in [".drawio.svg", ".drawio.png", ".drawio", ".dio", ".asciidoc", ".adoc"] {
+    for e in [
+        ".drawio.svg",
+        ".drawio.png",
+        ".drawio",
+        ".dio",
+        ".asciidoc",
+        ".adoc",
+    ] {
         if lower.ends_with(e) && n.len() > e.len() {
             return n[..n.len() - e.len()].to_string();
         }
     }
-    path.file_stem().unwrap_or_default().to_string_lossy().into_owned()
+    path.file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// Where a result of `file` goes: `flow.png`, or for one page of several `flow - Detail.png`;
@@ -125,7 +152,13 @@ pub fn target(file: &Path, op: Op, page: Option<&str>) -> PathBuf {
     };
     let ext = op.ext();
     (1..)
-        .map(|n| dir.join(if n == 1 { format!("{base}.{ext}") } else { format!("{base} {n}.{ext}") }))
+        .map(|n| {
+            dir.join(if n == 1 {
+                format!("{base}.{ext}")
+            } else {
+                format!("{base} {n}.{ext}")
+            })
+        })
         .find(|p| !p.exists() && p != file)
         .expect("a free name")
 }
@@ -133,7 +166,17 @@ pub fn target(file: &Path, op: Op, page: Option<&str>) -> PathBuf {
 /// A page's name as part of a file name: no separators, no characters Windows refuses, no
 /// control characters, 60 characters at most.
 fn safe_name(page: &str) -> String {
-    let s: String = page.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '_' } else { c }).take(60).collect();
+    let s: String = page
+        .chars()
+        .map(|c| {
+            if c.is_control() || "/\\:*?\"<>|".contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .take(60)
+        .collect();
     let s = s.trim().trim_matches('.').to_string();
     if s.is_empty() { "_".into() } else { s }
 }
@@ -142,7 +185,11 @@ fn safe_name(page: &str) -> String {
 #[derive(Clone, Debug, PartialEq)]
 pub enum How {
     Local(PathBuf),
-    Container { rt: &'static str, path: PathBuf, image: String },
+    Container {
+        rt: &'static str,
+        path: PathBuf,
+        image: String,
+    },
 }
 
 /// The way `tool` runs here, or why it cannot: what to install, which setting to change.
@@ -154,10 +201,18 @@ pub fn how(cfg: &PreviewConfig, tool: &str) -> Result<How, String> {
     let pref = pref.as_str();
     // draw.io only in its container: an installed draw.io, unsealed, could read any file of
     // yours a diagram points at (a picture, a stencil, a link) into what it makes.
-    let local = if tool == ADOC { crate::tools::which("asciidoctor-pdf").map(How::Local) } else { None };
+    let local = if tool == ADOC {
+        crate::tools::which("asciidoctor-pdf").map(How::Local)
+    } else {
+        None
+    };
     let image = cfg.images.get(tool).filter(|i| !i.is_empty()).cloned();
     let container = match (crate::tools::container_runtime(cfg), &image) {
-        (Some((rt, path)), Some(image)) => Some(How::Container { rt, path, image: image.clone() }),
+        (Some((rt, path)), Some(image)) => Some(How::Container {
+            rt,
+            path,
+            image: image.clone(),
+        }),
         _ => None,
     };
     let found = match pref {
@@ -181,8 +236,16 @@ pub fn how(cfg: &PreviewConfig, tool: &str) -> Result<How, String> {
         } else {
             crate::tools::no_runtime()
         };
-        let needs = t!(if tool == ADOC { "export.needs_adoc" } else { "export.needs_drawio" });
-        [needs, install, container].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ")
+        let needs = t!(if tool == ADOC {
+            "export.needs_adoc"
+        } else {
+            "export.needs_drawio"
+        });
+        [needs, install, container]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
     })
 }
 
@@ -190,14 +253,19 @@ pub fn how(cfg: &PreviewConfig, tool: &str) -> Result<How, String> {
 /// size when the image is not there yet. The bool: a pull it makes.
 pub fn about(how: &How) -> (String, bool) {
     match how {
-        How::Local(p) => (t!("export.runs_local", "program" => p.file_name().unwrap_or_default().to_string_lossy()), false),
+        How::Local(p) => (
+            t!("export.runs_local", "program" => p.file_name().unwrap_or_default().to_string_lossy()),
+            false,
+        ),
         How::Container { rt, path, image } => {
             let runs = t!("export.runs_container", "runtime" => *rt, "image" => crate::images::short(image));
             if crate::tools::image_size(path, image).is_some() {
                 return (runs, false);
             }
             let pull = match crate::images::download(image) {
-                Some(size) => t!("convert.first_run_pulls_large", "image" => crate::images::short(image), "size" => size),
+                Some(size) => {
+                    t!("convert.first_run_pulls_large", "image" => crate::images::short(image), "size" => size)
+                }
                 None => t!("convert.first_run_pulls", "image" => crate::images::short(image)),
             };
             (format!("{runs} {pull}."), true)
@@ -207,9 +275,16 @@ pub fn about(how: &How) -> (String, bool) {
 
 /// The question before a run: what it writes, and where.
 pub fn confirm(op: Op, files: &[PathBuf]) -> String {
-    let name = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let name = |p: &Path| {
+        p.file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
+    };
     match (op, files) {
-        (Op::AdocPdf, [one]) => t!("export.confirm_adoc_one", "name" => name(one), "target" => name(&target(one, op, None))),
+        (Op::AdocPdf, [one]) => {
+            t!("export.confirm_adoc_one", "name" => name(one), "target" => name(&target(one, op, None)))
+        }
         (Op::AdocPdf, many) => t!("export.confirm_adoc_many", "n" => many.len()),
         (_, [one]) => t!("export.confirm_drawio_one", "name" => name(one), "format" => op.label()),
         (_, many) => t!("export.confirm_drawio_many", "n" => many.len(), "format" => op.label()),
@@ -255,9 +330,20 @@ static N: AtomicUsize = AtomicUsize::new(0);
 /// One file. A folder that cannot be written to says so before the program starts (a probe
 /// file, removed at once); each result's name is taken only when it is written, with
 /// `create_new`, so nothing is overwritten and a stopped run leaves nothing.
-fn run(cfg: &PreviewConfig, how: &How, op: Op, file: &Path, stop: &AtomicBool, said: &mut impl FnMut(Said)) -> Result<Vec<PathBuf>, String> {
+fn run(
+    cfg: &PreviewConfig,
+    how: &How,
+    op: Op,
+    file: &Path,
+    stop: &AtomicBool,
+    said: &mut impl FnMut(Said),
+) -> Result<Vec<PathBuf>, String> {
     let probe = target(file, op, None);
-    std::fs::OpenOptions::new().write(true).create_new(true).open(&probe).map_err(|e| format!("{}: {e}", probe.display()))?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)
+        .map_err(|e| format!("{}: {e}", probe.display()))?;
     let _ = std::fs::remove_file(&probe);
     if let How::Container { path, image, .. } = how {
         pull(path, image, stop, said)?;
@@ -267,16 +353,29 @@ fn run(cfg: &PreviewConfig, how: &How, op: Op, file: &Path, stop: &AtomicBool, s
     let made: Vec<(PathBuf, Option<String>)> = if op == Op::AdocPdf {
         let doc = adoc_for_pdf(cfg, &read_most(file)?);
         let out = scratch.0.join("out.pdf");
-        go(adoc_command(how, file, &scratch.0)?, how, Some(doc.into_bytes()), Some(&out), stop, said)?;
+        go(
+            adoc_command(how, file, &scratch.0)?,
+            how,
+            Some(doc.into_bytes()),
+            Some(&out),
+            stop,
+            said,
+        )?;
         vec![(out, None)]
     } else {
         // draw.io gets the diagram as read here, a plain `.drawio`, in a folder of its own.
         let xml = drawio_xml(file);
-        let input = scratch.0.join("in").join(if xml.is_some() { "in.drawio".to_string() } else { format!("in{}", drawio_ending(file)) });
+        let input = scratch.0.join("in").join(if xml.is_some() {
+            "in.drawio".to_string()
+        } else {
+            format!("in{}", drawio_ending(file))
+        });
         std::fs::create_dir_all(input.parent().unwrap()).map_err(|e| e.to_string())?;
         match &xml {
             Some(x) => std::fs::write(&input, x).map_err(|e| e.to_string())?,
-            None => std::fs::copy(file, &input).map(drop).map_err(|e| format!("{}: {e}", file.display()))?,
+            None => std::fs::copy(file, &input)
+                .map(drop)
+                .map_err(|e| format!("{}: {e}", file.display()))?,
         }
         let out = scratch.0.join("out");
         std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
@@ -289,14 +388,36 @@ fn run(cfg: &PreviewConfig, how: &How, op: Op, file: &Path, stop: &AtomicBool, s
             if op == Op::DrawioPdf {
                 args.push("-a".into());
             }
-            go(drawio_command(how, &input, &out, &args)?, how, None, None, stop, said)?;
+            go(
+                drawio_command(how, &input, &out, &args)?,
+                how,
+                None,
+                None,
+                stop,
+                said,
+            )?;
             vec![(to, None)]
         } else {
             let mut v = vec![];
             for (i, name) in pages.iter().enumerate() {
                 let to = out.join(format!("p{}.{ext}", i + 1));
-                let args = vec!["-x".to_string(), "-f".into(), ext.into(), "--page-index".into(), (i + 1).to_string(), "-o".into(), at_out(how, &to, &out)];
-                go(drawio_command(how, &input, &out, &args)?, how, None, None, stop, said)?;
+                let args = vec![
+                    "-x".to_string(),
+                    "-f".into(),
+                    ext.into(),
+                    "--page-index".into(),
+                    (i + 1).to_string(),
+                    "-o".into(),
+                    at_out(how, &to, &out),
+                ];
+                go(
+                    drawio_command(how, &input, &out, &args)?,
+                    how,
+                    None,
+                    None,
+                    stop,
+                    said,
+                )?;
                 v.push((to, Some(name.clone())));
             }
             v
@@ -304,7 +425,9 @@ fn run(cfg: &PreviewConfig, how: &How, op: Op, file: &Path, stop: &AtomicBool, s
     };
     // Every result there and within bounds before any is written next to the file.
     for (m, _) in &made {
-        let len = std::fs::metadata(m).map(|m| m.len()).map_err(|_| t!("convert.no_result"))?;
+        let len = std::fs::metadata(m)
+            .map(|m| m.len())
+            .map_err(|_| t!("convert.no_result"))?;
         if len == 0 || len > MOST {
             return Err(t!("convert.no_result"));
         }
@@ -329,9 +452,17 @@ fn run(cfg: &PreviewConfig, how: &How, op: Op, file: &Path, stop: &AtomicBool, s
 fn place(made: &Path, file: &Path, op: Op, page: Option<&str>) -> Result<PathBuf, String> {
     let (to, mut f) = (0..100)
         .map(|_| target(file, op, page))
-        .find_map(|to| std::fs::OpenOptions::new().write(true).create_new(true).open(&to).ok().map(|f| (to, f)))
+        .find_map(|to| {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&to)
+                .ok()
+                .map(|f| (to, f))
+        })
         .ok_or_else(|| format!("{}: {}", file.display(), t!("err.no_file_name")))?;
-    let copied = crate::images::take_result(made).and_then(|(m, len)| std::io::copy(&mut m.take(len), &mut f).map_err(|e| e.to_string()));
+    let copied = crate::images::take_result(made)
+        .and_then(|(m, len)| std::io::copy(&mut m.take(len), &mut f).map_err(|e| e.to_string()));
     if let Err(e) = copied {
         let _ = std::fs::remove_file(&to);
         return Err(format!("{}: {e}", to.display()));
@@ -342,12 +473,19 @@ fn place(made: &Path, file: &Path, op: Op, page: Option<&str>) -> Result<PathBuf
 /// The file's text, up to `MOST_IN`.
 fn read_most(file: &Path) -> Result<String, String> {
     let mut b = vec![];
-    std::fs::File::open(file).and_then(|f| f.take(MOST_IN).read_to_end(&mut b)).map_err(|e| format!("{}: {e}", file.display()))?;
+    std::fs::File::open(file)
+        .and_then(|f| f.take(MOST_IN).read_to_end(&mut b))
+        .map_err(|e| format!("{}: {e}", file.display()))?;
     Ok(String::from_utf8_lossy(&b).into_owned())
 }
 
 /// The image pulled, when it is not there yet; `stop` ends the pull.
-fn pull(rt: &Path, image: &str, stop: &AtomicBool, said: &mut impl FnMut(Said)) -> Result<(), String> {
+fn pull(
+    rt: &Path,
+    image: &str,
+    stop: &AtomicBool,
+    said: &mut impl FnMut(Said),
+) -> Result<(), String> {
     if crate::tools::image_size(rt, image).is_some() {
         return Ok(());
     }
@@ -359,10 +497,11 @@ fn pull(rt: &Path, image: &str, stop: &AtomicBool, said: &mut impl FnMut(Said)) 
             }
             std::thread::sleep(Duration::from_millis(300));
         }
-        puller.join().map_err(|_| t!("convert.failed", "status" => "pull"))?
+        puller
+            .join()
+            .map_err(|_| t!("convert.failed", "status" => "pull"))?
     })
 }
-
 
 fn container_name() -> String {
     crate::images::name("export")
@@ -371,7 +510,11 @@ fn container_name() -> String {
 /// Asciidoctor PDF on the document, read from standard input, writing the PDF to standard
 /// output: in its `server` safe mode its includes and pictures come only from the document's
 /// folder (`-B`), and `allow-uri-read` stays off, so nothing comes from the web.
-fn adoc_command(how: &How, file: &Path, scratch: &Path) -> Result<(Command, Option<String>), String> {
+fn adoc_command(
+    how: &How,
+    file: &Path,
+    scratch: &Path,
+) -> Result<(Command, Option<String>), String> {
     let dir = file.parent().ok_or_else(|| t!("err.no_folder"))?;
     // Installed, it reads a copy of the folder's own files: a link in it could name a file
     // anywhere, which Asciidoctor's jail (by path, not by what a link points at) would let in.
@@ -380,20 +523,29 @@ fn adoc_command(how: &How, file: &Path, scratch: &Path) -> Result<(Command, Opti
     if matches!(how, How::Local(_)) {
         copy_plain(dir, &base)?;
     }
-    let dir = if matches!(how, How::Local(_)) { base.as_path() } else { dir };
+    let dir = if matches!(how, How::Local(_)) {
+        base.as_path()
+    } else {
+        dir
+    };
     // `allow-uri-read` stays unset (no remote includes or pictures): in `server` safe mode the
     // document cannot set it.
     let args = ["--safe-mode", "server", "-B"];
     Ok(match how {
         How::Local(program) => {
             let mut c = crate::tools::low(program);
-            c.current_dir(dir).args(args).arg(dir).args(["-o", "-", "-"]);
+            c.current_dir(dir)
+                .args(args)
+                .arg(dir)
+                .args(["-o", "-", "-"]);
             (c, None)
         }
         How::Container { rt, path, image } => {
             let name = container_name();
             let mut c = crate::images::sealed(rt, path, &name, dir, None);
-            c.args(["-w", "/src", image.as_str(), "asciidoctor-pdf"]).args(args).args(["/src", "-o", "-", "-"]);
+            c.args(["-w", "/src", image.as_str(), "asciidoctor-pdf"])
+                .args(args)
+                .args(["/src", "-o", "-", "-"]);
             (c, Some(name))
         }
     })
@@ -433,7 +585,11 @@ fn copy_plain(from: &Path, to: &Path) -> Result<(), String> {
 
 /// The ending a diagram keeps in its copy: draw.io reads the kind of file by it.
 fn drawio_ending(file: &Path) -> &'static str {
-    let n = file.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+    let n = file
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_lowercase();
     if n.ends_with(".drawio.svg") {
         ".drawio.svg"
     } else if n.ends_with(".drawio.png") {
@@ -447,15 +603,27 @@ fn drawio_ending(file: &Path) -> &'static str {
 fn at_out(how: &How, to: &Path, out: &Path) -> String {
     match how {
         How::Local(_) => to.display().to_string(),
-        How::Container { .. } => format!("/out/{}", to.strip_prefix(out).unwrap_or(to).to_string_lossy()),
+        How::Container { .. } => format!(
+            "/out/{}",
+            to.strip_prefix(out).unwrap_or(to).to_string_lossy()
+        ),
     }
 }
 
 /// draw.io exporting `input` with `args`. Its own web requests go to a proxy that answers
 /// nothing: a diagram's pictures from the web stay out. In the container it gets a display of
 /// its own (Xvfb) and sees only the copy of the diagram, at /src.
-fn drawio_command(how: &How, input: &Path, out: &Path, args: &[String]) -> Result<(Command, Option<String>), String> {
-    const OFFLINE: [&str; 3] = ["--proxy-server=http://127.0.0.1:9", "--disable-gpu", "--disable-update"];
+fn drawio_command(
+    how: &How,
+    input: &Path,
+    out: &Path,
+    args: &[String],
+) -> Result<(Command, Option<String>), String> {
+    const OFFLINE: [&str; 3] = [
+        "--proxy-server=http://127.0.0.1:9",
+        "--disable-gpu",
+        "--disable-update",
+    ];
     Ok(match how {
         // Never installed (`how`).
         How::Local(_) => return Err(t!("export.needs_drawio")),
@@ -466,8 +634,13 @@ fn drawio_command(how: &How, input: &Path, out: &Path, args: &[String]) -> Resul
             // The arguments reach draw.io as the script's own ("$@"), never as part of its text.
             let script = "Xvfb :42 -nolisten unix >/dev/null 2>&1 & export DISPLAY=:42; exec /opt/drawio/drawio --no-sandbox \"$@\"";
             // Its settings go to a home in the container's /tmp: the root is read-only.
-            c.args(["--entrypoint", "sh", image.as_str(), "-c", script, "sh"]).args(OFFLINE).args(args);
-            c.arg(format!("/src/{}", input.file_name().unwrap_or_default().to_string_lossy()));
+            c.args(["--entrypoint", "sh", image.as_str(), "-c", script, "sh"])
+                .args(OFFLINE)
+                .args(args);
+            c.arg(format!(
+                "/src/{}",
+                input.file_name().unwrap_or_default().to_string_lossy()
+            ));
             (c, Some(name))
         }
     })
@@ -475,10 +648,26 @@ fn drawio_command(how: &How, input: &Path, out: &Path, args: &[String]) -> Resul
 
 /// Run `c` to its end: `stdin` written to it, its standard output into `out` (bounded), its
 /// lines said as they come; `stop` kills it (and its container).
-fn go((c, name): (Command, Option<String>), how: &How, stdin: Option<Vec<u8>>, out: Option<&Path>, stop: &AtomicBool, said: &mut impl FnMut(Said)) -> Result<(), String> {
+fn go(
+    (c, name): (Command, Option<String>),
+    how: &How,
+    stdin: Option<Vec<u8>>,
+    out: Option<&Path>,
+    stop: &AtomicBool,
+    said: &mut impl FnMut(Said),
+) -> Result<(), String> {
     let mut c = crate::tools::hosted(c);
-    crate::tools::own_group(&mut c).stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
-        .stdout(if out.is_some() { Stdio::piped() } else { Stdio::null() })
+    crate::tools::own_group(&mut c)
+        .stdin(if stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(if out.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stderr(Stdio::piped());
     let mut child = c.spawn().map_err(|e| e.to_string())?;
     if let (Some(data), Some(mut pipe)) = (stdin, child.stdin.take()) {
@@ -519,10 +708,23 @@ fn go((c, name): (Command, Option<String>), how: &How, stdin: Option<Vec<u8>>, o
     while let Ok(l) = lines.try_recv() {
         last.push(l);
     }
-    let within = writer.map(|w| w.join().ok().and_then(Result::ok)).unwrap_or(Some(true));
+    let within = writer
+        .map(|w| w.join().ok().and_then(Result::ok))
+        .unwrap_or(Some(true));
     if !status.success() {
-        let tail = last.iter().rev().take(6).rev().cloned().collect::<Vec<_>>().join("\n");
-        return Err(if tail.is_empty() { t!("convert.failed", "status" => status) } else { tail });
+        let tail = last
+            .iter()
+            .rev()
+            .take(6)
+            .rev()
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n");
+        return Err(if tail.is_empty() {
+            t!("convert.failed", "status" => status)
+        } else {
+            tail
+        });
     }
     match within {
         Some(true) => Ok(()),
@@ -570,8 +772,16 @@ fn follow(child: &mut Child) -> mpsc::Receiver<String> {
 fn plain(line: &str) -> String {
     use std::sync::OnceLock;
     static ESC: OnceLock<regex::Regex> = OnceLock::new();
-    let esc = ESC.get_or_init(|| regex::Regex::new(r"\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)?|.)").expect("a pattern"));
-    esc.replace_all(line, "").chars().filter(|c| !c.is_control()).collect::<String>().trim().to_string()
+    let esc = ESC.get_or_init(|| {
+        regex::Regex::new(r"\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)?|.)")
+            .expect("a pattern")
+    });
+    esc.replace_all(line, "")
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>()
+        .trim()
+        .to_string()
 }
 
 /// A folder of its own in the cache for one run, removed when dropped.
@@ -579,14 +789,24 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new() -> Result<Scratch, String> {
-        let base = crate::dirs::cache_dir().ok_or_else(|| t!("err.no_cache_folder"))?.join("coxswain").join("export");
+        let base = crate::dirs::cache_dir()
+            .ok_or_else(|| t!("err.no_cache_folder"))?
+            .join("coxswain")
+            .join("export");
         // What a run of an app that was killed left behind, a day on.
         for e in std::fs::read_dir(&base).into_iter().flatten().flatten() {
-            if e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|a| a > Duration::from_secs(24 * 3600))) {
+            if e.metadata().and_then(|m| m.modified()).is_ok_and(|t| {
+                t.elapsed()
+                    .is_ok_and(|a| a > Duration::from_secs(24 * 3600))
+            }) {
                 let _ = std::fs::remove_dir_all(e.path());
             }
         }
-        let dir = base.join(format!("{}-{}", crate::spill::run(), N.fetch_add(1, Ordering::Relaxed)));
+        let dir = base.join(format!(
+            "{}-{}",
+            crate::spill::run(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         Ok(Scratch(dir))
     }
@@ -605,8 +825,16 @@ impl Drop for Scratch {
 /// `None` for a file without one.
 pub fn drawio_xml(path: &Path) -> Option<String> {
     let mut b = vec![];
-    std::fs::File::open(path).ok()?.take(MOST_IN).read_to_end(&mut b).ok()?;
-    let n = path.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+    std::fs::File::open(path)
+        .ok()?
+        .take(MOST_IN)
+        .read_to_end(&mut b)
+        .ok()?;
+    let n = path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_lowercase();
     if n.ends_with(".png") {
         return png_diagram(&b);
     }
@@ -640,16 +868,25 @@ fn svg_diagram(svg: &str) -> Option<String> {
             if found.is_some() {
                 return None;
             }
-            found = Some(a.normalized_value(quick_xml::XmlVersion::Implicit1_0).ok()?.into_owned());
+            found = Some(
+                a.normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                    .ok()?
+                    .into_owned(),
+            );
         }
     }
     let xml = found?;
     if xml.trim_start().starts_with('<') {
         return Some(xml);
     }
-    let packed = base64::engine::general_purpose::STANDARD.decode(xml.trim()).ok()?;
+    let packed = base64::engine::general_purpose::STANDARD
+        .decode(xml.trim())
+        .ok()?;
     let mut out = String::new();
-    flate2::read::DeflateDecoder::new(&packed[..]).take(MOST_IN).read_to_string(&mut out).ok()?;
+    flate2::read::DeflateDecoder::new(&packed[..])
+        .take(MOST_IN)
+        .read_to_string(&mut out)
+        .ok()?;
     Some(percent_decode(&out)).filter(|x| x.trim_start().starts_with('<'))
 }
 
@@ -665,14 +902,20 @@ fn png_diagram(png: &[u8]) -> Option<String> {
         let kind = &png[i + 4..i + 8];
         let data = png.get(i + 8..i + 8 + len)?;
         i += 12 + len;
-        let Some(nul) = data.iter().position(|&b| b == 0) else { continue };
+        let Some(nul) = data.iter().position(|&b| b == 0) else {
+            continue;
+        };
         if !matches!(&data[..nul], b"mxfile" | b"mxGraphModel") {
             continue;
         }
         let rest = &data[nul + 1..];
         let inflate = |z: &[u8]| {
             let mut v = vec![];
-            flate2::read::ZlibDecoder::new(z).take(MOST_IN).read_to_end(&mut v).ok().map(|_| v)
+            flate2::read::ZlibDecoder::new(z)
+                .take(MOST_IN)
+                .read_to_end(&mut v)
+                .ok()
+                .map(|_| v)
         };
         let raw = match kind {
             b"tEXt" => Some(rest.to_vec()),
@@ -682,7 +925,11 @@ fn png_diagram(png: &[u8]) -> Option<String> {
                 // The language and the translated keyword, each ended by a zero.
                 let mut parts = rest.splitn(3, |&b| b == 0);
                 let (_, _, text) = (parts.next()?, parts.next()?, parts.next()?);
-                if flag == 1 { inflate(text) } else { Some(text.to_vec()) }
+                if flag == 1 {
+                    inflate(text)
+                } else {
+                    Some(text.to_vec())
+                }
             }
             _ => None,
         }?;
@@ -703,7 +950,9 @@ fn percent_decode(s: &str) -> String {
     let mut i = 0;
     while i < b.len() {
         if b[i] == b'%'
-            && let Some(v) = s.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok())
+            && let Some(v) = s
+                .get(i + 1..i + 3)
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
         {
             out.push(v);
             i += 3;
@@ -725,12 +974,20 @@ pub fn pages(xml: &str) -> Vec<String> {
         .enumerate()
         .map(|(i, c)| {
             name.captures(&c[1])
-                .and_then(|n| quick_xml::escape::unescape(&n[1]).ok().map(|s| s.into_owned()))
+                .and_then(|n| {
+                    quick_xml::escape::unescape(&n[1])
+                        .ok()
+                        .map(|s| s.into_owned())
+                })
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or_else(|| t!("export.page", "n" => i + 1))
         })
         .collect();
-    if v.is_empty() && xml.contains("<mxGraphModel") { vec![t!("export.page", "n" => 1)] } else { v }
+    if v.is_empty() && xml.contains("<mxGraphModel") {
+        vec![t!("export.page", "n" => 1)]
+    } else {
+        v
+    }
 }
 
 /// One at a time: each draw.io run starts a browser.
@@ -738,24 +995,53 @@ static DRAWING: Mutex<()> = Mutex::new(());
 
 /// The first page of `path` as a PNG `width` pixels wide, at `to`, for a thumbnail: only when
 /// draw.io exports are on and draw.io runs without a pull. `timeout` bounds it.
-pub fn drawio_thumbnail(cfg: &PreviewConfig, path: &Path, to: &Path, width: u32, timeout: Duration) -> Result<(), String> {
+pub fn drawio_thumbnail(
+    cfg: &PreviewConfig,
+    path: &Path,
+    to: &Path,
+    width: u32,
+    timeout: Duration,
+) -> Result<(), String> {
     // Only in the container: a thumbnail is made without being asked for, and the installed
     // draw.io could read files a diagram names (`file:` pictures) into it.
-    let image = cfg.images.get(DRAWIO).filter(|i| !i.is_empty()).ok_or_else(|| t!("convert.no_container_image", "tool" => DRAWIO))?;
-    let (rt, rt_path) = crate::tools::container_runtime(cfg).ok_or_else(crate::tools::no_runtime)?;
+    let image = cfg
+        .images
+        .get(DRAWIO)
+        .filter(|i| !i.is_empty())
+        .ok_or_else(|| t!("convert.no_container_image", "tool" => DRAWIO))?;
+    let (rt, rt_path) =
+        crate::tools::container_runtime(cfg).ok_or_else(crate::tools::no_runtime)?;
     if !cfg.drawio || crate::tools::image_size(&rt_path, image).is_none() {
         return Err(t!("convert.first_run_pulls", "image" => crate::images::short(image)));
     }
-    let how = How::Container { rt, path: rt_path, image: image.clone() };
+    let how = How::Container {
+        rt,
+        path: rt_path,
+        image: image.clone(),
+    };
     let _one = DRAWING.lock().map_err(|e| e.to_string())?;
     let scratch = Scratch::new()?;
-    let input = scratch.0.join("in").join(format!("in{}", drawio_ending(path)));
+    let input = scratch
+        .0
+        .join("in")
+        .join(format!("in{}", drawio_ending(path)));
     std::fs::create_dir_all(input.parent().unwrap()).map_err(|e| e.to_string())?;
     std::fs::copy(path, &input).map_err(|e| e.to_string())?;
     let out = scratch.0.join("out");
     std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
     let png = out.join("thumb.png");
-    let args = ["-x", "-f", "png", "--page-index", "1", "--width", &width.to_string(), "-o", &at_out(&how, &png, &out)].map(String::from);
+    let args = [
+        "-x",
+        "-f",
+        "png",
+        "--page-index",
+        "1",
+        "--width",
+        &width.to_string(),
+        "-o",
+        &at_out(&how, &png, &out),
+    ]
+    .map(String::from);
     let (c, name) = drawio_command(&how, &input, &out, &args)?;
     let o = crate::tools::capture(crate::tools::hosted(c), timeout, 64 << 10);
     if let (How::Container { path, .. }, Some(name), Err(_)) = (&how, &name, &o) {
@@ -791,7 +1077,21 @@ pub struct Block {
 /// The diagram kinds a block's style may name: Mermaid and Graphviz, which the desktop app
 /// draws itself (Graphviz's `dot` here for a PDF), PlantUML, and Kroki's kinds.
 pub const DIAGRAMS: &[&str] = &[
-    "mermaid", "graphviz", "dot", "plantuml", "d2", "ditaa", "svgbob", "pikchr", "nomnoml", "wavedrom", "vega", "vegalite", "dbml", "erd", "bytefield",
+    "mermaid",
+    "graphviz",
+    "dot",
+    "plantuml",
+    "d2",
+    "ditaa",
+    "svgbob",
+    "pikchr",
+    "nomnoml",
+    "wavedrom",
+    "vega",
+    "vegalite",
+    "dbml",
+    "erd",
+    "bytefield",
 ];
 
 /// The diagram blocks of an AsciiDoc document, in order.
@@ -809,7 +1109,11 @@ pub fn blocks(src: &str) -> Vec<Block> {
         while j < lines.len() && is_title(lines[j]) {
             j += 1;
         }
-        let Some(delim) = lines.get(j).map(|l| l.trim_end()).filter(|l| is_delimiter(l)) else {
+        let Some(delim) = lines
+            .get(j)
+            .map(|l| l.trim_end())
+            .filter(|l| is_delimiter(l))
+        else {
             i += 1;
             continue;
         };
@@ -817,7 +1121,12 @@ pub fn blocks(src: &str) -> Vec<Block> {
             i += 1;
             continue;
         };
-        v.push(Block { kind, text: lines[j + 1..end].join("\n"), first: i, last: end });
+        v.push(Block {
+            kind,
+            text: lines[j + 1..end].join("\n"),
+            first: i,
+            last: end,
+        });
         i = end + 1;
     }
     v
@@ -836,7 +1145,11 @@ fn style(line: &str) -> Option<String> {
 }
 
 fn is_title(line: &str) -> bool {
-    line.starts_with('.') && line.chars().nth(1).is_some_and(|c| !c.is_whitespace() && c != '.')
+    line.starts_with('.')
+        && line
+            .chars()
+            .nth(1)
+            .is_some_and(|c| !c.is_whitespace() && c != '.')
 }
 
 /// `----` or `....`, four or more.
@@ -854,11 +1167,22 @@ pub fn with_placeholders(src: &str) -> (String, Vec<Block>) {
     let mut next = 0;
     for (i, b) in found.iter().enumerate() {
         out.extend(lines[next..b.first].iter().map(|l| l.to_string()));
-        out.extend(["++++".to_string(), format!("<div class=\"cx-diagram\" data-n=\"{i}\"></div>"), "++++".to_string()]);
+        out.extend([
+            "++++".to_string(),
+            format!("<div class=\"cx-diagram\" data-n=\"{i}\"></div>"),
+            "++++".to_string(),
+        ]);
         next = b.last + 1;
     }
     out.extend(lines[next..].iter().map(|l| l.to_string()));
-    (if found.is_empty() { src.to_string() } else { out.join("\n") }, found)
+    (
+        if found.is_empty() {
+            src.to_string()
+        } else {
+            out.join("\n")
+        },
+        found,
+    )
 }
 
 /// The document with each diagram it can draw here as a picture in it (an image with an SVG
@@ -876,8 +1200,17 @@ fn adoc_for_pdf(cfg: &PreviewConfig, src: &str) -> String {
         match diagram_svg(cfg, &b.kind, &b.text) {
             Ok(svg) => {
                 // Its titles stay, over the picture.
-                out.extend(lines[b.first + 1..b.last].iter().take_while(|l| is_title(l)).map(|l| l.to_string()));
-                out.push(format!("image::data:image/svg+xml;base64,{}[{}]", base64::engine::general_purpose::STANDARD.encode(svg), b.kind));
+                out.extend(
+                    lines[b.first + 1..b.last]
+                        .iter()
+                        .take_while(|l| is_title(l))
+                        .map(|l| l.to_string()),
+                );
+                out.push(format!(
+                    "image::data:image/svg+xml;base64,{}[{}]",
+                    base64::engine::general_purpose::STANDARD.encode(svg),
+                    b.kind
+                ));
             }
             Err(_) => out.extend(lines[b.first..=b.last].iter().map(|l| l.to_string())),
         }
@@ -912,7 +1245,11 @@ pub fn kroki(kind: &str) -> Option<&'static [&'static str]> {
 /// it itself.
 pub fn diagram_svg(cfg: &PreviewConfig, kind: &str, text: &str) -> Result<String, String> {
     let kind = if kind == "dot" { "graphviz" } else { kind };
-    let image_key = if kind == "plantuml" { "plantuml" } else { "kroki" };
+    let image_key = if kind == "plantuml" {
+        "plantuml"
+    } else {
+        "kroki"
+    };
     // Kroki's image has Graphviz's `dot` too.
     let argv: &[&str] = match kind {
         "plantuml" => &["plantuml", "-tsvg", "-pipe"],
@@ -922,7 +1259,11 @@ pub fn diagram_svg(cfg: &PreviewConfig, kind: &str, text: &str) -> Result<String
     let timeout = Duration::from_secs(cfg.timeout.max(10));
     // Only in the container, without network: a diagram in a document someone sent may name
     // files or addresses (a D2 import, a Vega data URL), which an installed program would read.
-    let image = cfg.images.get(image_key).filter(|i| !i.is_empty()).ok_or_else(|| t!("convert.no_container_image", "tool" => image_key))?;
+    let image = cfg
+        .images
+        .get(image_key)
+        .filter(|i| !i.is_empty())
+        .ok_or_else(|| t!("convert.no_container_image", "tool" => image_key))?;
     let (rt, path) = crate::tools::container_runtime(cfg).ok_or_else(crate::tools::no_runtime)?;
     if crate::tools::image_size(&path, image).is_none() {
         return Err(t!("convert.first_run_pulls", "image" => crate::images::short(image)));
@@ -930,9 +1271,11 @@ pub fn diagram_svg(cfg: &PreviewConfig, kind: &str, text: &str) -> Result<String
     let empty = Scratch::new()?;
     let mut c = crate::images::sealed(rt, &path, &container_name(), &empty.0, None);
     if kind == "plantuml" {
-        c.args(["-e", "PLANTUML_SECURITY_PROFILE=SANDBOX", image.as_str()]).args(&argv[1..]);
+        c.args(["-e", "PLANTUML_SECURITY_PROFILE=SANDBOX", image.as_str()])
+            .args(&argv[1..]);
     } else {
-        c.args(["--entrypoint", argv[0], image.as_str()]).args(&argv[1..]);
+        c.args(["--entrypoint", argv[0], image.as_str()])
+            .args(&argv[1..]);
     }
     let svg = feed(c, text.as_bytes(), timeout)?;
     let svg = String::from_utf8_lossy(&svg).into_owned();
@@ -946,7 +1289,12 @@ pub fn diagram_svg(cfg: &PreviewConfig, kind: &str, text: &str) -> Result<String
 /// and a fault when that output is more than 8 MB.
 fn feed(c: Command, input: &[u8], timeout: Duration) -> Result<Vec<u8>, String> {
     let mut c = crate::tools::hosted(c);
-    let mut child = crate::tools::own_group(&mut c).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    let mut child = crate::tools::own_group(&mut c)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
     let data = input.to_vec();
     if let Some(mut pipe) = child.stdin.take() {
         std::thread::spawn(move || {
@@ -954,8 +1302,14 @@ fn feed(c: Command, input: &[u8], timeout: Duration) -> Result<Vec<u8>, String> 
         });
     }
     // Both pipes are read to the end, so a program that says or draws much is not stopped.
-    let out = child.stdout.take().map(|o| std::thread::spawn(move || crate::tools::capped(o, 8 << 20)));
-    let err = child.stderr.take().map(|e| std::thread::spawn(move || crate::tools::tail(e)));
+    let out = child
+        .stdout
+        .take()
+        .map(|o| std::thread::spawn(move || crate::tools::capped(o, 8 << 20)));
+    let err = child
+        .stderr
+        .take()
+        .map(|e| std::thread::spawn(move || crate::tools::tail(e)));
     let status = crate::tools::wait(&mut child, timeout).map_err(|e| {
         // A timed-out wait has ended and reaped it already: its pid may be someone else's now.
         if e.kind() != std::io::ErrorKind::TimedOut {
@@ -968,7 +1322,12 @@ fn feed(c: Command, input: &[u8], timeout: Duration) -> Result<Vec<u8>, String> 
     if status.success() {
         out.ok_or_else(|| t!("render.too_large"))
     } else {
-        Err(err.lines().rev().map(plain).find(|l| !l.is_empty()).unwrap_or_else(|| t!("convert.failed", "status" => status)))
+        Err(err
+            .lines()
+            .rev()
+            .map(plain)
+            .find(|l| !l.is_empty())
+            .unwrap_or_else(|| t!("convert.failed", "status" => status)))
     }
 }
 
@@ -1003,11 +1362,19 @@ pub fn adoc_text(src: &str) -> String {
             continue;
         }
         // Other delimiters (examples, sidebars, quotes, open blocks) and the table's.
-        if line == "--" || (line.len() >= 4 && (line.chars().all(|c| c == '=') || line.chars().all(|c| c == '*') || line.chars().all(|c| c == '_'))) || line.starts_with("|===") {
+        if line == "--"
+            || (line.len() >= 4
+                && (line.chars().all(|c| c == '=')
+                    || line.chars().all(|c| c == '*')
+                    || line.chars().all(|c| c == '_')))
+            || line.starts_with("|===")
+        {
             continue;
         }
         if let Some(rest) = line.strip_prefix(':')
-            && let Some((name, value)) = rest.split_once(": ").or_else(|| rest.strip_suffix(':').map(|n| (n, "")))
+            && let Some((name, value)) = rest
+                .split_once(": ")
+                .or_else(|| rest.strip_suffix(':').map(|n| (n, "")))
             && !name.contains(' ')
         {
             attrs.insert(name.trim_end_matches('!').to_string(), value.to_string());
@@ -1023,7 +1390,9 @@ pub fn adoc_text(src: &str) -> String {
             }
             continue;
         }
-        let heading = line.find(|c| c != '=' && c != '#').filter(|&n| n > 0 && n <= 6 && line[n..].starts_with(' '));
+        let heading = line
+            .find(|c| c != '=' && c != '#')
+            .filter(|&n| n > 0 && n <= 6 && line[n..].starts_with(' '));
         if let Some(level) = heading {
             let title = inline(line[level..].trim(), &attrs);
             let w = title.chars().count();
@@ -1041,11 +1410,19 @@ pub fn adoc_text(src: &str) -> String {
         }
         if let Some(img) = line.strip_prefix("image::") {
             let (target, alt) = img.split_once('[').unwrap_or((img, ""));
-            let alt = alt.trim_end_matches(']').split(',').next().unwrap_or("").trim();
+            let alt = alt
+                .trim_end_matches(']')
+                .split(',')
+                .next()
+                .unwrap_or("")
+                .trim();
             out += &format!("[{}]\n", if alt.is_empty() { target } else { alt });
             continue;
         }
-        let marks = line.chars().take_while(|&c| c == '*' || c == '-' || c == '.').count();
+        let marks = line
+            .chars()
+            .take_while(|&c| c == '*' || c == '-' || c == '.')
+            .count();
         if marks > 0 && line[marks..].starts_with(' ') && !line.starts_with("...") {
             let depth = (if line.starts_with('-') { 1 } else { marks }).min(6);
             let text = inline(line[marks..].trim(), &attrs);
@@ -1082,7 +1459,10 @@ fn inline(s: &str, attrs: &std::collections::HashMap<String, String>) -> String 
             (r"link:([^\[\s]+)\[\]", "$1"),
             (r"link:([^\[\s]+)\[([^\]]+)\]", "$2 ($1)"),
             (r"((?:https?|ftp|mailto)://?[^\[\s]+)\[\]", "$1"),
-            (r"((?:https?|ftp|mailto)://?[^\[\s]+)\[([^\]]+)\]", "$2 ($1)"),
+            (
+                r"((?:https?|ftp|mailto)://?[^\[\s]+)\[([^\]]+)\]",
+                "$2 ($1)",
+            ),
             (r"footnote:[^\[]*\[([^\]]*)\]", " ($1)"),
             (r"(?:kbd|btn|pass):\[([^\]]*)\]", "$1"),
             (r"menu:([^\[]+)\[([^\]]*)\]", "$1 > $2"),
@@ -1107,7 +1487,13 @@ fn inline(s: &str, attrs: &std::collections::HashMap<String, String>) -> String 
     }
     static ATTR: OnceLock<regex::Regex> = OnceLock::new();
     let attr = ATTR.get_or_init(|| regex::Regex::new(r"\{([\w-]+)\}").expect("a pattern"));
-    attr.replace_all(&s, |c: &regex::Captures| attrs.get(&c[1]).cloned().unwrap_or_else(|| c[0].to_string())).into_owned()
+    attr.replace_all(&s, |c: &regex::Captures| {
+        attrs
+            .get(&c[1])
+            .cloned()
+            .unwrap_or_else(|| c[0].to_string())
+    })
+    .into_owned()
 }
 
 #[cfg(test)]
@@ -1144,8 +1530,14 @@ mod tests {
         assert_eq!(target(&f, Op::DrawioSvg, None), d.join("flow.svg"));
         std::fs::write(d.join("flow.png"), "").unwrap();
         assert_eq!(target(&f, Op::DrawioPng, None), d.join("flow 2.png"));
-        assert_eq!(target(&f, Op::DrawioPng, Some("Fuel/Engine: v2")), d.join("flow - Fuel_Engine_ v2.png"));
-        assert_eq!(target(&d.join("guide.adoc"), Op::AdocPdf, None), d.join("guide.pdf"));
+        assert_eq!(
+            target(&f, Op::DrawioPng, Some("Fuel/Engine: v2")),
+            d.join("flow - Fuel_Engine_ v2.png")
+        );
+        assert_eq!(
+            target(&d.join("guide.adoc"), Op::AdocPdf, None),
+            d.join("guide.pdf")
+        );
         // `x.png` exported as PNG would be itself: the next name.
         let png = d.join("x.png");
         assert_eq!(target(&png, Op::DrawioPng, None), d.join("x 2.png"));
@@ -1157,20 +1549,56 @@ mod tests {
     fn export_reads_the_diagram_inside_svg_and_png() {
         let xml = r#"<mxfile><diagram id="a" name="Overview &amp; more"><mxGraphModel><root/></mxGraphModel></diagram><diagram id="b"><mxGraphModel/></diagram></mxfile>"#;
         let esc = quick_xml::escape::escape(xml);
-        let svg = format!(r#"<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" content="{esc}" width="10"><rect/></svg>"#);
+        let svg = format!(
+            r#"<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" content="{esc}" width="10"><rect/></svg>"#
+        );
         assert_eq!(svg_diagram(&svg).as_deref(), Some(xml));
-        assert_eq!(pages(xml), ["Overview & more".to_string(), t!("export.page", "n" => 2)]);
+        assert_eq!(
+            pages(xml),
+            ["Overview & more".to_string(), t!("export.page", "n" => 2)]
+        );
         // A PNG with the diagram, percent-encoded, deflated in a zTXt chunk.
-        let encoded: String = xml.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+        let encoded: String = xml
+            .bytes()
+            .map(|b| {
+                if b.is_ascii_alphanumeric() {
+                    (b as char).to_string()
+                } else {
+                    format!("%{b:02X}")
+                }
+            })
+            .collect();
         let mut z = flate2::write::ZlibEncoder::new(vec![], flate2::Compression::default());
         z.write_all(encoded.as_bytes()).unwrap();
-        let chunk = |kind: &[u8], data: &[u8]| [&(data.len() as u32).to_be_bytes()[..], kind, data, &[0, 0, 0, 0]].concat();
+        let chunk = |kind: &[u8], data: &[u8]| {
+            [
+                &(data.len() as u32).to_be_bytes()[..],
+                kind,
+                data,
+                &[0, 0, 0, 0],
+            ]
+            .concat()
+        };
         let ztxt = [&b"mxGraphModel\0\0"[..], &z.finish().unwrap()].concat();
-        let png = [&b"\x89PNG\r\n\x1a\n"[..], &chunk(b"IHDR", &[0; 13]), &chunk(b"zTXt", &ztxt), &chunk(b"IEND", &[])].concat();
+        let png = [
+            &b"\x89PNG\r\n\x1a\n"[..],
+            &chunk(b"IHDR", &[0; 13]),
+            &chunk(b"zTXt", &ztxt),
+            &chunk(b"IEND", &[]),
+        ]
+        .concat();
         assert_eq!(png_diagram(&png).as_deref(), Some(xml));
-        let text = [&b"\x89PNG\r\n\x1a\n"[..], &chunk(b"tEXt", format!("mxfile\0{encoded}").as_bytes())].concat();
+        let text = [
+            &b"\x89PNG\r\n\x1a\n"[..],
+            &chunk(b"tEXt", format!("mxfile\0{encoded}").as_bytes()),
+        ]
+        .concat();
         assert_eq!(png_diagram(&text).as_deref(), Some(xml));
-        assert_eq!(png_diagram(b"\x89PNG\r\n\x1a\n\0\0\0\x05tEXtab"), None, "cut short");
+        assert_eq!(
+            png_diagram(b"\x89PNG\r\n\x1a\n\0\0\0\x05tEXtab"),
+            None,
+            "cut short"
+        );
         assert_eq!(svg_diagram("<svg width='1'/>"), None);
     }
 
@@ -1178,12 +1606,26 @@ mod tests {
     fn export_finds_diagram_blocks_and_leaves_code_alone() {
         let src = "= Guide\n\n[plantuml, flow, svg]\n.Fuel flow\n----\nA -> B\n----\n\n[source,d2]\n----\nx -> y\n----\n\n[d2#launch]\n....\na -> b\n....\n\n[mermaid]\n----\nnever closed\n";
         let b = blocks(src);
-        assert_eq!(b.iter().map(|b| (b.kind.as_str(), b.text.as_str())).collect::<Vec<_>>(), [("plantuml", "A -> B"), ("d2", "a -> b")]);
+        assert_eq!(
+            b.iter()
+                .map(|b| (b.kind.as_str(), b.text.as_str()))
+                .collect::<Vec<_>>(),
+            [("plantuml", "A -> B"), ("d2", "a -> b")]
+        );
         // Nothing to draw with (no program, containers off): the source stays as it is.
         let (shown, again) = with_placeholders(src);
         assert_eq!(again, b);
-        assert!(shown.contains("++++\n<div class=\"cx-diagram\" data-n=\"1\"></div>\n++++") && shown.contains("[source,d2]") && !shown.contains("A -> B"), "{shown}");
-        let cfg = PreviewConfig { container: "off".into(), prefer: "container".into(), ..Default::default() };
+        assert!(
+            shown.contains("++++\n<div class=\"cx-diagram\" data-n=\"1\"></div>\n++++")
+                && shown.contains("[source,d2]")
+                && !shown.contains("A -> B"),
+            "{shown}"
+        );
+        let cfg = PreviewConfig {
+            container: "off".into(),
+            prefer: "container".into(),
+            ..Default::default()
+        };
         assert_eq!(adoc_for_pdf(&cfg, src), src.trim_end_matches('\n'));
     }
 
@@ -1191,16 +1633,36 @@ mod tests {
     fn export_asciidoc_reads_as_text() {
         let src = ":product: Rocket\n= Launch guide\n// a comment\n\n== Before {product}\n\nCheck the *valve* and _fuel_, see <<s2,the list>> and https://example.com[the site].\n\n* one\n** two\n. first\n. second\n\n[source,rust]\n----\nfn main() {}\n----\n\n|===\n|Part |Mass\n|Tank |40 kg\n|===\n\nNOTE: Keep `x` dry.\nimage::rocket.png[The rocket]\n";
         let t = adoc_text(src);
-        for want in ["Launch guide\n============", "Before Rocket\n-------------", "Check the valve and fuel, see the list and the site (https://example.com).", "• one", "  • two", "1. first", "2. second", "    fn main() {}", "Part │ Mass", "NOTE: Keep x dry.", "[The rocket]"] {
+        for want in [
+            "Launch guide\n============",
+            "Before Rocket\n-------------",
+            "Check the valve and fuel, see the list and the site (https://example.com).",
+            "• one",
+            "  • two",
+            "1. first",
+            "2. second",
+            "    fn main() {}",
+            "Part │ Mass",
+            "NOTE: Keep x dry.",
+            "[The rocket]",
+        ] {
             assert!(t.contains(want), "{want:?} in\n{t}");
         }
-        assert!(!t.contains("comment") && !t.contains(":product:") && !t.contains("[source"), "{t}");
+        assert!(
+            !t.contains("comment") && !t.contains(":product:") && !t.contains("[source"),
+            "{t}"
+        );
     }
 
     #[test]
     fn export_refuses_svg_and_png_with_two_diagrams() {
         let one = "&lt;mxfile&gt;&lt;diagram name=&quot;A&quot;/&gt;&lt;/mxfile&gt;";
-        assert!(svg_diagram(&format!(r#"<svg xmlns="http://www.w3.org/2000/svg" content="{one}"/>"#)).is_some());
+        assert!(
+            svg_diagram(&format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" content="{one}"/>"#
+            ))
+            .is_some()
+        );
         assert!(svg_diagram(&format!(r#"<svg content="{one}" content="{one}"/>"#)).is_none());
         assert!(svg_diagram(&format!(r#"<svg content="{one}" x:content="{one}"/>"#)).is_none());
         // A `content="` inside another attribute is not the diagram.
@@ -1233,7 +1695,8 @@ mod tests {
         std::fs::write(d.join("doc/.git/config"), "x").unwrap();
         std::fs::write(d.join("secret.txt"), "secret").unwrap();
         #[cfg(unix)]
-        std::os::unix::fs::symlink(d.join("secret.txt"), d.join("doc/chapters/secret.adoc")).unwrap();
+        std::os::unix::fs::symlink(d.join("secret.txt"), d.join("doc/chapters/secret.adoc"))
+            .unwrap();
         copy_plain(&d.join("doc"), &d.join("copy")).unwrap();
         assert!(d.join("copy/guide.adoc").is_file() && d.join("copy/chapters/one.adoc").is_file());
         assert!(!d.join("copy/chapters/secret.adoc").exists(), "no link");
@@ -1244,19 +1707,33 @@ mod tests {
     #[test]
     fn export_draws_document_diagrams_only_in_containers() {
         // An installed program is never used: with containers off, nothing is drawn.
-        let cfg = PreviewConfig { container: "off".into(), prefer: "local".into(), ..Default::default() };
+        let cfg = PreviewConfig {
+            container: "off".into(),
+            prefer: "local".into(),
+            ..Default::default()
+        };
         assert!(diagram_svg(&cfg, "graphviz", "digraph { a -> b }").is_err());
-        let off = PreviewConfig { drawio: true, container: "off".into(), ..Default::default() };
+        let off = PreviewConfig {
+            drawio: true,
+            container: "off".into(),
+            ..Default::default()
+        };
         let d = folder("thumb");
         let f = d.join("a.drawio");
         std::fs::write(&f, "<mxfile/>").unwrap();
-        assert!(drawio_thumbnail(&off, &f, &d.join("t.png"), 64, Duration::from_secs(5)).is_err(), "no container: no thumbnail, never the installed draw.io");
+        assert!(
+            drawio_thumbnail(&off, &f, &d.join("t.png"), 64, Duration::from_secs(5)).is_err(),
+            "no container: no thumbnail, never the installed draw.io"
+        );
         std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]
     fn export_lines_lose_their_escapes() {
-        assert_eq!(plain("\x1b[1m\x1b[47m\x1b[31mA JavaScript error\x1b[0m\r"), "A JavaScript error");
+        assert_eq!(
+            plain("\x1b[1m\x1b[47m\x1b[31mA JavaScript error\x1b[0m\r"),
+            "A JavaScript error"
+        );
         assert_eq!(plain("\x1b]0;title\x07said \x1b[2Kthis\x07"), "said this");
     }
 
@@ -1271,7 +1748,10 @@ mod tests {
         // Never the installed draw.io, whatever is preferred: only its container.
         cfg.tools.insert("drawio".into(), "local".into());
         let e = how(&cfg, DRAWIO).unwrap_err();
-        assert!(e.contains(&t!("export.needs_drawio")) && e.contains(&t!("searchable.containers_off")), "{e}");
+        assert!(
+            e.contains(&t!("export.needs_drawio")) && e.contains(&t!("searchable.containers_off")),
+            "{e}"
+        );
         assert!(!confirm(Op::DrawioPng, &[PathBuf::from("/x/a.drawio")]).contains("export."));
     }
 
@@ -1281,14 +1761,38 @@ mod tests {
     #[ignore]
     fn real_export_in_containers() {
         let d = folder("real");
-        let mut cfg = PreviewConfig { drawio: true, ..Default::default() };
+        let mut cfg = PreviewConfig {
+            drawio: true,
+            ..Default::default()
+        };
         cfg.tools.insert("asciidoc".into(), "container".into());
-                let flow = d.join("flow.drawio");
+        let flow = d.join("flow.drawio");
         std::fs::write(&flow, r#"<mxfile><diagram name="Overview"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="2" value="Tank" vertex="1" parent="1"><mxGeometry x="10" y="10" width="80" height="40" as="geometry"/></mxCell></root></mxGraphModel></diagram><diagram name="Detail"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="2" value="Valve" vertex="1" parent="1"><mxGeometry x="10" y="10" width="80" height="40" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>"#).unwrap();
-        let said = |s: Said| if let Said::Line(l) = s { eprintln!("{l}") };
-        let r = run_all(&cfg, Op::DrawioPng, std::slice::from_ref(&flow), &AtomicBool::new(false), |_| {}, said);
-        assert_eq!(r[0].as_ref().unwrap(), &[d.join("flow - Overview.png"), d.join("flow - Detail.png")]);
-        let r = run_all(&cfg, Op::DrawioPdf, std::slice::from_ref(&flow), &AtomicBool::new(false), |_| {}, said);
+        let said = |s: Said| {
+            if let Said::Line(l) = s {
+                eprintln!("{l}")
+            }
+        };
+        let r = run_all(
+            &cfg,
+            Op::DrawioPng,
+            std::slice::from_ref(&flow),
+            &AtomicBool::new(false),
+            |_| {},
+            said,
+        );
+        assert_eq!(
+            r[0].as_ref().unwrap(),
+            &[d.join("flow - Overview.png"), d.join("flow - Detail.png")]
+        );
+        let r = run_all(
+            &cfg,
+            Op::DrawioPdf,
+            std::slice::from_ref(&flow),
+            &AtomicBool::new(false),
+            |_| {},
+            said,
+        );
         assert_eq!(r[0].as_ref().unwrap(), &[d.join("flow.pdf")]);
         let thumb = d.join("thumb.png");
         drawio_thumbnail(&cfg, &flow, &thumb, 256, Duration::from_secs(120)).unwrap();
@@ -1297,9 +1801,19 @@ mod tests {
         std::fs::write(&guide, "= Guide\n\ninclude::part.adoc[]\n\nimage::https://example.com/x.png[Remote]\n\ninclude::/etc/hostname[]\n\n[plantuml]\n.Fuel flow\n----\nTank -> Engine\n----\n").unwrap();
         // PlantUML's image (pulled already, as a preview would have it) draws the diagram.
         cfg.tools.insert("diagrams".into(), "container".into());
-        assert!(adoc_for_pdf(&cfg, &std::fs::read_to_string(&guide).unwrap()).contains(".Fuel flow\nimage::data:image/svg+xml;base64,"));
+        assert!(
+            adoc_for_pdf(&cfg, &std::fs::read_to_string(&guide).unwrap())
+                .contains(".Fuel flow\nimage::data:image/svg+xml;base64,")
+        );
         std::fs::write(d.join("part.adoc"), "Included words.\n").unwrap();
-        let r = run_all(&cfg, Op::AdocPdf, std::slice::from_ref(&guide), &AtomicBool::new(false), |_| {}, said);
+        let r = run_all(
+            &cfg,
+            Op::AdocPdf,
+            std::slice::from_ref(&guide),
+            &AtomicBool::new(false),
+            |_| {},
+            said,
+        );
         let pdf = &r[0].as_ref().unwrap()[0];
         assert_eq!(pdf, &d.join("guide.pdf"));
         assert!(std::fs::read(pdf).unwrap().starts_with(b"%PDF"));

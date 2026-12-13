@@ -30,10 +30,17 @@ pub(crate) fn plain(san: &str) -> &str {
 fn get() -> &'static Openings {
     static O: OnceLock<Openings> = OnceLock::new();
     O.get_or_init(|| {
-        let mut o = Openings { entries: vec![], next: HashMap::new(), named: vec![None], by_eco: HashMap::new() };
+        let mut o = Openings {
+            entries: vec![],
+            next: HashMap::new(),
+            named: vec![None],
+            by_eco: HashMap::new(),
+        };
         for line in TABLE.lines().filter(|l| !l.starts_with('#')) {
             let mut f = line.split('\t');
-            let (Some(eco), Some(name), Some(moves)) = (f.next(), f.next(), f.next()) else { continue };
+            let (Some(eco), Some(name), Some(moves)) = (f.next(), f.next(), f.next()) else {
+                continue;
+            };
             let id = o.entries.len() as u32;
             o.entries.push((eco, name));
             let shorter = o.by_eco.get(eco).is_none_or(|n| name.len() < n.len());
@@ -56,7 +63,9 @@ fn get() -> &'static Openings {
 
 /// The opening the moves `sans` (the game's first, in order) are: ECO code and name, of the
 /// longest line of the table they follow.
-pub fn by_moves<'a>(sans: impl IntoIterator<Item = &'a str>) -> Option<(&'static str, &'static str)> {
+pub fn by_moves<'a>(
+    sans: impl IntoIterator<Item = &'a str>,
+) -> Option<(&'static str, &'static str)> {
     let o = get();
     let mut at = 0u32;
     let mut best = None;
@@ -83,10 +92,19 @@ mod tests {
 
     #[test]
     fn names_by_moves_and_code() {
-        assert_eq!(by_moves(["e4", "e5", "Nf3", "d6"]), Some(("C41", "Philidor Defense")));
+        assert_eq!(
+            by_moves(["e4", "e5", "Nf3", "d6"]),
+            Some(("C41", "Philidor Defense"))
+        );
         // Past the table's line: the longest it has.
-        assert_eq!(by_moves(["e4", "e5", "Nf3", "d6", "d4", "Bg4", "a3"]).map(|o| o.0), Some("C41"));
-        assert_eq!(by_moves(["e4", "c5"]).map(|o| o.1), Some("Sicilian Defense"));
+        assert_eq!(
+            by_moves(["e4", "e5", "Nf3", "d6", "d4", "Bg4", "a3"]).map(|o| o.0),
+            Some("C41")
+        );
+        assert_eq!(
+            by_moves(["e4", "c5"]).map(|o| o.1),
+            Some("Sicilian Defense")
+        );
         assert_eq!(by_moves(["h4", "h5", "Rh3"]).map(|o| o.0), Some("A00"));
         assert_eq!(by_moves(["Ke2"]), None);
         assert_eq!(by_eco("B20"), Some("Sicilian Defense"));

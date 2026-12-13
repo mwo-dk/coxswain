@@ -140,7 +140,10 @@ fn unit(exe: &Path, flatpak: Option<&str>) -> String {
 "#,
             xml(&exe),
             crate::helper::ARG,
-            log = xml(&crate::helper::log().unwrap_or_default().display().to_string()),
+            log = xml(&crate::helper::log()
+                .unwrap_or_default()
+                .display()
+                .to_string()),
         )
     } else if autostart() {
         format!(
@@ -205,14 +208,22 @@ fn exe_in(text: &str) -> Option<PathBuf> {
     let rest = text.split_once(open)?.1;
     if cfg!(target_os = "macos") {
         let s = rest.split_once(close)?.0;
-        return Some(PathBuf::from(s.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")));
+        return Some(PathBuf::from(
+            s.replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&amp;", "&"),
+        ));
     }
     if cfg!(windows) {
         return Some(PathBuf::from(rest.split_once(close)?.0));
     }
     // The desktop entry's string escape (`\\` for `\`) goes first.
     let line = rest.lines().next()?;
-    let line = if autostart() { line.replace("\\\\", "\\") } else { line.to_string() };
+    let line = if autostart() {
+        line.replace("\\\\", "\\")
+    } else {
+        line.to_string()
+    };
     // Up to the closing quote, a backslash taking the next character as it is.
     let (mut out, mut chars) = (String::new(), line.chars());
     loop {
@@ -223,17 +234,26 @@ fn exe_in(text: &str) -> Option<PathBuf> {
         }
     }
     let out = out.replace("%%", "%");
-    Some(PathBuf::from(if autostart() { out } else { out.replace("$$", "$") }))
+    Some(PathBuf::from(if autostart() {
+        out
+    } else {
+        out.replace("$$", "$")
+    }))
 }
 
 /// Text for a plist's `<string>`.
 fn xml(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 /// A path for a quoted `ExecStart` argument: systemd's escapes, `%` and `$` doubled.
 fn systemd(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('"', "\\\"").replace('%', "%%").replace('$', "$$")
+    s.replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('%', "%%")
+        .replace('$', "$$")
 }
 
 /// A path for a quoted `Exec` argument (the desktop entry spec): `"`, `` ` ``, `$` and `\` take
@@ -471,9 +491,15 @@ mod tests {
         if cfg!(target_os = "macos") {
             assert!(text.contains("/opt/A &amp; B/100% "));
         } else if !cfg!(windows) && autostart() {
-            assert!(text.contains(r#"Exec="/opt/A & B/100%% \\"\\$x\\" \\`y\\` \\\\z/coxswain-gui""#), "{text}");
+            assert!(
+                text.contains(r#"Exec="/opt/A & B/100%% \\"\\$x\\" \\`y\\` \\\\z/coxswain-gui""#),
+                "{text}"
+            );
         } else if !cfg!(windows) {
-            assert!(text.contains(r#"ExecStart="/opt/A & B/100%% \"$$x\" `y` \\z/coxswain-gui""#), "{text}");
+            assert!(
+                text.contains(r#"ExecStart="/opt/A & B/100%% \"$$x\" `y` \\z/coxswain-gui""#),
+                "{text}"
+            );
         }
         assert_eq!(desktop("a%b"), "a%%b");
         assert_eq!(systemd("a%b c"), "a%%b c");

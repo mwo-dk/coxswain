@@ -431,12 +431,20 @@ pub fn shown(m: &Manifest) -> Vec<Field> {
     vec![
         ("name", t!("plugin.field_name"), m.name.clone()),
         ("id", t!("plugin.field_id"), m.id.clone()),
-        ("publisher", t!("plugin.field_publisher"), m.publisher.clone()),
+        (
+            "publisher",
+            t!("plugin.field_publisher"),
+            m.publisher.clone(),
+        ),
         ("version", t!("plugin.field_version"), m.version.clone()),
         (
             "kind",
             t!("plugin.field_kind"),
-            if m.kind == Kind::Program { t!("plugin.kind_program") } else { t!("plugin.kind_wasm") },
+            if m.kind == Kind::Program {
+                t!("plugin.kind_program")
+            } else {
+                t!("plugin.kind_wasm")
+            },
         ),
         (
             "systems",
@@ -648,7 +656,9 @@ pub fn resolve(typed: &str, base: &Path) -> PathBuf {
     let t = typed.trim().trim_matches(|c| c == '"' || c == '\'');
     let p = match (t.strip_prefix('~'), crate::dirs::home_dir()) {
         (Some(""), Some(h)) => h,
-        (Some(rest), Some(h)) if rest.starts_with(['/', std::path::MAIN_SEPARATOR]) => h.join(&rest[1..]),
+        (Some(rest), Some(h)) if rest.starts_with(['/', std::path::MAIN_SEPARATOR]) => {
+            h.join(&rest[1..])
+        }
         _ => PathBuf::from(t),
     };
     if p.is_absolute() { p } else { base.join(p) }
@@ -683,8 +693,14 @@ pub fn companions(file: &Path, read: &manifest::Read) -> (Vec<fs::File>, Vec<Str
         let away = crate::cloud::unasked(&c) || crate::cloud::keep_out(&c);
         // Asked before it is opened: opening may be what downloads it.
         match (!away).then(|| open_file(&c, true).ok()).flatten() {
-            Some(f) if missing.is_empty() && f.metadata().is_ok_and(|m| m.is_file()) => files.push(f),
-            _ => missing.push(c.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
+            Some(f) if missing.is_empty() && f.metadata().is_ok_and(|m| m.is_file()) => {
+                files.push(f)
+            }
+            _ => missing.push(
+                c.file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+            ),
         }
     }
     (files, missing)

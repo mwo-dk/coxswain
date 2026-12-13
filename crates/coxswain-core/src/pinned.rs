@@ -126,17 +126,25 @@ impl Set {
     /// a second to a few seconds later, even after fsync of both: a plan made in that time would
     /// otherwise miss the file in its run.
     pub fn any_ctime() -> Set {
-        Set { inodes: Some(HashMap::new()), ..Set::default() }
+        Set {
+            inodes: Some(HashMap::new()),
+            ..Set::default()
+        }
     }
 
     /// `node` is to be touched: it, and every folder the walk went through to reach it.
     pub fn add(&mut self, node: &Node) {
-        self.touch.insert(node.stat.id, (node.path.clone(), node.stat.kind));
+        self.touch
+            .insert(node.stat.id, (node.path.clone(), node.stat.kind));
         self.inode(node.stat.id);
         let mut up = node.chain.as_deref();
         while let Some(l) = up {
             self.inode(l.id);
-            if self.route.insert(l.id, (l.path.clone(), Kind::Dir)).is_some() {
+            if self
+                .route
+                .insert(l.id, (l.path.clone(), Kind::Dir))
+                .is_some()
+            {
                 break;
             }
             up = l.up.as_deref();
@@ -151,7 +159,11 @@ impl Set {
 
     /// The Id the plan saw for `id`: in an `any_ctime` set, the one of the same device and inode.
     fn planned(&self, id: &Id) -> Id {
-        self.inodes.as_ref().and_then(|m| m.get(&(id.dev, id.ino))).copied().unwrap_or(*id)
+        self.inodes
+            .as_ref()
+            .and_then(|m| m.get(&(id.dev, id.ino)))
+            .copied()
+            .unwrap_or(*id)
     }
 
     /// `id` is already to be touched (a file reached twice).
@@ -233,7 +245,11 @@ pub struct Node {
 impl Node {
     /// Where to change it and what to compare with afterwards, for undo.
     pub fn pin(&self) -> Pin {
-        Pin { dir: self.place.dir_id(), file: self.stat.id, sum: None }
+        Pin {
+            dir: self.place.dir_id(),
+            file: self.stat.id,
+            sum: None,
+        }
     }
 
     /// The entry, opened in its folder (never through a link, never waiting on a pipe) and
@@ -262,10 +278,25 @@ pub fn secs(t: std::time::SystemTime) -> (i64, u32) {
 /// entries in that set are handed on, and only folders in it are gone into: what is not as the
 /// plan saw it is passed over without a word. Returns how many entries were handed on, so the
 /// caller can tell how many it missed.
-pub fn walk(roots: &[PathBuf], w: &Walk, stop: &AtomicBool, said: &mut Said, mut each: impl FnMut(&Node) -> bool) -> usize {
+pub fn walk(
+    roots: &[PathBuf],
+    w: &Walk,
+    stop: &AtomicBool,
+    said: &mut Said,
+    mut each: impl FnMut(&Node) -> bool,
+) -> usize {
     let (mut handed, deepest) = (0, deepest());
     // A root's folder is opened only when its turn comes: one handle at a time, however many.
-    let mut todo: Vec<Todo> = roots.iter().rev().map(|r| Todo { path: r.clone(), place: None, depth: 0, chain: None }).collect();
+    let mut todo: Vec<Todo> = roots
+        .iter()
+        .rev()
+        .map(|r| Todo {
+            path: r.clone(),
+            place: None,
+            depth: 0,
+            chain: None,
+        })
+        .collect();
     while let Some(t) = todo.pop() {
         if stop.load(Ordering::Relaxed) {
             break;
@@ -289,7 +320,10 @@ pub fn walk(roots: &[PathBuf], w: &Walk, stop: &AtomicBool, said: &mut Said, mut
                 continue;
             }
         };
-        let skipped = stat.kind == Kind::Dir && t.path.file_name().is_some_and(|n| w.skip.iter().any(|s| n == *s));
+        let skipped = stat.kind == Kind::Dir
+            && t.path
+                .file_name()
+                .is_some_and(|n| w.skip.iter().any(|s| n == *s));
         if skipped {
             continue;
         }
@@ -297,10 +331,19 @@ pub fn walk(roots: &[PathBuf], w: &Walk, stop: &AtomicBool, said: &mut Said, mut
             None => (true, true),
             Some(set) => {
                 let id = set.planned(&stat.id);
-                (Set::met(&set.touch, &id, &t.path, stat.kind), Set::met(&set.route, &id, &t.path, stat.kind))
+                (
+                    Set::met(&set.touch, &id, &t.path, stat.kind),
+                    Set::met(&set.route, &id, &t.path, stat.kind),
+                )
             }
         };
-        let node = Node { path: t.path, stat, depth: t.depth, place, chain: t.chain };
+        let node = Node {
+            path: t.path,
+            stat,
+            depth: t.depth,
+            place,
+            chain: t.chain,
+        };
         if touch {
             handed += 1;
             if !each(&node) {
@@ -311,7 +354,11 @@ pub fn walk(roots: &[PathBuf], w: &Walk, stop: &AtomicBool, said: &mut Said, mut
             continue;
         }
         // Not onto another disk or mount (as `find -xdev`): a dead network mount would hang it.
-        if node.chain.as_ref().is_some_and(|up| up.id.dev != stat.id.dev) {
+        if node
+            .chain
+            .as_ref()
+            .is_some_and(|up| up.id.dev != stat.id.dev)
+        {
             if w.only.is_none() {
                 said.say(&node.path, t!("pinned.other_disk"));
             }
@@ -323,8 +370,17 @@ pub fn walk(roots: &[PathBuf], w: &Walk, stop: &AtomicBool, said: &mut Said, mut
         }
         match imp::list(&node) {
             Ok(children) => {
-                let chain = Some(Arc::new(Chain { id: stat.id, path: node.path.clone(), up: node.chain.clone() }));
-                todo.extend(children.into_iter().rev().map(|(path, place)| Todo { path, place: Some(place), depth: node.depth + 1, chain: chain.clone() }));
+                let chain = Some(Arc::new(Chain {
+                    id: stat.id,
+                    path: node.path.clone(),
+                    up: node.chain.clone(),
+                }));
+                todo.extend(children.into_iter().rev().map(|(path, place)| Todo {
+                    path,
+                    place: Some(place),
+                    depth: node.depth + 1,
+                    chain: chain.clone(),
+                }));
             }
             Err(e) => said.say(&node.path, e.to_string()),
         }
@@ -388,7 +444,11 @@ mod imp {
             _ => Kind::Other,
         };
         Stat {
-            id: Id { dev: st.st_dev as u64, ino: st.st_ino as u128, ctime: (st.st_ctime as i64, cn as u32) },
+            id: Id {
+                dev: st.st_dev as u64,
+                ino: st.st_ino as u128,
+                ctime: (st.st_ctime as i64, cn as u32),
+            },
             kind,
             mode: st.st_mode as u32 & 0o7777,
             nlink: st.st_nlink as u64,
@@ -397,9 +457,21 @@ mod imp {
             size: st.st_size as u64,
             modified: (st.st_mtime as i64, mn as u32),
             accessed: (st.st_atime as i64, an as u32),
-            #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd", target_os = "macos", target_os = "dragonfly"))]
+            #[cfg(any(
+                target_os = "freebsd",
+                target_os = "netbsd",
+                target_os = "openbsd",
+                target_os = "macos",
+                target_os = "dragonfly"
+            ))]
             flags: st.st_flags as u32,
-            #[cfg(not(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd", target_os = "macos", target_os = "dragonfly")))]
+            #[cfg(not(any(
+                target_os = "freebsd",
+                target_os = "netbsd",
+                target_os = "openbsd",
+                target_os = "macos",
+                target_os = "dragonfly"
+            )))]
             flags: 0,
         }
     }
@@ -443,36 +515,63 @@ mod imp {
     /// here), opened as a folder without following a link at its end.
     fn open_dir(path: &Path) -> std::io::Result<Held> {
         use std::os::unix::fs::OpenOptionsExt;
-        let path = if path.as_os_str().is_empty() { Path::new(".") } else { path };
+        let path = if path.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            path
+        };
         let f = std::fs::OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
             .open(std::fs::canonicalize(path)?)?;
         let fd = OwnedFd::from(f);
         let s = fstat(fd.as_raw_fd())?;
-        Ok(Held { fd, id: (s.id.dev, s.id.ino) })
+        Ok(Held {
+            fd,
+            id: (s.id.dev, s.id.ino),
+        })
     }
 
     fn split(path: &Path) -> std::io::Result<(&Path, CString)> {
         let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
             return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
         };
-        Ok((parent, CString::new(name.as_bytes()).map_err(std::io::Error::other)?))
+        Ok((
+            parent,
+            CString::new(name.as_bytes()).map_err(std::io::Error::other)?,
+        ))
     }
 
     pub(super) fn root(path: &Path) -> std::io::Result<Place> {
         let (parent, name) = split(path)?;
-        Ok(Place { dir: Arc::new(open_dir(parent)?), name })
+        Ok(Place {
+            dir: Arc::new(open_dir(parent)?),
+            name,
+        })
     }
 
     /// The names in the folder `node` (opened in its own folder, checked to be it), in order.
     pub(super) fn list(node: &Node) -> std::io::Result<Vec<(PathBuf, Place)>> {
         let p = &node.place;
         // SAFETY: an open folder and a NUL-terminated name; never a link, never blocking.
-        let fd = unsafe { libc::openat(p.dir.fd.as_raw_fd(), p.name.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC) };
+        let fd = unsafe {
+            libc::openat(
+                p.dir.fd.as_raw_fd(),
+                p.name.as_ptr(),
+                libc::O_RDONLY
+                    | libc::O_DIRECTORY
+                    | libc::O_NOFOLLOW
+                    | libc::O_NONBLOCK
+                    | libc::O_CLOEXEC,
+            )
+        };
         if fd < 0 {
             let e = last();
-            return Err(if e.raw_os_error() == Some(libc::ELOOP) { other(t!("pinned.link")) } else { e });
+            return Err(if e.raw_os_error() == Some(libc::ELOOP) {
+                other(t!("pinned.link"))
+            } else {
+                e
+            });
         }
         // SAFETY: just opened, owned here.
         let fd = unsafe { OwnedFd::from_raw_fd(fd) };
@@ -515,8 +614,22 @@ mod imp {
             libc::closedir(d);
         }
         names.sort();
-        let held = Arc::new(Held { fd, id: (s.id.dev, s.id.ino) });
-        Ok(names.into_iter().map(|n| (node.path.join(OsStr::from_bytes(n.as_bytes())), Place { dir: held.clone(), name: n })).collect())
+        let held = Arc::new(Held {
+            fd,
+            id: (s.id.dev, s.id.ino),
+        });
+        Ok(names
+            .into_iter()
+            .map(|n| {
+                (
+                    node.path.join(OsStr::from_bytes(n.as_bytes())),
+                    Place {
+                        dir: held.clone(),
+                        name: n,
+                    },
+                )
+            })
+            .collect())
     }
 
     impl Place {
@@ -527,7 +640,10 @@ mod imp {
             if held.id != dir {
                 return Err(changed());
             }
-            Ok(Place { dir: Arc::new(held), name })
+            Ok(Place {
+                dir: Arc::new(held),
+                name,
+            })
         }
 
         pub fn dir_id(&self) -> (u64, u128) {
@@ -544,7 +660,15 @@ mod imp {
             // SAFETY: zeroes are a valid stat, which fstatat fills in.
             let mut st: libc::stat = unsafe { std::mem::zeroed() };
             // SAFETY: an open folder, a NUL-terminated name, `st` ours to fill.
-            if unsafe { libc::fstatat(self.dir.fd.as_raw_fd(), self.name.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } != 0 {
+            if unsafe {
+                libc::fstatat(
+                    self.dir.fd.as_raw_fd(),
+                    self.name.as_ptr(),
+                    &mut st,
+                    libc::AT_SYMLINK_NOFOLLOW,
+                )
+            } != 0
+            {
                 return Err(last());
             }
             Ok(from_stat(&st))
@@ -560,7 +684,17 @@ mod imp {
                 return Err(changed());
             }
             // SAFETY: an open folder and a NUL-terminated name.
-            let fd = unsafe { libc::openat(self.dir.fd.as_raw_fd(), self.name.as_ptr(), libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_CLOEXEC) };
+            let fd = unsafe {
+                libc::openat(
+                    self.dir.fd.as_raw_fd(),
+                    self.name.as_ptr(),
+                    libc::O_RDONLY
+                        | libc::O_NOFOLLOW
+                        | libc::O_NONBLOCK
+                        | libc::O_NOCTTY
+                        | libc::O_CLOEXEC,
+                )
+            };
             if fd < 0 {
                 let e = last();
                 return Err(match e.raw_os_error() {
@@ -596,7 +730,13 @@ mod imp {
             let check = |exact: bool| -> std::io::Result<Stat> {
                 let s = self.stat()?;
                 refuse_kind(s.kind)?;
-                if s.kind != Kind::File || if exact { s.id != want } else { !s.id.same_file(&want) } {
+                if s.kind != Kind::File
+                    || if exact {
+                        s.id != want
+                    } else {
+                        !s.id.same_file(&want)
+                    }
+                {
                     return Err(changed());
                 }
                 if s.nlink > 1 {
@@ -618,11 +758,32 @@ mod imp {
             let old = check(true)?;
             let dir = self.dir.fd.as_raw_fd();
             // A name of its own (process, time), short whatever the file's name.
-            let stem: String = String::from_utf8_lossy(self.name.as_bytes()).chars().take(40).collect();
-            let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
-            let tmp = CString::new(format!(".{stem}.coxswain-{}-{nanos}.tmp", crate::spill::run())).map_err(std::io::Error::other)?;
+            let stem: String = String::from_utf8_lossy(self.name.as_bytes())
+                .chars()
+                .take(40)
+                .collect();
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.subsec_nanos())
+                .unwrap_or(0);
+            let tmp = CString::new(format!(
+                ".{stem}.coxswain-{}-{nanos}.tmp",
+                crate::spill::run()
+            ))
+            .map_err(std::io::Error::other)?;
             // SAFETY: an open folder and a NUL-terminated name; a new file only.
-            let fd = unsafe { libc::openat(dir, tmp.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC, 0o600 as libc::c_uint) };
+            let fd = unsafe {
+                libc::openat(
+                    dir,
+                    tmp.as_ptr(),
+                    libc::O_WRONLY
+                        | libc::O_CREAT
+                        | libc::O_EXCL
+                        | libc::O_NOFOLLOW
+                        | libc::O_CLOEXEC,
+                    0o600 as libc::c_uint,
+                )
+            };
             if fd < 0 {
                 return Err(last());
             }
@@ -632,7 +793,15 @@ mod imp {
                 // Its group as the old file has it (when it is not already: changing it needs a
                 // right a sandbox may lack), then its mode.
                 // SAFETY: the file just made.
-                if fstat(f.as_raw_fd())?.gid != old.gid && unsafe { libc::fchown(f.as_raw_fd(), u32::MAX as libc::uid_t, old.gid as libc::gid_t) } != 0 {
+                if fstat(f.as_raw_fd())?.gid != old.gid
+                    && unsafe {
+                        libc::fchown(
+                            f.as_raw_fd(),
+                            u32::MAX as libc::uid_t,
+                            old.gid as libc::gid_t,
+                        )
+                    } != 0
+                {
                     return Err(last());
                 }
                 // SAFETY: as above.
@@ -646,7 +815,13 @@ mod imp {
                 }
                 f.write_all(bytes)?;
                 // The flags it had that a user may set (nodump, hidden; ZFS sets archive by itself).
-                #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd", target_os = "macos", target_os = "dragonfly"))]
+                #[cfg(any(
+                    target_os = "freebsd",
+                    target_os = "netbsd",
+                    target_os = "openbsd",
+                    target_os = "macos",
+                    target_os = "dragonfly"
+                ))]
                 // SAFETY: the file just made, and flags.
                 if old.flags != 0 && unsafe { libc::fchflags(f.as_raw_fd(), old.flags as _) } != 0 {
                     return Err(last());
@@ -673,7 +848,13 @@ mod imp {
             let _ = f.sync_all();
             // SAFETY: the held folder.
             unsafe { libc::fsync(dir) };
-            Ok(fstat(f.as_raw_fd()).map_or(Id { ctime: (-1, 0), ..want }, |s| s.id))
+            Ok(fstat(f.as_raw_fd()).map_or(
+                Id {
+                    ctime: (-1, 0),
+                    ..want
+                },
+                |s| s.id,
+            ))
         }
     }
 
@@ -732,7 +913,14 @@ mod imp {
                 return true;
             }
             // SAFETY: an open file; no buffer, only the length is asked for.
-            let n = unsafe { libc::extattr_list_fd(f.as_raw_fd(), libc::EXTATTR_NAMESPACE_USER, std::ptr::null_mut(), 0) };
+            let n = unsafe {
+                libc::extattr_list_fd(
+                    f.as_raw_fd(),
+                    libc::EXTATTR_NAMESPACE_USER,
+                    std::ptr::null_mut(),
+                    0,
+                )
+            };
             n > 0 || n < 0 && last().raw_os_error() != Some(libc::EOPNOTSUPP)
         }
         // OpenBSD has neither ACLs nor extended attributes: nothing to lose.
@@ -751,7 +939,16 @@ mod imp {
             unsafe { libc::fpathconf(f.as_raw_fd(), libc::_PC_XATTR_EXISTS) != 0 }
         }
         // Elsewhere it cannot be told here: left as it is.
-        #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd", target_os = "illumos", target_os = "solaris")))]
+        #[cfg(not(any(
+            target_os = "linux",
+            target_os = "android",
+            target_os = "macos",
+            target_os = "freebsd",
+            target_os = "netbsd",
+            target_os = "openbsd",
+            target_os = "illumos",
+            target_os = "solaris"
+        )))]
         {
             let _ = f;
             true
@@ -765,7 +962,8 @@ mod imp {
         let mut names = vec![0u8; 64 * 1024];
         // SAFETY: an open file and a buffer of the length given.
         #[cfg(target_os = "macos")]
-        let n = unsafe { libc::flistxattr(f.as_raw_fd(), names.as_mut_ptr().cast(), names.len(), 0) };
+        let n =
+            unsafe { libc::flistxattr(f.as_raw_fd(), names.as_mut_ptr().cast(), names.len(), 0) };
         // SAFETY: as above.
         #[cfg(not(target_os = "macos"))]
         let n = unsafe { libc::flistxattr(f.as_raw_fd(), names.as_mut_ptr().cast(), names.len()) };
@@ -774,8 +972,14 @@ mod imp {
         }
         // Labels the system puts on files by itself and a new file gets again: SELinux's, and on
         // macOS where a file came from and when it was last used.
-        const OWN: [&[u8]; 3] = [b"security.selinux", b"com.apple.provenance", b"com.apple.lastuseddate#PS"];
-        names[..n as usize].split(|&b| b == 0).any(|name| !name.is_empty() && !OWN.contains(&name))
+        const OWN: [&[u8]; 3] = [
+            b"security.selinux",
+            b"com.apple.provenance",
+            b"com.apple.lastuseddate#PS",
+        ];
+        names[..n as usize]
+            .split(|&b| b == 0)
+            .any(|name| !name.is_empty() && !OWN.contains(&name))
     }
 }
 
@@ -787,11 +991,27 @@ mod imp {
     use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use windows_sys::Wdk::Foundation::OBJECT_ATTRIBUTES;
-    use windows_sys::Wdk::Storage::FileSystem::{FILE_CREATE, FILE_DIRECTORY_FILE, FILE_EA_INFORMATION, FILE_NON_DIRECTORY_FILE, FILE_OPEN, FILE_OPEN_REPARSE_POINT, FILE_SYNCHRONOUS_IO_NONALERT, FileEaInformation, FileRenameInformation, FileFsDeviceInformation, NtCreateFile, NtQueryInformationFile, NtQueryVolumeInformationFile, NtSetInformationFile};
-    use windows_sys::Win32::Foundation::{HANDLE, LocalFree, RtlNtStatusToDosError, UNICODE_STRING};
+    use windows_sys::Wdk::Storage::FileSystem::{
+        FILE_CREATE, FILE_DIRECTORY_FILE, FILE_EA_INFORMATION, FILE_NON_DIRECTORY_FILE, FILE_OPEN,
+        FILE_OPEN_REPARSE_POINT, FILE_SYNCHRONOUS_IO_NONALERT, FileEaInformation,
+        FileFsDeviceInformation, FileRenameInformation, NtCreateFile, NtQueryInformationFile,
+        NtQueryVolumeInformationFile, NtSetInformationFile,
+    };
+    use windows_sys::Win32::Foundation::{
+        HANDLE, LocalFree, RtlNtStatusToDosError, UNICODE_STRING,
+    };
     use windows_sys::Win32::Security::Authorization::{GetSecurityInfo, SE_FILE_OBJECT};
-    use windows_sys::Win32::Security::{ACL, EqualSid, GetSecurityDescriptorControl, DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID};
-    use windows_sys::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, FILE_BASIC_INFO, FILE_DISPOSITION_INFO, FILE_ID_BOTH_DIR_INFO, FILE_ID_INFO, FILE_REMOTE_PROTOCOL_INFO, FILE_RENAME_INFO, FILE_STREAM_INFO, FileBasicInfo, FileRemoteProtocolInfo, FileDispositionInfo, FileIdBothDirectoryInfo, FileIdBothDirectoryRestartInfo, FileIdInfo, FileStreamInfo, GetFileInformationByHandle, GetFileInformationByHandleEx, GetVolumeInformationByHandleW, SetFileInformationByHandle};
+    use windows_sys::Win32::Security::{
+        ACL, DACL_SECURITY_INFORMATION, EqualSid, GetSecurityDescriptorControl,
+        OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
+    };
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, FILE_BASIC_INFO, FILE_DISPOSITION_INFO, FILE_ID_BOTH_DIR_INFO,
+        FILE_ID_INFO, FILE_REMOTE_PROTOCOL_INFO, FILE_RENAME_INFO, FILE_STREAM_INFO, FileBasicInfo,
+        FileDispositionInfo, FileIdBothDirectoryInfo, FileIdBothDirectoryRestartInfo, FileIdInfo,
+        FileRemoteProtocolInfo, FileStreamInfo, GetFileInformationByHandle,
+        GetFileInformationByHandleEx, GetVolumeInformationByHandleW, SetFileInformationByHandle,
+    };
     use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
 
     /// FILE_FLAG_BACKUP_SEMANTICS (folders open too) | FILE_FLAG_OPEN_REPARSE_POINT (a link is
@@ -836,30 +1056,77 @@ mod imp {
     /// `name` opened in the folder `dir` itself, never through a link (FILE_OPEN_REPARSE_POINT):
     /// nothing is looked up by path. A name that is no plain name (a separator, a stream, `..`)
     /// is refused, so it cannot lead out of the folder.
-    pub(super) fn open_in(dir: HANDLE, name: &[u16], access: u32, disposition: u32, options: u32, share: u32) -> std::io::Result<std::fs::File> {
+    pub(super) fn open_in(
+        dir: HANDLE,
+        name: &[u16],
+        access: u32,
+        disposition: u32,
+        options: u32,
+        share: u32,
+    ) -> std::io::Result<std::fs::File> {
         create_in(dir, name, access, disposition, options, share, 0x80)
     }
 
     /// `open_in`, a file made new getting `attributes` (encrypted, for one: EFS).
-    pub(super) fn create_in(dir: HANDLE, name: &[u16], access: u32, disposition: u32, options: u32, share: u32, attributes: u32) -> std::io::Result<std::fs::File> {
-        let plain = !name.is_empty() && name != [b'.' as u16] && name != [b'.' as u16, b'.' as u16] && !name.iter().any(|&c| c == b'\\' as u16 || c == b'/' as u16 || c == b':' as u16 || c == 0);
+    pub(super) fn create_in(
+        dir: HANDLE,
+        name: &[u16],
+        access: u32,
+        disposition: u32,
+        options: u32,
+        share: u32,
+        attributes: u32,
+    ) -> std::io::Result<std::fs::File> {
+        let plain = !name.is_empty()
+            && name != [b'.' as u16]
+            && name != [b'.' as u16, b'.' as u16]
+            && !name
+                .iter()
+                .any(|&c| c == b'\\' as u16 || c == b'/' as u16 || c == b':' as u16 || c == 0);
         if !plain || name.len() > 32_000 {
             return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
         }
-        let us = UNICODE_STRING { Length: (name.len() * 2) as u16, MaximumLength: (name.len() * 2) as u16, Buffer: name.as_ptr() as *mut u16 };
+        let us = UNICODE_STRING {
+            Length: (name.len() * 2) as u16,
+            MaximumLength: (name.len() * 2) as u16,
+            Buffer: name.as_ptr() as *mut u16,
+        };
         // OBJ_CASE_INSENSITIVE, as CreateFile asks.
-        let oa = OBJECT_ATTRIBUTES { Length: std::mem::size_of::<OBJECT_ATTRIBUTES>() as u32, RootDirectory: dir, ObjectName: &us, Attributes: 0x40, SecurityDescriptor: std::ptr::null(), SecurityQualityOfService: std::ptr::null() };
+        let oa = OBJECT_ATTRIBUTES {
+            Length: std::mem::size_of::<OBJECT_ATTRIBUTES>() as u32,
+            RootDirectory: dir,
+            ObjectName: &us,
+            Attributes: 0x40,
+            SecurityDescriptor: std::ptr::null(),
+            SecurityQualityOfService: std::ptr::null(),
+        };
         let mut h: HANDLE = std::ptr::null_mut();
         // SAFETY: zeroes are a valid IO_STATUS_BLOCK, which the call fills in.
         let mut io: IO_STATUS_BLOCK = unsafe { std::mem::zeroed() };
         // SAFETY: an open folder handle, a name that outlives the call, `h` and `io` ours to fill;
         // synchronous, so the handle works as a std File.
-        let st = unsafe { NtCreateFile(&mut h, access | SYNCHRONIZE, &oa, &mut io, std::ptr::null(), attributes, share, disposition, options | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT, std::ptr::null(), 0) };
+        let st = unsafe {
+            NtCreateFile(
+                &mut h,
+                access | SYNCHRONIZE,
+                &oa,
+                &mut io,
+                std::ptr::null(),
+                attributes,
+                share,
+                disposition,
+                options | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT,
+                std::ptr::null(),
+                0,
+            )
+        };
         if st < 0 {
             return Err(nt(st));
         }
         // SAFETY: just opened, owned here.
-        Ok(std::fs::File::from(unsafe { OwnedHandle::from_raw_handle(h as _) }))
+        Ok(std::fs::File::from(unsafe {
+            OwnedHandle::from_raw_handle(h as _)
+        }))
     }
 
     /// What the open `f` is, from its handle.
@@ -876,7 +1143,15 @@ mod imp {
         // SAFETY: zeroes are a valid FILE_ID_INFO, which the call fills in.
         let mut fid: FILE_ID_INFO = unsafe { std::mem::zeroed() };
         // SAFETY: the handle is open for the call, `fid` outlives it and its size is given.
-        let ino = if unsafe { GetFileInformationByHandleEx(f.as_raw_handle() as _, FileIdInfo, std::ptr::from_mut(&mut fid).cast(), std::mem::size_of::<FILE_ID_INFO>() as u32) } != 0 {
+        let ino = if unsafe {
+            GetFileInformationByHandleEx(
+                f.as_raw_handle() as _,
+                FileIdInfo,
+                std::ptr::from_mut(&mut fid).cast(),
+                std::mem::size_of::<FILE_ID_INFO>() as u32,
+            )
+        } != 0
+        {
             u128::from_le_bytes(fid.FileId.Identifier)
         } else {
             u128::from(i.nFileIndexHigh) << 32 | u128::from(i.nFileIndexLow)
@@ -897,7 +1172,14 @@ mod imp {
         Ok(Stat {
             // The change time, and (as NTFS may bring that up to date only later) the last write
             // and the size folded in: a file written meanwhile is not taken for the same.
-            id: Id { dev: u64::from(i.dwVolumeSerialNumber), ino, ctime: (b.ChangeTime, (b.LastWriteTime as u64 ^ m.len().wrapping_mul(0x9e37_79b9)) as u32) },
+            id: Id {
+                dev: u64::from(i.dwVolumeSerialNumber),
+                ino,
+                ctime: (
+                    b.ChangeTime,
+                    (b.LastWriteTime as u64 ^ m.len().wrapping_mul(0x9e37_79b9)) as u32,
+                ),
+            },
             kind,
             mode: m.file_attributes() & 3,
             nlink: i.nNumberOfLinks as u64,
@@ -914,7 +1196,15 @@ mod imp {
         // SAFETY: zeroes are a valid FILE_BASIC_INFO, which the call fills in.
         let mut b: FILE_BASIC_INFO = unsafe { std::mem::zeroed() };
         // SAFETY: the handle is open for the call, `b` outlives it and its size is given.
-        if unsafe { GetFileInformationByHandleEx(f.as_raw_handle() as _, FileBasicInfo, std::ptr::from_mut(&mut b).cast(), std::mem::size_of::<FILE_BASIC_INFO>() as u32) } == 0 {
+        if unsafe {
+            GetFileInformationByHandleEx(
+                f.as_raw_handle() as _,
+                FileBasicInfo,
+                std::ptr::from_mut(&mut b).cast(),
+                std::mem::size_of::<FILE_BASIC_INFO>() as u32,
+            )
+        } == 0
+        {
             return Err(last());
         }
         Ok(b)
@@ -923,11 +1213,21 @@ mod imp {
     /// The folder at `path`, opened as itself: its real path (a link on the way resolved once,
     /// here), opened as a folder without following a link at its end.
     fn open_dir(path: &Path) -> std::io::Result<Held> {
-        let path = if path.as_os_str().is_empty() { Path::new(".") } else { path };
-        let f = std::fs::OpenOptions::new().access_mode(LIST_DIRECTORY | READ_ATTRIBUTES | SYNCHRONIZE).custom_flags(FLAGS).open(std::fs::canonicalize(path)?)?;
+        let path = if path.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            path
+        };
+        let f = std::fs::OpenOptions::new()
+            .access_mode(LIST_DIRECTORY | READ_ATTRIBUTES | SYNCHRONIZE)
+            .custom_flags(FLAGS)
+            .open(std::fs::canonicalize(path)?)?;
         let s = stat_of(&f)?;
         match s.kind {
-            Kind::Dir => Ok(Held { h: f.into(), id: (s.id.dev, s.id.ino) }),
+            Kind::Dir => Ok(Held {
+                h: f.into(),
+                id: (s.id.dev, s.id.ino),
+            }),
             Kind::Link => Err(other(t!("pinned.link"))),
             _ => Err(std::io::Error::from(std::io::ErrorKind::NotADirectory)),
         }
@@ -942,14 +1242,24 @@ mod imp {
 
     pub(super) fn root(path: &Path) -> std::io::Result<Place> {
         let (parent, name) = split(path)?;
-        Ok(Place { dir: Arc::new(open_dir(parent)?), name })
+        Ok(Place {
+            dir: Arc::new(open_dir(parent)?),
+            name,
+        })
     }
 
     /// The names in the folder `node` (opened in its own folder, checked to be it), listed
     /// through that handle, in order.
     pub(super) fn list(node: &Node) -> std::io::Result<Vec<(PathBuf, Place)>> {
         let p = &node.place;
-        let f = open_in(p.dir.h.as_raw_handle() as _, &p.name, LIST_DIRECTORY | READ_ATTRIBUTES, FILE_OPEN, FILE_DIRECTORY_FILE, SHARE_ALL)?;
+        let f = open_in(
+            p.dir.h.as_raw_handle() as _,
+            &p.name,
+            LIST_DIRECTORY | READ_ATTRIBUTES,
+            FILE_OPEN,
+            FILE_DIRECTORY_FILE,
+            SHARE_ALL,
+        )?;
         let s = stat_of(&f)?;
         if s.kind == Kind::Link {
             return Err(other(t!("pinned.link")));
@@ -964,7 +1274,15 @@ mod imp {
         let mut class = FileIdBothDirectoryRestartInfo;
         loop {
             // SAFETY: an open folder, a buffer of the length given.
-            if unsafe { GetFileInformationByHandleEx(f.as_raw_handle() as _, class, buf.as_mut_ptr().cast(), (buf.len() * 8) as u32) } == 0 {
+            if unsafe {
+                GetFileInformationByHandleEx(
+                    f.as_raw_handle() as _,
+                    class,
+                    buf.as_mut_ptr().cast(),
+                    (buf.len() * 8) as u32,
+                )
+            } == 0
+            {
                 let e = last();
                 // ERROR_NO_MORE_FILES: the end. Anything else cuts the listing short: said.
                 if e.raw_os_error() == Some(18) {
@@ -982,13 +1300,22 @@ mod imp {
                 // SAFETY: a record the call wrote at `at`, inside the buffer (checked above).
                 let e = unsafe { base.add(at).cast::<FILE_ID_BOTH_DIR_INFO>() };
                 // SAFETY: as above; unaligned reads, whatever the offsets.
-                let (next, len) = unsafe { (std::ptr::addr_of!((*e).NextEntryOffset).read_unaligned(), std::ptr::addr_of!((*e).FileNameLength).read_unaligned()) };
+                let (next, len) = unsafe {
+                    (
+                        std::ptr::addr_of!((*e).NextEntryOffset).read_unaligned(),
+                        std::ptr::addr_of!((*e).FileNameLength).read_unaligned(),
+                    )
+                };
                 let name_at = at + std::mem::offset_of!(FILE_ID_BOTH_DIR_INFO, FileName);
                 if name_at + len as usize > buf.len() * 8 {
                     return Err(std::io::Error::from(std::io::ErrorKind::InvalidData));
                 }
                 // SAFETY: the name's bytes, inside the buffer (checked above), copied out.
-                let name: Vec<u16> = unsafe { std::slice::from_raw_parts(base.add(name_at), len as usize) }.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+                let name: Vec<u16> =
+                    unsafe { std::slice::from_raw_parts(base.add(name_at), len as usize) }
+                        .chunks_exact(2)
+                        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                        .collect();
                 if name != [b'.' as u16] && name != [b'.' as u16, b'.' as u16] {
                     names.push(name);
                 }
@@ -999,8 +1326,22 @@ mod imp {
             }
         }
         names.sort();
-        let held = Arc::new(Held { h: f.into(), id: (s.id.dev, s.id.ino) });
-        Ok(names.into_iter().map(|n| (node.path.join(OsString::from_wide(&n)), Place { dir: held.clone(), name: n })).collect())
+        let held = Arc::new(Held {
+            h: f.into(),
+            id: (s.id.dev, s.id.ino),
+        });
+        Ok(names
+            .into_iter()
+            .map(|n| {
+                (
+                    node.path.join(OsString::from_wide(&n)),
+                    Place {
+                        dir: held.clone(),
+                        name: n,
+                    },
+                )
+            })
+            .collect())
     }
 
     /// Something a file written anew would lose: other attributes than `CARRIED`, other data
@@ -1010,17 +1351,36 @@ mod imp {
             return true;
         }
         // SAFETY: zeroes are a valid FILE_EA_INFORMATION and IO_STATUS_BLOCK, filled in by the call.
-        let (mut ea, mut io): (FILE_EA_INFORMATION, IO_STATUS_BLOCK) = unsafe { (std::mem::zeroed(), std::mem::zeroed()) };
+        let (mut ea, mut io): (FILE_EA_INFORMATION, IO_STATUS_BLOCK) =
+            unsafe { (std::mem::zeroed(), std::mem::zeroed()) };
         // SAFETY: an open file, `ea` of the size given.
-        let st = unsafe { NtQueryInformationFile(f.as_raw_handle() as _, &mut io, std::ptr::from_mut(&mut ea).cast(), std::mem::size_of::<FILE_EA_INFORMATION>() as u32, FileEaInformation) };
+        let st = unsafe {
+            NtQueryInformationFile(
+                f.as_raw_handle() as _,
+                &mut io,
+                std::ptr::from_mut(&mut ea).cast(),
+                std::mem::size_of::<FILE_EA_INFORMATION>() as u32,
+                FileEaInformation,
+            )
+        };
         // A file system that keeps none (STATUS_INVALID_PARAMETER, _NOT_SUPPORTED,
         // _INVALID_DEVICE_REQUEST) has none to lose; any other failure counts as some.
-        if st < 0 && !matches!(st as u32, 0xC000_000D | 0xC000_00BB | 0xC000_0010) || st >= 0 && ea.EaSize != 0 {
+        if st < 0 && !matches!(st as u32, 0xC000_000D | 0xC000_00BB | 0xC000_0010)
+            || st >= 0 && ea.EaSize != 0
+        {
             return true;
         }
         let mut buf = vec![0u64; 8 * 1024];
         // SAFETY: an open file, a buffer of the length given.
-        if unsafe { GetFileInformationByHandleEx(f.as_raw_handle() as _, FileStreamInfo, buf.as_mut_ptr().cast(), (buf.len() * 8) as u32) } == 0 {
+        if unsafe {
+            GetFileInformationByHandleEx(
+                f.as_raw_handle() as _,
+                FileStreamInfo,
+                buf.as_mut_ptr().cast(),
+                (buf.len() * 8) as u32,
+            )
+        } == 0
+        {
             // A file system with no streams at all (FAT) has none to lose.
             return !matches!(last().raw_os_error(), Some(1 | 38 | 50 | 87));
         }
@@ -1033,14 +1393,22 @@ mod imp {
             // SAFETY: a record the call wrote, inside the buffer (checked above).
             let e = unsafe { base.add(at).cast::<FILE_STREAM_INFO>() };
             // SAFETY: as above.
-            let (next, len) = unsafe { (std::ptr::addr_of!((*e).NextEntryOffset).read_unaligned(), std::ptr::addr_of!((*e).StreamNameLength).read_unaligned()) };
+            let (next, len) = unsafe {
+                (
+                    std::ptr::addr_of!((*e).NextEntryOffset).read_unaligned(),
+                    std::ptr::addr_of!((*e).StreamNameLength).read_unaligned(),
+                )
+            };
             let name_at = at + std::mem::offset_of!(FILE_STREAM_INFO, StreamName);
             if name_at + len as usize > buf.len() * 8 {
                 return true;
             }
             // SAFETY: the name's bytes, inside the buffer.
             let name = unsafe { std::slice::from_raw_parts(base.add(name_at), len as usize) };
-            let data: Vec<u8> = "::$DATA".encode_utf16().flat_map(u16::to_le_bytes).collect();
+            let data: Vec<u8> = "::$DATA"
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect();
             if name != data.as_slice() {
                 return true;
             }
@@ -1053,14 +1421,34 @@ mod imp {
 
     /// The owner and permissions (DACL) of `f`, to compare.
     fn security(f: &std::fs::File) -> std::io::Result<(PSID, Vec<u8>, PSECURITY_DESCRIPTOR, u16)> {
-        let (mut owner, mut dacl, mut sd): (PSID, *mut ACL, PSECURITY_DESCRIPTOR) = (std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
+        let (mut owner, mut dacl, mut sd): (PSID, *mut ACL, PSECURITY_DESCRIPTOR) = (
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        );
         // SAFETY: an open handle with READ_CONTROL; the pointers point into `sd`, freed by the caller.
-        let e = unsafe { GetSecurityInfo(f.as_raw_handle() as _, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &mut owner, std::ptr::null_mut(), &mut dacl, std::ptr::null_mut(), &mut sd) };
+        let e = unsafe {
+            GetSecurityInfo(
+                f.as_raw_handle() as _,
+                SE_FILE_OBJECT,
+                OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+                &mut owner,
+                std::ptr::null_mut(),
+                &mut dacl,
+                std::ptr::null_mut(),
+                &mut sd,
+            )
+        };
         if e != 0 {
             return Err(std::io::Error::from_raw_os_error(e as i32));
         }
         // SAFETY: a DACL inside `sd`, `AclSize` bytes long; a null one (everyone may) is empty.
-        let bytes = if dacl.is_null() { vec![] } else { unsafe { std::slice::from_raw_parts(dacl.cast::<u8>(), (*dacl).AclSize as usize) }.to_vec() };
+        let bytes = if dacl.is_null() {
+            vec![]
+        } else {
+            unsafe { std::slice::from_raw_parts(dacl.cast::<u8>(), (*dacl).AclSize as usize) }
+                .to_vec()
+        };
         // Whether the DACL is protected (inheritance turned off), from the descriptor's control.
         let (mut control, mut rev) = (0u16, 0u32);
         // SAFETY: the descriptor just got, and two values to fill.
@@ -1104,15 +1492,45 @@ mod imp {
         // SAFETY: zeroes are a valid IO_STATUS_BLOCK.
         let mut io: IO_STATUS_BLOCK = unsafe { std::mem::zeroed() };
         // SAFETY: the held folder, `dev` of the size given.
-        let st = unsafe { NtQueryVolumeInformationFile(dir, &mut io, dev.as_mut_ptr().cast(), 8, FileFsDeviceInformation) };
+        let st = unsafe {
+            NtQueryVolumeInformationFile(
+                dir,
+                &mut io,
+                dev.as_mut_ptr().cast(),
+                8,
+                FileFsDeviceInformation,
+            )
+        };
         // SAFETY: zeroes are a valid FILE_REMOTE_PROTOCOL_INFO, which the call fills in.
         let mut info: FILE_REMOTE_PROTOCOL_INFO = unsafe { std::mem::zeroed() };
         // SAFETY: the held folder, `info` of the size given; it succeeds only on a network share.
-        let remote = unsafe { GetFileInformationByHandleEx(dir, FileRemoteProtocolInfo, std::ptr::from_mut(&mut info).cast(), std::mem::size_of::<FILE_REMOTE_PROTOCOL_INFO>() as u32) } != 0;
+        let remote = unsafe {
+            GetFileInformationByHandleEx(
+                dir,
+                FileRemoteProtocolInfo,
+                std::ptr::from_mut(&mut info).cast(),
+                std::mem::size_of::<FILE_REMOTE_PROTOCOL_INFO>() as u32,
+            )
+        } != 0;
         let mut fs = [0u16; 64];
         // SAFETY: the held folder, and a buffer for the file system's name of the length given.
-        let named = unsafe { GetVolumeInformationByHandleW(dir, std::ptr::null_mut(), 0, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), fs.as_mut_ptr(), fs.len() as u32) } != 0;
-        let fs = if named { String::from_utf16_lossy(&fs[..fs.iter().position(|&c| c == 0).unwrap_or(fs.len())]) } else { String::new() };
+        let named = unsafe {
+            GetVolumeInformationByHandleW(
+                dir,
+                std::ptr::null_mut(),
+                0,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                fs.as_mut_ptr(),
+                fs.len() as u32,
+            )
+        } != 0;
+        let fs = if named {
+            String::from_utf16_lossy(&fs[..fs.iter().position(|&c| c == 0).unwrap_or(fs.len())])
+        } else {
+            String::new()
+        };
         (st, dev, remote, fs)
     }
 
@@ -1132,15 +1550,31 @@ mod imp {
             if held.id != dir {
                 return Err(changed());
             }
-            Ok(Place { dir: Arc::new(held), name })
+            Ok(Place {
+                dir: Arc::new(held),
+                name,
+            })
         }
 
         pub fn dir_id(&self) -> (u64, u128) {
             self.dir.id
         }
 
-        fn open_in(&self, access: u32, disposition: u32, options: u32, share: u32) -> std::io::Result<std::fs::File> {
-            open_in(self.dir.h.as_raw_handle() as _, &self.name, access, disposition, options, share)
+        fn open_in(
+            &self,
+            access: u32,
+            disposition: u32,
+            options: u32,
+            share: u32,
+        ) -> std::io::Result<std::fs::File> {
+            open_in(
+                self.dir.h.as_raw_handle() as _,
+                &self.name,
+                access,
+                disposition,
+                options,
+                share,
+            )
         }
 
         /// The entry as it is now, opened in its folder, never through a link.
@@ -1160,7 +1594,13 @@ mod imp {
         }
 
         fn open_with(&self, want: Id, access: u32) -> std::io::Result<(std::fs::File, Stat)> {
-            let f = self.open_in(access, FILE_OPEN, 0, SHARE_ALL).map_err(|e| if e.kind() == std::io::ErrorKind::PermissionDenied { other(t!("pinned.no_open")) } else { e })?;
+            let f = self.open_in(access, FILE_OPEN, 0, SHARE_ALL).map_err(|e| {
+                if e.kind() == std::io::ErrorKind::PermissionDenied {
+                    other(t!("pinned.no_open"))
+                } else {
+                    e
+                }
+            })?;
             let s = stat_of(&f)?;
             match s.kind {
                 Kind::Link => return Err(other(t!("pinned.link"))),
@@ -1189,7 +1629,13 @@ mod imp {
                     Kind::Other => return Err(other(t!("pinned.special"))),
                     _ => {}
                 }
-                if s.kind != Kind::File || if exact { s.id != want } else { !s.id.same_file(&want) } {
+                if s.kind != Kind::File
+                    || if exact {
+                        s.id != want
+                    } else {
+                        !s.id.same_file(&want)
+                    }
+                {
                     return Err(changed());
                 }
                 if s.nlink > 1 {
@@ -1203,7 +1649,12 @@ mod imp {
             if !local_disk(self.dir.h.as_raw_handle() as _) {
                 return Err(other(t!("pinned.remote")));
             }
-            let old = self.open_in(READ_CONTROL | READ_ATTRIBUTES, FILE_OPEN, FILE_NON_DIRECTORY_FILE, SHARE_ALL)?;
+            let old = self.open_in(
+                READ_CONTROL | READ_ATTRIBUTES,
+                FILE_OPEN,
+                FILE_NON_DIRECTORY_FILE,
+                SHARE_ALL,
+            )?;
             if stat_of(&old)?.id != want {
                 return Err(changed());
             }
@@ -1213,11 +1664,27 @@ mod imp {
             }
             let dir = self.dir.h.as_raw_handle() as HANDLE;
             // A name of its own (process, time), short whatever the file's name.
-            let stem: String = String::from_utf16_lossy(&self.name).chars().filter(|c| !matches!(c, '\\' | '/' | ':')).take(40).collect();
-            let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
-            let tmp: Vec<u16> = format!(".{stem}.coxswain-{}-{nanos}.tmp", crate::spill::run()).encode_utf16().collect();
+            let stem: String = String::from_utf16_lossy(&self.name)
+                .chars()
+                .filter(|c| !matches!(c, '\\' | '/' | ':'))
+                .take(40)
+                .collect();
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.subsec_nanos())
+                .unwrap_or(0);
+            let tmp: Vec<u16> = format!(".{stem}.coxswain-{}-{nanos}.tmp", crate::spill::run())
+                .encode_utf16()
+                .collect();
             // A new file only, shared with no one while it is made.
-            let mut f = open_in(dir, &tmp, GENERIC_WRITE | READ_ATTRIBUTES | DELETE | READ_CONTROL, FILE_CREATE, FILE_NON_DIRECTORY_FILE, 0)?;
+            let mut f = open_in(
+                dir,
+                &tmp,
+                GENERIC_WRITE | READ_ATTRIBUTES | DELETE | READ_CONTROL,
+                FILE_CREATE,
+                FILE_NON_DIRECTORY_FILE,
+                0,
+            )?;
             // The folder's inherited permissions would open it to others the old file was closed
             // to, or the old file is someone else's: then it is not written at all.
             let same = same_security(&old, &f);
@@ -1230,9 +1697,27 @@ mod imp {
                 f.write_all(bytes)?;
                 // Its attributes and creation time as the old file has them; times of 0 are
                 // left as they are.
-                let info = FILE_BASIC_INFO { CreationTime: was.CreationTime, LastAccessTime: 0, LastWriteTime: 0, ChangeTime: 0, FileAttributes: if was.FileAttributes & CARRIED == 0 { 0x80 } else { was.FileAttributes & CARRIED } };
+                let info = FILE_BASIC_INFO {
+                    CreationTime: was.CreationTime,
+                    LastAccessTime: 0,
+                    LastWriteTime: 0,
+                    ChangeTime: 0,
+                    FileAttributes: if was.FileAttributes & CARRIED == 0 {
+                        0x80
+                    } else {
+                        was.FileAttributes & CARRIED
+                    },
+                };
                 // SAFETY: the file just made, `info` of the size given.
-                if unsafe { SetFileInformationByHandle(f.as_raw_handle() as _, FileBasicInfo, std::ptr::from_ref(&info).cast(), std::mem::size_of::<FILE_BASIC_INFO>() as u32) } == 0 {
+                if unsafe {
+                    SetFileInformationByHandle(
+                        f.as_raw_handle() as _,
+                        FileBasicInfo,
+                        std::ptr::from_ref(&info).cast(),
+                        std::mem::size_of::<FILE_BASIC_INFO>() as u32,
+                    )
+                } == 0
+                {
                     return Err(last());
                 }
                 f.sync_all()?;
@@ -1247,24 +1732,42 @@ mod imp {
                     let r = buf.as_mut_ptr().cast::<FILE_RENAME_INFO>();
                     (*r).RootDirectory = dir;
                     (*r).FileNameLength = (self.name.len() * 2) as u32;
-                    std::ptr::copy_nonoverlapping(self.name.as_ptr(), buf.as_mut_ptr().cast::<u8>().add(head).cast::<u16>(), self.name.len());
+                    std::ptr::copy_nonoverlapping(
+                        self.name.as_ptr(),
+                        buf.as_mut_ptr().cast::<u8>().add(head).cast::<u16>(),
+                        self.name.len(),
+                    );
                 }
                 // POSIX semantics first (FILE_RENAME_REPLACE_IF_EXISTS | FILE_RENAME_POSIX_SEMANTICS):
                 // the old file goes even while a scanner holds it open; where a file system or an
                 // older Windows lacks it, the plain rename that replaces.
                 for (class, flags) in [(65, 0x1 | 0x2), (FileRenameInformation, 0x1)] {
                     // SAFETY: as above; Flags overlays ReplaceIfExists (its low byte).
-                    unsafe { (*buf.as_mut_ptr().cast::<FILE_RENAME_INFO>()).Anonymous.Flags = flags };
+                    unsafe {
+                        (*buf.as_mut_ptr().cast::<FILE_RENAME_INFO>())
+                            .Anonymous
+                            .Flags = flags
+                    };
                     // SAFETY: zeroes are a valid IO_STATUS_BLOCK.
                     let mut io: IO_STATUS_BLOCK = unsafe { std::mem::zeroed() };
                     // SAFETY: the file just made (opened with DELETE), the rename record of the size given.
                     // Never shorter than the record itself (a one-letter name).
-                    let st = unsafe { NtSetInformationFile(f.as_raw_handle() as _, &mut io, buf.as_ptr().cast(), size.max(std::mem::size_of::<FILE_RENAME_INFO>()) as u32, class) };
+                    let st = unsafe {
+                        NtSetInformationFile(
+                            f.as_raw_handle() as _,
+                            &mut io,
+                            buf.as_ptr().cast(),
+                            size.max(std::mem::size_of::<FILE_RENAME_INFO>()) as u32,
+                            class,
+                        )
+                    };
                     if st >= 0 {
                         return Ok(());
                     }
                     // STATUS_INVALID_PARAMETER, STATUS_INVALID_INFO_CLASS, STATUS_NOT_SUPPORTED.
-                    if class == FileRenameInformation || !matches!(st as u32, 0xC000_000D | 0xC000_0003 | 0xC000_00BB) {
+                    if class == FileRenameInformation
+                        || !matches!(st as u32, 0xC000_000D | 0xC000_0003 | 0xC000_00BB)
+                    {
                         return Err(nt(st));
                     }
                 }
@@ -1274,13 +1777,26 @@ mod imp {
                 // Deleted through its own handle, never by name.
                 let gone = FILE_DISPOSITION_INFO { DeleteFile: true };
                 // SAFETY: the file just made, opened with DELETE.
-                unsafe { SetFileInformationByHandle(f.as_raw_handle() as _, FileDispositionInfo, std::ptr::from_ref(&gone).cast(), std::mem::size_of::<FILE_DISPOSITION_INFO>() as u32) };
+                unsafe {
+                    SetFileInformationByHandle(
+                        f.as_raw_handle() as _,
+                        FileDispositionInfo,
+                        std::ptr::from_ref(&gone).cast(),
+                        std::mem::size_of::<FILE_DISPOSITION_INFO>() as u32,
+                    )
+                };
                 return Err(e);
             }
             // Written: what it is now, for undo; never an error here, which would cost the kept
             // copy its undo. One not to be told is recorded with no time; undo then goes by its
             // content alone.
-            Ok(stat_of(&f).map_or(Id { ctime: (-1, 0), ..want }, |s| s.id))
+            Ok(stat_of(&f).map_or(
+                Id {
+                    ctime: (-1, 0),
+                    ..want
+                },
+                |s| s.id,
+            ))
         }
     }
 }
@@ -1292,30 +1808,64 @@ pub(crate) fn link_dir(target: &Path, link: &Path) {
     #[cfg(unix)]
     std::os::unix::fs::symlink(target, link).unwrap();
     #[cfg(windows)]
-    assert!(std::process::Command::new("cmd").arg("/C").arg("mklink").arg("/J").arg(link).arg(target).output().unwrap().status.success());
+    assert!(
+        std::process::Command::new("cmd")
+            .arg("/C")
+            .arg("mklink")
+            .arg("/J")
+            .arg(link)
+            .arg(target)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn plan(roots: &[PathBuf], recursive: bool, mut want: impl FnMut(&Node) -> bool) -> (Set, Said) {
+    fn plan(
+        roots: &[PathBuf],
+        recursive: bool,
+        mut want: impl FnMut(&Node) -> bool,
+    ) -> (Set, Said) {
         let (stop, mut said, mut set) = (AtomicBool::new(false), Said::default(), Set::default());
-        walk(roots, &Walk { recursive, ..Default::default() }, &stop, &mut said, |n| {
-            if want(n) {
-                set.add(n);
-            }
-            true
-        });
+        walk(
+            roots,
+            &Walk {
+                recursive,
+                ..Default::default()
+            },
+            &stop,
+            &mut said,
+            |n| {
+                if want(n) {
+                    set.add(n);
+                }
+                true
+            },
+        );
         (set, said)
     }
 
     fn run(roots: &[PathBuf], set: &Set) -> (Vec<PathBuf>, Said) {
         let (stop, mut said, mut seen) = (AtomicBool::new(false), Said::default(), vec![]);
-        walk(roots, &Walk { recursive: true, only: Some(set), ..Default::default() }, &stop, &mut said, |n| {
-            seen.push(n.path.clone());
-            true
-        });
+        walk(
+            roots,
+            &Walk {
+                recursive: true,
+                only: Some(set),
+                ..Default::default()
+            },
+            &stop,
+            &mut said,
+            |n| {
+                seen.push(n.path.clone());
+                true
+            },
+        );
         (seen, said)
     }
 
@@ -1375,7 +1925,10 @@ mod tests {
 
     #[test]
     fn a_folder_swapped_for_a_link_after_the_plan_leads_nowhere() {
-        let (d, out) = (crate::fs::Scratch::named("pinned-swap"), crate::fs::Scratch::named("pinned-swap-out"));
+        let (d, out) = (
+            crate::fs::Scratch::named("pinned-swap"),
+            crate::fs::Scratch::named("pinned-swap-out"),
+        );
         std::fs::create_dir(d.join("sub")).unwrap();
         std::fs::write(d.join("sub/f"), "x").unwrap();
         std::fs::write(out.join("f"), "x").unwrap();
@@ -1394,7 +1947,10 @@ mod tests {
 
     #[test]
     fn a_folder_renamed_in_after_the_plan_is_not_gone_into() {
-        let (d, out) = (crate::fs::Scratch::named("pinned-in"), crate::fs::Scratch::named("pinned-in-out"));
+        let (d, out) = (
+            crate::fs::Scratch::named("pinned-in"),
+            crate::fs::Scratch::named("pinned-in-out"),
+        );
         std::fs::create_dir(d.join("sub")).unwrap();
         std::fs::write(d.join("sub/f"), "x").unwrap();
         std::fs::create_dir(out.join("sub")).unwrap();
@@ -1409,22 +1965,34 @@ mod tests {
 
     #[test]
     fn a_folder_swapped_between_listing_and_opening_is_refused() {
-        let (d, out) = (crate::fs::Scratch::named("pinned-race"), crate::fs::Scratch::named("pinned-race-out"));
+        let (d, out) = (
+            crate::fs::Scratch::named("pinned-race"),
+            crate::fs::Scratch::named("pinned-race-out"),
+        );
         std::fs::create_dir(d.join("sub")).unwrap();
         std::fs::create_dir(out.join("sub")).unwrap();
         std::fs::write(out.join("sub/secret"), "x").unwrap();
         let (stop, mut said, mut seen) = (AtomicBool::new(false), Said::default(), vec![]);
         let mut swapped = false;
-        walk(&[d.to_path_buf()], &Walk { recursive: true, ..Default::default() }, &stop, &mut said, |n| {
-            seen.push(n.path.clone());
-            // Swapped right after it was looked at, before it is gone into.
-            if n.path.ends_with("sub") && !swapped {
-                std::fs::rename(d.join("sub"), d.join("gone")).unwrap();
-                std::fs::rename(out.join("sub"), d.join("sub")).unwrap();
-                swapped = true;
-            }
-            true
-        });
+        walk(
+            &[d.to_path_buf()],
+            &Walk {
+                recursive: true,
+                ..Default::default()
+            },
+            &stop,
+            &mut said,
+            |n| {
+                seen.push(n.path.clone());
+                // Swapped right after it was looked at, before it is gone into.
+                if n.path.ends_with("sub") && !swapped {
+                    std::fs::rename(d.join("sub"), d.join("gone")).unwrap();
+                    std::fs::rename(out.join("sub"), d.join("sub")).unwrap();
+                    swapped = true;
+                }
+                true
+            },
+        );
         assert!(!seen.iter().any(|p| p.ends_with("secret")), "{seen:?}");
         assert_eq!(said.lines.len(), 1, "{said:?}");
         // A link (on Windows a junction) swapped in at that moment: never gone into.
@@ -1433,33 +2001,67 @@ mod tests {
         std::fs::write(out.join("secret"), "x").unwrap();
         std::fs::create_dir(d.join("sub2")).unwrap();
         let mut swapped = false;
-        walk(&[d.to_path_buf()], &Walk { recursive: true, ..Default::default() }, &stop, &mut said, |n| {
-            seen.push(n.path.clone());
-            if n.path.ends_with("sub2") && !swapped {
-                std::fs::remove_dir(d.join("sub2")).unwrap();
-                link_dir(&out, &d.join("sub2"));
-                swapped = true;
-            }
-            true
-        });
-        assert!(swapped && !seen.iter().any(|p| p.ends_with("secret")), "{seen:?}");
+        walk(
+            &[d.to_path_buf()],
+            &Walk {
+                recursive: true,
+                ..Default::default()
+            },
+            &stop,
+            &mut said,
+            |n| {
+                seen.push(n.path.clone());
+                if n.path.ends_with("sub2") && !swapped {
+                    std::fs::remove_dir(d.join("sub2")).unwrap();
+                    link_dir(&out, &d.join("sub2"));
+                    swapped = true;
+                }
+                true
+            },
+        );
+        assert!(
+            swapped && !seen.iter().any(|p| p.ends_with("secret")),
+            "{seen:?}"
+        );
         assert_eq!(said.lines.len(), 1, "{said:?}");
     }
 
     #[test]
     fn links_are_met_as_links_and_never_opened_or_gone_into() {
-        let (d, out) = (crate::fs::Scratch::named("pinned-links"), crate::fs::Scratch::named("pinned-links-out"));
+        let (d, out) = (
+            crate::fs::Scratch::named("pinned-links"),
+            crate::fs::Scratch::named("pinned-links-out"),
+        );
         std::fs::write(out.join("secret"), "x").unwrap();
         link_dir(&out, &d.join("j"));
         std::fs::write(d.join("f"), "x").unwrap();
         let (stop, mut said, mut met) = (AtomicBool::new(false), Said::default(), vec![]);
-        walk(&[d.to_path_buf()], &Walk { recursive: true, ..Default::default() }, &stop, &mut said, |n| {
-            met.push((n.path.file_name().unwrap().to_string_lossy().into_owned(), n.stat.kind, n.open().is_ok()));
-            true
-        });
+        walk(
+            &[d.to_path_buf()],
+            &Walk {
+                recursive: true,
+                ..Default::default()
+            },
+            &stop,
+            &mut said,
+            |n| {
+                met.push((
+                    n.path.file_name().unwrap().to_string_lossy().into_owned(),
+                    n.stat.kind,
+                    n.open().is_ok(),
+                ));
+                true
+            },
+        );
         met.retain(|m| m.0 != d.file_name().unwrap().to_string_lossy());
         met.sort_by(|a, b| a.0.cmp(&b.0));
-        assert_eq!(met, [("f".to_string(), Kind::File, true), ("j".to_string(), Kind::Link, false)]);
+        assert_eq!(
+            met,
+            [
+                ("f".to_string(), Kind::File, true),
+                ("j".to_string(), Kind::Link, false)
+            ]
+        );
         // A file's name swapped for a link after the plan: not met.
         let (set, _) = plan(&[d.join("f")], false, files);
         std::fs::remove_file(d.join("f")).unwrap();
@@ -1478,15 +2080,38 @@ mod tests {
         std::fs::write(d.join("f"), "x").unwrap();
         let (stop, mut said) = (AtomicBool::new(false), Said::default());
         let mut opened = vec![];
-        walk(&[d.to_path_buf()], &Walk { recursive: true, ..Default::default() }, &stop, &mut said, |n| {
-            if n.depth > 0 {
-                opened.push((n.path.file_name().unwrap().to_owned(), n.stat.kind, n.open().is_ok()));
-            }
-            true
-        });
+        walk(
+            &[d.to_path_buf()],
+            &Walk {
+                recursive: true,
+                ..Default::default()
+            },
+            &stop,
+            &mut said,
+            |n| {
+                if n.depth > 0 {
+                    opened.push((
+                        n.path.file_name().unwrap().to_owned(),
+                        n.stat.kind,
+                        n.open().is_ok(),
+                    ));
+                }
+                true
+            },
+        );
         opened.sort_by(|a, b| a.0.cmp(&b.0));
-        let names: Vec<_> = opened.iter().map(|(n, k, ok)| (n.to_str().unwrap(), *k, *ok)).collect();
-        assert_eq!(names, [("f", Kind::File, true), ("null", Kind::Link, false), ("pipe", Kind::Other, false)]);
+        let names: Vec<_> = opened
+            .iter()
+            .map(|(n, k, ok)| (n.to_str().unwrap(), *k, *ok))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("f", Kind::File, true),
+                ("null", Kind::Link, false),
+                ("pipe", Kind::Other, false)
+            ]
+        );
         // A file swapped for a pipe after it was listed: refused, never waited on.
         let (set, _) = plan(&[d.join("f")], false, files);
         std::fs::remove_file(d.join("f")).unwrap();
@@ -1507,13 +2132,20 @@ mod tests {
         walk(&[d.join("a")], &Walk::default(), &stop, &mut said, |n| {
             let new = n.place.rewrite(n.stat.id, b"new").unwrap();
             assert!(!new.same_file(&n.stat.id));
-            pins.push(Pin { dir: n.place.dir_id(), file: new, sum: None });
+            pins.push(Pin {
+                dir: n.place.dir_id(),
+                file: new,
+                sum: None,
+            });
             // Not twice: it is not the file it was.
             assert!(n.place.rewrite(n.stat.id, b"again").is_err());
             true
         });
         assert_eq!(std::fs::read_to_string(d.join("a")).unwrap(), "new");
-        assert_eq!(std::fs::metadata(d.join("a")).unwrap().permissions().mode() & 0o777, 0o640);
+        assert_eq!(
+            std::fs::metadata(d.join("a")).unwrap().permissions().mode() & 0o777,
+            0o640
+        );
         // Undo: back in the same folder, only to the file as written.
         let p = Place::reopen(&d.join("a"), pins[0].dir).unwrap();
         let now = p.stat().unwrap().id;
@@ -1543,24 +2175,43 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn rewriting_on_windows_goes_beside_keeps_hidden_and_created_and_refuses_streams_and_hard_links() {
+    fn rewriting_on_windows_goes_beside_keeps_hidden_and_created_and_refuses_streams_and_hard_links()
+     {
         use std::os::windows::fs::MetadataExt;
         let d = crate::fs::Scratch::named("pinned-rewrite-win");
         let a = d.join("a");
         std::fs::write(&a, "old").unwrap();
-        assert!(std::process::Command::new("attrib").arg("+h").arg(&a).output().unwrap().status.success());
+        assert!(
+            std::process::Command::new("attrib")
+                .arg("+h")
+                .arg(&a)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
         let created = std::fs::metadata(&a).unwrap().creation_time();
         tick();
         let (stop, mut said) = (AtomicBool::new(false), Said::default());
         let mut pins = vec![];
-        walk(std::slice::from_ref(&a), &Walk::default(), &stop, &mut said, |n| {
-            let new = n.place.rewrite(n.stat.id, b"new").unwrap();
-            assert!(!new.same_file(&n.stat.id));
-            pins.push(Pin { dir: n.place.dir_id(), file: new, sum: None });
-            // Not twice: it is not the file it was.
-            assert!(n.place.rewrite(n.stat.id, b"again").is_err());
-            true
-        });
+        walk(
+            std::slice::from_ref(&a),
+            &Walk::default(),
+            &stop,
+            &mut said,
+            |n| {
+                let new = n.place.rewrite(n.stat.id, b"new").unwrap();
+                assert!(!new.same_file(&n.stat.id));
+                pins.push(Pin {
+                    dir: n.place.dir_id(),
+                    file: new,
+                    sum: None,
+                });
+                // Not twice: it is not the file it was.
+                assert!(n.place.rewrite(n.stat.id, b"again").is_err());
+                true
+            },
+        );
         assert_eq!(std::fs::read_to_string(&a).unwrap(), "new");
         let m = std::fs::metadata(&a).unwrap();
         assert!(m.file_attributes() & 2 != 0, "{:x}", m.file_attributes());
@@ -1573,9 +2224,18 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&a).unwrap(), "old");
         // Another data stream (as the mark of a download): refused, it would be lost.
         std::fs::write(d.join("s"), "old").unwrap();
-        std::fs::write(PathBuf::from(format!("{}:Zone.Identifier", d.join("s").display())), "[ZoneTransfer]\r\nZoneId=3\r\n").unwrap();
+        std::fs::write(
+            PathBuf::from(format!("{}:Zone.Identifier", d.join("s").display())),
+            "[ZoneTransfer]\r\nZoneId=3\r\n",
+        )
+        .unwrap();
         let p = Place::reopen(&d.join("s"), pins[0].dir).unwrap();
-        assert_eq!(p.rewrite(p.stat().unwrap().id, b"new").unwrap_err().to_string(), t!("pinned.extra"));
+        assert_eq!(
+            p.rewrite(p.stat().unwrap().id, b"new")
+                .unwrap_err()
+                .to_string(),
+            t!("pinned.extra")
+        );
         assert_eq!(std::fs::read_to_string(d.join("s")).unwrap(), "old");
         // A hard link: refused, never written through.
         std::fs::write(d.join("b"), "b").unwrap();
@@ -1594,15 +2254,24 @@ mod tests {
 
     #[test]
     fn undo_refuses_another_folder() {
-        let (d, out) = (crate::fs::Scratch::named("pinned-undo"), crate::fs::Scratch::named("pinned-undo-out"));
+        let (d, out) = (
+            crate::fs::Scratch::named("pinned-undo"),
+            crate::fs::Scratch::named("pinned-undo-out"),
+        );
         std::fs::create_dir(d.join("sub")).unwrap();
         std::fs::write(d.join("sub/a"), "x").unwrap();
         std::fs::write(out.join("a"), "x").unwrap();
         let (stop, mut said, mut pin) = (AtomicBool::new(false), Said::default(), None);
-        walk(&[d.join("sub/a")], &Walk::default(), &stop, &mut said, |n| {
-            pin = Some(n.pin());
-            true
-        });
+        walk(
+            &[d.join("sub/a")],
+            &Walk::default(),
+            &stop,
+            &mut said,
+            |n| {
+                pin = Some(n.pin());
+                true
+            },
+        );
         let pin = pin.unwrap();
         std::fs::rename(d.join("sub"), d.join("moved")).unwrap();
         link_dir(&out, &d.join("sub"));
@@ -1616,16 +2285,26 @@ mod tests {
         std::fs::create_dir(d.join("sub")).unwrap();
         std::fs::write(d.join("sub/f"), "old").unwrap();
         // A default ACL given to the folder after the file was made: the file has none, a new one would.
-        let given = std::process::Command::new("setfacl").args(["-d", "-m", "u:nobody:r"]).arg(d.join("sub")).output().is_ok_and(|o| o.status.success());
+        let given = std::process::Command::new("setfacl")
+            .args(["-d", "-m", "u:nobody:r"])
+            .arg(d.join("sub"))
+            .output()
+            .is_ok_and(|o| o.status.success());
         if !given {
             return;
         }
         let (stop, mut said) = (AtomicBool::new(false), Said::default());
-        walk(&[d.join("sub/f")], &Walk::default(), &stop, &mut said, |n| {
-            assert!(!extra_permissions(&n.open().unwrap().0));
-            assert!(n.place.rewrite(n.stat.id, b"new").is_err());
-            true
-        });
+        walk(
+            &[d.join("sub/f")],
+            &Walk::default(),
+            &stop,
+            &mut said,
+            |n| {
+                assert!(!extra_permissions(&n.open().unwrap().0));
+                assert!(n.place.rewrite(n.stat.id, b"new").is_err());
+                true
+            },
+        );
         assert_eq!(std::fs::read_to_string(d.join("sub/f")).unwrap(), "old");
         assert_eq!(std::fs::read_dir(d.join("sub")).unwrap().count(), 1);
     }
@@ -1640,10 +2319,26 @@ mod tests {
         let p = std::ffi::CString::new(d.join("a").as_os_str().as_encoded_bytes()).unwrap();
         #[cfg(target_os = "linux")]
         // SAFETY: NUL-terminated path and name, a value of the length given.
-        let set = unsafe { libc::setxattr(p.as_ptr(), c"user.coxswain-test".as_ptr(), b"x".as_ptr().cast(), 1, 0) } == 0;
+        let set = unsafe {
+            libc::setxattr(
+                p.as_ptr(),
+                c"user.coxswain-test".as_ptr(),
+                b"x".as_ptr().cast(),
+                1,
+                0,
+            )
+        } == 0;
         #[cfg(target_os = "freebsd")]
         // SAFETY: as above.
-        let set = unsafe { libc::extattr_set_file(p.as_ptr(), libc::EXTATTR_NAMESPACE_USER, c"coxswain-test".as_ptr(), b"x".as_ptr().cast(), 1) } == 1;
+        let set = unsafe {
+            libc::extattr_set_file(
+                p.as_ptr(),
+                libc::EXTATTR_NAMESPACE_USER,
+                c"coxswain-test".as_ptr(),
+                b"x".as_ptr().cast(),
+                1,
+            )
+        } == 1;
         #[cfg(target_os = "illumos")]
         let set = {
             let _ = p;
@@ -1654,10 +2349,25 @@ mod tests {
         }
         // An ACL entry for someone else, as the system's own tool writes it.
         std::fs::write(d.join("b"), "x").unwrap();
-        let entries: &[&[&str]] = if cfg!(target_os = "illumos") { &[&["chmod", "A+user:nobody:read_data:allow"]] } else { &[&["setfacl", "-m", "u:nobody:r"], &["setfacl", "-m", "u:nobody:read_data::allow"]] };
-        let given = entries.iter().any(|c| std::process::Command::new(c[0]).args(&c[1..]).arg(d.join("b")).output().is_ok_and(|o| o.status.success()));
+        let entries: &[&[&str]] = if cfg!(target_os = "illumos") {
+            &[&["chmod", "A+user:nobody:read_data:allow"]]
+        } else {
+            &[
+                &["setfacl", "-m", "u:nobody:r"],
+                &["setfacl", "-m", "u:nobody:read_data::allow"],
+            ]
+        };
+        let given = entries.iter().any(|c| {
+            std::process::Command::new(c[0])
+                .args(&c[1..])
+                .arg(d.join("b"))
+                .output()
+                .is_ok_and(|o| o.status.success())
+        });
         if given {
-            assert!(extra_permissions(&std::fs::File::open(d.join("b")).unwrap()));
+            assert!(extra_permissions(
+                &std::fs::File::open(d.join("b")).unwrap()
+            ));
         }
     }
 
@@ -1674,6 +2384,15 @@ mod tests {
         assert_eq!(said.lines.len(), 1, "{said:?}");
         let stop = AtomicBool::new(true);
         let mut said = Said::default();
-        assert_eq!(walk(&[d.to_path_buf()], &Walk::default(), &stop, &mut said, |_| true), 0);
+        assert_eq!(
+            walk(
+                &[d.to_path_buf()],
+                &Walk::default(),
+                &stop,
+                &mut said,
+                |_| true
+            ),
+            0
+        );
     }
 }

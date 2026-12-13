@@ -59,10 +59,24 @@ pub(crate) struct Rec {
 impl Rec {
     fn put(&self, b: &mut [u8]) {
         b[..8].copy_from_slice(&self.offset.to_le_bytes());
-        for (i, v) in [self.len, self.white, self.black, self.event, self.opening, self.date, self.result_name].into_iter().enumerate() {
+        for (i, v) in [
+            self.len,
+            self.white,
+            self.black,
+            self.event,
+            self.opening,
+            self.date,
+            self.result_name,
+        ]
+        .into_iter()
+        .enumerate()
+        {
             b[8 + 4 * i..12 + 4 * i].copy_from_slice(&v.to_le_bytes());
         }
-        for (i, v) in [self.white_elo, self.black_elo, self.eco, self.plies].into_iter().enumerate() {
+        for (i, v) in [self.white_elo, self.black_elo, self.eco, self.plies]
+            .into_iter()
+            .enumerate()
+        {
             b[36 + 2 * i..38 + 2 * i].copy_from_slice(&v.to_le_bytes());
         }
         b[44] = self.result;
@@ -132,14 +146,19 @@ pub fn folder() -> Option<PathBuf> {
 
 /// The files a database is read from: the index's siblings too (SCID, ChessBase).
 fn parts(path: &Path) -> Vec<PathBuf> {
-    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
     let siblings: &[&str] = match ext.as_str() {
         "si4" => &["sg4", "sn4"],
         "si5" => &["sg5", "sn5"],
         "cbh" => &["cbg", "cbp", "cbt", "cba", "cbj"],
         _ => &[],
     };
-    std::iter::once(path.to_path_buf()).chain(siblings.iter().map(|e| path.with_extension(e))).collect()
+    std::iter::once(path.to_path_buf())
+        .chain(siblings.iter().map(|e| path.with_extension(e)))
+        .collect()
 }
 
 /// The database's identity: its path, and the size and time of each of its files.
@@ -149,17 +168,27 @@ pub(crate) fn stamp(path: &Path) -> String {
     h.update(path.as_os_str().as_encoded_bytes());
     // SCID 5's reader changed (deleted games, names after the base's description): its tables
     // are read again once.
-    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("si5")) {
+    if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("si5"))
+    {
         h.update(b"si5 2");
     }
     // A file inside an archive (read as it is unpacked): the archive's size and date, and the entry's size.
-    let outer = (!path.exists()).then(|| crate::archive::split(path)).flatten().map(|(a, _)| a);
+    let outer = (!path.exists())
+        .then(|| crate::archive::split(path))
+        .flatten()
+        .map(|(a, _)| a);
     if outer.is_some() {
         h.update(&crate::archive::entry_size(path).unwrap_or(0).to_le_bytes());
     }
     for p in parts(path).into_iter().chain(outer) {
         if let Ok(m) = std::fs::metadata(&p) {
-            let when = m.modified().ok().and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
+            let when = m
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_nanos());
             h.update(&m.len().to_le_bytes());
             h.update(&when.to_le_bytes());
         }
@@ -187,8 +216,15 @@ fn modified(p: &Path) -> Option<SystemTime> {
 /// folder, `<key>-<run>-<n>`) has ended; or, when that cannot be told, its rows did not grow
 /// for `STALE`.
 pub(crate) fn stale(dir: &Path) -> bool {
-    let name = dir.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    let run = name.split_once('-').and_then(|(_, r)| r.rsplit_once('-')).map(|(r, _)| r.to_string());
+    let name = dir
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    let run = name
+        .split_once('-')
+        .and_then(|(_, r)| r.rsplit_once('-'))
+        .map(|(r, _)| r.to_string());
     match run.as_deref().and_then(crate::spill::alive) {
         Some(alive) => !alive,
         None => {
@@ -199,8 +235,13 @@ pub(crate) fn stale(dir: &Path) -> bool {
 }
 
 fn connect(path: &Path, write: bool) -> io::Result<Connection> {
-    let flags = if write { OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE } else { OpenFlags::SQLITE_OPEN_READ_ONLY };
-    let db = Connection::open_with_flags(path, flags | OpenFlags::SQLITE_OPEN_NO_MUTEX).map_err(io::Error::other)?;
+    let flags = if write {
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE
+    } else {
+        OpenFlags::SQLITE_OPEN_READ_ONLY
+    };
+    let db = Connection::open_with_flags(path, flags | OpenFlags::SQLITE_OPEN_NO_MUTEX)
+        .map_err(io::Error::other)?;
     if write {
         // Nothing to keep whole on the way: a folder without `done` is never read.
         db.execute_batch("PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; CREATE TABLE names (id INTEGER PRIMARY KEY, name TEXT NOT NULL, key BLOB NOT NULL);")
@@ -237,8 +278,11 @@ impl Table {
                             for e in std::fs::read_dir(&root).into_iter().flatten().flatten() {
                                 let other = e.path();
                                 if other != dir
-                                    && e.file_name().to_string_lossy().starts_with(&format!("{key}-"))
-                                    && read_done(&other).is_some_and(|o| o.source == source && o.extra == extra)
+                                    && e.file_name()
+                                        .to_string_lossy()
+                                        .starts_with(&format!("{key}-"))
+                                    && read_done(&other)
+                                        .is_some_and(|o| o.source == source && o.extra == extra)
                                 {
                                     crate::spill::gone(&other);
                                 }
@@ -256,12 +300,20 @@ impl Table {
             // This run's list held, so another run tells this folder from one a crash left
             // (`stale`), also in a run that never wrote a passing name.
             crate::spill::register();
-            let dir = root.join(format!("{key}-{}-{}", crate::spill::run(), N.fetch_add(1, Ordering::Relaxed)));
+            let dir = root.join(format!(
+                "{key}-{}-{}",
+                crate::spill::run(),
+                N.fetch_add(1, Ordering::Relaxed)
+            ));
             if let Ok(t) = Table::new(&dir, false, &stamp, extra, &source) {
                 return Ok((t, None));
             }
         }
-        let dir = std::env::temp_dir().join(format!("coxswain-games-{}-{}", crate::spill::run(), N.fetch_add(1, Ordering::Relaxed)));
+        let dir = std::env::temp_dir().join(format!(
+            "coxswain-games-{}-{}",
+            crate::spill::run(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
         Ok((Table::new(&dir, true, &stamp, extra, &source)?, None))
     }
 
@@ -271,8 +323,20 @@ impl Table {
     }
 
     fn kept(dir: &Path, stamp: &str, extra: &str, source: &Path) -> io::Result<Table> {
-        let inner = Inner { rows: Mutex::new(File::open(dir.join("rows"))?), writer: Mutex::new(None), names: Mutex::new(connect(&dir.join("names.db"), false)?) };
-        Ok(Table { dir: dir.to_path_buf(), inner: Some(inner), whole: AtomicBool::new(true), temp: false, stamp: stamp.into(), extra: extra.into(), source: source.into() })
+        let inner = Inner {
+            rows: Mutex::new(File::open(dir.join("rows"))?),
+            writer: Mutex::new(None),
+            names: Mutex::new(connect(&dir.join("names.db"), false)?),
+        };
+        Ok(Table {
+            dir: dir.to_path_buf(),
+            inner: Some(inner),
+            whole: AtomicBool::new(true),
+            temp: false,
+            stamp: stamp.into(),
+            extra: extra.into(),
+            source: source.into(),
+        })
     }
 
     fn new(dir: &Path, temp: bool, stamp: &str, extra: &str, source: &Path) -> io::Result<Table> {
@@ -282,8 +346,20 @@ impl Table {
         std::fs::create_dir_all(dir)?;
         let made = (|| {
             let w = File::create(dir.join("rows"))?;
-            let inner = Inner { rows: Mutex::new(File::open(dir.join("rows"))?), writer: Mutex::new(Some(BufWriter::with_capacity(1 << 20, w))), names: Mutex::new(connect(&dir.join("names.db"), true)?) };
-            Ok(Table { dir: dir.to_path_buf(), inner: Some(inner), whole: AtomicBool::new(false), temp, stamp: stamp.into(), extra: extra.into(), source: source.into() })
+            let inner = Inner {
+                rows: Mutex::new(File::open(dir.join("rows"))?),
+                writer: Mutex::new(Some(BufWriter::with_capacity(1 << 20, w))),
+                names: Mutex::new(connect(&dir.join("names.db"), true)?),
+            };
+            Ok(Table {
+                dir: dir.to_path_buf(),
+                inner: Some(inner),
+                whole: AtomicBool::new(false),
+                temp,
+                stamp: stamp.into(),
+                extra: extra.into(),
+                source: source.into(),
+            })
         })();
         if made.is_err() {
             let _ = std::fs::remove_dir_all(dir);
@@ -307,15 +383,20 @@ impl Table {
             let db = inner.names.lock().unwrap_or_else(|e| e.into_inner());
             let tx = db.unchecked_transaction().map_err(io::Error::other)?;
             {
-                let mut put = tx.prepare_cached("INSERT INTO names (id, name, key) VALUES (?1, ?2, ?3)").map_err(io::Error::other)?;
+                let mut put = tx
+                    .prepare_cached("INSERT INTO names (id, name, key) VALUES (?1, ?2, ?3)")
+                    .map_err(io::Error::other)?;
                 for (id, name) in names {
-                    put.execute(params![id, &**name, crate::collate::key(name)]).map_err(io::Error::other)?;
+                    put.execute(params![id, &**name, crate::collate::key(name)])
+                        .map_err(io::Error::other)?;
                 }
             }
             tx.commit().map_err(io::Error::other)?;
         }
         let mut w = inner.writer.lock().unwrap_or_else(|e| e.into_inner());
-        let w = w.as_mut().ok_or_else(|| io::Error::other("the table is whole"))?;
+        let w = w
+            .as_mut()
+            .ok_or_else(|| io::Error::other("the table is whole"))?;
         let mut b = [0u8; ROW];
         for r in recs {
             r.put(&mut b);
@@ -328,15 +409,31 @@ impl Table {
     /// says the table is whole.
     pub fn finish(&self, games: u32, capped: bool) -> io::Result<()> {
         let inner = self.inner();
-        if let Some(w) = inner.writer.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        if let Some(w) = inner
+            .writer
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        {
             w.into_inner().map_err(|e| e.into_error())?.sync_all()?;
         }
         // SQLite puts the names on the disk itself, through the file it holds open.
-        inner.names.lock().unwrap_or_else(|e| e.into_inner()).execute_batch("PRAGMA synchronous=FULL; CREATE INDEX names_key ON names (key, id);").map_err(io::Error::other)?;
+        inner
+            .names
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .execute_batch("PRAGMA synchronous=FULL; CREATE INDEX names_key ON names (key, id);")
+            .map_err(io::Error::other)?;
         if self.temp {
             return Ok(());
         }
-        let done = Done { stamp: self.stamp.clone(), extra: self.extra.clone(), source: self.source.clone(), games, capped };
+        let done = Done {
+            stamp: self.stamp.clone(),
+            extra: self.extra.clone(),
+            source: self.source.clone(),
+            games,
+            capped,
+        };
         let part = self.dir.join("done.part");
         let mut f = File::create(&part)?;
         f.write_all(&serde_json::to_vec(&done).map_err(io::Error::other)?)?;
@@ -383,7 +480,9 @@ impl Table {
             return String::new();
         }
         let db = self.inner().names.lock().unwrap_or_else(|e| e.into_inner());
-        db.prepare_cached("SELECT name FROM names WHERE id = ?1").and_then(|mut q| q.query_row([id], |r| r.get(0))).unwrap_or_default()
+        db.prepare_cached("SELECT name FROM names WHERE id = ?1")
+            .and_then(|mut q| q.query_row([id], |r| r.get(0)))
+            .unwrap_or_default()
     }
 
     /// Which names have `needle` (lower case) in them, by id.
@@ -399,14 +498,26 @@ impl Table {
         // SQLite's LIKE folds ASCII letters only: the same as a lower-case `contains` for an
         // ASCII needle; any other needle is looked for here.
         if needle.is_ascii() {
-            let like = format!("%{}%", needle.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+            let like = format!(
+                "%{}%",
+                needle
+                    .replace('\\', "\\\\")
+                    .replace('%', "\\%")
+                    .replace('_', "\\_")
+            );
             if let Ok(mut q) = db.prepare("SELECT id FROM names WHERE name LIKE ?1 ESCAPE '\\'") {
-                let _ = q.query_map([like], |r| r.get::<_, u32>(0)).map(|rows| rows.flatten().for_each(&mut set));
+                let _ = q
+                    .query_map([like], |r| r.get::<_, u32>(0))
+                    .map(|rows| rows.flatten().for_each(&mut set));
             }
         } else if let Ok(mut q) = db.prepare("SELECT id, name FROM names") {
-            let _ = q.query_map([], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, String>(1)?))).map(|rows| {
-                rows.flatten().filter(|(_, n)| n.to_lowercase().contains(needle)).for_each(|(id, _)| set(id))
-            });
+            let _ = q
+                .query_map([], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, String>(1)?)))
+                .map(|rows| {
+                    rows.flatten()
+                        .filter(|(_, n)| n.to_lowercase().contains(needle))
+                        .for_each(|(id, _)| set(id))
+                });
         }
         out
     }
@@ -433,11 +544,19 @@ impl Table {
 /// and that `wanted` takes (by their path): what Find looks through (`games::find`).
 pub(crate) fn whole(wanted: &dyn Fn(&Path) -> bool) -> Vec<(Table, Done)> {
     let mut out: Vec<(Table, Done)> = vec![];
-    for e in folder().and_then(|f| std::fs::read_dir(f).ok()).into_iter().flatten().flatten() {
+    for e in folder()
+        .and_then(|f| std::fs::read_dir(f).ok())
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
         let dir = e.path();
         let Some(d) = read_done(&dir) else { continue };
         // One a file, when two apps each made one (the same file: the same rows).
-        if !wanted(&d.source) || d.stamp != stamp(&d.source) || out.iter().any(|(_, o)| o.source == d.source) {
+        if !wanted(&d.source)
+            || d.stamp != stamp(&d.source)
+            || out.iter().any(|(_, o)| o.source == d.source)
+        {
             continue;
         }
         if let Ok(t) = Table::kept(&dir, &d.stamp, &d.extra, &d.source) {
@@ -496,7 +615,11 @@ pub(crate) fn prune_in(root: &Path, age: Duration, most: u64) {
         let when = modified(&dir).unwrap_or(SystemTime::UNIX_EPOCH);
         // Gone from a folder that is there: a disk not plugged in keeps its tables.
         // A PGN through an archive is there while its archive is.
-        let src = if done.source.exists() { done.source.clone() } else { crate::archive::split(&done.source).map_or(done.source.clone(), |(a, _)| a) };
+        let src = if done.source.exists() {
+            done.source.clone()
+        } else {
+            crate::archive::split(&done.source).map_or(done.source.clone(), |(a, _)| a)
+        };
         let gone = !src.exists() && src.parent().is_some_and(|p| p.exists());
         if gone || when.elapsed().unwrap_or_default() > age {
             crate::spill::gone(&dir);
@@ -522,7 +645,22 @@ mod tests {
 
     #[test]
     fn a_row_back_as_it_went() {
-        let r = Rec { offset: 1 << 40, len: 7, white: 1, black: 2, event: u32::MAX, opening: 3, date: 18581102, result_name: u32::MAX, white_elo: 2690, black_elo: 0, eco: 341, plies: 9, result: 1, site: 5 };
+        let r = Rec {
+            offset: 1 << 40,
+            len: 7,
+            white: 1,
+            black: 2,
+            event: u32::MAX,
+            opening: 3,
+            date: 18581102,
+            result_name: u32::MAX,
+            white_elo: 2690,
+            black_elo: 0,
+            eco: 341,
+            plies: 9,
+            result: 1,
+            site: 5,
+        };
         let mut b = [0u8; ROW];
         r.put(&mut b);
         assert_eq!(Rec::get(&b), r);
@@ -538,16 +676,38 @@ mod tests {
         assert!(done.is_none());
         // Being made by a run that lives: never taken for one a crash left, however long it waits.
         assert!(!stale(&t.dir));
-        let rec = Rec { white: 0, opening: u32::MAX, ..Rec::default() };
-        t.append(&[rec, Rec { white: 1, ..rec }], &[(0, "Zoë".into()), (1, "anand".into())]).unwrap();
+        let rec = Rec {
+            white: 0,
+            opening: u32::MAX,
+            ..Rec::default()
+        };
+        t.append(
+            &[rec, Rec { white: 1, ..rec }],
+            &[(0, "Zoë".into()), (1, "anand".into())],
+        )
+        .unwrap();
         t.finish(2, false).unwrap();
-        assert_eq!((t.name(1), t.ranks(), t.matching("ZO".to_lowercase().as_str())), ("anand".to_string(), vec![1, 0], vec![true]));
+        assert_eq!(
+            (
+                t.name(1),
+                t.ranks(),
+                t.matching("ZO".to_lowercase().as_str())
+            ),
+            ("anand".to_string(), vec![1, 0], vec![true])
+        );
         assert_eq!(t.matching("oë"), vec![true]);
         let dir = t.dir.clone();
         drop(t);
         // Opened again: the same table, read from the disk.
         let (t, done) = Table::open(&db, "").unwrap();
-        assert_eq!((done.map(|d| d.games), t.get(1, 2).map(|r| r.white), t.get(2, 2)), (Some(2), Some(1), None));
+        assert_eq!(
+            (
+                done.map(|d| d.games),
+                t.get(1, 2).map(|r| r.white),
+                t.get(2, 2)
+            ),
+            (Some(2), Some(1), None)
+        );
         drop(t);
         // Another limit: another table; the kept one is not taken.
         assert!(Table::open(&db, "other").unwrap().1.is_none());
@@ -577,11 +737,20 @@ mod tests {
     fn a_path_not_utf8_is_kept() {
         use std::os::unix::ffi::OsStrExt;
         let source = PathBuf::from(std::ffi::OsStr::from_bytes(b"/games/caf\xe9.pgn"));
-        let done = Done { stamp: "s".into(), extra: String::new(), source: source.clone(), games: 3, capped: false };
+        let done = Done {
+            stamp: "s".into(),
+            extra: String::new(),
+            source: source.clone(),
+            games: 3,
+            capped: false,
+        };
         let back: Done = serde_json::from_slice(&serde_json::to_vec(&done).unwrap()).unwrap();
         assert_eq!((back.source, back.games), (source, 3));
         // A `done` of before reads as it did.
-        let old: Done = serde_json::from_str(r#"{"stamp":"s","extra":"","source":"/games/a.pgn","games":1,"capped":false}"#).unwrap();
+        let old: Done = serde_json::from_str(
+            r#"{"stamp":"s","extra":"","source":"/games/a.pgn","games":1,"capped":false}"#,
+        )
+        .unwrap();
         assert_eq!(old.source, Path::new("/games/a.pgn"));
     }
 

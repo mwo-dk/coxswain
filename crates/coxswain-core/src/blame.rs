@@ -65,9 +65,19 @@ pub fn margin(w: &Who) -> String {
 /// Run `c` to its end, at most `max` bytes of what it prints kept: stopped when `stop` is
 /// set or `BUDGET` passes. `true` with the output when there was more.
 fn run(mut c: Command, max: usize, stop: &AtomicBool) -> io::Result<(Vec<u8>, bool)> {
-    let mut child = c.stdout(Stdio::piped()).stderr(Stdio::piped()).stdin(Stdio::null()).spawn()?;
-    let out = child.stdout.take().ok_or_else(|| io::Error::other("no output"))?;
-    let mut err = child.stderr.take().ok_or_else(|| io::Error::other("no output"))?;
+    let mut child = c
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .stdin(Stdio::null())
+        .spawn()?;
+    let out = child
+        .stdout
+        .take()
+        .ok_or_else(|| io::Error::other("no output"))?;
+    let mut err = child
+        .stderr
+        .take()
+        .ok_or_else(|| io::Error::other("no output"))?;
     let reader = std::thread::spawn(move || {
         let mut buf = vec![];
         let r = out.take(max as u64 + 1).read_to_end(&mut buf);
@@ -102,27 +112,39 @@ fn run(mut c: Command, max: usize, stop: &AtomicBool) -> io::Result<(Vec<u8>, bo
         std::thread::sleep(Duration::from_millis(20));
     };
     if stop.load(Ordering::Relaxed) {
-        return Err(io::Error::new(io::ErrorKind::Interrupted, t!("blame.stopped")));
+        return Err(io::Error::new(
+            io::ErrorKind::Interrupted,
+            t!("blame.stopped"),
+        ));
     }
     let mut buf = reader.join().map_err(|_| io::Error::other("reader"))??;
     let why = errs.join().unwrap_or_default();
     let more = buf.len() > max;
     buf.truncate(max);
     match status {
-        Some(s) if !s.success() && !more => Err(io::Error::other(if why.trim().is_empty() { "git failed".into() } else { why.trim().to_string() })),
+        Some(s) if !s.success() && !more => Err(io::Error::other(if why.trim().is_empty() {
+            "git failed".into()
+        } else {
+            why.trim().to_string()
+        })),
         _ => Ok((buf, more)),
     }
 }
 
 /// Whether `dir` is in a repository blame can ask: one with `.git`, `.jj` or `.hg` above.
 pub fn in_repository(dir: &Path) -> bool {
-    dir.ancestors().any(|a| a.join(".git").exists() || a.join(".jj").is_dir() || a.join(".hg").is_dir())
+    dir.ancestors()
+        .any(|a| a.join(".git").exists() || a.join(".jj").is_dir() || a.join(".hg").is_dir())
 }
 
 /// The folder git runs in and the file's name in it.
 fn parts(path: &Path) -> io::Result<(&Path, String)> {
-    let base = path.parent().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, t!("blame.not_here")))?;
-    let name = path.file_name().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, t!("blame.not_here")))?;
+    let base = path
+        .parent()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, t!("blame.not_here")))?;
+    let name = path
+        .file_name()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, t!("blame.not_here")))?;
     Ok((base, name.to_string_lossy().into_owned()))
 }
 
@@ -130,12 +152,18 @@ fn parts(path: &Path) -> io::Result<(&Path, String)> {
 /// Mercurial, or none that can answer.
 fn system(dir: &Path) -> io::Result<&'static str> {
     if !in_repository(dir) {
-        return Err(io::Error::new(io::ErrorKind::Unsupported, t!("blame.not_here")));
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            t!("blame.not_here"),
+        ));
     }
     match crate::vcs::of(dir).name() {
         "git" | "jj" => Ok("git"),
         "hg" => Ok("hg"),
-        _ => Err(io::Error::new(io::ErrorKind::Unsupported, t!("blame.not_here"))),
+        _ => Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            t!("blame.not_here"),
+        )),
     }
 }
 
@@ -145,7 +173,10 @@ pub fn blame(path: &Path, stop: &AtomicBool) -> io::Result<Blame> {
     let (base, name) = parts(path)?;
     let size = std::fs::metadata(path)?.len();
     if size > MOST_BYTES {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, t!("blame.too_big")));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            t!("blame.too_big"),
+        ));
     }
     let lines = bytecount(&std::fs::read(path)?);
     let cut = lines > MOST_LINES;
@@ -166,7 +197,8 @@ pub fn blame(path: &Path, stop: &AtomicBool) -> io::Result<Blame> {
 
 /// Lines of `bytes`, a last one without a newline counted.
 fn bytecount(bytes: &[u8]) -> usize {
-    bytes.iter().filter(|&&b| b == b'\n').count() + usize::from(bytes.last().is_some_and(|&b| b != b'\n'))
+    bytes.iter().filter(|&&b| b == b'\n').count()
+        + usize::from(bytes.last().is_some_and(|&b| b != b'\n'))
 }
 
 /// `git blame --porcelain`: a header (`<id> <old line> <line> [<lines>]`) for each line, the
@@ -191,8 +223,15 @@ pub fn parse_porcelain(out: &str) -> Blame {
             let line: usize = f.nth(1).and_then(|n| n.parse().ok()).unwrap_or(1);
             let n = b.commits.len() as u32;
             let c = *ids.entry(first.to_string()).or_insert_with(|| {
-                let hash = if first.bytes().all(|c| c == b'0') { String::new() } else { first[..7].to_string() };
-                b.commits.push(Who { hash, ..Who::default() });
+                let hash = if first.bytes().all(|c| c == b'0') {
+                    String::new()
+                } else {
+                    first[..7].to_string()
+                };
+                b.commits.push(Who {
+                    hash,
+                    ..Who::default()
+                });
                 n
             });
             cur = Some((c, line.saturating_sub(1)));
@@ -249,14 +288,28 @@ pub fn parse_hg(out: &str) -> Blame {
     let mut ids: std::collections::HashMap<String, u32> = Default::default();
     for l in out.lines() {
         let f: Vec<&str> = l.splitn(4, '\x1f').collect();
-        let [node, date, user, _] = f[..] else { continue };
+        let [node, date, user, _] = f[..] else {
+            continue;
+        };
         let n = b.commits.len() as u32;
         let c = *ids.entry(node.to_string()).or_insert_with(|| {
             let wdir = node.bytes().all(|c| c == b'f');
             b.commits.push(Who {
-                hash: if wdir { String::new() } else { node.chars().take(7).collect() },
-                author: if wdir { String::new() } else { user.to_string() },
-                time: date.split(' ').next().and_then(|s| s.parse().ok()).unwrap_or(0),
+                hash: if wdir {
+                    String::new()
+                } else {
+                    node.chars().take(7).collect()
+                },
+                author: if wdir {
+                    String::new()
+                } else {
+                    user.to_string()
+                },
+                time: date
+                    .split(' ')
+                    .next()
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(0),
                 ..Who::default()
             });
             n
@@ -312,15 +365,27 @@ impl History {
 /// or, for a range picked (`to` past `line`) or a line in no function, those lines. `text` is
 /// the file as the app has it (the editor's, maybe not saved); the lines followed are found
 /// again in the file as the last commit has it, the function by its name.
-pub fn line_history(path: &Path, text: &str, line: usize, to: usize, stop: &AtomicBool) -> io::Result<History> {
+pub fn line_history(
+    path: &Path,
+    text: &str,
+    line: usize,
+    to: usize,
+    stop: &AtomicBool,
+) -> io::Result<History> {
     let (base, name) = parts(path)?;
     let hg = system(base)? == "hg";
-    let head = if hg { crate::vcs::of(base).read(base, ".", &name, MOST_BYTES as usize) } else { crate::history::git_read(base, "HEAD", &name, MOST_BYTES as usize) };
-    let (head, _) = head
-        .map_err(|_| io::Error::new(io::ErrorKind::NotFound, t!("blame.not_committed_file")))?;
+    let head = if hg {
+        crate::vcs::of(base).read(base, ".", &name, MOST_BYTES as usize)
+    } else {
+        crate::history::git_read(base, "HEAD", &name, MOST_BYTES as usize)
+    };
+    let (head, _) =
+        head.map_err(|_| io::Error::new(io::ErrorKind::NotFound, t!("blame.not_committed_file")))?;
     let head = String::from_utf8_lossy(&head).into_owned();
     let p = path.to_string_lossy();
-    let item = (to <= line).then(|| crate::code::item_at(text, &p, line)).flatten();
+    let item = (to <= line)
+        .then(|| crate::code::item_at(text, &p, line))
+        .flatten();
     let (from, to, label) = match item {
         Some((a, b, label)) if text == head => (a, b - 1, label),
         Some((a, _, label)) => {
@@ -329,7 +394,12 @@ pub fn line_history(path: &Path, text: &str, line: usize, to: usize, stop: &Atom
                 .into_iter()
                 .filter(|(_, _, n)| *n == label)
                 .min_by_key(|(s, _, _)| s.abs_diff(a))
-                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, t!("blame.not_in_head", "name" => &label)))?;
+                .ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::NotFound,
+                        t!("blame.not_in_head", "name" => &label),
+                    )
+                })?;
             (there.0, there.1 - 1, label)
         }
         None => (line, to.max(line), String::new()),
@@ -372,7 +442,13 @@ pub fn line_history(path: &Path, text: &str, line: usize, to: usize, stop: &Atom
         changes.pop();
     }
     let more = cut || changes.len() >= MOST_CHANGES;
-    Ok(History { name: label, from, to, changes, more })
+    Ok(History {
+        name: label,
+        from,
+        to,
+        changes,
+        more,
+    })
 }
 
 /// `git log -L` with each commit after a record separator: its fields on the first line, the
@@ -382,7 +458,9 @@ pub fn parse_log(out: &str) -> Vec<Change> {
         .filter_map(|rec| {
             let (head, diff) = rec.split_once('\n').unwrap_or((rec, ""));
             let f: Vec<&str> = head.splitn(4, '\x1f').collect();
-            let [hash, time, author, subject] = f[..] else { return None };
+            let [hash, time, author, subject] = f[..] else {
+                return None;
+            };
             Some(Change {
                 commit: Commit {
                     hash: hash.to_string(),
@@ -405,7 +483,14 @@ mod tests {
         let ok = crate::tools::command("git")
             .arg("-C")
             .arg(dir)
-            .args(["-c", "user.name=Ada", "-c", "user.email=ada@example.com", "-c", "commit.gpgsign=false"])
+            .args([
+                "-c",
+                "user.name=Ada",
+                "-c",
+                "user.email=ada@example.com",
+                "-c",
+                "commit.gpgsign=false",
+            ])
             .args(args)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -416,15 +501,29 @@ mod tests {
 
     #[test]
     fn blames_lines_and_follows_a_function() {
-        let Some(d) = crate::history::tests::repo("blame") else { return };
+        let Some(d) = crate::history::tests::repo("blame") else {
+            return;
+        };
         let f = d.join("engine.rs");
-        std::fs::write(&f, "fn start() {\n    ignite();\n}\n\nfn stop() {\n    cut();\n}\n").unwrap();
+        std::fs::write(
+            &f,
+            "fn start() {\n    ignite();\n}\n\nfn stop() {\n    cut();\n}\n",
+        )
+        .unwrap();
         git(&d, &["add", "."]);
         git(&d, &["commit", "-q", "-m", "First engine"]);
-        std::fs::write(&f, "fn start() {\n    ignite();\n}\n\nfn stop() {\n    cut();\n    vent();\n}\n").unwrap();
+        std::fs::write(
+            &f,
+            "fn start() {\n    ignite();\n}\n\nfn stop() {\n    cut();\n    vent();\n}\n",
+        )
+        .unwrap();
         git(&d, &["commit", "-q", "-am", "Vent on stop"]);
         // Not committed: the last line.
-        std::fs::write(&f, "fn start() {\n    ignite();\n}\n\nfn stop() {\n    cut();\n    vent();\n}\n// later\n").unwrap();
+        std::fs::write(
+            &f,
+            "fn start() {\n    ignite();\n}\n\nfn stop() {\n    cut();\n    vent();\n}\n// later\n",
+        )
+        .unwrap();
         let stop = AtomicBool::new(false);
         let b = blame(&f, &stop).unwrap();
         assert_eq!(b.lines.len(), 9);
@@ -438,7 +537,11 @@ mod tests {
         let h = line_history(&f, &text, 5, 5, &stop).unwrap();
         assert_eq!(h.name, "fn stop");
         assert_eq!((h.from, h.to), (5, 8));
-        let subjects: Vec<&str> = h.changes.iter().map(|c| c.commit.subject.as_str()).collect();
+        let subjects: Vec<&str> = h
+            .changes
+            .iter()
+            .map(|c| c.commit.subject.as_str())
+            .collect();
         assert_eq!(subjects, ["Vent on stop", "First engine"]);
         assert!(h.changes[0].diff.contains("+    vent();"));
         // `start` never changed after it came.
@@ -451,7 +554,10 @@ mod tests {
         assert!(h.text().contains("First engine"));
         // Stopped before it starts: nothing but the stop.
         stop.store(true, Ordering::Relaxed);
-        assert_eq!(blame(&f, &stop).unwrap_err().kind(), io::ErrorKind::Interrupted);
+        assert_eq!(
+            blame(&f, &stop).unwrap_err().kind(),
+            io::ErrorKind::Interrupted
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -484,12 +590,40 @@ mod tests {
         hg(&["init"]);
         let f = d.join("sub/engine.rs");
         std::fs::write(d.join("engine.rs"), "// the root's own\n").unwrap();
-        std::fs::write(&f, "fn start() {\n    ignite();\n}\n\nfn stop() {\n    cut();\n}\n").unwrap();
+        std::fs::write(
+            &f,
+            "fn start() {\n    ignite();\n}\n\nfn stop() {\n    cut();\n}\n",
+        )
+        .unwrap();
         hg(&["add"]);
-        hg(&["commit", "-u", "Ada <ada@example.org>", "-d", "1700000000 0", "-m", "First engine"]);
-        std::fs::write(&f, "fn start() {\n    ignite();\n}\n\nfn stop() {\n    cut();\n    vent();\n}\n").unwrap();
-        hg(&["commit", "-u", "Bob <bob@example.org>", "-d", "1700000100 0", "-m", "Vent on stop"]);
-        std::fs::write(&f, "fn start() {\n    ignite();\n}\n\nfn stop() {\n    cut();\n    vent();\n}\n// later\n").unwrap();
+        hg(&[
+            "commit",
+            "-u",
+            "Ada <ada@example.org>",
+            "-d",
+            "1700000000 0",
+            "-m",
+            "First engine",
+        ]);
+        std::fs::write(
+            &f,
+            "fn start() {\n    ignite();\n}\n\nfn stop() {\n    cut();\n    vent();\n}\n",
+        )
+        .unwrap();
+        hg(&[
+            "commit",
+            "-u",
+            "Bob <bob@example.org>",
+            "-d",
+            "1700000100 0",
+            "-m",
+            "Vent on stop",
+        ]);
+        std::fs::write(
+            &f,
+            "fn start() {\n    ignite();\n}\n\nfn stop() {\n    cut();\n    vent();\n}\n// later\n",
+        )
+        .unwrap();
         assert_eq!(crate::vcs::of(&d).name(), "hg");
         let stop = AtomicBool::new(false);
         let b = blame(&f, &stop).unwrap();
@@ -503,21 +637,49 @@ mod tests {
         let text = std::fs::read_to_string(&f).unwrap();
         let h = line_history(&f, &text, 5, 5, &stop).unwrap();
         assert_eq!((h.name.as_str(), h.from, h.to), ("fn stop", 5, 8));
-        let subjects: Vec<&str> = h.changes.iter().map(|c| c.commit.subject.as_str()).collect();
+        let subjects: Vec<&str> = h
+            .changes
+            .iter()
+            .map(|c| c.commit.subject.as_str())
+            .collect();
         assert_eq!(subjects, ["Vent on stop", "First engine"]);
-        assert_eq!((h.changes[0].commit.author.as_str(), h.changes[0].commit.time), ("Bob", 1_700_000_100));
-        assert!(h.changes[0].diff.contains("+    vent();"), "{}", h.changes[0].diff);
+        assert_eq!(
+            (
+                h.changes[0].commit.author.as_str(),
+                h.changes[0].commit.time
+            ),
+            ("Bob", 1_700_000_100)
+        );
+        assert!(
+            h.changes[0].diff.contains("+    vent();"),
+            "{}",
+            h.changes[0].diff
+        );
         let h = line_history(&f, &text, 1, 1, &stop).unwrap();
         assert_eq!((h.name.as_str(), h.changes.len()), ("fn start", 1));
 
         let head = crate::vcs::of(&d).commit_id(&d, "HEAD").unwrap();
         let commits = crate::history::for_search(&d, &head, None, 10).unwrap();
         assert_eq!(commits.len(), 2);
-        assert!(commits[0].2.contains("Changed functions: fn stop"), "{}", commits[0].2);
+        assert!(
+            commits[0].2.contains("Changed functions: fn stop"),
+            "{}",
+            commits[0].2
+        );
         let changes = crate::history::changes_for_search(&d, &head, None, 10).unwrap();
         assert_eq!(changes.len(), 2);
-        assert_eq!((changes[0].0.as_str(), changes[0].1), (head.as_str(), 1_700_000_100));
-        assert!(changes[0].2.starts_with(&format!("commit {} · Bob · 2023-11-14 · changes\n", &head[..7])), "{}", changes[0].2);
+        assert_eq!(
+            (changes[0].0.as_str(), changes[0].1),
+            (head.as_str(), 1_700_000_100)
+        );
+        assert!(
+            changes[0].2.starts_with(&format!(
+                "commit {} · Bob · 2023-11-14 · changes\n",
+                &head[..7]
+            )),
+            "{}",
+            changes[0].2
+        );
         assert!(changes[0].2.contains("+    vent();"));
         let (n, bytes) = crate::history::changes_cost(&d, 10);
         assert_eq!(n, 2);
@@ -533,15 +695,25 @@ mod tests {
         std::fs::write(&f, "a\n").unwrap();
         // Unless the temporary folder is itself in a repository.
         if !in_repository(&d) {
-            assert_eq!(blame(&f, &AtomicBool::new(false)).unwrap_err().kind(), io::ErrorKind::Unsupported);
-            assert_eq!(line_history(&f, "a\n", 0, 0, &AtomicBool::new(false)).unwrap_err().kind(), io::ErrorKind::Unsupported);
+            assert_eq!(
+                blame(&f, &AtomicBool::new(false)).unwrap_err().kind(),
+                io::ErrorKind::Unsupported
+            );
+            assert_eq!(
+                line_history(&f, "a\n", 0, 0, &AtomicBool::new(false))
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::Unsupported
+            );
         }
         let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
     fn reads_annotate() {
-        let b = parse_hg("abcdef1234\x1f1700000000 0\x1fAda\x1fone\nffffffffffff\x1f1700000001 0\x1fBob\x1ftwo\nabcdef1234\x1f1700000000 0\x1fAda\x1fthree\n");
+        let b = parse_hg(
+            "abcdef1234\x1f1700000000 0\x1fAda\x1fone\nffffffffffff\x1f1700000001 0\x1fBob\x1ftwo\nabcdef1234\x1f1700000000 0\x1fAda\x1fthree\n",
+        );
         assert_eq!(b.lines, [0, 1, 0]);
         assert_eq!(b.commits[0].hash, "abcdef1");
         assert!(b.commits[1].hash.is_empty());

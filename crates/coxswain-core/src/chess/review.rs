@@ -83,10 +83,18 @@ pub fn mark(before: i32, after: i32, white: bool, only: Option<i32>) -> Option<u
 pub fn shown(v: i32) -> String {
     if v.abs() > CAP {
         let m = CAP + 100 - v.abs();
-        return if v > 0 { format!("#{m}") } else { format!("#−{m}") };
+        return if v > 0 {
+            format!("#{m}")
+        } else {
+            format!("#−{m}")
+        };
     }
     let p = v.abs() as f64 / 100.0;
-    if v < 0 { format!("−{p:.2}") } else { format!("+{p:.2}") }
+    if v < 0 {
+        format!("−{p:.2}")
+    } else {
+        format!("+{p:.2}")
+    }
 }
 
 /// The evaluation as PGN's `[%eval]` writes it: `0.35`, `-1.20`, `#3`, `#-2`.
@@ -101,7 +109,10 @@ pub fn share(v: i32) -> f64 {
 
 /// The main line's moves that have a position, in order.
 fn line(game: &Game) -> Vec<u32> {
-    game.main_line().into_iter().take_while(|&n| game.nodes[n as usize].fen.is_some()).collect()
+    game.main_line()
+        .into_iter()
+        .take_while(|&n| game.nodes[n as usize].fen.is_some())
+        .collect()
 }
 
 /// What tells one analysis from another beside the engine and the moves: the limit a position
@@ -130,7 +141,12 @@ fn cached(engine: &str, settings: &str, game: &Game) -> Option<PathBuf> {
     for n in game.main_line() {
         feed(&game.nodes[n as usize].san);
     }
-    Some(crate::dirs::cache_dir()?.join("coxswain").join("chess").join(format!("{h:016x}.json")))
+    Some(
+        crate::dirs::cache_dir()?
+            .join("coxswain")
+            .join("chess")
+            .join(format!("{h:016x}.json")),
+    )
 }
 
 /// How many analyses the cache keeps: the oldest go past it (a few KB each).
@@ -173,9 +189,15 @@ impl Reviewer {
         let plies = line(game);
         let key = program.key();
         let file = cached(&key, &settings(chess), game);
-        let shared = Arc::new(Mutex::new(Review { total: plies.len(), ..Default::default() }));
+        let shared = Arc::new(Mutex::new(Review {
+            total: plies.len(),
+            ..Default::default()
+        }));
         let stop = Arc::new(AtomicBool::new(false));
-        if let Some(mut r) = file.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice::<Review>(&b).ok())
+        if let Some(mut r) = file
+            .as_ref()
+            .and_then(|f| std::fs::read(f).ok())
+            .and_then(|b| serde_json::from_slice::<Review>(&b).ok())
             && r.done
             && r.error.is_none()
             && r.plies.len() == plies.len()
@@ -213,7 +235,10 @@ impl Reviewer {
 
     /// How far it has come.
     pub fn now(&self) -> Review {
-        self.shared.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.shared
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     pub fn stop(&self) {
@@ -221,7 +246,14 @@ impl Reviewer {
     }
 }
 
-fn run(program: &Program, chess: &ChessConfig, game: &Game, plies: &[u32], shared: &Mutex<Review>, stop: &AtomicBool) -> std::io::Result<()> {
+fn run(
+    program: &Program,
+    chess: &ChessConfig,
+    game: &Game,
+    plies: &[u32],
+    shared: &Mutex<Review>,
+    stop: &AtomicBool,
+) -> std::io::Result<()> {
     let halt = || stop.load(Ordering::Relaxed);
     // Started at the first position not kept in `memory`.
     let mut engine: Option<Engine> = None;
@@ -230,7 +262,11 @@ fn run(program: &Program, chess: &ChessConfig, game: &Game, plies: &[u32], share
     // The position before each move: its score, the engine's line, and how much worse its
     // second choice is (from the mover's side).
     let mut before: Option<(i32, Vec<String>, Option<i32>)> = None;
-    let fens = std::iter::once(game.start.clone()).chain(plies.iter().map(|&n| game.nodes[n as usize].fen.clone().unwrap_or_default()));
+    let fens = std::iter::once(game.start.clone()).chain(
+        plies
+            .iter()
+            .map(|&n| game.nodes[n as usize].fen.clone().unwrap_or_default()),
+    );
     for (i, fen) in fens.enumerate() {
         let a = match super::memory::recall(&key, &settings, &fen) {
             Some(a) => a,
@@ -242,7 +278,10 @@ fn run(program: &Program, chess: &ChessConfig, game: &Game, plies: &[u32], share
                     shared.lock().unwrap_or_else(|e| e.into_inner()).engine = e.name.clone();
                     engine = Some(e);
                 }
-                let a = engine.as_mut().expect("started above").think(&fen, limit, 2, &halt)?;
+                let a = engine
+                    .as_mut()
+                    .expect("started above")
+                    .think(&fen, limit, 2, &halt)?;
                 super::memory::keep(&key, &settings, &fen, &a);
                 a
             }
@@ -252,14 +291,27 @@ fn run(program: &Program, chess: &ChessConfig, game: &Game, plies: &[u32], share
         let v = match a.lines.first().and_then(|l| score(l.cp, l.mate)) {
             Some(v) => v,
             // No move: mated (lost for the side to move) or stalemate.
-            None if !b.checkers().is_empty() => if white { -(CAP + 100) } else { CAP + 100 },
+            None if !b.checkers().is_empty() => {
+                if white {
+                    -(CAP + 100)
+                } else {
+                    CAP + 100
+                }
+            }
             None => 0,
         };
-        let gap = match (a.lines.first().and_then(|l| score(l.cp, l.mate)), a.lines.get(1).and_then(|l| score(l.cp, l.mate))) {
+        let gap = match (
+            a.lines.first().and_then(|l| score(l.cp, l.mate)),
+            a.lines.get(1).and_then(|l| score(l.cp, l.mate)),
+        ) {
             (Some(x), Some(y)) => Some(if white { x - y } else { y - x }),
             _ => None,
         };
-        let best_line = a.lines.first().map(|l| l.moves.iter().take(6).cloned().collect()).unwrap_or_default();
+        let best_line = a
+            .lines
+            .first()
+            .map(|l| l.moves.iter().take(6).cloned().collect())
+            .unwrap_or_default();
         let mut r = shared.lock().unwrap_or_else(|e| e.into_inner());
         if r.engine.is_empty() {
             r.engine = a.engine.clone();
@@ -290,11 +342,22 @@ fn run(program: &Program, chess: &ChessConfig, game: &Game, plies: &[u32], share
 /// evaluation as `[%eval 0.35]`, and for a marked move the engine's line as a variation.
 pub fn annotated_pgn(game: &Game, r: &Review) -> String {
     let mut out = String::new();
-    for (k, v) in game.tags.iter().filter(|(k, _)| !k.eq_ignore_ascii_case("Annotator")) {
-        out.push_str(&format!("[{k} \"{}\"]\n", v.replace('\\', "\\\\").replace('"', "\\\"")));
+    for (k, v) in game
+        .tags
+        .iter()
+        .filter(|(k, _)| !k.eq_ignore_ascii_case("Annotator"))
+    {
+        out.push_str(&format!(
+            "[{k} \"{}\"]\n",
+            v.replace('\\', "\\\\").replace('"', "\\\"")
+        ));
     }
-    out.push_str(&format!("[Annotator \"{}\"]\n\n", r.engine.replace('\\', "\\\\").replace('"', "\\\"")));
-    let by_node: std::collections::HashMap<u32, &Ply> = r.plies.iter().map(|p| (p.node, p)).collect();
+    out.push_str(&format!(
+        "[Annotator \"{}\"]\n\n",
+        r.engine.replace('\\', "\\\\").replace('"', "\\\"")
+    ));
+    let by_node: std::collections::HashMap<u32, &Ply> =
+        r.plies.iter().map(|p| (p.node, p)).collect();
     let comment = |t: &str| format!("{{{}}}", t.replace('}', ")"));
     let mut words: Vec<String> = vec![];
     for tok in game.layout() {
@@ -317,9 +380,18 @@ pub fn annotated_pgn(game: &Game, r: &Review) -> String {
                     words.push(comment(&format!("[%eval {}]", pgn_eval(p.cp))));
                     if p.mark.is_some_and(|m| m != 5) && !p.best.is_empty() {
                         // The engine's line, from the position before the move.
-                        let before = n.parent.and_then(|q| game.nodes[q as usize].fen.clone()).unwrap_or_else(|| game.start.clone());
+                        let before = n
+                            .parent
+                            .and_then(|q| game.nodes[q as usize].fen.clone())
+                            .unwrap_or_else(|| game.start.clone());
                         let text = super::play::line_pgn(&[], &before, &p.best);
-                        let moves = text.split("\n\n").nth(1).unwrap_or("").trim().trim_end_matches('*').trim();
+                        let moves = text
+                            .split("\n\n")
+                            .nth(1)
+                            .unwrap_or("")
+                            .trim()
+                            .trim_end_matches('*')
+                            .trim();
                         words.push(format!("({moves})"));
                     }
                 }
@@ -361,7 +433,12 @@ mod tests {
             let f = d.join(format!("{i}.json"));
             std::fs::write(&f, "{}").unwrap();
             let t = std::time::SystemTime::now() - std::time::Duration::from_secs(days * 86400);
-            std::fs::File::options().write(true).open(&f).unwrap().set_modified(t).unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(&f)
+                .unwrap()
+                .set_modified(t)
+                .unwrap();
         }
         keep_newest(&d, 2);
         assert!(!d.join("0.json").exists());
@@ -385,20 +462,42 @@ mod tests {
         assert_eq!(mark(0, 0, true, Some(200)), None);
         // Not in a position already won.
         assert_eq!(mark(900, 900, true, Some(400)), None);
-        assert_eq!((shown(35), shown(-120), shown(score(None, Some(3)).unwrap()), shown(score(None, Some(-2)).unwrap())), ("+0.35".into(), "−1.20".into(), "#3".into(), "#−2".into()));
+        assert_eq!(
+            (
+                shown(35),
+                shown(-120),
+                shown(score(None, Some(3)).unwrap()),
+                shown(score(None, Some(-2)).unwrap())
+            ),
+            ("+0.35".into(), "−1.20".into(), "#3".into(), "#−2".into())
+        );
         assert!(share(300) > 0.7 && share(-300) < 0.3 && (share(0) - 0.5).abs() < 1e-9);
     }
 
     #[test]
     fn an_annotated_game() {
-        let g = pgn::parse("[White \"A\"]\n[Annotator \"Old\"]\n\n1.e4 e5 {sure} (1...c5) 2.Qh5 Nc6 3.Bc4 Nf6 4.Qxf7# 1-0\n");
+        let g = pgn::parse(
+            "[White \"A\"]\n[Annotator \"Old\"]\n\n1.e4 e5 {sure} (1...c5) 2.Qh5 Nc6 3.Bc4 Nf6 4.Qxf7# 1-0\n",
+        );
         let main = g.main_line();
         let r = Review {
             engine: "Fake 1".into(),
             start: Some(30),
             plies: vec![
-                Ply { node: main[0], cp: 30, eval: "+0.30".into(), mark: None, best: vec![] },
-                Ply { node: main[5], cp: score(None, Some(5)).unwrap(), eval: "#5".into(), mark: Some(4), best: vec!["g6".into(), "Qf3".into()] },
+                Ply {
+                    node: main[0],
+                    cp: 30,
+                    eval: "+0.30".into(),
+                    mark: None,
+                    best: vec![],
+                },
+                Ply {
+                    node: main[5],
+                    cp: score(None, Some(5)).unwrap(),
+                    eval: "#5".into(),
+                    mark: Some(4),
+                    best: vec!["g6".into(), "Qf3".into()],
+                },
             ],
             total: 7,
             done: true,
@@ -406,9 +505,18 @@ mod tests {
         };
         let text = annotated_pgn(&g, &r);
         let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
-        assert!(text.contains("[Annotator \"Fake 1\"]") && !text.contains("Old"), "{text}");
-        assert!(flat.contains("1. e4 {[%eval 0.30]} e5 {sure} (1... c5)"), "{text}");
-        assert!(flat.contains("Nf6 $4 {[%eval #5]} (3... g6 4. Qf3)"), "{text}");
+        assert!(
+            text.contains("[Annotator \"Fake 1\"]") && !text.contains("Old"),
+            "{text}"
+        );
+        assert!(
+            flat.contains("1. e4 {[%eval 0.30]} e5 {sure} (1... c5)"),
+            "{text}"
+        );
+        assert!(
+            flat.contains("Nf6 $4 {[%eval #5]} (3... g6 4. Qf3)"),
+            "{text}"
+        );
         // It reads back: the same main line, the mark on its move.
         let back = pgn::parse(&text);
         assert_eq!(back.main_line().len(), main.len());
@@ -433,18 +541,32 @@ mod tests {
         let g = pgn::parse("1.e4 e5 2.Nf3 *");
         let wait = |r: &Reviewer| {
             let t = std::time::Instant::now();
-            while !r.now().done && t.elapsed() < crate::test_limit(std::time::Duration::from_secs(20)) {
+            while !r.now().done
+                && t.elapsed() < crate::test_limit(std::time::Duration::from_secs(20))
+            {
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
             r.now()
         };
-        let chess = ChessConfig { review_time: 50, ..Default::default() };
+        let chess = ChessConfig {
+            review_time: 50,
+            ..Default::default()
+        };
         // Time alone keys the cache as before limits and options were settings.
         assert_eq!(settings(&chess), "50");
-        let deep = ChessConfig { review_limit: "depth".into(), ..chess.clone() };
-        assert_ne!(cached("x", &settings(&deep), &g), cached("x", &settings(&chess), &g));
+        let deep = ChessConfig {
+            review_limit: "depth".into(),
+            ..chess.clone()
+        };
+        assert_ne!(
+            cached("x", &settings(&deep), &g),
+            cached("x", &settings(&chess), &g)
+        );
         let r = wait(&Reviewer::start(&Program::Installed(p.clone()), &chess, &g));
-        assert_eq!((r.engine.as_str(), r.plies.len(), r.error.as_deref()), ("Fake 2", 3, None));
+        assert_eq!(
+            (r.engine.as_str(), r.plies.len(), r.error.as_deref()),
+            ("Fake 2", 3, None)
+        );
         assert_eq!(r.plies[0].cp, -20);
         // From the cache, even with the engine gone.
         std::fs::remove_file(&p).unwrap();
@@ -455,7 +577,10 @@ mod tests {
         assert_ne!(line(&v), line(&g), "other node numbers");
         let again = Reviewer::start(&Program::Installed(p.clone()), &chess, &v).now();
         assert!(again.done, "{again:?}");
-        assert_eq!(again.plies.iter().map(|p| p.node).collect::<Vec<_>>(), line(&v));
+        assert_eq!(
+            again.plies.iter().map(|p| p.node).collect::<Vec<_>>(),
+            line(&v)
+        );
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -466,7 +591,14 @@ mod tests {
     fn positions_seen_once_are_not_analysed_again() {
         use std::os::unix::fs::PermissionsExt;
         // A folder no earlier run had: the engine's path is part of the key.
-        let d = std::env::temp_dir().join(format!("coxswain-memory-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let d = std::env::temp_dir().join(format!(
+            "coxswain-memory-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
         std::fs::create_dir_all(&d).unwrap();
         let (p, log) = (d.join("engine"), d.join("asked"));
         std::fs::write(
@@ -477,10 +609,16 @@ mod tests {
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
         let asked = || std::fs::read_to_string(&log).map_or(0, |s| s.lines().count());
         let program = Program::Installed(p.clone());
-        let chess = ChessConfig { review_time: 50, engine_time: 50, ..Default::default() };
+        let chess = ChessConfig {
+            review_time: 50,
+            engine_time: 50,
+            ..Default::default()
+        };
         let wait = |r: &Reviewer| {
             let t = std::time::Instant::now();
-            while !r.now().done && t.elapsed() < crate::test_limit(std::time::Duration::from_secs(20)) {
+            while !r.now().done
+                && t.elapsed() < crate::test_limit(std::time::Duration::from_secs(20))
+            {
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
             r.now()
@@ -489,13 +627,24 @@ mod tests {
         let fen = "rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R b KQkq - 1 1";
         let first = super::super::play::analyse(&program, &chess, fen, &|| false).unwrap();
         assert_eq!(asked(), 1);
-        assert_eq!(super::super::play::analyse(&program, &chess, fen, &|| false).unwrap(), first);
+        assert_eq!(
+            super::super::play::analyse(&program, &chess, fen, &|| false).unwrap(),
+            first
+        );
         assert_eq!(asked(), 1);
         // A review asks each of its four positions once; another game through the same first
         // positions asks only its new ones.
-        let r = wait(&Reviewer::start(&program, &chess, &pgn::parse("1.d4 d5 2.c4 *")));
+        let r = wait(&Reviewer::start(
+            &program,
+            &chess,
+            &pgn::parse("1.d4 d5 2.c4 *"),
+        ));
         assert_eq!((r.plies.len(), r.error.as_deref(), asked()), (3, None, 5));
-        let r = wait(&Reviewer::start(&program, &chess, &pgn::parse("1.d4 d5 2.Nf3 *")));
+        let r = wait(&Reviewer::start(
+            &program,
+            &chess,
+            &pgn::parse("1.d4 d5 2.Nf3 *"),
+        ));
         assert_eq!((r.plies.len(), r.error.as_deref(), asked()), (3, None, 6));
         // The live analysis of a reviewed position: the review's at once, without the engine.
         let after_d4 = pgn::parse("1.d4 *").nodes[0].fen.clone().unwrap();

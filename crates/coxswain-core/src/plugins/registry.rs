@@ -54,7 +54,11 @@ pub fn known() -> bool {
 }
 
 fn choices() -> PluginsConfig {
-    CHOICES.read().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
+    CHOICES
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .unwrap_or_default()
 }
 
 type Installed = Arc<Vec<(Manifest, PathBuf)>>;
@@ -67,7 +71,14 @@ static CACHE: Mutex<Option<(Stamp, Installed)>> = Mutex::new(None);
 
 fn stamp(root: &Path) -> Stamp {
     let time = |p: &Path| std::fs::symlink_metadata(p).and_then(|m| m.modified()).ok();
-    let names = |p: &Path| std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>();
+    let names = |p: &Path| {
+        std::fs::read_dir(p)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .collect::<Vec<_>>()
+    };
     let mut out = vec![(String::new(), time(root))];
     for id in names(root) {
         out.push((id.display().to_string(), time(&id)));
@@ -88,7 +99,9 @@ pub fn changed() {
 
 /// The plugins installed that can run here, by id, read again when their folders changed.
 pub(crate) fn installed() -> Installed {
-    let Some(root) = install::folder() else { return Installed::default() };
+    let Some(root) = install::folder() else {
+        return Installed::default();
+    };
     let now = stamp(&root);
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((at, list)) = cache.as_ref()
@@ -142,7 +155,11 @@ fn readers_in(installed: &[(Manifest, PathBuf)], cfg: &PluginsConfig) -> Vec<Rea
     for (m, _, r) in parts_on(installed, cfg) {
         let p = part(&m.id, &r.id);
         let reader = |end: Option<&str>, all: bool| Reader {
-            key: format!("readers.plugin.{p}.{}.{}", end.unwrap_or("bytes"), if all { "all" } else { "bin" }),
+            key: format!(
+                "readers.plugin.{p}.{}.{}",
+                end.unwrap_or("bytes"),
+                if all { "all" } else { "bin" }
+            ),
             part: p.clone(),
             content: m.content,
             end: end.map(String::from),
@@ -155,7 +172,9 @@ fn readers_in(installed: &[(Manifest, PathBuf)], cfg: &PluginsConfig) -> Vec<Rea
             match chosen(installed, cfg, e) {
                 Some(c) if c == p => out.push(reader(Some(e), true)),
                 Some(_) => {}
-                None if crate::viewers::kind_of(&format!("x.{e}"), false) == "text" => out.push(reader(Some(e), cfg.text.contains(&p))),
+                None if crate::viewers::kind_of(&format!("x.{e}"), false) == "text" => {
+                    out.push(reader(Some(e), cfg.text.contains(&p)))
+                }
                 None => {}
             }
         }
@@ -179,17 +198,27 @@ pub struct Claim {
 
 impl Claim {
     pub fn read(&self) -> &manifest::Read {
-        self.manifest.reads.iter().find(|r| r.id == self.read).expect("a claim's read is its plugin's")
+        self.manifest
+            .reads
+            .iter()
+            .find(|r| r.id == self.read)
+            .expect("a claim's read is its plugin's")
     }
 }
 
 /// The extension a read matches, as `Read::matches` sees it.
 fn extension(name: &str) -> String {
-    Path::new(name).extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default()
+    Path::new(name)
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default()
 }
 
 /// The parts that are on, each with its plugin, folder and read.
-fn parts_on<'a>(installed: &'a [(Manifest, PathBuf)], cfg: &'a PluginsConfig) -> impl Iterator<Item = (&'a Manifest, &'a PathBuf, &'a manifest::Read)> {
+fn parts_on<'a>(
+    installed: &'a [(Manifest, PathBuf)],
+    cfg: &'a PluginsConfig,
+) -> impl Iterator<Item = (&'a Manifest, &'a PathBuf, &'a manifest::Read)> {
     installed
         .iter()
         .flat_map(|(m, dir)| m.reads.iter().map(move |r| (m, dir, r)))
@@ -201,7 +230,10 @@ fn parts_on<'a>(installed: &'a [(Manifest, PathBuf)], cfg: &'a PluginsConfig) ->
 /// in the claim and in Settings alike.
 fn chosen(installed: &[(Manifest, PathBuf)], cfg: &PluginsConfig, ext: &str) -> Option<String> {
     let c = cfg.types.get(ext)?;
-    (c == COXSWAIN || parts_on(installed, cfg).any(|(m, _, r)| part(&m.id, &r.id) == *c && r.extensions.iter().any(|e| e == ext))).then(|| c.clone())
+    (c == COXSWAIN
+        || parts_on(installed, cfg)
+            .any(|(m, _, r)| part(&m.id, &r.id) == *c && r.extensions.iter().any(|e| e == ext)))
+    .then(|| c.clone())
 }
 
 /// The plugin read that shows the file at `path` on the disk: none when Coxswain shows it
@@ -219,11 +251,21 @@ pub fn claim(path: &Path) -> Option<Claim> {
     if crate::cloud::unasked(path) {
         return None;
     }
-    claim_in(&installed(), &choices(), &name, || crate::viewers::detect(path), || head(path))
+    claim_in(
+        &installed(),
+        &choices(),
+        &name,
+        || crate::viewers::detect(path),
+        || head(path),
+    )
 }
 
 /// A file's first bytes: as many as a magic may need, and as `viewers` looks at to tell text.
-const HEAD: usize = if manifest::HEAD > 8192 { manifest::HEAD } else { 8192 };
+const HEAD: usize = if manifest::HEAD > 8192 {
+    manifest::HEAD
+} else {
+    8192
+};
 
 /// Whether the file at `path` is text, as `claim` tells it: its first bytes decode.
 pub(crate) fn is_text(path: &Path) -> bool {
@@ -241,14 +283,23 @@ fn head(path: &Path) -> Vec<u8> {
     head
 }
 
-fn claim_in(installed: &[(Manifest, PathBuf)], cfg: &PluginsConfig, name: &str, own: impl FnOnce() -> &'static str, head: impl FnOnce() -> Vec<u8>) -> Option<Claim> {
+fn claim_in(
+    installed: &[(Manifest, PathBuf)],
+    cfg: &PluginsConfig,
+    name: &str,
+    own: impl FnOnce() -> &'static str,
+    head: impl FnOnce() -> Vec<u8>,
+) -> Option<Claim> {
     let ext = extension(name);
     let chosen = chosen(installed, cfg, &ext);
     if chosen.as_deref() == Some(COXSWAIN) {
         return None;
     }
     let mut candidates = parts_on(installed, cfg)
-        .filter(|(m, _, r)| chosen.as_ref().is_none_or(|c| *c == part(&m.id, &r.id)) && (r.extensions.is_empty() || r.extensions.contains(&ext)))
+        .filter(|(m, _, r)| {
+            chosen.as_ref().is_none_or(|c| *c == part(&m.id, &r.id))
+                && (r.extensions.is_empty() || r.extensions.contains(&ext))
+        })
         .peekable();
     candidates.peek()?;
     if chosen.is_none() && own() != "text" {
@@ -257,7 +308,15 @@ fn claim_in(installed: &[(Manifest, PathBuf)], cfg: &PluginsConfig, name: &str, 
     let head = head();
     // Text stays Coxswain's, but for a part chosen for its type or ticked to take text too.
     let text = chosen.is_none() && crate::view::decode(&head).is_some();
-    candidates.find(|(m, _, r)| (!text || cfg.text.contains(&part(&m.id, &r.id))) && r.matches(name, &head)).map(|(m, dir, r)| Claim { manifest: m.clone(), dir: dir.clone(), read: r.id.clone() })
+    candidates
+        .find(|(m, _, r)| {
+            (!text || cfg.text.contains(&part(&m.id, &r.id))) && r.matches(name, &head)
+        })
+        .map(|(m, dir, r)| Claim {
+            manifest: m.clone(),
+            dir: dir.clone(),
+            read: r.id.clone(),
+        })
 }
 
 /// An installed plugin as Settings → Plugins lists it.
@@ -356,17 +415,30 @@ fn file_types_in(installed: &[(Manifest, PathBuf)], cfg: &PluginsConfig) -> Vec<
         let p = part(&m.id, &r.id);
         let label = format!("{} ({}): {}", m.name, m.id, r.name);
         if r.extensions.is_empty() {
-            by_bytes.push(FileType { key: p.clone(), by_bytes: true, own: None, parts: vec![(p.clone(), label.clone())], chosen: None, text_by: cfg.text.contains(&p).then(|| p.clone()), shown_by: p.clone(), conflict: false });
+            by_bytes.push(FileType {
+                key: p.clone(),
+                by_bytes: true,
+                own: None,
+                parts: vec![(p.clone(), label.clone())],
+                chosen: None,
+                text_by: cfg.text.contains(&p).then(|| p.clone()),
+                shown_by: p.clone(),
+                conflict: false,
+            });
         }
         for e in &r.extensions {
-            by_ext.entry(e.clone()).or_default().push((p.clone(), label.clone()));
+            by_ext
+                .entry(e.clone())
+                .or_default()
+                .push((p.clone(), label.clone()));
         }
     }
     let mut out: Vec<FileType> = by_ext
         .into_iter()
         .map(|(ext, parts)| {
             // As the claim has it: Coxswain's own viewer, its text viewer too (for text).
-            let own = Some(crate::viewers::kind_of(&format!("x.{ext}"), false)).filter(|k| *k != "text");
+            let own =
+                Some(crate::viewers::kind_of(&format!("x.{ext}"), false)).filter(|k| *k != "text");
             let chosen = chosen(installed, cfg, &ext);
             let shown_by = match (&chosen, own) {
                 (Some(c), _) => c.clone(),
@@ -377,9 +449,22 @@ fn file_types_in(installed: &[(Manifest, PathBuf)], cfg: &PluginsConfig) -> Vec<
             let text_by = match &chosen {
                 Some(c) if c == COXSWAIN => None,
                 Some(c) => Some(c.clone()),
-                None => parts.iter().map(|(p, _)| p).find(|p| cfg.text.contains(p)).cloned(),
+                None => parts
+                    .iter()
+                    .map(|(p, _)| p)
+                    .find(|p| cfg.text.contains(p))
+                    .cloned(),
             };
-            FileType { key: ext, by_bytes: false, own, parts, chosen, shown_by, conflict, text_by }
+            FileType {
+                key: ext,
+                by_bytes: false,
+                own,
+                parts,
+                chosen,
+                shown_by,
+                conflict,
+                text_by,
+            }
         })
         .collect();
     out.extend(by_bytes);
@@ -388,7 +473,8 @@ fn file_types_in(installed: &[(Manifest, PathBuf)], cfg: &PluginsConfig) -> Vec<
 
 /// Whether `s` names a part, `id/read`, each half an id as the manifest has them.
 fn is_part(s: &str) -> bool {
-    s.split_once('/').is_some_and(|(id, read)| manifest::is_id(id) && manifest::is_id(read))
+    s.split_once('/')
+        .is_some_and(|(id, read)| manifest::is_id(id) && manifest::is_id(read))
 }
 
 /// `[plugins] types`: `ext` shown by `value` (a part or `coxswain`), or by what it would be
@@ -399,7 +485,11 @@ pub fn set_choice(path: &Path, ext: &str, value: &str) -> Result<crate::config::
     }
     crate::config::update_config(path, |text| {
         let at = ["plugins", "types", ext];
-        let new = if value.is_empty() { crate::config::Config::unset(text, &at)? } else { crate::config::Config::edit(text, &at, value.into())? };
+        let new = if value.is_empty() {
+            crate::config::Config::unset(text, &at)?
+        } else {
+            crate::config::Config::edit(text, &at, value.into())?
+        };
         let cfg = crate::config::Config::parse_saved(text, &new)?;
         Ok((Some(new), cfg))
     })
@@ -419,10 +509,22 @@ pub fn forget(path: &Path, id: &str) -> Result<crate::config::Config, String> {
             }
         }
         for (key, list) in [("off", &p.off), ("text", &p.text)] {
-            let kept: Vec<&str> = list.iter().map(String::as_str).filter(|p| !mine(p)).collect();
+            let kept: Vec<&str> = list
+                .iter()
+                .map(String::as_str)
+                .filter(|p| !mine(p))
+                .collect();
             if kept.len() != list.len() {
                 let at = ["plugins", key];
-                new = if kept.is_empty() { crate::config::Config::unset(&new, &at)? } else { crate::config::Config::edit(&new, &at, toml_edit::Value::Array(kept.into_iter().collect()))? };
+                new = if kept.is_empty() {
+                    crate::config::Config::unset(&new, &at)?
+                } else {
+                    crate::config::Config::edit(
+                        &new,
+                        &at,
+                        toml_edit::Value::Array(kept.into_iter().collect()),
+                    )?
+                };
             }
         }
         let cfg = crate::config::Config::parse_saved(text, &new)?;
@@ -442,7 +544,12 @@ pub fn set_text(path: &Path, part: &str, on: bool) -> Result<crate::config::Conf
 }
 
 /// `part` in the list `[plugins] <key>` (`off` or `text`), or not.
-fn set_listed(path: &Path, key: &str, part: &str, listed: bool) -> Result<crate::config::Config, String> {
+fn set_listed(
+    path: &Path,
+    key: &str,
+    part: &str,
+    listed: bool,
+) -> Result<crate::config::Config, String> {
     if !is_part(part) {
         return Err(crate::t!("err.unknown_setting", "name" => format!("plugins.{key}")));
     }
@@ -457,7 +564,11 @@ fn set_listed(path: &Path, key: &str, part: &str, listed: bool) -> Result<crate:
         let new = if off.is_empty() {
             crate::config::Config::unset(text, &at)?
         } else {
-            crate::config::Config::edit(text, &at, toml_edit::Value::Array(off.iter().map(String::as_str).collect()))?
+            crate::config::Config::edit(
+                text,
+                &at,
+                toml_edit::Value::Array(off.iter().map(String::as_str).collect()),
+            )?
         };
         let cfg = crate::config::Config::parse_saved(text, &new)?;
         Ok((Some(new), cfg))
@@ -469,14 +580,18 @@ mod tests {
     use super::*;
 
     fn plugin(id: &str, reads: &str) -> (Manifest, PathBuf) {
-        let toml = format!("[plugin]\nid = \"{id}\"\nname = \"{id} reader\"\npublisher = \"Example\"\nversion = \"1.0.0\"\ncontract = \"0.1\"\nkind = \"wasm\"\nentry = \"p.wasm\"\n{reads}");
+        let toml = format!(
+            "[plugin]\nid = \"{id}\"\nname = \"{id} reader\"\npublisher = \"Example\"\nversion = \"1.0.0\"\ncontract = \"0.1\"\nkind = \"wasm\"\nentry = \"p.wasm\"\n{reads}"
+        );
         (manifest::parse(toml.as_bytes()).unwrap(), PathBuf::from(id))
     }
 
     const FOO: &str = "[[reads]]\nid = \"foo\"\nname = \"Foo\"\nextensions = [\"foo\", \"pdf\"]\n";
-    const MAGIC: &str = "[[reads]]\nid = \"m\"\nname = \"Magic\"\nmagic = [{ offset = 0, bytes = \"464f4f21\" }]\n";
+    const MAGIC: &str =
+        "[[reads]]\nid = \"m\"\nname = \"Magic\"\nmagic = [{ offset = 0, bytes = \"464f4f21\" }]\n";
 
-    const SOURCE: &str = "[[reads]]\nid = \"src\"\nname = \"Source\"\nextensions = [\"rs\", \"txt\"]\n";
+    const SOURCE: &str =
+        "[[reads]]\nid = \"src\"\nname = \"Source\"\nextensions = [\"rs\", \"txt\"]\n";
     const SCRIPT: &str = "[[reads]]\nid = \"sh\"\nname = \"Scripts\"\nmagic = [{ offset = 0, bytes = \"23212f62\" }]\n";
     /// Bytes that are no text: a zero byte at the start.
     const BINARY: &[u8] = b"FOO!\0\0rest";
@@ -485,38 +600,76 @@ mod tests {
     fn own_viewers_win_unless_chosen() {
         let all = [plugin("a", FOO), plugin("b", FOO)];
         let none = PluginsConfig::default();
-        let got = |cfg: &PluginsConfig, name: &str, own: &'static str| claim_in(&all, cfg, name, || own, || BINARY.to_vec()).map(|c| (c.manifest.id, c.read));
-        assert_eq!(got(&none, "x.foo", "text"), Some(("a".into(), "foo".into())), "the first by id");
-        assert_eq!(got(&none, "x.pdf", "pdf"), None, "Coxswain reads PDF itself");
+        let got = |cfg: &PluginsConfig, name: &str, own: &'static str| {
+            claim_in(&all, cfg, name, || own, || BINARY.to_vec()).map(|c| (c.manifest.id, c.read))
+        };
+        assert_eq!(
+            got(&none, "x.foo", "text"),
+            Some(("a".into(), "foo".into())),
+            "the first by id"
+        );
+        assert_eq!(
+            got(&none, "x.pdf", "pdf"),
+            None,
+            "Coxswain reads PDF itself"
+        );
         assert_eq!(got(&none, "x.bar", "text"), None);
         let mut cfg = PluginsConfig::default();
         cfg.types.insert("pdf".into(), "b/foo".into());
         cfg.types.insert("foo".into(), COXSWAIN.into());
-        assert_eq!(got(&cfg, "x.pdf", "pdf"), Some(("b".into(), "foo".into())), "chosen over Coxswain's own");
+        assert_eq!(
+            got(&cfg, "x.pdf", "pdf"),
+            Some(("b".into(), "foo".into())),
+            "chosen over Coxswain's own"
+        );
         assert_eq!(got(&cfg, "x.foo", "text"), None, "Coxswain chosen");
         let mut cfg = PluginsConfig::default();
         cfg.off.push("a/foo".into());
-        assert_eq!(got(&cfg, "x.foo", "text"), Some(("b".into(), "foo".into())), "a part turned off");
+        assert_eq!(
+            got(&cfg, "x.foo", "text"),
+            Some(("b".into(), "foo".into())),
+            "a part turned off"
+        );
     }
 
     #[test]
     fn text_stays_coxswains_unless_a_plugin_is_chosen_for_it() {
         let all = [plugin("s", &format!("{SOURCE}{SCRIPT}"))];
         let none = PluginsConfig::default();
-        let text = |name: &str, bytes: &'static [u8], cfg: &PluginsConfig| claim_in(&all, cfg, name, || "text", || bytes.to_vec()).is_some();
-        assert!(!text("main.rs", b"fn main() {}\n", &none), "source code is Coxswain's");
-        assert!(!text("notes.txt", b"hello\n", &none), "a text file is Coxswain's");
-        assert!(!text("run", b"#!/bin/sh\necho hi\n", &none), "a script is Coxswain's, magic or not");
+        let text = |name: &str, bytes: &'static [u8], cfg: &PluginsConfig| {
+            claim_in(&all, cfg, name, || "text", || bytes.to_vec()).is_some()
+        };
+        assert!(
+            !text("main.rs", b"fn main() {}\n", &none),
+            "source code is Coxswain's"
+        );
+        assert!(
+            !text("notes.txt", b"hello\n", &none),
+            "a text file is Coxswain's"
+        );
+        assert!(
+            !text("run", b"#!/bin/sh\necho hi\n", &none),
+            "a script is Coxswain's, magic or not"
+        );
         assert!(text("run", b"#!/b\0\0", &none), "no text: the plugin's");
         let mut cfg = PluginsConfig::default();
         cfg.types.insert("rs".into(), "s/src".into());
-        assert!(text("main.rs", b"fn main() {}\n", &cfg), "chosen for .rs: the plugin's");
+        assert!(
+            text("main.rs", b"fn main() {}\n", &cfg),
+            "chosen for .rs: the plugin's"
+        );
         assert!(!text("notes.txt", b"hello\n", &cfg), "only .rs was chosen");
         // A text format told by its bytes: its part ticked to take text too.
         let mut cfg = PluginsConfig::default();
         cfg.text.push("s/sh".into());
-        assert!(text("run", b"#!/bin/sh\necho hi\n", &cfg), "ticked: the plugin's");
-        assert!(!text("main.rs", b"fn main() {}\n", &cfg), "another part: still Coxswain's");
+        assert!(
+            text("run", b"#!/bin/sh\necho hi\n", &cfg),
+            "ticked: the plugin's"
+        );
+        assert!(
+            !text("main.rs", b"fn main() {}\n", &cfg),
+            "another part: still Coxswain's"
+        );
         assert!(!text("run", b"plain words\n", &cfg), "not its magic");
     }
 
@@ -524,21 +677,44 @@ mod tests {
     fn file_types_say_who_gets_the_text_files() {
         let all = [plugin("s", &format!("{SOURCE}{SCRIPT}"))];
         let mut cfg = PluginsConfig::default();
-        let row = |cfg: &PluginsConfig, key: &str| file_types_in(&all, cfg).into_iter().find(|t| t.key == key).unwrap();
-        assert!(row(&cfg, "rs").text_by.is_none() && row(&cfg, "s/sh").text_by.is_none(), "text stays Coxswain's");
+        let row = |cfg: &PluginsConfig, key: &str| {
+            file_types_in(&all, cfg)
+                .into_iter()
+                .find(|t| t.key == key)
+                .unwrap()
+        };
+        assert!(
+            row(&cfg, "rs").text_by.is_none() && row(&cfg, "s/sh").text_by.is_none(),
+            "text stays Coxswain's"
+        );
         cfg.text.push("s/sh".into());
         assert_eq!(row(&cfg, "s/sh").text_by.as_deref(), Some("s/sh"));
         cfg.types.insert("rs".into(), "s/src".into());
-        assert_eq!(row(&cfg, "rs").text_by.as_deref(), Some("s/src"), "chosen: all its files");
+        assert_eq!(
+            row(&cfg, "rs").text_by.as_deref(),
+            Some("s/src"),
+            "chosen: all its files"
+        );
         cfg.types.insert("rs".into(), COXSWAIN.into());
         assert!(row(&cfg, "rs").text_by.is_none());
         // Two parts on .foo, only the second ticked: its text goes to the second, the rest to the
         // first, as the claim does it.
         let two = [plugin("a", FOO), plugin("b", FOO)];
-        let cfg = PluginsConfig { text: vec!["b/foo".into()], ..Default::default() };
-        let foo = file_types_in(&two, &cfg).into_iter().find(|t| t.key == "foo").unwrap();
-        assert_eq!((foo.shown_by.as_str(), foo.text_by.as_deref()), ("a/foo", Some("b/foo")));
-        let got = |bytes: &'static [u8]| claim_in(&two, &cfg, "x.foo", || "text", || bytes.to_vec()).map(|c| c.manifest.id);
+        let cfg = PluginsConfig {
+            text: vec!["b/foo".into()],
+            ..Default::default()
+        };
+        let foo = file_types_in(&two, &cfg)
+            .into_iter()
+            .find(|t| t.key == "foo")
+            .unwrap();
+        assert_eq!(
+            (foo.shown_by.as_str(), foo.text_by.as_deref()),
+            ("a/foo", Some("b/foo"))
+        );
+        let got = |bytes: &'static [u8]| {
+            claim_in(&two, &cfg, "x.foo", || "text", || bytes.to_vec()).map(|c| c.manifest.id)
+        };
         assert_eq!(got(b"words\n").as_deref(), Some("b"));
         assert_eq!(got(BINARY).as_deref(), Some("a"));
     }
@@ -563,10 +739,17 @@ mod tests {
             cfg.types.insert(stale.0.into(), stale.1.into());
             // "b/foo" stale by being turned off.
             cfg.off.push("b/foo".into());
-            assert!(claim_in(&all, &cfg, "x.pdf", || "pdf", || BINARY.to_vec()).is_none(), "{stale:?}: Coxswain's own PDF viewer");
+            assert!(
+                claim_in(&all, &cfg, "x.pdf", || "pdf", || BINARY.to_vec()).is_none(),
+                "{stale:?}: Coxswain's own PDF viewer"
+            );
             let types = file_types_in(&all, &cfg);
             let pdf = types.iter().find(|t| t.key == "pdf").unwrap();
-            assert_eq!((pdf.chosen.as_deref(), pdf.shown_by.as_str()), (None, COXSWAIN), "{stale:?}");
+            assert_eq!(
+                (pdf.chosen.as_deref(), pdf.shown_by.as_str()),
+                (None, COXSWAIN),
+                "{stale:?}"
+            );
         }
     }
 
@@ -588,10 +771,19 @@ mod tests {
         let mut cfg = PluginsConfig::default();
         let types = file_types_in(&all, &cfg);
         let foo = types.iter().find(|t| t.key == "foo").unwrap();
-        assert_eq!((foo.shown_by.as_str(), foo.conflict, foo.parts.len()), ("a/foo", true, 2));
-        assert_eq!(foo.parts[0].1, "a reader (a): Foo", "the id beside the name");
+        assert_eq!(
+            (foo.shown_by.as_str(), foo.conflict, foo.parts.len()),
+            ("a/foo", true, 2)
+        );
+        assert_eq!(
+            foo.parts[0].1, "a reader (a): Foo",
+            "the id beside the name"
+        );
         let pdf = types.iter().find(|t| t.key == "pdf").unwrap();
-        assert_eq!((pdf.own, pdf.shown_by.as_str(), pdf.conflict), (Some("pdf"), COXSWAIN, false));
+        assert_eq!(
+            (pdf.own, pdf.shown_by.as_str(), pdf.conflict),
+            (Some("pdf"), COXSWAIN, false)
+        );
         assert!(types.iter().any(|t| t.by_bytes && t.key == "b/m"));
         cfg.types.insert("foo".into(), "b/foo".into());
         let types = file_types_in(&all, &cfg);
@@ -602,14 +794,32 @@ mod tests {
     #[test]
     fn readers_follow_what_the_claim_gives_each_part() {
         let all = [plugin("a", &format!("{FOO}{MAGIC}"))];
-        let keys = |cfg: &PluginsConfig| readers_in(&all, cfg).into_iter().map(|r| r.key).collect::<Vec<_>>();
+        let keys = |cfg: &PluginsConfig| {
+            readers_in(&all, cfg)
+                .into_iter()
+                .map(|r| r.key)
+                .collect::<Vec<_>>()
+        };
         let none = PluginsConfig::default();
         // .pdf is Coxswain's; .foo's files without text only; the magic read's too.
-        assert_eq!(keys(&none), ["readers.plugin.a/foo.foo.bin", "readers.plugin.a/m.bytes.bin"]);
+        assert_eq!(
+            keys(&none),
+            [
+                "readers.plugin.a/foo.foo.bin",
+                "readers.plugin.a/m.bytes.bin"
+            ]
+        );
         let mut cfg = PluginsConfig::default();
         cfg.types.insert("pdf".into(), "a/foo".into());
         cfg.text.push("a/foo".into());
-        assert_eq!(keys(&cfg), ["readers.plugin.a/foo.foo.all", "readers.plugin.a/foo.pdf.all", "readers.plugin.a/m.bytes.bin"]);
+        assert_eq!(
+            keys(&cfg),
+            [
+                "readers.plugin.a/foo.foo.all",
+                "readers.plugin.a/foo.pdf.all",
+                "readers.plugin.a/m.bytes.bin"
+            ]
+        );
         cfg.off.push("a/m".into());
         cfg.types.insert("foo".into(), COXSWAIN.into());
         assert_eq!(keys(&cfg), ["readers.plugin.a/foo.pdf.all"]);
@@ -620,15 +830,37 @@ mod tests {
         let d = crate::pictures::tests::folder("plugin-choices");
         let p = d.join("config.toml");
         std::fs::write(&p, "# mine\ntheme = \"cyber\"\n").unwrap();
-        assert_eq!(set_choice(&p, "foo", "a/foo").unwrap().plugins.types.get("foo").map(String::as_str), Some("a/foo"));
-        for (ext, value) in [("../x", "a/foo"), ("Foo", "a/foo"), ("foo", "a"), ("foo", "a/B"), ("foo", "../x"), ("foo", "a/b/c")] {
+        assert_eq!(
+            set_choice(&p, "foo", "a/foo")
+                .unwrap()
+                .plugins
+                .types
+                .get("foo")
+                .map(String::as_str),
+            Some("a/foo")
+        );
+        for (ext, value) in [
+            ("../x", "a/foo"),
+            ("Foo", "a/foo"),
+            ("foo", "a"),
+            ("foo", "a/B"),
+            ("foo", "../x"),
+            ("foo", "a/b/c"),
+        ] {
             assert!(set_choice(&p, ext, value).is_err(), "{ext} {value}");
         }
-        assert!(set_part(&p, "a", false).is_err() && set_part(&p, "x\"y/z", false).is_err() && set_text(&p, "a", true).is_err());
+        assert!(
+            set_part(&p, "a", false).is_err()
+                && set_part(&p, "x\"y/z", false).is_err()
+                && set_text(&p, "a", true).is_err()
+        );
         assert_eq!(set_text(&p, "a/sh", true).unwrap().plugins.text, ["a/sh"]);
         assert!(set_text(&p, "a/sh", false).unwrap().plugins.text.is_empty());
         assert_eq!(set_part(&p, "a/foo", false).unwrap().plugins.off, ["a/foo"]);
-        assert_eq!(set_part(&p, "b/x", false).unwrap().plugins.off, ["a/foo", "b/x"]);
+        assert_eq!(
+            set_part(&p, "b/x", false).unwrap().plugins.off,
+            ["a/foo", "b/x"]
+        );
         assert_eq!(set_part(&p, "a/foo", true).unwrap().plugins.off, ["b/x"]);
         assert!(set_choice(&p, "foo", "").unwrap().plugins.types.is_empty());
         let text = std::fs::read_to_string(&p).unwrap();

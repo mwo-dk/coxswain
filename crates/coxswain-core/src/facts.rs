@@ -14,10 +14,16 @@ use crate::t;
 /// part of a 7z (`x.7z.002`) or an earlier one of a zip (`x.z01`).
 pub fn part(name: &str) -> Option<(String, String)> {
     if let Some((n, first)) = crate::archive::part_of(name) {
-        return Some((t!("facts.part"), t!("facts.part_of", "n" => n, "first" => first)));
+        return Some((
+            t!("facts.part"),
+            t!("facts.part_of", "n" => n, "first" => first),
+        ));
     }
     let (n, last) = crate::archive::zip_part_of(name)?;
-    Some((t!("facts.part"), t!("facts.zip_part_of", "n" => n, "last" => last)))
+    Some((
+        t!("facts.part"),
+        t!("facts.zip_part_of", "n" => n, "last" => last),
+    ))
 }
 
 /// An archive whose files are mostly games (chess, Go, draughts, shogi, xiangqi, bridge): how
@@ -25,10 +31,20 @@ pub fn part(name: &str) -> Option<(String, String)> {
 fn games(path: &Path) -> Option<(String, String)> {
     let (list, more) = crate::archive::list(path, 2000).ok()?;
     let files: Vec<_> = list.iter().filter(|e| !e.is_dir).collect();
-    let n = files.iter().filter(|e| crate::chess::format(Path::new(&e.name)).is_some()).count();
+    let n = files
+        .iter()
+        .filter(|e| crate::chess::format(Path::new(&e.name)).is_some())
+        .count();
     (n > 0 && n * 2 > files.len()).then(|| {
-        let total = if more { format!("{}+", files.len()) } else { files.len().to_string() };
-        (t!("facts.games"), t!("facts.games_in", "n" => n, "total" => total))
+        let total = if more {
+            format!("{}+", files.len())
+        } else {
+            files.len().to_string()
+        };
+        (
+            t!("facts.games"),
+            t!("facts.games_in", "n" => n, "total" => total),
+        )
     })
 }
 
@@ -65,7 +81,11 @@ pub fn of(path: &Path) -> Option<Vec<(String, String)>> {
     if let Some(f) = crate::local_models::facts(path) {
         return Some(f);
     }
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
     match ext.as_str() {
         "mbox" => {
             // Counted, not listed: no message is read.
@@ -73,7 +93,10 @@ pub fn of(path: &Path) -> Option<Vec<(String, String)>> {
             let n = if more { format!("{n}+") } else { n.to_string() };
             Some(vec![(t!("facts.messages"), n)])
         }
-        "cbz" => Some(vec![(t!("facts.pages"), crate::archive::pages(path).ok()?.len().to_string())]),
+        "cbz" => Some(vec![(
+            t!("facts.pages"),
+            crate::archive::pages(path).ok()?.len().to_string(),
+        )]),
         "dbf" => {
             let (_, tb) = crate::dbf::open(path)?;
             Some(vec![
@@ -90,8 +113,15 @@ pub fn of(path: &Path) -> Option<Vec<(String, String)>> {
 
 /// Facts as aligned lines of text.
 fn lines(facts: &[(String, String)]) -> String {
-    let w = facts.iter().map(|(k, _)| k.chars().count()).max().unwrap_or(0);
-    facts.iter().map(|(k, v)| format!("{k}{}  {v}\n", " ".repeat(w - k.chars().count()))).collect()
+    let w = facts
+        .iter()
+        .map(|(k, _)| k.chars().count())
+        .max()
+        .unwrap_or(0);
+    facts
+        .iter()
+        .map(|(k, v)| format!("{k}{}  {v}\n", " ".repeat(w - k.chars().count())))
+        .collect()
 }
 
 /// What F3 shows in the terminal app for an old picture, a tracker module, an Outlook
@@ -109,7 +139,10 @@ fn text_and_format(path: &Path) -> Option<(String, String)> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     if crate::pictures::named(path) {
         let f = crate::pictures::facts(path)?;
-        return Some((format!("{name}\n\n{}\n{}\n", lines(&f), t!("facts.picture_tui")), f[0].1.clone()));
+        return Some((
+            format!("{name}\n\n{}\n{}\n", lines(&f), t!("facts.picture_tui")),
+            f[0].1.clone(),
+        ));
     }
     if crate::music::named(path) {
         let m = crate::music::read(path)?;
@@ -129,33 +162,67 @@ fn text_and_format(path: &Path) -> Option<(String, String)> {
         return Some((crate::neural::text(&name, &m), m.format.clone()));
     }
     // A local model: its card, and a GGUF's chat template in full (the card folds it).
-    if let Some((f, template)) = crate::modules::on("neural_networks").then(|| crate::local_models::read(path)).flatten() {
-        let format = f.iter().find(|(k, _)| *k == t!("facts.format")).map_or_else(String::new, |(_, v)| v.clone());
+    if let Some((f, template)) = crate::modules::on("neural_networks")
+        .then(|| crate::local_models::read(path))
+        .flatten()
+    {
+        let format = f
+            .iter()
+            .find(|(k, _)| *k == t!("facts.format"))
+            .map_or_else(String::new, |(_, v)| v.clone());
         let mut out = format!("{name}\n\n{}", lines(&f));
         if let Some(t) = template {
-            out += &format!("\n{}\n\n{}\n", t!("local_models.chat_template"), t.chars().take(200_000).collect::<String>());
+            out += &format!(
+                "\n{}\n\n{}\n",
+                t!("local_models.chat_template"),
+                t.chars().take(200_000).collect::<String>()
+            );
         }
         return Some((out, format));
     }
     // An AsciiDoc document, formatted as text: its source is a key away in the editor.
     if crate::export::is_adoc(path) {
         let mut b = vec![];
-        std::io::Read::read_to_end(&mut std::io::Read::take(std::fs::File::open(path).ok()?, 8 << 20), &mut b).ok()?;
-        return Some((crate::export::adoc_text(&String::from_utf8_lossy(&b)), "AsciiDoc".into()));
+        std::io::Read::read_to_end(
+            &mut std::io::Read::take(std::fs::File::open(path).ok()?, 8 << 20),
+            &mut b,
+        )
+        .ok()?;
+        return Some((
+            crate::export::adoc_text(&String::from_utf8_lossy(&b)),
+            "AsciiDoc".into(),
+        ));
     }
     // A workbook: its sheets as text, a row a line, the cells of a row apart by a tab, as the
     // search reads them (the first 4 MB of text).
-    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
     if matches!(ext.as_str(), "xlsx" | "xlsm" | "xlsb" | "xls" | "ods") {
         let text = crate::extract::sheet::text(path, u64::MAX)?;
-        return Some((text, if ext == "ods" { "OpenDocument" } else { "Excel" }.into()));
+        return Some((
+            text,
+            if ext == "ods" {
+                "OpenDocument"
+            } else {
+                "Excel"
+            }
+            .into(),
+        ));
     }
     // A book: its title and authors, then its chapters, as the search reads them (the first
     // 4 MB of text).
-    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("epub")) {
+    if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("epub"))
+    {
         return Some((crate::extract::book::text(path, u64::MAX)?, "EPUB".into()));
     }
-    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("msg")) {
+    if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("msg"))
+    {
         let m = crate::extract::msg::summary(path)?;
         let mut head = vec![
             (t!("preview.subject"), m.subject),
@@ -164,10 +231,24 @@ fn text_and_format(path: &Path) -> Option<(String, String)> {
             (t!("preview.date"), m.date),
         ];
         for (i, (n, size)) in m.attachments.iter().enumerate() {
-            let label = if i == 0 { t!("preview.attachments") } else { String::new() };
-            head.push((label, format!("{} ({})", n.clone().unwrap_or_else(|| t!("facts.unnamed")), crate::settings::human(*size as u64))));
+            let label = if i == 0 {
+                t!("preview.attachments")
+            } else {
+                String::new()
+            };
+            head.push((
+                label,
+                format!(
+                    "{} ({})",
+                    n.clone().unwrap_or_else(|| t!("facts.unnamed")),
+                    crate::settings::human(*size as u64)
+                ),
+            ));
         }
-        return Some((format!("{}\n{}\n", lines(&head), m.text), "Outlook MSG".into()));
+        return Some((
+            format!("{}\n{}\n", lines(&head), m.text),
+            "Outlook MSG".into(),
+        ));
     }
     None
 }
@@ -177,7 +258,15 @@ fn text_and_format(path: &Path) -> Option<(String, String)> {
 pub fn text_copy(path: &Path) -> Option<Result<(PathBuf, String), String>> {
     let (text, format) = text_and_format(path)?;
     Some((|| {
-        let to = crate::archive::peek_write(path, &format!("{}.txt", path.file_name().unwrap_or_default().to_string_lossy()), text.as_bytes()).map_err(|e| e.to_string())?;
+        let to = crate::archive::peek_write(
+            path,
+            &format!(
+                "{}.txt",
+                path.file_name().unwrap_or_default().to_string_lossy()
+            ),
+            text.as_bytes(),
+        )
+        .map_err(|e| e.to_string())?;
         Ok((to, format))
     })())
 }
@@ -194,7 +283,10 @@ mod tests {
         let f = of(&m).unwrap();
         assert!(f.iter().any(|(_, v)| v.starts_with("ProTracker")), "{f:?}");
         let text = as_text(&m).unwrap();
-        assert!(text.contains("greetings to all"), "the sample names: {text}");
+        assert!(
+            text.contains("greetings to all"),
+            "the sample names: {text}"
+        );
         // Modula-2 source named .mod is no module: no facts, the viewer shows it.
         let src = d.join("Hello.mod");
         std::fs::write(&src, "MODULE Hello;\nEND Hello.\n").unwrap();
@@ -205,7 +297,11 @@ mod tests {
         // F3's title names the format, not "plain text".
         assert!(text_and_format(&p).unwrap().1.contains("PCX"));
         let dbf = d.join("fleet.dbf");
-        std::fs::write(&dbf, crate::dbf::tests::table(&[(b"Ada", "1.00", "20261019", true)])).unwrap();
+        std::fs::write(
+            &dbf,
+            crate::dbf::tests::table(&[(b"Ada", "1.00", "20261019", true)]),
+        )
+        .unwrap();
         assert_eq!(of(&dbf).unwrap()[1].1, "1");
         let msg = d.join("launch.msg");
         crate::extract::msg::tests::message(&msg);
@@ -217,7 +313,10 @@ mod tests {
             ("xl/_rels/workbook.xml.rels", br#"<Relationships><Relationship Id="rId1" Type="x/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#),
             ("xl/worksheets/sheet1.xml", br#"<worksheet><sheetData><row><c t="inlineStr"><is><t>Tank</t></is></c><c><v>1840</v></c></row></sheetData></worksheet>"#),
         ]);
-        assert_eq!(text_and_format(&book), Some(("Fuel\nTank\t1840".into(), "Excel".into())));
+        assert_eq!(
+            text_and_format(&book),
+            Some(("Fuel\nTank\t1840".into(), "Excel".into()))
+        );
         // A book: its text, for F3 in the terminal app.
         let book = d.join("voyage.epub");
         crate::extract::tests::zip_file(&book, &[
@@ -226,7 +325,12 @@ mod tests {
             ("c.xhtml", b"<html><body><p>The harbour at dawn</p></body></html>"),
         ]);
         let (text, format) = text_and_format(&book).unwrap();
-        assert!(text.starts_with("Voyage\n") && text.contains("The harbour at dawn") && format == "EPUB", "{text:?}");
+        assert!(
+            text.starts_with("Voyage\n")
+                && text.contains("The harbour at dawn")
+                && format == "EPUB",
+            "{text:?}"
+        );
         assert!(of(&d.join("notes.txt")).is_none());
         std::fs::remove_dir_all(d).unwrap();
     }

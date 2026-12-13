@@ -151,7 +151,9 @@ pub(super) fn read_into(path: &Path, max: u64, out: &mut super::Text) -> Option<
         let before = (styles.by.clone(), styles.paragraph.clone(), styles.all);
         let mut none = super::Text::new();
         none.until = out.until;
-        if let Some(read) = stream(&mut zip, name, room, |xml| read(xml, format, &mut none, &mut styles)) {
+        if let Some(read) = stream(&mut zip, name, room, |xml| {
+            read(xml, format, &mut none, &mut styles)
+        }) {
             room -= read;
         } else {
             (styles.by, styles.paragraph, styles.all) = before;
@@ -201,11 +203,15 @@ pub(super) fn read_into(path: &Path, max: u64, out: &mut super::Text) -> Option<
 /// Nothing is unpacked; a size the directory lies about only makes the file read whole, and
 /// that reading has bounds of its own (`WHOLE_XML`, `TIME`).
 pub(crate) fn past_xml(path: &Path) -> bool {
-    let Some(zip) = super::open_zip(path, u64::MAX) else { return false };
+    let Some(zip) = super::open_zip(path, u64::MAX) else {
+        return false;
+    };
     let mut xml = 0u64;
     for i in 0..zip.len() {
         // From the directory alone: nothing of the entry is read.
-        let Ok(file) = zip.by_index_data(i) else { continue };
+        let Ok(file) = zip.by_index_data(i) else {
+            continue;
+        };
         let Ok(name) = file.name() else { continue };
         let name: &str = &name;
         if part(name).is_some() || name.ends_with("/content.xml") || name == "word/styles.xml" {
@@ -219,7 +225,12 @@ pub(crate) fn past_xml(path: &Path) -> bool {
 /// as far as it is UTF-8; a part cut off there is read as far as it goes. How many bytes it
 /// unpacked to, or `None` when it is not there or a fault in the zip broke it off, and what
 /// `parse` made of it is to be dropped.
-fn stream(zip: &mut Zip, name: &str, room: u64, parse: impl FnOnce(&mut dyn std::io::BufRead)) -> Option<u64> {
+fn stream(
+    zip: &mut Zip,
+    name: &str,
+    room: u64,
+    parse: impl FnOnce(&mut dyn std::io::BufRead),
+) -> Option<u64> {
     let mut xml = super::Utf8::new(zip.by_name(name).ok()?.take(room));
     parse(&mut xml);
     let xml = xml.finish();
@@ -319,11 +330,15 @@ fn read(xml: impl std::io::BufRead, format: &Format, out: &mut super::Text, styl
     // of a style that is (its own, its paragraph's, the defaults'), and in OpenDocument what a
     // style or a section says is not displayed. `props` counts the properties of a paragraph
     // mark and those a run had before a tracked change: a `w:vanish` there hides no text.
-    let (mut runs, mut paragraphs, mut props) = (Vec::<Run>::new(), Vec::<Option<String>>::new(), 0usize);
+    let (mut runs, mut paragraphs, mut props) =
+        (Vec::<Run>::new(), Vec::<Option<String>>::new(), 0usize);
     // The style being defined, and whether the reader is in Word's defaults.
     let (mut style, mut defaults) = (None::<String>, false);
     let off = |e: &quick_xml::events::BytesStart| {
-        matches!(super::attr(e, "val").as_deref(), Some("0" | "false" | "off"))
+        matches!(
+            super::attr(e, "val").as_deref(),
+            Some("0" | "false" | "off")
+        )
     };
     // Work done, and when the clock is next looked at: every 64 Ki events or runs asked.
     let (mut work, mut check) = (0usize, 0usize);
@@ -349,7 +364,10 @@ fn read(xml: impl std::io::BufRead, format: &Format, out: &mut super::Text, styl
             _ if skipping > 0 || inside == 0 => continue,
             _ if !runs.is_empty() && {
                 work += runs.len();
-                let paragraph = paragraphs.last().and_then(|p| p.as_deref()).or(styles.paragraph.as_deref());
+                let paragraph = paragraphs
+                    .last()
+                    .and_then(|p| p.as_deref())
+                    .or(styles.paragraph.as_deref());
                 let by_paragraph = paragraph.and_then(|p| styles.hidden(p));
                 runs.iter().any(|r| {
                     r.direct
@@ -358,7 +376,10 @@ fn read(xml: impl std::io::BufRead, format: &Format, out: &mut super::Text, styl
                         .or(styles.all)
                         .unwrap_or(false)
                 })
-            } => continue,
+            } =>
+            {
+                continue;
+            }
             Event::Text(t) => {
                 keep(out, t);
                 continue;
@@ -383,11 +404,14 @@ fn read(xml: impl std::io::BufRead, format: &Format, out: &mut super::Text, styl
                 "style" => {
                     style = super::attr(e, "styleId").or_else(|| super::attr(e, "name"));
                     if let Some(id) = &style {
-                        let default = matches!(super::attr(e, "default").as_deref(), Some("1" | "true"));
+                        let default =
+                            matches!(super::attr(e, "default").as_deref(), Some("1" | "true"));
                         if default && super::attr(e, "type").as_deref() == Some("paragraph") {
                             styles.paragraph = Some(id.clone());
                         }
-                        styles.by.insert(id.clone(), (super::attr(e, "parent-style-name"), None));
+                        styles
+                            .by
+                            .insert(id.clone(), (super::attr(e, "parent-style-name"), None));
                     }
                     if closes {
                         style = None;
@@ -424,17 +448,21 @@ fn read(xml: impl std::io::BufRead, format: &Format, out: &mut super::Text, styl
                         Some("true") => Some(true),
                         _ => None,
                     };
-                    if let (Some(shown), Some(entry)) = (shown, style.as_ref().and_then(|s| styles.by.get_mut(s))) {
+                    if let (Some(shown), Some(entry)) =
+                        (shown, style.as_ref().and_then(|s| styles.by.get_mut(s)))
+                    {
                         entry.1 = Some(!shown);
                     }
                 }
                 _ => {}
             }
         }
-        let undisplayed = element.filter(|_| std::ptr::eq(format, &OPEN)).is_some_and(|e| {
-            super::attr(e, "display").as_deref() == Some("none")
-                || super::attr(e, "style-name").is_some_and(|s| styles.hidden(&s) == Some(true))
-        });
+        let undisplayed = element
+            .filter(|_| std::ptr::eq(format, &OPEN))
+            .is_some_and(|e| {
+                super::attr(e, "display").as_deref() == Some("none")
+                    || super::attr(e, "style-name").is_some_and(|s| styles.hidden(&s) == Some(true))
+            });
         if skipping > 0 || among(format.skip, name) || undisplayed {
             match (opens, closes) {
                 (true, false) => skipping += 1,
@@ -464,7 +492,10 @@ fn read(xml: impl std::io::BufRead, format: &Format, out: &mut super::Text, styl
                 keep(out, sign);
             }
             match name.local_name().as_ref() {
-                "r" if !closes => runs.push(Run { direct: None, style: None }),
+                "r" if !closes => runs.push(Run {
+                    direct: None,
+                    style: None,
+                }),
                 "p" if !closes => paragraphs.push(None),
                 "pPr" | "rPrChange" if !closes => props += 1,
                 "framePr" if super::attr(element, "dropCap").is_some() => joins = 2,
@@ -835,14 +866,25 @@ mod tests {
                     <w:p><w:pPr><w:pStyle w:val=\"HiddenPara\"/></w:pPr><w:r><w:t>Byparagraph</w:t></w:r></w:p>\
                     <w:p><w:r><w:t>End.</w:t></w:r></w:p>";
         assert_eq!(
-            read_file("styled.docx", &[("word/styles.xml", styles), ("word/document.xml", &word(body))]).as_deref(),
+            read_file(
+                "styled.docx",
+                &[
+                    ("word/styles.xml", styles),
+                    ("word/document.xml", &word(body))
+                ]
+            )
+            .as_deref(),
             Some("Seen shown too.\nEnd.")
         );
         // Defaults that hide everything hide what says nothing else.
         let all = "<w:styles xmlns:w=\"w\"><w:docDefaults><w:rPrDefault><w:rPr><w:vanish/></w:rPr></w:rPrDefault></w:docDefaults></w:styles>";
         let body = "<w:p><w:r><w:t>Hidden by default</w:t></w:r><w:r><w:rPr><w:vanish w:val=\"off\"/></w:rPr><w:t>Shown</w:t></w:r></w:p>";
         assert_eq!(
-            read_file("defaults.docx", &[("word/styles.xml", all), ("word/document.xml", &word(body))]).as_deref(),
+            read_file(
+                "defaults.docx",
+                &[("word/styles.xml", all), ("word/document.xml", &word(body))]
+            )
+            .as_deref(),
             Some("Shown")
         );
     }
@@ -862,7 +904,11 @@ mod tests {
              <text:span text:style-name=\"T2\">shown</text:span>.</text:p>\
              <text:p text:style-name=\"SecretPara\">Byparagraph</text:p><text:p>End.</text:p></office:text></office:body></office:document-content>";
         assert_eq!(
-            read_file("styled.odt", &[("styles.xml", styles), ("content.xml", content)]).as_deref(),
+            read_file(
+                "styled.odt",
+                &[("styles.xml", styles), ("content.xml", content)]
+            )
+            .as_deref(),
             Some("Seen shown.\nEnd.")
         );
     }
@@ -1057,11 +1103,21 @@ mod tests {
         );
         for (xml, format) in [(body.as_bytes(), &WORD), (content.as_bytes(), &OPEN)] {
             for at in 0..xml.len() {
-                read(&xml[..at], format, &mut crate::extract::Text::new(), &mut Styles::default());
+                read(
+                    &xml[..at],
+                    format,
+                    &mut crate::extract::Text::new(),
+                    &mut Styles::default(),
+                );
                 for with in [b'<', b'>', b'&', b'/', b'"', 0, 0xFF] {
                     let mut changed = xml.to_vec();
                     changed[at] = with;
-                    read(crate::extract::utf8(&changed).as_bytes(), format, &mut crate::extract::Text::new(), &mut Styles::default());
+                    read(
+                        crate::extract::utf8(&changed).as_bytes(),
+                        format,
+                        &mut crate::extract::Text::new(),
+                        &mut Styles::default(),
+                    );
                 }
             }
         }
@@ -1094,12 +1150,20 @@ mod tests {
     #[test]
     fn a_document_of_runs_never_closed_is_read_within_its_time() {
         let n = 200_000;
-        let xml = format!("<w:p>{}<w:t>{}</w:t></w:p>", "<w:r>".repeat(n), "x<b/>".repeat(n));
+        let xml = format!(
+            "<w:p>{}<w:t>{}</w:t></w:p>",
+            "<w:r>".repeat(n),
+            "x<b/>".repeat(n)
+        );
         let mut out = crate::extract::Text::new();
         out.until = Some(std::time::Instant::now() + std::time::Duration::from_secs(1));
         let began = std::time::Instant::now();
         read(xml.as_bytes(), &WORD, &mut out, &mut Styles::default());
-        assert!(began.elapsed() < crate::test_limit(std::time::Duration::from_secs(10)), "{:?}", began.elapsed());
+        assert!(
+            began.elapsed() < crate::test_limit(std::time::Duration::from_secs(10)),
+            "{:?}",
+            began.elapsed()
+        );
     }
 
     /// A document kept whole goes to a model a batch of passages at a time as it is read: the
@@ -1108,7 +1172,11 @@ mod tests {
     #[test]
     fn the_time_a_sink_takes_is_not_reading_time() {
         let n = 50_000;
-        let xml: String = (0..n).map(|i| format!("<w:p><w:r><w:t>Report {i} of the mission control room</w:t></w:r></w:p>")).collect();
+        let xml: String = (0..n)
+            .map(|i| {
+                format!("<w:p><w:r><w:t>Report {i} of the mission control room</w:t></w:r></w:p>")
+            })
+            .collect();
         // The reader's clock stands still but for the sink, which takes an hour the first time:
         // a minute's reading time is long gone by the clock, and none of it was reading.
         let start = std::time::Instant::now();
@@ -1123,7 +1191,11 @@ mod tests {
         let mut out = crate::extract::Text::to(&mut sink);
         out.until = Some(start + std::time::Duration::from_secs(60));
         read(xml.as_bytes(), &WORD, &mut out, &mut Styles::default());
-        assert_eq!((out.late, out.waited), (false, std::time::Duration::from_secs(3600)), "the sink's hour was waited, not read");
+        assert_eq!(
+            (out.late, out.waited),
+            (false, std::time::Duration::from_secs(3600)),
+            "the sink's hour was waited, not read"
+        );
         out.end();
         assert_eq!(lines, n);
     }

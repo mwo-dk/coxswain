@@ -115,7 +115,10 @@ fn failed(why: String) -> String {
 
 /// Within `BACK_OFF` of a start that failed.
 fn backing_off() -> bool {
-    FAILED_AT.lock().unwrap().is_some_and(|at| at.elapsed() < BACK_OFF)
+    FAILED_AT
+        .lock()
+        .unwrap()
+        .is_some_and(|at| at.elapsed() < BACK_OFF)
 }
 
 /// How Tika stands, for the status lines; None when it is off.
@@ -235,7 +238,9 @@ fn read(t: &Tika, bytes: &[u8], path: &Path) -> Option<String> {
             // It answered: it runs as it should, and the file is broken.
             Asked::Refused => {
                 *LAST.lock().unwrap() = Some(Instant::now());
-                if SERVED.fetch_add(REFUSED_WEIGHS - 1, Ordering::Relaxed) + REFUSED_WEIGHS - 1 >= FRESH_AFTER {
+                if SERVED.fetch_add(REFUSED_WEIGHS - 1, Ordering::Relaxed) + REFUSED_WEIGHS - 1
+                    >= FRESH_AFTER
+                {
                     kill(t);
                 }
                 return None;
@@ -257,7 +262,13 @@ fn running(t: &Tika) -> bool {
         .is_some_and(|l| l.elapsed() < Duration::from_secs(IDLE - 60));
     fresh
         || crate::tools::command(&t.rt)
-            .args(["container", "inspect", "--format", "{{.State.Running}}", &t.name])
+            .args([
+                "container",
+                "inspect",
+                "--format",
+                "{{.State.Running}}",
+                &t.name,
+            ])
             .stdin(Stdio::null())
             .stderr(Stdio::null())
             .output()
@@ -276,23 +287,29 @@ done"#;
 
 /// A request, from standard input to the server, its answer to standard output. Passed as a
 /// script, never with a file name in it.
-const ASK: &str = "touch /tmp/beat; exec 3<>/dev/tcp/127.0.0.1/9998 || exit 3; cat <&3 & cat >&3; wait";
+const ASK: &str =
+    "touch /tmp/beat; exec 3<>/dev/tcp/127.0.0.1/9998 || exit 3; cat <&3 & cat >&3; wait";
 
 /// The arguments of `run` for the server: no network, no capabilities, no new privileges,
 /// nothing mounted, its root read-only with /tmp in memory, never a pull (the image removed in
 /// Settings is not fetched again behind the user's back), and with `limits` its memory and
 /// processes bounded.
 fn run_args(t: &Tika, limits: bool) -> Vec<String> {
-    let mut v: Vec<String> = [
-        "run", "-d", "--rm", "--pull=never", "--network=none",
-    ]
-    .map(String::from)
-    .to_vec();
+    let mut v: Vec<String> = ["run", "-d", "--rm", "--pull=never", "--network=none"]
+        .map(String::from)
+        .to_vec();
     // The bounds every sealed container has (`images::TIGHT`), the memory and process ones only
     // where the runtime can keep them.
     v.extend(crate::images::bounded(limits).into_iter().map(String::from));
     v.extend(["--name".into(), t.name.clone()]);
-    v.extend(["--entrypoint".into(), "sh".into(), t.image.clone(), "-c".into(), SERVE.into(), IDLE.to_string()]);
+    v.extend([
+        "--entrypoint".into(),
+        "sh".into(),
+        t.image.clone(),
+        "-c".into(),
+        SERVE.into(),
+        IDLE.to_string(),
+    ]);
     v
 }
 
@@ -324,7 +341,10 @@ fn start(t: &Tika) -> Result<(), String> {
         .output()
         .map_err(|e| e.to_string())?;
     if !out.status.success() {
-        return Err(failed(format!("would not start: {}", String::from_utf8_lossy(&out.stderr).trim())));
+        return Err(failed(format!(
+            "would not start: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        )));
     }
     let began = Instant::now();
     while began.elapsed() < START {
@@ -337,7 +357,10 @@ fn start(t: &Tika) -> Result<(), String> {
         std::thread::sleep(Duration::from_millis(500));
     }
     kill(t);
-    Err(failed(format!("did not start within {} seconds", START.as_secs())))
+    Err(failed(format!(
+        "did not start within {} seconds",
+        START.as_secs()
+    )))
 }
 
 /// Whether a start may be made now, by the starts made (kept to the last minute's): it is
@@ -394,11 +417,14 @@ enum Asked {
 /// `MAX_TEXT` of it.
 fn ask(t: &Tika, request: &[u8]) -> Asked {
     let mut c: Command = crate::tools::command(&t.rt);
-    crate::tools::own_group(&mut c).args(["exec", "-i", &t.name, "bash", "-c", ASK])
+    crate::tools::own_group(&mut c)
+        .args(["exec", "-i", &t.name, "bash", "-c", ASK])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    let Ok(mut child) = c.spawn() else { return Asked::Unreached };
+    let Ok(mut child) = c.spawn() else {
+        return Asked::Unreached;
+    };
     let mut stdin = child.stdin.take().unwrap();
     let body = request.to_vec();
     // Written while the answer is read: neither pipe fills and holds the other up.
@@ -430,7 +456,10 @@ fn ask(t: &Tika, request: &[u8]) -> Asked {
 /// An HTTP answer: whether it is a 200, and its body; None when there is none.
 fn parse(answer: &[u8]) -> Option<(bool, String)> {
     let head_end = answer.windows(4).position(|w| w == b"\r\n\r\n")?;
-    let status = std::str::from_utf8(&answer[..head_end]).ok()?.lines().next()?;
+    let status = std::str::from_utf8(&answer[..head_end])
+        .ok()?
+        .lines()
+        .next()?;
     if !status.starts_with("HTTP/") {
         return None;
     }
@@ -469,7 +498,10 @@ mod tests {
         cfg.preview.container = "off".into();
         assert!(matches!(configured(&cfg), Some(Err(State::NoRuntime))));
         cfg.search.text = false;
-        assert!(configured(&cfg).is_none(), "nothing is read without text search");
+        assert!(
+            configured(&cfg).is_none(),
+            "nothing is read without text search"
+        );
     }
 
     #[test]
@@ -477,25 +509,58 @@ mod tests {
         let r = request(b"abc", Path::new("/home/x/-rf $(id).one"));
         let r = String::from_utf8(r).unwrap();
         assert!(r.starts_with("PUT /tika HTTP/1.0\r\n"), "{r}");
-        assert!(r.contains("Content-Length: 3\r\n") && r.contains("filename=\"file.one\"") && r.ends_with("\r\n\r\nabc"), "{r}");
+        assert!(
+            r.contains("Content-Length: 3\r\n")
+                && r.contains("filename=\"file.one\"")
+                && r.ends_with("\r\n\r\nabc"),
+            "{r}"
+        );
         assert!(!r.contains("rf") && !r.contains("id"), "{r}");
         let odd = String::from_utf8(request(b"", Path::new("a.b\r\nX-Evil: 1"))).unwrap();
         assert!(!odd.contains("Evil") && !odd.contains("filename"), "{odd}");
         let t = Tika { rt: "podman".into(), image: "docker.io/apache/tika:4.1.0@sha256:06bcdbd09aca073293e5a171ad161418cc93c91d58d9e4e205064eade84889d4".into(), name: "n".into() };
         let args = run_args(&t, true);
-        for want in ["--network=none", "--cap-drop=ALL", "no-new-privileges", "--rm", "--pull=never", "--read-only", "/tmp:rw,size=1g", "--memory=3g", "--pids-limit=256"] {
+        for want in [
+            "--network=none",
+            "--cap-drop=ALL",
+            "no-new-privileges",
+            "--rm",
+            "--pull=never",
+            "--read-only",
+            "/tmp:rw,size=1g",
+            "--memory=3g",
+            "--pids-limit=256",
+        ] {
             assert!(args.iter().any(|a| a == want), "{want}: {args:?}");
         }
-        assert!(!args.iter().any(|a| a.contains("label=disable")), "SELinux stays on: {args:?}");
-        assert!(!run_args(&t, false).iter().any(|a| a.starts_with("--memory") || a.starts_with("--pids")));
-        assert!(!args.iter().any(|a| a.starts_with("-v") || a.starts_with("--mount") || a.starts_with("-p")), "{args:?}");
+        assert!(
+            !args.iter().any(|a| a.contains("label=disable")),
+            "SELinux stays on: {args:?}"
+        );
+        assert!(
+            !run_args(&t, false)
+                .iter()
+                .any(|a| a.starts_with("--memory") || a.starts_with("--pids"))
+        );
+        assert!(
+            !args
+                .iter()
+                .any(|a| a.starts_with("-v") || a.starts_with("--mount") || a.starts_with("-p")),
+            "{args:?}"
+        );
         assert!(SERVE.contains("-h 127.0.0.1"));
     }
 
     #[test]
     fn tika_answers_are_read_within_bounds() {
-        assert_eq!(parse(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nRocket fuel\n"), Some((true, "Rocket fuel\n".into())));
-        assert_eq!(parse(b"HTTP/1.1 422 Unprocessable\r\n\r\nerror"), Some((false, "error".into())));
+        assert_eq!(
+            parse(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nRocket fuel\n"),
+            Some((true, "Rocket fuel\n".into()))
+        );
+        assert_eq!(
+            parse(b"HTTP/1.1 422 Unprocessable\r\n\r\nerror"),
+            Some((false, "error".into()))
+        );
         assert_eq!(parse(b""), None, "no server");
         assert_eq!(parse(b"bash: connect: refused\r\n\r\n"), None);
         let mut big = b"HTTP/1.1 200 OK\r\n\r\n".to_vec();
@@ -511,8 +576,14 @@ mod tests {
         for _ in 0..MOST_STARTS {
             assert!(may_start(&mut starts, now));
         }
-        assert!(!may_start(&mut starts, now + Duration::from_secs(30)), "a fourth within the minute");
-        assert!(may_start(&mut starts, now + Duration::from_secs(61)), "the minute gone by");
+        assert!(
+            !may_start(&mut starts, now + Duration::from_secs(30)),
+            "a fourth within the minute"
+        );
+        assert!(
+            may_start(&mut starts, now + Duration::from_secs(61)),
+            "the minute gone by"
+        );
     }
 
     #[test]
@@ -525,13 +596,30 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("coxswain-tika-silent-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (fake, log) = (dir.join("runtime"), dir.join("log"));
-        std::fs::write(&fake, format!("#!/bin/sh\necho \"$1\" >> '{}'\n", log.display())).unwrap();
+        std::fs::write(
+            &fake,
+            format!("#!/bin/sh\necho \"$1\" >> '{}'\n", log.display()),
+        )
+        .unwrap();
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let runs = || std::fs::read_to_string(&log).unwrap_or_default().lines().filter(|l| *l == "run").count();
-        let silent = Tika { rt: fake.clone(), image: "img".into(), name: "n".into() };
+        let runs = || {
+            std::fs::read_to_string(&log)
+                .unwrap_or_default()
+                .lines()
+                .filter(|l| *l == "run")
+                .count()
+        };
+        let silent = Tika {
+            rt: fake.clone(),
+            image: "img".into(),
+            name: "n".into(),
+        };
         let began = Instant::now();
         let e = start(&silent).unwrap_err();
-        assert!(e.contains("did not start within") && began.elapsed() >= START, "{e}");
+        assert!(
+            e.contains("did not start within") && began.elapsed() >= START,
+            "{e}"
+        );
         assert_eq!(*FAILED.lock().unwrap(), Some(e.clone()));
         assert!(backing_off());
         let ran = runs();
@@ -543,7 +631,10 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         // Past the back-off, a runtime that refuses to run it: the reason it gave.
         *FAILED_AT.lock().unwrap() = Some(Instant::now() - BACK_OFF);
-        let refusing = Tika { rt: rt("false"), ..silent };
+        let refusing = Tika {
+            rt: rt("false"),
+            ..silent
+        };
         assert!(start(&refusing).unwrap_err().starts_with("would not start"));
         assert!(backing_off());
         *FAILED.lock().unwrap() = None;
@@ -564,7 +655,11 @@ mod tests {
         let started = Instant::now();
         let again = read(&t, &bytes, Path::new(&doc)).unwrap_or_default();
         assert_eq!(text, again);
-        assert!(started.elapsed() < crate::test_limit(Duration::from_secs(5)), "a running server: {:?}", started.elapsed());
+        assert!(
+            started.elapsed() < crate::test_limit(Duration::from_secs(5)),
+            "a running server: {:?}",
+            started.elapsed()
+        );
         kill(&t);
     }
 }

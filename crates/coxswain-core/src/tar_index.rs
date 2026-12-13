@@ -94,7 +94,11 @@ fn strays(dir: &Path) {
             Some("tmp" | "seek-tmp") => true,
             _ => false,
         };
-        let old = || e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().unwrap_or_default().as_secs() > 24 * 3600);
+        let old = || {
+            e.metadata()
+                .and_then(|m| m.modified())
+                .is_ok_and(|t| t.elapsed().unwrap_or_default().as_secs() > 24 * 3600)
+        };
         if stray && old() {
             let _ = std::fs::remove_file(&p);
         }
@@ -353,7 +357,12 @@ struct Record {
 
 impl Record {
     fn new(points: Points, every: u64, max: usize) -> Self {
-        Record { points, every, next: every, max }
+        Record {
+            points,
+            every,
+            next: every,
+            max,
+        }
     }
 
     fn push(&mut self, p: Point) {
@@ -421,11 +430,13 @@ impl<R: io::BufRead> Gz<R> {
     pub(crate) fn from(src: R, p: &Point) -> Self {
         use miniz_oxide::inflate::core::{BlockBoundaryState, DecompressorOxide};
         let mut g = Gz::new(src, None);
-        g.dec = Box::new(DecompressorOxide::from_block_boundary_state(&BlockBoundaryState {
-            num_bits: p.bits,
-            bit_buf: p.bit_buf,
-            ..Default::default()
-        }));
+        g.dec = Box::new(DecompressorOxide::from_block_boundary_state(
+            &BlockBoundaryState {
+                num_bits: p.bits,
+                bit_buf: p.bit_buf,
+                ..Default::default()
+            },
+        ));
         g.dict[WINDOW - p.window.len()..].copy_from_slice(&p.window);
         (g.file, g.out, g.stage, g.members) = (p.file, p.out, Stage::Body, 1);
         g
@@ -468,7 +479,10 @@ impl<R: io::BufRead> Gz<R> {
         let mut h = [0u8; 10];
         self.exact(&mut h)?;
         if h[..3] != [0x1f, 0x8b, 8] {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "not a gzip file"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "not a gzip file",
+            ));
         }
         let flags = h[3];
         if flags & 4 != 0 {
@@ -496,12 +510,21 @@ impl<R: io::BufRead> Gz<R> {
         use miniz_oxide::inflate::TINFLStatus as S;
         use miniz_oxide::inflate::core::inflate_flags as f;
         let input = self.src.fill_buf()?;
-        let mut flags = if input.is_empty() { 0 } else { f::TINFL_FLAG_HAS_MORE_INPUT };
+        let mut flags = if input.is_empty() {
+            0
+        } else {
+            f::TINFL_FLAG_HAS_MORE_INPUT
+        };
         if self.record.as_ref().is_some_and(|r| self.out >= r.next) {
             flags |= f::TINFL_FLAG_STOP_ON_BLOCK_BOUNDARY;
         }
-        let (status, used, made) =
-            miniz_oxide::inflate::core::decompress(&mut self.dec, input, &mut self.dict, self.at, flags);
+        let (status, used, made) = miniz_oxide::inflate::core::decompress(
+            &mut self.dec,
+            input,
+            &mut self.dict,
+            self.at,
+            flags,
+        );
         self.src.consume(used);
         self.file += used as u64;
         if let Some(c) = &mut self.crc {
@@ -530,7 +553,12 @@ impl<R: io::BufRead> Gz<R> {
             }
             S::NeedsMoreInput | S::HasMoreOutput => {}
             S::FailedCannotMakeProgress => return Err(io::ErrorKind::UnexpectedEof.into()),
-            _ => return Err(io::Error::new(io::ErrorKind::InvalidData, "damaged gzip data")),
+            _ => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "damaged gzip data",
+                ));
+            }
         }
         Ok(())
     }
@@ -563,7 +591,10 @@ impl<R: io::BufRead> Read for Gz<R> {
                     if let Some(c) = self.crc.take()
                         && (c.sum().to_le_bytes() != t[..4] || c.amount().to_le_bytes() != t[4..])
                     {
-                        return Err(io::Error::new(io::ErrorKind::InvalidData, "gzip check failed"));
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            "gzip check failed",
+                        ));
                     }
                     self.stage = Stage::Header;
                 }
@@ -603,7 +634,12 @@ impl<R: io::BufRead> Zst<R> {
             dec: ruzstd::decoding::FrameDecoder::new(),
             open: false,
             out: 0,
-            record: note.map(|p| Record { points: p, every: 0, next: 0, max: ZST_POINTS }),
+            record: note.map(|p| Record {
+                points: p,
+                every: 0,
+                next: 0,
+                max: ZST_POINTS,
+            }),
         }
     }
 
@@ -627,7 +663,10 @@ impl<R: io::BufRead> Read for Zst<R> {
                 }
                 if !self.dec.is_finished() {
                     self.dec
-                        .decode_blocks(&mut self.src, ruzstd::decoding::BlockDecodingStrategy::UptoBlocks(1))
+                        .decode_blocks(
+                            &mut self.src,
+                            ruzstd::decoding::BlockDecodingStrategy::UptoBlocks(1),
+                        )
                         .map_err(io::Error::other)?;
                     continue;
                 }
@@ -641,7 +680,13 @@ impl<R: io::BufRead> Read for Zst<R> {
                 Ok(()) => {
                     self.open = true;
                     if let Some(r) = &mut self.record {
-                        r.push(Point { file, out, bits: 0, bit_buf: 0, window: vec![] });
+                        r.push(Point {
+                            file,
+                            out,
+                            bits: 0,
+                            bit_buf: 0,
+                            window: vec![],
+                        });
                     }
                 }
                 Err(E::ReadFrameHeaderError(H::SkipFrame { length, .. })) => {
@@ -816,12 +861,19 @@ impl<R: Read> Bz<R> {
         if !self.have((bit + 80).div_ceil(8))? {
             return Ok(());
         }
-        let Some(crc) = bz_bits(&self.buf, self.base, bit + 48, 32) else { return Ok(()) };
+        let Some(crc) = bz_bits(&self.buf, self.base, bit + 48, 32) else {
+            return Ok(());
+        };
         self.blocks += 1;
         self.last = (self.check, self.out);
         if self.record.is_some() && self.out >= self.next {
             self.next = self.out + self.every;
-            self.starts.push(BzStart { bit, out: self.out, before: self.check, nth: self.blocks });
+            self.starts.push(BzStart {
+                bit,
+                out: self.out,
+                before: self.check,
+                nth: self.blocks,
+            });
         }
         self.check = self.check.rotate_left(1) ^ crc as u32;
         Ok(())
@@ -850,7 +902,13 @@ impl<R: Read> Bz<R> {
             let mut window = vec![self.level];
             window.extend_from_slice(&eos.to_le_bytes());
             window.extend_from_slice(&from_here.to_le_bytes());
-            r.push(Point { file: s.bit / 8, out: s.out, bits: (s.bit % 8) as u8, bit_buf: 0, window });
+            r.push(Point {
+                file: s.bit / 8,
+                out: s.out,
+                bits: (s.bit % 8) as u8,
+                bit_buf: 0,
+                window,
+            });
         }
         // Too many: every other one went, and they are twice as far apart from here on.
         self.every *= r.every / spacing;
@@ -870,11 +928,20 @@ impl<R: Read> Read for Bz<R> {
                 if h.len() < 4 || &h[..3] != b"BZh" || !(b'1'..=b'9').contains(&h[3]) {
                     // What follows the last stream that is no bzip2 is left, as bzip2 -d does.
                     if self.streams == 0 {
-                        return Err(io::Error::new(io::ErrorKind::InvalidData, "not a bzip2 file"));
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            "not a bzip2 file",
+                        ));
                     }
                     return Ok(0);
                 }
-                (self.start, self.level, self.blocks, self.check, self.stopped) = (at, h[3], 0, 0, None);
+                (
+                    self.start,
+                    self.level,
+                    self.blocks,
+                    self.check,
+                    self.stopped,
+                ) = (at, h[3], 0, 0, None);
                 self.streams += 1;
                 self.dec = Some(bzip2::Decompress::new(false));
                 self.ahead.retain(|&b| b >= (at + 4) * 8);
@@ -897,7 +964,10 @@ impl<R: Read> Read for Bz<R> {
             let status = dec
                 .decompress(&self.buf[self.pos..(limit - self.base) as usize], buf)
                 .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-            let (used, made) = ((dec.total_in() - was_in) as usize, (dec.total_out() - was_out) as usize);
+            let (used, made) = (
+                (dec.total_in() - was_in) as usize,
+                (dec.total_out() - was_out) as usize,
+            );
             self.pos += used;
             self.out += made as u64;
             if status == bzip2::Status::StreamEnd {
@@ -917,7 +987,12 @@ impl<R: Read> Read for Bz<R> {
                             return Err(io::ErrorKind::UnexpectedEof.into());
                         }
                     }
-                    _ => return Err(io::Error::new(io::ErrorKind::InvalidData, "damaged bzip2 data")),
+                    _ => {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            "damaged bzip2 data",
+                        ));
+                    }
                 }
             }
             if made > 0 {
@@ -956,7 +1031,17 @@ impl<R: Read> BzFrom<R> {
         let bit = p.file * 8 + u64::from(p.bits);
         let left = (eos + 48).checked_sub(bit)?;
         let gap = (eos + 80).div_ceil(8) - (bit + left).div_ceil(8);
-        Some(BzFrom { src, skip: u32::from(p.bits), left, gap, tail: Some(check), acc: 0, n: 0, ready: vec![b'B', b'Z', b'h', w[0]], at: 0 })
+        Some(BzFrom {
+            src,
+            skip: u32::from(p.bits),
+            left,
+            gap,
+            tail: Some(check),
+            acc: 0,
+            n: 0,
+            ready: vec![b'B', b'Z', b'h', w[0]],
+            at: 0,
+        })
     }
 
     fn put(&mut self, v: u64, n: u32) {
@@ -982,14 +1067,21 @@ impl<R: Read> Read for BzFrom<R> {
             self.ready.clear();
             self.at = 0;
             if self.left > 0 {
-                let mut chunk = vec![0u8; ((u64::from(self.skip) + self.left).div_ceil(8)).min(64 << 10) as usize];
+                let mut chunk = vec![
+                    0u8;
+                    ((u64::from(self.skip) + self.left).div_ceil(8)).min(64 << 10)
+                        as usize
+                ];
                 let k = self.src.read(&mut chunk)?;
                 if k == 0 {
                     return Err(io::ErrorKind::UnexpectedEof.into());
                 }
                 for &b in &chunk[..k] {
                     let take = (8 - self.skip).min(self.left as u32);
-                    self.put(u64::from(b >> (8 - self.skip - take)) & ((1 << take) - 1), take);
+                    self.put(
+                        u64::from(b >> (8 - self.skip - take)) & ((1 << take) - 1),
+                        take,
+                    );
                     (self.skip, self.left) = (0, self.left - u64::from(take));
                 }
             } else if let Some(check) = self.tail.take() {
@@ -1054,7 +1146,10 @@ pub(crate) fn save_points_to(to: &Path, all: &[Point]) {
         b.extend_from_slice(&w);
     }
     let tmp = to.with_extension("seek-tmp");
-    if std::fs::write(&tmp, &b).and_then(|()| std::fs::rename(&tmp, &to)).is_err() {
+    if std::fs::write(&tmp, &b)
+        .and_then(|()| std::fs::rename(&tmp, &to))
+        .is_err()
+    {
         let _ = std::fs::remove_file(&tmp);
     }
 }
@@ -1087,18 +1182,33 @@ pub(crate) fn load_points_from(from: &Path) -> Option<Vec<Point>> {
         } else {
             miniz_oxide::inflate::decompress_to_vec_with_limit(w, WINDOW).ok()?
         };
-        if window.len() != len || bits > 7 || all.last().is_some_and(|l| l.out > out || l.file > file) {
+        if window.len() != len
+            || bits > 7
+            || all.last().is_some_and(|l| l.out > out || l.file > file)
+        {
             return None;
         }
-        all.push(Point { file, out, bits, bit_buf, window });
+        all.push(Point {
+            file,
+            out,
+            bits,
+            bit_buf,
+            window,
+        });
     }
     Some(all)
 }
 
 /// The unpacked tar `path` (a gzip or zstd) from a kept restart point at or before `at` on, and
 /// how many unpacked bytes of it come before `at`. `None` when none is kept before `at`.
-fn kept_from(path: &Path, pack: crate::archive::Pack, at: u64) -> io::Result<Option<(Box<dyn Read>, u64)>> {
-    let Some(p) = load_points(path).and_then(|all| all.into_iter().rev().find(|p| p.out <= at && p.out > 0)) else {
+fn kept_from(
+    path: &Path,
+    pack: crate::archive::Pack,
+    at: u64,
+) -> io::Result<Option<(Box<dyn Read>, u64)>> {
+    let Some(p) =
+        load_points(path).and_then(|all| all.into_iter().rev().find(|p| p.out <= at && p.out > 0))
+    else {
         return Ok(None);
     };
     let mut f = File::open(path)?;
@@ -1126,16 +1236,26 @@ pub(crate) fn from_point(path: &Path, gz: bool, p: &Point) -> io::Result<Box<dyn
     let mut f = File::open(path)?;
     f.seek(SeekFrom::Start(p.file))?;
     let src = io::BufReader::new(f);
-    Ok(if gz { Box::new(Gz::from(src, p)) } else { Box::new(Zst::from(src, p)) })
+    Ok(if gz {
+        Box::new(Gz::from(src, p))
+    } else {
+        Box::new(Zst::from(src, p))
+    })
 }
 
 /// The unpacked tar `path` from a place at or before `at` on that is not its start, when
 /// there is one (an xz in blocks, a gzip or zstd listed whole before), and how many unpacked
 /// bytes of it come before `at`.
-pub(crate) fn from(path: &Path, pack: crate::archive::Pack, at: u64) -> io::Result<Option<(Box<dyn Read>, u64)>> {
+pub(crate) fn from(
+    path: &Path,
+    pack: crate::archive::Pack,
+    at: u64,
+) -> io::Result<Option<(Box<dyn Read>, u64)>> {
     match pack {
         crate::archive::Pack::Xz => xz_from(path, at),
-        crate::archive::Pack::Gz | crate::archive::Pack::Bz2 | crate::archive::Pack::Zst => kept_from(path, pack, at),
+        crate::archive::Pack::Gz | crate::archive::Pack::Bz2 | crate::archive::Pack::Zst => {
+            kept_from(path, pack, at)
+        }
         _ => Ok(None),
     }
 }
@@ -1145,7 +1265,12 @@ pub(crate) fn from(path: &Path, pack: crate::archive::Pack, at: u64) -> io::Resu
 /// zstd listed whole before), or by seeking in a plain tar. `None` when there is no such place
 /// (the caller unpacks the entry from its start). Two reads: the header, for where the data
 /// starts, and the data from the place before `offset`.
-pub(crate) fn entry_from(archive: &Path, pack: crate::archive::Pack, name: &str, offset: u64) -> io::Result<Option<(Box<dyn Read>, u64)>> {
+pub(crate) fn entry_from(
+    archive: &Path,
+    pack: crate::archive::Pack,
+    name: &str,
+    offset: u64,
+) -> io::Result<Option<(Box<dyn Read>, u64)>> {
     let plain = pack == crate::archive::Pack::None;
     // Where the entry's header starts (a compressed tar: kept in its list) and, for a plain
     // tar, where its data does, found by seeking from header to header.
@@ -1163,10 +1288,16 @@ pub(crate) fn entry_from(archive: &Path, pack: crate::archive::Pack, name: &str,
             Ok(twice || found.is_none())
         })?;
         // A sparse file's data is not stored as it is read: from the start.
-        let Some((size, Some(data))) = found else { return Ok(None) };
+        let Some((size, Some(data))) = found else {
+            return Ok(None);
+        };
         (0, size, Some(data))
     } else {
-        let Some(l) = load(archive).and_then(|all| all.into_iter().rfind(|l| l.name == name && l.file)) else { return Ok(None) };
+        let Some(l) =
+            load(archive).and_then(|all| all.into_iter().rfind(|l| l.name == name && l.file))
+        else {
+            return Ok(None);
+        };
         (l.at, l.size, None)
     };
     if offset == 0 || offset >= size {
@@ -1178,14 +1309,19 @@ pub(crate) fn entry_from(archive: &Path, pack: crate::archive::Pack, name: &str,
         let found = if plain {
             let mut f = File::open(archive)?;
             f.seek(SeekFrom::Start(place))?;
-            Some((Box::new(io::BufReader::new(crate::stop::Reader(f))) as Box<dyn Read>, 0))
+            Some((
+                Box::new(io::BufReader::new(crate::stop::Reader(f))) as Box<dyn Read>,
+                0,
+            ))
         } else {
             match (from(archive, pack, place)?, start) {
                 (None, true) => Some((crate::archive::unpacked(archive, pack, None)?, place)),
                 (found, _) => found,
             }
         };
-        let Some((mut r, skip)) = found else { return Ok(None) };
+        let Some((mut r, skip)) = found else {
+            return Ok(None);
+        };
         if io::copy(&mut (&mut r).take(skip), &mut io::sink())? != skip {
             return Err(io::ErrorKind::UnexpectedEof.into());
         }
@@ -1198,19 +1334,26 @@ pub(crate) fn entry_from(archive: &Path, pack: crate::archive::Pack, name: &str,
     }
     let mut head = 0;
     if data.is_none() {
-        let Some((r, n)) = open(at, true)? else { return Ok(None) };
+        let Some((r, n)) = open(at, true)? else {
+            return Ok(None);
+        };
         let r = crate::archive::PaxSized::new(r);
         let spot = r.spot();
         let mut tar = tar::Archive::new(r);
         let mut entries = tar.entries()?;
         let e = entries.next().ok_or(io::ErrorKind::UnexpectedEof)??;
         // A sparse file or anything else whose bytes are not the listed ones: from the start.
-        let Some(start) = spot.data(e.raw_file_position()).filter(|_| e.size() == size && e.header().entry_type().is_file()) else {
+        let Some(start) = spot
+            .data(e.raw_file_position())
+            .filter(|_| e.size() == size && e.header().entry_type().is_file())
+        else {
             return Ok(None);
         };
         (head, data) = (n, Some(at + start));
     }
-    let Some((r, body)) = open(data.unwrap_or(0) + offset, false)? else { return Ok(None) };
+    let Some((r, body)) = open(data.unwrap_or(0) + offset, false)? else {
+        return Ok(None);
+    };
     Ok(Some((Box::new(r.take(size - offset)), head + body)))
 }
 
@@ -1225,9 +1368,21 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let old = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 86400);
-        for n in ["a.json", "a.seek", "b.seek", "c.tmp", "d.seek-tmp", "e.tmp-new"] {
+        for n in [
+            "a.json",
+            "a.seek",
+            "b.seek",
+            "c.tmp",
+            "d.seek-tmp",
+            "e.tmp-new",
+        ] {
             std::fs::write(d.join(n), "x").unwrap();
-            std::fs::File::options().write(true).open(d.join(n)).unwrap().set_modified(old).unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(d.join(n))
+                .unwrap()
+                .set_modified(old)
+                .unwrap();
         }
         std::fs::write(d.join("f.tmp"), "now").unwrap();
         strays(&d);
@@ -1340,7 +1495,17 @@ mod tests {
         std::fs::write(&xz, b"no longer an archive").unwrap();
         assert!(load(&xz).is_none());
         // A list of names too long to keep is not kept.
-        save(&xz, &[Listed { name: "n".repeat(KEPT_NAMES + 1), size: 0, dir: false, file: true, modified: 0, at: 0 }]);
+        save(
+            &xz,
+            &[Listed {
+                name: "n".repeat(KEPT_NAMES + 1),
+                size: 0,
+                dir: false,
+                file: true,
+                modified: 0,
+                at: 0,
+            }],
+        );
         assert!(load(&xz).is_none());
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -1353,7 +1518,11 @@ mod tests {
                 x ^= x << 13;
                 x ^= x >> 17;
                 x ^= x << 5;
-                if i % 7 < 4 { b"the quick brown fox "[i % 20] } else { (x % 40) as u8 + b'0' }
+                if i % 7 < 4 {
+                    b"the quick brown fox "[i % 20]
+                } else {
+                    (x % 40) as u8 + b'0'
+                }
             })
             .collect()
     }
@@ -1380,12 +1549,16 @@ mod tests {
         let data = sample(13 << 20, 1);
         // Two members, as `cat a.gz b.gz` makes, the second with a name in its header.
         let mut gz = gzip(&data[..9 << 20]);
-        let mut second = flate2::GzBuilder::new().filename("b").write(vec![], flate2::Compression::default());
+        let mut second = flate2::GzBuilder::new()
+            .filename("b")
+            .write(vec![], flate2::Compression::default());
         io::Write::write_all(&mut second, &data[9 << 20..]).unwrap();
         gz.extend(second.finish().unwrap());
         let points = Points::default();
         let mut got = vec![];
-        Gz::new(&gz[..], Some(points.clone())).read_to_end(&mut got).unwrap();
+        Gz::new(&gz[..], Some(points.clone()))
+            .read_to_end(&mut got)
+            .unwrap();
         assert!(got == data, "unpacked whole");
         let all = points.borrow().clone();
         assert!(all.len() >= 2, "a point every 4 MB: {}", all.len());
@@ -1400,7 +1573,11 @@ mod tests {
         let n = bad.len();
         bad[n - 6] ^= 1;
         assert!(Gz::new(&bad[..], None).read_to_end(&mut vec![]).is_err());
-        assert!(Gz::new(&b"not gzip at all"[..], None).read_to_end(&mut vec![]).is_err());
+        assert!(
+            Gz::new(&b"not gzip at all"[..], None)
+                .read_to_end(&mut vec![])
+                .is_err()
+        );
         // What follows the last member that is no gzip is left, as gzip -d leaves it.
         let mut tail = gzip(b"hello");
         tail.extend_from_slice(&[0; 100]);
@@ -1420,17 +1597,27 @@ mod tests {
                 zst.extend_from_slice(&3u32.to_le_bytes());
                 zst.extend_from_slice(b"abc");
             }
-            zst.extend(ruzstd::encoding::compress_to_vec(part, ruzstd::encoding::CompressionLevel::Fastest));
+            zst.extend(ruzstd::encoding::compress_to_vec(
+                part,
+                ruzstd::encoding::CompressionLevel::Fastest,
+            ));
         }
         let points = Points::default();
         let mut got = vec![];
-        Zst::new(&zst[..], Some(points.clone())).read_to_end(&mut got).unwrap();
+        Zst::new(&zst[..], Some(points.clone()))
+            .read_to_end(&mut got)
+            .unwrap();
         assert!(got == data, "every frame unpacked");
         let all = points.borrow().clone();
-        assert_eq!(all.iter().map(|p| p.out).collect::<Vec<_>>(), [0, 1 << 20, 2 << 20]);
+        assert_eq!(
+            all.iter().map(|p| p.out).collect::<Vec<_>>(),
+            [0, 1 << 20, 2 << 20]
+        );
         for p in &all {
             let mut got = vec![];
-            Zst::from(&zst[p.file as usize..], p).read_to_end(&mut got).unwrap();
+            Zst::from(&zst[p.file as usize..], p)
+                .read_to_end(&mut got)
+                .unwrap();
             assert!(got == data[p.out as usize..], "from {}", p.out);
         }
     }
@@ -1461,17 +1648,32 @@ mod tests {
         let (got, all) = bz_whole(&bz, 150_000, 0).unwrap();
         assert!(got == data, "unpacked whole");
         let mut whole = vec![];
-        bzip2::read::MultiBzDecoder::new(&bz[..]).read_to_end(&mut whole).unwrap();
+        bzip2::read::MultiBzDecoder::new(&bz[..])
+            .read_to_end(&mut whole)
+            .unwrap();
         assert!(whole == data);
         let out: Vec<u64> = all.iter().map(|p| p.out).collect();
-        assert!(out.len() >= 8 && out.windows(2).all(|w| w[1] >= w[0] + 150_000), "{out:?}");
+        assert!(
+            out.len() >= 8 && out.windows(2).all(|w| w[1] >= w[0] + 150_000),
+            "{out:?}"
+        );
         let (_, every_block) = bz_whole(&bz, 1, 0).unwrap();
         assert_eq!(every_block.len(), 11 + 3, "every block of both streams");
-        assert!(every_block.iter().any(|p| p.out == 1_000_000), "the second stream's start");
+        assert!(
+            every_block.iter().any(|p| p.out == 1_000_000),
+            "the second stream's start"
+        );
         for p in &all {
             let mut got = vec![];
-            bzip2::read::MultiBzDecoder::new(BzFrom::new(&bz[p.file as usize..], p).unwrap()).read_to_end(&mut got).unwrap();
-            assert!(got == data[p.out as usize..], "from {} (bit {})", p.out, p.bits);
+            bzip2::read::MultiBzDecoder::new(BzFrom::new(&bz[p.file as usize..], p).unwrap())
+                .read_to_end(&mut got)
+                .unwrap();
+            assert!(
+                got == data[p.out as usize..],
+                "from {} (bit {})",
+                p.out,
+                p.bits
+            );
         }
         // The 48 bits by chance inside a block (made here every 37 bytes) are passed over.
         let (got, again) = bz_whole(&bz, 150_000, 37).unwrap();
@@ -1493,48 +1695,76 @@ mod tests {
     #[test]
     #[ignore = "a measurement, on a large .tar.bz2 named by COXSWAIN_BENCH_TAR"]
     fn bench_tar_bz2() {
-        let Some(tar) = std::env::var_os("COXSWAIN_BENCH_TAR").map(PathBuf::from) else { return };
+        let Some(tar) = std::env::var_os("COXSWAIN_BENCH_TAR").map(PathBuf::from) else {
+            return;
+        };
         let t = std::time::Instant::now();
         let mut whole = 0;
         let _ = std::fs::remove_file(file_for(&tar).unwrap());
-        io::copy(&mut bzip2::read::MultiBzDecoder::new(io::BufReader::new(File::open(&tar).unwrap())), &mut io::sink())
-            .map(|n| whole = n)
-            .unwrap();
-        eprintln!("unpacked whole by MultiBzDecoder: {whole} bytes in {:?}", t.elapsed());
+        io::copy(
+            &mut bzip2::read::MultiBzDecoder::new(io::BufReader::new(File::open(&tar).unwrap())),
+            &mut io::sink(),
+        )
+        .map(|n| whole = n)
+        .unwrap();
+        eprintln!(
+            "unpacked whole by MultiBzDecoder: {whole} bytes in {:?}",
+            t.elapsed()
+        );
         let t = std::time::Instant::now();
         let (listed, _) = crate::archive::list(&tar, 1_000_000).unwrap();
-        eprintln!("listed ({} entries) with points noted: {:?}", listed.len(), t.elapsed());
+        eprintln!(
+            "listed ({} entries) with points noted: {:?}",
+            listed.len(),
+            t.elapsed()
+        );
         let points = load_points(&tar).expect("points kept");
         let size = std::fs::metadata(points_file(&tar).unwrap()).unwrap().len();
         eprintln!("{} points, {size} bytes kept", points.len());
         let all = load(&tar).unwrap();
         let files: Vec<&Listed> = all.iter().filter(|l| !l.dir && l.size > 0).collect();
         let out = std::env::temp_dir().join(format!("bench-bz2-{}", std::process::id()));
-        for (what, l) in [("middle", files[files.len() / 2]), ("last", files[files.len() - 1])] {
+        for (what, l) in [
+            ("middle", files[files.len() / 2]),
+            ("last", files[files.len() - 1]),
+        ] {
             std::fs::create_dir_all(&out).unwrap();
             let t = std::time::Instant::now();
             crate::archive::copy_out(&tar, &l.name, &out, None, false).unwrap();
             let from_point = t.elapsed();
             std::fs::remove_dir_all(&out).unwrap();
             let t = std::time::Instant::now();
-            let mut r = bzip2::read::MultiBzDecoder::new(io::BufReader::new(File::open(&tar).unwrap()));
+            let mut r =
+                bzip2::read::MultiBzDecoder::new(io::BufReader::new(File::open(&tar).unwrap()));
             io::copy(&mut (&mut r).take(l.at + 512 + l.size), &mut io::sink()).unwrap();
-            eprintln!("{what} file out: {from_point:?} from a point, {:?} from the start", t.elapsed());
+            eprintln!(
+                "{what} file out: {from_point:?} from a point, {:?} from the start",
+                t.elapsed()
+            );
         }
     }
 
     #[test]
     fn a_tar_gz_and_a_tar_zst_are_listed_once_and_their_files_read_from_a_point() {
         let d = crate::pictures::tests::folder("tar-gz-zst-index");
-        let files: Vec<(String, Vec<u8>)> =
-            (0..14).map(|i| (format!("dir/part{i}.txt"), sample(700_000 + i * 977, i as u32))).collect();
+        let files: Vec<(String, Vec<u8>)> = (0..14)
+            .map(|i| {
+                (
+                    format!("dir/part{i}.txt"),
+                    sample(700_000 + i * 977, i as u32),
+                )
+            })
+            .collect();
         let plain = tar_of(&files);
         let gz = d.join("parts.tar.gz");
         std::fs::write(&gz, gzip(&plain)).unwrap();
         let zst = d.join("parts.tar.zst");
         let mut frames = vec![];
         for part in plain.chunks(1 << 20) {
-            frames.extend(ruzstd::encoding::compress_to_vec(part, ruzstd::encoding::CompressionLevel::Fastest));
+            frames.extend(ruzstd::encoding::compress_to_vec(
+                part,
+                ruzstd::encoding::CompressionLevel::Fastest,
+            ));
         }
         std::fs::write(&zst, frames).unwrap();
         let bz2 = d.join("parts.tar.bz2");
@@ -1549,16 +1779,26 @@ mod tests {
             assert!(!more && listed.len() == files.len());
             assert!(load(archive).is_some());
             let points = load_points(archive).expect("points kept");
-            assert!(points.iter().filter(|p| p.out > 0).count() >= 2, "{}", archive.display());
+            assert!(
+                points.iter().filter(|p| p.out > 0).count() >= 2,
+                "{}",
+                archive.display()
+            );
             for (i, (name, body)) in files.iter().enumerate() {
-                let at = load(archive).unwrap().into_iter().find(|l| &l.name == name).unwrap().at;
+                let at = load(archive)
+                    .unwrap()
+                    .into_iter()
+                    .find(|l| &l.name == name)
+                    .unwrap()
+                    .at;
                 assert_eq!(
-                    kept_from(archive, pack(archive), at)
-                        .unwrap()
-                        .is_some(),
+                    kept_from(archive, pack(archive), at).unwrap().is_some(),
                     points.iter().any(|p| p.out > 0 && p.out <= at),
                 );
-                let out = d.join(format!("out-{i}-{}", archive.extension().unwrap().to_string_lossy()));
+                let out = d.join(format!(
+                    "out-{i}-{}",
+                    archive.extension().unwrap().to_string_lossy()
+                ));
                 std::fs::create_dir_all(&out).unwrap();
                 let got = crate::archive::copy_out(archive, name, &out, None, false).unwrap();
                 assert!(std::fs::read(got).unwrap() == *body, "{name}");
@@ -1573,5 +1813,4 @@ mod tests {
         assert!(std::fs::read(got).unwrap() == files[13].1);
         std::fs::remove_dir_all(d).unwrap();
     }
-
 }

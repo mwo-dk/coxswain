@@ -91,9 +91,15 @@ pub fn sources(
     // The players a question names, from the games tables of the game databases searched
     // (`chess::games::ask_about`): what thousands of near-alike move passages cannot say.
     #[cfg(feature = "games")]
-    let within = |p: &Path| scope.is_none_or(|s| p.starts_with(s)) && cfg.text_roots.iter().any(|r| p.starts_with(r));
+    let within = |p: &Path| {
+        scope.is_none_or(|s| p.starts_with(s)) && cfg.text_roots.iter().any(|r| p.starts_with(r))
+    };
     #[cfg(feature = "games")]
-    out.extend(crate::chess::games::ask_about(question, &within, budget / 4));
+    out.extend(crate::chess::games::ask_about(
+        question,
+        &within,
+        budget / 4,
+    ));
     let used: usize = out
         .iter()
         .map(|(p, t)| p.as_os_str().len() + t.len() + 32)
@@ -940,7 +946,8 @@ mod tests {
                 (d.join("src/fuel.rs"), "fn fuel()".to_string(), 0),
             ]
         };
-        let (s, similar) = sources(found, &cfg, &[], "What is this project about?", None, &d).unwrap();
+        let (s, similar) =
+            sources(found, &cfg, &[], "What is this project about?", None, &d).unwrap();
         assert_eq!(similar, [2, 0, 0], "the README stands for its copies");
         let names: Vec<_> = s
             .iter()

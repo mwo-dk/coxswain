@@ -4,48 +4,48 @@ pub mod archive;
 mod archive_cab;
 mod archive_quantum;
 mod archive_ro;
+pub mod ask;
 pub mod attrs;
 pub mod bin;
-pub mod ask;
 pub mod blame;
 pub mod bom;
 pub mod branches;
 #[cfg(feature = "games")]
 pub mod bridge;
+pub mod bsd;
+pub mod chat;
 pub mod checksum;
 #[cfg(feature = "games")]
 pub mod chess;
 #[cfg(not(feature = "games"))]
 #[path = "off/chess.rs"]
 pub mod chess;
-pub mod bsd;
-pub mod chat;
+pub mod clock;
 pub mod cloud;
-pub mod compare;
 pub mod clouds;
 pub mod code;
 pub mod collate;
+pub mod compare;
 pub mod config;
 pub mod container_image;
 pub mod dbf;
-#[cfg(feature = "games")]
-pub mod draughts;
 pub mod dirs;
 pub mod disk;
 pub mod disk_image;
 pub mod drag;
+#[cfg(feature = "games")]
+pub mod draughts;
 pub mod dupes;
+pub mod ebook;
 pub mod edit;
 pub mod enter;
 pub mod entry_file;
-pub mod ebook;
 pub mod export;
 pub mod extract;
 pub mod facts;
 pub mod features;
 pub mod find;
 pub mod flags;
-pub mod clock;
 pub mod fs;
 #[cfg(feature = "geodata")]
 pub mod geo;
@@ -62,11 +62,8 @@ pub mod handoff;
 pub mod helper;
 pub mod history;
 pub mod i18n;
-pub mod images;
-pub mod local_models;
-pub mod logs;
-pub mod long_files;
 pub mod icons;
+pub mod images;
 pub mod index;
 #[cfg(feature = "kicad")]
 pub mod kicad;
@@ -75,14 +72,18 @@ pub mod kicad;
 pub mod kicad;
 #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
 mod kq;
+pub mod local_models;
+pub mod logs;
+pub mod long_files;
 pub mod machine;
 pub mod manual;
 pub mod meaning;
 pub mod media;
 pub mod menu;
 pub mod migrate;
-pub mod mosaic;
 pub mod models;
+pub mod modules;
+pub mod mosaic;
 pub mod music;
 #[cfg(feature = "neural_networks")]
 pub mod neural;
@@ -97,6 +98,7 @@ pub mod pinned;
 pub mod plugins;
 #[cfg(any(target_os = "illumos", target_os = "solaris"))]
 mod ports;
+pub mod preview;
 pub mod preview_tools;
 pub mod provenance;
 pub mod remote;
@@ -107,23 +109,24 @@ pub mod scad;
 #[cfg(not(feature = "openscad"))]
 #[path = "off/scad.rs"]
 pub mod scad;
-pub mod split;
 pub mod searchable;
 pub mod service;
 pub mod settings;
 pub mod setup;
+mod seven_list;
 #[cfg(feature = "games")]
 pub mod shogi;
 pub mod sizes;
 pub mod space;
 pub mod spill;
+pub mod split;
 pub mod state;
 mod stop;
 pub mod store;
-pub mod terminals;
 #[cfg(feature = "data")]
 pub mod tables;
 mod tar_index;
+pub mod terminals;
 pub mod termux;
 pub mod tools;
 pub mod transcribe;
@@ -131,17 +134,18 @@ pub mod undo;
 pub mod update;
 pub mod user_menu;
 pub mod vcs;
-pub mod wc;
-pub mod modules;
 pub mod view;
 pub mod viewers;
 pub mod viruses;
-#[cfg(any(all(unix, not(any(target_os = "macos", target_os = "ios"))), all(test, unix)))]
+pub mod wc;
+#[cfg(any(
+    all(unix, not(any(target_os = "macos", target_os = "ios"))),
+    all(test, unix)
+))]
 mod xdg_trash;
 #[cfg(feature = "games")]
 pub mod xiangqi;
 pub mod zfs;
-mod seven_list;
 mod zip_dir;
 
 /// The time limit for a test that guards against a hang or a blow-up (a crafted input that must
@@ -183,7 +187,10 @@ impl TestProgram {
             let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             // Beside the original: the same volume (a hard link works), and the file keeps its
             // name, which names the test home (`dirs`) the child shares with its parent.
-            let dir = exe.parent().unwrap().join(format!("testprog-{}-{n}", std::process::id()));
+            let dir = exe
+                .parent()
+                .unwrap()
+                .join(format!("testprog-{}-{n}", std::process::id()));
             match std::fs::create_dir(&dir) {
                 Ok(()) => break dir,
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -191,7 +198,8 @@ impl TestProgram {
             }
         };
         #[cfg(unix)]
-        std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+        std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700))
+            .unwrap();
         let to = dir.join(exe.file_name().unwrap());
         if std::fs::hard_link(&exe, &to).is_err() {
             std::fs::copy(&exe, &to).unwrap();

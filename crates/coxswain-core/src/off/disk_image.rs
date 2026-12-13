@@ -67,7 +67,12 @@ pub(crate) fn list(_: &Path) -> io::Result<Vec<Entry>> {
     Err(io::Error::other(crate::modules::not_built("disk_images")))
 }
 
-pub(crate) fn read_file(_: &Path, _: &str, _: u64, _: &mut dyn FnMut(&mut dyn Read) -> io::Result<()>) -> io::Result<()> {
+pub(crate) fn read_file(
+    _: &Path,
+    _: &str,
+    _: u64,
+    _: &mut dyn FnMut(&mut dyn Read) -> io::Result<()>,
+) -> io::Result<()> {
     Err(io::Error::other(crate::modules::not_built("disk_images")))
 }
 
@@ -76,5 +81,8 @@ pub(crate) fn copy_tree(_: &Path, _: &str, _: &[Entry], _: &Path) -> io::Result<
 }
 
 pub fn read_only() -> io::Error {
-    io::Error::new(io::ErrorKind::PermissionDenied, crate::t!("disk_image.read_only"))
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        crate::t!("disk_image.read_only"),
+    )
 }

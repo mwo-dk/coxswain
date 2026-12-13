@@ -5546,5 +5546,11 @@
  "plugins.picture_too_large": "图片太大，无法预览（{size}）",
  "plugins.more_columns": "另有 {n} 列",
  "disk.report.error.plugin": "此插件已失败五次：在下次扫描前不再读取文件",
- "disk.report.error.plugins_unknown": "无法读取插件的选择：插件读取的文件保持原样"
+ "disk.report.error.plugins_unknown": "无法读取插件的选择：插件读取的文件保持原样",
+ "preview.open_again": "再次打开",
+ "preview.desktop_only": "仅限桌面版",
+ "preview.may_propose": "可能提议修改文件",
+ "preview.save": "保存",
+ "preview.discard": "放弃",
+ "preview.at_least": "至少 {count}"
 }

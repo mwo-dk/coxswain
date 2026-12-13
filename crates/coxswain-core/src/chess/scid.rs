@@ -32,12 +32,14 @@ const MAX_NAME_COUNT: u32 = 1 << 24;
 
 /// Whether `path` is a SCID index file by its name.
 pub fn is_scid(path: &Path) -> bool {
-    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("si4") || e.eq_ignore_ascii_case("si5"))
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("si4") || e.eq_ignore_ascii_case("si5"))
 }
 
 /// Whether `path` is a SCID 5 index (`.si5`).
 fn is_scid5(path: &Path) -> bool {
-    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("si5"))
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("si5"))
 }
 
 /// A game's index entry: where its moves are and what the table shows.
@@ -69,7 +71,13 @@ pub struct Entry {
 /// A packed date (year 11 bits, month 4, day 5) as PGN writes one, unknown parts `??`.
 fn date(d: u32) -> String {
     let (y, m, day) = (d >> 9 & 0x7ff, (d >> 5) & 15, d & 31);
-    let part = |v: u32, w: usize| if v == 0 { "?".repeat(w) } else { format!("{v:0w$}") };
+    let part = |v: u32, w: usize| {
+        if v == 0 {
+            "?".repeat(w)
+        } else {
+            format!("{v:0w$}")
+        }
+    };
     format!("{}.{}.{}", part(y, 4), part(m.min(12), 2), part(day, 2))
 }
 
@@ -79,7 +87,11 @@ fn eco(e: u32) -> String {
         0 => String::new(),
         e => {
             let basic = (e - 1) / 131;
-            if basic < 500 { format!("{}{:02}", (b'A' + (basic / 100) as u8) as char, basic % 100) } else { String::new() }
+            if basic < 500 {
+                format!("{}{:02}", (b'A' + (basic / 100) as u8) as char, basic % 100)
+            } else {
+                String::new()
+            }
         }
     }
 }
@@ -156,7 +168,10 @@ const SITE: usize = 2;
 const ROUND: usize = 3;
 
 fn bad(what: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, format!("not a SCID database: {what}"))
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!("not a SCID database: {what}"),
+    )
 }
 
 impl Base {
@@ -166,11 +181,18 @@ impl Base {
             let len = std::fs::metadata(path)?.len();
             let names = read_names5(&path.with_extension("sn5"))?;
             let count = (len / ENTRY5).min(u32::MAX as u64) as u32;
-            return Ok(Base { index: path.to_path_buf(), games: path.with_extension("sg5"), count, names, v5: true });
+            return Ok(Base {
+                index: path.to_path_buf(),
+                games: path.with_extension("sg5"),
+                count,
+                names,
+                v5: true,
+            });
         }
         let mut f = File::open(path)?;
         let mut head = [0u8; HEADER as usize];
-        f.read_exact(&mut head).map_err(|_| bad("index too short"))?;
+        f.read_exact(&mut head)
+            .map_err(|_| bad("index too short"))?;
         if &head[..8] != MAGIC_INDEX {
             return Err(bad("index"));
         }
@@ -181,7 +203,13 @@ impl Base {
         let stated = u32::from_be_bytes([0, head[14], head[15], head[16]]);
         let fits = (f.metadata()?.len().saturating_sub(HEADER) / ENTRY) as u32;
         let names = read_names(&path.with_extension("sn4"))?;
-        Ok(Base { index: path.to_path_buf(), games: path.with_extension("sg4"), count: stated.min(fits), names, v5: false })
+        Ok(Base {
+            index: path.to_path_buf(),
+            games: path.with_extension("sg4"),
+            count: stated.min(fits),
+            names,
+            v5: false,
+        })
     }
 
     fn name(&self, kind: usize, id: u32) -> &str {
@@ -212,7 +240,9 @@ impl Base {
         let mut r = BufReader::with_capacity(1 << 16, File::open(&self.index)?);
         r.seek(SeekFrom::Start(if self.v5 { 0 } else { HEADER }))?;
         for n in 0..self.count {
-            let Ok(e) = self.read_entry(&mut r) else { break };
+            let Ok(e) = self.read_entry(&mut r) else {
+                break;
+            };
             if !e.deleted && !each(n, &e) {
                 break;
             }
@@ -237,7 +267,11 @@ impl Base {
             return Err(io::Error::new(io::ErrorKind::NotFound, "no such game"));
         }
         let mut f = File::open(&self.index)?;
-        f.seek(SeekFrom::Start(if self.v5 { n as u64 * ENTRY5 } else { HEADER + n as u64 * ENTRY }))?;
+        f.seek(SeekFrom::Start(if self.v5 {
+            n as u64 * ENTRY5
+        } else {
+            HEADER + n as u64 * ENTRY
+        }))?;
         self.read_entry(&mut f)
     }
 
@@ -257,10 +291,20 @@ impl Base {
         let game = decode(bytes);
         let mut out = String::new();
         let mut tag = |k: &str, v: &str| {
-            let v: String = v.chars().filter(|c| !c.is_control()).map(|c| if c == '"' { '\'' } else { c }).collect();
+            let v: String = v
+                .chars()
+                .filter(|c| !c.is_control())
+                .map(|c| if c == '"' { '\'' } else { c })
+                .collect();
             out.push_str(&format!("[{k} \"{}\"]\n", v.replace('\\', "/")));
         };
-        let or_q = |s: &str| if s.is_empty() { "?".to_string() } else { s.to_string() };
+        let or_q = |s: &str| {
+            if s.is_empty() {
+                "?".to_string()
+            } else {
+                s.to_string()
+            }
+        };
         tag("Event", &or_q(self.event(e)));
         tag("Site", &or_q(self.site(e)));
         tag("Date", &e.date);
@@ -277,11 +321,20 @@ impl Base {
         if !e.eco.is_empty() {
             tag("ECO", &e.eco);
         }
-        if !e.event_date.is_empty() && !game.tags.iter().any(|(k, _)| k.eq_ignore_ascii_case("EventDate")) {
+        if !e.event_date.is_empty()
+            && !game
+                .tags
+                .iter()
+                .any(|(k, _)| k.eq_ignore_ascii_case("EventDate"))
+        {
             tag("EventDate", &e.event_date);
         }
         for (k, v) in &game.tags {
-            if !k.eq_ignore_ascii_case("SetUp") && !k.eq_ignore_ascii_case("FEN") && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && !k.is_empty() {
+            if !k.eq_ignore_ascii_case("SetUp")
+                && !k.eq_ignore_ascii_case("FEN")
+                && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                && !k.is_empty()
+            {
                 tag(k, v);
             }
         }
@@ -317,19 +370,33 @@ fn read_names(path: &Path) -> io::Result<[Vec<Box<str>>; 4]> {
         let count = u24(12 + 3 * kind);
         let most = u24(24 + 3 * kind);
         let id_len = if count >= 1 << 16 { 3 } else { 2 };
-        let freq_len = if most >= 1 << 16 { 3 } else if most >= 1 << 8 { 2 } else { 1 };
+        let freq_len = if most >= 1 << 16 {
+            3
+        } else if most >= 1 << 8 {
+            2
+        } else {
+            1
+        };
         // At most one name a byte left: a made-up count cannot ask for gigabytes.
         let count = (count as usize).min(bytes.len().saturating_sub(at));
         list.resize(count, "".into());
         let mut last: Vec<u8> = vec![];
         for i in 0..count {
             let need = id_len + freq_len + 1 + usize::from(i > 0);
-            let Some(h) = bytes.get(at..at + need) else { return Ok(out) };
+            let Some(h) = bytes.get(at..at + need) else {
+                return Ok(out);
+            };
             let id = h[..id_len].iter().fold(0usize, |a, &b| a << 8 | b as usize);
             let len = h[id_len + freq_len] as usize;
-            let shared = if i > 0 { (h[need - 1] as usize).min(len).min(last.len()) } else { 0 };
+            let shared = if i > 0 {
+                (h[need - 1] as usize).min(len).min(last.len())
+            } else {
+                0
+            };
             at += need;
-            let Some(rest) = bytes.get(at..at + (len - shared)) else { return Ok(out) };
+            let Some(rest) = bytes.get(at..at + (len - shared)) else {
+                return Ok(out);
+            };
             at += len - shared;
             last.truncate(shared);
             last.extend_from_slice(rest);
@@ -354,7 +421,9 @@ fn read_names5(path: &Path) -> io::Result<[Vec<Box<str>>; 4]> {
         let mut v = 0u64;
         let mut shift = 0;
         loop {
-            let Some(&b) = bytes.get(at) else { return Ok(out) };
+            let Some(&b) = bytes.get(at) else {
+                return Ok(out);
+            };
             at += 1;
             v |= ((b & 0x7f) as u64) << shift;
             shift += 7;
@@ -363,7 +432,9 @@ fn read_names5(path: &Path) -> io::Result<[Vec<Box<str>>; 4]> {
             }
         }
         let (len, kind) = ((v >> 3) as usize, (v & 7) as usize);
-        let Some(name) = bytes.get(at..at.saturating_add(len)) else { break };
+        let Some(name) = bytes.get(at..at.saturating_add(len)) else {
+            break;
+        };
         // A name may be a byte long: without a cap, a file of such names would ask for gigabytes.
         names += 1;
         if names > MAX_NAME_COUNT {
@@ -386,7 +457,18 @@ struct Decoded {
 }
 
 /// The names of the tags SCID writes as one byte, 241 and on.
-const COMMON: [&str; 10] = ["WhiteCountry", "BlackCountry", "Annotator", "PlyCount", "EventDate", "Opening", "Variation", "Setup", "Source", "SetUp"];
+const COMMON: [&str; 10] = [
+    "WhiteCountry",
+    "BlackCountry",
+    "Annotator",
+    "PlyCount",
+    "EventDate",
+    "Opening",
+    "Variation",
+    "Setup",
+    "Source",
+    "SetUp",
+];
 
 /// The position, and each side's pieces as SCID numbers them: in the start position the king
 /// 0, the other pieces from a to h, then the pawns; from a FEN, the pieces in the FEN's order
@@ -436,7 +518,10 @@ impl Pos {
         let from = *self.list[c].get((b >> 4) as usize)?;
         let v = (b & 15) as i32;
         let (f, r) = (from.file() as i32, from.rank() as i32);
-        let sq = |f: i32, r: i32| ((0..8).contains(&f) && (0..8).contains(&r)).then(|| Square::index((r * 8 + f) as usize));
+        let sq = |f: i32, r: i32| {
+            ((0..8).contains(&f) && (0..8).contains(&r))
+                .then(|| Square::index((r * 8 + f) as usize))
+        };
         let piece = self.board.piece_on(from)?;
         let mut promo = None;
         let to = match piece {
@@ -446,7 +531,16 @@ impl Pos {
                 return Some("--".into());
             }
             Piece::King if v <= 8 => {
-                let (df, dr) = [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)][v as usize - 1];
+                let (df, dr) = [
+                    (-1, -1),
+                    (0, -1),
+                    (1, -1),
+                    (-1, 0),
+                    (1, 0),
+                    (-1, 1),
+                    (0, 1),
+                    (1, 1),
+                ][v as usize - 1];
                 sq(f + df, r + dr)?
             }
             // Castling: cozy-chess moves the king onto its rook.
@@ -457,7 +551,9 @@ impl Pos {
                 let mut rook = None;
                 self.board.generate_moves_for(from.bitboard(), |ms| {
                     for m in ms {
-                        if self.board.color_on(m.to) == Some(side) && (m.to.file() > from.file()) == (v == 10) {
+                        if self.board.color_on(m.to) == Some(side)
+                            && (m.to.file() > from.file()) == (v == 10)
+                        {
                             rook = Some(m.to);
                         }
                     }
@@ -466,7 +562,17 @@ impl Pos {
                 rook?
             }
             Piece::Knight => {
-                let (df, dr) = *[(-1, -2), (1, -2), (-2, -1), (2, -1), (-2, 1), (2, 1), (-1, 2), (1, 2)].get((v as usize).checked_sub(1)?)?;
+                let (df, dr) = *[
+                    (-1, -2),
+                    (1, -2),
+                    (-2, -1),
+                    (2, -1),
+                    (-2, 1),
+                    (2, 1),
+                    (-1, 2),
+                    (1, 2),
+                ]
+                .get((v as usize).checked_sub(1)?)?;
                 sq(f + df, r + dr)?
             }
             Piece::Rook | Piece::Queen => {
@@ -483,14 +589,24 @@ impl Pos {
             }
             Piece::Bishop => {
                 let d = (v & 7) - f;
-                if v < 8 { sq(f + d, r + d)? } else { sq(f + d, r - d)? }
+                if v < 8 {
+                    sq(f + d, r + d)?
+                } else {
+                    sq(f + d, r - d)?
+                }
             }
             Piece::Pawn => {
                 let fwd = if side == Color::White { 1 } else { -1 };
                 if v == 15 {
                     sq(f, r + 2 * fwd)?
                 } else {
-                    promo = [None, Some(Piece::Queen), Some(Piece::Rook), Some(Piece::Bishop), Some(Piece::Knight)][(v / 3) as usize];
+                    promo = [
+                        None,
+                        Some(Piece::Queen),
+                        Some(Piece::Rook),
+                        Some(Piece::Bishop),
+                        Some(Piece::Knight),
+                    ][(v / 3) as usize];
                     // 7, 8 or 9 squares on for White, back for Black.
                     sq(f + (v % 3 - 1) * fwd, r + fwd)?
                 }
@@ -560,7 +676,9 @@ fn decode(bytes: &[u8]) -> Decoded {
             let n: Vec<u8> = it.by_ref().take(l as usize).collect();
             super::games::text(&n).into_owned()
         } else {
-            COMMON.get(l as usize - 241).map_or(String::new(), |s| s.to_string())
+            COMMON
+                .get(l as usize - 241)
+                .map_or(String::new(), |s| s.to_string())
         };
         let Some(vl) = it.next() else { return out };
         let v: Vec<u8> = it.by_ref().take(vl as usize).collect();
@@ -577,7 +695,9 @@ fn decode(bytes: &[u8]) -> Decoded {
     } else {
         Some(Board::default())
     };
-    let Some(mut cur) = start.and_then(|b| Pos::new(b, flags & 1 == 0)) else { return out };
+    let Some(mut cur) = start.and_then(|b| Pos::new(b, flags & 1 == 0)) else {
+        return out;
+    };
     // The words of the movetext; `None` where a comment goes, its text read after the moves.
     let mut words: Vec<Option<String>> = vec![];
     let mut prev: Option<Pos> = None;
@@ -616,9 +736,15 @@ fn decode(bytes: &[u8]) -> Decoded {
                 let before = cur.clone();
                 let white = before.board.side_to_move() == Color::White;
                 let number = before.board.fullmove_number();
-                let Some(san) = cur.play(b, &mut it) else { break };
+                let Some(san) = cur.play(b, &mut it) else {
+                    break;
+                };
                 moves += 1;
-                words.push(Some(if white { format!("{number}.{san}") } else { format!("{number}...{san}") }));
+                words.push(Some(if white {
+                    format!("{number}.{san}")
+                } else {
+                    format!("{number}...{san}")
+                }));
                 prev = Some(before);
             }
         }
@@ -660,7 +786,10 @@ mod tests {
     /// The main line of PGN movetext: its moves, without numbers, variations, comments or glyphs.
     fn main_line(movetext: &str) -> Vec<String> {
         let g = super::super::pgn::parse(movetext);
-        g.main_line().iter().map(|&i| g.nodes[i as usize].san.clone()).collect()
+        g.main_line()
+            .iter()
+            .map(|&i| g.nodes[i as usize].san.clone())
+            .collect()
     }
 
     /// The test base was made by SCID 4.7 from `scid-test/hand.pgn` and random games, and
@@ -676,7 +805,9 @@ mod tests {
     fn reads_as_scid_writes(name: &str) {
         let base = Base::open(&dir().join(name)).unwrap();
         // A Windows checkout may give it CRLF line ends.
-        let reference = std::fs::read_to_string(dir().join("ref.txt")).unwrap().replace("\r\n", "\n");
+        let reference = std::fs::read_to_string(dir().join("ref.txt"))
+            .unwrap()
+            .replace("\r\n", "\n");
         let games: Vec<&str> = reference.split("=== ").skip(1).collect();
         assert_eq!(base.count as usize, games.len());
         for (n, want) in games.iter().enumerate() {
@@ -688,16 +819,48 @@ mod tests {
             let g = super::super::pgn::parse(&got);
             assert_eq!(g.error, None, "game {}: {got}", n + 1);
             let w = super::super::pgn::parse(want);
-            assert_eq!(main_line(got_moves), main_line(want_moves), "game {}", n + 1);
-            assert_eq!(g.nodes.iter().map(|x| x.san.clone()).collect::<Vec<_>>(), w.nodes.iter().map(|x| x.san.clone()).collect::<Vec<_>>(), "game {}: moves with variations", n + 1);
+            assert_eq!(
+                main_line(got_moves),
+                main_line(want_moves),
+                "game {}",
+                n + 1
+            );
+            assert_eq!(
+                g.nodes.iter().map(|x| x.san.clone()).collect::<Vec<_>>(),
+                w.nodes.iter().map(|x| x.san.clone()).collect::<Vec<_>>(),
+                "game {}: moves with variations",
+                n + 1
+            );
             // SCID 4 keeps no event date this reader knows.
             let event_date = if base.v5 { "EventDate" } else { "Date" };
-            for tag in ["White", "Black", "Event", "Site", "Round", "Date", event_date, "Result", "WhiteElo", "BlackElo", "ECO", "FEN", "Annotator", "Opening", "MyTag"] {
-                let ok = |s: Option<&str>| s.filter(|v| !v.is_empty() && *v != "?").map(str::to_string);
+            for tag in [
+                "White",
+                "Black",
+                "Event",
+                "Site",
+                "Round",
+                "Date",
+                event_date,
+                "Result",
+                "WhiteElo",
+                "BlackElo",
+                "ECO",
+                "FEN",
+                "Annotator",
+                "Opening",
+                "MyTag",
+            ] {
+                let ok =
+                    |s: Option<&str>| s.filter(|v| !v.is_empty() && *v != "?").map(str::to_string);
                 assert_eq!(ok(g.tag(tag)), ok(w.tag(tag)), "game {}: {tag}", n + 1);
             }
             let e = base.entry(n as u32).unwrap();
-            assert_eq!(e.plies as usize, g.main_line().len(), "game {}: plies", n + 1);
+            assert_eq!(
+                e.plies as usize,
+                g.main_line().len(),
+                "game {}: plies",
+                n + 1
+            );
         }
         // The Opera game: comments where they stand, a variation inside a variation, glyphs.
         let g = super::super::pgn::parse(&base.pgn(0).unwrap());
@@ -715,7 +878,11 @@ mod tests {
         let d = std::env::temp_dir().join(format!("coxswain-scid5-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         for ext in ["si5", "sg5", "sn5"] {
-            std::fs::copy(dir().join("test").with_extension(ext), d.join("t").with_extension(ext)).unwrap();
+            std::fs::copy(
+                dir().join("test").with_extension(ext),
+                d.join("t").with_extension(ext),
+            )
+            .unwrap();
         }
         // Game 3's flags, as SCID 5 itself sets them for a deleted game (`sc_base gameflag … set
         // D`); game 4 has SCID's White openings flag, the bit above, and stays.
@@ -740,15 +907,32 @@ mod tests {
         assert_eq!(lib.progress().games, 29);
         // The deleted game's entry counts as read: the bar is full.
         assert_eq!(lib.progress().read, lib.progress().size);
-        assert_eq!(lib.row(2).unwrap().event, base.event(&base.entry(3).unwrap()));
+        assert_eq!(
+            lib.row(2).unwrap().event,
+            base.event(&base.entry(3).unwrap())
+        );
         // Find this position numbers games by their rows too: row 2 is SCID's game 3, and the
         // deleted game's positions are not there.
         let mut found = vec![];
-        super::super::games::positions(&si5, &|| false, |n, keys| found.push((n, keys.to_vec()))).unwrap();
-        assert_eq!(found.iter().map(|f| f.0).collect::<Vec<_>>(), (0..29).collect::<Vec<_>>());
+        super::super::games::positions(&si5, &|| false, |n, keys| found.push((n, keys.to_vec())))
+            .unwrap();
+        assert_eq!(
+            found.iter().map(|f| f.0).collect::<Vec<_>>(),
+            (0..29).collect::<Vec<_>>()
+        );
         let keys_of = |n: u32| {
             let g = super::super::pgn::parse(&base.pgn(n).unwrap());
-            let mut k: Vec<u64> = g.main_line().iter().map_while(|&i| g.nodes[i as usize].fen.as_deref().and_then(super::super::pgn::board)).map(|b| super::super::polyglot::key(&b)).collect();
+            let mut k: Vec<u64> = g
+                .main_line()
+                .iter()
+                .map_while(|&i| {
+                    g.nodes[i as usize]
+                        .fen
+                        .as_deref()
+                        .and_then(super::super::pgn::board)
+                })
+                .map(|b| super::super::polyglot::key(&b))
+                .collect();
             k.sort_unstable();
             k.dedup();
             k
@@ -758,7 +942,12 @@ mod tests {
         std::fs::remove_dir_all(&d).unwrap();
         // Names cut off, kinds past the four, a length past the end: what was read, no panic.
         let p = std::env::temp_dir().join(format!("coxswain-scid5-{}.sn5", std::process::id()));
-        for bytes in [&[0x29, b'P'][..], &[0xff, 0xff, 0xff, 0xff, 0xff, 0xff], &[0x0f, b'x'], &[0x80]] {
+        for bytes in [
+            &[0x29, b'P'][..],
+            &[0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
+            &[0x0f, b'x'],
+            &[0x80],
+        ] {
             std::fs::write(&p, bytes).unwrap();
             assert!(read_names5(&p).unwrap().iter().all(|l| l.is_empty()));
         }
@@ -771,13 +960,24 @@ mod tests {
         // names: skipped, and the players after it still read.
         // Each length and kind in one byte: every name here is under 16 bytes.
         let mut sn5 = vec![];
-        for (kind, name) in [(0u8, "Anand"), (4, "descriptionX"), (0, "Carlsen"), (1, "Wijk")] {
+        for (kind, name) in [
+            (0u8, "Anand"),
+            (4, "descriptionX"),
+            (0, "Carlsen"),
+            (1, "Wijk"),
+        ] {
             sn5.push((name.len() as u8) << 3 | kind);
             sn5.extend_from_slice(name.as_bytes());
         }
         std::fs::write(&p, &sn5).unwrap();
         let names = read_names5(&p).unwrap();
-        assert_eq!((names[0].iter().map(|n| &**n).collect::<Vec<_>>(), &*names[1][0]), (vec!["Anand", "Carlsen"], "Wijk"));
+        assert_eq!(
+            (
+                names[0].iter().map(|n| &**n).collect::<Vec<_>>(),
+                &*names[1][0]
+            ),
+            (vec!["Anand", "Carlsen"], "Wijk")
+        );
         // SCID 4: a header that claims 16M names of each kind is refused; the real file reads.
         let mut sn4 = std::fs::read(dir().join("test.sn4")).unwrap();
         sn4[12..24].fill(0xff);
@@ -824,7 +1024,10 @@ mod tests {
             // Variations that open and never close, deeper than any game.
             let _ = decode(&[0, 0, 0xcf, 13, 13, 13]);
         }
-        let deep: Vec<u8> = [0u8, 0, 0xcf].into_iter().chain(std::iter::repeat_n([13u8, 0xcf], 10_000).flatten()).collect();
+        let deep: Vec<u8> = [0u8, 0, 0xcf]
+            .into_iter()
+            .chain(std::iter::repeat_n([13u8, 0xcf], 10_000).flatten())
+            .collect();
         assert!(decode(&deep).moves.len() < 100_000);
         // Not a SCID file at all.
         let p = std::env::temp_dir().join(format!("coxswain-scid-{}.si4", std::process::id()));
@@ -848,19 +1051,48 @@ mod tests {
         while !lib.progress().done {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        assert_eq!((lib.progress().games, lib.progress().error.clone()), (30, None));
+        assert_eq!(
+            (lib.progress().games, lib.progress().error.clone()),
+            (30, None)
+        );
         // SCID 5's index is all entries: read whole, its bar is full.
         if name.ends_with("si5") {
             assert_eq!(lib.progress().read, lib.progress().size);
         }
         let r = lib.row(0).unwrap();
-        assert_eq!((r.white.as_str(), r.black.as_str(), r.eco.as_str(), r.date.as_str(), r.result.as_str()), ("Morphy, Paul", "Duke Karl / Count Isouard", "C41", "1858.11.02", "1-0"));
-        assert_eq!((r.white_elo, r.moves, r.event.as_str()), (Some(2690), 17, "Paris"));
+        assert_eq!(
+            (
+                r.white.as_str(),
+                r.black.as_str(),
+                r.eco.as_str(),
+                r.date.as_str(),
+                r.result.as_str()
+            ),
+            (
+                "Morphy, Paul",
+                "Duke Karl / Count Isouard",
+                "C41",
+                "1858.11.02",
+                "1-0"
+            )
+        );
+        assert_eq!(
+            (r.white_elo, r.moves, r.event.as_str()),
+            (Some(2690), 17, "Paris")
+        );
         assert_eq!(lib.game(0).unwrap().main_line().len(), 33);
         let text = games::search_text(&p, 1 << 20).unwrap();
-        assert!(text.starts_with("Morphy, Paul – Duke Karl / Count Isouard · Paris · Paris FRA · 1858.11.02"), "{text}");
+        assert!(
+            text.starts_with(
+                "Morphy, Paul – Duke Karl / Count Isouard · Paris · Paris FRA · 1858.11.02"
+            ),
+            "{text}"
+        );
         let (o, c) = crate::store::MARK;
-        assert_eq!(games::game_of_hit(&p, &format!("{o}Promotions{c}")), Some(1));
+        assert_eq!(
+            games::game_of_hit(&p, &format!("{o}Promotions{c}")),
+            Some(1)
+        );
         let mut seen = vec![];
         games::positions(&p, &|| false, |n, keys| seen.push((n, keys.len()))).unwrap();
         assert_eq!(seen.len(), 30);

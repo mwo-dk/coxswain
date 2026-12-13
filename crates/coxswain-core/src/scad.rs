@@ -18,7 +18,8 @@ pub const OPENSCAD: &str = "openscad";
 
 /// A model by its name.
 pub fn is_model(path: &Path) -> bool {
-    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("scad"))
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("scad"))
 }
 
 /// The picture's size in pixels.
@@ -42,7 +43,10 @@ pub(crate) fn manifold(how: &How) -> bool {
                 std::time::Duration::from_secs(10),
                 256 * 1024,
             )
-            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("--backend") || String::from_utf8_lossy(&o.stderr).contains("--backend"))
+            .is_ok_and(|o| {
+                String::from_utf8_lossy(&o.stdout).contains("--backend")
+                    || String::from_utf8_lossy(&o.stderr).contains("--backend")
+            })
         }),
     }
 }
@@ -66,25 +70,39 @@ pub(crate) fn picture_of(run: &mut Run, manifold: bool) -> Result<String, String
         Err(e) if flat(&e) => {
             let svg = run.out("model.svg");
             run.go("openscad", &["-o", svg.as_str(), input.as_str()])?;
-            return read(&run.scratch.join("model.svg")).map(|b| String::from_utf8_lossy(&b).into_owned());
+            return read(&run.scratch.join("model.svg"))
+                .map(|b| String::from_utf8_lossy(&b).into_owned());
         }
         Err(e) => return Err(e),
     }
     let tris = stl_file(&run.scratch.join("model.stl"))?;
     let mut png = vec![];
-    picture(&tris, W, H, std::time::Instant::now() + DRAW_TIME)?.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    picture(&tris, W, H, std::time::Instant::now() + DRAW_TIME)?
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .map_err(|e| e.to_string())?;
     Ok(crate::media::png_in_svg(&png, W, H))
 }
 
 /// *Export 3D model*: `run`'s file as STL (binary) or 3MF, into `name` in the scratch folder.
 pub(crate) fn export(run: &mut Run, stl: bool, name: &str, manifold: bool) -> Result<(), String> {
     let (input, out) = (run.input.clone(), run.out(name));
-    let mut a = vec!["-o", out.as_str(), "--export-format", if stl { "binstl" } else { "3mf" }];
+    let mut a = vec![
+        "-o",
+        out.as_str(),
+        "--export-format",
+        if stl { "binstl" } else { "3mf" },
+    ];
     if manifold {
         a.push("--backend=manifold");
     }
     a.push(input.as_str());
-    run.go("openscad", &a).map(drop).map_err(|e| if flat(&e) { format!("{}\n{e}", t!("scad.flat")) } else { e })
+    run.go("openscad", &a).map(drop).map_err(|e| {
+        if flat(&e) {
+            format!("{}\n{e}", t!("scad.flat"))
+        } else {
+            e
+        }
+    })
 }
 
 /// What OpenSCAD wrote into the scratch folder, at most `MAX_STL` (`images::read_result`).
@@ -104,7 +122,10 @@ type V = [f32; 3];
 
 /// The triangles of an STL, binary or text. None for what is neither, or holds none.
 pub(crate) fn stl(b: &[u8]) -> Option<Vec<[V; 3]>> {
-    let text = b.starts_with(b"solid") && b.iter().take(1024).any(|c| *c == b'\n') && std::str::from_utf8(&b[..b.len().min(4096)]).is_ok_and(|s| s.contains("facet") || s.contains("endsolid"));
+    let text = b.starts_with(b"solid")
+        && b.iter().take(1024).any(|c| *c == b'\n')
+        && std::str::from_utf8(&b[..b.len().min(4096)])
+            .is_ok_and(|s| s.contains("facet") || s.contains("endsolid"));
     let tris = if text { stl_text(b) } else { stl_binary(b) }?;
     (!tris.is_empty()).then_some(tris)
 }
@@ -164,16 +185,30 @@ fn bbox(a: V, b: V, c: V, w: u32, h: u32) -> (u32, u32, u32, u32) {
     (x0, x1, y0, y1)
 }
 
-pub(crate) fn picture(tris: &[[V; 3]], w: u32, h: u32, deadline: std::time::Instant) -> Result<image::RgbaImage, String> {
+pub(crate) fn picture(
+    tris: &[[V; 3]],
+    w: u32,
+    h: u32,
+    deadline: std::time::Instant,
+) -> Result<image::RgbaImage, String> {
     // Turned 25° about the vertical, tipped 35° toward the viewer: OpenSCAD's own first view.
     let (az, el) = (25f32.to_radians(), 55f32.to_radians());
     let view = |p: V| -> V {
-        let (x, y) = (p[0] * az.cos() + p[1] * az.sin(), -p[0] * az.sin() + p[1] * az.cos());
-        let (y2, z2) = (y * el.cos() - p[2] * el.sin(), y * el.sin() + p[2] * el.cos());
+        let (x, y) = (
+            p[0] * az.cos() + p[1] * az.sin(),
+            -p[0] * az.sin() + p[1] * az.cos(),
+        );
+        let (y2, z2) = (
+            y * el.cos() - p[2] * el.sin(),
+            y * el.sin() + p[2] * el.cos(),
+        );
         // Screen x right, screen y up, depth toward the viewer.
         [x, z2, -y2]
     };
-    let seen: Vec<[V; 3]> = tris.iter().map(|t| [view(t[0]), view(t[1]), view(t[2])]).collect();
+    let seen: Vec<[V; 3]> = tris
+        .iter()
+        .map(|t| [view(t[0]), view(t[1]), view(t[2])])
+        .collect();
     let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
     for v in seen.iter().flatten() {
         for k in 0..3 {
@@ -181,9 +216,18 @@ pub(crate) fn picture(tris: &[[V; 3]], w: u32, h: u32, deadline: std::time::Inst
             hi[k] = hi[k].max(v[k]);
         }
     }
-    let span = ((hi[0] - lo[0]) / w as f32).max((hi[1] - lo[1]) / h as f32).max(f32::EPSILON) * 1.08;
+    let span = ((hi[0] - lo[0]) / w as f32)
+        .max((hi[1] - lo[1]) / h as f32)
+        .max(f32::EPSILON)
+        * 1.08;
     let (cx, cy) = ((lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0);
-    let to = |v: V| -> V { [(v[0] - cx) / span + w as f32 / 2.0, h as f32 / 2.0 - (v[1] - cy) / span, v[2]] };
+    let to = |v: V| -> V {
+        [
+            (v[0] - cx) / span + w as f32 / 2.0,
+            h as f32 / 2.0 - (v[1] - cy) / span,
+            v[2],
+        ]
+    };
     let mut img = image::RgbaImage::new(w, h);
     let mut depth = vec![f32::MIN; (w * h) as usize];
     let light = {
@@ -209,8 +253,15 @@ pub(crate) fn picture(tris: &[[V; 3]], w: u32, h: u32, deadline: std::time::Inst
             return Err(t!("scad.too_large"));
         }
         let (a, b, c) = (to(t[0]), to(t[1]), to(t[2]));
-        let (u, v) = ([t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]], [t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2]]);
-        let mut n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        let (u, v) = (
+            [t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]],
+            [t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2]],
+        );
+        let mut n = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
         let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
         if len == 0.0 {
             continue;
@@ -221,8 +272,16 @@ pub(crate) fn picture(tris: &[[V; 3]], w: u32, h: u32, deadline: std::time::Inst
             n = [-n[0], -n[1], -n[2]];
         }
         // A key light from the upper left, and a softer one from the eye, so no side goes dark.
-        let shade = (0.35 + 0.4 * (n[0] * light[0] + n[1] * light[1] + n[2] * light[2]).max(0.0) + 0.45 * n[2]).min(1.0);
-        let px = image::Rgba([(base[0] * shade) as u8, (base[1] * shade) as u8, (base[2] * shade) as u8, 255]);
+        let shade = (0.35
+            + 0.4 * (n[0] * light[0] + n[1] * light[1] + n[2] * light[2]).max(0.0)
+            + 0.45 * n[2])
+            .min(1.0);
+        let px = image::Rgba([
+            (base[0] * shade) as u8,
+            (base[1] * shade) as u8,
+            (base[2] * shade) as u8,
+            255,
+        ]);
         let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
         if area.abs() < 1e-12 {
             continue;
@@ -256,7 +315,14 @@ mod tests {
     /// A unit cube as binary STL.
     fn cube() -> Vec<u8> {
         let v = |i: u8| [(i & 1) as f32, (i >> 1 & 1) as f32, (i >> 2 & 1) as f32];
-        let faces = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]];
+        let faces = [
+            [0, 1, 3, 2],
+            [4, 6, 7, 5],
+            [0, 4, 5, 1],
+            [2, 3, 7, 6],
+            [0, 2, 6, 4],
+            [1, 5, 7, 3],
+        ];
         let mut b = vec![0u8; 80];
         b.extend(12u32.to_le_bytes());
         for f in faces {
@@ -285,14 +351,23 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let container = std::env::var("COXSWAIN_SCAD_CONTAINER").is_ok();
-        let cfg = crate::config::PreviewConfig { prefer: if container { "container" } else { "local" }.into(), ..Default::default() };
+        let cfg = crate::config::PreviewConfig {
+            prefer: if container { "container" } else { "local" }.into(),
+            ..Default::default()
+        };
         std::fs::write(d.join("lib.scad"), "r = 6;\n").unwrap();
         let part = d.join("-part.scad");
         std::fs::write(&part, "include <lib.scad>\ndifference() { cube([30,20,10], center=true); cylinder(h=12, r=r, center=true, $fn=64); }\n").unwrap();
         let flat = d.join("plate.scad");
-        std::fs::write(&flat, "difference() { square(40); translate([20,20]) circle(8); }\n").unwrap();
+        std::fs::write(
+            &flat,
+            "difference() { square(40); translate([20,20]) circle(8); }\n",
+        )
+        .unwrap();
         let stop = std::sync::atomic::AtomicBool::new(false);
-        let run = |op: Op, f: &Path| crate::media::run_all(&cfg, &op, &[f.to_path_buf()], &stop, |_| {}, |_| {}).remove(0);
+        let run = |op: Op, f: &Path| {
+            crate::media::run_all(&cfg, &op, &[f.to_path_buf()], &stop, |_| {}, |_| {}).remove(0)
+        };
         let stl = run(Op::Stl, &part).unwrap();
         assert_eq!(stl, d.join("-part.stl"));
         assert!(stl_file(&stl).unwrap().len() > 100, "the hole is round");
@@ -302,11 +377,30 @@ mod tests {
         let how = crate::media::how(&cfg, Program::Openscad).unwrap();
         for (f, want) in [(&part, "data:image/png;base64,"), (&flat, "<path")] {
             let svg = d.join("model.svg");
-            crate::media::preview(&how, &Op::Model, f, &svg, std::time::Duration::from_secs(120)).unwrap();
-            assert!(std::fs::read_to_string(&svg).unwrap().contains(want), "{}", f.display());
+            crate::media::preview(
+                &how,
+                &Op::Model,
+                f,
+                &svg,
+                std::time::Duration::from_secs(120),
+            )
+            .unwrap();
+            assert!(
+                std::fs::read_to_string(&svg).unwrap().contains(want),
+                "{}",
+                f.display()
+            );
         }
         if let Ok(png) = std::env::var("PNG") {
-            picture(&stl_file(&stl).unwrap(), 800, 600, std::time::Instant::now() + DRAW_TIME).unwrap().save(png).unwrap();
+            picture(
+                &stl_file(&stl).unwrap(),
+                800,
+                600,
+                std::time::Instant::now() + DRAW_TIME,
+            )
+            .unwrap()
+            .save(png)
+            .unwrap();
         }
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -324,7 +418,10 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || tx.send(picture(&tris, W, H, day).map(drop)));
         let refused = rx.recv_timeout(crate::test_limit(std::time::Duration::from_secs(30)));
-        assert_eq!(refused.expect("drawn, not refused").unwrap_err(), t!("scad.too_large"));
+        assert_eq!(
+            refused.expect("drawn, not refused").unwrap_err(),
+            t!("scad.too_large")
+        );
         // A past deadline stops even work under the budget.
         assert!(picture(&[big; 100], W, H, start).is_err());
     }
@@ -335,10 +432,18 @@ mod tests {
         assert_eq!(tris.len(), 12);
         let img = picture(&tris, 200, 150, std::time::Instant::now() + DRAW_TIME).unwrap();
         let mut shades: Vec<[u8; 4]> = img.pixels().map(|p| p.0).filter(|p| p[3] == 255).collect();
-        assert!(shades.len() > 200 * 150 / 6, "the cube fills the picture: {}", shades.len());
+        assert!(
+            shades.len() > 200 * 150 / 6,
+            "the cube fills the picture: {}",
+            shades.len()
+        );
         shades.sort();
         shades.dedup();
-        assert_eq!(shades.len(), 3, "three faces seen, each its own shade: {shades:?}");
+        assert_eq!(
+            shades.len(),
+            3,
+            "three faces seen, each its own shade: {shades:?}"
+        );
         assert_eq!(img.get_pixel(0, 0).0[3], 0, "a clear background");
         let text = b"solid c\n facet normal 0 0 1\n  outer loop\n   vertex 0 0 0\n   vertex 1 0 0\n   vertex 0 1 0\n  endloop\n endfacet\nendsolid c\n";
         assert_eq!(stl(text).unwrap().len(), 1);

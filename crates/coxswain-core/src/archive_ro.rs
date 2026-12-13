@@ -53,7 +53,7 @@ pub(crate) fn each<R: Read + Seek + 'static>(
         Format::Cab => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             crate::archive_cab::each(Box::new(r), &|name| sibling(at, name), wanted, f)
         }))
-            .unwrap_or_else(|_| Err(bad("a broken cabinet"))),
+        .unwrap_or_else(|_| Err(bad("a broken cabinet"))),
     }
 }
 
@@ -64,15 +64,22 @@ pub(crate) fn bad(what: &str) -> io::Error {
 /// The cabinet named `name` beside the one opened (`at`): by its own spelling, else however its
 /// letters are cased.
 fn sibling(at: &Path, name: &str) -> io::Result<Box<dyn crate::archive_cab::Src>> {
-    Ok(Box::new(crate::stop::Reader(std::fs::File::open(sibling_path(at, name)?)?)))
+    Ok(Box::new(crate::stop::Reader(std::fs::File::open(
+        sibling_path(at, name)?,
+    )?)))
 }
 
 /// Where `sibling` finds `name`.
 pub(crate) fn sibling_path(at: &Path, name: &str) -> io::Result<std::path::PathBuf> {
-    let dir = at.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let dir = at
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
     let mut path = dir.join(name);
     if !path.is_file() {
-        let found = std::fs::read_dir(dir)?.flatten().find(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case(name));
+        let found = std::fs::read_dir(dir)?
+            .flatten()
+            .find(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case(name));
         path = found.ok_or(io::ErrorKind::NotFound)?.path();
     }
     Ok(path)
@@ -100,12 +107,18 @@ pub(crate) fn clean(name: &str) -> String {
         }
         n = next;
     }
-    if n == "." { String::new() } else { n.to_string() }
+    if n == "." {
+        String::new()
+    } else {
+        n.to_string()
+    }
 }
 
 /// The number written in `digits` (ASCII, in `radix`, spaces around it allowed).
 fn number(digits: &[u8], radix: u32) -> io::Result<u64> {
-    let s = std::str::from_utf8(digits).map_err(|_| bad("a broken header"))?.trim();
+    let s = std::str::from_utf8(digits)
+        .map_err(|_| bad("a broken header"))?
+        .trim();
     if s.is_empty() {
         return Ok(0);
     }
@@ -123,7 +136,11 @@ fn hand<R: Read>(
 ) -> io::Result<bool> {
     let open = e.file && wanted(e);
     let mut body = (&mut *r).take(if open { size } else { 0 });
-    let go = if e.name.is_empty() { true } else { f(e, &mut body)? };
+    let go = if e.name.is_empty() {
+        true
+    } else {
+        f(e, &mut body)?
+    };
     let left = if open { body.limit() } else { size };
     skip(r, left)?;
     Ok(go)
@@ -167,8 +184,22 @@ fn cpio<R: Read>(
                 let mut h = [0u8; 26];
                 h[..6].copy_from_slice(&magic);
                 r.read_exact(&mut h[6..])?;
-                let w = |i: usize| u64::from(if big { u16::from_be_bytes([h[i], h[i + 1]]) } else { u16::from_le_bytes([h[i], h[i + 1]]) });
-                (w(6), w(16) << 16 | w(18), w(22) << 16 | w(24), w(20), 2, 26, false)
+                let w = |i: usize| {
+                    u64::from(if big {
+                        u16::from_be_bytes([h[i], h[i + 1]])
+                    } else {
+                        u16::from_le_bytes([h[i], h[i + 1]])
+                    })
+                };
+                (
+                    w(6),
+                    w(16) << 16 | w(18),
+                    w(22) << 16 | w(24),
+                    w(20),
+                    2,
+                    26,
+                    false,
+                )
             }
             _ => return Err(bad("not a cpio header")),
         };
@@ -290,10 +321,16 @@ fn unpacked<R: Read>(
         [0x1f, 0x8b, ..] => Box::new(flate2::read::MultiGzDecoder::new(r)),
         [b'B', b'Z', b'h', ..] => Box::new(bzip2::read::MultiBzDecoder::new(r)),
         [0xfd, b'7', b'z', b'X', b'Z', 0] => Box::new(lzma_rust2::XzReader::new(r, true)),
-        [0x28, 0xb5, 0x2f, 0xfd, ..] => Box::new(crate::tar_index::Zst::new(BufReader::new(r), None)),
+        [0x28, 0xb5, 0x2f, 0xfd, ..] => {
+            Box::new(crate::tar_index::Zst::new(BufReader::new(r), None))
+        }
         // Plain lzma ("lzma alone", RPM before 2010): properties byte 0x5d, as `lzma` writes it
         // by default. Its dictionary is capped, so a header cannot ask for gigabytes.
-        [0x5d, ..] => Box::new(lzma_rust2::LzmaReader::new_mem_limit(r, LZMA_MEMORY_KB, None)?),
+        [0x5d, ..] => Box::new(lzma_rust2::LzmaReader::new_mem_limit(
+            r,
+            LZMA_MEMORY_KB,
+            None,
+        )?),
         [b'0', b'7', b'0', b'7', ..] => Box::new(r),
         [0xc7, 0x71, ..] | [0x71, 0xc7, ..] => Box::new(r),
         _ => return Err(bad("a payload packed in a way Coxswain does not read")),
@@ -314,7 +351,21 @@ pub(crate) mod tests {
     pub(crate) fn newc(files: &[(&str, &[u8])]) -> Vec<u8> {
         let mut out = vec![];
         let put = |name: &str, mode: u32, data: &[u8], out: &mut Vec<u8>| {
-            let fields = [1, mode, 0, 0, 1, 1_700_000_000, data.len() as u32, 0, 0, 0, 0, name.len() as u32 + 1, 0];
+            let fields = [
+                1,
+                mode,
+                0,
+                0,
+                1,
+                1_700_000_000,
+                data.len() as u32,
+                0,
+                0,
+                0,
+                0,
+                name.len() as u32 + 1,
+                0,
+            ];
             out.extend_from_slice(b"070701");
             for v in fields {
                 out.extend_from_slice(format!("{v:08x}").as_bytes());
@@ -332,7 +383,16 @@ pub(crate) mod tests {
         for (name, data) in files {
             match name.strip_suffix('/') {
                 Some(dir) => put(dir, 0o040755, b"", &mut out),
-                None => put(name, if name.ends_with(".sh") { 0o100755 } else { 0o100644 }, data, &mut out),
+                None => put(
+                    name,
+                    if name.ends_with(".sh") {
+                        0o100755
+                    } else {
+                        0o100644
+                    },
+                    data,
+                    &mut out,
+                ),
             }
         }
         put("TRAILER!!!", 0, b"", &mut out);
@@ -342,9 +402,27 @@ pub(crate) mod tests {
     /// An odc cpio of `files`.
     fn odc(files: &[(&str, &[u8])]) -> Vec<u8> {
         let mut out = vec![];
-        let all = files.iter().map(|(n, d)| (*n, *d, 0o100644)).chain([("TRAILER!!!", &b""[..], 0)]);
+        let all =
+            files
+                .iter()
+                .map(|(n, d)| (*n, *d, 0o100644))
+                .chain([("TRAILER!!!", &b""[..], 0)]);
         for (name, data, mode) in all {
-            write!(out, "070707{:06o}{:06o}{:06o}{:06o}{:06o}{:06o}{:06o}{:011o}{:06o}{:011o}", 0, 1, mode, 0, 0, 1, 0, 1_700_000_000u64, name.len() + 1, data.len()).unwrap();
+            write!(
+                out,
+                "070707{:06o}{:06o}{:06o}{:06o}{:06o}{:06o}{:06o}{:011o}{:06o}{:011o}",
+                0,
+                1,
+                mode,
+                0,
+                0,
+                1,
+                0,
+                1_700_000_000u64,
+                name.len() + 1,
+                data.len()
+            )
+            .unwrap();
             out.extend_from_slice(name.as_bytes());
             out.push(0);
             out.extend_from_slice(data);
@@ -354,11 +432,40 @@ pub(crate) mod tests {
 
     /// A cpio in the old binary header, in the byte order of a big or a little machine.
     fn binary(files: &[(&str, &[u8])], big: bool) -> Vec<u8> {
-        let w = |v: u32, out: &mut Vec<u8>| out.extend_from_slice(&if big { (v as u16).to_be_bytes() } else { (v as u16).to_le_bytes() });
+        let w = |v: u32, out: &mut Vec<u8>| {
+            out.extend_from_slice(&if big {
+                (v as u16).to_be_bytes()
+            } else {
+                (v as u16).to_le_bytes()
+            })
+        };
         let mut out = vec![];
-        let all = files.iter().map(|(n, d)| (n.strip_suffix('/').unwrap_or(n), *d, if n.ends_with('/') { 0o040755 } else { 0o100644 })).chain([("TRAILER!!!", &b""[..], 0)]);
+        let all = files
+            .iter()
+            .map(|(n, d)| {
+                (
+                    n.strip_suffix('/').unwrap_or(n),
+                    *d,
+                    if n.ends_with('/') { 0o040755 } else { 0o100644 },
+                )
+            })
+            .chain([("TRAILER!!!", &b""[..], 0)]);
         for (name, data, mode) in all {
-            for v in [0o070707, 0, 1, mode, 0, 0, 1, 0, 1_700_000_000 >> 16, 1_700_000_000 & 0xffff, name.len() as u32 + 1, data.len() as u32 >> 16, data.len() as u32 & 0xffff] {
+            for v in [
+                0o070707,
+                0,
+                1,
+                mode,
+                0,
+                0,
+                1,
+                0,
+                1_700_000_000 >> 16,
+                1_700_000_000 & 0xffff,
+                name.len() as u32 + 1,
+                data.len() as u32 >> 16,
+                data.len() as u32 & 0xffff,
+            ] {
                 w(v, &mut out);
             }
             out.extend_from_slice(name.as_bytes());
@@ -378,7 +485,17 @@ pub(crate) mod tests {
     pub(crate) fn ar_of(members: &[(&str, &[u8])]) -> Vec<u8> {
         let mut out = b"!<arch>\n".to_vec();
         for (name, data) in members {
-            write!(out, "{:<16}{:<12}{:<6}{:<6}{:<8}{:<10}`\n", name, 1_700_000_000, 0, 0, 100644, data.len()).unwrap();
+            write!(
+                out,
+                "{:<16}{:<12}{:<6}{:<6}{:<8}{:<10}`\n",
+                name,
+                1_700_000_000,
+                0,
+                0,
+                100644,
+                data.len()
+            )
+            .unwrap();
             out.extend_from_slice(data);
             if data.len() % 2 == 1 {
                 out.push(b'\n');
@@ -431,12 +548,18 @@ pub(crate) mod tests {
 
     fn read_all(bytes: Vec<u8>, format: Format) -> io::Result<Vec<(String, bool, Vec<u8>)>> {
         let mut out = vec![];
-        each(Cursor::new(bytes), Path::new("t"), format, &|_| true, &mut |e, r| {
-            let mut data = vec![];
-            r.read_to_end(&mut data)?;
-            out.push((e.name.clone(), e.dir, data));
-            Ok(true)
-        })?;
+        each(
+            Cursor::new(bytes),
+            Path::new("t"),
+            format,
+            &|_| true,
+            &mut |e, r| {
+                let mut data = vec![];
+                r.read_to_end(&mut data)?;
+                out.push((e.name.clone(), e.dir, data));
+                Ok(true)
+            },
+        )?;
         Ok(out)
     }
 
@@ -446,7 +569,8 @@ pub(crate) mod tests {
 
     #[test]
     fn cpio_newc_and_odc_are_read() {
-        let files: &[(&str, &[u8])] = &[("./usr/", b""), ("./usr/a.txt", b"hello"), ("b", b"odd!!")];
+        let files: &[(&str, &[u8])] =
+            &[("./usr/", b""), ("./usr/a.txt", b"hello"), ("b", b"odd!!")];
         let got = read_all(newc(files), Format::Cpio).unwrap();
         assert_eq!(names(&got), ["usr", "usr/a.txt", "b"]);
         assert!(got[0].1);
@@ -461,12 +585,18 @@ pub(crate) mod tests {
     fn a_file_not_wanted_or_half_read_is_passed_over() {
         let bytes = newc(&[("a", b"0123456789"), ("b", b"after")]);
         let mut seen = vec![];
-        each(Cursor::new(bytes), Path::new("t"), Format::Cpio, &|e| e.name == "b", &mut |e, r| {
-            let mut one = [0u8; 2];
-            let n = r.read(&mut one)?;
-            seen.push((e.name.clone(), n));
-            Ok(true)
-        })
+        each(
+            Cursor::new(bytes),
+            Path::new("t"),
+            Format::Cpio,
+            &|e| e.name == "b",
+            &mut |e, r| {
+                let mut one = [0u8; 2];
+                let n = r.read(&mut one)?;
+                seen.push((e.name.clone(), n));
+                Ok(true)
+            },
+        )
         .unwrap();
         assert_eq!(seen, [("a".to_string(), 0), ("b".to_string(), 2)]);
     }
@@ -487,22 +617,41 @@ pub(crate) mod tests {
         assert!(read_all(vec![0; 200], Format::Rpm).is_err());
         assert!(read_all(vec![b'M', b'S', b'C', b'F', 0, 0, 0, 0, 0xff], Format::Cab).is_err());
         // Names that would lead outside come out as they are, for `archive` to leave out.
-        let got = read_all(newc(&[("../evil", b"x"), ("/etc/passwd", b"y")]), Format::Cpio).unwrap();
+        let got = read_all(
+            newc(&[("../evil", b"x"), ("/etc/passwd", b"y")]),
+            Format::Cpio,
+        )
+        .unwrap();
         assert_eq!(names(&got), ["../evil", "etc/passwd"]);
     }
 
     #[test]
     fn a_deb_shows_its_members() {
         let data = gz(b"not really a tar");
-        let got = read_all(ar_of(&[("debian-binary", b"2.0\n"), ("control.tar.gz", &data), ("data.tar.gz/", b"odd")]), Format::Deb).unwrap();
-        assert_eq!(names(&got), ["debian-binary", "control.tar.gz", "data.tar.gz"]);
+        let got = read_all(
+            ar_of(&[
+                ("debian-binary", b"2.0\n"),
+                ("control.tar.gz", &data),
+                ("data.tar.gz/", b"odd"),
+            ]),
+            Format::Deb,
+        )
+        .unwrap();
+        assert_eq!(
+            names(&got),
+            ["debian-binary", "control.tar.gz", "data.tar.gz"]
+        );
         assert_eq!(got[1].2, data);
         assert_eq!(got[2].2, b"odd");
     }
 
     #[test]
     fn a_cpio_packed_or_in_the_old_binary_header_is_read() {
-        let files: &[(&str, &[u8])] = &[("./a/", b""), ("./a/odd.txt", b"seven!!"), ("even", b"four")];
+        let files: &[(&str, &[u8])] = &[
+            ("./a/", b""),
+            ("./a/odd.txt", b"seven!!"),
+            ("even", b"four"),
+        ];
         let want = ["a", "a/odd.txt", "even"];
         let check = |bytes: Vec<u8>, format| {
             let got = read_all(bytes, format).unwrap();
@@ -525,7 +674,14 @@ pub(crate) mod tests {
     #[test]
     fn an_rpm_packed_in_plain_lzma_is_read() {
         let cpio = newc(&[("./usr/bin/tool", b"#!/bin/sh\n")]);
-        let mut w = lzma_rust2::LzmaWriter::new(vec![], &lzma_rust2::LzmaOptions::default(), true, false, Some(cpio.len() as u64)).unwrap();
+        let mut w = lzma_rust2::LzmaWriter::new(
+            vec![],
+            &lzma_rust2::LzmaOptions::default(),
+            true,
+            false,
+            Some(cpio.len() as u64),
+        )
+        .unwrap();
         w.write_all(&cpio).unwrap();
         let got = read_all(rpm_of(&w.finish().unwrap()), Format::Rpm).unwrap();
         assert_eq!(names(&got), ["usr/bin/tool"]);
@@ -555,10 +711,16 @@ pub(crate) mod tests {
         let mut bytes = newc(&[("first", b"")]);
         bytes[6 + 4 * 8..6 + 5 * 8].copy_from_slice(b"00000002");
         let mut files = vec![];
-        each(Cursor::new(bytes), Path::new("t"), Format::Cpio, &|_| true, &mut |e, _| {
-            files.push(e.file);
-            Ok(true)
-        })
+        each(
+            Cursor::new(bytes),
+            Path::new("t"),
+            Format::Cpio,
+            &|_| true,
+            &mut |e, _| {
+                files.push(e.file);
+                Ok(true)
+            },
+        )
         .unwrap();
         assert_eq!(files, [false]);
     }
@@ -566,10 +728,17 @@ pub(crate) mod tests {
     #[test]
     fn many_files_out_of_one_large_cab_folder_are_read_in_one_pass() {
         let big = vec![7u8; 400 << 10];
-        let files: Vec<(String, Vec<u8>)> = (0..4).map(|i| (format!("f{i}"), big.clone())).collect();
-        let refs: Vec<(&str, &[u8])> = files.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+        let files: Vec<(String, Vec<u8>)> =
+            (0..4).map(|i| (format!("f{i}"), big.clone())).collect();
+        let refs: Vec<(&str, &[u8])> = files
+            .iter()
+            .map(|(n, d)| (n.as_str(), d.as_slice()))
+            .collect();
         let got = read_all(cab_of(&refs), Format::Cab).unwrap();
-        assert!(got.iter().all(|g| g.2 == big), "each file, once, from one pass");
+        assert!(
+            got.iter().all(|g| g.2 == big),
+            "each file, once, from one pass"
+        );
     }
 
     #[test]
@@ -581,7 +750,11 @@ pub(crate) mod tests {
 
     #[test]
     fn a_cab_shows_its_files() {
-        let got = read_all(cab_of(&[("readme.txt", b"hi there"), ("sub\\b.bin", &[1, 2, 3])]), Format::Cab).unwrap();
+        let got = read_all(
+            cab_of(&[("readme.txt", b"hi there"), ("sub\\b.bin", &[1, 2, 3])]),
+            Format::Cab,
+        )
+        .unwrap();
         assert_eq!(names(&got), ["readme.txt", "sub/b.bin"]);
         assert_eq!(got[0].2, b"hi there");
         assert_eq!(got[1].2, [1, 2, 3]);

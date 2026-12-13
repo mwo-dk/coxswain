@@ -377,7 +377,11 @@ fn streams<R: Read>(h: &mut Hdr<R>, most: u64) -> io::Result<Streams> {
                         *p = h.count(most)?;
                     }
                     // Together too: their sum sizes what comes next.
-                    if per.iter().try_fold(0u64, |a, &p| a.checked_add(p as u64)).is_none_or(|t| t > MAX_FILES) {
+                    if per
+                        .iter()
+                        .try_fold(0u64, |a, &p| a.checked_add(p as u64))
+                        .is_none_or(|t| t > MAX_FILES)
+                    {
                         return Err(unsure());
                     }
                 }
@@ -804,7 +808,9 @@ mod tests {
         bytes.extend([0x01, 0x04, 0x06, 0x00, 0xFF]);
         bytes.extend((1u64 << 61).to_le_bytes());
         bytes.extend([0x0A, 0x01]);
-        let e = super::read(&mut std::io::Cursor::new(bytes), usize::MAX).err().expect("refused");
+        let e = super::read(&mut std::io::Cursor::new(bytes), usize::MAX)
+            .err()
+            .expect("refused");
         assert_eq!(e.kind(), std::io::ErrorKind::Unsupported, "{e}");
     }
 

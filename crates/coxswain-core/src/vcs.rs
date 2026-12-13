@@ -43,7 +43,12 @@ pub trait Vcs: Sync {
     }
     /// The entries of the folder `inner` (below `base`, `/`-separated) at `rev`: name, kind
     /// (`tree`, `blob`, `exec`, `link`, `commit`) and size.
-    fn tree(&self, base: &Path, rev: &str, inner: &str) -> io::Result<Vec<(String, &'static str, u64)>> {
+    fn tree(
+        &self,
+        base: &Path,
+        rev: &str,
+        inner: &str,
+    ) -> io::Result<Vec<(String, &'static str, u64)>> {
         crate::history::git_tree(base, rev, inner)
     }
     /// The first `max` bytes of the file `inner` at `rev`, and whether there was more.
@@ -74,7 +79,13 @@ pub trait Vcs: Sync {
     }
     /// The commits from `head` back (to `since`, at most `max`) for the search store
     /// (`history::for_search`).
-    fn for_search(&self, root: &Path, head: &str, since: Option<&str>, max: usize) -> io::Result<Vec<(String, u64, String)>> {
+    fn for_search(
+        &self,
+        root: &Path,
+        head: &str,
+        since: Option<&str>,
+        max: usize,
+    ) -> io::Result<Vec<(String, u64, String)>> {
         crate::history::git_for_search(root, head, since, max)
     }
 }
@@ -161,7 +172,11 @@ pub(crate) fn use_store(c: &mut Command, dir: &Path) {
     if let Some((store, root)) = jj_store(dir) {
         // A store naming a FIFO or a device (`git::readable`): no repository, git fails at once.
         let none = Path::new(if cfg!(windows) { "NUL" } else { "/dev/null" });
-        let store = if crate::git::readable(&store) { store.as_path() } else { none };
+        let store = if crate::git::readable(&store) {
+            store.as_path()
+        } else {
+            none
+        };
         c.env("GIT_DIR", store).env("GIT_WORK_TREE", root);
     }
 }
@@ -178,7 +193,11 @@ impl Vcs for Git {
     fn log(&self, base: &Path, spec: &str, max: usize) -> io::Result<(Vec<Commit>, bool)> {
         // A history of this branch, as the list shows it (`history::graph_log`).
         let at = At {
-            target: if spec == "." { base.to_path_buf() } else { base.join(spec) },
+            target: if spec == "." {
+                base.to_path_buf()
+            } else {
+                base.join(spec)
+            },
             base: base.to_path_buf(),
             commit: None,
             inner: String::new(),
@@ -216,7 +235,9 @@ pub(crate) fn jj_writing(dir: &Path) -> Command {
     let mut c = crate::tools::command("jj");
     c.current_dir(dir)
         .args(["--no-pager", "--color=never"])
-        .args(["gpg", "gpgsm", "ssh"].map(|b| format!("--config=signing.backends.{b}.program=\"\"")))
+        .args(
+            ["gpg", "gpgsm", "ssh"].map(|b| format!("--config=signing.backends.{b}.program=\"\"")),
+        )
         .stdin(Stdio::null());
     c
 }
@@ -236,7 +257,9 @@ pub(crate) fn jj_here(dir: &Path) -> bool {
 /// Whether the Jujutsu repository at `dir` keeps a config file of its own that jj would take
 /// in: a file or a link with no `…-id` beside it (jj's own moved config has its id).
 pub(crate) fn jj_config_inside(dir: &Path) -> bool {
-    let Some(root) = jj_root(dir) else { return false };
+    let Some(root) = jj_root(dir) else {
+        return false;
+    };
     let dot = root.join(".jj");
     let repo = match std::fs::read_to_string(dot.join("repo")) {
         Ok(to) => dot.join(to.trim()),
@@ -245,10 +268,14 @@ pub(crate) fn jj_config_inside(dir: &Path) -> bool {
     // A link counts too: it may lead to a config file anywhere (made by whoever made the
     // repository), and jj would follow it.
     let inside = |file: PathBuf, id: PathBuf| {
-        std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_file() || m.is_symlink()) && !id.exists()
+        std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_file() || m.is_symlink())
+            && !id.exists()
     };
     inside(repo.join("config.toml"), repo.join("config-id"))
-        || inside(dot.join("workspace-config.toml"), dot.join("workspace-config-id"))
+        || inside(
+            dot.join("workspace-config.toml"),
+            dot.join("workspace-config-id"),
+        )
 }
 
 /// A Jujutsu string literal: `"…"` with `\` and `"` escaped.
@@ -291,7 +318,14 @@ impl Vcs for Jj {
         st.root = root.clone();
         let heads = crate::history::run({
             let mut c = jj(&root);
-            c.args(["log", "--no-graph", "-r", "@ | heads(::@ & bookmarks())", "-T", HEAD]);
+            c.args([
+                "log",
+                "--no-graph",
+                "-r",
+                "@ | heads(::@ & bookmarks())",
+                "-T",
+                HEAD,
+            ]);
             c
         })
         .ok()?;
@@ -302,7 +336,9 @@ impl Vcs for Jj {
         s.operation = None;
         for line in String::from_utf8_lossy(&heads).lines() {
             let f: Vec<&str> = line.split('\x1f').collect();
-            let [current, change, bookmarks, conflict] = f[..] else { continue };
+            let [current, change, bookmarks, conflict] = f[..] else {
+                continue;
+            };
             if current == "true" {
                 s.change = Some(change.to_string());
                 if conflict == "true" {
@@ -349,12 +385,21 @@ impl Vcs for Jj {
             return crate::history::rev_oid(base, rev);
         }
         let mut c = jj(base);
-        c.args(["log", "--no-graph", "-r", "@-", "-T", r#"commit_id ++ "\n""#]);
+        c.args([
+            "log",
+            "--no-graph",
+            "-r",
+            "@-",
+            "-T",
+            r#"commit_id ++ "\n""#,
+        ]);
         let out = String::from_utf8(crate::history::run(c).ok()?).ok()?;
         // A merge has more than one parent: the first, as git's HEAD would be.
         let id = out.lines().next()?.trim();
-        (id.len() >= 40 && id.bytes().all(|b| b.is_ascii_hexdigit()) && id.bytes().any(|b| b != b'0'))
-            .then(|| id.to_string())
+        (id.len() >= 40
+            && id.bytes().all(|b| b.is_ascii_hexdigit())
+            && id.bytes().any(|b| b != b'0'))
+        .then(|| id.to_string())
     }
 
     fn branches(&self, dir: &Path) -> io::Result<Vec<Branch>> {
@@ -363,14 +408,18 @@ impl Vcs for Jj {
         }
         let mut c = jj(dir);
         c.args(["bookmark", "list", "--all-remotes", "-T", BOOKMARKS]);
-        Ok(parse_bookmarks(&String::from_utf8_lossy(&crate::history::run(c)?)))
+        Ok(parse_bookmarks(&String::from_utf8_lossy(
+            &crate::history::run(c)?,
+        )))
     }
 }
 
 fn commit(rec: &[u8]) -> Option<Commit> {
     let s = String::from_utf8_lossy(rec);
     let f: Vec<&str> = s.trim_start_matches('\n').splitn(4, '\x1f').collect();
-    let [hash, time, author, subject] = f[..] else { return None };
+    let [hash, time, author, subject] = f[..] else {
+        return None;
+    };
     Some(Commit {
         hash: hash.to_string(),
         time: time.parse().ok()?,
@@ -388,7 +437,9 @@ pub fn parse_summary(root: &Path, out: &str) -> Status {
         ..Default::default()
     };
     for line in out.lines() {
-        let Some((tag, path)) = line.split_once(' ') else { continue };
+        let Some((tag, path)) = line.split_once(' ') else {
+            continue;
+        };
         let (kind, path) = match tag {
             "M" => (Kind::Modified, path.to_string()),
             "A" => (Kind::Added, path.to_string()),
@@ -404,16 +455,22 @@ pub fn parse_summary(root: &Path, out: &str) -> Status {
             _ => s.staged += 1,
         }
         let abs = root.join(&path);
-        st.files.insert(abs.clone(), FileStatus { kind, staged: false });
+        st.files.insert(
+            abs.clone(),
+            FileStatus {
+                kind,
+                staged: false,
+            },
+        );
         for dir in abs
             .ancestors()
             .skip(1)
             .take_while(|d| d.starts_with(root) && *d != root)
         {
-            let e = st
-                .files
-                .entry(dir.to_path_buf())
-                .or_insert(FileStatus { kind, staged: false });
+            let e = st.files.entry(dir.to_path_buf()).or_insert(FileStatus {
+                kind,
+                staged: false,
+            });
             e.kind = e.kind.max(kind);
         }
     }
@@ -425,7 +482,10 @@ fn renamed_to(path: &str) -> String {
         (Some(a), Some(m), Some(b)) if a < m && m < b => {
             let joined = format!("{}{}{}", &path[..a], &path[m + 4..b], &path[b + 1..]);
             // `{a => }` for a name moved up a folder leaves `//`.
-            joined.replace("//", "/").trim_start_matches('/').to_string()
+            joined
+                .replace("//", "/")
+                .trim_start_matches('/')
+                .to_string()
         }
         _ => path.to_string(),
     }
@@ -506,7 +566,9 @@ fn hg_here() -> bool {
                 .env("HGPLAIN", "1")
                 .stdin(Stdio::null())
                 .output();
-            let text = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+            let text = out
+                .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+                .unwrap_or_default();
             hg_new_enough(&text)
         });
     if !here {
@@ -527,14 +589,19 @@ pub(crate) fn need_hg() -> io::Result<()> {
     if hg_here() {
         Ok(())
     } else {
-        Err(io::Error::new(io::ErrorKind::NotFound, crate::t!("notice.hg_missing")))
+        Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            crate::t!("notice.hg_missing"),
+        ))
     }
 }
 
 /// `hg --version --quiet` (`Mercurial Distributed SCM (version 6.7.2)`) names 5.4 or later.
 fn hg_new_enough(text: &str) -> bool {
     let v = text.split("version ").nth(1).unwrap_or_default();
-    let mut n = v.split(|c: char| !c.is_ascii_digit()).filter_map(|x| x.parse::<u32>().ok());
+    let mut n = v
+        .split(|c: char| !c.is_ascii_digit())
+        .filter_map(|x| x.parse::<u32>().ok());
     (n.next().unwrap_or(0), n.next().unwrap_or(0)) >= (5, 4)
 }
 
@@ -571,7 +638,9 @@ const HG_LOG: &str = r"{node}\x1f{date|hgdate}\x1f{author|person}\x1f{desc|first
 fn hg_commit(rec: &[u8]) -> Option<Commit> {
     let s = String::from_utf8_lossy(rec);
     let f: Vec<&str> = s.splitn(4, '\x1f').collect();
-    let [hash, date, author, subject] = f[..] else { return None };
+    let [hash, date, author, subject] = f[..] else {
+        return None;
+    };
     Some(Commit {
         hash: hash.to_string(),
         time: date.split(' ').next()?.parse().ok()?,
@@ -588,7 +657,9 @@ pub fn parse_hg_status(root: &Path, out: &str) -> Status {
         ..Default::default()
     };
     for line in out.lines() {
-        let Some((tag, path)) = line.split_once(' ') else { continue };
+        let Some((tag, path)) = line.split_once(' ') else {
+            continue;
+        };
         let kind = match tag {
             "M" => Kind::Modified,
             "A" => Kind::Added,
@@ -647,14 +718,16 @@ pub(crate) fn hg_writes_files_safely(root: &Path) -> io::Result<()> {
     let cfg = std::fs::read_to_string(root.join(".hg/hgrc")).unwrap_or_default();
     let requires = std::fs::read_to_string(root.join(".hg/requires")).unwrap_or_default();
     let own = cfg.lines().any(|l| l.trim_start().starts_with("%include"))
-        || requires.lines().any(|l| matches!(l.trim(), "largefiles" | "lfs"))
+        || requires
+            .lines()
+            .any(|l| matches!(l.trim(), "largefiles" | "lfs"))
         || root.join(".hg/sharedpath").exists()
         || cfg.lines().any(|l| {
-        matches!(
-            l.trim().trim_start_matches('[').trim_end_matches(']'),
-            "extensions" | "encode" | "decode"
-        ) && l.trim().starts_with('[')
-    });
+            matches!(
+                l.trim().trim_start_matches('[').trim_end_matches(']'),
+                "extensions" | "encode" | "decode"
+            ) && l.trim().starts_with('[')
+        });
     if own {
         Err(io::Error::other(crate::t!("vcs.hg_has_filters")))
     } else {
@@ -706,7 +779,11 @@ impl Vcs for Hg {
             for line in String::from_utf8_lossy(&unresolved).lines() {
                 if let Some(path) = line.strip_prefix("U ") {
                     // `hg status` said `M` for it: a conflict only.
-                    if st.files.get(&root.join(path)).is_some_and(|f| f.kind == Kind::Modified) {
+                    if st
+                        .files
+                        .get(&root.join(path))
+                        .is_some_and(|f| f.kind == Kind::Modified)
+                    {
                         st.summary.modified = st.summary.modified.saturating_sub(1);
                     }
                     mark(&mut st, &root, path, Kind::Conflict, false);
@@ -744,12 +821,20 @@ impl Vcs for Hg {
         let tail = r"\x1f{node}\x1f{date|hgdate}\x1f{author|person}\x1f{desc|firstline}\n";
         let marks = crate::history::run({
             let mut c = hg(&root);
-            c.args(["bookmarks", "-T", &format!("{{bookmark}}\\x1f{{active}}{tail}")]);
+            c.args([
+                "bookmarks",
+                "-T",
+                &format!("{{bookmark}}\\x1f{{active}}{tail}"),
+            ]);
             c
         })?;
         let named = crate::history::run({
             let mut c = hg(&root);
-            c.args(["branches", "-T", &format!("{{branch}}\\x1f{{active}}{tail}")]);
+            c.args([
+                "branches",
+                "-T",
+                &format!("{{branch}}\\x1f{{active}}{tail}"),
+            ]);
             c
         })?;
         let here = std::fs::read_to_string(root.join(".hg/branch"))
@@ -771,14 +856,24 @@ impl Vcs for Hg {
             .into_iter()
             .find(|b| b.name == name)
             .ok_or_else(|| {
-                io::Error::new(io::ErrorKind::NotFound, crate::t!("branches.gone", "name" => name))
+                io::Error::new(
+                    io::ErrorKind::NotFound,
+                    crate::t!("branches.gone", "name" => name),
+                )
             })?;
         hg_writes_files_safely(&root)?;
         // `--check`: refused while anything is changed, never merged into or thrown away. By
         // its name: a bookmark becomes the active one, a named branch goes to its head.
         let mut c = hg(&root);
         // Never a subrepository fetched from wherever `.hgsub` names.
-        c.args(["--config", "subrepos.allowed=false", "update", "--check", "-r", &b.name]);
+        c.args([
+            "--config",
+            "subrepos.allowed=false",
+            "update",
+            "--check",
+            "-r",
+            &b.name,
+        ]);
         said(c)?;
         Ok(crate::t!("vcs.hg_switched", "name" => b.name))
     }
@@ -789,7 +884,9 @@ impl Vcs for Hg {
         let name = name.trim();
         if name.is_empty()
             || name.starts_with('-')
-            || name.chars().any(|c| c.is_whitespace() || c.is_control() || c == ':')
+            || name
+                .chars()
+                .any(|c| c.is_whitespace() || c.is_control() || c == ':')
             || name.chars().all(|c| c.is_ascii_digit())
         {
             return Err(io::Error::new(
@@ -797,7 +894,8 @@ impl Vcs for Hg {
                 crate::t!("vcs.hg_bad_name", "name" => name),
             ));
         }
-        let in_list = crate::history::split(dir).is_some_and(|at| at.view == crate::history::View::Branches && at.commit.is_none());
+        let in_list = crate::history::split(dir)
+            .is_some_and(|at| at.view == crate::history::View::Branches && at.commit.is_none());
         if let Some(from) = from.filter(|e| *e != ".." && in_list) {
             self.switch(dir, from)?;
         }
@@ -811,24 +909,51 @@ impl Vcs for Hg {
         need_hg()?;
         let mut c = hg(base);
         c.args(["log", "-r", &hg_rev(rev), "-T", HG_LOG]);
-        hg_commit(crate::history::run(c)?.split(|&b| b == 0).next().unwrap_or_default())
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("no commit {rev}")))
+        hg_commit(
+            crate::history::run(c)?
+                .split(|&b| b == 0)
+                .next()
+                .unwrap_or_default(),
+        )
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("no commit {rev}")))
     }
 
-    fn tree(&self, base: &Path, rev: &str, inner: &str) -> io::Result<Vec<(String, &'static str, u64)>> {
+    fn tree(
+        &self,
+        base: &Path,
+        rev: &str,
+        inner: &str,
+    ) -> io::Result<Vec<(String, &'static str, u64)>> {
         need_hg()?;
         let root = hg_root(base).ok_or_else(|| io::Error::other("no repository"))?;
         let rel = from_root(&root, base, inner);
         let mut c = hg(&root);
-        c.args(["files", "-r", &hg_rev(rev), "-T", r"{size}\x1f{flags}\x1f{path}\0", "--", &hg_path(&rel)]);
-        let prefix = if rel.is_empty() { String::new() } else { format!("{rel}/") };
+        c.args([
+            "files",
+            "-r",
+            &hg_rev(rev),
+            "-T",
+            r"{size}\x1f{flags}\x1f{path}\0",
+            "--",
+            &hg_path(&rel),
+        ]);
+        let prefix = if rel.is_empty() {
+            String::new()
+        } else {
+            format!("{rel}/")
+        };
         let mut out: Vec<(String, &'static str, u64)> = vec![];
         let mut dirs = std::collections::BTreeSet::new();
-        for rec in crate::history::run(c).unwrap_or_default().split(|&b| b == 0) {
+        for rec in crate::history::run(c)
+            .unwrap_or_default()
+            .split(|&b| b == 0)
+        {
             let s = String::from_utf8_lossy(rec);
             let f: Vec<&str> = s.splitn(3, '\x1f').collect();
             let [size, flags, path] = f[..] else { continue };
-            let Some(rest) = path.strip_prefix(&prefix) else { continue };
+            let Some(rest) = path.strip_prefix(&prefix) else {
+                continue;
+            };
             match rest.split_once('/') {
                 Some((d, _)) => {
                     dirs.insert(d.to_string());
@@ -854,7 +979,13 @@ impl Vcs for Hg {
         need_hg()?;
         let root = hg_root(base).ok_or_else(|| io::Error::other("no repository"))?;
         let mut c = hg(&root);
-        c.args(["cat", "-r", &hg_rev(rev), "--", &hg_path(&from_root(&root, base, inner))]);
+        c.args([
+            "cat",
+            "-r",
+            &hg_rev(rev),
+            "--",
+            &hg_path(&from_root(&root, base, inner)),
+        ]);
         crate::history::read_out(c, max)
     }
 
@@ -862,7 +993,14 @@ impl Vcs for Hg {
         need_hg()?;
         let root = hg_root(base).ok_or_else(|| io::Error::other("no repository"))?;
         let mut c = hg(&root);
-        c.args(["diff", "--git", "-c", &hg_rev(rev), "--", &hg_path(&from_root(&root, base, inner))]);
+        c.args([
+            "diff",
+            "--git",
+            "-c",
+            &hg_rev(rev),
+            "--",
+            &hg_path(&from_root(&root, base, inner)),
+        ]);
         crate::history::run(c)
     }
 
@@ -872,12 +1010,22 @@ impl Vcs for Hg {
         let rel = from_root(&root, &at.base, &at.inner);
         let rev = hg_rev(rev);
         let mut c = hg(&root);
-        c.args(["files", "-r", &rev, "-T", r"{flags}\x1f{path}\0", "--", &hg_path(&rel)]);
+        c.args([
+            "files",
+            "-r",
+            &rev,
+            "-T",
+            r"{flags}\x1f{path}\0",
+            "--",
+            &hg_path(&rel),
+        ]);
         let listed = crate::history::run(c)?;
         let mut files = vec![];
         for rec in listed.split(|&b| b == 0) {
             let rec = String::from_utf8_lossy(rec);
-            let Some((flags, path)) = rec.split_once('\x1f') else { continue };
+            let Some((flags, path)) = rec.split_once('\x1f') else {
+                continue;
+            };
             let rest = if path == rel {
                 ""
             } else if rel.is_empty() {
@@ -891,7 +1039,15 @@ impl Vcs for Hg {
             if !safe_out(rest) {
                 continue;
             }
-            files.push((flags.to_string(), path.to_string(), if rest.is_empty() { to.to_path_buf() } else { to.join(rest) }));
+            files.push((
+                flags.to_string(),
+                path.to_string(),
+                if rest.is_empty() {
+                    to.to_path_buf()
+                } else {
+                    to.join(rest)
+                },
+            ));
         }
         if files.is_empty() {
             return Err(io::Error::new(
@@ -934,20 +1090,34 @@ impl Vcs for Hg {
 
     fn commit_id(&self, base: &Path, rev: &str) -> Option<String> {
         let root = hg_root(base).filter(|_| hg_here())?;
-        let rev = if rev == "HEAD" { ".".to_string() } else { hg_rev(rev) };
+        let rev = if rev == "HEAD" {
+            ".".to_string()
+        } else {
+            hg_rev(rev)
+        };
         let mut c = hg(&root);
         c.args(["log", "-r", &rev, "-l", "1", "-T", "{node}"]);
         let out = String::from_utf8(crate::history::run(c).ok()?).ok()?;
         let id = out.trim();
         // All zeros: the null commit, an empty repository.
-        (id.len() == 40 && id.bytes().all(|b| b.is_ascii_hexdigit()) && id.bytes().any(|b| b != b'0'))
-            .then(|| id.to_string())
+        (id.len() == 40
+            && id.bytes().all(|b| b.is_ascii_hexdigit())
+            && id.bytes().any(|b| b != b'0'))
+        .then(|| id.to_string())
     }
 
     fn grew(&self, base: &Path, old: &str, now: &str) -> bool {
-        let Some(root) = hg_root(base).filter(|_| hg_here()) else { return false };
+        let Some(root) = hg_root(base).filter(|_| hg_here()) else {
+            return false;
+        };
         let mut c = hg(&root);
-        c.args(["log", "-r", &format!("{} and ::{}", hg_rev(old), hg_rev(now)), "-T", "x"]);
+        c.args([
+            "log",
+            "-r",
+            &format!("{} and ::{}", hg_rev(old), hg_rev(now)),
+            "-T",
+            "x",
+        ]);
         crate::history::run(c).is_ok_and(|o| !o.is_empty())
     }
 
@@ -957,7 +1127,11 @@ impl Vcs for Hg {
         need_hg()?;
         let root = hg_root(base).ok_or_else(|| io::Error::other("no repository"))?;
         let rel = from_root(&root, base, inner);
-        let prefix = if rel.is_empty() { String::new() } else { format!("{rel}/") };
+        let prefix = if rel.is_empty() {
+            String::new()
+        } else {
+            format!("{rel}/")
+        };
         let first = |rec: &[u8]| {
             let path = String::from_utf8_lossy(rec);
             let name = path.strip_prefix(prefix.as_str())?.split('/').next()?;
@@ -965,7 +1139,15 @@ impl Vcs for Hg {
         };
         let mut found = Lasts::new();
         let mut c = hg(&root);
-        c.args(["files", "-r", &hg_rev(rev), "-T", r"{path}\0", "--", &hg_path(&rel)]);
+        c.args([
+            "files",
+            "-r",
+            &hg_rev(rev),
+            "-T",
+            r"{path}\0",
+            "--",
+            &hg_path(&rel),
+        ]);
         let cut = crate::history::records(c, 0, |rec| {
             if let Some(name) = first(rec) {
                 found.entry(name).or_insert(None);
@@ -1005,7 +1187,13 @@ impl Vcs for Hg {
         Ok((found, !(cut && left > 0)))
     }
 
-    fn for_search(&self, root: &Path, head: &str, since: Option<&str>, max: usize) -> io::Result<Vec<(String, u64, String)>> {
+    fn for_search(
+        &self,
+        root: &Path,
+        head: &str,
+        since: Option<&str>,
+        max: usize,
+    ) -> io::Result<Vec<(String, u64, String)>> {
         let mut c = hg_log(root, head, since, max)?;
         c.args([
             "-T",
@@ -1017,7 +1205,12 @@ impl Vcs for Hg {
 
 /// `hg log` at the root of the Mercurial repository `root` is in, of the commits from `head`
 /// back (to `since`), newest first, at most `max`; the template and the rest are the caller's.
-pub(crate) fn hg_log(root: &Path, head: &str, since: Option<&str>, max: usize) -> io::Result<Command> {
+pub(crate) fn hg_log(
+    root: &Path,
+    head: &str,
+    since: Option<&str>,
+    max: usize,
+) -> io::Result<Command> {
     need_hg()?;
     let root = hg_root(root).ok_or_else(|| io::Error::other("no repository"))?;
     let revs = match since {
@@ -1035,7 +1228,9 @@ pub(crate) fn hg_log(root: &Path, head: &str, since: Option<&str>, max: usize) -
 /// `git_write_tree` refuses them): no `..`, no `\\`, no `.git`, `.hg` or `.jj` (nor what Windows
 /// reads as one).
 pub(crate) fn safe_out(rest: &str) -> bool {
-    let normal = Path::new(rest).components().all(|c| matches!(c, std::path::Component::Normal(_)));
+    let normal = Path::new(rest)
+        .components()
+        .all(|c| matches!(c, std::path::Component::Normal(_)));
     let repo = |s: &str| {
         let s = s.trim_end_matches(['.', ' ']).to_ascii_lowercase();
         matches!(s.as_str(), ".git" | ".hg" | ".jj" | "git~1")
@@ -1045,8 +1240,14 @@ pub(crate) fn safe_out(rest: &str) -> bool {
 
 /// The folders above the files `dsts` written into `to` get `when` as their time, last:
 /// writing into one sets its time to now.
-pub(crate) fn date_folders<'a>(to: &Path, dsts: impl Iterator<Item = &'a Path>, when: std::time::SystemTime) {
-    let dirs: HashSet<&Path> = dsts.flat_map(|dst| dst.ancestors().skip(1).take_while(|d| d.starts_with(to))).collect();
+pub(crate) fn date_folders<'a>(
+    to: &Path,
+    dsts: impl Iterator<Item = &'a Path>,
+    when: std::time::SystemTime,
+) {
+    let dirs: HashSet<&Path> = dsts
+        .flat_map(|dst| dst.ancestors().skip(1).take_while(|d| d.starts_with(to)))
+        .collect();
     for dir in dirs {
         let mut o = std::fs::OpenOptions::new();
         o.read(true);
@@ -1062,7 +1263,11 @@ fn said(c: Command) -> io::Result<String> {
     let text = |b: &[u8]| String::from_utf8_lossy(b).trim().to_string();
     if !o.status.success() {
         let why = text(&o.stderr);
-        return Err(io::Error::other(if why.is_empty() { "hg failed".into() } else { why }));
+        return Err(io::Error::other(if why.is_empty() {
+            "hg failed".into()
+        } else {
+            why
+        }));
     }
     Ok(text(&o.stdout))
 }
@@ -1075,7 +1280,9 @@ pub fn parse_hg_branches(marks: &str, named: &str, here: &str) -> Vec<Branch> {
         out.lines()
             .filter_map(|l| {
                 let f: Vec<&str> = l.splitn(6, '\x1f').collect();
-                let [name, active, oid, date, author, subject] = f[..] else { return None };
+                let [name, active, oid, date, author, subject] = f[..] else {
+                    return None;
+                };
                 Some(Branch {
                     name: name.to_string(),
                     remote: false,
@@ -1110,12 +1317,17 @@ mod tests {
     /// jj) is not given to jj; once moved (`config-id` beside it), or with none, it is.
     #[test]
     fn vcs_jj_config_inside_a_repository_is_not_followed() {
-        let d = std::env::temp_dir().join(format!("coxswain-test-jj-config-{}", std::process::id()));
+        let d =
+            std::env::temp_dir().join(format!("coxswain-test-jj-config-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let repo = d.join(".jj/repo");
         std::fs::create_dir_all(&repo).unwrap();
         assert!(!jj_config_inside(&d));
-        std::fs::write(repo.join("config.toml"), "[template-aliases]\ncommit_id = 'signature'\n").unwrap();
+        std::fs::write(
+            repo.join("config.toml"),
+            "[template-aliases]\ncommit_id = 'signature'\n",
+        )
+        .unwrap();
         assert!(jj_config_inside(&d));
         std::fs::write(repo.join("config-id"), "1").unwrap();
         assert!(!jj_config_inside(&d));
@@ -1168,8 +1380,7 @@ mod tests {
         if !crate::user_menu::installed("jj") {
             return None;
         }
-        let top =
-            std::env::temp_dir().join(format!("coxswain-jj-{name}-{}", std::process::id()));
+        let top = std::env::temp_dir().join(format!("coxswain-jj-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&top);
         let (home, d) = (top.join("home"), top.join("repo"));
         std::fs::create_dir_all(&home).ok()?;
@@ -1193,7 +1404,11 @@ mod tests {
         run(&[
             "git",
             "init",
-            if colocate { "--colocate" } else { "--no-colocate" },
+            if colocate {
+                "--colocate"
+            } else {
+                "--no-colocate"
+            },
         ]);
         Some((d, run))
     }
@@ -1214,16 +1429,26 @@ mod tests {
             jj(&["bookmark", "create", "main", "-r", "@-"]);
             std::fs::write(d.join("a.txt"), "a\nc\n").unwrap();
             jj(&["status"]);
-            let ops = || std::fs::read_dir(d.join(".jj/repo/op_store/operations")).unwrap().count();
+            let ops = || {
+                std::fs::read_dir(d.join(".jj/repo/op_store/operations"))
+                    .unwrap()
+                    .count()
+            };
             let before = ops();
             assert_eq!(of(&d).name(), "jj");
             let st = Status::read(&d.join("sub")).expect("status");
             assert_eq!(st.summary.system, "jj");
             assert_eq!(st.summary.branch, "main");
             assert!(st.summary.change.as_ref().is_some_and(|c| c.len() >= 8));
-            assert_eq!(st.get(&d.join("a.txt")).map(|f| f.kind), Some(Kind::Modified));
+            assert_eq!(
+                st.get(&d.join("a.txt")).map(|f| f.kind),
+                Some(Kind::Modified)
+            );
             let line = st.prompt(&crate::config::Glyphs::ascii());
-            assert!(line.starts_with("jj: ") && line.contains(" main") && line.contains("~1"), "{line}");
+            assert!(
+                line.starts_with("jj: ") && line.contains(" main") && line.contains("~1"),
+                "{line}"
+            );
             let at = crate::history::split(&d.join("a.txt").join(crate::history::MARKER)).unwrap();
             let list = crate::history::list(&at.target.join(crate::history::MARKER), &at).unwrap();
             // `..`, the working-copy commit (a.txt changed) and the first one.
@@ -1234,11 +1459,21 @@ mod tests {
             assert!(b[0].current && b[0].name == "main");
             let tree = crate::history::path(&d, Some(&b[0].oid));
             let at = crate::history::split(&tree).unwrap();
-            let names: Vec<String> = crate::history::list(&tree, &at).unwrap().into_iter().map(|e| e.name).collect();
+            let names: Vec<String> = crate::history::list(&tree, &at)
+                .unwrap()
+                .into_iter()
+                .map(|e| e.name)
+                .collect();
             assert_eq!(names, ["..", "a.txt", "sub"]);
             let at = crate::history::split(&tree.join("a.txt")).unwrap();
             assert_eq!(crate::history::read(&at, 100).unwrap().0, b"a\n");
-            assert!(crate::branches::switch(&crate::history::path_of(&d, crate::history::View::Branches), "main").is_err());
+            assert!(
+                crate::branches::switch(
+                    &crate::history::path_of(&d, crate::history::View::Branches),
+                    "main"
+                )
+                .is_err()
+            );
             assert_eq!(ops(), before, "a read wrote an operation");
             std::fs::remove_dir_all(d.parent().unwrap()).unwrap();
         }
@@ -1247,11 +1482,17 @@ mod tests {
     #[test]
     fn vcs_hg_status_and_branches() {
         let root = Path::new("/r");
-        let st = parse_hg_status(root, "M a.txt\nA sub/new.txt\nR old.txt\n! gone.txt\n? notes.txt\n");
+        let st = parse_hg_status(
+            root,
+            "M a.txt\nA sub/new.txt\nR old.txt\n! gone.txt\n? notes.txt\n",
+        );
         let k = |p: &str| st.get(&root.join(p)).map(|f| f.kind);
         assert_eq!(k("a.txt"), Some(Kind::Modified));
         assert_eq!(k("sub"), Some(Kind::Added));
-        assert_eq!((k("old.txt"), k("gone.txt")), (Some(Kind::Deleted), Some(Kind::Deleted)));
+        assert_eq!(
+            (k("old.txt"), k("gone.txt")),
+            (Some(Kind::Deleted), Some(Kind::Deleted))
+        );
         let s = &st.summary;
         assert_eq!((s.modified, s.staged, s.deleted, s.untracked), (1, 1, 2, 1));
         let b = parse_hg_branches(
@@ -1265,7 +1506,10 @@ mod tests {
         assert_eq!(b[2].time, 18);
         assert!(hg_new_enough("Mercurial Distributed SCM (version 6.7.2)\n"));
         assert!(!hg_new_enough("Mercurial Distributed SCM (version 5.3)\n") && !hg_new_enough(""));
-        assert_eq!((hg_rev("012345678901"), hg_rev("main")), ("id(012345678901)".into(), "main".into()));
+        assert_eq!(
+            (hg_rev("012345678901"), hg_rev("main")),
+            ("id(012345678901)".into(), "main".into())
+        );
     }
 
     /// A Mercurial repository made with the hg CLI and a fake home: the line, the history, a
@@ -1306,18 +1550,40 @@ mod tests {
         std::fs::write(d.join("a.txt"), "changed\n").unwrap();
         // A hook in the repository's own config never runs.
         let mark = top.join("ran");
-        std::fs::write(d.join(".hg/hgrc"), format!("[hooks]\npre-status = touch {}\npre-log = touch {}\n", mark.display(), mark.display())).unwrap();
+        std::fs::write(
+            d.join(".hg/hgrc"),
+            format!(
+                "[hooks]\npre-status = touch {}\npre-log = touch {}\n",
+                mark.display(),
+                mark.display()
+            ),
+        )
+        .unwrap();
         assert_eq!(of(&d).name(), "hg");
         let st = Status::read(&d.join("sub")).expect("status");
-        assert_eq!((st.summary.system, st.summary.branch.as_str()), ("hg", "main"));
-        assert_eq!(st.get(&d.join("a.txt")).map(|f| f.kind), Some(Kind::Modified));
-        assert!(st.prompt(&crate::config::Glyphs::ascii()).starts_with("hg: main"));
+        assert_eq!(
+            (st.summary.system, st.summary.branch.as_str()),
+            ("hg", "main")
+        );
+        assert_eq!(
+            st.get(&d.join("a.txt")).map(|f| f.kind),
+            Some(Kind::Modified)
+        );
+        assert!(
+            st.prompt(&crate::config::Glyphs::ascii())
+                .starts_with("hg: main")
+        );
         let at = crate::history::split(&d.join("a.txt").join(crate::history::MARKER)).unwrap();
         let list = crate::history::list(&at.target.join(crate::history::MARKER), &at).unwrap();
         assert_eq!(list.len(), 3, "{list:?}");
         assert!(list[1].name.ends_with("second") && list[2].name.ends_with("first one"));
         let first = list[2].path.clone();
-        let names: Vec<String> = crate::history::list(&first, &crate::history::split(&first).unwrap()).unwrap().into_iter().map(|e| e.name).collect();
+        let names: Vec<String> =
+            crate::history::list(&first, &crate::history::split(&first).unwrap())
+                .unwrap()
+                .into_iter()
+                .map(|e| e.name)
+                .collect();
         assert_eq!(names, ["..", "a.txt", "sub"]);
         let at = crate::history::split(&first.join("a.txt")).unwrap();
         assert_eq!(crate::history::read(&at, 100).unwrap().0, b"a\n");
@@ -1332,7 +1598,10 @@ mod tests {
         assert_eq!(names, ["main", "old", "default"]);
         assert!(b[0].current);
         let list = crate::history::path_of(&d, crate::history::View::Branches);
-        assert!(crate::branches::switch(&list, "old").is_err(), "a change would be lost");
+        assert!(
+            crate::branches::switch(&list, "old").is_err(),
+            "a change would be lost"
+        );
         std::fs::write(d.join("a.txt"), "a\nc\n").unwrap();
         crate::branches::switch(&list, "old").expect("switch");
         assert_eq!(std::fs::read(d.join("a.txt")).unwrap(), b"a\n");
@@ -1344,7 +1613,6 @@ mod tests {
         std::fs::remove_dir_all(top).unwrap();
     }
 
-
     /// The last commit of each entry, and the commits for Find, from Mercurial and from
     /// Jujutsu with no `.git` of its own: each entry its newest commit, a folder's by what
     /// changed below it, the search text naming the commit and its files, and a history that
@@ -1355,18 +1623,41 @@ mod tests {
             assert_eq!(of(d).name(), system);
             let lasts = crate::history::last_changes(d).expect("lasts");
             let subject = |n: &str| lasts.get(n).cloned().flatten().map(|l| l.subject);
-            assert_eq!(subject("a.txt").as_deref(), Some("second"), "{system}: {lasts:?}");
+            assert_eq!(
+                subject("a.txt").as_deref(),
+                Some("second"),
+                "{system}: {lasts:?}"
+            );
             assert_eq!(subject("sub").as_deref(), Some("first one"), "{system}");
             let inner = crate::history::last_changes(&d.join("sub")).expect("sub");
-            assert_eq!(inner.get("b.txt").cloned().flatten().map(|l| l.author).as_deref(), Some("Ada"), "{system}");
+            assert_eq!(
+                inner
+                    .get("b.txt")
+                    .cloned()
+                    .flatten()
+                    .map(|l| l.author)
+                    .as_deref(),
+                Some("Ada"),
+                "{system}"
+            );
             let (head, _) = crate::history::head(d, None).expect("head");
             let all = crate::history::for_search(d, &head, None, 10).unwrap();
             assert_eq!(all.len(), 2, "{system}: {all:?}");
-            assert!(all[0].2.starts_with("commit ") && all[0].2.contains("· Ada ·"), "{system}: {all:?}");
-            assert!(all[0].2.contains("\nsecond") && all[0].2.contains("\na.txt"), "{system}: {all:?}");
+            assert!(
+                all[0].2.starts_with("commit ") && all[0].2.contains("· Ada ·"),
+                "{system}: {all:?}"
+            );
+            assert!(
+                all[0].2.contains("\nsecond") && all[0].2.contains("\na.txt"),
+                "{system}: {all:?}"
+            );
             assert!(all[1].2.contains("sub/b.txt") && all[1].1 > 0, "{system}");
             let first = all[1].0.clone();
-            assert_eq!(crate::history::head(d, Some(&first)), Some((head.clone(), true)), "{system}");
+            assert_eq!(
+                crate::history::head(d, Some(&first)),
+                Some((head.clone(), true)),
+                "{system}"
+            );
             let new = crate::history::for_search(d, &head, Some(&first), 10).unwrap();
             assert_eq!(new.len(), 1, "{system}");
         };
@@ -1421,7 +1712,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&top);
         std::fs::create_dir_all(top.join(".hg")).unwrap();
         let list = crate::history::path_of(&top, crate::history::View::Branches);
-        let at = At { target: top.clone(), base: top.clone(), commit: Some("abc".into()), inner: String::new(), view: crate::history::View::History, scope: crate::history::Scope::Branch };
+        let at = At {
+            target: top.clone(),
+            base: top.clone(),
+            commit: Some("abc".into()),
+            inner: String::new(),
+            view: crate::history::View::History,
+            scope: crate::history::Scope::Branch,
+        };
         let missing = |e: io::Error| assert_eq!(e.kind(), io::ErrorKind::NotFound, "{e}");
         assert_eq!(of(&top).name(), "hg");
         missing(Hg.log(&top, ".", 10).unwrap_err());
@@ -1432,10 +1730,12 @@ mod tests {
         missing(Hg.tree(&top, "abc", "").unwrap_err());
         missing(Hg.read(&top, "abc", "a", 10).unwrap_err());
         missing(Hg.diff(&top, "abc", "").unwrap_err());
-        missing(Hg.export(&at, "abc", &top.join("out"), u64::MAX).unwrap_err());
+        missing(
+            Hg.export(&at, "abc", &top.join("out"), u64::MAX)
+                .unwrap_err(),
+        );
         missing(crate::branches::switch(&list, "main").unwrap_err());
         NO_HG.with(|n| n.set(false));
         std::fs::remove_dir_all(top).unwrap();
     }
-
 }

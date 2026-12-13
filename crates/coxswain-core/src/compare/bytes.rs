@@ -65,14 +65,26 @@ impl Bytes {
     /// Start counting the bytes that differ, on a thread that ends when `stop` is set.
     pub fn count(&self, stop: Arc<AtomicBool>) {
         let (paths, len) = (self.paths.clone(), self.len);
-        let (differ, first, done, finished) = (self.differ.clone(), self.first.clone(), self.done.clone(), self.finished.clone());
+        let (differ, first, done, finished) = (
+            self.differ.clone(),
+            self.first.clone(),
+            self.done.clone(),
+            self.finished.clone(),
+        );
         std::thread::spawn(move || {
-            let (Ok(mut fa), Ok(mut fb)) = (std::fs::File::open(&paths[0]), std::fs::File::open(&paths[1])) else { return };
+            let (Ok(mut fa), Ok(mut fb)) = (
+                std::fs::File::open(&paths[0]),
+                std::fs::File::open(&paths[1]),
+            ) else {
+                return;
+            };
             let short = len[0].min(len[1]);
             let mut at = 0u64;
             while at < short && !stop.load(Ordering::Relaxed) {
                 let n = CHUNK.min((short - at) as usize);
-                let (Ok(x), Ok(y)) = (read_at(&mut fa, at, n), read_at(&mut fb, at, n)) else { return };
+                let (Ok(x), Ok(y)) = (read_at(&mut fa, at, n), read_at(&mut fb, at, n)) else {
+                    return;
+                };
                 let mut d = 0;
                 for (i, (p, q)) in x.iter().zip(&y).enumerate() {
                     if p != q {
@@ -122,16 +134,29 @@ impl Bytes {
             *s = read_at(&mut std::fs::File::open(p)?, at, want)?;
         }
         let rows = (0..n as u64).map(|r| {
-            let cut = |v: &Vec<u8>| v.get((r * WIDTH) as usize..).map(|t| t[..t.len().min(WIDTH as usize)].to_vec()).unwrap_or_default();
-            HexRow { offset: at + r * WIDTH, left: cut(&sides[0]), right: cut(&sides[1]) }
+            let cut = |v: &Vec<u8>| {
+                v.get((r * WIDTH) as usize..)
+                    .map(|t| t[..t.len().min(WIDTH as usize)].to_vec())
+                    .unwrap_or_default()
+            };
+            HexRow {
+                offset: at + r * WIDTH,
+                left: cut(&sides[0]),
+                right: cut(&sides[1]),
+            }
         });
-        Ok(rows.take_while(|r| !(r.left.is_empty() && r.right.is_empty())).collect())
+        Ok(rows
+            .take_while(|r| !(r.left.is_empty() && r.right.is_empty()))
+            .collect())
     }
 
     /// The row of the next byte that differs after row `row` (before it, `back`), read a
     /// megabyte at a time until one is found or `stop` is set.
     pub fn next(&self, row: u64, back: bool, stop: &AtomicBool) -> std::io::Result<Option<u64>> {
-        let (mut fa, mut fb) = (std::fs::File::open(&self.paths[0])?, std::fs::File::open(&self.paths[1])?);
+        let (mut fa, mut fb) = (
+            std::fs::File::open(&self.paths[0])?,
+            std::fs::File::open(&self.paths[1])?,
+        );
         let short = self.len[0].min(self.len[1]);
         let long = self.len[0].max(self.len[1]);
         if !back {
@@ -146,7 +171,9 @@ impl Bytes {
             }
             // Past the end of the shorter side every byte differs.
             let r = (short / WIDTH).max(row + 1);
-            return Ok((long > short && r * WIDTH < long && !stop.load(Ordering::Relaxed)).then_some(r));
+            return Ok(
+                (long > short && r * WIDTH < long && !stop.load(Ordering::Relaxed)).then_some(r),
+            );
         }
         let mut end = (row * WIDTH).min(long);
         if end > short {
@@ -189,7 +216,10 @@ mod tests {
         assert_eq!((c.differ, c.first), (3, Some(40)));
         assert_eq!(bytes.rows_total(), 7);
         let rows = bytes.rows(6, 4).unwrap();
-        assert_eq!((rows.len(), rows[0].left.len(), rows[0].right.len()), (1, 4, 6));
+        assert_eq!(
+            (rows.len(), rows[0].left.len(), rows[0].right.len()),
+            (1, 4, 6)
+        );
         assert_eq!(bytes.next(0, false, &stop).unwrap(), Some(2));
         assert_eq!(bytes.next(2, false, &stop).unwrap(), Some(6));
         assert_eq!(bytes.next(6, true, &stop).unwrap(), Some(2));

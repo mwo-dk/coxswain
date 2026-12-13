@@ -44,21 +44,32 @@ fn fstat(fd: RawFd) -> std::io::Result<Stat> {
 fn owned(fd: RawFd) -> std::io::Result<OwnedFd> {
     if fd < 0 {
         let e = last();
-        return Err(if e.raw_os_error() == Some(libc::ELOOP) { other(t!("pinned.link")) } else { e });
+        return Err(if e.raw_os_error() == Some(libc::ELOOP) {
+            other(t!("pinned.link"))
+        } else {
+            e
+        });
     }
     // SAFETY: just opened, owned here.
     Ok(unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
-const DIR_FLAGS: libc::c_int = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC;
+const DIR_FLAGS: libc::c_int =
+    libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC;
 
 /// A name of its own beside `name`, for a file being written (process, time, a count).
 fn temp_name(name: &OsStr) -> CString {
     static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let stem: String = name.to_string_lossy().chars().take(40).collect();
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos())
+        .unwrap_or(0);
     let n = N.fetch_add(1, Ordering::Relaxed);
-    CString::new(format!(".{stem}.coxswain-{}-{nanos}-{n}.tmp", crate::spill::run()).replace('\0', "")).unwrap_or_default()
+    CString::new(
+        format!(".{stem}.coxswain-{}-{nanos}-{n}.tmp", crate::spill::run()).replace('\0', ""),
+    )
+    .unwrap_or_default()
 }
 
 impl Dir {
@@ -68,12 +79,16 @@ impl Dir {
         let real = std::fs::canonicalize(path)?;
         let p = CString::new(real.as_os_str().as_bytes()).map_err(std::io::Error::other)?;
         // SAFETY: a NUL-terminated path.
-        Ok(Dir { fd: owned(unsafe { libc::open(p.as_ptr(), DIR_FLAGS) })? })
+        Ok(Dir {
+            fd: owned(unsafe { libc::open(p.as_ptr(), DIR_FLAGS) })?,
+        })
     }
 
     /// The same folder, a handle of its own.
     pub fn try_clone(&self) -> std::io::Result<Dir> {
-        Ok(Dir { fd: self.fd.try_clone()? })
+        Ok(Dir {
+            fd: self.fd.try_clone()?,
+        })
     }
 
     /// Whether this folder is no longer in the folder `other` (it was moved elsewhere): its
@@ -98,7 +113,15 @@ impl Dir {
         // SAFETY: zeroes are a valid stat, which fstatat fills in.
         let mut st: libc::stat = unsafe { std::mem::zeroed() };
         // SAFETY: an open folder, a NUL-terminated name, `st` ours to fill.
-        if unsafe { libc::fstatat(self.fd.as_raw_fd(), n.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } != 0 {
+        if unsafe {
+            libc::fstatat(
+                self.fd.as_raw_fd(),
+                n.as_ptr(),
+                &mut st,
+                libc::AT_SYMLINK_NOFOLLOW,
+            )
+        } != 0
+        {
             return Err(last());
         }
         Ok(from_stat(&st))
@@ -112,7 +135,13 @@ impl Dir {
         // SAFETY: an open folder and a NUL-terminated name; never a link, never blocking.
         let fd = owned(unsafe { libc::openat(self.fd.as_raw_fd(), n.as_ptr(), DIR_FLAGS) })?;
         let s = fstat(fd.as_raw_fd())?;
-        if s.kind != Kind::Dir || if same_file { !s.id.same_file(&want) } else { s.id != want } {
+        if s.kind != Kind::Dir
+            || if same_file {
+                !s.id.same_file(&want)
+            } else {
+                s.id != want
+            }
+        {
             return Err(changed());
         }
         Ok(Dir { fd })
@@ -168,8 +197,24 @@ impl Dir {
         }
         let n = c(name)?;
         // SAFETY: an open folder and a NUL-terminated name.
-        let fd = unsafe { libc::openat(self.fd.as_raw_fd(), n.as_ptr(), libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_CLOEXEC) };
-        let f = std::fs::File::from(owned(fd).map_err(|e| if e.raw_os_error() == Some(libc::EACCES) { other(t!("pinned.no_open")) } else { e })?);
+        let fd = unsafe {
+            libc::openat(
+                self.fd.as_raw_fd(),
+                n.as_ptr(),
+                libc::O_RDONLY
+                    | libc::O_NOFOLLOW
+                    | libc::O_NONBLOCK
+                    | libc::O_NOCTTY
+                    | libc::O_CLOEXEC,
+            )
+        };
+        let f = std::fs::File::from(owned(fd).map_err(|e| {
+            if e.raw_os_error() == Some(libc::EACCES) {
+                other(t!("pinned.no_open"))
+            } else {
+                e
+            }
+        })?);
         let s = fstat(f.as_raw_fd())?;
         if s.kind != Kind::File || s.id != want {
             return Err(changed());
@@ -186,7 +231,14 @@ impl Dir {
         let n = c(name)?;
         let mut buf = vec![0u8; 4096];
         // SAFETY: an open folder, a NUL-terminated name, and a buffer of that length.
-        let len = unsafe { libc::readlinkat(self.fd.as_raw_fd(), n.as_ptr(), buf.as_mut_ptr().cast(), buf.len()) };
+        let len = unsafe {
+            libc::readlinkat(
+                self.fd.as_raw_fd(),
+                n.as_ptr(),
+                buf.as_mut_ptr().cast(),
+                buf.len(),
+            )
+        };
         if len < 0 {
             return Err(last());
         }
@@ -204,7 +256,14 @@ impl Dir {
 
     /// Two entries here the same, without following a link: links by where they point, files
     /// by their bytes (read through their handles, a megabyte at a time).
-    pub fn same_bytes(&self, name: &OsStr, a: Id, there: &Dir, b: Id, stop: &AtomicBool) -> std::io::Result<bool> {
+    pub fn same_bytes(
+        &self,
+        name: &OsStr,
+        a: Id,
+        there: &Dir,
+        b: Id,
+        stop: &AtomicBool,
+    ) -> std::io::Result<bool> {
         let (mut fa, _) = self.open_file(name, a)?;
         let (mut fb, _) = there.open_file(name, b)?;
         let (mut x, mut y) = (vec![0u8; 1 << 20], vec![0u8; 1 << 20]);
@@ -227,12 +286,25 @@ impl Dir {
     /// `was`'s permission bits (not set-user or set-group ID) and times, then linked in under
     /// `name` only while nothing is there. Stopped half way, nothing is left. What it is now,
     /// and that it got all `was` carries (as on Windows, where that may fall short).
-    pub fn create_file(&self, name: &OsStr, from: &mut std::fs::File, was: &Stat, stop: &AtomicBool) -> std::io::Result<(Stat, bool)> {
+    pub fn create_file(
+        &self,
+        name: &OsStr,
+        from: &mut std::fs::File,
+        was: &Stat,
+        stop: &AtomicBool,
+    ) -> std::io::Result<(Stat, bool)> {
         let n = c(name)?;
         let tmp = temp_name(name);
         let dir = self.fd.as_raw_fd();
         // SAFETY: an open folder and a NUL-terminated name; a new file only.
-        let fd = unsafe { libc::openat(dir, tmp.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC, 0o600 as libc::c_uint) };
+        let fd = unsafe {
+            libc::openat(
+                dir,
+                tmp.as_ptr(),
+                libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                0o600 as libc::c_uint,
+            )
+        };
         let mut f = std::fs::File::from(owned(fd)?);
         let done = (|| {
             let mut buf = vec![0u8; 1 << 20];
@@ -278,7 +350,17 @@ impl Dir {
         }
         // No hard links here (FAT, some network file systems; Android refuses them with EACCES):
         // renamed in, while the name is free.
-        if !e.raw_os_error().is_some_and(|n| [libc::EPERM, libc::EACCES, libc::ENOTSUP, libc::EOPNOTSUPP, libc::EMLINK, libc::ENOSYS].contains(&n)) {
+        if !e.raw_os_error().is_some_and(|n| {
+            [
+                libc::EPERM,
+                libc::EACCES,
+                libc::ENOTSUP,
+                libc::EOPNOTSUPP,
+                libc::EMLINK,
+                libc::ENOSYS,
+            ]
+            .contains(&n)
+        }) {
             return Err(e);
         }
         rename_new(dir, tmp, dir, name)
@@ -292,7 +374,11 @@ impl Dir {
         // SAFETY: an open folder and a NUL-terminated name.
         if unsafe { libc::mkdirat(self.fd.as_raw_fd(), n.as_ptr(), 0o700) } != 0 {
             let e = last();
-            return Err(if e.raw_os_error() == Some(libc::EEXIST) { other(t!("sync.taken")) } else { e });
+            return Err(if e.raw_os_error() == Some(libc::EEXIST) {
+                other(t!("sync.taken"))
+            } else {
+                e
+            });
         }
         let opened = (|| {
             // SAFETY: as above; never a link, never blocking.
@@ -300,7 +386,8 @@ impl Dir {
             let s = fstat(fd.as_raw_fd())?;
             let d = Dir { fd };
             // SAFETY: geteuid has no preconditions.
-            if s.kind != Kind::Dir || s.uid != unsafe { libc::geteuid() } || !d.names()?.is_empty() {
+            if s.kind != Kind::Dir || s.uid != unsafe { libc::geteuid() } || !d.names()?.is_empty()
+            {
                 return Err(changed());
             }
             Ok(d)
@@ -308,7 +395,10 @@ impl Dir {
         if opened.is_err() {
             // The folder just made is not left behind: only an empty one of this user's goes.
             // SAFETY: geteuid has no preconditions.
-            if self.stat_at(name).is_ok_and(|s| s.kind == Kind::Dir && s.uid == unsafe { libc::geteuid() }) {
+            if self
+                .stat_at(name)
+                .is_ok_and(|s| s.kind == Kind::Dir && s.uid == unsafe { libc::geteuid() })
+            {
                 // SAFETY: an open folder and a NUL-terminated name; only an empty folder goes.
                 unsafe { libc::unlinkat(self.fd.as_raw_fd(), n.as_ptr(), libc::AT_REMOVEDIR) };
             }
@@ -326,7 +416,9 @@ impl Dir {
     pub fn writable(&self) -> std::io::Result<()> {
         let mode = self.stat()?.mode;
         // SAFETY: an open folder, and its bits.
-        if mode & 0o200 == 0 && unsafe { libc::fchmod(self.fd.as_raw_fd(), (mode | 0o200) as libc::mode_t) } != 0 {
+        if mode & 0o200 == 0
+            && unsafe { libc::fchmod(self.fd.as_raw_fd(), (mode | 0o200) as libc::mode_t) } != 0
+        {
             return Err(last());
         }
         Ok(())
@@ -339,7 +431,11 @@ impl Dir {
         // SAFETY: a NUL-terminated target, an open folder and a NUL-terminated name.
         if unsafe { libc::symlinkat(to.as_ptr(), self.fd.as_raw_fd(), n.as_ptr()) } != 0 {
             let e = last();
-            return Err(if e.raw_os_error() == Some(libc::EEXIST) { other(t!("sync.taken")) } else { e });
+            return Err(if e.raw_os_error() == Some(libc::EEXIST) {
+                other(t!("sync.taken"))
+            } else {
+                e
+            });
         }
         // The link made here, nothing swapped in since: only that is recorded (undo removes it).
         let s = self.stat_at(name)?;
@@ -362,9 +458,22 @@ impl Dir {
         self.move_checked(name, want, true, to, new)
     }
 
-    fn move_checked(&self, name: &OsStr, want: Id, same_file: bool, to: &Dir, new: &OsStr) -> std::io::Result<()> {
+    fn move_checked(
+        &self,
+        name: &OsStr,
+        want: Id,
+        same_file: bool,
+        to: &Dir,
+        new: &OsStr,
+    ) -> std::io::Result<()> {
         let (n, m) = (c(name)?, c(new)?);
-        let ok = |s: &Stat| if same_file { s.id.same_file(&want) } else { s.id == want };
+        let ok = |s: &Stat| {
+            if same_file {
+                s.id.same_file(&want)
+            } else {
+                s.id == want
+            }
+        };
         if !ok(&self.stat_at(name)?) {
             return Err(changed());
         }
@@ -383,11 +492,17 @@ impl Dir {
     pub fn remove(&self, name: &OsStr, want: &Stat) -> std::io::Result<()> {
         let n = c(name)?;
         let s = self.stat_at(name)?;
-        let same = s.id.same_file(&want.id) && s.kind == want.kind && (s.kind == Kind::Dir || (s.size, s.modified) == (want.size, want.modified));
+        let same = s.id.same_file(&want.id)
+            && s.kind == want.kind
+            && (s.kind == Kind::Dir || (s.size, s.modified) == (want.size, want.modified));
         if !same {
             return Err(changed());
         }
-        let flag = if s.kind == Kind::Dir { libc::AT_REMOVEDIR } else { 0 };
+        let flag = if s.kind == Kind::Dir {
+            libc::AT_REMOVEDIR
+        } else {
+            0
+        };
         // SAFETY: an open folder and a NUL-terminated name; never follows a link.
         if unsafe { libc::unlinkat(self.fd.as_raw_fd(), n.as_ptr(), flag) } != 0 {
             return Err(last());
@@ -404,7 +519,17 @@ fn rename_new(a: RawFd, from: &CStr, b: RawFd, to: &CStr) -> std::io::Result<()>
     {
         // The system call itself: the static musl build's C library has no renameat2.
         // SAFETY: two open folders and two NUL-terminated names; never over what is there.
-        if unsafe { libc::syscall(libc::SYS_renameat2, a, from.as_ptr(), b, to.as_ptr(), libc::RENAME_NOREPLACE) } == 0 {
+        if unsafe {
+            libc::syscall(
+                libc::SYS_renameat2,
+                a,
+                from.as_ptr(),
+                b,
+                to.as_ptr(),
+                libc::RENAME_NOREPLACE,
+            )
+        } == 0
+        {
             return Ok(());
         }
         let e = last();
@@ -448,7 +573,8 @@ fn rename_new(a: RawFd, from: &CStr, b: RawFd, to: &CStr) -> std::io::Result<()>
 fn set_owner_bits(fd: RawFd, was: &Stat) -> std::io::Result<()> {
     let mut mode = was.mode & 0o1777;
     // SAFETY: an open entry; the owner left as it is.
-    let grouped = fstat(fd)?.gid == was.gid || unsafe { libc::fchown(fd, u32::MAX as libc::uid_t, was.gid as libc::gid_t) } == 0;
+    let grouped = fstat(fd)?.gid == was.gid
+        || unsafe { libc::fchown(fd, u32::MAX as libc::uid_t, was.gid as libc::gid_t) } == 0;
     if !grouped || fstat(fd)?.gid != was.gid {
         mode &= !0o070;
     }
@@ -460,7 +586,10 @@ fn set_owner_bits(fd: RawFd, was: &Stat) -> std::io::Result<()> {
 }
 
 fn set_times(fd: RawFd, was: &Stat) -> std::io::Result<()> {
-    let ts = |(s, n): (i64, u32)| libc::timespec { tv_sec: s as libc::time_t, tv_nsec: n as _ };
+    let ts = |(s, n): (i64, u32)| libc::timespec {
+        tv_sec: s as libc::time_t,
+        tv_nsec: n as _,
+    };
     let times = [ts(was.accessed), ts(was.modified)];
     // SAFETY: an open entry, and two times.
     if unsafe { libc::futimens(fd, times.as_ptr()) } != 0 {

@@ -61,13 +61,22 @@ pub fn rewrite(text: &str) -> Result<Option<(String, Vec<String>)>, String> {
 /// `ffmpeg` …) becomes `[preview.tools]` by kind (`latex`, `diagrams`, `video`). A kind
 /// chosen already keeps its choice; `auto` was the default, so it goes.
 fn prefer_tool(doc: &mut DocumentMut, said: &mut Vec<String>) {
-    let Some(preview) = doc.get_mut("preview").and_then(Item::as_table_like_mut) else { return };
-    let Some(old) = preview.remove("prefer_tool") else { return };
+    let Some(preview) = doc.get_mut("preview").and_then(Item::as_table_like_mut) else {
+        return;
+    };
+    let Some(old) = preview.remove("prefer_tool") else {
+        return;
+    };
     let moved: Vec<(String, String)> = old
         .as_table_like()
         .map(|t| {
             t.iter()
-                .filter_map(|(tool, v)| Some((crate::preview_tools::kind_of(tool)?.id.to_string(), v.as_str()?.to_string())))
+                .filter_map(|(tool, v)| {
+                    Some((
+                        crate::preview_tools::kind_of(tool)?.id.to_string(),
+                        v.as_str()?.to_string(),
+                    ))
+                })
                 .filter(|(_, v)| crate::preview_tools::CHOICES.contains(&v.as_str()))
                 .collect()
         })
@@ -90,7 +99,11 @@ fn prefer_tool(doc: &mut DocumentMut, said: &mut Vec<String>) {
 }
 
 /// (table, old switch, its module): the switches 2.37 folded into modules.
-pub const SWITCHES: &[(Option<&str>, &str, &str)] = &[(None, "bom_viewer", "bom"), (None, "provenance_viewer", "provenance"), (Some("preview"), "ebooks", "ebooks")];
+pub const SWITCHES: &[(Option<&str>, &str, &str)] = &[
+    (None, "bom_viewer", "bom"),
+    (None, "provenance_viewer", "provenance"),
+    (Some("preview"), "ebooks", "ebooks"),
+];
 
 /// 2.37 turned the older switches into modules: each goes, and one that was `false` puts its
 /// module in `[modules] off` (kept there if it is already). `true`, the default, just goes:
@@ -105,23 +118,53 @@ fn switches(doc: &mut DocumentMut, said: &mut Vec<String>) {
             None => Some(doc.as_table_mut() as &mut dyn TableLike),
             Some(t) => doc.get_mut(t).and_then(Item::as_table_like_mut),
         };
-        let Some(old) = t.and_then(|t| take(t, key, table.is_none())) else { continue };
+        let Some(old) = t.and_then(|t| take(t, key, table.is_none())) else {
+            continue;
+        };
         notes.push_str(old.1.as_deref().unwrap_or(""));
         // `preview = { ebooks = false }` left empty goes, its comments kept like a top-level key's.
-        if let Some(name) = table.filter(|n| doc.get(n).and_then(Item::as_inline_table).is_some_and(|t| t.is_empty())) {
-            let on_line = doc.get(name).and_then(Item::as_inline_table).and_then(|t| t.decor().suffix()).and_then(|s| s.as_str()).map(str::trim).filter(|s| s.starts_with('#')).map(|s| format!("{s}\n"));
+        if let Some(name) = table.filter(|n| {
+            doc.get(n)
+                .and_then(Item::as_inline_table)
+                .is_some_and(|t| t.is_empty())
+        }) {
+            let on_line = doc
+                .get(name)
+                .and_then(Item::as_inline_table)
+                .and_then(|t| t.decor().suffix())
+                .and_then(|s| s.as_str())
+                .map(str::trim)
+                .filter(|s| s.starts_with('#'))
+                .map(|s| format!("{s}\n"));
             if let Some((_, note)) = take(doc.as_table_mut(), name, true) {
                 notes.push_str(note.as_deref().unwrap_or(""));
             }
             notes.push_str(on_line.as_deref().unwrap_or(""));
         }
         // A `[preview]` with nothing left in it is not written as an empty header.
-        if let Some(name) = table.filter(|n| doc.get(n).and_then(Item::as_table).is_some_and(|t| t.get_values().is_empty())) {
+        if let Some(name) = table.filter(|n| {
+            doc.get(n)
+                .and_then(Item::as_table)
+                .is_some_and(|t| t.get_values().is_empty())
+        }) {
             // Its comments, above the header and on its line, go on to the table after it.
             if let Some(t) = doc.get(name).and_then(Item::as_table) {
-                let above = t.decor().prefix().and_then(|p| p.as_str()).filter(|p| p.contains('#')).unwrap_or("");
-                let on_line = t.decor().suffix().and_then(|s| s.as_str()).map(str::trim).filter(|s| s.starts_with('#'));
-                let note = format!("{above}{}", on_line.map_or(String::new(), |s| format!("{s}\n")));
+                let above = t
+                    .decor()
+                    .prefix()
+                    .and_then(|p| p.as_str())
+                    .filter(|p| p.contains('#'))
+                    .unwrap_or("");
+                let on_line = t
+                    .decor()
+                    .suffix()
+                    .and_then(|s| s.as_str())
+                    .map(str::trim)
+                    .filter(|s| s.starts_with('#'));
+                let note = format!(
+                    "{above}{}",
+                    on_line.map_or(String::new(), |s| format!("{s}\n"))
+                );
                 if !note.is_empty() {
                     hidden.push((name, note));
                 }
@@ -137,11 +180,16 @@ fn switches(doc: &mut DocumentMut, said: &mut Vec<String>) {
             said.push(format!("{name} = false → [modules] off = [\"{module}\"]"));
         } else {
             // `[modules] off` is there but no list: said, for the user to do.
-            said.push(format!("{name} = false (add \"{module}\" to [modules] off yourself)"));
+            said.push(format!(
+                "{name} = false (add \"{module}\" to [modules] off yourself)"
+            ));
         }
     }
     for (name, note) in hidden {
-        let after = doc.get(name).and_then(Item::as_table).map(|t| t as *const Table);
+        let after = doc
+            .get(name)
+            .and_then(Item::as_table)
+            .map(|t| t as *const Table);
         put_above_next(doc, after, note);
     }
     if !notes.is_empty() {
@@ -155,8 +203,16 @@ fn turn_off(doc: &mut DocumentMut, module: &str) -> bool {
     if !doc.contains_key("modules") {
         doc.insert("modules", Item::Table(toml_edit::Table::new()));
     }
-    let Some(modules) = doc.get_mut("modules").and_then(Item::as_table_like_mut) else { return false };
-    let Some(list) = modules.entry("off").or_insert(toml_edit::value(toml_edit::Array::new())).as_array_mut() else { return false };
+    let Some(modules) = doc.get_mut("modules").and_then(Item::as_table_like_mut) else {
+        return false;
+    };
+    let Some(list) = modules
+        .entry("off")
+        .or_insert(toml_edit::value(toml_edit::Array::new()))
+        .as_array_mut()
+    else {
+        return false;
+    };
     if !list.iter().any(|v| v.as_str() == Some(module)) {
         list.push(module);
     }
@@ -167,14 +223,30 @@ fn turn_off(doc: &mut DocumentMut, module: &str) -> bool {
 /// the value after it, or, with none, back to the caller (`put_above_next`). Without `carry` (in a
 /// table, where it was about that key alone) it goes with the key.
 fn take(t: &mut dyn TableLike, key: &str, carry: bool) -> Option<(Item, Option<String>)> {
-    let names: Vec<String> = t.iter().filter(|(k, i)| *k == key || i.is_value()).map(|(k, _)| k.to_string()).collect();
+    let names: Vec<String> = t
+        .iter()
+        .filter(|(k, i)| *k == key || i.is_value())
+        .map(|(k, _)| k.to_string())
+        .collect();
     let at = names.iter().position(|n| n == key)?;
-    let note = t.key(key).and_then(|k| k.leaf_decor().prefix()).and_then(|p| p.as_str()).filter(|p| carry && p.contains('#')).map(str::to_string);
+    let note = t
+        .key(key)
+        .and_then(|k| k.leaf_decor().prefix())
+        .and_then(|p| p.as_str())
+        .filter(|p| carry && p.contains('#'))
+        .map(str::to_string);
     let item = t.remove(key)?;
-    let Some(note) = note else { return Some((item, None)) };
+    let Some(note) = note else {
+        return Some((item, None));
+    };
     match names.get(at + 1).and_then(|n| t.key_mut(n)) {
         Some(mut next) => {
-            let was = next.leaf_decor().prefix().and_then(|p| p.as_str()).unwrap_or("").to_string();
+            let was = next
+                .leaf_decor()
+                .prefix()
+                .and_then(|p| p.as_str())
+                .unwrap_or("")
+                .to_string();
             next.leaf_decor_mut().set_prefix(format!("{note}{was}"));
             Some((item, None))
         }
@@ -187,11 +259,21 @@ fn take(t: &mut dyn TableLike, key: &str, carry: bool) -> Option<(Item, Option<S
 /// file's end.
 fn put_above_next(doc: &mut DocumentMut, after: Option<*const Table>, note: String) {
     let order = printed(doc.as_table());
-    let from = after.and_then(|a| order.iter().position(|&(_, _, t)| std::ptr::eq(t, a))).map_or(0, |i| i + 1);
-    let target = order[from..].iter().find(|(_, shown, _)| *shown).map(|&(n, _, _)| n);
+    let from = after
+        .and_then(|a| order.iter().position(|&(_, _, t)| std::ptr::eq(t, a)))
+        .map_or(0, |i| i + 1);
+    let target = order[from..]
+        .iter()
+        .find(|(_, shown, _)| *shown)
+        .map(|&(n, _, _)| n);
     match target.and_then(|n| nth_mut(doc.as_table_mut(), &mut { n })) {
         Some(t) => {
-            let was = t.decor().prefix().and_then(|p| p.as_str()).unwrap_or("").to_string();
+            let was = t
+                .decor()
+                .prefix()
+                .and_then(|p| p.as_str())
+                .unwrap_or("")
+                .to_string();
             t.decor_mut().set_prefix(format!("{note}{was}"));
         }
         None => {
@@ -235,7 +317,10 @@ fn printed(root: &Table) -> Vec<(usize, bool, &Table)> {
         })
         .collect();
     order.sort_by_key(|o| o.0);
-    order.into_iter().map(|(_, n, shown, t)| (n, shown, t)).collect()
+    order
+        .into_iter()
+        .map(|(_, n, shown, t)| (n, shown, t))
+        .collect()
 }
 
 /// The `n`th table of `printed`'s walk.
@@ -339,9 +424,18 @@ max_results = 500
         let (new, said) = rewrite(old).unwrap().unwrap();
         assert_eq!(said, ["[preview] prefer_tool → tools"]);
         let cfg = crate::config::Config::parse(&new).unwrap();
-        assert_eq!(cfg.preview.tools.get("diagrams").map(String::as_str), Some("container"));
-        assert_eq!(cfg.preview.tools.get("video").map(String::as_str), Some("local"));
-        assert!(!cfg.preview.tools.contains_key("latex"), "auto was the default");
+        assert_eq!(
+            cfg.preview.tools.get("diagrams").map(String::as_str),
+            Some("container")
+        );
+        assert_eq!(
+            cfg.preview.tools.get("video").map(String::as_str),
+            Some("local")
+        );
+        assert!(
+            !cfg.preview.tools.contains_key("latex"),
+            "auto was the default"
+        );
         assert!(!new.contains("prefer_tool"), "{new}");
         assert!(rewrite(&new).unwrap().is_none(), "once");
         let inline = "[preview]\nprefer_tool = { ocrmypdf = \"container\" }\n";
@@ -354,7 +448,14 @@ max_results = 500
         // false: its module off; true or absent: nothing but the key gone.
         let old = "# mine\nbom_viewer = false\nprovenance_viewer = true\n\n[preview]\nebooks = false  # no calibre\ntimeout = 60\n";
         let (new, said) = rewrite(old).unwrap().unwrap();
-        assert_eq!(said, ["bom_viewer = false → [modules] off = [\"bom\"]", "provenance_viewer (removed)", "[preview] ebooks = false → [modules] off = [\"ebooks\"]"]);
+        assert_eq!(
+            said,
+            [
+                "bom_viewer = false → [modules] off = [\"bom\"]",
+                "provenance_viewer (removed)",
+                "[preview] ebooks = false → [modules] off = [\"ebooks\"]"
+            ]
+        );
         let cfg = crate::config::Config::parse(&new).unwrap();
         assert_eq!(cfg.modules.off, ["bom", "ebooks"]);
         assert_eq!(cfg.preview.timeout, 60);
@@ -365,68 +466,169 @@ max_results = 500
         assert_eq!(rewrite(&new).unwrap(), None, "once");
 
         // true and absent turn nothing off; a module turned off already stays once.
-        let (new, _) = rewrite("bom_viewer = true\n[preview]\nebooks = true\n").unwrap().unwrap();
-        assert!(crate::config::Config::parse(&new).unwrap().modules.off.is_empty(), "{new}");
+        let (new, _) = rewrite("bom_viewer = true\n[preview]\nebooks = true\n")
+            .unwrap()
+            .unwrap();
+        assert!(
+            crate::config::Config::parse(&new)
+                .unwrap()
+                .modules
+                .off
+                .is_empty(),
+            "{new}"
+        );
         assert!(!new.contains("modules"), "{new}");
         assert_eq!(rewrite("[preview]\ntimeout = 60\n").unwrap(), None);
-        let (new, _) = rewrite("provenance_viewer = false\n[modules]\noff = [\"games\", \"provenance\"]\n").unwrap().unwrap();
-        assert_eq!(crate::config::Config::parse(&new).unwrap().modules.off, ["games", "provenance"]);
+        let (new, _) =
+            rewrite("provenance_viewer = false\n[modules]\noff = [\"games\", \"provenance\"]\n")
+                .unwrap()
+                .unwrap();
+        assert_eq!(
+            crate::config::Config::parse(&new).unwrap().modules.off,
+            ["games", "provenance"]
+        );
         // A heading over the only key of a file with no table: kept above the new [modules].
         let (new, _) = rewrite("# mine\nbom_viewer = false\n").unwrap().unwrap();
         assert!(new.starts_with("# mine\n"), "{new}");
         // [modules] off of another type: nothing lost without a word.
-        let (new, said) = rewrite("bom_viewer = false\n[modules]\noff = \"games\"\n").unwrap().unwrap();
-        assert_eq!(said, ["bom_viewer = false (add \"bom\" to [modules] off yourself)"], "{new}");
+        let (new, said) = rewrite("bom_viewer = false\n[modules]\noff = \"games\"\n")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            said,
+            ["bom_viewer = false (add \"bom\" to [modules] off yourself)"],
+            "{new}"
+        );
         // [preview] left empty is no empty header; a comment on ebooks goes with it.
-        let (new, _) = rewrite("[preview.tools]\noffice = \"local\"\n[preview]\n# cal\nebooks = false\n").unwrap().unwrap();
-        assert!(!new.contains("[preview]\n") && !new.contains("# cal"), "{new}");
-        assert_eq!(crate::config::Config::parse(&new).unwrap().preview.tools["office"], "local");
+        let (new, _) =
+            rewrite("[preview.tools]\noffice = \"local\"\n[preview]\n# cal\nebooks = false\n")
+                .unwrap()
+                .unwrap();
+        assert!(
+            !new.contains("[preview]\n") && !new.contains("# cal"),
+            "{new}"
+        );
+        assert_eq!(
+            crate::config::Config::parse(&new).unwrap().preview.tools["office"],
+            "local"
+        );
         // Comments survive, and a CRLF file stays CRLF: no table at all, and a [preview] whose only value was ebooks.
         for nl in ["\n", "\r\n"] {
             let fix = |t: &str| t.replace('\n', nl);
-            let (new, _) = rewrite(&fix("# heading\nbom_viewer = true\n")).unwrap().unwrap();
+            let (new, _) = rewrite(&fix("# heading\nbom_viewer = true\n"))
+                .unwrap()
+                .unwrap();
             assert_eq!(new, fix("# heading\n"), "{new:?}");
             assert_eq!(rewrite(&new).unwrap(), None, "once");
             let (new, _) = rewrite(&fix("# top\nbom_viewer = true\n\n# about preview\n[preview]\nebooks = true\n\n# about modules\n[modules]\noff = []\n")).unwrap().unwrap();
-            assert!(new.contains(&fix("# about preview\n")) && new.contains("# about modules") && new.contains("# top") && !new.contains("[preview]"), "{new:?}");
+            assert!(
+                new.contains(&fix("# about preview\n"))
+                    && new.contains("# about modules")
+                    && new.contains("# top")
+                    && !new.contains("[preview]"),
+                "{new:?}"
+            );
             assert_eq!(rewrite(&new).unwrap(), None, "once");
-            let (new, _) = rewrite(&fix("# about preview\n[preview]\nebooks = true\n")).unwrap().unwrap();
+            let (new, _) = rewrite(&fix("# about preview\n[preview]\nebooks = true\n"))
+                .unwrap()
+                .unwrap();
             assert_eq!(new, fix("# about preview\n"), "{new:?}");
-            let (new, _) = rewrite(&fix("# about preview\n[preview]\nebooks = true\n[themes.mine]\nfg = \"#fff\"\n")).unwrap().unwrap();
-            assert_eq!(new, fix("# about preview\n[themes.mine]\nfg = \"#fff\"\n"), "{new:?}");
-            let (new, _) = rewrite(&fix("# about preview\n[preview]\nebooks = true\n[preview.tools]\noffice = \"local\"\n")).unwrap().unwrap();
-            assert_eq!(new, fix("# about preview\n[preview.tools]\noffice = \"local\"\n"), "{new:?}");
+            let (new, _) = rewrite(&fix(
+                "# about preview\n[preview]\nebooks = true\n[themes.mine]\nfg = \"#fff\"\n",
+            ))
+            .unwrap()
+            .unwrap();
+            assert_eq!(
+                new,
+                fix("# about preview\n[themes.mine]\nfg = \"#fff\"\n"),
+                "{new:?}"
+            );
+            let (new, _) = rewrite(&fix(
+                "# about preview\n[preview]\nebooks = true\n[preview.tools]\noffice = \"local\"\n",
+            ))
+            .unwrap()
+            .unwrap();
+            assert_eq!(
+                new,
+                fix("# about preview\n[preview.tools]\noffice = \"local\"\n"),
+                "{new:?}"
+            );
             // A comment on the header's own line goes with the one above it.
-            let (new, _) = rewrite(&fix("[preview]  # x\nebooks = true\n[themes.mine]\nfg = \"#fff\"\n")).unwrap().unwrap();
+            let (new, _) = rewrite(&fix(
+                "[preview]  # x\nebooks = true\n[themes.mine]\nfg = \"#fff\"\n",
+            ))
+            .unwrap()
+            .unwrap();
             assert_eq!(new, fix("# x\n[themes.mine]\nfg = \"#fff\"\n"), "{new:?}");
             // A file's heading stays on top when the only table left is a sub-table of [preview].
             let (new, _) = rewrite(&fix("# top\nbom_viewer = true\n[preview]\nebooks = true\n[preview.tools]\noffice = \"local\"\n")).unwrap().unwrap();
-            assert_eq!(new, fix("# top\n[preview.tools]\noffice = \"local\"\n"), "{new:?}");
+            assert_eq!(
+                new,
+                fix("# top\n[preview.tools]\noffice = \"local\"\n"),
+                "{new:?}"
+            );
             assert_eq!(rewrite(&new).unwrap(), None, "once");
             // [preview.tools] made from prefer_tool is a table the comments go above too.
             let (new, _) = rewrite(&fix("# top\nbom_viewer = true\n# about preview\n[preview]\nprefer_tool = { d2 = \"container\" }\nebooks = true\n")).unwrap().unwrap();
             assert!(new.starts_with(&fix("# top\n# about preview\n")), "{new:?}");
             // [modules] made for ebooks = false: the comment goes above it, not below.
-            let (new, _) = rewrite(&fix("# about preview\n[preview]\nebooks = false\n")).unwrap().unwrap();
-            assert!(new.starts_with(&fix("# about preview\n[modules]")), "{new:?}");
+            let (new, _) = rewrite(&fix("# about preview\n[preview]\nebooks = false\n"))
+                .unwrap()
+                .unwrap();
+            assert!(
+                new.starts_with(&fix("# about preview\n[modules]")),
+                "{new:?}"
+            );
             // A dotted sub-table keeps [preview] written: its comments stay there, once.
             let (new, _) = rewrite(&fix("# about preview\n[preview]  # x\ntools.office = \"local\"\nebooks = true\n[modules]\noff = []\n")).unwrap().unwrap();
-            assert_eq!((new.matches("# about preview").count(), new.matches("# x").count()), (1, 1), "{new:?}");
+            assert_eq!(
+                (
+                    new.matches("# about preview").count(),
+                    new.matches("# x").count()
+                ),
+                (1, 1),
+                "{new:?}"
+            );
             assert!(new.contains("[preview]"), "{new:?}");
             // A file that ends in a comment without a line end: the moved one goes on a line of its own.
-            let (new, _) = rewrite(&fix("# about preview\n[preview]\nebooks = true\n# end")).unwrap().unwrap();
-            assert!(new.contains("# end") && new.contains("# about preview") && !new.contains("# end#"), "{new:?}");
+            let (new, _) = rewrite(&fix("# about preview\n[preview]\nebooks = true\n# end"))
+                .unwrap()
+                .unwrap();
+            assert!(
+                new.contains("# end") && new.contains("# about preview") && !new.contains("# end#"),
+                "{new:?}"
+            );
         }
         // On one line too.
         let (new, _) = rewrite("preview = { ebooks = false }\n").unwrap().unwrap();
-        assert_eq!(crate::config::Config::parse(&new).unwrap().modules.off, ["ebooks"], "{new}");
-        assert!(!new.contains("preview"), "no empty preview = {{}} left:\n{new}");
-        let (new, _) = rewrite("# about preview\npreview = { ebooks = true }\ntheme = \"nc\"\n").unwrap().unwrap();
+        assert_eq!(
+            crate::config::Config::parse(&new).unwrap().modules.off,
+            ["ebooks"],
+            "{new}"
+        );
+        assert!(
+            !new.contains("preview"),
+            "no empty preview = {{}} left:\n{new}"
+        );
+        let (new, _) = rewrite("# about preview\npreview = { ebooks = true }\ntheme = \"nc\"\n")
+            .unwrap()
+            .unwrap();
         assert_eq!(new, "# about preview\ntheme = \"nc\"\n");
-        let (new, _) = rewrite("preview = { ebooks = false }  # no calibre\n[keys]\n").unwrap().unwrap();
-        assert!(new.contains("# no calibre\n") && !new.contains("preview"), "{new}");
-        let (new, _) = rewrite("preview = { ebooks = true, timeout = 60 }\n").unwrap().unwrap();
-        assert_eq!(crate::config::Config::parse(&new).unwrap().preview.timeout, 60, "{new}");
+        let (new, _) = rewrite("preview = { ebooks = false }  # no calibre\n[keys]\n")
+            .unwrap()
+            .unwrap();
+        assert!(
+            new.contains("# no calibre\n") && !new.contains("preview"),
+            "{new}"
+        );
+        let (new, _) = rewrite("preview = { ebooks = true, timeout = 60 }\n")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            crate::config::Config::parse(&new).unwrap().preview.timeout,
+            60,
+            "{new}"
+        );
     }
 
     #[test]
@@ -487,10 +689,15 @@ max_results = 500
         assert!(rewrite("[keys\n").is_err());
 
         // On one line (`keys = { … }`): renamed in place too.
-        let (inline, said) = rewrite("keys = { mkdir = [\"F7\"], quit = [\"F10\"] }\nsearch = { roots = [\"/a\"] }\n")
-            .unwrap()
-            .unwrap();
-        assert_eq!(said, ["[keys] mkdir → new_folder", "[search] roots → name_roots"]);
+        let (inline, said) = rewrite(
+            "keys = { mkdir = [\"F7\"], quit = [\"F10\"] }\nsearch = { roots = [\"/a\"] }\n",
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            said,
+            ["[keys] mkdir → new_folder", "[search] roots → name_roots"]
+        );
         let cfg = crate::config::Config::parse(&inline).unwrap();
         assert_eq!(cfg.keys[&Action::NewFolder], ["F7"], "{inline}");
         assert_eq!(cfg.search.roots, [std::path::PathBuf::from("/a")]);

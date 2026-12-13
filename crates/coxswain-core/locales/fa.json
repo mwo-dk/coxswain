@@ -5626,5 +5626,11 @@
  "plugins.picture_too_large": "تصویر برای پیش‌نمایش بیش از حد بزرگ است ({size})",
  "plugins.more_columns": "{n} ستون دیگر",
  "disk.report.error.plugin": "این افزونه پنج بار شکست خورد: تا پویش بعدی فایل دیگری نمی‌خواند",
- "disk.report.error.plugins_unknown": "انتخاب‌های افزونه‌ها خوانده نشد: فایل‌هایی که افزونه‌ها می‌خوانند همان‌طور می‌مانند"
+ "disk.report.error.plugins_unknown": "انتخاب‌های افزونه‌ها خوانده نشد: فایل‌هایی که افزونه‌ها می‌خوانند همان‌طور می‌مانند",
+ "preview.open_again": "باز کردن دوباره",
+ "preview.desktop_only": "فقط برنامه‌ی دسکتاپ",
+ "preview.may_propose": "ممکن است تغییراتی در فایل‌ها پیشنهاد کند",
+ "preview.save": "ذخیره",
+ "preview.discard": "دور انداختن",
+ "preview.at_least": "دست‌کم {count}"
 }

@@ -28,7 +28,11 @@ const IMAGE_LANGUAGES: [&str; 6] = ["eng", "deu", "fra", "por", "spa", "chi_sim"
 #[derive(Clone, Debug, PartialEq)]
 pub enum How {
     Local(PathBuf),
-    Container { rt: &'static str, path: PathBuf, image: String },
+    Container {
+        rt: &'static str,
+        path: PathBuf,
+        image: String,
+    },
 }
 
 /// The way it runs here, or why it cannot: what to install, or which setting to change.
@@ -38,7 +42,11 @@ pub fn how(cfg: &PreviewConfig) -> Result<How, String> {
     let local = crate::tools::which("ocrmypdf").map(How::Local);
     let image = cfg.images.get(TOOL).filter(|i| !i.is_empty()).cloned();
     let container = match (crate::tools::container_runtime(cfg), &image) {
-        (Some((rt, path)), Some(image)) => Some(How::Container { rt, path, image: image.clone() }),
+        (Some((rt, path)), Some(image)) => Some(How::Container {
+            rt,
+            path,
+            image: image.clone(),
+        }),
         _ => None,
     };
     let found = match pref {
@@ -78,7 +86,9 @@ pub fn about(how: &How) -> (String, bool) {
                 return (runs, false);
             }
             let pull = match crate::images::download(image) {
-                Some(size) => t!("convert.first_run_pulls_large", "image" => crate::images::short(image), "size" => size),
+                Some(size) => {
+                    t!("convert.first_run_pulls_large", "image" => crate::images::short(image), "size" => size)
+                }
                 None => t!("convert.first_run_pulls", "image" => crate::images::short(image)),
             };
             (format!("{runs} {pull}."), true)
@@ -88,7 +98,8 @@ pub fn about(how: &How) -> (String, bool) {
 
 /// Is it a PDF, by its name?
 pub fn is_pdf(path: &Path) -> bool {
-    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
 }
 
 /// A PDF without text on its pages, a scan: the preview offers to make it searchable. Read
@@ -98,7 +109,10 @@ pub fn scanned(path: &Path) -> bool {
     const MAX: u64 = 15_000_000;
     const LETTERS: usize = 20;
     // Without the documents module no PDF is read: none is offered.
-    if !cfg!(feature = "documents") || !is_pdf(path) || !std::fs::metadata(path).is_ok_and(|m| m.len() <= MAX) {
+    if !cfg!(feature = "documents")
+        || !is_pdf(path)
+        || !std::fs::metadata(path).is_ok_and(|m| m.len() <= MAX)
+    {
         return false;
     }
     let mut letters = 0;
@@ -115,7 +129,13 @@ pub fn target(pdf: &Path) -> PathBuf {
     let dir = pdf.parent().unwrap_or(Path::new("."));
     let stem = pdf.file_stem().unwrap_or_default().to_string_lossy();
     (1..)
-        .map(|n| dir.join(if n == 1 { format!("{stem}.searchable.pdf") } else { format!("{stem}.searchable {n}.pdf") }))
+        .map(|n| {
+            dir.join(if n == 1 {
+                format!("{stem}.searchable.pdf")
+            } else {
+                format!("{stem}.searchable {n}.pdf")
+            })
+        })
         .find(|p| !p.exists())
         .expect("a free name")
 }
@@ -128,7 +148,11 @@ fn languages(how: &How) -> String {
             .unwrap_or_else(|| "eng".into()),
         How::Container { .. } => {
             let own = crate::extract::installed::own_language();
-            ["eng", own].into_iter().filter(|l| IMAGE_LANGUAGES.contains(l)).collect::<Vec<_>>().join("+")
+            ["eng", own]
+                .into_iter()
+                .filter(|l| IMAGE_LANGUAGES.contains(l))
+                .collect::<Vec<_>>()
+                .join("+")
         }
     }
 }
@@ -169,11 +193,24 @@ pub fn run_all(
 /// One PDF. A folder that cannot be written to says so before OCRmyPDF starts (a probe file,
 /// removed at once); the copy's name is taken only when the copy is written, with
 /// `create_new`, so nothing is overwritten and an app that ends mid-run leaves no empty file.
-fn run(how: &How, pdf: &Path, stop: &AtomicBool, said: &mut impl FnMut(Said)) -> Result<PathBuf, String> {
+fn run(
+    how: &How,
+    pdf: &Path,
+    stop: &AtomicBool,
+    said: &mut impl FnMut(Said),
+) -> Result<PathBuf, String> {
     let dir = pdf.parent().ok_or_else(|| t!("err.no_folder"))?;
-    let name = pdf.file_name().ok_or_else(|| t!("err.no_file_name"))?.to_string_lossy().into_owned();
+    let name = pdf
+        .file_name()
+        .ok_or_else(|| t!("err.no_file_name"))?
+        .to_string_lossy()
+        .into_owned();
     let probe = target(pdf);
-    std::fs::OpenOptions::new().write(true).create_new(true).open(&probe).map_err(|e| format!("{}: {e}", probe.display()))?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)
+        .map_err(|e| format!("{}: {e}", probe.display()))?;
     let _ = std::fs::remove_file(&probe);
     let mut made: Option<PathBuf> = None;
     let result = (|| {
@@ -190,25 +227,42 @@ fn run(how: &How, pdf: &Path, stop: &AtomicBool, said: &mut impl FnMut(Said)) ->
                 if crate::tools::image_size(path, image).is_none() {
                     // Stop ends the pull too: it runs on a scoped thread that watches `stop`.
                     std::thread::scope(|scope| {
-                        let puller = scope.spawn(|| crate::images::pulls::in_job(path, image, stop));
+                        let puller =
+                            scope.spawn(|| crate::images::pulls::in_job(path, image, stop));
                         while !puller.is_finished() {
                             if let Some(line) = crate::images::pulling().get(image.as_str()) {
                                 said(Said::Pulling(line));
                             }
                             std::thread::sleep(Duration::from_millis(300));
                         }
-                        puller.join().map_err(|_| t!("convert.failed", "status" => "pull"))?
+                        puller
+                            .join()
+                            .map_err(|_| t!("convert.failed", "status" => "pull"))?
                     })?;
                 }
                 let container = crate::images::name("ocr");
                 let mut c = crate::images::sealed(rt, path, &container, dir, Some(&scratch.0));
                 // The image's entry point is ocrmypdf.
-                c.args(["-w", "/src", image.as_str(), "--skip-text", "-l", &langs, &format!("/src/{name}"), "/out/out.pdf"]);
+                c.args([
+                    "-w",
+                    "/src",
+                    image.as_str(),
+                    "--skip-text",
+                    "-l",
+                    &langs,
+                    &format!("/src/{name}"),
+                    "/out/out.pdf",
+                ]);
                 (c, Some((path.clone(), container)))
             }
         };
         let mut c = crate::tools::hosted(c);
-        let mut child = crate::tools::own_group(&mut c).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+        let mut child = crate::tools::own_group(&mut c)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| e.to_string())?;
         let lines = follow(&mut child);
         let mut last = vec![];
         let status = loop {
@@ -235,18 +289,36 @@ fn run(how: &How, pdf: &Path, stop: &AtomicBool, said: &mut impl FnMut(Said)) ->
             last.push(l);
         }
         if !status.success() || !out.is_file() {
-            let tail = last.iter().rev().take(6).rev().cloned().collect::<Vec<_>>().join("\n");
-            return Err(if tail.is_empty() { t!("convert.failed", "status" => status) } else { tail });
+            let tail = last
+                .iter()
+                .rev()
+                .take(6)
+                .rev()
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("\n");
+            return Err(if tail.is_empty() {
+                t!("convert.failed", "status" => status)
+            } else {
+                tail
+            });
         }
         // The first free name now, taken with create_new: a file made meanwhile is never
         // written over.
-        let to = (0..100)
-            .map(|_| target(pdf))
-            .find_map(|to| std::fs::OpenOptions::new().write(true).create_new(true).open(&to).ok().map(|f| (to, f)));
-        let (to, mut file) = to.ok_or_else(|| format!("{}: {}", probe.display(), t!("err.no_file_name")))?;
+        let to = (0..100).map(|_| target(pdf)).find_map(|to| {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&to)
+                .ok()
+                .map(|f| (to, f))
+        });
+        let (to, mut file) =
+            to.ok_or_else(|| format!("{}: {}", probe.display(), t!("err.no_file_name")))?;
         made = Some(to.clone());
         let (m, len) = crate::images::take_result(&out)?;
-        std::io::copy(&mut std::io::Read::take(m, len), &mut file).map_err(|e| format!("{}: {e}", to.display()))?;
+        std::io::copy(&mut std::io::Read::take(m, len), &mut file)
+            .map_err(|e| format!("{}: {e}", to.display()))?;
         Ok(to)
     })();
     if let (Err(_), Some(half)) = (&result, made) {
@@ -300,11 +372,19 @@ impl Scratch {
         // What a run of an app that was killed left behind, a day on (a run may take hours).
         for e in std::fs::read_dir(&ocr).into_iter().flatten().flatten() {
             if crate::spill::alive_by_name(&e.file_name().to_string_lossy()) != Some(true)
-                && e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|a| a > Duration::from_secs(24 * 3600))) {
+                && e.metadata().and_then(|m| m.modified()).is_ok_and(|t| {
+                    t.elapsed()
+                        .is_ok_and(|a| a > Duration::from_secs(24 * 3600))
+                })
+            {
                 let _ = std::fs::remove_dir_all(e.path());
             }
         }
-        let dir = ocr.join(format!("{}-{}", crate::spill::run(), N.fetch_add(1, Ordering::Relaxed)));
+        let dir = ocr.join(format!(
+            "{}-{}",
+            crate::spill::run(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         Ok(Scratch(dir))
     }
@@ -338,7 +418,10 @@ mod tests {
     #[test]
     fn searchable_follows_the_preference_and_says_what_is_missing() {
         crate::i18n::set_language("en-GB");
-        let mut cfg = PreviewConfig { container: "off".into(), ..Default::default() };
+        let mut cfg = PreviewConfig {
+            container: "off".into(),
+            ..Default::default()
+        };
         cfg.tools.insert("ocr".into(), "container".into());
         match how(&cfg) {
             Ok(How::Local(_)) => {}
@@ -357,7 +440,8 @@ mod tests {
     #[ignore]
     fn real_searchable_in_a_container() {
         let src = std::env::var("COXSWAIN_SCAN").expect("COXSWAIN_SCAN=a scanned PDF");
-        let d = std::env::temp_dir().join(format!("coxswain-real-searchable-{}", std::process::id()));
+        let d =
+            std::env::temp_dir().join(format!("coxswain-real-searchable-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let pdf = d.join("scan.pdf");
         std::fs::copy(src, &pdf).unwrap();
@@ -365,13 +449,24 @@ mod tests {
         let mut cfg = PreviewConfig::default();
         cfg.tools.insert("ocr".into(), "container".into());
         let start = std::time::Instant::now();
-        let r = run_all(&cfg, std::slice::from_ref(&pdf), &AtomicBool::new(false), |_| {}, |s| {
-            if let Said::Line(l) = s {
-                eprintln!("ocrmypdf: {l}");
-            }
-        });
+        let r = run_all(
+            &cfg,
+            std::slice::from_ref(&pdf),
+            &AtomicBool::new(false),
+            |_| {},
+            |s| {
+                if let Said::Line(l) = s {
+                    eprintln!("ocrmypdf: {l}");
+                }
+            },
+        );
         let out = r.into_iter().next().unwrap().unwrap();
-        eprintln!("made {} ({} bytes) in {:?}", out.display(), std::fs::metadata(&out).unwrap().len(), start.elapsed());
+        eprintln!(
+            "made {} ({} bytes) in {:?}",
+            out.display(),
+            std::fs::metadata(&out).unwrap().len(),
+            start.elapsed()
+        );
         assert_eq!(out, d.join("scan.searchable.pdf"));
         assert!(!scanned(&out), "its words are in it now");
         // Stopped while it reads a long one: no copy, and its container is gone.
@@ -389,7 +484,13 @@ mod tests {
             assert!(!d.join("long.searchable.pdf").exists(), "no copy");
         }
         // A stop before the start makes nothing.
-        let r = run_all(&cfg, std::slice::from_ref(&pdf), &AtomicBool::new(true), |_| {}, |_| {});
+        let r = run_all(
+            &cfg,
+            std::slice::from_ref(&pdf),
+            &AtomicBool::new(true),
+            |_| {},
+            |_| {},
+        );
         assert!(r.is_empty());
         assert!(!d.join("scan.searchable 2.pdf").exists());
         std::fs::remove_dir_all(d).unwrap();

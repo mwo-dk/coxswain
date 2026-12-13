@@ -5731,5 +5731,11 @@
  "plugins.picture_too_large": "התמונה גדולה מדי לתצוגה מקדימה ({size})",
  "plugins.more_columns": "עוד {n} עמודות",
  "disk.report.error.plugin": "תוסף זה נכשל חמש פעמים: הוא לא יקרא קבצים נוספים עד הסריקה הבאה",
- "disk.report.error.plugins_unknown": "לא ניתן לקרוא את בחירות התוספים: קבצים שתוספים קוראים נשארים כמות שהם"
+ "disk.report.error.plugins_unknown": "לא ניתן לקרוא את בחירות התוספים: קבצים שתוספים קוראים נשארים כמות שהם",
+ "preview.open_again": "פתיחה מחדש",
+ "preview.desktop_only": "יישום שולחני בלבד",
+ "preview.may_propose": "עשוי להציע שינויים בקבצים",
+ "preview.save": "שמירה",
+ "preview.discard": "ביטול השינוי",
+ "preview.at_least": "לפחות {count}"
 }

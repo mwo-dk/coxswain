@@ -205,11 +205,15 @@ fn writes_files_safely(dir: &Path, target: &str) -> io::Result<()> {
     // Also a repository that is not `git::readable`.
     match crate::git::repo_filters(dir) {
         None => return Err(io::Error::other(crate::t!("gitconfig.failed"))),
-        Some(k) if !k.is_empty() => return Err(io::Error::other(crate::t!("branches.has_filters"))),
+        Some(k) if !k.is_empty() => {
+            return Err(io::Error::other(crate::t!("branches.has_filters")));
+        }
         Some(_) => {}
     }
     match lfs_risk(dir, target)? {
-        Some(key) => Err(io::Error::other(crate::t!("branches.lfs_risk", "key" => key))),
+        Some(key) => Err(io::Error::other(
+            crate::t!("branches.lfs_risk", "key" => key),
+        )),
         None => Ok(()),
     }
 }
@@ -225,26 +229,41 @@ fn changes_refs_safely(base: &Path) -> io::Result<()> {
     let mut c = crate::tools::command("git");
     c.arg("-C")
         .arg(base)
-        .args(["config", "--show-scope", "--name-only", "--get-regexp", r"^hook\."])
+        .args([
+            "config",
+            "--show-scope",
+            "--name-only",
+            "--get-regexp",
+            r"^hook\.",
+        ])
         .env("GIT_CONFIG_COUNT", "0");
     // Not known is refused: no match exits 1, so only a git that did not end counts.
-    let out = crate::git::output(c).ok_or_else(|| io::Error::other(crate::t!("gitconfig.failed")))?;
+    let out =
+        crate::git::output(c).ok_or_else(|| io::Error::other(crate::t!("gitconfig.failed")))?;
     let out = String::from_utf8_lossy(&out.stdout);
     if let Some(key) = out.lines().find_map(|l| {
         let (scope, key) = l.split_once('\t')?;
         matches!(scope, "local" | "worktree").then(|| key.to_string())
     }) {
-        return Err(io::Error::other(crate::t!("branches.config_hook", "key" => key)));
+        return Err(io::Error::other(
+            crate::t!("branches.config_hook", "key" => key),
+        ));
     }
     // The folder that holds `.git` (a folder, or a file in a submodule or a linked worktree) is
     // the work tree; `core.worktree` may name another.
     let here = dunce::canonicalize(base)?;
-    let Some(root) = here.ancestors().find(|a| a.join(".git").exists()) else { return Ok(()) };
+    let Some(root) = here.ancestors().find(|a| a.join(".git").exists()) else {
+        return Ok(());
+    };
     let mut top = history::git(base);
     top.args(["rev-parse", "--show-toplevel"]);
-    let top = String::from_utf8_lossy(&history::run(top)?).trim().to_string();
+    let top = String::from_utf8_lossy(&history::run(top)?)
+        .trim()
+        .to_string();
     if dunce::canonicalize(&top).ok().as_deref() != Some(root) {
-        return Err(io::Error::other(crate::t!("branches.worktree_elsewhere", "dir" => top, "root" => root.display().to_string())));
+        return Err(io::Error::other(
+            crate::t!("branches.worktree_elsewhere", "dir" => top, "root" => root.display().to_string()),
+        ));
     }
     Ok(())
 }
@@ -264,17 +283,27 @@ thread_local! {
 fn lfs_risk(dir: &Path, target: &str) -> io::Result<Option<String>> {
     let config = |args: &[&str]| -> io::Result<String> {
         let mut c = crate::tools::command("git");
-        c.arg("-C").arg(dir).arg("config").args(args).env("GIT_CONFIG_COUNT", "0").stdin(std::process::Stdio::null());
+        c.arg("-C")
+            .arg(dir)
+            .arg("config")
+            .args(args)
+            .env("GIT_CONFIG_COUNT", "0")
+            .stdin(std::process::Stdio::null());
         #[cfg(test)]
         if let Some(g) = TEST_GLOBAL.with(|g| g.borrow().clone()) {
-            c.env("GIT_CONFIG_GLOBAL", g).env("GIT_CONFIG_NOSYSTEM", "1");
+            c.env("GIT_CONFIG_GLOBAL", g)
+                .env("GIT_CONFIG_NOSYSTEM", "1");
         }
         // No match exits 1: only what it printed counts.
-        let o = crate::git::output(c).ok_or_else(|| io::Error::other(crate::t!("gitconfig.failed")))?;
+        let o =
+            crate::git::output(c).ok_or_else(|| io::Error::other(crate::t!("gitconfig.failed")))?;
         Ok(String::from_utf8_lossy(&o.stdout).into_owned())
     };
     // Without git-lfs as a filter, nothing of it runs.
-    if config(&["--get-regexp", r"^filter\.lfs\.(smudge|process)$"])?.trim().is_empty() {
+    if config(&["--get-regexp", r"^filter\.lfs\.(smudge|process)$"])?
+        .trim()
+        .is_empty()
+    {
         return Ok(None);
     }
     let own = config(&[
@@ -286,7 +315,10 @@ fn lfs_risk(dir: &Path, target: &str) -> io::Result<Option<String>> {
         let (scope, rest) = l.split_once('\t')?;
         let (key, value) = rest.split_once(' ').unwrap_or((rest, ""));
         // A helper by name (`store`, `manager`) is git's own `git-credential-<name>`.
-        let named_helper = key.ends_with("helper") && !value.is_empty() && !value.starts_with('!') && !value.contains(['/', '\\']);
+        let named_helper = key.ends_with("helper")
+            && !value.is_empty()
+            && !value.starts_with('!')
+            && !value.contains(['/', '\\']);
         (matches!(scope, "local" | "worktree") && !named_helper).then(|| key.to_string())
     });
     if found.is_some() {
@@ -301,10 +333,10 @@ fn lfs_risk(dir: &Path, target: &str) -> io::Result<Option<String>> {
         sources.push(format!("--blob={target}:.lfsconfig"));
     }
     for src in &sources {
-        if config(&[src, "--get-regexp", lfs_url])?
-            .lines()
-            .any(|l| l.split_once(' ').is_some_and(|(_, url)| !url.trim().starts_with("https://")))
-        {
+        if config(&[src, "--get-regexp", lfs_url])?.lines().any(|l| {
+            l.split_once(' ')
+                .is_some_and(|(_, url)| !url.trim().starts_with("https://"))
+        }) {
             return Ok(Some("lfs.url (.lfsconfig)".to_string()));
         }
     }
@@ -503,7 +535,12 @@ mod tests {
     use crate::history::tests::{add, commit_as, repo};
 
     fn git(d: &Path, args: &[&str]) -> bool {
-        let out = crate::tools::command("git").arg("-C").arg(d).args(args).output().unwrap();
+        let out = crate::tools::command("git")
+            .arg("-C")
+            .arg(d)
+            .args(args)
+            .output()
+            .unwrap();
         if !out.status.success() {
             eprintln!("git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
         }
@@ -649,7 +686,15 @@ mod tests {
         std::fs::write(&global, format!("[filter \"lfs\"]\n\tsmudge = {} smudge %f\n\tclean = cat\n\trequired = true\n[user]\n\tname = Ada\n\temail = ada@example.org\n", lfs.display())).unwrap();
         // The setting up, with that home's config only (not the machine's own git-lfs).
         let g = |args: &[&str]| {
-            let ok = crate::tools::command("git").arg("-C").arg(&d).args(args).env("GIT_CONFIG_GLOBAL", &global).env("GIT_CONFIG_NOSYSTEM", "1").status().unwrap().success();
+            let ok = crate::tools::command("git")
+                .arg("-C")
+                .arg(&d)
+                .args(args)
+                .env("GIT_CONFIG_GLOBAL", &global)
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .status()
+                .unwrap()
+                .success();
             assert!(ok, "git {args:?}");
         };
         let commit = |msg: &str| {
@@ -660,26 +705,44 @@ mod tests {
         commit("first");
         g(&["switch", "-q", "-c", "assets"]);
         std::fs::write(d.join(".gitattributes"), "*.bin filter=lfs\n").unwrap();
-        std::fs::write(d.join("big.bin"), "version https://git-lfs.github.com/spec/v1\n").unwrap();
+        std::fs::write(
+            d.join("big.bin"),
+            "version https://git-lfs.github.com/spec/v1\n",
+        )
+        .unwrap();
         commit("an LFS file");
         g(&["switch", "-q", "main"]);
         let marker = home.join("PWNED");
-        g(&["config", "lfs.customtransfer.evil.path", &format!("touch {}", marker.display())]);
+        g(&[
+            "config",
+            "lfs.customtransfer.evil.path",
+            &format!("touch {}", marker.display()),
+        ]);
         g(&["config", "lfs.standalonetransferagent", "evil"]);
 
         TEST_GLOBAL.with(|g| *g.borrow_mut() = Some(global.clone()));
         // Refused before git runs.
         let list = history::path_of(&d, View::Branches);
         let e = switch(&list, "assets").unwrap_err().to_string();
-        assert_eq!(e, crate::t!("branches.lfs_risk", "key" => "lfs.customtransfer.evil.path"));
-        let e = create(&list, "copy", Some("assets")).unwrap_err().to_string();
+        assert_eq!(
+            e,
+            crate::t!("branches.lfs_risk", "key" => "lfs.customtransfer.evil.path")
+        );
+        let e = create(&list, "copy", Some("assets"))
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("lfs.customtransfer"), "{e}");
         assert!(!marker.exists());
         // Without the refusal, git as Coxswain runs it, with that git-lfs, runs the program.
         let mut c = history::git(&d);
-        c.env("GIT_CONFIG_GLOBAL", &global).env("GIT_CONFIG_NOSYSTEM", "1").args(["switch", "-q", "assets"]);
+        c.env("GIT_CONFIG_GLOBAL", &global)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .args(["switch", "-q", "assets"]);
         assert!(c.status().unwrap().success());
-        assert!(marker.exists(), "the stand-in did not run the agent: the test proves nothing");
+        assert!(
+            marker.exists(),
+            "the stand-in did not run the agent: the test proves nothing"
+        );
         g(&["switch", "-q", "main"]);
 
         // A plain http LFS server in the branch's .lfsconfig is refused; https is not.
@@ -690,19 +753,33 @@ mod tests {
         g(&["config", "credential.helper", "store"]);
         assert_eq!(lfs_risk(&d, "assets").unwrap(), None);
         g(&["config", "credential.helper", "!touch pwned"]);
-        assert_eq!(lfs_risk(&d, "assets").unwrap().as_deref(), Some("credential.helper"));
+        assert_eq!(
+            lfs_risk(&d, "assets").unwrap().as_deref(),
+            Some("credential.helper")
+        );
         g(&["config", "--unset", "credential.helper"]);
         g(&["switch", "-q", "assets"]);
-        std::fs::write(d.join(".lfsconfig"), "[lfs]\n\turl = http://192.0.2.1/lfs\n").unwrap();
+        std::fs::write(
+            d.join(".lfsconfig"),
+            "[lfs]\n\turl = http://192.0.2.1/lfs\n",
+        )
+        .unwrap();
         commit("lfsconfig");
         g(&["switch", "-q", "main"]);
-        assert_eq!(switch(&list, "assets").unwrap_err().to_string(), crate::t!("branches.lfs_risk", "key" => "lfs.url (.lfsconfig)"));
+        assert_eq!(
+            switch(&list, "assets").unwrap_err().to_string(),
+            crate::t!("branches.lfs_risk", "key" => "lfs.url (.lfsconfig)")
+        );
         // In the work tree too.
         std::fs::write(d.join(".lfsconfig"), "[lfs]\n\turl = git@192.0.2.1:lfs\n").unwrap();
         assert!(lfs_risk(&d, "main").unwrap().is_some());
         std::fs::remove_file(d.join(".lfsconfig")).unwrap();
         g(&["switch", "-q", "assets"]);
-        std::fs::write(d.join(".lfsconfig"), "[lfs]\n\turl = https://example.org/lfs\n").unwrap();
+        std::fs::write(
+            d.join(".lfsconfig"),
+            "[lfs]\n\turl = https://example.org/lfs\n",
+        )
+        .unwrap();
         commit("https");
         g(&["switch", "-q", "main"]);
         assert_eq!(lfs_risk(&d, "assets").unwrap(), None);
@@ -736,9 +813,16 @@ mod tests {
         g(&["add", "-A"]);
         g(&["commit", "-q", "-m", "first"]);
         g(&["branch", "other"]);
-        let marker = d.with_file_name(format!("{}-PWNED", d.file_name().unwrap().to_string_lossy()));
+        let marker = d.with_file_name(format!(
+            "{}-PWNED",
+            d.file_name().unwrap().to_string_lossy()
+        ));
         let _ = std::fs::remove_file(&marker);
-        g(&["config", "hook.x.command", &format!("touch {}", marker.display())]);
+        g(&[
+            "config",
+            "hook.x.command",
+            &format!("touch {}", marker.display()),
+        ]);
         g(&["config", "--add", "hook.x.event", "post-checkout"]);
         g(&["config", "--add", "hook.x.event", "reference-transaction"]);
         let list = history::path_of(&d, View::Branches);
@@ -758,13 +842,23 @@ mod tests {
         g(&["config", "--remove-section", "hook.x"]);
 
         // core.worktree pointing outside the folder.
-        let outside = d.with_file_name(format!("{}-outside", d.file_name().unwrap().to_string_lossy()));
+        let outside = d.with_file_name(format!(
+            "{}-outside",
+            d.file_name().unwrap().to_string_lossy()
+        ));
         std::fs::create_dir_all(&outside).unwrap();
         g(&["config", "core.worktree", &outside.display().to_string()]);
         let e = switch(&list, "other").unwrap_err().to_string();
-        assert!(e.contains(&*outside.file_name().unwrap().to_string_lossy()), "{e}");
+        assert!(
+            e.contains(&*outside.file_name().unwrap().to_string_lossy()),
+            "{e}"
+        );
         assert!(create(&d, "new2", None).is_err());
-        assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0, "a checkout wrote outside");
+        assert_eq!(
+            std::fs::read_dir(&outside).unwrap().count(),
+            0,
+            "a checkout wrote outside"
+        );
         g(&["config", "--unset", "core.worktree"]);
         switch(&list, "other").unwrap();
         let _ = std::fs::remove_dir_all(&outside);

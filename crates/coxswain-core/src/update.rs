@@ -112,7 +112,12 @@ impl Channel {
     fn read(self, body: &str) -> Option<String> {
         let line_value = |key: &str| {
             body.lines()
-                .find_map(|l| l.trim().strip_prefix(key)?.trim_start().strip_prefix(['=', ':']))
+                .find_map(|l| {
+                    l.trim()
+                        .strip_prefix(key)?
+                        .trim_start()
+                        .strip_prefix(['=', ':'])
+                })
                 .and_then(version_in)
         };
         match self {
@@ -133,14 +138,26 @@ impl Channel {
             // Our source: an archive whose URL names the tag, or a git URL with a `tag:` below.
             Channel::Flathub => {
                 let lines: Vec<&str> = body.lines().collect();
-                lines.iter().enumerate().filter(|(_, l)| l.contains("mwo-dk/coxswain")).find_map(|(i, l)| {
-                    l.split(['/', ' ']).filter(|p| p.starts_with('v')).find_map(version_in).or_else(|| {
-                        lines[i + 1..].iter().take(4).find_map(|l| {
-                            let l = l.replace('"', "");
-                            version_in(l.trim().trim_start_matches('-').trim().strip_prefix("tag:")?)
-                        })
+                lines
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, l)| l.contains("mwo-dk/coxswain"))
+                    .find_map(|(i, l)| {
+                        l.split(['/', ' '])
+                            .filter(|p| p.starts_with('v'))
+                            .find_map(version_in)
+                            .or_else(|| {
+                                lines[i + 1..].iter().take(4).find_map(|l| {
+                                    let l = l.replace('"', "");
+                                    version_in(
+                                        l.trim()
+                                            .trim_start_matches('-')
+                                            .trim()
+                                            .strip_prefix("tag:")?,
+                                    )
+                                })
+                            })
                     })
-                })
             }
         }
     }
@@ -245,10 +262,18 @@ pub struct Upgrade {
 
 impl Upgrade {
     const fn now(cmd: &'static str) -> Self {
-        Self { cmd, lags: None, channel: Channel::GitHub }
+        Self {
+            cmd,
+            lags: None,
+            channel: Channel::GitHub,
+        }
     }
     const fn via(cmd: &'static str, channel: Channel) -> Self {
-        Self { cmd, lags: Some(channel.name()), channel }
+        Self {
+            cmd,
+            lags: Some(channel.name()),
+            channel,
+        }
     }
 }
 
@@ -298,7 +323,9 @@ pub fn upgrade_hint() -> Option<Upgrade> {
 }
 
 fn is_desktop_exe(exe: &str) -> bool {
-    exe.replace('\\', "/").to_lowercase().ends_with("/coxswain-gui.exe")
+    exe.replace('\\', "/")
+        .to_lowercase()
+        .ends_with("/coxswain-gui.exe")
 }
 
 /// Whether WinGet installed package `id`. The desktop app's setup.exe installs where a download
@@ -320,8 +347,11 @@ fn winget_installed(id: &str) -> bool {
     .flatten()
     .any(|e| {
         use rusqlite::{Connection, OpenFlags};
-        Connection::open_with_flags(e.path().join("installed.db"), OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .is_ok_and(|db| catalog_lists(&db, id))
+        Connection::open_with_flags(
+            e.path().join("installed.db"),
+            OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .is_ok_and(|db| catalog_lists(&db, id))
     })
 }
 
@@ -337,7 +367,10 @@ fn catalog_lists(db: &rusqlite::Connection, id: &str) -> bool {
         .unwrap_or_default();
     tables.iter().any(|t| {
         db.query_row(
-            &format!("SELECT 1 FROM \"{}\" WHERE id = ?1 COLLATE NOCASE LIMIT 1", t.replace('"', "\"\"")),
+            &format!(
+                "SELECT 1 FROM \"{}\" WHERE id = ?1 COLLATE NOCASE LIMIT 1",
+                t.replace('"', "\"\"")
+            ),
             [id],
             |_| Ok(()),
         )
@@ -369,7 +402,8 @@ pub const SCRIPT_UPDATE: Option<&str> = if cfg!(target_os = "freebsd") {
 fn hint_for(exe: &str, seen: Seen) -> Option<Upgrade> {
     let p = exe.replace('\\', "/").to_lowercase();
     Some(
-        if p.contains("/caskroom/") || (seen.mac_cask && p.contains("/applications/coxswain.app/")) {
+        if p.contains("/caskroom/") || (seen.mac_cask && p.contains("/applications/coxswain.app/"))
+        {
             Upgrade::now("brew upgrade --cask coxswain-gui")
         } else if p.contains("/cellar/") {
             Upgrade::now("brew upgrade coxswain")
@@ -378,7 +412,10 @@ fn hint_for(exe: &str, seen: Seen) -> Option<Upgrade> {
             if seen.flake {
                 Upgrade::now("nix profile upgrade coxswain")
             } else if p.ends_with("/coxswain-gui") {
-                Upgrade::via("nix profile upgrade coxswain-gui", Channel::Nixpkgs("coxswain-gui"))
+                Upgrade::via(
+                    "nix profile upgrade coxswain-gui",
+                    Channel::Nixpkgs("coxswain-gui"),
+                )
             } else {
                 Upgrade::via("nix profile upgrade coxswain", Channel::Nixpkgs("coxswain"))
             }
@@ -388,10 +425,16 @@ fn hint_for(exe: &str, seen: Seen) -> Option<Upgrade> {
             Upgrade::now("cargo install --locked coxswain")
         } else if p.contains("/microsoft/winget/packages/mwo-dk.coxswain.terminal_") {
             // WinGet unpacks the terminal app's zip under its Packages folder.
-            Upgrade::via("winget upgrade mwo-dk.Coxswain.Terminal", Channel::WinGet("mwo-dk.Coxswain.Terminal"))
+            Upgrade::via(
+                "winget upgrade mwo-dk.Coxswain.Terminal",
+                Channel::WinGet("mwo-dk.Coxswain.Terminal"),
+            )
         } else if seen.winget_desktop && p.ends_with("/coxswain-gui.exe") {
             // The desktop installer lands where a download would; WinGet's record tells.
-            Upgrade::via("winget upgrade mwo-dk.Coxswain", Channel::WinGet("mwo-dk.Coxswain"))
+            Upgrade::via(
+                "winget upgrade mwo-dk.Coxswain",
+                Channel::WinGet("mwo-dk.Coxswain"),
+            )
         } else {
             return None;
         },
@@ -447,22 +490,49 @@ mod tests {
             Some("brew upgrade coxswain")
         );
         assert_eq!(
-            h("/home/linuxbrew/.linuxbrew/Caskroom/coxswain-gui/1.2.0/Coxswain_1.2.0_amd64.AppImage"),
+            h(
+                "/home/linuxbrew/.linuxbrew/Caskroom/coxswain-gui/1.2.0/Coxswain_1.2.0_amd64.AppImage"
+            ),
             Some("brew upgrade --cask coxswain-gui")
         );
-        let mac_cask = Seen { mac_cask: true, ..Seen::default() };
+        let mac_cask = Seen {
+            mac_cask: true,
+            ..Seen::default()
+        };
         assert_eq!(
-            hint_for("/Applications/Coxswain.app/Contents/MacOS/coxswain-gui", mac_cask).map(|u| u.cmd),
+            hint_for(
+                "/Applications/Coxswain.app/Contents/MacOS/coxswain-gui",
+                mac_cask
+            )
+            .map(|u| u.cmd),
             Some("brew upgrade --cask coxswain-gui")
         );
-        assert_eq!(h("/Applications/Coxswain.app/Contents/MacOS/coxswain-gui"), None);
-        assert_eq!(h("/home/me/.cargo/bin/coxswain"), Some("cargo install --locked coxswain"));
-        assert_eq!(h(r"C:\Users\me\scoop\apps\coxswain\1.2.0\coxswain.exe"), None);
-        assert_eq!(h(WINGET_TERMINAL), Some("winget upgrade mwo-dk.Coxswain.Terminal"));
-        assert_eq!(h(r"C:\Users\me\AppData\Local\Coxswain\coxswain-gui.exe"), None);
+        assert_eq!(
+            h("/Applications/Coxswain.app/Contents/MacOS/coxswain-gui"),
+            None
+        );
+        assert_eq!(
+            h("/home/me/.cargo/bin/coxswain"),
+            Some("cargo install --locked coxswain")
+        );
+        assert_eq!(
+            h(r"C:\Users\me\scoop\apps\coxswain\1.2.0\coxswain.exe"),
+            None
+        );
+        assert_eq!(
+            h(WINGET_TERMINAL),
+            Some("winget upgrade mwo-dk.Coxswain.Terminal")
+        );
+        assert_eq!(
+            h(r"C:\Users\me\AppData\Local\Coxswain\coxswain-gui.exe"),
+            None
+        );
         assert_eq!(h(r"C:\Program Files\Coxswain\coxswain-gui.exe"), None);
         assert_eq!(h("/home/me/.local/bin/coxswain"), None);
-        assert_eq!(h("/data/data/com.termux/files/usr/bin/coxswain"), Some("pkg upgrade coxswain"));
+        assert_eq!(
+            h("/data/data/com.termux/files/usr/bin/coxswain"),
+            Some("pkg upgrade coxswain")
+        );
         assert_eq!(
             h("/data/data/com.termux/files/home/.cargo/bin/coxswain"),
             Some("cargo install --locked coxswain")
@@ -472,22 +542,35 @@ mod tests {
 
     #[test]
     fn update_hint_knows_winget_installed_the_desktop_app() {
-        let winget = Seen { winget_desktop: true, ..Seen::default() };
+        let winget = Seen {
+            winget_desktop: true,
+            ..Seen::default()
+        };
         for p in [
             r"C:\Users\me\AppData\Local\Coxswain\coxswain-gui.exe",
             r"C:\Program Files\Coxswain\coxswain-gui.exe",
         ] {
             assert_eq!(
                 hint_for(p, winget),
-                Some(Upgrade::via("winget upgrade mwo-dk.Coxswain", Channel::WinGet("mwo-dk.Coxswain"))),
+                Some(Upgrade::via(
+                    "winget upgrade mwo-dk.Coxswain",
+                    Channel::WinGet("mwo-dk.Coxswain")
+                )),
                 "{p}"
             );
         }
         // WinGet's record names the desktop package, never the terminal app beside it.
         assert_eq!(hint_for(r"C:\Users\me\bin\coxswain.exe", winget), None);
-        assert_eq!(hint_for(WINGET_TERMINAL, winget).map(|u| u.cmd), Some("winget upgrade mwo-dk.Coxswain.Terminal"));
-        assert!(is_desktop_exe(r"C:\Users\me\AppData\Local\Coxswain\Coxswain-GUI.exe"));
-        assert!(!is_desktop_exe(r"C:\Users\me\AppData\Local\Coxswain\coxswain.exe"));
+        assert_eq!(
+            hint_for(WINGET_TERMINAL, winget).map(|u| u.cmd),
+            Some("winget upgrade mwo-dk.Coxswain.Terminal")
+        );
+        assert!(is_desktop_exe(
+            r"C:\Users\me\AppData\Local\Coxswain\Coxswain-GUI.exe"
+        ));
+        assert!(!is_desktop_exe(
+            r"C:\Users\me\AppData\Local\Coxswain\coxswain.exe"
+        ));
     }
 
     #[test]
@@ -501,29 +584,51 @@ mod tests {
              INSERT INTO manifest(id, version) VALUES (1, 1);",
         )
         .unwrap();
-        assert!(!catalog_lists(&db, "mwo-dk.Coxswain"), "only the terminal app");
+        assert!(
+            !catalog_lists(&db, "mwo-dk.Coxswain"),
+            "only the terminal app"
+        );
         assert!(catalog_lists(&db, "mwo-dk.Coxswain.Terminal"));
-        db.execute("INSERT INTO ids(id) VALUES ('MWO-DK.Coxswain')", []).unwrap();
-        assert!(catalog_lists(&db, "mwo-dk.Coxswain"), "WinGet ids ignore case");
+        db.execute("INSERT INTO ids(id) VALUES ('MWO-DK.Coxswain')", [])
+            .unwrap();
+        assert!(
+            catalog_lists(&db, "mwo-dk.Coxswain"),
+            "WinGet ids ignore case"
+        );
         // The newer schema keeps packages in a table of their own.
         let db = rusqlite::Connection::open_in_memory().unwrap();
         db.execute_batch("CREATE TABLE packages(rowid INTEGER PRIMARY KEY, id TEXT, name TEXT); INSERT INTO packages(id, name) VALUES ('mwo-dk.Coxswain', 'Coxswain');").unwrap();
         assert!(catalog_lists(&db, "mwo-dk.Coxswain"));
-        assert!(!catalog_lists(&rusqlite::Connection::open_in_memory().unwrap(), "mwo-dk.Coxswain"));
+        assert!(!catalog_lists(
+            &rusqlite::Connection::open_in_memory().unwrap(),
+            "mwo-dk.Coxswain"
+        ));
     }
 
     #[test]
     fn update_hint_knows_nix_and_which_channels_lag() {
         assert_eq!(
-            hint_for("/nix/store/abc123-coxswain-2.31.0/bin/coxswain", Seen::default()),
-            Some(Upgrade::via("nix profile upgrade coxswain", Channel::Nixpkgs("coxswain")))
+            hint_for(
+                "/nix/store/abc123-coxswain-2.31.0/bin/coxswain",
+                Seen::default()
+            ),
+            Some(Upgrade::via(
+                "nix profile upgrade coxswain",
+                Channel::Nixpkgs("coxswain")
+            ))
         );
         assert_eq!(
-            ch("/nix/store/abc123-coxswain-gui-2.31.0/bin/coxswain-gui", Seen::default()),
+            ch(
+                "/nix/store/abc123-coxswain-gui-2.31.0/bin/coxswain-gui",
+                Seen::default()
+            ),
             Channel::Nixpkgs("coxswain-gui")
         );
         // Built by our flake: our tags, so GitHub, with nothing to wait for.
-        let flake = Seen { flake: true, ..Seen::default() };
+        let flake = Seen {
+            flake: true,
+            ..Seen::default()
+        };
         assert_eq!(
             hint_for("/nix/store/abc123-coxswain-2.31.0/bin/coxswain", flake),
             Some(Upgrade::now("nix profile upgrade coxswain"))
@@ -531,7 +636,10 @@ mod tests {
         // Only the store itself: a folder named nix elsewhere is no Nix install.
         assert_eq!(h("/home/me/nix/store/bin/coxswain"), None);
         let lags = |p| hint_for(p, Seen::default()).and_then(|u| u.lags);
-        assert_eq!(lags("/data/data/com.termux/files/usr/bin/coxswain"), Some("Termux"));
+        assert_eq!(
+            lags("/data/data/com.termux/files/usr/bin/coxswain"),
+            Some("Termux")
+        );
         assert_eq!(lags(WINGET_TERMINAL), Some("WinGet"));
         // Our own tap, crates.io and the install scripts have a release as soon as GitHub does.
         for p in [
@@ -539,14 +647,21 @@ mod tests {
             "/home/linuxbrew/.linuxbrew/Caskroom/coxswain-gui/1.2.0/Coxswain.AppImage",
             "/home/me/.cargo/bin/coxswain",
         ] {
-            assert!(hint_for(p, Seen::default()).is_some_and(|u| u.lags.is_none() && u.channel == Channel::GitHub), "{p}");
+            assert!(
+                hint_for(p, Seen::default())
+                    .is_some_and(|u| u.lags.is_none() && u.channel == Channel::GitHub),
+                "{p}"
+            );
         }
     }
 
     #[test]
     fn update_each_channel_asks_its_own_source() {
         let s = Seen::default();
-        assert_eq!(ch(WINGET_TERMINAL, s), Channel::WinGet("mwo-dk.Coxswain.Terminal"));
+        assert_eq!(
+            ch(WINGET_TERMINAL, s),
+            Channel::WinGet("mwo-dk.Coxswain.Terminal")
+        );
         assert_eq!(
             Channel::WinGet("mwo-dk.Coxswain.Terminal").url(),
             "https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/m/mwo-dk/Coxswain/Terminal"
@@ -555,14 +670,38 @@ mod tests {
             Channel::WinGet("mwo-dk.Coxswain").url(),
             "https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/m/mwo-dk/Coxswain"
         );
-        assert_eq!(ch("/data/data/com.termux/files/usr/bin/coxswain", s), Channel::Termux);
-        assert!(Channel::Termux.url().ends_with("/termux/termux-packages/master/packages/coxswain/build.sh"));
-        assert!(Channel::Nixpkgs("coxswain").url().ends_with("/NixOS/nixpkgs/master/pkgs/by-name/co/coxswain/package.nix"));
-        assert!(Channel::Flathub.url().starts_with("https://raw.githubusercontent.com/flathub/io.github.mwo_dk.Coxswain/"));
+        assert_eq!(
+            ch("/data/data/com.termux/files/usr/bin/coxswain", s),
+            Channel::Termux
+        );
+        assert!(
+            Channel::Termux
+                .url()
+                .ends_with("/termux/termux-packages/master/packages/coxswain/build.sh")
+        );
+        assert!(
+            Channel::Nixpkgs("coxswain")
+                .url()
+                .ends_with("/NixOS/nixpkgs/master/pkgs/by-name/co/coxswain/package.nix")
+        );
+        assert!(
+            Channel::Flathub.url().starts_with(
+                "https://raw.githubusercontent.com/flathub/io.github.mwo_dk.Coxswain/"
+            )
+        );
         // Every channel is on GitHub: no new server.
-        for c in [Channel::GitHub, Channel::WinGet("mwo-dk.Coxswain"), Channel::Flathub, Channel::Nixpkgs("coxswain"), Channel::Termux] {
+        for c in [
+            Channel::GitHub,
+            Channel::WinGet("mwo-dk.Coxswain"),
+            Channel::Flathub,
+            Channel::Nixpkgs("coxswain"),
+            Channel::Termux,
+        ] {
             let host = crate::settings::host(&c.url()).to_string();
-            assert!(host == "api.github.com" || host == "raw.githubusercontent.com", "{c:?}");
+            assert!(
+                host == "api.github.com" || host == "raw.githubusercontent.com",
+                "{c:?}"
+            );
         }
         for p in [
             "/home/me/.cargo/bin/coxswain",
@@ -594,10 +733,19 @@ mod tests {
             .unwrap()
         };
         let w = Channel::WinGet("mwo-dk.Coxswain.Terminal");
-        assert_eq!(w.read(&listing(&["1.29.1", "2.33.1", "2.8.2", "2.9.0"])), Some("2.33.1".into()));
+        assert_eq!(
+            w.read(&listing(&["1.29.1", "2.33.1", "2.8.2", "2.9.0"])),
+            Some("2.33.1".into())
+        );
         // The desktop package's folder before its first version is listed: only Terminal.
-        assert_eq!(Channel::WinGet("mwo-dk.Coxswain").read(&listing(&["Terminal"])), None);
-        assert_eq!(Channel::WinGet("mwo-dk.Coxswain").read(&listing(&["Terminal", "2.35.0"])), Some("2.35.0".into()));
+        assert_eq!(
+            Channel::WinGet("mwo-dk.Coxswain").read(&listing(&["Terminal"])),
+            None
+        );
+        assert_eq!(
+            Channel::WinGet("mwo-dk.Coxswain").read(&listing(&["Terminal", "2.35.0"])),
+            Some("2.35.0".into())
+        );
         assert_eq!(w.read(r#"{"message":"Not Found","status":"404"}"#), None);
 
         let nix = r#"{
@@ -624,7 +772,10 @@ TERMUX_PKG_VERSION="2.8.1"
 TERMUX_PKG_SRCURL="https://github.com/mwo-dk/coxswain/archive/refs/tags/v${TERMUX_PKG_VERSION}.tar.gz"
 "#;
         assert_eq!(Channel::Termux.read(termux), Some("2.8.1".into()));
-        assert_eq!(Channel::Termux.read("TERMUX_PKG_VERSION=1:2.10.3\n"), Some("2.10.3".into()));
+        assert_eq!(
+            Channel::Termux.read("TERMUX_PKG_VERSION=1:2.10.3\n"),
+            Some("2.10.3".into())
+        );
 
         let flathub_git = r#"id: io.github.mwo_dk.Coxswain
 modules:
@@ -641,8 +792,14 @@ modules:
 "#;
         assert_eq!(Channel::Flathub.read(flathub_git), Some("2.36.0".into()));
         let flathub_archive = "      - type: archive\n        url: https://github.com/mwo-dk/coxswain/archive/refs/tags/v2.36.1.tar.gz\n";
-        assert_eq!(Channel::Flathub.read(flathub_archive), Some("2.36.1".into()));
-        assert_eq!(Channel::Flathub.read("id: io.github.mwo_dk.Coxswain\n"), None);
+        assert_eq!(
+            Channel::Flathub.read(flathub_archive),
+            Some("2.36.1".into())
+        );
+        assert_eq!(
+            Channel::Flathub.read("id: io.github.mwo_dk.Coxswain\n"),
+            None
+        );
     }
 
     #[test]

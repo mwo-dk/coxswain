@@ -67,10 +67,14 @@ pub mod mail {
         pub subject: String,
     }
     pub fn mailbox(_: &Path) -> std::io::Result<Vec<Listed>> {
-        Err(std::io::Error::other(crate::modules::not_built("documents")))
+        Err(std::io::Error::other(crate::modules::not_built(
+            "documents",
+        )))
     }
     pub fn count(_: &Path) -> std::io::Result<(usize, bool)> {
-        Err(std::io::Error::other(crate::modules::not_built("documents")))
+        Err(std::io::Error::other(crate::modules::not_built(
+            "documents",
+        )))
     }
     pub struct Summary {
         pub subject: String,
@@ -109,7 +113,16 @@ fn reader(path: &Path) -> Option<Reader> {
     // A PGN file, packed too, or a PDN file: a line per game, its players, event, opening and
     // result.
     #[cfg(feature = "games")]
-    if matches!(crate::chess::format(path), Some(crate::chess::Format::Pgn | crate::chess::Format::Pdn | crate::chess::Format::Kif | crate::chess::Format::Csa | crate::chess::Format::Pbn)) {
+    if matches!(
+        crate::chess::format(path),
+        Some(
+            crate::chess::Format::Pgn
+                | crate::chess::Format::Pdn
+                | crate::chess::Format::Kif
+                | crate::chess::Format::Csa
+                | crate::chess::Format::Pbn
+        )
+    ) {
         return Some(|path, _| crate::chess::games::search_text(path, MAX_TEXT));
     }
     // Without the games module no game file is read.
@@ -123,7 +136,9 @@ fn reader(path: &Path) -> Option<Reader> {
     }
     Some(match ext.as_str() {
         // Without the documents module no PDF is read, by OCR neither.
-        "pdf" if cfg!(feature = "documents") => |path, max| pdf::tidied(path, max).or_else(|| installed::scanned_pdf(path)),
+        "pdf" if cfg!(feature = "documents") => {
+            |path, max| pdf::tidied(path, max).or_else(|| installed::scanned_pdf(path))
+        }
         "pdf" => |_, _| None,
         "docx" | "docm" | "dotx" | "odt" | "ott" => word::text,
         "xlsx" | "xlsm" | "xls" | "xlsb" | "ods" => sheet::text,
@@ -160,14 +175,17 @@ fn reader(path: &Path) -> Option<Reader> {
 /// `.cbh`): their games and names are found through it, so on their own they have no text.
 /// Binary, though a names file reads like text in places.
 pub const CHESS_COMPANIONS: [&str; 18] = [
-    "sg4", "sn4", "sg5", "sn5", "cbg", "cba", "cbp", "cbt", "cbc", "cbs", "cbe", "cbj", "cbtt", "cbm", "cbb", "cbgi",
-    "cbpi", "cbl",
+    "sg4", "sn4", "sg5", "sn5", "cbg", "cba", "cbp", "cbt", "cbc", "cbs", "cbe", "cbj", "cbtt",
+    "cbm", "cbb", "cbgi", "cbpi", "cbl",
 ];
 
 /// Whether `path` (ending `ext`, lower case) is such a file. A `.cbt` only beside its `.cbh`:
 /// a comic in a tar is named so too.
 fn chess_companion(path: &Path, ext: &str) -> bool {
-    CHESS_COMPANIONS.contains(&ext) && (ext != "cbt" || path.with_extension("cbh").exists() || path.with_extension("CBH").exists())
+    CHESS_COMPANIONS.contains(&ext)
+        && (ext != "cbt"
+            || path.with_extension("cbh").exists()
+            || path.with_extension("CBH").exists())
 }
 
 /// Whether the file at `path` is read line by line (`plain::tidied`), whatever its size: text,
@@ -232,7 +250,16 @@ fn read_text(path: &Path, size: u64, max: u64, cap: usize, plugins: bool) -> Opt
     #[cfg(not(feature = "plugins"))]
     let _ = plugins;
     // A PGN file of any size: its reader stops after a line per game for MAX_TEXT bytes.
-    let pgn = matches!(crate::chess::format(path), Some(crate::chess::Format::Pgn | crate::chess::Format::Pdn | crate::chess::Format::Kif | crate::chess::Format::Csa | crate::chess::Format::Pbn));
+    let pgn = matches!(
+        crate::chess::format(path),
+        Some(
+            crate::chess::Format::Pgn
+                | crate::chess::Format::Pdn
+                | crate::chess::Format::Kif
+                | crate::chess::Format::Csa
+                | crate::chess::Format::Pbn
+        )
+    );
     // Plain text, code, CSV and logs of any size: read line by line, they stop at MAX_TEXT.
     let streamed = pgn || streams(path);
     if size == 0 || (size > max && !streamed) || crate::cloud::keep_out(path) {
@@ -252,18 +279,29 @@ fn read_text(path: &Path, size: u64, max: u64, cap: usize, plugins: bool) -> Opt
         let got = run::text(path, &c);
         BY_PLUGIN.with(|b| {
             *b.borrow_mut() = match &got {
-                Text::Read(_) => ByPlugin { part: Some(part), ..Default::default() },
-                Text::Left { first } => ByPlugin { part: None, left: true, first_left: first.then(|| c.manifest.name.clone()) },
+                Text::Read(_) => ByPlugin {
+                    part: Some(part),
+                    ..Default::default()
+                },
+                Text::Left { first } => ByPlugin {
+                    part: None,
+                    left: true,
+                    first_left: first.then(|| c.manifest.name.clone()),
+                },
             }
         });
-        let Text::Read(Some(t)) = got else { return None };
+        let Text::Read(Some(t)) = got else {
+            return None;
+        };
         let text = tidy(&strip(&t));
         return (!text.trim().is_empty()).then_some(text);
     }
     let code = crate::code::is_code(&path.to_string_lossy());
     let text = match reader(path) {
         Some(read) => {
-            let text = std::panic::catch_unwind(|| read(path, max)).ok().flatten()?;
+            let text = std::panic::catch_unwind(|| read(path, max))
+                .ok()
+                .flatten()?;
             if code { tidy_code(&text) } else { tidy(&text) }
         }
         // Read as it is tidied, line by line: no more of the file than the text kept needs.
@@ -277,7 +315,10 @@ fn read_text(path: &Path, size: u64, max: u64, cap: usize, plugins: bool) -> Opt
 #[cfg(feature = "plugins")]
 fn strip(s: &str) -> String {
     use crate::plugins::content::unsafe_char;
-    s.replace("\r\n", "\n").chars().filter(|&c| c == '\n' || c == '\t' || !unsafe_char(c)).collect()
+    s.replace("\r\n", "\n")
+        .chars()
+        .filter(|&c| c == '\n' || c == '\t' || !unsafe_char(c))
+        .collect()
 }
 
 /// The text of a PDF's own text layer, as `text_of` gives it, never by OCR: `None` for a scan
@@ -286,7 +327,11 @@ pub fn pdf_layer(path: &Path, size: u64, max: u64) -> Option<String> {
     if size == 0 || size > max || crate::cloud::keep_out(path) {
         return None;
     }
-    let text = tidy(&std::panic::catch_unwind(|| pdf::tidied(path, max)).ok().flatten()?);
+    let text = tidy(
+        &std::panic::catch_unwind(|| pdf::tidied(path, max))
+            .ok()
+            .flatten()?,
+    );
     (!text.trim().is_empty()).then_some(text)
 }
 
@@ -337,11 +382,31 @@ impl<'f> TidyLines<'f> {
 /// Whether the file is a document whose passages can be made from all of it (`whole_lines`):
 /// Word and OpenDocument text, workbooks, presentations, books and web pages.
 pub(crate) fn whole_document(path: &Path) -> bool {
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
     matches!(
         ext.as_str(),
-        "docx" | "docm" | "dotx" | "odt" | "ott" | "xlsx" | "xlsm" | "xlsb" | "xls" | "ods" | "pptx" | "ppsx" | "potx" | "odp"
-            | "epub" | "html" | "htm" | "xhtml"
+        "docx"
+            | "docm"
+            | "dotx"
+            | "odt"
+            | "ott"
+            | "xlsx"
+            | "xlsm"
+            | "xlsb"
+            | "xls"
+            | "ods"
+            | "pptx"
+            | "ppsx"
+            | "potx"
+            | "odp"
+            | "epub"
+            | "html"
+            | "htm"
+            | "xhtml"
     )
 }
 
@@ -362,20 +427,25 @@ pub fn whole_lines(path: &Path, f: &mut dyn FnMut(&str)) -> Option<bool> {
     let slides = matches!(ext.as_str(), "pptx" | "ppsx" | "potx" | "odp");
     let mut lines = TidyLines::new(false, f);
     let mut sink = |chunk: &str| {
-        let chunk = if slides { slides::clean(chunk.to_string()) } else { chunk.to_string() };
+        let chunk = if slides {
+            slides::clean(chunk.to_string())
+        } else {
+            chunk.to_string()
+        };
         chunk.lines().for_each(|l| lines.line(l));
     };
     let mut out = Text::to(&mut sink);
     let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match ext.as_str() {
         // A web page or text named `.xls` is read as `text_of` reads it; a workbook its reader
         // gave up on is not read again, which would give its first lines twice.
-        "xlsx" | "xlsm" | "xlsb" | "xls" | "ods" => sheet::read_into(path, u64::MAX, &mut out).or_else(|| {
-            if sheet::packed_file(path)? {
-                return None;
-            }
-            out.push_str(&sheet::text(path, MAX_ENTRY)?);
-            Some(())
-        }),
+        "xlsx" | "xlsm" | "xlsb" | "xls" | "ods" => sheet::read_into(path, u64::MAX, &mut out)
+            .or_else(|| {
+                if sheet::packed_file(path)? {
+                    return None;
+                }
+                out.push_str(&sheet::text(path, MAX_ENTRY)?);
+                Some(())
+            }),
         "epub" | "html" | "htm" | "xhtml" => book::read_into(path, &mut out),
         _ if slides => slides::read_into(path, u64::MAX, WHOLE_ROOM, &mut out),
         _ => word::read_into(path, u64::MAX, &mut out),
@@ -697,9 +767,7 @@ impl<'a> Text<'a> {
     /// Whether the reader's time is up: `until` has passed, the time the sink took not
     /// counted, so a slow model never cuts a file short. Once it is, the text is `late`.
     pub fn late(&mut self) -> bool {
-        self.late |= self
-            .until
-            .is_some_and(|u| now() >= u + self.waited);
+        self.late |= self.until.is_some_and(|u| now() >= u + self.waited);
         self.late
     }
 
@@ -911,7 +979,12 @@ pub(crate) fn xml_text_of(xml: impl std::io::BufRead, lines: &[&str], skip: &[&s
 }
 
 /// `xml_text_of` onto `out`.
-pub(crate) fn xml_text_onto(xml: impl std::io::BufRead, lines: &[&str], skip: &[&str], out: &mut Text) {
+pub(crate) fn xml_text_onto(
+    xml: impl std::io::BufRead,
+    lines: &[&str],
+    skip: &[&str],
+    out: &mut Text,
+) {
     tags_dropped(xml, lines, skip, false, out)
 }
 
@@ -924,7 +997,13 @@ pub fn page_text(xml: &[u8], lines: &[&str], skip: &[&str]) -> String {
 }
 
 /// The text of UTF-8 `xml`, read as it comes.
-fn tags_dropped(xml: impl std::io::BufRead, lines: &[&str], skip: &[&str], opens: bool, out: &mut Text) {
+fn tags_dropped(
+    xml: impl std::io::BufRead,
+    lines: &[&str],
+    skip: &[&str],
+    opens: bool,
+    out: &mut Text,
+) {
     use quick_xml::events::Event;
     let mut reader = quick_xml::Reader::from_reader(xml);
     reader.config_mut().check_end_names = false;
@@ -997,22 +1076,36 @@ pub(crate) mod tests {
         let names = b"Scid.sn\0)ParisJParis FRA ?`Morphy, Paul and more names to read as text";
         for f in ["test.sn5", "test.sg4", "Big.cbp", "Big.CBG"] {
             std::fs::write(d.join(f), names).unwrap();
-            assert_eq!(text_of(&d.join(f), names.len() as u64, 1 << 20), None, "{f}");
+            assert_eq!(
+                text_of(&d.join(f), names.len() as u64, 1 << 20),
+                None,
+                "{f}"
+            );
         }
         // `.cbt`: a ChessBase file beside its `.cbh`, else a comic in a tar, read as ever.
         let words = b")ParisJParis FRA ?`Morphy, Paul and more names to read as text";
         for f in ["test.sn5", "Big.cbp"] {
             std::fs::write(d.join(f), words).unwrap();
-            assert_eq!(text_of(&d.join(f), words.len() as u64, 1 << 20), None, "{f}, without a zero byte");
+            assert_eq!(
+                text_of(&d.join(f), words.len() as u64, 1 << 20),
+                None,
+                "{f}, without a zero byte"
+            );
         }
         std::fs::write(d.join("comic.cbt"), words).unwrap();
         assert!(text_of(&d.join("comic.cbt"), words.len() as u64, 1 << 20).is_some());
         std::fs::write(d.join("Big.cbt"), names).unwrap();
         std::fs::write(d.join("Big.cbh"), b"").unwrap();
-        assert_eq!(text_of(&d.join("Big.cbt"), names.len() as u64, 1 << 20), None);
+        assert_eq!(
+            text_of(&d.join("Big.cbt"), names.len() as u64, 1 << 20),
+            None
+        );
         // The same words in a text file are found.
         std::fs::write(d.join("notes.txt"), words).unwrap();
-        assert!(text_of(&d.join("notes.txt"), words.len() as u64, 1 << 20).is_some_and(|t| t.contains("Morphy")));
+        assert!(
+            text_of(&d.join("notes.txt"), words.len() as u64, 1 << 20)
+                .is_some_and(|t| t.contains("Morphy"))
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -1034,20 +1127,33 @@ pub(crate) mod tests {
     fn whole_lines_are_the_text_of_a_document_and_go_past_what_is_kept() {
         let d = folder("whole-lines");
         let docx = |p: &str| format!("<w:document xmlns:w=\"w\"><w:body>{p}</w:body></w:document>");
-        let odt = |p: &str| format!("<office:document-content xmlns:office=\"o\" xmlns:text=\"t\"><office:body><office:text>{p}</office:text></office:body></office:document-content>");
-        let pptx = |p: &str| format!("<p:sld xmlns:p=\"p\" xmlns:a=\"a\"><p:cSld><p:spTree><p:sp><p:txBody>{p}</p:txBody></p:sp></p:spTree></p:cSld></p:sld>");
+        let odt = |p: &str| {
+            format!(
+                "<office:document-content xmlns:office=\"o\" xmlns:text=\"t\"><office:body><office:text>{p}</office:text></office:body></office:document-content>"
+            )
+        };
+        let pptx = |p: &str| {
+            format!(
+                "<p:sld xmlns:p=\"p\" xmlns:a=\"a\"><p:cSld><p:spTree><p:sp><p:txBody>{p}</p:txBody></p:sp></p:spTree></p:cSld></p:sld>"
+            )
+        };
         let xlsx = |p: &str| format!("<worksheet><sheetData>{p}</sheetData></worksheet>");
         let rels = r#"<Relationships><Relationship Id="rId1" Type="x/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#;
         let book = r#"<workbook><sheets><sheet name="Fuel" r:id="rId1"/></sheets></workbook>"#;
         let write = |name: &str, n: usize| {
             let line = |i: usize| format!("crew {i} checks the  valve and\tthe fuel line, harbour");
-            let paras: String = (0..n).map(|i| match name {
-                "a.docx" => format!("<w:p><w:r><w:t>{}</w:t></w:r></w:p>", line(i)),
-                "a.odt" => format!("<text:p>{}</text:p>", line(i)),
-                "a.pptx" => format!("<a:p><a:r><a:t>{}</a:t></a:r></a:p>", line(i)),
-                "a.html" | "a.epub" => format!("<p>{}</p>\n", line(i)),
-                _ => format!("<row><c t=\"inlineStr\"><is><t>{}</t></is></c><c><v>{i}</v></c></row>", line(i)),
-            }).collect();
+            let paras: String = (0..n)
+                .map(|i| match name {
+                    "a.docx" => format!("<w:p><w:r><w:t>{}</w:t></w:r></w:p>", line(i)),
+                    "a.odt" => format!("<text:p>{}</text:p>", line(i)),
+                    "a.pptx" => format!("<a:p><a:r><a:t>{}</a:t></a:r></a:p>", line(i)),
+                    "a.html" | "a.epub" => format!("<p>{}</p>\n", line(i)),
+                    _ => format!(
+                        "<row><c t=\"inlineStr\"><is><t>{}</t></is></c><c><v>{i}</v></c></row>",
+                        line(i)
+                    ),
+                })
+                .collect();
             let p = d.join(name);
             match name {
                 "a.docx" => zip_file(&p, &[("word/document.xml", docx(&paras).as_bytes())]),
@@ -1073,9 +1179,20 @@ pub(crate) mod tests {
                 if n == 3 {
                     assert_eq!(whole, text, "{name}: less than is kept, the same text");
                 } else {
-                    assert!(text.len() <= MAX_TEXT && whole.len() > MAX_TEXT + MAX_TEXT / 2, "{name}: {} {}", text.len(), whole.len());
-                    assert!(whole.starts_with(&text[..text.len() - 200]), "{name}: the same start");
-                    assert!(whole.contains(&format!("crew {} checks", n - 1)), "{name}: to the end");
+                    assert!(
+                        text.len() <= MAX_TEXT && whole.len() > MAX_TEXT + MAX_TEXT / 2,
+                        "{name}: {} {}",
+                        text.len(),
+                        whole.len()
+                    );
+                    assert!(
+                        whole.starts_with(&text[..text.len() - 200]),
+                        "{name}: the same start"
+                    );
+                    assert!(
+                        whole.contains(&format!("crew {} checks", n - 1)),
+                        "{name}: to the end"
+                    );
                 }
             }
         }

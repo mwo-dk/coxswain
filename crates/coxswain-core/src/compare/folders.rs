@@ -41,7 +41,14 @@ pub enum State {
 }
 
 impl State {
-    pub const ALL: [State; 6] = [State::OnlyLeft, State::OnlyRight, State::NewerLeft, State::NewerRight, State::Different, State::Same];
+    pub const ALL: [State; 6] = [
+        State::OnlyLeft,
+        State::OnlyRight,
+        State::NewerLeft,
+        State::NewerRight,
+        State::Different,
+        State::Same,
+    ];
 
     /// What the other side has of it: only-left is only-right there, newer-left older.
     pub fn flip(self) -> State {
@@ -90,12 +97,22 @@ impl Found {
             .filter_map(|s| self.counts.get(s).filter(|c| c.0 > 0).map(|c| (s, c)))
             .map(|(s, &(n, bytes))| crate::t!("compare.state_count", "n" => crate::settings::count(n as usize), "state" => s.label(), "size" => crate::settings::human(bytes)))
             .collect();
-        let deep = self.too_deep.then(|| crate::t!("compare.too_deep", "n" => DEEPEST));
+        let deep = self
+            .too_deep
+            .then(|| crate::t!("compare.too_deep", "n" => DEEPEST));
         if !self.too_deep && !self.differ {
             return crate::t!("compare.folders_same");
         }
-        let parts = if parts.is_empty() && deep.is_none() { vec![State::Different.label()] } else { parts };
-        parts.into_iter().chain(deep).collect::<Vec<_>>().join(" · ")
+        let parts = if parts.is_empty() && deep.is_none() {
+            vec![State::Different.label()]
+        } else {
+            parts
+        };
+        parts
+            .into_iter()
+            .chain(deep)
+            .collect::<Vec<_>>()
+            .join(" · ")
     }
 }
 
@@ -180,15 +197,27 @@ fn file_state(a: &crate::fs::Entry, b: &crate::fs::Entry, mode: Mode, stop: &Ato
     }
     // Bytes only where both are on the disk.
     if mode == Mode::Content && a.path.is_file() && b.path.is_file() {
-        return if same_bytes(&a.path, &b.path, stop).unwrap_or(false) { State::Same } else { newer() };
+        return if same_bytes(&a.path, &b.path, stop).unwrap_or(false) {
+            State::Same
+        } else {
+            newer()
+        };
     }
-    if a.modified.abs_diff(b.modified) <= SLACK { State::Same } else { newer() }
+    if a.modified.abs_diff(b.modified) <= SLACK {
+        State::Same
+    } else {
+        newer()
+    }
 }
 
 /// The entries of `dir` by name, `..` and a sync run's own leftovers (`sync::ours`) left out:
 /// those are Coxswain's, not the user's, and would keep two folders made alike from being the same.
 fn entries(dir: &Path) -> Vec<crate::fs::Entry> {
-    let mut v: Vec<_> = crate::fs::list(dir, true).unwrap_or_default().into_iter().filter(|e| !e.is_parent() && !super::sync::ours(&e.name)).collect();
+    let mut v: Vec<_> = crate::fs::list(dir, true)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|e| !e.is_parent() && !super::sync::ours(&e.name))
+        .collect();
     v.sort_by(|a, b| a.name.cmp(&b.name));
     v
 }
@@ -217,7 +246,10 @@ impl Walk<'_> {
     /// Folders `l` and `r` (by their path `rel` under the roots): whether all in them is the same.
     fn folder(&self, l: &Path, r: &Path, rel: &str, depth: usize) -> bool {
         if depth >= self.deepest {
-            self.found.lock().unwrap_or_else(|e| e.into_inner()).too_deep = true;
+            self.found
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .too_deep = true;
             return false;
         }
         let (a, b) = (entries(l), entries(r));
@@ -229,8 +261,16 @@ impl Walk<'_> {
                 _ => std::cmp::Ordering::Greater,
             };
             self.seen.fetch_add(1, Ordering::Relaxed);
-            let name = if order == std::cmp::Ordering::Greater { &b[j].name } else { &a[i].name };
-            let sub = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
+            let name = if order == std::cmp::Ordering::Greater {
+                &b[j].name
+            } else {
+                &a[i].name
+            };
+            let sub = if rel.is_empty() {
+                name.clone()
+            } else {
+                format!("{rel}/{name}")
+            };
             let state = match order {
                 std::cmp::Ordering::Less => {
                     let e = &a[i];
@@ -252,19 +292,30 @@ impl Walk<'_> {
                     // stays inside the two folders.
                     let (xd, yd) = (x.is_dir && !x.is_symlink, y.is_dir && !y.is_symlink);
                     let s = match (xd, yd) {
-                        _ if x.is_symlink || y.is_symlink => match (std::fs::read_link(&x.path), std::fs::read_link(&y.path)) {
-                            (Ok(a), Ok(b)) if a == b => State::Same,
-                            _ => State::Different,
-                        },
+                        _ if x.is_symlink || y.is_symlink => {
+                            match (std::fs::read_link(&x.path), std::fs::read_link(&y.path)) {
+                                (Ok(a), Ok(b)) if a == b => State::Same,
+                                _ => State::Different,
+                            }
+                        }
                         (true, true) => {
-                            if self.folder(&x.path, &y.path, &sub, depth + 1) { State::Same } else { State::Different }
+                            if self.folder(&x.path, &y.path, &sub, depth + 1) {
+                                State::Same
+                            } else {
+                                State::Different
+                            }
                         }
                         (false, false) => file_state(x, y, self.mode, self.stop),
                         _ => State::Different,
                     };
                     // A folder against a folder counts what is in them; anything else (a file
                     // or a link against a folder too) is one item, sized by its file side.
-                    self.put(&sub, s, u64::from(!(xd && yd)), if xd { y.size } else { x.size });
+                    self.put(
+                        &sub,
+                        s,
+                        u64::from(!(xd && yd)),
+                        if xd { y.size } else { x.size },
+                    );
                     s
                 }
             };
@@ -277,10 +328,29 @@ impl Walk<'_> {
 impl Folders {
     /// Start comparing folder `left` with `right`.
     pub fn open(left: &Path, right: &Path, mode: Mode) -> Folders {
-        let f = Folders { roots: [left.to_path_buf(), right.to_path_buf()], mode, found: Arc::default(), stop: Arc::default(), seen: Arc::default() };
-        let (l, r, found, stop, seen) = (left.to_path_buf(), right.to_path_buf(), f.found.clone(), f.stop.clone(), f.seen.clone());
+        let f = Folders {
+            roots: [left.to_path_buf(), right.to_path_buf()],
+            mode,
+            found: Arc::default(),
+            stop: Arc::default(),
+            seen: Arc::default(),
+        };
+        let (l, r, found, stop, seen) = (
+            left.to_path_buf(),
+            right.to_path_buf(),
+            f.found.clone(),
+            f.stop.clone(),
+            f.seen.clone(),
+        );
         std::thread::spawn(move || {
-            Walk { mode, found: &found, stop: &stop, seen: &seen, deepest: DEEPEST }.folder(&l, &r, "", 0);
+            Walk {
+                mode,
+                found: &found,
+                stop: &stop,
+                seen: &seen,
+                deepest: DEEPEST,
+            }
+            .folder(&l, &r, "", 0);
             let mut f = found.lock().unwrap_or_else(|e| e.into_inner());
             if stop.load(Ordering::Relaxed) {
                 f.error = Some(crate::t!("compare.stopped"));
@@ -301,7 +371,12 @@ impl Folders {
     /// The path under the roots of `path`, shown on side `side`; none when it is not under it.
     pub fn rel(&self, side: usize, path: &Path) -> Option<String> {
         let r = path.strip_prefix(&self.roots[side]).ok()?;
-        Some(r.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"))
+        Some(
+            r.components()
+                .map(|c| c.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/"),
+        )
     }
 
     /// How `path` on side `side` stands (as that side sees it: only-left is only-here on the left).
@@ -312,10 +387,12 @@ impl Folders {
 
     /// The other side's path for `rel`.
     pub fn path(&self, side: usize, rel: &str) -> PathBuf {
-        if rel.is_empty() { self.roots[side].clone() } else { self.roots[side].join(rel) }
+        if rel.is_empty() {
+            self.roots[side].clone()
+        } else {
+            self.roots[side].join(rel)
+        }
     }
-
-
 }
 
 impl Drop for Folders {
@@ -350,10 +427,19 @@ mod tests {
         assert_eq!(st("same/a.txt"), Some(State::Same));
         assert_eq!(st("only-left.txt"), Some(State::OnlyLeft));
         assert_eq!(st("extra"), Some(State::OnlyRight));
-        assert!(matches!(st("both.txt"), Some(State::Different | State::NewerRight | State::NewerLeft)));
+        assert!(matches!(
+            st("both.txt"),
+            Some(State::Different | State::NewerRight | State::NewerLeft)
+        ));
         assert_eq!(f.state(1, &r.join("extra")), Some(State::OnlyRight));
-        assert_eq!(f.found().counts.get(&State::OnlyRight).map(|c| c.0), Some(1), "a folder only there counts");
-        assert!(State::OnlyLeft.ahead(0) && !State::OnlyLeft.ahead(1) && State::NewerRight.ahead(1));
+        assert_eq!(
+            f.found().counts.get(&State::OnlyRight).map(|c| c.0),
+            Some(1),
+            "a folder only there counts"
+        );
+        assert!(
+            State::OnlyLeft.ahead(0) && !State::OnlyLeft.ahead(1) && State::NewerRight.ahead(1)
+        );
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -368,12 +454,38 @@ mod tests {
         std::fs::create_dir_all(r.join(".coxswain-sync-2026-10-25-120000/k-a.txt")).unwrap();
         std::fs::write(r.join("sub/.a.txt.coxswain-1-2-3.tmp"), "half").unwrap();
         std::fs::write(l.join(".coxswain-notes"), "the user's").unwrap();
-        let (found, stop, seen) = (Mutex::default(), AtomicBool::default(), AtomicU64::default());
-        Walk { mode: Mode::Content, found: &found, stop: &stop, seen: &seen, deepest: DEEPEST }.folder(&l, &r, "", 0);
+        let (found, stop, seen) = (
+            Mutex::default(),
+            AtomicBool::default(),
+            AtomicU64::default(),
+        );
+        Walk {
+            mode: Mode::Content,
+            found: &found,
+            stop: &stop,
+            seen: &seen,
+            deepest: DEEPEST,
+        }
+        .folder(&l, &r, "", 0);
         let found = found.into_inner().unwrap();
-        assert_eq!(found.states.get("sub"), Some(&State::Same), "a half-written file is not compared");
-        assert!(!found.states.keys().any(|k| k.contains("coxswain-sync") || k.ends_with(".tmp")), "{:?}", found.states);
-        assert_eq!(found.states.get(".coxswain-notes"), Some(&State::OnlyLeft), "only the run's own names are left out");
+        assert_eq!(
+            found.states.get("sub"),
+            Some(&State::Same),
+            "a half-written file is not compared"
+        );
+        assert!(
+            !found
+                .states
+                .keys()
+                .any(|k| k.contains("coxswain-sync") || k.ends_with(".tmp")),
+            "{:?}",
+            found.states
+        );
+        assert_eq!(
+            found.states.get(".coxswain-notes"),
+            Some(&State::OnlyLeft),
+            "only the run's own names are left out"
+        );
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -384,16 +496,35 @@ mod tests {
         std::fs::create_dir_all(&l).unwrap();
         std::fs::create_dir_all(r.join("x")).unwrap();
         std::fs::write(l.join("x"), "a file").unwrap();
-        let (found, stop, seen) = (Mutex::default(), AtomicBool::default(), AtomicU64::default());
-        assert!(!Walk { mode: Mode::Quick, found: &found, stop: &stop, seen: &seen, deepest: DEEPEST }.folder(&l, &r, "", 0));
+        let (found, stop, seen) = (
+            Mutex::default(),
+            AtomicBool::default(),
+            AtomicU64::default(),
+        );
+        assert!(
+            !Walk {
+                mode: Mode::Quick,
+                found: &found,
+                stop: &stop,
+                seen: &seen,
+                deepest: DEEPEST
+            }
+            .folder(&l, &r, "", 0)
+        );
         let found = found.into_inner().unwrap();
         assert_eq!(found.states.get("x"), Some(&State::Different));
         assert_eq!(found.counts.get(&State::Different), Some(&(1, 6)));
         assert_ne!(found.summary(), crate::t!("compare.folders_same"));
         // Nothing counted, but something differs: never "the same".
-        let odd = Found { differ: true, ..Found::default() };
+        let odd = Found {
+            differ: true,
+            ..Found::default()
+        };
         assert_ne!(odd.summary(), crate::t!("compare.folders_same"));
-        assert_eq!(Found::default().summary(), crate::t!("compare.folders_same"));
+        assert_eq!(
+            Found::default().summary(),
+            crate::t!("compare.folders_same")
+        );
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -408,16 +539,39 @@ mod tests {
             std::fs::create_dir_all(root.join(&rel)).unwrap();
         }
         std::fs::write(l.join(&rel).join("f"), "x").unwrap();
-        let (found, stop, seen) = (Mutex::default(), AtomicBool::default(), AtomicU64::default());
-        let same = Walk { mode: Mode::Quick, found: &found, stop: &stop, seen: &seen, deepest }.folder(&l, &r, "", 0);
+        let (found, stop, seen) = (
+            Mutex::default(),
+            AtomicBool::default(),
+            AtomicU64::default(),
+        );
+        let same = Walk {
+            mode: Mode::Quick,
+            found: &found,
+            stop: &stop,
+            seen: &seen,
+            deepest,
+        }
+        .folder(&l, &r, "", 0);
         assert!(!same);
         let found = found.into_inner().unwrap();
         assert!(found.too_deep);
         let at = |n: usize| vec!["d"; n].join("/");
-        assert_eq!(found.states.get(&at(deepest)), Some(&State::Different), "the deepest compared is marked different");
-        assert_eq!(found.states.get(&at(deepest + 1)), None, "nothing below it is walked");
+        assert_eq!(
+            found.states.get(&at(deepest)),
+            Some(&State::Different),
+            "the deepest compared is marked different"
+        );
+        assert_eq!(
+            found.states.get(&at(deepest + 1)),
+            None,
+            "nothing below it is walked"
+        );
         assert_eq!(found.states.get("d"), Some(&State::Different));
-        assert!(found.summary().contains(&DEEPEST.to_string()), "{}", found.summary());
+        assert!(
+            found.summary().contains(&DEEPEST.to_string()),
+            "{}",
+            found.summary()
+        );
         std::fs::remove_dir_all(&d).unwrap();
     }
 

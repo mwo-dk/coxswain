@@ -123,7 +123,12 @@ impl Index {
     /// A thread finding the lines of `file` from byte `from` on, into a new index, or (`into`)
     /// on into one that has read to `from`.
     fn start(file: Src, from: u64, into: Option<Arc<Index>>) -> Arc<Index> {
-        let index = into.unwrap_or_else(|| Arc::new(Index { starts: Mutex::new(vec![0]), ..Index::default() }));
+        let index = into.unwrap_or_else(|| {
+            Arc::new(Index {
+                starts: Mutex::new(vec![0]),
+                ..Index::default()
+            })
+        });
         index.done.store(false, Ordering::Release);
         let i = index.clone();
         std::thread::spawn(move || find_lines(&file, &i, from));
@@ -178,7 +183,11 @@ pub struct Reader {
 impl Reader {
     /// Another handle on the same file and its lines, for a thread.
     pub fn try_clone(&self) -> std::io::Result<Reader> {
-        Ok(Reader { file: self.file.try_clone()?, index: self.index.clone(), utf8: self.utf8 })
+        Ok(Reader {
+            file: self.file.try_clone()?,
+            index: self.index.clone(),
+            utf8: self.utf8,
+        })
     }
 
     /// Lines known so far, and whether that is all of them.
@@ -200,7 +209,11 @@ impl Reader {
             return vec![];
         }
         let mut cuts = s[a..b.min(s.len())].to_vec();
-        cuts.push(s.get(b).copied().unwrap_or_else(|| self.index.end.load(Ordering::Acquire)));
+        cuts.push(
+            s.get(b)
+                .copied()
+                .unwrap_or_else(|| self.index.end.load(Ordering::Acquire)),
+        );
         cuts
     }
 
@@ -222,14 +235,22 @@ impl Reader {
     /// Bytes of line `i`, at most `LONGEST_READ`; 0 past the end.
     pub fn span(&self, i: usize) -> u64 {
         let c = self.cuts(i, i + 1);
-        if c.len() < 2 { 0 } else { (c[1] - c[0]).min(LONGEST_READ) }
+        if c.len() < 2 {
+            0
+        } else {
+            (c[1] - c[0]).min(LONGEST_READ)
+        }
     }
 
     /// The far end of a batch of lines starting at `from` and going towards `limit`
     /// (`forward`, or backwards): at most `BATCH_LINES` lines, and at most `READ_AT_ONCE` bytes
     /// counting each line to `LONGEST_READ`, but always one line.
     pub fn batch(&self, from: usize, forward: bool, limit: usize) -> usize {
-        let (lo, hi) = if forward { (from, limit.min(from + BATCH_LINES)) } else { (limit.max(from.saturating_sub(BATCH_LINES)), from) };
+        let (lo, hi) = if forward {
+            (from, limit.min(from + BATCH_LINES))
+        } else {
+            (limit.max(from.saturating_sub(BATCH_LINES)), from)
+        };
         let cuts = self.cuts(lo, hi);
         let len = |i: usize| match (cuts.get(i - lo), cuts.get(i - lo + 1)) {
             (Some(a), Some(b)) => (b - a).min(LONGEST_READ),
@@ -239,7 +260,10 @@ impl Reader {
         loop {
             let next = if forward { at + 1 } else { at.wrapping_sub(1) };
             let line = if forward { at } else { next };
-            if (forward && at >= limit) || (!forward && at <= limit) || from.abs_diff(at) >= BATCH_LINES {
+            if (forward && at >= limit)
+                || (!forward && at <= limit)
+                || from.abs_diff(at) >= BATCH_LINES
+            {
                 return at;
             }
             bytes += len(line);
@@ -254,7 +278,9 @@ impl Reader {
     /// with `…`; without their line ends.
     pub fn read(&self, a: usize, b: usize, most: u64) -> Vec<String> {
         let cuts = self.cuts(a, b);
-        let (Some(&from), Some(&to)) = (cuts.first(), cuts.last()) else { return vec![] };
+        let (Some(&from), Some(&to)) = (cuts.first(), cuts.last()) else {
+            return vec![];
+        };
         // Short lines in one read; a span of long ones a line at a time, each cut.
         let whole = (to - from <= READ_AT_ONCE).then(|| {
             let mut buf = vec![0u8; (to - from) as usize];
@@ -314,14 +340,20 @@ impl Lines {
     pub fn new(path: &Path, file: File, utf8: bool) -> std::io::Result<Lines> {
         let file = Src::File(file);
         let index = Index::start(file.try_clone()?, 0, None);
-        Ok(Lines { path: path.to_path_buf(), reader: Reader { file, index, utf8 } })
+        Ok(Lines {
+            path: path.to_path_buf(),
+            reader: Reader { file, index, utf8 },
+        })
     }
 
     /// The lines of the file `path` inside an archive, read as it is unpacked.
     fn in_archive(file: crate::entry_file::EntryFile, utf8: bool) -> std::io::Result<Lines> {
         let (path, file) = (file.path().to_path_buf(), Src::Entry(file));
         let index = Index::start(file.try_clone()?, 0, None);
-        Ok(Lines { path, reader: Reader { file, index, utf8 } })
+        Ok(Lines {
+            path,
+            reader: Reader { file, index, utf8 },
+        })
     }
 
     /// Open `path` and find its lines; its first 8 KB say how it is read. `None` for a file that
@@ -360,7 +392,9 @@ impl Lines {
         }
         let end = index.end.load(Ordering::Acquire);
         // An entry of an archive does not grow.
-        let Src::File(file) = &self.reader.file else { return Grew::No };
+        let Src::File(file) = &self.reader.file else {
+            return Grew::No;
+        };
         if replaced(&self.path, file) {
             return match open_file(&self.path) {
                 Ok(f) => self.anew(Some(f)),
@@ -406,7 +440,9 @@ impl Drop for Lines {
 /// their identity (device and inode; on Windows volume and file ID), asked of open handles. Not a
 /// creation time: Windows gives a file made under a name just freed the old one's (tunnelling).
 fn replaced(path: &Path, open: &File) -> bool {
-    let Ok(now) = open_file(path) else { return false };
+    let Ok(now) = open_file(path) else {
+        return false;
+    };
     match (crate::pinned::stat_of(open), crate::pinned::stat_of(&now)) {
         (Ok(was), Ok(now)) => !was.id.same_file(&now.id),
         _ => false,
@@ -475,10 +511,13 @@ impl Level {
             };
         }
         match v.to_ascii_lowercase().as_str() {
-            "error" | "err" | "e" | "fatal" | "crit" | "critical" | "panic" | "alert" | "emerg" | "emergency" | "severe" | "dpanic" => Some(Level::Error),
+            "error" | "err" | "e" | "fatal" | "crit" | "critical" | "panic" | "alert" | "emerg"
+            | "emergency" | "severe" | "dpanic" => Some(Level::Error),
             "warn" | "warning" | "w" => Some(Level::Warn),
             "info" | "information" | "informational" | "notice" | "i" => Some(Level::Info),
-            "debug" | "trace" | "verbose" | "fine" | "finer" | "finest" | "d" | "v" => Some(Level::Debug),
+            "debug" | "trace" | "verbose" | "fine" | "finer" | "finest" | "d" | "v" => {
+                Some(Level::Debug)
+            }
             _ => None,
         }
     }
@@ -496,7 +535,10 @@ impl Level {
                 (r(r"\b(DEBUG|TRACE|VERBOSE)\b|\[(debug|trace)\]"), Level::Debug),
             ]
         });
-        words.iter().find(|(re, _)| re.is_match(line)).map(|(_, l)| *l)
+        words
+            .iter()
+            .find(|(re, _)| re.is_match(line))
+            .map(|(_, l)| *l)
     }
 }
 
@@ -567,15 +609,28 @@ fn syslog_res() -> &'static [Regex; 2] {
 /// The format of a log, from its first lines (up to `SAMPLE`, empty ones aside): the one most
 /// of them are written in, else plain text.
 pub fn detect(lines: &[String]) -> Format {
-    let lines: Vec<&str> = lines.iter().map(|l| l.trim_end()).filter(|l| !l.is_empty()).take(SAMPLE).collect();
+    let lines: Vec<&str> = lines
+        .iter()
+        .map(|l| l.trim_end())
+        .filter(|l| !l.is_empty())
+        .take(SAMPLE)
+        .collect();
     if let Some(fields) = lines.iter().find_map(|l| l.strip_prefix("#Fields:")) {
         return Format::W3c(fields.split_whitespace().map(str::to_owned).collect());
     }
     if lines.is_empty() {
         return Format::Plain;
     }
-    let share = |f: &dyn Fn(&str) -> bool| lines.iter().filter(|l| f(l)).count() * 100 / lines.len();
-    if share(&|l| l.starts_with('{') && matches!(serde_json::from_str::<serde_json::Value>(l), Ok(serde_json::Value::Object(_)))) >= 60 {
+    let share =
+        |f: &dyn Fn(&str) -> bool| lines.iter().filter(|l| f(l)).count() * 100 / lines.len();
+    if share(&|l| {
+        l.starts_with('{')
+            && matches!(
+                serde_json::from_str::<serde_json::Value>(l),
+                Ok(serde_json::Value::Object(_))
+            )
+    }) >= 60
+    {
         return Format::JsonLines;
     }
     if share(&|l| access_re().is_match(l)) >= 80 {
@@ -611,14 +666,36 @@ pub struct Record {
 
 impl Record {
     pub fn get(&self, name: &str) -> Option<&str> {
-        self.fields.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
+        self.fields
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
     }
 }
 
 /// Fields whose value is a line's level, the most usual first.
-const LEVEL_KEYS: &[&str] = &["level", "lvl", "severity", "loglevel", "log.level", "levelname", "level_name", "@l", "status_text"];
+const LEVEL_KEYS: &[&str] = &[
+    "level",
+    "lvl",
+    "severity",
+    "loglevel",
+    "log.level",
+    "levelname",
+    "level_name",
+    "@l",
+    "status_text",
+];
 /// Fields that hold when, and what was said: these come first among a log's columns.
-const TIME_KEYS: &[&str] = &["time", "ts", "timestamp", "@timestamp", "t", "@t", "datetime", "date"];
+const TIME_KEYS: &[&str] = &[
+    "time",
+    "ts",
+    "timestamp",
+    "@timestamp",
+    "t",
+    "@t",
+    "datetime",
+    "date",
+];
 const MESSAGE_KEYS: &[&str] = &["msg", "message", "@m", "@mt", "text", "event"];
 
 /// A line's fields, in `format`, and its level: from its fields where they say it, else a word.
@@ -628,20 +705,42 @@ pub fn record(format: &Format, line: &str) -> Record {
         Format::JsonLines => json_fields(line),
         Format::Logfmt => logfmt(line),
         Format::Access => access_re().captures(line).map_or_else(Vec::new, |c| {
-            ACCESS.iter().enumerate().filter_map(|(i, k)| c.get(i + 1).map(|m| (k.to_string(), m.as_str().to_owned()))).collect()
+            ACCESS
+                .iter()
+                .enumerate()
+                .filter_map(|(i, k)| c.get(i + 1).map(|m| (k.to_string(), m.as_str().to_owned())))
+                .collect()
         }),
         Format::Syslog => syslog(line),
-        Format::W3c(names) if !line.starts_with('#') => names.iter().cloned().zip(line.split_whitespace().map(str::to_owned)).collect(),
+        Format::W3c(names) if !line.starts_with('#') => names
+            .iter()
+            .cloned()
+            .zip(line.split_whitespace().map(str::to_owned))
+            .collect(),
         Format::W3c(_) => vec![],
     };
-    let status = |k: &str| fields.iter().find(|(f, _)| f == k).and_then(|(_, v)| v.parse::<u16>().ok());
+    let status = |k: &str| {
+        fields
+            .iter()
+            .find(|(f, _)| f == k)
+            .and_then(|(_, v)| v.parse::<u16>().ok())
+    };
     let level = match format {
-        Format::Access | Format::W3c(_) => status(if *format == Format::Access { "status" } else { "sc-status" }).and_then(|s| match s {
+        Format::Access | Format::W3c(_) => status(if *format == Format::Access {
+            "status"
+        } else {
+            "sc-status"
+        })
+        .and_then(|s| match s {
             500.. => Some(Level::Error),
             400..=499 => Some(Level::Warn),
             _ => None,
         }),
-        Format::Syslog => match fields.iter().find(|(k, _)| k == "priority").and_then(|(_, v)| v.parse::<u8>().ok()) {
+        Format::Syslog => match fields
+            .iter()
+            .find(|(k, _)| k == "priority")
+            .and_then(|(_, v)| v.parse::<u8>().ok())
+        {
             Some(p) => Some(match p & 7 {
                 0..=3 => Level::Error,
                 4 => Level::Warn,
@@ -660,14 +759,20 @@ pub fn record(format: &Format, line: &str) -> Record {
 }
 
 /// The fields of an access log's line.
-const ACCESS: [&str; 9] = ["client", "ident", "user", "time", "request", "status", "size", "referrer", "agent"];
+const ACCESS: [&str; 9] = [
+    "client", "ident", "user", "time", "request", "status", "size", "referrer", "agent",
+];
 
 fn json_fields(line: &str) -> Vec<(String, String)> {
     fn flat(prefix: &str, v: &serde_json::Value, out: &mut Vec<(String, String)>) {
         match v {
             serde_json::Value::Object(m) if out.len() < 200 => {
                 for (k, v) in m {
-                    let key = if prefix.is_empty() { k.clone() } else { format!("{prefix}.{k}") };
+                    let key = if prefix.is_empty() {
+                        k.clone()
+                    } else {
+                        format!("{prefix}.{k}")
+                    };
                     flat(&key, v, out);
                 }
             }
@@ -721,7 +826,10 @@ fn logfmt(line: &str) -> Vec<(String, String)> {
             }
             line[v0..i].to_owned()
         };
-        let good = !key.is_empty() && key.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'-' | b'@'));
+        let good = !key.is_empty()
+            && key
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'-' | b'@'));
         if good {
             out.push((key.to_owned(), value));
         }
@@ -732,12 +840,34 @@ fn logfmt(line: &str) -> Vec<(String, String)> {
 fn syslog(line: &str) -> Vec<(String, String)> {
     let [rfc5424, bsd] = syslog_res();
     let f = |pairs: &[(&str, Option<regex::Match>)]| {
-        pairs.iter().filter_map(|(k, m)| m.map(|m| (k.to_string(), m.as_str().to_owned()))).filter(|(_, v)| v != "-").collect()
+        pairs
+            .iter()
+            .filter_map(|(k, m)| m.map(|m| (k.to_string(), m.as_str().to_owned())))
+            .filter(|(_, v)| v != "-")
+            .collect()
     };
     if let Some(c) = rfc5424.captures(line) {
-        return f(&[("priority", c.get(1)), ("time", c.get(2)), ("host", c.get(3)), ("app", c.get(4)), ("pid", c.get(5)), ("msgid", c.get(6)), ("data", c.get(7)), ("message", c.get(8))]);
+        return f(&[
+            ("priority", c.get(1)),
+            ("time", c.get(2)),
+            ("host", c.get(3)),
+            ("app", c.get(4)),
+            ("pid", c.get(5)),
+            ("msgid", c.get(6)),
+            ("data", c.get(7)),
+            ("message", c.get(8)),
+        ]);
     }
-    bsd.captures(line).map_or_else(Vec::new, |c| f(&[("priority", c.get(1)), ("time", c.get(2)), ("host", c.get(3)), ("app", c.get(4)), ("pid", c.get(5)), ("message", c.get(6))]))
+    bsd.captures(line).map_or_else(Vec::new, |c| {
+        f(&[
+            ("priority", c.get(1)),
+            ("time", c.get(2)),
+            ("host", c.get(3)),
+            ("app", c.get(4)),
+            ("pid", c.get(5)),
+            ("message", c.get(6)),
+        ])
+    })
 }
 
 /// The columns a log's lines are shown in: its format's fields, or (JSON Lines, logfmt) the
@@ -799,10 +929,15 @@ pub fn continues(format: &Format, line: &str, trace: &mut Trace) -> bool {
         return false;
     }
     let t = line.trim_start();
-    let chained = t.starts_with("During handling of the above exception") || t.starts_with("The above exception was the direct cause");
+    let chained = t.starts_with("During handling of the above exception")
+        || t.starts_with("The above exception was the direct cause");
     let traceback = t.starts_with("Traceback (most recent call last)");
     match *trace {
-        Trace::Python if line.starts_with([' ', '\t']) || line.is_empty() || traceback || chained => return true,
+        Trace::Python
+            if line.starts_with([' ', '\t']) || line.is_empty() || traceback || chained =>
+        {
+            return true;
+        }
         Trace::Python => {
             // Its last line: the exception and its message.
             *trace = Trace::After;
@@ -886,7 +1021,8 @@ impl Shape {
         if format.has_fields()
             && let Some((k, v)) = s.split_once('=')
             && !k.is_empty()
-            && k.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'-' | b'@'))
+            && k.bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'-' | b'@'))
         {
             self.field = Some((k.to_owned(), v.trim().to_owned()));
         } else {
@@ -905,7 +1041,10 @@ impl Shape {
     /// Whether a line starting an entry passes the level and the field.
     fn passes(&self, rec: &Record) -> bool {
         self.level.is_none_or(|l| rec.level.is_some_and(|r| r >= l))
-            && self.field.as_ref().is_none_or(|(k, v)| rec.get(k).is_some_and(|x| x.trim().eq_ignore_ascii_case(v)))
+            && self
+                .field
+                .as_ref()
+                .is_none_or(|(k, v)| rec.get(k).is_some_and(|x| x.trim().eq_ignore_ascii_case(v)))
     }
 }
 
@@ -920,7 +1059,10 @@ pub struct Row {
 
 impl Row {
     fn new(line: usize, level: Option<Level>) -> Row {
-        Row { line: line as u32, packed: (level.map_or(0, |l| l as u32 + 1)) << 29 }
+        Row {
+            line: line as u32,
+            packed: (level.map_or(0, |l| l as u32 + 1)) << 29,
+        }
     }
 
     pub fn folded(self) -> u32 {
@@ -976,7 +1118,10 @@ impl Rows {
 
     /// Rows found so far, and whether every line is gone through.
     pub fn count(&self) -> (usize, bool) {
-        (self.rows.lock().unwrap().len(), self.caught_up.load(Ordering::Acquire))
+        (
+            self.rows.lock().unwrap().len(),
+            self.caught_up.load(Ordering::Acquire),
+        )
     }
 
     /// Rows `a..b`, as many as there are.
@@ -993,7 +1138,8 @@ impl Rows {
     /// The row of line `line`, or of the last line above it that has one.
     pub fn row_of(&self, line: usize) -> usize {
         let r = self.rows.lock().unwrap();
-        r.partition_point(|row| row.line as usize <= line).saturating_sub(1)
+        r.partition_point(|row| row.line as usize <= line)
+            .saturating_sub(1)
     }
 
     /// Show an entry once it passes all three: its lines not shown yet become rows, or folds
@@ -1060,7 +1206,13 @@ fn build(reader: &Reader, format: &Format, shape: &Shape, rows: &std::sync::Weak
                 }
                 _ => {
                     let rec = record(format, line);
-                    let mut e = Entry { level: rec.level, passes: shape.passes(&rec), has_text: has(line), shown: None, lines: vec![i] };
+                    let mut e = Entry {
+                        level: rec.level,
+                        passes: shape.passes(&rec),
+                        has_text: has(line),
+                        shown: None,
+                        lines: vec![i],
+                    };
                     rows.show(&mut e, shape.fold);
                     entry = Some(e);
                 }
@@ -1114,12 +1266,27 @@ impl View {
         let columns = columns(&format, &sample)
             .into_iter()
             .map(|c| {
-                let widest = sample.iter().map(|l| record(&format, l).get(&c).map_or(0, width)).max().unwrap_or(0);
+                let widest = sample
+                    .iter()
+                    .map(|l| record(&format, l).get(&c).map_or(0, width))
+                    .max()
+                    .unwrap_or(0);
                 let w = widest.max(width(&c)).min(WIDEST_COLUMN);
                 (c, w)
             })
             .collect();
-        let mut v = View { lines, format, log, columns, shape: Shape { fold: log && size <= FOLD_AT_OPEN, ..Shape::default() }, rows: None, era: 0 };
+        let mut v = View {
+            lines,
+            format,
+            log,
+            columns,
+            shape: Shape {
+                fold: log && size <= FOLD_AT_OPEN,
+                ..Shape::default()
+            },
+            rows: None,
+            era: 0,
+        };
         v.reshape();
         v
     }
@@ -1139,8 +1306,16 @@ impl View {
         }
         let utf8 = crate::view::is_utf8(&head);
         let text = crate::view::decode(&head).unwrap_or_default();
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        Ok(Some(View::new(Lines::new(path, file, utf8)?, &name, &text, size)))
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        Ok(Some(View::new(
+            Lines::new(path, file, utf8)?,
+            &name,
+            &text,
+            size,
+        )))
     }
 
     /// The file `path` inside an archive, viewed as it is unpacked, a block at a time, no copy
@@ -1158,8 +1333,16 @@ impl View {
         }
         let utf8 = crate::view::is_utf8(&head);
         let text = crate::view::decode(&head).unwrap_or_default();
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        Ok(Some(View::new(Lines::in_archive(file, utf8)?, &name, &text, size)))
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        Ok(Some(View::new(
+            Lines::in_archive(file, utf8)?,
+            &name,
+            &text,
+            size,
+        )))
     }
 
     pub fn reader(&self) -> &Reader {
@@ -1188,8 +1371,15 @@ impl View {
     }
 
     fn reshape(&mut self) {
-        let format = if self.log { self.format.clone() } else { Format::Plain };
-        self.rows = (!self.shape.is_plain()).then(|| self.reader().try_clone().ok()).flatten().map(|r| Rows::start(r, format, self.shape.clone()));
+        let format = if self.log {
+            self.format.clone()
+        } else {
+            Format::Plain
+        };
+        self.rows = (!self.shape.is_plain())
+            .then(|| self.reader().try_clone().ok())
+            .flatten()
+            .map(|r| Rows::start(r, format, self.shape.clone()));
         self.era += 1;
     }
 
@@ -1214,11 +1404,21 @@ impl View {
     /// folded under each.
     pub fn rows(&self, a: usize, b: usize) -> Vec<(usize, Option<Level>, u32)> {
         match &self.rows {
-            Some(rows) => rows.get(a, b).into_iter().map(|r| (r.line as usize, r.level(), r.folded())).collect(),
+            Some(rows) => rows
+                .get(a, b)
+                .into_iter()
+                .map(|r| (r.line as usize, r.level(), r.folded()))
+                .collect(),
             None => {
                 let b = b.min(self.reader().count().0);
-                let levels = if self.log && a < b { levels(self.reader(), &self.format, a, b) } else { vec![] };
-                (a..b).map(|i| (i, levels.get(i - a).copied().flatten(), 0)).collect()
+                let levels = if self.log && a < b {
+                    levels(self.reader(), &self.format, a, b)
+                } else {
+                    vec![]
+                };
+                (a..b)
+                    .map(|i| (i, levels.get(i - a).copied().flatten(), 0))
+                    .collect()
             }
         }
     }
@@ -1287,7 +1487,10 @@ impl View {
         // From `line`'s row on: the rows before it are not read (each may be a megabyte) to be
         // dropped.
         let from = n.saturating_sub(ERRORS_LOOKED_AT).max(self.row_of(line)?);
-        self.rows(from, n).into_iter().position(|(l, lv, _)| l >= line && lv == Some(Level::Error)).map(|k| from + k)
+        self.rows(from, n)
+            .into_iter()
+            .position(|(l, lv, _)| l >= line && lv == Some(Level::Error))
+            .map(|k| from + k)
     }
 
     /// A log's line in its columns: each column's value, and the fields with no column;
@@ -1300,8 +1503,17 @@ impl View {
         if rec.fields.is_empty() {
             return None;
         }
-        let cols = self.columns.iter().map(|(c, _)| rec.get(c).unwrap_or("").to_owned()).collect();
-        let rest = rec.fields.iter().filter(|(k, _)| !self.columns.iter().any(|(c, _)| c.eq_ignore_ascii_case(k))).cloned().collect();
+        let cols = self
+            .columns
+            .iter()
+            .map(|(c, _)| rec.get(c).unwrap_or("").to_owned())
+            .collect();
+        let rest = rec
+            .fields
+            .iter()
+            .filter(|(k, _)| !self.columns.iter().any(|(c, _)| c.eq_ignore_ascii_case(k)))
+            .cloned()
+            .collect();
         Some((cols, rest))
     }
 }
@@ -1317,7 +1529,8 @@ mod tests {
     }
 
     fn found(l: &Lines) {
-        let limit = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));
+        let limit =
+            std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));
         while !l.reader().count().1 {
             assert!(std::time::Instant::now() < limit, "lines never found");
             std::thread::yield_now();
@@ -1325,7 +1538,8 @@ mod tests {
     }
 
     fn caught_up(r: &Rows) {
-        let limit = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));
+        let limit =
+            std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));
         while !r.count().1 {
             assert!(std::time::Instant::now() < limit, "rows never caught up");
             std::thread::sleep(std::time::Duration::from_millis(1));
@@ -1343,16 +1557,24 @@ mod tests {
         std::fs::create_dir_all(&src).unwrap();
         // Over eight blocks of the entry's stream (JSON Lines, so the log keys apply).
         let n = 500_000;
-        let text: String = (0..n).map(|i| format!("{{\"level\":\"info\",\"msg\":\"line {i} of the log\"}}\n")).collect();
+        let text: String = (0..n)
+            .map(|i| format!("{{\"level\":\"info\",\"msg\":\"line {i} of the log\"}}\n"))
+            .collect();
         std::fs::write(src.join("app.jsonl"), &text).unwrap();
         let zip = d.join("logs.zip");
         crate::archive::create(&zip, &[src.join("app.jsonl")]).unwrap();
         let inside = zip.join("app.jsonl");
-        let copies = || crate::archive::peek_folder().ok().and_then(|f| std::fs::read_dir(f).ok()).map_or(0, |r| r.count());
+        let copies = || {
+            crate::archive::peek_folder()
+                .ok()
+                .and_then(|f| std::fs::read_dir(f).ok())
+                .map_or(0, |r| r.count())
+        };
         let before = copies();
         let v = View::open(&inside).unwrap().unwrap();
         assert!(v.log && v.format == Format::JsonLines);
-        let limit = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(60));
+        let limit =
+            std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(60));
         while !v.reader().count().1 {
             assert!(std::time::Instant::now() < limit, "lines never found");
             std::thread::sleep(std::time::Duration::from_millis(2));
@@ -1360,7 +1582,12 @@ mod tests {
         assert_eq!(v.reader().count(), (n, true));
         // Lines from the end, the middle and the start (going back unpacks again).
         for i in [n - 1, n / 2, 0] {
-            assert_eq!(v.reader().read(i, i + 1, 1000), [format!("{{\"level\":\"info\",\"msg\":\"line {i} of the log\"}}")]);
+            assert_eq!(
+                v.reader().read(i, i + 1, 1000),
+                [format!(
+                    "{{\"level\":\"info\",\"msg\":\"line {i} of the log\"}}"
+                )]
+            );
         }
         assert_eq!(copies(), before, "no copy was made on the disk");
         // A file that is no text is none; a missing one an error.
@@ -1383,7 +1610,10 @@ mod tests {
         std::fs::write(&p, "one\ntwo\nthree\nfour\r\n").unwrap();
         assert_eq!(l.grow(), Grew::More);
         found(&l);
-        assert_eq!(l.reader().read(0, 9, LONGEST_READ), ["one", "two", "three", "four"]);
+        assert_eq!(
+            l.reader().read(0, 9, LONGEST_READ),
+            ["one", "two", "three", "four"]
+        );
         // Cut short (copytruncate): from the start again.
         std::fs::write(&p, "new\n").unwrap();
         assert_eq!(l.grow(), Grew::Anew);
@@ -1410,9 +1640,15 @@ mod tests {
 
     #[test]
     fn formats_are_told_from_the_first_lines() {
-        let json = s(&[r#"{"time":"2026-10-26T10:00:00Z","level":"info","msg":"started"}"#, r#"{"time":"2026-10-26T10:00:01Z","level":"error","msg":"lost","err":{"code":5}}"#]);
+        let json = s(&[
+            r#"{"time":"2026-10-26T10:00:00Z","level":"info","msg":"started"}"#,
+            r#"{"time":"2026-10-26T10:00:01Z","level":"error","msg":"lost","err":{"code":5}}"#,
+        ]);
         assert_eq!(detect(&json), Format::JsonLines);
-        let lf = s(&[r#"time=2026-10-26T10:00:00Z level=info msg="engine started" stage=1"#, "time=2026-10-26T10:00:02Z level=warn msg=hot temp=91"]);
+        let lf = s(&[
+            r#"time=2026-10-26T10:00:00Z level=info msg="engine started" stage=1"#,
+            "time=2026-10-26T10:00:02Z level=warn msg=hot temp=91",
+        ]);
         assert_eq!(detect(&lf), Format::Logfmt);
         let access = s(&[
             r#"10.0.0.7 - - [26/Oct/2026:10:00:00 +0000] "GET /launch HTTP/1.1" 200 512 "-" "curl/8.0""#,
@@ -1425,11 +1661,37 @@ mod tests {
             "<34>1 2026-10-26T10:00:02.003Z rocket app 99 ID47 - fuel low",
         ]);
         assert_eq!(detect(&sys), Format::Syslog);
-        let w3c = s(&["#Software: Microsoft Internet Information Services 10.0", "#Fields: date time cs-method cs-uri-stem sc-status", "2026-10-26 10:00:00 GET /index.htm 404"]);
-        assert_eq!(detect(&w3c), Format::W3c(s(&["date", "time", "cs-method", "cs-uri-stem", "sc-status"])));
-        assert_eq!(detect(&s(&["2026-10-26 10:00:00 ERROR engine stalled", "  at fuel.rs:12"])), Format::Plain);
+        let w3c = s(&[
+            "#Software: Microsoft Internet Information Services 10.0",
+            "#Fields: date time cs-method cs-uri-stem sc-status",
+            "2026-10-26 10:00:00 GET /index.htm 404",
+        ]);
+        assert_eq!(
+            detect(&w3c),
+            Format::W3c(s(&[
+                "date",
+                "time",
+                "cs-method",
+                "cs-uri-stem",
+                "sc-status"
+            ]))
+        );
+        assert_eq!(
+            detect(&s(&[
+                "2026-10-26 10:00:00 ERROR engine stalled",
+                "  at fuel.rs:12"
+            ])),
+            Format::Plain
+        );
         assert_eq!(detect(&[]), Format::Plain);
-        for name in ["app.log", "app.log.3", "syslog", "syslog.1", "events.jsonl", "ACCESS_LOG"] {
+        for name in [
+            "app.log",
+            "app.log.3",
+            "syslog",
+            "syslog.1",
+            "events.jsonl",
+            "ACCESS_LOG",
+        ] {
             assert!(is_log_name(name), "{name}");
         }
         assert!(!is_log_name("catalog.txt") && !is_log_name("logbook.md"));
@@ -1437,28 +1699,97 @@ mod tests {
 
     #[test]
     fn fields_and_levels_come_from_each_format() {
-        let r = record(&Format::JsonLines, r#"{"ts":1,"level":"ERROR","msg":"lost","http":{"status":503,"path":"/x"},"tags":["a"]}"#);
+        let r = record(
+            &Format::JsonLines,
+            r#"{"ts":1,"level":"ERROR","msg":"lost","http":{"status":503,"path":"/x"},"tags":["a"]}"#,
+        );
         assert_eq!(r.level, Some(Level::Error));
         assert_eq!(r.get("http.status"), Some("503"));
         assert_eq!(r.get("tags"), Some(r#"["a"]"#));
-        assert_eq!(record(&Format::JsonLines, r#"{"level":40,"msg":"x"}"#).level, Some(Level::Warn), "pino's numbers");
-        let r = record(&Format::Logfmt, r#"lvl=warn msg="fuel \"low\" now" a=1 b= stray"#);
-        assert_eq!(r.fields, vec![("lvl".into(), "warn".into()), ("msg".into(), r#"fuel "low" now"#.into()), ("a".into(), "1".into()), ("b".into(), "".into())]);
+        assert_eq!(
+            record(&Format::JsonLines, r#"{"level":40,"msg":"x"}"#).level,
+            Some(Level::Warn),
+            "pino's numbers"
+        );
+        let r = record(
+            &Format::Logfmt,
+            r#"lvl=warn msg="fuel \"low\" now" a=1 b= stray"#,
+        );
+        assert_eq!(
+            r.fields,
+            vec![
+                ("lvl".into(), "warn".into()),
+                ("msg".into(), r#"fuel "low" now"#.into()),
+                ("a".into(), "1".into()),
+                ("b".into(), "".into())
+            ]
+        );
         assert_eq!(r.level, Some(Level::Warn));
-        let r = record(&Format::Access, r#"10.0.0.8 - ada [26/Oct/2026:10:00:01 +0000] "POST /abort HTTP/1.1" 503 0 "-" "curl""#);
-        assert_eq!((r.get("user"), r.get("request"), r.get("agent"), r.level), (Some("ada"), Some("POST /abort HTTP/1.1"), Some("curl"), Some(Level::Error)));
-        assert_eq!(record(&Format::Access, r#"1.2.3.4 - - [x] "GET / HTTP/1.1" 404 9"#).level, Some(Level::Warn));
-        let r = record(&Format::Syslog, "<11>1 2026-10-26T10:00:02Z rocket app 99 - [x@1 a=\"b\"] valve stuck");
-        assert_eq!((r.get("app"), r.get("message"), r.get("data"), r.level), (Some("app"), Some("valve stuck"), Some("[x@1 a=\"b\"]"), Some(Level::Error)));
-        let r = record(&Format::Syslog, "Oct 26 10:00:00 rocket sshd[812]: WARNING: low entropy");
-        assert_eq!((r.get("pid"), r.get("message"), r.level), (Some("812"), Some("WARNING: low entropy"), Some(Level::Warn)));
+        let r = record(
+            &Format::Access,
+            r#"10.0.0.8 - ada [26/Oct/2026:10:00:01 +0000] "POST /abort HTTP/1.1" 503 0 "-" "curl""#,
+        );
+        assert_eq!(
+            (r.get("user"), r.get("request"), r.get("agent"), r.level),
+            (
+                Some("ada"),
+                Some("POST /abort HTTP/1.1"),
+                Some("curl"),
+                Some(Level::Error)
+            )
+        );
+        assert_eq!(
+            record(&Format::Access, r#"1.2.3.4 - - [x] "GET / HTTP/1.1" 404 9"#).level,
+            Some(Level::Warn)
+        );
+        let r = record(
+            &Format::Syslog,
+            "<11>1 2026-10-26T10:00:02Z rocket app 99 - [x@1 a=\"b\"] valve stuck",
+        );
+        assert_eq!(
+            (r.get("app"), r.get("message"), r.get("data"), r.level),
+            (
+                Some("app"),
+                Some("valve stuck"),
+                Some("[x@1 a=\"b\"]"),
+                Some(Level::Error)
+            )
+        );
+        let r = record(
+            &Format::Syslog,
+            "Oct 26 10:00:00 rocket sshd[812]: WARNING: low entropy",
+        );
+        assert_eq!(
+            (r.get("pid"), r.get("message"), r.level),
+            (Some("812"), Some("WARNING: low entropy"), Some(Level::Warn))
+        );
         let w3c = Format::W3c(s(&["date", "time", "sc-status"]));
-        assert_eq!(record(&w3c, "2026-10-26 10:00:00 500").level, Some(Level::Error));
+        assert_eq!(
+            record(&w3c, "2026-10-26 10:00:00 500").level,
+            Some(Level::Error)
+        );
         assert!(record(&w3c, "#Fields: date").fields.is_empty());
-        assert_eq!(Level::of_words("2026/10/26 10:00:00 [error] 12#0: upstream timed out"), Some(Level::Error));
-        assert_eq!(Level::of_words("INFO then ERROR later"), Some(Level::Error), "the highest it names");
-        assert_eq!(Level::of_words("an error in lower case"), None, "only as logs write it");
-        assert_eq!(columns(&Format::JsonLines, &s(&[r#"{"msg":"a","user":"ada","level":"info","time":"t"}"#])), ["time", "level", "msg", "user"]);
+        assert_eq!(
+            Level::of_words("2026/10/26 10:00:00 [error] 12#0: upstream timed out"),
+            Some(Level::Error)
+        );
+        assert_eq!(
+            Level::of_words("INFO then ERROR later"),
+            Some(Level::Error),
+            "the highest it names"
+        );
+        assert_eq!(
+            Level::of_words("an error in lower case"),
+            None,
+            "only as logs write it"
+        );
+        assert_eq!(
+            columns(
+                &Format::JsonLines,
+                &s(&[r#"{"msg":"a","user":"ada","level":"info","time":"t"}"#])
+            ),
+            ["time", "level", "msg", "user"]
+        );
         assert_eq!(Level::next_filter(None), Some(Level::Warn));
         assert_eq!(Level::next_filter(Some(Level::Error)), None);
     }
@@ -1486,13 +1817,28 @@ mod tests {
             "RuntimeError: abort",
             "INFO:root:next",
         ]);
-        for (lines, want) in [(&java, vec![false, true, true, true, true, false]), (&python, vec![false, true, true, true, true, true, true, true, true, true, false])] {
+        for (lines, want) in [
+            (&java, vec![false, true, true, true, true, false]),
+            (
+                &python,
+                vec![
+                    false, true, true, true, true, true, true, true, true, true, false,
+                ],
+            ),
+        ] {
             let mut t = Trace::Out;
-            let got: Vec<bool> = lines.iter().enumerate().map(|(i, l)| i > 0 && continues(&Format::Plain, l, &mut t)).collect();
+            let got: Vec<bool> = lines
+                .iter()
+                .enumerate()
+                .map(|(i, l)| i > 0 && continues(&Format::Plain, l, &mut t))
+                .collect();
             assert_eq!(got, want, "{lines:?}");
         }
         let mut t = Trace::Out;
-        assert!(!continues(&Format::Access, "  indented", &mut t), "access logs have no traces");
+        assert!(
+            !continues(&Format::Access, "  indented", &mut t),
+            "access logs have no traces"
+        );
         assert!(continues(&Format::JsonLines, "panic: boom", &mut t));
         assert!(!continues(&Format::JsonLines, r#"{"a":1}"#, &mut t));
     }
@@ -1517,40 +1863,97 @@ java.lang.IllegalStateException: no fuel
             caught_up(&r);
             r
         };
-        let lines = |r: &Rows| r.get(0, 99).iter().map(|r| (r.line, r.folded(), r.level())).collect::<Vec<_>>();
+        let lines = |r: &Rows| {
+            r.get(0, 99)
+                .iter()
+                .map(|r| (r.line, r.folded(), r.level()))
+                .collect::<Vec<_>>()
+        };
         // Warnings and up: the error with its trace under it, coloured as the error.
-        let warn = rows(Shape { level: Some(Level::Warn), ..Shape::default() });
-        assert_eq!(lines(&warn), [(1, 0, Some(Level::Error)), (2, 0, Some(Level::Error)), (3, 0, Some(Level::Error)), (4, 0, Some(Level::Warn))]);
+        let warn = rows(Shape {
+            level: Some(Level::Warn),
+            ..Shape::default()
+        });
+        assert_eq!(
+            lines(&warn),
+            [
+                (1, 0, Some(Level::Error)),
+                (2, 0, Some(Level::Error)),
+                (3, 0, Some(Level::Error)),
+                (4, 0, Some(Level::Warn))
+            ]
+        );
         // Folded: the trace's two lines under the error.
-        let folded = rows(Shape { fold: true, ..Shape::default() });
-        assert_eq!(lines(&folded), [(0, 0, Some(Level::Info)), (1, 2, Some(Level::Error)), (4, 0, Some(Level::Warn)), (5, 0, Some(Level::Debug))]);
-        assert_eq!(folded.row_of(3), 1, "a line folded away goes to its entry's row");
+        let folded = rows(Shape {
+            fold: true,
+            ..Shape::default()
+        });
+        assert_eq!(
+            lines(&folded),
+            [
+                (0, 0, Some(Level::Info)),
+                (1, 2, Some(Level::Error)),
+                (4, 0, Some(Level::Warn)),
+                (5, 0, Some(Level::Debug))
+            ]
+        );
+        assert_eq!(
+            folded.row_of(3),
+            1,
+            "a line folded away goes to its entry's row"
+        );
         // A text only in the trace keeps the whole entry.
-        let text = rows(Shape { text: "ENGINE.java".into(), fold: true, ..Shape::default() });
+        let text = rows(Shape {
+            text: "ENGINE.java".into(),
+            fold: true,
+            ..Shape::default()
+        });
         assert_eq!(lines(&text), [(1, 2, Some(Level::Error))]);
         // Following: lines written later are gone through as they are found.
-        std::fs::write(&p, format!("{log}2026-10-26 10:00:04 ERROR abort\n\tat x\n")).unwrap();
+        std::fs::write(
+            &p,
+            format!("{log}2026-10-26 10:00:04 ERROR abort\n\tat x\n"),
+        )
+        .unwrap();
         assert_eq!(l.grow(), Grew::More);
-        let limit = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));
+        let limit =
+            std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));
         while lines(&folded).len() < 5 || lines(&folded)[4].1 < 1 {
             assert!(std::time::Instant::now() < limit, "{:?}", lines(&folded));
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
         assert_eq!(lines(&folded)[4], (6, 1, Some(Level::Error)));
         // A field's value, in a log with fields; typed as name=value.
-        std::fs::write(&p, "level=info user=ada msg=a\nlevel=error user=bob msg=b\nlevel=info user=Ada msg=c\n").unwrap();
+        std::fs::write(
+            &p,
+            "level=info user=ada msg=a\nlevel=error user=bob msg=b\nlevel=info user=Ada msg=c\n",
+        )
+        .unwrap();
         let l = Lines::open(&p).unwrap().unwrap();
         found(&l);
         let mut shape = Shape::default();
         shape.typed(&Format::Logfmt, "user=ada");
-        assert_eq!((shape.field.clone(), shape.typed_text()), (Some(("user".into(), "ada".into())), "user=ada".into()));
+        assert_eq!(
+            (shape.field.clone(), shape.typed_text()),
+            (Some(("user".into(), "ada".into())), "user=ada".into())
+        );
         let r = Rows::start(l.reader().try_clone().unwrap(), Format::Logfmt, shape);
         caught_up(&r);
-        assert_eq!(r.get(0, 9).iter().map(|r| r.line).collect::<Vec<_>>(), [0, 2]);
+        assert_eq!(
+            r.get(0, 9).iter().map(|r| r.line).collect::<Vec<_>>(),
+            [0, 2]
+        );
         let mut plain = Shape::default();
         plain.typed(&Format::Plain, "user=ada");
-        assert_eq!((plain.field, plain.text.as_str()), (None, "user=ada"), "a plain log has no fields");
-        assert_eq!(levels(l.reader(), &Format::Logfmt, 1, 3), [Some(Level::Error), Some(Level::Info)]);
+        assert_eq!(
+            (plain.field, plain.text.as_str()),
+            (None, "user=ada"),
+            "a plain log has no fields"
+        );
+        assert_eq!(
+            levels(l.reader(), &Format::Logfmt, 1, 3),
+            [Some(Level::Error), Some(Level::Info)]
+        );
         drop((l, r));
         std::fs::remove_dir_all(&d).ok();
     }

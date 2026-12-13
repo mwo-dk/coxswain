@@ -30,26 +30,31 @@ pub const MAGICK: &str = "imagemagick";
 pub const VIDEO: &[&str] = &["mp4", "webm", "mkv", "mov", "m4v", "ogv"];
 /// Videos no web view plays: the preview shows a frame of one, and offers MP4.
 pub const VIDEO_OTHER: &[&str] = &[
-    "avi", "wmv", "flv", "mpg", "mpeg", "m2v", "ts", "m2ts", "mts", "3gp", "3g2", "vob", "asf", "rm", "rmvb", "divx",
-    "ogm", "f4v", "mxf", "dv", "nut",
+    "avi", "wmv", "flv", "mpg", "mpeg", "m2v", "ts", "m2ts", "mts", "3gp", "3g2", "vob", "asf",
+    "rm", "rmvb", "divx", "ogm", "f4v", "mxf", "dv", "nut",
 ];
 /// Sound the player plays; ffmpeg draws its waveform.
 pub const AUDIO: &[&str] = &["mp3", "flac", "wav", "ogg", "m4a", "opus", "aac"];
 /// Sound no web view plays: its waveform and facts.
 pub const AUDIO_OTHER: &[&str] = &[
-    "wma", "ape", "ac3", "dts", "amr", "aiff", "aif", "au", "mka", "wv", "tta", "caf", "w64", "mp2", "oga", "spx", "ra",
+    "wma", "ape", "ac3", "dts", "amr", "aiff", "aif", "au", "mka", "wv", "tta", "caf", "w64",
+    "mp2", "oga", "spx", "ra",
 ];
 /// Apple's photos: shown by an installed ImageMagick or ffmpeg, else ImageMagick's image.
 pub const HEIF: &[&str] = &["heic", "heif"];
 /// Pictures only ImageMagick reads (TGA, PCX, PSD and the other old ones Coxswain draws itself).
-pub const MAGICK_ONLY: &[&str] = &["xcf", "dpx", "cin", "fits", "fts", "sgi", "sun", "ras", "xwd", "pict", "pct", "miff", "wbmp"];
+pub const MAGICK_ONLY: &[&str] = &[
+    "xcf", "dpx", "cin", "fits", "fts", "sgi", "sun", "ras", "xwd", "pict", "pct", "miff", "wbmp",
+];
 /// Cameras' RAW photos: ImageMagick with LibRaw reads them, installed or in its image.
 pub const RAW: &[&str] = &[
-    "dng", "cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "orf", "rw2", "raf", "pef", "srw", "x3f", "erf", "kdc",
-    "dcr", "mrw", "3fr", "iiq", "rwl",
+    "dng", "cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "orf", "rw2", "raf", "pef",
+    "srw", "x3f", "erf", "kdc", "dcr", "mrw", "3fr", "iiq", "rwl",
 ];
 /// Pictures *Convert or edit pictures* takes, besides those above.
-const PICTURES: &[&str] = &["jpg", "jpeg", "png", "webp", "gif", "bmp", "tif", "tiff", "avif", "jxl", "psd", "tga"];
+const PICTURES: &[&str] = &[
+    "jpg", "jpeg", "png", "webp", "gif", "bmp", "tif", "tiff", "avif", "jxl", "psd", "tga",
+];
 /// Formats a result keeps as they are; any other comes out as JPEG (a photo) or PNG.
 const WRITES: &[&str] = &["jpg", "jpeg", "png", "webp", "gif", "bmp", "tif", "tiff"];
 
@@ -58,7 +63,10 @@ const WRITES: &[&str] = &["jpg", "jpeg", "png", "webp", "gif", "bmp", "tif", "ti
 const DEMUXERS: &str = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,asf,flv,mpeg,mpegts,mpegps,mpegvideo,m4v,h264,hevc,ogg,wav,mp3,flac,aac,ac3,eac3,dts,amr,aiff,au,ape,wv,rm,mxf,nut,caf,w64,tta,dv,mp2,spdif,wsaud";
 
 fn ending(path: &Path) -> String {
-    path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase()
+    path.extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase()
 }
 
 fn among(path: &Path, lists: &[&[&str]]) -> bool {
@@ -113,7 +121,13 @@ pub enum Program {
 
 impl Program {
     /// The programs whose work the actions offer, in the desktop app's order of `media_ops`.
-    pub const ALL: [Program; 5] = [Program::Ffmpeg, Program::Magick, Program::Gdal, Program::Openscad, Program::Kicad];
+    pub const ALL: [Program; 5] = [
+        Program::Ffmpeg,
+        Program::Magick,
+        Program::Gdal,
+        Program::Openscad,
+        Program::Kicad,
+    ];
 
     /// The action that runs it on files, and its feature in F1.
     pub fn action(self) -> crate::config::Action {
@@ -190,8 +204,16 @@ impl Program {
 /// How a program runs here.
 #[derive(Clone, Debug, PartialEq)]
 pub enum How {
-    Local { program: Program, path: PathBuf },
-    Container { program: Program, rt: &'static str, path: PathBuf, image: String },
+    Local {
+        program: Program,
+        path: PathBuf,
+    },
+    Container {
+        program: Program,
+        rt: &'static str,
+        path: PathBuf,
+        image: String,
+    },
 }
 
 impl How {
@@ -221,7 +243,12 @@ pub fn how(cfg: &PreviewConfig, program: Program) -> Result<How, String> {
     }
     let image = cfg.images.get(tool).filter(|i| !i.is_empty()).cloned();
     let container = match (crate::tools::container_runtime(cfg), &image) {
-        (Some((rt, path)), Some(image)) => Some(How::Container { program, rt, path, image: image.clone() }),
+        (Some((rt, path)), Some(image)) => Some(How::Container {
+            program,
+            rt,
+            path,
+            image: image.clone(),
+        }),
         _ => None,
     };
     let found = match (pref, program) {
@@ -259,15 +286,26 @@ pub fn about(how: &How) -> (String, bool) {
     let name = how.program().name();
     match how {
         How::Local { .. } => (t!("media.runs_local", "program" => name), false),
-        How::Container { rt, path, image, .. } => {
+        How::Container {
+            rt, path, image, ..
+        } => {
             // GDAL sees the file's folder (a shapefile is several files), the others the file alone.
-            let key = if matches!(how.program(), Program::Gdal | Program::Openscad | Program::Kicad) { "geo.runs_container" } else { "media.runs_container" };
+            let key = if matches!(
+                how.program(),
+                Program::Gdal | Program::Openscad | Program::Kicad
+            ) {
+                "geo.runs_container"
+            } else {
+                "media.runs_container"
+            };
             let runs = t!(key, "program" => name, "runtime" => *rt, "image" => crate::images::short(image));
             if crate::tools::image_size(path, image).is_some() {
                 return (runs, false);
             }
             let pull = match crate::images::download(image) {
-                Some(size) => t!("convert.first_run_pulls_large", "image" => crate::images::short(image), "size" => size),
+                Some(size) => {
+                    t!("convert.first_run_pulls_large", "image" => crate::images::short(image), "size" => size)
+                }
                 None => t!("convert.first_run_pulls", "image" => crate::images::short(image)),
             };
             (format!("{runs} {pull}."), true)
@@ -291,7 +329,10 @@ pub enum Op {
     /// The sound as it is, without the picture.
     Audio,
     /// `length` seconds from `start`, copied as they are.
-    Clip { start: u64, length: u64 },
+    Clip {
+        start: u64,
+        length: u64,
+    },
     /// *Convert or edit pictures*.
     Jpeg,
     Png,
@@ -319,7 +360,13 @@ impl Op {
     /// The program that does it.
     pub fn program(&self) -> Program {
         match self {
-            Op::Frame | Op::Waveform | Op::Mp4 | Op::Mp3 | Op::Flac | Op::Audio | Op::Clip { .. } => Program::Ffmpeg,
+            Op::Frame
+            | Op::Waveform
+            | Op::Mp4
+            | Op::Mp3
+            | Op::Flac
+            | Op::Audio
+            | Op::Clip { .. } => Program::Ffmpeg,
             Op::Map | Op::Geo(_) => Program::Gdal,
             Op::Model | Op::Stl | Op::ThreeMf => Program::Openscad,
             Op::Board | Op::BoardThumb | Op::Kicad(_) => Program::Kicad,
@@ -330,8 +377,26 @@ impl Op {
     /// The ones the actions offer, in their menus' order; Clip and Resize ask for a value.
     pub fn menu(program: Program) -> Vec<Op> {
         match program {
-            Program::Ffmpeg => vec![Op::Mp4, Op::Mp3, Op::Flac, Op::Audio, Op::Clip { start: 0, length: 30 }],
-            Program::Magick => vec![Op::Jpeg, Op::Png, Op::Webp, Op::Resize(1600), Op::NoLocation, Op::Rotate(90), Op::Rotate(270), Op::Rotate(180)],
+            Program::Ffmpeg => vec![
+                Op::Mp4,
+                Op::Mp3,
+                Op::Flac,
+                Op::Audio,
+                Op::Clip {
+                    start: 0,
+                    length: 30,
+                },
+            ],
+            Program::Magick => vec![
+                Op::Jpeg,
+                Op::Png,
+                Op::Webp,
+                Op::Resize(1600),
+                Op::NoLocation,
+                Op::Rotate(90),
+                Op::Rotate(270),
+                Op::Rotate(180),
+            ],
             Program::Gdal => crate::geo::To::ALL.map(Op::Geo).to_vec(),
             Program::Openscad => vec![Op::Stl, Op::ThreeMf],
             Program::Kicad => crate::kicad::To::ALL.map(Op::Kicad).to_vec(),
@@ -346,7 +411,13 @@ impl Op {
             Op::Stl => t!("scad.op.stl"),
             Op::ThreeMf => t!("scad.op.3mf"),
             Op::Kicad(to) => crate::i18n::tr(&format!("kicad.to.{}", to.id()), &[]),
-            _ => crate::i18n::tr(&format!("media.op.{}", self.id().split(':').next().unwrap_or_default()), &[]),
+            _ => crate::i18n::tr(
+                &format!(
+                    "media.op.{}",
+                    self.id().split(':').next().unwrap_or_default()
+                ),
+                &[],
+            ),
         }
     }
 
@@ -394,9 +465,19 @@ impl Op {
             "jpeg" => Op::Jpeg,
             "png" => Op::Png,
             "webp" => Op::Webp,
-            "resize" => Op::Resize(p.next()?.parse().ok().filter(|n| (16..=32768).contains(n))?),
+            "resize" => Op::Resize(
+                p.next()?
+                    .parse()
+                    .ok()
+                    .filter(|n| (16..=32768).contains(n))?,
+            ),
             "no_location" => Op::NoLocation,
-            "rotate" => Op::Rotate(p.next()?.parse().ok().filter(|d| [90, 180, 270].contains(d))?),
+            "rotate" => Op::Rotate(
+                p.next()?
+                    .parse()
+                    .ok()
+                    .filter(|d| [90, 180, 270].contains(d))?,
+            ),
             "geo" => Op::Geo(crate::geo::To::parse(p.next()?)?),
             "stl" => Op::Stl,
             "3mf" => Op::ThreeMf,
@@ -439,7 +520,15 @@ impl Op {
     /// The ending of what it makes of `path`; `audio` is the codec of its sound, for Audio.
     fn result_ending(&self, path: &Path, audio: Option<&str>) -> String {
         let own = ending(path);
-        let keep = || if WRITES.contains(&own.as_str()) { own.clone() } else if among(path, &[HEIF, RAW, &["jpg", "jpeg"]]) { "jpg".into() } else { "png".into() };
+        let keep = || {
+            if WRITES.contains(&own.as_str()) {
+                own.clone()
+            } else if among(path, &[HEIF, RAW, &["jpg", "jpeg"]]) {
+                "jpg".into()
+            } else {
+                "png".into()
+            }
+        };
         match self {
             Op::Frame | Op::Waveform | Op::Picture | Op::Png => "png".into(),
             Op::Map | Op::Model => "svg".into(),
@@ -463,7 +552,13 @@ impl Op {
             }
             .into(),
             // Copied as they are: the same kind of file.
-            Op::Clip { .. } => if own.is_empty() { "mkv".into() } else { own },
+            Op::Clip { .. } => {
+                if own.is_empty() {
+                    "mkv".into()
+                } else {
+                    own
+                }
+            }
             Op::Jpeg => "jpg".into(),
             Op::Webp => "webp".into(),
             Op::Resize(_) | Op::NoLocation | Op::Rotate(_) => keep(),
@@ -474,7 +569,11 @@ impl Op {
 /// A clip as typed: its start and its length, each as seconds, `m:ss` or `h:mm:ss`
 /// (`1:30 0:45`).
 pub fn clip(text: &str) -> Option<Op> {
-    let secs = |s: &str| s.split(':').try_fold(0u64, |acc, p| acc.checked_mul(60)?.checked_add(p.parse().ok()?));
+    let secs = |s: &str| {
+        s.split(':').try_fold(0u64, |acc, p| {
+            acc.checked_mul(60)?.checked_add(p.parse().ok()?)
+        })
+    };
     let mut w = text.split_whitespace();
     let (start, length) = (secs(w.next()?)?, secs(w.next()?)?);
     (w.next().is_none() && length > 0).then_some(Op::Clip { start, length })
@@ -507,7 +606,13 @@ fn target_for(path: &Path, op: &Op, audio: Option<&str>) -> PathBuf {
         None => stem.into_owned(),
     };
     (1..)
-        .map(|n| dir.join(if n == 1 { format!("{base}.{ext}") } else { format!("{base} {n}.{ext}") }))
+        .map(|n| {
+            dir.join(if n == 1 {
+                format!("{base}.{ext}")
+            } else {
+                format!("{base} {n}.{ext}")
+            })
+        })
         .find(|p| p != path && !p.exists())
         .expect("a free name")
 }
@@ -517,8 +622,16 @@ fn target_for(path: &Path, op: &Op, audio: Option<&str>) -> PathBuf {
 /// The name the file has where the program reads it: `in.<ending>`, the ending only of
 /// letters and digits (it tells ImageMagick the format), at most 8 of them.
 fn inner_name(path: &Path) -> String {
-    let e: String = ending(path).chars().filter(char::is_ascii_alphanumeric).take(8).collect();
-    if e.is_empty() { "in".into() } else { format!("in.{e}") }
+    let e: String = ending(path)
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .take(8)
+        .collect();
+    if e.is_empty() {
+        "in".into()
+    } else {
+        format!("in.{e}")
+    }
 }
 
 /// The arguments of `op`, reading `input` and writing `output` (both already safe: `file:…`
@@ -527,18 +640,65 @@ fn args(program: Program, op: &Op, input: &str, output: &str, src: &Path) -> Vec
     let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
     match program {
         Program::Ffmpeg => {
-            let mut a = s(&["-hide_banner", "-nostdin", "-loglevel", "error", "-nostats", "-progress", "pipe:2", "-protocol_whitelist", "file", "-format_whitelist", DEMUXERS]);
+            let mut a = s(&[
+                "-hide_banner",
+                "-nostdin",
+                "-loglevel",
+                "error",
+                "-nostats",
+                "-progress",
+                "pipe:2",
+                "-protocol_whitelist",
+                "file",
+                "-format_whitelist",
+                DEMUXERS,
+            ]);
             if let Op::Clip { start, length } = op {
                 a.extend(s(&["-ss", &start.to_string(), "-t", &length.to_string()]));
             }
             a.extend(s(&["-i", input]));
             a.extend(s(match op {
                 // The most telling of the first 120 frames, no wider than 1280.
-                Op::Frame => &["-map", "0:v:0", "-vf", "thumbnail=120,scale='min(1280,iw)':-2", "-frames:v", "1"],
-                Op::Waveform => &["-filter_complex", "aformat=channel_layouts=mono,showwavespic=s=1200x240:colors=#4fa3d8", "-frames:v", "1"],
-                Op::Picture => &["-frames:v", "1", "-vf", "scale='min(2048,iw)':'min(2048,ih)':force_original_aspect_ratio=decrease"],
+                Op::Frame => &[
+                    "-map",
+                    "0:v:0",
+                    "-vf",
+                    "thumbnail=120,scale='min(1280,iw)':-2",
+                    "-frames:v",
+                    "1",
+                ],
+                Op::Waveform => &[
+                    "-filter_complex",
+                    "aformat=channel_layouts=mono,showwavespic=s=1200x240:colors=#4fa3d8",
+                    "-frames:v",
+                    "1",
+                ],
+                Op::Picture => &[
+                    "-frames:v",
+                    "1",
+                    "-vf",
+                    "scale='min(2048,iw)':'min(2048,ih)':force_original_aspect_ratio=decrease",
+                ],
                 // H.264 and AAC, which every player plays; subtitles are left out.
-                Op::Mp4 => &["-map", "0:v:0?", "-map", "0:a?", "-crf", "23", "-preset", "medium", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "-sn"],
+                Op::Mp4 => &[
+                    "-map",
+                    "0:v:0?",
+                    "-map",
+                    "0:a?",
+                    "-crf",
+                    "23",
+                    "-preset",
+                    "medium",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-c:a",
+                    "aac",
+                    "-b:a",
+                    "160k",
+                    "-movflags",
+                    "+faststart",
+                    "-sn",
+                ],
                 Op::Mp3 => &["-map", "0:a:0", "-vn", "-q:a", "2"],
                 Op::Flac => &["-map", "0:a:0", "-vn", "-c:a", "flac"],
                 Op::Audio => &["-map", "0:a:0", "-vn", "-c:a", "copy"],
@@ -549,7 +709,10 @@ fn args(program: Program, op: &Op, input: &str, output: &str, src: &Path) -> Vec
             a
         }
         Program::Magick => {
-            let mut a = s(&["-limit", "memory", "1GiB", "-limit", "map", "2GiB", "-limit", "disk", "4GiB", "-limit", "time", "300"]);
+            let mut a = s(&[
+                "-limit", "memory", "1GiB", "-limit", "map", "2GiB", "-limit", "disk", "4GiB",
+                "-limit", "time", "300",
+            ]);
             // A GIMP file is its layers, merged; anything else its first page or frame.
             if ending(src) == "xcf" {
                 a.extend(s(&[input, "-background", "none", "-layers", "merge"]));
@@ -582,7 +745,11 @@ fn args(program: Program, op: &Op, input: &str, output: &str, src: &Path) -> Vec
 /// the pictures asked for and the results, no `@file` arguments, and bounded resources.
 fn policy() -> String {
     // By ending and by the coders' own names (`JPG` writes, `JPEG` reads).
-    let mut coders: Vec<String> = [PICTURES, HEIF, MAGICK_ONLY, RAW, &["fits", "sun", "pict"]].concat().iter().map(|e| e.to_ascii_uppercase()).collect();
+    let mut coders: Vec<String> = [PICTURES, HEIF, MAGICK_ONLY, RAW, &["fits", "sun", "pict"]]
+        .concat()
+        .iter()
+        .map(|e| e.to_ascii_uppercase())
+        .collect();
     coders.sort();
     coders.dedup();
     format!(
@@ -593,7 +760,10 @@ fn policy() -> String {
 
 /// The folder holding `policy.xml`, written when missing or changed.
 fn policy_dir() -> Result<PathBuf, String> {
-    let dir = crate::dirs::cache_dir().ok_or_else(|| t!("err.no_cache_folder"))?.join("coxswain").join("magick");
+    let dir = crate::dirs::cache_dir()
+        .ok_or_else(|| t!("err.no_cache_folder"))?
+        .join("coxswain")
+        .join("magick");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let file = dir.join("policy.xml");
     let want = policy();
@@ -613,7 +783,6 @@ pub enum Said<'a> {
     Line(&'a str),
 }
 
-
 /// A name of its own for a container, so a run that is stopped can be killed.
 fn container_name() -> String {
     crate::images::name("media")
@@ -621,7 +790,14 @@ fn container_name() -> String {
 
 /// The image of a container `how`, pulled when it is not there yet; `stop` ends the pull.
 fn pulled(how: &How, stop: &AtomicBool, said: &mut dyn FnMut(Said)) -> Result<(), String> {
-    let How::Container { path: rt_path, image, .. } = how else { return Ok(()) };
+    let How::Container {
+        path: rt_path,
+        image,
+        ..
+    } = how
+    else {
+        return Ok(());
+    };
     if crate::tools::image_size(rt_path, image).is_some() {
         return Ok(());
     }
@@ -634,7 +810,9 @@ fn pulled(how: &How, stop: &AtomicBool, said: &mut dyn FnMut(Said)) -> Result<()
             }
             std::thread::sleep(Duration::from_millis(300));
         }
-        puller.join().map_err(|_| t!("convert.failed", "status" => "pull"))?
+        puller
+            .join()
+            .map_err(|_| t!("convert.failed", "status" => "pull"))?
     })
 }
 
@@ -652,7 +830,12 @@ fn watch(
     keep: u64,
 ) -> Result<Vec<u8>, String> {
     let mut c = crate::tools::hosted(c);
-    let mut child = crate::tools::own_group(&mut c).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    let mut child = crate::tools::own_group(&mut c)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
     let lines = crate::searchable::follow(&mut child);
     let mut so = child.stdout.take().ok_or("stdout")?;
     let reader = std::thread::spawn(move || {
@@ -665,9 +848,14 @@ fn watch(
     let (mut last, start) = (Vec::<String>::new(), Instant::now());
     let note = |l: String, said: &mut dyn FnMut(Said), last: &mut Vec<String>| {
         // ffmpeg's `-progress` lines are `key=value`; the rest is what it has to say.
-        if let Some(us) = l.strip_prefix("out_time_us=").and_then(|v| v.parse::<f64>().ok()) {
+        if let Some(us) = l
+            .strip_prefix("out_time_us=")
+            .and_then(|v| v.parse::<f64>().ok())
+        {
             if let Some(total) = seconds.filter(|s| *s > 0.0) {
-                said(Said::Percent((us / 1e6 / total * 100.0).clamp(0.0, 99.0) as u8));
+                said(Said::Percent(
+                    (us / 1e6 / total * 100.0).clamp(0.0, 99.0) as u8
+                ));
             }
         } else if !(l.contains('=') && !l.contains(' ')) {
             said(Said::Line(&l));
@@ -687,7 +875,11 @@ fn watch(
             if let Some((rt, name)) = &kill {
                 crate::images::stop(rt, name);
             }
-            return Err(if late { t!("convert.timed_out", "seconds" => timeout.unwrap_or_default().as_secs()) } else { t!("media.stopped") });
+            return Err(if late {
+                t!("convert.timed_out", "seconds" => timeout.unwrap_or_default().as_secs())
+            } else {
+                t!("media.stopped")
+            });
         }
         if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
             break s;
@@ -701,8 +893,19 @@ fn watch(
     if status.success() {
         return Ok(out);
     }
-    let tail = last.iter().rev().take(6).rev().cloned().collect::<Vec<_>>().join("\n");
-    Err(if tail.is_empty() { t!("convert.failed", "status" => status) } else { tail })
+    let tail = last
+        .iter()
+        .rev()
+        .take(6)
+        .rev()
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("\n");
+    Err(if tail.is_empty() {
+        t!("convert.failed", "status" => status)
+    } else {
+        tail
+    })
 }
 
 /// Make `op` of `path` into `scratch` with `how`: the file it wrote there. Stopped by `stop`;
@@ -723,35 +926,88 @@ fn make(
     let out_name = format!("out.{ext}");
     let out = scratch.join(&out_name);
     if how.program() == Program::Gdal {
-        in_folder(how, path, scratch, stop, timeout, said, crate::geo::ENV, |run| match op {
-            Op::Geo(to) => crate::geo::convert(run, path, *to, &out_name),
-            _ => write_fresh(&out, crate::geo::map(run, path)?.as_bytes()),
-        })?;
-        return if out.is_file() { Ok(out) } else { Err(t!("convert.no_result")) };
+        in_folder(
+            how,
+            path,
+            scratch,
+            stop,
+            timeout,
+            said,
+            crate::geo::ENV,
+            |run| match op {
+                Op::Geo(to) => crate::geo::convert(run, path, *to, &out_name),
+                _ => write_fresh(&out, crate::geo::map(run, path)?.as_bytes()),
+            },
+        )?;
+        return if out.is_file() {
+            Ok(out)
+        } else {
+            Err(t!("convert.no_result"))
+        };
     }
     if how.program() == Program::Openscad {
         let manifold = crate::scad::manifold(how);
-        in_folder(how, path, scratch, stop, timeout, said, &[], |run| match op {
-            Op::Model => write_fresh(&out, crate::scad::picture_of(run, manifold)?.as_bytes()),
-            _ => crate::scad::export(run, op == &Op::Stl, &out_name, manifold),
-        })?;
-        return if out.is_file() { Ok(out) } else { Err(t!("convert.no_result")) };
+        in_folder(
+            how,
+            path,
+            scratch,
+            stop,
+            timeout,
+            said,
+            &[],
+            |run| match op {
+                Op::Model => write_fresh(&out, crate::scad::picture_of(run, manifold)?.as_bytes()),
+                _ => crate::scad::export(run, op == &Op::Stl, &out_name, manifold),
+            },
+        )?;
+        return if out.is_file() {
+            Ok(out)
+        } else {
+            Err(t!("convert.no_result"))
+        };
     }
     if how.program() == Program::Kicad {
-        in_folder(how, path, scratch, stop, timeout, said, &[], |run| match op {
-            Op::Kicad(to) => crate::kicad::export(run, path, *to, &out_name),
-            Op::BoardThumb => write_fresh(&out, crate::kicad::thumbnail(run, path)?.as_bytes()),
-            _ => crate::kicad::preview(run, path, &out_name),
-        })?;
-        return if out.is_file() { Ok(out) } else { Err(t!("convert.no_result")) };
+        in_folder(
+            how,
+            path,
+            scratch,
+            stop,
+            timeout,
+            said,
+            &[],
+            |run| match op {
+                Op::Kicad(to) => crate::kicad::export(run, path, *to, &out_name),
+                Op::BoardThumb => write_fresh(&out, crate::kicad::thumbnail(run, path)?.as_bytes()),
+                _ => crate::kicad::preview(run, path, &out_name),
+            },
+        )?;
+        return if out.is_file() {
+            Ok(out)
+        } else {
+            Err(t!("convert.no_result"))
+        };
     }
     pulled(how, stop, said)?;
     let mut kill = None;
     let c = match how {
-        How::Local { program: Program::Ffmpeg, path: program } => {
+        How::Local {
+            program: Program::Ffmpeg,
+            path: program,
+        } => {
             let mut c = crate::tools::low(program);
-            let input = format!("file:{}", std::path::absolute(path).map_err(|e| e.to_string())?.display());
-            c.args(args(Program::Ffmpeg, op, &input, &format!("file:{}", out.display()), path));
+            let input = format!(
+                "file:{}",
+                std::path::absolute(path)
+                    .map_err(|e| e.to_string())?
+                    .display()
+            );
+            c.args(args(
+                Program::Ffmpeg,
+                op,
+                &input,
+                &format!("file:{}", out.display()),
+                path,
+            ));
             c
         }
         How::Local { path: program, .. } => {
@@ -761,24 +1017,52 @@ fn make(
                 std::fs::copy(path, &linked).map_err(|e| format!("{}: {e}", path.display()))?;
             }
             let mut c = crate::tools::low(program);
-            c.current_dir(scratch).env("MAGICK_CONFIGURE_PATH", policy_dir()?);
+            c.current_dir(scratch)
+                .env("MAGICK_CONFIGURE_PATH", policy_dir()?);
             c.args(args(Program::Magick, op, &name, &out_name, path));
             c
         }
-        How::Container { program, rt, path: rt_path, image } => {
+        How::Container {
+            program,
+            rt,
+            path: rt_path,
+            image,
+        } => {
             let container = container_name();
             let at = format!("/src/{name}");
-            let mut c = crate::images::sealed_file(rt, rt_path, &container, path, &at, Some(scratch));
+            let mut c =
+                crate::images::sealed_file(rt, rt_path, &container, path, &at, Some(scratch));
             match program {
                 Program::Ffmpeg => {
                     c.args(["--entrypoint", "/ffmpeg", image.as_str()]);
-                    c.args(args(Program::Ffmpeg, op, &format!("file:{at}"), &format!("file:/out/{out_name}"), path));
+                    c.args(args(
+                        Program::Ffmpeg,
+                        op,
+                        &format!("file:{at}"),
+                        &format!("file:/out/{out_name}"),
+                        path,
+                    ));
                 }
                 _ => {
                     // The same policy as for an installed one, read-only beside the file.
-                    c.arg("--mount").arg(crate::images::bind(&policy_dir()?, "/policy", true));
-                    c.args(["-e", "MAGICK_CONFIGURE_PATH=/policy", "-w", "/out", "--entrypoint", "magick", image.as_str()]);
-                    c.args(args(Program::Magick, op, &at, &format!("/out/{out_name}"), path));
+                    c.arg("--mount")
+                        .arg(crate::images::bind(&policy_dir()?, "/policy", true));
+                    c.args([
+                        "-e",
+                        "MAGICK_CONFIGURE_PATH=/policy",
+                        "-w",
+                        "/out",
+                        "--entrypoint",
+                        "magick",
+                        image.as_str(),
+                    ]);
+                    c.args(args(
+                        Program::Magick,
+                        op,
+                        &at,
+                        &format!("/out/{out_name}"),
+                        path,
+                    ));
                 }
             }
             kill = Some((rt_path.clone(), container));
@@ -787,16 +1071,26 @@ fn make(
     };
     watch(c, kill, stop, timeout, seconds, said, 0).map_err(|tail| {
         if tail.contains("NoDecodeDelegate") || tail.contains("no decode delegate") {
-            format!("{}\n{tail}", t!("media.cannot_read", "ending" => ending(path)))
+            format!(
+                "{}\n{tail}",
+                t!("media.cannot_read", "ending" => ending(path))
+            )
         } else {
             tail
         }
     })?;
-    if out.is_file() { Ok(out) } else { Err(t!("convert.no_result")) }
+    if out.is_file() {
+        Ok(out)
+    } else {
+        Err(t!("convert.no_result"))
+    }
 }
 
 /// A PNG picture `w` × `h` as an SVG one, so a preview's result is one kind of file.
-#[cfg_attr(not(any(feature = "geodata", feature = "openscad", feature = "kicad")), allow(dead_code))]
+#[cfg_attr(
+    not(any(feature = "geodata", feature = "openscad", feature = "kicad")),
+    allow(dead_code)
+)]
 pub(crate) fn png_in_svg(png: &[u8], w: u32, h: u32) -> String {
     use base64::Engine;
     format!(
@@ -814,7 +1108,10 @@ pub(crate) type Exec<'a> = dyn FnMut(&str, &[String]) -> Result<Vec<u8>, String>
 /// or in the image) and gives what it wrote on its standard output, at most `KEEP`; `input` is
 /// the file as the program sees it, `out` the scratch folder as it sees it, and `scratch` that
 /// folder here. Only the geodata, openscad and kicad modules' steps use it.
-#[cfg_attr(not(any(feature = "geodata", feature = "openscad", feature = "kicad")), allow(dead_code))]
+#[cfg_attr(
+    not(any(feature = "geodata", feature = "openscad", feature = "kicad")),
+    allow(dead_code)
+)]
 pub(crate) struct Run<'a> {
     pub exec: &'a mut Exec<'a>,
     pub input: String,
@@ -822,10 +1119,16 @@ pub(crate) struct Run<'a> {
     pub scratch: &'a Path,
 }
 
-#[cfg_attr(not(any(feature = "geodata", feature = "openscad", feature = "kicad")), allow(dead_code))]
+#[cfg_attr(
+    not(any(feature = "geodata", feature = "openscad", feature = "kicad")),
+    allow(dead_code)
+)]
 impl Run<'_> {
     pub fn go(&mut self, program: &str, args: &[&str]) -> Result<Vec<u8>, String> {
-        (self.exec)(program, &args.iter().map(|a| a.to_string()).collect::<Vec<_>>())
+        (self.exec)(
+            program,
+            &args.iter().map(|a| a.to_string()).collect::<Vec<_>>(),
+        )
     }
 
     pub fn out(&self, name: &str) -> String {
@@ -850,15 +1153,41 @@ pub(crate) fn in_folder<R>(
 ) -> Result<R, String> {
     pulled(how, stop, said)?;
     let abs = std::path::absolute(path).map_err(|e| e.to_string())?;
-    let dir = abs.parent().ok_or_else(|| t!("err.no_folder"))?.to_path_buf();
+    let dir = abs
+        .parent()
+        .ok_or_else(|| t!("err.no_folder"))?
+        .to_path_buf();
     // The folder only for the kinds made of files side by side; the others see their one file,
     // under a name of letters, digits, `.`, `_` and `-` that starts with none of the signs.
-    let whole = matches!(abs.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref(), Some("shp" | "scad" | "kicad_sch" | "kicad_pcb"));
+    let whole = matches!(
+        abs.extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("shp" | "scad" | "kicad_sch" | "kicad_pcb")
+    );
     // ponytail: a name that is no UTF-8 reaches the container changed, and is not found there.
-    let file = abs.file_name().ok_or_else(|| t!("err.no_file_name"))?.to_string_lossy().into_owned();
-    let alone: String = file.chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).collect();
+    let file = abs
+        .file_name()
+        .ok_or_else(|| t!("err.no_file_name"))?
+        .to_string_lossy()
+        .into_owned();
+    let alone: String = file
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || "._-".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
     // A plain name stays as it is (GeoJSON names its layer after it); any other gets an `f`.
-    let alone = if alone == file && !file.starts_with('-') { format!("/src/{alone}") } else { format!("/src/f{alone}") };
+    let alone = if alone == file && !file.starts_with('-') {
+        format!("/src/{alone}")
+    } else {
+        format!("/src/f{alone}")
+    };
     let (input, out) = match how {
         How::Local { .. } => (abs.display().to_string(), scratch.display().to_string()),
         How::Container { .. } if whole => (format!("/src/{file}"), "/out".to_string()),
@@ -867,21 +1196,39 @@ pub(crate) fn in_folder<R>(
     // One time limit for all the steps of a preview, not one for each.
     let deadline = timeout.map(|t| Instant::now() + t);
     // kicad-cli's cache, when this run makes it, is Coxswain's doing: Disk use lists it.
-    let kicad = matches!(how, How::Local { program: Program::Kicad, .. });
-    let mut absent = if kicad { crate::disk::absent(&crate::disk::KICAD) } else { vec![] };
+    let kicad = matches!(
+        how,
+        How::Local {
+            program: Program::Kicad,
+            ..
+        }
+    );
+    let mut absent = if kicad {
+        crate::disk::absent(&crate::disk::KICAD)
+    } else {
+        vec![]
+    };
     let mut exec = |program: &str, args: &[String]| -> Result<Vec<u8>, String> {
         let left = deadline.map(|d| d.saturating_duration_since(Instant::now()));
         if left.is_some_and(|l| l.is_zero()) {
-            return Err(t!("convert.timed_out", "seconds" => timeout.unwrap_or_default().as_secs()));
+            return Err(
+                t!("convert.timed_out", "seconds" => timeout.unwrap_or_default().as_secs()),
+            );
         }
         let (c, kill) = match how {
             How::Local { .. } => {
-                let p = crate::tools::which(program).ok_or_else(|| t!("convert.not_installed", "program" => program))?;
+                let p = crate::tools::which(program)
+                    .ok_or_else(|| t!("convert.not_installed", "program" => program))?;
                 let mut c = crate::tools::low(&p);
                 c.args(args).envs(env.iter().copied());
                 (c, None)
             }
-            How::Container { rt, path: rt_path, image, .. } => {
+            How::Container {
+                rt,
+                path: rt_path,
+                image,
+                ..
+            } => {
                 let name = container_name();
                 let mut c = if whole {
                     crate::images::sealed(rt, rt_path, &name, &dir, Some(scratch))
@@ -897,7 +1244,12 @@ pub(crate) fn in_folder<R>(
         };
         watch(c, kill, stop, left, None, &mut *said, KEEP)
     };
-    let done = steps(&mut Run { exec: &mut exec, input, out, scratch });
+    let done = steps(&mut Run {
+        exec: &mut exec,
+        input,
+        out,
+        scratch,
+    });
     if kicad {
         // Its settings, made now or the user's: listed, never cleared.
         absent.extend(crate::disk::present(&crate::disk::KICAD_SETTINGS));
@@ -908,16 +1260,36 @@ pub(crate) fn in_folder<R>(
 
 /// A preview of `path` (`Op::Frame`, `Waveform` or `Picture`, a PNG; `Map`, an SVG) made with
 /// `how` into `file`, within `timeout`.
-pub fn preview(how: &How, op: &Op, path: &Path, file: &Path, timeout: Duration) -> Result<(), String> {
+pub fn preview(
+    how: &How,
+    op: &Op,
+    path: &Path,
+    file: &Path,
+    timeout: Duration,
+) -> Result<(), String> {
     let scratch = crate::searchable::Scratch::named("media")?;
-    let made = make(how, op, path, &scratch.0, &op.result_ending(path, None), None, &AtomicBool::new(false), Some(timeout), &mut |_| {})?;
+    let made = make(
+        how,
+        op,
+        path,
+        &scratch.0,
+        &op.result_ending(path, None),
+        None,
+        &AtomicBool::new(false),
+        Some(timeout),
+        &mut |_| {},
+    )?;
     let (m, len) = crate::images::take_result(&made)?;
-    std::fs::File::create(file).and_then(|mut f| std::io::copy(&mut m.take(len), &mut f)).map(drop).map_err(|e| e.to_string())
+    std::fs::File::create(file)
+        .and_then(|mut f| std::io::copy(&mut m.take(len), &mut f))
+        .map(drop)
+        .map_err(|e| e.to_string())
 }
 
 /// `bytes` written into the scratch folder as a file of its own (`images::fresh_result`).
 fn write_fresh(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    std::io::Write::write_all(&mut crate::images::fresh_result(path)?, bytes).map_err(|e| e.to_string())
+    std::io::Write::write_all(&mut crate::images::fresh_result(path)?, bytes)
+        .map_err(|e| e.to_string())
 }
 
 /// Do `op` on each of `files`, one after the other: `at(i)` as each starts, `said` with what
@@ -950,19 +1322,51 @@ pub fn run_all(
 /// file, removed at once); the result's name is taken only when it is put there, with
 /// `create_new` (a copy), so nothing is overwritten and an app that ends
 /// mid-run leaves no empty file.
-fn run(cfg: &PreviewConfig, how: &How, op: &Op, file: &Path, stop: &AtomicBool, said: &mut dyn FnMut(Said)) -> Result<PathBuf, String> {
+fn run(
+    cfg: &PreviewConfig,
+    how: &How,
+    op: &Op,
+    file: &Path,
+    stop: &AtomicBool,
+    said: &mut dyn FnMut(Said),
+) -> Result<PathBuf, String> {
     let probe = target(file, op);
-    std::fs::OpenOptions::new().write(true).create_new(true).open(&probe).map_err(|e| format!("{}: {e}", probe.display()))?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)
+        .map_err(|e| format!("{}: {e}", probe.display()))?;
     let _ = std::fs::remove_file(&probe);
     // The length (for the percent) and the sound's codec (for Audio's ending).
-    let facts = if op.program() == Program::Ffmpeg { probe_file(cfg, file) } else { None };
-    let audio = facts.as_ref().and_then(|p| p.streams.iter().find(|s| s.kind == "audio")).map(|s| s.codec.clone());
-    if matches!(op, Op::Audio | Op::Mp3 | Op::Flac) && facts.as_ref().is_some_and(|p| !p.streams.iter().any(|s| s.kind == "audio")) {
+    let facts = if op.program() == Program::Ffmpeg {
+        probe_file(cfg, file)
+    } else {
+        None
+    };
+    let audio = facts
+        .as_ref()
+        .and_then(|p| p.streams.iter().find(|s| s.kind == "audio"))
+        .map(|s| s.codec.clone());
+    if matches!(op, Op::Audio | Op::Mp3 | Op::Flac)
+        && facts
+            .as_ref()
+            .is_some_and(|p| !p.streams.iter().any(|s| s.kind == "audio"))
+    {
         return Err(t!("media.no_sound"));
     }
     let ext = op.result_ending(file, audio.as_deref());
     let scratch = crate::searchable::Scratch::named("media")?;
-    let made = make(how, op, file, &scratch.0, &ext, facts.as_ref().map(|p| p.seconds), stop, None, said)?;
+    let made = make(
+        how,
+        op,
+        file,
+        &scratch.0,
+        &ext,
+        facts.as_ref().map(|p| p.seconds),
+        stop,
+        None,
+        said,
+    )?;
     put(&made, || target_for(file, op, audio.as_deref()))
 }
 
@@ -974,7 +1378,13 @@ fn put(made: &Path, name: impl Fn() -> PathBuf) -> Result<PathBuf, String> {
     let mut m = m.take(len);
     for _ in 0..100 {
         let to = name();
-        let Ok(mut f) = std::fs::OpenOptions::new().write(true).create_new(true).open(&to) else { continue };
+        let Ok(mut f) = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&to)
+        else {
+            continue;
+        };
         let copied = std::io::copy(&mut m, &mut f);
         return match copied {
             Ok(_) => Ok(to),
@@ -1018,7 +1428,11 @@ pub struct Probe {
 /// ffprobe's JSON read into a `Probe`.
 fn parse_probe(json: &str) -> Option<Probe> {
     let v: serde_json::Value = serde_json::from_str(json).ok()?;
-    let num = |x: &serde_json::Value| x.as_str().and_then(|s| s.parse::<f64>().ok()).or_else(|| x.as_f64());
+    let num = |x: &serde_json::Value| {
+        x.as_str()
+            .and_then(|s| s.parse::<f64>().ok())
+            .or_else(|| x.as_f64())
+    };
     let f = &v["format"];
     let streams = v["streams"]
         .as_array()?
@@ -1038,7 +1452,11 @@ fn parse_probe(json: &str) -> Option<Probe> {
                 fps: fps.unwrap_or(0.0),
                 channels: s["channels"].as_u64().unwrap_or(0),
                 rate: num(&s["sample_rate"]).unwrap_or(0.0) as u64,
-                language: s["tags"]["language"].as_str().filter(|l| *l != "und").unwrap_or_default().into(),
+                language: s["tags"]["language"]
+                    .as_str()
+                    .filter(|l| *l != "und")
+                    .unwrap_or_default()
+                    .into(),
             }
         })
         .collect();
@@ -1053,12 +1471,27 @@ fn parse_probe(json: &str) -> Option<Probe> {
 /// ffprobe on `path`: the installed one, else in ffmpeg's image when that is pulled (never
 /// pulled for this). Twenty seconds at most; `None` when neither is there or it says nothing.
 pub fn probe_file(cfg: &PreviewConfig, path: &Path) -> Option<Probe> {
-    let base = ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", "-protocol_whitelist", "file", "-format_whitelist", DEMUXERS];
-    let local = crate::tools::which("ffprobe").filter(|_| crate::preview_tools::asked(cfg, FFMPEG) != "container");
+    let base = [
+        "-v",
+        "error",
+        "-print_format",
+        "json",
+        "-show_format",
+        "-show_streams",
+        "-protocol_whitelist",
+        "file",
+        "-format_whitelist",
+        DEMUXERS,
+    ];
+    let local = crate::tools::which("ffprobe")
+        .filter(|_| crate::preview_tools::asked(cfg, FFMPEG) != "container");
     let (c, kill) = match local {
         Some(p) => {
             let mut c = crate::tools::command(p);
-            c.args(base).arg(format!("file:{}", std::path::absolute(path).ok()?.display()));
+            c.args(base).arg(format!(
+                "file:{}",
+                std::path::absolute(path).ok()?.display()
+            ));
             (c, None)
         }
         None => {
@@ -1071,12 +1504,19 @@ pub fn probe_file(cfg: &PreviewConfig, path: &Path) -> Option<Probe> {
             let name = crate::images::name("probe");
             let at = format!("/src/{}", inner_name(path));
             let mut c = crate::images::sealed_file(rt, &rt_path, &name, path, &at, None);
-            c.args(["--entrypoint", "/ffprobe", image.as_str()]).args(base).arg(format!("file:{at}"));
+            c.args(["--entrypoint", "/ffprobe", image.as_str()])
+                .args(base)
+                .arg(format!("file:{at}"));
             (c, Some((rt_path, name)))
         }
     };
     let mut c = crate::tools::hosted(c);
-    let mut child = crate::tools::own_group(&mut c).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut child = crate::tools::own_group(&mut c)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
     let mut so = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
         let mut s = String::new();
@@ -1096,7 +1536,11 @@ pub fn probe_file(cfg: &PreviewConfig, path: &Path) -> Option<Probe> {
 /// "1:02:03" or "4:05".
 fn length(secs: f64) -> String {
     let s = secs.round() as u64;
-    if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
 }
 
 /// A probe as facts: format, length, size in pixels, the video, each sound track, subtitles.
@@ -1110,9 +1554,16 @@ pub fn facts_of(p: &Probe) -> Vec<(String, String)> {
     }
     if let Some(v) = p.streams.iter().find(|s| s.kind == "video") {
         if v.width > 0 {
-            out.push((t!("facts.dimensions"), format!("{} × {}", v.width, v.height)));
+            out.push((
+                t!("facts.dimensions"),
+                format!("{} × {}", v.width, v.height),
+            ));
         }
-        let fps = if v.fps > 0.0 { format!(", {} fps", (v.fps * 100.0).round() / 100.0) } else { String::new() };
+        let fps = if v.fps > 0.0 {
+            format!(", {} fps", (v.fps * 100.0).round() / 100.0)
+        } else {
+            String::new()
+        };
         out.push((t!("facts.video"), format!("{}{fps}", v.codec)));
     }
     let tracks: Vec<String> = p
@@ -1126,7 +1577,11 @@ pub fn facts_of(p: &Probe) -> Vec<(String, String)> {
                 2 => format!(", {}", t!("facts.stereo")),
                 n => format!(", {}", crate::tn!("facts.channels", n)),
             };
-            let lang = if a.language.is_empty() { String::new() } else { format!(" ({})", a.language) };
+            let lang = if a.language.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", a.language)
+            };
             format!("{}{ch}{lang}", a.codec)
         })
         .collect();
@@ -1162,10 +1617,15 @@ pub fn with_facts(mut p: crate::fs::Props, cfg: &PreviewConfig, path: &Path) -> 
 /// anything else, without ffprobe, or for a file only in the cloud.
 pub fn facts(cfg: &PreviewConfig, path: &Path) -> Vec<(String, String)> {
     // Video and sound *Off* in Preview tools: ffprobe does not run by itself either.
-    if crate::cloud::unasked(path) || !among(path, &[VIDEO, VIDEO_OTHER, AUDIO_OTHER]) || crate::preview_tools::off(cfg, FFMPEG) {
+    if crate::cloud::unasked(path)
+        || !among(path, &[VIDEO, VIDEO_OTHER, AUDIO_OTHER])
+        || crate::preview_tools::off(cfg, FFMPEG)
+    {
         return vec![];
     }
-    probe_file(cfg, path).map(|p| facts_of(&p)).unwrap_or_default()
+    probe_file(cfg, path)
+        .map(|p| facts_of(&p))
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -1183,9 +1643,15 @@ mod tests {
         std::fs::write(d.join("secret"), "SECRET").unwrap();
         std::os::unix::fs::symlink(d.join("secret"), d.join("out.png")).unwrap();
         assert!(put(&d.join("out.png"), || d.join("film.png")).is_err());
-        assert!(std::fs::symlink_metadata(d.join("film.png")).is_err(), "nothing is put");
+        assert!(
+            std::fs::symlink_metadata(d.join("film.png")).is_err(),
+            "nothing is put"
+        );
         std::fs::write(d.join("made.png"), "PNG").unwrap();
-        assert_eq!(std::fs::read(put(&d.join("made.png"), || d.join("film.png")).unwrap()).unwrap(), b"PNG");
+        assert_eq!(
+            std::fs::read(put(&d.join("made.png"), || d.join("film.png")).unwrap()).unwrap(),
+            b"PNG"
+        );
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -1193,23 +1659,60 @@ mod tests {
     /// Read from the repository, so a published crate, which has no `packaging/`, skips it.
     #[test]
     fn media_image_policy_is_the_installed_ones() {
-        let baked = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/images/imagemagick/policy.xml");
+        let baked = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../packaging/images/imagemagick/policy.xml");
         if let Ok(baked) = std::fs::read_to_string(&baked) {
             // A Windows checkout may have turned its line ends into CRLF.
-            assert_eq!(baked.replace('\r', ""), policy(), "packaging/images/imagemagick/policy.xml: write policy() into it");
+            assert_eq!(
+                baked.replace('\r', ""),
+                policy(),
+                "packaging/images/imagemagick/policy.xml: write policy() into it"
+            );
         }
     }
 
     #[test]
     fn media_ops_read_back_and_refuse_nonsense() {
-        for op in Op::menu(Program::Ffmpeg).into_iter().chain(Op::menu(Program::Magick)).chain([Op::Clip { start: 90, length: 15 }, Op::Resize(800)]) {
+        for op in Op::menu(Program::Ffmpeg)
+            .into_iter()
+            .chain(Op::menu(Program::Magick))
+            .chain([
+                Op::Clip {
+                    start: 90,
+                    length: 15,
+                },
+                Op::Resize(800),
+            ])
+        {
             assert_eq!(Op::parse(&op.id()), Some(op.clone()), "{op:?}");
         }
-        for bad in ["clip:10:0", "clip:x:1", "resize:0", "resize:999999", "rotate:45", "mp4:1", "frame", "", "rm"] {
+        for bad in [
+            "clip:10:0",
+            "clip:x:1",
+            "resize:0",
+            "resize:999999",
+            "rotate:45",
+            "mp4:1",
+            "frame",
+            "",
+            "rm",
+        ] {
             assert_eq!(Op::parse(bad), None, "{bad}");
         }
-        assert_eq!(clip("1:30 0:45"), Some(Op::Clip { start: 90, length: 45 }));
-        assert_eq!(clip(" 1:00:00  10 "), Some(Op::Clip { start: 3600, length: 10 }));
+        assert_eq!(
+            clip("1:30 0:45"),
+            Some(Op::Clip {
+                start: 90,
+                length: 45
+            })
+        );
+        assert_eq!(
+            clip(" 1:00:00  10 "),
+            Some(Op::Clip {
+                start: 3600,
+                length: 10
+            })
+        );
         for bad in ["", "10", "10 0", "a b", "1 2 3", "-5 10"] {
             assert_eq!(clip(bad), None, "{bad}");
         }
@@ -1222,15 +1725,44 @@ mod tests {
         let song = d.join("song.flac");
         std::fs::write(&song, "x").unwrap();
         assert_eq!(target(&song, &Op::Mp3), d.join("song.mp3"));
-        assert_eq!(target(&song, &Op::Flac), d.join("song 2.flac"), "never the original itself");
+        assert_eq!(
+            target(&song, &Op::Flac),
+            d.join("song 2.flac"),
+            "never the original itself"
+        );
         std::fs::write(d.join("song.mp3"), "").unwrap();
         assert_eq!(target(&song, &Op::Mp3), d.join("song 2.mp3"));
-        assert_eq!(target(&d.join("a.mkv"), &Op::Clip { start: 0, length: 5 }), d.join("a.clip.mkv"));
-        assert_eq!(target(&d.join("IMG_1.HEIC"), &Op::Resize(800)), d.join("IMG_1.resized.jpg"), "HEIC is not written: JPEG");
-        assert_eq!(target(&d.join("art.xcf"), &Op::Rotate(90)), d.join("art.rotated.png"));
-        assert_eq!(target(&d.join("p.png"), &Op::NoLocation), d.join("p.no-location.png"));
-        assert_eq!(target_for(&d.join("v.mp4"), &Op::Audio, Some("aac")), d.join("v.audio.m4a"));
-        assert_eq!(target_for(&d.join("v.avi"), &Op::Audio, Some("pcm_s16le")), d.join("v.audio.mka"));
+        assert_eq!(
+            target(
+                &d.join("a.mkv"),
+                &Op::Clip {
+                    start: 0,
+                    length: 5
+                }
+            ),
+            d.join("a.clip.mkv")
+        );
+        assert_eq!(
+            target(&d.join("IMG_1.HEIC"), &Op::Resize(800)),
+            d.join("IMG_1.resized.jpg"),
+            "HEIC is not written: JPEG"
+        );
+        assert_eq!(
+            target(&d.join("art.xcf"), &Op::Rotate(90)),
+            d.join("art.rotated.png")
+        );
+        assert_eq!(
+            target(&d.join("p.png"), &Op::NoLocation),
+            d.join("p.no-location.png")
+        );
+        assert_eq!(
+            target_for(&d.join("v.mp4"), &Op::Audio, Some("aac")),
+            d.join("v.audio.m4a")
+        );
+        assert_eq!(
+            target_for(&d.join("v.avi"), &Op::Audio, Some("pcm_s16le")),
+            d.join("v.audio.mka")
+        );
         // put: a name taken meanwhile is skipped, never written over.
         let made = d.join("made");
         std::fs::write(&made, "new").unwrap();
@@ -1239,7 +1771,11 @@ mod tests {
         let names = std::cell::Cell::new(0);
         let to = put(&made, || {
             names.set(names.get() + 1);
-            if names.get() == 1 { taken.clone() } else { d.join("free.mp3") }
+            if names.get() == 1 {
+                taken.clone()
+            } else {
+                d.join("free.mp3")
+            }
         })
         .unwrap();
         assert_eq!(to, d.join("free.mp3"));
@@ -1253,16 +1789,41 @@ mod tests {
         assert_eq!(inner_name(Path::new("/x/-rf --help.HEIC")), "in.heic");
         assert_eq!(inner_name(Path::new("/x/a.j$(id)pg")), "in.jidpg");
         assert_eq!(inner_name(Path::new("/x/noending")), "in");
-        let a = args(Program::Ffmpeg, &Op::Mp4, "file:/src/in.avi", "file:/out/out.mp4", Path::new("a.avi"));
+        let a = args(
+            Program::Ffmpeg,
+            &Op::Mp4,
+            "file:/src/in.avi",
+            "file:/out/out.mp4",
+            Path::new("a.avi"),
+        );
         let i = a.iter().position(|x| x == "-i").unwrap();
         assert_eq!(a[i + 1], "file:/src/in.avi");
         assert!(a.windows(2).any(|w| w == ["-protocol_whitelist", "file"]));
-        assert!(a.iter().any(|x| x == "-format_whitelist") && !DEMUXERS.split(',').any(|d| ["hls", "concat", "image2"].contains(&d)));
-        let m = args(Program::Magick, &Op::Rotate(90), "in.jpg", "out.jpg", Path::new("x.jpg"));
+        assert!(
+            a.iter().any(|x| x == "-format_whitelist")
+                && !DEMUXERS
+                    .split(',')
+                    .any(|d| ["hls", "concat", "image2"].contains(&d))
+        );
+        let m = args(
+            Program::Magick,
+            &Op::Rotate(90),
+            "in.jpg",
+            "out.jpg",
+            Path::new("x.jpg"),
+        );
         assert_eq!(&m[m.len() - 1], "out.jpg");
         assert!(m.contains(&"in.jpg[0]".to_string()));
         let p = policy();
-        for want in ["domain=\"delegate\" rights=\"none\" pattern=\"*\"", "domain=\"coder\" rights=\"none\" pattern=\"*\"", "JPEG", "HEIC", "XCF", "DNG", "pattern=\"@*\""] {
+        for want in [
+            "domain=\"delegate\" rights=\"none\" pattern=\"*\"",
+            "domain=\"coder\" rights=\"none\" pattern=\"*\"",
+            "JPEG",
+            "HEIC",
+            "XCF",
+            "DNG",
+            "pattern=\"@*\"",
+        ] {
             assert!(p.contains(want), "{want}");
         }
         assert!(!p.contains("SVG") && !p.contains("MSL") && !p.contains("TEXT"));
@@ -1278,13 +1839,20 @@ mod tests {
             {"codec_type":"subtitle","codec_name":"subrip"}],
             "format":{"format_long_name":"Matroska / WebM","duration":"3725.4","bit_rate":"4200000"}}"#;
         let p = parse_probe(json).unwrap();
-        assert_eq!(p.streams.len(), 4, "a cover picture is no stream of the video");
+        assert_eq!(
+            p.streams.len(),
+            4,
+            "a cover picture is no stream of the video"
+        );
         let f = facts_of(&p);
         let get = |k: &str| f.iter().find(|(l, _)| *l == t!(k)).map(|(_, v)| v.as_str());
         assert_eq!(get("facts.length"), Some("1:02:05"));
         assert_eq!(get("facts.dimensions"), Some("1920 × 1080"));
         assert_eq!(get("facts.video"), Some("h264, 29.97 fps"));
-        assert_eq!(get("facts.audio"), Some("aac, stereo (eng); ac3, 6 channels"));
+        assert_eq!(
+            get("facts.audio"),
+            Some("aac, stereo (eng); ac3, 6 channels")
+        );
         assert_eq!(get("facts.subtitles"), Some("1"));
         assert_eq!(length(65.0), "1:05");
         assert!(parse_probe("not json").is_none());
@@ -1293,7 +1861,10 @@ mod tests {
     #[test]
     fn media_imagemagick_prefers_its_container_ffmpeg_the_installed_one() {
         crate::i18n::set_language("en-GB");
-        let cfg = PreviewConfig { container: "off".into(), ..Default::default() };
+        let cfg = PreviewConfig {
+            container: "off".into(),
+            ..Default::default()
+        };
         for p in [Program::Ffmpeg, Program::Magick] {
             match how(&cfg, p) {
                 Ok(How::Local { .. }) => {}
@@ -1301,8 +1872,16 @@ mod tests {
                 Err(e) => assert!(e.contains(&t!("searchable.containers_off")), "{e}"),
             }
         }
-        assert!(is_media(Path::new("a.WMV")) && is_video(Path::new("a.mkv")) && !is_video(Path::new("a.flac")));
-        assert!(is_picture(Path::new("IMG.HEIC")) && is_picture(Path::new("a.cr2")) && !is_picture(Path::new("a.svg")));
+        assert!(
+            is_media(Path::new("a.WMV"))
+                && is_video(Path::new("a.mkv"))
+                && !is_video(Path::new("a.flac"))
+        );
+        assert!(
+            is_picture(Path::new("IMG.HEIC"))
+                && is_picture(Path::new("a.cr2"))
+                && !is_picture(Path::new("a.svg"))
+        );
     }
 
     /// Needs ffmpeg and ImageMagick installed: `cargo test -p coxswain-core -- --ignored real_media_local`.
@@ -1315,12 +1894,34 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let ok = |c: &mut std::process::Command| assert!(c.status().unwrap().success());
         let video = d.join("-v clip.avi");
-        ok(std::process::Command::new("ffmpeg").args(["-v", "error", "-f", "lavfi", "-i", "testsrc2=d=4:s=320x240", "-f", "lavfi", "-i", "sine=d=4", "-c:v", "mpeg4", "-c:a", "mp2"]).arg(&video));
+        ok(std::process::Command::new("ffmpeg")
+            .args([
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=d=4:s=320x240",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=d=4",
+                "-c:v",
+                "mpeg4",
+                "-c:a",
+                "mp2",
+            ])
+            .arg(&video));
         let container = std::env::var("COXSWAIN_MEDIA_CONTAINER").is_ok();
         let photo = d.join("--photo.heic");
-        ok(std::process::Command::new("magick").args(["-size", "400x300", "plasma:"]).arg(&photo));
+        ok(std::process::Command::new("magick")
+            .args(["-size", "400x300", "plasma:"])
+            .arg(&photo));
         // Installed ones only, unless asked: a test never pulls into the machine's own store.
-        let mut cfg = PreviewConfig { prefer: "local".into(), ..Default::default() };
+        let mut cfg = PreviewConfig {
+            prefer: "local".into(),
+            ..Default::default()
+        };
         if container {
             cfg.prefer = "container".into();
         }
@@ -1329,25 +1930,58 @@ mod tests {
             (Op::Mp4, &video, "-v clip.mp4"),
             (Op::Mp3, &video, "-v clip.mp3"),
             (Op::Audio, &video, "-v clip.audio.mka"),
-            (Op::Clip { start: 1, length: 2 }, &video, "-v clip.clip.avi"),
+            (
+                Op::Clip {
+                    start: 1,
+                    length: 2,
+                },
+                &video,
+                "-v clip.clip.avi",
+            ),
             (Op::Jpeg, &photo, "--photo.jpg"),
             (Op::Rotate(90), &photo, "--photo.rotated"),
         ] {
             let mut percent = 0;
-            let r = run_all(&cfg, &op, std::slice::from_ref(file), &stop, |_| {}, |s| {
-                if let Said::Percent(p) = s {
-                    percent = p;
-                }
-            });
-            let made = r.into_iter().next().unwrap().unwrap_or_else(|e| panic!("{op:?}: {e}"));
-            eprintln!("{op:?}: {} ({} bytes, last {percent} %)", made.display(), std::fs::metadata(&made).unwrap().len());
+            let r = run_all(
+                &cfg,
+                &op,
+                std::slice::from_ref(file),
+                &stop,
+                |_| {},
+                |s| {
+                    if let Said::Percent(p) = s {
+                        percent = p;
+                    }
+                },
+            );
+            let made = r
+                .into_iter()
+                .next()
+                .unwrap()
+                .unwrap_or_else(|e| panic!("{op:?}: {e}"));
+            eprintln!(
+                "{op:?}: {} ({} bytes, last {percent} %)",
+                made.display(),
+                std::fs::metadata(&made).unwrap().len()
+            );
             assert!(made.starts_with(&d) && made.is_file(), "{want}");
         }
         let p = probe_file(&cfg, &video).expect("ffprobe");
         assert!(p.seconds > 3.0 && p.streams.iter().any(|s| s.kind == "video"));
-        for (how_of, op, file) in [(Program::Ffmpeg, Op::Frame, &video), (Program::Ffmpeg, Op::Waveform, &video), (Program::Magick, Op::Picture, &photo)] {
+        for (how_of, op, file) in [
+            (Program::Ffmpeg, Op::Frame, &video),
+            (Program::Ffmpeg, Op::Waveform, &video),
+            (Program::Magick, Op::Picture, &photo),
+        ] {
             let png = d.join(format!("{}.png", op.id()));
-            preview(&how(&cfg, how_of).unwrap(), &op, file, &png, Duration::from_secs(60)).unwrap();
+            preview(
+                &how(&cfg, how_of).unwrap(),
+                &op,
+                file,
+                &png,
+                Duration::from_secs(60),
+            )
+            .unwrap();
             assert!(std::fs::read(&png).unwrap().starts_with(b"\x89PNG"));
         }
         std::fs::remove_dir_all(d).unwrap();

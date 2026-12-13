@@ -136,7 +136,9 @@ pub fn leaves_to(s: &SearchConfig, name: &str) -> Option<String> {
     let uses_server = match name {
         "meaning_url" => s.meaning_engine != "builtin",
         "ask_model" => !s.ask_model.is_empty() && crate::chat::of(&s.ask_model).is_none(),
-        "ask_code_model" => !s.ask_code_model.is_empty() && crate::chat::of(&s.ask_code_model).is_none(),
+        "ask_code_model" => {
+            !s.ask_code_model.is_empty() && crate::chat::of(&s.ask_code_model).is_none()
+        }
         _ => return None,
     };
     if !uses_server {
@@ -164,7 +166,10 @@ pub fn badges(costs: &[Cost], name: &str, s: &SearchConfig) -> Vec<Badge> {
     costs
         .iter()
         .filter_map(|c| match c {
-            Cost::Leaves => leaves_to(s, name).map(|h| Badge { cost: *c, to: Some(h).filter(|h| !h.is_empty()) }),
+            Cost::Leaves => leaves_to(s, name).map(|h| Badge {
+                cost: *c,
+                to: Some(h).filter(|h| !h.is_empty()),
+            }),
             _ => Some(Badge { cost: *c, to: None }),
         })
         .collect()
@@ -191,7 +196,10 @@ impl Opt {
 
     /// Optional in config.toml: empty means the key is taken out (the default applies).
     fn optional(&self) -> bool {
-        matches!(self.name, "editor" | "viewer" | "terminal" | "git_tool" | "chess_book" | "chess_engine")
+        matches!(
+            self.name,
+            "editor" | "viewer" | "terminal" | "git_tool" | "chess_book" | "chess_engine"
+        )
     }
 }
 
@@ -229,13 +237,38 @@ pub const OPTIONS: &[Opt] = &[
         &[Disk, Cpu],
     ),
     opt("search_history", &["search", "history"], Search, &[Disk]),
-    opt("search_commit_changes", &["search", "commit_changes"], Search, &[Disk, Cpu]),
-    opt("search_commit_changes_in", &["search", "commit_changes_in"], Search, &[Disk, Cpu]),
+    opt(
+        "search_commit_changes",
+        &["search", "commit_changes"],
+        Search,
+        &[Disk, Cpu],
+    ),
+    opt(
+        "search_commit_changes_in",
+        &["search", "commit_changes_in"],
+        Search,
+        &[Disk, Cpu],
+    ),
     opt("search_cloud", &["search", "cloud"], Search, &[Network]),
     opt("cloud_read", &["search", "cloud_read"], Search, &[Network]),
-    opt("search_tika", &["search", "tika"], Search, &[Disk, Cpu, Network]),
-    opt("search_whisper", &["search", "whisper"], Search, &[Disk, Cpu, Network]),
-    opt("whisper_model", &["search", "whisper_model"], Search, &[Disk]),
+    opt(
+        "search_tika",
+        &["search", "tika"],
+        Search,
+        &[Disk, Cpu, Network],
+    ),
+    opt(
+        "search_whisper",
+        &["search", "whisper"],
+        Search,
+        &[Disk, Cpu, Network],
+    ),
+    opt(
+        "whisper_model",
+        &["search", "whisper_model"],
+        Search,
+        &[Disk],
+    ),
     opt("text_max_size", &["search", "text_max_size"], Search, &[]),
     opt("max_results", &["search", "max_results"], Search, &[]),
     opt("text_roots", &["search", "text_roots"], Search, &[]),
@@ -254,9 +287,24 @@ pub const OPTIONS: &[Opt] = &[
         &[],
     ),
     opt("meaning_device", &["search", "meaning_device"], Search, &[]),
-    opt("long_files", &["search", "long_files"], Search, &[Disk, Cpu]),
-    opt("long_files_everything", &["search", "long_files_everything"], Search, &[Disk, Cpu]),
-    opt("long_files_sample", &["search", "long_files_sample"], Search, &[]),
+    opt(
+        "long_files",
+        &["search", "long_files"],
+        Search,
+        &[Disk, Cpu],
+    ),
+    opt(
+        "long_files_everything",
+        &["search", "long_files_everything"],
+        Search,
+        &[Disk, Cpu],
+    ),
+    opt(
+        "long_files_sample",
+        &["search", "long_files_sample"],
+        Search,
+        &[],
+    ),
     opt("ask_model", &["search", "ask_model"], Search, &[Leaves]),
     opt(
         "ask_code_model",
@@ -280,7 +328,12 @@ pub const OPTIONS: &[Opt] = &[
         &[Disk, Network],
     ),
     opt("latex_auto", &["preview", "latex_auto"], Previews, &[Cpu]),
-    opt("drawio", &["preview", "drawio"], Previews, &[Disk, Network, Cpu]),
+    opt(
+        "drawio",
+        &["preview", "drawio"],
+        Previews,
+        &[Disk, Network, Cpu],
+    ),
     opt(
         "image_updates",
         &["preview", "image_updates"],
@@ -288,7 +341,12 @@ pub const OPTIONS: &[Opt] = &[
         &[Network, Disk],
     ),
     opt("image_prune", &["preview", "image_prune"], Previews, &[]),
-    opt("virus_scan", &["preview", "virus_scan"], Previews, &[Disk, Network]),
+    opt(
+        "virus_scan",
+        &["preview", "virus_scan"],
+        Previews,
+        &[Disk, Network],
+    ),
     opt("preview_timeout", &["preview", "timeout"], Previews, &[]),
     opt("modules_off", &["modules", "off"], Modules, &[]),
     opt("chess_notation", &["chess", "notation"], Games, &[]),
@@ -306,8 +364,18 @@ pub const OPTIONS: &[Opt] = &[
     opt("chess_review_time", &["chess", "review_time"], Games, &[]),
     opt("chess_review_depth", &["chess", "review_depth"], Games, &[]),
     opt("chess_review_nodes", &["chess", "review_nodes"], Games, &[]),
-    opt("chess_position_index", &["chess", "position_index"], Games, &[Cpu, Disk]),
-    opt("chess_position_depth", &["chess", "position_depth"], Games, &[]),
+    opt(
+        "chess_position_index",
+        &["chess", "position_index"],
+        Games,
+        &[Cpu, Disk],
+    ),
+    opt(
+        "chess_position_depth",
+        &["chess", "position_depth"],
+        Games,
+        &[],
+    ),
     opt("language", &["language"], Looks, &[]),
     opt("theme", &["gui", "theme"], Looks, &[]),
     opt("tui_theme", &["theme"], Looks, &[]),
@@ -357,37 +425,199 @@ pub struct Group {
 
 impl Group {
     pub fn label(&self) -> String {
-        self.head.map(|h| crate::i18n::tr(h, &[])).unwrap_or_default()
+        self.head
+            .map(|h| crate::i18n::tr(h, &[]))
+            .unwrap_or_default()
     }
 }
 
-const fn group(area: Area, id: &'static str, head: Option<&'static str>, options: &'static [&'static str]) -> Group {
-    Group { area, id, head, options }
+const fn group(
+    area: Area,
+    id: &'static str,
+    head: Option<&'static str>,
+    options: &'static [&'static str],
+) -> Group {
+    Group {
+        area,
+        id,
+        head,
+        options,
+    }
 }
 
 /// Every option in exactly one group, by area (a test checks it). Go, draughts, shogi and
 /// xiangqi have no settings of their own: *Board* is theirs too.
 pub const GROUPS: &[Group] = &[
-    group(Search, "reads", Some("settings.group.reads"), &["search_text", "search_archives", "search_archives_everywhere", "search_history", "search_commit_changes", "search_commit_changes_in", "search_cloud", "cloud_read", "search_tika", "search_whisper", "whisper_model", "text_max_size", "max_results"]),
-    group(Search, "folders", Some("settings.group.folders"), &["text_roots", "names_only", "text_exclude", "name_roots", "name_exclude", "watch"]),
-    group(Search, "meaning", Some("settings.group.meaning"), &["search_meaning", "meaning_engine", "meaning_url", "meaning_model", "meaning_key_env", "meaning_device", "long_files", "long_files_everything", "long_files_sample"]),
-    group(Search, "ask", Some("settings.group.ask"), &["ask_model", "ask_code_model", "ask_think", "ask_context"]),
-    group(Previews, "previews_general", Some("settings.group.general"), &["preview_prefer", "preview_timeout"]),
-    group(Previews, "documents", Some("settings.group.documents"), &["latex_auto", "drawio"]),
-    group(Previews, "images", Some("settings.group.images"), &["preview_container", "latex_image", "image_updates", "image_prune"]),
-    group(Previews, "safety", Some("settings.group.safety"), &["virus_scan"]),
+    group(
+        Search,
+        "reads",
+        Some("settings.group.reads"),
+        &[
+            "search_text",
+            "search_archives",
+            "search_archives_everywhere",
+            "search_history",
+            "search_commit_changes",
+            "search_commit_changes_in",
+            "search_cloud",
+            "cloud_read",
+            "search_tika",
+            "search_whisper",
+            "whisper_model",
+            "text_max_size",
+            "max_results",
+        ],
+    ),
+    group(
+        Search,
+        "folders",
+        Some("settings.group.folders"),
+        &[
+            "text_roots",
+            "names_only",
+            "text_exclude",
+            "name_roots",
+            "name_exclude",
+            "watch",
+        ],
+    ),
+    group(
+        Search,
+        "meaning",
+        Some("settings.group.meaning"),
+        &[
+            "search_meaning",
+            "meaning_engine",
+            "meaning_url",
+            "meaning_model",
+            "meaning_key_env",
+            "meaning_device",
+            "long_files",
+            "long_files_everything",
+            "long_files_sample",
+        ],
+    ),
+    group(
+        Search,
+        "ask",
+        Some("settings.group.ask"),
+        &["ask_model", "ask_code_model", "ask_think", "ask_context"],
+    ),
+    group(
+        Previews,
+        "previews_general",
+        Some("settings.group.general"),
+        &["preview_prefer", "preview_timeout"],
+    ),
+    group(
+        Previews,
+        "documents",
+        Some("settings.group.documents"),
+        &["latex_auto", "drawio"],
+    ),
+    group(
+        Previews,
+        "images",
+        Some("settings.group.images"),
+        &[
+            "preview_container",
+            "latex_image",
+            "image_updates",
+            "image_prune",
+        ],
+    ),
+    group(
+        Previews,
+        "safety",
+        Some("settings.group.safety"),
+        &["virus_scan"],
+    ),
     group(Modules, "module_switches", None, &["modules_off"]),
-    group(Games, "board", Some("settings.group.board"), &["chess_board", "chess_pieces", "chess_notation"]),
-    group(Games, "chess_engines", Some("chess.engines_title"), &["chess_analysis", "chess_engine", "chess_engine_limit", "chess_engine_time", "chess_engine_depth", "chess_engine_nodes", "chess_engine_lines"]),
-    group(Games, "review", Some("settings.group.review"), &["chess_review_limit", "chess_review_time", "chess_review_depth", "chess_review_nodes"]),
+    group(
+        Games,
+        "board",
+        Some("settings.group.board"),
+        &["chess_board", "chess_pieces", "chess_notation"],
+    ),
+    group(
+        Games,
+        "chess_engines",
+        Some("chess.engines_title"),
+        &[
+            "chess_analysis",
+            "chess_engine",
+            "chess_engine_limit",
+            "chess_engine_time",
+            "chess_engine_depth",
+            "chess_engine_nodes",
+            "chess_engine_lines",
+        ],
+    ),
+    group(
+        Games,
+        "review",
+        Some("settings.group.review"),
+        &[
+            "chess_review_limit",
+            "chess_review_time",
+            "chess_review_depth",
+            "chess_review_nodes",
+        ],
+    ),
     group(Games, "book", Some("settings.group.book"), &["chess_book"]),
-    group(Games, "chess_positions", Some("settings.group.positions"), &["chess_position_index", "chess_position_depth"]),
+    group(
+        Games,
+        "chess_positions",
+        Some("settings.group.positions"),
+        &["chess_position_index", "chess_position_depth"],
+    ),
     group(Looks, "looks_both", None, &["language", "glyphs"]),
-    group(Looks, "looks_tui", Some("settings.theme_tui"), &["tui_theme"]),
-    group(Looks, "looks_gui", Some("settings.theme_gui"), &["theme", "font", "mono_font", "icon_font", "font_size", "line_height"]),
-    group(Behaviour, "panels", Some("settings.group.panels"), &["show_hidden", "confirm_delete", "right_click", "typing", "hints", "folder_sizes", "disk_images", "repos_order"]),
-    group(Behaviour, "git", Some("settings.group.git"), &["git_last_commit", "git_tool", "git_prefer_git"]),
-    group(Behaviour, "programs", Some("settings.group.programs"), &["editor", "viewer", "terminal"]),
+    group(
+        Looks,
+        "looks_tui",
+        Some("settings.theme_tui"),
+        &["tui_theme"],
+    ),
+    group(
+        Looks,
+        "looks_gui",
+        Some("settings.theme_gui"),
+        &[
+            "theme",
+            "font",
+            "mono_font",
+            "icon_font",
+            "font_size",
+            "line_height",
+        ],
+    ),
+    group(
+        Behaviour,
+        "panels",
+        Some("settings.group.panels"),
+        &[
+            "show_hidden",
+            "confirm_delete",
+            "right_click",
+            "typing",
+            "hints",
+            "folder_sizes",
+            "disk_images",
+            "repos_order",
+        ],
+    ),
+    group(
+        Behaviour,
+        "git",
+        Some("settings.group.git"),
+        &["git_last_commit", "git_tool", "git_prefer_git"],
+    ),
+    group(
+        Behaviour,
+        "programs",
+        Some("settings.group.programs"),
+        &["editor", "viewer", "terminal"],
+    ),
     group(Privacy, "updates", None, &["check_updates"]),
 ];
 
@@ -417,7 +647,10 @@ impl Opt {
 /// `grosse`, `[chess] engine`, `chess.engine` and `chess_engine` all find the engine), in
 /// the order Settings shows them.
 pub fn search(query: &str) -> Vec<&'static Opt> {
-    let words: Vec<String> = crate::features::fold(query).split_whitespace().map(String::from).collect();
+    let words: Vec<String> = crate::features::fold(query)
+        .split_whitespace()
+        .map(String::from)
+        .collect();
     if words.is_empty() {
         return vec![];
     }
@@ -426,7 +659,17 @@ pub fn search(query: &str) -> Vec<&'static Opt> {
         .flat_map(|g| g.options.iter().filter_map(|n| find(n)))
         .filter(|o| {
             let group = o.group().map(|g| g.label()).unwrap_or_default();
-            let hay = crate::features::fold(&[o.label(), o.hint(), o.name.to_string(), o.path.join("."), o.key(), group].join("\n"));
+            let hay = crate::features::fold(
+                &[
+                    o.label(),
+                    o.hint(),
+                    o.name.to_string(),
+                    o.path.join("."),
+                    o.key(),
+                    group,
+                ]
+                .join("\n"),
+            );
             words.iter().all(|w| hay.contains(w.as_str()))
         })
         .collect()
@@ -456,8 +699,24 @@ pub fn values(cfg: &Config, gui: bool) -> serde_json::Map<String, Value> {
         })
         .collect();
     // The two that differ by app, as the app that asks has them.
-    map.insert("right_click".into(), if cfg.right_click_menu(gui) { "menu" } else { "mark" }.into());
-    map.insert("typing".into(), if cfg.type_to_jump(gui) { "find" } else { "command" }.into());
+    map.insert(
+        "right_click".into(),
+        if cfg.right_click_menu(gui) {
+            "menu"
+        } else {
+            "mark"
+        }
+        .into(),
+    );
+    map.insert(
+        "typing".into(),
+        if cfg.type_to_jump(gui) {
+            "find"
+        } else {
+            "command"
+        }
+        .into(),
+    );
     map
 }
 
@@ -545,7 +804,13 @@ pub fn open_at(section: &str) -> (Area, Option<&'static str>) {
 
 /// Groups that Settings opens at by name, in both apps, with their area (1.x's names of
 /// sections, `meaning` and `ask`, open Overview).
-const PLACES: [(&str, Area); 5] = [("models", Search), ("disk", Privacy), ("disk_yours", Privacy), ("preview_tools", Previews), ("chess_engines", Games)];
+const PLACES: [(&str, Area); 5] = [
+    ("models", Search),
+    ("disk", Privacy),
+    ("disk_yours", Privacy),
+    ("preview_tools", Previews),
+    ("chess_engines", Games),
+];
 
 /// Every name `open_at` knows, with where it opens: for the desktop app, which opens Settings
 /// at sections given by notices too.
@@ -806,15 +1071,23 @@ fn human_latin(n: u64) -> String {
 /// `url` as the HTTP client reads it (a bare `localhost:11434` as `http://` is): None when it
 /// cannot, and then no request goes anywhere.
 fn uri(url: &str) -> Option<ureq::http::Uri> {
-    if url.contains("://") { url.parse().ok() } else { format!("http://{url}").parse().ok() }
+    if url.contains("://") {
+        url.parse().ok()
+    } else {
+        format!("http://{url}").parse().ok()
+    }
 }
 
 /// The server's address without its scheme and path: `localhost:11434`. Read as the HTTP client
 /// reads it, so `http://evil.com\@127.0.0.1` is not taken for this machine; a URL it cannot
 /// read gives the text after the scheme, up to the path.
 pub fn host(url: &str) -> &str {
-    if let Some(a) = uri(url).as_ref().and_then(|u| u.authority()).map(|a| a.as_str().rsplit_once('@').map_or(a.as_str(), |(_, h)| h).to_string())
-        && let Some(i) = url.find(&a)
+    if let Some(a) = uri(url).as_ref().and_then(|u| u.authority()).map(|a| {
+        a.as_str()
+            .rsplit_once('@')
+            .map_or(a.as_str(), |(_, h)| h)
+            .to_string()
+    }) && let Some(i) = url.find(&a)
     {
         return &url[i..i + a.len()];
     }
@@ -827,8 +1100,15 @@ pub fn host(url: &str) -> &str {
 /// client reads the URL. A name that only starts like one (`127.0.0.1.nip.io`) is not.
 pub fn is_local(url: &str) -> bool {
     let Some(u) = uri(url) else { return false };
-    let name = u.host().unwrap_or("").trim_start_matches('[').trim_end_matches(']');
-    name.eq_ignore_ascii_case("localhost") || name.parse::<std::net::IpAddr>().is_ok_and(|a| a.to_canonical().is_loopback())
+    let name = u
+        .host()
+        .unwrap_or("")
+        .trim_start_matches('[')
+        .trim_end_matches(']');
+    name.eq_ignore_ascii_case("localhost")
+        || name
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|a| a.to_canonical().is_loopback())
 }
 
 /// Where the model `model` of the server at `url` (on this machine) really runs, when that is
@@ -840,11 +1120,18 @@ pub fn is_local(url: &str) -> bool {
 pub fn ollama_remote(url: &str, model: &str, unlisted: bool) -> Option<String> {
     let name = ollama_name(model)?;
     let cloud = ollama_cloud(&name).then(|| "ollama.com".to_string());
-    let maybe = || cloud.clone().or_else(|| Some(crate::t!("settings.ollama_maybe")));
+    let maybe = || {
+        cloud
+            .clone()
+            .or_else(|| Some(crate::t!("settings.ollama_maybe")))
+    };
     match ollama_listed(url) {
         Tags::NotOllama => cloud,
         Tags::Unknown => maybe(),
-        Tags::Models(v) => match v.into_iter().find(|(n, _)| ollama_name(n).as_deref() == Some(name.as_str())) {
+        Tags::Models(v) => match v
+            .into_iter()
+            .find(|(n, _)| ollama_name(n).as_deref() == Some(name.as_str()))
+        {
             Some((_, h)) => h.map(|h| host(&h).to_string()),
             None if unlisted => maybe(),
             None => cloud,
@@ -854,7 +1141,10 @@ pub fn ollama_remote(url: &str, model: &str, unlisted: bool) -> Option<String> {
 
 /// Whether the name says a cloud model: the tag `cloud` or one ending in `-cloud`.
 pub fn ollama_cloud(model: &str) -> bool {
-    ollama_name(model).is_some_and(|n| n.rsplit_once(':').is_some_and(|(_, t)| t == "cloud" || t.ends_with("-cloud")))
+    ollama_name(model).is_some_and(|n| {
+        n.rsplit_once(':')
+            .is_some_and(|(_, t)| t == "cloud" || t.ends_with("-cloud"))
+    })
 }
 
 /// A model's name as Ollama resolves it: `Mine` and `library/mine` are `mine:latest`.
@@ -863,7 +1153,13 @@ fn ollama_name(model: &str) -> Option<String> {
     let m = m.strip_prefix("registry.ollama.ai/").unwrap_or(&m);
     let m = m.strip_prefix("library/").unwrap_or(m);
     let last = m.rsplit('/').next().unwrap_or(m);
-    (!m.is_empty()).then(|| if last.contains(':') { m.to_string() } else { format!("{m}:latest") })
+    (!m.is_empty()).then(|| {
+        if last.contains(':') {
+            m.to_string()
+        } else {
+            format!("{m}:latest")
+        }
+    })
 }
 
 /// What a server on this machine says of its models at `/api/tags`.
@@ -885,7 +1181,12 @@ pub(crate) enum Tags {
 /// older than five minutes is asked for again, and waited for, as the first time. No answer is
 /// kept as `Unknown`, never as an empty list.
 fn ollama_listed(url: &str) -> Tags {
-    let base = url.trim_end_matches('/').trim_end_matches("/v1").trim_end_matches("/api").trim_end_matches('/').to_string();
+    let base = url
+        .trim_end_matches('/')
+        .trim_end_matches("/v1")
+        .trim_end_matches("/api")
+        .trim_end_matches('/')
+        .to_string();
     let wait = std::time::Duration::from_millis(500);
     let known = {
         let mut listed = OLLAMA_LISTED.lock().unwrap_or_else(|e| e.into_inner());
@@ -927,18 +1228,32 @@ fn ollama_listed(url: &str) -> Tags {
 /// What the server at `base` lists of its models: `Unknown` when it does not answer in `wait`.
 fn ask_ollama_tags(base: &str, wait: std::time::Duration) -> Tags {
     // Straight to the server here: no proxy, no redirect elsewhere.
-    let agent = crate::meaning::agent(|b| b.timeout_global(Some(wait)).http_status_as_error(false).max_redirects(0).proxy(None));
-    let Ok(mut res) = agent.get(&format!("{base}/api/tags")).call() else { return Tags::Unknown };
+    let agent = crate::meaning::agent(|b| {
+        b.timeout_global(Some(wait))
+            .http_status_as_error(false)
+            .max_redirects(0)
+            .proxy(None)
+    });
+    let Ok(mut res) = agent.get(&format!("{base}/api/tags")).call() else {
+        return Tags::Unknown;
+    };
     match res.status().as_u16() {
         // No such page: no Ollama. Any other error (a proxy's 401, a 429) proves nothing.
         404 | 405 | 501 => return Tags::NotOllama,
         200..300 => {}
         _ => return Tags::Unknown,
     }
-    let Ok(body) = res.body_mut().read_to_string() else { return Tags::Unknown };
+    let Ok(body) = res.body_mut().read_to_string() else {
+        return Tags::Unknown;
+    };
     // An Ollama always answers `{"models": [...]}`; another server may answer anything.
     match serde_json::from_str::<serde_json::Value>(&body) {
-        Ok(tags) if tags["models"].is_array() || tags["models"].is_null() && tags.get("models").is_some() => Tags::Models(ollama_models(&tags)),
+        Ok(tags)
+            if tags["models"].is_array()
+                || tags["models"].is_null() && tags.get("models").is_some() =>
+        {
+            Tags::Models(ollama_models(&tags))
+        }
         _ => Tags::NotOllama,
     }
 }
@@ -952,24 +1267,40 @@ fn ollama_models(tags: &serde_json::Value) -> Vec<(String, Option<String>)> {
         .flatten()
         .filter_map(|m| {
             let away = set(&m["remote_host"]) || set(&m["remote_model"]);
-            let to = m["remote_host"].as_str().filter(|h| !h.is_empty()).unwrap_or("https://ollama.com");
-            Some((m["name"].as_str()?.to_string(), away.then(|| to.to_string())))
+            let to = m["remote_host"]
+                .as_str()
+                .filter(|h| !h.is_empty())
+                .unwrap_or("https://ollama.com");
+            Some((
+                m["name"].as_str()?.to_string(),
+                away.then(|| to.to_string()),
+            ))
         })
         .collect()
 }
 
 /// The models of an Ollama `/api/tags` reply that run elsewhere: (name, `remote_host`).
 pub(crate) fn ollama_remotes(tags: &serde_json::Value) -> Vec<(String, String)> {
-    ollama_models(tags).into_iter().filter_map(|(n, h)| Some((n, h?))).collect()
+    ollama_models(tags)
+        .into_iter()
+        .filter_map(|(n, h)| Some((n, h?)))
+        .collect()
 }
 
 /// Keeps what the server at `base` said of its models.
 pub(crate) fn note_ollama_tags(base: &str, tags: Tags) {
-    OLLAMA_LISTED.lock().unwrap_or_else(|e| e.into_inner()).insert(base.trim_end_matches('/').to_string(), (std::time::Instant::now(), tags));
+    OLLAMA_LISTED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(
+            base.trim_end_matches('/').to_string(),
+            (std::time::Instant::now(), tags),
+        );
 }
 
 type Listed = std::collections::HashMap<String, (std::time::Instant, Tags)>;
-static OLLAMA_LISTED: std::sync::LazyLock<std::sync::Mutex<Listed>> = std::sync::LazyLock::new(Default::default);
+static OLLAMA_LISTED: std::sync::LazyLock<std::sync::Mutex<Listed>> =
+    std::sync::LazyLock::new(Default::default);
 
 /// The server that makes the vectors (or Ask's, with the built-in model: Ollama here).
 pub fn server_url(s: &SearchConfig) -> String {
@@ -1057,8 +1388,15 @@ pub fn status(
         // The changes of commits being read, or what taking them out freed (for ten minutes).
         if text.note.is_none() && st.changes_left > 0 {
             text.note = Some(t!("changes.reading", "n" => count(st.changes_left)));
-        } else if let Some((freed, at)) = st.changes_freed.filter(|(_, at)| crate::store::now().saturating_sub(*at) < 600) {
-            text.note = text.note.take().or_else(|| Some(t!("changes.freed", "size" => human(freed), "at" => crate::i18n::date_time(at))));
+        } else if let Some((freed, at)) = st
+            .changes_freed
+            .filter(|(_, at)| crate::store::now().saturating_sub(*at) < 600)
+        {
+            text.note = text.note.take().or_else(|| {
+                Some(
+                    t!("changes.freed", "size" => human(freed), "at" => crate::i18n::date_time(at)),
+                )
+            });
         }
     }
     let url = server_url(s);
@@ -1132,18 +1470,42 @@ pub fn status(
     let mut lines = vec![names, text, meaning, ask];
     if s.tika && s.text {
         let image = crate::images::short(&images["tika"]).to_string();
-        let tika = line(Part::Tika, "settings.status.tika", t!("settings.status.not_running"));
-        lines.push(pull_line(tika, st.tika.as_ref().filter(|_| helper), "Tika", &image, "settings.status.tika_ready"));
+        let tika = line(
+            Part::Tika,
+            "settings.status.tika",
+            t!("settings.status.not_running"),
+        );
+        lines.push(pull_line(
+            tika,
+            st.tika.as_ref().filter(|_| helper),
+            "Tika",
+            &image,
+            "settings.status.tika_ready",
+        ));
     }
     // calibre, while e-books are searched: the helper says when.
     if let Some(state) = st.ebooks.as_ref().filter(|_| helper) {
         let image = crate::images::short(&images["calibre"]).to_string();
-        let calibre = line(Part::Ebooks, "settings.status.ebooks", t!("settings.status.not_running"));
-        lines.push(pull_line(calibre, Some(state), "calibre", &image, "settings.status.ebooks_ready"));
+        let calibre = line(
+            Part::Ebooks,
+            "settings.status.ebooks",
+            t!("settings.status.not_running"),
+        );
+        lines.push(pull_line(
+            calibre,
+            Some(state),
+            "calibre",
+            &image,
+            "settings.status.ebooks_ready",
+        ));
     }
     if s.whisper && s.text {
         use crate::transcribe::State;
-        let mut w = line(Part::Whisper, "settings.status.whisper", t!("settings.status.not_running"));
+        let mut w = line(
+            Part::Whisper,
+            "settings.status.whisper",
+            t!("settings.status.not_running"),
+        );
         if let Some(ts) = st.transcripts.as_ref().filter(|_| helper) {
             w.text = t!("settings.status.whisper_counts", "done" => count(ts.done), "waiting" => count(ts.waiting));
             match &ts.state {
@@ -1151,11 +1513,17 @@ pub fn status(
                 State::Working => {
                     if let Some((path, pct)) = &ts.current {
                         let name = path.file_name().unwrap_or_default().to_string_lossy();
-                        w.note = Some(t!("settings.status.whisper_working", "name" => name, "percent" => pct));
+                        w.note = Some(
+                            t!("settings.status.whisper_working", "name" => name, "percent" => pct),
+                        );
                     }
                     if let Some(left) = ts.left.filter(|l| *l > 0) {
                         let left = t!("settings.status.whisper_left", "time" => crate::transcribe::span(left));
-                        w.note = Some(w.note.take().map_or(left.clone(), |n| format!("{n} {left}")));
+                        w.note = Some(
+                            w.note
+                                .take()
+                                .map_or(left.clone(), |n| format!("{n} {left}")),
+                        );
                     }
                     w.step = Some(Step::Pause);
                 }
@@ -1165,12 +1533,21 @@ pub fn status(
                 }
                 State::Battery => w.note = Some(t!("settings.status.paused")),
                 State::Downloading(done, total) => {
-                    w.note = Some(t!("settings.status.whisper_downloading", "done" => human(*done), "total" => human(*total)));
+                    w.note = Some(
+                        t!("settings.status.whisper_downloading", "done" => human(*done), "total" => human(*total)),
+                    );
                     w.bar = Some((*done as usize, *total as usize));
                 }
                 State::Pulling(progress) => {
                     let image = crate::images::short(&images["whisper"]).to_string();
-                    w.note = Some(format!("{} {progress}", t!("settings.status.tika_pulling", "image" => image)).trim().to_string());
+                    w.note = Some(
+                        format!(
+                            "{} {progress}",
+                            t!("settings.status.tika_pulling", "image" => image)
+                        )
+                        .trim()
+                        .to_string(),
+                    );
                 }
                 State::Off(why) => {
                     w.note = Some(t!("settings.status.failed", "why" => why));
@@ -1178,10 +1555,17 @@ pub fn status(
                 }
             }
             // The image could not be pulled: why and when it is tried again, with Retry now.
-            if let Some(p) = ts.pull.as_ref().filter(|p| matches!(p, crate::images::pulls::State::Waiting { .. } | crate::images::pulls::State::Unpulled { .. })) {
+            if let Some(p) = ts.pull.as_ref().filter(|p| {
+                matches!(
+                    p,
+                    crate::images::pulls::State::Waiting { .. }
+                        | crate::images::pulls::State::Unpulled { .. }
+                )
+            }) {
                 let image = crate::images::short(&images["whisper"]).to_string();
                 let l = pull_line(w.clone(), Some(p), "Whisper", &image, "");
-                (w.note, w.step, w.also, w.details, w.bad) = (l.note, l.step, l.also, l.details, l.bad);
+                (w.note, w.step, w.also, w.details, w.bad) =
+                    (l.note, l.step, l.also, l.details, l.bad);
             }
             if ts.waiting > 0 {
                 match w.step {
@@ -1199,7 +1583,13 @@ pub fn status(
 /// The line of a tool that runs from a pulled image (Tika, calibre): ready, downloading, off
 /// with the reason, or waiting to be tried again, with *Retry now* and the runtime's own error
 /// under *Details*.
-fn pull_line(mut l: Line, state: Option<&crate::images::pulls::State>, name: &str, image: &str, ready: &str) -> Line {
+fn pull_line(
+    mut l: Line,
+    state: Option<&crate::images::pulls::State>,
+    name: &str,
+    image: &str,
+    ready: &str,
+) -> Line {
     use crate::images::pulls::State;
     match state {
         None => {}
@@ -1215,11 +1605,14 @@ fn pull_line(mut l: Line, state: Option<&crate::images::pulls::State>, name: &st
         }
         Some(State::Waiting { fault, at, .. }) => {
             l.text = t!("settings.status.tika_waiting");
-            l.note = Some(t!("settings.status.pull_again", "name" => name, "fault" => fault.text(), "time" => crate::i18n::time(*at)));
+            l.note = Some(
+                t!("settings.status.pull_again", "name" => name, "fault" => fault.text(), "time" => crate::i18n::time(*at)),
+            );
         }
         Some(State::Unpulled { fault, .. }) => {
             l.text = t!("settings.status.off");
-            l.note = Some(t!("settings.status.pull_unpulled", "name" => name, "fault" => fault.text()));
+            l.note =
+                Some(t!("settings.status.pull_unpulled", "name" => name, "fault" => fault.text()));
             l.bad = true;
         }
         Some(State::Failed(why)) => {
@@ -1268,7 +1661,11 @@ pub fn outbound(cfg: &Config) -> Vec<Out> {
     }
     if s.meaning && s.meaning_engine != "builtin" {
         let to = leaves_to(s, "meaning_url");
-        v.push(out("settings.out.meaning", to.as_deref().unwrap_or(host(&url)), to.is_none()));
+        v.push(out(
+            "settings.out.meaning",
+            to.as_deref().unwrap_or(host(&url)),
+            to.is_none(),
+        ));
     }
     let code = leaves_to(s, "ask_code_model");
     match crate::chat::of(&s.ask_model) {
@@ -1302,7 +1699,9 @@ pub fn outbound(cfg: &Config) -> Vec<Out> {
     }
     if s.whisper && s.text {
         v.push(out("settings.out.whisper", "huggingface.co", false));
-        if let Ok(crate::transcribe::Engine::Container { image, .. }) = crate::transcribe::engine(cfg) {
+        if let Ok(crate::transcribe::Engine::Container { image, .. }) =
+            crate::transcribe::engine(cfg)
+        {
             v.push(out("settings.out.whisper_image", registry(&image), false));
         }
     }
@@ -1373,17 +1772,33 @@ mod tests {
         let any = |s: &SearchConfig| {
             ["meaning_url", "ask_model", "ask_code_model"]
                 .iter()
-                .any(|n| OPTIONS.iter().find(|o| o.name == *n).unwrap().badges(s).iter().any(|b| b.cost == Cost::Leaves))
+                .any(|n| {
+                    OPTIONS
+                        .iter()
+                        .find(|o| o.name == *n)
+                        .unwrap()
+                        .badges(s)
+                        .iter()
+                        .any(|b| b.cost == Cost::Leaves)
+                })
                 || Level::Ask.badges(s).iter().any(|b| b.cost == Cost::Leaves)
         };
         let mut s = SearchConfig::default();
         s.meaning_engine = "builtin".into();
         s.ask_model = format!("{}{}", crate::chat::PREFIX, crate::chat::MODELS[0].id);
         assert!(!any(&s), "built-in models send nothing");
-        assert!(Level::Meaning.badges(&s).iter().all(|b| b.cost != Cost::Leaves));
+        assert!(
+            Level::Meaning
+                .badges(&s)
+                .iter()
+                .all(|b| b.cost != Cost::Leaves)
+        );
         s.ask_model = String::new();
         s.meaning_url = "https://api.example.com/v1".into();
-        assert!(Level::Ask.badges(&s).iter().any(|b| b.cost == Cost::Leaves), "Ask not chosen yet");
+        assert!(
+            Level::Ask.badges(&s).iter().any(|b| b.cost == Cost::Leaves),
+            "Ask not chosen yet"
+        );
         s.meaning_url = String::new();
         s.ask_model = format!("{}{}", crate::chat::PREFIX, crate::chat::MODELS[0].id);
         s.meaning_engine = "ollama".into();
@@ -1401,12 +1816,20 @@ mod tests {
         for n in ["meaning_url", "ask_model", "ask_code_model"] {
             let o = OPTIONS.iter().find(|o| o.name == n).unwrap();
             let b = o.badges(&s);
-            assert_eq!(b.last().map(|b| b.to.clone()), Some(Some("api.example.com".to_string())), "{n}");
+            assert_eq!(
+                b.last().map(|b| b.to.clone()),
+                Some(Some("api.example.com".to_string())),
+                "{n}"
+            );
             assert!(b.last().unwrap().label().ends_with("(api.example.com)"));
         }
         assert!(Level::Ask.badges(&s).iter().any(|b| b.cost == Cost::Leaves));
         let m = Level::Meaning.badges(&s);
-        assert_eq!(m.last().map(|b| b.to.clone()), Some(Some("api.example.com".to_string())), "{m:?}");
+        assert_eq!(
+            m.last().map(|b| b.to.clone()),
+            Some(Some("api.example.com".to_string())),
+            "{m:?}"
+        );
         // A built-in chat model on a remote embedding server: the questions stay.
         s.ask_model = format!("{}{}", crate::chat::PREFIX, crate::chat::MODELS[0].id);
         s.ask_code_model = String::new();
@@ -1415,9 +1838,19 @@ mod tests {
         // A built-in chat model with a remote model for code: Ask still sends code questions out.
         s.ask_code_model = "qwen3-coder".into();
         let b = Level::Ask.badges(&s);
-        assert_eq!(b.last().and_then(|b| b.to.clone()).as_deref(), Some("api.example.com"));
+        assert_eq!(
+            b.last().and_then(|b| b.to.clone()).as_deref(),
+            Some("api.example.com")
+        );
         s.meaning = true;
-        assert!(outbound(&Config { search: s.clone(), ..Config::default() }).iter().any(|o| o.to == "api.example.com" && !o.local));
+        assert!(
+            outbound(&Config {
+                search: s.clone(),
+                ..Config::default()
+            })
+            .iter()
+            .any(|o| o.to == "api.example.com" && !o.local)
+        );
     }
 
     /// A folder typed in an Add box is taken from the panel's folder, or from the real folder
@@ -1430,12 +1863,21 @@ mod tests {
         let real = crate::fs::canonical(&d).unwrap();
         assert_eq!(folder_to_add(&d.join("a.zip/inner"), ""), None);
         assert_eq!(folder_to_add(&d, "  "), None);
-        assert_eq!(folder_to_add(&d.join("a.zip/inner"), "docs"), Some(real.join("docs")));
+        assert_eq!(
+            folder_to_add(&d.join("a.zip/inner"), "docs"),
+            Some(real.join("docs"))
+        );
         assert_eq!(folder_to_add(&d, "docs"), Some(real.join("docs")));
-        assert_eq!(folder_to_add(&d.join("a.zip"), &real.join("docs").display().to_string()), Some(real.join("docs")));
+        assert_eq!(
+            folder_to_add(&d.join("a.zip"), &real.join("docs").display().to_string()),
+            Some(real.join("docs"))
+        );
         // `.` is the panel's folder, or the one its archive sits in; `~` the home folder.
         assert_eq!(folder_to_add(&d, "."), Some(real.clone()));
-        assert_eq!(folder_to_add(&d.join("a.zip/inner"), "."), Some(real.clone()));
+        assert_eq!(
+            folder_to_add(&d.join("a.zip/inner"), "."),
+            Some(real.clone())
+        );
         let home = crate::dirs::home_dir().unwrap();
         let home = crate::fs::canonical(&home).unwrap_or(home);
         assert_eq!(folder_to_add(&d, "~"), Some(home.clone()));
@@ -1578,7 +2020,8 @@ mod tests {
             "on unless switched off"
         );
         assert_eq!(
-            crate::images::short(&cfg.preview.images["plantuml"]), "docker.io/plantuml/plantuml:latest",
+            crate::images::short(&cfg.preview.images["plantuml"]),
+            "docker.io/plantuml/plantuml:latest",
             "other defaults stay"
         );
         assert!(
@@ -1642,7 +2085,10 @@ mod tests {
         assert_eq!(open_at("games"), (Games, None));
         assert_eq!(open_at("chess_engines"), (Games, Some("chess_engines")));
         assert_eq!(open_at("chess_book"), (Games, Some("chess_book")));
-        assert_eq!(open_at("chess_review_time"), (Games, Some("chess_review_time")));
+        assert_eq!(
+            open_at("chess_review_time"),
+            (Games, Some("chess_review_time"))
+        );
         // The section names of 1.x are gone with 2.0.
         for old in ["meaning", "ask", "news", "cloud", "no-such"] {
             assert_eq!(open_at(old), (Overview, None), "{old}");
@@ -1692,13 +2138,28 @@ mod tests {
     #[test]
     fn settings_every_option_is_in_one_group_of_its_area() {
         for o in OPTIONS {
-            let gs: Vec<&Group> = GROUPS.iter().filter(|g| g.options.contains(&o.name)).collect();
+            let gs: Vec<&Group> = GROUPS
+                .iter()
+                .filter(|g| g.options.contains(&o.name))
+                .collect();
             assert_eq!(gs.len(), 1, "{} is in {} groups", o.name, gs.len());
-            assert_eq!(gs[0].area, o.area, "{}: its group {} is of another area", o.name, gs[0].id);
+            assert_eq!(
+                gs[0].area, o.area,
+                "{}: its group {} is of another area",
+                o.name, gs[0].id
+            );
         }
         for g in GROUPS {
-            assert!(g.options.iter().all(|n| find(n).is_some()), "{}: an unknown option", g.id);
-            assert!(OPTIONS.iter().all(|o| o.name != g.id) && Area::ALL.iter().all(|a| a.id() != g.id), "{}: also an option's or an area's name", g.id);
+            assert!(
+                g.options.iter().all(|n| find(n).is_some()),
+                "{}: an unknown option",
+                g.id
+            );
+            assert!(
+                OPTIONS.iter().all(|o| o.name != g.id) && Area::ALL.iter().all(|a| a.id() != g.id),
+                "{}: also an option's or an area's name",
+                g.id
+            );
         }
         let ids: std::collections::HashSet<_> = GROUPS.iter().map(|g| g.id).collect();
         assert_eq!(ids.len(), GROUPS.len(), "a group's name twice");
@@ -1708,8 +2169,17 @@ mod tests {
     fn settings_every_option_is_found_by_its_config_key() {
         crate::i18n::set_language("en-GB");
         for o in OPTIONS {
-            for q in [o.key(), o.path.join("."), o.name.to_string(), o.name.to_uppercase()] {
-                assert!(search(&q).iter().any(|x| x.name == o.name), "{q} does not find {}", o.name);
+            for q in [
+                o.key(),
+                o.path.join("."),
+                o.name.to_string(),
+                o.name.to_uppercase(),
+            ] {
+                assert!(
+                    search(&q).iter().any(|x| x.name == o.name),
+                    "{q} does not find {}",
+                    o.name
+                );
             }
         }
         assert_eq!(find("search_text").unwrap().key(), "[search] text");
@@ -1717,7 +2187,11 @@ mod tests {
         assert!(search("").is_empty() && search("  ").is_empty());
         assert!(search("no such setting at all").is_empty());
         // Every word, in any order, case and accents aside.
-        assert!(search("ENGINE time").iter().any(|o| o.name == "chess_engine_time"));
+        assert!(
+            search("ENGINE time")
+                .iter()
+                .any(|o| o.name == "chess_engine_time")
+        );
         assert!(search("bóok").iter().any(|o| o.name == "chess_book"));
     }
 
@@ -1818,7 +2292,10 @@ mod tests {
                 "12\u{202f}345\u{202f}678".into()
             )
         );
-        assert_eq!(status(&s, &st, false, &[], &crate::preview_tools::default_images())[1].step, Some(Step::Start));
+        assert_eq!(
+            status(&s, &st, false, &[], &crate::preview_tools::default_images())[1].step,
+            Some(Step::Start)
+        );
         s.meaning = true;
         s.meaning_engine = "ollama".into();
         s.ask_model = "qwen3:8b".into();
@@ -1868,7 +2345,10 @@ mod tests {
             lines[2].note.as_deref(),
             Some(crate::tn!("settings.status.meaning_changing", 1).as_str())
         );
-        let st = Status { meaning: true, ..st };
+        let st = Status {
+            meaning: true,
+            ..st
+        };
         let footer = crate::find::footer(&st);
         assert!(
             footer.contains(&crate::tn!("find.meaning_changing", 1)),
@@ -1877,14 +2357,30 @@ mod tests {
         // Transcribing or paused with files waiting: both steps, so the rest can be let go.
         s.whisper = true;
         let whisper = |state, waiting| {
-            let ts = crate::transcribe::Status { waiting, state, ..Default::default() };
-            let st = Status { transcripts: Some(ts), ..st.clone() };
-            let l = status(&s, &st, true, &[], &crate::preview_tools::default_images()).into_iter().find(|l| l.part == Part::Whisper).unwrap();
+            let ts = crate::transcribe::Status {
+                waiting,
+                state,
+                ..Default::default()
+            };
+            let st = Status {
+                transcripts: Some(ts),
+                ..st.clone()
+            };
+            let l = status(&s, &st, true, &[], &crate::preview_tools::default_images())
+                .into_iter()
+                .find(|l| l.part == Part::Whisper)
+                .unwrap();
             (l.step, l.also)
         };
         use crate::transcribe::State as T;
-        assert_eq!(whisper(T::Working, 3), (Some(Step::Pause), Some(Step::StopTranscribing)));
-        assert_eq!(whisper(T::Paused, 3), (Some(Step::Resume), Some(Step::StopTranscribing)));
+        assert_eq!(
+            whisper(T::Working, 3),
+            (Some(Step::Pause), Some(Step::StopTranscribing))
+        );
+        assert_eq!(
+            whisper(T::Paused, 3),
+            (Some(Step::Resume), Some(Step::StopTranscribing))
+        );
         assert_eq!(whisper(T::Working, 0), (Some(Step::Pause), None));
         assert_eq!(whisper(T::Idle, 3), (Some(Step::StopTranscribing), None));
     }
@@ -1901,14 +2397,32 @@ mod tests {
                 && is_local("http://[::1]:1234")
         );
         assert!(!is_local("http://my-server:13305/api/v1"));
-        assert!(is_local("http://LOCALHOST:11434") && is_local("http://[::ffff:127.0.0.1]:1") && is_local("http://u:p@127.0.0.2"));
-        for away in ["http://127.0.0.1.nip.io:11434", "http://127.evil.com", "http://localhost.evil.com", "http://0.0.0.0:11434", "http://[::ffff:8.8.8.8]:1"] {
+        assert!(
+            is_local("http://LOCALHOST:11434")
+                && is_local("http://[::ffff:127.0.0.1]:1")
+                && is_local("http://u:p@127.0.0.2")
+        );
+        for away in [
+            "http://127.0.0.1.nip.io:11434",
+            "http://127.evil.com",
+            "http://localhost.evil.com",
+            "http://0.0.0.0:11434",
+            "http://[::ffff:8.8.8.8]:1",
+        ] {
             assert!(!is_local(away), "{away}");
         }
         // As the HTTP client reads the URL: a backslash before `@` makes no URL, so not this machine.
-        assert!(!is_local("http://evil.com\\@127.0.0.1") && !is_local("http://evil.com\\@localhost:11434"));
-        assert!(!is_local("http://127.0.0.1@evil.com") && host("http://127.0.0.1@evil.com/x") == "evil.com");
-        assert!(is_local("localhost:11434") && host("http://u:p@127.0.0.1:1/api?x#y") == "127.0.0.1:1");
+        assert!(
+            !is_local("http://evil.com\\@127.0.0.1")
+                && !is_local("http://evil.com\\@localhost:11434")
+        );
+        assert!(
+            !is_local("http://127.0.0.1@evil.com")
+                && host("http://127.0.0.1@evil.com/x") == "evil.com"
+        );
+        assert!(
+            is_local("localhost:11434") && host("http://u:p@127.0.0.1:1/api?x#y") == "127.0.0.1:1"
+        );
         assert_eq!(
             (
                 registry("docker.io/pandoc/core"),
@@ -1962,20 +2476,58 @@ mod tests {
             {"name": "mine:latest", "model": "mine:latest", "remote_model": "gpt-oss:120b", "remote_host": "https://ollama.com:443", "size": 0, "digest": "b"},
             {"name": "gemma4:cloud", "model": "gemma4:cloud", "remote_model": "gemma4", "size": 0, "digest": "c"}
         ]});
-        assert_eq!(ollama_remotes(&tags), [("mine:latest".to_string(), "https://ollama.com:443".to_string()), ("gemma4:cloud".to_string(), "https://ollama.com".to_string())]);
+        assert_eq!(
+            ollama_remotes(&tags),
+            [
+                (
+                    "mine:latest".to_string(),
+                    "https://ollama.com:443".to_string()
+                ),
+                ("gemma4:cloud".to_string(), "https://ollama.com".to_string())
+            ]
+        );
         let url = "http://127.0.0.1:47311";
         note_ollama_tags(url, Tags::Models(ollama_models(&tags)));
-        assert_eq!(ollama_remote(url, "mine", true), Some("ollama.com:443".to_string()), "made from a cloud model: listed");
-        for same in ["Mine", " mine:latest", "library/mine", "registry.ollama.ai/library/mine"] {
-            assert_eq!(ollama_remote(url, same, true), Some("ollama.com:443".to_string()), "{same}");
+        assert_eq!(
+            ollama_remote(url, "mine", true),
+            Some("ollama.com:443".to_string()),
+            "made from a cloud model: listed"
+        );
+        for same in [
+            "Mine",
+            " mine:latest",
+            "library/mine",
+            "registry.ollama.ai/library/mine",
+        ] {
+            assert_eq!(
+                ollama_remote(url, same, true),
+                Some("ollama.com:443".to_string()),
+                "{same}"
+            );
         }
         assert_eq!(ollama_remote(url, "qwen3:8b", true), None);
-        assert_eq!(ollama_remote(url, "gpt-oss:120b-cloud", true), Some("ollama.com".to_string()), "by its name, unlisted");
+        assert_eq!(
+            ollama_remote(url, "gpt-oss:120b-cloud", true),
+            Some("ollama.com".to_string()),
+            "by its name, unlisted"
+        );
         let not = "http://127.0.0.1:47312";
         note_ollama_tags(not, Tags::NotOllama);
-        assert_eq!(ollama_remote(not, "mine", true), None, "not an Ollama: the name alone tells");
-        assert_eq!(ollama_remote(not, "gemma4:cloud", true), Some("ollama.com".to_string()));
-        assert!(ollama_cloud("Gemma4:Cloud") && ollama_cloud("localhost:5000/x/y:7b-cloud") && !ollama_cloud("localhost:5000/cloud") && !ollama_cloud("cloudy:7b"));
+        assert_eq!(
+            ollama_remote(not, "mine", true),
+            None,
+            "not an Ollama: the name alone tells"
+        );
+        assert_eq!(
+            ollama_remote(not, "gemma4:cloud", true),
+            Some("ollama.com".to_string())
+        );
+        assert!(
+            ollama_cloud("Gemma4:Cloud")
+                && ollama_cloud("localhost:5000/x/y:7b-cloud")
+                && !ollama_cloud("localhost:5000/cloud")
+                && !ollama_cloud("cloudy:7b")
+        );
         let mut s = SearchConfig::default();
         s.meaning_engine = "ollama".into();
         s.meaning_url = url.into();
@@ -1983,24 +2535,41 @@ mod tests {
         assert_eq!(leaves_to(&s, "ask_model"), None);
         s.ask_model = "mine".into();
         s.meaning_model = "gemma4:cloud".into();
-        assert_eq!(leaves_to(&s, "ask_model").as_deref(), Some("ollama.com:443"));
+        assert_eq!(
+            leaves_to(&s, "ask_model").as_deref(),
+            Some("ollama.com:443")
+        );
         assert_eq!(leaves_to(&s, "meaning_url").as_deref(), Some("ollama.com"));
-        assert_eq!(Level::Meaning.badges(&s).last().map(|b| b.label()), Some(format!("{} (ollama.com)", Cost::Leaves.label())));
+        assert_eq!(
+            Level::Meaning.badges(&s).last().map(|b| b.label()),
+            Some(format!("{} (ollama.com)", Cost::Leaves.label()))
+        );
         let o = OPTIONS.iter().find(|o| o.name == "ask_model").unwrap();
-        assert_eq!(o.badges(&s).last().map(|b| b.label()), Some(format!("{} (ollama.com:443)", Cost::Leaves.label())));
+        assert_eq!(
+            o.badges(&s).last().map(|b| b.label()),
+            Some(format!("{} (ollama.com:443)", Cost::Leaves.label()))
+        );
         let mut cfg = Config::default();
         cfg.check_updates = false;
         cfg.preview.container = "off".into();
         cfg.search = s.clone();
         cfg.search.meaning = true;
         let out = outbound(&cfg);
-        assert!(out.iter().any(|o| o.what == t!("settings.out.meaning") && o.to == "ollama.com" && !o.local), "{out:?}");
+        assert!(
+            out.iter()
+                .any(|o| o.what == t!("settings.out.meaning") && o.to == "ollama.com" && !o.local),
+            "{out:?}"
+        );
         // The built-in chat model not downloaded yet, with a code model on a server elsewhere.
         cfg.search.ask_model = format!("{}{}", crate::chat::PREFIX, crate::chat::MODELS[0].id);
         cfg.search.ask_code_model = "qwen3-coder:480b-cloud".into();
         if crate::chat::of(&cfg.search.ask_model).is_some_and(|m| !m.installed()) {
             let out = outbound(&cfg);
-            assert!(out.iter().any(|o| o.what == t!("settings.out.ask") && o.to == "ollama.com" && !o.local), "{out:?}");
+            assert!(
+                out.iter()
+                    .any(|o| o.what == t!("settings.out.ask") && o.to == "ollama.com" && !o.local),
+                "{out:?}"
+            );
         }
         // The list as a real Ollama answers it, over HTTP.
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -2011,9 +2580,16 @@ mod tests {
             let (mut c, _) = server.accept().unwrap();
             let mut buf = [0u8; 4096];
             let _ = c.read(&mut buf);
-            let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            let _ = write!(
+                c,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
         });
-        let listed = ask_ollama_tags(&format!("http://127.0.0.1:{port}"), crate::test_limit(std::time::Duration::from_secs(5)));
+        let listed = ask_ollama_tags(
+            &format!("http://127.0.0.1:{port}"),
+            crate::test_limit(std::time::Duration::from_secs(5)),
+        );
         assert_eq!(listed, Tags::Models(ollama_models(&tags)));
         answer.join().unwrap();
     }
@@ -2033,7 +2609,11 @@ mod tests {
                 while c.read(&mut buf).is_ok_and(|n| n > 0) {}
                 return;
             }
-            let _ = write!(c, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            let _ = write!(
+                c,
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
         });
         (base, answer)
     }
@@ -2045,7 +2625,11 @@ mod tests {
         let wait = crate::test_limit(std::time::Duration::from_secs(5));
         // Too slow: no answer within the wait is none.
         let (base, answer) = tags_server("200 OK", "", true);
-        assert_eq!(ask_ollama_tags(&base, std::time::Duration::from_millis(200)), Tags::Unknown, "slow");
+        assert_eq!(
+            ask_ollama_tags(&base, std::time::Duration::from_millis(200)),
+            Tags::Unknown,
+            "slow"
+        );
         answer.join().unwrap();
         // No server at all.
         let gone = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -2053,17 +2637,29 @@ mod tests {
         drop(gone);
         assert_eq!(ask_ollama_tags(&gone_url, wait), Tags::Unknown, "no answer");
         let (base, answer) = tags_server("500 Internal Server Error", "", false);
-        assert_eq!(ask_ollama_tags(&base, wait), Tags::Unknown, "a server error");
+        assert_eq!(
+            ask_ollama_tags(&base, wait),
+            Tags::Unknown,
+            "a server error"
+        );
         answer.join().unwrap();
         // Another server: an error, or no list of models, says it is no Ollama.
         let (base, answer) = tags_server("401 Unauthorized", "", false);
-        assert_eq!(ask_ollama_tags(&base, wait), Tags::Unknown, "a proxy's refusal proves nothing");
+        assert_eq!(
+            ask_ollama_tags(&base, wait),
+            Tags::Unknown,
+            "a proxy's refusal proves nothing"
+        );
         answer.join().unwrap();
         let (base, answer) = tags_server("404 Not Found", "", false);
         assert_eq!(ask_ollama_tags(&base, wait), Tags::NotOllama);
         answer.join().unwrap();
         let (base, answer) = tags_server("200 OK", r#"{"models":null}"#, false);
-        assert_eq!(ask_ollama_tags(&base, wait), Tags::Models(vec![]), "an older Ollama with no models");
+        assert_eq!(
+            ask_ollama_tags(&base, wait),
+            Tags::Models(vec![]),
+            "an older Ollama with no models"
+        );
         answer.join().unwrap();
         let (base, answer) = tags_server("200 OK", r#"{"error":"Unexpected endpoint"}"#, false);
         assert_eq!(ask_ollama_tags(&base, wait), Tags::NotOllama);
@@ -2072,8 +2668,15 @@ mod tests {
         let maybe = t!("settings.ollama_maybe");
         let url = "http://127.0.0.1:47313";
         note_ollama_tags(url, Tags::Unknown);
-        assert_eq!(ollama_remote(url, "mine", false).as_ref(), Some(&maybe), "made from a cloud model, under a plain name");
-        assert_eq!(ollama_remote(url, "gemma4:cloud", false).as_deref(), Some("ollama.com"));
+        assert_eq!(
+            ollama_remote(url, "mine", false).as_ref(),
+            Some(&maybe),
+            "made from a cloud model, under a plain name"
+        );
+        assert_eq!(
+            ollama_remote(url, "gemma4:cloud", false).as_deref(),
+            Some("ollama.com")
+        );
         // Listed, but not this model (made after the list was kept): a chat model may leave too;
         // a vector model not pulled yet cannot run.
         note_ollama_tags(url, Tags::Models(vec![("qwen3:8b".into(), None)]));
@@ -2083,7 +2686,11 @@ mod tests {
         // No chat model chosen yet: nothing to send on.
         let mut s = SearchConfig::default();
         s.meaning_url = url.into();
-        assert!(Level::Ask.badges(&s).iter().all(|b| b.cost != Cost::Leaves), "{:?}", Level::Ask.badges(&s));
+        assert!(
+            Level::Ask.badges(&s).iter().all(|b| b.cost != Cost::Leaves),
+            "{:?}",
+            Level::Ask.badges(&s)
+        );
         note_ollama_tags(url, Tags::Unknown);
         // Ask's badge and Settings' list say so, for Ollama and for an Ollama behind the OpenAI
         // engine on a port of its own.
@@ -2093,17 +2700,36 @@ mod tests {
             s.meaning_url = format!("{url}/v1");
             s.ask_model = "mine".into();
             s.meaning_model = "mine".into();
-            assert_eq!(leaves_to(&s, "ask_model").as_ref(), Some(&maybe), "{engine}");
-            assert_eq!(Level::Meaning.badges(&s).last().and_then(|b| b.to.clone()).as_ref(), Some(&maybe), "{engine}");
+            assert_eq!(
+                leaves_to(&s, "ask_model").as_ref(),
+                Some(&maybe),
+                "{engine}"
+            );
+            assert_eq!(
+                Level::Meaning
+                    .badges(&s)
+                    .last()
+                    .and_then(|b| b.to.clone())
+                    .as_ref(),
+                Some(&maybe),
+                "{engine}"
+            );
             let o = OPTIONS.iter().find(|o| o.name == "ask_model").unwrap();
-            assert_eq!(o.badges(&s).last().map(|b| b.label()), Some(format!("{} ({maybe})", Cost::Leaves.label())));
+            assert_eq!(
+                o.badges(&s).last().map(|b| b.label()),
+                Some(format!("{} ({maybe})", Cost::Leaves.label()))
+            );
             let mut cfg = Config::default();
             cfg.check_updates = false;
             cfg.preview.container = "off".into();
             cfg.search = s;
             cfg.search.meaning = true;
             let out = outbound(&cfg);
-            assert!(out.iter().any(|o| o.what == t!("settings.out.meaning") && o.to == maybe && !o.local), "{out:?}");
+            assert!(
+                out.iter()
+                    .any(|o| o.what == t!("settings.out.meaning") && o.to == maybe && !o.local),
+                "{out:?}"
+            );
         }
     }
 }

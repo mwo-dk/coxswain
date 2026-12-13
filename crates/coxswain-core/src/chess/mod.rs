@@ -7,16 +7,16 @@
 pub mod cbh;
 pub mod cbv;
 pub mod games;
-pub mod memory;
 pub(crate) mod lex;
+pub mod memory;
 pub mod openings;
 pub mod pgn;
 pub mod play;
+pub mod polyglot;
+pub mod positions;
 pub mod review;
 pub mod scid;
 pub(crate) mod table;
-pub mod polyglot;
-pub mod positions;
 
 pub use games::{Library, Progress, Query, Row, Sort};
 pub use pgn::{Game, Node, Token};
@@ -54,7 +54,12 @@ pub enum Format {
 pub fn format(path: &Path) -> Option<Format> {
     let n = path.file_name()?.to_string_lossy().to_ascii_lowercase();
     // A SCID database is shown by its index, as a PGN file is (`scid`).
-    if [".pgn", ".pgn.gz", ".pgn.zst", ".si4", ".si5", ".cbh", ".cbv"].iter().any(|e| n.ends_with(e)) {
+    if [
+        ".pgn", ".pgn.gz", ".pgn.zst", ".si4", ".si5", ".cbh", ".cbv",
+    ]
+    .iter()
+    .any(|e| n.ends_with(e))
+    {
         Some(Format::Pgn)
     } else if n.ends_with(".epd") || n.ends_with(".fen") {
         Some(Format::Epd)
@@ -74,9 +79,10 @@ pub fn format(path: &Path) -> Option<Format> {
 /// The games file `path` is: `format`, for a `.bin` file whether its bytes are a Polyglot
 /// book's, and for any other whether they are a DhtmlXQ xiangqi game's (read as PGN). It reads the file, so it is for one file the user is on, not a listing.
 pub fn sniff(path: &Path) -> Option<Format> {
-    format(path).or_else(|| polyglot::is_book(path).then_some(Format::Book)).or_else(|| games::is_dhtml(path).then_some(Format::Pgn))
+    format(path)
+        .or_else(|| polyglot::is_book(path).then_some(Format::Book))
+        .or_else(|| games::is_dhtml(path).then_some(Format::Pgn))
 }
-
 
 /// A position of an EPD or FEN file.
 #[derive(Clone, Debug, Serialize)]
@@ -100,7 +106,9 @@ pub fn read_positions(path: &Path) -> std::io::Result<Vec<Position>> {
     if games::in_archive(path) {
         bytes = crate::archive::head(path, games::MAX_GAME as u64)?.0;
     } else {
-        std::fs::File::open(path)?.take(games::MAX_GAME as u64).read_to_end(&mut bytes)?;
+        std::fs::File::open(path)?
+            .take(games::MAX_GAME as u64)
+            .read_to_end(&mut bytes)?;
     }
     Ok(positions(&String::from_utf8_lossy(&bytes)))
 }
@@ -114,11 +122,17 @@ pub fn positions(text: &str) -> Vec<Position> {
         .map(|(i, l)| {
             let fields: Vec<&str> = l.split_whitespace().collect();
             // FEN has six fields (counters last), EPD four and then operations.
-            let counters = fields.len() >= 6 && fields[4].parse::<u32>().is_ok() && fields[5].parse::<u32>().is_ok();
+            let counters = fields.len() >= 6
+                && fields[4].parse::<u32>().is_ok()
+                && fields[5].parse::<u32>().is_ok();
             let n = if counters { 6 } else { fields.len().min(4) };
             let fen = fields[..n].join(" ");
             let ok = pgn::board(&fen).map(|b| b.to_string());
-            Position { line: i + 1, fen: ok, about: fields[n..].join(" ") }
+            Position {
+                line: i + 1,
+                fen: ok,
+                about: fields[n..].join(" "),
+            }
         })
         .collect()
 }
@@ -134,7 +148,11 @@ pub enum Notation {
 
 impl Notation {
     pub fn from_config(s: &str) -> Notation {
-        if s == "letters" { Notation::Letters } else { Notation::Figurines }
+        if s == "letters" {
+            Notation::Letters
+        } else {
+            Notation::Figurines
+        }
     }
 }
 
@@ -234,15 +252,23 @@ pub fn board_colours(theme: &Theme, board: &str) -> [String; 2] {
     // The theme's own colour: its panel's background when that has a colour (Classic blue),
     // else its cursor's, else its accent.
     let rgb = |c: &str| hex(c);
-    let tinted = [rgb(&theme.panel.bg), rgb(&theme.cursor.bg), rgb(&theme.accent.bg), rgb(&theme.accent.fg)]
-        .into_iter()
-        .flatten()
-        .find(|&c| hsl(c).1 > 0.25);
+    let tinted = [
+        rgb(&theme.panel.bg),
+        rgb(&theme.cursor.bg),
+        rgb(&theme.accent.bg),
+        rgb(&theme.accent.fg),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|&c| hsl(c).1 > 0.25);
     let (h, s) = tinted.map_or((30.0, 0.3), |c| {
         let (h, s, _) = hsl(c);
         (h, s.min(0.7))
     });
-    [css(from_hsl(h, s * 0.6, 0.82)), css(from_hsl(h, s * 0.7, 0.45))]
+    [
+        css(from_hsl(h, s * 0.6, 0.82)),
+        css(from_hsl(h, s * 0.7, 0.45)),
+    ]
 }
 
 fn hex(s: &str) -> Option<(u8, u8, u8)> {
@@ -266,7 +292,11 @@ fn hsl((r, g, b): (u8, u8, u8)) -> (f32, f32, f32) {
         return (0.0, 0.0, l);
     }
     let d = max - min;
-    let s = if l > 0.5 { d / (2.0 - max - min) } else { d / (max + min) };
+    let s = if l > 0.5 {
+        d / (2.0 - max - min)
+    } else {
+        d / (max + min)
+    };
     let h = if max == r {
         (g - b) / d + if g < b { 6.0 } else { 0.0 }
     } else if max == g {
@@ -340,13 +370,18 @@ mod tests {
         assert_eq!(format(Path::new("x.fen")), Some(Format::Epd));
         assert_eq!(format(Path::new("x.gz")), None);
         assert_eq!(format(Path::new("Mega.CBH")), Some(Format::Pgn));
-        let p = positions("r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - bm Qxf7#; id \"mate\";\n\nnonsense\n8/8/8/8/8/8/8/K6k b - - 3 60\n");
+        let p = positions(
+            "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - bm Qxf7#; id \"mate\";\n\nnonsense\n8/8/8/8/8/8/8/K6k b - - 3 60\n",
+        );
         assert_eq!(p.len(), 3);
         assert!(p[0].fen.is_some() && p[0].about.starts_with("bm Qxf7#"));
         assert!(p[1].fen.is_none());
         assert_eq!(p[2].fen.as_deref(), Some("8/8/8/8/8/8/8/K6k b - - 3 60"));
         let sq = squares(pgn::START);
-        assert_eq!((sq[0], sq[4], sq[60], sq[27]), (Some('R'), Some('K'), Some('k'), None));
+        assert_eq!(
+            (sq[0], sq[4], sq[60], sq[27]),
+            (Some('R'), Some('K'), Some('k'), None)
+        );
     }
 
     #[test]

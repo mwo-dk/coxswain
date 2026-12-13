@@ -24,7 +24,14 @@ fn head(b: &[u8]) -> Option<Head> {
     }
     let be16 = |o: usize| u16::from_be_bytes([b[o], b[o + 1]]);
     let be32 = |o: usize| u32::from_be_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
-    Some(Head { big: be16(4) == 2, channels: be16(12).into(), h: be32(14), w: be32(18), depth: be16(22), mode: be16(24) })
+    Some(Head {
+        big: be16(4) == 2,
+        channels: be16(12).into(),
+        h: be32(14),
+        w: be32(18),
+        depth: be16(22),
+        mode: be16(24),
+    })
 }
 
 fn mode_name(h: &Head) -> String {
@@ -66,7 +73,14 @@ pub(super) fn info(r: &mut (impl Read + Seek)) -> Option<Info> {
             Some(i16::from_be_bytes(c).unsigned_abs().into())
         }
     };
-    Some(Info { format: "Photoshop", width: h.w.into(), height: h.h.into(), colours: mode_name(&h), layers, pages: None })
+    Some(Info {
+        format: "Photoshop",
+        width: h.w.into(),
+        height: h.h.into(),
+        colours: mode_name(&h),
+        layers,
+        pages: None,
+    })
 }
 
 fn len32_of(r: &mut impl Read) -> Option<u64> {
@@ -94,12 +108,16 @@ pub(super) fn decode(b: &[u8]) -> Result<RgbaImage, String> {
     // The sections before the picture, each a length and its bytes.
     let mut at = 26usize;
     let take = |at: &mut usize, n: usize| -> Option<usize> {
-        let v = b.get(*at..at.checked_add(n)?)?.iter().fold(0usize, |v, x| v.saturating_mul(256).saturating_add(usize::from(*x)));
+        let v = b.get(*at..at.checked_add(n)?)?.iter().fold(0usize, |v, x| {
+            v.saturating_mul(256).saturating_add(usize::from(*x))
+        });
         *at += n;
         Some(v)
     };
     let colour_len = take(&mut at, 4).ok_or_else(|| bad("colour data"))?;
-    let colour_data = b.get(at..at.saturating_add(colour_len)).ok_or_else(|| bad("colour data"))?;
+    let colour_data = b
+        .get(at..at.saturating_add(colour_len))
+        .ok_or_else(|| bad("colour data"))?;
     at += colour_len;
     let res = take(&mut at, 4).ok_or_else(|| bad("resources"))?;
     at = at.saturating_add(res);
@@ -148,8 +166,18 @@ pub(super) fn decode(b: &[u8]) -> Result<RgbaImage, String> {
     let sample = |p: &[u8], i: usize| -> u8 {
         match h.depth {
             16 => p[i * 2],
-            32 => (f32::from_be_bytes([p[i * 4], p[i * 4 + 1], p[i * 4 + 2], p[i * 4 + 3]]).clamp(0.0, 1.0) * 255.0) as u8,
-            1 => if p[i >> 3] & (0x80 >> (i & 7)) != 0 { 0 } else { 255 },
+            32 => {
+                (f32::from_be_bytes([p[i * 4], p[i * 4 + 1], p[i * 4 + 2], p[i * 4 + 3]])
+                    .clamp(0.0, 1.0)
+                    * 255.0) as u8
+            }
+            1 => {
+                if p[i >> 3] & (0x80 >> (i & 7)) != 0 {
+                    0
+                } else {
+                    255
+                }
+            }
             _ => p[i],
         }
     };
@@ -174,7 +202,11 @@ pub(super) fn decode(b: &[u8]) -> Result<RgbaImage, String> {
                 }
                 _ => {
                     let g = s(0);
-                    let a = if wanted >= 2 && matches!(h.mode, 1 | 8) { s(1) } else { 255 };
+                    let a = if wanted >= 2 && matches!(h.mode, 1 | 8) {
+                        s(1)
+                    } else {
+                        255
+                    };
                     [g, g, g, a]
                 }
             };

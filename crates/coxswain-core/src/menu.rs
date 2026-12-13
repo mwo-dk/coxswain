@@ -106,15 +106,29 @@ impl Subject {
     /// counts as the one under the cursor does, in both apps.
     pub fn of(list: &[&crate::fs::Entry]) -> Subject {
         let sniff = list.len() == 1;
-        let files: Vec<&std::path::Path> = list.iter().filter(|e| !e.is_dir).map(|e| e.path.as_path()).collect();
+        let files: Vec<&std::path::Path> = list
+            .iter()
+            .filter(|e| !e.is_dir)
+            .map(|e| e.path.as_path())
+            .collect();
         let count = |f: &dyn Fn(&std::path::Path) -> bool| files.iter().filter(|p| f(p)).count();
         Subject {
             files: files.len(),
             folders: list.len() - files.len(),
             archives: count(&crate::archive::opens),
-            disk_images: if crate::disk_image::open_on() { 0 } else { count(&crate::disk_image::is_disk_image) },
+            disk_images: if crate::disk_image::open_on() {
+                0
+            } else {
+                count(&crate::disk_image::is_disk_image)
+            },
             pdfs: count(&crate::searchable::is_pdf),
-            chess: count(&|p| if sniff { crate::chess::sniff(p).is_some() } else { crate::chess::format(p).is_some() }),
+            chess: count(&|p| {
+                if sniff {
+                    crate::chess::sniff(p).is_some()
+                } else {
+                    crate::chess::format(p).is_some()
+                }
+            }),
             media: count(&crate::media::is_media),
             pictures: count(&crate::media::is_picture),
             // By name: a GeoTIFF is reached from F9 (and its preview).
@@ -130,7 +144,10 @@ impl Subject {
             adocs: count(&crate::export::is_adoc),
             drawios: count(&crate::export::is_drawio),
             previewed: count(&|p| crate::preview_tools::for_path(p).is_some()),
-            logs: count(&|p| p.file_name().is_some_and(|n| crate::logs::is_log_name(&n.to_string_lossy()))),
+            logs: count(&|p| {
+                p.file_name()
+                    .is_some_and(|n| crate::logs::is_log_name(&n.to_string_lossy()))
+            }),
             ..Subject::default()
         }
     }
@@ -180,7 +197,8 @@ impl Action {
             Properties => s.single() && disk,
             // The cursor's file against the other panel's, or two marked files.
             CompareFiles => {
-                matches!(s.place, Place::Disk | Place::Snapshot) && (s.single() && s.files == 1 || s.marked == 2 && s.files == 2)
+                matches!(s.place, Place::Disk | Place::Snapshot)
+                    && (s.single() && s.files == 1 || s.marked == 2 && s.files == 2)
             }
             Pack => n > 0 && disk,
             Extract => s.archives > 0 && disk,
@@ -195,7 +213,9 @@ impl Action {
             MakeChecksums => n > 0 && disk,
             SplitFile => s.single() && s.files == 1 && disk,
             JoinParts => s.single() && s.parts == 1 && disk,
-            VerifyChecksums => s.single() && s.sums == 1 && matches!(s.place, Place::Disk | Place::Snapshot),
+            VerifyChecksums => {
+                s.single() && s.sums == 1 && matches!(s.place, Place::Disk | Place::Snapshot)
+            }
             AdocPdf => s.adocs > 0 && disk,
             DrawioExport => s.drawios > 0 && disk,
             ScanViruses => n > 0 && disk,
@@ -203,7 +223,9 @@ impl Action {
             FollowLog => s.single() && s.logs == 1 && disk,
             LongFiles => s.single() && s.folders == 1 && disk,
             History => s.git && disk && (n == 0 || s.single()),
-            HistoryAll | HistoryUpstream => s.place == Place::History || s.git && disk && (n == 0 || s.single()),
+            HistoryAll | HistoryUpstream => {
+                s.place == Place::History || s.git && disk && (n == 0 || s.single())
+            }
             Branches => s.git && disk,
             SwitchBranch => s.place == Place::Branches && s.single(),
             NewBranch => s.place == Place::Branches,
@@ -316,13 +338,19 @@ const HINTS: &[(&str, &[(&str, Action)])] = &[
     ("adoc", &[("menu", Action::ActionMenu)]),
     ("drawio", &[("menu", Action::ActionMenu)]),
     // Before "file": what the viewer does with a log, and following one, are not guessed.
-    ("log", &[("view", Action::View), ("menu", Action::ActionMenu)]),
+    (
+        "log",
+        &[("view", Action::View), ("menu", Action::ActionMenu)],
+    ),
     (
         "folder",
         &[("pack", Action::Pack), ("rename", Action::Rename)],
     ),
     // Before "file": who changed each line is not guessed.
-    ("blame", &[("key", Action::Blame), ("history", Action::LineHistory)]),
+    (
+        "blame",
+        &[("key", Action::Blame), ("history", Action::LineHistory)],
+    ),
     // After "folder": what search keeps of a folder's long files is not guessed.
     ("long_files", &[("key", Action::ActionMenu)]),
     (
@@ -536,7 +564,13 @@ pub const MENU_RUNS: u32 = 3;
 /// that names its key, once it was run from the menu `MENU_RUNS` times and never by the key.
 /// Counted in `shown` as `menu_runs.<action>`, `key_used.<action>` and `via_menu.<action>`;
 /// and whether that changed.
-pub fn ran_in(a: Action, via_menu: bool, can_show: bool, cfg: &Config, shown: &mut BTreeMap<String, u32>) -> (Option<String>, bool) {
+pub fn ran_in(
+    a: Action,
+    via_menu: bool,
+    can_show: bool,
+    cfg: &Config,
+    shown: &mut BTreeMap<String, u32>,
+) -> (Option<String>, bool) {
     let name = a.name();
     let used = format!("key_used.{name}");
     if shown.contains_key(&used) {
@@ -560,7 +594,11 @@ pub fn ran_in(a: Action, via_menu: bool, can_show: bool, cfg: &Config, shown: &m
         return (None, true);
     };
     *shown.entry(said).or_default() += 1;
-    let settings = format!("{} → {}", Action::Settings.label(), crate::i18n::tr("settings.area.keys", &[]));
+    let settings = format!(
+        "{} → {}",
+        Action::Settings.label(),
+        crate::i18n::tr("settings.area.keys", &[])
+    );
     let text = crate::i18n::tr(
         "hint.via_menu",
         &[
@@ -609,21 +647,39 @@ mod tests {
         assert!(run(true).is_none(), "shown TIMES times, then never");
         // Once the key was used, never.
         let mut shown = BTreeMap::new();
-        assert_eq!(ran_in(Action::SpaceView, false, true, &cfg, &mut shown), (None, true));
+        assert_eq!(
+            ran_in(Action::SpaceView, false, true, &cfg, &mut shown),
+            (None, true)
+        );
         for _ in 0..5 {
-            assert_eq!(ran_in(Action::SpaceView, true, true, &cfg, &mut shown), (None, false));
+            assert_eq!(
+                ran_in(Action::SpaceView, true, true, &cfg, &mut shown),
+                (None, false)
+            );
         }
         // Nowhere to say it: not spent.
         let mut shown = BTreeMap::new();
         for _ in 0..5 {
-            assert!(ran_in(Action::SpaceView, true, false, &cfg, &mut shown).0.is_none());
+            assert!(
+                ran_in(Action::SpaceView, true, false, &cfg, &mut shown)
+                    .0
+                    .is_none()
+            );
         }
-        assert!(ran_in(Action::SpaceView, true, true, &cfg, &mut shown).0.is_some());
+        assert!(
+            ran_in(Action::SpaceView, true, true, &cfg, &mut shown)
+                .0
+                .is_some()
+        );
         // No key, no hint.
         let none = Config::lenient("[keys]\nspace_view = []\n");
         let mut shown = BTreeMap::new();
         for _ in 0..5 {
-            assert!(ran_in(Action::SpaceView, true, true, &none, &mut shown).0.is_none());
+            assert!(
+                ran_in(Action::SpaceView, true, true, &none, &mut shown)
+                    .0
+                    .is_none()
+            );
         }
     }
 
@@ -640,12 +696,19 @@ mod tests {
         disk[446 + 12..446 + 16].copy_from_slice(&2048u32.to_le_bytes());
         disk[510..512].copy_from_slice(&[0x55, 0xAA]);
         std::fs::write(&img, disk).unwrap();
-        let entry = |p: &std::path::Path| crate::fs::Entry { path: p.to_path_buf(), ..Default::default() };
+        let entry = |p: &std::path::Path| crate::fs::Entry {
+            path: p.to_path_buf(),
+            ..Default::default()
+        };
         let (b, i) = (entry(&book), entry(&img));
         assert_eq!(Subject::of(&[&b]).chess, 1, "one book, by its bytes");
         let s = Subject::of(&[&i]);
         // Opened like a folder (an archive) when that option is on, else offered Disk images.
-        assert_eq!(s.disk_images + s.archives, 1, "a raw disk by its partition table: {s:?}");
+        assert_eq!(
+            s.disk_images + s.archives,
+            1,
+            "a raw disk by its partition table: {s:?}"
+        );
         // A FIFO by those names is never opened to wait for a writer: no count, no hang.
         #[cfg(unix)]
         for name in ["pipe.bin", "pipe.img"] {
@@ -850,7 +913,10 @@ mod tests {
         shown.insert("long_files".to_string(), TIMES);
         assert_eq!(pick(&folder, &cfg, &shown), None);
         // A big folder, or a drive: where the space goes.
-        let big = Subject { big: true, ..folder.clone() };
+        let big = Subject {
+            big: true,
+            ..folder.clone()
+        };
         let (id, text) = pick(&big, &cfg, &shown).unwrap();
         assert_eq!(id, "space");
         assert!(text.contains("Alt+U"), "{text}");

@@ -86,7 +86,11 @@ pub fn folder() -> Option<PathBuf> {
 
 /// Half-moves the index takes of each game at `depth` moves; 0 is the whole game.
 fn plies(depth: u32) -> usize {
-    if depth == 0 { usize::MAX } else { depth as usize * 2 }
+    if depth == 0 {
+        usize::MAX
+    } else {
+        depth as usize * 2
+    }
 }
 
 /// The depth `[chess] position_depth` names, in moves: `15`, `30` (the default), `all` (0, the
@@ -164,7 +168,11 @@ impl Kind for Chess {
             4 => Some(Piece::Queen),
             _ => return None,
         };
-        let m = Move { from: Square::index((code & 63) as usize), to: Square::index(((code >> 6) & 63) as usize), promotion };
+        let m = Move {
+            from: Square::index((code & 63) as usize),
+            to: Square::index(((code >> 6) & 63) as usize),
+            promotion,
+        };
         if !b.is_legal(m) {
             return None;
         }
@@ -185,7 +193,10 @@ impl Kind for Xiangqi {
     type B = (<crate::xiangqi::Xiangqi as Rules>::Board, String);
 
     fn start(&self, fen: Option<&str>) -> Option<Self::B> {
-        let tags: Vec<(String, String)> = fen.map(|f| ("FEN".to_string(), f.to_string())).into_iter().collect();
+        let tags: Vec<(String, String)> = fen
+            .map(|f| ("FEN".to_string(), f.to_string()))
+            .into_iter()
+            .collect();
         Some(crate::xiangqi::Xiangqi.start(&tags, ""))
     }
 
@@ -237,7 +248,9 @@ fn walk<K: Kind>(k: &K, text: &str, plies: usize, mut each: impl FnMut(u64, u16)
         }
         rest = &t[end..];
     }
-    let Some(mut b) = k.start(fen.as_deref()) else { return };
+    let Some(mut b) = k.start(fen.as_deref()) else {
+        return;
+    };
     let mut depth = 0u32;
     let mut played = 0;
     for tok in Movetext::new(rest, false) {
@@ -245,11 +258,15 @@ fn walk<K: Kind>(k: &K, text: &str, plies: usize, mut each: impl FnMut(u64, u16)
             Tok::Open => depth += 1,
             Tok::Close => depth = depth.saturating_sub(1),
             Tok::Word(w) if depth == 0 => {
-                let Word::Move(san, _) = k.word(w) else { continue };
+                let Word::Move(san, _) = k.word(w) else {
+                    continue;
+                };
                 if played >= plies {
                     break;
                 }
-                let Some((nb, code)) = k.step(&b, san) else { break };
+                let Some((nb, code)) = k.step(&b, san) else {
+                    break;
+                };
                 each(k.key(&b), code | if k.black(&b) { BLACK } else { 0 });
                 b = nb;
                 played += 1;
@@ -272,7 +289,12 @@ struct Info {
 
 impl Info {
     fn of(r: &Rec) -> Info {
-        Info { white_elo: r.white_elo, black_elo: r.black_elo, year: (r.date / 10000).min(u16::MAX as u32) as u16, result: r.result }
+        Info {
+            white_elo: r.white_elo,
+            black_elo: r.black_elo,
+            year: (r.date / 10000).min(u16::MAX as u32) as u16,
+            result: r.result,
+        }
     }
 }
 
@@ -295,7 +317,11 @@ struct Sums {
 
 impl Sums {
     fn new(code: u16) -> Sums {
-        Sums { code, best_game: u32::MAX, ..Sums::default() }
+        Sums {
+            code,
+            best_game: u32::MAX,
+            ..Sums::default()
+        }
     }
 
     /// Game `g` played the move: its result and year, and the Elo of the side making the move.
@@ -308,10 +334,18 @@ impl Sums {
             _ => {}
         }
         if i.year > 0 {
-            self.first = if self.first == 0 { i.year } else { self.first.min(i.year) };
+            self.first = if self.first == 0 {
+                i.year
+            } else {
+                self.first.min(i.year)
+            };
             self.last = self.last.max(i.year);
         }
-        let elo = if self.code & BLACK != 0 { i.black_elo } else { i.white_elo };
+        let elo = if self.code & BLACK != 0 {
+            i.black_elo
+        } else {
+            i.white_elo
+        };
         if elo > 0 {
             self.elo_sum += elo as u64;
             self.elo_n += 1;
@@ -324,7 +358,10 @@ impl Sums {
     fn put(&self, key: u64, b: &mut [u8; SUMS]) {
         b[..8].copy_from_slice(&key.to_le_bytes());
         b[8..10].copy_from_slice(&self.code.to_le_bytes());
-        for (i, v) in [self.games, self.white, self.draws, self.black].into_iter().enumerate() {
+        for (i, v) in [self.games, self.white, self.draws, self.black]
+            .into_iter()
+            .enumerate()
+        {
             b[10 + 4 * i..14 + 4 * i].copy_from_slice(&v.to_le_bytes());
         }
         b[26..34].copy_from_slice(&self.elo_sum.to_le_bytes());
@@ -413,7 +450,18 @@ struct Writer<W: Write> {
 
 impl<W: Write> Writer<W> {
     fn new(w: W) -> Writer<W> {
-        Writer { w, buf: Vec::with_capacity(64 << 10), n: 0, last: None, at: 0, blocks: vec![], entries: 0, headless: false, head: None, tail: None }
+        Writer {
+            w,
+            buf: Vec::with_capacity(64 << 10),
+            n: 0,
+            last: None,
+            at: 0,
+            blocks: vec![],
+            entries: 0,
+            headless: false,
+            head: None,
+            tail: None,
+        }
     }
 
     fn push(&mut self, e: Entry) -> io::Result<()> {
@@ -433,7 +481,14 @@ impl<W: Write> Writer<W> {
         };
         debug_assert!(self.last.is_none_or(|l| l < e), "entries in order");
         put_var(&mut self.buf, key - lk);
-        put_var(&mut self.buf, if key == lk && self.n > 0 { (game - lg) as u64 } else { game as u64 });
+        put_var(
+            &mut self.buf,
+            if key == lk && self.n > 0 {
+                (game - lg) as u64
+            } else {
+                game as u64
+            },
+        );
         self.buf.extend_from_slice(&code.to_le_bytes());
         self.last = Some(e);
         self.n += 1;
@@ -479,8 +534,18 @@ fn decode(b: &[u8], count: usize, mut each: impl FnMut(Entry) -> bool) -> io::Re
         let dk = get_var(b, &mut at).ok_or_else(bad)?;
         let g = get_var(b, &mut at).ok_or_else(bad)?;
         key = key.checked_add(dk).ok_or_else(bad)?;
-        game = if dk == 0 && i > 0 { game.checked_add(u32::try_from(g).map_err(|_| bad())?).ok_or_else(bad)? } else { u32::try_from(g).map_err(|_| bad())? };
-        let code = u16::from_le_bytes(b.get(at..at + 2).ok_or_else(bad)?.try_into().expect("2 bytes"));
+        game = if dk == 0 && i > 0 {
+            game.checked_add(u32::try_from(g).map_err(|_| bad())?)
+                .ok_or_else(bad)?
+        } else {
+            u32::try_from(g).map_err(|_| bad())?
+        };
+        let code = u16::from_le_bytes(
+            b.get(at..at + 2)
+                .ok_or_else(bad)?
+                .try_into()
+                .expect("2 bytes"),
+        );
         at += 2;
         if !each(entry(key, game, code)) {
             return Ok(false);
@@ -499,7 +564,10 @@ fn read_block(r: &mut impl Read, buf: &mut Vec<u8>, out: &mut Vec<Entry>) -> io:
     let len = u32::from_le_bytes(head[..4].try_into().expect("4 bytes")) as usize;
     let count = u32::from_le_bytes(head[4..].try_into().expect("4 bytes")) as usize;
     if count == 0 || count > BLOCK || len > BLOCK * 22 {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "a damaged position index"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "a damaged position index",
+        ));
     }
     buf.resize(len, 0);
     r.read_exact(buf)?;
@@ -525,7 +593,15 @@ struct Stream<R = BufReader<File>> {
 
 impl Stream {
     fn open(p: &Path) -> io::Result<Stream> {
-        Ok(Stream { r: BufReader::with_capacity(64 << 10, File::open(p)?), buf: vec![], block: vec![], at: 0, from: 0, to: None, read: 0 })
+        Ok(Stream {
+            r: BufReader::with_capacity(64 << 10, File::open(p)?),
+            buf: vec![],
+            block: vec![],
+            at: 0,
+            from: 0,
+            to: None,
+            read: 0,
+        })
     }
 }
 
@@ -579,7 +655,8 @@ impl Read for Span {
             let mut f = File::open(&self.path)?;
             f.seek(SeekFrom::Start(self.at))?;
             self.buf.clear();
-            f.take((self.end - self.at).min(64 << 10)).read_to_end(&mut self.buf)?;
+            f.take((self.end - self.at).min(64 << 10))
+                .read_to_end(&mut self.buf)?;
             self.pos = 0;
             if self.buf.is_empty() {
                 self.end = self.at;
@@ -598,22 +675,49 @@ impl Read for Span {
 fn span(run: &Run, from: u64, to: Option<u64>) -> Stream<Span> {
     // The first position may start in the block before the first one that starts with it.
     let first = run.blocks.partition_point(|b| b.0 < from).saturating_sub(1);
-    let last = to.map_or(run.blocks.len(), |t| run.blocks.partition_point(|b| b.0 < t));
+    let last = to.map_or(run.blocks.len(), |t| {
+        run.blocks.partition_point(|b| b.0 < t)
+    });
     let at = run.blocks.get(first).map_or(0, |b| b.1);
     let end = run.blocks.get(last).map_or(u64::MAX, |b| b.1);
-    Stream { r: Span { path: run.path.clone(), at, end, buf: vec![], pos: 0 }, buf: vec![], block: vec![], at: 0, from, to, read: 0 }
+    Stream {
+        r: Span {
+            path: run.path.clone(),
+            at,
+            end,
+            buf: vec![],
+            pos: 0,
+        },
+        buf: vec![],
+        block: vec![],
+        at: 0,
+        from,
+        to,
+        read: 0,
+    }
 }
 
 /// Threads that play the games out, and merge their runs.
 fn workers() -> usize {
-    std::thread::available_parallelism().map_or(2, |n| n.get()).div_ceil(2).clamp(1, 8)
+    std::thread::available_parallelism()
+        .map_or(2, |n| n.get())
+        .div_ceil(2)
+        .clamp(1, 8)
 }
 
 /// The runs merged in up to `ranges` ranges of positions, of about the same entries each (from
 /// the runs' blocks), on `workers()` threads: what `part` made of each range's merge, in order.
 /// Each part is merged as the whole would be, so its output joined in order is the whole's.
-fn in_parts<T: Send>(runs: &[Run], ranges: usize, job: &Job, part: impl Fn(usize, Vec<Stream<Span>>) -> io::Result<T> + Sync) -> io::Result<Vec<T>> {
-    let mut keys: Vec<u64> = runs.iter().flat_map(|r| r.blocks.iter().map(|b| b.0)).collect();
+fn in_parts<T: Send>(
+    runs: &[Run],
+    ranges: usize,
+    job: &Job,
+    part: impl Fn(usize, Vec<Stream<Span>>) -> io::Result<T> + Sync,
+) -> io::Result<Vec<T>> {
+    let mut keys: Vec<u64> = runs
+        .iter()
+        .flat_map(|r| r.blocks.iter().map(|b| b.0))
+        .collect();
     keys.sort_unstable();
     // Each range's first position: the first from 0.
     let mut from = vec![0u64];
@@ -635,10 +739,18 @@ fn in_parts<T: Send>(runs: &[Run], ranges: usize, job: &Job, part: impl Fn(usize
                     if i >= from.len() || job.stop.load(Ordering::Relaxed) {
                         break;
                     }
-                    match part(i, runs.iter().map(|r| span(r, from[i], from.get(i + 1).copied())).collect()) {
+                    match part(
+                        i,
+                        runs.iter()
+                            .map(|r| span(r, from[i], from.get(i + 1).copied()))
+                            .collect(),
+                    ) {
                         Ok(t) => made.lock().unwrap_or_else(|e| e.into_inner())[i] = Some(t),
                         Err(e) => {
-                            failed.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert(e);
+                            failed
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .get_or_insert(e);
                             job.stop.store(true, Ordering::Relaxed);
                             break;
                         }
@@ -650,7 +762,11 @@ fn in_parts<T: Send>(runs: &[Run], ranges: usize, job: &Job, part: impl Fn(usize
     if let Some(e) = failed.into_inner().unwrap_or_else(|e| e.into_inner()) {
         return Err(e);
     }
-    made.into_inner().unwrap_or_else(|e| e.into_inner()).into_iter().map(|t| t.ok_or_else(stopped)).collect()
+    made.into_inner()
+        .unwrap_or_else(|e| e.into_inner())
+        .into_iter()
+        .map(|t| t.ok_or_else(stopped))
+        .collect()
 }
 
 /// The bytes `Writer` writes for `e` after `prev`, or as a block's first.
@@ -658,7 +774,9 @@ fn written(prev: Option<Entry>, e: Entry) -> u64 {
     let len = |v: u64| (64 - v.max(1).leading_zeros() as u64).div_ceil(7);
     let (k, g, _) = parts(e);
     match prev.map(parts) {
-        Some((lk, lg, _)) => len(k - lk) + len(if k == lk { (g - lg) as u64 } else { g as u64 }) + 2,
+        Some((lk, lg, _)) => {
+            len(k - lk) + len(if k == lk { (g - lg) as u64 } else { g as u64 }) + 2
+        }
         None => len(k) + len(g as u64) + 2,
     }
 }
@@ -679,7 +797,14 @@ struct Sizes {
 
 impl Sizes {
     fn new() -> Sizes {
-        Sizes { n: 0, first: None, last: None, after: 0, first_more: vec![0; BLOCK], firsts: vec![0; BLOCK] }
+        Sizes {
+            n: 0,
+            first: None,
+            last: None,
+            after: 0,
+            first_more: vec![0; BLOCK],
+            firsts: vec![0; BLOCK],
+        }
     }
 
     fn push(&mut self, e: Entry) {
@@ -701,7 +826,11 @@ impl Sizes {
     fn bytes(&self, phase: usize, prev: Option<Entry>) -> u64 {
         let Some(first) = self.first else { return 0 };
         let j = (BLOCK - phase) % BLOCK;
-        let head = if phase == 0 { 8 + written(None, first) } else { written(prev, first) };
+        let head = if phase == 0 {
+            8 + written(None, first)
+        } else {
+            written(prev, first)
+        };
         (head as i64 + self.after as i64 + self.first_more[j] + 8 * self.firsts[j] as i64) as u64
     }
 }
@@ -715,7 +844,18 @@ fn mark_sparse(f: &File) {
     use windows_sys::Win32::System::Ioctl::FSCTL_SET_SPARSE;
     let mut returned = 0u32;
     // SAFETY: the handle is open for the call; no buffers are passed or read.
-    unsafe { DeviceIoControl(f.as_raw_handle(), FSCTL_SET_SPARSE, std::ptr::null(), 0, std::ptr::null_mut(), 0, &mut returned, std::ptr::null_mut()) };
+    unsafe {
+        DeviceIoControl(
+            f.as_raw_handle(),
+            FSCTL_SET_SPARSE,
+            std::ptr::null(),
+            0,
+            std::ptr::null_mut(),
+            0,
+            &mut returned,
+            std::ptr::null_mut(),
+        )
+    };
 }
 
 #[cfg(not(windows))]
@@ -727,7 +867,14 @@ fn mark_sparse(_: &File) {}
 /// heads made whole. `side` makes a range's own state and `see` gets each entry once, on the
 /// first pass. Each range's state, the blocks and the entries.
 #[allow(clippy::type_complexity)]
-fn merge_to<S: Send>(runs: &[Run], ranges: usize, job: &Job, path: &Path, side: impl Fn(usize) -> io::Result<S> + Sync, see: impl Fn(&mut S, Entry) -> io::Result<()> + Sync) -> io::Result<(Vec<S>, Vec<(u64, u64)>, u64)> {
+fn merge_to<S: Send>(
+    runs: &[Run],
+    ranges: usize,
+    job: &Job,
+    path: &Path,
+    side: impl Fn(usize) -> io::Result<S> + Sync,
+    see: impl Fn(&mut S, Entry) -> io::Result<()> + Sync,
+) -> io::Result<(Vec<S>, Vec<(u64, u64)>, u64)> {
     let counted = in_parts(runs, ranges, job, |i, streams| {
         let (mut s, mut z) = (side(i)?, Sizes::new());
         merge(streams, job, |e| {
@@ -762,7 +909,10 @@ fn merge_to<S: Send>(runs: &[Run], ranges: usize, job: &Job, path: &Path, side: 
         w.block()?;
         w.w.flush()?;
         if w.at != at + bytes {
-            return Err(io::Error::other(format!("a range of positions wrote {} bytes, counted {bytes}", w.at - at)));
+            return Err(io::Error::other(format!(
+                "a range of positions wrote {} bytes, counted {bytes}",
+                w.at - at
+            )));
         }
         Ok((w.blocks, w.entries, w.head, w.tail))
     })?;
@@ -790,12 +940,20 @@ fn merge_to<S: Send>(runs: &[Run], ranges: usize, job: &Job, path: &Path, side: 
         entries += e;
     }
     mend(open)?;
-    Ok((counted.into_iter().map(|(s, _)| s).collect(), blocks, entries))
+    Ok((
+        counted.into_iter().map(|(s, _)| s).collect(),
+        blocks,
+        entries,
+    ))
 }
 
 /// The streams merged in order, to `each`; `job.stop` asked every block's worth, and the
 /// entries read added to `job.merged`.
-fn merge<R: Read>(mut streams: Vec<Stream<R>>, job: &Job, mut each: impl FnMut(Entry) -> io::Result<()>) -> io::Result<()> {
+fn merge<R: Read>(
+    mut streams: Vec<Stream<R>>,
+    job: &Job,
+    mut each: impl FnMut(Entry) -> io::Result<()>,
+) -> io::Result<()> {
     let mut heap = BinaryHeap::new();
     for (i, s) in streams.iter_mut().enumerate() {
         if let Some(e) = s.next()? {
@@ -813,7 +971,8 @@ fn merge<R: Read>(mut streams: Vec<Stream<R>>, job: &Job, mut each: impl FnMut(E
             return Err(stopped());
         }
     }
-    job.merged.fetch_add(streams.iter().map(|s| s.read).sum(), Ordering::Relaxed);
+    job.merged
+        .fetch_add(streams.iter().map(|s| s.read).sum(), Ordering::Relaxed);
     Ok(())
 }
 
@@ -863,7 +1022,8 @@ pub struct Index {
 
 impl Index {
     fn open(dir: &Path) -> io::Result<Index> {
-        let done: Done = serde_json::from_slice(&std::fs::read(dir.join("done"))?).map_err(io::Error::other)?;
+        let done: Done =
+            serde_json::from_slice(&std::fs::read(dir.join("done"))?).map_err(io::Error::other)?;
         if done.form != FORM {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "another form"));
         }
@@ -875,7 +1035,16 @@ impl Index {
         }
         let tree = File::open(dir.join("tree"))?;
         let sums = tree.metadata()?.len() / SUMS as u64;
-        Ok(Index { dir: dir.to_path_buf(), done, keys, places, postings: Mutex::new(File::open(dir.join("postings"))?), tree: Mutex::new(tree), sums, reads: AtomicU64::new(0) })
+        Ok(Index {
+            dir: dir.to_path_buf(),
+            done,
+            keys,
+            places,
+            postings: Mutex::new(File::open(dir.join("postings"))?),
+            tree: Mutex::new(tree),
+            sums,
+            reads: AtomicU64::new(0),
+        })
     }
 
     /// The bytes it takes.
@@ -933,7 +1102,11 @@ impl Index {
         let (mut lo, mut hi) = (0u64, self.sums);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
-            if self.sum_at(&mut f, mid)?.0 < key { lo = mid + 1 } else { hi = mid }
+            if self.sum_at(&mut f, mid)?.0 < key {
+                lo = mid + 1
+            } else {
+                hi = mid
+            }
         }
         let mut out = vec![];
         while lo < self.sums {
@@ -1046,24 +1219,37 @@ pub struct Tree {
 }
 
 fn per_cent(n: u32, of: u32) -> u32 {
-    if of == 0 { 0 } else { ((n as u64 * 100 + of as u64 / 2) / of as u64) as u32 }
+    if of == 0 {
+        0
+    } else {
+        ((n as u64 * 100 + of as u64 / 2) / of as u64) as u32
+    }
 }
 
 fn tree_of<K: Kind>(k: &K, idx: &Index, lib: &Library, fen: &str) -> io::Result<Tree> {
-    let Some(b) = k.start(Some(fen)) else { return Ok(Tree::default()) };
+    let Some(b) = k.start(Some(fen)) else {
+        return Ok(Tree::default());
+    };
     // The games' rows are read only when they are the index's games: of the same table, or of
     // a file that only grew. Else a stale index gives what it keeps, without the rows'.
     let rows = fresh(idx, lib) || grown(idx, &lib.path);
     let rec = |g: u32| if rows { lib.rec(g) } else { None };
     let sums = idx.sums(k.key(&b), &|g| rec(g).map(|r| Info::of(&r)))?;
-    let games = sums.last().filter(|s| s.code == REACH).map_or(0, |s| s.games);
+    let games = sums
+        .last()
+        .filter(|s| s.code == REACH)
+        .map_or(0, |s| s.games);
     let mut moves: Vec<TreeMove> = sums
         .iter()
         .filter(|s| s.code != REACH)
         .filter_map(|s| {
             let (san, uci, fen) = k.shown(&b, s.code & !BLACK)?;
             let best = rec(s.best_game).map(|r| {
-                let name = lib.name(if s.code & BLACK != 0 { r.black } else { r.white });
+                let name = lib.name(if s.code & BLACK != 0 {
+                    r.black
+                } else {
+                    r.white
+                });
                 (name, s.best_elo)
             });
             Some(TreeMove {
@@ -1082,7 +1268,13 @@ fn tree_of<K: Kind>(k: &K, idx: &Index, lib: &Library, fen: &str) -> io::Result<
         })
         .collect();
     moves.sort_by(|a, b| b.games.cmp(&a.games).then_with(|| a.san.cmp(&b.san)));
-    Ok(Tree { games, moves, stale: false, opens: false, depth: idx.depth() })
+    Ok(Tree {
+        games,
+        moves,
+        stale: false,
+        opens: false,
+        depth: idx.depth(),
+    })
 }
 
 fn key_of(lib: &Library, fen: &str) -> Option<u64> {
@@ -1125,10 +1317,15 @@ struct Job {
 
 /// The hash of `size`'s last 64 KB of the file at `path` (empty when it cannot be read).
 fn tail(path: &Path, size: u64) -> String {
-    let Ok(mut f) = File::open(path) else { return String::new() };
+    let Ok(mut f) = File::open(path) else {
+        return String::new();
+    };
     let from = size.saturating_sub(64 << 10);
     let mut b = vec![0u8; (size - from) as usize];
-    if f.seek(SeekFrom::Start(from)).and_then(|_| f.read_exact(&mut b)).is_err() {
+    if f.seek(SeekFrom::Start(from))
+        .and_then(|_| f.read_exact(&mut b))
+        .is_err()
+    {
         return String::new();
     }
     blake3::hash(&b).to_hex()[..32].to_string()
@@ -1144,28 +1341,48 @@ fn sized(path: &Path, stamp: &str) -> (u64, String) {
     let size = std::fs::metadata(path).map_or(0, |m| m.len());
     let t = tail(path, size);
     // Changed while its tail was read: none.
-    if same() { (size, t) } else { (0, String::new()) }
+    if same() {
+        (size, t)
+    } else {
+        (0, String::new())
+    }
 }
 
 /// The file at `path` only grew since `idx` was made of it: its games before the last one are
 /// the same, by the same numbers.
 fn grown(idx: &Index, path: &Path) -> bool {
     let size = std::fs::metadata(path).map_or(0, |m| m.len());
-    idx.done.table_form == super::table::FORM && grows(path) && size > idx.done.size && !idx.done.tail.is_empty() && tail(path, idx.done.size) == idx.done.tail
+    idx.done.table_form == super::table::FORM
+        && grows(path)
+        && size > idx.done.size
+        && !idx.done.tail.is_empty()
+        && tail(path, idx.done.size) == idx.done.tail
 }
 
 /// A plain PGN file, read where it is: one that grew can keep its old entries.
 fn grows(path: &Path) -> bool {
-    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pgn")) && path.is_file()
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("pgn"))
+        && path.is_file()
 }
 
 fn now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos() as u64)
 }
 
 /// The games' entries, from game `from` on, played out and sorted in runs in `runs/`; `stop`
 /// asked between games. The runs' files.
-fn runs<K: Kind + Sync>(k: &K, lib: &Library, from: u32, count: u32, plies: usize, dir: &Path, job: &Job) -> io::Result<Vec<Run>> {
+fn runs<K: Kind + Sync>(
+    k: &K,
+    lib: &Library,
+    from: u32,
+    count: u32,
+    plies: usize,
+    dir: &Path,
+    job: &Job,
+) -> io::Result<Vec<Run>> {
     let threads = workers();
     let made: Mutex<Vec<Run>> = Mutex::new(vec![]);
     let failed: Mutex<Option<io::Error>> = Mutex::new(None);
@@ -1186,7 +1403,9 @@ fn runs<K: Kind + Sync>(k: &K, lib: &Library, from: u32, count: u32, plies: usiz
         }
         let (_, blocks, entries) = w.finish()?;
         job.entries.fetch_add(entries, Ordering::Relaxed);
-        made.lock().unwrap_or_else(|e| e.into_inner()).push(Run { path: p, blocks });
+        made.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(Run { path: p, blocks });
         buf.clear();
         Ok(())
     };
@@ -1195,7 +1414,10 @@ fn runs<K: Kind + Sync>(k: &K, lib: &Library, from: u32, count: u32, plies: usiz
             s.spawn(|| {
                 let mut buf: Vec<Entry> = Vec::with_capacity(RUN);
                 let fail = |e: io::Error| {
-                    failed.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert(e);
+                    failed
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .get_or_insert(e);
                     job.stop.store(true, Ordering::Relaxed);
                 };
                 loop {
@@ -1254,7 +1476,12 @@ fn runs<K: Kind + Sync>(k: &K, lib: &Library, from: u32, count: u32, plies: usiz
                             // A game that cannot be read has no positions; the others go on.
                             Err(_) => {}
                         }
-                        if (batch.len() == BATCH || bytes >= BATCH_BYTES) && !send(std::mem::replace(&mut batch, Vec::with_capacity(BATCH)), std::mem::take(&mut bytes)) {
+                        if (batch.len() == BATCH || bytes >= BATCH_BYTES)
+                            && !send(
+                                std::mem::replace(&mut batch, Vec::with_capacity(BATCH)),
+                                std::mem::take(&mut bytes),
+                            )
+                        {
                             break 'chunks;
                         }
                     }
@@ -1275,13 +1502,29 @@ fn runs<K: Kind + Sync>(k: &K, lib: &Library, from: u32, count: u32, plies: usiz
 
 /// The bytes of the files in `dir` and its `runs/`.
 fn held(dir: &Path) -> u64 {
-    [dir.to_path_buf(), dir.join("runs")].iter().filter_map(|d| std::fs::read_dir(d).ok()).flatten().flatten().filter_map(|e| e.metadata().ok()).filter(|m| m.is_file()).map(|m| m.len()).sum()
+    [dir.to_path_buf(), dir.join("runs")]
+        .iter()
+        .filter_map(|d| std::fs::read_dir(d).ok())
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.metadata().ok())
+        .filter(|m| m.is_file())
+        .map(|m| m.len())
+        .sum()
 }
 
 /// Builds the index of `lib` (its table whole) into `dir`: from scratch, or keeping the entries
 /// of `old` for its games before `keep`.
 /// `ranges`: the ranges of positions merged apart, on several threads (`in_parts`).
-fn build_in(lib: &Library, depth: u32, dir: &Path, old: Option<(&Index, u32)>, job: &Job, stamp: &str, ranges: usize) -> io::Result<Done> {
+fn build_in(
+    lib: &Library,
+    depth: u32,
+    dir: &Path,
+    old: Option<(&Index, u32)>,
+    job: &Job,
+    stamp: &str,
+    ranges: usize,
+) -> io::Result<Done> {
     // The file's size and tail now, while it is still the file the table read: taken at the
     // end, a file replaced meanwhile and then grown would keep this table's entries.
     let (size, tail) = sized(&lib.path, stamp);
@@ -1366,7 +1609,15 @@ fn build_in(lib: &Library, depth: u32, dir: &Path, old: Option<(&Index, u32)>, j
         |i| {
             let path = runs_dir.join(format!("tree-{i}"));
             let tree = BufWriter::with_capacity(1 << 20, File::create(&path)?);
-            Ok(Part { path, tree, group: vec![], sums: None, key: None, last_game: None, pushed: 0 })
+            Ok(Part {
+                path,
+                tree,
+                group: vec![],
+                sums: None,
+                key: None,
+                last_game: None,
+                pushed: 0,
+            })
         },
         |p, e| {
             let (k, g, c) = parts(e);
@@ -1384,7 +1635,10 @@ fn build_in(lib: &Library, depth: u32, dir: &Path, old: Option<(&Index, u32)>, j
             match p.sums.as_mut() {
                 Some(s) => {
                     let Some(i) = at(g) else { return Ok(()) };
-                    let reach = s.iter_mut().find(|x| x.code == REACH).expect("the position's own");
+                    let reach = s
+                        .iter_mut()
+                        .find(|x| x.code == REACH)
+                        .expect("the position's own");
                     if p.last_game != Some(g) {
                         reach.add(g, &i);
                     }
@@ -1416,13 +1670,17 @@ fn build_in(lib: &Library, depth: u32, dir: &Path, old: Option<(&Index, u32)>, j
     for r in &runs {
         let _ = std::fs::remove_file(&r.path);
     }
-    File::options().write(true).open(dir.join("postings"))?.sync_all()?;
+    File::options()
+        .write(true)
+        .open(dir.join("postings"))?
+        .sync_all()?;
     let mut tree = BufWriter::with_capacity(1 << 20, File::create(dir.join("tree"))?);
     for mut p in made {
         if let Some(k) = p.key {
             close(k, p.sums.take(), &mut p.tree)?;
         }
-        job.done.fetch_add(p.pushed % BLOCK as u64, Ordering::Relaxed);
+        job.done
+            .fetch_add(p.pushed % BLOCK as u64, Ordering::Relaxed);
         p.tree.flush()?;
         drop(p.tree);
         io::copy(&mut File::open(&p.path)?, &mut tree)?;
@@ -1438,7 +1696,18 @@ fn build_in(lib: &Library, depth: u32, dir: &Path, old: Option<(&Index, u32)>, j
     f.write_all(&b)?;
     f.sync_all()?;
     let _ = std::fs::remove_dir_all(&runs_dir);
-    let done = Done { form: FORM, source: lib.path.clone(), stamp: stamp.to_string(), depth, games: count, entries, size, tail, table_form: super::table::FORM.to_string(), made: now() };
+    let done = Done {
+        form: FORM,
+        source: lib.path.clone(),
+        stamp: stamp.to_string(),
+        depth,
+        games: count,
+        entries,
+        size,
+        tail,
+        table_form: super::table::FORM.to_string(),
+        made: now(),
+    };
     let part = dir.join("done.part");
     let mut f = File::create(&part)?;
     f.write_all(&serde_json::to_vec(&done).map_err(io::Error::other)?)?;
@@ -1466,7 +1735,9 @@ fn read_done(dir: &Path) -> Option<Done> {
 /// The run that names an index folder (`<hash>-<run>-<n>`).
 fn run_of(dir: &Path) -> Option<String> {
     let name = dir.file_name()?.to_string_lossy().into_owned();
-    name.split_once('-').and_then(|(_, r)| r.rsplit_once('-')).map(|(r, _)| r.to_string())
+    name.split_once('-')
+        .and_then(|(_, r)| r.rsplit_once('-'))
+        .map(|(r, _)| r.to_string())
 }
 
 /// A half-made index folder whose run is known to have ended. One whose run keeps no list may
@@ -1501,12 +1772,20 @@ fn own(dir: &Path) -> bool {
 /// go, as afterwards nothing could tell it ended. Its builds are stopped first, so none writes
 /// on (or, on Windows, holds a file open) while its folder goes.
 pub(crate) fn sweep_own() {
-    let jobs: Vec<Arc<Job>> = JOBS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|j| j.values().cloned().collect()).unwrap_or_default();
-    jobs.iter().for_each(|j| j.stop.store(true, Ordering::Relaxed));
+    let jobs: Vec<Arc<Job>> = JOBS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map(|j| j.values().cloned().collect())
+        .unwrap_or_default();
+    jobs.iter()
+        .for_each(|j| j.stop.store(true, Ordering::Relaxed));
     // shortcut: a build that does not see its stop within 2 s may leave its folder (Windows), as
     // the program is ending; a stop seen sooner in every phase would close that.
     let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
-    while jobs.iter().any(|j| j.phase.load(Ordering::Relaxed) < 2) && std::time::Instant::now() < until {
+    while jobs.iter().any(|j| j.phase.load(Ordering::Relaxed) < 2)
+        && std::time::Instant::now() < until
+    {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     if let Some(root) = folder() {
@@ -1588,7 +1867,11 @@ pub fn generation() -> u64 {
 static REMOVED: Mutex<Option<HashMap<PathBuf, String>>> = Mutex::new(None);
 
 fn job(path: &Path) -> Option<Arc<Job>> {
-    JOBS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).get(path).cloned()
+    JOBS.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(HashMap::new)
+        .get(path)
+        .cloned()
 }
 
 /// Where a games table's index stands, for its button and its tree.
@@ -1635,7 +1918,10 @@ pub fn estimate(lib: &Library, depth: u32) -> (u64, u64) {
     }
     let entries = sum * count as u64 / seen.max(1);
     let threads = workers() as u64;
-    (entries * BYTES_PER_ENTRY, (entries / (ENTRIES_PER_SECOND * threads)).max(1))
+    (
+        entries * BYTES_PER_ENTRY,
+        (entries / (ENTRIES_PER_SECOND * threads)).max(1),
+    )
 }
 
 /// Where `lib`'s index stands; with `depth`, the estimate of a build at that depth.
@@ -1644,7 +1930,10 @@ pub fn status(lib: &Library, depth: u32) -> Status {
         return Status::default();
     }
     let path = &lib.path;
-    let mut s = Status { can: true, ..Status::default() };
+    let mut s = Status {
+        can: true,
+        ..Status::default()
+    };
     if let Some(i) = opened(path) {
         (s.ready, s.depth, s.bytes, s.games) = (true, i.depth(), i.bytes(), i.games());
         s.stale = !fresh(&i, lib);
@@ -1652,9 +1941,16 @@ pub fn status(lib: &Library, depth: u32) -> Status {
     if let Some(j) = job(path) {
         match j.phase.load(Ordering::Relaxed) {
             0 | 1 => {
-                let (d, of) = (j.done.load(Ordering::Relaxed), j.of.load(Ordering::Relaxed).max(1));
+                let (d, of) = (
+                    j.done.load(Ordering::Relaxed),
+                    j.of.load(Ordering::Relaxed).max(1),
+                );
                 let part = (d as f32 / of as f32).min(1.0);
-                s.building = Some(if j.phase.load(Ordering::Relaxed) == 0 { part * 0.8 } else { 0.8 + part * 0.2 });
+                s.building = Some(if j.phase.load(Ordering::Relaxed) == 0 {
+                    part * 0.8
+                } else {
+                    0.8 + part * 0.2
+                });
             }
             3 => s.error = j.error.lock().unwrap_or_else(|e| e.into_inner()).clone(),
             _ => {}
@@ -1664,10 +1960,19 @@ pub fn status(lib: &Library, depth: u32) -> Status {
         // Worked out once for the table as it is: it reads a few thousand rows.
         static KNOWN: Mutex<Option<HashMap<(PathBuf, usize, u32), (u64, u64)>>> = Mutex::new(None);
         let k = (path.clone(), lib.progress().games, depth);
-        let known = KNOWN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).get(&k).copied();
+        let known = KNOWN
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_or_insert_with(HashMap::new)
+            .get(&k)
+            .copied();
         (s.estimate_bytes, s.estimate_seconds) = known.unwrap_or_else(|| {
             let e = estimate(lib, depth);
-            KNOWN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(k, e);
+            KNOWN
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get_or_insert_with(HashMap::new)
+                .insert(k, e);
             e
         });
     }
@@ -1685,12 +1990,19 @@ pub fn build(lib: Arc<Library>, depth: u32) {
     let depth = opened(&lib.path).map_or(depth, |i| i.depth());
     let path = lib.path.clone();
     let lib_path = path.clone();
-    REMOVED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).remove(&path);
+    REMOVED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(HashMap::new)
+        .remove(&path);
     let j = Arc::new(Job::default());
     {
         let mut jobs = JOBS.lock().unwrap_or_else(|e| e.into_inner());
         let jobs = jobs.get_or_insert_with(HashMap::new);
-        if jobs.get(&path).is_some_and(|j| j.phase.load(Ordering::Relaxed) < 2) {
+        if jobs
+            .get(&path)
+            .is_some_and(|j| j.phase.load(Ordering::Relaxed) < 2)
+        {
             return;
         }
         jobs.insert(path.clone(), j.clone());
@@ -1712,12 +2024,28 @@ pub fn build(lib: Arc<Library>, depth: u32) {
         *j.stamp.lock().unwrap_or_else(|e| e.into_inner()) = stamp.clone();
         let root = folder().ok_or_else(|| io::Error::other("no cache folder"))?;
         static N: AtomicU64 = AtomicU64::new(0);
-        let dir = root.join(format!("{}-{}-{}", key_name(&path), crate::spill::run(), N.fetch_add(1, Ordering::Relaxed)));
+        let dir = root.join(format!(
+            "{}-{}-{}",
+            key_name(&path),
+            crate::spill::run(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
         std::fs::create_dir_all(&dir)?;
         let old = opened(&path);
         // Kept: the old games but the last (a game cut short at the end may have grown).
-        let keep = old.as_ref().filter(|o| o.done.depth == depth && grown(o, &path)).map(|o| o.done.games.saturating_sub(1));
-        let made = build_in(&lib, depth, &dir, old.as_deref().zip(keep), &j, &stamp, workers() * 4);
+        let keep = old
+            .as_ref()
+            .filter(|o| o.done.depth == depth && grown(o, &path))
+            .map(|o| o.done.games.saturating_sub(1));
+        let made = build_in(
+            &lib,
+            depth,
+            &dir,
+            old.as_deref().zip(keep),
+            &j,
+            &stamp,
+            workers() * 4,
+        );
         if made.is_err() {
             let _ = std::fs::remove_dir_all(&dir);
         }
@@ -1732,7 +2060,8 @@ pub fn build(lib: Arc<Library>, depth: u32) {
                 let _ = std::fs::remove_dir_all(&dir);
                 return Err(stopped());
             }
-            open.get_or_insert_with(HashMap::new).insert(path.clone(), new)
+            open.get_or_insert_with(HashMap::new)
+                .insert(path.clone(), new)
         };
         GENERATION.fetch_add(1, Ordering::Relaxed);
         drop(old);
@@ -1748,27 +2077,38 @@ pub fn build(lib: Arc<Library>, depth: u32) {
     };
     let ended = job.clone();
     let source = lib_path.clone();
-    let spawned = std::thread::Builder::new().name("chess-positions".into()).spawn(move || {
-        // A panic is a failed build, not one that never ends.
-        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).unwrap_or_else(|_| Err(io::Error::other("the build failed")));
-        // Removed while it ran: what it held open is let go now, so its folders can go.
-        if job.removed.load(Ordering::Relaxed) {
-            // An index built again since (Build after Remove) is in use: it stays.
-            let live = OPEN.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|o| o.get(&source)).map(|i| i.dir.clone());
-            for (dir, _) in folders(&source).into_iter().filter(|(d, _)| Some(d) != live.as_ref()) {
-                gone(&dir);
-            }
-        }
-        match r {
-            Ok(()) => job.phase.store(2, Ordering::Relaxed),
-            Err(e) => {
-                if e.kind() != io::ErrorKind::Interrupted {
-                    *job.error.lock().unwrap_or_else(|e| e.into_inner()) = Some(e.to_string());
+    let spawned = std::thread::Builder::new()
+        .name("chess-positions".into())
+        .spawn(move || {
+            // A panic is a failed build, not one that never ends.
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run))
+                .unwrap_or_else(|_| Err(io::Error::other("the build failed")));
+            // Removed while it ran: what it held open is let go now, so its folders can go.
+            if job.removed.load(Ordering::Relaxed) {
+                // An index built again since (Build after Remove) is in use: it stays.
+                let live = OPEN
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .as_ref()
+                    .and_then(|o| o.get(&source))
+                    .map(|i| i.dir.clone());
+                for (dir, _) in folders(&source)
+                    .into_iter()
+                    .filter(|(d, _)| Some(d) != live.as_ref())
+                {
+                    gone(&dir);
                 }
-                job.phase.store(3, Ordering::Relaxed);
             }
-        }
-    });
+            match r {
+                Ok(()) => job.phase.store(2, Ordering::Relaxed),
+                Err(e) => {
+                    if e.kind() != io::ErrorKind::Interrupted {
+                        *job.error.lock().unwrap_or_else(|e| e.into_inner()) = Some(e.to_string());
+                    }
+                    job.phase.store(3, Ordering::Relaxed);
+                }
+            }
+        });
     if let Err(e) = spawned {
         *ended.error.lock().unwrap_or_else(|e| e.into_inner()) = Some(e.to_string());
         ended.phase.store(3, Ordering::Relaxed);
@@ -1806,7 +2146,12 @@ pub fn keep_up(lib: &Arc<Library>, cfg: &crate::config::ChessConfig) {
         Some(i) if !fresh(&i, lib) => build(lib.clone(), i.depth()),
         Some(_) => {}
         None if cfg.position_index => {
-            let removed = REMOVED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).get(path).cloned();
+            let removed = REMOVED
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get_or_insert_with(HashMap::new)
+                .get(path)
+                .cloned();
             if removed.is_none_or(|s| s != stamp(path)) {
                 build(lib.clone(), depth_of(&cfg.position_depth));
             }
@@ -1830,9 +2175,16 @@ pub fn remove(path: &Path) -> u64 {
     }
     let open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
     stop(path);
-    REMOVED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(path.to_path_buf(), super::table::stamp(path));
+    REMOVED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(HashMap::new)
+        .insert(path.to_path_buf(), super::table::stamp(path));
     GENERATION.fetch_add(1, Ordering::Relaxed);
-    JOBS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).remove(path);
+    JOBS.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(HashMap::new)
+        .remove(path);
     let mut open = open;
     drop(open.get_or_insert_with(HashMap::new).remove(path));
     drop(open);
@@ -1873,7 +2225,12 @@ pub fn tree(lib: &Library, fen: &str) -> Option<Tree> {
 /// a move on its board is: chess by its rules, xiangqi in ICCS (`h2e2`). `last` is the move that
 /// led to `fen` (White's or Red's, its number), as a xiangqi FEN keeps no move number. None when
 /// it is no move there.
-pub fn play_tree_move(format: super::Format, fen: &str, uci: &str, last: Option<(bool, u32)>) -> Option<super::play::Played> {
+pub fn play_tree_move(
+    format: super::Format,
+    fen: &str,
+    uci: &str,
+    last: Option<(bool, u32)>,
+) -> Option<super::play::Played> {
     if format != super::Format::Xiangqi {
         return super::play::play(fen, uci);
     }
@@ -1886,7 +2243,16 @@ pub fn play_tree_move(format: super::Format, fen: &str, uci: &str, last: Option<
         Some((false, n)) => n + 1,
         None => 1,
     };
-    Some(super::play::Played { san: uci.to_string(), uci: uci.to_string(), fen: after, from: from?, to: to?, white: red, number, promotion: None })
+    Some(super::play::Played {
+        san: uci.to_string(),
+        uci: uci.to_string(),
+        fen: after,
+        from: from?,
+        to: to?,
+        white: red,
+        number,
+        promotion: None,
+    })
 }
 
 /// The index is of the database as it is now. A stale one still gives its counts, but never its
@@ -1948,12 +2314,20 @@ pub fn kept() -> Vec<Kept> {
             }
             continue;
         };
-        let src = if d.source.exists() { d.source.clone() } else { crate::archive::split(&d.source).map_or(d.source.clone(), |(a, _)| a) };
+        let src = if d.source.exists() {
+            d.source.clone()
+        } else {
+            crate::archive::split(&d.source).map_or(d.source.clone(), |(a, _)| a)
+        };
         if !src.exists() && src.parent().is_some_and(|p| p.exists()) {
             crate::spill::gone(&dir);
             continue;
         }
-        out.push(Kept { bytes: crate::fs::dir_size(&dir).0, dir, source: d.source });
+        out.push(Kept {
+            bytes: crate::fs::dir_size(&dir).0,
+            dir,
+            source: d.source,
+        });
     }
     out.sort_by(|a, b| a.source.cmp(&b.source));
     out

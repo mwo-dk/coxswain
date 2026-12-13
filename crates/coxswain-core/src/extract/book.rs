@@ -209,7 +209,9 @@ fn walk(
         let Some(encoding) = encoding else {
             continue;
         };
-        let Ok(entry) = zip.by_name(name) else { continue };
+        let Ok(entry) = zip.by_name(name) else {
+            continue;
+        };
         let mut text = Decoded::new(entry.take(room), encoding);
         let go = each(out, &mut |buf| text.more(buf));
         room = room.saturating_sub(text.read);
@@ -419,10 +421,17 @@ impl<R: Read> Decoded<R> {
 /// per chapter.
 fn page(page: &str, out: &mut Text, titled: bool) {
     let mut whole = Some(page.to_string());
-    page_from(&mut |buf| whole.take().is_some_and(|page| {
-        buf.push_str(&page);
-        true
-    }), out, titled, (usize::MAX, usize::MAX));
+    page_from(
+        &mut |buf| {
+            whole.take().is_some_and(|page| {
+                buf.push_str(&page);
+                true
+            })
+        },
+        out,
+        titled,
+        (usize::MAX, usize::MAX),
+    );
 }
 
 /// What a piece of a page that is longer than the room for it is gone through as, as it comes:
@@ -448,10 +457,16 @@ fn page_from(more: &mut Chapter, out: &mut Text, titled: bool, (window, cap): (u
         }
         // A piece too long to hold, as far as the page is read.
         if let Some(how) = through.take() {
-            let keep = |buf: &str, tail: usize| buf.floor_char_boundary(buf.len().saturating_sub(tail));
+            let keep =
+                |buf: &str, tail: usize| buf.floor_char_boundary(buf.len().saturating_sub(tail));
             let (end, past, again) = match &how {
-                Through::Comment => match buf.find("-->").into_iter().chain(buf.find("--!>")).min() {
-                    Some(at) => (at, at + if buf[at..].starts_with("-->") { 3 } else { 4 }, false),
+                Through::Comment => match buf.find("-->").into_iter().chain(buf.find("--!>")).min()
+                {
+                    Some(at) => (
+                        at,
+                        at + if buf[at..].starts_with("-->") { 3 } else { 4 },
+                        false,
+                    ),
                     None => (keep(&buf, 3), keep(&buf, 3), true),
                 },
                 Through::Literal => match buf.find("]]>") {
@@ -463,16 +478,30 @@ fn page_from(more: &mut Chapter, out: &mut Text, titled: bool, (window, cap): (u
                     None => (buf.len(), buf.len(), true),
                 },
                 Through::LeftOut(name) | Through::Written(name, _) => {
-                    let mut pieces = Pieces { page: &buf, at: 0, ended, wanted: false, begun: true };
+                    let mut pieces = Pieces {
+                        page: &buf,
+                        at: 0,
+                        ended,
+                        wanted: false,
+                        begun: true,
+                    };
                     let at = pieces.leave_out(name).len();
                     match pieces.wanted {
                         false => (at, at, false),
                         // Not a character of a reference or of the closing tag is cut.
-                        true => (keep(&buf, name.len() + 40), keep(&buf, name.len() + 40), true),
+                        true => (
+                            keep(&buf, name.len() + 40),
+                            keep(&buf, name.len() + 40),
+                            true,
+                        ),
                     }
                 }
             };
-            let (end, past) = if ended && again { (buf.len(), buf.len()) } else { (end, past) };
+            let (end, past) = if ended && again {
+                (buf.len(), buf.len())
+            } else {
+                (end, past)
+            };
             match &how {
                 Through::Written(_, true) => unescape(&buf[..end], out),
                 Through::Literal => keep_within(out, &buf[..end], MAX_TEXT + 1),
@@ -486,7 +515,13 @@ fn page_from(more: &mut Chapter, out: &mut Text, titled: bool, (window, cap): (u
             }
             continue;
         }
-        let mut pieces = Pieces { page: &buf, at: 0, ended, wanted: false, begun };
+        let mut pieces = Pieces {
+            page: &buf,
+            at: 0,
+            ended,
+            wanted: false,
+            begun,
+        };
         scan(&mut pieces, out, titled);
         let (at, wanted) = (pieces.at, pieces.wanted);
         if !wanted {
@@ -502,14 +537,24 @@ fn page_from(more: &mut Chapter, out: &mut Text, titled: bool, (window, cap): (u
                 buf.drain(..at + 9);
                 Through::Literal
             } else if rest.starts_with('<') {
-                let mut tag = Pieces { page: rest, at: 0, ended: true, wanted: false, begun: true };
+                let mut tag = Pieces {
+                    page: rest,
+                    at: 0,
+                    ended: true,
+                    wanted: false,
+                    begun: true,
+                };
                 match tag.next() {
-                    Some(Piece::Open(name, _, false)) if tag.at < rest.len() && among(local(name), &LEFT_OUT) => {
+                    Some(Piece::Open(name, _, false))
+                        if tag.at < rest.len() && among(local(name), &LEFT_OUT) =>
+                    {
                         let (name, past) = (name.to_string(), tag.at);
                         buf.drain(..at + past);
                         Through::LeftOut(name)
                     }
-                    Some(Piece::Open(name, _, false)) if tag.at < rest.len() && among(local(name), &WRITTEN) => {
+                    Some(Piece::Open(name, _, false))
+                        if tag.at < rest.len() && among(local(name), &WRITTEN) =>
+                    {
                         let shown = titled || !local(name).eq_ignore_ascii_case("title");
                         let (name, past) = (name.to_string(), tag.at);
                         buf.drain(..at + past);
@@ -531,13 +576,21 @@ fn page_from(more: &mut Chapter, out: &mut Text, titled: bool, (window, cap): (u
                 // Text without a tag in it: all but its last bytes, and not from a `&` near
                 // its end on, where a reference may be cut.
                 let low = buf.ceil_char_boundary(at + 1);
-                let mut cut = buf.floor_char_boundary(buf.len().saturating_sub(64)).max(low);
+                let mut cut = buf
+                    .floor_char_boundary(buf.len().saturating_sub(64))
+                    .max(low);
                 if let Some(amp) = buf[low..cut].rfind('&').map(|amp| low + amp)
                     && cut - amp < 40
                 {
                     cut = amp;
                 }
-                let mut text = Pieces { page: &buf[..cut], at, ended: true, wanted: false, begun };
+                let mut text = Pieces {
+                    page: &buf[..cut],
+                    at,
+                    ended: true,
+                    wanted: false,
+                    begun,
+                };
                 scan(&mut text, out, titled);
                 buf.drain(..cut);
                 begun = true;
@@ -571,7 +624,9 @@ fn scan(pieces: &mut Pieces, out: &mut Text, titled: bool) {
             // is kept, so that the room for text is filled with words and not with it.
             Piece::Text(text) => {
                 let inner = text.trim();
-                if text.starts_with(char::is_whitespace) && !out.last().is_some_and(char::is_whitespace) {
+                if text.starts_with(char::is_whitespace)
+                    && !out.last().is_some_and(char::is_whitespace)
+                {
                     out.push(' ');
                 }
                 unescape(inner, out);
@@ -911,7 +966,10 @@ fn unescape(text: &str, out: &mut Text) {
 /// `unescape` onto a string.
 fn unescape_into(text: &str, out: &mut String) {
     let mut meant = Text::new();
-    unescape(super::start(text, (MAX_TEXT + 1).saturating_sub(out.len())), &mut meant);
+    unescape(
+        super::start(text, (MAX_TEXT + 1).saturating_sub(out.len())),
+        &mut meant,
+    );
     out.push_str(&meant.end());
 }
 
@@ -1028,17 +1086,46 @@ mod tests {
             let mut whole = String::new();
             self::page(page, &mut whole, true);
             for step in 1..12 {
-                assert_eq!(streamed(page, step, usize::MAX), whole, "{page:?} in pieces of {step}");
+                assert_eq!(
+                    streamed(page, step, usize::MAX),
+                    whole,
+                    "{page:?} in pieces of {step}"
+                );
             }
         }
-        let picture = format!("<p>Before</p><img src=\"data:image/png;base64,{}\" alt=\"Chart\"><p>After</p>", "A".repeat(5000));
-        assert_eq!(streamed(&picture, 64, 1000).split_whitespace().collect::<Vec<_>>(), ["Before", "After"], "a tag too long: its picture and words gone");
-        let script = format!("<p>Before</p><script>{}</script><p>After</p><!--{}--><p>End</p><title>{}</title>", "x = 1;".repeat(1000), "note ".repeat(1000), "Fyret ".repeat(500));
+        let picture = format!(
+            "<p>Before</p><img src=\"data:image/png;base64,{}\" alt=\"Chart\"><p>After</p>",
+            "A".repeat(5000)
+        );
+        assert_eq!(
+            streamed(&picture, 64, 1000)
+                .split_whitespace()
+                .collect::<Vec<_>>(),
+            ["Before", "After"],
+            "a tag too long: its picture and words gone"
+        );
+        let script = format!(
+            "<p>Before</p><script>{}</script><p>After</p><!--{}--><p>End</p><title>{}</title>",
+            "x = 1;".repeat(1000),
+            "note ".repeat(1000),
+            "Fyret ".repeat(500)
+        );
         let read = streamed(&script, 64, 1000);
-        assert_eq!(read.split_whitespace().take(3).collect::<Vec<_>>(), ["Before", "After", "End"]);
-        assert_eq!(read.matches("Fyret").count(), 500, "a long title is read as it comes");
+        assert_eq!(
+            read.split_whitespace().take(3).collect::<Vec<_>>(),
+            ["Before", "After", "End"]
+        );
+        assert_eq!(
+            read.matches("Fyret").count(),
+            500,
+            "a long title is read as it comes"
+        );
         let text = format!("<p>{}</p>", "lighthouse &amp; harbour ".repeat(1000));
-        assert_eq!(streamed(&text, 64, 1000).matches("&").count(), 1000, "no reference is cut");
+        assert_eq!(
+            streamed(&text, 64, 1000).matches("&").count(),
+            1000,
+            "no reference is cut"
+        );
     }
 
     /// The text of a whole page in memory onto a string.
@@ -1516,8 +1603,15 @@ mod tests {
             // Read a few bytes at a time, the page gives the same text; with little room for
             // a piece, pieces are gone through as they come, and no more is made.
             let step = 1 + next() % 7;
-            assert_eq!(streamed(&soup, step, usize::MAX), out, "{soup:?} in pieces of {step}");
-            assert!(streamed(&soup, step, 1 + next() % 16).len() <= soup.len() + 2, "{soup:?}");
+            assert_eq!(
+                streamed(&soup, step, usize::MAX),
+                out,
+                "{soup:?} in pieces of {step}"
+            );
+            assert!(
+                streamed(&soup, step, 1 + next() % 16).len() <= soup.len() + 2,
+                "{soup:?}"
+            );
             assert!(
                 out.len() <= soup.len(),
                 "what is meant is never longer than what is written: {soup:?} gave {out:?}"
@@ -1644,7 +1738,9 @@ mod tests {
     #[test]
     fn the_time_a_sink_takes_is_not_reading_time() {
         let n = 50_000;
-        let html: String = (0..n).map(|i| format!("<p>Report {i} of the mission control room</p>\n")).collect();
+        let html: String = (0..n)
+            .map(|i| format!("<p>Report {i} of the mission control room</p>\n"))
+            .collect();
         let d = folder("book-slow-sink");
         let mid = html.len() / 2 + html[html.len() / 2..].find("<p>").unwrap();
         let package = "<item id='a' href='a.html'/><item id='b' href='b.html'/><spine><itemref idref='a'/><itemref idref='b'/></spine>";
@@ -1671,7 +1767,9 @@ mod tests {
         };
         // The lines read, and whether the reader ran out of its `time`. The reader's clock
         // stands still but for the sink, which takes `slow` the first time: no real time counts.
-        let read = |reader: &dyn Fn(&mut Text), time: Option<std::time::Duration>, slow: std::time::Duration| {
+        let read = |reader: &dyn Fn(&mut Text),
+                    time: Option<std::time::Duration>,
+                    slow: std::time::Duration| {
             let start = std::time::Instant::now();
             super::super::CLOCK.set(Some(start));
             let (mut lines, mut first) = (0, true);
@@ -1688,13 +1786,20 @@ mod tests {
             out.end();
             (lines, late)
         };
-        let (minute, hour) = (std::time::Duration::from_secs(60), std::time::Duration::from_secs(3600));
+        let (minute, hour) = (
+            std::time::Duration::from_secs(60),
+            std::time::Duration::from_secs(3600),
+        );
         for reader in [&page as &dyn Fn(&mut Text), &book] {
             assert_eq!(read(reader, None, std::time::Duration::ZERO), (n, false));
             // A minute to read, and the sink takes an hour: none of it is reading.
             assert_eq!(read(reader, Some(minute), hour), (n, false));
             // Out of time: stopped, and said to be.
-            let (lines, late) = read(reader, Some(std::time::Duration::ZERO), std::time::Duration::ZERO);
+            let (lines, late) = read(
+                reader,
+                Some(std::time::Duration::ZERO),
+                std::time::Duration::ZERO,
+            );
             assert!(lines < n && late, "{lines}");
         }
         let _ = std::fs::remove_dir_all(d);
@@ -1715,7 +1820,10 @@ mod tests {
             ("b.html", &blank),
             ("c.html", "<p>Thirdwords</p>"),
         ];
-        zip_file(&d.join("a.epub"), &entries.map(|(name, text)| (name, text.as_bytes())));
+        zip_file(
+            &d.join("a.epub"),
+            &entries.map(|(name, text)| (name, text.as_bytes())),
+        );
         // Two chapters of 300 KB unpacked twice each are more than 1 MB: the third is not reached.
         let read = |room: u64| {
             let mut out = Text::new();

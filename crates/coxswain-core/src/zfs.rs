@@ -67,7 +67,10 @@ fn zfs(args: &[&str]) -> io::Result<String> {
 pub fn parse_mountinfo(mountinfo: &[u8]) -> Vec<Dataset> {
     crate::machine::mountinfo(mountinfo)
         .filter(|m| m.fstype == "zfs" && !m.source.contains('@'))
-        .map(|m| Dataset { name: m.source, mountpoint: m.point })
+        .map(|m| Dataset {
+            name: m.source,
+            mountpoint: m.point,
+        })
         .collect()
 }
 
@@ -446,7 +449,14 @@ pub fn diff_file(path: &Path) -> io::Result<Option<PathBuf>> {
     if text.trim().is_empty() {
         return Ok(None);
     }
-    let to = crate::archive::peek_write(path, &format!("{}.diff", path.file_name().unwrap_or_default().to_string_lossy()), text.as_bytes())?;
+    let to = crate::archive::peek_write(
+        path,
+        &format!(
+            "{}.diff",
+            path.file_name().unwrap_or_default().to_string_lossy()
+        ),
+        text.as_bytes(),
+    )?;
     Ok(Some(to))
 }
 

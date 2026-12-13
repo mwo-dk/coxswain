@@ -5731,5 +5731,11 @@
  "plugins.picture_too_large": "la imagen es demasiado grande para la vista previa ({size})",
  "plugins.more_columns": "{n} columnas más",
  "disk.report.error.plugin": "este complemento falló cinco veces: no lee más archivos hasta el próximo recorrido",
- "disk.report.error.plugins_unknown": "no se pudieron leer las opciones de los complementos: los archivos que leen quedan como están"
+ "disk.report.error.plugins_unknown": "no se pudieron leer las opciones de los complementos: los archivos que leen quedan como están",
+ "preview.open_again": "Abrir de nuevo",
+ "preview.desktop_only": "Solo en la app de escritorio",
+ "preview.may_propose": "Puede proponer cambios en archivos",
+ "preview.save": "Guardar",
+ "preview.discard": "Descartar",
+ "preview.at_least": "al menos {count}"
 }

@@ -18,7 +18,10 @@ pub enum When {
 
 /// What F2 offers in `dir` with `file` under the cursor.
 pub fn entries(cfg: &Config, dir: &Path, file: Option<&Path>) -> Vec<UserCommand> {
-    let list = cfg.user_menu.clone().unwrap_or_else(|| builtin(cfg.terminal.as_deref().unwrap_or_default()));
+    let list = cfg
+        .user_menu
+        .clone()
+        .unwrap_or_else(|| builtin(cfg.terminal.as_deref().unwrap_or_default()));
     list.into_iter()
         .filter(|u| fits(u.when, dir, file))
         .collect()
@@ -48,7 +51,10 @@ fn builtin(terminal: &str) -> Vec<UserCommand> {
     static LINE: std::sync::Mutex<Option<(String, Option<String>)>> = std::sync::Mutex::new(None);
     let mut line = LINE.lock().unwrap_or_else(|e| e.into_inner());
     if line.as_ref().is_none_or(|(t, _)| t != terminal) {
-        *line = Some((terminal.to_string(), crate::terminals::here(|s| crate::terminals::line(terminal, s))));
+        *line = Some((
+            terminal.to_string(),
+            crate::terminals::here(|s| crate::terminals::line(terminal, s)),
+        ));
     }
     let open = line.as_ref().and_then(|(_, l)| l.clone());
     open.map(terminal_entry)
@@ -63,7 +69,13 @@ fn builtin(terminal: &str) -> Vec<UserCommand> {
 
 /// F2's *Open a terminal here* with the shell line that opens it.
 fn terminal_entry(command: String) -> UserCommand {
-    UserCommand { key: "t".into(), label: "usermenu.terminal".into(), command, wait: false, when: None }
+    UserCommand {
+        key: "t".into(),
+        label: "usermenu.terminal".into(),
+        command,
+        wait: false,
+        when: None,
+    }
 }
 
 /// A program on PATH; on Windows also an app alias (Windows Terminal's `wt`), which is not a
@@ -152,7 +164,10 @@ fn example() -> String {
     struct Menu {
         user_menu: Vec<UserCommand>,
     }
-    let terminal = crate::config::Config::load().ok().and_then(|c| c.terminal).unwrap_or_default();
+    let terminal = crate::config::Config::load()
+        .ok()
+        .and_then(|c| c.terminal)
+        .unwrap_or_default();
     let mut user_menu = builtin(&terminal);
     user_menu.push(UserCommand {
         key: "z".into(),
@@ -196,7 +211,10 @@ pub fn scripts() -> Vec<PathBuf> {
 
 /// A script's label in F2: its file name without the extension.
 pub fn script_label(p: &Path) -> String {
-    p.file_stem().unwrap_or_default().to_string_lossy().into_owned()
+    p.file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// The scripts in `dir`, by name: the files that can run (executable on Unix; any file on
@@ -218,7 +236,11 @@ fn script_files(dir: &Path) -> Vec<PathBuf> {
         .map(|d| d.path())
         .filter(|p| {
             p.is_file()
-                && !p.file_name().unwrap_or_default().to_string_lossy().starts_with('.')
+                && !p
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .starts_with('.')
                 && runs(p)
         })
         .collect();
@@ -229,12 +251,21 @@ fn script_files(dir: &Path) -> Vec<PathBuf> {
 /// The line that runs `script` on the marked files (`selected`), or on `file` when none are
 /// marked, each a full path: or why not. Only a file that really is inside the scripts folder
 /// runs, so a path from elsewhere, a `..` or a link out of the folder is refused.
-pub fn script_line(script: &Path, file: Option<&Path>, selected: &[PathBuf]) -> Result<crate::tools::Line, String> {
+pub fn script_line(
+    script: &Path,
+    file: Option<&Path>,
+    selected: &[PathBuf],
+) -> Result<crate::tools::Line, String> {
     let dir = scripts_dir().ok_or_else(|| crate::t!("err.not_coxswain_script"))?;
     script_line_in(&dir, script, file, selected)
 }
 
-fn script_line_in(dir: &Path, script: &Path, file: Option<&Path>, selected: &[PathBuf]) -> Result<crate::tools::Line, String> {
+fn script_line_in(
+    dir: &Path,
+    script: &Path,
+    file: Option<&Path>,
+    selected: &[PathBuf],
+) -> Result<crate::tools::Line, String> {
     let allowed = std::fs::canonicalize(dir).ok();
     let real = std::fs::canonicalize(script).map_err(|e| e.to_string())?;
     if !real.is_file() || !allowed.is_some_and(|d| real.starts_with(d)) {
@@ -276,21 +307,55 @@ mod tests {
         std::os::unix::fs::symlink(&outside, dir.join("link")).unwrap();
 
         let names: Vec<String> = script_files(&dir).iter().map(|p| script_label(p)).collect();
-        assert_eq!(names, ["a", "b resize", "link"], "executables only, by name; no README or dot-file");
+        assert_eq!(
+            names,
+            ["a", "b resize", "link"],
+            "executables only, by name; no README or dot-file"
+        );
 
         let marked = [PathBuf::from("/x/it's.txt")];
-        let line = script_line_in(&dir, &dir.join("b resize"), Some(Path::new("/x/cursor")), &marked).unwrap();
+        let line = script_line_in(
+            &dir,
+            &dir.join("b resize"),
+            Some(Path::new("/x/cursor")),
+            &marked,
+        )
+        .unwrap();
         let real = std::fs::canonicalize(dir.join("b resize")).unwrap();
         let q = crate::config::quote;
-        assert_eq!(line.cmd, format!("{} {}", q(&real.to_string_lossy()), q("/x/it's.txt")), "the marked files, quoted");
-        let line = script_line_in(&dir, &dir.join("a.sh"), Some(Path::new("/x/cursor")), &[]).unwrap();
-        assert!(line.cmd.ends_with(" /x/cursor"), "nothing marked: the file under the cursor");
+        assert_eq!(
+            line.cmd,
+            format!("{} {}", q(&real.to_string_lossy()), q("/x/it's.txt")),
+            "the marked files, quoted"
+        );
+        let line =
+            script_line_in(&dir, &dir.join("a.sh"), Some(Path::new("/x/cursor")), &[]).unwrap();
+        assert!(
+            line.cmd.ends_with(" /x/cursor"),
+            "nothing marked: the file under the cursor"
+        );
 
         let refused = crate::t!("err.not_coxswain_script");
-        assert_eq!(script_line_in(&dir, &outside, None, &[]), Err(refused.clone()), "a file elsewhere");
-        assert_eq!(script_line_in(&dir, &dir.join("link"), None, &[]), Err(refused.clone()), "a link out of the folder");
-        assert_eq!(script_line_in(&dir, &dir.join("../evil"), None, &[]), Err(refused.clone()), "..");
-        assert_eq!(script_line_in(&dir, &dir, None, &[]), Err(refused), "the folder itself");
+        assert_eq!(
+            script_line_in(&dir, &outside, None, &[]),
+            Err(refused.clone()),
+            "a file elsewhere"
+        );
+        assert_eq!(
+            script_line_in(&dir, &dir.join("link"), None, &[]),
+            Err(refused.clone()),
+            "a link out of the folder"
+        );
+        assert_eq!(
+            script_line_in(&dir, &dir.join("../evil"), None, &[]),
+            Err(refused.clone()),
+            ".."
+        );
+        assert_eq!(
+            script_line_in(&dir, &dir, None, &[]),
+            Err(refused),
+            "the folder itself"
+        );
         assert!(script_line_in(&dir, &dir.join("gone"), None, &[]).is_err());
         std::fs::remove_dir_all(&tmp).unwrap();
     }
@@ -360,15 +425,21 @@ mod tests {
             .into_iter()
             .map(|(k, _)| k)
             .collect();
-        assert_eq!(keys, ["h", "s"], "the terminal's comes first, from terminals::line");
+        assert_eq!(
+            keys,
+            ["h", "s"],
+            "the terminal's comes first, from terminals::line"
+        );
     }
 
     /// The defaults of the system the tests run on (CI runs them on each one), where its tool
     /// is on PATH: a build sandbox (Nix) may have none.
     #[test]
     fn user_menu_defaults_here() {
-        let here: Vec<(String, String)> =
-            builtin("").into_iter().map(|u| (u.key, u.command)).collect();
+        let here: Vec<(String, String)> = builtin("")
+            .into_iter()
+            .map(|u| (u.key, u.command))
+            .collect();
         let h = here.iter().find(|(k, _)| k == "h").map(|(_, c)| c.as_str());
         let want = match std::env::consts::OS {
             "windows" => Some(("certutil", "certutil -hashfile %f SHA256")),

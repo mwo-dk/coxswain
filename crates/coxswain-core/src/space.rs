@@ -142,7 +142,15 @@ impl Tree {
                 // search helper, tests), and a walk the user waits for must not queue behind it.
                 pool().install(|| w.dir(root, name))?
             }
-            _ => Found { name, size: 0, files: 0, online: 0, mount: false, mounts: 0, kids: Some(vec![]) },
+            _ => Found {
+                name,
+                size: 0,
+                files: 0,
+                online: 0,
+                mount: false,
+                mounts: 0,
+                kids: Some(vec![]),
+            },
         };
         if top.kids.is_none() {
             top.kids = Some(vec![]);
@@ -337,7 +345,11 @@ impl Tree {
                 all.push(at);
             }
         }
-        let by_size = |a: &u32, b: &u32| self.nodes[*b as usize].size.cmp(&self.nodes[*a as usize].size);
+        let by_size = |a: &u32, b: &u32| {
+            self.nodes[*b as usize]
+                .size
+                .cmp(&self.nodes[*a as usize].size)
+        };
         if all.len() > n {
             all.select_nth_unstable_by(n, by_size);
             all.truncate(n);
@@ -363,12 +375,26 @@ impl Tree {
             return;
         }
         if !n.dir {
-            out.push(Tile::new(r, id, Kind::File, depth, family(&ext_of(&n.name.to_string_lossy())), 1));
+            out.push(Tile::new(
+                r,
+                id,
+                Kind::File,
+                depth,
+                family(&ext_of(&n.name.to_string_lossy())),
+                1,
+            ));
             return;
         }
         let mut inner = r;
         if depth > 0 {
-            out.push(Tile::new(r, id, Kind::Folder, depth, Family::Other, n.files));
+            out.push(Tile::new(
+                r,
+                id,
+                Kind::Folder,
+                depth,
+                Family::Other,
+                n.files,
+            ));
             let head = opts.head > 0.0 && r.w >= opts.head * 4.0 && r.h >= opts.head * 3.0;
             inner = Rect {
                 x: r.x + opts.pad,
@@ -383,8 +409,18 @@ impl Tree {
         // Other disks are not to scale (they hold none of these bytes): each gets a small share,
         // the bytes the rest.
         let all = inner.w as f64 * inner.h as f64;
-        let share = if n.mounts == 0 { 0.0 } else if n.size == 0 { all / n.mounts as f64 } else { all * (0.04f64).min(0.2 / n.mounts as f64) };
-        let scale = if n.size == 0 { 0.0 } else { (all - share * n.mounts as f64) / n.size as f64 };
+        let share = if n.mounts == 0 {
+            0.0
+        } else if n.size == 0 {
+            all / n.mounts as f64
+        } else {
+            all * (0.04f64).min(0.2 / n.mounts as f64)
+        };
+        let scale = if n.size == 0 {
+            0.0
+        } else {
+            (all - share * n.mounts as f64) / n.size as f64
+        };
         let area = |k: u32| {
             let c = &self.nodes[k as usize];
             c.size as f64 * scale + c.mounts as f64 * share
@@ -395,10 +431,21 @@ impl Tree {
         }
         // The largest first, so the small ones are the tail: merged into one block. A folder
         // that leads to another disk is never merged away.
-        let small_one = |k: u32| self.nodes[k as usize].mounts == 0 && area(k) < opts.min_area as f64;
+        let small_one =
+            |k: u32| self.nodes[k as usize].mounts == 0 && area(k) < opts.min_area as f64;
         let big: Vec<u32> = kids.iter().copied().filter(|&k| !small_one(k)).collect();
-        let small: f64 = kids.iter().copied().filter(|&k| small_one(k)).map(area).sum();
-        let small_files: u32 = kids.iter().copied().filter(|&k| small_one(k)).map(|k| self.nodes[k as usize].files).sum();
+        let small: f64 = kids
+            .iter()
+            .copied()
+            .filter(|&k| small_one(k))
+            .map(area)
+            .sum();
+        let small_files: u32 = kids
+            .iter()
+            .copied()
+            .filter(|&k| small_one(k))
+            .map(|k| self.nodes[k as usize].files)
+            .sum();
         let mut areas: Vec<f64> = big.iter().map(|&k| area(k)).collect();
         if small > 0.0 {
             areas.push(small);
@@ -407,7 +454,14 @@ impl Tree {
         for (i, rect) in rects.into_iter().enumerate() {
             match big.get(i) {
                 Some(&k) => self.place(k, rect, depth + 1, opts, out),
-                None => out.push(Tile::new(rect, id, Kind::Small, depth + 1, Family::Other, small_files)),
+                None => out.push(Tile::new(
+                    rect,
+                    id,
+                    Kind::Small,
+                    depth + 1,
+                    Family::Other,
+                    small_files,
+                )),
             }
         }
     }
@@ -425,7 +479,9 @@ fn ext_of(name: &str) -> String {
 fn pool() -> &'static rayon::ThreadPool {
     static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
     POOL.get_or_init(|| {
-        let n = std::thread::available_parallelism().map_or(2, |n| n.get()).max(2);
+        let n = std::thread::available_parallelism()
+            .map_or(2, |n| n.get())
+            .max(2);
         // A frame per folder level: 64 MiB holds tens of thousands of nested folders, deeper
         // than any path a system opens; 2 MiB, the default, overflowed at about 1,900.
         rayon::ThreadPoolBuilder::new()
@@ -455,8 +511,13 @@ impl Walk<'_> {
         if self.p.stop.load(Ordering::Relaxed) {
             return None;
         }
-        let entries: Vec<_> = crate::fs::read_dir(path).map(|rd| rd.flatten().collect()).unwrap_or_default();
-        let kids = entries.par_iter().map(|de| self.entry(de)).collect::<Option<Vec<_>>>()?;
+        let entries: Vec<_> = crate::fs::read_dir(path)
+            .map(|rd| rd.flatten().collect())
+            .unwrap_or_default();
+        let kids = entries
+            .par_iter()
+            .map(|de| self.entry(de))
+            .collect::<Option<Vec<_>>>()?;
         Some(Found {
             size: kids.iter().map(|k| k.size).sum(),
             files: kids.iter().map(|k| k.files).sum(),
@@ -470,17 +531,39 @@ impl Walk<'_> {
 
     fn entry(&self, de: &fs::DirEntry) -> Option<Found> {
         let name: Box<OsStr> = de.file_name().into_boxed_os_str();
-        let found = |size: u64, files: u32, online: bool, mount: bool| Found { name: name.clone(), size, files, online: online as u64, mount, mounts: mount as u32, kids: None };
+        let found = |size: u64, files: u32, online: bool, mount: bool| Found {
+            name: name.clone(),
+            size,
+            files,
+            online: online as u64,
+            mount,
+            mounts: mount as u32,
+            kids: None,
+        };
         let meta = de.metadata();
         if de.file_type().is_ok_and(|t| t.is_dir()) {
             #[cfg(unix)]
-            if meta.as_ref().is_ok_and(|m| std::os::unix::fs::MetadataExt::dev(m) != self.dev) {
+            if meta
+                .as_ref()
+                .is_ok_and(|m| std::os::unix::fs::MetadataExt::dev(m) != self.dev)
+            {
                 return Some(found(0, 0, false, true));
             }
             // Below the folder asked for: what is never walked is an empty folder here.
             let path = de.path();
-            if crate::sizes::not_on_disk(&path) || crate::fs::protected_for_space(&path) || crate::cloud::unread_mount(&path) {
-                return Some(Found { name, size: 0, files: 0, online: 0, mount: false, mounts: 0, kids: Some(vec![]) });
+            if crate::sizes::not_on_disk(&path)
+                || crate::fs::protected_for_space(&path)
+                || crate::cloud::unread_mount(&path)
+            {
+                return Some(Found {
+                    name,
+                    size: 0,
+                    files: 0,
+                    online: 0,
+                    mount: false,
+                    mounts: 0,
+                    kids: Some(vec![]),
+                });
             }
             return self.dir(&path, name);
         }
@@ -593,8 +676,8 @@ pub fn family(ext: &str) -> Family {
         (
             Family::Video,
             &[
-                "mp4", "mkv", "mov", "webm", "avi", "m4v", "wmv", "flv", "mpg", "mpeg", "ts", "mts",
-                "m2ts", "3gp", "ogv", "vob",
+                "mp4", "mkv", "mov", "webm", "avi", "m4v", "wmv", "flv", "mpg", "mpeg", "ts",
+                "mts", "m2ts", "3gp", "ogv", "vob",
             ],
         ),
         (
@@ -618,30 +701,133 @@ pub fn family(ext: &str) -> Family {
                 "pdf", "doc", "docx", "odt", "rtf", "txt", "md", "epub", "xls", "xlsx", "ods",
                 "ppt", "pptx", "odp", "pages", "numbers", "key", "tex", "rst", "adoc", "eml",
                 "mbox", "djvu", "mobi", "azw3", "html", "htm", "msg", "ps", "eps", "xps", "oxps",
-                "typ", "chm", "cbz", "cbr", "cb7", "cbt", "pgn", "cbh", "epd", "fen", "sgf", "pdn", "kif", "kifu", "csa", "pbn", "wmf", "emf", "docm", "dotx", "ott", "ppsx",
-                "potx", "otp", "fodt", "fods", "fodp", "fodg", "cdr", "pmd",
+                "typ", "chm", "cbz", "cbr", "cb7", "cbt", "pgn", "cbh", "epd", "fen", "sgf", "pdn",
+                "kif", "kifu", "csa", "pbn", "wmf", "emf", "docm", "dotx", "ott", "ppsx", "potx",
+                "otp", "fodt", "fods", "fodp", "fodg", "cdr", "pmd",
             ],
         ),
         (
             Family::Code,
             &[
-                "rs", "c", "h", "cpp", "hpp", "cc", "cs", "go", "java", "kt", "swift", "py", "rb",
-                "php", "js", "mjs", "cjs", "ts", "tsx", "jsx", "svelte", "vue", "css", "scss",
-                "lua", "sh", "bash", "zsh", "fish", "ps1", "pl", "hs", "ml", "ex", "exs", "erl",
-                "clj", "scala", "dart", "zig", "nim", "r", "jl", "m", "mm", "toml", "yaml", "yml",
-                "ipynb", "map", "pyc", "class", "rlib", "rmeta", "d", "o", "obj", "pdb", "lock",
+                "rs",
+                "c",
+                "h",
+                "cpp",
+                "hpp",
+                "cc",
+                "cs",
+                "go",
+                "java",
+                "kt",
+                "swift",
+                "py",
+                "rb",
+                "php",
+                "js",
+                "mjs",
+                "cjs",
+                "ts",
+                "tsx",
+                "jsx",
+                "svelte",
+                "vue",
+                "css",
+                "scss",
+                "lua",
+                "sh",
+                "bash",
+                "zsh",
+                "fish",
+                "ps1",
+                "pl",
+                "hs",
+                "ml",
+                "ex",
+                "exs",
+                "erl",
+                "clj",
+                "scala",
+                "dart",
+                "zig",
+                "nim",
+                "r",
+                "jl",
+                "m",
+                "mm",
+                "toml",
+                "yaml",
+                "yml",
+                "ipynb",
+                "map",
+                "pyc",
+                "class",
+                "rlib",
+                "rmeta",
+                "d",
+                "o",
+                "obj",
+                "pdb",
+                "lock",
                 // Diagrams, drawn from their source.
-                "d2", "ditaa", "bob", "svgbob", "pikchr", "nomnoml", "noml", "wavedrom", "vg", "vega",
-                "vl", "vegalite", "dbml", "er", "erd", "bytefield", "puml", "plantuml", "pu", "iuml",
-                "wsd", "mmd", "drawio", "dio",
+                "d2",
+                "ditaa",
+                "bob",
+                "svgbob",
+                "pikchr",
+                "nomnoml",
+                "noml",
+                "wavedrom",
+                "vg",
+                "vega",
+                "vl",
+                "vegalite",
+                "dbml",
+                "er",
+                "erd",
+                "bytefield",
+                "puml",
+                "plantuml",
+                "pu",
+                "iuml",
+                "wsd",
+                "mmd",
+                "drawio",
+                "dio",
             ],
         ),
         (
             Family::Data,
             &[
-                "db", "sqlite", "sqlite3", "json", "jsonl", "ndjson", "csv", "tsv", "parquet",
-                "xml", "duckdb", "arrow", "feather", "h5", "hdf5", "npy", "npz", "pkl", "bin",
-                "dat", "log", "gguf", "safetensors", "onnx", "pt", "ckpt", "idx", "pack", "dbf", "ddb",
+                "db",
+                "sqlite",
+                "sqlite3",
+                "json",
+                "jsonl",
+                "ndjson",
+                "csv",
+                "tsv",
+                "parquet",
+                "xml",
+                "duckdb",
+                "arrow",
+                "feather",
+                "h5",
+                "hdf5",
+                "npy",
+                "npz",
+                "pkl",
+                "bin",
+                "dat",
+                "log",
+                "gguf",
+                "safetensors",
+                "onnx",
+                "pt",
+                "ckpt",
+                "idx",
+                "pack",
+                "dbf",
+                "ddb",
             ],
         ),
         (
@@ -654,8 +840,19 @@ pub fn family(ext: &str) -> Family {
         (
             Family::Disk,
             &[
-                "iso", "img", "qcow2", "vmdk", "vdi", "vhd", "vhdx", "dmg", "raw", "ova", "wim",
-                "sparseimage", "qcow",
+                "iso",
+                "img",
+                "qcow2",
+                "vmdk",
+                "vdi",
+                "vhd",
+                "vhdx",
+                "dmg",
+                "raw",
+                "ova",
+                "wim",
+                "sparseimage",
+                "qcow",
             ],
         ),
     ];
@@ -775,8 +972,17 @@ pub fn squarify(areas: &[f64], r: Rect) -> Vec<Rect> {
             let thick = if last { w } else { (sum / h).min(w) };
             let mut at = y;
             for (k, a) in areas[i..j].iter().enumerate() {
-                let len = if k == j - i - 1 { y + h - at } else { a / thick };
-                out.push(Rect { x: x as f32, y: at as f32, w: thick as f32, h: len as f32 });
+                let len = if k == j - i - 1 {
+                    y + h - at
+                } else {
+                    a / thick
+                };
+                out.push(Rect {
+                    x: x as f32,
+                    y: at as f32,
+                    w: thick as f32,
+                    h: len as f32,
+                });
                 at += len;
             }
             x += thick;
@@ -785,8 +991,17 @@ pub fn squarify(areas: &[f64], r: Rect) -> Vec<Rect> {
             let thick = if last { h } else { (sum / w).min(h) };
             let mut at = x;
             for (k, a) in areas[i..j].iter().enumerate() {
-                let len = if k == j - i - 1 { x + w - at } else { a / thick };
-                out.push(Rect { x: at as f32, y: y as f32, w: len as f32, h: thick as f32 });
+                let len = if k == j - i - 1 {
+                    x + w - at
+                } else {
+                    a / thick
+                };
+                out.push(Rect {
+                    x: at as f32,
+                    y: y as f32,
+                    w: len as f32,
+                    h: thick as f32,
+                });
                 at += len;
             }
             y += thick;
@@ -814,7 +1029,10 @@ mod tests {
         let tree = Tree::scan(&d, &Progress::default()).unwrap();
         assert_eq!((tree.node(ROOT).size, tree.node(ROOT).files), (7, 1));
         assert_eq!(tree.path((tree.nodes.len() - 1) as u32), deep.join("f"));
-        assert_eq!(crate::sizes::walk(&d, &AtomicBool::new(false)), Some((7, 1)));
+        assert_eq!(
+            crate::sizes::walk(&d, &AtomicBool::new(false)),
+            Some((7, 1))
+        );
         drop(tree);
         fs::remove_dir_all(&d).unwrap();
     }
@@ -823,16 +1041,48 @@ mod tests {
     #[test]
     fn known_endings_have_a_family() {
         let want = [
-            ("iff", Family::Image), ("tiff", Family::Image), ("tga", Family::Image), ("pcx", Family::Image),
-            ("xpm", Family::Image), ("xbm", Family::Image), ("psd", Family::Image), ("jxl", Family::Image),
-            ("exr", Family::Image), ("hdr", Family::Image), ("dds", Family::Image), ("qoi", Family::Image),
-            ("pbm", Family::Image), ("cbz", Family::Document), ("cbr", Family::Document), ("mbox", Family::Document),
-            ("msg", Family::Document), ("dbf", Family::Data), ("mod", Family::Audio), ("xm", Family::Audio),
-            ("s3m", Family::Audio), ("it", Family::Audio), ("iso", Family::Disk), ("dmg", Family::Disk),
-            ("vhd", Family::Disk), ("vhdx", Family::Disk), ("vmdk", Family::Disk), ("qcow2", Family::Disk),
-            ("vdi", Family::Disk), ("wim", Family::Disk), ("pgn", Family::Document), ("fen", Family::Document), ("sgf", Family::Document), ("pdn", Family::Document), ("kif", Family::Document), ("pbn", Family::Document),
-            ("typ", Family::Document), ("eps", Family::Document), ("wpd", Family::Document), ("d2", Family::Code),
-            ("cob", Family::Code), ("tbz2", Family::Archive),
+            ("iff", Family::Image),
+            ("tiff", Family::Image),
+            ("tga", Family::Image),
+            ("pcx", Family::Image),
+            ("xpm", Family::Image),
+            ("xbm", Family::Image),
+            ("psd", Family::Image),
+            ("jxl", Family::Image),
+            ("exr", Family::Image),
+            ("hdr", Family::Image),
+            ("dds", Family::Image),
+            ("qoi", Family::Image),
+            ("pbm", Family::Image),
+            ("cbz", Family::Document),
+            ("cbr", Family::Document),
+            ("mbox", Family::Document),
+            ("msg", Family::Document),
+            ("dbf", Family::Data),
+            ("mod", Family::Audio),
+            ("xm", Family::Audio),
+            ("s3m", Family::Audio),
+            ("it", Family::Audio),
+            ("iso", Family::Disk),
+            ("dmg", Family::Disk),
+            ("vhd", Family::Disk),
+            ("vhdx", Family::Disk),
+            ("vmdk", Family::Disk),
+            ("qcow2", Family::Disk),
+            ("vdi", Family::Disk),
+            ("wim", Family::Disk),
+            ("pgn", Family::Document),
+            ("fen", Family::Document),
+            ("sgf", Family::Document),
+            ("pdn", Family::Document),
+            ("kif", Family::Document),
+            ("pbn", Family::Document),
+            ("typ", Family::Document),
+            ("eps", Family::Document),
+            ("wpd", Family::Document),
+            ("d2", Family::Code),
+            ("cob", Family::Code),
+            ("tbz2", Family::Archive),
         ];
         for (ext, f) in want {
             assert_eq!(family(ext), f, "{ext}");
@@ -855,7 +1105,12 @@ mod tests {
 
     #[test]
     fn squarify_fills_the_rectangle_with_the_areas_and_near_squares() {
-        let r = Rect { x: 10.0, y: 5.0, w: 600.0, h: 400.0 };
+        let r = Rect {
+            x: 10.0,
+            y: 5.0,
+            w: 600.0,
+            h: 400.0,
+        };
         let sizes = [6.0, 6.0, 4.0, 3.0, 2.0, 2.0, 1.0];
         let total: f64 = sizes.iter().sum();
         let areas: Vec<f64> = sizes.iter().map(|s| s / total * 240_000.0).collect();
@@ -865,7 +1120,10 @@ mod tests {
             assert!((area(rect) - a).abs() < 1.0, "{rect:?} has {a}");
             assert!(rect.x >= 10.0 - 1e-3 && rect.y >= 5.0 - 1e-3);
             assert!(rect.x + rect.w <= 610.0 + 1e-3 && rect.y + rect.h <= 405.0 + 1e-3);
-            assert!(rect.w.max(rect.h) / rect.w.min(rect.h) < 3.0, "near a square: {rect:?}");
+            assert!(
+                rect.w.max(rect.h) / rect.w.min(rect.h) < 3.0,
+                "near a square: {rect:?}"
+            );
         }
         // No two overlap.
         for (i, a) in out.iter().enumerate() {
@@ -899,8 +1157,16 @@ mod tests {
         let mut t = Tree::scan(&d, &p).unwrap();
         assert_eq!(p.now(), (6, 20_000));
         assert_eq!((t.node(ROOT).size, t.node(ROOT).files), (20_000, 6));
-        let names: Vec<String> = t.kids(ROOT).iter().map(|&k| t.node(k).label().into_owned()).collect();
-        assert_eq!(names, ["film.mkv", "photos", "code", "empty"], "the largest first");
+        let names: Vec<String> = t
+            .kids(ROOT)
+            .iter()
+            .map(|&k| t.node(k).label().into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            ["film.mkv", "photos", "code", "empty"],
+            "the largest first"
+        );
         let b = t.find(&d.join("photos/old/b.JPG")).unwrap();
         assert_eq!(t.path(b), d.join("photos/old/b.JPG"));
         assert_eq!(t.ext(b), "jpg");
@@ -910,10 +1176,21 @@ mod tests {
 
         let types = t.types(ROOT);
         assert_eq!(
-            types.iter().map(|r| (r.ext.as_str(), r.bytes, r.files)).collect::<Vec<_>>(),
-            [("mkv", 10_000, 1), ("jpg", 9000, 2), ("rs", 1000, 2), ("", 0, 1)]
+            types
+                .iter()
+                .map(|r| (r.ext.as_str(), r.bytes, r.files))
+                .collect::<Vec<_>>(),
+            [
+                ("mkv", 10_000, 1),
+                ("jpg", 9000, 2),
+                ("rs", 1000, 2),
+                ("", 0, 1)
+            ]
         );
-        assert_eq!((types[0].family, types[1].family, types[2].family), (Family::Video, Family::Image, Family::Code));
+        assert_eq!(
+            (types[0].family, types[1].family, types[2].family),
+            (Family::Video, Family::Image, Family::Code)
+        );
         assert!((types[0].share - 0.5).abs() < 1e-9);
         let largest: Vec<PathBuf> = t.largest(ROOT, 2).into_iter().map(|i| t.path(i)).collect();
         assert_eq!(largest, [d.join("film.mkv"), d.join("photos/a.jpg")]);
@@ -940,12 +1217,24 @@ mod tests {
             fs::write(d.join(format!("code/t{i}.txt")), [0u8; 2]).unwrap();
         }
         let t = Tree::scan(&d, &Progress::default()).unwrap();
-        let whole = Rect { x: 0.0, y: 0.0, w: 200.0, h: 100.0 };
-        let opts = Opts { pad: 1.0, head: 0.0, min_area: 4.0 };
+        let whole = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 200.0,
+            h: 100.0,
+        };
+        let opts = Opts {
+            pad: 1.0,
+            head: 0.0,
+            min_area: 4.0,
+        };
         let tiles = t.layout(ROOT, whole, &opts);
         let files: Vec<&Tile> = tiles.iter().filter(|x| x.kind == Kind::File).collect();
         // Each file's area follows its bytes; folders are framed, so a little less there.
-        let film = files.iter().find(|x| t.path(x.id) == d.join("film.mkv")).unwrap();
+        let film = files
+            .iter()
+            .find(|x| t.path(x.id) == d.join("film.mkv"))
+            .unwrap();
         let share = area(&film.rect) / 20_000.0;
         assert!((share - 10_000.0 / 20_100.0).abs() < 0.01, "{share}");
         assert_eq!(film.family, Family::Video);
@@ -953,9 +1242,14 @@ mod tests {
         for (i, f) in tiles.iter().enumerate() {
             let parent = t.node(f.id).parent;
             if f.kind == Kind::File && parent != ROOT {
-                let at = tiles[..i].iter().position(|x| x.kind == Kind::Folder && x.id == parent).unwrap();
+                let at = tiles[..i]
+                    .iter()
+                    .position(|x| x.kind == Kind::Folder && x.id == parent)
+                    .unwrap();
                 let p = tiles[at].rect;
-                assert!(f.rect.x >= p.x && f.rect.y >= p.y && f.rect.x + f.rect.w <= p.x + p.w + 1e-3);
+                assert!(
+                    f.rect.x >= p.x && f.rect.y >= p.y && f.rect.x + f.rect.w <= p.x + p.w + 1e-3
+                );
                 assert_eq!(f.depth, tiles[at].depth + 1);
             }
         }
@@ -964,16 +1258,32 @@ mod tests {
         let small: Vec<&Tile> = tiles.iter().filter(|x| x.kind == Kind::Small).collect();
         assert_eq!(small.len(), 1);
         assert_eq!(small[0].id, code);
-        assert!(small[0].files >= 50, "the block counts the files it stands for: {}", small[0].files);
+        assert!(
+            small[0].files >= 50,
+            "the block counts the files it stands for: {}",
+            small[0].files
+        );
         assert!(!files.iter().any(|x| t.node(x.id).label().starts_with("t")));
         // A title strip on the folders big enough for one, and a zoom shows one folder alone.
         let headed = t.layout(ROOT, whole, &Opts { head: 10.0, ..opts });
         let photos = t.find(&d.join("photos")).unwrap();
-        let p = headed.iter().find(|x| x.id == photos && x.kind == Kind::Folder).unwrap().rect;
-        let a = headed.iter().find(|x| t.path(x.id) == d.join("photos/a.jpg")).unwrap().rect;
+        let p = headed
+            .iter()
+            .find(|x| x.id == photos && x.kind == Kind::Folder)
+            .unwrap()
+            .rect;
+        let a = headed
+            .iter()
+            .find(|x| t.path(x.id) == d.join("photos/a.jpg"))
+            .unwrap()
+            .rect;
         assert!(a.y >= p.y + 10.0, "{a:?} below the strip of {p:?}");
         let zoomed = t.layout(photos, whole, &opts);
-        assert!(zoomed.iter().all(|x| x.kind != Kind::Folder || t.within(x.id, photos)));
+        assert!(
+            zoomed
+                .iter()
+                .all(|x| x.kind != Kind::Folder || t.within(x.id, photos))
+        );
         assert_eq!(zoomed.iter().filter(|x| x.kind == Kind::File).count(), 2);
         fs::remove_dir_all(d).unwrap();
     }
@@ -1009,20 +1319,78 @@ mod tests {
 
     #[test]
     fn another_disk_is_a_block_of_its_own_not_to_scale() {
-        let f = |name: &str, size: u64| Found { name: OsStr::new(name).into(), size, files: 1, online: 0, mount: false, mounts: 0, kids: None };
-        let disk = Found { name: OsStr::new("usb").into(), size: 0, files: 0, online: 0, mount: true, mounts: 1, kids: None };
-        let media = Found { name: OsStr::new("media").into(), size: 0, files: 0, online: 0, mount: false, mounts: 1, kids: Some(vec![disk]) };
-        let top = Found { name: OsStr::new("/").into(), size: 1000, files: 2, online: 0, mount: false, mounts: 1, kids: Some(vec![f("a.iso", 900), f("b.txt", 100), media]) };
-        let mut t = Tree { root: "/".into(), nodes: vec![], online: 0 };
+        let f = |name: &str, size: u64| Found {
+            name: OsStr::new(name).into(),
+            size,
+            files: 1,
+            online: 0,
+            mount: false,
+            mounts: 0,
+            kids: None,
+        };
+        let disk = Found {
+            name: OsStr::new("usb").into(),
+            size: 0,
+            files: 0,
+            online: 0,
+            mount: true,
+            mounts: 1,
+            kids: None,
+        };
+        let media = Found {
+            name: OsStr::new("media").into(),
+            size: 0,
+            files: 0,
+            online: 0,
+            mount: false,
+            mounts: 1,
+            kids: Some(vec![disk]),
+        };
+        let top = Found {
+            name: OsStr::new("/").into(),
+            size: 1000,
+            files: 2,
+            online: 0,
+            mount: false,
+            mounts: 1,
+            kids: Some(vec![f("a.iso", 900), f("b.txt", 100), media]),
+        };
+        let mut t = Tree {
+            root: "/".into(),
+            nodes: vec![],
+            online: 0,
+        };
         t.add(top, ROOT);
-        let tiles = t.layout(ROOT, Rect { x: 0.0, y: 0.0, w: 100.0, h: 100.0 }, &Opts { pad: 0.0, head: 0.0, min_area: 1.0 });
-        let mount = tiles.iter().find(|x| x.kind == Kind::Mount).expect("a block for the disk");
+        let tiles = t.layout(
+            ROOT,
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                w: 100.0,
+                h: 100.0,
+            },
+            &Opts {
+                pad: 0.0,
+                head: 0.0,
+                min_area: 1.0,
+            },
+        );
+        let mount = tiles
+            .iter()
+            .find(|x| x.kind == Kind::Mount)
+            .expect("a block for the disk");
         assert_eq!(t.path(mount.id), Path::new("/media/usb"));
         let a = mount.rect.w * mount.rect.h;
         assert!(a > 100.0 && a < 1000.0, "a small share: {a}");
-        let iso = tiles.iter().find(|x| x.kind == Kind::File && t.node(x.id).size == 900).unwrap();
+        let iso = tiles
+            .iter()
+            .find(|x| x.kind == Kind::File && t.node(x.id).size == 900)
+            .unwrap();
         assert!((iso.rect.w * iso.rect.h - 0.96 * 0.9 * 10_000.0).abs() < 50.0);
-        assert!(t.types(ROOT).iter().all(|r| !r.ext.is_empty()), "a mount is no file of no type");
+        assert!(
+            t.types(ROOT).iter().all(|r| !r.ext.is_empty()),
+            "a mount is no file of no type"
+        );
         assert_eq!(t.largest(ROOT, 10).len(), 2);
     }
 
@@ -1033,12 +1401,25 @@ mod tests {
         let l = |p: &str| h.join("Library").join(p);
         for p in ["Caches", "Developer/Xcode", "Application Support/Code", ""] {
             assert!(!space(h, &l(p)), "{p} counts in Space");
-            assert!(sizes(h, &l(p)) || p.is_empty(), "{p} stays out of the background sizes");
+            assert!(
+                sizes(h, &l(p)) || p.is_empty(),
+                "{p} stays out of the background sizes"
+            );
         }
-        for p in ["Containers", "Group Containers/x", "Mail", "Messages", "Safari", "Application Support/AddressBook"] {
+        for p in [
+            "Containers",
+            "Group Containers/x",
+            "Mail",
+            "Messages",
+            "Safari",
+            "Application Support/AddressBook",
+        ] {
             assert!(space(h, &l(p)), "{p} asks for permission");
         }
-        assert!(space(h, &h.join(".Trash")) && space(h, &h.join("Pictures/Photos Library.photoslibrary")));
+        assert!(
+            space(h, &h.join(".Trash"))
+                && space(h, &h.join("Pictures/Photos Library.photoslibrary"))
+        );
         assert!(!space(h, &h.join("Documents")));
     }
 
@@ -1056,7 +1437,8 @@ mod tests {
         assert_eq!(family(""), Family::Other);
         assert_eq!(ext_of(".bashrc"), "");
         assert_eq!(ext_of("A.TAR.GZ"), "gz");
-        let colours: std::collections::HashSet<_> = Family::ALL.iter().map(|f| f.colour()).collect();
+        let colours: std::collections::HashSet<_> =
+            Family::ALL.iter().map(|f| f.colour()).collect();
         assert_eq!(colours.len(), Family::ALL.len(), "a colour each");
     }
 }

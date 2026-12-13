@@ -53,11 +53,16 @@ pub fn places() -> Vec<Place> {
         found.extend(mounts_named(mounts));
     }
     #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
-    found.extend(mounts_named(crate::machine::mounted().into_iter().map(|m| {
-        // FreeBSD names FUSE mounts `fusefs.rclone`, Linux `fuse.rclone`.
-        let fstype = m.fstype.replacen("fusefs", "fuse", 1).replacen("puffs", "fuse", 1);
-        (m.mount, fstype, m.device)
-    })));
+    found.extend(mounts_named(crate::machine::mounted().into_iter().map(
+        |m| {
+            // FreeBSD names FUSE mounts `fusefs.rclone`, Linux `fuse.rclone`.
+            let fstype = m
+                .fstype
+                .replacen("fusefs", "fuse", 1)
+                .replacen("puffs", "fuse", 1);
+            (m.mount, fstype, m.device)
+        },
+    )));
     found.extend(gvfs());
     if let Some(dir) = crate::dirs::preference_dir() {
         for (app, cfg) in [("Nextcloud", "nextcloud.cfg"), ("ownCloud", "owncloud.cfg")] {
@@ -114,12 +119,11 @@ fn cloud_storage(dir: &Path) -> Vec<(String, PathBuf)> {
 
 /// Mounts of clouds: rclone, onedriver, google-drive-ocamlfuse, davfs2. A mount of a server
 /// (sshfs) or gvfs's own (its accounts are read from inside it) is no cloud account.
-fn mounts_named(
-    mounts: impl Iterator<Item = (PathBuf, String, String)>,
-) -> Vec<(String, PathBuf)> {
+fn mounts_named(mounts: impl Iterator<Item = (PathBuf, String, String)>) -> Vec<(String, PathBuf)> {
     mounts
         .filter(|(_, fstype, _)| {
-            crate::cloud::cloud_fs(fstype) && !matches!(fstype.as_str(), "fuse.sshfs" | "fuse.gvfsd-fuse")
+            crate::cloud::cloud_fs(fstype)
+                && !matches!(fstype.as_str(), "fuse.sshfs" | "fuse.gvfsd-fuse")
         })
         .map(|(point, fstype, source)| {
             let base = point
@@ -139,7 +143,11 @@ fn mounts_named(
                     "fuse" => base.as_str(),
                     t => t,
                 });
-            let account = if tool == "rclone" && !remote.is_empty() { remote } else { &base };
+            let account = if tool == "rclone" && !remote.is_empty() {
+                remote
+            } else {
+                &base
+            };
             (label(service, account), point)
         })
         .collect()
@@ -204,22 +212,35 @@ fn sync_folders(app: &str, cfg: &str) -> Vec<(String, PathBuf)> {
         .filter_map(|l| {
             let (key, path) = l.split_once('=')?;
             let mut parts = key.split('\\');
-            let (account, list, _, last) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
+            let (account, list, _, last) =
+                (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
             let folders = matches!(list, "Folders" | "FoldersWithPlaceholders" | "Multifolders");
             (folders && last == "localPath" && parts.next().is_none()).then(|| {
-                let user = [value(format!("{account}\\dav_user")), value(format!("{account}\\user"))]
-                    .into_iter()
-                    .find(|u| !u.is_empty())
-                    .unwrap_or_default();
+                let user = [
+                    value(format!("{account}\\dav_user")),
+                    value(format!("{account}\\user")),
+                ]
+                .into_iter()
+                .find(|u| !u.is_empty())
+                .unwrap_or_default();
                 let url = value(format!("{account}\\url"));
-                let host = url.split("://").last().unwrap_or_default().split('/').next().unwrap_or_default();
+                let host = url
+                    .split("://")
+                    .last()
+                    .unwrap_or_default()
+                    .split('/')
+                    .next()
+                    .unwrap_or_default();
                 let who = match (user.is_empty(), host.is_empty()) {
                     (false, false) if !user.contains('@') => format!("{user}@{host}"),
                     (true, _) => host.to_string(),
                     _ => user,
                 };
                 let path = path.trim().trim_matches('"');
-                (label(app, &who), PathBuf::from(path.trim_end_matches(['/', '\\'])))
+                (
+                    label(app, &who),
+                    PathBuf::from(path.trim_end_matches(['/', '\\'])),
+                )
             })
         })
         .collect()
@@ -232,7 +253,12 @@ fn dropbox_files() -> Vec<PathBuf> {
         v.push(home.join(".dropbox/info.json"));
     }
     #[cfg(windows)]
-    v.extend([crate::dirs::config_dir(), crate::dirs::data_local_dir()].into_iter().flatten().map(|d| d.join("Dropbox\\info.json")));
+    v.extend(
+        [crate::dirs::config_dir(), crate::dirs::data_local_dir()]
+            .into_iter()
+            .flatten()
+            .map(|d| d.join("Dropbox\\info.json")),
+    );
     v
 }
 
@@ -246,7 +272,11 @@ fn dropbox(json: &str) -> Vec<(String, PathBuf)> {
             let path = v.get("path")?.as_str()?;
             let account = match kind.as_str() {
                 "personal" => "Personal".to_string(),
-                "business" => v.get("team_name").and_then(|t| t.as_str()).unwrap_or("Business").to_string(),
+                "business" => v
+                    .get("team_name")
+                    .and_then(|t| t.as_str())
+                    .unwrap_or("Business")
+                    .to_string(),
                 k => k.to_string(),
             };
             Some((label("Dropbox", &account), PathBuf::from(path)))
@@ -292,7 +322,15 @@ mod reg {
     fn open(path: &str) -> Option<HKEY> {
         let mut key = std::ptr::null_mut();
         // SAFETY: the path is NUL-terminated; `key` is written on success and closed by callers.
-        let r = unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, wide(path).as_ptr(), 0, KEY_READ, &mut key) };
+        let r = unsafe {
+            RegOpenKeyExW(
+                HKEY_LOCAL_MACHINE,
+                wide(path).as_ptr(),
+                0,
+                KEY_READ,
+                &mut key,
+            )
+        };
         (r == 0).then_some(key)
     }
 
@@ -305,7 +343,16 @@ mod reg {
             let mut len = buf.len() as u32;
             // SAFETY: `buf` holds `len` characters.
             let r = unsafe {
-                RegEnumKeyExW(key, i, buf.as_mut_ptr(), &mut len, std::ptr::null(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut())
+                RegEnumKeyExW(
+                    key,
+                    i,
+                    buf.as_mut_ptr(),
+                    &mut len,
+                    std::ptr::null(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                )
             };
             if r != 0 {
                 break;
@@ -326,7 +373,16 @@ mod reg {
             let (mut nlen, mut dlen, mut kind) = (name.len() as u32, (data.len() * 2) as u32, 0u32);
             // SAFETY: `name` holds `nlen` characters, `data` `dlen` bytes.
             let r = unsafe {
-                RegEnumValueW(key, i, name.as_mut_ptr(), &mut nlen, std::ptr::null(), &mut kind, data.as_mut_ptr().cast(), &mut dlen)
+                RegEnumValueW(
+                    key,
+                    i,
+                    name.as_mut_ptr(),
+                    &mut nlen,
+                    std::ptr::null(),
+                    &mut kind,
+                    data.as_mut_ptr().cast(),
+                    &mut dlen,
+                )
             };
             if r != 0 {
                 break;
@@ -347,7 +403,15 @@ mod reg {
         let mut len = (data.len() * 2) as u32;
         // SAFETY: `data` holds `len` bytes; RRF_RT_REG_SZ ends the string with a NUL.
         let r = unsafe {
-            RegGetValueW(HKEY_LOCAL_MACHINE, wide(path).as_ptr(), wide(name).as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), data.as_mut_ptr().cast(), &mut len)
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                wide(path).as_ptr(),
+                wide(name).as_ptr(),
+                RRF_RT_REG_SZ,
+                std::ptr::null_mut(),
+                data.as_mut_ptr().cast(),
+                &mut len,
+            )
         };
         (r == 0).then(|| String::from_utf16_lossy(&data[..(len as usize / 2).saturating_sub(1)]))
     }
@@ -367,27 +431,55 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(10));
             }
         };
-        assert_eq!(within(&BUSY, Duration::from_millis(50), slow), None, "gave up");
-        assert_eq!(within(&BUSY, Duration::from_secs(5), || ()), None, "the first still looks");
+        assert_eq!(
+            within(&BUSY, Duration::from_millis(50), slow),
+            None,
+            "gave up"
+        );
+        assert_eq!(
+            within(&BUSY, Duration::from_secs(5), || ()),
+            None,
+            "the first still looks"
+        );
         GO.store(true, std::sync::atomic::Ordering::SeqCst);
         let until = std::time::Instant::now() + crate::test_limit(Duration::from_secs(30));
         while BUSY.load(std::sync::atomic::Ordering::SeqCst) && std::time::Instant::now() < until {
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert_eq!(within(&BUSY, crate::test_limit(Duration::from_secs(5)), || 7), Some(7), "back once it is done");
+        assert_eq!(
+            within(&BUSY, crate::test_limit(Duration::from_secs(5)), || 7),
+            Some(7),
+            "back once it is done"
+        );
         assert!(places_within(crate::test_limit(Duration::from_secs(30))).is_some());
     }
 
     #[test]
     fn cloud_storage_folders_are_named_by_service_and_account() {
         let dir = std::env::temp_dir().join(format!("coxswain-clouds-{}", std::process::id()));
-        for n in ["OneDrive-Personal", "OneDrive-Contoso", "GoogleDrive-you@example.com", "Dropbox", "Box-Box", ".Trash"] {
+        for n in [
+            "OneDrive-Personal",
+            "OneDrive-Contoso",
+            "GoogleDrive-you@example.com",
+            "Dropbox",
+            "Box-Box",
+            ".Trash",
+        ] {
             std::fs::create_dir_all(dir.join(n)).unwrap();
         }
         let mut names: Vec<String> = cloud_storage(&dir).into_iter().map(|(n, _)| n).collect();
         std::fs::remove_dir_all(&dir).unwrap();
         names.sort();
-        assert_eq!(names, ["Box", "Dropbox", "Google Drive – you@example.com", "OneDrive – Contoso", "OneDrive – Personal"]);
+        assert_eq!(
+            names,
+            [
+                "Box",
+                "Dropbox",
+                "Google Drive – you@example.com",
+                "OneDrive – Contoso",
+                "OneDrive – Personal"
+            ]
+        );
     }
 
     #[test]
@@ -410,9 +502,13 @@ mod tests {
 
     #[test]
     fn gvfs_folders_tell_their_accounts() {
-        assert_eq!(gvfs_name("google-drive:host=gmail.com,user=you").as_deref(), Some("Google Drive – you@gmail.com"));
         assert_eq!(
-            gvfs_name("davs:host=cloud.example.com,ssl=true,user=me,prefix=%2Fremote.php%2Fwebdav").as_deref(),
+            gvfs_name("google-drive:host=gmail.com,user=you").as_deref(),
+            Some("Google Drive – you@gmail.com")
+        );
+        assert_eq!(
+            gvfs_name("davs:host=cloud.example.com,ssl=true,user=me,prefix=%2Fremote.php%2Fwebdav")
+                .as_deref(),
             Some("Nextcloud – me@cloud.example.com")
         );
         assert_eq!(gvfs_name("sftp:host=server"), None);
@@ -426,7 +522,13 @@ mod tests {
                    1\\url=https://other.example.org/nc\n1\\dav_user=you@example.org\n\
                    1\\FoldersWithPlaceholders\\1\\localPath=C:/Users/you/Other/\n";
         let got = sync_folders("Nextcloud", cfg);
-        assert_eq!(got[0], ("Nextcloud – me@cloud.example.com".into(), PathBuf::from("/home/me/Nextcloud")));
+        assert_eq!(
+            got[0],
+            (
+                "Nextcloud – me@cloud.example.com".into(),
+                PathBuf::from("/home/me/Nextcloud")
+            )
+        );
         assert_eq!(got[1].0, "Nextcloud – you@example.org");
         assert_eq!(got.len(), 2);
     }
@@ -436,8 +538,20 @@ mod tests {
         let json = r#"{"personal": {"path": "/home/me/Dropbox"}, "business": {"path": "/home/me/Dropbox (Acme)", "team_name": "Acme"}}"#;
         let mut got = dropbox(json);
         got.sort();
-        assert_eq!(got[0], ("Dropbox – Acme".into(), PathBuf::from("/home/me/Dropbox (Acme)")));
-        assert_eq!(got[1], ("Dropbox – Personal".into(), PathBuf::from("/home/me/Dropbox")));
+        assert_eq!(
+            got[0],
+            (
+                "Dropbox – Acme".into(),
+                PathBuf::from("/home/me/Dropbox (Acme)")
+            )
+        );
+        assert_eq!(
+            got[1],
+            (
+                "Dropbox – Personal".into(),
+                PathBuf::from("/home/me/Dropbox")
+            )
+        );
         assert!(dropbox("not json").is_empty());
     }
 }

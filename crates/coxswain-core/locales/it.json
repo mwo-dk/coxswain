@@ -5731,5 +5731,11 @@
  "plugins.picture_too_large": "l'immagine è troppo grande per l'anteprima ({size})",
  "plugins.more_columns": "altre {n} colonne",
  "disk.report.error.plugin": "questo plugin ha fallito cinque volte: non legge altri file fino alla prossima scansione",
- "disk.report.error.plugins_unknown": "impossibile leggere le scelte dei plugin: i file letti dai plugin restano come sono"
+ "disk.report.error.plugins_unknown": "impossibile leggere le scelte dei plugin: i file letti dai plugin restano come sono",
+ "preview.open_again": "Riapri",
+ "preview.desktop_only": "Solo app desktop",
+ "preview.may_propose": "Può proporre modifiche ai file",
+ "preview.save": "Salva",
+ "preview.discard": "Scarta",
+ "preview.at_least": "almeno {count}"
 }

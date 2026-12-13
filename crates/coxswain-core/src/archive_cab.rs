@@ -79,7 +79,8 @@ fn header(src: &mut dyn Src, room: usize) -> io::Result<Cab> {
     if &h[..4] != b"MSCF" || h[25] != 1 {
         return Err(bad("not a cabinet"));
     }
-    let (files_at, n_folders, n_files, flags) = (le32(&h, 16), le16(&h, 26), le16(&h, 28), le16(&h, 30));
+    let (files_at, n_folders, n_files, flags) =
+        (le32(&h, 16), le16(&h, 26), le16(&h, 28), le16(&h, 30));
     let (mut folder_reserve, mut block_reserve) = (0, 0);
     if flags & 4 != 0 {
         let mut x = [0u8; 4];
@@ -102,7 +103,11 @@ fn header(src: &mut dyn Src, room: usize) -> io::Result<Cab> {
         let mut x = [0u8; 8];
         r.read_exact(&mut x)?;
         r.seek_relative(folder_reserve)?;
-        folders.push(Folder { at: u64::from(le32(&x, 0)), blocks: le16(&x, 4), method: le16(&x, 6) });
+        folders.push(Folder {
+            at: u64::from(le32(&x, 0)),
+            blocks: le16(&x, 4),
+            method: le16(&x, 6),
+        });
     }
     if usize::from(n_files) > room {
         return Err(bad("too many files in a cabinet set"));
@@ -115,17 +120,41 @@ fn header(src: &mut dyn Src, room: usize) -> io::Result<Cab> {
         let attrs = le16(&x, 14);
         let raw = zstr(&mut r)?;
         // A name is UTF-8 when the attribute says so, else a byte-per-character code page.
-        let name = if attrs & 0x80 != 0 { String::from_utf8_lossy(&raw).into_owned() } else { raw.iter().map(|&b| char::from(b)).collect() };
-        files.push(File { name, size: le32(&x, 0), offset: le32(&x, 4), folder: le16(&x, 8), date: le16(&x, 10), time: le16(&x, 12), attrs });
+        let name = if attrs & 0x80 != 0 {
+            String::from_utf8_lossy(&raw).into_owned()
+        } else {
+            raw.iter().map(|&b| char::from(b)).collect()
+        };
+        files.push(File {
+            name,
+            size: le32(&x, 0),
+            offset: le32(&x, 4),
+            folder: le16(&x, 8),
+            date: le16(&x, 10),
+            time: le16(&x, 12),
+            attrs,
+        });
     }
-    Ok(Cab { set: le16(&h, 32), index: le16(&h, 34), prev, next, folders, files, block_reserve })
+    Ok(Cab {
+        set: le16(&h, 32),
+        index: le16(&h, 34),
+        prev,
+        next,
+        folders,
+        files,
+        block_reserve,
+    })
 }
 
 /// A name from a header that is a file beside the cabinet and nothing else: no folder, no
 /// drive, no `..`.
 fn bare_name(n: &str) -> io::Result<&str> {
     let bare = !n.is_empty() && n != "." && n != ".." && !n.contains(['/', '\\', ':', '\0']);
-    if bare { Ok(n) } else { Err(bad("a cabinet set names a file outside its folder")) }
+    if bare {
+        Ok(n)
+    } else {
+        Err(bad("a cabinet set names a file outside its folder"))
+    }
 }
 
 /// The names a cabinet holds for the one before it and the one after it, read without its
@@ -158,11 +187,18 @@ fn links(path: &Path) -> io::Result<(Option<String>, Option<String>)> {
 /// are not there are left out. For a cache to notice a part that changed.
 pub(crate) fn other_parts(path: &Path) -> Vec<std::path::PathBuf> {
     let mut found: Vec<std::path::PathBuf> = vec![];
-    let Ok((prev, next)) = links(path) else { return found };
+    let Ok((prev, next)) = links(path) else {
+        return found;
+    };
     for (first, back) in [(prev, true), (next, false)] {
         let (mut at, mut name) = (path.to_path_buf(), first);
         while let Some(n) = name.take() {
-            let Some(p) = bare_name(&n).ok().and_then(|n| crate::archive_ro::sibling_path(&at, n).ok()) else { break };
+            let Some(p) = bare_name(&n)
+                .ok()
+                .and_then(|n| crate::archive_ro::sibling_path(&at, n).ok())
+            else {
+                break;
+            };
             if found.len() >= MAX_CABS || p == path || found.contains(&p) {
                 break;
             }
@@ -259,8 +295,14 @@ fn items(cabs: &[Cab]) -> io::Result<(Vec<Run>, Vec<Item>)> {
             return Err(bad("too many files in a cabinet set"));
         }
         // The first folder goes on from the last of the cabinet before when a file says so.
-        let goes_on = cab.files.iter().any(|f| f.folder == FROM_PREV || f.folder == BOTH);
-        let first_run = runs.len().checked_sub(usize::from(goes_on && i > 0)).ok_or_else(|| bad("a broken cabinet"))?;
+        let goes_on = cab
+            .files
+            .iter()
+            .any(|f| f.folder == FROM_PREV || f.folder == BOTH);
+        let first_run = runs
+            .len()
+            .checked_sub(usize::from(goes_on && i > 0))
+            .ok_or_else(|| bad("a broken cabinet"))?;
         for (k, f) in cab.folders.iter().enumerate() {
             let part = (i, f.at, f.blocks);
             match (k, goes_on && i > 0) {
@@ -271,7 +313,10 @@ fn items(cabs: &[Cab]) -> io::Result<(Vec<Run>, Vec<Item>)> {
                     }
                     run.parts.push(part);
                 }
-                _ => runs.push(Run { method: f.method, parts: vec![part] }),
+                _ => runs.push(Run {
+                    method: f.method,
+                    parts: vec![part],
+                }),
             }
         }
         for f in &cab.files {
@@ -285,7 +330,11 @@ fn items(cabs: &[Cab]) -> io::Result<(Vec<Run>, Vec<Item>)> {
             if !seen.insert(f.name.clone()) {
                 continue;
             }
-            items.push(Item { entry: entry(f), run, offset: u64::from(f.offset) });
+            items.push(Item {
+                entry: entry(f),
+                run,
+                offset: u64::from(f.offset),
+            });
         }
     }
     // Each folder is read once, front to back.
@@ -296,10 +345,18 @@ fn items(cabs: &[Cab]) -> io::Result<(Vec<Run>, Vec<Item>)> {
 fn entry(f: &File) -> Entry {
     let (d, t) = (f.date, f.time);
     // The local time it was written in, without a zone: taken as a moment here.
-    let modified = jiff::civil::DateTime::new(1980 + (d >> 9) as i16, (d >> 5 & 15) as i8, (d & 31) as i8, (t >> 11) as i8, (t >> 5 & 63) as i8, (t & 31) as i8 * 2, 0)
-        .ok()
-        .and_then(crate::clock::from_local)
-        .map_or(0, |d| d.max(0) as u64);
+    let modified = jiff::civil::DateTime::new(
+        1980 + (d >> 9) as i16,
+        (d >> 5 & 15) as i8,
+        (d & 31) as i8,
+        (t >> 11) as i8,
+        (t >> 5 & 63) as i8,
+        (t & 31) as i8 * 2,
+        0,
+    )
+    .ok()
+    .and_then(crate::clock::from_local)
+    .map_or(0, |d| d.max(0) as u64);
     Entry {
         name: clean(&f.name.replace('\\', "/")),
         size: u64::from(f.size),
@@ -319,7 +376,14 @@ pub(crate) fn each(
     let (mut srcs, cabs, gone) = set(first, open)?;
     let (runs, items) = items(&cabs)?;
     let cut = |e: io::Error| match &gone {
-        Some(n) if matches!(e.kind(), io::ErrorKind::UnexpectedEof | io::ErrorKind::InvalidData) => missing(n),
+        Some(n)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::UnexpectedEof | io::ErrorKind::InvalidData
+            ) =>
+        {
+            missing(n)
+        }
         _ => e,
     };
     let mut work = 0u64;
@@ -330,7 +394,10 @@ pub(crate) fn each(
         }
         let go = if wanted(&it.entry) {
             // A file that starts before the folder's place (two with one offset): from the front again.
-            if open_run.as_ref().is_none_or(|(r, u)| *r != it.run || u.pos > it.offset) {
+            if open_run
+                .as_ref()
+                .is_none_or(|(r, u)| *r != it.run || u.pos > it.offset)
+            {
                 let u = Unpack::new(&runs[it.run])?;
                 work += u.window();
                 if work > CAB_WORK {
@@ -339,8 +406,15 @@ pub(crate) fn each(
                 open_run = Some((it.run, u));
             }
             let u = &mut open_run.as_mut().unwrap().1;
-            u.skip_to(it.offset, &mut srcs, &cabs, &mut work).map_err(cut)?;
-            let mut body = Body { u, srcs: &mut srcs, cabs: &cabs, work: &mut work }.take(it.entry.size);
+            u.skip_to(it.offset, &mut srcs, &cabs, &mut work)
+                .map_err(cut)?;
+            let mut body = Body {
+                u,
+                srcs: &mut srcs,
+                cabs: &cabs,
+                work: &mut work,
+            }
+            .take(it.entry.size);
             f(&it.entry, &mut body).map_err(cut)?
         } else {
             f(&it.entry, &mut io::empty())?
@@ -358,7 +432,10 @@ const BLOCK_PACKED_MAX: usize = 2 * 65536;
 enum Dec {
     Stored,
     /// Each block is a raw deflate stream that may refer to the 32 KB before it.
-    MsZip { z: flate2::Decompress, dict: Vec<u8> },
+    MsZip {
+        z: flate2::Decompress,
+        dict: Vec<u8>,
+    },
     Lzx(Box<lzxd::Lzxd>),
     Quantum(Box<crate::archive_quantum::Quantum>),
 }
@@ -392,8 +469,13 @@ impl Unpack {
         let mut lzx_window = 0;
         let dec = match run.method & 0xf {
             0 => Dec::Stored,
-            1 => Dec::MsZip { z: flate2::Decompress::new(false), dict: vec![] },
-            2 if (10..=21).contains(&bits) => Dec::Quantum(Box::new(crate::archive_quantum::Quantum::new(bits))),
+            1 => Dec::MsZip {
+                z: flate2::Decompress::new(false),
+                dict: vec![],
+            },
+            2 if (10..=21).contains(&bits) => {
+                Dec::Quantum(Box::new(crate::archive_quantum::Quantum::new(bits)))
+            }
             3 if (15..=21).contains(&bits) => {
                 use lzxd::WindowSize::*;
                 let w = [KB32, KB64, KB128, KB256, KB512, MB1, MB2][bits as usize - 15];
@@ -402,16 +484,35 @@ impl Unpack {
             }
             _ => return Err(bad("a cabinet packed in a way Coxswain does not read")),
         };
-        Ok(Unpack { parts: run.parts.clone(), next: 0, cab: 0, left: 0, dec, buf: vec![], at: 0, pos: 0, lzx_window })
+        Ok(Unpack {
+            parts: run.parts.clone(),
+            next: 0,
+            cab: 0,
+            left: 0,
+            dec,
+            buf: vec![],
+            at: 0,
+            pos: 0,
+            lzx_window,
+        })
     }
 
     /// The next block of the folder in `buf`; false when there is none.
-    fn next_block(&mut self, srcs: &mut [Box<dyn Src>], cabs: &[Cab], work: &mut u64) -> io::Result<bool> {
+    fn next_block(
+        &mut self,
+        srcs: &mut [Box<dyn Src>],
+        cabs: &[Cab],
+        work: &mut u64,
+    ) -> io::Result<bool> {
         let mut packed: Vec<u8> = vec![];
         let size = loop {
             while self.left == 0 {
                 let Some(&(cab, at, blocks)) = self.parts.get(self.next) else {
-                    return if packed.is_empty() { Ok(false) } else { Err(io::ErrorKind::UnexpectedEof.into()) };
+                    return if packed.is_empty() {
+                        Ok(false)
+                    } else {
+                        Err(io::ErrorKind::UnexpectedEof.into())
+                    };
                 };
                 self.next += 1;
                 (self.cab, self.left) = (cab, blocks);
@@ -447,7 +548,9 @@ impl Unpack {
             Dec::Stored if packed.len() == size => self.buf = packed,
             Dec::Stored => return Err(bad("a broken cabinet block")),
             Dec::MsZip { z, dict } => {
-                let Some(packed) = packed.strip_prefix(b"CK") else { return Err(bad("a broken cabinet block")) };
+                let Some(packed) = packed.strip_prefix(b"CK") else {
+                    return Err(bad("a broken cabinet block"));
+                };
                 z.reset(false);
                 if !dict.is_empty() {
                     let n = dict.len() as u16;
@@ -456,10 +559,12 @@ impl Unpack {
                     stored.extend_from_slice(&(!n).to_le_bytes());
                     stored.extend_from_slice(dict);
                     let mut sink = Vec::with_capacity(dict.len());
-                    z.decompress_vec(&stored, &mut sink, flate2::FlushDecompress::Sync).map_err(io::Error::other)?;
+                    z.decompress_vec(&stored, &mut sink, flate2::FlushDecompress::Sync)
+                        .map_err(io::Error::other)?;
                 }
                 let mut out = Vec::with_capacity(size);
-                z.decompress_vec(packed, &mut out, flate2::FlushDecompress::Finish).map_err(io::Error::other)?;
+                z.decompress_vec(packed, &mut out, flate2::FlushDecompress::Finish)
+                    .map_err(io::Error::other)?;
                 if out.len() != size {
                     return Err(bad("a broken cabinet block"));
                 }
@@ -469,14 +574,28 @@ impl Unpack {
                 }
                 self.buf = out;
             }
-            Dec::Lzx(lz) => self.buf.extend_from_slice(lz.decompress_next(&packed, size).map_err(io::Error::other)?),
-            Dec::Quantum(q) => q.block(&packed, size, self.left == 0 && self.next == self.parts.len(), &mut self.buf)?,
+            Dec::Lzx(lz) => self.buf.extend_from_slice(
+                lz.decompress_next(&packed, size)
+                    .map_err(io::Error::other)?,
+            ),
+            Dec::Quantum(q) => q.block(
+                &packed,
+                size,
+                self.left == 0 && self.next == self.parts.len(),
+                &mut self.buf,
+            )?,
         }
         Ok(true)
     }
 
     /// Passes over the folder up to `offset`.
-    fn skip_to(&mut self, offset: u64, srcs: &mut [Box<dyn Src>], cabs: &[Cab], work: &mut u64) -> io::Result<()> {
+    fn skip_to(
+        &mut self,
+        offset: u64,
+        srcs: &mut [Box<dyn Src>],
+        cabs: &[Cab],
+        work: &mut u64,
+    ) -> io::Result<()> {
         if offset < self.pos {
             return Err(bad("files overlap in a cabinet"));
         }
@@ -484,7 +603,8 @@ impl Unpack {
             if self.at == self.buf.len() && !self.next_block(srcs, cabs, work)? {
                 return Err(io::ErrorKind::UnexpectedEof.into());
             }
-            let n = (self.buf.len() - self.at).min((offset - self.pos).min(usize::MAX as u64) as usize);
+            let n =
+                (self.buf.len() - self.at).min((offset - self.pos).min(usize::MAX as u64) as usize);
             self.at += n;
             self.pos += n as u64;
         }
@@ -502,7 +622,9 @@ struct Body<'a> {
 impl Read for Body<'_> {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
         let u = &mut *self.u;
-        if out.is_empty() || u.at == u.buf.len() && !u.next_block(self.srcs, self.cabs, self.work)? {
+        if out.is_empty()
+            || u.at == u.buf.len() && !u.next_block(self.srcs, self.cabs, self.work)?
+        {
             return Ok(0);
         }
         let n = out.len().min(u.buf.len() - u.at);
@@ -583,32 +705,62 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn stored(data: &[u8]) -> Block {
-        Block { packed: data.to_vec(), size: data.len() as u16 }
+        Block {
+            packed: data.to_vec(),
+            size: data.len() as u16,
+        }
     }
 
-    fn read_all(first: Vec<u8>, others: &HashMap<&str, Vec<u8>>) -> io::Result<Vec<(String, Vec<u8>)>> {
+    fn read_all(
+        first: Vec<u8>,
+        others: &HashMap<&str, Vec<u8>>,
+    ) -> io::Result<Vec<(String, Vec<u8>)>> {
         let mut out = vec![];
         let open = |n: &str| -> io::Result<Box<dyn Src>> {
-            others.get(n).map(|b| Box::new(Cursor::new(b.clone())) as Box<dyn Src>).ok_or_else(|| io::ErrorKind::NotFound.into())
+            others
+                .get(n)
+                .map(|b| Box::new(Cursor::new(b.clone())) as Box<dyn Src>)
+                .ok_or_else(|| io::ErrorKind::NotFound.into())
         };
-        each(Box::new(Cursor::new(first)), &open, &|_| true, &mut |e, r| {
-            let mut v = vec![];
-            r.read_to_end(&mut v)?;
-            out.push((e.name.clone(), v));
-            Ok(true)
-        })?;
+        each(
+            Box::new(Cursor::new(first)),
+            &open,
+            &|_| true,
+            &mut |e, r| {
+                let mut v = vec![];
+                r.read_to_end(&mut v)?;
+                out.push((e.name.clone(), v));
+                Ok(true)
+            },
+        )?;
         Ok(out)
     }
 
     #[test]
     fn a_quantum_folder_is_read_block_after_block() {
-        let text: Vec<u8> = (0..6000u32).map(|i| b"cabinet of curiosities "[(i % 23) as usize] ^ (i / 997) as u8).collect();
+        let text: Vec<u8> = (0..6000u32)
+            .map(|i| b"cabinet of curiosities "[(i % 23) as usize] ^ (i / 997) as u8)
+            .collect();
         let mut enc = crate::archive_quantum::Quantum::new(16);
-        let blocks: Vec<Block> = text.chunks(2000).map(|c| Block { packed: crate::archive_quantum::tests::pack(&mut enc, c), size: c.len() as u16 }).collect();
+        let blocks: Vec<Block> = text
+            .chunks(2000)
+            .map(|c| Block {
+                packed: crate::archive_quantum::tests::pack(&mut enc, c),
+                size: c.len() as u16,
+            })
+            .collect();
         // 16 bits of window, level 4: 0x1042.
-        let cab = cab_bytes((1, 0), (None, None), &[(0x1042, blocks)], &[("a\\one.txt", 1000, 0, 0), ("two.txt", 5000, 1000, 0)]);
+        let cab = cab_bytes(
+            (1, 0),
+            (None, None),
+            &[(0x1042, blocks)],
+            &[("a\\one.txt", 1000, 0, 0), ("two.txt", 5000, 1000, 0)],
+        );
         let got = read_all(cab, &HashMap::new()).unwrap();
-        assert_eq!(got.iter().map(|g| g.0.as_str()).collect::<Vec<_>>(), ["a/one.txt", "two.txt"]);
+        assert_eq!(
+            got.iter().map(|g| g.0.as_str()).collect::<Vec<_>>(),
+            ["a/one.txt", "two.txt"]
+        );
         assert_eq!(got[0].1, text[..1000]);
         assert_eq!(got[1].1, text[1000..]);
     }
@@ -627,9 +779,17 @@ pub(crate) mod tests {
             lzx.extend_from_slice(&1u32.to_le_bytes());
         }
         lzx.extend_from_slice(body);
-        let packed = Block { packed: lzx, size: body.len() as u16 };
+        let packed = Block {
+            packed: lzx,
+            size: body.len() as u16,
+        };
         // 2^15 window: 0x0f03.
-        let cab = cab_bytes((1, 0), (None, None), &[(0x0f03, vec![packed])], &[("x.bin", body.len() as u32, 0, 0)]);
+        let cab = cab_bytes(
+            (1, 0),
+            (None, None),
+            &[(0x0f03, vec![packed])],
+            &[("x.bin", body.len() as u32, 0, 0)],
+        );
         assert_eq!(read_all(cab, &HashMap::new()).unwrap()[0].1, body);
     }
 
@@ -640,20 +800,48 @@ pub(crate) mod tests {
         let one = cab_bytes(
             (7, 0),
             (None, Some("two.cab")),
-            &[(0, vec![stored(&all[..40]), Block { packed: all[40..90].to_vec(), size: 0 }])],
+            &[(
+                0,
+                vec![
+                    stored(&all[..40]),
+                    Block {
+                        packed: all[40..90].to_vec(),
+                        size: 0,
+                    },
+                ],
+            )],
             &[("a", 60, 0, 0), ("b", 90, 60, TO_NEXT)],
         );
         let two = cab_bytes(
             (7, 1),
             (Some("one.cab"), Some("three.cab")),
-            &[(0, vec![Block { packed: all[90..160].to_vec(), size: 120 }])],
+            &[(
+                0,
+                vec![Block {
+                    packed: all[90..160].to_vec(),
+                    size: 120,
+                }],
+            )],
             &[("b", 90, 60, FROM_PREV), ("c", 10, 150, 0)],
         );
-        let three = cab_bytes((7, 2), (Some("two.cab"), None), &[(0, vec![stored(b"last")])], &[("d", 4, 0, 0)]);
-        let others: HashMap<&str, Vec<u8>> = [("one.cab", one.clone()), ("two.cab", two.clone()), ("three.cab", three.clone())].into();
+        let three = cab_bytes(
+            (7, 2),
+            (Some("two.cab"), None),
+            &[(0, vec![stored(b"last")])],
+            &[("d", 4, 0, 0)],
+        );
+        let others: HashMap<&str, Vec<u8>> = [
+            ("one.cab", one.clone()),
+            ("two.cab", two.clone()),
+            ("three.cab", three.clone()),
+        ]
+        .into();
         for first in [&one, &two, &three] {
             let got = read_all(first.clone(), &others).unwrap();
-            assert_eq!(got.iter().map(|g| g.0.as_str()).collect::<Vec<_>>(), ["a", "b", "c", "d"]);
+            assert_eq!(
+                got.iter().map(|g| g.0.as_str()).collect::<Vec<_>>(),
+                ["a", "b", "c", "d"]
+            );
             assert_eq!(got[0].1, all[..60]);
             assert_eq!(got[1].1, all[60..150]);
             assert_eq!(got[2].1, all[150..]);
@@ -666,7 +854,14 @@ pub(crate) mod tests {
 
     #[test]
     fn a_set_cannot_lead_outside_its_folder_or_loop() {
-        let named = |next: &str, index| cab_bytes((1, index), (None, Some(next)), &[(0, vec![stored(b"x")])], &[("f", 1, 0, 0)]);
+        let named = |next: &str, index| {
+            cab_bytes(
+                (1, index),
+                (None, Some(next)),
+                &[(0, vec![stored(b"x")])],
+                &[("f", 1, 0, 0)],
+            )
+        };
         for evil in ["../secret.cab", "/etc/passwd", "sub/x.cab", "C:x.cab", ".."] {
             let others: HashMap<&str, Vec<u8>> = [(evil, named("a.cab", 1))].into();
             let e = read_all(named(evil, 0), &others).unwrap_err();
@@ -676,13 +871,31 @@ pub(crate) mod tests {
         let looped: HashMap<&str, Vec<u8>> = [("me.cab", named("me.cab", 0))].into();
         assert!(read_all(named("me.cab", 0), &looped).is_err());
         // A cabinet of another set is not a part of this one.
-        let other = cab_bytes((2, 1), (None, None), &[(0, vec![stored(b"y")])], &[("g", 1, 0, 0)]);
+        let other = cab_bytes(
+            (2, 1),
+            (None, None),
+            &[(0, vec![stored(b"y")])],
+            &[("g", 1, 0, 0)],
+        );
         assert!(read_all(named("o.cab", 0), &[("o.cab", other)].into()).is_err());
     }
 
     #[test]
     fn broken_cabinets_are_refused_not_followed() {
-        let one = |method, size: u16, packed: &[u8]| cab_bytes((1, 0), (None, None), &[(method, vec![Block { packed: packed.to_vec(), size }])], &[("f", u32::from(size), 0, 0)]);
+        let one = |method, size: u16, packed: &[u8]| {
+            cab_bytes(
+                (1, 0),
+                (None, None),
+                &[(
+                    method,
+                    vec![Block {
+                        packed: packed.to_vec(),
+                        size,
+                    }],
+                )],
+                &[("f", u32::from(size), 0, 0)],
+            )
+        };
         let none = HashMap::new();
         // A method nobody knows, a block bigger than a block may be, a stored block of the wrong
         // length, an MSZIP block without its signature, a file in a folder that is not there.
@@ -690,9 +903,20 @@ pub(crate) mod tests {
         assert!(read_all(one(0, 40000, &vec![0; 40000]), &none).is_err());
         assert!(read_all(one(0, 5, b"abcd"), &none).is_err());
         assert!(read_all(one(1, 4, b"abcd"), &none).is_err());
-        assert!(read_all(cab_bytes((1, 0), (None, None), &[], &[("f", 1, 0, 3)]), &none).is_err());
+        assert!(
+            read_all(
+                cab_bytes((1, 0), (None, None), &[], &[("f", 1, 0, 3)]),
+                &none
+            )
+            .is_err()
+        );
         // A file said to be past the data: it comes out short or the read fails, never a hang.
-        let far = cab_bytes((1, 0), (None, None), &[(0, vec![stored(b"abcd")])], &[("f", 1 << 30, 3, 0)]);
+        let far = cab_bytes(
+            (1, 0),
+            (None, None),
+            &[(0, vec![stored(b"abcd")])],
+            &[("f", 1 << 30, 3, 0)],
+        );
         let got = read_all(far, &none).unwrap();
         assert_eq!(got[0].1, b"d");
         // Cut anywhere: an error or less, no panic.
@@ -705,20 +929,43 @@ pub(crate) mod tests {
     #[test]
     fn a_window_counts_as_work_and_a_cabinet_of_many_files_is_refused_before_its_names() {
         // Two Quantum folders of 1 MB windows (half the work limit in tests each), a few bytes each.
-        let blocks = |s: &[u8]| vec![Block { packed: crate::archive_quantum::tests::pack(&mut crate::archive_quantum::Quantum::new(20), s), size: s.len() as u16 }];
-        let cab = cab_bytes((1, 0), (None, None), &[(0x1442, blocks(b"one")), (0x1442, blocks(b"two"))], &[("a", 3, 0, 0), ("b", 3, 0, 1)]);
+        let blocks = |s: &[u8]| {
+            vec![Block {
+                packed: crate::archive_quantum::tests::pack(
+                    &mut crate::archive_quantum::Quantum::new(20),
+                    s,
+                ),
+                size: s.len() as u16,
+            }]
+        };
+        let cab = cab_bytes(
+            (1, 0),
+            (None, None),
+            &[(0x1442, blocks(b"one")), (0x1442, blocks(b"two"))],
+            &[("a", 3, 0, 0), ("b", 3, 0, 1)],
+        );
         let e = read_all(cab.clone(), &HashMap::new()).unwrap_err();
         assert!(e.to_string().contains("more than"), "{e}");
         // Only one of the folders wanted: it fits.
         let mut got = 0;
-        each(Box::new(Cursor::new(cab)), &|_| Err(io::ErrorKind::NotFound.into()), &|e| e.name == "a", &mut |_, r| {
-            got += io::copy(r, &mut io::sink())?;
-            Ok(true)
-        })
+        each(
+            Box::new(Cursor::new(cab)),
+            &|_| Err(io::ErrorKind::NotFound.into()),
+            &|e| e.name == "a",
+            &mut |_, r| {
+                got += io::copy(r, &mut io::sink())?;
+                Ok(true)
+            },
+        )
         .unwrap();
         assert_eq!(got, 3);
         // 200 files said in a header, none there: refused for the number, not for the cut.
-        let mut many = cab_bytes((1, 0), (None, None), &[(0, vec![stored(b"x")])], &[("f", 1, 0, 0)]);
+        let mut many = cab_bytes(
+            (1, 0),
+            (None, None),
+            &[(0, vec![stored(b"x")])],
+            &[("f", 1, 0, 0)],
+        );
         many[28..30].copy_from_slice(&200u16.to_le_bytes());
         let e = read_all(many, &HashMap::new()).unwrap_err();
         assert!(e.to_string().contains("too many"), "{e}");
@@ -728,10 +975,27 @@ pub(crate) mod tests {
     fn cabinets_with_bytes_changed_never_panic_or_run_away() {
         let text: Vec<u8> = (0..3000u32).map(|i| (i % 31 * 7) as u8).collect();
         let mut enc = crate::archive_quantum::Quantum::new(12);
-        let q: Vec<Block> = text.chunks(1500).map(|c| Block { packed: crate::archive_quantum::tests::pack(&mut enc, c), size: c.len() as u16 }).collect();
-        let quantum = cab_bytes((1, 0), (None, Some("n.cab")), &[(0x0c42, q)], &[("q.bin", 3000, 0, 0)]);
-        let next = cab_bytes((1, 1), (Some("p.cab"), None), &[(0, vec![stored(b"tail")])], &[("t", 4, 0, 0)]);
-        let others: HashMap<&str, Vec<u8>> = [("n.cab", next.clone()), ("p.cab", quantum.clone())].into();
+        let q: Vec<Block> = text
+            .chunks(1500)
+            .map(|c| Block {
+                packed: crate::archive_quantum::tests::pack(&mut enc, c),
+                size: c.len() as u16,
+            })
+            .collect();
+        let quantum = cab_bytes(
+            (1, 0),
+            (None, Some("n.cab")),
+            &[(0x0c42, q)],
+            &[("q.bin", 3000, 0, 0)],
+        );
+        let next = cab_bytes(
+            (1, 1),
+            (Some("p.cab"), None),
+            &[(0, vec![stored(b"tail")])],
+            &[("t", 4, 0, 0)],
+        );
+        let others: HashMap<&str, Vec<u8>> =
+            [("n.cab", next.clone()), ("p.cab", quantum.clone())].into();
         assert_eq!(read_all(quantum.clone(), &others).unwrap().len(), 2);
         let mut seed = 12345u32;
         let mut rnd = move || {

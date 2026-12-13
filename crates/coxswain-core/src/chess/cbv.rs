@@ -39,12 +39,16 @@ const KEPT: usize = 4;
 const NEEDED: [&str; 6] = ["cbh", "cbg", "cba", "cbp", "cbt", "cbj"];
 
 fn bad(what: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, format!("not a ChessBase archive: {what}"))
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!("not a ChessBase archive: {what}"),
+    )
 }
 
 /// Whether `path` is a ChessBase archive, by its name.
 pub fn is_cbv(path: &Path) -> bool {
-    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("cbv"))
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("cbv"))
 }
 
 /// A member of the archive: its name, where its blocks start, their length and what it unpacks to.
@@ -62,7 +66,10 @@ fn members(f: &mut File) -> io::Result<Vec<Member>> {
     if head[..2] != [8, 0] {
         return Err(bad("head"));
     }
-    let (count, rec) = (u16::from_le_bytes([head[2], head[3]]) as u64, head[4] as u64);
+    let (count, rec) = (
+        u16::from_le_bytes([head[2], head[3]]) as u64,
+        head[4] as u64,
+    );
     let pool = 8 + count * rec;
     if rec < 140 || pool > len {
         return Err(bad("table"));
@@ -79,7 +86,12 @@ fn members(f: &mut File) -> io::Result<Vec<Member>> {
         if at + packed > len {
             return Err(bad("member past the end"));
         }
-        out.push(Member { name, at, packed, size });
+        out.push(Member {
+            name,
+            at,
+            packed,
+            size,
+        });
         at += packed;
     }
     Ok(out)
@@ -101,7 +113,12 @@ const FLUSH: usize = 1 << 16;
 
 impl<W: Write> Out<W> {
     fn new(w: W, max: u64) -> Self {
-        Out { w, win: Vec::with_capacity(FLUSH + 8192), written: 0, max }
+        Out {
+            w,
+            win: Vec::with_capacity(FLUSH + 8192),
+            written: 0,
+            max,
+        }
     }
 
     fn len(&self) -> u64 {
@@ -131,7 +148,14 @@ impl<W: Write> Out<W> {
 
 /// A member's `packed` bytes of blocks from `r`, unpacked to `to`, `size` long; `stop` is asked
 /// and `progress` told the packed bytes read after each block.
-fn unpack(r: impl Read, packed: u64, size: u64, to: impl Write, stop: &dyn Fn() -> bool, progress: &mut dyn FnMut(u64)) -> io::Result<()> {
+fn unpack(
+    r: impl Read,
+    packed: u64,
+    size: u64,
+    to: impl Write,
+    stop: &dyn Fn() -> bool,
+    progress: &mut dyn FnMut(u64),
+) -> io::Result<()> {
     let mut r = io::BufReader::with_capacity(1 << 16, r.take(packed));
     let mut out = Out::new(to, size);
     let (mut left, mut payload) = (packed, vec![0u8; 1 << 16]);
@@ -149,7 +173,9 @@ fn unpack(r: impl Read, packed: u64, size: u64, to: impl Write, stop: &dyn Fn() 
         let payload = &mut payload[..n];
         r.read_exact(payload)?;
         progress(packed - left);
-        let Some((&mode, data)) = payload.split_first() else { continue };
+        let Some((&mode, data)) = payload.split_first() else {
+            continue;
+        };
         match mode {
             0 => out.win.extend_from_slice(data),
             1 => lz(data, &mut out)?,
@@ -168,7 +194,10 @@ fn unpack(r: impl Read, packed: u64, size: u64, to: impl Write, stop: &dyn Fn() 
 /// A Huffman block: its length (2 bytes, big-endian), a code for each byte value in order (4
 /// bits of length, then the path, a bit at a time from the top), then the coded bytes.
 fn huffman(d: &[u8]) -> io::Result<Vec<u8>> {
-    let want = u16::from_be_bytes([*d.first().ok_or_else(|| bad("huffman"))?, *d.get(1).ok_or_else(|| bad("huffman"))?]) as usize;
+    let want = u16::from_be_bytes([
+        *d.first().ok_or_else(|| bad("huffman"))?,
+        *d.get(1).ok_or_else(|| bad("huffman"))?,
+    ]) as usize;
     let mut pos = 16usize;
     let mut bits = |n: usize| -> Option<u32> {
         let mut v = 0u32;
@@ -263,16 +292,25 @@ fn lz<W: Write>(d: &[u8], o: &mut Out<W>) -> io::Result<()> {
                 }
                 1 => {
                     let (b1, b2) = (byte(i + 1)? as usize, byte(i + 2)?);
-                    o.win.extend(std::iter::repeat_n(b2, low + (b1 << 4) + 0x13));
+                    o.win
+                        .extend(std::iter::repeat_n(b2, low + (b1 << 4) + 0x13));
                     i += 3;
                 }
                 _ => {
                     let b1 = byte(i + 1)? as usize;
                     let back = (b1 << 4) + low + 3;
-                    let n = if high == 2 { byte(i + 2)? as usize + 0x10 } else { high };
+                    let n = if high == 2 {
+                        byte(i + 2)? as usize + 0x10
+                    } else {
+                        high
+                    };
                     i += if high == 2 { 3 } else { 2 };
                     // The window always holds the last `WINDOW` bytes or all there are.
-                    let from = o.win.len().checked_sub(back).ok_or_else(|| bad("lz distance"))?;
+                    let from = o
+                        .win
+                        .len()
+                        .checked_sub(back)
+                        .ok_or_else(|| bad("lz distance"))?;
                     for k in 0..n {
                         o.win.push(o.win[from + k]);
                     }
@@ -292,7 +330,10 @@ pub(crate) struct Held(PathBuf);
 
 /// Marks `cbv` in use until the `Held` is dropped: its unpacked files are kept meanwhile.
 pub(crate) fn hold(cbv: &Path) -> Held {
-    IN_USE.lock().unwrap_or_else(|e| e.into_inner()).push(cbv.to_path_buf());
+    IN_USE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(cbv.to_path_buf());
     Held(cbv.to_path_buf())
 }
 
@@ -322,10 +363,18 @@ pub fn unpacked(cbv: &Path) -> io::Result<Vec<PathBuf>> {
 }
 
 /// `unpacked`, asking `stop` between blocks and telling `progress` the packed bytes read of all.
-pub(crate) fn unpacked_with(cbv: &Path, stop: &dyn Fn() -> bool, progress: &dyn Fn(u64, u64)) -> io::Result<Vec<PathBuf>> {
+pub(crate) fn unpacked_with(
+    cbv: &Path,
+    stop: &dyn Fn() -> bool,
+    progress: &dyn Fn(u64, u64),
+) -> io::Result<Vec<PathBuf>> {
     let meta = std::fs::metadata(cbv)?;
     let (size, time) = (meta.len(), meta.modified().ok());
-    let current = |done: &[Unpacked]| done.iter().find(|d| d.0 == cbv && d.1 == size && d.2 == time && d.3.iter().all(|p| p.is_file())).map(|d| d.3.clone());
+    let current = |done: &[Unpacked]| {
+        done.iter()
+            .find(|d| d.0 == cbv && d.1 == size && d.2 == time && d.3.iter().all(|p| p.is_file()))
+            .map(|d| d.3.clone())
+    };
     // The lock is held only to look and to note: other archives open while this one unpacks.
     if let Some(out) = current(&UNPACKED.lock().unwrap_or_else(|e| e.into_inner())) {
         if let Some(run) = out.first().and_then(|p| p.parent()).and_then(Path::parent) {
@@ -338,7 +387,10 @@ pub(crate) fn unpacked_with(cbv: &Path, stop: &dyn Fn() -> bool, progress: &dyn 
     // Members at the root only (`name.ext`), never a folder's (`name.ext\file`).
     let root = |m: &Member| !m.name.contains(['\\', '/']);
     let stems_of = |ext: &str| -> Vec<&str> {
-        list.iter().filter(|m| root(m) && m.name.to_ascii_lowercase().ends_with(ext)).map(|m| &m.name[..m.name.len() - 4]).collect()
+        list.iter()
+            .filter(|m| root(m) && m.name.to_ascii_lowercase().ends_with(ext))
+            .map(|m| &m.name[..m.name.len() - 4])
+            .collect()
     };
     // A PGN database is backed up as an archive too: its `.pgn` file, read as one (`games`).
     let (mut db, mut stems) = ("cbh", stems_of(".cbh"));
@@ -360,21 +412,35 @@ pub(crate) fn unpacked_with(cbv: &Path, stop: &dyn Fn() -> bool, progress: &dyn 
     for m in list.iter().filter(|m| root(m)) {
         if let Some((s, ext)) = m.name.rsplit_once('.')
             && let Some(n) = stems.iter().position(|stem| s.eq_ignore_ascii_case(stem))
-            && (if db == "pgn" { ext.eq_ignore_ascii_case("pgn") } else { NEEDED.contains(&ext.to_ascii_lowercase().as_str()) })
+            && (if db == "pgn" {
+                ext.eq_ignore_ascii_case("pgn")
+            } else {
+                NEEDED.contains(&ext.to_ascii_lowercase().as_str())
+            })
         {
             wanted.insert(format!("db{n}.{}", ext.to_ascii_lowercase()), m);
         }
     }
     // What it would unpack to, weighed before a byte is written.
-    if wanted.values().any(|m| m.size > SMALL.max(m.packed.saturating_mul(MAX_RATIO))) {
-        return Err(bad("a member says it is far larger than its packed bytes can hold"));
+    if wanted
+        .values()
+        .any(|m| m.size > SMALL.max(m.packed.saturating_mul(MAX_RATIO)))
+    {
+        return Err(bad(
+            "a member says it is far larger than its packed bytes can hold",
+        ));
     }
-    let (total, packed) = wanted.values().fold((0, 0), |(t, p), m| (t + m.size, p + m.packed));
+    let (total, packed) = wanted
+        .values()
+        .fold((0, 0), |(t, p), m| (t + m.size, p + m.packed));
     if total > MAX_TOTAL || total > SMALL.max(packed.saturating_mul(MAX_RATIO)) {
         return Err(bad("larger unpacked than any real database"));
     }
     if crate::fs::free_space(&run).is_some_and(|free| free < total.saturating_add(SPARE)) {
-        return Err(io::Error::new(io::ErrorKind::StorageFull, "not enough free space in the cache to unpack the archive"));
+        return Err(io::Error::new(
+            io::ErrorKind::StorageFull,
+            "not enough free space in the cache to unpack the archive",
+        ));
     }
     // Unpacked into a folder of its own first, so two opens of the same archive never write
     // into one folder, and a folder in the list is always whole.
@@ -385,7 +451,9 @@ pub(crate) fn unpacked_with(cbv: &Path, stop: &dyn Fn() -> bool, progress: &dyn 
     let written = wanted.iter().try_for_each(|(name, m)| {
         f.seek(SeekFrom::Start(m.at))?;
         let to = File::create(part.join(name))?;
-        unpack(&mut f, m.packed, m.size, to, stop, &mut |n| progress(read + n, packed))?;
+        unpack(&mut f, m.packed, m.size, to, stop, &mut |n| {
+            progress(read + n, packed)
+        })?;
         read += m.packed;
         Ok(())
     });
@@ -407,13 +475,17 @@ pub(crate) fn unpacked_with(cbv: &Path, stop: &dyn Fn() -> bool, progress: &dyn 
     // (the search store reading many archives keeps no more than that in the cache). When all
     // are in use, there are more for a while.
     let mut gone: Vec<Unpacked> = vec![];
-    done.retain(|d| d.0 != cbv || {
-        gone.push(d.clone());
-        false
+    done.retain(|d| {
+        d.0 != cbv || {
+            gone.push(d.clone());
+            false
+        }
     });
     let in_use = IN_USE.lock().unwrap_or_else(|e| e.into_inner());
     while done.len() >= KEPT {
-        let Some(i) = done.iter().position(|d| !in_use.contains(&d.0)) else { break };
+        let Some(i) = done.iter().position(|d| !in_use.contains(&d.0)) else {
+            break;
+        };
         gone.push(done.remove(i));
     }
     drop(in_use);
@@ -424,7 +496,9 @@ pub(crate) fn unpacked_with(cbv: &Path, stop: &dyn Fn() -> bool, progress: &dyn 
             let _ = std::fs::remove_dir_all(d);
         }
     }
-    let out: Vec<PathBuf> = (0..stems.len()).map(|n| dir.join(format!("db{n}.{db}"))).collect();
+    let out: Vec<PathBuf> = (0..stems.len())
+        .map(|n| dir.join(format!("db{n}.{db}")))
+        .collect();
     done.push((cbv.to_path_buf(), size, time, out.clone()));
     touch(&run);
     Ok(out)
@@ -450,16 +524,17 @@ mod tests {
     /// near and far) and a Huffman block of four values: each unpacks to what it says.
     #[test]
     fn blocks_unpack() {
-        let block = |payload: &[u8]| [&(payload.len() as u16).to_le_bytes()[..], &[0, 0], payload].concat();
+        let block =
+            |payload: &[u8]| [&(payload.len() as u16).to_le_bytes()[..], &[0, 0], payload].concat();
         // LZ: control 0b0001_1111 << 11: three literals "abc", then five tokens.
         let lz_data = [
             &[0b0000_0000, 0b0001_1111][..],
             b"abc",
-            &[0x02, b'x'],             // short run: 5 x
-            &[0x10, 0x00, b'y'],       // long run: 19 y
-            &[0x30, 0x00],             // short back-reference: 3 bytes from 3 back
-            &[0x23, 0x00, 0x00],       // long back-reference: 16 bytes from 6 back
-            &[0x40, 0x01],             // 4 bytes from 19 back
+            &[0x02, b'x'],       // short run: 5 x
+            &[0x10, 0x00, b'y'], // long run: 19 y
+            &[0x30, 0x00],       // short back-reference: 3 bytes from 3 back
+            &[0x23, 0x00, 0x00], // long back-reference: 16 bytes from 6 back
+            &[0x40, 0x01],       // 4 bytes from 19 back
         ]
         .concat();
         let mut want = b"abc".to_vec();
@@ -489,12 +564,24 @@ mod tests {
             push(v, n);
         }
         let mut huff = vec![0u8, 4];
-        huff.extend(bits.chunks(8).map(|c| c.iter().enumerate().fold(0u8, |b, (i, &v)| b | v << (7 - i))));
+        huff.extend(bits.chunks(8).map(|c| {
+            c.iter()
+                .enumerate()
+                .fold(0u8, |b, (i, &v)| b | v << (7 - i))
+        }));
         assert_eq!(huffman(&huff).unwrap(), b"abcd");
-        let member = [block(&[&[0][..], b"st"].concat()), block(&[&[1][..], &lz_data].concat()), block(&[&[2][..], &huff].concat())].concat();
+        let member = [
+            block(&[&[0][..], b"st"].concat()),
+            block(&[&[1][..], &lz_data].concat()),
+            block(&[&[2][..], &huff].concat()),
+        ]
+        .concat();
         let all = [&b"st"[..], &want, b"abcd"].concat();
         assert_eq!(unpack_vec(&member, all.len() as u64).unwrap(), all);
-        assert!(unpack_vec(&member, all.len() as u64 + 1).is_err(), "shorter than stated");
+        assert!(
+            unpack_vec(&member, all.len() as u64 + 1).is_err(),
+            "shorter than stated"
+        );
         // A table that is no prefix code, a distance before the start, junk: errors, no panic.
         assert!(huffman(&[0, 4, 0x10]).is_err());
         assert!(lz_vec(&[0x00, 0x80, 0x30, 0x05]).is_err());
@@ -539,10 +626,24 @@ mod tests {
         // Past its stated length: an error at that length, the rest never unpacked.
         let three = block.repeat(3);
         let mut counted = 0u64;
-        let r = unpack(&three[..], three.len() as u64, 10 << 20, CountWriter(&mut counted), &|| false, &mut |_| {});
+        let r = unpack(
+            &three[..],
+            three.len() as u64,
+            10 << 20,
+            CountWriter(&mut counted),
+            &|| false,
+            &mut |_| {},
+        );
         assert!(r.is_err() && counted <= 10 << 20);
         // Stopped: at once.
-        let r = unpack(&three[..], three.len() as u64, u32::MAX as u64, io::sink(), &|| true, &mut |_| {});
+        let r = unpack(
+            &three[..],
+            three.len() as u64,
+            u32::MAX as u64,
+            io::sink(),
+            &|| true,
+            &mut |_| {},
+        );
         assert_eq!(r.unwrap_err().kind(), io::ErrorKind::Interrupted);
         // An archive whose one member claims 4 GB from 65 KB: refused, nothing left behind.
         let d = std::env::temp_dir().join(format!("coxswain-cbv-bomb-{}", std::process::id()));
@@ -557,7 +658,12 @@ mod tests {
         file.extend(&block);
         let cbv = d.join("Bomb.cbv");
         std::fs::write(&cbv, &file).unwrap();
-        assert!(unpacked(&cbv).unwrap_err().to_string().contains("far larger"));
+        assert!(
+            unpacked(&cbv)
+                .unwrap_err()
+                .to_string()
+                .contains("far larger")
+        );
         // Three members each claiming 60 MB from 65 KB, under what one member alone may claim:
         // together far past what their packed bytes can hold, refused all the same.
         let mut file = vec![8u8, 0, 3, 0, rec as u8, 0, 3, 0];
@@ -636,7 +742,10 @@ mod tests {
         for (name, moves) in [("Games", &long[..]), ("More", &short[..])] {
             let cbh = super::super::cbh::tests::base(&d, name, moves);
             for ext in ["cbh", "cbg", "cba", "cbp", "cbt"] {
-                files.push((format!("{name}.{ext}"), std::fs::read(cbh.with_extension(ext)).unwrap()));
+                files.push((
+                    format!("{name}.{ext}"),
+                    std::fs::read(cbh.with_extension(ext)).unwrap(),
+                ));
             }
         }
         let cbv = d.join("Two.cbv");
@@ -660,8 +769,11 @@ mod tests {
         let d = std::env::temp_dir().join(format!("coxswain-cbv-pgn-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let pgn = "[White \"Morphy, Paul\"]\n[Black \"Anderssen, Adolf\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 1-0\n\n[White \"Tal, Mikhail\"]\n[Black \"Botvinnik, Mikhail\"]\n[Result \"0-1\"]\n\n1. d4 Nf6 0-1\n";
-        let files: Vec<(String, Vec<u8>)> =
-            vec![("Games.pgn".into(), pgn.into()), ("Games.ini".into(), b"[x]".to_vec()), ("Games.pgi".into(), vec![0; 40])];
+        let files: Vec<(String, Vec<u8>)> = vec![
+            ("Games.pgn".into(), pgn.into()),
+            ("Games.ini".into(), b"[x]".to_vec()),
+            ("Games.pgi".into(), vec![0; 40]),
+        ];
         let cbv = d.join("Games.cbv");
         std::fs::write(&cbv, archive(&files)).unwrap();
         let lib = super::super::Library::open(&cbv).unwrap();
@@ -673,9 +785,14 @@ mod tests {
         assert_eq!(lib.row(1).unwrap().white, "Tal, Mikhail");
         assert_eq!(lib.game(0).unwrap().main_line().len(), 5);
         assert_eq!(lib.game(1).unwrap().main_line().len(), 2);
-        assert!(super::super::games::search_text(&cbv, 1 << 20).unwrap().contains("Botvinnik, Mikhail"));
+        assert!(
+            super::super::games::search_text(&cbv, 1 << 20)
+                .unwrap()
+                .contains("Botvinnik, Mikhail")
+        );
         let mut seen = vec![];
-        super::super::games::positions(&cbv, &|| false, |n, keys| seen.push((n, keys.len()))).unwrap();
+        super::super::games::positions(&cbv, &|| false, |n, keys| seen.push((n, keys.len())))
+            .unwrap();
         assert_eq!(seen, [(0, 5), (1, 2)]);
         drop(lib);
         std::fs::remove_dir_all(&d).unwrap();
@@ -693,7 +810,10 @@ mod tests {
         let cbh = super::super::cbh::tests::base(&d, "Games", &moves);
         let mut files: Vec<(String, Vec<u8>)> = vec![("Games.cbh\\pic.bmp".into(), vec![1, 2, 3])];
         for ext in ["cbh", "cbg", "cba", "cbp", "cbt"] {
-            files.push((format!("Games.{ext}"), std::fs::read(cbh.with_extension(ext)).unwrap()));
+            files.push((
+                format!("Games.{ext}"),
+                std::fs::read(cbh.with_extension(ext)).unwrap(),
+            ));
         }
         let out = archive(&files);
         let cbv = d.join("Games.cbv");
@@ -704,7 +824,11 @@ mod tests {
         }
         assert_eq!(lib.row(0).unwrap().white, "Morphy, Paul");
         assert_eq!(lib.game(0).unwrap().main_line().len(), 5);
-        assert!(super::super::games::search_text(&cbv, 1 << 20).unwrap().contains("Morphy, Paul"));
+        assert!(
+            super::super::games::search_text(&cbv, 1 << 20)
+                .unwrap()
+                .contains("Morphy, Paul")
+        );
         assert_eq!(std::fs::read(&cbv).unwrap(), out);
         // Cut short: an error, and nothing half unpacked is used.
         let cut = d.join("Cut.cbv");
@@ -722,7 +846,10 @@ mod tests {
             .collect();
         assert!(mine[0].is_file(), "in use, kept");
         assert_eq!(lib.game(0).unwrap().main_line().len(), 5);
-        assert!(!theirs[0][0].exists() && theirs[4][0].is_file(), "the oldest unused went");
+        assert!(
+            !theirs[0][0].exists() && theirs[4][0].is_file(),
+            "the oldest unused went"
+        );
         // Read no more: its files go when the next archive comes.
         drop(lib);
         std::fs::write(&others[0], [&out[..], &[0]].concat()).unwrap();

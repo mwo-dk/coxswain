@@ -5633,5 +5633,11 @@
  "plugins.picture_too_large": "das Bild ist für die Vorschau zu groß ({size})",
  "plugins.more_columns": "{n} weitere Spalten",
  "disk.report.error.plugin": "dieses Plugin ist fünfmal gescheitert: es liest bis zum nächsten Durchgang keine Dateien mehr",
- "disk.report.error.plugins_unknown": "die Auswahl der Plugins ließ sich nicht lesen: Dateien, die Plugins lesen, bleiben, wie sie sind"
+ "disk.report.error.plugins_unknown": "die Auswahl der Plugins ließ sich nicht lesen: Dateien, die Plugins lesen, bleiben, wie sie sind",
+ "preview.open_again": "Erneut öffnen",
+ "preview.desktop_only": "Nur Desktop-App",
+ "preview.may_propose": "Kann Änderungen an Dateien vorschlagen",
+ "preview.save": "Speichern",
+ "preview.discard": "Verwerfen",
+ "preview.at_least": "mindestens {count}"
 }

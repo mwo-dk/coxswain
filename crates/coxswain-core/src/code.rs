@@ -72,7 +72,18 @@ const HASH: &[&str] = &[
     "psd1",
 ];
 const DASH: &[&str] = &[
-    "sql", "lua", "hs", "lhs", "elm", "ada", "adb", "ads", "vhd", "vhdl", "purs", "applescript",
+    "sql",
+    "lua",
+    "hs",
+    "lhs",
+    "elm",
+    "ada",
+    "adb",
+    "ads",
+    "vhd",
+    "vhdl",
+    "purs",
+    "applescript",
 ];
 const SEMI: &[&str] = &[
     "lisp", "lsp", "el", "clj", "cljs", "cljc", "edn", "scm", "ss", "rkt", "fnl", "asm", "s",
@@ -87,10 +98,56 @@ const OTHER: &[&str] = &[
 /// The extensions read as code since the store's `readers.code` reader 2: only their files are
 /// read again, once, in a store made before.
 pub(crate) const SINCE_CODE_1: &[&str] = &[
-    "sv", "svh", "vh", "ino", "pde", "scad", "hx", "vala", "dts", "zon", "frag", "vert", "as",
-    "sbt", "fsi", "rexx", "rex", "pli", "pl1", "prg", "tk", "nims", "psd1", "applescript", "ahk",
-    "cl", "nasm", "cob", "cbl", "cpy", "for", "f77", "f95", "f03", "f08", "ftn", "dpr", "lpr",
-    "dpk", "bi", "bat", "cmd", "mod", "def", "st", "pro", "sml", "sig", "inc", "vbs",
+    "sv",
+    "svh",
+    "vh",
+    "ino",
+    "pde",
+    "scad",
+    "hx",
+    "vala",
+    "dts",
+    "zon",
+    "frag",
+    "vert",
+    "as",
+    "sbt",
+    "fsi",
+    "rexx",
+    "rex",
+    "pli",
+    "pl1",
+    "prg",
+    "tk",
+    "nims",
+    "psd1",
+    "applescript",
+    "ahk",
+    "cl",
+    "nasm",
+    "cob",
+    "cbl",
+    "cpy",
+    "for",
+    "f77",
+    "f95",
+    "f03",
+    "f08",
+    "ftn",
+    "dpr",
+    "lpr",
+    "dpk",
+    "bi",
+    "bat",
+    "cmd",
+    "mod",
+    "def",
+    "st",
+    "pro",
+    "sml",
+    "sig",
+    "inc",
+    "vbs",
 ];
 
 /// The ends of the names of files of code, for the store to read them again: `.rs`, `/Makefile`.
@@ -292,7 +349,10 @@ const LANGUAGES: &[(&str, &str)] = &[
     ("vim", "vim"),
     ("wasm", "wat wast"),
     ("x86asm", "asm nasm"),
-    ("xml", "xml xsd xsl xslt svg plist rss atom xaml csproj vbproj fsproj vcxproj props targets resx wsdl kml gpx vue"),
+    (
+        "xml",
+        "xml xsd xsl xslt svg plist rss atom xaml csproj vbproj fsproj vcxproj props targets resx wsdl kml gpx vue",
+    ),
     ("xquery", "xq xquery"),
     ("yaml", "yaml yml"),
     ("zig", "zig zon"),
@@ -385,10 +445,14 @@ pub fn language(path: &str, head: &str) -> Option<&'static str> {
 }
 
 /// The extensions two languages share, which `sniff` decides by the text.
-pub const SHARED: &[&str] = &["mod", "def", "pro", "v", "s", "inc", "m", "pl", "pp", "fs", "bas", "cl"];
+pub const SHARED: &[&str] = &[
+    "mod", "def", "pro", "v", "s", "inc", "m", "pl", "pp", "fs", "bas", "cl",
+];
 
 /// The grammars `sniff` can name besides those in `LANGUAGES`.
-const SNIFFED: &[&str] = &["armasm", "mipsasm", "basic", "coq", "prolog", "puppet", "matlab"];
+const SNIFFED: &[&str] = &[
+    "armasm", "mipsasm", "basic", "coq", "prolog", "puppet", "matlab",
+];
 
 /// Every grammar `language` can name, once each: the apps check they have them all.
 pub fn languages() -> Vec<&'static str> {
@@ -419,18 +483,32 @@ fn sniff(ext: &str, head: &str) -> Option<Option<&'static str>> {
             && has(&[":-", "?-"]))
         .then_some("prolog"),
         // Coq's proofs, or Verilog.
-        "v" => Some(if has(&["Theorem ", "Lemma ", "Proof.", "Qed.", "Require Import", "Inductive "]) {
-            "coq"
-        } else {
-            "verilog"
-        }),
+        "v" => Some(
+            if has(&[
+                "Theorem ",
+                "Lemma ",
+                "Proof.",
+                "Qed.",
+                "Require Import",
+                "Inductive ",
+            ]) {
+                "coq"
+            } else {
+                "verilog"
+            },
+        ),
         // GNU assembler: ARM, MIPS or x86.
         "s" => Some(
-            if has(&["%eax", "%rax", "%rsp", "%esp", "movl", "movq", "pushq", " rax", " eax", " rsp", " rbp", " esp", " ebp", "qword", "dword"]) {
+            if has(&[
+                "%eax", "%rax", "%rsp", "%esp", "movl", "movq", "pushq", " rax", " eax", " rsp",
+                " rbp", " esp", " ebp", "qword", "dword",
+            ]) {
                 "x86asm"
             } else if has(&["$sp", "$ra", "addiu", "$t0", "$a0", "syscall"]) {
                 "mipsasm"
-            } else if has(&["ldr ", "str ", "bl ", "bx ", " x0", " r0", " w0", "adrp", ".arm", ".thumb"]) {
+            } else if has(&[
+                "ldr ", "str ", "bl ", "bx ", " x0", " r0", " w0", "adrp", ".arm", ".thumb",
+            ]) {
                 "armasm"
             } else {
                 "x86asm"
@@ -449,39 +527,69 @@ fn sniff(ext: &str, head: &str) -> Option<Option<&'static str>> {
             }
         }
         // Objective-C or MATLAB.
-        "m" => Some(if has(&["@interface", "@implementation", "#import", "#include", "@end"]) {
-            "objectivec"
-        } else if starts(&["function ", "%", "end"]) || has(&["disp(", "zeros(", "fprintf("]) {
-            "matlab"
-        } else {
-            "objectivec"
-        }),
+        "m" => Some(
+            if has(&[
+                "@interface",
+                "@implementation",
+                "#import",
+                "#include",
+                "@end",
+            ]) {
+                "objectivec"
+            } else if starts(&["function ", "%", "end"]) || has(&["disp(", "zeros(", "fprintf("]) {
+                "matlab"
+            } else {
+                "objectivec"
+            },
+        ),
         // Perl or Prolog.
         "pl" => Some(
-            if !has(&["use strict", "my $", "sub ", "#!/"]) && starts(&[":-"]) || has(&[":- module", ":- use_module"]) {
+            if !has(&["use strict", "my $", "sub ", "#!/"]) && starts(&[":-"])
+                || has(&[":- module", ":- use_module"])
+            {
                 "prolog"
             } else {
                 "perl"
             },
         ),
         // Free Pascal or Puppet.
-        "pp" => Some(if has(&["unit ", "program ", "begin", "procedure ", "uses ", "UNIT ", "PROGRAM "]) {
-            "delphi"
-        } else {
-            "puppet"
-        }),
+        "pp" => Some(
+            if has(&[
+                "unit ",
+                "program ",
+                "begin",
+                "procedure ",
+                "uses ",
+                "UNIT ",
+                "PROGRAM ",
+            ]) {
+                "delphi"
+            } else {
+                "puppet"
+            },
+        ),
         // F# or a GLSL fragment shader.
-        "fs" => Some(if has(&["#version", "gl_FragColor", "uniform ", "void main"]) {
-            "glsl"
-        } else {
-            "fsharp"
-        }),
+        "fs" => Some(
+            if has(&["#version", "gl_FragColor", "uniform ", "void main"]) {
+                "glsl"
+            } else {
+                "fsharp"
+            },
+        ),
         // Line-numbered BASIC, or Visual Basic and its kin (QuickBASIC, FreeBASIC).
-        "bas" => Some(if head.lines().filter(|l| !l.trim().is_empty()).take(5).all(|l| l.trim_start().starts_with(|c: char| c.is_ascii_digit())) && !head.trim().is_empty() {
-            "basic"
-        } else {
-            "vbnet"
-        }),
+        "bas" => Some(
+            if head
+                .lines()
+                .filter(|l| !l.trim().is_empty())
+                .take(5)
+                .all(|l| l.trim_start().starts_with(|c: char| c.is_ascii_digit()))
+                && !head.trim().is_empty()
+            {
+                "basic"
+            } else {
+                "vbnet"
+            },
+        ),
         // Common Lisp or OpenCL.
         "cl" => Some(if has(&["__kernel", "kernel void", "__global"]) {
             "c"
@@ -508,7 +616,10 @@ fn first_line(head: &str) -> Option<&'static str> {
     let lower = line.to_ascii_lowercase();
     if lower.starts_with("<?php") {
         Some("php")
-    } else if lower.starts_with("<?xml") || lower.starts_with("<!doctype html") || lower.starts_with("<html") {
+    } else if lower.starts_with("<?xml")
+        || lower.starts_with("<!doctype html")
+        || lower.starts_with("<html")
+    {
         Some("xml")
     } else {
         None
@@ -1081,7 +1192,14 @@ pub fn items(text: &str, path: &str) -> Vec<(usize, usize, String)> {
 /// one deeper on every line would otherwise recurse as deep as it is long and overflow the stack.
 const DEEPEST: usize = 64;
 
-fn nest(ls: &[Line], a: usize, b: usize, outer: &str, depth: usize, out: &mut Vec<(usize, usize, String)>) {
+fn nest(
+    ls: &[Line],
+    a: usize,
+    b: usize,
+    outer: &str,
+    depth: usize,
+    out: &mut Vec<(usize, usize, String)>,
+) {
     if depth > DEEPEST {
         return;
     }
@@ -1097,7 +1215,9 @@ fn nest(ls: &[Line], a: usize, b: usize, outer: &str, depth: usize, out: &mut Ve
     for (i, &s) in starts.iter().enumerate() {
         let mut e = starts.get(i + 1).copied().unwrap_or(b);
         // Not the blank lines after it, nor the end of the block it is in.
-        while e > s + 1 && (ls[e - 1].blank() || is_closer(ls[e - 1].text) && ls[e - 1].level() < level) {
+        while e > s + 1
+            && (ls[e - 1].blank() || is_closer(ls[e - 1].text) && ls[e - 1].level() < level)
+        {
             e -= 1;
         }
         let own = name_of(ls, s, e);
@@ -1106,8 +1226,15 @@ fn nest(ls: &[Line], a: usize, b: usize, outer: &str, depth: usize, out: &mut Ve
             out.push((s, e, name.clone()));
         }
         // What is inside: the lines deeper than the item's first one.
-        let Some(head) = (s..e).find(|&j| !ls[j].blank() && !is_note(ls[j].text)) else { continue };
-        let first = (head + 1..e).find(|&j| !ls[j].blank() && !is_note(ls[j].text) && !is_closer(ls[j].text) && ls[j].level() > ls[head].level());
+        let Some(head) = (s..e).find(|&j| !ls[j].blank() && !is_note(ls[j].text)) else {
+            continue;
+        };
+        let first = (head + 1..e).find(|&j| {
+            !ls[j].blank()
+                && !is_note(ls[j].text)
+                && !is_closer(ls[j].text)
+                && ls[j].level() > ls[head].level()
+        });
         if let Some(first) = first {
             nest(ls, first, e, &name, depth + 1, out);
         }
@@ -1120,7 +1247,13 @@ pub fn item_at(text: &str, path: &str, at: usize) -> Option<(usize, usize, Strin
         .into_iter()
         .filter(|(a, b, _)| (*a..*b).contains(&at))
         // A variable inside a function is not what is asked about: the function is.
-        .filter(|(_, _, name)| name.rsplit_once(" › ").is_none_or(|(_, last)| !["let ", "const ", "var ", "val "].iter().any(|w| last.starts_with(w))))
+        .filter(|(_, _, name)| {
+            name.rsplit_once(" › ").is_none_or(|(_, last)| {
+                !["let ", "const ", "var ", "val "]
+                    .iter()
+                    .any(|w| last.starts_with(w))
+            })
+        })
         .min_by_key(|(a, b, _)| b - a)
 }
 
@@ -1722,8 +1855,14 @@ mod tests {
     #[test]
     fn the_item_at_a_line_is_its_function_not_a_variable_in_it() {
         let text = "impl Engine {\n    fn burn(&mut self) {\n        let used = 1;\n        used\n    }\n}\n";
-        assert_eq!(item_at(text, "e.rs", 2), Some((1, 5, "impl Engine › fn burn".into())));
-        assert_eq!(item_at(text, "e.rs", 0).map(|i| i.2), Some("impl Engine".into()));
+        assert_eq!(
+            item_at(text, "e.rs", 2),
+            Some((1, 5, "impl Engine › fn burn".into()))
+        );
+        assert_eq!(
+            item_at(text, "e.rs", 0).map(|i| i.2),
+            Some("impl Engine".into())
+        );
         assert_eq!(item_at("just words\n", "notes.txt", 0), None);
     }
 
@@ -1734,7 +1873,12 @@ mod tests {
         let text: String = (0..20_000).map(|i| format!("fn f{i}() {{\n")).collect();
         let found = std::thread::Builder::new()
             .stack_size(2 << 20)
-            .spawn(move || (items(&text, "deep.rs").len(), item_at(&text, "deep.rs", 19_999).map(|i| i.0)))
+            .spawn(move || {
+                (
+                    items(&text, "deep.rs").len(),
+                    item_at(&text, "deep.rs", 19_999).map(|i| i.0),
+                )
+            })
             .unwrap()
             .join()
             .expect("no stack overflow");
@@ -2063,7 +2207,11 @@ mod tests {
         let text = "pub fn a() {\n}\n\npub fn b() {\n}\n";
         assert!(signatures(text, "x.rs", 0).is_empty(), "no room, no items");
         assert_eq!(signatures(text, "x.rs", 1), ["pub fn a()", "…"]);
-        assert_eq!(signatures(text, "x.rs", 2), ["pub fn a()", "pub fn b()"], "none cut");
+        assert_eq!(
+            signatures(text, "x.rs", 2),
+            ["pub fn a()", "pub fn b()"],
+            "none cut"
+        );
     }
 
     #[test]
@@ -2103,27 +2251,64 @@ mod tests {
     #[test]
     fn a_file_gets_its_grammar_by_name_extension_text_and_first_line() {
         let l = |path: &str, head: &str| language(path, head);
-        assert_eq!(l("/src/PAYROLL.CBL", "       IDENTIFICATION DIVISION."), Some("cobol"));
+        assert_eq!(
+            l("/src/PAYROLL.CBL", "       IDENTIFICATION DIVISION."),
+            Some("cobol")
+        );
         assert_eq!(l("orbit.f77", "      PROGRAM ORBIT"), Some("fortran"));
         assert_eq!(l("a/Makefile", ""), Some("makefile"));
         assert_eq!(l("go.mod", "module example.com/x"), Some("plaintext"));
-        assert_eq!(l("Coroutines.mod", "MODULE Coroutines;\nBEGIN\nEND Coroutines."), Some("delphi"));
+        assert_eq!(
+            l(
+                "Coroutines.mod",
+                "MODULE Coroutines;\nBEGIN\nEND Coroutines."
+            ),
+            Some("delphi")
+        );
         assert_eq!(l("strange.mod", "nothing to say"), None);
-        assert_eq!(l("family.pro", ":- dynamic parent/2.\nparent(tom, bob)."), Some("prolog"));
+        assert_eq!(
+            l("family.pro", ":- dynamic parent/2.\nparent(tom, bob)."),
+            Some("prolog")
+        );
         assert_eq!(l("app.pro", "QT += widgets\nSOURCES += main.cpp"), None);
-        assert_eq!(l("adder.v", "module adder(input a, output b);\nendmodule"), Some("verilog"));
-        assert_eq!(l("Nat.v", "Require Import Arith.\nTheorem plus_0 : forall n, n + 0 = n.\nProof. Qed."), Some("coq"));
-        assert_eq!(l("boot.s", "_start:\n    ldr x0, =msg\n    bl puts"), Some("armasm"));
+        assert_eq!(
+            l("adder.v", "module adder(input a, output b);\nendmodule"),
+            Some("verilog")
+        );
+        assert_eq!(
+            l(
+                "Nat.v",
+                "Require Import Arith.\nTheorem plus_0 : forall n, n + 0 = n.\nProof. Qed."
+            ),
+            Some("coq")
+        );
+        assert_eq!(
+            l("boot.s", "_start:\n    ldr x0, =msg\n    bl puts"),
+            Some("armasm")
+        );
         assert_eq!(l("boot.s", "    movq %rsp, %rbp"), Some("x86asm"));
-        assert_eq!(l("boot.s", "    .intel_syntax noprefix\n    mov rax, 60\n    syscall"), Some("x86asm"), "Intel syntax");
+        assert_eq!(
+            l(
+                "boot.s",
+                "    .intel_syntax noprefix\n    mov rax, 60\n    syscall"
+            ),
+            Some("x86asm"),
+            "Intel syntax"
+        );
         assert_eq!(l("lib.inc", "<?php echo 1;"), Some("php"));
-        assert_eq!(l("rules.pl", ":- initialization(main).\nmain :- write(hi)."), Some("prolog"));
+        assert_eq!(
+            l("rules.pl", ":- initialization(main).\nmain :- write(hi)."),
+            Some("prolog")
+        );
         assert_eq!(l("tool.pl", "use strict;\nmy $x = 1;"), Some("perl"));
         assert_eq!(l("old.bas", "10 PRINT \"HI\"\n20 GOTO 10"), Some("basic"));
         assert_eq!(l("form.bas", "Sub Main()\nEnd Sub"), Some("vbnet"));
         assert_eq!(l("light.fs", "#version 330\nvoid main() {}"), Some("glsl"));
         assert_eq!(l("Prog.fs", "let x = 1"), Some("fsharp"));
-        assert_eq!(l("run", "#!/usr/bin/env -S python3 -u\nprint(1)"), Some("python"));
+        assert_eq!(
+            l("run", "#!/usr/bin/env -S python3 -u\nprint(1)"),
+            Some("python")
+        );
         assert_eq!(l("run", "#!/bin/sh\necho"), Some("bash"));
         assert_eq!(l("feed", "<?xml version=\"1.0\"?>"), Some("xml"));
         assert_eq!(l("notes", "just words"), None);

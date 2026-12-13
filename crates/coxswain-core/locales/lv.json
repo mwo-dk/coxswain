@@ -5731,5 +5731,11 @@
  "plugins.picture_too_large": "attēls ir par lielu priekšskatījumam ({size})",
  "plugins.more_columns": "vēl {n} kolonnas",
  "disk.report.error.plugin": "šis spraudnis piecreiz cieta neveiksmi: līdz nākamajai pārlūkošanai tas vairs nelasa failus",
- "disk.report.error.plugins_unknown": "spraudņu izvēles nevarēja nolasīt: faili, ko lasa spraudņi, paliek, kā ir"
+ "disk.report.error.plugins_unknown": "spraudņu izvēles nevarēja nolasīt: faili, ko lasa spraudņi, paliek, kā ir",
+ "preview.open_again": "Atvērt vēlreiz",
+ "preview.desktop_only": "Tikai darbvirsmas lietotne",
+ "preview.may_propose": "Var ierosināt failu izmaiņas",
+ "preview.save": "Saglabāt",
+ "preview.discard": "Atmest",
+ "preview.at_least": "vismaz {count}"
 }

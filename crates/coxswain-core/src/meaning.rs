@@ -179,7 +179,9 @@ pub(crate) fn fetch(dir: &std::path::Path, files: &[Pinned], p: &Progress) -> io
             if got > len {
                 drop(out);
                 let _ = std::fs::remove_file(&part);
-                return Err(io::Error::other(format!("{name}: longer than the file expected")));
+                return Err(io::Error::other(format!(
+                    "{name}: longer than the file expected"
+                )));
             }
             hash.update(&buf[..n]);
             out.write_all(&buf[..n])?;
@@ -1216,7 +1218,10 @@ pub fn instruct(
     if cfg.ask_model.is_empty() {
         return Err("no chat model is set for Ask".into());
     }
-    let cfg = &crate::config::SearchConfig { ask_think: false, ..cfg.clone() };
+    let cfg = &crate::config::SearchConfig {
+        ask_think: false,
+        ..cfg.clone()
+    };
     let s = Server::new(cfg);
     let quiet = s.openai && no_think_by_word(&cfg.ask_model);
     let messages = vec![
@@ -1673,7 +1678,9 @@ pub fn every_passage(text: &str, path: &str) -> Vec<(Passage, bool)> {
     if all.is_empty() {
         all = prose(text, markdown);
     }
-    all.into_iter().filter_map(|(p, starts)| Some((kept(p)?, starts))).collect()
+    all.into_iter()
+        .filter_map(|(p, starts)| Some((kept(p)?, starts)))
+        .collect()
 }
 
 /// Prose in passages of about `WORDS` words, with whether each starts a section.
@@ -1732,7 +1739,10 @@ impl Prose {
         let mut words = line;
         // A `# comment` in a fenced block of code is no heading.
         self.code ^= self.markdown && (line.starts_with("```") || line.starts_with("~~~"));
-        let heading = self.markdown && !self.code && (1..=6).contains(&hashes) && line[hashes..].starts_with(' ');
+        let heading = self.markdown
+            && !self.code
+            && (1..=6).contains(&hashes)
+            && line[hashes..].starts_with(' ');
         if heading {
             self.flush(0, emit);
             self.heading = line[hashes..].trim().to_string();
@@ -1999,8 +2009,15 @@ mod tests {
         b.line(&format!("{word} {word}"), &mut |p, _| got.push(p));
         assert!(b.cur.iter().all(|w| w.len() <= super::CHARS));
         b.end(&mut |p, _| got.push(p));
-        let kept: Vec<_> = got.into_iter().filter_map(super::kept).map(|p| p.text).collect();
-        assert_eq!(kept, [word[..word.floor_char_boundary(super::CHARS)].to_string()]);
+        let kept: Vec<_> = got
+            .into_iter()
+            .filter_map(super::kept)
+            .map(|p| p.text)
+            .collect();
+        assert_eq!(
+            kept,
+            [word[..word.floor_char_boundary(super::CHARS)].to_string()]
+        );
     }
 
     #[test]
@@ -2941,9 +2958,14 @@ mod tests {
     /// too, with blank lines and paragraphs, as prose and as code read as prose.
     #[test]
     fn passages_of_a_file_read_line_by_line_are_those_of_its_text() {
-        let d = std::env::temp_dir().join(format!("coxswain-passages-stream-{}", std::process::id()));
+        let d =
+            std::env::temp_dir().join(format!("coxswain-passages-stream-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
-        for (name, n) in [("short.txt", 30usize), ("long.txt", 4000), ("long.csv", 9000)] {
+        for (name, n) in [
+            ("short.txt", 30usize),
+            ("long.txt", 4000),
+            ("long.csv", 9000),
+        ] {
             let text: String = (0..n)
                 .map(|i| match i % 7 {
                     0 => "\n\n".to_string(),
@@ -2956,7 +2978,10 @@ mod tests {
             let path = p.to_string_lossy().into_owned();
             let body = crate::extract::plain::tidied(&p, false).unwrap();
             let want = passages(&body, &path);
-            let got = passages_streamed(&path, &mut |f| crate::extract::plain::each_line(&p, false, f).is_some()).unwrap();
+            let got = passages_streamed(&path, &mut |f| {
+                crate::extract::plain::each_line(&p, false, f).is_some()
+            })
+            .unwrap();
             assert_eq!(got, want, "{name}");
         }
         std::fs::remove_dir_all(d).unwrap();

@@ -52,7 +52,10 @@ fn exists(p: &Path) -> bool {
 }
 
 fn taken(p: &Path) -> io::Error {
-    io::Error::new(io::ErrorKind::AlreadyExists, crate::t!("split.taken", "name" => p.file_name().unwrap_or_default().to_string_lossy()))
+    io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        crate::t!("split.taken", "name" => p.file_name().unwrap_or_default().to_string_lossy()),
+    )
 }
 
 /// What a split made.
@@ -64,12 +67,22 @@ pub struct Split {
 
 /// Copy `n` bytes from `r` to `w` (all of it when `n` is `None`), hashing them, a megabyte at a
 /// time; `read` hears each piece.
-fn copy(r: &mut impl Read, w: &mut impl Write, n: Option<u64>, h: &mut sha2::Sha256, stop: &AtomicBool, read: &mut impl FnMut(u64)) -> io::Result<u64> {
+fn copy(
+    r: &mut impl Read,
+    w: &mut impl Write,
+    n: Option<u64>,
+    h: &mut sha2::Sha256,
+    stop: &AtomicBool,
+    read: &mut impl FnMut(u64),
+) -> io::Result<u64> {
     let mut buf = vec![0u8; MB as usize];
     let mut done = 0u64;
     loop {
         if stop.load(Ordering::Relaxed) {
-            return Err(io::Error::new(io::ErrorKind::Interrupted, crate::t!("split.stopped")));
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                crate::t!("split.stopped"),
+            ));
         }
         let want = n.map_or(buf.len() as u64, |n| (n - done).min(buf.len() as u64)) as usize;
         if want == 0 {
@@ -99,17 +112,31 @@ const MOST_PARTS: u64 = 100_000;
 /// Cut `file` into parts of `size` bytes beside it, and write `file.sha256` of the whole. Refused
 /// when a part's name or the list's is taken, the file fits in one part, or it would take more
 /// than `MOST_PARTS`. A stopped or failed split removes what it made.
-pub fn split(file: &Path, size: u64, stop: &AtomicBool, mut at: impl FnMut(&Progress)) -> io::Result<Split> {
+pub fn split(
+    file: &Path,
+    size: u64,
+    stop: &AtomicBool,
+    mut at: impl FnMut(&Progress),
+) -> io::Result<Split> {
     let len = fs::metadata(file)?.len();
     if size == 0 || len <= size {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, crate::t!("split.too_small", "size" => crate::settings::human(len))));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            crate::t!("split.too_small", "size" => crate::settings::human(len)),
+        ));
     }
     let n = len.div_ceil(size);
     // A size typed without its unit ("1" for a byte): billions of parts, a list that would not
     // fit in memory and a folder of tiny files. More than this is no split anyone meant.
     if n > MOST_PARTS {
-        let (parts, most) = (crate::settings::count(n as usize), crate::settings::count(MOST_PARTS as usize));
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, crate::t!("split.too_many", "parts" => parts, "most" => most)));
+        let (parts, most) = (
+            crate::settings::count(n as usize),
+            crate::settings::count(MOST_PARTS as usize),
+        );
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            crate::t!("split.too_many", "parts" => parts, "most" => most),
+        ));
     }
     let n = n as usize;
     let digits = n.to_string().len().max(3);
@@ -124,11 +151,24 @@ pub fn split(file: &Path, size: u64, stop: &AtomicBool, mut at: impl FnMut(&Prog
     let r = (|| {
         let mut src = File::open(file)?;
         let mut h = sha2::Sha256::new();
-        let mut p = Progress { all: n, total: len, ..Default::default() };
+        let mut p = Progress {
+            all: n,
+            total: len,
+            ..Default::default()
+        };
         for (i, path) in parts.iter().enumerate() {
-            (p.at, p.name) = (i, path.file_name().unwrap_or_default().to_string_lossy().into_owned());
+            (p.at, p.name) = (
+                i,
+                path.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+            );
             at(&p);
-            let mut out = fs::OpenOptions::new().write(true).create_new(true).open(path)?;
+            let mut out = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(path)?;
             made.push(path.clone());
             copy(&mut src, &mut out, Some(size), &mut h, stop, &mut |k| {
                 p.done += k;
@@ -137,7 +177,10 @@ pub fn split(file: &Path, size: u64, stop: &AtomicBool, mut at: impl FnMut(&Prog
             out.sync_all()?;
         }
         let name = file.file_name().unwrap_or_default().to_string_lossy();
-        let mut f = fs::OpenOptions::new().write(true).create_new(true).open(&sums)?;
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&sums)?;
         made.push(sums.clone());
         f.write_all(format!("{}  {name}\n", hex(h)).as_bytes())?;
         f.sync_all()
@@ -153,15 +196,23 @@ pub fn split(file: &Path, size: u64, stop: &AtomicBool, mut at: impl FnMut(&Prog
 pub fn joins_into(first: &Path) -> Option<PathBuf> {
     let name = first.file_name()?.to_str()?;
     let (stem, n) = name.rsplit_once('.')?;
-    (n.len() >= 3 && n.bytes().all(|b| b.is_ascii_digit()) && n.parse::<u32>() == Ok(1) && !stem.is_empty())
-        .then(|| first.with_file_name(stem))
+    (n.len() >= 3
+        && n.bytes().all(|b| b.is_ascii_digit())
+        && n.parse::<u32>() == Ok(1)
+        && !stem.is_empty())
+    .then(|| first.with_file_name(stem))
 }
 
 /// The parts that follow `first`, in order: `.001`, `.002` … while they are there.
 pub fn parts_of(first: &Path) -> Vec<PathBuf> {
-    let Some(target) = joins_into(first) else { return vec![] };
+    let Some(target) = joins_into(first) else {
+        return vec![];
+    };
     let digits = first.extension().map_or(3, |e| e.len());
-    (1..).map(|i| part(&target, i, digits)).take_while(|p| fs::metadata(p).is_ok_and(|m| m.is_file())).collect()
+    (1..)
+        .map(|i| part(&target, i, digits))
+        .take_while(|p| fs::metadata(p).is_ok_and(|m| m.is_file()))
+        .collect()
 }
 
 /// What a join made, and whether it matches `name.sha256` (`None`: there is none, or it does not
@@ -176,26 +227,60 @@ pub struct Joined {
 /// Join `first` and the parts after it into the file they were cut from, beside them. A file of
 /// that name is replaced only with `replace`. Written beside it under another name first, so a
 /// stopped or failed join leaves the old file (or none) as it was.
-pub fn join(first: &Path, replace: bool, stop: &AtomicBool, mut at: impl FnMut(&Progress)) -> io::Result<Joined> {
-    let target = joins_into(first).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, crate::t!("split.not_first")))?;
+pub fn join(
+    first: &Path,
+    replace: bool,
+    stop: &AtomicBool,
+    mut at: impl FnMut(&Progress),
+) -> io::Result<Joined> {
+    let target = joins_into(first)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, crate::t!("split.not_first")))?;
     if exists(&target) && !replace {
         return Err(taken(&target));
     }
     let parts = parts_of(first);
-    let total = parts.iter().filter_map(|p| fs::metadata(p).ok()).map(|m| m.len()).sum();
-    let name = target.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let total = parts
+        .iter()
+        .filter_map(|p| fs::metadata(p).ok())
+        .map(|m| m.len())
+        .sum();
+    let name = target
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
     let tmp = target.with_file_name(format!(".{name}.coxswain-join-{}.tmp", std::process::id()));
     let mut h = sha2::Sha256::new();
     let r = (|| {
-        let mut out = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-        let mut p = Progress { all: parts.len(), total, ..Default::default() };
+        let mut out = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)?;
+        let mut p = Progress {
+            all: parts.len(),
+            total,
+            ..Default::default()
+        };
         for (i, path) in parts.iter().enumerate() {
-            (p.at, p.name) = (i, path.file_name().unwrap_or_default().to_string_lossy().into_owned());
+            (p.at, p.name) = (
+                i,
+                path.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+            );
             at(&p);
-            copy(&mut File::open(path)?, &mut out, None, &mut h, stop, &mut |k| {
-                p.done += k;
-                at(&p);
-            })?;
+            copy(
+                &mut File::open(path)?,
+                &mut out,
+                None,
+                &mut h,
+                stop,
+                &mut |k| {
+                    p.done += k;
+                    at(&p);
+                },
+            )?;
         }
         out.sync_all()?;
         fs::rename(&tmp, &target)
@@ -210,9 +295,17 @@ pub fn join(first: &Path, replace: bool, stop: &AtomicBool, mut at: impl FnMut(&
     let list = PathBuf::from(list);
     let matches = fs::read_to_string(&list)
         .ok()
-        .and_then(|text| checksum::parse(&text, &list).into_iter().find(|e| e.name == name && e.algo == Algo::Sha256))
+        .and_then(|text| {
+            checksum::parse(&text, &list)
+                .into_iter()
+                .find(|e| e.name == name && e.algo == Algo::Sha256)
+        })
         .map(|e| e.hash == hex(h));
-    Ok(Joined { path: target, parts: parts.len(), matches })
+    Ok(Joined {
+        path: target,
+        parts: parts.len(),
+        matches,
+    })
 }
 
 #[cfg(test)]
@@ -227,12 +320,24 @@ mod tests {
         fs::write(&f, &data).unwrap();
         let no = AtomicBool::new(false);
         let s = split(&f, MB, &no, |_| {}).unwrap();
-        assert_eq!(s.parts.iter().map(|p| p.file_name().unwrap().to_str().unwrap()).collect::<Vec<_>>(), ["big.bin.001", "big.bin.002", "big.bin.003"]);
+        assert_eq!(
+            s.parts
+                .iter()
+                .map(|p| p.file_name().unwrap().to_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["big.bin.001", "big.bin.002", "big.bin.003"]
+        );
         assert_eq!(fs::metadata(&s.parts[2]).unwrap().len(), 2_500_000 - 2 * MB);
         // Parts are never written over.
-        assert_eq!(split(&f, MB, &no, |_| {}).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(
+            split(&f, MB, &no, |_| {}).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
         // The joined file is not written over without asking.
-        assert_eq!(join(&s.parts[0], false, &no, |_| {}).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(
+            join(&s.parts[0], false, &no, |_| {}).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
         fs::remove_file(&f).unwrap();
         assert_eq!(joins_into(&s.parts[0]), Some(f.clone()));
         assert!(joins_into(&s.parts[1]).is_none());
@@ -241,28 +346,73 @@ mod tests {
         assert_eq!(fs::read(&f).unwrap(), data);
         // A part changed: the join says it does not match.
         fs::write(&s.parts[1], vec![0u8; MB as usize]).unwrap();
-        assert_eq!(join(&s.parts[0], true, &no, |_| {}).unwrap().matches, Some(false));
+        assert_eq!(
+            join(&s.parts[0], true, &no, |_| {}).unwrap().matches,
+            Some(false)
+        );
         // Stopped: nothing is left of a split, and the file is as it was after a join.
         let g = d.join("other.bin");
         fs::write(&g, &data).unwrap();
         let yes = AtomicBool::new(true);
         assert!(split(&g, MB, &yes, |_| {}).is_err());
-        assert_eq!(fs::read_dir(&*d).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with("other")).count(), 1);
+        assert_eq!(
+            fs::read_dir(&*d)
+                .unwrap()
+                .filter(|e| e
+                    .as_ref()
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("other"))
+                .count(),
+            1
+        );
         let before = fs::read(&f).unwrap();
         assert!(join(&s.parts[0], true, &yes, |_| {}).is_err());
         assert_eq!(fs::read(&f).unwrap(), before);
-        assert!(split(&g, 10 * MB, &no, |_| {}).is_err(), "it fits in one part");
+        assert!(
+            split(&g, 10 * MB, &no, |_| {}).is_err(),
+            "it fits in one part"
+        );
         // A byte a part (a size typed without its unit): refused before anything is written, and
         // said as too many parts, with the limit.
         let e = split(&g, 1, &no, |_| {}).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::InvalidInput);
-        assert_eq!(e.to_string(), crate::t!("split.too_many", "parts" => crate::settings::count(2_500_000), "most" => crate::settings::count(100_000)));
-        assert_eq!(fs::read_dir(&*d).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with("other")).count(), 1);
+        assert_eq!(
+            e.to_string(),
+            crate::t!("split.too_many", "parts" => crate::settings::count(2_500_000), "most" => crate::settings::count(100_000))
+        );
+        assert_eq!(
+            fs::read_dir(&*d)
+                .unwrap()
+                .filter(|e| e
+                    .as_ref()
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("other"))
+                .count(),
+            1
+        );
         // A small file just over the limit is refused the same way.
         let h = d.join("small.bin");
         fs::write(&h, vec![7u8; 100_001]).unwrap();
-        assert_eq!(split(&h, 1, &no, |_| {}).unwrap_err().to_string(), crate::t!("split.too_many", "parts" => crate::settings::count(100_001), "most" => crate::settings::count(100_000)));
-        assert_eq!(fs::read_dir(&*d).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with("small")).count(), 1);
+        assert_eq!(
+            split(&h, 1, &no, |_| {}).unwrap_err().to_string(),
+            crate::t!("split.too_many", "parts" => crate::settings::count(100_001), "most" => crate::settings::count(100_000))
+        );
+        assert_eq!(
+            fs::read_dir(&*d)
+                .unwrap()
+                .filter(|e| e
+                    .as_ref()
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("small"))
+                .count(),
+            1
+        );
     }
 
     #[test]
