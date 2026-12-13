@@ -25,8 +25,9 @@ fn children_are_later_and_shares_add_up() {
     for id in 2..5 {
         v.child(root, "", id, 0, note("a"));
     }
-    let tabs_at = v.child(root, "", 5, 0, tabs());
-    v.child(tabs_at, "First", 6, 0, note("b"));
+    let tabs_at = v.child(root, "", 5, 0, tabs()).unwrap();
+    v.child(tabs_at, "First", 6, 0, note("b")).unwrap();
+    assert_eq!(v.child(6, "", 7, 0, note("c")), None, "a note is no container");
     let v = v.finish();
     let Block::Split(s) = &v.blocks[0].block else { panic!() };
     assert_eq!(s.children, vec![1, 2, 3, 4]);
@@ -49,4 +50,15 @@ fn texts_are_cut_to_their_limits() {
     assert_eq!(l.link.unwrap().len(), MAX_LINK);
     let Block::Fields(f) = fields((0..300).map(|i| (i.to_string(), "v"))) else { panic!() };
     assert_eq!(f.len(), MAX_LIST);
+}
+
+#[test]
+fn a_split_takes_at_most_eight_and_nothing_is_left_unattached() {
+    let mut v = ViewBuilder::new("t");
+    let root = v.block(1, 0, split(true));
+    for id in 0..8 {
+        assert!(v.child(root, "", 10 + id, 0, note("a")).is_some());
+    }
+    assert_eq!(v.child(root, "", 99, 0, note("a")), None);
+    assert_eq!(v.finish().blocks.len(), 9);
 }

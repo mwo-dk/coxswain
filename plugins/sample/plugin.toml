@@ -10,6 +10,7 @@ contract = "0.2"
 kind = "wasm"
 entry = "sample.wasm"
 kinds = ["web", "blocks"]
+edits = true
 
 [[reads]]
 id = "sample"

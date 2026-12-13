@@ -561,9 +561,9 @@ interface preview {
   /// every block counts as a new revision, and the apps drop what they fetched.
   ///
   /// Caps per call: fuel, a deadline, the answer's size. Per session: memory, at most 256 MiB;
-  /// fuel, a store of 100 calls' worth that each call made for the user's input (an event or a
+  /// fuel, a store of 100 calls' worth that each event the user makes (not a tick, not a
   /// fetch) fills up again, so normal use never empties it and a plugin busy for ever on ticks
-  /// does. At most 4 preview sessions of one plugin at once; text sessions for Find and Ask
+  /// or fetches does. At most 4 preview sessions of one plugin at once; text sessions for Find and Ask
   /// (`open-text`) are counted apart, at most one a search thread. A cap passed ends the session
   /// with a message, and the preview says why.
   resource session {

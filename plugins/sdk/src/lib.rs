@@ -435,11 +435,21 @@ impl ViewBuilder {
     }
 
     /// Adds a block under the container at `parent` (a split, which then shares its space
-    /// evenly; or tabs, with the tab's `label`); its index.
-    pub fn child(&mut self, parent: u32, label: &str, id: u32, revision: u32, block: Block) -> u32 {
+    /// evenly, at most 8; or tabs, with the tab's `label`); its index. None, and nothing added,
+    /// when `parent` is no container or a split already has 8: a block no container holds would
+    /// break the view.
+    pub fn child(&mut self, parent: u32, label: &str, id: u32, revision: u32, block: Block) -> Option<u32> {
+        let takes = match self.view.blocks.get(parent as usize).map(|p| &p.block) {
+            Some(Block::Split(s)) => s.children.len() < MAX_SPLIT,
+            Some(Block::Tabs(t)) => t.children.len() < MAX_LIST,
+            _ => false,
+        };
+        if !takes {
+            return None;
+        }
         let at = self.block(id, revision, block);
         match self.view.blocks.get_mut(parent as usize).map(|p| &mut p.block) {
-            Some(Block::Split(s)) if s.children.len() < MAX_SPLIT => {
+            Some(Block::Split(s)) => {
                 s.children.push(at);
                 let n = s.children.len() as u8;
                 s.shares = (0..n).map(|i| 100 / n + u8::from(i < 100 % n)).collect();
@@ -450,7 +460,7 @@ impl ViewBuilder {
             }
             _ => {}
         }
-        at
+        Some(at)
     }
 
     /// A line for the status bar.

@@ -655,9 +655,9 @@ impl Plugin {
 
 }
 
-/// The calls' worth of fuel a session holds: each call for the user's input (an event, a scroll's
-/// fetch) fills it up again, so normal use never empties it; a plugin busy for ever on ticks
-/// does (`docs/plugins/interactive.md`, "Sessions and caps").
+/// The calls' worth of fuel a session holds: each event the user makes (not a tick, not a
+/// fetch, which a redraw makes too) fills it up again, so normal use never empties it; a plugin
+/// busy for ever on ticks or fetches does (`docs/plugins/interactive.md`, "Sessions and caps").
 pub(super) const TANK_CALLS: u64 = 100;
 
 /// One running instance of a plugin: a preview session's, or a text session's for Find and Ask.

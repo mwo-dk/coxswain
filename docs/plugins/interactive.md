@@ -2,13 +2,14 @@
 
 # Interactive previews, one contract
 
-> **A design, not built.** This page records how previews will work after
-> [#1325](https://github.com/mwo-dk/coxswain/issues/1325), for the owner to read before any code is
-> written. It follows the ten decisions taken in the design interview of 10 December 2026, which
-> are binding. Where it differs from [The plugin design](design.md) or [The contract,
-> plugin.wit](contract.md), this page is the newer word. The draft contract is
-> [`crates/coxswain-core/wit/preview.wit`](../../crates/coxswain-core/wit/preview.wit); a build
-> with `--features plugins` parses it, and nothing binds it yet.
+> **A design, being built.** This page records how previews work after
+> [#1325](https://github.com/mwo-dk/coxswain/issues/1325). It follows the ten decisions taken in
+> the design interview of 10 December 2026, which are binding. Where it differs from [The plugin
+> design](design.md), this page is the newer word. The contract,
+> [`crates/coxswain-core/wit/preview.wit`](../../crates/coxswain-core/wit/preview.wit), is built
+> for plugins: both apps built with `--features plugins` run plugins on it
+> ([The contract, preview.wit](contract.md) says how it is today). The parts of #1325 for
+> Coxswain's own previews are built one by one.
 
 A preview is interactive, for any file type. It opens a session on a file, shows a view, and
 answers each thing the user does (a step, a pick, a click, a move) with the next view. One
@@ -308,13 +309,14 @@ scroll's fetch included, reopens the session with it, so the user comes back whe
 without noticing; every block then counts as a new revision. A session stopped by a cap does not
 reopen by itself: the preview says why, with an **Open again** button.
 
-Plugins run as today's 0.1 plugins do, in the apps' child process with its deadline and memory
-limit (`plugins/run.rs`), one instance a session.
+Plugins run in the app's process, one sealed instance a session, each call on a thread of its
+own; they are compiled once, in a child process with its deadline and memory limit
+(`plugins/cache.rs`).
 
 | Cap | Per call | Per session |
 |---|---|---|
-| Fuel | As 0.1 (`limits.fuel`), reads costing fuel by their bytes | A store of 100 calls' worth, filled up again by each call made for the user's input (an event or a scroll's fetch): normal use never empties it; a plugin busy for ever on ticks does |
-| Time | The 0.1 deadline | 5 minutes with no user event |
+| Fuel | `limits.fuel`, reads costing fuel by their bytes | A store of 100 calls' worth, filled up again by each user event and each open, not by ticks or fetches: normal use never empties it; a plugin busy for ever on ticks does |
+| Time | `limits.deadline`, 10 seconds | 5 minutes with no user event |
 | Memory | | The instance's memory, at most 256 MiB; at most 4 preview sessions of one plugin at once, and text sessions for Find and Ask counted apart, one a search thread |
 | Answer | 64 MiB of strings and bytes, 1,000,000 strings, and each field's limit in the `.wit` | |
 
@@ -864,4 +866,4 @@ A built-in preview replaces code people use today, so it must not be slower. A p
 its caps hold it instead.
 
 ---
-[← Previous: The contract, plugin.wit](contract.md) · [Next: The security model →](security.md)
+[← Previous: The contract, preview.wit](contract.md) · [Next: The security model →](security.md)

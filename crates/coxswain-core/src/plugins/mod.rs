@@ -118,7 +118,7 @@ impl std::fmt::Display for Error {
             Error::Trap(m) => write!(f, "the plugin stopped: {m}"),
             Error::Plugin(m) => write!(f, "{m}"),
             // The first reason and how many more, in English like the rest: one short line for
-            // a preview; `--plugin test` lists them all.
+            // a preview and `--plugin test` alike.
             Error::Contract(m) => {
                 write!(f, "the plugin broke the contract")?;
                 match m.as_slice() {
