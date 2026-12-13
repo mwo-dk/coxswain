@@ -467,20 +467,56 @@ fn unsafe_deserialize(engine: &Engine, body: &[u8]) -> Result<Component, Error> 
     unsafe { Component::deserialize(engine, body) }.map_err(|e| load_error(format!("{e:#}")))
 }
 
-/// Moves the engine's epoch on every tick until the plugin is dropped: what deadlines count.
-fn tick(engine: &Engine) {
-    let weak = engine.weak();
-    let spawned = std::thread::Builder::new()
-        .name("plugin-ticks".into())
-        .spawn(move || {
-            while let Some(engine) = weak.upgrade() {
-                engine.increment_epoch();
-                drop(engine);
-                std::thread::sleep(TICK);
+/// The engines with a call in flight, one entry per call, and whether the ticker runs.
+static TICKING: std::sync::Mutex<(Vec<Engine>, bool)> = std::sync::Mutex::new((Vec::new(), false));
+
+fn ticking() -> std::sync::MutexGuard<'static, (Vec<Engine>, bool)> {
+    TICKING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A call in flight on its engine: while one is, one thread for the whole process moves each
+/// such engine's epoch on every tick, what deadlines count; it ends when no call is left.
+struct Ticked(Engine);
+
+impl Ticked {
+    fn start(engine: &Engine) -> Ticked {
+        let mut t = ticking();
+        t.0.push(engine.clone());
+        if !t.1 {
+            // Without the thread no deadline passes; fuel still ends every call.
+            t.1 = std::thread::Builder::new().name("plugin-ticks".into()).spawn(ticks).is_ok();
+        }
+        Ticked(engine.clone())
+    }
+}
+
+impl Drop for Ticked {
+    fn drop(&mut self) {
+        let mut t = ticking();
+        if let Some(at) = t.0.iter().position(|e| Engine::same(e, &self.0)) {
+            t.0.swap_remove(at);
+        }
+    }
+}
+
+fn ticks() {
+    loop {
+        // A tick first: a call's deadline counts whole ticks from when it was set.
+        std::thread::sleep(TICK);
+        {
+            let mut t = ticking();
+            if t.0.is_empty() {
+                t.1 = false;
+                return;
             }
-        });
-    // Without the thread no deadline passes; fuel still ends every call.
-    drop(spawned);
+            // Each engine once a tick, however many calls it has in flight.
+            for (i, e) in t.0.iter().enumerate() {
+                if !t.0[..i].iter().any(|o| Engine::same(o, e)) {
+                    e.increment_epoch();
+                }
+            }
+        }
+    }
 }
 
 impl Plugin {
@@ -515,6 +551,7 @@ impl Plugin {
         })?;
         let engine = engine()?;
         let key = cache::Key::new(&engine, wasm);
+        cache::sweep(&dir, &key);
         if let Some(p) = Plugin::from_cache(&engine, &dir, &key) {
             return p;
         }
@@ -545,6 +582,11 @@ impl Plugin {
                 Plugin::linked(engine, &component)
             })(),
         };
+        // The plugin removed while it compiled (`cache::forget` took the lock): what was
+        // written for it goes too. This call still gets it.
+        if got.is_ok() && lock.is_some() && !cache::still_locked(&dir, &key) {
+            cache::drop_file(&dir, &key);
+        }
         if let Err(e) = &got {
             // One that may pass is tried again (`run`'s slots say when).
             let again = matches!(e, Error::Again(_));
@@ -579,8 +621,13 @@ impl Plugin {
             .instantiate_pre(component)
             .and_then(PluginPre::new)
             .map_err(|e| load_error(format!("{e:#}")))?;
-        tick(&engine);
         Ok(Plugin { engine, pre })
+    }
+
+    /// Its calls in flight now, as the ticker counts them.
+    #[cfg(test)]
+    pub(super) fn calls_in_flight(&self) -> usize {
+        ticking().0.iter().filter(|e| Engine::same(e, &self.engine)).count()
     }
 
     /// The preview of `files[0]`, its companions after it, for the manifest's read `kind`. Runs
@@ -643,7 +690,9 @@ impl Plugin {
             .max(1);
         store.set_epoch_deadline(u64::try_from(ticks).unwrap_or(u64::MAX));
         store.epoch_deadline_trap();
+        let ticked = Ticked::start(&self.engine);
         let got = self.run(&mut store, kind);
+        drop(ticked);
         usage.fuel = limits.fuel.saturating_sub(store.get_fuel().unwrap_or(0));
         // Memories only grow, so what they hold at the end is the most they held.
         usage.memory = store.data().memory_used;

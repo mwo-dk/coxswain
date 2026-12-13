@@ -5731,5 +5731,7 @@
  "plugins.picture_too_large": "attēls ir par lielu priekšskatījumam ({size})",
  "plugins.more_columns": "vēl {n} kolonnas",
  "disk.report.error.plugin": "šis spraudnis piecreiz cieta neveiksmi: līdz nākamajai pārlūkošanai tas vairs nelasa failus",
+ "disk.report.error.plugin_time": "šis spraudnis šajā pārlūkošanā patērēja 30 sekundes: līdz nākamajai pārlūkošanai tas vairs nelasa failus",
+ "disk.report.error.plugin_load": "šis spraudnis līdz nākamajai pārlūkošanai nelasa nevienu failu",
  "disk.report.error.plugins_unknown": "spraudņu izvēles nevarēja nolasīt: faili, ko lasa spraudņi, paliek, kā ir"
 }

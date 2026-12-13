@@ -5633,5 +5633,7 @@
  "plugins.picture_too_large": "biletet er for stort til førehandsvising ({size})",
  "plugins.more_columns": "{n} kolonnar til",
  "disk.report.error.plugin": "dette tillegget feila fem gonger: det les ikkje fleire filer før neste gjennomgang",
+ "disk.report.error.plugin_time": "dette tillegget brukte 30 sekund i denne gjennomgangen: det les ikkje fleire filer før neste gjennomgang",
+ "disk.report.error.plugin_load": "dette tillegget les ingen filer før neste gjennomgang",
  "disk.report.error.plugins_unknown": "vala for tillegga kunne ikkje lesast: filer tillegga les, blir verande som dei er"
 }

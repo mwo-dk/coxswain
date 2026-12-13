@@ -5644,5 +5644,7 @@
  "plugins.picture_too_large": "the picture is too large to preview ({size})",
  "plugins.more_columns": "{n} more columns",
  "disk.report.error.plugin": "this plugin failed five times: it reads no more files until the next scan",
+ "disk.report.error.plugin_time": "this plugin took 30 seconds in this scan: it reads no more files until the next scan",
+ "disk.report.error.plugin_load": "this plugin reads no files until the next scan",
  "disk.report.error.plugins_unknown": "plugins' choices could not be read: files plugins read are left as they are"
 }
