@@ -15,8 +15,7 @@ use std::io::{BufWriter, Write};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use coxswain_core::chess::{Library, pgn, positions};
-use cozy_chess::Board;
+use coxswain_core::chess::{Library, pgn, play, positions};
 
 fn peak_mb() -> u64 {
     let s = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
@@ -34,27 +33,23 @@ fn next(s: &mut u64) -> u64 {
 /// Game `i`, the same each time.
 fn game(i: u64) -> String {
     let mut s = i.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
-    let mut b = Board::default();
+    let mut fen = pgn::START.to_string();
     let plies = 20 + next(&mut s) % 140;
     let mut moves = String::new();
     for ply in 0..plies {
-        let mut legal = vec![];
-        b.generate_moves(|ms| {
-            legal.extend(ms);
-            false
-        });
+        let mut legal = play::moves(&fen);
         if legal.is_empty() {
             break;
         }
         // The first moves from the first few of the list: games share their openings.
         let pick = if ply < 12 { (next(&mut s) % 3).min(next(&mut s) % 4) as usize % legal.len() } else { (next(&mut s) % legal.len() as u64) as usize };
-        let m = legal[pick];
+        let m = legal.swap_remove(pick);
         if ply % 2 == 0 {
             moves.push_str(&format!("{}. ", ply / 2 + 1));
         }
-        moves.push_str(&pgn::san(&b, m));
+        moves.push_str(&m.san);
         moves.push(' ');
-        b.play_unchecked(m);
+        fen = m.fen;
     }
     let result = ["1-0", "0-1", "1/2-1/2"][(next(&mut s) % 3) as usize];
     format!(

@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use coxswain_core::config::{Action, Key, KeyCode, Theme};
 use coxswain_core::preview::{
-    self as pv, Arena, Block as B, Count, Error, Event, Files, Got, GridOn, Host, Marks, Next, PictureSource, Preview, Role, Source, Step, Stop, Target, Want,
+    self as pv, Arena, Block as B, Count, Error, Event, Files, Got, GridOn, Host, Marks, Next, PictureSource, Preview, Role, Source, Step, Stop, Target, Tint, Want, Arrow,
 };
 use coxswain_core::preview_keys;
 use coxswain_core::t;
@@ -93,10 +93,10 @@ pub struct View {
     texts: Vec<String>,
     pairs: Vec<(String, String)>,
     lines: Vec<Styled>,
-    cells: Vec<(String, Marks)>,
+    cells: Vec<(String, Marks, Tint)>,
     regions: Vec<Region>,
     buttons: Vec<Button>,
-    arrows: Vec<((u32, u32), (u32, u32))>,
+    arrows: Vec<Arrow>,
     children: Vec<u32>,
     shares: Vec<u8>,
     title: String,
@@ -180,7 +180,7 @@ impl View {
             texts: a.texts.iter().take(MOST_ITEMS).map(s).collect(),
             pairs: a.pairs.iter().take(MOST_ITEMS).map(|(n, v)| (s(n), s(v))).collect(),
             lines: lines(a, &b),
-            cells: a.cells.iter().take(MOST_ITEMS).map(|c| (s(&c.symbol), c.marks)).collect(),
+            cells: a.cells.iter().take(MOST_ITEMS).map(|c| (s(&c.symbol), c.marks, c.tint)).collect(),
             regions: a.regions.iter().take(MOST_ITEMS).map(|r| Region { rect: (r.x, r.y, r.width, r.height), tip: s(&r.tip) }).collect(),
             buttons: a
                 .buttons
@@ -352,13 +352,15 @@ struct State {
     y: u32,
     /// The tab shown, when the user chose another.
     tab: Option<u32>,
+    /// A text block's wrapping, when the user switched it (**w**).
+    wrap: Option<bool>,
     page_shown: Option<(u64, Rc<View>)>,
 }
 
 impl State {
     /// Where the user is, without what was fetched: for a new revision.
     fn place(&self, revision: u32) -> State {
-        State { revision, top: self.top, cursor: self.cursor, left: self.left, x: self.x, y: self.y, tab: self.tab, ..State::default() }
+        State { revision, top: self.top, cursor: self.cursor, left: self.left, x: self.x, y: self.y, tab: self.tab, wrap: self.wrap, ..State::default() }
     }
 }
 
@@ -368,6 +370,8 @@ enum Typing {
     Prompt { button: String, prompt: String, value: String },
     Query { block: u32, value: String },
     File { prompt: String, value: String },
+    /// A line number to go to in a text block (**g**).
+    Line { block: u32, value: String },
 }
 
 /// What the app does after a key.
@@ -381,6 +385,10 @@ pub enum Outcome {
     Commands,
     /// A web address the user agreed to open in the browser.
     Browse(String),
+    /// The file previewed, in the user's pager (**p**), as the built-in viewer hands it over.
+    Pager(std::path::PathBuf),
+    /// The file previewed, in the editor of this action (Edit or EditHere), as the viewer does.
+    Edit(std::path::PathBuf, Action),
 }
 
 pub struct Viewer {
@@ -408,6 +416,8 @@ pub struct Viewer {
     ticked: Instant,
     /// A key moved something since the last draw: the draw's fetches are the user's.
     moved: bool,
+    /// Line numbers in text blocks (**l**).
+    numbers: bool,
 }
 
 fn now() -> Instant {
@@ -437,6 +447,7 @@ impl Viewer {
             said: None,
             ticked: now(),
             moved: false,
+            numbers: true,
         };
         v.refresh();
         v
@@ -559,6 +570,18 @@ impl Viewer {
             .collect()
     }
 
+    /// The file previewed, when it is one on disk: what the pager and the editor get.
+    pub fn file(&self) -> Option<std::path::PathBuf> {
+        match self.files.source(0)? {
+            Source::Path(p) => p.is_file().then_some(p),
+        }
+    }
+
+    /// Whether the focused block is text, whose keys (**g**, **l**, **w**) the menus then list.
+    pub fn text_focused(&self) -> bool {
+        self.focused().is_some_and(|(_, p)| matches!(p.block, B::Text { .. }))
+    }
+
     /// Whether the preview waits for an answer of its own (a question, a typed line, a link):
     /// a menu over it must not act behind it.
     pub fn modal(&self) -> bool {
@@ -629,7 +652,7 @@ impl Viewer {
         let picking = matches!(self.typing, Some(Typing::File { .. }));
         if let Some(typing) = &mut self.typing {
             let value = match typing {
-                Typing::Prompt { value, .. } | Typing::Query { value, .. } | Typing::File { value, .. } => value,
+                Typing::Prompt { value, .. } | Typing::Query { value, .. } | Typing::File { value, .. } | Typing::Line { value, .. } => value,
             };
             match key.code {
                 // The session that asked for a file hears it was cancelled.
@@ -649,6 +672,18 @@ impl Viewer {
                             s.hits = None;
                             s.cursor = 0;
                             s.top = 0;
+                        }
+                    }
+                    Some(Typing::Line { block, value }) => {
+                        let rev = self.placed(block).map(|(_, p)| p.revision);
+                        match (value.trim().parse::<u64>(), rev) {
+                            (Ok(line), Some(rev)) => {
+                                let s = self.state(block, rev);
+                                s.cursor = line.saturating_sub(1);
+                                // In the middle of the screen; the draw keeps it within the lines.
+                                s.top = s.cursor.saturating_sub(s.page / 2);
+                            }
+                            _ => self.said = Some(t!("viewer.not_found", "text" => value)),
                         }
                     }
                     Some(Typing::File { prompt, value }) => {
@@ -707,6 +742,17 @@ impl Viewer {
         }
         self.said = None;
         self.moved = true;
+        // The file previewed, in the pager or the editor, as the built-in viewer has them.
+        if matches!(action, Some(Action::Edit | Action::EditHere)) || (key.code == KeyCode::Char('p') && !key.ctrl && !key.alt && !key.shift) {
+            return match self.file() {
+                Some(f) if key.code == KeyCode::Char('p') => Outcome::Pager(f),
+                Some(f) => Outcome::Edit(f, action.unwrap_or(Action::Edit)),
+                None => {
+                    self.said = Some(t!("preview.no_file_here"));
+                    Outcome::Stay
+                }
+            };
+        }
         match key.code {
             KeyCode::Esc => return Outcome::Close,
             KeyCode::Tab => {
@@ -743,11 +789,15 @@ impl Viewer {
 
     /// The focused block, in the view or the page shown.
     fn focused(&self) -> Option<(Rc<View>, pv::Placed)> {
-        let id = self.focus?;
+        self.placed(self.focus?)
+    }
+
+    /// A block by its id, in the view or a page shown, with the view it is in.
+    fn placed(&self, id: u32) -> Option<(Rc<View>, pv::Placed)> {
         if let Some(p) = self.view.blocks.iter().find(|p| p.id == id) {
             return Some((self.view.clone(), p.clone()));
         }
-        self.states.values().filter_map(|s| s.page_shown.as_ref()).find_map(|(_, v)| v.blocks.iter().find(|p| p.id == id).map(|p| (v.clone(), p.clone())))
+        self.pages().into_iter().find_map(|v| v.blocks.iter().find(|p| p.id == id).cloned().map(|p| (v.clone(), p)))
     }
 
     fn block_key(&mut self, key: Key) {
@@ -766,6 +816,18 @@ impl Viewer {
                 }
                 if ch == Some('n') {
                     return self.next_hit(id, rev, !key.shift, n);
+                }
+                match ch {
+                    Some('g') => return self.typing = Some(Typing::Line { block: id, value: String::new() }),
+                    Some('l') => return self.numbers = !self.numbers,
+                    Some('w') => {
+                        let given = matches!(p.block, B::Text { wrap: true, .. });
+                        let s = self.state(id, rev);
+                        s.wrap = Some(!s.wrap.unwrap_or(given));
+                        s.left = 0;
+                        return;
+                    }
+                    _ => {}
                 }
                 if code == KeyCode::Enter {
                     let cursor = self.state(id, rev).cursor;
@@ -1026,6 +1088,7 @@ impl Viewer {
         let info_text = match (&self.typing, &self.said) {
             (Some(Typing::Prompt { prompt, value, .. }), _) => format!("{prompt} {value}▏"),
             (Some(Typing::Query { value, .. }), _) => format!("{} {value}▏", t!("preview.filter")),
+            (Some(Typing::Line { value, .. }), _) => format!("{}: {value}▏", t!("viewer.go_to_line")),
             (Some(Typing::File { prompt, value }), Some(s)) => format!("{s} · {prompt} {value}▏"),
             (Some(Typing::File { prompt, value }), None) => format!("{prompt} {value}▏"),
             (None, Some(s)) => s.clone(),
@@ -1267,6 +1330,7 @@ impl Viewer {
 
     #[allow(clippy::too_many_arguments)]
     fn draw_text(&mut self, buf: &mut Buffer, pen: &Pen, id: u32, rev: u32, n: u64, lang: &str, wrap: bool, area: Rect, focused: bool) {
+        let numbers = self.numbers;
         let h = area.height as u64;
         let s = self.state(id, rev);
         s.page = h;
@@ -1282,7 +1346,8 @@ impl Viewer {
         }
         let s = self.state(id, rev);
         // No numbers where they would leave no room for the text.
-        let gutter = Some(n.max(1).to_string().len() + 1).filter(|&g| g * 2 <= area.width as usize).unwrap_or(0);
+        let wrap = s.wrap.unwrap_or(wrap);
+        let gutter = Some(n.max(1).to_string().len() + 1).filter(|&g| numbers && g * 2 <= area.width as usize).unwrap_or(0);
         let syntax = (!lang.is_empty()).then(|| crate::viewer::syntaxes().find_syntax_by_token(lang)).flatten();
         // shortcut: highlighting starts afresh at the window's first line, so a comment opened
         // above it is not known; the text block's own renderer (part J) keeps points.
@@ -1821,14 +1886,12 @@ struct GridView<'a> {
     on: GridOn,
     w: u32,
     h: u32,
-    cells: &'a [(String, Marks)],
+    cells: &'a [(String, Marks, Tint)],
     columns: &'a [String],
     rows: &'a [String],
     arrows: &'a [Arrow],
 }
 
-/// A grid's arrow: from (column, row) to (column, row).
-type Arrow = ((u32, u32), (u32, u32));
 
 /// A symbol as the terminal draws it: the families it knows in their art, any other as its code.
 pub fn symbol(s: &str) -> String {
@@ -1871,7 +1934,7 @@ fn side(s: &str) -> Option<bool> {
 
 fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), focused: bool, area: Rect) {
     let label_w = g.rows.iter().map(|r| r.width()).max().unwrap_or(0).min(4) as u16;
-    let board = g.cells.iter().any(|(s, _)| s.starts_with("chess:") || s.starts_with("draughts:"));
+    let board = g.cells.iter().any(|(s, _, _)| s.starts_with("chess:") || s.starts_with("draughts:"));
     let cw: u16 = if g.on == GridOn::Points { 2 } else { 3 };
     let x0 = area.x + label_w + u16::from(label_w > 0);
     let y0 = area.y + u16::from(!g.columns.is_empty());
@@ -1894,12 +1957,10 @@ fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), 
             if x + cw > area.right() {
                 break;
             }
-            let (sym, marks) = g.cells.get((r * g.w + c) as usize).cloned().unwrap_or_default();
-            let mut st = if board {
-                pen.base.bg(if (r + c) % 2 == 0 { pen.light } else { pen.dark })
-            } else {
-                pen.base
-            };
+            let (sym, marks, tint) = g.cells.get((r * g.w + c) as usize).cloned().unwrap_or_default();
+            let square = if board { if (r + c) % 2 == 0 { pen.light } else { pen.dark } } else { pen.base.bg.unwrap_or(Color::Reset) };
+            // A tint is drawn under the thing, mixed with the square so the piece stays readable.
+            let mut st = pen.base.bg(pen.tint(tint).map_or(square, |t| mix(t, square)));
             if marks.contains(Marks::LAST) {
                 st = st.patch(pen.marked);
             }
@@ -1941,10 +2002,16 @@ fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), 
     // Arrows as words under the grid: from and to by their labels.
     if !g.arrows.is_empty() {
         let name = |(c, r): (u32, u32)| format!("{}{}", g.columns.get(c as usize).map_or(c.to_string(), |s| s.clone()), g.rows.get(r as usize).map_or(r.to_string(), |s| s.clone()));
-        let text: Vec<String> = g.arrows.iter().take(16).map(|&(a, b)| format!("{}→{}", name(a), name(b))).collect();
+        // Each in its tint (the faint colour without one).
         let y = y0.saturating_add(g.h as u16 + 1);
-        if y < area.bottom() {
-            buf.set_stringn(area.x, y, fit(&text.join("  "), area.width as usize), area.width as usize, pen.dim);
+        let mut x = area.x;
+        for a in g.arrows.iter().take(16) {
+            if y >= area.bottom() || x >= area.right() {
+                break;
+            }
+            let st = pen.tint(a.tint).map_or(pen.dim, |t| pen.base.fg(t).add_modifier(Modifier::BOLD));
+            let text = format!("{}→{}", name(a.from), name(a.to));
+            x = buf.set_stringn(x, y, &text, area.right().saturating_sub(x) as usize, st).0.saturating_add(2);
         }
     }
 }
@@ -1963,6 +2030,7 @@ struct Pen {
     alert: Color,
     light: Color,
     dark: Color,
+    tints: [Option<Color>; 4],
     roles: [Style; 17],
 }
 
@@ -2002,9 +2070,28 @@ impl Pen {
             alert,
             // A board's squares: the brown board, in every build (the games module's own colours
             // follow the theme, and are not in a build without it).
+            tints: [
+                sty(&theme.git_added).fg.or(Some(Color::Green)),
+                sty(&theme.git_deleted).fg.or(Some(Color::Red)),
+                sty(&theme.git_modified).fg.or(Some(Color::Yellow)),
+                // No slot of every theme is blue: a mid blue, which still shows on Classic blue.
+                Some(Color::Rgb(0x3c, 0x78, 0xdc)),
+            ],
             light: Color::Rgb(0xf0, 0xd9, 0xb5),
             dark: Color::Rgb(0xb5, 0x88, 0x63),
             roles,
+        }
+    }
+
+    /// A tint's colour: the theme's own green, red and yellow (its git colours) and a blue, so
+    /// it reads in the theme; none for no tint.
+    fn tint(&self, t: Tint) -> Option<Color> {
+        match t {
+            Tint::None => None,
+            Tint::Green => self.tints[0],
+            Tint::Red => self.tints[1],
+            Tint::Yellow => self.tints[2],
+            Tint::Blue => self.tints[3],
         }
     }
 
@@ -2055,6 +2142,15 @@ fn plain(l: &Styled) -> String {
 
 fn printable(s: &str) -> std::borrow::Cow<'_, str> {
     crate::ui::printable(s)
+}
+
+/// Half of `a` over half of `b`: a tint on a square, both still seen. A colour that is not RGB
+/// (a terminal's named colour) is taken as it is.
+fn mix(a: Color, b: Color) -> Color {
+    match (a, b) {
+        (Color::Rgb(r1, g1, b1), Color::Rgb(r2, g2, b2)) => Color::Rgb(((r1 as u16 + r2 as u16) / 2) as u8, ((g1 as u16 + g2 as u16) / 2) as u8, ((b1 as u16 + b2 as u16) / 2) as u8),
+        (a, _) => a,
+    }
 }
 
 /// Characters into `w` columns from `x`, the rest of the columns in `fill`'s style; a row

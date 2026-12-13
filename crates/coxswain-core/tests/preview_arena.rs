@@ -118,6 +118,7 @@ impl Preview for Board {
                 out.cells.push(coxswain_core::preview::Cell {
                     symbol: symbol.into(),
                     marks,
+                    ..Default::default()
                 });
             }
         }

@@ -92,11 +92,46 @@ impl std::ops::BitOrAssign for Marks {
     }
 }
 
-/// One cell of a grid: a symbol named `family:code` (empty when the cell is empty), and marks.
+/// One cell of a grid: a symbol named `family:code` (empty when the cell is empty), marks, and
+/// a colour drawn under it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Cell<'s> {
     pub symbol: Text<'s>,
     pub marks: Marks,
+    pub tint: Tint,
+}
+
+/// A colour a file's author drew on a thing (a PGN comment's `[%csl Ge4]` squares and `[%cal]`
+/// arrows): named, so each app draws it in the user's theme, as it draws roles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub enum Tint {
+    #[default]
+    None,
+    Green,
+    Red,
+    Yellow,
+    Blue,
+}
+
+impl Tint {
+    /// A colour by its letter as PGN comments write it (`G`, `R`, `Y`, `B`); none for others.
+    pub fn of(letter: char) -> Tint {
+        match letter.to_ascii_uppercase() {
+            'G' => Tint::Green,
+            'R' => Tint::Red,
+            'Y' => Tint::Yellow,
+            'B' => Tint::Blue,
+            _ => Tint::None,
+        }
+    }
+}
+
+/// An arrow on a grid, from a cell or point to another (column, row), in a colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Arrow {
+    pub from: (u32, u32),
+    pub to: (u32, u32),
+    pub tint: Tint,
 }
 
 /// A part of a picture the user can point at or pick: a rectangle in full-size pixels and its tip.
@@ -305,8 +340,8 @@ pub struct Arena<'s> {
     pub cells: Vec<Cell<'s>>,
     pub regions: Vec<Region<'s>>,
     pub buttons: Vec<Button<'s>>,
-    /// Grid arrows: from (column, row) to (column, row).
-    pub arrows: Vec<((u32, u32), (u32, u32))>,
+    /// Grid arrows.
+    pub arrows: Vec<Arrow>,
     /// Containers' children, by block index (always later than the container's).
     pub children: Vec<u32>,
     /// Split shares in percent.

@@ -186,6 +186,13 @@ fn a_call_past_its_deadline_is_stopped() {
         ..Limits::default()
     };
     assert_eq!(run_with("loop", &limits), Err(Error::TimedOut));
+    // A plugin of its own (the sample is shared by tests running at once): the ticker counts its
+    // calls while they run, and none once they are done.
+    let path = std::env::var_os("COXSWAIN_SAMPLE_PLUGIN").unwrap();
+    let own = Plugin::load(&std::fs::read(path).unwrap(), &Limits::default()).unwrap();
+    assert_eq!(own.calls_in_flight(), 0, "loaded, no call: nothing ticks for it");
+    let looped = own.preview("sample", vec![file("loop", "SAMPLE1 loop\n")], &limits);
+    assert_eq!((looped, own.calls_in_flight()), (Err(Error::TimedOut), 0));
 }
 
 pub(super) fn leb(mut n: usize, out: &mut Vec<u8>) {
@@ -691,7 +698,7 @@ Lift	4
     // A plugin's quick refusals do not count against it: five files it declines, then one it
     // reads, in one scan.
     let c = registry::claim(&launches).unwrap();
-    run::scan_started();
+    run::scan_started(&scfg);
     for i in 0..5 {
         let no = docs.join(format!("no{i}.smp"));
         std::fs::write(&no, "SAMPLE1 error\n").unwrap();

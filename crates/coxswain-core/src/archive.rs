@@ -5889,7 +5889,7 @@ pub fn copy_out_files(archive: &Path, names: &[String], dest: &Path, password: O
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// What is at a name Extract writes and was not written there by it is a clash, whatever the
@@ -6613,7 +6613,7 @@ mod tests {
         assert_eq!(reader.len(), 1, "what reads it keeps its own");
     }
 
-    fn nested_alone() -> std::sync::MutexGuard<'static, ()> {
+    pub(crate) fn nested_alone() -> std::sync::MutexGuard<'static, ()> {
         static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
         ONE.lock().unwrap_or_else(|e| e.into_inner())
     }

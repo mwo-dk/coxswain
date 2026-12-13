@@ -14,8 +14,8 @@ mod host;
 pub mod tables;
 
 pub use arena::{
-    Arena, Ask, Block, Button, Cell, Got, GridOn, Head, Marks, Node, PictureSource, Placed, Region,
-    Role, Span, Text,
+    Arena, Arrow, Ask, Block, Button, Cell, Got, GridOn, Head, Marks, Node, PictureSource, Placed,
+    Region, Role, Span, Text, Tint,
 };
 pub use files::{Files, Reader, Source};
 pub use host::{Host, IDLE, Stop};
@@ -317,7 +317,7 @@ pub trait Preview: Sized {
 pub enum Session {
     /// A preview not moved to the contract yet: the app draws it with its own code.
     Legacy(Legacy),
-    /// SQLite, dBase, Parquet, CSV and TSV (`tables`, #1355).
+    /// Workbooks, CSV and TSV, SQLite, dBase, and Parquet in the terminal app (`tables`, #1355).
     #[cfg(feature = "data")]
     Tables(Box<tables::Tables>),
 }
@@ -377,7 +377,7 @@ impl Preview for Session {
         // Each part of #1325 adds its kinds here, before the fallback.
         #[cfg(feature = "data")]
         if files.source(0).is_some_and(|Source::Path(p)| tables::Tables::reads(kind, &p, offer.app)) {
-            // A file named as a database that is none (Thumbs.db, Berkeley DB) is shown as today.
+            // A file named as one that is none (Thumbs.db, Berkeley DB) is shown as today.
             if let Ok((s, k)) = tables::Tables::open(files.clone(), kind, offer, state) {
                 return Ok((Session::Tables(Box::new(s)), k));
             }
