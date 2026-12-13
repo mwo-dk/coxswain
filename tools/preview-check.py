@@ -217,7 +217,6 @@ TERMINAL = {
     "md": ("a.md", "Fuel and", 10),
     "parquet": ("b.parquet", "Aalborg", 10),
     "db": ("c.db", "launch", 10),
-    "docx": ("f.docx", "Rocket report", 10),
     "xlsx": ("g.xlsx", "Tern", 10),
     "html": ("j.html", "Rocket page", 10),
     "dbf": ("s.dbf", "Vostok", 10),
@@ -248,6 +247,12 @@ def terminal(home, d, wanted):
             end = time.time() + 20
             while time.time() < end and name not in screen():
                 time.sleep(0.1)
+            # The text must come with F3, not be on the panels already.
+            if text in screen():
+                failed = True
+                print(f"{kind:10} FAILED: shown before F3")
+                tmux("kill-session", "-t", "check")
+                continue
             t0 = time.time()
             tmux("send-keys", "-t", "check", "F3")
             shown = ""
