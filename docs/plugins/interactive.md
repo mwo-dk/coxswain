@@ -201,7 +201,7 @@ whole. Large ones come as a size and an id, and Coxswain fetches what is on scre
 | `bytes` | Bytes of a file handed in (or a range of it), which Coxswain reads and draws as hex | File and range | Byte range |
 | `table` | Columns; rows by range; sorting and a query are events | Columns and row count | Row range |
 | `tree` | A tree or a list, with columns; children by parent and range; sortable | Columns and root count | Parent and range |
-| `picture` | PNG tiles the plugin makes, or a range of a file Coxswain decodes (JPEG, PNG, WebP, GIF with its animation, AVIF; SVG from trusted code); regions with tooltips that can be picked | Size, alt text, regions | Tile (level, column, row) |
+| `picture` | Tiles the plugin makes (each a picture: PNG, JPEG, GIF or WebP), or a range of a file Coxswain decodes (JPEG, PNG, WebP, GIF with its animation, AVIF; SVG from trusted code); regions with tooltips that can be picked | Size, alt text, regions | Tile (level, column, row) |
 | `pager` | Numbered pages, one shown: PDF pages, slides, comic pages | Page count, current | Page, as a view of its own (no pager inside it) |
 | `timeline` | Numbered steps with labels, one current: moves, events, versions | Step count, current | Label range |
 | `grid` | Things in cells or on points, each a symbol with marks; edge labels; arrows | Whole (at most 64 x 64) | |
@@ -608,7 +608,7 @@ Friday 11 December; the plan below is built around that date.
 | 10 | SQLite, Parquet, dBase, DuckDB | `tabs`: one `table` a table, rows by range; `fields` for the schema | | Every row, sorted and filtered |
 | 11 | PDF | `pager` of page text | `media`: the platform's PDF viewer, as today | Pages of text, not hex |
 | 12 | Images | `picture` from the file, decoded by the app as today | | Pictures by kitty or sixel; half blocks elsewhere |
-| 13 | Old pictures | `picture` from PNG tiles core makes; `pager` for TIFF pages | | The same |
+| 13 | Old pictures | `picture` from tiles core makes (PNG); `pager` for TIFF pages | | The same |
 | 14 | Comics | `pager` of `picture`s | | The same |
 | 15 | Video, audio | `media`, `fields`, a poster `picture` | | Facts and the poster |
 | 16 | Fonts | `media` (`font/*`): the desktop app shows its sample as today | | Facts |

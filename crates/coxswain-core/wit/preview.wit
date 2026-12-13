@@ -204,10 +204,10 @@ interface types {
 
   /// Where a picture's pixels come from.
   variant picture-source {
-    /// PNG tiles the plugin makes: None, one picture fetched as tile (0, 0, 0); Some(n), tiles
-    /// of n x n pixels at levels 0 (full size) up, each half the last, fetched as Coxswain zooms
-    /// and pans. A tile must start with the PNG signature; at most 32 MiB, 16,384 pixels a side,
-    /// 64 megapixels.
+    /// Tiles the plugin makes, each a picture: None, one picture fetched as tile (0, 0, 0);
+    /// Some(n), tiles of n x n pixels at levels 0 (full size) up, each half the last, fetched as
+    /// Coxswain zooms and pans. A tile is a PNG, JPEG, GIF or WebP, told by its signature (no
+    /// SVG); at most 32 MiB, 16,384 pixels a side, 64 megapixels.
     tiles(option<u32>),
     /// A range of a file handed in, which Coxswain decodes itself as it does an image today
     /// (JPEG, PNG, WebP, GIF with its animation, AVIF). The media type must be one of those;

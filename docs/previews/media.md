@@ -131,7 +131,7 @@ folders first. A folder's size is that of the files in it.
 | Key | What it does |
 |---|---|
 | **→** / **←** | Opens or closes the folder under the cursor |
-| **Enter** | On a file: its first 64 KB beside the tree, as text, or as hex with the printable characters when it is no text. On a folder: the tree alone again |
+| **Enter** | On a file: *Reading…* beside the tree while it is unpacked (the app stays free to use), then its first 64 KB, as text, or as hex with the printable characters when it is no text. On a folder: the tree alone again |
 | **s** | Sorts by the next column: *Size*, then *Modified*, each the other way round on the next press; folders stay first |
 | **↑** **↓** **PgUp** **PgDn** **Home** **End** | Move in the tree |
 

@@ -15,6 +15,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use super::{
     AppAction, Arena, Block, Button, Count, Error, Event, Files, Kind, Next, Offer, Preview, Source, Span,
@@ -300,6 +301,8 @@ pub struct Archive {
     revision: u32,
     entry: Option<Entry>,
     entry_revision: u32,
+    /// A pick still unpacking on its thread.
+    picking: Option<Picking>,
     /// What the last fetch got ready.
     rows: Vec<Row>,
     lines: Range<usize>,
@@ -351,25 +354,51 @@ impl Archive {
     }
 
     /// The first bytes of the file `node`: as text when they are text, else as hex.
+    /// The first bytes of the file `node`, unpacked on a thread of its own (one deep in a solid
+    /// 7z or a compressed tar unpacks all before it): *Reading…* beside the tree, the view busy,
+    /// until a tick finds it done.
     fn pick(&mut self, node: u32) {
         let Some(tree) = &self.tree else { return };
         let inner = tree.name(node).to_string();
         let path = inner.split('/').fold(self.path.clone(), |p, part| p.join(part));
         self.entry_revision = self.entry_revision.wrapping_add(1);
-        self.entry = Some(match archive::head_in(&path, ENTRY_MAX, self.files.work()) {
-            Ok((mut bytes, more)) => {
-                // Cut at 64 KiB, perhaps inside a character: text up to the last whole one.
-                if more && let Err(e) = std::str::from_utf8(&bytes) && e.error_len().is_none() {
-                    bytes.truncate(e.valid_up_to());
-                }
-                Entry { lines: shown(&bytes), note: None }
-            }
-            Err(e) if e.to_string().contains(archive::LOCKED) => {
-                self.locked = true;
-                Entry { lines: vec![], note: Some(crate::t!("archive.preview_locked")) }
-            }
-            Err(e) => Entry { lines: vec![], note: Some(e.to_string()) },
+        self.entry = Some(Entry { lines: vec![], note: Some(crate::t!("preview.reading")) });
+        let slot: Picking = Arc::default();
+        self.picking = Some(slot.clone());
+        let work = self.files.work().clone();
+        std::thread::spawn(move || {
+            let got = entry_of(archive::head_in(&path, ENTRY_MAX, &work));
+            *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(got);
         });
+    }
+
+    /// The picked file's first bytes, when its thread is done: whether the view changed.
+    fn picked(&mut self) -> bool {
+        let Some(slot) = &self.picking else { return false };
+        let Some((entry, locked)) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() else { return false };
+        self.picking = None;
+        self.locked |= locked;
+        self.entry = Some(entry);
+        self.entry_revision = self.entry_revision.wrapping_add(1);
+        true
+    }
+}
+
+/// Where a pick's thread leaves the file's first bytes, and whether it was locked.
+type Picking = Arc<Mutex<Option<(Entry, bool)>>>;
+
+/// What `head_in` gave, as shown beside the tree; and whether it wants a password.
+fn entry_of(got: std::io::Result<(Vec<u8>, bool)>) -> (Entry, bool) {
+    match got {
+        Ok((mut bytes, more)) => {
+            // Cut at 64 KiB, perhaps inside a character: text up to the last whole one.
+            if more && let Err(e) = std::str::from_utf8(&bytes) && e.error_len().is_none() {
+                bytes.truncate(e.valid_up_to());
+            }
+            (Entry { lines: shown(&bytes), note: None }, false)
+        }
+        Err(e) if e.to_string().contains(archive::LOCKED) => (Entry { lines: vec![], note: Some(crate::t!("archive.preview_locked")) }, true),
+        Err(e) => (Entry { lines: vec![], note: Some(e.to_string()) }, false),
     }
 }
 
@@ -457,6 +486,7 @@ impl Preview for Archive {
             revision: 0,
             entry: None,
             entry_revision: 0,
+            picking: None,
             rows: vec![],
             lines: 0..0,
             fetched: None,
@@ -508,11 +538,13 @@ impl Preview for Archive {
                 let Some(node) = tree.nodes.get(n as usize) else { return Ok(Next::Same) };
                 if node.dir {
                     // A folder: the tree alone again.
+                    self.picking = None;
                     return Ok(if self.entry.take().is_some() { Next::View } else { Next::Same });
                 }
                 self.pick(n as u32);
                 Ok(Next::View)
             }
+            Event::Tick => Ok(if self.picked() { Next::View } else { Next::Same }),
             Event::Sort(TREE, column, descending) if column < 2 => {
                 self.sort = Some((column, descending));
                 self.revision = self.revision.wrapping_add(1);
@@ -538,6 +570,7 @@ impl Preview for Archive {
     fn view<'s>(&'s self, out: &mut Arena<'s>) {
         out.head.title = self.texts.title.as_str().into();
         out.head.status = self.status.as_str().into();
+        out.head.busy = self.picking.is_some();
         // The parts stacked on the left, top to bottom, with their weights.
         let mut parts: Vec<(u32, u32)> = vec![];
         if !self.fields.is_empty() {
@@ -908,6 +941,21 @@ mod tests {
         d
     }
 
+    /// Picks `node` and waits, ticking as the app does, until its first bytes are there.
+    fn pick(a: &mut Archive, node: u64) {
+        assert_eq!(a.event(Event::Pick(TREE, Target::Node(node))).unwrap(), Next::View);
+        // Unpacked on its thread: the view busy, *Reading…* beside the tree, until a tick.
+        let mut v = Arena::default();
+        a.view(&mut v);
+        assert!(v.head.busy && a.entry.as_ref().unwrap().note == Some(crate::t!("preview.reading")));
+        let limit = Instant::now() + crate::test_limit(std::time::Duration::from_secs(30));
+        while a.picking.is_some() {
+            assert!(Instant::now() < limit, "the pick is not done");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            a.event(Event::Tick).unwrap();
+        }
+    }
+
     /// The names and child counts of `parent`'s children `range`.
     fn children(a: &mut Archive, parent: Option<u64>, range: Range<u64>) -> Vec<(String, u64, String)> {
         a.fetch(TREE, a.revision, Want::Children(parent, range)).unwrap();
@@ -961,7 +1009,7 @@ mod tests {
             // A text file picked: its lines beside the tree.
             let deep = children(&mut a, Some(docs), 0..1)[0].1;
             let note = children(&mut a, Some(deep), 0..1)[0].1;
-            assert_eq!(a.event(Event::Pick(TREE, Target::Node(note))).unwrap(), Next::View);
+            pick(&mut a, note);
             let mut v = Arena::default();
             a.view(&mut v);
             assert!(matches!(v.blocks[0].block, Block::Split { across: true, .. }));
@@ -972,7 +1020,7 @@ mod tests {
             assert_eq!(c.str(&c.spans[c.lines[1].start as usize].text), "second line");
             // A binary file: hex.
             let bin = children(&mut a, Some(top[0].1), 1..2)[0].1;
-            a.event(Event::Pick(TREE, Target::Node(bin))).unwrap();
+            pick(&mut a, bin);
             assert!(a.entry.as_ref().unwrap().lines[0].starts_with("00000000  00 01 02 ff 41"), "{:?}", a.entry);
             // A folder picked: the tree alone again.
             assert_eq!(a.event(Event::Pick(TREE, Target::Node(docs))).unwrap(), Next::View);
@@ -1071,7 +1119,7 @@ mod tests {
         archive::forget(&zip);
         let (mut a, _) = Archive::open(Files::path(&zip), "archive", &Offer::terminal("en-GB", 80, 24), None).unwrap();
         let top = children(&mut a, None, 0..10);
-        assert_eq!(a.event(Event::Pick(TREE, Target::Node(top[0].1))).unwrap(), Next::View);
+        pick(&mut a, top[0].1);
         let mut v = Arena::default();
         a.view(&mut v);
         // Beside: on the left the stack of the button and the tree, on the right the note.
@@ -1084,7 +1132,7 @@ mod tests {
         // The password opens it.
         assert_eq!(a.event(Event::Press(UNLOCK, Some("pw"))).unwrap(), Next::View);
         let top = children(&mut a, None, 0..10);
-        a.event(Event::Pick(TREE, Target::Node(top[0].1))).unwrap();
+        pick(&mut a, top[0].1);
         assert_eq!(a.entry.as_ref().unwrap().lines, ["very secret"]);
         archive::forget(&zip);
         std::fs::remove_dir_all(&d).unwrap();
@@ -1118,7 +1166,7 @@ mod tests {
         archive::create(&zip, &[src]).unwrap();
         let (mut a, _) = Archive::open(Files::path(&zip), "archive", &Offer::terminal("en-GB", 80, 24), None).unwrap();
         let top = children(&mut a, None, 0..10);
-        a.event(Event::Pick(TREE, Target::Node(top[0].1))).unwrap();
+        pick(&mut a, top[0].1);
         let lines = &a.entry.as_ref().unwrap().lines;
         assert!(lines.len() == 1 && lines[0].starts_with("aææ"), "{:?}", &lines[0][..20.min(lines[0].len())]);
         std::fs::remove_dir_all(&d).unwrap();
