@@ -5739,5 +5739,18 @@
  "preview.may_propose": "Può proporre modifiche ai file",
  "preview.save": "Salva",
  "preview.discard": "Scarta",
- "preview.at_least": "almeno {count}"
+ "preview.at_least": "almeno {count}",
+ "preview.this_preview": "Questa anteprima",
+ "preview.keys.focus": "Spostarsi tra le parti dell'anteprima",
+ "preview.keys.arrows": "Spostare il cursore; scorrere passi e pagine",
+ "preview.keys.ends": "Al primo o all'ultimo",
+ "preview.keys.page": "Uno schermo, dieci passi o una pagina alla volta",
+ "preview.keys.pick": "Scegliere ciò su cui si trova il cursore",
+ "preview.keys.esc": "Nessuna risposta alla domanda; poi i tasti tornano ai pannelli",
+ "preview.stopped": "Questa anteprima si è fermata: {why}",
+ "preview.reading": "Lettura…",
+ "preview.page": "Pagina {n} di {count}",
+ "preview.step": "Passo {n} di {count}",
+ "preview.filter": "Filtra",
+ "preview.open_link": "Aprire questo indirizzo nel browser?"
 }

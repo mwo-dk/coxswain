@@ -5543,5 +5543,18 @@
  "preview.may_propose": "파일 변경을 제안할 수 있음",
  "preview.save": "저장",
  "preview.discard": "버리기",
- "preview.at_least": "{count} 이상"
+ "preview.at_least": "{count} 이상",
+ "preview.this_preview": "이 미리 보기",
+ "preview.keys.focus": "미리 보기의 부분 사이를 이동",
+ "preview.keys.arrows": "커서 이동, 단계와 페이지 넘기기",
+ "preview.keys.ends": "처음 또는 마지막으로",
+ "preview.keys.page": "한 화면, 열 단계 또는 한 페이지씩",
+ "preview.keys.pick": "커서가 있는 것을 고르기",
+ "preview.keys.esc": "질문에 답하지 않음, 그다음 키는 패널로 돌아감",
+ "preview.stopped": "이 미리 보기가 멈췄습니다: {why}",
+ "preview.reading": "읽는 중…",
+ "preview.page": "{count}쪽 중 {n}쪽",
+ "preview.step": "{count}단계 중 {n}단계",
+ "preview.filter": "필터",
+ "preview.open_link": "이 주소를 브라우저에서 여시겠습니까?"
 }

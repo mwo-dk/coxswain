@@ -5634,5 +5634,18 @@
  "preview.may_propose": "Կարող է առաջարկել ֆայլերի փոփոխություններ",
  "preview.save": "Պահպանել",
  "preview.discard": "Չեղարկել",
- "preview.at_least": "առնվազն {count}"
+ "preview.at_least": "առնվազն {count}",
+ "preview.this_preview": "Այս նախադիտումը",
+ "preview.keys.focus": "Անցնել նախադիտման մասերի միջև",
+ "preview.keys.arrows": "Շարժել կուրսորը. անցնել քայլերով և էջերով",
+ "preview.keys.ends": "Առաջինին կամ վերջինին",
+ "preview.keys.page": "Մեկ էկրան, տասը քայլ կամ մեկ էջ միանգամից",
+ "preview.keys.pick": "Ընտրել այն, ինչի վրա կուրսորն է",
+ "preview.keys.esc": "Հարցին պատասխան չկա. հետո ստեղները վերադառնում են վահանակներին",
+ "preview.stopped": "Այս նախադիտումը կանգ առավ. {why}",
+ "preview.reading": "Կարդում է…",
+ "preview.page": "Էջ {n}՝ {count}-ից",
+ "preview.step": "Քայլ {n}՝ {count}-ից",
+ "preview.filter": "Զտել",
+ "preview.open_link": "Բացե՞լ այս հասցեն դիտարկիչում"
 }

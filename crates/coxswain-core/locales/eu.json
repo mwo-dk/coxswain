@@ -5641,5 +5641,18 @@
  "preview.may_propose": "Fitxategietan aldaketak proposa ditzake",
  "preview.save": "Gorde",
  "preview.discard": "Baztertu",
- "preview.at_least": "gutxienez {count}"
+ "preview.at_least": "gutxienez {count}",
+ "preview.this_preview": "Aurrebista hau",
+ "preview.keys.focus": "Aurrebistaren zatien artean mugitu",
+ "preview.keys.arrows": "Kurtsorea mugitu; urratsak eta orriak igaro",
+ "preview.keys.ends": "Lehenengora edo azkenera",
+ "preview.keys.page": "Pantaila bat, hamar urrats edo orri bat aldi bakoitzean",
+ "preview.keys.pick": "Kurtsorearen azpian dagoena hautatu",
+ "preview.keys.esc": "Galderari erantzunik ez; gero teklak paneletara itzultzen dira",
+ "preview.stopped": "Aurrebista hau gelditu da: {why}",
+ "preview.reading": "Irakurtzen…",
+ "preview.page": "{n}. orria ({count} guztira)",
+ "preview.step": "{n}. urratsa ({count} guztira)",
+ "preview.filter": "Iragazi",
+ "preview.open_link": "Helbide hau nabigatzailean ireki?"
 }

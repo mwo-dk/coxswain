@@ -5837,5 +5837,18 @@
  "preview.may_propose": "Може пропонувати зміни у файлах",
  "preview.save": "Зберегти",
  "preview.discard": "Відкинути",
- "preview.at_least": "щонайменше {count}"
+ "preview.at_least": "щонайменше {count}",
+ "preview.this_preview": "Цей перегляд",
+ "preview.keys.focus": "Переходити між частинами перегляду",
+ "preview.keys.arrows": "Переміщати курсор; гортати кроки та сторінки",
+ "preview.keys.ends": "До першого або останнього",
+ "preview.keys.page": "Екран, десять кроків або одна сторінка за раз",
+ "preview.keys.pick": "Вибрати те, на чому курсор",
+ "preview.keys.esc": "Без відповіді на запитання; потім клавіші повертаються до панелей",
+ "preview.stopped": "Цей перегляд зупинився: {why}",
+ "preview.reading": "Читання…",
+ "preview.page": "Сторінка {n} з {count}",
+ "preview.step": "Крок {n} з {count}",
+ "preview.filter": "Фільтр",
+ "preview.open_link": "Відкрити цю адресу в браузері?"
 }

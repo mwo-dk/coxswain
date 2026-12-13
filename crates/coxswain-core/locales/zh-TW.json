@@ -5554,5 +5554,18 @@
  "preview.may_propose": "可能提議變更檔案",
  "preview.save": "儲存",
  "preview.discard": "捨棄",
- "preview.at_least": "至少 {count}"
+ "preview.at_least": "至少 {count}",
+ "preview.this_preview": "此預覽",
+ "preview.keys.focus": "在預覽的各部分之間移動",
+ "preview.keys.arrows": "移動游標；逐步或逐頁瀏覽",
+ "preview.keys.ends": "到第一個或最後一個",
+ "preview.keys.page": "一次一屏、十步或一頁",
+ "preview.keys.pick": "選取游標所在之處",
+ "preview.keys.esc": "不回答問題；然後按鍵交回面板",
+ "preview.stopped": "此預覽已停止：{why}",
+ "preview.reading": "正在讀取…",
+ "preview.page": "第 {n} 頁，共 {count} 頁",
+ "preview.step": "第 {n} 步，共 {count} 步",
+ "preview.filter": "篩選",
+ "preview.open_link": "在瀏覽器中開啟此位址？"
 }

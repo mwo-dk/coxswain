@@ -5641,5 +5641,18 @@
  "preview.may_propose": "Võib pakkuda failidesse muudatusi",
  "preview.save": "Salvesta",
  "preview.discard": "Loobu",
- "preview.at_least": "vähemalt {count}"
+ "preview.at_least": "vähemalt {count}",
+ "preview.this_preview": "See eelvaade",
+ "preview.keys.focus": "Liigu eelvaate osade vahel",
+ "preview.keys.arrows": "Liiguta kursorit; käi läbi samme ja lehti",
+ "preview.keys.ends": "Esimesele või viimasele",
+ "preview.keys.page": "Ekraan, kümme sammu või üks leht korraga",
+ "preview.keys.pick": "Vali see, millel kursor on",
+ "preview.keys.esc": "Küsimusele ei vastata; siis lähevad klahvid tagasi paneelidele",
+ "preview.stopped": "See eelvaade peatus: {why}",
+ "preview.reading": "Loen…",
+ "preview.page": "Leht {n}/{count}",
+ "preview.step": "Samm {n}/{count}",
+ "preview.filter": "Filtreeri",
+ "preview.open_link": "Kas avada see aadress brauseris?"
 }

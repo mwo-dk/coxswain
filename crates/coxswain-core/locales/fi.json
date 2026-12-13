@@ -5641,5 +5641,18 @@
  "preview.may_propose": "Voi ehdottaa muutoksia tiedostoihin",
  "preview.save": "Tallenna",
  "preview.discard": "Hylkää",
- "preview.at_least": "vähintään {count}"
+ "preview.at_least": "vähintään {count}",
+ "preview.this_preview": "Tämä esikatselu",
+ "preview.keys.focus": "Siirry esikatselun osien välillä",
+ "preview.keys.arrows": "Siirrä kohdistinta; selaa vaiheita ja sivuja",
+ "preview.keys.ends": "Ensimmäiseen tai viimeiseen",
+ "preview.keys.page": "Näyttö, kymmenen vaihetta tai yksi sivu kerrallaan",
+ "preview.keys.pick": "Valitse kohdistimen kohdalla oleva",
+ "preview.keys.esc": "Ei vastausta kysymykseen; sitten näppäimet palaavat paneeleille",
+ "preview.stopped": "Tämä esikatselu pysähtyi: {why}",
+ "preview.reading": "Luetaan…",
+ "preview.page": "Sivu {n}/{count}",
+ "preview.step": "Vaihe {n}/{count}",
+ "preview.filter": "Suodata",
+ "preview.open_link": "Avataanko tämä osoite selaimessa?"
 }

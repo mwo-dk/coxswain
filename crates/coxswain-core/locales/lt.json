@@ -5739,5 +5739,18 @@
  "preview.may_propose": "Gali siūlyti failų pakeitimus",
  "preview.save": "Įrašyti",
  "preview.discard": "Atmesti",
- "preview.at_least": "bent {count}"
+ "preview.at_least": "bent {count}",
+ "preview.this_preview": "Ši peržiūra",
+ "preview.keys.focus": "Pereiti tarp peržiūros dalių",
+ "preview.keys.arrows": "Perkelti žymeklį; eiti per žingsnius ir puslapius",
+ "preview.keys.ends": "Į pirmą arba paskutinį",
+ "preview.keys.page": "Ekranas, dešimt žingsnių arba vienas puslapis vienu metu",
+ "preview.keys.pick": "Pasirinkti tai, ant ko yra žymeklis",
+ "preview.keys.esc": "Jokio atsakymo į klausimą; tada klavišai grįžta skydeliams",
+ "preview.stopped": "Ši peržiūra sustojo: {why}",
+ "preview.reading": "Skaitoma…",
+ "preview.page": "Puslapis {n} iš {count}",
+ "preview.step": "Žingsnis {n} iš {count}",
+ "preview.filter": "Filtruoti",
+ "preview.open_link": "Atverti šį adresą naršyklėje?"
 }

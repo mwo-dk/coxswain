@@ -5739,5 +5739,18 @@
  "preview.may_propose": "עשוי להציע שינויים בקבצים",
  "preview.save": "שמירה",
  "preview.discard": "ביטול השינוי",
- "preview.at_least": "לפחות {count}"
+ "preview.at_least": "לפחות {count}",
+ "preview.this_preview": "תצוגה מקדימה זו",
+ "preview.keys.focus": "מעבר בין חלקי התצוגה המקדימה",
+ "preview.keys.arrows": "הזזת הסמן; מעבר בין צעדים ועמודים",
+ "preview.keys.ends": "לראשון או לאחרון",
+ "preview.keys.page": "מסך, עשרה צעדים או עמוד אחד בכל פעם",
+ "preview.keys.pick": "בחירת מה שתחת הסמן",
+ "preview.keys.esc": "אין תשובה לשאלה; אחר כך המקשים חוזרים ללוחות",
+ "preview.stopped": "תצוגה מקדימה זו נעצרה: {why}",
+ "preview.reading": "קורא…",
+ "preview.page": "עמוד {n} מתוך {count}",
+ "preview.step": "צעד {n} מתוך {count}",
+ "preview.filter": "סינון",
+ "preview.open_link": "לפתוח כתובת זו בדפדפן?"
 }

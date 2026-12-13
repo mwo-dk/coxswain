@@ -5641,5 +5641,18 @@
  "preview.may_propose": "Kann Änderungen an Dateien vorschlagen",
  "preview.save": "Speichern",
  "preview.discard": "Verwerfen",
- "preview.at_least": "mindestens {count}"
+ "preview.at_least": "mindestens {count}",
+ "preview.this_preview": "Diese Vorschau",
+ "preview.keys.focus": "Zwischen den Teilen der Vorschau wechseln",
+ "preview.keys.arrows": "Cursor bewegen; durch Schritte und Seiten gehen",
+ "preview.keys.ends": "Zum ersten oder zum letzten",
+ "preview.keys.page": "Einen Bildschirm, zehn Schritte oder eine Seite auf einmal",
+ "preview.keys.pick": "Auswählen, worauf der Cursor steht",
+ "preview.keys.esc": "Keine Antwort auf die Frage; danach gehen die Tasten an die Panels zurück",
+ "preview.stopped": "Diese Vorschau wurde angehalten: {why}",
+ "preview.reading": "Wird gelesen…",
+ "preview.page": "Seite {n} von {count}",
+ "preview.step": "Schritt {n} von {count}",
+ "preview.filter": "Filtern",
+ "preview.open_link": "Diese Adresse im Browser öffnen?"
 }

@@ -5739,5 +5739,18 @@
  "preview.may_propose": "Pot proposar canvis als fitxers",
  "preview.save": "Desa",
  "preview.discard": "Descarta",
- "preview.at_least": "almenys {count}"
+ "preview.at_least": "almenys {count}",
+ "preview.this_preview": "Aquesta previsualització",
+ "preview.keys.focus": "Moure's entre les parts de la previsualització",
+ "preview.keys.arrows": "Moure el cursor; recórrer passos i pàgines",
+ "preview.keys.ends": "Al primer o a l'últim",
+ "preview.keys.page": "Una pantalla, deu passos o una pàgina cada vegada",
+ "preview.keys.pick": "Triar el que hi ha sota el cursor",
+ "preview.keys.esc": "Cap resposta a la pregunta; després les tecles tornen als panells",
+ "preview.stopped": "Aquesta previsualització s'ha aturat: {why}",
+ "preview.reading": "S'està llegint…",
+ "preview.page": "Pàgina {n} de {count}",
+ "preview.step": "Pas {n} de {count}",
+ "preview.filter": "Filtra",
+ "preview.open_link": "Voleu obrir aquesta adreça al navegador?"
 }
