@@ -8,7 +8,8 @@ once. You can follow it as it is written, and stop at the next error. You can ke
 warnings and errors, or the lines with a text or a field's value. Its fields can show as
 columns, and its stack traces fold under the line they belong to.
 
-![The desktop app in the Cyber theme with launch.log under the cursor in Documents: the preview pane at the right shows a row of buttons, Follow, Stop at errors, Level: All levels, Show only lines with and Fold traces, each with its key, above the log's lines with line numbers, the DEBUG line grey, the WARN line yellow and the ERROR line red with ▸ +3 lines after it](../screenshots/logs-gui.png)
+![The desktop app in the Cyber theme with launch.log under the cursor in Documents: the preview pane at the right shows the log view with All levels, the filter box, Fold traces on, Follow and Stop at errors above the lines, the line log · 7 of 10 lines, and the log's lines with line numbers, the DEBUG line grey, the WARN line yellow and the ERROR line orange](../screenshots/logs-gui.png)
+<!-- screenshot: logs-gui.png: retake: the desktop app (Cyber) with launch.log in the preview pane, now in blocks: the row of buttons Follow F, Stop at errors E, Level: All levels e, Show only lines with &, Fold traces z above the lines with line numbers, DEBUG grey, INFO green, WARN yellow, ERROR red with ▸ +3 lines -->
 *launch.log in the desktop app's preview: its three lines of stack trace are folded under the ERROR line.*
 
 ![The terminal app's viewer in Classic blue on telemetry.jsonl: the title names JSON Lines, UTF-8 and 5 lines, a header row time, level, msg, thrust_kn, user above five rows in columns coloured by level (debug grey italics, warn yellow, error red), the line Line 1 · 100% · traces folded and the key line starting F follow · E stop at errors](../screenshots/logs-tui.png)

@@ -589,7 +589,7 @@ fn log(dir: &Path, got: &mut Vec<(String, String, u64, u64)>) {
     let files = Files::path(&path);
     let mut h = Host::<Session>::open(files.clone(), "log", Offer::terminal("en-GB", 120, SCREEN as u32), std::time::Instant::now()).unwrap();
     assert!(matches!(h.session(), Some(Session::Text(_))));
-    let mut screen = |h: &mut Host<Session>, a: u64| {
+    let screen = |h: &mut Host<Session>, a: u64| {
         let rev = h.view(|v| v.blocks.iter().find(|b| b.id == TEXT).unwrap().revision).unwrap();
         let n = h.fetch(TEXT, rev, Want::Lines(a..a + SCREEN as u64), std::time::Instant::now(), |v| v.lines.len()).unwrap();
         assert_eq!(n, SCREEN);
@@ -629,7 +629,7 @@ fn hex(dir: &Path, got: &mut Vec<(String, String, u64, u64)>) {
         b => panic!("{b:?}"),
     }).unwrap();
     assert_eq!(range, 0..BINARY, "the whole file");
-    let mut rows = |m: &mut Meter, row: u64| {
+    let rows = |m: &mut Meter, row: u64| {
         let mut r = files.open(0).unwrap();
         r.seek(SeekFrom::Start(row * 16)).unwrap();
         let mut buf = Vec::new();

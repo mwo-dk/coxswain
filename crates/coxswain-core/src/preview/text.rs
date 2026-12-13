@@ -35,7 +35,7 @@ pub const KINDS: &[&str] = &["text", "log", "jsonl", "output"];
 /// What a preview of text holds.
 pub enum Body {
     /// A text read by its lines as they are shown, a log when it is one.
-    Lines(logs::View),
+    Lines(Box<logs::View>),
     /// UTF-16, decoded whole, or command output.
     Whole(Vec<String>),
     /// No text: its length; each app reads the bytes it shows.
@@ -233,7 +233,7 @@ impl TextFile {
         if in_archive {
             // Read as it is unpacked: lines only.
             let path = path.unwrap_or_default();
-            return Ok(logs::View::open_in_archive(&path)?.map(|v| TextFile::new(files, Body::Lines(v), "")));
+            return Ok(logs::View::open_in_archive(&path)?.map(|v| TextFile::new(files, Body::Lines(Box::new(v)), "")));
         }
         // Never a pipe or a device, whose read would block.
         if let Some(p) = &path {
@@ -277,7 +277,7 @@ impl TextFile {
                 .or_else(|| path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()))
                 .unwrap_or_default()
         };
-        Ok(Some(known(TextFile::new(files, Body::Lines(view), &language))))
+        Ok(Some(known(TextFile::new(files, Body::Lines(Box::new(view)), &language))))
     }
 
     fn new(files: Files, body: Body, language: &str) -> TextFile {
