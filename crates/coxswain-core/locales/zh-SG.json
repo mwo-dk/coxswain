@@ -5546,5 +5546,7 @@
  "plugins.picture_too_large": "图片太大，无法预览（{size}）",
  "plugins.more_columns": "另有 {n} 列",
  "disk.report.error.plugin": "此插件已失败五次：在下次扫描前不再读取文件",
+ "disk.report.error.plugin_time": "此插件在本次扫描中用了 30 秒：在下次扫描前不再读取文件",
+ "disk.report.error.plugin_load": "此插件在下次扫描前不读取任何文件",
  "disk.report.error.plugins_unknown": "无法读取插件的选择：插件读取的文件保持原样"
 }

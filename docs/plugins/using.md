@@ -83,11 +83,22 @@ again: that file waits (up to 60 seconds with four cores or more) while other pl
 The text a plugin gives with each preview is what Find (words and meaning) and Ask read of a file
 the plugin shows, as of any other reader. The search helper calls the plugin with less than a
 preview gets: 2 seconds, 64 MiB and fuel to match, and never for a file larger than *Largest file
-read* (`text_max_size`). A plugin that runs out of time, fuel or memory, or stops, five times in
-one scan gets no more files in that scan (a file it declines, or one that cannot be read, counts
-only when it took more than a second): the rest stay unread for the next one, and the search
-store's list of errors names the plugin once (its report under *Disk use*,
-[Disk use](../reference/disk-use.md)). Compare and
+read* (`text_max_size`). A companion is handed in only as the file would be read itself: one that
+*Left out everywhere* (`text_exclude`) names, or one larger than *Largest file read*, counts as missing, so
+`server.key` beside `server.crt` is never read for Find and Ask when `*.key` is left out. A plugin
+that runs out of time, fuel or memory, or stops, five times in one scan gets no more files in that
+scan (a file it declines, or one that cannot be read, counts only when it took more than a second;
+a file it gives text for never counts, however long it took). A plugin whose slow calls (each over
+half a second, its files opened) took 30 seconds together in one scan gets no more files either,
+nor one that cannot be loaded (it does not compile, its compiled code cannot be made now); a
+plugin quick on each file reads them all. Files read after a change between scans count towards
+the scan before. The rest stay unread for the next scan, and the search store's list of
+errors names the plugin once with why: *failed five times*, *took 30 seconds in this scan*, or
+*reads no files until the next scan* followed by why it could not be loaded (its report under
+*Disk use*, [Disk use](../reference/disk-use.md)). Each scan reads the plugin choices in
+config.toml again, so a type given to a plugin by hand, or in an app that closed with Settings
+open, counts from the next scan; while config.toml has a mistake, what plugins read is left as
+it is. Compare and
 a mail's attachments never run a plugin, nor do files inside archives (as the preview). When
 config.toml cannot be read, or the plugins folder, a plugin's folder or its `plugin.toml` cannot
 be read, the scan leaves what plugins read as it is, and leaves unread the files a plugin may

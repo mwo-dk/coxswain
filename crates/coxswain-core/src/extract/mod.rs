@@ -187,14 +187,14 @@ pub fn text_of(path: &Path, size: u64, max: u64) -> Option<String> {
 }
 
 /// What a plugin did with the file the search store last read on this thread (#1288): the part
-/// that read it, and whether the file is left unread because that plugin failed too often in
-/// this scan (with its name the first time).
+/// that read it, and whether the file is left unread because that plugin gets no more files in
+/// this scan (with its name and why the first time).
 #[cfg(feature = "plugins")]
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct ByPlugin {
     pub part: Option<String>,
     pub left: bool,
-    pub first_left: Option<String>,
+    pub first_left: Option<(String, crate::plugins::run::Why)>,
 }
 
 #[cfg(feature = "plugins")]
@@ -240,7 +240,7 @@ fn read_text(path: &Path, size: u64, max: u64, cap: usize, plugins: bool) -> Opt
     }
     // A file a plugin shows (#1288): the text its preview gives, in the search helper's limits.
     // A file over `max` is not handed in (Coxswain's own reader takes it). A plugin that failed
-    // too often this scan leaves the file unread, for a later scan.
+    // too often or took its time this scan leaves the file unread, for a later scan.
     #[cfg(feature = "plugins")]
     if plugins
         && size <= max
@@ -253,7 +253,7 @@ fn read_text(path: &Path, size: u64, max: u64, cap: usize, plugins: bool) -> Opt
         BY_PLUGIN.with(|b| {
             *b.borrow_mut() = match &got {
                 Text::Read(_) => ByPlugin { part: Some(part), ..Default::default() },
-                Text::Left { first } => ByPlugin { part: None, left: true, first_left: first.then(|| c.manifest.name.clone()) },
+                Text::Left { why } => ByPlugin { part: None, left: true, first_left: why.clone().map(|w| (c.manifest.name.clone(), w)) },
             }
         });
         let Text::Read(Some(t)) = got else { return None };

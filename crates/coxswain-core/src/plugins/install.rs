@@ -674,16 +674,20 @@ pub struct Tried {
 
 /// The companions `read` names for `file`, opened in its order up to the first that is not
 /// there (that one and those after it are named in the second list). Opened without following
-/// a link: a companion is a file of its own beside the one shown, never one elsewhere.
-pub fn companions(file: &Path, read: &manifest::Read) -> (Vec<fs::File>, Vec<String>) {
+/// a link: a companion is a file of its own beside the one shown, never one elsewhere. One that
+/// `left_out` names, or larger than `max` bytes, is missing too: for Find and Ask, a companion
+/// obeys `text_exclude` and `text_max_size` as the file does (#1300).
+pub fn companions(file: &Path, read: &manifest::Read, max: u64, left_out: impl Fn(&Path) -> bool) -> (Vec<fs::File>, Vec<String>) {
     let (mut files, mut missing) = (Vec::new(), Vec::new());
     for ext in &read.companions {
         let c = file.with_extension(ext);
-        // Only in the cloud: missing, as it is never downloaded for a plugin.
-        let away = crate::cloud::unasked(&c) || crate::cloud::keep_out(&c);
+        // Only in the cloud: missing, as it is never downloaded for a plugin. Left out: never
+        // opened.
+        let away = left_out(&c) || crate::cloud::unasked(&c) || crate::cloud::keep_out(&c);
         // Asked before it is opened: opening may be what downloads it.
         match (!away).then(|| open_file(&c, true).ok()).flatten() {
-            Some(f) if missing.is_empty() && f.metadata().is_ok_and(|m| m.is_file()) => files.push(f),
+            // Its size as opened, not as named: the file handed in is the one measured.
+            Some(f) if missing.is_empty() && f.metadata().is_ok_and(|m| m.is_file() && m.len() <= max) => files.push(f),
             _ => missing.push(c.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
         }
     }
@@ -735,7 +739,7 @@ pub fn try_file(m: &Manifest, plugin: &Plugin, file: &Path, limits: &Limits) -> 
             usage: Usage::default(),
         };
     };
-    let (more, missing) = companions(file, read);
+    let (more, missing) = companions(file, read, u64::MAX, |_| false);
     let files = std::iter::once(f).chain(more).collect();
     let (result, usage) = plugin.preview_measured(&read.id, files, limits);
     Tried {

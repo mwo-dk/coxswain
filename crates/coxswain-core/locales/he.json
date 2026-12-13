@@ -5731,5 +5731,7 @@
  "plugins.picture_too_large": "התמונה גדולה מדי לתצוגה מקדימה ({size})",
  "plugins.more_columns": "עוד {n} עמודות",
  "disk.report.error.plugin": "תוסף זה נכשל חמש פעמים: הוא לא יקרא קבצים נוספים עד הסריקה הבאה",
+ "disk.report.error.plugin_time": "תוסף זה לקח 30 שניות בסריקה זו: הוא לא יקרא קבצים נוספים עד הסריקה הבאה",
+ "disk.report.error.plugin_load": "תוסף זה לא יקרא קבצים עד הסריקה הבאה",
  "disk.report.error.plugins_unknown": "לא ניתן לקרוא את בחירות התוספים: קבצים שתוספים קוראים נשארים כמות שהם"
 }

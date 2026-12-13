@@ -190,6 +190,37 @@ fn the_least_recently_used_go_when_a_write_passes_the_cap() {
     assert!(t.0.join(".tmp-1-1").exists() && !t.0.join(".tmp-1-2").exists());
 }
 
+#[test]
+fn another_builds_code_goes_a_day_after_its_last_use() {
+    let t = Tmp::new();
+    let d = t.dir();
+    let e = engine();
+    let ours = Key::new(&e, b"ours");
+    let (old, older) = (Key::of(&e, b"x", "0.0.1"), Key::of(&e, b"y", "0.0.1"));
+    for k in [&ours, &old, &older] {
+        write(&d, k, b"code").unwrap();
+    }
+    // Ours unused for long stays (only the cap takes it); the other build's goes when unused
+    // for a day, not while it may still be in use.
+    age(&t.0.join(ours.name()), 0);
+    age(&t.0.join(older.name()), 0);
+    sweep(&d, &Key::new(&e, b"loading"));
+    let left = |k: &Key| t.0.join(k.name()).exists();
+    assert_eq!((left(&ours), left(&old), left(&older)), (true, true, false));
+}
+
+#[test]
+fn a_compile_whose_plugin_was_removed_meanwhile_finds_its_lock_gone() {
+    let t = Tmp::new();
+    let d = t.dir();
+    let key = Key::new(&engine(), b"plugin");
+    let held = lock(&d, &key);
+    assert!(held.is_some() && still_locked(&d, &key));
+    // What `forget` does to a lock held by a compile in flight.
+    d.remove(&format!("{}.lock", key.name()));
+    assert!(!still_locked(&d, &key));
+}
+
 /// A component of one core module with one function of type `params` i32s -> (), its `locals`
 /// i32 locals, and `code` (its `end` added).
 fn function(params: usize, locals: u32, code: &[u8]) -> Vec<u8> {

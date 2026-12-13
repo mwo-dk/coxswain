@@ -5535,5 +5535,7 @@
  "plugins.picture_too_large": "画像が大きすぎてプレビューできません（{size}）",
  "plugins.more_columns": "ほか {n} 列",
  "disk.report.error.plugin": "このプラグインは 5 回失敗しました。次のスキャンまでファイルを読みません",
+ "disk.report.error.plugin_time": "このプラグインはこのスキャンで 30 秒かかりました。次のスキャンまでファイルを読みません",
+ "disk.report.error.plugin_load": "このプラグインは次のスキャンまでファイルを読みません",
  "disk.report.error.plugins_unknown": "プラグインの選択を読めませんでした。プラグインが読むファイルはそのままです"
 }
