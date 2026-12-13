@@ -2,6 +2,8 @@
 //! cursor, pick and ask, buttons by key, fetching only what is on screen, and views that break
 //! the rules (ranges out of bounds, cycles, huge counts) drawn without a panic.
 
+#![allow(clippy::reversed_empty_ranges)]
+
 use super::*;
 use coxswain_core::preview::{Arena, Ask, Block as B, Button as PB, Cell, Count, Error, Event, Files, GridOn, Head, Kind, Next, Node as PN, Offer, Preview, Region as PR, Role, Span, Want};
 use std::cell::RefCell;
@@ -144,6 +146,29 @@ impl Preview for Demo {
                 out.block(1, 0, B::Picture { width: u32::MAX, height: u32::MAX, source: PictureSource::Tiles(Some(16)), alt, regions: 0..0 });
                 out.head.focus = Some((0, Target::Region(u32::MAX)));
             }
+            // A text as long as can be, the focus near its end, and every fetch failing.
+            "hang" => {
+                let lang = out.text("rust");
+                out.block(1, 0, B::Text { lines: Count::Exact(u64::MAX), language: lang, wrap: false });
+                out.head.focus = Some((0, Target::Row(1 << 62)));
+            }
+            // A split of a hundred thousand children, all the same table.
+            "wide" => {
+                out.children.extend(std::iter::repeat_n(1, 100_000));
+                out.block(1, 0, B::Split { across: false, children: 0..100_000, shares: 0..0 });
+                let cols = out.texts(["Name"]);
+                out.block(2, 0, B::Table { columns: cols, rows: Count::Exact(3), sorted: None, query: false });
+            }
+            // Lines whose ranges all name the same many spans: a small arena, copied out large.
+            "alias" => {
+                for _ in 0..200_000 {
+                    out.spans.push(sp("0123456789abcdef0123456789abcdef"));
+                }
+                for _ in 0..50_000 {
+                    out.lines.push(0..200_000);
+                }
+                out.block(1, 0, B::Note { lines: 0..50_000 });
+            }
             "bytes" => {
                 out.block(1, 0, B::Bytes { file: 0, range: 0..u64::MAX });
             }
@@ -183,6 +208,9 @@ impl Preview for Demo {
     }
     fn fetch(&mut self, block: u32, revision: u32, want: Want) -> Result<(), Error> {
         log(format!("fetch {block} {want:?}"));
+        if self.kind == "hang" {
+            return Err(Error::Failed("no lines".into()));
+        }
         if self.kind != "evil" && block == 104 && revision != self.revision {
             return Err(Error::Stale);
         }
@@ -595,6 +623,72 @@ fn row_of_counts_the_open_nodes_above() {
     assert_eq!(row_of(&s, Some(7), 0), 4);
     assert_eq!(row_of(&s, Some(70), 1), 4 + 6 + 1);
     assert_eq!(flatten(&s, 10, row_of(&s, Some(70), 1), 1), vec![(Some(70), 1, 2)]);
+}
+
+#[test]
+fn a_failing_fetch_far_down_a_text_does_not_walk_the_lines_above() {
+    let mut v = viewer("hang", Files::default());
+    // Before the fix this walked 2^62 lines; now the draw is one screen's work.
+    screen(&mut v, 80, 24);
+    assert!(v.states[&1].top > 1 << 61);
+}
+
+#[test]
+fn a_split_of_many_children_draws_no_more_than_fit_and_tab_does_not_stick() {
+    let mut v = viewer("wide", Files::default());
+    screen(&mut v, 80, 24);
+    assert_eq!(v.order, vec![2], "one table, however often it is drawn");
+    v.key(key(KeyCode::Tab), None);
+    assert_eq!(v.focus, Some(2));
+}
+
+#[test]
+fn a_view_of_aliased_ranges_is_copied_out_within_its_budget() {
+    let v = viewer("alias", Files::default());
+    let bytes: usize = v.view.lines.iter().flatten().map(|r| r.text.len() + std::mem::size_of::<Run>()).sum();
+    assert!(bytes <= BUDGET, "{bytes}");
+}
+
+#[test]
+fn a_long_or_foreign_address_is_opened_only_as_shown_whole() {
+    let mut v = viewer("mime", Files::default());
+    // Letters that are not ASCII, and a mark that turns text round: percent-encoded.
+    v.follow("https://exa\u{202e}mple.org/\u{f8}".into());
+    assert_eq!(v.link.as_deref(), Some("https://exa%E2%80%AEmple.org/%C3%B8"));
+    screen(&mut v, 80, 24);
+    assert_eq!(v.key(key(KeyCode::Enter), None), Outcome::Browse("https://exa%E2%80%AEmple.org/%C3%B8".into()));
+    // An address longer than the screen shows: Enter does not open it.
+    v.follow(format!("https://example.org/{}", "a".repeat(2000)));
+    screen(&mut v, 80, 24);
+    assert_eq!(v.key(key(KeyCode::Enter), None), Outcome::Stay);
+    // Nor before it was drawn at all.
+    v.follow("https://example.org/".into());
+    assert_eq!(v.key(key(KeyCode::Enter), None), Outcome::Stay);
+}
+
+#[test]
+fn a_cap_during_a_question_leaves_open_again_reachable() {
+    let mut v = viewer("mixed", Files::default());
+    screen(&mut v, 100, 30);
+    v.focus = Some(105);
+    v.key(key(KeyCode::Enter), None);
+    v.key(key(KeyCode::Enter), None);
+    assert!(v.asks() && v.modal());
+    v.send(Event::Press("cap", None));
+    assert!(v.capped().is_some() && !v.modal());
+    let s = screen(&mut v, 100, 30);
+    assert!(!s.contains("Promote to?"), "{s}");
+    assert_eq!(v.key(key(KeyCode::F(10)), Some(Action::ActionMenu)), Outcome::Menu);
+    v.key(key(KeyCode::Enter), None);
+    assert!(v.capped().is_none());
+}
+
+#[test]
+fn a_page_block_with_a_new_revision_drops_what_was_fetched_for_it() {
+    let mut v = viewer("pager", Files::default());
+    screen(&mut v, 60, 10);
+    v.state(50, 0).lines = Window::new(0..1, vec![vec![Run { text: "old".into(), ..Run::default() }]]);
+    assert!(v.state(50, 1).lines.items.is_empty());
 }
 
 #[test]
