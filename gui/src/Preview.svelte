@@ -1,5 +1,5 @@
 <script>
-  import { untrack } from "svelte";
+  import { untrack, onDestroy } from "svelte";
   import { ui, tab, item, keyOf, lineHistory, openHistory, openGitView, switchBranch, newBranch, remoteRun, gitTool, openGitConfig, makeSearchable, makeExport, openSpace, convertMedia, resortSoon, convertEbook, transcribe, isSpeech } from "./app.svelte.js";
   import { pageUrl, renderPptx, renderDrawio, drawioPages, renderMarkdown, renderMermaid, highlight, highlightOff, renderDocx, readSheet, renderNotebook, loadFont, clean, parseData, calendar, contacts, renderGraphviz, renderAsciidoc, readParquet } from "./renderers.js";
   import { invoke, convertFileSrc, basename, size, date, age, ageColor, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, CONVERTER, LOCKED, NEEDS_COPY, diskSeen, isOldPicture, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
@@ -160,19 +160,25 @@
   let opened = $state({ path: "", kind: "", arm: "legacy" });
   let bodyW = $state(0);
   let bodyH = $state(0);
+  /** The file the door is asked about: by its path, so a refresh that hands over a new entry
+   *  for the same file keeps its session. */
+  const doorPath = $derived(e && !e.is_dir ? e.path : "");
   $effect(() => {
-    const cur = e;
+    const path = doorPath;
     const k = kindAny;
     // The session of the file shown before closed with its blocks: never draw it again.
-    if (untrack(() => opened.path) !== cur?.path || untrack(() => opened.kind) !== k) opened = { path: "", kind: "", arm: "legacy" };
-    if (!cur || cur.is_dir || ["output", "online", "locked", "in-archive"].includes(k)) return;
+    if (untrack(() => opened.path) !== path || untrack(() => opened.kind) !== k) opened = { path: "", kind: "", arm: "legacy" };
+    if (!path || ["output", "online", "locked", "in-archive"].includes(k)) return;
     const size = untrack(() => ({ width: Math.round(bodyW), height: Math.round(bodyH) }));
-    invoke("preview_open", { path: cur.path, kind: k, ...size }).then(
-      // A session opened for a file or kind no longer shown is closed at once; the blocks close theirs.
-      (o) => (e?.path === cur.path && kindAny === k ? (opened = { path: cur.path, kind: k, ...o }) : o.id && invoke("preview_close", { id: o.id })),
+    invoke("preview_open", { path, kind: k, ...size }).then(
+      // A session opened for a file or kind no longer shown, or after the pane closed, is closed
+      // at once; the blocks close theirs.
+      (o) => (!paneGone && e?.path === path && kindAny === k ? (opened = { path, kind: k, ...o }) : o.id && invoke("preview_close", { id: o.id })),
       () => {},
     );
   });
+  let paneGone = false;
+  onDestroy(() => (paneGone = true));
   const arm = $derived(opened.path === e?.path && opened.kind === kindAny ? opened.arm : "legacy");
   // The first time a file of a module that is off is shown as text: which module would show it
   // (asked once a module while the page is open; the core remembers it for good).

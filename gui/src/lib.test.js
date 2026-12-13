@@ -169,6 +169,8 @@ test("keyOwner: Esc in a game's list or board gives the keys back to the panels"
   assert.equal(keyOwner(undefined, "Esc"), "theirs");
   const inBlocks = { closest: (s) => (s.includes(".block-keys") ? {} : null) };
   assert.equal(keyOwner(inBlocks, "Left"), "view", "a preview drawn in blocks keeps its keys");
+  assert.equal(keyOwner(inBlocks, "Shift+F10"), "theirs", "the action menu opens from a view");
+  assert.equal(keyOwner(inView, "Menu"), "theirs");
 });
 
 test("browseKey: an engine line stepped through, back to the game, played", async () => {

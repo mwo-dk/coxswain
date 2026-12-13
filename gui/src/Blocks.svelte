@@ -9,7 +9,7 @@
   import { invoke, keyString } from "./lib.js";
   import { ui } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
-  import { buttonFor, buttonsOf, keyAct, isWeb, symbol } from "./blocks.js";
+  import { buttonFor, buttonsOf, keyAct, isWeb, symbol, store } from "./blocks.js";
   import Block from "./Block.svelte";
 
   /** `opened`: what `preview_open` answered for this file (the door, Preview.svelte, opens it
@@ -28,21 +28,67 @@
   /** The part a pick came from: it gets the focus back once the question is answered. */
   let pickedIn = null;
   let gone = false;
+  /** Events are numbered: an answer older than the view shown is dropped. */
+  let sent = 0;
+  let shownSeq = 0;
+  /** A session stopped while idle answers ticks with `asleep`: no more ticks until the user acts. */
+  let asleep = $state(false);
+  /** Fetched parts of large blocks, by id, for one revision at a time (`blocks.js` `store`). */
+  const stores = new Map();
+  let storesGen = 0;
+  const drop = (s) => {
+    s.dropped = true;
+    if (s.url) URL.revokeObjectURL(s.url);
+  };
+  const dropAll = () => {
+    for (const s of stores.values()) drop(s);
+    stores.clear();
+  };
+  /** At most this many fetches wait on the session at once; the rest queue here. */
+  const IN_FLIGHT = 4;
+  let flying = 0;
+  const queue = [];
+  const next = () => {
+    while (flying < IN_FLIGHT && queue.length) queue.shift()();
+  };
 
   const ctx = {
     get id() { return opened.id; },
-    get gen() { return view?.generation ?? 0; },
     get web() { return web; },
-    /** Fetched parts of large blocks, by generation, id and revision: kept while they stay. */
-    stores: new Map(),
-    /** The thing the view focuses when it comes: { block, target }. */
-    focus: null,
-    fetch(block, revision, want) {
-      // While the view is busy, fetches follow its growth, not the user: they keep nothing alive.
-      return invoke("preview_fetch", { id: opened.id, block, revision, want, redraw: busy }).catch((e) => {
-        if (String(e) === "stale") send("view");
-        else said = String(e);
-        return null;
+    /** The store of block `id` at `revision`: kept while that revision lasts; another revision
+     *  or generation drops it (and its blob). */
+    store(id, revision) {
+      const gen = view?.generation ?? 0;
+      if (gen !== storesGen) {
+        dropAll();
+        storesGen = gen;
+      }
+      let s = stores.get(id);
+      if (s && s.revision !== revision) {
+        drop(s);
+        s = null;
+      }
+      if (!s) stores.set(id, (s = { ...store(), revision }));
+      return s;
+    },
+    /** `redraw`: no user asked (a count grew): it keeps no session alive. */
+    fetch(block, revision, want, redraw = false) {
+      return new Promise((done) => {
+        queue.push(() => {
+          flying++;
+          invoke("preview_fetch", { id: opened.id, block, revision, want, redraw })
+            .then(done, (e) => {
+              // A stale block or a stopped session: take the view again (it says why).
+              if (String(e) === "stale" || String(e) === "stopped") send("view");
+              else said = String(e);
+              done(null);
+            })
+            .finally(() => {
+              flying--;
+              next();
+            });
+        });
+        next();
       });
     },
     send,
@@ -63,6 +109,8 @@
 
   async function send(event) {
     if (gone) return;
+    const seq = ++sent;
+    if (event !== "tick") asleep = false;
     let r;
     try {
       r = await invoke("preview_event", { id: opened.id, event });
@@ -70,46 +118,58 @@
       said = String(e);
       return;
     }
-    if (gone) return;
-    if (r.next === "view") show(r.view);
+    if (gone || seq < shownSeq) return;
+    if (r.asleep) asleep = true;
+    if (r.next === "view") {
+      shownSeq = seq;
+      show(r.view);
+    }
     // shortcut: proposed edits (#1349) and a second file are not drawn yet; their parts add them.
     else if (r.next === "propose") said = r.summary;
     else if (r.next === "pick_file") said = r.prompt;
   }
 
   function show(v) {
-    if (v?.generation !== view?.generation) ctx.stores.clear();
     view = v;
     said = "";
-    ctx.focus = v?.focus ?? null;
+    // The view's focus and its question take the keys only when the preview has them already:
+    // never while the user moves through the panels.
+    const here = !!root?.contains(document.activeElement);
     if (v?.ask) {
       const r = lastPick ?? root?.getBoundingClientRect();
       const box = root?.getBoundingClientRect();
       asked = { ...v.ask, x: r && box ? r.left - box.left : 0, y: r && box ? r.bottom - box.top : 0 };
-      tick().then(() => root?.querySelector(".ask button")?.focus());
+      if (here) tick().then(() => root?.querySelector(".ask button")?.focus());
     } else asked = null;
-    if (ctx.focus) tick().then(() => root?.querySelector(`[data-index="${ctx.focus.block}"]`)?.focus());
+    if (v?.focus && here) tick().then(() => root?.querySelector(`[data-index="${v.focus.block}"]`)?.focus());
     // The buttons the menus show follow the view.
-    if (root?.contains(document.activeElement)) offer();
+    if (here) offer();
   }
 
   $effect(() => {
     const o = opened;
     gone = false;
-    ctx.stores.clear();
     untrack(() => show(o.view));
     return () => {
       gone = true;
+      dropAll();
       invoke("preview_close", { id: o.id });
     };
   });
 
-  // Work going on by itself (a list filling): ticks, about four a second.
+  // Work going on by itself (a list filling): a tick about four times a second, the next one
+  // only once the last is answered.
   $effect(() => {
-    busy = !!view?.busy;
-    if (!busy) return;
-    const n = setInterval(() => send("tick"), 250);
-    return () => clearInterval(n);
+    busy = !!view?.busy && !view?.stopped;
+    if (!busy || asleep) return;
+    let stop = false;
+    let n;
+    const beat = () => (n = setTimeout(() => !stop && send("tick").then(() => !stop && beat()), 250));
+    beat();
+    return () => {
+      stop = true;
+      clearTimeout(n);
+    };
   });
 
   /** The view's buttons for Shift+F10, F9 and F1, while the preview has the focus. */
@@ -156,10 +216,11 @@
     const here = e.target.closest?.("[data-index]");
     const act = keyAct(here?.dataset.type ?? "", k);
     if (act?.focus) {
-      // Tab: the next or the previous block that takes keys.
-      const stops = [...root.querySelectorAll("[data-index][tabindex='0'], [data-index] button[data-button]:not(:disabled), [data-index] select")];
-      const i = Math.max(stops.indexOf(e.target), stops.indexOf(here));
-      const next = stops[(i + act.focus + stops.length) % stops.length];
+      // Tab: the next or the previous part that takes keys (a block, a button, a choice, a
+      // tab strip), by where it sits on the page from the focused element.
+      const stops = [...root.querySelectorAll("[data-index][tabindex='0'], [data-index] button[data-button]:not(:disabled), [data-index] select, [data-index] input")];
+      const after = (x) => !!(e.target.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING) && !e.target.contains(x);
+      const next = act.focus > 0 ? (stops.find(after) ?? stops[0]) : (stops.findLast((x) => x !== e.target && !after(x) && !x.contains(e.target)) ?? stops.at(-1));
       if (next) {
         e.preventDefault();
         e.stopPropagation();
