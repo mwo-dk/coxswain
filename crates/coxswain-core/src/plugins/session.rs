@@ -554,7 +554,7 @@ impl Preview for Live {
             return Err(Error::Stale);
         }
         let (wt, h) = (want_to(&want), self.handle);
-        let asked = wt.clone();
+        let asked = wt;
         // A fetch does not fill the fuel store: a redraw fetches too (`Host::refetch`), and a
         // busy view redrawn on every tick would otherwise never empty it. The user's events do.
         let c = self

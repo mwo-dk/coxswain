@@ -216,7 +216,8 @@ impl Plugin for Sample {
                 for i in 0..30_000u64 {
                     n = std::hint::black_box(n.wrapping_add(i));
                 }
-                self.ticks += 1 + (n & 0);
+                std::hint::black_box(n);
+                self.ticks += 1;
                 Reply::View
             }
             Event::Message(m) => Reply::Message(m.to_uppercase()),
@@ -287,7 +288,8 @@ impl Plugin for Sample {
     }
 
     fn proposed(&mut self, offset: u64, length: u32) -> Result<Vec<u8>, String> {
-        Ok(b"x\ty\n\n".iter().copied().skip(offset as usize).take(length as usize).chain([b'!']).take(6usize.saturating_sub(offset as usize)).collect())
+        // Six bytes: a row, a blank line and a mark.
+        Ok(b"x\ty\n\n!".iter().copied().skip(offset as usize).take(length as usize).collect())
     }
 
     fn decided(&mut self, saved: bool) -> Result<Reply, String> {

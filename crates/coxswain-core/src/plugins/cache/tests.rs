@@ -678,7 +678,7 @@ fn a_replaced_version_takes_its_compiled_code_with_it() {
 #[test]
 fn a_plugin_too_large_for_this_process_shows_files_from_the_code_compiled_at_install() {
     let _one = INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
-    use super::super::{install, registry, run};
+    use super::super::{install, registry};
     let sample = Path::new(&std::env::var_os("COXSWAIN_SAMPLE_PLUGIN").unwrap())
         .parent()
         .unwrap()

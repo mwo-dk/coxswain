@@ -694,7 +694,7 @@ fn an_installed_plugin_shows_and_reads_a_file_it_claims() {
     let mut cfg = crate::config::PluginsConfig::default();
     cfg.types.insert("smp".into(), "sample/smp".into());
     registry::set(&cfg);
-    let c = registry::claim(&f).expect("the sample claims it, chosen for .smp");
+    registry::claim(&f).expect("the sample claims it, chosen for .smp");
     assert!(registry::claim(&other).is_none(), "not its bytes");
     // The door's kind opens the session through the claim, as both apps do.
     let (s, _) = crate::preview::Session::open(Files::path(&f), KIND, &terminal(), None).unwrap();
