@@ -269,7 +269,7 @@ stops the preview with *This preview stopped:* and why.
 #### Where are the fuel and memory limits from?
 
 They are the host's defaults for a call: 5,000,000,000 fuel (about one per WebAssembly
-instruction; reading costs fuel by its size) and 10 seconds of wall time; and for a session,
+instruction; reading costs fuel by its size) and 10 seconds of wall time to open, 2 for every call after; and for a session,
 256 MiB of memory for all the plugin's memories together and a store of 100 calls' worth of fuel
 that the user's events fill up again. Find and Ask's text sessions get less: 1,000,000,000 fuel,
 2 seconds and 64 MiB. [Limits](contract.md#limits) has all of them.

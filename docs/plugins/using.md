@@ -67,7 +67,7 @@ direction marks Persian and Hebrew need are kept), and nothing it sends is run. 
 says it cannot read the file, or an answer breaks the contract, the preview's status line (or,
 when it fails to open, the preview pane or the terminal app's status line) says so with the
 plugin's name, and the view stays as it was. When it runs out of fuel or memory, takes longer than
-10 seconds, or stops, the preview stops: *This preview stopped:* and why, with **Open again**
+its time (10 seconds to open, 2 for each call after), or stops, the preview stops: *This preview stopped:* and why, with **Open again**
 (in the terminal app **Enter**, or from **Shift+F10**). A preview left alone for 5 minutes is
 stopped quietly; your next key, click or scroll opens it again where you were. A plugin shows at
 most 4 previews at once: a fifth says *A plugin shows at most 4 previews at once: close one

@@ -102,12 +102,13 @@ newer WASI, anything else) is still refused at install. The tests run a TinyGo p
 | Limit | Default | When it is passed |
 |---|---|---|
 | Fuel, a call | 5,000,000,000 (about one per instruction; reads cost by their size) | *the plugin ran out of fuel* |
-| Fuel, a session | A store of 100 calls' worth. Each user event and each open fills it up again; ticks (sent four times a second while a view is busy) and fetches do not, so a plugin busy for ever on ticks empties it | *the plugin ran out of fuel* |
+| Fuel, a session | A store of 100 calls' worth. Each user event and each open fills it up again; ticks (sent four times a second while a view is busy), messages from its web page, fetches and a proposal's bytes do not, and a tick or a message takes at least a twentieth of a call's fuel, so a plugin busy for ever empties it | *the plugin ran out of fuel* |
 | Memory, a session | 256 MiB, all the instance's memories together, for as long as the preview is open | *the plugin ran out of memory* |
-| Wall time | 10 seconds a call | *the plugin took too long* |
+| Wall time | 10 seconds to open; 2 seconds for every call after, as the terminal app waits for each call while it draws; a proposal's bytes within 30 seconds in all | *the plugin took too long* |
 | Sessions | 4 previews of one plugin at once; Find and Ask's text sessions counted apart | *A plugin shows at most 4 previews at once: close one first* |
-| Idle | 5 minutes with no key, click or scroll (ticks do not count) | The session is dropped quietly, and the next input opens a new one at the last view's `state` |
-| Answer | 64 MiB of strings and bytes, 1,000,000 strings, and each field's own limit | *the plugin broke the contract* |
+| Idle | 5 minutes with no key, click or scroll (ticks and its web page's messages do not count) | The session is dropped quietly, and the next input opens a new one at the last view's `state` |
+| Answer | 64 MiB of strings and bytes, 1,000,000 strings, and each field's own limit; a tile no larger than its pixels can need | *the plugin broke the contract* |
+| Kept | 64 MiB fetched of one large block's revision (lines, rows, nodes, tiles), 192 MiB of all a view's blocks, which the apps keep until the revision changes | The fetch fails |
 | Stack | 512 KiB of wasm stack, on a thread of its own | A trap, never a crash of Coxswain |
 | Size of the `.wasm` | 64 MiB, checked before compiling; no function over 512 KiB of code, 4,096 variables, 32,000 blocks and branches, 2,000,000 variables times blocks, or 4,000 blocks taking values ([why](#compiled-once-and-kept)) | Refused at install, or at load |
 | Compiling | 60 seconds with four cores or more (longer with fewer), 4 GiB, in a process of its own | That process is stopped; *compiling took longer than 60 s* |
@@ -136,10 +137,15 @@ in a scan gets no more files in it ([Find and Ask](using.md#find-and-ask)).
   pixels a side and 64 megapixels, media and picture types from an allowed list, button ids, a
   web block alone at the root of a web view with its entry inside the package's `web/` folder,
   and a proposal from a plugin that may make one.
+- Nothing asks the user anything unasked: a proposal or a request for another file in answer to
+  a tick or to its web page's message is dropped, and the desktop app does not take a request for
+  another file yet. A question the view asks, its status line and a proposal's line carry the
+  plugin's name first, as its buttons do in Shift+F10 and F9.
 - A plugin's error message is cut to 1 KiB, its control and direction characters replaced, so it
   shows as one plain line.
-- The apps show the texts a plugin returns with control characters and direction overrides
-  replaced (joiners and direction marks kept), never as markup. Pictures and media are decoded by
+- Every text of an answer is made fit to show before either app sees it: control characters and
+  direction overrides replaced (joiners and direction marks kept, a tab kept in lines), a link's
+  address in printable ASCII with the rest percent-encoded; never shown as markup. Pictures and media are decoded by
   Coxswain itself, from the types it allows: JPEG, PNG, WebP, GIF and AVIF for pictures; sound,
   video, PDF and fonts for media. An SVG from a plugin is refused: no SVG a plugin wrote is parsed
   or drawn until it can be in a process of its own with limits on memory and time
@@ -167,6 +173,8 @@ and from nowhere else.
   the page closes with the preview.
 
 The terminal app shows no web view: a plugin with `kinds = ["web"]` alone is *Desktop app only*.
+On macOS the web view's network is not sealed yet, so there a plugin is offered blocks only, as
+in the terminal app.
 
 ## Installing is a boundary too
 
@@ -316,7 +324,7 @@ them its plugins would not load.
 
 #### What happens when a plugin hangs or loops?
 
-Its fuel runs out, or its 10 seconds pass, and its preview stops with *This preview stopped:*
+Its fuel runs out, or its time passes, and its preview stops with *This preview stopped:*
 and why, and **Open again**. Coxswain goes on. A plugin that keeps itself busy on ticks empties
 its session's fuel store the same way.
 
