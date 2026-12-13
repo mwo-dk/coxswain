@@ -335,9 +335,7 @@ impl Tables {
         // shortcut: the desktop app keeps its Parquet reader (hyparquet), which reads zstd, until
         // the `parquet` crate here does; then Parquet moves to this session there too.
         let desktop_parquet = app == super::App::Desktop && kind == "parquet";
-        // Coxswain's own search store is shown by what it holds (`disk::describe`).
-        let own = || Format::of(kind, path) == Some(Format::Sqlite) && crate::disk::describe(path).is_some();
-        Format::of(kind, path).is_some() && crate::modules::off_for(kind).is_none() && !desktop_parquet && !own()
+        Format::of(kind, path).is_some() && crate::modules::off_for(kind).is_none() && !desktop_parquet
     }
 
     fn path(files: &Files) -> Result<PathBuf, Error> {
@@ -361,6 +359,12 @@ impl Tables {
                     .prepare("SELECT name, type, coalesce(sql, '') FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' ORDER BY type, name")
                     .and_then(|mut q| q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect())
                     .map_err(failed)?;
+                // Coxswain's own search store is shown by what it holds (`disk::describe`), as
+                // today: told by its tables, which this list read already.
+                const STORE: [&str; 7] = ["files", "text", "chunks", "meta", "hashes", "skipped", "roots"];
+                if STORE.iter().all(|t| listed.iter().any(|(n, k, _)| n == t && k == "table")) {
+                    return Err(Error::Failed("the search store".into()));
+                }
                 let mut tables = vec![];
                 for (name, kind, sql) in listed.into_iter().take(MAX_TABLES) {
                     let mut columns = vec![];
@@ -498,7 +502,10 @@ impl Tables {
                         if let Some(id) = rowid {
                             // In batches, the connection free between them for the screen's rows;
                             // the first from the start (a rowid may be i64::MIN).
-                            let sql = format!("SELECT {id} FROM {} WHERE ?2 OR {id} > ?1 ORDER BY {id} LIMIT {}", quoted(name), CHECK * 64);
+                            // Two statements: an `OR` in one would keep SQLite from seeking by rowid,
+                            // and every batch would read the table from its start.
+                            let batch = CHECK * 64;
+                            let (from_start, on) = (format!("SELECT {id} FROM {} ORDER BY {id} LIMIT {batch}", quoted(name)), format!("SELECT {id} FROM {} WHERE {id} > ?1 ORDER BY {id} LIMIT {batch}", quoted(name)));
                             let (mut last, mut first) = (i64::MIN, true);
                             loop {
                                 if !alive() {
@@ -510,7 +517,11 @@ impl Tables {
                                 }
                                 let got: Result<Vec<i64>, _> = {
                                     let db = lock();
-                                    db.arm(QUERY).prepare_cached(&sql).and_then(|mut q| q.query_map(rusqlite::params![last, first], |r| r.get(0))?.collect())
+                                    if first {
+                                        db.arm(QUERY).prepare_cached(&from_start).and_then(|mut q| q.query_map([], |r| r.get(0))?.collect())
+                                    } else {
+                                        db.arm(QUERY).prepare_cached(&on).and_then(|mut q| q.query_map([last], |r| r.get(0))?.collect())
+                                    }
                                 };
                                 let Ok(got) = got else {
                                     cut = true;
@@ -1335,7 +1346,12 @@ mod tests {
         std::fs::write(&p, b"not a database at all").unwrap();
         let (s, _) = Session::open(Files::path(&p), "sqlite", &Offer::terminal("en-GB", 80, 24), None).unwrap();
         assert!(matches!(s, Session::Legacy(_)));
-        for p in ["inch.csv", "rowid.db", "Thumbs.db"] {
+        // Coxswain's own search store keeps its own preview.
+        let p = temp("search.db");
+        rusqlite::Connection::open(&p).unwrap().execute_batch("CREATE TABLE files(a); CREATE TABLE text(a); CREATE TABLE chunks(a); CREATE TABLE meta(a); CREATE TABLE hashes(a); CREATE TABLE skipped(a); CREATE TABLE roots(a);").unwrap();
+        let (s, _) = Session::open(Files::path(&p), "sqlite", &Offer::terminal("en-GB", 80, 24), None).unwrap();
+        assert!(matches!(s, Session::Legacy(_)), "the store");
+        for p in ["inch.csv", "rowid.db", "Thumbs.db", "search.db"] {
             let _ = std::fs::remove_dir_all(temp(p).parent().unwrap());
         }
     }

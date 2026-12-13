@@ -676,7 +676,11 @@ pub struct Grid {
     pub sheets: Vec<GridSheet>,
     row: Option<u32>,
     column: u32,
+    /// What the cells kept cost in memory: their text and their place.
     bytes: usize,
+    cells: usize,
+    /// Cells kept as copies of a repeated one (`.ods`).
+    copies: usize,
 }
 
 /// One sheet: its name and its cells that hold something, as (row, column, text).
@@ -691,8 +695,11 @@ impl Grid {
     /// out.
     pub const ROWS: u32 = 1 << 20;
     pub const COLUMNS: u32 = 1 << 14;
-    /// The most bytes of cell text kept of a workbook: past it the reader stops.
+    /// The most memory the cells kept of a workbook may take (text and place), the most cells,
+    /// and the most of them copies of a repeated cell: past any, the reader stops.
     pub const BYTES: usize = 256 << 20;
+    pub const CELLS: usize = 4_000_000;
+    pub const COPIES: usize = 100_000;
 
     pub(crate) fn sheet(&mut self, name: &str) {
         self.sheets.push(GridSheet { name: name.to_string(), cells: vec![] });
@@ -717,14 +724,25 @@ impl Grid {
         }
     }
 
+    /// A copy of a repeated cell at the place reached, as far as `COPIES`; else only its place.
+    pub(crate) fn copy(&mut self, text: &str) {
+        if self.copies < Self::COPIES {
+            self.copies += usize::from(!text.is_empty());
+            self.put(text);
+        } else {
+            self.skip(1);
+        }
+    }
+
     /// A cell at the place reached, and the next column.
     pub(crate) fn put(&mut self, text: &str) {
         let row = *self.row.get_or_insert(0);
-        if !text.is_empty() && row < Self::ROWS && self.column < Self::COLUMNS && self.bytes <= Self::BYTES {
+        if !text.is_empty() && row < Self::ROWS && self.column < Self::COLUMNS && !self.full() {
             if self.sheets.is_empty() {
                 self.sheet("");
             }
-            self.bytes += text.len();
+            self.bytes += text.len() + std::mem::size_of::<(u32, u32, String)>();
+            self.cells += 1;
             if let Some(s) = self.sheets.last_mut() {
                 s.cells.push((row, self.column, text.to_string()));
             }
@@ -738,7 +756,7 @@ impl Grid {
     }
 
     pub(crate) fn full(&self) -> bool {
-        self.bytes > Self::BYTES
+        self.bytes > Self::BYTES || self.cells >= Self::CELLS
     }
 }
 

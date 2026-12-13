@@ -113,11 +113,13 @@ pub(super) fn read_into(path: &Path, max: u64, out: &mut Text) -> Option<()> {
     if !head.starts_with(b"PK") {
         return None;
     }
-    let whole = out.whole();
+    // A grid keeps a sheet's every cell, not a text, so it may unpack a part of the most a
+    // workbook's parts are read to at all; a sink reads the whole workbook.
+    let (whole, grid) = (out.whole() && out.grid.is_none(), out.grid.is_some());
     let mut zip = Zip {
         archive: super::open_zip(path, max)?,
         left: if whole { WHOLE } else { 4 * MAX_ENTRY },
-        most: if whole { WHOLE } else { MAX_ENTRY },
+        most: if whole { WHOLE } else if grid { 4 * MAX_ENTRY } else { MAX_ENTRY },
     };
     if zip.stream("content.xml", |xml| ods(xml, out)).is_none() {
         excel(&mut zip, out)?;
@@ -1033,7 +1035,7 @@ fn ods(xml: impl Read, out: &mut Text) {
                 cell(out, shown);
                 if let Some(g) = out.grid.as_mut() {
                     for _ in 1..columns.min(REPEATS) {
-                        g.put(shown);
+                        g.copy(shown);
                     }
                     g.skip(columns.saturating_sub(REPEATS));
                 } else {
@@ -3448,6 +3450,27 @@ pub(crate) mod tests {
         assert_eq!(place("B5"), (Some(4), Some(1)));
         assert_eq!(place("XFD1048576"), (Some(1048575), Some(16383)));
         assert_eq!(place("5"), (Some(4), None));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// A sheet that repeats one cell over a huge range costs the grid its copies' cap, not
+    /// memory for every place: the rest only take their places.
+    #[test]
+    fn a_repeated_cell_is_copied_only_as_far_as_the_cap() {
+        let d = folder("sheet-repeats");
+        let row = "<table:table-row><table:table-cell table:number-columns-repeated=\"16384\" office:value-type=\"string\"><text:p>x</text:p></table:table-cell></table:table-row>";
+        let xml = format!(
+            "<office:document-content><office:body><office:spreadsheet><table:table table:name=\"Big\">{}</table:table></office:spreadsheet></office:body></office:document-content>",
+            row.repeat(2_000)
+        );
+        let p = d.join("big.ods");
+        crate::extract::tests::zip_file(&p, &[("mimetype", b"application/vnd.oasis.opendocument.spreadsheet" as &[u8]), ("content.xml", xml.as_bytes())]);
+        let g = grid(&p).unwrap();
+        let cells: usize = g.sheets.iter().map(|s| s.cells.len()).sum();
+        // The first cell of each row is its own, the rest copies: 2,000 rows of 256, cut at the cap.
+        assert!(cells <= crate::extract::Grid::COPIES + 2_000, "{cells}");
+        assert!(cells >= crate::extract::Grid::COPIES, "{cells}");
+        assert_eq!(text(&p, u64::MAX).as_deref().map(|t| t.lines().count()), Some(2_001), "the text reads each row once, as before");
         let _ = std::fs::remove_dir_all(d);
     }
 }
