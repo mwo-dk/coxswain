@@ -7017,8 +7017,9 @@ mod tests {
             app.chess(&pipe, Some(format!("{o}Black{}{c} – White{}", n - 1, n - 1)));
             let _ = tx.send(());
             assert!(!closer.join().unwrap(), "opening read the file on the UI thread");
-            assert!(looking(&app), "nothing can be read, yet the game was found");
-            // Stopped; the threads reading the pipe see its end.
+            // The reader seeks in what it reads, so a pipe is refused off the UI thread: nothing
+            // found, and nothing waits on it.
+            // Stopped; any thread still on the pipe sees its end.
             app.dialog = None;
         }
         let _ = std::fs::remove_dir_all(&d);

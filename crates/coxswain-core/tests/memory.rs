@@ -1289,7 +1289,7 @@ fn memory_case() {
             }
         }
         #[cfg(feature = "games")]
-        Do::Sgf => match coxswain_core::go::Collection::open(&case.input) {
+        Do::Sgf => match coxswain_core::go::open(&case.input) {
             Ok(c) => {
                 c.wait(usize::MAX);
                 let p = c.progress();
