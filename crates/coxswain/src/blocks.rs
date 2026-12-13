@@ -116,6 +116,8 @@ pub struct Chunk {
     page: Option<View>,
     hits: Vec<u64>,
     marks: Vec<(Target, Marks)>,
+    /// The lines' own numbers (from 1), one per line; empty: numbered by row.
+    numbers: Vec<u64>,
 }
 
 /// `v[r]`, or nothing when the range is not in `v`.
@@ -222,7 +224,13 @@ impl Chunk {
         let mut c = Chunk { marks: a.marks.iter().take(MOST_ITEMS).copied().collect(), ..Chunk::default() };
         match a.got {
             Got::None => {}
-            Got::Lines => c.lines = lines(a, &b),
+            Got::Lines => {
+                c.lines = lines(a, &b);
+                // One per line, or none at all.
+                if a.numbers.len() == a.lines.len() {
+                    c.numbers = a.numbers.iter().take(c.lines.len()).copied().collect();
+                }
+            }
             Got::Rows => c.rows = a.rows.iter().take(MOST_ITEMS).map(|r| part(&a.lines, r).iter().take(MOST_ITEMS).map(|l| styled(a, l, &b)).collect()).collect(),
             Got::Nodes => {
                 c.nodes = a
@@ -339,6 +347,8 @@ struct State {
     /// Rows on screen when last drawn: what Page Up and Down move.
     page: u64,
     lines: Window<Styled>,
+    /// The fetched lines' own numbers, as `lines` (empty: numbered by row).
+    numbers: Vec<u64>,
     rows: Window<Vec<Styled>>,
     /// A tree's children by parent (none: the roots), and the nodes open: id to (parent, index).
     kids: HashMap<Option<u64>, Window<Node>>,
@@ -481,7 +491,7 @@ impl Viewer {
             self.focus = Some(p.id);
             let s = self.state(p.id, p.revision);
             match target {
-                Target::Row(n) | Target::Item(n) => s.cursor = n,
+                Target::Row(n) | Target::Item(n) | Target::Span(n, _) => s.cursor = n,
                 Target::Cell(x, y) => (s.x, s.y) = (x, y),
                 Target::Region(r) => s.x = r,
                 Target::Node(_) => {}
@@ -1133,11 +1143,12 @@ impl Viewer {
                     buf.set_stringn(vx, y, fit(&printable(v), area.right().saturating_sub(vx) as usize), area.right().saturating_sub(vx) as usize, pen.base);
                 }
             }
-            B::Text { lines, language, wrap } => {
+            B::Text { lines, language, wrap, header } => {
                 self.takes_focus(id);
                 let n = lines.get();
                 let lang = view.text(*language).to_string();
-                self.draw_text(buf, pen, id, rev, n, &lang, *wrap, area, focused);
+                let header = header.map(|h| printable(view.text(h)).into_owned());
+                self.draw_text(buf, pen, id, rev, n, &lang, *wrap, header.as_deref(), area, focused);
             }
             B::Bytes { file, range } => {
                 self.takes_focus(id);
@@ -1275,7 +1286,13 @@ impl Viewer {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn draw_text(&mut self, buf: &mut Buffer, pen: &Pen, id: u32, rev: u32, n: u64, lang: &str, wrap: bool, area: Rect, focused: bool) {
+    fn draw_text(&mut self, buf: &mut Buffer, pen: &Pen, id: u32, rev: u32, n: u64, lang: &str, wrap: bool, header: Option<&str>, area: Rect, focused: bool) {
+        // The header line above the lines (a log's column names), past the numbers and cut with
+        // the lines.
+        let (head, area) = match header {
+            Some(h) if area.height > 1 => (Some((h, area)), Rect { y: area.y + 1, height: area.height - 1, ..area }),
+            _ => (None, area),
+        };
         let h = area.height as u64;
         let s = self.state(id, rev);
         s.page = h;
@@ -1286,12 +1303,20 @@ impl Viewer {
             if let Some(c) = self.fetch(id, rev, Want::Lines(want.clone())) {
                 let s = self.state(id, rev);
                 s.lines = Window::new(want, c.lines);
+                s.numbers = c.numbers;
                 s.marks = c.marks.into_iter().collect();
             }
         }
         let s = self.state(id, rev);
-        // No numbers where they would leave no room for the text.
-        let gutter = Some(n.max(1).to_string().len() + 1).filter(|&g| g * 2 <= area.width as usize).unwrap_or(0);
+        // No numbers where they would leave no room for the text. A line's own number (a file's
+        // line under a filter) where the session gives one, else its row's.
+        let widest = s.numbers.iter().copied().max().unwrap_or(0).max(n);
+        let gutter = Some(widest.max(1).to_string().len() + 1).filter(|&g| g * 2 <= area.width as usize).unwrap_or(0);
+        if let Some((h, at)) = head {
+            let shown: String = h.chars().skip(if wrap { 0 } else { s.left }).collect();
+            let w = (at.width as usize).saturating_sub(gutter);
+            buf.set_stringn(at.x + gutter as u16, at.y, fit(&shown, w), w, pen.header);
+        }
         let syntax = (!lang.is_empty()).then(|| crate::viewer::syntaxes().find_syntax_by_token(lang)).flatten();
         // shortcut: highlighting starts afresh at the window's first line, so a comment opened
         // above it is not known; the text block's own renderer (part J) keeps points.
@@ -1320,7 +1345,8 @@ impl Viewer {
             let mark = s.marks.get(&Target::Row(row)).copied().unwrap_or_default();
             let cur = focused && row == s.cursor;
             if gutter > 0 {
-                buf.set_stringn(area.x, y, format!("{:>width$} ", row + 1, width = gutter - 1), gutter, pen.dim);
+                let no = row.checked_sub(s.lines.asked.start).and_then(|k| s.numbers.get(k as usize)).copied().unwrap_or(row + 1);
+                buf.set_stringn(area.x, y, format!("{no:>width$} ", width = gutter - 1), gutter, pen.dim);
             }
             let mut cells = pen.cells(&line);
             if !wrap {

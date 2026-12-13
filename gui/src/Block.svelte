@@ -7,7 +7,7 @@
   import Block from "./Block.svelte";
   import { t } from "./i18n.svelte.js";
   import { keyString } from "./lib.js";
-  import { CHUNK, chunksFor, keyAct, nextSort, symbol, markClasses, countText, treeList, hexLines, unbase64, htmlLines } from "./blocks.js";
+  import { CHUNK, chunksFor, keyAct, nextSort, symbol, markClasses, countText, treeList, hexLines, unbase64, htmlLines, PICKABLE } from "./blocks.js";
   import { hljs } from "./hl.js";
   import { load } from "./grammars.js";
 
@@ -77,11 +77,23 @@
       s.asked.set(a, z);
       const table = b.type === "table";
       ctx.fetch(b.id, b.revision, table ? { rows: [a, z] } : { lines: [a, z] }, redraw).then((r) => {
+        // A line's own number (a file's line under a filter), when the session gives them.
+        if (!table && r?.numbers?.length) (s.numbers ??= new Map()), r.numbers.forEach((n, j) => s.numbers.set(a + j, n));
         land(s, r, a, (r) => (table ? r.rows : r.lines) ?? []);
         if (!table && b.language && r?.lines) colour(s, a, r.lines, b.language);
       });
     }
   }
+
+  /** How far the lines are scrolled sideways: the header goes with them. */
+  let headLeft = $state(0);
+  $effect(() => {
+    const box = b?.header ? el?.querySelector(".lines") : null;
+    if (!box) return;
+    const on = () => (headLeft = box.scrollLeft);
+    box.addEventListener("scroll", on);
+    return () => box.removeEventListener("scroll", on);
+  });
 
   /** A text block's lines in its language, by highlight.js (its grammar loaded the first time):
    *  each chunk on its own, so a comment opened above the chunk is not known in it. Lines a
@@ -303,6 +315,12 @@
   const scale = $derived(b?.type === "picture" && b?.width ? Math.min(1, (width || b?.width) / b?.width) : 1);
 </script>
 
+<!-- A text line: a span the session marks pickable (a log's column value, a fold's marker) is a
+     button that picks it. -->
+{#snippet textSpans(line, row)}
+  {#each line ?? [] as s, k (k)}{#if s.l !== undefined}<button class="link r-{s.r}" title={s.l} onclick={() => ctx.follow(s.l)}>{s.t}</button>{:else if (version, st.marks.get(tkey({ span: [row, k] })) ?? 0) & PICKABLE}<button class="pick r-{s.r}" onclick={(ev) => (ev.stopPropagation(), (cursor = row), ctx.pick(b.id, { span: [row, k] }, ev.currentTarget))}>{s.t}</button>{:else}<span class="r-{s.r}">{s.t}</span>{/if}{/each}
+{/snippet}
+
 {#snippet spans(line)}
   {#each line ?? [] as s, i (i)}{#if s.l !== undefined}<button class="link r-{s.r}" title={s.l} onclick={() => ctx.follow(s.l)}>{s.t}</button>{:else}<span class="r-{s.r}">{s.t}</span>{/if}{/each}
 {/snippet}
@@ -316,6 +334,8 @@
       <dl>{#each b.pairs as [k, v], i (i)}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>
     {:else if b.type === "text" || b.type === "bytes"}
       {#if filtering}<input class="filter" placeholder={t("preview.filter")} bind:value={filter} oninput={() => query(filter)} onkeydown={filterKey} spellcheck="false" />{/if}
+      <!-- The header (a log's column names), above the lines and scrolled sideways with them. -->
+      {#if b.header}<div class="headwrap"><div class="line headline" style:transform="translateX(-{headLeft}px)"><span class="no"></span><span>{b.header}</span></div></div>{/if}
       <Rows class="lines" items={rows} rowH={ROW} {cursor} onrange={b.type === "text" ? fetchRange : fetchBytes}>
         {#snippet row(e, i)}
           <div class="line {marked({ row: i })}" class:cursor={i === cursor} role="presentation" onclick={() => (cursor = i)} ondblclick={(ev) => b.type === "text" && pickRow(i, ev)}>
@@ -323,7 +343,7 @@
               {#if e.v}<span class="no">{e.v[0]}</span> <span>{e.v[1]}</span> <span class="r-dim">{e.v[2]}</span>{/if}
             {:else}
               <!-- highlight.js's HTML: it escapes the text, so nothing in the file is read as HTML. -->
-              <span class="no">{i + 1}</span>{#if e.v?.html !== undefined}<span class="hljs">{@html e.v.html}</span>{:else if e.v}{@render spans(e.v)}{/if}
+              <span class="no">{(version, st.numbers?.get(i)) ?? i + 1}</span>{#if e.v?.html !== undefined}<span class="hljs">{@html e.v.html}</span>{:else if e.v}{@render textSpans(e.v, i)}{/if}
             {/if}
           </div>
         {/snippet}
@@ -513,6 +533,10 @@
   img, video, iframe { max-width: 100%; }
   iframe { flex: 1; border: 0; }
   .link { all: unset; cursor: pointer; text-decoration: underline; }
+  .pick { all: unset; cursor: pointer; white-space: pre; }
+  .pick:hover { text-decoration: underline; }
+  .headwrap { overflow: hidden; flex: none; }
+  .headline { overflow: visible; font-family: var(--mono-font); font-weight: bold; color: var(--hidden-fg); border-bottom: 1px solid var(--border-fg); }
   .r-heading, .r-strong { font-weight: bold; }
   .r-emphasis { font-style: italic; }
   .r-dim, .r-comment { color: var(--hidden-fg); }

@@ -42,11 +42,35 @@ pub enum Body {
     Bytes(u64),
 }
 
+/// What a pickable span of a row does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Act {
+    None,
+    /// A log's column value: keep only the lines whose field has it.
+    Column(usize),
+    /// The marker of a folded stack trace: show the traces in full.
+    Unfold,
+}
+
+/// A row as it is shown: the file's line (from 0), and its spans with their role and what a
+/// pick on each does.
+struct Row {
+    line: usize,
+    spans: Vec<(String, Role, Act)>,
+}
+
+impl Row {
+    /// The whole row as text, for a search.
+    fn text(&self) -> String {
+        self.spans.iter().map(|(t, ..)| t.as_str()).collect()
+    }
+}
+
 /// The rows the last fetch got ready.
 enum Fetched {
     None,
-    /// From row `from`: each row's text, level and lines folded under it.
-    Lines(u64, Vec<(String, Option<Level>, u32)>),
+    /// From row `from`: the rows, and whether they carry the file's own line numbers.
+    Lines(u64, Vec<Row>, bool),
     Hits(Vec<u64>),
 }
 
@@ -388,9 +412,10 @@ impl TextFile {
         self.followed_to = known;
     }
 
-    /// The rows `a..b` with their text, level and folded lines; for a log in columns, its
-    /// fields lined up.
-    fn rows(&self, a: usize, b: usize) -> Vec<(String, Option<Level>, u32)> {
+    /// The rows `a..b` as they are shown: coloured by level; for a log in columns, each field's
+    /// value a span of its own that a pick filters by; a folded trace's marker last, which a pick
+    /// unfolds.
+    fn rows(&self, a: usize, b: usize) -> Vec<Row> {
         match &self.body {
             Body::Lines(v) => {
                 let rows = v.rows(a, b);
@@ -398,11 +423,66 @@ impl TextFile {
                 let columns = self.in_columns();
                 rows.into_iter()
                     .zip(texts)
-                    .map(|((_, level, folded), text)| (if columns { in_columns(v, &text) } else { text }, level, folded))
+                    .map(|((line, level, folded), text)| {
+                        let role = role(level);
+                        let mut spans = match v.cells(&text).filter(|_| columns) {
+                            Some((cells, rest)) => {
+                                let mut spans = vec![];
+                                for (i, (value, (_, w))) in cells.iter().zip(&v.columns).enumerate() {
+                                    let act = if value.trim().is_empty() { Act::None } else { Act::Column(i) };
+                                    spans.push((fit(value, *w), role, act));
+                                    spans.push(("  ".to_string(), role, Act::None));
+                                }
+                                let rest: Vec<String> = rest.iter().map(|(k, v)| format!("{k}={v}")).collect();
+                                if rest.is_empty() {
+                                    spans.pop();
+                                } else {
+                                    spans.push((rest.join(" "), role, Act::None));
+                                }
+                                spans
+                            }
+                            None => vec![(text, role, Act::None)],
+                        };
+                        if folded > 0 {
+                            let more = crate::tn!("viewer.lines", folded as usize);
+                            spans.push((format!("  ▸ +{more}"), Role::Dim, Act::Unfold));
+                        }
+                        Row { line, spans }
+                    })
                     .collect()
             }
-            Body::Whole(l) => l.get(a.min(l.len())..b.min(l.len())).unwrap_or_default().iter().map(|s| (s.clone(), None, 0)).collect(),
+            Body::Whole(l) => (a.min(l.len())..b.min(l.len())).map(|i| Row { line: i, spans: vec![(l[i].clone(), Role::Plain, Act::None)] }).collect(),
             Body::Bytes(_) => vec![],
+        }
+    }
+
+    /// A log's column names, lined up as its rows are, when it is shown in columns.
+    fn header(&self) -> Option<String> {
+        let v = self.lines().filter(|_| self.in_columns())?;
+        let names: Vec<String> = v.columns.iter().map(|(c, w)| fit(c, *w)).collect();
+        Some(names.join("  ").trim_end().to_string())
+    }
+
+    /// A pick on span `span` of row `row`: filter by a column's value, or unfold the traces.
+    fn pick_span(&mut self, row: u64, span: u32) -> bool {
+        let Some(r) = self.rows(row as usize, row as usize + 1).pop() else { return false };
+        match r.spans.get(span as usize).map(|s| s.2) {
+            Some(Act::Unfold) => {
+                self.reshape(|s, _| s.fold = false);
+                self.said = t!("viewer.fold_off");
+                true
+            }
+            Some(Act::Column(i)) => {
+                let Some(v) = self.lines() else { return false };
+                let text = v.texts(row as usize, row as usize + 1, logs::LONGEST_READ).pop().unwrap_or_default();
+                let (Some((cells, _)), Some((name, _))) = (v.cells(&text), v.columns.get(i)) else { return false };
+                let typed = format!("{name}={}", cells.get(i).map_or("", |c| c.trim()));
+                self.reshape(|s, f| s.typed(f, &typed));
+                let typed = self.lines().map(|v| v.shape().typed_text()).unwrap_or_default();
+                self.said = t!("viewer.filtered", "filter" => typed);
+                true
+            }
+            _ => false,
         }
     }
 
@@ -422,8 +502,8 @@ impl TextFile {
                 _ => (at + logs::BATCH_LINES).min(n),
             }
             .max(at + 1);
-            for (i, (text, _, _)) in self.rows(at, to).into_iter().enumerate() {
-                if text.to_lowercase().contains(&q) {
+            for (i, row) in self.rows(at, to).into_iter().enumerate() {
+                if row.text().to_lowercase().contains(&q) {
                     if seen >= want.start && seen < want.end {
                         out.push((at + i) as u64);
                     }
@@ -434,21 +514,6 @@ impl TextFile {
         }
         out
     }
-}
-
-/// A log's line in its columns, each cut or padded to its width, then the fields with no
-/// column as `name=value`; a line with no fields (the next line of a stack trace) as it is.
-pub fn in_columns(log: &logs::View, text: &str) -> String {
-    let Some((cols, rest)) = log.cells(text) else { return text.to_owned() };
-    let mut out = String::new();
-    for (v, (_, w)) in cols.iter().zip(&log.columns) {
-        out.push_str(&fit(v, *w));
-        out.push_str("  ");
-    }
-    for (k, v) in rest {
-        out.push_str(&format!("{k}={v} "));
-    }
-    out.trim_end().to_owned()
 }
 
 /// `s` cut with `…` or padded with spaces to `w` characters.
@@ -526,6 +591,11 @@ impl Preview for TextFile {
                 self.columns = !self.columns;
                 self.bumps = self.bumps.wrapping_add(1);
             }
+            Event::Pick(TEXT, Target::Span(row, span)) if lines => {
+                if !self.pick_span(row, span) {
+                    return Ok(Next::Same);
+                }
+            }
             Event::Query(_, q) => {
                 if q == self.query {
                     return Ok(Next::Same);
@@ -556,7 +626,11 @@ impl Preview for TextFile {
             return;
         }
         let language = out.text(self.language.as_str());
-        let text = Block::Text { lines: count, language, wrap: false };
+        let header = self.header().map(|h| {
+            let h = out.make(format_args!("{h}"));
+            out.text(h)
+        });
+        let text = Block::Text { lines: count, language, wrap: false, header };
         out.head.busy = !matches!(count, Count::Exact(_)) || self.follow;
         let status = if !self.said.is_empty() {
             self.said.clone()
@@ -619,7 +693,9 @@ impl Preview for TextFile {
             Want::Lines(r) => {
                 let rows = self.rows(r.start as usize, r.end.min(r.start.saturating_add(super::MAX_LINES)) as usize);
                 self.files.work().made(rows.len() as u64);
-                Fetched::Lines(r.start, rows)
+                // A filter or folding leaves lines out: each row keeps its file's number.
+                let numbered = self.lines().is_some_and(logs::View::filtered);
+                Fetched::Lines(r.start, rows, numbered)
             }
             Want::Hits(r) => Fetched::Hits(self.hits(r.start..r.end.min(r.start.saturating_add(super::MAX_HITS)))),
             _ => return Err(Error::Failed("no such part".into())),
@@ -634,18 +710,20 @@ impl Preview for TextFile {
                 out.got = Got::Hits;
                 out.hits.extend(h);
             }
-            Fetched::Lines(from, rows) => {
+            Fetched::Lines(from, rows, numbered) => {
                 out.got = Got::Lines;
                 let q = self.query.to_lowercase();
-                for (i, (text, level, folded)) in rows.iter().enumerate() {
-                    let mut spans = vec![Span { text: text.as_str().into(), role: role(*level), link: None }];
-                    if *folded > 0 {
-                        let more = crate::tn!("viewer.lines", *folded as usize);
-                        spans.push(Span { text: out.make(format_args!("  ▸ +{more}")), role: Role::Dim, link: None });
+                for (i, row) in rows.iter().enumerate() {
+                    let at = from + i as u64;
+                    out.line(row.spans.iter().map(|(t, role, _)| Span { text: t.as_str().into(), role: *role, link: None }));
+                    if *numbered {
+                        out.numbers.push(row.line as u64 + 1);
                     }
-                    out.line(spans);
-                    if !q.is_empty() && text.to_lowercase().contains(&q) {
-                        out.marks.push((Target::Row(from + i as u64), Marks::HIT));
+                    for (k, _) in row.spans.iter().enumerate().filter(|(_, s)| s.2 != Act::None) {
+                        out.marks.push((Target::Span(at, k as u32), Marks::PICKABLE));
+                    }
+                    if !q.is_empty() && row.text().to_lowercase().contains(&q) {
+                        out.marks.push((Target::Row(at), Marks::HIT));
                     }
                 }
             }
@@ -783,6 +861,48 @@ mod tests {
             std::thread::yield_now();
         }
         assert_eq!(lines(&mut h, 0..3).into_iter().map(|l| l.0).collect::<Vec<_>>(), ["one", "two", "three"]);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_filtered_log_keeps_its_line_numbers_its_columns_have_a_header_and_picks_filter_and_unfold() {
+        let d = dir("pick");
+        let p = d.join("app.jsonl");
+        std::fs::write(&p, "{\"level\":\"info\",\"msg\":\"start\",\"user\":\"ada\"}\n{\"level\":\"error\",\"msg\":\"boom\",\"user\":\"bob\"}\nnot json, a trace\n{\"level\":\"warn\",\"msg\":\"slow\",\"user\":\"ada\"}\n").unwrap();
+        let mut h = Host::<Session>::open(Files::path(&p), "jsonl", Offer::desktop("en-GB", 800, 600), Instant::now()).unwrap();
+        settled(&mut h);
+        let header = h.view(|a| a.blocks.iter().find_map(|b| match &b.block {
+            Block::Text { header: Some(t), .. } => Some(a.str(&a.texts[*t as usize]).to_string()),
+            _ => None,
+        }));
+        let header = header.flatten().expect("a header in columns");
+        assert!(header.contains("level") && header.contains("user"), "{header}");
+        // The trace folds under the error: its marker is pickable, and a pick unfolds it.
+        let rev = |h: &mut Host<Session>| h.view(|a| a.blocks.iter().find(|b| b.id == TEXT).unwrap().revision).unwrap();
+        let r = rev(&mut h);
+        let (marks, numbers) = h.fetch(TEXT, r, Want::Lines(0..10), Instant::now(), |a| (a.marks.clone(), a.numbers.clone())).unwrap();
+        let fold = marks.iter().filter_map(|(t, m)| match t {
+            Target::Span(1, k) if m.contains(Marks::PICKABLE) => Some(*k),
+            _ => None,
+        }).max();
+        assert_eq!(numbers, [1, 2, 4], "folded: the file's own numbers");
+        let spans = h.fetch(TEXT, r, Want::Lines(1..2), Instant::now(), |a| a.lines[0].len()).unwrap() as u32;
+        assert_eq!(fold, Some(spans - 1), "the marker is the last span: {marks:?}");
+        h.event(Event::Pick(TEXT, Target::Span(1, spans - 1)), Instant::now()).unwrap();
+        settled(&mut h);
+        let r = rev(&mut h);
+        assert_eq!(lines(&mut h, 0..10).len(), 4, "unfolded");
+        assert!(h.fetch(TEXT, r, Want::Lines(0..10), Instant::now(), |a| a.numbers.is_empty()).unwrap(), "every line: numbered by row");
+        // A pick on a value filters by its field: user=ada keeps lines 1 and 4.
+        let user = h.view(|a| a.blocks.iter().find_map(|b| match &b.block {
+            Block::Text { header: Some(t), .. } => a.str(&a.texts[*t as usize]).split_whitespace().position(|c| c == "user"),
+            _ => None,
+        })).flatten().unwrap() as u32;
+        h.event(Event::Pick(TEXT, Target::Span(0, user * 2)), Instant::now()).unwrap();
+        settled(&mut h);
+        let r = rev(&mut h);
+        let numbers = h.fetch(TEXT, r, Want::Lines(0..10), Instant::now(), |a| a.numbers.clone()).unwrap();
+        assert_eq!(numbers, [1, 4], "only ada's lines, with their own numbers");
         std::fs::remove_dir_all(&d).unwrap();
     }
 

@@ -131,7 +131,7 @@ These lines belong to the line above them:
 
 With **Fold traces** on (**z**), they fold under their line, which ends in **▸ +12 lines**. A log
 up to 64 MB opens folded. A bigger one opens unfolded, so its end shows at once; press **z** to
-fold it.
+fold it. In the desktop app a click on **▸ +12 lines** unfolds them all.
 
 ## Following a log
 
@@ -154,7 +154,8 @@ on line 812*. Only errors written while following count, not the ones already th
   does not count. An empty filter shows every line again.
 - **A field's value:** type `name=value` (`user=ada`, `status=503`): only the lines whose field
   has that value, case aside. In the terminal app **Tab** finishes a field's name, and the line
-  under the text lists the fields.
+  under the text lists the fields. In the desktop app a click on a value in a column filters on
+  it.
 
 A filter keeps a line with the stack trace under it: a text found only in the trace keeps the
 whole entry. Filters run through the file on a thread as its lines are found. The title says
@@ -165,8 +166,9 @@ stays on the line it showed.
 
 - **Desktop app:** the buttons above the lines, then the lines; the line under them says what
   is on (*following · Warnings and errors · filter: timeout · traces folded*) or what the last
-  button did. When a filter or folding leaves lines out, the rows are numbered anew, from 1;
-  *at least …* under the lines says the count is still growing.
+  button did. With **Columns** on, the column names stay above the rows as you scroll. Line
+  numbers are the file's, also when a filter leaves lines out; *at least …* under the lines says
+  the count is still growing.
 - **Terminal app:** the title names the format (*JSON Lines*, *access log*, *syslog*), the
   encoding and the count. The line under the text says where you are and what is on:
   *Line 120 · 34% · following · Warnings and errors · filter: timeout · traces folded*. The key
@@ -177,9 +179,7 @@ stays on the line it showed.
 
 The same view, in the [built-in viewer](../commands/view-and-edit.md#the-built-in-viewer). Both
 apps open the file through one text preview in `coxswain-core` (`preview::text`, over the `logs`
-reader), so a file's format, levels, folds and filters are the same in both. The terminal app
-keeps the file's own line numbers when a filter leaves lines out, and shows the column names
-above the rows. **/** searches the rows shown, **g** goes to a line number (or the line
+reader), so a file's format, levels, folds and filters are the same in both. **/** searches the rows shown, **g** goes to a line number (or the line
 above it a filter keeps). A log set with `viewer` in `config.toml` goes to that program
 instead, except *Follow log*, which always uses the built-in viewer.
 
@@ -203,7 +203,8 @@ app's preview. *Follow log* in the action menu (**Shift+F10**) or **F9** opens i
 #### Why do some lines end in ▸ +12 lines?
 
 The lines of a stack trace are folded under the line they belong to. Press **z** in the viewer,
-or **Fold traces** (**z**) in the preview, to show them in full.
+or **Fold traces** (**z**) in the preview, to show them in full. In the desktop app a click on
+the **▸** does it too.
 
 #### Which log formats are read?
 
@@ -213,7 +214,7 @@ first lines. Any other text is a plain log, coloured by the level words in it.
 #### How do I see only the lines of one user or one status?
 
 Type `user=ada` or `status=503` in the filter: **&** in both apps, or **Show only lines with**
-in the desktop app.
+in the desktop app. In the desktop app, with **Columns** on, click the value.
 
 #### The log was rotated while I followed it. What happens?
 

@@ -199,7 +199,10 @@ impl Out<'_, '_> {
                 "type": "fields",
                 "pairs": part(&a.pairs, pairs).iter().take(MAX_WHOLE).map(|(k, v)| [self.text(k), self.text(v)]).collect::<Vec<_>>(),
             }),
-            Block::Text { lines, language, wrap } => json!({ "type": "text", "count": count(*lines), "language": self.texted(*language), "wrap": wrap }),
+            Block::Text { lines, language, wrap, header } => json!({
+                "type": "text", "count": count(*lines), "language": self.texted(*language), "wrap": wrap,
+                "header": header.map(|h| self.texted(h)),
+            }),
             Block::Bytes { file, range } => match self.range(id, *file, range) {
                 Some((start, end)) => json!({ "type": "bytes", "start": start, "end": end }),
                 None => Value::Null,
@@ -276,7 +279,11 @@ impl Out<'_, '_> {
         let mut o = match a.got {
             p::Got::None => json!({}),
             // No more than one fetch may ask for, whatever the session wrote.
-            p::Got::Lines => json!({ "lines": self.lines_at_most(&(0..a.lines.len() as u32), p::MAX_LINES as usize) }),
+            // Each line's own number when the session gives one for every line.
+            p::Got::Lines => json!({
+                "lines": self.lines_at_most(&(0..a.lines.len() as u32), p::MAX_LINES as usize),
+                "numbers": if a.numbers.len() == a.lines.len() { a.numbers.iter().take(p::MAX_LINES as usize).collect::<Vec<_>>() } else { vec![] },
+            }),
             p::Got::Rows => json!({ "rows": a.rows.iter().take(p::MAX_ROWS as usize).map(|r| self.lines(r)).collect::<Vec<_>>() }),
             p::Got::Nodes => json!({
                 "nodes": a.nodes.iter().take(p::MAX_NODES as usize).map(|n| json!({ "id": n.id.to_string(), "label": self.spans(&n.label), "cells": self.texts(&n.cells), "count": count(n.children) })).collect::<Vec<_>>(),
@@ -318,6 +325,7 @@ fn target(t: Target) -> Value {
         Target::Cell(c, r) => json!({ "cell": [c, r] }),
         Target::Item(n) => json!({ "item": n }),
         Target::Region(n) => json!({ "region": n }),
+        Target::Span(r, k) => json!({ "span": [r, k] }),
     }
 }
 
@@ -342,6 +350,8 @@ pub enum To {
     Cell(u32, u32),
     Item(u64),
     Region(u32),
+    /// A span of a text line: its row, its index in the line.
+    Span(u64, u32),
 }
 
 mod id {
@@ -359,6 +369,7 @@ impl From<To> for Target {
             To::Cell(c, r) => Target::Cell(c, r),
             To::Item(n) => Target::Item(n),
             To::Region(n) => Target::Region(n),
+            To::Span(r, k) => Target::Span(r, k),
         }
     }
 }
@@ -644,7 +655,7 @@ mod tests {
             let mime = out.text("image/svg+xml");
             out.block(5, 0, Block::Picture { width: 1, height: 1, source: PictureSource::File { file: 0, range: 0..9, mime }, alt: 999, regions: 0..0 });
             out.block(6, 0, Block::Bytes { file: 0, range: 2..1000 });
-            out.block(7, 0, Block::Text { lines: Count::AtLeast(5), language: 999, wrap: false });
+            out.block(7, 0, Block::Text { lines: Count::AtLeast(5), language: 999, wrap: false, header: Some(999) });
             out.block(8, 0, Block::Note { lines: note..note + 1 }); // no container names it
             out.head.focus = Some((2, Target::Item(self.at)));
             out.state.push(self.at as u8);

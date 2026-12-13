@@ -134,6 +134,10 @@ pub enum Target {
     Item(u64),
     /// A picture's region, by its index.
     Region(u32),
+    /// A span of a fetched text line: the line's row and the span's index in it. A span is
+    /// picked only when the chunk marks it [`Marks::PICKABLE`] (a log's column value, a folded
+    /// trace's marker).
+    Span(u64, u32),
 }
 
 /// A step in a timeline or pager.

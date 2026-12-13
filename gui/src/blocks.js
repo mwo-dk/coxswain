@@ -99,6 +99,9 @@ export function symbol(s) {
   return { text: code, cls: "code" };
 }
 
+/** The `pickable` mark (`preview::Marks::PICKABLE`): a thing a pick goes to. */
+export const PICKABLE = 1 << 5;
+
 /** Marks as classes (`preview::Marks`). */
 export function markClasses(m) {
   return ["selected", "target", "last", "alert", "hit", "pickable"].filter((_, i) => m & (1 << i)).join(" ");
