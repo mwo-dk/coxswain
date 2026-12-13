@@ -10,6 +10,7 @@
 mod arena;
 mod files;
 mod host;
+pub mod propose;
 
 pub use arena::{
     Arena, Ask, Block, Button, Cell, Got, GridOn, Head, Marks, Node, PictureSource, Placed, Region,

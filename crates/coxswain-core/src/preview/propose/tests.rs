@@ -1,0 +1,271 @@
+use super::*;
+use std::path::PathBuf;
+
+/// A folder for one test; `home`: on the disk of the build's `target` (another disk than the
+/// temporary folder where it is a RAM disk), else in the temporary folder.
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new(name: &str, home: bool) -> Dir {
+        let base = if home { PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp") } else { std::env::temp_dir() };
+        let d = base.join(format!("coxswain-propose-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        Dir(d)
+    }
+    /// The names in it, sorted.
+    fn names(&self) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(&self.0).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        v.sort();
+        v
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A session's `proposed` over `bytes`, in calls of at most `MAX_CHUNK`.
+fn giving(bytes: &[u8]) -> impl FnMut(u64, &mut Vec<u8>) -> Result<(), Error> + '_ {
+    move |at, out| {
+        let from = (at as usize).min(bytes.len());
+        out.extend_from_slice(&bytes[from..(from + MAX_CHUNK).min(bytes.len())]);
+        Ok(())
+    }
+}
+
+fn proposal(change: Change) -> Proposal {
+    Proposal { summary: "a line".into(), change }
+}
+
+fn file(d: &Dir, name: &str, text: &[u8]) -> (PathBuf, Seen) {
+    let p = d.0.join(name);
+    std::fs::write(&p, text).unwrap();
+    let seen = Seen::of(&Files::path(&p)).unwrap();
+    (p, seen)
+}
+
+fn read(p: &Path) -> Vec<u8> {
+    std::fs::read(p).unwrap()
+}
+
+#[test]
+fn the_four_changes_are_staged_aside_and_saved_whole() {
+    let d = Dir::new("four", false);
+    for (change, new, want) in [
+        (Change::Append(4), &b" end"[..], &b"one two three end"[..]),
+        (Change::Splice(4..7, 3), b"TWO", b"one TWO three"),
+        (Change::Splice(0..0, 2), b">>", b">>one two three"),
+        (Change::Whole(3), b"new", b"new"),
+    ] {
+        let (p, seen) = file(&d, "a.txt", b"one two three");
+        let s = stage(&seen, &proposal(change), giving(new)).unwrap();
+        // Nothing in the user's folder yet: the file as it would be is kept aside.
+        assert_eq!(read(&p), b"one two three");
+        assert_eq!(d.names(), ["a.txt"]);
+        assert_eq!((s.old.as_path(), read(&s.new).as_slice()), (p.as_path(), want));
+        let saved = s.save().unwrap();
+        assert_eq!(read(&p), want);
+        assert_eq!(d.names(), ["a.txt"], "no passing name left");
+        assert_eq!(saved.record.kind(), Kind::Edit);
+        // Undo puts the file back as it was.
+        let u = saved.record.undo(|_| {});
+        assert_eq!((u.done, u.refused.len()), (1, 0), "{:?}", u.refused);
+        assert_eq!(read(&p), b"one two three");
+    }
+}
+
+#[test]
+fn a_new_file_takes_a_free_name_and_never_overwrites() {
+    let d = Dir::new("new", false);
+    let (p, seen) = file(&d, "game.pgn", b"1. e4 *");
+    std::fs::write(d.0.join("line.pgn"), b"mine").unwrap();
+    let s = stage(&seen, &proposal(Change::NewFile("line.pgn".into(), 5)), giving(b"1. d4")).unwrap();
+    assert!(s.is_new() && read(&s.old).is_empty());
+    // Taken again between staging and Save: still never written over.
+    std::fs::write(d.0.join("line (2).pgn"), b"also mine").unwrap();
+    let saved = s.save().unwrap();
+    assert_eq!(saved.path, d.0.join("line (3).pgn"));
+    assert_eq!(read(&saved.path), b"1. d4");
+    assert_eq!((read(&d.0.join("line.pgn")), read(&d.0.join("line (2).pgn"))), (b"mine".to_vec(), b"also mine".to_vec()));
+    assert_eq!(read(&p), b"1. e4 *");
+    assert_eq!(d.names(), ["game.pgn", "line (2).pgn", "line (3).pgn", "line.pgn"]);
+    assert_eq!(saved.record.kind(), Kind::New);
+    // Changed since it was made: undo leaves it.
+    std::fs::write(&saved.path, b"1. d4 d5").unwrap();
+    let u = saved.record.undo(|_| {});
+    assert_eq!(u.done, 0);
+    assert!(saved.path.exists());
+}
+
+#[test]
+fn names_with_folders_and_wrong_ranges_are_refused_before_anything_is_fetched() {
+    let d = Dir::new("names", false);
+    let (_, seen) = file(&d, "a.txt", b"abc");
+    let never = |_: u64, _: &mut Vec<u8>| -> Result<(), Error> { panic!("fetched") };
+    for name in ["", ".", "..", "../x", "a/b", "a\\b", "c:x", "a\u{1b}[2J", "x."] {
+        assert!(stage(&seen, &proposal(Change::NewFile(name.into(), 1)), never).is_err(), "{name:?}");
+    }
+    assert!(stage(&seen, &proposal(Change::Splice(2..9, 1)), never).is_err());
+    assert!(stage(&seen, &proposal(Change::Whole(most(3) + 1)), never).is_err());
+    assert_eq!(d.names(), ["a.txt"]);
+}
+
+#[test]
+fn a_session_giving_less_or_more_than_it_proposed_stages_nothing() {
+    let d = Dir::new("short", false);
+    let (p, seen) = file(&d, "a.txt", b"abc");
+    assert!(stage(&seen, &proposal(Change::Whole(10)), giving(b"four")).is_err());
+    let more = |_: u64, out: &mut Vec<u8>| -> Result<(), Error> {
+        out.extend_from_slice(b"too many");
+        Ok(())
+    };
+    assert!(stage(&seen, &proposal(Change::Whole(2)), more).is_err());
+    let failing = |_: u64, _: &mut Vec<u8>| -> Result<(), Error> { Err(Error::Failed("no".into())) };
+    assert!(stage(&seen, &proposal(Change::Whole(2)), failing).is_err());
+    assert_eq!((read(&p), d.names()), (b"abc".to_vec(), vec!["a.txt".to_string()]));
+}
+
+#[test]
+fn a_file_changed_underneath_is_not_saved_over() {
+    let d = Dir::new("changed", false);
+    let (p, seen) = file(&d, "a.txt", b"abc");
+    let s = stage(&seen, &proposal(Change::Whole(3)), giving(b"xyz")).unwrap();
+    // Another program saves the file while the user reads the difference.
+    std::fs::write(&p, b"abcd").unwrap();
+    let e = s.save().unwrap_err();
+    assert_eq!(e, t!("propose.changed"));
+    assert_eq!((read(&p), d.names()), (b"abcd".to_vec(), vec!["a.txt".to_string()]));
+
+    // Read once more by the session, then changed with the same size: its time tells.
+    let (p, seen) = file(&d, "b.txt", b"abc");
+    let s = stage(&seen, &proposal(Change::Whole(3)), giving(b"xyz")).unwrap();
+    std::fs::write(&p, b"ABC").unwrap();
+    let f = std::fs::File::options().write(true).open(&p).unwrap();
+    f.set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(5)).unwrap();
+    assert!(s.save().is_err());
+    assert_eq!(read(&p), b"ABC");
+
+    // Replaced by another file under its name.
+    let (p, seen) = file(&d, "c.txt", b"abc");
+    let s = stage(&seen, &proposal(Change::Whole(3)), giving(b"xyz")).unwrap();
+    std::fs::rename(&p, d.0.join("c.old")).unwrap();
+    std::fs::write(&p, b"abc").unwrap();
+    assert!(s.save().is_err());
+    assert_eq!(read(&p), b"abc");
+}
+
+#[test]
+fn a_stop_between_steps_leaves_the_file_whole_and_nothing_beside_it() {
+    let d = Dir::new("crash", false);
+    let (p, seen) = file(&d, "a.txt", b"one two three");
+    // Stopped after staging (the app closed, the session dropped): nothing in the folder.
+    let s = stage(&seen, &proposal(Change::Append(4)), giving(b" end")).unwrap();
+    let kept = s.dir.clone();
+    std::mem::forget(s);
+    assert_eq!((read(&p), d.names()), (b"one two three".to_vec(), vec!["a.txt".to_string()]));
+    let _ = std::fs::remove_dir_all(kept);
+
+    // A failure part way through writing the file anew (the disk full, a crash's lost write):
+    // the passing name goes, the file stays as it was, and so does Discard's copy.
+    for full_after in [0, 5, 13] {
+        let s = stage(&seen, &proposal(Change::Append(4)), giving(b" end")).unwrap();
+        FULL_AFTER.set(13 + full_after);
+        let r = s.save();
+        FULL_AFTER.set(u64::MAX);
+        assert!(r.is_err(), "{full_after}");
+        assert_eq!((read(&p), d.names()), (b"one two three".to_vec(), vec!["a.txt".to_string()]), "{full_after}");
+    }
+    // Discard leaves no trace.
+    let s = stage(&seen, &proposal(Change::Whole(1)), giving(b"x")).unwrap();
+    let kept = s.dir.clone();
+    s.discard();
+    assert!(!kept.exists());
+    assert_eq!(read(&p), b"one two three");
+}
+
+#[test]
+fn a_full_disk_stages_nothing_and_writes_no_new_file() {
+    let d = Dir::new("full", false);
+    let (p, seen) = file(&d, "a.txt", b"abc");
+    FULL_AFTER.set(2);
+    let r = stage(&seen, &proposal(Change::Whole(4)), giving(b"wxyz"));
+    FULL_AFTER.set(u64::MAX);
+    assert!(r.is_err());
+    let s = stage(&seen, &proposal(Change::NewFile("b.txt".into(), 4)), giving(b"wxyz")).unwrap();
+    FULL_AFTER.set(2);
+    let r = s.save();
+    FULL_AFTER.set(u64::MAX);
+    assert!(r.is_err());
+    assert_eq!((read(&p), d.names()), (b"abc".to_vec(), vec!["a.txt".to_string()]));
+}
+
+#[cfg(unix)]
+#[test]
+fn permissions_are_kept_and_links_are_not_followed() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = Dir::new("perms", false);
+    let (p, _) = file(&d, "a.sh", b"echo 1");
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o750)).unwrap();
+    let seen = Seen::of(&Files::path(&p)).unwrap();
+    stage(&seen, &proposal(Change::Whole(6)), giving(b"echo 2")).unwrap().save().unwrap();
+    assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o7777, 0o750);
+    assert_eq!(read(&p), b"echo 2");
+
+    // A read-only file is refused before anything is fetched.
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o440)).unwrap();
+    let seen = Seen::of(&Files::path(&p)).unwrap();
+    assert!(stage(&seen, &proposal(Change::Whole(1)), giving(b"x")).is_err());
+
+    // File 0 a link to a file elsewhere: never written through.
+    let out = Dir::new("perms-out", false);
+    let target = out.0.join("theirs.txt");
+    std::fs::write(&target, b"theirs").unwrap();
+    let link = d.0.join("link.txt");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let seen = Seen::of(&Files::path(&link)).unwrap();
+    assert!(stage(&seen, &proposal(Change::Whole(1)), giving(b"x")).is_err());
+    // Made a link after staging: refused at Save.
+    let (q, seen) = file(&d, "q.txt", b"q");
+    let s = stage(&seen, &proposal(Change::Whole(1)), giving(b"x")).unwrap();
+    std::fs::remove_file(&q).unwrap();
+    std::os::unix::fs::symlink(&target, &q).unwrap();
+    assert!(s.save().is_err());
+    assert_eq!(read(&target), b"theirs");
+}
+
+#[test]
+fn a_file_on_another_disk_than_the_kept_copy_is_saved_and_undone() {
+    let d = Dir::new("disk", true);
+    let (p, seen) = file(&d, "a.txt", b"before");
+    let saved = stage(&seen, &proposal(Change::Splice(0..6, 5)), giving(b"after")).unwrap().save().unwrap();
+    assert_eq!(read(&p), b"after");
+    let s = stage(&Seen::of(&Files::path(&p)).unwrap(), &proposal(Change::NewFile("b.txt".into(), 1)), giving(b"b")).unwrap();
+    let made = s.save().unwrap();
+    assert_eq!(read(&made.path), b"b");
+    assert_eq!(saved.record.undo(|_| {}).done, 1);
+    assert_eq!(read(&p), b"before");
+    assert_eq!(d.names(), ["a.txt", "b.txt"]);
+}
+
+#[test]
+fn a_large_change_is_fetched_in_chunks_and_undone_whole() {
+    let d = Dir::new("large", false);
+    let old: Vec<u8> = (0..20u32 << 20).map(|i| (i % 251) as u8).collect();
+    let (p, seen) = file(&d, "big.bin", &old);
+    let new = vec![7u8; 3 * MAX_CHUNK + 5];
+    let mut calls = 0;
+    let mut g = giving(&new);
+    let s = stage(&seen, &proposal(Change::Append(new.len() as u64)), |at, out| {
+        calls += 1;
+        g(at, out)
+    })
+    .unwrap();
+    assert_eq!(calls, 4);
+    let saved = s.save().unwrap();
+    assert_eq!(std::fs::metadata(&p).unwrap().len(), (old.len() + new.len()) as u64);
+    assert_eq!(saved.record.undo(|_| {}).done, 1);
+    assert!(read(&p) == old);
+}

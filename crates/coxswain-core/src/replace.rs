@@ -435,7 +435,7 @@ pub(crate) fn release(dir: &Path) {
 /// locked for as long as this app runs. On unix it is made and locked under a passing name and
 /// only then given its own, so a folder under a `coxswain-replace-` name is always locked while
 /// its run lives, and `sweep` can take one that is not at once.
-fn keep_dir() -> std::io::Result<PathBuf> {
+pub(crate) fn keep_dir() -> std::io::Result<PathBuf> {
     static RUN: AtomicUsize = AtomicUsize::new(0);
     let mut last = std::io::Error::from(std::io::ErrorKind::AlreadyExists);
     for _ in 0..16 {
@@ -598,15 +598,14 @@ fn private_dir(dir: &Path) -> std::io::Result<()> {
     b.create(dir)
 }
 
-/// Undo: the file as it was, kept in this user's own folder: read without following a link, and
-/// only when it and its folder are still this user's own, the folder closed to others.
-pub(crate) fn read_kept(path: &Path) -> std::io::Result<Vec<u8>> {
-    use std::io::Read as _;
+/// Undo: the file as it was, kept in this user's own folder: opened without following a link,
+/// and only when it and its folder are still this user's own, the folder closed to others.
+pub(crate) fn open_kept(path: &Path) -> std::io::Result<std::fs::File> {
     let mut o = std::fs::OpenOptions::new();
     o.read(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::custom_flags(&mut o, libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    let mut f = o.open(path)?;
+    let f = o.open(path)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
@@ -617,26 +616,23 @@ pub(crate) fn read_kept(path: &Path) -> std::io::Result<Vec<u8>> {
             return Err(pinned::changed());
         }
     }
-    let mut bytes = vec![];
-    f.read_to_end(&mut bytes)?;
-    Ok(bytes)
+    Ok(f)
 }
 
-/// Undo: `bytes` back into the file at `path`, in the folder it was written in, and only while
-/// it is still the very file written then, unchanged since.
-pub(crate) fn write_back(path: &Path, bytes: &[u8], pin: Pin) -> std::io::Result<()> {
+/// Undo: the content of `from` back into the file at `path`, in the folder it was written in,
+/// and only while it is still the very file written then, unchanged since.
+pub(crate) fn write_back(path: &Path, from: &mut dyn std::io::Read, pin: Pin) -> std::io::Result<()> {
     let p = pinned::Place::reopen(path, pin.dir)?;
     // The very file written, with the very content written.
     let Some(sum) = pin.sum else { return Err(pinned::changed()) };
     let now = same_content(&p, &pin.file, &sum)?;
-    p.rewrite(now.id, bytes).map(drop)
+    p.rewrite_from(now.id, from).map(drop)
 }
 
 /// What the file at `p` is now, while it is still `file` (device and inode) with the content
 /// `sum` and no ACL or extended attributes, whatever its ctime: FreeBSD's UFS with soft updates
 /// moves a file's ctime by itself half a second to seconds after a rename into its name.
 fn same_content(p: &pinned::Place, file: &Id, sum: &str) -> std::io::Result<pinned::Stat> {
-    use std::io::Read as _;
     let now = p.stat()?;
     if !now.id.same_file(file) {
         return Err(pinned::changed());
@@ -646,9 +642,10 @@ fn same_content(p: &pinned::Place, file: &Id, sum: &str) -> std::io::Result<pinn
     if pinned::extra_permissions(&f) {
         return Err(pinned::changed());
     }
-    let mut was = vec![];
-    (&mut f).take(edit::MOST + 1).read_to_end(&mut was)?;
-    if hash(&was) != sum {
+    // Read whole, by a stream: a file a preview's proposal changed may be larger than a replace's.
+    let mut h = blake3::Hasher::new();
+    std::io::copy(&mut f, &mut h)?;
+    if h.finalize().to_hex().as_str() != sum {
         return Err(pinned::changed());
     }
     Ok(now)

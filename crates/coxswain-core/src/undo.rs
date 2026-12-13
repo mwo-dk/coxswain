@@ -32,6 +32,11 @@ pub enum Kind {
     Attrs,
     /// One folder made like another (`compare::sync`): what it made and what it set aside.
     Sync,
+    /// A file changed by a preview's proposal, saved (`preview::propose`): as `Replace`, the file
+    /// as it was kept aside.
+    Edit,
+    /// A new file a preview's proposal made beside the file previewed: undo puts it in the bin.
+    New,
 }
 
 /// What a file or folder was. `deep` (for what undo would take away): every entry inside a
@@ -353,7 +358,7 @@ impl Record {
                     made.iter().for_each(|p| self.done(p, p));
                 }
             }
-            Kind::Pack | Kind::Replace | Kind::Attrs | Kind::Sync => {
+            Kind::Pack | Kind::Replace | Kind::Attrs | Kind::Sync | Kind::Edit | Kind::New => {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
                     "a pack is done with archive::create_locked, a replace with replace::apply",
@@ -366,7 +371,7 @@ impl Record {
     /// The paths it touches, to read again after it is undone.
     pub fn touched(&self) -> Vec<PathBuf> {
         let trash = self.kind == Kind::Trash;
-        let kept = self.kind == Kind::Replace;
+        let kept = matches!(self.kind, Kind::Replace | Kind::Edit);
         self.items
             .iter()
             .flat_map(|i| [(!kept).then(|| i.from.clone()), (!trash).then(|| i.to.clone())])
@@ -413,6 +418,8 @@ impl Record {
                 t!("undo.what.extract", "what" => what(&first.from), "dir" => into(&first.to))
             }
             Kind::Replace => t!("undo.what.replace", "what" => what(&first.to)),
+            Kind::Edit => t!("undo.what.edit", "what" => what(&first.to)),
+            Kind::New => t!("undo.what.new", "what" => what(&first.to)),
             Kind::Sync => t!("undo.what.sync", "dir" => name(&first.to), "from" => name(&first.from)),
         }
     }
@@ -420,7 +427,7 @@ impl Record {
     /// What it kept aside to be undone (a replace's files as they were), removed: once it can
     /// no longer be undone.
     pub fn forget(&self) {
-        if self.kind == Kind::Replace {
+        if matches!(self.kind, Kind::Replace | Kind::Edit) {
             for i in &self.items {
                 let _ = fs::remove_file(&i.from);
                 if let Some(dir) = i.from.parent() {
@@ -544,7 +551,7 @@ impl Record {
                     .map(drop)
                     .map_err(|e| err(&item.to, e))
             }
-            Kind::Copy | Kind::Pack | Kind::Extract => {
+            Kind::Copy | Kind::Pack | Kind::Extract | Kind::New => {
                 self.unchanged(item)?;
                 if !cfs::trash_takes(std::slice::from_ref(&item.to)) {
                     return Err(format!("{}: {}", item.to.display(), t!("undo.no_trash")));
@@ -565,10 +572,10 @@ impl Record {
                 restore(&item.from, &item.to, self.since).map_err(|e| err(&item.from, e))
             }
             // The file as it was, written back over it; the copy kept aside goes.
-            Kind::Replace => {
+            Kind::Replace | Kind::Edit => {
                 let pin = item.pin.clone().ok_or_else(|| format!("{}: {}", item.to.display(), t!("undo.changed")))?;
-                let was = crate::replace::read_kept(&item.from).map_err(|e| err(&item.from, e))?;
-                crate::replace::write_back(&item.to, &was, pin).map_err(|e| err(&item.to, e))?;
+                let mut was = crate::replace::open_kept(&item.from).map_err(|e| err(&item.from, e))?;
+                crate::replace::write_back(&item.to, &mut was, pin).map_err(|e| err(&item.to, e))?;
                 let _ = fs::remove_file(&item.from);
                 if let Some(dir) = item.from.parent() {
                     let _ = fs::remove_dir(dir);
