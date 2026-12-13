@@ -118,8 +118,7 @@ or conflicted, not for untracked or ignored ones. A file whose changes cancel ou
   (**Shift+F10**) and **F9** while the preview has the focus. **/** searches, **n** goes to the
   next line found.
 
-![The desktop app in the Cyber theme previewing a COBOL program: keywords, the DISPLAY strings and the level numbers each in their own colour](../screenshots/gui-preview-cobol.png)
-<!-- screenshot: gui-preview-cobol.png: retake: the same COBOL program in the preview pane in blocks: line numbers on the left, the row of buttons Follow, Stop at errors, Show only lines with above the highlighted lines -->
+![The desktop app in the Cyber theme previewing a COBOL program: the buttons Follow, Stop at errors and Show only lines with above its 18 numbered lines, the comment in italics, the level numbers and the PIC sizes each in their own colour](../screenshots/gui-preview-cobol.png)
 - A hex dump in place of text for binary files: the whole file, read 16 bytes a row where you
   scroll (**End** goes to its last bytes). A local model's file shows its facts, not hex ([Your local models](../files/local-models.md)).
 

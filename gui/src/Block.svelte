@@ -549,8 +549,8 @@
   .r-removed { color: var(--git-deleted-fg); }
   .r-changed { color: var(--git-modified-fg); }
   .r-match { color: var(--search-hit-fg); font-weight: bold; }
-  .r-warning { color: var(--st-yellow); }
-  .r-error { color: var(--st-red); }
+  .r-warning { color: var(--git-modified-fg); }
+  .r-error { color: var(--git-deleted-fg); }
   /* highlight.js tokens, as Preview.svelte colours them (`view::TOKENS`). */
   .hljs :global(.hljs-keyword),
   .hljs :global(.hljs-selector-tag),
