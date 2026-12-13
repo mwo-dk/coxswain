@@ -5654,5 +5654,17 @@
  "preview.page": "{n}. orria ({count} guztira)",
  "preview.step": "{n}. urratsa ({count} guztira)",
  "preview.filter": "Iragazi",
- "preview.open_link": "Helbide hau nabigatzailean ireki?"
+ "preview.open_link": "Helbide hau nabigatzailean ireki?",
+ "feature.preview_blocks.title": "Lan egiten den aurrebistak",
+ "feature.preview_blocks.what": "Aurrebista batzuk lan egiteko zatitan marrazten dira, bi aplikazioetan: zati batetik bestera joan, errenkada, nodo edo lauki bat hautatu, galdera bati erantzun eta aurrebistaren botoiak sakatu, {action_menu}, {menu} eta {help}-en ere badaudenak.",
+ "feature.preview_blocks.q1": "Nola joaten naiz aurrebista baten zatien artean?",
+ "feature.preview_blocks.a1": "Jarri fokua aurrebistan (klik bat mahaigaineko aplikazioan). Zatien artean mugitzen den tekla, eta erabiltzen dituen beste guztiak, {help}-en Aurrebista hau atalean daude fokua duen bitartean.",
+ "feature.preview_blocks.q2": "Non daude aurrebista baten botoiak teklatua erabiltzen dudanean?",
+ "feature.preview_blocks.a2": "Aurrebistak fokua duen bitartean, haren botoiak lehenak dira {action_menu} eta {menu}-n, Aurrebista hau atalean, bakoitza libre dagoenean hartzen duen teklarekin.",
+ "feature.preview_blocks.q3": "Zergatik galdetzen du esteka batek ireki aurretik?",
+ "feature.preview_blocks.a3": "Aurrebista bat plugin batetik etor daiteke. Web helbide bat nabigatzailean irekitzen da osorik ikusi eta baietz esan ondoren bakarrik; beste estekak aurrebistaren barruan geratzen dira.",
+ "feature.preview_blocks.try1": "Ireki aurrebista ({toggle_preview}) zatiak dituen fitxategi batean: taula, zuhaitza, urratsak edo taula-jokoa.",
+ "feature.preview_blocks.try2": "Jarri fokua bertan. Fokua duen zatiak ertza du; {help}-eko Aurrebista hau atalak hurrengo zatira doan tekla esaten du.",
+ "feature.preview_blocks.try3": "Hautatu errenkada, nodo edo lauki bat. Aurrebistak galdera bat egiten duenean, menu txiki bat irekitzen da hautatutakoaren ondoan.",
+ "feature.preview_blocks.try4": "Ireki {action_menu}: aurrebistaren botoiak lehenak dira, Aurrebista hau atalean."
 }

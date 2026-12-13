@@ -5752,5 +5752,17 @@
  "preview.page": "Lapa {n} no {count}",
  "preview.step": "Solis {n} no {count}",
  "preview.filter": "Filtrēt",
- "preview.open_link": "Vai atvērt šo adresi pārlūkā?"
+ "preview.open_link": "Vai atvērt šo adresi pārlūkā?",
+ "feature.preview_blocks.title": "Priekšskatījumi, kuros strādā",
+ "feature.preview_blocks.what": "Daži priekšskatījumi ir zīmēti daļās, kurās strādā, abās lietotnēs: pārvietoties starp tām, izvēlēties rindu, mezglu vai lauciņu, atbildēt uz jautājumu un spiest paša priekšskatījuma pogas, kas ir arī {action_menu}, {menu} un {help}.",
+ "feature.preview_blocks.q1": "Kā pārvietoties starp priekšskatījuma daļām?",
+ "feature.preview_blocks.a1": "Novietojiet fokusu priekšskatījumā (darbvirsmas lietotnē ar klikšķi). Taustiņš, ar kuru pāriet starp daļām, un visi pārējie tā taustiņi ir uzskaitīti {help} sadaļā Šis priekšskatījums, kamēr tam ir fokuss.",
+ "feature.preview_blocks.q2": "Kur ir priekšskatījuma pogas, kad lietoju tastatūru?",
+ "feature.preview_blocks.a2": "Kamēr priekšskatījumam ir fokuss, tā pogas ir pirmās {action_menu} un {menu} sadaļā Šis priekšskatījums, katra ar taustiņu, ko tā saņem, ja tas ir brīvs.",
+ "feature.preview_blocks.q3": "Kāpēc saite jautā pirms atvēršanas?",
+ "feature.preview_blocks.a3": "Priekšskatījums var nākt no spraudņa. Tīmekļa adrese pārlūkā atveras tikai pēc tam, kad esat to redzējis visu un piekritis; citas saites paliek priekšskatījumā.",
+ "feature.preview_blocks.try1": "Atveriet priekšskatījumu ({toggle_preview}) failam, kura priekšskatījumam ir daļas: tabula, koks, soļi vai galdiņš.",
+ "feature.preview_blocks.try2": "Novietojiet tajā fokusu. Daļa ar fokusu ir ierāmēta; Šis priekšskatījums {help} nosauc taustiņu nākamajai daļai.",
+ "feature.preview_blocks.try3": "Izvēlieties rindu, mezglu vai lauciņu. Kad priekšskatījums jautā, pie izvēlētā atveras neliela izvēlne.",
+ "feature.preview_blocks.try4": "Atveriet {action_menu}: priekšskatījuma pogas ir pirmās sadaļā Šis priekšskatījums."
 }

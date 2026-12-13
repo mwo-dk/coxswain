@@ -5654,5 +5654,17 @@
  "preview.page": "Sida {n} av {count}",
  "preview.step": "Steg {n} av {count}",
  "preview.filter": "Filtrera",
- "preview.open_link": "Öppna den här adressen i webbläsaren?"
+ "preview.open_link": "Öppna den här adressen i webbläsaren?",
+ "feature.preview_blocks.title": "Förhandsvisningar du arbetar i",
+ "feature.preview_blocks.what": "Vissa förhandsvisningar är ritade i delar du arbetar i, i båda apparna: flytta mellan dem, välj en rad, en nod eller en ruta, svara på en fråga och tryck på förhandsvisningens egna knappar, som också finns i {action_menu}, {menu} och {help}.",
+ "feature.preview_blocks.q1": "Hur flyttar jag mellan delarna i en förhandsvisning?",
+ "feature.preview_blocks.a1": "Sätt fokus i förhandsvisningen (ett klick i skrivbordsappen). Tangenten som flyttar mellan delarna, och alla andra tangenter den använder, står under Den här förhandsvisningen i {help} medan den har fokus.",
+ "feature.preview_blocks.q2": "Var finns en förhandsvisnings knappar när jag använder tangentbordet?",
+ "feature.preview_blocks.a2": "Medan förhandsvisningen har fokus kommer dess knappar först i {action_menu} och {menu} under Den här förhandsvisningen, var och en med den tangent den får när tangenten är ledig.",
+ "feature.preview_blocks.q3": "Varför frågar en länk innan den öppnas?",
+ "feature.preview_blocks.a3": "En förhandsvisning kan komma från ett insticksprogram. En webbadress öppnas i webbläsaren först när du har sett hela och sagt ja; andra länkar stannar i förhandsvisningen.",
+ "feature.preview_blocks.try1": "Öppna förhandsvisningen ({toggle_preview}) för en fil vars förhandsvisning har delar: en tabell, ett träd, steg eller ett bräde.",
+ "feature.preview_blocks.try2": "Sätt fokus i den. Delen med fokus har en ram; Den här förhandsvisningen i {help} nämner tangenten till nästa del.",
+ "feature.preview_blocks.try3": "Välj en rad, en nod eller en ruta. När förhandsvisningen ställer en fråga öppnas en liten meny vid det valda.",
+ "feature.preview_blocks.try4": "Öppna {action_menu}: förhandsvisningens knappar kommer först under Den här förhandsvisningen."
 }

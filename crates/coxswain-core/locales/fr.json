@@ -5752,5 +5752,17 @@
  "preview.page": "Page {n} sur {count}",
  "preview.step": "Étape {n} sur {count}",
  "preview.filter": "Filtrer",
- "preview.open_link": "Ouvrir cette adresse dans votre navigateur ?"
+ "preview.open_link": "Ouvrir cette adresse dans votre navigateur ?",
+ "feature.preview_blocks.title": "Aperçus dans lesquels on travaille",
+ "feature.preview_blocks.what": "Certains aperçus sont dessinés en parties dans lesquelles on travaille, dans les deux applications : passer de l'une à l'autre, choisir une ligne, un nœud ou une case, répondre à une question et appuyer sur les boutons propres à l'aperçu, aussi dans {action_menu}, {menu} et {help}.",
+ "feature.preview_blocks.q1": "Comment passer d'une partie d'un aperçu à l'autre ?",
+ "feature.preview_blocks.a1": "Mettez le focus dans l'aperçu (un clic dans l'application de bureau). La touche qui passe d'une partie à l'autre, et toutes les autres touches qu'il utilise, sont listées sous Cet aperçu dans {help} tant qu'il a le focus.",
+ "feature.preview_blocks.q2": "Où sont les boutons d'un aperçu quand j'utilise le clavier ?",
+ "feature.preview_blocks.a2": "Tant que l'aperçu a le focus, ses boutons viennent en premier dans {action_menu} et {menu}, sous Cet aperçu, chacun avec la touche qu'il prend quand elle est libre.",
+ "feature.preview_blocks.q3": "Pourquoi un lien demande-t-il avant de s'ouvrir ?",
+ "feature.preview_blocks.a3": "Un aperçu peut venir d'un plugin. Une adresse web ne s'ouvre dans votre navigateur qu'après que vous l'avez vue en entier et dit oui ; les autres liens restent dans l'aperçu.",
+ "feature.preview_blocks.try1": "Ouvrez l'aperçu ({toggle_preview}) sur un fichier dont l'aperçu a des parties : un tableau, un arbre, des étapes ou un plateau.",
+ "feature.preview_blocks.try2": "Mettez-y le focus. La partie qui a le focus est encadrée ; Cet aperçu dans {help} nomme la touche qui passe à la partie suivante.",
+ "feature.preview_blocks.try3": "Choisissez une ligne, un nœud ou une case. Quand l'aperçu pose une question, un petit menu s'ouvre à l'endroit choisi.",
+ "feature.preview_blocks.try4": "Ouvrez {action_menu} : les boutons de l'aperçu viennent en premier, sous Cet aperçu."
 }

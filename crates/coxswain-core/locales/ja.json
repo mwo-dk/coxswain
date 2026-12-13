@@ -5556,5 +5556,17 @@
  "preview.page": "{count} ページ中 {n}",
  "preview.step": "{count} ステップ中 {n}",
  "preview.filter": "絞り込み",
- "preview.open_link": "このアドレスをブラウザーで開きますか?"
+ "preview.open_link": "このアドレスをブラウザーで開きますか?",
+ "feature.preview_blocks.title": "操作できるプレビュー",
+ "feature.preview_blocks.what": "一部のプレビューは操作できる部分に分けて描かれます（両アプリ共通）。部分間の移動、行・ノード・マスの選択、質問への回答、プレビュー独自のボタンの実行ができ、ボタンは {action_menu}、{menu}、{help} にもあります。",
+ "feature.preview_blocks.q1": "プレビューの部分間はどう移動しますか?",
+ "feature.preview_blocks.a1": "プレビューにフォーカスを置きます（デスクトップアプリではクリック）。部分間を移動するキーとその他のキーは、フォーカスがある間 {help} の「このプレビュー」に一覧されます。",
+ "feature.preview_blocks.q2": "キーボードを使うとき、プレビューのボタンはどこにありますか?",
+ "feature.preview_blocks.a2": "プレビューにフォーカスがある間、そのボタンは {action_menu} と {menu} の「このプレビュー」の下に最初に並び、キーが空いていればそのキーも示されます。",
+ "feature.preview_blocks.q3": "リンクが開く前に確認するのはなぜですか?",
+ "feature.preview_blocks.a3": "プレビューはプラグインから来ることがあります。Web アドレスは全体を確認して「はい」と答えた後にだけブラウザーで開き、その他のリンクはプレビュー内にとどまります。",
+ "feature.preview_blocks.try1": "部分のあるプレビュー（表、ツリー、ステップ、盤）のファイルでプレビュー（{toggle_preview}）を開きます。",
+ "feature.preview_blocks.try2": "そこにフォーカスを置きます。フォーカスのある部分は枠で囲まれ、{help} の「このプレビュー」に次の部分へ移るキーがあります。",
+ "feature.preview_blocks.try3": "行、ノード、マスを選びます。プレビューが質問すると、選んだものの近くに小さなメニューが開きます。",
+ "feature.preview_blocks.try4": "{action_menu} を開きます。プレビューのボタンが「このプレビュー」の下に最初に並びます。"
 }

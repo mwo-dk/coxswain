@@ -86,6 +86,7 @@ sticks: it applies to the next file of that kind too, and survives a restart.
 
 | Page | What it covers |
 |---|---|
+| [Previews you work in](blocks.md) | What every preview drawn in parts shares, in both apps: the focus, its keys, its buttons in Shift+F10, F9 and F1, picking and questions, links, long lists |
 | [Text and code](text-and-code.md) | Highlighted code, hex dumps, the git diff, Markdown with Mermaid and math |
 | [Logs: follow, filter, columns](logs.md) | Logs, JSON Lines and big text files of any size: coloured by level, followed, filtered by level, text or field, fields as columns, stack traces folded; both apps |
 | [Documents](documents.md) | PDF (with *Make PDF searchable* on a scan), Word `.docx`, EPUB, Jupyter notebooks, e-mail, AsciiDoc, reStructuredText, Typst, PostScript, XPS, calendars and contacts |
@@ -176,4 +177,4 @@ The names are those of the command list (**F9**); **Space** and **F3** can be gi
 in [`[keys]`](../customise/keys.md) as `toggle_preview` and `view`.
 
 ---
-[← Previous: Search settings](../search/settings.md) · [Next: Text and code →](text-and-code.md)
+[← Previous: Search settings](../search/settings.md) · [Next: Previews you work in →](blocks.md)

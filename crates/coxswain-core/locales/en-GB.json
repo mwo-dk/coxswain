@@ -5665,5 +5665,17 @@
  "preview.page": "Page {n} of {count}",
  "preview.step": "Step {n} of {count}",
  "preview.filter": "Filter",
- "preview.open_link": "Open this address in your browser?"
+ "preview.open_link": "Open this address in your browser?",
+ "feature.preview_blocks.title": "Previews you work in",
+ "feature.preview_blocks.what": "Some previews are drawn in parts you work in, in both apps: move between them, pick a row, a node or a square, answer a question and press the preview's own buttons, also in {action_menu}, {menu} and {help}.",
+ "feature.preview_blocks.q1": "How do I move between the parts of a preview?",
+ "feature.preview_blocks.a1": "Put the focus in the preview (a click in the desktop app). The key that moves between its parts, and every other key it uses, are listed under This preview in {help} while it has the focus.",
+ "feature.preview_blocks.q2": "Where are a preview's buttons when I use the keyboard?",
+ "feature.preview_blocks.a2": "While the preview has the focus, its buttons come first in {action_menu} and {menu}, under This preview, each with the key it takes when that key is free.",
+ "feature.preview_blocks.q3": "Why does a link ask before it opens?",
+ "feature.preview_blocks.a3": "A preview may come from a plugin. A web address opens in your browser only after you have seen it whole and said yes; other links stay inside the preview.",
+ "feature.preview_blocks.try1": "Open the preview ({toggle_preview}) on a file whose preview has parts: a table, a tree, steps or a board.",
+ "feature.preview_blocks.try2": "Put the focus in it. The part with the focus is outlined; This preview in {help} names the key that moves to the next part.",
+ "feature.preview_blocks.try3": "Pick a row, a node or a square. When the preview asks a question, a small menu opens at the thing picked.",
+ "feature.preview_blocks.try4": "Open {action_menu}: the preview's buttons come first, under This preview."
 }

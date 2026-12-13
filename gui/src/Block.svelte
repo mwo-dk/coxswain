@@ -195,6 +195,9 @@
   }
   const takesKeys = $derived(["text", "bytes", "table", "tree", "grid", "pager", "timeline"].includes(b.type) || (b.type === "picture" && b.regions.length > 0));
   const shownTab = $derived(tab >= 0 && tab < (b.children?.length ?? 0) ? tab : (b.shown ?? 0));
+  /** A grid's cells start past its labels: every item is placed, so the arrows can lie over them. */
+  const gx = $derived(b.row_labels?.length ? 1 : 0);
+  const gy = $derived(b.column_labels?.length ? 1 : 0);
   const scale = $derived(b.type === "picture" && b.width ? Math.min(1, (width || b.width) / b.width) : 1);
 </script>
 
@@ -235,7 +238,7 @@
         {#snippet row(e, i)}
           <!-- The block's own keys move the cursor and pick (Enter): a row takes no keys itself. -->
           <!-- svelte-ignore a11y_click_events_have_key_events -->
-          <div class="line trow {b.type === 'tree' && e.node ? marked({ node: e.node.id }) : marked({ row: i })}" class:cursor={i === cursor} role="row" tabindex="-1" onclick={() => (cursor = i)} ondblclick={(ev) => pickRow(i, ev)}>
+          <div class="line trow {b.type === 'tree' && e.node ? marked({ node: e.node.id }) : marked({ row: i })}" class:cursor={i === cursor} role="row" onclick={() => (cursor = i)} ondblclick={(ev) => pickRow(i, ev)}>
             {#if b.type === "tree"}
               <span class="label" style:padding-left="{Math.min(e.depth, 32)}em">
                 {#if e.node?.count.n}<button class="fold" aria-expanded={st.open.has(e.node.id)} onclick={(ev) => (ev.stopPropagation(), toggle(e.node))}>{st.open.has(e.node.id) ? "▾" : "▸"}</button>{:else}<span class="fold"></span>{/if}
@@ -288,23 +291,24 @@
     {:else if b.type === "grid"}
       <div class="grid" class:points={b.points} style:grid-template-columns="{b.row_labels.length ? 'auto ' : ''}repeat({b.columns}, 2.4em)">
         {#if b.column_labels.length}
-          {#if b.row_labels.length}<span></span>{/if}
-          {#each b.column_labels as l, j (j)}<span class="glabel">{l}</span>{/each}
+          {#each b.column_labels as l, j (j)}<span class="glabel" style:grid-row="1" style:grid-column={j + 1 + gx}>{l}</span>{/each}
         {/if}
         {#each Array.from({ length: b.rows }) as _, r (r)}
-          {#if b.row_labels.length}<span class="glabel">{b.row_labels[r]}</span>{/if}
+          {#if b.row_labels.length}<span class="glabel" style:grid-row={r + 1 + gy} style:grid-column="1">{b.row_labels[r]}</span>{/if}
           {#each Array.from({ length: b.columns }) as _, c (c)}
             {@const x = b.cells[r * b.columns + c]}
             {@const s = symbol(x?.[0])}
-            <button class="gcell {markClasses(x?.[1] ?? 0)}" class:dark={!b.points && (r + c) % 2 === 1} class:cur={cell[0] === c && cell[1] === r} tabindex="-1" aria-label={x?.[0] ?? ""} onclick={(ev) => ((cell = [c, r]), ctx.pick(b.id, { cell: [c, r] }, ev.currentTarget))}><span class={s.cls}>{s.text}</span></button>
+            <button class="gcell {markClasses(x?.[1] ?? 0)}" style:grid-row={r + 1 + gy} style:grid-column={c + 1 + gx} class:dark={!b.points && (r + c) % 2 === 1} class:cur={cell[0] === c && cell[1] === r} tabindex="-1" aria-label={x?.[0] ?? ""} onclick={(ev) => (el.focus(), (cell = [c, r]), ctx.pick(b.id, { cell: [c, r] }, ev.currentTarget))}><span class={s.cls}>{s.text}</span></button>
           {/each}
         {/each}
+        {#if b.arrows.length}
+          <!-- Over the cells: placed in the grid's own tracks, past the labels. -->
+          <svg class="arrows" viewBox="0 0 {b.columns} {b.rows}" preserveAspectRatio="none" aria-hidden="true"
+            style:grid-column="{1 + gx} / span {b.columns}" style:grid-row="{1 + gy} / span {b.rows}">
+            {#each b.arrows as [c0, r0, c1, r1], i (i)}<line x1={c0 + 0.5} y1={r0 + 0.5} x2={c1 + 0.5} y2={r1 + 0.5} />{/each}
+          </svg>
+        {/if}
       </div>
-      {#if b.arrows.length}
-        <svg class="arrows" viewBox="0 0 {b.columns} {b.rows}" aria-hidden="true">
-          {#each b.arrows as [c0, r0, c1, r1], i (i)}<line x1={c0 + 0.5} y1={r0 + 0.5} x2={c1 + 0.5} y2={r1 + 0.5} />{/each}
-        </svg>
-      {/if}
     {:else if b.type === "buttons"}
       <div class="buttons">
         {#each b.buttons as x (x.id)}
@@ -341,7 +345,7 @@
       <div class="tabs" role="tablist">
         {#each b.labels as l, i (i)}<button role="tab" class:on={i === shownTab} aria-selected={i === shownTab} onclick={() => (tab = i)}>{l}</button>{/each}
       </div>
-      {#if b.children[shownTab] !== undefined}<div class="tabbody"><Block {view} index={b.children[shownTab]} {ctx} /></div>{/if}
+      {#if b.children[shownTab] !== undefined}<div class="tabbody">{#key b.children[shownTab]}<Block {view} index={b.children[shownTab]} {ctx} />{/key}</div>{/if}
     {:else if b.type === "split"}
       <div class="split" class:across={b.across}>
         {#each b.children as c, i (c)}<div class="part" style:flex="{b.shares[i] ?? 1} 1 0"><Block {view} index={c} {ctx} /></div>{/each}
@@ -367,7 +371,7 @@
   .no { color: var(--hidden-fg); min-width: 4ch; text-align: right; user-select: none; }
   .head { display: flex; gap: 0.6em; border-bottom: 1px solid var(--border-fg); }
   .col { all: unset; cursor: pointer; flex: 1; font-weight: bold; }
-  .cell, .label { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+  .cell, .label { flex: 1 1 0; min-width: 0; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
   .fold { all: unset; display: inline-block; width: 1.2em; cursor: pointer; }
   .filter { margin-bottom: 0.3em; }
   .more { color: var(--hidden-fg); font-style: italic; }
@@ -387,7 +391,7 @@
   .gcell.last { box-shadow: inset 0 0 0 2px var(--git-modified-fg); }
   .gcell.alert { color: var(--st-red); }
   .glabel { display: flex; align-items: center; justify-content: center; color: var(--hidden-fg); font-size: 0.8em; padding: 0 0.3em; }
-  .arrows { position: absolute; pointer-events: none; width: calc(2.4em * var(--c, 8)); stroke: var(--accent-bg); stroke-width: 0.08; }
+  .arrows { pointer-events: none; width: 100%; height: 100%; stroke: var(--accent-bg); stroke-width: 0.08; opacity: 0.8; }
   .piece, .stone { font-size: 1.6em; line-height: 1; }
   .code { font-size: 0.85em; }
   .hit { background: color-mix(in srgb, var(--search-hit-fg) 30%, transparent); }

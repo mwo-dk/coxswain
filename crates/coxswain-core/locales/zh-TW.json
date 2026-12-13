@@ -5567,5 +5567,17 @@
  "preview.page": "第 {n} 頁，共 {count} 頁",
  "preview.step": "第 {n} 步，共 {count} 步",
  "preview.filter": "篩選",
- "preview.open_link": "在瀏覽器中開啟此位址？"
+ "preview.open_link": "在瀏覽器中開啟此位址？",
+ "feature.preview_blocks.title": "可操作的預覽",
+ "feature.preview_blocks.what": "有些預覽分成可操作的部分繪製（兩個應用程式都是）：在各部分之間移動，選取列、節點或格子，回答問題，按預覽自己的按鈕；這些按鈕也在 {action_menu}、{menu} 和 {help} 中。",
+ "feature.preview_blocks.q1": "如何在預覽的各部分之間移動？",
+ "feature.preview_blocks.a1": "把焦點放到預覽中（桌面應用程式中點一下即可）。在各部分之間移動的鍵以及它用的其他所有鍵，在它有焦點時列在 {help} 的「此預覽」下。",
+ "feature.preview_blocks.q2": "使用鍵盤時，預覽的按鈕在哪裡？",
+ "feature.preview_blocks.a2": "預覽有焦點時，它的按鈕排在 {action_menu} 和 {menu} 的「此預覽」下最前面，鍵空著時也顯示所用的鍵。",
+ "feature.preview_blocks.q3": "為什麼連結開啟前要詢問？",
+ "feature.preview_blocks.a3": "預覽可能來自外掛。網址只有在您看到完整位址並同意後才會在瀏覽器中開啟；其他連結留在預覽中。",
+ "feature.preview_blocks.try1": "在預覽有多個部分（表格、樹、步驟或棋盤）的檔案上開啟預覽（{toggle_preview}）。",
+ "feature.preview_blocks.try2": "把焦點放進去。有焦點的部分帶外框；{help} 中的「此預覽」寫明移到下一部分的鍵。",
+ "feature.preview_blocks.try3": "選取列、節點或格子。預覽提問時，會在所選之處開啟一個小選單。",
+ "feature.preview_blocks.try4": "開啟 {action_menu}：預覽的按鈕排在「此預覽」下最前面。"
 }

@@ -5654,5 +5654,17 @@
  "preview.page": "Seite {n} von {count}",
  "preview.step": "Schritt {n} von {count}",
  "preview.filter": "Filtern",
- "preview.open_link": "Diese Adresse im Browser öffnen?"
+ "preview.open_link": "Diese Adresse im Browser öffnen?",
+ "feature.preview_blocks.title": "Vorschauen, in denen man arbeitet",
+ "feature.preview_blocks.what": "Manche Vorschauen sind in Teilen gezeichnet, in denen man arbeitet, in beiden Apps: zwischen ihnen wechseln, eine Zeile, einen Knoten oder ein Feld wählen, eine Frage beantworten und die eigenen Schaltflächen der Vorschau drücken, die auch in {action_menu}, {menu} und {help} stehen.",
+ "feature.preview_blocks.q1": "Wie wechsle ich zwischen den Teilen einer Vorschau?",
+ "feature.preview_blocks.a1": "Den Fokus in die Vorschau setzen (in der Desktop-App ein Klick). Die Taste, die zwischen den Teilen wechselt, und alle anderen Tasten der Vorschau stehen unter Diese Vorschau in {help}, solange sie den Fokus hat.",
+ "feature.preview_blocks.q2": "Wo sind die Schaltflächen einer Vorschau, wenn ich die Tastatur benutze?",
+ "feature.preview_blocks.a2": "Solange die Vorschau den Fokus hat, stehen ihre Schaltflächen zuerst in {action_menu} und {menu}, unter Diese Vorschau, jede mit der Taste, die sie bekommt, wenn diese frei ist.",
+ "feature.preview_blocks.q3": "Warum fragt ein Link, bevor er sich öffnet?",
+ "feature.preview_blocks.a3": "Eine Vorschau kann von einem Plugin kommen. Eine Webadresse öffnet sich im Browser erst, wenn man sie ganz gesehen und Ja gesagt hat; andere Links bleiben in der Vorschau.",
+ "feature.preview_blocks.try1": "Die Vorschau ({toggle_preview}) für eine Datei öffnen, deren Vorschau Teile hat: eine Tabelle, einen Baum, Schritte oder ein Brett.",
+ "feature.preview_blocks.try2": "Den Fokus hineinsetzen. Der Teil mit dem Fokus ist umrandet; Diese Vorschau in {help} nennt die Taste zum nächsten Teil.",
+ "feature.preview_blocks.try3": "Eine Zeile, einen Knoten oder ein Feld wählen. Stellt die Vorschau eine Frage, öffnet sich ein kleines Menü am Gewählten.",
+ "feature.preview_blocks.try4": "{action_menu} öffnen: die Schaltflächen der Vorschau stehen zuerst, unter Diese Vorschau."
 }

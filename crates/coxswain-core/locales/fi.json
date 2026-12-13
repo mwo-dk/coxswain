@@ -5654,5 +5654,17 @@
  "preview.page": "Sivu {n}/{count}",
  "preview.step": "Vaihe {n}/{count}",
  "preview.filter": "Suodata",
- "preview.open_link": "Avataanko tämä osoite selaimessa?"
+ "preview.open_link": "Avataanko tämä osoite selaimessa?",
+ "feature.preview_blocks.title": "Esikatselut, joissa työskennellään",
+ "feature.preview_blocks.what": "Jotkin esikatselut piirretään osina, joissa työskennellään, molemmissa sovelluksissa: siirry niiden välillä, valitse rivi, solmu tai ruutu, vastaa kysymykseen ja paina esikatselun omia painikkeita, jotka ovat myös kohdissa {action_menu}, {menu} ja {help}.",
+ "feature.preview_blocks.q1": "Miten siirryn esikatselun osien välillä?",
+ "feature.preview_blocks.a1": "Vie kohdistus esikatseluun (työpöytäsovelluksessa napsautus). Osien välillä siirtävä näppäin ja kaikki muut sen näppäimet näkyvät {help}-ohjeen kohdassa Tämä esikatselu, kun sillä on kohdistus.",
+ "feature.preview_blocks.q2": "Missä esikatselun painikkeet ovat, kun käytän näppäimistöä?",
+ "feature.preview_blocks.a2": "Kun esikatselulla on kohdistus, sen painikkeet ovat ensimmäisinä kohdissa {action_menu} ja {menu} otsikon Tämä esikatselu alla, kukin sillä näppäimellä, jonka se saa, kun näppäin on vapaa.",
+ "feature.preview_blocks.q3": "Miksi linkki kysyy ennen avautumista?",
+ "feature.preview_blocks.a3": "Esikatselu voi tulla liitännäisestä. Verkko-osoite avautuu selaimessa vasta, kun olet nähnyt sen kokonaan ja vastannut kyllä; muut linkit pysyvät esikatselussa.",
+ "feature.preview_blocks.try1": "Avaa esikatselu ({toggle_preview}) tiedostolle, jonka esikatselussa on osia: taulukko, puu, vaiheita tai lauta.",
+ "feature.preview_blocks.try2": "Vie kohdistus siihen. Kohdistettu osa on kehystetty; Tämä esikatselu {help}-ohjeessa kertoo näppäimen seuraavaan osaan.",
+ "feature.preview_blocks.try3": "Valitse rivi, solmu tai ruutu. Kun esikatselu kysyy jotain, valitun kohdalle avautuu pieni valikko.",
+ "feature.preview_blocks.try4": "Avaa {action_menu}: esikatselun painikkeet ovat ensimmäisinä otsikon Tämä esikatselu alla."
 }

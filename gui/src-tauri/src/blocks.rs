@@ -73,7 +73,7 @@ fn shown(s: &str) -> String {
 }
 
 /// The items of `v` a range names; none when it is out of bounds.
-fn part<T>(v: &[T], r: &Range<u32>) -> &[T] {
+fn part<'v, T>(v: &'v [T], r: &Range<u32>) -> &'v [T] {
     v.get(r.start as usize..r.end as usize).unwrap_or(&[])
 }
 
@@ -138,16 +138,18 @@ impl Out<'_, '_> {
             reach[0] = true;
         }
         let mut owned = HashSet::new();
-        let mut kids = |at: usize, r: &Range<u32>, reach: &mut Vec<bool>| -> Vec<u32> {
-            part(&a.children, r).iter().copied().filter(|&c| (c as usize) > at && (c as usize) < reach.len() && owned.insert(c)).inspect(|&c| reach[c as usize] = true).collect()
-        };
         let mut children: Vec<Vec<u32>> = vec![vec![]; a.blocks.len()];
         for i in 0..a.blocks.len() {
             if !reach[i] {
                 continue;
             }
             if let Block::Tabs { children: r, .. } | Block::Split { children: r, .. } = &a.blocks[i].block {
-                children[i] = kids(i, r, &mut reach);
+                for &c in part(&a.children, r) {
+                    if (c as usize) > i && (c as usize) < reach.len() && owned.insert(c) {
+                        reach[c as usize] = true;
+                        children[i].push(c);
+                    }
+                }
             }
         }
         let blocks: Vec<Value> = (0..a.blocks.len()).map(|i| if reach[i] { self.block(i, &children[i]) } else { Value::Null }).collect();
@@ -497,28 +499,30 @@ fn keys() -> Value {
     out.into()
 }
 
-/// Opens a session on `path`, read as `kind` (`viewers::detect_any`), for a pane of `width` x
-/// `height` CSS pixels: `{ id, kind: "blocks" | "web", legacy, view, keys, help }`. `legacy`: the
-/// page draws this file with its own code (no preview of it has moved to the blocks yet).
+/// The one door of the preview (#1325): opens a session on `path`, read as `kind`
+/// (`viewers::detect_any`), for a pane of `width` x `height` CSS pixels, and names its arm:
+/// `{ arm: "legacy" }` when `Preview.svelte` draws the file itself, by its kind (no preview of it
+/// has moved to the blocks yet), else `{ arm: "blocks" | "web", id, view, keys, help }`. Each
+/// part of #1325 adds its arm to `Session`.
 #[tauri::command]
-pub async fn preview_open(path: PathBuf, kind: String, width: u32, height: u32) -> Res<Value> {
+pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, height: Option<u32>) -> Res<Value> {
     crate::here(&path)?;
     crate::blocking(move || {
         let files = Files::path(path);
-        let offer = Offer::desktop(coxswain_core::i18n::language(), width, height);
+        let offer = Offer::desktop(coxswain_core::i18n::language(), width.unwrap_or(0), height.unwrap_or(0));
         let host = Host::<Session>::open(files, &kind, offer, Instant::now()).map_err(|e| e.to_string())?;
-        let legacy = matches!(host.session(), Some(Session::Legacy(_)));
+        if matches!(host.session(), Some(Session::Legacy(_))) {
+            return Ok(json!({ "arm": "legacy" }));
+        }
+        let arm = if host.view_kind() == Kind::Web { "web" } else { "blocks" };
         let files = host.files().clone();
         let mut o = Open { host, files, ranges: HashMap::new() };
-        let kind = if o.host.view_kind() == Kind::Web { "web" } else { "blocks" };
-        let view = if legacy { Value::Null } else { o.view() };
+        let view = o.view();
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        if !legacy {
-            OPEN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(id, Arc::new(Mutex::new(o)));
-            sweep_idle();
-        }
+        OPEN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(id, Arc::new(Mutex::new(o)));
+        sweep_idle();
         let help: Vec<[String; 2]> = preview_keys::help().into_iter().map(|(k, w)| [k.to_string(), w]).collect();
-        Ok(json!({ "id": id, "kind": kind, "legacy": legacy, "view": view, "keys": keys(), "help": help }))
+        Ok(json!({ "arm": arm, "id": id, "view": view, "keys": keys(), "help": help }))
     })
     .await
 }
@@ -579,8 +583,8 @@ mod tests {
             out.head.title = "Demo\u{202E}evil".into();
             let note = out.line([Span { text: "hi".into(), role: p::Role::Heading, link: None }, Span { text: "<b>x</b>".into(), role: p::Role::Link, link: Some("https://example.org".into()) }]);
             let labels = out.texts(["One", "Two"]);
-            out.children.extend([1, 2, 0, 1]); // a cycle, a repeat: dropped
-            out.block(9, 0, Block::Tabs { labels, children: 0..4, shown: 0 });
+            out.children.extend([1, 2, 3, 4, 5, 6, 7, 0, 1]); // a cycle, a repeat: dropped
+            out.block(9, 0, Block::Tabs { labels, children: 0..9, shown: 0 });
             out.block(1, 0, Block::Note { lines: note..note + 1 });
             out.block(2, 3, Block::Timeline { steps: Count::Exact(10), current: self.at });
             out.cells.extend([Cell { symbol: "chess:wN".into(), marks: Marks::SELECTED }, Cell::default()]);
@@ -591,6 +595,7 @@ mod tests {
             out.block(5, 0, Block::Picture { width: 1, height: 1, source: PictureSource::File { file: 0, range: 0..9, mime }, alt: 999, regions: 0..0 });
             out.block(6, 0, Block::Bytes { file: 0, range: 2..1000 });
             out.block(7, 0, Block::Text { lines: Count::AtLeast(5), language: 999, wrap: false });
+            out.block(8, 0, Block::Note { lines: note..note + 1 }); // no container names it
             out.head.focus = Some((2, Target::Item(self.at)));
             out.state.push(self.at as u8);
             let _ = &self.files;
@@ -631,7 +636,7 @@ mod tests {
         assert_eq!(v["title"], "Demo\u{FFFD}evil", "direction overrides replaced");
         let b = v["blocks"].as_array().unwrap();
         assert_eq!(b[0]["type"], "tabs");
-        assert_eq!(b[0]["children"], json!([1, 2]), "only later blocks, each once");
+        assert_eq!(b[0]["children"], json!([1, 2, 3, 4, 5, 6, 7]), "only later blocks, each once");
         assert_eq!(b[1]["lines"][0][1], json!({ "t": "<b>x</b>", "r": "link", "l": "https://example.org" }));
         assert_eq!(b[3]["cells"].as_array().unwrap().len(), 1, "at most columns x rows");
         assert_eq!(b[4]["buttons"][0]["key"], Value::Null, "a key of the preview's own is not the button's");
