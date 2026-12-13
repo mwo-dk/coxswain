@@ -77,7 +77,7 @@ fn relative(path: &str) -> Option<&str> {
 /// files may be added from (`beside`). Returns the token and the entry page's address.
 pub fn open(root: Root, entry: &str, files: &Files, serves: Vec<(u32, Range<u64>)>, beside: Option<PathBuf>) -> Result<(String, String), String> {
     let entry = relative(entry).ok_or("the entry page is not a path inside the view")?;
-    let files: Vec<Source> = (0..files.len()).filter_map(|n| files.source(n).cloned()).collect();
+    let files: Vec<Source> = (0..files.len()).filter_map(|n| files.source(n)).collect();
     let mut checked = Vec::with_capacity(serves.len());
     for (n, r) in serves {
         let Some(Source::Path(p)) = files.get(n as usize) else { return Err(format!("no file {n}")) };
