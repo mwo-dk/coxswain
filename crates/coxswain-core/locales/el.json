@@ -3365,6 +3365,8 @@
  "preview.not_a_database": "Δεν είναι αναγνώσιμη βάση δεδομένων SQLite",
  "preview.sqlite_wal": "Οι αλλαγές που βρίσκονται ακόμη στο αρχείο καταγραφής εγγραφής (-wal) δεν εμφανίζονται.",
  "preview.count_stopped": "Η καταμέτρηση σταμάτησε πριν από το τέλος: υπάρχουν τουλάχιστον τόσες γραμμές.",
+ "preview.first_row_header": "Η πρώτη γραμμή είναι κεφαλίδα",
+ "preview.columns_letters": "Ονομασία στηλών A, B, C",
  "preview.previous_page": "Προηγούμενη σελίδα",
  "preview.render_with": "Απόδοση με",
  "preview.rendered": "Αποδοσμένο",

@@ -3365,6 +3365,8 @@
  "preview.not_a_database": "Geen leesbare SQLite-database",
  "preview.sqlite_wal": "Wijzigingen die nog in het write-ahead-log (-wal) staan, worden niet getoond.",
  "preview.count_stopped": "Het tellen stopte voor het einde: er zijn minstens zoveel rijen.",
+ "preview.first_row_header": "Eerste rij is de kop",
+ "preview.columns_letters": "Kolommen A, B, C noemen",
  "preview.previous_page": "Vorige pagina",
  "preview.render_with": "Renderen met",
  "preview.rendered": "Gerenderd",

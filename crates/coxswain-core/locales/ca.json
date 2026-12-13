@@ -3427,6 +3427,8 @@
  "preview.not_a_database": "No és una base de dades SQLite que es pugui llegir",
  "preview.sqlite_wal": "Els canvis que encara són al registre d'escriptura anticipada (-wal) no es mostren.",
  "preview.count_stopped": "El recompte s'ha aturat abans del final: hi ha almenys tantes files.",
+ "preview.first_row_header": "La primera fila és la capçalera",
+ "preview.columns_letters": "Anomena les columnes A, B, C",
  "preview.previous_page": "Pàgina anterior",
  "preview.render_with": "Renderitza amb",
  "preview.rendered": "Renderitzat",

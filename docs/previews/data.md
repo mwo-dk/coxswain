@@ -43,7 +43,7 @@ certificates as the facts that matter, with expiry coloured.
 | `.json`, `.geojson`, `.yaml`, `.yml`, `.toml` | A tree with counts per level (`{12}` keys, `[3]` items); strings, numbers, booleans and `null` coloured; at most 500 entries per level, then *… 120 more* | Built in, [yaml](https://eemeli.org/yaml/), [smol-toml](https://github.com/squirrelchat/smol-toml) |
 | `.jsonl`, `.ndjson` | Every line in the [log view](logs.md): a column per key (**Columns**), coloured by a `level` field, filtered by a key's value, followed as it is written | Built in, the same in both apps |
 | `.csv`, `.tsv` | [Every row as a table](#tables-every-row): the first line names the columns; comma, semicolon or tab, whichever the first line has most of (a `.tsv` is tab); **Source** for the text | Built in |
-| `.xlsx`, `.xlsm`, `.xlsb`, `.xls`, `.ods` | [Every row](#tables-every-row), a tab per sheet named as the workbook names it; each cell where the sheet has it, columns named A, B, C …; the value a formula had when the file was saved, numbers and dates as the cell shows them (`12.5%`, `2026-03-14`); a merged cell's value in its first cell. A web page, XML or text named `.xls` shows as one sheet | Built in, the readers search uses |
+| `.xlsx`, `.xlsm`, `.xlsb`, `.xls`, `.ods` | [Every row](#tables-every-row), a tab per sheet named as the workbook names it; each cell where the sheet has it; the first row as the header, or the columns named A, B, C … ([below](#tables-every-row)); the value a formula had when the file was saved, numbers and dates as the cell shows them (`12.5%`, `2026-03-14`); a merged cell's value in its first cell. A web page, XML or text named `.xls` shows as one sheet | Built in, the readers search uses |
 | `.dbf` | A dBase table: [every record](#tables-every-row) (not those marked deleted), and **Schema**: each field's type and length | Built in: [Old pictures and files](old-formats.md#dbase-tables) |
 | `.db`, `.sqlite`, `.sqlite3`, `.db3` | A tab per table and view (*name (view)*) with its row count, [every row](#tables-every-row), and **Schema**: each one's `CREATE` statement | [SQLite](https://sqlite.org/), opened read-only |
 | `.parquet`, `.pq` | Desktop app: row and column counts, the first 200 rows, and **Schema** (column, type, repetition). Terminal app: [every row](#tables-every-row) and **Schema** | Desktop app: [hyparquet](https://github.com/hyparam/hyparquet), with Snappy, Gzip, Zstd, Brotli and LZ4. Terminal app: [parquet](https://crates.io/crates/parquet), all but Zstd |
@@ -75,6 +75,12 @@ full screen on **F3**. Each sheet or table is a tab of its own, named with its r
 (`NAME C(20)`), a Parquet file's columns with their types. A CSV or TSV file has **Source**
 instead: its text, a line a record (a line break inside quotes shown as a space), where **/**
 finds a text and **N** goes to the next line holding it.
+
+A workbook draws each sheet's first row as the header, as the desktop app always did. The button
+**Name the columns A, B, C** above its tabs (key **H**, also in **Shift+F10**, **F9** and F1's
+*This preview*) names the columns as the workbook's program does, the first row a row of its
+own; the button then reads **First row is a header** and switches back. The choice holds for
+every sheet while the preview is open.
 
 | Key | What it does |
 |---|---|

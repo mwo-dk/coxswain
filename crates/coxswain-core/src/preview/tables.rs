@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::{
-    Arena, Block, Count, Error, Event, Files, Got, Kind, Next, Offer, Preview, Role, Source, Span, Want,
+    Arena, Block, Button, Count, Error, Event, Files, Got, Kind, Next, Offer, Preview, Role, Source, Span, Text, Want,
 };
 
 /// Every this many rows a table keeps where the next starts.
@@ -105,6 +105,9 @@ struct Table {
     /// SQLite: the name rows are found by (`rowid`, or `_rowid_` or `oid` when a column has
     /// that name); none for a view or a table without rowid, read by OFFSET.
     rowid: Option<&'static str>,
+    /// A workbook's sheet: its first row's cells, the column names while that row is the
+    /// header (a column with none keeps its letter).
+    first_row: Vec<String>,
     /// The rows counted when `order` was made: a sort made while counting is made again
     /// once the count is done.
     ordered_from: u64,
@@ -132,6 +135,9 @@ impl std::fmt::Debug for Data {
 #[derive(Debug)]
 pub struct Tables {
     format: Format,
+    /// A workbook's first row is drawn as the header, as the desktop app's table did; the
+    /// user can name the columns A, B, C instead (the choice in the view).
+    header: bool,
     /// The format as the preview's title says it.
     title: &'static str,
     data: Data,
@@ -348,7 +354,7 @@ impl Tables {
     fn start(files: Files, kind: &str) -> Result<Tables, Error> {
         let path = Tables::path(&files)?;
         let format = Format::of(kind, &path).ok_or_else(|| Error::Failed(kind.into()))?;
-        let table = |name: String, columns: Vec<String>, schema: Vec<String>, rowid: Option<&'static str>| Table { label: name.clone(), name, columns, schema, revision: 0, sorted: None, query: String::new(), order: None, rowid, ordered_from: 0 };
+        let table = |name: String, columns: Vec<String>, schema: Vec<String>, rowid: Option<&'static str>| Table { label: name.clone(), name, columns, schema, revision: 0, sorted: None, query: String::new(), order: None, rowid, ordered_from: 0, first_row: vec![] };
         let mut index: Vec<Index> = vec![];
         let stop = Arc::new(AtomicBool::new(false));
         let (data, tables) = match format {
@@ -416,8 +422,12 @@ impl Tables {
                     let width = g.cells.iter().map(|c| c.1 + 1).max().unwrap_or(0).min(MAX_FIELDS as u32);
                     let name = if g.name.is_empty() { format!("{} {}", crate::t!("preview.sheet"), i + 1) } else { g.name };
                     // Columns as a spreadsheet names them: A, B, … Z, AA.
-                    let columns = (0..width).map(letters).collect();
-                    tables.push(table(name, columns, vec![], None));
+                    let columns: Vec<String> = (0..width).map(letters).collect();
+                    let mut first_row = columns.clone();
+                    for (_, c, text) in g.cells.iter().take_while(|c| c.0 == 0).filter(|c| c.1 < width) {
+                        first_row[*c as usize] = cell(text);
+                    }
+                    tables.push(Table { first_row, ..table(name, columns, vec![], None) });
                     index.push(Index { rows, done: true, ..Index::default() });
                     sheets.push(g.cells);
                 }
@@ -443,6 +453,7 @@ impl Tables {
         let ods = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ods"));
         let mut s = Tables {
             format,
+            header: format == Format::Workbook,
             title: if ods { "OpenDocument" } else { format.name() },
             data,
             seen: vec![],
@@ -636,7 +647,8 @@ impl Tables {
             }
             Data::Workbook(sheets) => {
                 let cells = &sheets[t];
-                for row in from..from.saturating_add(take) {
+                let first = from.saturating_add(u64::from(self.header));
+                for row in first..first.saturating_add(take) {
                     let Ok(row) = u32::try_from(row) else { break };
                     let a = cells.partition_point(|c| c.0 < row);
                     let b = cells.partition_point(|c| c.0 <= row);
@@ -857,12 +869,14 @@ impl Tables {
     fn count_of(&self, t: usize) -> (Count, bool) {
         let i = self.index.lock().unwrap_or_else(|e| e.into_inner());
         let x = &i[t];
+        // A first row drawn as the header is no row of the table.
+        let rows = x.rows.saturating_sub(u64::from(self.header));
         match &self.tables[t].order {
             // Sorted or filtered from rows counted so far: as many as there were.
             Some(o) if x.done && !x.cut => (Count::Exact(o.len() as u64), false),
             Some(o) => (Count::AtLeast(o.len() as u64), false),
-            None if x.done && !x.cut => (Count::Exact(x.rows), false),
-            None => (Count::AtLeast(x.rows), !x.done),
+            None if x.done && !x.cut => (Count::Exact(rows), false),
+            None => (Count::AtLeast(rows), !x.done),
         }
     }
 
@@ -932,6 +946,16 @@ impl Preview for Tables {
                 self.seen = now;
                 Ok(Next::View)
             }
+            Event::Press("header", _) if self.format == Format::Workbook => {
+                self.header = !self.header;
+                // The rows move by one: every table read again, sorted and filtered as it was.
+                for t in 0..self.tables.len() {
+                    let (sorted, query) = (self.tables[t].sorted, self.tables[t].query.clone());
+                    self.order(t, sorted, &query)?;
+                    self.seen[t] = self.count_of(t);
+                }
+                Ok(Next::View)
+            }
             Event::Sort(block, column, desc) => {
                 let t = self.table_of(block)?;
                 if column as usize >= self.tables[t].columns.len() {
@@ -984,7 +1008,8 @@ impl Preview for Tables {
         let n = self.tables.len() as u32;
         let schema = self.tables.iter().any(|t| !t.schema.is_empty());
         let text = self.text_block();
-        // Block 0 the tabs, 1 + t table t, 1 + n the schema, 2 + n a CSV file's text. A tab
+        // Block 0 the tabs (a workbook's: a split of its header choice and the tabs), 1 + t table
+        // t, 1 + n the schema, 2 + n a CSV file's text, 3 + n and 4 + n a workbook's split and choice. A tab
         // says its table's count, as today's list of tables did.
         let start = out.texts.len() as u32;
         for (t, table) in self.tables.iter().enumerate() {
@@ -998,10 +1023,22 @@ impl Preview for Tables {
             }
         }
         let labels = start..out.texts.len() as u32;
+        // A workbook: the header choice above its sheets, the two in a split.
+        let workbook = self.format == Format::Workbook;
+        if workbook {
+            out.block(n + 3, 0, Block::Split { across: false, children: 0..0, shares: 0..0 });
+            // One button that switches: what it would make of the first row.
+            let key = if self.header { "preview.columns_letters" } else { "preview.first_row_header" };
+            let label = out.make(format_args!("{}", crate::t!(key)));
+            let first = out.buttons.len() as u32;
+            out.buttons.push(Button { id: "header".into(), label, key: "h".into(), enabled: true, prompt: Text::default() });
+            out.block(n + 4, u32::from(self.header), Block::Buttons { buttons: first..first + 1 });
+        }
         let tabs = out.block(0, 0, Block::Tabs { labels: labels.clone(), children: 0..0, shown: 0 });
         let mut kids = vec![];
         for (t, table) in self.tables.iter().enumerate() {
-            let columns = out.texts(table.columns.iter().map(String::as_str));
+            let names = if self.header && workbook { &table.first_row } else { &table.columns };
+            let columns = out.texts(names.iter().map(String::as_str));
             let rows = self.seen[t].0;
             kids.push(out.block(1 + t as u32, table.revision, Block::Table { columns, rows, sorted: table.sorted, query: true }));
         }
@@ -1031,6 +1068,14 @@ impl Preview for Tables {
         let first = out.children.len() as u32;
         out.children.extend(kids);
         out.blocks[tabs as usize].block = Block::Tabs { labels, children: first..out.children.len() as u32, shown: 0 };
+        if workbook {
+            // Block 0 the split: the choice (block 1) a line, the tabs (block 2) the rest.
+            let first = out.children.len() as u32;
+            out.children.extend([1, tabs]);
+            let shares = out.shares.len() as u32;
+            out.shares.extend([6, 94]);
+            out.blocks[0].block = Block::Split { across: false, children: first..first + 2, shares: shares..shares + 2 };
+        }
     }
 
     fn fetch(&mut self, block: u32, revision: u32, want: Want) -> Result<(), Error> {
@@ -1156,7 +1201,7 @@ mod tests {
         let mut a = Arena::default();
         s.event(Event::Tick).unwrap();
         s.view(&mut a);
-        let Block::Tabs { labels, .. } = &a.blocks[0].block else { panic!("tabs first") };
+        let Some(Block::Tabs { labels, .. }) = a.blocks.iter().map(|b| &b.block).find(|b| matches!(b, Block::Tabs { .. })) else { panic!("tabs") };
         let names = a.texts[labels.start as usize..labels.end as usize].iter().map(|t| a.str(t).to_string()).collect();
         let tables = a.blocks.iter().filter_map(|b| if let Block::Table { rows, .. } = b.block { Some((b.id, rows)) } else { None }).collect();
         (names, tables)
@@ -1388,15 +1433,30 @@ mod tests {
         crate::extract::sheet::tests::xlsx(&p);
         let mut s = open(&p, "sheet");
         assert_eq!(s.title, "Excel");
+        // As the desktop app drew it: the first row is the header.
         let (names, tables) = labels(&mut s);
-        assert_eq!(names, ["Budget · 4", "Rejse & æøå · 1048576"], "a tab a sheet, each with its rows");
-        assert_eq!(tables[0].1, Count::Exact(4));
+        assert_eq!(names, ["Budget · 3", "Rejse & æøå · 1048575"], "a tab a sheet, each with its rows");
+        assert_eq!(tables[0].1, Count::Exact(3));
+        let mut a = Arena::default();
+        s.view(&mut a);
+        assert!(matches!(a.blocks[0].block, Block::Split { .. }), "the header choice above the sheets");
+        assert_eq!(a.str(&a.buttons[0].label), crate::t!("preview.columns_letters"), "the button that names the columns instead");
+        let Some((_, Block::Table { columns, .. })) = a.blocks.iter().map(|b| (b.id, &b.block)).find(|(id, _)| *id == 1) else { panic!() };
+        assert_eq!(a.texts[columns.start as usize..columns.end as usize].iter().map(|t| a.str(t)).collect::<Vec<_>>(), ["Post", "Beløb", "C", "D", "E"], "a column with no name keeps its letter");
+        assert_eq!(rows(&mut s, 1, 0..2), [["Café München", "1840", "2026-03-14", "12.5%", ""], ["שלום", "你好世界", "", "TRUE", ""]], "an empty cell keeps its place");
+        // The columns named A, B, C: the first row is a row again.
+        assert_eq!(s.event(Event::Press("header", None)).unwrap(), Next::View);
+        assert_eq!(labels(&mut s).0[0], "Budget · 4");
         assert_eq!(s.tables[0].columns, ["A", "B", "C", "D", "E"], "columns named as the sheet names them");
-        assert_eq!(rows(&mut s, 1, 1..3), [["Café München", "1840", "2026-03-14", "12.5%", ""], ["שלום", "你好世界", "", "TRUE", ""]], "an empty cell keeps its place");
+        assert_eq!(rows(&mut s, 1, 0..1), [["Post", "Beløb", "", "", ""]]);
         assert_eq!(rows(&mut s, 2, 1048575..1048576)[0].len(), MAX_FIELDS, "a row as wide as is shown");
         s.event(Event::Sort(1, 1, false)).unwrap();
         let firsts: Vec<String> = rows(&mut s, 1, 0..4).into_iter().map(|r| r[1].clone()).collect();
         assert_eq!(firsts, ["1840", "1852.5", "Beløb", "你好世界"], "numbers as numbers, before text, as a spreadsheet sorts");
+        // Back to the header: sorted as it was, the first row out of it.
+        s.event(Event::Press("header", None)).unwrap();
+        let firsts: Vec<String> = rows(&mut s, 1, 0..3).into_iter().map(|r| r[1].clone()).collect();
+        assert_eq!(firsts, ["1840", "1852.5", "你好世界"]);
         assert_eq!((letters(0), letters(25), letters(26), letters(16383)), ("A".into(), "Z".into(), "AA".into(), "XFD".into()));
         std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }

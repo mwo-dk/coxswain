@@ -3365,6 +3365,8 @@
  "preview.not_a_database": "Keine lesbare SQLite-Datenbank",
  "preview.sqlite_wal": "Änderungen, die noch in seinem Write-Ahead-Log (-wal) stehen, werden nicht gezeigt.",
  "preview.count_stopped": "Das Zählen stoppte vor dem Ende: Es sind mindestens so viele Zeilen.",
+ "preview.first_row_header": "Erste Zeile ist Überschrift",
+ "preview.columns_letters": "Spalten A, B, C nennen",
  "preview.previous_page": "Vorherige Seite",
  "preview.render_with": "Rendern mit",
  "preview.rendered": "Gerendert",

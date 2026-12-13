@@ -3303,6 +3303,8 @@
  "preview.not_a_database": "不是可读取的 SQLite 数据库",
  "preview.sqlite_wal": "仍在预写日志（-wal）中的更改未显示。",
  "preview.count_stopped": "计数在结束前停止：行数至少有这么多。",
+ "preview.first_row_header": "第一行是标题",
+ "preview.columns_letters": "将列命名为 A、B、C",
  "preview.previous_page": "上一页",
  "preview.render_with": "渲染工具",
  "preview.rendered": "已渲染",

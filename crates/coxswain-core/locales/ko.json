@@ -3303,6 +3303,8 @@
  "preview.not_a_database": "읽을 수 있는 SQLite 데이터베이스가 아닙니다",
  "preview.sqlite_wal": "선행 기록 로그(-wal)에 남아 있는 변경은 보이지 않습니다.",
  "preview.count_stopped": "끝까지 세기 전에 멈췄습니다. 행이 적어도 이만큼 있습니다.",
+ "preview.first_row_header": "첫 행은 머리글",
+ "preview.columns_letters": "열 이름을 A, B, C로",
  "preview.previous_page": "이전 페이지",
  "preview.render_with": "렌더링 도구",
  "preview.rendered": "렌더링됨",

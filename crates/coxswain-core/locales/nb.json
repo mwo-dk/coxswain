@@ -3365,6 +3365,8 @@
  "preview.not_a_database": "Ikke en SQLite-database som kan leses",
  "preview.sqlite_wal": "Endringer som fortsatt ligger i loggen (-wal), vises ikke.",
  "preview.count_stopped": "Tellingen stoppet før slutten: det er minst så mange rader.",
+ "preview.first_row_header": "Første rad er overskrift",
+ "preview.columns_letters": "Gi kolonnene navnene A, B, C",
  "preview.previous_page": "Forrige side",
  "preview.render_with": "Gjengi med",
  "preview.rendered": "Gjengitt",

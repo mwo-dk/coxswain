@@ -3427,6 +3427,8 @@
  "preview.not_a_database": "No es una base de datos SQLite que se pueda leer",
  "preview.sqlite_wal": "Los cambios que siguen en su registro de escritura anticipada (-wal) no se muestran.",
  "preview.count_stopped": "El conteo se detuvo antes del final: hay al menos esa cantidad de filas.",
+ "preview.first_row_header": "La primera fila es el encabezado",
+ "preview.columns_letters": "Nombrar las columnas A, B, C",
  "preview.previous_page": "Página anterior",
  "preview.render_with": "Renderizar con",
  "preview.rendered": "Renderizado",

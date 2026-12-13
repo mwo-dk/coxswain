@@ -3352,6 +3352,8 @@
  "preview.not_a_database": "Սա ընթեռնելի SQLite տվյալների բազա չէ",
  "preview.sqlite_wal": "Նախագրման մատյանում (-wal) դեռ մնացած փոփոխությունները չեն ցուցադրվում։",
  "preview.count_stopped": "Հաշվարկը դադարեց մինչև վերջ․ տողերը առնվազն այսքան են։",
+ "preview.first_row_header": "Առաջին տողը վերնագիր է",
+ "preview.columns_letters": "Սյունակներն անվանել A, B, C",
  "preview.previous_page": "Նախորդ էջ",
  "preview.render_with": "Արտապատկերել:",
  "preview.rendered": "Արտապատկերված",

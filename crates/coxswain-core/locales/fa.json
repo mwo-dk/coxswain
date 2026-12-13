@@ -3352,6 +3352,8 @@
  "preview.not_a_database": "پایگاه داده SQLite خواندنی نیست",
  "preview.sqlite_wal": "تغییراتی که هنوز در گزارش پیش‌نویس آن (‎-wal) هستند نمایش داده نمی‌شوند.",
  "preview.count_stopped": "شمارش پیش از پایان متوقف شد: دست‌کم همین تعداد ردیف هست.",
+ "preview.first_row_header": "ردیف اول سرستون است",
+ "preview.columns_letters": "نام‌گذاری ستون‌ها با A، B، C",
  "preview.previous_page": "صفحه‌ی قبل",
  "preview.render_with": "رندر با",
  "preview.rendered": "رندرشده",

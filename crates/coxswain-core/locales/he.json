@@ -3427,6 +3427,8 @@
  "preview.not_a_database": "זה לא מסד נתונים SQLite שאפשר לקרוא",
  "preview.sqlite_wal": "שינויים שעדיין ביומן הכתיבה המוקדמת שלו (‎-wal) אינם מוצגים.",
  "preview.count_stopped": "הספירה נעצרה לפני הסוף: יש לפחות כמה שורות כאלה.",
+ "preview.first_row_header": "השורה הראשונה היא כותרת",
+ "preview.columns_letters": "לתת לעמודות שמות A, B, C",
  "preview.previous_page": "העמוד הקודם",
  "preview.render_with": "עיבוד באמצעות",
  "preview.rendered": "מעובד",

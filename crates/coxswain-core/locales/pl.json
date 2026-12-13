@@ -3489,6 +3489,8 @@
  "preview.not_a_database": "To nie jest czytelna baza danych SQLite",
  "preview.sqlite_wal": "Zmiany wciąż zapisane w dzienniku zapisu z wyprzedzeniem (-wal) nie są pokazywane.",
  "preview.count_stopped": "Liczenie zatrzymało się przed końcem: wierszy jest co najmniej tyle.",
+ "preview.first_row_header": "Pierwszy wiersz to nagłówek",
+ "preview.columns_letters": "Nazwij kolumny A, B, C",
  "preview.previous_page": "Poprzednia strona",
  "preview.render_with": "Renderuj przez",
  "preview.rendered": "Renderowane",

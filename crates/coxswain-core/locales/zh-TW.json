@@ -3303,6 +3303,8 @@
  "preview.not_a_database": "不是可讀取的 SQLite 資料庫",
  "preview.sqlite_wal": "仍在預寫日誌（-wal）中的變更未顯示。",
  "preview.count_stopped": "計數在結束前停止：列數至少有這麼多。",
+ "preview.first_row_header": "第一列是標題",
+ "preview.columns_letters": "將欄命名為 A、B、C",
  "preview.previous_page": "上一頁",
  "preview.render_with": "呈現工具",
  "preview.rendered": "已呈現",

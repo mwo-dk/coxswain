@@ -3365,6 +3365,8 @@
  "preview.not_a_database": "Inte en SQLite-databas som kan läsas",
  "preview.sqlite_wal": "Ändringar som fortfarande ligger i loggen (-wal) visas inte.",
  "preview.count_stopped": "Räkningen stoppade före slutet: det finns minst så många rader.",
+ "preview.first_row_header": "Första raden är rubrik",
+ "preview.columns_letters": "Döp kolumnerna till A, B, C",
  "preview.previous_page": "Föregående sida",
  "preview.render_with": "Rendera med",
  "preview.rendered": "Renderad",

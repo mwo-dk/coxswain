@@ -3365,6 +3365,8 @@
  "preview.not_a_database": "Pole loetav SQLite'i andmebaas",
  "preview.sqlite_wal": "Muudatusi, mis on veel selle eelkirjutuslogis (-wal), ei näidata.",
  "preview.count_stopped": "Loendamine peatus enne lõppu: ridu on vähemalt nii palju.",
+ "preview.first_row_header": "Esimene rida on päis",
+ "preview.columns_letters": "Nimeta veerud A, B, C",
  "preview.previous_page": "Eelmine leht",
  "preview.render_with": "Renderdaja",
  "preview.rendered": "Renderdatud",

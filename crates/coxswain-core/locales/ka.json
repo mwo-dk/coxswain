@@ -3352,6 +3352,8 @@
  "preview.not_a_database": "ეს არ არის წაკითხვადი SQLite მონაცემთა ბაზა",
  "preview.sqlite_wal": "წინასწარი ჩაწერის ჟურნალში (-wal) დარჩენილი ცვლილებები არ ჩანს.",
  "preview.count_stopped": "დათვლა დასრულებამდე შეჩერდა: მწკრივები სულ მცირე ამდენია.",
+ "preview.first_row_header": "პირველი მწკრივი სათაურია",
+ "preview.columns_letters": "სვეტების დასახელება A, B, C",
  "preview.previous_page": "წინა გვერდი",
  "preview.render_with": "რენდერი ამით",
  "preview.rendered": "რენდერირებული",

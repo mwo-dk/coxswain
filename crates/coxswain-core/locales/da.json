@@ -3365,6 +3365,8 @@
  "preview.not_a_database": "Ikke en SQLite-database, der kan læses",
  "preview.sqlite_wal": "Ændringer, der stadig ligger i dens write-ahead-log (-wal), vises ikke.",
  "preview.count_stopped": "Optællingen stoppede før slutningen: der er mindst så mange rækker.",
+ "preview.first_row_header": "Første række er overskrift",
+ "preview.columns_letters": "Navngiv kolonnerne A, B, C",
  "preview.previous_page": "Forrige side",
  "preview.render_with": "Gengiv med",
  "preview.rendered": "Gengivet",

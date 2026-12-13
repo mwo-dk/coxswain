@@ -3427,6 +3427,8 @@
  "preview.not_a_database": "Nav nolasāma SQLite datubāze",
  "preview.sqlite_wal": "Izmaiņas, kas vēl ir tās priekšrakstīšanas žurnālā (-wal), netiek rādītas.",
  "preview.count_stopped": "Skaitīšana apstājās pirms beigām: rindu ir vismaz tik daudz.",
+ "preview.first_row_header": "Pirmā rinda ir galvene",
+ "preview.columns_letters": "Nosaukt kolonnas A, B, C",
  "preview.previous_page": "Iepriekšējā lappuse",
  "preview.render_with": "Renderēt ar",
  "preview.rendered": "Renderēts",

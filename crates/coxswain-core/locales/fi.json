@@ -3365,6 +3365,8 @@
  "preview.not_a_database": "Ei luettava SQLite-tietokanta",
  "preview.sqlite_wal": "Muutoksia, jotka ovat vielä sen WAL-lokissa (-wal), ei näytetä.",
  "preview.count_stopped": "Laskenta pysähtyi ennen loppua: rivejä on vähintään näin monta.",
+ "preview.first_row_header": "Ensimmäinen rivi on otsikko",
+ "preview.columns_letters": "Nimeä sarakkeet A, B, C",
  "preview.previous_page": "Edellinen sivu",
  "preview.render_with": "Renderöintityökalu",
  "preview.rendered": "Renderöity",

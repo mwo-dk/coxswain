@@ -3427,6 +3427,8 @@
  "preview.not_a_database": "Non è un database SQLite leggibile",
  "preview.sqlite_wal": "Le modifiche ancora nel suo registro write-ahead (-wal) non sono mostrate.",
  "preview.count_stopped": "Il conteggio si è fermato prima della fine: le righe sono almeno queste.",
+ "preview.first_row_header": "La prima riga è l'intestazione",
+ "preview.columns_letters": "Chiama le colonne A, B, C",
  "preview.previous_page": "Pagina precedente",
  "preview.render_with": "Rendering con",
  "preview.rendered": "Rendering",
