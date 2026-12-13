@@ -1,0 +1,419 @@
+<script>
+  // One block of a preview's view (Blocks.svelte): drawn by its type, its large parts fetched
+  // only where they are on screen (Rows.svelte draws only those), its keys from coxswain-core.
+  // Containers draw their children with this component again. Every text is drawn as text.
+  import { onDestroy } from "svelte";
+  import Rows from "./Rows.svelte";
+  import Block from "./Block.svelte";
+  import { t } from "./i18n.svelte.js";
+  import { keyString } from "./lib.js";
+  import { CHUNK, chunksFor, store, keyAct, symbol, markClasses, countText, treeList, hexLines, unbase64 } from "./blocks.js";
+
+  let { view, index, ctx } = $props();
+
+  const b = $derived(view.blocks[index]);
+  const ROW = 20;
+  /** Bumped when a fetch lands: what is drawn from the store is drawn again. */
+  let version = $state(0);
+  const st = $derived.by(() => {
+    const key = `${ctx.gen}:${b.id}:${b.revision}`;
+    let s = ctx.stores.get(key);
+    if (!s) ctx.stores.set(key, (s = { ...store(), kids: new Map(), open: new Map(), marks: new Map(), pages: new Map(), url: null }));
+    return s;
+  });
+  let cursor = $state(0);
+  let cell = $state([0, 0]);
+  let tab = $state(-1);
+  let el = $state();
+  let width = $state(0);
+  let height = $state(0);
+
+  // The thing the view focuses, when it is in this block.
+  $effect(() => {
+    const f = ctx.focus;
+    if (f?.block !== index || !f.target) return;
+    if (f.target.cell) cell = f.target.cell;
+    if (f.target.row !== undefined) cursor = f.target.row;
+  });
+
+  const tkey = (tg) => JSON.stringify(tg);
+  const marked = (tg) => (version, markClasses(st.marks.get(tkey(tg)) ?? 0));
+
+  /** Fetched answer into the store: marks, then the chunk's items from `from`. */
+  function land(r, from, items) {
+    if (!r) return;
+    for (const [tg, m] of r.marks ?? []) st.marks.set(tkey(tg), m);
+    items(r).forEach((x, i) => st.items.set(from + i, x));
+    version++;
+  }
+
+  function fetchRange(first, last) {
+    const n = b.count?.n ?? 0;
+    for (const [a, z] of chunksFor(first, last, n, st.asked)) {
+      st.asked.add(a);
+      const want = b.type === "table" ? { rows: [a, z] } : { lines: [a, z] };
+      ctx.fetch(b.id, b.revision, want).then((r) => land(r, a, (r) => (b.type === "table" ? r.rows : r.lines) ?? []));
+    }
+  }
+
+  function fetchBytes(first, last) {
+    const n = Math.ceil((b.end - b.start) / 16);
+    for (const [a, z] of chunksFor(first, last, n, st.asked)) {
+      st.asked.add(a);
+      ctx.fetch(b.id, b.revision, { bytes: [b.start + a * 16, Math.min(b.end, b.start + z * 16)] }).then((r) => r && land(r, a, (r) => hexLines(unbase64(r.bytes), r.start)));
+    }
+  }
+
+  // A tree: the open branches as one list; children fetched by parent and chunk.
+  const tree = $derived.by(() => {
+    version;
+    return b.type === "tree" ? treeList(b.count.n, st.open, (p) => st.kids.get(p) ?? new Map()) : null;
+  });
+  function fetchTree(first, last) {
+    const a = Math.max(0, first - CHUNK / 2);
+    const z = Math.min(tree.length, last + CHUNK / 2);
+    for (let i = a; i < z; i++) {
+      const at = tree.at(i);
+      if (at.node) continue;
+      const c = Math.floor(at.index / CHUNK) * CHUNK;
+      const key = `${at.parent}:${c}`;
+      if (st.asked.has(key)) continue;
+      st.asked.add(key);
+      const count = at.parent === null ? b.count.n : st.open.get(at.parent);
+      ctx.fetch(b.id, b.revision, { children: [at.parent, c, Math.min(count, c + CHUNK)] }).then((r) => {
+        if (!r?.nodes) return;
+        for (const [tg, m] of r.marks ?? []) st.marks.set(tkey(tg), m);
+        const kids = st.kids.get(at.parent) ?? new Map();
+        r.nodes.forEach((n, j) => kids.set(c + j, n));
+        st.kids.set(at.parent, kids);
+        version++;
+      });
+    }
+  }
+  function toggle(node, open) {
+    if (!node || !node.count.n) return;
+    if (open ?? !st.open.has(node.id)) st.open.set(node.id, node.count.n);
+    else st.open.delete(node.id);
+    version++;
+  }
+
+  /** The rows Rows.svelte draws: any list with `length` and `slice`, items fetched or not. */
+  const rows = $derived.by(() => {
+    version;
+    const at = (i) => (tree ? { path: i, ...tree.at(i) } : { path: i, v: st.items.get(i) });
+    const length = tree ? tree.length : b.type === "bytes" ? Math.ceil((b.end - b.start) / 16) : (b.count?.n ?? 0);
+    return { length, listed: version, slice: (a, z) => Array.from({ length: Math.max(0, Math.min(z, length) - a) }, (_, j) => at(a + j)) };
+  });
+
+  // A picture or media from a file: its bytes as a blob, shown by the app's own viewers.
+  // A picture of tiles: the level that fits the pane, each tile fetched once.
+  let tiles = $state.raw([]);
+  $effect(() => {
+    const src = b.type === "picture" ? b.source : b.type === "media" ? { file: [b.start, b.end], mime: b.mime } : null;
+    if (!src) return;
+    let alive = true;
+    if (src.file) {
+      if (st.url) return;
+      ctx.fetch(b.id, b.revision, { bytes: src.file }).then((r) => {
+        if (!alive || !r) return;
+        st.url = URL.createObjectURL(new Blob([unbase64(r.bytes)], { type: src.mime }));
+        version++;
+      });
+    } else if (src.tiles !== undefined) {
+      const n = src.tiles;
+      const fit = Math.max(1, width || 600);
+      const level = n ? Math.max(0, Math.ceil(Math.log2(b.width / fit))) : 0;
+      const side = n ?? Math.max(b.width, b.height);
+      const cols = Math.min(16, Math.ceil((b.width >> level) / side));
+      const rws = Math.min(16, Math.ceil((b.height >> level) / side));
+      const want = [];
+      for (let r = 0; r < rws; r++) for (let c = 0; c < cols; c++) want.push([level, c, r]);
+      tiles = want.map(([l, c, r]) => ({ key: `${l}/${c}/${r}`, c, r, side, level: l }));
+      for (const [l, c, r] of want) {
+        const k = `tile ${l}/${c}/${r}`;
+        if (st.items.has(k) || st.asked.has(k)) continue;
+        st.asked.add(k);
+        ctx.fetch(b.id, b.revision, { tile: [l, c, r] }).then((x) => x?.tile && (st.items.set(k, `data:image/png;base64,${x.tile}`), version++));
+      }
+    }
+    return () => (alive = false);
+  });
+  onDestroy(() => {
+    // A blob stays while its block may come back in the next view; the store goes with the session.
+  });
+
+  // A pager's page, fetched as a view of its own.
+  const page = $derived.by(() => {
+    version;
+    if (b.type !== "pager") return null;
+    const p = st.pages.get(b.current);
+    if (p === undefined) {
+      st.pages.set(b.current, null);
+      ctx.fetch(b.id, b.revision, { page: b.current }).then((r) => r?.page && (st.pages.set(b.current, r.page), version++));
+    }
+    return p ?? null;
+  });
+
+  const step = (by) => ctx.send({ step: [b.id, by] });
+  const pickRow = (i, e) => {
+    cursor = i;
+    if (b.type === "tree") {
+      const n = tree.at(i).node;
+      if (n) ctx.pick(b.id, { node: n.id }, e?.currentTarget);
+    } else ctx.pick(b.id, { row: i }, e?.currentTarget);
+  };
+
+  /** A key in this block (`preview_keys`): moves, steps and picks; the rest is the view's. */
+  function keydown(e) {
+    const k = keyString(e);
+    const act = keyAct(ctx.keys, b.type, k);
+    if (!act || act.focus || e.target !== el) return;
+    const n = rows.length;
+    const screen = Math.max(1, Math.floor(height / ROW) - 1);
+    if (act.step) step(act.step);
+    else if (b.type === "grid" && act.move) cell = [Math.max(0, Math.min(b.columns - 1, cell[0] + act.move[0])), Math.max(0, Math.min(b.rows - 1, cell[1] + act.move[1]))];
+    else if (b.type === "grid" && act === "pick") ctx.pick(b.id, { cell }, el.querySelector(".cur"));
+    else if (act.move) cursor = Math.max(0, Math.min(n - 1, cursor + act.move[1]));
+    else if (act.screen) cursor = Math.max(0, Math.min(n - 1, cursor + act.screen * screen));
+    else if (act.ends !== undefined) cursor = act.ends ? n - 1 : 0;
+    else if (act.open !== undefined && tree) toggle(tree.at(cursor).node, act.open);
+    else if (act === "pick" && (b.type === "table" || b.type === "text" || b.type === "tree")) pickRow(cursor, { currentTarget: el.querySelector(".cursor") });
+    else if (act === "pick" && b.type === "timeline") ctx.pick(b.id, { item: cursor }, el);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
+  // A button with a prompt: its line, typed in the block.
+  let prompting = $state(null);
+  let typed = $state("");
+  let filter = $state("");
+  let filterWait;
+  function query(v) {
+    clearTimeout(filterWait);
+    filterWait = setTimeout(() => ctx.send({ query: [b.id, v] }), 250);
+  }
+  const takesKeys = $derived(["text", "bytes", "table", "tree", "grid", "pager", "timeline"].includes(b.type) || (b.type === "picture" && b.regions.length > 0));
+  const shownTab = $derived(tab >= 0 && tab < (b.children?.length ?? 0) ? tab : (b.shown ?? 0));
+  const scale = $derived(b.type === "picture" && b.width ? Math.min(1, (width || b.width) / b.width) : 1);
+</script>
+
+{#snippet spans(line)}
+  {#each line ?? [] as s, i (i)}{#if s.l !== undefined}<button class="link r-{s.r}" title={s.l} onclick={() => ctx.follow(s.l)}>{s.t}</button>{:else}<span class="r-{s.r}">{s.t}</span>{/if}{/each}
+{/snippet}
+
+{#if b}
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
+  <div class="blk {b.type}" data-index={index} data-type={b.type} tabindex={takesKeys ? 0 : undefined} bind:this={el} bind:clientWidth={width} bind:clientHeight={height} onkeydown={keydown}>
+    {#if b.type === "note"}
+      {#each b.lines as line, i (i)}<p>{@render spans(line)}</p>{/each}
+    {:else if b.type === "fields"}
+      <dl>{#each b.pairs as [k, v], i (i)}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>
+    {:else if b.type === "text" || b.type === "bytes"}
+      <Rows class="lines" items={rows} rowH={ROW} {cursor} onrange={b.type === "text" ? fetchRange : fetchBytes}>
+        {#snippet row(e, i)}
+          <div class="line {marked({ row: i })}" class:cursor={i === cursor} role="presentation" onclick={() => (cursor = i)} ondblclick={(ev) => b.type === "text" && pickRow(i, ev)}>
+            {#if b.type === "bytes"}
+              {#if e.v}<span class="no">{e.v[0]}</span> <span>{e.v[1]}</span> <span class="r-dim">{e.v[2]}</span>{/if}
+            {:else}
+              <span class="no">{i + 1}</span>{#if e.v}{@render spans(e.v)}{/if}
+            {/if}
+          </div>
+        {/snippet}
+      </Rows>
+      {#if b.count && !b.count.exact}<p class="more">{t("preview.at_least", { count: countText(b.count).slice(0, -1) })}</p>{/if}
+    {:else if b.type === "table" || b.type === "tree"}
+      {#if b.query}<input class="filter" placeholder={t("preview.filter")} bind:value={filter} oninput={() => query(filter)} spellcheck="false" />{/if}
+      <div class="head" role="row">
+        {#if b.type === "tree"}<span class="label"></span>{/if}
+        {#each b.columns as c, j (j)}
+          {@const on = b.sorted?.[0] === j}
+          <button class="col" role="columnheader" aria-sort={on ? (b.sorted[1] ? "descending" : "ascending") : "none"} onclick={() => ctx.send({ sort: [b.id, j, on ? !b.sorted[1] : false] })}>{c}{#if on}{b.sorted[1] ? " ▼" : " ▲"}{/if}</button>
+        {/each}
+      </div>
+      <Rows class="lines" items={rows} rowH={ROW} {cursor} onrange={b.type === "tree" ? fetchTree : fetchRange}>
+        {#snippet row(e, i)}
+          <div class="line trow {b.type === 'tree' && e.node ? marked({ node: e.node.id }) : marked({ row: i })}" class:cursor={i === cursor} role="row" tabindex="-1" onclick={() => (cursor = i)} ondblclick={(ev) => pickRow(i, ev)}>
+            {#if b.type === "tree"}
+              <span class="label" style:padding-left="{Math.min(e.depth, 32)}em">
+                {#if e.node?.count.n}<button class="fold" aria-expanded={st.open.has(e.node.id)} onclick={(ev) => (ev.stopPropagation(), toggle(e.node))}>{st.open.has(e.node.id) ? "▾" : "▸"}</button>{:else}<span class="fold"></span>{/if}
+                {#if e.node}{@render spans(e.node.label)}{/if}
+              </span>
+              {#each b.columns as _, j (j)}<span class="cell">{e.node?.cells[j] ?? ""}</span>{/each}
+            {:else}
+              {#each b.columns as _, j (j)}<span class="cell">{#if e.v}{@render spans(e.v[j])}{/if}</span>{/each}
+            {/if}
+          </div>
+        {/snippet}
+      </Rows>
+    {:else if b.type === "picture"}
+      {@const src = b.source?.tiles !== undefined ? null : st.url}
+      <div class="pic" style:width="{b.width * scale}px" style:height="{b.height * scale}px">
+        {#if src}
+          <img src={src} alt={b.alt} style:width="100%" style:height="100%" />
+        {:else if b.source?.tiles !== undefined}
+          {#each tiles as tl (tl.key)}
+            {@const url = (version, st.items.get(`tile ${tl.key}`))}
+            {@const px = tl.side * 2 ** tl.level * scale}
+            {#if url}<img class="tile" src={url} alt="" style:left="{tl.c * px}px" style:top="{tl.r * px}px" style:width="{px}px" />{/if}
+          {/each}
+        {:else}
+          <p class="more">{b.alt}</p>
+        {/if}
+        {#each b.regions as [x, y, w, h, tip], i (i)}
+          <button class="region {marked({ region: i })}" title={tip} aria-label={tip} style:left="{x * scale}px" style:top="{y * scale}px" style:width="{w * scale}px" style:height="{h * scale}px" onclick={(ev) => ctx.pick(b.id, { region: i }, ev.currentTarget)}></button>
+        {/each}
+      </div>
+    {:else if b.type === "pager" || b.type === "timeline"}
+      <div class="steps">
+        <button title="Home" onclick={() => step("first")}>⏮</button>
+        <button title="←" onclick={() => step({ by: -1 })}>◀</button>
+        <span>{t(b.type === "pager" ? "preview.page" : "preview.step", { n: b.current + 1, count: countText(b.count) })}</span>
+        <button title="→" onclick={() => step({ by: 1 })}>▶</button>
+        <button title="End" onclick={() => step("last")}>⏭</button>
+      </div>
+      {#if b.type === "pager"}
+        {#if page?.blocks?.[0]}<div class="page"><Block view={page} index={0} {ctx} /></div>{:else}<p class="more">{t("preview.reading")}</p>{/if}
+      {:else}
+        <Rows class="lines" items={rows} rowH={ROW} cursor={b.current} onrange={fetchRange}>
+          {#snippet row(e, i)}
+            <div class="line {marked({ item: i })}" class:cursor={i === b.current} role="presentation" onclick={(ev) => ctx.pick(b.id, { item: i }, ev.currentTarget)}>
+              <span class="no">{i + 1}</span>{#if e.v}{@render spans(e.v)}{/if}
+            </div>
+          {/snippet}
+        </Rows>
+      {/if}
+    {:else if b.type === "grid"}
+      <div class="grid" class:points={b.points} style:grid-template-columns="{b.row_labels.length ? 'auto ' : ''}repeat({b.columns}, 2.4em)">
+        {#if b.column_labels.length}
+          {#if b.row_labels.length}<span></span>{/if}
+          {#each b.column_labels as l, j (j)}<span class="glabel">{l}</span>{/each}
+        {/if}
+        {#each Array.from({ length: b.rows }) as _, r (r)}
+          {#if b.row_labels.length}<span class="glabel">{b.row_labels[r]}</span>{/if}
+          {#each Array.from({ length: b.columns }) as _, c (c)}
+            {@const x = b.cells[r * b.columns + c]}
+            {@const s = symbol(x?.[0])}
+            <button class="gcell {markClasses(x?.[1] ?? 0)}" class:dark={!b.points && (r + c) % 2 === 1} class:cur={cell[0] === c && cell[1] === r} tabindex="-1" aria-label={x?.[0] ?? ""} onclick={(ev) => ((cell = [c, r]), ctx.pick(b.id, { cell: [c, r] }, ev.currentTarget))}><span class={s.cls}>{s.text}</span></button>
+          {/each}
+        {/each}
+      </div>
+      {#if b.arrows.length}
+        <svg class="arrows" viewBox="0 0 {b.columns} {b.rows}" aria-hidden="true">
+          {#each b.arrows as [c0, r0, c1, r1], i (i)}<line x1={c0 + 0.5} y1={r0 + 0.5} x2={c1 + 0.5} y2={r1 + 0.5} />{/each}
+        </svg>
+      {/if}
+    {:else if b.type === "buttons"}
+      <div class="buttons">
+        {#each b.buttons as x (x.id)}
+          {#if prompting === x.id}
+            <!-- svelte-ignore a11y_autofocus -->
+            <input autofocus placeholder={x.prompt} aria-label={x.prompt} bind:value={typed}
+              onkeydown={(ev) => {
+                if (ev.key === "Enter") ((prompting = null), ctx.send({ press: [x.id, typed] }));
+                else if (ev.key === "Escape") prompting = null;
+                else return;
+                ev.preventDefault();
+                ev.stopPropagation();
+              }} />
+          {:else}
+            <button data-button={x.id} disabled={!x.enabled} title={x.prompt || x.label} onclick={() => (x.prompt ? ((prompting = x.id), (typed = "")) : ctx.send({ press: [x.id, null] }))}>{x.label}{#if x.key}<kbd>{x.key}</kbd>{/if}</button>
+          {/if}
+        {/each}
+      </div>
+    {:else if b.type === "choice"}
+      <label class="choice">{b.label}
+        <select value={b.chosen} onchange={(ev) => ctx.send({ choose: [b.id, +ev.currentTarget.value] })}>
+          {#each b.options as o, i (i)}<option value={i}>{o}</option>{/each}
+        </select>
+      </label>
+    {:else if b.type === "media"}
+      {@const url = (version, st.url)}
+      {#if !url}<p class="more">{b.alt || t("preview.reading")}</p>
+      {:else if b.mime.startsWith("image/")}<img src={url} alt={b.alt} />
+      {:else if b.mime.startsWith("audio/")}<audio src={url} controls aria-label={b.alt}></audio>
+      {:else if b.mime.startsWith("video/")}<!-- svelte-ignore a11y_media_has_caption --><video src={url} controls aria-label={b.alt}></video>
+      {:else if b.mime === "application/pdf"}<iframe src={url} title={b.alt} sandbox=""></iframe>
+      {:else}<p class="more">{b.alt}</p>{/if}
+    {:else if b.type === "tabs"}
+      <div class="tabs" role="tablist">
+        {#each b.labels as l, i (i)}<button role="tab" class:on={i === shownTab} aria-selected={i === shownTab} onclick={() => (tab = i)}>{l}</button>{/each}
+      </div>
+      {#if b.children[shownTab] !== undefined}<div class="tabbody"><Block {view} index={b.children[shownTab]} {ctx} /></div>{/if}
+    {:else if b.type === "split"}
+      <div class="split" class:across={b.across}>
+        {#each b.children as c, i (c)}<div class="part" style:flex="{b.shares[i] ?? 1} 1 0"><Block {view} index={c} {ctx} /></div>{/each}
+      </div>
+    {:else if b.type === "web"}
+      <!-- The sealed web view (#1348) mounts here, given as `web` to Blocks.svelte. -->
+      {#if ctx.web}{@render ctx.web(b)}{:else}<div class="web-hook" data-entry={b.entry}></div>{/if}
+    {/if}
+  </div>
+{/if}
+
+<style>
+  .blk { min-height: 0; display: flex; flex-direction: column; outline: none; position: relative; }
+  .blk:focus-visible { box-shadow: inset 0 0 0 1px var(--accent-bg); }
+  .text, .bytes, .table, .tree, .timeline, .tabs, .split, .pager { flex: 1; }
+  p { margin: 0.2em 0; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 0 0.8em; margin: 0; }
+  dt { color: var(--hidden-fg); }
+  dd { margin: 0; overflow-wrap: anywhere; }
+  .blk :global(.lines) { flex: 1; overflow: auto; font-family: var(--mono-font); min-height: 4em; }
+  .line { height: 20px; line-height: 20px; white-space: pre; overflow: hidden; display: flex; gap: 0.6em; }
+  .line.cursor { background: var(--cursor-bg); color: var(--cursor-fg); }
+  .no { color: var(--hidden-fg); min-width: 4ch; text-align: right; user-select: none; }
+  .head { display: flex; gap: 0.6em; border-bottom: 1px solid var(--border-fg); }
+  .col { all: unset; cursor: pointer; flex: 1; font-weight: bold; }
+  .cell, .label { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+  .fold { all: unset; display: inline-block; width: 1.2em; cursor: pointer; }
+  .filter { margin-bottom: 0.3em; }
+  .more { color: var(--hidden-fg); font-style: italic; }
+  .pic { position: relative; max-width: 100%; }
+  .tile { position: absolute; }
+  .region { all: unset; position: absolute; cursor: pointer; }
+  .region:hover, .region:focus-visible, .region.selected { outline: 2px solid var(--accent-bg); }
+  .steps, .buttons { display: flex; gap: 0.4em; align-items: center; flex-wrap: wrap; }
+  .page { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
+  .grid { display: grid; width: max-content; border: 1px solid var(--border-fg); }
+  .gcell { all: unset; width: 2.4em; height: 2.4em; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  .gcell.dark { background: color-mix(in srgb, currentColor 15%, transparent); }
+  .grid.points .gcell { background: linear-gradient(currentColor, currentColor) center / 1px 100% no-repeat, linear-gradient(currentColor, currentColor) center / 100% 1px no-repeat; }
+  .gcell.cur { box-shadow: inset 0 0 0 2px var(--cursor-bg); }
+  .gcell.selected { background: var(--accent-bg); color: var(--accent-fg); }
+  .gcell.target::after { content: "•"; position: absolute; opacity: 0.6; }
+  .gcell.last { box-shadow: inset 0 0 0 2px var(--git-modified-fg); }
+  .gcell.alert { color: var(--st-red); }
+  .glabel { display: flex; align-items: center; justify-content: center; color: var(--hidden-fg); font-size: 0.8em; padding: 0 0.3em; }
+  .arrows { position: absolute; pointer-events: none; width: calc(2.4em * var(--c, 8)); stroke: var(--accent-bg); stroke-width: 0.08; }
+  .piece, .stone { font-size: 1.6em; line-height: 1; }
+  .code { font-size: 0.85em; }
+  .hit { background: color-mix(in srgb, var(--search-hit-fg) 30%, transparent); }
+  .selected { font-weight: bold; }
+  .alert { color: var(--st-red); }
+  .pickable { cursor: pointer; }
+  kbd { margin-left: 0.4em; font-size: 0.8em; opacity: 0.8; }
+  .tabs[role="tablist"] { flex: 0; display: flex; gap: 0.3em; }
+  .tabs .on { font-weight: bold; }
+  .tabbody { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .split { flex: 1; display: flex; flex-direction: column; gap: 0.3em; min-height: 0; }
+  .split.across { flex-direction: row; }
+  .part { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  img, video, iframe { max-width: 100%; }
+  iframe { flex: 1; border: 0; }
+  .link { all: unset; cursor: pointer; text-decoration: underline; }
+  .r-heading, .r-strong { font-weight: bold; }
+  .r-emphasis { font-style: italic; }
+  .r-dim, .r-comment { color: var(--hidden-fg); }
+  .r-link { color: var(--directory-fg); }
+  .r-keyword { color: var(--directory-fg); font-weight: bold; }
+  .r-string { color: var(--git-added-fg); }
+  .r-number { color: var(--git-renamed-fg); }
+  .r-code { font-family: var(--mono-font); }
+  .r-added { color: var(--git-added-fg); }
+  .r-removed { color: var(--git-deleted-fg); }
+  .r-changed { color: var(--git-modified-fg); }
+  .r-match { color: var(--search-hit-fg); font-weight: bold; }
+  .r-warning { color: var(--st-yellow); }
+  .r-error { color: var(--st-red); }
+</style>

@@ -5632,5 +5632,18 @@
  "preview.may_propose": "ممکن است تغییراتی در فایل‌ها پیشنهاد کند",
  "preview.save": "ذخیره",
  "preview.discard": "دور انداختن",
- "preview.at_least": "دست‌کم {count}"
+ "preview.at_least": "دست‌کم {count}",
+ "preview.this_preview": "این پیش‌نمایش",
+ "preview.keys.focus": "جابه‌جایی میان بخش‌های پیش‌نمایش",
+ "preview.keys.arrows": "جابه‌جایی مکان‌نما؛ گذر از گام‌ها و صفحه‌ها",
+ "preview.keys.ends": "به نخستین یا واپسین",
+ "preview.keys.page": "یک صفحه‌نمایش، ده گام یا یک صفحه در هر بار",
+ "preview.keys.pick": "برگزیدن آنچه مکان‌نما روی آن است",
+ "preview.keys.esc": "بی‌پاسخ به پرسش؛ سپس کلیدها به پنل‌ها بازمی‌گردند",
+ "preview.stopped": "این پیش‌نمایش متوقف شد: {why}",
+ "preview.reading": "در حال خواندن…",
+ "preview.page": "صفحهٔ {n} از {count}",
+ "preview.step": "گام {n} از {count}",
+ "preview.filter": "پالایش",
+ "preview.open_link": "این نشانی در مرورگر باز شود؟"
 }

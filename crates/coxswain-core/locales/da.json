@@ -5639,5 +5639,18 @@
  "preview.may_propose": "Kan foreslå ændringer i filer",
  "preview.save": "Gem",
  "preview.discard": "Kassér",
- "preview.at_least": "mindst {count}"
+ "preview.at_least": "mindst {count}",
+ "preview.this_preview": "Denne forhåndsvisning",
+ "preview.keys.focus": "Skift mellem forhåndsvisningens dele",
+ "preview.keys.arrows": "Flyt markøren; gå gennem trin og sider",
+ "preview.keys.ends": "Til den første eller den sidste",
+ "preview.keys.page": "En skærm, ti trin eller én side ad gangen",
+ "preview.keys.pick": "Vælg det, markøren står på",
+ "preview.keys.esc": "Intet svar på spørgsmålet; derefter går tasterne tilbage til panelerne",
+ "preview.stopped": "Forhåndsvisningen stoppede: {why}",
+ "preview.reading": "Læser…",
+ "preview.page": "Side {n} af {count}",
+ "preview.step": "Trin {n} af {count}",
+ "preview.filter": "Filtrér",
+ "preview.open_link": "Åbn denne adresse i din browser?"
 }

@@ -5632,5 +5632,18 @@
  "preview.may_propose": "შეუძლია ფაილების ცვლილებების შეთავაზება",
  "preview.save": "შენახვა",
  "preview.discard": "გაუქმება",
- "preview.at_least": "სულ მცირე {count}"
+ "preview.at_least": "სულ მცირე {count}",
+ "preview.this_preview": "ეს გადახედვა",
+ "preview.keys.focus": "გადახედვის ნაწილებს შორის გადასვლა",
+ "preview.keys.arrows": "კურსორის გადაადგილება; ნაბიჯებსა და გვერდებზე გავლა",
+ "preview.keys.ends": "პირველზე ან ბოლოზე",
+ "preview.keys.page": "ერთი ეკრანი, ათი ნაბიჯი ან ერთი გვერდი ერთად",
+ "preview.keys.pick": "კურსორის ქვეშ მყოფის არჩევა",
+ "preview.keys.esc": "კითხვაზე პასუხის გარეშე; შემდეგ კლავიშები პანელებს უბრუნდება",
+ "preview.stopped": "ეს გადახედვა შეჩერდა: {why}",
+ "preview.reading": "იკითხება…",
+ "preview.page": "გვერდი {n} / {count}",
+ "preview.step": "ნაბიჯი {n} / {count}",
+ "preview.filter": "ფილტრი",
+ "preview.open_link": "გავხსნა ეს მისამართი ბრაუზერში?"
 }

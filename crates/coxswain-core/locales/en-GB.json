@@ -5650,5 +5650,18 @@
  "preview.may_propose": "May propose changes to files",
  "preview.save": "Save",
  "preview.discard": "Discard",
- "preview.at_least": "at least {count}"
+ "preview.at_least": "at least {count}",
+ "preview.this_preview": "This preview",
+ "preview.keys.focus": "Move between the parts of the preview",
+ "preview.keys.arrows": "Move the cursor; step through steps and pages",
+ "preview.keys.ends": "To the first or the last",
+ "preview.keys.page": "A screen, ten steps or one page at a time",
+ "preview.keys.pick": "Pick what the cursor is on",
+ "preview.keys.esc": "No answer to the question; then the keys go back to the panels",
+ "preview.stopped": "This preview stopped: {why}",
+ "preview.reading": "Reading…",
+ "preview.page": "Page {n} of {count}",
+ "preview.step": "Step {n} of {count}",
+ "preview.filter": "Filter",
+ "preview.open_link": "Open this address in your browser?"
 }

@@ -5639,5 +5639,18 @@
  "preview.may_propose": "Kan føreslå endringar i filer",
  "preview.save": "Lagre",
  "preview.discard": "Forkast",
- "preview.at_least": "minst {count}"
+ "preview.at_least": "minst {count}",
+ "preview.this_preview": "Denne førehandsvisinga",
+ "preview.keys.focus": "Flytt mellom delane av førehandsvisinga",
+ "preview.keys.arrows": "Flytt markøren; gå gjennom steg og sider",
+ "preview.keys.ends": "Til den første eller den siste",
+ "preview.keys.page": "Ein skjerm, ti steg eller éi side om gongen",
+ "preview.keys.pick": "Vel det markøren står på",
+ "preview.keys.esc": "Ikkje noko svar på spørsmålet; så går tastane tilbake til panela",
+ "preview.stopped": "Førehandsvisinga stoppa: {why}",
+ "preview.reading": "Les…",
+ "preview.page": "Side {n} av {count}",
+ "preview.step": "Steg {n} av {count}",
+ "preview.filter": "Filtrer",
+ "preview.open_link": "Opne denne adressa i nettlesaren?"
 }

@@ -5639,5 +5639,18 @@
  "preview.may_propose": "Kan föreslå ändringar i filer",
  "preview.save": "Spara",
  "preview.discard": "Förkasta",
- "preview.at_least": "minst {count}"
+ "preview.at_least": "minst {count}",
+ "preview.this_preview": "Den här förhandsvisningen",
+ "preview.keys.focus": "Flytta mellan förhandsvisningens delar",
+ "preview.keys.arrows": "Flytta markören; gå igenom steg och sidor",
+ "preview.keys.ends": "Till den första eller den sista",
+ "preview.keys.page": "En skärm, tio steg eller en sida i taget",
+ "preview.keys.pick": "Välj det markören står på",
+ "preview.keys.esc": "Inget svar på frågan; sedan går tangenterna tillbaka till panelerna",
+ "preview.stopped": "Förhandsvisningen stoppade: {why}",
+ "preview.reading": "Läser…",
+ "preview.page": "Sida {n} av {count}",
+ "preview.step": "Steg {n} av {count}",
+ "preview.filter": "Filtrera",
+ "preview.open_link": "Öppna den här adressen i webbläsaren?"
 }

@@ -5740,5 +5740,18 @@
  "preview.may_propose": "Může navrhovat změny souborů",
  "preview.save": "Uložit",
  "preview.discard": "Zahodit",
- "preview.at_least": "nejméně {count}"
+ "preview.at_least": "nejméně {count}",
+ "preview.this_preview": "Tento náhled",
+ "preview.keys.focus": "Přecházet mezi částmi náhledu",
+ "preview.keys.arrows": "Posunout kurzor; procházet kroky a stránky",
+ "preview.keys.ends": "Na první nebo poslední",
+ "preview.keys.page": "Obrazovku, deset kroků nebo jednu stránku naráz",
+ "preview.keys.pick": "Vybrat to, na čem je kurzor",
+ "preview.keys.esc": "Žádná odpověď na otázku; pak se klávesy vrátí panelům",
+ "preview.stopped": "Tento náhled se zastavil: {why}",
+ "preview.reading": "Čte se…",
+ "preview.page": "Strana {n} z {count}",
+ "preview.step": "Krok {n} z {count}",
+ "preview.filter": "Filtrovat",
+ "preview.open_link": "Otevřít tuto adresu v prohlížeči?"
 }

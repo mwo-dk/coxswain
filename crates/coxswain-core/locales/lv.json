@@ -5737,5 +5737,18 @@
  "preview.may_propose": "Var ierosināt failu izmaiņas",
  "preview.save": "Saglabāt",
  "preview.discard": "Atmest",
- "preview.at_least": "vismaz {count}"
+ "preview.at_least": "vismaz {count}",
+ "preview.this_preview": "Šis priekšskatījums",
+ "preview.keys.focus": "Pārvietoties starp priekšskatījuma daļām",
+ "preview.keys.arrows": "Pārvietot kursoru; iet cauri soļiem un lapām",
+ "preview.keys.ends": "Uz pirmo vai pēdējo",
+ "preview.keys.page": "Ekrāns, desmit soļi vai viena lapa reizē",
+ "preview.keys.pick": "Izvēlēties to, uz kā ir kursors",
+ "preview.keys.esc": "Nav atbildes uz jautājumu; tad taustiņi atgriežas paneļiem",
+ "preview.stopped": "Šis priekšskatījums apstājās: {why}",
+ "preview.reading": "Lasa…",
+ "preview.page": "Lapa {n} no {count}",
+ "preview.step": "Solis {n} no {count}",
+ "preview.filter": "Filtrēt",
+ "preview.open_link": "Vai atvērt šo adresi pārlūkā?"
 }

@@ -5737,5 +5737,18 @@
  "preview.may_propose": "Peut proposer des modifications de fichiers",
  "preview.save": "Enregistrer",
  "preview.discard": "Abandonner",
- "preview.at_least": "au moins {count}"
+ "preview.at_least": "au moins {count}",
+ "preview.this_preview": "Cet aperçu",
+ "preview.keys.focus": "Passer d'une partie de l'aperçu à l'autre",
+ "preview.keys.arrows": "Déplacer le curseur ; parcourir les étapes et les pages",
+ "preview.keys.ends": "Au premier ou au dernier",
+ "preview.keys.page": "Un écran, dix étapes ou une page à la fois",
+ "preview.keys.pick": "Choisir ce qui est sous le curseur",
+ "preview.keys.esc": "Aucune réponse à la question ; puis les touches reviennent aux panneaux",
+ "preview.stopped": "Cet aperçu s'est arrêté : {why}",
+ "preview.reading": "Lecture…",
+ "preview.page": "Page {n} sur {count}",
+ "preview.step": "Étape {n} sur {count}",
+ "preview.filter": "Filtrer",
+ "preview.open_link": "Ouvrir cette adresse dans votre navigateur ?"
 }

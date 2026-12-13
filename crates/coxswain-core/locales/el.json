@@ -5639,5 +5639,18 @@
  "preview.may_propose": "Μπορεί να προτείνει αλλαγές σε αρχεία",
  "preview.save": "Αποθήκευση",
  "preview.discard": "Απόρριψη",
- "preview.at_least": "τουλάχιστον {count}"
+ "preview.at_least": "τουλάχιστον {count}",
+ "preview.this_preview": "Αυτή η προεπισκόπηση",
+ "preview.keys.focus": "Μετάβαση ανάμεσα στα μέρη της προεπισκόπησης",
+ "preview.keys.arrows": "Μετακίνηση του δρομέα· βήματα και σελίδες",
+ "preview.keys.ends": "Στο πρώτο ή στο τελευταίο",
+ "preview.keys.page": "Μία οθόνη, δέκα βήματα ή μία σελίδα τη φορά",
+ "preview.keys.pick": "Επιλογή αυτού που είναι κάτω από τον δρομέα",
+ "preview.keys.esc": "Καμία απάντηση στην ερώτηση· μετά τα πλήκτρα επιστρέφουν στα πάνελ",
+ "preview.stopped": "Η προεπισκόπηση σταμάτησε: {why}",
+ "preview.reading": "Ανάγνωση…",
+ "preview.page": "Σελίδα {n} από {count}",
+ "preview.step": "Βήμα {n} από {count}",
+ "preview.filter": "Φίλτρο",
+ "preview.open_link": "Άνοιγμα αυτής της διεύθυνσης στον περιηγητή;"
 }

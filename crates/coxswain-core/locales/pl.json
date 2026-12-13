@@ -5835,5 +5835,18 @@
  "preview.may_propose": "Może proponować zmiany w plikach",
  "preview.save": "Zapisz",
  "preview.discard": "Odrzuć",
- "preview.at_least": "co najmniej {count}"
+ "preview.at_least": "co najmniej {count}",
+ "preview.this_preview": "Ten podgląd",
+ "preview.keys.focus": "Przechodzenie między częściami podglądu",
+ "preview.keys.arrows": "Przesuwanie kursora; przechodzenie przez kroki i strony",
+ "preview.keys.ends": "Do pierwszego lub ostatniego",
+ "preview.keys.page": "Ekran, dziesięć kroków lub jedna strona naraz",
+ "preview.keys.pick": "Wybór tego, na czym jest kursor",
+ "preview.keys.esc": "Brak odpowiedzi na pytanie; potem klawisze wracają do paneli",
+ "preview.stopped": "Ten podgląd się zatrzymał: {why}",
+ "preview.reading": "Wczytywanie…",
+ "preview.page": "Strona {n} z {count}",
+ "preview.step": "Krok {n} z {count}",
+ "preview.filter": "Filtruj",
+ "preview.open_link": "Otworzyć ten adres w przeglądarce?"
 }

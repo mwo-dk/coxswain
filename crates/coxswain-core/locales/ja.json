@@ -5541,5 +5541,18 @@
  "preview.may_propose": "ファイルの変更を提案することがあります",
  "preview.save": "保存",
  "preview.discard": "破棄",
- "preview.at_least": "{count} 以上"
+ "preview.at_least": "{count} 以上",
+ "preview.this_preview": "このプレビュー",
+ "preview.keys.focus": "プレビューの部分間を移動",
+ "preview.keys.arrows": "カーソルを移動、ステップやページを進む",
+ "preview.keys.ends": "最初または最後へ",
+ "preview.keys.page": "1画面、10ステップ、または1ページずつ",
+ "preview.keys.pick": "カーソル位置のものを選ぶ",
+ "preview.keys.esc": "質問に答えない。その後キーはパネルに戻る",
+ "preview.stopped": "このプレビューは停止しました: {why}",
+ "preview.reading": "読み込み中…",
+ "preview.page": "{count} ページ中 {n}",
+ "preview.step": "{count} ステップ中 {n}",
+ "preview.filter": "絞り込み",
+ "preview.open_link": "このアドレスをブラウザーで開きますか?"
 }
