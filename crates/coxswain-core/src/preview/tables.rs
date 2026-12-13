@@ -307,7 +307,9 @@ impl Tables {
         // shortcut: the desktop app keeps its Parquet reader (hyparquet), which reads zstd, until
         // the `parquet` crate here does; then Parquet moves to this session there too.
         let desktop_parquet = app == super::App::Desktop && kind == "parquet";
-        Format::of(kind, path).is_some() && crate::modules::off_for(kind).is_none() && !desktop_parquet
+        // Coxswain's own search store is shown by what it holds (`disk::describe`).
+        let own = || Format::of(kind, path) == Some(Format::Sqlite) && crate::disk::describe(path).is_some();
+        Format::of(kind, path).is_some() && crate::modules::off_for(kind).is_none() && !desktop_parquet && !own()
     }
 
     fn path(files: &Files) -> Result<PathBuf, Error> {

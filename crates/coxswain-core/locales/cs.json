@@ -3360,7 +3360,6 @@
  "preview.contents_value": "{folders}, {files}",
  "preview.date": "Datum",
  "preview.db_rows": "Řádky",
- "preview.db_table": "Tabulka",
  "preview.diff": "Rozdíly",
  "preview.exact_coming": "Zobrazeno hned; přesné vykreslení pomocí {engine} je na cestě…",
  "preview.expired_ago": {

@@ -432,8 +432,8 @@
     const cur = e;
     const k = kind;
     backend = null;
-    if (!["sqlite", "epub", "cert", "mail", "plist"].includes(k) || diffing) return;
-    const cmd = { sqlite: "sqlite_info", epub: "epub_preview", cert: "cert_info", mail: "mail_preview", plist: "plist_xml" }[k];
+    if (!["epub", "cert", "mail", "plist"].includes(k) || diffing) return;
+    const cmd = { epub: "epub_preview", cert: "cert_info", mail: "mail_preview", plist: "plist_xml" }[k];
     const timer = setTimeout(async () => {
       const r = await invoke(cmd, { path: cur.path }).then(
         (v) => ({ [k]: v }),
@@ -1015,18 +1015,6 @@
         </ul>
       {:else if backend?.error}
         <p class="more">{backend.error}</p>
-      {:else if backend?.sqlite}
-        <table class="sheet db">
-          <tbody>
-            <tr><th>{t("preview.db_table")}</th><th>{t("preview.db_rows")}</th></tr>
-            {#each backend.sqlite as tb (tb.name)}
-              <tr>
-                <td><details open={backend.sqlite.length <= 3}><summary>{tb.kind === "view" ? t("preview.view", { name: tb.name }) : tb.name}</summary><pre class="mono">{tb.sql}</pre>{#if tb.sample.length > 1}{@render grid(tb.sample)}{/if}</details></td>
-                <td class="num">{tb.rows != null ? num(tb.rows) : "–"}</td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
       {:else if backend?.epub}
         {#if backend.epub.title}<h2 class="book">{backend.epub.title}</h2>{/if}
         <article class="markdown">{@html clean(backend.epub.html)}</article>
@@ -1730,17 +1718,6 @@
   .cards p {
     margin: 0;
     white-space: pre-wrap;
-  }
-  .db td {
-    vertical-align: top;
-  }
-  .db summary {
-    cursor: pointer;
-  }
-  .db pre {
-    white-space: pre-wrap;
-    font-size: 0.85em;
-    color: var(--hidden-fg);
   }
   .num {
     text-align: end !important;

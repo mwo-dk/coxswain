@@ -3291,7 +3291,6 @@
  "preview.contents_value": "{folders}، {files}",
  "preview.date": "تاریخ",
  "preview.db_rows": "ردیف‌ها",
- "preview.db_table": "جدول",
  "preview.diff": "تفاوت",
  "preview.exact_coming": "بی‌درنگ نمایش داده شد؛ رندر دقیق با {engine} در راه است…",
  "preview.expired_ago": {

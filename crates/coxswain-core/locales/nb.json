@@ -3304,7 +3304,6 @@
  "preview.contents_value": "{folders}, {files}",
  "preview.date": "Dato",
  "preview.db_rows": "Rader",
- "preview.db_table": "Tabell",
  "preview.diff": "Diff",
  "preview.exact_coming": "Vist med en gang; den nøyaktige gjengivelsen med {engine} er på vei…",
  "preview.expired_ago": {

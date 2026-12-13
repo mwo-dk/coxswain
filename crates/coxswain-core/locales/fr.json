@@ -3360,7 +3360,6 @@
  "preview.contents_value": "{folders}, {files}",
  "preview.date": "Date",
  "preview.db_rows": "Lignes",
- "preview.db_table": "Table",
  "preview.diff": "Diff",
  "preview.exact_coming": "Affiché tout de suite ; le rendu exact avec {engine} arrive…",
  "preview.expired_ago": {

@@ -3360,7 +3360,6 @@
  "preview.contents_value": "{folders}, {files}",
  "preview.date": "תאריך",
  "preview.db_rows": "שורות",
- "preview.db_table": "טבלה",
  "preview.diff": "הבדלים",
  "preview.exact_coming": "מוצג מיד; העיבוד המדויק עם {engine} בדרך…",
  "preview.expired_ago": {

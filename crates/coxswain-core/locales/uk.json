@@ -3416,7 +3416,6 @@
  "preview.contents_value": "{folders}, {files}",
  "preview.date": "Дата",
  "preview.db_rows": "Рядки",
- "preview.db_table": "Таблиця",
  "preview.diff": "Відмінності",
  "preview.exact_coming": "Показано одразу; точне відтворення за допомогою {engine} вже готується…",
  "preview.expired_ago": {

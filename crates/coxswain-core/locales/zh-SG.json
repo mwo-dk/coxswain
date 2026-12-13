@@ -3248,7 +3248,6 @@
  "preview.contents_value": "{folders}，{files}",
  "preview.date": "日期",
  "preview.db_rows": "行",
- "preview.db_table": "数据表",
  "preview.diff": "差异",
  "preview.exact_coming": "先行显示；正在用 {engine} 生成精确的渲染…",
  "preview.expired_ago": {

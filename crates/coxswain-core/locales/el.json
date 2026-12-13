@@ -3304,7 +3304,6 @@
  "preview.contents_value": "{folders}, {files}",
  "preview.date": "Ημερομηνία",
  "preview.db_rows": "Γραμμές",
- "preview.db_table": "Πίνακας",
  "preview.diff": "Διαφορές",
  "preview.exact_coming": "Εμφανίζεται αμέσως· η ακριβής απόδοση με {engine} έρχεται…",
  "preview.expired_ago": {

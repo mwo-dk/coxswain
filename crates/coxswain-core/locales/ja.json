@@ -3248,7 +3248,6 @@
  "preview.contents_value": "{folders}、{files}",
  "preview.date": "日付",
  "preview.db_rows": "行数",
- "preview.db_table": "テーブル",
  "preview.diff": "差分",
  "preview.exact_coming": "すぐに表示しています。{engine} による正確な表示を準備中…",
  "preview.expired_ago": {

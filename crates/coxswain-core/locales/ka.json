@@ -3291,7 +3291,6 @@
  "preview.contents_value": "{folders}, {files}",
  "preview.date": "თარიღი",
  "preview.db_rows": "სტრიქონები",
- "preview.db_table": "ცხრილი",
  "preview.diff": "Diff",
  "preview.exact_coming": "ნაჩვენებია მაშინვე; ზუსტი რენდერი {engine}-ით გზაშია…",
  "preview.expired_ago": {

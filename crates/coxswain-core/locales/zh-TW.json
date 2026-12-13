@@ -3248,7 +3248,6 @@
  "preview.contents_value": "{folders}，{files}",
  "preview.date": "日期",
  "preview.db_rows": "列",
- "preview.db_table": "資料表",
  "preview.diff": "差異",
  "preview.exact_coming": "先行顯示；正在以 {engine} 產生精確的呈現…",
  "preview.expired_ago": {

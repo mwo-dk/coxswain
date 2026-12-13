@@ -3416,7 +3416,6 @@
  "preview.contents_value": "{folders}, {files}",
  "preview.date": "Data",
  "preview.db_rows": "Wiersze",
- "preview.db_table": "Tabela",
  "preview.diff": "Różnice",
  "preview.exact_coming": "Pokazano od razu; dokładne renderowanie przez {engine} jest w drodze…",
  "preview.expired_ago": {

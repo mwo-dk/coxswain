@@ -3304,7 +3304,6 @@
  "preview.contents_value": "{folders}, {files}",
  "preview.date": "Kuupäev",
  "preview.db_rows": "Read",
- "preview.db_table": "Tabel",
  "preview.diff": "Erinevused",
  "preview.exact_coming": "Kuvatakse kohe; täpne renderdus programmiga {engine} on teel…",
  "preview.expired_ago": {

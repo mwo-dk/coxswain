@@ -3248,7 +3248,6 @@
  "preview.contents_value": "{folders}, {files}",
  "preview.date": "날짜",
  "preview.db_rows": "행",
- "preview.db_table": "테이블",
  "preview.diff": "차이",
  "preview.exact_coming": "바로 표시했습니다. {engine}의 정확한 렌더링이 곧 나옵니다…",
  "preview.expired_ago": {
