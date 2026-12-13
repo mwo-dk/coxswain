@@ -15,7 +15,7 @@ on the minor it was tested with.
 crate-type = ["cdylib"]
 
 [dependencies]
-coxswain-plugin = "~2.39"
+coxswain-plugin = "~2.40"
 ```
 
 ```rust
