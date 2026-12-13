@@ -5768,5 +5768,8 @@
  "feature.blocks.q2": "Dove sono i pulsanti di un’anteprima?",
  "feature.blocks.a2": "Nell’anteprima stessa, e in {action_menu} e {menu} finché è aperta; i pulsanti di un plugin portano il suo nome. {help} nell’anteprima li elenca con i loro tasti, accanto ai tasti propri dell’anteprima.",
  "feature.blocks.q3": "Perché un’immagine sembra grossolana nell’app da terminale?",
- "feature.blocks.a3": "Ogni cella di carattere disegna due pixel, uno sopra l’altro, con mezzi blocchi: mostra che cos’è l’immagine, non i dettagli. L’app desktop mostra l’immagine stessa."
+ "feature.blocks.a3": "Ogni cella di carattere disegna due pixel, uno sopra l’altro, con mezzi blocchi: mostra che cos’è l’immagine, non i dettagli. L’app desktop mostra l’immagine stessa.",
+ "feature.blocks.try1": "Metti il cursore su un file la cui anteprima è fatta di parti, come un file di partite, un foglio di calcolo o un archivio, e premi {view}: si apre a schermo intero, ogni parte in una cornice.",
+ "feature.blocks.try2": "Premi Tab: il focus passa alla parte successiva, con la cornice nel colore d’accento. Muoviti al suo interno con le frecce e premi Invio per scegliere una riga, un nodo o una casella.",
+ "feature.blocks.try3": "Premi {action_menu}: vengono elencati i pulsanti dell’anteprima. {help} li elenca con i tasti propri dell’anteprima; Esc chiude l’anteprima."
 }

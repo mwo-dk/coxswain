@@ -5768,5 +5768,8 @@
  "feature.blocks.q2": "Kur yra peržiūros mygtukai?",
  "feature.blocks.a2": "Pačioje peržiūroje ir {action_menu} bei {menu}, kol ji atverta; papildinio mygtukai turi jo pavadinimą. {help} peržiūroje juos išvardija su klavišais, šalia pačios peržiūros klavišų.",
  "feature.blocks.q3": "Kodėl paveikslas terminalo programoje atrodo grubus?",
- "feature.blocks.a3": "Kiekvienas simbolio langelis pusiniais blokais piešia du taškus vieną virš kito: matyti, kas tai per paveikslas, bet ne jo detalės. Darbalaukio programa rodo patį paveikslą."
+ "feature.blocks.a3": "Kiekvienas simbolio langelis pusiniais blokais piešia du taškus vieną virš kito: matyti, kas tai per paveikslas, bet ne jo detalės. Darbalaukio programa rodo patį paveikslą.",
+ "feature.blocks.try1": "Užveskite žymeklį ant failo, kurio peržiūra sudaryta iš dalių, pvz., partijų failo, skaičiuoklės ar archyvo, ir paspauskite {view}: ji atsiveria visame ekrane, kiekviena dalis rėmelyje.",
+ "feature.blocks.try2": "Paspauskite Tab: židinys pereina į kitą dalį, jos rėmelis paryškinimo spalva. Judėkite joje rodyklėmis ir paspauskite Enter, kad pasirinktumėte eilutę, mazgą ar langelį.",
+ "feature.blocks.try3": "Paspauskite {action_menu}: išvardijami peržiūros mygtukai. {help} juos parodo su pačios peržiūros klavišais; Esc užveria peržiūrą."
 }

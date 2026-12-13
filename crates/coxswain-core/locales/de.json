@@ -5670,5 +5670,8 @@
  "feature.blocks.q2": "Wo sind die Schaltflächen einer Vorschau?",
  "feature.blocks.a2": "In der Vorschau selbst und in {action_menu} und {menu}, solange sie offen ist; die Schaltflächen eines Plugins tragen seinen Namen. {help} in der Vorschau listet sie mit ihren Tasten, neben den eigenen Tasten der Vorschau.",
  "feature.blocks.q3": "Warum sieht ein Bild in der Terminal-App grob aus?",
- "feature.blocks.a3": "Jede Zeichenzelle zeigt zwei Pixel übereinander, in Halbblöcken: Man sieht, was das Bild ist, nicht seine Einzelheiten. Die Desktop-App zeigt das Bild selbst."
+ "feature.blocks.a3": "Jede Zeichenzelle zeigt zwei Pixel übereinander, in Halbblöcken: Man sieht, was das Bild ist, nicht seine Einzelheiten. Die Desktop-App zeigt das Bild selbst.",
+ "feature.blocks.try1": "Den Cursor auf eine Datei setzen, deren Vorschau aus Teilen besteht, etwa eine Partiedatei, eine Tabelle oder ein Archiv, und {view} drücken: Sie öffnet sich im Vollbild, jeder Teil in einem Rahmen.",
+ "feature.blocks.try2": "Tab drücken: Der Fokus geht zum nächsten Teil, sein Rahmen in der Akzentfarbe. Mit den Pfeiltasten darin bewegen und mit Enter eine Zeile, einen Knoten oder ein Feld wählen.",
+ "feature.blocks.try3": "{action_menu} drücken: Die Schaltflächen der Vorschau werden aufgelistet. {help} listet sie mit den eigenen Tasten der Vorschau; Esc schließt die Vorschau."
 }

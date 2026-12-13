@@ -5866,5 +5866,8 @@
  "feature.blocks.q2": "Gdzie są przyciski podglądu?",
  "feature.blocks.a2": "W samym podglądzie oraz w {action_menu} i {menu}, póki jest otwarty; przyciski wtyczki mają jej nazwę. {help} w podglądzie pokazuje je z klawiszami, obok własnych klawiszy podglądu.",
  "feature.blocks.q3": "Dlaczego obraz wygląda w aplikacji terminalowej zgrubnie?",
- "feature.blocks.a3": "Każda komórka znaku rysuje dwa piksele, jeden nad drugim, półblokami: widać, czym jest obraz, ale nie szczegóły. Aplikacja na komputer pokazuje sam obraz."
+ "feature.blocks.a3": "Każda komórka znaku rysuje dwa piksele, jeden nad drugim, półblokami: widać, czym jest obraz, ale nie szczegóły. Aplikacja na komputer pokazuje sam obraz.",
+ "feature.blocks.try1": "Ustaw kursor na pliku, którego podgląd składa się z części, np. pliku partii, arkusza lub archiwum, i naciśnij {view}: otworzy się na pełnym ekranie, każda część w ramce.",
+ "feature.blocks.try2": "Naciśnij Tab: fokus przechodzi do następnej części, jej ramka w kolorze akcentu. Poruszaj się w niej strzałkami i naciśnij Enter, by wybrać wiersz, węzeł lub pole.",
+ "feature.blocks.try3": "Naciśnij {action_menu}: pojawi się lista przycisków podglądu. {help} pokazuje je z własnymi klawiszami podglądu; Esc zamyka podgląd."
 }
