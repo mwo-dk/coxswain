@@ -5648,6 +5648,7 @@
  "preview.key.page": "En skärm upp eller ner",
  "preview.key.ends": "Till den första eller den sista",
  "preview.key.pick": "Välj, eller tryck på knappen",
+ "preview.key.span": "Välj en del av raden; ← → byter, Enter väljer den",
  "preview.key.sort": "Sortera efter nästa kolumn",
  "preview.key.filter": "Filtrera raderna",
  "preview.key.hits": "Nästa eller föregående matchande rad",

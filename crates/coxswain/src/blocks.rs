@@ -351,6 +351,8 @@ struct State {
     numbers: Vec<u64>,
     /// The widest number shown so far: the gutter does not grow and shrink as the window moves.
     widest: u64,
+    /// The part of the cursor's line chosen to pick (Enter, then ← →, then Enter): its span.
+    span: Option<u32>,
     rows: Window<Vec<Styled>>,
     /// A tree's children by parent (none: the roots), and the nodes open: id to (parent, index).
     kids: HashMap<Option<u64>, Window<Node>>,
@@ -588,6 +590,12 @@ impl Viewer {
             Source::Path(p) => p.is_file().then_some(p),
             Source::Memory(_) => None,
         }
+    }
+
+    /// Whether the cursor of the focused text block is on a line with parts to pick.
+    fn on_parts(&self) -> bool {
+        let Some((_, p)) = self.focused() else { return false };
+        matches!(p.block, B::Text { .. }) && self.states.get(&p.id).is_some_and(|s| s.revision == p.revision && !pickable(s, s.cursor).is_empty())
     }
 
     /// Whether the focused block is text, whose keys (**g**, **l**, **w**) the menus then list.
@@ -842,6 +850,25 @@ impl Viewer {
                     }
                     _ => {}
                 }
+                // A line with parts to pick (a log's value, a fold's marker): Enter chooses the
+                // first, ← → move between them, Enter again picks the one chosen.
+                let s = self.state(id, rev);
+                let picks = pickable(s, s.cursor);
+                if !picks.is_empty() {
+                    let at = s.span.and_then(|k| picks.iter().position(|&p| p == k));
+                    match (code, at) {
+                        (KeyCode::Enter, Some(i)) => {
+                            let target = Target::Span(s.cursor, picks[i]);
+                            s.span = None;
+                            return self.send(Event::Pick(id, target));
+                        }
+                        (KeyCode::Enter, None) => return s.span = Some(picks[0]),
+                        (KeyCode::Right, Some(i)) => return s.span = Some(picks[(i + 1) % picks.len()]),
+                        (KeyCode::Left, Some(i)) => return s.span = Some(picks[(i + picks.len() - 1) % picks.len()]),
+                        _ => {}
+                    }
+                }
+                self.state(id, rev).span = None;
                 if code == KeyCode::Enter {
                     let cursor = self.state(id, rev).cursor;
                     let link = self.state(id, rev).lines.get(cursor).and_then(|l| l.iter().find_map(|r| r.link.clone()));
@@ -1108,7 +1135,9 @@ impl Viewer {
             (None, None) => self.view.status.clone(),
         };
         f.render_widget(Paragraph::new(fit(&info_text, info.width as usize)).style(base), info);
-        let keys = format!("Tab {}  Enter {}  {} {}  Esc {}", t!("preview.key.next_block"), t!("preview.key.pick"), self.help_key, t!("preview.this_preview"), t!("preview.key.close"));
+        // On a line with parts to pick, Enter chooses one of them.
+        let enter = if self.on_parts() { t!("preview.key.span") } else { t!("preview.key.pick") };
+        let keys = format!("Tab {}  Enter {enter}  {} {}  Esc {}", t!("preview.key.next_block"), self.help_key, t!("preview.this_preview"), t!("preview.key.close"));
         f.render_widget(Paragraph::new(fit(&keys, foot.width as usize)).style(faint(theme).bg(bg)), foot);
         if let Some((q, options)) = self.view.ask.as_ref().filter(|_| self.driver.stopped().is_none()) {
             let items: Vec<String> = options.iter().map(|o| symbol_label(o)).collect();
@@ -1418,6 +1447,14 @@ impl Viewer {
                 buf.set_stringn(area.x, y, format!("{no:>width$} ", width = gutter - 1), gutter, pen.dim);
             }
             let mut cells = pen.cells(&line);
+            // The part chosen to pick, on the cursor's line: underlined and reversed.
+            if let Some(k) = s.span.filter(|_| cur).map(|k| k as usize).filter(|&k| k < line.len()) {
+                let from: usize = line[..k].iter().map(|r| printable(&r.text).chars().count()).sum();
+                let len = printable(&line[k].text).chars().count();
+                for c in cells.iter_mut().skip(from).take(len) {
+                    c.1 = c.1.add_modifier(Modifier::UNDERLINED | Modifier::BOLD | Modifier::REVERSED);
+                }
+            }
             if !wrap {
                 cells = cells.into_iter().skip(s.left).collect();
             }
@@ -1772,6 +1809,16 @@ fn takes_focus(b: &B, view: &View) -> bool {
 }
 
 /// The items on screen: `h` rows from the top, within `n`.
+/// The parts of line `row` the session marked pickable (`Target::Span`), left to right.
+fn pickable(s: &State, row: u64) -> Vec<u32> {
+    let mut k: Vec<u32> = s.marks.iter().filter_map(|(t, m)| match t {
+        Target::Span(r, k) if *r == row && m.contains(Marks::PICKABLE) => Some(*k),
+        _ => None,
+    }).collect();
+    k.sort_unstable();
+    k
+}
+
 fn shown(s: &State, h: u64, n: u64) -> Range<u64> {
     s.top.min(n)..s.top.saturating_add(h).min(n)
 }

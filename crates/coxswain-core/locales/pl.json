@@ -5844,6 +5844,7 @@
  "preview.key.page": "Ekran w górę lub w dół",
  "preview.key.ends": "Do pierwszego lub ostatniego",
  "preview.key.pick": "Wybierz lub naciśnij przycisk",
+ "preview.key.span": "Wybierz część wiersza; ← → przełączają, Enter ją wybiera",
  "preview.key.sort": "Sortuj według następnej kolumny",
  "preview.key.filter": "Filtruj wiersze",
  "preview.key.hits": "Następny lub poprzedni pasujący wiersz",

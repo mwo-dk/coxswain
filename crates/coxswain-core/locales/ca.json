@@ -5746,6 +5746,7 @@
  "preview.key.page": "Una pantalla amunt o avall",
  "preview.key.ends": "Al primer o a l’últim",
  "preview.key.pick": "Triar, o prémer el botó",
+ "preview.key.span": "Trieu una part de la línia; ← → canvien, Retorn la tria",
  "preview.key.sort": "Ordenar per la columna següent",
  "preview.key.filter": "Filtrar les files",
  "preview.key.hits": "Fila coincident següent o anterior",

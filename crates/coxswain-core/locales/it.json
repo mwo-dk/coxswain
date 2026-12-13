@@ -5746,6 +5746,7 @@
  "preview.key.page": "Una schermata su o giù",
  "preview.key.ends": "Al primo o all’ultimo",
  "preview.key.pick": "Scegli, o premi il pulsante",
+ "preview.key.span": "Scegli una parte della riga; ← → cambiano, Invio la prende",
  "preview.key.sort": "Ordina per la colonna successiva",
  "preview.key.filter": "Filtra le righe",
  "preview.key.hits": "Riga corrispondente successiva o precedente",

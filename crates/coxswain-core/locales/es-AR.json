@@ -5746,6 +5746,7 @@
  "preview.key.page": "Una pantalla arriba o abajo",
  "preview.key.ends": "Al primero o al último",
  "preview.key.pick": "Elegir, o presionar el botón",
+ "preview.key.span": "Elegí una parte de la línea; ← → cambian, Enter la toma",
  "preview.key.sort": "Ordenar por la columna siguiente",
  "preview.key.filter": "Filtrar las filas",
  "preview.key.hits": "Fila coincidente siguiente o anterior",

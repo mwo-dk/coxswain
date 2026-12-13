@@ -5561,6 +5561,7 @@
  "preview.key.page": "向上或向下一個畫面",
  "preview.key.ends": "到第一個或最後一個",
  "preview.key.pick": "選取，或按下按鈕",
+ "preview.key.span": "選擇行中的一部分；← → 切換，再按 Enter 選取",
  "preview.key.sort": "依下一欄排序",
  "preview.key.filter": "篩選各列",
  "preview.key.hits": "下一個或上一個相符的列",

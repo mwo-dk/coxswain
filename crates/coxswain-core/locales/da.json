@@ -5648,6 +5648,7 @@
  "preview.key.page": "En skærm op eller ned",
  "preview.key.ends": "Til den første eller den sidste",
  "preview.key.pick": "Vælg, eller tryk på knappen",
+ "preview.key.span": "Vælg en del af linjen; ← → skifter, Enter vælger den",
  "preview.key.sort": "Sortér efter næste kolonne",
  "preview.key.filter": "Filtrér rækkerne",
  "preview.key.hits": "Næste eller forrige række der passer",

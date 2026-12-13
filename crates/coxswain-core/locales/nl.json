@@ -5648,6 +5648,7 @@
  "preview.key.page": "Een scherm omhoog of omlaag",
  "preview.key.ends": "Naar de eerste of de laatste",
  "preview.key.pick": "Kiezen, of de knop indrukken",
+ "preview.key.span": "Kies een deel van de regel; ← → wisselen, Enter kiest het",
  "preview.key.sort": "Sorteren op de volgende kolom",
  "preview.key.filter": "De rijen filteren",
  "preview.key.hits": "Volgende of vorige passende rij",

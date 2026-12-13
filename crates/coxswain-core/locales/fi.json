@@ -5648,6 +5648,7 @@
  "preview.key.page": "Näytöllinen ylös tai alas",
  "preview.key.ends": "Ensimmäiseen tai viimeiseen",
  "preview.key.pick": "Valitse tai paina painiketta",
+ "preview.key.span": "Valitse rivin osa; ← → vaihtavat, Enter valitsee sen",
  "preview.key.sort": "Lajittele seuraavan sarakkeen mukaan",
  "preview.key.filter": "Suodata rivit",
  "preview.key.hits": "Seuraava tai edellinen osuva rivi",

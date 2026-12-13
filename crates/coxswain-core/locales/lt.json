@@ -5746,6 +5746,7 @@
  "preview.key.page": "Ekranas aukštyn arba žemyn",
  "preview.key.ends": "Į pirmą arba paskutinį",
  "preview.key.pick": "Pasirinkti arba paspausti mygtuką",
+ "preview.key.span": "Pasirinkite eilutės dalį; ← → keičia, Enter ją parenka",
  "preview.key.sort": "Rikiuoti pagal kitą stulpelį",
  "preview.key.filter": "Filtruoti eilutes",
  "preview.key.hits": "Kita arba ankstesnė atitinkanti eilutė",

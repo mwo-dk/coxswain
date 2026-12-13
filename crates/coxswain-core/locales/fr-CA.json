@@ -897,6 +897,7 @@
  "plugins.text_split": "fichiers texte : {text}; les autres : {plugin}",
  "plugins.tui_plugin": "Entrée ou Suppr la retire (après confirmation); v affiche tout le manifeste.",
  "preview.exact_coming": "Affiché tout de suite; le rendu exact avec {engine} arrive…",
+ "preview.key.span": "Choisir une partie de la ligne; ← → pour changer, Entrée pour la prendre",
  "preview.media_missing": "La vidéo et le son ont besoin des bons greffons de GStreamer pour être lus ici (gst-plugins-good; gstreamer1.0-plugins-good sous Debian et Ubuntu). Installez-les, puis rouvrez Coxswain.",
  "preview.open_in_browser": "Ouvrir cette adresse dans votre navigateur?",
  "preview.open_link": "Ouvrir cette adresse dans votre navigateur? {url} (donnée par {by}) Entrée : ouvrir · Échap : non",

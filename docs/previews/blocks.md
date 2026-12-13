@@ -62,6 +62,7 @@ says how, in both apps.
 | **PgUp** / **PgDn** | A screen up or down (a page in a pager) |
 | **Home** / **End** | The first or the last |
 | **Enter** | Pick, or press the button under the cursor |
+| **Enter** on a line with parts to pick | Choose the first part (a log's value, a fold's **▸ +n**), shown underlined; **←** **→** choose another; **Enter** again picks it. The key line then says *Enter: Choose a part of the line to pick*. In the desktop app, click the part |
 | **S** | Sort a table or tree by the next column; again the other way |
 | **/** | Filter a table or text: type, then **Enter** |
 | **N** / **Shift+N** | The next or the previous row or line that matches |

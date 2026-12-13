@@ -5641,6 +5641,7 @@
  "preview.key.page": "یک صفحه بالا یا پایین",
  "preview.key.ends": "به اولی یا آخری",
  "preview.key.pick": "انتخاب، یا فشردن دکمه",
+ "preview.key.span": "بخشی از خط را برگزینید؛ ← → جابه‌جا می‌کنند، Enter آن را برمی‌گزیند",
  "preview.key.sort": "مرتب‌سازی بر اساس ستون بعدی",
  "preview.key.filter": "پالایش ردیف‌ها",
  "preview.key.hits": "ردیف جور بعدی یا قبلی",

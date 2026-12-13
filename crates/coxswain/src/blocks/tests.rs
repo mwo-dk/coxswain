@@ -772,5 +772,24 @@ fn a_text_blocks_header_and_its_lines_own_numbers_are_drawn() {
     // The trace is folded under line 2: the next row is line 4, numbered so.
     assert!(s.contains("│4 warn"), "the file's own numbers:\n{s}");
     assert!(s.contains("│  level"), "the header past the numbers:\n{s}");
+    // Enter on a line with parts to pick chooses the first, ← goes round to the fold's marker,
+    // Enter again picks it: the traces unfold.
+    v.key(key(KeyCode::Tab), None);
+    v.key(key(KeyCode::Down), None);
+    let s = screen(&mut v, 100, 20);
+    assert!(s.contains(&t!("preview.key.span")), "the key line says what Enter does here:\n{s}");
+    v.key(key(KeyCode::Enter), None);
+    v.key(key(KeyCode::Left), None);
+    v.key(key(KeyCode::Enter), None);
+    let limit = Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(10));
+    loop {
+        v.poll();
+        let s = screen(&mut v, 100, 20);
+        if s.contains("│3 not json") {
+            break;
+        }
+        assert!(Instant::now() < limit, "never unfolded:\n{s}");
+        std::thread::yield_now();
+    }
     std::fs::remove_dir_all(&d).ok();
 }

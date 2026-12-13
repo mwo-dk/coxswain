@@ -5550,6 +5550,7 @@
  "preview.key.page": "한 화면 위나 아래로",
  "preview.key.ends": "처음이나 마지막으로",
  "preview.key.pick": "고르기, 또는 버튼 누르기",
+ "preview.key.span": "줄의 한 부분을 고릅니다. ← →로 옮기고, Enter를 다시 누르면 고릅니다",
  "preview.key.sort": "다음 열로 정렬",
  "preview.key.filter": "행 거르기",
  "preview.key.hits": "일치하는 다음 또는 이전 행",

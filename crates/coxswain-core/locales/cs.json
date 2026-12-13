@@ -5749,6 +5749,7 @@
  "preview.key.page": "O obrazovku nahoru nebo dolů",
  "preview.key.ends": "Na první nebo poslední",
  "preview.key.pick": "Vybrat, nebo stisknout tlačítko",
+ "preview.key.span": "Vyberte část řádku; ← → přepínají, Enter ji zvolí",
  "preview.key.sort": "Seřadit podle dalšího sloupce",
  "preview.key.filter": "Filtrovat řádky",
  "preview.key.hits": "Další nebo předchozí odpovídající řádek",
