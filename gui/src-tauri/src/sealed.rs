@@ -494,7 +494,9 @@ mod tests {
         let tauri = meta["packages"].as_array().unwrap().iter().find(|p| p["name"] == "tauri").expect("tauri in the tree");
         let dir = Path::new(tauri["manifest_path"].as_str().unwrap()).parent().unwrap().join("scripts");
         for (name, ours) in [("ipc-protocol.js", include_str!("tauri_ipc/ipc-protocol.js")), ("process-ipc-message-fn.js", include_str!("tauri_ipc/process-ipc-message-fn.js"))] {
-            assert_eq!(std::fs::read_to_string(dir.join(name)).unwrap(), ours, "Tauri's {name} changed: copy it into gui/src-tauri/src/tauri_ipc/");
+            // Line ends as git checked them out (CRLF on a Windows checkout) do not count.
+            let lf = |s: &str| s.replace("\r\n", "\n");
+            assert_eq!(lf(&std::fs::read_to_string(dir.join(name)).unwrap()), lf(ours), "Tauri's {name} changed: copy it into gui/src-tauri/src/tauri_ipc/");
         }
         let s = top_frame_ipc();
         assert!(s.starts_with("if (window === window.top) {") && s.contains("__INVOKE_KEY__") && !s.contains("__TEMPLATE_") && !s.contains("__RAW_"));
