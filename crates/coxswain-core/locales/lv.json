@@ -5770,5 +5770,9 @@
  "feature.blocks.a3": "Katra rakstzīmes šūna ar pusblokiem zīmē divus pikseļus vienu virs otra: redzams, kas tas par attēlu, bet ne sīkumi. Darbvirsmas lietotne rāda pašu attēlu.",
  "feature.blocks.try1": "Novietojiet kursoru uz faila, kura priekšskatījums sastāv no daļām, piemēram, partiju faila, izklājlapas vai arhīva, un nospiediet {view}: tas atveras pilnekrānā, katra daļa rāmī.",
  "feature.blocks.try2": "Nospiediet Tab: fokuss pāriet uz nākamo daļu, tās rāmis akcenta krāsā. Pārvietojieties tajā ar bultiņām un nospiediet Enter, lai izvēlētos rindu, mezglu vai rūtiņu.",
- "feature.blocks.try3": "Nospiediet {action_menu}: tiek uzskaitītas priekšskatījuma pogas. {help} tās uzskaita ar priekšskatījuma pašu taustiņiem; Esc aizver priekšskatījumu."
+ "feature.blocks.try3": "Nospiediet {action_menu}: tiek uzskaitītas priekšskatījuma pogas. {help} tās uzskaita ar priekšskatījuma pašu taustiņiem; Esc aizver priekšskatījumu.",
+ "preview.stopped": "Šis priekšskatījums apstājās: {why}",
+ "preview.reading": "Lasa…",
+ "preview.step": "Solis {n} no {count}",
+ "preview.open_in_browser": "Vai atvērt šo adresi pārlūkā?"
 }

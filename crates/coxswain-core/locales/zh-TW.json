@@ -5585,5 +5585,9 @@
  "feature.blocks.a3": "每個字元格以半格方塊上下畫出兩個像素：看得出是什麼圖片，但看不到細節。桌面應用程式會顯示圖片本身。",
  "feature.blocks.try1": "將游標移到預覽由多個部分組成的檔案上，例如棋譜檔、試算表或壓縮檔，然後按 {view}：它會以全螢幕開啟，每個部分各有外框。",
  "feature.blocks.try2": "按 Tab：焦點移到下一部分，其外框變為強調色。用方向鍵在其中移動，按 Enter 選取一列、一個節點或一格。",
- "feature.blocks.try3": "按 {action_menu}：會列出預覽的按鈕。{help} 會連同預覽本身的按鍵列出它們；Esc 關閉預覽。"
+ "feature.blocks.try3": "按 {action_menu}：會列出預覽的按鈕。{help} 會連同預覽本身的按鍵列出它們；Esc 關閉預覽。",
+ "preview.stopped": "此預覽已停止：{why}",
+ "preview.reading": "正在讀取…",
+ "preview.step": "第 {n} 步，共 {count} 步",
+ "preview.open_in_browser": "在瀏覽器中開啟此位址？"
 }
