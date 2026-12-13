@@ -10,6 +10,8 @@
 mod arena;
 mod files;
 mod host;
+#[cfg(feature = "data")]
+pub mod tables;
 
 pub use arena::{
     Arena, Ask, Block, Button, Cell, Got, GridOn, Head, Marks, Node, PictureSource, Placed, Region,
@@ -315,6 +317,9 @@ pub trait Preview: Sized {
 pub enum Session {
     /// A preview not moved to the contract yet: the app draws it with its own code.
     Legacy(Legacy),
+    /// SQLite, dBase, Parquet, CSV and TSV (`tables`, #1355).
+    #[cfg(feature = "data")]
+    Tables(Box<tables::Tables>),
 }
 
 /// A preview the app still draws itself, by its kind (`viewers::detect_any`). It writes empty
@@ -370,50 +375,75 @@ impl Preview for Session {
         state: Option<&[u8]>,
     ) -> Result<(Self, Kind), Error> {
         // Each part of #1325 adds its kinds here, before the fallback.
+        #[cfg(feature = "data")]
+        if files.source(0).is_some_and(|Source::Path(p)| tables::Tables::reads(kind, &p)) {
+            let (s, k) = tables::Tables::open(files, kind, offer, state)?;
+            return Ok((Session::Tables(Box::new(s)), k));
+        }
         let (s, k) = Legacy::open(files, kind, offer, state)?;
         Ok((Session::Legacy(s), k))
     }
     fn open_text(files: Files, kind: &str) -> Result<Self, Error> {
+        #[cfg(feature = "data")]
+        if files.source(0).is_some_and(|Source::Path(p)| tables::Tables::reads(kind, &p)) {
+            return tables::Tables::open_text(files, kind).map(|s| Session::Tables(Box::new(s)));
+        }
         Legacy::open_text(files, kind).map(Session::Legacy)
     }
     fn event(&mut self, event: Event<'_>) -> Result<Next, Error> {
         match self {
             Session::Legacy(s) => s.event(event),
+            #[cfg(feature = "data")]
+            Session::Tables(s) => s.event(event),
         }
     }
     fn view<'s>(&'s self, out: &mut Arena<'s>) {
         match self {
             Session::Legacy(s) => s.view(out),
+            #[cfg(feature = "data")]
+            Session::Tables(s) => s.view(out),
         }
     }
     fn fetch(&mut self, block: u32, revision: u32, want: Want) -> Result<(), Error> {
         match self {
             Session::Legacy(s) => s.fetch(block, revision, want),
+            #[cfg(feature = "data")]
+            Session::Tables(s) => s.fetch(block, revision, want),
         }
     }
     fn chunk<'s>(&'s self, out: &mut Arena<'s>) {
         match self {
             Session::Legacy(s) => s.chunk(out),
+            #[cfg(feature = "data")]
+            Session::Tables(s) => s.chunk(out),
         }
     }
     fn text(&mut self, cursor: u64, out: &mut String) -> Result<Option<u64>, Error> {
         match self {
             Session::Legacy(s) => s.text(cursor, out),
+            #[cfg(feature = "data")]
+            Session::Tables(s) => s.text(cursor, out),
         }
     }
     fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
         match self {
             Session::Legacy(s) => s.proposed(offset, out),
+            #[cfg(feature = "data")]
+            Session::Tables(s) => s.proposed(offset, out),
         }
     }
     fn decided(&mut self, saved: bool) -> Result<Next, Error> {
         match self {
             Session::Legacy(s) => s.decided(saved),
+            #[cfg(feature = "data")]
+            Session::Tables(s) => s.decided(saved),
         }
     }
     fn idles(&self) -> bool {
         match self {
             Session::Legacy(s) => s.idles(),
+            #[cfg(feature = "data")]
+            Session::Tables(s) => s.idles(),
         }
     }
 }
