@@ -1,5 +1,6 @@
 //! The speed gate of the previews (`docs/plugins/interactive.md`, *The speed gate*;
-//! `crates/coxswain-core/tests/README.md`): three large files made here, each driven through open, scroll
+//! `crates/coxswain-core/tests/README.md`): large files made here (three, then a CSV and a SQLite table of
+//! 2 million rows each), each driven through open, scroll
 //! and jump to the end, with the work counted, never timed. Today's previews set the baseline
 //! below; a preview moved to the preview contract must count no more than it, on both counts, in
 //! every scenario.
@@ -11,7 +12,7 @@
 //!
 //! A test binary of one test: bytes read are this process's (`work::process_bytes_read`), so
 //! nothing else may run in it.
-#![cfg(all(feature = "games", feature = "documents"))]
+#![cfg(all(feature = "games", feature = "documents", feature = "data"))]
 
 use std::fmt::Write as _;
 use std::io::{BufWriter, Seek, SeekFrom, Write};
@@ -41,6 +42,12 @@ const SLACK: u64 = 4096;
 /// - pgn: the games table (`chess::Library`), which reads every game at open on its own thread.
 ///   Items: games read, rows made, games parsed. Taken before #862 (bragd-gamefiles), and taken
 ///   again after it.
+/// - csv: the terminal app's viewer (`logs::Lines`), which finds every line on its thread, then
+///   reads a screen of lines at a time. Items: lines found and lines given. Its desktop preview
+///   (SheetJS) read the whole file too, in the page.
+/// - sqlite: today's table reader (`tables::sqlite`, gone with #1355), asked for as many rows as
+///   each scenario shows: it counted every table, then read its first rows. Items: rows counted
+///   and rows given.
 #[rustfmt::skip]
 const BASELINE: &[(&str, &str, u64, u64)] = &[
     ("zip", "open", 15489405, 201205),
@@ -61,6 +68,12 @@ const BASELINE: &[(&str, &str, u64, u64)] = &[
     ("pgn", "open", 1564109839, 10000050),
     ("pgn", "scroll", 1564225970, 10001050),
     ("pgn", "end", 1564232090, 10001101),
+    ("csv", "open", 82499949, 2000051),
+    ("csv", "scroll", 82535971, 2001051),
+    ("csv", "end", 82538163, 2001101),
+    ("sqlite", "open", 84390155, 2000050),
+    ("sqlite", "scroll", 168821273, 4001100),
+    ("sqlite", "end", 337576744, 8001100),
 ];
 
 #[test]
@@ -87,6 +100,7 @@ fn previews_cost_no_more_than_their_baseline() {
     zip(&dir, &mut got);
     pdf(&dir, &mut got);
     pgn(&dir, &mut got);
+    tables(&dir, &mut got);
 
     let mut table = String::from("const BASELINE: &[(&str, &str, u64, u64)] = &[\n");
     for (file, scenario, bytes, items) in &got {
@@ -525,4 +539,84 @@ fn pgn(dir: &Path, got: &mut Vec<(String, String, u64, u64)>) {
     m.take("pgn", "end", got);
     drop(lib);
     std::fs::remove_file(&path).unwrap();
+}
+
+// ---- A large CSV and a large SQLite table --------------------------------------------------
+
+const ROWS: usize = 2_000_000;
+
+/// `ROWS` rows of five columns, with a quoted field holding the separator in every ninth.
+fn write_csv(path: &Path) {
+    let mut f = BufWriter::with_capacity(1 << 20, std::fs::File::create(path).unwrap());
+    writeln!(f, "id,name,city,amount,note").unwrap();
+    for i in 0..ROWS {
+        let note = if i % 9 == 0 { "\"a, b\"" } else { "plain" };
+        writeln!(f, "{i},Person {},City {},{}.{:02},{note}", i % 997, i % 101, i % 100_000, i % 100).unwrap();
+    }
+}
+
+/// The same rows in one table of a SQLite database, with an integer key.
+fn write_sqlite(path: &Path) {
+    let db = rusqlite::Connection::open(path).unwrap();
+    db.execute_batch("PRAGMA journal_mode = OFF; CREATE TABLE people(id INTEGER PRIMARY KEY, name TEXT, city TEXT, amount REAL, note TEXT);").unwrap();
+    let tx = db.unchecked_transaction().unwrap();
+    {
+        let mut q = tx.prepare("INSERT INTO people VALUES (?1, ?2, ?3, ?4, ?5)").unwrap();
+        for i in 0..ROWS {
+            q.execute(rusqlite::params![i as i64, format!("Person {}", i % 997), format!("City {}", i % 101), (i % 100_000) as f64 + 0.5, if i % 9 == 0 { "a, b" } else { "plain" }]).unwrap();
+        }
+    }
+    tx.commit().unwrap();
+}
+
+/// The tables session (`preview::tables`) driven as the apps drive it: opened, ticked until its
+/// count is exact, then a screen of rows fetched at a time. Items: rows counted and rows made.
+fn tables(dir: &Path, got: &mut Vec<(String, String, u64, u64)>) {
+    use coxswain_core::preview::{Block, Count, Event, Files, Host, Offer, Session, Want};
+    let now = std::time::Instant::now;
+    for (name, file, kind) in [("csv", "rows.csv", "sheet"), ("sqlite", "rows.db", "sqlite")] {
+        let path = dir.join(file);
+        if name == "csv" {
+            write_csv(&path)
+        } else {
+            write_sqlite(&path)
+        }
+        println!("{name}: {ROWS} rows, {} MB", std::fs::metadata(&path).unwrap().len() >> 20);
+        let mut m = Meter::new();
+        let mut host = Host::<Session>::open(Files::path(&path), kind, Offer::terminal("en-GB", 120, 50), now()).unwrap();
+        assert!(matches!(host.session(), Some(Session::Tables(_))), "{name}: the tables session");
+        let table = |host: &mut Host<Session>| {
+            host.view(|a| a.blocks.iter().find_map(|b| if let Block::Table { rows, .. } = b.block { Some((b.id, b.revision, rows)) } else { None }).unwrap()).unwrap()
+        };
+        let limit = now() + coxswain_core::test_limit(std::time::Duration::from_secs(600));
+        let (id, rev) = loop {
+            host.event(Event::Tick, now()).unwrap();
+            match table(&mut host) {
+                (id, rev, Count::Exact(n)) => {
+                    assert_eq!(n, ROWS as u64, "{name}");
+                    break (id, rev);
+                }
+                _ => assert!(now() < limit, "{name}: the count is not done"),
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        let screen = |host: &mut Host<Session>, m: &mut Meter, a: usize| {
+            let first = host.fetch(id, rev, Want::Rows(a as u64..(a + SCREEN) as u64), now(), |c| {
+                assert_eq!(c.rows.len(), SCREEN, "{name}");
+                c.str(&c.spans[c.lines[c.rows[0].start as usize].start as usize].text).to_string()
+            });
+            assert_eq!(first.unwrap(), a.to_string(), "{name}: row {a}");
+            m.items = host.files().work().items();
+        };
+        screen(&mut host, &mut m, 0);
+        m.take(name, "open", got);
+        for s in 1..=SCREENS {
+            screen(&mut host, &mut m, s * SCREEN);
+        }
+        m.take(name, "scroll", got);
+        screen(&mut host, &mut m, ROWS - SCREEN);
+        m.take(name, "end", got);
+        drop(host);
+        std::fs::remove_file(&path).unwrap();
+    }
 }

@@ -376,7 +376,7 @@ impl Preview for Session {
     ) -> Result<(Self, Kind), Error> {
         // Each part of #1325 adds its kinds here, before the fallback.
         #[cfg(feature = "data")]
-        if files.source(0).is_some_and(|Source::Path(p)| tables::Tables::reads(kind, &p)) {
+        if files.source(0).is_some_and(|Source::Path(p)| tables::Tables::reads(kind, &p, offer.app)) {
             let (s, k) = tables::Tables::open(files, kind, offer, state)?;
             return Ok((Session::Tables(Box::new(s)), k));
         }
@@ -385,7 +385,7 @@ impl Preview for Session {
     }
     fn open_text(files: Files, kind: &str) -> Result<Self, Error> {
         #[cfg(feature = "data")]
-        if files.source(0).is_some_and(|Source::Path(p)| tables::Tables::reads(kind, &p)) {
+        if files.source(0).is_some_and(|Source::Path(p)| tables::Tables::reads(kind, &p, App::Terminal)) {
             return tables::Tables::open_text(files, kind).map(|s| Session::Tables(Box::new(s)));
         }
         Legacy::open_text(files, kind).map(Session::Legacy)

@@ -14,6 +14,7 @@ certificates as the facts that matter, with expiry coloured.
 - [How to use it](#how-to-use-it)
 - [Formats](#formats)
 - [What you see](#what-you-see)
+- [Tables: every row](#tables-every-row)
 - [Coxswain's own index and store](#coxswains-own-index-and-store)
 - [Settings and config.toml](#settings-and-configtoml)
 - [In the terminal app](#in-the-terminal-app)
@@ -25,12 +26,13 @@ certificates as the facts that matter, with expiry coloured.
 2. In a tree, click a ▶ to open a level; the first two levels open by themselves.
 3. **Tree / Source** (JSON, YAML, TOML) switches to the text.
 4. A workbook with several sheets gets a button per sheet above the table.
-5. In a SQLite database, click a table's name for its schema (`CREATE TABLE …`) and its first rows; a Parquet
-   file has **Schema** under its rows.
+5. A CSV or TSV file, a SQLite database and a dBase table open as [tables in blocks](#tables-every-row):
+   a tab per table, every row, sorted with **S** and filtered with **/**. A Parquet file does in
+   the terminal app; the desktop app shows its first 200 rows and **Schema** under them.
 
 | Key | Desktop app | Terminal app |
 |---|---|---|
-| **Space** / **F3** | Shows or hides the pane | **F3** opens the file in the built-in viewer; a database or Parquet file as its tables and first rows, a workbook as its sheets' text |
+| **Space** / **F3** | Shows or hides the pane | **F3** opens the file in the built-in viewer; a CSV or TSV file, a database, a dBase table or a Parquet file as [tables in blocks](#tables-every-row), full screen; a workbook as its sheets' text |
 | **Enter** | Opens the file in its program | The same |
 
 ## Formats
@@ -39,10 +41,11 @@ certificates as the facts that matter, with expiry coloured.
 |---|---|---|
 | `.json`, `.geojson`, `.yaml`, `.yml`, `.toml` | A tree with counts per level (`{12}` keys, `[3]` items); strings, numbers, booleans and `null` coloured; at most 500 entries per level, then *… 120 more* | Built in, [yaml](https://eemeli.org/yaml/), [smol-toml](https://github.com/squirrelchat/smol-toml) |
 | `.jsonl`, `.ndjson` | Every line in the [log view](logs.md): a column per key (**Columns**), coloured by a `level` field, filtered by a key's value, followed as it is written | Built in, the same in both apps |
-| `.csv`, `.tsv`, `.xlsx`, `.xlsm`, `.xlsb`, `.xls`, `.ods` | The first 200 rows as a table, a button per sheet | [SheetJS](https://sheetjs.com/) |
-| `.dbf` | A dBase table: its fields and first 200 records | Built in: [Old pictures and files](old-formats.md#dbase-tables) |
-| `.db`, `.sqlite`, `.sqlite3`, `.db3` | Every table and view (*name (view)*) with its row count; click a name for its schema and first rows (open already when there are three tables or fewer) | [SQLite](https://sqlite.org/), opened read-only |
-| `.parquet`, `.pq` | Row and column counts, the first 200 rows, and **Schema** (column, type, repetition) | [hyparquet](https://github.com/hyparam/hyparquet), with Snappy, Gzip, Zstd, Brotli and LZ4 |
+| `.csv`, `.tsv` | [Every row as a table](#tables-every-row): the first line names the columns; comma, semicolon or tab, whichever the first line has most of (a `.tsv` is tab) | Built in |
+| `.xlsx`, `.xlsm`, `.xlsb`, `.xls`, `.ods` | The first 200 rows as a table, a button per sheet | [SheetJS](https://sheetjs.com/) |
+| `.dbf` | A dBase table: [every record](#tables-every-row) (not those marked deleted), and **Schema**: each field's type and length | Built in: [Old pictures and files](old-formats.md#dbase-tables) |
+| `.db`, `.sqlite`, `.sqlite3`, `.db3` | A tab per table and view (*name (view)*), [every row](#tables-every-row), and **Schema**: each table's columns and their types | [SQLite](https://sqlite.org/), opened read-only |
+| `.parquet`, `.pq` | Desktop app: row and column counts, the first 200 rows, and **Schema** (column, type, repetition). Terminal app: [every row](#tables-every-row) and **Schema** | Desktop app: [hyparquet](https://github.com/hyparam/hyparquet), with Snappy, Gzip, Zstd, Brotli and LZ4. Terminal app: [parquet](https://crates.io/crates/parquet), all but Zstd |
 | `.duckdb`, `.ddb` | Schema, table, estimated rows and column count per table | DuckDB, installed or in a container ([Previews made by tools](tools.md)) |
 | `.pem`, `.crt`, `.cer`, `.der` | Each certificate in the file (a chain shows all): *Subject*, *Issuer* (*(CA)* for an authority), *Valid*, *Expires*, *Names*, *Serial* | Read in Rust |
 | `.plist` | Binary or XML property lists, as highlighted XML | [plist](https://crates.io/crates/plist) |
@@ -51,13 +54,37 @@ certificates as the facts that matter, with expiry coloured.
 ## What you see
 
 - **Trees:** keys in one colour, values in the colour of their type.
-- **Tables:** a header row, then the rows; *Showing the first 200 rows* when there are more.
-- **SQLite:** a *Table* / *Rows* table; *–* where a count took too long or the row is a view.
+- **Tables:** a header row, then the rows; a workbook's or a desktop Parquet file's say
+  *Showing the first 200 rows* when there are more.
 - **Certificates:** *Expires* says *in 20 days* or *expired 3 days ago*; yellow within 30
   days, red once expired.
 - **DuckDB:** the **Read tables** button when it cannot run by itself (an image to pull), the
   table otherwise.
 - A spreadsheet over 25 MB, or a Parquet file over 500 MB, says *Too large to preview*.
+
+## Tables: every row
+
+A CSV or TSV file, a SQLite database and a dBase table (and a Parquet file in the terminal app)
+open as a [preview in blocks](blocks.md): in the desktop app in the pane, in the terminal app
+full screen on **F3**. Each table is a tab of its own (**Tab** to the tabs, **←** **→** to switch);
+**Schema** is the last tab where the format names its columns' types.
+
+| Key | What it does |
+|---|---|
+| **↑** **↓**, **PgUp** **PgDn**, **Home** **End** | Move through the rows; only the rows on screen are read |
+| **←** **→** (in the table) | Scroll the columns sideways |
+| **S** | Sort by the next column, again the other way: `▲` or `▼` after its name. Numbers sort as numbers |
+| **/** | Filter: type, then **Enter**; only the rows with the text in a cell stay (case does not matter). An empty filter shows every row again |
+| **N** / **Shift+N** | The next or the previous row of the filter |
+
+The count of a large file grows while it is counted: *at least 120,000* until it is done. The
+counting goes on beside the table, which can be scrolled at once. Sorting and filtering read
+every row once, and stop after 20 seconds with *Took too long*.
+
+A value is shown on one line, cut with `…` after 200 characters. A CSV field longer than 4 KiB is
+read that far and shown cut; a line past 4,096 fields shows the first 4,096.
+
+<!-- screenshot: tui-tables.png: the terminal app (Classic blue) with launches.db open full screen in blocks: the tabs of its tables above, the launches table sorted by date (▼ after its name), the cursor row, the key line at the bottom -->
 
 ## Coxswain's own index and store
 
@@ -111,17 +138,16 @@ its choices) and the rest of [`[preview]`](tools.md#settings-and-configtoml).
 
 ## In the terminal app
 
-No preview pane (tables and trees are drawn by the desktop app's webview). **F3** shows the text
-of JSON, YAML, TOML, CSV and PEM files in the built-in viewer. A workbook (`.xlsx`, `.xlsm`,
+No preview pane (trees are drawn by the desktop app's webview). **F3** shows the text of JSON,
+YAML, TOML and PEM files in the built-in viewer, and a CSV or TSV file, a database, a dBase table
+or a Parquet file as [tables in blocks](#tables-every-row), full screen. A workbook (`.xlsx`, `.xlsm`,
 `.xlsb`, `.xls`, `.ods`) shows as text, as search reads it: each sheet's name on a line, then a
 line per row with its cells apart by a tab, values and not formulas, then the notes on the cells
 (the first 4 MB of text). Coxswain's own `index.bin` and
-`search.db` as [what they hold](#coxswains-own-index-and-store). On a SQLite database (`.db`, `.sqlite`,
-`.sqlite3`, `.db3`) it pages its tables instead: each with its row count, its `CREATE` statement
-and its first 20 rows as aligned columns. On a Parquet file: its row count, its columns with their
-types, and its first 20 rows; a file compressed with zstd shows its columns and count, and says
-*Its rows are compressed with zstd, which only the desktop app's preview reads.* For DuckDB the
-command line does the job: `duckdb file.duckdb -c "SHOW TABLES"`.
+`search.db` as [what they hold](#coxswains-own-index-and-store). A Parquet file compressed with
+zstd shows its columns and count, and its rows say *Its rows are compressed with zstd, which
+only the desktop app's preview reads.* For DuckDB the command line does the job:
+`duckdb file.duckdb -c "SHOW TABLES"`.
 
 ## Questions
 
@@ -130,17 +156,31 @@ command line does the job: `duckdb file.duckdb -c "SHOW TABLES"`.
 It does not parse, or it is over 512 KB and was cut off, which breaks the JSON. Then the source
 is shown instead. Fix the error (the source view shows where) or open it with **F4**.
 
-#### Why do only 200 rows show?
+#### Why do only 200 rows show of a workbook?
 
-The pane is for a look at the data, and a table of 200 rows draws at once. Open the file with
-**Enter** for the rest.
+A workbook (and a Parquet file in the desktop app) is read whole by the pane, which keeps it to a
+look: 200 rows draw at once. A CSV or TSV file, a database and a dBase table show
+[every row](#tables-every-row), read as they come on screen. Open a workbook with **Enter** for
+the rest.
+
+#### How do I sort or filter a table?
+
+Press **S** in the table (Shift+F10 or F9 list it under *This preview* too): it sorts by the first
+column, **S** again the other way, then by the next column. Press **/**, type, then **Enter** to
+keep only the rows with that text; **/** and **Enter** on an empty line show every row again.
+
+#### Why does the row count say *at least*?
+
+The rows of a large file are counted beside the table, so it shows at once. Until the count is
+done it says *at least* and the number found so far; it then turns into the count. A count that
+takes over two minutes stops, and stays *at least*.
 
 #### Is it safe to preview a database another program is writing to?
 
-Yes. SQLite files are opened read-only, and counting and reading rows stop after two and a half
-seconds for the whole database: the tables not reached by then show their name and schema with
-the count as *–* and no rows, so a huge database does not hold up the pane (or the terminal app,
-which waits for it on **F3**).
+Yes. A SQLite file is opened read-only and as unchanging: Coxswain writes nothing to it, takes no
+lock and makes no `-journal` or `-wal` file beside it. Its views and triggers cannot call
+functions with side effects. Each read of rows stops after two and a half seconds (*Took too
+long*), so a huge database never holds up the pane or the terminal app.
 
 #### Why does search.db not show its tables like other databases?
 
@@ -172,7 +212,8 @@ certificate in it, the server's first.
 #### Which compressions can Parquet files use?
 
 Snappy, Gzip, Zstd, Brotli and LZ4 are all read in the desktop app; nothing to install. The
-terminal app's **F3** reads all but Zstd, whose files show their columns and row count.
+terminal app's **F3** reads all but Zstd, whose files show their columns and row count; their
+rows say why.
 
 #### Can I edit a cell in the table?
 

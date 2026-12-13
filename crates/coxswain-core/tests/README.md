@@ -73,12 +73,13 @@ today's preview does: at most as much, counted, never timed.
 cargo test --release -p coxswain-core --test preview_speed -- --ignored --nocapture
 ```
 
-- **Three files, made in the test** under `target/tmp` in a home of its own, and removed when it
+- **Five files, made in the test** under `target/tmp` in a home of its own, and removed when it
   ends (about 2.1 GB at the most, a minute or two): a zip of 4 GiB that takes about 30 MB of disk
   (200,000 small files in nested folders behind one stored 4 GiB file of zeros left as a hole, so
   every entry lies past 4 GiB: zip64), a PDF of 2,000 pages in four forms (a flat and a balanced
   page tree, each with a cross-reference table and with a cross-reference stream and object
-  streams), and a PGN of 10 million varied games (1.6 GB).
+  streams), a PGN of 10 million varied games (1.6 GB), and the same 2 million rows as CSV (78 MB)
+  and as a SQLite table with an integer key (80 MB).
 - **Three scenarios each, with a screen of 50 rows** (a page for the PDF): open (the first
   screen), scroll (20 screens or pages down; the zip's in its largest folder, of 50,000 files) and
   jump to the end (the last screen; the PGN's last game on its board).

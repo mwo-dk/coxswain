@@ -100,10 +100,12 @@ struct Table {
 
 /// What a session reads its rows with.
 enum Data {
-    Sqlite(Db),
+    /// One connection, shared with the counting thread, so the pages it read are in its cache.
+    Sqlite(Arc<Mutex<Db>>),
     Dbf(std::fs::File, crate::dbf::Table),
     Parquet(parquet::file::reader::SerializedFileReader<std::fs::File>),
-    Csv { file: BufReader<super::Reader>, sep: u8, utf8: bool, body: u64 },
+    /// `next`: the row the reader is at and its offset, so the next screen reads on.
+    Csv { file: BufReader<super::Reader>, sep: u8, utf8: bool, body: u64, next: Option<(u64, u64)> },
 }
 
 impl std::fmt::Debug for Data {
@@ -181,6 +183,8 @@ impl Db {
         let u = until.clone();
         conn.progress_handler(10_000, Some(move || stop.load(Ordering::Relaxed) || Instant::now() > *u.lock().unwrap_or_else(|e| e.into_inner())))
             .map_err(|e| Error::Failed(e.to_string()))?;
+        // Room for a large table's pages: the count reads them all, a screen then reads none again.
+        conn.execute_batch("PRAGMA cache_size = -65536").map_err(failed)?;
         Ok(Db { conn, until })
     }
 
@@ -297,9 +301,13 @@ fn separator(path: &Path, head: &[u8]) -> u8 {
 }
 
 impl Tables {
-    /// Whether this session shows a file of `kind`: the formats read here, their module on.
-    pub fn reads(kind: &str, path: &Path) -> bool {
-        Format::of(kind, path).is_some() && crate::modules::off_for(kind).is_none()
+    /// Whether this session shows a file of `kind` in `app`: the formats read here, their module
+    /// on.
+    pub fn reads(kind: &str, path: &Path, app: super::App) -> bool {
+        // shortcut: the desktop app keeps its Parquet reader (hyparquet), which reads zstd, until
+        // the `parquet` crate here does; then Parquet moves to this session there too.
+        let desktop_parquet = app == super::App::Desktop && kind == "parquet";
+        Format::of(kind, path).is_some() && crate::modules::off_for(kind).is_none() && !desktop_parquet
     }
 
     fn path(files: &Files) -> Result<PathBuf, Error> {
@@ -341,7 +349,7 @@ impl Tables {
                     tables.push(Table { label, ..table(name, columns, types, rowid) });
                     index.push(Index::default());
                 }
-                (Data::Sqlite(db), tables)
+                (Data::Sqlite(Arc::new(Mutex::new(db))), tables)
             }
             Format::Dbf => {
                 let (f, t) = crate::dbf::open(&path).ok_or_else(|| Error::Failed(crate::t!("dbf.not_a_table")))?;
@@ -375,7 +383,7 @@ impl Tables {
                 let columns = names.iter().map(|n| csv_cell(n, utf8)).collect();
                 index.push(Index::default());
                 let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-                (Data::Csv { file, sep, utf8, body }, vec![table(name, columns, vec![], false)])
+                (Data::Csv { file, sep, utf8, body, next: Some((0, body)) }, vec![table(name, columns, vec![], false)])
             }
         };
         let s = Tables {
@@ -412,38 +420,56 @@ impl Tables {
             Data::Csv { sep, body, .. } => Some((*sep, *body)),
             _ => None,
         };
+        let shared = match &self.data {
+            Data::Sqlite(db) => Some(db.clone()),
+            _ => None,
+        };
         let (format, files) = (self.format, self.files.clone());
         std::thread::spawn(move || {
             let alive = || !stop.load(Ordering::Relaxed);
             match format {
                 Format::Parquet => {}
                 Format::Sqlite => {
-                    let Ok(db) = Db::open(&path, stop.clone()) else { return };
+                    let Some(db) = shared else { return };
+                    let lock = || db.lock().unwrap_or_else(|e| e.into_inner());
                     for (t, (name, rowid)) in names.iter().enumerate() {
                         let (mut n, mut cut) = (0u64, false);
-                        let conn = db.arm(COUNTING);
+                        let until = Instant::now() + COUNTING;
                         if *rowid {
-                            let Ok(mut q) = conn.prepare(&format!("SELECT rowid FROM {} ORDER BY rowid", quoted(name))) else { continue };
-                            let Ok(mut it) = q.query([]) else { continue };
+                            // In batches, the connection free between them for the screen's rows.
+                            let sql = format!("SELECT rowid FROM {} WHERE rowid > ?1 ORDER BY rowid LIMIT {}", quoted(name), CHECK * 64);
+                            let mut last = i64::MIN;
                             loop {
-                                let r = match it.next() {
-                                    Ok(Some(r)) => r,
-                                    Ok(None) => break,
-                                    Err(_) => {
-                                        cut = true;
-                                        break;
-                                    }
-                                };
                                 if !alive() {
                                     return;
                                 }
-                                if n.is_multiple_of(CHECK) {
-                                    set(t, n, Some(r.get::<_, i64>(0).unwrap_or(0) as u64), false, false);
+                                if Instant::now() > until {
+                                    cut = true;
+                                    break;
                                 }
-                                n += 1;
+                                let got: Result<Vec<i64>, _> = {
+                                    let db = lock();
+                                    db.arm(QUERY).prepare_cached(&sql).and_then(|mut q| q.query_map([last], |r| r.get(0))?.collect())
+                                };
+                                let Ok(got) = got else {
+                                    cut = true;
+                                    break;
+                                };
+                                for (i, id) in got.iter().enumerate() {
+                                    if (n + i as u64).is_multiple_of(CHECK) {
+                                        set(t, n + i as u64, Some(*id as u64), false, false);
+                                    }
+                                }
+                                n += got.len() as u64;
+                                set(t, n, None, false, false);
+                                match got.last() {
+                                    Some(&id) if got.len() as u64 == CHECK * 64 => last = id,
+                                    _ => break,
+                                }
                             }
                         } else {
-                            match conn.query_row(&format!("SELECT count(*) FROM {}", quoted(name)), [], |r| r.get::<_, i64>(0)) {
+                            let db = lock();
+                            match db.arm(COUNTING).query_row(&format!("SELECT count(*) FROM {}", quoted(name)), [], |r| r.get::<_, i64>(0)) {
                                 Ok(c) => n = c.max(0) as u64,
                                 Err(_) => cut = true,
                             }
@@ -505,7 +531,6 @@ impl Tables {
             }
         };
         let want = out.len() + take as usize;
-        let work = self.files.work().clone();
         let before = out.len();
         match &mut self.data {
             Data::Sqlite(db) => {
@@ -516,6 +541,7 @@ impl Tables {
                     Some(m) if table.rowid => (format!("SELECT * FROM {name} WHERE rowid >= ?1 ORDER BY rowid LIMIT ?2 OFFSET ?3"), m as i64),
                     _ => (format!("SELECT * FROM {name} WHERE ?1 = ?1 LIMIT ?2 OFFSET ?3"), 0),
                 };
+                let db = db.lock().unwrap_or_else(|e| e.into_inner());
                 let mut q = db.arm(QUERY).prepare_cached(&sql).map_err(failed)?;
                 let n = q.column_count();
                 let mut it = q.query(rusqlite::params![at, take as i64, skip as i64]).map_err(failed)?;
@@ -553,23 +579,28 @@ impl Tables {
                     }
                 }
             }
-            Data::Csv { file, sep, utf8, body } => {
-                file.seek(SeekFrom::Start(mark.unwrap_or(*body)))?;
+            Data::Csv { file, sep, utf8, body, next } => {
+                // From where the last read stopped when that is nearer than the mark.
+                let (mut row, mut at) = (from - skip, mark.unwrap_or(*body));
+                match *next {
+                    Some((r, o)) if r <= from && r >= row => (row, at) = (r, o),
+                    _ => _ = file.seek(SeekFrom::Start(at))?,
+                }
                 let mut cells = vec![];
-                let mut skip = if mark.is_some() { skip } else { from };
                 while out.len() < want {
-                    if record(file, *sep, (skip == 0).then_some(&mut cells))? == 0 {
+                    let len = record(file, *sep, (row >= from).then_some(&mut cells))?;
+                    if len == 0 {
                         break;
                     }
-                    if skip > 0 {
-                        skip -= 1;
-                        continue;
+                    (row, at) = (row + 1, at + len);
+                    if row > from {
+                        out.push(cells.iter().map(|c| csv_cell(c, *utf8)).collect());
                     }
-                    out.push(cells.iter().map(|c| csv_cell(c, *utf8)).collect());
                 }
+                *next = Some((row, at));
             }
         }
-        work.made((out.len() - before) as u64);
+        self.files.work().made((out.len() - before) as u64);
         Ok(())
     }
 

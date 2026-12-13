@@ -599,7 +599,7 @@
  "feature.preview_data.a1": "Il ne se lit pas, ou il dépasse 512 Ko et a été tronqué. La source est affichée à la place; corrigez l’erreur ou ouvrez-le avec {edit}.",
  "feature.preview_data.q2": "Est-il sûr de prévisualiser une base de données dans laquelle un autre programme écrit?",
  "feature.preview_data.q3": "Pourquoi un certificat est-il affiché en jaune?",
- "feature.preview_data.try4": "Placez le curseur sur un fichier SQLite (.db, .sqlite) : ses tables sont listées avec leur nombre de lignes; cliquez sur le nom d’une table pour voir son schéma et ses premières lignes. Un fichier Parquet a un bouton Schema sous ses lignes.",
+ "feature.preview_data.try4": "Allez sur un fichier SQLite (.db, .sqlite) : un onglet par table avec toutes les lignes, et Schéma avec les types des colonnes. Un fichier Parquet montre ses 200 premières lignes et son schéma (application terminal : toutes les lignes).",
  "feature.preview_diagrams.q1": "Faut-il installer draw.io, Graphviz ou Mermaid?",
  "feature.preview_diagrams.q2": "Pourquoi certaines formes draw.io s’affichent-elles comme de simples rectangles?",
  "feature.preview_diagrams.q3": "PlantUML ne dessine jamais; le bouton dit Afficher le rendu.",
