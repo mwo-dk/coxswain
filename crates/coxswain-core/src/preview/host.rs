@@ -1,14 +1,15 @@
 //! What an app holds for one open preview: the session, the arena its views are written into,
-//! the last view's state, and when the user last did something. The host stops a session after
-//! [`IDLE`] with no user input and reopens it, at its state, on the next input; a session
-//! stopped by a cap stays stopped until the user presses Open again.
+//! the last view's state, and when the user last did something. The host stops a session that
+//! idles ([`Preview::idles`]: plugins, not trusted code) after [`IDLE`] with no user input and
+//! reopens it, at its state, on the next input; a session stopped by a cap stays stopped until
+//! the user presses Open again.
 //!
 //! Time comes in as an argument (`now`), so the apps pass `Instant::now()` and tests pass
 //! instants of their own: no test waits.
 
 use std::time::{Duration, Instant};
 
-use super::{Arena, Error, Event, Files, Kind, Next, Offer, Preview, Want};
+use super::{Arena, Error, Event, Files, Kind, Next, Offer, Preview, Source, Want};
 
 /// How long a session lives with no user input (a key, a click, a scroll; ticks do not count).
 pub const IDLE: Duration = Duration::from_secs(5 * 60);
@@ -34,6 +35,8 @@ pub struct Host<P: Preview> {
     state: Vec<u8>,
     used: Instant,
     generation: u32,
+    /// A proposal or a file pick waits for the user: the session must not idle away under it.
+    waiting: bool,
 }
 
 impl<P: Preview> Host<P> {
@@ -51,12 +54,23 @@ impl<P: Preview> Host<P> {
             state: Vec::new(),
             used: now,
             generation: 0,
+            waiting: false,
         })
     }
 
     /// The kind of view the session chose.
-    pub fn kind(&self) -> Kind {
+    pub fn view_kind(&self) -> Kind {
         self.chosen
+    }
+
+    /// What the file was read as (the reader's kind, `viewers::detect_any` for built-ins).
+    pub fn file_kind(&self) -> &str {
+        &self.kind
+    }
+
+    /// The files handed to the session, the picked ones included.
+    pub fn files(&self) -> &Files {
+        &self.files
     }
 
     /// The session, while it runs.
@@ -87,7 +101,8 @@ impl<P: Preview> Host<P> {
     }
 
     /// Takes a user event. After an idle stop, a user event first reopens the session at the
-    /// last state, then goes to it; a tick on a stopped session is [`Next::Same`].
+    /// last state, then goes to it, and the answer is at least [`Next::View`] (every block has
+    /// a new revision); a tick on a stopped session is [`Next::Same`].
     pub fn event(&mut self, event: Event<'_>, now: Instant) -> Result<Next, Error> {
         if !event.is_input() && self.session.is_none() {
             return Ok(Next::Same);
@@ -95,12 +110,22 @@ impl<P: Preview> Host<P> {
         if event.is_input() {
             self.used = now;
         }
-        self.live()?;
+        if let Event::Picked(_) = event {
+            self.waiting = false;
+        }
+        let reopened = self.live()?;
         let r = self
             .session
             .as_mut()
             .map_or(Err(Error::Stopped), |s| s.event(event));
-        self.capped(r)
+        self.answer(r, reopened)
+    }
+
+    /// The file the user picked after [`Next::PickFile`] (none when cancelled): it becomes the
+    /// next file number, and the session gets [`Event::Picked`].
+    pub fn picked(&mut self, source: Option<Source>, now: Instant) -> Result<Next, Error> {
+        let n = source.map(|s| self.files.add(s));
+        self.event(Event::Picked(n), now)
     }
 
     /// Writes the session's view into the arena and hands it to `draw`; none while stopped.
@@ -109,20 +134,21 @@ impl<P: Preview> Host<P> {
         let session = self.session.as_ref()?;
         let mut out = std::mem::take(&mut self.arena).recycle();
         session.view(&mut out);
-        debug_assert!(
-            out.state.len() <= super::MAX_STATE,
-            "a view's state is at most 64 KiB"
-        );
-        // The view's state becomes the host's; the old buffer goes back into the arena.
-        std::mem::swap(&mut self.state, &mut out.state);
         let r = draw(&out);
+        // The view's state becomes the host's; the old buffer goes back into the arena. A state
+        // over the limit is not kept: a reopen then starts afresh.
+        std::mem::swap(&mut self.state, &mut out.state);
+        if self.state.len() > super::MAX_STATE {
+            self.state.clear();
+        }
         self.arena = out.recycle();
         Some(r)
     }
 
-    /// Fetches part of a large block and hands the chunk to `draw`. A scroll is user input: after
-    /// an idle stop it reopens the session and fails with [`Error::Stale`], since every block
-    /// now has a new revision; the app takes the view again and fetches anew.
+    /// Fetches part of a large block for the user (a scroll) and hands the chunk to `draw`. It
+    /// is user input: after an idle stop it reopens the session and fails with
+    /// [`Error::Stale`], since every block now has a new revision; the app takes the view again
+    /// and fetches anew.
     pub fn fetch<R>(
         &mut self,
         block: u32,
@@ -135,6 +161,28 @@ impl<P: Preview> Host<P> {
         if self.live()? {
             return Err(Error::Stale);
         }
+        self.chunk(block, revision, want, draw)
+    }
+
+    /// Fetches with no user action (a redraw, a count grown on a tick): it neither keeps the
+    /// session alive nor wakes it, and fails with [`Error::Stopped`] while it is stopped.
+    pub fn refetch<R>(
+        &mut self,
+        block: u32,
+        revision: u32,
+        want: Want,
+        draw: impl FnOnce(&Arena<'_>) -> R,
+    ) -> Result<R, Error> {
+        self.chunk(block, revision, want, draw)
+    }
+
+    fn chunk<R>(
+        &mut self,
+        block: u32,
+        revision: u32,
+        want: Want,
+        draw: impl FnOnce(&Arena<'_>) -> R,
+    ) -> Result<R, Error> {
         let r = self
             .session
             .as_mut()
@@ -162,18 +210,22 @@ impl<P: Preview> Host<P> {
     /// Tells the session what the user decided about its proposal.
     pub fn decided(&mut self, saved: bool, now: Instant) -> Result<Next, Error> {
         self.used = now;
-        self.live()?;
+        self.waiting = false;
+        let reopened = self.live()?;
         let r = self
             .session
             .as_mut()
             .map_or(Err(Error::Stopped), |s| s.decided(saved));
-        self.capped(r)
+        self.answer(r, reopened)
     }
 
-    /// Stops the session when the user has done nothing for [`IDLE`]; true when it stopped it.
-    /// The apps call it from a timer.
+    /// Stops a session that idles when the user has done nothing for [`IDLE`] and nothing waits
+    /// for the user; true when it stopped it. The apps call it from a timer.
     pub fn idle(&mut self, now: Instant) -> bool {
-        if self.session.is_none() || now.saturating_duration_since(self.used) < IDLE {
+        let Some(session) = &self.session else {
+            return false;
+        };
+        if !session.idles() || self.waiting || now.saturating_duration_since(self.used) < IDLE {
             return false;
         }
         self.session = None;
@@ -181,11 +233,13 @@ impl<P: Preview> Host<P> {
         true
     }
 
-    /// Open again, after a cap stopped the session: a new session at the last state.
+    /// Open again: a new session at the last state, after a cap or an idle stop (also the way
+    /// to wake one without an event). The app takes the view again.
     pub fn open_again(&mut self, now: Instant) -> Result<(), Error> {
         self.used = now;
         if self.session.is_none() {
-            self.reopen()?;
+            let r = self.reopen();
+            self.capped(r)?;
         }
         Ok(())
     }
@@ -196,7 +250,10 @@ impl<P: Preview> Host<P> {
         match self.stop {
             None => Ok(false),
             Some(Stop::Capped(_)) => Err(Error::Stopped),
-            Some(Stop::Idle) => self.reopen().map(|()| true),
+            Some(Stop::Idle) => {
+                let r = self.reopen();
+                self.capped(r).map(|()| true)
+            }
         }
     }
 
@@ -208,6 +265,19 @@ impl<P: Preview> Host<P> {
         self.stop = None;
         self.generation += 1;
         Ok(())
+    }
+
+    /// An answer to the user: a reopened session always gives a view, and a proposal or a pick
+    /// waits for the user.
+    fn answer(&mut self, r: Result<Next, Error>, reopened: bool) -> Result<Next, Error> {
+        let r = match self.capped(r) {
+            Ok(Next::Same) if reopened => Ok(Next::View),
+            r => r,
+        };
+        if let Ok(Next::Propose(_) | Next::PickFile(_)) = r {
+            self.waiting = true;
+        }
+        r
     }
 
     /// A session that passed a cap is dropped, and stays stopped.
@@ -232,6 +302,9 @@ mod tests {
     }
 
     impl Preview for Steps {
+        fn idles(&self) -> bool {
+            true
+        }
         fn open(
             _: Files,
             _: &str,
@@ -257,6 +330,13 @@ mod tests {
             match event {
                 Event::Step(_, Step::By(n)) => self.at = self.at.saturating_add_signed(n),
                 Event::Press("cap", _) => return Err(Error::Capped("fuel".into())),
+                Event::Press("save", _) => {
+                    return Ok(Next::Propose(super::super::Proposal {
+                        summary: "a line".into(),
+                        change: super::super::Change::Append(1),
+                    }));
+                }
+                Event::Press("compare", _) => return Ok(Next::PickFile("older".into())),
                 _ => return Ok(Next::Same),
             }
             Ok(Next::View)
@@ -404,5 +484,76 @@ mod tests {
         h.open_again(t0).unwrap();
         assert_eq!(h.stopped(), None);
         assert_eq!(current(&mut h), Some(3), "back where the user was");
+    }
+
+    /// Trusted code: idles never, so a long first pass finishes.
+    struct Trusted;
+
+    impl Preview for Trusted {
+        fn open(_: Files, _: &str, _: &Offer, _: Option<&[u8]>) -> Result<(Self, Kind), Error> {
+            Ok((Trusted, Kind::Blocks))
+        }
+        fn open_text(_: Files, _: &str) -> Result<Self, Error> {
+            Ok(Trusted)
+        }
+        fn event(&mut self, _: Event<'_>) -> Result<Next, Error> {
+            Ok(Next::Same)
+        }
+        fn view<'s>(&'s self, _: &mut Arena<'s>) {}
+        fn fetch(&mut self, _: u32, _: u32, _: Want) -> Result<(), Error> {
+            Ok(())
+        }
+        fn chunk<'s>(&'s self, _: &mut Arena<'s>) {}
+        fn text(&mut self, _: u64, _: &mut String) -> Result<Option<u64>, Error> {
+            Ok(None)
+        }
+    }
+
+    #[test]
+    fn trusted_sessions_never_idle() {
+        let t0 = Instant::now();
+        let mut h: Host<Trusted> =
+            Host::open(Files::default(), "t", Offer::terminal("en-GB", 80, 24), t0).unwrap();
+        assert!(!h.idle(t0 + IDLE * 100));
+        assert!(h.session().is_some());
+    }
+
+    #[test]
+    fn a_reopened_session_answers_with_a_view() {
+        let t0 = Instant::now();
+        let mut h = host(t0);
+        assert!(h.idle(t0 + IDLE));
+        // The session itself would answer Same; the app must still take the new view.
+        assert_eq!(h.event(Event::Follow("x"), t0 + IDLE).unwrap(), Next::View);
+        assert_eq!(h.event(Event::Follow("x"), t0 + IDLE).unwrap(), Next::Same);
+    }
+
+    #[test]
+    fn a_proposal_or_a_pick_waits_for_the_user() {
+        let t0 = Instant::now();
+        let mut h = host(t0);
+        assert!(matches!(h.event(Event::Press("save", None), t0).unwrap(), Next::Propose(_)));
+        assert!(!h.idle(t0 + IDLE * 2), "the user is reading the difference");
+        h.decided(false, t0 + IDLE * 2).unwrap();
+        assert!(h.idle(t0 + IDLE * 3));
+
+        let mut h = host(t0);
+        h.event(Event::Press("compare", None), t0).unwrap();
+        assert!(!h.idle(t0 + IDLE * 2), "the file dialog is open");
+        let n = h.picked(Some(super::super::Source::Path("older.json".into())), t0).unwrap();
+        assert_eq!(n, Next::Same);
+        assert_eq!(h.files().len(), 1);
+        assert_eq!(h.files().source(0), Some(super::super::Source::Path("older.json".into())));
+        assert!(h.idle(t0 + IDLE));
+    }
+
+    #[test]
+    fn a_refetch_neither_keeps_alive_nor_wakes() {
+        let t0 = Instant::now();
+        let mut h = host(t0);
+        h.refetch(1, 0, Want::Lines(0..1), |_| ()).unwrap();
+        assert!(h.idle(t0 + IDLE), "a refetch is no input");
+        assert!(matches!(h.refetch(1, 0, Want::Lines(0..1), |_| ()), Err(Error::Stopped)));
+        assert_eq!(h.stopped(), Some(&Stop::Idle));
     }
 }

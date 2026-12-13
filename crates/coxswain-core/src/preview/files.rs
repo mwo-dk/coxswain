@@ -4,7 +4,7 @@
 
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 /// Where one file comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13,17 +13,17 @@ pub enum Source {
     Path(PathBuf),
 }
 
-/// The files handed to a session. Cheap to clone: the host keeps a copy to reopen a session it
-/// stopped.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// The files handed to a session. A clone shares the list: the host keeps one to reopen a
+/// session it stopped, and a file the user picks ([`Files::add`]) is seen by both.
+#[derive(Debug, Clone, Default)]
 pub struct Files {
-    sources: Arc<[Source]>,
+    sources: Arc<RwLock<Vec<Source>>>,
 }
 
 impl Files {
-    pub fn new(sources: impl Into<Arc<[Source]>>) -> Files {
+    pub fn new(sources: impl Into<Vec<Source>>) -> Files {
         Files {
-            sources: sources.into(),
+            sources: Arc::new(RwLock::new(sources.into())),
         }
     }
 
@@ -32,17 +32,28 @@ impl Files {
         Files::new([Source::Path(path.into())])
     }
 
+    fn list(&self) -> std::sync::RwLockReadGuard<'_, Vec<Source>> {
+        self.sources.read().unwrap_or_else(|e| e.into_inner())
+    }
+
     pub fn len(&self) -> u32 {
-        self.sources.len() as u32
+        self.list().len() as u32
     }
 
     pub fn is_empty(&self) -> bool {
-        self.sources.is_empty()
+        self.list().is_empty()
     }
 
     /// Where file `n` comes from; none when the session was handed no such file.
-    pub fn source(&self, n: u32) -> Option<&Source> {
-        self.sources.get(n as usize)
+    pub fn source(&self, n: u32) -> Option<Source> {
+        self.list().get(n as usize).cloned()
+    }
+
+    /// Adds a file the user picked for the session; its number.
+    pub fn add(&self, source: Source) -> u32 {
+        let mut list = self.sources.write().unwrap_or_else(|e| e.into_inner());
+        list.push(source);
+        list.len() as u32 - 1
     }
 
     /// A reader of file `n`, from its start.

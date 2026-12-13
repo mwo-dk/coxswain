@@ -235,7 +235,8 @@ pub enum Error {
     NothingProposed,
     /// The session passed a cap and is stopped; it does not reopen by itself.
     Capped(String),
-    /// The session is stopped by a cap: only [`Host::open_again`] starts it.
+    /// The session is not running: stopped by a cap (only [`Host::open_again`] starts it), or,
+    /// for [`Host::refetch`], stopped while idle.
     Stopped,
     /// A short message for the user.
     Failed(String),
@@ -300,6 +301,13 @@ pub trait Preview: Sized {
     fn decided(&mut self, _saved: bool) -> Result<Next, Error> {
         Ok(Next::Same)
     }
+
+    /// Whether the host stops this session after [`IDLE`] with no user input. Trusted code
+    /// (built-ins, bragd's adapter) has no caps and runs on (a long first pass finishes);
+    /// plugins idle.
+    fn idles(&self) -> bool {
+        false
+    }
 }
 
 /// Every kind of preview the apps open. One arm a preview; the parts of #1325 add theirs.
@@ -311,7 +319,7 @@ pub enum Session {
 
 /// A preview the app still draws itself, by its kind (`viewers::detect_any`). It writes empty
 /// views and has nothing to fetch.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Legacy {
     pub kind: String,
     pub files: Files,
@@ -346,7 +354,7 @@ impl Preview for Legacy {
     }
     fn view<'s>(&'s self, _: &mut Arena<'s>) {}
     fn fetch(&mut self, _: u32, _: u32, _: Want) -> Result<(), Error> {
-        Err(Error::Stale)
+        Err(Error::Failed("nothing to fetch".into()))
     }
     fn chunk<'s>(&'s self, _: &mut Arena<'s>) {}
     fn text(&mut self, _: u64, _: &mut String) -> Result<Option<u64>, Error> {
@@ -401,6 +409,11 @@ impl Preview for Session {
     fn decided(&mut self, saved: bool) -> Result<Next, Error> {
         match self {
             Session::Legacy(s) => s.decided(saved),
+        }
+    }
+    fn idles(&self) -> bool {
+        match self {
+            Session::Legacy(s) => s.idles(),
         }
     }
 }
