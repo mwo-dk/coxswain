@@ -75,7 +75,7 @@ jobs:
         timeout-minutes: 10
         with:
           # mercurial, subversion, cvs: the tests of their repositories (vcs, remote) run with them.
-          packages: libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev mercurial subversion cvs
+          packages: libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev mercurial subversion cvs xvfb
 
       # Jujutsu, for Fetch and Pull against a jj repository (tests/vcs_remote.rs): not in apt.
       - name: Jujutsu
@@ -121,6 +121,30 @@ jobs:
           npm run build
 
       - run: cargo test --workspace --locked
+      # The sealed web view (Netron, draw.io; later plugins) on this system's own engine
+      # (WebKitGTK, WKWebView, WebView2): a probe in one must read what its session serves, by
+      # range too, and reach nothing else; Netron and draw.io must draw in one
+      # (gui/src-tauri/src/sealed_check.rs). The app runs in a home of its own.
+      - name: Sealed web view
+        shell: bash
+        timeout-minutes: 20
+        run: |
+          cargo build -p coxswain-gui --locked
+          home="$RUNNER_TEMP/sealed-home"
+          mkdir -p "$home/.config" "$home/.cache" "$home/.local/share"
+          export HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share"
+          export COXSWAIN_SEALED_CHECK="$RUNNER_TEMP/sealed.json" WEBKIT_DISABLE_DMABUF_RENDERER=1
+          app=target/debug/coxswain-gui
+          # perl's alarm stops a hung web view: macOS has no timeout(1).
+          limit=(perl -e 'alarm shift; exec @ARGV' 300)
+          code=0
+          case "$RUNNER_OS" in
+            Linux) xvfb-run -a dbus-run-session -- "${limit[@]}" "$app" || code=$? ;;
+            Windows) "${limit[@]}" "$app.exe" || code=$? ;;
+            *) "${limit[@]}" "$app" || code=$? ;;
+          esac
+          cat "$COXSWAIN_SEALED_CHECK" || echo "no report"
+          exit "$code"
       # FAT32 and exFAT keep coarser times than NTFS: an archive written anew there must still
       # be dated after the old one. Two small virtual disks, made, tested on and taken off.
       - name: Archive dates on FAT32 and exFAT

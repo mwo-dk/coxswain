@@ -13,6 +13,7 @@ shown in part.
 
 - [How to use it](#how-to-use-it)
 - [What a preview never does](#what-a-preview-never-does)
+- [Sealed web views](#sealed-web-views)
 - [Speed](#speed)
 - [Limits](#limits)
 - [Settings and config.toml](#settings-and-configtoml)
@@ -47,6 +48,9 @@ open it outside the pane:
   file that holds a page is served as plain text whatever its name, so a `.pdf` that is really a
   web page shows its text and runs nothing. Only a file that starts the way a PDF does (`%PDF-`) opens in the PDF viewer;
   every other answer carries a sandbox that lets nothing in it run.
+- **Let a viewer reach past its own file.** Netron and draw.io's viewer run in a [sealed web
+  view](#sealed-web-views), which reads only what that preview serves it and sends nothing
+  anywhere.
 - **Write next to your files.** Tool results, LaTeX's auxiliary files and LibreOffice's profile
   go to the cache folder. Containers see your folders read-only. The only things that write are
   extracting an archive, when you press **Ctrl+E**, and Make PDF searchable, Convert video or
@@ -106,6 +110,34 @@ open it outside the pane:
 Nothing else: every library (Mermaid, KaTeX, SheetJS, draw.io's viewer, Netron, Graphviz, …) ships inside
 the app, and previews of every kind are blocked from the web.
 
+## Sealed web views
+
+Netron's model graphs ([Neural networks](neural-networks.md)) and draw.io's diagrams
+([Diagrams](diagrams.md#what-you-see)) are drawn by their own programs, written for a web page, in the
+desktop app's web view. Each preview of one runs in a **sealed web view**: a frame of its own
+that can read only what that preview serves it and can send nothing anywhere. The terminal app
+has no web view; it shows these files as it did before.
+
+| What the frame gets | How |
+|---|---|
+| Its viewer's own page, scripts and styles | Served by the app from inside itself, at addresses of this one preview only |
+| The file previewed | Served read-only at an address of this preview, whole or a range at a time; Netron reads a model up to 512 MB |
+| Files beside it (a model's weights, external data) | Only when the viewer asks, only from inside the file's folder (no link out of it), at most 64, each added by the app |
+| The diagram (draw.io) | Sent by the app as a message |
+
+| What the frame cannot do | Why |
+|---|---|
+| Fetch, load or send anything on the network, or from another preview's addresses | Its content security policy allows scripts, styles, pictures, fonts and fetches from this preview's addresses alone, and no frames, workers, forms or base address |
+| Reach the app's page, its calls or its files | The frame is sandboxed to scripts alone: it has no origin, so no storage, no access to the page around it, and none of the app's calls, which only the app's own page can make |
+| Go to another page | The sandbox lets it open no window and move no page but its own; the app keeps every frame on its own pages (WebKit asks the app for each frame; on Windows, WebView2's frames are held by the app's own policy, which lets a frame load only the app's addresses) |
+| Leave a trace | Nothing is cached, and the addresses stop answering when the preview closes |
+
+The same frame and policy hold on every system's web view: WebKitGTK (Linux and the BSDs),
+WKWebView (macOS) and WebView2 (Windows). Each pull request's checks run a probe in a sealed web
+view on Linux, macOS and Windows that reads what it is served and tries every way out it knows
+(a fetch, a picture, a script, a style sheet, a font, a socket, a form, a pop-up, a new page,
+WebRTC) to a listener on the same machine; the check fails if the listener hears anything.
+
 ## Speed
 
 - The pane waits 80 ms after the cursor stops before it loads, so holding an arrow key stays
@@ -161,6 +193,12 @@ except the tools on [Previews made by tools](tools.md), which read it and write 
 cache. A repository among the downloads cannot make git run its programs either. What a file
 *is* still matters when you press **Enter**: that opens it in its program (on Windows through
 the shell itself, so nothing in its name is read as a command).
+
+#### Can Netron or draw.io send a model or diagram anywhere?
+
+No. Each runs in a [sealed web view](#sealed-web-views): it reads only the file it is shown (and
+a model's own weights from its folder), and its policy lets it connect nowhere else. A link in
+Netron's side panel does nothing.
 
 #### Why are pictures from the web missing in a Markdown preview?
 

@@ -62,7 +62,8 @@ sentences](../search/diagrams.md).)
 
 ## What you see
 
-- **draw.io:** the diagram on white, with its toolbar; a file with several pages gets a tab per
+- **draw.io:** the diagram on white, with its toolbar, drawn by draw.io's viewer in a [sealed
+  web view](safety.md#sealed-web-views) that reads nothing but the diagram and reaches nothing; a file with several pages gets a tab per
   page above it, named after the page. A `.drawio.svg` or `.drawio.png` shows the diagram inside
   it the same way. With [Export draw.io diagrams](../files/drawio-export.md) on, the grid view
   shows each diagram's first page as its thumbnail.

@@ -1,9 +1,10 @@
 <script>
   import { untrack } from "svelte";
   import { ui, tab, item, keyOf, lineHistory, openHistory, openGitView, switchBranch, newBranch, remoteRun, gitTool, openGitConfig, makeSearchable, makeExport, openSpace, convertMedia, resortSoon, convertEbook, transcribe, isSpeech } from "./app.svelte.js";
-  import { pageUrl, renderPptx, renderDrawio, drawioPages, renderMarkdown, renderMermaid, highlight, highlightOff, renderDocx, readSheet, renderNotebook, loadFont, clean, parseData, calendar, contacts, renderGraphviz, renderAsciidoc, readParquet } from "./renderers.js";
+  import { pageUrl, renderPptx, drawioPages, renderMarkdown, renderMermaid, highlight, highlightOff, renderDocx, readSheet, renderNotebook, loadFont, clean, parseData, calendar, contacts, renderGraphviz, renderAsciidoc, readParquet } from "./renderers.js";
   import { invoke, convertFileSrc, basename, size, date, age, ageColor, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, CONVERTER, LOCKED, NEEDS_COPY, diskSeen, isOldPicture, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
   import { BomView, ProvenanceView, ChessView, NetronView, GoView } from "./views.js";
+  import SealedFrame from "./SealedFrame.svelte";
   import PluginView from "./PluginView.svelte";
   import CopyLine from "./CopyLine.svelte";
   import DiskNext from "./DiskNext.svelte";
@@ -192,22 +193,27 @@
   /** A hex dump shows this much (read_text). */
   const HEX_LIMIT = 64 * 1024;
 
-  /** Draws a draw.io diagram into the element, again when it changes; its pages are the tabs
-   *  above it, which pick the page through the viewer kept here. */
-  let drawioViewer = null;
+  /** A draw.io diagram, drawn by draw.io's viewer in a sealed web view (SealedFrame): the XML
+   *  goes to it by message once it is ready; its pages are the tabs above it, which pick the page
+   *  the same way. */
   let drawioPage = $state(0);
-  function drawioView(el, xml) {
-    const draw = (x) => {
+  let drawioShown = $state(false);
+  let drawioError = $state("");
+  let drawioReply = null;
+  function drawioMessage(m, reply, xml) {
+    if (!m.drawio) return;
+    if (m.ready) {
+      drawioReply = reply;
       drawioPage = 0;
-      drawioViewer = null;
-      renderDrawio(el, x).then((v) => (drawioViewer = v), (err) => (el.textContent = String(err?.message ?? err)));
-    };
-    draw(xml);
-    return { update: draw };
+      drawioShown = false;
+      drawioError = "";
+      reply({ xml });
+    } else if (m.shown) drawioShown = true;
+    else if (typeof m.error === "string") drawioError = m.error;
   }
   function showPage(i) {
     drawioPage = i;
-    drawioViewer?.selectPage?.(i);
+    drawioReply?.({ page: i });
   }
   /** Markdown, Mermaid and data files: show the rendered result or tree, or the source. Kept across files. */
   const source = $derived(ui.previewSource === true);
@@ -1134,7 +1140,10 @@
             {/each}
           </div>
         {/if}
-        <div class="drawio" use:drawioView={rich.drawio}></div>
+        {#if drawioError}<p class="more">{drawioError}</p>{/if}
+        <div class="drawio" data-shown={drawioShown || undefined}>
+          {#key rich.drawio}<SealedFrame viewer="drawio" title={e.name} onmessage={(m, reply) => drawioMessage(m, reply, rich.drawio)} failed={(err) => (drawioError = err)} />{/key}
+        </div>
       {:else if kind === "image"}
         <div class="media checker"><img src={src(e.path)} alt={e.name} onerror={() => direct && failed(e.path)} /></div>
       {:else if kind === "picture"}
@@ -1407,8 +1416,10 @@
   .drawio {
     isolation: isolate;
     flex: 1;
+    display: flex;
+    flex-direction: column;
     min-height: 240px;
-    overflow: auto;
+    overflow: hidden;
     background: #fff;
     color: #000;
     border-radius: var(--r);
