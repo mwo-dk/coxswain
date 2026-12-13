@@ -5903,5 +5903,6 @@
  "plugin.field_edits": "Zmiany w plikach",
  "plugin.edits_none": "Nigdy ich nie proponuje",
  "plugin.web_missing": "Ta wtyczka daje widok WWW, ale jej pakiet nie ma folderu web/",
- "plugin.web_too_many": "Folder web/ wtyczki mieści najwyżej {files} plików, łącznie {size}, cztery foldery w głąb"
+ "plugin.web_too_many": "Folder web/ wtyczki mieści najwyżej {files} plików, łącznie {size}, cztery foldery w głąb",
+ "plugins.no_pick_here": "Wtyczka prosi o kolejny plik, który na razie może jej dać tylko aplikacja terminalowa"
 }

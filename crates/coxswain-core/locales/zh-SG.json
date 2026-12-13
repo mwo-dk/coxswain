@@ -5620,5 +5620,6 @@
  "plugin.field_edits": "文件修改",
  "plugin.edits_none": "从不建议",
  "plugin.web_missing": "此插件提供网页视图，但其软件包没有 web/ 文件夹",
- "plugin.web_too_many": "插件的 web/ 文件夹最多包含 {files} 个文件，共 {size}，深四层文件夹"
+ "plugin.web_too_many": "插件的 web/ 文件夹最多包含 {files} 个文件，共 {size}，深四层文件夹",
+ "plugins.no_pick_here": "插件要求另一个文件，目前只有终端应用能提供"
 }

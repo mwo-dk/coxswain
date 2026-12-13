@@ -20,6 +20,7 @@
 //! | `huge-read` | asks to read 2 MiB at once |
 //! | `files` | file 0 whole as bytes, a picture and media, which the apps read themselves |
 //! | `text-forever`, `text-stuck` | text for Find and Ask that never ends: an empty one with a cursor one on each time, or the same cursor |
+//! | `nag`, `pick`, `bidi`, `big-tiles` | a proposal on every tick; a file asked for; direction characters; tiles past what is kept |
 //! | `reads` | reads past the end and an unknown file, and says what it got |
 //!
 //! The well-behaved views are built with the SDK's helpers; the misbehaving ones build the
@@ -161,6 +162,21 @@ impl Plugin for Sample {
                 v.child(root, "", 3, 0, Block::Picture(PictureBlock { width: 2, height: 2, source: PictureSource::File((0, all, "image/png".into())), alt: "file 0".into(), regions: vec![] }));
                 v.child(root, "", 4, 0, Block::Media(MediaBlock { file: 0, range: all, mime: "audio/ogg".into(), alt: "file 0".into() }));
             }
+            "nag" => {
+                v.block(1, 0, note("busy"));
+                v.busy(true);
+            }
+            "pick" => {
+                v.block(1, 0, buttons(vec![button("pick", "Compare with another file")]));
+            }
+            "bidi" => {
+                v.block(1, 0, note("evil\u{202E}txt.exe"));
+                v.status("\u{2066}status");
+                v.ask("Delete\u{202E}all?", vec!["Yes\u{202E}".into()]);
+            }
+            "big-tiles" => {
+                v.block(1, 0, Block::Picture(PictureBlock { width: 4096, height: 4096, source: PictureSource::Tiles(Some(2048)), alt: String::new(), regions: vec![] }));
+            }
             "busy" => {
                 v.block(1, 0, note(&format!("ticks {}", self.ticks)));
                 v.busy(true);
@@ -220,6 +236,12 @@ impl Plugin for Sample {
                 self.ticks += 1;
                 Reply::View
             }
+            // Asks the user something on every tick and message: never let through.
+            Event::Tick | Event::Message(_) if self.what == "nag" => Reply::Propose(Proposal { summary: "now".into(), change: Change::Append(1) }),
+            Event::Press((id, _)) if id == "pick" => Reply::PickFile("Another file".into()),
+            Event::Press((id, _)) if id == "slow" => loop {
+                std::hint::black_box(0u8);
+            },
             Event::Message(m) => Reply::Message(m.to_uppercase()),
             _ => Reply::Same,
         })
@@ -266,8 +288,20 @@ impl Plugin for Sample {
             }
             ("pager", Want::Page(n)) => {
                 let mut v = ViewBuilder::new("page");
-                v.block(10 + n as u32, 0, note(&format!("page {}", n + 1)));
+                let root = v.block(10 + n as u32, 0, split(false));
+                v.child(root, "", 20 + n as u32, 0, note(&format!("page {}", n + 1)));
+                v.child(root, "", 30 + n as u32, 0, text(exact(1), ""));
                 chunk(Got::Page(v.finish()))
+            }
+            ("pager", Want::Lines(_)) => chunk(Got::Lines(vec![plain("a line of a page")])),
+            ("big-tiles", Want::Tile(_)) => {
+                // A 2,048-pixel tile padded to 20 MiB: within a tile's limits, past what is kept.
+                let mut png = PNG[..16].to_vec();
+                png.extend(2048u32.to_be_bytes());
+                png.extend(2048u32.to_be_bytes());
+                png.extend(&PNG[24..]);
+                png.resize(20 << 20, 0);
+                chunk(Got::Tile(png))
             }
             _ => return Err("nothing to fetch".into()),
         })

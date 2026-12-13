@@ -5808,5 +5808,6 @@
  "plugin.field_edits": "Změny souborů",
  "plugin.edits_none": "Nikdy žádné nenavrhuje",
  "plugin.web_missing": "Tento modul dává webové zobrazení, ale jeho balíček nemá složku web/",
- "plugin.web_too_many": "Složka web/ modulu obsahuje nejvýš {files} souborů, celkem {size}, do hloubky čtyř složek"
+ "plugin.web_too_many": "Složka web/ modulu obsahuje nejvýš {files} souborů, celkem {size}, do hloubky čtyř složek",
+ "plugins.no_pick_here": "Modul žádá o další soubor, který mu zatím umí dát jen aplikace pro terminál"
 }

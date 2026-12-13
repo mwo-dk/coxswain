@@ -5707,5 +5707,6 @@
  "plugin.field_edits": "Wijzigingen in bestanden",
  "plugin.edits_none": "Stelt er nooit een voor",
  "plugin.web_missing": "Deze plug-in geeft een webweergave, maar het pakket heeft geen map web/",
- "plugin.web_too_many": "De map web/ van een plug-in bevat hoogstens {files} bestanden, {size} in totaal, vier mappen diep"
+ "plugin.web_too_many": "De map web/ van een plug-in bevat hoogstens {files} bestanden, {size} in totaal, vier mappen diep",
+ "plugins.no_pick_here": "De plug-in vraagt om nog een bestand, dat voorlopig alleen de terminal-app kan geven"
 }

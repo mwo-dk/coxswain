@@ -5707,5 +5707,6 @@
  "plugin.field_edits": "Änderungen an Dateien",
  "plugin.edits_none": "Schlägt nie welche vor",
  "plugin.web_missing": "Dieses Plugin liefert eine Webansicht, aber sein Paket hat keinen Ordner web/",
- "plugin.web_too_many": "Der Ordner web/ eines Plugins enthält höchstens {files} Dateien, insgesamt {size}, vier Ordner tief"
+ "plugin.web_too_many": "Der Ordner web/ eines Plugins enthält höchstens {files} Dateien, insgesamt {size}, vier Ordner tief",
+ "plugins.no_pick_here": "Das Plugin bittet um eine weitere Datei, die ihm bisher nur die Terminal-App geben kann"
 }

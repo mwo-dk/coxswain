@@ -5620,5 +5620,6 @@
  "plugin.field_edits": "檔案修改",
  "plugin.edits_none": "從不建議",
  "plugin.web_missing": "此外掛程式提供網頁檢視，但其套件沒有 web/ 資料夾",
- "plugin.web_too_many": "外掛程式的 web/ 資料夾最多包含 {files} 個檔案，共 {size}，深四層資料夾"
+ "plugin.web_too_many": "外掛程式的 web/ 資料夾最多包含 {files} 個檔案，共 {size}，深四層資料夾",
+ "plugins.no_pick_here": "外掛程式要求另一個檔案，目前只有終端應用程式能提供"
 }

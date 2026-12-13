@@ -664,7 +664,14 @@ fn plugin_name(host: &Host<Session>) -> Option<String> {
 fn sealed(host: &mut Host<Session>) -> Res<(String, String)> {
     let (root, beside) = match host.session() {
         #[cfg(feature = "plugins")]
-        Some(Session::Plugin(l)) => (crate::sealed::Root::Folder(l.web_folder().to_path_buf()), None),
+        Some(Session::Plugin(l)) => {
+            // The package's own web/ folder, never a link to another (install writes none).
+            let web = l.web_folder();
+            if !std::fs::symlink_metadata(web).is_ok_and(|m| m.is_dir()) {
+                return Err("the plugin's web/ folder is not a folder of its own".into());
+            }
+            (crate::sealed::Root::Folder(web.to_path_buf()), None)
+        }
         _ => return Err("no web view for this preview".into()),
     };
     let files = host.files().clone();

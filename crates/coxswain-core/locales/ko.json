@@ -5609,5 +5609,6 @@
  "plugin.field_edits": "파일 변경",
  "plugin.edits_none": "제안하지 않음",
  "plugin.web_missing": "이 플러그인은 웹 보기를 제공하지만 패키지에 web/ 폴더가 없습니다",
- "plugin.web_too_many": "플러그인의 web/ 폴더에는 파일 {files}개, 총 {size}, 폴더 깊이 4까지 담을 수 있습니다"
+ "plugin.web_too_many": "플러그인의 web/ 폴더에는 파일 {files}개, 총 {size}, 폴더 깊이 4까지 담을 수 있습니다",
+ "plugins.no_pick_here": "플러그인이 다른 파일을 요청하지만 아직은 터미널 앱만 줄 수 있습니다"
 }

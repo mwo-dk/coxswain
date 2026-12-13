@@ -5718,5 +5718,6 @@
  "plugin.field_edits": "Changes to files",
  "plugin.edits_none": "Never proposes any",
  "plugin.web_missing": "This plugin gives a web view, but its package has no web/ folder",
- "plugin.web_too_many": "A plugin's web/ folder holds at most {files} files, {size} in all, four folders deep"
+ "plugin.web_too_many": "A plugin's web/ folder holds at most {files} files, {size} in all, four folders deep",
+ "plugins.no_pick_here": "The plugin asks for another file, which only the terminal app can give it so far"
 }

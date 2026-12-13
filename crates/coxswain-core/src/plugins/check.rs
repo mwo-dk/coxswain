@@ -438,6 +438,12 @@ fn tile(p: &mut Problems, d: &[u8]) {
     if wd == 0 || ht == 0 || wd > MAX_PICTURE_SIDE || ht > MAX_PICTURE_SIDE || u64::from(wd) * u64::from(ht) > MAX_PICTURE_PIXELS {
         p.add(|| format!("a tile of {wd} by {ht} pixels, at most {MAX_PICTURE_SIDE} a side and 64 megapixels"));
     }
+    // More bytes than its pixels can need, at 16 bits a channel of four channels and with what
+    // compression can add: padding the apps would keep for nothing.
+    let need = u64::from(ht) * (1 + 8 * u64::from(wd)) * 101 / 100 + 64 * 1024;
+    if d.len() as u64 > need {
+        p.add(|| format!("a tile of {} bytes for {wd} by {ht} pixels", d.len()));
+    }
 }
 
 /// A proposed change: its summary, and a new file's name plain (no separator, `..` or nothing).

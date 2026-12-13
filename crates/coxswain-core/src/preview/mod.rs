@@ -172,9 +172,10 @@ pub enum Event<'e> {
 }
 
 impl Event<'_> {
-    /// Whether the event is the user's (everything but a tick): it keeps the session alive.
+    /// Whether the event is the user's (everything but a tick, and a message the web frame's own
+    /// script sends): it keeps the session alive.
     pub fn is_input(&self) -> bool {
-        !matches!(self, Event::Tick)
+        !matches!(self, Event::Tick | Event::Message(_))
     }
 }
 

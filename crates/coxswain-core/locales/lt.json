@@ -5805,5 +5805,6 @@
  "plugin.field_edits": "Failų pakeitimai",
  "plugin.edits_none": "Niekada nesiūlo",
  "plugin.web_missing": "Šis papildinys pateikia žiniatinklio rodinį, bet jo pakete nėra aplanko web/",
- "plugin.web_too_many": "Papildinio aplanke web/ yra ne daugiau kaip {files} failų, iš viso {size}, keturių aplankų gylio"
+ "plugin.web_too_many": "Papildinio aplanke web/ yra ne daugiau kaip {files} failų, iš viso {size}, keturių aplankų gylio",
+ "plugins.no_pick_here": "Papildinys prašo dar vieno failo, kurį kol kas gali duoti tik terminalo programa"
 }

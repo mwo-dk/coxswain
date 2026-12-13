@@ -5805,5 +5805,6 @@
  "plugin.field_edits": "Canvis en fitxers",
  "plugin.edits_none": "Mai no en proposa cap",
  "plugin.web_missing": "Aquest connector dona una vista web, però el seu paquet no té carpeta web/",
- "plugin.web_too_many": "La carpeta web/ d’un connector té com a molt {files} fitxers, {size} en total, quatre carpetes de fondària"
+ "plugin.web_too_many": "La carpeta web/ d’un connector té com a molt {files} fitxers, {size} en total, quatre carpetes de fondària",
+ "plugins.no_pick_here": "El connector demana un altre fitxer, que de moment només l’aplicació de terminal li pot donar"
 }

@@ -5805,5 +5805,6 @@
  "plugin.field_edits": "Cambios en archivos",
  "plugin.edits_none": "Nunca propone ninguno",
  "plugin.web_missing": "Este complemento da una vista web, pero su paquete no tiene carpeta web/",
- "plugin.web_too_many": "La carpeta web/ de un complemento tiene como mucho {files} archivos, {size} en total, cuatro carpetas de profundidad"
+ "plugin.web_too_many": "La carpeta web/ de un complemento tiene como mucho {files} archivos, {size} en total, cuatro carpetas de profundidad",
+ "plugins.no_pick_here": "El complemento pide otro archivo, que por ahora solo la aplicación de terminal puede darle"
 }

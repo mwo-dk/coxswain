@@ -5707,5 +5707,6 @@
  "plugin.field_edits": "Failimuudatused",
  "plugin.edits_none": "Ei paku kunagi",
  "plugin.web_missing": "See plugin annab veebivaate, kuid selle paketil pole kausta web/",
- "plugin.web_too_many": "Plugina kaustas web/ on kuni {files} faili, kokku {size}, neli kausta sügavuti"
+ "plugin.web_too_many": "Plugina kaustas web/ on kuni {files} faili, kokku {size}, neli kausta sügavuti",
+ "plugins.no_pick_here": "Plugin küsib veel üht faili, mida praegu saab talle anda ainult terminalirakendus"
 }

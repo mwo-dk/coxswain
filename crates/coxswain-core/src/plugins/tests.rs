@@ -145,7 +145,7 @@ fn every_block_comes_through_drawn_by_the_app() {
     l.fetch(1, 0, Want::Page(1)).unwrap();
     let mut a = Arena::default();
     l.chunk(&mut a);
-    assert_eq!(texts(&a), ["page 2"]);
+    assert!(texts(&a).contains(&"page 2".to_string()));
     drop(a);
     let (_f, l) = live("grid");
     let mut a = Arena::default();
@@ -315,6 +315,78 @@ fn a_proposal_needs_edits_and_waits_for_the_user() {
     let mut bytes = Vec::new();
     l.proposed(0, &mut bytes).unwrap();
     assert_eq!(bytes, b"x\ty\n\n!");
+}
+
+/// Security review of the 0.2 sessions: what a plugin may not do without the user.
+#[test]
+fn nothing_asks_the_user_on_a_tick_or_a_frames_message() {
+    let (_f, r) = open_with("nag", &terminal(), &Limits::default(), true);
+    let mut l = r.unwrap().0;
+    assert_eq!(l.event(Event::Tick).unwrap(), Next::Same, "no proposal on a tick");
+    assert!(!Event::Message("x").is_input() && !Event::Tick.is_input(), "neither keeps a session alive");
+}
+
+#[test]
+fn a_cheap_tick_still_empties_the_fuel_store() {
+    let (_f, r) = open_with("nag", &terminal(), &Limits::default(), true);
+    let mut l = r.unwrap().0;
+    let mut n = 0;
+    while l.event(Event::Tick).is_ok() {
+        n += 1;
+        assert!(n <= 2001, "a tick takes at least a twentieth of a call's fuel");
+    }
+    assert!(n >= 1900, "{n}");
+}
+
+#[test]
+fn a_file_is_asked_for_only_where_it_can_be_picked_and_in_the_plugins_name() {
+    let (_f, r) = open_with("pick", &terminal(), &Limits::default(), false);
+    let mut l = r.unwrap().0;
+    let Next::PickFile(p) = l.event(Event::Press("pick", None)).unwrap() else { panic!() };
+    assert!(p.starts_with("Sample reader"), "{p}");
+    let (_f, r) = open_with("pick", &Offer::desktop("en-GB", 800, 600), &Limits::default(), false);
+    let mut l = r.unwrap().0;
+    assert!(matches!(l.event(Event::Press("pick", None)), Err(PE::Failed(_))), "the desktop app has no picker for it yet");
+}
+
+#[test]
+fn direction_characters_never_reach_the_apps_and_a_question_names_the_plugin() {
+    let (_f, l) = live("bidi");
+    let mut a = Arena::default();
+    l.view(&mut a);
+    for t in texts(&a) {
+        assert!(!t.chars().any(content::unsafe_char), "{t:?}");
+    }
+    let q = a.head.ask.as_ref().unwrap();
+    assert!(a.str(&q.question).starts_with("Sample reader"), "{}", a.str(&q.question));
+    assert!(a.str(&a.head.status).starts_with("Sample reader"));
+}
+
+#[test]
+fn what_the_apps_keep_of_one_block_is_bounded() {
+    let (_f, mut l) = live("big-tiles");
+    let fetched = (0..5).take_while(|i| l.fetch(1, 0, Want::Tile(0, *i, 0)).is_ok()).count();
+    assert_eq!(fetched, 4, "64 MiB kept: the fourth 20 MiB tile passes it, the fifth is refused");
+}
+
+#[test]
+fn a_pages_own_blocks_are_fetched() {
+    let (_f, mut l) = live("pager");
+    l.fetch(1, 0, Want::Page(0)).unwrap();
+    l.fetch(30, 0, Want::Lines(0..1)).unwrap();
+    let mut a = Arena::default();
+    l.chunk(&mut a);
+    assert_eq!(texts(&a), ["a line of a page"]);
+}
+
+#[test]
+fn a_call_after_open_ends_at_two_seconds() {
+    // Fuel for minutes: only the shorter deadline ends the loop.
+    let limits = Limits { fuel: 1_000_000_000_000, ..Limits::default() };
+    let (_f, r) = open_with("table", &terminal(), &limits, false);
+    let mut l = r.unwrap().0;
+    let e = l.event(Event::Press("slow", None)).unwrap_err();
+    assert_eq!(e.to_string(), Error::TimedOut.to_string());
 }
 
 #[test]

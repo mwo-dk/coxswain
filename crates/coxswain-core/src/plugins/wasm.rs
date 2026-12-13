@@ -673,6 +673,8 @@ pub(super) struct Instance {
     pub(super) usage: Usage,
     /// The instance trapped, or ran past a cap: it takes no more calls.
     dead: bool,
+    /// The least the next call takes from the fuel store, whatever it used (`floor`).
+    floor: u64,
 }
 
 impl Plugin {
@@ -688,6 +690,7 @@ impl Plugin {
             tank: limits.fuel.saturating_mul(TANK_CALLS),
             usage: Usage::default(),
             dead: false,
+            floor: 0,
         };
         let pre = self.pre.clone();
         let p = i.run(true, true, move |store, _| pre.instantiate(store))?;
@@ -697,6 +700,17 @@ impl Plugin {
 }
 
 impl Instance {
+    /// The next call takes at least a twentieth of a call's fuel from the store: a call no user
+    /// asked for (a tick, a frame's message) that answers cheaply still empties it in time.
+    pub(super) fn floor(&mut self) {
+        self.floor = self.limits.fuel / 20;
+    }
+
+    /// Each call from now on ends at `d`.
+    pub(super) fn deadline(&mut self, d: Duration) {
+        self.limits.deadline = d;
+    }
+
     /// One call into the plugin: `input` when it is made for the user (it fills the fuel store
     /// up again). Runs on a thread of its own with a known stack, so a deep plugin traps
     /// whatever the caller's stack holds. A trap or a cap leaves the instance dead.
@@ -754,7 +768,7 @@ impl Instance {
         drop(ticked);
         let left = store.get_fuel().unwrap_or(0);
         let w = &mut store.data_mut().wasi;
-        let used = fuel.saturating_sub(left).saturating_add(w.spent);
+        let used = fuel.saturating_sub(left).saturating_add(w.spent).max(std::mem::take(&mut self.floor));
         self.usage = Usage {
             fuel: used,
             // Memories only grow, so what they hold now is the most they held.

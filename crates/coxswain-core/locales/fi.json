@@ -5707,5 +5707,6 @@
  "plugin.field_edits": "Muutokset tiedostoihin",
  "plugin.edits_none": "Ei koskaan ehdota",
  "plugin.web_missing": "Tämä laajennus antaa verkkonäkymän, mutta sen paketissa ei ole web/-kansiota",
- "plugin.web_too_many": "Laajennuksen web/-kansiossa on enintään {files} tiedostoa, yhteensä {size}, neljä kansiota syvä"
+ "plugin.web_too_many": "Laajennuksen web/-kansiossa on enintään {files} tiedostoa, yhteensä {size}, neljä kansiota syvä",
+ "plugins.no_pick_here": "Laajennus pyytää toista tiedostoa, jonka toistaiseksi vain päätesovellus voi antaa"
 }

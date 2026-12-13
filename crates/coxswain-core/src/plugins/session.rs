@@ -77,8 +77,28 @@ pub struct Live {
     view: w::View,
     /// The last fetch: for what, and what came.
     chunk: Option<w::Chunk>,
+    /// The last page fetched of a pager: its large blocks are fetched too.
+    page: Option<w::View>,
+    /// What the apps keep of each large block, by (id, revision): bytes fetched so far.
+    fetched: HashMap<(u32, u32), usize>,
+    /// The app's offer: which app draws it.
+    app: crate::preview::App,
+    /// When the bytes of the last proposal began to be asked for: the whole staging has
+    /// `STAGE_TIME` calls' deadlines.
+    staging: Option<std::time::Instant>,
     _slot: Option<Slot>,
 }
+
+/// What the apps keep of one large block's revision at most (lines, rows, nodes, tiles): past
+/// it, a fetch fails. The apps keep what they fetched until the revision changes.
+pub const MAX_KEPT: usize = 64 * 1024 * 1024;
+/// What the apps keep of all a view's large blocks together at most.
+pub const MAX_KEPT_ALL: usize = 192 * 1024 * 1024;
+/// A call after `open` ends at this, whatever `Limits::deadline` says: the terminal app waits
+/// for each call it makes while it draws.
+pub const CALL_TIME: std::time::Duration = std::time::Duration::from_secs(2);
+/// A proposal's bytes are staged within this many calls' deadlines in all.
+pub const STAGE_TIME: u32 = 15;
 
 impl std::fmt::Debug for Live {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -172,6 +192,10 @@ impl Live {
     /// `open_claimed`, with the plugin given (a package not installed, for `--plugin test`).
     pub fn start(plugin: &super::Plugin, c: &Claim, files: Files, o: &Offer, state: Option<&[u8]>, limits: &Limits, slot: Option<Slot>) -> Result<(Live, Kind), Error> {
         let m = &c.manifest;
+        // On macOS the web view's network is not sealed yet (`gui/src-tauri/src/sealed.rs`,
+        // `no_network`): a plugin is offered blocks only there.
+        let sealed_web = !cfg!(target_os = "macos");
+        let o = &Offer { kinds: if sealed_web { o.kinds } else { &[Kind::Blocks] }, ..o.clone() };
         // A desktop-only plugin in the terminal app opens no session at all.
         let Some(_) = o.choose(&m.kinds) else {
             return Err(Error::Failed(crate::preview::Label::DesktopOnly.text()));
@@ -187,6 +211,9 @@ impl Live {
         }
         let ctx = Ctx { files: files.len(), web: kind == Kind::Web };
         check::view(&view, &ctx, false).map_err(broken)?;
+        let mut view = view;
+        shown_view(&mut view, &m.name);
+        instance.deadline(limits.deadline.min(CALL_TIME));
         let live = Live {
             name: m.name.clone(),
             kinds: m.kinds.clone(),
@@ -199,6 +226,10 @@ impl Live {
             kind,
             view,
             chunk: None,
+            page: None,
+            fetched: HashMap::new(),
+            app: o.app,
+            staging: None,
             _slot: slot,
         };
         Ok((live, kind))
@@ -223,6 +254,10 @@ impl Live {
             kind: Kind::Blocks,
             view: w::View { title: String::new(), blocks: vec![], focus: None, busy: false, ask: None, status: String::new(), state: vec![] },
             chunk: None,
+            page: None,
+            fetched: HashMap::new(),
+            app: crate::preview::App::Terminal,
+            staging: None,
             _slot: None,
         })
     }
@@ -261,21 +296,33 @@ impl Live {
         Ok(out)
     }
 
-    /// An answer to the user (`event`, `decided`), checked; a new view is kept.
-    fn next(&mut self, n: w::Next) -> Result<Next, Error> {
+    /// An answer to the user (`event`, `decided`), checked; a new view is kept. `user`: the
+    /// event was the user's own act (a press, a pick, a choice, an answer); only then may the
+    /// answer ask the user anything (a proposal, a file): never on a tick or a frame's message,
+    /// which would put Compare or a prompt before the user with nothing done.
+    fn next(&mut self, n: w::Next, user: bool) -> Result<Next, Error> {
+        if !user && matches!(n, w::Next::Propose(_) | w::Next::PickFile(_)) {
+            return Ok(Next::Same);
+        }
         Ok(match n {
             w::Next::View(v) => {
                 check::view(&v, &Ctx { files: self.files.len(), web: self.kind == Kind::Web }, false).map_err(broken)?;
                 self.view = v;
+                shown_view(&mut self.view, &self.name);
                 self.chunk = None;
+                self.page = None;
+                // What the apps keep of a revision no longer shown goes with it.
+                let live: std::collections::HashSet<(u32, u32)> = self.view.blocks.iter().map(|b| (b.id, b.revision)).collect();
+                self.fetched.retain(|k, _| live.contains(k));
                 Next::View
             }
             w::Next::Same => Next::Same,
             w::Next::Propose(_) if !self.edits => return Err(Error::Failed(crate::t!("plugins.no_edits", "name" => self.name))),
             w::Next::Propose(p) => {
                 check::proposal(&p).map_err(broken)?;
+                self.staging = None;
                 Next::Propose(Proposal {
-                    summary: p.summary,
+                    summary: crate::preview_keys::button_label(Some(&self.name), &super::content::line(&p.summary)),
                     change: match p.change {
                         w::Change::NewFile((name, n)) => Change::NewFile(name, n),
                         w::Change::Append(n) => Change::Append(n),
@@ -285,7 +332,10 @@ impl Live {
                 })
             }
             w::Next::PickFile(prompt) if prompt.len() > MAX_NAME => return Err(broken(vec![format!("a prompt longer than {MAX_NAME} bytes")])),
-            w::Next::PickFile(prompt) => Next::PickFile(prompt),
+            // The desktop app has no picker for a session's second file yet: it would wait for an
+            // answer that never comes, and the session would never idle.
+            w::Next::PickFile(_) if self.app == crate::preview::App::Desktop => return Err(Error::Failed(crate::t!("plugins.no_pick_here"))),
+            w::Next::PickFile(prompt) => Next::PickFile(crate::preview_keys::button_label(Some(&self.name), &super::content::line(&prompt))),
             w::Next::Reply(r) if r.len() > MAX_MESSAGE || self.kind != Kind::Web => return Err(broken(vec!["a reply longer than 1 MiB, or for no web view".into()])),
             w::Next::Reply(r) => Next::Reply(r),
         })
@@ -509,6 +559,124 @@ fn write_view<'s>(v: &'s w::View, out: &mut Arena<'s>) {
     };
 }
 
+/// `s` as an app may show it: one line, control and direction characters replaced.
+fn shown_line(s: &mut String) {
+    if s.chars().any(super::content::unsafe_char) {
+        *s = super::content::line(s);
+    }
+}
+
+/// A link's target as the user is shown it before it opens: printable ASCII, the rest
+/// percent-encoded, so no character can make one address read as another.
+fn shown_link(s: &mut String) {
+    if s.bytes().any(|b| !(0x21..0x7f).contains(&b)) {
+        let mut out = String::with_capacity(s.len());
+        for b in s.bytes() {
+            if (0x21..0x7f).contains(&b) {
+                out.push(b as char);
+            } else {
+                out.push_str(&format!("%{b:02X}"));
+            }
+        }
+        *s = out;
+    }
+}
+
+/// A span's text as it is shown: as `shown_line`, but a tab is kept (code, columns).
+fn shown_span(s: &mut String) {
+    if s.chars().any(|c| c != '\t' && super::content::unsafe_char(c)) {
+        *s = s.chars().map(|c| if c != '\t' && super::content::unsafe_char(c) { '\u{FFFD}' } else { c }).collect();
+    }
+}
+
+fn shown_lines(ls: &mut [w::Line]) {
+    for l in ls {
+        for s in l.iter_mut() {
+            shown_span(&mut s.text);
+            if let Some(t) = &mut s.link {
+                shown_link(t);
+            }
+        }
+    }
+}
+
+fn shown_all(v: &mut [String]) {
+    v.iter_mut().for_each(shown_line);
+}
+
+/// Every text of a checked view made fit to show, in both apps alike: control and direction
+/// characters replaced (ids, sent back to the plugin, are kept as they are); its question and
+/// status line with the plugin's name first, so neither passes for the app's own.
+fn shown_view(v: &mut w::View, plugin: &str) {
+    shown_line(&mut v.title);
+    shown_line(&mut v.status);
+    if !v.status.is_empty() {
+        v.status = crate::preview_keys::button_label(Some(plugin), &v.status);
+    }
+    if let Some(a) = &mut v.ask {
+        shown_line(&mut a.question);
+        a.question = crate::preview_keys::button_label(Some(plugin), &a.question);
+        shown_all(&mut a.options);
+    }
+    for p in &mut v.blocks {
+        match &mut p.block {
+            w::Block::Note(ls) => shown_lines(ls),
+            w::Block::Fields(fs) => fs.iter_mut().for_each(|f| {
+                shown_line(&mut f.name);
+                shown_line(&mut f.value);
+            }),
+            w::Block::Table(t) => shown_all(&mut t.columns),
+            w::Block::Tree(t) => shown_all(&mut t.columns),
+            w::Block::Picture(pic) => {
+                shown_line(&mut pic.alt);
+                pic.regions.iter_mut().for_each(|r| shown_line(&mut r.tip));
+            }
+            w::Block::Grid(g) => {
+                g.cells.iter_mut().for_each(|c| shown_line(&mut c.symbol));
+                shown_all(&mut g.column_labels);
+                shown_all(&mut g.row_labels);
+            }
+            w::Block::Buttons(b) => b.buttons.iter_mut().for_each(|b| {
+                shown_line(&mut b.label);
+                shown_line(&mut b.key);
+                shown_line(&mut b.prompt);
+            }),
+            w::Block::Choice(c) => {
+                shown_line(&mut c.label);
+                shown_all(&mut c.options);
+            }
+            w::Block::Media(m) => shown_line(&mut m.alt),
+            w::Block::Tabs(t) => shown_all(&mut t.labels),
+            _ => {}
+        }
+    }
+}
+
+/// A chunk's texts made fit to show (a page is done as a view).
+fn shown_chunk(c: &mut w::Chunk) {
+    match &mut c.got {
+        w::Got::Lines(ls) => shown_lines(ls),
+        w::Got::Rows(rows) => rows.iter_mut().for_each(|r| shown_lines(r)),
+        w::Got::Nodes(ns) => ns.iter_mut().for_each(|n| {
+            shown_lines(std::slice::from_mut(&mut n.label));
+            shown_all(&mut n.cells);
+        }),
+        _ => {}
+    }
+}
+
+/// What the apps keep of a chunk, about: its texts and a tile's bytes.
+fn chunk_bytes(c: &w::Chunk) -> usize {
+    let line = |l: &w::Line| l.iter().map(|s| s.text.len() + s.link.as_ref().map_or(0, String::len)).sum::<usize>();
+    match &c.got {
+        w::Got::Lines(ls) => ls.iter().map(line).sum(),
+        w::Got::Rows(rows) => rows.iter().flatten().map(line).sum(),
+        w::Got::Nodes(ns) => ns.iter().map(|n| line(&n.label) + n.cells.iter().map(String::len).sum::<usize>()).sum(),
+        w::Got::Tile(t) => t.len(),
+        w::Got::Page(_) | w::Got::Hits(_) => 0,
+    }
+}
+
 /// The block of the last view a fetch names, by id.
 fn block_of(v: &w::View, id: u32) -> Option<&w::Block> {
     v.blocks.iter().find(|b| b.id == id).map(|b| &b.block)
@@ -527,7 +695,14 @@ impl Preview for Live {
     }
 
     fn event(&mut self, event: Event<'_>) -> Result<Next, Error> {
-        let (input, e, h) = (event.is_input(), event_to(event), self.handle);
+        // Only the user's own acts fill the fuel store and may ask the user anything; a tick, and
+        // a message the web frame's own script sends, are not. A tick costs at least a twentieth
+        // of a call's fuel, so a busy view that answers cheaply still empties the store.
+        let user = matches!(event, Event::Pick(..) | Event::Press(..) | Event::Choose(..) | Event::Answer(_) | Event::Step(..) | Event::Sort(..) | Event::Query(..) | Event::Follow(_) | Event::Picked(_));
+        if matches!(event, Event::Tick | Event::Message(_)) {
+            self.instance.floor();
+        }
+        let (input, e, h) = (user, event_to(event), self.handle);
         if let w::Event::Message(m) | w::Event::Follow(m) = &e
             && m.len() > MAX_MESSAGE
         {
@@ -538,7 +713,7 @@ impl Preview for Live {
             .call(input, move |store, p| p.coxswain_preview_preview().session().call_event(store, h, &e))
             .map_err(stopped)?
             .map_err(|m| Error::Failed(plain_error(&m)))?;
-        self.next(n)
+        self.next(n, user)
     }
 
     fn view<'s>(&'s self, out: &mut Arena<'s>) {
@@ -547,11 +722,16 @@ impl Preview for Live {
     }
 
     fn fetch(&mut self, block: u32, revision: u32, want: Want) -> Result<(), Error> {
-        let Some(b) = self.view.blocks.iter().find(|b| b.id == block) else {
+        let in_page = self.page.as_ref().and_then(|p| p.blocks.iter().find(|b| b.id == block));
+        let Some(b) = self.view.blocks.iter().find(|b| b.id == block).or(in_page) else {
             return Err(Error::Stale);
         };
         if b.revision != revision {
             return Err(Error::Stale);
+        }
+        let kept = self.fetched.get(&(block, revision)).copied().unwrap_or(0);
+        if kept >= MAX_KEPT || self.fetched.values().sum::<usize>() >= MAX_KEPT_ALL {
+            return Err(Error::Failed(format!("more than {} MiB fetched of one block", MAX_KEPT >> 20)));
         }
         let (wt, h) = (want_to(&want), self.handle);
         let asked = wt;
@@ -562,7 +742,19 @@ impl Preview for Live {
             .call(false, move |store, p| p.coxswain_preview_preview().session().call_fetch(store, h, block, revision, wt))
             .map_err(stopped)?
             .map_err(|m| if m == "stale" { Error::Stale } else { Error::Failed(plain_error(&m)) })?;
-        check::chunk(&c, &asked, block_of(&self.view, block), &Ctx { files: self.files.len(), web: false }).map_err(broken)?;
+        let of = block_of(&self.view, block).or_else(|| self.page.as_ref().and_then(|p| block_of(p, block)));
+        check::chunk(&c, &asked, of, &Ctx { files: self.files.len(), web: false }).map_err(broken)?;
+        let mut c = c;
+        shown_chunk(&mut c);
+        *self.fetched.entry((block, revision)).or_default() += chunk_bytes(&c);
+        if let w::Got::Page(p) = &mut c.got {
+            // A page's ids are the session's too: none may name a block of the view.
+            if p.blocks.iter().any(|b| self.view.blocks.iter().any(|v| v.id == b.id)) {
+                return Err(broken(vec!["a page's block has the id of a block of the view".into()]));
+            }
+            shown_view(p, &self.name);
+            self.page = Some(p.clone());
+        }
         self.chunk = Some(c);
         Ok(())
     }
@@ -610,7 +802,7 @@ impl Preview for Live {
         let h = self.handle;
         let (t, next) = self
             .instance
-            .call(cursor == 0, move |store, p| p.coxswain_preview_preview().session().call_text(store, h, cursor))
+            .call(false, move |store, p| p.coxswain_preview_preview().session().call_text(store, h, cursor))
             .map_err(stopped)?
             .map_err(|m| Error::Failed(plain_error(&m)))?;
         if t.len() > MAX_CHUNK {
@@ -627,10 +819,15 @@ impl Preview for Live {
         if !self.edits {
             return Err(Error::NothingProposed);
         }
+        let began = *self.staging.get_or_insert_with(std::time::Instant::now);
+        if began.elapsed() > CALL_TIME * STAGE_TIME {
+            return Err(Error::Capped(format!("{}: the proposed change took longer than {} s to hand over", self.name, (CALL_TIME * STAGE_TIME).as_secs())));
+        }
         let h = self.handle;
+        // The proposal's bytes share one fuel store: staging fills nothing.
         let b = self
             .instance
-            .call(true, move |store, p| p.coxswain_preview_preview().session().call_proposed(store, h, offset, MAX_CHUNK as u32))
+            .call(false, move |store, p| p.coxswain_preview_preview().session().call_proposed(store, h, offset, MAX_CHUNK as u32))
             .map_err(stopped)?
             .map_err(|m| Error::Failed(plain_error(&m)))?;
         if b.len() > MAX_CHUNK {
@@ -647,7 +844,9 @@ impl Preview for Live {
             .call(true, move |store, p| p.coxswain_preview_preview().session().call_decided(store, h, saved))
             .map_err(stopped)?
             .map_err(|m| Error::Failed(plain_error(&m)))?;
-        self.next(n)
+        self.staging = None;
+        // Never another proposal in answer to a decision (`Host::decided` holds that too).
+        self.next(n, false)
     }
 
     fn idles(&self) -> bool {

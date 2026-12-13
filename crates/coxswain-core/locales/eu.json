@@ -5707,5 +5707,6 @@
  "plugin.field_edits": "Fitxategietako aldaketak",
  "plugin.edits_none": "Ez du inoiz proposatzen",
  "plugin.web_missing": "Plugin honek web-ikuspegi bat ematen du, baina bere paketeak ez du web/ karpetarik",
- "plugin.web_too_many": "Plugin baten web/ karpetak gehienez {files} fitxategi ditu, guztira {size}, lau karpeta sakon"
+ "plugin.web_too_many": "Plugin baten web/ karpetak gehienez {files} fitxategi ditu, guztira {size}, lau karpeta sakon",
+ "plugins.no_pick_here": "Pluginak beste fitxategi bat eskatzen du, eta oraingoz terminal-aplikazioak bakarrik eman diezaioke"
 }
