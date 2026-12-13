@@ -48,7 +48,7 @@ use coxswain_core::history::{self, Lasts};
 use coxswain_core::helper::{self, Client};
 use coxswain_core::find::{self, Found, Kind, Off, Row};
 use coxswain_core::index::{self, State};
-use coxswain_core::preview::{Files, Offer, Preview, Session};
+use coxswain_core::preview::{Files, Host, Offer, Session};
 use coxswain_core::tools::Line;
 use coxswain_core::undo::Record;
 use ratatui::crossterm::event::{self, Event, KeyCode as CK, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
@@ -2090,8 +2090,12 @@ impl App {
                     let any = coxswain_core::viewers::detect_any(&e);
                     let (w, h) = terminal::size().unwrap_or((80, 24));
                     let offer = Offer::terminal(coxswain_core::i18n::language(), w.into(), h.into());
-                    match Session::open(Files::path(e.clone()), any, &offer, None) {
-                        Ok((Session::Legacy(_), _)) => self.legacy_view(e, any),
+                    match Host::<Session>::open(Files::path(e.clone()), any, offer, std::time::Instant::now()) {
+                        Ok(h) if matches!(h.session(), Some(Session::Legacy(_))) => self.legacy_view(e, any),
+                        Ok(h) => {
+                            let title = e.file_name().map_or_else(|| e.display().to_string(), |n| n.to_string_lossy().into_owned());
+                            self.open_blocks(Box::new(h), title, None);
+                        }
                         Err(err) => self.status = Some(err.to_string()),
                     }
                 }
@@ -3868,15 +3872,6 @@ impl App {
         if let Some(r) = coxswain_core::facts::text_copy(&e) {
             match r {
                 Ok((text, format)) => return self.view_copy(&text, &e, format),
-                Err(err) => self.status = Some(err),
-            }
-        }
-        // A database, a dBase table or a Parquet file: its tables and first rows, as text.
-        #[cfg(feature = "data")]
-        if matches!(kind, "sqlite" | "parquet") {
-            match coxswain_core::tables::text_copy(&e) {
-                Ok(text) => return self.view_copy(&text, &e, coxswain_core::tables::format(&e).into()),
-                // Not a database after all: the pager shows it as it is.
                 Err(err) => self.status = Some(err),
             }
         }
