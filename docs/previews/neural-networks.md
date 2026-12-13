@@ -89,12 +89,14 @@ a model to ONNX to see it here. GGUF and safetensors files are not drawn either.
 - **Nothing runs.** The facts come from the file's structure, read in Coxswain's own code with a
   cap on everything: how many fields are read, how large one part may be, how many inputs and
   operators are kept. A broken or hostile file gives no facts, not a hang.
-- **Netron runs in a frame of its own.** It is sandboxed to scripts alone: no origin, so it
-  cannot reach the app, its files or its storage. Its policy allows no connection of any kind,
-  so it cannot fetch or send anything. The app hands it the model's bytes, and the files the
-  model names next to it (weights, external data), only from inside the model's folder and at
-  most 64 of them. Nothing comes back from the frame but "drawn" or an error, and no link it asks
-  for is opened.
+- **Netron runs in a sealed web view.** Its frame is sandboxed to scripts alone: no origin, so
+  it cannot reach the app, its other pages, its calls or its storage. The app serves it, at
+  addresses of that one preview only, the model and, when Netron asks, the files the model names
+  next to it (weights, external data), only from inside the model's folder and at most 64 of
+  them, read-only. Its policy lets it load and fetch from those addresses and nothing else, and
+  the app keeps the frame from going to any other page, so nothing it was handed can leave the
+  machine ([Sealed web views](safety.md#sealed-web-views)). Nothing comes back from the frame but
+  "drawn" or an error, and no link it asks for is opened.
 - **What is in the bundle.** `gui/public/vendor/netron` is Netron 9.3.2 (MIT), made by
   `gui/netron/build.mjs` from the release's source with a checked SHA-256: Netron's own view
   and the readers of these four formats, with Coxswain's host in place of Netron's browser

@@ -336,34 +336,6 @@ export function pageUrl(fileUrl, path) {
   return `${u.protocol}//${u.host}/${lead}${parts.join("/")}/${name}?page`;
 }
 
-let drawioReady;
-/** A draw.io diagram drawn into `el` by draw.io's own viewer (gui/public/vendor/drawio), loaded on
- *  first use. It works offline: shapes from draw.io's extra libraries (AWS, Azure, …) that it
- *  would fetch from diagrams.net show as plain boxes. The pages are tabs of the preview, which
- *  picks one with the viewer this returns (`selectPage`). */
-export async function renderDrawio(el, xml) {
-  drawioReady ??= new Promise((ok, fail) => {
-    const local = "vendor/drawio/none";
-    // Every path the viewer would otherwise take from diagrams.net: nothing is fetched from there.
-    Object.assign(window, { STENCIL_PATH: local, SHAPES_PATH: local, STYLE_PATH: local, GRAPH_IMAGE_PATH: local, PROXY_URL: local, DRAW_MATH_URL: local, DRAWIO_LIGHTBOX_URL: local, mxImageBasePath: local, mxBasePath: local, mxLoadResources: false, mxLoadStylesheets: false });
-    const s = document.createElement("script");
-    s.src = "vendor/drawio/viewer-static.min.js";
-    s.onload = () => {
-      // No MathJax here: the viewer would load DRAW_MATH_URL's script, get the app's index.html
-      // back (a SyntaxError) and keep a diagram with maths hidden for good. This is its own
-      // "maths did not load" path: the labels show their TeX as text.
-      window.Editor.MathJaxRender = () => window.Editor.onMathJaxDone();
-      ok();
-    };
-    s.onerror = () => fail(new Error("draw.io viewer"));
-    document.head.append(s);
-  });
-  await drawioReady;
-  el.replaceChildren();
-  const doc = window.mxUtils.parseXml(xml);
-  return new window.GraphViewer(el, doc.documentElement, { nav: true, lightbox: false, toolbar: "zoom layers", "toolbar-nohide": true, "toolbar-position": "top", resize: true, center: true });
-}
-
 /** The names of a draw.io diagram's pages, in order; "" for one without a name. */
 export function drawioPages(xml) {
   const doc = new DOMParser().parseFromString(xml, "text/xml");

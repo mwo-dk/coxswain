@@ -108,6 +108,11 @@
     return () => clearTimeout(timer);
   });
 
+  // The sealed views' self-check, only when the app runs it (gui/src-tauri/src/sealed_check.rs).
+  onMount(() => {
+    invoke("sealed_check").then((plan) => plan && import("./sealedCheck.js").then((m) => m.run(plan)));
+  });
+
   // Closing the window (its button, the window manager's key, Quit): unsaved text in the editor
   // or Compare is asked about first, that window's own question, and the app closes after Save or
   // Don't save; the session is written now, not 600 ms later. A picker just closes.

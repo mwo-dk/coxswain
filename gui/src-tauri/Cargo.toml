@@ -24,6 +24,8 @@ lofty = { version = "0.25.4", optional = true }
 x509-parser = { version = "0.18.1", optional = true }
 plist = { version = "1.10.1", optional = true }
 toml_edit = "0.25.15"
+# The sealed web views' session tokens.
+getrandom = "0.4"
 
 [features]
 # Serve the built frontend (gui/dist) from inside the binary. Without it a plain `cargo build`

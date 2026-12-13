@@ -1,0 +1,1 @@
+| **Netron and draw.io run sealed.** In the desktop app, a model graph and a draw.io diagram are drawn in a sealed web view of their own: it reads only the file shown (and a model's weights beside it), a range at a time, and can reach nothing else, checked on every system's web view. | [Sealed web views](previews/safety.md#sealed-web-views) |
