@@ -5686,5 +5686,14 @@
  "pdf.not_read": "Deze pagina kon niet worden gelezen.",
  "pdf.bytes": "Bytes",
  "preview.archive_waits": "Een groot gecomprimeerd archief: de lijst wordt pas gelezen als u erom vraagt, omdat het daarvoor helemaal wordt uitgepakt.",
- "preview.archive_list": "Inhoud tonen"
+ "preview.archive_list": "Inhoud tonen",
+ "preview.archive": {
+  "one": "{n} item · Ctrl+E pakt uit naar het andere paneel",
+  "other": "{n} items · Ctrl+E pakt uit naar het andere paneel"
+ },
+ "preview.archive_more": {
+  "one": "{n}+ items · Ctrl+E pakt uit naar het andere paneel",
+  "other": "{n}+ items · Ctrl+E pakt uit naar het andere paneel"
+ },
+ "preview.comic_open": "{key} opent hem als een map: kopieer de pagina's eruit naar het andere paneel."
 }

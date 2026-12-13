@@ -135,6 +135,9 @@ folders first. A folder's size is that of the files in it.
 | **s** | Sorts by the next column: *Size*, then *Modified*, each the other way round on the next press; folders stay first |
 | **↑** **↓** **PgUp** **PgDn** **Home** **End** | Move in the tree |
 
+The status line counts them: *5 entries · Ctrl+E extracts to the other pane*. A mailbox and a
+container image say above the tree that **Enter** opens it like a folder, read-only.
+
 Every entry is listed once, as the panel lists it when you open the archive (the list is kept
 and shared with the panels), and only the rows on screen are made, so a folder of 50,000 files
 opens and scrolls as quickly as one of 50. A name the archive gives twice shows once, with the

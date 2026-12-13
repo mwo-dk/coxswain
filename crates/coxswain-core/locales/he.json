@@ -5782,5 +5782,16 @@
  "pdf.not_read": "לא ניתן היה לקרוא את העמוד הזה.",
  "pdf.bytes": "בתים",
  "preview.archive_waits": "ארכיון דחוס גדול: הרשימה שלו נקראת רק כשמבקשים, כי לשם כך יש לפרוס את כולו.",
- "preview.archive_list": "הצגת התוכן"
+ "preview.archive_list": "הצגת התוכן",
+ "preview.archive": {
+  "one": "רשומה אחת · Ctrl+E מחלץ ללוח השני",
+  "other": "{n} רשומות · Ctrl+E מחלץ ללוח השני",
+  "two": "{n} רשומות · Ctrl+E מחלץ ללוח השני"
+ },
+ "preview.archive_more": {
+  "one": "{n}+ רשומות · Ctrl+E מחלץ ללוח השני",
+  "other": "{n}+ רשומות · Ctrl+E מחלץ ללוח השני",
+  "two": "{n}+ רשומות · Ctrl+E מחלץ ללוח השני"
+ },
+ "preview.comic_open": "{key} פותח אותו כמו תיקייה: העתיקו את העמודים שלו ללוח השני."
 }

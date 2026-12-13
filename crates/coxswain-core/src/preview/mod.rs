@@ -481,6 +481,36 @@ impl Preview for Session {
     }
 }
 
+/// What a button asks the app itself to do, by the button's id (`app:settings:<section>`,
+/// `app:copy:<text>`): the app does it and the session hears nothing of it. Only built-in
+/// previews give such buttons; the plugin host refuses ids that start with `app:`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AppAction {
+    /// Open Settings at this section (its `--settings=` name).
+    Settings(String),
+    /// Put this text on the clipboard (an install line), and say so.
+    Copy(String),
+}
+
+impl AppAction {
+    /// The id of a button that asks for `self`.
+    pub fn id(&self) -> String {
+        match self {
+            AppAction::Settings(s) => format!("app:settings:{s}"),
+            AppAction::Copy(t) => format!("app:copy:{t}"),
+        }
+    }
+
+    /// The action a button id asks the app for; none for a session's own button.
+    pub fn of(id: &str) -> Option<AppAction> {
+        let rest = id.strip_prefix("app:")?;
+        if let Some(s) = rest.strip_prefix("settings:") {
+            return Some(AppAction::Settings(s.to_string()));
+        }
+        rest.strip_prefix("copy:").map(|t| AppAction::Copy(t.to_string()))
+    }
+}
+
 /// The texts every preview shares, in the user's language.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Label {
@@ -520,6 +550,15 @@ mod tests {
         assert_eq!(t.choose(&[Kind::Web, Kind::Blocks]), Some(Kind::Blocks));
         assert_eq!(d.choose(&[Kind::Blocks, Kind::Web]), Some(Kind::Web));
         assert_eq!(d.choose(&[Kind::Blocks]), Some(Kind::Blocks));
+    }
+
+    #[test]
+    fn app_actions_round_trip_by_their_ids() {
+        for a in [AppAction::Settings("disk_images".into()), AppAction::Copy("pkg install 7-zip".into())] {
+            assert_eq!(AppAction::of(&a.id()), Some(a));
+        }
+        assert_eq!(AppAction::of("unlock"), None);
+        assert_eq!(AppAction::of("app:other"), None);
     }
 
     #[test]

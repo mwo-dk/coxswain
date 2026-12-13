@@ -5686,5 +5686,14 @@
  "pdf.not_read": "Den här sidan kunde inte läsas.",
  "pdf.bytes": "Byte",
  "preview.archive_waits": "Ett stort komprimerat arkiv: listan läses bara när du ber om det, eftersom hela arkivet då packas upp.",
- "preview.archive_list": "Visa innehållet"
+ "preview.archive_list": "Visa innehållet",
+ "preview.archive": {
+  "one": "{n} post · Ctrl+E packar upp till andra panelen",
+  "other": "{n} poster · Ctrl+E packar upp till andra panelen"
+ },
+ "preview.archive_more": {
+  "one": "{n}+ poster · Ctrl+E packar upp till andra panelen",
+  "other": "{n}+ poster · Ctrl+E packar upp till andra panelen"
+ },
+ "preview.comic_open": "{key} öppnar den som en mapp: kopiera ut sidorna till andra panelen."
 }

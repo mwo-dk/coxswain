@@ -5782,5 +5782,16 @@
  "pdf.not_read": "Šo lapu nevarēja nolasīt.",
  "pdf.bytes": "Baiti",
  "preview.archive_waits": "Liels saspiests arhīvs: tā saraksts tiek nolasīts tikai pēc pieprasījuma, jo tam jāatspiež viss arhīvs.",
- "preview.archive_list": "Rādīt saturu"
+ "preview.archive_list": "Rādīt saturu",
+ "preview.archive": {
+  "one": "{n} ieraksts · Ctrl+E izpako otrā rūtī",
+  "other": "{n} ieraksti · Ctrl+E izpako otrā rūtī",
+  "zero": "{n} ieraksti · Ctrl+E izpako otrā rūtī"
+ },
+ "preview.archive_more": {
+  "one": "{n}+ ieraksti · Ctrl+E izpako otrā rūtī",
+  "other": "{n}+ ieraksti · Ctrl+E izpako otrā rūtī",
+  "zero": "{n}+ ieraksti · Ctrl+E izpako otrā rūtī"
+ },
+ "preview.comic_open": "{key} atver to kā mapi: kopējiet tā lappuses uz otru paneli."
 }

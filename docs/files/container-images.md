@@ -10,7 +10,7 @@ a folder (`--format oci-dir`, `skopeo copy … oci:folder`), whose `index.json` 
 layers, entrypoint and the rest of its configuration. Nothing needs to be installed, and Docker
 or Podman need not run.
 
-<!-- screenshot: gui-container-image.png: the desktop app (Cyber) with rocket-image.tar under the cursor; the preview pane shows its facts (Format docker-archive container image, Tags localhost/rocket:1.0, Platform linux/amd64, Created, Layers, Total size, Entrypoint, Command, Environment, Exposed ports 8080/tcp, Labels) above the tree of its merged layers' files with their sizes and dates -->
+<!-- screenshot: gui-container-image.png: the desktop app (Cyber) with rocket-image.tar under the cursor; the preview pane says Enter opens it like a folder, read-only, shows the tree of its merged layers' files with their sizes and dates, and under it its facts (Format docker-archive container image, Tags localhost/rocket:1.0, Platform linux/amd64, Created, Layers, Total size, Entrypoint, Command, Environment, Exposed ports 8080/tcp, Labels) -->
 *An image saved with podman save: its facts, and the files of its merged layers.*
 
 ## Contents
@@ -31,9 +31,11 @@ or Podman need not run.
 1. Save the image as a file, if it is not one yet: `docker save -o demo.tar demo:1.0`,
    `podman save -o demo.tar demo:1.0`, or an OCI layout with
    `podman save --format oci-archive -o demo-oci.tar demo:1.0`.
-2. Put the cursor on the tar. The desktop app's preview pane shows its facts and, under them,
-   the files of its merged layers as a tree ([Archives in the preview](../previews/media.md#archives));
-   **F3** in the terminal app shows the same full screen, and **Alt+Enter** (Properties) the facts.
+2. Put the cursor on the tar. The desktop app's preview pane says **Enter** opens it like a
+   folder, shows the files of its merged layers as a tree
+   ([Archives in the preview](../previews/media.md#archives)) and its facts under them; **F3** in
+   the terminal app shows the facts above the same tree, full screen, and **Alt+Enter**
+   (Properties) the facts.
 3. **Enter** opens it. The panel title shows the image's path and, in the badge, its tag and
    *Read-only* (`rocket-image.tar [localhost/rocket:1.0 · Read-only]` in the terminal app). Folders inside
    open with **Enter** as usual; `..` at the top leads back out.

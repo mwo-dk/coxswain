@@ -5686,5 +5686,14 @@
  "pdf.not_read": "Ezin izan da orri hau irakurri.",
  "pdf.bytes": "Byteak",
  "preview.archive_waits": "Artxibo konprimitu handia: zerrenda eskatzen duzunean bakarrik irakurtzen da, osorik deskonprimitu behar baita.",
- "preview.archive_list": "Zerrendatu edukia"
+ "preview.archive_list": "Zerrendatu edukia",
+ "preview.archive": {
+  "one": "Sarrera {n} · Ctrl+E beste panelera erauzten du",
+  "other": "{n} sarrera · Ctrl+E beste panelera erauzten du"
+ },
+ "preview.archive_more": {
+  "one": "{n}+ sarrera · Ctrl+E beste panelera erauzten du",
+  "other": "{n}+ sarrera · Ctrl+E beste panelera erauzten du"
+ },
+ "preview.comic_open": "{key}: karpeta bat bezala irekitzen du; kopiatu bere orriak beste panelera."
 }

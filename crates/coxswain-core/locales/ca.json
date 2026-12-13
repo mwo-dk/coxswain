@@ -5782,5 +5782,16 @@
  "pdf.not_read": "No s’ha pogut llegir aquesta pàgina.",
  "pdf.bytes": "Bytes",
  "preview.archive_waits": "Un arxiu comprimit gran: la seva llista només es llegeix quan ho demanes, perquè cal desempaquetar-lo tot.",
- "preview.archive_list": "Llista'n el contingut"
+ "preview.archive_list": "Llista'n el contingut",
+ "preview.archive": {
+  "many": "{n} d'entrades · Ctrl+E les extreu a l'altre plafó",
+  "one": "{n} entrada · Ctrl+E l'extreu a l'altre plafó",
+  "other": "{n} entrades · Ctrl+E les extreu a l'altre plafó"
+ },
+ "preview.archive_more": {
+  "many": "Més de {n} d'entrades · Ctrl+E les extreu a l'altre plafó",
+  "one": "Més de {n} entrada · Ctrl+E les extreu a l'altre plafó",
+  "other": "Més de {n} entrades · Ctrl+E les extreu a l'altre plafó"
+ },
+ "preview.comic_open": "{key} l'obre com una carpeta: copieu-ne les pàgines a l'altre plafó."
 }

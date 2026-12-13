@@ -5590,5 +5590,12 @@
  "pdf.not_read": "このページを読めませんでした。",
  "pdf.bytes": "バイト",
  "preview.archive_waits": "大きな圧縮アーカイブです。一覧を読むと全体を展開するため、求められたときだけ読みます。",
- "preview.archive_list": "中身を一覧表示"
+ "preview.archive_list": "中身を一覧表示",
+ "preview.archive": {
+  "other": "{n} 個の項目 · Ctrl+E で反対パネルに展開"
+ },
+ "preview.archive_more": {
+  "other": "{n} 個以上の項目 · Ctrl+E で反対パネルに展開"
+ },
+ "preview.comic_open": "{key} でフォルダーのように開きます。ページをコピーして反対パネルに取り出せます。"
 }

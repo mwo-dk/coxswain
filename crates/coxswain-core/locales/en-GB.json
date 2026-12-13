@@ -5697,5 +5697,14 @@
  "pdf.not_read": "This page could not be read.",
  "pdf.bytes": "Bytes",
  "preview.archive_waits": "A large compressed archive: its list is read only when you ask, as that unpacks all of it.",
- "preview.archive_list": "List what is inside"
+ "preview.archive_list": "List what is inside",
+ "preview.archive": {
+  "one": "{n} entry · Ctrl+E extracts to the other pane",
+  "other": "{n} entries · Ctrl+E extracts to the other pane"
+ },
+ "preview.archive_more": {
+  "one": "{n}+ entries · Ctrl+E extracts to the other pane",
+  "other": "{n}+ entries · Ctrl+E extracts to the other pane"
+ },
+ "preview.comic_open": "{key} opens it like a folder: copy its pages out to the other panel."
 }

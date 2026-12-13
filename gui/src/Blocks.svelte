@@ -111,6 +111,10 @@
 
   async function send(event) {
     if (gone) return;
+    // A button the app runs itself (core's `preview::AppAction`): the session hears nothing.
+    const id = event?.press?.[0];
+    if (typeof id === "string" && id.startsWith("app:")) return appAction(id.slice(4));
+
     const seq = ++sent;
     if (event !== "tick") asleep = false;
     let r;
@@ -129,6 +133,19 @@
     // shortcut: proposed edits (#1349) and a second file are not drawn yet; their parts add them.
     else if (r.next === "propose") said = r.summary;
     else if (r.next === "pick_file") said = r.prompt;
+  }
+
+  /** `settings:<section>` opens Settings there; `copy:<text>` puts the text on the clipboard. */
+  async function appAction(what) {
+    if (what.startsWith("settings:")) ui.modal = { kind: "settings", section: what.slice(9) };
+    else if (what.startsWith("copy:")) {
+      try {
+        await invoke("copy_text", { text: what.slice(5) });
+        said = t("common.copied");
+      } catch (e) {
+        said = String(e);
+      }
+    }
   }
 
   /** The view before, to tell a new focus or question from the same one again. */

@@ -5686,5 +5686,14 @@
  "pdf.not_read": "Diese Seite konnte nicht gelesen werden.",
  "pdf.bytes": "Bytes",
  "preview.archive_waits": "Ein großes komprimiertes Archiv: Seine Liste wird erst gelesen, wenn Sie es wünschen, da dafür alles entpackt wird.",
- "preview.archive_list": "Inhalt auflisten"
+ "preview.archive_list": "Inhalt auflisten",
+ "preview.archive": {
+  "one": "{n} Eintrag · Ctrl+E entpackt in das andere Fenster",
+  "other": "{n} Einträge · Ctrl+E entpackt in das andere Fenster"
+ },
+ "preview.archive_more": {
+  "one": "{n}+ Einträge · Ctrl+E entpackt in das andere Fenster",
+  "other": "{n}+ Einträge · Ctrl+E entpackt in das andere Fenster"
+ },
+ "preview.comic_open": "{key} öffnet ihn wie einen Ordner: Kopieren Sie seine Seiten ins andere Fenster."
 }

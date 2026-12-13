@@ -5686,5 +5686,14 @@
  "pdf.not_read": "Denne side kunne ikke læses.",
  "pdf.bytes": "Byte",
  "preview.archive_waits": "Et stort komprimeret arkiv: listen læses kun, når du beder om det, da det pakker det hele ud.",
- "preview.archive_list": "Vis indholdet"
+ "preview.archive_list": "Vis indholdet",
+ "preview.archive": {
+  "one": "{n} element · Ctrl+E udpakker til det andet panel",
+  "other": "{n} elementer · Ctrl+E udpakker til det andet panel"
+ },
+ "preview.archive_more": {
+  "one": "{n}+ elementer · Ctrl+E udpakker til det andet panel",
+  "other": "{n}+ elementer · Ctrl+E udpakker til det andet panel"
+ },
+ "preview.comic_open": "{key} åbner den som en mappe: kopiér siderne ud til det andet panel."
 }

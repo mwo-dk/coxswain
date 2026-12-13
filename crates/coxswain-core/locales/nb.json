@@ -5686,5 +5686,14 @@
  "pdf.not_read": "Denne siden kunne ikke leses.",
  "pdf.bytes": "Byte",
  "preview.archive_waits": "Et stort komprimert arkiv: listen leses bare når du ber om det, siden det pakker ut hele arkivet.",
- "preview.archive_list": "Vis innholdet"
+ "preview.archive_list": "Vis innholdet",
+ "preview.archive": {
+  "one": "{n} oppføring · Ctrl+E pakker ut til det andre panelet",
+  "other": "{n} oppføringer · Ctrl+E pakker ut til det andre panelet"
+ },
+ "preview.archive_more": {
+  "one": "{n}+ oppføringer · Ctrl+E pakker ut til det andre panelet",
+  "other": "{n}+ oppføringer · Ctrl+E pakker ut til det andre panelet"
+ },
+ "preview.comic_open": "{key} åpner den som en mappe: kopier sidene ut til det andre panelet."
 }

@@ -5601,5 +5601,12 @@
  "pdf.not_read": "無法讀取此頁。",
  "pdf.bytes": "位元組",
  "preview.archive_waits": "大型壓縮封存檔：只有在你要求時才讀取其清單，因為這需要解壓整個封存檔。",
- "preview.archive_list": "列出內容"
+ "preview.archive_list": "列出內容",
+ "preview.archive": {
+  "other": "{n} 個項目 · Ctrl+E 解壓縮到另一個窗格"
+ },
+ "preview.archive_more": {
+  "other": "{n}+ 個項目 · Ctrl+E 解壓縮到另一個窗格"
+ },
+ "preview.comic_open": "{key} 可像資料夾一樣開啟它：把頁面複製到另一個面板。"
 }

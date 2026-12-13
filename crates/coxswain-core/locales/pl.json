@@ -5878,5 +5878,18 @@
  "pdf.not_read": "Nie udało się odczytać tej strony.",
  "pdf.bytes": "Bajty",
  "preview.archive_waits": "Duże skompresowane archiwum: jego lista jest czytana dopiero na żądanie, bo trzeba je wtedy całe rozpakować.",
- "preview.archive_list": "Pokaż zawartość"
+ "preview.archive_list": "Pokaż zawartość",
+ "preview.archive": {
+  "few": "{n} wpisy · Ctrl+E rozpakowuje do drugiego panelu",
+  "many": "{n} wpisów · Ctrl+E rozpakowuje do drugiego panelu",
+  "one": "{n} wpis · Ctrl+E rozpakowuje do drugiego panelu",
+  "other": "{n} wpisu · Ctrl+E rozpakowuje do drugiego panelu"
+ },
+ "preview.archive_more": {
+  "few": "{n}+ wpisów · Ctrl+E rozpakowuje do drugiego panelu",
+  "many": "{n}+ wpisów · Ctrl+E rozpakowuje do drugiego panelu",
+  "one": "{n}+ wpisów · Ctrl+E rozpakowuje do drugiego panelu",
+  "other": "{n}+ wpisów · Ctrl+E rozpakowuje do drugiego panelu"
+ },
+ "preview.comic_open": "{key} otwiera go jak folder: skopiuj z niego strony do drugiego panelu."
 }

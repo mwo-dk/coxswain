@@ -5782,5 +5782,16 @@
  "pdf.not_read": "Cette page n’a pas pu être lue.",
  "pdf.bytes": "Octets",
  "preview.archive_waits": "Une grande archive compressée : sa liste n’est lue que si vous le demandez, car il faut la décompresser entièrement.",
- "preview.archive_list": "Lister le contenu"
+ "preview.archive_list": "Lister le contenu",
+ "preview.archive": {
+  "many": "{n} entrées · Ctrl+E extrait vers l’autre panneau",
+  "one": "{n} entrée · Ctrl+E extrait vers l’autre panneau",
+  "other": "{n} entrées · Ctrl+E extrait vers l’autre panneau"
+ },
+ "preview.archive_more": {
+  "many": "{n}+ entrées · Ctrl+E extrait vers l’autre panneau",
+  "one": "{n}+ entrées · Ctrl+E extrait vers l’autre panneau",
+  "other": "{n}+ entrées · Ctrl+E extrait vers l’autre panneau"
+ },
+ "preview.comic_open": "{key} l’ouvre comme un dossier : copiez-en les pages vers l’autre panneau."
 }

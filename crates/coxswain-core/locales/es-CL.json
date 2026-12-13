@@ -1060,5 +1060,6 @@
  "viruses.root": "Analizar en busca de virus no se ejecuta como root: sus contenedores también se ejecutarían como root. Ejecuta Coxswain con tu propio usuario.",
  "whisper.no_engine": "Necesita whisper.cpp (whisper-cli) instalado, o podman o docker para su imagen de contenedor; en FreeBSD, los otros BSD e illumos instala whisper.cpp.",
  "whisper.off": "Transcribir el habla está desactivado. Activa Transcribir el habla con Whisper en Configuración → Buscar archivos: primero dice qué descarga y cuánto cuesta.",
- "whisper.off_tui": "Transcribir el habla está desactivado. Activa Transcribir el habla con Whisper en {key} → Buscar archivos: primero dice qué descarga y cuánto cuesta."
+ "whisper.off_tui": "Transcribir el habla está desactivado. Activa Transcribir el habla con Whisper en {key} → Buscar archivos: primero dice qué descarga y cuánto cuesta.",
+ "preview.comic_open": "{key} la abre como una carpeta: copia sus páginas al otro panel."
 }

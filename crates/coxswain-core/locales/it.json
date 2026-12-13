@@ -5782,5 +5782,16 @@
  "pdf.not_read": "Non è stato possibile leggere questa pagina.",
  "pdf.bytes": "Byte",
  "preview.archive_waits": "Un grande archivio compresso: il suo elenco si legge solo quando lo chiedi, perché va decompresso tutto.",
- "preview.archive_list": "Elenca il contenuto"
+ "preview.archive_list": "Elenca il contenuto",
+ "preview.archive": {
+  "many": "{n} voci · Ctrl+E estrae nell’altro pannello",
+  "one": "{n} voce · Ctrl+E estrae nell’altro pannello",
+  "other": "{n} voci · Ctrl+E estrae nell’altro pannello"
+ },
+ "preview.archive_more": {
+  "many": "{n}+ voci · Ctrl+E estrae nell’altro pannello",
+  "one": "{n}+ voci · Ctrl+E estrae nell’altro pannello",
+  "other": "{n}+ voci · Ctrl+E estrae nell’altro pannello"
+ },
+ "preview.comic_open": "{key} lo apre come una cartella: copia le sue pagine nell’altro pannello."
 }

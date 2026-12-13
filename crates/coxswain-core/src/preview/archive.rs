@@ -17,7 +17,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use super::{
-    Arena, Block, Button, Count, Error, Event, Files, Kind, Next, Offer, Preview, Source, Span,
+    AppAction, Arena, Block, Button, Count, Error, Event, Files, Kind, Next, Offer, Preview, Source, Span,
     Step, Target, Want, MAX_LINES, MAX_NODES,
 };
 use crate::archive::{self, Listing};
@@ -46,8 +46,12 @@ const ENTRY_MAX: u64 = 64 * 1024;
 const HEX_ROW: usize = 16;
 /// The most of a compressed tar unpacked to list it when the preview opens.
 const UNPACK_MOST: u64 = 16 * 1024 * 1024;
-/// The largest comic page read out: what one tile may be.
-const PAGE_MAX: u64 = 32 * 1024 * 1024;
+/// The largest comic page read out.
+const PAGE_MAX: u64 = 64 * 1024 * 1024;
+/// The most one tile may be: a larger page is made a smaller PNG.
+const TILE_MAX: usize = 32 * 1024 * 1024;
+/// A page made smaller is at most this many pixels a side.
+const PAGE_SIDE: u32 = 4096;
 
 /// What a node of the tree stands for.
 #[derive(Debug)]
@@ -287,6 +291,10 @@ pub struct Archive {
     locked: bool,
     /// Too large to unpack for a look: listed only with the list button.
     waits: bool,
+    /// Buttons the app runs itself (Settings, copy a line): id and label.
+    app_buttons: Vec<(String, String)>,
+    /// The status line: how many entries.
+    status: String,
     sort: Option<(u32, bool)>,
     /// The tree's revision: a new one for each sort.
     revision: u32,
@@ -327,7 +335,11 @@ impl Archive {
             return;
         }
         match archive::listed(&self.path, &work) {
-            Ok(l) => self.tree = Some(Tree::new(l)),
+            Ok(l) => {
+                let n = l.len();
+                self.status = crate::tn!("preview.archive", n, "n" => n);
+                self.tree = Some(Tree::new(l));
+            }
             Err(e) if e.to_string().contains(archive::LOCKED) => {
                 self.note.push(crate::t!("archive.preview_locked"));
                 self.locked = true;
@@ -382,6 +394,18 @@ fn shown(bytes: &[u8]) -> Vec<String> {
         .collect()
 }
 
+/// The key of an action as the app that asks shows it, from the user's keymap.
+fn keys(offer: &Offer) -> impl Fn(crate::config::Action) -> String {
+    let cfg = crate::config::Config::load().unwrap_or_default();
+    let app = offer.app;
+    move |a| match app {
+        super::App::Terminal => cfg.tty_key(a),
+        super::App::Desktop => cfg.handy_key(a),
+    }
+    .unwrap_or_default()
+    .to_string()
+}
+
 /// The file a session shows: file 0, on the disk.
 fn path_of(files: &Files) -> Result<PathBuf, Error> {
     match files.source(0) {
@@ -407,7 +431,8 @@ impl Preview for Archive {
         let what = if kind == "disk_image" { What::Disk } else { What::Archive };
         let fields = match what {
             What::Disk => crate::disk_image::facts(&path).map(|f| crate::disk_image::lines(&f)).unwrap_or_default(),
-            What::Archive if archive::is_image(&path) => crate::container_image::facts(&path).unwrap_or_default(),
+            // The desktop app shows a file's facts under every preview (`facts::facts`) already.
+            What::Archive if archive::is_image(&path) && offer.app == super::App::Terminal => crate::container_image::facts(&path).unwrap_or_default(),
             What::Archive => vec![],
         };
         let size = std::fs::metadata(&path).map_or(0, |m| m.len());
@@ -424,6 +449,8 @@ impl Preview for Archive {
             note: vec![],
             locked: false,
             waits,
+            app_buttons: vec![],
+            status: String::new(),
             sort: None,
             revision: 0,
             entry: None,
@@ -433,16 +460,35 @@ impl Preview for Archive {
             fetched: None,
         };
         a.list();
+        let key = keys(offer);
+        let open = key(crate::config::Action::Open);
         if what == What::Disk {
+            use crate::disk_image::Next;
             match crate::disk_image::next() {
-                crate::disk_image::Next::TurnOn => a.note.push(crate::t!("disk_image.next_off")),
-                crate::disk_image::Next::Install(Some(line)) => a.note.push(crate::t!("disk_image.next_install", "command" => line)),
-                crate::disk_image::Next::Install(None) => a.note.push(crate::t!("disk_image.next_install_get")),
-                crate::disk_image::Next::Open => {}
+                // The terminal app names its keys; the desktop app has the button.
+                Next::TurnOn if offer.app == super::App::Terminal => a.note.push(crate::t!("disk_image.next_off_tui", "key" => key(crate::config::Action::Settings), "menu" => key(crate::config::Action::ActionMenu))),
+                Next::TurnOn => {
+                    a.note.push(crate::t!("disk_image.next_off"));
+                    a.app_buttons.push((AppAction::Settings("disk_images".into()).id(), crate::t!("disk_image.open_settings")));
+                }
+                Next::Install(Some(line)) => {
+                    a.note.push(crate::t!("disk_image.next_install", "command" => line));
+                    a.app_buttons.push((AppAction::Copy(line).id(), crate::t!("common.copy")));
+                }
+                Next::Install(None) => a.note.push(crate::t!("disk_image.next_install_get")),
+                Next::Open => a.note.push(crate::t!("disk_image.next_open", "key" => open)),
             }
             if a.fields.is_empty() {
                 a.note.push(crate::t!("disk_image.unknown"));
             }
+        } else if archive::is_image(&a.path) || a.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("mbox")) {
+            // Read-only folders: what Enter does with them.
+            a.note.push(crate::t!("disk_image.next_open", "key" => open));
+        }
+        if let Some(tree) = &a.tree {
+            let n = tree.listing.len();
+            let cut = what == What::Disk && crate::disk_image::was_cut(&a.path);
+            a.status = crate::tn!(if cut { "preview.archive_more" } else { "preview.archive" }, n, "n" => n);
         }
         let k = offer.choose(&[Kind::Blocks]).ok_or_else(|| Error::Failed(crate::t!("preview.desktop_only")))?;
         Ok((a, k))
@@ -488,6 +534,7 @@ impl Preview for Archive {
 
     fn view<'s>(&'s self, out: &mut Arena<'s>) {
         out.head.title = self.texts.title.as_str().into();
+        out.head.status = self.status.as_str().into();
         // The parts stacked on the left, top to bottom, with their weights.
         let mut parts: Vec<(u32, u32)> = vec![];
         if !self.fields.is_empty() {
@@ -496,7 +543,7 @@ impl Preview for Archive {
         if !self.note.is_empty() {
             parts.push((NOTE, 1));
         }
-        if self.locked || self.waits {
+        if self.locked || self.waits || !self.app_buttons.is_empty() {
             parts.push((BUTTONS, 1));
         }
         if self.tree.is_some() {
@@ -541,18 +588,21 @@ impl Preview for Archive {
                 }
                 BUTTONS => {
                     let start = out.buttons.len() as u32;
-                    out.buttons.push(if self.waits {
-                        Button { id: LIST.into(), label: self.texts.list.as_str().into(), key: "".into(), enabled: true, prompt: "".into() }
-                    } else {
-                        Button {
+                    if self.waits {
+                        out.buttons.push(Button { id: LIST.into(), label: self.texts.list.as_str().into(), key: "".into(), enabled: true, prompt: "".into() });
+                    } else if self.locked {
+                        out.buttons.push(Button {
                             id: UNLOCK.into(),
                             label: self.texts.unlock.as_str().into(),
                             key: "".into(),
                             enabled: true,
                             prompt: self.texts.unlock_prompt.as_str().into(),
-                        }
-                    });
-                    out.block(BUTTONS, 0, Block::Buttons { buttons: start..start + 1 });
+                        });
+                    }
+                    for (id, label) in &self.app_buttons {
+                        out.buttons.push(Button { id: id.as_str().into(), label: label.as_str().into(), key: "".into(), enabled: true, prompt: "".into() });
+                    }
+                    out.block(BUTTONS, 0, Block::Buttons { buttons: start..out.buttons.len() as u32 });
                 }
                 _ => {
                     let tree = self.tree.as_ref().expect("a tree");
@@ -647,6 +697,9 @@ impl Preview for Archive {
     }
 }
 
+/// A page that wants the comic's password (said in the user's language when shown).
+const LOCKED_PAGE: &str = "locked";
+
 /// A comic: its pictures, a page each.
 #[derive(Debug)]
 pub struct Comic {
@@ -657,6 +710,10 @@ pub struct Comic {
     current: u64,
     /// Why there is no page to show.
     note: Option<String>,
+    /// The status line: what Enter does with it.
+    status: String,
+    /// A locked page's line, the password button's label and its prompt.
+    texts: (String, String, String),
     /// The page read last: its number, bytes (a picture the apps decode), and size in pixels;
     /// or why it cannot be shown.
     page: Option<(u64, Result<(Vec<u8>, u32, u32), String>)>,
@@ -680,7 +737,7 @@ impl Comic {
         let got = match archive::head_in(&inner, PAGE_MAX, self.files.work()) {
             Ok((_, true)) => Err(archive::too_large(name).to_string()),
             Ok((bytes, false)) => picture(&inner, bytes),
-            Err(e) if e.to_string().contains(archive::LOCKED) => Err(crate::t!("archive.preview_locked")),
+            Err(e) if e.to_string().contains(archive::LOCKED) => Err(LOCKED_PAGE.into()),
             Err(e) => Err(e.to_string()),
         };
         self.page = Some((n, got));
@@ -695,7 +752,18 @@ fn picture(inner: &Path, bytes: Vec<u8>) -> Result<(Vec<u8>, u32, u32), String> 
     let r = image::ImageReader::new(std::io::Cursor::new(&bytes)).with_guessed_format().map_err(|e| e.to_string())?;
     if let Some(image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::Gif | image::ImageFormat::WebP) = r.format() {
         let (w, h) = r.into_dimensions().map_err(|e| e.to_string())?;
-        return if fits(w, h) { Ok((bytes, w, h)) } else { Err(crate::t!("pictures.too_large", "width" => w, "height" => h)) };
+        if !fits(w, h) {
+            return Err(crate::t!("pictures.too_large", "width" => w, "height" => h));
+        }
+        if bytes.len() <= TILE_MAX {
+            return Ok((bytes, w, h));
+        }
+        // Larger than a tile may be: made smaller, as a PNG.
+        let img = image::load_from_memory(&bytes).map_err(|e| e.to_string())?;
+        let small = img.thumbnail(PAGE_SIDE, PAGE_SIDE);
+        let mut png = vec![];
+        small.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).map_err(|e| e.to_string())?;
+        return Ok((png, small.width(), small.height()));
     }
     let p = crate::pictures::decode(inner, 0)?;
     let (w, h) = p.image.dimensions();
@@ -720,7 +788,9 @@ impl Preview for Comic {
         };
         let title = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let k = offer.choose(&[Kind::Blocks]).ok_or_else(|| Error::Failed(crate::t!("preview.desktop_only")))?;
-        Ok((Comic { files, path, title, pages, current: 0, note, page: None, tile: false }, k))
+        let status = crate::t!("preview.comic_open", "key" => keys(offer)(crate::config::Action::Open));
+        let texts = (crate::t!("archive.preview_locked"), crate::t!("archive.preview_unlock"), crate::t!("archive.locked_label"));
+        Ok((Comic { files, path, title, pages, current: 0, note, status, texts, page: None, tile: false }, k))
     }
 
     fn open_text(files: Files, kind: &str) -> Result<Self, Error> {
@@ -734,6 +804,11 @@ impl Preview for Comic {
             Event::Step(PAGER, Step::First) => 0,
             Event::Step(PAGER, Step::Last) => last,
             Event::Pick(PAGER, Target::Item(n)) => n.min(last),
+            Event::Press(UNLOCK, Some(password)) if !password.is_empty() => {
+                archive::remember(&self.path, password);
+                self.page = None;
+                return Ok(Next::View);
+            }
             _ => return Ok(Next::Same),
         };
         if to == self.current {
@@ -745,6 +820,7 @@ impl Preview for Comic {
 
     fn view<'s>(&'s self, out: &mut Arena<'s>) {
         out.head.title = self.title.as_str().into();
+        out.head.status = self.status.as_str().into();
         match &self.note {
             Some(note) => {
                 let line = out.line([Span { text: note.as_str().into(), ..Span::default() }]);
@@ -783,6 +859,20 @@ impl Preview for Comic {
                 out.head.title = self.pages[*n as usize].as_str().into();
             }
             Err(_) if self.tile => {}
+            // Locked: what it says, and the password button, stacked.
+            Err(why) if why == LOCKED_PAGE => {
+                out.got = super::Got::Page;
+                let start = out.children.len() as u32;
+                out.children.extend([1, 2]);
+                let s = out.shares.len() as u32;
+                out.shares.extend([50, 50]);
+                out.block(PAGE + *n as u32, 0, Block::Split { across: false, children: start..start + 2, shares: s..s + 2 });
+                let line = out.line([Span { text: self.texts.0.as_str().into(), ..Span::default() }]);
+                out.block(NOTE, 0, Block::Note { lines: line..line + 1 });
+                let b = out.buttons.len() as u32;
+                out.buttons.push(Button { id: UNLOCK.into(), label: self.texts.1.as_str().into(), key: "".into(), enabled: true, prompt: self.texts.2.as_str().into() });
+                out.block(BUTTONS, 0, Block::Buttons { buttons: b..b + 1 });
+            }
             Err(why) => {
                 out.got = super::Got::Page;
                 let line = out.line([Span { text: why.as_str().into(), ..Span::default() }]);
@@ -1022,6 +1112,26 @@ mod tests {
         a.event(Event::Pick(TREE, Target::Node(top[0].1))).unwrap();
         let lines = &a.entry.as_ref().unwrap().lines;
         assert!(lines.len() == 1 && lines[0].starts_with("aææ"), "{:?}", &lines[0][..20.min(lines[0].len())]);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[cfg(feature = "disk_images")]
+    #[test]
+    fn a_disk_image_says_what_next_and_the_desktop_gets_the_settings_button() {
+        let d = folder("disk");
+        let iso = d.join("blank.iso");
+        std::fs::write(&iso, vec![0u8; 4096]).unwrap();
+        crate::disk_image::set_open(false);
+        let (a, _) = Archive::open(Files::path(&iso), "disk_image", &Offer::desktop("en-GB", 800, 600), None).unwrap();
+        assert!(a.tree.is_none(), "not opened like a folder while the option is off");
+        assert!(a.note.contains(&crate::t!("disk_image.next_off")), "{:?}", a.note);
+        let mut v = Arena::default();
+        a.view(&mut v);
+        let ids: Vec<&str> = v.buttons.iter().map(|b| v.str(&b.id)).collect();
+        assert_eq!(ids, [AppAction::Settings("disk_images".into()).id()]);
+        // The terminal app names its keys instead.
+        let (t, _) = Archive::open(Files::path(&iso), "disk_image", &Offer::terminal("en-GB", 80, 24), None).unwrap();
+        assert!(t.app_buttons.is_empty() && t.note.iter().any(|l| l != &crate::t!("disk_image.next_off")), "{:?}", t.note);
         std::fs::remove_dir_all(&d).unwrap();
     }
 

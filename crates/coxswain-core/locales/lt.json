@@ -5782,5 +5782,16 @@
  "pdf.not_read": "Šio puslapio nepavyko perskaityti.",
  "pdf.bytes": "Baitai",
  "preview.archive_waits": "Didelis suglaudintas archyvas: jo sąrašas skaitomas tik paprašius, nes tam reikia išskleisti visą archyvą.",
- "preview.archive_list": "Rodyti turinį"
+ "preview.archive_list": "Rodyti turinį",
+ "preview.archive": {
+  "few": "{n} įrašai · Ctrl+E išskleidžia į kitą sritį",
+  "one": "{n} įrašas · Ctrl+E išskleidžia į kitą sritį",
+  "other": "{n} įrašų · Ctrl+E išskleidžia į kitą sritį"
+ },
+ "preview.archive_more": {
+  "few": "{n}+ įrašų · Ctrl+E išskleidžia į kitą sritį",
+  "one": "{n}+ įrašų · Ctrl+E išskleidžia į kitą sritį",
+  "other": "{n}+ įrašų · Ctrl+E išskleidžia į kitą sritį"
+ },
+ "preview.comic_open": "{key} atveria jį kaip aplanką: nukopijuokite jo puslapius į kitą sritį."
 }

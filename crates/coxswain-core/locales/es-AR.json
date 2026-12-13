@@ -5782,5 +5782,16 @@
  "pdf.not_read": "No se pudo leer esta página.",
  "pdf.bytes": "Bytes",
  "preview.archive_waits": "Un archivo comprimido grande: su lista se lee solo cuando lo pedís, porque eso lo descomprime entero.",
- "preview.archive_list": "Listar el contenido"
+ "preview.archive_list": "Listar el contenido",
+ "preview.archive": {
+  "many": "{n} entradas · Ctrl+E extrae en el otro panel",
+  "one": "{n} entrada · Ctrl+E extrae en el otro panel",
+  "other": "{n} entradas · Ctrl+E extrae en el otro panel"
+ },
+ "preview.archive_more": {
+  "many": "Más de {n} entradas · Ctrl+E extrae en el otro panel",
+  "one": "Más de {n} entrada · Ctrl+E extrae en el otro panel",
+  "other": "Más de {n} entradas · Ctrl+E extrae en el otro panel"
+ },
+ "preview.comic_open": "{key} la abre como una carpeta: copiá sus páginas al otro panel."
 }

@@ -2376,9 +2376,26 @@ impl App {
         self.dialog = Some(Dialog::Preview(Box::new(v)));
     }
 
+    /// What a preview's button asks the app itself to do (`preview::AppAction`). True when it
+    /// left the preview: Settings opened in its place.
+    fn preview_app(&mut self, a: coxswain_core::preview::AppAction) -> bool {
+        match a {
+            coxswain_core::preview::AppAction::Settings(at) => {
+                self.dialog = Some(Dialog::Settings(Box::new(settings::Settings::open(self, &at))));
+                true
+            }
+            coxswain_core::preview::AppAction::Copy(line) => {
+                crate::guide::copy(&line);
+                self.status = Some(t!("guide.copied", "command" => line));
+                false
+            }
+        }
+    }
+
     /// A key in a preview in blocks, and what follows it: its menus, the browser, closing.
     fn preview_key(&mut self, mut v: Box<blocks::Viewer>, key: Key, action: Option<Action>) {
         match v.key(key, action) {
+            blocks::Outcome::Stay if v.take_app().is_some_and(|a| self.preview_app(a)) => {}
             blocks::Outcome::Stay => self.dialog = Some(Dialog::Preview(v)),
             blocks::Outcome::Close => {}
             blocks::Outcome::Browse(url) => {
@@ -5227,7 +5244,9 @@ impl App {
                         Some(Dialog::Preview(mut v)) => match r {
                             PreviewRun::Press(id) => {
                                 v.press(id);
-                                self.dialog = Some(Dialog::Preview(v));
+                                if !v.take_app().is_some_and(|a| self.preview_app(a)) {
+                                    self.dialog = Some(Dialog::Preview(v));
+                                }
                             }
                             PreviewRun::OpenAgain => {
                                 v.open_again();

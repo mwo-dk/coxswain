@@ -95,7 +95,10 @@ both apps: *‹ Page 1 of 24 ›* above the page; **→** or **PgDn** turns to t
 desktop app also has the **‹** and **›** buttons). The terminal app draws the page in half
 blocks, two pixels a cell. The pages are its pictures in the order of their names (`2.jpg`
 before `10.jpg`), and each is read out of the comic into memory when it is shown, with no copy
-on the disk; a page over 32 MB, or one over 16,384 pixels a side, says it is too large, and a locked one *This file is locked with a password.* (open the comic with **Enter** to give the password). PNG, JPEG, GIF and WebP pages
+on the disk; a page over 32 MB is made a smaller PNG (4,096 pixels a side at most), one over
+64 MB or 16,384 pixels a side says it is too large, and a locked one says *This file is locked
+with a password.* with the button *Enter the password*. The status line says *Enter opens it
+like a folder: copy its pages out to the other panel.* PNG, JPEG, GIF and WebP pages
 are shown as they are; a page in another kind of picture (TIFF, BMP and the other old formats) is
 made a PNG first. **Enter** opens it like any zip
 ([Archives as folders](../files/archives.md)): **F5** copies pages out, and pages copied in are
