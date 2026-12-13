@@ -524,7 +524,9 @@ impl<P: Preview> Open<P> {
             match s.save() {
                 Ok(done) => {
                     // The session's own change is what it reads from now on.
-                    self.seen = propose::Seen::of(&self.files);
+                    if let Some(seen) = done.seen {
+                        self.seen = Some(seen);
+                    }
                     (Ok(done.said), Some(done.record))
                 }
                 Err(why) => (Err(why), None),

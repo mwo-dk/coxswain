@@ -676,6 +676,11 @@ impl Viewer {
 
     pub fn key(&mut self, key: Key, action: Option<Action>) -> Outcome {
         if let Some((_, cmp)) = &mut self.proposal {
+            // Quit leaves the preview too, the change discarded.
+            if action == Some(Action::Quit) {
+                self.decide(false);
+                return Outcome::Close;
+            }
             return match cmp.key(key, action) {
                 crate::compare::Outcome::Stay => Outcome::Stay,
                 crate::compare::Outcome::Close => {
@@ -1070,7 +1075,9 @@ impl Viewer {
             match s.save() {
                 Ok(done) => {
                     // The session's own change is what it reads from now on.
-                    self.seen = propose::Seen::of(&self.files);
+                    if let Some(seen) = done.seen {
+                        self.seen = Some(seen);
+                    }
                     self.said = Some(done.said);
                     self.saved = Some(done.record);
                     out = Outcome::Saved;

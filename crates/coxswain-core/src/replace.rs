@@ -620,12 +620,20 @@ pub(crate) fn open_kept(path: &Path) -> std::io::Result<std::fs::File> {
 }
 
 /// Undo: the content of `from` back into the file at `path`, in the folder it was written in,
-/// and only while it is still the very file written then, unchanged since.
-pub(crate) fn write_back(path: &Path, from: &mut dyn std::io::Read, pin: Pin) -> std::io::Result<()> {
+/// and only while it is still the very file written then, unchanged since. `any_file` (a
+/// preview's saved change): another file there with the very content written counts too, as
+/// when a later change to the same file was undone first and wrote it anew.
+pub(crate) fn write_back(path: &Path, from: &mut dyn std::io::Read, pin: Pin, any_file: bool) -> std::io::Result<()> {
     let p = pinned::Place::reopen(path, pin.dir)?;
     // The very file written, with the very content written.
     let Some(sum) = pin.sum else { return Err(pinned::changed()) };
-    let now = same_content(&p, &pin.file, &sum)?;
+    let now = p.stat()?;
+    // A replace wrote at most `edit::MOST`: a file grown past it is not read whole to say so.
+    if !any_file && now.size > edit::MOST {
+        return Err(pinned::changed());
+    }
+    let file = if any_file && now.kind == Entry::File { now.id } else { pin.file };
+    let now = same_content(&p, &file, &sum)?;
     p.rewrite_from(now.id, from).map(drop)
 }
 

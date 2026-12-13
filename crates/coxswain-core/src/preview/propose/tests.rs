@@ -123,6 +123,15 @@ fn a_session_giving_less_or_more_than_it_proposed_stages_nothing() {
         Ok(())
     };
     assert!(stage(&seen, &proposal(Change::Whole(2)), more).is_err());
+    // A byte a call: refused at once, never fetched to the end.
+    let mut calls = 0;
+    let dribble = |at: u64, out: &mut Vec<u8>| -> Result<(), Error> {
+        calls += 1;
+        out.push(b"wxyz"[at as usize]);
+        Ok(())
+    };
+    assert!(stage(&seen, &proposal(Change::Whole(4)), dribble).is_err());
+    assert_eq!(calls, 1);
     let failing = |_: u64, _: &mut Vec<u8>| -> Result<(), Error> { Err(Error::Failed("no".into())) };
     assert!(stage(&seen, &proposal(Change::Whole(2)), failing).is_err());
     assert_eq!((read(&p), d.names()), (b"abc".to_vec(), vec!["a.txt".to_string()]));
@@ -268,4 +277,32 @@ fn a_large_change_is_fetched_in_chunks_and_undone_whole() {
     assert_eq!(std::fs::metadata(&p).unwrap().len(), (old.len() + new.len()) as u64);
     assert_eq!(saved.record.undo(|_| {}).done, 1);
     assert!(read(&p) == old);
+}
+
+#[test]
+fn two_changes_saved_to_one_file_are_undone_one_after_the_other() {
+    let d = Dir::new("twice", false);
+    let (p, seen) = file(&d, "a.txt", b"one");
+    let first = stage(&seen, &proposal(Change::Whole(3)), giving(b"two")).unwrap().save().unwrap();
+    // The session goes on from the file as written.
+    let seen = first.seen.clone().unwrap();
+    let second = stage(&seen, &proposal(Change::Append(4)), giving(b"more")).unwrap().save().unwrap();
+    assert_eq!(read(&p), b"twomore");
+    assert_eq!(second.record.undo(|_| {}).done, 1);
+    assert_eq!(read(&p), b"two");
+    // Written anew by the first undo (another file now, on most file systems): still undone.
+    assert_eq!(first.record.undo(|_| {}).done, 1);
+    assert_eq!(read(&p), b"one");
+}
+
+#[test]
+fn a_file_written_over_right_after_save_is_not_taken_as_the_sessions() {
+    let d = Dir::new("after", false);
+    let (p, seen) = file(&d, "a.txt", b"one");
+    let saved = stage(&seen, &proposal(Change::Whole(3)), giving(b"two")).unwrap().save().unwrap();
+    let seen = saved.seen.unwrap();
+    std::fs::write(&p, b"someone else's, longer").unwrap();
+    let s = stage(&seen, &proposal(Change::Whole(1)), giving(b"x")).unwrap();
+    assert!(s.save().is_err());
+    assert_eq!(read(&p), b"someone else's, longer");
 }

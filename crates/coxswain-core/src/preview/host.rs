@@ -234,6 +234,12 @@ impl<P: Preview> Host<P> {
             .session
             .as_mut()
             .map_or(Err(Error::Stopped), |s| s.decided(saved));
+        // Never another proposal (or a file pick) in answer: a session re-proposing at once
+        // would hold the user in front of its proposals.
+        let r = match r {
+            Ok(Next::Propose(_) | Next::PickFile(_)) => Ok(Next::View),
+            r => r,
+        };
         self.answer(r, reopened)
     }
 
@@ -320,6 +326,8 @@ mod tests {
     struct Steps {
         at: u64,
         opened_with: Option<Vec<u8>>,
+        /// Answers every decision with another proposal.
+        again: bool,
     }
 
     impl Preview for Steps {
@@ -337,6 +345,7 @@ mod tests {
                 Steps {
                     at,
                     opened_with: state.map(<[u8]>::to_vec),
+                    again: false,
                 },
                 offer.choose(&[Kind::Blocks]).unwrap(),
             ))
@@ -345,6 +354,7 @@ mod tests {
             Ok(Steps {
                 at: 0,
                 opened_with: None,
+                again: false,
             })
         }
         fn event(&mut self, event: Event<'_>) -> Result<Next, Error> {
@@ -358,6 +368,10 @@ mod tests {
                     }));
                 }
                 Event::Press("compare", _) => return Ok(Next::PickFile("older".into())),
+                Event::Press("again", _) => {
+                    self.again = true;
+                    return Ok(Next::Propose(super::super::Proposal { summary: "a line".into(), change: super::super::Change::Append(1) }));
+                }
                 _ => return Ok(Next::Same),
             }
             Ok(Next::View)
@@ -385,6 +399,22 @@ mod tests {
         fn text(&mut self, _: u64, _: &mut String) -> Result<Option<u64>, Error> {
             Ok(None)
         }
+        fn decided(&mut self, _: bool) -> Result<Next, Error> {
+            if self.again {
+                return Ok(Next::Propose(super::super::Proposal { summary: "again".into(), change: super::super::Change::Append(1) }));
+            }
+            Ok(Next::Same)
+        }
+    }
+
+    #[test]
+    fn a_decision_is_never_answered_with_another_proposal() {
+        let t0 = Instant::now();
+        let mut h = host(t0);
+        assert!(matches!(h.event(Event::Press("again", None), t0).unwrap(), Next::Propose(_)));
+        assert_eq!(h.decided(false, t0).unwrap(), Next::View);
+        assert!(!h.proposing());
+        assert!(h.event(Event::Step(1, Step::By(1)), t0).is_ok(), "the user is not held");
     }
 
     fn host(t0: Instant) -> Host<Steps> {

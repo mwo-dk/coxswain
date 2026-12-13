@@ -21,7 +21,7 @@ difference in [Compare](../files/compare-files.md), and writes only when you cho
 
 | Change | What it is | Saved as |
 |---|---|---|
-| A new file | A file beside the one previewed: a saved line, an annotated game, an export | A new file under a free name: when the name is taken, `name (2).ext`, `name (3).ext`, … Nothing is written over |
+| A new file | A file beside the one previewed: a saved line, an annotated game, an export | A new file under a free name: when the name is taken, `name (2).ext`, `name (3).ext`, … Nothing is written over (where the disk makes no hard links, as FAT and Windows, Coxswain looks and then renames: a file made at that name in that very instant could be replaced) |
 | Added at the end | Bytes added after the file's end | The file written anew, whole |
 | A part replaced | A range of the file replaced by new bytes | The file written anew, whole |
 | The whole file | The file's whole new content | The file written anew, whole |

@@ -85,12 +85,24 @@ fn no(key: &str) -> String {
 /// A name a new file may have: one plain name, no folder, no `..`, nothing that talks to a
 /// terminal, no longer than a name may be.
 fn plain_name(name: &str) -> bool {
+    // A name Windows keeps for a device, whatever its extension.
+    let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.as_bytes()[3].is_ascii_digit());
     !name.is_empty()
         && name != "."
         && name != ".."
         && name.len() <= 255
-        && !name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | ':'))
+        && !device
+        // Control characters, and the invisible ones that turn or hide text.
+        && !name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | ':' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}'))
         && !name.ends_with(['.', ' '])
+}
+
+/// File 0's folder, where an edit's passing name is written: refused before fetching when the
+/// user may not write there.
+fn folder_writable(seen: &Seen) -> Result<(), String> {
+    if may_write_in(seen.path.parent().unwrap_or(Path::new("."))) { Ok(()) } else { Err(no("propose.no_write")) }
 }
 
 /// Whether file 0 may be changed in place: a plain file of the user's, not read-only, with no
@@ -211,10 +223,12 @@ pub fn stage(seen: &Seen, proposal: &Proposal, fetch: impl FnMut(u64, &mut Vec<u
         }
         Change::Append(len) | Change::Whole(len) => {
             changeable(seen)?;
+            folder_writable(seen)?;
             (*len, seen.path.clone())
         }
         Change::Splice(r, len) => {
             let s = changeable(seen)?;
+            folder_writable(seen)?;
             if r.start > r.end || r.end > s.size {
                 return Err(no("propose.bad_range"));
             }
@@ -290,9 +304,10 @@ fn write_new(seen: &Seen, change: &Change, len: u64, mut fetch: impl FnMut(u64, 
     while at < len {
         buf.clear();
         fetch(at, &mut buf).map_err(|e| e.to_string())?;
-        // Nothing more, or more than asked for: the session does not give what it proposed.
+        // Each call gives a whole chunk (the last what is left): less or more, and the session
+        // does not give what it proposed (nor ties the app up a byte at a time).
         let want = (len - at).min(MAX_CHUNK as u64) as usize;
-        if buf.is_empty() || buf.len() > want {
+        if buf.len() != want {
             return Err(no("propose.short"));
         }
         out.write_all(&buf).map_err(io)?;
@@ -316,6 +331,8 @@ pub struct Saved {
     pub said: String,
     pub path: PathBuf,
     pub record: Record,
+    /// File 0 as written by this Save, for the session's next proposal (none: unchanged).
+    pub seen: Option<Seen>,
 }
 
 impl Staged {
@@ -382,7 +399,7 @@ impl Staged {
         let mut record = Record::new(Kind::New);
         record.done(&self.seen.path, &to);
         let said = t!("propose.made", "name" => crate::meaning::printable(&to.file_name().unwrap_or_default().to_string_lossy()));
-        Ok(Saved { said, path: to, record })
+        Ok(Saved { said, path: to, record, seen: None })
     }
 
     fn replace(&self) -> Result<Saved, String> {
@@ -405,12 +422,27 @@ impl Staged {
             std::io::copy(&mut f, &mut out)?;
             out.0.into_inner().map_err(|e| e.into_error())?.sync_all()
         })();
+        // Closed before the rename: Windows' plain rename refuses a target held open.
+        drop(f);
         if let Err(e) = kept {
             let _ = std::fs::remove_file(&was);
             return Err(io(e));
         }
+        // Everything that can fail is done before the rename: after it, nothing may say "failed"
+        // and take Undo's copy away.
+        let sum = (|| {
+            let mut h = blake3::Hasher::new();
+            std::io::copy(&mut std::fs::File::open(&self.new)?, &mut h)?;
+            Ok::<_, std::io::Error>(h.finalize().to_hex().to_string())
+        })();
+        let (sum, mut from) = match sum.and_then(|s| Ok((s, In(std::fs::File::open(&self.new)?)))) {
+            Ok(v) => v,
+            Err(e) => {
+                let _ = std::fs::remove_file(&was);
+                return Err(io(e));
+            }
+        };
         crate::spill::staging_in(self.seen.path.parent().unwrap_or(Path::new(".")));
-        let mut from = In(std::fs::File::open(&self.new).map_err(io)?);
         let id = match place.rewrite_from(now.id, &mut from) {
             Ok(id) => id,
             Err(e) => {
@@ -418,13 +450,14 @@ impl Staged {
                 return Err(if e.to_string() == t!("pinned.changed") { no("propose.changed") } else { io(e) });
             }
         };
-        let mut h = blake3::Hasher::new();
-        std::io::copy(&mut std::fs::File::open(&self.new).map_err(io)?, &mut h).map_err(io)?;
-        let pin = pinned::Pin { dir: place.dir_id(), file: id, sum: Some(h.finalize().to_hex().to_string()) };
+        let pin = pinned::Pin { dir: place.dir_id(), file: id, sum: Some(sum) };
+        // What the session reads from now on: the file written, as written; another file there
+        // already (written over in this instant) leaves none, so the next Save refuses.
+        let seen = place.stat().ok().filter(|s| s.id.same_file(&id) && s.kind == Entry::File).map(|s| Seen { path: self.seen.path.clone(), stat: Some(s) });
         let mut record = Record::new(Kind::Edit);
         record.done_pinned(&was, &self.seen.path, pin);
         let said = t!("propose.saved", "name" => crate::meaning::printable(&self.seen.path.file_name().unwrap_or_default().to_string_lossy()));
-        Ok(Saved { said, path: self.seen.path.clone(), record })
+        Ok(Saved { said, path: self.seen.path.clone(), record, seen: Some(seen.unwrap_or(Seen { path: self.seen.path.clone(), stat: None })) })
     }
 }
 
