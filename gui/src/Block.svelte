@@ -7,7 +7,9 @@
   import Block from "./Block.svelte";
   import { t } from "./i18n.svelte.js";
   import { keyString } from "./lib.js";
-  import { CHUNK, chunksFor, keyAct, nextSort, symbol, markClasses, countText, treeList, hexLines, unbase64 } from "./blocks.js";
+  import { CHUNK, chunksFor, keyAct, nextSort, symbol, markClasses, countText, treeList, hexLines, unbase64, htmlLines } from "./blocks.js";
+  import { hljs } from "./hl.js";
+  import { load } from "./grammars.js";
 
   /** `depth`: how deep in containers and pages; past `MAX_DEPTH` nothing more is drawn. */
   let { view, index, ctx, depth = 0 } = $props();
@@ -74,8 +76,23 @@
     for (const [a, z] of chunksFor(first, last, b.count?.n ?? 0, s.asked)) {
       s.asked.set(a, z);
       const table = b.type === "table";
-      ctx.fetch(b.id, b.revision, table ? { rows: [a, z] } : { lines: [a, z] }, redraw).then((r) => land(s, r, a, (r) => (table ? r.rows : r.lines) ?? []));
+      ctx.fetch(b.id, b.revision, table ? { rows: [a, z] } : { lines: [a, z] }, redraw).then((r) => {
+        land(s, r, a, (r) => (table ? r.rows : r.lines) ?? []);
+        if (!table && b.language && r?.lines) colour(s, a, r.lines, b.language);
+      });
     }
+  }
+
+  /** A text block's lines in its language, by highlight.js (its grammar loaded the first time):
+   *  each chunk on its own, so a comment opened above the chunk is not known in it. Lines a
+   *  session gave roles of its own (a log's levels) keep them. */
+  async function colour(s, from, lines, lang) {
+    if (lines.some((l) => l.some((x) => x.r !== "plain" || x.l !== undefined))) return;
+    await load(lang).catch(() => {});
+    if (!hljs.getLanguage(lang) || s.dropped) return;
+    const html = htmlLines(hljs.highlight(lines.map((l) => l.map((x) => x.t).join("")).join("\n"), { language: lang, ignoreIllegals: true }).value);
+    html.forEach((h, i) => s.items.set(from + i, Object.assign([...(s.items.get(from + i) ?? [])], { html: h })));
+    version++;
   }
 
   function fetchBytes(first, last) {
@@ -305,7 +322,8 @@
             {#if b.type === "bytes"}
               {#if e.v}<span class="no">{e.v[0]}</span> <span>{e.v[1]}</span> <span class="r-dim">{e.v[2]}</span>{/if}
             {:else}
-              <span class="no">{i + 1}</span>{#if e.v}{@render spans(e.v)}{/if}
+              <!-- highlight.js's HTML: it escapes the text, so nothing in the file is read as HTML. -->
+              <span class="no">{i + 1}</span>{#if e.v?.html !== undefined}<span class="hljs">{@html e.v.html}</span>{:else if e.v}{@render spans(e.v)}{/if}
             {/if}
           </div>
         {/snippet}
@@ -434,7 +452,8 @@
       {#if b.children[shownTab] !== undefined}<div class="tabbody">{#key b.children[shownTab]}<Block {view} index={b.children[shownTab]} {ctx} depth={depth + 1} />{/key}</div>{/if}
     {:else if b.type === "split"}
       <div class="split" class:across={b.across}>
-        {#each b.children as c, i (c)}<div class="part" style:flex="{b.shares[i] ?? 1} 1 0"><Block {view} index={c} {ctx} depth={depth + 1} /></div>{/each}
+        <!-- A share of 0: as much room as the part takes (a row of buttons), no more. -->
+        {#each b.children as c, i (c)}<div class="part" style:flex={b.shares[i] === 0 ? "0 0 auto" : `${b.shares[i] ?? 1} 1 0`}><Block {view} index={c} {ctx} depth={depth + 1} /></div>{/each}
       </div>
     {:else if b.type === "web"}
       <!-- The sealed web view (#1348) mounts here, given as `web` to Blocks.svelte. -->
@@ -508,4 +527,20 @@
   .r-match { color: var(--search-hit-fg); font-weight: bold; }
   .r-warning { color: var(--st-yellow); }
   .r-error { color: var(--st-red); }
+  /* highlight.js tokens, as Preview.svelte colours them (`view::TOKENS`). */
+  .hljs :global(.hljs-keyword),
+  .hljs :global(.hljs-selector-tag),
+  .hljs :global(.hljs-built_in) { color: var(--symlink-fg); }
+  .hljs :global(.hljs-string),
+  .hljs :global(.hljs-attr) { color: var(--git-added-fg); }
+  .hljs :global(.hljs-number),
+  .hljs :global(.hljs-literal) { color: var(--search-hit-fg); }
+  .hljs :global(.hljs-comment) { color: var(--hidden-fg); font-style: italic; }
+  .hljs :global(.hljs-title),
+  .hljs :global(.hljs-function) { color: var(--directory-fg); }
+  .hljs :global(.hljs-type),
+  .hljs :global(.hljs-class) { color: var(--git-modified-fg); }
+  .hljs :global(.hljs-meta) { color: var(--git-renamed-fg); }
+  .hljs :global(.hljs-addition) { color: var(--git-added-fg); background: color-mix(in srgb, var(--git-added-fg) 12%, transparent); }
+  .hljs :global(.hljs-deletion) { color: var(--git-deleted-fg); background: color-mix(in srgb, var(--git-deleted-fg) 12%, transparent); }
 </style>

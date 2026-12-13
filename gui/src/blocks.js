@@ -182,3 +182,27 @@ export function unbase64(s) {
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
 }
+
+/** highlight.js's HTML of several lines, as one HTML string a line: the spans open at a line's
+ *  end are closed there and opened again on the next, so each line stands alone (a comment that
+ *  goes on over three lines is coloured on each). highlight.js escapes the text itself: `<` in
+ *  it comes as `&lt;`, so every `<` here starts one of its tags. */
+export function htmlLines(html) {
+  const out = [];
+  const open = [];
+  let cur = "";
+  for (const m of html.matchAll(/(<span[^>]*>)|(<\/span>)|(\n)|([^<\n]+)/g)) {
+    if (m[1]) {
+      open.push(m[1]);
+      cur += m[1];
+    } else if (m[2]) {
+      open.pop();
+      cur += m[2];
+    } else if (m[3]) {
+      out.push(cur + "</span>".repeat(open.length));
+      cur = open.join("");
+    } else cur += m[4];
+  }
+  out.push(cur + "</span>".repeat(open.length));
+  return out;
+}

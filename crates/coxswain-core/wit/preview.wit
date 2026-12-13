@@ -328,7 +328,8 @@ interface types {
     shown: u32,
   }
 
-  /// Blocks side by side (`across`) or one above another, with their shares of the space.
+  /// Blocks side by side (`across`) or one above another, with their shares of the space; a
+  /// share of 0 is as much room as the block draws in (a row of buttons or a choice).
   record split-block {
     across: bool,
     /// At most 8.

@@ -1087,7 +1087,16 @@ impl Viewer {
                     return;
                 }
                 let sh = part(&view.shares, shares);
-                let cons: Vec<Constraint> = (0..kids.len()).map(|i| sh.get(i).map_or(Constraint::Fill(1), |&s| Constraint::Fill(u16::from(s.max(1))))).collect();
+                // A share of 0: the room the child draws in, one line for a row of buttons or a choice.
+                let cons: Vec<Constraint> = kids
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &k)| match sh.get(i) {
+                        Some(0) if matches!(view.blocks[k].block, B::Buttons { .. } | B::Choice { .. }) => Constraint::Length(1),
+                        Some(&s) => Constraint::Fill(u16::from(s.max(1))),
+                        None => Constraint::Fill(1),
+                    })
+                    .collect();
                 let areas = if *across { Layout::horizontal(cons).split(area) } else { Layout::vertical(cons).split(area) };
                 for (k, a) in kids.into_iter().zip(areas.iter()) {
                     self.framed(buf, pen, view, k, *a, depth + 1);

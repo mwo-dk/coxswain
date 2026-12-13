@@ -230,7 +230,8 @@ pub enum Block {
         children: Range<u32>,
         shown: u32,
     },
-    /// `children` a range of [`Arena::children`], `shares` of [`Arena::shares`] (adding to 100).
+    /// `children` a range of [`Arena::children`], `shares` of [`Arena::shares`] (adding to 100; a share of 0 is as
+    /// much room as the child draws in, a row of buttons).
     Split {
         across: bool,
         children: Range<u32>,

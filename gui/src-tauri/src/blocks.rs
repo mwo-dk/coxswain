@@ -554,6 +554,25 @@ pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, heigh
     .await
 }
 
+/// A command's output in the preview pane, as a text preview (`preview::text`, kind `output`):
+/// `{ arm: "blocks", id, view, help }`, like `preview_open`.
+#[tauri::command]
+pub async fn preview_output(text: String, width: Option<u32>, height: Option<u32>) -> Res<Value> {
+    crate::blocking(move || {
+        let files = Files::new([p::Source::Memory(std::sync::Arc::from(text.into_bytes()))]);
+        let offer = Offer::desktop(coxswain_core::i18n::language(), width.unwrap_or(0), height.unwrap_or(0));
+        let host = Host::<Session>::open(files, "output", offer, Instant::now()).map_err(|e| e.to_string())?;
+        let mut o = Open::new(host);
+        let view = o.view();
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        OPEN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(id, Arc::new(Mutex::new(o)));
+        sweep_idle();
+        let help: Vec<[String; 2]> = preview_keys::keys().into_iter().map(|(k, w)| [k.to_string(), w]).collect();
+        Ok(json!({ "arm": "blocks", "id": id, "view": view, "help": help }))
+    })
+    .await
+}
+
 /// An event: `{ next: "view", view }`, `{ next: "same" }`, `{ next: "propose", summary }`,
 /// `{ next: "pick_file", prompt }` or `{ next: "reply", text }`. A view of a session a cap stopped
 /// is `{ stopped: why }`.
