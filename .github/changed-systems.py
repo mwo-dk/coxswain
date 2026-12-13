@@ -10,7 +10,7 @@ import re
 import subprocess
 import sys
 
-SYSTEMS = ["freebsd", "netbsd", "openbsd", "illumos", "termux", "flatpak", "nix"]
+SYSTEMS = ["freebsd", "netbsd", "openbsd", "illumos", "termux", "flatpak", "nix", "preview-speed"]
 
 
 def glob(pattern: str) -> re.Pattern:

@@ -1,0 +1,57 @@
+name: Preview speed
+
+# The previews' speed gate (crates/coxswain-core/tests/preview_speed.rs): a 4 GB zip, a
+# 2,000-page PDF and a 10-million-game PGN made in the test, each opened, scrolled and jumped to
+# its end, with the work counted against the baseline written in the test. Linux only: the counts
+# do not depend on the system. Nightly when master changed and in every Release run (both call
+# it), and on pull requests that change a preview or what it reads.
+on:
+  workflow_dispatch:
+  workflow_call: # from release.yml (a release or rehearsal; a master push touching the paths below) and nightly.yml
+  pull_request:
+    paths:
+      - "crates/coxswain-core/src/preview/**"
+      - "crates/coxswain-core/src/preview.rs"
+      - "crates/coxswain-core/src/work.rs"
+      - "crates/coxswain-core/src/archive.rs"
+      - "crates/coxswain-core/src/zip_dir.rs"
+      - "crates/coxswain-core/src/tar_index.rs"
+      - "crates/coxswain-core/src/seven_list.rs"
+      - "crates/coxswain-core/src/entry_file.rs"
+      - "crates/coxswain-core/src/extract/pdf.rs"
+      - "crates/coxswain-core/src/chess/**"
+      - "crates/coxswain-core/tests/preview_speed.rs"
+      - ".github/workflows/preview-speed.yml"
+
+permissions:
+  contents: read
+
+# A newer push to a pull request cancels its older run. Called from another workflow, the group is
+# that run's own (github.* is the caller's there), so nothing cancels it.
+concurrency:
+  group: preview-speed-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: Preview speed gate
+    # A release pull request's (release/X.Y.Z) run is its Release run, after the merge.
+    if: ${{ !startsWith(github.head_ref, 'release/') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+      # Restored from what is there, never saved: a release build's cache of its own would push the
+      # systems' caches out of the repository's 10 GB (ci.yml).
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      # In release: a debug build reads the 1.6 GB PGN too slowly. About 2.1 GB of files, made and
+      # removed by the test in target/tmp.
+      - name: Open, scroll and jump to the end, counted
+        run: cargo test --release --locked -p coxswain-core --test preview_speed -- --ignored --nocapture

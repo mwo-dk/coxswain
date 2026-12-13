@@ -131,6 +131,8 @@ cfb = { version = "0.16", optional = true }
 cab = "0.6.0"
 # Builds the Outlook messages and old workbooks the tests read, also without the documents module.
 cfb = "0.16"
+# The CRC-32 of the speed gate's 4 GiB zip entry of zeros, combined, never read (tests/preview_speed.rs).
+crc32fast = "1.5"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
