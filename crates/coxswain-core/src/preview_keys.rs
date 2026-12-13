@@ -34,6 +34,9 @@ pub fn reserved(key: &Key) -> bool {
         KeyCode::Up | KeyCode::Down | KeyCode::Left | KeyCode::Right => plain,
         KeyCode::PageUp | KeyCode::PageDown | KeyCode::Home | KeyCode::End => plain,
         KeyCode::Char('s' | '/' | 'n') => plain,
+        // The function keys and the menu key are the app's (F1, F9, Shift+F10, F10 and the
+        // rest of the key bar): a button that took one would show a key that never reaches it.
+        KeyCode::F(_) | KeyCode::Menu => true,
         _ => false,
     }
 }
@@ -53,10 +56,10 @@ mod tests {
 
     #[test]
     fn the_previews_own_keys_are_taken_and_others_are_free() {
-        for k in ["tab", "shift+tab", "enter", "esc", "up", "pgdn", "home", "s", "/", "n", "N"] {
+        for k in ["tab", "shift+tab", "enter", "esc", "up", "pgdn", "home", "s", "/", "n", "N", "f1", "f9", "shift+f10", "f5"] {
             assert!(reserved(&k.parse().unwrap()), "{k}");
         }
-        for k in ["m", "ctrl+s", "f5", "alt+n", "ctrl+right"] {
+        for k in ["m", "ctrl+s", "alt+n", "ctrl+right"] {
             assert!(!reserved(&k.parse().unwrap()), "{k}");
         }
         assert_eq!(keys().len(), KEYS.len());

@@ -2363,6 +2363,14 @@ impl App {
         self.dialog = Some(Dialog::Menu { title, filter: String::new(), items, cursor: 0, direct: true, feature: "full_guide", back: Some(Box::new(Dialog::View { v, back })) });
     }
 
+    /// Opens a preview in blocks full screen: a session (`Host<Session>`, or any preview's host)
+    /// on `title`'s file, made by `plugin` when a plugin makes it. The parts of #1325 call it
+    /// from the one door when a file's session is no longer the `Legacy` arm.
+    pub fn open_blocks(&mut self, driver: Box<dyn blocks::Driver>, title: String, plugin: Option<String>) {
+        let v = blocks::Viewer::new(driver, title, plugin).with_help_key(self.key_label(Action::Help));
+        self.dialog = Some(Dialog::Preview(Box::new(v)));
+    }
+
     /// A key in a preview in blocks, and what follows it: its menus, the browser, closing.
     fn preview_key(&mut self, mut v: Box<blocks::Viewer>, key: Key, action: Option<Action>) {
         match v.key(key, action) {
@@ -4757,7 +4765,8 @@ impl App {
         let esc = key.code == KeyCode::Esc || action == Some(Action::Quit);
         let Some(dialog) = self.dialog.take() else { return };
         // F1 in a preview in blocks: "This preview", its keys and buttons.
-        if action == Some(Action::Help) && matches!(dialog, Dialog::Preview(_)) {
+        // Not while it waits for its own answer (a question, a line, a link): F1 then goes to it.
+        if action == Some(Action::Help) && matches!(&dialog, Dialog::Preview(v) if !v.modal()) {
             let Dialog::Preview(v) = dialog else { unreachable!() };
             return self.this_preview(v);
         }
