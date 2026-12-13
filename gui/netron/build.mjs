@@ -18,8 +18,9 @@ import { build } from "rolldown";
 
 const VERSION = "9.3.2";
 const SHA256 = "6e3f0f334f7d033de58293cebe6d39e2d495cba13fcc9842447c18635de9855b";
-// The app's own address on each system: tauri://localhost (Linux, macOS, the BSDs), http://tauri.localhost (Windows).
-const SELF = "tauri://localhost http://tauri.localhost";
+// The sealed views' addresses on each system: sealed://localhost (Linux, macOS, the BSDs),
+// http://sealed.localhost (Windows). The protocol's own policy narrows them to the session.
+const SELF = "sealed: http://sealed.localhost";
 const URL = `https://github.com/lutzroeder/netron/archive/refs/tags/v${VERSION}.tar.gz`;
 
 // The Netron modules that are bundled; any other one is stub.js.
@@ -77,14 +78,14 @@ try {
   }
 
   let html = readFileSync(join(src, "index.html"), "utf8");
-  const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${SELF}; style-src ${SELF} 'unsafe-inline'; img-src data: blob:; font-src 'none'; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">`;
+  const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${SELF}; style-src ${SELF} 'unsafe-inline'; img-src data: blob:; font-src 'none'; connect-src ${SELF}; frame-src 'none'; worker-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">`;
   const swap = (from, to) => {
     if (!html.includes(from)) throw new Error(`index.html no longer has ${from}`);
     html = html.replace(from, to);
   };
   swap(`<meta http-equiv="Content-Security-Policy" content="script-src 'self'; frame-src 'none'">`, csp);
-  // Its style sheet to a file of its own: the app's policy hashes inline ones, and a frame with
-  // no origin is not 'self', so both policies name the app's own address instead.
+  // Its style sheet to a file of its own: a frame with no origin is not 'self', so the policy
+  // names the sealed views' address instead.
   const style = html.match(/<style>\n([\s\S]*?)<\/style>\n/);
   if (!style) throw new Error("index.html no longer has its <style>");
   html = html.replace(style[0], `<link rel="stylesheet" type="text/css" href="index.css">\n`);

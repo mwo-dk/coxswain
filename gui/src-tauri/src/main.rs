@@ -49,6 +49,8 @@ mod recent;
 mod replace;
 mod work;
 mod remote;
+mod sealed;
+mod sealed_check;
 mod tabs;
 mod viruses;
 
@@ -3092,13 +3094,15 @@ async fn check_update(ctx: tauri::State<'_, Ctx>) -> Res<Option<(String, Option<
 /// Whether the webview may go to `url`: the app's own pages and files, never the web. A link
 /// in a preview is opened outside instead (`open_path`); a page in the sandboxed frame that
 /// tries to load another stays where it is. WebKit asks this for every frame, so a PDF's frame
-/// needs `asset://localhost`; WebView2 asks it only for the window itself, which never shows a
+/// needs `asset://localhost` and a sealed view's frame `sealed://localhost` (any address a frame
+/// tries beyond these is refused, so what it read cannot leave the machine by a page it loads;
+/// on WebView2, which does not ask for frames, the app's policy's `frame-src` holds it); WebView2 asks it only for the window itself, which never shows a
 /// file, so `asset.localhost` is not let in. A file the window did reach runs no script: the
 /// protocol serves no page and sandboxes all but a real PDF (`asset::respond`).
 fn local(url: &tauri::Url) -> bool {
     match url.scheme() {
         "tauri" | "about" | "blob" | "data" => true,
-        "asset" => url.host_str() == Some("localhost"),
+        "asset" | "sealed" => url.host_str() == Some("localhost"),
         "http" | "https" => matches!(url.host_str(), Some("tauri.localhost" | "ipc.localhost")) || (cfg!(debug_assertions) && url.host_str() == Some("localhost")),
         _ => false,
     }
@@ -3265,6 +3269,11 @@ fn main() {
         pick_out: Mutex::new(pick_out),
     };
     let picking = ctx.pick.is_some();
+    sealed_check::start();
+    let mut context = tauri::generate_context!();
+    // The built-in files, shared with the sealed views' protocol, which looks them up by exact path.
+    let assets: Arc<dyn tauri::Assets<tauri::Wry>> = Arc::from(context.set_assets(Box::new(sealed::NoAssets)));
+    context.set_assets(Box::new(sealed::Shared(assets.clone())));
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     let builder = builder.menu(mac_menu::menu).on_menu_event(mac_menu::on_event);
@@ -3274,6 +3283,11 @@ fn main() {
         // Files for the page come through our own `asset:`, which keeps cloud files in the cloud.
         .register_asynchronous_uri_scheme_protocol("asset", |_, req, responder| {
             tauri::async_runtime::spawn_blocking(move || responder.respond(asset::respond(&req, coxswain_core::cloud::unasked)));
+        })
+        // The sealed web views (Netron, draw.io): each session's own files, and nothing else.
+        .register_asynchronous_uri_scheme_protocol(sealed::SCHEME, move |_, req, responder| {
+            let assets = assets.clone();
+            tauri::async_runtime::spawn_blocking(move || responder.respond(sealed::respond(&req, |p| sealed::bundled(assets.as_ref(), p), coxswain_core::cloud::unasked)));
         })
         .setup(|app| {
             *app.state::<Ctx>().watcher.lock().expect("fresh lock") = start_watcher(app.handle());
@@ -3288,13 +3302,13 @@ fn main() {
             get_config, action_menu, hint, enter_on, hint_once, action_ran, hints_reset, notices, dismiss_notice, find_away, hit_place, changes, read_changes, set_title, index_status, index_action, index_service, meaning_status, meaning_action, chat_status, chat_action, meaning_models, meaning_pull, tabs::tab_list, tabs::tab_rows, tabs::tab_sort, tabs::tab_find, tabs::tab_quick, tabs::tab_mark, tabs::tab_pick, tabs::tab_drop, tabs::tab_reset, dir_summary, zfs_facts, bsd_places, clouds, git_status, git_facts, git_last, history_graph, history_server, history_allow, history_forget, git_switch, branch_name, git_new_branch, git_tool, git_tools, terminals, git_config, places, disks, get_state, repos, repo_edit, save_session, save_favorites, set_tags, set_note, get_note, bin_summary, bin_question, bin_restore, bin_delete, bin_empty, bin_finder,
             find, find_read_too, ask, ask_stop, ask_check, meaning_change, setup_probe, setup_probe_url, setup_try, setup_speed, meaning_bench, resolve_path, folder_to_add, copy, rename, delete_plan, delete, bin_open_way, bin_close_way, mkdir, dir_sizes, dir_size_known, rename_plan, rename_shown, rename_typed, rename_apply, replace::replace_plan, replace::replace_apply, replace::replace_progress, replace::replace_stop, attrs::attrs_plan, attrs::attrs_apply, attrs::attrs_progress, attrs::attrs_stop, folders_sync::sync_check, folders_sync::sync_plan, folders_sync::sync_apply, folders_sync::sync_progress, folders_sync::sync_stop, undo, undo_next, open_path, suggest_translation, edit_path, edit_open, edit_save, compare::compare_open, compare::compare_close, compare::compare_state, compare::compare_rows, compare::compare_hex, compare::compare_next, compare::compare_take, compare::compare_undo, compare::compare_save, compare::folders_open, compare::folders_close, compare::folders_state, compare::folders_states, compare::folders_diff_only, compare::folders_ahead, open_keys, open_config_at, scripts_folder,
             plain_error, viewer_detect, module_notice, git_blame, git_line_history, git_lines_cancel, git_lines_here,
-            read_text, code_language, run_command, scripts, run_script, add_user_command, check_update, archive_list, extract, pack, archive_password, archive_has_password, archive_peek, archive_beside, archive_unpack_beside, asset::inside_forget, disk_image_facts, cloud_fetch, properties, set_flags, set_permissions,
+            read_text, code_language, run_command, scripts, run_script, add_user_command, check_update, archive_list, extract, pack, archive_password, archive_has_password, archive_peek, archive_beside, archive_unpack_beside, asset::inside_forget, sealed::sealed_open, sealed::sealed_beside, sealed::sealed_close, sealed_check::sealed_check, sealed_check::sealed_check_done, disk_image_facts, cloud_fetch, properties, set_flags, set_permissions,
             clip_set, paste, start_drag, drop_keys, watch_dirs, #[cfg(feature = "games")] chess::chess_looks, #[cfg(feature = "games")] chess::chess_rows, #[cfg(feature = "games")] chess::chess_game, #[cfg(feature = "games")] chess::chess_positions, #[cfg(feature = "games")] chess::chess_hit, #[cfg(feature = "games")] chess::chess_close, #[cfg(feature = "games")] chess::chess_book, #[cfg(feature = "games")] chess::chess_is_book, #[cfg(feature = "games")] chess::chess_streams, #[cfg(feature = "games")] chess::chess_sniffed, #[cfg(feature = "games")] chess::chess_moves, #[cfg(feature = "games")] chess::chess_analyse, #[cfg(feature = "games")] chess::chess_remembered, #[cfg(feature = "games")] chess::chess_memory, chess_engines, chess_engine_test, chess_engine_set, chess_engine_config, #[cfg(feature = "games")] chess::chess_save_line, #[cfg(feature = "games")] chess::chess_save_origin, #[cfg(feature = "games")] chess::chess_review, #[cfg(feature = "games")] chess::chess_review_save, #[cfg(feature = "games")] chess::chess_position_games, #[cfg(feature = "games")] chess::chess_index_status, #[cfg(feature = "games")] chess::chess_index, #[cfg(feature = "games")] chess::chess_tree, #[cfg(feature = "games")] chess::chess_tree_move, #[cfg(feature = "games")] go::go_games, #[cfg(feature = "games")] go::go_game, #[cfg(feature = "games")] go::go_position, #[cfg(feature = "games")] go::go_hit, #[cfg(feature = "games")] go::go_close, #[cfg(feature = "plugins")] plugins::plugins_list, #[cfg(feature = "plugins")] plugins::plugin_show, #[cfg(feature = "plugins")] plugins::plugin_install, #[cfg(feature = "plugins")] plugins::plugin_cancel, #[cfg(feature = "plugins")] plugins::plugin_remove, #[cfg(feature = "plugins")] plugins::plugin_choose, #[cfg(feature = "plugins")] plugins::plugin_part, #[cfg(feature = "plugins")] plugins::plugin_claims, #[cfg(feature = "plugins")] plugins::plugin_preview, #[cfg(feature = "plugins")] plugins::plugin_text, #[cfg(feature = "plugins")] plugins::plugins_done, logs::log_open, logs::log_close, logs::log_state, logs::log_rows, logs::log_shape, logs::log_row_of, logs::log_follow, preview::git_diff, #[cfg(feature = "data")] preview::sqlite_info, preview::epub_preview,
             preview::file_facts, preview::old_picture, preview::comic_pages, preview::module_names, preview::cert_info, #[cfg(feature = "bom")] bom::bom_info, #[cfg(feature = "bom")] bom::bom_node, #[cfg(feature = "bom")] bom::bom_diff, #[cfg(feature = "provenance")] provenance::provenance_info, #[cfg(feature = "provenance")] provenance::provenance_statements, #[cfg(feature = "provenance")] provenance::provenance_subject, #[cfg(feature = "provenance")] provenance::provenance_cancel, #[cfg(feature = "provenance")] provenance::provenance_sources, #[cfg(feature = "provenance")] provenance::provenance_diff, #[cfg(feature = "provenance")] provenance::provenance_bom, preview::mail_preview, preview::plist_xml, convert::preview_engines, convert::preview_cache, convert::clear_preview_cache,
             job_progress, job_stop, pack_room, convert::convert, convert::preview_tools, convert::preview_with, long_files_change, long_files_choices, convert::preview_sample, set_preview_tool, ebook::ebook_plan, ebook::ebook_run, ebook::ebook_progress, ebook::ebook_stop, convert::pull_image, convert::image_update, convert::remove_image, convert::pull_progress, convert::pull_stop, convert::searchable_plan, convert::searchable_run, convert::searchable_progress, convert::searchable_stop, convert::pdf_scanned, viruses::viruses_plan, viruses::viruses_run, viruses::viruses_progress, viruses::viruses_stop, viruses::viruses_act, viruses::viruses_facts, convert::media_thumbnail, convert::media_plan, convert::media_run, convert::media_progress, convert::media_stop, convert::export_plan, convert::export_run, convert::export_progress, convert::export_stop, convert::drawio_xml, convert::drawio_thumbnail, convert::adoc_blocks, convert::adoc_diagram, convert::gpx_map, dupes_scan,
             dupes_progress, dupes_cancel, space_scan, space_progress, space_cancel, space_view, space_info, space_toward, space_gone, space_close, save_settings, search_status, search_level, guide_seen, nerd_font, copy_text, features, settings_find, open_docs, manual_open, manual_contents, manual_page, manual_follow, manual_search, manual_translator, manual_cached, manual_translate, manual_translate_stop, models_list, models_action, disk_list, disk_clear, own_store, work::sums_algos, work::sums_make, work::sums_verify, work::work_progress, work::work_stop, transcribe_plan, transcribe, transcript, whisper_models, work::split_sizes, work::split_size, work::split_file, work::join_plan, work::join_parts, remote::remote_run, remote::remote_progress, remote::remote_stop, pick_choose, pick_save,
         ]))
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while running Coxswain")
         // The last window closed: a Make PDF searchable run, a conversion or Convert e-book is stopped
         // and waited for, so its container is killed and its scratch folder removed; a file
@@ -3448,6 +3462,7 @@ mod tests {
         let ok = |u: &str| local(&tauri::Url::parse(u).unwrap());
         assert!(ok("tauri://localhost/index.html") && ok("http://tauri.localhost/index.html") && ok("asset://localhost/%2Fhome%2Fme%2Fa.pdf") && ok("about:srcdoc"));
         assert!(!ok("http://asset.localhost/C%3A/a.pdf") && !ok("asset://evil.example/%2Fa.pdf"));
+        assert!(ok("sealed://localhost/0123/web/index.html") && !ok("sealed://evil.example/0123/web/index.html") && !ok("http://sealed.localhost/0123/web/index.html"));
         assert!(!ok("https://example.com/") && !ok("http://example.com/") && !ok("file:///etc/passwd") && !ok("javascript:alert(1)"));
     }
 
