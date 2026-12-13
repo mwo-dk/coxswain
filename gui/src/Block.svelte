@@ -237,7 +237,7 @@
       <Rows class="lines" items={rows} rowH={ROW} {cursor} onrange={b.type === "tree" ? fetchTree : fetchRange}>
         {#snippet row(e, i)}
           <!-- The block's own keys move the cursor and pick (Enter): a row takes no keys itself. -->
-          <!-- svelte-ignore a11y_click_events_have_key_events -->
+          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_interactive_supports_focus -->
           <div class="line trow {b.type === 'tree' && e.node ? marked({ node: e.node.id }) : marked({ row: i })}" class:cursor={i === cursor} role="row" onclick={() => (cursor = i)} ondblclick={(ev) => pickRow(i, ev)}>
             {#if b.type === "tree"}
               <span class="label" style:padding-left="{Math.min(e.depth, 32)}em">
