@@ -192,6 +192,8 @@ const PICTURE_PIXELS: u64 = 16_000_000;
 const PICTURE_BYTES: usize = 8 << 20;
 
 /// One plugin run at a time; a run asked for a file the cursor has left by then is not started.
+/// A plugin is loaded (compiled, when its code is not kept) before its run takes this: one
+/// plugin's compile holds no other plugin's preview.
 static RUN: Mutex<()> = Mutex::new(());
 /// The file the preview asked for last.
 static WANTED: Mutex<Option<PathBuf>> = Mutex::new(None);
@@ -204,11 +206,20 @@ fn still_wanted(path: &std::path::Path) -> bool {
 /// The file at `path` through the plugin that claims it: what the preview draws, cut to what
 /// a pane shows (`ROWS`, `COLUMNS`, `NODES`, `MOVES`, `TEXT`, `CELL`, each with how much more
 /// there is). A run asked for a file the cursor has left since is not started ("stale"). On
-/// the blocking pool, one at a time.
+/// the blocking pool, one run at a time, each plugin loaded before its turn.
 #[tauri::command]
 pub async fn plugin_preview(path: PathBuf) -> Res<serde_json::Value> {
     *WANTED.lock().unwrap_or_else(|e| e.into_inner()) = Some(path.clone());
     crate::blocking(move || {
+        if !still_wanted(&path) {
+            return Err("stale".into());
+        }
+        // A failure is shown by the run below, which finds it kept.
+        if crate::here(&path).is_ok()
+            && let Some(c) = registry::claim(&path)
+        {
+            let _ = coxswain_core::plugins::run::loaded(&c);
+        }
         let _one = RUN.lock().unwrap_or_else(|e| e.into_inner());
         if !still_wanted(&path) {
             return Err("stale".into());

@@ -5633,6 +5633,8 @@
  "plugins.picture_too_large": "das Bild ist für die Vorschau zu groß ({size})",
  "plugins.more_columns": "{n} weitere Spalten",
  "disk.report.error.plugin": "dieses Plugin ist fünfmal gescheitert: es liest bis zum nächsten Durchgang keine Dateien mehr",
+ "disk.report.error.plugin_time": "dieses Plugin hat in diesem Durchgang 30 Sekunden gebraucht: es liest bis zum nächsten Durchgang keine Dateien mehr",
+ "disk.report.error.plugin_load": "dieses Plugin liest bis zum nächsten Durchgang keine Dateien",
  "disk.report.error.plugins_unknown": "die Auswahl der Plugins ließ sich nicht lesen: Dateien, die Plugins lesen, bleiben, wie sie sind",
  "preview.open_again": "Erneut öffnen",
  "preview.desktop_only": "Nur Desktop-App",

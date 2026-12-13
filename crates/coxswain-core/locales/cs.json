@@ -5734,6 +5734,8 @@
  "plugins.picture_too_large": "obrázek je na náhled příliš velký ({size})",
  "plugins.more_columns": "dalších sloupců: {n}",
  "disk.report.error.plugin": "tento modul selhal pětkrát: do příštího procházení nečte další soubory",
+ "disk.report.error.plugin_time": "tento modul strávil v tomto procházení 30 sekund: do příštího procházení nečte další soubory",
+ "disk.report.error.plugin_load": "tento modul do příštího procházení nečte žádné soubory",
  "disk.report.error.plugins_unknown": "volby modulů nelze přečíst: soubory, které moduly čtou, zůstávají, jak jsou",
  "preview.open_again": "Otevřít znovu",
  "preview.desktop_only": "Jen desktopová aplikace",

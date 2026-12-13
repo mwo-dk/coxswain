@@ -18,7 +18,7 @@ use crate::config::ChessConfig;
 pub const INACCURACY: i32 = 50;
 pub const MISTAKE: i32 = 100;
 pub const BLUNDER: i32 = 300;
-pub const CAP: i32 = 1000;
+pub const CAP: i32 = pgn::EVAL_CAP;
 /// `!?`: the engine's best move, played, where its second choice is this much worse, in a
 /// position not already won.
 pub const ONLY_MOVE: i32 = 300;
@@ -247,7 +247,7 @@ fn run(program: &Program, chess: &ChessConfig, game: &Game, plies: &[u32], share
                 a
             }
         };
-        let b = pgn::board(&fen).ok_or_else(|| std::io::Error::other("no position"))?;
+        let b = super::play::board(&fen).ok_or_else(|| std::io::Error::other("no position"))?;
         let white = b.side_to_move() == cozy_chess::Color::White;
         let v = match a.lines.first().and_then(|l| score(l.cp, l.mate)) {
             Some(v) => v,

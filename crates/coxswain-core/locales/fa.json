@@ -5626,6 +5626,8 @@
  "plugins.picture_too_large": "تصویر برای پیش‌نمایش بیش از حد بزرگ است ({size})",
  "plugins.more_columns": "{n} ستون دیگر",
  "disk.report.error.plugin": "این افزونه پنج بار شکست خورد: تا پویش بعدی فایل دیگری نمی‌خواند",
+ "disk.report.error.plugin_time": "این افزونه در این پویش ۳۰ ثانیه وقت گرفت: تا پویش بعدی فایل دیگری نمی‌خواند",
+ "disk.report.error.plugin_load": "این افزونه تا پویش بعدی هیچ فایلی نمی‌خواند",
  "disk.report.error.plugins_unknown": "انتخاب‌های افزونه‌ها خوانده نشد: فایل‌هایی که افزونه‌ها می‌خوانند همان‌طور می‌مانند",
  "preview.open_again": "باز کردن دوباره",
  "preview.desktop_only": "فقط برنامه‌ی دسکتاپ",

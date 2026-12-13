@@ -5546,6 +5546,8 @@
  "plugins.picture_too_large": "圖片太大，無法預覽（{size}）",
  "plugins.more_columns": "另有 {n} 欄",
  "disk.report.error.plugin": "此外掛已失敗五次：在下次掃描前不再讀取檔案",
+ "disk.report.error.plugin_time": "此外掛在本次掃描中用了 30 秒：在下次掃描前不再讀取檔案",
+ "disk.report.error.plugin_load": "此外掛在下次掃描前不讀取任何檔案",
  "disk.report.error.plugins_unknown": "無法讀取外掛的選擇：外掛讀取的檔案維持原狀",
  "preview.open_again": "再次開啟",
  "preview.desktop_only": "僅限桌面版",
