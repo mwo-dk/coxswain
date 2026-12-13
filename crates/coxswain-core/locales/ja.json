@@ -5579,5 +5579,10 @@
  "preview.stopped": "このプレビューは停止しました: {why}",
  "preview.reading": "読み込み中…",
  "preview.step": "{count} ステップ中 {n}",
- "preview.open_in_browser": "このアドレスをブラウザーで開きますか?"
+ "preview.open_in_browser": "このアドレスをブラウザーで開きますか?",
+ "preview.key.numbers": "行番号の表示・非表示",
+ "preview.key.wrap": "長い行の折り返しのオン・オフ",
+ "preview.key.pager": "ファイルをページャーで表示",
+ "preview.key.edit": "ファイルを編集",
+ "preview.no_file_here": "このプレビューにはページャーや編集で開ける自身のファイルがありません"
 }

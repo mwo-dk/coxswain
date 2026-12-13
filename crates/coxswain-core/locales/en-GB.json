@@ -5688,5 +5688,10 @@
  "preview.stopped": "This preview stopped: {why}",
  "preview.reading": "Reading…",
  "preview.step": "Step {n} of {count}",
- "preview.open_in_browser": "Open this address in your browser?"
+ "preview.open_in_browser": "Open this address in your browser?",
+ "preview.key.numbers": "Line numbers on or off",
+ "preview.key.wrap": "Wrap long lines on or off",
+ "preview.key.pager": "Show the file in your pager",
+ "preview.key.edit": "Edit the file",
+ "preview.no_file_here": "This preview has no file of its own to page or edit"
 }

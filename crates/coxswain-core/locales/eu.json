@@ -5677,5 +5677,10 @@
  "preview.stopped": "Aurrebista hau gelditu da: {why}",
  "preview.reading": "Irakurtzen…",
  "preview.step": "{n}. urratsa ({count} guztira)",
- "preview.open_in_browser": "Helbide hau nabigatzailean ireki?"
+ "preview.open_in_browser": "Helbide hau nabigatzailean ireki?",
+ "preview.key.numbers": "Lerro-zenbakiak bai edo ez",
+ "preview.key.wrap": "Lerro luzeak egokitu bai edo ez",
+ "preview.key.pager": "Erakutsi fitxategia zure orrikatzailean",
+ "preview.key.edit": "Editatu fitxategia",
+ "preview.no_file_here": "Aurrebista honek ez du orrikatzeko edo editatzeko fitxategi propiorik"
 }

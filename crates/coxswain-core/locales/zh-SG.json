@@ -5590,5 +5590,10 @@
  "preview.stopped": "此预览已停止：{why}",
  "preview.reading": "正在读取…",
  "preview.step": "第 {n} 步，共 {count} 步",
- "preview.open_in_browser": "在浏览器中打开此地址？"
+ "preview.open_in_browser": "在浏览器中打开此地址？",
+ "preview.key.numbers": "行号开或关",
+ "preview.key.wrap": "长行换行开或关",
+ "preview.key.pager": "在您的分页程序中显示文件",
+ "preview.key.edit": "编辑文件",
+ "preview.no_file_here": "此预览没有可分页或编辑的文件"
 }

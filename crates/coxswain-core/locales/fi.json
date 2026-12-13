@@ -5677,5 +5677,10 @@
  "preview.stopped": "Tämä esikatselu pysähtyi: {why}",
  "preview.reading": "Luetaan…",
  "preview.step": "Vaihe {n}/{count}",
- "preview.open_in_browser": "Avataanko tämä osoite selaimessa?"
+ "preview.open_in_browser": "Avataanko tämä osoite selaimessa?",
+ "preview.key.numbers": "Rivinumerot päälle tai pois",
+ "preview.key.wrap": "Pitkien rivien rivitys päälle tai pois",
+ "preview.key.pager": "Näytä tiedosto sivuttimessasi",
+ "preview.key.edit": "Muokkaa tiedostoa",
+ "preview.no_file_here": "Tällä esikatselulla ei ole omaa tiedostoa selattavaksi tai muokattavaksi"
 }

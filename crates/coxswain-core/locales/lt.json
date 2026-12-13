@@ -5775,5 +5775,10 @@
  "preview.stopped": "Ši peržiūra sustojo: {why}",
  "preview.reading": "Skaitoma…",
  "preview.step": "Žingsnis {n} iš {count}",
- "preview.open_in_browser": "Atverti šį adresą naršyklėje?"
+ "preview.open_in_browser": "Atverti šį adresą naršyklėje?",
+ "preview.key.numbers": "Eilučių numeriai įjungti ar išjungti",
+ "preview.key.wrap": "Ilgų eilučių laužymas įjungti ar išjungti",
+ "preview.key.pager": "Rodyti failą jūsų puslapiuoklyje",
+ "preview.key.edit": "Taisyti failą",
+ "preview.no_file_here": "Ši peržiūra neturi savo failo, kurį būtų galima vartyti ar taisyti"
 }

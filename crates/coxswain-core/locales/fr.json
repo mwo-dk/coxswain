@@ -5775,5 +5775,10 @@
  "preview.stopped": "Cet aperçu s'est arrêté : {why}",
  "preview.reading": "Lecture…",
  "preview.step": "Étape {n} sur {count}",
- "preview.open_in_browser": "Ouvrir cette adresse dans votre navigateur ?"
+ "preview.open_in_browser": "Ouvrir cette adresse dans votre navigateur ?",
+ "preview.key.numbers": "Numéros de ligne affichés ou non",
+ "preview.key.wrap": "Retour à la ligne activé ou non",
+ "preview.key.pager": "Afficher le fichier dans votre pager",
+ "preview.key.edit": "Modifier le fichier",
+ "preview.no_file_here": "Cet aperçu n’a pas de fichier à paginer ou à modifier"
 }

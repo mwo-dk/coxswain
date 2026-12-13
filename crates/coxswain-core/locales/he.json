@@ -5775,5 +5775,10 @@
  "preview.stopped": "תצוגה מקדימה זו נעצרה: {why}",
  "preview.reading": "קורא…",
  "preview.step": "צעד {n} מתוך {count}",
- "preview.open_in_browser": "לפתוח כתובת זו בדפדפן?"
+ "preview.open_in_browser": "לפתוח כתובת זו בדפדפן?",
+ "preview.key.numbers": "מספרי שורות מופעלים או כבויים",
+ "preview.key.wrap": "גלישת שורות ארוכות מופעלת או כבויה",
+ "preview.key.pager": "הצגת הקובץ ב־pager שלך",
+ "preview.key.edit": "עריכת הקובץ",
+ "preview.no_file_here": "לתצוגה המקדימה הזו אין קובץ משלה לדפדוף או לעריכה"
 }

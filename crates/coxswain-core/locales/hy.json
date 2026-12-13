@@ -5670,5 +5670,10 @@
  "preview.stopped": "Այս նախադիտումը կանգ առավ. {why}",
  "preview.reading": "Կարդում է…",
  "preview.step": "Քայլ {n}՝ {count}-ից",
- "preview.open_in_browser": "Բացե՞լ այս հասցեն դիտարկիչում"
+ "preview.open_in_browser": "Բացե՞լ այս հասցեն դիտարկիչում",
+ "preview.key.numbers": "Տողերի համարները միացնել կամ անջատել",
+ "preview.key.wrap": "Երկար տողերի փաթաթումը միացնել կամ անջատել",
+ "preview.key.pager": "Ցույց տալ ֆայլը ձեր էջավորիչում",
+ "preview.key.edit": "Խմբագրել ֆայլը",
+ "preview.no_file_here": "Այս նախադիտումը չունի սեփական ֆայլ՝ թերթելու կամ խմբագրելու համար"
 }

@@ -5873,5 +5873,10 @@
  "preview.stopped": "Ten podgląd się zatrzymał: {why}",
  "preview.reading": "Wczytywanie…",
  "preview.step": "Krok {n} z {count}",
- "preview.open_in_browser": "Otworzyć ten adres w przeglądarce?"
+ "preview.open_in_browser": "Otworzyć ten adres w przeglądarce?",
+ "preview.key.numbers": "Numery wierszy włącz lub wyłącz",
+ "preview.key.wrap": "Zawijanie długich wierszy włącz lub wyłącz",
+ "preview.key.pager": "Pokaż plik w swoim pagerze",
+ "preview.key.edit": "Edytuj plik",
+ "preview.no_file_here": "Ten podgląd nie ma własnego pliku do przeglądania ani edycji"
 }
