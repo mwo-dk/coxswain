@@ -7,7 +7,7 @@ compressed, chosen in the dialog's *Format* list (desktop app), with **Tab** (te
 the ending you type. **Ctrl+E** unpacks an archive into a new folder named
 after it. Both apps have both keys.
 
-![The desktop app with website-0.3.0.tar.gz under the cursor in Downloads; the preview pane shows what is in it as a tree, a folder open, each file with its size and date](../screenshots/gui-archive.png)
+<!-- screenshot: gui-archive.png: the desktop app (Cyber) with website-0.3.0.tar.gz under the cursor in Downloads; the preview pane shows what is in it as a tree, a folder open, each file with its size and date -->
 *An archive under the cursor. The preview pane (Space) shows what is in it; **Ctrl+E** extracts
 it to the other pane.*
 

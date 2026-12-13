@@ -9,7 +9,7 @@ tracks for videos, the platform a program is built for. With ffmpeg or ImageMagi
 or as a container image, it also shows the videos and sound the player cannot play, HEIC, GIMP
 and RAW photos, and thumbnails of videos.
 
-![The desktop app with website-0.3.0.tar.gz under the cursor in Downloads: the preview pane shows the archive as a tree, the folder website open with its files, each with its size and date](../screenshots/gui-archive.png)
+<!-- screenshot: gui-archive.png: the desktop app (Cyber) with website-0.3.0.tar.gz under the cursor in Downloads: the preview pane shows the archive as a tree, the folder website open with its files, each with its size and date -->
 *An archive in the preview: what is inside, as a tree.*
 
 ![The desktop app with wallpaper.jpg, a photo with EXIF, under the cursor: the picture and, under it, Camera Fujifilm X-T5, Lens, Taken, Exposure 1/250 s, Aperture f/5.6, ISO 200, Focal length 23 mm and Location](../screenshots/previews-photo.png)

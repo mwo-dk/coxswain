@@ -2336,6 +2336,29 @@ impl Drop for Held {
     }
 }
 
+/// A preview's hold on the file it shows, for the preview's lifetime: a copy of an archive
+/// inside an archive (`peek`) is never evicted while one is held, whatever other previews peek
+/// meanwhile (`PEEKED` keeps only the last). A file that is no such copy is held for nothing.
+pub struct CopyHold(#[allow(dead_code)] Held);
+
+impl std::fmt::Debug for CopyHold {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("CopyHold")
+    }
+}
+
+/// Holds `path` (`CopyHold`) until the hold is dropped.
+pub fn hold_copy(path: &Path) -> CopyHold {
+    HELD.lock().unwrap_or_else(|e| e.into_inner()).push(path.to_path_buf());
+    CopyHold(Held(vec![path.to_path_buf()]))
+}
+
+/// Whether `path` is held now (by an operation or a preview).
+#[cfg(test)]
+pub(crate) fn is_held(path: &Path) -> bool {
+    HELD.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|h| h == path)
+}
+
 /// The number of the next copy's folder: never one used before in this run.
 static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
@@ -3938,7 +3961,7 @@ fn peek_copy(path: &Path) -> io::Result<PathBuf> {
     // Where it comes from: the path through the archive on the disk, as that archive is now (a
     // copy of an archive inside it made again has another path, the same file).
     let origin = (path.to_path_buf(), stamp(&archive)?);
-    let (archive, inner, _held) = resolve(&archive, &inner, false)?;
+    let (archive, inner, mut chain) = resolve(&archive, &inner, false)?;
     let it = items(&archive)?
         .iter()
         .find(|it| it.name == inner)
@@ -3962,8 +3985,10 @@ fn peek_copy(path: &Path) -> io::Result<PathBuf> {
         !zip_parts(&inner, |n| all.iter().any(|it| it.name == n && !it.dir)).is_empty()
     };
     if in_parts(Path::new(&inner)) || zipped() {
-        // Held until the next such preview (`PEEKED`).
-        let held = spilled(&archive, &inner)?;
+        // Held until the next such preview (`PEEKED`), with the copies on its way: a parent
+        // evicted would take the leaf with it (#1388).
+        let mut held = spilled(&archive, &inner)?;
+        held.0.append(&mut chain.0);
         let copy = held.0[0].clone();
         *PEEKED.lock().unwrap_or_else(|e| e.into_inner()) = Some(held);
         return Ok(copy);
@@ -9446,6 +9471,17 @@ pub(crate) mod tests {
         let held = HELD.lock().unwrap().clone();
         assert!(held.contains(&next) && !held.contains(&copy), "the next preview's instead");
         PEEKED.lock().unwrap().take();
+        // Inside an archive inside an archive: the copy of the archive on its way is held too,
+        // so its eviction cannot take the peeked parts with it (#1388).
+        let outest = d.join("outest.zip");
+        create(&outest, std::slice::from_ref(&outer)).unwrap();
+        let deep = peek(&outest.join("outer.zip").join("parts").join("go.7z.001")).unwrap();
+        let parent = resolve(&outest, "outer.zip/parts/go.7z.001", false).unwrap().0;
+        let held = HELD.lock().unwrap().clone();
+        assert!(held.contains(&deep) && held.contains(&parent) && parent != deep, "the leaf and its parent held: {held:?}");
+        assert_eq!(list(&deep, 10).unwrap().0.len(), 3);
+        PEEKED.lock().unwrap().take();
+        assert!(!HELD.lock().unwrap().contains(&deep));
         assert_eq!(std::fs::read_to_string(peek(&inside.join("b.sgf")).unwrap()).unwrap(), text("b.sgf"));
         assert_eq!(missing_part(&first), None, "all its parts there");
         // A part missing: it fails, never reads past it, and names the part.

@@ -305,6 +305,8 @@ pub struct Archive {
     lines: Range<usize>,
     /// The block the last fetch was for.
     fetched: Option<u32>,
+    /// The file held for as long as the session lives (a copy of an archive inside another).
+    _hold: archive::CopyHold,
 }
 
 impl Archive {
@@ -442,7 +444,7 @@ impl Preview for Archive {
         let mut a = Archive {
             texts: Texts::new(&path),
             files,
-            path,
+            path: path.clone(),
             what,
             tree: None,
             fields,
@@ -458,6 +460,7 @@ impl Preview for Archive {
             rows: vec![],
             lines: 0..0,
             fetched: None,
+            _hold: archive::hold_copy(&path),
         };
         a.list();
         let key = keys(offer);
@@ -722,6 +725,8 @@ pub struct Comic {
     page: Option<(u64, Result<Shown, String>)>,
     /// The last fetch was for the page's tile, not its view.
     tile: bool,
+    /// The comic held for as long as the session lives (a copy out of an archive).
+    _hold: archive::CopyHold,
 }
 
 impl Comic {
@@ -793,7 +798,8 @@ impl Preview for Comic {
         let k = offer.choose(&[Kind::Blocks]).ok_or_else(|| Error::Failed(crate::t!("preview.desktop_only")))?;
         let status = crate::t!("preview.comic_open", "key" => keys(offer)(crate::config::Action::Open));
         let texts = (crate::t!("archive.preview_locked"), crate::t!("archive.preview_unlock"), crate::t!("archive.locked_label"));
-        Ok((Comic { files, path, title, pages, current: 0, note, status, texts, page: None, tile: false }, k))
+        let hold = archive::hold_copy(&path);
+        Ok((Comic { files, path, title, pages, current: 0, note, status, texts, page: None, tile: false, _hold: hold }, k))
     }
 
     fn open_text(files: Files, kind: &str) -> Result<Self, Error> {
@@ -1135,6 +1141,29 @@ mod tests {
         // The terminal app names its keys instead.
         let (t, _) = Archive::open(Files::path(&iso), "disk_image", &Offer::terminal("en-GB", 80, 24), None).unwrap();
         assert!(t.app_buttons.is_empty() && t.note.iter().any(|l| l != &crate::t!("disk_image.next_off")), "{:?}", t.note);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn each_session_holds_its_file_until_it_closes() {
+        let d = folder("held");
+        let src = d.join("a.txt");
+        std::fs::write(&src, "a").unwrap();
+        let (one, two) = (d.join("one.zip"), d.join("two.zip"));
+        archive::create(&one, std::slice::from_ref(&src)).unwrap();
+        archive::create(&two, std::slice::from_ref(&src)).unwrap();
+        let offer = Offer::desktop("en-GB", 800, 600);
+        // Two previews open at once, of the same file and of another: each holds its own.
+        let (a, _) = Archive::open(Files::path(&one), "archive", &offer, None).unwrap();
+        let (b, _) = Archive::open(Files::path(&one), "archive", &offer, None).unwrap();
+        let (c, _) = Archive::open(Files::path(&two), "archive", &offer, None).unwrap();
+        assert!(archive::is_held(&one) && archive::is_held(&two));
+        drop(a);
+        assert!(archive::is_held(&one), "the other preview of it still holds it");
+        drop(b);
+        assert!(!archive::is_held(&one) && archive::is_held(&two), "closed: let go");
+        drop(c);
+        assert!(!archive::is_held(&two));
         std::fs::remove_dir_all(&d).unwrap();
     }
 
