@@ -934,6 +934,8 @@
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="body" class:flush={(kind === "bom" || kind === "chess" || kind === "go" || (kind === "provenance" && !statement)) && !source && !diffing} class:logs={!!logPath && logPath === e.path && !diffing} onclick={linkClick} bind:clientWidth={bodyW} bind:clientHeight={bodyH}>
       {#if arm !== "legacy"}
+        <!-- Make PDF searchable: offered on every PDF, said why on one without text (a scan). -->
+        {#if kind === "pdf"}<p class="more">{#if scanned === e.path}{t("preview.scanned")} {/if}<button class="render" onclick={() => makeSearchable([e.path])}>{t("action.searchable_pdf")}</button> <kbd>{ui.cfg.actions.searchable_pdf?.[1] ?? ""}</kbd></p>{/if}
         {#key opened.id}<Blocks {opened} />{/key}
       {:else}
       {#if kind === "online"}
@@ -1203,8 +1205,8 @@
         {#if still?.path === e.path}<div class="media wave"><img src={convertFileSrc(still.file)} alt={t("media.waveform")} /></div>{/if}
         <div class="media"><audio src={src(e.path)} controls preload="metadata" onerror={() => (direct ? failed(e.path, undefined, true) : (sniffed = { path: e.path, kind: "audio_other" }))}></audio></div>
       {:else if kind === "pdf"}
-        <!-- Make PDF searchable: offered on every PDF, said why on one without text (a scan). -->
-        {#if !direct}<p class="more">{#if scanned === e.path}{t("preview.scanned")} {/if}<button class="render" onclick={() => makeSearchable([e.path])}>{t("action.searchable_pdf")}</button> <kbd>{ui.cfg.actions.searchable_pdf?.[1] ?? ""}</kbd></p>{/if}
+        <!-- A PDF on disk is the PDF session's (`preview::Pdf`); one read from inside an archive,
+             which a session cannot open yet, is shown here. -->
         <iframe class="pdf" src={src(e.path) + "#zoom=page-width"} title={e.name}></iframe>
       {:else if kind === "disk_image"}
         {#if disk?.error}

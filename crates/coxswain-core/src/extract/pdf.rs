@@ -134,16 +134,7 @@ pub fn pages(path: &Path, max: u64, f: &mut (dyn FnMut(&str) -> bool + Send)) ->
     {
         return None;
     }
-    // A panic of pdf-extract on a page that is wrong is caught below, and costs nothing but the
-    // rest of that page. The hook would still print each one, into the log of whoever called.
-    QUIET.call_once(|| {
-        let loud = std::panic::take_hook();
-        std::panic::set_hook(Box::new(move |panic| {
-            if std::thread::current().name() != Some(THREAD) {
-                loud(panic);
-            }
-        }));
-    });
+    quiet();
     // The virtual machines the tests run in are slow and busy: the tests' files get four times
     // as long there.
     let slow = cfg!(test) && crate::slow_test_machine();
@@ -167,98 +158,265 @@ pub fn pages(path: &Path, max: u64, f: &mut (dyn FnMut(&str) -> bool + Send)) ->
     })
 }
 
-const THREAD: &str = "pdf";
+pub(crate) const THREAD: &str = "pdf";
 static QUIET: std::sync::Once = std::sync::Once::new();
 
-fn read(mut bytes: Vec<u8>, until: Instant, f: &mut dyn FnMut(&str) -> bool) -> Option<()> {
+fn read(bytes: Vec<u8>, until: Instant, f: &mut dyn FnMut(&str) -> bool) -> Option<()> {
     new_sentinel();
-    // Whatever stands before the header, a mail gateway's line or a byte order mark, is no
-    // part of the file: the places its tables point at are counted from the header.
-    if let Some(at) = memmem::find(&bytes[..bytes.len().min(1024)], b"%PDF-") {
-        bytes.drain(..at);
+    let mut book = Book::open(bytes, until)?;
+    let mut given = 0;
+    for page in 0..book.pages.len() {
+        if !book.page(page, &mut given, until, f) {
+            break;
+        }
     }
-    let most = MAX_THINGS + bytes.len() as u64 / 4;
-    if heavy(&bytes, most) {
-        return None;
-    }
-    // A file whose tables cannot be read, or lead to no page, is read again with a table
-    // made from the objects that are in it.
-    let mut doc = loaded(&mut bytes, most, until);
-    if doc
-        .as_ref()
-        .is_none_or(|doc| doc.page_iter().next().is_none())
-    {
-        bytes = rebuilt(&bytes)?;
-        doc = loaded(&mut bytes, most, until);
-    }
-    let mut doc = doc?;
-    drop(bytes);
-    let mut calm = Calm::new(&doc, until);
-    let pages: Vec<ObjectId> = doc.page_iter().take(MAX_PAGES).collect();
-    // pdf-extract is asked for one page at a time and goes through the tree of pages to find
-    // it, which for page 2000 of 2000 is all of them. It is given a tree with one page in it.
-    // What a page inherits is not lost: that goes by the page's own /Parent. The tree, and
-    // a page for what lies on top of a page, get numbers no object of the document has.
-    let free = doc
-        .objects
-        .keys()
-        .next_back()
-        .map_or(0, |id| id.0)
-        .checked_add(2)?;
-    let (tree, above) = ((free - 1, 0), (free, 0));
-    doc.catalog_mut().ok()?.set("Pages", tree);
+    Some(())
+}
 
-    // The text of the page being read, and how much was handed on before it.
-    let (mut text, mut given) = (String::new(), 0);
-    let mut costs = HashMap::new();
-    'pages: for page in pages {
-        // The page, then what lies on top of it, each as a page of its own.
-        for on_top in std::iter::once(None).chain(on_top(&doc, page).into_iter().map(Some)) {
-            if super::now() > until || given > MAX_TEXT {
-                break 'pages;
+/// A document loaded and made ready to be read a page at a time, in any order: the page index
+/// (`pages`), and what `Calm` has made safe so far.
+struct Book {
+    doc: Document,
+    calm: Calm,
+    pages: Vec<ObjectId>,
+    /// The tree of one page pdf-extract is given, and the page made for what lies on top of a
+    /// page: numbers no object of the document has.
+    tree: ObjectId,
+    above: ObjectId,
+    costs: Costs,
+}
+
+impl Book {
+    /// The document of `bytes`, its pages listed. `None`: no document to be loaded from it.
+    fn open(mut bytes: Vec<u8>, until: Instant) -> Option<Book> {
+        // Whatever stands before the header, a mail gateway's line or a byte order mark, is no
+        // part of the file: the places its tables point at are counted from the header.
+        if let Some(at) = memmem::find(&bytes[..bytes.len().min(1024)], b"%PDF-") {
+            bytes.drain(..at);
+        }
+        let most = MAX_THINGS + bytes.len() as u64 / 4;
+        if heavy(&bytes, most) {
+            return None;
+        }
+        // A file whose tables cannot be read, or lead to no page, is read again with a table
+        // made from the objects that are in it.
+        let mut doc = loaded(&mut bytes, most, until);
+        if doc
+            .as_ref()
+            .is_none_or(|doc| doc.page_iter().next().is_none())
+        {
+            bytes = rebuilt(&bytes)?;
+            doc = loaded(&mut bytes, most, until);
+        }
+        let mut doc = doc?;
+        drop(bytes);
+        let calm = Calm::new(&doc, until);
+        let pages: Vec<ObjectId> = doc.page_iter().take(MAX_PAGES).collect();
+        // pdf-extract is asked for one page at a time and goes through the tree of pages to find
+        // it, which for page 2000 of 2000 is all of them. It is given a tree with one page in it.
+        // What a page inherits is not lost: that goes by the page's own /Parent. The tree, and
+        // a page for what lies on top of a page, get numbers no object of the document has.
+        let free = doc
+            .objects
+            .keys()
+            .next_back()
+            .map_or(0, |id| id.0)
+            .checked_add(2)?;
+        let (tree, above) = ((free - 1, 0), (free, 0));
+        doc.catalog_mut().ok()?.set("Pages", tree);
+        Some(Book {
+            doc,
+            calm,
+            pages,
+            tree,
+            above,
+            costs: HashMap::new(),
+        })
+    }
+
+    /// Reads page `n` (of `pages`), then what lies on top of it, each as a page of its own, each
+    /// to `f` as it is read. `given`: how much text was handed on before, which this adds to.
+    /// False: stop reading, as `f` said, or the time or the text ran out.
+    fn page(
+        &mut self,
+        n: usize,
+        given: &mut usize,
+        until: Instant,
+        f: &mut dyn FnMut(&str) -> bool,
+    ) -> bool {
+        let Some(&page) = self.pages.get(n) else {
+            return true;
+        };
+        let doc = &mut self.doc;
+        let mut text = String::new();
+        for on_top in std::iter::once(None).chain(on_top(doc, page).into_iter().map(Some)) {
+            if super::now() > until || *given > MAX_TEXT {
+                return false;
             }
             let look = on_top.is_some();
             let page = on_top.map_or(page, |look| {
-                doc.objects.insert(above, look.into());
-                above
+                doc.objects.insert(self.above, look.into());
+                self.above
             });
             // A look is made anew, its resources too: what was found to cost of resources at
             // the same place in memory before is no cost of these.
             if look {
-                costs.clear();
+                self.costs.clear();
             }
             // What the page draws, made ready; not read when the time ran out first.
-            match calm.ready(&mut doc, page, look) {
-                None => break 'pages,
+            match self.calm.ready(doc, page, look) {
+                None => return false,
                 // A stream weighed before weighs something else now.
-                Some(true) => costs.clear(),
+                Some(true) => self.costs.clear(),
                 Some(false) => {}
             }
-            let (fits, hushed) = affordable(&mut doc, &calm.known, &mut costs, page);
+            let (fits, hushed) = affordable(doc, &self.calm.known, &mut self.costs, page);
             if fits {
                 let mut one = Dictionary::new();
                 one.set("Type", "Pages");
                 one.set("Kids", vec![Object::Reference(page)]);
-                doc.objects.insert(tree, one.into());
-                let mut words = Words::new(&mut text, given, until);
+                doc.objects.insert(self.tree, one.into());
+                let mut words = Words::new(&mut text, *given, until);
                 // A page pdf-extract gives up on keeps what was read of it.
                 let _ = catch_unwind(AssertUnwindSafe(|| {
-                    pdf_extract::output_doc_page(&doc, &mut words, 1)
+                    pdf_extract::output_doc_page(doc, &mut words, 1)
                 }));
                 words.close_line(true);
             }
             // The forms hushed for this page, which other pages may draw within bounds.
             doc.objects.extend(hushed);
             if !text.is_empty() {
-                given += text.len();
+                *given += text.len();
                 if !f(&text) {
-                    break 'pages;
+                    return false;
                 }
                 text.clear();
             }
         }
+        true
     }
-    Some(())
+}
+
+/// A PDF read a page at a time, in any order, as a preview turns its pages: the document is
+/// loaded once (its page index), on a thread of its own with the reader's stack, which reads
+/// each page when it is asked for, with the time a whole document has. The thread ends with
+/// this.
+pub struct Paged {
+    pages: usize,
+    ask: std::sync::mpsc::Sender<(usize, std::sync::mpsc::SyncSender<String>)>,
+    /// A page was not read within `wait`: the reader is still on it, and no more are asked for.
+    stuck: Cell<bool>,
+    wait: Duration,
+}
+
+/// How long a caller waits for the reader: its own clock stops it after `TIME` a document or a
+/// page; this is the guard for a reader stuck where no clock is looked at.
+const WAIT: Duration = Duration::from_secs(4 * TIME.as_secs());
+
+/// Whether the text reader would load a document of `bytes` (`heavy`): what lopdf would build of
+/// it is within bounds. A cheap look, without loading it.
+pub fn light(bytes: &[u8]) -> bool {
+    let at = memmem::find(&bytes[..bytes.len().min(1024)], b"%PDF-").unwrap_or(0);
+    let bytes = &bytes[at..];
+    !heavy(bytes, MAX_THINGS + bytes.len() as u64 / 4)
+}
+
+impl Paged {
+    /// The pages of the PDF in `bytes`. `None`: not a PDF, or no document to be loaded from it.
+    pub fn open(bytes: Vec<u8>) -> Option<Paged> {
+        Self::open_with(bytes, WAIT, None)
+    }
+
+    /// `hold`: a test's lock, taken before each answer.
+    fn open_with(
+        bytes: Vec<u8>,
+        wait: Duration,
+        hold: Option<std::sync::Arc<std::sync::Mutex<()>>>,
+    ) -> Option<Paged> {
+        memmem::find(&bytes[..bytes.len().min(1024)], b"%PDF-")?;
+        quiet();
+        let (ask, asked) = std::sync::mpsc::channel::<(usize, std::sync::mpsc::SyncSender<String>)>();
+        let (opened, open) = std::sync::mpsc::sync_channel(1);
+        #[cfg(test)]
+        let clock = super::CLOCK.get();
+        std::thread::Builder::new()
+            .name(THREAD.into())
+            .stack_size(STACK)
+            .spawn(move || {
+                #[cfg(test)]
+                super::CLOCK.set(clock);
+                new_sentinel();
+                let book = Book::open(bytes, super::now() + TIME);
+                let sent = {
+                    let _held = hold.as_ref().map(|h| h.lock().unwrap_or_else(|e| e.into_inner()));
+                    opened.send(book.as_ref().map(|b| b.pages.len()))
+                };
+                let Some(mut book) = book.filter(|_| sent.is_ok()) else {
+                    return;
+                };
+                for (n, back) in asked {
+                    let until = super::now() + TIME;
+                    book.calm.until = until;
+                    book.calm.mending.until = until;
+                    let (mut text, mut given) = (String::new(), 0);
+                    book.page(n, &mut given, until, &mut |piece| {
+                        text.push_str(piece);
+                        true
+                    });
+                    let _held = hold.as_ref().map(|h| h.lock().unwrap_or_else(|e| e.into_inner()));
+                    let _ = back.send(text);
+                }
+            })
+            .ok()?;
+        let pages = open.recv_timeout(wait).ok()??;
+        Some(Paged {
+            pages,
+            ask,
+            stuck: Cell::new(false),
+            wait,
+        })
+    }
+
+    /// How many pages it has (at most 10,000).
+    pub fn len(&self) -> usize {
+        self.pages
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.pages == 0
+    }
+
+    /// The text of page `n` from 0, each line ending a line; empty for a page without text, and
+    /// `None` when the reader is gone (it gave up on this document) or did not answer in time: it
+    /// is then asked for no more pages.
+    pub fn page(&self, n: usize) -> Option<String> {
+        if self.stuck.get() {
+            return None;
+        }
+        let (back, text) = std::sync::mpsc::sync_channel(1);
+        self.ask.send((n, back)).ok()?;
+        match text.recv_timeout(self.wait) {
+            Ok(t) => Some(t),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                self.stuck.set(true);
+                None
+            }
+            Err(_) => None,
+        }
+    }
+}
+
+/// A panic of pdf-extract on a page that is wrong is caught, and costs nothing but the rest of
+/// that page. The hook would still print each one, into the log of whoever called.
+pub(crate) fn quiet() {
+    QUIET.call_once(|| {
+        let loud = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |panic| {
+            if std::thread::current().name() != Some(THREAD) {
+                loud(panic);
+            }
+        }));
+    });
 }
 
 /// The document loaded by lopdf, with its tables looked through first and its objects held
@@ -4061,6 +4219,33 @@ mod tests {
             (300, Some("Page 300 of many"))
         );
         assert_eq!(whole(Instant::now()), None);
+    }
+
+    #[test]
+    fn pages_are_read_one_at_a_time_and_a_reader_that_does_not_answer_is_given_up_on() {
+        let pages: Vec<Vec<u8>> = (1..=3)
+            .map(|n| stream("", format!("BT /F1 12 Tf 72 720 Td (Page {n}) Tj ET").as_bytes()))
+            .collect();
+        let hold = std::sync::Arc::new(std::sync::Mutex::new(()));
+        let mut paged = Paged::open_with(
+            document(FONT, &[], &pages),
+            crate::test_limit(Duration::from_secs(60)),
+            Some(hold.clone()),
+        )
+        .unwrap();
+        assert_eq!(paged.len(), 3);
+        // In any order, each page alone.
+        assert_eq!(paged.page(2).as_deref(), Some("Page 3\n"));
+        assert_eq!(paged.page(0).as_deref(), Some("Page 1\n"));
+        // A reader that does not answer (held here) is waited for no longer than `wait`, then
+        // asked for nothing more: the page is unread, not an empty page.
+        paged.wait = Duration::from_millis(1);
+        let held = hold.lock().unwrap();
+        assert_eq!(paged.page(1), None);
+        assert!(paged.stuck.get());
+        drop(held);
+        assert_eq!(paged.page(1), None, "a stuck reader is asked for no more pages");
+        assert!(Paged::open(b"no PDF at all".to_vec()).is_none());
     }
 
     #[test]
