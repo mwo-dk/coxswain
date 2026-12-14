@@ -5687,5 +5687,16 @@
  "preview.stopped": "See eelvaade peatus: {why}",
  "preview.reading": "Loen…",
  "preview.step": "Samm {n}/{count}",
- "preview.open_in_browser": "Kas avada see aadress brauseris?"
+ "preview.open_in_browser": "Kas avada see aadress brauseris?",
+ "pdf.pictures": "Pildid",
+ "pdf.text": "Tekst",
+ "pdf.go": "Mine lehele",
+ "pdf.go_prompt": "Lehekülje number (1 kuni {count})",
+ "pdf.no_text": "Sellel leheküljel pole teksti (skannitud leheküljel on ainult pilt).",
+ "pdf.unreadable": "Seda PDF-i ei saa siin lugeda. Töölauarakendus näitab seda süsteemi PDF-vaaturis.",
+ "pdf.too_large": "See PDF on suurem kui {mb} MB: selle lehekülgi siin ei loeta. Töölauarakendus näitab seda süsteemi PDF-vaaturis.",
+ "pdf.not_drawn": "Seda lehekülge ei saanud joonistada.",
+ "feature.preview_documents.try5": "Terminalirakendus: {view} PDF-il avab selle leheküljed täisekraanil. Vaheleht Pildid joonistab iga lehekülje, vaheleht Tekst näitab selle sõnu; Vasak ja Parem pööravad lehte ning Mine lehele on menüüs {action_menu}.",
+ "pdf.not_read": "Seda lehekülge ei saanud lugeda.",
+ "pdf.bytes": "Baidid"
 }

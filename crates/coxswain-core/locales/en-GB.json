@@ -5698,5 +5698,16 @@
  "preview.stopped": "This preview stopped: {why}",
  "preview.reading": "Reading…",
  "preview.step": "Step {n} of {count}",
- "preview.open_in_browser": "Open this address in your browser?"
+ "preview.open_in_browser": "Open this address in your browser?",
+ "pdf.pictures": "Pictures",
+ "pdf.text": "Text",
+ "pdf.go": "Go to page",
+ "pdf.go_prompt": "Page number (1 to {count})",
+ "pdf.no_text": "This page has no text (a scanned page has only a picture).",
+ "pdf.unreadable": "This PDF cannot be read here. The desktop app shows it in your system's PDF viewer.",
+ "pdf.too_large": "This PDF is larger than {mb} MB: its pages are not read here. The desktop app shows it in your system's PDF viewer.",
+ "pdf.not_drawn": "This page could not be drawn.",
+ "feature.preview_documents.try5": "Terminal app: {view} on a PDF opens its pages full screen. The Pictures tab draws each page, the Text tab gives its words; Left and Right turn the page, and Go to page is in {action_menu}.",
+ "pdf.not_read": "This page could not be read.",
+ "pdf.bytes": "Bytes"
 }

@@ -5687,5 +5687,16 @@
  "preview.stopped": "Deze voorvertoning is gestopt: {why}",
  "preview.reading": "Lezen…",
  "preview.step": "Stap {n} van {count}",
- "preview.open_in_browser": "Dit adres in je browser openen?"
+ "preview.open_in_browser": "Dit adres in je browser openen?",
+ "pdf.pictures": "Afbeeldingen",
+ "pdf.text": "Tekst",
+ "pdf.go": "Ga naar pagina",
+ "pdf.go_prompt": "Paginanummer (1 tot {count})",
+ "pdf.no_text": "Deze pagina heeft geen tekst (een gescande pagina heeft alleen een afbeelding).",
+ "pdf.unreadable": "Deze pdf kan hier niet worden gelezen. De desktopapp toont hem in de pdf-viewer van het systeem.",
+ "pdf.too_large": "Deze pdf is groter dan {mb} MB: de pagina’s worden hier niet gelezen. De desktopapp toont hem in de pdf-viewer van het systeem.",
+ "pdf.not_drawn": "Deze pagina kon niet worden getekend.",
+ "feature.preview_documents.try5": "Terminalapp: {view} op een pdf opent de pagina’s schermvullend. Het tabblad Afbeeldingen tekent elke pagina, het tabblad Tekst geeft de woorden; Links en Rechts slaan om, en Ga naar pagina staat in {action_menu}.",
+ "pdf.not_read": "Deze pagina kon niet worden gelezen.",
+ "pdf.bytes": "Bytes"
 }

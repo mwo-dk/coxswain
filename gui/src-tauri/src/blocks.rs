@@ -254,7 +254,19 @@ impl Out<'_, '_> {
             Block::Media { file, range, mime, alt } => {
                 let mime = self.texted(*mime);
                 match self.range(id, *file, range) {
-                    Some((start, end)) if media_type(&mime) => json!({ "type": "media", "start": start, "end": end, "mime": mime, "alt": self.texted(*alt) }),
+                    Some((start, end)) if media_type(&mime) => {
+                        let mut o = json!({ "type": "media", "start": start, "end": end, "mime": mime, "alt": self.texted(*alt) });
+                        // A whole file on disk goes to the app's own viewer as the panels' files do,
+                        // by its path, read by ranges: never copied into the page (a PDF of 1 GB).
+                        // The PDF viewer's frame is not sandboxed: only for a file that is a PDF.
+                        if let Some(p::Source::Path(path)) = self.files.source(*file).filter(|_| start == 0 && self.files.size(*file).ok() == Some(end))
+                            && let Some(name) = path.to_str()
+                            && (mime != "application/pdf" || coxswain_core::viewers::detect_any(&path) == "pdf")
+                        {
+                            o["path"] = name.into();
+                        }
+                        o
+                    }
                     _ => json!({ "type": "note", "lines": [[{ "t": self.texted(*alt), "r": "dim" }]] }),
                 }
             }

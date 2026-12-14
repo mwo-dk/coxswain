@@ -5785,5 +5785,16 @@
  "preview.stopped": "Šis priekšskatījums apstājās: {why}",
  "preview.reading": "Lasa…",
  "preview.step": "Solis {n} no {count}",
- "preview.open_in_browser": "Vai atvērt šo adresi pārlūkā?"
+ "preview.open_in_browser": "Vai atvērt šo adresi pārlūkā?",
+ "pdf.pictures": "Attēli",
+ "pdf.text": "Teksts",
+ "pdf.go": "Iet uz lapu",
+ "pdf.go_prompt": "Lapas numurs (no 1 līdz {count})",
+ "pdf.no_text": "Šajā lapā nav teksta (skenētā lapā ir tikai attēls).",
+ "pdf.unreadable": "Šo PDF šeit nevar nolasīt. Darbvirsmas lietotne to rāda sistēmas PDF skatītājā.",
+ "pdf.too_large": "Šis PDF ir lielāks par {mb} MB: tā lapas šeit netiek lasītas. Darbvirsmas lietotne to rāda sistēmas PDF skatītājā.",
+ "pdf.not_drawn": "Šo lapu nevarēja uzzīmēt.",
+ "feature.preview_documents.try5": "Termināļa lietotne: {view} uz PDF atver tā lapas pilnekrānā. Cilne Attēli zīmē katru lapu, cilne Teksts dod tās vārdus; Pa kreisi un Pa labi šķir lapas, un Iet uz lapu ir izvēlnē {action_menu}.",
+ "pdf.not_read": "Šo lapu nevarēja nolasīt.",
+ "pdf.bytes": "Baiti"
 }

@@ -78,6 +78,12 @@ impl<P: Preview> Host<P> {
         self.session.as_ref()
     }
 
+    /// The session itself, when an app draws it with a renderer of its own (the terminal app's
+    /// viewer and the text preview); none while stopped.
+    pub fn into_session(self) -> Option<P> {
+        self.session
+    }
+
     /// The session, while it runs, for calls outside the trait (a game's position for an
     /// engine). Not user input: it neither reopens the session nor keeps it alive.
     pub fn session_mut(&mut self) -> Option<&mut P> {

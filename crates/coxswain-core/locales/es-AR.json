@@ -5785,5 +5785,16 @@
  "preview.stopped": "Esta vista previa se detuvo: {why}",
  "preview.reading": "Leyendo…",
  "preview.step": "Paso {n} de {count}",
- "preview.open_in_browser": "¿Abrir esta dirección en tu navegador?"
+ "preview.open_in_browser": "¿Abrir esta dirección en tu navegador?",
+ "pdf.pictures": "Imágenes",
+ "pdf.text": "Texto",
+ "pdf.go": "Ir a la página",
+ "pdf.go_prompt": "Número de página (1 a {count})",
+ "pdf.no_text": "Esta página no tiene texto (una página escaneada solo tiene una imagen).",
+ "pdf.unreadable": "Este PDF no se puede leer acá. La aplicación de escritorio lo muestra en el visor de PDF del sistema.",
+ "pdf.too_large": "Este PDF tiene más de {mb} MB: sus páginas no se leen acá. La aplicación de escritorio lo muestra en el visor de PDF del sistema.",
+ "pdf.not_drawn": "No se pudo dibujar esta página.",
+ "feature.preview_documents.try5": "App de terminal: {view} sobre un PDF abre sus páginas a pantalla completa. La pestaña Imágenes dibuja cada página, la pestaña Texto da sus palabras; Izquierda y Derecha pasan de página, e Ir a la página está en {action_menu}.",
+ "pdf.not_read": "No se pudo leer esta página.",
+ "pdf.bytes": "Bytes"
 }

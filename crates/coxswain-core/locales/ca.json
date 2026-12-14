@@ -5785,5 +5785,16 @@
  "preview.stopped": "Aquesta previsualització s'ha aturat: {why}",
  "preview.reading": "S'està llegint…",
  "preview.step": "Pas {n} de {count}",
- "preview.open_in_browser": "Voleu obrir aquesta adreça al navegador?"
+ "preview.open_in_browser": "Voleu obrir aquesta adreça al navegador?",
+ "pdf.pictures": "Imatges",
+ "pdf.text": "Text",
+ "pdf.go": "Ves a la pàgina",
+ "pdf.go_prompt": "Número de pàgina (de l’1 al {count})",
+ "pdf.no_text": "Aquesta pàgina no té text (una pàgina escanejada només té una imatge).",
+ "pdf.unreadable": "Aquest PDF no es pot llegir aquí. L’aplicació d’escriptori el mostra al visor de PDF del sistema.",
+ "pdf.too_large": "Aquest PDF fa més de {mb} MB: les seves pàgines no es llegeixen aquí. L’aplicació d’escriptori el mostra al visor de PDF del sistema.",
+ "pdf.not_drawn": "No s’ha pogut dibuixar aquesta pàgina.",
+ "feature.preview_documents.try5": "Aplicació de terminal: {view} sobre un PDF n’obre les pàgines a pantalla completa. La pestanya Imatges dibuixa cada pàgina, la pestanya Text en dona les paraules; Esquerra i Dreta passen pàgina, i Ves a la pàgina és a {action_menu}.",
+ "pdf.not_read": "No s’ha pogut llegir aquesta pàgina.",
+ "pdf.bytes": "Bytes"
 }

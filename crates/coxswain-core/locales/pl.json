@@ -5883,5 +5883,16 @@
  "preview.stopped": "Ten podgląd się zatrzymał: {why}",
  "preview.reading": "Wczytywanie…",
  "preview.step": "Krok {n} z {count}",
- "preview.open_in_browser": "Otworzyć ten adres w przeglądarce?"
+ "preview.open_in_browser": "Otworzyć ten adres w przeglądarce?",
+ "pdf.pictures": "Obrazy",
+ "pdf.text": "Tekst",
+ "pdf.go": "Przejdź do strony",
+ "pdf.go_prompt": "Numer strony (od 1 do {count})",
+ "pdf.no_text": "Ta strona nie ma tekstu (zeskanowana strona ma tylko obraz).",
+ "pdf.unreadable": "Tego pliku PDF nie można tu odczytać. Aplikacja na pulpit pokazuje go w systemowej przeglądarce PDF.",
+ "pdf.too_large": "Ten plik PDF jest większy niż {mb} MB: jego strony nie są tu czytane. Aplikacja na pulpit pokazuje go w systemowej przeglądarce PDF.",
+ "pdf.not_drawn": "Nie udało się narysować tej strony.",
+ "feature.preview_documents.try5": "Aplikacja terminalowa: {view} na pliku PDF otwiera jego strony na pełnym ekranie. Karta Obrazy rysuje każdą stronę, karta Tekst pokazuje jej słowa; Lewo i Prawo przewracają strony, a Przejdź do strony jest w {action_menu}.",
+ "pdf.not_read": "Nie udało się odczytać tej strony.",
+ "pdf.bytes": "Bajty"
 }
