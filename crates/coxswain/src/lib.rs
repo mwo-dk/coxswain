@@ -12,7 +12,7 @@ mod sync;
 #[cfg(feature = "bom")]
 mod bom;
 #[cfg(feature = "games")]
-mod chess;
+
 #[cfg(feature = "games")]
 mod pieces;
 #[cfg(feature = "games")]
@@ -633,9 +633,6 @@ pub enum Dialog {
     Edit { e: Box<editor::Editor>, back: Option<Box<Dialog>> },
     /// Two files compared, full screen (Shift+F2).
     Compare(Box<compare::Viewer>),
-    /// A PGN file's games, an EPD or FEN file's positions, full screen (F3, Alt+K).
-    #[cfg(feature = "games")]
-    Chess(Box<chess::Viewer>),
     /// An SGF file's Go games, full screen (F3, Alt+K).
     #[cfg(feature = "games")]
     Go(Box<go::Viewer>),
@@ -647,6 +644,24 @@ pub enum Dialog {
     Settings(Box<settings::Settings>),
     /// The first-run guide, full screen (the first start, F1 → G, Settings → Overview).
     Guide(Box<guide::Guide>),
+}
+
+/// The feature F1 shows for a preview in blocks: a games file's family (chess, draughts,
+/// xiangqi, shogi, bridge), else the blocks' own page.
+fn preview_feature(path: &Path) -> &'static str {
+    #[cfg(feature = "games")]
+    if coxswain_core::chess::sniff(path).is_some() {
+        use coxswain_core::chess::Format;
+        return match coxswain_core::chess::games::kind(path) {
+            Format::Pdn => "draughts",
+            Format::Xiangqi => "xiangqi",
+            Format::Kif | Format::Csa => "shogi",
+            Format::Pbn => "bridge",
+            _ => "chess",
+        };
+    }
+    let _ = path;
+    "blocks"
 }
 
 /// The feature a dialog is about (`coxswain_core::features`), for F1 in it.
@@ -693,11 +708,9 @@ fn feature_of(d: &Dialog) -> Option<&'static str> {
         Dialog::Edit { .. } => "editor",
         Dialog::Compare(_) => "compare_files",
         #[cfg(feature = "games")]
-        Dialog::Chess(v) => v.feature(),
-        #[cfg(feature = "games")]
         Dialog::Go(_) => "go",
         Dialog::Space(_) => "space",
-        Dialog::Preview(_) => "blocks",
+        Dialog::Preview(v) => v.file().map_or("blocks", |p| preview_feature(&p)),
         Dialog::Settings(_) => "settings_window",
         Dialog::Guide(_) => "first_run",
         Dialog::Refused { .. } => "configuration",
@@ -5407,27 +5420,9 @@ impl App {
                 compare::Outcome::Close => self.reload(),
             },
             #[cfg(feature = "games")]
-            Dialog::Chess(mut v) => match v.key(key, action) {
-                chess::Outcome::Stay => self.dialog = Some(Dialog::Chess(v)),
-                chess::Outcome::Close => {}
-                // Find this position: another file's game.
-                chess::Outcome::Open(path, game) => match chess::Viewer::open(&path, &self.cfg, &self.theme) {
-                    Ok(next) => {
-                        let mut next = next.with_index(self.index.clone());
-                        next.read_only = self.pick.is_some();
-                        next.at_game(game);
-                        self.dialog = Some(Dialog::Chess(Box::new(next)));
-                    }
-                    Err(e) => {
-                        self.status = Some(e.to_string());
-                        self.dialog = Some(Dialog::Chess(v));
-                    }
-                },
-            },
-            #[cfg(feature = "games")]
             Dialog::Go(mut v) => match v.key(key, action) {
-                chess::Outcome::Stay => self.dialog = Some(Dialog::Go(v)),
-                chess::Outcome::Close | chess::Outcome::Open(..) => {}
+                go::Outcome::Stay => self.dialog = Some(Dialog::Go(v)),
+                go::Outcome::Close => {}
             },
             Dialog::Replace(mut v) => match v.key(key, action) {
                 replace::Outcome::Stay => self.dialog = Some(Dialog::Replace(v)),
@@ -5840,16 +5835,10 @@ impl App {
         if let Some(Dialog::Provenance(v)) = &mut self.dialog {
             v.poll();
         }
-        #[cfg(feature = "games")]
-        if let Some(Dialog::Chess(v)) = &mut self.dialog {
-            v.poll();
-        }
         // A large PGN in a locked archive, read as it unpacks: its password asked for, then read again.
-        #[cfg(feature = "games")]
-        if let Some(Dialog::Chess(v)) = &self.dialog
-            && v.locked()
+        if let Some(Dialog::Preview(v)) = &self.dialog
+            && let Some(path) = v.locked()
         {
-            let path = v.path.clone();
             self.dialog = None;
             let wrong = coxswain_core::archive::split(&path).is_some_and(|(a, _)| coxswain_core::archive::has_password(&a));
             let label = t!(if wrong { "archive.locked_again" } else { "archive.locked_label" });
@@ -7848,7 +7837,7 @@ mod tests {
             app.dialog = None;
             app.act(a);
             match app.dialog.take() {
-                Some(Dialog::Chess(v)) => v.path.clone(),
+                Some(Dialog::Preview(v)) => v.file().expect("a file"),
                 Some(Dialog::Go(v)) => v.path.clone(),
                 _ => panic!("{name} ({a:?}): not on its board; said {:?}", app.status),
             }

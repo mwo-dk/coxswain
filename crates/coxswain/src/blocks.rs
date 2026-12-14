@@ -262,6 +262,10 @@ pub trait Driver {
     fn stopped(&self) -> Option<Stop>;
     fn open_again(&mut self, now: Instant) -> Result<(), Error>;
     fn generation(&self) -> u32;
+    /// The archive file 0 is read out of, when it wants a password.
+    fn locked(&self) -> Option<std::path::PathBuf> {
+        None
+    }
 }
 
 impl<P: Preview> Driver for Host<P> {
@@ -297,6 +301,9 @@ impl<P: Preview> Driver for Host<P> {
     }
     fn generation(&self) -> u32 {
         Host::generation(self)
+    }
+    fn locked(&self) -> Option<std::path::PathBuf> {
+        Host::locked(self)
     }
 }
 
@@ -618,6 +625,11 @@ impl Viewer {
             Ok(()) => self.refresh(),
             Err(e) => self.said = Some(e.to_string()),
         }
+    }
+
+    /// The archive the session's file is read out of, when it wants a password.
+    pub fn locked(&self) -> Option<std::path::PathBuf> {
+        self.driver.locked()
     }
 
     /// Another file's preview the session asked for, once: the app opens it in this one's place.

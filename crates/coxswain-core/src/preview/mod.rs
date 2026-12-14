@@ -314,6 +314,11 @@ pub trait Preview: Sized {
     fn idles(&self) -> bool {
         false
     }
+    /// The archive file 0 is read out of, when it stopped for want of a password: the app asks
+    /// for it and opens the preview again. Trusted sessions only.
+    fn locked(&self) -> Option<std::path::PathBuf> {
+        None
+    }
 }
 
 /// Every kind of preview the apps open. One arm a preview; the parts of #1325 add theirs.
@@ -447,6 +452,13 @@ impl Preview for Session {
             Session::Legacy(s) => s.idles(),
             #[cfg(feature = "games")]
             Session::Games(s) => s.idles(),
+        }
+    }
+    fn locked(&self) -> Option<std::path::PathBuf> {
+        match self {
+            Session::Legacy(_) => None,
+            #[cfg(feature = "games")]
+            Session::Games(s) => s.locked(),
         }
     }
 }

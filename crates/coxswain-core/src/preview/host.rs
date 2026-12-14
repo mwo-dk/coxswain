@@ -95,6 +95,11 @@ impl<P: Preview> Host<P> {
         self.stop.as_ref()
     }
 
+    /// The archive file 0 is read out of, when it wants a password (`Preview::locked`).
+    pub fn locked(&self) -> Option<std::path::PathBuf> {
+        self.session.as_ref().and_then(P::locked)
+    }
+
     /// How many times the session was opened again. When it changes, every block counts as a
     /// new revision: the app drops what it fetched.
     pub fn generation(&self) -> u32 {

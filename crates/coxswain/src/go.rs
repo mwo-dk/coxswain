@@ -17,7 +17,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 
 use crate::ui::faint;
-use crate::chess::Outcome;
+/// What a key in the Go view leads to.
+pub enum Outcome {
+    Stay,
+    Close,
+}
 use crate::ui::{fit, sty};
 
 /// A game open on the board.

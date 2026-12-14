@@ -1119,6 +1119,11 @@ impl Preview for Games {
         }
     }
 
+    fn locked(&self) -> Option<PathBuf> {
+        let Listing::Games(l) = &self.listing else { return None };
+        l.progress().error.is_some_and(|e| e.contains(crate::archive::LOCKED)).then(|| self.path.clone())
+    }
+
     fn text(&mut self, _cursor: u64, _out: &mut String) -> Result<Option<u64>, Error> {
         Ok(None)
     }
