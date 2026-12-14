@@ -10,6 +10,7 @@ WebKit's inspector. Linux only.
     cd gui && npm run build && cd .. && cargo build --release -p coxswain-gui
     uv run tools/preview-check.py            # every kind
     uv run tools/preview-check.py tex md     # some
+    PREVIEW_CHECK_SLOT=7 uv run tools/preview-check.py   # beside another checkout's run
 
 With --terminal, the terminal app's F3 on each kind instead (`TERMINAL`), in a tmux server of its
 own (nothing appears on screen), read from the screen tmux keeps; a preview in blocks is checked
@@ -30,7 +31,9 @@ import websockets
 REPO = Path(__file__).resolve().parent.parent
 APP = REPO / "target/release/coxswain-gui"
 TUI = REPO / "target/release/coxswain"
-PORT, DISPLAY, INSPECTOR = 8095, ":15", 9395
+# PREVIEW_CHECK_SLOT=n moves the display and ports by n, so runs from several checkouts do not meet.
+SLOT = int(os.environ.get("PREVIEW_CHECK_SLOT", "0"))
+PORT, DISPLAY, INSPECTOR = 8095 + SLOT, f":{15 + SLOT}", 9395 + SLOT
 # Broadway has no screen resolution, which WebKitGTK turns into a negative page size (nothing
 # that needs one, such as a draw.io diagram, is drawn). As in docs/screenshots/cap.py, the app
 # alone is told 96 dpi.
