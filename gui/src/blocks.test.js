@@ -111,3 +111,17 @@ test("tiles of another level are dropped and their blobs freed", () => {
   assert.equal(freed.length, 3);
   assert.deepEqual([...s.items.keys()], [0], "rows stay");
 });
+
+test("a new file from a file inside an archive is saved where the user chose", async () => {
+  const { whereChoices, placeFor } = await import("./blocks.js");
+  const rw = { archive: "games.zip", writable: true };
+  const ro = { archive: "games.7z", writable: false };
+  assert.deepEqual(whereChoices(null), []);
+  assert.deepEqual(whereChoices(rw), ["beside", "folder", "inside"]);
+  assert.deepEqual(whereChoices(ro), ["beside", "folder"], "inside hidden when it cannot be written");
+  assert.equal(placeFor(null, "inside", ""), null, "a file on the disk: no place");
+  assert.equal(placeFor(rw, "beside", ""), "beside");
+  assert.deepEqual(placeFor(rw, "folder", "~/games"), { folder: "~/games" });
+  assert.equal(placeFor(rw, "inside", ""), "inside");
+  assert.equal(placeFor(ro, "inside", ""), "beside", "never inside an archive that cannot be written");
+});

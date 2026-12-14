@@ -355,8 +355,12 @@ changes, and the change, one of four kinds, so a small change stays small:
 The new bytes are at most 64 MiB or four times the file's size, whichever is more, and the disk
 must have room. Coxswain then:
 
-1. reads the new bytes in calls of at most 1 MiB (`proposed`), into a file beside the original,
-   never over it;
+1. reads the new bytes in calls of at most 1 MiB (`proposed`), into a copy of the file as it
+   would be in `proposed/` in Coxswain's cache folder, never over the original and never beside
+   it: on disk, because the temporary folder is often a small RAM disk that would refuse a large
+   change and loses it in a crash; for this user alone, locked while the app runs, and a crashed
+   run's copies swept at the next start or proposal. Save then writes the file anew beside
+   itself under a passing name and renames it over (the same step Find and replace uses);
 2. shows the difference with Compare's own engine (text side by side, or hex), in both apps; a new
    file is shown as itself;
 3. asks **Save** or **Discard**, with the plugin's name and its line;
