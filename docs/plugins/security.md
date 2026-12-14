@@ -102,13 +102,13 @@ newer WASI, anything else) is still refused at install. The tests run a TinyGo p
 | Limit | Default | When it is passed |
 |---|---|---|
 | Fuel, a call | 5,000,000,000 (about one per instruction; reads cost by their size) | *the plugin ran out of fuel* |
-| Fuel, a session | A store of 100 calls' worth. Each user event and each open fills it up again; ticks (sent four times a second while a view is busy), messages from its web page, fetches and a proposal's bytes do not, and a tick or a message takes at least a twentieth of a call's fuel, so a plugin busy for ever empties it | *the plugin ran out of fuel* |
+| Fuel, a session | A store of 100 calls' worth. Each user event and each open fills it up again; its web page's messages at most once a minute; ticks (sent four times a second while a view is busy), fetches and a proposal's bytes do not, and a tick or a message takes at least a twentieth of a call's fuel, so a plugin busy for ever empties it | *the plugin ran out of fuel* |
 | Memory, a session | 256 MiB, all the instance's memories together, for as long as the preview is open | *the plugin ran out of memory* |
 | Wall time | 10 seconds to open; 2 seconds for every call after, as the terminal app waits for each call while it draws; a proposal's bytes within 30 seconds in all | *the plugin took too long* |
 | Sessions | 4 previews of one plugin at once; Find and Ask's text sessions counted apart | *A plugin shows at most 4 previews at once: close one first* |
-| Idle | 5 minutes with no key, click or scroll (ticks and its web page's messages do not count) | The session is dropped quietly, and the next input opens a new one at the last view's `state` |
+| Idle | 5 minutes with no key, click, scroll or message from its web page (ticks do not count) | The session is dropped quietly, and the next input opens a new one at the last view's `state` |
 | Answer | 64 MiB of strings and bytes, 1,000,000 strings, and each field's own limit; a tile no larger than its pixels can need | *the plugin broke the contract* |
-| Kept | 64 MiB fetched of one large block's revision (lines, rows, nodes, tiles), 192 MiB of all a view's blocks, which the apps keep until the revision changes | The fetch fails |
+| Kept | 64 MiB of one large block's revision (its lines, rows, nodes, tiles and pages, each counted once however often it is fetched again), 192 MiB of all a view's blocks, which the apps keep until the revision changes | The fetch fails |
 | Stack | 512 KiB of wasm stack, on a thread of its own | A trap, never a crash of Coxswain |
 | Size of the `.wasm` | 64 MiB, checked before compiling; no function over 512 KiB of code, 4,096 variables, 32,000 blocks and branches, 2,000,000 variables times blocks, or 4,000 blocks taking values ([why](#compiled-once-and-kept)) | Refused at install, or at load |
 | Compiling | 60 seconds with four cores or more (longer with fewer), 4 GiB, in a process of its own | That process is stopped; *compiling took longer than 60 s* |

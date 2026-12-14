@@ -77,16 +77,60 @@ pub struct Live {
     view: w::View,
     /// The last fetch: for what, and what came.
     chunk: Option<w::Chunk>,
-    /// The last page fetched of a pager: its large blocks are fetched too.
-    page: Option<w::View>,
-    /// What the apps keep of each large block, by (id, revision): bytes fetched so far.
-    fetched: HashMap<(u32, u32), usize>,
+    /// The pages fetched of each pager, by the pager's (id, revision): their large blocks are
+    /// fetched too, while the pager's revision lasts.
+    pages: HashMap<(u32, u32), HashMap<u64, w::View>>,
+    /// What the apps keep of each large block's revision, by (id, revision).
+    fetched: HashMap<(u32, u32), Kept>,
+    /// When a message from the web frame last filled the fuel store: at most once a minute.
+    message_fill: Option<std::time::Instant>,
     /// The app's offer: which app draws it.
     app: crate::preview::App,
     /// When the bytes of the last proposal began to be asked for: the whole staging has
     /// `STAGE_TIME` calls' deadlines.
     staging: Option<std::time::Instant>,
     _slot: Option<Slot>,
+}
+
+/// What the apps keep of one large block's revision: its parts counted once each (a line, a
+/// row, a node's range, a tile, a page), however often a redraw fetches them again.
+#[derive(Default)]
+struct Kept {
+    /// Lines, rows and hits by number, as ranges that do not overlap.
+    ranges: Vec<std::ops::Range<u64>>,
+    /// Other parts: a tile, a page, the children of a node from a start.
+    parts: std::collections::HashSet<(u8, u64, u64, u64)>,
+    bytes: usize,
+}
+
+impl Kept {
+    /// Counts `bytes` of a chunk for `want`, only the share not counted before.
+    fn add(&mut self, want: &Want, bytes: usize) {
+        let new = match want {
+            Want::Lines(r) | Want::Rows(r) | Want::Hits(r) => {
+                let total = r.end.saturating_sub(r.start).max(1);
+                let mut new = total;
+                for k in &self.ranges {
+                    new = new.saturating_sub(r.end.min(k.end).saturating_sub(r.start.max(k.start)));
+                }
+                self.ranges.push(r.clone());
+                self.ranges.sort_by_key(|k| k.start);
+                let mut merged: Vec<std::ops::Range<u64>> = Vec::with_capacity(self.ranges.len());
+                for k in self.ranges.drain(..) {
+                    match merged.last_mut() {
+                        Some(m) if k.start <= m.end => m.end = m.end.max(k.end),
+                        _ => merged.push(k),
+                    }
+                }
+                self.ranges = merged;
+                (bytes as u128 * u128::from(new) / u128::from(total)) as usize
+            }
+            Want::Children(p, r) => usize::from(self.parts.insert((0, p.map_or(u64::MAX, |p| p), r.start, r.end))) * bytes,
+            Want::Tile(l, c, row) => usize::from(self.parts.insert((1, u64::from(*l), u64::from(*c), u64::from(*row)))) * bytes,
+            Want::Page(n) => usize::from(self.parts.insert((2, *n, 0, 0))) * bytes,
+        };
+        self.bytes = self.bytes.saturating_add(new);
+    }
 }
 
 /// What the apps keep of one large block's revision at most (lines, rows, nodes, tiles): past
@@ -226,8 +270,9 @@ impl Live {
             kind,
             view,
             chunk: None,
-            page: None,
+            pages: HashMap::new(),
             fetched: HashMap::new(),
+            message_fill: None,
             app: o.app,
             staging: None,
             _slot: slot,
@@ -254,8 +299,9 @@ impl Live {
             kind: Kind::Blocks,
             view: w::View { title: String::new(), blocks: vec![], focus: None, busy: false, ask: None, status: String::new(), state: vec![] },
             chunk: None,
-            page: None,
+            pages: HashMap::new(),
             fetched: HashMap::new(),
+            message_fill: None,
             app: crate::preview::App::Terminal,
             staging: None,
             _slot: None,
@@ -310,10 +356,12 @@ impl Live {
                 self.view = v;
                 shown_view(&mut self.view, &self.name);
                 self.chunk = None;
-                self.page = None;
-                // What the apps keep of a revision no longer shown goes with it.
+                // What the apps keep of a revision no longer shown goes with it; a page's blocks
+                // last as long as their pager's revision.
                 let live: std::collections::HashSet<(u32, u32)> = self.view.blocks.iter().map(|b| (b.id, b.revision)).collect();
-                self.fetched.retain(|k, _| live.contains(k));
+                self.pages.retain(|k, _| live.contains(k));
+                let in_pages: Vec<(u32, u32)> = self.pages.values().flat_map(|ps| ps.values()).flat_map(|p| p.blocks.iter().map(|b| (b.id, b.revision))).collect();
+                self.fetched.retain(|k, _| live.contains(k) || in_pages.contains(k));
                 Next::View
             }
             w::Next::Same => Next::Same,
@@ -322,7 +370,8 @@ impl Live {
                 check::proposal(&p).map_err(broken)?;
                 self.staging = None;
                 Next::Propose(Proposal {
-                    summary: crate::preview_keys::button_label(Some(&self.name), &super::content::line(&p.summary)),
+                    // Both apps put the plugin's name before it when they ask (`propose.ask`).
+                    summary: super::content::line(&p.summary),
                     change: match p.change {
                         w::Change::NewFile((name, n)) => Change::NewFile(name, n),
                         w::Change::Append(n) => Change::Append(n),
@@ -569,7 +618,10 @@ fn shown_line(s: &mut String) {
 /// A link's target as the user is shown it before it opens: printable ASCII, the rest
 /// percent-encoded, so no character can make one address read as another.
 fn shown_link(s: &mut String) {
-    if s.bytes().any(|b| !(0x21..0x7f).contains(&b)) {
+    // Only a web address, which the user is shown before it opens; another target goes back to
+    // the plugin as sent (`check` refuses unsafe characters in it).
+    let web = s.get(..8).is_some_and(|h| h.eq_ignore_ascii_case("https://")) || s.get(..7).is_some_and(|h| h.eq_ignore_ascii_case("http://"));
+    if web && s.bytes().any(|b| !(0x21..0x7f).contains(&b)) {
         let mut out = String::with_capacity(s.len());
         for b in s.bytes() {
             if (0x21..0x7f).contains(&b) {
@@ -595,6 +647,10 @@ fn shown_lines(ls: &mut [w::Line]) {
             shown_span(&mut s.text);
             if let Some(t) = &mut s.link {
                 shown_link(t);
+            }
+            // Encoded past 2 KiB: no link at all, rather than a cut address.
+            if s.link.as_ref().is_some_and(|t| t.len() > super::limits::MAX_LINK) {
+                s.link = None;
             }
         }
     }
@@ -625,6 +681,7 @@ fn shown_view(v: &mut w::View, plugin: &str) {
                 shown_line(&mut f.name);
                 shown_line(&mut f.value);
             }),
+            w::Block::Text(t) => shown_line(&mut t.language),
             w::Block::Table(t) => shown_all(&mut t.columns),
             w::Block::Tree(t) => shown_all(&mut t.columns),
             w::Block::Picture(pic) => {
@@ -667,14 +724,40 @@ fn shown_chunk(c: &mut w::Chunk) {
 
 /// What the apps keep of a chunk, about: its texts and a tile's bytes.
 fn chunk_bytes(c: &w::Chunk) -> usize {
-    let line = |l: &w::Line| l.iter().map(|s| s.text.len() + s.link.as_ref().map_or(0, String::len)).sum::<usize>();
+    // Each span, line, row and node costs its JSON's frame too, about 24 bytes.
+    let line = |l: &w::Line| 24 + l.iter().map(|s| 24 + s.text.len() + s.link.as_ref().map_or(0, String::len)).sum::<usize>();
     match &c.got {
         w::Got::Lines(ls) => ls.iter().map(line).sum(),
         w::Got::Rows(rows) => rows.iter().flatten().map(line).sum(),
-        w::Got::Nodes(ns) => ns.iter().map(|n| line(&n.label) + n.cells.iter().map(String::len).sum::<usize>()).sum(),
+        w::Got::Nodes(ns) => ns.iter().map(|n| 24 + line(&n.label) + n.cells.iter().map(|c| 24 + c.len()).sum::<usize>()).sum(),
         w::Got::Tile(t) => t.len(),
-        w::Got::Page(_) | w::Got::Hits(_) => 0,
+        w::Got::Page(v) => view_bytes(v),
+        w::Got::Hits(h) => 8 * h.len(),
     }
+}
+
+/// A page's texts as the apps keep them, about: what `chunk_bytes` counts of a chunk.
+fn view_bytes(v: &w::View) -> usize {
+    let line = |l: &w::Line| 24 + l.iter().map(|s| 24 + s.text.len()).sum::<usize>();
+    let strs = |v: &[String]| v.iter().map(|s| 24 + s.len()).sum::<usize>();
+    v.title.len()
+        + v.blocks
+            .iter()
+            .map(|b| {
+                64 + match &b.block {
+                    w::Block::Note(ls) => ls.iter().map(line).sum(),
+                    w::Block::Fields(f) => f.iter().map(|f| 48 + f.name.len() + f.value.len()).sum(),
+                    w::Block::Table(t) => strs(&t.columns),
+                    w::Block::Tree(t) => strs(&t.columns),
+                    w::Block::Picture(p) => p.alt.len() + p.regions.iter().map(|r| 48 + r.tip.len()).sum::<usize>(),
+                    w::Block::Grid(g) => g.cells.iter().map(|c| 24 + c.symbol.len()).sum::<usize>() + strs(&g.column_labels) + strs(&g.row_labels),
+                    w::Block::Buttons(b) => b.buttons.iter().map(|b| 96 + b.id.len() + b.label.len() + b.key.len() + b.prompt.len()).sum(),
+                    w::Block::Choice(c) => strs(&c.options),
+                    w::Block::Tabs(t) => strs(&t.labels),
+                    _ => 0,
+                }
+            })
+            .sum::<usize>()
 }
 
 /// The block of the last view a fetch names, by id.
@@ -702,7 +785,13 @@ impl Preview for Live {
         if matches!(event, Event::Tick | Event::Message(_)) {
             self.instance.floor();
         }
-        let (input, e, h) = (user, event_to(event), self.handle);
+        // A web view's user acts only through its frame's messages: those fill the store, at
+        // most once a minute, so its own script cannot keep it running for nothing.
+        let fill = user || (matches!(event, Event::Message(_)) && self.message_fill.is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(60)));
+        if fill && matches!(event, Event::Message(_)) {
+            self.message_fill = Some(std::time::Instant::now());
+        }
+        let (input, e, h) = (fill, event_to(event), self.handle);
         if let w::Event::Message(m) | w::Event::Follow(m) = &e
             && m.len() > MAX_MESSAGE
         {
@@ -722,17 +811,19 @@ impl Preview for Live {
     }
 
     fn fetch(&mut self, block: u32, revision: u32, want: Want) -> Result<(), Error> {
-        let in_page = self.page.as_ref().and_then(|p| p.blocks.iter().find(|b| b.id == block));
-        let Some(b) = self.view.blocks.iter().find(|b| b.id == block).or(in_page) else {
+        let of = block_of(&self.view, block).or_else(|| self.pages.values().flat_map(|ps| ps.values()).find_map(|p| block_of(p, block)));
+        let found = self.view.blocks.iter().chain(self.pages.values().flat_map(|ps| ps.values()).flat_map(|p| p.blocks.iter())).find(|b| b.id == block);
+        let Some(b) = found else {
             return Err(Error::Stale);
         };
         if b.revision != revision {
             return Err(Error::Stale);
         }
-        let kept = self.fetched.get(&(block, revision)).copied().unwrap_or(0);
-        if kept >= MAX_KEPT || self.fetched.values().sum::<usize>() >= MAX_KEPT_ALL {
+        let kept = self.fetched.get(&(block, revision)).map_or(0, |k| k.bytes);
+        if kept >= MAX_KEPT || self.fetched.values().map(|k| k.bytes).sum::<usize>() >= MAX_KEPT_ALL {
             return Err(Error::Failed(format!("more than {} MiB fetched of one block", MAX_KEPT >> 20)));
         }
+        let of = of.cloned();
         let (wt, h) = (want_to(&want), self.handle);
         let asked = wt;
         // A fetch does not fill the fuel store: a redraw fetches too (`Host::refetch`), and a
@@ -742,18 +833,20 @@ impl Preview for Live {
             .call(false, move |store, p| p.coxswain_preview_preview().session().call_fetch(store, h, block, revision, wt))
             .map_err(stopped)?
             .map_err(|m| if m == "stale" { Error::Stale } else { Error::Failed(plain_error(&m)) })?;
-        let of = block_of(&self.view, block).or_else(|| self.page.as_ref().and_then(|p| block_of(p, block)));
-        check::chunk(&c, &asked, of, &Ctx { files: self.files.len(), web: false }).map_err(broken)?;
+        check::chunk(&c, &asked, of.as_ref(), &Ctx { files: self.files.len(), web: false }).map_err(broken)?;
         let mut c = c;
         shown_chunk(&mut c);
-        *self.fetched.entry((block, revision)).or_default() += chunk_bytes(&c);
-        if let w::Got::Page(p) = &mut c.got {
-            // A page's ids are the session's too: none may name a block of the view.
-            if p.blocks.iter().any(|b| self.view.blocks.iter().any(|v| v.id == b.id)) {
-                return Err(broken(vec!["a page's block has the id of a block of the view".into()]));
+        let bytes = chunk_bytes(&c);
+        self.fetched.entry((block, revision)).or_default().add(&want, bytes);
+        if let (w::Got::Page(p), Want::Page(n)) = (&mut c.got, &want) {
+            // A page's ids are the session's too: none may name a block of the view or of a page
+            // of another pager.
+            let taken = |id: u32| self.view.blocks.iter().any(|v| v.id == id) || self.pages.iter().filter(|(k, _)| k.0 != block).flat_map(|(_, ps)| ps.values()).any(|q| q.blocks.iter().any(|v| v.id == id));
+            if p.blocks.iter().any(|b| taken(b.id)) {
+                return Err(broken(vec!["a page's block has the id of a block of the view or another page".into()]));
             }
             shown_view(p, &self.name);
-            self.page = Some(p.clone());
+            self.pages.entry((block, revision)).or_default().insert(*n, p.clone());
         }
         self.chunk = Some(c);
         Ok(())

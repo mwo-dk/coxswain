@@ -238,6 +238,7 @@ impl Plugin for Sample {
             }
             // Asks the user something on every tick and message: never let through.
             Event::Tick | Event::Message(_) if self.what == "nag" => Reply::Propose(Proposal { summary: "now".into(), change: Change::Append(1) }),
+            Event::Press((id, _)) if id == "redraw" => Reply::View,
             Event::Press((id, _)) if id == "pick" => Reply::PickFile("Another file".into()),
             Event::Press((id, _)) if id == "slow" => loop {
                 std::hint::black_box(0u8);

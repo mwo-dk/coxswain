@@ -323,7 +323,7 @@ fn nothing_asks_the_user_on_a_tick_or_a_frames_message() {
     let (_f, r) = open_with("nag", &terminal(), &Limits::default(), true);
     let mut l = r.unwrap().0;
     assert_eq!(l.event(Event::Tick).unwrap(), Next::Same, "no proposal on a tick");
-    assert!(!Event::Message("x").is_input() && !Event::Tick.is_input(), "neither keeps a session alive");
+    assert!(!Event::Tick.is_input(), "a tick keeps no session alive");
 }
 
 #[test]
@@ -377,6 +377,28 @@ fn a_pages_own_blocks_are_fetched() {
     let mut a = Arena::default();
     l.chunk(&mut a);
     assert_eq!(texts(&a), ["a line of a page"]);
+}
+
+#[test]
+fn what_the_apps_keep_is_counted_once_however_often_it_is_fetched() {
+    let (_f, mut l) = live("big-tiles");
+    for _ in 0..10 {
+        l.fetch(1, 0, Want::Tile(0, 0, 0)).unwrap();
+    }
+    // The same tile again and again: kept once, so three more still fit.
+    for c in 1..4 {
+        l.fetch(1, 0, Want::Tile(0, c, 0)).unwrap();
+    }
+    assert!(l.fetch(1, 0, Want::Tile(0, 4, 0)).is_err());
+}
+
+#[test]
+fn a_pages_blocks_last_while_its_pager_does() {
+    let (_f, mut l) = live("pager");
+    l.fetch(1, 0, Want::Page(0)).unwrap();
+    // A view that keeps the pager's revision keeps its pages.
+    assert_eq!(l.event(Event::Press("redraw", None)).unwrap(), Next::View);
+    l.fetch(30, 0, Want::Lines(0..1)).unwrap();
 }
 
 #[test]

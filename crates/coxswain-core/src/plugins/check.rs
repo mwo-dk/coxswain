@@ -83,6 +83,7 @@ fn line(p: &mut Problems, l: &w::Line, max: usize) {
         bytes = bytes.saturating_add(s.text.len());
         match (&s.link, s.role) {
             (Some(l), w::Role::Link) => p.len("a link", l, MAX_LINK),
+            (Some(l), w::Role::Link) if l.chars().any(super::content::unsafe_char) => p.add(|| "a link with control or direction characters".into()),
             (Some(_), _) => p.add(|| "a link on a span whose role is not link".into()),
             (None, _) => {}
         }
@@ -366,7 +367,7 @@ fn block(p: &mut Problems, ctx: &Ctx, i: usize, b: &w::Placed, page: bool) {
 /// A path inside the package's `web/` folder: relative, no `..`, no empty part, no separator
 /// but `/`, no drive.
 pub fn web_entry(e: &str) -> bool {
-    !e.is_empty() && e.len() <= MAX_NAME && e.split('/').all(|p| !p.is_empty() && p != "." && p != ".." && !p.contains(['\\', ':', '\0']))
+    !e.is_empty() && e.len() <= MAX_NAME && !e.chars().any(super::content::unsafe_char) && e.split('/').all(|p| !p.is_empty() && p != "." && p != ".." && !p.contains(['\\', ':', '\0']))
 }
 
 /// A fetch's answer for `want` of `block` (none: a block the last view does not have).
@@ -415,7 +416,20 @@ pub(super) fn chunk(c: &w::Chunk, want: &w::Want, block: Option<&w::Block>, ctx:
                 }
             }
         }
-        (w::Want::Tile(_), w::Got::Tile(png), Some(w::Block::Picture(pic))) if matches!(pic.source, w::PictureSource::Tiles(_)) => tile(&mut p, png),
+        (w::Want::Tile(_), w::Got::Tile(png), Some(w::Block::Picture(pic))) if matches!(pic.source, w::PictureSource::Tiles(_)) => {
+            tile(&mut p, png);
+            // No larger than a tile of this picture can be: its side, or the whole picture.
+            let (most_w, most_h) = match pic.source {
+                w::PictureSource::Tiles(Some(n)) => (n, n),
+                _ => (pic.width, pic.height),
+            };
+            if png.len() >= 24 && png.get(12..16) == Some(b"IHDR") {
+                let side = |at: usize| u32::from_be_bytes([png[at], png[at + 1], png[at + 2], png[at + 3]]);
+                if side(16) > most_w || side(20) > most_h {
+                    p.add(|| format!("a tile of {} by {} for tiles of {most_w} by {most_h}", side(16), side(20)));
+                }
+            }
+        }
         (w::Want::Page(_), w::Got::Page(v), Some(w::Block::Pager(_))) => view_into(&mut p, v, ctx, true),
         (w::Want::Hits(r), w::Got::Hits(h), Some(w::Block::Text(_) | w::Block::Table(_))) => p.count("hits", h, asked(r).min(MAX_FETCH_HITS)),
         _ => p.add(|| "the answer is not what was asked for, or for no such block".into()),
@@ -440,7 +454,7 @@ fn tile(p: &mut Problems, d: &[u8]) {
     }
     // More bytes than its pixels can need, at 16 bits a channel of four channels and with what
     // compression can add: padding the apps would keep for nothing.
-    let need = u64::from(ht) * (1 + 8 * u64::from(wd)) * 101 / 100 + 64 * 1024;
+    let need = u64::from(ht).saturating_mul(1 + 8 * u64::from(wd)).saturating_mul(101) / 100 + 64 * 1024;
     if d.len() as u64 > need {
         p.add(|| format!("a tile of {} bytes for {wd} by {ht} pixels", d.len()));
     }

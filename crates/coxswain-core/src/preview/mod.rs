@@ -172,10 +172,11 @@ pub enum Event<'e> {
 }
 
 impl Event<'_> {
-    /// Whether the event is the user's (everything but a tick, and a message the web frame's own
-    /// script sends): it keeps the session alive.
+    /// Whether the event is the user's (everything but a tick): it keeps the session alive. A
+    /// web view's messages count, since the user acts in it only through them; a plugin's
+    /// session bounds what they cost on its own (`plugins::Live`).
     pub fn is_input(&self) -> bool {
-        !matches!(self, Event::Tick | Event::Message(_))
+        !matches!(self, Event::Tick)
     }
 }
 
