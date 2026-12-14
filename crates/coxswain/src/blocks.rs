@@ -46,6 +46,9 @@ mod boards {
             false
         }
         pub(super) fn finish(&mut self, _: &mut super::Buffer, _: super::Rect) {}
+        pub(super) fn pictures_unshown(&mut self) -> bool {
+            false
+        }
     }
 }
 
@@ -1068,7 +1071,9 @@ impl Viewer {
                 let n = view.texts(options).len() as u32;
                 let to = match code {
                     KeyCode::Left | KeyCode::Up => chosen.checked_sub(1),
-                    KeyCode::Right | KeyCode::Down | KeyCode::Enter => chosen.checked_add(1).filter(|&c| c < n),
+                    KeyCode::Right | KeyCode::Down => chosen.checked_add(1).filter(|&c| c < n),
+                    // Enter goes round the options, as r went round the games view's results.
+                    KeyCode::Enter if n > 0 => Some(chosen.saturating_add(1) % n),
                     KeyCode::Home => Some(0),
                     KeyCode::End => n.checked_sub(1),
                     _ => None,
@@ -1179,6 +1184,9 @@ impl Viewer {
             }
         }
         self.boards.finish(f.buffer_mut(), body);
+        if self.boards.pictures_unshown() && self.said.is_none() {
+            self.said = Some(t!("chess.pictures_none"));
+        }
         self.moved = false;
         if self.focus.is_none_or(|f| !self.order.contains(&f)) {
             self.focus = self.order.first().copied();
@@ -1249,10 +1257,35 @@ impl Viewer {
                     return;
                 }
                 let sh = part(&view.shares, shares);
-                let cons: Vec<Constraint> = (0..kids.len()).map(|i| sh.get(i).map_or(Constraint::Fill(1), |&s| Constraint::Fill(u16::from(s.max(1))))).collect();
+                let share = |i: usize| sh.get(i).map_or(1, |&s| u16::from(s.max(1)));
+                // Down a column, a block that needs few lines (a note, a choice, the buttons, the
+                // fields) gets the lines it needs, and no fewer than its share, up to a third of
+                // the column: on a short screen a game's heading and its moves both stay in view.
+                let total: u32 = (0..kids.len()).map(|i| u32::from(share(i))).sum::<u32>().max(1);
+                let fixed: Vec<Option<u16>> = kids
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &k)| {
+                        if *across {
+                            return None;
+                        }
+                        let rows = (u32::from(area.height) * u32::from(share(i)) / total) as u16;
+                        let most = rows.max(area.height / 3).max(1);
+                        self.natural_height(view, k, area.width).map(|n| n.clamp(1, most))
+                    })
+                    .collect();
+                let cons: Vec<Constraint> = (0..kids.len()).map(|i| fixed[i].map_or(Constraint::Fill(share(i)), Constraint::Length)).collect();
+                // Frames only where the rest has room for them: two lines each.
+                let fills = fixed.iter().filter(|f| f.is_none()).count() as u16;
+                let rest = area.height.saturating_sub(fixed.iter().flatten().sum());
+                let frames = *across || fills == 0 || rest / fills >= 5;
                 let areas = if *across { Layout::horizontal(cons).split(area) } else { Layout::vertical(cons).split(area) };
                 for (k, a) in kids.into_iter().zip(areas.iter()) {
-                    self.framed(buf, pen, view, k, *a, depth + 1);
+                    if frames {
+                        self.framed(buf, pen, view, k, *a, depth + 1);
+                    } else {
+                        self.draw_block(buf, pen, view, k, *a, depth + 1);
+                    }
                 }
             }
             B::Tabs { labels, children, shown } => {
@@ -1362,21 +1395,19 @@ impl Viewer {
             B::Buttons { buttons } => {
                 self.takes_focus(id);
                 let at = self.state(id, rev).x;
-                let mut x = area.x;
-                for (i, b) in part(&view.buttons, buttons).iter().enumerate() {
-                    let label = match self.key_of(b) {
-                        Some(k) => format!("[{}] {}", k, b.label),
-                        None => format!("[{}]", b.label),
-                    };
+                // On as many lines as they need: none is cut at the block's edge.
+                let bs = part(&view.buttons, buttons);
+                let labels: Vec<String> = bs.iter().map(|b| self.button_label(b)).collect();
+                for (i, (b, (row, x))) in bs.iter().zip(lay_out(&labels, area.width)).enumerate() {
+                    if row >= area.height {
+                        break;
+                    }
                     let st = match (focused && i as u32 == at, b.enabled) {
                         (true, _) => pen.cursor,
                         (false, true) => pen.base,
                         (false, false) => pen.dim,
                     };
-                    if x >= area.right() {
-                        break;
-                    }
-                    x = buf.set_stringn(x, area.y, &label, area.right().saturating_sub(x) as usize, st).0.saturating_add(2);
+                    buf.set_stringn(area.x + x, area.y + row, &labels[i], area.width.saturating_sub(x) as usize, st);
                 }
             }
             B::Choice { label, options, chosen, .. } => {
@@ -1399,6 +1430,31 @@ impl Viewer {
                 Paragraph::new(pv::Label::DesktopOnly.text()).style(pen.dim).centered().render_into(area, buf);
             }
         }
+    }
+
+    /// A button as the buttons block shows it: its key, when it has one, then its label.
+    fn button_label(&self, b: &Button) -> String {
+        match self.key_of(b) {
+            Some(k) => format!("[{}] {}", k, b.label),
+            None => format!("[{}]", b.label),
+        }
+    }
+
+    /// The lines a block needs at `width` when it needs few (a note, a choice, buttons, fields):
+    /// none for a block that takes what it is given.
+    fn natural_height(&self, view: &View, index: usize, width: u16) -> Option<u16> {
+        let p = view.blocks.get(index)?;
+        let n = match &p.block {
+            B::Note { lines } => part(&view.lines, lines).iter().map(|l| crate::ui::wrap(&plain(l), usize::from(width)).len().max(1)).sum(),
+            B::Buttons { buttons } => {
+                let labels: Vec<String> = part(&view.buttons, buttons).iter().map(|b| self.button_label(b)).collect();
+                lay_out(&labels, width).last().map_or(0, |&(row, _)| usize::from(row) + 1)
+            }
+            B::Choice { .. } => 1,
+            B::Fields { pairs } => part(&view.pairs, pairs).len(),
+            _ => return None,
+        };
+        Some(n.min(usize::from(u16::MAX)) as u16)
     }
 
     /// A child of a split, in a frame of its own; the focused one's frame in the accent.
@@ -2271,6 +2327,24 @@ fn role_of_slot(slot: Option<&str>) -> Role {
         Some("git_deleted") => Role::Removed,
         _ => Role::Plain,
     }
+}
+
+/// Where each of `labels` goes in `width` columns, two apart, a new line when the next would
+/// not fit: (line, column). A label wider than the line has a line of its own, cut.
+fn lay_out(labels: &[String], width: u16) -> Vec<(u16, u16)> {
+    let (mut row, mut x) = (0u16, 0u16);
+    labels
+        .iter()
+        .map(|l| {
+            let w = l.width().min(usize::from(u16::MAX)) as u16;
+            if x > 0 && x.saturating_add(w) > width {
+                (row, x) = (row.saturating_add(1), 0);
+            }
+            let at = (row, x);
+            x = x.saturating_add(w).saturating_add(2);
+            at
+        })
+        .collect()
 }
 
 fn plain(l: &Styled) -> String {

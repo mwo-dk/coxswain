@@ -960,3 +960,39 @@ fn text_cells_are_as_wide_as_they_need_and_hearts_are_red() {
     assert_eq!(b.content.iter().find(|c| c.symbol() == "♥").unwrap().fg, Color::Rgb(190, 20, 30));
     assert_ne!(b.content.iter().find(|c| c.symbol() == "♠").unwrap().fg, Color::Rgb(190, 20, 30));
 }
+
+#[test]
+fn buttons_go_on_as_many_lines_as_they_need() {
+    let labels: Vec<String> = ["[f] Flip", "[n] Notation", "[m] Play a move", "[s] Save"].map(String::from).to_vec();
+    // 8 + 2 + 12 = 22 fit in 25; the third (15) starts the next line; the fourth follows it.
+    assert_eq!(lay_out(&labels, 25), vec![(0, 0), (0, 10), (1, 0), (1, 17)]);
+    // A label wider than the line has a line of its own.
+    assert_eq!(lay_out(&labels, 5), vec![(0, 0), (1, 0), (2, 0), (3, 0)]);
+    assert!(lay_out(&[], 10).is_empty());
+}
+
+/// A real games session in an 80 x 24 terminal: the game's heading (who is to move), its moves
+/// and every button stay on screen, the buttons on as many lines as they need.
+#[cfg(feature = "games")]
+#[test]
+fn a_game_on_80_by_24_keeps_its_heading_moves_and_buttons() {
+    use coxswain_core::preview::{Host, Session};
+    let d = scratch("game80");
+    let p = d.join("one.pgn");
+    let moves = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 9. h3 Nb8 10. d4 Nbd7 1-0";
+    std::fs::write(&p, format!("[Event \"Club\"]\n[White \"Ann\"]\n[Black \"Bob\"]\n[Result \"1-0\"]\n\n{moves}\n")).unwrap();
+    let host: Host<Session> = Host::open(Files::path(&p), "chess", Offer::terminal("en-GB", 80, 24), Instant::now()).unwrap();
+    let mut v = Viewer::new(Box::new(host), "one.pgn".into(), None);
+    let limit = Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(10));
+    let mut s = screen(&mut v, 80, 24);
+    // A file of one game opens on its board once it is read.
+    while !s.contains("to move") && Instant::now() < limit {
+        v.send(Event::Tick);
+        s = screen(&mut v, 80, 24);
+    }
+    assert!(s.contains("White to move"), "{s}");
+    assert!(s.contains("Nf3") || s.contains("e4"), "the moves: {s}");
+    // Every button with its key, none cut at the edge: Flip and the last one, Save.
+    assert!(s.contains("[f] ") && s.contains("[s] "), "{s}");
+    std::fs::remove_dir_all(&d).ok();
+}
