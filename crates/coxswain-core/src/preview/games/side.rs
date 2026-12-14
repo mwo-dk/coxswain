@@ -25,24 +25,16 @@ const SIDE_NOTE: u32 = 15;
 const REVIEW_NOTE: u32 = 16;
 const TREE_NOTE: u32 = 20;
 pub(super) const GRAPH: u32 = 19;
+pub(super) const EVAL_BAR: u32 = 24;
+/// The evaluation bar's size in pixels.
+pub(super) const BAR_WIDTH: u32 = 12;
+pub(super) const BAR_HEIGHT: u32 = 100;
 
 /// The review's graph: pixels a point (the start, then each move), and its height.
 const GRAPH_STEP: u32 = 6;
 const GRAPH_HEIGHT: u32 = 100;
 /// The widest graph; a longer game gets fewer pixels a move.
 const GRAPH_WIDTH: u32 = 1200;
-
-/// What the session asks of the host's engine runner, which runs outside the contract: the
-/// host takes it after each event ([`Games::take_asked`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HostAsk {
-    /// Analyse the position shown ([`Games::position`]), then [`Games::set_analysis`].
-    Engine,
-    /// Review the game ([`Games::review_game`]), handing its progress to [`Games::set_review`].
-    Review,
-    /// Stop the review.
-    StopReview,
-}
 
 /// The pane the user opened beside the moves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,8 +121,8 @@ pub(super) struct Side {
     review: Option<Review>,
     /// An engine line shown on the board without being played.
     browse: Option<Browse>,
-    /// What the host is asked to do next.
-    asked: Option<HostAsk>,
+    /// The engine and the review (`engine`).
+    pub(super) engines: super::engine::Engines,
     /// The graph's PNG, made at its fetch.
     graph: Vec<u8>,
     /// The depth of a position index built from here (`[chess] position_depth`).
@@ -139,8 +131,9 @@ pub(super) struct Side {
 }
 
 impl Side {
-    pub(super) fn new(book: Option<PathBuf>, depth: u32) -> Side {
-        Side { pane: None, rev: 0, tree: None, book, book_entries: None, book_moves: vec![], analysis: None, review: None, browse: None, asked: None, graph: vec![], depth, texts: Texts::new() }
+    pub(super) fn new(book: Option<PathBuf>, depth: u32, cfg: crate::config::Config) -> Side {
+        let engines = super::engine::Engines::new(cfg);
+        Side { pane: None, rev: 0, tree: None, book, book_entries: None, book_moves: vec![], analysis: None, review: None, browse: None, engines, graph: vec![], depth, texts: Texts::new() }
     }
 
     /// The board of the engine line stepped through, instead of the game's.
@@ -238,11 +231,6 @@ fn plies(fen: &str) -> u32 {
 }
 
 impl Games {
-    /// What the host's engine runner is asked to do, once: after each event the host takes it.
-    pub fn take_asked(&mut self) -> Option<HostAsk> {
-        self.side.asked.take()
-    }
-
     /// An engine's lines for the position shown (none: take them away). The host's runner asks
     /// the engine about [`Games::position`]; a pick on a line plays its first move.
     pub fn set_analysis(&mut self, a: Option<Analysis>) {
@@ -271,6 +259,12 @@ impl Games {
         self.moves.sync(self.shown.as_ref());
         self.side.analysis = None;
         self.side.browse = None;
+        self.refresh_pane();
+        self.think();
+    }
+
+    /// The tree or the book of the position shown, read again.
+    fn refresh_pane(&mut self) {
         self.side.rev = self.side.rev.wrapping_add(1);
         let Some(fen) = self.position().map(|p| p.into_owned()) else { return };
         match self.side.pane {
@@ -467,16 +461,12 @@ impl Games {
                 Ok(self.play_here(&uci))
             }
             Press("engine", _) => {
-                self.side.asked = Some(HostAsk::Engine);
-                Ok(Next::Same)
+                self.engine_toggle();
+                Ok(Next::View)
             }
-            Press("review", _) => {
-                self.side.asked = Some(HostAsk::Review);
-                Ok(Next::Same)
-            }
-            Press("review_stop", _) => {
-                self.side.asked = Some(HostAsk::StopReview);
-                Ok(Next::Same)
+            Press("review" | "review_stop", _) => {
+                self.review_toggle();
+                Ok(Next::View)
             }
             Press("best", _) => {
                 let best = self.side.analysis.as_ref().and_then(|a| a.lines.first()).and_then(|l| l.best.as_ref()).map(|b| b.uci.clone());
@@ -571,7 +561,7 @@ impl Games {
             Pick(REVIEW, Target::Row(i)) => Ok(self.board(bragd_boards::Event::Go(i.min(u32::MAX as u64 - 1) as u32 + 1))),
             // The index being built: its progress, and its tree once it is done.
             Tick if self.side.pane == Some(Pane::Tree) && self.side.tree.is_none() && self.chess_games().is_some() => {
-                self.position_changed();
+                self.refresh_pane();
                 return if self.side.tree.is_some() || self.chess_games().and_then(|l| positions::status(l, self.side.depth).building).is_some() {
                     Some(Ok(Next::View))
                 } else {
@@ -596,6 +586,48 @@ impl Games {
         Next::Propose(Proposal { summary: self.side.texts.annotated.clone(), change: Change::NewFile(name, len) })
     }
 
+    /// The evaluation of the position shown, from White's side: the engine line stepped
+    /// through, else the review's, else the engine's, else the one the game's comment gives.
+    pub(super) fn eval_now(&self) -> Option<i32> {
+        let cp = |l: &chess::play::EngineLine| match (l.mate, l.cp) {
+            (Some(m), _) if m > 0 => Some(chess::review::CAP + 100 - m.min(99)),
+            (Some(m), _) if m < 0 => Some(-(chess::review::CAP + 100 + m.max(-99))),
+            (_, c) => c,
+        };
+        let a = self.side.analysis.as_ref();
+        if let Some(b) = &self.side.browse {
+            return a.and_then(|a| a.lines.get(b.line)).and_then(cp);
+        }
+        let s = self.shown.as_ref()?;
+        let v = s.game.view();
+        let node = v.step.checked_sub(1).and_then(|i| v.line.get(i as usize)).copied();
+        if let Some(r) = &self.side.review {
+            let e = match node {
+                None => r.start,
+                Some(n) => r.plies.iter().find(|p| p.node == n).map(|p| p.cp),
+            };
+            if e.is_some() {
+                return e;
+            }
+        }
+        a.and_then(|a| a.lines.first()).and_then(cp).or_else(|| s.game.tree()?.nodes.get(node? as usize)?.eval)
+    }
+
+    /// The evaluation bar as a PNG: White's share from below, from above when the board is
+    /// flipped.
+    pub(super) fn bar_png(&self) -> Vec<u8> {
+        let share = self.eval_now().map_or(0.5, chess::review::share);
+        let flipped = self.shown.as_ref().is_some_and(|s| s.game.view().flipped);
+        let white = (share * BAR_HEIGHT as f64).round() as u32;
+        let img = image::GrayImage::from_fn(BAR_WIDTH, BAR_HEIGHT, |_, y| {
+            let from_white = if flipped { y } else { BAR_HEIGHT - 1 - y };
+            image::Luma([if from_white < white { 0xf0 } else { 0x30 }])
+        });
+        let mut png = vec![];
+        let _ = img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png);
+        png
+    }
+
     /// Makes the review's graph for its fetch, the position shown marked.
     pub(super) fn graph_fetch(&mut self, revision: u32) -> Result<(), Error> {
         if revision != self.side.rev {
@@ -605,6 +637,15 @@ impl Games {
         let step = self.shown.as_ref().map_or(0, |s| s.game.view().step);
         let at = if from_start { step } else { step.saturating_sub(1) };
         self.side.graph = self.side.graph_png(at);
+        Ok(())
+    }
+
+    /// Makes the evaluation bar for its fetch.
+    pub(super) fn bar_fetch(&mut self, revision: u32) -> Result<(), Error> {
+        if revision != self.side.rev {
+            return Err(Error::Stale);
+        }
+        self.side.graph = self.bar_png();
         Ok(())
     }
 

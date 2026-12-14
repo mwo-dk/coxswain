@@ -11,9 +11,8 @@
 
 mod bridge;
 mod moves;
+mod engine;
 mod side;
-
-pub use side::HostAsk;
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -40,6 +39,7 @@ const TABLE: u32 = 8;
 const FILTERS: u32 = 9;
 const HANDS: u32 = 10;
 const RESULT: u32 = 18;
+const HEADING: u32 = 23;
 
 /// The results the result filter offers, as the table's query takes them.
 const RESULTS: [&str; 4] = ["", "1-0", "0-1", "1/2-1/2"];
@@ -370,6 +370,53 @@ impl Games {
         Next::Propose(Proposal { summary: self.texts.save.clone(), change: Change::NewFile(name, len) })
     }
 
+    /// The heading's lines: "White (2690) – Black 1-0", "Event · Site · Date · ECO Opening",
+    /// a draughts game's variant, and who is to move with the evaluation, as before.
+    fn heading(&self, s: &Shown) -> Vec<String> {
+        let v = s.game.view();
+        let tag = |k: &str| v.tags.iter().find(|(t, _)| t.eq_ignore_ascii_case(k)).map(|(_, v)| v.trim()).filter(|v| !v.is_empty() && !v.chars().all(|c| matches!(c, '?' | '.' | '-'))).unwrap_or("");
+        let player = |name: &str, elo: &str| if tag(elo).is_empty() { tag(name).to_string() } else { format!("{} ({})", tag(name), tag(elo)) };
+        let white = if self.format == Format::Xiangqi && !tag("Red").is_empty() { player("Red", "RedElo") } else { player("White", "WhiteElo") };
+        let black = player("Black", "BlackElo");
+        let mut lines = vec![match (white.is_empty(), black.is_empty()) {
+            (true, true) => v.result.clone(),
+            _ => format!("{white} – {black} {}", v.result),
+        }];
+        let eco = [tag("ECO"), tag("Opening")].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ");
+        let about = [tag("Event"), tag("Site"), tag("Date"), eco.as_str()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · ");
+        if !about.is_empty() {
+            lines.push(about);
+        }
+        if self.format == Format::Pdn
+            && let Some(tree) = s.game.tree()
+        {
+            lines.push(crate::draughts::name(&bragd_gamefiles::draughts::variant(tree)));
+        }
+        if let Some(to_move) = self.to_move(s) {
+            lines.push(match self.eval_now() {
+                Some(cp) => format!("{to_move} · {}", chess::review::shown(cp)),
+                None => to_move,
+            });
+        }
+        lines
+    }
+
+    /// Who is to move in the position shown, as the family says it.
+    fn to_move(&self, s: &Shown) -> Option<String> {
+        let fen = s.game.position();
+        let mut f = fen.split_whitespace();
+        let first = f.next()?;
+        let key = match s.game.family() {
+            bragd_boards::Family::Chess => if f.next()? == "b" { "chess.black_to_move" } else { "chess.white_to_move" },
+            bragd_boards::Family::Xiangqi => if f.next()? == "b" { "chess.black_to_move" } else { "xiangqi.red_to_move" },
+            // SFEN: `b` Sente (Black) to move, `w` Gote.
+            bragd_boards::Family::Shogi => if f.next()? == "w" { "shogi.gote_to_move" } else { "shogi.sente_to_move" },
+            bragd_boards::Family::Draughts => if first.starts_with('B') { "chess.black_to_move" } else { "chess.white_to_move" },
+            bragd_boards::Family::Go => return None,
+        };
+        Some(crate::t!(key))
+    }
+
     fn shown_san<'s>(&self, out: &mut Arena<'s>, san: &str) -> Text<'s> {
         out.make(format_args!("{}", chess::show_san(san, &self.pieces)))
     }
@@ -473,6 +520,24 @@ impl Games {
         let side = out.block(SIDE, 0, Block::Split { across: false, children: 0..0, shares: 0..0 });
         let mut kids = vec![];
         let mut shares = vec![];
+        // The heading: the players, the event, the variant, who is to move and the evaluation.
+        let first = out.lines.len() as u32;
+        for line in self.heading(s) {
+            let text = out.make(format_args!("{line}"));
+            out.line([Span { text, ..Span::default() }]);
+        }
+        kids.push(out.block(HEADING, self.side.rev, Block::Note { lines: first..out.lines.len() as u32 }));
+        shares.push(8);
+        // The evaluation as a bar, White's share from below (from above when flipped).
+        if let Some(cp) = self.eval_now() {
+            let tip = out.make(format_args!("{}", chess::review::shown(cp)));
+            let regions = out.regions.len() as u32;
+            out.regions.push(crate::preview::Region { x: 0, y: 0, width: side::BAR_WIDTH, height: side::BAR_HEIGHT, tip: tip.clone() });
+            let alt = out.text(tip);
+            let regions = regions..out.regions.len() as u32;
+            kids.push(out.block(side::EVAL_BAR, self.side.rev, Block::Picture { width: side::BAR_WIDTH, height: side::BAR_HEIGHT, source: crate::preview::PictureSource::Tiles(None), alt, regions }));
+            shares.push(4);
+        }
         // The tags.
         let pairs = out.pairs.len() as u32;
         out.pairs.extend(v.tags.iter().map(|(k, val)| (Text::Borrowed(k.as_str()), Text::Borrowed(val.as_str()))));
@@ -544,7 +609,8 @@ impl Games {
         }
         self.side_buttons(out);
         kids.push(out.block(BUTTONS, 0, Block::Buttons { buttons: start..out.buttons.len() as u32 }));
-        shares.push(100 - shares.iter().sum::<u8>());
+        shares.push(10);
+        percent(&mut shares);
         let k = out.children.len() as u32;
         out.children.extend(&kids);
         let sh = out.shares.len() as u32;
@@ -562,13 +628,27 @@ impl Games {
         let tag = |k: &str| v.tags.iter().find(|(t, _)| t.eq_ignore_ascii_case(k)).map_or("", |(_, v)| v.as_str());
         out.head.title = out.make(format_args!("{} – {}", tag("White"), tag("Black")));
         out.head.focus = Some((board, Target::Cell(0, 0)));
-        out.head.busy = !self.count_exact();
+        out.head.busy = !self.count_exact() || self.side.engines.busy();
         let of = self.side.browsing().or_else(|| self.side.reviewing()).unwrap_or_else(|| crate::t!("chess.game_of", "n" => s.row + 1, "total" => self.count().get()));
         out.head.status = match &self.said {
             Some(said) => out.make(format_args!("{said} · {of}")),
             None => out.make(format_args!("{of}")),
         };
         out.state.extend_from_slice(format!("{} {}", s.number, v.step).as_bytes());
+    }
+}
+
+/// Weights made shares of 100, as a split's are: each at least 1, the last taking what rounding
+/// leaves.
+fn percent(w: &mut [u8]) {
+    let total: u32 = w.iter().map(|&x| x.max(1) as u32).sum::<u32>().max(1);
+    let n = w.len();
+    let mut used = 0u32;
+    for (i, x) in w.iter_mut().enumerate() {
+        let left = n as u32 - 1 - i as u32;
+        let share = if i + 1 == n { 100 - used } else { (((*x).max(1) as u32 * 100 / total).max(1)).min(100 - used - left) };
+        *x = share as u8;
+        used += share;
     }
 }
 
@@ -606,11 +686,13 @@ impl Preview for Games {
             Listing::Games(l) => l.format,
             _ => format,
         };
-        let chess_cfg = crate::config::Config::load().map(|c| c.chess).unwrap_or_default();
+        let cfg = crate::config::Config::load().unwrap_or_default();
+        let chess_cfg = &cfg.chess;
         let notation = Notation::from_config(&chess_cfg.notation);
         // The book beside the games: the file itself when it is one.
         let book = if matches!(format, Format::Pgn | Format::Epd | Format::Book) { chess::polyglot::find(&path, &chess_cfg.book) } else { None };
-        let mut side = side::Side::new(book, chess::positions::depth_of(&chess_cfg.position_depth));
+        let depth = chess::positions::depth_of(&chess_cfg.position_depth);
+        let mut side = side::Side::new(book, depth, cfg.clone());
         if format == Format::Book {
             side.pane = Some(side::Pane::Book);
         }
@@ -745,7 +827,7 @@ impl Preview for Games {
                 Next::View
             }
             Event::Tick => {
-                let opened = self.settle()?;
+                let opened = self.settle()? | self.engine_tick();
                 let c = self.count();
                 let now = (c.get(), matches!(c, Count::Exact(_)));
                 if now == self.listed && !opened {
@@ -795,6 +877,10 @@ impl Preview for Games {
                     }
                 }
                 self.fetched = Fetched::Rows(r);
+            }
+            (side::EVAL_BAR, Want::Tile(..)) => {
+                self.bar_fetch(revision)?;
+                self.fetched = Fetched::Graph;
             }
             (side::GRAPH, Want::Tile(..)) => {
                 self.graph_fetch(revision)?;

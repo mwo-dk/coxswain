@@ -374,13 +374,15 @@ fn an_engines_lines_and_a_review_beside_the_board() {
     let (_d, p) = Dir::new("two.pgn", TWO);
     let mut g = open(&p, None);
     g.event(Event::Pick(TABLE, Target::Row(0))).unwrap();
-    // The engine and the review run in the host: the session asks for them, once.
-    assert_eq!(g.event(Event::Press("engine", None)).unwrap(), Next::Same);
-    assert_eq!((g.take_asked(), g.take_asked()), (Some(HostAsk::Engine), None));
+    // Engine turns the analysis on and off (with no engine installed it says why, and stays
+    // off); Best move says when there is none yet.
+    g.event(Event::Press("engine", None)).unwrap();
+    if g.side.engines.on {
+        g.event(Event::Press("engine", None)).unwrap();
+    }
+    assert!(!g.side.engines.on && !g.side.engines.busy());
     g.event(Event::Press("best", None)).unwrap();
     with_view(&g, |a| assert!(a.str(&a.head.status).starts_with("The engine has no move")));
-    g.event(Event::Press("review", None)).unwrap();
-    assert_eq!(g.take_asked(), Some(HostAsk::Review));
     let e4 = crate::chess::play::play(crate::chess::pgn::START, "e2e4").unwrap();
     let e5 = crate::chess::play::play(&e4.fen, "e7e5").unwrap();
     let line = EngineLine { eval: "+0.30".into(), cp: Some(30), best: Some(e4.clone()), moves: vec!["e4".into(), "e5".into()], steps: vec![e4, e5], ..Default::default() };
@@ -558,4 +560,14 @@ fn filters_the_notation_and_a_move_typed() {
     with_view(&g, |a| assert_eq!(symbol(a, 7, 5).0, "chess:wN"));
     g.event(Event::Press("move", Some("Ke5"))).unwrap();
     with_view(&g, |a| assert!(a.str(&a.head.status).starts_with("no move fits")));
+}
+
+#[test]
+fn shares_add_up_to_a_hundred() {
+    for w in [vec![20u8, 8, 4, 20, 20, 10, 15, 10], vec![1], vec![200, 200, 1]] {
+        let mut s = w.clone();
+        percent(&mut s);
+        assert_eq!(s.iter().map(|&x| x as u32).sum::<u32>(), 100, "{w:?} {s:?}");
+        assert!(s.iter().all(|&x| x >= 1));
+    }
 }
