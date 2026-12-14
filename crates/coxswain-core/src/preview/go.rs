@@ -36,6 +36,9 @@ const COMMENT: u32 = 8;
 const BUTTONS: u32 = 9;
 const TABLE_BUTTONS: u32 = 10;
 
+/// The most moves a choice lists (`Variations:`, `Variation k of n`).
+const MAX_BRANCHES: usize = 52;
+
 /// The game shown.
 struct Shown {
     /// Its index in the file, from 0.
@@ -47,6 +50,9 @@ struct Shown {
 enum Waiting {
     /// Game `n` at step `s` (a state), once listed.
     At(usize, u32),
+    /// The game a Find hit is in, found: opened once listed, unless the user opened one
+    /// meanwhile; only **Stop** drops it.
+    Found(usize),
     /// A file of one game, on its board, once the list is done.
     One,
     /// The game of a Find hit's snippet, looked for on a thread of its own (it may read far
@@ -177,6 +183,8 @@ impl Go {
         self.cursor = index as u64;
         self.placing = false;
         self.board_rev = self.board_rev.wrapping_add(1);
+        // Another game's labels, even when its line has the same node numbers.
+        self.line_rev = self.line_rev.wrapping_add(1);
         self.follow_line();
         Ok(())
     }
@@ -231,14 +239,21 @@ impl Go {
     fn settle(&mut self) -> Result<bool, Error> {
         if let Some(Waiting::Hit(rx, _)) = &self.waiting {
             match rx.try_recv() {
-                Ok(Some(n)) => self.waiting = Some(Waiting::At(n as usize, 0)),
+                // Not over a game the user opened meanwhile.
+                Ok(Some(_)) if self.shown.is_some() => self.waiting = None,
+                Ok(Some(n)) => self.waiting = Some(Waiting::Found(n as usize)),
                 Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => self.waiting = None,
                 Err(std::sync::mpsc::TryRecvError::Empty) => return Ok(false),
             }
         }
         let (Some(w), Some(p)) = (&self.waiting, self.progress()) else { return Ok(false) };
         let open = match *w {
+            Waiting::Found(_) if self.shown.is_some() => {
+                self.waiting = None;
+                None
+            }
             Waiting::At(n, step) if n < p.games => Some((n, step)),
+            Waiting::Found(n) if n < p.games => Some((n, 0)),
             Waiting::One if p.done && p.games == 1 => Some((0, 0)),
             _ if p.done => {
                 self.waiting = None;
@@ -257,7 +272,7 @@ impl Go {
         let root = out.block(ROOT, 0, Block::Split { across: false, children: 0..0, shares: 0..0 });
         let columns = out.texts(self.texts.columns.iter().map(String::as_str));
         let table = out.block(TABLE, 0, Block::Table { columns, rows: self.count(), sorted: None, query: false });
-        let finding = matches!(self.waiting, Some(Waiting::Hit(..)));
+        let finding = matches!(self.waiting, Some(Waiting::Hit(..) | Waiting::Found(_)));
         let k = out.children.len() as u32;
         let sh = out.shares.len() as u32;
         if finding {
@@ -314,9 +329,19 @@ impl Go {
         let cells = out.cells.len() as u32;
         let stars = go::stars(p.width, p.height);
         let branches = g.branches(node);
+        // Each point's letter, the first move that goes there: one pass over the moves.
+        let w = p.width.max(1) as usize;
+        let mut letters = vec![None; v.cells.len()];
+        for (k, &b) in branches.iter().enumerate() {
+            if let Some((x, y)) = g.nodes[b as usize].mv.and_then(|m| m.at)
+                && let Some(slot) = letters.get_mut(y as usize * w + x as usize)
+            {
+                slot.get_or_insert(k);
+            }
+        }
         for (i, c) in v.cells.iter().enumerate() {
-            let (x, y) = ((i % p.width.max(1) as usize) as u8, (i / p.width.max(1) as usize) as u8);
-            let letter = branches.iter().position(|&b| g.nodes[b as usize].mv.and_then(|m| m.at) == Some((x, y)));
+            let (x, y) = ((i % w) as u8, (i / w) as u8);
+            let letter = letters[i];
             let symbol = match (c.piece, letter) {
                 (Some(piece), _) => Text::Borrowed(piece),
                 (None, Some(k)) => out.make(format_args!("text:{}", (b'A' + (k % 26) as u8) as char)),
@@ -352,7 +377,8 @@ impl Go {
             let id = out.text("branch");
             let label = out.text(self.texts.branches.trim_end());
             let start = out.texts.len() as u32;
-            for (k, &b) in branches.iter().enumerate() {
+            // shortcut: the first MAX_BRANCHES moves only, as a choice can list; a file with more on one move is hostile.
+            for (k, &b) in branches.iter().enumerate().take(MAX_BRANCHES) {
                 let t = out.make(format_args!("{} {}", (b'A' + (k % 26) as u8) as char, go::move_text(g, b)));
                 out.texts.push(t);
             }
@@ -367,7 +393,7 @@ impl Go {
             let label = out.make(format_args!("{}", crate::t!("go.variation_of", "n" => k + 1, "total" => sibs.len())));
             let label = out.text(label);
             let start = out.texts.len() as u32;
-            for &b in &sibs {
+            for &b in sibs.iter().take(MAX_BRANCHES) {
                 let t = out.make(format_args!("{}", go::move_text(g, b)));
                 out.texts.push(t);
             }
@@ -407,9 +433,15 @@ impl Go {
         }
         kids.push(out.block(BUTTONS, 0, Block::Buttons { buttons: start..out.buttons.len() as u32 }));
         shares.push(10);
+        // Shares of 100, as a split's are: each its weight's part, the last what is left.
         let sum: u32 = shares.iter().map(|&x| x as u32).sum();
-        let last = shares.len() - 1;
-        shares[last] += 100u32.saturating_sub(sum) as u8;
+        let mut used = 0u32;
+        let n = shares.len();
+        for (i, x) in shares.iter_mut().enumerate() {
+            let share = if i + 1 == n { 100 - used } else { (*x as u32 * 100 / sum).max(1) };
+            *x = share as u8;
+            used += share;
+        }
         let k = out.children.len() as u32;
         out.children.extend(&kids);
         let sh = out.shares.len() as u32;
@@ -570,7 +602,10 @@ impl Preview for Go {
                 Next::View
             }
             Event::Pick(BOARD, Target::Cell(c, r)) => {
-                let columns = self.shown.as_ref().map_or(0, |s| s.game.view().columns as u32);
+                let (columns, rows) = self.shown.as_ref().map_or((0, 0), |s| (s.game.view().columns as u32, s.game.view().rows as u32));
+                if c >= columns || r >= rows {
+                    return Ok(Next::Same);
+                }
                 match self.board(BoardEvent::Pick(r * columns + c)) {
                     Next::Same => {
                         self.said = Some(crate::t!("go.illegal"));
@@ -588,7 +623,7 @@ impl Preview for Go {
                     let Some(s) = &self.shown else { return Ok(Next::Same) };
                     let sibs = Self::siblings(s);
                     let k = sibs.iter().position(|&x| x == Self::node(s)).unwrap_or(0) as i64;
-                    self.variation((k + n).clamp(0, sibs.len().saturating_sub(1) as i64) as usize)
+                    self.variation(k.saturating_add(n).clamp(0, sibs.len().saturating_sub(1) as i64) as usize)
                 }
             },
             Event::Choose("branch", i) => self.board(BoardEvent::Branch(i)),
@@ -627,8 +662,7 @@ impl Preview for Go {
                 let opened = self.settle()?;
                 let c = self.count();
                 let now = (c.get(), matches!(c, Count::Exact(_)));
-                let hit = matches!(self.waiting, Some(Waiting::Hit(..)));
-                if now == self.listed && !opened && !hit {
+                if now == self.listed && !opened {
                     return Ok(Next::Same);
                 }
                 self.listed = now;

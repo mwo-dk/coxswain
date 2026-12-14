@@ -191,3 +191,18 @@ fn a_hit_looked_for_is_stopped_and_the_table_stays() {
     g.event(Event::Press("stop", None)).unwrap();
     assert!(g.waiting.is_none() && g.shown.is_none());
 }
+
+#[test]
+fn another_game_of_the_same_length_has_its_own_labels() {
+    let (_d, p) = Dir::new("same.sgf", "(;SZ[9];B[aa];W[bb])(;SZ[9];B[cc];W[dd])");
+    let mut g = open(&p, None);
+    g.event(Event::Pick(TABLE, Target::Row(0))).unwrap();
+    let rev = with_view(&g, |a| block(a, MOVES).unwrap().revision);
+    g.event(Event::Press("next", None)).unwrap();
+    let now = with_view(&g, |a| block(a, MOVES).unwrap().revision);
+    assert_ne!(rev, now, "the old game's labels would stay");
+    assert_eq!(g.fetch(MOVES, rev, Want::Lines(0..3)).unwrap_err().to_string(), Error::Stale.to_string());
+    // A pick off the board does nothing.
+    assert!(matches!(g.event(Event::Pick(BOARD, Target::Cell(9, 0))).unwrap(), Next::Same));
+    assert!(matches!(g.event(Event::Step(BOARD, Step::Aside(i64::MAX))).unwrap(), Next::Same));
+}

@@ -1872,7 +1872,7 @@
  "feature.glyphs_and_fonts.try2": "Elegí Nerd Font otra vez. Si ves recuadros vacíos, no se está usando ninguna Nerd Font: instalá una (la app de terminal usa la fuente del propio terminal, la app de escritorio la Fuente de íconos). {help} y después Mostrar la guía otra vez en la app de escritorio, o la tecla que se muestra en la app de terminal, ejecuta el paso de Apariencia que lo comprueba.",
  "feature.glyphs_and_fonts.try3": "App de escritorio: en Apariencia poné Tamaño del texto en 16 y salí del campo: la ventana se redibuja y las filas crecen. La altura de fila es un múltiplo de ese tamaño.",
  "feature.glyphs_and_fonts.try4": "App de escritorio: poné una lista de fuentes CSS como 'JetBrains Mono', monospace en Fuente monoespaciada y salí del campo; la línea de comandos y el texto de la vista previa cambian. Cyber y NC traen su propia fuente de interfaz, así que Fuente está atenuado ahí.",
- "feature.go.a1": "No cuenta puntos: muestra el resultado que da el archivo y juega sus jugadas tal como están. Una piedra que colocás (Colocar piedras) se comprueba: no sobre una piedra, no sin libertades, no retomando un ko.",
+ "feature.go.a1": "No cuenta puntos: muestra el resultado que da el archivo y juega sus jugadas tal como están. Una piedra colocada (Colocar piedras) se comprueba: no sobre una piedra, no sin libertades, no retomando un ko.",
  "feature.go.a2": "Donde sigue más de una jugada, el tablero las marca A, B, …; ↓ y ↑ cambian a la otra variante de una jugada, → la sigue.",
  "feature.go.a3": "Archivos SGF (.sgf) con una partida o muchas, en cualquier tablero de 1×1 a 52×52, en UTF-8 o en la codificación que indica el archivo.",
  "feature.go.q1": "¿Cuenta los puntos o comprueba las reglas?",

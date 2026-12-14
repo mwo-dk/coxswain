@@ -981,11 +981,11 @@ fn a_go_grid_is_drawn_as_the_go_view_drew_its_board() {
     cells[24].2 = Tint::Red;
     let (s, b) = board(&cells, (9, 9), GridOn::Points, (&files, &ranks), &[], Pieces::Figurines, (40, 14));
     assert!(s.contains("A B C D E F G H J"), "the columns: {s}");
-    assert!(s.contains("  9 ┌─┬") && s.contains("┘ 1"), "rows at both sides, the corners: {s}");
+    assert!(s.contains("  9 ┌─┬") && s.contains("┘  1"), "rows at both sides, the corners: {s}");
     assert!(s.contains("╋") && s.contains("●") && s.contains("◉") && s.contains('B'), "{s}");
     assert_eq!(find(&b, "◉").fg, Color::Rgb(255, 255, 255));
     assert_eq!(find(&b, "●").fg, Color::Rgb(0, 0, 0));
-    assert_eq!(find(&b, "B").fg, Color::Rgb(180, 0, 0));
+    assert!(b.content.iter().any(|c| c.symbol() == "B" && c.fg == Color::Rgb(180, 0, 0)), "the letter in red: {s}");
     // An empty board on points, with no stone yet, is a Go board too.
     let (s, _) = board(&cells_with(25, &[]), (5, 5), GridOn::Points, (&files[..5], &ranks[4..]), &[], Pieces::Figurines, (30, 9));
     assert!(s.contains("┌─┬") && s.contains("┼"), "{s}");

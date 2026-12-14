@@ -349,7 +349,7 @@ fn the_session_opens_games_files_and_leaves_the_rest() {
     assert!(matches!(s, Session::Games(_)));
     let (_d2, sgf) = Dir::new("a.sgf", "(;GM[1]SZ[9];B[ee])");
     let (s, _) = Session::open(Files::path(&sgf), "go", &Offer::desktop("en-GB", 800, 600), None).unwrap();
-    assert!(matches!(s, Session::Legacy(_)));
+    assert!(matches!(s, Session::Go(_)), "Go is a session of its own (#1351)");
     // Xiangqi too: its tree's moves played by Coxswain's own rules (`xiangqi`).
     let (_d3, xq) = Dir::new("xq.pgn", "[Game \"Chinese Chess\"]\n[Red \"Hu\"]\n[Black \"Lin\"]\n\n1. h2e2 h9g7 *\n");
     let (s, _) = Session::open(Files::path(&xq), "chess", &Offer::desktop("en-GB", 800, 600), None).unwrap();

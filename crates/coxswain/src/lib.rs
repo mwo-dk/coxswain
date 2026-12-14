@@ -7177,7 +7177,7 @@ mod tests {
         // Looking: the table with its Stop button; found: the game, with Place stones.
         let has = |app: &App, id: &str| {
             let Some(Dialog::Preview(v)) = &app.dialog else { panic!("no Go preview: {:?}", app.status) };
-            v.buttons().iter().any(|b| b.0 == id)
+            v.buttons().iter().any(|b| b.2 == id)
         };
         // Opened: still looking after a turn, then the looking stopped by Stop (Esc).
         app.chess(&p, Some(snippet.clone()));
