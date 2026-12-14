@@ -130,7 +130,7 @@ fn parts(c: &w::Chunk, want: &Want) -> Vec<((u8, u64, u64, u64), usize)> {
         (Want::Children(p, r), w::Got::Nodes(ns)) => ns
             .iter()
             .enumerate()
-            .map(|(i, n)| ((3, p.map_or(u64::MAX, |p| p), start(r) + i as u64, 0), 24 + line(&n.label) + n.cells.iter().map(|c| 24 + c.len()).sum::<usize>()))
+            .map(|(i, n)| ((3, p.unwrap_or(u64::MAX), start(r) + i as u64, 0), 24 + line(&n.label) + n.cells.iter().map(|c| 24 + c.len()).sum::<usize>()))
             .collect(),
         (Want::Tile(l, col, row), w::Got::Tile(t)) => vec![((4, u64::from(*l), u64::from(*col), u64::from(*row)), t.len())],
         (Want::Page(n), w::Got::Page(v)) => vec![((5, *n, 0, 0), view_bytes(v))],
