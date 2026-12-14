@@ -22,7 +22,7 @@ It takes a few minutes, plus the checklist by hand at the end.
 | Terminal app | `--version`, `cox --version`, `--help` against `docs/reference/command-line-flags.md` of that tag, `--paths` all in the fake home, `config.toml` read from there |
 | Terminal app by keys | under `/usr/bin/expect`, 120 x 40: the first-run guide, F3 and `/` in the viewer, F5, F6 and Ctrl+Z, F7, Shift+F8, an archive opened with Enter, Alt+Enter on an ISO, Alt+C, Alt+B, Ctrl+G, Alt+K, Space, Alt+F7 Find, F12, F1 and Tab, F10; each step timed and with a time limit, so a hang is a FAIL |
 | Search helper | the name index and the search store built in the fake home; Find finds a planted word in a file's text. Search by meaning is skipped: no model is ever downloaded |
-| Desktop app | `--version`, starts and stays up 20 s, `--settings=search`, stopped with SIGTERM; screenshots if you agree; then 15 points to try by hand, your y/n answers in the report |
+| Desktop app | `--version`, starts and stays up 20 s, quit as the Dock quits it (it must close through the page and save the session), `--settings=search` stopped with SIGTERM; screenshots if you agree; then 16 points to try by hand, your y/n answers in the report |
 | Clean-up | stops only the processes with this run's fake home, removes the folder, reports anything of Coxswain's that changed or appeared in your real home |
 
 F8 (to the Trash) is not tried: on a Mac that is your own Trash, and undo cannot take things back
