@@ -618,7 +618,7 @@
  "feature.preview_data.a1": "No se puede leer, o pesa más de 512 KB y se cortó. En su lugar se muestra el código fuente; corrige el error o ábrelo con {edit}.",
  "feature.preview_data.try1": "Pon el cursor en un archivo .json, .yaml o .toml y presiona {toggle_preview}. App de escritorio: se muestra un árbol plegable, con cantidades por nivel como 12 keys entre llaves, y los dos primeros niveles abiertos. App de terminal: {view} lo abre en el visor integrado.",
  "feature.preview_data.try2": "Haz clic en un ▶ para abrir un nivel. Árbol / Código fuente cambia al texto.",
- "feature.preview_data.try3": "Andá a un archivo .csv o un libro (.xlsx, .ods): todas las filas se muestran como una tabla, una pestaña por hoja; presioná S para ordenar por una columna y / para filtrar.",
+ "feature.preview_data.try3": "Ve a un archivo .csv o un libro (.xlsx, .ods): todas las filas se muestran como una tabla, una pestaña por hoja; presiona S para ordenar por una columna y / para filtrar.",
  "feature.preview_data.try4": "Ve a un archivo SQLite (.db, .sqlite): una pestaña por tabla con todas las filas, y Esquema con los tipos de las columnas. Un archivo Parquet muestra sus primeras 200 filas y su esquema (app de terminal: todas las filas).",
  "feature.preview_data.try5": "Pasa a un certificado .pem o .crt: se muestran su sujeto, su emisor y una línea Vence, en amarillo si faltan menos de 30 días y en rojo cuando ya venció. Presiona {open} para abrir un archivo en su programa.",
  "feature.preview_diagrams.a2": "Las formas de las bibliotecas adicionales de draw.io (AWS, Azure, Cisco) vienen de la web, y la vista previa nunca descarga nada. Abre el archivo en draw.io para ver los íconos reales.",
