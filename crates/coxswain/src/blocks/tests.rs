@@ -68,6 +68,8 @@ impl Preview for Demo {
             }
             Event::Query(..) => self.revision += 1,
             Event::Press("cap", _) => return Err(Error::Capped("out of fuel".into())),
+            Event::Press("edit", _) => return Ok(Next::Propose(coxswain_core::preview::Proposal { summary: "Shout it".into(), change: coxswain_core::preview::Change::Whole(PROPOSED.len() as u64) })),
+            Event::Press("line", _) => return Ok(Next::Propose(coxswain_core::preview::Proposal { summary: "A line".into(), change: coxswain_core::preview::Change::NewFile("line.txt".into(), PROPOSED.len() as u64) })),
             _ => return Ok(Next::Same),
         }
         Ok(Next::View)
@@ -271,9 +273,22 @@ impl Preview for Demo {
     fn text(&mut self, _: u64, _: &mut String) -> Result<Option<u64>, Error> {
         Ok(None)
     }
+    fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
+        out.extend_from_slice(&PROPOSED[(offset as usize).min(PROPOSED.len())..]);
+        Ok(())
+    }
+    fn decided(&mut self, saved: bool) -> Result<Next, Error> {
+        log(format!("decided({saved})"));
+        Ok(Next::Same)
+    }
 }
 
+/// What the demo proposes.
+const PROPOSED: &[u8] = b"HELLO\n";
+
 fn viewer(kind: &str, files: Files) -> Viewer {
+    // Proposed changes kept in the temporary folder, never in the user's cache.
+    coxswain_core::preview::propose::keep_in(std::env::temp_dir().join(format!("coxswain-blocks-proposed-{}", std::process::id())));
     heard();
     let host: Host<Demo> = Host::open(files.clone(), kind, Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
     Viewer::new(Box::new(host), "rocket.demo".into(), Some("Rocket".into()))
@@ -820,6 +835,9 @@ impl Driver for Slow {
     fn decided(&mut self, saved: bool, now: Instant) -> Result<Next, Error> {
         Driver::decided(&mut self.host, saved, now)
     }
+    fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
+        Driver::proposed(&mut self.host, offset, out)
+    }
     fn files(&self) -> Files {
         Driver::files(&self.host)
     }
@@ -882,4 +900,111 @@ fn a_slow_session_never_holds_the_keys() {
 fn the_apps_session_can_go_to_a_thread() {
     fn send<T: Send>() {}
     send::<Host<coxswain_core::preview::Session>>();
+}
+
+#[test]
+fn a_proposed_change_is_shown_with_compare_and_saved_or_discarded() {
+    let d = scratch("propose");
+    let p = d.join("a.txt");
+    std::fs::write(&p, "hello\n").unwrap();
+    let mut v = viewer("mixed", Files::path(&p));
+    // Discard: the difference shown, Esc, nothing written, the session told.
+    v.send(Event::Press("edit", None));
+    assert!(v.modal());
+    // The compare reads on a thread of its own: drawn until it has.
+    let end = Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(10));
+    let mut s = screen(&mut v, 130, 30);
+    while !s.contains("HELLO") && Instant::now() < end {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        s = screen(&mut v, 130, 30);
+    }
+    assert!(s.contains("Rocket: Shout it") && s.contains("HELLO") && s.contains("F2 save"), "{s}");
+    // A second proposal while the first is shown never reaches the screen or the file.
+    v.send(Event::Press("line", None));
+    assert!(screen(&mut v, 130, 30).contains("Rocket: Shout it"));
+    assert!(!d.join("line.txt").exists());
+    assert_eq!(v.key(key(KeyCode::Esc), None), Outcome::Stay);
+    assert!(!v.modal() && v.said().is_some());
+    assert_eq!(std::fs::read(&p).unwrap(), b"hello\n");
+    assert!(events().contains(&"decided(false)".to_string()));
+    // Save: written, the session told, a record for Undo.
+    v.send(Event::Press("edit", None));
+    assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Saved);
+    assert_eq!(std::fs::read(&p).unwrap(), PROPOSED);
+    assert!(events().contains(&"decided(true)".to_string()));
+    let r = v.take_saved().unwrap();
+    assert_eq!(r.undo(|_| {}).done, 1);
+    assert_eq!(std::fs::read(&p).unwrap(), b"hello\n");
+    // A new file: beside the file, read only in the compare (> takes nothing over).
+    v.send(Event::Press("line", None));
+    assert_eq!(v.key(ch('>'), None), Outcome::Stay);
+    assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Saved);
+    assert_eq!(std::fs::read(d.join("line.txt")).unwrap(), PROPOSED);
+    assert_eq!(std::fs::read(&p).unwrap(), b"hello\n");
+    // Changed under the open difference: refused, said, the session hears it was not saved.
+    v.send(Event::Press("edit", None));
+    std::fs::write(&p, "hello again\n").unwrap();
+    assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Stay);
+    assert_eq!(v.said().as_deref(), Some(coxswain_core::t!("propose.changed").as_str()));
+    assert!(events().contains(&"decided(false)".to_string()));
+    assert_eq!(std::fs::read(&p).unwrap(), b"hello again\n");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_new_file_from_a_file_inside_an_archive_asks_where_it_goes() {
+    let d = scratch("propose-zip");
+    let a = d.join("a.txt");
+    std::fs::write(&a, "hello\n").unwrap();
+    let zip = d.join("a.zip");
+    coxswain_core::archive::create(&zip, std::slice::from_ref(&a)).unwrap();
+    std::fs::remove_file(&a).unwrap();
+    std::fs::create_dir_all(d.join("out")).unwrap();
+    let mut v = viewer("mixed", Files::path(zip.join("a.txt")));
+    // Beside the archive.
+    v.send(Event::Press("line", None));
+    assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Stay);
+    assert!(screen(&mut v, 130, 30).contains("Save where?"));
+    assert_eq!(v.key(ch('b'), None), Outcome::Saved);
+    assert_eq!(std::fs::read(d.join("line.txt")).unwrap(), PROPOSED);
+    // A folder typed.
+    v.send(Event::Press("line", None));
+    v.key(key(KeyCode::F(2)), None);
+    v.key(ch('f'), None);
+    for c in d.join("out").to_string_lossy().chars() {
+        v.key(ch(c), None);
+    }
+    assert_eq!(v.key(key(KeyCode::Enter), None), Outcome::Saved);
+    assert_eq!(std::fs::read(d.join("out/line.txt")).unwrap(), PROPOSED);
+    // Inside the archive.
+    v.send(Event::Press("line", None));
+    v.key(key(KeyCode::F(2)), None);
+    v.key(ch('i'), None);
+    assert_eq!(coxswain_core::archive::head(&zip.join("line.txt"), 100).unwrap().0, PROPOSED);
+    // Esc while asking goes back to the difference, nothing written.
+    v.send(Event::Press("line", None));
+    v.key(key(KeyCode::F(2)), None);
+    v.key(key(KeyCode::Esc), None);
+    assert!(v.modal());
+    v.key(key(KeyCode::Esc), None);
+    assert!(!v.modal());
+    assert!(!d.join("line (2).txt").exists());
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_proposal_comes_through_the_sessions_thread() {
+    let d = scratch("propose-worker");
+    let p = d.join("a.txt");
+    std::fs::write(&p, "hello\n").unwrap();
+    coxswain_core::preview::propose::keep_in(std::env::temp_dir().join(format!("coxswain-blocks-proposed-{}", std::process::id())));
+    let host: Host<Demo> = Host::open(Files::path(&p), "mixed", Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(host))), "a.txt".into(), None);
+    v.send(Event::Press("edit", None));
+    settle(&mut v);
+    assert!(v.modal(), "the difference is shown");
+    assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Saved);
+    settle(&mut v);
+    assert_eq!(std::fs::read(&p).unwrap(), PROPOSED);
+    let _ = std::fs::remove_dir_all(d);
 }

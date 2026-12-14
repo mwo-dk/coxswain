@@ -237,3 +237,19 @@ export function dropTiles(s, keep, revoke) {
     s.asked.delete(k);
   }
 }
+
+/** Where a new file made from a file inside an archive may go (Compare's question bar): beside
+ *  the archive, another folder, and inside it only when it can be written. None for a file on
+ *  the disk. */
+export function whereChoices(archived) {
+  if (!archived) return [];
+  return archived.writable ? ["beside", "folder", "inside"] : ["beside", "folder"];
+}
+
+/** The `place` `preview_decide` takes for the choice made: none for a file on the disk; a typed
+ *  folder as `{ folder }`; a choice not offered (inside a read-only archive) as beside. */
+export function placeFor(archived, where, folder) {
+  if (!archived) return null;
+  if (where === "folder") return { folder };
+  return whereChoices(archived).includes(where) ? where : "beside";
+}
