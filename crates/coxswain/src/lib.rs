@@ -2393,7 +2393,7 @@ impl App {
     /// on `title`'s file, made by `plugin` when a plugin makes it. The parts of #1325 call it
     /// from the one door when a file's session is no longer the `Legacy` arm.
     pub fn open_blocks(&mut self, driver: Box<dyn blocks::Driver>, title: String, plugin: Option<String>) {
-        let v = blocks::Viewer::new(driver, title, plugin).with_help_key(self.key_label(Action::Help));
+        let v = blocks::Viewer::new(driver, title, plugin).with_help_key(self.key_label(Action::Help)).with_boards(&self.cfg, &self.theme);
         self.dialog = Some(Dialog::Preview(Box::new(v)));
     }
 

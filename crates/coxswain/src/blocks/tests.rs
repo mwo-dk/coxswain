@@ -304,7 +304,9 @@ fn every_block_of_a_view_is_drawn_and_tab_moves_the_focus() {
     assert!(!s.contains("[n] Go to"), "n is the preview's own key, not the button's: {s}");
     assert!(s.contains("Name") && s.contains("Tern 0"), "table: {s}");
     assert!(s.contains("♞") && s.contains("♚") && s.contains(" a "), "grid with labels: {s}");
-    assert!(s.contains("a3→b1"), "the arrow by its labels: {s}");
+    // The games' art writes it as the games view did, the plain grid as from→to.
+    let arrow = if cfg!(feature = "games") { "→ a3–b1" } else { "a3→b1" };
+    assert!(s.contains(arrow), "the arrow by its labels: {s}");
     // The table, the grid and the buttons can have the focus; fields cannot.
     assert_eq!(v.order, vec![102, 104, 105]);
     assert_eq!(v.focus, Some(102));
@@ -628,20 +630,18 @@ fn row_of_counts_the_open_nodes_above() {
     assert_eq!(flatten(&s, 10, row_of(&s, Some(70), 1), 1), vec![(Some(70), 1, 2)]);
 }
 
+#[cfg(feature = "games")]
 #[test]
 fn a_tinted_square_and_arrow_are_drawn_in_their_colours() {
     let mut v = viewer("mixed", Files::default());
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
     term.draw(|f| v.draw(f, &Theme::default())).unwrap();
     let b = term.backend().buffer();
-    let green = sty(&Theme::default().git_added).fg.unwrap();
-    let arrow = b.content.iter().find(|c| c.symbol() == "→").expect("an arrow");
-    assert_eq!(arrow.fg, green);
-    // The red square b2: its background is neither square colour of the board.
-    let a = (0..30).flat_map(|y| (0..100).map(move |x| (x, y))).find(|&(x, y)| b[(x, y)].symbol() == "♞").unwrap();
-    let (x, y) = (a.0 + 3, a.1 + 1);
-    let bg = b[(x, y)].bg;
-    assert!(bg != Color::Rgb(0xf0, 0xd9, 0xb5) && bg != Color::Rgb(0xb5, 0x88, 0x63) && bg != Color::Reset, "{bg:?}");
+    // The arrow under the board in the games view's green, the red square b2 halfway to red.
+    let arrow = b.content.iter().find(|c| c.symbol() == "–").expect("an arrow");
+    assert_eq!(arrow.fg, Color::Rgb(21, 160, 27));
+    let red = mix(Color::Rgb(220, 30, 30), boards::light_square(&boards::Boards::plain()));
+    assert!(b.content.iter().any(|c| c.bg == red), "no red square");
 }
 
 #[test]
@@ -716,7 +716,12 @@ fn symbols_of_known_families_are_drawn_and_others_as_their_code() {
     assert_eq!(symbol("go:b"), "●");
     assert_eq!(symbol("draughts:bK"), "⛃");
     assert_eq!(symbol("text:17"), "17");
-    assert_eq!(symbol("shogi:+R"), "+R");
+    #[cfg(feature = "games")]
+    {
+        assert_eq!(symbol("shogi:+R"), "龍");
+        assert_eq!(symbol("xiangqi:rK"), "帥");
+    }
+    assert_eq!(symbol("tafl:x"), "x");
     assert_eq!(symbol("plain\u{1b}[2J"), "plain?[2J");
 }
 
@@ -751,4 +756,137 @@ fn text_has_the_viewers_keys_go_to_line_numbers_wrap_pager_and_edit() {
     assert_eq!(v.key(ch('p'), None), Outcome::Pager(p.clone()));
     assert_eq!(v.key(key(KeyCode::F(4)), Some(Action::Edit)), Outcome::Edit(p.clone(), Action::Edit));
     std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// A grid drawn by the games' art alone into a terminal of `w` × `h`, with `pieces`: the
+/// screen's text and its buffer.
+#[cfg(feature = "games")]
+fn board(cells: &[(String, Marks, Tint)], (cols, rows): (u32, u32), on: GridOn, labels: (&[&str], &[&str]), arrows: &[Arrow], pieces: coxswain_core::mosaic::Pieces, (w, h): (u16, u16)) -> (String, Buffer) {
+    let mut b = boards::Boards::of(["#f0d9b5".into(), "#b58863".into()], pieces, None);
+    let (columns, ranks): (Vec<String>, Vec<String>) = (labels.0.iter().map(|s| s.to_string()).collect(), labels.1.iter().map(|s| s.to_string()).collect());
+    let g = GridView { on, w: cols, h: rows, cells, columns: &columns, rows: &ranks, arrows };
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
+    term.draw(|f| {
+        let area = f.area();
+        assert!(b.draw(f.buffer_mut(), &Pen::new(&Theme::default()), &g, (0, 0), false, area));
+    })
+    .unwrap();
+    let buf = term.backend().buffer().clone();
+    // As the terminal shows it: the cell under a wide character's second half left out.
+    let row = |y: u16| {
+        let mut x = 0;
+        let mut line = String::new();
+        while x < w {
+            let sym = buf[(x, y)].symbol();
+            line.push_str(sym);
+            x += (sym.width() as u16).max(1);
+        }
+        line
+    };
+    let s = (0..h).map(row).collect::<Vec<_>>().join("\n");
+    (s, buf)
+}
+
+/// `n` empty cells with the pieces `at` (index, symbol) on them.
+#[cfg(feature = "games")]
+fn cells_with(n: usize, at: &[(usize, &str)]) -> Vec<(String, Marks, Tint)> {
+    let mut c = vec![(String::new(), Marks::NONE, Tint::None); n];
+    for &(i, s) in at {
+        c[i].0 = s.to_string();
+    }
+    c
+}
+
+#[cfg(feature = "games")]
+fn find(b: &Buffer, sym: &str) -> ratatui::buffer::Cell {
+    b.content.iter().find(|c| c.symbol() == sym).unwrap_or_else(|| panic!("no {sym}")).clone()
+}
+
+#[cfg(feature = "games")]
+const FILES: [&str; 8] = ["a", "b", "c", "d", "e", "f", "g", "h"];
+#[cfg(feature = "games")]
+const RANKS: [&str; 8] = ["8", "7", "6", "5", "4", "3", "2", "1"];
+
+#[cfg(feature = "games")]
+#[test]
+fn a_chess_grid_is_drawn_as_the_games_view_drew_its_board() {
+    use coxswain_core::mosaic::{Glyphs, Pieces};
+    // Black's queen on d8, White's king on e1 after e2-e4, a red square on a1, an arrow d2-d4.
+    let mut cells = cells_with(64, &[(3, "chess:bQ"), (60, "chess:wK"), (36, "chess:wP")]);
+    cells[52].1 = Marks::LAST;
+    cells[36].1 = Marks::LAST;
+    cells[56].2 = Tint::Red;
+    let arrows = [Arrow { from: (3, 6), to: (3, 4), tint: Tint::Green }];
+    let (s, b) = board(&cells, (8, 8), GridOn::Cells, (&FILES, &RANKS), &arrows, Pieces::Figurines, (40, 12));
+    assert!(s.contains("♛") && s.contains("♚") && s.contains("♟"), "{s}");
+    assert!(s.starts_with("8 ") && s.contains("1 "), "ranks beside: {s}");
+    assert!(s.contains(" a  b  c "), "files below, one a square: {s}");
+    assert!(s.contains("→ d2–d4"), "the arrow below: {s}");
+    assert_eq!(find(&b, "–").fg, Color::Rgb(21, 160, 27));
+    assert_eq!(find(&b, "♚").fg, Color::Rgb(255, 255, 255));
+    assert_eq!(find(&b, "♛").fg, Color::Rgb(0, 0, 0));
+    // Figurines on the light squares mixed towards the dark; the last move's halfway to yellow.
+    let light = boards::light_square(&boards::Boards::plain());
+    assert_eq!(light, Color::Rgb(216, 184, 148));
+    assert_eq!(find(&b, "♟").bg, mix(Color::Rgb(0xf6, 0xe0, 0x5a), light));
+    assert!(b.content.iter().any(|c| c.bg == mix(Color::Rgb(220, 30, 30), Color::Rgb(0xb5, 0x88, 0x63))), "a1 red: {s}");
+    // With room, drawn pieces on the board's own colours, and no figurine.
+    let (s, b) = board(&cells, (8, 8), GridOn::Cells, (&FILES, &RANKS), &arrows, Pieces::Mosaic(Glyphs::Halves), (120, 50));
+    assert!(!s.contains("♚") && s.contains("▀"), "{s}");
+    assert!(b.content.iter().any(|c| c.bg == Color::Rgb(0xf0, 0xd9, 0xb5)), "{s}");
+}
+
+#[cfg(feature = "games")]
+#[test]
+fn a_xiangqi_grid_has_its_river_palaces_and_characters() {
+    use coxswain_core::mosaic::{Glyphs, Pieces};
+    let files = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
+    let ranks = ["9", "8", "7", "6", "5", "4", "3", "2", "1", "0"];
+    let cells = cells_with(90, &[(4, "xiangqi:bK"), (85, "xiangqi:rK"), (19, "xiangqi:bC")]);
+    let (s, b) = board(&cells, (9, 10), GridOn::Points, (&files, &ranks), &[], Pieces::Figurines, (30, 16));
+    assert!(s.contains("將") && s.contains("帥") && s.contains("砲"), "{s}");
+    assert!(s.contains("楚 河  漢 界"), "the river: {s}");
+    assert!(s.contains("╳") && s.contains("┌─┬"), "palaces and lines: {s}");
+    assert!(s.starts_with("1 2 3") && s.contains("九八七"), "Black's numbers above, Red's below: {s}");
+    assert_eq!(find(&b, "帥").fg, Color::Rgb(200, 20, 30));
+    assert_eq!(find(&b, "將").fg, Color::Rgb(0, 0, 0));
+    // With room, discs with the characters on them, the river the gap in the lines.
+    let (s, _) = board(&cells, (9, 10), GridOn::Points, (&files, &ranks), &[], Pieces::Mosaic(Glyphs::Halves), (120, 60));
+    assert!(s.contains("帥") && s.contains("╳") && !s.contains("楚"), "{s}");
+}
+
+#[cfg(feature = "games")]
+#[test]
+fn a_shogi_grid_shows_kanji_gotes_marked_v_and_tiles_with_room() {
+    use coxswain_core::mosaic::{Glyphs, Pieces};
+    let files = ["9", "8", "7", "6", "5", "4", "3", "2", "1"];
+    let ranks = ["一", "二", "三", "四", "五", "六", "七", "八", "九"];
+    let cells = cells_with(81, &[(4, "shogi:k"), (76, "shogi:K"), (10, "shogi:+r")]);
+    let (s, b) = board(&cells, (9, 9), GridOn::Cells, (&files, &ranks), &[], Pieces::Figurines, (40, 12));
+    assert!(s.contains(" ９ ８") && s.contains(" 一"), "files above, ranks beside: {s}");
+    assert!(s.contains("v王") && s.contains(" 玉") && s.contains("v龍") && s.contains(" ・"), "{s}");
+    assert_eq!(find(&b, "v").fg, Color::Rgb(160, 20, 30));
+    // Flipped, Sente's pieces are the ones at the top.
+    let flipped: Vec<&str> = files.iter().rev().copied().collect();
+    let (s, _) = board(&cells, (9, 9), GridOn::Cells, (&flipped, &ranks), &[], Pieces::Figurines, (40, 12));
+    assert!(s.contains("v玉") && s.contains(" 王"), "{s}");
+    let (s, _) = board(&cells, (9, 9), GridOn::Cells, (&files, &ranks), &[], Pieces::Mosaic(Glyphs::Halves), (120, 60));
+    assert!(s.contains("王") && !s.contains("・") && !s.contains("v王"), "tiles: {s}");
+}
+
+#[test]
+fn text_cells_are_as_wide_as_they_need_and_hearts_are_red() {
+    let cells = vec![("text:♠AKQ ♥T98 ♦765 ♣432".to_string(), Marks::NONE, Tint::None), ("1NT".to_string(), Marks::NONE, Tint::None)];
+    let g = GridView { on: GridOn::Cells, w: 2, h: 1, cells: &cells, columns: &[], rows: &[], arrows: &[] };
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(60, 4)).unwrap();
+    term.draw(|f| {
+        let area = f.area();
+        draw_grid(f.buffer_mut(), &Pen::new(&Theme::default()), &g, (0, 0), false, area);
+    })
+    .unwrap();
+    let b = term.backend().buffer();
+    let s: String = (0..60).map(|x| b[(x, 0)].symbol()).collect();
+    assert!(s.contains("♠AKQ ♥T98 ♦765 ♣432") && s.contains("1NT"), "{s}");
+    assert_eq!(b.content.iter().find(|c| c.symbol() == "♥").unwrap().fg, Color::Rgb(190, 20, 30));
+    assert_ne!(b.content.iter().find(|c| c.symbol() == "♠").unwrap().fg, Color::Rgb(190, 20, 30));
 }
