@@ -7,9 +7,9 @@
   // come from a plugin: it is drawn as text, never as HTML.
   import { onDestroy, tick, untrack } from "svelte";
   import { invoke, keyString } from "./lib.js";
-  import { ui, refreshUndo, reloadAll } from "./app.svelte.js";
+  import { ui, tab, item, otherTab, showInTab, focusPane, refreshUndo, reloadAll } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
-  import { buttonFor, buttonsOf, keyAct, isWeb, symbol, store, dropTiles } from "./blocks.js";
+  import { buttonFor, buttonsOf, keyAct, isWeb, symbol, store, dropTiles, pickStart } from "./blocks.js";
   import Block from "./Block.svelte";
 
   /** `opened`: what `preview_open` answered for this file (the door, Preview.svelte, opens it
@@ -23,6 +23,9 @@
   /** A web address a link asks to open, shown whole first. */
   let link = $state(null);
   let said = $state("");
+  /** The session asked for a second file: its prompt, and the path typed (the file under the
+   *  other pane's cursor to start with). */
+  let picking = $state(null);
   /** A proposed change is shown in Compare: no ticks meanwhile. */
   let proposing = false;
   let root = $state();
@@ -130,16 +133,40 @@
       said = String(e);
       return;
     }
-    if (gone || seq < shownSeq) return;
+    if (gone || seq < shownSeq) return r;
     if (r.asleep) asleep = true;
     if (r.next === "view") {
       shownSeq = seq;
       show(r.view);
     }
-    // shortcut: a second file is not picked yet; its part adds it.
     else if (r.next === "propose") propose(r);
-    else if (r.next === "pick_file") said = r.prompt;
+    else if (r.next === "show") show_in_pane(r.path, r.dir);
+    else if (r.next === "pick_file") {
+      // Any session's second file: the line starts as the file under the other pane's cursor.
+      picking = { prompt: r.prompt, value: pickStart(ui.dual ? item(otherTab()) : null, opened.path) };
+      tick().then(() => root?.querySelector(".pick-file input")?.focus());
+    }
     if (r.said) said = r.said;
+    return r;
+  }
+
+  /** A file or folder the session names, in a pane: the other pane (so the preview stays), else
+   *  this one; in a window, the window closes first. */
+  async function show_in_pane(path, dir) {
+    let tb = tab();
+    if (ui.modal?.kind === "blocks") ui.modal = null;
+    else if (ui.dual) {
+      tb = otherTab();
+      focusPane(ui.activePane ^ 1);
+    }
+    await showInTab(tb, path, dir);
+    ui.status = t("status.showing", { name: path.split(/[\\/]/).pop() });
+  }
+
+  /** The file picked for the session, or none when cancelled. */
+  function pickDone(path) {
+    picking = null;
+    send({ picked: path?.trim() || null });
   }
 
   /** A proposed change, kept aside by the app: its difference in Compare, read only, until the
@@ -335,6 +362,14 @@
         {/each}
       </div>
     {/if}
+    {#if picking}
+      <form class="link-ask pick-file" aria-label={picking.prompt} onsubmit={(ev) => (ev.preventDefault(), pickDone(picking.value))}>
+        <p>{picking.prompt}</p>
+        <input class="mono" spellcheck="false" bind:value={picking.value} onkeydown={(ev) => ev.key === "Escape" && (ev.stopPropagation(), pickDone(null))} />
+        <button class="primary" type="submit" disabled={!picking.value.trim()}>{t("action.open")}</button>
+        <button type="button" onclick={() => pickDone(null)}>{t("common.cancel")}</button>
+      </form>
+    {/if}
     {#if link}
       <div class="link-ask" role="dialog" aria-label={t("preview.open_in_browser")}>
         <p>{t("preview.open_in_browser")}</p>
@@ -358,6 +393,7 @@
   .ask, .link-ask { position: absolute; z-index: 5; background: var(--dialog-bg); color: var(--dialog-fg); border: 1px solid var(--border-fg); border-radius: var(--r); box-shadow: var(--shadow); padding: 0.4em; display: flex; flex-wrap: wrap; gap: 0.3em; max-width: 90%; }
   .ask p, .link-ask p { flex-basis: 100%; margin: 0 0 0.2em; }
   .link-ask { left: 1em; top: 2em; }
+  .pick-file input { flex-basis: 100%; min-width: 24em; }
   .address { font-family: var(--mono-font); word-break: break-all; }
   .piece, .stone { font-size: 1.6em; line-height: 1; }
 </style>

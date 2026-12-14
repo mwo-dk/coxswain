@@ -168,7 +168,9 @@ When a preview opens, the app sends an `offer`: which app it is, the kinds it dr
 preview's size. The plugin answers with one of the offered kinds its manifest declares, the
 richest it supports, and the first view. A plugin that declares only `web` cannot answer the
 terminal app; the terminal app never opens a session with it, and says "desktop app only" where
-the file would have shown ([The manifest](#the-manifest)).
+the file would have shown ([The manifest](#the-manifest)). A built-in preview's offer also names
+the other pane's folder (`beside`), where provenance looks for the files it names; a plugin's
+never does.
 
 **The sealed frame** has no network, no Coxswain API and no files but those Coxswain serves it.
 Its `web` block names an entry page inside the package's `web/` folder (a relative path, no `..`,
@@ -205,7 +207,7 @@ whole. Large ones come as a size and an id, and Coxswain fetches what is on scre
 | `pager` | Numbered pages, one shown: PDF pages, slides, comic pages | Page count, current | Page, as a view of its own (no pager inside it) |
 | `timeline` | Numbered steps with labels, one current: moves, events, versions | Step count, current | Label range |
 | `grid` | Things in cells or on points, each a symbol with marks; edge labels; arrows | Whole (at most 64 x 64) | |
-| `buttons` | Actions with labels, suggested keys, and an optional prompt for a typed line | Whole | |
+| `buttons` | Actions with labels, suggested keys, an optional prompt for a typed line, and an optional tip (a tooltip in the desktop app, the status line and F1's list in the terminal app) | Whole | |
 | `choice` | One of several options | Whole | |
 | `media` | A range of a file the app's own viewer or player shows: sound, video, PDF, a font's sample | File, range, media type | Byte range, read by Coxswain |
 | `tabs`, `split` | Containers | Whole | |
@@ -264,7 +266,8 @@ pages only two either side of the one shown; a page stepped back to is fetched a
 
 | Event | When |
 |---|---|
-| `pick(block, target)` | A click on, or Enter on, a row, a tree node, a cell, a page, a step or a picture's region |
+| `pick(block, target)` | A click on, or Enter on, a row, a tree node, a cell, a page, a step or a picture's region. On a tree node the answer `same` opens or closes the node |
+| `point(block, target)` | A tree's or table's cursor rests on a row or node for 150 ms after the user moved it, when the view asks (`follow`): details that follow the cursor |
 | `press(id, text)` | A button, by click, key, Shift+F10 or F9; with the line the user typed when the button has a prompt (go to page, a new value) |
 | `choose(id, option)` | An option of a choice block |
 | `answer(option or none)` | The answer to the view's question, or Esc ([Pick and ask](#pick-and-ask)) |
@@ -278,8 +281,15 @@ pages only two either side of the one shown; a page stepped back to is fetched a
 
 The answer is `next`: a new view; `same` (nothing changed); a proposed change
 ([Proposed edits](#proposed-edits)); `pick-file` (ask the user for a second file, such as an
-older BOM to compare with, which comes as `picked` with a new file number); or a reply to the web
-view. Scrolling is not an event: it only fetches.
+older BOM to compare with, which comes as `picked` with a new file number: both apps ask with a
+line filled in with the file under the other pane's cursor); `show` (a file or folder the panel
+shows: a file gets the cursor, a folder is entered); or a reply to the web view. Scrolling is not
+an event: it only fetches.
+
+A view may also open tree nodes and move a tree's cursor: it names the nodes (each with its
+parent, its index there and its children's count) and the cursor's place, with a number
+(`reveal`); each app applies them only when that number changes, so what the user opened and
+closed stays. An open with no children closes the node. At most 5,000 a view.
 
 ### Pick and ask
 
