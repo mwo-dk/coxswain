@@ -84,19 +84,67 @@ export const isWeb = (l) => /^https?:\/\/[^\s]+$/i.test(l);
 const CHESS = { K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙" };
 const CHESS_BLACK = { K: "♚", Q: "♛", R: "♜", B: "♝", N: "♞", P: "♟" };
 
-/** A grid's symbol `family:code`, as text and the class it is drawn with. Families the app
- *  draws: chess (figurines), go (stones); `text:` and any other family show their code.
- *  shortcut: figurines and stones, not the app's piece art; the games' part (#1350) draws it. */
+/** Shogi kanji by SFEN letter, plain and promoted (`shogi::glyph`). */
+const SG = { P: "歩", L: "香", N: "桂", S: "銀", G: "金", B: "角", R: "飛", K: "玉" };
+const SGP = { P: "と", L: "杏", N: "圭", S: "全", B: "馬", R: "龍" };
+/** Xiangqi pieces by FEN letter, Red's upper case (`xiangqi::glyph`). */
+const XQ = { K: "帥", A: "仕", B: "相", N: "傌", R: "俥", C: "炮", P: "兵", k: "將", a: "士", b: "象", n: "馬", r: "車", c: "砲", p: "卒" };
+
+/** A grid's symbol `family:code`: its text (a picture's alt text), the class it is drawn with,
+ *  and for the games' pieces the app's own picture (`src`, a fixed path built only from a code
+ *  the patterns allow, so a plugin's symbol can name no other file), whether it is turned round
+ *  (`turn`: Gote's shogi pieces) and its tooltip (`tip`). Families the app draws: chess,
+ *  draughts, shogi, xiangqi (pictures), go (stones); `text:` and any other family show their
+ *  code. */
 export function symbol(s) {
   if (!s) return { text: "", cls: "" };
+  // A text cell is shown whole, spaces and all (a bridge hand).
+  if (s.startsWith("text:")) return { text: s.slice(5), cls: "code" };
   // Only `family:code` with no space is a symbol; any other text (an option "Time: 10:30") is
   // shown whole.
   if (!/^[a-z]+:\S+$/.test(s)) return { text: s, cls: "" };
   const i = s.indexOf(":");
   const [family, code] = [s.slice(0, i), s.slice(i + 1)];
-  if (family === "chess" && /^[wb][KQRBNP]$/.test(code)) return { text: (code[0] === "w" ? CHESS : CHESS_BLACK)[code[1]], cls: `piece ${code[0]}` };
+  if (family === "chess" && /^[wb][KQRBNP]$/.test(code)) return { text: (code[0] === "w" ? CHESS : CHESS_BLACK)[code[1]], cls: "piece", src: `vendor/chess-pieces/${code}.svg` };
+  if (family === "draughts" && /^[wb][MK]$/.test(code)) return { text: code, cls: "piece", src: `vendor/game-pieces/draughts-${code[0]}${code[1].toLowerCase()}.svg` };
+  const sg = family === "shogi" && /^(\+?)([PLNSGBRK]|[plnsgbrk])$/.exec(code);
+  if (sg) {
+    const up = sg[2].toUpperCase();
+    const gote = sg[2] !== up;
+    const promoted = sg[1] === "+" && up !== "G" && up !== "K";
+    return { text: code, cls: "piece", src: `vendor/game-pieces/shogi-${promoted ? "p" : ""}${up}.svg`, turn: gote, tip: promoted ? SGP[up] : up === "K" && gote ? "王" : SG[up] };
+  }
+  if (family === "xiangqi" && /^[rb][KABNRCP]$/.test(code)) {
+    const letter = code[1].toLowerCase();
+    return { text: code, cls: "piece", src: `vendor/game-pieces/xiangqi-${code[0]}${letter}.svg`, tip: XQ[code[0] === "r" ? code[1] : letter] };
+  }
   if (family === "go" && (code === "b" || code === "w")) return { text: code === "b" ? "●" : "○", cls: `stone ${code}` };
   return { text: code, cls: "code" };
+}
+
+/** What a grid is drawn as, by its cells: the board of `chess`, `draughts`, `shogi` or
+ *  `xiangqi` (the family of its first piece), `cards` when every cell is text (a bridge table,
+ *  an auction), or "" for any other grid. */
+export function boardOf(cells) {
+  let text = true;
+  for (const c of cells ?? []) {
+    const s = c?.[0];
+    if (!s || s.startsWith("text:")) continue;
+    const f = /^([a-z]+):/.exec(s)?.[1];
+    if (["chess", "draughts", "shogi", "xiangqi"].includes(f)) return f;
+    text = false;
+  }
+  return text ? "cards" : "";
+}
+
+/** A text cell's words, hearts and diamonds in red (a hand "♠AK ♥QJ", a call "1♦"); `lines`
+ *  when every word is a suit, as a hand's are, so each goes on a line of its own. */
+export function cardWords(text) {
+  const words = text
+    .split(" ")
+    .filter(Boolean)
+    .map((t) => ({ t, red: /[♥♦]/.test(t) }));
+  return { words, lines: words.length > 1 && words.every((w) => /^[♠♥♦♣]/.test(w.t)) };
 }
 
 /** A tint (`preview::Tint`: "green", "red", "yellow", "blue", or none) as a class; anything
