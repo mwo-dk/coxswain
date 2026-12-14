@@ -1381,6 +1381,12 @@
     flex-direction: column;
     overflow: hidden;
   }
+  /* Under blocks: a long list scrolls on its own, the blocks keep the rest. */
+  .body.logs > .facts.extra {
+    flex: 0 0 auto;
+    max-height: 50%;
+    overflow: auto;
+  }
   .body.flush {
     display: flex;
     flex-direction: column;
