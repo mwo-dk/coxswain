@@ -305,6 +305,14 @@ scene("panels-full-guide-tui.png", keys=START + ["F1", "d", "type:bin"])
 scene("panels-help.png", keys=START + ["F1"] + ["PageDown"] * 7)
 scene("panels-quick-search.png", args=["/home/demo/projects/rocket", "/home/demo/Documents"],
       keys=START + ["Tab", "M-e", "l", "e"])
+# A PDF full screen (#1354): its first page drawn in half blocks, in the Pictures tab.
+scene("tui-pdf.png", args=["/home/demo/Documents", "/home/demo"], size=(120, 40),
+      keys=START + ["M-e", "type:launch-report", "Escape", "F3", "wait:3"])
+# Pictures full screen (#1356): an old picture with its facts, a GPX file's map, in half blocks.
+scene("tui-old-picture.png", args=["/home/demo/Pictures", "/home/demo"], size=(120, 40),
+      keys=START + ["M-e", "type:boing", "Escape", "F3", "wait:3"])
+scene("tui-gpx-map.png", args=["/home/demo/Documents/Maps", "/home/demo"], size=(120, 40),
+      keys=START + ["M-e", "type:range-walk", "Escape", "F3", "wait:3"])
 scene("tui-clouds.png", args=["/home/demo", "/home/demo/projects"], keys=START + ["M-F1"])
 scene("tui-config-mistakes.png", args=["/home/demo", "/home/demo"], keys=["wait:1"], guide=False,
       config='# Coxswain\ntheme = 3\n# 7 lines\ncheck_updates = false\n\n[search]\nmax_results = "many"\n')

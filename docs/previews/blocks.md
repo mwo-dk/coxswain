@@ -63,6 +63,7 @@ says how, in both apps.
 | **PgUp** / **PgDn** | A screen up or down (a page in a pager); not on a board |
 | **Home** / **End** | The first or the last |
 | **Enter** | Pick, or press the button under the cursor |
+| **Enter** on a line with parts to pick | Choose the first part (a log's value, a fold's **▸ +n**), shown underlined; **←** **→** choose another; **Enter** again picks it. The key line then says *Enter: Choose a part of the line to pick*. In the desktop app, click the part |
 | **S** | In a table or tree: sort by the next column; again the other way |
 | **/** | In a table that filters, or a text: filter, type, then **Enter** |
 | **N** / **Shift+N** | In a table that filters, or a text: the next or the previous row or line that matches |
@@ -99,8 +100,7 @@ can keep you in it.
 A preview's buttons are in the preview itself, and in two menus while it is open, so none is
 reached only by a key:
 
-- **Shift+F10** lists them, each with its key, under the title *This preview*, then **G**,
-  **L** and **W** while a text has the focus, and **P** and **F4** when the file is on disk.
+- **Shift+F10** lists them, each with its key, under the title *This preview*.
 - **F9** lists them first, then every command.
 - **F1** opens *This preview*: the keys above under *Keys*, the buttons under *Buttons*, and
   *About previews in blocks*, which opens this feature in F1 → Features. **Enter** on a line
@@ -141,8 +141,10 @@ again* (**Enter**, or in **Shift+F10**).
 ## Desktop app and terminal app
 
 Both apps draw the same parts from the same preview, each in its own way: the desktop app with
-the mouse too, the terminal app with the keys above. Pictures are drawn in half blocks in the
-terminal app, so they are coarse there; sound, video, PDF pages and font samples play or show
+the mouse too, the terminal app with the keys above. Pictures are drawn with kitty's graphics
+protocol or sixel where the terminal shows pictures ([Which terminals show
+pictures](game-pieces.md#pictures-where-the-terminal-shows-them)), and in half blocks elsewhere, so they
+are coarse there; sound, video, PDF pages and font samples play or show
 in the desktop app only, and a web view (Netron, draw.io) is desktop only too. The keys, the
 texts and F1's entry are the same.
 

@@ -16,7 +16,7 @@ diagrams, pictures, video, sandboxed web pages, fonts at several sizes. A termin
 character cells, so the terminal app shows a file in its
 [built-in viewer](../commands/view-and-edit.md#the-built-in-viewer) instead: **F3** opens it
 full screen, highlighted in the theme's colours (or in the program `viewer` in the config
-names), **Enter** in the program your system opens it with. See [View and edit](../commands/view-and-edit.md).
+names), **Enter** in the program your system opens it with. See [View and edit](../commands/view-and-edit.md). A PDF **F3** opens as its pages, as pictures and as text ([PDFs in the terminal app](documents.md#pdfs-in-the-terminal-app)).
 
 How a preview is made, in the order Coxswain tries ([Previews made by tools](tools.md) has the
 details; *Settings → Previews → Use* can put the container first, or leave it out):
@@ -122,12 +122,12 @@ sticks: it applies to the next file of that kind too, and survives a restart.
 | Files | Shown as | Page |
 |---|---|---|
 | Code, config, plain text | Highlighted in the theme's colours | [Text and code](text-and-code.md#formats) |
-| `.log`, `.jsonl` `.ndjson`, `syslog`, `app.log.1`, any text over 512 KB | Lines coloured by level, followed, filtered, fields as columns | [Logs](logs.md) |
+| `.log`, `.jsonl` `.ndjson`, `syslog`, `app.log.1` | Lines coloured by level, followed, filtered, fields as columns | [Logs](logs.md) |
 | Binary files | Hex dump | [Text and code](text-and-code.md#formats) |
 | .gguf .safetensors, Ollama's and Hugging Face's blobs; .pt .pth .ckpt | The model's facts, the memory it needs and whether it fits; a pickle named, never opened | [Your local models](../files/local-models.md#the-facts) |
 | `.md` `.markdown` | Rendered, with Mermaid and math | [Text and code](text-and-code.md#markdown) |
 | `.html` `.htm` `.xhtml` | The page, sandboxed | [HTML](html.md) |
-| `.pdf` | Pages, zoom, fitted to the width; a scan offered to be made searchable | [Documents](documents.md#formats), [Make PDF searchable](../files/searchable-pdf.md) |
+| `.pdf` | Pages, zoom, fitted to the width; a scan offered to be made searchable; the terminal app turns its pages, as pictures and as text | [Documents](documents.md#pdfs-in-the-terminal-app), [Make PDF searchable](../files/searchable-pdf.md) |
 | `.typ` | PDF built by Typst | [Documents](documents.md#typst) |
 | `.ps` `.eps`, `.xps` `.oxps` | PDF made by Ghostscript, GhostXPS | [Documents](documents.md#postscript-and-xps) |
 | `.docx`, `.epub`, `.ipynb`, `.eml`, `.adoc`, `.rst`, `.ics`, `.vcf` | Document, book, notebook, mail, cards | [Documents](documents.md#formats) |

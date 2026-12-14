@@ -1016,7 +1016,7 @@ impl Games {
         shares.push(20);
         if s.game.tree().is_some() {
             let language = out.text("");
-            kids.push(out.block(moves::TREE_TEXT, self.moves.rev, Block::Text { lines: self.moves.count(), language, wrap: true }));
+            kids.push(out.block(moves::TREE_TEXT, self.moves.rev, Block::Text { lines: self.moves.count(), language, wrap: true, header: None }));
             shares.push(20);
         }
         if v.branches.len() > 1 {
@@ -1166,7 +1166,7 @@ fn marks(m: bragd_boards::Marks) -> Marks {
 fn path_of(files: &Files) -> Result<PathBuf, Error> {
     match files.source(0) {
         Some(Source::Path(p)) => Ok(p),
-        None => Err(failed(crate::t!("chess.no_games"))),
+        Some(Source::Memory(_)) | None => Err(failed(crate::t!("chess.no_games"))),
     }
 }
 

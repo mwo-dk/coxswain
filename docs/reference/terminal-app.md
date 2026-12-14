@@ -85,7 +85,7 @@ Every flag: [Command-line flags](command-line-flags.md#the-terminal-app-coxswain
 
 | Feature | Why the terminal app lacks it |
 |---|---|
-| [The preview pane](../previews/README.md) | A terminal cannot draw PDFs, pictures, pages or diagrams. **F3** shows the file in the built-in viewer instead |
+| [The preview pane](../previews/README.md) | No pane beside the panels. **F3** shows the file full screen instead: a picture, an old picture or a GPX map drawn with kitty's or sixel pictures where the terminal shows them (in half blocks elsewhere), other files in the built-in viewer |
 | [Tabs, back and forward](../panels/tabs-and-panes.md), one pane or two | NC's two fixed panels are the terminal app's layout; **Ctrl+O** is taken by the command output |
 | [Columns and thumbnails views](../panels/views.md), the columns menu | Miller columns and thumbnails need more room and pictures than a terminal has |
 | [The sidebar](../organise/sidebar.md), [favourites](../organise/favourites.md), [colour tags](../organise/tags.md), [folder notes](../organise/notes.md) | They need a side pane and editing widgets the panels do not have room for. They are kept in `state.json`, which both apps share, so they are there when you open the desktop app |

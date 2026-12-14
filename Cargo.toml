@@ -35,9 +35,9 @@ opt-level = 3
 [patch.crates-io]
 # shortcut: bragd-boards 0.1.0, bragd-gamefiles 0.2.0 and rules-chess from bragd master until they are on
 # crates.io (#1350); never merged to master like this.
-bragd-boards = { git = "https://github.com/mwo-dk/bragd", rev = "b0d6412c" }
-bragd-gamefiles = { git = "https://github.com/mwo-dk/bragd", rev = "b0d6412c" }
-rules-chess = { git = "https://github.com/mwo-dk/bragd", rev = "b0d6412c" }
+bragd-boards = { git = "https://github.com/mwo-dk/bragd", rev = "095df48f" }
+bragd-gamefiles = { git = "https://github.com/mwo-dk/bragd", rev = "095df48f" }
+rules-chess = { git = "https://github.com/mwo-dk/bragd", rev = "095df48f" }
 # candle-core 0.11.0 needs zip 8, which has three advisories (RUSTSEC-2026-0367, -0368, -0369) and
 # no fixed 8.x. vendor/candle-core is 0.11.0 on zip 9: its zip requirement and three lines that read
 # names (names are a Result in zip 9; src/npy.rs, src/pickle.rs). Drop this when candle moves to zip 9.
@@ -47,3 +47,8 @@ candle-core = { path = "vendor/candle-core" }
 # system. vendor/drag is 2.1.1 with gtk, gdk and gdkx11 0.19 and nothing else changed. Drop this
 # when drag moves to gtk 0.19.
 drag = { path = "vendor/drag" }
+# shortcut: patched parquet without chrono until apache/arrow-rs#12345 is released; then drop the patch.
+# vendor/parquet is parquet 60.2.0 with that pull request's src/record/api.rs (dates and timestamps
+# formatted by plain arithmetic) and chrono moved to its dev-dependencies, as upstream; its tests,
+# benches and examples are left out. It does not reach `cargo install coxswain` from crates.io.
+parquet = { path = "vendor/parquet" }

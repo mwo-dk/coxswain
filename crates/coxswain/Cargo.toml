@@ -30,7 +30,7 @@ test = false
 # leaves them all out, `--features games,documents` puts those back.
 default = ["modules"]
 modules = ["documents", "office", "ebooks", "latex", "html", "diagrams", "openscad", "kicad", "data", "media", "old_formats", "geodata", "neural_networks", "games", "bom", "provenance", "disk_images"]
-documents = ["coxswain-core/documents"]
+documents = ["coxswain-core/documents", "coxswain-core/pdf_pictures"]
 office = ["coxswain-core/office"]
 ebooks = ["coxswain-core/ebooks"]
 latex = ["coxswain-core/latex"]

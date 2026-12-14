@@ -25,10 +25,12 @@ pub const KEYS: &[(&str, &str)] = &[
     ("", "preview.key.scoped"),
 ];
 
-/// The keys of a `text` block, as the built-in viewer has them: go to a line, line numbers and
-/// wrapping on and off, the file in the user's pager. Editing the file is the app's Edit key
+/// The keys of a `text` block, as the built-in viewer has them: a part of a line to pick (a
+/// log's value, a fold's marker: Enter chooses it, ← → move, Enter again picks it), go to a line,
+/// line numbers and wrapping on and off, the file in the user's pager. Editing the file is the app's Edit key
 /// (`EDIT`).
 pub const TEXT_KEYS: &[(&str, &str)] = &[
+    ("Enter", "preview.key.span"),
     ("G", "viewer.go_to_line"),
     ("L", "preview.key.numbers"),
     ("W", "preview.key.wrap"),
@@ -132,7 +134,7 @@ mod tests {
     fn a_block_takes_its_keys_only_where_it_uses_them() {
         use crate::preview::{Count, GridKeys, GridOn};
         let k = |s: &str| s.parse::<Key>().unwrap();
-        let text = Block::Text { lines: Count::Exact(10), language: 0, wrap: false };
+        let text = Block::Text { lines: Count::Exact(10), language: 0, wrap: false, header: None };
         let table = |query| Block::Table { columns: 0..2, rows: Count::Exact(3), sorted: None, query };
         let grid = Block::Grid { on: GridOn::Cells, keys: GridKeys::Cursor, columns: 8, rows: 8, cells: 0..0, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 };
         let buttons = Block::Buttons { buttons: 0..0 };

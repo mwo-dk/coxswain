@@ -326,7 +326,7 @@ export const setDiskEndings = (all) => (disk.all = all);
 export const diskName = (name) => !!endingOf(disk.all, name);
 /** A disk image by its name alone. */
 export const diskSure = (name) => diskName(name) && !/\.(vhd|img)$/i.test(name);
-/** The `.vhd` and `.img` files the preview found to be disk images (`disk_image_facts`). */
+/** The `.vhd` and `.img` files the preview found to be disk images (`preview::archive`, through the preview door). */
 export const diskSeen = new Set();
 /** `name` with its archive ending (.tar.gz whole) swapped for `ending`, or `ending` added. */
 export const withEnding = (name, ending) => name.slice(0, name.length - (endingOf(archive.all, name)?.length ?? 0)) + ending;

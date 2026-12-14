@@ -151,7 +151,7 @@ impl Preview for Demo {
             // A text as long as can be, the focus near its end, and every fetch failing.
             "hang" => {
                 let lang = out.text("rust");
-                out.block(1, 0, B::Text { lines: Count::Exact(u64::MAX), language: lang, wrap: false });
+                out.block(1, 0, B::Text { lines: Count::Exact(u64::MAX), language: lang, wrap: false, header: None });
                 out.head.focus = Some((0, Target::Row(1 << 62)));
             }
             // A split of a hundred thousand children, all the same table.
@@ -202,7 +202,7 @@ impl Preview for Demo {
             }
             "text" => {
                 let lang = out.text("rust");
-                out.block(1, self.revision, B::Text { lines: Count::AtLeast(50_000), language: lang, wrap: false });
+                out.block(1, self.revision, B::Text { lines: Count::AtLeast(50_000), language: lang, wrap: false, header: None });
             }
             // Every rule broken: ranges past the ends, a child before its container, a cycle,
             // counts at the top of u64, a grid larger than 64 x 64, a made text out of range.
@@ -214,7 +214,7 @@ impl Preview for Demo {
                 out.block(4, 0, B::Grid { on: GridOn::Points, keys: GridKeys::Cursor, columns: u32::MAX, rows: u32::MAX, cells: 9..1, column_labels: 0..99, row_labels: 5..6, arrows: 0..9 });
                 out.block(5, 0, B::Tree { columns: 0..0, roots: Count::Exact(u64::MAX), sorted: None });
                 out.block(6, 0, B::Note { lines: 0..u32::MAX });
-                out.block(7, 0, B::Text { lines: Count::Exact(u64::MAX), language: 9999, wrap: true });
+                out.block(7, 0, B::Text { lines: Count::Exact(u64::MAX), language: 9999, wrap: true, header: Some(9999) });
                 out.head.title = pv::Text::Made(10..u32::MAX);
                 out.head.focus = Some((u32::MAX, Target::Row(u64::MAX)));
                 out.head.ask = Some(Ask { question: "?".into(), options: 7..3 });
@@ -995,4 +995,135 @@ fn a_game_on_80_by_24_keeps_its_heading_moves_and_buttons() {
     // Every button with its key, none cut at the edge: Flip and the last one, Save.
     assert!(s.contains("[f] ") && s.contains("[s] "), "{s}");
     std::fs::remove_dir_all(&d).ok();
+}
+
+#[test]
+fn a_text_blocks_header_and_its_lines_own_numbers_are_drawn() {
+    use coxswain_core::preview::Session;
+    let d = scratch("numbers");
+    let p = d.join("app.jsonl");
+    std::fs::write(&p, "{\"level\":\"info\",\"msg\":\"start\",\"user\":\"ada\"}\n{\"level\":\"error\",\"msg\":\"boom\",\"user\":\"bob\"}\nnot json, a trace\n{\"level\":\"warn\",\"msg\":\"slow\",\"user\":\"ada\"}\n").unwrap();
+    let mut host: Host<Session> = Host::open(Files::path(&p), "jsonl", Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
+    let limit = Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(10));
+    while host.view(|a| a.head.busy).unwrap_or(false) {
+        assert!(Instant::now() < limit, "never settled");
+        let _ = host.event(Event::Tick, Instant::now());
+        std::thread::yield_now();
+    }
+    let mut v = Viewer::new(Box::new(host), "app.jsonl".into(), None);
+    let s = screen(&mut v, 100, 20);
+    assert!(s.contains("level") && s.contains("user"), "the column names above the lines:\n{s}");
+    // The trace is folded under line 2: the next row is line 4, numbered so.
+    assert!(s.contains("│4 warn"), "the file's own numbers:\n{s}");
+    assert!(s.contains("│  level"), "the header past the numbers:\n{s}");
+    // Enter on a line with parts to pick chooses the first, ← goes round to the fold's marker,
+    // Enter again picks it: the traces unfold.
+    v.key(key(KeyCode::Tab), None);
+    v.key(key(KeyCode::Down), None);
+    let s = screen(&mut v, 100, 20);
+    assert!(s.contains(&t!("preview.key.span")), "the key line says what Enter does here:\n{s}");
+    v.key(key(KeyCode::Enter), None);
+    v.key(key(KeyCode::Left), None);
+    v.key(key(KeyCode::Enter), None);
+    let limit = Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(10));
+    loop {
+        v.poll();
+        let s = screen(&mut v, 100, 20);
+        if s.contains("│3 not json") {
+            break;
+        }
+        assert!(Instant::now() < limit, "never unfolded:\n{s}");
+        std::thread::yield_now();
+    }
+    std::fs::remove_dir_all(&d).ok();
+}
+
+/// A session whose events wait for the test's word: a slow plugin.
+struct Slow {
+    host: Host<Demo>,
+    gate: std::sync::mpsc::Receiver<()>,
+}
+
+impl Driver for Slow {
+    fn view(&mut self) -> Option<View> {
+        Driver::view(&mut self.host)
+    }
+    fn event(&mut self, e: Event<'_>, now: Instant) -> Result<Next, Error> {
+        let _ = self.gate.recv();
+        Driver::event(&mut self.host, e, now)
+    }
+    fn fetch(&mut self, block: u32, revision: u32, want: Want, now: Instant) -> Result<Chunk, Error> {
+        Driver::fetch(&mut self.host, block, revision, want, now)
+    }
+    fn refetch(&mut self, block: u32, revision: u32, want: Want) -> Result<Chunk, Error> {
+        Driver::refetch(&mut self.host, block, revision, want)
+    }
+    fn picked(&mut self, source: Option<Source>, now: Instant) -> Result<Next, Error> {
+        Driver::picked(&mut self.host, source, now)
+    }
+    fn decided(&mut self, saved: bool, now: Instant) -> Result<Next, Error> {
+        Driver::decided(&mut self.host, saved, now)
+    }
+    fn files(&self) -> Files {
+        Driver::files(&self.host)
+    }
+    fn idle(&mut self, now: Instant) -> bool {
+        Driver::idle(&mut self.host, now)
+    }
+    fn stopped(&self) -> Option<Stop> {
+        Driver::stopped(&self.host)
+    }
+    fn open_again(&mut self, now: Instant) -> Result<(), Error> {
+        Driver::open_again(&mut self.host, now)
+    }
+    fn generation(&self) -> u32 {
+        Driver::generation(&self.host)
+    }
+}
+
+/// Polls until nothing is out; the limit only guards against a hang.
+fn settle(v: &mut Viewer) {
+    let limit = coxswain_core::test_limit(Duration::from_secs(10));
+    let start = Instant::now();
+    v.poll();
+    while v.busy() {
+        assert!(start.elapsed() < limit, "the session's answer never came");
+        std::thread::sleep(Duration::from_millis(1));
+        v.poll();
+    }
+}
+
+#[test]
+fn a_slow_session_never_holds_the_keys() {
+    let host: Host<Demo> = Host::open(Files::default(), "mixed", Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
+    let (go, gate) = std::sync::mpsc::channel();
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate }))), "rocket.demo".into(), Some("Rocket".into()));
+    settle(&mut v);
+    screen(&mut v, 100, 30);
+    settle(&mut v);
+    let s = screen(&mut v, 100, 30);
+    assert!(s.contains("Rocket Open") && s.contains("Tern 0"), "{s}");
+    // Enter on the grid's first cell: the session does not answer.
+    v.key(key(KeyCode::Tab), None);
+    v.key(key(KeyCode::Tab), None);
+    assert_eq!(v.focus, Some(105));
+    v.key(key(KeyCode::Enter), None);
+    assert!(v.busy(), "the call is still out");
+    let s = screen(&mut v, 100, 30);
+    assert!(s.contains("Rocket Open") && s.contains("Working on Rocket"), "the view as it was, marked busy: {s}");
+    // Keys are answered meanwhile, and a tick does not queue behind the call.
+    v.key(key(KeyCode::Tab), None);
+    assert_eq!(v.focus, Some(102));
+    assert!(v.view.cells.iter().all(|c| !c.1.contains(Marks::SELECTED)));
+    go.send(()).unwrap();
+    settle(&mut v);
+    assert!(v.view.cells[0].1.contains(Marks::SELECTED), "the answer came in: the new view");
+    let s = screen(&mut v, 100, 30);
+    assert!(!s.contains("Working on"), "{s}");
+}
+
+#[test]
+fn the_apps_session_can_go_to_a_thread() {
+    fn send<T: Send>() {}
+    send::<Host<coxswain_core::preview::Session>>();
 }

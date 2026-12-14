@@ -2,9 +2,11 @@
 //! highlighted in the theme's colours as the desktop app's preview colours code
 //! (`coxswain_core::view::TOKENS`), with line numbers, wrapping, search and go to line.
 //!
-//! A big file is never read whole: a thread finds where its lines start
-//! (`coxswain_core::logs::Lines`), and only the lines on screen are read, so a 100 MB log opens
-//! at once. Highlighting starts from the nearest point it has passed before (every `STEP`
+//! The terminal app's renderer of the text preview (`coxswain_core::preview::text`, the
+//! `Session::Text` arm): the session holds the file, and the viewer draws its rows. A big file
+//! is never read whole: a thread finds where its lines start (`coxswain_core::logs::Lines`), and
+//! only the lines on screen are read, so a 100 MB log opens at once; a file that is no text is
+//! drawn as hex, 16 bytes a row, read by range wherever the screen is. Highlighting starts from the nearest point it has passed before (every `STEP`
 //! lines), and a file over `PLAIN_OVER` is shown plain. The grammar is the one
 //! `coxswain_core::code::language` names (the desktop app's), looked up among syntect's and
 //! two-face's; else the file's extension, else its first line.
@@ -16,6 +18,8 @@
 
 use coxswain_core::config::{Action, Key, KeyCode, Theme};
 use coxswain_core::logs::{self, Format, Grew, Level};
+use coxswain_core::preview::text::{self, TextFile};
+use coxswain_core::preview::Files;
 use coxswain_core::{t, tn};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout};
@@ -37,7 +41,7 @@ pub(crate) use coxswain_core::logs::LONGEST_READ;
 
 /// Files bigger than this are shown without colours: a log of that size is read for its
 /// lines, not its syntax.
-pub(crate) const PLAIN_OVER: u64 = 16 << 20;
+pub(crate) const PLAIN_OVER: u64 = text::PLAIN_OVER;
 /// A line longer than this is not highlighted (a minified file): it would take the grammar long.
 const LONGEST_HIGHLIGHTED: usize = 4000;
 /// Highlighting keeps where it stands every this many lines, to start from there again.
@@ -45,7 +49,7 @@ const STEP: usize = 64;
 /// Further than this past the last point kept, highlighting starts afresh a little above the
 /// screen, as editors do: a comment opened far above may then show as code.
 const FARTHEST: usize = 4000;
-/// Lines of a hex dump: the first 64 KB, as the desktop app's preview shows.
+/// Lines of a hex dump of bytes held in memory (a file inside an archive, from its start).
 const HEX_LINES: usize = 4096;
 /// Columns a tab takes.
 const TAB: usize = 4;
@@ -133,11 +137,12 @@ enum Encoding {
     Binary,
 }
 
-/// The file's text: lines read from the disk as they are shown, or held whole.
+/// The file's text: the text preview's session, or text held whole.
 enum Body {
-    /// Its lines found by a thread, as a log when it is one (`logs::View`).
-    File(logs::View),
-    /// UTF-16, decoded whole, and a hex dump.
+    /// The session of the file: its lines found by a thread, as a log when it is one; UTF-16
+    /// decoded whole; or its bytes, as hex read by range.
+    File(Box<TextFile>),
+    /// Text with no file behind it (a guide page, a history), or bytes held in memory.
     Whole(Vec<String>),
 }
 
@@ -261,86 +266,53 @@ pub struct Viewer {
 }
 
 impl Viewer {
-    /// Open `path`: its first bytes say how it is read; the rest is read as it is shown.
+    /// Open `path` as the text preview opens it (`TextFile`): its first bytes say how it is
+    /// read; the rest is read as it is shown.
     pub fn open(path: &Path, labels: [&str; 2]) -> std::io::Result<Viewer> {
-        let file = logs::open_file(path)?;
-        let len = file.metadata()?.len();
-        let mut head = vec![0u8; 8192];
-        let n = logs::read_at(&file, &mut head, 0)?;
-        head.truncate(n);
-        let utf16 = head.starts_with(&[0xff, 0xfe]) || head.starts_with(&[0xfe, 0xff]);
-        let binary = !utf16 && head.contains(&0);
-        let mut cut = false;
-        let (body, encoding, text_head) = if binary || utf16 {
-            let most = if binary { (HEX_LINES * 16) as u64 } else { PLAIN_OVER };
-            let mut all = vec![0u8; len.min(most) as usize];
-            let n = logs::read_at(&file, &mut all, 0)?;
-            all.truncate(n);
-            let lines: Vec<String> = match coxswain_core::view::decode(&all).filter(|_| utf16) {
-                Some(text) => text.lines().map(str::to_owned).collect(),
-                None => coxswain_core::view::hex(&all, HEX_LINES),
-            };
-            let enc = if utf16 { Encoding::Utf16 } else { Encoding::Binary };
-            if utf16 && len > PLAIN_OVER {
-                cut = true;
-            }
-            let head = lines.iter().take(20).cloned().collect::<Vec<_>>().join("\n");
-            (Body::Whole(lines), enc, head)
+        let session = TextFile::open_files(Files::path(path))
+            .map_err(|e| match e {
+                coxswain_core::preview::Error::Io(e) => e,
+                e => std::io::Error::other(e.to_string()),
+            })?
+            .ok_or_else(|| std::io::Error::other(t!("logs.no_text")))?;
+        Ok(Viewer::session(path, session, labels))
+    }
+
+    /// The text preview's session of `path` (the one door's `Session::Text`), drawn here.
+    pub fn session(path: &Path, session: TextFile, labels: [&str; 2]) -> Viewer {
+        let len = session.len();
+        let (encoding, lines) = match session.body() {
+            text::Body::Lines(v) => (if v.reader().utf8 { Encoding::Utf8 } else { Encoding::Latin1 }, true),
+            text::Body::Whole(_) => (Encoding::Utf16, false),
+            text::Body::Bytes(_) => (Encoding::Binary, false),
+        };
+        let log = session.lines().is_some_and(|v| v.log);
+        let entry = session.lines().is_some_and(logs::View::is_entry);
+        let syntax = (!log && !entry && encoding != Encoding::Binary && len <= PLAIN_OVER).then(|| syntax_for(path, session.head())).flatten();
+        let git = lines && !entry && path.parent().is_some_and(coxswain_core::blame::in_repository);
+        let said = if session.cut() {
+            Some(t!("viewer.first_part"))
         } else {
-            let text = coxswain_core::view::decode(&head).unwrap_or_default();
-            // The start says it for the whole file, as each line is then read.
-            let utf8 = coxswain_core::view::is_utf8(&head);
-            let enc = if utf8 { Encoding::Utf8 } else { Encoding::Latin1 };
-            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            (Body::File(logs::View::new(logs::Lines::new(path, file, utf8)?, &name, &text, len)), enc, text)
+            (len > PLAIN_OVER && matches!(encoding, Encoding::Utf8 | Encoding::Latin1)).then(|| t!("viewer.plain_big"))
         };
-        let log = matches!(&body, Body::File(v) if v.log);
-        let syntax = (!log && encoding != Encoding::Binary && len <= PLAIN_OVER).then(|| syntax_for(path, &text_head)).flatten();
-        let git = matches!(body, Body::File(_)) && path.parent().is_some_and(coxswain_core::blame::in_repository);
         let [edit, view] = labels;
-        let mut v = Viewer {
-            title: path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned()),
-            kind: None,
-            original: None,
-            path: path.to_path_buf(),
-            body,
-            encoding,
-            points: syntax.map(|s| vec![Point::new(s)]).unwrap_or_default(),
-            syntax,
-            columns: true,
-            follow: false,
-            pause_on_error: false,
-            grown: Instant::now(),
-            followed_to: 0,
-            keep_line: None,
-            slots: HashMap::new(),
-            era: 0,
-            shown: None,
-            top: 0,
-            left: 0,
-            numbers: true,
-            wrap: false,
-            typing: None,
-            query: String::new(),
-            found: None,
-            seek: None,
-            said: if cut {
-                Some(t!("viewer.first_part"))
-            } else {
-                (len > PLAIN_OVER && matches!(encoding, Encoding::Utf8 | Encoding::Latin1)).then(|| t!("viewer.plain_big"))
-            },
-            page: 20,
-            key_line: t!("viewer.keys", "edit" => edit, "view" => view),
-            git: git.then(Default::default),
-            sub: None,
-            guide: None,
-            translated: false,
-        };
-        if matches!(v.body, Body::File(_)) {
+        let mut v = Viewer::text(path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned()), "");
+        v.path = path.to_path_buf();
+        v.body = Body::File(Box::new(session));
+        v.encoding = encoding;
+        v.points = syntax.map(|s| vec![Point::new(s)]).unwrap_or_default();
+        v.syntax = syntax;
+        v.numbers = true;
+        v.said = said;
+        v.git = git.then(Default::default);
+        v.key_line = t!("viewer.keys", "edit" => edit, "view" => view);
+        if lines {
             let keys = if log { t!("viewer.keys_log") } else { t!("viewer.keys_follow") };
-            v.key_line = format!("{keys} · {}", v.key_line);
+            // A file in an archive never changes, so it is not followed: no F and E.
+            let keys: Vec<&str> = keys.split(" · ").filter(|k| !entry || (!k.starts_with("F ") && !k.starts_with("E "))).collect();
+            v.key_line = format!("{} · {}", keys.join(" · "), v.key_line);
         }
-        Ok(v)
+        v
     }
 
     /// The first part of a file held in memory (a file inside an archive, unpacked as it is read,
@@ -373,24 +345,18 @@ impl Viewer {
     }
 
     /// The file `path` inside an archive as a log or a long text, read as it is unpacked a block
-    /// at a time (`logs::View::open_in_archive`), no copy made. `None` for a file that is no text
-    /// read by lines (binary, UTF-16); an error for one that cannot be read so (locked).
+    /// at a time (the text preview's session, `logs::View::open_in_archive`), no copy made.
+    /// `None` for a file that is no text read by lines (binary, UTF-16); an error for one that
+    /// cannot be read so (locked).
     pub fn in_archive(path: &Path, labels: [&str; 2]) -> std::io::Result<Option<Viewer>> {
-        let Some(view) = logs::View::open_in_archive(path)? else { return Ok(None) };
-        let [edit, view_key] = labels;
-        let (log, utf8) = (view.log, view.reader().utf8);
-        let mut v = Viewer::text(path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned()), "");
-        v.path = path.to_path_buf();
-        v.body = Body::File(view);
-        v.encoding = if utf8 { Encoding::Utf8 } else { Encoding::Latin1 };
-        v.points = vec![];
-        v.syntax = None;
-        v.numbers = true;
-        // The keys of a log without F and E: a file in an archive never changes, so it is not followed.
-        let keys = if log { t!("viewer.keys_log") } else { t!("viewer.keys_follow") };
-        let keys: Vec<&str> = keys.split(" · ").filter(|k| !k.starts_with("F ") && !k.starts_with("E ")).collect();
-        v.key_line = format!("{} · {}", keys.join(" · "), t!("viewer.keys", "edit" => edit, "view" => view_key));
-        Ok(Some(v))
+        let Some(session) = TextFile::open_files(Files::path(path)).map_err(|e| match e {
+            coxswain_core::preview::Error::Io(e) => e,
+            e => std::io::Error::other(e.to_string()),
+        })?
+        else {
+            return Ok(None);
+        };
+        Ok(session.lines().is_some().then(|| Viewer::session(path, session, labels)))
     }
 
     /// Long lines wrapped from the start, as **w** does: a text of paragraphs, not of lines.
@@ -512,15 +478,27 @@ impl Viewer {
 
     /// Whether it shows a log (by its name or its lines), with the log keys.
     pub fn is_log(&self) -> bool {
-        matches!(&self.body, Body::File(v) if v.log)
+        self.file().is_some_and(|v| v.log)
+    }
+
+    /// The file's lines, when it is read by lines.
+    fn file(&self) -> Option<&logs::View> {
+        match &self.body {
+            Body::File(t) => t.lines(),
+            Body::Whole(_) => None,
+        }
+    }
+
+    fn file_mut(&mut self) -> Option<&mut logs::View> {
+        match &mut self.body {
+            Body::File(t) => t.lines_mut(),
+            Body::Whole(_) => None,
+        }
     }
 
     /// The log's view, when the file is read by lines and is a log.
     fn log(&self) -> Option<&logs::View> {
-        match &self.body {
-            Body::File(v) if v.log => Some(v),
-            _ => None,
-        }
+        self.file().filter(|v| v.log)
     }
 
     /// A log shown in columns.
@@ -550,7 +528,10 @@ impl Viewer {
     /// Rows known so far, and whether that is all of them.
     fn count(&self) -> (usize, bool) {
         match &self.body {
-            Body::File(v) => v.count(),
+            Body::File(t) => match t.body() {
+                text::Body::Lines(v) => v.count(),
+                _ => (t.count().get() as usize, true),
+            },
             Body::Whole(lines) => (lines.len(), true),
         }
     }
@@ -558,9 +539,12 @@ impl Viewer {
     /// The lines of rows `a..b` (as many as there are), the level of each in a log, and the
     /// lines folded under each.
     fn rows_at(&self, a: usize, b: usize) -> Vec<(usize, Option<Level>, u32)> {
-        match &self.body {
-            Body::File(v) => v.rows(a, b),
-            Body::Whole(lines) => (a.min(lines.len())..b.min(lines.len())).map(|i| (i, None, 0)).collect(),
+        match self.file() {
+            Some(v) => v.rows(a, b),
+            None => {
+                let n = self.count().0;
+                (a.min(n)..b.min(n)).map(|i| (i, None, 0)).collect()
+            }
         }
     }
 
@@ -569,21 +553,25 @@ impl Viewer {
     fn lines(&self, a: usize, b: usize, most: u64) -> Vec<String> {
         match &self.body {
             Body::Whole(lines) => lines.get(a.min(lines.len())..b.min(lines.len())).unwrap_or_default().to_vec(),
-            Body::File(v) => v.texts(a, b, most),
+            Body::File(t) => match t.body() {
+                text::Body::Lines(v) => v.texts(a, b, most),
+                text::Body::Whole(lines) => lines.get(a.min(lines.len())..b.min(lines.len())).unwrap_or_default().to_vec(),
+                text::Body::Bytes(_) => t.hex_rows(a, b),
+            },
         }
     }
 
     /// Rows `a..a+n` in pieces, each with the theme slot it is coloured with: a log by its
     /// level (or in columns), else by its grammar.
     fn highlighted(&mut self, a: usize, n: usize) -> Vec<Shown> {
-        let view_era = if let Body::File(v) = &self.body { v.era() } else { 0 };
+        let view_era = self.file().map_or(0, logs::View::era);
         let key = (a, n, self.count().0, self.era, view_era);
         if let Some((at, rows)) = &self.shown
             && *at == key
         {
             return rows.clone();
         }
-        let filtered = matches!(&self.body, Body::File(v) if v.filtered());
+        let filtered = self.file().is_some_and(logs::View::filtered);
         let out = match self.syntax {
             Some(syntax) if !filtered => self.code_rows(syntax, a, n),
             _ => self.log_rows(a, n),
@@ -643,7 +631,7 @@ impl Viewer {
     /// Keep and fold by `shape`; the line at the top stays at the top once the new rows reach it.
     fn reshape(&mut self, shape: logs::Shape) {
         let top_line = self.rows_at(self.top, self.top + 1).first().map(|r| r.0);
-        let Body::File(v) = &mut self.body else { return };
+        let Some(v) = self.file_mut() else { return };
         v.set_shape(shape);
         let filtered = v.filtered();
         self.found = None;
@@ -660,16 +648,13 @@ impl Viewer {
 
     /// What is kept and folded now.
     fn shape(&self) -> logs::Shape {
-        match &self.body {
-            Body::File(v) => v.shape().clone(),
-            Body::Whole(_) => logs::Shape::default(),
-        }
+        self.file().map(|v| v.shape().clone()).unwrap_or_default()
     }
 
     /// The file changed since its lines were found (a log written to, rotated): find the new
     /// ones, or all of them again. On End, and as it is followed.
     fn recheck(&mut self) {
-        let Body::File(v) = &mut self.body else { return };
+        let Some(v) = self.file_mut() else { return };
         match v.grow() {
             Grew::No => return,
             Grew::More => {}
@@ -679,7 +664,7 @@ impl Viewer {
             }
         }
         // Wait a moment for the end, so End goes there; a big file catches up on the next draws.
-        let Body::File(v) = &self.body else { return };
+        let Some(v) = self.file() else { return };
         for _ in 0..50 {
             if v.reader().count().1 {
                 break;
@@ -697,7 +682,7 @@ impl Viewer {
     /// Whether the file is inside an archive, which does not change while it is read: then
     /// **F** and **E** say so and do nothing.
     fn still(&mut self) -> bool {
-        let still = matches!(&self.body, Body::File(v) if v.is_entry());
+        let still = self.file().is_some_and(logs::View::is_entry);
         if still {
             self.said = Some(t!("viewer.archive_still"));
         }
@@ -705,7 +690,7 @@ impl Viewer {
     }
 
     fn set_follow(&mut self, on: bool) {
-        if !matches!(self.body, Body::File(_)) || (on && self.still()) {
+        if self.file().is_none() || (on && self.still()) {
             return;
         }
         self.follow = on;
@@ -727,8 +712,8 @@ impl Viewer {
         }
         self.grown = Instant::now();
         self.recheck();
-        let hit = match &self.body {
-            Body::File(v) if self.pause_on_error && self.lines_known() > self.followed_to => v.first_error(self.followed_to),
+        let hit = match self.file() {
+            Some(v) if self.pause_on_error && self.lines_known() > self.followed_to => v.first_error(self.followed_to),
             _ => None,
         };
         if let Some(row) = hit {
@@ -745,9 +730,9 @@ impl Viewer {
 
     /// Lines of the file found so far.
     fn lines_known(&self) -> usize {
-        match &self.body {
-            Body::File(v) => v.reader().count().0,
-            Body::Whole(lines) => lines.len(),
+        match self.file() {
+            Some(v) => v.reader().count().0,
+            None => self.count().0,
         }
     }
 
@@ -765,10 +750,10 @@ impl Viewer {
     /// (`forward`, or backwards): at most a few thousand lines and a few megabytes, but always
     /// one row.
     fn batch(&self, from: usize, forward: bool, limit: usize) -> usize {
-        match &self.body {
-            Body::File(v) => v.batch(from, forward, limit),
-            Body::Whole(_) if forward => (from + 4096).min(limit),
-            Body::Whole(_) => from.saturating_sub(4096).max(limit),
+        match self.file() {
+            Some(v) => v.batch(from, forward, limit),
+            None if forward => (from + 4096).min(limit),
+            None => from.saturating_sub(4096).max(limit),
         }
     }
 
@@ -795,7 +780,7 @@ impl Viewer {
     pub fn busy(&self) -> bool {
         self.seek.is_some()
             || self.follow
-            || matches!(&self.body, Body::File(v) if v.filtered() && !v.count().1)
+            || self.file().is_some_and(|v| v.filtered() && !v.count().1)
             || self.git.as_ref().is_some_and(crate::blame::Git::busy)
             || self.sub.as_ref().is_some_and(|v| v.busy())
     }
@@ -804,7 +789,7 @@ impl Viewer {
     /// thousand and a few megabytes (each line read to a megabyte at most), from the search's
     /// start onwards, or backwards for `N`. A followed file is looked at for new lines.
     pub fn poll(&mut self) {
-        if let (Some(line), Body::File(v)) = (self.keep_line, &self.body)
+        if let (Some(line), Some(v)) = (self.keep_line, self.file())
             && let Some(row) = v.row_of(line)
         {
             self.top = row;
@@ -904,7 +889,8 @@ impl Viewer {
                 }
                 // Tab finishes a field's name, from the log's columns.
                 KeyCode::Tab => {
-                    if let (Typing::Filter(s), Body::File(log)) = (&mut *typing, &self.body)
+                    if let (Typing::Filter(s), Body::File(t)) = (&mut *typing, &self.body)
+                        && let Some(log) = t.lines()
                         && let Some((name, _)) = log.columns.iter().find(|(c, _)| !s.is_empty() && !s.contains('=') && c.to_lowercase().starts_with(&s.to_lowercase()))
                     {
                         *s = format!("{name}=");
@@ -919,9 +905,9 @@ impl Viewer {
                     Some(Typing::Line(s)) => match s.trim().parse::<usize>() {
                         Ok(n) if n > 0 => {
                             // A line a filter left out: the row of the line above it.
-                            self.top = match &self.body {
-                                Body::File(v) => v.row_of(n - 1).unwrap_or(0),
-                                Body::Whole(_) => (n - 1).min(self.count().0.saturating_sub(1)),
+                            self.top = match self.file() {
+                                Some(v) => v.row_of(n - 1).unwrap_or(0),
+                                None => (n - 1).min(self.count().0.saturating_sub(1)),
                             };
                             self.found = None;
                             self.follow = false;
@@ -957,7 +943,7 @@ impl Viewer {
         self.said = None;
         let ch = crate::typed(&key).filter(|_| !key.ctrl);
         let page = self.page.max(1) as isize;
-        let file = matches!(self.body, Body::File(_));
+        let file = self.file().is_some();
         let log = self.is_log();
         match (key.code, ch) {
             (KeyCode::Esc, _) => return Outcome::Close,
@@ -1058,12 +1044,12 @@ impl Viewer {
             Encoding::Utf16 => "UTF-16",
             Encoding::Binary => "hex",
         };
-        let (lines_known, lines_done, capped) = match &self.body {
-            Body::File(v) => {
+        let (lines_known, lines_done, capped) = match self.file() {
+            Some(v) => {
                 let (n, d) = v.reader().count();
                 (n, d, v.reader().capped())
             }
-            Body::Whole(l) => (l.len(), true, false),
+            None => (self.count().0, true, false),
         };
         let lines_said = if capped {
             tn!("viewer.first_lines", lines_known)
@@ -1073,7 +1059,7 @@ impl Viewer {
             tn!("viewer.lines_so_far", lines_known)
         };
         // Rows that are the lines (nothing left out or folded yet) are said as lines.
-        let filtered = matches!(&self.body, Body::File(v) if v.filtered()) && !(done && count == lines_known);
+        let filtered = self.file().is_some_and(logs::View::filtered) && !(done && count == lines_known);
         let lines_said = match (filtered, done) {
             (true, true) => t!("viewer.rows_of", "n" => count, "lines" => lines_said),
             (true, false) => t!("viewer.rows_so_far", "n" => count, "lines" => lines_said),
@@ -1424,6 +1410,12 @@ mod tests {
         std::fs::write(d.join("a.bin"), b"MZ\0\x01hello").unwrap();
         let v = Viewer::open(&d.join("a.bin"), ["F4", "F3"]).unwrap();
         assert_eq!(v.encoding, Encoding::Binary);
+        // The whole file as hex, read by range: past the first 64 KB too.
+        std::fs::write(d.join("big.bin"), [0u8, 0xab].repeat(100_000)).unwrap();
+        let v = Viewer::open(&d.join("big.bin"), ["F4", "F3"]).unwrap();
+        assert_eq!(v.count().0, 12_500);
+        let last = v.lines(12_499, 12_500, LONGEST_READ);
+        assert!(last[0].starts_with("00030d30  00 ab"), "{last:?}");
         let wide: Vec<u8> = [0xff, 0xfe].into_iter().chain("hi\nthere".encode_utf16().flat_map(u16::to_le_bytes)).collect();
         std::fs::write(d.join("w.txt"), wide).unwrap();
         let v = Viewer::open(&d.join("w.txt"), ["F4", "F3"]).unwrap();
@@ -1460,14 +1452,14 @@ mod tests {
         let mut v = Viewer::open(&p, ["F4", "F3"]).unwrap();
         wait(&v);
         // As it is a moment after opening: ten lines found, the rest still to come.
-        let Body::File(lines) = &v.body else { panic!() };
+        let lines = v.file().unwrap();
         let rest = lines.reader().hold_back(10);
         v.query = "needle".into();
         v.find(false);
         v.poll();
         assert!(v.busy(), "still searching");
         assert_eq!((v.found, v.said.as_deref()), (None, Some(t!("viewer.still_reading").as_str())));
-        let Body::File(lines) = &v.body else { panic!() };
+        let lines = v.file().unwrap();
         lines.reader().give_back(rest);
         finish(&mut v);
         assert_eq!(v.found, Some(480), "found once its line is");
@@ -1620,7 +1612,7 @@ java.lang.IllegalStateException: valve 3
             v.key(key(KeyCode::Backspace), None);
         }
         v.key(key(KeyCode::Enter), None);
-        assert!(matches!(&v.body, Body::File(x) if !x.filtered()) && v.count().0 == 6, "every line, read straight from the file");
+        assert!(v.file().is_some_and(|x| !x.filtered()) && v.count().0 == 6, "every line, read straight from the file");
         // F follows: lines written later show, the screen at the end; E stops at an error.
         v.key(key(KeyCode::Char('F')), None);
         v.key(key(KeyCode::Char('E')), None);

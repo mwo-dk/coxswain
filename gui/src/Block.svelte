@@ -6,9 +6,12 @@
   import Rows from "./Rows.svelte";
   import Block from "./Block.svelte";
   import { t } from "./i18n.svelte.js";
-  import { keyString, invoke } from "./lib.js";
+  import { keyString, invoke, convertFileSrc } from "./lib.js";
   import { ui } from "./app.svelte.js";
-  import { CHUNK, WRAP_MOST, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, hexLines, unbase64 } from "./blocks.js";
+  import { loadFont } from "./renderers.js";
+  import { CHUNK, WRAP_MOST, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, hexLines, unbase64, htmlLines, PICKABLE, userRange, keepNear, dropTiles } from "./blocks.js";
+  import { hljs } from "./hl.js";
+  import { load } from "./grammars.js";
 
   /** `depth`: how deep in containers and pages; past `MAX_DEPTH` nothing more is drawn. */
   let { view, index, ctx, depth = 0 } = $props();
@@ -59,14 +62,14 @@
     version++;
   }
 
-  /** The range drawn last: a fetch for the same range came from a count that grew, not from
-   *  the user (`redraw`: it keeps no session alive). */
+  /** The range drawn last: only a scroll to another range is the user's; the first draw and a
+   *  count that grew are redraws (`redraw`: they keep no session alive). */
   let drawn = "";
   const fresh = (first, last) => {
     const now = `${first}:${last}`;
-    const same = now === drawn;
+    const redraw = !userRange(drawn, now);
     drawn = now;
-    return same;
+    return redraw;
   };
 
   function fetchRange(first, last) {
@@ -75,8 +78,43 @@
     for (const [a, z] of chunksFor(first, last, b.count?.n ?? 0, s.asked)) {
       s.asked.set(a, z);
       const table = b.type === "table";
-      ctx.fetch(b.id, b.revision, table ? { rows: [a, z] } : { lines: [a, z] }, redraw).then((r) => land(s, r, a, (r) => (table ? r.rows : r.lines) ?? []));
+      ctx.fetch(b.id, b.revision, table ? { rows: [a, z] } : { lines: [a, z] }, redraw).then((r) => {
+        // A line's own number (a file's line under a filter), when the session gives them.
+        if (!table && r?.numbers?.length) {
+          s.numbers ??= new Map();
+          r.numbers.forEach((n, j) => s.numbers.set(a + j, n));
+          s.widest = Math.max(s.widest ?? 0, ...r.numbers);
+        }
+        land(s, r, a, (r) => (table ? r.rows : r.lines) ?? []);
+        if (!table && b.language && r?.lines) colour(s, a, r.lines, b.language);
+      });
     }
+  }
+
+  /** The numbers' width: the widest number the block has shown, so the header and every line
+   *  start at the same place. */
+  const noW = $derived((version, `${Math.max(4, String(Math.max(b?.count?.n ?? 0, st?.widest ?? 0)).length)}ch`));
+  /** How far the lines are scrolled sideways: the header goes with them. */
+  let headLeft = $state(0);
+  $effect(() => {
+    const box = b?.header ? el?.querySelector(".lines") : null;
+    headLeft = box?.scrollLeft ?? 0;
+    if (!box) return;
+    const on = () => (headLeft = box.scrollLeft);
+    box.addEventListener("scroll", on);
+    return () => box.removeEventListener("scroll", on);
+  });
+
+  /** A text block's lines in its language, by highlight.js (its grammar loaded the first time):
+   *  each chunk on its own, so a comment opened above the chunk is not known in it. Lines a
+   *  session gave roles of its own (a log's levels) keep them. */
+  async function colour(s, from, lines, lang) {
+    if (lines.some((l) => l.some((x) => x.r !== "plain" || x.l !== undefined))) return;
+    await load(lang).catch(() => {});
+    if (!hljs.getLanguage(lang) || s.dropped) return;
+    const html = htmlLines(hljs.highlight(lines.map((l) => l.map((x) => x.t).join("")).join("\n"), { language: lang, ignoreIllegals: true }).value);
+    html.forEach((h, i) => s.items.set(from + i, Object.assign([...(s.items.get(from + i) ?? [])], { html: h })));
+    version++;
   }
 
   function fetchBytes(first, last) {
@@ -157,13 +195,18 @@
   let tiles = $state.raw([]);
   $effect(() => {
     if (!b) return;
-    const src = b.type === "picture" ? b.source : b.type === "media" ? { file: [b.start, b.end], mime: b.mime } : null;
+    const src = b.type === "picture" ? b.source : b.type === "media" ? { file: [b.start, b.end], mime: b.mime, path: b.path } : null;
     if (!src) return;
     const s = st;
-    if (src.file) {
+    if (src.file && src.path) {
+      // A whole file on disk: the app's file protocol serves it, by ranges, as to the panels.
+      if (s.url) return;
+      s.url = `${convertFileSrc(src.path)}${src.mime === "application/pdf" ? "#zoom=page-width" : ""}`;
+      version++;
+    } else if (src.file) {
       if (s.asked.has("file")) return;
       s.asked.set("file", 1);
-      ctx.fetch(b.id, b.revision, { bytes: src.file }).then((r) => {
+      ctx.fetch(b.id, b.revision, { bytes: src.file }, true).then((r) => {
         if (!r || s.dropped) return;
         s.url = URL.createObjectURL(new Blob([unbase64(r.bytes)], { type: src.mime }));
         version++;
@@ -178,13 +221,39 @@
       const want = [];
       for (let r = 0; r < rws; r++) for (let c = 0; c < cols; c++) want.push([level, c, r]);
       tiles = want.map(([l, c, r]) => ({ key: `${l}/${c}/${r}`, c, r, side, level: l }));
+      // Only the level shown is kept: at most 16 x 16 tiles, each a blob, not a data: URL.
+      dropTiles(s, new Set(want.map(([l, c, r]) => `tile ${l}/${c}/${r}`)), (u) => URL.revokeObjectURL(u));
       for (const [l, c, r] of want) {
         const k = `tile ${l}/${c}/${r}`;
         if (s.items.has(k) || s.asked.has(k)) continue;
         s.asked.set(k, 1);
-        ctx.fetch(b.id, b.revision, { tile: [l, c, r] }).then((x) => x?.tile && (s.items.set(k, `data:image/png;base64,${x.tile}`), version++));
+        // Drawn because the view shows it, not asked by the user: a redraw.
+        ctx.fetch(b.id, b.revision, { tile: [l, c, r] }, true).then((x) => {
+          // A tile dropped meanwhile (another level, another revision) is not kept.
+          if (!x?.tile || s.dropped || !s.asked.has(k) || s.items.has(k)) return;
+          s.items.set(k, URL.createObjectURL(new Blob([unbase64(x.tile)], { type: "image/png" })));
+          version++;
+        });
       }
     }
+  });
+
+  // A font: its face loaded from its file for the sample, and let go with the block.
+  let family = $state("");
+  $effect(() => {
+    const url = (version, st?.url);
+    if (b?.type !== "media" || !b.mime.startsWith("font/") || !b.path || !url) return;
+    let face = null;
+    let gone = false;
+    loadFont(b.path).then(
+      (r) => (gone ? document.fonts.delete(r.face) : ((face = r.face), (family = r.family))),
+      () => {},
+    );
+    return () => {
+      gone = true;
+      if (face) document.fonts.delete(face);
+      family = "";
+    };
   });
 
   // A pager's page, fetched as a view of its own (blocks.rs drops a pager inside it).
@@ -196,8 +265,11 @@
     const p = s.pages.get(at);
     if (p === undefined) {
       s.pages.set(at, null);
-      ctx.fetch(b.id, b.revision, { page: at }).then((r) => r?.page && (s.pages.set(at, r.page), version++));
+      // The step that brought this page was the user's; the fetch is the view's (a redraw).
+      ctx.fetch(b.id, b.revision, { page: at }, true).then((r) => r?.page && s.pages.has(at) && (s.pages.set(at, r.page), version++));
     }
+    // Pages far from this one go: a long book kept no more than a few.
+    keepNear(s.pages, at);
     return p ?? null;
   });
 
@@ -357,6 +429,12 @@
   const scale = $derived(b?.type === "picture" && b?.width ? Math.min(1, (width || b?.width) / b?.width) : 1);
 </script>
 
+<!-- A text line: a span the session marks pickable (a log's column value, a fold's marker) is a
+     button that picks it. -->
+{#snippet textSpans(line, row)}
+  {#each line ?? [] as s, k (k)}{#if s.l !== undefined}<button class="link r-{s.r}" title={s.l} onclick={() => ctx.follow(s.l)}>{s.t}</button>{:else if (version, st.marks.get(tkey({ span: [row, k] })) ?? 0) & PICKABLE}<button class="pick r-{s.r}" onclick={(ev) => (ev.stopPropagation(), (cursor = row), ctx.pick(b.id, { span: [row, k] }, ev.currentTarget))}>{s.t}</button>{:else}<span class="r-{s.r}">{s.t}</span>{/if}{/each}
+{/snippet}
+
 {#snippet spans(line)}
   {#each line ?? [] as s, i (i)}{#if s.l !== undefined}<button class="link r-{s.r}" title={s.l} onclick={() => ctx.follow(s.l)}>{s.t}</button>{:else}<span class="r-{s.r}">{s.t}</span>{/if}{/each}
 {/snippet}
@@ -377,13 +455,16 @@
       </div>
     {:else if b.type === "text" || b.type === "bytes"}
       {#if filtering}<input class="filter" placeholder={t("preview.filter")} aria-label={t("preview.filter")} bind:value={filter} oninput={() => query(filter)} onkeydown={filterKey} spellcheck="false" />{/if}
+      <!-- The header (a log's column names), above the lines and scrolled sideways with them. -->
+      {#if b.header}<div class="headwrap"><div class="line headline" style:transform="translateX(-{headLeft}px)"><span class="no" style:min-width={noW}></span><span>{b.header}</span></div></div>{/if}
       <Rows class="lines" items={rows} rowH={ROW} {cursor} onrange={b.type === "text" ? fetchRange : fetchBytes}>
         {#snippet row(e, i)}
           <div class="line {marked({ row: i })}" class:cursor={i === cursor} role="presentation" onclick={() => (cursor = i)} ondblclick={(ev) => b.type === "text" && pickRow(i, ev)}>
             {#if b.type === "bytes"}
               {#if e.v}<span class="no">{e.v[0]}</span> <span>{e.v[1]}</span> <span class="r-dim">{e.v[2]}</span>{/if}
             {:else}
-              <span class="no">{i + 1}</span>{#if e.v}{@render spans(e.v)}{/if}
+              <!-- highlight.js's HTML: it escapes the text, so nothing in the file is read as HTML. -->
+              <span class="no" style:min-width={noW}>{(version, st.numbers?.get(i)) ?? i + 1}</span>{#if e.v?.html !== undefined}<span class="hljs">{@html e.v.html}</span>{:else if e.v}{@render textSpans(e.v, i)}{/if}
             {/if}
           </div>
         {/snippet}
@@ -418,10 +499,13 @@
       </Rows>
       </div>
     {:else if b.type === "picture"}
-      {@const src = (version, b.source?.tiles !== undefined ? null : st.url)}
-      <div class="pic" style:width="{b.width * scale}px" style:height="{b.height * scale}px">
+      {@const src = (version, b.source?.tiles !== undefined || st.broken ? null : st.url)}
+      <!-- A picture of a file whose size is not known here (an SVG): as large as it is, within the pane. -->
+      <!-- A file shown by its path keeps its own size and turn (a phone photo's orientation), within the pane. -->
+      {@const natural = !!b.source?.path}
+      <div class="pic checker" style:width={b.width && !natural ? `${b.width * scale}px` : null} style:height={b.height && !natural ? `${b.height * scale}px` : null}>
         {#if src}
-          <img src={src} alt={b.alt} style:width="100%" style:height="100%" />
+          <img src={src} alt={b.alt} class:natural style:width={b.width && !natural ? "100%" : null} style:height={b.width && !natural ? "100%" : null} onerror={() => ((st.broken = true), version++)} />
         {:else if b.source?.tiles !== undefined}
           {#each tiles as tl (tl.key)}
             {@const url = (version, st.items.get(`tile ${tl.key}`))}
@@ -439,7 +523,7 @@
       <div class="steps">
         <button title="{t('action.home')} (Home)" aria-label={t("action.home")} onclick={() => step("first")}>⏮</button>
         <button title="{t('editor.previous')} (←)" aria-label={t("editor.previous")} onclick={() => step({ by: -1 })}>◀</button>
-        <span>{t(b.type === "pager" ? "preview.page" : "preview.step", { n: b.current + 1, count: countText(b.count) })}</span>
+        <span>{t(b.type === "pager" ? "preview.page_of" : "preview.step", { n: b.current + 1, count: countText(b.count) })}</span>
         <button title="{t('editor.next')} (→)" aria-label={t("editor.next")} onclick={() => step({ by: 1 })}>▶</button>
         <button title="{t('action.end')} (End)" aria-label={t("action.end")} onclick={() => step("last")}>⏭</button>
       </div>
@@ -533,6 +617,15 @@
       {:else if b.mime.startsWith("image/")}<img src={url} alt={b.alt} />
       {:else if b.mime.startsWith("audio/")}<audio src={url} controls aria-label={b.alt}></audio>
       {:else if b.mime.startsWith("video/")}<!-- svelte-ignore a11y_media_has_caption --><video src={url} controls aria-label={b.alt}></video>
+      {:else if b.mime.startsWith("font/") && family}
+        <div class="font" style:font-family="'{family}'">
+          <p style:font-size="2.6em">{t("preview.font_sample1")}</p>
+          <p style:font-size="1.6em">{t("preview.font_sample2")}</p>
+          <p style:font-size="1.1em">ABCDEFGHIJKLMNOPQRSTUVWXYZ<br />abcdefghijklmnopqrstuvwxyz<br />0123456789 &amp;@#$%*(){"{}"}[]&lt;&gt;?!</p>
+          <p style:font-size="0.85em">{t("preview.font_sample3")}</p>
+        </div>
+      <!-- The platform's own PDF viewer, as for any PDF the panels show: its file, not a copy. -->
+      {:else if b.mime === "application/pdf" && b.path}<iframe class="pdf" src={url} title={b.alt}></iframe>
       {:else if b.mime === "application/pdf"}<iframe src={url} title={b.alt} sandbox=""></iframe>
       {:else}<p class="more">{b.alt}</p>{/if}
     {:else if b.type === "tabs"}
@@ -542,7 +635,8 @@
       {#if b.children[shownTab] !== undefined}<div class="tabbody">{#key b.children[shownTab]}<Block {view} index={b.children[shownTab]} {ctx} depth={depth + 1} />{/key}</div>{/if}
     {:else if b.type === "split"}
       <div class="split" class:across={b.across}>
-        {#each b.children as c, i (c)}<div class="part" style:flex="{b.shares[i] ?? 1} 1 0"><Block {view} index={c} {ctx} depth={depth + 1} /></div>{/each}
+        <!-- A share of 0: as much room as the part takes (a row of buttons), no more. -->
+        {#each b.children as c, i (c)}<div class="part" style:flex={b.shares[i] === 0 ? "0 0 auto" : `${b.shares[i] ?? 1} 1 0`}><Block {view} index={c} {ctx} depth={depth + 1} /></div>{/each}
       </div>
     {:else if b.type === "web"}
       <!-- The sealed web view (#1348) mounts here, given as `web` to Blocks.svelte. -->
@@ -647,7 +741,16 @@
   .part { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
   img, video, iframe { max-width: 100%; }
   iframe { flex: 1; border: 0; }
+  iframe.pdf { width: 100%; min-height: 60vh; }
+  .font p { margin: 0.3em 0; overflow-wrap: anywhere; }
+  /* Transparent parts of a picture on a checker, as the panels' previews show them. */
+  img.natural { display: block; max-width: 100%; max-height: 60vh; }
+  .checker { background: repeating-conic-gradient(color-mix(in srgb, var(--border-fg) 50%, transparent) 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
   .link { all: unset; cursor: pointer; text-decoration: underline; }
+  .pick { all: unset; cursor: pointer; white-space: pre; }
+  .pick:hover { text-decoration: underline; }
+  .headwrap { overflow: hidden; flex: none; }
+  .headline { overflow: visible; font-family: var(--mono-font); font-weight: bold; color: var(--hidden-fg); border-bottom: 1px solid var(--border-fg); }
   .r-heading, .r-strong { font-weight: bold; }
   .r-emphasis { font-style: italic; }
   .r-dim, .r-comment { color: var(--hidden-fg); }
@@ -660,6 +763,22 @@
   .r-removed { color: var(--git-deleted-fg); }
   .r-changed { color: var(--git-modified-fg); }
   .r-match { color: var(--search-hit-fg); font-weight: bold; }
-  .r-warning { color: var(--st-yellow); }
-  .r-error { color: var(--st-red); }
+  .r-warning { color: var(--git-modified-fg); }
+  .r-error { color: var(--git-deleted-fg); }
+  /* highlight.js tokens, as Preview.svelte colours them (`view::TOKENS`). */
+  .hljs :global(.hljs-keyword),
+  .hljs :global(.hljs-selector-tag),
+  .hljs :global(.hljs-built_in) { color: var(--symlink-fg); }
+  .hljs :global(.hljs-string),
+  .hljs :global(.hljs-attr) { color: var(--git-added-fg); }
+  .hljs :global(.hljs-number),
+  .hljs :global(.hljs-literal) { color: var(--search-hit-fg); }
+  .hljs :global(.hljs-comment) { color: var(--hidden-fg); font-style: italic; }
+  .hljs :global(.hljs-title),
+  .hljs :global(.hljs-function) { color: var(--directory-fg); }
+  .hljs :global(.hljs-type),
+  .hljs :global(.hljs-class) { color: var(--git-modified-fg); }
+  .hljs :global(.hljs-meta) { color: var(--git-renamed-fg); }
+  .hljs :global(.hljs-addition) { color: var(--git-added-fg); background: color-mix(in srgb, var(--git-added-fg) 12%, transparent); }
+  .hljs :global(.hljs-deletion) { color: var(--git-deleted-fg); background: color-mix(in srgb, var(--git-deleted-fg) 12%, transparent); }
 </style>
