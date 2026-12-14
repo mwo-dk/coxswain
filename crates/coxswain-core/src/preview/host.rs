@@ -600,7 +600,10 @@ mod tests {
     fn a_proposal_or_a_pick_waits_for_the_user() {
         let t0 = Instant::now();
         let mut h = host(t0);
-        assert!(matches!(h.event(Event::Press("save", None), t0).unwrap(), Next::Propose(_)));
+        assert!(matches!(
+            h.event(Event::Press("save", None), t0).unwrap(),
+            Next::Propose(_)
+        ));
         assert!(!h.idle(t0 + IDLE * 2), "the user is reading the difference");
         // Nothing else reaches the session meanwhile: no second proposal under the first.
         assert!(matches!(h.event(Event::Press("save", None), t0), Err(Error::Failed(_))));
@@ -613,10 +616,15 @@ mod tests {
         let mut h = host(t0);
         h.event(Event::Press("compare", None), t0).unwrap();
         assert!(!h.idle(t0 + IDLE * 2), "the file dialog is open");
-        let n = h.picked(Some(super::super::Source::Path("older.json".into())), t0).unwrap();
+        let n = h
+            .picked(Some(super::super::Source::Path("older.json".into())), t0)
+            .unwrap();
         assert_eq!(n, Next::Same);
         assert_eq!(h.files().len(), 1);
-        assert_eq!(h.files().source(0), Some(super::super::Source::Path("older.json".into())));
+        assert_eq!(
+            h.files().source(0),
+            Some(super::super::Source::Path("older.json".into()))
+        );
         assert!(h.idle(t0 + IDLE));
     }
 
@@ -626,7 +634,10 @@ mod tests {
         let mut h = host(t0);
         h.refetch(1, 0, Want::Lines(0..1), |_| ()).unwrap();
         assert!(h.idle(t0 + IDLE), "a refetch is no input");
-        assert!(matches!(h.refetch(1, 0, Want::Lines(0..1), |_| ()), Err(Error::Stopped)));
+        assert!(matches!(
+            h.refetch(1, 0, Want::Lines(0..1), |_| ()),
+            Err(Error::Stopped)
+        ));
         assert_eq!(h.stopped(), Some(&Stop::Idle));
     }
 }

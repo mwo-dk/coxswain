@@ -103,7 +103,7 @@ open it outside the pane:
 | tectonic's package bundle | When tectonic builds a document; tectonic's own design |
 | Typst Universe packages (`@preview/…`) | When an installed typst builds a document that imports one it does not have yet; typst's own design ([Typst](documents.md#typst)) |
 
-Nothing else: every library (Mermaid, KaTeX, SheetJS, draw.io's viewer, Netron, Graphviz, …) ships inside
+Nothing else: every library (Mermaid, KaTeX, draw.io's viewer, Netron, Graphviz, …) ships inside
 the app, and previews of every kind are blocked from the web.
 
 ## Speed
@@ -111,7 +111,7 @@ the app, and previews of every kind are blocked from the web.
 - The pane waits 80 ms after the cursor stops before it loads, so holding an arrow key stays
   smooth; facts come after 120 ms.
 - Tools wait longer: LibreOffice 0.6 s, LaTeX 0.8 s, others 0.15 s.
-- The libraries behind the heavier previews (Mermaid, KaTeX, SheetJS, mammoth, the YAML and TOML
+- The libraries behind the heavier previews (Mermaid, KaTeX, mammoth, the YAML and TOML
   parsers, Graphviz, Asciidoctor, hyparquet, pptx-to-html, draw.io, Netron) load the first time a file
   needs them, so they add nothing to startup.
 - Tool results come from the [preview cache](tools.md#the-preview-cache) after the first run.

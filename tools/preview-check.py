@@ -101,6 +101,8 @@ def files(d):
     (d / "dist").mkdir()
     (d / "dist/rocket-1.4.0.tar.gz").write_text("foo")
     shutil.copy(REPO / "crates/coxswain-core/src/provenance/testdata/made/statement-v1.json", d / "k.provenance.json")
+    # A CBOM, in blocks (#1358).
+    shutil.copy(REPO / "crates/coxswain-core/src/bom/testdata/cbomkit/keycloak.cdx.json", d / "ka.cdx.json")
     (d / "m.drawio").write_text('<mxfile><diagram id="a" name="Page-1"><mxGraphModel math="1"><root><mxCell id="0"/><mxCell id="1" parent="0"/>'
                                 '<mxCell id="2" value="Lift-off $$x^2$$" vertex="1" parent="1"><mxGeometry x="20" y="20" width="120" height="60" as="geometry"/></mxCell>'
                                 '</root></mxGraphModel></diagram></mxfile>')
@@ -168,6 +170,7 @@ def files(d):
     # big to read whole, all on the preview blocks' text block, a screen at a time.
     (d / "zc.log").write_text("2026-10-26 10:00:00 INFO countdown\n2026-10-26 10:00:01 ERROR valve stuck\n\tat rocket.Valve.open(Valve.java:12)\n")
     (d / "zd.jsonl").write_text('{"level":"info","msg":"start","user":"ada"}\n{"level":"error","msg":"lost","user":"bob"}\n')
+    (d / "zf.csv").write_text("name;n\nTern;1\nKite;2\n")
     (d / "ze.txt").write_text("".join(f"line {i} of the big text\n" for i in range(40_000)))
     # Games: a PGN of two games and a bridge deal, on the preview blocks: the table of games.
     (d / "zf.pgn").write_text('[Event "Paris"]\n[White "Morphy"]\n[Black "Duke Karl"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 d6 1-0\n\n[Event "Club"]\n[White "Ann"]\n[Black "Bob"]\n[Result "0-1"]\n\n1. d4 d5 0-1\n')
@@ -180,12 +183,14 @@ def files(d):
         "pbn": ("zg.pbn", ".blk.table", "3NT", 10),
         "md": ("a.md", "article h1", "Rocket", 10),
         "parquet": ("b.parquet", "table td", "Aalborg", 10),
-        "db": ("c.db", "table.db", "launch", 10),
+        # Tables on the preview blocks: every row by range (`preview::tables`).
+        "db": ("c.db", ".blk.table .cell", "Tern", 10),
+        "csv": ("zf.csv", ".blk.table .cell", "Tern", 10),
         # A first build may fetch packages (tectonic); a second look is from the cache.
         "tex": ("d.tex", "iframe", "", 300),
         "pdf": ("e.pdf", ".blocks iframe.pdf", "", 10),
         "docx": ("f.docx", "article p", "Rocket report", 10),
-        "xlsx": ("g.xlsx", "table td", "Tern", 10),
+        "xlsx": ("g.xlsx", ".blk.table .cell", "Tern", 10),
         "png": ("h.png", ".pic img", "", 10),
         "mmd": ("i.mmd", "svg", "Lift-off", 20),
         "dot": ("ia.dot", ".diagram svg", "Ignition", 20),
@@ -197,7 +202,8 @@ def files(d):
         # The diagram inside a picture, its pages as tabs.
         "drawio_svg": ("ab.drawio.svg", ".drawio svg", "Booster", 20),
         "drawio_tabs": ("ab.drawio.svg", ".drawio-tabs button", "Second", 20),
-        "provenance": ("k.provenance.json", ".prov .flow", "matches the file here", 10),
+        "provenance": ("k.provenance.json", ".blocks .blk.table", "matches the file here", 10),
+        "bom": ("ka.cdx.json", ".blocks .blk.tree", "keycloak", 10),
         # A PDF without text: the line that offers Make PDF searchable.
         "scan": ("n.pdf", "p.more", "looks like a scan", 10),
         # Ghostscript, installed (as on the machines this runs on) or in a container.
@@ -210,7 +216,7 @@ def files(d):
         "iff": ("q.iff", ".pic img.tile", "", 10),
         "cbz": ("r.cbz", "img.tile", "", 10),
         "zip": ("xa.zip", ".trow", "launch", 10),
-        "dbf": ("s.dbf", "table.db", "Vostok", 10),
+        "dbf": ("s.dbf", ".blk.table .cell", "Vostok", 10),
         "mod": ("t.mod", ".lines .cell", "greetings to the crew", 10),
         "mbox": ("u.mbox", ".trow", "Go for launch", 10),
         "tif": ("v.tif", ".steps span", "2", 10),
@@ -233,6 +239,7 @@ TERMINAL = {
     "md": ("a.md", "Fuel and", 10),
     "parquet": ("b.parquet", "Aalborg", 10),
     "db": ("c.db", "launch", 10),
+    "csv": ("zf.csv", "Tern", 10),
     "xlsx": ("g.xlsx", "Tern", 10),
     "html": ("j.html", "Rocket page", 10),
     "dbf": ("s.dbf", "Vostok", 10),
@@ -247,6 +254,8 @@ TERMINAL = {
     "pdf": ("e.pdf", "▀", 10),
     "zip": ("xa.zip", "launch", 10),
     "mbox": ("u.mbox", "Go for launch", 10),
+    "provenance": ("k.provenance.json", "✓  dist/rocket-1.4.0.tar.gz", 10),
+    "bom": ("ka.cdx.json", "Disallowed 3", 10),
     # Pictures and media on the preview blocks: the tab of the file's bytes beside a picture, an
     # old picture's facts, a module's samples, a GPX file's tabs, a TIFF's pages.
     "png": ("h.png", "Bytes", 10),

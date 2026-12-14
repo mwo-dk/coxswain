@@ -57,7 +57,7 @@ and in the terminal app in **Properties** (**Alt+Enter**) and **F3**.
 | Comics `.cbz` | One page at a time, *‹ Page 1 of 24 ›* (in the terminal app too) | Pages |
 | Mailboxes `.mbox` | Its messages, as a tree (in the terminal app too) | Messages |
 | Outlook `.msg` | Subject, from, to, date, attachments and the text | – |
-| dBase `.dbf` | Its fields and first 200 records as a table | Format, rows, fields, code page, last changed |
+| dBase `.dbf` | Every record as a table, sorted and filtered, and its fields under **Schema** | Format, rows, fields, code page, last changed |
 | Tracker music `.mod` `.xm` `.s3m` `.it` | The instrument and sample names | Format, title, channels, patterns, instruments, samples, length, made with |
 
 A `.hdr` that is another program's header (ENVI, Analyze) and a `.mod` that is Modula-2 or a
@@ -128,14 +128,15 @@ Attachments are listed, not opened: save them from Outlook, or open the message 
 ## dBase tables
 
 A `.dbf` (dBase, FoxPro, Clipper, and the attributes of a shapefile) shows as a database does
-([Data](data.md#formats)): its name, the record count, its fields (`NAME C(20), MASS N(8,2),
-LAUNCHED D(8)`) and the first 200 records, records marked deleted left out. Dates show as
+([Data](data.md#tables-every-row)), in both apps: a tab with every record, records marked deleted
+left out, to scroll, sort and filter, and **Schema** with its fields' types and lengths
+(`NAME C(20)`, `MASS N(8,2)`, `LAUNCHED D(8)`). Dates show as
 `1969-07-16`, yes/no fields as ✓ and ✗, memo fields as *(memo)* (their `.dbt` or `.fpt` file
 is not read). The text is read in the code page the table names: DOS 437 and 850, Windows 1250
 to 1256, and the Asian ones; a shapefile's `.cpg` beside it wins. In the terminal app **F3**
-shows the fields and the first 20 records as a table.
+opens it full screen.
 
-![The desktop app with fleet.dbf under the cursor: the preview pane shows the table fleet with 4 rows, its fields NAME C(12), MASS N(8,2), LAUNCHED D(8), FLOWN L(1), and the records Vostok 1, Mercury, Gemini, Apollo 11 with their dates and ticks](../screenshots/gui-dbf.png)
+![The desktop app with fleet.dbf under the cursor: the preview pane says dBase, with the tabs fleet · 4 and Schema, a Filter line, and the table NAME, MASS, LAUNCHED, FLOWN with Vostok 1, Mercury, Gemini and Apollo 11, their dates and ticks](../screenshots/gui-dbf.png), MASS N(8,2), LAUNCHED D(8), FLOWN L(1), and the records Vostok 1, Mercury, Gemini, Apollo 11 with their dates and ticks](../screenshots/gui-dbf.png)
 
 ## Tracker music
 

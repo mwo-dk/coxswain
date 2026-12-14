@@ -1,9 +1,9 @@
 <script>
   import { untrack, onDestroy } from "svelte";
-  import { ui, tab, item, keyOf, lineHistory, openHistory, openGitView, switchBranch, newBranch, remoteRun, gitTool, openGitConfig, makeSearchable, makeExport, openSpace, convertMedia, resortSoon, convertEbook, transcribe, isSpeech } from "./app.svelte.js";
-  import { pageUrl, renderPptx, renderDrawio, drawioPages, renderMarkdown, renderMermaid, highlight, highlightOff, renderDocx, readSheet, renderNotebook, loadFont, clean, parseData, calendar, contacts, renderGraphviz, renderAsciidoc, readParquet } from "./renderers.js";
+  import { ui, tab, otherTab, item, keyOf, lineHistory, openHistory, openGitView, switchBranch, newBranch, remoteRun, gitTool, openGitConfig, makeSearchable, makeExport, openSpace, convertMedia, resortSoon, convertEbook, transcribe, isSpeech } from "./app.svelte.js";
+  import { pageUrl, renderPptx, renderDrawio, drawioPages, renderMarkdown, renderMermaid, highlight, highlightOff, renderDocx, renderNotebook, loadFont, clean, parseData, calendar, contacts, renderGraphviz, renderAsciidoc, readParquet } from "./renderers.js";
   import { invoke, convertFileSrc, basename, size, date, age, ageColor, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, CONVERTER, LOCKED, NEEDS_COPY, diskSeen, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
-  import { BomView, ProvenanceView, NetronView, GoView } from "./views.js";
+  import { NetronView, GoView } from "./views.js";
   import PluginView from "./PluginView.svelte";
   import CopyLine from "./CopyLine.svelte";
   import Blocks from "./Blocks.svelte";
@@ -49,7 +49,7 @@
    *  memory as the archive unpacks it, or else a copy. A deck is read whole. */
   const reads = (f) => (deck(f) ? "whole" : viewerReads(previewKind(f)));
   /** The most of a file read whole: what its reader takes (`bytes`, 25 MB), else `MAX_WHOLE`. */
-  const most = (f) => (["docx", "sheet", "notebook"].includes(previewKind(f)) || deck(f) ? 25 * 1024 * 1024 : MAX_WHOLE);
+  const most = (f) => (["docx", "notebook"].includes(previewKind(f)) || deck(f) ? 25 * 1024 * 1024 : MAX_WHOLE);
   // A `.bin` (maybe an opening book, told by `chess_is_book` below) is read from memory up to 64 MB.
   const direct = $derived(inside && !inHistory && (reads(raw) === "stream" || (reads(raw) === "whole" && raw.size <= most(raw))) && !(/\.bin$/i.test(raw.name) && raw.size > MAX_WHOLE) && !copied.includes(raw.path));
   /** A locked file read from memory whose password is wanted: asked for here, then read again
@@ -173,6 +173,9 @@
     // A GPX file's Source is drawn here, from the file: no session while it shows.
     if (k === "gpx" && source) return void (opened = { path: "", kind: "", arm: "legacy" });
     const size = untrack(() => ({ width: Math.round(bodyW), height: Math.round(bodyH) }));
+    // The other pane's folder: provenance looks for the files it names there too, and checks
+    // again when it changes.
+    const beside = k === "provenance" && ui.dual ? (otherTab()?.dir ?? null) : null;
     // The cursor running over files opens nothing: only where it stops (150 ms), as a plugin's
     // preview waits.
     // A Find hit's game: the session opens at it (`ui.chessAt`), once; also when the hit comes
@@ -180,7 +183,7 @@
     const at = ui.chessAt;
     const state = at?.path === path ? `${at.index} 0` : null;
     if (state) ui.chessAt = null;
-    const wait = setTimeout(() => invoke("preview_open", { path, kind: k, ...size, state }).then(
+    const wait = setTimeout(() => invoke("preview_open", { path, kind: k, ...size, state, beside }).then(
       // A session opened for a file or kind no longer shown, or after the pane closed, is closed
       // at once; the blocks close theirs.
       async (o) => {
@@ -269,8 +272,6 @@
   }
   /** Markdown, Mermaid and data files: show the rendered result or tree, or the source. Kept across files. */
   const source = $derived(ui.previewSource === true);
-  /** Provenance's decoded statements, as a tree. */
-  const statement = $derived(ui.previewSource === "statement");
   /** For a file git has changes for: show the file, or its diff. Kept across files. */
   const showDiff = $derived(ui.previewDiff);
   const ext = (f) => f.name.split(".").pop().toLowerCase();
@@ -323,15 +324,13 @@
     cards = null;
     const src = source;
     const diff = diffing;
-    const stmt = statement;
     if (!cur || cur.is_dir || !(TEXTUAL.includes(k) || diff)) return;
+    // The BOM and provenance previews read the file themselves (in blocks); only the source, or
+    // the text of one they could not read, is read here.
+    const blockSource = (k === "bom" || k === "provenance") && src;
     // A text, a log or JSON Lines on the blocks (`preview::text`) reads itself; its diff is read
     // here. Until the door has answered for it, nothing is read (it may need nothing).
-    if (!diff && (arm !== "legacy" || (["text", "log", "jsonl"].includes(k) && opened.path !== cur.path))) return;
-    // The BOM and provenance views read the file themselves; only the source (and provenance's
-    // decoded statements) are read here.
-    if (k === "bom" && !src && !diff) return;
-    if (k === "provenance" && !src && !diff && !stmt) return;
+    if (!diff && !blockSource && (arm !== "legacy" || (["text", "log", "jsonl"].includes(k) && opened.path !== cur.path))) return;
     const timer = setTimeout(async () => {
       try {
         if (diff) {
@@ -379,10 +378,6 @@
           sniffed = { path: cur.path, kind: "bom" };
           if (!src) return;
         }
-        if (k === "provenance" && stmt && !src) {
-          tree = await invoke("provenance_statements", { path: cur.path });
-          return;
-        }
         if (!bin && !src && k === "data") {
           try {
             tree = await parseData(s, ext(cur));
@@ -416,9 +411,8 @@
     return () => clearTimeout(timer);
   });
 
-  // Documents, notebooks, spreadsheets and fonts, each rendered by a library loaded on first use.
+  // Documents, notebooks and fonts, each rendered by a library loaded on first use.
   let rich = $state(null);
-  let sheetName = $state("");
   $effect(() => {
     const cur = e;
     const k = kind;
@@ -432,7 +426,7 @@
       if (unpacked) failed(cur.path);
       throw err;
     });
-    if (!["docx", "notebook", "sheet", "font", "parquet", "drawio"].includes(k) && !deck) return;
+    if (!["docx", "notebook", "font", "parquet", "drawio"].includes(k) && !deck) return;
     if (k === "font" && !drawnHere(cur)) return;
     const timer = setTimeout(async () => {
       let r;
@@ -447,8 +441,6 @@
           const xml = await invoke("drawio_xml", { path: cur.path });
           r = xml ? { drawio: xml, pages: drawioPages(xml) } : { error: t("preview.drawio_none") };
         }
-
-        else r = { sheet: await read(readSheet) };
       } catch (err) {
         r = { error: String(err?.message ?? err) };
       }
@@ -456,12 +448,10 @@
         if (r.face) document.fonts.delete(r.face);
         return;
       }
-      if (r.sheet) sheetName = r.sheet.names[0] ?? "";
       rich = r;
     }, 80);
     return () => clearTimeout(timer);
   });
-  const rows = $derived(rich?.sheet && sheetName ? rich.sheet.rows(sheetName) : []);
 
   // Formats read by the Rust side: SQLite, EPUB, certificates, e-mail, property lists.
   let backend = $state(null);
@@ -469,8 +459,8 @@
     const cur = e;
     const k = kind;
     backend = null;
-    if (!["sqlite", "epub", "cert", "mail", "plist"].includes(k) || diffing) return;
-    const cmd = { sqlite: "sqlite_info", epub: "epub_preview", cert: "cert_info", mail: "mail_preview", plist: "plist_xml" }[k];
+    if (!["epub", "cert", "mail", "plist"].includes(k) || diffing) return;
+    const cmd = { epub: "epub_preview", cert: "cert_info", mail: "mail_preview", plist: "plist_xml" }[k];
     const timer = setTimeout(async () => {
       const r = await invoke(cmd, { path: cur.path }).then(
         (v) => ({ [k]: v }),
@@ -871,16 +861,16 @@
       {/if}
       {#if !diffing && kind === "bom"}
         <div class="modes" role="group" aria-label={t("preview.show")}>
-          <button class:on={!source && ui.previewSource !== "sunburst"} onclick={() => (ui.previewSource = false)}>{t("preview.tree")}</button>
-          <button class:on={ui.previewSource === "sunburst"} onclick={() => (ui.previewSource = "sunburst")}>{t("bom.sunburst")}</button>
+          <button class:on={!source} onclick={() => (ui.previewSource = false)}>{t("preview.tree")}</button>
           <button class:on={source} onclick={() => (ui.previewSource = true)}>{t("preview.source")}</button>
         </div>
+        {#if arm !== "legacy"}<button class="icon-btn" title={t("bom.window")} onclick={() => (ui.modal = { kind: "blocks", path: e.path, file: kindAny })}>{"\u{f065}"}</button>{/if}
       {:else if !diffing && kind === "provenance"}
         <div class="modes" role="group" aria-label={t("preview.show")}>
-          <button class:on={!source && !statement} onclick={() => (ui.previewSource = false)}>{t("provenance.flow")}</button>
-          <button class:on={statement} onclick={() => (ui.previewSource = "statement")}>{t("provenance.statement")}</button>
+          <button class:on={!source} onclick={() => (ui.previewSource = false)}>{t("provenance.flow")}</button>
           <button class:on={source} onclick={() => (ui.previewSource = true)}>{t("preview.source")}</button>
         </div>
+        {#if arm !== "legacy"}<button class="icon-btn" title={t("provenance.window")} onclick={() => (ui.modal = { kind: "blocks", path: e.path, file: kindAny })}>{"\u{f065}"}</button>{/if}
       {:else if !diffing && (geoSource || ((kind === "geo" || kind === "gpx") && isGeoText(e.name)) || kind === "scad")}
         <!-- GeoJSON, KML, GPX: the map of their shapes, or their text; a model, or its code. -->
         <div class="modes" role="group" aria-label={t("preview.show")}>
@@ -899,8 +889,8 @@
     </header>
 
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="body" class:flush={(kind === "bom" || kind === "chess" || kind === "go" || (kind === "provenance" && !statement)) && !source && !diffing} class:logs={arm !== "legacy" && !diffing && !blaming} onclick={linkClick} bind:clientWidth={bodyW} bind:clientHeight={bodyH}>
-      {#if arm !== "legacy" && !diffing && !blaming}
+    <div class="body" class:flush={(kind === "bom" || kind === "chess" || kind === "go" || kind === "provenance") && !source && !diffing} class:logs={arm !== "legacy" && !diffing && !blaming && !(source && (kind === "bom" || kind === "provenance"))} onclick={linkClick} bind:clientWidth={bodyW} bind:clientHeight={bodyH}>
+      {#if arm !== "legacy" && !diffing && !blaming && !(source && (kind === "bom" || kind === "provenance"))}
         <!-- Make PDF searchable: offered on every PDF, said why on one without text (a scan). -->
         {#if kind === "pdf"}<p class="more">{#if scanned === e.path}{t("preview.scanned")} {/if}<button class="render" onclick={() => makeSearchable([e.path])}>{t("action.searchable_pdf")}</button> <kbd>{ui.cfg.actions.searchable_pdf?.[1] ?? ""}</kbd></p>{/if}
         <!-- Nothing plays a tracker module here: its program does, as Enter opens it. -->
@@ -953,18 +943,12 @@
         {/each}
       {:else if diffing}
         {#if html}<pre class="mono code"><code class="hljs">{@html html}</code></pre>{/if}
-      {:else if kind === "bom" && BomView && !source}
-        <BomView path={e.path} onfail={(err) => direct && (err.includes(LOCKED) ? (lockedAt = raw.path) : needsCopy(raw.path))} />
       {:else if kind === "netron" && NetronView}
         <!-- The model's facts first, then its graph. -->
         {#if facts.length}<dl class="facts">{#each facts as [k, v] (k)}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>{/if}
         {#key e.path}<NetronView path={e.path} dir={e.is_dir} />{/key}
       {:else if kind === "go" && GoView}
         <GoView path={e.path} onfail={() => inside && needsCopy(raw.path)} />
-      {:else if kind === "provenance" && ProvenanceView && !source && !statement}
-        <ProvenanceView path={e.path} onfail={(err) => direct && (err.includes(LOCKED) ? (lockedAt = raw.path) : needsCopy(raw.path))} />
-      {:else if kind === "provenance" && !source}
-        {#if tree !== undefined}<div class="tree">{@render node(null, tree, 0)}</div>{:else}<p class="more">{t("provenance.reading")}</p>{/if}
       {:else if kind === "bom" || kind === "provenance"}
         {#if html}<pre class="mono code"><code class="hljs">{@html html}</code></pre>{:else}<pre class="mono">{text}</pre>{/if}
         {#if truncated}<p class="more">{t("preview.showing_first", { size: size(LIMIT) })}</p>{/if}
@@ -985,18 +969,6 @@
         </ul>
       {:else if backend?.error}
         <p class="more">{backend.error}</p>
-      {:else if backend?.sqlite}
-        <table class="sheet db">
-          <tbody>
-            <tr><th>{t("preview.db_table")}</th><th>{t("preview.db_rows")}</th></tr>
-            {#each backend.sqlite as tb (tb.name)}
-              <tr>
-                <td><details open={backend.sqlite.length <= 3}><summary>{tb.kind === "view" ? t("preview.view", { name: tb.name }) : tb.name}</summary><pre class="mono">{tb.sql}</pre>{#if tb.sample.length > 1}{@render grid(tb.sample)}{/if}</details></td>
-                <td class="num">{tb.rows != null ? num(tb.rows) : "–"}</td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
       {:else if backend?.epub}
         {#if backend.epub.title}<h2 class="book">{backend.epub.title}</h2>{/if}
         <article class="markdown">{@html clean(backend.epub.html)}</article>
@@ -1183,15 +1155,6 @@
           <p style:font-size="1.1em">ABCDEFGHIJKLMNOPQRSTUVWXYZ<br />abcdefghijklmnopqrstuvwxyz<br />0123456789 &amp;@#$%*(){"{}"}[]&lt;&gt;?!</p>
           <p style:font-size="0.85em">{t("preview.font_sample3")}</p>
         </div>
-      {:else if rich?.sheet}
-        {#if rich.sheet.names.length > 1}
-          <div class="modes sheets" role="group" aria-label={t("preview.sheet")}>
-            {#each rich.sheet.names as n (n)}<button class:on={n === sheetName} onclick={() => (sheetName = n)}>{n}</button>{/each}
-          </div>
-        {/if}
-        <!-- The first row is the header: 200 rows under it. -->
-        {@render grid(rows)}
-        {#if rows.length > 201}<p class="more">{tn("preview.first_rows", 200)}</p>{/if}
       {:else if kind === "plugin"}
         <PluginView path={e.path} />
       {:else if kind === "text"}
@@ -1644,17 +1607,6 @@
     margin: 0;
     white-space: pre-wrap;
   }
-  .db td {
-    vertical-align: top;
-  }
-  .db summary {
-    cursor: pointer;
-  }
-  .db pre {
-    white-space: pre-wrap;
-    font-size: 0.85em;
-    color: var(--hidden-fg);
-  }
   .num {
     text-align: end !important;
   }
@@ -1913,4 +1865,10 @@
   .code :global(.hljs-meta) { color: var(--git-renamed-fg); }
   .code :global(.hljs-addition) { color: var(--git-added-fg); background: color-mix(in srgb, var(--git-added-fg) 12%, transparent); }
   .code :global(.hljs-deletion) { color: var(--git-deleted-fg); background: color-mix(in srgb, var(--git-deleted-fg) 12%, transparent); }
+  .icon-btn {
+    font-family: var(--icon-font);
+    padding: 2px 6px;
+    border: 1px solid var(--border-fg);
+    border-radius: var(--r);
+  }
 </style>

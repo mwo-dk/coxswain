@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store } from "./blocks.js";
+import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart } from "./blocks.js";
 
 test("only the chunks around the screen are fetched, once", () => {
   assert.deepEqual(chunksFor(0, 30, 1_000_000, new Map()), [[0, CHUNK]]);
@@ -149,6 +149,21 @@ test("tiles of another level are dropped and their blobs freed", () => {
   dropTiles(s, new Set(), (u) => freed.push(u));
   assert.equal(freed.length, 3);
   assert.deepEqual([...s.items.keys()], [0], "rows stay");
+});
+
+test("a tree's node is found by its parent and index once its branch is open (#1358)", () => {
+  const kids = new Map([[null, new Map([[0, { id: 10 }], [1, { id: 11 }]])], [10, new Map([[0, { id: 20 }]])]]);
+  const t = treeList(2, new Map([[10, 1]]), (p) => kids.get(p) ?? new Map());
+  assert.equal(rowOf(t, null, 1), 2);
+  assert.equal(rowOf(t, 10, 0), 1);
+  assert.equal(rowOf(t, 11, 0), -1);
+});
+
+test("a second file asked for starts as the other pane's file, never a folder or the file itself", () => {
+  assert.equal(pickStart({ path: "/a/old.cdx.json", is_dir: false }, "/b/new.cdx.json"), "/a/old.cdx.json");
+  assert.equal(pickStart({ path: "/a", is_dir: true }, "/b/new.cdx.json"), "");
+  assert.equal(pickStart({ path: "/b/new.cdx.json", is_dir: false }, "/b/new.cdx.json"), "");
+  assert.equal(pickStart(null, "/b/new.cdx.json"), "");
 });
 
 test("a new file from a file inside an archive is saved where the user chose", async () => {

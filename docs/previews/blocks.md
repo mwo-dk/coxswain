@@ -8,7 +8,7 @@ The same parts come from Coxswain's own previews, from bragd's games and from
 [plugins](../plugins/README.md), so every preview made of them is used the same way. This page
 says how, in both apps.
 
-<!-- screenshot: tui-blocks.png: the terminal app (Classic blue) with a preview in blocks full screen: a table on the left with its cursor row, a board on the right with its cursor square, buttons above, the key line at the bottom -->
+![The terminal app with build provenance in blocks, full screen: a note and buttons at the top, the Flow, Statement and JSON tabs, three tables side by side with the changed archive under the cursor in Outputs, its digests in the details below, and the key line at the bottom](../screenshots/tui-blocks.png)
 
 ## Contents
 
@@ -43,7 +43,7 @@ says how, in both apps.
 | Text | Numbered lines; code highlighted with the same grammars as the viewer; **→** and **←** scroll sideways |
 | Bytes | A hex dump, 16 bytes a row with their offset and the printable characters |
 | Table | Column names in the header colour, `▲` or `▼` after the sorted one; the cursor row in the cursor colour; a hit in the search colour |
-| Tree | Nodes with `▸` (closed) or `▾` (open), indented by level, columns on the right |
+| Tree | Nodes with `▸` (closed) or `▾` (open), indented by level, columns on the right. A preview may open nodes and move the cursor itself, when it opens or when you go to something it names (a BOM's *→ DSA*) |
 | Picture | Two pixels a cell in half blocks (`▀`); a picked part reversed, its tip under the picture |
 | Pager | `‹ Page 3 of 12 ›`, and the page itself under it |
 | Steps | Numbered steps, the current one marked |
@@ -62,7 +62,7 @@ says how, in both apps.
 | **↑ ↓ ← →** | Move in the part: rows, nodes, squares, steps; in a tree **→** opens a node and **←** closes it or goes to its parent; in a pager **←** **→** turn the page; on a game's board **← →** step through the moves, **↑ ↓** go to another variation, **Home** and **End** to the start and the end |
 | **PgUp** / **PgDn** | A screen up or down (a page in a pager); not on a board |
 | **Home** / **End** | The first or the last |
-| **Enter** | Pick, or press the button under the cursor |
+| **Enter** | Pick, or press the button under the cursor. Some previews also follow the cursor in a table or tree as it rests a moment (a BOM's or provenance's details) |
 | **Enter** on a line with parts to pick | Choose the first part (a log's value, a fold's **▸ +n**), shown underlined; **←** **→** choose another; **Enter** again picks it. The key line then says *Enter: Choose a part of the line to pick*. In the desktop app, click the part |
 | **S** | In a table or tree: sort by the next column; again the other way |
 | **/** | In a table that filters, or a text: filter, type, then **Enter** |
@@ -105,6 +105,10 @@ reached only by a key:
 - **F1** opens *This preview*: the keys above under *Keys*, the buttons under *Buttons*, and
   *About previews in blocks*, which opens this feature in F1 → Features. **Enter** on a line
   runs it in the preview.
+
+A button may say what it does: in the desktop app as its tooltip, in the terminal app on the
+status line while the button has the cursor, and in both apps beside it in F1's *This
+preview*.
 
 A plugin's buttons carry its name first (*Rocket: Flip*), so one cannot pass for a command of
 Coxswain's own. A button that needs a line of text (go to a page, a new value) asks for it on

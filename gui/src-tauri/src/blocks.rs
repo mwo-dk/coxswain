@@ -9,7 +9,7 @@ use coxswain_core::preview::{
     self as p, Arena, Block, Count, Error, Event, Files, GridKeys, GridOn, Host, Kind, Next, Offer, PictureSource, Preview, Session, Step,
     Stop, Target, Text, Want,
 };
-use coxswain_core::config::{Key, KeyCode};
+use coxswain_core::config::Key;
 use coxswain_core::preview::{place, propose};
 use coxswain_core::preview_keys;
 use serde::Deserialize;
@@ -237,6 +237,13 @@ impl Out<'_, '_> {
             "focus": h.focus.filter(|(b, _)| reach.get(*b as usize) == Some(&true)).map(|(b, t)| json!({ "block": b, "target": target(t) })),
             "ask": ask,
             "blocks": blocks,
+            // Trees open what the session names, and a tree's cursor goes where it says, when
+            // `reveal` changes (#1358); `follow`: the page tells it where the cursor rests.
+            "reveal": h.reveal,
+            // Node ids as strings, as the nodes themselves go to the page (no u64 is cut to a float).
+            "opens": a.opens.iter().take(MAX_WHOLE).map(|o| json!({ "block": o.block, "parent": o.parent.map(|p| p.to_string()), "index": o.index, "node": o.node.to_string(), "children": o.children })).collect::<Vec<_>>(),
+            "cursor": h.cursor.map(|(b, p, i)| json!({ "block": b, "parent": p.map(|p| p.to_string()), "index": i })),
+            "follow": h.follow,
         })
     }
 
@@ -474,6 +481,8 @@ pub enum Move {
 #[serde(rename_all = "snake_case")]
 pub enum Ev {
     Pick(u32, To),
+    /// The cursor rests on a thing of a tree or table (`follow`).
+    Point(u32, To),
     Press(String, Option<String>),
     Choose(String, u32),
     Answer(Option<u32>),
@@ -561,6 +570,11 @@ impl<P: Preview> Open<P> {
             Ok(Next::Reply(text)) => json!({ "next": "reply", "text": text }),
             // Another file's preview at a place in it: the page opens it in a window of its own.
             Ok(Next::Open(path, state)) => json!({ "next": "open", "path": path, "state": String::from_utf8_lossy(&state) }),
+            // Only what is there, and not only in the cloud; the page shows it in a pane.
+            Ok(Next::Show(path)) if path.exists() && crate::here(&path).is_ok() && path.to_str().is_some() => {
+                json!({ "next": "show", "path": path.to_str(), "dir": path.is_dir() })
+            }
+            Ok(Next::Show(_)) => json!({ "next": "same" }),
             Err(Error::Capped(_) | Error::Stopped) => json!({ "next": "view", "view": self.view() }),
             Err(e) => return Err(e.to_string()),
         })
@@ -671,6 +685,7 @@ impl<P: Preview> Open<P> {
 fn event(ev: &Ev) -> Event<'_> {
     match ev {
         Ev::Pick(b, t) => Event::Pick(*b, (*t).into()),
+        Ev::Point(b, t) => Event::Point(*b, (*t).into()),
         Ev::Press(id, text) => Event::Press(id, text.as_deref()),
         Ev::Choose(id, o) => Event::Choose(id, *o),
         Ev::Answer(o) => Event::Answer(*o),
@@ -704,12 +719,12 @@ fn usable(suggested: &str, built_in: bool) -> Option<String> {
 /// has moved to the blocks yet), else `{ arm: "blocks" | "web", id, view, help }` (`help`: the keys F1 lists). Each
 /// part of #1325 adds its arm to `Session`.
 #[tauri::command]
-pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, height: Option<u32>, state: Option<String>, ctx: tauri::State<'_, crate::Ctx>) -> Res<Value> {
+pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, height: Option<u32>, state: Option<String>, beside: Option<PathBuf>, ctx: tauri::State<'_, crate::Ctx>) -> Res<Value> {
     crate::here(&path)?;
     let (index, picking) = (ctx.index.clone(), ctx.pick.is_some());
     crate::blocking(move || {
         let files = Files::path(path);
-        let offer = Offer::desktop(coxswain_core::i18n::language(), width.unwrap_or(0), height.unwrap_or(0));
+        let offer = Offer::desktop(coxswain_core::i18n::language(), width.unwrap_or(0), height.unwrap_or(0)).beside(beside.filter(|d| d.is_dir() && crate::here(d).is_ok()));
         // `state`: a place in the file to open at (a Find hit's game, a game another preview found).
         let mut host = Host::<Session>::open_at(files, &kind, offer, state.as_deref().map(str::as_bytes), Instant::now()).map_err(|e| e.to_string())?;
         // A games session: the search helper for Find this position; nothing saved while picking.
@@ -865,6 +880,9 @@ mod tests {
             out.block(7, 0, Block::Text { lines: Count::AtLeast(5), language: 999, wrap: false, header: Some(999) });
             out.block(8, 0, Block::Note { lines: note..note + 1 }); // no container names it
             out.head.focus = Some((2, Target::Item(self.at)));
+            out.head.reveal = 1;
+            out.head.cursor = Some((9, Some(1 << 60), 2));
+            out.opens.push(p::Open { block: 9, parent: None, index: 0, node: 1 << 60, children: 3 });
             out.state.push(self.at as u8);
             let _ = &self.files;
         }
@@ -1003,6 +1021,10 @@ mod tests {
         assert_eq!(b[7]["count"], json!({ "n": 5, "exact": false }));
         assert!(b[8..].iter().all(Value::is_null), "blocks no container names are not drawn");
         assert_eq!(v["focus"], json!({ "block": 2, "target": { "item": 0 } }));
+        // Node ids as strings, as nodes go to the page: none cut to a float (#1358).
+        assert_eq!(v["opens"][0]["node"], json!((1u64 << 60).to_string()));
+        assert_eq!(v["cursor"], json!({ "block": 9, "parent": (1u64 << 60).to_string(), "index": 2 }));
+        assert_eq!(v["reveal"], 1);
     }
 
     #[test]

@@ -14,7 +14,7 @@
   import Dialogs from "./Dialogs.svelte";
   import Duplicates from "./Duplicates.svelte";
   import Space from "./Space.svelte";
-  import { BomView, ProvenanceView, GoView } from "./views.js";
+  import { GoView } from "./views.js";
   import BlocksWindow from "./BlocksWindow.svelte";
   import Editor from "./Editor.svelte";
   import Compare from "./Compare.svelte";
@@ -997,7 +997,7 @@
   });
 
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-  /** The games window (`blocks`), shown, or kept under the Compare of a change it proposed. */
+  /** A preview's window (`blocks`: games, a BOM, provenance), shown, or kept under the Compare of a change it proposed. */
   const blocksModal = $derived(ui.modal?.kind === "blocks" ? ui.modal : ui.modal?.back?.kind === "blocks" ? ui.modal.back : null);
 </script>
 
@@ -1121,14 +1121,12 @@
 <Dialogs bind:this={dialogs} />
 {#if ui.modal?.kind === "dupes"}<Duplicates />{/if}
 {#if ui.modal?.kind === "space"}<Space />{/if}
-{#if ui.modal?.kind === "bom" && BomView}<BomView path={ui.modal.path} full />{/if}
-<!-- A games window stays open under the difference a change it proposed shows (`back`), so its
-     session hears Save or Discard. -->
-{#if blocksModal}{#key `${blocksModal.path}|${blocksModal.state ?? ""}`}<BlocksWindow path={blocksModal.path} any={blocksModal.any} at={blocksModal.state} />{/key}{/if}
+<!-- A preview's window of its own (games, a BOM, provenance). A games window stays open under
+     the difference a change it proposed shows (`back`), so its session hears Save or Discard. -->
+{#if blocksModal}{#key `${blocksModal.path}|${blocksModal.file ?? blocksModal.any ?? ""}|${blocksModal.state ?? ""}`}<BlocksWindow path={blocksModal.path} any={blocksModal.any} kind={blocksModal.file} at={blocksModal.state} />{/key}{/if}
 {#if ui.modal?.kind === "editor"}{#key ui.modal}<Editor />{/key}{/if}
 {#if ui.modal?.kind === "compare"}{#key ui.modal}<Compare />{/key}{/if}
 {#if ui.modal?.kind === "go" && GoView}<GoView path={ui.modal.path} full />{/if}
-{#if ui.modal?.kind === "provenance" && ProvenanceView}<ProvenanceView path={ui.modal.path} full />{/if}
 {#if ui.modal?.kind === "settings"}<Settings />{/if}
 {#if ui.modal?.kind === "setup"}<SetupSearch />{/if}
 {#if ui.modal?.kind === "guide"}<Guide />{/if}

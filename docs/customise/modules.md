@@ -55,7 +55,7 @@ in as much as by the next file.
 | [Diagrams](../previews/diagrams.md) | `diagrams` | Graphviz, Mermaid, PlantUML, D2, ditaa, Svgbob, Pikchr, nomnoml, WaveDrom, Vega, DBML, ERD, bytefield, draw.io | Viz.js, Mermaid; dot, plantuml, d2, drawio, Kroki |
 | [OpenSCAD](../previews/openscad.md) | `openscad` | `.scad` models | openscad |
 | [KiCad](../previews/kicad.md) | `kicad` | Schematics and boards | kicad-cli |
-| [Data files](../previews/data.md) | `data` | Spreadsheets, SQLite, dBase, Parquet, DuckDB, property lists, certificates | SheetJS, rusqlite, parquet, hyparquet, plist, x509-parser; duckdb |
+| [Data files](../previews/data.md) | `data` | Spreadsheets, SQLite, dBase, Parquet, DuckDB, property lists, certificates | rusqlite, parquet, hyparquet, plist, x509-parser; duckdb |
 | [Media and files](../previews/media.md) | `media` | Pictures, video, sound, HEIF, camera raw, fonts | lofty, kamadak-exif; ffmpeg, ImageMagick |
 | [Old pictures and files](../previews/old-formats.md) | `old_formats` | TIFF, TGA, Netpbm, DDS, HDR, EXR, QOI, JPEG XL and the like; tracker music | image, jxl-oxide |
 | [Geodata](../previews/geodata.md) | `geodata` | Shapefiles, GeoJSON, KML, GPX and the rest of GDAL's vector formats | GDAL |
@@ -150,7 +150,7 @@ Its libraries are left out of the program with it, and with them what else uses 
 | `documents` | pdf-extract, mail-parser, cfb | mammoth, Asciidoctor.js | Find, Ask and *Make searchable* read no PDF, mail or Outlook message; a `.mbox` no longer opens like a folder |
 | `office` | | pptx-to-html, JSZip | |
 | `diagrams` | | Mermaid, Viz.js, draw.io's viewer | Mermaid blocks in Markdown stay code |
-| `data` | parquet; in the desktop app x509-parser, plist | SheetJS, hyparquet | |
+| `data` | parquet; in the desktop app x509-parser, plist | hyparquet | |
 | `media` | lofty; in the desktop app kamadak-exif | | Transcribe does not know a recording's length beforehand |
 | `old_formats` | jxl-oxide, `image`'s old formats | | Compare shows no TIFF or other old picture side by side |
 | `neural_networks` | | Netron | |
@@ -165,8 +165,8 @@ A module left out also takes its own code along, the readers and viewers only it
 | `kicad` | KiCad's runs | *Export from KiCad* |
 | `geodata` | GDAL's runs, the GPX map and geodata's facts | *Convert geodata* |
 | `neural_networks` | the readers of ONNX, TensorFlow Lite, Core ML and Keras models; the desktop app's Netron view | a model's facts in the preview and in F3 |
-| `bom` | the BOM reader, its ratings and both apps' BOM viewers | the BOM a provenance statement carries does not open from its viewer |
-| `provenance` | the attestation reader, its checks and both apps' provenance viewers | |
+| `bom` | the BOM reader, its ratings and both apps' BOM views | the BOM a provenance statement carries does not open from its view |
+| `provenance` | the attestation reader, its checks and both apps' provenance views | |
 | `disk_images` | disk images' facts and their reading with 7-Zip | a disk image, a CHM help file or a CBR comic no longer opens like a folder, in an archive neither |
 | `old_formats` | the readers of Amiga IFF, PCX, XPM, XBM and Photoshop pictures and of tracker modules | |
 | `data` | the tables of a SQLite database, a dBase table or a Parquet file | |

@@ -157,8 +157,8 @@ pub struct Button<'s> {
     pub prompt: Text<'s>,
     /// The line the prompt starts with (the value now, to change); may be empty.
     pub value: Text<'s>,
-    /// What the button does, in a sentence: the desktop app's tooltip (the terminal app shows
-    /// the label only); may be empty.
+    /// What the button does, in a sentence: the desktop app's tooltip and F1's list (the
+    /// terminal app's blocks show the label only); may be empty (#1358).
     pub tip: Text<'s>,
 }
 
@@ -172,6 +172,18 @@ pub struct Node {
     /// One value per column of the tree: a range of [`Arena::texts`].
     pub cells: Range<u32>,
     pub children: Count,
+}
+
+/// A tree node the app opens when the view's [`Head::reveal`] changes, with where it sits: its
+/// parent (none: a root), its index among the parent's children, and its children's count. The
+/// node's id is `node`; `block` is the tree's block id (#1358).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Open {
+    pub block: u32,
+    pub parent: Option<u64>,
+    pub index: u64,
+    pub node: u64,
+    pub children: u64,
 }
 
 /// Whether a grid's things sit in its cells (chess, a calendar) or on its points (Go, xiangqi).
@@ -328,6 +340,15 @@ pub struct Head<'s> {
     pub ask: Option<Ask<'s>>,
     /// A line for the status bar; may be empty.
     pub status: Text<'s>,
+    /// When this changes from the last view, the app opens [`Arena::opens`] and puts a tree's
+    /// cursor at [`Head::cursor`]: the session reveals a node (#1358). The same number in the next
+    /// view leaves what the user opened and closed as it is.
+    pub reveal: u32,
+    /// A tree's cursor, applied with `reveal`: the tree's block id, the node's parent and index.
+    pub cursor: Option<(u32, Option<u64>, u64)>,
+    /// The app sends [`super::Event::Point`] when a tree's or a table's cursor moves (after a
+    /// short pause): the details follow the cursor (#1358).
+    pub follow: bool,
 }
 
 /// What a chunk holds; the content itself is in the arena's vectors.
@@ -382,6 +403,8 @@ pub struct Arena<'s> {
     pub rows: Vec<Range<u32>>,
     pub nodes: Vec<Node>,
     pub hits: Vec<u64>,
+    /// Tree nodes to open, with [`Head::reveal`].
+    pub opens: Vec<Open>,
     /// Marks on fetched things (search hits, the selected row).
     pub marks: Vec<(Target, Marks)>,
     /// Texts made for this view, by byte range ([`Text::Made`]).
@@ -424,6 +447,7 @@ impl<'s> Arena<'s> {
             mut nodes,
             mut hits,
             mut marks,
+            mut opens,
             mut made,
             head: _,
             got: _,
@@ -440,6 +464,7 @@ impl<'s> Arena<'s> {
         nodes.clear();
         hits.clear();
         marks.clear();
+        opens.clear();
         made.clear();
         state.clear();
         Arena {
@@ -460,6 +485,7 @@ impl<'s> Arena<'s> {
             nodes,
             hits,
             marks,
+            opens,
             made,
             head: Head::default(),
             got: Got::None,

@@ -123,8 +123,6 @@ pub mod state;
 mod stop;
 pub mod store;
 pub mod terminals;
-#[cfg(feature = "data")]
-pub mod tables;
 mod tar_index;
 pub mod termux;
 pub mod tools;

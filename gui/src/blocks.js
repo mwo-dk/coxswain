@@ -229,6 +229,22 @@ export function treeList(rootCount, open, kids) {
   };
 }
 
+/** What the line for a file a session asks for (`pick_file`) starts as: the file under the other
+ *  pane's cursor, unless that is a folder or the file previewed. */
+export function pickStart(other, previewed) {
+  return other && !other.is_dir && other.path !== previewed ? other.path : "";
+}
+
+/** The row of a tree's node by its parent (null: a root) and index, in `treeList`'s list; -1
+ *  while a branch above it is closed (#1358). */
+export function rowOf(t, parent, index) {
+  for (let k = 0; k < t.segs.length; k++) {
+    const s = t.segs[k];
+    if (s.parent === parent && s.from <= index && index < s.to) return t.starts[k] + index - s.from;
+  }
+  return -1;
+}
+
 /** The bytes as hex lines of 16: `[offset, hex, text]`. */
 export function hexLines(bytes, start) {
   const out = [];

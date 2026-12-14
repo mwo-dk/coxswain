@@ -35,6 +35,7 @@ enum Owned {
     Query(Option<u32>, String),
     Follow(String),
     Picked(Option<u32>),
+    Point(u32, Target),
     Tick,
     Message(String),
 }
@@ -43,6 +44,7 @@ impl Owned {
     fn of(e: Event<'_>) -> Owned {
         match e {
             Event::Pick(b, t) => Owned::Pick(b, t),
+            Event::Point(b, t) => Owned::Point(b, t),
             Event::Press(id, line) => Owned::Press(id.into(), line.map(Into::into)),
             Event::Choose(id, o) => Owned::Choose(id.into(), o),
             Event::Answer(a) => Owned::Answer(a),
@@ -59,6 +61,7 @@ impl Owned {
     fn event(&self) -> Event<'_> {
         match self {
             Owned::Pick(b, t) => Event::Pick(*b, *t),
+            Owned::Point(b, t) => Event::Point(*b, *t),
             Owned::Press(id, line) => Event::Press(id, line.as_deref()),
             Owned::Choose(id, o) => Event::Choose(id, *o),
             Owned::Answer(a) => Event::Answer(*a),
