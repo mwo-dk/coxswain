@@ -393,7 +393,9 @@
         </Rows>
       {/if}
     {:else if b.type === "grid"}
-      <div class="grid {board}" class:points={b.points} style:--light={colours[0]} style:--dark={colours[1]} style:grid-template-columns="{b.row_labels.length ? 'auto ' : ''}repeat({b.columns}, {board === 'cards' ? 'auto' : 'var(--cell)'})">
+      <!-- A game's board takes the width it is given, as the games view's did. -->
+      <div class="gridbox" class:fill={board && board !== "cards"}>
+      <div class="grid {board}" class:points={b.points} style:--cols={b.columns + (b.row_labels.length ? 1 : 0)} style:--light={colours[0]} style:--dark={colours[1]} style:grid-template-columns="{b.row_labels.length ? 'auto ' : ''}repeat({b.columns}, {board === 'cards' ? 'auto' : 'var(--cell)'})">
         {#if b.column_labels.length}
           {#each b.column_labels as l, j (j)}<span class="glabel" style:grid-row="1" style:grid-column={j + 1 + gx}>{l}</span>{/each}
         {/if}
@@ -432,9 +434,11 @@
           <!-- Over the cells: placed in the grid's own tracks, past the labels. -->
           <svg class="arrows" viewBox="0 0 {b.columns} {b.rows}" preserveAspectRatio="none" aria-hidden="true"
             style:grid-column="{1 + gx} / span {b.columns}" style:grid-row="{1 + gy} / span {b.rows}">
-            {#each b.arrows as [c0, r0, c1, r1, tint], i (i)}<line class={tintClass(tint)} x1={c0 + 0.5} y1={r0 + 0.5} x2={c1 + 0.5} y2={r1 + 0.5} />{/each}
+            <defs><marker id="head-{b.id}" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="3" markerHeight="3" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke" /></marker></defs>
+            {#each b.arrows as [c0, r0, c1, r1, tint], i (i)}<line class={tintClass(tint)} x1={c0 + 0.5} y1={r0 + 0.5} x2={c1 + 0.5} y2={r1 + 0.5} marker-end="url(#head-{b.id})" />{/each}
           </svg>
         {/if}
+      </div>
       </div>
     {:else if b.type === "buttons"}
       <div class="buttons">
@@ -509,7 +513,8 @@
   .steps, .buttons { display: flex; gap: 0.4em; align-items: center; flex-wrap: wrap; }
   .page { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
   .grid { --cell: 2.4em; display: grid; width: max-content; border: 1px solid var(--border-fg); }
-  .grid.chess, .grid.draughts, .grid.shogi, .grid.xiangqi { --cell: 3em; }
+  .gridbox.fill { container-type: inline-size; width: 100%; }
+  .grid.chess, .grid.draughts, .grid.shogi, .grid.xiangqi { --cell: clamp(1.8em, calc((100cqi - 2.5em) / var(--cols)), 5em); }
   .gcell { all: unset; position: relative; width: var(--cell); height: var(--cell); display: flex; align-items: center; justify-content: center; cursor: pointer; }
   .gcell.dark { background: color-mix(in srgb, currentColor 15%, transparent); }
   .grid.points .gcell { background: linear-gradient(currentColor, currentColor) center / 1px 100% no-repeat, linear-gradient(currentColor, currentColor) center / 100% 1px no-repeat; }
