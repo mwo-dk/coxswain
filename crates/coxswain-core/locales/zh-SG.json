@@ -2058,7 +2058,7 @@
  "feature.office.try5": "按 {open} 在它的程序中打开该文件。",
  "feature.old_formats.a1": "终端只有字符单元格。{properties} 和 {view} 会说明图片的信息：格式、像素尺寸、颜色、页数和图层。桌面版的预览会把它画出来。",
  "feature.old_formats.a2": "在 .mbox 上按 {open} 会像文件夹一样打开它，每封邮件是一个只读的 .eml 文件。桌面版的预览会显示光标所在的邮件；{copy} 可把邮件复制出来。",
- "feature.old_formats.a3": "在桌面版的预览中，图片上方“第 1 页，共 24 页”两侧的 ‹ 和 › 按钮。多页的 TIFF 也有同样的按钮。",
+ "feature.old_formats.a3": "在预览中，两个应用都一样：图片上方是“第 1 页，共 24 页”，按右方向键或 Page Down 翻到下一页。桌面版还有 ‹ 和 › 按钮，和多页的 TIFF 一样。",
  "feature.old_formats.q1": "为什么终端版不显示图片？",
  "feature.old_formats.q2": "如何阅读邮箱中的一封邮件？",
  "feature.old_formats.q3": "漫画的下一页在哪里？",
@@ -3224,12 +3224,6 @@
  "place.pictures": "图片",
  "place.system": "系统",
  "place.videos": "视频",
- "preview.archive": {
-  "other": "{n} 个项目 · Ctrl+E 解压到另一个窗格"
- },
- "preview.archive_more": {
-  "other": "{n}+ 个项目 · Ctrl+E 解压到另一个窗格"
- },
  "preview.attachments": "附件",
  "preview.built_with_errors": "构建时出错，第一个错误",
  "preview.ca": "{name}（CA）",
@@ -3242,7 +3236,6 @@
   "other": "{n} 列"
  },
  "preview.comic_empty": "这本漫画里没有图片。",
- "preview.comic_open": "{key} 可像文件夹一样打开它：把页面复制到另一个面板。",
  "preview.command_output": "命令输出",
  "preview.contents": "内容",
  "preview.contents_value": "{folders}，{files}",
@@ -5606,5 +5599,14 @@
  "pdf.not_drawn": "无法绘制此页。",
  "feature.preview_documents.try5": "终端应用程序：在 PDF 上按 {view} 会以全屏打开其页面。“图片”标签绘出每一页，“文字”标签显示其文字；左右键翻页，“前往页面”在 {action_menu} 中。",
  "pdf.not_read": "无法读取此页。",
- "pdf.bytes": "字节"
+ "pdf.bytes": "字节",
+ "preview.archive_waits": "大型压缩归档：只有在你要求时才读取其列表，因为这需要解压整个归档。",
+ "preview.archive_list": "列出内容",
+ "preview.archive": {
+  "other": "{n} 个项目 · Ctrl+E 解压到另一个窗格"
+ },
+ "preview.archive_more": {
+  "other": "{n}+ 个项目 · Ctrl+E 解压到另一个窗格"
+ },
+ "preview.comic_open": "{key} 可像文件夹一样打开它：把页面复制到另一个面板。"
 }

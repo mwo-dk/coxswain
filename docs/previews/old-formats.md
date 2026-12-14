@@ -33,12 +33,13 @@ and in the terminal app in **Properties** (**Alt+Enter**) and **F3**.
    the message or the table, and the facts under it.
 3. Terminal app: press **Alt+Enter** for **Properties**, which lists the facts, or **F3**, which
    shows them (and a module's sample names, a message's text) in its built-in viewer; **h**
-   there shows the file itself.
+   there shows the file itself. A comic's **F3** shows it page by page, and a mailbox's its
+   messages as a tree, full screen ([Comics](#comics)).
 4. A mailbox or a comic: **Enter** opens it like a folder, in both apps.
 
 | Key | Desktop app | Terminal app |
 |---|---|---|
-| **Space** / **F3** | Shows or hides the preview | **F3**: the facts, a table or a message as text in the built-in viewer |
+| **Space** / **F3** | Shows or hides the preview | **F3**: the facts, a table or a message as text in the built-in viewer; a comic page by page, a mailbox's messages as a tree |
 | **Alt+Enter** | **Properties**, with the facts | The same |
 | **Enter** | A `.mbox` or `.cbz` opens like a folder; anything else opens in its program | The same |
 | **F5** | Copies a message or a page out of the mailbox or comic | The same |
@@ -53,8 +54,8 @@ and in the terminal app in **Properties** (**Alt+Enter**) and **F3**.
 | Amiga IFF `.iff` `.lbm` `.ilbm` | The picture (ILBM with HAM6, HAM8 and Extra Half-Brite, and Deluxe Paint's PBM) | Format, size in pixels, colours |
 | PCX `.pcx`, X11 `.xpm` `.xbm` | The picture | Format, size in pixels, colours |
 | Photoshop `.psd` `.psb` | The flattened picture | Format, size in pixels, colour mode, layers |
-| Comics `.cbz` | One page at a time, with ‹ and › | Pages |
-| Mailboxes `.mbox` | Its messages, listed | Messages |
+| Comics `.cbz` | One page at a time, *‹ Page 1 of 24 ›* (in the terminal app too) | Pages |
+| Mailboxes `.mbox` | Its messages, as a tree (in the terminal app too) | Messages |
 | Outlook `.msg` | Subject, from, to, date, attachments and the text | – |
 | dBase `.dbf` | Its fields and first 200 records as a table | Format, rows, fields, code page, last changed |
 | Tracker music `.mod` `.xm` `.s3m` `.it` | The instrument and sample names | Format, title, channels, patterns, instruments, samples, length, made with |
@@ -88,15 +89,22 @@ Pictures of more than 64 million pixels, and files over 256 MB, say *too large t
 
 ## Comics
 
-A `.cbz` is a zip of pictures. The preview shows its first page, *Page 1 of 24* above it with
-**‹** and **›**, and under it *Enter opens it like a folder: copy its pages out to the other
-panel.* The pages are its pictures in the order of their names (`2.jpg` before `10.jpg`), and
-each is read out of the comic into memory when it is shown, with no copy on the disk (a page
-that cannot be read so, a locked one or one over 64 MB, is copied out as before). **Enter** opens it like any zip
+A `.cbz` is a zip of pictures. The preview shows it page by page, in [blocks](blocks.md), in
+both apps: *‹ Page 1 of 24 ›* above the page; **→** or **PgDn** turns to the next page,
+**←** or **PgUp** to the one before, **Home** and **End** to the first and the last (the
+desktop app also has the **‹** and **›** buttons). The terminal app draws the page in half
+blocks, two pixels a cell. The pages are its pictures in the order of their names (`2.jpg`
+before `10.jpg`), and each is read out of the comic into memory when it is shown, with no copy
+on the disk; a page over 32 MB is made a smaller PNG (4,096 pixels a side at most), one over
+64 MB or 16,384 pixels a side says it is too large, and a locked one says *This file is locked
+with a password.* with the button *Enter the password*. The status line says *Enter opens it
+like a folder: copy its pages out to the other panel.* PNG, JPEG, GIF and WebP pages
+are shown as they are; a page in another kind of picture (TIFF, BMP and the other old formats) is
+made a PNG first. **Enter** opens it like any zip
 ([Archives as folders](../files/archives.md)): **F5** copies pages out, and pages copied in are
 added. A `.cbr` (RAR) opens like a disk image, with 7-Zip ([Disk images](../files/disk-images.md)).
 
-![The desktop app with rocket-comic.cbz under the cursor: the preview pane shows Page 2 of 3 between the ‹ and › buttons, the comic's second page under it, and the line Enter opens it like a folder](../screenshots/gui-comic.png)
+<!-- screenshot: gui-comic.png: the desktop app (Cyber) with rocket-comic.cbz under the cursor: the preview pane shows ‹ Page 2 of 3 › and the comic's second page under it -->
 
 ## Mailboxes
 
@@ -107,9 +115,8 @@ preview shows the message under the cursor as any `.eml` ([Documents](documents.
 **F5** copies messages out (one `.eml` each), and **Ctrl+E** on the mailbox unpacks all of them
 into a folder. Nothing is ever written into it: the panel's title says *[Read-only]*, and a
 copy into it says *Read-only: Coxswain never writes into a disk image, a CHM help file, a CBR
-comic, a mailbox or a container image. Copy its files out instead.* The preview of the mailbox itself lists its
-messages, under *Enter opens it like a folder, read-only: copy files out of it to the other
-panel.*
+comic, a mailbox or a container image. Copy its files out instead.* The preview of the mailbox itself shows its
+messages as a tree, as an archive's ([Archives](media.md#archives)).
 
 ## Outlook messages
 

@@ -42,6 +42,12 @@ const SLACK: u64 = 4096;
 ///   call for each scenario; the preview itself was the platform's viewer. The preview's pager
 ///   (#1354) is held to it, and to being flat: page 2,000 costs no more than page 1 plus the page
 ///   index made at open. Items: pages given (the baseline), pages read (the pager).
+/// - solid-7z, tar-zst (#1353): a solid 7z and a `tar.zst` of `SMALL_FILES` files in nested
+///   folders, the same browse path as the zip's, counted the same way.
+/// - zip-preview, solid-7z-preview, tar-zst-preview: the archive preview (#1353,
+///   `preview::archive`) over a copy of the same file (nothing kept from the old path's
+///   reading), through the preview contract, counted on its own handle (`Files::work`): bytes
+///   read, entries decoded (a tar's headers) and rows given. Held to the old path's counts.
 /// - pgn: the games table (`chess::Library`), which reads every game at open on its own thread.
 ///   Items: games read, rows made, games parsed. Taken before #862 (bragd-gamefiles), and taken
 ///   again after it.
@@ -50,6 +56,21 @@ const BASELINE: &[(&str, &str, u64, u64)] = &[
     ("zip", "open", 15489405, 201205),
     ("zip", "scroll", 15489521, 251206),
     ("zip", "end", 15489637, 251206),
+    ("zip-preview", "open", 15489405, 201205),
+    ("zip-preview", "scroll", 15489521, 251206),
+    ("zip-preview", "end", 15489637, 251206),
+    ("solid-7z", "open", 65480, 13022),
+    ("solid-7z", "scroll", 65601, 18023),
+    ("solid-7z", "end", 65722, 18023),
+    ("solid-7z-preview", "open", 65480, 13022),
+    ("solid-7z-preview", "scroll", 65601, 18023),
+    ("solid-7z-preview", "end", 65722, 18023),
+    ("tar-zst", "open", 231683, 13022),
+    ("tar-zst", "scroll", 231804, 18023),
+    ("tar-zst", "end", 231925, 18023),
+    ("tar-zst-preview", "open", 231683, 13022),
+    ("tar-zst-preview", "scroll", 231804, 18023),
+    ("tar-zst-preview", "end", 231925, 18023),
     ("pdf-flat-xref-table", "open", 710046, 1),
     ("pdf-flat-xref-table", "scroll", 1420092, 22),
     ("pdf-flat-xref-table", "end", 2130138, 2022),
@@ -89,6 +110,7 @@ fn previews_cost_no_more_than_their_baseline() {
     let _gone = Gone(dir.clone());
     let mut got = vec![];
     zip(&dir, &mut got);
+    small_archives(&dir, &mut got);
     pdf(&dir, &mut got);
     pgn(&dir, &mut got);
 
@@ -291,7 +313,126 @@ fn zip(dir: &Path, got: &mut Vec<(String, String, u64, u64)>) {
     // Jump to the end: the last screen, from the listing made.
     assert_eq!(largest[largest.len() - 1].name, format!("file{:05}.txt", LARGEST - 1));
     m.take("zip", "end", got);
-    std::fs::remove_file(&path).unwrap();
+    // The preview over the same zip, read anew.
+    let again = dir.join("four-gb-preview.zip");
+    std::fs::rename(&path, &again).unwrap();
+    let largest = archive_preview(&again, "zip-preview", "largest", got);
+    assert_eq!(largest, LARGEST as u64);
+    // A tripwire beside the counts, for a cost they miss (a copy, the tree made at open): the
+    // preview's three scenarios against the browse path's, both with the zip's list kept.
+    coxswain_core::assert_costs_at_most(
+        1.25,
+        || {
+            let (root, _) = coxswain_core::archive::listing(&again, "").unwrap();
+            let (largest, _) = coxswain_core::archive::listing(&again, "largest").unwrap();
+            assert!(root.len() > SCREEN && largest.len() > LARGEST);
+        },
+        || assert_eq!(archive_preview(&again, "zip-timed", "largest", &mut vec![]), LARGEST as u64),
+    );
+    std::fs::remove_file(&again).unwrap();
+}
+
+/// The archive preview (`preview::archive`) driven as an app drives it, through the preview
+/// contract, with every count on its own handle: open (the first screen of the top), scroll
+/// (the rest of the top to the folder `largest`, then 20 screens down it) and the last screen
+/// of that folder. Its count of entries.
+fn archive_preview(path: &Path, file: &str, largest: &str, got: &mut Vec<(String, String, u64, u64)>) -> u64 {
+    use coxswain_core::preview::archive::Archive;
+    use coxswain_core::preview::{Arena, Block, Files, Offer, Preview, Want};
+    let files = Files::path(path);
+    let take = |scenario: &str, got: &mut Vec<(String, String, u64, u64)>| got.push((file.into(), scenario.into(), files.work().bytes(), files.work().items()));
+    let (mut a, _) = Archive::open(files.clone(), "archive", &Offer::terminal("en-GB", 80, 24), None).unwrap();
+    let mut v = Arena::default();
+    a.view(&mut v);
+    let (tree, rev, roots) = v
+        .blocks
+        .iter()
+        .find_map(|b| match &b.block {
+            Block::Tree { roots, .. } => Some((b.id, b.revision, roots.get())),
+            _ => None,
+        })
+        .expect("a tree");
+    // Each node of a screen: its name, id and count of children.
+    let screen = |a: &mut Archive, parent: Option<u64>, from: u64, n: u64| -> Vec<(String, u64, u64)> {
+        a.fetch(tree, rev, Want::Children(parent, from..from + n)).unwrap();
+        let mut c = Arena::default();
+        a.chunk(&mut c);
+        c.nodes.iter().map(|n| (c.str(&c.spans[n.label.start as usize].text).to_string(), n.id, n.children.get())).collect()
+    };
+    let first = screen(&mut a, None, 0, SCREEN as u64);
+    assert!(first.len() == SCREEN.min(roots as usize), "{file}: a screen of the top");
+    take("open", got);
+    let rest = screen(&mut a, None, SCREEN as u64, roots.saturating_sub(SCREEN as u64));
+    let &(_, id, count) = first.iter().chain(&rest).find(|n| n.0 == largest).expect("the largest folder");
+    for s in 0..=SCREENS {
+        let shown = screen(&mut a, Some(id), (s * SCREEN) as u64, SCREEN as u64);
+        assert_eq!(shown[1].0, format!("file{:05}.txt", s * SCREEN + 1), "{file}");
+    }
+    take("scroll", got);
+    let last = screen(&mut a, Some(id), count - SCREEN as u64, SCREEN as u64);
+    assert_eq!(last[SCREEN - 1].0, format!("file{:05}.txt", count - 1), "{file}");
+    take("end", got);
+    count
+}
+
+// ---- A solid 7z and a tar.zst --------------------------------------------------------------
+
+/// Folders `d00`..`d19` of `SMALL_EACH` files, and `largest/` of `SMALL_LARGEST`.
+const SMALL_EACH: usize = 400;
+const SMALL_LARGEST: usize = 5_000;
+const SMALL_FILES: usize = 20 * SMALL_EACH + SMALL_LARGEST;
+
+/// Every file of the small archives: its name and bytes.
+fn small_files() -> impl Iterator<Item = (String, Vec<u8>)> {
+    let nested = (0..20).flat_map(|d| (0..SMALL_EACH).map(move |k| (format!("d{d:02}/g{}/n{k:04}.txt", k % 4), format!("{d} {k}\n").into_bytes())));
+    nested.chain((0..SMALL_LARGEST).map(|k| (format!("largest/file{k:05}.txt"), format!("largest {k}\n").into_bytes())))
+}
+
+/// A solid 7z (one stream for every file, as 7-Zip makes them) and a `tar.zst`, each listed by
+/// the panel's browse path, then previewed on a copy.
+fn small_archives(dir: &Path, got: &mut Vec<(String, String, u64, u64)>) {
+    let seven = dir.join("solid.7z");
+    let mut w = sevenz_rust2::ArchiveWriter::create(&seven).unwrap();
+    let (entries, readers): (Vec<_>, Vec<_>) = small_files()
+        .map(|(name, bytes)| {
+            let mut e = sevenz_rust2::ArchiveEntry::new_file(&name);
+            e.size = bytes.len() as u64;
+            (e, sevenz_rust2::SourceReader::new(std::io::Cursor::new(bytes)))
+        })
+        .unzip();
+    w.push_archive_entries(entries, readers).unwrap();
+    w.finish().unwrap();
+    let zst = dir.join("small.tar.zst");
+    let mut plain = tar::Builder::new(vec![]);
+    for (name, bytes) in small_files() {
+        let mut h = tar::Header::new_gnu();
+        h.set_size(bytes.len() as u64);
+        h.set_mode(0o644);
+        plain.append_data(&mut h, name, bytes.as_slice()).unwrap();
+    }
+    let plain = plain.into_inner().unwrap();
+    let mut packed = vec![];
+    ruzstd::encoding::compress(plain.as_slice(), &mut packed, ruzstd::encoding::CompressionLevel::Fastest);
+    std::fs::write(&zst, packed).unwrap();
+    for (path, file) in [(seven, "solid-7z"), (zst, "tar-zst")] {
+        let mut m = Meter::new();
+        let (root, _) = coxswain_core::archive::listing(&path, "").unwrap();
+        assert_eq!(root.iter().map(|e| e.name.as_str()).take(3).collect::<Vec<_>>(), ["..", "d00", "d01"], "{file}");
+        let entries = coxswain_core::archive::list(&path, usize::MAX).unwrap().0.len();
+        assert_eq!(entries, SMALL_FILES, "{file}");
+        m.items += entries as u64 + root.len() as u64;
+        m.take(file, "open", got);
+        let (largest, _) = coxswain_core::archive::listing(&path, "largest").unwrap();
+        assert_eq!(largest.len(), SMALL_LARGEST + 1, "{file}");
+        m.items += largest.len() as u64;
+        m.take(file, "scroll", got);
+        assert_eq!(largest[largest.len() - 1].name, format!("file{:05}.txt", SMALL_LARGEST - 1));
+        m.take(file, "end", got);
+        let again = dir.join(format!("preview-{}", path.file_name().unwrap().to_string_lossy()));
+        std::fs::rename(&path, &again).unwrap();
+        assert_eq!(archive_preview(&again, &format!("{file}-preview"), "largest", got), SMALL_LARGEST as u64);
+        std::fs::remove_file(&again).unwrap();
+    }
 }
 
 // ---- A 2,000-page PDF ----------------------------------------------------------------------

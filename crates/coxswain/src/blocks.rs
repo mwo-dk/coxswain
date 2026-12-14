@@ -410,6 +410,8 @@ pub struct Viewer {
     link: Option<String>,
     /// Whether the link's whole address fitted on screen when last drawn.
     link_fits: bool,
+    /// A button that asks the app itself (Settings, copy a line): the app takes it (`take_app`).
+    app: Option<coxswain_core::preview::AppAction>,
     /// The app's F1 key, as the key line names it.
     help_key: String,
     said: Option<String>,
@@ -443,6 +445,7 @@ impl Viewer {
             typing: None,
             link: None,
             link_fits: false,
+            app: None,
             help_key: "F1".into(),
             said: None,
             ticked: now(),
@@ -625,10 +628,16 @@ impl Viewer {
         let found = self.view.all_buttons().chain(pages.iter().flat_map(|p| p.all_buttons())).find(|b| b.id == id).cloned();
         match found {
             Some(b) if !b.enabled => {}
+            Some(b) if let Some(a) = coxswain_core::preview::AppAction::of(&b.id) => self.app = Some(a),
             Some(b) if !b.prompt.is_empty() => self.typing = Some(Typing::Prompt { button: b.id, prompt: b.prompt, value: String::new() }),
             Some(b) => self.send(Event::Press(&b.id, None)),
             None => {}
         }
+    }
+
+    /// What a button pressed asks the app itself to do, once.
+    pub fn take_app(&mut self) -> Option<coxswain_core::preview::AppAction> {
+        self.app.take()
     }
 
     /// The view's own question, when it asks one.

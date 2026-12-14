@@ -2237,7 +2237,7 @@
  "feature.office.try5": "Naciśnij {open}, aby otworzyć plik w jego programie.",
  "feature.old_formats.a1": "Terminal ma tylko komórki znaków. {properties} i {view} mówią, czym jest obraz: jego format, rozmiar w pikselach, kolory, strony i warstwy. Rysuje go podgląd aplikacji desktopowej.",
  "feature.old_formats.a2": "{open} na pliku .mbox otwiera go jak folder, każda wiadomość to jeden plik .eml, tylko do odczytu. Podgląd aplikacji desktopowej pokazuje wiadomość pod kursorem; {copy} kopiuje wiadomości na zewnątrz.",
- "feature.old_formats.a3": "W podglądzie aplikacji desktopowej, przyciskami ‹ i › obok Strona 1 z 24 nad obrazem. TIFF ze stronami ma te same przyciski.",
+ "feature.old_formats.a3": "W podglądzie, w obu aplikacjach: nad obrazem jest Strona 1 z 24, a strzałka w prawo lub Page Down przechodzi do następnej strony. Aplikacja desktopowa ma też przyciski ‹ i ›, jak TIFF ze stronami.",
  "feature.old_formats.q1": "Dlaczego aplikacja terminalowa nie pokazuje obrazu?",
  "feature.old_formats.q2": "Jak przeczytać jedną wiadomość ze skrzynki pocztowej?",
  "feature.old_formats.q3": "Gdzie jest następna strona komiksu?",
@@ -3383,18 +3383,6 @@
  "place.pictures": "Obrazy",
  "place.system": "System",
  "place.videos": "Wideo",
- "preview.archive": {
-  "few": "{n} wpisy · Ctrl+E rozpakowuje do drugiego panelu",
-  "many": "{n} wpisów · Ctrl+E rozpakowuje do drugiego panelu",
-  "one": "{n} wpis · Ctrl+E rozpakowuje do drugiego panelu",
-  "other": "{n} wpisu · Ctrl+E rozpakowuje do drugiego panelu"
- },
- "preview.archive_more": {
-  "few": "{n}+ wpisów · Ctrl+E rozpakowuje do drugiego panelu",
-  "many": "{n}+ wpisów · Ctrl+E rozpakowuje do drugiego panelu",
-  "one": "{n}+ wpisów · Ctrl+E rozpakowuje do drugiego panelu",
-  "other": "{n}+ wpisów · Ctrl+E rozpakowuje do drugiego panelu"
- },
  "preview.attachments": "Załączniki",
  "preview.built_with_errors": "Zbudowano z błędami: pierwszy z nich",
  "preview.ca": "{name} (CA)",
@@ -3410,7 +3398,6 @@
   "other": "{n} kolumny"
  },
  "preview.comic_empty": "W tym komiksie nie ma obrazów.",
- "preview.comic_open": "{key} otwiera go jak folder: skopiuj z niego strony do drugiego panelu.",
  "preview.command_output": "Wynik polecenia",
  "preview.contents": "Zawartość",
  "preview.contents_value": "{folders}, {files}",
@@ -5889,5 +5876,20 @@
  "pdf.not_drawn": "Nie udało się narysować tej strony.",
  "feature.preview_documents.try5": "Aplikacja terminalowa: {view} na pliku PDF otwiera jego strony na pełnym ekranie. Karta Obrazy rysuje każdą stronę, karta Tekst pokazuje jej słowa; Lewo i Prawo przewracają strony, a Przejdź do strony jest w {action_menu}.",
  "pdf.not_read": "Nie udało się odczytać tej strony.",
- "pdf.bytes": "Bajty"
+ "pdf.bytes": "Bajty",
+ "preview.archive_waits": "Duże skompresowane archiwum: jego lista jest czytana dopiero na żądanie, bo trzeba je wtedy całe rozpakować.",
+ "preview.archive_list": "Pokaż zawartość",
+ "preview.archive": {
+  "few": "{n} wpisy · Ctrl+E rozpakowuje do drugiego panelu",
+  "many": "{n} wpisów · Ctrl+E rozpakowuje do drugiego panelu",
+  "one": "{n} wpis · Ctrl+E rozpakowuje do drugiego panelu",
+  "other": "{n} wpisu · Ctrl+E rozpakowuje do drugiego panelu"
+ },
+ "preview.archive_more": {
+  "few": "{n}+ wpisów · Ctrl+E rozpakowuje do drugiego panelu",
+  "many": "{n}+ wpisów · Ctrl+E rozpakowuje do drugiego panelu",
+  "one": "{n}+ wpisów · Ctrl+E rozpakowuje do drugiego panelu",
+  "other": "{n}+ wpisów · Ctrl+E rozpakowuje do drugiego panelu"
+ },
+ "preview.comic_open": "{key} otwiera go jak folder: skopiuj z niego strony do drugiego panelu."
 }

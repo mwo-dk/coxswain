@@ -2137,7 +2137,7 @@
  "feature.office.try5": "Trykk {open} for å opne fila i programmet sitt.",
  "feature.old_formats.a1": "Ein terminal har berre teiknruter. {properties} og {view} fortel kva biletet er: formatet, storleiken i pikslar, fargane, sidene og laga. Førehandsvisinga i skrivebordsappen teiknar det.",
  "feature.old_formats.a2": "{open} på .mbox-fila opnar ho som ei mappe, med ei .eml-fil per melding, skriveverna. Førehandsvisinga i skrivebordsappen viser meldinga under markøren; {copy} kopierer meldingar ut.",
- "feature.old_formats.a3": "I førehandsvisinga i skrivebordsappen, med knappane ‹ og › ved sida av Side 1 av 24 over biletet. Ein TIFF med fleire sider har dei same knappane.",
+ "feature.old_formats.a3": "I førehandsvisinga, i begge appane: Side 1 av 24 står over biletet, og høgre pil eller Page Down går til neste side. Skrivebordsappen har òg knappane ‹ og ›, slik ein TIFF med fleire sider har.",
  "feature.old_formats.q1": "Kvifor viser ikkje terminalappen biletet?",
  "feature.old_formats.q2": "Korleis les eg éi melding i ei postkasse?",
  "feature.old_formats.q3": "Kvar er neste side i ein teikneserie?",
@@ -3277,14 +3277,6 @@
  "place.pictures": "Bilete",
  "place.system": "System",
  "place.videos": "Videoar",
- "preview.archive": {
-  "one": "{n} oppføring · Ctrl+E pakkar ut til det andre panelet",
-  "other": "{n} oppføringar · Ctrl+E pakkar ut til det andre panelet"
- },
- "preview.archive_more": {
-  "one": "{n}+ oppføringar · Ctrl+E pakkar ut til det andre panelet",
-  "other": "{n}+ oppføringar · Ctrl+E pakkar ut til det andre panelet"
- },
  "preview.attachments": "Vedlegg",
  "preview.built_with_errors": "Bygd med feil: den første",
  "preview.ca": "{name} (CA)",
@@ -3298,7 +3290,6 @@
   "other": "{n} kolonnar"
  },
  "preview.comic_empty": "Ingen bilete i denne teikneserien.",
- "preview.comic_open": "{key} opnar han som ei mappe: kopier sidene ut til det andre panelet.",
  "preview.command_output": "Kommandoutdata",
  "preview.contents": "Innhald",
  "preview.contents_value": "{folders}, {files}",
@@ -5693,5 +5684,16 @@
  "pdf.not_drawn": "Denne sida kunne ikkje teiknast.",
  "feature.preview_documents.try5": "Terminalappen: {view} på ein PDF opnar sidene i fullskjerm. Fana Bilete teiknar kvar side, fana Tekst gjev orda; Venstre og Høgre blar, og Gå til side finst i {action_menu}.",
  "pdf.not_read": "Denne sida kunne ikkje lesast.",
- "pdf.bytes": "Byte"
+ "pdf.bytes": "Byte",
+ "preview.archive_waits": "Eit stort komprimert arkiv: lista blir berre lesen når du ber om det, sidan det pakkar ut heile arkivet.",
+ "preview.archive_list": "Vis innhaldet",
+ "preview.archive": {
+  "one": "{n} oppføring · Ctrl+E pakkar ut til det andre panelet",
+  "other": "{n} oppføringar · Ctrl+E pakkar ut til det andre panelet"
+ },
+ "preview.archive_more": {
+  "one": "{n}+ oppføringar · Ctrl+E pakkar ut til det andre panelet",
+  "other": "{n}+ oppføringar · Ctrl+E pakkar ut til det andre panelet"
+ },
+ "preview.comic_open": "{key} opnar han som ei mappe: kopier sidene ut til det andre panelet."
 }

@@ -2187,7 +2187,7 @@
  "feature.office.try5": "Paspauskite {open}, kad atidarytumėte failą jo programoje.",
  "feature.old_formats.a1": "Terminalas turi tik simbolių langelius. {properties} ir {view} parodo, koks tai paveikslėlis: formatą, dydį pikseliais, spalvas, puslapius ir sluoksnius. Darbalaukio programos peržiūra jį nupiešia.",
  "feature.old_formats.a2": "{open} ant .mbox atveria jį kaip aplanką, kiekvienas laiškas yra vienas .eml failas, tik skaityti. Darbalaukio programos peržiūra rodo laišką po žymekliu; {copy} nukopijuoja laiškus.",
- "feature.old_formats.a3": "Darbalaukio programos peržiūroje, mygtukais ‹ ir › šalia „1 puslapis iš 24“ virš paveikslėlio. Daugiapuslapis TIFF turi tuos pačius mygtukus.",
+ "feature.old_formats.a3": "Peržiūroje, abiejose programose: „1 puslapis iš 24“ yra virš paveikslėlio, o rodyklė dešinėn arba Page Down pereina į kitą puslapį. Darbalaukio programa turi ir mygtukus ‹ ir ›, kaip daugiapuslapis TIFF.",
  "feature.old_formats.q1": "Kodėl terminalo programa nerodo paveikslėlio?",
  "feature.old_formats.q2": "Kaip perskaityti vieną pašto dėžutės laišką?",
  "feature.old_formats.q3": "Kur kitas komikso puslapis?",
@@ -3330,16 +3330,6 @@
  "place.pictures": "Paveikslėliai",
  "place.system": "Sistema",
  "place.videos": "Vaizdo įrašai",
- "preview.archive": {
-  "few": "{n} įrašai · Ctrl+E išskleidžia į kitą sritį",
-  "one": "{n} įrašas · Ctrl+E išskleidžia į kitą sritį",
-  "other": "{n} įrašų · Ctrl+E išskleidžia į kitą sritį"
- },
- "preview.archive_more": {
-  "few": "{n}+ įrašų · Ctrl+E išskleidžia į kitą sritį",
-  "one": "{n}+ įrašų · Ctrl+E išskleidžia į kitą sritį",
-  "other": "{n}+ įrašų · Ctrl+E išskleidžia į kitą sritį"
- },
  "preview.attachments": "Priedai",
  "preview.built_with_errors": "Sukurta su klaidomis: pirmoji",
  "preview.ca": "{name} (CA)",
@@ -3354,7 +3344,6 @@
   "other": "{n} stulpelių"
  },
  "preview.comic_empty": "Šiame komikse nėra paveikslėlių.",
- "preview.comic_open": "{key} atveria jį kaip aplanką: nukopijuokite jo puslapius į kitą sritį.",
  "preview.command_output": "Komandos išvestis",
  "preview.contents": "Turinys",
  "preview.contents_value": "{folders}, {files}",
@@ -5791,5 +5780,18 @@
  "pdf.not_drawn": "Šio puslapio nepavyko nupiešti.",
  "feature.preview_documents.try5": "Terminalo programa: {view} ant PDF atveria jo puslapius visame ekrane. Kortelė Paveikslai piešia kiekvieną puslapį, kortelė Tekstas rodo jo žodžius; Kairėn ir Dešinėn verčia puslapius, o Eiti į puslapį yra meniu {action_menu}.",
  "pdf.not_read": "Šio puslapio nepavyko perskaityti.",
- "pdf.bytes": "Baitai"
+ "pdf.bytes": "Baitai",
+ "preview.archive_waits": "Didelis suglaudintas archyvas: jo sąrašas skaitomas tik paprašius, nes tam reikia išskleisti visą archyvą.",
+ "preview.archive_list": "Rodyti turinį",
+ "preview.archive": {
+  "few": "{n} įrašai · Ctrl+E išskleidžia į kitą sritį",
+  "one": "{n} įrašas · Ctrl+E išskleidžia į kitą sritį",
+  "other": "{n} įrašų · Ctrl+E išskleidžia į kitą sritį"
+ },
+ "preview.archive_more": {
+  "few": "{n}+ įrašų · Ctrl+E išskleidžia į kitą sritį",
+  "one": "{n}+ įrašų · Ctrl+E išskleidžia į kitą sritį",
+  "other": "{n}+ įrašų · Ctrl+E išskleidžia į kitą sritį"
+ },
+ "preview.comic_open": "{key} atveria jį kaip aplanką: nukopijuokite jo puslapius į kitą sritį."
 }

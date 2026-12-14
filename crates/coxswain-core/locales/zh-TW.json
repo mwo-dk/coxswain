@@ -2058,7 +2058,7 @@
  "feature.office.try5": "按 {open} 在它的程式中開啟該檔案。",
  "feature.old_formats.a1": "終端機只有字元格。{properties} 和 {view} 會說明圖片的資訊：格式、像素尺寸、色彩、頁數和圖層。桌面版的預覽會把它畫出來。",
  "feature.old_formats.a2": "在 .mbox 上按 {open} 會像資料夾一樣開啟它，每封郵件是一個唯讀的 .eml 檔案。桌面版的預覽會顯示游標所在的郵件；{copy} 可把郵件複製出來。",
- "feature.old_formats.a3": "在桌面版的預覽中，圖片上方「第 1 頁，共 24 頁」兩旁的 ‹ 和 › 按鈕。多頁的 TIFF 也有同樣的按鈕。",
+ "feature.old_formats.a3": "在預覽中，兩個應用程式都一樣：圖片上方是「第 1 頁，共 24 頁」，按右方向鍵或 Page Down 翻到下一頁。桌面版還有 ‹ 和 › 按鈕，和多頁的 TIFF 一樣。",
  "feature.old_formats.q1": "為什麼終端機版不顯示圖片？",
  "feature.old_formats.q2": "如何閱讀信箱中的一封郵件？",
  "feature.old_formats.q3": "漫畫的下一頁在哪裡？",
@@ -3224,12 +3224,6 @@
  "place.pictures": "圖片",
  "place.system": "系統",
  "place.videos": "影片",
- "preview.archive": {
-  "other": "{n} 個項目 · Ctrl+E 解壓縮到另一個窗格"
- },
- "preview.archive_more": {
-  "other": "{n}+ 個項目 · Ctrl+E 解壓縮到另一個窗格"
- },
  "preview.attachments": "附件",
  "preview.built_with_errors": "建置時發生錯誤，第一個錯誤",
  "preview.ca": "{name}（CA）",
@@ -3242,7 +3236,6 @@
   "other": "{n} 欄"
  },
  "preview.comic_empty": "這本漫畫裡沒有圖片。",
- "preview.comic_open": "{key} 可像資料夾一樣開啟它：把頁面複製到另一個面板。",
  "preview.command_output": "指令輸出",
  "preview.contents": "內容",
  "preview.contents_value": "{folders}，{files}",
@@ -5606,5 +5599,14 @@
  "pdf.not_drawn": "無法繪製此頁。",
  "feature.preview_documents.try5": "終端機應用程式：在 PDF 上按 {view} 會以全螢幕開啟其頁面。「圖片」分頁繪出每一頁，「文字」分頁顯示其文字；左右鍵翻頁，「前往頁面」在 {action_menu} 中。",
  "pdf.not_read": "無法讀取此頁。",
- "pdf.bytes": "位元組"
+ "pdf.bytes": "位元組",
+ "preview.archive_waits": "大型壓縮封存檔：只有在你要求時才讀取其清單，因為這需要解壓整個封存檔。",
+ "preview.archive_list": "列出內容",
+ "preview.archive": {
+  "other": "{n} 個項目 · Ctrl+E 解壓縮到另一個窗格"
+ },
+ "preview.archive_more": {
+  "other": "{n}+ 個項目 · Ctrl+E 解壓縮到另一個窗格"
+ },
+ "preview.comic_open": "{key} 可像資料夾一樣開啟它：把頁面複製到另一個面板。"
 }

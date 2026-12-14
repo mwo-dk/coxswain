@@ -2137,7 +2137,7 @@
  "feature.office.try5": "Drücken Sie {open}, um die Datei in ihrem Programm zu öffnen.",
  "feature.old_formats.a1": "Ein Terminal hat nur Zeichenzellen. {properties} und {view} sagen, was das Bild ist: Format, Größe in Pixeln, Farben, Seiten und Ebenen. Die Vorschau der Desktop-App zeichnet es.",
  "feature.old_formats.a2": "{open} auf der .mbox öffnet sie wie einen Ordner, eine .eml-Datei pro Nachricht, schreibgeschützt. Die Vorschau der Desktop-App zeigt die Nachricht unter dem Cursor; {copy} kopiert Nachrichten heraus.",
- "feature.old_formats.a3": "In der Vorschau der Desktop-App, mit den Schaltflächen ‹ und › neben Seite 1 von 24 über dem Bild. Ein TIFF mit Seiten hat dieselben Schaltflächen.",
+ "feature.old_formats.a3": "In der Vorschau, in beiden Apps: Seite 1 von 24 steht über dem Bild, und Pfeil rechts oder Bild ab blättert zur nächsten Seite. Die Desktop-App hat dazu die Schaltflächen ‹ und ›, wie ein TIFF mit Seiten.",
  "feature.old_formats.q1": "Warum zeigt die Terminal-App das Bild nicht?",
  "feature.old_formats.q2": "Wie lese ich eine Nachricht aus einem Postfach?",
  "feature.old_formats.q3": "Wo ist die nächste Seite eines Comics?",
@@ -3277,14 +3277,6 @@
  "place.pictures": "Bilder",
  "place.system": "System",
  "place.videos": "Videos",
- "preview.archive": {
-  "one": "{n} Eintrag · Ctrl+E entpackt in das andere Fenster",
-  "other": "{n} Einträge · Ctrl+E entpackt in das andere Fenster"
- },
- "preview.archive_more": {
-  "one": "{n}+ Einträge · Ctrl+E entpackt in das andere Fenster",
-  "other": "{n}+ Einträge · Ctrl+E entpackt in das andere Fenster"
- },
  "preview.attachments": "Anhänge",
  "preview.built_with_errors": "Mit Fehlern erstellt: der erste",
  "preview.ca": "{name} (CA)",
@@ -3298,7 +3290,6 @@
   "other": "{n} Spalten"
  },
  "preview.comic_empty": "Keine Bilder in diesem Comic.",
- "preview.comic_open": "{key} öffnet ihn wie einen Ordner: Kopieren Sie seine Seiten ins andere Fenster.",
  "preview.command_output": "Befehlsausgabe",
  "preview.contents": "Inhalt",
  "preview.contents_value": "{folders}, {files}",
@@ -5693,5 +5684,16 @@
  "pdf.not_drawn": "Diese Seite konnte nicht gezeichnet werden.",
  "feature.preview_documents.try5": "Terminal-App: {view} auf einer PDF öffnet ihre Seiten im Vollbild. Der Reiter Bilder zeichnet jede Seite, der Reiter Text zeigt ihre Wörter; Links und Rechts blättern, und Gehe zu Seite steht in {action_menu}.",
  "pdf.not_read": "Diese Seite konnte nicht gelesen werden.",
- "pdf.bytes": "Bytes"
+ "pdf.bytes": "Bytes",
+ "preview.archive_waits": "Ein großes komprimiertes Archiv: Seine Liste wird erst gelesen, wenn Sie es wünschen, da dafür alles entpackt wird.",
+ "preview.archive_list": "Inhalt auflisten",
+ "preview.archive": {
+  "one": "{n} Eintrag · Ctrl+E entpackt in das andere Fenster",
+  "other": "{n} Einträge · Ctrl+E entpackt in das andere Fenster"
+ },
+ "preview.archive_more": {
+  "one": "{n}+ Einträge · Ctrl+E entpackt in das andere Fenster",
+  "other": "{n}+ Einträge · Ctrl+E entpackt in das andere Fenster"
+ },
+ "preview.comic_open": "{key} öffnet ihn wie einen Ordner: Kopieren Sie seine Seiten ins andere Fenster."
 }

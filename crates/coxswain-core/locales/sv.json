@@ -2137,7 +2137,7 @@
  "feature.office.try5": "Tryck {open} för att öppna filen i dess program.",
  "feature.old_formats.a1": "En terminal har bara teckenceller. {properties} och {view} berättar vad bilden är: dess format, storlek i pixlar, färger, sidor och lager. Skrivbordsappens förhandsvisning ritar den.",
  "feature.old_formats.a2": "{open} på .mbox-filen öppnar den som en mapp, en .eml-fil per meddelande, skrivskyddad. Skrivbordsappens förhandsvisning visar meddelandet under markören; {copy} kopierar ut meddelanden.",
- "feature.old_formats.a3": "I skrivbordsappens förhandsvisning, med knapparna ‹ och › bredvid Sida 1 av 24 ovanför bilden. En TIFF med sidor har samma knappar.",
+ "feature.old_formats.a3": "I förhandsvisningen, i båda apparna: Sida 1 av 24 står ovanför bilden, och högerpil eller Page Down går till nästa sida. Skrivbordsappen har också knapparna ‹ och ›, som en TIFF med sidor.",
  "feature.old_formats.q1": "Varför visar terminalappen inte bilden?",
  "feature.old_formats.q2": "Hur läser jag ett meddelande i en brevlåda?",
  "feature.old_formats.q3": "Var är seriens nästa sida?",
@@ -3277,14 +3277,6 @@
  "place.pictures": "Bilder",
  "place.system": "System",
  "place.videos": "Filmer",
- "preview.archive": {
-  "one": "{n} post · Ctrl+E packar upp till andra panelen",
-  "other": "{n} poster · Ctrl+E packar upp till andra panelen"
- },
- "preview.archive_more": {
-  "one": "{n}+ poster · Ctrl+E packar upp till andra panelen",
-  "other": "{n}+ poster · Ctrl+E packar upp till andra panelen"
- },
  "preview.attachments": "Bilagor",
  "preview.built_with_errors": "Byggd med fel: det första",
  "preview.ca": "{name} (CA)",
@@ -3298,7 +3290,6 @@
   "other": "{n} kolumner"
  },
  "preview.comic_empty": "Inga bilder i den här serietidningen.",
- "preview.comic_open": "{key} öppnar den som en mapp: kopiera ut sidorna till andra panelen.",
  "preview.command_output": "Kommandots utdata",
  "preview.contents": "Innehåll",
  "preview.contents_value": "{folders}, {files}",
@@ -5693,5 +5684,16 @@
  "pdf.not_drawn": "Den här sidan kunde inte ritas.",
  "feature.preview_documents.try5": "Terminalappen: {view} på en PDF öppnar dess sidor i helskärm. Fliken Bilder ritar varje sida, fliken Text visar dess ord; Vänster och Höger bläddrar, och Gå till sida finns i {action_menu}.",
  "pdf.not_read": "Den här sidan kunde inte läsas.",
- "pdf.bytes": "Byte"
+ "pdf.bytes": "Byte",
+ "preview.archive_waits": "Ett stort komprimerat arkiv: listan läses bara när du ber om det, eftersom hela arkivet då packas upp.",
+ "preview.archive_list": "Visa innehållet",
+ "preview.archive": {
+  "one": "{n} post · Ctrl+E packar upp till andra panelen",
+  "other": "{n} poster · Ctrl+E packar upp till andra panelen"
+ },
+ "preview.archive_more": {
+  "one": "{n}+ poster · Ctrl+E packar upp till andra panelen",
+  "other": "{n}+ poster · Ctrl+E packar upp till andra panelen"
+ },
+ "preview.comic_open": "{key} öppnar den som en mapp: kopiera ut sidorna till andra panelen."
 }

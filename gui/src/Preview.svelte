@@ -2,11 +2,10 @@
   import { untrack, onDestroy } from "svelte";
   import { ui, tab, item, keyOf, lineHistory, openHistory, openGitView, switchBranch, newBranch, remoteRun, gitTool, openGitConfig, makeSearchable, makeExport, openSpace, convertMedia, resortSoon, convertEbook, transcribe, isSpeech } from "./app.svelte.js";
   import { pageUrl, renderPptx, renderDrawio, drawioPages, renderMarkdown, renderMermaid, highlight, highlightOff, renderDocx, readSheet, renderNotebook, loadFont, clean, parseData, calendar, contacts, renderGraphviz, renderAsciidoc, readParquet } from "./renderers.js";
-  import { invoke, convertFileSrc, basename, size, date, age, ageColor, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, CONVERTER, LOCKED, NEEDS_COPY, diskSeen, isOldPicture, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
+  import { invoke, convertFileSrc, basename, size, date, age, ageColor, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, CONVERTER, LOCKED, NEEDS_COPY, diskSeen, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
   import { BomView, ProvenanceView, ChessView, NetronView, GoView } from "./views.js";
   import PluginView from "./PluginView.svelte";
   import CopyLine from "./CopyLine.svelte";
-  import DiskNext from "./DiskNext.svelte";
   import LogView from "./LogView.svelte";
   import Blocks from "./Blocks.svelte";
     import { t, tn, num } from "./i18n.svelte.js";
@@ -472,55 +471,6 @@
     return () => clearTimeout(timer);
   });
 
-  // A comic (.cbz): its pages one by one, each read out of it into memory when shown (a copy
-  // only for one that cannot be read so: locked, over 64 MB).
-  let comic = $state(null);
-  let comicAt = $state({ path: "", page: 0 });
-  const comicPage = $derived(comicAt.path === e?.path ? comicAt.page : 0);
-  let comicShown = $state(null);
-  $effect(() => {
-    const cur = e;
-    comic = null;
-    comicShown = null;
-    if (kind !== "comic") return;
-    const timer = setTimeout(async () => {
-      const r = await invoke("comic_pages", { path: cur.path }).then(
-        (pages) => ({ path: cur.path, pages }),
-        (err) => ({ path: cur.path, pages: [], error: String(err) }),
-      );
-      if (e?.path === cur.path) comic = r;
-    }, 80);
-    return () => clearTimeout(timer);
-  });
-  $effect(() => {
-    const c = comic;
-    const n = comicPage;
-    if (!c?.pages.length) return;
-    const inner = c.pages[Math.min(n, c.pages.length - 1)];
-    const timer = setTimeout(async () => {
-      try {
-        const path = `${c.path}/${inner}`;
-        const old = isOldPicture(inner) ? await invoke("old_picture", { path, page: 0, side: 2048 }).catch(() => null) : null;
-        const url = old ? convertFileSrc(old.file) : convertFileSrc(path) + "?inside&once";
-        if (comic === c) comicShown = { inner, path, url };
-      } catch (err) {
-        if (comic === c) comicShown = { inner, error: String(err) };
-      }
-    }, 60);
-    return () => clearTimeout(timer);
-  });
-
-  /** A comic's page that cannot be read into memory: from a copy, as before (once). */
-  async function comicCopy(shown) {
-    if (shown.copied) return;
-    try {
-      let file = await invoke("archive_peek", { path: shown.path });
-      if (isOldPicture(shown.inner)) file = (await invoke("old_picture", { path: file, page: 0, side: 2048 }))?.file ?? file;
-      if (comicShown === shown) comicShown = { ...shown, url: convertFileSrc(file), copied: true };
-    } catch (err) {
-      if (comicShown === shown) comicShown = { inner: shown.inner, error: String(err) };
-    }
-  }
 
   // Tracker music: its instruments' and samples' names (its facts come with the others). A
   // .mod that is Modula-2 source is shown as text.
@@ -722,36 +672,12 @@
     return [cols, ...rows.map((r) => cols.map((c) => String(r[c] ?? "")))];
   };
 
-  // Archive: what is inside.
-  let archive = $state(null);
-  async function listArchive(cur) {
-    const r = await invoke("archive_list", { path: cur.path }).catch((err) => ({ error: String(err) }));
-    if (e?.path === cur.path) archive = r;
-  }
+  // A .vhd or .img: a disk image when the core's preview opens it as one (its header says so),
+  // known to the panel too; else it is none (VHDL source), shown as text.
   $effect(() => {
-    const cur = e;
-    archive = null;
-    if (kind !== "archive") return;
-    const timer = setTimeout(() => listArchive(cur), 80);
-    return () => clearTimeout(timer);
-  });
-
-  // Disk image (or CHM, CBR): its facts, what can be done next, and while it opens like a
-  // folder what is inside. A .vhd or .img that is none (VHDL source) is shown as text.
-  let disk = $state(null);
-  $effect(() => {
-    const cur = e;
-    disk = null;
-    if (kind !== "disk_image") return;
-    const timer = setTimeout(async () => {
-      const r = await invoke("disk_image_facts", { path: cur.path }).catch((err) => ({ error: String(err) }));
-      if (e?.path !== cur.path) return;
-      if (r === null) return void (sniffed = { path: cur.path, kind: "text" });
-      if (!r.error) diskSeen.add(cur.path);
-      disk = r;
-      if (r.opens) listArchive(cur);
-    }, 80);
-    return () => clearTimeout(timer);
+    if (kind !== "disk_image" || !e || opened.path !== e.path || opened.kind !== kindAny) return;
+    if (opened.arm === "legacy") sniffed = { path: e.path, kind: "text" };
+    else diskSeen.add(e.path);
   });
 
   // Folder: summary and notes.
@@ -1167,21 +1093,6 @@
           {#if pic.pages > 1}{@render pager(picPage, pic.pages, (p) => (picAt = { path: e.path, page: p }))}{/if}
           <div class="media checker"><img src={convertFileSrc(pic.file)} alt={e.name} /></div>
         {/if}
-      {:else if kind === "comic"}
-        {#if comic?.error}
-          <p class="more">{comic.error}</p>
-        {:else if comic && !comic.pages.length}
-          <p class="more">{t("preview.comic_empty")}</p>
-        {:else if comic}
-          {@const n = Math.min(comicPage, comic.pages.length - 1)}
-          {@render pager(n, comic.pages.length, (p) => (comicAt = { path: e.path, page: p }))}
-          {#if comicShown?.error}
-            <p class="more">{comicShown.error}</p>
-          {:else if comicShown}
-            <div class="media checker"><img src={comicShown.url} alt={comicShown.inner} onerror={() => comicCopy(comicShown)} /></div>
-          {/if}
-          <p class="more">{t("preview.comic_open", { key: ui.cfg.actions.open?.[1] ?? "Enter" })}</p>
-        {/if}
       {:else if kind === "tracker"}
         <p class="more">{t("preview.tracker", { key: ui.cfg.actions.open?.[1] ?? "Enter" })}</p>
         {#if tracker?.names.length}
@@ -1208,45 +1119,6 @@
         <!-- A PDF on disk is the PDF session's (`preview::Pdf`); one read from inside an archive,
              which a session cannot open yet, is shown here. -->
         <iframe class="pdf" src={src(e.path) + "#zoom=page-width"} title={e.name}></iframe>
-      {:else if kind === "disk_image"}
-        {#if disk?.error}
-          <p class="more">{disk.error}</p>
-        {:else if disk}
-          {#if disk.known}
-            <dl class="facts">
-              {#each disk.lines as [k, v] (k)}<dt>{k}</dt><dd>{v}</dd>{/each}
-            </dl>
-          {:else}
-            <p class="more">{t("disk_image.unknown")}</p>
-          {/if}
-          <DiskNext next={disk.next} />
-          {#if disk.opens && archive?.error}
-            <p class="more">{archive.error}</p>
-          {:else if disk.opens && archive}
-            <p class="more">{tn(archive.more ? "preview.archive_more" : "preview.archive", archive.entries.length)}</p>
-            <ul class="archive mono">
-              {#each archive.entries as a (a.name)}
-                <li class:dir={a.is_dir}><span>{a.name}</span>{#if !a.is_dir}<span class="sz">{size(a.size)}</span>{/if}</li>
-              {/each}
-            </ul>
-          {/if}
-        {/if}
-      {:else if kind === "archive"}
-        {#if archive?.error?.includes(LOCKED)}
-          <!-- A 7z with its names locked too: nothing to list without the password. -->
-          <p class="more">{t("archive.preview_locked")} <button class="link" onclick={() => { const cur = e; unlock(cur.path, () => listArchive(cur)); }}>{t("archive.preview_unlock")}</button></p>
-        {:else if archive?.error}
-          <p class="more">{archive.error}</p>
-        {:else if archive}
-          <!-- A mailbox opens like a folder of its messages, read-only. -->
-          {#if /\.mbox$/i.test(e.name) || archive.image}<p class="more">{t("disk_image.next_open", { key: ui.cfg.actions.open?.[1] ?? "Enter" })}</p>{/if}
-          <p class="more">{tn(archive.more ? "preview.archive_more" : "preview.archive", archive.entries.length)}</p>
-          <ul class="archive mono">
-            {#each archive.entries as a (a.name)}
-              <li class:dir={a.is_dir}><span>{a.name}</span>{#if !a.is_dir}<span class="sz">{size(a.size)}</span>{/if}</li>
-            {/each}
-          </ul>
-        {/if}
       {:else if kind === "html" && page && !source}
         <!-- No allow-scripts: the page runs nothing. It keeps its origin, the file protocol's, which
              alone may load its stylesheets and pictures (WebKit refuses them to a frame of none);
@@ -1569,9 +1441,6 @@
     flex: 1;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-  .archive .dir {
-    color: var(--directory-fg);
   }
   .sz {
     color: var(--hidden-fg);
