@@ -377,7 +377,7 @@ How [chess games](../previews/chess.md), [Go games](../previews/go.md), [draught
 |---|---|---|---|
 | `notation` | string | `"figurines"` | `"figurines"` writes moves as ♘f3; `"letters"` in the piece letters of the app's language (Nf3 in English, Sf3 in German). The files keep English SAN |
 | `board` | string | `"theme"` | The squares' colours: `"theme"` from the theme, `"green"` or `"brown"` for a tournament board; the wood of [Go boards](../previews/go.md) and the squares of [draughts boards](../previews/draughts.md) the wood and lines of [xiangqi boards](../previews/xiangqi.md) and of [shogi boards](../previews/shogi.md) too |
-| `pieces` | string | `"auto"` | How the terminal app draws the pieces: `"auto"` the finest block characters the terminal is known to draw, or `"octants"`, `"sextants"`, `"quadrants"`, `"halves"`, `"figurines"` ([Game pieces in the terminal](../previews/game-pieces.md)) |
+| `pieces` | string | `"auto"` | How the terminal app draws Go stones: `"auto"` the finest block characters the terminal is known to draw, or `"octants"`, `"sextants"`, `"quadrants"`, `"halves"`, `"figurines"` ([Game pieces in the terminal](../previews/game-pieces.md)) |
 | `book` | string | `""` | A Polyglot opening book (`.bin`) whose moves the board shows for each position (`~` is the home folder, a relative path starts from the game file's folder). Empty, or not a book: the first book in the game file's own folder ([Opening books](../previews/chess.md#opening-books)) |
 | `analysis` | bool | `false` | Ask the chess engine about each position as soon as a game opens; off, **a** (*Engine*) in the view asks it ([The engine](../previews/chess-play.md#the-engine)) |
 | `engine` | string | `""` | The UCI engine: a program's name or a path (`~` is the home folder). Empty: `stockfish` when it is installed. Nothing is downloaded |
@@ -387,7 +387,7 @@ How [chess games](../previews/chess.md), [Go games](../previews/go.md), [draught
 | `engine_nodes` | integer | `1000000` | How many positions it searches, by nodes (1000 and up) |
 | `engine_lines` | integer | `3` | How many of the engine's best lines are shown (1 to 5) |
 | `review_limit` | string | `"time"` | The same for each position of a game analysed as a whole: `"time"`, `"depth"` or `"nodes"` |
-| `review_time` | integer | `500` | How long the engine thinks about each position when a whole game is analysed (**g**), in milliseconds (100 to 10000) ([Analysing a whole game](../previews/chess-play.md#analysing-a-whole-game)) |
+| `review_time` | integer | `500` | How long the engine thinks about each position when a whole game is analysed (*Analyse game*), in milliseconds (100 to 10000) ([Analysing a whole game](../previews/chess-play.md#analysing-a-whole-game)) |
 | `review_depth` | integer | `14` | Half-moves deep for each position of a whole game, by depth (1 to 99) |
 | `review_nodes` | integer | `300000` | Positions searched for each position of a whole game, by nodes |
 | `position_index` | boolean | `false` | Build a position index (the opening tree) of every games table opened, in the background; off: only a table whose *Build position index* is pressed gets one ([Chess: position index and opening tree](../previews/chess-positions.md)) |

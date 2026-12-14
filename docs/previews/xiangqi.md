@@ -15,9 +15,14 @@ variations and comments ([DhtmlXQ games](#dhtmlxq-games)).
 
 ![A xiangqi game in the desktop app's window (Alt+K): the board on the Cyber theme's colours with the river 楚河 漢界 and the palaces, red and black pieces as discs with their characters, the last move's points ringed in yellow, beside it the players Mei Lin – Tomas Berg, the event and the moves in Chinese with a comment and a variation](../screenshots/gui-xiangqi.png)
 
+<!-- screenshot: gui-xiangqi.png: a xiangqi game in the desktop app's games window in blocks (Cyber): the board with the river 楚河 漢界 and the palaces, the pieces as discs with their characters, the last move's points marked; beside it the heading Mei Lin – Tomas Berg with Red to move, the moves and the move tree in Chinese with a comment and a variation, the buttons -->
+
 ![The terminal app's xiangqi view in Classic blue: the board drawn with box lines on the theme's wood, the pieces as red and black characters, the river line 楚 河 漢 界, files numbered 1 to 9 at the top and 九 to 一 at the bottom, the moves beside it](../screenshots/tui-xiangqi.png)
 
 ![The terminal app's xiangqi view in Classic blue on a taller window: the same game with each piece a light disc drawn from block characters, its character in red or black on it, the lines running between them, the river the gap where only the edge files cross, the palaces' centres ╳](../screenshots/tui-xiangqi-discs.png)
+
+<!-- screenshot: tui-xiangqi.png: the terminal app (Classic blue) with the same xiangqi game full screen in blocks: the board as a grid of points, the heading, the moves, the move tree, the buttons with their keys, the key line -->
+<!-- screenshot: tui-xiangqi-discs.png: the terminal app (Classic blue) with the same game full screen in blocks on a taller window, its pieces on the points -->
 
 - [Using it](#using-it)
 - [The table of games](#the-table-of-games)
@@ -45,8 +50,8 @@ terminal app **Enter** or **F3** opens it full screen.
 
 It is the same action as for chess, [Go](go.md) and [draughts](draughts.md): while the cursor is on it the command line (the status bar in the desktop app) says *Enter: Open games*, and the first few times the cursor rests on a PGN file, the status line says *Alt+K opens its games: a table,
 then a board with every move*. Whether the file is chess or xiangqi is told by its first tags
-when it is opened. **F1** → *Features* → *Xiangqi (Chinese chess) games* has the keys and the
-questions below.
+when it is opened. **F1** → *Features* → *Xiangqi (Chinese chess) games* has the questions
+below; **F1** while a games file is open lists its keys and buttons under *This preview*.
 
 ## The table of games
 
@@ -60,57 +65,61 @@ The table is the chess one, without the opening columns:
 | **Date**, **Event** | From the `Date` and `Event` tags |
 | **Moves** | How many full moves the main line has |
 
-**Filtering.** In the desktop app, the fields above the table: *Player*, the result, *From year*
-and *To year*, *Rating at least*. In the terminal app: **/** player, **r** cycles the result,
-**y** years, **e** rating, **c** clears them all; type, then **Enter**.
+**Filtering.** The same in both apps, as for chess ([The table of games](chess.md#the-table-of-games)):
+**/** filters by player; the buttons above the table ask for *Opening or ECO* (**o**), *Years*
+(**y**) and *Rating at least* (**e**), and *Clear filters* (**c**) clears them all. Xiangqi
+files have no result filter.
 
-**Sorting.** Desktop: a click on a heading sorts by it, a second click reverses. Terminal: **s**
-takes the next column, **S** reverses.
+**Sorting.** Desktop: a click on a heading sorts by it, a second click reverses. Both apps: **S**
+on the table sorts by the next column, again the other way.
 
-**Opening a game.** Desktop: **Enter** or a double-click; in the window (**Alt+K**) the table has
-the keys at once, in the preview pane click it first. Terminal: **Enter**.
+**Opening a game.** **Enter** on its row (desktop app: a double-click too); in the window
+(**Alt+K**) the table has the keys at once, in the preview pane click it first.
 
 ## A game on the board
 
-Red is at the bottom. The pieces are their characters: Red's 帥 仕 相 傌 俥 炮 兵 in red, Black's
-將 士 象 馬 車 砲 卒 in black. The river 楚河 漢界 lies between the fifth and sixth ranks; only
-the edge files cross it. The palaces have their diagonals in the desktop app; the terminal app
-marks their centres ╳. The files are numbered as each side counts them: Black's 1 to 9 along
-the top, Red's 九 to 一 along the bottom, both from that side's right. The points the last move
-went from and to are ringed yellow in the desktop app and tinted in the terminal app.
+Red is at the bottom, the pieces standing on the points where the lines cross. In the desktop app
+the pieces are discs with their characters: Red's 帥 仕 相 傌 俥 炮 兵 in red, Black's 將 士 象 馬 車
+砲 卒 in black, on the board with the river 楚河 漢界 between the fifth and sixth ranks and the
+palaces with their diagonals. The terminal app draws the points as a grid of lines (`┼`), the
+pieces on them; it does not write the pieces' characters there yet. The files are labelled along
+the board. The points the last move went from and to are marked.
 
-Where the window has room for points of three rows (about 38 rows and 110 columns), the
-terminal app draws each piece as a light disc of block characters with its character on it as
-text, and the river is the gap in the lines; where the terminal shows pictures, the desktop
-app's discs themselves ([Game pieces in the terminal](game-pieces.md)). On a smaller window
-the pieces are their characters on the lines, with the river's words between the banks.
+Beside the board, as for chess ([A game on the board](chess.md#a-game-on-the-board)): the heading
+with the players and the result, the event, place and date, and *Red to move* or *Black to move*;
+the tags; the moves, a step a move; the move tree with every variation and comment, each move a
+link; *Variations* where a move has others played instead of it; the comment; the buttons. The
+line under the view says *Game 2 of 7*.
 
-Beside the board: the players and the result, the event, place and date, *Game 2 of 7*, then the
-moves as the file writes them, with move numbers, comments in italics and variations in
-brackets, the move you are on highlighted. Under the board it says *Red to move* or *Black to
-move*.
+The view's parts take the keys of [Previews in blocks](blocks.md#keys), the same in both apps;
+**Tab** goes from part to part (the board has the focus when a game opens):
 
-| Key | Desktop app | Terminal app |
+| Part or button | Keys | What it does |
 |---|---|---|
-| **→** / **←** | Next / previous move (click the board first) | Next / previous move |
-| **↓** / **↑** | Into the variations of this move, and back | The same |
-| **Home** / **End** | The start position / the last move of the line | The same |
-| **f** | Turn the board round (also *Flip*) | The same |
-| **PgDn** / **PgUp** | The next / previous game of the table | The same |
-| **Esc** | Back to the table (*Games* too) | Back to the table |
-| A click on a move | Shows it | – |
+| The moves | **→** / **←**, **PgDn** / **PgUp**, **Home** / **End** | The next / previous move, a page of them, the start / the last move of the line (desktop app: **⏮ ◀ ▶ ⏭** too) |
+| The move tree | **Enter** on a line (desktop app: a click on a move) | Goes to that move |
+| *Variations* | **←** **→** | Goes on with the move chosen |
+| *Flip* | **f** | Turns the board round |
+| *Previous game*, *Next game* | **Ctrl+PgUp**, **Ctrl+PgDn** | The previous / next game of the table |
+| *Save as new PGN* | **Ctrl+S** | The game up to the move shown, proposed as a new file next to it and shown before it is written ([Save as new PGN](chess-play.md#save-as-new-pgn)) |
+| *Tree* | **t** | The opening tree, with a [position index](chess-positions.md) (below) |
+| *Games* | – | Back to the table |
+| **Esc** | | Closes the view (desktop app: in the preview pane, the keys back to the panels) |
 
-The desktop app also has **|◀ ◀ ▶ ▶|** under the board.
+Each button is in the action menu (**Shift+F10**), the command list (**F9**) and F1's *This
+preview* too.
 
-With a [position index](chess-positions.md) built, **t** (*Tree* in the desktop app) shows the
-opening tree of the position on the board, its moves in ICCS. A click on a move (desktop app),
-or **↑ ↓** and **Enter** (terminal app), plays it on the board, and the tree follows
-([The opening tree](chess-positions.md#the-opening-tree)).
+With a [position index](chess-positions.md) built, *Tree* (**t**) shows the opening tree of the
+position on the board, its moves in ICCS. **Tab** to it, **↑ ↓** to a move and **Enter** (desktop
+app: a double-click): the game's own next move is stepped to; any other starts **your line**,
+played on from the position shown by Coxswain's own xiangqi moves. The heading then says *Your
+line, played on from 12…h9g7:* and its moves, the one on the board in brackets, and the tree
+goes on from there. **←** and **→** on the moves step through your line; **←** on its first
+move, or *Games*, goes back to the game ([The opening tree](chess-positions.md#the-opening-tree)).
 
 A move that cannot be played (no piece of the side to move where it starts, its own piece where
-it goes) stops the positions of its line: the moves after it are still listed, and the line
-above the board says *… could not be played*. Moves are not checked further: a move the rules
-would not allow is played as written.
+it goes) leaves the board empty from there on: the moves after it are still listed. Moves are
+not checked further: a move the rules would not allow is played as written.
 
 ## Notations
 
@@ -212,7 +221,7 @@ Coxswain looks at the first 64 KB of the file.
 #### Does it check the moves?
 
 Only that the piece is there and the point is not its own side's: a move is played as written,
-and its line stops at one that cannot be. A horse jumping over a blocked leg, or a cannon
+and from one that cannot be the board is empty. A horse jumping over a blocked leg, or a cannon
 taking without a screen, is shown as the file has it.
 
 #### Can I play a game against a program?
