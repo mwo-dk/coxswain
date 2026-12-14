@@ -35,7 +35,7 @@ let
   cargoArtifacts = craneLib.buildDepsOnly (
     removeAttrs common [ "src" ]
     // {
-      # The workspace's crates stubbed out, but not vendor/ (candle-core, drag): dependencies of
+      # The workspace's crates stubbed out, but not vendor/ (candle-core, drag, parquet): dependencies of
       # theirs (`[patch.crates-io]` in Cargo.toml), built for real.
       dummySrc = craneLib.mkDummySrc {
         inherit (common) src;

@@ -9,8 +9,6 @@ static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 mod attrs;
 mod sync;
-#[cfg(feature = "bom")]
-mod bom;
 #[cfg(feature = "games")]
 mod chess;
 #[cfg(feature = "games")]
@@ -20,8 +18,6 @@ mod go;
 mod ebook;
 mod pictures;
 mod git_config;
-#[cfg(feature = "provenance")]
-mod provenance;
 mod replace;
 mod guide;
 mod settings;
@@ -33,6 +29,7 @@ mod setup;
 mod space;
 mod ui;
 mod blame;
+mod blocks;
 mod viewer;
 mod editor;
 mod split_escape;
@@ -47,7 +44,7 @@ use coxswain_core::history::{self, Lasts};
 use coxswain_core::helper::{self, Client};
 use coxswain_core::find::{self, Found, Kind, Off, Row};
 use coxswain_core::index::{self, State};
-use coxswain_core::preview::{Files, Offer, Preview, Session};
+use coxswain_core::preview::{Files, Host, Offer, Session};
 use coxswain_core::tools::Line;
 use coxswain_core::undo::Record;
 use ratatui::crossterm::event::{self, Event, KeyCode as CK, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
@@ -500,6 +497,21 @@ pub enum MenuRun {
     Folders(FoldersRun),
     /// The guide page the menu was opened on (its `back`): translated, or English again.
     Translate,
+    /// Something for the preview in blocks the menu was opened on (its `back`).
+    Preview(PreviewRun),
+}
+
+/// What a menu over a preview in blocks does to it (`blocks`).
+pub enum PreviewRun {
+    /// Press the session's button with this id.
+    Press(String),
+    /// A key of the preview's own, as if typed in it, with the app's action it is (F1's "This
+    /// preview", Shift+F10).
+    Key(Key, Option<Action>),
+    /// Open again, after a cap stopped the session.
+    OpenAgain,
+    /// F1 → Features, at previews in blocks.
+    Features,
 }
 
 #[derive(Clone, Copy)]
@@ -593,11 +605,6 @@ pub enum Dialog {
     VirusScan { title: String, text: String, targets: Vec<PathBuf> },
     /// What a virus scan found: each file with what to do with it.
     Viruses(Box<viruses::Found>),
-    /// A CycloneDX BOM, full screen (F3 on one).
-    #[cfg(feature = "bom")]
-    Bom(Box<bom::Viewer>),
-    #[cfg(feature = "provenance")]
-    Provenance(Box<provenance::Viewer>),
     /// The git config, full screen (Alt+C).
     GitConfig(Box<git_config::Viewer>),
     /// Convert `books` into `to`, or (`None`) pull calibre's image to view the book? `text` says
@@ -625,6 +632,8 @@ pub enum Dialog {
     Go(Box<go::Viewer>),
     /// Where the space goes, full screen (Alt+U).
     Space(Box<space::Viewer>),
+    /// A preview drawn in blocks (`blocks`, `coxswain_core::preview`), full screen (F3).
+    Preview(Box<blocks::Viewer>),
     /// Settings, full screen (F12, F9 → Settings, `--settings`).
     Settings(Box<settings::Settings>),
     /// The first-run guide, full screen (the first start, F1 → G, Settings → Overview).
@@ -663,10 +672,6 @@ fn feature_of(d: &Dialog) -> Option<&'static str> {
         Dialog::Server { feature, .. } => feature,
         Dialog::Menu { feature, .. } => feature,
         Dialog::Search { .. } => "find_file",
-        #[cfg(feature = "bom")]
-        Dialog::Bom(_) => "cbom",
-        #[cfg(feature = "provenance")]
-        Dialog::Provenance(_) => "provenance",
         Dialog::GitConfig(_) => "git_config",
         Dialog::Replace(_) => "find_replace",
         Dialog::Attrs(_) => "permissions_and_dates",
@@ -679,6 +684,7 @@ fn feature_of(d: &Dialog) -> Option<&'static str> {
         #[cfg(feature = "games")]
         Dialog::Go(_) => "go",
         Dialog::Space(_) => "space",
+        Dialog::Preview(_) => "blocks",
         Dialog::Settings(_) => "settings_window",
         Dialog::Guide(_) => "first_run",
         Dialog::Refused { .. } => "configuration",
@@ -2071,11 +2077,8 @@ impl App {
                     // and the session's arm draws it. Each part of #1325 adds its arm here.
                     let any = coxswain_core::viewers::detect_any(&e);
                     let (w, h) = terminal::size().unwrap_or((80, 24));
-                    let offer = Offer::terminal(coxswain_core::i18n::language(), w.into(), h.into());
-                    match Session::open(Files::path(e.clone()), any, &offer, None) {
-                        Ok((Session::Legacy(_), _)) => self.legacy_view(e, any),
-                        Err(err) => self.status = Some(err.to_string()),
-                    }
+                    let offer = Offer::terminal(coxswain_core::i18n::language(), w.into(), h.into()).beside(Some(self.panels[self.active ^ 1].dir.clone()));
+                    self.door(e, any, offer);
                 }
             }
             // In the bin F8 deletes for good; nothing is moved, renamed or made in it.
@@ -2345,6 +2348,183 @@ impl App {
         self.dialog = Some(Dialog::Menu { title, filter: String::new(), items, cursor: 0, direct: true, feature: "full_guide", back: Some(Box::new(Dialog::View { v, back })) });
     }
 
+    /// Opens a preview in blocks full screen: a session (`Host<Session>`, or any preview's host)
+    /// on `title`'s file, made by `plugin` when a plugin makes it. The parts of #1325 call it
+    /// from the one door when a file's session is no longer the `Legacy` arm.
+    /// Its calls run on a thread of their own (`blocks::Worker`): a slow session never holds the keys.
+    pub fn open_blocks(&mut self, driver: Box<dyn blocks::Driver + Send>, title: String, plugin: Option<String>) {
+        let v = blocks::Viewer::new(Box::new(blocks::Worker::new(driver)), title, plugin).with_help_key(self.key_label(Action::Help));
+        self.dialog = Some(Dialog::Preview(Box::new(v)));
+    }
+
+    /// What a preview's button asks the app itself to do (`preview::AppAction`). True when it
+    /// left the preview: Settings opened in its place.
+    fn preview_app(&mut self, a: coxswain_core::preview::AppAction) -> bool {
+        match a {
+            coxswain_core::preview::AppAction::Settings(at) => {
+                self.dialog = Some(Dialog::Settings(Box::new(settings::Settings::open(self, &at))));
+                true
+            }
+            coxswain_core::preview::AppAction::Copy(line) => {
+                crate::guide::copy(&line);
+                self.status = Some(t!("guide.copied", "command" => line));
+                false
+            }
+        }
+    }
+
+    /// A file or folder a preview asked to show: a folder is entered, a file gets the cursor.
+    fn show_from_preview(&mut self, path: &Path) {
+        if path.is_dir() {
+            self.cd(self.active, path.to_path_buf());
+        } else if path.exists() {
+            self.reveal(path);
+        }
+    }
+
+    /// A key in a preview in blocks, and what follows it: its menus, the browser, closing.
+    fn preview_key(&mut self, mut v: Box<blocks::Viewer>, key: Key, action: Option<Action>) {
+        // F3 again: the file's source in the pager, then back to the preview, as before blocks.
+        if action == Some(Action::View)
+            && !v.modal()
+            && let Some(path) = v.file()
+        {
+            return self.source(&path, Dialog::Preview(v));
+        }
+        let outcome = match v.key(key, action) {
+            blocks::Outcome::Stay => v.take_show().map_or(blocks::Outcome::Stay, blocks::Outcome::Show),
+            o => o,
+        };
+        match outcome {
+            blocks::Outcome::Stay if v.take_app().is_some_and(|a| self.preview_app(a)) => {}
+            blocks::Outcome::Stay => self.dialog = Some(Dialog::Preview(v)),
+            // The preview closes, and the panel shows what it named, as the BOM and provenance
+            // viewers did.
+            blocks::Outcome::Show(path) => self.show_from_preview(&path),
+            blocks::Outcome::Close => {}
+            // A proposed change saved: kept for Undo, and the panels read again.
+            blocks::Outcome::Saved => {
+                if let Some(record) = v.take_saved().filter(|r| !r.is_empty()) {
+                    v.say(format!("{} · {}", v.said().unwrap_or_default(), t!("undo.hint", "key" => self.key_label(Action::Undo))));
+                    self.undo.push(record);
+                }
+                self.reload();
+                self.dialog = Some(Dialog::Preview(v));
+            }
+            blocks::Outcome::Browse(url) => {
+                self.status = Some(Self::show_me(&url));
+                self.dialog = Some(Dialog::Preview(v));
+            }
+            // The file in the pager or the editor, as the built-in viewer hands it over; the
+            // preview is there again afterwards.
+            blocks::Outcome::Pager(file) => {
+                self.dialog = Some(Dialog::Preview(v));
+                self.run_on(&pager(), &file);
+            }
+            blocks::Outcome::Edit(file, a) => {
+                self.view_or_edit(a, &file);
+                match &mut self.dialog {
+                    Some(Dialog::Edit { back: b, .. }) => *b = Some(Box::new(Dialog::Preview(v))),
+                    None => self.dialog = Some(Dialog::Preview(v)),
+                    // A box the editor's start opened (none set, not found) comes first.
+                    Some(_) => {}
+                }
+            }
+            blocks::Outcome::Menu => {
+                let items = self.preview_items(&v);
+                if items.is_empty() {
+                    self.status = Some(t!("menu.none"));
+                    return self.dialog = Some(Dialog::Preview(v));
+                }
+                let title = t!("preview.this_preview");
+                self.dialog = Some(Dialog::Menu { title, filter: String::new(), items, cursor: 0, direct: false, feature: "blocks", back: Some(Box::new(Dialog::Preview(v))) });
+            }
+            // F9: the preview's buttons first, then every command.
+            blocks::Outcome::Commands => {
+                let group = Some(t!("preview.this_preview"));
+                let mut items: Vec<MenuItem> = self.preview_items(&v).into_iter().map(|i| MenuItem { group: group.clone(), ..i }).collect();
+                let commands = Some(t!("menu.commands"));
+                items.extend(
+                    Action::ALL
+                        .iter()
+                        .filter(|&&x| !x.gui_only() && !matches!(x, Action::Menu | Action::Up | Action::Down) && (x != Action::CommandLine || self.cfg.type_to_jump(false)))
+                        .map(|&x| MenuItem { key: self.key_label(x).to_string(), label: self.action_label(x), run: MenuRun::Action(x), group: commands.clone() }),
+                );
+                self.dialog = Some(Dialog::Menu { title: t!("menu.commands"), filter: String::new(), items, cursor: 0, direct: false, feature: "blocks", back: Some(Box::new(Dialog::Preview(v))) });
+            }
+        }
+    }
+
+    /// The preview's buttons as menu items, then the focused text's own keys and the file's
+    /// pager and editor, with Open again while a cap stops it.
+    fn preview_items(&self, v: &blocks::Viewer) -> Vec<MenuItem> {
+        let mut items: Vec<MenuItem> = v
+            .buttons()
+            .into_iter()
+            .filter(|b| b.3)
+            .map(|(key, label, id, _)| MenuItem { key, label, run: MenuRun::Preview(PreviewRun::Press(id)), group: None })
+            .collect();
+        items.extend(self.text_items(v, false));
+        if v.capped().is_some() {
+            items.push(MenuItem { key: "Enter".into(), label: coxswain_core::preview::Label::OpenAgain.text(), run: MenuRun::Preview(PreviewRun::OpenAgain), group: None });
+        }
+        items
+    }
+
+    /// A key line of `preview_keys` as a menu item: its first key runs it (a letter as typed,
+    /// not with Shift); the arrows only say what they do.
+    fn key_item(k: &str, what: String, group: Option<String>) -> MenuItem {
+        let first = k.split_whitespace().next().unwrap_or_default();
+        let first = if first.len() == 1 { first.to_lowercase() } else { first.to_string() };
+        let run = match first.parse::<Key>() {
+            Ok(key) if !k.starts_with('↑') => MenuRun::Preview(PreviewRun::Key(key, None)),
+            _ => MenuRun::Say(what.clone()),
+        };
+        MenuItem { key: k.to_string(), label: what, run, group }
+    }
+
+    /// The text block's keys while one has the focus (all of them with `all`, for F1), and the
+    /// file's pager and editor when the preview's file is one on disk.
+    fn text_items(&self, v: &blocks::Viewer, all: bool) -> Vec<MenuItem> {
+        use coxswain_core::preview_keys::{EDIT, TEXT_KEYS};
+        let file = v.file().is_some();
+        let mut items: Vec<MenuItem> = TEXT_KEYS
+            .iter()
+            .filter(|(k, _)| all || if *k == "P" { file } else { v.text_focused() })
+            .map(|(k, what)| Self::key_item(k, t!(*what), None))
+            .collect();
+        if all || file {
+            let key = self.keymap.iter().find(|(_, a)| **a == Action::Edit).map(|(k, _)| *k);
+            if let Some(key) = key {
+                items.push(MenuItem { key: self.key_label(Action::Edit).to_string(), label: t!(EDIT), run: MenuRun::Preview(PreviewRun::Key(key, Some(Action::Edit))), group: None });
+            }
+        }
+        items
+    }
+
+    /// F1 in a preview in blocks: "This preview", its keys and its buttons, each run from here;
+    /// last, the feature in F1 → Features.
+    fn this_preview(&mut self, v: Box<blocks::Viewer>) {
+        let keys_group = Some(t!("preview.keys"));
+        let mut items: Vec<MenuItem> = coxswain_core::preview_keys::keys().into_iter().map(|(k, what)| Self::key_item(k, what, keys_group.clone())).collect();
+        items.extend(self.text_items(&v, true).into_iter().map(|i| MenuItem { group: keys_group.clone(), ..i }));
+        let buttons = Some(t!("preview.buttons"));
+        // Each button with what it does, when its preview says (#1358).
+        let tips = v.tips();
+        items.extend(v.buttons().into_iter().filter(|b| b.3).map(|(key, label, id, _)| {
+            let label = match tips.get(&id) {
+                Some(tip) => format!("{label} — {tip}"),
+                None => label,
+            };
+            MenuItem { key, label, run: MenuRun::Preview(PreviewRun::Press(id)), group: buttons.clone() }
+        }));
+        if v.capped().is_some() {
+            items.push(MenuItem { key: "Enter".into(), label: coxswain_core::preview::Label::OpenAgain.text(), run: MenuRun::Preview(PreviewRun::OpenAgain), group: buttons.clone() });
+        }
+        items.push(MenuItem { key: String::new(), label: t!("preview.about"), run: MenuRun::Preview(PreviewRun::Features), group: None });
+        self.dialog = Some(Dialog::Menu { title: t!("preview.this_preview"), filter: String::new(), items, cursor: 0, direct: false, feature: "blocks", back: Some(Box::new(Dialog::Preview(v))) });
+    }
+
     /// A translation as it comes, into the viewer showing it; stopped once that is closed or
     /// back in English.
     fn translate_poll(&mut self) {
@@ -2440,8 +2620,8 @@ impl App {
             }
             if let Ok((bytes, more)) = coxswain_core::archive::head(&path, viewer::PLAIN_OVER) {
             // Provenance and a BOM in their viewers, read as they are unpacked (64 MB at most).
-            if !log && let Some(d) = self.inside_viewer(&path, &bytes) {
-                return self.dialog = Some(d);
+            if !log && self.inside_viewer(&path, &bytes) {
+                return;
             }
             if more && let Ok(Some(v)) = viewer::Viewer::in_archive(&path, labels) {
                 return self.dialog = Some(Dialog::View { v: Box::new(v), back: None });
@@ -2469,28 +2649,68 @@ impl App {
     }
 
     /// Provenance or a BOM inside an archive, told by its name or its first bytes (`head`), in
-    /// its viewer when its module is on, as on the disk: `None` for any other file, and for one that
-    /// does not read as one after all (the status line says why).
-    fn inside_viewer(&mut self, path: &Path, head: &[u8]) -> Option<Dialog> {
-        let name = path.file_name()?.to_string_lossy().to_lowercase();
+    /// its preview in blocks when its module is on, as on the disk: false for any other file, and
+    /// for one that does not read as one after all (the status line says why).
+    fn inside_viewer(&mut self, path: &Path, head: &[u8]) -> bool {
+        let Some(name) = path.file_name().map(|n| n.to_string_lossy().to_lowercase()) else { return false };
         let ends = |xs: &[&str]| xs.iter().any(|x| name.ends_with(x));
+        #[allow(unused_mut)]
+        let mut kind = None;
         #[cfg(feature = "provenance")]
-        if coxswain_core::modules::on("provenance") && (coxswain_core::provenance::sniff_name(&name) || (ends(&[".json", ".jsonl", ".ndjson"]) && coxswain_core::provenance::sniff_head(head))) {
-            match provenance::Viewer::open(path, Some(self.panels[self.active ^ 1].dir.clone())) {
-                Ok(v) => return Some(Dialog::Provenance(Box::new(v))),
-                Err(err) => self.status = Some(err.to_string()),
-            }
+        if coxswain_core::provenance::sniff_name(&name) || (ends(&[".json", ".jsonl", ".ndjson"]) && coxswain_core::provenance::sniff_head(head)) {
+            kind = Some("provenance");
         }
         #[cfg(feature = "bom")]
-        if coxswain_core::modules::on("bom") && (coxswain_core::bom::sniff_name(&name) || (ends(&[".json", ".xml"]) && coxswain_core::bom::sniff_head(head))) {
-            match bom::Viewer::open(path) {
-                Ok(v) => return Some(Dialog::Bom(Box::new(v))),
-                Err(err) => self.status = Some(err.to_string()),
-            }
+        if kind.is_none() && (coxswain_core::bom::sniff_name(&name) || (ends(&[".json", ".xml"]) && coxswain_core::bom::sniff_head(head))) {
+            kind = Some("bom");
         }
         #[cfg(not(any(feature = "bom", feature = "provenance")))]
         let _ = (ends, head);
-        None
+        let Some(kind) = kind else { return false };
+        let (w, h) = terminal::size().unwrap_or((80, 24));
+        let offer = Offer::terminal(coxswain_core::i18n::language(), w.into(), h.into()).beside(Some(self.panels[self.active ^ 1].dir.clone()));
+        match Host::<Session>::open(Files::path(path), kind, offer, std::time::Instant::now()) {
+            Ok(host) if !matches!(host.session(), Some(Session::Legacy(_))) => {
+                self.open_preview(host, path);
+                true
+            }
+            Ok(_) => false,
+            Err(err) => {
+                self.status = Some(err.to_string());
+                false
+            }
+        }
+    }
+
+    /// The one door (#1325): core opens the file's preview session by its kind; the Legacy arm
+    /// is drawn by today's viewers, any other in blocks. A file its preview cannot read is said
+    /// on the status line and shown as it is.
+    fn door(&mut self, e: PathBuf, any: &str, offer: Offer) {
+        match Host::<Session>::open(Files::path(e.clone()), any, offer, std::time::Instant::now()) {
+            Ok(host) if matches!(host.session(), Some(Session::Legacy(_))) => self.legacy_view(e, any),
+            // Text, logs and bytes: the built-in viewer draws the session.
+            Ok(host) if matches!(host.session(), Some(Session::Text(_))) => {
+                if let Some(Session::Text(t)) = host.into_session() {
+                    self.text_view(e, t)
+                }
+            }
+            Ok(host) => self.open_preview(host, &e),
+            Err(err) => {
+                self.status = Some(err.to_string());
+                self.view_or_edit(Action::View, &e);
+            }
+        }
+    }
+
+    /// A session in blocks, full screen; a second file it asks for starts as the file under the
+    /// other panel's cursor (an older BOM to compare with), as before.
+    fn open_preview(&mut self, host: Host<Session>, file: &Path) {
+        let title = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let other = self.panels[self.active ^ 1].current().filter(|o| !o.is_dir && o.path != file).map(|o| o.path.display().to_string());
+        self.open_blocks(Box::new(host), title, None);
+        if let (Some(Dialog::Preview(v)), Some(o)) = (&mut self.dialog, other) {
+            v.pick_from(o);
+        }
     }
 
     fn open(&mut self) {
@@ -3753,52 +3973,22 @@ impl App {
     fn legacy_view(&mut self, e: PathBuf, any: &str) {
         // Its module off (`[modules] off`): shown as text or hex, and the first time,
         // which module would show it.
-        let mut kind = any;
+        let kind = any;
         if let Some(m) = coxswain_core::modules::off_for(any) {
-            // Provenance off, a statement that carries a CycloneDX BOM: the BOM viewer.
-            if m.id == "provenance" && coxswain_core::modules::on("bom") && coxswain_core::bom::sniff(&e) {
-                kind = "bom";
-            } else {
-                self.view_or_edit(Action::View, &e);
-                return self.module_off(m);
-            }
+            self.view_or_edit(Action::View, &e);
+            return self.module_off(m);
         }
         // An e-book calibre reads: its title, authors and text.
         #[cfg(feature = "ebooks")]
         if kind == "ebook" {
             return self.ebook_view(e);
         }
-        // An old picture, a tracker module, a model, a workbook, an Outlook message: what
+        // An old picture, a tracker module, a model, an Outlook message: what
         // it holds, as text. Also a local model known only by its bytes (a store's blob).
         if let Some(r) = coxswain_core::facts::text_copy(&e) {
             match r {
                 Ok((text, format)) => return self.view_copy(&text, &e, format),
                 Err(err) => self.status = Some(err),
-            }
-        }
-        // A database, a dBase table or a Parquet file: its tables and first rows, as text.
-        #[cfg(feature = "data")]
-        if matches!(kind, "sqlite" | "parquet") {
-            match coxswain_core::tables::text_copy(&e) {
-                Ok(text) => return self.view_copy(&text, &e, coxswain_core::tables::format(&e).into()),
-                // Not a database after all: the pager shows it as it is.
-                Err(err) => self.status = Some(err),
-            }
-        }
-        // A statement whose provenance does not open may still carry a CycloneDX BOM.
-        #[cfg_attr(not(feature = "provenance"), allow(unused_mut))]
-        #[cfg_attr(not(feature = "bom"), allow(unused_variables, unused_assignments))]
-        let mut bom = kind == "bom";
-        #[cfg(feature = "provenance")]
-        if kind == "provenance" {
-            let other = Some(self.panels[self.active ^ 1].dir.clone());
-            match provenance::Viewer::open(&e, other) {
-                Ok(v) => return self.dialog = Some(Dialog::Provenance(Box::new(v))),
-                // Not readable as provenance after all: a BOM, or the pager shows it as it is.
-                Err(err) => {
-                    self.status = Some(err.to_string());
-                    bom = coxswain_core::bom::sniff(&e);
-                }
             }
         }
         // A recording with its transcript: the transcript, as text.
@@ -3812,15 +4002,6 @@ impl App {
         }
         if matches!(kind, "chess" | "go") {
             return self.chess(&e, None);
-        }
-        // A statement whose provenance did not open, with the BOM module off: as text.
-        #[cfg(feature = "bom")]
-        if bom && coxswain_core::modules::on("bom") {
-            match bom::Viewer::open(&e) {
-                Ok(v) => return self.dialog = Some(Dialog::Bom(Box::new(v))),
-                // Not readable as a BOM after all: the pager shows it as it is.
-                Err(err) => self.status = Some(err.to_string()),
-            }
         }
         self.view_or_edit(Action::View, &e);
     }
@@ -4021,17 +4202,37 @@ impl App {
     fn view_in(&mut self, file: &Path, back: Option<Box<Dialog>>) {
         let labels = [self.key_label(Action::Edit), self.key_label(Action::View)];
         match viewer::Viewer::open(file, labels) {
-            Ok(v) => {
-                // What the log keys do is not guessed: said the first few times a log is viewed.
-                let v = if v.is_log() && coxswain_core::menu::once("viewer_log", &self.cfg) { v.saying(t!("viewer.log_hint")) } else { v };
-                let v = v.git_keys(self.key_label(Action::Blame), self.key_label(Action::LineHistory));
-                self.dialog = Some(Dialog::View { v: Box::new(v), back });
-            }
+            Ok(v) => self.show_viewer(v, back),
             Err(e) => {
                 self.status = Some(format!("{}: {e}", file.display()));
                 self.dialog = back.map(|b| *b);
             }
         }
+    }
+
+    /// The built-in viewer on screen, `back` shown again after it.
+    fn show_viewer(&mut self, v: viewer::Viewer, back: Option<Box<Dialog>>) {
+        // What the log keys do is not guessed: said the first few times a log is viewed.
+        let v = if v.is_log() && coxswain_core::menu::once("viewer_log", &self.cfg) { v.saying(t!("viewer.log_hint")) } else { v };
+        let v = v.git_keys(self.key_label(Action::Blame), self.key_label(Action::LineHistory));
+        self.dialog = Some(Dialog::View { v: Box::new(v), back });
+    }
+
+    /// F3 on a text, a log or a file of bytes (`Session::Text`): the built-in viewer draws the
+    /// session, unless `viewer` names a program of the user's. A local model's blob, known
+    /// only by its bytes, is shown by what it holds, as text.
+    fn text_view(&mut self, e: PathBuf, session: coxswain_core::preview::text::TextFile) {
+        if let Some(r) = coxswain_core::facts::text_copy(&e) {
+            match r {
+                Ok((text, format)) => return self.view_copy(&text, &e, format),
+                Err(err) => self.status = Some(err),
+            }
+        }
+        if self.cfg.viewer.is_some() {
+            return self.view_or_edit(Action::View, &e);
+        }
+        let labels = [self.key_label(Action::Edit), self.key_label(Action::View)];
+        self.show_viewer(viewer::Viewer::session(&e, session, labels), None);
     }
 
     /// A viewer's source (F3 in the BOM or provenance viewer): in the viewer, `back` shown
@@ -4669,6 +4870,12 @@ impl App {
         let ch = typed(&key);
         let esc = key.code == KeyCode::Esc || action == Some(Action::Quit);
         let Some(dialog) = self.dialog.take() else { return };
+        // F1 in a preview in blocks: "This preview", its keys and buttons.
+        // Not while it waits for its own answer (a question, a line, a link): F1 then goes to it.
+        if action == Some(Action::Help) && matches!(&dialog, Dialog::Preview(v) if !v.modal()) {
+            let Dialog::Preview(v) = dialog else { unreachable!() };
+            return self.this_preview(v);
+        }
         // F1 in a dialog: Features, at what it is about; Esc comes back.
         if action == Some(Action::Help) && !matches!(dialog, Dialog::Help { .. } | Dialog::Features { .. } | Dialog::Search { .. }) {
             let filter = feature_of(&dialog).map(|id| t!(&format!("feature.{id}.title"))).unwrap_or_default();
@@ -5010,7 +5217,7 @@ impl App {
                     _ => None,
                 };
                 match run.map(|i| &items[i].run) {
-                    Some(r) if self.pick.is_some() && !matches!(r, MenuRun::Action(_) | MenuRun::Goto(..) | MenuRun::Say(_) | MenuRun::Bin(_) | MenuRun::Translate) => self.status = Some(t!("pick.refused")),
+                    Some(r) if self.pick.is_some() && !matches!(r, MenuRun::Action(_) | MenuRun::Goto(..) | MenuRun::Say(_) | MenuRun::Bin(_) | MenuRun::Translate | MenuRun::Preview(_)) => self.status = Some(t!("pick.refused")),
                     Some(MenuRun::Action(a)) => {
                         self.act(*a);
                         // Run from F9 or the menu again and again, never by its key: the key is named.
@@ -5073,6 +5280,31 @@ impl App {
                             let page = v.guide.clone().unwrap_or_default();
                             self.manual_translate(v, back, page);
                         }
+                        other => self.dialog = other,
+                    },
+                    Some(MenuRun::Preview(r)) => match back.map(|b| *b) {
+                        Some(Dialog::Preview(mut v)) => match r {
+                            PreviewRun::Press(id) => {
+                                v.press(id);
+                                if let Some(path) = v.take_show() {
+                                    self.show_from_preview(&path);
+                                } else if !v.take_app().is_some_and(|a| self.preview_app(a)) {
+                                    self.dialog = Some(Dialog::Preview(v));
+                                }
+                            }
+                            PreviewRun::OpenAgain => {
+                                v.open_again();
+                                self.dialog = Some(Dialog::Preview(v));
+                            }
+                            PreviewRun::Key(k, a) => {
+                                let (k, a) = (*k, *a);
+                                self.preview_key(v, k, a);
+                            }
+                            PreviewRun::Features => {
+                                let filter = t!("feature.blocks.title");
+                                self.features(filter, Some(Box::new(Dialog::Preview(v))));
+                            }
+                        },
                         other => self.dialog = other,
                     },
                     None => self.dialog = Some(Dialog::Menu { title, filter, items, cursor, direct, feature, back }),
@@ -5157,25 +5389,6 @@ impl App {
             Dialog::Refused { .. } => {}
             Dialog::Settings(s) => self.settings_key(s, key, action),
             Dialog::Guide(g) => self.guide_key(g, key, esc),
-            #[cfg(feature = "bom")]
-            Dialog::Bom(mut v) => match v.key(key, action == Some(Action::Quit)) {
-                bom::Outcome::Stay => self.dialog = Some(Dialog::Bom(v)),
-                bom::Outcome::Close => {}
-                bom::Outcome::Source => {
-                    let path = v.path.clone();
-                    self.source(&path, Dialog::Bom(v));
-                }
-                bom::Outcome::Reveal(file) => {
-                    self.reveal(&file);
-                }
-                bom::Outcome::Compare => {
-                    match self.panels[self.active ^ 1].current().filter(|e| !e.is_dir && e.path != v.path) {
-                        Some(e) => v.compare(&e.path.clone()),
-                        None => v.cannot_compare(t!("tui.bom.no_other")),
-                    }
-                    self.dialog = Some(Dialog::Bom(v));
-                }
-            },
             Dialog::View { mut v, back } => match v.key(key, action) {
                 viewer::Outcome::Stay => self.dialog = Some(Dialog::View { v, back }),
                 viewer::Outcome::Close => self.dialog = back.map(|b| *b),
@@ -5210,6 +5423,7 @@ impl App {
                 viewer::Outcome::Translate(page) => self.manual_translate(v, back, page),
                 viewer::Outcome::Menu => self.manual_menu(v, back),
             },
+            Dialog::Preview(v) => self.preview_key(v, key, action),
             Dialog::Edit { mut e, back } => match e.key(key, action) {
                 editor::Outcome::Stay => self.dialog = Some(Dialog::Edit { e, back }),
                 editor::Outcome::Close => {
@@ -5223,7 +5437,7 @@ impl App {
             },
             Dialog::Compare(mut v) => match v.key(key, action) {
                 compare::Outcome::Stay => self.dialog = Some(Dialog::Compare(v)),
-                compare::Outcome::Close => self.reload(),
+                compare::Outcome::Close | compare::Outcome::Save => self.reload(),
             },
             #[cfg(feature = "games")]
             Dialog::Chess(mut v) => match v.key(key, action) {
@@ -5292,39 +5506,6 @@ impl App {
                         self.space_back = Some((v, path.clone()));
                         self.view_or_edit(a, &path);
                     }
-                }
-            },
-            #[cfg(feature = "provenance")]
-            Dialog::Provenance(mut v) => match v.key(key, action == Some(Action::Quit)) {
-                provenance::Outcome::Stay => self.dialog = Some(Dialog::Provenance(v)),
-                provenance::Outcome::Close => {}
-                provenance::Outcome::Source => {
-                    let path = v.path.clone();
-                    self.source(&path, Dialog::Provenance(v));
-                }
-                provenance::Outcome::Reveal(file) => {
-                    self.reveal(&file);
-                }
-                provenance::Outcome::Cd(dir) => self.cd(self.active, dir),
-                provenance::Outcome::Compare => {
-                    match self.panels[self.active ^ 1].current().filter(|e| !e.is_dir && e.path != v.path) {
-                        Some(e) => v.compare(&e.path.clone()),
-                        None => v.cannot_compare(t!("tui.provenance.no_other")),
-                    }
-                    self.dialog = Some(Dialog::Provenance(v));
-                }
-                #[cfg(feature = "bom")]
-                provenance::Outcome::Bom(file) => match bom::Viewer::open(&file) {
-                    Ok(b) => self.dialog = Some(Dialog::Bom(Box::new(b))),
-                    Err(err) => {
-                        self.status = Some(err.to_string());
-                        self.dialog = Some(Dialog::Provenance(v));
-                    }
-                },
-                #[cfg(not(feature = "bom"))]
-                provenance::Outcome::Bom(_) => {
-                    self.status = Some(coxswain_core::modules::not_built("bom"));
-                    self.dialog = Some(Dialog::Provenance(v));
                 }
             },
         }
@@ -5655,10 +5836,6 @@ impl App {
         {
             self.settings_save(s, changes);
         }
-        #[cfg(feature = "provenance")]
-        if let Some(Dialog::Provenance(v)) = &mut self.dialog {
-            v.poll();
-        }
         #[cfg(feature = "games")]
         if let Some(Dialog::Chess(v)) = &mut self.dialog {
             v.poll();
@@ -5680,6 +5857,16 @@ impl App {
         }
         if let Some(Dialog::View { v, .. }) = &mut self.dialog {
             v.poll();
+        }
+        // A busy preview in blocks ticks; one left alone stops. Under its menus too.
+        match &mut self.dialog {
+            Some(Dialog::Preview(v)) => v.poll(),
+            Some(Dialog::Menu { back: Some(b), .. }) => {
+                if let Dialog::Preview(v) = &mut **b {
+                    v.poll();
+                }
+            }
+            _ => {}
         }
         if let Some(Dialog::Edit { e, .. }) = &mut self.dialog {
             e.poll();
@@ -5926,7 +6113,8 @@ fn main_loop(term: &mut DefaultTerminal, app: &mut App) -> std::io::Result<()> {
             || app.ask_check_rx.is_some()
             || matches!(&app.dialog, Some(Dialog::View { v, .. }) if v.busy())
             || matches!(&app.dialog, Some(Dialog::Edit { e, .. }) if e.busy())
-            || matches!(&app.dialog, Some(Dialog::Compare(v)) if v.busy());
+            || matches!(&app.dialog, Some(Dialog::Compare(v)) if v.busy())
+            || matches!(&app.dialog, Some(Dialog::Preview(v)) if v.busy());
         if event::poll(Duration::from_millis(if waiting { 30 } else { 200 }))? {
             let first = event::read()?;
             // An Esc read in one go with the key after it took that key's Esc too (crossterm):
@@ -7692,16 +7880,84 @@ mod tests {
         coxswain_core::archive::create(&zip, &[bom_file, stmt, jsonl]).unwrap();
         let mut app = app(d.clone(), d.clone());
         app.peek(zip.join("keycloak.cdx.json"));
-        assert!(matches!(app.dialog, Some(Dialog::Bom(_))), "the BOM viewer");
-        let Some(Dialog::Bom(v)) = app.dialog.take() else { unreachable!() };
-        app.source(&zip.join("keycloak.cdx.json"), Dialog::Bom(v));
+        assert!(matches!(app.dialog, Some(Dialog::Preview(_))), "the BOM in blocks");
+        let Some(Dialog::Preview(v)) = app.dialog.take() else { unreachable!() };
+        app.source(&zip.join("keycloak.cdx.json"), Dialog::Preview(v));
         assert!(matches!(&app.dialog, Some(Dialog::View { back: Some(_), .. })), "its source, then back to it");
         app.dialog = None;
         app.peek(zip.join("statement-v1.json"));
-        assert!(matches!(app.dialog, Some(Dialog::Provenance(_))), "the provenance viewer");
+        assert!(matches!(app.dialog, Some(Dialog::Preview(_))), "the provenance in blocks");
         app.dialog = None;
         app.peek(zip.join("build.intoto.jsonl"));
-        assert!(matches!(app.dialog, Some(Dialog::Provenance(_))), "a .intoto.jsonl too, not the log view");
+        assert!(matches!(app.dialog, Some(Dialog::Preview(_))), "a .intoto.jsonl too, not the log view");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// F3 on a BOM and on provenance: their previews in blocks, full screen (#1358); F3 there
+    /// shows the source and comes back; compare asks for a file, starting with the one under the
+    /// other panel's cursor.
+    #[test]
+    #[cfg(all(feature = "bom", feature = "provenance"))]
+    fn a_bom_and_provenance_open_in_blocks() {
+        use ratatui::backend::TestBackend;
+        let d = std::env::temp_dir().join(format!("coxswain-test-bom-blocks-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let core = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../coxswain-core/src");
+        std::fs::copy(core.join("bom/testdata/cbomkit/keycloak.cdx.json"), d.join("keycloak.cdx.json")).unwrap();
+        std::fs::copy(core.join("bom/testdata/cbomkit/keycloak.cdx.json"), d.join("older.cdx.json")).unwrap();
+        std::fs::copy(core.join("provenance/testdata/made/statement-v1.json"), d.join("rocket.provenance.json")).unwrap();
+        let mut app = app(d.clone(), d.clone());
+        let screen = |app: &mut App| {
+            // Wide enough for the compare prompt's whole path on macOS (its temp folder is long).
+            let mut term = ratatui::Terminal::new(TestBackend::new(200, 45)).unwrap();
+            term.draw(|f| ui::draw(f, app)).unwrap();
+            let buf = term.backend().buffer();
+            (0..45).map(|y| (0..200).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>()).collect::<Vec<_>>().join("\n")
+        };
+        // The session answers on a thread: poll until the screen shows it (the limit only guards a hang).
+        let until = |app: &mut App, ok: &dyn Fn(&str) -> bool| {
+            let end = Instant::now() + coxswain_core::test_limit(Duration::from_secs(10));
+            loop {
+                if let Some(Dialog::Preview(v)) = &mut app.dialog {
+                    v.poll();
+                }
+                let s = screen(app);
+                if ok(&s) || Instant::now() > end {
+                    return s;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        let at = |app: &App, name: &str| app.panels[0].entries.iter().position(|e| e.name == name).unwrap();
+        app.panels[1].cursor = at(&app, "older.cdx.json");
+        app.panels[0].cursor = at(&app, "keycloak.cdx.json");
+        app.act(Action::View);
+        assert!(matches!(app.dialog, Some(Dialog::Preview(_))), "{:?}", app.status);
+        let s = until(&mut app, &|s| s.contains("Disallowed 3") && s.contains("● keycloak · Disallowed"));
+        assert!(s.contains("Disallowed 3") && s.contains("▾ ● keycloak"), "the first two levels open: {s}");
+        // The cursor resting on a row: its details follow (#1358).
+        assert!(s.contains("● keycloak · Disallowed"), "the root's details: {s}");
+        if let Some(Dialog::Preview(v)) = &mut app.dialog {
+            v.focus_tree();
+        }
+        app.on_key(ratatui::crossterm::event::KeyEvent::new(ratatui::crossterm::event::KeyCode::Down, ratatui::crossterm::event::KeyModifiers::NONE));
+        let s = until(&mut app, &|s| s.contains("● crypto · "));
+        assert!(s.contains("● crypto · ") && !s.contains("● keycloak · Disallowed"), "the next row's details: {s}");
+        // c asks for the older version, the other panel's file first.
+        app.on_key(ratatui::crossterm::event::KeyEvent::new(ratatui::crossterm::event::KeyCode::Char('c'), ratatui::crossterm::event::KeyModifiers::NONE));
+        let s = until(&mut app, &|s| s.contains("older.cdx.json"));
+        assert!(s.contains("older.cdx.json"), "{s}");
+        app.on_key(ratatui::crossterm::event::KeyEvent::new(ratatui::crossterm::event::KeyCode::Enter, ratatui::crossterm::event::KeyModifiers::NONE));
+        let s = until(&mut app, &|s| s.contains("Compared with older.cdx.json"));
+        assert!(s.contains("Compared with older.cdx.json"), "{s}");
+        app.on_key(ratatui::crossterm::event::KeyEvent::new(ratatui::crossterm::event::KeyCode::F(3), ratatui::crossterm::event::KeyModifiers::NONE));
+        assert!(matches!(&app.dialog, Some(Dialog::View { back: Some(_), .. })), "its source, then back to it");
+        app.dialog = None;
+        app.panels[0].cursor = at(&app, "rocket.provenance.json");
+        app.act(Action::View);
+        let s = until(&mut app, &|s| s.contains("Not verified") && s.contains("Outputs"));
+        assert!(s.contains("Not verified") && s.contains("Outputs"), "{s}");
         let _ = std::fs::remove_dir_all(d);
     }
 

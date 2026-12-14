@@ -36,6 +36,12 @@ const MAX_RANGE: u64 = 16 * 1024 * 1024;
 /// The most a whole-file answer holds: the largest model Netron is handed.
 const MAX_WHOLE: u64 = 512 * 1024 * 1024;
 
+/// Whether a plugin's page may run in a sealed view. Not on macOS (the owner, 14 Dec 2026):
+/// WKWebView lets a page's `preconnect` and WebRTC out, which no policy stops and Tauri's proxy
+/// there needs macOS 14. A plugin that offers `web` falls back to its blocks. The built-in viewers,
+/// Coxswain's own code, keep their sealed views on macOS too.
+pub const PLUGIN_VIEWS: bool = !cfg!(target_os = "macos");
+
 /// Where a view's own files (its page, scripts, styles) come from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Root {
@@ -82,6 +88,9 @@ fn relative(path: &str) -> Option<&str> {
 /// files may be added from (`beside`). Returns the token and the entry page's address.
 pub fn open(root: Root, entry: &str, files: &Files, serves: Vec<(u32, Range<u64>)>, beside: Option<PathBuf>) -> Result<(String, String), String> {
     let entry = relative(entry).ok_or("the entry page is not a path inside the view")?;
+    if matches!(root, Root::Folder(_)) && !PLUGIN_VIEWS {
+        return Err("a plugin's web view is not available on macOS".into());
+    }
     let files: Vec<Source> = (0..files.len()).filter_map(|n| files.source(n)).collect();
     let mut checked = Vec::with_capacity(serves.len());
     for (n, r) in serves {
@@ -491,6 +500,21 @@ mod tests {
         std::fs::remove_dir_all(&d).unwrap();
     }
 
+    /// A plugin's page gets no sealed view on macOS; a built-in viewer does.
+    #[test]
+    fn plugin_views_only_where_they_are_sealed() {
+        let d = dir("macos");
+        std::fs::write(d.join("index.html"), b"<p>").unwrap();
+        let plugin = open(Root::Folder(d.clone()), "index.html", &Files::default(), vec![], None);
+        assert_eq!(plugin.is_ok(), !cfg!(target_os = "macos"));
+        let (token, _) = open(Root::Bundled("vendor/x"), "index.html", &Files::default(), vec![], None).unwrap();
+        close(&token);
+        if let Ok((t, _)) = plugin {
+            close(&t);
+        }
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     /// The copy of Tauri's invoke script is the Tauri in use's, so only the top-frame guard differs.
     #[test]
     fn the_invoke_script_is_tauris_own() {
@@ -510,6 +534,7 @@ mod tests {
     /// Files beside the model come only from its folder and below, links out of it refused, at
     /// most `MAX_BESIDE`; a plugin's folder serves nothing outside it either.
     #[test]
+    #[cfg_attr(target_os = "macos", ignore = "no plugin views on macOS")]
     fn files_beside_and_a_folder_stay_inside() {
         let d = dir("beside");
         let (models, web) = (d.join("models"), d.join("web"));

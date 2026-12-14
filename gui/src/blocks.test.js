@@ -1,0 +1,142 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { chunksFor, CHUNK, keyAct, nextSort, buttonFor, tintClass, isWeb, symbol, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart } from "./blocks.js";
+
+test("only the chunks around the screen are fetched, once", () => {
+  assert.deepEqual(chunksFor(0, 30, 1_000_000, new Map()), [[0, CHUNK]]);
+  const far = chunksFor(500_000, 500_030, 1_000_000, new Map());
+  assert.ok(far.length <= 2 && far.every(([a]) => a >= 499_800 && a <= 500_200), JSON.stringify(far));
+  assert.deepEqual(chunksFor(0, 30, 1_000_000, new Map([[0, CHUNK]])), []);
+  assert.deepEqual(chunksFor(0, 10, 50, new Map()), [[0, 50]], "not past the count");
+  assert.deepEqual(chunksFor(0, 10, 5000, new Map([[0, 37]])), [[0, CHUNK]], "a list that grew is asked again");
+});
+
+test("keys follow the focused block, as in the terminal app", () => {
+  assert.deepEqual(keyAct("grid", "Left"), { move: [-1, 0] });
+  assert.deepEqual(keyAct("tree", "Down"), { move: [0, 1] });
+  assert.deepEqual(keyAct("tree", "Right"), { open: true });
+  assert.equal(keyAct("table", "Right"), null);
+  assert.deepEqual(keyAct("timeline", "PageDown"), { step: { by: 10 } });
+  assert.deepEqual(keyAct("pager", "PageDown"), { step: { by: 1 } });
+  assert.equal(keyAct("table", "s"), "sort");
+  assert.equal(keyAct("text", "/"), "filter");
+  assert.deepEqual(keyAct("table", "Shift+N"), { hit: -1 });
+  assert.deepEqual(keyAct("fields", "Tab"), { focus: 1 });
+  assert.equal(keyAct("fields", "Down"), null);
+  assert.deepEqual(nextSort(null, 3), [0, false]);
+  assert.deepEqual(nextSort([0, false], 3), [0, true]);
+  assert.deepEqual(nextSort([2, true], 3), [0, false]);
+  const view = { blocks: [null, { type: "buttons", buttons: [{ id: "a", key: "m", enabled: false }, { id: "b", key: "m", enabled: true }] }] };
+  assert.equal(buttonFor(view, "m").id, "b");
+  assert.equal(buttonFor(view, "x"), null);
+});
+
+test("only web addresses open in the browser; symbols and marks", () => {
+  assert.ok(isWeb("https://example.org/a?b"));
+  assert.ok(!isWeb("javascript:alert(1)") && !isWeb("file:///etc/passwd") && !isWeb("#chapter-2") && !isWeb("https://a b"));
+  assert.deepEqual(symbol("chess:wN"), { text: "♘", cls: "piece w" });
+  assert.deepEqual(symbol("go:b").text, "●");
+  assert.deepEqual(symbol("text:17"), { text: "17", cls: "code" });
+  assert.deepEqual(symbol("shogi:+R"), { text: "+R", cls: "code" }, "a family not known: its code");
+  assert.deepEqual(symbol("Time: 10:30"), { text: "Time: 10:30", cls: "" }, "plain text with a colon stays whole");
+  assert.equal(markClasses(1 | 16), "selected hit");
+  assert.equal(tintClass("green"), "tint-green");
+  assert.equal(tintClass("purple\" onclick=x"), "", "only the four named tints");
+});
+
+test("a tree's open branches make one list, without walking its roots", () => {
+  const kids = new Map([
+    [null, new Map([[1, { id: "a", count: 2 }], [999_998, { id: "z", count: 1 }]])],
+    ["a", new Map([[0, { id: "a0" }]])],
+  ]);
+  const get = (p) => kids.get(p) ?? new Map();
+  const open = new Map([["a", 2]]);
+  const l = treeList(1_000_000, open, get);
+  assert.equal(l.length, 1_000_002);
+  assert.deepEqual([l.at(1).node.id, l.at(1).depth], ["a", 0]);
+  assert.deepEqual([l.at(2).node.id, l.at(2).depth, l.at(2).parent], ["a0", 1, "a"]);
+  assert.deepEqual([l.at(3).parent, l.at(3).index, l.at(3).node], ["a", 1, undefined]);
+  assert.deepEqual([l.at(4).parent, l.at(4).index], [null, 2]);
+  assert.equal(l.at(1_000_000).node.id, "z");
+  assert.ok(l.segs.length <= 3);
+  // A child that repeats an open ancestor's id is drawn closed, not walked for ever.
+  const loop = new Map([[null, new Map([[0, { id: "7", count: 1 }]])], ["7", new Map([[0, { id: "7", count: 1 }]])]]);
+  const ll = treeList(1, new Map([["7", 1]]), (p) => loop.get(p) ?? new Map());
+  assert.equal(ll.length, 2);
+});
+
+test("hex lines and base64", () => {
+  const b = unbase64("AAEC/w==");
+  assert.deepEqual([...b], [0, 1, 2, 255]);
+  assert.deepEqual(hexLines(new TextEncoder().encode("AB\n"), 32), [["00000020", "41 42 0a", "AB."]]);
+});
+
+test("htmlLines: a span over several lines is closed and opened again on each", () => {
+  const html = 'a <span class="c">/* one\ntwo */</span>\n<span class="k">fn</span> x';
+  assert.deepEqual(htmlLines(html), ['a <span class="c">/* one</span>', '<span class="c">two */</span>', '<span class="k">fn</span> x']);
+});
+
+test("only a scroll to another range is the user's; the first draw and the same range are redraws", () => {
+  assert.equal(userRange("", "0:30"), false);
+  assert.equal(userRange("0:30", "0:30"), false);
+  assert.equal(userRange("0:30", "10:40"), true);
+});
+
+test("a pager keeps only the pages around the one shown", () => {
+  const pages = new Map();
+  for (let i = 0; i < 1000; i++) {
+    pages.set(i, { page: i });
+    keepNear(pages, i);
+  }
+  assert.deepEqual([...pages.keys()], [997, 998, 999]);
+  keepNear(pages, 998);
+  assert.ok(pages.size <= 2 * PAGES_KEPT + 1);
+  keepNear(pages, 10);
+  assert.equal(pages.size, 0, "a jump far away drops them all");
+});
+
+test("tiles of another level are dropped and their blobs freed", () => {
+  const s = store();
+  s.items.set(0, ["a line"]);
+  for (const k of ["tile 0/0/0", "tile 1/0/0", "tile 1/1/0"]) {
+    s.items.set(k, `blob:${k}`);
+    s.asked.set(k, 1);
+  }
+  const freed = [];
+  dropTiles(s, new Set(["tile 1/0/0", "tile 1/1/0"]), (u) => freed.push(u));
+  assert.deepEqual(freed, ["blob:tile 0/0/0"]);
+  assert.deepEqual([...s.items.keys()], [0, "tile 1/0/0", "tile 1/1/0"]);
+  assert.equal(s.asked.has("tile 0/0/0"), false, "asked again when shown again");
+  dropTiles(s, new Set(), (u) => freed.push(u));
+  assert.equal(freed.length, 3);
+  assert.deepEqual([...s.items.keys()], [0], "rows stay");
+});
+
+test("a tree's node is found by its parent and index once its branch is open (#1358)", () => {
+  const kids = new Map([[null, new Map([[0, { id: 10 }], [1, { id: 11 }]])], [10, new Map([[0, { id: 20 }]])]]);
+  const t = treeList(2, new Map([[10, 1]]), (p) => kids.get(p) ?? new Map());
+  assert.equal(rowOf(t, null, 1), 2);
+  assert.equal(rowOf(t, 10, 0), 1);
+  assert.equal(rowOf(t, 11, 0), -1);
+});
+
+test("a second file asked for starts as the other pane's file, never a folder or the file itself", () => {
+  assert.equal(pickStart({ path: "/a/old.cdx.json", is_dir: false }, "/b/new.cdx.json"), "/a/old.cdx.json");
+  assert.equal(pickStart({ path: "/a", is_dir: true }, "/b/new.cdx.json"), "");
+  assert.equal(pickStart({ path: "/b/new.cdx.json", is_dir: false }, "/b/new.cdx.json"), "");
+  assert.equal(pickStart(null, "/b/new.cdx.json"), "");
+});
+
+test("a new file from a file inside an archive is saved where the user chose", async () => {
+  const { whereChoices, placeFor } = await import("./blocks.js");
+  const rw = { archive: "games.zip", writable: true };
+  const ro = { archive: "games.7z", writable: false };
+  assert.deepEqual(whereChoices(null), []);
+  assert.deepEqual(whereChoices(rw), ["beside", "folder", "inside"]);
+  assert.deepEqual(whereChoices(ro), ["beside", "folder"], "inside hidden when it cannot be written");
+  assert.equal(placeFor(null, "inside", ""), null, "a file on the disk: no place");
+  assert.equal(placeFor(rw, "beside", ""), "beside");
+  assert.deepEqual(placeFor(rw, "folder", "~/games"), { folder: "~/games" });
+  assert.equal(placeFor(rw, "inside", ""), "inside");
+  assert.equal(placeFor(ro, "inside", ""), "beside", "never inside an archive that cannot be written");
+});

@@ -18,6 +18,9 @@ export const ui = $state({
   showHidden: true,
   showSidebar: true,
   showPreview: false,
+  /** A preview drawn in blocks that has the focus (Blocks.svelte): its keys for F1 (`help`) and
+   *  its buttons (`{ label, key, run }`) for the action menu, F9 and F1; null otherwise. */
+  preview: null,
   /** A log to follow once the preview pane shows it (the action Follow log). */
   followLog: "",
   sidebarW: 230,
@@ -61,8 +64,7 @@ export const ui = $state({
   // Folder sizes measured in the background. `sizes` in the session: the older `autoSizes`
   // was off unless switched on, and is not read any more.
   autoSizes: true,
-  /** Preview: source (true) instead of rendered/tree, and diff instead of file. Kept across files.
-   *  A BOM also has "sunburst", which other kinds show as rendered. */
+  /** Preview: source (true) instead of rendered/tree, and diff instead of file. Kept across files. */
   previewSource: false,
   previewDiff: false,
   /** The preview shows who changed each line of the file (`blame`). */

@@ -11,7 +11,7 @@ claims it can check on your disk: **are these files the ones that were built, an
 commit in my checkout?** Both apps have it.
 
 ![A release folder's provenance in the preview pane: the source commit in the checkout in the other pane, the build, and the outputs, one matching the file here, one differing, one not here, an image that cannot be checked](../screenshots/gui-provenance.png)
-![The terminal app's provenance viewer on the same file: the changed archive selected, both digests in the details](../screenshots/tui-provenance.png)
+![The terminal app's provenance view on the same file: the changed archive selected, both digests in the details](../screenshots/tui-provenance.png)
 
 - [Using it](#using-it)
 - [What the marks mean](#what-the-marks-mean)
@@ -26,47 +26,43 @@ commit in my checkout?** Both apps have it.
 
 ## Using it
 
-**Desktop app.** Put the cursor on a provenance file and the preview pane shows it. The switch
-at its top picks **Flow**, **Statement** or **Source**, and the choice sticks. **⤢** opens the
-same view in a window.
+Both apps show provenance in the same parts ([previews in blocks](blocks.md)): the desktop app in
+the preview pane (**⤢** at its top opens it in a window), the terminal app full screen on
+**F3**. **Tab** moves between the parts; the arrows move inside one; **Enter** picks.
 
-- **At the top:** what the file is (*SLSA provenance v1*), *statement 2 of 3* with **‹ ›** when
-  the file holds several, who signed it and where it was logged, and always *⚠ Not verified:
-  this is what the file claims*. A file with broken parts says *n problems in the file*; open
-  it for the list.
-- **Flow:** three columns. **Inputs** are the dependencies, sources first: a git source reads
+- **At the top:** what the file is (*SLSA provenance v1*), *statement 2 of 3* when the file
+  holds several, *n problems in the file* when parts of it are broken (the button of that name,
+  **i**, lists them in the details), who signed it and where it
+  was logged, and always *⚠ Not verified: this is what the file claims*, with why.
+- **The buttons:** **Previous statement** and **Next statement** (**[** and **]**), **Compare**
+  (**c**), and for the row under the cursor **Show the file** or **Open the checkout** (**v**) and, for a
+  large output, **Check** (**e**). A statement that carries a CycloneDX BOM has **Open as BOM**
+  (**o**).
+- **Flow:** three tables, side by side when there is room (the terminal app from 100 columns),
+  else one above the other. **Inputs** are the dependencies, sources first: a git source reads
   `repo@commit` (`rocket@1a2b3c4`) with where that commit is in your checkout. **Build** is the
   builder (a short name for well-known ones, such as *GitHub Actions*), the workflow, the
   trigger, the runner and the times. **Outputs** are the files the build made, each with its
-  check, and the byproducts, dimmed. In a narrow pane the columns are stacked.
-- **Keys:** click the flow (or Tab to it), then ←/→ move between columns, ↑/↓ within one,
-  Home/End. **Enter** on an output shows the file in the other pane, so the provenance stays in
-  view; on a large one it checks it. **Enter** on a source shows the checkout. **[** and **]**
-  move to the previous or next statement.
-- **The details** under the flow show the row under the cursor in full: an output's digests
-  (both, side by side, when the file here differs), an input's URI and digests and its
-  checkout, or for the build every fact with where it came from, the full builder ID, the
-  build type, the builder's version and both sets of parameters.
-- **Statement** shows the decoded statement as a tree: what a provenance file holds, without
-  the base64. **Source** shows the file as it is.
+  check, and the byproducts.
+- **The details** below follow the cursor (a click in the desktop app). **Enter** (a double
+  click) shows the row in the panel, as **Show the file** does: an output's file (the panel's
+  cursor on it; in the desktop app the other pane, so the provenance stays), or a source's
+  checkout. On a large output, **Enter** checks it.
+- **The details** show the row under the cursor in full: an output's digests (both, side by side, when
+  the file here differs), an input's URI, digests and checkout, or for the build every fact with
+  where it came from, the full builder ID, the build type, the builder's version and
+  dependencies, v0.2's *complete* and *reproducible* flags, and both sets of parameters. A web
+  address in them (the run, the repository) is a link: **Enter** on it, or a click, shows it
+  whole and asks before opening it in your browser.
+- **Statement** shows every statement decoded, as a tree: what a provenance file holds, without
+  the base64. **JSON** shows the statement shown as indented JSON.
+- **F3** in the terminal app (the **Source** switch in the desktop app) shows the file as it is;
+  **Esc** comes back. **Esc** closes the terminal app's view.
+- Every button is also in **Shift+F10** and **F9** while the provenance has the focus, and **F1**
+  lists them with their keys under *This preview*.
 
-**Terminal app.** **F3** on a provenance file opens the viewer full screen; **F3** there (or
-`s`) shows the source in the built-in viewer, as F3 does on any file. With the module *Build provenance* off (Settings →
-[Modules](../customise/modules.md)) F3 shows the source straight away. At 100 columns or more the three columns sit side by side; narrower, they are stacked.
-
-| Key | Does |
-|---|---|
-| ← → | Move between columns (stacked: between sections) |
-| ↑ ↓ Home End PgUp PgDn | Move within a column |
-| Enter | On an output: put the panel's cursor on the file, or check a large one. On a source: show its checkout |
-| [ ] | Previous / next statement |
-| Tab | Flow, or the statement as indented JSON |
-| c | Compare with the file under the other panel's cursor; `c` again stops |
-| n | While comparing: the list of changes, or the details |
-| o | Open a CycloneDX predicate in the [BOM viewer](bom.md) |
-| d / u | Scroll the details |
-| F3 / s | The source in the built-in viewer |
-| Esc | Close |
+With the module *Build provenance* off (Settings → [Modules](../customise/modules.md)) the file is
+shown as text.
 
 ## What the marks mean
 
@@ -76,7 +72,7 @@ same view in a window.
 | ✗ (red) | Output | It has another digest: it is **not** the file this build made |
 | ? (grey) | Output | No file of that name here or in the other pane's folder |
 | – (grey) | Output | Cannot be checked: a container image, no digest, or only digests Coxswain does not compute (SHA-1, MD5) |
-| ↵ (grey) | Output | Over 256 MB: **Enter** (or *Check*) checks it |
+| ↵ (grey) | Output | Over 256 MB: **Enter** (or *Check*, **e**) checks it |
 | ! (red) | Output | The file could not be read (no permission, or only in the cloud) |
 | … | Output | Being checked |
 | ● (green) | Source | The commit is in your checkout, at HEAD or behind it (or ahead of it) |
@@ -92,8 +88,9 @@ signal; the colours are the same in every theme.
 **Outputs.** Each output is looked for by its name below the provenance's folder
 (`dist/rocket-1.4.0.tar.gz`), then by its file name alone in that folder, then in the folder of
 the other pane (panel). Its SHA-256 (or SHA-512) is computed and compared. Files up to 256 MB
-are checked at once, in the background; larger ones when you press **Enter**. Moving on stops a
-check, and a file already checked is not read again until it changes.
+are checked at once, in the background, while the view says it is busy; larger ones when you
+press **Enter**. Moving on stops a check, and a file already checked is not read again until it
+changes.
 
 **Sources.** A git source (`git+https://github.com/owner/repo@refs/tags/v1.4.0` with a commit)
 is looked for in a checkout of that repository: the provenance's folder or one above it, or
@@ -135,11 +132,13 @@ by the builder. v0.2's *complete* and *reproducible* flags show in the build's d
 
 ## Comparing two builds
 
-Put an earlier build's provenance under the cursor in the other pane and press **Compare**
-(`c` in the terminal). Statements are paired by a shared output name; a file of one statement
-each always pairs. The bar shows how many **builder** changes, **parameters**, **inputs**,
-**outputs** and **signer claims** differ, each a filter, and the list under it says what
-changed (before → after, ＋ added, − removed). Inputs and outputs that changed get a **Δ** in
+Press **Compare** (**c**): a box asks for the earlier build's provenance, filled in with the
+file under the cursor in the other pane (panel) when there is one; **Enter** compares, **Esc**
+does not. Statements are paired by a shared output name; a file of one statement each always
+pairs. The top shows how many **builder** changes, **parameters**, **inputs**, **outputs** and
+**signer claims** differ; a button for each keeps only those in the list, and **Changes**
+(**x**) switches the details between the list and the row under the cursor. The list says what changed
+(before → after, ＋ added, − removed). Inputs and outputs that changed get a **Δ** in
 the flow. An input is matched by its URI without its `@ref`, so a new tag and commit of the
 same repository is one change, not a removal and an addition.
 
@@ -148,8 +147,8 @@ same repository is one change, not a removal and an addition.
 - **A verification summary (VSA)**, someone else's verdict on a file, shows *✓ Passed* or
   *✗ Failed*, the levels it vouches for (`SLSA_BUILD_LEVEL_3`), the verifier, the resource, the
   policy and the time, with the note that Coxswain does not verify it.
-- **A CycloneDX SBOM in a statement** shows its outputs and **Open as BOM** (`o`), which opens
-  the predicate in the [BOM viewer](bom.md).
+- **A CycloneDX SBOM in a statement** shows its outputs and **Open as BOM** (**o**), which shows
+  the predicate as a [BOM](bom.md) in its place; **Back to the provenance** (**b**) returns.
 - **Anything else** (SPDX, test results, vulnerability scans) shows its outputs, with their
   checks; its content is under **Statement**.
 
@@ -183,9 +182,9 @@ same repository is one change, not a removal and an addition.
 
 | Where | Key | Default | Does |
 |---|---|---|---|
-| Settings → *Modules* → *Build provenance* (both apps) | `[modules] off` without `"provenance"` | On | Provenance is shown in the provenance viewer (**F3**, the preview); off, as text like any file. It was `provenance_viewer` before modules ([The older switches](../customise/modules.md#the-older-switches)) |
+| Settings → *Modules* → *Build provenance* (both apps) | `[modules] off` without `"provenance"` | On | Provenance is shown as inputs, build and outputs (**F3**, the preview); off, as text like any file. It was `provenance_viewer` before modules ([The older switches](../customise/modules.md#the-older-switches)) |
 
-The preview pane's **Flow / Statement / Source** switch remembers your choice. See also
+The preview pane's **Flow / Source** switch remembers your choice. See also
 [Configuration: every key](../reference/configuration.md#modules).
 
 ## Questions
@@ -203,7 +202,7 @@ you trust a build.
 It is looked for by the name the provenance gives, in the provenance's folder and in the other
 pane's folder. A file renamed after the build (`rocket.tar.gz` for `rocket-1.4.0.tar.gz`) is not
 found. Open the other pane on the folder that holds it: the desktop app checks again at once;
-in the terminal app, close the viewer and press **F3** again.
+in the terminal app, close the view and press **F3** again.
 
 #### Why is my commit "not in your checkout"?
 
@@ -233,8 +232,7 @@ fetched from the network. Use one of the verifiers in
 
 #### How do I get the old F3 back in the terminal app?
 
-In the viewer, **F3** again (or `s`) shows the file in the built-in viewer; **Esc** there comes
-back. To make F3 always show the source, turn off the module *Build provenance* in *Settings → Modules*.
+In the view, **F3** again shows the file in the built-in viewer; **Esc** there comes back. To make F3 always show the source, turn off the module *Build provenance* in *Settings → Modules*.
 
 ---
 [← Previous: Cryptography bills of materials](bom.md) · [Next: Chess games →](chess.md)

@@ -10,6 +10,15 @@ WebKit's inspector. Linux only.
     cd gui && npm run build && cd .. && cargo build --release -p coxswain-gui
     uv run tools/preview-check.py            # every kind
     uv run tools/preview-check.py tex md     # some
+    PREVIEW_CHECK_SLOT=7 uv run tools/preview-check.py   # beside another checkout's run
+
+With --terminal, the terminal app's F3 on each kind instead (`TERMINAL`), in a tmux server of its
+own (nothing appears on screen), read from the screen tmux keeps; a preview in blocks is checked
+like any other, by the text it must show:
+
+    cargo build --release -p coxswain
+    uv run tools/preview-check.py --terminal          # every kind
+    uv run tools/preview-check.py --terminal md xlsx  # some
 
 A kind that shows nothing within its time fails the run (exit code 1).
 """
@@ -21,7 +30,13 @@ import websockets
 
 REPO = Path(__file__).resolve().parent.parent
 APP = REPO / "target/release/coxswain-gui"
-PORT, DISPLAY, INSPECTOR = 8095, ":15", 9395
+TUI = REPO / "target/release/coxswain"
+# PREVIEW_CHECK_SLOT=n moves the display and ports by n, so runs from several checkouts do not meet.
+SLOT = os.environ.get("PREVIEW_CHECK_SLOT") or "0"
+if not SLOT.isdigit() or int(SLOT) > 1000:
+    sys.exit(f"PREVIEW_CHECK_SLOT={SLOT}: a whole number from 0 to 1000")
+SLOT = int(SLOT)
+PORT, DISPLAY, INSPECTOR = 8095 + SLOT, f":{15 + SLOT}", 9395 + SLOT
 # Broadway has no screen resolution, which WebKitGTK turns into a negative page size (nothing
 # that needs one, such as a draw.io diagram, is drawn). As in docs/screenshots/cap.py, the app
 # alone is told 96 dpi.
@@ -86,6 +101,8 @@ def files(d):
     (d / "dist").mkdir()
     (d / "dist/rocket-1.4.0.tar.gz").write_text("foo")
     shutil.copy(REPO / "crates/coxswain-core/src/provenance/testdata/made/statement-v1.json", d / "k.provenance.json")
+    # A CBOM, in blocks (#1358).
+    shutil.copy(REPO / "crates/coxswain-core/src/bom/testdata/cbomkit/keycloak.cdx.json", d / "ka.cdx.json")
     (d / "m.drawio").write_text('<mxfile><diagram id="a" name="Page-1"><mxGraphModel math="1"><root><mxCell id="0"/><mxCell id="1" parent="0"/>'
                                 '<mxCell id="2" value="Lift-off $$x^2$$" vertex="1" parent="1"><mxGeometry x="20" y="20" width="120" height="60" as="geometry"/></mxCell>'
                                 '</root></mxGraphModel></diagram></mxfile>')
@@ -110,6 +127,9 @@ def files(d):
     old.dbf(d / "s.dbf")
     old.module(d / "t.mod")
     old.mailbox(d / "u.mbox")
+    # An archive: its tree in blocks (`preview::archive`).
+    with zipfile.ZipFile(d / "xa.zip", "w") as z:
+        z.writestr("launch/checklist.txt", "fuel, valves, go\n")
     # A TIFF of two pages of 2×1 grey pixels.
     def page(at, nxt, v):
         entries = [(256, 3, 1, 2), (257, 3, 1, 1), (258, 3, 1, 8), (259, 3, 1, 1), (262, 3, 1, 1), (273, 4, 1, at + 2 + 8 * 12 + 4), (278, 3, 1, 1), (279, 4, 1, 2)]
@@ -138,7 +158,7 @@ def files(d):
     # that says what is missing (its container is never pulled without a click).
     (d / "y.gpx").write_text('<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg><trkpt lat="55.0" lon="12.0"/><trkpt lat="55.1" lon="12.2"/></trkseg></trk></gpx>')
     (d / "z.geojson").write_text('{"type":"FeatureCollection","features":[{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":[[12,55],[12.2,55.1]]}}]}')
-    media["gpx"] = ("y.gpx", ".media img", "", 10)
+    media["gpx"] = ("y.gpx", ".pic img", "", 10)
     media["geojson"] = ("z.geojson", ".media img" if shutil.which("gdalinfo") else "p.more", "", 30)
     # An OpenSCAD model: drawn from an installed OpenSCAD's STL, else the note.
     (d / "za.scad").write_text("difference() { cube(20, center = true); sphere(13); }\n")
@@ -147,23 +167,26 @@ def files(d):
     (d / "zb.kicad_pcb").write_text('(kicad_pcb (version 20241229) (generator "check") (general (thickness 1.6)) (paper "A5") (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user)) (net 0 "") (gr_rect (start 0 0) (end 20 10) (stroke (width 0.1) (type default)) (fill no) (layer "Edge.Cuts")))\n')
     media["kicad"] = ("zb.kicad_pcb", "iframe" if shutil.which("kicad-cli") else "p.more", "", 60)
     # Logs: a log coloured by level with its trace folded, JSON Lines in columns, and a text too
-    # big to read whole, all in the log view a screen at a time.
+    # big to read whole, all on the preview blocks' text block, a screen at a time.
     (d / "zc.log").write_text("2026-10-26 10:00:00 INFO countdown\n2026-10-26 10:00:01 ERROR valve stuck\n\tat rocket.Valve.open(Valve.java:12)\n")
     (d / "zd.jsonl").write_text('{"level":"info","msg":"start","user":"ada"}\n{"level":"error","msg":"lost","user":"bob"}\n')
+    (d / "zf.csv").write_text("name;n\nTern;1\nKite;2\n")
     (d / "ze.txt").write_text("".join(f"line {i} of the big text\n" for i in range(40_000)))
     return media | {
-        "log": ("zc.log", ".logview .row.lv-error", "valve stuck", 10),
-        "jsonl": ("zd.jsonl", ".logview .row .cell", "bob", 10),
-        "big_text": ("ze.txt", ".logview .row", "line 0 of the big text", 10),
+        "log": ("zc.log", ".blk.text .line .r-error", "valve stuck", 10),
+        "jsonl": ("zd.jsonl", ".blk.text .line .pick", "bob", 10),
+        "big_text": ("ze.txt", ".blk.text .line", "line 0 of the big text", 10),
         "md": ("a.md", "article h1", "Rocket", 10),
         "parquet": ("b.parquet", "table td", "Aalborg", 10),
-        "db": ("c.db", "table.db", "launch", 10),
+        # Tables on the preview blocks: every row by range (`preview::tables`).
+        "db": ("c.db", ".blk.table .cell", "Tern", 10),
+        "csv": ("zf.csv", ".blk.table .cell", "Tern", 10),
         # A first build may fetch packages (tectonic); a second look is from the cache.
         "tex": ("d.tex", "iframe", "", 300),
-        "pdf": ("e.pdf", "iframe", "", 10),
+        "pdf": ("e.pdf", ".blocks iframe.pdf", "", 10),
         "docx": ("f.docx", "article p", "Rocket report", 10),
-        "xlsx": ("g.xlsx", "table td", "Tern", 10),
-        "png": ("h.png", "img", "", 10),
+        "xlsx": ("g.xlsx", ".blk.table .cell", "Tern", 10),
+        "png": ("h.png", ".pic img", "", 10),
         "mmd": ("i.mmd", "svg", "Lift-off", 20),
         "dot": ("ia.dot", ".diagram svg", "Ignition", 20),
         "html": ("j.html", "iframe.page", "", 10),
@@ -174,21 +197,24 @@ def files(d):
         # The diagram inside a picture, its pages as tabs.
         "drawio_svg": ("ab.drawio.svg", ".drawio[data-shown]", "", 20),
         "drawio_tabs": ("ab.drawio.svg", ".drawio-tabs button", "Second", 20),
-        "provenance": ("k.provenance.json", ".prov .flow", "matches the file here", 10),
+        "provenance": ("k.provenance.json", ".blocks .blk.table", "matches the file here", 10),
+        "bom": ("ka.cdx.json", ".blocks .blk.tree", "keycloak", 10),
         # A PDF without text: the line that offers Make PDF searchable.
         "scan": ("n.pdf", "p.more", "looks like a scan", 10),
         # Ghostscript, installed (as on the machines this runs on) or in a container.
         "ps": ("o.ps", "iframe", "", 20),
         # No d2 here and Kroki's image not pulled: its note (the first pull, or what is missing).
         "d2": ("p.d2", "p.more", "", 10),
-        # Old pictures and files: drawn as a PNG by the core, a comic's page, a dBase table,
-        # tracker music's sample names, a mailbox's messages, a TIFF's pages.
-        "iff": ("q.iff", ".media img", "", 10),
-        "cbz": ("r.cbz", ".media img", "", 10),
-        "dbf": ("s.dbf", "table.db", "Vostok", 10),
-        "mod": ("t.mod", "ul.archive", "greetings to the crew", 10),
-        "mbox": ("u.mbox", "ul.archive", "Go for launch", 10),
-        "tif": ("v.tif", ".pager", "2", 10),
+        # Old pictures and files: tiles the core makes (preview blocks); in blocks
+        # (`preview::archive`) a comic's page a picture tile, an archive and a mailbox a tree; a
+        # dBase table, tracker music's sample names, a TIFF's pages.
+        "iff": ("q.iff", ".pic img.tile", "", 10),
+        "cbz": ("r.cbz", "img.tile", "", 10),
+        "zip": ("xa.zip", ".trow", "launch", 10),
+        "dbf": ("s.dbf", ".blk.table .cell", "Vostok", 10),
+        "mod": ("t.mod", ".lines .cell", "greetings to the crew", 10),
+        "mbox": ("u.mbox", ".trow", "Go for launch", 10),
+        "tif": ("v.tif", ".steps span", "2", 10),
         # An e-book, with e-books off (as by default): where to turn calibre on.
         "fb2": ("w.fb2", "p.more", "E-books", 10),
         # Models: the core's facts, and Netron's graph drawn in its sandboxed frame (it says so
@@ -201,6 +227,83 @@ def files(d):
         "keras": ("lander.keras", ".netron[data-shown]", "", 30),
         "gguf": ("lm.gguf", "dl.facts", "GGUF v3", 10),
     }
+
+
+# The terminal app: the file, and a text F3 on it must show, within so many seconds.
+TERMINAL = {
+    "md": ("a.md", "Fuel and", 10),
+    "parquet": ("b.parquet", "Aalborg", 10),
+    "db": ("c.db", "launch", 10),
+    "csv": ("zf.csv", "Tern", 10),
+    "xlsx": ("g.xlsx", "Tern", 10),
+    "html": ("j.html", "Rocket page", 10),
+    "dbf": ("s.dbf", "Vostok", 10),
+    "log": ("zc.log", "valve stuck", 10),
+    "jsonl": ("zd.jsonl", "bob", 10),
+    "big_text": ("ze.txt", "line 0 of the big text", 10),
+    "onnx_facts": ("rocket-vision.onnx", "float32", 10),
+    "gguf": ("lm.gguf", "GGUF", 10),
+    # A PDF's first page, drawn in half blocks (#1354).
+    "pdf": ("e.pdf", "▀", 10),
+    "zip": ("xa.zip", "launch", 10),
+    "mbox": ("u.mbox", "Go for launch", 10),
+    "provenance": ("k.provenance.json", "✓  dist/rocket-1.4.0.tar.gz", 10),
+    "bom": ("ka.cdx.json", "Disallowed 3", 10),
+    # Pictures and media on the preview blocks: the tab of the file's bytes beside a picture, an
+    # old picture's facts, a module's samples, a GPX file's tabs, a TIFF's pages.
+    "png": ("h.png", "Bytes", 10),
+    "iff": ("q.iff", "Amiga IFF", 10),
+    "mod": ("t.mod", "greetings to the crew", 10),
+    "gpx": ("y.gpx", "Source", 10),
+    "tif": ("v.tif", "Page 1 of 2", 10),
+}
+
+
+def terminal(home, d, wanted):
+    """F3 on each kind in the terminal app, each in a tmux session of a server of its own."""
+    import shlex
+    if not TUI.exists():
+        sys.exit(f"{TUI} is missing: build the release first (see the top of this file)")
+    server = f"coxswain-preview-check-{os.getpid()}"
+    tmux = lambda *a: subprocess.run(["tmux", "-L", server, "-f", "/dev/null", *a], capture_output=True, text=True)
+    env = " ".join(f"{k}={shlex.quote(v)}" for k, v in {"HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config"), "XDG_CACHE_HOME": str(home / ".cache"),
+                                                      "XDG_DATA_HOME": str(home / ".local/share"), "LANG": "C.UTF-8", "TERM": "xterm-256color",
+                                                      # Inside tmux, as it is: pictures in half blocks, which capture-pane reads (a sixel
+                                                      # tmux draws itself is no text).
+                                                      "TMUX": f"/tmp/{server},0,0"}.items())
+    screen = lambda: tmux("capture-pane", "-p", "-t", "check").stdout
+    failed = False
+    try:
+        for kind in wanted:
+            name, text, limit = TERMINAL[kind]
+            tmux("new-session", "-d", "-s", "check", "-x", "140", "-y", "40", f"env -i PATH=/usr/bin:/bin {env} {shlex.quote(str(TUI))} {shlex.quote(str(d / name))}")
+            # The panels, the cursor on the file.
+            end = time.time() + 20
+            while time.time() < end and name not in screen():
+                time.sleep(0.1)
+            # The text must come with F3, not be on the panels already.
+            if text in screen():
+                failed = True
+                print(f"{kind:10} FAILED: shown before F3")
+                tmux("kill-session", "-t", "check")
+                continue
+            t0 = time.time()
+            tmux("send-keys", "-t", "check", "F3")
+            shown = ""
+            while time.time() - t0 < limit:
+                shown = screen()
+                if text in shown:
+                    break
+                time.sleep(0.05)
+            ok = text in shown
+            failed |= not ok
+            ms = round((time.time() - t0) * 1000)
+            print(f"{kind:10} {f'{ms} ms' if ok else 'FAILED: nothing shown: ' + ' '.join(shown.split())[:200]}")
+            tmux("kill-session", "-t", "check")
+    finally:
+        # Our own server only, by its socket's name.
+        tmux("kill-server")
+    return failed
 
 
 MEASURE = """(async () => {
@@ -265,13 +368,26 @@ async def evaluate(expr, timeout):
 
 
 def main():
-    if not APP.exists():
+    args = sys.argv[1:]
+    tui = "--terminal" in args
+    args = [a for a in args if a != "--terminal"]
+    if not tui and not APP.exists():
         sys.exit(f"{APP} is missing: build the release first (see the top of this file)")
     home = Path(tempfile.mkdtemp(prefix="coxswain-preview-check-"))
     d = home / "files"
     d.mkdir()
     kinds = files(d)
-    wanted = sys.argv[1:] or list(kinds)
+    if tui:
+        (home / ".config/coxswain").mkdir(parents=True)
+        (home / ".config/coxswain/config.toml").write_text(f'[search]\nname_roots = ["{home}"]\ntext = false\n')
+        (home / ".local/share/coxswain").mkdir(parents=True)
+        (home / ".local/share/coxswain/state.json").write_text('{"guide_seen": true}')
+        try:
+            failed = terminal(home, d, args or list(TERMINAL))
+        finally:
+            shutil.rmtree(home, ignore_errors=True)
+        sys.exit(1 if failed else 0)
+    wanted = args or list(kinds)
     env = {"HOME": str(home), "USER": "demo", "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "XDG_RUNTIME_DIR": os.environ.get("XDG_RUNTIME_DIR", str(home)),
            "XDG_CONFIG_HOME": str(home / ".config"), "XDG_CACHE_HOME": str(home / ".cache"), "XDG_DATA_HOME": str(home / ".local/share"),
            "GDK_BACKEND": "broadway", "BROADWAY_DISPLAY": DISPLAY, "WEBKIT_INSPECTOR_HTTP_SERVER": f"127.0.0.1:{INSPECTOR}", "WEBKIT_DISABLE_DMABUF_RENDERER": "1"}

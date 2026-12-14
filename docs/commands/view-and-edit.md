@@ -92,8 +92,9 @@ What it reads:
 - **Logs.** A log (by its name, or a format its first lines are in) is coloured by level
   instead of by a grammar, its stack traces fold under their line, and the title names its
   format. See [Logs: follow, filter, columns](../previews/logs.md).
-- **Binary files.** The desktop app's hex dump of the first 64 KB: offset, 16 bytes in hex, the
-  printable characters.
+- **Binary files.** A hex dump of the whole file, as in the desktop app: offset, 16 bytes in
+  hex, the printable characters, read 16 bytes a row wherever the screen is (**End** goes to the
+  file's last bytes).
 - **Languages.** The grammar comes from the table the desktop app uses
   ([Languages](../previews/text-and-code.md#languages)), from the grammars of syntect and
   two-face (about 200). COBOL, BASIC and Visual Basic, PowerShell, Prolog, Coq,
@@ -143,9 +144,9 @@ The desktop app has no terminal to lend, which is why its **F3** is the preview 
 **F4** wants a windowed editor. Both apps read the same `editor` key.
 
 The exceptions: **F3** on a CycloneDX BOM opens the terminal app's own
-[BOM viewer](../previews/bom.md), and **F3** on build provenance its
-[provenance viewer](../previews/provenance.md). **F3** (or `s`) in either shows the source in
-the built-in viewer (or in `viewer`'s program), and **Esc** there goes back to the BOM or the
+[BOM view](../previews/bom.md), and **F3** on build provenance its
+[provenance view](../previews/provenance.md), both [in blocks](../previews/blocks.md). **F3** in
+either shows the source in the built-in viewer (or in `viewer`'s program), and **Esc** there goes back to the BOM or the
 provenance; with the module *Cryptography bills of materials* or *Build provenance* off
 (Settings → [Modules](../customise/modules.md)) F3 shows the source straight away. **F3** on a chess, Go or draughts file (`.pgn`, `.pgn.gz`, `.pgn.zst`, `.epd`, `.fen`, `.sgf`,
 `.pdn`, `.kif`, `.kifu`, `.csa`, `.pbn`, a `.bin` Polyglot book, or a DhtmlXQ xiangqi game with no ending, `.che`, `.txt` or `.dhtmlxq`, or a dot in its name that starts no ending) opens its games, positions or book moves full screen

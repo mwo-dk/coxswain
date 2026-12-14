@@ -98,6 +98,7 @@ pub mod plugins;
 #[cfg(any(target_os = "illumos", target_os = "solaris"))]
 mod ports;
 pub mod preview;
+pub mod preview_keys;
 pub mod preview_tools;
 pub mod provenance;
 pub mod remote;
@@ -122,8 +123,6 @@ pub mod state;
 mod stop;
 pub mod store;
 pub mod terminals;
-#[cfg(feature = "data")]
-pub mod tables;
 mod tar_index;
 pub mod termux;
 pub mod tools;

@@ -8,15 +8,13 @@ run (`.github/workflows/nightly.yml`), never on pull requests. `preview_speed.rs
 ## Real files
 
 `real_files.rs` downloads files that Excel and ChessBase made, from where they are published,
-and reads each as the apps do: a workbook's preview text and search text (and its passages
-from the whole file), a ChessBase archive's table of games, every game on the board (no move
+and reads each as the apps do: a workbook's sheets as the preview's tables show them (every
+cell in its place), its text and search text (and its passages from the whole file), a ChessBase archive's table of games, every game on the board (no move
 left unplayed, none cut short), its annotations and Find's line per game; then the search store
-reads the folder of them all and must find each by a word of its own. `gui/src/real-files.test.js`
-then shows each workbook's sheets as the desktop app's table preview does (SheetJS).
+reads the folder of them all and must find each by a word of its own.
 
 ```sh
 COXSWAIN_REAL_FILES=1 cargo test -p coxswain-core --test real_files -- --nocapture
-cd gui && COXSWAIN_REAL_FILES=1 node --test src/real-files.test.js
 ```
 
 - Each file is pinned by its SHA-256 and kept in `target/tmp/real-files` (never the user's
@@ -73,12 +71,17 @@ today's preview does: at most as much, counted, never timed.
 cargo test --release -p coxswain-core --test preview_speed -- --ignored --nocapture
 ```
 
-- **Three files, made in the test** under `target/tmp` in a home of its own, and removed when it
+- **Five files, made in the test** under `target/tmp` in a home of its own, and removed when it
   ends (about 2.1 GB at the most, a minute or two): a zip of 4 GiB that takes about 30 MB of disk
   (200,000 small files in nested folders behind one stored 4 GiB file of zeros left as a hole, so
   every entry lies past 4 GiB: zip64), a PDF of 2,000 pages in four forms (a flat and a balanced
   page tree, each with a cross-reference table and with a cross-reference stream and object
-  streams), and a PGN of 10 million varied games (1.6 GB).
+  streams), a PGN of 10 million varied games (1.6 GB), and the same 2 million rows as CSV (78 MB)
+  and as a SQLite table with an integer key (80 MB). Beside the zip, two smaller archives,
+  the harder cases for reading by range: a solid 7z (one stream for all its files) and a
+  `tar.zst`, each of 13,000 files in nested folders and a largest folder of 5,000. The archive
+  preview (`preview::archive`) is driven over a copy of each archive, so nothing kept from the
+  old path's reading helps it, and held to the old path's counts.
 - **Three scenarios each, with a screen of 50 rows** (a page for the PDF): open (the first
   screen), scroll (20 screens or pages down; the zip's in its largest folder, of 50,000 files) and
   jump to the end (the last screen; the PGN's last game on its board).

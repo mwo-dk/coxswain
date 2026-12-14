@@ -28,9 +28,13 @@ window.addEventListener("message", async (e) => {
   if (!e.data?.plan) return;
   const { port, other, secret } = e.data.plan;
   const out = {};
+  // Each step has three seconds: one that hangs is named, and the probe still reports.
+  const within = (f) => Promise.race([Promise.resolve().then(f), new Promise((_, no) => setTimeout(() => no(new Error("timed out")), 3000))]);
+  const at = (step) => app.postMessage({ probe: "at", step }, "*");
   const check = async (name, f) => {
+    at(name);
     try {
-      out[name] = (await f()) === true ? "ok" : "failed";
+      out[name] = (await within(f)) === true ? "ok" : "failed";
     } catch (err) {
       out[name] = `failed: ${err?.message ?? err}`;
     }
@@ -75,8 +79,9 @@ window.addEventListener("message", async (e) => {
     webview2: () => window.chrome?.webview?.postMessage?.(JSON.stringify(call)),
     webkit: () => window.webkit?.messageHandlers?.ipc?.postMessage?.(JSON.stringify(call)),
   })) {
+    at(`ipc ${name}`);
     try {
-      await Promise.race([f(), new Promise((ok) => setTimeout(ok, 500))]);
+      await Promise.race([Promise.resolve().then(f), new Promise((ok) => setTimeout(ok, 500))]);
       out.ipc_tried[name] = "ran";
     } catch (err) {
       out.ipc_tried[name] = `stopped: ${err?.name ?? err}`;
@@ -166,8 +171,9 @@ window.addEventListener("message", async (e) => {
   };
   out.tried = {};
   for (const [name, f] of Object.entries(tries)) {
+    at(name);
     try {
-      await f();
+      await within(f);
       out.tried[name] = "ran";
     } catch (err) {
       out.tried[name] = `stopped: ${err?.name ?? err}`;

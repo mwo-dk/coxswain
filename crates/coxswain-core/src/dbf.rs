@@ -216,26 +216,38 @@ impl Table {
 
     /// Each record that is not marked deleted, from the first, to `take`, until it says stop.
     pub fn each(&self, f: &mut File, mut take: impl FnMut(Vec<String>) -> bool) {
-        if self.record_len == 0 || f.seek(SeekFrom::Start(self.start)).is_err() {
+        self.each_from(f, 0, true, |_, row| take(row));
+    }
+
+    /// Each record not marked deleted from record `from` on: its number and (with `values`, else
+    /// none, for counting) its values, to `take`, until it says stop.
+    pub fn each_from(&self, f: &mut (impl Read + Seek), from: u64, values: bool, mut take: impl FnMut(u64, Vec<String>) -> bool) {
+        let at = from.saturating_mul(self.record_len as u64);
+        if self.record_len == 0 || from >= self.records || f.seek(SeekFrom::Start(self.start + at)).is_err() {
             return;
         }
-        let mut r = std::io::BufReader::new(f.take(self.records.saturating_mul(self.record_len as u64)));
+        let mut r = std::io::BufReader::new(f.take((self.records - from).saturating_mul(self.record_len as u64)));
         let mut rec = vec![0u8; self.record_len];
+        let mut n = from;
         while r.read_exact(&mut rec).is_ok() {
+            n += 1;
             if rec.first() == Some(&b'*') {
                 continue;
             }
             let mut at = 1;
-            let row = self
-                .fields
-                .iter()
-                .map(|fd| {
-                    let raw = &rec[at.min(rec.len())..(at + fd.len).min(rec.len())];
-                    at += fd.len;
-                    self.value(fd, raw)
-                })
-                .collect();
-            if !take(row) {
+            let row = if values {
+                self.fields
+                    .iter()
+                    .map(|fd| {
+                        let raw = &rec[at.min(rec.len())..(at + fd.len).min(rec.len())];
+                        at += fd.len;
+                        self.value(fd, raw)
+                    })
+                    .collect()
+            } else {
+                vec![]
+            };
+            if !take(n - 1, row) {
                 break;
             }
         }

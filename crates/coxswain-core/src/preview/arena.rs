@@ -92,11 +92,46 @@ impl std::ops::BitOrAssign for Marks {
     }
 }
 
-/// One cell of a grid: a symbol named `family:code` (empty when the cell is empty), and marks.
+/// One cell of a grid: a symbol named `family:code` (empty when the cell is empty), marks, and
+/// a colour drawn under it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Cell<'s> {
     pub symbol: Text<'s>,
     pub marks: Marks,
+    pub tint: Tint,
+}
+
+/// A colour a file's author drew on a thing (a PGN comment's `[%csl Ge4]` squares and `[%cal]`
+/// arrows): named, so each app draws it in the user's theme, as it draws roles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub enum Tint {
+    #[default]
+    None,
+    Green,
+    Red,
+    Yellow,
+    Blue,
+}
+
+impl Tint {
+    /// A colour by its letter as PGN comments write it (`G`, `R`, `Y`, `B`); none for others.
+    pub fn of(letter: char) -> Tint {
+        match letter.to_ascii_uppercase() {
+            'G' => Tint::Green,
+            'R' => Tint::Red,
+            'Y' => Tint::Yellow,
+            'B' => Tint::Blue,
+            _ => Tint::None,
+        }
+    }
+}
+
+/// An arrow on a grid, from a cell or point to another (column, row), in a colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Arrow {
+    pub from: (u32, u32),
+    pub to: (u32, u32),
+    pub tint: Tint,
 }
 
 /// A part of a picture the user can point at or pick: a rectangle in full-size pixels and its tip.
@@ -120,6 +155,8 @@ pub struct Button<'s> {
     pub enabled: bool,
     /// Non-empty: the app asks for a line of text first, with this prompt.
     pub prompt: Text<'s>,
+    /// What it does, in a sentence, for a tooltip and F1's list; may be empty (#1358).
+    pub tip: Text<'s>,
 }
 
 /// A node of a tree, fetched by parent and range.
@@ -134,6 +171,18 @@ pub struct Node {
     pub children: Count,
 }
 
+/// A tree node the app opens when the view's [`Head::reveal`] changes, with where it sits: its
+/// parent (none: a root), its index among the parent's children, and its children's count. The
+/// node's id is `node`; `block` is the tree's block id (#1358).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Open {
+    pub block: u32,
+    pub parent: Option<u64>,
+    pub index: u64,
+    pub node: u64,
+    pub children: u64,
+}
+
 /// Whether a grid's things sit in its cells (chess, a calendar) or on its points (Go, xiangqi).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GridOn {
@@ -145,7 +194,8 @@ pub enum GridOn {
 /// Where a picture's pixels come from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PictureSource {
-    /// PNG tiles the session makes: none, one picture fetched as tile (0, 0, 0); some(n), tiles
+    /// Tiles the session makes, each a picture (PNG, JPEG, GIF or WebP, told by its signature):
+    /// none, one picture fetched as tile (0, 0, 0); some(n), tiles
     /// of n x n pixels at levels 0 (full size) up, each half the last.
     Tiles(Option<u32>),
     /// A range of a file handed in, which the app decodes; `mime` indexes [`Arena::texts`].
@@ -165,10 +215,13 @@ pub enum Block {
     /// Name and value pairs: a range of [`Arena::pairs`].
     Fields { pairs: Range<u32> },
     /// Lines fetched by range; `language` (a text, empty for none) asks the app to highlight.
+    /// `header` (a text) is a line drawn above the lines that scrolls sideways with them: a log's
+    /// column names.
     Text {
         lines: Count,
         language: u32,
         wrap: bool,
+        header: Option<u32>,
     },
     /// Bytes of a file handed in, drawn as hex; the app reads them itself.
     Bytes { file: u32, range: Range<u64> },
@@ -230,7 +283,8 @@ pub enum Block {
         children: Range<u32>,
         shown: u32,
     },
-    /// `children` a range of [`Arena::children`], `shares` of [`Arena::shares`] (adding to 100).
+    /// `children` a range of [`Arena::children`], `shares` of [`Arena::shares`] (adding to 100; a share of 0 is as
+    /// much room as the child draws in, a row of buttons).
     Split {
         across: bool,
         children: Range<u32>,
@@ -266,6 +320,15 @@ pub struct Head<'s> {
     pub ask: Option<Ask<'s>>,
     /// A line for the status bar; may be empty.
     pub status: Text<'s>,
+    /// When this changes from the last view, the app opens [`Arena::opens`] and puts a tree's
+    /// cursor at [`Head::cursor`]: the session reveals a node (#1358). The same number in the next
+    /// view leaves what the user opened and closed as it is.
+    pub reveal: u32,
+    /// A tree's cursor, applied with `reveal`: the tree's block id, the node's parent and index.
+    pub cursor: Option<(u32, Option<u64>, u64)>,
+    /// The app sends [`super::Event::Point`] when a tree's or a table's cursor moves (after a
+    /// short pause): the details follow the cursor (#1358).
+    pub follow: bool,
 }
 
 /// What a chunk holds; the content itself is in the arena's vectors.
@@ -280,7 +343,7 @@ pub enum Got<'s> {
     Rows,
     /// [`Arena::nodes`].
     Nodes,
-    /// One PNG tile.
+    /// One tile: a picture (PNG, JPEG, GIF or WebP).
     Tile(&'s [u8]),
     /// A page, as a view: blocks and head.
     Page,
@@ -301,12 +364,15 @@ pub struct Arena<'s> {
     pub spans: Vec<Span<'s>>,
     /// Lines, as ranges of `spans`.
     pub lines: Vec<Range<u32>>,
+    /// For fetched text lines: each line's own number, from 1 (a file's line under a filter),
+    /// one per line in `lines`; empty when the lines are numbered by their rows.
+    pub numbers: Vec<u64>,
     /// Grids' cells, row by row.
     pub cells: Vec<Cell<'s>>,
     pub regions: Vec<Region<'s>>,
     pub buttons: Vec<Button<'s>>,
-    /// Grid arrows: from (column, row) to (column, row).
-    pub arrows: Vec<((u32, u32), (u32, u32))>,
+    /// Grid arrows.
+    pub arrows: Vec<Arrow>,
     /// Containers' children, by block index (always later than the container's).
     pub children: Vec<u32>,
     /// Split shares in percent.
@@ -317,6 +383,8 @@ pub struct Arena<'s> {
     pub rows: Vec<Range<u32>>,
     pub nodes: Vec<Node>,
     pub hits: Vec<u64>,
+    /// Tree nodes to open, with [`Head::reveal`].
+    pub opens: Vec<Open>,
     /// Marks on fetched things (search hits, the selected row).
     pub marks: Vec<(Target, Marks)>,
     /// Texts made for this view, by byte range ([`Text::Made`]).
@@ -347,6 +415,7 @@ impl<'s> Arena<'s> {
             pairs,
             spans,
             mut lines,
+            mut numbers,
             cells,
             regions,
             buttons,
@@ -358,6 +427,7 @@ impl<'s> Arena<'s> {
             mut nodes,
             mut hits,
             mut marks,
+            mut opens,
             mut made,
             head: _,
             got: _,
@@ -365,6 +435,7 @@ impl<'s> Arena<'s> {
         } = self;
         blocks.clear();
         lines.clear();
+        numbers.clear();
         rows.clear();
         arrows.clear();
         children.clear();
@@ -373,6 +444,7 @@ impl<'s> Arena<'s> {
         nodes.clear();
         hits.clear();
         marks.clear();
+        opens.clear();
         made.clear();
         state.clear();
         Arena {
@@ -381,6 +453,7 @@ impl<'s> Arena<'s> {
             pairs: reuse(pairs),
             spans: reuse(spans),
             lines,
+            numbers,
             cells: reuse(cells),
             regions: reuse(regions),
             buttons: reuse(buttons),
@@ -392,6 +465,7 @@ impl<'s> Arena<'s> {
             nodes,
             hits,
             marks,
+            opens,
             made,
             head: Head::default(),
             got: Got::None,

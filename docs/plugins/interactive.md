@@ -168,7 +168,9 @@ When a preview opens, the app sends an `offer`: which app it is, the kinds it dr
 preview's size. The plugin answers with one of the offered kinds its manifest declares, the
 richest it supports, and the first view. A plugin that declares only `web` cannot answer the
 terminal app; the terminal app never opens a session with it, and says "desktop app only" where
-the file would have shown ([The manifest](#the-manifest)).
+the file would have shown ([The manifest](#the-manifest)). A built-in preview's offer also names
+the other pane's folder (`beside`), where provenance looks for the files it names; a plugin's
+never does.
 
 **The sealed frame** has no network, no Coxswain API and no files but those Coxswain serves it.
 Its `web` block names an entry page inside the package's `web/` folder (a relative path, no `..`,
@@ -181,6 +183,13 @@ with the session's own addresses allowed for scripts, styles, pictures, fonts an
 so the frame cannot send what it read anywhere by loading a page. Its only other channel is
 `message` and `reply` with its own session. This is how Netron gets a 512 MB model, by
 ranges, without a channel of 1 MiB messages.
+
+**Not on macOS, for plugins** (the owner, 14 December 2026). On macOS, WKWebView lets a page's
+`preconnect` and WebRTC out, which no policy stops, and a proxy for its traffic needs macOS 14.
+So on macOS the desktop app offers a plugin `[blocks]` only: a plugin that also gives blocks shows
+them, and one that gives only `web` says once that it needs a web view, which the desktop app on
+macOS does not give plugins. Coxswain's own viewers (Netron, draw.io) keep their sealed views on
+macOS. Closing the gap is [#1404](https://github.com/mwo-dk/coxswain/issues/1404).
 
 The built-in previews negotiate the same way. Netron, draw.io and the rendered documents give
 `web` in the desktop app and blocks (facts, text, a tree) in the terminal app. The platform's PDF
@@ -201,11 +210,11 @@ whole. Large ones come as a size and an id, and Coxswain fetches what is on scre
 | `bytes` | Bytes of a file handed in (or a range of it), which Coxswain reads and draws as hex | File and range | Byte range |
 | `table` | Columns; rows by range; sorting and a query are events | Columns and row count | Row range |
 | `tree` | A tree or a list, with columns; children by parent and range; sortable | Columns and root count | Parent and range |
-| `picture` | PNG tiles the plugin makes, or a range of a file Coxswain decodes (JPEG, PNG, WebP, GIF with its animation, AVIF; SVG from trusted code); regions with tooltips that can be picked | Size, alt text, regions | Tile (level, column, row) |
+| `picture` | Tiles the plugin makes (each a picture: PNG, JPEG, GIF or WebP), or a range of a file Coxswain decodes (JPEG, PNG, WebP, GIF with its animation, AVIF; SVG from trusted code); regions with tooltips that can be picked | Size, alt text, regions | Tile (level, column, row) |
 | `pager` | Numbered pages, one shown: PDF pages, slides, comic pages | Page count, current | Page, as a view of its own (no pager inside it) |
 | `timeline` | Numbered steps with labels, one current: moves, events, versions | Step count, current | Label range |
 | `grid` | Things in cells or on points, each a symbol with marks; edge labels; arrows | Whole (at most 64 x 64) | |
-| `buttons` | Actions with labels, suggested keys, and an optional prompt for a typed line | Whole | |
+| `buttons` | Actions with labels, suggested keys, an optional prompt for a typed line, and an optional tip (a tooltip in the desktop app, the status line and F1's list in the terminal app) | Whole | |
 | `choice` | One of several options | Whole | |
 | `media` | A range of a file the app's own viewer or player shows: sound, video, PDF, a font's sample | File, range, media type | Byte range, read by Coxswain |
 | `tabs`, `split` | Containers | Whole | |
@@ -257,12 +266,15 @@ again.
 The fetched rows are kept by each app, not by core: the terminal app draws from the answer and
 keeps the lines it drew, as its viewer does today; the desktop app turns the answer into JSON and
 keeps it in the page. Core holds no copy, so a fetch allocates nothing in core on the trusted path.
+The desktop app keeps a picture's tiles as blobs, only those of the level shown, and a pager's
+pages only two either side of the one shown; a page stepped back to is fetched again.
 
 ### Events and the next view
 
 | Event | When |
 |---|---|
-| `pick(block, target)` | A click on, or Enter on, a row, a tree node, a cell, a page, a step or a picture's region |
+| `pick(block, target)` | A click on, or Enter on, a row, a tree node, a cell, a page, a step or a picture's region. On a tree node the answer `same` opens or closes the node |
+| `point(block, target)` | A tree's or table's cursor rests on a row or node for 150 ms after the user moved it, when the view asks (`follow`): details that follow the cursor |
 | `press(id, text)` | A button, by click, key, Shift+F10 or F9; with the line the user typed when the button has a prompt (go to page, a new value) |
 | `choose(id, option)` | An option of a choice block |
 | `answer(option or none)` | The answer to the view's question, or Esc ([Pick and ask](#pick-and-ask)) |
@@ -276,8 +288,15 @@ keeps it in the page. Core holds no copy, so a fetch allocates nothing in core o
 
 The answer is `next`: a new view; `same` (nothing changed); a proposed change
 ([Proposed edits](#proposed-edits)); `pick-file` (ask the user for a second file, such as an
-older BOM to compare with, which comes as `picked` with a new file number); or a reply to the web
-view. Scrolling is not an event: it only fetches.
+older BOM to compare with, which comes as `picked` with a new file number: both apps ask with a
+line filled in with the file under the other pane's cursor); `show` (a file or folder the panel
+shows: a file gets the cursor, a folder is entered); or a reply to the web view. Scrolling is not
+an event: it only fetches.
+
+A view may also open tree nodes and move a tree's cursor: it names the nodes (each with its
+parent, its index there and its children's count) and the cursor's place, with a number
+(`reveal`); each app applies them only when that number changes, so what the user opened and
+closed stays. An open with no children closes the node. At most 5,000 a view.
 
 ### Pick and ask
 
@@ -328,6 +347,16 @@ holds it instead ([The speed gate](#the-speed-gate)). Work that must go on witho
 (reading a 10-million-game file once) runs on Coxswain's threads as it does today, and the view
 says `busy` until it is done.
 
+No call to a session holds the keys. The terminal app runs each session on a thread of its own:
+a call that answers within about a frame draws at once, as before; a slower one leaves the view
+as it is, with *Working on …* on the status line, while the keys still move the cursor and the
+focus, and the answer is drawn when it comes. Events wait their turn on that thread; ticks and
+new fetches are not sent while a call is out. The desktop app's page never waited: its calls run
+off the main thread. In both apps the check for sessions left alone passes over a session in a
+call, so a slow session never holds the others. Only a scroll to other rows counts as the user's
+fetch; the first draw of a block, a picture's tiles and a pager's page do not keep a session
+alive.
+
 ### Proposed edits
 
 A plugin whose manifest says `edits = true` may answer an event with `propose`: a line saying what
@@ -343,8 +372,12 @@ changes, and the change, one of four kinds, so a small change stays small:
 The new bytes are at most 64 MiB or four times the file's size, whichever is more, and the disk
 must have room. Coxswain then:
 
-1. reads the new bytes in calls of at most 1 MiB (`proposed`), into a file beside the original,
-   never over it;
+1. reads the new bytes in calls of at most 1 MiB (`proposed`), into a copy of the file as it
+   would be in `proposed/` in Coxswain's cache folder, never over the original and never beside
+   it: on disk, because the temporary folder is often a small RAM disk that would refuse a large
+   change and loses it in a crash; for this user alone, locked while the app runs, and a crashed
+   run's copies swept at the next start or proposal. Save then writes the file anew beside
+   itself under a passing name and renames it over (the same step Find and replace uses);
 2. shows the difference with Compare's own engine (text side by side, or hex), in both apps; a new
    file is shown as itself;
 3. asks **Save** or **Discard**, with the plugin's name and its line;
@@ -597,7 +630,7 @@ Friday 11 December; the plan below is built around that date.
 | # | Preview | Blocks (both apps unless said) | Desktop richer kind | New in the terminal app |
 |---|---|---|---|---|
 | 1 | Text and code | `text` with a language; `buttons` for wrap, line numbers, go to line (a prompt), blame and diff (a `text` in roles `added` and `removed`) | | |
-| 2 | Logs and JSON Lines | `text` (count `at-least` while following), `choice` for the level, `query` for text and field filters, `buttons` for follow, columns and fold (the lines numbered anew), `busy` while following | | |
+| 2 | Logs and JSON Lines | `text` (count `at-least` while following), `choice` for the level, `query` for text and field filters, `buttons` for follow, columns and fold, the file's own line numbers under a filter (`numbers` in the chunk), the column names as the text block's `header`, a column's value and a fold's marker as pickable spans (`span` targets), `busy` while following | | |
 | 3 | Hex | `bytes` | | The whole file by range, not the first 64 KiB |
 | 4 | Data tree | `tree` by parent and range | | A tree, not text |
 | 5 | Markdown, Mermaid, Graphviz, AsciiDoc | `text` in roles, with `link`s | `web`: today's rendered HTML, now sealed, the file served to it | |
@@ -608,12 +641,12 @@ Friday 11 December; the plan below is built around that date.
 | 10 | SQLite, Parquet, dBase, DuckDB | `tabs`: one `table` a table, rows by range; `fields` for the schema | | Every row, sorted and filtered |
 | 11 | PDF | `pager` of page text | `media`: the platform's PDF viewer, as today | Pages of text, not hex |
 | 12 | Images | `picture` from the file, decoded by the app as today | | Pictures by kitty or sixel; half blocks elsewhere |
-| 13 | Old pictures | `picture` from PNG tiles core makes; `pager` for TIFF pages | | The same |
+| 13 | Old pictures | `picture` from tiles core makes (PNG); `pager` for TIFF pages | | The same |
 | 14 | Comics | `pager` of `picture`s | | The same |
 | 15 | Video, audio | `media`, `fields`, a poster `picture` | | Facts and the poster |
 | 16 | Fonts | `media` (`font/*`): the desktop app shows its sample as today | | Facts |
 | 17 | Tracker music | `fields` and a `table` of samples | | |
-| 18 | Archives | `tree` by parent and range, with size and date columns, sortable; picking an entry opens its own preview (the built-in opens entries itself) | | A tree in the preview, besides entering it as a folder |
+| 18 | Archives | `tree` by parent and range, with size and date columns, sortable; picking an entry shows its first 64 KiB beside the tree, as text or hex (2.41.0; its own preview stays with **Enter** in the panel) | | A tree in the preview, besides entering it as a folder |
 | 19 | Container images | `tree` (the merged layers) and `fields` | | |
 | 20 | Disk images | `fields`, and `tree` when listing is on | | |
 | 21 | Chess and its family | [Games](#games): `table`, `grid`, `timeline`, `choice`, `note`, `fields`, `buttons`, pick and ask; engines beside it | | |
@@ -643,6 +676,9 @@ Mapping the previews found these gaps; the draft `.wit` closes each one it can:
 | Links | Markdown, AsciiDoc | `link` spans and `follow` |
 | Typed input other than a query (go to a page, a value) | Text, PDF | A button's `prompt` |
 | Next and previous hit beyond what is fetched | Every query | `want::hits` |
+| A line's own number when rows leave lines out | Logs under a filter or folded | `numbers` in a chunk of lines |
+| Column names above lines that scroll sideways | Logs in columns | A text block's `header` |
+| Acting on a part of a line (a value, a marker) | Logs: filter by a value, unfold a trace | `span` targets, marked `pickable` in the chunk |
 | A sortable tree with columns | Archives | `tree` columns and `sort` |
 | A second file (compare with an older BOM) | BOM, provenance | `pick-file` and `picked` |
 | Things on points | Go, xiangqi | `grid-on::points` |
@@ -677,8 +713,8 @@ beside them.
 | Items made | Rows, entries, games parsed, lines indexed, pages read, blocks unpacked | The same handle; bragd's counts through its own functions ([ask 11](#what-coxswain-asks-of-bragd)) |
 
 Read calls are not counted: their number follows buffer sizes, so a baseline of them breaks on any
-tuning. The existing thread-local counters (`archive::heads`, `HEADERS`, `PASSES`) miss work on
-threads; the gate does not use them, and issue A moves them onto the handle.
+tuning. The thread-local counters archives had (`archive::heads`, `HEADERS`, `PASSES`) missed work
+on threads; the gate never used them, and issue K moved them onto a `Work` (#1366).
 
 Each scenario below is run on the old code first, and its counts are written into the test as the
 **baseline**, a table beside it. A migrated preview must then count no more than its baseline, on

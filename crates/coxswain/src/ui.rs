@@ -163,10 +163,6 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     keybar(f, app, keys);
     let theme = app.theme.clone();
     match &mut app.dialog {
-        #[cfg(feature = "bom")]
-        Some(Dialog::Bom(v)) => v.draw(f, &theme),
-        #[cfg(feature = "provenance")]
-        Some(Dialog::Provenance(v)) => v.draw(f, &theme),
         Some(Dialog::GitConfig(v)) => v.draw(f, &theme),
         Some(Dialog::Replace(v)) => v.draw(f, &theme),
         Some(Dialog::Attrs(v)) => v.draw(f, &theme),
@@ -179,8 +175,16 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         #[cfg(feature = "games")]
         Some(Dialog::Go(v)) => v.draw(f, &theme),
         Some(Dialog::Space(v)) => v.draw(f, &theme),
+        Some(Dialog::Preview(v)) => v.draw(f, &theme),
         Some(Dialog::Settings(_)) => crate::settings::draw(f, app),
         Some(Dialog::Guide(_)) => crate::guide::draw(f, app),
+        // A preview's menus and F1: over the preview, which stays in sight.
+        Some(Dialog::Menu { back: Some(b), .. }) if matches!(**b, Dialog::Preview(_)) => {
+            if let Dialog::Preview(v) = &mut **b {
+                v.draw(f, &theme);
+            }
+            dialog(f, app)
+        }
         // A guide page's action menu: over the page, which stays in sight.
         Some(Dialog::Menu { back: Some(b), .. }) if matches!(**b, Dialog::View { .. }) => {
             if let Dialog::View { v, .. } = &mut **b {
@@ -931,11 +935,7 @@ fn dialog(f: &mut Frame, app: &mut App) {
             }
         }
         Dialog::Search { .. } => search(f, app, full),
-        #[cfg(feature = "bom")]
-        Dialog::Bom(_) => {}
-        #[cfg(feature = "provenance")]
-        Dialog::Provenance(_) => {}
-        Dialog::GitConfig(_) | Dialog::Replace(_) | Dialog::Attrs(_) | Dialog::Sync(_) | Dialog::View { .. } | Dialog::Edit { .. } | Dialog::Compare(_) | Dialog::Space(_) | Dialog::Settings(_) | Dialog::Guide(_) => {}
+        Dialog::GitConfig(_) | Dialog::Replace(_) | Dialog::Attrs(_) | Dialog::Sync(_) | Dialog::View { .. } | Dialog::Edit { .. } | Dialog::Compare(_) | Dialog::Space(_) | Dialog::Settings(_) | Dialog::Guide(_) | Dialog::Preview(_) => {}
         #[cfg(feature = "games")]
         Dialog::Chess(_) | Dialog::Go(_) => {}
     }
@@ -1642,35 +1642,6 @@ mod sty_tests {
         p.sort_by(Size);
         p.sort_by(Time);
         assert_eq!((p.sort, p.reverse), (Time, false));    }
-}
-
-/// Ratings keep their colours in every theme, and the status word says it too; `light`:
-/// darker, on a light dialog, so that they can be read there.
-#[cfg(any(feature = "bom", feature = "provenance"))]
-pub(crate) fn rated(c: coxswain_core::bom::status::Color, light: bool) -> Color {
-    use coxswain_core::bom::status::Color as C;
-    match (c, light) {
-        (C::Green, false) => Color::Rgb(0x43, 0xa0, 0x47),
-        (C::Yellow, false) => Color::Rgb(0xf9, 0xa8, 0x25),
-        (C::Red, false) => Color::Rgb(0xe5, 0x39, 0x35),
-        (C::Grey | C::Muted, false) => Color::Rgb(0x9e, 0x9e, 0x9e),
-        (C::Green, true) => Color::Rgb(0x1b, 0x5e, 0x20),
-        (C::Yellow, true) => Color::Rgb(0x7a, 0x4f, 0x00),
-        (C::Red, true) => Color::Rgb(0xb7, 0x1c, 0x1c),
-        (C::Grey | C::Muted, true) => Color::Rgb(0x42, 0x42, 0x42),
-    }
-}
-
-/// Whether the dialog's background is light, as the Norton theme's grey.
-#[cfg(any(feature = "bom", feature = "provenance"))]
-pub(crate) fn is_light(theme: &config::Theme) -> bool {
-    match sty(&theme.dialog).bg {
-        Some(Color::Rgb(r, g, b)) => {
-            let (r, g, b) = (r as f64, g as f64, b as f64);
-            0.299 * r + 0.587 * g + 0.114 * b > 128.0
-        }
-        _ => false,
-    }
 }
 
 /// Secondary text: the theme's colour for hidden files, on the dialog's own background (the

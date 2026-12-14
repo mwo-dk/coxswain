@@ -230,6 +230,10 @@ Coxswain's is compiled again.
 - **Separate programs** are not installed yet. They will run in the system's sandbox where it has
   one, and with a trust warning ([#1203](https://github.com/mwo-dk/coxswain/issues/1203),
   [#1204](https://github.com/mwo-dk/coxswain/issues/1204)).
+- **A plugin's web view on macOS**: none. WKWebView lets a page's `preconnect` and WebRTC out,
+  past any policy, so on macOS a plugin shows its blocks only, or says once that it needs a web
+  view ([Interactive previews](interactive.md#two-kinds-of-view-negotiated),
+  [#1404](https://github.com/mwo-dk/coxswain/issues/1404)).
 - **OpenBSD and NetBSD** have no engine yet ([#1198](https://github.com/mwo-dk/coxswain/issues/1198)).
 - **Reading a hung network file system** can hold a call past its wall time: the deadline is
   checked in the plugin's code, not inside a read.

@@ -37,6 +37,9 @@ pub struct Host<P: Preview> {
     generation: u32,
     /// A proposal or a file pick waits for the user: the session must not idle away under it.
     waiting: bool,
+    /// A proposed change waits for Save or Discard: until `decided`, the session's events are
+    /// refused, so what the user is shown is what is saved (no second proposal under it).
+    proposing: bool,
 }
 
 impl<P: Preview> Host<P> {
@@ -55,6 +58,7 @@ impl<P: Preview> Host<P> {
             used: now,
             generation: 0,
             waiting: false,
+            proposing: false,
         })
     }
 
@@ -76,6 +80,12 @@ impl<P: Preview> Host<P> {
     /// The session, while it runs.
     pub fn session(&self) -> Option<&P> {
         self.session.as_ref()
+    }
+
+    /// The session itself, when an app draws it with a renderer of its own (the terminal app's
+    /// viewer and the text preview); none while stopped.
+    pub fn into_session(self) -> Option<P> {
+        self.session
     }
 
     /// The session, while it runs, for calls outside the trait (a game's position for an
@@ -104,6 +114,9 @@ impl<P: Preview> Host<P> {
     /// last state, then goes to it, and the answer is at least [`Next::View`] (every block has
     /// a new revision); a tick on a stopped session is [`Next::Same`].
     pub fn event(&mut self, event: Event<'_>, now: Instant) -> Result<Next, Error> {
+        if self.proposing {
+            return if event.is_input() { Err(Error::Failed(crate::t!("propose.waiting"))) } else { Ok(Next::Same) };
+        }
         if !event.is_input() && self.session.is_none() {
             return Ok(Next::Same);
         }
@@ -198,8 +211,16 @@ impl<P: Preview> Host<P> {
         Ok(r)
     }
 
-    /// Appends the new bytes of the last proposal from `offset` to `out`.
+    /// Whether a proposed change waits for Save or Discard.
+    pub fn proposing(&self) -> bool {
+        self.proposing
+    }
+
+    /// Appends the new bytes of the last proposal from `offset` to `out`; only while it waits.
     pub fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
+        if !self.proposing {
+            return Err(Error::NothingProposed);
+        }
         let r = self
             .session
             .as_mut()
@@ -211,11 +232,20 @@ impl<P: Preview> Host<P> {
     pub fn decided(&mut self, saved: bool, now: Instant) -> Result<Next, Error> {
         self.used = now;
         self.waiting = false;
+        if !std::mem::take(&mut self.proposing) {
+            return Err(Error::NothingProposed);
+        }
         let reopened = self.live()?;
         let r = self
             .session
             .as_mut()
             .map_or(Err(Error::Stopped), |s| s.decided(saved));
+        // Never another proposal (or a file pick) in answer: a session re-proposing at once
+        // would hold the user in front of its proposals.
+        let r = match r {
+            Ok(Next::Propose(_) | Next::PickFile(_)) => Ok(Next::View),
+            r => r,
+        };
         self.answer(r, reopened)
     }
 
@@ -277,6 +307,9 @@ impl<P: Preview> Host<P> {
         if let Ok(Next::Propose(_) | Next::PickFile(_)) = r {
             self.waiting = true;
         }
+        if let Ok(Next::Propose(_)) = r {
+            self.proposing = true;
+        }
         r
     }
 
@@ -299,6 +332,8 @@ mod tests {
     struct Steps {
         at: u64,
         opened_with: Option<Vec<u8>>,
+        /// Answers every decision with another proposal.
+        again: bool,
     }
 
     impl Preview for Steps {
@@ -316,6 +351,7 @@ mod tests {
                 Steps {
                     at,
                     opened_with: state.map(<[u8]>::to_vec),
+                    again: false,
                 },
                 offer.choose(&[Kind::Blocks]).unwrap(),
             ))
@@ -324,6 +360,7 @@ mod tests {
             Ok(Steps {
                 at: 0,
                 opened_with: None,
+                again: false,
             })
         }
         fn event(&mut self, event: Event<'_>) -> Result<Next, Error> {
@@ -337,6 +374,10 @@ mod tests {
                     }));
                 }
                 Event::Press("compare", _) => return Ok(Next::PickFile("older".into())),
+                Event::Press("again", _) => {
+                    self.again = true;
+                    return Ok(Next::Propose(super::super::Proposal { summary: "a line".into(), change: super::super::Change::Append(1) }));
+                }
                 _ => return Ok(Next::Same),
             }
             Ok(Next::View)
@@ -364,6 +405,22 @@ mod tests {
         fn text(&mut self, _: u64, _: &mut String) -> Result<Option<u64>, Error> {
             Ok(None)
         }
+        fn decided(&mut self, _: bool) -> Result<Next, Error> {
+            if self.again {
+                return Ok(Next::Propose(super::super::Proposal { summary: "again".into(), change: super::super::Change::Append(1) }));
+            }
+            Ok(Next::Same)
+        }
+    }
+
+    #[test]
+    fn a_decision_is_never_answered_with_another_proposal() {
+        let t0 = Instant::now();
+        let mut h = host(t0);
+        assert!(matches!(h.event(Event::Press("again", None), t0).unwrap(), Next::Propose(_)));
+        assert_eq!(h.decided(false, t0).unwrap(), Next::View);
+        assert!(!h.proposing());
+        assert!(h.event(Event::Step(1, Step::By(1)), t0).is_ok(), "the user is not held");
     }
 
     fn host(t0: Instant) -> Host<Steps> {
@@ -532,18 +589,31 @@ mod tests {
     fn a_proposal_or_a_pick_waits_for_the_user() {
         let t0 = Instant::now();
         let mut h = host(t0);
-        assert!(matches!(h.event(Event::Press("save", None), t0).unwrap(), Next::Propose(_)));
+        assert!(matches!(
+            h.event(Event::Press("save", None), t0).unwrap(),
+            Next::Propose(_)
+        ));
         assert!(!h.idle(t0 + IDLE * 2), "the user is reading the difference");
+        // Nothing else reaches the session meanwhile: no second proposal under the first.
+        assert!(matches!(h.event(Event::Press("save", None), t0), Err(Error::Failed(_))));
+        assert_eq!(h.event(Event::Tick, t0).unwrap(), Next::Same);
         h.decided(false, t0 + IDLE * 2).unwrap();
+        assert!(matches!(h.decided(true, t0), Err(Error::NothingProposed)), "decided once");
+        assert!(matches!(h.proposed(0, &mut vec![]), Err(Error::NothingProposed)));
         assert!(h.idle(t0 + IDLE * 3));
 
         let mut h = host(t0);
         h.event(Event::Press("compare", None), t0).unwrap();
         assert!(!h.idle(t0 + IDLE * 2), "the file dialog is open");
-        let n = h.picked(Some(super::super::Source::Path("older.json".into())), t0).unwrap();
+        let n = h
+            .picked(Some(super::super::Source::Path("older.json".into())), t0)
+            .unwrap();
         assert_eq!(n, Next::Same);
         assert_eq!(h.files().len(), 1);
-        assert_eq!(h.files().source(0), Some(super::super::Source::Path("older.json".into())));
+        assert_eq!(
+            h.files().source(0),
+            Some(super::super::Source::Path("older.json".into()))
+        );
         assert!(h.idle(t0 + IDLE));
     }
 
@@ -553,7 +623,10 @@ mod tests {
         let mut h = host(t0);
         h.refetch(1, 0, Want::Lines(0..1), |_| ()).unwrap();
         assert!(h.idle(t0 + IDLE), "a refetch is no input");
-        assert!(matches!(h.refetch(1, 0, Want::Lines(0..1), |_| ()), Err(Error::Stopped)));
+        assert!(matches!(
+            h.refetch(1, 0, Want::Lines(0..1), |_| ()),
+            Err(Error::Stopped)
+        ));
         assert_eq!(h.stopped(), Some(&Stop::Idle));
     }
 }

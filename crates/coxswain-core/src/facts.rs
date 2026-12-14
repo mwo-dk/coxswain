@@ -94,9 +94,10 @@ fn lines(facts: &[(String, String)]) -> String {
     facts.iter().map(|(k, v)| format!("{k}{}  {v}\n", " ".repeat(w - k.chars().count()))).collect()
 }
 
-/// What F3 shows in the terminal app for an old picture, a tracker module, an Outlook
-/// message, a workbook, a book or an AsciiDoc document (as readable text): its facts (and a module's sample names, a message's headers, text and
-/// attachments) as text. `None`: the file is none of these, the viewer shows it as it is.
+/// What F3 shows in the terminal app for a model, an Outlook message, a book or an AsciiDoc
+/// document (as readable text): its facts (and a message's headers, text and attachments) as
+/// text. Old pictures and tracker modules are on the preview blocks (`preview::media`), workbooks
+/// on `preview::tables`. `None`: the file is none of these, the viewer shows it as it is.
 pub fn as_text(path: &Path) -> Option<String> {
     text_and_format(path).map(|(text, _)| text)
 }
@@ -107,22 +108,6 @@ fn text_and_format(path: &Path) -> Option<(String, String)> {
         return None;
     }
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    if crate::pictures::named(path) {
-        let f = crate::pictures::facts(path)?;
-        return Some((format!("{name}\n\n{}\n{}\n", lines(&f), t!("facts.picture_tui")), f[0].1.clone()));
-    }
-    if crate::music::named(path) {
-        let m = crate::music::read(path)?;
-        let format = m.format.clone();
-        let mut out = format!("{name}\n\n{}", lines(&crate::music::facts(&m)));
-        if !m.names.is_empty() {
-            out += &format!("\n{}\n", t!("facts.sample_names"));
-            for n in &m.names {
-                out += &format!("  {n}\n");
-            }
-        }
-        return Some((out, format));
-    }
     #[cfg(feature = "neural_networks")]
     if crate::neural::named(path) {
         let m = crate::neural::read(path)?;
@@ -142,13 +127,6 @@ fn text_and_format(path: &Path) -> Option<(String, String)> {
         let mut b = vec![];
         std::io::Read::read_to_end(&mut std::io::Read::take(std::fs::File::open(path).ok()?, 8 << 20), &mut b).ok()?;
         return Some((crate::export::adoc_text(&String::from_utf8_lossy(&b)), "AsciiDoc".into()));
-    }
-    // A workbook: its sheets as text, a row a line, the cells of a row apart by a tab, as the
-    // search reads them (the first 4 MB of text).
-    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    if matches!(ext.as_str(), "xlsx" | "xlsm" | "xlsb" | "xls" | "ods") {
-        let text = crate::extract::sheet::text(path, u64::MAX)?;
-        return Some((text, if ext == "ods" { "OpenDocument" } else { "Excel" }.into()));
     }
     // A book: its title and authors, then its chapters, as the search reads them (the first
     // 4 MB of text).
@@ -193,31 +171,27 @@ mod tests {
         std::fs::write(&m, crate::music::tests::protracker_bytes()).unwrap();
         let f = of(&m).unwrap();
         assert!(f.iter().any(|(_, v)| v.starts_with("ProTracker")), "{f:?}");
-        let text = as_text(&m).unwrap();
-        assert!(text.contains("greetings to all"), "the sample names: {text}");
         // Modula-2 source named .mod is no module: no facts, the viewer shows it.
         let src = d.join("Hello.mod");
         std::fs::write(&src, "MODULE Hello;\nEND Hello.\n").unwrap();
         assert!(of(&src).is_none() && as_text(&src).is_none());
-        let p = d.join("x.pcx");
-        std::fs::write(&p, crate::pictures::pcx::tests::pcx8(2, 2, &[1, 2, 3, 4])).unwrap();
-        assert!(as_text(&p).unwrap().contains("PCX"));
-        // F3's title names the format, not "plain text".
-        assert!(text_and_format(&p).unwrap().1.contains("PCX"));
         let dbf = d.join("fleet.dbf");
         std::fs::write(&dbf, crate::dbf::tests::table(&[(b"Ada", "1.00", "20261019", true)])).unwrap();
         assert_eq!(of(&dbf).unwrap()[1].1, "1");
         let msg = d.join("launch.msg");
         crate::extract::msg::tests::message(&msg);
         assert!(as_text(&msg).unwrap().contains("trajectory.pdf"));
-        // A workbook: its sheets as text, for F3 in the terminal app.
+        // A workbook: no text here, F3 shows its sheets as tables (`preview::tables`), its cells
+        // in place where the sheet names none.
         let book = d.join("fuel.xlsx");
         crate::extract::tests::zip_file(&book, &[
             ("xl/workbook.xml", br#"<workbook><sheets><sheet name="Fuel" r:id="rId1"/></sheets></workbook>"#),
             ("xl/_rels/workbook.xml.rels", br#"<Relationships><Relationship Id="rId1" Type="x/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#),
             ("xl/worksheets/sheet1.xml", br#"<worksheet><sheetData><row><c t="inlineStr"><is><t>Tank</t></is></c><c><v>1840</v></c></row></sheetData></worksheet>"#),
         ]);
-        assert_eq!(text_and_format(&book), Some(("Fuel\nTank\t1840".into(), "Excel".into())));
+        assert_eq!(text_and_format(&book), None);
+        let g = crate::extract::sheet::grid(&book).unwrap();
+        assert_eq!((g.sheets[0].name.as_str(), &g.sheets[0].cells[..]), ("Fuel", &[(0, 0, "Tank".to_string()), (0, 1, "1840".to_string())][..]));
         // A book: its text, for F3 in the terminal app.
         let book = d.join("voyage.epub");
         crate::extract::tests::zip_file(&book, &[

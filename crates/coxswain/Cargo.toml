@@ -30,7 +30,7 @@ test = false
 # leaves them all out, `--features games,documents` puts those back.
 default = ["modules"]
 modules = ["documents", "office", "ebooks", "latex", "html", "diagrams", "openscad", "kicad", "data", "media", "old_formats", "geodata", "neural_networks", "games", "bom", "provenance", "disk_images"]
-documents = ["coxswain-core/documents"]
+documents = ["coxswain-core/documents", "coxswain-core/pdf_pictures"]
 office = ["coxswain-core/office"]
 ebooks = ["coxswain-core/ebooks"]
 latex = ["coxswain-core/latex"]
@@ -64,6 +64,9 @@ two-face = { version = "0.5", default-features = false, features = ["syntect-fan
 # The chess pieces drawn as pictures where the terminal shows them (`pictures`): the SVGs
 # rendered in pure Rust, no fonts, text or raster images. The games module's.
 resvg = { version = "0.50", optional = true, default-features = false }
+# Pictures in a preview drawn in blocks (`blocks`), in half blocks: the formats coxswain-core
+# decodes, the same crate.
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

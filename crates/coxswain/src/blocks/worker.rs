@@ -1,0 +1,403 @@
+//! A session's calls off the UI thread (#1398): the driver runs on a thread of its own. A call
+//! answered within [`WAIT`] is answered at once, as if made here, so a quick preview draws as
+//! before. A slower one leaves the view as it is, marked busy, and the keys are answered
+//! meanwhile: an event's answer comes in through [`Driver::late`], a fetch's on a later draw.
+//! While a call is out, no fetch is sent (the draw asks again) and ticks are dropped; events
+//! queue in order. The thread also stops a session left alone, so that sweep never holds the UI.
+
+use std::collections::VecDeque;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::time::{Duration, Instant};
+
+use coxswain_core::preview::{Error, Event, Files, Next, Source, Step, Stop, Target, Want};
+use coxswain_core::t;
+
+use super::{Chunk, Driver, View};
+
+/// How long the UI waits for an answer before it goes on without it: about a frame.
+const WAIT: Duration = Duration::from_millis(40);
+/// How often a thread with nothing to do looks whether its session has idled out.
+const SWEEP: Duration = Duration::from_secs(5);
+/// The most chunks kept for the draw that asks again: a picture's tiles twice.
+const KEPT: usize = 2 * super::MOST_TILES as usize;
+/// The most calls out at once: keys beyond them, while the session is this far behind, are
+/// dropped rather than replayed for minutes.
+const MOST_OUT: usize = 8;
+
+/// An event with its texts owned, to go to the thread.
+enum Owned {
+    Pick(u32, Target),
+    Press(String, Option<String>),
+    Choose(String, u32),
+    Answer(Option<u32>),
+    Step(u32, Step),
+    Sort(u32, u32, bool),
+    Query(Option<u32>, String),
+    Follow(String),
+    Picked(Option<u32>),
+    Point(u32, Target),
+    Tick,
+    Message(String),
+}
+
+impl Owned {
+    fn of(e: Event<'_>) -> Owned {
+        match e {
+            Event::Pick(b, t) => Owned::Pick(b, t),
+            Event::Point(b, t) => Owned::Point(b, t),
+            Event::Press(id, line) => Owned::Press(id.into(), line.map(Into::into)),
+            Event::Choose(id, o) => Owned::Choose(id.into(), o),
+            Event::Answer(a) => Owned::Answer(a),
+            Event::Step(b, s) => Owned::Step(b, s),
+            Event::Sort(b, c, d) => Owned::Sort(b, c, d),
+            Event::Query(b, q) => Owned::Query(b, q.into()),
+            Event::Follow(l) => Owned::Follow(l.into()),
+            Event::Picked(n) => Owned::Picked(n),
+            Event::Tick => Owned::Tick,
+            Event::Message(m) => Owned::Message(m.into()),
+        }
+    }
+
+    fn event(&self) -> Event<'_> {
+        match self {
+            Owned::Pick(b, t) => Event::Pick(*b, *t),
+            Owned::Point(b, t) => Event::Point(*b, *t),
+            Owned::Press(id, line) => Event::Press(id, line.as_deref()),
+            Owned::Choose(id, o) => Event::Choose(id, *o),
+            Owned::Answer(a) => Event::Answer(*a),
+            Owned::Step(b, s) => Event::Step(*b, *s),
+            Owned::Sort(b, c, d) => Event::Sort(*b, *c, *d),
+            Owned::Query(b, q) => Event::Query(*b, q),
+            Owned::Follow(l) => Event::Follow(l),
+            Owned::Picked(n) => Event::Picked(*n),
+            Owned::Tick => Event::Tick,
+            Owned::Message(m) => Event::Message(m),
+        }
+    }
+}
+
+enum Call {
+    Event(Owned, Instant),
+    Picked(Option<Source>, Instant),
+    Decided(bool, Instant),
+    /// The new bytes of the proposal waiting, from an offset.
+    Proposed(u64),
+    OpenAgain(Instant),
+    /// A fetch: the user's (with when), or a redraw's.
+    Fetch(u32, u32, Want, Option<Instant>),
+}
+
+// Answers go through a channel one at a time: their size does not matter.
+#[allow(clippy::large_enum_variant)]
+enum Answer {
+    Next(Result<Next, Error>),
+    Opened(Result<(), Error>),
+    Chunk(u32, u32, Want, Result<Chunk, Error>),
+    Bytes(Result<Vec<u8>, Error>),
+    /// The thread stopped a session left alone: no call's answer.
+    Swept,
+}
+
+struct Reply {
+    answer: Answer,
+    /// The view taken after an answer that changed it.
+    view: Option<View>,
+    files: Files,
+    stopped: Option<Stop>,
+    generation: u32,
+}
+
+/// The driver on its thread, as the viewer sees it: a [`Driver`] whose answers may come late.
+pub struct Worker {
+    calls: Sender<Call>,
+    replies: Receiver<Reply>,
+    /// Calls sent and not answered yet.
+    out: usize,
+    files: Files,
+    stopped: Option<Stop>,
+    generation: u32,
+    /// The newest view, until the viewer takes it.
+    fresh: Option<View>,
+    /// Answers to events whose caller went on without them.
+    late: VecDeque<Result<Next, Error>>,
+    /// Chunks that came late, and tiles, for the draw that asks for them again.
+    chunks: VecDeque<(u32, u32, Want, Chunk)>,
+    /// The first view has been taken: later ones are not waited for.
+    shown: bool,
+    /// The thread is gone.
+    dead: bool,
+}
+
+impl Worker {
+    pub fn new(mut driver: Box<dyn Driver + Send>) -> Worker {
+        let files = driver.files();
+        let generation = driver.generation();
+        let (calls, rx) = mpsc::channel();
+        let (tx, replies) = mpsc::channel();
+        std::thread::spawn(move || run(&mut *driver, &rx, &tx));
+        // The first view is the thread's first answer.
+        Worker { calls, replies, out: 1, files, stopped: None, generation, fresh: None, late: VecDeque::new(), chunks: VecDeque::new(), shown: false, dead: false }
+    }
+
+    /// Sends a call; when nothing else is out, waits up to [`WAIT`] for its answer.
+    fn call(&mut self, c: Call) -> Option<Answer> {
+        if self.out >= MOST_OUT {
+            return None;
+        }
+        let alone = self.out == 0;
+        if self.calls.send(c).is_err() {
+            self.gone();
+            return None;
+        }
+        self.out += 1;
+        if alone { self.settle(true) } else { None }
+    }
+
+    /// Takes answers until none is out or [`WAIT`] has passed: the last one is the caller's
+    /// when `mine`, the others are kept for later.
+    fn settle(&mut self, mine: bool) -> Option<Answer> {
+        let end = Instant::now() + WAIT;
+        while self.out > 0 {
+            let r = match self.replies.recv_timeout(end.saturating_duration_since(Instant::now())) {
+                Ok(r) => r,
+                Err(RecvTimeoutError::Timeout) => return None,
+                Err(RecvTimeoutError::Disconnected) => {
+                    self.gone();
+                    return None;
+                }
+            };
+            if let Some(a) = self.take(r) {
+                if mine && self.out == 0 {
+                    return Some(a);
+                }
+                self.keep(a);
+            }
+        }
+        None
+    }
+
+    /// Whatever has come, kept for later.
+    fn drain(&mut self) {
+        loop {
+            match self.replies.try_recv() {
+                Ok(r) => {
+                    if let Some(a) = self.take(r) {
+                        self.keep(a);
+                    }
+                }
+                Err(mpsc::TryRecvError::Empty) => return,
+                Err(mpsc::TryRecvError::Disconnected) => return self.gone(),
+            }
+        }
+    }
+
+    /// A reply's state taken over; its answer, unless it is the sweep's.
+    fn take(&mut self, r: Reply) -> Option<Answer> {
+        // A session opened again has every block at a new revision: what was kept goes. Within
+        // a generation, chunks are kept by their revision, so a ticking view keeps its tiles.
+        if r.generation != self.generation {
+            self.chunks.clear();
+        }
+        self.files = r.files;
+        self.stopped = r.stopped;
+        self.generation = r.generation;
+        if r.view.is_some() {
+            self.fresh = r.view;
+        }
+        if let Answer::Swept = r.answer {
+            return None;
+        }
+        self.out = self.out.saturating_sub(1);
+        Some(r.answer)
+    }
+
+    fn keep(&mut self, a: Answer) {
+        match a {
+            Answer::Next(r) => self.late.push_back(r),
+            Answer::Opened(r) => self.late.push_back(r.map(|()| Next::View)),
+            Answer::Chunk(block, revision, want, Ok(c)) => self.cache(block, revision, want, c),
+            Answer::Chunk(.., Err(e)) => self.late.push_back(Err(e)),
+            // A proposal's bytes are only ever waited for (`proposed`).
+            Answer::Bytes(_) | Answer::Swept => {}
+        }
+    }
+
+    fn cache(&mut self, block: u32, revision: u32, want: Want, c: Chunk) {
+        if self.chunks.len() >= KEPT {
+            self.chunks.pop_front();
+        }
+        self.chunks.push_back((block, revision, want, c));
+    }
+
+    /// The thread is gone (a preview that panicked): the session counts as stopped by a cap.
+    fn gone(&mut self) {
+        self.out = 0;
+        self.dead = true;
+        if !matches!(self.stopped, Some(Stop::Capped(_))) {
+            let name = match self.files.source(0) {
+                Some(Source::Path(p)) => p.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+                _ => String::new(),
+            };
+            self.stopped = Some(Stop::Capped(t!("error.job_stopped", "what" => name)));
+        }
+    }
+
+    fn next(&mut self, c: Call) -> Result<Next, Error> {
+        match self.call(c) {
+            Some(Answer::Next(r)) => r,
+            Some(a) => {
+                self.keep(a);
+                Ok(Next::Same)
+            }
+            None => Ok(Next::Same),
+        }
+    }
+
+    fn chunk(&mut self, block: u32, revision: u32, want: Want, now: Option<Instant>) -> Result<Chunk, Error> {
+        self.drain();
+        if let Some(i) = self.chunks.iter().position(|(b, r, w, _)| (*b, *r, w) == (block, revision, &want)) {
+            // A picture is put together from all its tiles in one draw, asked again until every
+            // one has come: tiles stay; the rest the viewer keeps itself.
+            return Ok(match want {
+                Want::Tile(..) => Chunk { tile: self.chunks[i].3.tile.clone(), ..Chunk::default() },
+                _ => self.chunks.remove(i).map(|c| c.3).unwrap_or_default(),
+            });
+        }
+        // Not yet: the draw asks again once what is out has come.
+        if self.out > 0 {
+            return Err(Error::Stopped);
+        }
+        match self.call(Call::Fetch(block, revision, want, now)) {
+            // A tile that came in time is kept too: the next draw asks for every tile again.
+            Some(Answer::Chunk(b, r, w @ Want::Tile(..), Ok(c))) => {
+                let tile = Chunk { tile: c.tile.clone(), ..Chunk::default() };
+                self.cache(b, r, w, c);
+                Ok(tile)
+            }
+            Some(Answer::Chunk(.., r)) => r,
+            Some(a) => {
+                self.keep(a);
+                Err(Error::Stopped)
+            }
+            None => Err(Error::Stopped),
+        }
+    }
+}
+
+impl Driver for Worker {
+    fn view(&mut self) -> Option<View> {
+        // Only the first view is waited for; a later one comes with its answer.
+        if !self.shown && self.fresh.is_none() && self.out > 0 {
+            self.settle(false);
+        }
+        self.shown |= self.fresh.is_some();
+        self.fresh.take()
+    }
+    fn event(&mut self, e: Event<'_>, now: Instant) -> Result<Next, Error> {
+        // A tick while the session is still at work would only queue up behind it.
+        if e == Event::Tick && self.out > 0 {
+            return Ok(Next::Same);
+        }
+        self.next(Call::Event(Owned::of(e), now))
+    }
+    fn fetch(&mut self, block: u32, revision: u32, want: Want, now: Instant) -> Result<Chunk, Error> {
+        self.chunk(block, revision, want, Some(now))
+    }
+    fn refetch(&mut self, block: u32, revision: u32, want: Want) -> Result<Chunk, Error> {
+        self.chunk(block, revision, want, None)
+    }
+    fn picked(&mut self, source: Option<Source>, now: Instant) -> Result<Next, Error> {
+        self.next(Call::Picked(source, now))
+    }
+    fn decided(&mut self, saved: bool, now: Instant) -> Result<Next, Error> {
+        self.next(Call::Decided(saved, now))
+    }
+    /// Waited for, however long it takes: the user asked to see the change (the session's own
+    /// deadline holds a plugin), and nothing else is sent to a session while it proposes.
+    fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
+        if self.calls.send(Call::Proposed(offset)).is_err() {
+            self.gone();
+            return Err(Error::Stopped);
+        }
+        self.out += 1;
+        loop {
+            let Ok(r) = self.replies.recv() else {
+                self.gone();
+                return Err(Error::Stopped);
+            };
+            match self.take(r) {
+                Some(Answer::Bytes(r)) => return r.map(|b| out.extend_from_slice(&b)),
+                Some(a) => self.keep(a),
+                None => {}
+            }
+        }
+    }
+    fn files(&self) -> Files {
+        self.files.clone()
+    }
+    /// The thread sweeps; here only what has come is taken in.
+    fn idle(&mut self, _: Instant) -> bool {
+        self.drain();
+        false
+    }
+    fn stopped(&self) -> Option<Stop> {
+        self.stopped.clone()
+    }
+    fn open_again(&mut self, now: Instant) -> Result<(), Error> {
+        match self.call(Call::OpenAgain(now)) {
+            Some(Answer::Opened(r)) => r,
+            Some(a) => {
+                self.keep(a);
+                Ok(())
+            }
+            None if self.dead => Err(Error::Failed(match &self.stopped {
+                Some(Stop::Capped(why)) => why.clone(),
+                _ => String::new(),
+            })),
+            None => Ok(()),
+        }
+    }
+    fn generation(&self) -> u32 {
+        self.generation
+    }
+    fn late(&mut self) -> Option<Result<Next, Error>> {
+        self.drain();
+        self.late.pop_front()
+    }
+    fn waiting(&self) -> bool {
+        self.out > 0 || !self.late.is_empty()
+    }
+}
+
+/// The thread: each call in turn, the view taken again after one that changed it, and the
+/// session stopped when left alone.
+fn run(d: &mut (dyn Driver + Send), calls: &Receiver<Call>, replies: &Sender<Reply>) {
+    let reply = |d: &mut (dyn Driver + Send), answer: Answer, changed: bool| Reply { view: if changed { d.view() } else { None }, files: d.files(), stopped: d.stopped(), generation: d.generation(), answer };
+    if replies.send(reply(d, Answer::Next(Ok(Next::View)), true)).is_err() {
+        return;
+    }
+    loop {
+        let answer = match calls.recv_timeout(SWEEP) {
+            Ok(Call::Event(e, now)) => Answer::Next(d.event(e.event(), now)),
+            Ok(Call::Picked(s, now)) => Answer::Next(d.picked(s, now)),
+            Ok(Call::Decided(saved, now)) => Answer::Next(d.decided(saved, now)),
+            Ok(Call::Proposed(at)) => {
+                let mut v = vec![];
+                Answer::Bytes(d.proposed(at, &mut v).map(|()| v))
+            }
+            Ok(Call::OpenAgain(now)) => Answer::Opened(d.open_again(now)),
+            Ok(Call::Fetch(b, r, w, Some(now))) => Answer::Chunk(b, r, w.clone(), d.fetch(b, r, w, now)),
+            Ok(Call::Fetch(b, r, w, None)) => Answer::Chunk(b, r, w.clone(), d.refetch(b, r, w)),
+            Err(RecvTimeoutError::Timeout) => Answer::Swept,
+            Err(RecvTimeoutError::Disconnected) => return,
+        };
+        let changed = matches!(answer, Answer::Next(Ok(Next::View) | Err(Error::Stale)) | Answer::Opened(Ok(())) | Answer::Chunk(.., Err(Error::Stale)));
+        let swept = d.idle(Instant::now());
+        if matches!(answer, Answer::Swept) && !swept {
+            continue;
+        }
+        if replies.send(reply(d, answer, changed)).is_err() {
+            return;
+        }
+    }
+}

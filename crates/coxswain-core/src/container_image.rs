@@ -212,7 +212,7 @@ fn read(path: &Path) -> io::Result<Option<Opened>> {
         let spot = r.spot();
         let mut a = tar::Archive::new(r);
         let (mut n, mut links) = (0, vec![]);
-        let r = crate::archive::tar_named(a.entries_with_seek()?, |name, link, e| {
+        let r = crate::archive::tar_named(a.entries_with_seek()?, &crate::work::Work::default(), |name, link, e| {
             n += 1;
             let ty = e.header().entry_type();
             // A sparse file's data is not stored as it is read: no layer read in place, nor an
@@ -683,7 +683,7 @@ fn merge(o: &Opened, path: &Path) -> io::Result<Tree> {
         let mut gone: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
         let r = crate::archive::PaxSized::new(crate::archive::Fwd(r));
         let spot = r.spot();
-        crate::archive::tar_named(tar::Archive::new(r).entries_with_seek()?, |raw, link, e| {
+        crate::archive::tar_named(tar::Archive::new(r).entries_with_seek()?, &crate::work::Work::default(), |raw, link, e| {
             let at = ordinal;
             ordinal += 1;
             read += 1;
@@ -1018,7 +1018,7 @@ fn by_entry<T>(
     let mut ordinal = 0usize;
     let mut go = true;
     let r = crate::archive::PaxSized::new(crate::archive::Fwd(layer(&o.store, name, packed, None)?.0));
-    crate::archive::tar_named(tar::Archive::new(r).entries_with_seek()?, |_, _, e| {
+    crate::archive::tar_named(tar::Archive::new(r).entries_with_seek()?, &crate::work::Work::default(), |_, _, e| {
         let at = ordinal;
         ordinal += 1;
         if let Some(s) = by_entry.remove(&at)
@@ -1155,6 +1155,7 @@ pub(crate) mod tests {
 
     #[test]
     fn layers_merge_with_whiteouts_and_links() {
+        let _alone = crate::archive::tests::nested_alone();
         let dir = crate::pictures::tests::folder("image-merge");
         let low = tar_of(&[
             ("etc/", b""), ("etc/os", b"alpine"), ("etc/gone", b"x"), ("var/", b""),
@@ -1272,6 +1273,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_index_naming_itself_is_read_once() {
+        let _alone = crate::archive::tests::nested_alone();
         let dir = crate::pictures::tests::folder("image-index-loop");
         oci_dir(&dir, &[tar_of(&[("a.txt", b"a")])]);
         // A nested index that names itself a thousand times, and the real manifest.
@@ -1343,6 +1345,7 @@ pub(crate) mod tests {
 
     #[test]
     fn oci_layout_folder_and_platforms() {
+        let _alone = crate::archive::tests::nested_alone();
         let dir = crate::pictures::tests::folder("image-oci");
         let l = tar_of(&[("hello.txt", b"hi")]);
         oci_dir(&dir, &[l]);
@@ -1363,6 +1366,7 @@ pub(crate) mod tests {
     /// its `index.json` lists the merged layers from a copy of the folder.
     #[test]
     fn oci_layout_folder_inside_an_archive() {
+        let _alone = crate::archive::tests::nested_alone();
         let dir = crate::pictures::tests::folder("image-oci-in-zip");
         let src = dir.join("src");
         let layout = src.join("rocket");
@@ -1404,6 +1408,7 @@ pub(crate) mod tests {
 
     #[test]
     fn files_are_read_from_a_place_near_them_and_the_tree_is_kept() {
+        let _alone = crate::archive::tests::nested_alone();
         let dir = crate::pictures::tests::folder("image-seek");
         // 12 MB of files in a gzip layer and in a zstd layer of 1 MB frames: far apart enough
         // for places to unpack from between them.
