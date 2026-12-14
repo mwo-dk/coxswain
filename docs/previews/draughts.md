@@ -11,7 +11,11 @@ play or check a game.
 
 ![English draughts in the desktop app's window (Alt+K): an 8×8 board in the Cyber theme's colours, white and black men as discs, a white king as two discs stacked, the empty dark squares numbered, the last move's squares tinted, beside it the players, event, English draughts (checkers), 8×8 and the moves with a comment, the move 3x12x19 highlighted](../screenshots/gui-draughts.png)
 
+<!-- screenshot: gui-draughts.png: English draughts in the desktop app's games window in blocks (Cyber): the 8×8 board with white and black men as discs, a white king as two discs stacked, the empty dark squares numbered, the last move marked; beside it the heading with the players, event and English draughts (checkers), 8×8, the moves and the move tree with a comment, the buttons -->
+
 ![The terminal app's draughts view in Classic blue: an English draughts game on an 8×8 board of coloured squares, men drawn from block characters as discs and a white king as two discs stacked, square numbers on the empty dark squares, the move 12-16 highlighted among the moves beside it, English draughts (checkers), 8×8 above them, and the key line below](../screenshots/tui-draughts.png)
+
+<!-- screenshot: tui-draughts.png: the terminal app (Classic blue) with an English draughts game full screen in blocks: the 8×8 board with ⛀ ⛂ men and a ⛁ king, square numbers on the empty dark squares, the heading, the moves with 12-16 marked, the move tree, the buttons with their keys, the key line -->
 
 - [Using it](#using-it)
 - [The table of games](#the-table-of-games)
@@ -34,7 +38,8 @@ the action menu (**Shift+F10**) and **F9**. **Esc** closes it.
 
 It is the same action as for chess and [Go games](go.md): while the cursor is on it the command line (the status bar in the desktop app) says *Enter: Open games*, and the first few times the cursor rests
 on a PDN file, the status line says *Alt+K opens its games: a table, then a board with every
-move*. **F1** → *Features* → *Draughts games* has the keys and the questions below.
+move*. **F1** → *Features* → *Draughts games* has the questions below; **F1** while a games file is open lists its keys and buttons
+under *This preview*.
 
 ## The table of games
 
@@ -50,42 +55,49 @@ The table is the chess one, without the opening columns:
 
 It fills while the file is read, a file of a million games too, as for chess.
 
-**Filtering.** In the desktop app, the fields above the table: *Player*, the result, *From year*
-and *To year*, *Rating at least*. The result *2-0 · 1-0* finds the games White won, written
-either way. In the terminal app: **/** player, **r** cycles the result, **y** years
-(`1990-2000`), **e** rating, **c** clears them all; type, then **Enter**.
+**Filtering.** The same in both apps, as for chess ([The table of games](chess.md#the-table-of-games)):
+**/** filters by player; the buttons above the table ask for *Opening or ECO* (**o**), *Years*
+(**y**, `1990-2000`) and *Rating at least* (**e**), and *Clear filters* (**c**) clears them all.
+Draughts files have no result filter.
 
-**Sorting.** Desktop: a click on a heading sorts by it, a second click reverses. Terminal: **s**
-takes the next column, **S** reverses.
+**Sorting.** Desktop: a click on a heading sorts by it, a second click reverses. Both apps: **S**
+on the table sorts by the next column, again the other way.
 
-**Opening a game.** Desktop: **Enter** or a double-click; in the window (**Alt+K**) the table has
-the keys at once, in the preview pane click it first (**Esc** there gives the keys back to the panels). Terminal: **Enter**.
+**Opening a game.** **Enter** on its row (desktop app: a double-click too); in the window
+(**Alt+K**) the table has the keys at once, in the preview pane click it first (**Esc** there
+gives the keys back to the panels).
 
 ## A game on the board
 
-The board shows the position after the move you are on, White at the bottom. Men are discs,
-white and black; a king is two discs stacked, as on a real board. The terminal app draws them
-from block characters when the window has room ([Game pieces in the terminal](game-pieces.md)),
-and on a small board as ● (a man) and ♚ (a king). The empty dark squares carry their numbers, as PDN counts them: 1 at
-the top left, row by row. The squares the last move went from and to are tinted yellow.
+The board shows the position after the move you are on, White at the bottom. In the desktop app
+men are discs, white and black, and a king is two discs stacked, as on a real board; the terminal
+app writes them as ⛀ and ⛂ (men) and ⛁ and ⛃ (kings). The empty dark squares carry their numbers,
+as PDN counts them: 1 at the top left, row by row. The squares the last move went from and to are
+marked.
 
-Beside the board: the players and the result, the event, place and date, which draughts it is
-(*International draughts, 10×10*, *English draughts (checkers), 8×8*), *Game 2 of 7*, then the
-moves as the file writes them (`32-28`, `19x30`, `28x19x10`), with move numbers, comments in
-italics and variations in brackets, the move you are on highlighted. Under the board it says
-whose move it is.
+Beside the board, as for chess ([A game on the board](chess.md#a-game-on-the-board)): the heading
+with the players and the result, the event, place and date, which draughts it is (*International
+draughts, 10×10*, *English draughts (checkers), 8×8*) and whose move it is; the tags; the moves,
+a step a move; the move tree with every variation and comment, each move a link; *Variations*
+where a move has others played instead of it; the comment; the buttons. The line under the view
+says *Game 2 of 7*.
 
-| Key | Desktop app | Terminal app |
+The view's parts take the keys of [Previews in blocks](blocks.md#keys), the same in both apps;
+**Tab** goes from part to part (the board has the focus when a game opens):
+
+| Part or button | Keys | What it does |
 |---|---|---|
-| **→** / **←** | Next / previous move (click the board first) | Next / previous move |
-| **↓** / **↑** | Into the variations of this move, and back | The same |
-| **Home** / **End** | The start position / the last move of the line | The same |
-| **f** | Turn the board round (also *Flip*) | The same |
-| **PgDn** / **PgUp** | The next / previous game of the table | The same |
-| **Esc** | Back to the table (*Games* too) | Back to the table |
-| A click on a move | Shows it | – |
+| The moves | **→** / **←**, **PgDn** / **PgUp**, **Home** / **End** | The next / previous move, a page of them, the start / the last move of the line (desktop app: **⏮ ◀ ▶ ⏭** too) |
+| The move tree | **Enter** on a line (desktop app: a click on a move) | Goes to that move |
+| *Variations* | **←** **→** | Goes on with the move chosen |
+| *Flip* | **f** | Turns the board round |
+| *Previous game*, *Next game* | **Ctrl+PgUp**, **Ctrl+PgDn** | The previous / next game of the table |
+| *Save as new PGN* | **Ctrl+S** | The game up to the move shown, proposed as a new file next to it and shown before it is written ([Save as new PGN](chess-play.md#save-as-new-pgn)) |
+| *Games* | – | Back to the table |
+| **Esc** | | Closes the view (desktop app: in the preview pane, the keys back to the panels) |
 
-The desktop app also has **|◀ ◀ ▶ ▶|** under the board.
+Each button is in the action menu (**Shift+F10**), the command list (**F9**) and F1's *This
+preview* too.
 
 **Captures.** A capture written in full (`28x19x10`) or only from and to (`28x10`) is played
 square by square: Coxswain finds the jumps that lead there, by the rules of the game, and takes
@@ -94,8 +106,7 @@ is played. A man that ends its move on the far row becomes a king; in English dr
 that gets there in a capture stops there.
 
 A move that cannot be played (a square without a piece of the side to move, a capture the rules
-do not allow) stops the positions of its line: the moves after it are still listed, and the
-line above the board says *… could not be played*.
+do not allow) leaves the board empty from there on: the moves after it are still listed.
 
 ## Which draughts
 
@@ -122,8 +133,8 @@ each side's squares, a king's with `K`, runs as `1-5`). Squares written as lette
 
 The search store reads a PDN file as a line per game: the players, event, place, date and
 result. So **Find** (**Ctrl+F**) finds a game by a player's name or a tournament. A hit opens
-that game: in the desktop app on the board in the preview pane, in the terminal app in the
-draughts view. The moves and comments are not in the store.
+that game: in the desktop app on the board in the preview pane, in the terminal app full
+screen. The moves and comments are not in the store.
 
 A store made before this release reads every `.pdn` file again once, for this: only `.pdn`
 files, nothing else is read again. As for PGN files, the store keeps up to 4 MB of lines of a
@@ -162,19 +173,19 @@ too. Other `GameType`s are shown on the board size their tag gives. See
 #### How is a capture of several pieces shown?
 
 A capture written `28x19x10`, or only `28x10`, is played square by square and every piece it
-takes goes; a man that ends on the far row becomes a king. **→** goes to the position after the
+takes goes; a man that ends on the far row becomes a king. **→** on the moves goes to the position after the
 whole capture.
 
 #### Why does a game stop showing positions halfway?
 
-A move could not be played: the line above the board names it (*14… 19x28 could not be
-played*). Often the file's `GameType` is missing and the game is read as the wrong draughts;
+A move could not be played: from that move on the board is empty, and its moves are still
+listed. Often the file's `GameType` is missing and the game is read as the wrong draughts;
 add `[GameType "21"]` for English draughts, or `[GameType "20"]` for international.
 
 #### Why are White's pieces at the bottom in a checkers game?
 
 PDN numbers the squares from Black's side: 1 is at the top left, so Black's men start on the
-top rows and White's at the bottom, in every kind. **f** turns the board round.
+top rows and White's at the bottom, in every kind. *Flip* (**f**) turns the board round.
 
 #### Can I play a game against a program?
 
