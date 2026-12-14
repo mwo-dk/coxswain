@@ -7941,8 +7941,8 @@ mod tests {
             v.focus_tree();
         }
         app.on_key(ratatui::crossterm::event::KeyEvent::new(ratatui::crossterm::event::KeyCode::Down, ratatui::crossterm::event::KeyModifiers::NONE));
-        let s = until(&mut app, &|s| !s.contains("● keycloak · Disallowed"));
-        assert!(!s.contains("● keycloak · Disallowed"), "the next row's details: {s}");
+        let s = until(&mut app, &|s| s.contains("● crypto · "));
+        assert!(s.contains("● crypto · ") && !s.contains("● keycloak · Disallowed"), "the next row's details: {s}");
         // c asks for the older version, the other panel's file first.
         app.on_key(ratatui::crossterm::event::KeyEvent::new(ratatui::crossterm::event::KeyCode::Char('c'), ratatui::crossterm::event::KeyModifiers::NONE));
         let s = until(&mut app, &|s| s.contains("older.cdx.json"));

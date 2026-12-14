@@ -880,7 +880,7 @@
     </header>
 
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="body" class:flush={(kind === "bom" || kind === "chess" || kind === "go" || kind === "provenance") && !source && !diffing} class:logs={arm !== "legacy" && !diffing && !blaming} onclick={linkClick} bind:clientWidth={bodyW} bind:clientHeight={bodyH}>
+    <div class="body" class:flush={(kind === "bom" || kind === "chess" || kind === "go" || kind === "provenance") && !source && !diffing} class:logs={arm !== "legacy" && !diffing && !blaming && !(source && (kind === "bom" || kind === "provenance"))} onclick={linkClick} bind:clientWidth={bodyW} bind:clientHeight={bodyH}>
       {#if arm !== "legacy" && !diffing && !blaming && !(source && (kind === "bom" || kind === "provenance"))}
         <!-- Make PDF searchable: offered on every PDF, said why on one without text (a scan). -->
         {#if kind === "pdf"}<p class="more">{#if scanned === e.path}{t("preview.scanned")} {/if}<button class="render" onclick={() => makeSearchable([e.path])}>{t("action.searchable_pdf")}</button> <kbd>{ui.cfg.actions.searchable_pdf?.[1] ?? ""}</kbd></p>{/if}
