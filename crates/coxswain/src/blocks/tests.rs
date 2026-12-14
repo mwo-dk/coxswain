@@ -969,6 +969,32 @@ fn a_shogi_grid_shows_kanji_gotes_marked_v_and_tiles_with_room() {
     assert!(s.contains("王") && !s.contains("・") && !s.contains("v王"), "tiles: {s}");
 }
 
+#[cfg(feature = "games")]
+#[test]
+fn a_go_grid_is_drawn_as_the_go_view_drew_its_board() {
+    use coxswain_core::mosaic::{Glyphs, Pieces};
+    let files = ["A", "B", "C", "D", "E", "F", "G", "H", "J"];
+    let ranks = ["9", "8", "7", "6", "5", "4", "3", "2", "1"];
+    // E5 black, E7 white (the last stone), C7 a star point, G7 the move B that goes on.
+    let mut cells = cells_with(81, &[(40, "go:b"), (22, "go:w"), (20, "go:+"), (24, "text:B"), (60, "go:+")]);
+    cells[22].1 = Marks::LAST;
+    cells[24].2 = Tint::Red;
+    let (s, b) = board(&cells, (9, 9), GridOn::Points, (&files, &ranks), &[], Pieces::Figurines, (40, 14));
+    assert!(s.contains("A B C D E F G H J"), "the columns: {s}");
+    assert!(s.contains("  9 ┌─┬") && s.contains("┘ 1"), "rows at both sides, the corners: {s}");
+    assert!(s.contains("╋") && s.contains("●") && s.contains("◉") && s.contains('B'), "{s}");
+    assert_eq!(find(&b, "◉").fg, Color::Rgb(255, 255, 255));
+    assert_eq!(find(&b, "●").fg, Color::Rgb(0, 0, 0));
+    assert_eq!(find(&b, "B").fg, Color::Rgb(180, 0, 0));
+    // An empty board on points, with no stone yet, is a Go board too.
+    let (s, _) = board(&cells_with(25, &[]), (5, 5), GridOn::Points, (&files[..5], &ranks[4..]), &[], Pieces::Figurines, (30, 9));
+    assert!(s.contains("┌─┬") && s.contains("┼"), "{s}");
+    // With room: discs of block characters on the lines, the last with a red dot.
+    let (s, b) = board(&cells, (9, 9), GridOn::Points, (&files, &ranks), &[], Pieces::Mosaic(Glyphs::Sextants), (160, 40));
+    assert!(s.contains("╋") && s.contains("─┼─") && s.chars().any(|c| ('\u{1FB00}'..='\u{1FB3B}').contains(&c)), "{s}");
+    assert_eq!(find(&b, "●").fg, Color::Rgb(200, 30, 30));
+}
+
 #[test]
 fn text_cells_are_as_wide_as_they_need_and_hearts_are_red() {
     let cells = vec![("text:♠AKQ ♥T98 ♦765 ♣432".to_string(), Marks::NONE, Tint::None), ("1NT".to_string(), Marks::NONE, Tint::None)];
