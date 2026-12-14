@@ -201,7 +201,7 @@ whole. Large ones come as a size and an id, and Coxswain fetches what is on scre
 | `bytes` | Bytes of a file handed in (or a range of it), which Coxswain reads and draws as hex | File and range | Byte range |
 | `table` | Columns; rows by range; sorting and a query are events | Columns and row count | Row range |
 | `tree` | A tree or a list, with columns; children by parent and range; sortable | Columns and root count | Parent and range |
-| `picture` | PNG tiles the plugin makes, or a range of a file Coxswain decodes (JPEG, PNG, WebP, GIF with its animation, AVIF; SVG from trusted code); regions with tooltips that can be picked | Size, alt text, regions | Tile (level, column, row) |
+| `picture` | Tiles the plugin makes (each a picture: PNG, JPEG, GIF or WebP), or a range of a file Coxswain decodes (JPEG, PNG, WebP, GIF with its animation, AVIF; SVG from trusted code); regions with tooltips that can be picked | Size, alt text, regions | Tile (level, column, row) |
 | `pager` | Numbered pages, one shown: PDF pages, slides, comic pages | Page count, current | Page, as a view of its own (no pager inside it) |
 | `timeline` | Numbered steps with labels, one current: moves, events, versions | Step count, current | Label range |
 | `grid` | Things in cells or on points, each a symbol with marks; edge labels; arrows | Whole (at most 64 x 64) | |
@@ -257,6 +257,8 @@ again.
 The fetched rows are kept by each app, not by core: the terminal app draws from the answer and
 keeps the lines it drew, as its viewer does today; the desktop app turns the answer into JSON and
 keeps it in the page. Core holds no copy, so a fetch allocates nothing in core on the trusted path.
+The desktop app keeps a picture's tiles as blobs, only those of the level shown, and a pager's
+pages only two either side of the one shown; a page stepped back to is fetched again.
 
 ### Events and the next view
 
@@ -327,6 +329,16 @@ Trusted code (the built-in previews and bragd's boards) has no caps (decision 8)
 holds it instead ([The speed gate](#the-speed-gate)). Work that must go on without the user
 (reading a 10-million-game file once) runs on Coxswain's threads as it does today, and the view
 says `busy` until it is done.
+
+No call to a session holds the keys. The terminal app runs each session on a thread of its own:
+a call that answers within about a frame draws at once, as before; a slower one leaves the view
+as it is, with *Working on …* on the status line, while the keys still move the cursor and the
+focus, and the answer is drawn when it comes. Events wait their turn on that thread; ticks and
+new fetches are not sent while a call is out. The desktop app's page never waited: its calls run
+off the main thread. In both apps the check for sessions left alone passes over a session in a
+call, so a slow session never holds the others. Only a scroll to other rows counts as the user's
+fetch; the first draw of a block, a picture's tiles and a pager's page do not keep a session
+alive.
 
 ### Proposed edits
 
@@ -608,12 +620,12 @@ Friday 11 December; the plan below is built around that date.
 | 10 | SQLite, Parquet, dBase, DuckDB | `tabs`: one `table` a table, rows by range; `fields` for the schema | | Every row, sorted and filtered |
 | 11 | PDF | `pager` of page text | `media`: the platform's PDF viewer, as today | Pages of text, not hex |
 | 12 | Images | `picture` from the file, decoded by the app as today | | Pictures by kitty or sixel; half blocks elsewhere |
-| 13 | Old pictures | `picture` from PNG tiles core makes; `pager` for TIFF pages | | The same |
+| 13 | Old pictures | `picture` from tiles core makes (PNG); `pager` for TIFF pages | | The same |
 | 14 | Comics | `pager` of `picture`s | | The same |
 | 15 | Video, audio | `media`, `fields`, a poster `picture` | | Facts and the poster |
 | 16 | Fonts | `media` (`font/*`): the desktop app shows its sample as today | | Facts |
 | 17 | Tracker music | `fields` and a `table` of samples | | |
-| 18 | Archives | `tree` by parent and range, with size and date columns, sortable; picking an entry opens its own preview (the built-in opens entries itself) | | A tree in the preview, besides entering it as a folder |
+| 18 | Archives | `tree` by parent and range, with size and date columns, sortable; picking an entry shows its first 64 KiB beside the tree, as text or hex (2.41.0; its own preview stays with **Enter** in the panel) | | A tree in the preview, besides entering it as a folder |
 | 19 | Container images | `tree` (the merged layers) and `fields` | | |
 | 20 | Disk images | `fields`, and `tree` when listing is on | | |
 | 21 | Chess and its family | [Games](#games): `table`, `grid`, `timeline`, `choice`, `note`, `fields`, `buttons`, pick and ask; engines beside it | | |
@@ -680,8 +692,8 @@ beside them.
 | Items made | Rows, entries, games parsed, lines indexed, pages read, blocks unpacked | The same handle; bragd's counts through its own functions ([ask 11](#what-coxswain-asks-of-bragd)) |
 
 Read calls are not counted: their number follows buffer sizes, so a baseline of them breaks on any
-tuning. The existing thread-local counters (`archive::heads`, `HEADERS`, `PASSES`) miss work on
-threads; the gate does not use them, and issue A moves them onto the handle.
+tuning. The thread-local counters archives had (`archive::heads`, `HEADERS`, `PASSES`) missed work
+on threads; the gate never used them, and issue K moved them onto a `Work` (#1366).
 
 Each scenario below is run on the old code first, and its counts are written into the test as the
 **baseline**, a table beside it. A migrated preview must then count no more than its baseline, on

@@ -975,6 +975,7 @@
  "plugins.game_keys": "Haz clic en el tablero; luego ← y → recorren las jugadas, Inicio y Fin van al principio y al final.",
  "plugins.install_hint": "Indica la carpeta de un complemento, su plugin.toml o su paquete en un solo .zip. Antes de instalar nada se muestra qué es, qué lee y qué puede abrir.",
  "plugins.tui_install": "Intro, escribe la ruta, Intro otra vez: se muestra el manifiesto, y un tercer Intro lo instala.",
+ "preview.archive_waits": "Un archivo comprimido grande: su lista se lee solo cuando lo pides, porque eso lo descomprime entero.",
  "preview.comic_open": "{key} la abre como una carpeta: copia sus páginas al otro panel.",
  "preview.key.span": "Elige una parte de la línea; ← → cambian, Enter la toma",
  "preview.media_appimage": "Esta AppImage reproduce video y sonido solo con plugins de GStreamer donde los tienen Debian y Ubuntu, y no hay ninguno. Instala Coxswain con tu gestor de paquetes, o abre el archivo en su app.",

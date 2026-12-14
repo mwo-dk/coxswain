@@ -212,7 +212,7 @@ fn read(path: &Path) -> io::Result<Option<Opened>> {
         let spot = r.spot();
         let mut a = tar::Archive::new(r);
         let (mut n, mut links) = (0, vec![]);
-        let r = crate::archive::tar_named(a.entries_with_seek()?, |name, link, e| {
+        let r = crate::archive::tar_named(a.entries_with_seek()?, &crate::work::Work::default(), |name, link, e| {
             n += 1;
             let ty = e.header().entry_type();
             // A sparse file's data is not stored as it is read: no layer read in place, nor an
@@ -683,7 +683,7 @@ fn merge(o: &Opened, path: &Path) -> io::Result<Tree> {
         let mut gone: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
         let r = crate::archive::PaxSized::new(crate::archive::Fwd(r));
         let spot = r.spot();
-        crate::archive::tar_named(tar::Archive::new(r).entries_with_seek()?, |raw, link, e| {
+        crate::archive::tar_named(tar::Archive::new(r).entries_with_seek()?, &crate::work::Work::default(), |raw, link, e| {
             let at = ordinal;
             ordinal += 1;
             read += 1;
@@ -1018,7 +1018,7 @@ fn by_entry<T>(
     let mut ordinal = 0usize;
     let mut go = true;
     let r = crate::archive::PaxSized::new(crate::archive::Fwd(layer(&o.store, name, packed, None)?.0));
-    crate::archive::tar_named(tar::Archive::new(r).entries_with_seek()?, |_, _, e| {
+    crate::archive::tar_named(tar::Archive::new(r).entries_with_seek()?, &crate::work::Work::default(), |_, _, e| {
         let at = ordinal;
         ordinal += 1;
         if let Some(s) = by_entry.remove(&at)

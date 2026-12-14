@@ -2187,7 +2187,7 @@
  "feature.office.try5": "Nospiediet {open}, lai atvērtu failu tā programmā.",
  "feature.old_formats.a1": "Terminālim ir tikai rakstzīmju šūnas. {properties} un {view} pasaka, kas ir attēls: tā formātu, izmēru pikseļos, krāsas, lappuses un slāņus. Darbvirsmas lietotnes priekšskatījums to uzzīmē.",
  "feature.old_formats.a2": "{open} uz .mbox atver to kā mapi, katrs .eml fails ir viens ziņojums, tikai lasāms. Darbvirsmas lietotnes priekšskatījums rāda ziņojumu zem kursora; {copy} izkopē ziņojumus.",
- "feature.old_formats.a3": "Darbvirsmas lietotnes priekšskatījumā, ar pogām ‹ un › blakus „Lappuse 1 no 24“ virs attēla. TIFF ar lappusēm ir tādas pašas pogas.",
+ "feature.old_formats.a3": "Priekšskatījumā, abās lietotnēs: „Lappuse 1 no 24“ ir virs attēla, un bultiņa pa labi vai Page Down pāriet uz nākamo lappusi. Darbvirsmas lietotnei ir arī pogas ‹ un ›, tāpat kā TIFF ar lappusēm.",
  "feature.old_formats.q1": "Kāpēc termināļa lietotne nerāda attēlu?",
  "feature.old_formats.q2": "Kā izlasīt vienu pastkastes ziņojumu?",
  "feature.old_formats.q3": "Kur ir komiksa nākamā lappuse?",
@@ -3330,16 +3330,6 @@
  "place.pictures": "Attēli",
  "place.system": "Sistēma",
  "place.videos": "Video",
- "preview.archive": {
-  "one": "{n} ieraksts · Ctrl+E izpako otrā rūtī",
-  "other": "{n} ieraksti · Ctrl+E izpako otrā rūtī",
-  "zero": "{n} ieraksti · Ctrl+E izpako otrā rūtī"
- },
- "preview.archive_more": {
-  "one": "{n}+ ieraksti · Ctrl+E izpako otrā rūtī",
-  "other": "{n}+ ieraksti · Ctrl+E izpako otrā rūtī",
-  "zero": "{n}+ ieraksti · Ctrl+E izpako otrā rūtī"
- },
  "preview.attachments": "Pielikumi",
  "preview.built_with_errors": "Izveidots ar kļūdām: pirmā",
  "preview.ca": "{name} (CA)",
@@ -3354,7 +3344,6 @@
   "zero": "{n} kolonnas"
  },
  "preview.comic_empty": "Šajā komiksā nav attēlu.",
- "preview.comic_open": "{key} atver to kā mapi: kopējiet tā lappuses uz otru paneli.",
  "preview.command_output": "Komandas izvade",
  "preview.contents": "Saturs",
  "preview.contents_value": "{folders}, {files}",
@@ -5796,5 +5785,18 @@
  "pdf.not_drawn": "Šo lapu nevarēja uzzīmēt.",
  "feature.preview_documents.try5": "Termināļa lietotne: {view} uz PDF atver tā lapas pilnekrānā. Cilne Attēli zīmē katru lapu, cilne Teksts dod tās vārdus; Pa kreisi un Pa labi šķir lapas, un Iet uz lapu ir izvēlnē {action_menu}.",
  "pdf.not_read": "Šo lapu nevarēja nolasīt.",
- "pdf.bytes": "Baiti"
+ "pdf.bytes": "Baiti",
+ "preview.archive_waits": "Liels saspiests arhīvs: tā saraksts tiek nolasīts tikai pēc pieprasījuma, jo tam jāatspiež viss arhīvs.",
+ "preview.archive_list": "Rādīt saturu",
+ "preview.archive": {
+  "one": "{n} ieraksts · Ctrl+E izpako otrā rūtī",
+  "other": "{n} ieraksti · Ctrl+E izpako otrā rūtī",
+  "zero": "{n} ieraksti · Ctrl+E izpako otrā rūtī"
+ },
+ "preview.archive_more": {
+  "one": "{n}+ ieraksti · Ctrl+E izpako otrā rūtī",
+  "other": "{n}+ ieraksti · Ctrl+E izpako otrā rūtī",
+  "zero": "{n}+ ieraksti · Ctrl+E izpako otrā rūtī"
+ },
+ "preview.comic_open": "{key} atver to kā mapi: kopējiet tā lappuses uz otru paneli."
 }

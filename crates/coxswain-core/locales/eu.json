@@ -2137,7 +2137,7 @@
  "feature.office.try5": "Sakatu {open} fitxategia bere programan irekitzeko.",
  "feature.old_formats.a1": "Terminal batek karaktere-gelaxkak baino ez ditu. {properties} eta {view} aukerek esaten dute zer den irudia: formatua, tamaina pixeletan, koloreak, orriak eta geruzak. Mahaigaineko aplikazioaren aurrebistak marrazten du.",
  "feature.old_formats.a2": "{open} .mbox fitxategian karpeta bat bezala irekitzen du, .eml fitxategi bat mezu bakoitzeko, irakurtzeko soilik. Mahaigaineko aplikazioaren aurrebistak kurtsorearen azpiko mezua erakusten du; {copy} mezuak kanpora kopiatzen ditu.",
- "feature.old_formats.a3": "Mahaigaineko aplikazioaren aurrebistan, irudiaren gaineko 1. orria / 24 testuaren ondoko ‹ eta › botoiekin. Orriak dituen TIFF batek botoi berak ditu.",
+ "feature.old_formats.a3": "Aurrebistan, bi aplikazioetan: 1. orria / 24 irudiaren gainean dago, eta eskuineko geziak edo Page Down teklak hurrengo orrira darama. Mahaigaineko aplikazioak ‹ eta › botoiak ere baditu, orriak dituen TIFF batek bezala.",
  "feature.old_formats.q1": "Zergatik ez du terminal-aplikazioak irudia erakusten?",
  "feature.old_formats.q2": "Nola irakurri postontzi bateko mezu bat?",
  "feature.old_formats.q3": "Non dago komiki baten hurrengo orria?",
@@ -3277,14 +3277,6 @@
  "place.pictures": "Irudiak",
  "place.system": "Sistema",
  "place.videos": "Bideoak",
- "preview.archive": {
-  "one": "Sarrera {n} · Ctrl+E beste panelera erauzten du",
-  "other": "{n} sarrera · Ctrl+E beste panelera erauzten du"
- },
- "preview.archive_more": {
-  "one": "{n}+ sarrera · Ctrl+E beste panelera erauzten du",
-  "other": "{n}+ sarrera · Ctrl+E beste panelera erauzten du"
- },
  "preview.attachments": "Eranskinak",
  "preview.built_with_errors": "Akatsekin sortua: lehenengoa",
  "preview.ca": "{name} (CA)",
@@ -3298,7 +3290,6 @@
   "other": "{n} zutabe"
  },
  "preview.comic_empty": "Ez dago irudirik komiki honetan.",
- "preview.comic_open": "{key}: karpeta bat bezala irekitzen du; kopiatu bere orriak beste panelera.",
  "preview.command_output": "Komandoaren irteera",
  "preview.contents": "Edukia",
  "preview.contents_value": "{folders}, {files}",
@@ -5698,5 +5689,16 @@
  "pdf.not_drawn": "Ezin izan da orri hau marraztu.",
  "feature.preview_documents.try5": "Terminaleko aplikazioa: {view} PDF batean haren orriak pantaila osoan irekitzen ditu. Irudiak fitxak orri bakoitza marrazten du, Testua fitxak bere hitzak ematen ditu; Ezkerrak eta Eskuinak orria pasatzen dute, eta Joan orrira {action_menu}-n dago.",
  "pdf.not_read": "Ezin izan da orri hau irakurri.",
- "pdf.bytes": "Byteak"
+ "pdf.bytes": "Byteak",
+ "preview.archive_waits": "Artxibo konprimitu handia: zerrenda eskatzen duzunean bakarrik irakurtzen da, osorik deskonprimitu behar baita.",
+ "preview.archive_list": "Zerrendatu edukia",
+ "preview.archive": {
+  "one": "Sarrera {n} · Ctrl+E beste panelera erauzten du",
+  "other": "{n} sarrera · Ctrl+E beste panelera erauzten du"
+ },
+ "preview.archive_more": {
+  "one": "{n}+ sarrera · Ctrl+E beste panelera erauzten du",
+  "other": "{n}+ sarrera · Ctrl+E beste panelera erauzten du"
+ },
+ "preview.comic_open": "{key}: karpeta bat bezala irekitzen du; kopiatu bere orriak beste panelera."
 }

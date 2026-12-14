@@ -180,7 +180,8 @@ pub enum GridOn {
 /// Where a picture's pixels come from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PictureSource {
-    /// PNG tiles the session makes: none, one picture fetched as tile (0, 0, 0); some(n), tiles
+    /// Tiles the session makes, each a picture (PNG, JPEG, GIF or WebP, told by its signature):
+    /// none, one picture fetched as tile (0, 0, 0); some(n), tiles
     /// of n x n pixels at levels 0 (full size) up, each half the last.
     Tiles(Option<u32>),
     /// A range of a file handed in, which the app decodes; `mime` indexes [`Arena::texts`].
@@ -319,7 +320,7 @@ pub enum Got<'s> {
     Rows,
     /// [`Arena::nodes`].
     Nodes,
-    /// One PNG tile.
+    /// One tile: a picture (PNG, JPEG, GIF or WebP).
     Tile(&'s [u8]),
     /// A page, as a view: blocks and head.
     Page,

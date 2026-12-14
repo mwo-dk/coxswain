@@ -2187,7 +2187,7 @@
  "feature.office.try5": "Premi {open} per aprire il file nel suo programma.",
  "feature.old_formats.a1": "Un terminale ha solo celle di caratteri. {properties} e {view} dicono che immagine è: formato, dimensioni in pixel, colori, pagine e livelli. L’anteprima dell’app desktop la disegna.",
  "feature.old_formats.a2": "{open} sul file .mbox lo apre come una cartella, un file .eml per messaggio, in sola lettura. L’anteprima dell’app desktop mostra il messaggio sotto il cursore; {copy} copia fuori i messaggi.",
- "feature.old_formats.a3": "Nell’anteprima dell’app desktop, con i pulsanti ‹ e › accanto a Pagina 1 di 24 sopra l’immagine. Un TIFF con più pagine ha gli stessi pulsanti.",
+ "feature.old_formats.a3": "Nell’anteprima, in entrambe le app: Pagina 1 di 24 sta sopra l’immagine, e la freccia destra o Pag giù passa alla pagina successiva. L’app desktop ha anche i pulsanti ‹ e ›, come un TIFF con più pagine.",
  "feature.old_formats.q1": "Perché l’app da terminale non mostra l’immagine?",
  "feature.old_formats.q2": "Come leggo un solo messaggio di una casella di posta?",
  "feature.old_formats.q3": "Dov’è la pagina successiva di un fumetto?",
@@ -3330,16 +3330,6 @@
  "place.pictures": "Immagini",
  "place.system": "Sistema",
  "place.videos": "Video",
- "preview.archive": {
-  "many": "{n} voci · Ctrl+E estrae nell’altro pannello",
-  "one": "{n} voce · Ctrl+E estrae nell’altro pannello",
-  "other": "{n} voci · Ctrl+E estrae nell’altro pannello"
- },
- "preview.archive_more": {
-  "many": "{n}+ voci · Ctrl+E estrae nell’altro pannello",
-  "one": "{n}+ voci · Ctrl+E estrae nell’altro pannello",
-  "other": "{n}+ voci · Ctrl+E estrae nell’altro pannello"
- },
  "preview.attachments": "Allegati",
  "preview.built_with_errors": "Compilato con errori: il primo",
  "preview.ca": "{name} (CA)",
@@ -3354,7 +3344,6 @@
   "other": "{n} colonne"
  },
  "preview.comic_empty": "Nessuna immagine in questo fumetto.",
- "preview.comic_open": "{key} lo apre come una cartella: copia le sue pagine nell’altro pannello.",
  "preview.command_output": "Output del comando",
  "preview.contents": "Contenuto",
  "preview.contents_value": "{folders}, {files}",
@@ -5796,5 +5785,18 @@
  "pdf.not_drawn": "Non è stato possibile disegnare questa pagina.",
  "feature.preview_documents.try5": "App da terminale: {view} su un PDF ne apre le pagine a schermo intero. La scheda Immagini disegna ogni pagina, la scheda Testo ne dà le parole; Sinistra e Destra girano pagina, e Vai alla pagina è in {action_menu}.",
  "pdf.not_read": "Non è stato possibile leggere questa pagina.",
- "pdf.bytes": "Byte"
+ "pdf.bytes": "Byte",
+ "preview.archive_waits": "Un grande archivio compresso: il suo elenco si legge solo quando lo chiedi, perché va decompresso tutto.",
+ "preview.archive_list": "Elenca il contenuto",
+ "preview.archive": {
+  "many": "{n} voci · Ctrl+E estrae nell’altro pannello",
+  "one": "{n} voce · Ctrl+E estrae nell’altro pannello",
+  "other": "{n} voci · Ctrl+E estrae nell’altro pannello"
+ },
+ "preview.archive_more": {
+  "many": "{n}+ voci · Ctrl+E estrae nell’altro pannello",
+  "one": "{n}+ voci · Ctrl+E estrae nell’altro pannello",
+  "other": "{n}+ voci · Ctrl+E estrae nell’altro pannello"
+ },
+ "preview.comic_open": "{key} lo apre come una cartella: copia le sue pagine nell’altro pannello."
 }

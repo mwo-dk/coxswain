@@ -2187,7 +2187,7 @@
  "feature.office.try5": "Apretá {open} para abrir el archivo en su programa.",
  "feature.old_formats.a1": "Una terminal solo tiene celdas de caracteres. {properties} y {view} dicen qué es la imagen: su formato, tamaño en píxeles, colores, páginas y capas. La vista previa de la app de escritorio la dibuja.",
  "feature.old_formats.a2": "{open} sobre el .mbox lo abre como una carpeta, un archivo .eml por mensaje, de solo lectura. La vista previa de la app de escritorio muestra el mensaje bajo el cursor; {copy} copia mensajes afuera.",
- "feature.old_formats.a3": "En la vista previa de la app de escritorio, con los botones ‹ y › junto a Página 1 de 24, arriba de la imagen. Un TIFF con páginas tiene los mismos botones.",
+ "feature.old_formats.a3": "En la vista previa, en las dos apps: Página 1 de 24 está arriba de la imagen, y la flecha derecha o Av Pág pasa a la página siguiente. La app de escritorio también tiene los botones ‹ y ›, como un TIFF con páginas.",
  "feature.old_formats.q1": "¿Por qué la app de terminal no muestra la imagen?",
  "feature.old_formats.q2": "¿Cómo leo un mensaje de un buzón?",
  "feature.old_formats.q3": "¿Dónde está la página siguiente de una historieta?",
@@ -3330,16 +3330,6 @@
  "place.pictures": "Imágenes",
  "place.system": "Sistema",
  "place.videos": "Videos",
- "preview.archive": {
-  "many": "{n} entradas · Ctrl+E extrae en el otro panel",
-  "one": "{n} entrada · Ctrl+E extrae en el otro panel",
-  "other": "{n} entradas · Ctrl+E extrae en el otro panel"
- },
- "preview.archive_more": {
-  "many": "Más de {n} entradas · Ctrl+E extrae en el otro panel",
-  "one": "Más de {n} entrada · Ctrl+E extrae en el otro panel",
-  "other": "Más de {n} entradas · Ctrl+E extrae en el otro panel"
- },
  "preview.attachments": "Adjuntos",
  "preview.built_with_errors": "Compilado con errores: el primero",
  "preview.ca": "{name} (CA)",
@@ -3354,7 +3344,6 @@
   "other": "{n} columnas"
  },
  "preview.comic_empty": "Esta historieta no tiene imágenes.",
- "preview.comic_open": "{key} la abre como una carpeta: copiá sus páginas al otro panel.",
  "preview.command_output": "Salida del comando",
  "preview.contents": "Contenido",
  "preview.contents_value": "{folders}, {files}",
@@ -5796,5 +5785,18 @@
  "pdf.not_drawn": "No se pudo dibujar esta página.",
  "feature.preview_documents.try5": "App de terminal: {view} sobre un PDF abre sus páginas a pantalla completa. La pestaña Imágenes dibuja cada página, la pestaña Texto da sus palabras; Izquierda y Derecha pasan de página, e Ir a la página está en {action_menu}.",
  "pdf.not_read": "No se pudo leer esta página.",
- "pdf.bytes": "Bytes"
+ "pdf.bytes": "Bytes",
+ "preview.archive_waits": "Un archivo comprimido grande: su lista se lee solo cuando lo pedís, porque eso lo descomprime entero.",
+ "preview.archive_list": "Listar el contenido",
+ "preview.archive": {
+  "many": "{n} entradas · Ctrl+E extrae en el otro panel",
+  "one": "{n} entrada · Ctrl+E extrae en el otro panel",
+  "other": "{n} entradas · Ctrl+E extrae en el otro panel"
+ },
+ "preview.archive_more": {
+  "many": "Más de {n} entradas · Ctrl+E extrae en el otro panel",
+  "one": "Más de {n} entrada · Ctrl+E extrae en el otro panel",
+  "other": "Más de {n} entradas · Ctrl+E extrae en el otro panel"
+ },
+ "preview.comic_open": "{key} la abre como una carpeta: copiá sus páginas al otro panel."
 }

@@ -2187,7 +2187,7 @@
  "feature.office.try5": "Stiskněte {open} a soubor se otevře ve svém programu.",
  "feature.old_formats.a1": "Terminál má jen znakové buňky. {properties} a {view} řeknou, co je obrázek zač: jeho formát, velikost v pixelech, barvy, stránky a vrstvy. Vykreslí ho náhled desktopové aplikace.",
  "feature.old_formats.a2": "{open} na souboru .mbox ho otevře jako složku, každá zpráva jako jeden soubor .eml, jen pro čtení. Náhled desktopové aplikace ukáže zprávu pod kurzorem; {copy} zkopíruje zprávy ven.",
- "feature.old_formats.a3": "V náhledu desktopové aplikace, tlačítky ‹ a › vedle Stránka 1 z 24 nad obrázkem. TIFF se stránkami má stejná tlačítka.",
+ "feature.old_formats.a3": "V náhledu, v obou aplikacích: nad obrázkem je Stránka 1 z 24 a šipka vpravo nebo Page Down přejde na další stránku. Desktopová aplikace má i tlačítka ‹ a ›, stejně jako TIFF se stránkami.",
  "feature.old_formats.q1": "Proč terminálová aplikace neukáže obrázek?",
  "feature.old_formats.q2": "Jak si přečtu jednu zprávu z poštovní schránky?",
  "feature.old_formats.q3": "Kde je další stránka komiksu?",
@@ -3330,16 +3330,6 @@
  "place.pictures": "Obrázky",
  "place.system": "Systém",
  "place.videos": "Videa",
- "preview.archive": {
-  "few": "{n} položky · Ctrl+E rozbalí do druhého panelu",
-  "one": "{n} položka · Ctrl+E rozbalí do druhého panelu",
-  "other": "{n} položek · Ctrl+E rozbalí do druhého panelu"
- },
- "preview.archive_more": {
-  "few": "{n}+ položek · Ctrl+E rozbalí do druhého panelu",
-  "one": "{n}+ položek · Ctrl+E rozbalí do druhého panelu",
-  "other": "{n}+ položek · Ctrl+E rozbalí do druhého panelu"
- },
  "preview.attachments": "Přílohy",
  "preview.built_with_errors": "Sestaveno s chybami: první z nich",
  "preview.ca": "{name} (CA)",
@@ -3354,7 +3344,6 @@
   "other": "{n} sloupců"
  },
  "preview.comic_empty": "V tomto komiksu nejsou žádné obrázky.",
- "preview.comic_open": "{key} ho otevře jako složku: zkopírujte jeho stránky do druhého panelu.",
  "preview.command_output": "Výstup příkazu",
  "preview.contents": "Obsah",
  "preview.contents_value": "{folders}, {files}",
@@ -5799,5 +5788,18 @@
  "pdf.not_drawn": "Tuto stranu se nepodařilo vykreslit.",
  "feature.preview_documents.try5": "Terminálová aplikace: {view} na PDF otevře jeho strany na celou obrazovku. Karta Obrázky vykreslí každou stranu, karta Text ukáže její slova; Vlevo a Vpravo listují a Přejít na stranu je v {action_menu}.",
  "pdf.not_read": "Tuto stranu se nepodařilo přečíst.",
- "pdf.bytes": "Bajty"
+ "pdf.bytes": "Bajty",
+ "preview.archive_waits": "Velký komprimovaný archiv: jeho seznam se čte, jen když o to požádáte, protože se přitom rozbalí celý.",
+ "preview.archive_list": "Vypsat obsah",
+ "preview.archive": {
+  "few": "{n} položky · Ctrl+E rozbalí do druhého panelu",
+  "one": "{n} položka · Ctrl+E rozbalí do druhého panelu",
+  "other": "{n} položek · Ctrl+E rozbalí do druhého panelu"
+ },
+ "preview.archive_more": {
+  "few": "{n}+ položek · Ctrl+E rozbalí do druhého panelu",
+  "one": "{n}+ položek · Ctrl+E rozbalí do druhého panelu",
+  "other": "{n}+ položek · Ctrl+E rozbalí do druhého panelu"
+ },
+ "preview.comic_open": "{key} ho otevře jako složku: zkopírujte jeho stránky do druhého panelu."
 }

@@ -2137,7 +2137,7 @@
  "feature.office.try5": "Paina {open} avataksesi tiedoston sen ohjelmassa.",
  "feature.old_formats.a1": "Päätteessä on vain merkkiruutuja. {properties} ja {view} kertovat, mikä kuva on: sen muoto, koko pikseleinä, värit, sivut ja tasot. Työpöytäsovelluksen esikatselu piirtää sen.",
  "feature.old_formats.a2": "{open} .mbox-tiedostossa avaa sen kuin kansion, jokainen viesti yksi .eml-tiedosto, vain luettavaksi. Työpöytäsovelluksen esikatselu näyttää kohdistimen kohdalla olevan viestin; {copy} kopioi viestit ulos.",
- "feature.old_formats.a3": "Työpöytäsovelluksen esikatselussa, painikkeilla ‹ ja › kuvan yläpuolella olevan tekstin Sivu 1/24 vieressä. Monisivuisessa TIFFissä on samat painikkeet.",
+ "feature.old_formats.a3": "Esikatselussa, molemmissa sovelluksissa: Sivu 1/24 on kuvan yläpuolella, ja oikea nuoli tai Page Down siirtyy seuraavalle sivulle. Työpöytäsovelluksessa on myös painikkeet ‹ ja ›, kuten monisivuisessa TIFFissä.",
  "feature.old_formats.q1": "Miksi päätesovellus ei näytä kuvaa?",
  "feature.old_formats.q2": "Miten luen postilaatikosta yhden viestin?",
  "feature.old_formats.q3": "Missä on sarjakuvan seuraava sivu?",
@@ -3277,14 +3277,6 @@
  "place.pictures": "Kuvat",
  "place.system": "Järjestelmä",
  "place.videos": "Videot",
- "preview.archive": {
-  "one": "{n} merkintä · Ctrl+E purkaa toiseen ruutuun",
-  "other": "{n} merkintää · Ctrl+E purkaa toiseen ruutuun"
- },
- "preview.archive_more": {
-  "one": "{n}+ merkintää · Ctrl+E purkaa toiseen ruutuun",
-  "other": "{n}+ merkintää · Ctrl+E purkaa toiseen ruutuun"
- },
  "preview.attachments": "Liitteet",
  "preview.built_with_errors": "Koottu virheineen: ensimmäinen",
  "preview.ca": "{name} (CA)",
@@ -3298,7 +3290,6 @@
   "other": "{n} saraketta"
  },
  "preview.comic_empty": "Tässä sarjakuvassa ei ole kuvia.",
- "preview.comic_open": "{key} avaa sen kuin kansion: kopioi sen sivut toiseen paneeliin.",
  "preview.command_output": "Komennon tuloste",
  "preview.contents": "Sisältö",
  "preview.contents_value": "{folders}, {files}",
@@ -5698,5 +5689,16 @@
  "pdf.not_drawn": "Tätä sivua ei voitu piirtää.",
  "feature.preview_documents.try5": "Pääteohjelma: {view} PDF-tiedoston kohdalla avaa sen sivut koko näytölle. Kuvat-välilehti piirtää jokaisen sivun, Teksti-välilehti näyttää sen sanat; Vasen ja Oikea kääntävät sivua, ja Siirry sivulle on kohdassa {action_menu}.",
  "pdf.not_read": "Tätä sivua ei voitu lukea.",
- "pdf.bytes": "Tavut"
+ "pdf.bytes": "Tavut",
+ "preview.archive_waits": "Suuri pakattu arkisto: sen luettelo luetaan vasta pyynnöstä, koska se puretaan silloin kokonaan.",
+ "preview.archive_list": "Näytä sisältö",
+ "preview.archive": {
+  "one": "{n} merkintä · Ctrl+E purkaa toiseen ruutuun",
+  "other": "{n} merkintää · Ctrl+E purkaa toiseen ruutuun"
+ },
+ "preview.archive_more": {
+  "one": "{n}+ merkintää · Ctrl+E purkaa toiseen ruutuun",
+  "other": "{n}+ merkintää · Ctrl+E purkaa toiseen ruutuun"
+ },
+ "preview.comic_open": "{key} avaa sen kuin kansion: kopioi sen sivut toiseen paneeliin."
 }

@@ -127,7 +127,7 @@ the app, and previews of every kind are blocked from the web.
 | Git diff | First 512 KB | – |
 | Tables (spreadsheets, CSV, Parquet) | 200 rows | *Showing the first 200 rows* |
 | Trees (JSON, YAML, TOML) | 500 entries per level | *… n more* |
-| Archives | 2,000 entries | *2000+ entries* |
+| Archives | Every entry; only the rows on screen are made, a picked file's first 64 KB shown | A compressed tar over 16 MB (a container image over 256 MB) whose list is not kept waits for *List what is inside* |
 | Word, notebooks, spreadsheets, PowerPoint quick view | 25 MB | *Too large to preview* |
 | Parquet | 500 MB | *Too large to preview* |
 | A file read whole through the app's file protocol | 512 MiB | Refused; video and audio are read in pieces |
