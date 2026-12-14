@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunksFor, CHUNK, keyAct, nextSort, buttonFor, tintClass, isWeb, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64 } from "./blocks.js";
+import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64 } from "./blocks.js";
 
 test("only the chunks around the screen are fetched, once", () => {
   assert.deepEqual(chunksFor(0, 30, 1_000_000, new Map()), [[0, CHUNK]]);
@@ -29,6 +29,11 @@ test("keys follow the focused block, as in the terminal app", () => {
   const view = { blocks: [null, { type: "buttons", buttons: [{ id: "a", key: "m", enabled: false }, { id: "b", key: "m", enabled: true }] }] };
   assert.equal(buttonFor(view, "m").id, "b");
   assert.equal(buttonFor(view, "x"), null);
+  // A board leaves s to a button; a table that sorts keeps it; f is never a block's.
+  const scoped = ["s", "/", "n", "PageDown"];
+  assert.ok(leftToButtons({ type: "grid", free: scoped }, "s", scoped));
+  assert.ok(!leftToButtons({ type: "table", free: ["/", "n"] }, "s", scoped));
+  assert.ok(!leftToButtons({ type: "grid", free: scoped }, "f", scoped));
 });
 
 test("only web addresses open in the browser; symbols and marks", () => {

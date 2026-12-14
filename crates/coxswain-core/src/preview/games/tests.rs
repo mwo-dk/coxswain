@@ -108,6 +108,16 @@ fn a_games_file_is_a_table_and_a_game_a_board() {
         assert_eq!(s, "chess:wP");
         assert!(m.contains(Marks::LAST));
         assert_eq!(a.state, b"0 1");
+        // The buttons have the keys the games view had: the board leaves them to the buttons,
+        // and Esc goes back to the table.
+        let key = |id: &str| a.buttons.iter().find(|b| a.str(&b.id) == id).map(|b| a.str(&b.key).to_string()).unwrap_or_default();
+        let board = &block(a, BOARD).unwrap().block;
+        for (id, k) in [("prev", "pageup"), ("next", "pagedown"), ("notation", "n"), ("find", "p"), ("save", "s")] {
+            assert_eq!(key(id), k, "{id}");
+            let k = k.parse().unwrap();
+            assert!(crate::preview_keys::usable(&k, false) && !crate::preview_keys::taken_by(board, &k), "{id}");
+        }
+        assert_eq!(key("back"), "esc");
     });
     g.event(Event::Pick(MOVES, Target::Item(4))).unwrap();
     with_view(&g, |a| {

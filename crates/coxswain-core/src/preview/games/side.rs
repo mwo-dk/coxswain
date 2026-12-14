@@ -316,8 +316,8 @@ impl Games {
         }
     }
 
-    /// The side's buttons, after the game's own. Keys as before where the preview leaves them
-    /// free (`preview_keys::reserved`), else a free letter: r review, j list, e annotated (export).
+    /// The side's buttons, after the game's own, with their keys as before: the board and the
+    /// buttons leave g, l and w to them (`preview_keys::taken_by`).
     pub(super) fn side_buttons<'s>(&'s self, out: &mut Arena<'s>) {
         let t = &self.side.texts;
         let mut button = |id: &'s str, label: &'s str, key: &'static str, enabled: bool| {
@@ -328,7 +328,7 @@ impl Games {
             if self.side.pane == Some(Pane::Tree)
                 && let Some(tree) = &self.side.tree
             {
-                button("list", &t.list, "j", tree.opens && tree.games > 0);
+                button("list", &t.list, "l", tree.opens && tree.games > 0);
             }
         }
         if self.side.book.is_some() && self.format == Format::Pgn {
@@ -345,8 +345,8 @@ impl Games {
             }
             if self.chess_games().is_some() {
                 match &self.side.review {
-                    Some(r) if !r.done => button("review_stop", &t.review_stop, "r", true),
-                    _ => button("review", &t.review, "r", true),
+                    Some(r) if !r.done => button("review_stop", &t.review_stop, "g", true),
+                    _ => button("review", &t.review, "g", true),
                 }
             }
         }
@@ -355,7 +355,7 @@ impl Games {
             button("browse_back", &t.browse_back, "", true);
         }
         if self.side.review.as_ref().is_some_and(|r| r.done && r.error.is_none()) {
-            button("annotated", &t.annotated, "e", true);
+            button("annotated", &t.annotated, "w", true);
         }
         if self.side.pane == Some(Pane::Tree) {
             self.index_buttons(out);

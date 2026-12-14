@@ -162,7 +162,8 @@ impl Games {
         let auction = out.block(AUCTION, 0, Block::Grid { on: GridOn::Cells, columns: 4, rows, cells: cells..out.cells.len() as u32, column_labels, row_labels: 0..0, arrows: 0..0 });
         let start = out.buttons.len() as u32;
         let many = self.count().get() > 1;
-        for (id, label, key, on) in [("back", &self.texts.back, "", true), ("prev", &self.texts.prev, "ctrl+pageup", d.row > 0), ("next", &self.texts.next, "ctrl+pagedown", d.row + 1 < self.count().get())] {
+        // As a game's: Esc back to the table, Page Up and Down the deal before and after.
+        for (id, label, key, on) in [("back", &self.texts.back, "esc", true), ("prev", &self.texts.prev, "pageup", d.row > 0), ("next", &self.texts.next, "pagedown", d.row + 1 < self.count().get())] {
             if many {
                 out.buttons.push(Button { id: id.into(), label: label.as_str().into(), key: key.into(), enabled: on, prompt: "".into() });
             }

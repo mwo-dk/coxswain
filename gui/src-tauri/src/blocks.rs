@@ -9,7 +9,7 @@ use coxswain_core::preview::{
     self as p, Arena, Block, Count, Error, Event, Files, GridOn, Host, Kind, Next, Offer, PictureSource, Preview, Session, Step,
     Stop, Target, Text, Want,
 };
-use coxswain_core::config::{Key, KeyCode};
+use coxswain_core::config::Key;
 use coxswain_core::preview_keys;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -97,6 +97,8 @@ fn part<'v, T>(v: &'v [T], r: &Range<u32>) -> &'v [T] {
 
 struct Out<'a, 'b> {
     a: &'a Arena<'b>,
+    /// A built-in session's view: a button may have Esc (`preview_keys::usable`).
+    built_in: bool,
     /// Drawing a pager's page: a pager inside it is dropped, as the contract says, so pages
     /// never nest.
     page: bool,
@@ -242,7 +244,7 @@ impl Out<'_, '_> {
             Block::Buttons { buttons } => json!({
                 "type": "buttons",
                 "buttons": part(&a.buttons, buttons).iter().take(MAX_WHOLE).map(|b| json!({
-                    "id": self.text(&b.id), "label": self.text(&b.label), "key": usable(&self.text(&b.key)), "enabled": b.enabled, "prompt": self.text(&b.prompt),
+                    "id": self.text(&b.id), "label": self.text(&b.label), "key": usable(&self.text(&b.key), self.built_in), "enabled": b.enabled, "prompt": self.text(&b.prompt),
                 })).collect::<Vec<_>>(),
             }),
             Block::Choice { id: cid, label, options, chosen } => json!({
@@ -265,6 +267,9 @@ impl Out<'_, '_> {
         if o.is_object() {
             o["id"] = id.into();
             o["revision"] = pl.revision.into();
+            // The keys this block leaves to a button although it is focused
+            // (`preview_keys::taken_by`): the page sends them on to the buttons.
+            o["free"] = preview_keys::SCOPED.iter().filter(|k| k.parse::<Key>().is_ok_and(|k| !preview_keys::taken_by(&pl.block, &k))).copied().collect::<Vec<_>>().into();
         }
         o
     }
@@ -433,7 +438,8 @@ impl<P: Preview> Open<P> {
             ranges.clear();
             *was = generation;
         }
-        let v = host.view(|a| Out { a, page: false, ranges, files }.view());
+        let built_in = host.session().is_some_and(Preview::built_in);
+        let v = host.view(|a| Out { a, built_in, page: false, ranges, files }.view());
         let mut v = v.unwrap_or_else(|| json!({ "blocks": [] }));
         v["generation"] = generation.into();
         // The archive the file is read out of, when it stopped for want of a password: the
@@ -496,7 +502,8 @@ impl<P: Preview> Open<P> {
         };
         let Open { host, files, ranges, .. } = self;
         // A page's view may name file ranges too: they add to the view's.
-        let draw = |a: &Arena<'_>| Out { a, page: false, ranges, files }.chunk();
+        let built_in = host.session().is_some_and(Preview::built_in);
+        let draw = |a: &Arena<'_>| Out { a, built_in, page: false, ranges, files }.chunk();
         let r = if redraw { host.refetch(block, revision, want, draw) } else { host.fetch(block, revision, want, now, draw) };
         r.map_err(|e| match e {
             Error::Stale => "stale".to_string(),
@@ -538,11 +545,11 @@ fn event(ev: &Ev) -> Event<'_> {
     }
 }
 
-/// A key a button suggests, written as the apps write keys, when it is free in the preview: none
-/// of the preview's own keys (`preview_keys::reserved`) and no function key, which are the app's.
-fn usable(suggested: &str) -> Option<String> {
+/// A key a button suggests, written as the apps write keys, when a button may have it
+/// (`preview_keys::usable`: none the preview always keeps, Esc in a built-in session's view).
+fn usable(suggested: &str, built_in: bool) -> Option<String> {
     let k: Key = suggested.parse().ok()?;
-    (!preview_keys::reserved(&k) && !matches!(k.code, KeyCode::F(_) | KeyCode::Menu)).then(|| k.to_string())
+    preview_keys::usable(&k, built_in).then(|| k.to_string())
 }
 
 /// The one door of the preview (#1325): opens a session on `path` (at `state`, when given), read as `kind`
@@ -577,7 +584,7 @@ pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, heigh
         OPEN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(id, Arc::new(Mutex::new(o)));
         sweep_idle();
         let help: Vec<[String; 2]> = preview_keys::keys().into_iter().map(|(k, w)| [k.to_string(), w]).collect();
-        Ok(json!({ "arm": arm, "id": id, "view": view, "help": help }))
+        Ok(json!({ "arm": arm, "id": id, "view": view, "help": help, "scoped": preview_keys::SCOPED }))
     })
     .await
 }
@@ -742,24 +749,41 @@ mod tests {
         let mut ranges = HashMap::new();
         let mut a: Arena<'static> = Arena::default();
         a.block(1, 0, Block::Pager { pages: Count::Exact(3), current: 0 });
-        let v = Out { a: &a, page: true, ranges: &mut ranges, files: &files }.view();
+        let v = Out { a: &a, built_in: false, page: true, ranges: &mut ranges, files: &files }.view();
         assert_eq!(v["blocks"][0], Value::Null, "pages never nest");
         let mut a: Arena<'static> = Arena::default();
         let r = a.texts((0..MAX_WHOLE * 3).map(|_| "x"));
         a.block(1, 0, Block::Choice { id: 0, label: 0, options: r, chosen: 0 });
         a.children.extend((1..10_000).collect::<Vec<u32>>());
-        let v = Out { a: &a, page: false, ranges: &mut ranges, files: &files }.view();
+        let v = Out { a: &a, built_in: false, page: false, ranges: &mut ranges, files: &files }.view();
         assert_eq!(v["blocks"][0]["options"].as_array().unwrap().len(), MAX_WHOLE);
         assert_eq!(v["blocks"][0]["choice"], "x", "the choice's own id, apart from the block's");
+        // The keys a block leaves to the buttons: a grid all of them, a searching table none
+        // but g, l, w and p.
+        let mut a: Arena<'static> = Arena::default();
+        let cols = a.texts(["Name"]);
+        a.children.extend([1, 2]);
+        a.block(0, 0, Block::Split { across: true, children: 0..2, shares: 0..0 });
+        a.block(1, 0, Block::Table { columns: cols, rows: Count::Exact(3), sorted: None, query: true });
+        a.block(2, 0, Block::Grid { on: GridOn::Cells, columns: 2, rows: 2, cells: 0..0, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 });
+        let v = Out { a: &a, built_in: false, page: false, ranges: &mut ranges, files: &files }.view();
+        assert_eq!(v["blocks"][1]["free"], json!(["g", "l", "w", "p"]));
+        assert_eq!(v["blocks"][2]["free"], json!(preview_keys::SCOPED));
     }
 
     #[test]
     fn json_in_and_out() {
-        assert_eq!(usable("m").as_deref(), Some("m"));
-        assert_eq!(usable("ctrl+right").as_deref(), Some("Ctrl+Right"));
-        for taken in ["Left", "Enter", "Tab", "F3", "s", "n", "/", "Esc", "", "nonsense"] {
-            assert_eq!(usable(taken), None, "{taken}");
+        assert_eq!(usable("m", false).as_deref(), Some("m"));
+        assert_eq!(usable("ctrl+right", false).as_deref(), Some("Ctrl+Right"));
+        // A key a block takes only where it uses it is a button's elsewhere.
+        assert_eq!(usable("s", false).as_deref(), Some("s"));
+        assert_eq!(usable("pagedown", false).as_deref(), Some("PageDown"));
+        for taken in ["Left", "Enter", "Tab", "F3", "Esc", "", "nonsense"] {
+            assert_eq!(usable(taken, false), None, "{taken}");
         }
+        // Esc only for a built-in preview's button.
+        assert_eq!(usable("esc", true).as_deref(), Some("Esc"));
+        assert_eq!(usable("tab", true), None);
         let to: Ev = serde_json::from_value(json!({ "pick": [3, { "node": "18446744073709551615" }] })).unwrap();
         assert_eq!(to, Ev::Pick(3, To::Node(u64::MAX)));
         assert_eq!(base64(b"Man"), "TWFu");

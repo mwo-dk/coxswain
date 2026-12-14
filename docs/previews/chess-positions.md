@@ -99,7 +99,7 @@ and the tree follows ([Xiangqi games](xiangqi.md#a-game-on-the-board)).
 
 ## The games reaching a position
 
-*List them* among the buttons while the tree is shown (**j**, also in **Shift+F10** and **F9**)
+*List them* among the buttons while the tree is shown (**l**, also in **Shift+F10** and **F9**)
 goes back to the games list, cut to the games that reach the
 position on the board, whatever their move order. The other filters, the sort and **Enter** work
 as always. The line under the list says *Only the games reaching the tree's position*; *Show all

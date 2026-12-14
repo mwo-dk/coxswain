@@ -319,6 +319,12 @@ pub trait Preview: Sized {
     fn locked(&self) -> Option<std::path::PathBuf> {
         None
     }
+    /// Whether the session is Coxswain's own: only then may a button have Esc, which presses it
+    /// instead of closing the view (`preview_keys::usable`). Not unless said: a plugin never
+    /// keeps the user in its view.
+    fn built_in(&self) -> bool {
+        false
+    }
 }
 
 /// Every kind of preview the apps open. One arm a preview; the parts of #1325 add theirs.
@@ -459,6 +465,14 @@ impl Preview for Session {
             Session::Legacy(_) => None,
             #[cfg(feature = "games")]
             Session::Games(s) => s.locked(),
+        }
+    }
+    /// Every arm is Coxswain's own; a plugin's arm answers false.
+    fn built_in(&self) -> bool {
+        match self {
+            Session::Legacy(_) => true,
+            #[cfg(feature = "games")]
+            Session::Games(_) => true,
         }
     }
 }

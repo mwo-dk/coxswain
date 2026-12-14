@@ -206,7 +206,7 @@ impl View {
                 .buttons
                 .iter()
                 .take(MOST_ITEMS)
-                .map(|b| Button { id: s(&b.id), label: s(&b.label), key: s(&b.key).parse().ok().filter(|k| !preview_keys::reserved(k)), enabled: b.enabled, prompt: s(&b.prompt) })
+                .map(|b| Button { id: s(&b.id), label: s(&b.label), key: s(&b.key).parse().ok().filter(|k| preview_keys::usable(k, true)), enabled: b.enabled, prompt: s(&b.prompt) })
                 .collect(),
             arrows: a.arrows.iter().take(MOST_ITEMS).copied().collect(),
             children: a.children.iter().take(MOST_ITEMS).copied().collect(),
@@ -624,6 +624,19 @@ impl Viewer {
         }
     }
 
+    /// A button's key as this view has it: Esc only in a built-in preview (`preview_keys::usable`).
+    fn key_of(&self, b: &Button) -> Option<Key> {
+        b.key.filter(|k| preview_keys::usable(k, self.plugin.is_none()))
+    }
+
+    /// The button `key` presses, of the view or the page shown: an enabled one, else any.
+    fn button_for(&self, key: Key) -> Option<(String, bool)> {
+        let pages = self.pages();
+        let mut all: Vec<&Button> = self.view.all_buttons().chain(pages.iter().flat_map(|p| p.all_buttons())).filter(|b| self.key_of(b) == Some(key)).collect();
+        all.sort_by_key(|b| !b.enabled);
+        all.first().map(|b| (b.id.clone(), b.enabled))
+    }
+
     /// Whether the focused block is text, whose keys (**g**, **l**, **w**) the menus then list.
     pub fn text_focused(&self) -> bool {
         self.focused().is_some_and(|(_, p)| matches!(p.block, B::Text { .. }))
@@ -641,7 +654,7 @@ impl Viewer {
         let pages = self.pages();
         let mut out = vec![];
         for b in self.view.all_buttons().chain(pages.iter().flat_map(|p| p.all_buttons())) {
-            let key = b.key.map(|k| k.to_string()).unwrap_or_default();
+            let key = self.key_of(b).map(|k| k.to_string()).unwrap_or_default();
             out.push((key, preview_keys::button_label(self.plugin.as_deref(), &b.label), b.id.clone(), b.enabled));
         }
         out
@@ -799,8 +812,10 @@ impl Viewer {
         }
         self.said = None;
         self.moved = true;
-        // The file previewed, in the pager or the editor, as the built-in viewer has them.
-        if matches!(action, Some(Action::Edit | Action::EditHere)) || (key.code == KeyCode::Char('p') && !key.ctrl && !key.alt && !key.shift) {
+        // The file previewed, in the pager (p, a text block's) or the editor, as the built-in
+        // viewer has them.
+        let pager = key.code == KeyCode::Char('p') && !key.ctrl && !key.alt && !key.shift && self.text_focused();
+        if matches!(action, Some(Action::Edit | Action::EditHere)) || pager {
             return match self.file() {
                 Some(f) if key.code == KeyCode::Char('p') => Outcome::Pager(f),
                 Some(f) => Outcome::Edit(f, action.unwrap_or(Action::Edit)),
@@ -811,20 +826,30 @@ impl Viewer {
             };
         }
         match key.code {
-            KeyCode::Esc => return Outcome::Close,
+            // A built-in preview's button with Esc goes back (a game to its table); without one,
+            // or in a plugin's view, Esc closes.
+            KeyCode::Esc => {
+                return match self.button_for(key) {
+                    Some((id, true)) => {
+                        self.press(&id);
+                        Outcome::Stay
+                    }
+                    _ => Outcome::Close,
+                };
+            }
             KeyCode::Tab => {
                 self.move_focus(!key.shift);
                 return Outcome::Stay;
             }
             _ => {}
         }
-        if !preview_keys::reserved(&key) {
-            let pages = self.pages();
-            let id = self.view.all_buttons().chain(pages.iter().flat_map(|p| p.all_buttons())).find(|b| b.key == Some(key)).map(|b| b.id.clone());
-            if let Some(id) = id {
-                self.press(&id);
-                return Outcome::Stay;
-            }
+        // A key the focused block uses is its own (`preview_keys::taken_by`); any other is the
+        // button's that has it.
+        if !self.focused().is_some_and(|(_, p)| preview_keys::taken_by(&p.block, &key))
+            && let Some((id, _)) = self.button_for(key)
+        {
+            self.press(&id);
+            return Outcome::Stay;
         }
         self.block_key(key);
         Outcome::Stay
@@ -1321,7 +1346,7 @@ impl Viewer {
                 let at = self.state(id, rev).x;
                 let mut x = area.x;
                 for (i, b) in part(&view.buttons, buttons).iter().enumerate() {
-                    let label = match b.key {
+                    let label = match self.key_of(b) {
                         Some(k) => format!("[{}] {}", k, b.label),
                         None => format!("[{}]", b.label),
                     };

@@ -708,19 +708,21 @@ impl Games {
         let mut button = |id: &'static str, label: &'s str, key: &'static str, enabled: bool, prompt: &'s str| {
             out.buttons.push(Button { id: id.into(), label: label.into(), key: key.into(), enabled, prompt: prompt.into() });
         };
+        // The keys the games view had: the board and the buttons leave s, n, p and Page Up and
+        // Down to them (`preview_keys::taken_by`), and Esc goes back to the table.
         if list {
-            button("back", &self.texts.back, "", true, "");
-            button("prev", &self.texts.prev, "ctrl+pageup", s.row > 0, "");
-            button("next", &self.texts.next, "ctrl+pagedown", s.row + 1 < self.count().get(), "");
+            button("back", &self.texts.back, "esc", true, "");
+            button("prev", &self.texts.prev, "pageup", s.row > 0, "");
+            button("next", &self.texts.next, "pagedown", s.row + 1 < self.count().get(), "");
         }
         button("flip", &self.texts.flip, "f", true, "");
         if s.game.family() == bragd_boards::Family::Chess {
-            button("notation", &self.texts.notation, "x", true, "");
+            button("notation", &self.texts.notation, "n", true, "");
             button("move", &self.texts.move_label, "m", true, &self.texts.move_prompt);
-            button("find", &self.texts.find, "h", true, "");
+            button("find", &self.texts.find, "p", true, "");
         }
         if s.game.family() != bragd_boards::Family::Shogi {
-            button("save", &self.texts.save, "ctrl+s", v.step > 0, "");
+            button("save", &self.texts.save, "s", v.step > 0, "");
         }
         self.side_buttons(out);
         kids.push(out.block(BUTTONS, 0, Block::Buttons { buttons: start..out.buttons.len() as u32 }));

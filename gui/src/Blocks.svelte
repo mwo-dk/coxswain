@@ -58,6 +58,9 @@
   const ctx = {
     get id() { return opened.id; },
     get web() { return web; },
+    /** The keys a block has only where it uses them (`preview_keys::SCOPED`); each block's
+     *  `free` names those it leaves to the buttons. */
+    get scoped() { return opened.scoped ?? []; },
     /** The store of block `id` at `revision`: kept while that revision lasts; another revision
      *  or generation drops it (and its blob). */
     store(id, revision) {

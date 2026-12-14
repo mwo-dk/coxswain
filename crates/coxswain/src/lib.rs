@@ -2494,7 +2494,7 @@ impl App {
         let file = v.file().is_some();
         let mut items: Vec<MenuItem> = TEXT_KEYS
             .iter()
-            .filter(|(k, _)| all || if *k == "P" { file } else { v.text_focused() })
+            .filter(|(k, _)| all || (v.text_focused() && (*k != "P" || file)))
             .map(|(k, what)| Self::key_item(k, t!(*what), None))
             .collect();
         if all || file {

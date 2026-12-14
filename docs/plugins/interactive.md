@@ -225,9 +225,15 @@ its things sit in cells (chess, a calendar) or on the points where lines cross (
 
 **Nothing a plugin offers is hidden.** Every button is also in the action menu (Shift+F10) and in
 F9's command list while its preview has the focus, with the plugin's name before its label, so it
-cannot pass for one of Coxswain's own commands. A key a plugin suggests is used only when it is
-free in the preview; it is shown beside the label and in a "This preview" part of F1, which lists
-the session's buttons and keys (F1's own texts stay fixed locale keys).
+cannot pass for one of Coxswain's own commands. A key a plugin suggests is used only when the
+preview does not keep it wherever the focus is (Tab, Enter, Backspace, the arrows, Home, End,
+Esc, the function keys and the menu key, `preview_keys::reserved`). Keys a block has only where
+it uses them (s, /, n, g, l, w, p, Page Up and Down, `preview_keys::taken_by`) may be a
+button's too: a press goes to the focused block when it uses the key, else to the button. The
+key is shown beside the label and in a "This preview" part of F1, which lists the session's
+buttons and keys (F1's own texts stay fixed locale keys). Esc closes the view; only a built-in
+session's button may have Esc (going back, as a game's *Games* does), so a plugin can never keep
+the user in its view.
 
 What stays with the app and needs no block: selecting and copying text, scrolling, zoom, and
 moving the focus between blocks (Tab).
@@ -841,7 +847,9 @@ and ask together.
 #### Does a plugin see the user's keys?
 
 No. Coxswain turns keys and clicks into events (a step, a pick, a button pressed). A key a plugin
-suggests for a button is used only when it is free in the preview.
+suggests for a button is used only when the preview does not keep it, and reaches the button
+only while the focused block does not use it ([The building blocks](#the-building-blocks)). Esc
+always closes a plugin's view.
 
 #### What happens to a preview whose plugin is stopped?
 

@@ -8,7 +8,7 @@
   import { t } from "./i18n.svelte.js";
   import { keyString, invoke } from "./lib.js";
   import { ui } from "./app.svelte.js";
-  import { CHUNK, chunksFor, keyAct, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, hexLines, unbase64 } from "./blocks.js";
+  import { CHUNK, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, hexLines, unbase64 } from "./blocks.js";
 
   /** `depth`: how deep in containers and pages; past `MAX_DEPTH` nothing more is drawn. */
   let { view, index, ctx, depth = 0 } = $props();
@@ -213,7 +213,12 @@
   /** A key in this block (`preview_keys`): moves, steps and picks; the rest is the view's. */
   function keydown(e) {
     const k = keyString(e);
+    // A key a block has only where it uses it (`preview_keys::taken_by`): one this block leaves
+    // free goes on to the buttons; one it takes stops here, used or not.
+    const scoped = ctx.scoped.includes(k);
+    if (leftToButtons(b, k, ctx.scoped)) return;
     const act = keyAct(b.type, k);
+    if (scoped && !act && e.target === el) return void e.stopPropagation();
     if (!act || act.focus || e.target !== el) return;
     const n = rows.length;
     const screen = Math.max(1, Math.floor(height / ROW) - 1);

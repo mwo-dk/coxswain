@@ -81,9 +81,9 @@ The view's parts take the keys of [Previews in blocks](blocks.md#keys), the same
 | Part or button | Keys | What it does |
 |---|---|---|
 | The tricks | **→** / **←**, **Home** / **End** | The next / previous trick, the deal before the first card / after the last trick (desktop app: **⏮ ◀ ▶ ⏭** too) |
-| *Previous game*, *Next game* | **Ctrl+PgUp**, **Ctrl+PgDn** | The previous / next deal of the table |
-| *Games* | – | Back to the table of deals |
-| **Esc** | | Closes the view (desktop app: in the preview pane, the keys back to the panels) |
+| *Previous game*, *Next game* | **PgUp**, **PgDn** (while the board or the buttons have the focus) | The previous / next deal of the table |
+| *Games* | **Esc** | Back to the table of deals |
+| **Esc** | | On a game: back to the table, as *Games*; on the table: closes the view (desktop app: in the preview pane, the keys back to the panels) |
 
 Each button is in the action menu (**Shift+F10**), the command list (**F9**) and F1's *This
 preview* too.

@@ -106,11 +106,11 @@ The view's parts take the keys of [Previews in blocks](blocks.md#keys), the same
 | The move tree | **Enter** on a line (desktop app: a click on a move) | Goes to that move |
 | *Variations* | **←** **→** | Goes on with the move chosen |
 | *Flip* | **f** | Turns the board round |
-| *Previous game*, *Next game* | **Ctrl+PgUp**, **Ctrl+PgDn** | The previous / next game of the table |
-| *Save as new PGN* | **Ctrl+S** | The game up to the move shown, proposed as a new file next to it and shown before it is written ([Save as new PGN](chess-play.md#save-as-new-pgn)) |
+| *Previous game*, *Next game* | **PgUp**, **PgDn** (while the board or the buttons have the focus) | The previous / next game of the table |
+| *Save as new PGN* | **s** | The game up to the move shown, proposed as a new file next to it and shown before it is written ([Save as new PGN](chess-play.md#save-as-new-pgn)) |
 | *Tree* | **t** | The opening tree, with a [position index](chess-positions.md) (below) |
-| *Games* | – | Back to the table |
-| **Esc** | | Closes the view (desktop app: in the preview pane, the keys back to the panels) |
+| *Games* | **Esc** | Back to the table |
+| **Esc** | | On a game: back to the table, as *Games*; on the table: closes the view (desktop app: in the preview pane, the keys back to the panels) |
 
 Each button is in the action menu (**Shift+F10**), the command list (**F9**) and F1's *This
 preview* too.

@@ -186,6 +186,20 @@ impl Preview for Demo {
                 let l = out.line([Span { text: "Go".into(), role: Role::Heading, link: None }, sp(" "), Span { text: "docs".into(), role: Role::Link, link: Some("https://example.org/a".into()) }]);
                 out.block(4, 0, B::Note { lines: l..l + 1 });
             }
+            // A game as the built-in games preview has it: a board, its moves, and buttons with
+            // keys a table or a text block would take, and Esc to go back.
+            "back" => {
+                let kids = out.children.len() as u32;
+                out.children.extend([2, 3, 4]);
+                out.block(1, 0, B::Split { across: false, children: kids..kids + 3, shares: 0..0 });
+                out.block(2, 0, B::Grid { on: GridOn::Cells, columns: 2, rows: 2, cells: 0..0, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 });
+                out.block(3, 0, B::Timeline { steps: Count::Exact(10), current: self.step });
+                let b = out.buttons.len() as u32;
+                for (id, key) in [("back", "esc"), ("save", "s"), ("next", "pagedown")] {
+                    out.buttons.push(PB { id: id.into(), label: id.into(), key: key.into(), enabled: true, prompt: "".into() });
+                }
+                out.block(4, 0, B::Buttons { buttons: b..b + 3 });
+            }
             "text" => {
                 let lang = out.text("rust");
                 out.block(1, self.revision, B::Text { lines: Count::AtLeast(50_000), language: lang, wrap: false });
@@ -274,9 +288,14 @@ impl Preview for Demo {
 }
 
 fn viewer(kind: &str, files: Files) -> Viewer {
+    viewer_by(kind, files, Some("Rocket"))
+}
+
+/// A viewer of a plugin's preview (`plugin`), or of a built-in one.
+fn viewer_by(kind: &str, files: Files, plugin: Option<&str>) -> Viewer {
     heard();
     let host: Host<Demo> = Host::open(files.clone(), kind, Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
-    Viewer::new(Box::new(host), "rocket.demo".into(), Some("Rocket".into()))
+    Viewer::new(Box::new(host), "rocket.demo".into(), plugin.map(str::to_string))
 }
 
 fn screen(v: &mut Viewer, w: u16, h: u16) -> String {
@@ -301,7 +320,7 @@ fn every_block_of_a_view_is_drawn_and_tab_moves_the_focus() {
     assert!(s.contains("rocket.demo · demo"), "{s}");
     assert!(s.contains("Event") && s.contains("Rocket Open"), "fields: {s}");
     assert!(s.contains("[f] Flip") && s.contains("[Burn]"), "buttons, a free key shown: {s}");
-    assert!(!s.contains("[n] Go to"), "n is the preview's own key, not the button's: {s}");
+    assert!(s.contains("[n] Go to"), "n is the table's only while it has the focus: {s}");
     assert!(s.contains("Name") && s.contains("Tern 0"), "table: {s}");
     assert!(s.contains("♞") && s.contains("♚") && s.contains(" a "), "grid with labels: {s}");
     // The games' art writes it as the games view did, the plain grid as from→to.
@@ -407,9 +426,51 @@ fn buttons_by_key_by_enter_and_with_a_prompt_and_menus_list_them() {
     let b = v.buttons();
     assert_eq!(b.len(), 3);
     assert!(b[0].1.contains("Rocket") && b[0].1.contains("Flip") && b[0].0 == "f", "{b:?}");
-    assert_eq!(b[1].0, "", "a reserved key is not shown");
+    assert_eq!(b[1].0, "n", "a key a block takes is shown all the same");
     v.press("flip");
     assert_eq!(events(), vec!["Press(\"flip\", None)"]);
+}
+
+#[test]
+fn a_key_a_block_takes_is_the_blocks_only_while_it_has_the_focus() {
+    let mut v = viewer("mixed", Files::default());
+    screen(&mut v, 100, 30);
+    // The table searches: n is its next hit, not the button's.
+    v.focus = Some(104);
+    v.key(ch('n'), None);
+    assert!(heard().iter().any(|l| l.starts_with("fetch 104 Hits")));
+    assert!(!screen(&mut v, 100, 30).contains("Move:"));
+    // The grid has no n: the button's, which asks for its line.
+    v.focus = Some(105);
+    v.key(ch('n'), None);
+    assert!(screen(&mut v, 100, 30).contains("Move:"));
+}
+
+#[test]
+fn esc_presses_a_built_in_previews_back_button_and_a_plugins_never() {
+    let mut v = viewer_by("back", Files::default(), None);
+    screen(&mut v, 100, 30);
+    v.focus = Some(2);
+    // The board leaves s and Page Down to the buttons.
+    v.key(ch('s'), None);
+    v.key(key(KeyCode::PageDown), None);
+    assert_eq!(events(), vec!["Press(\"save\", None)", "Press(\"next\", None)"]);
+    // The moves step a page with Page Down.
+    v.focus = Some(3);
+    v.key(key(KeyCode::PageDown), None);
+    let e = events();
+    assert!(!e.is_empty() && e.iter().all(|e| e.starts_with("Step(3")), "{e:?}");
+    // Esc is the back button's, shown with it.
+    assert_eq!(v.buttons()[0].0, "Esc");
+    assert_eq!(v.key(key(KeyCode::Esc), None), Outcome::Stay);
+    assert_eq!(events(), vec!["Press(\"back\", None)"]);
+    // A plugin's view: Esc closes, and its button shows no key.
+    let mut v = viewer_by("back", Files::default(), Some("Rocket"));
+    screen(&mut v, 100, 30);
+    assert_eq!(v.buttons()[0].0, "");
+    assert!(!screen(&mut v, 100, 30).contains("[Esc]"));
+    assert_eq!(v.key(key(KeyCode::Esc), None), Outcome::Close);
+    assert!(events().is_empty());
 }
 
 #[test]

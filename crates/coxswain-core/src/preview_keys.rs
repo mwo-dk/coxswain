@@ -1,8 +1,11 @@
 //! The keys of a preview drawn in blocks (`preview`), the same in both apps: F1's "This preview"
-//! lists them with the session's buttons, and a key a session suggests for a button is used only
-//! when it is none of them (`docs/plugins/interactive.md`, "The building blocks").
+//! lists them with the session's buttons. Some keys are the preview's wherever the focus is
+//! ([`reserved`]); the others it has only where the focused block uses them ([`taken_by`]), and a
+//! button may have those: a press goes to the focused block when it takes the key, else to the
+//! button (`docs/plugins/interactive.md`, "The building blocks").
 
 use crate::config::{Key, KeyCode};
+use crate::preview::Block;
 use crate::t;
 
 /// The keys every preview in blocks has: as written on the keyboard, and the locale key of what
@@ -18,6 +21,8 @@ pub const KEYS: &[(&str, &str)] = &[
     ("/", "preview.key.filter"),
     ("N  Shift+N", "preview.key.hits"),
     ("Esc", "preview.key.close"),
+    // No key: the line that says which keys a button may share with a block.
+    ("", "preview.key.scoped"),
 ];
 
 /// The keys of a `text` block, as the built-in viewer has them: go to a line, line numbers and
@@ -43,20 +48,56 @@ pub fn text_keys() -> Vec<(&'static str, String)> {
     TEXT_KEYS.iter().map(|(k, what)| (*k, t!(*what))).collect()
 }
 
-/// Whether a preview in blocks uses `key` itself, so a button cannot have it.
+/// Whether a preview in blocks keeps `key` whatever has the focus, so a button cannot have it
+/// (Esc aside: [`usable`]).
 pub fn reserved(key: &Key) -> bool {
     // With Ctrl or Alt only Tab, Enter and Esc stay the preview's: Ctrl+Right is free.
     let plain = !key.ctrl && !key.alt;
     match key.code {
         KeyCode::Tab | KeyCode::Enter | KeyCode::Esc | KeyCode::Backspace => true,
         KeyCode::Up | KeyCode::Down | KeyCode::Left | KeyCode::Right => plain,
-        KeyCode::PageUp | KeyCode::PageDown | KeyCode::Home | KeyCode::End => plain,
-        KeyCode::Char('s' | '/' | 'n' | 'g' | 'l' | 'w' | 'p') => plain,
+        KeyCode::Home | KeyCode::End => plain,
         // The function keys and the menu key are the app's (F1, F9, Shift+F10, F10 and the
         // rest of the key bar): a button that took one would show a key that never reaches it.
         KeyCode::F(_) | KeyCode::Menu => true,
         _ => false,
     }
+}
+
+/// The keys a block has only where it uses them ([`taken_by`]), as the apps write keys; a button
+/// may have any of them.
+pub const SCOPED: &[&str] = &["s", "/", "n", "Shift+N", "g", "l", "w", "p", "PageUp", "PageDown"];
+
+/// Whether the focused block `block` takes `key`, so a press of it goes to the block and not to
+/// a button with that key: the [`reserved`] keys; **g**, **l**, **w** and **p** in a `text`
+/// block; **s** in a table or tree with columns; **/** and **n** in a text block and a table
+/// with a query; Page Up and Down in a block that scrolls or steps (not a grid).
+pub fn taken_by(block: &Block, key: &Key) -> bool {
+    if reserved(key) {
+        return true;
+    }
+    if key.ctrl || key.alt {
+        return false;
+    }
+    match (block, key.code) {
+        (Block::Text { .. }, KeyCode::Char('g' | 'l' | 'w' | 'p' | '/' | 'n')) => true,
+        (Block::Table { columns, .. } | Block::Tree { columns, .. }, KeyCode::Char('s')) => !columns.is_empty(),
+        (Block::Table { query, .. }, KeyCode::Char('/' | 'n')) => *query,
+        (Block::Text { .. } | Block::Bytes { .. } | Block::Table { .. } | Block::Tree { .. } | Block::Pager { .. } | Block::Timeline { .. }, KeyCode::PageUp | KeyCode::PageDown) => true,
+        _ => false,
+    }
+}
+
+/// Plain Esc, which a built-in preview's button may have to go back.
+pub fn is_esc(key: &Key) -> bool {
+    key.code == KeyCode::Esc && !key.ctrl && !key.alt && !key.shift
+}
+
+/// Whether a button may have `key`: none the preview always keeps, except Esc for a built-in
+/// session's button (`built_in`), which Esc then presses instead of closing (*Games*, back to
+/// the table). A plugin's button never has Esc: a plugin cannot keep the user in its view.
+pub fn usable(key: &Key, built_in: bool) -> bool {
+    !reserved(key) || (built_in && is_esc(key))
 }
 
 /// A button's label as both apps show it: with the plugin's name first, so a plugin's button
@@ -74,10 +115,10 @@ mod tests {
 
     #[test]
     fn the_previews_own_keys_are_taken_and_others_are_free() {
-        for k in ["tab", "shift+tab", "enter", "esc", "up", "pgdn", "home", "s", "/", "n", "N", "g", "l", "w", "p", "f1", "f9", "shift+f10", "f5"] {
+        for k in ["tab", "shift+tab", "enter", "esc", "up", "home", "f1", "f9", "shift+f10", "f5"] {
             assert!(reserved(&k.parse().unwrap()), "{k}");
         }
-        for k in ["m", "ctrl+s", "alt+n", "ctrl+right"] {
+        for k in ["m", "ctrl+s", "alt+n", "ctrl+right", "s", "/", "n", "N", "g", "l", "w", "p", "pgup", "pgdn"] {
             assert!(!reserved(&k.parse().unwrap()), "{k}");
         }
         assert_eq!(keys().len(), KEYS.len());
@@ -85,5 +126,38 @@ mod tests {
         assert!(keys().iter().all(|(_, w)| !w.starts_with("preview.")));
         assert!(button_label(Some("Rocket"), "Refuel").contains("Rocket"));
         assert_eq!(button_label(None, "Refuel"), "Refuel");
+    }
+
+    #[test]
+    fn a_block_takes_its_keys_only_where_it_uses_them() {
+        use crate::preview::{Count, GridOn};
+        let k = |s: &str| s.parse::<Key>().unwrap();
+        let text = Block::Text { lines: Count::Exact(10), language: 0, wrap: false };
+        let table = |query| Block::Table { columns: 0..2, rows: Count::Exact(3), sorted: None, query };
+        let grid = Block::Grid { on: GridOn::Cells, columns: 8, rows: 8, cells: 0..0, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 };
+        let buttons = Block::Buttons { buttons: 0..0 };
+        for key in ["g", "l", "w", "p", "/", "n", "N", "pgup", "pgdn"] {
+            assert!(taken_by(&text, &k(key)), "{key}");
+        }
+        assert!(!taken_by(&text, &k("s")) && !taken_by(&text, &k("ctrl+g")));
+        assert!(taken_by(&table(false), &k("s")) && !taken_by(&table(false), &k("/")) && !taken_by(&table(false), &k("n")));
+        assert!(taken_by(&table(true), &k("/")) && taken_by(&table(true), &k("N")) && !taken_by(&table(true), &k("g")));
+        for b in [&grid, &buttons] {
+            for key in SCOPED {
+                assert!(!taken_by(b, &k(key)), "{key}");
+            }
+            // The always reserved stay the preview's.
+            for key in ["tab", "enter", "esc", "left", "home", "f1"] {
+                assert!(taken_by(b, &k(key)), "{key}");
+            }
+        }
+        // Every scoped key is one a button may have, written as the apps write it.
+        for key in SCOPED {
+            assert!(usable(&k(key), false), "{key}");
+            assert_eq!(k(key).to_string(), *key);
+        }
+        // Esc only for a built-in preview's button.
+        assert!(usable(&k("esc"), true) && !usable(&k("esc"), false) && !usable(&k("shift+esc"), true));
+        assert!(!usable(&k("tab"), true) && !usable(&k("f1"), true));
     }
 }

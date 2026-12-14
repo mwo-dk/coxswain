@@ -241,23 +241,25 @@ The buttons, each also in the action menu (**Shift+F10**), the command list (**F
 
 | Button | Key | What it does |
 |---|---|---|
-| *Games* | – | Back to the table of games (a file of more than one game) |
-| *Previous game*, *Next game* | **Ctrl+PgUp**, **Ctrl+PgDn** | The previous / next game of the table |
+| *Games* | **Esc** | Back to the table of games (a file of more than one game) |
+| *Previous game*, *Next game* | **PgUp**, **PgDn** (while the board or the buttons have the focus) | The previous / next game of the table |
 | *Flip* | **f** | Turns the board round |
-| *Notation* | **x** | Figurines or letters ([Notation and the board](#notation-and-the-board)) |
+| *Notation* | **n** | Figurines or letters ([Notation and the board](#notation-and-the-board)) |
 | *Play a move* | **m** | Asks for a move and plays it ([Playing a move](chess-play.md#playing-a-move)) |
-| *Find this position* | **h** | The games that reach the position ([Finding games](#finding-games)) |
-| *Save as new PGN* | **Ctrl+S** | The game up to the move shown as a new file ([Save as new PGN](chess-play.md#save-as-new-pgn)) |
+| *Find this position* | **p** | The games that reach the position ([Finding games](#finding-games)) |
+| *Save as new PGN* | **s** | The game up to the move shown as a new file ([Save as new PGN](chess-play.md#save-as-new-pgn)) |
 | *Tree* | **t** | The opening tree of the position, from the database's position index ([Chess: position index and opening tree](chess-positions.md)) |
 | *Book* | – | The book's moves for the position, in a table ([Opening books](#opening-books)) |
 | *Engine*, *Best move*, *Line 1* … *Line 5* | **a**, **b**, **1** … **5** | The engine on or off, its best move played, one of its lines shown ([The engine](chess-play.md#the-engine)) |
-| *Analyse game*, *Save as annotated PGN* | **r**, **e** | The whole game analysed, and saved annotated ([Analysing a whole game](chess-play.md#analysing-a-whole-game)) |
+| *Analyse game*, *Save as annotated PGN* | **g**, **w** | The whole game analysed, and saved annotated ([Analysing a whole game](chess-play.md#analysing-a-whole-game)) |
 
 A button shows only where it applies: *Tree* for a games file, *Book* when there is a book,
 *Analyse game* for a game of a games file, *Save as annotated PGN* once a game is analysed.
-*Games* and *Book* have no key: press them in **Shift+F10**, **F9** or F1, or **Tab** to the
-buttons and press **Enter**. **Esc**
-closes the view (desktop app: in the preview pane it gives the keys back to the panels).
+*Book* has no key: press it in **Shift+F10**, **F9** or F1, or **Tab** to the buttons and press
+**Enter**. **Esc** on a game goes back to the table (*Games*), and on the table closes the view
+(desktop app: in the preview pane it gives the keys back to the panels). The buttons' letters and
+**PgUp** / **PgDn** reach them while the board or the buttons have the focus; while the moves
+have it, **PgUp** / **PgDn** go a page of moves ([Previews in blocks](blocks.md#keys)).
 
 A move that cannot be played (a typing error in the file) stops the positions of its line
 there: the heading says *14.Nxe5 could not be played: the positions of its line stop there*,
@@ -267,7 +269,7 @@ and the moves after it are still listed.
 
 Each line of an `.epd` or `.fen` file is a position: the file opens on a table of them, `#` and
 the position (an EPD line's operations, else its FEN), and **Enter** shows one on the board.
-*Previous game* and *Next game* (**Ctrl+PgUp**, **Ctrl+PgDn**) go from one to the next, and the
+*Previous game* and *Next game* (**PgUp**, **PgDn**) go from one to the next, and the
 line under the view says where you are, *Game 3 of 300*. An EPD line's operations (`bm Qxf7#; id
 "WAC.001";`) show as the position's comment, and the heading says *White to move* or *Black to
 move*. A line that is no position says so.
@@ -302,7 +304,7 @@ it says how big it is. Play a move to see the book's moves after it:
 | Play a move of the book | **Tab** to the table, **↑** **↓** to the move, **Enter** (desktop app: a double-click too) |
 | Play the book's first move | **→** on the moves at the end of the line |
 | Back one move, to the start | **←**, **Home** on the moves |
-| Flip, notation | *Flip* (**f**), *Notation* |
+| Flip, notation | *Flip* (**f**), *Notation* (**n**) |
 | Close | **Esc** |
 
 ![The desktop app in the Cyber theme: openings.bin under the cursor in Documents/Chess, and in the preview pane the start position on the board, White to move, and under it Polyglot opening book · 12 entries with the moves e4 45.0 % 45, d4 35.0 % 35, ♘f3 12.0 % 12 and c4 8.0 % 8; the status bar starts Enter: Open opening book](../screenshots/gui-chess-book.png)
@@ -337,7 +339,7 @@ pieces from block characters, as large as the window allows, and on a small wind
 chess characters of your font (♚ ♛ ♜ ♝ ♞ ♟), white and black, on coloured squares
 ([Game pieces in the terminal](game-pieces.md)).
 
-*Notation* among the buttons (**x**) switches between figurines and letters for this view; *Settings →
+*Notation* among the buttons (**n**) switches between figurines and letters for this view; *Settings →
 Games → Move notation* sets what a view starts with.
 
 ## SCID databases
@@ -387,7 +389,7 @@ they are no hits of their own.
 
 **Find this position.** The store also keeps, for each game, the positions its main line
 reaches (as Polyglot keys, 8 bytes each). On any chess board, a game's, an EPD position's or a
-book's, *Find this position* among the buttons (**h**, also in **Shift+F10** and **F9**)
+book's, *Find this position* among the buttons (**p**, also in **Shift+F10** and **F9**)
 lists the games in your PGN files that reach it, under the game's parts: *Games that reach this
 position: 12*, each as *classics.pgn · game 3*, with the players, result and date for games of
 the file on view. While it looks, the line under the view says *Looking for the games…*. **Tab**
@@ -511,7 +513,7 @@ own.
 - **Find** reads a `.cbh` file as a line per game and keeps the positions of its games, as it
   does a PGN file's ([Finding games](#finding-games)). A store made before this release reads
   each `.cbh` file once, for the first time; no other file is read again.
-- **Nothing is written** to the database. *Save as new PGN* (**Ctrl+S**) and *Save as
+- **Nothing is written** to the database. *Save as new PGN* (**s**) and *Save as
   annotated PGN* propose a new PGN file next to it ([Save as new PGN](chess-play.md#save-as-new-pgn)):
   `Mega line.pgn` for `Mega.cbh`.
 
@@ -588,13 +590,13 @@ one with **←** **→** and the moves go on with it.
 #### Why do the arrow keys not move the cursor after I looked at a game?
 
 In the desktop app's preview pane a click on the table or a game gives that game the keys: the
-arrows move in the part with the focus. **Esc** gives the keys back to the panels (a click on a
-panel does too); *Games* goes from a game back to the table.
+arrows move in the part with the focus. **Esc** on a game goes back to the table (as *Games*
+does), and on the table gives the keys back to the panels (a click on a panel does too).
 
 #### How do I go back from a game to the table?
 
-*Games* among the buttons (also in **Shift+F10** and **F9**; it has no key). **Esc** closes the
-whole view. *Previous game* and *Next game* (**Ctrl+PgUp**, **Ctrl+PgDn**) go to the game before
+**Esc**, or *Games* among the buttons (also in **Shift+F10** and **F9**). **Esc** on the table
+closes the whole view. *Previous game* and *Next game* (**PgUp**, **PgDn**) go to the game before
 or after without the table.
 
 #### Can I play against an engine?
@@ -697,7 +699,7 @@ do not stand there, the game stops at that castling, and the heading says so.
 #### How do I see moves in my own language's letters?
 
 *Settings → Games → Board → Move notation* → *Letters of the language*, or *Notation* among the
-view's buttons (**x**, in **Shift+F10** and **F9** too). The
+view's buttons (**n**, in **Shift+F10** and **F9** too). The
 letters follow the app's language (*Settings → Looks → Language*).
 
 #### Why does a game stop showing positions halfway?

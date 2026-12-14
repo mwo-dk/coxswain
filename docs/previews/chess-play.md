@@ -61,14 +61,14 @@ game. *Variations*, at the position you played from, lists the game's move and y
 back and forth between them.
 
 Your moves are kept while the game is open: opening another game, going back to the table or
-closing the view drops them. *Save as new PGN* (**Ctrl+S**) keeps the line you are on.
+closing the view drops them. *Save as new PGN* (**s**) keeps the line you are on.
 
 In a Polyglot book a move you play is played on the book's board, as a move of the book's table
 is, and **←** on the moves takes it back.
 
 ## Save as new PGN
 
-*Save as new PGN* (**Ctrl+S**, in **Shift+F10** and **F9** too) makes a new PGN file of the game
+*Save as new PGN* (**s**, in **Shift+F10** and **F9** too) makes a new PGN file of the game
 up to the move shown, through the variation it is in: the game's tags, and the moves from the
 start to the move on the board, without the other variations. A game that starts from a set-up
 position (an EPD position too) gets its `SetUp` and `FEN` tags, so the line opens from the same
@@ -192,7 +192,7 @@ gives a deeper answer on a faster one. So that a slow engine or a large number n
 waiting, an engine that has not answered after 60 seconds (after its time and 5 seconds, by time) is
 told to stop and gives its best line so far.
 
-A whole game analysed with *Analyse game* (**r**) has the same three of its own: *Whole-game analysis stops after*
+A whole game analysed with *Analyse game* (**g**) has the same three of its own: *Whole-game analysis stops after*
 (`review_limit`), *Analysis time a move (ms)* (`review_time`), *Whole-game depth* (`review_depth`,
 default `14`) and *Whole-game positions* (`review_nodes`, default `300000`).
 
@@ -263,11 +263,12 @@ see where a line leads without playing it, as you would step through a variation
 | Show a line, at its first move | *Line 1* … *Line 5* (**1** … **5**), or **Enter** on its row of the table | A double-click on its row |
 | Next / previous move of the line | **→** / **←** on the moves, **Home** / **End** its first / last move | **◀ ▶** on the moves |
 | Play the line up to the move shown | *Play this line* | A click on it |
-| Back to the game | *Back to the game* (or *Games*) | A click on it |
+| Back to the game | *Back to the game*, *Games* or **Esc** | A click on it |
 | Another line | Its button or its row | The same |
 
 *Play this line* and *Back to the game* show among the buttons while a line is shown; they have
-no key (**Shift+F10** and **F9** have them too).
+no key (**Shift+F10** and **F9** have them too). **Esc** goes back to the game, as *Games* does
+while a line is shown, and from the game to the table.
 
 <picture><source media="(prefers-reduced-motion: reduce)" srcset="../screenshots/gui-chess-engine-line.png"><img src="../screenshots/gui-chess-engine-line.gif" alt="The Opera Game in the desktop app at 15...Nxd7 with Stockfish's three lines: 1 shows the first line's first move on the board, the right arrow steps on to the mate, Esc goes back to the game; then 2 shows the second line and the right arrow steps through three of its moves, the line's moves lit as they are shown, and Esc goes back"></picture>
 
@@ -289,7 +290,7 @@ buttons, and *Best move* says *The engine has no move for this position yet*.
 
 ## Analysing a whole game
 
-*Analyse game* among the buttons (**r**, also in **Shift+F10** and **F9**) has the
+*Analyse game* among the buttons (**g**, also in **Shift+F10** and **F9**) has the
 engine evaluate every position of the game's main line, one after another in the background,
 for *Analysis time a move* (half a second unless set): a game of 40 moves takes about 40
 seconds. It is there for a game of a games file, not for an EPD position or a book. You can step
@@ -332,7 +333,7 @@ it. A mate counts as more than ten pawns, a nearer one more than one further off
 folder (`chess/` under it), as long as the engine, *Analysis time a move* and the moves are the
 same. Another engine or time analyses it again.
 
-**Save as annotated PGN** (**e**, among the buttons once the analysis is done) proposes a
+**Save as annotated PGN** (**w**, among the buttons once the analysis is done) proposes a
 new file next to the game file, shown before it is written, `games annotated.pgn` (then `games annotated 2.pgn` …), never over a file: the game with its tags (`Annotator` set to the engine),
 its moves, variations and comments as they are, and on each analysed move its mark as a NAG, its
 evaluation as `{[%eval 0.35]}`, and for a move marked `?!`, `?` or `??` the engine's line as a
@@ -349,7 +350,7 @@ variation. Other chess programs (Lichess, Scid, ChessBase) show the evaluations 
 ## Positions remembered
 
 Each position the engine analyses, on the board (**a** or *Engine*) or as part of a whole game
-(*Analyse game*, **r**), is kept in Coxswain's cache folder, in `chess/positions/` under it,
+(*Analyse game*, **g**), is kept in Coxswain's cache folder, in `chess/positions/` under it,
 with the engine and its settings. Both apps share it.
 
 - **Stepping back** to a position the engine has seen shows its lines at once, with the same
@@ -419,7 +420,7 @@ the archive when the archive can be written. No file is ever written over
 #### Does playing a move change my PGN file?
 
 No. Your moves join the move tree in the view only, and go when you open another game or go
-back to the table. *Save as new PGN* (**Ctrl+S**) proposes the game up to the move shown as a new
+back to the table. *Save as new PGN* (**s**) proposes the game up to the move shown as a new
 file next to the game file; the game file is never written to.
 
 #### Why does it say no chess engine was found?
@@ -515,7 +516,7 @@ with the engine and its settings, so it shows at once with the depth it had then
 
 #### Why does the engine's table say *from the game review, looking deeper…*?
 
-The game was analysed as a whole (*Analyse game*, **r**), so the review's evaluation and best line for this
+The game was analysed as a whole (*Analyse game*, **g**), so the review's evaluation and best line for this
 position show at once. The review thinks for *Analysis time a move* (half a second unless set) and
 asks for two lines; the live analysis meanwhile thinks with your *Engine* settings, and its lines
 replace the review's when they come.

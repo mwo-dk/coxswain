@@ -54,6 +54,11 @@ export function keyAct(type, key) {
   return null;
 }
 
+/** Whether `key` goes past the focused block `b` to the buttons: one of the keys a block has
+ *  only where it uses it (`scoped`, `preview_keys::SCOPED`) that `b` leaves free (its `free`,
+ *  from `preview_keys::taken_by`). */
+export const leftToButtons = (b, key, scoped) => scoped.includes(key) && !!b?.free?.includes(key);
+
 /** The sort after `s`: a table or tree not sorted by column 0 up; sorted up, the same column
  *  down; down, the next column up. `[column, descending]`. */
 export function nextSort(sorted, columns) {
