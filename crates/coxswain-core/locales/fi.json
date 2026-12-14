@@ -5682,5 +5682,16 @@
  "preview.stopped": "Tämä esikatselu pysähtyi: {why}",
  "preview.reading": "Luetaan…",
  "preview.step": "Vaihe {n}/{count}",
- "preview.open_in_browser": "Avataanko tämä osoite selaimessa?"
+ "preview.open_in_browser": "Avataanko tämä osoite selaimessa?",
+ "pdf.pictures": "Kuvat",
+ "pdf.text": "Teksti",
+ "pdf.go": "Siirry sivulle",
+ "pdf.go_prompt": "Sivunumero (1–{count})",
+ "pdf.no_text": "Tällä sivulla ei ole tekstiä (skannatulla sivulla on vain kuva).",
+ "pdf.unreadable": "Tätä PDF-tiedostoa ei voi lukea tässä. Työpöytäsovellus näyttää sen järjestelmän PDF-katseluohjelmassa.",
+ "pdf.too_large": "Tämä PDF on suurempi kuin {mb} Mt: sen sivuja ei lueta tässä. Työpöytäsovellus näyttää sen järjestelmän PDF-katseluohjelmassa.",
+ "pdf.not_drawn": "Tätä sivua ei voitu piirtää.",
+ "feature.preview_documents.try5": "Pääteohjelma: {view} PDF-tiedoston kohdalla avaa sen sivut koko näytölle. Kuvat-välilehti piirtää jokaisen sivun, Teksti-välilehti näyttää sen sanat; Vasen ja Oikea kääntävät sivua, ja Siirry sivulle on kohdassa {action_menu}.",
+ "pdf.not_read": "Tätä sivua ei voitu lukea.",
+ "pdf.bytes": "Tavut"
 }

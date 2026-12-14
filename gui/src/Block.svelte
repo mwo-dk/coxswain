@@ -6,7 +6,7 @@
   import Rows from "./Rows.svelte";
   import Block from "./Block.svelte";
   import { t } from "./i18n.svelte.js";
-  import { keyString } from "./lib.js";
+  import { keyString, convertFileSrc } from "./lib.js";
   import { CHUNK, chunksFor, keyAct, tintClass, nextSort, symbol, markClasses, countText, treeList, hexLines, unbase64, userRange, keepNear, dropTiles } from "./blocks.js";
 
   /** `depth`: how deep in containers and pages; past `MAX_DEPTH` nothing more is drawn. */
@@ -159,7 +159,12 @@
     const src = b.type === "picture" ? b.source : b.type === "media" ? { file: [b.start, b.end], mime: b.mime } : null;
     if (!src) return;
     const s = st;
-    if (src.file) {
+    if (src.file && b.path) {
+      // A whole file on disk: the app's file protocol serves it, by ranges, as to the panels.
+      if (s.url) return;
+      s.url = `${convertFileSrc(b.path)}${b.mime === "application/pdf" ? "#zoom=page-width" : ""}`;
+      version++;
+    } else if (src.file) {
       if (s.asked.has("file")) return;
       s.asked.set("file", 1);
       ctx.fetch(b.id, b.revision, { bytes: src.file }, true).then((r) => {
@@ -436,6 +441,8 @@
       {:else if b.mime.startsWith("image/")}<img src={url} alt={b.alt} />
       {:else if b.mime.startsWith("audio/")}<audio src={url} controls aria-label={b.alt}></audio>
       {:else if b.mime.startsWith("video/")}<!-- svelte-ignore a11y_media_has_caption --><video src={url} controls aria-label={b.alt}></video>
+      <!-- The platform's own PDF viewer, as for any PDF the panels show: its file, not a copy. -->
+      {:else if b.mime === "application/pdf" && b.path}<iframe class="pdf" src={url} title={b.alt}></iframe>
       {:else if b.mime === "application/pdf"}<iframe src={url} title={b.alt} sandbox=""></iframe>
       {:else}<p class="more">{b.alt}</p>{/if}
     {:else if b.type === "tabs"}
@@ -514,6 +521,7 @@
   .part { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
   img, video, iframe { max-width: 100%; }
   iframe { flex: 1; border: 0; }
+  iframe.pdf { width: 100%; min-height: 60vh; }
   .link { all: unset; cursor: pointer; text-decoration: underline; }
   .r-heading, .r-strong { font-weight: bold; }
   .r-emphasis { font-style: italic; }

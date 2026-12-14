@@ -17,6 +17,9 @@ use std::fmt::Write as _;
 use std::io::{BufWriter, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
+use std::time::Instant;
+
+use coxswain_core::preview::{Block, Event, Files, Host, Next, Offer, Session, Step, Want};
 use coxswain_core::work::process_bytes_read;
 
 /// Rows on one screen.
@@ -35,9 +38,10 @@ const SLACK: u64 = 4096;
 /// - zip: the panel's browse path (`archive::listing`), the desktop preview lists only 2,000
 ///   entries. Items: the central directory's entries decoded (all, the first time) and the rows
 ///   made.
-/// - pdf: today's only PDF code, the search text reader (`extract::pdf::pages`), a call for each
-///   scenario; the preview itself is the platform's viewer. Issue L's gate is a flat pager: page
-///   2,000 costs no more than page 1 plus the page index made at open. Items: pages given.
+/// - pdf: taken on today's only PDF code then, the search text reader (`extract::pdf::pages`), a
+///   call for each scenario; the preview itself was the platform's viewer. The preview's pager
+///   (#1354) is held to it, and to being flat: page 2,000 costs no more than page 1 plus the page
+///   index made at open. Items: pages given (the baseline), pages read (the pager).
 /// - pgn: the games table (`chess::Library`), which reads every game at open on its own thread.
 ///   Items: games read, rows made, games parsed. Taken before #862 (bragd-gamefiles), and taken
 ///   again after it.
@@ -429,24 +433,38 @@ fn pdf(dir: &Path, got: &mut Vec<(String, String, u64, u64)>) {
         write_pdf(&path, balanced, streams);
         println!("{name}: {} KB", std::fs::metadata(&path).unwrap().len() >> 10);
         let mut m = Meter::new();
-        // The pages up to `last`, read as today's reader gives them: each call from the start.
-        let upto = |m: &mut Meter, last: usize| {
-            let mut n = 0;
-            coxswain_core::extract::pdf::pages(&path, u64::MAX, &mut |page| {
-                n += 1;
-                assert!(page.contains(&format!("Page {n} of {PAGES}")), "{name} page {n}: {page:?}");
-                n < last
-            })
-            .unwrap_or_else(|| panic!("{name}: not read"));
-            assert_eq!(n, last, "{name}");
-            m.items += n as u64;
+        // The PDF preview's pager, as the terminal app turns it: the file read and its page
+        // index made at open, then each page read when it is shown.
+        let files = Files::path(&path);
+        let offer = Offer::terminal("en-GB", 120, SCREEN as u32);
+        let mut host = Host::<Session>::open(files.clone(), "pdf", offer, Instant::now()).unwrap();
+        let pager = host.view(|a| a.blocks.iter().find_map(|p| matches!(p.block, Block::Pager { .. }).then_some(p.id))).flatten().unwrap_or_else(|| panic!("{name}: no pager"));
+        let shown = |host: &mut Host<Session>, n: usize| {
+            let page = host.fetch(pager, 0, Want::Page(n as u64 - 1), Instant::now(), |a| a.blocks.first().map(|p| (p.id, p.revision))).unwrap().unwrap();
+            let text = host.fetch(page.0, page.1, Want::Lines(0..SCREEN as u64), Instant::now(), |a| {
+                a.lines.iter().map(|l| a.spans[l.start as usize..l.end as usize].iter().map(|s| a.str(&s.text)).collect::<String>()).collect::<Vec<_>>().join("\n")
+            }).unwrap();
+            assert!(text.contains(&format!("Page {n} of {PAGES}")), "{name} page {n}: {text:?}");
         };
-        upto(&mut m, 1);
+        let items = || files.work().items();
+        shown(&mut host, 1);
+        m.items = items();
         m.take(&name, "open", got);
-        upto(&mut m, 1 + SCREENS);
+        let (open_bytes, open_items) = (got.last().unwrap().2, m.items);
+        for n in 2..=1 + SCREENS {
+            assert!(matches!(host.event(Event::Step(pager, Step::By(1)), Instant::now()), Ok(Next::View)));
+            shown(&mut host, n);
+        }
+        m.items = items();
         m.take(&name, "scroll", got);
-        upto(&mut m, PAGES);
+        let (scroll_bytes, scroll_items) = (got.last().unwrap().2, m.items);
+        assert!(matches!(host.event(Event::Step(pager, Step::Last), Instant::now()), Ok(Next::View)));
+        shown(&mut host, PAGES);
+        m.items = items();
         m.take(&name, "end", got);
+        // Flat: page 2,000 costs what page 1 does, the page index made at open aside.
+        let (end_bytes, end_items) = (got.last().unwrap().2, m.items);
+        assert!(end_items - scroll_items <= open_items && end_bytes - scroll_bytes <= SLACK, "{name}: page {PAGES} cost {} bytes, {} items; open {open_bytes}, {open_items}", end_bytes - scroll_bytes, end_items - scroll_items);
         std::fs::remove_file(&path).unwrap();
     }
 }

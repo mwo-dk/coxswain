@@ -5780,5 +5780,16 @@
  "preview.stopped": "Ši peržiūra sustojo: {why}",
  "preview.reading": "Skaitoma…",
  "preview.step": "Žingsnis {n} iš {count}",
- "preview.open_in_browser": "Atverti šį adresą naršyklėje?"
+ "preview.open_in_browser": "Atverti šį adresą naršyklėje?",
+ "pdf.pictures": "Paveikslai",
+ "pdf.text": "Tekstas",
+ "pdf.go": "Eiti į puslapį",
+ "pdf.go_prompt": "Puslapio numeris (nuo 1 iki {count})",
+ "pdf.no_text": "Šiame puslapyje nėra teksto (nuskenuotame puslapyje yra tik paveikslas).",
+ "pdf.unreadable": "Šio PDF čia perskaityti negalima. Darbalaukio programa jį rodo sistemos PDF žiūryklėje.",
+ "pdf.too_large": "Šis PDF didesnis nei {mb} MB: jo puslapiai čia neskaitomi. Darbalaukio programa jį rodo sistemos PDF žiūryklėje.",
+ "pdf.not_drawn": "Šio puslapio nepavyko nupiešti.",
+ "feature.preview_documents.try5": "Terminalo programa: {view} ant PDF atveria jo puslapius visame ekrane. Kortelė Paveikslai piešia kiekvieną puslapį, kortelė Tekstas rodo jo žodžius; Kairėn ir Dešinėn verčia puslapius, o Eiti į puslapį yra meniu {action_menu}.",
+ "pdf.not_read": "Šio puslapio nepavyko perskaityti.",
+ "pdf.bytes": "Baitai"
 }

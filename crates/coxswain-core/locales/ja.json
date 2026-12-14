@@ -5584,5 +5584,16 @@
  "preview.stopped": "このプレビューは停止しました: {why}",
  "preview.reading": "読み込み中…",
  "preview.step": "{count} ステップ中 {n}",
- "preview.open_in_browser": "このアドレスをブラウザーで開きますか?"
+ "preview.open_in_browser": "このアドレスをブラウザーで開きますか?",
+ "pdf.pictures": "画像",
+ "pdf.text": "テキスト",
+ "pdf.go": "ページへ移動",
+ "pdf.go_prompt": "ページ番号（1〜{count}）",
+ "pdf.no_text": "このページにはテキストがありません（スキャンしたページには画像しかありません）。",
+ "pdf.unreadable": "この PDF はここでは読めません。デスクトップアプリはシステムの PDF ビューアーで表示します。",
+ "pdf.too_large": "この PDF は {mb} MB を超えています。ページはここでは読みません。デスクトップアプリはシステムの PDF ビューアーで表示します。",
+ "pdf.not_drawn": "このページを描画できませんでした。",
+ "feature.preview_documents.try5": "ターミナルアプリ: PDF で {view} を押すとページを全画面で開きます。「画像」タブは各ページを描き、「テキスト」タブはその文字を示します。左右キーでページをめくり、「ページへ移動」は {action_menu} にあります。",
+ "pdf.not_read": "このページを読めませんでした。",
+ "pdf.bytes": "バイト"
 }

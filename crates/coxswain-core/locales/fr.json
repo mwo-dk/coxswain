@@ -5780,5 +5780,16 @@
  "preview.stopped": "Cet aperçu s'est arrêté : {why}",
  "preview.reading": "Lecture…",
  "preview.step": "Étape {n} sur {count}",
- "preview.open_in_browser": "Ouvrir cette adresse dans votre navigateur ?"
+ "preview.open_in_browser": "Ouvrir cette adresse dans votre navigateur ?",
+ "pdf.pictures": "Images",
+ "pdf.text": "Texte",
+ "pdf.go": "Aller à la page",
+ "pdf.go_prompt": "Numéro de page (1 à {count})",
+ "pdf.no_text": "Cette page n’a pas de texte (une page numérisée n’a qu’une image).",
+ "pdf.unreadable": "Ce PDF ne peut pas être lu ici. L’application de bureau l’affiche dans la visionneuse PDF du système.",
+ "pdf.too_large": "Ce PDF dépasse {mb} Mo : ses pages ne sont pas lues ici. L’application de bureau l’affiche dans la visionneuse PDF du système.",
+ "pdf.not_drawn": "Cette page n’a pas pu être dessinée.",
+ "feature.preview_documents.try5": "Application terminal : {view} sur un PDF ouvre ses pages en plein écran. L’onglet Images dessine chaque page, l’onglet Texte en donne les mots ; Gauche et Droite tournent la page, et Aller à la page est dans {action_menu}.",
+ "pdf.not_read": "Cette page n’a pas pu être lue.",
+ "pdf.bytes": "Octets"
 }
