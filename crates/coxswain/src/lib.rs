@@ -2093,10 +2093,7 @@ impl App {
                     let offer = Offer::terminal(coxswain_core::i18n::language(), w.into(), h.into());
                     match Host::<Session>::open(Files::path(e.clone()), any, offer, std::time::Instant::now()) {
                         Ok(h) if matches!(h.session(), Some(Session::Legacy(_))) => self.legacy_view(e, any),
-                        Ok(h) => {
-                            let title = e.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                            self.open_blocks(Box::new(h), title, None);
-                        }
+                        Ok(h) => self.host_blocks(h, &e),
                         Err(err) => self.status = Some(err.to_string()),
                     }
                 }
@@ -2374,12 +2371,22 @@ impl App {
         let (w, h) = terminal::size().unwrap_or((80, 24));
         let offer = Offer::terminal(coxswain_core::i18n::language(), w.into(), h.into());
         match Host::<Session>::open_at(Files::path(path), any, offer, Some(state), std::time::Instant::now()) {
-            Ok(h) => {
-                let title = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                self.open_blocks(Box::new(h), title, None);
-            }
+            Ok(h) if matches!(h.session(), Some(Session::Legacy(_))) => self.legacy_view(path.to_path_buf(), any),
+            Ok(h) => self.host_blocks(h, path),
             Err(e) => self.status = Some(e.to_string()),
         }
+    }
+
+    /// A session of the one door full screen in blocks: a games session gets the search helper,
+    /// for Find this position.
+    fn host_blocks(&mut self, mut h: Host<Session>, path: &Path) {
+        #[cfg(feature = "games")]
+        if let Some(Session::Games(g)) = h.session_mut() {
+            g.set_finder(self.index.clone());
+            g.set_read_only(self.pick.is_some());
+        }
+        let title = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        self.open_blocks(Box::new(h), title, None);
     }
 
     /// Opens a preview in blocks full screen: a session (`Host<Session>`, or any preview's host)
@@ -3019,16 +3026,10 @@ impl App {
                 Err(e) => self.status = Some(e.to_string()),
             };
         }
-        match chess::Viewer::open(path, &self.cfg, &self.theme).map(|v| v.with_index(self.index.clone())) {
-            Ok(mut v) => {
-                v.read_only = self.pick.is_some();
-                if let Some(snippet) = hit {
-                    v.at_hit(snippet);
-                }
-                self.dialog = Some(Dialog::Chess(Box::new(v)));
-            }
-            Err(e) => self.status = Some(e.to_string()),
-        }
+        // The games preview in blocks, at the game of a Find hit's snippet (looked for on its
+        // thread) or number.
+        let state = hit.map(|h| if h.starts_with("game:") { h["game:".len()..].to_string() + " 0" } else { format!("hit:{h}") });
+        self.open_preview_at(path, state.as_deref().unwrap_or_default().as_bytes());
     }
 
     /// The games module left out of the build: no file opens as games (`modules::on`), so only
@@ -5055,12 +5056,8 @@ impl App {
                             {
                                 let (path, game) = (hit.path.clone(), hit.game);
                                 self.go_to_hit(&path);
-                                self.chess(&path, game.is_none().then_some(snippet));
                                 // A game of a database Find looked through game by game: by its number.
-                                #[cfg(feature = "games")]
-                                if let (Some(n), Some(Dialog::Chess(v))) = (game, self.dialog.as_mut()) {
-                                    v.at_game(n);
-                                }
+                                self.chess(&path, Some(game.map_or(snippet, |n| format!("game:{n}"))));
                                 return;
                             }
                             return self.go_to_hit(&hit.path.clone());

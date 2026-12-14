@@ -12,6 +12,7 @@
 mod bridge;
 mod moves;
 mod engine;
+mod find;
 mod side;
 mod xiangqi;
 
@@ -103,6 +104,7 @@ struct Texts {
     move_prompt: String,
     move_none: String,
     uncut: String,
+    find: String,
 }
 
 impl Texts {
@@ -129,6 +131,7 @@ impl Texts {
             move_prompt: t("chess.pick"),
             move_none: t("chess.pick_none"),
             uncut: t("chess.index_filtered_clear"),
+            find: t("chess.position_btn"),
         }
     }
 }
@@ -164,6 +167,8 @@ enum Fetched {
     TreeLines(Range<u64>),
     /// The review's graph (`side`).
     Graph,
+    /// Rows of the games Find this position found (`find`).
+    Found(Range<u64>),
     /// Rows of a side table (`side`): its block and the rows.
     Side(u32, Range<u64>),
 }
@@ -195,6 +200,10 @@ pub struct Games {
     side: side::Side,
     /// A bridge deal shown, instead of a board (`bridge`).
     deal: Option<bridge::Deal>,
+    /// Find this position (`find`).
+    finder: find::Finder,
+    /// Opened to pick a file for another program: nothing is written, no index built.
+    read_only: bool,
     /// Your line of xiangqi tree moves (`xiangqi`).
     xline: Option<xiangqi::Line>,
     /// The whole move tree as text (`moves`).
@@ -206,12 +215,14 @@ pub struct Games {
     bridge: bridge::Texts,
 }
 
-#[derive(Clone, Copy)]
 enum Waiting {
     /// Game `0` at step `1`, once it is listed.
     At(u32, u32),
     /// The board of a file of one game, once the listing is done.
     One,
+    /// The game a Find hit's snippet is in, looked for on a thread (it may read far into the
+    /// file), then opened.
+    Hit(std::sync::mpsc::Receiver<Option<u32>>),
 }
 
 fn failed(e: impl std::fmt::Display) -> Error {
@@ -249,6 +260,12 @@ impl Games {
         self.follow_line();
         self.position_changed();
         true
+    }
+
+    /// Opened to pick a file for another program (`--pick`): saving and building an index are
+    /// refused, as before.
+    pub fn set_read_only(&mut self, read_only: bool) {
+        self.read_only = read_only;
     }
 
     /// How moves are written: figurines or the language's letters (`chess.notation`).
@@ -341,7 +358,15 @@ impl Games {
 
     /// Opens what [`Waiting`] waits for once the table has it; true when it opened a game.
     fn settle(&mut self) -> Result<bool, Error> {
-        let Some(w) = self.waiting else { return Ok(false) };
+        // A Find hit's game, once found: then opened as a state's game is.
+        if let Some(Waiting::Hit(rx)) = &self.waiting {
+            match rx.try_recv() {
+                Ok(Some(n)) => self.waiting = Some(Waiting::At(n, 0)),
+                Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => self.waiting = Some(Waiting::One),
+                Err(std::sync::mpsc::TryRecvError::Empty) => return Ok(false),
+            }
+        }
+        let Some(w) = &self.waiting else { return Ok(false) };
         let (games, done) = match &self.listing {
             Listing::Games(l) => {
                 let p = l.progress();
@@ -350,7 +375,7 @@ impl Games {
             Listing::Positions(p) => (p.len() as u64, true),
             Listing::Book => (1, true),
         };
-        let open = match w {
+        let open = match *w {
             Waiting::At(n, step) if (n as u64) < games => Some((n, step)),
             Waiting::One if done && games == 1 => Some((0, 0)),
             _ if done => {
@@ -664,6 +689,7 @@ impl Games {
             shares.push(15);
         }
         self.side_blocks(s, out, &mut kids, &mut shares);
+        self.found_blocks(out, &mut kids, &mut shares);
         let start = out.buttons.len() as u32;
         let list = self.count().get() > 1;
         let mut button = |id: &'static str, label: &'s str, key: &'static str, enabled: bool, prompt: &'s str| {
@@ -678,6 +704,7 @@ impl Games {
         if s.game.family() == bragd_boards::Family::Chess {
             button("notation", &self.texts.notation, "N", true, "");
             button("move", &self.texts.move_label, "m", true, &self.texts.move_prompt);
+            button("find", &self.texts.find, "P", true, "");
         }
         if s.game.family() != bragd_boards::Family::Shogi {
             button("save", &self.texts.save, "ctrl+s", v.step > 0, "");
@@ -703,7 +730,7 @@ impl Games {
         let tag = |k: &str| v.tags.iter().find(|(t, _)| t.eq_ignore_ascii_case(k)).map_or("", |(_, v)| v.as_str());
         out.head.title = out.make(format_args!("{} – {}", tag("White"), tag("Black")));
         out.head.focus = Some((board, Target::Cell(0, 0)));
-        out.head.busy = !self.count_exact() || self.side.engines.busy();
+        out.head.busy = !self.count_exact() || self.side.engines.busy() || self.finder.busy();
         let of = self.side.browsing().or_else(|| self.side.reviewing()).unwrap_or_else(|| crate::t!("chess.game_of", "n" => s.row + 1, "total" => self.count().get()));
         out.head.status = match &self.said {
             Some(said) => out.make(format_args!("{said} · {of}")),
@@ -792,18 +819,32 @@ impl Preview for Games {
             deal: None,
             moves: moves::MoveText::default(),
             xline: None,
+            finder: find::Finder::default(),
+            read_only: false,
             notation,
             said: None,
             bridge: bridge::Texts::new(),
         };
-        // A state: the game and the step it was at.
-        let at = state.and_then(|s| std::str::from_utf8(s).ok()).and_then(|s| {
+        // A state: the game and the step it was at; or `hit:` and a Find hit's snippet.
+        let state = state.and_then(|s| std::str::from_utf8(s).ok());
+        let at = state.and_then(|s| {
             let (n, step) = s.split_once(' ')?;
             Some((n.parse::<u32>().ok()?, step.parse::<u32>().ok()?))
         });
         // Nothing waits for the listing here (a small packed file can unpack to gigabytes): the
         // table shows, busy, and ticks open the game once it is listed (`settle`).
-        g.waiting = Some(at.map_or(Waiting::One, |(n, step)| Waiting::At(n, step)));
+        g.waiting = Some(match (at, state.and_then(|s| s.strip_prefix("hit:"))) {
+            (Some((n, step)), _) => Waiting::At(n, step),
+            (None, Some(snippet)) => {
+                let (tx, rx) = std::sync::mpsc::channel();
+                let (path, snippet) = (g.path.clone(), snippet.to_string());
+                std::thread::spawn(move || {
+                    let _ = tx.send(chess::games::game_of_hit(&path, &snippet));
+                });
+                Waiting::Hit(rx)
+            }
+            (None, None) => Waiting::One,
+        });
         g.settle()?;
         let c = g.count();
         g.listed = (c.get(), matches!(c, Count::Exact(_)));
@@ -819,6 +860,10 @@ impl Preview for Games {
         if event.is_input() {
             self.waiting = None;
             self.said = None;
+        }
+        if self.read_only && matches!(event, Event::Press("save" | "annotated" | "index", _)) {
+            self.said = Some(crate::t!("pick.refused"));
+            return Ok(Next::View);
         }
         if let Some(r) = self.deal_event(&event).or_else(|| self.side_event(&event)) {
             return r;
@@ -858,6 +903,8 @@ impl Preview for Games {
                 self.open_game(row, n)?;
                 Next::View
             }
+            Event::Press("find", _) => self.find_position(),
+            Event::Pick(find::FOUND, Target::Row(i)) => self.found_pick(i)?,
             Event::Press("notation", _) => {
                 let n = if self.notation == Notation::Figurines { Notation::Letters } else { Notation::Figurines };
                 self.set_notation(n);
@@ -908,7 +955,7 @@ impl Preview for Games {
                 Next::View
             }
             Event::Tick => {
-                let opened = self.settle()? | self.engine_tick();
+                let opened = self.settle()? | self.engine_tick() | self.find_tick();
                 let c = self.count();
                 let now = (c.get(), matches!(c, Count::Exact(_)));
                 if now == self.listed && !opened {
@@ -959,6 +1006,12 @@ impl Preview for Games {
                 }
                 self.fetched = Fetched::Rows(r);
             }
+            (find::FOUND, Want::Rows(r)) => {
+                if revision != self.finder.rev {
+                    return Err(Error::Stale);
+                }
+                self.fetched = Fetched::Found(self.found_rows(r));
+            }
             (side::EVAL_BAR, Want::Tile(..)) => {
                 self.bar_fetch(revision)?;
                 self.fetched = Fetched::Graph;
@@ -990,6 +1043,10 @@ impl Preview for Games {
         match &self.fetched {
             Fetched::None => {}
             Fetched::Graph => out.got = super::Got::Tile(self.graph()),
+            Fetched::Found(r) => {
+                out.got = super::Got::Rows;
+                self.found_chunk(out, r.clone());
+            }
             Fetched::TreeLines(r) => {
                 out.got = super::Got::Lines;
                 self.tree_chunk(out, r.clone());

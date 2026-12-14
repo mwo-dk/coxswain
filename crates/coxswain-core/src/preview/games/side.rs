@@ -274,6 +274,7 @@ impl Games {
     /// for the last one are dropped.
     pub(super) fn position_changed(&mut self) {
         self.xline = None;
+        self.finder.found = None;
         self.moves.sync(self.shown.as_ref());
         self.side.analysis = None;
         self.side.browse = None;

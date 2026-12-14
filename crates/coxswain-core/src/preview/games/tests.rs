@@ -564,6 +564,9 @@ fn filters_the_notation_and_a_move_typed() {
     with_view(&g, |a| assert_eq!(symbol(a, 7, 5).0, "chess:wN"));
     g.event(Event::Press("move", Some("Ke5"))).unwrap();
     with_view(&g, |a| assert!(a.str(&a.head.status).starts_with("no move fits")));
+    // Find this position needs the search helper; without it, it says so.
+    g.event(Event::Press("find", None)).unwrap();
+    with_view(&g, |a| assert!(a.str(&a.head.status).starts_with("Find this position needs words in files")));
 }
 
 #[test]
