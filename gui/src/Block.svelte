@@ -397,7 +397,7 @@
       <div class="steps">
         <button title="Home" onclick={() => step("first")}>⏮</button>
         <button title="←" onclick={() => step({ by: -1 })}>◀</button>
-        <span>{t(b.type === "pager" ? "preview.page" : "preview.step", { n: b.current + 1, count: countText(b.count) })}</span>
+        <span>{t(b.type === "pager" ? "preview.page_of" : "preview.step", { n: b.current + 1, count: countText(b.count) })}</span>
         <button title="→" onclick={() => step({ by: 1 })}>▶</button>
         <button title="End" onclick={() => step("last")}>⏭</button>
       </div>

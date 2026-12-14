@@ -423,6 +423,9 @@ enum Made {
 /// A picture: the piece, the square's colour and its size in cells.
 type Look = (Picture, (u8, u8, u8), u16, u16);
 
+/// A preview's picture as made: its key and its size in cells.
+type ImageLook = (u64, u16, u16);
+
 /// The pictures of one board, made as they are needed and kept until it closes; kitty's are
 /// taken out of the terminal then.
 pub struct Pieces {
@@ -430,7 +433,7 @@ pub struct Pieces {
     made: HashMap<Look, Option<Made>>,
     /// A preview's pictures, by its block's id: what each was made from (the picture's key and its
     /// size in cells) and its pieces (kitty's, each at most `MARKS` cells a side) or its sixel.
-    images: HashMap<u32, ((u64, u16, u16), Option<Vec<(Rect, Made)>>)>,
+    images: HashMap<u32, (ImageLook, Option<Vec<(Rect, Made)>>)>,
     /// The preview's pictures drawn in this frame, by block id (`finish` forgets the rest).
     drawn: Vec<u32>,
     /// The squares with a picture in the frame before and in this one (`finish`).
