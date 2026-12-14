@@ -137,7 +137,7 @@ mod tests {
         let beside = write_new(&a, &Place::Beside, "games line.pgn", b"a").unwrap();
         assert_eq!(beside, d.join("games line.pgn").display().to_string());
         let folder = write_new(&a, &Place::Folder(d.join("other")), "games line.pgn", b"b").unwrap();
-        assert_eq!(folder, d.join("other/games line.pgn").display().to_string());
+        assert_eq!(folder, d.join("other").join("games line.pgn").display().to_string());
         assert!(write_new(&a, &Place::Folder("relative".into()), "x.pgn", b"c").is_err());
         assert_eq!(write_new(&a, &Place::Inside, "games line.pgn", b"1. d4 *\n").unwrap(), "games line.pgn");
         assert_eq!(write_new(&a, &Place::Inside, "games line.pgn", b"1. c4 *\n").unwrap(), "games line (2).pgn");

@@ -324,8 +324,9 @@ fn the_copy_is_kept_on_disk_in_a_folder_of_its_own_and_an_ended_runs_is_swept() 
     let left = base.join("coxswain-replace-1_deadbeef-0000000000000000");
     std::fs::create_dir(&left).unwrap();
     std::fs::write(left.join("new"), b"x").unwrap();
-    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
-    std::fs::File::open(&left).unwrap().set_modified(old).unwrap();
+    // An old folder (unix sweeps one with no lock by its age; Windows by its run having ended).
+    #[cfg(unix)]
+    std::fs::File::open(&left).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600)).unwrap();
     stage(&seen, &proposal(Change::Whole(1)), giving(b"x")).unwrap().discard();
     assert!(!left.exists());
 }
