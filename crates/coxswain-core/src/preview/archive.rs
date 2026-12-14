@@ -628,7 +628,7 @@ impl Preview for Archive {
                 BUTTONS => {
                     let start = out.buttons.len() as u32;
                     if self.waits {
-                        out.buttons.push(Button { id: LIST.into(), label: self.texts.list.as_str().into(), key: "".into(), enabled: true, prompt: "".into() });
+                        out.buttons.push(Button { id: LIST.into(), label: self.texts.list.as_str().into(), key: "".into(), enabled: true, prompt: "".into(), ..Default::default() });
                     } else if self.locked {
                         out.buttons.push(Button {
                             id: UNLOCK.into(),
@@ -636,10 +636,11 @@ impl Preview for Archive {
                             key: "".into(),
                             enabled: true,
                             prompt: self.texts.unlock_prompt.as_str().into(),
+                            ..Default::default()
                         });
                     }
                     for (id, label) in &self.app_buttons {
-                        out.buttons.push(Button { id: id.as_str().into(), label: label.as_str().into(), key: "".into(), enabled: true, prompt: "".into() });
+                        out.buttons.push(Button { id: id.as_str().into(), label: label.as_str().into(), key: "".into(), enabled: true, prompt: "".into(), ..Default::default() });
                     }
                     out.block(BUTTONS, 0, Block::Buttons { buttons: start..out.buttons.len() as u32 });
                 }
@@ -914,7 +915,7 @@ impl Preview for Comic {
                 let line = out.line([Span { text: self.texts.0.as_str().into(), ..Span::default() }]);
                 out.block(NOTE, 0, Block::Note { lines: line..line + 1 });
                 let b = out.buttons.len() as u32;
-                out.buttons.push(Button { id: UNLOCK.into(), label: self.texts.1.as_str().into(), key: "".into(), enabled: true, prompt: self.texts.2.as_str().into() });
+                out.buttons.push(Button { id: UNLOCK.into(), label: self.texts.1.as_str().into(), key: "".into(), enabled: true, prompt: self.texts.2.as_str().into(), ..Default::default() });
                 out.block(BUTTONS, 0, Block::Buttons { buttons: b..b + 1 });
             }
             Err(why) => {

@@ -92,6 +92,8 @@ pub struct Button {
     pub key: Option<Key>,
     pub enabled: bool,
     pub prompt: String,
+    /// The line its prompt starts with: the value now.
+    pub value: String,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -211,7 +213,14 @@ impl View {
                 .buttons
                 .iter()
                 .take(MOST_ITEMS)
-                .map(|b| Button { id: s(&b.id), label: s(&b.label), key: s(&b.key).parse().ok().filter(|k| preview_keys::usable(k, true)), enabled: b.enabled, prompt: s(&b.prompt) })
+                .map(|b| Button {
+                    id: s(&b.id),
+                    label: s(&b.label),
+                    key: s(&b.key).parse().ok().filter(|k| preview_keys::usable(k, true)),
+                    enabled: b.enabled,
+                    prompt: s(&b.prompt),
+                    value: s(&b.value),
+                })
                 .collect(),
             arrows: a.arrows.iter().take(MOST_ITEMS).copied().collect(),
             children: a.children.iter().take(MOST_ITEMS).copied().collect(),
@@ -755,7 +764,8 @@ impl Viewer {
         match found {
             Some(b) if !b.enabled => {}
             Some(b) if let Some(a) = coxswain_core::preview::AppAction::of(&b.id) => self.app = Some(a),
-            Some(b) if !b.prompt.is_empty() => self.typing = Some(Typing::Prompt { button: b.id, prompt: b.prompt, value: String::new() }),
+            // The prompt starts with the value now, to change, as the old views' filters did.
+            Some(b) if !b.prompt.is_empty() => self.typing = Some(Typing::Prompt { button: b.id, prompt: b.prompt, value: b.value }),
             Some(b) => self.send(Event::Press(&b.id, None)),
             None => {}
         }
@@ -1018,8 +1028,9 @@ impl Viewer {
                 let n = rows.get();
                 match (code, ch) {
                     (_, Some('s')) => self.sort(id, view.texts(columns).len() as u32, *sorted),
-                    (_, Some('/')) if *query => self.typing = Some(Typing::Query { block: id, value: String::new() }),
-                    (_, Some('n')) if *query => self.next_hit(id, rev, !key.shift, n),
+                    // The query box starts with the query now.
+                    (_, Some('/')) if query.is_some() => self.typing = Some(Typing::Query { block: id, value: query.map(|q| view.text(q).to_string()).unwrap_or_default() }),
+                    (_, Some('n')) if query.is_some() => self.next_hit(id, rev, !key.shift, n),
                     (KeyCode::Enter, _) if n > 0 => {
                         let c = self.state(id, rev).cursor;
                         self.send(Event::Pick(id, Target::Row(c)));

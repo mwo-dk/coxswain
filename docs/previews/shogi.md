@@ -57,7 +57,8 @@ can hold many, one after another.
 **Filtering and sorting** are as for chess, the same in both apps: **/** filters by player, the
 buttons above the table ask for *Years* (**y**) and *Rating at least* (**e**) and *Clear
 filters* (**c**) clears them; a click on a heading (desktop app) or **S** sorts. The choice beside
-the buttons filters by result: *Any result*, 1-0, 0-1 or ½-½.
+the buttons filters by result: *Any result*, 1-0, 0-1 or ½-½; *Result* (**r**) goes
+to the next one.
 
 **Opening a game.** **Enter** on its row (desktop app: a double-click too); in the window
 (**Alt+K**) the table has the keys at once, in the preview pane click it first (**Esc** there

@@ -307,7 +307,7 @@ What it shows, the same in both apps (the terminal app draws the pictures in hal
 |---|---|
 | The evaluation of the position on the board | The bar beside the board, White's share from the bottom (from the top when flipped), and the evaluation in the heading: *White to move · +0.35* |
 | The move shown | Under the game's parts: its evaluation, its mark and the engine's best line there: *+1.20 ? ♘xe5 dxe5* |
-| The game | A graph: White's share after each move, the move on the board marked by a line across. Each point goes to its move: a click (desktop app), or **Tab** to the graph, **←** **→** to the point (its move and evaluation show under it) and **Enter** |
+| The game | A graph: White's share after each move (light below, dark above), the move on the board marked by a line, and each marked move a tick at the bottom: red for `??`, orange for `?`, yellow for `?!`. Each point goes to its move: a click (desktop app), or **Tab** to the graph, **←** **→** to the point (its move and evaluation show under it) and **Enter** |
 | Every move | A table of the analysed moves, each with its evaluation and its mark; **Enter** on a row (desktop app: a double-click) goes to that move |
 | The marks | `?!`, `?`, `??` and `!?` after the moves in the move tree |
 | When it is done | *Stockfish 17.1: the game analysed, 5 moves marked* on the line under the view |

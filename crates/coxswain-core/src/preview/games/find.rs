@@ -81,7 +81,7 @@ impl Games {
         let line = out.line([Span { text: title, ..Span::default() }]);
         kids.push(out.block(FOUND_NOTE, 0, Block::Note { lines: line..line + 1 }));
         let columns = out.texts([Text::Borrowed(""), Text::Borrowed("")]);
-        kids.push(out.block(FOUND, self.finder.rev, Block::Table { columns, rows: Count::Exact(found.len() as u64), sorted: None, query: false }));
+        kids.push(out.block(FOUND, self.finder.rev, Block::Table { columns, rows: Count::Exact(found.len() as u64), sorted: None, query: None }));
         shares.extend([3, 15]);
     }
 

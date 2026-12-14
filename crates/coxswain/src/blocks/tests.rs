@@ -84,15 +84,16 @@ impl Preview for Demo {
                 out.pairs.push(("Event".into(), "Rocket Open".into()));
                 out.block(101, 0, B::Fields { pairs: p..p + 1 });
                 let b = out.buttons.len() as u32;
-                out.buttons.push(PB { id: "flip".into(), label: "Flip".into(), key: "f".into(), enabled: true, prompt: "".into() });
-                out.buttons.push(PB { id: "goto".into(), label: "Go to".into(), key: "n".into(), enabled: true, prompt: "Move:".into() });
-                out.buttons.push(PB { id: "cap".into(), label: "Burn".into(), key: "".into(), enabled: true, prompt: "".into() });
+                out.buttons.push(PB { id: "flip".into(), label: "Flip".into(), key: "f".into(), enabled: true, prompt: "".into(), ..PB::default() });
+                out.buttons.push(PB { id: "goto".into(), label: "Go to".into(), key: "n".into(), enabled: true, prompt: "Move:".into(), value: "e2".into(), ..PB::default() });
+                out.buttons.push(PB { id: "cap".into(), label: "Burn".into(), key: "".into(), enabled: true, prompt: "".into(), ..PB::default() });
                 out.block(102, 0, B::Buttons { buttons: b..b + 3 });
                 let kids = out.children.len() as u32;
                 out.children.extend([4, 5]);
                 out.block(103, 0, B::Split { across: true, children: kids..kids + 2, shares: 0..0 });
                 let cols = out.texts(["Name", "Fuel"]);
-                out.block(104, self.revision, B::Table { columns: cols, rows: Count::Exact(1_000_000), sorted: self.sorted, query: true });
+                let q = out.text("Ben");
+                out.block(104, self.revision, B::Table { columns: cols, rows: Count::Exact(1_000_000), sorted: self.sorted, query: Some(q) });
                 let c = out.cells.len() as u32;
                 for r in 0..3u32 {
                     for col in 0..3u32 {
@@ -159,7 +160,7 @@ impl Preview for Demo {
                 out.children.extend(std::iter::repeat_n(1, 100_000));
                 out.block(1, 0, B::Split { across: false, children: 0..100_000, shares: 0..0 });
                 let cols = out.texts(["Name"]);
-                out.block(2, 0, B::Table { columns: cols, rows: Count::Exact(3), sorted: None, query: false });
+                out.block(2, 0, B::Table { columns: cols, rows: Count::Exact(3), sorted: None, query: None });
             }
             // Lines whose ranges all name the same many spans: a small arena, copied out large.
             "alias" => {
@@ -196,7 +197,7 @@ impl Preview for Demo {
                 out.block(3, 0, B::Timeline { steps: Count::Exact(10), current: self.step });
                 let b = out.buttons.len() as u32;
                 for (id, key) in [("back", "esc"), ("save", "s"), ("next", "pagedown")] {
-                    out.buttons.push(PB { id: id.into(), label: id.into(), key: key.into(), enabled: true, prompt: "".into() });
+                    out.buttons.push(PB { id: id.into(), label: id.into(), key: key.into(), enabled: true, prompt: "".into(), ..PB::default() });
                 }
                 out.block(4, 0, B::Buttons { buttons: b..b + 3 });
             }
@@ -210,7 +211,7 @@ impl Preview for Demo {
                 out.children.extend([0, 0, 7, 1]);
                 out.block(1, 0, B::Split { across: false, children: 0..4, shares: 3..999 });
                 out.block(2, 0, B::Tabs { labels: 50..2, children: 0..4, shown: u32::MAX });
-                out.block(3, 0, B::Table { columns: 0..u32::MAX, rows: Count::Exact(u64::MAX), sorted: Some((u32::MAX, true)), query: true });
+                out.block(3, 0, B::Table { columns: 0..u32::MAX, rows: Count::Exact(u64::MAX), sorted: Some((u32::MAX, true)), query: Some(u32::MAX) });
                 out.block(4, 0, B::Grid { on: GridOn::Points, keys: GridKeys::Cursor, columns: u32::MAX, rows: u32::MAX, cells: 9..1, column_labels: 0..99, row_labels: 5..6, arrows: 0..9 });
                 out.block(5, 0, B::Tree { columns: 0..0, roots: Count::Exact(u64::MAX), sorted: None });
                 out.block(6, 0, B::Note { lines: 0..u32::MAX });
@@ -413,6 +414,10 @@ fn buttons_by_key_by_enter_and_with_a_prompt_and_menus_list_them() {
     v.focus = Some(102);
     v.key(key(KeyCode::Right), None);
     v.key(key(KeyCode::Enter), None);
+    // The line starts with the button's value now, to change.
+    assert!(screen(&mut v, 100, 30).contains("Move: e2"));
+    v.key(key(KeyCode::Backspace), None);
+    v.key(key(KeyCode::Backspace), None);
     for c in "e4".chars() {
         v.key(ch(c), None);
     }
@@ -440,6 +445,11 @@ fn a_key_a_block_takes_is_the_blocks_only_while_it_has_the_focus() {
     v.key(ch('n'), None);
     assert!(heard().iter().any(|l| l.starts_with("fetch 104 Hits")));
     assert!(!screen(&mut v, 100, 30).contains("Move:"));
+    // Its query box starts with the query the session has now.
+    v.key(ch('/'), None);
+    assert!(screen(&mut v, 100, 30).contains("Ben"));
+    v.key(key(KeyCode::Enter), None);
+    assert!(heard().contains(&"Query(Some(104), \"Ben\")".to_string()), "{:?}", heard());
     // The grid has no n: the button's, which asks for its line.
     v.focus = Some(105);
     v.key(ch('n'), None);

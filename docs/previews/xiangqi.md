@@ -68,7 +68,8 @@ The table is the chess one, without the opening columns:
 **Filtering.** The same in both apps, as for chess ([The table of games](chess.md#the-table-of-games)):
 **/** filters by player; the buttons above the table ask for *Opening or ECO* (**o**), *Years*
 (**y**) and *Rating at least* (**e**), and *Clear filters* (**c**) clears them all. The
-choice beside the buttons filters by result: *Any result*, 1-0, 0-1 or ½-½.
+choice beside the buttons filters by result: *Any result*, 1-0, 0-1 or ½-½; *Result* (**r**) goes
+to the next one.
 
 **Sorting.** Desktop: a click on a heading sorts by it, a second click reverses. Both apps: **S**
 on the table sorts by the next column, again the other way.

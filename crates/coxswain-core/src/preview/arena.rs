@@ -155,6 +155,10 @@ pub struct Button<'s> {
     pub enabled: bool,
     /// Non-empty: the app asks for a line of text first, with this prompt.
     pub prompt: Text<'s>,
+    /// The line the prompt starts with (the value now, to change); may be empty.
+    pub value: Text<'s>,
+    /// What the button does, in a sentence, for a tooltip and F1; may be empty.
+    pub tip: Text<'s>,
 }
 
 /// A node of a tree, fetched by parent and range.
@@ -225,12 +229,13 @@ pub enum Block {
     },
     /// Bytes of a file handed in, drawn as hex; the app reads them itself.
     Bytes { file: u32, range: Range<u64> },
-    /// Columns (texts) now, rows by range; sorted by (column, descending).
+    /// Columns (texts) now, rows by range; sorted by (column, descending). `query`: the user may
+    /// type a query, and this text is the query now (empty for none); none: no query.
     Table {
         columns: Range<u32>,
         rows: Count,
         sorted: Option<(u32, bool)>,
-        query: bool,
+        query: Option<u32>,
     },
     /// Columns after the label (texts), roots by range, children by parent and range.
     Tree {

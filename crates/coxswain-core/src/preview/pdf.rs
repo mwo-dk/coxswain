@@ -302,6 +302,7 @@ impl Preview for Pdf {
             key: "g".into(),
             enabled: self.pages > 1,
             prompt,
+            ..Default::default()
         });
         let buttons = out.block(BUTTONS, 0, Block::Buttons { buttons: at..at + 1 });
         let children = out.children.len() as u32;
