@@ -58,7 +58,8 @@ It fills while the file is read, a file of a million games too, as for chess.
 **Filtering.** The same in both apps, as for chess ([The table of games](chess.md#the-table-of-games)):
 **/** filters by player; the buttons above the table ask for *Opening or ECO* (**o**), *Years*
 (**y**, `1990-2000`) and *Rating at least* (**e**), and *Clear filters* (**c**) clears them all.
-The choice beside the buttons filters by result: *Any result*, 1-0, 0-1 or ½-½.
+The choice beside the buttons filters by result: *Any result*, *2-0 · 1-0*, *0-2 · 0-1* or
+*1-1 · ½-½*, each the way international draughts writes it and the way other draughts do.
 
 **Sorting.** Desktop: a click on a heading sorts by it, a second click reverses. Both apps: **S**
 on the table sorts by the next column, again the other way.
@@ -93,7 +94,7 @@ The view's parts take the keys of [Previews in blocks](blocks.md#keys), the same
 | *Variations* | **←** **→** | Goes on with the move chosen |
 | *Flip* | **f** | Turns the board round |
 | *Previous game*, *Next game* | **PgUp**, **PgDn** (while the board or the buttons have the focus) | The previous / next game of the table |
-| *Save as new PGN* | **s** | The game up to the move shown, proposed as a new file next to it and shown before it is written ([Save as new PGN](chess-play.md#save-as-new-pgn)) |
+| *Save as new PGN* | **s** | The game up to the move shown as PDN, `games line.pdn`, proposed as a new file next to it and shown before it is written ([Save as new PGN](chess-play.md#save-as-new-pgn)) |
 | *Games* | **Esc** | Back to the table |
 | **Esc** | | On a game: back to the table, as *Games*; on the table: closes the view (desktop app: in the preview pane, the keys back to the panels) |
 

@@ -1,4 +1,13 @@
 {
+ "chess.engine_no_position": "Šaha dzinējs nevar nolasīt šo pozīciju",
+ "chess.position_of": "Pozīcija {n} no {total}",
+ "chess.line_clear": "Notīrīt",
+ "chess.line_none": "Vēl nekas nav izspēlēts: vispirms izdariet gājienu (klikšķis uz figūras un tad uz lauciņa; m termināļa lietotnē)",
+ "chess.no_moves": "Šeit nevar izdarīt gājienu: partija ir beigusies",
+ "chess.review_first": "Vispirms analizējiet partiju (g)",
+ "chess.no_games": "Šeit nav partiju vai filtrs nevienu nelaiž cauri",
+ "shogi.in_hand_sente": "Sente rokā",
+ "shogi.in_hand_gote": "Gote rokā",
  "action.key_test": "Rādīt taustiņus, kā tie pienāk",
  "keytest.intro": "Nospiediet jebkuru taustiņu. Katrs tiek parādīts tāds, kāds tas sasniedz Coxswain, kā Coxswain to nolasa, un ar darbību, ko tas izpilda. Taustiņu, kas nepievieno rindu, pārtver kaut kas agrāk: terminālis, darbvirsma vai tastatūras izkārtojums. Kamēr šis ir atvērts, nekas netiek izpildīts.",
  "keytest.keys": "Divreiz Esc {verb}",

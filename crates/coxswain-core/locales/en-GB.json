@@ -1,4 +1,13 @@
 {
+ "chess.engine_no_position": "The chess engine cannot read this position",
+ "chess.position_of": "Position {n} of {total}",
+ "chess.line_clear": "Clear",
+ "chess.line_none": "Nothing played yet: play a move first (a click on a piece, then a square; m in the terminal app)",
+ "chess.no_moves": "No move can be played here: the game is over",
+ "chess.review_first": "Analyse the game first (g)",
+ "chess.no_games": "No games here, or none the filter lets through",
+ "shogi.in_hand_sente": "Sente in hand",
+ "shogi.in_hand_gote": "Gote in hand",
  "action.key_test": "Show keys as they arrive",
  "keytest.intro": "Press any key. Each one is listed as it reaches Coxswain, as Coxswain reads it, and with the action it runs. A key that adds no line is taken before it gets here: by the terminal, the desktop or the keyboard layout. Nothing runs while this is open.",
  "keytest.keys": "Esc twice {verb}",

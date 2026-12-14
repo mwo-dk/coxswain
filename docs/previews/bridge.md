@@ -53,8 +53,8 @@ buttons under *This preview*.
 
 **Filtering.** The same in both apps: **/** filters by player (in either pair); the buttons above
 the table ask for *Contract* (**o**: `3NT`, `4♥`, or a declarer), *Years* (**y**) and *Rating at
-least* (**e**), the choice beside them filters by result, and *Clear filters* (**c**) clears
-them.
+least* (**e**), and *Clear filters* (**c**) clears them. There is no result choice: a deal's
+result is its contract and tricks, which *Contract* and the table's order find.
 
 **Sorting.** Desktop: a click on a heading sorts by it, a second click reverses. Both apps: **S**
 on the table sorts by the next column, again the other way.
@@ -65,15 +65,18 @@ gives the keys back to the panels).
 
 ## A deal at the table
 
-North is at the top, South at the bottom, West and East beside. Each hand shows the cards it
-still holds, suit by suit (♠ ♥ ♦ ♣), high to low, `–` for a suit it has none of. In the middle:
-the cards of the trick you are on. The seat to lead next is marked.
+North is at the top, South at the bottom, West and East beside, each seat named with its player
+(*North Ben*). Each hand shows the cards it still holds, suit by suit (♠ ♥ ♦ ♣), high to low,
+`–` for a suit it has none of. In the middle: the cards of the trick you are on, each with the
+seat that played it (*West ♣5 · North ♣2 · East ♣A · South ♣9*). The seat to lead next is
+marked.
 
 Beside the table: the deal's tags; a note with the contract, the dealer and the vulnerability
 (*Contract 1NT by S · Dealer S · Vulnerable None*) and the tricks won (*Tricks: North–South 3 ·
 East–West 2*); the auction as a grid of four columns, West, North, East and South, as bridge
 players write it, the seats before the first call empty (`AP` is all pass); the tricks, a step a
-trick, the cards in the order they were played; the buttons. The view's title says *Board 1*.
+trick, the cards in the order they were played; the buttons. The view's title says *Board 1*,
+and the line under the view which deal of how many, *Game 3 of 24*.
 
 The view's parts take the keys of [Previews in blocks](blocks.md#keys), the same in both apps;
 **Tab** goes from part to part:

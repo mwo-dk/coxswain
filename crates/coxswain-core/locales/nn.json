@@ -1,4 +1,13 @@
 {
+ "chess.engine_no_position": "Sjakkmotoren kan ikkje lese denne stillinga",
+ "chess.position_of": "Stilling {n} av {total}",
+ "chess.line_clear": "Fjern",
+ "chess.line_none": "Ingenting spelt enno: spel først eit trekk (eit klikk på ei brikke og så på eit felt; m i terminalappen)",
+ "chess.no_moves": "Ingen trekk kan spelast her: partiet er slutt",
+ "chess.review_first": "Analyser partiet først (g)",
+ "chess.no_games": "Ingen parti her, eller ingen som filteret slepp gjennom",
+ "shogi.in_hand_sente": "Sente på handa",
+ "shogi.in_hand_gote": "Gote på handa",
  "action.key_test": "Vis tastar slik dei kjem",
  "keytest.intro": "Trykk ein kva som helst tast. Kvar tast blir vist slik han når Coxswain, slik Coxswain les han, og med handlinga han køyrer. Ein tast som ikkje gir ei linje, blir teken før han kjem hit: av terminalen, skrivebordet eller tastaturoppsettet. Ingenting køyrer medan dette er ope.",
  "keytest.keys": "Esc to gonger {verb}",

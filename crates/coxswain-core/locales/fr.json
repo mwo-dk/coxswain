@@ -1,4 +1,13 @@
 {
+ "chess.engine_no_position": "Le moteur d’échecs ne peut pas lire cette position",
+ "chess.position_of": "Position {n} sur {total}",
+ "chess.line_clear": "Effacer",
+ "chess.line_none": "Rien n’a encore été joué : jouez d’abord un coup (un clic sur une pièce, puis sur une case ; m dans l’app terminal)",
+ "chess.no_moves": "Aucun coup n’est possible ici : la partie est terminée",
+ "chess.review_first": "Analysez d’abord la partie (g)",
+ "chess.no_games": "Aucune partie ici, ou aucune ne passe le filtre",
+ "shogi.in_hand_sente": "En main de Sente",
+ "shogi.in_hand_gote": "En main de Gote",
  "action.key_test": "Montrer les touches à leur arrivée",
  "keytest.intro": "Appuyez sur n’importe quelle touche. Chacune est listée telle qu’elle arrive à Coxswain, telle que Coxswain la lit, et avec l’action qu’elle lance. Une touche qui n’ajoute aucune ligne est prise avant d’arriver ici : par le terminal, le bureau ou la disposition du clavier. Rien n’est lancé tant que ceci est ouvert.",
  "keytest.keys": "Échap deux fois {verb}",

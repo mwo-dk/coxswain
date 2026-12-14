@@ -1,4 +1,13 @@
 {
+ "chess.engine_no_position": "Die Schach-Engine kann diese Stellung nicht lesen",
+ "chess.position_of": "Stellung {n} von {total}",
+ "chess.line_clear": "Löschen",
+ "chess.line_none": "Noch nichts gespielt: spielen Sie zuerst einen Zug (Klick auf eine Figur, dann auf ein Feld; m in der Terminal-App)",
+ "chess.no_moves": "Hier ist kein Zug möglich: die Partie ist zu Ende",
+ "chess.review_first": "Analysieren Sie zuerst die Partie (g)",
+ "chess.no_games": "Keine Partien hier oder keine, die der Filter durchlässt",
+ "shogi.in_hand_sente": "Sente auf der Hand",
+ "shogi.in_hand_gote": "Gote auf der Hand",
  "action.key_test": "Tasten zeigen, wie sie ankommen",
  "keytest.intro": "Drücke eine beliebige Taste. Jede wird gezeigt, wie sie bei Coxswain ankommt, wie Coxswain sie liest und mit der Aktion, die sie ausführt. Eine Taste, die keine Zeile hinzufügt, wird vorher abgefangen: vom Terminal, vom Desktop oder von der Tastaturbelegung. Solange dies offen ist, wird nichts ausgeführt.",
  "keytest.keys": "Zweimal Esc {verb}",

@@ -602,7 +602,7 @@ fn ignored_note(engine: &str, ignored: &[(String, String)]) -> Option<String> {
 /// on screen changed).
 /// A position analysed before the same way comes from `memory` without the engine.
 pub fn analyse(program: &Program, chess: &crate::config::ChessConfig, fen: &str, stop: &dyn Fn() -> bool) -> std::io::Result<Analysis> {
-    pgn::board(&pgn::full_fen(fen)).ok_or_else(|| std::io::Error::other("no position"))?;
+    pgn::board(&pgn::full_fen(fen)).ok_or_else(|| std::io::Error::other(crate::t!("chess.engine_no_position")))?;
     let (key, settings) = (program.key(), super::memory::live(chess));
     if let Some(a) = super::memory::recall(&key, &settings, fen) {
         return Ok(a);
@@ -865,7 +865,7 @@ impl Engine {
     /// more use.
     pub fn think(&mut self, fen: &str, limit: Limit, lines: u32, stop: &dyn Fn() -> bool) -> std::io::Result<Analysis> {
         let fen = pgn::full_fen(fen);
-        let b = pgn::board(&fen).ok_or_else(|| std::io::Error::other("no position"))?;
+        let b = pgn::board(&fen).ok_or_else(|| std::io::Error::other(crate::t!("chess.engine_no_position")))?;
         let wanted = lines.clamp(1, MAX_LINES) as usize;
         // Castling in Shredder-FEN (`pgn::fen`): a Chess960 position, which the engine must be told.
         let chess960 = fen.split(' ').nth(2).is_some_and(|c| c.chars().any(|c| !"KQkq-".contains(c)));

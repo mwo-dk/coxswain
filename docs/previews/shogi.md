@@ -77,8 +77,8 @@ them, and an empty square is `・`. The files are numbered ９ to １ above the 
 to 九 beside it. The squares the last move went from and to are tinted yellow.
 
 Above the board, the pieces in hand of the side at the top (Gote, or Sente when the board is
-flipped); below it, those of the side at the bottom: each piece with its count, `–` for none.
-They turn round with the board.
+flipped); below it, those of the side at the bottom: each piece with its count, `–` for none,
+the row named *Gote in hand* or *Sente in hand*. They turn round with the board.
 
 Beside the board, as for chess ([A game on the board](chess.md#a-game-on-the-board)): the heading
 with the players and the result, the event, place and date, and *Sente (▲) to move* or *Gote (△)

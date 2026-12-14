@@ -1,4 +1,13 @@
 {
+ "chess.engine_no_position": "Xake-motorrak ezin du posizio hau irakurri",
+ "chess.position_of": "{n}. posizioa, guztira {total}",
+ "chess.line_clear": "Garbitu",
+ "chess.line_none": "Oraindik ez da ezer jokatu: egin lehen jokaldi bat (pieza bati eta gero laukiari klik; m terminaleko aplikazioan)",
+ "chess.no_moves": "Hemen ezin da jokaldirik egin: partida amaitu da",
+ "chess.review_first": "Aztertu partida lehenengo (g)",
+ "chess.no_games": "Hemen ez dago partidarik, edo iragazkiak denak baztertzen ditu",
+ "shogi.in_hand_sente": "Senteren eskuan",
+ "shogi.in_hand_gote": "Goteren eskuan",
  "action.key_test": "Erakutsi teklak iristen diren bezala",
  "keytest.intro": "Sakatu edozein tekla. Bakoitza Coxswainera iristen den bezala erakusten da, Coxswainek irakurtzen duen bezala eta exekutatzen duen ekintzarekin. Lerrorik gehitzen ez duen tekla lehenago hartzen du beste zerbaitek: terminalak, mahaigainak edo teklatuaren diseinuak. Hau irekita dagoen bitartean ez da ezer exekutatzen.",
  "keytest.keys": "Esc bi aldiz {verb}",

@@ -123,7 +123,7 @@ impl Games {
             Some(o) => o.iter().position(|&g| g == n).unwrap_or(0) as u64,
             None => n as u64,
         };
-        self.open_game(row, n)?;
+        self.open_game(row, n, 0)?;
         Ok(Next::View)
     }
 }

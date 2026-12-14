@@ -29,12 +29,15 @@ pub struct Archived {
 }
 
 /// The archive `path` is inside (a path through it, or a copy `archive::peek` made of a file
-/// in it); none for a file on the disk, whose new file goes beside it with no question.
-pub fn archived(path: &Path) -> Option<Archived> {
-    let from = crate::archive::peeked_from(path).or_else(|| (!path.exists()).then(|| path.to_path_buf()))?;
-    let (archive, inner) = crate::archive::split(&from)?;
+/// in it); none for a file on the disk, whose new file goes beside it with no question. An
+/// error when the archive it came from is gone, as before: nothing is ever saved into the
+/// cache beside the copy instead.
+pub fn archived(path: &Path) -> Result<Option<Archived>, String> {
+    let from = crate::archive::peeked_from(path).or_else(|| (!path.exists()).then(|| path.to_path_buf()));
+    let Some(from) = from else { return Ok(None) };
+    let (archive, inner) = crate::archive::split(&from).ok_or_else(|| crate::t!("chess.save_archive_gone"))?;
     let writable = !crate::archive::read_only(&archive) && !crate::archive::nested(&archive, &inner, false);
-    Some(Archived { archive, inner, writable })
+    Ok(Some(Archived { archive, inner, writable }))
 }
 
 /// `name` with ` 2`, ` 3` … before its ending for the `n`th try: `games line.pgn`, `games line 2.pgn`.
@@ -48,9 +51,13 @@ fn numbered(name: &str, n: u32) -> String {
     }
 }
 
-/// A name a new file may have: one name, no separator, no `..`, nothing to hide.
+/// A name a new file may have: one name, no separator, no `..`, nothing to hide; on any system
+/// none that Windows reads as a drive (`C:x`), a stream (`a:b`) or a device (`CON`, `nul.txt`).
 fn sane(name: &str) -> bool {
-    !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\']) && !name.chars().any(char::is_control)
+    let stem = name.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.as_bytes()[3].is_ascii_digit() && stem.as_bytes()[3] != b'0');
+    !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\', ':']) && !name.chars().any(char::is_control) && !device
 }
 
 /// Writes `bytes` as a new file named `name` (or the first free `name 2` …) in `dir`, never
@@ -119,7 +126,7 @@ mod tests {
         assert_eq!(write_in(&d, "games line.pgn", b"a").unwrap(), d.join("games line.pgn"));
         assert_eq!(write_in(&d, "games line.pgn", b"b").unwrap(), d.join("games line 2.pgn"));
         assert_eq!(std::fs::read(d.join("games line.pgn")).unwrap(), b"a");
-        for bad in ["", "..", "a/b", "a\\b", "a\nb"] {
+        for bad in ["", "..", "a/b", "a\\b", "a\nb", "C:x.pgn", "a:b", "CON", "nul.txt", "com1.pgn", "Lpt9", "aux .pgn"] {
             assert!(write_in(&d, bad, b"x").is_err(), "{bad:?}");
         }
         assert_eq!(numbered("x", 3), "x 3");
@@ -136,8 +143,8 @@ mod tests {
         let zip = d.join("games.zip");
         crate::archive::create(&zip, &[games.clone()]).unwrap();
         std::fs::remove_file(&games).unwrap();
-        assert!(archived(&d.join("other")).is_none(), "a folder on the disk is in no archive");
-        let a = archived(&zip.join("games.pgn")).unwrap();
+        assert!(archived(&d.join("other")).unwrap().is_none(), "a folder on the disk is in no archive");
+        let a = archived(&zip.join("games.pgn")).unwrap().unwrap();
         assert_eq!((a.archive.as_path(), a.inner.as_str(), a.writable), (zip.as_path(), "games.pgn", true));
         let beside = write_new(&a, &Place::Beside, "games line.pgn", b"a").unwrap();
         assert_eq!(beside, d.join("games line.pgn").display().to_string());
@@ -148,6 +155,17 @@ mod tests {
         assert_eq!(write_new(&a, &Place::Inside, "games line.pgn", b"1. c4 *\n").unwrap(), "games line 2.pgn");
         assert_eq!(crate::archive::head(&zip.join("games line.pgn"), 100).unwrap().0, b"1. d4 *\n");
         assert_eq!(crate::archive::head(&zip.join("games.pgn"), 100).unwrap().0, b"1. e4 *\n");
+        // Names that are fine stay fine.
+        for good in ["games line.pgn", "console.pgn", "com.pgn", "COM0.pgn"] {
+            assert!(sane(good), "{good}");
+        }
+
+        // The archive gone: an error, and nothing in the cache beside the copy, as before.
+        let copy = crate::archive::peek(&zip.join("games.pgn")).unwrap();
+        std::fs::remove_file(&zip).unwrap();
+        assert!(archived(&copy).is_err());
+        assert!(write_new(&a, &Place::Beside, "games line.pgn", b"x").is_err());
+        assert!(!copy.with_file_name("games line.pgn").exists());
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -160,7 +178,7 @@ mod tests {
         std::fs::write(&mbox, "From a@example.com Mon Sep 28 10:00:00 2026\nFrom: a@example.com\nSubject: x\n\nbody\n\n").unwrap();
         let (list, _) = crate::archive::list(&mbox, 10).unwrap();
         let copy = crate::archive::peek(&mbox.join(&list[0].name)).unwrap();
-        let a = archived(&copy).unwrap();
+        let a = archived(&copy).unwrap().unwrap();
         assert!(!a.writable);
         assert!(write_new(&a, &Place::Inside, "x line.pgn", b"x").is_err());
         assert!(write_new(&a, &Place::Beside, "x line.pgn", b"x").is_ok());

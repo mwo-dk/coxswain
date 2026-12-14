@@ -3,12 +3,12 @@
 //! and the tricks won as a `note`. Reading only, as before: bragd-boards has no bridge, so the
 //! deal is the games table's (`chess::games::Library::game`, `bragd_gamefiles::bridge`).
 
-use super::{BUTTONS, Games, HEADER, Listing, MOVES, ROOT};
+use super::{BUTTONS, Games, HEADER, MOVES, ROOT};
 use crate::bridge::{Card, State};
 use crate::chess;
 use crate::preview::{Arena, Block, Button, Cell, Count, Error, Event, GridKeys, GridOn, Marks, Next, Span, Step, Target, Text};
 
-const TABLE_GRID: u32 = 20;
+pub(super) const TABLE_GRID: u32 = 40;
 const TRICKS: u32 = 21;
 const AUCTION: u32 = 22;
 
@@ -37,7 +37,6 @@ pub(super) struct Deal {
     /// The table now, from the trick's node (`State::text`), and as the cells show it.
     state: State,
     hands: [String; 4],
-    trick: String,
     won: String,
     /// The auction's calls as cells (`text:1♣`), from West's column, the seats before the
     /// first call left empty; and the contract and facts line.
@@ -61,7 +60,7 @@ impl Deal {
         if level > 0 {
             about = format!("{} · {about}", crate::t!("bridge.contract", "contract" => contract, "declarer" => tag("Declarer")));
         }
-        let mut d = Deal { number, row, game, tricks, step: 0, state: State::default(), hands: Default::default(), trick: String::new(), won: String::new(), calls, about };
+        let mut d = Deal { number, row, game, tricks, step: 0, state: State::default(), hands: Default::default(), won: String::new(), calls, about };
         d.go(0);
         d
     }
@@ -77,8 +76,13 @@ impl Deal {
         self.tricks.len() as u64 + 1
     }
 
+    /// The main line's tricks, in order.
+    pub(super) fn tricks(&self) -> &[u32] {
+        &self.tricks
+    }
+
     /// The table after trick `step` (0: the deal).
-    fn go(&mut self, step: u32) -> bool {
+    pub(super) fn go(&mut self, step: u32) -> bool {
         let step = step.min(self.tricks.len() as u32);
         if step == self.step && !self.hands[0].is_empty() {
             return false;
@@ -92,7 +96,6 @@ impl Deal {
         for (seat, hand) in self.hands.iter_mut().enumerate() {
             *hand = shown_hand(&self.state.hands[seat]);
         }
-        self.trick = self.state.trick.iter().map(|(_, c)| c.shown()).collect::<Vec<_>>().join(" ");
         self.won = crate::t!("bridge.tricks", "ns" => self.state.won[0], "ew" => self.state.won[1]);
         true
     }
@@ -130,13 +133,26 @@ impl Games {
         for (i, seat) in SEATS.iter().enumerate() {
             let cell = match seat {
                 Some(s) => Cell { symbol: Text::Borrowed(&d.hands[*s]), marks: if d.state.leader == Some(*s) { Marks::LAST } else { Marks::NONE }, ..Cell::default() },
-                None if i == 4 => Cell { symbol: out.make(format_args!("text:{}", d.trick)), ..Cell::default() },
+                // Who played which card of the trick, as the old table placed each at its seat.
+                None if i == 4 => {
+                    let trick = d.state.trick.iter().map(|&(seat, c)| format!("{} {}", t.seats[seat % 4], c.shown())).collect::<Vec<_>>().join(" · ");
+                    Cell { symbol: out.make(format_args!("text:{trick}")), ..Cell::default() }
+                }
                 None => Cell::default(),
             };
             out.cells.push(cell);
         }
-        let column_labels = out.texts([t.seats[3].as_str(), "", t.seats[1].as_str()]);
-        let row_labels = out.texts([t.seats[0].as_str(), "", t.seats[2].as_str()]);
+        // Each seat with its player, as before: "North Ben".
+        let seat = |out: &mut Arena<'s>, i: usize| {
+            let tag = ["North", "East", "South", "West"][i];
+            match d.game.tag(tag).map(str::trim).filter(|v| !v.is_empty() && *v != "#" && *v != "?") {
+                Some(name) => out.make(format_args!("{} {name}", t.seats[i])),
+                None => Text::Borrowed(t.seats[i].as_str()),
+            }
+        };
+        let (west, east, north, south) = (seat(out, 3), seat(out, 1), seat(out, 0), seat(out, 2));
+        let column_labels = out.texts([west, Text::Borrowed(""), east]);
+        let row_labels = out.texts([north, Text::Borrowed(""), south]);
         let grid = out.block(
             TABLE_GRID,
             0,
@@ -180,7 +196,13 @@ impl Games {
         out.shares.extend([55, 45]);
         out.blocks[root as usize].block = Block::Split { across: true, children: k..k + 2, shares: sh..sh + 2 };
         out.head.title = out.make(format_args!("{}", crate::t!("bridge.board_n", "n" => d.game.tag("Board").unwrap_or("?"))));
-        out.head.busy = !self.count_exact();
+        out.head.busy = !self.count_exact() || self.loading.is_some();
+        // Which deal of how many, as before.
+        let n = d.row.saturating_add(1);
+        out.head.status = match &self.said {
+            Some(said) => out.make(format_args!("{said} · {}", crate::t!("chess.game_of", "n" => n, "total" => self.count().get()))),
+            None => out.make(format_args!("{}", crate::t!("chess.game_of", "n" => n, "total" => self.count().get()))),
+        };
         out.state.extend_from_slice(format!("{} {}", d.number, d.step).as_bytes());
     }
 
@@ -195,23 +217,5 @@ impl Games {
             _ => return None,
         };
         Some(Ok(if d.go(to) { Next::View } else { Next::Same }))
-    }
-
-    /// Opens deal `number`, at table row `row`.
-    pub(super) fn open_deal(&mut self, row: u64, number: u32) -> Result<(), Error> {
-        let Listing::Games(l) = &self.listing else { return Ok(()) };
-        let game = l.game(number)?;
-        let d = Deal::open(number, row, game);
-        self.line.clear();
-        self.line.extend_from_slice(&d.tricks);
-        self.line_rev = self.line_rev.wrapping_add(1);
-        self.deal = Some(d);
-        Ok(())
-    }
-
-    pub(super) fn deal_go(&mut self, step: u32) {
-        if let Some(d) = &mut self.deal {
-            d.go(step);
-        }
     }
 }

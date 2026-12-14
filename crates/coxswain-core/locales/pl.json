@@ -1,4 +1,13 @@
 {
+ "chess.engine_no_position": "Silnik szachowy nie może odczytać tej pozycji",
+ "chess.position_of": "Pozycja {n} z {total}",
+ "chess.line_clear": "Wyczyść",
+ "chess.line_none": "Nic jeszcze nie zagrano: najpierw zagraj ruch (kliknięcie bierki, a potem pola; m w aplikacji terminalowej)",
+ "chess.no_moves": "Nie można tu zagrać żadnego ruchu: partia jest zakończona",
+ "chess.review_first": "Najpierw przeanalizuj partię (g)",
+ "chess.no_games": "Brak tu partii albo filtr żadnej nie przepuszcza",
+ "shogi.in_hand_sente": "Sente w ręce",
+ "shogi.in_hand_gote": "Gote w ręce",
  "action.key_test": "Pokaż klawisze tak, jak przychodzą",
  "keytest.intro": "Naciśnij dowolny klawisz. Każdy jest pokazany tak, jak dociera do Coxswain, jak Coxswain go odczytuje, oraz z akcją, którą uruchamia. Klawisz, który nie dodaje wiersza, zostaje przechwycony wcześniej: przez terminal, pulpit lub układ klawiatury. Gdy to okno jest otwarte, nic nie jest uruchamiane.",
  "keytest.keys": "Dwa razy Esc {verb}",

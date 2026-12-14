@@ -184,8 +184,9 @@ pub enum GridKeys {
     #[default]
     Cursor,
     /// They walk the session's line, as a game's board has them: ← → `Step::By(∓1)`, Home and
-    /// End `Step::First` and `Step::Last`, ↑ ↓ `Step::Aside(∓1)` (another variation). No cursor
-    /// is drawn; a click still picks a cell. A session with a play or place mode switches the
+    /// End `Step::First` and `Step::Last`, ↑ ↓ `Step::Aside(∓1)` (another variation), Enter
+    /// `Pick(grid, Target::Item(0))` (the position shown picked: a game plays the engine line
+    /// stepped through). No cursor is drawn; a click still picks a cell. A session with a play or place mode switches the
     /// grid to `Cursor` for it (a button), and back.
     Step,
 }
