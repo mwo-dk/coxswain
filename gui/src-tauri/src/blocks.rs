@@ -142,8 +142,12 @@ struct Out<'a, 'b> {
 }
 
 impl Out<'_, '_> {
-    /// The path of file `file` when `start..end` is the whole of it, on disk.
+    /// The path of file `file` when `start..end` is the whole of it, on disk: for built-in code
+    /// alone (`trusted`); a plugin's files reach the page by ranges.
     fn whole(&self, file: u32, start: u64, end: u64) -> Option<String> {
+        if !self.trusted {
+            return None;
+        }
         match self.files.source(file)? {
             p::Source::Path(path) if start == 0 && self.files.size(file).ok() == Some(end) => Some(path.to_string_lossy().into_owned()),
             _ => None,

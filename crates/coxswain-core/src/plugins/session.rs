@@ -468,6 +468,7 @@ fn target_of(t: &w::Target) -> Target {
 fn event_to(e: Event<'_>) -> w::Event {
     match e {
         Event::Pick(b, t) => w::Event::Pick((b, target_to(t))),
+        Event::Point(..) => unreachable!("answered by `event` without the plugin"),
         Event::Press(id, text) => w::Event::Press((id.to_string(), text.map(String::from))),
         Event::Choose(id, n) => w::Event::Choose((id.to_string(), n)),
         Event::Answer(a) => w::Event::Answer(a),
@@ -617,6 +618,7 @@ fn write_view<'s>(v: &'s w::View, out: &mut Arena<'s>) {
                     key: Text::Borrowed(&b.key),
                     enabled: b.enabled,
                     prompt: Text::Borrowed(&b.prompt),
+                    tip: Text::Borrowed(""),
                 }));
                 Block::Buttons { buttons: start..out.buttons.len() as u32 }
             }
@@ -660,6 +662,10 @@ fn write_view<'s>(v: &'s w::View, out: &mut Arena<'s>) {
         busy: v.busy,
         ask: v.ask.as_ref().zip(options).map(|(a, options)| crate::preview::Ask { question: Text::Borrowed(&a.question), options }),
         status: Text::Borrowed(&v.status),
+        // The contract gives a plugin no reveal and no follow (#1358's are the built-ins').
+        reveal: 0,
+        cursor: None,
+        follow: false,
     };
 }
 
@@ -821,6 +827,10 @@ impl Preview for Live {
     }
 
     fn event(&mut self, event: Event<'_>) -> Result<Next, Error> {
+        // Sent only to a view that asks for it (`Head::follow`), which a plugin's never does.
+        if let Event::Point(..) = event {
+            return Ok(Next::Same);
+        }
         // Only the user's own acts fill the fuel store and may ask the user anything; a tick, and
         // a message the web frame's own script sends, are not. A tick costs at least a twentieth
         // of a call's fuel, so a busy view that answers cheaply still empties the store.
