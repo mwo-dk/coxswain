@@ -6,8 +6,9 @@
   import Rows from "./Rows.svelte";
   import Block from "./Block.svelte";
   import { t } from "./i18n.svelte.js";
-  import { keyString } from "./lib.js";
-  import { CHUNK, chunksFor, keyAct, tintClass, nextSort, symbol, markClasses, countText, treeList, hexLines, unbase64 } from "./blocks.js";
+  import { keyString, invoke } from "./lib.js";
+  import { ui } from "./app.svelte.js";
+  import { CHUNK, chunksFor, keyAct, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, hexLines, unbase64 } from "./blocks.js";
 
   /** `depth`: how deep in containers and pages; past `MAX_DEPTH` nothing more is drawn. */
   let { view, index, ctx, depth = 0 } = $props();
@@ -283,6 +284,23 @@
   /** A grid's cells start past its labels: every item is placed, so the arrows can lie over them. */
   const gx = $derived(b?.row_labels?.length ? 1 : 0);
   const gy = $derived(b?.column_labels?.length ? 1 : 0);
+  /** A grid drawn as a game's board (`boardOf`), in the board colours of `[chess] board` for
+   *  the theme (chess_looks, as the games view had them): light and dark squares, or a shogi or
+   *  xiangqi board's wood and ink. */
+  const board = $derived(b?.type === "grid" ? boardOf(b.cells) : "");
+  let looks = $state(null);
+  $effect(() => {
+    if (!board || board === "cards") return;
+    const theme = ui.theme;
+    // Settings saved: the board as they say now.
+    void ui.cfg;
+    invoke("chess_looks", { theme }).then(
+      (l) => (looks = l),
+      () => (looks = null),
+    );
+  });
+  const wood = $derived(board === "shogi" || board === "xiangqi");
+  const colours = $derived(looks?.colours ?? (wood ? ["#e8c88a", "#5a4020"] : ["#eeeed2", "#769656"]));
   const scale = $derived(b?.type === "picture" && b?.width ? Math.min(1, (width || b?.width) / b?.width) : 1);
 </script>
 
@@ -375,16 +393,39 @@
         </Rows>
       {/if}
     {:else if b.type === "grid"}
-      <div class="grid" class:points={b.points} style:grid-template-columns="{b.row_labels.length ? 'auto ' : ''}repeat({b.columns}, 2.4em)">
+      <div class="grid {board}" class:points={b.points} style:--light={colours[0]} style:--dark={colours[1]} style:grid-template-columns="{b.row_labels.length ? 'auto ' : ''}repeat({b.columns}, {board === 'cards' ? 'auto' : 'var(--cell)'})">
         {#if b.column_labels.length}
           {#each b.column_labels as l, j (j)}<span class="glabel" style:grid-row="1" style:grid-column={j + 1 + gx}>{l}</span>{/each}
+        {/if}
+        {#if board === "xiangqi" && b.points}
+          <!-- Under the points: the board's lines, the river only the edge files cross, the
+               palaces' diagonals. -->
+          <svg class="xq" viewBox="0 0 {b.columns} {b.rows}" preserveAspectRatio="none" aria-hidden="true"
+            style:grid-column="{1 + gx} / span {b.columns}" style:grid-row="{1 + gy} / span {b.rows}">
+            {#each Array.from({ length: b.rows }) as _, y (y)}<line x1="0.5" y1={y + 0.5} x2={b.columns - 0.5} y2={y + 0.5} />{/each}
+            {#each Array.from({ length: b.columns }) as _, x (x)}
+              {#if x === 0 || x === b.columns - 1 || b.rows !== 10}<line x1={x + 0.5} y1="0.5" x2={x + 0.5} y2={b.rows - 0.5} />
+              {:else}<line x1={x + 0.5} y1="0.5" x2={x + 0.5} y2="4.5" /><line x1={x + 0.5} y1="5.5" x2={x + 0.5} y2="9.5" />{/if}
+            {/each}
+            {#if b.columns === 9 && b.rows === 10}
+              {#each [[3, 0, 5, 2], [5, 0, 3, 2], [3, 7, 5, 9], [5, 7, 3, 9]] as [x1, y1, x2, y2], k (k)}<line class="thin" x1={x1 + 0.5} y1={y1 + 0.5} x2={x2 + 0.5} y2={y2 + 0.5} />{/each}
+              <text x="2.5" y="5.17" text-anchor="middle">楚 河</text>
+              <text x="6.5" y="5.17" text-anchor="middle">漢 界</text>
+            {/if}
+          </svg>
         {/if}
         {#each Array.from({ length: b.rows }) as _, r (r)}
           {#if b.row_labels.length}<span class="glabel" style:grid-row={r + 1 + gy} style:grid-column="1">{b.row_labels[r]}</span>{/if}
           {#each Array.from({ length: b.columns }) as _, c (c)}
             {@const x = b.cells[r * b.columns + c]}
             {@const s = symbol(x?.[0])}
-            <button class="gcell {markClasses(x?.[1] ?? 0)} {tintClass(x?.[2])}" style:grid-row={r + 1 + gy} style:grid-column={c + 1 + gx} class:dark={!b.points && (r + c) % 2 === 1} class:cur={cell[0] === c && cell[1] === r} tabindex="-1" aria-label={x?.[0] ?? ""} onclick={(ev) => (el.focus(), (cell = [c, r]), ctx.pick(b.id, { cell: [c, r] }, ev.currentTarget))}><span class={s.cls}>{s.text}</span></button>
+            <button class="gcell {markClasses(x?.[1] ?? 0)} {tintClass(x?.[2])}" style:grid-row={r + 1 + gy} style:grid-column={c + 1 + gx} class:dark={!b.points && (r + c) % 2 === 1} class:occupied={s.src || s.cls.startsWith("stone")} class:cur={cell[0] === c && cell[1] === r} tabindex="-1" title={s.tip} aria-label={s.tip ?? x?.[0] ?? ""} onclick={(ev) => (el.focus(), (cell = [c, r]), ctx.pick(b.id, { cell: [c, r] }, ev.currentTarget))}>
+              {#if s.src}<img class="art" class:turn={s.turn} src={s.src} alt={s.text} draggable="false" />
+              {:else if board === "cards"}
+                {@const cw = cardWords(s.text)}
+                <span class="words" class:lines={cw.lines}>{#each cw.words as w, k (k)}<span class:red={w.red}>{w.t}</span>{/each}</span>
+              {:else}<span class={s.cls}>{s.text}</span>{/if}
+            </button>
           {/each}
         {/each}
         {#if b.arrows.length}
@@ -467,23 +508,54 @@
   .region:hover, .region:focus-visible, .region.selected { outline: 2px solid var(--accent-bg); }
   .steps, .buttons { display: flex; gap: 0.4em; align-items: center; flex-wrap: wrap; }
   .page { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
-  .grid { display: grid; width: max-content; border: 1px solid var(--border-fg); }
-  .gcell { all: unset; width: 2.4em; height: 2.4em; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  .grid { --cell: 2.4em; display: grid; width: max-content; border: 1px solid var(--border-fg); }
+  .grid.chess, .grid.draughts, .grid.shogi, .grid.xiangqi { --cell: 3em; }
+  .gcell { all: unset; position: relative; width: var(--cell); height: var(--cell); display: flex; align-items: center; justify-content: center; cursor: pointer; }
   .gcell.dark { background: color-mix(in srgb, currentColor 15%, transparent); }
   .grid.points .gcell { background: linear-gradient(currentColor, currentColor) center / 1px 100% no-repeat, linear-gradient(currentColor, currentColor) center / 100% 1px no-repeat; }
+  /* The games' boards, as the games view drew them: squares in the `[chess] board` colours; a
+     shogi board of wood with lines of ink; a xiangqi board of wood, its lines drawn under the
+     points. */
+  .grid.chess .gcell, .grid.draughts .gcell { background: var(--light); }
+  .grid.chess .gcell.dark, .grid.draughts .gcell.dark { background: var(--dark); }
+  .grid.shogi { gap: 1px; background: var(--dark); border-color: var(--dark); }
+  .grid.shogi .gcell, .grid.shogi .glabel { background: var(--light); color: var(--dark); }
+  .grid.xiangqi { background: var(--light); color: var(--dark); }
+  .grid.xiangqi .gcell { background: none; }
+  .xq { pointer-events: none; width: 100%; height: 100%; stroke: var(--dark); stroke-width: 0.04; fill: var(--dark); }
+  .xq .thin { stroke-width: 0.03; }
+  .xq text { stroke: none; font-size: 0.5px; }
+  .art { position: relative; width: 100%; height: 100%; display: block; }
+  .grid.xiangqi .art { width: 92%; height: 92%; }
+  .art.turn { transform: rotate(180deg); }
+  /* Draughts: an empty dark square's number, small in its corner. */
+  .grid.draughts .code { position: absolute; left: 0.3em; top: 0.15em; font-size: 0.6em; color: var(--light); }
+  /* A bridge table and an auction: cells as wide as their text, hearts and diamonds red. */
+  .grid.cards .gcell { width: auto; height: auto; min-width: 2.4em; min-height: 1.6em; padding: 0.2em 0.5em; justify-content: flex-start; }
+  .words { position: relative; display: inline-flex; flex-wrap: wrap; gap: 0 0.4em; font-variant-numeric: tabular-nums; }
+  .words.lines { flex-direction: column; }
+  .red { color: #e0303f; }
+  /* What a cell is marked with, over its square and under its piece: a tint, a hit, the last
+     move (yellow), the selection (blue), as the games view drew them. */
+  .gcell::before { content: ""; position: absolute; inset: 0; background: var(--hl, transparent); pointer-events: none; }
+  .grid.points .gcell::before { border-radius: 50%; }
+  .gcell > :global(*) { position: relative; }
   .gcell.cur { box-shadow: inset 0 0 0 2px var(--cursor-bg); }
-  .gcell.selected { background: var(--accent-bg); color: var(--accent-fg); }
-  .gcell.target::after { content: "•"; position: absolute; opacity: 0.6; }
-  .gcell.last { box-shadow: inset 0 0 0 2px var(--git-modified-fg); }
+  /* A target: a dot on an empty square, a ring round a piece it takes. */
+  .gcell.target::after { content: ""; position: absolute; width: 30%; height: 30%; border-radius: 50%; background: rgb(0 0 0 / 0.3); pointer-events: none; }
+  .gcell.target.occupied::after { width: 90%; height: 90%; box-sizing: border-box; background: none; border: calc(var(--cell) * 0.07) solid rgb(0 0 0 / 0.35); }
   .gcell.alert { color: var(--st-red); }
   .glabel { display: flex; align-items: center; justify-content: center; color: var(--hidden-fg); font-size: 0.8em; padding: 0 0.3em; }
   .arrows { pointer-events: none; width: 100%; height: 100%; stroke: var(--accent-bg); stroke-width: 0.08; opacity: 0.8; }
   /* A colour the file's author drew (a PGN's [%csl] squares and [%cal] arrows), in the theme's
-     colours: under the cell, or the arrow's own. */
-  .gcell.tint-green { background: color-mix(in srgb, var(--git-added-fg) 45%, transparent); }
-  .gcell.tint-red { background: color-mix(in srgb, var(--st-red) 45%, transparent); }
-  .gcell.tint-yellow { background: color-mix(in srgb, var(--st-yellow) 45%, transparent); }
-  .gcell.tint-blue { background: color-mix(in srgb, var(--directory-fg) 45%, transparent); }
+     colours: over the cell, or the arrow's own. */
+  .gcell.tint-green { --hl: color-mix(in srgb, var(--git-added-fg) 45%, transparent); }
+  .gcell.tint-red { --hl: color-mix(in srgb, var(--st-red) 45%, transparent); }
+  .gcell.tint-yellow { --hl: color-mix(in srgb, var(--st-yellow) 45%, transparent); }
+  .gcell.tint-blue { --hl: color-mix(in srgb, var(--directory-fg) 45%, transparent); }
+  .gcell.hit { --hl: color-mix(in srgb, var(--search-hit-fg) 30%, transparent); }
+  .gcell.last { --hl: rgb(246 224 90 / 0.45); }
+  .gcell.selected { --hl: rgb(90 160 246 / 0.5); }
   .arrows .tint-green { stroke: var(--git-added-fg); }
   .arrows .tint-red { stroke: var(--st-red); }
   .arrows .tint-yellow { stroke: var(--st-yellow); }
