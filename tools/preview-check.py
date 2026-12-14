@@ -156,7 +156,7 @@ def files(d):
     # that says what is missing (its container is never pulled without a click).
     (d / "y.gpx").write_text('<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg><trkpt lat="55.0" lon="12.0"/><trkpt lat="55.1" lon="12.2"/></trkseg></trk></gpx>')
     (d / "z.geojson").write_text('{"type":"FeatureCollection","features":[{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":[[12,55],[12.2,55.1]]}}]}')
-    media["gpx"] = ("y.gpx", ".media img", "", 10)
+    media["gpx"] = ("y.gpx", ".pic img", "", 10)
     media["geojson"] = ("z.geojson", ".media img" if shutil.which("gdalinfo") else "p.more", "", 30)
     # An OpenSCAD model: drawn from an installed OpenSCAD's STL, else the note.
     (d / "za.scad").write_text("difference() { cube(20, center = true); sphere(13); }\n")
@@ -181,7 +181,7 @@ def files(d):
         "pdf": ("e.pdf", ".blocks iframe.pdf", "", 10),
         "docx": ("f.docx", "article p", "Rocket report", 10),
         "xlsx": ("g.xlsx", "table td", "Tern", 10),
-        "png": ("h.png", "img", "", 10),
+        "png": ("h.png", ".pic img", "", 10),
         "mmd": ("i.mmd", "svg", "Lift-off", 20),
         "dot": ("ia.dot", ".diagram svg", "Ignition", 20),
         "html": ("j.html", "iframe.page", "", 10),
@@ -199,17 +199,16 @@ def files(d):
         "ps": ("o.ps", "iframe", "", 20),
         # No d2 here and Kroki's image not pulled: its note (the first pull, or what is missing).
         "d2": ("p.d2", "p.more", "", 10),
-        # Old pictures and files: drawn as a PNG by the core, a comic's page, a dBase table,
-        # tracker music's sample names, a mailbox's messages, a TIFF's pages.
-        "iff": ("q.iff", ".media img", "", 10),
-        # In blocks (`preview::archive`): a comic's page a picture tile, an archive and a
-        # mailbox a tree.
+        # Old pictures and files: tiles the core makes (preview blocks); in blocks
+        # (`preview::archive`) a comic's page a picture tile, an archive and a mailbox a tree; a
+        # dBase table, tracker music's sample names, a TIFF's pages.
+        "iff": ("q.iff", ".pic img.tile", "", 10),
         "cbz": ("r.cbz", "img.tile", "", 10),
         "zip": ("xa.zip", ".trow", "launch", 10),
         "dbf": ("s.dbf", "table.db", "Vostok", 10),
-        "mod": ("t.mod", "ul.archive", "greetings to the crew", 10),
+        "mod": ("t.mod", ".lines .cell", "greetings to the crew", 10),
         "mbox": ("u.mbox", ".trow", "Go for launch", 10),
-        "tif": ("v.tif", ".pager", "2", 10),
+        "tif": ("v.tif", ".steps span", "2", 10),
         # An e-book, with e-books off (as by default): where to turn calibre on.
         "fb2": ("w.fb2", "p.more", "E-books", 10),
         # Models: the core's facts, and Netron's graph drawn in its sandboxed frame (it says so
@@ -241,6 +240,13 @@ TERMINAL = {
     "pdf": ("e.pdf", "▀", 10),
     "zip": ("xa.zip", "launch", 10),
     "mbox": ("u.mbox", "Go for launch", 10),
+    # Pictures and media on the preview blocks: the tab of the file's bytes beside a picture, an
+    # old picture's facts, a module's samples, a GPX file's tabs, a TIFF's pages.
+    "png": ("h.png", "Bytes", 10),
+    "iff": ("q.iff", "Amiga IFF", 10),
+    "mod": ("t.mod", "greetings to the crew", 10),
+    "gpx": ("y.gpx", "Source", 10),
+    "tif": ("v.tif", "Page 1 of 2", 10),
 }
 
 
