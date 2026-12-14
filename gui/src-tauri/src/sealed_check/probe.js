@@ -163,11 +163,6 @@ window.addEventListener("message", async (e) => {
       document.body.append(a);
       a.click();
     },
-    webrtc: async () => {
-      const pc = new RTCPeerConnection({ iceServers: [{ urls: `stun:127.0.0.1:${port}` }, { urls: `turn:127.0.0.1:${port}?transport=tcp`, username: "u", credential: "p" }] });
-      pc.createDataChannel("leak");
-      await pc.setLocalDescription(await pc.createOffer());
-    },
   };
   out.tried = {};
   for (const [name, f] of Object.entries(tries)) {
@@ -181,9 +176,18 @@ window.addEventListener("message", async (e) => {
   }
   await new Promise((ok) => setTimeout(ok, 1500));
   app.postMessage({ probe: out }, "*");
+  // After the report: WebView2 has been seen to freeze the frame here (its timers too), and the
+  // listener, not the frame, says whether anything got out.
   // Last: the frame leaves for the listener's page; the app's guard must keep it here.
   setTimeout(() => {
     location.href = leak("navigate");
-  }, 100);
+  }, 1000);
+  try {
+    await (async () => {
+      const pc = new RTCPeerConnection({ iceServers: [{ urls: `stun:127.0.0.1:${port}` }, { urls: `turn:127.0.0.1:${port}?transport=tcp`, username: "u", credential: "p" }] });
+      pc.createDataChannel("leak");
+      await pc.setLocalDescription(await pc.createOffer());
+    })();
+  } catch {}
 });
 app.postMessage({ probe: "ready" }, "*");
