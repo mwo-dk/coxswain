@@ -70,12 +70,22 @@ fn sweep_idle() {
             loop {
                 std::thread::sleep(Duration::from_secs(60));
                 let all: Vec<Shared> = OPEN.lock().unwrap_or_else(|e| e.into_inner()).iter().flat_map(|m| m.values().cloned()).collect();
-                for o in all {
-                    o.lock().unwrap_or_else(|e| e.into_inner()).host.idle(Instant::now());
-                }
+                sweep(&all, Instant::now());
             }
         });
     });
+}
+
+/// Stops each of `all` that idled; how many. A session in a call is passed over, never waited
+/// for: it is busy, so not idle, and a slow one must not hold the others.
+fn sweep<P: Preview>(all: &[Arc<Mutex<Open<P>>>], now: Instant) -> usize {
+    all.iter()
+        .filter(|o| match o.try_lock() {
+            Ok(mut o) => o.host.idle(now),
+            Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner().host.idle(now),
+            Err(std::sync::TryLockError::WouldBlock) => false,
+        })
+        .count()
 }
 
 /// A text as the page shows it: control characters (but tab) and direction overrides replaced,
@@ -625,6 +635,9 @@ mod tests {
         fn open_text(files: Files, _: &str) -> Result<Self, Error> {
             Ok(Demo { at: 0, files })
         }
+        fn idles(&self) -> bool {
+            true
+        }
         fn event(&mut self, ev: Event<'_>) -> Result<Next, Error> {
             match ev {
                 Event::Step(_, Step::By(n)) => self.at = self.at.saturating_add_signed(n),
@@ -729,6 +742,20 @@ mod tests {
         let r = o.event(Ev::OpenAgain, now).unwrap();
         assert_eq!(r["view"]["blocks"][2]["current"], 3, "back where the user was");
         assert_eq!(r["view"]["generation"], 1);
+    }
+
+    #[test]
+    fn the_idle_sweep_passes_over_a_session_in_a_call() {
+        let (a, _da) = demo("sweep-a");
+        let (b, _db) = demo("sweep-b");
+        let all = [Arc::new(Mutex::new(a)), Arc::new(Mutex::new(b))];
+        let later = Instant::now() + p::IDLE + Duration::from_secs(1);
+        let busy = all[0].lock().unwrap();
+        // With `lock` this would wait for `busy` for ever (on this very thread).
+        assert_eq!(sweep(&all, later), 1, "only the free one is stopped");
+        drop(busy);
+        assert_eq!(all[0].lock().unwrap().host.stopped(), None);
+        assert_eq!(all[1].lock().unwrap().host.stopped(), Some(&Stop::Idle));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunksFor, CHUNK, keyAct, nextSort, buttonFor, tintClass, isWeb, symbol, markClasses, treeList, hexLines, unbase64 } from "./blocks.js";
+import { chunksFor, CHUNK, keyAct, nextSort, buttonFor, tintClass, isWeb, symbol, markClasses, treeList, hexLines, unbase64, userRange, keepNear, PAGES_KEPT, dropTiles, store } from "./blocks.js";
 
 test("only the chunks around the screen are fetched, once", () => {
   assert.deepEqual(chunksFor(0, 30, 1_000_000, new Map()), [[0, CHUNK]]);
@@ -69,4 +69,40 @@ test("hex lines and base64", () => {
   const b = unbase64("AAEC/w==");
   assert.deepEqual([...b], [0, 1, 2, 255]);
   assert.deepEqual(hexLines(new TextEncoder().encode("AB\n"), 32), [["00000020", "41 42 0a", "AB."]]);
+});
+
+test("only a scroll to another range is the user's; the first draw and the same range are redraws", () => {
+  assert.equal(userRange("", "0:30"), false);
+  assert.equal(userRange("0:30", "0:30"), false);
+  assert.equal(userRange("0:30", "10:40"), true);
+});
+
+test("a pager keeps only the pages around the one shown", () => {
+  const pages = new Map();
+  for (let i = 0; i < 1000; i++) {
+    pages.set(i, { page: i });
+    keepNear(pages, i);
+  }
+  assert.deepEqual([...pages.keys()], [997, 998, 999]);
+  keepNear(pages, 998);
+  assert.ok(pages.size <= 2 * PAGES_KEPT + 1);
+  keepNear(pages, 10);
+  assert.equal(pages.size, 0, "a jump far away drops them all");
+});
+
+test("tiles of another level are dropped and their blobs freed", () => {
+  const s = store();
+  s.items.set(0, ["a line"]);
+  for (const k of ["tile 0/0/0", "tile 1/0/0", "tile 1/1/0"]) {
+    s.items.set(k, `blob:${k}`);
+    s.asked.set(k, 1);
+  }
+  const freed = [];
+  dropTiles(s, new Set(["tile 1/0/0", "tile 1/1/0"]), (u) => freed.push(u));
+  assert.deepEqual(freed, ["blob:tile 0/0/0"]);
+  assert.deepEqual([...s.items.keys()], [0, "tile 1/0/0", "tile 1/1/0"]);
+  assert.equal(s.asked.has("tile 0/0/0"), false, "asked again when shown again");
+  dropTiles(s, new Set(), (u) => freed.push(u));
+  assert.equal(freed.length, 3);
+  assert.deepEqual([...s.items.keys()], [0], "rows stay");
 });

@@ -9,7 +9,7 @@
   import { invoke, keyString } from "./lib.js";
   import { ui } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
-  import { buttonFor, buttonsOf, keyAct, isWeb, symbol, store } from "./blocks.js";
+  import { buttonFor, buttonsOf, keyAct, isWeb, symbol, store, dropTiles } from "./blocks.js";
   import Block from "./Block.svelte";
 
   /** `opened`: what `preview_open` answered for this file (the door, Preview.svelte, opens it
@@ -39,6 +39,7 @@
   const drop = (s) => {
     s.dropped = true;
     if (s.url) URL.revokeObjectURL(s.url);
+    dropTiles(s, new Set(), (u) => URL.revokeObjectURL(u));
   };
   const dropAll = () => {
     for (const s of stores.values()) drop(s);
@@ -80,6 +81,9 @@
           flying++;
           invoke("preview_fetch", { id: opened.id, block, revision, want, redraw })
             .then(done, (e) => {
+              // A redraw a session stopped while idle refused (a tab shown, a pane resized: the
+              // user's doing, with no event): asked again as the user's, which wakes it.
+              if (redraw && String(e) === "stopped") return ctx.fetch(block, revision, want, false).then(done);
               // A stale block or a stopped session: take the view again (it says why).
               if (String(e) === "stale" || String(e) === "stopped") send("view");
               else said = String(e);
