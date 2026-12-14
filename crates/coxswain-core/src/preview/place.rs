@@ -129,7 +129,7 @@ mod tests {
         let games = d.join("games.pgn");
         std::fs::write(&games, "1. e4 *\n").unwrap();
         let zip = d.join("games.zip");
-        crate::archive::create(&zip, &[games.clone()]).unwrap();
+        crate::archive::create(&zip, std::slice::from_ref(&games)).unwrap();
         std::fs::remove_file(&games).unwrap();
         assert!(archived(&d.join("other")).is_none(), "a folder on the disk is in no archive");
         let a = archived(&zip.join("games.pgn")).unwrap();
