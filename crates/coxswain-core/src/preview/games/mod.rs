@@ -295,7 +295,18 @@ enum Waiting {
     One,
     /// The game a Find hit's snippet is in, looked for on a thread (it may read far into the
     /// file), then opened.
-    Hit(std::sync::mpsc::Receiver<Option<u32>>),
+    Hit(std::sync::mpsc::Receiver<Option<u32>>, StopOnDrop),
+}
+
+/// A flag set when it is dropped: the Find-hit scan stops once nothing waits for it (the
+/// session closed, or the user's first input dropped the wait).
+#[derive(Default)]
+struct StopOnDrop(Arc<std::sync::atomic::AtomicBool>);
+
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 fn failed(e: impl std::fmt::Display) -> Error {
@@ -347,15 +358,22 @@ impl Games {
         self.pieces = chess::pieces(n);
         self.line_rev = self.line_rev.wrapping_add(1);
         self.moves.rev = self.moves.rev.wrapping_add(1);
+        // The side tables write their moves in it too.
+        self.side.rev = self.side.rev.wrapping_add(1);
     }
 
-    /// Settings were saved (both apps call it, as `set_finder`): the notation and the engine
-    /// follow them in an open session, as they did in the old views.
+    /// Settings were saved: an open session follows them, as the old views did: the notation,
+    /// the engine, the book beside the games, the depth of an index built from here and
+    /// whether every games table gets one. The desktop app calls it after a save; the terminal
+    /// app leaves the preview for Settings, and a session opened after reads them itself.
     pub fn set_config(&mut self, cfg: &crate::config::Config) {
         self.set_notation(Notation::from_config(&cfg.chess.notation));
         self.side.engines.set_config(cfg.clone());
+        self.side.set_config(&self.path, self.format, cfg);
         self.set_analysis(None);
+        self.refresh_tree();
         self.think();
+        self.index_ask_now();
     }
 
     /// The work done for the game shown, for the speed gate.
@@ -651,7 +669,7 @@ impl Games {
     /// Opens what [`Waiting`] waits for once the table has it; true when it opened a game.
     fn settle(&mut self) -> Result<bool, Error> {
         // A Find hit's game, once found: then opened as a state's game is.
-        if let Some(Waiting::Hit(rx)) = &self.waiting {
+        if let Some(Waiting::Hit(rx, _)) = &self.waiting {
             match rx.try_recv() {
                 Ok(Some(n)) => self.waiting = Some(Waiting::At(n, 0)),
                 Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => self.waiting = Some(Waiting::One),
@@ -707,6 +725,32 @@ impl Games {
             _ => None,
         };
         self.table_rev = self.table_rev.wrapping_add(1);
+        self.reseat();
+    }
+
+    /// The game shown (and one being read) found again in the table's order made anew, so Page
+    /// Up and Down go to its neighbours and "Game n of N" counts right.
+    fn reseat(&mut self) {
+        let order = &self.order;
+        let find = |n: u32| match order {
+            Some(o) => o.iter().position(|&g| g == n).map(|i| i as u64),
+            None => Some(n as u64),
+        };
+        if let Some(s) = &mut self.shown
+            && let Some(r) = find(s.number)
+        {
+            s.row = r;
+        }
+        if let Some(d) = &mut self.deal
+            && let Some(r) = find(d.number)
+        {
+            d.row = r;
+        }
+        if let Some(l) = &mut self.loading
+            && let Some(r) = find(l.number)
+        {
+            l.row = r;
+        }
     }
 
     /// Takes a position's games decoded on their thread; true when it did.
@@ -720,6 +764,7 @@ impl Games {
         self.querying = None;
         self.order = Some(order);
         self.table_rev = self.table_rev.wrapping_add(1);
+        self.reseat();
         true
     }
 
@@ -1305,10 +1350,12 @@ impl Preview for Games {
             (None, Some(snippet)) => {
                 let (tx, rx) = std::sync::mpsc::channel();
                 let (path, snippet) = (g.path.clone(), snippet.to_string());
+                let stop = StopOnDrop::default();
+                let flag = stop.0.clone();
                 std::thread::spawn(move || {
-                    let _ = tx.send(chess::games::game_of_hit(&path, &snippet));
+                    let _ = tx.send(chess::games::game_of_hit_until(&path, &snippet, &flag));
                 });
-                Waiting::Hit(rx)
+                Waiting::Hit(rx, stop)
             }
             (None, None) => Waiting::One,
         });
@@ -1324,158 +1371,11 @@ impl Preview for Games {
     }
 
     fn event(&mut self, event: Event<'_>) -> Result<Next, Error> {
-        if event.is_input() {
-            self.waiting = None;
-            self.said = None;
-            self.index_ask();
-        }
-        if self.read_only && matches!(event, Event::Press("save" | "annotated" | "index" | "index_remove" | "index_stop", _)) {
-            self.said = Some(crate::t!("pick.refused"));
-            return Ok(Next::View);
-        }
-        // Esc closes what is open over the game first, as before: the moves typed narrowed, the
-        // games found; then (the side's) an engine line or your xiangqi line; then the tree.
-        if let Event::Press("back", _) = event {
-            if self.picking.take().is_some() {
-                return Ok(Next::View);
-            }
-            if self.finder.found.take().is_some() {
-                return Ok(Next::View);
-            }
-        }
-        if let Some(r) = self.deal_event(&event).or_else(|| self.side_event(&event)) {
-            return r;
-        }
-        Ok(match event {
-            Event::Pick(TABLE, Target::Row(r)) => match self.number(r) {
-                Some(n) => {
-                    self.open_game(r, n, 0)?;
-                    Next::View
-                }
-                None => Next::Same,
-            },
-            // A cell the app names is checked against the board, never taken on trust.
-            Event::Pick(BOARD, Target::Cell(c, r)) => {
-                let (columns, rows) = self.shown.as_ref().map_or((0, 0), |s| (s.game.view().columns as u32, s.game.view().rows as u32));
-                match r.checked_mul(columns).and_then(|i| i.checked_add(c)) {
-                    Some(i) if c < columns && r < rows => self.board(BoardEvent::Pick(i)),
-                    _ => Next::Same,
-                }
-            }
-            // Enter on the board: an engine line stepped through is played up to the move shown.
-            Event::Pick(BOARD, Target::Item(_)) => match self.side_event(&Event::Press("browse_play", None)) {
-                Some(r) => r?,
-                None => Next::Same,
-            },
-            Event::Pick(PICK, Target::Row(i)) => self.pick_play(i),
-            // An EPD or FEN file: ← → Home End go from position to position while no move is
-            // played on it, as before.
-            Event::Step(MOVES | BOARD, step) if self.between_positions() => self.position_step(step)?,
-            Event::Pick(MOVES, Target::Item(step)) => self.board(BoardEvent::Go(step.min(u32::MAX as u64) as u32)),
-            Event::Step(MOVES | BOARD, Step::Aside(n)) => self.aside(n),
-            Event::Step(MOVES | BOARD, step) => self.board(match step {
-                Step::By(n) => BoardEvent::Step(n.clamp(i32::MIN as i64, i32::MAX as i64) as i32),
-                Step::First => BoardEvent::First,
-                Step::Last | Step::Aside(_) => BoardEvent::Last,
-            }),
-            Event::Follow(target) => self.follow(target)?,
-            Event::Pick(moves::TREE_TEXT, Target::Span(row, span)) => self.pick_span(row, span)?,
-            Event::Choose("branch", i) => self.board(BoardEvent::Branch(i)),
-            Event::Answer(a) => self.board(BoardEvent::Answer(a)),
-            Event::Press("flip", _) => {
-                // The evaluation bar turns with the board.
-                self.side.rev = self.side.rev.wrapping_add(1);
-                self.board(BoardEvent::Flip)
-            }
-            Event::Press("save", _) => self.propose_line(),
-            Event::Press("clear_line", _) => self.clear_line(),
-            // The tree or the book beside the game closes before the game does.
-            Event::Press("back", _) if self.shown.is_some() && self.side.pane.is_some() && !matches!(self.listing, Listing::Book) => {
-                self.side.pane = None;
-                self.refresh_tree();
-                Next::View
-            }
-            Event::Press("back", _) if (self.shown.is_some() || self.deal.is_some()) && !matches!(self.listing, Listing::Book) && self.count().get() > 1 => {
-                self.leave_game(false);
-                self.shown = None;
-                self.deal = None;
-                self.loading = None;
-                Next::View
-            }
-            Event::Press(which @ ("prev" | "next"), _) => {
-                let Some(at) = self.shown.as_ref().map(|s| s.row).or(self.deal.as_ref().map(|d| d.row)) else { return Ok(Next::Same) };
-                let Some(row) = (if which == "next" { at.checked_add(1) } else { at.checked_sub(1) }) else { return Ok(Next::Same) };
-                let Some(n) = self.number(row) else { return Ok(Next::Same) };
-                self.open_game(row, n, 0)?;
-                Next::View
-            }
-            Event::Press("find", _) => self.find_position(),
-            Event::Pick(find::FOUND, Target::Row(i)) => self.found_pick(i)?,
-            Event::Press("notation", _) => {
-                let n = if self.notation == Notation::Figurines { Notation::Letters } else { Notation::Figurines };
-                self.set_notation(n);
-                Next::View
-            }
-            Event::Press("move", Some(text)) => self.move_typed(text.trim()),
-            Event::Press("uncut", _) => {
-                self.query.position.clear();
-                self.set_query();
-                Next::View
-            }
-            Event::Press("clear", _) => {
-                self.query = Query { sort: self.query.sort, desc: self.query.desc, ..Query::default() };
-                self.set_query();
-                Next::View
-            }
-            Event::Choose("result", i) => {
-                self.query.result = RESULTS.get(i as usize).copied().unwrap_or("").to_string();
-                self.set_query();
-                Next::View
-            }
-            Event::Press("result_next", _) => {
-                let at = RESULTS.iter().position(|r| *r == self.query.result).unwrap_or(0);
-                self.query.result = RESULTS[(at + 1) % RESULTS.len()].to_string();
-                self.set_query();
-                Next::View
-            }
-            Event::Press(which @ ("opening" | "years" | "elo"), Some(text)) => {
-                if which == "elo" {
-                    self.query.elo = text.trim().parse().ok();
-                } else if which == "opening" {
-                    self.query.opening = text.trim().to_string();
-                } else {
-                    let mut years = text.split(|c: char| !c.is_ascii_digit()).filter(|s| !s.is_empty()).map(|s| s.parse::<u16>().ok());
-                    (self.query.from, self.query.to) = (years.next().flatten(), years.next().flatten());
-                }
-                self.set_query();
-                Next::View
-            }
-            Event::Query(Some(TABLE) | None, text) => {
-                self.query.player = text.trim().to_string();
-                self.set_query();
-                Next::View
-            }
-            Event::Sort(TABLE, column, desc) => {
-                self.query.sort = columns(self.format).get(column as usize).copied().unwrap_or(Sort::Number);
-                self.query.desc = desc;
-                self.set_query();
-                Next::View
-            }
-            Event::Tick => {
-                let opened = self.settle()? | self.load_tick() | self.query_tick() | self.requery() | self.engine_tick() | self.find_tick() | self.index_tick();
-                let c = self.count();
-                let now = (c.get(), matches!(c, Count::Exact(_)));
-                if now == self.listed && !opened {
-                    return Ok(Next::Same);
-                }
-                let c = self.count();
-                self.listed = (c.get(), matches!(c, Count::Exact(_)));
-                Next::View
-            }
-            _ => Next::Same,
-        })
+        // An ask of the index started from idle by this event needs ticks: a view says busy.
+        let idle = self.side.index_asking.is_none();
+        let next = self.handle(event)?;
+        Ok(if next == Next::Same && idle && self.side.index_asking.is_some() { Next::View } else { next })
     }
-
     fn view<'s>(&'s self, out: &mut Arena<'s>) {
         match (&self.shown, &self.deal) {
             (Some(s), _) => self.game_view(s, out),
@@ -1661,6 +1561,163 @@ impl Preview for Games {
     fn decided(&mut self, _saved: bool) -> Result<Next, Error> {
         self.proposal = None;
         Ok(Next::Same)
+    }
+}
+
+impl Games {
+    /// An event, as `Preview::event` takes it.
+    fn handle(&mut self, event: Event<'_>) -> Result<Next, Error> {
+        if event.is_input() {
+            self.waiting = None;
+            self.said = None;
+            self.index_ask();
+        }
+        if self.read_only && matches!(event, Event::Press("save" | "annotated" | "index" | "index_remove" | "index_stop", _)) {
+            self.said = Some(crate::t!("pick.refused"));
+            return Ok(Next::View);
+        }
+        // Esc closes what is open over the game first, as before: the moves typed narrowed, the
+        // games found; then (the side's) an engine line or your xiangqi line; then the tree.
+        if let Event::Press("back", _) = event {
+            if self.picking.take().is_some() {
+                return Ok(Next::View);
+            }
+            if self.finder.found.take().is_some() {
+                return Ok(Next::View);
+            }
+        }
+        if let Some(r) = self.deal_event(&event).or_else(|| self.side_event(&event)) {
+            return r;
+        }
+        Ok(match event {
+            Event::Pick(TABLE, Target::Row(r)) => match self.number(r) {
+                Some(n) => {
+                    self.open_game(r, n, 0)?;
+                    Next::View
+                }
+                None => Next::Same,
+            },
+            // A cell the app names is checked against the board, never taken on trust.
+            Event::Pick(BOARD, Target::Cell(c, r)) => {
+                let (columns, rows) = self.shown.as_ref().map_or((0, 0), |s| (s.game.view().columns as u32, s.game.view().rows as u32));
+                match r.checked_mul(columns).and_then(|i| i.checked_add(c)) {
+                    Some(i) if c < columns && r < rows => self.board(BoardEvent::Pick(i)),
+                    _ => Next::Same,
+                }
+            }
+            // Enter on the board: an engine line stepped through is played up to the move shown.
+            Event::Pick(BOARD, Target::Item(_)) => match self.side_event(&Event::Press("browse_play", None)) {
+                Some(r) => r?,
+                None => Next::Same,
+            },
+            Event::Pick(PICK, Target::Row(i)) => self.pick_play(i),
+            // An EPD or FEN file: ← → Home End go from position to position while no move is
+            // played on it, as before.
+            Event::Step(MOVES | BOARD, step) if self.between_positions() => self.position_step(step)?,
+            Event::Pick(MOVES, Target::Item(step)) => self.board(BoardEvent::Go(step.min(u32::MAX as u64) as u32)),
+            Event::Step(MOVES | BOARD, Step::Aside(n)) => self.aside(n),
+            Event::Step(MOVES | BOARD, step) => self.board(match step {
+                Step::By(n) => BoardEvent::Step(n.clamp(i32::MIN as i64, i32::MAX as i64) as i32),
+                Step::First => BoardEvent::First,
+                Step::Last | Step::Aside(_) => BoardEvent::Last,
+            }),
+            Event::Follow(target) => self.follow(target)?,
+            Event::Pick(moves::TREE_TEXT, Target::Span(row, span)) => self.pick_span(row, span)?,
+            Event::Choose("branch", i) => self.board(BoardEvent::Branch(i)),
+            Event::Answer(a) => self.board(BoardEvent::Answer(a)),
+            Event::Press("flip", _) => {
+                // The evaluation bar turns with the board, and an engine line shown with them.
+                self.side.rev = self.side.rev.wrapping_add(1);
+                self.flip_browse();
+                self.board(BoardEvent::Flip)
+            }
+            Event::Press("save", _) => self.propose_line(),
+            Event::Press("clear_line", _) => self.clear_line(),
+            // The tree or the book beside the game closes before the game does.
+            Event::Press("back", _) if self.shown.is_some() && self.side.pane.is_some() && !matches!(self.listing, Listing::Book) => {
+                self.side.pane = None;
+                self.refresh_tree();
+                Next::View
+            }
+            Event::Press("back", _) if (self.shown.is_some() || self.deal.is_some()) && !matches!(self.listing, Listing::Book) && self.count().get() > 1 => {
+                self.leave_game(false);
+                self.shown = None;
+                self.deal = None;
+                self.loading = None;
+                Next::View
+            }
+            Event::Press(which @ ("prev" | "next"), _) => {
+                let Some(at) = self.shown.as_ref().map(|s| s.row).or(self.deal.as_ref().map(|d| d.row)) else { return Ok(Next::Same) };
+                let Some(row) = (if which == "next" { at.checked_add(1) } else { at.checked_sub(1) }) else { return Ok(Next::Same) };
+                let Some(n) = self.number(row) else { return Ok(Next::Same) };
+                self.open_game(row, n, 0)?;
+                Next::View
+            }
+            Event::Press("find", _) => self.find_position(),
+            Event::Pick(find::FOUND, Target::Row(i)) => self.found_pick(i)?,
+            Event::Press("notation", _) => {
+                let n = if self.notation == Notation::Figurines { Notation::Letters } else { Notation::Figurines };
+                self.set_notation(n);
+                Next::View
+            }
+            Event::Press("move", Some(text)) => self.move_typed(text.trim()),
+            Event::Press("uncut", _) => {
+                self.query.position.clear();
+                self.set_query();
+                Next::View
+            }
+            Event::Press("clear", _) => {
+                self.query = Query { sort: self.query.sort, desc: self.query.desc, ..Query::default() };
+                self.set_query();
+                Next::View
+            }
+            Event::Choose("result", i) => {
+                self.query.result = RESULTS.get(i as usize).copied().unwrap_or("").to_string();
+                self.set_query();
+                Next::View
+            }
+            Event::Press("result_next", _) => {
+                let at = RESULTS.iter().position(|r| *r == self.query.result).unwrap_or(0);
+                self.query.result = RESULTS[(at + 1) % RESULTS.len()].to_string();
+                self.set_query();
+                Next::View
+            }
+            Event::Press(which @ ("opening" | "years" | "elo"), Some(text)) => {
+                if which == "elo" {
+                    self.query.elo = text.trim().parse().ok();
+                } else if which == "opening" {
+                    self.query.opening = text.trim().to_string();
+                } else {
+                    let mut years = text.split(|c: char| !c.is_ascii_digit()).filter(|s| !s.is_empty()).map(|s| s.parse::<u16>().ok());
+                    (self.query.from, self.query.to) = (years.next().flatten(), years.next().flatten());
+                }
+                self.set_query();
+                Next::View
+            }
+            Event::Query(Some(TABLE) | None, text) => {
+                self.query.player = text.trim().to_string();
+                self.set_query();
+                Next::View
+            }
+            Event::Sort(TABLE, column, desc) => {
+                self.query.sort = columns(self.format).get(column as usize).copied().unwrap_or(Sort::Number);
+                self.query.desc = desc;
+                self.set_query();
+                Next::View
+            }
+            Event::Tick => {
+                let opened = self.settle()? | self.load_tick() | self.query_tick() | self.requery() | self.engine_tick() | self.find_tick() | self.index_tick();
+                let c = self.count();
+                let now = (c.get(), matches!(c, Count::Exact(_)));
+                if now == self.listed && !opened {
+                    return Ok(Next::Same);
+                }
+                let c = self.count();
+                self.listed = (c.get(), matches!(c, Count::Exact(_)));
+                Next::View
+            }
+            _ => Next::Same,
+        })
     }
 }
 

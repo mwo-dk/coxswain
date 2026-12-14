@@ -374,10 +374,14 @@
   let typed = $state("");
   let filter = $state("");
   // A table's query box shows the query the session has (`typed`), so a filter set before
-  // Back is still there after it; not while the user types in it.
+  // Back is still there after it. Only when the session's query changes: a view that comes by
+  // tick before a typed filter is sent still has the old one, and must not empty the box.
+  let lastTyped;
   $effect(() => {
     const now = b.typed ?? "";
-    if (b.type === "table" && document.activeElement !== el?.querySelector(".filter")) filter = now;
+    if (b.type !== "table" || now === lastTyped) return;
+    lastTyped = now;
+    if (document.activeElement !== el?.querySelector(".filter")) filter = now;
   });
   /** The filter box: always for a table with a query, after / for the others. */
   let filtering = $state(false);

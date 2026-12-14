@@ -157,7 +157,8 @@ pub struct Button<'s> {
     pub prompt: Text<'s>,
     /// The line the prompt starts with (the value now, to change); may be empty.
     pub value: Text<'s>,
-    /// What the button does, in a sentence, for a tooltip and F1; may be empty.
+    /// What the button does, in a sentence: the desktop app's tooltip (the terminal app shows
+    /// the label only); may be empty.
     pub tip: Text<'s>,
 }
 

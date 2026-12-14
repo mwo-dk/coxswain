@@ -274,6 +274,9 @@ struct Job {
     most_held: AtomicU64,
     /// The index was removed while this ran: its folders go once it has let them go.
     removed: AtomicBool,
+    /// The folders Remove could not move aside while this ran (held open, Windows): only
+    /// these go when it ends, never a folder another build made meanwhile.
+    held: Mutex<Vec<PathBuf>>,
 }
 
 /// The hash of `size`'s last 64 KB of the file at `path` (empty when it cannot be read).
@@ -584,6 +587,17 @@ fn sweep_in(root: &Path, drop: impl Fn(&Path) -> bool) {
 pub(crate) fn sweep_ended() {
     if let Some(root) = folder() {
         sweep_in(&root, ended);
+        sweep_aside(&root);
+    }
+}
+
+/// The index folders a Remove moved aside (`hide`) and a quit left before they were deleted:
+/// only our own `.gone-` folders in the positions folder, nothing else.
+fn sweep_aside(root: &Path) {
+    for e in std::fs::read_dir(root).into_iter().flatten().flatten() {
+        if e.file_name().to_string_lossy().starts_with(".gone-") && e.file_type().is_ok_and(|t| t.is_dir()) {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
     }
 }
 
@@ -779,7 +793,6 @@ pub fn build(lib: Arc<Library>, depth: u32) {
     // One there keeps its depth when built again; Settings' depth is for a new one.
     let depth = opened(&lib.path).map_or(depth, |i| i.depth());
     let path = lib.path.clone();
-    let lib_path = path.clone();
     REMOVED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).remove(&path);
     let j = Arc::new(Job::default());
     {
@@ -842,15 +855,14 @@ pub fn build(lib: Arc<Library>, depth: u32) {
         Ok(())
     };
     let ended = job.clone();
-    let source = lib_path.clone();
     let spawned = std::thread::Builder::new().name("chess-positions".into()).spawn(move || {
         // A panic is a failed build, not one that never ends.
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).unwrap_or_else(|_| Err(io::Error::other("the build failed")));
-        // Removed while it ran: what it held open is let go now, so its folders can go.
+        // Removed while it ran: what it held open is let go now, so the folders Remove could not
+        // move then go. Only those: a build started since keeps its own.
         if job.removed.load(Ordering::Relaxed) {
-            // An index built again since (Build after Remove) is in use: it stays.
-            let live = OPEN.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|o| o.get(&source)).map(|i| i.dir.clone());
-            for (dir, _) in folders(&source).into_iter().filter(|(d, _)| Some(d) != live.as_ref()) {
+            let held = std::mem::take(&mut *job.held.lock().unwrap_or_else(|e| e.into_inner()));
+            for dir in held {
                 gone(&dir);
             }
         }
@@ -919,6 +931,33 @@ pub fn stop(path: &Path) {
 
 /// `path`'s index stopped and removed, every folder of it. The bytes freed.
 pub fn remove(path: &Path) -> u64 {
+    remove_now(path).delete()
+}
+
+/// An index's folders moved aside by [`remove_now`], to be deleted ([`Hidden::delete`]).
+#[must_use]
+pub struct Hidden(Vec<(PathBuf, bool)>);
+
+impl Hidden {
+    /// Deletes what was moved aside: the slow part, gigabytes maybe, for a thread of its own.
+    /// The bytes freed.
+    pub fn delete(self) -> u64 {
+        let mut freed = 0;
+        for (dir, moved) in self.0 {
+            freed += crate::fs::dir_size(&dir).0;
+            if moved {
+                let _ = std::fs::remove_dir_all(&dir);
+            }
+        }
+        freed
+    }
+}
+
+/// `path`'s index stopped and taken out of use at once: its build stopped, marked removed, out
+/// of the open indexes, its folders renamed aside (no index any more). Quick: renames only, so
+/// a status asked or a Build pressed right after sees it gone. The bytes go with
+/// [`Hidden::delete`].
+pub fn remove_now(path: &Path) -> Hidden {
     let running = job(path).filter(|j| j.phase.load(Ordering::Relaxed) < 2);
     if let Some(j) = &running {
         j.removed.store(true, Ordering::Relaxed);
@@ -931,17 +970,14 @@ pub fn remove(path: &Path) -> u64 {
     let mut open = open;
     drop(open.get_or_insert_with(HashMap::new).remove(path));
     // Out of sight while the lock is held: a status asked meanwhile on another thread would
-    // open it again (`opened`) and keep it. Only the slow part, the bytes, after.
+    // open it again (`opened`) and keep it.
     let aside: Vec<(PathBuf, bool)> = folders(path).into_iter().map(|(dir, _)| hide(&dir)).collect();
     drop(open);
-    let mut freed = 0;
-    for (dir, moved) in aside {
-        freed += crate::fs::dir_size(&dir).0;
-        if moved {
-            let _ = std::fs::remove_dir_all(&dir);
-        }
+    // One the running build holds cannot move: it goes when that build ends.
+    if let Some(j) = &running {
+        j.held.lock().unwrap_or_else(|e| e.into_inner()).extend(aside.iter().filter(|(_, moved)| !moved).map(|(d, _)| d.clone()));
     }
-    freed
+    Hidden(aside)
 }
 
 /// An index folder moved aside, as `spill::gone` does, to be removed: where it is now and true.

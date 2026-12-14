@@ -1423,8 +1423,16 @@ impl Hit {
 
 /// The game a Find hit in a PGN file is about, by its snippet (`Hit`): its index, from 0.
 pub fn game_of_hit(path: &Path, snippet: &str) -> Option<u32> {
+    game_of_hit_until(path, snippet, &AtomicBool::new(false))
+}
+
+/// [`game_of_hit`], given up (none) once `stop` is set: the session that asked has closed.
+pub fn game_of_hit_until(path: &Path, snippet: &str, stop: &AtomicBool) -> Option<u32> {
     let mut hit = Hit::new(snippet)?;
-    scan_file(path, |h| hit.feed(&line(h))).ok()?;
+    scan_file(path, |h| !stop.load(Ordering::Relaxed) && hit.feed(&line(h))).ok()?;
+    if stop.load(Ordering::Relaxed) {
+        return None;
+    }
     hit.found()
 }
 
