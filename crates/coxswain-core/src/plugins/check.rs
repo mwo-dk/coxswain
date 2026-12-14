@@ -242,7 +242,12 @@ fn block(p: &mut Problems, ctx: &Ctx, i: usize, b: &w::Placed, page: bool) {
                 p.len("a field's value", &f.value, MAX_SPAN);
             }
         }
-        w::Block::Text(t) => p.len("a language", &t.language, MAX_NAME),
+        w::Block::Text(t) => {
+            p.len("a language", &t.language, MAX_NAME);
+            if let Some(h) = &t.header {
+                p.len("a header", h, MAX_LINE);
+            }
+        }
         w::Block::Bytes(by) => file(p, ctx, by.file, &by.range),
         w::Block::Table(t) => {
             names(p, "columns", &t.columns, MAX_LIST);
@@ -378,12 +383,19 @@ pub fn web_entry(e: &str) -> bool {
 pub(super) fn chunk(c: &w::Chunk, want: &w::Want, block: Option<&w::Block>, ctx: &Ctx) -> Result<(), Vec<String>> {
     let mut p = Problems::default();
     p.count("marks", &c.marks, MAX_MARKS);
+    if !c.numbers.is_empty() && !matches!(c.got, w::Got::Lines(_)) {
+        p.add(|| "line numbers for what are no lines".into());
+    }
     let asked = |r: &w::Range| r.end.saturating_sub(r.start) as usize;
     match (want, &c.got, block) {
         (w::Want::Lines(r), w::Got::Lines(lines), Some(w::Block::Text(_) | w::Block::Timeline(_))) => {
             p.count("lines", lines, asked(r).min(MAX_FETCH_LINES));
             for l in lines.iter().take(MAX_FETCH_LINES + 1) {
                 line(&mut p, l, MAX_LINE);
+            }
+            // A line's own number: one for each line, from 1, or none at all.
+            if !c.numbers.is_empty() && (c.numbers.len() != lines.len() || c.numbers.contains(&0)) {
+                p.add(|| format!("{} line numbers for {} lines, or a number 0", c.numbers.len(), lines.len()));
             }
         }
         (w::Want::Rows(r), w::Got::Rows(rows), Some(w::Block::Table(t))) => {
@@ -611,7 +623,7 @@ mod tests {
         let tree = w::Block::Tree(w::TreeBlock { columns: vec![], roots: w::Count::Exact(1), sorted: None });
         let node = |id| w::Node { id, label: vec![], cells: vec![], children: w::Count::Exact(1) };
         let want = w::Want::Children((Some(7), w::Range { start: 0, end: 10 }));
-        let got = |nodes| w::Chunk { got: w::Got::Nodes(nodes), marks: vec![] };
+        let got = |nodes| w::Chunk { got: w::Got::Nodes(nodes), marks: vec![], numbers: vec![] };
         chunk(&got(vec![node(1), node(2)]), &want, Some(&tree), &CTX).unwrap();
         assert!(chunk(&got(vec![node(7)]), &want, Some(&tree), &CTX).is_err(), "a child of itself");
         assert!(chunk(&got(vec![node(1), node(1)]), &want, Some(&tree), &CTX).is_err(), "an id twice");
@@ -624,7 +636,7 @@ mod tests {
         png.extend(b"IHDR");
         png.extend(20_000u32.to_be_bytes());
         png.extend(1u32.to_be_bytes());
-        let tile = w::Chunk { got: w::Got::Tile(png), marks: vec![] };
+        let tile = w::Chunk { got: w::Got::Tile(png), marks: vec![], numbers: vec![] };
         assert!(chunk(&tile, &w::Want::Tile((0, 0, 0)), Some(&pic), &CTX).is_err(), "a tile wider than 16,384");
     }
 

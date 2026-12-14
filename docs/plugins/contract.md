@@ -156,6 +156,11 @@ A `chunk` holds what was asked for and up to 10,000 marks on the things in it (`
 `target`, `last`, `alert`, `hit`, `pickable`). A fetch for a revision the block no longer has is
 answered with the error `stale`, and Coxswain fetches again.
 
+Lines may carry their own numbers (`numbers` in the chunk, one a line, from 1): a log under a
+filter keeps the file's line numbers. A span of a fetched line marked `pickable` can be picked
+(`span(row, index)` as the target): a column's value, a folded trace's marker. A text block's
+`header` is a line drawn above its lines, scrolled sideways with them: column names.
+
 ## Events and answers
 
 | Event | When |
@@ -276,6 +281,7 @@ call with *the plugin broke the contract:*, the first rule broken and how many m
 - a tree's node is not its own child, and no node id comes twice in one answer; a row or node has
   one cell a column;
 - a fetch answers what was asked, for a block of that kind, no more items than asked;
+- a chunk's line numbers are one a line got, none of them 0, or there are none;
 - a button's id is not empty and does not start with `app:`;
 - a span carries a link only in the role `link`;
 - the kind answered is in both the offer and the manifest; a `web` block appears only in a view of
@@ -435,6 +441,9 @@ interface types {
     item(u64),
     /// A region of a picture block, by its index in `regions`.
     region(u32),
+    /// A span of a fetched text line: the line's row, then the span's index in the line. Only
+    /// spans the chunk marks `pickable` are picked (a log's column value, a fold's marker).
+    span(tuple<u64, u32>),
   }
 
   /// How a thing is marked; each app draws each mark its own way (a tint, a frame, a dot).
@@ -469,12 +478,14 @@ interface types {
 
   /// Text by lines, fetched by range. Coxswain highlights it with its own grammars when
   /// `language` is set ("rust", "json"); otherwise it is drawn in the plugin's roles. Folding
-  /// (a stack trace, a section) is the plugin's: a button, and the lines numbered anew under a
-  /// new revision.
+  /// (a stack trace, a section) is the plugin's: a button, or a pickable marker span, and the
+  /// rows under a new revision, each keeping its own number (`chunk.numbers`).
   record text-block {
     lines: count,
     language: string,
     wrap: bool,
+    /// A line drawn above the lines, scrolled sideways with them: column names.
+    header: option<string>,
   }
 
   /// Bytes of a file, drawn by Coxswain as hex and characters; Coxswain reads them itself.
@@ -631,7 +642,8 @@ interface types {
     shown: u32,
   }
 
-  /// Blocks side by side (`across`) or one above another, with their shares of the space.
+  /// Blocks side by side (`across`) or one above another, with their shares of the space; a
+  /// share of 0 is as much room as the block draws in (a row of buttons or a choice).
   record split-block {
     across: bool,
     /// At most 8.
@@ -760,6 +772,9 @@ interface types {
   record chunk {
     got: got,
     marks: list<marked>,
+    /// For lines got: each line's own number, from 1, one per line (a file's line under a
+    /// filter); empty when the lines are numbered by their rows.
+    numbers: list<u64>,
   }
 
   // ---------------------------------------------------------------------------------------

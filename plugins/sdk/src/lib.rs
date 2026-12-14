@@ -378,7 +378,7 @@ pub fn fields<N: Into<String>, V: Into<String>>(pairs: impl IntoIterator<Item = 
 /// A text block of `lines` lines, fetched as [`Want::Lines`]; `language` ("rust", "json") asks
 /// Coxswain to highlight it, empty for the plugin's own roles.
 pub fn text(lines: Count, language: &str) -> Block {
-    Block::Text(TextBlock { lines, language: clip(language.into(), MAX_NAME), wrap: false })
+    Block::Text(TextBlock { lines, language: clip(language.into(), MAX_NAME), wrap: false, header: None })
 }
 
 /// A table of `columns` and `rows` rows, fetched as [`Want::Rows`]; no sort, no query.
@@ -413,7 +413,7 @@ pub fn row_of(cells: &[String], columns: usize) -> Vec<Line> {
 
 /// A fetch's answer without marks.
 pub fn chunk(got: Got) -> Chunk {
-    Chunk { got, marks: vec![] }
+    Chunk { got, marks: vec![], numbers: vec![] }
 }
 
 /// A view built block by block: [`ViewBuilder::block`] adds one and gives its index;

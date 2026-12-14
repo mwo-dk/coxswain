@@ -164,7 +164,7 @@ impl Plugin for Sample {
                 v.child(root, "", 4, 0, Block::Media(MediaBlock { file: 0, range: all, mime: "audio/ogg".into(), alt: "file 0".into() }));
             }
             "wide-lines" => {
-                v.block(1, 0, Block::Text(TextBlock { lines: exact(1000), language: String::new(), wrap: false }));
+                v.block(1, 0, Block::Text(TextBlock { lines: exact(1000), language: String::new(), wrap: false, header: None }));
             }
             "links" => {
                 v.block(1, 0, Block::Note(vec![vec![link("a", "#Größe 25%"), link("b", "https://example.org/å")]]));

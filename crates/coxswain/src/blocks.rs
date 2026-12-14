@@ -749,21 +749,6 @@ impl Viewer {
         self.app.take()
     }
 
-    /// The record of the change saved last, for the app's Undo.
-    pub fn take_saved(&mut self) -> Option<coxswain_core::undo::Record> {
-        self.saved.take()
-    }
-
-    /// The line the preview says last, if any.
-    pub fn said(&self) -> Option<String> {
-        self.said.clone()
-    }
-
-    /// Says `line` on the preview's status line.
-    pub fn say(&mut self, line: String) {
-        self.said = Some(line);
-    }
-
     /// The view's own question, when it asks one.
     pub fn asks(&self) -> bool {
         self.view.ask.is_some()

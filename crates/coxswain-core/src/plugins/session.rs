@@ -450,6 +450,7 @@ fn target_to(t: Target) -> w::Target {
         Target::Cell(c, r) => w::Target::Cell((c, r)),
         Target::Item(n) => w::Target::Item(n),
         Target::Region(n) => w::Target::Region(n),
+        Target::Span(r, i) => w::Target::Span((r, i)),
     }
 }
 
@@ -460,6 +461,7 @@ fn target_of(t: &w::Target) -> Target {
         w::Target::Cell((c, r)) => Target::Cell(c, r),
         w::Target::Item(n) => Target::Item(n),
         w::Target::Region(n) => Target::Region(n),
+        w::Target::Span((r, i)) => Target::Span(r, i),
     }
 }
 
@@ -574,7 +576,7 @@ fn write_view<'s>(v: &'s w::View, out: &mut Arena<'s>) {
                 out.pairs.extend(fs.iter().map(|f| (Text::Borrowed(f.name.as_str()), Text::Borrowed(f.value.as_str()))));
                 Block::Fields { pairs: start..out.pairs.len() as u32 }
             }
-            w::Block::Text(t) => Block::Text { lines: count(&t.lines), language: out.text(t.language.as_str()), wrap: t.wrap },
+            w::Block::Text(t) => Block::Text { lines: count(&t.lines), language: out.text(t.language.as_str()), wrap: t.wrap, header: t.header.as_deref().map(|h| out.text(h)) },
             w::Block::Bytes(b) => Block::Bytes { file: b.file, range: b.range.start..b.range.end },
             w::Block::Table(t) => Block::Table { columns: texts(out, &t.columns), rows: count(&t.rows), sorted: t.sorted, query: t.query },
             w::Block::Tree(t) => Block::Tree { columns: texts(out, &t.columns), roots: count(&t.roots), sorted: t.sorted },
@@ -733,7 +735,10 @@ fn shown_view(v: &mut w::View, plugin: &str) {
                 shown_line(&mut f.name);
                 shown_line(&mut f.value);
             }),
-            w::Block::Text(t) => shown_line(&mut t.language),
+            w::Block::Text(t) => {
+                shown_line(&mut t.language);
+                t.header.iter_mut().for_each(shown_line);
+            }
             w::Block::Table(t) => shown_all(&mut t.columns),
             w::Block::Tree(t) => shown_all(&mut t.columns),
             w::Block::Picture(pic) => {
@@ -895,6 +900,7 @@ impl Preview for Live {
         out.got = match &c.got {
             w::Got::Lines(ls) => {
                 lines(out, ls);
+                out.numbers.extend(&c.numbers);
                 Got::Lines
             }
             w::Got::Rows(rows) => {

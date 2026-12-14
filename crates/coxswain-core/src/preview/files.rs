@@ -147,6 +147,7 @@ impl Reader {
     pub fn metadata(&self) -> io::Result<std::fs::Metadata> {
         match self {
             Reader::File(f) => f.get_ref().metadata(),
+            Reader::Memory(_) => Err(io::Error::new(io::ErrorKind::Unsupported, "bytes in memory, no file")),
         }
     }
 }
