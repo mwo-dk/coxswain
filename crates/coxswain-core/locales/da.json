@@ -5693,5 +5693,6 @@
  "chess.notation": "Notation",
  "chess.best_btn": "Bedste træk",
  "preview.place_bad_name": "Det navn kan ikke være en fils navn",
- "preview.place_no_name": "Der er intet ledigt navn til den nye fil"
+ "preview.place_no_name": "Der er intet ledigt navn til den nye fil",
+ "chess.engine_line": "Linje {n}"
 }

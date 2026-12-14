@@ -47,7 +47,9 @@ impl Drop for Engines {
 
 impl Engines {
     pub(super) fn new(cfg: Config) -> Engines {
-        Engines { cfg, program: None, on: false, thinking: None, reviewer: None }
+        // `[chess] analysis`: the engine on from the start.
+        let on = cfg.chess.analysis;
+        Engines { cfg, program: None, on, thinking: None, reviewer: None }
     }
 
     fn program(&mut self) -> Result<Program, String> {

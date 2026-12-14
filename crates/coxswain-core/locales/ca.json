@@ -5791,5 +5791,6 @@
  "chess.notation": "Notació",
  "chess.best_btn": "Millor jugada",
  "preview.place_bad_name": "Aquest nom no pot ser el nom d'un fitxer",
- "preview.place_no_name": "No hi ha cap nom lliure per al fitxer nou"
+ "preview.place_no_name": "No hi ha cap nom lliure per al fitxer nou",
+ "chess.engine_line": "Línia {n}"
 }

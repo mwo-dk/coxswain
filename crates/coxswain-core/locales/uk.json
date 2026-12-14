@@ -5889,5 +5889,6 @@
  "chess.notation": "Нотація",
  "chess.best_btn": "Найкращий хід",
  "preview.place_bad_name": "Ця назва не може бути назвою файлу",
- "preview.place_no_name": "Немає вільної назви для нового файлу"
+ "preview.place_no_name": "Немає вільної назви для нового файлу",
+ "chess.engine_line": "Лінія {n}"
 }

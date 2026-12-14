@@ -5791,5 +5791,6 @@
  "chess.notation": "Notazione",
  "chess.best_btn": "Mossa migliore",
  "preview.place_bad_name": "Questo nome non può essere il nome di un file",
- "preview.place_no_name": "Nessun nome libero per il nuovo file"
+ "preview.place_no_name": "Nessun nome libero per il nuovo file",
+ "chess.engine_line": "Linea {n}"
 }

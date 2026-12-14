@@ -5606,5 +5606,6 @@
  "chess.notation": "記譜法",
  "chess.best_btn": "最佳著法",
  "preview.place_bad_name": "這個名稱不能當作檔案名稱",
- "preview.place_no_name": "新檔案沒有可用的名稱"
+ "preview.place_no_name": "新檔案沒有可用的名稱",
+ "chess.engine_line": "變化 {n}"
 }

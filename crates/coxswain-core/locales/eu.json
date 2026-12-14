@@ -5693,5 +5693,6 @@
  "chess.notation": "Notazioa",
  "chess.best_btn": "Mugimendu onena",
  "preview.place_bad_name": "Izen hori ezin da fitxategi baten izena izan",
- "preview.place_no_name": "Ez dago izen librerik fitxategi berrirako"
+ "preview.place_no_name": "Ez dago izen librerik fitxategi berrirako",
+ "chess.engine_line": "{n}. lerroa"
 }

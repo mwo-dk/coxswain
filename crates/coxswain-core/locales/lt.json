@@ -5791,5 +5791,6 @@
  "chess.notation": "Žymėjimas",
  "chess.best_btn": "Geriausias ėjimas",
  "preview.place_bad_name": "Šis vardas negali būti failo vardas",
- "preview.place_no_name": "Naujam failui nėra laisvo vardo"
+ "preview.place_no_name": "Naujam failui nėra laisvo vardo",
+ "chess.engine_line": "Linija {n}"
 }

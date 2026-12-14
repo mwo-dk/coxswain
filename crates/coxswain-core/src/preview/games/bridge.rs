@@ -14,7 +14,6 @@ const AUCTION: u32 = 22;
 
 pub(super) struct Texts {
     seats: [String; 4],
-    columns: [String; 10],
 }
 
 impl Texts {
@@ -22,23 +21,7 @@ impl Texts {
         let t = |k: &str| crate::t!(k);
         Texts {
             seats: [t("bridge.north"), t("bridge.east"), t("bridge.south"), t("bridge.west")],
-            columns: [
-                "#".into(),
-                t("bridge.col_ns"),
-                String::new(),
-                t("bridge.col_ew"),
-                String::new(),
-                t("chess.col_result"),
-                t("chess.col_date"),
-                t("chess.col_event"),
-                t("bridge.col_contract"),
-                t("bridge.col_tricks"),
-            ],
         }
-    }
-
-    pub(super) fn columns(&self) -> &[String; 10] {
-        &self.columns
     }
 }
 
@@ -179,9 +162,9 @@ impl Games {
         let auction = out.block(AUCTION, 0, Block::Grid { on: GridOn::Cells, columns: 4, rows, cells: cells..out.cells.len() as u32, column_labels, row_labels: 0..0, arrows: 0..0 });
         let start = out.buttons.len() as u32;
         let many = self.count().get() > 1;
-        for (id, label, on) in [("back", &self.texts.back, true), ("prev", &self.texts.prev, d.row > 0), ("next", &self.texts.next, d.row + 1 < self.count().get())] {
+        for (id, label, key, on) in [("back", &self.texts.back, "", true), ("prev", &self.texts.prev, "ctrl+pageup", d.row > 0), ("next", &self.texts.next, "ctrl+pagedown", d.row + 1 < self.count().get())] {
             if many {
-                out.buttons.push(Button { id: id.into(), label: label.as_str().into(), key: "".into(), enabled: on, prompt: "".into() });
+                out.buttons.push(Button { id: id.into(), label: label.as_str().into(), key: key.into(), enabled: on, prompt: "".into() });
             }
         }
         let buttons = out.block(BUTTONS, 0, Block::Buttons { buttons: start..out.buttons.len() as u32 });

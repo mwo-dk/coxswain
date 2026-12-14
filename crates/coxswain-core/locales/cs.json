@@ -5794,5 +5794,6 @@
  "chess.notation": "Notace",
  "chess.best_btn": "Nejlepší tah",
  "preview.place_bad_name": "Tento název nemůže být názvem souboru",
- "preview.place_no_name": "Pro nový soubor není volný název"
+ "preview.place_no_name": "Pro nový soubor není volný název",
+ "chess.engine_line": "Varianta {n}"
 }

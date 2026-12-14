@@ -5595,5 +5595,6 @@
  "chess.notation": "表記",
  "chess.best_btn": "最善手",
  "preview.place_bad_name": "この名前はファイル名にできません",
- "preview.place_no_name": "新しいファイルに使える名前がありません"
+ "preview.place_no_name": "新しいファイルに使える名前がありません",
+ "chess.engine_line": "読み筋 {n}"
 }

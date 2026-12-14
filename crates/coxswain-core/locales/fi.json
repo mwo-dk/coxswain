@@ -5693,5 +5693,6 @@
  "chess.notation": "Merkintätapa",
  "chess.best_btn": "Paras siirto",
  "preview.place_bad_name": "Tämä nimi ei voi olla tiedoston nimi",
- "preview.place_no_name": "Uudelle tiedostolle ei ole vapaata nimeä"
+ "preview.place_no_name": "Uudelle tiedostolle ei ole vapaata nimeä",
+ "chess.engine_line": "Linja {n}"
 }

@@ -540,7 +540,7 @@ fn filters_the_notation_and_a_move_typed() {
     let (_d, p) = Dir::new("two.pgn", TWO);
     let mut g = open(&p, None);
     with_view(&g, |a| {
-        assert_eq!(a.str(&a.head.status), "Games: 2 of 2");
+        assert!(a.str(&a.head.status).starts_with("Games: 2 of 2 · sorted by # ↑"), "{}", a.str(&a.head.status));
         assert!(a.buttons.iter().any(|b| a.str(&b.id) == "clear" && !b.enabled));
         assert!(block(a, RESULT).is_some());
     });
@@ -549,9 +549,10 @@ fn filters_the_notation_and_a_move_typed() {
     with_view(&g, |a| assert!(matches!(block(a, TABLE).map(|b| &b.block), Some(Block::Table { rows: Count::Exact(0), .. }))));
     g.event(Event::Choose("result", 0)).unwrap();
     g.event(Event::Press("elo", Some("2600"))).unwrap();
+    with_view(&g, |a| assert!(a.str(&a.head.status).contains("Rating at least ≥ 2600"), "{}", a.str(&a.head.status)));
     with_view(&g, |a| assert!(matches!(block(a, TABLE).map(|b| &b.block), Some(Block::Table { rows: Count::Exact(0), .. }))));
     g.event(Event::Press("clear", None)).unwrap();
-    with_view(&g, |a| assert_eq!(a.str(&a.head.status), "Games: 2 of 2"));
+    with_view(&g, |a| assert!(a.str(&a.head.status).starts_with("Games: 2 of 2 · sorted")));
 
     g.event(Event::Pick(TABLE, Target::Row(0))).unwrap();
     with_view(&g, |a| assert_eq!(a.str(&a.head.status), "Game 1 of 2"));

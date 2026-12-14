@@ -5686,5 +5686,6 @@
  "chess.notation": "ნოტაცია",
  "chess.best_btn": "საუკეთესო სვლა",
  "preview.place_bad_name": "ეს სახელი ვერ იქნება ფაილის სახელი",
- "preview.place_no_name": "ახალი ფაილისთვის თავისუფალი სახელი არ არის"
+ "preview.place_no_name": "ახალი ფაილისთვის თავისუფალი სახელი არ არის",
+ "chess.engine_line": "ხაზი {n}"
 }

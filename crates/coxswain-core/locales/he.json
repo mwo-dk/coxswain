@@ -5791,5 +5791,6 @@
  "chess.notation": "כתיב",
  "chess.best_btn": "המסע הטוב ביותר",
  "preview.place_bad_name": "השם הזה אינו יכול להיות שם של קובץ",
- "preview.place_no_name": "אין שם פנוי לקובץ החדש"
+ "preview.place_no_name": "אין שם פנוי לקובץ החדש",
+ "chess.engine_line": "שורה {n}"
 }

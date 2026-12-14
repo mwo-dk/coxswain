@@ -44,23 +44,45 @@ const HEADING: u32 = 23;
 /// The results the result filter offers, as the table's query takes them.
 const RESULTS: [&str; 4] = ["", "1-0", "0-1", "1/2-1/2"];
 
-/// The table's columns and the order each sorts by.
-const COLUMNS: [Sort; 10] = [
-    Sort::Number,
-    Sort::White,
-    Sort::WhiteElo,
-    Sort::Black,
-    Sort::BlackElo,
-    Sort::Result,
-    Sort::Date,
-    Sort::Event,
-    Sort::Opening,
-    Sort::Moves,
-];
+/// The games table's columns for a file of `format`, each the order it sorts by: chess with
+/// ECO and opening; draughts, xiangqi and shogi without; bridge's pairs, contract and tricks,
+/// with no ratings.
+fn columns(format: Format) -> &'static [Sort] {
+    use Sort::*;
+    match format {
+        Format::Pgn => &[Number, White, WhiteElo, Black, BlackElo, Result, Date, Event, Eco, Opening, Moves],
+        Format::Pbn => &[Number, White, Black, Result, Date, Event, Opening, Moves],
+        _ => &[Number, White, WhiteElo, Black, BlackElo, Result, Date, Event, Moves],
+    }
+}
+
+/// A column's heading for a file of `format`.
+fn heading_of(sort: Sort, format: Format) -> String {
+    let t = |k: &str| crate::t!(k);
+    match (sort, format) {
+        (Sort::Number, _) => "#".into(),
+        (Sort::Eco, _) => "ECO".into(),
+        (Sort::White, Format::Xiangqi) => t("xiangqi.col_red"),
+        (Sort::White, Format::Kif | Format::Csa) => t("shogi.col_sente"),
+        (Sort::White, Format::Pbn) => t("bridge.col_ns"),
+        (Sort::White, _) => t("chess.col_white"),
+        (Sort::Black, Format::Kif | Format::Csa) => t("shogi.col_gote"),
+        (Sort::Black, Format::Pbn) => t("bridge.col_ew"),
+        (Sort::Black, _) => t("chess.col_black"),
+        (Sort::WhiteElo | Sort::BlackElo, _) => t("chess.col_elo"),
+        (Sort::Result, _) => t("chess.col_result"),
+        (Sort::Date, _) => t("chess.col_date"),
+        (Sort::Event, _) => t("chess.col_event"),
+        (Sort::Opening, Format::Pbn) => t("bridge.col_contract"),
+        (Sort::Opening, _) => t("chess.col_opening"),
+        (Sort::Moves, Format::Pbn) => t("bridge.col_tricks"),
+        (Sort::Moves, _) => t("chess.col_moves"),
+    }
+}
 
 /// The texts of the view, in the user's language, made once at opening so views borrow them.
 struct Texts {
-    columns: [String; 10],
+    columns: Vec<String>,
     position_columns: [String; 2],
     start: String,
     back: String,
@@ -79,24 +101,14 @@ struct Texts {
     move_label: String,
     move_prompt: String,
     move_none: String,
+    uncut: String,
 }
 
 impl Texts {
     fn new() -> Texts {
         let t = |k: &str| crate::t!(k);
         Texts {
-            columns: [
-                "#".into(),
-                t("chess.col_white"),
-                t("chess.col_elo"),
-                t("chess.col_black"),
-                t("chess.col_elo"),
-                t("chess.col_result"),
-                t("chess.col_date"),
-                t("chess.col_event"),
-                t("chess.col_opening"),
-                t("chess.col_moves"),
-            ],
+            columns: vec![],
             position_columns: ["#".into(), t("chess.col_position")],
             start: t("chess.line_start"),
             back: t("chess.back"),
@@ -115,6 +127,7 @@ impl Texts {
             move_label: t("chess.pick_title"),
             move_prompt: t("chess.pick"),
             move_none: t("chess.pick_none"),
+            uncut: t("chess.index_filtered_clear"),
         }
     }
 }
@@ -284,7 +297,10 @@ impl Games {
             Listing::Book => (Format::Pgn, "*\n".to_string()),
             Listing::Positions(p) => {
                 let fen = p.get(number as usize).and_then(|p| p.fen.as_deref()).ok_or_else(|| failed(crate::t!("chess.no_position", "line" => number + 1)))?;
-                (Format::Pgn, format!("[SetUp \"1\"]\n[FEN \"{fen}\"]\n\n*\n"))
+                // The line's operations or comment as the position's comment.
+                let about = p.get(number as usize).map_or("", |p| p.about.as_str()).replace(['{', '}'], "");
+                let about = if about.trim().is_empty() { String::new() } else { format!("{{{}}} ", about.trim()) };
+                (Format::Pgn, format!("[SetUp \"1\"]\n[FEN \"{fen}\"]\n\n{about}*\n"))
             }
         };
         let game = Game::open(format, text.as_bytes());
@@ -432,13 +448,9 @@ impl Games {
             out.block(RESULT, 0, Block::Choice { id, label, options, chosen })
         });
         let positions = matches!(self.listing, Listing::Positions(_));
-        let columns = match (positions, self.format) {
-            (true, _) => out.texts(self.texts.position_columns.iter().map(String::as_str)),
-            (false, Format::Pbn) => out.texts(self.bridge.columns().iter().map(String::as_str)),
-            _ => out.texts(self.texts.columns.iter().map(String::as_str)),
-        };
-        let sorted = (!positions && self.query.sort != Sort::Number || self.query.desc)
-            .then(|| (COLUMNS.iter().position(|&c| c == self.query.sort).unwrap_or(0) as u32, self.query.desc));
+        let columns = if positions { out.texts(self.texts.position_columns.iter().map(String::as_str)) } else { out.texts(self.texts.columns.iter().map(String::as_str)) };
+        let sorted = (!positions && (self.query.sort != Sort::Number || self.query.desc))
+            .then(|| (self::columns(self.format).iter().position(|&c| c == self.query.sort).unwrap_or(0) as u32, self.query.desc));
         let table = out.block(TABLE, self.table_rev, Block::Table { columns, rows: self.count(), sorted, query: !positions });
         let kids = out.children.len() as u32;
         out.children.push(filters);
@@ -463,13 +475,41 @@ impl Games {
     fn table_status<'s>(&self, out: &mut Arena<'s>) -> Text<'s> {
         let Listing::Games(l) = &self.listing else { return Text::Borrowed("") };
         let p = l.progress();
-        let text = if !p.done {
-            crate::t!("chess.reading", "percent" => p.read * 100 / p.size.max(1))
-        } else if p.capped {
-            crate::t!("chess.capped", "n" => p.games)
-        } else {
-            crate::t!("chess.games", "shown" => self.count().get(), "total" => p.games)
-        };
+        // How many, how far the reading has come, the filter, the order, the index.
+        let mut text = crate::t!("chess.games", "shown" => self.count().get(), "total" => p.games);
+        if !p.done {
+            text = format!("{text} · {}", crate::t!("chess.reading", "percent" => p.read * 100 / p.size.max(1)));
+        }
+        if p.capped {
+            text = format!("{text} · {}", crate::t!("chess.capped", "n" => p.games));
+        }
+        if let Some(e) = &p.error {
+            text = format!("{text} · {e}");
+        }
+        let q = &self.query;
+        let mut filter = vec![];
+        for (label, v) in [(crate::t!("chess.filter_player"), &q.player), (self.texts.opening.clone(), &q.opening), (crate::t!("chess.col_result"), &q.result)] {
+            if !v.is_empty() {
+                filter.push(format!("{label} {v}"));
+            }
+        }
+        if q.from.is_some() || q.to.is_some() {
+            filter.push(format!("{} {}–{}", self.texts.years, q.from.map(|y| y.to_string()).unwrap_or_default(), q.to.map(|y| y.to_string()).unwrap_or_default()));
+        }
+        if let Some(e) = q.elo {
+            filter.push(format!("{} ≥ {e}", self.texts.elo));
+        }
+        if !q.position.is_empty() {
+            filter.push(crate::t!("chess.index_filtered"));
+        }
+        if !filter.is_empty() {
+            text = format!("{text} · {}", filter.join(", "));
+        }
+        let by = heading_of(q.sort, self.format);
+        text = format!("{text} · {} {by}{}", crate::t!("chess.sorted_by"), if q.desc { " ↓" } else { " ↑" });
+        if let Some(i) = self.index_line() {
+            text = format!("{text} · {i}");
+        }
         match &self.said {
             Some(said) => out.make(format_args!("{said} · {text}")),
             None => out.make(format_args!("{text}")),
@@ -479,11 +519,15 @@ impl Games {
     fn filter_buttons<'s>(&'s self, out: &mut Arena<'s>) -> u32 {
         let start = out.buttons.len() as u32;
         if matches!(self.listing, Listing::Games(_)) {
-            for (id, label) in [("opening", &self.texts.opening), ("years", &self.texts.years), ("elo", &self.texts.elo)] {
-                out.buttons.push(Button { id: id.into(), label: label.as_str().into(), key: "".into(), enabled: true, prompt: label.as_str().into() });
+            for (id, label, key) in [("opening", &self.texts.opening, "o"), ("years", &self.texts.years, "y"), ("elo", &self.texts.elo, "e")] {
+                out.buttons.push(Button { id: id.into(), label: label.as_str().into(), key: key.into(), enabled: true, prompt: label.as_str().into() });
             }
             let any = Query { sort: self.query.sort, desc: self.query.desc, ..Query::default() } != self.query;
-            out.buttons.push(Button { id: "clear".into(), label: self.texts.clear.as_str().into(), key: "".into(), enabled: any, prompt: "".into() });
+            out.buttons.push(Button { id: "clear".into(), label: self.texts.clear.as_str().into(), key: "c".into(), enabled: any, prompt: "".into() });
+            if !self.query.position.is_empty() {
+                out.buttons.push(Button { id: "uncut".into(), label: self.texts.uncut.as_str().into(), key: "".into(), enabled: true, prompt: "".into() });
+            }
+            self.index_buttons(out);
         }
         out.block(FILTERS, 0, Block::Buttons { buttons: start..out.buttons.len() as u32 })
     }
@@ -495,6 +539,26 @@ impl Games {
         let b = self.side.browsed().unwrap_or(v);
         let cells = out.cells.len() as u32;
         out.cells.extend(b.cells.iter().map(|c| Cell { symbol: Text::Borrowed(c.piece.unwrap_or("")), marks: marks(c.marks), ..Cell::default() }));
+        // Draughts: each empty dark square's number, as the notation counts them from the top
+        // left of the board unflipped.
+        if s.game.family() == bragd_boards::Family::Draughts {
+            let (w, n) = (b.columns as usize, b.cells.len());
+            let mut number = vec![0u32; n];
+            let mut k = 0;
+            for (i, slot) in number.iter_mut().enumerate() {
+                if w > 0 && (i / w + i % w) % 2 == 1 {
+                    k += 1;
+                    *slot = k;
+                }
+            }
+            for (i, c) in b.cells.iter().enumerate() {
+                let at = if b.flipped { n - 1 - i } else { i };
+                if c.piece.is_none() && number[at] > 0 {
+                    let t = out.make(format_args!("text:{}", number[at]));
+                    out.cells[cells as usize + i].symbol = t;
+                }
+            }
+        }
         // The squares and arrows the comment at this position draws.
         let arrows = out.arrows.len() as u32;
         let columns = (b.columns as u32).max(1);
@@ -596,16 +660,16 @@ impl Games {
         };
         if list {
             button("back", &self.texts.back, "", true, "");
-            button("prev", &self.texts.prev, "", s.row > 0, "");
-            button("next", &self.texts.next, "", s.row + 1 < self.count().get(), "");
+            button("prev", &self.texts.prev, "ctrl+pageup", s.row > 0, "");
+            button("next", &self.texts.next, "ctrl+pagedown", s.row + 1 < self.count().get(), "");
         }
         button("flip", &self.texts.flip, "f", true, "");
         if s.game.family() == bragd_boards::Family::Chess {
-            button("notation", &self.texts.notation, "n", true, "");
+            button("notation", &self.texts.notation, "N", true, "");
             button("move", &self.texts.move_label, "m", true, &self.texts.move_prompt);
         }
         if s.game.family() != bragd_boards::Family::Shogi {
-            button("save", &self.texts.save, "s", v.step > 0, "");
+            button("save", &self.texts.save, "ctrl+s", v.step > 0, "");
         }
         self.side_buttons(out);
         kids.push(out.block(BUTTONS, 0, Block::Buttons { buttons: start..out.buttons.len() as u32 }));
@@ -700,7 +764,7 @@ impl Preview for Games {
             path,
             listing,
             format,
-            texts: Texts::new(),
+            texts: Texts { columns: columns(format).iter().map(|&c| heading_of(c, format)).collect(), ..Texts::new() },
             pieces: chess::pieces(notation),
             query: Query::default(),
             order: None,
@@ -793,6 +857,11 @@ impl Preview for Games {
                 }
                 Next::View
             }
+            Event::Press("uncut", _) => {
+                self.query.position.clear();
+                self.set_query();
+                Next::View
+            }
             Event::Press("clear", _) => {
                 self.query = Query { sort: self.query.sort, desc: self.query.desc, ..Query::default() };
                 self.set_query();
@@ -821,7 +890,7 @@ impl Preview for Games {
                 Next::View
             }
             Event::Sort(TABLE, column, desc) => {
-                self.query.sort = COLUMNS.get(column as usize).copied().unwrap_or(Sort::Number);
+                self.query.sort = columns(self.format).get(column as usize).copied().unwrap_or(Sort::Number);
                 self.query.desc = desc;
                 self.set_query();
                 Next::View
@@ -923,24 +992,20 @@ impl Preview for Games {
                     Listing::Games(_) => {
                         for row in &self.rows {
                             let first = out.lines.len() as u32;
-                            let elo = |e: Option<u16>| e.map_or(0, u32::from);
-                            let number = out.make(format_args!("{}", row.n));
-                            out.line([Span { text: number, ..Span::default() }]);
-                            for (text, number) in [
-                                (Some(row.white.as_str()), None),
-                                (None, Some(elo(row.white_elo))),
-                                (Some(row.black.as_str()), None),
-                                (None, Some(elo(row.black_elo))),
-                                (Some(row.result.as_str()), None),
-                                (Some(row.date.as_str()), None),
-                                (Some(row.event.as_str()), None),
-                                (Some(row.opening.as_str()), None),
-                                (None, Some(row.moves)),
-                            ] {
-                                let t = match (text, number) {
-                                    (Some(t), _) => Text::Borrowed(t),
-                                    (None, Some(0)) | (None, None) => Text::Borrowed(""),
-                                    (None, Some(n)) => out.make(format_args!("{n}")),
+                            for &c in columns(self.format) {
+                                let number = |out: &mut Arena<'s>, n: Option<u32>| n.filter(|&n| n > 0).map_or(Text::Borrowed(""), |n| out.make(format_args!("{n}")));
+                                let t = match c {
+                                    Sort::Number => number(out, Some(row.n)),
+                                    Sort::White => Text::Borrowed(row.white.as_str()),
+                                    Sort::WhiteElo => number(out, row.white_elo.map(u32::from)),
+                                    Sort::Black => Text::Borrowed(row.black.as_str()),
+                                    Sort::BlackElo => number(out, row.black_elo.map(u32::from)),
+                                    Sort::Result => Text::Borrowed(row.result.as_str()),
+                                    Sort::Date => Text::Borrowed(row.date.as_str()),
+                                    Sort::Event => Text::Borrowed(row.event.as_str()),
+                                    Sort::Eco => Text::Borrowed(row.eco.as_str()),
+                                    Sort::Opening => Text::Borrowed(row.opening.as_str()),
+                                    Sort::Moves => number(out, Some(row.moves)),
                                 };
                                 out.line([Span { text: t, ..Span::default() }]);
                             }

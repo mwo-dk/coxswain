@@ -5693,5 +5693,6 @@
  "chess.notation": "Notasjon",
  "chess.best_btn": "Beste trekk",
  "preview.place_bad_name": "Det namnet kan ikkje vere namnet på ei fil",
- "preview.place_no_name": "Det finst ikkje noko ledig namn til den nye fila"
+ "preview.place_no_name": "Det finst ikkje noko ledig namn til den nye fila",
+ "chess.engine_line": "Linje {n}"
 }

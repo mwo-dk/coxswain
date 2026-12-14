@@ -5693,5 +5693,6 @@
  "chess.notation": "Notatie",
  "chess.best_btn": "Beste zet",
  "preview.place_bad_name": "Die naam kan geen bestandsnaam zijn",
- "preview.place_no_name": "Geen vrije naam voor het nieuwe bestand"
+ "preview.place_no_name": "Geen vrije naam voor het nieuwe bestand",
+ "chess.engine_line": "Lijn {n}"
 }

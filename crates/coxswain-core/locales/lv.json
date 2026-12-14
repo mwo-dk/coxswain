@@ -5791,5 +5791,6 @@
  "chess.notation": "Pieraksts",
  "chess.best_btn": "Labākais gājiens",
  "preview.place_bad_name": "Šis nosaukums nevar būt faila nosaukums",
- "preview.place_no_name": "Jaunajam failam nav brīva nosaukuma"
+ "preview.place_no_name": "Jaunajam failam nav brīva nosaukuma",
+ "chess.engine_line": "Līnija {n}"
 }

@@ -5686,5 +5686,6 @@
  "chess.notation": "Գրառում",
  "chess.best_btn": "Լավագույն քայլը",
  "preview.place_bad_name": "Այս անունը չի կարող ֆայլի անուն լինել",
- "preview.place_no_name": "Նոր ֆայլի համար ազատ անուն չկա"
+ "preview.place_no_name": "Նոր ֆայլի համար ազատ անուն չկա",
+ "chess.engine_line": "Տող {n}"
 }
