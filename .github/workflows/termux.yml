@@ -126,7 +126,7 @@ jobs:
             apt-get update -q
             # Termux supports no partial upgrades: a new rust needs the libraries it was built
             # against (cargo 1.100 wants libssl.so.4), which the older ones in the image are not.
-            sh /src/packaging/pkg-retry.sh apt-get -y -o Dpkg::Options::=--force-confnew upgrade
+            sh /src/packaging/pkg-retry.sh apt-get -y -o Dpkg::Options::=--force-confnew full-upgrade
             sh /src/packaging/pkg-retry.sh apt-get install -y rust clang binutils jq
             mkdir ~/src && tar -C /src --exclude=./target -cf - . | tar -C ~/src -xf - && cd ~/src
             # A stale mirror can serve an old rustc: packaging/termux-rust.sh upgrades it.
