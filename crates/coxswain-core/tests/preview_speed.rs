@@ -48,6 +48,10 @@ const SLACK: u64 = 4096;
 ///   `preview::archive`) over a copy of the same file (nothing kept from the old path's
 ///   reading), through the preview contract, counted on its own handle (`Files::work`): bytes
 ///   read, entries decoded (a tar's headers) and rows given. Held to the old path's counts.
+/// - picture: the desktop app, against today's old-picture preview there: `pictures::png` at 2,048 pixels a
+///   side (`old_picture`), which reads the whole file and decodes it once, and the facts under it
+///   (`facts::of`). Items: pictures decoded (one). Nothing more is read to show another part, so
+///   the end costs what the open does.
 /// - pgn: the games table (`chess::Library`), which reads every game at open on its own thread.
 ///   Items: games read, rows made, games parsed. Taken before #862 (bragd-gamefiles), and taken
 ///   again after it.
@@ -96,6 +100,8 @@ const BASELINE: &[(&str, &str, u64, u64)] = &[
     ("hex", "open", 73851, 4096),
     ("hex", "scroll", 73851, 4096),
     ("hex", "end", 73851, 4096),
+    ("picture", "open", 108013012, 1),
+    ("picture", "end", 108013012, 1),
 ];
 
 #[test]
@@ -125,6 +131,7 @@ fn previews_cost_no_more_than_their_baseline() {
     pgn(&dir, &mut got);
     log(&dir, &mut got);
     hex(&dir, &mut got);
+    picture(&dir, &mut got);
 
     let mut table = String::from("const BASELINE: &[(&str, &str, u64, u64)] = &[\n");
     for (file, scenario, bytes, items) in &got {
@@ -804,5 +811,59 @@ fn hex(dir: &Path, got: &mut Vec<(String, String, u64, u64)>) {
     rows(&mut m, BINARY / 16 - SCREEN as u64);
     m.take("hex", "end", got);
     drop(h);
+    std::fs::remove_file(&path).unwrap();
+}
+
+// ---- A very large picture -------------------------------------------------------------------
+
+/// A Netpbm picture of 6,000 × 6,000 pixels (36 megapixels, 108 MB): an old picture, which the
+/// preview decodes once and gives as tiles.
+const SIDE: u32 = 6000;
+const HEADER: &[u8] = b"P6\n6000 6000\n255\n";
+/// The file's size: what today's preview reads.
+const PICTURE_BYTES: u64 = HEADER.len() as u64 + 3 * SIDE as u64 * SIDE as u64;
+
+fn picture(dir: &Path, got: &mut Vec<(String, String, u64, u64)>) {
+    use coxswain_core::preview::{Block, Files, Host, Offer, Session, Want};
+    use std::time::Instant;
+    let path = dir.join("huge.ppm");
+    {
+        let mut w = BufWriter::new(std::fs::File::create(&path).unwrap());
+        w.write_all(HEADER).unwrap();
+        let row: Vec<u8> = (0..SIDE).flat_map(|x| [(x % 251) as u8, (x / 31 % 256) as u8, 128]).collect();
+        for _ in 0..SIDE {
+            w.write_all(&row).unwrap();
+        }
+    }
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), PICTURE_BYTES);
+    let m = Meter::new();
+    let files = Files::path(&path);
+    let mut host = Host::<Session>::open(files.clone(), "picture", Offer::desktop("en-GB", 1200, 800), Instant::now()).unwrap();
+    assert!(matches!(host.session(), Some(Session::Media(_))));
+    let (id, w, h) = host
+        .view(|a| a.blocks.iter().find_map(|p| match p.block {
+            Block::Picture { width, height, .. } => Some((p.id, width, height)),
+            _ => None,
+        }))
+        .flatten()
+        .expect("a picture block");
+    assert_eq!((w, h), (2048, 2048), "made no larger than the old preview");
+    // Every tile of the full level. The terminal app reads the same (its facts too, a header read,
+    // within the slack); its old F3 read only the header, as it drew no picture.
+    let tile = 512;
+    for row in 0..h.div_ceil(tile) {
+        for col in 0..w.div_ceil(tile) {
+            host.fetch(id, 0, Want::Tile(0, col, row), Instant::now(), |_| ()).unwrap();
+        }
+    }
+    let items = |m: &Meter| Meter { start: m.start, items: files.work().items() };
+    items(&m).take("picture", "open", got);
+    // The smallest levels, down to one tile, then the last tile of the full level again.
+    for level in 1..=2 {
+        host.fetch(id, 0, Want::Tile(level, 0, 0), Instant::now(), |_| ()).unwrap();
+    }
+    host.fetch(id, 0, Want::Tile(0, 3, 3), Instant::now(), |_| ()).unwrap();
+    items(&m).take("picture", "end", got);
+    drop(host);
     std::fs::remove_file(&path).unwrap();
 }

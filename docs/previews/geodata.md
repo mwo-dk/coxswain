@@ -240,8 +240,13 @@ this: it needs GDAL 3.7 or newer.* Upgrade GDAL, or install podman.
 
 #### Can I see the map in the terminal app?
 
-No: a terminal shows text. **Properties** (**Alt+Enter**) gives the facts, a GPX file's track
-length and time too, and *Convert geodata* works the same as in the desktop app.
+<!-- screenshot: tui-gpx-map.png: the terminal app (Classic blue) with range-walk.gpx full screen after F3: tabs Map and Source, the facts (track length, time) above the map's orange loop in half blocks (scene tui-gpx-map.png in scenes.py) -->
+
+A GPX file's, yes: **F3** opens its facts (track length, time, waypoints) and its map full
+screen, drawn with kitty's graphics protocol or sixel where the terminal shows pictures, in
+half blocks elsewhere; **Esc** closes it. The other kinds' maps need GDAL, which only the
+desktop app's preview runs. **Properties** (**Alt+Enter**) gives their facts, and *Convert
+geodata* works the same as in the desktop app.
 
 ---
 [← Previous: LaTeX projects](latex.md) · [Next: OpenSCAD models →](openscad.md)

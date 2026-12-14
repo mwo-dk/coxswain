@@ -80,7 +80,7 @@
  "feature.geodata.title": "Geodaten: Karten, Angaben und Geodaten umwandeln",
  "feature.geodata.what": "Zeigt eine Karte eines GeoPackage, Shapefiles, GeoJSON, KML, GPX oder GeoTIFF aus seinen eigenen Formen, seine Ebenen, sein Koordinatensystem und seine Ausdehnung, die Länge und Zeit eines GPX-Tracks, und wandelt mit GDAL zwischen den Formaten um.",
  "feature.geodata.try1": "Setzen Sie den Cursor auf eine .geojson-, .gpkg-, .shp-, .kml- oder .gpx-Datei (ein GPX-Track von einem Spaziergang braucht nichts Installiertes; die anderen brauchen GDAL, installiert oder in seinem Container-Image).",
- "feature.geodata.try2": "Drücken Sie in der Desktop-App {toggle_preview}: Die Vorschau zeichnet die Formen der Datei als Karte, Norden oben, ohne Hintergrundkarte und ohne etwas abzurufen, mit ihren Angaben darunter (Ebenen, Koordinatensystem, Ausdehnung; bei GPX Tracks, Länge und Dauer). Drücken Sie in der Terminal-App {properties} für die Angaben; es gibt keine Karte.",
+ "feature.geodata.try2": "Drücken Sie in der Desktop-App {toggle_preview}: Die Vorschau zeichnet die Formen der Datei als Karte, Norden oben, ohne Hintergrundkarte und ohne etwas abzurufen, mit ihren Angaben darunter (Ebenen, Koordinatensystem, Ausdehnung; bei GPX Tracks, Länge und Dauer). Drücken Sie in der Terminal-App {properties} für die Angaben; {view} auf einer GPX-Datei zeigt ihre Karte.",
  "feature.geodata.try3": "Bei GeoJSON, KML und GPX wechseln Karte und Quelle oben in der Vorschau zwischen der Karte und dem Text der Datei (Desktop-App).",
  "feature.geodata.try4": "Wählen Sie Geodaten umwandeln in {action_menu} (oder in {menu}), dann etwa Als GeoJSON oder Als KML: Eine Frage sagt, was neben die Datei geschrieben wird und dass das Original nicht geändert wird. Enter macht es; die Statuszeile sagt dann Erstellt … .",
  "geo.areas": "Flächen",
@@ -1278,7 +1278,6 @@
   "other": "{n} Farben aus einer Palette"
  },
  "facts.patterns": "Patterns",
- "facts.picture_tui": "Ein Terminal kann es nicht zeichnen: Die Vorschau der Desktop-App zeigt das Bild.",
  "facts.positions": {
   "one": "{n} Position in der Abfolge",
   "other": "{n} Positionen in der Abfolge"
@@ -2135,17 +2134,17 @@
  "feature.office.try3": "Gehen Sie auf eine .odt, .rtf oder .doc: Dafür gibt es keine Schnellansicht. Mit LibreOffice oder podman erscheint das PDF, das es erzeugt. Sonst sagt das Fenster, was fehlt, mit der Installationszeile für Ihr System und einer Schaltfläche Kopieren.",
  "feature.office.try4": "Klicken Sie auf die Engine-Schaltflächen oben (soffice oder die für podman), um mit dieser neu zu rendern. Einstellungen, Vorschauen, Vorschauwerkzeuge ({settings} öffnet die Einstellungen) wählt lokal, Container oder aus für Office-Dokumente.",
  "feature.office.try5": "Drücken Sie {open}, um die Datei in ihrem Programm zu öffnen.",
- "feature.old_formats.a1": "Ein Terminal hat nur Zeichenzellen. {properties} und {view} sagen, was das Bild ist: Format, Größe in Pixeln, Farben, Seiten und Ebenen. Die Vorschau der Desktop-App zeichnet es.",
+ "feature.old_formats.a1": "Wo das Terminal keine Bilder zeigt, wird es in Halbblöcken gezeichnet, zwei Pixel je Zeichenzelle. In kitty, Ghostty, foot, WezTerm oder Windows Terminal zeichnet {view} das Bild selbst.",
  "feature.old_formats.a2": "{open} auf der .mbox öffnet sie wie einen Ordner, eine .eml-Datei pro Nachricht, schreibgeschützt. Die Vorschau der Desktop-App zeigt die Nachricht unter dem Cursor; {copy} kopiert Nachrichten heraus.",
  "feature.old_formats.a3": "In der Vorschau, in beiden Apps: Seite 1 von 24 steht über dem Bild, und Pfeil rechts oder Bild ab blättert zur nächsten Seite. Die Desktop-App hat dazu die Schaltflächen ‹ und ›, wie ein TIFF mit Seiten.",
- "feature.old_formats.q1": "Warum zeigt die Terminal-App das Bild nicht?",
+ "feature.old_formats.q1": "Warum sieht das Bild in der Terminal-App grob aus?",
  "feature.old_formats.q2": "Wie lese ich eine Nachricht aus einem Postfach?",
  "feature.old_formats.q3": "Wo ist die nächste Seite eines Comics?",
  "feature.old_formats.title": "Alte Bilder und Dateien",
  "feature.old_formats.what": "TIFF, Amiga IFF, PCX, Photoshop, JPEG XL und andere alte Bilder in der Vorschau ({toggle_preview}), Comics Seite für Seite, Postfächer wie Ordner geöffnet, Outlook-Nachrichten, dBase-Tabellen und Tracker-Musik.",
  "feature.old_formats.try1": "Setzen Sie den Cursor auf eine alte Datei wie eine .tif, .tga, .psd, .iff, .pcx, einen .cbz-Comic, ein .mbox-Postfach, eine .msg-Nachricht, eine .dbf-Tabelle oder ein Tracker-Modul (.mod, .xm). Kein Programm ist nötig; Coxswain liest sie selbst.",
  "feature.old_formats.try2": "Desktop-App: Drücken Sie {toggle_preview}; das Bild, die Comicseite, die Nachricht oder die Tabelle erscheint, mit den Fakten darunter. Ein mehrseitiges TIFF zeigt 'Seite 1 von N' mit den Schaltflächen ‹ und ›.",
- "feature.old_formats.try3": "Terminal-App: Drücken Sie {properties} für die Fakten (Format, Größe in Pixeln, Farben, Seiten) oder {view}, um sie, eine Tabelle oder eine Nachricht im eingebauten Betrachter zu sehen.",
+ "feature.old_formats.try3": "Terminal-App: Drücken Sie {view} für die Angaben und das Bild, bei einem Tracker-Modul auch die Samples, oder {properties} nur für die Angaben.",
  "feature.old_formats.try4": "Drücken Sie auf einer .mbox oder .cbz {open}: Sie öffnet sich wie ein Ordner aus Nachrichten oder Seiten. Setzen Sie den Cursor auf eine und drücken Sie {copy}, um sie ins andere Fenster herauszukopieren.",
  "feature.opening_files.a1": "Das Öffnungsprogramm (xdg-open oder open) fand keine Anwendung für diesen Typ. Legen Sie in den Systemeinstellungen eine Standardanwendung fest, oder öffnen Sie die Datei mit {edit} oder einem Eintrag im Benutzermenü.",
  "feature.opening_files.a2": "Es gibt kein Menü „Öffnen mit“. Legen Sie für diese Anwendung einen Eintrag im Benutzermenü an, etwa gimp %s, oder tippen Sie sie in die Befehlszeile und fügen den Namen mit {copy_path} an.",
@@ -5662,7 +5661,7 @@
  "feature.blocks.q2": "Wo sind die Schaltflächen einer Vorschau?",
  "feature.blocks.a2": "In der Vorschau selbst und in {action_menu} und {menu}, solange sie offen ist; die Schaltflächen eines Plugins tragen seinen Namen. {help} in der Vorschau listet sie mit ihren Tasten, neben den eigenen Tasten der Vorschau.",
  "feature.blocks.q3": "Warum sieht ein Bild in der Terminal-App grob aus?",
- "feature.blocks.a3": "Jede Zeichenzelle zeigt zwei Pixel übereinander, in Halbblöcken: Man sieht, was das Bild ist, nicht seine Einzelheiten. Die Desktop-App zeigt das Bild selbst.",
+ "feature.blocks.a3": "Jede Zeichenzelle zeigt zwei Pixel übereinander, in Halbblöcken: Man sieht, was das Bild ist, nicht seine Einzelheiten. Die Desktop-App zeigt das Bild selbst. Terminals, die Bilder zeigen (kitty, Ghostty, foot, WezTerm, Windows Terminal), bekommen das Bild selbst.",
  "feature.blocks.try1": "Den Cursor auf eine Datei setzen, deren Vorschau aus Teilen besteht, etwa eine Partiedatei, eine Tabelle oder ein Archiv, und {view} drücken: Sie öffnet sich im Vollbild, jeder Teil in einem Rahmen.",
  "feature.blocks.try2": "Tab drücken: Der Fokus geht zum nächsten Teil, sein Rahmen in der Akzentfarbe. Mit den Pfeiltasten darin bewegen und mit Enter eine Zeile, einen Knoten oder ein Feld wählen.",
  "feature.blocks.try3": "{action_menu} drücken: Die Schaltflächen der Vorschau werden aufgelistet. {help} listet sie mit den eigenen Tasten der Vorschau; Esc schließt die Vorschau.",
@@ -5700,5 +5699,8 @@
   "one": "{n}+ Einträge · Ctrl+E entpackt in das andere Fenster",
   "other": "{n}+ Einträge · Ctrl+E entpackt in das andere Fenster"
  },
- "preview.comic_open": "{key} öffnet ihn wie einen Ordner: Kopieren Sie seine Seiten ins andere Fenster."
+ "preview.comic_open": "{key} öffnet ihn wie einen Ordner: Kopieren Sie seine Seiten ins andere Fenster.",
+ "preview.picture": "Bild",
+ "preview.font": "Schrift",
+ "preview.bytes": "Bytes"
 }

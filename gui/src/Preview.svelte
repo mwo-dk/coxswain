@@ -170,6 +170,8 @@
     // closed it), and a new one after.
     if (diffing || blaming) return void (opened = { path: "", kind: "", arm: "legacy" });
     if (!path || ["output", "online", "locked", "in-archive"].includes(k)) return;
+    // A GPX file's Source is drawn here, from the file: no session while it shows.
+    if (k === "gpx" && source) return void (opened = { path: "", kind: "", arm: "legacy" });
     const size = untrack(() => ({ width: Math.round(bodyW), height: Math.round(bodyH) }));
     // The cursor running over files opens nothing: only where it stops (150 ms), as a plugin's
     // preview waits.
@@ -204,6 +206,10 @@
   let paneGone = false;
   onDestroy(() => (paneGone = true));
   const arm = $derived(opened.path === e?.path && opened.kind === kindAny ? opened.arm : "legacy");
+  /** Whether `f`, a picture, font, tracker module or GPX file (`preview::media`), is drawn here,
+   *  not in blocks: inside an archive, or once the door has said it is no session's. Read only
+   *  then, so a file on the blocks is not read twice. */
+  const drawnHere = (f) => inside || (opened.path === f?.path && opened.arm === "legacy");
   // The first time a file of a module that is off is shown as text: which module would show it
   // (asked once a module while the page is open; the core remembers it for good).
   const noticed = new Set();
@@ -415,6 +421,7 @@
       throw err;
     });
     if (!["docx", "notebook", "sheet", "font", "parquet", "drawio"].includes(k) && !deck) return;
+    if (k === "font" && !drawnHere(cur)) return;
     const timer = setTimeout(async () => {
       let r;
       try {
@@ -472,7 +479,7 @@
     const cur = e;
     const page = picPage;
     if (untrack(() => pic?.path !== cur?.path)) pic = null;
-    if (kind !== "picture") return;
+    if (kind !== "picture" || !drawnHere(cur)) return;
     const timer = setTimeout(async () => {
       const unpacked = direct;
       const r = await invoke("old_picture", { path: cur.path, page, side: 2048 }).catch((err) => ({ error: String(err) }));
@@ -494,7 +501,7 @@
   $effect(() => {
     const cur = e;
     tracker = null;
-    if (kind !== "tracker") return;
+    if (kind !== "tracker" || !drawnHere(cur)) return;
     const timer = setTimeout(async () => {
       const r = await invoke("module_names", { path: cur.path }).catch(() => null);
       if (e?.path !== cur.path) return;
@@ -559,7 +566,7 @@
   $effect(() => {
     const cur = e;
     gpxMap = null;
-    if (kind !== "gpx" || !cur) return;
+    if (kind !== "gpx" || !cur || !drawnHere(cur)) return;
     const timer = setTimeout(async () => {
       const file = await invoke("gpx_map", { path: cur.path }).catch((err) => ({ error: String(err) }));
       if (e?.path === cur.path) gpxMap = { path: cur.path, file };
@@ -882,6 +889,8 @@
       {#if arm !== "legacy" && !diffing && !blaming}
         <!-- Make PDF searchable: offered on every PDF, said why on one without text (a scan). -->
         {#if kind === "pdf"}<p class="more">{#if scanned === e.path}{t("preview.scanned")} {/if}<button class="render" onclick={() => makeSearchable([e.path])}>{t("action.searchable_pdf")}</button> <kbd>{ui.cfg.actions.searchable_pdf?.[1] ?? ""}</kbd></p>{/if}
+        <!-- Nothing plays a tracker module here: its program does, as Enter opens it. -->
+        {#if kind === "tracker"}<p class="more">{t("preview.tracker", { key: ui.cfg.actions.open?.[1] ?? "Enter" })}</p>{/if}
         {#key opened.id}<Blocks {opened} />{/key}
       {:else}
       {#if kind === "online"}

@@ -48,9 +48,10 @@ pub fn live() {
     LIVE.store(true, Ordering::Relaxed);
 }
 
-/// What the terminal can show, asked the first time and kept.
+/// What the terminal can show, asked the first time and kept: for the boards' pieces and the
+/// pictures of a preview drawn in blocks (`blocks`).
 pub fn support() -> Option<Support> {
-    if !cfg!(feature = "games") || !LIVE.load(Ordering::Relaxed) {
+    if !LIVE.load(Ordering::Relaxed) {
         return None;
     }
     *SUPPORT.get_or_init(ask)
@@ -422,11 +423,19 @@ enum Made {
 /// A picture: the piece, the square's colour and its size in cells.
 type Look = (Picture, (u8, u8, u8), u16, u16);
 
+/// A preview's picture as made: its key and its size in cells.
+type ImageLook = (u64, u16, u16);
+
 /// The pictures of one board, made as they are needed and kept until it closes; kitty's are
 /// taken out of the terminal then.
 pub struct Pieces {
     pub support: Support,
     made: HashMap<Look, Option<Made>>,
+    /// A preview's pictures, by its block's id: what each was made from (the picture's key and its
+    /// size in cells) and its pieces (kitty's, each at most `MARKS` cells a side) or its sixel.
+    images: HashMap<u32, (ImageLook, Option<Vec<(Rect, Made)>>)>,
+    /// The preview's pictures drawn in this frame, by block id (`finish` forgets the rest).
+    drawn: Vec<u32>,
     /// The squares with a picture in the frame before and in this one (`finish`).
     before: Vec<Rect>,
     now: Vec<Rect>,
@@ -434,7 +443,7 @@ pub struct Pieces {
 
 impl Pieces {
     pub fn new(support: Support) -> Pieces {
-        Pieces { support, made: HashMap::new(), before: vec![], now: vec![] }
+        Pieces { support, made: HashMap::new(), images: HashMap::new(), drawn: vec![], before: vec![], now: vec![] }
     }
 
     /// Draws each picture of a board whose top left cell is `at`, those within `clip`, then
@@ -513,9 +522,54 @@ impl Pieces {
 }
 
 impl Pieces {
+    /// Draws a preview's picture (block `id`, `key` naming its pixels) over `area`, fitted in
+    /// proportion on a background of `bg`. False when it could not be made: the caller draws it
+    /// in half blocks. Kept, and sent to the terminal, once for each picture and size.
+    pub fn image(&mut self, buf: &mut Buffer, id: u32, key: u64, img: &image::RgbaImage, area: Rect, bg: Color) -> bool {
+        if area.is_empty() || img.width() == 0 || img.height() == 0 {
+            return false;
+        }
+        let s = self.support;
+        let (cw, ch) = (u32::from(s.cell.0.max(1)), u32::from(s.cell.1.max(1)));
+        let (aw, ah) = (u32::from(area.width) * cw, u32::from(area.height) * ch);
+        let scale = (aw as f64 / img.width() as f64).min(ah as f64 / img.height() as f64);
+        let (pw, ph) = (((img.width() as f64 * scale) as u32).clamp(1, aw), ((img.height() as f64 * scale) as u32).clamp(1, ah));
+        let (cols, rows) = (pw.div_ceil(cw).min(u32::from(area.width)) as u16, ph.div_ceil(ch).min(u32::from(area.height)) as u16);
+        let look = (key, cols, rows);
+        if self.images.get(&id).is_none_or(|(l, _)| *l != look) {
+            let made = make_image(s, img, (pw, ph), (cols, rows), bg);
+            if let Some((_, Some(old))) = self.images.insert(id, (look, made)) {
+                forget(s.tmux, old.iter().map(|m| &m.1));
+            }
+        }
+        self.drawn.push(id);
+        let Some((_, Some(pieces))) = self.images.get(&id) else { return false };
+        // Centred across the area, at its top.
+        let at = (area.x + (area.width - cols) / 2, area.y);
+        for (r, m) in pieces {
+            let r = Rect { x: at.0 + r.x, y: at.1 + r.y, ..*r };
+            match m {
+                Made::Kitty(id) => kitty_cells(buf, r, *id, bg),
+                Made::Sixel(seq) => {
+                    self.now.push(r);
+                    sixel_cells(buf, r, seq);
+                }
+            }
+        }
+        true
+    }
+
     /// After a frame's pictures: a square whose sixel is gone is written again in full, as
     /// its cells may look the same as before to ratatui while the picture still covers them.
     pub fn finish(&mut self, buf: &mut Buffer) {
+        // A preview's picture not drawn this frame (a page turned, a tab left): out of the terminal.
+        let drawn = std::mem::take(&mut self.drawn);
+        let gone: Vec<u32> = self.images.keys().filter(|id| !drawn.contains(id)).copied().collect();
+        for id in gone {
+            if let Some((_, Some(made))) = self.images.remove(&id) {
+                forget(self.support.tmux, made.iter().map(|m| &m.1));
+            }
+        }
         for r in std::mem::take(&mut self.before) {
             if self.now.contains(&r) {
                 continue;
@@ -536,17 +590,146 @@ impl Pieces {
 
 impl Drop for Pieces {
     fn drop(&mut self) {
-        let mut out = String::new();
-        for m in self.made.values() {
-            if let Some(Made::Kitty(id)) = m {
-                out.push_str(&wrap(self.support.tmux, &format!("\x1b_Ga=d,d=I,i={id},q=2\x1b\\")));
-            }
-        }
-        if !out.is_empty() {
-            let mut o = std::io::stdout();
-            let _ = o.write_all(out.as_bytes()).and_then(|_| o.flush());
+        let images = self.images.values().filter_map(|(_, m)| m.as_ref()).flatten().map(|m| &m.1);
+        forget(self.support.tmux, self.made.values().flatten().chain(images));
+    }
+}
+
+/// Takes kitty's pictures among `made` out of the terminal.
+fn forget<'a>(tmux: bool, made: impl Iterator<Item = &'a Made>) {
+    let mut out = String::new();
+    for m in made {
+        if let Made::Kitty(id) = m {
+            out.push_str(&wrap(tmux, &format!("\x1b_Ga=d,d=I,i={id},q=2\x1b\\")));
         }
     }
+    if !out.is_empty() {
+        let mut o = std::io::stdout();
+        let _ = o.write_all(out.as_bytes()).and_then(|_| o.flush());
+    }
+}
+
+/// Kitty's placeholders over `r` for image `id`: each cell names its row and column.
+fn kitty_cells(buf: &mut Buffer, r: Rect, id: u32, bg: Color) {
+    let fg = Color::Rgb((id >> 16) as u8, (id >> 8) as u8, id as u8);
+    for dy in 0..r.height {
+        for dx in 0..r.width {
+            if let Some(c) = buf.cell_mut((r.x + dx, r.y + dy)) {
+                let mut sym = String::from('\u{10EEEE}');
+                sym.push(MARKS[dy as usize]);
+                sym.push(MARKS[dx as usize]);
+                c.set_symbol(&sym).set_fg(fg).set_bg(bg);
+            }
+        }
+    }
+}
+
+/// A sixel picture written in `r`'s top left cell; the cells under it left alone.
+fn sixel_cells(buf: &mut Buffer, r: Rect, seq: &str) {
+    for dy in 0..r.height {
+        for dx in 0..r.width {
+            if let Some(c) = buf.cell_mut((r.x + dx, r.y + dy)) {
+                if dx == 0 && dy == 0 {
+                    c.set_symbol(seq).set_diff_option(CellDiffOption::ForcedWidth(NonZeroU16::MIN));
+                } else {
+                    c.set_diff_option(CellDiffOption::Skip);
+                }
+            }
+        }
+    }
+}
+
+/// `img` scaled to `px` pixels on `bg`, on a canvas of `cells` (the cells' pixels); for kitty in
+/// pieces of at most `MARKS` cells a side, each an image of its own, or one sixel.
+fn make_image(s: Support, img: &image::RgbaImage, px: (u32, u32), cells: (u16, u16), bg: Color) -> Option<Vec<(Rect, Made)>> {
+    let (cw, ch) = (u32::from(s.cell.0.max(1)), u32::from(s.cell.1.max(1)));
+    let (w, h) = (u32::from(cells.0) * cw, u32::from(cells.1) * ch);
+    let (r, g, b) = match bg {
+        Color::Rgb(r, g, b) => (r, g, b),
+        _ => (0, 0, 0),
+    };
+    let mut canvas = image::RgbaImage::from_pixel(w, h, image::Rgba([r, g, b, 255]));
+    let small = image::imageops::thumbnail(img, px.0, px.1);
+    image::imageops::overlay(&mut canvas, &small, i64::from((w - px.0.min(w)) / 2), 0);
+    match s.kind {
+        Kind::Sixel => Some(vec![(Rect::new(0, 0, cells.0, cells.1), Made::Sixel(sixel(canvas.as_raw(), w as usize, h as usize)))]),
+        Kind::Kitty => {
+            let side = MARKS.len() as u16;
+            let mut out = vec![];
+            for y in (0..cells.1).step_by(side as usize) {
+                for x in (0..cells.0).step_by(side as usize) {
+                    let r = Rect::new(x, y, side.min(cells.0 - x), side.min(cells.1 - y));
+                    let piece = image::imageops::crop_imm(&canvas, u32::from(r.x) * cw, u32::from(r.y) * ch, u32::from(r.width) * cw, u32::from(r.height) * ch).to_image();
+                    let mut png = vec![];
+                    image::DynamicImage::ImageRgba8(piece).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).ok()?;
+                    let id = next_id();
+                    transmit(s.tmux, id, &png, r.width, r.height).ok()?;
+                    out.push((r, Made::Kitty(id)));
+                }
+            }
+            Some(out)
+        }
+    }
+}
+
+/// An SVG file's picture, at most `side` pixels a side, for a preview drawn in blocks: no file,
+/// picture or font it names is read (text is not drawn). None for what does not parse.
+///
+/// A user's SVG can ask for minutes of work (a blur over a large region): it is drawn on a thread
+/// of its own and given up on after `SVG_TIME`, one at a time (while one is still being drawn, no
+/// other is begun), and a file over `SVG_BYTES` is not drawn at all.
+#[cfg(feature = "games")]
+pub fn svg(bytes: &[u8], side: u32) -> Option<image::RgbaImage> {
+    static DRAWING: AtomicBool = AtomicBool::new(false);
+    if bytes.len() > SVG_BYTES || DRAWING.swap(true, Ordering::AcqRel) {
+        return None;
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let bytes = bytes.to_vec();
+    let started = std::thread::Builder::new().name("svg".into()).spawn(move || {
+        let img = std::panic::catch_unwind(|| svg_now(&bytes, side)).ok().flatten();
+        DRAWING.store(false, Ordering::Release);
+        let _ = tx.send(img);
+    });
+    if started.is_err() {
+        DRAWING.store(false, Ordering::Release);
+        return None;
+    }
+    rx.recv_timeout(SVG_TIME).ok().flatten()
+}
+
+/// The largest SVG file drawn in the terminal app, and how long one may take.
+#[cfg(feature = "games")]
+const SVG_BYTES: usize = 8 * 1024 * 1024;
+#[cfg(feature = "games")]
+const SVG_TIME: std::time::Duration = std::time::Duration::from_secs(2);
+
+#[cfg(feature = "games")]
+fn svg_now(bytes: &[u8], side: u32) -> Option<image::RgbaImage> {
+    let opt = usvg::Options {
+        image_href_resolver: usvg::ImageHrefResolver { resolve_data: Box::new(|_, _, _| None), resolve_string: Box::new(|_, _| None) },
+        ..usvg::Options::default()
+    };
+    let tree = usvg::Tree::from_data(bytes, &opt).ok()?;
+    let (tw, th) = (tree.size().width(), tree.size().height());
+    let s = (side as f32 / tw).min(side as f32 / th);
+    if !s.is_finite() || s <= 0.0 {
+        return None;
+    }
+    let (w, h) = (((tw * s) as u32).clamp(1, side), ((th * s) as u32).clamp(1, side));
+    let mut pm = tiny_skia::Pixmap::new(w, h)?;
+    resvg::render(&tree, tiny_skia::Transform::from_scale(s, s), &mut pm.as_mut());
+    // tiny-skia keeps its colours premultiplied.
+    let px: Vec<u8> = pm.pixels().iter().flat_map(|p| {
+        let c = p.demultiply();
+        [c.red(), c.green(), c.blue(), c.alpha()]
+    }).collect();
+    image::RgbaImage::from_raw(w, h, px)
+}
+
+#[cfg(not(feature = "games"))]
+pub fn svg(_: &[u8], _: u32) -> Option<image::RgbaImage> {
+    None
 }
 
 /// Sends a PNG to kitty as image `id`, with a virtual placement `cols` × `rows` cells that the
@@ -641,6 +824,29 @@ fn sixel(rgba: &[u8], w: usize, h: usize) -> String {
 #[cfg(all(test, feature = "games"))]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "games")]
+    #[test]
+    fn an_svg_file_is_drawn_and_names_nothing_it_reads() {
+        let file = br##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="100"><rect width="200" height="100" fill="#ff0000"/><image href="/etc/passwd" width="10" height="10"/></svg>"##;
+        let img = svg(file, 64).unwrap();
+        assert_eq!(img.dimensions(), (64, 32));
+        assert_eq!(img.get_pixel(30, 16).0, [255, 0, 0, 255]);
+        assert!(svg(b"no svg", 64).is_none());
+    }
+
+    #[test]
+    fn a_picture_is_cut_for_kitty_and_whole_for_sixel() {
+        let img = image::RgbaImage::from_pixel(400, 400, image::Rgba([1, 2, 3, 255]));
+        let s = Support { kind: Kind::Sixel, cell: (10, 20), tmux: false };
+        let made = make_image(s, &img, (400, 400), (40, 20), Color::Rgb(0, 0, 0)).unwrap();
+        assert_eq!(made.len(), 1);
+        assert_eq!(made[0].0, Rect::new(0, 0, 40, 20));
+        let mut p = Pieces::new(s);
+        let mut buf = Buffer::empty(Rect::new(0, 0, 80, 30));
+        assert!(p.image(&mut buf, 7, 1, &img, Rect::new(0, 0, 80, 30), Color::Rgb(0, 0, 0)));
+        assert!(buf.content().iter().any(|c| c.symbol().starts_with("\x1bP")), "one sixel in the top left cell");
+    }
 
     #[test]
     fn answers_read() {

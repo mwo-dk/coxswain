@@ -80,7 +80,7 @@
  "feature.geodata.title": "Dati geografici: mappe, dati e Converti dati geografici",
  "feature.geodata.what": "Mostra una mappa di un GeoPackage, shapefile, GeoJSON, KML, GPX o GeoTIFF dalle sue forme, i suoi livelli, il sistema di coordinate e l’estensione, la lunghezza e il tempo di una traccia GPX, e converte tra i formati con GDAL.",
  "feature.geodata.try1": "Metti il cursore su un file .geojson, .gpkg, .shp, .kml o .gpx (una traccia GPX di una passeggiata non richiede nulla di installato; gli altri richiedono GDAL, installato o nella sua immagine container).",
- "feature.geodata.try2": "Nell’app desktop, premi {toggle_preview}: il pannello disegna le forme del file come una mappa, con il nord in alto, senza mappa di sfondo e senza scaricare nulla, e i suoi dati sotto (livelli, sistema di coordinate, estensione; per GPX, tracce, lunghezza e tempo impiegato). Nell’app da terminale, premi {properties} per i dati; non c’è mappa.",
+ "feature.geodata.try2": "Nell’app desktop, premi {toggle_preview}: il pannello disegna le forme del file come una mappa, con il nord in alto, senza mappa di sfondo e senza scaricare nulla, e i suoi dati sotto (livelli, sistema di coordinate, estensione; per GPX, tracce, lunghezza e tempo impiegato). Nell’app da terminale premi {properties} per i dati; {view} su un file GPX ne mostra la mappa.",
  "feature.geodata.try3": "Per GeoJSON, KML e GPX, Mappa e Sorgente in cima al pannello passano tra la mappa e il testo del file (app desktop).",
  "feature.geodata.try4": "Scegli Converti dati geografici in {action_menu} (o in {menu}), poi, per esempio, In GeoJSON o In KML: una domanda dice che cosa scrive accanto al file e che l’originale non viene modificato. Enter lo crea; la riga di stato poi dice Creato … .",
  "geo.areas": "aree",
@@ -1327,7 +1327,6 @@
   "other": "{n} colori da una tavolozza"
  },
  "facts.patterns": "Pattern",
- "facts.picture_tui": "Un terminale non può disegnarla: l’anteprima dell’app desktop mostra l’immagine.",
  "facts.positions": {
   "many": "{n} posizioni nell’ordine",
   "one": "{n} posizione nell’ordine",
@@ -2185,17 +2184,17 @@
  "feature.office.try3": "Spostati su un .odt, .rtf o .doc: non hanno un’anteprima rapida. Con LibreOffice o podman presenti, compare il PDF che producono. Altrimenti il riquadro dice cosa manca, con la riga di installazione per il tuo sistema e un pulsante Copia.",
  "feature.office.try4": "Fai clic sui pulsanti dei motori in alto (soffice o quello di podman) per rifare il rendering con quello. Impostazioni, Anteprime, Strumenti di anteprima ({settings} apre le Impostazioni) sceglie locale, container o disattivato per i documenti Office.",
  "feature.office.try5": "Premi {open} per aprire il file nel suo programma.",
- "feature.old_formats.a1": "Un terminale ha solo celle di caratteri. {properties} e {view} dicono che immagine è: formato, dimensioni in pixel, colori, pagine e livelli. L’anteprima dell’app desktop la disegna.",
+ "feature.old_formats.a1": "Dove il terminale non mostra immagini, viene disegnata a mezzi blocchi, due pixel per cella di carattere. In kitty, Ghostty, foot, WezTerm o Windows Terminal, {view} disegna l’immagine stessa.",
  "feature.old_formats.a2": "{open} sul file .mbox lo apre come una cartella, un file .eml per messaggio, in sola lettura. L’anteprima dell’app desktop mostra il messaggio sotto il cursore; {copy} copia fuori i messaggi.",
  "feature.old_formats.a3": "Nell’anteprima, in entrambe le app: Pagina 1 di 24 sta sopra l’immagine, e la freccia destra o Pag giù passa alla pagina successiva. L’app desktop ha anche i pulsanti ‹ e ›, come un TIFF con più pagine.",
- "feature.old_formats.q1": "Perché l’app da terminale non mostra l’immagine?",
+ "feature.old_formats.q1": "Perché l’immagine appare grossolana nell’app da terminale?",
  "feature.old_formats.q2": "Come leggo un solo messaggio di una casella di posta?",
  "feature.old_formats.q3": "Dov’è la pagina successiva di un fumetto?",
  "feature.old_formats.title": "Vecchie immagini e vecchi file",
  "feature.old_formats.what": "TIFF, Amiga IFF, PCX, Photoshop, JPEG XL e altre vecchie immagini nell’anteprima ({toggle_preview}), fumetti pagina per pagina, caselle di posta aperte come cartelle, messaggi di Outlook, tabelle dBase e musica tracker.",
  "feature.old_formats.try1": "Metti il cursore su un vecchio file come un .tif, .tga, .psd, .iff, .pcx, un fumetto .cbz, una casella .mbox, un messaggio .msg, una tabella .dbf o un modulo tracker (.mod, .xm). Non serve alcun programma; Coxswain li legge da sé.",
  "feature.old_formats.try2": "App desktop: premi {toggle_preview}; compaiono l’immagine, la pagina del fumetto, il messaggio o la tabella, con i dati sotto. Un TIFF a più pagine mostra «Pagina 1 di N» con i pulsanti ‹ e ›.",
- "feature.old_formats.try3": "App da terminale: premi {properties} per i dati (formato, dimensione in pixel, colori, pagine), oppure {view} per vederli, e una tabella o un messaggio, nel visualizzatore integrato.",
+ "feature.old_formats.try3": "App da terminale: premi {view} per i dati e l’immagine, anche i campioni di un modulo tracker, o {properties} per i soli dati.",
  "feature.old_formats.try4": "Su un .mbox o un .cbz premi {open}: si apre come una cartella di messaggi o di pagine. Metti il cursore su una voce e premi {copy} per copiarla nell’altro pannello.",
  "feature.opening_files.a1": "Il programma di apertura (xdg-open o open) non ha trovato un’applicazione per quel tipo. Imposta un’applicazione predefinita nelle impostazioni di sistema, o apri il file con {edit} o una voce del menu utente.",
  "feature.opening_files.a2": "Non c’è un menu Apri con. Aggiungi una voce del menu utente per quell’applicazione, come gimp %s, o scrivila nella riga di comando con {copy_path} per aggiungere il nome.",
@@ -5758,7 +5757,7 @@
  "feature.blocks.q2": "Dove sono i pulsanti di un’anteprima?",
  "feature.blocks.a2": "Nell’anteprima stessa, e in {action_menu} e {menu} finché è aperta; i pulsanti di un plugin portano il suo nome. {help} nell’anteprima li elenca con i loro tasti, accanto ai tasti propri dell’anteprima.",
  "feature.blocks.q3": "Perché un’immagine sembra grossolana nell’app da terminale?",
- "feature.blocks.a3": "Ogni cella di carattere disegna due pixel, uno sopra l’altro, con mezzi blocchi: mostra che cos’è l’immagine, non i dettagli. L’app desktop mostra l’immagine stessa.",
+ "feature.blocks.a3": "Ogni cella di carattere disegna due pixel, uno sopra l’altro, con mezzi blocchi: mostra che cos’è l’immagine, non i dettagli. L’app desktop mostra l’immagine stessa. I terminali che mostrano immagini (kitty, Ghostty, foot, WezTerm, Windows Terminal) ricevono l’immagine stessa.",
  "feature.blocks.try1": "Metti il cursore su un file la cui anteprima è fatta di parti, come un file di partite, un foglio di calcolo o un archivio, e premi {view}: si apre a schermo intero, ogni parte in una cornice.",
  "feature.blocks.try2": "Premi Tab: il focus passa alla parte successiva, con la cornice nel colore d’accento. Muoviti al suo interno con le frecce e premi Invio per scegliere una riga, un nodo o una casella.",
  "feature.blocks.try3": "Premi {action_menu}: vengono elencati i pulsanti dell’anteprima. {help} li elenca con i tasti propri dell’anteprima; Esc chiude l’anteprima.",
@@ -5798,5 +5797,8 @@
   "one": "{n}+ voci · Ctrl+E estrae nell’altro pannello",
   "other": "{n}+ voci · Ctrl+E estrae nell’altro pannello"
  },
- "preview.comic_open": "{key} lo apre come una cartella: copia le sue pagine nell’altro pannello."
+ "preview.comic_open": "{key} lo apre come una cartella: copia le sue pagine nell’altro pannello.",
+ "preview.picture": "Immagine",
+ "preview.font": "Carattere",
+ "preview.bytes": "Byte"
 }

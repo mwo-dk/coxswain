@@ -80,7 +80,7 @@
  "feature.geodata.title": "Paikkatieto: kartat, tiedot ja Muunna paikkatieto",
  "feature.geodata.what": "Näyttää kartan GeoPackage-, shapefile-, GeoJSON-, KML-, GPX- tai GeoTIFF-tiedoston omista muodoista, sen tasot, koordinaattijärjestelmän ja laajuuden, GPX-jäljen pituuden ja ajan, ja muuntaa muodosta toiseen GDALilla.",
  "feature.geodata.try1": "Aseta kohdistin .geojson-, .gpkg-, .shp-, .kml- tai .gpx-tiedostolle (kävelyn GPX-jälki ei tarvitse mitään asennettua; muut tarvitsevat GDAL:n, asennettuna tai sen konttikuvassa).",
- "feature.geodata.try2": "Paina työpöytäsovelluksessa {toggle_preview}: ruutu piirtää tiedoston muodot karttana, pohjoinen ylhäällä, ilman taustakarttaa ja ilman mitään haettua, ja sen alla tiedot (tasot, koordinaattijärjestelmä, laajuus; GPX:llä jäljet, pituus ja kulunut aika). Päätesovelluksessa paina {properties} nähdäksesi tiedot; karttaa ei ole.",
+ "feature.geodata.try2": "Paina työpöytäsovelluksessa {toggle_preview}: ruutu piirtää tiedoston muodot karttana, pohjoinen ylhäällä, ilman taustakarttaa ja ilman mitään haettua, ja sen alla tiedot (tasot, koordinaattijärjestelmä, laajuus; GPX:llä jäljet, pituus ja kulunut aika). Pääteohjelmassa paina {properties} tiedoille; {view} GPX-tiedostossa näyttää sen kartan.",
  "feature.geodata.try3": "GeoJSON-, KML- ja GPX-tiedostoille ruudun ylhäällä olevat Kartta ja Lähde vaihtavat kartan ja tiedoston tekstin välillä (työpöytäsovellus).",
  "feature.geodata.try4": "Valitse Muunna paikkatieto kohdasta {action_menu} (tai {menu}) ja sitten vaikkapa GeoJSONiksi tai KML:ksi: kysymys kertoo, mitä se kirjoittaa tiedoston viereen ja ettei alkuperäistä muuteta. Enter tekee sen; tilarivillä lukee sitten Tehty … .",
  "geo.areas": "alueet",
@@ -1278,7 +1278,6 @@
   "other": "{n} väriä paletista"
  },
  "facts.patterns": "Kuviot",
- "facts.picture_tui": "Pääte ei osaa piirtää sitä: työpöytäsovelluksen esikatselu näyttää kuvan.",
  "facts.positions": {
   "one": "{n} sijainti järjestyksessä",
   "other": "{n} sijaintia järjestyksessä"
@@ -2135,17 +2134,17 @@
  "feature.office.try3": "Siirry .odt-, .rtf- tai .doc-tiedostoon: niillä ei ole pikanäkymää. Jos LibreOffice tai podman on olemassa, näytetään sen tekemä PDF. Muuten paneeli kertoo, mikä puuttuu, järjestelmäsi asennusriviin ja Kopioi-painikkeeseen.",
  "feature.office.try4": "Napsauta yläreunan moottoripainikkeita (soffice tai podmanin) renderöidäksesi uudelleen sillä. Asetukset, Esikatselut, Esikatselun työkalut ({settings} avaa Asetukset) valitsee Office-asiakirjoille paikallisen, kontin tai pois.",
  "feature.office.try5": "Paina {open} avataksesi tiedoston sen ohjelmassa.",
- "feature.old_formats.a1": "Päätteessä on vain merkkiruutuja. {properties} ja {view} kertovat, mikä kuva on: sen muoto, koko pikseleinä, värit, sivut ja tasot. Työpöytäsovelluksen esikatselu piirtää sen.",
+ "feature.old_formats.a1": "Jos pääte ei näytä kuvia, kuva piirretään puolilohkoilla, kaksi pikseliä merkkiruutua kohden. Päätteissä kitty, Ghostty, foot, WezTerm tai Windows Terminal {view} piirtää itse kuvan.",
  "feature.old_formats.a2": "{open} .mbox-tiedostossa avaa sen kuin kansion, jokainen viesti yksi .eml-tiedosto, vain luettavaksi. Työpöytäsovelluksen esikatselu näyttää kohdistimen kohdalla olevan viestin; {copy} kopioi viestit ulos.",
  "feature.old_formats.a3": "Esikatselussa, molemmissa sovelluksissa: Sivu 1/24 on kuvan yläpuolella, ja oikea nuoli tai Page Down siirtyy seuraavalle sivulle. Työpöytäsovelluksessa on myös painikkeet ‹ ja ›, kuten monisivuisessa TIFFissä.",
- "feature.old_formats.q1": "Miksi päätesovellus ei näytä kuvaa?",
+ "feature.old_formats.q1": "Miksi kuva näyttää karkealta pääteohjelmassa?",
  "feature.old_formats.q2": "Miten luen postilaatikosta yhden viestin?",
  "feature.old_formats.q3": "Missä on sarjakuvan seuraava sivu?",
  "feature.old_formats.title": "Vanhat kuvat ja tiedostot",
  "feature.old_formats.what": "TIFF, Amiga IFF, PCX, Photoshop, JPEG XL ja muut vanhat kuvat esikatselussa ({toggle_preview}), sarjakuvat sivu kerrallaan, postilaatikot avattuina kuin kansiot, Outlook-viestit, dBase-taulukot ja tracker-musiikki.",
  "feature.old_formats.try1": "Siirrä kohdistin vanhaan tiedostoon, kuten .tif, .tga, .psd, .iff, .pcx, .cbz-sarjakuvaan, .mbox-postilaatikkoon, .msg-viestiin, .dbf-taulukkoon tai tracker-moduuliin (.mod, .xm). Ohjelmaa ei tarvita; Coxswain lukee ne itse.",
  "feature.old_formats.try2": "Työpöytäsovellus: paina {toggle_preview}; kuva, sarjakuvan sivu, viesti tai taulukko näkyy ja tiedot ovat sen alla. Monisivuinen TIFF näyttää 'Sivu 1 / N' painikkeineen ‹ ja ›.",
- "feature.old_formats.try3": "Päätesovellus: paina {properties} nähdäksesi tiedot (muoto, koko pikseleinä, värit, sivut), tai {view} nähdäksesi ne, taulukon tai viestin sisäisessä katselimessa.",
+ "feature.old_formats.try3": "Pääteohjelma: paina {view} nähdäksesi tiedot ja kuvan, tracker-moduulin näytteetkin, tai {properties} pelkille tiedoille.",
  "feature.old_formats.try4": "Paina .mbox- tai .cbz-tiedostolla {open}: se avautuu kuin viestien tai sivujen kansio. Siirrä kohdistin yhteen ja paina {copy} kopioidaksesi sen toiseen paneeliin.",
  "feature.opening_files.a1": "Avaaja (xdg-open tai open) ei löytänyt sovellusta sille tyypille. Aseta oletussovellus järjestelmäsi asetuksissa tai avaa tiedosto näppäimellä {edit} tai käyttäjän valikon kohdalla.",
  "feature.opening_files.a2": "Avaa sovelluksella -valikkoa ei ole. Lisää sille sovellukselle käyttäjän valikon kohta, kuten gimp %s, tai kirjoita se komentoriville ja lisää nimi näppäimellä {copy_path}.",
@@ -5662,7 +5661,7 @@
  "feature.blocks.q2": "Missä esikatselun painikkeet ovat?",
  "feature.blocks.a2": "Itse esikatselussa sekä valikoissa {action_menu} ja {menu} sen ollessa auki; laajennuksen painikkeissa on sen nimi. {help} esikatselussa luettelee ne näppäimineen esikatselun omien näppäinten rinnalla.",
  "feature.blocks.q3": "Miksi kuva näyttää karkealta päätesovelluksessa?",
- "feature.blocks.a3": "Jokainen merkkiruutu piirtää kaksi pikseliä päällekkäin puolikkailla lohkoilla: siitä näkee, mikä kuva on, mutta ei yksityiskohtia. Työpöytäsovellus näyttää itse kuvan.",
+ "feature.blocks.a3": "Jokainen merkkiruutu piirtää kaksi pikseliä päällekkäin puolikkailla lohkoilla: siitä näkee, mikä kuva on, mutta ei yksityiskohtia. Työpöytäsovellus näyttää itse kuvan. Kuvia näyttävät päätteet (kitty, Ghostty, foot, WezTerm, Windows Terminal) saavat itse kuvan.",
  "feature.blocks.try1": "Vie kohdistin tiedostoon, jonka esikatselu koostuu osista, kuten pelitiedostoon, laskentataulukkoon tai arkistoon, ja paina {view}: se avautuu koko näytölle, jokainen osa kehyksessään.",
  "feature.blocks.try2": "Paina Tab: kohdistus siirtyy seuraavaan osaan, jonka kehys on korostusvärinen. Liiku siinä nuolilla ja valitse rivi, solmu tai ruutu Enterillä.",
  "feature.blocks.try3": "Paina {action_menu}: esikatselun painikkeet luetellaan. {help} luettelee ne esikatselun omien näppäinten kanssa; Esc sulkee esikatselun.",
@@ -5700,5 +5699,8 @@
   "one": "{n}+ merkintää · Ctrl+E purkaa toiseen ruutuun",
   "other": "{n}+ merkintää · Ctrl+E purkaa toiseen ruutuun"
  },
- "preview.comic_open": "{key} avaa sen kuin kansion: kopioi sen sivut toiseen paneeliin."
+ "preview.comic_open": "{key} avaa sen kuin kansion: kopioi sen sivut toiseen paneeliin.",
+ "preview.picture": "Kuva",
+ "preview.font": "Fontti",
+ "preview.bytes": "Tavut"
 }

@@ -80,7 +80,7 @@
  "feature.geodata.title": "Geodata: kaarten, gegevens en Geodata converteren",
  "feature.geodata.what": "Toont een kaart van een GeoPackage, shapefile, GeoJSON, KML, GPX of GeoTIFF uit de eigen vormen, de lagen, het coördinatenstelsel en de omvang, de lengte en tijd van een GPX-track, en converteert met GDAL tussen de formaten.",
  "feature.geodata.try1": "Zet de cursor op een .geojson-, .gpkg-, .shp-, .kml- of .gpx-bestand (een GPX-track van een wandeling heeft niets nodig; voor de andere is GDAL nodig, geïnstalleerd of in zijn containerimage).",
- "feature.geodata.try2": "Druk in de desktop-app op {toggle_preview}: het paneel tekent de vormen van het bestand als kaart, noord boven, zonder achtergrondkaart en zonder iets op te halen, met de gegevens eronder (lagen, coördinatenstelsel, omvang; bij GPX tracks, lengte en duur). Druk in de terminal-app op {properties} voor de gegevens; er is geen kaart.",
+ "feature.geodata.try2": "Druk in de desktop-app op {toggle_preview}: het paneel tekent de vormen van het bestand als kaart, noord boven, zonder achtergrondkaart en zonder iets op te halen, met de gegevens eronder (lagen, coördinatenstelsel, omvang; bij GPX tracks, lengte en duur). Druk in de terminal-app op {properties} voor de gegevens; {view} op een GPX-bestand toont de kaart.",
  "feature.geodata.try3": "Bij GeoJSON, KML en GPX wisselen Kaart en Bron bovenaan het paneel tussen de kaart en de tekst van het bestand (desktop-app).",
  "feature.geodata.try4": "Kies Geodata converteren in {action_menu} (of in {menu}), dan bijvoorbeeld Naar GeoJSON of Naar KML: een vraag zegt wat er naast het bestand wordt geschreven en dat het origineel niet verandert. Enter maakt het; de statusregel zegt dan … gemaakt.",
  "geo.areas": "vlakken",
@@ -1278,7 +1278,6 @@
   "other": "{n} kleuren uit een palet"
  },
  "facts.patterns": "Patronen",
- "facts.picture_tui": "Een terminal kan het niet tekenen: de voorvertoning van de desktop-app toont de afbeelding.",
  "facts.positions": {
   "one": "{n} positie in de volgorde",
   "other": "{n} posities in de volgorde"
@@ -2135,17 +2134,17 @@
  "feature.office.try3": "Ga naar een .odt, .rtf of .doc: die hebben geen snelle weergave. Met LibreOffice of podman erbij verschijnt de pdf die ervan gemaakt wordt. Anders zegt het paneel wat ontbreekt, met de installatieopdracht voor je systeem en een knop Kopieer.",
  "feature.office.try4": "Klik op de engineknoppen bovenaan (soffice of die van podman) om opnieuw te renderen met die engine. Instellingen, Voorvertoningen, Voorbeeldhulpmiddelen ({settings} opent Instellingen) kiest lokaal, container of uit voor Office-documenten.",
  "feature.office.try5": "Druk op {open} om het bestand in zijn programma te openen.",
- "feature.old_formats.a1": "Een terminal heeft alleen tekencellen. {properties} en {view} zeggen wat de afbeelding is: het formaat, de grootte in pixels, de kleuren, pagina's en lagen. De voorvertoning van de desktop-app tekent haar.",
+ "feature.old_formats.a1": "Waar de terminal geen afbeeldingen toont, wordt ze in halve blokken getekend, twee pixels per tekencel. In kitty, Ghostty, foot, WezTerm of Windows Terminal tekent {view} de afbeelding zelf.",
  "feature.old_formats.a2": "{open} op de .mbox opent hem als een map, elk bericht een .eml-bestand, alleen-lezen. De voorvertoning van de desktop-app toont het bericht onder de cursor; {copy} kopieert berichten eruit.",
  "feature.old_formats.a3": "In de voorvertoning, in beide apps: Pagina 1 van 24 staat boven de afbeelding, en pijl rechts of Page Down gaat naar de volgende pagina. De desktop-app heeft ook de knoppen ‹ en ›, zoals een TIFF met pagina's.",
- "feature.old_formats.q1": "Waarom toont de terminal-app de afbeelding niet?",
+ "feature.old_formats.q1": "Waarom ziet de afbeelding er grof uit in de terminal-app?",
  "feature.old_formats.q2": "Hoe lees ik één bericht uit een mailbox?",
  "feature.old_formats.q3": "Waar is de volgende pagina van een strip?",
  "feature.old_formats.title": "Oude afbeeldingen en bestanden",
  "feature.old_formats.what": "TIFF, Amiga IFF, PCX, Photoshop, JPEG XL en andere oude afbeeldingen in de voorvertoning ({toggle_preview}), strips pagina voor pagina, mailboxen geopend als mappen, Outlook-berichten, dBase-tabellen en trackermuziek.",
  "feature.old_formats.try1": "Zet de cursor op een oud bestand zoals een .tif, .tga, .psd, .iff, .pcx, een .cbz-stripboek, een .mbox-postvak, een .msg-bericht, een .dbf-tabel of een trackermodule (.mod, .xm). Er is geen programma nodig; Coxswain leest ze zelf.",
  "feature.old_formats.try2": "Desktop-app: druk op {toggle_preview}; de afbeelding, de pagina van het stripboek, het bericht of de tabel verschijnt en de gegevens staan eronder. Een TIFF met meerdere pagina's toont ‘Pagina 1 van N’ met de knoppen ‹ en ›.",
- "feature.old_formats.try3": "Terminal-app: druk op {properties} voor de gegevens (formaat, grootte in pixels, kleuren, pagina's), of op {view} om ze te zien, een tabel of een bericht in de ingebouwde viewer.",
+ "feature.old_formats.try3": "Terminal-app: druk op {view} voor de gegevens en de afbeelding, bij een trackermodule ook de samples, of op {properties} voor alleen de gegevens.",
  "feature.old_formats.try4": "Druk bij een .mbox of .cbz op {open}: het opent als een map met berichten of pagina's. Zet de cursor op één ervan en druk op {copy} om het naar het andere paneel te kopiëren.",
  "feature.opening_files.a1": "De opener (xdg-open of open) vond geen programma voor dat soort bestand. Stel een standaardprogramma in in je systeeminstellingen, of open het bestand met {edit} of een item in het gebruikersmenu.",
  "feature.opening_files.a2": "Er is geen menu Openen met. Voeg een item in het gebruikersmenu toe voor dat programma, zoals gimp %s, of typ het op de opdrachtregel met {copy_path} om de naam toe te voegen.",
@@ -5662,7 +5661,7 @@
  "feature.blocks.q2": "Waar zijn de knoppen van een voorvertoning?",
  "feature.blocks.a2": "In de voorvertoning zelf, en in {action_menu} en {menu} zolang die open is; de knoppen van een plug-in dragen zijn naam. {help} in de voorvertoning toont ze met hun toetsen, naast de eigen toetsen van de voorvertoning.",
  "feature.blocks.q3": "Waarom ziet een afbeelding er grof uit in de terminal-app?",
- "feature.blocks.a3": "Elke tekencel tekent twee pixels boven elkaar, met halve blokken: je ziet wat de afbeelding is, niet de details. De desktop-app toont de afbeelding zelf.",
+ "feature.blocks.a3": "Elke tekencel tekent twee pixels boven elkaar, met halve blokken: je ziet wat de afbeelding is, niet de details. De desktop-app toont de afbeelding zelf. Terminals die afbeeldingen tonen (kitty, Ghostty, foot, WezTerm, Windows Terminal) krijgen de afbeelding zelf.",
  "feature.blocks.try1": "Zet de cursor op een bestand waarvan de voorvertoning uit delen bestaat, zoals een partijbestand, een spreadsheet of een archief, en druk op {view}: die opent schermvullend, elk deel in een kader.",
  "feature.blocks.try2": "Druk op Tab: de focus gaat naar het volgende deel, het kader in de accentkleur. Beweeg erin met de pijlen en druk op Enter om een rij, een knoop of een vak te kiezen.",
  "feature.blocks.try3": "Druk op {action_menu}: de knoppen van de voorvertoning staan in een lijst. {help} toont ze met de eigen toetsen van de voorvertoning; Esc sluit de voorvertoning.",
@@ -5700,5 +5699,8 @@
   "one": "{n}+ items · Ctrl+E pakt uit naar het andere paneel",
   "other": "{n}+ items · Ctrl+E pakt uit naar het andere paneel"
  },
- "preview.comic_open": "{key} opent hem als een map: kopieer de pagina's eruit naar het andere paneel."
+ "preview.comic_open": "{key} opent hem als een map: kopieer de pagina's eruit naar het andere paneel.",
+ "preview.picture": "Afbeelding",
+ "preview.font": "Lettertype",
+ "preview.bytes": "Bytes"
 }

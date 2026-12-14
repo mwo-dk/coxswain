@@ -80,7 +80,7 @@
  "feature.geodata.title": "Datu geografikoak: mapak, datuak eta Bihurtu datu geografikoak",
  "feature.geodata.what": "GeoPackage, shapefile, GeoJSON, KML, GPX edo GeoTIFF baten mapa erakusten du bere formetatik, bere geruzak, koordenatu-sistema eta hedadura, GPX ibilbide baten luzera eta denbora, eta formatuen artean bihurtzen du GDALekin.",
  "feature.geodata.try1": "Jarri kurtsorea .geojson, .gpkg, .shp, .kml edo .gpx fitxategi batean (ibilaldi bateko GPX arrastoak ez du ezer instalatuta behar; besteek GDAL behar dute, instalatuta edo bere edukiontzi-irudian).",
- "feature.geodata.try2": "Mahaigaineko aplikazioan, sakatu {toggle_preview}: panelak fitxategiaren formak mapa gisa marrazten ditu, iparra gora, atzeko maparik gabe eta ezer jaitsi gabe, eta bere datuak azpian (geruzak, koordenatu-sistema, hedadura; GPX-entzat, arrastoak, luzera eta emandako denbora). Terminal-aplikazioan, sakatu {properties} datuetarako; ez dago maparik.",
+ "feature.geodata.try2": "Mahaigaineko aplikazioan, sakatu {toggle_preview}: panelak fitxategiaren formak mapa gisa marrazten ditu, iparra gora, atzeko maparik gabe eta ezer jaitsi gabe, eta bere datuak azpian (geruzak, koordenatu-sistema, hedadura; GPX-entzat, arrastoak, luzera eta emandako denbora). Terminaleko aplikazioan, sakatu {properties} datuetarako; GPX fitxategi batean {view}-k bere mapa erakusten du.",
  "feature.geodata.try3": "GeoJSON, KML eta GPX fitxategietan, Mapa eta Iturburua panelaren goiko aldean mapa eta fitxategiaren testuaren artean aldatzen dute (mahaigaineko aplikazioa).",
  "feature.geodata.try4": "Aukeratu Bihurtu datu geografikoak {action_menu} teklan (edo {menu} teklan), gero, adibidez, GeoJSON-era edo KML-ra: galdera batek fitxategiaren ondoan zer idazten duen dio eta jatorrizkoa ez dela aldatzen. Enter-ek egiten du; egoera-lerroak gero Egin da … dio.",
  "geo.areas": "azalerak",
@@ -1278,7 +1278,6 @@
   "other": "paleta bateko {n} kolore"
  },
  "facts.patterns": "Ereduak",
- "facts.picture_tui": "Terminal batek ezin du marraztu: mahaigaineko aplikazioaren aurrebistak irudia erakusten du.",
  "facts.positions": {
   "one": "posizio {n} bere ordenan",
   "other": "{n} posizio bere ordenan"
@@ -2135,17 +2134,17 @@
  "feature.office.try3": "Joan .odt, .rtf edo .doc batera: hauek ez dute ikuspegi azkarrik. LibreOffice edo podman badago, hark egiten duen PDFa ikusten da. Bestela, panelak zer falta den esaten du, zure sistemarako instalazio-lerroarekin eta Kopiatu botoi batekin.",
  "feature.office.try4": "Egin klik goiko motor-botoietan (soffice edo podman-ena) berriro errendatzeko hartaz. Ezarpenak, Aurrebistak, Aurrebista-tresnak ({settings}-ek Ezarpenak irekitzen ditu) Office dokumentuetarako lokala, edukiontzia edo desaktibatuta aukeratzen du.",
  "feature.office.try5": "Sakatu {open} fitxategia bere programan irekitzeko.",
- "feature.old_formats.a1": "Terminal batek karaktere-gelaxkak baino ez ditu. {properties} eta {view} aukerek esaten dute zer den irudia: formatua, tamaina pixeletan, koloreak, orriak eta geruzak. Mahaigaineko aplikazioaren aurrebistak marrazten du.",
+ "feature.old_formats.a1": "Terminalak irudirik erakusten ez duenean, bloke erdiekin marrazten da, bi pixel karaktere-gelaxka bakoitzeko. kitty, Ghostty, foot, WezTerm edo Windows Terminal-en, {view}-k irudia bera marrazten du.",
  "feature.old_formats.a2": "{open} .mbox fitxategian karpeta bat bezala irekitzen du, .eml fitxategi bat mezu bakoitzeko, irakurtzeko soilik. Mahaigaineko aplikazioaren aurrebistak kurtsorearen azpiko mezua erakusten du; {copy} mezuak kanpora kopiatzen ditu.",
  "feature.old_formats.a3": "Aurrebistan, bi aplikazioetan: 1. orria / 24 irudiaren gainean dago, eta eskuineko geziak edo Page Down teklak hurrengo orrira darama. Mahaigaineko aplikazioak ‹ eta › botoiak ere baditu, orriak dituen TIFF batek bezala.",
- "feature.old_formats.q1": "Zergatik ez du terminal-aplikazioak irudia erakusten?",
+ "feature.old_formats.q1": "Zergatik ikusten da irudia zakar terminaleko aplikazioan?",
  "feature.old_formats.q2": "Nola irakurri postontzi bateko mezu bat?",
  "feature.old_formats.q3": "Non dago komiki baten hurrengo orria?",
  "feature.old_formats.title": "Irudi eta fitxategi zaharrak",
  "feature.old_formats.what": "TIFF, Amiga IFF, PCX, Photoshop, JPEG XL eta beste irudi zahar batzuk aurrebistan ({toggle_preview}), komikiak orriz orri, postontziak karpetak bezala irekita, Outlook mezuak, dBase taulak eta tracker musika.",
  "feature.old_formats.try1": "Jarri kurtsorea fitxategi zahar batean, .tif, .tga, .psd, .iff, .pcx, .cbz komiki bat, .mbox posta-kutxa bat, .msg mezu bat, .dbf taula bat edo tracker modulu bat (.mod, .xm) bezala. Ez da programarik behar; Coxswain-ek berak irakurtzen ditu.",
  "feature.old_formats.try2": "Mahaigaineko aplikazioa: sakatu {toggle_preview}; irudia, komikiaren orria, mezua edo taula ikusten da, eta datuak azpian daude. Orri anitzeko TIFF batek '1. orria / N' erakusten du ‹ eta › botoiekin.",
- "feature.old_formats.try3": "Terminal-aplikazioa: sakatu {properties} datuak ikusteko (formatua, tamaina pixeletan, koloreak, orriak), edo {view} ikusteko, taula bat edo mezu bat ikusle integratuan.",
+ "feature.old_formats.try3": "Terminaleko aplikazioa: sakatu {view} datuetarako eta irudirako, baita tracker modulu baten laginetarako ere, edo {properties} datuetarako soilik.",
  "feature.old_formats.try4": "Sakatu {open} .mbox edo .cbz batean: mezuen edo orrien karpeta bat bezala irekitzen da. Jarri kurtsorea batean eta sakatu {copy} beste panelera kopiatzeko.",
  "feature.opening_files.a1": "Irekitzaileak (xdg-open edo open) ez du mota horretarako aplikaziorik aurkitu. Ezarri aplikazio lehenetsi bat zure sistemaren ezarpenetan, edo ireki fitxategia {edit} teklarekin edo erabiltzailearen menuko sarrera batekin.",
  "feature.opening_files.a2": "Ez dago Ireki honekin menurik. Gehitu aplikazio horretarako erabiltzailearen menuko sarrera bat, gimp %s adibidez, edo idatzi komando-lerroan {copy_path} teklarekin izena gehitzeko.",
@@ -5662,7 +5661,7 @@
  "feature.blocks.q2": "Non daude aurrebista baten botoiak?",
  "feature.blocks.a2": "Aurrebistan bertan, eta {action_menu} eta {menu}-n irekita dagoen bitartean; plugin baten botoiek haren izena daramate. Aurrebistako {help}-k beren teklekin zerrendatzen ditu, aurrebistaren tekla propioen ondoan.",
  "feature.blocks.q3": "Zergatik ikusten da irudi bat zakar terminaleko aplikazioan?",
- "feature.blocks.a3": "Karaktere-gelaxka bakoitzak bi pixel marrazten ditu, bata bestearen gainean, bloke erdiekin: irudia zer den erakusten du, ez xehetasunak. Mahaigaineko aplikazioak irudia bera erakusten du.",
+ "feature.blocks.a3": "Karaktere-gelaxka bakoitzak bi pixel marrazten ditu, bata bestearen gainean, bloke erdiekin: irudia zer den erakusten du, ez xehetasunak. Mahaigaineko aplikazioak irudia bera erakusten du. Irudiak erakusten dituzten terminalek (kitty, Ghostty, foot, WezTerm, Windows Terminal) irudia bera jasotzen dute.",
  "feature.blocks.try1": "Jarri kurtsorea zatiz egindako aurrebista duen fitxategi batean, hala nola partida-fitxategi, kalkulu-orri edo artxibo batean, eta sakatu {view}: pantaila osoan irekitzen da, zati bakoitza marko batean.",
  "feature.blocks.try2": "Sakatu Tab: fokua hurrengo zatira pasatzen da, bere markoa nabarmentze-kolorean. Mugitu barruan geziekin eta sakatu Enter errenkada, nodo edo lauki bat aukeratzeko.",
  "feature.blocks.try3": "Sakatu {action_menu}: aurrebistaren botoiak zerrendatzen dira. {help}-k aurrebistaren tekla propioekin zerrendatzen ditu; Esc-ek aurrebista ixten du.",
@@ -5700,5 +5699,8 @@
   "one": "{n}+ sarrera · Ctrl+E beste panelera erauzten du",
   "other": "{n}+ sarrera · Ctrl+E beste panelera erauzten du"
  },
- "preview.comic_open": "{key}: karpeta bat bezala irekitzen du; kopiatu bere orriak beste panelera."
+ "preview.comic_open": "{key}: karpeta bat bezala irekitzen du; kopiatu bere orriak beste panelera.",
+ "preview.picture": "Irudia",
+ "preview.font": "Letra-tipoa",
+ "preview.bytes": "Byteak"
 }
