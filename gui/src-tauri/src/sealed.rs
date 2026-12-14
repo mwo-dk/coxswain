@@ -306,8 +306,9 @@ pub fn no_network<'a, R: tauri::Runtime, M: tauri::Manager<R>>(builder: tauri::W
     let Some(port) = sink() else { return builder };
     #[cfg(windows)]
     {
-        // wry's own arguments, then the proxy for every address, loopback included.
-        builder.additional_browser_args(&format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --proxy-server=http://127.0.0.1:{port} --proxy-bypass-list=<-loopback>"))
+        // wry's own arguments, then the proxy for every address, loopback included, and WebRTC
+        // only through it (no UDP of its own: the self-check heard its STUN otherwise).
+        builder.additional_browser_args(&format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --proxy-server=http://127.0.0.1:{port} --proxy-bypass-list=<-loopback> --force-webrtc-ip-handling-policy=disable_non_proxied_udp"))
     }
     #[cfg(not(windows))]
     {
