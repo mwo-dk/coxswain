@@ -26,8 +26,10 @@ fn open(p: &Path, state: Option<&[u8]>) -> Games {
     let (mut g, kind) = Games::open(Files::path(p), "chess", &Offer::terminal("en-GB", 80, 24), state).unwrap();
     assert_eq!(kind, Kind::Blocks);
     g.set_notation(Notation::Letters);
+    // Not the config.toml of whoever runs the tests: no index built by itself.
+    g.side.chess = crate::config::ChessConfig::default();
     let limit = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));
-    while !g.count_exact() || g.waiting.is_some() {
+    while !g.count_exact() || g.waiting.is_some() || g.index_busy() {
         g.event(Event::Tick).unwrap();
         assert!(std::time::Instant::now() < limit, "the table never listed");
         std::thread::sleep(std::time::Duration::from_millis(2));
@@ -365,12 +367,7 @@ fn the_opening_tree_from_the_index_and_its_games() {
         assert!(a.buttons.iter().any(|b| a.str(&b.id) == "index" && b.enabled));
     });
     g.event(Event::Press("index", None)).unwrap();
-    let limit = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(30));
-    while with_view(&g, |a| block_of(a, side::TREE).is_none()) {
-        g.event(Event::Tick).unwrap();
-        assert!(std::time::Instant::now() < limit, "the index never came");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    tick_until(&mut g, "the index", |g| g.side.index.as_ref().is_some_and(|i| i.ready && i.building.is_none()) && with_view(g, |a| block_of(a, side::TREE).is_some()));
     // Both games open with 1.e4.
     let rows = side_rows(&mut g, side::TREE);
     assert_eq!((rows.len(), rows[0][0].as_str(), rows[0][1].as_str()), (1, "e4", "2"));
@@ -667,4 +664,148 @@ fn the_engine_on_answers_at_each_position() {
     });
     g.event(Event::Press("engine", None)).unwrap();
     assert!(!g.side.engines.busy());
+}
+
+/// Ticks until `done`, as the app does; the limit only guards against a hang.
+fn tick_until(g: &mut Games, what: &str, done: impl Fn(&Games) -> bool) {
+    let limit = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(30));
+    while !done(g) {
+        g.event(Event::Tick).unwrap();
+        assert!(std::time::Instant::now() < limit, "{what} never came");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+fn button_ids(g: &Games) -> Vec<String> {
+    with_view(g, |a| a.buttons.iter().map(|b| a.str(&b.id).to_string()).collect())
+}
+
+/// The position index's state is asked on a thread, never while the view draws: after the turn
+/// that asks, the view draws busy with the answer pending, and it comes later. While the index
+/// is built the session stays busy, so both apps tick and the progress and then the tree show.
+/// Remove goes off the thread that draws, says so, and lets the list cut to the position go.
+#[test]
+fn the_position_index_is_asked_off_the_drawing_thread() {
+    let (_d, p) = Dir::new("asked.pgn", TWO);
+    let mut g = open(&p, None);
+    g.side.index = None;
+    g.side.index_asking = None;
+    g.side.index_asked = None;
+    g.event(Event::Tick).unwrap();
+    assert!(g.side.index_asking.is_some() && g.side.index.is_none(), "the state is asked, not waited for");
+    with_view(&g, |a| assert!(a.head.busy, "ticked until the answer comes"));
+    tick_until(&mut g, "the state", |g| g.side.index.is_some());
+    assert!(g.side.index.as_ref().is_some_and(|i| i.can && !i.ready));
+    with_view(&g, |a| assert!(!a.head.busy, "nothing more to wait for"));
+    // Built: busy while it is, then ready.
+    g.event(Event::Pick(TABLE, Target::Row(0))).unwrap();
+    g.event(Event::Press("tree", None)).unwrap();
+    g.event(Event::Press("index", None)).unwrap();
+    with_view(&g, |a| assert!(a.head.busy));
+    tick_until(&mut g, "the index", |g| g.side.index.as_ref().is_some_and(|i| i.ready && i.building.is_none()));
+    tick_until(&mut g, "the tree", |g| with_view(g, |a| block_of(a, side::TREE).is_some()));
+    with_view(&g, |a| assert!(!a.head.busy));
+    // A tick with no new answer leaves the side tables as they are.
+    let rev = g.side.rev;
+    g.side.index_asking = None;
+    g.side.index_asked = Some(std::time::Instant::now());
+    g.event(Event::Tick).unwrap();
+    assert_eq!(g.side.rev, rev, "no new revision without a change");
+    // The list cut to the position, then the index removed: the cut goes with it.
+    g.event(Event::Press("list", None)).unwrap();
+    assert!(!g.query.position.is_empty());
+    assert!(button_ids(&g).contains(&"index_remove".to_string()));
+    g.event(Event::Press("index_remove", None)).unwrap();
+    assert_eq!(g.said, Some(crate::t!("chess.index_removed")));
+    assert!(g.query.position.is_empty(), "the list is of every game again");
+    tick_until(&mut g, "the removal", |g| g.side.index.as_ref().is_some_and(|i| !i.ready));
+}
+
+/// A picker (`--pick`) changes no files: no index buttons, and Build, Stop and Remove refused;
+/// nor is an index built by itself there.
+#[test]
+fn a_picker_neither_builds_nor_removes_an_index() {
+    let (_d, p) = Dir::new("pick.pgn", TWO);
+    let mut g = open(&p, None);
+    g.set_read_only(true);
+    g.side.chess.position_index = true;
+    g.index_ask_now();
+    tick_until(&mut g, "the state", |g| g.side.index_asking.is_none());
+    assert!(g.side.index.as_ref().is_some_and(|i| !i.ready && i.building.is_none()), "{:?}", g.side.index);
+    // One built elsewhere stays.
+    let Listing::Games(l) = &g.listing else { panic!() };
+    crate::chess::positions::build(l.clone(), 0);
+    g.index_ask_now();
+    tick_until(&mut g, "the index", |g| g.side.index.as_ref().is_some_and(|i| i.ready));
+    assert!(!button_ids(&g).iter().any(|b| b.starts_with("index")));
+    for id in ["index_remove", "index_stop", "index"] {
+        g.event(Event::Press(id, None)).unwrap();
+        assert_eq!(g.said, Some(crate::t!("pick.refused")), "{id}");
+    }
+    let Listing::Games(l) = &g.listing else { panic!() };
+    assert!(crate::chess::positions::status(l, 0).ready, "still there");
+    crate::chess::positions::remove(&p);
+}
+
+/// `[chess] position_index`: the index is built by itself; the file changed on disk is read
+/// again, and the index, out of date, built again from it.
+#[test]
+fn the_position_index_is_kept_up_by_itself() {
+    let (_d, p) = Dir::new("kept.pgn", TWO);
+    let mut g = open(&p, None);
+    g.side.chess.position_index = true;
+    g.index_ask_now();
+    tick_until(&mut g, "the index", |g| g.side.index.as_ref().is_some_and(|i| i.ready && i.building.is_none()));
+    assert_eq!(g.side.index.as_ref().unwrap().games, 2);
+    let mut more = std::fs::OpenOptions::new().append(true).open(&p).unwrap();
+    std::io::Write::write_all(&mut more, b"\n[White \"C\"]\n[Black \"D\"]\n[Result \"*\"]\n\n1.d4 d5 *\n").unwrap();
+    drop(more);
+    g.index_ask_now();
+    tick_until(&mut g, "the index of the file as it is", |g| {
+        g.side.index.as_ref().is_some_and(|i| i.ready && !i.stale && i.building.is_none() && i.games == 3) && g.count() == Count::Exact(3)
+    });
+    crate::chess::positions::remove(&p);
+}
+
+/// Find at one position, then a step: its answer is not shown under the next one.
+#[test]
+fn a_find_under_way_goes_with_its_position() {
+    let (_d, p) = Dir::new("find.pgn", TWO);
+    let mut g = open(&p, None);
+    g.event(Event::Pick(TABLE, Target::Row(0))).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    g.finder.looking = Some(rx);
+    g.event(Event::Step(MOVES, Step::By(1))).unwrap();
+    assert!(!g.finder.busy(), "dropped at the step");
+    assert!(tx.send(Some(vec![(p.clone(), 1)])).is_err(), "nobody takes the old answer");
+    g.event(Event::Tick).unwrap();
+    assert!(g.finder.found.is_none());
+}
+
+/// The blocks that depend on the flip, the engine line picked and the review get a new
+/// revision with them: the evaluation bar, and the move text's marks once a review is done.
+#[test]
+fn the_bar_and_the_marks_follow_flip_line_and_review() {
+    use crate::chess::play::{Analysis, EngineLine};
+    use crate::chess::review::Review;
+    let (_d, p) = Dir::new("bar.pgn", TWO);
+    let mut g = open(&p, None);
+    g.event(Event::Pick(TABLE, Target::Row(0))).unwrap();
+    let e4 = crate::chess::play::play(crate::chess::pgn::START, "e2e4").unwrap();
+    let line = |cp| EngineLine { eval: "+0.30".into(), cp: Some(cp), best: Some(e4.clone()), moves: vec!["e4".into()], steps: vec![e4.clone()], ..Default::default() };
+    g.set_analysis(Some(Analysis { engine: "Fish".into(), depth: 12, lines: vec![line(30), line(-90)], ..Default::default() }));
+    let bar = |g: &Games| with_view(g, |a| block(a, side::EVAL_BAR).map(|b| b.revision)).expect("a bar");
+    let tree = |g: &Games| with_view(g, |a| block(a, moves::TREE_TEXT).map(|b| b.revision)).expect("the move text");
+    let before = bar(&g);
+    g.event(Event::Press("flip", None)).unwrap();
+    let flipped = bar(&g);
+    assert_ne!(flipped, before, "flip");
+    g.event(Event::Pick(side::ENGINE, Target::Row(1))).unwrap();
+    assert_ne!(bar(&g), flipped, "a line picked");
+    let picked = bar(&g);
+    g.event(Event::Press("browse_back", None)).unwrap();
+    assert_ne!(bar(&g), picked, "back to the game");
+    let marks = tree(&g);
+    g.set_review(Some(Review { engine: "Fish".into(), total: 7, done: true, ..Default::default() }));
+    assert_ne!(tree(&g), marks, "a finished review marks the moves");
 }

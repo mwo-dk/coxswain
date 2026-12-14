@@ -5308,6 +5308,7 @@
  "chess.index_depth": "{n} Züge",
  "chess.index_stale": "veraltet, wird im Hintergrund neu aufgebaut; seine Partien öffnen sich vom Baum aus erst danach",
  "chess.index_remove": "Entfernen",
+ "chess.index_removed": "Stellungsindex entfernt",
  "chess.index_filtered": "Nur die Partien, die die Stellung des Baums erreichen",
  "chess.index_filtered_clear": "Alle Partien zeigen",
  "chess.tree_btn": "Baum",

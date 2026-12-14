@@ -5405,6 +5405,7 @@
  "chess.index_depth": "{n} gājieni",
  "chess.index_stale": "novecojis, fonā tiek veidots no jauna; tā partijas no koka atveras, kad tas ir gatavs",
  "chess.index_remove": "Noņemt",
+ "chess.index_removed": "Pozīciju rādītājs noņemts",
  "chess.index_filtered": "Tikai partijas, kas sasniedz koka pozīciju",
  "chess.index_filtered_clear": "Rādīt visas partijas",
  "chess.tree_btn": "Koks",

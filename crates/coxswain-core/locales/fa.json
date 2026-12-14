@@ -5301,6 +5301,7 @@
  "chess.index_depth": "{n} حرکت",
  "chess.index_stale": "کهنه، در پس‌زمینه دوباره ساخته می‌شود؛ بازی‌هایش پس از پایان آن از درخت باز می‌شوند",
  "chess.index_remove": "حذف",
+ "chess.index_removed": "نمایه‌ی وضعیت‌ها حذف شد",
  "chess.index_filtered": "فقط بازی‌هایی که به وضعیت درخت می‌رسند",
  "chess.index_filtered_clear": "نمایش همه‌ی بازی‌ها",
  "chess.tree_btn": "درخت",

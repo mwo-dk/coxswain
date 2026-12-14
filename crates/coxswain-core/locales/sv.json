@@ -5308,6 +5308,7 @@
  "chess.index_depth": "{n} drag",
  "chess.index_stale": "inaktuellt, byggs om i bakgrunden; dess partier öppnas från trädet när det är klart",
  "chess.index_remove": "Ta bort",
+ "chess.index_removed": "Ställningsindex borttaget",
  "chess.index_filtered": "Bara partierna som når trädets ställning",
  "chess.index_filtered_clear": "Visa alla partier",
  "chess.tree_btn": "Träd",

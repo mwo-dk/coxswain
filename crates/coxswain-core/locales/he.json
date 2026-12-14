@@ -5405,6 +5405,7 @@
  "chess.index_depth": "{n} מסעים",
  "chess.index_stale": "לא עדכני, נבנה מחדש ברקע; המשחקים שלו נפתחים מהעץ כשהבנייה תסתיים",
  "chess.index_remove": "הסרה",
+ "chess.index_removed": "אינדקס העמדות הוסר",
  "chess.index_filtered": "רק המשחקים שמגיעים לעמדת העץ",
  "chess.index_filtered_clear": "הצגת כל המשחקים",
  "chess.tree_btn": "עץ",

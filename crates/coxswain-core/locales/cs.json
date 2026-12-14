@@ -5408,6 +5408,7 @@
  "chess.index_depth": "{n} tahů",
  "chess.index_stale": "zastaralý, znovu se sestavuje na pozadí; jeho partie se ze stromu otevřou, až to skončí",
  "chess.index_remove": "Odebrat",
+ "chess.index_removed": "Index pozic odebrán",
  "chess.index_filtered": "Jen partie, které vedou k pozici stromu",
  "chess.index_filtered_clear": "Zobrazit všechny partie",
  "chess.tree_btn": "Strom",

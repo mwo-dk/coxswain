@@ -686,7 +686,7 @@ fn job(path: &Path) -> Option<Arc<Job>> {
 }
 
 /// Where a games table's index stands, for its button and its tree.
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Status {
     /// Its games can have one: chess and xiangqi.
     pub can: bool,
@@ -930,13 +930,31 @@ pub fn remove(path: &Path) -> u64 {
     JOBS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).remove(path);
     let mut open = open;
     drop(open.get_or_insert_with(HashMap::new).remove(path));
+    // Out of sight while the lock is held: a status asked meanwhile on another thread would
+    // open it again (`opened`) and keep it. Only the slow part, the bytes, after.
+    let aside: Vec<(PathBuf, bool)> = folders(path).into_iter().map(|(dir, _)| hide(&dir)).collect();
     drop(open);
     let mut freed = 0;
-    for (dir, _) in folders(path) {
+    for (dir, moved) in aside {
         freed += crate::fs::dir_size(&dir).0;
-        gone(&dir);
+        if moved {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
     freed
+}
+
+/// An index folder moved aside, as `spill::gone` does, to be removed: where it is now and true.
+/// One still held open (Windows) cannot be moved: its `done` goes, so it is no index any more,
+/// and the folder goes once its run ended (false).
+fn hide(dir: &Path) -> (PathBuf, bool) {
+    let name = dir.file_name().unwrap_or_default().to_string_lossy();
+    let aside = dir.with_file_name(format!(".gone-{name}-{}", std::process::id()));
+    if std::fs::rename(dir, &aside).is_ok() {
+        return (aside, true);
+    }
+    let _ = std::fs::remove_file(dir.join("done"));
+    (dir.to_path_buf(), false)
 }
 
 /// An index folder removed. One still held open (Windows: a look in flight) cannot be moved

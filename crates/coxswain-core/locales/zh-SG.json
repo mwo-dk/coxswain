@@ -5222,6 +5222,7 @@
  "chess.index_depth": "{n} 回合",
  "chess.index_stale": "已过时,正在后台重建;重建完成后才能从树中打开对局",
  "chess.index_remove": "移除",
+ "chess.index_removed": "已移除局面索引",
  "chess.index_filtered": "只显示到达树中局面的对局",
  "chess.index_filtered_clear": "显示所有对局",
  "chess.tree_btn": "树",

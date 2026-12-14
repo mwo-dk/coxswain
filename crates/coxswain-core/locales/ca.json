@@ -5405,6 +5405,7 @@
  "chess.index_depth": "{n} jugades",
  "chess.index_stale": "desactualitzat, es reconstrueix en segon pla; les seves partides s’obren des de l’arbre quan acabi",
  "chess.index_remove": "Elimina",
+ "chess.index_removed": "Índex de posicions eliminat",
  "chess.index_filtered": "Només les partides que arriben a la posició de l'arbre",
  "chess.index_filtered_clear": "Mostra totes les partides",
  "chess.tree_btn": "Arbre",

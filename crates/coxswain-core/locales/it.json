@@ -5405,6 +5405,7 @@
  "chess.index_depth": "{n} mosse",
  "chess.index_stale": "non aggiornato, ricostruito in background; le sue partite si aprono dall’albero quando ha finito",
  "chess.index_remove": "Rimuovi",
+ "chess.index_removed": "Indice delle posizioni rimosso",
  "chess.index_filtered": "Solo le partite che raggiungono la posizione dell’albero",
  "chess.index_filtered_clear": "Mostra tutte le partite",
  "chess.tree_btn": "Albero",

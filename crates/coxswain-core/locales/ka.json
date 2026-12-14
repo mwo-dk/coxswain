@@ -5301,6 +5301,7 @@
  "chess.index_depth": "{n} სვლა",
  "chess.index_stale": "მოძველებული, ფონურად თავიდან იგება; მისი თამაშები ხიდან გაიხსნება, როცა დასრულდება",
  "chess.index_remove": "წაშლა",
+ "chess.index_removed": "პოზიციების ინდექსი წაიშალა",
  "chess.index_filtered": "მხოლოდ ხის პოზიციამდე მისული თამაშები",
  "chess.index_filtered_clear": "ყველა თამაშის ჩვენება",
  "chess.tree_btn": "ხე",

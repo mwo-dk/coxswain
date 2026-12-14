@@ -5308,6 +5308,7 @@
  "chess.index_depth": "{n} trekk",
  "chess.index_stale": "utdatert, bygges på nytt i bakgrunnen; partiene i det åpnes fra treet når det er ferdig",
  "chess.index_remove": "Fjern",
+ "chess.index_removed": "Stillingsindeks fjernet",
  "chess.index_filtered": "Bare partiene som når treets stilling",
  "chess.index_filtered_clear": "Vis alle partier",
  "chess.tree_btn": "Tre",

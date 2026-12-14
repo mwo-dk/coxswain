@@ -5319,6 +5319,7 @@
  "chess.index_depth": "{n} moves",
  "chess.index_stale": "out of date, built again in the background; its games open from the tree once that is done",
  "chess.index_remove": "Remove",
+ "chess.index_removed": "Position index removed",
  "chess.index_filtered": "Only the games reaching the tree's position",
  "chess.index_filtered_clear": "Show all games",
  "chess.tree_btn": "Tree",

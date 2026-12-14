@@ -5502,6 +5502,7 @@
  "chess.index_depth": "{n} ruchów",
  "chess.index_stale": "nieaktualny, budowany ponownie w tle; jego partie otworzą się z drzewa, gdy to się skończy",
  "chess.index_remove": "Usuń",
+ "chess.index_removed": "Usunięto indeks pozycji",
  "chess.index_filtered": "Tylko partie, które dochodzą do pozycji drzewa",
  "chess.index_filtered_clear": "Pokaż wszystkie partie",
  "chess.tree_btn": "Drzewo",

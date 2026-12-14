@@ -5308,6 +5308,7 @@
  "chess.index_depth": "{n} siirtoa",
  "chess.index_stale": "vanhentunut, rakennetaan uudelleen taustalla; sen pelit avautuvat puusta, kun se on valmis",
  "chess.index_remove": "Poista",
+ "chess.index_removed": "Asemahakemisto poistettu",
  "chess.index_filtered": "Vain puun asemaan päätyvät pelit",
  "chess.index_filtered_clear": "Näytä kaikki pelit",
  "chess.tree_btn": "Puu",

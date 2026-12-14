@@ -6,7 +6,8 @@
 
 use std::ops::Range;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
+use std::time::{Duration, Instant};
 
 use super::{Games, Listing, Shown};
 use crate::chess::play::Analysis;
@@ -136,13 +137,45 @@ pub(super) struct Side {
     graph: Vec<u8>,
     /// The depth of a position index built from here (`[chess] position_depth`).
     depth: u32,
+    /// `[chess]`: whether every games table gets a position index (`positions::keep_up`).
+    pub(super) chess: crate::config::ChessConfig,
+    /// The position index as last asked (`positions::status` reads thousands of rows the first
+    /// time): asked on a thread at most once a second, as before, never while the view draws.
+    pub(super) index: Option<positions::Status>,
+    /// The ask under way: none when the table is of the file before it changed, else the state
+    /// and `positions::generation`.
+    pub(super) index_asking: Option<mpsc::Receiver<Option<(positions::Status, u64)>>>,
+    pub(super) index_asked: Option<Instant>,
+    /// `positions::generation` at the last answer: a new index makes the tree and a list cut to
+    /// a position again.
+    generation: u64,
     pub(super) texts: Texts,
 }
 
 impl Side {
     pub(super) fn new(book: Option<PathBuf>, depth: u32, cfg: crate::config::Config) -> Side {
+        let chess = cfg.chess.clone();
         let engines = super::engine::Engines::new(cfg);
-        Side { pane: None, rev: 0, tree: None, book, book_entries: None, book_moves: vec![], analysis: None, review: None, browse: None, engines, graph: vec![], depth, texts: Texts::new() }
+        Side {
+            pane: None,
+            rev: 0,
+            tree: None,
+            book,
+            book_entries: None,
+            book_moves: vec![],
+            analysis: None,
+            review: None,
+            browse: None,
+            engines,
+            graph: vec![],
+            depth,
+            chess,
+            index: None,
+            index_asking: None,
+            index_asked: None,
+            generation: 0,
+            texts: Texts::new(),
+        }
     }
 
     /// The board of the engine line stepped through, instead of the game's.
@@ -258,6 +291,10 @@ impl Games {
 
     /// The review of the game shown, as far as it has come (`chess::review::Reviewer::now`).
     pub fn set_review(&mut self, r: Option<Review>) {
+        // Begun, finished or gone: the move text's marks change with it.
+        if self.side.review.as_ref().map(|r| r.done) != r.as_ref().map(|r| r.done) {
+            self.moves.rev = self.moves.rev.wrapping_add(1);
+        }
         self.side.review = r;
         self.side.rev = self.side.rev.wrapping_add(1);
     }
@@ -275,6 +312,8 @@ impl Games {
     /// for the last one are dropped.
     pub(super) fn position_changed(&mut self) {
         self.xline = None;
+        // Find at the last position: its answer is not of this one.
+        self.finder.looking = None;
         self.finder.found = None;
         self.moves.sync(self.shown.as_ref());
         self.side.analysis = None;
@@ -364,19 +403,20 @@ impl Games {
 
     /// The position index's buttons, in the games list and beside the tree: Build (again, when
     /// it is out of date), Stop while it is built, Remove.
+    /// None in a picker, which changes nothing.
     pub(super) fn index_buttons<'s>(&'s self, out: &mut Arena<'s>) {
-        let Some(l) = self.chess_games() else { return };
+        let Some(st) = self.side.index.as_ref().filter(|s| s.can && !self.read_only) else { return };
         let t = &self.side.texts;
         let mut button = |id: &'static str, label: &'s str, key: &'static str, enabled: bool| {
             out.buttons.push(Button { id: id.into(), label: label.into(), key: key.into(), enabled, prompt: "".into() });
         };
-        let st = positions::status(l, self.side.depth);
         if st.building.is_some() {
             button("index_stop", &t.index_stop, "i", true);
         } else {
-            button("index", &t.index, "i", st.can && (!st.ready || st.stale));
+            button("index", &t.index, "i", !st.ready || st.stale);
         }
-        if st.ready {
+        // Removed during a first build too, as before.
+        if st.ready || st.building.is_some() {
             button("index_remove", &t.index_remove, "I", true);
         }
     }
@@ -384,8 +424,7 @@ impl Games {
     /// Where the position index stands, for the games list's status line; none for a file that
     /// can have none.
     pub(super) fn index_line(&self) -> Option<String> {
-        let st = positions::status(self.chess_games()?, self.side.depth);
-        st.can.then(|| index_state(&st))
+        self.side.index.as_ref().filter(|s| s.can).map(index_state)
     }
 
     /// The side's blocks, each with its share of the side's height.
@@ -399,8 +438,8 @@ impl Games {
         match self.side.pane {
             Some(Pane::Tree) => {
                 // Where the index stands, then the tree or why there is none.
-                if let Some(l) = self.chess_games() {
-                    let state = index_state(&positions::status(l, self.side.depth));
+                if let Some(st) = self.side.index.as_ref().filter(|s| s.can) {
+                    let state = index_state(st);
                     let text = out.make(format_args!("{state}"));
                     kids.push(note(out, SIDE_NOTE, text));
                     shares.push(5);
@@ -559,17 +598,26 @@ impl Games {
             }
             Press("index_stop", _) => {
                 positions::stop(&self.path);
+                self.index_ask_now();
                 Ok(Next::View)
             }
-            Press("index_remove", _) => {
-                positions::remove(&self.path);
-                self.position_changed();
+            Press("index_remove", _) if self.side.index.as_ref().is_some_and(|s| s.ready || s.building.is_some()) => {
+                // Gigabytes may go: off the thread that draws, as before.
+                let path = self.path.clone();
+                std::thread::spawn(move || positions::remove(&path));
+                self.said = Some(crate::t!("chess.index_removed"));
+                if !self.query.position.is_empty() {
+                    self.query.position.clear();
+                    self.set_query();
+                }
+                self.index_ask_now();
                 Ok(Next::View)
             }
             Press("index", _) => {
                 if let Listing::Games(l) = &self.listing {
                     positions::build(l.clone(), self.side.depth);
                 }
+                self.index_ask_now();
                 Ok(Next::View)
             }
             // The games list cut to the games that reach the position.
@@ -614,6 +662,8 @@ impl Games {
                 game.apply(bragd_boards::Event::Go(1));
                 let ucis = line.steps.iter().map(|p| p.uci.clone()).collect();
                 self.side.browse = Some(Browse { line: i as usize, game, ucis });
+                // The evaluation bar shows the line's.
+                self.side.rev = self.side.rev.wrapping_add(1);
                 Ok(Next::View)
             }
             Step(super::MOVES | super::BOARD, step) if self.side.browse.is_some() => {
@@ -630,6 +680,7 @@ impl Games {
             }
             Press("browse_back" | "back", _) if self.side.browse.is_some() => {
                 self.side.browse = None;
+                self.side.rev = self.side.rev.wrapping_add(1);
                 Ok(Next::View)
             }
             Press("browse_play", _) => {
@@ -651,17 +702,86 @@ impl Games {
                 Ok(self.board(bragd_boards::Event::Go(step)))
             }
             Pick(REVIEW, Target::Row(i)) => Ok(self.board(bragd_boards::Event::Go(i.min(u32::MAX as u64 - 1) as u32 + 1))),
-            // The index being built: its progress, and its tree once it is done.
-            Tick if self.side.pane == Some(Pane::Tree) && self.side.tree.is_none() && self.chess_games().is_some() => {
-                self.refresh_pane();
-                return if self.side.tree.is_some() || self.chess_games().and_then(|l| positions::status(l, self.side.depth).building).is_some() {
-                    Some(Ok(Next::View))
-                } else {
-                    None
-                };
-            }
             _ => return None,
         })
+    }
+
+    /// Whether the position index keeps the session ticking: its state not known yet or asked,
+    /// or the index being built (its progress, then its tree).
+    pub(super) fn index_busy(&self) -> bool {
+        self.chess_games().is_some() && (self.side.index_asking.is_some() || self.side.index.as_ref().is_none_or(|s| s.building.is_some()))
+    }
+
+    /// Takes the position index's state asked on a thread, and asks again once a second has
+    /// passed. True when the view changed: the progress, or a new index (the tree and a list cut
+    /// to a position made again), or the file changed on disk and its table read again.
+    pub(super) fn index_tick(&mut self) -> bool {
+        let Some(r) = self.side.index_asking.as_ref().and_then(|rx| rx.try_recv().ok()) else {
+            self.index_ask();
+            return false;
+        };
+        self.side.index_asking = None;
+        self.side.index_asked = Some(Instant::now());
+        let changed = match r {
+            // The file changed: its table is read again, and the index kept up from that one.
+            None => {
+                // A build from the old table would be out of date at once.
+                positions::stop(&self.path);
+                if let Ok(l) = chess::Library::open(&self.path) {
+                    self.listing = Listing::Games(Arc::new(l));
+                    self.set_query();
+                    self.side.index_asked = None;
+                }
+                true
+            }
+            Some((st, generation)) => {
+                let new = self.side.index.as_ref().is_none_or(|o| (o.games, o.ready, o.stale) != (st.games, st.ready, st.stale)) || generation != self.side.generation;
+                let changed = self.side.index.as_ref() != Some(&st);
+                self.side.index = Some(st);
+                if new {
+                    self.side.generation = generation;
+                    if !self.query.position.is_empty() {
+                        self.set_query();
+                    }
+                    if self.side.pane == Some(Pane::Tree) {
+                        self.refresh_pane();
+                    }
+                }
+                changed || new
+            }
+        };
+        self.index_ask();
+        changed
+    }
+
+    /// The position index's state asked again at once (after Build, Stop or Remove): an answer
+    /// asked before would show the state before it.
+    pub(super) fn index_ask_now(&mut self) {
+        self.side.index_asking = None;
+        self.side.index_asked = None;
+        self.index_ask();
+    }
+
+    /// Asks where the position index stands, on a thread, at most once a second, once the table
+    /// is read: and builds it when `[chess] position_index` says so or when it is out of date
+    /// (`positions::keep_up`), as the views did before. A picker builds none.
+    pub(super) fn index_ask(&mut self) {
+        let Some(l) = self.chess_games() else { return };
+        if !l.progress().done || self.side.index_asking.is_some() || self.side.index_asked.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) {
+            return;
+        }
+        let (l, cfg, depth, read_only) = (l.clone(), self.side.chess.clone(), self.side.depth, self.read_only);
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let r = (!positions::outdated(&l)).then(|| {
+                if !read_only {
+                    positions::keep_up(&l, &cfg);
+                }
+                (positions::status(&l, depth), positions::generation())
+            });
+            let _ = tx.send(r);
+        });
+        self.side.index_asking = Some(rx);
     }
 
     fn play_here(&mut self, uci: &str) -> Next {

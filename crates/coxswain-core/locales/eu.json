@@ -5308,6 +5308,7 @@
  "chess.index_depth": "{n} jokaldi",
  "chess.index_stale": "zaharkituta, atzeko planoan berriro eraikitzen; bere partidak zuhaitzetik irekiko dira amaitzean",
  "chess.index_remove": "Kendu",
+ "chess.index_removed": "Posizio-indizea kenduta",
  "chess.index_filtered": "Zuhaitzaren posiziora iristen diren partidak bakarrik",
  "chess.index_filtered_clear": "Erakutsi partida guztiak",
  "chess.tree_btn": "Zuhaitza",

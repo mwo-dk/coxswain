@@ -19,7 +19,7 @@ const FOUND_NOTE: u32 = 28;
 #[derive(Default)]
 pub(super) struct Finder {
     client: Option<Arc<Client>>,
-    looking: Option<mpsc::Receiver<Option<Vec<(PathBuf, u32)>>>>,
+    pub(super) looking: Option<mpsc::Receiver<Option<Vec<(PathBuf, u32)>>>>,
     /// The games found: their file and number in it.
     pub(super) found: Option<Vec<(PathBuf, u32)>>,
     pub(super) rev: u32,

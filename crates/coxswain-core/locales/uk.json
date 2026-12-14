@@ -5502,6 +5502,7 @@
  "chess.index_depth": "{n} ходів",
  "chess.index_stale": "застарів, будується знову у фоні; його партії відкриються з дерева, щойно це завершиться",
  "chess.index_remove": "Вилучити",
+ "chess.index_removed": "Індекс позицій вилучено",
  "chess.index_filtered": "Лише партії, що доходять до позиції дерева",
  "chess.index_filtered_clear": "Показати всі партії",
  "chess.tree_btn": "Дерево",

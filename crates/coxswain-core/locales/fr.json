@@ -5405,6 +5405,7 @@
  "chess.index_depth": "{n} coups",
  "chess.index_stale": "périmé, reconstruit en arrière-plan ; ses parties s’ouvrent depuis l’arbre une fois terminé",
  "chess.index_remove": "Supprimer",
+ "chess.index_removed": "Index des positions supprimé",
  "chess.index_filtered": "Seulement les parties qui atteignent la position de l’arbre",
  "chess.index_filtered_clear": "Afficher toutes les parties",
  "chess.tree_btn": "Arbre",

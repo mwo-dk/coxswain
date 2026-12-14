@@ -5405,6 +5405,7 @@
  "chess.index_depth": "{n} ėjimų",
  "chess.index_stale": "pasenusi, iš naujo kuriama fone; jos partijos iš medžio atsidarys, kai tai baigsis",
  "chess.index_remove": "Šalinti",
+ "chess.index_removed": "Pozicijų rodyklė pašalinta",
  "chess.index_filtered": "Tik partijos, patenkančios į medžio poziciją",
  "chess.index_filtered_clear": "Rodyti visas partijas",
  "chess.tree_btn": "Medis",

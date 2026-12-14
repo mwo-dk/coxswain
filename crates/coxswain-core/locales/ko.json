@@ -5211,6 +5211,7 @@
  "chess.index_depth": "{n}수",
  "chess.index_stale": "오래됨, 백그라운드에서 다시 만듭니다. 끝나면 트리에서 대국을 열 수 있습니다",
  "chess.index_remove": "제거",
+ "chess.index_removed": "포지션 색인을 지웠습니다",
  "chess.index_filtered": "트리의 포지션에 이르는 대국만",
  "chess.index_filtered_clear": "모든 대국 보기",
  "chess.tree_btn": "트리",

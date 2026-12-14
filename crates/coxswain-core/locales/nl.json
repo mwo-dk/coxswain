@@ -5308,6 +5308,7 @@
  "chess.index_depth": "{n} zetten",
  "chess.index_stale": "verouderd, wordt op de achtergrond opnieuw gebouwd; de partijen openen vanuit de boom zodra dat klaar is",
  "chess.index_remove": "Verwijderen",
+ "chess.index_removed": "Stellingenindex verwijderd",
  "chess.index_filtered": "Alleen de partijen die de stelling van de boom bereiken",
  "chess.index_filtered_clear": "Alle partijen tonen",
  "chess.tree_btn": "Boom",

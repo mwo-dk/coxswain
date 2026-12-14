@@ -5405,6 +5405,7 @@
  "chess.index_depth": "{n} jugadas",
  "chess.index_stale": "desactualizado, se reconstruye en segundo plano; sus partidas se abren desde el árbol cuando termine",
  "chess.index_remove": "Quitar",
+ "chess.index_removed": "Índice de posiciones quitado",
  "chess.index_filtered": "Solo las partidas que llegan a la posición del árbol",
  "chess.index_filtered_clear": "Mostrar todas las partidas",
  "chess.tree_btn": "Árbol",

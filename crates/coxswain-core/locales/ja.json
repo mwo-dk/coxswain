@@ -5211,6 +5211,7 @@
  "chess.index_depth": "{n} 手",
  "chess.index_stale": "古くなっています。バックグラウンドで作り直します。終わるとツリーから対局を開けます",
  "chess.index_remove": "削除",
+ "chess.index_removed": "局面インデックスを削除しました",
  "chess.index_filtered": "ツリーの局面に至る対局のみ",
  "chess.index_filtered_clear": "すべての対局を表示",
  "chess.tree_btn": "ツリー",

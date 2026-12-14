@@ -5301,6 +5301,7 @@
  "chess.index_depth": "{n} քայլ",
  "chess.index_stale": "հնացած, ֆոնում նորից կառուցվում է. դրա խաղերը ծառից կբացվեն, երբ այն ավարտվի",
  "chess.index_remove": "Հեռացնել",
+ "chess.index_removed": "Դիրքերի ինդեքսը հեռացվեց",
  "chess.index_filtered": "Միայն ծառի դիրքին հասնող խաղերը",
  "chess.index_filtered_clear": "Ցույց տալ բոլոր խաղերը",
  "chess.tree_btn": "Ծառ",

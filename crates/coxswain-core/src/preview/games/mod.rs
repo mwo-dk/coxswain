@@ -536,7 +536,7 @@ impl Games {
         out.shares.extend(if n == 3 { &[5u8, 5, 90][..] } else { &[10u8, 90][..] });
         out.blocks[root as usize].block = Block::Split { across: false, children: kids..kids + n, shares: shares..shares + n };
         out.head.title = Text::Borrowed(self.path.file_name().and_then(|n| n.to_str()).unwrap_or_default());
-        out.head.busy = !self.count_exact() || self.waiting.is_some();
+        out.head.busy = !self.count_exact() || self.waiting.is_some() || self.index_busy();
         out.head.focus = Some((table, Target::Row(0)));
         out.head.status = self.table_status(out);
     }
@@ -768,7 +768,7 @@ impl Games {
         let tag = |k: &str| v.tags.iter().find(|(t, _)| t.eq_ignore_ascii_case(k)).map_or("", |(_, v)| v.as_str());
         out.head.title = out.make(format_args!("{} – {}", tag("White"), tag("Black")));
         out.head.focus = Some((board, Target::Cell(0, 0)));
-        out.head.busy = !self.count_exact() || self.side.engines.busy() || self.finder.busy();
+        out.head.busy = !self.count_exact() || self.side.engines.busy() || self.finder.busy() || self.index_busy();
         let of = self.side.browsing().or_else(|| self.side.reviewing()).unwrap_or_else(|| crate::t!("chess.game_of", "n" => s.row + 1, "total" => self.count().get()));
         out.head.status = match &self.said {
             Some(said) => out.make(format_args!("{said} · {of}")),
@@ -913,8 +913,9 @@ impl Preview for Games {
         if event.is_input() {
             self.waiting = None;
             self.said = None;
+            self.index_ask();
         }
-        if self.read_only && matches!(event, Event::Press("save" | "annotated" | "index", _)) {
+        if self.read_only && matches!(event, Event::Press("save" | "annotated" | "index" | "index_remove" | "index_stop", _)) {
             self.said = Some(crate::t!("pick.refused"));
             return Ok(Next::View);
         }
@@ -943,7 +944,11 @@ impl Preview for Games {
             Event::Follow(target) => self.follow(target)?,
             Event::Choose("branch", i) => self.board(BoardEvent::Branch(i)),
             Event::Answer(a) => self.board(BoardEvent::Answer(a)),
-            Event::Press("flip", _) => self.board(BoardEvent::Flip),
+            Event::Press("flip", _) => {
+                // The evaluation bar turns with the board.
+                self.side.rev = self.side.rev.wrapping_add(1);
+                self.board(BoardEvent::Flip)
+            }
             Event::Press("save", _) => self.propose_line(),
             Event::Press("back", _) if (self.shown.is_some() || self.deal.is_some()) && !matches!(self.listing, Listing::Book) => {
                 self.shown = None;
@@ -1009,7 +1014,7 @@ impl Preview for Games {
                 Next::View
             }
             Event::Tick => {
-                let opened = self.settle()? | self.engine_tick() | self.find_tick();
+                let opened = self.settle()? | self.engine_tick() | self.find_tick() | self.index_tick();
                 let c = self.count();
                 let now = (c.get(), matches!(c, Count::Exact(_)));
                 if now == self.listed && !opened {

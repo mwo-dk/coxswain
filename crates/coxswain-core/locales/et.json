@@ -5308,6 +5308,7 @@
  "chess.index_depth": "{n} käiku",
  "chess.index_stale": "aegunud, ehitatakse taustal uuesti; selle partiid avanevad puust, kui see on valmis",
  "chess.index_remove": "Eemalda",
+ "chess.index_removed": "Seisundite indeks eemaldatud",
  "chess.index_filtered": "Ainult puu seisu jõudvad partiid",
  "chess.index_filtered_clear": "Näita kõiki partiisid",
  "chess.tree_btn": "Puu",
