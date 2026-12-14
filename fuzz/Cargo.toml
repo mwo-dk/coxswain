@@ -37,3 +37,8 @@ path = "fuzz_targets/text.rs"
 test = false
 doc = false
 bench = false
+
+[patch.crates-io]
+# shortcut: patched parquet without chrono until apache/arrow-rs#12345 is released; then drop the patch
+# (the same as the root Cargo.toml's).
+parquet = { path = "../vendor/parquet" }

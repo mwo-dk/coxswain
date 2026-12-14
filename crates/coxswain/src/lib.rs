@@ -2094,7 +2094,7 @@ impl App {
                     match Host::<Session>::open(Files::path(e.clone()), any, offer, std::time::Instant::now()) {
                         Ok(h) if matches!(h.session(), Some(Session::Legacy(_))) => self.legacy_view(e, any),
                         Ok(h) => {
-                            let title = e.file_name().map_or_else(|| e.display().to_string(), |n| n.to_string_lossy().into_owned());
+                            let title = e.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                             self.open_blocks(Box::new(h), title, None);
                         }
                         Err(err) => self.status = Some(err.to_string()),

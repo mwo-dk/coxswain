@@ -5686,5 +5686,16 @@
  "preview.stopped": "Diese Vorschau wurde angehalten: {why}",
  "preview.reading": "Wird gelesen…",
  "preview.step": "Schritt {n} von {count}",
- "preview.open_in_browser": "Diese Adresse im Browser öffnen?"
+ "preview.open_in_browser": "Diese Adresse im Browser öffnen?",
+ "pdf.pictures": "Bilder",
+ "pdf.text": "Text",
+ "pdf.go": "Gehe zu Seite",
+ "pdf.go_prompt": "Seitenzahl (1 bis {count})",
+ "pdf.no_text": "Diese Seite hat keinen Text (eine gescannte Seite hat nur ein Bild).",
+ "pdf.unreadable": "Diese PDF kann hier nicht gelesen werden. Die Desktop-App zeigt sie im PDF-Betrachter des Systems.",
+ "pdf.too_large": "Diese PDF ist größer als {mb} MB: Ihre Seiten werden hier nicht gelesen. Die Desktop-App zeigt sie im PDF-Betrachter des Systems.",
+ "pdf.not_drawn": "Diese Seite konnte nicht gezeichnet werden.",
+ "feature.preview_documents.try5": "Terminal-App: {view} auf einer PDF öffnet ihre Seiten im Vollbild. Der Reiter Bilder zeichnet jede Seite, der Reiter Text zeigt ihre Wörter; Links und Rechts blättern, und Gehe zu Seite steht in {action_menu}.",
+ "pdf.not_read": "Diese Seite konnte nicht gelesen werden.",
+ "pdf.bytes": "Bytes"
 }

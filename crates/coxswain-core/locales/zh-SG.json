@@ -5599,5 +5599,16 @@
  "preview.stopped": "此预览已停止：{why}",
  "preview.reading": "正在读取…",
  "preview.step": "第 {n} 步，共 {count} 步",
- "preview.open_in_browser": "在浏览器中打开此地址？"
+ "preview.open_in_browser": "在浏览器中打开此地址？",
+ "pdf.pictures": "图片",
+ "pdf.text": "文字",
+ "pdf.go": "前往页面",
+ "pdf.go_prompt": "页码（1 至 {count}）",
+ "pdf.no_text": "此页没有文字（扫描的页面只有图片）。",
+ "pdf.unreadable": "无法在此读取这个 PDF。桌面应用程序会用系统的 PDF 查看器显示。",
+ "pdf.too_large": "这个 PDF 大于 {mb} MB：此处不读取其页面。桌面应用程序会用系统的 PDF 查看器显示。",
+ "pdf.not_drawn": "无法绘制此页。",
+ "feature.preview_documents.try5": "终端应用程序：在 PDF 上按 {view} 会以全屏打开其页面。“图片”标签绘出每一页，“文字”标签显示其文字；左右键翻页，“前往页面”在 {action_menu} 中。",
+ "pdf.not_read": "无法读取此页。",
+ "pdf.bytes": "字节"
 }

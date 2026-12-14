@@ -172,7 +172,7 @@ def files(d):
         "csv": ("zf.csv", ".blk.table .cell", "Tern", 10),
         # A first build may fetch packages (tectonic); a second look is from the cache.
         "tex": ("d.tex", "iframe", "", 300),
-        "pdf": ("e.pdf", "iframe", "", 10),
+        "pdf": ("e.pdf", ".blocks iframe.pdf", "", 10),
         "docx": ("f.docx", "article p", "Rocket report", 10),
         "xlsx": ("g.xlsx", ".blk.table .cell", "Tern", 10),
         "png": ("h.png", "img", "", 10),
@@ -229,6 +229,8 @@ TERMINAL = {
     "big_text": ("ze.txt", "line 0 of the big text", 10),
     "onnx_facts": ("rocket-vision.onnx", "float32", 10),
     "gguf": ("lm.gguf", "GGUF", 10),
+    # A PDF's first page, drawn in half blocks (#1354).
+    "pdf": ("e.pdf", "▀", 10),
 }
 
 

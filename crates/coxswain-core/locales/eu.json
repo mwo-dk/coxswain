@@ -5686,5 +5686,16 @@
  "preview.stopped": "Aurrebista hau gelditu da: {why}",
  "preview.reading": "Irakurtzen…",
  "preview.step": "{n}. urratsa ({count} guztira)",
- "preview.open_in_browser": "Helbide hau nabigatzailean ireki?"
+ "preview.open_in_browser": "Helbide hau nabigatzailean ireki?",
+ "pdf.pictures": "Irudiak",
+ "pdf.text": "Testua",
+ "pdf.go": "Joan orrira",
+ "pdf.go_prompt": "Orri-zenbakia (1etik {count}ra)",
+ "pdf.no_text": "Orri honek ez du testurik (eskaneatutako orri batek irudi bat baino ez du).",
+ "pdf.unreadable": "PDF hau ezin da hemen irakurri. Mahaigaineko aplikazioak sistemaren PDF ikustailean erakusten du.",
+ "pdf.too_large": "PDF hau {mb} MB baino handiagoa da: bere orriak ez dira hemen irakurtzen. Mahaigaineko aplikazioak sistemaren PDF ikustailean erakusten du.",
+ "pdf.not_drawn": "Ezin izan da orri hau marraztu.",
+ "feature.preview_documents.try5": "Terminaleko aplikazioa: {view} PDF batean haren orriak pantaila osoan irekitzen ditu. Irudiak fitxak orri bakoitza marrazten du, Testua fitxak bere hitzak ematen ditu; Ezkerrak eta Eskuinak orria pasatzen dute, eta Joan orrira {action_menu}-n dago.",
+ "pdf.not_read": "Ezin izan da orri hau irakurri.",
+ "pdf.bytes": "Byteak"
 }

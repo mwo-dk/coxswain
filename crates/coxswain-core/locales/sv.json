@@ -5686,5 +5686,16 @@
  "preview.stopped": "Förhandsvisningen stoppade: {why}",
  "preview.reading": "Läser…",
  "preview.step": "Steg {n} av {count}",
- "preview.open_in_browser": "Öppna den här adressen i webbläsaren?"
+ "preview.open_in_browser": "Öppna den här adressen i webbläsaren?",
+ "pdf.pictures": "Bilder",
+ "pdf.text": "Text",
+ "pdf.go": "Gå till sida",
+ "pdf.go_prompt": "Sidnummer (1 till {count})",
+ "pdf.no_text": "Den här sidan har ingen text (en skannad sida har bara en bild).",
+ "pdf.unreadable": "Den här PDF-filen kan inte läsas här. Skrivbordsappen visar den i systemets PDF-visare.",
+ "pdf.too_large": "Den här PDF-filen är större än {mb} MB: dess sidor läses inte här. Skrivbordsappen visar den i systemets PDF-visare.",
+ "pdf.not_drawn": "Den här sidan kunde inte ritas.",
+ "feature.preview_documents.try5": "Terminalappen: {view} på en PDF öppnar dess sidor i helskärm. Fliken Bilder ritar varje sida, fliken Text visar dess ord; Vänster och Höger bläddrar, och Gå till sida finns i {action_menu}.",
+ "pdf.not_read": "Den här sidan kunde inte läsas.",
+ "pdf.bytes": "Byte"
 }

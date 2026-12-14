@@ -5686,5 +5686,16 @@
  "preview.stopped": "Forhåndsvisningen stoppede: {why}",
  "preview.reading": "Læser…",
  "preview.step": "Trin {n} af {count}",
- "preview.open_in_browser": "Åbn denne adresse i din browser?"
+ "preview.open_in_browser": "Åbn denne adresse i din browser?",
+ "pdf.pictures": "Billeder",
+ "pdf.text": "Tekst",
+ "pdf.go": "Gå til side",
+ "pdf.go_prompt": "Sidetal (1 til {count})",
+ "pdf.no_text": "Denne side har ingen tekst (en scannet side har kun et billede).",
+ "pdf.unreadable": "Denne PDF kan ikke læses her. Skrivebordsappen viser den i systemets PDF-fremviser.",
+ "pdf.too_large": "Denne PDF er større end {mb} MB: dens sider læses ikke her. Skrivebordsappen viser den i systemets PDF-fremviser.",
+ "pdf.not_drawn": "Denne side kunne ikke tegnes.",
+ "feature.preview_documents.try5": "Terminalappen: {view} på en PDF åbner dens sider i fuld skærm. Fanen Billeder tegner hver side, fanen Tekst giver dens ord; Venstre og Højre bladrer, og Gå til side findes i {action_menu}.",
+ "pdf.not_read": "Denne side kunne ikke læses.",
+ "pdf.bytes": "Byte"
 }

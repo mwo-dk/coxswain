@@ -5599,5 +5599,16 @@
  "preview.stopped": "此預覽已停止：{why}",
  "preview.reading": "正在讀取…",
  "preview.step": "第 {n} 步，共 {count} 步",
- "preview.open_in_browser": "在瀏覽器中開啟此位址？"
+ "preview.open_in_browser": "在瀏覽器中開啟此位址？",
+ "pdf.pictures": "圖片",
+ "pdf.text": "文字",
+ "pdf.go": "前往頁面",
+ "pdf.go_prompt": "頁碼（1 至 {count}）",
+ "pdf.no_text": "此頁沒有文字（掃描的頁面只有圖片）。",
+ "pdf.unreadable": "無法在此讀取這個 PDF。桌面應用程式會以系統的 PDF 檢視器顯示。",
+ "pdf.too_large": "這個 PDF 大於 {mb} MB：此處不讀取其頁面。桌面應用程式會以系統的 PDF 檢視器顯示。",
+ "pdf.not_drawn": "無法繪製此頁。",
+ "feature.preview_documents.try5": "終端機應用程式：在 PDF 上按 {view} 會以全螢幕開啟其頁面。「圖片」分頁繪出每一頁，「文字」分頁顯示其文字；左右鍵翻頁，「前往頁面」在 {action_menu} 中。",
+ "pdf.not_read": "無法讀取此頁。",
+ "pdf.bytes": "位元組"
 }

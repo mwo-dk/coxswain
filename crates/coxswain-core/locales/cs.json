@@ -5787,5 +5787,16 @@
  "preview.stopped": "Tento náhled se zastavil: {why}",
  "preview.reading": "Čte se…",
  "preview.step": "Krok {n} z {count}",
- "preview.open_in_browser": "Otevřít tuto adresu v prohlížeči?"
+ "preview.open_in_browser": "Otevřít tuto adresu v prohlížeči?",
+ "pdf.pictures": "Obrázky",
+ "pdf.text": "Text",
+ "pdf.go": "Přejít na stranu",
+ "pdf.go_prompt": "Číslo strany (1 až {count})",
+ "pdf.no_text": "Tato strana nemá text (naskenovaná strana má jen obrázek).",
+ "pdf.unreadable": "Toto PDF zde nelze přečíst. Desktopová aplikace jej ukáže v systémovém prohlížeči PDF.",
+ "pdf.too_large": "Toto PDF je větší než {mb} MB: jeho strany se zde nečtou. Desktopová aplikace jej ukáže v systémovém prohlížeči PDF.",
+ "pdf.not_drawn": "Tuto stranu se nepodařilo vykreslit.",
+ "feature.preview_documents.try5": "Terminálová aplikace: {view} na PDF otevře jeho strany na celou obrazovku. Karta Obrázky vykreslí každou stranu, karta Text ukáže její slova; Vlevo a Vpravo listují a Přejít na stranu je v {action_menu}.",
+ "pdf.not_read": "Tuto stranu se nepodařilo přečíst.",
+ "pdf.bytes": "Bajty"
 }
