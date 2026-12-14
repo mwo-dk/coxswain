@@ -7909,10 +7909,11 @@ mod tests {
         std::fs::copy(core.join("provenance/testdata/made/statement-v1.json"), d.join("rocket.provenance.json")).unwrap();
         let mut app = app(d.clone(), d.clone());
         let screen = |app: &mut App| {
-            let mut term = ratatui::Terminal::new(TestBackend::new(140, 45)).unwrap();
+            // Wide enough for the compare prompt's whole path on macOS (its temp folder is long).
+            let mut term = ratatui::Terminal::new(TestBackend::new(200, 45)).unwrap();
             term.draw(|f| ui::draw(f, app)).unwrap();
             let buf = term.backend().buffer();
-            (0..45).map(|y| (0..140).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>()).collect::<Vec<_>>().join("\n")
+            (0..45).map(|y| (0..200).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>()).collect::<Vec<_>>().join("\n")
         };
         // The session answers on a thread: poll until the screen shows it (the limit only guards a hang).
         let until = |app: &mut App, ok: &dyn Fn(&str) -> bool| {
