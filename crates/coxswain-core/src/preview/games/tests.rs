@@ -289,10 +289,10 @@ fn the_session_opens_games_files_and_leaves_the_rest() {
     let (_d2, sgf) = Dir::new("a.sgf", "(;GM[1]SZ[9];B[ee])");
     let (s, _) = Session::open(Files::path(&sgf), "go", &Offer::desktop("en-GB", 800, 600), None).unwrap();
     assert!(matches!(s, Session::Legacy(_)));
-    // Xiangqi keeps its own preview until bragd plays it: today's plays its tree's moves.
+    // Xiangqi too: its tree's moves played by Coxswain's own rules (`xiangqi`).
     let (_d3, xq) = Dir::new("xq.pgn", "[Game \"Chinese Chess\"]\n[Red \"Hu\"]\n[Black \"Lin\"]\n\n1. h2e2 h9g7 *\n");
     let (s, _) = Session::open(Files::path(&xq), "chess", &Offer::desktop("en-GB", 800, 600), None).unwrap();
-    assert!(matches!(s, Session::Legacy(_)));
+    assert!(matches!(s, Session::Games(_)));
     let (_d4, pdn) = Dir::new("d.pdn", "[White \"A\"]\n[Black \"B\"]\n\n1. 32-28 19-23 *\n");
     let (s, _) = Session::open(Files::path(&pdn), "chess", &Offer::desktop("en-GB", 800, 600), None).unwrap();
     assert!(matches!(s, Session::Games(_)));
@@ -574,4 +574,37 @@ fn shares_add_up_to_a_hundred() {
         assert_eq!(s.iter().map(|&x| x as u32).sum::<u32>(), 100, "{w:?} {s:?}");
         assert!(s.iter().all(|&x| x >= 1));
     }
+}
+
+#[test]
+fn a_xiangqi_tree_move_starts_your_line() {
+    let g = |moves: &str| format!("[Game \"Chinese Chess\"]\n[Red \"r\"]\n[Black \"b\"]\n[Result \"1-0\"]\n\n{moves} 1-0\n\n");
+    let (_d, p) = Dir::new("xq.pgn", &[g("1. h2e2 h9g7"), g("1. b2e2 b9c7")].concat());
+    let mut g = open(&p, None);
+    g.event(Event::Pick(TABLE, Target::Row(0))).unwrap();
+    g.event(Event::Press("tree", None)).unwrap();
+    g.event(Event::Press("index", None)).unwrap();
+    let limit = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(30));
+    while with_view(&g, |a| block(a, side::TREE).is_none()) {
+        g.event(Event::Tick).unwrap();
+        assert!(std::time::Instant::now() < limit, "the index never came");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let rows = side_rows(&mut g, side::TREE);
+    assert_eq!(rows.iter().map(|r| r[0].as_str()).collect::<Vec<_>>(), ["b2e2", "h2e2"]);
+    let before = with_view(&g, |a| (0..90).map(|i| symbol(a, i % 9, i / 9).0).collect::<Vec<_>>());
+    // Not this game's move: your line, the board after it, and the tree of that position.
+    g.event(Event::Pick(side::TREE, Target::Row(0))).unwrap();
+    with_view(&g, |a| {
+        assert_ne!((0..90).map(|i| symbol(a, i % 9, i / 9).0).collect::<Vec<_>>(), before);
+        assert!(a.lines.iter().any(|l| a.spans[l.start as usize..l.end as usize].iter().any(|s| a.str(&s.text).contains("[b2e2]"))));
+    });
+    assert_eq!(side_rows(&mut g, side::TREE)[0][0], "b9c7");
+    // Left goes back to the game; this game's own move is stepped to as the game's.
+    g.event(Event::Step(MOVES, Step::By(-1))).unwrap();
+    with_view(&g, |a| assert_eq!((0..90).map(|i| symbol(a, i % 9, i / 9).0).collect::<Vec<_>>(), before));
+    g.event(Event::Press("back", None)).unwrap();
+    g.event(Event::Pick(side::TREE, Target::Row(1))).unwrap();
+    with_view(&g, |a| assert!(matches!(block(a, MOVES).map(|b| &b.block), Some(Block::Timeline { current: 1, .. }))));
+    crate::chess::positions::remove(&p);
 }

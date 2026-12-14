@@ -227,6 +227,9 @@ pub enum Next {
     PickFile(String),
     /// A message to the sealed web view.
     Reply(String),
+    /// Open another file's preview at a place in it (its session's state): a game Find this
+    /// position found in another file. Trusted sessions only; the plugin host never gives it.
+    Open(std::path::PathBuf, Vec<u8>),
 }
 
 /// Why a call failed.

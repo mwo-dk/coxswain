@@ -172,7 +172,12 @@
     const size = untrack(() => ({ width: Math.round(bodyW), height: Math.round(bodyH) }));
     // The cursor running over files opens nothing: only where it stops (150 ms), as a plugin's
     // preview waits.
-    const wait = setTimeout(() => invoke("preview_open", { path, kind: k, ...size }).then(
+    // A Find hit's game: the session opens at it (`ui.chessAt`), once; also when the hit comes
+    // after the file is shown.
+    const at = ui.chessAt;
+    const state = at?.path === path ? `${at.index} 0` : null;
+    if (state) ui.chessAt = null;
+    const wait = setTimeout(() => invoke("preview_open", { path, kind: k, ...size, state }).then(
       // A session opened for a file or kind no longer shown, or after the pane closed, is closed
       // at once; the blocks close theirs.
       (o) => (!paneGone && e?.path === path && kindAny === k ? (opened = { path, kind: k, ...o }) : o.id && invoke("preview_close", { id: o.id })),

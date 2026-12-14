@@ -418,6 +418,8 @@ pub struct Viewer {
     moved: bool,
     /// Line numbers in text blocks (**l**).
     numbers: bool,
+    /// Another file's preview the session asked to open, at its state (`Next::Open`).
+    open: Option<(std::path::PathBuf, Vec<u8>)>,
 }
 
 fn now() -> Instant {
@@ -448,6 +450,7 @@ impl Viewer {
             ticked: now(),
             moved: false,
             numbers: true,
+            open: None,
         };
         v.refresh();
         v
@@ -524,6 +527,7 @@ impl Viewer {
         match r {
             Ok(Next::View) => self.refresh(),
             Ok(Next::Same | Next::Reply(_)) => {}
+            Ok(Next::Open(path, state)) => self.open = Some((path, state)),
             // shortcut: proposals are drawn by part G (#1351); until then the change is said and
             // declined, so the session does not wait for an answer that cannot come.
             Ok(Next::Propose(p)) => {
@@ -614,6 +618,11 @@ impl Viewer {
             Ok(()) => self.refresh(),
             Err(e) => self.said = Some(e.to_string()),
         }
+    }
+
+    /// Another file's preview the session asked for, once: the app opens it in this one's place.
+    pub fn take_open(&mut self) -> Option<(std::path::PathBuf, Vec<u8>)> {
+        self.open.take()
     }
 
     /// Presses a button by its id: asks for its line first when it has a prompt.

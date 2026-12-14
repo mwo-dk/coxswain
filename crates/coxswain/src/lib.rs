@@ -2368,6 +2368,20 @@ impl App {
         self.dialog = Some(Dialog::Menu { title, filter: String::new(), items, cursor: 0, direct: true, feature: "full_guide", back: Some(Box::new(Dialog::View { v, back })) });
     }
 
+    /// The preview of `path` in blocks, full screen, at `state` (its session's place: a game).
+    fn open_preview_at(&mut self, path: &Path, state: &[u8]) {
+        let any = coxswain_core::viewers::detect_any(path);
+        let (w, h) = terminal::size().unwrap_or((80, 24));
+        let offer = Offer::terminal(coxswain_core::i18n::language(), w.into(), h.into());
+        match Host::<Session>::open_at(Files::path(path), any, offer, Some(state), std::time::Instant::now()) {
+            Ok(h) => {
+                let title = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                self.open_blocks(Box::new(h), title, None);
+            }
+            Err(e) => self.status = Some(e.to_string()),
+        }
+    }
+
     /// Opens a preview in blocks full screen: a session (`Host<Session>`, or any preview's host)
     /// on `title`'s file, made by `plugin` when a plugin makes it. The parts of #1325 call it
     /// from the one door when a file's session is no longer the `Legacy` arm.
@@ -5850,6 +5864,13 @@ impl App {
         }
         if let Some(Dialog::View { v, .. }) = &mut self.dialog {
             v.poll();
+        }
+        // A preview in blocks that asked for another file's (a game Find this position found
+        // there): that one, in its place.
+        if let Some(Dialog::Preview(v)) = &mut self.dialog
+            && let Some((path, state)) = v.take_open()
+        {
+            self.open_preview_at(&path, &state);
         }
         // A busy preview in blocks ticks; one left alone stops. Under its menus too.
         match &mut self.dialog {

@@ -13,6 +13,7 @@ mod bridge;
 mod moves;
 mod engine;
 mod side;
+mod xiangqi;
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -194,6 +195,8 @@ pub struct Games {
     side: side::Side,
     /// A bridge deal shown, instead of a board (`bridge`).
     deal: Option<bridge::Deal>,
+    /// Your line of xiangqi tree moves (`xiangqi`).
+    xline: Option<xiangqi::Line>,
     /// The whole move tree as text (`moves`).
     moves: moves::MoveText,
     notation: Notation,
@@ -222,16 +225,18 @@ impl std::fmt::Debug for Games {
 }
 
 impl Games {
-    /// Whether this preview reads the file at `path`; the others stay with their own previews.
-    /// Xiangqi stays there until bragd-boards plays it (bragd#595): today's preview plays a
-    /// move of its opening tree. Draughts and shogi are stepped through, here as there.
+    /// Whether this preview reads the file at `path`: the chess family, EPD and FEN, books and
+    /// bridge (Go is its own preview). Draughts and shogi are stepped through; xiangqi plays its
+    /// opening tree's moves by Coxswain's own rules (`xiangqi`) until bragd-boards plays it.
     pub fn reads(path: &Path) -> bool {
         matches!(chess::sniff(path), Some(Format::Pgn | Format::Pdn | Format::Kif | Format::Csa | Format::Epd | Format::Book | Format::Pbn))
-            && chess::games::kind(path) != Format::Xiangqi
     }
 
     /// The game shown's position in its family's notation (FEN, SFEN), for an engine.
     pub fn position(&self) -> Option<std::borrow::Cow<'_, str>> {
+        if let Some(fen) = self.line_fen() {
+            return Some(std::borrow::Cow::Borrowed(fen));
+        }
         self.shown.as_ref().map(|s| s.game.position())
     }
 
@@ -408,6 +413,12 @@ impl Games {
         {
             lines.push(crate::draughts::name(&bragd_gamefiles::draughts::variant(tree)));
         }
+        // Your xiangqi line: from which move, its moves, the one shown in brackets.
+        if let Some(l) = &self.xline {
+            let from = v.step.checked_sub(1).and_then(|i| v.line.get(i as usize)).map_or_else(|| self.texts.start.clone(), |&n| s.game.label(n).to_string());
+            let moves: Vec<String> = l.moves.iter().enumerate().map(|(i, m)| if i + 1 == l.at { format!("[{}]", m.san) } else { m.san.clone() }).collect();
+            lines.push(format!("{} {}", crate::t!("chess.line_from", "move" => from), moves.join(" ")));
+        }
         if let Some(to_move) = self.to_move(s) {
             lines.push(match self.eval_now() {
                 Some(cp) => format!("{to_move} · {}", chess::review::shown(cp)),
@@ -536,7 +547,7 @@ impl Games {
         let v = s.game.view();
         let root = out.block(ROOT, 0, Block::Split { across: true, children: 0..0, shares: 0..0 });
         // The board: the game's, or an engine line's being stepped through.
-        let b = self.side.browsed().unwrap_or(v);
+        let b = self.side.browsed().or_else(|| self.line_board()).unwrap_or(v);
         let cells = out.cells.len() as u32;
         out.cells.extend(b.cells.iter().map(|c| Cell { symbol: Text::Borrowed(c.piece.unwrap_or("")), marks: marks(c.marks), ..Cell::default() }));
         // Draughts: each empty dark square's number, as the notation counts them from the top
@@ -780,6 +791,7 @@ impl Preview for Games {
             side,
             deal: None,
             moves: moves::MoveText::default(),
+            xline: None,
             notation,
             said: None,
             bridge: bridge::Texts::new(),

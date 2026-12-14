@@ -273,6 +273,7 @@ impl Games {
     /// The position shown changed: the tree and the book are read for it, and an engine's lines
     /// for the last one are dropped.
     pub(super) fn position_changed(&mut self) {
+        self.xline = None;
         self.moves.sync(self.shown.as_ref());
         self.side.analysis = None;
         self.side.browse = None;
@@ -281,6 +282,10 @@ impl Games {
     }
 
     /// The tree or the book of the position shown, read again.
+    pub(super) fn refresh_tree(&mut self) {
+        self.refresh_pane();
+    }
+
     fn refresh_pane(&mut self) {
         self.side.rev = self.side.rev.wrapping_add(1);
         let Some(fen) = self.position().map(|p| p.into_owned()) else { return };
@@ -304,7 +309,7 @@ impl Games {
 
     fn chess_games(&self) -> Option<&Arc<chess::Library>> {
         match &self.listing {
-            Listing::Games(l) if l.format == Format::Pgn => Some(l),
+            Listing::Games(l) if matches!(l.format, Format::Pgn | Format::Xiangqi) => Some(l),
             _ => None,
         }
     }
@@ -569,7 +574,15 @@ impl Games {
             Press("annotated", _) => Ok(self.propose_annotated()),
             Pick(TREE, Target::Row(i)) => {
                 let uci = self.side.tree.as_ref()?.moves.get(i as usize)?.uci.clone();
-                Ok(self.play_here(&uci))
+                Ok(if self.format == Format::Xiangqi { self.xiangqi_tree_move(&uci) } else { self.play_here(&uci) })
+            }
+            // In your xiangqi line, Left and Right step through it; Left on its first move, or
+            // Back, goes back to the game.
+            Step(super::MOVES | super::BOARD, crate::preview::Step::By(n)) if self.xline.is_some() => Ok(self.line_step(n)),
+            Press("back", _) if self.xline.is_some() => {
+                self.xline = None;
+                self.refresh_tree();
+                Ok(Next::View)
             }
             Pick(BOOK, Target::Row(i)) => {
                 let uci = self.side.book_moves.get(i as usize)?.uci.clone();

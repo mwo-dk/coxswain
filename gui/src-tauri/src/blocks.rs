@@ -467,6 +467,8 @@ impl<P: Preview> Open<P> {
             Ok(Next::Propose(pr)) => json!({ "next": "propose", "summary": shown(&pr.summary) }),
             Ok(Next::PickFile(prompt)) => json!({ "next": "pick_file", "prompt": shown(&prompt) }),
             Ok(Next::Reply(text)) => json!({ "next": "reply", "text": text }),
+            // Another file's preview at a place in it: the page opens it in a window of its own.
+            Ok(Next::Open(path, state)) => json!({ "next": "open", "path": path, "state": String::from_utf8_lossy(&state) }),
             Err(Error::Capped(_) | Error::Stopped) => json!({ "next": "view", "view": self.view() }),
             Err(e) => return Err(e.to_string()),
         })
@@ -538,18 +540,19 @@ fn usable(suggested: &str) -> Option<String> {
     (!preview_keys::reserved(&k) && !matches!(k.code, KeyCode::F(_) | KeyCode::Menu)).then(|| k.to_string())
 }
 
-/// The one door of the preview (#1325): opens a session on `path`, read as `kind`
+/// The one door of the preview (#1325): opens a session on `path` (at `state`, when given), read as `kind`
 /// (`viewers::detect_any`), for a pane of `width` x `height` CSS pixels, and names its arm:
 /// `{ arm: "legacy" }` when `Preview.svelte` draws the file itself, by its kind (no preview of it
 /// has moved to the blocks yet), else `{ arm: "blocks" | "web", id, view, help }` (`help`: the keys F1 lists). Each
 /// part of #1325 adds its arm to `Session`.
 #[tauri::command]
-pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, height: Option<u32>) -> Res<Value> {
+pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, height: Option<u32>, state: Option<String>) -> Res<Value> {
     crate::here(&path)?;
     crate::blocking(move || {
         let files = Files::path(path);
         let offer = Offer::desktop(coxswain_core::i18n::language(), width.unwrap_or(0), height.unwrap_or(0));
-        let host = Host::<Session>::open(files, &kind, offer, Instant::now()).map_err(|e| e.to_string())?;
+        // `state`: a place in the file to open at (a Find hit's game, a game another preview found).
+        let host = Host::<Session>::open_at(files, &kind, offer, state.as_deref().map(str::as_bytes), Instant::now()).map_err(|e| e.to_string())?;
         if matches!(host.session(), Some(Session::Legacy(_))) {
             return Ok(json!({ "arm": "legacy" }));
         }

@@ -129,6 +129,9 @@
     // shortcut: proposed edits (#1349) and a second file are not drawn yet; their parts add them.
     else if (r.next === "propose") said = r.summary;
     else if (r.next === "pick_file") said = r.prompt;
+    // Another file's preview at a place in it (a game Find this position found there): in a
+    // window of its own.
+    else if (r.next === "open") ui.modal = { kind: "blocks", path: r.path, state: r.state, any: opened.kind, feature: ui.modal?.feature ?? "chess" };
   }
 
   /** The view before, to tell a new focus or question from the same one again. */
