@@ -201,6 +201,7 @@ export function placeFor(archived, where, folder) {
   if (!archived) return null;
   if (where === "folder") return { folder };
   return whereChoices(archived).includes(where) ? where : "beside";
+}
 
 /** Whether a fetch for rows `now` (`"first:last"`) is the user's: a scroll moved the range drawn
  *  `was` to another. The first draw and the same range again (a count grown) are redraws, which

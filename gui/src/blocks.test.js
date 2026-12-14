@@ -83,6 +83,7 @@ test("a new file from a file inside an archive is saved where the user chose", a
   assert.deepEqual(placeFor(rw, "folder", "~/games"), { folder: "~/games" });
   assert.equal(placeFor(rw, "inside", ""), "inside");
   assert.equal(placeFor(ro, "inside", ""), "beside", "never inside an archive that cannot be written");
+});
 
 test("only a scroll to another range is the user's; the first draw and the same range are redraws", () => {
   assert.equal(userRange("", "0:30"), false);

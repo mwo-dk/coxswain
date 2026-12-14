@@ -856,6 +856,7 @@ fn a_new_file_from_a_file_inside_an_archive_asks_where_it_goes() {
     assert!(!v.modal());
     assert!(!d.join("line (2).txt").exists());
     let _ = std::fs::remove_dir_all(d);
+}
 
 /// A session whose events wait for the test's word: a slow plugin.
 struct Slow {
@@ -882,6 +883,9 @@ impl Driver for Slow {
     }
     fn decided(&mut self, saved: bool, now: Instant) -> Result<Next, Error> {
         Driver::decided(&mut self.host, saved, now)
+    }
+    fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
+        Driver::proposed(&mut self.host, offset, out)
     }
     fn files(&self) -> Files {
         Driver::files(&self.host)

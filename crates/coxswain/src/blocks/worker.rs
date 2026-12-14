@@ -77,6 +77,9 @@ enum Call {
     Event(Owned, Instant),
     Picked(Option<Source>, Instant),
     Decided(bool, Instant),
+    /// The new bytes of the proposal from an offset, answered on a channel of their own: Save
+    /// waits for them, a few calls of at most 1 MiB (the session's staging is bounded in time).
+    Proposed(u64, Sender<Result<Vec<u8>, Error>>),
     OpenAgain(Instant),
     /// A fetch: the user's (with when), or a redraw's.
     Fetch(u32, u32, Want, Option<Instant>),
@@ -302,6 +305,12 @@ impl Driver for Worker {
     fn decided(&mut self, saved: bool, now: Instant) -> Result<Next, Error> {
         self.next(Call::Decided(saved, now))
     }
+    fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
+        let (back, answer) = std::sync::mpsc::channel();
+        self.calls.send(Call::Proposed(offset, back)).map_err(|_| Error::Stopped)?;
+        out.extend(answer.recv().map_err(|_| Error::Stopped)??);
+        Ok(())
+    }
     fn files(&self) -> Files {
         self.files.clone()
     }
@@ -351,6 +360,11 @@ fn run(d: &mut (dyn Driver + Send), calls: &Receiver<Call>, replies: &Sender<Rep
             Ok(Call::Event(e, now)) => Answer::Next(d.event(e.event(), now)),
             Ok(Call::Picked(s, now)) => Answer::Next(d.picked(s, now)),
             Ok(Call::Decided(saved, now)) => Answer::Next(d.decided(saved, now)),
+            Ok(Call::Proposed(offset, back)) => {
+                let mut out = Vec::new();
+                let _ = back.send(d.proposed(offset, &mut out).map(|()| out));
+                continue;
+            }
             Ok(Call::OpenAgain(now)) => Answer::Opened(d.open_again(now)),
             Ok(Call::Fetch(b, r, w, Some(now))) => Answer::Chunk(b, r, w.clone(), d.fetch(b, r, w, now)),
             Ok(Call::Fetch(b, r, w, None)) => Answer::Chunk(b, r, w.clone(), d.refetch(b, r, w)),

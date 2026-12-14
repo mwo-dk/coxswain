@@ -421,17 +421,16 @@ pub(super) fn chunk(c: &w::Chunk, want: &w::Want, block: Option<&w::Block>, ctx:
             }
         }
         (w::Want::Tile(_), w::Got::Tile(png), Some(w::Block::Picture(pic))) if matches!(pic.source, w::PictureSource::Tiles(_)) => {
-            tile(&mut p, png);
+            let size = tile(&mut p, png);
             // No larger than a tile of this picture can be: its side, or the whole picture.
             let (most_w, most_h) = match pic.source {
                 w::PictureSource::Tiles(Some(n)) => (n, n),
                 _ => (pic.width, pic.height),
             };
-            if png.len() >= 24 && png.get(12..16) == Some(b"IHDR") {
-                let side = |at: usize| u32::from_be_bytes([png[at], png[at + 1], png[at + 2], png[at + 3]]);
-                if side(16) > most_w || side(20) > most_h {
-                    p.add(|| format!("a tile of {} by {} for tiles of {most_w} by {most_h}", side(16), side(20)));
-                }
+            if let Some((wd, ht)) = size
+                && (wd > most_w || ht > most_h)
+            {
+                p.add(|| format!("a tile of {wd} by {ht} for tiles of {most_w} by {most_h}"));
             }
         }
         (w::Want::Page(_), w::Got::Page(v), Some(w::Block::Pager(_))) => view_into(&mut p, v, ctx, true),
@@ -443,25 +442,53 @@ pub(super) fn chunk(c: &w::Chunk, want: &w::Want, block: Option<&w::Block>, ctx:
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
-/// A tile: a PNG whose header says it is within the limits.
-fn tile(p: &mut Problems, d: &[u8]) {
+/// A tile's width and height when its header says them (PNG, GIF), none when the format keeps
+/// them deeper (JPEG, WebP: their decoders' own limits hold); an error when it is no picture of
+/// the four a tile may be.
+fn tile_size(d: &[u8]) -> Result<Option<(u32, u32)>, &'static str> {
+    if d.starts_with(PNG) {
+        if d.len() < 24 || d.get(12..16) != Some(b"IHDR") {
+            return Err("a PNG tile without its header");
+        }
+        let side = |at: usize| u32::from_be_bytes([d[at], d[at + 1], d[at + 2], d[at + 3]]);
+        return Ok(Some((side(16), side(20))));
+    }
+    if d.starts_with(b"GIF87a") || d.starts_with(b"GIF89a") {
+        if d.len() < 10 {
+            return Err("a GIF tile without its header");
+        }
+        return Ok(Some((u32::from(u16::from_le_bytes([d[6], d[7]])), u32::from(u16::from_le_bytes([d[8], d[9]])))));
+    }
+    if d.starts_with(&[0xFF, 0xD8, 0xFF]) || (d.len() >= 12 && d.starts_with(b"RIFF") && &d[8..12] == b"WEBP") {
+        return Ok(None);
+    }
+    Err("a tile that is no PNG, JPEG, GIF or WebP")
+}
+
+/// A tile: a picture of the four kinds, within the limits its header shows, and for a PNG no
+/// larger than its pixels can need.
+fn tile(p: &mut Problems, d: &[u8]) -> Option<(u32, u32)> {
     if d.len() > MAX_TILE {
         p.add(|| format!("a tile is larger than {} MiB", MAX_TILE / MIB));
     }
-    if d.len() < 24 || !d.starts_with(PNG) || d.get(12..16) != Some(b"IHDR") {
-        return p.add(|| "a tile has no PNG signature and header".into());
-    }
-    let side = |at: usize| u32::from_be_bytes([d[at], d[at + 1], d[at + 2], d[at + 3]]);
-    let (wd, ht) = (side(16), side(20));
+    let size = match tile_size(d) {
+        Ok(s) => s,
+        Err(why) => {
+            p.add(|| why.into());
+            return None;
+        }
+    };
+    let (wd, ht) = size?;
     if wd == 0 || ht == 0 || wd > MAX_PICTURE_SIDE || ht > MAX_PICTURE_SIDE || u64::from(wd) * u64::from(ht) > MAX_PICTURE_PIXELS {
         p.add(|| format!("a tile of {wd} by {ht} pixels, at most {MAX_PICTURE_SIDE} a side and 64 megapixels"));
     }
     // More bytes than its pixels can need, at 16 bits a channel of four channels and with what
     // compression can add: padding the apps would keep for nothing.
     let need = u64::from(ht).saturating_mul(1 + 8 * u64::from(wd)).saturating_mul(101) / 100 + 64 * 1024;
-    if d.len() as u64 > need {
+    if d.starts_with(PNG) && d.len() as u64 > need {
         p.add(|| format!("a tile of {} bytes for {wd} by {ht} pixels", d.len()));
     }
+    Some((wd, ht))
 }
 
 /// A proposed change: its summary, and a new file's name plain (no separator, `..` or nothing).

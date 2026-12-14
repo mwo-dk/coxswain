@@ -593,12 +593,13 @@ fn write_view<'s>(v: &'s w::View, out: &mut Arena<'s>) {
             w::Block::Timeline(t) => Block::Timeline { steps: count(&t.steps), current: t.current },
             w::Block::Grid(g) => {
                 let start = out.cells.len() as u32;
-                out.cells.extend(g.cells.iter().map(|c| Cell { symbol: Text::Borrowed(&c.symbol), marks: marks(&c.marks) }));
+                out.cells.extend(g.cells.iter().map(|c| Cell { symbol: Text::Borrowed(&c.symbol), marks: marks(&c.marks), tint: crate::preview::Tint::None }));
                 let cells = start..out.cells.len() as u32;
                 let column_labels = texts(out, &g.column_labels);
                 let row_labels = texts(out, &g.row_labels);
                 let start = out.arrows.len() as u32;
-                out.arrows.extend(g.arrows.iter().copied());
+                // A plugin draws no tints: those are a file author's colours, read by built-ins.
+                out.arrows.extend(g.arrows.iter().map(|&(from, to)| crate::preview::Arrow { from, to, tint: crate::preview::Tint::None }));
                 let arrows = start..out.arrows.len() as u32;
                 let on = match g.on {
                     w::GridOn::Cells => GridOn::Cells,
