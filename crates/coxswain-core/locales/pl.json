@@ -5812,5 +5812,7 @@
  "chess.best_btn": "Najlepszy ruch",
  "preview.place_bad_name": "Ta nazwa nie może być nazwą pliku",
  "preview.place_no_name": "Brak wolnej nazwy dla nowego pliku",
- "chess.engine_line": "Linia {n}"
+ "chess.engine_line": "Linia {n}",
+ "chess.cannot_play": "Nie można zagrać {move}: pozycje jego wariantu urywają się tam",
+ "chess.tree_title": "Drzewo otwarć: {n} partii dochodzi do tej pozycji"
 }

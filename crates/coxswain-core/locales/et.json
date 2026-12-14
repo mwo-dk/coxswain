@@ -5618,5 +5618,7 @@
  "chess.best_btn": "Parim käik",
  "preview.place_bad_name": "See nimi ei saa olla faili nimi",
  "preview.place_no_name": "Uuele failile pole vaba nime",
- "chess.engine_line": "Variant {n}"
+ "chess.engine_line": "Variant {n}",
+ "chess.cannot_play": "Käiku {move} ei saanud teha: selle variandi positsioonid lõpevad seal",
+ "chess.tree_title": "Avangupuu: sellesse seisu jõuab {n} partiid"
 }

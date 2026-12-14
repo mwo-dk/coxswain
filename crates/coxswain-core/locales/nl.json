@@ -5618,5 +5618,7 @@
  "chess.best_btn": "Beste zet",
  "preview.place_bad_name": "Die naam kan geen bestandsnaam zijn",
  "preview.place_no_name": "Geen vrije naam voor het nieuwe bestand",
- "chess.engine_line": "Lijn {n}"
+ "chess.engine_line": "Lijn {n}",
+ "chess.cannot_play": "{move} kon niet gespeeld worden: de stellingen van die variant houden daar op",
+ "chess.tree_title": "Openingsboom: {n} partijen bereiken deze stelling"
 }

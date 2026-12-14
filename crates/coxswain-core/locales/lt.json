@@ -5715,5 +5715,7 @@
  "chess.best_btn": "Geriausias ėjimas",
  "preview.place_bad_name": "Šis vardas negali būti failo vardas",
  "preview.place_no_name": "Naujam failui nėra laisvo vardo",
- "chess.engine_line": "Linija {n}"
+ "chess.engine_line": "Linija {n}",
+ "chess.cannot_play": "{move} negalima sužaisti: jo linijos pozicijos čia baigiasi",
+ "chess.tree_title": "Debiutų medis: į šią poziciją patenka {n} partijų"
 }

@@ -5618,5 +5618,7 @@
  "chess.best_btn": "Bästa draget",
  "preview.place_bad_name": "Det namnet kan inte vara ett filnamn",
  "preview.place_no_name": "Det finns inget ledigt namn för den nya filen",
- "chess.engine_line": "Linje {n}"
+ "chess.engine_line": "Linje {n}",
+ "chess.cannot_play": "{move} kunde inte spelas: positionerna i dess variant tar slut där",
+ "chess.tree_title": "Öppningsträd: {n} partier når den här ställningen"
 }

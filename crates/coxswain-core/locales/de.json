@@ -5618,5 +5618,7 @@
  "chess.best_btn": "Bester Zug",
  "preview.place_bad_name": "Dieser Name kann kein Dateiname sein",
  "preview.place_no_name": "Kein freier Name für die neue Datei",
- "chess.engine_line": "Variante {n}"
+ "chess.engine_line": "Variante {n}",
+ "chess.cannot_play": "{move} ließ sich nicht spielen: Die Stellungen seiner Zugfolge enden dort",
+ "chess.tree_title": "Eröffnungsbaum: {n} Partien erreichen diese Stellung"
 }

@@ -107,6 +107,7 @@ struct Texts {
     move_none: String,
     uncut: String,
     find: String,
+    contract: String,
 }
 
 impl Texts {
@@ -134,6 +135,7 @@ impl Texts {
             move_none: t("chess.pick_none"),
             uncut: t("chess.index_filtered_clear"),
             find: t("chess.position_btn"),
+            contract: t("bridge.col_contract"),
         }
     }
 }
@@ -349,13 +351,21 @@ impl Games {
 
     fn board(&mut self, e: BoardEvent) -> Next {
         let Some(s) = &mut self.shown else { return Next::Same };
-        if s.game.apply(e) {
-            self.follow_line();
-            self.position_changed();
-            Next::View
-        } else {
-            Next::Same
+        let (step, nodes) = (s.game.view().step, s.game.view().line.len());
+        if !s.game.apply(e) {
+            return Next::Same;
         }
+        // The position changed: the side follows it. A flip or a pick leaves it (and an engine
+        // line stepped through) as it is.
+        let v = s.game.view();
+        let moved = (v.step, v.line.len()) != (step, nodes) || matches!(e, BoardEvent::Branch(_) | BoardEvent::Answer(Some(_)));
+        self.follow_line();
+        if moved {
+            self.position_changed();
+        } else {
+            self.moves.sync(self.shown.as_ref());
+        }
+        Next::View
     }
 
     /// Opens what [`Waiting`] waits for once the table has it; true when it opened a game.
@@ -446,6 +456,10 @@ impl Games {
             let moves: Vec<String> = l.moves.iter().enumerate().map(|(i, m)| if i + 1 == l.at { format!("[{}]", m.san) } else { m.san.clone() }).collect();
             lines.push(format!("{} {}", crate::t!("chess.line_from", "move" => from), moves.join(" ")));
         }
+        // A game whose moves stop where one cannot be played, as before.
+        if let Some(e) = s.game.tree().and_then(|t| t.error.as_ref()) {
+            lines.push(crate::t!("chess.cannot_play", "move" => e));
+        }
         if let Some(to_move) = self.to_move(s) {
             lines.push(match self.eval_now() {
                 Some(cp) => format!("{to_move} · {}", chess::review::shown(cp)),
@@ -478,7 +492,7 @@ impl Games {
     fn table_view<'s>(&'s self, out: &mut Arena<'s>) {
         let root = out.block(ROOT, 0, Block::Split { across: false, children: 0..0, shares: 0..0 });
         let filters = self.filter_buttons(out);
-        let result = (self.format == Format::Pgn && matches!(self.listing, Listing::Games(_))).then(|| {
+        let result = matches!(self.listing, Listing::Games(_)).then(|| {
             let id = out.text("result");
             let label = out.text(self.texts.columns[5].as_str());
             let options = out.texts(self.texts.results.iter().map(String::as_str));
@@ -557,7 +571,9 @@ impl Games {
     fn filter_buttons<'s>(&'s self, out: &mut Arena<'s>) -> u32 {
         let start = out.buttons.len() as u32;
         if matches!(self.listing, Listing::Games(_)) {
-            for (id, label, key) in [("opening", &self.texts.opening, "o"), ("years", &self.texts.years, "y"), ("elo", &self.texts.elo, "e")] {
+            // Bridge's opening is its contract.
+            let opening = if self.format == Format::Pbn { &self.texts.contract } else { &self.texts.opening };
+            for (id, label, key) in [("opening", opening, "o"), ("years", &self.texts.years, "y"), ("elo", &self.texts.elo, "e")] {
                 out.buttons.push(Button { id: id.into(), label: label.as_str().into(), key: key.into(), enabled: true, prompt: label.as_str().into() });
             }
             let any = Query { sort: self.query.sort, desc: self.query.desc, ..Query::default() } != self.query;
@@ -699,9 +715,9 @@ impl Games {
         }
         button("flip", &self.texts.flip, "f", true, "");
         if s.game.family() == bragd_boards::Family::Chess {
-            button("notation", &self.texts.notation, "N", true, "");
+            button("notation", &self.texts.notation, "x", true, "");
             button("move", &self.texts.move_label, "m", true, &self.texts.move_prompt);
-            button("find", &self.texts.find, "P", true, "");
+            button("find", &self.texts.find, "h", true, "");
         }
         if s.game.family() != bragd_boards::Family::Shogi {
             button("save", &self.texts.save, "ctrl+s", v.step > 0, "");

@@ -5521,5 +5521,7 @@
  "chess.best_btn": "최선의 수",
  "preview.place_bad_name": "이 이름은 파일 이름이 될 수 없습니다",
  "preview.place_no_name": "새 파일에 쓸 수 있는 이름이 없습니다",
- "chess.engine_line": "수순 {n}"
+ "chess.engine_line": "수순 {n}",
+ "chess.cannot_play": "{move}을(를) 둘 수 없습니다: 그 변화의 포지션이 거기서 끝납니다",
+ "chess.tree_title": "오프닝 트리: {n}개 대국이 이 포지션에 이릅니다"
 }

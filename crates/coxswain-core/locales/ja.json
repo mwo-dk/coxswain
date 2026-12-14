@@ -5521,5 +5521,7 @@
  "chess.best_btn": "最善手",
  "preview.place_bad_name": "この名前はファイル名にできません",
  "preview.place_no_name": "新しいファイルに使える名前がありません",
- "chess.engine_line": "読み筋 {n}"
+ "chess.engine_line": "読み筋 {n}",
+ "chess.cannot_play": "{move} は指せません：その変化の局面がそこで途切れています",
+ "chess.tree_title": "オープニングツリー: {n} 局がこの局面に至ります"
 }

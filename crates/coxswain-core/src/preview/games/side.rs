@@ -24,6 +24,7 @@ pub(super) const REVIEW: u32 = 14;
 const SIDE_NOTE: u32 = 15;
 const REVIEW_NOTE: u32 = 16;
 const TREE_NOTE: u32 = 20;
+const TREE_TITLE: u32 = 31;
 const BOOK_LINE: u32 = 25;
 const ENGINE_NOTE: u32 = 26;
 pub(super) const GRAPH: u32 = 19;
@@ -316,7 +317,7 @@ impl Games {
     }
 
     /// The side's buttons, after the game's own. Keys as before where the preview leaves them
-    /// free (`preview_keys::reserved`), else the same letter in capitals.
+    /// free (`preview_keys::reserved`), else a free letter: r review, j list, e annotated (export).
     pub(super) fn side_buttons<'s>(&'s self, out: &mut Arena<'s>) {
         let t = &self.side.texts;
         let mut button = |id: &'s str, label: &'s str, key: &'static str, enabled: bool| {
@@ -327,7 +328,7 @@ impl Games {
             if self.side.pane == Some(Pane::Tree)
                 && let Some(tree) = &self.side.tree
             {
-                button("list", &t.list, "L", tree.opens && tree.games > 0);
+                button("list", &t.list, "j", tree.opens && tree.games > 0);
             }
         }
         if self.side.book.is_some() && self.format == Format::Pgn {
@@ -344,8 +345,8 @@ impl Games {
             }
             if self.chess_games().is_some() {
                 match &self.side.review {
-                    Some(r) if !r.done => button("review_stop", &t.review_stop, "G", true),
-                    _ => button("review", &t.review, "G", true),
+                    Some(r) if !r.done => button("review_stop", &t.review_stop, "r", true),
+                    _ => button("review", &t.review, "r", true),
                 }
             }
         }
@@ -354,7 +355,7 @@ impl Games {
             button("browse_back", &t.browse_back, "", true);
         }
         if self.side.review.as_ref().is_some_and(|r| r.done && r.error.is_none()) {
-            button("annotated", &t.annotated, "W", true);
+            button("annotated", &t.annotated, "e", true);
         }
         if self.side.pane == Some(Pane::Tree) {
             self.index_buttons(out);
@@ -403,6 +404,13 @@ impl Games {
                     let text = out.make(format_args!("{state}"));
                     kids.push(note(out, SIDE_NOTE, text));
                     shares.push(5);
+                }
+                // How many games reach the position, and whether the index is out of date.
+                if let Some(tree) = &self.side.tree {
+                    let stale = if tree.stale { format!(" · {}", crate::t!("chess.index_stale")) } else { String::new() };
+                    let text = out.make(format_args!("{}{stale}", crate::t!("chess.tree_title", "n" => tree.games)));
+                    kids.push(note(out, TREE_TITLE, text));
+                    shares.push(3);
                 }
                 match &self.side.tree {
                     Some(tree) if !tree.moves.is_empty() => {

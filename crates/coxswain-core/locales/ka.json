@@ -5611,5 +5611,7 @@
  "chess.best_btn": "საუკეთესო სვლა",
  "preview.place_bad_name": "ეს სახელი ვერ იქნება ფაილის სახელი",
  "preview.place_no_name": "ახალი ფაილისთვის თავისუფალი სახელი არ არის",
- "chess.engine_line": "ხაზი {n}"
+ "chess.engine_line": "ხაზი {n}",
+ "chess.cannot_play": "{move} ვერ ითამაშება: მისი ხაზის პოზიციები იქ წყდება",
+ "chess.tree_title": "დებიუტების ხე: ამ პოზიციამდე {n} თამაში მიდის"
 }

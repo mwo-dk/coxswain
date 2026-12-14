@@ -508,6 +508,10 @@ fn pgn(dir: &Path, got: &mut Vec<(String, String, u64, u64)>) {
     }
     let p = lib.progress();
     assert_eq!((p.games, p.capped, p.error.as_deref()), (GAMES, false, None));
+    // Where the position index stands, with the estimate of a build, as both apps' lists asked
+    // once the table was read (the state line, the Build button). At the whole game's depth, so
+    // the preview below (30 moves) works its own estimate out, not this one kept in memory.
+    let _ = coxswain_core::chess::positions::status(&lib, 0);
     m.items += p.games as u64;
     let rows = |m: &mut Meter, from: usize| {
         for i in from..from + SCREEN {

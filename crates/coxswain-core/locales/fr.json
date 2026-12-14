@@ -5715,5 +5715,7 @@
  "chess.best_btn": "Meilleur coup",
  "preview.place_bad_name": "Ce nom ne peut pas être un nom de fichier",
  "preview.place_no_name": "Aucun nom libre pour le nouveau fichier",
- "chess.engine_line": "Ligne {n}"
+ "chess.engine_line": "Ligne {n}",
+ "chess.cannot_play": "{move} n’a pas pu être joué : les positions de sa ligne s’arrêtent là",
+ "chess.tree_title": "Arbre des ouvertures : {n} parties atteignent cette position"
 }

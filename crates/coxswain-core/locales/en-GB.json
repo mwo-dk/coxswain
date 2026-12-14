@@ -5629,5 +5629,7 @@
  "chess.best_btn": "Best move",
  "preview.place_bad_name": "That name cannot be a file's name",
  "preview.place_no_name": "No free name for the new file",
- "chess.engine_line": "Line {n}"
+ "chess.engine_line": "Line {n}",
+ "chess.cannot_play": "{move} could not be played: the positions of its line stop there",
+ "chess.tree_title": "Opening tree: {n} games reach this position"
 }

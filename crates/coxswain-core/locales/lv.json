@@ -5715,5 +5715,7 @@
  "chess.best_btn": "Labākais gājiens",
  "preview.place_bad_name": "Šis nosaukums nevar būt faila nosaukums",
  "preview.place_no_name": "Jaunajam failam nav brīva nosaukuma",
- "chess.engine_line": "Līnija {n}"
+ "chess.engine_line": "Līnija {n}",
+ "chess.cannot_play": "{move} nevar nospēlēt: tā varianta pozīcijas tur beidzas",
+ "chess.tree_title": "Atklātņu koks: šo pozīciju sasniedz {n} partijas"
 }

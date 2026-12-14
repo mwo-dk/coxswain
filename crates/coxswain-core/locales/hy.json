@@ -5611,5 +5611,7 @@
  "chess.best_btn": "Լավագույն քայլը",
  "preview.place_bad_name": "Այս անունը չի կարող ֆայլի անուն լինել",
  "preview.place_no_name": "Նոր ֆայլի համար ազատ անուն չկա",
- "chess.engine_line": "Տող {n}"
+ "chess.engine_line": "Տող {n}",
+ "chess.cannot_play": "{move}-ը հնարավոր չէ խաղալ. նրա տողի դիրքերն այնտեղ ավարտվում են",
+ "chess.tree_title": "Սկզբնախաղերի ծառ՝ այս դիրքին հասնում է {n} խաղ"
 }

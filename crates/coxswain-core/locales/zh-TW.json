@@ -5532,5 +5532,7 @@
  "chess.best_btn": "最佳著法",
  "preview.place_bad_name": "這個名稱不能當作檔案名稱",
  "preview.place_no_name": "新檔案沒有可用的名稱",
- "chess.engine_line": "變化 {n}"
+ "chess.engine_line": "變化 {n}",
+ "chess.cannot_play": "無法走 {move}：這條變化的局面到此為止",
+ "chess.tree_title": "開局樹:{n} 局到達此局面"
 }

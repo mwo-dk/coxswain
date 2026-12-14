@@ -5611,5 +5611,7 @@
  "chess.best_btn": "بهترین حرکت",
  "preview.place_bad_name": "این نام نمی‌تواند نام یک پرونده باشد",
  "preview.place_no_name": "نام آزادی برای پروندهٔ تازه نیست",
- "chess.engine_line": "خط {n}"
+ "chess.engine_line": "خط {n}",
+ "chess.cannot_play": "{move} بازی نشد: موقعیت‌های این خط همان‌جا تمام می‌شوند",
+ "chess.tree_title": "درخت گشایش: {n} بازی به این وضعیت می‌رسند"
 }

@@ -5618,5 +5618,7 @@
  "chess.best_btn": "Beste trekk",
  "preview.place_bad_name": "Det navnet kan ikke være navnet på en fil",
  "preview.place_no_name": "Det finnes ikke noe ledig navn til den nye filen",
- "chess.engine_line": "Linje {n}"
+ "chess.engine_line": "Linje {n}",
+ "chess.cannot_play": "{move} kunne ikke spilles: stillingene i varianten stopper der",
+ "chess.tree_title": "Åpningstre: {n} partier når denne stillingen"
 }

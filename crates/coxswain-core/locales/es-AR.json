@@ -5715,5 +5715,7 @@
  "chess.best_btn": "Mejor jugada",
  "preview.place_bad_name": "Ese nombre no puede ser el nombre de un archivo",
  "preview.place_no_name": "No hay un nombre libre para el archivo nuevo",
- "chess.engine_line": "Línea {n}"
+ "chess.engine_line": "Línea {n}",
+ "chess.cannot_play": "No se pudo jugar {move}: las posiciones de su línea terminan ahí",
+ "chess.tree_title": "Árbol de aperturas: {n} partidas llegan a esta posición"
 }

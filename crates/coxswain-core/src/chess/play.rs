@@ -141,7 +141,7 @@ pub fn line_pgn(tags: &[(String, String)], start: &str, sans: &[String]) -> Stri
 pub(crate) fn save_name(source: &Path, word: &str, n: u32) -> String {
     let name = source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let lower = name.to_ascii_lowercase();
-    let cut = [".pgn.gz", ".pgn.zst", ".pgn", ".si4", ".si5", ".cbh", ".cbv", ".epd", ".fen", ".bin"]
+    let cut = [".pgn.gz", ".pgn.zst", ".pgn", ".si4", ".si5", ".cbh", ".cbv", ".epd", ".fen", ".bin", ".pdn", ".kifu", ".kif", ".csa", ".pbn"]
         .iter()
         .find(|e| lower.ends_with(*e))
         .map_or(name.len(), |e| name.len() - e.len());

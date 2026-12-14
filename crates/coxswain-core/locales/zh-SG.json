@@ -5532,5 +5532,7 @@
  "chess.best_btn": "最佳着法",
  "preview.place_bad_name": "这个名称不能作为文件名",
  "preview.place_no_name": "新文件没有可用的名称",
- "chess.engine_line": "变化 {n}"
+ "chess.engine_line": "变化 {n}",
+ "chess.cannot_play": "无法走 {move}：这条变化的局面到此为止",
+ "chess.tree_title": "开局树:{n} 局到达此局面"
 }

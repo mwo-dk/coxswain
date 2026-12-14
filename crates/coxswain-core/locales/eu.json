@@ -5618,5 +5618,7 @@
  "chess.best_btn": "Mugimendu onena",
  "preview.place_bad_name": "Izen hori ezin da fitxategi baten izena izan",
  "preview.place_no_name": "Ez dago izen librerik fitxategi berrirako",
- "chess.engine_line": "{n}. lerroa"
+ "chess.engine_line": "{n}. lerroa",
+ "chess.cannot_play": "{move} ezin izan da jokatu: bere lerroko posizioak hor amaitzen dira",
+ "chess.tree_title": "Irekiera-zuhaitza: {n} partida iristen dira posizio honetara"
 }

@@ -5618,5 +5618,7 @@
  "chess.best_btn": "Paras siirto",
  "preview.place_bad_name": "Tämä nimi ei voi olla tiedoston nimi",
  "preview.place_no_name": "Uudelle tiedostolle ei ole vapaata nimeä",
- "chess.engine_line": "Linja {n}"
+ "chess.engine_line": "Linja {n}",
+ "chess.cannot_play": "Siirtoa {move} ei voitu pelata: sen linjan asemat loppuvat siihen",
+ "chess.tree_title": "Avauspuu: {n} peliä päätyy tähän asemaan"
 }
