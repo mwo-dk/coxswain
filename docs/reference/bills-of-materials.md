@@ -63,7 +63,7 @@ Nothing is under GPL or LGPL. The cases that needed a closer look, and what was 
 ## The cryptography
 
 The CBOM lists what Coxswain uses cryptography for, and rates it with Coxswain's own
-[BOM viewer](../previews/bom.md). Open the release's `.cbom.cdx.json` in either app to see the tree
+[BOM view](../previews/bom.md). Open the release's `.cbom.cdx.json` in either app to see the tree
 and where each algorithm is used.
 
 | For | Algorithms | Notes |

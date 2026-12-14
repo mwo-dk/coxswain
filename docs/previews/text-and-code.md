@@ -40,8 +40,8 @@ show its diff. Use it to read a file without opening an editor.
 | Files | Preview |
 |---|---|
 | Source code, config, plain text | Highlighted by [highlight.js](https://highlightjs.org/): all of its 190-odd languages, and five more grammars for what it lacks (COBOL, Zig, Svelte, Terraform/HCL, Solidity). See [Languages](#languages). Colours come from the theme, so every [theme](../customise/themes.md) matches |
-| `.log`, JSON Lines, and any text over 512 KB | The log view: every line, read a screen at a time, a log coloured by level, followed, filtered, its fields as columns. See [Logs](logs.md) |
-| Binary files | A hex dump: offset, 16 bytes in hex, and the printable characters. A local model (`.gguf`, `.safetensors`, `.pt` …) shows its facts instead ([Your local models](../files/local-models.md#the-facts)) |
+| `.log`, JSON Lines | Every line, read a screen at a time, coloured by level, followed, filtered, its fields as columns. See [Logs](logs.md) |
+| Binary files | A hex dump of the whole file: offset, 16 bytes in hex, and the printable characters, read a screen at a time. A local model (`.gguf`, `.safetensors`, `.pt` …) shows its facts instead ([Your local models](../files/local-models.md#the-facts)) |
 | Encodings | UTF-8 (with or without a byte order mark), UTF-16 with its byte order mark, and anything else read as Windows-1252 (Latin-1 with Windows's curly quotes, dashes and €), so a file from an old Windows machine keeps its accented letters |
 | `.md`, `.markdown` | Rendered by [marked](https://marked.js.org/); ```` ```mermaid ```` blocks drawn as diagrams by [Mermaid](https://mermaid.js.org/); `$…$`, `$$…$$`, `\(…\)` and `\[…\]` typeset by [KaTeX](https://katex.org/) |
 
@@ -110,13 +110,17 @@ or conflicted, not for untracked or ignored ones. A file whose changes cancel ou
 
 ## What you see
 
-- The text, with the language's colours, in the pane's monospace font.
-- Files under 200 KB are highlighted; larger ones stay plain, so scrolling stays smooth.
-- A text file larger than 512 KB opens in the [log view](logs.md): all of it, plain, read a
-  screen at a time.
+- The text, with the language's colours and line numbers, in the pane's monospace font. Every
+  line of it, whatever its size: only the lines on screen are read, as in a [log](logs.md).
+- Files up to 16 MB are highlighted, a few hundred lines at a time; larger ones stay plain.
+- A row of buttons above the lines: **Follow** (**F**), **Stop at errors** (**E**) and **Show
+  only lines with** (**&**), the same as for a log. They are also in the action menu
+  (**Shift+F10**) and **F9** while the preview has the focus. **/** searches, **n** goes to the
+  next line found.
 
-![The desktop app in the Cyber theme previewing a COBOL program: keywords, the DISPLAY strings and the level numbers each in their own colour](../screenshots/gui-preview-cobol.png)
-- A hex dump in place of text for binary files: its first 64 KB (*Showing the first 64 KB*). A local model's file shows its facts, not hex ([Your local models](../files/local-models.md)).
+![The desktop app in the Cyber theme previewing a COBOL program: the buttons Follow, Stop at errors and Show only lines with above its 18 numbered lines, the comment in italics, the level numbers and the PIC sizes each in their own colour](../screenshots/gui-preview-cobol.png)
+- A hex dump in place of text for binary files: the whole file, read 16 bytes a row where you
+  scroll (**End** goes to its last bytes). A local model's file shows its facts, not hex ([Your local models](../files/local-models.md)).
 
 ## Settings and config.toml
 
@@ -138,7 +142,9 @@ Coq, Smalltalk, AutoHotkey and ARM or MIPS assembly, so those show plain there.
 
 It reads a file of any size: a 50 MB log opens at once, and only the lines on the screen are
 read. Over 16 MB it shows the text without colours. Binary files show as the same hex dump as in
-the desktop app.
+the desktop app, all of the file. Both apps open the file through one text preview in
+`coxswain-core` (`preview::text`), so a file is read, told apart as text or bytes, and its log
+keys work the same in both.
 
 Set `viewer` in `config.toml` to use another program on **F3**, as before; **p** in the viewer
 hands the file to `$PAGER` (else `less`). **F4** opens it in `$VISUAL` / `$EDITOR` (or
@@ -155,9 +161,10 @@ use **F3**, which always toggles the pane.
 
 #### Why is a large file shown without colours?
 
-Highlighting a file over 200 KB would make scrolling slow, so it stays plain. Over 512 KB it
-opens in the [log view](logs.md), which reads a screen at a time and shows all of it; a hex dump
-stops after 64 KB.
+A file over 16 MB is read for its lines, not its syntax, so it stays plain; both apps show all of
+it, a screen at a time. A log is coloured by its levels instead of a grammar. In the desktop app
+a comment that starts a few hundred lines above the screen may show as code: the lines are
+highlighted a few hundred at a time.
 
 #### Why is my text file shown as a hex dump?
 

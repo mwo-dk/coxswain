@@ -103,7 +103,7 @@ open it outside the pane:
 | tectonic's package bundle | When tectonic builds a document; tectonic's own design |
 | Typst Universe packages (`@preview/…`) | When an installed typst builds a document that imports one it does not have yet; typst's own design ([Typst](documents.md#typst)) |
 
-Nothing else: every library (Mermaid, KaTeX, SheetJS, draw.io's viewer, Netron, Graphviz, …) ships inside
+Nothing else: every library (Mermaid, KaTeX, draw.io's viewer, Netron, Graphviz, …) ships inside
 the app, and previews of every kind are blocked from the web.
 
 ## Speed
@@ -111,7 +111,7 @@ the app, and previews of every kind are blocked from the web.
 - The pane waits 80 ms after the cursor stops before it loads, so holding an arrow key stays
   smooth; facts come after 120 ms.
 - Tools wait longer: LibreOffice 0.6 s, LaTeX 0.8 s, others 0.15 s.
-- The libraries behind the heavier previews (Mermaid, KaTeX, SheetJS, mammoth, the YAML and TOML
+- The libraries behind the heavier previews (Mermaid, KaTeX, mammoth, the YAML and TOML
   parsers, Graphviz, Asciidoctor, hyparquet, pptx-to-html, draw.io, Netron) load the first time a file
   needs them, so they add nothing to startup.
 - Tool results come from the [preview cache](tools.md#the-preview-cache) after the first run.
@@ -121,13 +121,13 @@ the app, and previews of every kind are blocked from the web.
 | What | Limit | Then |
 |---|---|---|
 | Markdown, data files, an HTML file's **Source** | First 512 KB | *Showing the first 512 KB* |
-| Text, code, logs, JSON Lines | None: over 512 KB, and logs of any size, in the [log view](logs.md), a screen at a time | The first 20,000,000 lines are found; a line is read to 1 MB |
-| Highlighting | Files under 200 KB | Larger ones stay plain |
-| Hex dump of a binary file | First 64 KB | – |
+| Text, code, logs, JSON Lines | None: read by their lines, a screen at a time ([Logs](logs.md)) | The first 20,000,000 lines are found; a line is read to 1 MB |
+| Highlighting | Files up to 16 MB, a few hundred lines at a time | Larger ones stay plain |
+| Hex dump of a binary file | None: 16 bytes a row, read where the screen is | – |
 | Git diff | First 512 KB | – |
 | Tables (spreadsheets, CSV, Parquet) | 200 rows | *Showing the first 200 rows* |
 | Trees (JSON, YAML, TOML) | 500 entries per level | *… n more* |
-| Archives | 2,000 entries | *2000+ entries* |
+| Archives | Every entry; only the rows on screen are made, a picked file's first 64 KB shown | A compressed tar over 16 MB (a container image over 256 MB) whose list is not kept waits for *List what is inside* |
 | Word, notebooks, spreadsheets, PowerPoint quick view | 25 MB | *Too large to preview* |
 | Parquet | 500 MB | *Too large to preview* |
 | A file read whole through the app's file protocol | 512 MiB | Refused; video and audio are read in pieces |
@@ -182,8 +182,8 @@ settings decide about links.
 
 Reading a whole large file would make the pane slow as you move through a folder. Markdown and
 data files show their first 512 KB, tables their first 200 rows. Press **F4** or
-**Enter** for the whole file. Plain text, code and logs over 512 KB are not cut: they open in the
-[log view](logs.md), which reads only the lines on screen.
+**Enter** for the whole file. Plain text, code and logs are not cut: the preview reads only the
+lines on screen, and a hex dump only the bytes on screen.
 
 #### A spreadsheet or document says "Too large to preview".
 
@@ -206,4 +206,4 @@ Only in the cache folder: tool results and LibreOffice's profile. *Settings → 
 Previews made so far → Clear* removes the results.
 
 ---
-[← Previous: Containers](containers.md) · [Next: Files →](../files/README.md)
+[← Previous: Containers](containers.md) · [Next: Previews in blocks →](blocks.md)

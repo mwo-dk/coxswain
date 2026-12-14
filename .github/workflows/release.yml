@@ -20,7 +20,8 @@ name: Release
 # the rehearsal and goes ahead.
 #
 #   version ─┬─ test-ci, test-freebsd, test-netbsd, test-openbsd, test-illumos,
-#            │  test-termux, test-flatpak, test-nix          (the systems' own workflows, in parallel)
+#            │  test-termux, test-flatpak, test-nix, test-preview-speed
+#            │                                     (the systems' own workflows and the previews' speed gate, in parallel)
 #            ├─ stage (a rehearsal: the release pull request's changes, checked)
 #            ├─ preflight (the channels' tokens work) ──────────────────────────────────────┐
 #            └─ draft ─┬─ boms ── desktop-*, terminal-*, freebsd, unix-* (── macos-sign) ── verify ── publish
@@ -85,6 +86,7 @@ jobs:
       termux: ${{ steps.sys.outputs.termux }}
       flatpak: ${{ steps.sys.outputs.flatpak }}
       nix: ${{ steps.sys.outputs.nix }}
+      preview-speed: ${{ steps.sys.outputs.preview-speed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -152,7 +154,7 @@ jobs:
           if [ "$NONE" = true ]; then
             echo ci=false >> "$GITHUB_OUTPUT"
           elif [ "$RELEASE" = true ] || [ "$EVENT" != push ]; then
-            printf '%s=true\n' ci freebsd netbsd openbsd illumos termux flatpak nix >> "$GITHUB_OUTPUT"
+            printf '%s=true\n' ci freebsd netbsd openbsd illumos termux flatpak nix preview-speed >> "$GITHUB_OUTPUT"
           else
             echo ci=true >> "$GITHUB_OUTPUT"
             git fetch -q --depth=1 origin "$BEFORE" || true # gone (a forced push): every system runs
@@ -280,6 +282,11 @@ jobs:
     needs: version
     if: needs.version.outputs.nix == 'true'
     uses: ./.github/workflows/nix.yml
+  test-preview-speed:
+    name: Preview speed
+    needs: version
+    if: needs.version.outputs.preview-speed == 'true'
+    uses: ./.github/workflows/preview-speed.yml
 
   # A rehearsal builds what tomorrow's release pull request makes: its changes
   # (packaging/release-pr.py), checked here against master's commit, so a fault shows today and
@@ -322,7 +329,7 @@ jobs:
   # version (one started by hand, or a rerun) waits here, then sees the first run's draft and
   # leaves the release to it, or its published release and stops. Nothing here builds.
   draft:
-    needs: [version, stage, test-ci, test-freebsd, test-netbsd, test-openbsd, test-illumos, test-termux, test-flatpak, test-nix]
+    needs: [version, stage, test-ci, test-freebsd, test-netbsd, test-openbsd, test-illumos, test-termux, test-flatpak, test-nix, test-preview-speed]
     if: ${{ !cancelled() && needs.version.outputs.release == 'true' }}
     concurrency:
       group: release-${{ needs.version.outputs.tag }}

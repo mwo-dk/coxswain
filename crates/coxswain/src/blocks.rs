@@ -1,0 +1,2673 @@
+//! A preview drawn in blocks (`coxswain_core::preview`, `docs/plugins/interactive.md`), full
+//! screen: one renderer for every block, whoever made the view (a built-in preview, bragd, a
+//! plugin). Tab moves the focus between blocks; the arrows, Page Up and Down, Home and End move
+//! in the one focused; Enter picks; a question the view asks is a small dialog. Only what is on
+//! screen is fetched, with a margin, and kept until its block's revision changes. Pictures are
+//! drawn in half blocks: two pixels a cell, the upper the cell's colour, the lower its background.
+//!
+//! What a session sends is not trusted: every index and range is checked against what is there,
+//! counts are clamped, and nothing a session writes can stop the app.
+
+use std::collections::HashMap;
+use std::io::{Read, Seek, SeekFrom};
+use std::ops::Range;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use coxswain_core::config::{Action, Key, KeyCode, Theme};
+use coxswain_core::preview::{
+    self as pv, Arena, Block as B, Count, Error, Event, Files, Got, GridOn, Host, Marks, Next, PictureSource, Preview, Role, Source, Step, Stop, Target, Tint, Want, Arrow,
+};
+use coxswain_core::preview::{place, propose};
+use coxswain_core::preview_keys;
+use coxswain_core::t;
+use ratatui::Frame;
+use ratatui::buffer::Buffer;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap};
+
+use crate::ui::{Cols, faint, fit, sty};
+
+/// The longest text kept from a session: a note is at most 64 KiB.
+const LONGEST: usize = 64 * 1024;
+/// The longest link target.
+const LONGEST_LINK: usize = 2 * 1024;
+/// How deep containers may nest.
+const DEEPEST: usize = 16;
+/// The most bytes of a picture file read to decode it.
+const PICTURE_BYTES: u64 = 64 * 1024 * 1024;
+/// The largest picture decoded: 16,384 pixels a side, 64 megapixels.
+const PICTURE_SIDE: u32 = 16_384;
+const PICTURE_PIXELS: u64 = 64 * 1024 * 1024;
+/// The most pixels a side of a picture put together from tiles: more than any terminal shows.
+const CANVAS: u32 = 2048;
+/// The most pixels a side of a picture kept once decoded.
+const KEEP: u32 = 1024;
+/// The most tiles of one picture fetched at once.
+const MOST_TILES: u32 = 64;
+/// The most tree nodes one view opens.
+const MOST_OPENS: usize = 5000;
+/// How long a tree's or table's cursor rests before the session is told (`Event::Point`).
+const POINT_PAUSE: Duration = Duration::from_millis(150);
+/// How often a busy view is ticked.
+const TICK: Duration = Duration::from_millis(250);
+
+// ---------------------------------------------------------------- the view, owned
+
+/// A run of text in one role.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Run {
+    pub text: String,
+    pub role: Role,
+    pub link: Option<String>,
+}
+
+/// A line of runs.
+pub type Styled = Vec<Run>;
+
+#[derive(Clone, Debug, Default)]
+pub struct Button {
+    pub id: String,
+    pub label: String,
+    pub key: Option<Key>,
+    pub enabled: bool,
+    pub prompt: String,
+    /// What it does, shown when it has the focus and in F1's list (#1358).
+    pub tip: String,
+}
+
+#[derive(Clone, Debug, Default)]
+struct Region {
+    rect: (u32, u32, u32, u32),
+    tip: String,
+}
+
+#[derive(Clone, Debug)]
+struct Node {
+    id: u64,
+    label: Styled,
+    cells: Vec<String>,
+    children: u64,
+}
+
+/// A view copied out of the arena, so it outlives the call that wrote it. Ranges in the blocks
+/// still index these vectors, and are checked whenever they are read.
+#[derive(Clone, Debug, Default)]
+pub struct View {
+    blocks: Vec<pv::Placed>,
+    texts: Vec<String>,
+    pairs: Vec<(String, String)>,
+    lines: Vec<Styled>,
+    cells: Vec<(String, Marks, Tint)>,
+    regions: Vec<Region>,
+    buttons: Vec<Button>,
+    arrows: Vec<Arrow>,
+    children: Vec<u32>,
+    shares: Vec<u8>,
+    title: String,
+    focus: Option<(u32, Target)>,
+    busy: bool,
+    ask: Option<(String, Vec<String>)>,
+    status: String,
+    /// Tree nodes to open and a tree's cursor, applied when `reveal` changes (#1358).
+    opens: Vec<pv::Open>,
+    reveal: u32,
+    cursor: Option<(u32, Option<u64>, u64)>,
+    /// The session wants `Event::Point` when a tree's or table's cursor moves.
+    follow: bool,
+}
+
+/// What a fetch brought.
+#[derive(Default)]
+pub struct Chunk {
+    lines: Vec<Styled>,
+    rows: Vec<Vec<Styled>>,
+    nodes: Vec<Node>,
+    tile: Vec<u8>,
+    page: Option<View>,
+    hits: Vec<u64>,
+    marks: Vec<(Target, Marks)>,
+    /// The lines' own numbers (from 1), one per line; empty: numbered by row.
+    numbers: Vec<u64>,
+}
+
+/// `v[r]`, or nothing when the range is not in `v`.
+fn part<'a, T>(v: &'a [T], r: &Range<u32>) -> &'a [T] {
+    v.get(r.start as usize..r.end as usize).unwrap_or(&[])
+}
+
+/// What one view or chunk may take of the app's memory. A session's ranges may overlap, so a
+/// small arena could otherwise be copied out many times over: past the budget, texts come empty
+/// and lines short.
+struct Budget(std::cell::Cell<usize>);
+
+/// The bytes one view or chunk may take, and the most items of each kind.
+const BUDGET: usize = 32 * 1024 * 1024;
+const MOST_ITEMS: usize = 100_000;
+
+impl Budget {
+    fn new() -> Budget {
+        Budget(std::cell::Cell::new(BUDGET))
+    }
+    fn take(&self, n: usize) -> bool {
+        let left = self.0.get();
+        self.0.set(left.saturating_sub(n));
+        n <= left
+    }
+}
+
+/// A text of the arena, cut to `most` bytes on a character's edge.
+fn text(a: &Arena<'_>, t: &pv::Text<'_>, most: usize, b: &Budget) -> String {
+    let s = match t {
+        pv::Text::Borrowed(s) => *s,
+        pv::Text::Made(r) => a.made.get(r.start as usize..r.end as usize).unwrap_or(""),
+    };
+    let mut end = s.len().min(most);
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    if !b.take(end + std::mem::size_of::<String>()) {
+        return String::new();
+    }
+    s[..end].to_string()
+}
+
+fn styled(a: &Arena<'_>, r: &Range<u32>, b: &Budget) -> Styled {
+    part(&a.spans, r)
+        .iter()
+        .take_while(|_| b.take(std::mem::size_of::<Run>()))
+        .map(|s| Run { text: text(a, &s.text, LONGEST, b), role: s.role, link: s.link.as_ref().map(|l| text(a, l, LONGEST_LINK, b)) })
+        .collect()
+}
+
+fn lines(a: &Arena<'_>, b: &Budget) -> Vec<Styled> {
+    a.lines.iter().take(MOST_ITEMS).map(|r| styled(a, r, b)).collect()
+}
+
+impl View {
+    fn of(a: &Arena<'_>) -> View {
+        let b = Budget::new();
+        let s = |t: &pv::Text<'_>| text(a, t, LONGEST, &b);
+        View {
+            blocks: a.blocks.iter().take(MOST_ITEMS).cloned().collect(),
+            texts: a.texts.iter().take(MOST_ITEMS).map(s).collect(),
+            pairs: a.pairs.iter().take(MOST_ITEMS).map(|(n, v)| (s(n), s(v))).collect(),
+            lines: lines(a, &b),
+            cells: a.cells.iter().take(MOST_ITEMS).map(|c| (s(&c.symbol), c.marks, c.tint)).collect(),
+            regions: a.regions.iter().take(MOST_ITEMS).map(|r| Region { rect: (r.x, r.y, r.width, r.height), tip: s(&r.tip) }).collect(),
+            buttons: a
+                .buttons
+                .iter()
+                .take(MOST_ITEMS)
+                .map(|b| Button { id: s(&b.id), label: s(&b.label), key: s(&b.key).parse().ok().filter(|k| !preview_keys::reserved(k)), enabled: b.enabled, prompt: s(&b.prompt), tip: s(&b.tip) })
+                .collect(),
+            arrows: a.arrows.iter().take(MOST_ITEMS).copied().collect(),
+            children: a.children.iter().take(MOST_ITEMS).copied().collect(),
+            shares: a.shares.iter().take(MOST_ITEMS).copied().collect(),
+            title: s(&a.head.title),
+            focus: a.head.focus,
+            busy: a.head.busy,
+            ask: a.head.ask.as_ref().map(|q| (s(&q.question), part(&a.texts, &q.options).iter().take(MOST_ITEMS).map(s).collect())),
+            status: s(&a.head.status),
+            opens: a.opens.iter().take(MOST_ITEMS).copied().collect(),
+            reveal: a.head.reveal,
+            cursor: a.head.cursor,
+            follow: a.head.follow,
+        }
+    }
+
+    fn text(&self, i: u32) -> &str {
+        self.texts.get(i as usize).map_or("", String::as_str)
+    }
+
+    fn texts(&self, r: &Range<u32>) -> &[String] {
+        part(&self.texts, r)
+    }
+
+    /// The view's blocks that are buttons, with the buttons themselves.
+    fn all_buttons(&self) -> impl Iterator<Item = &Button> {
+        self.blocks.iter().flat_map(|p| match &p.block {
+            B::Buttons { buttons } => part(&self.buttons, buttons),
+            _ => &[],
+        })
+    }
+}
+
+impl Chunk {
+    fn of(a: &Arena<'_>) -> Chunk {
+        let b = Budget::new();
+        let mut c = Chunk { marks: a.marks.iter().take(MOST_ITEMS).copied().collect(), ..Chunk::default() };
+        match a.got {
+            Got::None => {}
+            Got::Lines => {
+                c.lines = lines(a, &b);
+                // One per line, or none at all.
+                if a.numbers.len() == a.lines.len() {
+                    c.numbers = a.numbers.iter().take(c.lines.len()).copied().collect();
+                }
+            }
+            Got::Rows => c.rows = a.rows.iter().take(MOST_ITEMS).map(|r| part(&a.lines, r).iter().take(MOST_ITEMS).map(|l| styled(a, l, &b)).collect()).collect(),
+            Got::Nodes => {
+                c.nodes = a
+                    .nodes
+                    .iter()
+                    .take(MOST_ITEMS)
+                    .map(|n| Node { id: n.id, label: styled(a, &n.label, &b), cells: part(&a.texts, &n.cells).iter().take(64).map(|t| text(a, t, LONGEST, &b)).collect(), children: n.children.get() })
+                    .collect()
+            }
+            // A tile is at most 32 MiB.
+            Got::Tile(png) if png.len() <= 32 * 1024 * 1024 => c.tile = png.to_vec(),
+            Got::Tile(_) => {}
+            Got::Page => c.page = Some(View::of(a)),
+            Got::Hits => c.hits = a.hits.iter().take(pv::MAX_HITS as usize).copied().collect(),
+        }
+        c
+    }
+}
+
+// ---------------------------------------------------------------- the session behind it
+
+/// What the viewer needs of a host, whatever preview it holds: [`Host`] for any [`Preview`],
+/// so the app holds `Host<Session>` and the tests a preview of their own.
+pub trait Driver {
+    fn view(&mut self) -> Option<View>;
+    fn event(&mut self, e: Event<'_>, now: Instant) -> Result<Next, Error>;
+    /// A fetch the user asked for by scrolling: it keeps the session alive, and wakes it.
+    fn fetch(&mut self, block: u32, revision: u32, want: Want, now: Instant) -> Result<Chunk, Error>;
+    /// A fetch for a redraw: neither.
+    fn refetch(&mut self, block: u32, revision: u32, want: Want) -> Result<Chunk, Error>;
+    /// The file the user picked when the session asked for one.
+    fn picked(&mut self, source: Option<Source>, now: Instant) -> Result<Next, Error>;
+    /// What the user decided about a proposed change.
+    fn decided(&mut self, saved: bool, now: Instant) -> Result<Next, Error>;
+    /// The new bytes of the last proposal from `offset`.
+    fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error>;
+    fn files(&self) -> Files;
+    fn idle(&mut self, now: Instant) -> bool;
+    fn stopped(&self) -> Option<Stop>;
+    fn open_again(&mut self, now: Instant) -> Result<(), Error>;
+    fn generation(&self) -> u32;
+    /// The answer to an event that came after its call returned ([`Worker`]).
+    fn late(&mut self) -> Option<Result<Next, Error>> {
+        None
+    }
+    /// A call is still out, or its answer not taken yet: the view is marked busy.
+    fn waiting(&self) -> bool {
+        false
+    }
+}
+
+impl<P: Preview> Driver for Host<P> {
+    fn view(&mut self) -> Option<View> {
+        Host::view(self, View::of)
+    }
+    fn event(&mut self, e: Event<'_>, now: Instant) -> Result<Next, Error> {
+        Host::event(self, e, now)
+    }
+    fn fetch(&mut self, block: u32, revision: u32, want: Want, now: Instant) -> Result<Chunk, Error> {
+        Host::fetch(self, block, revision, want, now, Chunk::of)
+    }
+    fn refetch(&mut self, block: u32, revision: u32, want: Want) -> Result<Chunk, Error> {
+        Host::refetch(self, block, revision, want, Chunk::of)
+    }
+    fn picked(&mut self, source: Option<Source>, now: Instant) -> Result<Next, Error> {
+        Host::picked(self, source, now)
+    }
+    fn files(&self) -> Files {
+        Host::files(self).clone()
+    }
+    fn decided(&mut self, saved: bool, now: Instant) -> Result<Next, Error> {
+        Host::decided(self, saved, now)
+    }
+    fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
+        Host::proposed(self, offset, out)
+    }
+    fn idle(&mut self, now: Instant) -> bool {
+        Host::idle(self, now)
+    }
+    fn stopped(&self) -> Option<Stop> {
+        Host::stopped(self).cloned()
+    }
+    fn open_again(&mut self, now: Instant) -> Result<(), Error> {
+        Host::open_again(self, now)
+    }
+    fn generation(&self) -> u32 {
+        Host::generation(self)
+    }
+}
+
+// ---------------------------------------------------------------- what each block holds
+
+/// Items of a large block fetched, `asked` the range asked for (fewer may have come).
+#[derive(Default)]
+struct Window<T> {
+    asked: Range<u64>,
+    items: Vec<T>,
+}
+
+impl<T> Window<T> {
+    /// What came for `asked`: no more items than asked for.
+    fn new(asked: Range<u64>, mut items: Vec<T>) -> Window<T> {
+        items.truncate(usize::try_from(asked.end - asked.start).unwrap_or(usize::MAX));
+        Window { asked, items }
+    }
+    fn covers(&self, r: &Range<u64>) -> bool {
+        r.is_empty() || (self.asked.start <= r.start && r.end <= self.asked.end)
+    }
+    fn get(&self, i: u64) -> Option<&T> {
+        i.checked_sub(self.asked.start).and_then(|k| usize::try_from(k).ok()).and_then(|k| self.items.get(k))
+    }
+}
+
+/// A picture decoded, and drawn last at a size.
+struct Picture {
+    image: Option<image::RgbaImage>,
+    drawn: Option<((u16, u16), image::RgbaImage)>,
+}
+
+/// The app's state of one block, by its id: where it is scrolled to, its cursor, what was fetched.
+#[derive(Default)]
+struct State {
+    revision: u32,
+    top: u64,
+    cursor: u64,
+    left: usize,
+    /// Rows on screen when last drawn: what Page Up and Down move.
+    page: u64,
+    lines: Window<Styled>,
+    /// The fetched lines' own numbers, as `lines` (empty: numbered by row).
+    numbers: Vec<u64>,
+    /// The widest number shown so far: the gutter does not grow and shrink as the window moves.
+    widest: u64,
+    /// The part of the cursor's line chosen to pick (Enter, then ← →, then Enter): its span.
+    span: Option<u32>,
+    rows: Window<Vec<Styled>>,
+    /// A tree's children by parent (none: the roots), and the nodes open: id to (parent, index).
+    kids: HashMap<Option<u64>, Window<Node>>,
+    open: HashMap<u64, (Option<u64>, u64, u64)>,
+    bytes: Window<u8>,
+    hits: Option<Vec<u64>>,
+    marks: HashMap<Target, Marks>,
+    picture: Option<Picture>,
+    /// A grid's cursor, a picture's region, a tab, a button.
+    x: u32,
+    y: u32,
+    /// The tab shown, when the user chose another.
+    tab: Option<u32>,
+    /// A text block's wrapping, when the user switched it (**w**).
+    wrap: Option<bool>,
+    page_shown: Option<(u64, Rc<View>)>,
+}
+
+impl State {
+    /// Where the user is, without what was fetched: for a new revision.
+    fn place(&self, revision: u32) -> State {
+        State { revision, top: self.top, cursor: self.cursor, left: self.left, x: self.x, y: self.y, tab: self.tab, wrap: self.wrap, ..State::default() }
+    }
+}
+
+/// A line typed at the bottom: a button's prompt, a block's filter, or the path of a file the
+/// session asked for.
+enum Typing {
+    Prompt { button: String, prompt: String, value: String },
+    Query { block: u32, value: String },
+    File { prompt: String, value: String },
+    /// A line number to go to in a text block (**g**).
+    Line { block: u32, value: String },
+}
+
+/// What the app does after a key.
+#[derive(Debug, PartialEq)]
+pub enum Outcome {
+    Stay,
+    Close,
+    /// The action menu (Shift+F10): the preview's buttons.
+    Menu,
+    /// F9: the command list, the preview's buttons first.
+    Commands,
+    /// A web address the user agreed to open in the browser.
+    Browse(String),
+    /// The file previewed, in the user's pager (**p**), as the built-in viewer hands it over.
+    Pager(std::path::PathBuf),
+    /// The file previewed, in the editor of this action (Edit or EditHere), as the viewer does.
+    Edit(std::path::PathBuf, Action),
+    /// A file or folder the session asked to show in the panel (`Next::Show`).
+    Show(std::path::PathBuf),
+    /// A proposed change saved: its record for the app's Undo is in `Viewer::take_saved`.
+    Saved,
+}
+
+pub struct Viewer {
+    driver: Box<dyn Driver>,
+    files: Files,
+    title: String,
+    /// The plugin's name, put before its buttons; none for a built-in preview.
+    plugin: Option<String>,
+    view: Rc<View>,
+    generation: u32,
+    /// The focused block's id.
+    focus: Option<u32>,
+    /// The focusable blocks in the order drawn last.
+    order: Vec<u32>,
+    states: HashMap<u32, State>,
+    asking: usize,
+    typing: Option<Typing>,
+    /// A web address waiting for the user's yes.
+    link: Option<String>,
+    /// Whether the link's whole address fitted on screen when last drawn.
+    link_fits: bool,
+    /// A button that asks the app itself (Settings, copy a line): the app takes it (`take_app`).
+    app: Option<coxswain_core::preview::AppAction>,
+    /// The app's F1 key, as the key line names it.
+    help_key: String,
+    /// A file or folder the session asked to show in the panel, until the app takes it.
+    show: Option<std::path::PathBuf>,
+    /// What a file the session asks for starts as: the file under the other panel's cursor.
+    pick_from: String,
+    said: Option<String>,
+    ticked: Instant,
+    /// A key moved something since the last draw: the draw's fetches are the user's.
+    moved: bool,
+    /// Line numbers in text blocks (**l**).
+    numbers: bool,
+    /// A tree's or table's cursor moved (its block id, when): told to the session after a pause.
+    pointed: Option<(u32, Instant)>,
+    /// The thing last told, so the same one is not told twice.
+    told: Option<(u32, Target)>,
+    /// Pictures drawn with kitty's or sixel pictures, where the terminal shows them (`pictures`);
+    /// none: in half blocks.
+    gfx: Option<crate::pictures::Pieces>,
+    /// A dialog is drawn over the view this frame: its pictures in half blocks, which a dialog
+    /// covers.
+    covered: bool,
+    /// File 0 as the session read it: what a proposed change is checked against at Save.
+    seen: Option<propose::Seen>,
+    /// A proposed change kept aside, shown with Compare until Save or Discard.
+    proposal: Option<(propose::Staged, Box<crate::compare::Viewer>)>,
+    /// The record of a change saved, until the app takes it for Undo.
+    saved: Option<coxswain_core::undo::Record>,
+    /// A new file from a file inside an archive: Save asks where; `Some(text)` while a folder is
+    /// typed.
+    asking_where: Option<Option<String>>,
+}
+
+impl Drop for Viewer {
+    /// Closed with a change still proposed: what was kept aside for it goes.
+    fn drop(&mut self) {
+        if let Some((s, _)) = self.proposal.take() {
+            s.discard();
+        }
+    }
+}
+
+fn now() -> Instant {
+    Instant::now()
+}
+
+impl Viewer {
+    /// A viewer on a session: `files` as handed to it (a picture or bytes of them are read here),
+    /// `title` the file's name, `plugin` the plugin's name when one makes the view.
+    pub fn new(driver: Box<dyn Driver>, title: String, plugin: Option<String>) -> Viewer {
+        let files = driver.files();
+        let seen = propose::Seen::of(&files);
+        let mut v = Viewer {
+            driver,
+            files,
+            title,
+            plugin,
+            view: Rc::default(),
+            generation: 0,
+            focus: None,
+            order: vec![],
+            states: HashMap::new(),
+            asking: 0,
+            typing: None,
+            link: None,
+            link_fits: false,
+            app: None,
+            help_key: "F1".into(),
+            pick_from: String::new(),
+            show: None,
+            said: None,
+            ticked: now(),
+            moved: false,
+            numbers: true,
+            pointed: None,
+            told: None,
+            gfx: crate::pictures::support().map(crate::pictures::Pieces::new),
+            covered: false,
+            seen,
+            proposal: None,
+            saved: None,
+            asking_where: None,
+        };
+        v.refresh();
+        v
+    }
+
+    /// The app's key for F1, as configured, for the key line.
+    pub fn with_help_key(mut self, key: &str) -> Viewer {
+        self.help_key = key.to_string();
+        self
+    }
+
+    /// The file a session's question for a second file starts with.
+    pub fn pick_from(&mut self, path: String) {
+        self.pick_from = path;
+    }
+
+    /// The file or folder the session last asked to show in the panel, once.
+    pub fn take_show(&mut self) -> Option<std::path::PathBuf> {
+        self.show.take()
+    }
+
+    /// Takes the view again; what was fetched stays for each block whose revision is the same.
+    fn refresh(&mut self) {
+        let generation = self.driver.generation();
+        // A session opened again: every block's rows are fetched anew, the user's place stays.
+        let reopened = generation != self.generation;
+        self.generation = generation;
+        let Some(view) = self.driver.view() else { return };
+        for s in self.states.values_mut() {
+            if reopened {
+                *s = s.place(s.revision);
+            }
+        }
+        for p in &view.blocks {
+            self.state(p.id, p.revision);
+        }
+        // Only the blocks of this view and of the pages shown in it are kept.
+        let pages: Vec<u32> = view
+            .blocks
+            .iter()
+            .filter_map(|p| self.states.get(&p.id)?.page_shown.as_ref())
+            .flat_map(|(_, v)| v.blocks.iter().map(|b| b.id))
+            .collect();
+        self.states.retain(|id, _| view.blocks.iter().any(|p| p.id == *id) || pages.contains(id));
+        // The focus the view asks for, when it asks anew: a busy view that keeps asking for the
+        // same one does not pull the user back on each tick.
+        let first = self.view.blocks.is_empty();
+        if (first || view.focus != self.view.focus)
+            && let Some((i, target)) = view.focus
+            && let Some(p) = view.blocks.get(i as usize)
+        {
+            self.focus = Some(p.id);
+            let s = self.state(p.id, p.revision);
+            match target {
+                Target::Row(n) | Target::Item(n) | Target::Span(n, _) => s.cursor = n,
+                Target::Cell(x, y) => (s.x, s.y) = (x, y),
+                Target::Region(r) => s.x = r,
+                Target::Node(_) => {}
+            }
+        }
+        if view.ask != self.view.ask {
+            self.asking = 0;
+        }
+        // The session reveals a node (#1358): its trees open what it names, and the cursor goes
+        // where it says. Only when `reveal` changes, so what the user opened stays.
+        if first || view.reveal != self.view.reveal {
+            let trees: Vec<(u32, u32, u64)> = view
+                .blocks
+                .iter()
+                .filter_map(|p| match p.block {
+                    B::Tree { roots, .. } => Some((p.id, p.revision, roots.get())),
+                    _ => None,
+                })
+                .collect();
+            // Capped: a tree's rows are counted through its open nodes on every draw.
+            for o in view.opens.iter().take(MOST_OPENS) {
+                if let Some(&(id, rev, _)) = trees.iter().find(|t| t.0 == o.block)
+                    && Some(o.node) != o.parent
+                {
+                    let s = self.state(id, rev);
+                    if o.children > 0 {
+                        s.open.insert(o.node, (o.parent, o.index, o.children));
+                    } else {
+                        s.open.remove(&o.node);
+                    }
+                }
+            }
+            if let Some((block, parent, index)) = view.cursor
+                && let Some(&(id, rev, roots)) = trees.iter().find(|t| t.0 == block)
+                && parent.is_none_or(|p| self.states.get(&id).is_some_and(|s| s.open.contains_key(&p)))
+            {
+                let s = self.state(id, rev);
+                s.cursor = row_of(s, parent, index);
+                let n = tree_rows(s, roots);
+                if s.cursor < s.top || s.cursor >= s.top.saturating_add(s.page.max(1)) {
+                    s.top = s.cursor.saturating_sub(s.page / 3);
+                }
+                keep_in_sight(s, n);
+                self.told = None;
+            }
+        }
+        self.view = Rc::new(view);
+    }
+
+    /// What a tree's or table's cursor is on, as a target of `Event::Point`; none while its
+    /// node is not fetched.
+    fn cursor_target(&mut self, id: u32) -> Option<Target> {
+        let p = self.view.blocks.iter().find(|p| p.id == id)?.clone();
+        match p.block {
+            B::Table { .. } => Some(Target::Row(self.states.get(&id)?.cursor)),
+            B::Tree { roots, .. } => {
+                let s = self.states.get(&id)?;
+                let (parent, index, _) = locate(s, roots.get(), s.cursor)?;
+                s.kids.get(&parent)?.get(index).map(|n| Target::Node(n.id))
+            }
+            _ => None,
+        }
+    }
+
+    /// A block's state; a new revision drops what was fetched for it and keeps the place.
+    fn state(&mut self, id: u32, revision: u32) -> &mut State {
+        let s = self.states.entry(id).or_insert_with(|| State { revision, ..State::default() });
+        if s.revision != revision {
+            *s = s.place(revision);
+        }
+        s
+    }
+
+    /// Sends an event and takes what follows.
+    fn send(&mut self, e: Event<'_>) {
+        let r = self.driver.event(e, now());
+        self.answered(r);
+    }
+
+    /// What follows an event.
+    fn answered(&mut self, r: Result<Next, Error>) {
+        match r {
+            Ok(Next::View) => self.refresh(),
+            Ok(Next::Same | Next::Reply(_)) => {}
+            Ok(Next::Show(path)) => self.show = Some(path),
+            // Fetched and kept aside, then shown with Compare until Save or Discard; refused
+            // (the file cannot be changed here, no room), the session hears it was not saved.
+            Ok(Next::Propose(p)) => {
+                let driver = &mut self.driver;
+                let staged = match &self.seen {
+                    Some(seen) => propose::stage(seen, &p, |at, out| driver.proposed(at, out)),
+                    None => Err(t!("propose.gone")),
+                };
+                match staged {
+                    Ok(s) => {
+                        let who = self.plugin.clone().unwrap_or_else(|| self.title.clone());
+                        let ask = t!("propose.ask", "who" => who, "summary" => p.summary);
+                        // The right side: the new file, or file 0 as it would be (✎).
+                        let name = if s.is_new() { format!("{} {}", s.name(), t!("propose.new_side")) } else { format!("{} ✎", s.name()) };
+                        let cmp = crate::compare::Viewer::proposal(&s.old, &s.new, name, ask);
+                        self.proposal = Some((s, Box::new(cmp)));
+                    }
+                    Err(why) => {
+                        self.said = Some(why);
+                        let r = self.driver.decided(false, now());
+                        self.answered(r);
+                    }
+                }
+            }
+            Ok(Next::PickFile(prompt)) if self.typing.is_none() => self.typing = Some(Typing::File { prompt, value: self.pick_from.clone() }),
+            Ok(Next::PickFile(_)) => {
+                let r = self.driver.picked(None, now());
+                self.answered(r);
+            }
+            Err(Error::Stale) => self.refresh(),
+            Err(e) => self.failed(e),
+        }
+    }
+
+    fn failed(&mut self, e: Error) {
+        match e {
+            Error::Capped(_) | Error::Stopped => {}
+            e => self.said = Some(e.to_string()),
+        }
+    }
+
+    /// Takes answers that came late, ticks a busy view about four times a second, and stops a
+    /// session left alone too long.
+    pub fn poll(&mut self) {
+        while let Some(r) = self.driver.late() {
+            self.answered(r);
+        }
+        // The cursor rested a moment: the session hears where (its details follow).
+        // A node not fetched yet is asked about again at the next poll, once drawn.
+        if let Some((id, at)) = self.pointed
+            && now().saturating_duration_since(at) >= POINT_PAUSE
+            && let Some(t) = self.cursor_target(id)
+        {
+            self.pointed = None;
+            if self.told != Some((id, t)) {
+                self.told = Some((id, t));
+                self.send(Event::Point(id, t));
+            }
+        }
+        let t = now();
+        if self.view.busy && self.driver.stopped().is_none() && t.saturating_duration_since(self.ticked) >= TICK {
+            self.ticked = t;
+            self.send(Event::Tick);
+        }
+        self.driver.idle(t);
+    }
+
+    /// The view works by itself, or a call to its session is still out: the app polls it often.
+    pub fn busy(&self) -> bool {
+        self.view.busy || self.driver.waiting()
+    }
+
+    /// The pages shown by the view's pagers, each the one its pager is on.
+    fn pages(&self) -> Vec<Rc<View>> {
+        self.view
+            .blocks
+            .iter()
+            .filter_map(|p| match p.block {
+                B::Pager { current, .. } => self.states.get(&p.id)?.page_shown.as_ref().filter(|(n, _)| *n == current).map(|(_, v)| v.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The file previewed, when it is one on disk: what the pager and the editor get.
+    pub fn file(&self) -> Option<std::path::PathBuf> {
+        match self.files.source(0)? {
+            Source::Path(p) => p.is_file().then_some(p),
+            Source::Memory(_) => None,
+        }
+    }
+
+    /// Whether the cursor of the focused text block is on a line with parts to pick.
+    fn on_parts(&self) -> bool {
+        let Some((_, p)) = self.focused() else { return false };
+        matches!(p.block, B::Text { .. }) && self.states.get(&p.id).is_some_and(|s| s.revision == p.revision && !pickable(s, s.cursor).is_empty())
+    }
+
+    /// Whether the focused block is text, whose keys (**g**, **l**, **w**) the menus then list.
+    pub fn text_focused(&self) -> bool {
+        self.focused().is_some_and(|(_, p)| matches!(p.block, B::Text { .. }))
+    }
+
+    /// Whether the preview waits for an answer of its own (a question, a typed line, a link):
+    /// a menu over it must not act behind it.
+    pub fn modal(&self) -> bool {
+        self.proposal.is_some() || self.link.is_some() || self.typing.is_some() || (self.view.ask.is_some() && self.capped().is_none())
+    }
+
+    /// The buttons of the view and of the page shown, as the action menu lists them: key shown,
+    /// label (with the plugin's name), id, enabled.
+    /// Gives the focus to the view's first tree, as Tab would.
+    #[cfg(test)]
+    pub(crate) fn focus_tree(&mut self) {
+        self.focus = self.view.blocks.iter().find(|p| matches!(p.block, B::Tree { .. })).map(|p| p.id);
+    }
+
+    /// The tips of the buttons, by id: F1's list shows them (#1358).
+    pub fn tips(&self) -> HashMap<String, String> {
+        let pages = self.pages();
+        self.view.all_buttons().chain(pages.iter().flat_map(|p| p.all_buttons())).filter(|b| !b.tip.is_empty()).map(|b| (b.id.clone(), b.tip.clone())).collect()
+    }
+
+    pub fn buttons(&self) -> Vec<(String, String, String, bool)> {
+        let pages = self.pages();
+        let mut out = vec![];
+        for b in self.view.all_buttons().chain(pages.iter().flat_map(|p| p.all_buttons())) {
+            let key = b.key.map(|k| k.to_string()).unwrap_or_default();
+            out.push((key, preview_keys::button_label(self.plugin.as_deref(), &b.label), b.id.clone(), b.enabled));
+        }
+        out
+    }
+
+    /// The session is stopped by a cap: why.
+    pub fn capped(&self) -> Option<String> {
+        match self.driver.stopped() {
+            Some(Stop::Capped(why)) => Some(why),
+            _ => None,
+        }
+    }
+
+    /// Open again, after a cap.
+    pub fn open_again(&mut self) {
+        match self.driver.open_again(now()) {
+            Ok(()) => self.refresh(),
+            Err(e) => self.said = Some(e.to_string()),
+        }
+    }
+
+    /// Presses a button by its id: asks for its line first when it has a prompt.
+    pub fn press(&mut self, id: &str) {
+        if self.modal() {
+            return;
+        }
+        let pages = self.pages();
+        let found = self.view.all_buttons().chain(pages.iter().flat_map(|p| p.all_buttons())).find(|b| b.id == id).cloned();
+        match found {
+            Some(b) if !b.enabled => {}
+            Some(b) if let Some(a) = coxswain_core::preview::AppAction::of(&b.id) => self.app = Some(a),
+            Some(b) if !b.prompt.is_empty() => self.typing = Some(Typing::Prompt { button: b.id, prompt: b.prompt, value: String::new() }),
+            Some(b) => self.send(Event::Press(&b.id, None)),
+            None => {}
+        }
+    }
+
+    /// What a button pressed asks the app itself to do, once.
+    pub fn take_app(&mut self) -> Option<coxswain_core::preview::AppAction> {
+        self.app.take()
+    }
+
+    /// The record of the change saved last, for the app's Undo.
+    pub fn take_saved(&mut self) -> Option<coxswain_core::undo::Record> {
+        self.saved.take()
+    }
+
+    /// The line the preview says last, if any.
+    pub fn said(&self) -> Option<String> {
+        self.said.clone()
+    }
+
+    /// Says `line` on the preview's status line.
+    pub fn say(&mut self, line: String) {
+        self.said = Some(line);
+    }
+
+    /// The view's own question, when it asks one.
+    pub fn asks(&self) -> bool {
+        self.view.ask.is_some()
+    }
+
+    // ------------------------------------------------------------ keys
+
+    pub fn key(&mut self, key: Key, action: Option<Action>) -> Outcome {
+        if let Some((_, cmp)) = &mut self.proposal {
+            // Quit leaves the preview too, the change discarded.
+            if action == Some(Action::Quit) {
+                self.decide(false);
+                return Outcome::Close;
+            }
+            if self.asking_where.is_some() {
+                return self.where_key(key);
+            }
+            return match cmp.key(key, action) {
+                crate::compare::Outcome::Stay => Outcome::Stay,
+                crate::compare::Outcome::Close => {
+                    self.decide(false);
+                    Outcome::Stay
+                }
+                // From a file inside an archive: where, first.
+                crate::compare::Outcome::Save if self.proposal.as_ref().is_some_and(|(s, _)| s.is_new() && s.archived().is_some()) => {
+                    self.asking_where = Some(None);
+                    self.ask_where();
+                    Outcome::Stay
+                }
+                crate::compare::Outcome::Save => self.decide(true),
+            };
+        }
+        if action == Some(Action::Quit) {
+            return Outcome::Close;
+        }
+        if let Some(url) = self.link.take() {
+            return match key.code {
+                // Only once the whole address has been on screen.
+                KeyCode::Enter | KeyCode::Char('y') if self.link_fits => Outcome::Browse(url),
+                _ => Outcome::Stay,
+            };
+        }
+        let picking = matches!(self.typing, Some(Typing::File { .. }));
+        if let Some(typing) = &mut self.typing {
+            let value = match typing {
+                Typing::Prompt { value, .. } | Typing::Query { value, .. } | Typing::File { value, .. } | Typing::Line { value, .. } => value,
+            };
+            match key.code {
+                // The session that asked for a file hears it was cancelled.
+                KeyCode::Esc if picking => {
+                    self.typing = None;
+                    let r = self.driver.picked(None, now());
+                    self.answered(r);
+                }
+                KeyCode::Esc => self.typing = None,
+                KeyCode::Backspace => _ = value.pop(),
+                KeyCode::Enter => match self.typing.take() {
+                    Some(Typing::Prompt { button, value, .. }) => self.send(Event::Press(&button, Some(&value))),
+                    Some(Typing::Query { block, value }) => {
+                        self.send(Event::Query(Some(block), &value));
+                        if let Some(s) = self.view.blocks.iter().find(|p| p.id == block).map(|p| p.revision) {
+                            let s = self.state(block, s);
+                            s.hits = None;
+                            s.cursor = 0;
+                            s.top = 0;
+                        }
+                    }
+                    Some(Typing::Line { block, value }) => {
+                        let rev = self.placed(block).map(|(_, p)| p.revision);
+                        match (value.trim().parse::<u64>(), rev) {
+                            (Ok(line), Some(rev)) => {
+                                let s = self.state(block, rev);
+                                s.cursor = line.saturating_sub(1);
+                                // In the middle of the screen; the draw keeps it within the lines.
+                                s.top = s.cursor.saturating_sub(s.page / 2);
+                            }
+                            _ => self.said = Some(t!("viewer.not_found", "text" => value)),
+                        }
+                    }
+                    Some(Typing::File { prompt, value }) => {
+                        // A file, as typed: `~` is the home folder, a relative path is beside file 0;
+                        // a folder or nothing is said.
+                        let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(std::path::PathBuf::from);
+                        let path = match (value.as_str(), value.strip_prefix("~/"), home) {
+                            ("~", _, Some(h)) => h,
+                            (_, Some(rest), Some(h)) => h.join(rest),
+                            _ => {
+                                let base = match self.files.source(0) {
+                                    Some(Source::Path(p)) => p.parent().map(std::path::Path::to_path_buf),
+                                    _ => None,
+                                };
+                                base.map_or_else(|| value.clone().into(), |b| b.join(&value))
+                            }
+                        };
+                        if path.is_file() {
+                            let r = self.driver.picked(Some(Source::Path(path)), now());
+                            self.answered(r);
+                        } else {
+                            self.said = Some(t!("preview.no_file", "path" => value));
+                            self.typing = Some(Typing::File { prompt, value });
+                        }
+                    }
+                    None => {}
+                },
+                KeyCode::Char(c) if !key.ctrl && !key.alt => value.push(if key.shift { c.to_ascii_uppercase() } else { c }),
+                _ => {}
+            }
+            return Outcome::Stay;
+        }
+        if let Some((_, options)) = self.view.ask.as_ref().filter(|_| self.driver.stopped().is_none()) {
+            let n = options.len();
+            match key.code {
+                KeyCode::Up => self.asking = self.asking.saturating_sub(1),
+                KeyCode::Down => self.asking = (self.asking + 1).min(n.saturating_sub(1)),
+                KeyCode::Enter if n > 0 => self.send(Event::Answer(Some(self.asking.min(n - 1) as u32))),
+                KeyCode::Esc => self.send(Event::Answer(None)),
+                _ => {}
+            }
+            return Outcome::Stay;
+        }
+        match action {
+            Some(Action::ActionMenu) => return Outcome::Menu,
+            Some(Action::Menu) => return Outcome::Commands,
+            _ => {}
+        }
+        if self.capped().is_some() {
+            match key.code {
+                KeyCode::Esc => return Outcome::Close,
+                KeyCode::Enter => self.open_again(),
+                _ => {}
+            }
+            return Outcome::Stay;
+        }
+        self.said = None;
+        self.moved = true;
+        // The file previewed, in the pager or the editor, as the built-in viewer has them.
+        if matches!(action, Some(Action::Edit | Action::EditHere)) || (key.code == KeyCode::Char('p') && !key.ctrl && !key.alt && !key.shift) {
+            return match self.file() {
+                Some(f) if key.code == KeyCode::Char('p') => Outcome::Pager(f),
+                Some(f) => Outcome::Edit(f, action.unwrap_or(Action::Edit)),
+                None => {
+                    self.said = Some(t!("preview.no_file_here"));
+                    Outcome::Stay
+                }
+            };
+        }
+        match key.code {
+            KeyCode::Esc => return Outcome::Close,
+            KeyCode::Tab => {
+                self.move_focus(!key.shift);
+                return Outcome::Stay;
+            }
+            _ => {}
+        }
+        if !preview_keys::reserved(&key) {
+            let pages = self.pages();
+            let id = self.view.all_buttons().chain(pages.iter().flat_map(|p| p.all_buttons())).find(|b| b.key == Some(key)).map(|b| b.id.clone());
+            if let Some(id) = id {
+                self.press(&id);
+                return Outcome::Stay;
+            }
+        }
+        self.block_key(key);
+        Outcome::Stay
+    }
+
+    fn move_focus(&mut self, forward: bool) {
+        let n = self.order.len();
+        if n == 0 {
+            return;
+        }
+        let i = self.focus.and_then(|f| self.order.iter().position(|&x| x == f));
+        let j = match (i, forward) {
+            (None, _) => 0,
+            (Some(i), true) => (i + 1) % n,
+            (Some(i), false) => (i + n - 1) % n,
+        };
+        self.focus = Some(self.order[j]);
+    }
+
+    /// The focused block, in the view or the page shown.
+    fn focused(&self) -> Option<(Rc<View>, pv::Placed)> {
+        self.placed(self.focus?)
+    }
+
+    /// A block by its id, in the view or a page shown, with the view it is in.
+    fn placed(&self, id: u32) -> Option<(Rc<View>, pv::Placed)> {
+        if let Some(p) = self.view.blocks.iter().find(|p| p.id == id) {
+            return Some((self.view.clone(), p.clone()));
+        }
+        self.pages().into_iter().find_map(|v| v.blocks.iter().find(|p| p.id == id).cloned().map(|p| (v.clone(), p)))
+    }
+
+    fn block_key(&mut self, key: Key) {
+        let Some((view, p)) = self.focused() else { return };
+        // A tree's or table's cursor that moves is told to the session after a pause (#1358).
+        if self.view.follow && matches!(p.block, B::Tree { .. } | B::Table { .. }) {
+            self.pointed = Some((p.id, now()));
+        }
+        let (id, rev) = (p.id, p.revision);
+        let code = key.code;
+        let ch = match code {
+            KeyCode::Char(c) if !key.ctrl && !key.alt => Some(c),
+            _ => None,
+        };
+        match &p.block {
+            B::Text { lines, .. } => {
+                let n = lines.get();
+                if ch == Some('/') {
+                    return self.typing = Some(Typing::Query { block: id, value: String::new() });
+                }
+                if ch == Some('n') {
+                    return self.next_hit(id, rev, !key.shift, n);
+                }
+                match ch {
+                    Some('g') => return self.typing = Some(Typing::Line { block: id, value: String::new() }),
+                    Some('l') => return self.numbers = !self.numbers,
+                    Some('w') => {
+                        let given = matches!(p.block, B::Text { wrap: true, .. });
+                        let s = self.state(id, rev);
+                        s.wrap = Some(!s.wrap.unwrap_or(given));
+                        s.left = 0;
+                        return;
+                    }
+                    _ => {}
+                }
+                // A line with parts to pick (a log's value, a fold's marker): Enter chooses the
+                // first, ← → move between them, Enter again picks the one chosen.
+                let s = self.state(id, rev);
+                let picks = pickable(s, s.cursor);
+                if !picks.is_empty() {
+                    let at = s.span.and_then(|k| picks.iter().position(|&p| p == k));
+                    match (code, at) {
+                        (KeyCode::Enter, Some(i)) => {
+                            let target = Target::Span(s.cursor, picks[i]);
+                            s.span = None;
+                            return self.send(Event::Pick(id, target));
+                        }
+                        (KeyCode::Enter, None) => return s.span = Some(picks[0]),
+                        (KeyCode::Right, Some(i)) => return s.span = Some(picks[(i + 1) % picks.len()]),
+                        (KeyCode::Left, Some(i)) => return s.span = Some(picks[(i + picks.len() - 1) % picks.len()]),
+                        _ => {}
+                    }
+                }
+                self.state(id, rev).span = None;
+                if code == KeyCode::Enter {
+                    let cursor = self.state(id, rev).cursor;
+                    let link = self.state(id, rev).lines.get(cursor).and_then(|l| l.iter().find_map(|r| r.link.clone()));
+                    return match link {
+                        Some(l) => self.follow(l),
+                        None => self.send(Event::Pick(id, Target::Row(cursor))),
+                    };
+                }
+                let s = self.state(id, rev);
+                match code {
+                    KeyCode::Left => s.left = s.left.saturating_sub(8),
+                    KeyCode::Right => s.left = s.left.saturating_add(8),
+                    _ => rows_key(s, code, n),
+                }
+            }
+            B::Bytes { range, .. } => {
+                let n = range.end.saturating_sub(range.start).div_ceil(16);
+                rows_key(self.state(id, rev), code, n);
+            }
+            B::Table { rows, columns, sorted, query } => {
+                let n = rows.get();
+                match (code, ch) {
+                    (_, Some('s')) => self.sort(id, view.texts(columns).len() as u32, *sorted),
+                    (_, Some('/')) if *query => self.typing = Some(Typing::Query { block: id, value: String::new() }),
+                    (_, Some('n')) if *query => self.next_hit(id, rev, !key.shift, n),
+                    (KeyCode::Enter, _) if n > 0 => {
+                        let c = self.state(id, rev).cursor;
+                        self.send(Event::Pick(id, Target::Row(c)));
+                    }
+                    (KeyCode::Left, _) => self.state(id, rev).left = self.state(id, rev).left.saturating_sub(1),
+                    (KeyCode::Right, _) => {
+                        let most = view.texts(columns).len().saturating_sub(1);
+                        let s = self.state(id, rev);
+                        s.left = (s.left + 1).min(most);
+                    }
+                    _ => rows_key(self.state(id, rev), code, n),
+                }
+            }
+            B::Tree { roots, columns, sorted } => {
+                let n = tree_rows(self.state(id, rev), roots.get());
+                match (code, ch) {
+                    (_, Some('s')) => self.sort(id, view.texts(columns).len() as u32, *sorted),
+                    (KeyCode::Enter | KeyCode::Right | KeyCode::Left, _) => {
+                        let roots = roots.get();
+                        let s = self.state(id, rev);
+                        let Some((parent, index, _)) = locate(s, roots, s.cursor) else { return };
+                        let Some((node, children)) = s.kids.get(&parent).and_then(|w| w.get(index)).map(|n| (n.id, n.children)) else { return };
+                        // A node the session does nothing with opens or closes (#1358).
+                        if code == KeyCode::Enter {
+                            let r = self.driver.event(Event::Pick(id, Target::Node(node)), now());
+                            // An answer still on its way (the worker's) is no `same`.
+                            if !matches!(r, Ok(Next::Same)) || children == 0 || self.driver.waiting() {
+                                return self.answered(r);
+                            }
+                        }
+                        let s = self.state(id, rev);
+                        match code {
+                            KeyCode::Enter => {
+                                if s.open.remove(&node).is_none() {
+                                    s.open.insert(node, (parent, index, children));
+                                }
+                            }
+                            // A node already open (the same id twice, or under itself) is not
+                            // opened again: open nodes form a tree, never a cycle.
+                            KeyCode::Right if children > 0 && !s.open.contains_key(&node) => _ = s.open.insert(node, (parent, index, children)),
+                            KeyCode::Left if s.open.remove(&node).is_none() => {
+                                // On a closed node: up to its parent.
+                                if let Some(p) = parent
+                                    && let Some(&(pp, pi, _)) = s.open.get(&p)
+                                {
+                                    s.cursor = row_of(s, pp, pi);
+                                }
+                            }
+                            _ => {}
+                        }
+                        let n = tree_rows(s, roots);
+                        keep_in_sight(s, n);
+                    }
+                    _ => rows_key(self.state(id, rev), code, n),
+                }
+            }
+            B::Picture { regions, .. } => {
+                let n = part(&view.regions, regions).len() as u32;
+                let s = self.state(id, rev);
+                match code {
+                    KeyCode::Right | KeyCode::Down if n > 0 => s.x = (s.x.min(n - 1) + 1) % n,
+                    KeyCode::Left | KeyCode::Up if n > 0 => s.x = (s.x.min(n - 1) + n - 1) % n,
+                    KeyCode::Enter if n > 0 => {
+                        let r = s.x.min(n - 1);
+                        self.send(Event::Pick(id, Target::Region(r)));
+                    }
+                    _ => {}
+                }
+            }
+            B::Pager { current, .. } => match code {
+                KeyCode::Left | KeyCode::PageUp => self.send(Event::Step(id, Step::By(-1))),
+                KeyCode::Right | KeyCode::PageDown => self.send(Event::Step(id, Step::By(1))),
+                KeyCode::Home => self.send(Event::Step(id, Step::First)),
+                KeyCode::End => self.send(Event::Step(id, Step::Last)),
+                KeyCode::Enter => self.send(Event::Pick(id, Target::Item(*current))),
+                _ => {}
+            },
+            B::Timeline { current, .. } => {
+                let page = self.state(id, rev).page.max(1) as i64;
+                match code {
+                    KeyCode::Up | KeyCode::Left => self.send(Event::Step(id, Step::By(-1))),
+                    KeyCode::Down | KeyCode::Right => self.send(Event::Step(id, Step::By(1))),
+                    KeyCode::PageUp => self.send(Event::Step(id, Step::By(-page))),
+                    KeyCode::PageDown => self.send(Event::Step(id, Step::By(page))),
+                    KeyCode::Home => self.send(Event::Step(id, Step::First)),
+                    KeyCode::End => self.send(Event::Step(id, Step::Last)),
+                    KeyCode::Enter => self.send(Event::Pick(id, Target::Item(*current))),
+                    _ => {}
+                }
+            }
+            B::Grid { columns, rows, .. } => {
+                let (w, h) = ((*columns).min(64), (*rows).min(64));
+                let s = self.state(id, rev);
+                match code {
+                    KeyCode::Left => s.x = s.x.saturating_sub(1),
+                    KeyCode::Right => s.x = s.x.saturating_add(1).min(w.saturating_sub(1)),
+                    KeyCode::Up => s.y = s.y.saturating_sub(1),
+                    KeyCode::Down => s.y = s.y.saturating_add(1).min(h.saturating_sub(1)),
+                    KeyCode::Home => s.x = 0,
+                    KeyCode::End => s.x = w.saturating_sub(1),
+                    KeyCode::PageUp => s.y = 0,
+                    KeyCode::PageDown => s.y = h.saturating_sub(1),
+                    KeyCode::Enter if w > 0 && h > 0 => {
+                        let at = Target::Cell(s.x.min(w - 1), s.y.min(h - 1));
+                        self.send(Event::Pick(id, at));
+                    }
+                    _ => {}
+                }
+            }
+            B::Buttons { buttons } => {
+                let bs = part(&view.buttons, buttons);
+                let n = bs.len() as u32;
+                let s = self.state(id, rev);
+                match code {
+                    KeyCode::Left | KeyCode::Up if n > 0 => s.x = s.x.min(n - 1).saturating_sub(1),
+                    KeyCode::Right | KeyCode::Down if n > 0 => s.x = s.x.saturating_add(1).min(n - 1),
+                    KeyCode::Home => s.x = 0,
+                    KeyCode::End => s.x = n.saturating_sub(1),
+                    KeyCode::Enter if n > 0 => {
+                        let b = bs[s.x.min(n - 1) as usize].id.clone();
+                        self.press(&b);
+                    }
+                    _ => {}
+                }
+                // What the button with the cursor does, on the status line (#1358).
+                if let Some(b) = n.checked_sub(1).map(|last| &bs[self.state(id, rev).x.min(last) as usize])
+                    && !b.tip.is_empty()
+                {
+                    self.said = Some(b.tip.clone());
+                }
+            }
+            B::Choice { id: cid, options, chosen, .. } => {
+                let n = view.texts(options).len() as u32;
+                let to = match code {
+                    KeyCode::Left | KeyCode::Up => chosen.checked_sub(1),
+                    KeyCode::Right | KeyCode::Down | KeyCode::Enter => chosen.checked_add(1).filter(|&c| c < n),
+                    KeyCode::Home => Some(0),
+                    KeyCode::End => n.checked_sub(1),
+                    _ => None,
+                };
+                if let Some(to) = to.filter(|&to| to != *chosen && to < n) {
+                    let cid = view.text(*cid).to_string();
+                    self.send(Event::Choose(&cid, to));
+                }
+            }
+            B::Tabs { labels, children, shown } => {
+                let n = view.texts(labels).len().min(part(&view.children, children).len()) as u32;
+                let s = self.state(id, rev);
+                let at = s.tab.unwrap_or(*shown).min(n.saturating_sub(1));
+                match code {
+                    KeyCode::Left if n > 0 => s.tab = Some((at + n - 1) % n),
+                    KeyCode::Right if n > 0 => s.tab = Some((at + 1) % n),
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// A block Tab stops at, once however often it is drawn.
+    fn takes_focus(&mut self, id: u32) {
+        if !self.order.contains(&id) {
+            self.order.push(id);
+        }
+    }
+
+    /// `s`: sorted by the next column, or the same one the other way.
+    fn sort(&mut self, id: u32, columns: u32, sorted: Option<(u32, bool)>) {
+        if columns == 0 {
+            return;
+        }
+        let (c, desc) = match sorted {
+            None => (0, false),
+            Some((c, false)) => (c, true),
+            Some((c, true)) => (c.saturating_add(1) % columns, false),
+        };
+        self.send(Event::Sort(id, c, desc));
+    }
+
+    /// N and Shift+N: the next or the last row or line that matches the block's query.
+    fn next_hit(&mut self, id: u32, rev: u32, forward: bool, _count: u64) {
+        if self.state(id, rev).hits.is_none() {
+            // shortcut: the first MAX_HITS hits only; fetch further ranges when a block needs more.
+            let hits = match self.driver.fetch(id, rev, Want::Hits(0..pv::MAX_HITS), now()) {
+                Ok(c) => c.hits,
+                Err(Error::Stale) => return self.refresh(),
+                Err(e) => return self.failed(e),
+            };
+            self.state(id, rev).hits = Some(hits);
+        }
+        let s = self.state(id, rev);
+        let hits = s.hits.as_deref().unwrap_or(&[]);
+        let at = if forward { hits.iter().copied().find(|&h| h > s.cursor) } else { hits.iter().rev().copied().find(|&h| h < s.cursor) };
+        match at {
+            Some(h) => {
+                s.cursor = h;
+                if h < s.top || h >= s.top.saturating_add(s.page.max(1)) {
+                    s.top = h.saturating_sub(s.page / 2);
+                }
+            }
+            None => self.said = Some(t!("preview.no_more_hits")),
+        }
+    }
+
+    /// A link: a web address asks first, with the whole address; anything else goes back.
+    fn follow(&mut self, link: String) {
+        let web = link.starts_with("https://") || link.starts_with("http://");
+        if web {
+            // Shown as it opens: every byte that is not plain ASCII (letters of other scripts,
+            // marks that turn text round, spaces) percent-encoded, so nothing in it can hide.
+            let shown = link.bytes().map(|b| if b.is_ascii_graphic() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+            self.link = Some(shown);
+            self.link_fits = false;
+        } else {
+            self.send(Event::Follow(&link));
+        }
+    }
+
+    // ------------------------------------------------------------ drawing
+
+    /// The question where a new file from a file inside an archive goes, on Compare's info line.
+    fn ask_where(&mut self) {
+        let Some((s, cmp)) = &mut self.proposal else { return };
+        let Some(a) = s.archived() else { return };
+        let archive = crate::ui::printable(&a.archive.file_name().unwrap_or_default().to_string_lossy()).into_owned();
+        let ask = match &self.asking_where {
+            Some(Some(dir)) => format!("{}: {dir}▏", t!("chess.save_folder")),
+            _ if a.writable => t!("chess.save_where_in", "archive" => archive),
+            _ => t!("chess.save_where", "archive" => archive),
+        };
+        cmp.set_ask(ask);
+    }
+
+    /// A key while Save asks where: b or Enter beside the archive, f a folder typed, i inside
+    /// it (when it can be written), Esc back to the difference.
+    fn where_key(&mut self, key: Key) -> Outcome {
+        let writable = self.proposal.as_ref().and_then(|(s, _)| s.archived()).is_some_and(|a| a.writable);
+        let to = match (&mut self.asking_where, key.code) {
+            (Some(Some(_)) | Some(None), KeyCode::Esc) => {
+                self.asking_where = None;
+                if let Some((s, cmp)) = &mut self.proposal {
+                    let who = self.plugin.clone().unwrap_or_else(|| self.title.clone());
+                    cmp.set_ask(t!("propose.ask", "who" => who, "summary" => s.summary.clone()));
+                }
+                return Outcome::Stay;
+            }
+            (Some(Some(dir)), KeyCode::Enter) => Some(place::Place::Folder(std::path::PathBuf::from(dir.as_str()))),
+            (Some(Some(dir)), KeyCode::Backspace) => {
+                dir.pop();
+                None
+            }
+            (Some(Some(dir)), KeyCode::Char(c)) if !key.ctrl && !key.alt => {
+                dir.push(c);
+                None
+            }
+            (Some(None), KeyCode::Enter | KeyCode::Char('b')) => Some(place::Place::Beside),
+            (Some(None), KeyCode::Char('i')) if writable => Some(place::Place::Inside),
+            (Some(None), KeyCode::Char('f')) => {
+                self.asking_where = Some(Some(String::new()));
+                None
+            }
+            _ => None,
+        };
+        match to {
+            Some(to) => {
+                self.asking_where = None;
+                self.decide_to(true, &to)
+            }
+            None => {
+                self.ask_where();
+                Outcome::Stay
+            }
+        }
+    }
+
+    /// Save or Discard of the change proposed: written (or not), and the session told which.
+    fn decide(&mut self, save: bool) -> Outcome {
+        self.decide_to(save, &place::Place::Beside)
+    }
+
+    /// As `decide`, a new file from a file inside an archive put `to` where the user chose.
+    fn decide_to(&mut self, save: bool, to: &place::Place) -> Outcome {
+        self.asking_where = None;
+        let Some((s, _)) = self.proposal.take() else { return Outcome::Stay };
+        let mut out = Outcome::Stay;
+        let saved = if save {
+            match s.save_to(to) {
+                Ok(done) => {
+                    // The session's own change is what it reads from now on.
+                    if let Some(seen) = done.seen {
+                        self.seen = Some(seen);
+                    }
+                    self.said = Some(done.said);
+                    self.saved = Some(done.record);
+                    out = Outcome::Saved;
+                    true
+                }
+                Err(why) => {
+                    self.said = Some(why);
+                    false
+                }
+            }
+        } else {
+            s.discard();
+            self.said = Some(t!("propose.discarded"));
+            false
+        };
+        let r = self.driver.decided(saved, now());
+        let said = self.said.take();
+        self.answered(r);
+        self.said = self.said.take().or(said);
+        out
+    }
+
+    pub fn draw(&mut self, f: &mut Frame, theme: &Theme) {
+        if let Some((_, cmp)) = &mut self.proposal {
+            return cmp.draw(f, theme);
+        }
+        let area = f.area();
+        let base = sty(&theme.panel);
+        let bg = base.bg.unwrap_or(Color::Reset);
+        let title = if self.view.title.is_empty() { format!(" {} ", self.title) } else { format!(" {} · {} ", self.title, self.view.title) };
+        let frame = Block::default().borders(Borders::ALL).border_type(BorderType::Double).border_style(sty(&theme.border).bg(bg)).style(base).title(Line::from(title).centered());
+        f.render_widget(Clear, area);
+        let inner = frame.inner(area);
+        f.render_widget(frame, area);
+        let [body, info, foot] = Layout::vertical([Constraint::Min(1), Constraint::Length(1), Constraint::Length(1)]).areas(inner);
+        let pen = Pen::new(theme);
+        self.order.clear();
+        // Before the first draw has found the blocks that take the focus: the first of them.
+        if self.focus.is_none() {
+            self.focus = self.view.blocks.iter().find(|p| takes_focus(&p.block, &self.view)).map(|p| p.id);
+        }
+        if let Some(why) = self.capped() {
+            let text = format!("{why}\n\n{}: Enter", pv::Label::OpenAgain.text());
+            f.render_widget(Paragraph::new(text).style(base).wrap(Wrap { trim: false }).centered(), body);
+        } else {
+            let view = self.view.clone();
+            self.covered = self.view.ask.is_some() || self.link.is_some();
+            if !view.blocks.is_empty() {
+                self.draw_block(f.buffer_mut(), &pen, &view, 0, body, 0);
+            }
+        }
+        if let Some(g) = self.gfx.as_mut() {
+            g.finish(f.buffer_mut());
+        }
+        // A fetch refused while a call is out is asked again on a later draw, still the user's.
+        if !self.driver.waiting() {
+            self.moved = false;
+        }
+        if self.focus.is_none_or(|f| !self.order.contains(&f)) {
+            self.focus = self.order.first().copied();
+        }
+        // The focus is drawn after the order is known: the focused block's frame is marked.
+        let info_text = match (&self.typing, &self.said) {
+            (Some(Typing::Prompt { prompt, value, .. }), _) => format!("{prompt} {value}▏"),
+            (Some(Typing::Query { value, .. }), _) => format!("{} {value}▏", t!("preview.filter")),
+            (Some(Typing::Line { value, .. }), _) => format!("{}: {value}▏", t!("viewer.go_to_line")),
+            (Some(Typing::File { prompt, value }), Some(s)) => format!("{s} · {prompt} {value}▏"),
+            (Some(Typing::File { prompt, value }), None) => format!("{prompt} {value}▏"),
+            (None, Some(s)) => s.clone(),
+            (None, None) if self.driver.waiting() => t!("status.busy", "what" => self.plugin.clone().unwrap_or_else(|| self.title.clone())),
+            (None, None) => self.view.status.clone(),
+        };
+        f.render_widget(Paragraph::new(fit(&info_text, info.width as usize)).style(base), info);
+        // On a line with parts to pick, Enter chooses one of them.
+        let enter = if self.on_parts() { t!("preview.key.span") } else { t!("preview.key.pick") };
+        let keys = format!("Tab {}  Enter {enter}  {} {}  Esc {}", t!("preview.key.next_block"), self.help_key, t!("preview.this_preview"), t!("preview.key.close"));
+        f.render_widget(Paragraph::new(fit(&keys, foot.width as usize)).style(faint(theme).bg(bg)), foot);
+        if let Some((q, options)) = self.view.ask.as_ref().filter(|_| self.driver.stopped().is_none()) {
+            let items: Vec<String> = options.iter().map(|o| symbol_label(o)).collect();
+            // As wide as its longest option, 16 at least, within the screen however narrow; the
+            // question wrapped above the options, the options scrolled to the one chosen.
+            let most = (area.width.saturating_sub(4) as usize).max(1);
+            let w = items.iter().map(|s| s.width()).chain([q.width().min(60)]).max().unwrap_or(10).max(16).min(most) as u16 + 4;
+            let inner = w.saturating_sub(2) as usize;
+            let question: Vec<String> = crate::ui::wrap(q, inner).into_iter().take(8).collect();
+            let room = (area.height.saturating_sub(4) as usize).saturating_sub(question.len() + 1).max(1);
+            let first = self.asking.saturating_sub(room.saturating_sub(1));
+            let shown = items.len().saturating_sub(first).min(room);
+            let h = (question.len() + 1 + shown + 2).min(usize::from(area.height)) as u16;
+            let r = crate::ui::centered(area, w, h);
+            let mut text: Vec<Line> = question.into_iter().map(Line::from).collect();
+            text.push(Line::from(""));
+            for (i, o) in items.iter().enumerate().skip(first).take(shown) {
+                let st = if i == self.asking { sty(&theme.cursor) } else { sty(&theme.dialog) };
+                text.push(Line::styled(fit(&format!(" {o}"), inner), st));
+            }
+            f.render_widget(Clear, r);
+            f.render_widget(Paragraph::new(text).style(sty(&theme.dialog)).block(Block::default().borders(Borders::ALL).border_style(sty(&theme.dialog_border))), r);
+        }
+        if let Some(url) = &self.link {
+            let text = t!("preview.open_link", "url" => url, "by" => self.plugin.clone().unwrap_or_else(|| self.title.clone()));
+            let w = area.width.saturating_sub(4).min(100);
+            let inner = w.saturating_sub(2) as usize;
+            let lines = crate::ui::wrap(&text, inner.max(1));
+            // Enter opens it only when every line of it was on screen, whole.
+            self.link_fits = inner >= 20 && lines.len() + 2 <= usize::from(area.height) && lines.iter().all(|l| l.width() <= inner);
+            let r = crate::ui::centered(area, w, (lines.len().min(1000) as u16).saturating_add(2));
+            f.render_widget(Clear, r);
+            f.render_widget(Paragraph::new(lines.join("\n")).style(sty(&theme.dialog)).block(Block::default().borders(Borders::ALL).border_style(sty(&theme.dialog_border))), r);
+        }
+    }
+
+    fn draw_block(&mut self, buf: &mut Buffer, pen: &Pen, view: &Rc<View>, index: usize, area: Rect, depth: usize) {
+        let Some(p) = view.blocks.get(index).cloned() else { return };
+        if area.width == 0 || area.height == 0 || depth > DEEPEST {
+            return;
+        }
+        let (id, rev) = (p.id, p.revision);
+        let focused = self.focus == Some(id);
+        // Children of a container come after it: no cycle can be drawn.
+        let child = |c: u32| (c as usize > index).then_some(c as usize);
+        match &p.block {
+            B::Split { across, children, shares } => {
+                // No more children than cells to draw them in.
+                let room = usize::from(if *across { area.width } else { area.height });
+                let kids: Vec<usize> = part(&view.children, children).iter().filter_map(|&c| child(c)).take(room).collect();
+                if kids.is_empty() {
+                    return;
+                }
+                let sh = part(&view.shares, shares);
+                // A share of 0: the room the child draws in, one line for a row of buttons or a choice.
+                let cons: Vec<Constraint> = kids
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &k)| match sh.get(i) {
+                        Some(0) if matches!(view.blocks[k].block, B::Buttons { .. } | B::Choice { .. }) => Constraint::Length(1),
+                        Some(&s) => Constraint::Fill(u16::from(s.max(1))),
+                        None => Constraint::Fill(1),
+                    })
+                    .collect();
+                let areas = if *across { Layout::horizontal(cons).split(area) } else { Layout::vertical(cons).split(area) };
+                for (k, a) in kids.into_iter().zip(areas.iter()) {
+                    self.framed(buf, pen, view, k, *a, depth + 1);
+                }
+            }
+            B::Tabs { labels, children, shown } => {
+                self.takes_focus(id);
+                let names = view.texts(labels);
+                let kids = part(&view.children, children);
+                let n = names.len().min(kids.len()) as u32;
+                let at = self.state(id, rev).tab.unwrap_or(*shown).min(n.saturating_sub(1));
+                let mut x = area.x;
+                for (i, name) in names.iter().take(n as usize).enumerate() {
+                    let st = if i as u32 == at { if focused { pen.cursor } else { pen.marked } } else { pen.base };
+                    let label = format!(" {name} ");
+                    x = buf.set_stringn(x, area.y, &label, (area.right().saturating_sub(x)) as usize, st).0.saturating_add(1);
+                }
+                if let Some(k) = kids.get(at as usize).and_then(|&c| child(c)) {
+                    let rest = Rect { y: area.y + 1, height: area.height.saturating_sub(1), ..area };
+                    self.draw_block(buf, pen, view, k, rest, depth + 1);
+                }
+            }
+            B::Note { lines } => {
+                let text: Vec<Line> = part(&view.lines, lines).iter().map(|l| pen.line(l)).collect();
+                Paragraph::new(text).style(pen.base).wrap(Wrap { trim: false }).render_into(area, buf);
+            }
+            B::Fields { pairs } => {
+                let ps = part(&view.pairs, pairs);
+                let name_w = ps.iter().map(|(n, _)| n.width()).max().unwrap_or(0).min(area.width as usize / 3);
+                for (i, (n, v)) in ps.iter().take(area.height as usize).enumerate() {
+                    let y = area.y + i as u16;
+                    buf.set_stringn(area.x, y, fit(n, name_w), name_w, pen.dim);
+                    let vx = area.x + name_w as u16 + 1;
+                    buf.set_stringn(vx, y, fit(&printable(v), area.right().saturating_sub(vx) as usize), area.right().saturating_sub(vx) as usize, pen.base);
+                }
+            }
+            B::Text { lines, language, wrap, header } => {
+                self.takes_focus(id);
+                let n = lines.get();
+                let lang = view.text(*language).to_string();
+                let header = header.map(|h| printable(view.text(h)).into_owned());
+                self.draw_text(buf, pen, id, rev, n, &lang, *wrap, header.as_deref(), area, focused);
+            }
+            B::Bytes { file, range } => {
+                self.takes_focus(id);
+                self.draw_bytes(buf, pen, id, rev, *file, range.clone(), area, focused);
+            }
+            B::Table { columns, rows, sorted, .. } => {
+                self.takes_focus(id);
+                let cols = view.texts(columns).to_vec();
+                self.draw_table(buf, pen, id, rev, &cols, rows.get(), *sorted, area, focused);
+            }
+            B::Tree { columns, roots, .. } => {
+                self.takes_focus(id);
+                let cols = view.texts(columns).to_vec();
+                self.draw_tree(buf, pen, id, rev, &cols, roots.get(), area, focused);
+            }
+            B::Picture { width, height, source, alt, regions } => {
+                let regs = part(&view.regions, regions).to_vec();
+                if !regs.is_empty() {
+                    self.takes_focus(id);
+                }
+                self.draw_picture(buf, pen, id, rev, (*width, *height), source, view.text(*alt), &regs, area, focused);
+            }
+            B::Pager { pages, current } => {
+                self.takes_focus(id);
+                let head = t!("preview.page_of", "n" => current.saturating_add(1), "count" => Count::label(*pages));
+                let st = if focused { pen.cursor } else { pen.header };
+                buf.set_stringn(area.x, area.y, fit(&format!("‹ {head} ›"), area.width as usize), area.width as usize, st);
+                let rest = Rect { y: area.y + 1, height: area.height.saturating_sub(1), ..area };
+                let shown = self.state(id, rev).page_shown.as_ref().filter(|(n, _)| n == current).map(|(_, v)| v.clone());
+                let page = match shown {
+                    Some(v) => Some(v),
+                    None => self.fetch(id, rev, Want::Page(*current)).and_then(|c| c.page).map(|v| {
+                        let v = Rc::new(v);
+                        self.state(id, rev).page_shown = Some((*current, v.clone()));
+                        v
+                    }),
+                };
+                // A page holds no pager of its own.
+                if let Some(page) = page
+                    && !page.blocks.iter().any(|b| matches!(b.block, B::Pager { .. }))
+                    && !page.blocks.is_empty()
+                {
+                    self.draw_block(buf, pen, &page, 0, rest, depth + 1);
+                }
+            }
+            B::Timeline { steps, current } => {
+                self.takes_focus(id);
+                self.draw_timeline(buf, pen, id, rev, steps.get(), *current, area, focused);
+            }
+            B::Grid { on, columns, rows, cells, column_labels, row_labels, arrows } => {
+                self.takes_focus(id);
+                let g = GridView {
+                    on: *on,
+                    w: (*columns).min(64),
+                    h: (*rows).min(64),
+                    cells: part(&view.cells, cells),
+                    columns: view.texts(column_labels),
+                    rows: view.texts(row_labels),
+                    arrows: part(&view.arrows, arrows),
+                };
+                let s = self.state(id, rev);
+                draw_grid(buf, pen, &g, (s.x, s.y), focused, area);
+            }
+            B::Buttons { buttons } => {
+                self.takes_focus(id);
+                let at = self.state(id, rev).x;
+                let mut x = area.x;
+                for (i, b) in part(&view.buttons, buttons).iter().enumerate() {
+                    let label = match b.key {
+                        Some(k) => format!("[{}] {}", k, b.label),
+                        None => format!("[{}]", b.label),
+                    };
+                    let st = match (focused && i as u32 == at, b.enabled) {
+                        (true, _) => pen.cursor,
+                        (false, true) => pen.base,
+                        (false, false) => pen.dim,
+                    };
+                    if x >= area.right() {
+                        break;
+                    }
+                    x = buf.set_stringn(x, area.y, &label, area.right().saturating_sub(x) as usize, st).0.saturating_add(2);
+                }
+            }
+            B::Choice { label, options, chosen, .. } => {
+                self.takes_focus(id);
+                let mut x = buf.set_stringn(area.x, area.y, format!("{}: ", view.text(*label)), area.width as usize, pen.base).0;
+                for (i, o) in view.texts(options).iter().enumerate() {
+                    let st = if i as u32 == *chosen { if focused { pen.cursor } else { pen.marked } } else { pen.base };
+                    if x >= area.right() {
+                        break;
+                    }
+                    x = buf.set_stringn(x, area.y, format!(" {o} "), area.right().saturating_sub(x) as usize, st).0.saturating_add(1);
+                }
+            }
+            B::Media { range, mime, alt, .. } => {
+                let size = crate::ui::size(range.end.saturating_sub(range.start));
+                let text = t!("preview.media", "alt" => view.text(*alt), "kind" => view.text(*mime), "size" => size);
+                Paragraph::new(text).style(pen.base).wrap(Wrap { trim: false }).render_into(area, buf);
+            }
+            B::Web { .. } => {
+                Paragraph::new(pv::Label::DesktopOnly.text()).style(pen.dim).centered().render_into(area, buf);
+            }
+        }
+    }
+
+    /// A child of a split, in a frame of its own; the focused one's frame in the accent.
+    fn framed(&mut self, buf: &mut Buffer, pen: &Pen, view: &Rc<View>, index: usize, area: Rect, depth: usize) {
+        let Some(p) = view.blocks.get(index) else { return };
+        let plain = matches!(p.block, B::Note { .. } | B::Fields { .. } | B::Buttons { .. } | B::Choice { .. });
+        if plain || area.height < 3 {
+            return self.draw_block(buf, pen, view, index, area, depth);
+        }
+        let style = if self.focus == Some(p.id) { pen.accent } else { pen.dim };
+        let b = Block::default().borders(Borders::ALL).border_style(style);
+        let inner = b.inner(area);
+        ratatui::widgets::Widget::render(b, area, buf);
+        self.draw_block(buf, pen, view, index, inner, depth);
+    }
+
+    /// Fetches `want` of a block for a draw: the user's after a key, else a redraw's. None when
+    /// the view went stale (it is taken again) or the session is stopped.
+    fn fetch(&mut self, id: u32, rev: u32, want: Want) -> Option<Chunk> {
+        let r = if self.moved { self.driver.fetch(id, rev, want, now()) } else { self.driver.refetch(id, rev, want) };
+        match r {
+            Ok(c) => Some(c),
+            Err(Error::Stale) => {
+                self.refresh();
+                None
+            }
+            Err(e) => {
+                self.failed(e);
+                None
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_text(&mut self, buf: &mut Buffer, pen: &Pen, id: u32, rev: u32, n: u64, lang: &str, wrap: bool, header: Option<&str>, area: Rect, focused: bool) {
+        let numbers = self.numbers;
+        // The header line above the lines (a log's column names), past the numbers and cut with
+        // the lines.
+        let (head, area) = match header {
+            Some(h) if area.height > 1 => (Some((h, area)), Rect { y: area.y + 1, height: area.height - 1, ..area }),
+            _ => (None, area),
+        };
+        let h = area.height as u64;
+        let s = self.state(id, rev);
+        s.page = h;
+        keep_in_sight(s, n);
+        // Fetched when a line on screen is missing: the screen and a screen's margin each way.
+        if !s.lines.covers(&shown(s, h, n)) {
+            let want = window(s.top, h, n, pv::MAX_LINES);
+            if let Some(c) = self.fetch(id, rev, Want::Lines(want.clone())) {
+                let s = self.state(id, rev);
+                s.lines = Window::new(want, c.lines);
+                s.numbers = c.numbers;
+                s.marks = c.marks.into_iter().collect();
+            }
+        }
+        let s = self.state(id, rev);
+        // No numbers where they would leave no room for the text. A line's own number (a file's
+        // line under a filter) where the session gives one, else its row's.
+        let wrap = s.wrap.unwrap_or(wrap);
+        s.widest = s.widest.max(s.numbers.iter().copied().max().unwrap_or(0)).max(n);
+        let widest = s.widest;
+        let gutter = Some(widest.max(1).to_string().len() + 1).filter(|&g| numbers && g * 2 <= area.width as usize).unwrap_or(0);
+        if let Some((h, at)) = head {
+            let shown: String = h.chars().skip(if wrap { 0 } else { s.left }).collect();
+            let w = (at.width as usize).saturating_sub(gutter);
+            buf.set_stringn(at.x + gutter as u16, at.y, fit(&shown, w), w, pen.header);
+        }
+        let syntax = (!lang.is_empty()).then(|| crate::viewer::syntaxes().find_syntax_by_token(lang)).flatten();
+        // shortcut: highlighting starts afresh at the window's first line, so a comment opened
+        // above it is not known; the text block's own renderer (part J) keeps points.
+        let mut point = syntax.map(crate::viewer::Point::new);
+        let mut slots = crate::viewer::Slots::new();
+        let mut y = area.y;
+        // The lines fetched above the screen, to carry the highlighting's state: at most a
+        // screen of them.
+        if let Some(p) = point.as_mut() {
+            for i in s.lines.asked.start.max(s.top.saturating_sub(h))..s.top.min(s.lines.asked.end) {
+                if let Some(l) = s.lines.get(i) {
+                    crate::viewer::paint(p, &plain(l), &mut slots);
+                }
+            }
+        }
+        let w = (area.width as usize).saturating_sub(gutter);
+        let mut row = s.top;
+        while y < area.bottom() && row < n {
+            let line = s.lines.get(row).cloned().unwrap_or_default();
+            let line = match point.as_mut() {
+                Some(p) if line.iter().all(|r| r.role == Role::Plain && r.link.is_none()) => {
+                    crate::viewer::paint(p, &plain(&line), &mut slots).into_iter().map(|(slot, text)| Run { text, role: role_of_slot(slot), link: None }).collect()
+                }
+                _ => line,
+            };
+            let mark = s.marks.get(&Target::Row(row)).copied().unwrap_or_default();
+            let cur = focused && row == s.cursor;
+            if gutter > 0 {
+                let no = row.checked_sub(s.lines.asked.start).and_then(|k| s.numbers.get(k as usize)).copied().unwrap_or(row + 1);
+                buf.set_stringn(area.x, y, format!("{no:>width$} ", width = gutter - 1), gutter, pen.dim);
+            }
+            let mut cells = pen.cells(&line);
+            // The part chosen to pick, on the cursor's line: underlined and reversed.
+            if let Some(k) = s.span.filter(|_| cur).map(|k| k as usize).filter(|&k| k < line.len()) {
+                let from: usize = line[..k].iter().map(|r| printable(&r.text).chars().count()).sum();
+                let len = printable(&line[k].text).chars().count();
+                for c in cells.iter_mut().skip(from).take(len) {
+                    c.1 = c.1.add_modifier(Modifier::UNDERLINED | Modifier::BOLD | Modifier::REVERSED);
+                }
+            }
+            if !wrap {
+                cells = cells.into_iter().skip(s.left).collect();
+            }
+            let chunks: Vec<&[(char, Style)]> = if wrap && w > 0 { by_columns(&cells, w) } else { vec![&cells[..]] };
+            for (k, chunk) in chunks.iter().enumerate() {
+                if y >= area.bottom() {
+                    break;
+                }
+                put(buf, area.x + gutter as u16, y, chunk, w, pen.row(cur, mark));
+                if k + 1 < chunks.len() {
+                    y += 1;
+                }
+            }
+            if chunks.is_empty() {
+                put(buf, area.x + gutter as u16, y, &[], w, pen.row(cur, mark));
+            }
+            y += 1;
+            row += 1;
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_bytes(&mut self, buf: &mut Buffer, pen: &Pen, id: u32, rev: u32, file: u32, range: Range<u64>, area: Rect, focused: bool) {
+        let end = self.files.size(file).map_or(range.start, |size| range.end.min(size));
+        let len = end.saturating_sub(range.start);
+        let n = len.div_ceil(16);
+        let h = area.height as u64;
+        let s = self.state(id, rev);
+        s.page = h;
+        keep_in_sight(s, n);
+        let want = window(s.top, h, n, 4096);
+        if !s.bytes.covers(&shown(s, h, n)) {
+            let from = range.start + want.start * 16;
+            let count = ((want.end - want.start) * 16).min(end.saturating_sub(from));
+            let mut bytes = vec![];
+            let read = self.files.open(file).and_then(|mut r| {
+                r.seek(SeekFrom::Start(from))?;
+                r.take(count).read_to_end(&mut bytes)
+            });
+            if let Err(e) = read {
+                self.said = Some(e.to_string());
+            }
+            // Rows asked for, 16 bytes each: what came, at most that (the read is cut to it).
+            self.state(id, rev).bytes = Window { asked: want, items: bytes };
+        }
+        let s = self.state(id, rev);
+        for (i, row) in (s.top..n.min(s.top + h)).enumerate() {
+            // A row the last read did not reach (it failed) shows empty.
+            let at = row.checked_sub(s.bytes.asked.start).and_then(|k| usize::try_from(k).ok()).and_then(|k| k.checked_mul(16)).unwrap_or(usize::MAX);
+            let chunk = s.bytes.items.get(at..at.saturating_add(16).min(s.bytes.items.len())).unwrap_or(&[]);
+            let hex: String = chunk.iter().map(|b| format!("{b:02x} ")).collect();
+            let text: String = chunk.iter().map(|&b| if b.is_ascii_graphic() || b == b' ' { b as char } else { '.' }).collect();
+            let line = format!("{:08x}  {hex:<48} {text}", range.start + row * 16);
+            let st = pen.row(focused && row == s.cursor, Marks::NONE);
+            buf.set_stringn(area.x, area.y + i as u16, fit(&line, area.width as usize), area.width as usize, st);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_table(&mut self, buf: &mut Buffer, pen: &Pen, id: u32, rev: u32, cols: &[String], n: u64, sorted: Option<(u32, bool)>, area: Rect, focused: bool) {
+        let h = area.height.saturating_sub(1) as u64;
+        let s = self.state(id, rev);
+        s.page = h;
+        keep_in_sight(s, n);
+        if !s.rows.covers(&shown(s, h, n)) {
+            let want = window(s.top, h, n, pv::MAX_ROWS);
+            if let Some(c) = self.fetch(id, rev, Want::Rows(want.clone())) {
+                let s = self.state(id, rev);
+                s.rows = Window::new(want, c.rows);
+                s.marks = c.marks.into_iter().collect();
+            }
+        }
+        let s = self.state(id, rev);
+        let left = s.left.min(cols.len().saturating_sub(1));
+        // Each column as wide as what shows of it, 40 at most; the last takes the rest.
+        let shown: Vec<&Vec<Styled>> = (s.top..n.min(s.top + h)).filter_map(|r| s.rows.get(r)).collect();
+        let mut widths: Vec<usize> = (0..cols.len())
+            .map(|c| {
+                let cells = shown.iter().filter_map(|r| r.get(c)).map(|l| l.iter().map(|r| r.text.width()).sum::<usize>());
+                cells.chain([cols[c].width() + 2]).max().unwrap_or(1).clamp(1, 40)
+            })
+            .collect();
+        if let Some(last) = widths.last_mut() {
+            *last = (*last).max(area.width as usize);
+        }
+        let mut x = area.x;
+        for (c, name) in cols.iter().enumerate().skip(left) {
+            if x >= area.right() {
+                break;
+            }
+            let arrow = match sorted {
+                Some((sc, d)) if sc as usize == c => if d { " ▼" } else { " ▲" },
+                _ => "",
+            };
+            let w = widths[c].min(area.right().saturating_sub(x) as usize);
+            buf.set_stringn(x, area.y, fit(&format!("{name}{arrow}"), w), w, pen.header);
+            x += w as u16 + 1;
+        }
+        for (i, row) in (s.top..n.min(s.top + h)).enumerate() {
+            let y = area.y + 1 + i as u16;
+            let mark = s.marks.get(&Target::Row(row)).copied().unwrap_or_default();
+            let st = pen.row(focused && row == s.cursor, mark);
+            buf.set_stringn(area.x, y, " ".repeat(area.width as usize), area.width as usize, st);
+            let cells = s.rows.get(row);
+            let mut x = area.x;
+            for (c, w) in widths.iter().enumerate().skip(left) {
+                if x >= area.right() {
+                    break;
+                }
+                let w = (*w).min(area.right().saturating_sub(x) as usize);
+                let line = cells.and_then(|r| r.get(c)).cloned().unwrap_or_else(|| if cells.is_none() { vec![Run { text: "…".into(), ..Run::default() }] } else { vec![] });
+                put(buf, x, y, &pen.cells(&line), w, st);
+                x += w as u16 + 1;
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_tree(&mut self, buf: &mut Buffer, pen: &Pen, id: u32, rev: u32, cols: &[String], roots: u64, area: Rect, focused: bool) {
+        let h = area.height.saturating_sub(1) as u64;
+        let s = self.state(id, rev);
+        s.page = h;
+        let n = tree_rows(s, roots);
+        keep_in_sight(s, n);
+        let rows = flatten(s, roots, s.top, h as usize);
+        // What is missing, by parent: one fetch each, of the range on screen and a margin.
+        let mut need: HashMap<Option<u64>, (u64, u64, u64)> = HashMap::new();
+        for &(parent, index, _) in &rows {
+            if s.kids.get(&parent).is_some_and(|w| w.covers(&(index..index + 1))) {
+                continue;
+            }
+            let count = if parent.is_none() { roots } else { s.open.get(&parent.unwrap_or_default()).map_or(0, |o| o.2) };
+            let e = need.entry(parent).or_insert((index, index + 1, count));
+            e.0 = e.0.min(index);
+            e.1 = e.1.max(index + 1);
+        }
+        for (parent, (a, b, count)) in need {
+            let want = window(a, b - a, count, pv::MAX_NODES);
+            let asked = want.clone();
+            if let Some(c) = self.fetch(id, rev, Want::Children(parent, want)) {
+                let s = self.state(id, rev);
+                // A node's count as it came: an open node keeps the rows it said it has.
+                s.kids.insert(parent, Window::new(asked, c.nodes));
+                // Marks of every parent's nodes, kept to a bound.
+                if s.marks.len() > MOST_ITEMS {
+                    s.marks.clear();
+                }
+                s.marks.extend(c.marks);
+            } else {
+                return;
+            }
+        }
+        let s = self.state(id, rev);
+        let label_w = (area.width as usize).saturating_sub(cols.len().saturating_mul(12)).max(area.width as usize / 2);
+        // The columns that fit beside the label, each 12 wide.
+        let fits = (area.width as usize).saturating_sub(label_w) / 12;
+        let col_x = |c: usize| area.x + (label_w + c * 12) as u16;
+        buf.set_stringn(area.x, area.y, fit("", label_w), label_w, pen.header);
+        for (c, name) in cols.iter().take(fits).enumerate() {
+            let x = col_x(c);
+            {
+                buf.set_stringn(x, area.y, fit(&format!(" {name}"), 12), area.right().saturating_sub(x) as usize, pen.header);
+            }
+        }
+        for (i, &(parent, index, depth)) in rows.iter().enumerate() {
+            let y = area.y + 1 + i as u16;
+            let row = s.top + i as u64;
+            let node = s.kids.get(&parent).and_then(|w| w.get(index));
+            let mark = node.and_then(|n| s.marks.get(&Target::Node(n.id))).copied().unwrap_or_default();
+            let st = pen.row(focused && row == s.cursor, mark);
+            buf.set_stringn(area.x, y, " ".repeat(area.width as usize), area.width as usize, st);
+            let Some(node) = node else {
+                buf.set_stringn(area.x, y, "…", 1, st);
+                continue;
+            };
+            let sign = match (node.children > 0, s.open.contains_key(&node.id)) {
+                (false, _) => "  ",
+                (true, false) => "▸ ",
+                (true, true) => "▾ ",
+            };
+            let indent = format!("{}{sign}", "  ".repeat(depth.min(32)));
+            let mut cells: Vec<(char, Style)> = indent.chars().map(|c| (c, st)).collect();
+            cells.extend(pen.cells(&node.label));
+            put(buf, area.x, y, &cells, label_w, st);
+            for (c, v) in node.cells.iter().take(cols.len().min(fits)).enumerate() {
+                let x = col_x(c);
+                {
+                    let text = format!("{:>11}", printable(v));
+                    buf.set_stringn(x, y, fit(&format!(" {text}"), 12), area.right().saturating_sub(x) as usize, st);
+                }
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_timeline(&mut self, buf: &mut Buffer, pen: &Pen, id: u32, rev: u32, n: u64, current: u64, area: Rect, focused: bool) {
+        let h = area.height as u64;
+        let s = self.state(id, rev);
+        s.page = h;
+        s.cursor = current.min(n.saturating_sub(1));
+        keep_in_sight(s, n);
+        if !s.lines.covers(&shown(s, h, n)) {
+            let want = window(s.top, h, n, pv::MAX_LINES);
+            if let Some(c) = self.fetch(id, rev, Want::Lines(want.clone())) {
+                self.state(id, rev).lines = Window::new(want, c.lines);
+            }
+        }
+        let s = self.state(id, rev);
+        for (i, step) in (s.top..n.min(s.top + h)).enumerate() {
+            let cur = step == current;
+            let st = match (cur, focused) {
+                (true, true) => pen.cursor,
+                (true, false) => pen.marked,
+                _ => pen.base,
+            };
+            let mut cells: Vec<(char, Style)> = format!("{:>5} ", step + 1).chars().map(|c| (c, if cur { st } else { pen.dim })).collect();
+            cells.extend(pen.cells(&s.lines.get(step).cloned().unwrap_or_default()));
+            put(buf, area.x, area.y + i as u16, &cells, area.width as usize, st);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_picture(&mut self, buf: &mut Buffer, pen: &Pen, id: u32, rev: u32, size: (u32, u32), source: &PictureSource, alt: &str, regions: &[Region], area: Rect, focused: bool) {
+        let tip_row = u16::from(!regions.is_empty());
+        let pic_area = Rect { height: area.height.saturating_sub(tip_row), ..area };
+        if self.state(id, rev).picture.is_none() {
+            // A fetch that failed is tried again on the next draw; only what does not decode
+            // is kept as no picture.
+            let Ok(image) = self.decode(id, rev, size, source) else { return };
+            // Kept no larger than a terminal shows.
+            let image = image.map(|i| if i.width() > KEEP || i.height() > KEEP { fit_pixels(&i, KEEP, KEEP) } else { i });
+            self.state(id, rev).picture = Some(Picture { image, drawn: None });
+        }
+        // Kitty's or sixel pictures where the terminal shows them, unless a dialog covers them
+        // or the picture has parts to pick (marked on the half blocks).
+        // Taken out only while it draws (the borrow of the picture's state), and always put back:
+        // dropping it would take its pictures out of the terminal.
+        if !self.covered && regions.is_empty()
+            && let Some(mut g) = self.gfx.take()
+        {
+            let s = self.state(id, rev);
+            let drawn = match s.picture.as_ref().and_then(|p| p.image.as_ref()) {
+                Some(img) => {
+                    let key = u64::from(rev) << 32 | u64::from(img.width()) << 16 | u64::from(img.height());
+                    g.image(buf, id, key, img, pic_area, pen.base.bg.unwrap_or(Color::Reset))
+                }
+                None => false,
+            };
+            self.gfx = Some(g);
+            if drawn {
+                return;
+            }
+        }
+        let s = self.state(id, rev);
+        let Some(pic) = s.picture.as_mut() else { return };
+        let Some(img) = &pic.image else {
+            let text = t!("preview.no_picture", "alt" => alt);
+            return Paragraph::new(text).style(pen.dim).wrap(Wrap { trim: false }).render_into(area, buf);
+        };
+        let (w, h) = (pic_area.width, pic_area.height);
+        if pic.drawn.as_ref().is_none_or(|(at, _)| *at != (w, h)) {
+            pic.drawn = Some(((w, h), fit_pixels(img, u32::from(w), u32::from(h) * 2)));
+        }
+        let Some((_, small)) = &pic.drawn else { return };
+        let (pw, ph) = small.dimensions();
+        let ox = pic_area.x + (w.saturating_sub(pw as u16)) / 2;
+        for cy in 0..ph.div_ceil(2) {
+            for cx in 0..pw {
+                let top = small.get_pixel(cx, cy * 2);
+                let bottom = if cy * 2 + 1 < ph { *small.get_pixel(cx, cy * 2 + 1) } else { image::Rgba([0, 0, 0, 0]) };
+                let colour = |p: &image::Rgba<u8>, under: Color| if p[3] < 128 { under } else { Color::Rgb(p[0], p[1], p[2]) };
+                let under = pen.base.bg.unwrap_or(Color::Reset);
+                if let Some(cell) = buf.cell_mut((ox + cx as u16, pic_area.y + cy as u16)) {
+                    cell.set_char('▀').set_fg(colour(top, under)).set_bg(colour(&bottom, under));
+                }
+            }
+        }
+        // The region under the cursor, reversed, and its tip under the picture.
+        if focused && !regions.is_empty() {
+            let r = &regions[s.x.min(regions.len() as u32 - 1) as usize];
+            let (iw, ih) = (size.0.max(1) as u64, size.1.max(1) as u64);
+            let sx = |x: u32| ox as u64 + x as u64 * pw as u64 / iw;
+            let sy = |y: u32| pic_area.y as u64 + y as u64 * ph as u64 / ih / 2;
+            let (x0, y0) = (sx(r.rect.0), sy(r.rect.1));
+            let (x1, y1) = (sx(r.rect.0.saturating_add(r.rect.2)).max(x0 + 1), sy(r.rect.1.saturating_add(r.rect.3)).max(y0 + 1));
+            for y in y0..y1.min(pic_area.bottom() as u64) {
+                for x in x0..x1.min(pic_area.right() as u64) {
+                    if let Some(cell) = buf.cell_mut((x as u16, y as u16)) {
+                        cell.modifier.insert(Modifier::REVERSED);
+                    }
+                }
+            }
+            buf.set_stringn(area.x, area.bottom() - 1, fit(&r.tip, area.width as usize), area.width as usize, pen.marked);
+        }
+    }
+
+    /// A picture's pixels: a range of a file decoded here, or the session's PNG tiles. None
+    /// for what does not decode; an error when a fetch failed (try again later).
+    fn decode(&mut self, id: u32, rev: u32, size: (u32, u32), source: &PictureSource) -> Result<Option<image::RgbaImage>, ()> {
+        match source {
+            PictureSource::File { file, range, .. } => {
+                let len = range.end.saturating_sub(range.start).min(PICTURE_BYTES);
+                let mut bytes = vec![];
+                let read = self.files.open(*file).and_then(|mut r| {
+                    r.seek(SeekFrom::Start(range.start))?;
+                    r.take(len).read_to_end(&mut bytes)
+                });
+                // An SVG file (a drawing, a GPX map): drawn by resvg, nothing it names read.
+                Ok(read.ok().and_then(|_| decode(&bytes, PICTURE_SIDE).or_else(|| crate::pictures::svg(&bytes, KEEP))))
+            }
+            PictureSource::Tiles(None) => Ok(decode(&self.fetch(id, rev, Want::Tile(0, 0, 0)).ok_or(())?.tile, PICTURE_SIDE)),
+            PictureSource::Tiles(Some(n)) => {
+                let n = (*n).clamp(16, PICTURE_SIDE);
+                let (w, h) = (size.0.clamp(1, PICTURE_SIDE), size.1.clamp(1, PICTURE_SIDE));
+                // The largest level that is at most MOST_TILES tiles and CANVAS pixels a side: the
+                // terminal shows few pixels, and the size is the session's word.
+                let mut level = 0;
+                while level < 14 && ((w >> level).div_ceil(n) * (h >> level).div_ceil(n) > MOST_TILES || (w >> level) > CANVAS || (h >> level) > CANVAS) {
+                    level += 1;
+                }
+                let (lw, lh) = ((w >> level).max(1), (h >> level).max(1));
+                if lw > CANVAS || lh > CANVAS {
+                    return Ok(None);
+                }
+                let mut canvas = image::RgbaImage::new(lw, lh);
+                for row in 0..lh.div_ceil(n) {
+                    for col in 0..lw.div_ceil(n) {
+                        // A tile is n × n at most (and no larger than the canvas): a larger one is
+                        // refused while it is decoded.
+                        let tile = decode(&self.fetch(id, rev, Want::Tile(level, col, row)).ok_or(())?.tile, n.min(CANVAS));
+                        if let Some(t) = tile {
+                            image::imageops::overlay(&mut canvas, &t, i64::from(col * n), i64::from(row * n));
+                        }
+                    }
+                }
+                Ok(Some(canvas))
+            }
+        }
+    }
+}
+
+/// A picture's bytes decoded, at most `side` pixels a side and the limits; none for a kind not
+/// decoded here.
+fn decode(bytes: &[u8], side: u32) -> Option<image::RgbaImage> {
+    // The crates' decoders are other people's code, and the bytes a user's file: a panic is no picture.
+    std::panic::catch_unwind(|| decode_in(bytes, side)).ok().flatten()
+}
+
+fn decode_in(bytes: &[u8], side: u32) -> Option<image::RgbaImage> {
+    let mut r = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(side);
+    limits.max_image_height = Some(side);
+    limits.max_alloc = Some(PICTURE_PIXELS * 4);
+    r.limits(limits);
+    let img = r.decode().ok()?;
+    (img.width() <= side && img.height() <= side && u64::from(img.width()) * u64::from(img.height()) <= PICTURE_PIXELS).then(|| img.to_rgba8())
+}
+
+/// The picture scaled to fit `w` × `h` pixels, its sides in proportion.
+fn fit_pixels(img: &image::RgbaImage, w: u32, h: u32) -> image::RgbaImage {
+    let (iw, ih) = img.dimensions();
+    if iw == 0 || ih == 0 || w == 0 || h == 0 {
+        return image::RgbaImage::new(0, 0);
+    }
+    let scale = (w as f64 / iw as f64).min(h as f64 / ih as f64);
+    let (nw, nh) = (((iw as f64 * scale) as u32).clamp(1, w), ((ih as f64 * scale) as u32).clamp(1, h));
+    image::imageops::thumbnail(img, nw, nh)
+}
+
+/// Whether a block takes the focus (Tab stops at it).
+fn takes_focus(b: &B, view: &View) -> bool {
+    match b {
+        B::Picture { regions, .. } => !part(&view.regions, regions).is_empty(),
+        B::Note { .. } | B::Fields { .. } | B::Media { .. } | B::Web { .. } | B::Split { .. } => false,
+        _ => true,
+    }
+}
+
+/// The items on screen: `h` rows from the top, within `n`.
+/// The parts of line `row` the session marked pickable (`Target::Span`), left to right.
+fn pickable(s: &State, row: u64) -> Vec<u32> {
+    let mut k: Vec<u32> = s.marks.iter().filter_map(|(t, m)| match t {
+        Target::Span(r, k) if *r == row && m.contains(Marks::PICKABLE) => Some(*k),
+        _ => None,
+    }).collect();
+    k.sort_unstable();
+    k
+}
+
+fn shown(s: &State, h: u64, n: u64) -> Range<u64> {
+    s.top.min(n)..s.top.saturating_add(h).min(n)
+}
+
+/// A line's characters cut into rows of `w` columns, wide letters counted as two.
+fn by_columns(cells: &[(char, Style)], w: usize) -> Vec<&[(char, Style)]> {
+    let mut out = vec![];
+    let (mut start, mut col) = (0, 0);
+    for (i, &(c, _)) in cells.iter().enumerate() {
+        let cw = unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
+        if col + cw > w && i > start {
+            out.push(&cells[start..i]);
+            (start, col) = (i, 0);
+        }
+        col += cw;
+    }
+    out.push(&cells[start..]);
+    out
+}
+
+/// The range of items to fetch for `h` rows from `top`: a screen before and after as a margin,
+/// `most` at most, within `n`.
+fn window(top: u64, h: u64, n: u64, most: u64) -> Range<u64> {
+    let h = h.max(1);
+    let a = top.saturating_sub(h).min(n);
+    let b = top.saturating_add(h.saturating_mul(2)).min(n).min(a.saturating_add(most));
+    a..b
+}
+
+/// Up, Down, Page Up, Page Down, Home and End on rows: the cursor moves, the rows follow it.
+fn rows_key(s: &mut State, code: KeyCode, n: u64) {
+    let last = n.saturating_sub(1);
+    let page = s.page.max(1);
+    s.cursor = match code {
+        KeyCode::Up => s.cursor.saturating_sub(1),
+        KeyCode::Down => s.cursor.saturating_add(1).min(last),
+        KeyCode::PageUp => s.cursor.saturating_sub(page),
+        KeyCode::PageDown => s.cursor.saturating_add(page).min(last),
+        KeyCode::Home => 0,
+        KeyCode::End => last,
+        _ => return,
+    };
+    keep_in_sight(s, n);
+}
+
+fn keep_in_sight(s: &mut State, n: u64) {
+    let page = s.page.max(1);
+    s.cursor = s.cursor.min(n.saturating_sub(1));
+    if s.cursor < s.top {
+        s.top = s.cursor;
+    } else if s.cursor >= s.top.saturating_add(page) {
+        s.top = s.cursor + 1 - page;
+    }
+    s.top = s.top.min(n.saturating_sub(page.min(n)));
+}
+
+// ---------------------------------------------------------------- trees
+
+/// The rows a node's open children add below it, its own children counted.
+fn below(s: &State, node: u64, count: u64, depth: usize) -> u64 {
+    if depth > 64 {
+        return count;
+    }
+    s.open.iter().filter(|(_, (p, _, _))| *p == Some(node)).fold(count, |n, (&id, &(_, _, c))| n.saturating_add(below(s, id, c, depth + 1)))
+}
+
+/// All the rows of a tree: its roots and the children of every open node.
+fn tree_rows(s: &State, roots: u64) -> u64 {
+    s.open.iter().filter(|(_, (p, _, _))| p.is_none()).fold(roots, |n, (&id, &(_, _, c))| n.saturating_add(below(s, id, c, 0)))
+}
+
+/// The open children of `parent`, by their index.
+fn open_under(s: &State, parent: Option<u64>) -> Vec<(u64, u64, u64)> {
+    let mut v: Vec<(u64, u64, u64)> = s.open.iter().filter(|(_, (p, _, _))| *p == parent).map(|(&id, &(_, i, c))| (i, id, c)).collect();
+    v.sort_unstable();
+    v
+}
+
+/// The rows from `top`, `n` of them, each as (parent, index under it, depth), without reading
+/// the rows above: whole stretches with no open node are skipped.
+fn flatten(s: &State, roots: u64, top: u64, n: usize) -> Vec<(Option<u64>, u64, usize)> {
+    let mut out = vec![];
+    let mut skip = top;
+    walk(s, None, roots, 0, &mut skip, n, &mut out);
+    out
+}
+
+fn walk(s: &State, parent: Option<u64>, count: u64, depth: usize, skip: &mut u64, n: usize, out: &mut Vec<(Option<u64>, u64, usize)>) {
+    if depth > 64 {
+        return;
+    }
+    let mut i = 0;
+    let open = open_under(s, parent);
+    let mut next = open.iter().filter(|o| o.0 < count).peekable();
+    while i < count && out.len() < n {
+        let o = next.peek().copied().copied();
+        // Rows i up to and with the next open node (or to the end).
+        let end = o.map_or(count, |o| o.0 + 1).max(i);
+        let len = end - i;
+        if *skip >= len {
+            *skip -= len;
+        } else {
+            let mut k = i + *skip;
+            *skip = 0;
+            while k < end && out.len() < n {
+                out.push((parent, k, depth));
+                k += 1;
+            }
+        }
+        i = end;
+        if let Some((_, id, c)) = o {
+            next.next();
+            let rows = below(s, id, c, depth + 1);
+            if *skip >= rows {
+                *skip -= rows;
+            } else {
+                walk(s, Some(id), c, depth + 1, skip, n, out);
+            }
+        }
+    }
+}
+
+/// The row of a tree node at `index` under `parent`: the rows before it, counted from the
+/// open nodes, none read.
+fn row_of(s: &State, parent: Option<u64>, index: u64) -> u64 {
+    let mut row = 0u64;
+    let (mut parent, mut index) = (parent, index);
+    for _ in 0..=64 {
+        // The siblings before it, and what their open children add.
+        let before = open_under(s, parent).into_iter().filter(|o| o.0 < index).fold(index, |n, (_, id, c)| n.saturating_add(below(s, id, c, 0)));
+        row = row.saturating_add(before);
+        match parent.and_then(|p| s.open.get(&p)) {
+            Some(&(pp, pi, _)) => {
+                row = row.saturating_add(1);
+                (parent, index) = (pp, pi);
+            }
+            None => break,
+        }
+    }
+    row
+}
+
+/// The node on a row: its parent, index and depth.
+fn locate(s: &State, roots: u64, row: u64) -> Option<(Option<u64>, u64, usize)> {
+    flatten(s, roots, row, 1).into_iter().next()
+}
+
+// ---------------------------------------------------------------- grids
+
+struct GridView<'a> {
+    on: GridOn,
+    w: u32,
+    h: u32,
+    cells: &'a [(String, Marks, Tint)],
+    columns: &'a [String],
+    rows: &'a [String],
+    arrows: &'a [Arrow],
+}
+
+
+/// A symbol as the terminal draws it: the families it knows in their art, any other as its code.
+pub fn symbol(s: &str) -> String {
+    let (family, code) = s.split_once(':').unwrap_or(("text", s));
+    let chess = |c: char| match c.to_ascii_uppercase() {
+        'K' => "♚",
+        'Q' => "♛",
+        'R' => "♜",
+        'B' => "♝",
+        'N' => "♞",
+        'P' => "♟",
+        _ => "?",
+    };
+    let mut cs = code.chars();
+    match (family, cs.next(), cs.next()) {
+        ("chess", Some('w' | 'b'), Some(p)) => chess(p).to_string(),
+        ("go", Some('b'), None) => "●".into(),
+        ("go", Some('w'), None) => "○".into(),
+        ("draughts", Some('w'), Some('K')) => "⛁".into(),
+        ("draughts", Some('b'), Some('K')) => "⛃".into(),
+        ("draughts", Some('w'), _) => "⛀".into(),
+        ("draughts", Some('b'), _) => "⛂".into(),
+        _ => printable(code).into_owned(),
+    }
+}
+
+/// An option of a question as shown: a symbol drawn, then its name.
+fn symbol_label(o: &str) -> String {
+    match o.split_once(':') {
+        Some(("chess" | "go" | "draughts", _)) => format!("{} {o}", symbol(o)),
+        _ => o.to_string(),
+    }
+}
+
+/// White's pieces light, Black's dark, whatever the square.
+fn side(s: &str) -> Option<bool> {
+    let (family, code) = s.split_once(':')?;
+    matches!(family, "chess" | "draughts" | "go").then(|| code.starts_with('w'))
+}
+
+fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), focused: bool, area: Rect) {
+    let label_w = g.rows.iter().map(|r| r.width()).max().unwrap_or(0).min(4) as u16;
+    let board = g.cells.iter().any(|(s, _, _)| s.starts_with("chess:") || s.starts_with("draughts:"));
+    let cw: u16 = if g.on == GridOn::Points { 2 } else { 3 };
+    let x0 = area.x + label_w + u16::from(label_w > 0);
+    let y0 = area.y + u16::from(!g.columns.is_empty());
+    for (c, l) in g.columns.iter().take(g.w as usize).enumerate() {
+        let x = x0 + c as u16 * cw;
+        if x < area.right() {
+            buf.set_stringn(x, area.y, fit(&format!("{:^w$}", printable(l), w = cw as usize), cw as usize), area.right().saturating_sub(x) as usize, pen.dim);
+        }
+    }
+    for r in 0..g.h {
+        let y = y0 + r as u16;
+        if y >= area.bottom() {
+            break;
+        }
+        if let Some(l) = g.rows.get(r as usize) {
+            buf.set_stringn(area.x, y, fit(l, label_w as usize), label_w as usize, pen.dim);
+        }
+        for c in 0..g.w {
+            let x = x0 + c as u16 * cw;
+            if x + cw > area.right() {
+                break;
+            }
+            let (sym, marks, tint) = g.cells.get((r * g.w + c) as usize).cloned().unwrap_or_default();
+            let square = if board { if (r + c) % 2 == 0 { pen.light } else { pen.dark } } else { pen.base.bg.unwrap_or(Color::Reset) };
+            // A tint is drawn under the thing, mixed with the square so the piece stays readable.
+            let mut st = pen.base.bg(pen.tint(tint).map_or(square, |t| mix(t, square)));
+            if marks.contains(Marks::LAST) {
+                st = st.patch(pen.marked);
+            }
+            if marks.contains(Marks::SELECTED) {
+                st = st.patch(pen.cursor);
+            }
+            if marks.contains(Marks::HIT) {
+                st = st.patch(pen.hit);
+            }
+            if marks.contains(Marks::ALERT) {
+                st = st.fg(pen.alert);
+            }
+            if let Some(white) = side(&sym) {
+                st = st.fg(if white { Color::Rgb(0xf4, 0xf1, 0xea) } else { Color::Rgb(0x16, 0x16, 0x16) }).add_modifier(Modifier::BOLD);
+            }
+            let mut shown = if sym.is_empty() {
+                match g.on {
+                    GridOn::Points => "┼".to_string(),
+                    GridOn::Cells => String::new(),
+                }
+            } else {
+                symbol(&sym)
+            };
+            if shown.is_empty() && marks.contains(Marks::TARGET) {
+                shown = "·".into();
+            } else if marks.contains(Marks::TARGET) {
+                st = st.add_modifier(Modifier::UNDERLINED);
+            }
+            if focused && cursor == (c, r) {
+                st = st.add_modifier(Modifier::REVERSED);
+            }
+            let text = match g.on {
+                GridOn::Points => fit(&shown, 1) + if c + 1 < g.w { "─" } else { " " },
+                GridOn::Cells => format!("{:^3}", fit(&shown, 1).trim_end()),
+            };
+            buf.set_stringn(x, y, &text, cw as usize, st);
+        }
+    }
+    // Arrows as words under the grid: from and to by their labels.
+    if !g.arrows.is_empty() {
+        let name = |(c, r): (u32, u32)| format!("{}{}", g.columns.get(c as usize).map_or(c.to_string(), |s| s.clone()), g.rows.get(r as usize).map_or(r.to_string(), |s| s.clone()));
+        // Each in its tint (the faint colour without one).
+        let y = y0.saturating_add(g.h as u16 + 1);
+        let mut x = area.x;
+        for a in g.arrows.iter().take(16) {
+            if y >= area.bottom() || x >= area.right() {
+                break;
+            }
+            let st = pen.tint(a.tint).map_or(pen.dim, |t| pen.base.fg(t).add_modifier(Modifier::BOLD));
+            let text = format!("{}→{}", name(a.from), name(a.to));
+            x = buf.set_stringn(x, y, &text, area.right().saturating_sub(x) as usize, st).0.saturating_add(2);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- styles
+
+/// The theme as the blocks use it.
+struct Pen {
+    base: Style,
+    dim: Style,
+    header: Style,
+    cursor: Style,
+    marked: Style,
+    hit: Style,
+    accent: Style,
+    alert: Color,
+    light: Color,
+    dark: Color,
+    tints: [Option<Color>; 4],
+    roles: [Style; 17],
+}
+
+impl Pen {
+    fn new(theme: &Theme) -> Pen {
+        let base = sty(&theme.panel);
+        let fg = |s: &coxswain_core::config::Style| sty(s).fg.map_or(base, |c| base.fg(c));
+        let dim = faint(theme).bg(base.bg.unwrap_or(Color::Reset));
+        let alert = sty(&theme.git_deleted).fg.unwrap_or(Color::Red);
+        let roles = [
+            base,                                                          // Plain
+            sty(&theme.header).bg(base.bg.unwrap_or(Color::Reset)),        // Heading
+            dim,                                                           // Dim
+            base.add_modifier(Modifier::BOLD),                             // Strong
+            base.add_modifier(Modifier::ITALIC),                           // Emphasis
+            fg(&theme.executable),                                         // Code
+            fg(&theme.symlink).add_modifier(Modifier::UNDERLINED),         // Link
+            fg(&theme.symlink),                                            // Keyword
+            fg(&theme.git_added),                                          // String
+            fg(&theme.search_hit),                                         // Number
+            dim.add_modifier(Modifier::ITALIC),                            // Comment
+            fg(&theme.git_added),                                          // Added
+            fg(&theme.git_deleted),                                        // Removed
+            fg(&theme.git_modified),                                       // Changed
+            sty(&theme.search_hit),                                        // Match
+            fg(&theme.git_modified).add_modifier(Modifier::BOLD),          // Warning
+            base.fg(alert).add_modifier(Modifier::BOLD),                   // Error
+        ];
+        Pen {
+            base,
+            dim,
+            header: sty(&theme.header).bg(base.bg.unwrap_or(Color::Reset)),
+            cursor: sty(&theme.cursor),
+            marked: sty(&theme.marked),
+            hit: sty(&theme.search_hit),
+            accent: sty(&theme.accent).bg(base.bg.unwrap_or(Color::Reset)),
+            alert,
+            // A board's squares: the brown board, in every build (the games module's own colours
+            // follow the theme, and are not in a build without it).
+            tints: [
+                sty(&theme.git_added).fg.or(Some(Color::Green)),
+                sty(&theme.git_deleted).fg.or(Some(Color::Red)),
+                sty(&theme.git_modified).fg.or(Some(Color::Yellow)),
+                // No slot of every theme is blue: a mid blue, which still shows on Classic blue.
+                Some(Color::Rgb(0x3c, 0x78, 0xdc)),
+            ],
+            light: Color::Rgb(0xf0, 0xd9, 0xb5),
+            dark: Color::Rgb(0xb5, 0x88, 0x63),
+            roles,
+        }
+    }
+
+    /// A tint's colour: the theme's own green, red and yellow (its git colours) and a blue, so
+    /// it reads in the theme; none for no tint.
+    fn tint(&self, t: Tint) -> Option<Color> {
+        match t {
+            Tint::None => None,
+            Tint::Green => self.tints[0],
+            Tint::Red => self.tints[1],
+            Tint::Yellow => self.tints[2],
+            Tint::Blue => self.tints[3],
+        }
+    }
+
+    fn role(&self, r: Role) -> Style {
+        self.roles[r as usize]
+    }
+
+    fn line(&self, l: &Styled) -> Line<'static> {
+        Line::from(l.iter().map(|r| Span::styled(printable(&r.text).into_owned(), self.role(r.role))).collect::<Vec<_>>())
+    }
+
+    /// A line's characters, each with its style; control characters as `?`.
+    fn cells(&self, l: &Styled) -> Vec<(char, Style)> {
+        l.iter().flat_map(|r| printable(&r.text).chars().map(|c| (c, self.role(r.role))).collect::<Vec<_>>()).collect()
+    }
+
+    /// A row's style: the cursor's when on it, else by its marks.
+    fn row(&self, cursor: bool, marks: Marks) -> Style {
+        if cursor {
+            self.cursor
+        } else if marks.contains(Marks::SELECTED) {
+            self.marked
+        } else if marks.contains(Marks::HIT) {
+            self.base.patch(self.hit)
+        } else if marks.contains(Marks::ALERT) {
+            self.base.fg(self.alert)
+        } else {
+            self.base
+        }
+    }
+}
+
+fn role_of_slot(slot: Option<&str>) -> Role {
+    match slot {
+        Some("hidden") => Role::Comment,
+        Some("git_added") => Role::String,
+        Some("search_hit") => Role::Number,
+        Some("symlink") => Role::Keyword,
+        Some("directory" | "git_modified" | "git_renamed") => Role::Code,
+        Some("git_deleted") => Role::Removed,
+        _ => Role::Plain,
+    }
+}
+
+fn plain(l: &Styled) -> String {
+    l.iter().map(|r| r.text.as_str()).collect()
+}
+
+fn printable(s: &str) -> std::borrow::Cow<'_, str> {
+    crate::ui::printable(s)
+}
+
+/// Half of `a` over half of `b`: a tint on a square, both still seen. A colour that is not RGB
+/// (a terminal's named colour) is taken as it is.
+fn mix(a: Color, b: Color) -> Color {
+    match (a, b) {
+        (Color::Rgb(r1, g1, b1), Color::Rgb(r2, g2, b2)) => Color::Rgb(((r1 as u16 + r2 as u16) / 2) as u8, ((g1 as u16 + g2 as u16) / 2) as u8, ((b1 as u16 + b2 as u16) / 2) as u8),
+        (a, _) => a,
+    }
+}
+
+/// Characters into `w` columns from `x`, the rest of the columns in `fill`'s style; a row
+/// highlighted keeps its background under the characters.
+fn put(buf: &mut Buffer, x: u16, y: u16, cells: &[(char, Style)], w: usize, fill: Style) {
+    let mut col = 0;
+    let row_bg = fill.bg;
+    for &(c, st) in cells {
+        let cw = unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
+        if cw == 0 {
+            continue;
+        }
+        if col + cw > w {
+            break;
+        }
+        let st = if fill != Style::default() && row_bg.is_some() && fill.bg != st.bg { st.bg(row_bg.unwrap_or(Color::Reset)) } else { st };
+        let st = if fill.add_modifier.contains(Modifier::REVERSED) { st.add_modifier(Modifier::REVERSED) } else { st };
+        buf.set_stringn(x + col as u16, y, c.to_string(), cw, st);
+        col += cw;
+    }
+    if col < w {
+        buf.set_stringn(x + col as u16, y, " ".repeat(w - col), w - col, fill);
+    }
+}
+
+/// A widget drawn straight into a buffer.
+trait Draw {
+    fn render_into(self, area: Rect, buf: &mut Buffer);
+}
+
+impl Draw for Paragraph<'_> {
+    fn render_into(self, area: Rect, buf: &mut Buffer) {
+        ratatui::widgets::Widget::render(self, area, buf);
+    }
+}
+
+mod worker;
+pub use worker::Worker;
+
+#[cfg(test)]
+mod tests;

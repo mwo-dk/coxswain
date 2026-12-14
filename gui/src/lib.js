@@ -326,7 +326,7 @@ export const setDiskEndings = (all) => (disk.all = all);
 export const diskName = (name) => !!endingOf(disk.all, name);
 /** A disk image by its name alone. */
 export const diskSure = (name) => diskName(name) && !/\.(vhd|img)$/i.test(name);
-/** The `.vhd` and `.img` files the preview found to be disk images (`disk_image_facts`). */
+/** The `.vhd` and `.img` files the preview found to be disk images (`preview::archive`, through the preview door). */
 export const diskSeen = new Set();
 /** `name` with its archive ending (.tar.gz whole) swapped for `ending`, or `ending` added. */
 export const withEnding = (name, ending) => name.slice(0, name.length - (endingOf(archive.all, name)?.length ?? 0)) + ending;
@@ -383,7 +383,9 @@ export function viewEnd(layout, i) {
  *  list, the BOM tree): "theirs" when it is not in one or is a function key, "panels" for Esc,
  *  which gives the keys back to the panels (blurring the view), "view" for the rest. */
 export function keyOwner(el, k) {
-  if (!el?.closest?.(".bom-keys, .chess-keys, .log-keys") || /^F\d+$/.test(k)) return "theirs";
+  // Function keys with any modifier (Shift+F10 opens the action menu) and the menu key are the
+  // app's everywhere.
+  if (!el?.closest?.(".chess-keys, .log-keys, .block-keys") || /(^|\+)F\d+$/.test(k) || k === "Menu") return "theirs";
   return k === "Esc" ? "panels" : "view";
 }
 

@@ -9,10 +9,14 @@
   import { invoke, convertFileSrc, basename, isOldPicture } from "./lib.js";
   import { t, tn } from "./i18n.svelte.js";
   import { hljs } from "./hl.js";
+  import { whereChoices, placeFor } from "./blocks.js";
 
   const m = ui.modal;
   const ROW = 20;
-  const names = [basename(m.left), basename(m.right)];
+  /** A preview's proposed change (Blocks.svelte): `{ id, ask, name, done }`. Read only here;
+   *  F2 is Save, Esc Discard, and the preview hears which. */
+  const pr = m.proposal ?? null;
+  const names = [basename(m.left), pr ? pr.name : basename(m.right)];
 
   let kind = $state(null);
   let st = $state({ percent: 0, ready: false });
@@ -184,7 +188,32 @@
     if ((await save()) && !m.quitAfter) close();
   }
 
-  m.key = (k, act) => {
+  /** Save or Discard of the proposed change; the preview takes what follows. */
+  let deciding = false;
+  /** A new file from a file inside an archive: where it goes, "beside", "folder" or "inside". */
+  let where = $state("beside");
+  let folder = $state("");
+  async function decide(save) {
+    if (deciding) return;
+    if (save && pr.archived && where === "folder" && !folder.trim()) return void (said = t("chess.save_folder_bad"));
+    deciding = true;
+    const place = placeFor(pr.archived, where, folder);
+    const r = await invoke("preview_decide", { id: pr.id, save, nonce: pr.nonce, place }).catch((e) => ({ next: "same", said: String(e) }));
+    clearTimeout(timer);
+    invoke("compare_close");
+    ui.modal = null;
+    pr.done(r);
+  }
+
+  m.key = (k, act, e) => {
+    if (pr) {
+      // Typing a folder: the field takes its keys; only F2, Ctrl+S and Esc are the window's.
+      if (e?.target?.tagName === "INPUT" && e.target.type === "text" && !["Esc", "F2", "Ctrl+s"].includes(k)) return false;
+      if (k === "Esc" || act === "quit") return decide(false), true;
+      if (k === "F2" || k === "Ctrl+s") return decide(true), true;
+      // Read only: nothing taken over, undone or saved from here.
+      if (k === "Alt+Right" || k === "Alt+Left" || k === "Ctrl+z") return true;
+    }
     if (k === "Esc") return asking ? cancelAsk() : tryClose(), true;
     if (act === "quit") return tryClose(), true;
     const keys = {
@@ -245,7 +274,7 @@
         <button onclick={() => setView(view === "split" ? "inline" : "split")}>{t(view === "split" ? "compare.inline" : "compare.side_by_side")} <kbd>V</kbd></button>
         <label><input type="checkbox" checked={options.whitespace} onchange={() => setOption("whitespace")} />{t("compare.spaces")}</label>
         <label><input type="checkbox" checked={options.case} onchange={() => setOption("case")} />{t("compare.case")}</label>
-        {#if kind === "text"}
+        {#if kind === "text" && !pr}
           <button disabled={!st.summary?.editable?.[1]} onclick={() => take(0)}>{t("compare.to_right")} <kbd>Alt+→</kbd></button>
           <button disabled={!st.summary?.editable?.[0]} onclick={() => take(1)}>{t("compare.to_left")} <kbd>Alt+←</kbd></button>
           <button onclick={undo}>{t("compare.undo")} <kbd>Ctrl+Z</kbd></button>
@@ -259,7 +288,12 @@
           <button class:primary={pic === id} onclick={() => (pic = id)}>{t(label)}</button>
         {/each}
       {/if}
-      <button onclick={() => tryClose()}>{t("common.close")} <kbd>Esc</kbd></button>
+      {#if pr}
+        <button class="primary" onclick={() => decide(true)}>{t("preview.save")} <kbd>F2</kbd></button>
+        <button class="danger" onclick={() => decide(false)}>{t("preview.discard")} <kbd>Esc</kbd></button>
+      {:else}
+        <button onclick={() => tryClose()}>{t("common.close")} <kbd>Esc</kbd></button>
+      {/if}
     </span>
   </header>
 
@@ -324,7 +358,19 @@
     </div>
   {/if}
 
-  {#if asking === "close"}
+  {#if pr}
+    <div class="ask">
+      <span>{pr.ask}</span>
+      {#if pr.archived}
+        {#each whereChoices(pr.archived) as w}
+          <label><input type="radio" bind:group={where} value={w} />{t(`chess.save_ask_${w}`, { archive: pr.archived.archive })}</label>
+          {#if w === "folder" && where === "folder"}<input type="text" bind:value={folder} aria-label={t("chess.save_ask_folder")} placeholder="~/" />{/if}
+        {/each}
+      {/if}
+      <button class="primary" onclick={() => decide(true)}>{t("preview.save")}</button>
+      <button class="danger" onclick={() => decide(false)}>{t("preview.discard")}</button>
+    </div>
+  {:else if asking === "close"}
     <div class="ask">
       <span>{t("compare.ask_close_gui")}</span>
       <button class="primary" onclick={saveAndClose}>{t("compare.save")}</button>
@@ -340,7 +386,7 @@
   {/if}
   <footer>
     <span class="said">{said}</span>
-    {#if kind === "text" || kind === "document"}<span class="keys">{t("compare.keys_gui")}</span>{/if}
+    {#if pr}<span class="keys">{t("propose.keys_gui")}</span>{:else if kind === "text" || kind === "document"}<span class="keys">{t("compare.keys_gui")}</span>{/if}
   </footer>
 </div>
 

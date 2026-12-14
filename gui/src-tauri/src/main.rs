@@ -31,19 +31,15 @@ mod asset;
 #[cfg(any(target_os = "macos", test))]
 mod quit_gate;
 mod attrs;
+mod blocks;
 mod folders_sync;
-#[cfg(feature = "bom")]
-mod bom;
 #[cfg(feature = "games")]
 mod chess;
 mod compare;
 #[cfg(feature = "games")]
 mod go;
-mod logs;
 #[cfg(feature = "plugins")]
 mod plugins;
-#[cfg(feature = "provenance")]
-mod provenance;
 mod convert;
 mod ebook;
 mod preview;
@@ -88,7 +84,7 @@ pub struct Ctx {
     /// Which Ask may still write its answer; a new question or Stop moves it on.
     asking: Arc<std::sync::atomic::AtomicU64>,
     /// What Ctrl+Z undoes, the newest last; for this run.
-    undo: Mutex<History>,
+    pub(crate) undo: Mutex<History>,
     /// The Stop of the file operations started since the last Stop: the one running and those
     /// waiting their turn, which a Stop keeps from starting. Replaced by each Stop.
     job_stop: Mutex<Arc<std::sync::atomic::AtomicBool>>,
@@ -243,7 +239,7 @@ struct UiConfig {
     /// Every archive ending, and those of archives that take a password (`archive::endings`).
     archive_endings: (Vec<&'static str>, Vec<&'static str>),
     /// Every ending a disk image may have (`disk_image::endings`): `.vhd` and `.img` are checked
-    /// with `disk_image_facts` before they are taken for one.
+    /// by the preview (`preview::archive`) before they are taken for one.
     disk_endings: Vec<&'static str>,
     /// The endings of the old pictures the core reads (`pictures::endings`), without the dot.
     picture_endings: Vec<&'static str>,
@@ -2253,14 +2249,6 @@ fn code_language(path: String, head: String) -> Option<&'static str> {
 
 // ---------------------------------------------------------------- archives
 
-#[derive(Serialize)]
-struct ArchiveListing {
-    entries: Vec<coxswain_core::archive::ArchiveEntry>,
-    more: bool,
-    /// It is a container image, read-only (`archive::is_image`).
-    image: bool,
-}
-
 /// A preview reads only what is on the disk, or a file the user asked to download: never a file
 /// only in the cloud by itself, whatever the page asks.
 pub(crate) fn here(path: &Path) -> Res<()> {
@@ -2274,49 +2262,8 @@ fn cloud_fetch(path: PathBuf) {
 }
 
 #[tauri::command]
-async fn archive_list(path: PathBuf) -> Res<ArchiveListing> {
-    crate::here(&path)?;
-    let (entries, more, image) = blocking(move || {
-        let (entries, more) = coxswain_core::archive::list(&path, 2000).map_err(|e| e.to_string())?;
-        Ok::<_, String>((entries, more, coxswain_core::archive::is_image(&path)))
-    })
-    .await?;
-    Ok(ArchiveListing { entries, more, image })
-}
-
-#[tauri::command]
 async fn extract(paths: Vec<PathBuf>, base: PathBuf, dest: String, password: Option<String>, ctx: tauri::State<'_, Ctx>) -> Res<Option<String>> {
     job(&ctx, Op::Extract, paths, resolve(&base, &dest), password).await
-}
-
-/// A disk image's facts for the preview, as lines, what can be done with it next, and whether
-/// it opens like a folder now. `None`: no disk image (VHDL source named `.vhd`, any `.img`).
-#[derive(Serialize)]
-struct DiskFacts {
-    lines: Vec<(String, String)>,
-    next: coxswain_core::disk_image::Next,
-    opens: bool,
-    /// Its header was read as a format known here (an `.iso` may be one 7-Zip still reads).
-    known: bool,
-}
-
-#[tauri::command]
-async fn disk_image_facts(path: PathBuf) -> Res<Option<DiskFacts>> {
-    crate::here(&path)?;
-    blocking(move || {
-        let facts = coxswain_core::disk_image::facts(&path);
-        // A .vhd or .img that is none is no disk image (VHDL source); an .iso, .chm … still is.
-        if facts.is_none() && !coxswain_core::disk_image::sure(&path) {
-            return Ok(None);
-        }
-        Ok(Some(DiskFacts {
-            known: facts.is_some(),
-            lines: facts.as_ref().map(coxswain_core::disk_image::lines).unwrap_or_default(),
-            next: coxswain_core::disk_image::next(),
-            opens: coxswain_core::archive::opens(&path),
-        }))
-    })
-    .await
 }
 
 /// What Enter does on the entry at `path` (`enter::enter`), and what the status bar says of it.
@@ -3307,9 +3254,9 @@ fn main() {
             get_config, action_menu, hint, enter_on, hint_once, action_ran, hints_reset, notices, dismiss_notice, find_away, hit_place, changes, read_changes, set_title, quit_asking, quit_cancelled, index_status, index_action, index_service, meaning_status, meaning_action, chat_status, chat_action, meaning_models, meaning_pull, tabs::tab_list, tabs::tab_rows, tabs::tab_sort, tabs::tab_find, tabs::tab_quick, tabs::tab_mark, tabs::tab_pick, tabs::tab_drop, tabs::tab_reset, dir_summary, zfs_facts, bsd_places, clouds, git_status, git_facts, git_last, history_graph, history_server, history_allow, history_forget, git_switch, branch_name, git_new_branch, git_tool, git_tools, terminals, git_config, places, disks, get_state, repos, repo_edit, save_session, save_favorites, set_tags, set_note, get_note, bin_summary, bin_question, bin_restore, bin_delete, bin_empty, bin_finder,
             find, find_read_too, ask, ask_stop, ask_check, meaning_change, setup_probe, setup_probe_url, setup_try, setup_speed, meaning_bench, resolve_path, folder_to_add, copy, rename, delete_plan, delete, bin_open_way, bin_close_way, mkdir, dir_sizes, dir_size_known, rename_plan, rename_shown, rename_typed, rename_apply, replace::replace_plan, replace::replace_apply, replace::replace_progress, replace::replace_stop, attrs::attrs_plan, attrs::attrs_apply, attrs::attrs_progress, attrs::attrs_stop, folders_sync::sync_check, folders_sync::sync_plan, folders_sync::sync_apply, folders_sync::sync_progress, folders_sync::sync_stop, undo, undo_next, open_path, suggest_translation, edit_path, edit_open, edit_save, compare::compare_open, compare::compare_close, compare::compare_state, compare::compare_rows, compare::compare_hex, compare::compare_next, compare::compare_take, compare::compare_undo, compare::compare_save, compare::folders_open, compare::folders_close, compare::folders_state, compare::folders_states, compare::folders_diff_only, compare::folders_ahead, open_keys, open_config_at, scripts_folder,
             plain_error, viewer_detect, module_notice, git_blame, git_line_history, git_lines_cancel, git_lines_here,
-            read_text, code_language, run_command, scripts, run_script, add_user_command, check_update, archive_list, extract, pack, archive_password, archive_has_password, archive_peek, archive_beside, archive_unpack_beside, asset::inside_forget, disk_image_facts, cloud_fetch, properties, set_flags, set_permissions,
-            clip_set, paste, start_drag, drop_keys, watch_dirs, #[cfg(feature = "games")] chess::chess_looks, #[cfg(feature = "games")] chess::chess_rows, #[cfg(feature = "games")] chess::chess_game, #[cfg(feature = "games")] chess::chess_positions, #[cfg(feature = "games")] chess::chess_hit, #[cfg(feature = "games")] chess::chess_close, #[cfg(feature = "games")] chess::chess_book, #[cfg(feature = "games")] chess::chess_is_book, #[cfg(feature = "games")] chess::chess_streams, #[cfg(feature = "games")] chess::chess_sniffed, #[cfg(feature = "games")] chess::chess_moves, #[cfg(feature = "games")] chess::chess_analyse, #[cfg(feature = "games")] chess::chess_remembered, #[cfg(feature = "games")] chess::chess_memory, chess_engines, chess_engine_test, chess_engine_set, chess_engine_config, #[cfg(feature = "games")] chess::chess_save_line, #[cfg(feature = "games")] chess::chess_save_origin, #[cfg(feature = "games")] chess::chess_review, #[cfg(feature = "games")] chess::chess_review_save, #[cfg(feature = "games")] chess::chess_position_games, #[cfg(feature = "games")] chess::chess_index_status, #[cfg(feature = "games")] chess::chess_index, #[cfg(feature = "games")] chess::chess_tree, #[cfg(feature = "games")] chess::chess_tree_move, #[cfg(feature = "games")] go::go_games, #[cfg(feature = "games")] go::go_game, #[cfg(feature = "games")] go::go_position, #[cfg(feature = "games")] go::go_hit, #[cfg(feature = "games")] go::go_close, #[cfg(feature = "plugins")] plugins::plugins_list, #[cfg(feature = "plugins")] plugins::plugin_show, #[cfg(feature = "plugins")] plugins::plugin_install, #[cfg(feature = "plugins")] plugins::plugin_cancel, #[cfg(feature = "plugins")] plugins::plugin_remove, #[cfg(feature = "plugins")] plugins::plugin_choose, #[cfg(feature = "plugins")] plugins::plugin_part, #[cfg(feature = "plugins")] plugins::plugin_claims, #[cfg(feature = "plugins")] plugins::plugin_preview, #[cfg(feature = "plugins")] plugins::plugin_text, #[cfg(feature = "plugins")] plugins::plugins_done, logs::log_open, logs::log_close, logs::log_state, logs::log_rows, logs::log_shape, logs::log_row_of, logs::log_follow, preview::git_diff, #[cfg(feature = "data")] preview::sqlite_info, preview::epub_preview,
-            preview::file_facts, preview::old_picture, preview::comic_pages, preview::module_names, preview::cert_info, #[cfg(feature = "bom")] bom::bom_info, #[cfg(feature = "bom")] bom::bom_node, #[cfg(feature = "bom")] bom::bom_diff, #[cfg(feature = "provenance")] provenance::provenance_info, #[cfg(feature = "provenance")] provenance::provenance_statements, #[cfg(feature = "provenance")] provenance::provenance_subject, #[cfg(feature = "provenance")] provenance::provenance_cancel, #[cfg(feature = "provenance")] provenance::provenance_sources, #[cfg(feature = "provenance")] provenance::provenance_diff, #[cfg(feature = "provenance")] provenance::provenance_bom, preview::mail_preview, preview::plist_xml, convert::preview_engines, convert::preview_cache, convert::clear_preview_cache,
+            read_text, code_language, run_command, scripts, run_script, add_user_command, check_update, extract, pack, archive_password, archive_has_password, archive_peek, archive_beside, archive_unpack_beside, asset::inside_forget, cloud_fetch, properties, set_flags, set_permissions,
+            clip_set, paste, start_drag, drop_keys, watch_dirs, #[cfg(feature = "games")] chess::chess_looks, #[cfg(feature = "games")] chess::chess_rows, #[cfg(feature = "games")] chess::chess_game, #[cfg(feature = "games")] chess::chess_positions, #[cfg(feature = "games")] chess::chess_hit, #[cfg(feature = "games")] chess::chess_close, #[cfg(feature = "games")] chess::chess_book, #[cfg(feature = "games")] chess::chess_is_book, #[cfg(feature = "games")] chess::chess_streams, #[cfg(feature = "games")] chess::chess_sniffed, #[cfg(feature = "games")] chess::chess_moves, #[cfg(feature = "games")] chess::chess_analyse, #[cfg(feature = "games")] chess::chess_remembered, #[cfg(feature = "games")] chess::chess_memory, chess_engines, chess_engine_test, chess_engine_set, chess_engine_config, #[cfg(feature = "games")] chess::chess_save_line, #[cfg(feature = "games")] chess::chess_save_origin, #[cfg(feature = "games")] chess::chess_review, #[cfg(feature = "games")] chess::chess_review_save, #[cfg(feature = "games")] chess::chess_position_games, #[cfg(feature = "games")] chess::chess_index_status, #[cfg(feature = "games")] chess::chess_index, #[cfg(feature = "games")] chess::chess_tree, #[cfg(feature = "games")] chess::chess_tree_move, #[cfg(feature = "games")] go::go_games, #[cfg(feature = "games")] go::go_game, #[cfg(feature = "games")] go::go_position, #[cfg(feature = "games")] go::go_hit, #[cfg(feature = "games")] go::go_close, #[cfg(feature = "plugins")] plugins::plugins_list, #[cfg(feature = "plugins")] plugins::plugin_show, #[cfg(feature = "plugins")] plugins::plugin_install, #[cfg(feature = "plugins")] plugins::plugin_cancel, #[cfg(feature = "plugins")] plugins::plugin_remove, #[cfg(feature = "plugins")] plugins::plugin_choose, #[cfg(feature = "plugins")] plugins::plugin_part, #[cfg(feature = "plugins")] plugins::plugin_claims, #[cfg(feature = "plugins")] plugins::plugin_preview, #[cfg(feature = "plugins")] plugins::plugin_text, #[cfg(feature = "plugins")] plugins::plugins_done, blocks::preview_open, blocks::preview_event, blocks::preview_fetch, blocks::preview_decide, blocks::preview_close, blocks::preview_output, preview::git_diff, preview::epub_preview,
+            preview::file_facts, preview::old_picture, preview::module_names, preview::cert_info, preview::mail_preview, preview::plist_xml, convert::preview_engines, convert::preview_cache, convert::clear_preview_cache,
             job_progress, job_stop, pack_room, convert::convert, convert::preview_tools, convert::preview_with, long_files_change, long_files_choices, convert::preview_sample, set_preview_tool, ebook::ebook_plan, ebook::ebook_run, ebook::ebook_progress, ebook::ebook_stop, convert::pull_image, convert::image_update, convert::remove_image, convert::pull_progress, convert::pull_stop, convert::searchable_plan, convert::searchable_run, convert::searchable_progress, convert::searchable_stop, convert::pdf_scanned, viruses::viruses_plan, viruses::viruses_run, viruses::viruses_progress, viruses::viruses_stop, viruses::viruses_act, viruses::viruses_facts, convert::media_thumbnail, convert::media_plan, convert::media_run, convert::media_progress, convert::media_stop, convert::export_plan, convert::export_run, convert::export_progress, convert::export_stop, convert::drawio_xml, convert::drawio_thumbnail, convert::adoc_blocks, convert::adoc_diagram, convert::gpx_map, dupes_scan,
             dupes_progress, dupes_cancel, space_scan, space_progress, space_cancel, space_view, space_info, space_toward, space_gone, space_close, save_settings, search_status, search_level, guide_seen, nerd_font, copy_text, features, settings_find, open_docs, manual_open, manual_contents, manual_page, manual_follow, manual_search, manual_translator, manual_cached, manual_translate, manual_translate_stop, models_list, models_action, disk_list, disk_clear, own_store, work::sums_algos, work::sums_make, work::sums_verify, work::work_progress, work::work_stop, transcribe_plan, transcribe, transcript, whisper_models, work::split_sizes, work::split_size, work::split_file, work::join_plan, work::join_parts, remote::remote_run, remote::remote_progress, remote::remote_stop, pick_choose, pick_save,
         ]))

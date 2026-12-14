@@ -23,6 +23,9 @@ modules = ["documents", "office", "ebooks", "latex", "html", "diagrams", "opensc
 # Its libraries: PDFs, mails and Outlook messages are read for search, Enter and Make searchable
 # with them too, so a build without it reads none of those.
 documents = ["dep:pdf-extract", "dep:mail-parser", "dep:cfb"]
+# PDF pages drawn as pictures (pure Rust): the terminal app's PDF preview. The desktop app shows
+# PDFs in the platform's viewer and builds without it.
+pdf_pictures = ["documents", "dep:hayro"]
 office = []
 ebooks = []
 latex = []
@@ -36,7 +39,7 @@ media = ["dep:lofty"]
 old_formats = ["dep:jxl-oxide", "image/tiff", "image/tga", "image/pnm", "image/dds", "image/hdr", "image/exr", "image/qoi", "image/ff"]
 geodata = []
 neural_networks = []
-games = ["dep:cozy-chess"]
+games = ["dep:cozy-chess", "dep:bragd-gamefiles"]
 bom = []
 provenance = ["dep:x509-parser"]
 disk_images = []
@@ -73,6 +76,7 @@ quick-xml = "0.42.0"
 mail-parser = { version = "0.11.9", optional = true }
 encoding_rs = "0.8.42"
 pdf-extract = { version = "0.12.1", optional = true }
+hayro = { version = "0.10.0", optional = true }
 # The length of a song or a recording, for the hours Transcribe asks about (pure Rust).
 lofty = { version = "0.25.4", optional = true }
 candle-core = "0.11.0"
@@ -104,7 +108,11 @@ sevenz-rust2 = { version = "0.25", features = ["aes256"] }
 # F3 on a Parquet file in the terminal app: its columns and first rows. Pure Rust codecs only
 # (snappy, gzip, lz4, brotli); a zstd file shows its columns and row count.
 parquet = { version = "60", optional = true, default-features = false, features = ["snap", "flate2-zlib-rs", "lz4", "brotli"] }
+# Playing on a position and asking an engine (`chess::play`, `chess::review`).
 cozy-chess = { version = "0.3.4", optional = true }
+# The game file readers, the games table's rows and the position index (#862): kept in bragd,
+# pinned to an exact version.
+bragd-gamefiles = { version = "=0.1.1", optional = true }
 # Names sort by the language's alphabet: ICU4X's collator, pure Rust, with the tables of only
 # Coxswain's languages baked in (`src/collate/data`, made by tools/collation-data.sh).
 icu_collator = { version = "2.3.1", default-features = false }
@@ -131,6 +139,8 @@ cfb = { version = "0.16", optional = true }
 cab = "0.6.0"
 # Builds the Outlook messages and old workbooks the tests read, also without the documents module.
 cfb = "0.16"
+# The CRC-32 of the speed gate's 4 GiB zip entry of zeros, combined, never read (tests/preview_speed.rs).
+crc32fast = "1.5"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -162,15 +162,6 @@ export async function renderDocx(path, inside = false) {
 }
 
 /** A workbook (xlsx, xls, ods, csv, tsv): sheet names, and rows per sheet on demand. */
-export async function readSheet(path, inside = false) {
-  const XLSX = await (__MODULE_DATA__ ? import("xlsx") : notBuilt());
-  const wb = XLSX.read(await bytes(path, undefined, inside), { type: "array", sheetRows: 201, dense: true });
-  return {
-    names: wb.SheetNames,
-    rows: (name) => XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: false, defval: "" }),
-  };
-}
-
 /** A Jupyter notebook: markdown cells, highlighted code, and text, image and HTML outputs. */
 export async function renderNotebook(path, inside = false) {
   const nb = JSON.parse(new TextDecoder().decode(await bytes(path, undefined, inside)));

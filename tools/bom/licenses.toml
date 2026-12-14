@@ -58,7 +58,9 @@ file = "tools/bom/licenses/OFL-1.1.txt"
 
 [[bundled]]
 name = "lichess chess-openings"
-what = "crates/coxswain-core/src/chess/openings.tsv: the ECO codes, names and moves of lichess-org/chess-openings, the move numbers taken out."
+what = "The opening names of the crate bragd-gamefiles (its src/chess/openings.tsv): the ECO codes, names and moves of lichess-org/chess-openings, the move numbers taken out."
+crate = "bragd-gamefiles"
+crate_files = []
 license = "CC0-1.0"
 source = "https://github.com/lichess-org/chess-openings"
 file = "tools/bom/licenses/CC0-1.0.txt"
@@ -116,3 +118,27 @@ name = "SQLite"
 what = "Compiled into both apps by the Rust crate libsqlite3-sys (feature \"bundled\")."
 license = "public domain"
 source = "https://sqlite.org/copyright.html"
+
+[[bundled]]
+name = "Foxit fonts in hayro"
+what = "The fourteen standard PDF fonts' stand-ins (Foxit's, from PDFium), built into the terminal app by the crate hayro-font, which draws a PDF's pages."
+license = "BSD-3-Clause"
+source = "https://pdfium.googlesource.com/pdfium/"
+crate = "hayro-font"
+crate_files = ["assets/LICENSE_FOXIT"]
+
+[[bundled]]
+name = "Adobe's character maps in hayro"
+what = "Adobe's predefined CMaps for Chinese, Japanese and Korean fonts, built into the terminal app by the crate hayro-cmap, which draws a PDF's pages."
+license = "BSD-3-Clause"
+source = "https://github.com/adobe-type-tools/cmap-resources"
+crate = "hayro-cmap"
+crate_files = ["assets/LICENSE.txt"]
+
+[[bundled]]
+name = "Colour profiles in hayro"
+what = "ICC colour profiles (CMYK, Lab, ProPhoto), built into the terminal app by the crates hayro-interpret and hayro-jpeg2000, which draw a PDF's pages."
+license = "CC0-1.0"
+source = "https://github.com/saucecontrol/Compact-ICC-Profiles"
+crate = "hayro-interpret"
+crate_files = ["assets/CGATS_LICENSE.txt"]

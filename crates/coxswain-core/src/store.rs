@@ -2157,11 +2157,11 @@ impl Store {
             if r.is_some_and(|r| content(key).is_some_and(|c| c >= r.content)) {
                 continue;
             }
-            // `readers.plugin.<part>.<ending or bytes>.<all|bin>`
+            // `readers.plugin.<part>.<ending or `BY_BYTES`>.<all|bin>`
             let rest = &key["readers.plugin.".len()..];
             let mut parts = rest.rsplitn(3, '.');
             let (_, end, part) = (parts.next(), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
-            let like = if end == "bytes" { "%".to_string() } else { format!("%.{end}") };
+            let like = if end == crate::plugins::registry::BY_BYTES { "%".to_string() } else { format!("%.{end}") };
             let mine = "SELECT p.file FROM plugin_files p JOIN files f ON f.id = p.file WHERE p.part = ?1 AND lower(f.path) LIKE ?2";
             tx.execute(&format!("DELETE FROM text WHERE rowid IN ({mine})"), params![part, like])?;
             dropped |= tx.execute(&format!("DELETE FROM chunks WHERE file IN ({mine})"), params![part, like])? > 0;
@@ -2219,10 +2219,10 @@ impl Store {
             .collect::<rusqlite::Result<_>>()?;
         let mut left = PluginLeft::default();
         for key in keys {
-            // `readers.plugin.<part>.<ending or bytes>.<all|bin>`
+            // `readers.plugin.<part>.<ending or `BY_BYTES`>.<all|bin>`
             let mut tail = key.rsplit('.');
             let (mode, end) = (tail.next().unwrap_or(""), tail.next().unwrap_or("").to_string());
-            if end == "bytes" {
+            if end == crate::plugins::registry::BY_BYTES {
                 if mode == "all" {
                     left.bytes_all = true;
                 } else {
@@ -3474,20 +3474,28 @@ impl PluginLeft {
 
 /// The errors the store notes in words of its own, as they are kept (in English, so every
 /// version reads them alike), with the key of the words they are shown in (`disk`).
-pub(crate) const NOTED: [(&str, &str); 5] = [
+pub(crate) const NOTED: [(&str, &str); 7] = [
     ("took too long", "disk.report.error.too_long"),
     ("could not be read to its end", "disk.report.error.unread"),
     ("read only in part: its reader's time ran out", "disk.report.error.part"),
     ("this plugin failed five times: it reads no more files until the next scan", "disk.report.error.plugin"),
     ("plugins' choices could not be read: files plugins read are left as they are", "disk.report.error.plugins_unknown"),
+    ("this plugin took 30 seconds in this scan: it reads no more files until the next scan", "disk.report.error.plugin_time"),
+    // Kept with why it could not be loaded after it (`: …`, in English as plugin errors are).
+    ("this plugin reads no files until the next scan", "disk.report.error.plugin_load"),
 ];
 
-/// A noted error as it is shown: in the user's language when it is one of the store's own.
+/// A noted error as it is shown: in the user's language when it is one of the store's own, the
+/// reason after one kept with a reason (`NOTED[6]`) as it came.
 pub(crate) fn shown_error(what: &str) -> String {
     NOTED
         .iter()
-        .find(|(kept, _)| *kept == what)
-        .map_or_else(|| what.to_string(), |(_, key)| crate::t!(*key))
+        .enumerate()
+        .find_map(|(i, (kept, key))| {
+            let rest = what.strip_prefix(kept)?;
+            (rest.is_empty() || i == 6 && rest.starts_with(": ")).then(|| format!("{}{rest}", crate::t!(*key)))
+        })
+        .unwrap_or_else(|| what.to_string())
 }
 
 pub(crate) fn now() -> u64 {
@@ -3581,13 +3589,18 @@ fn for_files(entry: &str) -> bool {
 
 /// A file whose name `text_exclude` leaves out: found by name and counted, never read.
 fn left_out_file(path: &str, cfg: &SearchConfig) -> bool {
+    left_out_name(path, &cfg.text_exclude)
+}
+
+/// `left_out_file` by the `text_exclude` list itself: a plugin's companion obeys it too (#1300).
+pub(crate) fn left_out_name(path: &str, text_exclude: &[String]) -> bool {
     let name: Vec<char> = path
         .rsplit(['/', '\\'])
         .next()
         .unwrap_or(path)
         .chars()
         .collect();
-    cfg.text_exclude
+    text_exclude
         .iter()
         .filter(|x| for_files(x))
         .any(|x| crate::index::glob(&x.chars().collect::<Vec<_>>(), &name))
@@ -3966,7 +3979,7 @@ fn scan_for(
     let began = now();
     // Every plugin gets files again in this scan, whatever failed in the last (#1288).
     #[cfg(feature = "plugins")]
-    let plugin_readers = crate::plugins::run::scan_started();
+    let plugin_readers = crate::plugins::run::scan_started(cfg);
     // Changes no longer kept go at once, before the walk.
     drop_changes(store, cfg)?;
     let (roots, offline) = place(store, cfg)?;
@@ -5043,13 +5056,19 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Resul
                 // waits long enough to need watching.
                 let games = *size > crate::extract::MAX_TEXT as u64 && crate::chess::format(Path::new(path)).is_some();
                 let text = if games { read_stoppably(&halt, read) } else { read() };
-                // A plugin that failed too often this scan: the file stays unread for a later
-                // one, and the store says so once, naming the plugin.
+                // A plugin that gets no more files this scan: the file stays unread for a later
+                // one, and the store says so once, naming the plugin and why.
                 #[cfg(feature = "plugins")]
                 {
                     let by = crate::extract::by_plugin();
-                    if let Some(name) = &by.first_left {
-                        store.note_error(Some(name), NOTED[3].0);
+                    if let Some((name, why)) = &by.first_left {
+                        use crate::plugins::run::Why;
+                        let what = match why {
+                            Why::Failed => NOTED[3].0.to_string(),
+                            Why::Time => NOTED[5].0.to_string(),
+                            Why::Load(e) => format!("{}: {e}", NOTED[6].0),
+                        };
+                        store.note_error(Some(name), &what);
                     }
                     if by.left {
                         continue;
@@ -9590,6 +9609,10 @@ mod tests {
         }
         assert_eq!(store.meaning_counts().1, 4);
         assert_eq!(shown_error("HTTP 500"), "HTTP 500");
+        let load = format!("{}: the plugin cannot be loaded: not a component", NOTED[6].0);
+        assert!(shown_error(&load).ends_with(": the plugin cannot be loaded: not a component"), "the reason kept");
+        assert_eq!(shown_error(&format!("{}x", NOTED[6].0)), format!("{}x", NOTED[6].0), "a prefix alone is not ours");
+        assert_eq!(shown_error("took too long: a server's words"), "took too long: a server's words", "only the load note has a reason");
         for (kept, key) in NOTED {
             assert_ne!(shown_error(kept), *key, "{key} has words");
         }

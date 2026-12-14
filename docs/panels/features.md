@@ -119,7 +119,7 @@ feature, so its questions are at the top. **Esc** goes back to the dialog, as yo
 | Switch to branch, New branch here | *Git branches and worktrees* |
 | The command list (**F9**), the action menu, the user menu (**F2**) | *Commands and Help*, *The action menu and hints*, *User menu* |
 | Settings, the first-run guide | *Settings*, *First-run guide* |
-| A CBOM or provenance viewer | *Cryptography bills of materials*, *Build provenance* |
+| A CBOM or provenance view | *Cryptography bills of materials*, *Build provenance* |
 | Desktop app: Properties, Batch rename, Colour tag, Find duplicates, the search setup | Their features |
 | Find | **F1** shows the name syntax as before; **F1** again opens Features at *Find* |
 

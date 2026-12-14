@@ -234,6 +234,8 @@ pub const FEATURES: &[Feature] = &[
         "previews/safety.md",
         &[Open, Edit, TogglePreview],
     ),
+    f("blocks", "previews/blocks.md", &[View, ActionMenu, Menu, Help]),
+    f("proposed_edits", "previews/proposed-edits.md", &[View, Undo]),
     // files
     f("copy", "files/copy.md", &[Copy]),
     f(
@@ -521,6 +523,7 @@ mod tests {
         "plugins/first-plugin-rust.md",
         "plugins/manifest.md",
         "plugins/contract.md",
+        "plugins/interactive.md",
         "plugins/security.md",
         "plugins/install-and-test.md",
     ];

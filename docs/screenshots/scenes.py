@@ -305,6 +305,26 @@ scene("panels-full-guide-tui.png", keys=START + ["F1", "d", "type:bin"])
 scene("panels-help.png", keys=START + ["F1"] + ["PageDown"] * 7)
 scene("panels-quick-search.png", args=["/home/demo/projects/rocket", "/home/demo/Documents"],
       keys=START + ["Tab", "M-e", "l", "e"])
+scene("tui-tables.png", args=["/home/demo/Documents", "/home/demo/Documents"],
+      keys=START + ["wait:1", "Down*5", "F3", "wait:2", "Right", "Tab", "s", "s", "s", "s", "Down*3"])
+# A PDF full screen (#1354): its first page drawn in half blocks, in the Pictures tab.
+scene("tui-pdf.png", args=["/home/demo/Documents", "/home/demo"], size=(120, 40),
+      keys=START + ["M-e", "type:launch-report", "Escape", "F3", "wait:3"])
+# ---- BOMs and provenance, in blocks (#1358)
+KEYCLOAK = ["/home/demo/projects/keycloak", "/home/demo/projects/keycloak-last-month"]
+RELEASE = ["/home/demo/Downloads/rocket-1.4.0", "/home/demo/projects/rocket"]
+# The scan, compared with last month's (the other panel's cursor on it), the tree's cursor on a row.
+scene("tui-cbom.png", args=KEYCLOAK, keys=START + ["End", "Tab", "Down", "Tab", "F3", "wait:3", "c", "Enter", "wait:3", "Down*12", "wait:2"])
+# The sunburst tab, an arc of the first ring picked.
+scene("tui-cbom-sunburst.png", args=KEYCLOAK, keys=START + ["End", "F3", "wait:3", "BTab", "Right", "Tab", "Tab", "Right*2", "wait:2"])
+# The release's provenance: the outputs, the changed archive under the cursor, its digests below.
+scene("tui-provenance.png", args=RELEASE, keys=START + ["End", "F3", "wait:4", "Tab", "Down", "wait:2"])
+scene("tui-blocks.png", args=RELEASE, keys=START + ["End", "F3", "wait:4", "Tab", "Down", "wait:2"])  # the same as tui-provenance.png
+# Pictures full screen (#1356): an old picture with its facts, a GPX file's map, in half blocks.
+scene("tui-old-picture.png", args=["/home/demo/Pictures", "/home/demo"], size=(120, 40),
+      keys=START + ["M-e", "type:boing", "Escape", "F3", "wait:3"])
+scene("tui-gpx-map.png", args=["/home/demo/Documents/Maps", "/home/demo"], size=(120, 40),
+      keys=START + ["M-e", "type:range-walk", "Escape", "F3", "wait:3"])
 scene("tui-clouds.png", args=["/home/demo", "/home/demo/projects"], keys=START + ["M-F1"])
 scene("tui-config-mistakes.png", args=["/home/demo", "/home/demo"], keys=["wait:1"], guide=False,
       config='# Coxswain\ntheme = 3\n# 7 lines\ncheck_updates = false\n\n[search]\nmax_results = "many"\n')

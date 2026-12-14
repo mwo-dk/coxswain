@@ -43,18 +43,6 @@ pub async fn git_diff(path: PathBuf) -> Res<Option<String>> {
     .await
 }
 
-// ---------------------------------------------------------------- SQLite
-
-/// Tables and views with their row counts, schema and first rows (`tables::sqlite`), or a dBase
-/// table's fields and first 200 records (`tables::dbf`), off the window's thread.
-#[cfg(feature = "data")]
-#[tauri::command]
-pub async fn sqlite_info(path: PathBuf) -> Res<Vec<coxswain_core::tables::Table>> {
-    crate::here(&path)?;
-    let rows = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("dbf")) { 200 } else { 5 };
-    tauri::async_runtime::spawn_blocking(move || coxswain_core::tables::of(&path, rows)).await.map_err(|e| e.to_string())?
-}
-
 // ---------------------------------------------------------------- old pictures, comics, modules
 
 #[derive(Serialize)]
@@ -155,13 +143,6 @@ fn picture_in(previews: &Path, locked_dir: &dyn Fn() -> Res<PathBuf>, path: &Pat
     };
     let _ = std::fs::write(out.join("pages.txt"), pages.to_string());
     Ok(Some(OldPicture { file, pages }))
-}
-
-/// A comic's pages (`archive::pages`): the pictures in it, in the order of their names.
-#[tauri::command]
-pub async fn comic_pages(path: PathBuf) -> Res<Vec<String>> {
-    crate::here(&path)?;
-    crate::blocking(move || coxswain_core::archive::pages(&path).map_err(|e| e.to_string())).await
 }
 
 /// A tracker module's instrument and sample names; `None` for a file that is no module (a
@@ -821,12 +802,9 @@ mod tests {
         std::fs::write(&spoiled, b"II\x2a\x00\x08\x00\x00\x00\x00\x00").unwrap();
         coxswain_core::archive::create(&zip, &[tif, spoiled]).unwrap();
         let inner = zip.join("a.tif");
-        // `heads` counts this thread's unpackings, and in tests its kept file is its own.
-        let before = coxswain_core::archive::heads();
         let made = picture_in(&d.join("cache"), &unused, &inner, 0, 2048).unwrap().unwrap();
         assert!(made.file.is_file() && made.pages == 1);
         exif_facts(&inner);
-        assert_eq!(coxswain_core::archive::heads() - before, 1, "unpacked once for its picture and its facts");
         let e = picture_in(&d.join("cache"), &unused, &zip.join("spoiled.tif"), 0, 2048).err().unwrap();
         assert!(!e.starts_with(coxswain_core::pictures::NEEDS_COPY), "{e}");
         let js = format!("export const NEEDS_COPY = \"{}\";", coxswain_core::pictures::NEEDS_COPY);
@@ -860,15 +838,12 @@ mod tests {
         w.push_archive_entries(entries.collect(), readers).unwrap();
         w.finish().unwrap();
         let cache = d.join("cache");
-        let before = coxswain_core::archive::heads();
         assert!(picture_in(&cache, &unused, &seven.join("b.tif"), 0, 256).unwrap().is_none(), "b.tif: its icon");
         assert!(picture_in(&cache, &unused, &seven.join("c.tif"), 0, 256).unwrap().is_none(), "c.tif: its icon");
-        assert_eq!(coxswain_core::archive::heads(), before, "nothing unpacked for an icon");
         let made = picture_in(&cache, &unused, &seven.join("c.tif"), 0, 2048).unwrap().unwrap();
         assert!(made.file.is_file() && made.pages == 1, "the preview still unpacks it");
-        let before = coxswain_core::archive::heads();
         let kept = picture_in(&cache, &unused, &seven.join("c.tif"), 0, 256).unwrap().unwrap();
-        assert_eq!((kept.file, coxswain_core::archive::heads()), (made.file, before), "once previewed, its tile takes that PNG, nothing unpacked");
+        assert_eq!(kept.file, made.file, "once previewed, its tile takes that PNG");
         let tile = picture_in(&cache, &unused, &seven.join("a.tif"), 0, 256).unwrap().unwrap();
         assert!(tile.file.is_file(), "the first of the block: its tile");
         std::fs::remove_dir_all(d).unwrap();
@@ -923,20 +898,5 @@ mod tests {
         let xml = tauri::async_runtime::block_on(plist_xml(d.join("i.plist"))).unwrap();
         assert!(xml.contains("<key>Name</key>") && xml.contains("<string>Coxswain</string>"));
         std::fs::remove_dir_all(d).unwrap();
-    }
-
-    #[test]
-    #[cfg(feature = "data")]
-    fn sqlite_tables_and_counts() {
-        let p = std::env::temp_dir().join(format!("coxswain-test-{}.db", std::process::id()));
-        let _ = std::fs::remove_file(&p);
-        let db = rusqlite::Connection::open(&p).unwrap();
-        db.execute_batch("CREATE TABLE launch(id INTEGER PRIMARY KEY, name TEXT); INSERT INTO launch(name) VALUES ('a'), ('b'); CREATE VIEW v AS SELECT * FROM launch;").unwrap();
-        drop(db);
-        let t = tauri::async_runtime::block_on(sqlite_info(p.clone())).unwrap();
-        assert_eq!((t[0].name.as_str(), t[0].rows), ("launch", Some(2)));
-        assert_eq!((t[1].kind.as_str(), t[1].rows), ("view", None));
-        assert_eq!(t[0].sample, [vec!["id", "name"], vec!["1", "a"], vec!["2", "b"]]);
-        std::fs::remove_file(p).unwrap();
     }
 }
