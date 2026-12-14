@@ -551,13 +551,22 @@ fn usable(suggested: &str) -> Option<String> {
 /// has moved to the blocks yet), else `{ arm: "blocks" | "web", id, view, help }` (`help`: the keys F1 lists). Each
 /// part of #1325 adds its arm to `Session`.
 #[tauri::command]
-pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, height: Option<u32>, state: Option<String>) -> Res<Value> {
+pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, height: Option<u32>, state: Option<String>, ctx: tauri::State<'_, crate::Ctx>) -> Res<Value> {
     crate::here(&path)?;
+    let (index, picking) = (ctx.index.clone(), ctx.pick.is_some());
     crate::blocking(move || {
         let files = Files::path(path);
         let offer = Offer::desktop(coxswain_core::i18n::language(), width.unwrap_or(0), height.unwrap_or(0));
         // `state`: a place in the file to open at (a Find hit's game, a game another preview found).
-        let host = Host::<Session>::open_at(files, &kind, offer, state.as_deref().map(str::as_bytes), Instant::now()).map_err(|e| e.to_string())?;
+        let mut host = Host::<Session>::open_at(files, &kind, offer, state.as_deref().map(str::as_bytes), Instant::now()).map_err(|e| e.to_string())?;
+        // A games session: the search helper for Find this position; nothing saved while picking.
+        #[cfg(feature = "games")]
+        if let Some(Session::Games(g)) = host.session_mut() {
+            g.set_finder(index);
+            g.set_read_only(picking);
+        }
+        #[cfg(not(feature = "games"))]
+        let _ = (index, picking);
         if matches!(host.session(), Some(Session::Legacy(_))) {
             return Ok(json!({ "arm": "legacy" }));
         }
