@@ -42,6 +42,8 @@ const FILTERS: u32 = 9;
 const HANDS: u32 = 10;
 const RESULT: u32 = 18;
 const HEADING: u32 = 23;
+const LEFT: u32 = 29;
+const HANDS_BOTTOM: u32 = 30;
 
 /// The results the result filter offers, as the table's query takes them.
 const RESULTS: [&str; 4] = ["", "1-0", "0-1", "1/2-1/2"];
@@ -573,6 +575,10 @@ impl Games {
         let root = out.block(ROOT, 0, Block::Split { across: true, children: 0..0, shares: 0..0 });
         // The board: the game's, or an engine line's being stepped through.
         let b = self.side.browsed().or_else(|| self.line_board()).unwrap_or(v);
+        // Shogi: the pieces in hand above the board (the player at the top's) and below it.
+        let hands = v.hands.iter().any(|h| !h.is_empty());
+        let left = hands.then(|| out.block(LEFT, 0, Block::Split { across: false, children: 0..0, shares: 0..0 }));
+        let top = hands.then(|| hand_grid(out, &v.hands[if v.flipped { 0 } else { 1 }], HANDS));
         let cells = out.cells.len() as u32;
         out.cells.extend(b.cells.iter().map(|c| Cell { symbol: Text::Borrowed(c.piece.unwrap_or("")), marks: marks(c.marks), ..Cell::default() }));
         // Draughts: each empty dark square's number, as the notation counts them from the top
@@ -617,6 +623,18 @@ impl Games {
             0,
             Block::Grid { on, columns: b.columns as u32, rows: b.rows as u32, cells: cells..out.cells.len() as u32, column_labels, row_labels, arrows },
         );
+        let board = match (left, top) {
+            (Some(left), Some(top)) => {
+                let bottom = hand_grid(out, &v.hands[if v.flipped { 1 } else { 0 }], HANDS_BOTTOM);
+                let k = out.children.len() as u32;
+                out.children.extend([top, board, bottom]);
+                let sh = out.shares.len() as u32;
+                out.shares.extend([8, 84, 8]);
+                out.blocks[left as usize].block = Block::Split { across: false, children: k..k + 3, shares: sh..sh + 3 };
+                left
+            }
+            _ => board,
+        };
         let side = out.block(SIDE, 0, Block::Split { across: false, children: 0..0, shares: 0..0 });
         let mut kids = vec![];
         let mut shares = vec![];
@@ -643,27 +661,6 @@ impl Games {
         out.pairs.extend(v.tags.iter().map(|(k, val)| (Text::Borrowed(k.as_str()), Text::Borrowed(val.as_str()))));
         kids.push(out.block(HEADER, 0, Block::Fields { pairs: pairs..out.pairs.len() as u32 }));
         shares.push(20);
-        // Shogi's hands: a piece and its count, the first player's row, then the second's.
-        if v.hands.iter().any(|h| !h.is_empty()) {
-            let width = v.hands.iter().map(Vec::len).max().unwrap_or(0) as u32 * 2;
-            let cells = out.cells.len() as u32;
-            for hand in &v.hands {
-                for &(piece, n) in hand {
-                    out.cells.push(Cell { symbol: Text::Borrowed(piece), marks: Marks::NONE, ..Cell::default() });
-                    let n = out.make(format_args!("text:{n}"));
-                    out.cells.push(Cell { symbol: n, marks: Marks::NONE, ..Cell::default() });
-                }
-                for _ in hand.len() as u32 * 2..width {
-                    out.cells.push(Cell::default());
-                }
-            }
-            kids.push(out.block(
-                HANDS,
-                0,
-                Block::Grid { on: GridOn::Cells, columns: width, rows: 2, cells: cells..out.cells.len() as u32, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 },
-            ));
-            shares.push(5);
-        }
         // The moves: step 0 is the start, step n after the line's n-th move.
         kids.push(out.block(MOVES, self.line_rev, Block::Timeline { steps: Count::Exact(v.line.len() as u64 + 1), current: v.step as u64 }));
         shares.push(20);
@@ -738,6 +735,21 @@ impl Games {
         };
         out.state.extend_from_slice(format!("{} {}", s.number, v.step).as_bytes());
     }
+}
+
+/// One player's pieces in hand as a row: each piece, then its count (`text:2`); `–` for none.
+fn hand_grid<'s>(out: &mut Arena<'s>, hand: &[(&'static str, u8)], id: u32) -> u32 {
+    let cells = out.cells.len() as u32;
+    for &(piece, n) in hand {
+        out.cells.push(Cell { symbol: Text::Borrowed(piece), ..Cell::default() });
+        let n = out.make(format_args!("text:{n}"));
+        out.cells.push(Cell { symbol: n, ..Cell::default() });
+    }
+    if hand.is_empty() {
+        out.cells.push(Cell { symbol: Text::Borrowed("text:–"), ..Cell::default() });
+    }
+    let columns = out.cells.len() as u32 - cells;
+    out.block(id, 0, Block::Grid { on: GridOn::Cells, columns, rows: 1, cells: cells..out.cells.len() as u32, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 })
 }
 
 /// Weights made shares of 100, as a split's are: each at least 1, the last taking what rounding

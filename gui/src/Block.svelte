@@ -288,6 +288,9 @@
    *  the theme (chess_looks, as the games view had them): light and dark squares, or a shogi or
    *  xiangqi board's wood and ink. */
   const board = $derived(b?.type === "grid" ? boardOf(b.cells) : "");
+  /** A shogi board drawn from Gote's side (its ranks 九 to 一 from the top): Sente's tiles point
+   *  down then, Gote's up. */
+  const shogiFlipped = $derived(board === "shogi" && b.row_labels?.[0] === "九");
   let looks = $state(null);
   $effect(() => {
     if (!board || board === "cards") return;
@@ -422,7 +425,7 @@
             {@const x = b.cells[r * b.columns + c]}
             {@const s = symbol(x?.[0])}
             <button class="gcell {markClasses(x?.[1] ?? 0)} {tintClass(x?.[2])}" style:grid-row={r + 1 + gy} style:grid-column={c + 1 + gx} class:dark={!b.points && (r + c) % 2 === 1} class:occupied={s.src || s.cls.startsWith("stone")} class:cur={cell[0] === c && cell[1] === r} tabindex="-1" title={s.tip} aria-label={s.tip ?? x?.[0] ?? ""} onclick={(ev) => (el.focus(), (cell = [c, r]), ctx.pick(b.id, { cell: [c, r] }, ev.currentTarget))}>
-              {#if s.src}<img class="art" class:turn={s.turn} src={s.src} alt={s.text} draggable="false" />
+              {#if s.src}<img class="art" class:turn={!!s.turn !== shogiFlipped} src={s.src} alt={s.text} draggable="false" />
               {:else if board === "cards"}
                 {@const cw = cardWords(s.text)}
                 <span class="words" class:lines={cw.lines}>{#each cw.words as w, k (k)}<span class:red={w.red}>{w.t}</span>{/each}</span>
