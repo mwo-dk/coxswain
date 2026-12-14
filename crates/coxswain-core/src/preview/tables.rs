@@ -347,7 +347,7 @@ impl Tables {
     fn path(files: &Files) -> Result<PathBuf, Error> {
         match files.source(0) {
             Some(Source::Path(p)) => Ok(p),
-            None => Err(Error::Failed("no file".into())),
+            _ => Err(Error::Failed("no file".into())),
         }
     }
 
@@ -1063,7 +1063,7 @@ impl Preview for Tables {
                 Count::AtLeast(r) => Count::AtLeast(r + 1),
             };
             let language = out.text("");
-            kids.push(out.block(id, 0, Block::Text { lines, language, wrap: false }));
+            kids.push(out.block(id, 0, Block::Text { lines, language, wrap: false, header: None }));
         }
         let first = out.children.len() as u32;
         out.children.extend(kids);
@@ -1247,6 +1247,7 @@ mod tests {
         assert_eq!(rows(&mut s, 2, 0..1)[0][1], "n0129", "by id: the names run the other way");
         s.event(Event::Query(Some(2), "")).unwrap();
         assert_eq!(labels(&mut s).1[1].1, Count::Exact(1000));
+        drop(s); // Windows will not delete a database that is still open
         std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
 

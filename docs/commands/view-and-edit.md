@@ -92,8 +92,9 @@ What it reads:
 - **Logs.** A log (by its name, or a format its first lines are in) is coloured by level
   instead of by a grammar, its stack traces fold under their line, and the title names its
   format. See [Logs: follow, filter, columns](../previews/logs.md).
-- **Binary files.** The desktop app's hex dump of the first 64 KB: offset, 16 bytes in hex, the
-  printable characters.
+- **Binary files.** A hex dump of the whole file, as in the desktop app: offset, 16 bytes in
+  hex, the printable characters, read 16 bytes a row wherever the screen is (**End** goes to the
+  file's last bytes).
 - **Languages.** The grammar comes from the table the desktop app uses
   ([Languages](../previews/text-and-code.md#languages)), from the grammars of syntect and
   two-face (about 200). COBOL, BASIC and Visual Basic, PowerShell, Prolog, Coq,

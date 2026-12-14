@@ -2,12 +2,10 @@
   import { untrack, onDestroy } from "svelte";
   import { ui, tab, item, keyOf, lineHistory, openHistory, openGitView, switchBranch, newBranch, remoteRun, gitTool, openGitConfig, makeSearchable, makeExport, openSpace, convertMedia, resortSoon, convertEbook, transcribe, isSpeech } from "./app.svelte.js";
   import { pageUrl, renderPptx, renderDrawio, drawioPages, renderMarkdown, renderMermaid, highlight, highlightOff, renderDocx, renderNotebook, loadFont, clean, parseData, calendar, contacts, renderGraphviz, renderAsciidoc, readParquet } from "./renderers.js";
-  import { invoke, convertFileSrc, basename, size, date, age, ageColor, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, CONVERTER, LOCKED, NEEDS_COPY, diskSeen, isOldPicture, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
+  import { invoke, convertFileSrc, basename, size, date, age, ageColor, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, CONVERTER, LOCKED, NEEDS_COPY, diskSeen, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
   import { BomView, ProvenanceView, ChessView, NetronView, GoView } from "./views.js";
   import PluginView from "./PluginView.svelte";
   import CopyLine from "./CopyLine.svelte";
-  import DiskNext from "./DiskNext.svelte";
-  import LogView from "./LogView.svelte";
   import Blocks from "./Blocks.svelte";
     import { t, tn, num } from "./i18n.svelte.js";
 
@@ -168,21 +166,50 @@
     const k = kindAny;
     // The session of the file shown before closed with its blocks: never draw it again.
     if (untrack(() => opened.path) !== path || untrack(() => opened.kind) !== k) opened = { path: "", kind: "", arm: "legacy" };
+    // Diff and blame are drawn here, from the file: no session while they show (its blocks
+    // closed it), and a new one after.
+    if (diffing || blaming) return void (opened = { path: "", kind: "", arm: "legacy" });
     if (!path || ["output", "online", "locked", "in-archive"].includes(k)) return;
+    // A GPX file's Source is drawn here, from the file: no session while it shows.
+    if (k === "gpx" && source) return void (opened = { path: "", kind: "", arm: "legacy" });
     const size = untrack(() => ({ width: Math.round(bodyW), height: Math.round(bodyH) }));
     // The cursor running over files opens nothing: only where it stops (150 ms), as a plugin's
     // preview waits.
     const wait = setTimeout(() => invoke("preview_open", { path, kind: k, ...size }).then(
       // A session opened for a file or kind no longer shown, or after the pane closed, is closed
       // at once; the blocks close theirs.
-      (o) => (!paneGone && e?.path === path && kindAny === k ? (opened = { path, kind: k, ...o }) : o.id && invoke("preview_close", { id: o.id })),
-      () => {},
+      async (o) => {
+        if (paneGone || e?.path !== path || kindAny !== k) return void (o.id && invoke("preview_close", { id: o.id }));
+        // Follow log (the action): the text preview follows the file from the start.
+        if (o.id && ui.followLog === path) {
+          ui.followLog = "";
+          const r = await invoke("preview_event", { id: o.id, event: { press: ["follow", null] } }).catch(() => null);
+          if (r?.view) o = { ...o, view: r.view };
+        }
+        opened = { path, kind: k, ...o };
+      },
+      // No session: drawn here (`legacy`), now that the door has answered.
+      () => !paneGone && e?.path === path && kindAny === k && (opened = { path, kind: k, arm: "legacy" }),
     ), 150);
     return () => clearTimeout(wait);
+  });
+  /** A command's output, as a text preview (`preview_output`). */
+  let outputOpened = $state(null);
+  $effect(() => {
+    const text = output?.text;
+    if (!text) return void (outputOpened = null);
+    invoke("preview_output", { text, width: Math.round(untrack(() => bodyW)), height: Math.round(untrack(() => bodyH)) }).then(
+      (o) => (!paneGone && output?.text === text ? (outputOpened = { ...o, text }) : invoke("preview_close", { id: o.id })),
+      () => {},
+    );
   });
   let paneGone = false;
   onDestroy(() => (paneGone = true));
   const arm = $derived(opened.path === e?.path && opened.kind === kindAny ? opened.arm : "legacy");
+  /** Whether `f`, a picture, font, tracker module or GPX file (`preview::media`), is drawn here,
+   *  not in blocks: inside an archive, or once the door has said it is no session's. Read only
+   *  then, so a file on the blocks is not read twice. */
+  const drawnHere = (f) => inside || (opened.path === f?.path && opened.arm === "legacy");
   // The first time a file of a module that is off is shown as text: which module would show it
   // (asked once a module while the page is open; the core remembers it for good).
   const noticed = new Set();
@@ -267,9 +294,6 @@
   });
   /** Parsed forms of textual files: a data tree, calendar events or contact cards. */
   let tree = $state(undefined);
-  /** A log, JSON Lines, or a text too big to read whole: shown by the log view, a screen at a
-   *  time (LogView.svelte). */
-  let logPath = $state("");
   let cards = $state(null);
   /** Kinds whose text is read here; the rest are drawn by a renderer or by the Rust side. */
   const TEXTUAL = ["text", "markdown", "mermaid", "data", "jsonl", "calendar", "contacts", "log", "graphviz", "asciidoc", "html", "bom", "provenance"];
@@ -284,12 +308,14 @@
     html = "";
     page = "";
     tree = undefined;
-    logPath = "";
     cards = null;
     const src = source;
     const diff = diffing;
     const stmt = statement;
     if (!cur || cur.is_dir || !(TEXTUAL.includes(k) || diff)) return;
+    // A text, a log or JSON Lines on the blocks (`preview::text`) reads itself; its diff is read
+    // here. Until the door has answered for it, nothing is read (it may need nothing).
+    if (!diff && (arm !== "legacy" || (["text", "log", "jsonl"].includes(k) && opened.path !== cur.path))) return;
     // The BOM and provenance views read the file themselves; only the source (and provenance's
     // decoded statements) are read here.
     if (k === "bom" && !src && !diff) return;
@@ -310,8 +336,6 @@
           sniffed = { path: cur.path, kind: "chess" };
           return;
         }
-        // A log is read a screen at a time, whatever its size.
-        if (k === "log") return void (logPath = cur.path);
         const unpacked = direct;
         const [s, trunc, bin] = await invoke("read_text", { path: cur.path, max: LIMIT }).catch((err) => {
           // Locked: its password asked for, and read from memory again; anything else that
@@ -355,9 +379,6 @@
             // Not parseable (or cut off at the size limit): show the source instead.
           }
         }
-        // JSON Lines, and a text larger than what is read here: in the log view, every line
-        // (inside an archive as it is unpacked).
-        if (!bin && (k === "jsonl" || (k === "text" && trunc))) return void (logPath = cur.path);
         if (!bin && k === "calendar" && !src) return void (cards = { events: calendar(s) });
         if (!bin && k === "contacts" && !src) return void (cards = { people: contacts(s) });
         if (!bin && k === "html" && !src) return void (page = pageUrl(convertFileSrc(cur.path), cur.path));
@@ -399,6 +420,7 @@
       throw err;
     });
     if (!["docx", "notebook", "font", "parquet", "drawio"].includes(k) && !deck) return;
+    if (k === "font" && !drawnHere(cur)) return;
     const timer = setTimeout(async () => {
       let r;
       try {
@@ -452,7 +474,7 @@
     const cur = e;
     const page = picPage;
     if (untrack(() => pic?.path !== cur?.path)) pic = null;
-    if (kind !== "picture") return;
+    if (kind !== "picture" || !drawnHere(cur)) return;
     const timer = setTimeout(async () => {
       const unpacked = direct;
       const r = await invoke("old_picture", { path: cur.path, page, side: 2048 }).catch((err) => ({ error: String(err) }));
@@ -467,55 +489,6 @@
     return () => clearTimeout(timer);
   });
 
-  // A comic (.cbz): its pages one by one, each read out of it into memory when shown (a copy
-  // only for one that cannot be read so: locked, over 64 MB).
-  let comic = $state(null);
-  let comicAt = $state({ path: "", page: 0 });
-  const comicPage = $derived(comicAt.path === e?.path ? comicAt.page : 0);
-  let comicShown = $state(null);
-  $effect(() => {
-    const cur = e;
-    comic = null;
-    comicShown = null;
-    if (kind !== "comic") return;
-    const timer = setTimeout(async () => {
-      const r = await invoke("comic_pages", { path: cur.path }).then(
-        (pages) => ({ path: cur.path, pages }),
-        (err) => ({ path: cur.path, pages: [], error: String(err) }),
-      );
-      if (e?.path === cur.path) comic = r;
-    }, 80);
-    return () => clearTimeout(timer);
-  });
-  $effect(() => {
-    const c = comic;
-    const n = comicPage;
-    if (!c?.pages.length) return;
-    const inner = c.pages[Math.min(n, c.pages.length - 1)];
-    const timer = setTimeout(async () => {
-      try {
-        const path = `${c.path}/${inner}`;
-        const old = isOldPicture(inner) ? await invoke("old_picture", { path, page: 0, side: 2048 }).catch(() => null) : null;
-        const url = old ? convertFileSrc(old.file) : convertFileSrc(path) + "?inside&once";
-        if (comic === c) comicShown = { inner, path, url };
-      } catch (err) {
-        if (comic === c) comicShown = { inner, error: String(err) };
-      }
-    }, 60);
-    return () => clearTimeout(timer);
-  });
-
-  /** A comic's page that cannot be read into memory: from a copy, as before (once). */
-  async function comicCopy(shown) {
-    if (shown.copied) return;
-    try {
-      let file = await invoke("archive_peek", { path: shown.path });
-      if (isOldPicture(shown.inner)) file = (await invoke("old_picture", { path: file, page: 0, side: 2048 }))?.file ?? file;
-      if (comicShown === shown) comicShown = { ...shown, url: convertFileSrc(file), copied: true };
-    } catch (err) {
-      if (comicShown === shown) comicShown = { inner: shown.inner, error: String(err) };
-    }
-  }
 
   // Tracker music: its instruments' and samples' names (its facts come with the others). A
   // .mod that is Modula-2 source is shown as text.
@@ -523,7 +496,7 @@
   $effect(() => {
     const cur = e;
     tracker = null;
-    if (kind !== "tracker") return;
+    if (kind !== "tracker" || !drawnHere(cur)) return;
     const timer = setTimeout(async () => {
       const r = await invoke("module_names", { path: cur.path }).catch(() => null);
       if (e?.path !== cur.path) return;
@@ -588,7 +561,7 @@
   $effect(() => {
     const cur = e;
     gpxMap = null;
-    if (kind !== "gpx" || !cur) return;
+    if (kind !== "gpx" || !cur || !drawnHere(cur)) return;
     const timer = setTimeout(async () => {
       const file = await invoke("gpx_map", { path: cur.path }).catch((err) => ({ error: String(err) }));
       if (e?.path === cur.path) gpxMap = { path: cur.path, file };
@@ -717,36 +690,12 @@
     return [cols, ...rows.map((r) => cols.map((c) => String(r[c] ?? "")))];
   };
 
-  // Archive: what is inside.
-  let archive = $state(null);
-  async function listArchive(cur) {
-    const r = await invoke("archive_list", { path: cur.path }).catch((err) => ({ error: String(err) }));
-    if (e?.path === cur.path) archive = r;
-  }
+  // A .vhd or .img: a disk image when the core's preview opens it as one (its header says so),
+  // known to the panel too; else it is none (VHDL source), shown as text.
   $effect(() => {
-    const cur = e;
-    archive = null;
-    if (kind !== "archive") return;
-    const timer = setTimeout(() => listArchive(cur), 80);
-    return () => clearTimeout(timer);
-  });
-
-  // Disk image (or CHM, CBR): its facts, what can be done next, and while it opens like a
-  // folder what is inside. A .vhd or .img that is none (VHDL source) is shown as text.
-  let disk = $state(null);
-  $effect(() => {
-    const cur = e;
-    disk = null;
-    if (kind !== "disk_image") return;
-    const timer = setTimeout(async () => {
-      const r = await invoke("disk_image_facts", { path: cur.path }).catch((err) => ({ error: String(err) }));
-      if (e?.path !== cur.path) return;
-      if (r === null) return void (sniffed = { path: cur.path, kind: "text" });
-      if (!r.error) diskSeen.add(cur.path);
-      disk = r;
-      if (r.opens) listArchive(cur);
-    }, 80);
-    return () => clearTimeout(timer);
+    if (kind !== "disk_image" || !e || opened.path !== e.path || opened.kind !== kindAny) return;
+    if (opened.arm === "legacy") sniffed = { path: e.path, kind: "text" };
+    else diskSeen.add(e.path);
   });
 
   // Folder: summary and notes.
@@ -873,7 +822,11 @@
       <div class="title"><b>{output.title}</b><small>{t("preview.command_output")}</small></div>
       <button class="close" title={t("preview.close_output")} aria-label={t("preview.close_output")} onclick={onclearoutput}>×</button>
     </header>
-    <pre class="body mono">{output.text || t("preview.no_output")}</pre>
+    {#if !output.text}
+      <p class="body empty">{t("preview.no_output")}</p>
+    {:else if outputOpened?.text === output.text}
+      <div class="body logs">{#key outputOpened.id}<Blocks opened={outputOpened} />{/key}</div>
+    {/if}
   {:else if !e}
     <header class="bare">{@render closer()}</header>
     <p class="empty">{t("preview.nothing_selected")}</p>
@@ -927,11 +880,13 @@
     </header>
 
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="body" class:flush={(kind === "bom" || kind === "chess" || kind === "go" || (kind === "provenance" && !statement)) && !source && !diffing} class:logs={!!logPath && logPath === e.path && !diffing} onclick={linkClick} bind:clientWidth={bodyW} bind:clientHeight={bodyH}>
-      {#if arm !== "legacy"}
+    <div class="body" class:flush={(kind === "bom" || kind === "chess" || kind === "go" || (kind === "provenance" && !statement)) && !source && !diffing} class:logs={arm !== "legacy" && !diffing && !blaming} onclick={linkClick} bind:clientWidth={bodyW} bind:clientHeight={bodyH}>
+      {#if arm !== "legacy" && !diffing && !blaming}
         <!-- Make PDF searchable: offered on every PDF, said why on one without text (a scan). -->
         {#if kind === "pdf"}<p class="more">{#if scanned === e.path}{t("preview.scanned")} {/if}<button class="render" onclick={() => makeSearchable([e.path])}>{t("action.searchable_pdf")}</button> <kbd>{ui.cfg.actions.searchable_pdf?.[1] ?? ""}</kbd></p>{/if}
-        {#key opened.id}<Blocks {opened} />{/key}
+        <!-- Nothing plays a tracker module here: its program does, as Enter opens it. -->
+        {#if kind === "tracker"}<p class="more">{t("preview.tracker", { key: ui.cfg.actions.open?.[1] ?? "Enter" })}</p>{/if}
+        {#key opened.id}<Blocks {opened} title={e.name} />{/key}
       {:else}
       {#if kind === "online"}
         <p class="more">{"\u{f0c2}"} <b>{t("preview.online")}</b> {t("preview.online_hint", { key: ui.cfg.actions.open?.[1] ?? "Enter" })}</p>
@@ -998,8 +953,6 @@
         {#if truncated}<p class="more">{t("preview.showing_first", { size: size(LIMIT) })}</p>{/if}
       {:else if tree !== undefined}
         <div class="tree">{@render node(null, tree, 0)}</div>
-      {:else if logPath && logPath === e.path && !diffing}
-        <LogView path={logPath} onfail={() => inside && needsCopy(logPath)} />
       {:else if cards?.events}
         <ul class="cards">
           {#each cards.events as ev, i (i)}
@@ -1150,21 +1103,6 @@
           {#if pic.pages > 1}{@render pager(picPage, pic.pages, (p) => (picAt = { path: e.path, page: p }))}{/if}
           <div class="media checker"><img src={convertFileSrc(pic.file)} alt={e.name} /></div>
         {/if}
-      {:else if kind === "comic"}
-        {#if comic?.error}
-          <p class="more">{comic.error}</p>
-        {:else if comic && !comic.pages.length}
-          <p class="more">{t("preview.comic_empty")}</p>
-        {:else if comic}
-          {@const n = Math.min(comicPage, comic.pages.length - 1)}
-          {@render pager(n, comic.pages.length, (p) => (comicAt = { path: e.path, page: p }))}
-          {#if comicShown?.error}
-            <p class="more">{comicShown.error}</p>
-          {:else if comicShown}
-            <div class="media checker"><img src={comicShown.url} alt={comicShown.inner} onerror={() => comicCopy(comicShown)} /></div>
-          {/if}
-          <p class="more">{t("preview.comic_open", { key: ui.cfg.actions.open?.[1] ?? "Enter" })}</p>
-        {/if}
       {:else if kind === "tracker"}
         <p class="more">{t("preview.tracker", { key: ui.cfg.actions.open?.[1] ?? "Enter" })}</p>
         {#if tracker?.names.length}
@@ -1191,45 +1129,6 @@
         <!-- A PDF on disk is the PDF session's (`preview::Pdf`); one read from inside an archive,
              which a session cannot open yet, is shown here. -->
         <iframe class="pdf" src={src(e.path) + "#zoom=page-width"} title={e.name}></iframe>
-      {:else if kind === "disk_image"}
-        {#if disk?.error}
-          <p class="more">{disk.error}</p>
-        {:else if disk}
-          {#if disk.known}
-            <dl class="facts">
-              {#each disk.lines as [k, v] (k)}<dt>{k}</dt><dd>{v}</dd>{/each}
-            </dl>
-          {:else}
-            <p class="more">{t("disk_image.unknown")}</p>
-          {/if}
-          <DiskNext next={disk.next} />
-          {#if disk.opens && archive?.error}
-            <p class="more">{archive.error}</p>
-          {:else if disk.opens && archive}
-            <p class="more">{tn(archive.more ? "preview.archive_more" : "preview.archive", archive.entries.length)}</p>
-            <ul class="archive mono">
-              {#each archive.entries as a (a.name)}
-                <li class:dir={a.is_dir}><span>{a.name}</span>{#if !a.is_dir}<span class="sz">{size(a.size)}</span>{/if}</li>
-              {/each}
-            </ul>
-          {/if}
-        {/if}
-      {:else if kind === "archive"}
-        {#if archive?.error?.includes(LOCKED)}
-          <!-- A 7z with its names locked too: nothing to list without the password. -->
-          <p class="more">{t("archive.preview_locked")} <button class="link" onclick={() => { const cur = e; unlock(cur.path, () => listArchive(cur)); }}>{t("archive.preview_unlock")}</button></p>
-        {:else if archive?.error}
-          <p class="more">{archive.error}</p>
-        {:else if archive}
-          <!-- A mailbox opens like a folder of its messages, read-only. -->
-          {#if /\.mbox$/i.test(e.name) || archive.image}<p class="more">{t("disk_image.next_open", { key: ui.cfg.actions.open?.[1] ?? "Enter" })}</p>{/if}
-          <p class="more">{tn(archive.more ? "preview.archive_more" : "preview.archive", archive.entries.length)}</p>
-          <ul class="archive mono">
-            {#each archive.entries as a (a.name)}
-              <li class:dir={a.is_dir}><span>{a.name}</span>{#if !a.is_dir}<span class="sz">{size(a.size)}</span>{/if}</li>
-            {/each}
-          </ul>
-        {/if}
       {:else if kind === "html" && page && !source}
         <!-- No allow-scripts: the page runs nothing. It keeps its origin, the file protocol's, which
              alone may load its stylesheets and pictures (WebKit refuses them to a frame of none);
@@ -1485,7 +1384,7 @@
     min-height: 0;
     padding: 10px 14px;
   }
-  /* The log view scrolls its own rows: the body holds it to the pane's height. */
+  /* A preview in blocks scrolls its own rows: the body holds it to the pane's height. */
   .body.logs {
     display: flex;
     flex-direction: column;
@@ -1543,9 +1442,6 @@
     flex: 1;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-  .archive .dir {
-    color: var(--directory-fg);
   }
   .sz {
     color: var(--hidden-fg);

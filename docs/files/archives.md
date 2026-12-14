@@ -106,7 +106,7 @@ at its top) opens as that image, its layers merged, read-only.
 - The preview pane for a file inside says *Opening it from website-0.3.0.tar.gz…* for a moment,
   then shows the file as it would any other: a picture, a PDF, code, a spreadsheet. A locked file
   says *This file is locked with a password.* with the link *Enter the password*; once given, the
-  preview comes, and the password is kept for the rest of the run. On an archive itself (not opened), the preview lists what is in it; see
+  preview comes, and the password is kept for the rest of the run. On an archive itself (not opened), the preview shows what is in it as a tree; see
   [Media and archives in the preview](../previews/media.md).
 - **F8** asks, in a dialog titled *Delete*: *Take "a.txt" out of tools.zip? The archive is
   written anew without it; there is no trash inside an archive.*
@@ -214,8 +214,7 @@ through an installed 7-Zip instead, read-only, like a disk image
   while the archive outside them does not change; past eight the oldest goes, and all go when the
   app ends.
 - **Text and pictures inside are read as they are unpacked, with no copy on the disk**: the
-  desktop app's preview pane shows a text file's first 512 KB (*Showing the first 512 KB* under
-  it when there is more), and a picture, a PDF, a song, a video or a font up to 64 MB, straight
+  desktop app's preview pane shows every line of a text file, and a picture, a PDF, a song, a video or a font up to 64 MB, straight
   from the archive (a player's seeking too, from one unpacking), and **F3** in the
   terminal app shows a file's first 16 MB in the viewer (*Showing the first 16 MB.* on its
   status line when there is more), whatever the file's size.
@@ -242,8 +241,8 @@ through an installed 7-Zip instead, read-only, like a disk image
   in the viewer shows its source, also from memory. Its subjects are looked for beside it on
   the disk, so inside an archive they show as not found.
 - **Logs, JSON Lines and long texts are paged through as they are unpacked**: a log or JSON
-  Lines file in either app, a text over 512 KB in the desktop app and a text over 16 MB in the
-  terminal app open in the log view (the terminal app's viewer) with every line, nothing
+  Lines file and any text in the desktop app, and a text over 16 MB in the terminal app, are
+  read by their lines (the terminal app's viewer, the desktop app's text preview), nothing
   written to the disk and a few megabytes in memory. Going back to a line far above unpacks
   again from a place kept before it in a tar, else from the file's start ([Logs](../previews/logs.md#logs-inside-an-archive)).
 - **Games are read as they are unpacked**: a PGN file (also packed), a draughts, shogi or bridge
@@ -434,12 +433,12 @@ panel title says `[archive]` instead of a tint and a badge, and there is no prev
 
 Yes. Put the cursor on it with the preview pane open (**Space** in the desktop app), or press
 **F3** in the terminal app. A text file or a picture is read straight out of the archive, into
-memory: the preview pane shows its first 512 KB (a picture, PDF, song, video, font or Parquet
+memory: the preview pane shows a text's lines (a picture, PDF, song, video, font or Parquet
 file up to 64 MB, a Word document, workbook, notebook or PowerPoint deck up to 25 MB,
 whole), the terminal
 app's viewer its first 16 MB, and nothing is written to the disk. A provenance file or a BOM
 opens in its viewer the same way, in both apps. A log, JSON Lines file or longer text
-is paged through the same way, all of it, in the log view; a PGN file's games likewise. Any other file is copied out, just
+is paged through the same way, all of it, a screen at a time; a PGN file's games likewise. Any other file is copied out, just
 that file, into Coxswain's cache folder, and the copy is shown; it goes when you look at the next
 file. Nothing next to the archive is written either way. A games file shows as outside the archive: its table of games, a game on its board
 ([Xiangqi games](../previews/xiangqi.md#using-it)).

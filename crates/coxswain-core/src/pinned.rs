@@ -342,6 +342,12 @@ struct Todo {
 }
 
 pub use imp::{Place, stat_of};
+
+/// The entry at `path` in its folder, held open: its folder's real path opened as itself, the
+/// entry never looked up through a link.
+pub(crate) fn place(path: &Path) -> std::io::Result<Place> {
+    imp::root(path)
+}
 /// Folders held open to make, move and remove entries in (`compare::sync`).
 #[cfg(unix)]
 pub mod dir;
@@ -590,7 +596,11 @@ mod imp {
         /// it there. Only while the name is still `want` exactly (a regular file of this user's
         /// with no other hard links). What it is now, for undo.
         pub fn rewrite(&self, want: Id, bytes: &[u8]) -> std::io::Result<Id> {
-            use std::io::Write;
+            self.rewrite_from(want, &mut &bytes[..])
+        }
+
+        /// As `rewrite`, the new content read from `from` (a proposed change kept aside).
+        pub fn rewrite_from(&self, want: Id, from: &mut dyn std::io::Read) -> std::io::Result<Id> {
             // First exactly `want`; right before the rename the same file still (its ctime may
             // have moved by itself meanwhile: UFS settling an earlier rename).
             let check = |exact: bool| -> std::io::Result<Stat> {
@@ -644,7 +654,7 @@ mod imp {
                 if extra_permissions(&f) {
                     return Err(other(t!("pinned.extra")));
                 }
-                f.write_all(bytes)?;
+                std::io::copy(from, &mut f)?;
                 // The flags it had that a user may set (nodump, hidden; ZFS sets archive by itself).
                 #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd", target_os = "macos", target_os = "dragonfly"))]
                 // SAFETY: the file just made, and flags.
@@ -1180,7 +1190,11 @@ mod imp {
         /// handle). Only while the name is still `want` exactly (a plain file with no other hard
         /// links). What it is now, for undo.
         pub fn rewrite(&self, want: Id, bytes: &[u8]) -> std::io::Result<Id> {
-            use std::io::Write;
+            self.rewrite_from(want, &mut &bytes[..])
+        }
+
+        /// As `rewrite`, the new content read from `from` (a proposed change kept aside).
+        pub fn rewrite_from(&self, want: Id, from: &mut dyn std::io::Read) -> std::io::Result<Id> {
             // First exactly `want`; right before the rename the same file still.
             let check = |exact: bool| -> std::io::Result<Stat> {
                 let s = self.stat()?;
@@ -1227,7 +1241,7 @@ mod imp {
                 if !same {
                     return Err(other(t!("pinned.extra")));
                 }
-                f.write_all(bytes)?;
+                std::io::copy(from, &mut f)?;
                 // Its attributes and creation time as the old file has them; times of 0 are
                 // left as they are.
                 let info = FILE_BASIC_INFO { CreationTime: was.CreationTime, LastAccessTime: 0, LastWriteTime: 0, ChangeTime: 0, FileAttributes: if was.FileAttributes & CARRIED == 0 { 0x80 } else { was.FileAttributes & CARRIED } };

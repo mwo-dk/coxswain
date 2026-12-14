@@ -405,6 +405,7 @@ impl Preview for Pdf {
                             lines: Count::Exact(lines),
                             language,
                             wrap: true,
+                            header: None,
                         },
                     );
                 }

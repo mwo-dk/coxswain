@@ -2093,6 +2093,11 @@ impl App {
                     let offer = Offer::terminal(coxswain_core::i18n::language(), w.into(), h.into());
                     match Host::<Session>::open(Files::path(e.clone()), any, offer, std::time::Instant::now()) {
                         Ok(h) if matches!(h.session(), Some(Session::Legacy(_))) => self.legacy_view(e, any),
+                        // Text, logs and bytes: the built-in viewer draws the session.
+                        Ok(h) if matches!(h.session(), Some(Session::Text(_))) => match h.into_session() {
+                            Some(Session::Text(t)) => self.text_view(e, t),
+                            _ => {}
+                        },
                         Ok(h) => {
                             let title = e.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                             self.open_blocks(Box::new(h), title, None);
@@ -2371,16 +2376,43 @@ impl App {
     /// Opens a preview in blocks full screen: a session (`Host<Session>`, or any preview's host)
     /// on `title`'s file, made by `plugin` when a plugin makes it. The parts of #1325 call it
     /// from the one door when a file's session is no longer the `Legacy` arm.
-    pub fn open_blocks(&mut self, driver: Box<dyn blocks::Driver>, title: String, plugin: Option<String>) {
-        let v = blocks::Viewer::new(driver, title, plugin).with_help_key(self.key_label(Action::Help));
+    /// Its calls run on a thread of their own (`blocks::Worker`): a slow session never holds the keys.
+    pub fn open_blocks(&mut self, driver: Box<dyn blocks::Driver + Send>, title: String, plugin: Option<String>) {
+        let v = blocks::Viewer::new(Box::new(blocks::Worker::new(driver)), title, plugin).with_help_key(self.key_label(Action::Help));
         self.dialog = Some(Dialog::Preview(Box::new(v)));
+    }
+
+    /// What a preview's button asks the app itself to do (`preview::AppAction`). True when it
+    /// left the preview: Settings opened in its place.
+    fn preview_app(&mut self, a: coxswain_core::preview::AppAction) -> bool {
+        match a {
+            coxswain_core::preview::AppAction::Settings(at) => {
+                self.dialog = Some(Dialog::Settings(Box::new(settings::Settings::open(self, &at))));
+                true
+            }
+            coxswain_core::preview::AppAction::Copy(line) => {
+                crate::guide::copy(&line);
+                self.status = Some(t!("guide.copied", "command" => line));
+                false
+            }
+        }
     }
 
     /// A key in a preview in blocks, and what follows it: its menus, the browser, closing.
     fn preview_key(&mut self, mut v: Box<blocks::Viewer>, key: Key, action: Option<Action>) {
         match v.key(key, action) {
+            blocks::Outcome::Stay if v.take_app().is_some_and(|a| self.preview_app(a)) => {}
             blocks::Outcome::Stay => self.dialog = Some(Dialog::Preview(v)),
             blocks::Outcome::Close => {}
+            // A proposed change saved: kept for Undo, and the panels read again.
+            blocks::Outcome::Saved => {
+                if let Some(record) = v.take_saved().filter(|r| !r.is_empty()) {
+                    v.say(format!("{} · {}", v.said().unwrap_or_default(), t!("undo.hint", "key" => self.key_label(Action::Undo))));
+                    self.undo.push(record);
+                }
+                self.reload();
+                self.dialog = Some(Dialog::Preview(v));
+            }
             blocks::Outcome::Browse(url) => {
                 self.status = Some(Self::show_me(&url));
                 self.dialog = Some(Dialog::Preview(v));
@@ -4154,17 +4186,37 @@ impl App {
     fn view_in(&mut self, file: &Path, back: Option<Box<Dialog>>) {
         let labels = [self.key_label(Action::Edit), self.key_label(Action::View)];
         match viewer::Viewer::open(file, labels) {
-            Ok(v) => {
-                // What the log keys do is not guessed: said the first few times a log is viewed.
-                let v = if v.is_log() && coxswain_core::menu::once("viewer_log", &self.cfg) { v.saying(t!("viewer.log_hint")) } else { v };
-                let v = v.git_keys(self.key_label(Action::Blame), self.key_label(Action::LineHistory));
-                self.dialog = Some(Dialog::View { v: Box::new(v), back });
-            }
+            Ok(v) => self.show_viewer(v, back),
             Err(e) => {
                 self.status = Some(format!("{}: {e}", file.display()));
                 self.dialog = back.map(|b| *b);
             }
         }
+    }
+
+    /// The built-in viewer on screen, `back` shown again after it.
+    fn show_viewer(&mut self, v: viewer::Viewer, back: Option<Box<Dialog>>) {
+        // What the log keys do is not guessed: said the first few times a log is viewed.
+        let v = if v.is_log() && coxswain_core::menu::once("viewer_log", &self.cfg) { v.saying(t!("viewer.log_hint")) } else { v };
+        let v = v.git_keys(self.key_label(Action::Blame), self.key_label(Action::LineHistory));
+        self.dialog = Some(Dialog::View { v: Box::new(v), back });
+    }
+
+    /// F3 on a text, a log or a file of bytes (`Session::Text`): the built-in viewer draws the
+    /// session, unless `viewer` names a program of the user's. A local model's blob, known
+    /// only by its bytes, is shown by what it holds, as text.
+    fn text_view(&mut self, e: PathBuf, session: coxswain_core::preview::text::TextFile) {
+        if let Some(r) = coxswain_core::facts::text_copy(&e) {
+            match r {
+                Ok((text, format)) => return self.view_copy(&text, &e, format),
+                Err(err) => self.status = Some(err),
+            }
+        }
+        if self.cfg.viewer.is_some() {
+            return self.view_or_edit(Action::View, &e);
+        }
+        let labels = [self.key_label(Action::Edit), self.key_label(Action::View)];
+        self.show_viewer(viewer::Viewer::session(&e, session, labels), None);
     }
 
     /// A viewer's source (F3 in the BOM or provenance viewer): in the viewer, `back` shown
@@ -5218,7 +5270,9 @@ impl App {
                         Some(Dialog::Preview(mut v)) => match r {
                             PreviewRun::Press(id) => {
                                 v.press(id);
-                                self.dialog = Some(Dialog::Preview(v));
+                                if !v.take_app().is_some_and(|a| self.preview_app(a)) {
+                                    self.dialog = Some(Dialog::Preview(v));
+                                }
                             }
                             PreviewRun::OpenAgain => {
                                 v.open_again();
@@ -5384,7 +5438,7 @@ impl App {
             },
             Dialog::Compare(mut v) => match v.key(key, action) {
                 compare::Outcome::Stay => self.dialog = Some(Dialog::Compare(v)),
-                compare::Outcome::Close => self.reload(),
+                compare::Outcome::Close | compare::Outcome::Save => self.reload(),
             },
             #[cfg(feature = "games")]
             Dialog::Chess(mut v) => match v.key(key, action) {
@@ -6097,7 +6151,8 @@ fn main_loop(term: &mut DefaultTerminal, app: &mut App) -> std::io::Result<()> {
             || app.ask_check_rx.is_some()
             || matches!(&app.dialog, Some(Dialog::View { v, .. }) if v.busy())
             || matches!(&app.dialog, Some(Dialog::Edit { e, .. }) if e.busy())
-            || matches!(&app.dialog, Some(Dialog::Compare(v)) if v.busy());
+            || matches!(&app.dialog, Some(Dialog::Compare(v)) if v.busy())
+            || matches!(&app.dialog, Some(Dialog::Preview(v)) if v.busy());
         if event::poll(Duration::from_millis(if waiting { 30 } else { 200 }))? {
             let first = event::read()?;
             // An Esc read in one go with the key after it took that key's Esc too (crossterm):

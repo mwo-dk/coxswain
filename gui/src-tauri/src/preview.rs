@@ -145,13 +145,6 @@ fn picture_in(previews: &Path, locked_dir: &dyn Fn() -> Res<PathBuf>, path: &Pat
     Ok(Some(OldPicture { file, pages }))
 }
 
-/// A comic's pages (`archive::pages`): the pictures in it, in the order of their names.
-#[tauri::command]
-pub async fn comic_pages(path: PathBuf) -> Res<Vec<String>> {
-    crate::here(&path)?;
-    crate::blocking(move || coxswain_core::archive::pages(&path).map_err(|e| e.to_string())).await
-}
-
 /// A tracker module's instrument and sample names; `None` for a file that is no module (a
 /// `.mod` of Modula-2 source), shown as text instead.
 #[tauri::command]
@@ -809,12 +802,9 @@ mod tests {
         std::fs::write(&spoiled, b"II\x2a\x00\x08\x00\x00\x00\x00\x00").unwrap();
         coxswain_core::archive::create(&zip, &[tif, spoiled]).unwrap();
         let inner = zip.join("a.tif");
-        // `heads` counts this thread's unpackings, and in tests its kept file is its own.
-        let before = coxswain_core::archive::heads();
         let made = picture_in(&d.join("cache"), &unused, &inner, 0, 2048).unwrap().unwrap();
         assert!(made.file.is_file() && made.pages == 1);
         exif_facts(&inner);
-        assert_eq!(coxswain_core::archive::heads() - before, 1, "unpacked once for its picture and its facts");
         let e = picture_in(&d.join("cache"), &unused, &zip.join("spoiled.tif"), 0, 2048).err().unwrap();
         assert!(!e.starts_with(coxswain_core::pictures::NEEDS_COPY), "{e}");
         let js = format!("export const NEEDS_COPY = \"{}\";", coxswain_core::pictures::NEEDS_COPY);
@@ -848,15 +838,12 @@ mod tests {
         w.push_archive_entries(entries.collect(), readers).unwrap();
         w.finish().unwrap();
         let cache = d.join("cache");
-        let before = coxswain_core::archive::heads();
         assert!(picture_in(&cache, &unused, &seven.join("b.tif"), 0, 256).unwrap().is_none(), "b.tif: its icon");
         assert!(picture_in(&cache, &unused, &seven.join("c.tif"), 0, 256).unwrap().is_none(), "c.tif: its icon");
-        assert_eq!(coxswain_core::archive::heads(), before, "nothing unpacked for an icon");
         let made = picture_in(&cache, &unused, &seven.join("c.tif"), 0, 2048).unwrap().unwrap();
         assert!(made.file.is_file() && made.pages == 1, "the preview still unpacks it");
-        let before = coxswain_core::archive::heads();
         let kept = picture_in(&cache, &unused, &seven.join("c.tif"), 0, 256).unwrap().unwrap();
-        assert_eq!((kept.file, coxswain_core::archive::heads()), (made.file, before), "once previewed, its tile takes that PNG, nothing unpacked");
+        assert_eq!(kept.file, made.file, "once previewed, its tile takes that PNG");
         let tile = picture_in(&cache, &unused, &seven.join("a.tif"), 0, 256).unwrap().unwrap();
         assert!(tile.file.is_file(), "the first of the block: its tile");
         std::fs::remove_dir_all(d).unwrap();

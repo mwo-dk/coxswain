@@ -43,6 +43,16 @@ const SLACK: u64 = 4096;
 ///   call for each scenario; the preview itself was the platform's viewer. The preview's pager
 ///   (#1354) is held to it, and to being flat: page 2,000 costs no more than page 1 plus the page
 ///   index made at open. Items: pages given (the baseline), pages read (the pager).
+/// - solid-7z, tar-zst (#1353): a solid 7z and a `tar.zst` of `SMALL_FILES` files in nested
+///   folders, the same browse path as the zip's, counted the same way.
+/// - zip-preview, solid-7z-preview, tar-zst-preview: the archive preview (#1353,
+///   `preview::archive`) over a copy of the same file (nothing kept from the old path's
+///   reading), through the preview contract, counted on its own handle (`Files::work`): bytes
+///   read, entries decoded (a tar's headers) and rows given. Held to the old path's counts.
+/// - picture: the desktop app, against today's old-picture preview there: `pictures::png` at 2,048 pixels a
+///   side (`old_picture`), which reads the whole file and decodes it once, and the facts under it
+///   (`facts::of`). Items: pictures decoded (one). Nothing more is read to show another part, so
+///   the end costs what the open does.
 /// - pgn: the games table (`chess::Library`), which reads every game at open on its own thread.
 ///   Items: games read, rows made, games parsed. Taken before #862 (bragd-gamefiles), and taken
 ///   again after it.
@@ -52,11 +62,30 @@ const SLACK: u64 = 4096;
 /// - sqlite: today's table reader (`tables::sqlite`, gone with #1355), asked for as many rows as
 ///   each scenario shows: it counted every table, then read its first rows. Items: rows counted
 ///   and rows given.
+/// - log: a 2,000,000-line log (about 120 MB), the terminal viewer's and the desktop log view's
+///   old way (`logs::View`, read 50 rows at a time), taken before part J. Items: rows given.
+/// - hex: a 1 GiB file of bytes, the old hex dump of both apps (its first 64 KB read and made
+///   into 4,096 rows at open, nothing more to scroll to), taken before part J. Items: rows made.
 #[rustfmt::skip]
 const BASELINE: &[(&str, &str, u64, u64)] = &[
     ("zip", "open", 15489405, 201205),
     ("zip", "scroll", 15489521, 251206),
     ("zip", "end", 15489637, 251206),
+    ("zip-preview", "open", 15489405, 201205),
+    ("zip-preview", "scroll", 15489521, 251206),
+    ("zip-preview", "end", 15489637, 251206),
+    ("solid-7z", "open", 65480, 13022),
+    ("solid-7z", "scroll", 65601, 18023),
+    ("solid-7z", "end", 65722, 18023),
+    ("solid-7z-preview", "open", 65480, 13022),
+    ("solid-7z-preview", "scroll", 65601, 18023),
+    ("solid-7z-preview", "end", 65722, 18023),
+    ("tar-zst", "open", 231683, 13022),
+    ("tar-zst", "scroll", 231804, 18023),
+    ("tar-zst", "end", 231925, 18023),
+    ("tar-zst-preview", "open", 231683, 13022),
+    ("tar-zst-preview", "scroll", 231804, 18023),
+    ("tar-zst-preview", "end", 231925, 18023),
     ("pdf-flat-xref-table", "open", 710046, 1),
     ("pdf-flat-xref-table", "scroll", 1420092, 22),
     ("pdf-flat-xref-table", "end", 2130138, 2022),
@@ -78,6 +107,14 @@ const BASELINE: &[(&str, &str, u64, u64)] = &[
     ("sqlite", "open", 84390155, 2000050),
     ("sqlite", "scroll", 168821273, 4001100),
     ("sqlite", "end", 337576744, 8001100),
+    ("log", "open", 122698240, 50),
+    ("log", "scroll", 122887251, 1050),
+    ("log", "end", 122897402, 1100),
+    ("hex", "open", 73851, 4096),
+    ("hex", "scroll", 73851, 4096),
+    ("hex", "end", 73851, 4096),
+    ("picture", "open", 108013012, 1),
+    ("picture", "end", 108013012, 1),
 ];
 
 #[test]
@@ -102,9 +139,13 @@ fn previews_cost_no_more_than_their_baseline() {
     let _gone = Gone(dir.clone());
     let mut got = vec![];
     zip(&dir, &mut got);
+    small_archives(&dir, &mut got);
     pdf(&dir, &mut got);
     pgn(&dir, &mut got);
     tables(&dir, &mut got);
+    log(&dir, &mut got);
+    hex(&dir, &mut got);
+    picture(&dir, &mut got);
 
     let mut table = String::from("const BASELINE: &[(&str, &str, u64, u64)] = &[\n");
     for (file, scenario, bytes, items) in &got {
@@ -305,7 +346,126 @@ fn zip(dir: &Path, got: &mut Vec<(String, String, u64, u64)>) {
     // Jump to the end: the last screen, from the listing made.
     assert_eq!(largest[largest.len() - 1].name, format!("file{:05}.txt", LARGEST - 1));
     m.take("zip", "end", got);
-    std::fs::remove_file(&path).unwrap();
+    // The preview over the same zip, read anew.
+    let again = dir.join("four-gb-preview.zip");
+    std::fs::rename(&path, &again).unwrap();
+    let largest = archive_preview(&again, "zip-preview", "largest", got);
+    assert_eq!(largest, LARGEST as u64);
+    // A tripwire beside the counts, for a cost they miss (a copy, the tree made at open): the
+    // preview's three scenarios against the browse path's, both with the zip's list kept.
+    coxswain_core::assert_costs_at_most(
+        1.25,
+        || {
+            let (root, _) = coxswain_core::archive::listing(&again, "").unwrap();
+            let (largest, _) = coxswain_core::archive::listing(&again, "largest").unwrap();
+            assert!(root.len() > SCREEN && largest.len() > LARGEST);
+        },
+        || assert_eq!(archive_preview(&again, "zip-timed", "largest", &mut vec![]), LARGEST as u64),
+    );
+    std::fs::remove_file(&again).unwrap();
+}
+
+/// The archive preview (`preview::archive`) driven as an app drives it, through the preview
+/// contract, with every count on its own handle: open (the first screen of the top), scroll
+/// (the rest of the top to the folder `largest`, then 20 screens down it) and the last screen
+/// of that folder. Its count of entries.
+fn archive_preview(path: &Path, file: &str, largest: &str, got: &mut Vec<(String, String, u64, u64)>) -> u64 {
+    use coxswain_core::preview::archive::Archive;
+    use coxswain_core::preview::{Arena, Block, Files, Offer, Preview, Want};
+    let files = Files::path(path);
+    let take = |scenario: &str, got: &mut Vec<(String, String, u64, u64)>| got.push((file.into(), scenario.into(), files.work().bytes(), files.work().items()));
+    let (mut a, _) = Archive::open(files.clone(), "archive", &Offer::terminal("en-GB", 80, 24), None).unwrap();
+    let mut v = Arena::default();
+    a.view(&mut v);
+    let (tree, rev, roots) = v
+        .blocks
+        .iter()
+        .find_map(|b| match &b.block {
+            Block::Tree { roots, .. } => Some((b.id, b.revision, roots.get())),
+            _ => None,
+        })
+        .expect("a tree");
+    // Each node of a screen: its name, id and count of children.
+    let screen = |a: &mut Archive, parent: Option<u64>, from: u64, n: u64| -> Vec<(String, u64, u64)> {
+        a.fetch(tree, rev, Want::Children(parent, from..from + n)).unwrap();
+        let mut c = Arena::default();
+        a.chunk(&mut c);
+        c.nodes.iter().map(|n| (c.str(&c.spans[n.label.start as usize].text).to_string(), n.id, n.children.get())).collect()
+    };
+    let first = screen(&mut a, None, 0, SCREEN as u64);
+    assert!(first.len() == SCREEN.min(roots as usize), "{file}: a screen of the top");
+    take("open", got);
+    let rest = screen(&mut a, None, SCREEN as u64, roots.saturating_sub(SCREEN as u64));
+    let &(_, id, count) = first.iter().chain(&rest).find(|n| n.0 == largest).expect("the largest folder");
+    for s in 0..=SCREENS {
+        let shown = screen(&mut a, Some(id), (s * SCREEN) as u64, SCREEN as u64);
+        assert_eq!(shown[1].0, format!("file{:05}.txt", s * SCREEN + 1), "{file}");
+    }
+    take("scroll", got);
+    let last = screen(&mut a, Some(id), count - SCREEN as u64, SCREEN as u64);
+    assert_eq!(last[SCREEN - 1].0, format!("file{:05}.txt", count - 1), "{file}");
+    take("end", got);
+    count
+}
+
+// ---- A solid 7z and a tar.zst --------------------------------------------------------------
+
+/// Folders `d00`..`d19` of `SMALL_EACH` files, and `largest/` of `SMALL_LARGEST`.
+const SMALL_EACH: usize = 400;
+const SMALL_LARGEST: usize = 5_000;
+const SMALL_FILES: usize = 20 * SMALL_EACH + SMALL_LARGEST;
+
+/// Every file of the small archives: its name and bytes.
+fn small_files() -> impl Iterator<Item = (String, Vec<u8>)> {
+    let nested = (0..20).flat_map(|d| (0..SMALL_EACH).map(move |k| (format!("d{d:02}/g{}/n{k:04}.txt", k % 4), format!("{d} {k}\n").into_bytes())));
+    nested.chain((0..SMALL_LARGEST).map(|k| (format!("largest/file{k:05}.txt"), format!("largest {k}\n").into_bytes())))
+}
+
+/// A solid 7z (one stream for every file, as 7-Zip makes them) and a `tar.zst`, each listed by
+/// the panel's browse path, then previewed on a copy.
+fn small_archives(dir: &Path, got: &mut Vec<(String, String, u64, u64)>) {
+    let seven = dir.join("solid.7z");
+    let mut w = sevenz_rust2::ArchiveWriter::create(&seven).unwrap();
+    let (entries, readers): (Vec<_>, Vec<_>) = small_files()
+        .map(|(name, bytes)| {
+            let mut e = sevenz_rust2::ArchiveEntry::new_file(&name);
+            e.size = bytes.len() as u64;
+            (e, sevenz_rust2::SourceReader::new(std::io::Cursor::new(bytes)))
+        })
+        .unzip();
+    w.push_archive_entries(entries, readers).unwrap();
+    w.finish().unwrap();
+    let zst = dir.join("small.tar.zst");
+    let mut plain = tar::Builder::new(vec![]);
+    for (name, bytes) in small_files() {
+        let mut h = tar::Header::new_gnu();
+        h.set_size(bytes.len() as u64);
+        h.set_mode(0o644);
+        plain.append_data(&mut h, name, bytes.as_slice()).unwrap();
+    }
+    let plain = plain.into_inner().unwrap();
+    let mut packed = vec![];
+    ruzstd::encoding::compress(plain.as_slice(), &mut packed, ruzstd::encoding::CompressionLevel::Fastest);
+    std::fs::write(&zst, packed).unwrap();
+    for (path, file) in [(seven, "solid-7z"), (zst, "tar-zst")] {
+        let mut m = Meter::new();
+        let (root, _) = coxswain_core::archive::listing(&path, "").unwrap();
+        assert_eq!(root.iter().map(|e| e.name.as_str()).take(3).collect::<Vec<_>>(), ["..", "d00", "d01"], "{file}");
+        let entries = coxswain_core::archive::list(&path, usize::MAX).unwrap().0.len();
+        assert_eq!(entries, SMALL_FILES, "{file}");
+        m.items += entries as u64 + root.len() as u64;
+        m.take(file, "open", got);
+        let (largest, _) = coxswain_core::archive::listing(&path, "largest").unwrap();
+        assert_eq!(largest.len(), SMALL_LARGEST + 1, "{file}");
+        m.items += largest.len() as u64;
+        m.take(file, "scroll", got);
+        assert_eq!(largest[largest.len() - 1].name, format!("file{:05}.txt", SMALL_LARGEST - 1));
+        m.take(file, "end", got);
+        let again = dir.join(format!("preview-{}", path.file_name().unwrap().to_string_lossy()));
+        std::fs::rename(&path, &again).unwrap();
+        assert_eq!(archive_preview(&again, &format!("{file}-preview"), "largest", got), SMALL_LARGEST as u64);
+        std::fs::remove_file(&again).unwrap();
+    }
 }
 
 // ---- A 2,000-page PDF ----------------------------------------------------------------------
@@ -637,4 +797,167 @@ fn tables(dir: &Path, got: &mut Vec<(String, String, u64, u64)>) {
         drop(host);
         std::fs::remove_file(&path).unwrap();
     }
+}
+
+// ---- A large log and a large binary file (part J, `preview::text`) -------------------------
+
+/// Lines of the log: about 150 MB, past `logs::FOLD_AT_OPEN`, so it opens unfolded.
+const LOG_LINES: usize = 2_000_000;
+/// The binary file: 1 GiB, a hole after its first bytes.
+const BINARY: u64 = 1 << 30;
+
+fn write_log(path: &Path) {
+    let mut f = BufWriter::new(std::fs::File::create(path).unwrap());
+    for i in 0..LOG_LINES {
+        let level = match i % 97 {
+            0 => "ERROR",
+            1..=4 => "WARN",
+            _ => "INFO",
+        };
+        writeln!(f, "2026-12-13 10:{:02}:{:02}.{:03} {level} request {i} served in {} ms", i / 60_000 % 60, i / 1000 % 60, i % 1000, i % 977).unwrap();
+    }
+    f.into_inner().unwrap().sync_all().unwrap();
+}
+
+/// Ticks the session until its text block's count is exact: the lines all found.
+fn counted(h: &mut coxswain_core::preview::Host<coxswain_core::preview::Session>) -> u64 {
+    use coxswain_core::preview::{Block, Count, Event};
+    let limit = std::time::Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(120));
+    loop {
+        let _ = h.event(Event::Tick, std::time::Instant::now());
+        let n = h.view(|a| a.blocks.iter().find_map(|b| match b.block {
+            Block::Text { lines: Count::Exact(n), .. } => Some(n),
+            _ => None,
+        }));
+        if let Some(Some(n)) = n {
+            return n;
+        }
+        assert!(std::time::Instant::now() < limit, "the lines were never all found");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// The text preview of a 150 MB log, through the contract as both apps drive it: the first
+/// screen (then every line found, so the count is the same whenever it is taken), 20 screens
+/// down, the last screen. Items: rows given. The baseline is the terminal viewer's and the
+/// desktop log view's old way, `logs::View` read by rows (taken on the code before part J).
+fn log(dir: &Path, got: &mut Vec<(String, String, u64, u64)>) {
+    use coxswain_core::preview::{Files, Host, Offer, Session, Want, text::TEXT};
+    let path = dir.join("big.log");
+    write_log(&path);
+    let m = Meter::new();
+    let files = Files::path(&path);
+    let mut h = Host::<Session>::open(files.clone(), "log", Offer::terminal("en-GB", 120, SCREEN as u32), std::time::Instant::now()).unwrap();
+    assert!(matches!(h.session(), Some(Session::Text(_))));
+    let screen = |h: &mut Host<Session>, a: u64| {
+        let rev = h.view(|v| v.blocks.iter().find(|b| b.id == TEXT).unwrap().revision).unwrap();
+        let n = h.fetch(TEXT, rev, Want::Lines(a..a + SCREEN as u64), std::time::Instant::now(), |v| v.lines.len()).unwrap();
+        assert_eq!(n, SCREEN);
+    };
+    screen(&mut h, 0);
+    let n = counted(&mut h);
+    assert_eq!(n, LOG_LINES as u64);
+    let take = |name: &str, got: &mut Vec<(String, String, u64, u64)>| got.push(("log".into(), name.into(), process_bytes_read().unwrap() - m.start, files.work().items()));
+    take("open", got);
+    for k in 1..=SCREENS {
+        screen(&mut h, (k * SCREEN) as u64);
+    }
+    take("scroll", got);
+    screen(&mut h, n - SCREEN as u64);
+    take("end", got);
+    drop(h);
+    std::fs::remove_file(&path).unwrap();
+}
+
+/// A 1 GiB file of bytes: the text preview gives a `bytes` block of the whole file, and each
+/// app reads the rows on screen by range (16 bytes a row), as this does. The baseline is the old
+/// hex dump of both apps: its first 64 KB, read and made into 4,096 rows at open, no further.
+fn hex(dir: &Path, got: &mut Vec<(String, String, u64, u64)>) {
+    use coxswain_core::preview::{Block, Files, Host, Offer, Session};
+    use std::io::Read;
+    let path = dir.join("big.bin");
+    {
+        let mut f = std::fs::File::create(&path).unwrap();
+        f.write_all(b"\x7fELF\0\x02\x01").unwrap();
+        f.set_len(BINARY).unwrap();
+    }
+    let mut m = Meter::new();
+    let files = Files::path(&path);
+    let mut h = Host::<Session>::open(files.clone(), "text", Offer::terminal("en-GB", 120, SCREEN as u32), std::time::Instant::now()).unwrap();
+    let range = h.view(|a| match &a.blocks[0].block {
+        Block::Bytes { range, .. } => range.clone(),
+        b => panic!("{b:?}"),
+    }).unwrap();
+    assert_eq!(range, 0..BINARY, "the whole file");
+    let rows = |m: &mut Meter, row: u64| {
+        let mut r = files.open(0).unwrap();
+        r.seek(SeekFrom::Start(row * 16)).unwrap();
+        let mut buf = Vec::new();
+        r.take(SCREEN as u64 * 16).read_to_end(&mut buf).unwrap();
+        m.items += coxswain_core::view::hex(&buf, SCREEN).len() as u64;
+    };
+    rows(&mut m, 0);
+    m.take("hex", "open", got);
+    for k in 1..=SCREENS {
+        rows(&mut m, (k * SCREEN) as u64);
+    }
+    m.take("hex", "scroll", got);
+    rows(&mut m, BINARY / 16 - SCREEN as u64);
+    m.take("hex", "end", got);
+    drop(h);
+    std::fs::remove_file(&path).unwrap();
+}
+
+// ---- A very large picture -------------------------------------------------------------------
+
+/// A Netpbm picture of 6,000 × 6,000 pixels (36 megapixels, 108 MB): an old picture, which the
+/// preview decodes once and gives as tiles.
+const SIDE: u32 = 6000;
+const HEADER: &[u8] = b"P6\n6000 6000\n255\n";
+/// The file's size: what today's preview reads.
+const PICTURE_BYTES: u64 = HEADER.len() as u64 + 3 * SIDE as u64 * SIDE as u64;
+
+fn picture(dir: &Path, got: &mut Vec<(String, String, u64, u64)>) {
+    use coxswain_core::preview::{Block, Files, Host, Offer, Session, Want};
+    use std::time::Instant;
+    let path = dir.join("huge.ppm");
+    {
+        let mut w = BufWriter::new(std::fs::File::create(&path).unwrap());
+        w.write_all(HEADER).unwrap();
+        let row: Vec<u8> = (0..SIDE).flat_map(|x| [(x % 251) as u8, (x / 31 % 256) as u8, 128]).collect();
+        for _ in 0..SIDE {
+            w.write_all(&row).unwrap();
+        }
+    }
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), PICTURE_BYTES);
+    let m = Meter::new();
+    let files = Files::path(&path);
+    let mut host = Host::<Session>::open(files.clone(), "picture", Offer::desktop("en-GB", 1200, 800), Instant::now()).unwrap();
+    assert!(matches!(host.session(), Some(Session::Media(_))));
+    let (id, w, h) = host
+        .view(|a| a.blocks.iter().find_map(|p| match p.block {
+            Block::Picture { width, height, .. } => Some((p.id, width, height)),
+            _ => None,
+        }))
+        .flatten()
+        .expect("a picture block");
+    assert_eq!((w, h), (2048, 2048), "made no larger than the old preview");
+    // Every tile of the full level. The terminal app reads the same (its facts too, a header read,
+    // within the slack); its old F3 read only the header, as it drew no picture.
+    let tile = 512;
+    for row in 0..h.div_ceil(tile) {
+        for col in 0..w.div_ceil(tile) {
+            host.fetch(id, 0, Want::Tile(0, col, row), Instant::now(), |_| ()).unwrap();
+        }
+    }
+    let items = |m: &Meter| Meter { start: m.start, items: files.work().items() };
+    items(&m).take("picture", "open", got);
+    // The smallest levels, down to one tile, then the last tile of the full level again.
+    for level in 1..=2 {
+        host.fetch(id, 0, Want::Tile(level, 0, 0), Instant::now(), |_| ()).unwrap();
+    }
+    host.fetch(id, 0, Want::Tile(0, 3, 3), Instant::now(), |_| ()).unwrap();
+    items(&m).take("picture", "end", got);
+    drop(host);
+    std::fs::remove_file(&path).unwrap();
 }

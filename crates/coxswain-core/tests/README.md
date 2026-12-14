@@ -77,7 +77,11 @@ cargo test --release -p coxswain-core --test preview_speed -- --ignored --nocapt
   every entry lies past 4 GiB: zip64), a PDF of 2,000 pages in four forms (a flat and a balanced
   page tree, each with a cross-reference table and with a cross-reference stream and object
   streams), a PGN of 10 million varied games (1.6 GB), and the same 2 million rows as CSV (78 MB)
-  and as a SQLite table with an integer key (80 MB).
+  and as a SQLite table with an integer key (80 MB). Beside the zip, two smaller archives,
+  the harder cases for reading by range: a solid 7z (one stream for all its files) and a
+  `tar.zst`, each of 13,000 files in nested folders and a largest folder of 5,000. The archive
+  preview (`preview::archive`) is driven over a copy of each archive, so nothing kept from the
+  old path's reading helps it, and held to the old path's counts.
 - **Three scenarios each, with a screen of 50 rows** (a page for the PDF): open (the first
   screen), scroll (20 screens or pages down; the zip's in its largest folder, of 50,000 files) and
   jump to the end (the last screen; the PGN's last game on its board).
