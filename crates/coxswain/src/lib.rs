@@ -7182,7 +7182,14 @@ mod tests {
         // Opened: still looking after a turn, then the looking stopped by Stop (Esc).
         app.chess(&p, Some(snippet.clone()));
         app.tick(&mut state);
-        assert!(has(&app, "stop") && !has(&app, "place"), "the game was found before the UI turned");
+        assert!(!has(&app, "place"), "the game was found before the UI turned");
+        // The session's first view may come a turn later (its calls are off the UI thread).
+        let end = Instant::now() + coxswain_core::test_limit(Duration::from_secs(30));
+        while !has(&app, "stop") {
+            assert!(!has(&app, "place") && Instant::now() < end, "no Stop while the game was looked for");
+            app.tick(&mut state);
+            std::thread::sleep(Duration::from_millis(10));
+        }
         if let Some(Dialog::Preview(v)) = &mut app.dialog {
             v.press("stop");
         }
