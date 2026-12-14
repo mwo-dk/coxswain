@@ -2,14 +2,14 @@
 
 # Logs: follow, filter, columns
 
-A log, a JSON Lines file or any text too big to read at once opens as a log view in both apps.
+A log or a JSON Lines file opens as a log view in both apps; any other text is read the same way.
 Its lines are coloured by level, and only the lines on screen are read, so a 20 GB log opens at
 once. You can follow it as it is written, and stop at the next error. You can keep only the
 warnings and errors, or the lines with a text or a field's value. Its fields can show as
 columns, and its stack traces fold under the line they belong to.
 
-![The desktop app in the Cyber theme with launch.log under the cursor in Documents: the preview pane at the right shows the log view with All levels, the filter box, Fold traces on, Follow and Stop at errors above the lines, the line log · 7 of 10 lines, and the log's lines with line numbers, the DEBUG line grey, the WARN line yellow and the ERROR line orange](../screenshots/logs-gui.png)
-*launch.log in the desktop app's preview: its three lines of stack trace are folded under the ERROR line (7 of 10 lines).*
+![The desktop app in the Cyber theme with launch.log under the cursor in Documents: the preview pane at the right shows the buttons Follow Shift+F, Stop at errors Shift+E, Level: All levels e, Show only lines with & and Fold traces z above the log's lines, numbered 1 to 6 and then 10, the INFO lines green, the DEBUG line dim, the WARN line yellow and the ERROR line red, and traces folded under the lines](../screenshots/logs-gui.png)
+*launch.log in the desktop app's preview: its three lines of stack trace are folded under the ERROR line, so the next line is the file's line 10.*
 
 ![The terminal app's viewer in Classic blue on telemetry.jsonl: the title names JSON Lines, UTF-8 and 5 lines, a header row time, level, msg, thrust_kn, user above five rows in columns coloured by level (debug grey italics, warn yellow, error red), the line Line 1 · 100% · traces folded and the key line starting F follow · E stop at errors](../screenshots/logs-tui.png)
 *telemetry.jsonl in the terminal app's viewer, its fields as columns (**c**).*
@@ -36,15 +36,16 @@ columns, and its stack traces fold under the line they belong to.
 2. To follow it from the start, choose **Follow log** in the action menu (**Shift+F10**) or in
    **F9**.
 3. Use the keys below. In the desktop app, click into the lines first: the keys work while the
-   log view has the focus, and **Esc** gives them back to the panels. Each also has a control
-   above the lines.
+   preview has the focus, and **Esc** gives them back to the panels. Each is also a button above
+   the lines, with its key on it, and in the action menu (**Shift+F10**) and **F9** while the
+   preview has the focus.
 
-| Key | Does | Desktop app control |
+| Key | Does | Button in the desktop app |
 |---|---|---|
 | **F** | Follow the file as it is written; **F** again stops | **Follow** |
 | **E** | While following, stop at the next error | **Stop at errors** |
-| **e** | All levels → warnings and errors → errors only → all again | The level list |
-| **&** | Keep only the lines with a text, or `name=value` | The filter box |
+| **e** | All levels → warnings and errors → errors only → all again | **Level: All levels** (it names the level shown) |
+| **&** | Keep only the lines with a text, or `name=value` | **Show only lines with**, which asks for the text |
 | **c** | Fields as columns, or the lines as they are | **Columns** |
 | **z** | Fold stack traces under their line, or show them in full | **Fold traces** |
 
@@ -57,15 +58,14 @@ columns, and its stack traces fold under the line they belong to.
   `auth.log`, `daemon.log`, `secure`, `maillog`, `access_log`, `error_log`, `dmesg`.
 - **By content:** any text file whose first lines are in one of the formats below. A
   `server.out` in JSON Lines is a log too.
-- **By size, in the desktop app:** a text file over 512 KB opens in the log view, plain, so
-  all of it can be read and searched with the filter. Files under that size are highlighted
-  as code, as before ([Text and code](text-and-code.md)).
+- **Any other text** is read the same way, a screen at a time, highlighted as code
+  ([Text and code](text-and-code.md)); **F**, **E** and **&** work on it too.
 
 A compressed log (`syslog.2.gz`) opens as an [archive](media.md); extract it first.
 
 ### Logs inside an archive
 
-A log, a JSON Lines file or (desktop app) a text over 512 KB inside a zip,
+A log, a JSON Lines file or any other text inside a zip,
 7z, tar or another archive opened as a folder opens in the log view too, with every line and
 all the keys, and no copy on the disk: the view reads the file as the archive unpacks it, a
 megabyte at a time (a few megabytes in memory, whatever the file's size). Scrolling down or
@@ -75,7 +75,7 @@ folder, from a kept place before it (a gzip: 4 megabytes at most; the others a b
 in a zip, 7z or another archive, and in a tar packed as one block, from the file's start, so it
 can take a moment in a big file (their packing keeps nothing to restart from). A file in an archive does not change while it is read, so
 there is nothing to follow: **F** and **E** only say so on the status line, and the key line,
-the **Follow** and **Stop at errors** controls of the desktop app and the **Follow log** menu
+the **Follow** and **Stop at errors** buttons of the desktop app and the **Follow log** menu
 entry leave them out there. A locked file, and one in a disk image, is read from a copy once
 its password is given ([Archives as folders](../files/archives.md#limits)).
 
@@ -148,9 +148,9 @@ on line 812*. Only errors written while following count, not the ones already th
 
 ## Filtering
 
-- **Level:** **e**, or the level list: *All levels*, *Warnings and errors*, *Errors only*.
-- **Text:** **&**, type the text, **Enter**. Case does not count. An empty filter shows every
-  line again; so does **×** in the desktop app's filter box.
+- **Level:** **e**, or the **Level** button: *All levels*, *Warnings and errors*, *Errors only*.
+- **Text:** **&** (**Show only lines with** in the desktop app), type the text, **Enter**. Case
+  does not count. An empty filter shows every line again.
 - **A field's value:** type `name=value` (`user=ada`, `status=503`): only the lines whose field
   has that value, case aside. In the terminal app **Tab** finishes a field's name, and the line
   under the text lists the fields. In the desktop app a click on a value in a column filters on
@@ -163,10 +163,11 @@ stays on the line it showed.
 
 ## What you see
 
-- **Desktop app:** the controls above the lines, then a line with the format and the count
-  (*JSON Lines · 2 of 2 lines*) and what the last control did. With **Columns** on, the column
-  names stay above the rows as you scroll. Line numbers are the file's, also when a filter
-  leaves lines out.
+- **Desktop app:** the buttons above the lines, then the lines; the line under them says what
+  is on (*following · Warnings and errors · filter: timeout · traces folded*) or what the last
+  button did. With **Columns** on, the column names stay above the rows as you scroll. Line
+  numbers are the file's, also when a filter leaves lines out; *at least …* under the lines says
+  the count is still growing.
 - **Terminal app:** the title names the format (*JSON Lines*, *access log*, *syslog*), the
   encoding and the count. The line under the text says where you are and what is on:
   *Line 120 · 34% · following · Warnings and errors · filter: timeout · traces folded*. The key
@@ -176,8 +177,8 @@ stays on the line it showed.
 ## In the terminal app
 
 The same view, in the [built-in viewer](../commands/view-and-edit.md#the-built-in-viewer). Both
-apps use one reader in `coxswain-core` (`logs`), so a file's format, levels, folds and filters
-are the same in both. **/** searches the rows shown, **g** goes to a line number (or the line
+apps open the file through one text preview in `coxswain-core` (`preview::text`, over the `logs`
+reader), so a file's format, levels, folds and filters are the same in both. **/** searches the rows shown, **g** goes to a line number (or the line
 above it a filter keeps). A log set with `viewer` in `config.toml` goes to that program
 instead, except *Follow log*, which always uses the built-in viewer.
 
@@ -194,15 +195,15 @@ by default; give it one under `[keys]` in `config.toml`, or in Settings → *Key
 
 #### How do I follow a log as it is written?
 
-Press **F3** on it, then **F** in the terminal app's viewer, or **Follow** in the desktop app's
-preview. *Follow log* in the action menu (**Shift+F10**) or **F9** opens it already following.
+Press **F3** on it, then **F** in the terminal app's viewer, or **Follow** (**F**) in the desktop
+app's preview. *Follow log* in the action menu (**Shift+F10**) or **F9** opens it already following.
 **E** (**Stop at errors**) stops at the next error written.
 
 #### Why do some lines end in ▸ +12 lines?
 
 The lines of a stack trace are folded under the line they belong to. Press **z** in the viewer,
-or **Fold traces** in the preview, to show them in full. In the desktop app a click on the
-**▸** does it too.
+or **Fold traces** (**z**) in the preview, to show them in full. In the desktop app a click on
+the **▸** does it too.
 
 #### Which log formats are read?
 
@@ -211,8 +212,8 @@ first lines. Any other text is a plain log, coloured by the level words in it.
 
 #### How do I see only the lines of one user or one status?
 
-Type `user=ada` or `status=503` in the filter (**&** in the terminal app). In the desktop app,
-with **Columns** on, click the value.
+Type `user=ada` or `status=503` in the filter: **&** in both apps, or **Show only lines with**
+in the desktop app. In the desktop app, with **Columns** on, click the value.
 
 #### The log was rotated while I followed it. What happens?
 

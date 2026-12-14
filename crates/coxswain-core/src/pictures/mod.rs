@@ -594,6 +594,22 @@ pub fn thumbnail(bytes: &[u8], side: u32) -> Option<Vec<u8>> {
     .flatten()
 }
 
+/// A picture's bytes the `image` crate reads by their first bytes (PNG, JPEG, GIF, WebP, BMP),
+/// decoded within `MAX_PIXELS` and `limits`, no panic: a picture too large for the terminal app
+/// to decode itself (`preview::media`).
+pub fn decode_bytes(bytes: &[u8]) -> Result<RgbaImage, String> {
+    let unreadable = |e: &dyn std::fmt::Display| t!("pictures.unreadable", "why" => e);
+    std::panic::catch_unwind(|| {
+        let mut r = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format().map_err(|e| unreadable(&e))?;
+        r.limits(limits());
+        let d = r.into_decoder().map_err(|e| unreadable(&e))?;
+        let (w, h) = d.dimensions();
+        check_size(w.into(), h.into())?;
+        DynamicImage::from_decoder(d).map(|i| i.to_rgba8()).map_err(|e| unreadable(&e))
+    })
+    .unwrap_or_else(|_| Err(unreadable(&"panic")))
+}
+
 /// PackBits (Apple's, and Amiga's ByteRun1): from `src` at `at` until `out` holds `want` bytes
 /// more or `src` ends. A run that would pass `want` is cut there.
 pub(crate) fn unpack_bits(src: &[u8], at: &mut usize, out: &mut Vec<u8>, want: usize) {

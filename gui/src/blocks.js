@@ -103,6 +103,9 @@ export function symbol(s) {
  *  else draws no colour. */
 export const tintClass = (t) => (["green", "red", "yellow", "blue"].includes(t) ? `tint-${t}` : "");
 
+/** The `pickable` mark (`preview::Marks::PICKABLE`): a thing a pick goes to. */
+export const PICKABLE = 1 << 5;
+
 /** Marks as classes (`preview::Marks`). */
 export function markClasses(m) {
   return ["selected", "target", "last", "alert", "hit", "pickable"].filter((_, i) => m & (1 << i)).join(" ");
@@ -203,6 +206,30 @@ export function placeFor(archived, where, folder) {
   return whereChoices(archived).includes(where) ? where : "beside";
 }
 
+/** highlight.js's HTML of several lines, as one HTML string a line: the spans open at a line's
+ *  end are closed there and opened again on the next, so each line stands alone (a comment that
+ *  goes on over three lines is coloured on each). highlight.js escapes the text itself: `<` in
+ *  it comes as `&lt;`, so every `<` here starts one of its tags. */
+export function htmlLines(html) {
+  const out = [];
+  const open = [];
+  let cur = "";
+  for (const m of html.matchAll(/(<span[^>]*>)|(<\/span>)|(\n)|([^<\n]+)/g)) {
+    if (m[1]) {
+      open.push(m[1]);
+      cur += m[1];
+    } else if (m[2]) {
+      open.pop();
+      cur += m[2];
+    } else if (m[3]) {
+      out.push(cur + "</span>".repeat(open.length));
+      cur = open.join("");
+    } else cur += m[4];
+  }
+  out.push(cur + "</span>".repeat(open.length));
+  return out;
+}
+
 /** Whether a fetch for rows `now` (`"first:last"`) is the user's: a scroll moved the range drawn
  *  `was` to another. The first draw and the same range again (a count grown) are redraws, which
  *  keep no session alive. */
@@ -225,4 +252,20 @@ export function dropTiles(s, keep, revoke) {
     s.items.delete(k);
     s.asked.delete(k);
   }
+}
+
+/** Where a new file made from a file inside an archive may go (Compare's question bar): beside
+ *  the archive, another folder, and inside it only when it can be written. None for a file on
+ *  the disk. */
+export function whereChoices(archived) {
+  if (!archived) return [];
+  return archived.writable ? ["beside", "folder", "inside"] : ["beside", "folder"];
+}
+
+/** The `place` `preview_decide` takes for the choice made: none for a file on the disk; a typed
+ *  folder as `{ folder }`; a choice not offered (inside a read-only archive) as beside. */
+export function placeFor(archived, where, folder) {
+  if (!archived) return null;
+  if (where === "folder") return { folder };
+  return whereChoices(archived).includes(where) ? where : "beside";
 }

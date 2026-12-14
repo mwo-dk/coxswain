@@ -441,7 +441,7 @@ fn keys(offer: &Offer) -> impl Fn(crate::config::Action) -> String {
 fn path_of(files: &Files) -> Result<PathBuf, Error> {
     match files.source(0) {
         Some(Source::Path(p)) => Ok(p),
-        None => Err(Error::Failed("no file".into())),
+        Some(Source::Memory(_)) | None => Err(Error::Failed("no file".into())),
     }
 }
 
@@ -658,7 +658,7 @@ impl Preview for Archive {
                 }
                 None => {
                     let language = out.text("");
-                    out.block(ENTRY, self.entry_revision, Block::Text { lines: Count::Exact(e.lines.len() as u64), language, wrap: false });
+                    out.block(ENTRY, self.entry_revision, Block::Text { lines: Count::Exact(e.lines.len() as u64), language, wrap: false, header: None });
                 }
             }
         }

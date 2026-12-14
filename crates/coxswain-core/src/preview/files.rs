@@ -13,6 +13,8 @@ use crate::work::{Counted, Work};
 pub enum Source {
     /// A file on disk.
     Path(PathBuf),
+    /// Bytes held in memory: a command's output.
+    Memory(Arc<[u8]>),
 }
 
 /// The files handed to a session. A clone shares the list: the host keeps one to reopen a
@@ -76,6 +78,7 @@ impl Files {
         match self.source(n) {
             Some(Source::Path(p)) if n == 0 => Ok(Reader::File(self.work.counted(open_shown(&p)?))),
             Some(Source::Path(p)) => Ok(Reader::File(self.work.counted(open_plain(&p)?))),
+            Some(Source::Memory(b)) => Ok(Reader::Memory(self.work.counted(io::Cursor::new(b)))),
             None => Err(io::Error::new(
                 io::ErrorKind::NotFound,
                 format!("no file {n}"),
@@ -88,6 +91,7 @@ impl Files {
         match self.source(n) {
             Some(Source::Path(p)) if n == 0 => Ok(std::fs::metadata(p)?.len()),
             Some(Source::Path(p)) => Ok(open_plain(&p)?.metadata()?.len()),
+            Some(Source::Memory(b)) => Ok(b.len() as u64),
             None => Err(io::Error::new(
                 io::ErrorKind::NotFound,
                 format!("no file {n}"),
@@ -135,6 +139,7 @@ fn open_plain(p: &std::path::Path) -> io::Result<std::fs::File> {
 /// A reader of one file handed in, counted.
 pub enum Reader {
     File(Counted<std::fs::File>),
+    Memory(Counted<io::Cursor<Arc<[u8]>>>),
 }
 
 impl Reader {
@@ -150,6 +155,7 @@ impl Read for Reader {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         match self {
             Reader::File(f) => f.read(buf),
+            Reader::Memory(m) => m.read(buf),
         }
     }
 }
@@ -158,6 +164,7 @@ impl Seek for Reader {
     fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
         match self {
             Reader::File(f) => f.seek(pos),
+            Reader::Memory(m) => m.seek(pos),
         }
     }
 }

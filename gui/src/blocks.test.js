@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunksFor, CHUNK, keyAct, nextSort, buttonFor, tintClass, isWeb, symbol, markClasses, treeList, hexLines, unbase64, userRange, keepNear, PAGES_KEPT, dropTiles, store } from "./blocks.js";
+import { chunksFor, CHUNK, keyAct, nextSort, buttonFor, tintClass, isWeb, symbol, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store } from "./blocks.js";
 
 test("only the chunks around the screen are fetched, once", () => {
   assert.deepEqual(chunksFor(0, 30, 1_000_000, new Map()), [[0, CHUNK]]);
@@ -85,6 +85,11 @@ test("a new file from a file inside an archive is saved where the user chose", a
   assert.equal(placeFor(ro, "inside", ""), "beside", "never inside an archive that cannot be written");
 });
 
+test("htmlLines: a span over several lines is closed and opened again on each", () => {
+  const html = 'a <span class="c">/* one\ntwo */</span>\n<span class="k">fn</span> x';
+  assert.deepEqual(htmlLines(html), ['a <span class="c">/* one</span>', '<span class="c">two */</span>', '<span class="k">fn</span> x']);
+});
+
 test("only a scroll to another range is the user's; the first draw and the same range are redraws", () => {
   assert.equal(userRange("", "0:30"), false);
   assert.equal(userRange("0:30", "0:30"), false);
@@ -119,4 +124,18 @@ test("tiles of another level are dropped and their blobs freed", () => {
   dropTiles(s, new Set(), (u) => freed.push(u));
   assert.equal(freed.length, 3);
   assert.deepEqual([...s.items.keys()], [0], "rows stay");
+});
+
+test("a new file from a file inside an archive is saved where the user chose", async () => {
+  const { whereChoices, placeFor } = await import("./blocks.js");
+  const rw = { archive: "games.zip", writable: true };
+  const ro = { archive: "games.7z", writable: false };
+  assert.deepEqual(whereChoices(null), []);
+  assert.deepEqual(whereChoices(rw), ["beside", "folder", "inside"]);
+  assert.deepEqual(whereChoices(ro), ["beside", "folder"], "inside hidden when it cannot be written");
+  assert.equal(placeFor(null, "inside", ""), null, "a file on the disk: no place");
+  assert.equal(placeFor(rw, "beside", ""), "beside");
+  assert.deepEqual(placeFor(rw, "folder", "~/games"), { folder: "~/games" });
+  assert.equal(placeFor(rw, "inside", ""), "inside");
+  assert.equal(placeFor(ro, "inside", ""), "beside", "never inside an archive that cannot be written");
 });

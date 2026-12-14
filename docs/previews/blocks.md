@@ -62,22 +62,14 @@ says how, in both apps.
 | **PgUp** / **PgDn** | A screen up or down (a page in a pager) |
 | **Home** / **End** | The first or the last |
 | **Enter** | Pick, or press the button under the cursor |
+| **Enter** on a line with parts to pick | Choose the first part (a log's value, a fold's **▸ +n**), shown underlined; **←** **→** choose another; **Enter** again picks it. The key line then says *Enter: Choose a part of the line to pick*. In the desktop app, click the part |
 | **S** | Sort a table or tree by the next column; again the other way |
 | **/** | Filter a table or text: type, then **Enter** |
 | **N** / **Shift+N** | The next or the previous row or line that matches |
-| **G** | In text: go to a line (its number is typed on the line above the key line) |
-| **L** | In text: line numbers on or off |
-| **W** | In text: wrap long lines on or off |
-| **P** | The file in your pager (`$PAGER`, else `less`), as the built-in viewer hands it over |
-| **F4** | The file in your editor (the Edit key; **Shift+F4** the built-in editor); the preview is there again when it ends |
 | **Esc** | Close (on a question: answer none) |
 | **F1** | *This preview*: these keys and the preview's buttons |
 | **Shift+F10** | The preview's buttons |
 | **F9** | The preview's buttons, then every command |
-
-**G**, **L**, **W**, **P** and **F4** are the built-in viewer's keys: a text that moves to the
-blocks keeps them. **P** and **F4** need the preview's file to be one on disk; otherwise the
-status line says the preview has none.
 
 These keys are the preview's own. A button may suggest a key of its own; it gets it only when
 the key is none of these and none of the app's own keys (**F1**, **F9**, **Shift+F10**, **F10**).
@@ -87,8 +79,7 @@ the key is none of these and none of the app's own keys (**F1**, **F9**, **Shift
 A preview's buttons are in the preview itself, and in two menus while it is open, so none is
 reached only by a key:
 
-- **Shift+F10** lists them, each with its key, under the title *This preview*, then **G**,
-  **L** and **W** while a text has the focus, and **P** and **F4** when the file is on disk.
+- **Shift+F10** lists them, each with its key, under the title *This preview*.
 - **F9** lists them first, then every command.
 - **F1** opens *This preview*: the keys above under *Keys*, the buttons under *Buttons*, and
   *About previews in blocks*, which opens this feature in F1 → Features. **Enter** on a line
@@ -129,8 +120,10 @@ again* (**Enter**, or in **Shift+F10**).
 ## Desktop app and terminal app
 
 Both apps draw the same parts from the same preview, each in its own way: the desktop app with
-the mouse too, the terminal app with the keys above. Pictures are drawn in half blocks in the
-terminal app, so they are coarse there; sound, video, PDF pages and font samples play or show
+the mouse too, the terminal app with the keys above. Pictures are drawn with kitty's graphics
+protocol or sixel where the terminal shows pictures ([Which terminals show
+pictures](game-pieces.md#pictures-where-the-terminal-shows-them)), and in half blocks elsewhere, so they
+are coarse there; sound, video, PDF pages and font samples play or show
 in the desktop app only, and a web view (Netron, draw.io) is desktop only too. The keys, the
 texts and F1's entry are the same.
 
@@ -164,8 +157,8 @@ carry its name. **F1** in the preview lists them with their keys, beside the pre
 
 #### Why does a button show no key?
 
-The key it suggests is taken: by the preview (**S**, **N**, **/**, **G**, **L**, **W**, **P**,
-the arrows, **Tab**, **Enter**, **Esc**) or by the app (the function keys). Press it from **Shift+F10**, **F9** or **F1** instead, or
+The key it suggests is taken: by the preview (**S**, **N**, **/**, the arrows, **Tab**,
+**Enter**, **Esc**) or by the app. Press it from **Shift+F10**, **F9** or **F1** instead, or
 move to it with **Tab** and the arrows and press **Enter**.
 
 #### Why does a picture look coarse in the terminal app?

@@ -77,9 +77,8 @@ enum Call {
     Event(Owned, Instant),
     Picked(Option<Source>, Instant),
     Decided(bool, Instant),
-    /// The new bytes of the proposal from an offset, answered on a channel of their own: Save
-    /// waits for them, a few calls of at most 1 MiB (the session's staging is bounded in time).
-    Proposed(u64, Sender<Result<Vec<u8>, Error>>),
+    /// The new bytes of the proposal waiting, from an offset.
+    Proposed(u64),
     OpenAgain(Instant),
     /// A fetch: the user's (with when), or a redraw's.
     Fetch(u32, u32, Want, Option<Instant>),
@@ -91,6 +90,7 @@ enum Answer {
     Next(Result<Next, Error>),
     Opened(Result<(), Error>),
     Chunk(u32, u32, Want, Result<Chunk, Error>),
+    Bytes(Result<Vec<u8>, Error>),
     /// The thread stopped a session left alone: no call's answer.
     Swept,
 }
@@ -214,7 +214,8 @@ impl Worker {
             Answer::Opened(r) => self.late.push_back(r.map(|()| Next::View)),
             Answer::Chunk(block, revision, want, Ok(c)) => self.cache(block, revision, want, c),
             Answer::Chunk(.., Err(e)) => self.late.push_back(Err(e)),
-            Answer::Swept => {}
+            // A proposal's bytes are only ever waited for (`proposed`).
+            Answer::Bytes(_) | Answer::Swept => {}
         }
     }
 
@@ -230,7 +231,10 @@ impl Worker {
         self.out = 0;
         self.dead = true;
         if !matches!(self.stopped, Some(Stop::Capped(_))) {
-            let name = self.files.source(0).map(|Source::Path(p)| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).unwrap_or_default();
+            let name = match self.files.source(0) {
+                Some(Source::Path(p)) => p.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+                _ => String::new(),
+            };
             self.stopped = Some(Stop::Capped(t!("error.job_stopped", "what" => name)));
         }
     }
@@ -305,11 +309,25 @@ impl Driver for Worker {
     fn decided(&mut self, saved: bool, now: Instant) -> Result<Next, Error> {
         self.next(Call::Decided(saved, now))
     }
+    /// Waited for, however long it takes: the user asked to see the change (the session's own
+    /// deadline holds a plugin), and nothing else is sent to a session while it proposes.
     fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
-        let (back, answer) = std::sync::mpsc::channel();
-        self.calls.send(Call::Proposed(offset, back)).map_err(|_| Error::Stopped)?;
-        out.extend(answer.recv().map_err(|_| Error::Stopped)??);
-        Ok(())
+        if self.calls.send(Call::Proposed(offset)).is_err() {
+            self.gone();
+            return Err(Error::Stopped);
+        }
+        self.out += 1;
+        loop {
+            let Ok(r) = self.replies.recv() else {
+                self.gone();
+                return Err(Error::Stopped);
+            };
+            match self.take(r) {
+                Some(Answer::Bytes(r)) => return r.map(|b| out.extend_from_slice(&b)),
+                Some(a) => self.keep(a),
+                None => {}
+            }
+        }
     }
     fn files(&self) -> Files {
         self.files.clone()
@@ -360,10 +378,9 @@ fn run(d: &mut (dyn Driver + Send), calls: &Receiver<Call>, replies: &Sender<Rep
             Ok(Call::Event(e, now)) => Answer::Next(d.event(e.event(), now)),
             Ok(Call::Picked(s, now)) => Answer::Next(d.picked(s, now)),
             Ok(Call::Decided(saved, now)) => Answer::Next(d.decided(saved, now)),
-            Ok(Call::Proposed(offset, back)) => {
-                let mut out = Vec::new();
-                let _ = back.send(d.proposed(offset, &mut out).map(|()| out));
-                continue;
+            Ok(Call::Proposed(at)) => {
+                let mut v = vec![];
+                Answer::Bytes(d.proposed(at, &mut v).map(|()| v))
             }
             Ok(Call::OpenAgain(now)) => Answer::Opened(d.open_again(now)),
             Ok(Call::Fetch(b, r, w, Some(now))) => Answer::Chunk(b, r, w.clone(), d.fetch(b, r, w, now)),

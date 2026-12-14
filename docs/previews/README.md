@@ -123,7 +123,7 @@ sticks: it applies to the next file of that kind too, and survives a restart.
 | Files | Shown as | Page |
 |---|---|---|
 | Code, config, plain text | Highlighted in the theme's colours | [Text and code](text-and-code.md#formats) |
-| `.log`, `.jsonl` `.ndjson`, `syslog`, `app.log.1`, any text over 512 KB | Lines coloured by level, followed, filtered, fields as columns | [Logs](logs.md) |
+| `.log`, `.jsonl` `.ndjson`, `syslog`, `app.log.1` | Lines coloured by level, followed, filtered, fields as columns | [Logs](logs.md) |
 | Binary files | Hex dump | [Text and code](text-and-code.md#formats) |
 | .gguf .safetensors, Ollama's and Hugging Face's blobs; .pt .pth .ckpt | The model's facts, the memory it needs and whether it fits; a pickle named, never opened | [Your local models](../files/local-models.md#the-facts) |
 | `.md` `.markdown` | Rendered, with Mermaid and math | [Text and code](text-and-code.md#markdown) |

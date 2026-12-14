@@ -94,9 +94,10 @@ fn lines(facts: &[(String, String)]) -> String {
     facts.iter().map(|(k, v)| format!("{k}{}  {v}\n", " ".repeat(w - k.chars().count()))).collect()
 }
 
-/// What F3 shows in the terminal app for an old picture, a tracker module, an Outlook
-/// message, a workbook, a book or an AsciiDoc document (as readable text): its facts (and a module's sample names, a message's headers, text and
-/// attachments) as text. `None`: the file is none of these, the viewer shows it as it is.
+/// What F3 shows in the terminal app for a model, an Outlook message, a workbook, a book or an
+/// AsciiDoc document (as readable text): its facts (and a message's headers, text and
+/// attachments) as text. Old pictures and tracker modules are on the preview blocks
+/// (`preview::media`). `None`: the file is none of these, the viewer shows it as it is.
 pub fn as_text(path: &Path) -> Option<String> {
     text_and_format(path).map(|(text, _)| text)
 }
@@ -107,22 +108,6 @@ fn text_and_format(path: &Path) -> Option<(String, String)> {
         return None;
     }
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    if crate::pictures::named(path) {
-        let f = crate::pictures::facts(path)?;
-        return Some((format!("{name}\n\n{}\n{}\n", lines(&f), t!("facts.picture_tui")), f[0].1.clone()));
-    }
-    if crate::music::named(path) {
-        let m = crate::music::read(path)?;
-        let format = m.format.clone();
-        let mut out = format!("{name}\n\n{}", lines(&crate::music::facts(&m)));
-        if !m.names.is_empty() {
-            out += &format!("\n{}\n", t!("facts.sample_names"));
-            for n in &m.names {
-                out += &format!("  {n}\n");
-            }
-        }
-        return Some((out, format));
-    }
     #[cfg(feature = "neural_networks")]
     if crate::neural::named(path) {
         let m = crate::neural::read(path)?;
@@ -193,17 +178,10 @@ mod tests {
         std::fs::write(&m, crate::music::tests::protracker_bytes()).unwrap();
         let f = of(&m).unwrap();
         assert!(f.iter().any(|(_, v)| v.starts_with("ProTracker")), "{f:?}");
-        let text = as_text(&m).unwrap();
-        assert!(text.contains("greetings to all"), "the sample names: {text}");
         // Modula-2 source named .mod is no module: no facts, the viewer shows it.
         let src = d.join("Hello.mod");
         std::fs::write(&src, "MODULE Hello;\nEND Hello.\n").unwrap();
         assert!(of(&src).is_none() && as_text(&src).is_none());
-        let p = d.join("x.pcx");
-        std::fs::write(&p, crate::pictures::pcx::tests::pcx8(2, 2, &[1, 2, 3, 4])).unwrap();
-        assert!(as_text(&p).unwrap().contains("PCX"));
-        // F3's title names the format, not "plain text".
-        assert!(text_and_format(&p).unwrap().1.contains("PCX"));
         let dbf = d.join("fleet.dbf");
         std::fs::write(&dbf, crate::dbf::tests::table(&[(b"Ada", "1.00", "20261019", true)])).unwrap();
         assert_eq!(of(&dbf).unwrap()[1].1, "1");
