@@ -29,6 +29,26 @@ use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap};
 
 use crate::ui::{Cols, faint, fit, sty};
 
+#[cfg(feature = "games")]
+mod boards;
+/// The games module left out of the build: every grid is the plain one.
+#[cfg(not(feature = "games"))]
+mod boards {
+    pub(super) struct Boards;
+    impl Boards {
+        pub(super) fn plain() -> Boards {
+            Boards
+        }
+        pub(super) fn new(_: &coxswain_core::config::Config, _: &coxswain_core::config::Theme) -> Boards {
+            Boards
+        }
+        pub(super) fn draw(&mut self, _: &mut super::Buffer, _: &super::Pen, _: &super::GridView<'_>, _: (u32, u32), _: bool, _: super::Rect) -> bool {
+            false
+        }
+        pub(super) fn finish(&mut self, _: &mut super::Buffer, _: super::Rect) {}
+    }
+}
+
 /// The longest text kept from a session: a note is at most 64 KiB.
 const LONGEST: usize = 64 * 1024;
 /// The longest link target.
@@ -427,6 +447,8 @@ pub struct Viewer {
     numbers: bool,
     /// Another file's preview the session asked to open, at its state (`Next::Open`).
     open: Option<(std::path::PathBuf, Vec<u8>)>,
+    /// The games' boards in the app's piece art (`[chess] pieces` and `board`).
+    boards: boards::Boards,
 }
 
 fn now() -> Instant {
@@ -458,6 +480,7 @@ impl Viewer {
             moved: false,
             numbers: true,
             open: None,
+            boards: boards::Boards::plain(),
         };
         v.refresh();
         v
@@ -466,6 +489,12 @@ impl Viewer {
     /// The app's key for F1, as configured, for the key line.
     pub fn with_help_key(mut self, key: &str) -> Viewer {
         self.help_key = key.to_string();
+        self
+    }
+
+    /// The games' boards drawn as the app's `[chess]` settings and theme say.
+    pub fn with_boards(mut self, cfg: &coxswain_core::config::Config, theme: &Theme) -> Viewer {
+        self.boards = boards::Boards::new(cfg, theme);
         self
     }
 
@@ -1101,6 +1130,7 @@ impl Viewer {
                 self.draw_block(f.buffer_mut(), &pen, &view, 0, body, 0);
             }
         }
+        self.boards.finish(f.buffer_mut(), body);
         self.moved = false;
         if self.focus.is_none_or(|f| !self.order.contains(&f)) {
             self.focus = self.order.first().copied();
@@ -1274,7 +1304,10 @@ impl Viewer {
                     arrows: part(&view.arrows, arrows),
                 };
                 let s = self.state(id, rev);
-                draw_grid(buf, pen, &g, (s.x, s.y), focused, area);
+                let cursor = (s.x, s.y);
+                if !self.boards.draw(buf, pen, &g, cursor, focused, area) {
+                    draw_grid(buf, pen, &g, cursor, focused, area);
+                }
             }
             B::Buttons { buttons } => {
                 self.takes_focus(id);
@@ -1917,6 +1950,10 @@ struct GridView<'a> {
 /// A symbol as the terminal draws it: the families it knows in their art, any other as its code.
 pub fn symbol(s: &str) -> String {
     let (family, code) = s.split_once(':').unwrap_or(("text", s));
+    #[cfg(feature = "games")]
+    if let Some(k) = boards::kanji(family, code) {
+        return k;
+    }
     let chess = |c: char| match c.to_ascii_uppercase() {
         'K' => "♚",
         'Q' => "♛",
@@ -1942,7 +1979,7 @@ pub fn symbol(s: &str) -> String {
 /// An option of a question as shown: a symbol drawn, then its name.
 fn symbol_label(o: &str) -> String {
     match o.split_once(':') {
-        Some(("chess" | "go" | "draughts", _)) => format!("{} {o}", symbol(o)),
+        Some(("chess" | "go" | "draughts" | "xiangqi" | "shogi", _)) => format!("{} {o}", symbol(o)),
         _ => o.to_string(),
     }
 }
@@ -1956,26 +1993,49 @@ fn side(s: &str) -> Option<bool> {
 fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), focused: bool, area: Rect) {
     let label_w = g.rows.iter().map(|r| r.width()).max().unwrap_or(0).min(4) as u16;
     let board = g.cells.iter().any(|(s, _, _)| s.starts_with("chess:") || s.starts_with("draughts:"));
-    let cw: u16 = if g.on == GridOn::Points { 2 } else { 3 };
     let x0 = area.x + label_w + u16::from(label_w > 0);
     let y0 = area.y + u16::from(!g.columns.is_empty());
+    // What each cell shows: its symbol drawn, an empty point its crossing.
+    let shown: Vec<String> = (0..(g.w * g.h) as usize)
+        .map(|i| match g.cells.get(i).map_or("", |c| c.0.as_str()) {
+            "" if g.on == GridOn::Points => "┼".to_string(),
+            "" => String::new(),
+            sym => symbol(sym),
+        })
+        .collect();
+    // Cells as wide as their widest text and a space each side, within the room there is; a
+    // longer text (a bridge hand) wraps onto more lines.
+    let room = (area.right().saturating_sub(x0) / g.w.max(1) as u16).max(3);
+    let cw: u16 = match g.on {
+        GridOn::Points => 2,
+        GridOn::Cells => (shown.iter().map(|s| s.width()).max().unwrap_or(1).min(200) as u16 + 2).clamp(3, room),
+    };
+    let lines_of = |s: &str| -> Vec<String> {
+        if g.on == GridOn::Points || s.width() + 2 <= cw as usize {
+            vec![s.to_string()]
+        } else {
+            crate::ui::wrap(s, cw as usize - 1)
+        }
+    };
     for (c, l) in g.columns.iter().take(g.w as usize).enumerate() {
-        let x = x0 + c as u16 * cw;
+        let x = x0.saturating_add((c as u16).saturating_mul(cw));
         if x < area.right() {
             buf.set_stringn(x, area.y, fit(&format!("{:^w$}", printable(l), w = cw as usize), cw as usize), area.right().saturating_sub(x) as usize, pen.dim);
         }
     }
+    let mut y = y0;
     for r in 0..g.h {
-        let y = y0 + r as u16;
         if y >= area.bottom() {
             break;
         }
+        let texts: Vec<Vec<String>> = (0..g.w).map(|c| lines_of(&shown[(r * g.w + c) as usize])).collect();
+        let height = texts.iter().map(Vec::len).max().unwrap_or(1).clamp(1, 8) as u16;
         if let Some(l) = g.rows.get(r as usize) {
             buf.set_stringn(area.x, y, fit(l, label_w as usize), label_w as usize, pen.dim);
         }
         for c in 0..g.w {
-            let x = x0 + c as u16 * cw;
-            if x + cw > area.right() {
+            let x = x0.saturating_add((c as u16).saturating_mul(cw));
+            if x.saturating_add(cw) > area.right() {
                 break;
             }
             let (sym, marks, tint) = g.cells.get((r * g.w + c) as usize).cloned().unwrap_or_default();
@@ -1997,34 +2057,40 @@ fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), 
             if let Some(white) = side(&sym) {
                 st = st.fg(if white { Color::Rgb(0xf4, 0xf1, 0xea) } else { Color::Rgb(0x16, 0x16, 0x16) }).add_modifier(Modifier::BOLD);
             }
-            let mut shown = if sym.is_empty() {
-                match g.on {
-                    GridOn::Points => "┼".to_string(),
-                    GridOn::Cells => String::new(),
-                }
-            } else {
-                symbol(&sym)
-            };
-            if shown.is_empty() && marks.contains(Marks::TARGET) {
-                shown = "·".into();
+            let mut text = texts[c as usize].clone();
+            if text.iter().all(|t| t.is_empty()) && marks.contains(Marks::TARGET) {
+                text = vec!["·".into()];
             } else if marks.contains(Marks::TARGET) {
                 st = st.add_modifier(Modifier::UNDERLINED);
             }
             if focused && cursor == (c, r) {
                 st = st.add_modifier(Modifier::REVERSED);
             }
-            let text = match g.on {
-                GridOn::Points => fit(&shown, 1) + if c + 1 < g.w { "─" } else { " " },
-                GridOn::Cells => format!("{:^3}", fit(&shown, 1).trim_end()),
-            };
-            buf.set_stringn(x, y, &text, cw as usize, st);
+            if g.on == GridOn::Points {
+                let t = fit(&text[0], 1) + if c + 1 < g.w { "─" } else { " " };
+                buf.set_stringn(x, y, &t, cw as usize, st);
+                continue;
+            }
+            for k in 0..height {
+                if y + k >= area.bottom() {
+                    break;
+                }
+                // Centred; hearts and diamonds red, as cards print them.
+                let line = text.get(k as usize).map_or("", String::as_str);
+                let pad = (cw as usize).saturating_sub(line.width()) / 2;
+                let chars: Vec<(char, Style)> = std::iter::repeat_n((' ', st), pad)
+                    .chain(printable(line).chars().map(|ch| (ch, if matches!(ch, '♥' | '♦') { st.fg(Color::Rgb(190, 20, 30)) } else { st })))
+                    .collect();
+                put(buf, x, y + k, &chars, cw as usize, st);
+            }
         }
+        y = y.saturating_add(height);
     }
     // Arrows as words under the grid: from and to by their labels.
     if !g.arrows.is_empty() {
         let name = |(c, r): (u32, u32)| format!("{}{}", g.columns.get(c as usize).map_or(c.to_string(), |s| s.clone()), g.rows.get(r as usize).map_or(r.to_string(), |s| s.clone()));
         // Each in its tint (the faint colour without one).
-        let y = y0.saturating_add(g.h as u16 + 1);
+        let y = y.saturating_add(1);
         let mut x = area.x;
         for a in g.arrows.iter().take(16) {
             if y >= area.bottom() || x >= area.right() {
