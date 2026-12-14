@@ -933,7 +933,9 @@ shot() {
 # start_gui LOG ARGS…: the desktop app in the background, its PID in GUI_PID
 start_gui() {
   local log=$1; shift
-  fake "$GUI_EXE" "$@" </dev/null >"$LOGS/$log" 2>&1 &
+  # A subshell that execs, so $! is the app's own PID on bash 3.2 too.
+  (exec env HOME="$FHOME" CFFIXED_USER_HOME="$FHOME" XDG_CONFIG_HOME="$WORK/config" XDG_CACHE_HOME="$WORK/cache" \
+    XDG_DATA_HOME="$WORK/data" LANG=en_GB.UTF-8 LC_ALL=en_GB.UTF-8 GIT_CONFIG_NOSYSTEM=1 "$GUI_EXE" "$@" </dev/null >"$LOGS/$log" 2>&1) &
   GUI_PID=$!
   PIDS="$PIDS $GUI_PID"
 }
@@ -948,6 +950,25 @@ stop_gui() {
     result PASS "$1: stops when asked (SIGTERM)" "" "$((i * 500))"
   fi
   wait "$GUI_PID" 2>/dev/null
+}
+# quit_gui: the quit Apple event, as Quit in the Dock menu sends it. The window closes through
+# the page, which writes the session (state.json, removed first), and the app ends when the
+# window is gone, not by the 30 s timeout for a silent page (#1096, #1111).
+quit_gui() {
+  local i=0 state
+  state=$(find "$WORK" -name state.json | head -1)
+  [ -n "$state" ] && rm "$state"
+  if [ "$(osascript -l JavaScript -e "ObjC.import('AppKit'); \$.NSRunningApplication.runningApplicationWithProcessIdentifier($GUI_PID).terminate" 2>&1)" != true ]; then
+    result FAIL "Quit as the Dock sends it" "osascript could not send it"; stop_gui "desktop app"; return
+  fi
+  while kill -0 "$GUI_PID" 2>/dev/null && [ $i -lt 120 ]; do sleep 0.5; i=$((i + 1)); done
+  if kill -0 "$GUI_PID" 2>/dev/null; then
+    result FAIL "Quit as the Dock sends it" "still running 60 s later"; stop_gui "desktop app"; return
+  fi
+  wait "$GUI_PID" 2>/dev/null
+  if grep -q "quit: the page did not answer" "$LOGS/gui.log"; then result FAIL "Quit as the Dock sends it" "ended by the timeout, not when the window closed"
+  elif [ -n "$state" ] && [ ! -f "$state" ]; then result FAIL "Quit as the Dock sends it" "ended without saving the session"
+  else result PASS "Quit as the Dock sends it" "the window closed, the session saved" "$((i * 500))"; fi
 }
 # stays_up SECONDS: 0 when the app is still running then
 stays_up() {
@@ -971,7 +992,7 @@ test_desktop() {
   if stays_up 20; then
     result PASS "starts and stays up 20 s" "with the demo folder and right/"
     shot "the desktop app on the demo folder"
-    stop_gui "desktop app"
+    quit_gui
   else
     result FAIL "starts and stays up 20 s" "ended: $(tail -2 "$LOGS/gui.log" | tr '\n' ' ')"
   fi
@@ -1079,7 +1100,8 @@ Find (Alt+F7 or Ctrl+F), quillwort: plants.txt under In files
 Settings (Ctrl+,) opens; Finding files shows the index of this fake home (do NOT turn on Start with my session)
 F1, then Features: the list of features with their questions
 Clouds in the sidebar: your iCloud Drive / OneDrive / Dropbox, if you linked them (look, do not open files)
-Cmd+Q: first Shift+F4 on notes.md and type a letter, then Cmd+Q asks about the change; Don't save quits the app"
+Quit in the Dock menu (right-click the icon): first Shift+F4 on notes.md and type a letter; it asks about the change, and Cancel keeps the app open with the letter there
+Cmd+Q: it asks about the change again; Don't save quits the app"
 
 by_hand() {
   section "Desktop app, by hand"
@@ -1106,7 +1128,7 @@ by_hand() {
   while IFS= read -r line; do
     n=$((n + 1))
     if [ $n = 14 ] && [ "$CLOUDS" = 0 ]; then result SKIP "$line" "cloud folders not linked"; continue; fi
-    if [ $n = 15 ]; then say "  Last: press Cmd+Q in the desktop app."; fi
+    if [ $n = 16 ]; then say "  Last: press Cmd+Q in the desktop app."; fi
     printf '  %2d. %s\n      y/n/s? ' "$n" "$line"
     read -r a </dev/tty || a=s
     case "$a" in

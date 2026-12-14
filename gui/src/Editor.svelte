@@ -9,7 +9,7 @@
   // (edit.rs): the file keeps its encoding, line endings and permissions, and one that changed
   // on the disk since it was opened is not saved over without asking. The text is kept on the
   // modal, so F1 → Features and back keeps it; undo is this window's own.
-  import { tick } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import { ui, reloadAll, keyOf, lineHistory } from "./app.svelte.js";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { invoke, basename, parent } from "./lib.js";
@@ -296,6 +296,8 @@
       m.wrote = true;
       asking = null;
       said = t("editor.saved", { name });
+      // Saved while the app was closing (the question's Save, Ctrl+S, Save over): it closes.
+      if (m.quitAfter) close();
       return true;
     } catch (e) {
       if (String(e) === "changed") asking = "changed";
@@ -312,6 +314,7 @@
       area.value = doc.text;
       asking = null;
       said = t("editor.reloaded");
+      if (m.quitAfter) close();
     } catch (e) {
       said = String(e);
     }
@@ -321,17 +324,30 @@
     ui.modal = m.back ?? null;
     kept.modal = null;
     if (m.wrote) reloadAll();
-    if (m.quitAfter) getCurrentWindow().close();
+    if (m.quitAfter) (quitting = true), getCurrentWindow().close();
+  }
+
+  // Gone while the app waited to close (F1 over the question): the quit is called off, as by
+  // Cancel, so a logout does not wait for a question no longer shown.
+  let quitting = false;
+  onDestroy(() => {
+    if (m.quitAfter && !quitting) (m.quitAfter = false), invoke("quit_cancelled");
+  });
+
+  // Cancel on the question: a quit the system asked for (the Dock, a logout) is called off too.
+  function cancelAsk() {
+    asking = null;
+    if (m.quitAfter) (m.quitAfter = false), invoke("quit_cancelled");
   }
 
   function tryClose(quit = false) {
-    m.quitAfter = quit;
+    m.quitAfter ||= quit;
     if (dirty) asking = "close";
     else close();
   }
 
   async function saveAndClose() {
-    if (await save()) close();
+    if ((await save()) && !m.quitAfter) close();
   }
 
   /** Keys while the editor is open (Dialogs.svelte passes them on): true when taken. */
@@ -340,7 +356,7 @@
     const inBar = e?.target?.closest?.(".bar");
     if (k === "Esc") {
       if (gitBusy) invoke("git_lines_cancel"), (gitBusy = false), (said = t("blame.stopped"));
-      else if (asking) asking = null;
+      else if (asking) cancelAsk();
       else if (bar) (bar = null), area?.focus();
       else tryClose();
       return true;
@@ -412,14 +428,14 @@
       <span>{t("editor.ask_close_gui", { name })}</span>
       <button class="primary" onclick={saveAndClose}>{t("editor.save")}</button>
       <button class="danger" onclick={close}>{t("editor.discard")}</button>
-      <button onclick={() => (asking = null)}>{t("common.cancel")}</button>
+      <button onclick={() => cancelAsk()}>{t("common.cancel")}</button>
     </div>
   {:else if asking === "changed"}
     <div class="ask">
       <span>{t("editor.ask_changed_gui", { name })}</span>
       <button class="danger" onclick={() => save(true)}>{t("editor.save_over")}</button>
       <button onclick={reload}>{t("editor.read_again")}</button>
-      <button onclick={() => (asking = null)}>{t("common.cancel")}</button>
+      <button onclick={() => cancelAsk()}>{t("common.cancel")}</button>
     </div>
   {:else if bar}
     <div class="bar">

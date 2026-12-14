@@ -172,7 +172,7 @@ sees the app: its signature, Gatekeeper and quarantine. Then it runs both apps t
 home folder, so your own settings, state and cache are never read or changed. The terminal app is
 driven by keys in a pseudo-terminal through its main features (viewer, copy, move and undo, new
 folder, delete, archives, git, chess games, Find, Settings, F1), each step timed. The desktop app
-starts, opens Settings, and then waits for you to try 15 points by hand; your answers go into the
+starts, opens Settings, and then waits for you to try 16 points by hand; your answers go into the
 report. Each item is marked PASS, FAIL, SKIP or NOTE.
 
 | Question | Answer |

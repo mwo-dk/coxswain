@@ -172,6 +172,39 @@ jobs:
           }
           exit $code
       - run: cargo clippy --workspace --all-targets --locked
+      # macOS: a quit the system sends (Dock Quit, AppleScript, a logout: `terminate:`) closes
+      # the window through the page, which writes the session, and ends the app when the window
+      # is gone, not by the timeout a silent page gets (#1096, #1111; quit_gate.rs). With a
+      # fake home; state.json is removed first, so finding it again proves the page saved.
+      - name: Desktop app quits through the page on a system quit
+        if: runner.os == 'macOS'
+        timeout-minutes: 20
+        run: |
+          cargo build -p coxswain-gui --locked
+          w="$RUNNER_TEMP/quit"
+          mkdir -p "$w/home" "$w/config" "$w/cache" "$w/data"
+          # env itself in the background, so $! is the app's PID (env execs it).
+          env HOME="$w/home" CFFIXED_USER_HOME="$w/home" XDG_CONFIG_HOME="$w/config" XDG_CACHE_HOME="$w/cache" XDG_DATA_HOME="$w/data" \
+            target/debug/coxswain-gui "$w/home" </dev/null >"$w/gui.log" 2>&1 &
+          pid=$!
+          sleep 20
+          kill -0 "$pid" || { cat "$w/gui.log"; echo "::error::the desktop app ended by itself"; exit 1; }
+          state=$(find "$w" -name state.json | head -1)
+          [ -n "$state" ] || { kill "$pid"; echo "::error::no state.json after 20 s"; exit 1; }
+          rm "$state"
+          # NSRunningApplication's terminate sends the quit Apple event, as the Dock's Quit does.
+          sent=$(osascript -l JavaScript -e "ObjC.import('AppKit'); \$.NSRunningApplication.runningApplicationWithProcessIdentifier($pid).terminate" 2>&1) || true
+          [ "$sent" = true ] || { kill "$pid"; cat "$w/gui.log"; echo "::error::could not send the quit: $sent"; exit 1; }
+          # A limit against a hang only; that the page answered is in the log (no timeout line).
+          i=0
+          while kill -0 "$pid" 2>/dev/null && [ $i -lt 120 ]; do sleep 0.5; i=$((i + 1)); done
+          if kill -0 "$pid" 2>/dev/null; then
+            kill "$pid"; cat "$w/gui.log"; echo "::error::still running 60 s after the quit: the quit was held or cancelled"; exit 1
+          fi
+          wait "$pid" || { cat "$w/gui.log"; echo "::error::the desktop app ended with an error"; exit 1; }
+          [ -f "$state" ] || { cat "$w/gui.log"; echo "::error::the session was not saved: the quit went past the window's close"; exit 1; }
+          if grep -q "quit: the page did not answer" "$w/gui.log"; then cat "$w/gui.log"; echo "::error::the quit went on by its timeout, not when the window closed"; exit 1; fi
+          echo "ended $((i * 500)) ms after the quit, session saved"
       # The terminal app ships as a static musl binary (Homebrew, releases): whatever the
       # dependencies compile from C has to build for musl too, before a release finds out.
       - name: musl toolchain

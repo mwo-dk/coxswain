@@ -1210,6 +1210,7 @@ dependencies = [
  "lofty",
  "mimalloc",
  "notify",
+ "objc2",
  "plist",
  "rusqlite",
  "serde",
