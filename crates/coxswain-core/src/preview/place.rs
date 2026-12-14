@@ -150,4 +150,20 @@ mod tests {
         assert_eq!(crate::archive::head(&zip.join("games.pgn"), 100).unwrap().0, b"1. e4 *\n");
         std::fs::remove_dir_all(&d).unwrap();
     }
+
+    #[test]
+    fn an_archive_that_cannot_be_written_takes_nothing_inside() {
+        let d = std::env::temp_dir().join(format!("coxswain-place-ro-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let mbox = d.join("Games.mbox");
+        std::fs::write(&mbox, "From a@example.com Mon Sep 28 10:00:00 2026\nFrom: a@example.com\nSubject: x\n\nbody\n\n").unwrap();
+        let (list, _) = crate::archive::list(&mbox, 10).unwrap();
+        let copy = crate::archive::peek(&mbox.join(&list[0].name)).unwrap();
+        let a = archived(&copy).unwrap();
+        assert!(!a.writable);
+        assert!(write_new(&a, &Place::Inside, "x line.pgn", b"x").is_err());
+        assert!(write_new(&a, &Place::Beside, "x line.pgn", b"x").is_ok());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 }
