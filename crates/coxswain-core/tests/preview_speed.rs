@@ -595,6 +595,12 @@ fn pgn_preview(path: &Path, got: &mut Vec<(String, String, u64, u64)>) {
     m.take("pgn-preview", "scroll", got);
     rows(&mut g, &mut m, GAMES - SCREEN);
     g.event(Event::Pick(table, Target::Row(GAMES as u64 - 1))).unwrap();
+    // The game is read on a thread of its own; a tick shows it.
+    while g.work().games_parsed == 0 {
+        g.event(Event::Tick).unwrap();
+        assert!(std::time::Instant::now() < limit, "the game was never read");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
     let (moves, _, steps) = placed(&g, false);
     g.event(Event::Step(moves, Step::Last)).unwrap();
     assert_eq!(steps as usize, 2 * (2 + (GAMES - 1) % 7) + 1);

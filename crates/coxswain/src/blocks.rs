@@ -1027,6 +1027,8 @@ impl Viewer {
                 KeyCode::Down => self.send(Event::Step(id, Step::Aside(1))),
                 KeyCode::Home => self.send(Event::Step(id, Step::First)),
                 KeyCode::End => self.send(Event::Step(id, Step::Last)),
+                // Enter picks the position shown (a game: plays the engine line stepped through).
+                KeyCode::Enter => self.send(Event::Pick(id, Target::Item(0))),
                 _ => {}
             },
             B::Grid { columns, rows, .. } => {

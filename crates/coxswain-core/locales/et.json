@@ -1,4 +1,13 @@
 {
+ "chess.engine_no_position": "Malemootor ei suuda seda seisu lugeda",
+ "chess.position_of": "Positsioon {n} / {total}",
+ "chess.line_clear": "Tühjenda",
+ "chess.line_none": "Veel pole midagi käidud: käi kõigepealt käik (klõps nupul ja siis ruudul; m terminalirakenduses)",
+ "chess.no_moves": "Siin ei saa käia: partii on läbi",
+ "chess.review_first": "Analüüsi esmalt partii (g)",
+ "chess.no_games": "Siin pole partiisid või filter ei lase ühtegi läbi",
+ "shogi.in_hand_sente": "Sente käes",
+ "shogi.in_hand_gote": "Gote käes",
  "action.key_test": "Näita klahve nii, nagu need saabuvad",
  "keytest.intro": "Vajuta suvalist klahvi. Iga klahv näidatakse nii, nagu see Coxswaini jõuab, nagu Coxswain seda loeb, ja koos toiminguga, mida see käivitab. Klahvi, mis rida ei lisa, võtab enne siia jõudmist ära terminal, töölaud või klaviatuuripaigutus. Kuni see on avatud, ei käivitata midagi.",
  "keytest.keys": "Esc kaks korda {verb}",

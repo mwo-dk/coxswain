@@ -80,12 +80,13 @@ impl Games {
         Next::View
     }
 
-    /// Left and Right in your line; Left on its first move goes back to the game.
+    /// Left and Right in your line; Left on its first move goes back to the game, and Left
+    /// at the game's position it starts from steps the game back, as before.
     pub(super) fn line_step(&mut self, by: i64) -> Next {
         let Some(l) = &mut self.xline else { return Next::Same };
-        let to = (l.at as i64 + by).clamp(0, l.moves.len() as i64) as usize;
+        let to = (l.at as i64).saturating_add(by).clamp(0, l.moves.len() as i64) as usize;
         if to == l.at {
-            return Next::Same;
+            return if by < 0 { self.board(bragd_boards::Event::Step(-1)) } else { Next::Same };
         }
         l.at = to;
         if to > 0 {

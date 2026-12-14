@@ -1,4 +1,13 @@
 {
+ "chess.engine_no_position": "Shakkimoottori ei pysty lukemaan tätä asemaa",
+ "chess.position_of": "Asema {n} / {total}",
+ "chess.line_clear": "Tyhjennä",
+ "chess.line_none": "Mitään ei ole vielä pelattu: pelaa ensin siirto (nappulan ja sitten ruudun napsautus; m pääteohjelmassa)",
+ "chess.no_moves": "Tässä ei voi pelata siirtoa: peli on päättynyt",
+ "chess.review_first": "Analysoi peli ensin (g)",
+ "chess.no_games": "Ei pelejä täällä, tai suodatin ei päästä yhtään läpi",
+ "shogi.in_hand_sente": "Sentellä kädessä",
+ "shogi.in_hand_gote": "Gotella kädessä",
  "action.key_test": "Näytä näppäimet niin kuin ne tulevat",
  "keytest.intro": "Paina mitä tahansa näppäintä. Jokainen näytetään sellaisena kuin se saapuu Coxswainiin, kuten Coxswain sen lukee, ja toiminnon kanssa, jonka se suorittaa. Näppäimen, joka ei lisää riviä, ottaa jokin muu ennen kuin se tulee tänne: pääte, työpöytä tai näppäimistöasettelu. Mitään ei suoriteta, kun tämä on auki.",
  "keytest.keys": "Esc kahdesti {verb}",

@@ -40,7 +40,7 @@ the terminal app). Then, from the position on the board, the same in both apps:
 
 | | Both apps | Desktop app, with the mouse |
 |---|---|---|
-| Play a move | *Play a move* (**m**) asks for it: type it as SAN or UCI (`Nf3`, `e4`, `O-O`, `g1f3`), **Enter** plays it; *no move fits* when none does | A click on a piece of the side to move: it is marked, and the squares it can reach are marked. A click on one of them plays it. *Play a move* works too, in a field at the button |
+| Play a move | *Play a move* (**m**) asks for it: type it as SAN or UCI (`Nf3`, `e4`, `O-O`, `g1f3`), **Enter** plays it. Type only its beginning (`N`, `Nf`, `e`) and the legal moves it starts are listed beside the board, their squares lit on it: the only one is played at once, of several **↑** **↓** and **Enter** play one (**Esc** drops the list). *no move fits* when none does | A click on a piece of the side to move: it is marked, and the squares it can reach are marked. A click on one of them plays it. *Play a move* works too, in a field at the button, and a click on a move of the list |
 | A pawn reaches the last rank | *Promote to* asks which piece: **↑** **↓** and **Enter** | A click on the piece |
 | Put a piece down again | – | A click on it again, or on a square it cannot reach; **Esc** on the promotion question |
 
@@ -59,8 +59,10 @@ the line from the start through your moves, and **←** **→** step through it 
 game. *Variations*, at the position you played from, lists the game's move and yours, to go
 back and forth between them.
 
-Your moves are kept while the game is open: opening another game, going back to the table or
-closing the view drops them. *Save as new PGN* (**s**) keeps the line you are on.
+Your moves are kept while the game is open: *Clear* (**c**, shown once you played a move)
+drops them and goes back to the last of the game's own moves on the way; opening another game,
+going back to the table or closing the view drops them too. *Save as new PGN* (**s**) keeps the
+line you are on.
 
 In a Polyglot book a move you play is played on the book's board, as a move of the book's table
 is, and **←** on the moves takes it back.
@@ -71,7 +73,9 @@ is, and **←** on the moves takes it back.
 up to the move shown, through the variation it is in: the game's tags, and the moves from the
 start to the move on the board, without the other variations. A game that starts from a set-up
 position (an EPD position too) gets its `SetUp` and `FEN` tags, so the line opens from the same
-position. It is there once a move is shown (not at the start), and not for shogi games.
+position. At the start, with nothing to save, it says *Nothing played yet*; it is not there for
+shogi games. A draughts game is saved as PDN, `games line.pdn`; a xiangqi game with your line
+of tree moves ([Xiangqi](xiangqi.md)) keeps the game up to the move shown and then your line.
 
 The file is proposed, not written at once: a new file beside the games file, shown before it is
 written, and written only when you choose *Save*. Its name is the game file's with ` line`
@@ -261,12 +265,12 @@ see where a line leads without playing it, as you would step through a variation
 |---|---|---|
 | Show a line, at its first move | *Line 1* … *Line 5* (**1** … **5**), or **Enter** on its row of the table | A double-click on its row |
 | Next / previous move of the line | **→** / **←** on the moves, **Home** / **End** its first / last move | **◀ ▶** on the moves |
-| Play the line up to the move shown | *Play this line* | A click on it |
-| Back to the game | *Back to the game*, *Games* or **Esc** | A click on it |
+| Play the line up to the move shown | *Play this line*, or **Enter** on the board | A click on it |
+| Back to the game | *Back to the game*, *Games*, **Esc**, or **←** on the line's first move | A click on it |
 | Another line | Its button or its row | The same |
 
-*Play this line* and *Back to the game* show among the buttons while a line is shown; they have
-no key (**Shift+F10** and **F9** have them too). **Esc** goes back to the game, as *Games* does
+*Play this line* and *Back to the game* show among the buttons while a line is shown (also in
+**Shift+F10** and **F9**); **Enter** on the board plays the line, as before. **Esc** goes back to the game, as *Games* does
 while a line is shown, and from the game to the table.
 
 <picture><source media="(prefers-reduced-motion: reduce)" srcset="../screenshots/gui-chess-engine-line.png"><img src="../screenshots/gui-chess-engine-line.gif" alt="The Opera Game in the desktop app at 15...Nxd7 with Stockfish's three lines: 1 shows the first line's first move on the board, the right arrow steps on to the mate, Esc goes back to the game; then 2 shows the second line and the right arrow steps through three of its moves, the line's moves lit as they are shown, and Esc goes back"></picture>
@@ -332,7 +336,9 @@ it. A mate counts as more than ten pawns, a nearer one more than one further off
 folder (`chess/` under it), as long as the engine, *Analysis time a move* and the moves are the
 same. Another engine or time analyses it again.
 
-**Save as annotated PGN** (**w**, among the buttons once the analysis is done) proposes a
+**Save as annotated PGN** (**w**, among the buttons of a game of a games file) works once a
+move is analysed, while the analysis still runs too, as before; before that it says *Analyse
+the game first (g)*. It proposes a
 new file next to the game file, shown before it is written, `games annotated.pgn` (then `games annotated 2.pgn` …), never over a file: the game with its tags (`Annotator` set to the engine),
 its moves, variations and comments as they are, and on each analysed move its mark as a NAG, its
 evaluation as `{[%eval 0.35]}`, and for a move marked `?!`, `?` or `??` the engine's line as a

@@ -122,7 +122,9 @@ app: a double-click): the game's own next move is stepped to; any other starts *
 played on from the position shown by Coxswain's own xiangqi moves. The heading then says *Your
 line, played on from 12…h9g7:* and its moves, the one on the board in brackets, and the tree
 goes on from there. **←** and **→** on the moves step through your line; **←** on its first
-move, or *Games*, goes back to the game ([The opening tree](chess-positions.md#the-opening-tree)).
+move, or *Games*, goes back to the game, and **←** there steps the game back
+([The opening tree](chess-positions.md#the-opening-tree)). *Clear* (**c**) drops your line, and
+*Save as new PGN* (**s**) saves the game up to the move shown with your line after it.
 
 A move that cannot be played (no piece of the side to move where it starts, its own piece where
 it goes) stops the positions of its line: the moves after it are still listed, and the heading says

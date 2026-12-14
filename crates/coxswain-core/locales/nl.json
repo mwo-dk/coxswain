@@ -1,4 +1,13 @@
 {
+ "chess.engine_no_position": "De schaakengine kan deze stelling niet lezen",
+ "chess.position_of": "Stelling {n} van {total}",
+ "chess.line_clear": "Wissen",
+ "chess.line_none": "Nog niets gespeeld: speel eerst een zet (een klik op een stuk en dan op een veld; m in de terminal-app)",
+ "chess.no_moves": "Hier kan geen zet gespeeld worden: de partij is afgelopen",
+ "chess.review_first": "Analyseer eerst de partij (g)",
+ "chess.no_games": "Hier zijn geen partijen, of het filter laat er geen door",
+ "shogi.in_hand_sente": "Sente in de hand",
+ "shogi.in_hand_gote": "Gote in de hand",
  "action.key_test": "Toetsen tonen zoals ze binnenkomen",
  "keytest.intro": "Druk op een willekeurige toets. Elke toets wordt getoond zoals hij bij Coxswain aankomt, zoals Coxswain hem leest, en met de actie die hij uitvoert. Een toets die geen regel toevoegt, wordt eerder onderschept: door de terminal, het bureaublad of de toetsenbordindeling. Zolang dit open is, wordt niets uitgevoerd.",
  "keytest.keys": "Twee keer Esc {verb}",

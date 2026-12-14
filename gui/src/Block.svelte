@@ -227,7 +227,8 @@
     if (act.step) step(act.step);
     else if (act.tab) tab = Math.max(0, Math.min(b.labels.length - 1, shownTab + act.tab));
     else if (b.type === "grid" && act.move) cell = [Math.max(0, Math.min(b.columns - 1, cell[0] + act.move[0])), Math.max(0, Math.min(b.rows - 1, cell[1] + act.move[1]))];
-    else if (b.type === "grid" && act === "pick") ctx.pick(b.id, { cell }, el.querySelector(".cur"));
+    // A board that steps has no cursor: Enter picks the position shown (`item` 0).
+    else if (b.type === "grid" && act === "pick") ctx.pick(b.id, b.steps ? { item: 0 } : { cell }, b.steps ? el : el.querySelector(".cur"));
     else if (act.move) to(cursor + act.move[1]);
     else if (act.screen) to(cursor + act.screen * screen);
     else if (act.ends !== undefined) to(act.ends ? n - 1 : 0);

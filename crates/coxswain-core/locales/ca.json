@@ -1,4 +1,13 @@
 {
+ "chess.engine_no_position": "El motor d'escacs no pot llegir aquesta posició",
+ "chess.position_of": "Posició {n} de {total}",
+ "chess.line_clear": "Esborra",
+ "chess.line_none": "Encara no s'ha jugat res: primer juga una jugada (un clic en una peça i després en una casella; m a l'aplicació de terminal)",
+ "chess.no_moves": "Aquí no es pot jugar cap jugada: la partida ha acabat",
+ "chess.review_first": "Primer analitzeu la partida (g)",
+ "chess.no_games": "Aquí no hi ha partides, o el filtre no en deixa passar cap",
+ "shogi.in_hand_sente": "Sente té a la mà",
+ "shogi.in_hand_gote": "Gote té a la mà",
  "action.key_test": "Mostra les tecles tal com arriben",
  "keytest.intro": "Premeu qualsevol tecla. Cadascuna es mostra tal com arriba a Coxswain, tal com Coxswain la llegeix i amb l’acció que executa. Una tecla que no afegeix cap línia la pren una altra cosa abans d’arribar aquí: el terminal, l’escriptori o la distribució del teclat. Mentre això és obert no s’executa res.",
  "keytest.keys": "Esc dues vegades {verb}",

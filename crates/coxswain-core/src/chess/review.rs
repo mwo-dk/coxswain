@@ -247,7 +247,7 @@ fn run(program: &Program, chess: &ChessConfig, game: &Game, plies: &[u32], share
                 a
             }
         };
-        let b = super::pgn::board(&super::pgn::full_fen(&fen)).ok_or_else(|| std::io::Error::other("no position"))?;
+        let b = super::pgn::board(&super::pgn::full_fen(&fen)).ok_or_else(|| std::io::Error::other(crate::t!("chess.engine_no_position")))?;
         let white = b.side_to_move() == rules_chess::Color::White;
         let v = match a.lines.first().and_then(|l| score(l.cp, l.mate)) {
             Some(v) => v,

@@ -262,7 +262,8 @@ interface types {
   /// What a grid's arrow keys do while it has the focus: move a cell cursor that enter picks
   /// (cursor), or walk the session's line as a game's board does (step: left and right
   /// `step.by(-1)` and `by(1)`, home and end `first` and `last`, up and down `aside(-1)` and
-  /// `aside(1)`; no cursor drawn, a click still picks a cell).
+  /// `aside(1)`, enter picks `item(0)`, the position shown; no cursor drawn, a click still
+  /// picks a cell).
   enum grid-keys {
     cursor,
     step,

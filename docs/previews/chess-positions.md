@@ -90,7 +90,7 @@ there.
 |---|---|---|
 | Play a move of the tree | **Tab** to the tree, **↑ ↓** to the move, **Enter**: it is played on the board as a move of yours would be (the game's own next move is stepped to; any other joins the move tree as [your line](chess-play.md#your-line)), and the tree follows | A double-click on it |
 | Step through the game | **← →** and the other keys of the moves; the tree follows | **◀ ▶** on the moves |
-| Hide the tree | *Tree* again (**t**) | A click on *Tree* |
+| Hide the tree | *Tree* again (**t**), or **Esc** (*Games*), which closes the tree before it leaves the game | A click on *Tree* |
 
 A position past the index's depth says *Past the index's depth (30 moves): no next moves*; one
 no game goes on from says *No game goes on from here*. Xiangqi games have a tree too, its moves
@@ -101,8 +101,9 @@ and the tree follows ([Xiangqi games](xiangqi.md#a-game-on-the-board)).
 
 *List them* among the buttons while the tree is shown (**l**, also in **Shift+F10** and **F9**)
 goes back to the games list, cut to the games that reach the
-position on the board, whatever their move order. The other filters, the sort and **Enter** work
-as always. The line under the list says *Only the games reaching the tree's position*; *Show all
+position on the board, whatever their move order. Their numbers are read from the index in the
+background, thousands at a common position: the line under the list says *Loading…* until they
+are in. The other filters, the sort and **Enter** work as always. The line under the list says *Only the games reaching the tree's position*; *Show all
 games* among the buttons shows all again, and *Clear filters* (**c**) clears it with every other
 filter. While the index is [out of date](#when-the-database-changes), *List them* cannot be
 pressed, and the list cut to a position shows no games.

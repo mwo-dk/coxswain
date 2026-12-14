@@ -1,4 +1,13 @@
 {
+ "chess.engine_no_position": "Šachmatų variklis negali perskaityti šios pozicijos",
+ "chess.position_of": "Pozicija {n} iš {total}",
+ "chess.line_clear": "Išvalyti",
+ "chess.line_none": "Dar nieko nesužaista: pirmiausia padarykite ėjimą (spustelėkite figūrą, tada langelį; m terminalo programoje)",
+ "chess.no_moves": "Čia ėjimo padaryti negalima: partija baigta",
+ "chess.review_first": "Pirmiausia išanalizuokite partiją (g)",
+ "chess.no_games": "Čia partijų nėra arba filtras nė vienos nepraleidžia",
+ "shogi.in_hand_sente": "Sente rankoje",
+ "shogi.in_hand_gote": "Gote rankoje",
  "action.key_test": "Rodyti klavišus, kai jie ateina",
  "keytest.intro": "Paspauskite bet kurį klavišą. Kiekvienas parodomas toks, koks pasiekia Coxswain, kaip Coxswain jį perskaito, ir su veiksmu, kurį jis vykdo. Klavišą, kuris neprideda eilutės, perima kas nors anksčiau: terminalas, darbalaukis ar klaviatūros išdėstymas. Kol tai atverta, niekas nevykdoma.",
  "keytest.keys": "Du kartus Esc {verb}",

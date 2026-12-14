@@ -1,4 +1,13 @@
 {
+ "chess.engine_no_position": "西洋棋引擎無法讀取這個局面",
+ "chess.position_of": "第 {n}／{total} 個局面",
+ "chess.line_clear": "清除",
+ "chess.line_none": "還沒走任何棋：請先走一步（點選棋子再點選格子；終端機版按 m）",
+ "chess.no_moves": "這裡無法走棋：棋局已結束",
+ "chess.review_first": "請先分析棋局（g）",
+ "chess.no_games": "這裡沒有棋局，或沒有符合篩選條件的棋局",
+ "shogi.in_hand_sente": "先手持駒",
+ "shogi.in_hand_gote": "後手持駒",
  "action.key_test": "顯示按鍵到達的樣子",
  "keytest.intro": "按任意鍵。每個鍵都會列出它到達 Coxswain 時的樣子、Coxswain 讀成的鍵，以及它執行的動作。沒有多出一行的鍵，在到達這裡之前就被終端機、桌面或鍵盤配置拿走了。此視窗開著時不會執行任何動作。",
  "keytest.keys": "按兩次 Esc {verb}",

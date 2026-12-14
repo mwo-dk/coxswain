@@ -54,7 +54,7 @@ pub(super) struct Texts {
     annotated: String,
     graph: String,
     tree_columns: [String; 6],
-    book_columns: [String; 3],
+    book_columns: [String; 4],
     review_columns: [String; 3],
     tree_none: String,
     browse_play: String,
@@ -84,7 +84,7 @@ impl Texts {
             annotated: t("chess.review_save"),
             graph: t("chess.review_graph"),
             tree_columns: [t("chess.tree_move"), t("chess.tree_games_col"), t("chess.tree_score"), t("chess.col_elo"), t("chess.tree_years"), t("chess.tree_best")],
-            book_columns: [t("chess.tree_move"), "%".into(), String::new()],
+            book_columns: [t("chess.tree_move"), "%".into(), String::new(), String::new()],
             review_columns: [t("chess.tree_move"), t("chess.review_eval"), String::new()],
             tree_none: t("chess.tree_none"),
             browse_play: t("chess.engine_browse_play"),
@@ -354,7 +354,8 @@ impl Games {
             button("browse_play", &t.browse_play, "", true);
             button("browse_back", &t.browse_back, "", true);
         }
-        if self.side.review.as_ref().is_some_and(|r| r.done && r.error.is_none()) {
+        // Save annotated once a move is reviewed, as before; before that it says to analyse.
+        if self.chess_games().is_some() && self.shown.as_ref().is_some_and(|s| s.game.family() == bragd_boards::Family::Chess) {
             button("annotated", &t.annotated, "w", true);
         }
         if self.side.pane == Some(Pane::Tree) {
@@ -577,6 +578,7 @@ impl Games {
                 let fen = self.position()?.into_owned();
                 self.query.position = fen;
                 self.set_query();
+                self.leave_game(false);
                 self.shown = None;
                 Ok(Next::View)
             }
@@ -621,11 +623,16 @@ impl Games {
                 let len = b.game.view().line.len() as i64;
                 let now = b.game.view().step as i64;
                 let to = match step {
-                    crate::preview::Step::By(n) => now + n,
+                    crate::preview::Step::By(n) => now.saturating_add(n),
                     crate::preview::Step::First => 1,
                     crate::preview::Step::Last => len,
                     crate::preview::Step::Aside(_) => return Some(Ok(Next::Same)),
                 };
+                // ← on its first move goes back to the game, as before.
+                if to < 1 {
+                    self.side.browse = None;
+                    return Some(Ok(Next::View));
+                }
                 Ok(if b.game.apply(bragd_boards::Event::Go(to.clamp(1, len.max(1)) as u32)) { Next::View } else { Next::Same })
             }
             Press("browse_back" | "back", _) if self.side.browse.is_some() => {
@@ -647,7 +654,7 @@ impl Games {
             Pick(GRAPH, Target::Region(i)) => {
                 // Point 0 is the start when the review has it.
                 let from_start = self.side.review.as_ref().is_some_and(|r| r.start.is_some());
-                let step = if from_start { i } else { i + 1 };
+                let step = if from_start { i } else { i.saturating_add(1) };
                 Ok(self.board(bragd_boards::Event::Go(step)))
             }
             Pick(REVIEW, Target::Row(i)) => Ok(self.board(bragd_boards::Event::Go(i.min(u32::MAX as u64 - 1) as u32 + 1))),
@@ -670,7 +677,10 @@ impl Games {
 
     /// The game with the review's evaluations and marks, as a new file beside this one.
     fn propose_annotated(&mut self) -> Next {
-        let (Some(g), Some(r)) = (self.review_game(), self.side.review.as_ref()) else { return Next::Same };
+        let (Some(g), Some(r)) = (self.review_game(), self.side.review.as_ref().filter(|r| !r.plies.is_empty())) else {
+            self.said = Some(crate::t!("chess.review_first"));
+            return Next::View;
+        };
         let text = chess::review::annotated_pgn(&g, r).into_bytes();
         let name = chess::play::save_name(&self.path, "annotated", 1);
         let len = text.len() as u64;
@@ -790,7 +800,9 @@ impl Games {
                     let Some(m) = self.side.book_moves.get(i) else { break };
                     let t = san(out, &m.san);
                     cell(out, t);
-                    let t = out.make(format_args!("{:.0}", m.share));
+                    let t = out.make(format_args!("{:.1}", m.share));
+                    cell(out, t);
+                    let t = out.make(format_args!("{}", m.weight));
                     cell(out, t);
                     let t = if m.learn > 0 { out.make(format_args!("{}", crate::t!("chess.book_learn", "n" => m.learn))) } else { Text::Borrowed("") };
                     cell(out, t);

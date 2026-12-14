@@ -1,4 +1,13 @@
 {
+ "chess.engine_no_position": "Šachový engine tuto pozici nedokáže přečíst",
+ "chess.position_of": "Pozice {n} z {total}",
+ "chess.line_clear": "Smazat",
+ "chess.line_none": "Zatím nic nezahráno: nejdřív zahrajte tah (klik na figuru a pak na pole; m v terminálové aplikaci)",
+ "chess.no_moves": "Tady nelze zahrát žádný tah: partie skončila",
+ "chess.review_first": "Nejprve partii analyzujte (g)",
+ "chess.no_games": "Nejsou tu žádné partie, nebo žádnou nepropouští filtr",
+ "shogi.in_hand_sente": "Sente v ruce",
+ "shogi.in_hand_gote": "Gote v ruce",
  "action.key_test": "Ukázat klávesy, jak přicházejí",
  "keytest.intro": "Stiskněte libovolnou klávesu. Každá se ukáže tak, jak dorazí do Coxswain, jak ji Coxswain přečte, a s akcí, kterou spustí. Klávesu, která nepřidá řádek, zachytí něco dřív: terminál, plocha nebo rozložení klávesnice. Dokud je toto otevřené, nic se nespouští.",
  "keytest.keys": "Dvakrát Esc {verb}",

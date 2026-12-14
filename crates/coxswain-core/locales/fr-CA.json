@@ -25,6 +25,7 @@
  "chess.engine_test_hint": "Lance le moteur choisi, lui demande son nom et ses options, puis l’arrête. Il tourne sur cette machine; rien n’est envoyé nulle part.",
  "chess.engines_hint": "Moteurs UCI que Coxswain connaît. Les Réglages regardent seulement si chacun est installé; aucun ne tourne avant que vous appuyiez sur Tester le moteur. Tout autre moteur : son chemin sous Moteur d’échecs.",
  "chess.index_stale": "périmé, reconstruit en arrière-plan; ses parties s’ouvrent depuis l’arbre une fois terminé",
+ "chess.line_none": "Rien n’a encore été joué : jouez d’abord un coup (un clic sur une pièce, puis sur une case; m dans l’app terminal)",
  "chess.memory_hint": "Chaque position analysée par le moteur, en direct ou dans une analyse de partie, est gardée ici avec le moteur et ses réglages, pour ne pas être analysée de nouveau. Au plus {most} positions (moins de 40 Mo); les plus anciennes partent d’abord. Espace disque les efface.",
  "chess.note_fairy": "Joue aussi des variantes (xiangqi, shogi et d’autres); Coxswain l’interroge sur les échecs.",
  "cli.did_you_mean": "vouliez-vous dire {option}?",

@@ -1,4 +1,13 @@
 {
+ "chess.engine_no_position": "Schackmotorn kan inte läsa den här ställningen",
+ "chess.position_of": "Position {n} av {total}",
+ "chess.line_clear": "Rensa",
+ "chess.line_none": "Inget spelat än: spela först ett drag (ett klick på en pjäs och sedan på en ruta; m i terminalappen)",
+ "chess.no_moves": "Inga drag kan spelas här: partiet är slut",
+ "chess.review_first": "Analysera partiet först (g)",
+ "chess.no_games": "Inga partier här, eller inga som filtret släpper igenom",
+ "shogi.in_hand_sente": "Sente på handen",
+ "shogi.in_hand_gote": "Gote på handen",
  "action.key_test": "Visa tangenter som de kommer",
  "keytest.intro": "Tryck på valfri tangent. Varje tangent visas som den når Coxswain, som Coxswain läser den och med åtgärden den kör. En tangent som inte ger någon rad fångas innan den når hit: av terminalen, skrivbordet eller tangentbordslayouten. Inget körs medan detta är öppet.",
  "keytest.keys": "Esc två gånger {verb}",

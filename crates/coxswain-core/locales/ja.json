@@ -1,4 +1,13 @@
 {
+ "chess.engine_no_position": "チェスエンジンはこの局面を読めません",
+ "chess.position_of": "局面 {n} / {total}",
+ "chess.line_clear": "消去",
+ "chess.line_none": "まだ何も指していません：まず手を指してください（駒、続けてマスをクリック。ターミナル版では m）",
+ "chess.no_moves": "ここでは指せる手がありません：対局は終了しています",
+ "chess.review_first": "先に対局を解析してください (g)",
+ "chess.no_games": "ここには対局がないか、フィルターを通る対局がありません",
+ "shogi.in_hand_sente": "先手の持駒",
+ "shogi.in_hand_gote": "後手の持駒",
  "action.key_test": "届いたキーを表示",
  "keytest.intro": "任意のキーを押してください。キーごとに、Coxswain に届いたままの形、Coxswain の読み方、実行される操作が一覧に出ます。行が増えないキーは、ここに届く前に端末、デスクトップ、またはキーボード配列に取られています。これが開いている間は何も実行されません。",
  "keytest.keys": "Esc を 2 回で{verb}",

@@ -1,4 +1,13 @@
 {
+ "chess.engine_no_position": "国际象棋引擎无法读取这个局面",
+ "chess.position_of": "第 {n}/{total} 个局面",
+ "chess.line_clear": "清除",
+ "chess.line_none": "还没走棋：请先走一步（先点棋子再点格子；终端版按 m）",
+ "chess.no_moves": "这里无法走棋：对局已结束",
+ "chess.review_first": "请先分析对局（g）",
+ "chess.no_games": "这里没有对局，或没有符合筛选条件的对局",
+ "shogi.in_hand_sente": "先手持驹",
+ "shogi.in_hand_gote": "后手持驹",
  "action.key_test": "显示按键到达的样子",
  "keytest.intro": "按任意键。每个键都会列出它到达 Coxswain 时的样子、Coxswain 读成的键，以及它运行的操作。没有加出一行的键，在到达这里之前就被终端、桌面或键盘布局拿走了。此窗口打开时不会运行任何操作。",
  "keytest.keys": "按两次 Esc {verb}",

@@ -64,6 +64,17 @@ impl Engines {
     pub(super) fn reviewing(&self) -> bool {
         self.reviewer.as_ref().is_some_and(|r| !r.now().done)
     }
+
+    /// The game shown is left for another (`another`) or for none: its review stops, as before;
+    /// with no game shown the engine stops thinking too.
+    pub(super) fn leave(&mut self, another: bool) {
+        if let Some(r) = self.reviewer.take() {
+            r.stop();
+        }
+        if !another {
+            self.thinking = None;
+        }
+    }
 }
 
 impl Games {
@@ -81,7 +92,8 @@ impl Games {
     /// Asks the engine about the position shown, when the analysis is on: an analysis kept
     /// from before at once (the review's while the engine looks deeper).
     pub(super) fn think(&mut self) {
-        if !self.side.engines.on {
+        // Only a chess position has an engine: the others' would say "no position" at each step.
+        if !self.side.engines.on || !self.shown.as_ref().is_some_and(|s| s.game.family() == bragd_boards::Family::Chess) {
             return;
         }
         let Some(fen) = self.position().map(|p| p.into_owned()) else { return };

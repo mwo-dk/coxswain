@@ -1,4 +1,13 @@
 {
+ "chess.engine_no_position": "Skakmotoren kan ikke læse denne stilling",
+ "chess.position_of": "Stilling {n} af {total}",
+ "chess.line_clear": "Ryd",
+ "chess.line_none": "Intet spillet endnu: spil først et træk (et klik på en brik og så på et felt; m i terminalprogrammet)",
+ "chess.no_moves": "Der kan ikke spilles flere træk her: partiet er slut",
+ "chess.review_first": "Analysér partiet først (g)",
+ "chess.no_games": "Ingen partier her, eller ingen som filteret lader igennem",
+ "shogi.in_hand_sente": "Sente på hånden",
+ "shogi.in_hand_gote": "Gote på hånden",
  "action.key_test": "Vis taster, som de kommer",
  "keytest.intro": "Tryk på en vilkårlig tast. Hver tast vises, som den når Coxswain, som Coxswain læser den, og med den handling, den kører. En tast, der ikke giver en linje, tages, før den når hertil: af terminalen, skrivebordet eller tastaturlayoutet. Intet køres, mens dette er åbent.",
  "keytest.keys": "Esc to gange {verb}",

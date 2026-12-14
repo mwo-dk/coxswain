@@ -44,6 +44,8 @@ const RESULT: u32 = 18;
 const HEADING: u32 = 23;
 const LEFT: u32 = 29;
 const HANDS_BOTTOM: u32 = 30;
+/// The legal moves of the position shown, as a move typed narrows them (`pick`).
+const PICK: u32 = 41;
 
 /// The results the result filter offers, as the table's query takes them.
 const RESULTS: [&str; 4] = ["", "1-0", "0-1", "1/2-1/2"];
@@ -108,6 +110,8 @@ struct Texts {
     uncut: String,
     find: String,
     contract: String,
+    result: String,
+    clear_line: String,
 }
 
 impl Texts {
@@ -136,6 +140,8 @@ impl Texts {
             uncut: t("chess.index_filtered_clear"),
             find: t("chess.position_btn"),
             contract: t("bridge.col_contract"),
+            result: t("chess.col_result"),
+            clear_line: t("chess.line_clear"),
         }
     }
 }
@@ -158,6 +164,34 @@ struct Shown {
     game: Game,
     /// The position before its first move, as FEN, for saving the line.
     start: String,
+    /// The game as read, and its moves then: the moves played since are your line, which
+    /// Clear drops by reading the game again.
+    format: Format,
+    text: String,
+    nodes: usize,
+}
+
+impl Shown {
+    /// Whether moves were played here (your line), as new nodes of the game's tree.
+    fn played(&self) -> bool {
+        self.game.tree().is_some_and(|t| t.nodes.len() > self.nodes)
+    }
+}
+
+/// A game read on a thread, as before: a packed file or one inside an archive is unpacked from
+/// its start, which can take a while for a game far into it. Shown once it is read.
+struct Loading {
+    row: u64,
+    number: u32,
+    /// The step to go to once shown (a state's).
+    step: u32,
+    rx: std::sync::mpsc::Receiver<Result<Loaded, String>>,
+}
+
+enum Loaded {
+    Text(String),
+    /// A bridge deal, as the games table reads it.
+    Deal(chess::Game),
 }
 
 /// What the last fetch got ready.
@@ -175,6 +209,8 @@ enum Fetched {
     Found(Range<u64>),
     /// Rows of a side table (`side`): its block and the rows.
     Side(u32, Range<u64>),
+    /// Rows of the moves typed narrowed (`picks`).
+    Picks(Range<u64>),
 }
 
 /// A games file open in a preview.
@@ -217,6 +253,17 @@ pub struct Games {
     /// next input.
     said: Option<String>,
     bridge: bridge::Texts,
+    /// The game being read (`Loading`).
+    loading: Option<Loading>,
+    /// The games a position's query keeps, decoded from the index on a thread (thousands at a
+    /// common position), as before.
+    querying: Option<std::sync::mpsc::Receiver<Vec<u32>>>,
+    /// The games listed when the query was last asked (`requery`).
+    queried: u64,
+    /// The move typed (m) that fits several: the position it was typed at and the text, which
+    /// narrows the legal moves to a list to pick from (`pick`).
+    picking: Option<(String, String)>,
+    pick_rev: u32,
 }
 
 enum Waiting {
@@ -297,6 +344,8 @@ impl Games {
         match (&self.listing, &self.order) {
             (Listing::Positions(p), _) => Count::Exact(p.len() as u64),
             (Listing::Book, _) => Count::Exact(1),
+            // A position's games still being decoded: none yet, more to come.
+            (Listing::Games(_), _) if self.querying.is_some() => Count::AtLeast(0),
             (Listing::Games(l), order) => {
                 let p = l.progress();
                 let n = order.as_ref().map_or(p.games as u64, |o| o.len() as u64);
@@ -312,30 +361,129 @@ impl Games {
         }
     }
 
-    fn open_game(&mut self, row: u64, number: u32) -> Result<(), Error> {
-        self.deal = None;
-        if self.format == Format::Pbn {
-            self.shown = None;
-            return self.open_deal(row, number);
-        }
-        let (format, text) = match &self.listing {
-            Listing::Games(l) => (self.format, l.text(number)?),
-            Listing::Book => (Format::Pgn, "*\n".to_string()),
+    /// Opens game `number` (table row `row`) at `step`: a games file's game is read on a thread
+    /// (`Loading`), shown at a tick once read; a position or a book at once.
+    fn open_game(&mut self, row: u64, number: u32, step: u32) -> Result<(), Error> {
+        self.picking = None;
+        let text = match &self.listing {
+            Listing::Games(l) => {
+                let (l, pbn) = (l.clone(), self.format == Format::Pbn);
+                let (tx, rx) = std::sync::mpsc::channel();
+                std::thread::spawn(move || {
+                    let r = if pbn { l.game(number).map(Loaded::Deal) } else { l.text(number).map(Loaded::Text) };
+                    let _ = tx.send(r.map_err(|e| e.to_string()));
+                });
+                self.loading = Some(Loading { row, number, step, rx });
+                return Ok(());
+            }
+            Listing::Book => "*\n".to_string(),
             Listing::Positions(p) => {
-                let fen = p.get(number as usize).and_then(|p| p.fen.as_deref()).ok_or_else(|| failed(crate::t!("chess.no_position", "line" => number + 1)))?;
+                let Some(fen) = p.get(number as usize).and_then(|p| p.fen.as_deref()) else {
+                    self.said = Some(crate::t!("chess.no_position", "line" => p.get(number as usize).map_or(number as u64 + 1, |p| p.line as u64)));
+                    return Ok(());
+                };
                 // The line's operations or comment as the position's comment.
                 let about = p.get(number as usize).map_or("", |p| p.about.as_str()).replace(['{', '}'], "");
                 let about = if about.trim().is_empty() { String::new() } else { format!("{{{}}} ", about.trim()) };
-                (Format::Pgn, format!("[SetUp \"1\"]\n[FEN \"{fen}\"]\n\n{about}*\n"))
+                format!("[SetUp \"1\"]\n[FEN \"{fen}\"]\n\n{about}*\n")
             }
         };
+        self.loading = None;
+        self.show(row, number, Format::Pgn, text, step);
+        Ok(())
+    }
+
+    /// Takes the game read on its thread and shows it; true when it did (or said why not).
+    fn load_tick(&mut self) -> bool {
+        let Some(l) = &self.loading else { return false };
+        let r = match l.rx.try_recv() {
+            Ok(r) => r,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return false,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => Err(crate::t!("chess.no_games")),
+        };
+        let Some(Loading { row, number, step, .. }) = self.loading.take() else { return false };
+        match r {
+            Ok(Loaded::Text(text)) => self.show(row, number, self.format, text, step),
+            Ok(Loaded::Deal(game)) => {
+                self.leave_game(true);
+                self.shown = None;
+                let mut d = bridge::Deal::open(number, row, game);
+                d.go(step);
+                self.line.clear();
+                self.line.extend_from_slice(d.tricks());
+                self.line_rev = self.line_rev.wrapping_add(1);
+                self.deal = Some(d);
+            }
+            Err(e) => self.said = Some(e),
+        }
+        true
+    }
+
+    /// Shows a game read: the last game's review, your line and its move text go with it.
+    fn show(&mut self, row: u64, number: u32, format: Format, text: String, step: u32) {
+        self.leave_game(true);
+        self.deal = None;
         let game = Game::open(format, text.as_bytes());
         let start = game.position().into_owned();
-        self.shown = Some(Shown { number, row, game, start });
+        let nodes = game.tree().map_or(0, |t| t.nodes.len());
+        self.shown = Some(Shown { number, row, game, start, format, text, nodes });
+        self.moves.clear();
         self.line_rev = self.line_rev.wrapping_add(1);
         self.follow_line();
         self.position_changed();
-        Ok(())
+        if step > 0 {
+            self.board(BoardEvent::Go(step));
+        }
+    }
+
+    /// Leaves the game shown, for another (`another`) or for the table: its review stops and is
+    /// dropped, so it never pairs with another game; with no game shown the engine stops too.
+    fn leave_game(&mut self, another: bool) {
+        self.side.engines.leave(another);
+        self.set_review(None);
+        self.picking = None;
+        if !another {
+            self.set_analysis(None);
+            self.finder.found = None;
+        }
+    }
+
+    /// Clear (c): your line dropped, as before: the game read again, at the last of its own
+    /// moves on the way to the one shown; your xiangqi line too.
+    fn clear_line(&mut self) -> Next {
+        if self.xline.take().is_some() {
+            self.refresh_tree();
+            return Next::View;
+        }
+        let Some(s) = &self.shown else { return Next::Same };
+        if !s.played() {
+            return Next::Same;
+        }
+        let (v, nodes) = (s.game.view(), s.nodes);
+        let back = v.line[..v.step as usize].iter().take_while(|&&n| (n as usize) < nodes).count() as u32;
+        let flipped = v.flipped;
+        let mut game = Game::open(s.format, s.text.as_bytes());
+        // The way to the move shown, through its variations, as the game had it.
+        let path: Vec<u32> = v.line[..back as usize].to_vec();
+        for n in path {
+            let g = game.view();
+            let e = match g.branches.iter().position(|&b| b == n) {
+                Some(i) => BoardEvent::Branch(i as u32),
+                None if g.line.get(g.step as usize) == Some(&n) => BoardEvent::Step(1),
+                None => break,
+            };
+            game.apply(e);
+        }
+        if flipped {
+            game.apply(BoardEvent::Flip);
+        }
+        if let Some(s) = &mut self.shown {
+            s.game = game;
+        }
+        self.moves.clear();
+        self.follow_line();
+        self.position_changed();
+        Next::View
     }
 
     /// Picks up a new line after an event: the timeline's labels change with it.
@@ -391,6 +539,84 @@ impl Games {
         self.board(BoardEvent::Branch(j))
     }
 
+    /// The legal moves of the position shown that `typed` starts (in English SAN, as shown, or
+    /// in UCI; `x`, `+` and `=` need not be typed), as the old move list narrowed them.
+    fn pick_list(&self, typed: &str) -> Vec<chess::play::Played> {
+        let Some(fen) = self.position() else { return vec![] };
+        let bare = |s: &str| s.chars().filter(|c| !"x+#=-".contains(*c)).collect::<String>().to_lowercase();
+        let want = bare(typed);
+        chess::play::moves(&fen)
+            .into_iter()
+            .filter(|m| want.is_empty() || [bare(&m.san), bare(&chess::show_san(&m.san, &self.pieces)), m.uci.clone()].iter().any(|s| s.starts_with(&want)))
+            .collect()
+    }
+
+    /// The moves typed (m) narrowed, while the position they were typed at is shown.
+    fn picks(&self) -> Option<Vec<chess::play::Played>> {
+        let (fen, typed) = self.picking.as_ref()?;
+        (self.side.browsed().is_none() && self.position().is_some_and(|p| p == fen.as_str())).then(|| self.pick_list(typed))
+    }
+
+    /// A move typed (m): played when it is one (or the only one it starts); several it starts
+    /// are listed to pick from, their squares lit; none, said.
+    fn move_typed(&mut self, typed: &str) -> Next {
+        self.picking = None;
+        if !typed.is_empty() && self.play(typed) {
+            return Next::View;
+        }
+        let list = self.pick_list(typed);
+        match list.as_slice() {
+            [] if typed.is_empty() => self.said = Some(crate::t!("chess.no_moves")),
+            [] => self.said = Some(self.texts.move_none.clone()),
+            [one] => {
+                let uci = one.uci.clone();
+                self.play(&uci);
+            }
+            _ => {
+                let fen = self.position().map(|p| p.into_owned()).unwrap_or_default();
+                self.picking = Some((fen, typed.to_string()));
+                self.pick_rev = self.pick_rev.wrapping_add(1);
+            }
+        }
+        Next::View
+    }
+
+    /// A move of the narrowed list picked: played.
+    fn pick_play(&mut self, i: u64) -> Next {
+        let Some(m) = self.picks().and_then(|l| l.into_iter().nth(i as usize)) else { return Next::Same };
+        self.picking = None;
+        self.play(&m.uci);
+        Next::View
+    }
+
+    /// Whether ← → go between the positions of an EPD or FEN file: no move is played on the one
+    /// shown (then they step that line, as before, until Clear).
+    fn between_positions(&self) -> bool {
+        matches!(self.listing, Listing::Positions(_)) && self.shown.as_ref().is_some_and(|s| s.game.view().line.is_empty()) && self.xline.is_none()
+    }
+
+    /// The position before or after the one shown, or the first or last; one with no position
+    /// on its line is passed over.
+    fn position_step(&mut self, step: Step) -> Result<Next, Error> {
+        let (Listing::Positions(p), Some(s)) = (&self.listing, &self.shown) else { return Ok(Next::Same) };
+        let (n, at) = (p.len() as i64, s.row as i64);
+        let (mut to, by) = match step {
+            Step::By(k) => (at.saturating_add(k), k.signum()),
+            Step::First => (0, 1),
+            Step::Last => (n - 1, -1),
+            Step::Aside(_) => return Ok(Next::Same),
+        };
+        to = to.clamp(0, (n - 1).max(0));
+        while (0..n).contains(&to) && p[to as usize].fen.is_none() {
+            to += by;
+        }
+        if !(0..n).contains(&to) || to == at {
+            return Ok(Next::Same);
+        }
+        self.open_game(to as u64, to as u32, 0)?;
+        Ok(Next::View)
+    }
+
     /// Opens what [`Waiting`] waits for once the table has it; true when it opened a game.
     fn settle(&mut self) -> Result<bool, Error> {
         // A Find hit's game, once found: then opened as a state's game is.
@@ -412,7 +638,8 @@ impl Games {
         };
         let open = match *w {
             Waiting::At(n, step) if (n as u64) < games => Some((n, step)),
-            Waiting::One if done && games == 1 => Some((0, 0)),
+            // A file of one game on its board; an EPD or FEN file on its first position.
+            Waiting::One if done && (games == 1 || games > 0 && matches!(self.listing, Listing::Positions(_))) => Some((0, 0)),
             _ if done => {
                 self.waiting = None;
                 None
@@ -423,29 +650,83 @@ impl Games {
         self.waiting = None;
         // A state names the game; its row is found again only in the file's order.
         let row = if self.order.is_none() { n as u64 } else { 0 };
-        self.open_game(row, n)?;
-        self.board(BoardEvent::Go(step));
-        self.deal_go(step);
+        self.open_game(row, n, step)?;
         Ok(true)
     }
 
+    /// The table made again for the query: at once, or for a position on a thread (`querying`).
     fn set_query(&mut self) {
+        self.querying = None;
         let all = self.query == Query::default();
         self.order = match &self.listing {
-            Listing::Games(l) if !all => Some(l.query(&self.query)),
+            Listing::Games(l) if !all => {
+                self.queried = l.progress().games as u64;
+                if self.query.position.trim().is_empty() {
+                    Some(l.query(&self.query))
+                } else {
+                    let (l, q) = (l.clone(), self.query.clone());
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    std::thread::spawn(move || {
+                        let _ = tx.send(l.query(&q));
+                    });
+                    self.querying = Some(rx);
+                    Some(vec![])
+                }
+            }
             _ => None,
         };
         self.table_rev = self.table_rev.wrapping_add(1);
     }
 
-    /// The played line as a new PGN file: the game up to the position shown, through the
-    /// variation it is in, as saving it did before.
+    /// Takes a position's games decoded on their thread; true when it did.
+    fn query_tick(&mut self) -> bool {
+        let Some(rx) = &self.querying else { return false };
+        let order = match rx.try_recv() {
+            Ok(order) => order,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return false,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => vec![],
+        };
+        self.querying = None;
+        self.order = Some(order);
+        self.table_rev = self.table_rev.wrapping_add(1);
+        true
+    }
+
+    /// A filtered table grows with the file as it is read, as before: the query is asked again
+    /// each time the file has doubled its games, and once over all of them when it is read.
+    fn requery(&mut self) -> bool {
+        let Listing::Games(l) = &self.listing else { return false };
+        if self.order.is_none() || self.querying.is_some() {
+            return false;
+        }
+        let p = l.progress();
+        let games = p.games as u64;
+        if games > self.queried && (p.done || games >= self.queried.max(500).saturating_mul(2)) {
+            self.set_query();
+            return true;
+        }
+        false
+    }
+
+    /// The played line as a new file: the game up to the position shown, through the variation
+    /// it is in, then your xiangqi line, as saving it did before; a draughts game as PDN.
     fn propose_line(&mut self) -> Next {
         let Some(s) = &self.shown else { return Next::Same };
         let v = s.game.view();
-        let sans: Vec<String> = v.line[..v.step as usize].iter().map(|&n| s.game.label(n).to_string()).collect();
-        let text = chess::play::line_pgn(&v.tags, &s.start, &sans).into_bytes();
-        let name = chess::play::save_name(&self.path, "line", 1);
+        if v.step == 0 && self.xline.is_none() {
+            self.said = Some(crate::t!("chess.line_none"));
+            return Next::View;
+        }
+        let (text, name) = if s.game.family() == bragd_boards::Family::Draughts {
+            let Some(text) = s.game.line_text() else { return Next::Same };
+            let name = chess::play::save_name(&self.path, "line", 1);
+            (text, format!("{}.pdn", name.strip_suffix(".pgn").unwrap_or(&name)))
+        } else {
+            let mut sans: Vec<String> = v.line[..v.step as usize].iter().map(|&n| s.game.label(n).to_string()).collect();
+            sans.extend(self.xline.iter().flat_map(|l| l.moves.iter().map(|m| m.san.clone())));
+            (chess::play::line_pgn(&v.tags, &s.start, &sans), chess::play::save_name(&self.path, "line", 1))
+        };
+        let text = text.into_bytes();
         let len = text.len() as u64;
         self.proposal = Some(text);
         Next::Propose(Proposal { summary: self.texts.save.clone(), change: Change::NewFile(name, len) })
@@ -515,17 +796,23 @@ impl Games {
     fn table_view<'s>(&'s self, out: &mut Arena<'s>) {
         let root = out.block(ROOT, 0, Block::Split { across: false, children: 0..0, shares: 0..0 });
         let filters = self.filter_buttons(out);
-        let result = matches!(self.listing, Listing::Games(_)).then(|| {
+        // The result filter: none for bridge, whose result is tricks; draughts' results as
+        // PDN writes them too, as before.
+        let result = (matches!(self.listing, Listing::Games(_)) && self.format != Format::Pbn).then(|| {
             let id = out.text("result");
-            let label = out.text(self.texts.columns[5].as_str());
-            let options = out.texts(self.texts.results.iter().map(String::as_str));
+            let label = out.text(self.texts.result.as_str());
+            let options = if self.format == Format::Pdn {
+                out.texts([self.texts.results[0].as_str(), "2-0 · 1-0", "0-2 · 0-1", "1-1 · ½-½"])
+            } else {
+                out.texts(self.texts.results.iter().map(String::as_str))
+            };
             let chosen = RESULTS.iter().position(|r| *r == self.query.result).unwrap_or(0) as u32;
             out.block(RESULT, 0, Block::Choice { id, label, options, chosen })
         });
         let positions = matches!(self.listing, Listing::Positions(_));
         let columns = if positions { out.texts(self.texts.position_columns.iter().map(String::as_str)) } else { out.texts(self.texts.columns.iter().map(String::as_str)) };
-        let sorted = (!positions && (self.query.sort != Sort::Number || self.query.desc))
-            .then(|| (self::columns(self.format).iter().position(|&c| c == self.query.sort).unwrap_or(0) as u32, self.query.desc));
+        // The order as it is, # up too, so S goes on from it to the next one, as before.
+        let sorted = (!positions).then(|| (self::columns(self.format).iter().position(|&c| c == self.query.sort).unwrap_or(0) as u32, self.query.desc));
         let table = out.block(TABLE, self.table_rev, Block::Table { columns, rows: self.count(), sorted, query: !positions });
         let kids = out.children.len() as u32;
         out.children.push(filters);
@@ -536,7 +823,7 @@ impl Games {
         out.shares.extend(if n == 3 { &[5u8, 5, 90][..] } else { &[10u8, 90][..] });
         out.blocks[root as usize].block = Block::Split { across: false, children: kids..kids + n, shares: shares..shares + n };
         out.head.title = Text::Borrowed(self.path.file_name().and_then(|n| n.to_str()).unwrap_or_default());
-        out.head.busy = !self.count_exact() || self.waiting.is_some();
+        out.head.busy = !self.count_exact() || self.waiting.is_some() || self.loading.is_some();
         out.head.focus = Some((table, Target::Row(0)));
         out.head.status = self.table_status(out);
     }
@@ -548,10 +835,19 @@ impl Games {
     /// The table's status line: how far the reading has come, where it stopped, or how many
     /// games show of how many.
     fn table_status<'s>(&self, out: &mut Arena<'s>) -> Text<'s> {
-        let Listing::Games(l) = &self.listing else { return Text::Borrowed("") };
+        let Listing::Games(l) = &self.listing else {
+            return match (&self.said, self.loading.is_some()) {
+                (Some(said), _) => out.make(format_args!("{said}")),
+                (None, true) => out.make(format_args!("{}", crate::t!("common.loading"))),
+                (None, false) => Text::Borrowed(""),
+            };
+        };
         let p = l.progress();
         // How many, how far the reading has come, the filter, the order, the index.
         let mut text = crate::t!("chess.games", "shown" => self.count().get(), "total" => p.games);
+        if self.loading.is_some() || self.querying.is_some() {
+            text = format!("{} · {text}", crate::t!("common.loading"));
+        }
         if !p.done {
             text = format!("{text} · {}", crate::t!("chess.reading", "percent" => p.read * 100 / p.size.max(1)));
         }
@@ -617,7 +913,10 @@ impl Games {
         // Shogi: the pieces in hand above the board (the player at the top's) and below it.
         let hands = v.hands.iter().any(|h| !h.is_empty());
         let left = hands.then(|| out.block(LEFT, 0, Block::Split { across: false, children: 0..0, shares: 0..0 }));
-        let top = hands.then(|| hand_grid(out, &v.hands[if v.flipped { 0 } else { 1 }], HANDS));
+        // Each hand named, as before: Gote's at the top, Sente's below (the other way flipped).
+        let (sente, gote) = (crate::t!("shogi.in_hand_sente"), crate::t!("shogi.in_hand_gote"));
+        let (top_label, bottom_label) = if v.flipped { (sente, gote) } else { (gote, sente) };
+        let top = hands.then(|| hand_grid(out, &v.hands[if v.flipped { 0 } else { 1 }], HANDS, top_label));
         let cells = out.cells.len() as u32;
         out.cells.extend(b.cells.iter().map(|c| Cell { symbol: Text::Borrowed(c.piece.unwrap_or("")), marks: marks(c.marks), ..Cell::default() }));
         // Draughts: each empty dark square's number, as the notation counts them from the top
@@ -637,6 +936,18 @@ impl Games {
                 if c.piece.is_none() && number[at] > 0 {
                     let t = out.make(format_args!("text:{}", number[at]));
                     out.cells[cells as usize + i].symbol = t;
+                }
+            }
+        }
+        // The moves typed narrowed: the squares they go from and to lit, as the old list lit
+        // the one chosen.
+        let picks = self.picks();
+        for m in picks.iter().flatten() {
+            for (sq, mark) in [(m.from, Marks::PICKABLE), (m.to, Marks::TARGET)] {
+                let i = (7 - sq as u32 / 8) * 8 + sq as u32 % 8;
+                let i = if b.flipped { 63 - i } else { i };
+                if let Some(c) = out.cells.get_mut((cells + i) as usize) {
+                    c.marks |= mark;
                 }
             }
         }
@@ -664,7 +975,7 @@ impl Games {
         );
         let board = match (left, top) {
             (Some(left), Some(top)) => {
-                let bottom = hand_grid(out, &v.hands[if v.flipped { 1 } else { 0 }], HANDS_BOTTOM);
+                let bottom = hand_grid(out, &v.hands[if v.flipped { 1 } else { 0 }], HANDS_BOTTOM, bottom_label);
                 let k = out.children.len() as u32;
                 out.children.extend([top, board, bottom]);
                 let sh = out.shares.len() as u32;
@@ -724,17 +1035,28 @@ impl Games {
             kids.push(out.block(COMMENT, 0, Block::Note { lines: line..line + 1 }));
             shares.push(15);
         }
+        let pick = picks.as_ref().map(|l| {
+            let columns = out.texts([self.texts.move_label.as_str(), "UCI"]);
+            let t = out.block(PICK, self.pick_rev, Block::Table { columns, rows: Count::Exact(l.len() as u64), sorted: None, query: false });
+            kids.push(t);
+            shares.push(20);
+            t
+        });
         self.side_blocks(s, out, &mut kids, &mut shares);
         self.found_blocks(out, &mut kids, &mut shares);
         let start = out.buttons.len() as u32;
         let list = self.count().get() > 1;
+        // Esc closes what is open over the game first; in a file of one game, only that.
+        let open = pick.is_some() || self.finder.found.is_some() || self.xline.is_some() || self.side.browsed().is_some() || (self.side.pane.is_some() && !matches!(self.listing, Listing::Book));
         let mut button = |id: &'static str, label: &'s str, key: &'static str, enabled: bool, prompt: &'s str| {
             out.buttons.push(Button { id: id.into(), label: label.into(), key: key.into(), enabled, prompt: prompt.into() });
         };
         // The keys the games view had: the board and the buttons leave s, n, p and Page Up and
         // Down to them (`preview_keys::taken_by`), and Esc goes back to the table.
-        if list {
+        if list || open {
             button("back", &self.texts.back, "esc", true, "");
+        }
+        if list {
             button("prev", &self.texts.prev, "pageup", s.row > 0, "");
             button("next", &self.texts.next, "pagedown", s.row + 1 < self.count().get(), "");
         }
@@ -745,7 +1067,11 @@ impl Games {
             button("find", &self.texts.find, "p", true, "");
         }
         if s.game.family() != bragd_boards::Family::Shogi {
-            button("save", &self.texts.save, "s", v.step > 0, "");
+            button("save", &self.texts.save, "s", true, "");
+        }
+        // Your line dropped, as before.
+        if s.played() || self.xline.is_some() {
+            button("clear_line", &self.texts.clear_line, "c", true, "");
         }
         self.side_buttons(out);
         kids.push(out.block(BUTTONS, 0, Block::Buttons { buttons: start..out.buttons.len() as u32 }));
@@ -767,9 +1093,24 @@ impl Games {
         }
         let tag = |k: &str| v.tags.iter().find(|(t, _)| t.eq_ignore_ascii_case(k)).map_or("", |(_, v)| v.as_str());
         out.head.title = out.make(format_args!("{} – {}", tag("White"), tag("Black")));
-        out.head.focus = Some((board, Target::Cell(0, 0)));
-        out.head.busy = !self.count_exact() || self.side.engines.busy() || self.finder.busy();
-        let of = self.side.browsing().or_else(|| self.side.reviewing()).unwrap_or_else(|| crate::t!("chess.game_of", "n" => s.row + 1, "total" => self.count().get()));
+        out.head.focus = Some(match pick {
+            Some(t) => (t, Target::Row(0)),
+            None => (board, Target::Cell(0, 0)),
+        });
+        out.head.busy = !self.count_exact() || self.side.engines.busy() || self.finder.busy() || self.loading.is_some();
+        // Which game (or position) of how many, then the engine line stepped through or the
+        // review, as before.
+        let n = s.row.saturating_add(1);
+        let mut of = match self.listing {
+            Listing::Positions(_) => crate::t!("chess.position_of", "n" => n, "total" => self.count().get()),
+            _ => crate::t!("chess.game_of", "n" => n, "total" => self.count().get()),
+        };
+        if let Some(more) = self.side.browsing().or_else(|| self.side.reviewing()) {
+            of = format!("{of} · {more}");
+        }
+        if self.loading.is_some() {
+            of = format!("{} · {of}", crate::t!("common.loading"));
+        }
         out.head.status = match &self.said {
             Some(said) => out.make(format_args!("{said} · {of}")),
             None => out.make(format_args!("{of}")),
@@ -779,7 +1120,7 @@ impl Games {
 }
 
 /// One player's pieces in hand as a row: each piece, then its count (`text:2`); `–` for none.
-fn hand_grid<'s>(out: &mut Arena<'s>, hand: &[(&'static str, u8)], id: u32) -> u32 {
+fn hand_grid<'s>(out: &mut Arena<'s>, hand: &[(&'static str, u8)], id: u32, label: String) -> u32 {
     let cells = out.cells.len() as u32;
     for &(piece, n) in hand {
         out.cells.push(Cell { symbol: Text::Borrowed(piece), ..Cell::default() });
@@ -790,7 +1131,9 @@ fn hand_grid<'s>(out: &mut Arena<'s>, hand: &[(&'static str, u8)], id: u32) -> u
         out.cells.push(Cell { symbol: Text::Borrowed("text:–"), ..Cell::default() });
     }
     let columns = out.cells.len() as u32 - cells;
-    out.block(id, 0, Block::Grid { on: GridOn::Cells, keys: GridKeys::Cursor, columns, rows: 1, cells: cells..out.cells.len() as u32, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 })
+    let label = out.make(format_args!("{label}"));
+    let row_labels = out.texts([label]);
+    out.block(id, 0, Block::Grid { on: GridOn::Cells, keys: GridKeys::Cursor, columns, rows: 1, cells: cells..out.cells.len() as u32, column_labels: 0..0, row_labels, arrows: 0..0 })
 }
 
 /// Weights made shares of 100, as a split's are: each at least 1, the last taking what rounding
@@ -823,19 +1166,19 @@ fn marks(m: bragd_boards::Marks) -> Marks {
 fn path_of(files: &Files) -> Result<PathBuf, Error> {
     match files.source(0) {
         Some(Source::Path(p)) => Ok(p),
-        None => Err(failed("no file")),
+        None => Err(failed(crate::t!("chess.no_games"))),
     }
 }
 
 impl Preview for Games {
     fn open(files: Files, _kind: &str, offer: &Offer, state: Option<&[u8]>) -> Result<(Self, Kind), Error> {
         let path = path_of(&files)?;
-        let format = chess::sniff(&path).ok_or_else(|| failed("no games file"))?;
+        let format = chess::sniff(&path).ok_or_else(|| failed(crate::t!("chess.no_games")))?;
         let listing = match format {
             Format::Epd => Listing::Positions(chess::read_positions(&path)?),
             Format::Book => Listing::Book,
             Format::Pgn | Format::Pdn | Format::Kif | Format::Csa | Format::Xiangqi | Format::Pbn => Listing::Games(Arc::new(Library::open(&path)?)),
-            _ => return Err(failed("not a board game")),
+            _ => return Err(failed(crate::t!("chess.no_games"))),
         };
         let format = match &listing {
             Listing::Games(l) => l.format,
@@ -877,6 +1220,11 @@ impl Preview for Games {
             notation,
             said: None,
             bridge: bridge::Texts::new(),
+            loading: None,
+            querying: None,
+            queried: 0,
+            picking: None,
+            pick_rev: 0,
         };
         // A state: the game and the step it was at; or `hit:` and a Find hit's snippet.
         let state = state.and_then(|s| std::str::from_utf8(s).ok());
@@ -918,21 +1266,44 @@ impl Preview for Games {
             self.said = Some(crate::t!("pick.refused"));
             return Ok(Next::View);
         }
+        // Esc closes what is open over the game first, as before: the moves typed narrowed, the
+        // games found; then (the side's) an engine line or your xiangqi line; then the tree.
+        if let Event::Press("back", _) = event {
+            if self.picking.take().is_some() {
+                return Ok(Next::View);
+            }
+            if self.finder.found.take().is_some() {
+                return Ok(Next::View);
+            }
+        }
         if let Some(r) = self.deal_event(&event).or_else(|| self.side_event(&event)) {
             return r;
         }
         Ok(match event {
             Event::Pick(TABLE, Target::Row(r)) => match self.number(r) {
                 Some(n) => {
-                    self.open_game(r, n)?;
+                    self.open_game(r, n, 0)?;
                     Next::View
                 }
                 None => Next::Same,
             },
+            // A cell the app names is checked against the board, never taken on trust.
             Event::Pick(BOARD, Target::Cell(c, r)) => {
-                let columns = self.shown.as_ref().map_or(0, |s| s.game.view().columns as u32);
-                self.board(BoardEvent::Pick(r * columns + c))
+                let (columns, rows) = self.shown.as_ref().map_or((0, 0), |s| (s.game.view().columns as u32, s.game.view().rows as u32));
+                match r.checked_mul(columns).and_then(|i| i.checked_add(c)) {
+                    Some(i) if c < columns && r < rows => self.board(BoardEvent::Pick(i)),
+                    _ => Next::Same,
+                }
             }
+            // Enter on the board: an engine line stepped through is played up to the move shown.
+            Event::Pick(BOARD, Target::Item(_)) => match self.side_event(&Event::Press("browse_play", None)) {
+                Some(r) => r?,
+                None => Next::Same,
+            },
+            Event::Pick(PICK, Target::Row(i)) => self.pick_play(i),
+            // An EPD or FEN file: ← → Home End go from position to position while no move is
+            // played on it, as before.
+            Event::Step(MOVES | BOARD, step) if self.between_positions() => self.position_step(step)?,
             Event::Pick(MOVES, Target::Item(step)) => self.board(BoardEvent::Go(step.min(u32::MAX as u64) as u32)),
             Event::Step(MOVES | BOARD, Step::Aside(n)) => self.aside(n),
             Event::Step(MOVES | BOARD, step) => self.board(match step {
@@ -945,16 +1316,25 @@ impl Preview for Games {
             Event::Answer(a) => self.board(BoardEvent::Answer(a)),
             Event::Press("flip", _) => self.board(BoardEvent::Flip),
             Event::Press("save", _) => self.propose_line(),
-            Event::Press("back", _) if (self.shown.is_some() || self.deal.is_some()) && !matches!(self.listing, Listing::Book) => {
+            Event::Press("clear_line", _) => self.clear_line(),
+            // The tree or the book beside the game closes before the game does.
+            Event::Press("back", _) if self.shown.is_some() && self.side.pane.is_some() && !matches!(self.listing, Listing::Book) => {
+                self.side.pane = None;
+                self.refresh_tree();
+                Next::View
+            }
+            Event::Press("back", _) if (self.shown.is_some() || self.deal.is_some()) && !matches!(self.listing, Listing::Book) && self.count().get() > 1 => {
+                self.leave_game(false);
                 self.shown = None;
                 self.deal = None;
+                self.loading = None;
                 Next::View
             }
             Event::Press(which @ ("prev" | "next"), _) => {
                 let Some(at) = self.shown.as_ref().map(|s| s.row).or(self.deal.as_ref().map(|d| d.row)) else { return Ok(Next::Same) };
-                let row = if which == "next" { at + 1 } else { at.wrapping_sub(1) };
+                let Some(row) = (if which == "next" { at.checked_add(1) } else { at.checked_sub(1) }) else { return Ok(Next::Same) };
                 let Some(n) = self.number(row) else { return Ok(Next::Same) };
-                self.open_game(row, n)?;
+                self.open_game(row, n, 0)?;
                 Next::View
             }
             Event::Press("find", _) => self.find_position(),
@@ -964,12 +1344,7 @@ impl Preview for Games {
                 self.set_notation(n);
                 Next::View
             }
-            Event::Press("move", Some(text)) => {
-                if !self.play(text.trim()) {
-                    self.said = Some(self.texts.move_none.clone());
-                }
-                Next::View
-            }
+            Event::Press("move", Some(text)) => self.move_typed(text.trim()),
             Event::Press("uncut", _) => {
                 self.query.position.clear();
                 self.set_query();
@@ -1009,15 +1384,11 @@ impl Preview for Games {
                 Next::View
             }
             Event::Tick => {
-                let opened = self.settle()? | self.engine_tick() | self.find_tick();
+                let opened = self.settle()? | self.load_tick() | self.query_tick() | self.requery() | self.engine_tick() | self.find_tick();
                 let c = self.count();
                 let now = (c.get(), matches!(c, Count::Exact(_)));
                 if now == self.listed && !opened {
                     return Ok(Next::Same);
-                }
-                // Listing done: a query is made again over every game.
-                if now.1 && !self.listed.1 && self.order.is_some() {
-                    self.set_query();
                 }
                 let c = self.count();
                 self.listed = (c.get(), matches!(c, Count::Exact(_)));
@@ -1060,6 +1431,14 @@ impl Preview for Games {
                 }
                 self.fetched = Fetched::Rows(r);
             }
+            (PICK, Want::Rows(r)) => {
+                if revision != self.pick_rev {
+                    return Err(Error::Stale);
+                }
+                let n = self.picks().map_or(0, |l| l.len()) as u64;
+                let end = r.end.min(n);
+                self.fetched = Fetched::Picks(r.start.min(end)..end);
+            }
             (find::FOUND, Want::Rows(r)) => {
                 if revision != self.finder.rev {
                     return Err(Error::Stale);
@@ -1097,6 +1476,18 @@ impl Preview for Games {
         match &self.fetched {
             Fetched::None => {}
             Fetched::Graph => out.got = super::Got::Tile(self.graph()),
+            Fetched::Picks(r) => {
+                out.got = super::Got::Rows;
+                let picks = self.picks().unwrap_or_default();
+                for m in picks.get(r.start as usize..r.end as usize).unwrap_or_default() {
+                    let first = out.lines.len() as u32;
+                    let t = self.shown_san(out, &m.san);
+                    out.line([Span { text: t, ..Span::default() }]);
+                    let t = out.make(format_args!("{}", m.uci));
+                    out.line([Span { text: t, role: crate::preview::Role::Dim, link: None }]);
+                    out.rows.push(first..out.lines.len() as u32);
+                }
+            }
             Fetched::Found(r) => {
                 out.got = super::Got::Rows;
                 self.found_chunk(out, r.clone());

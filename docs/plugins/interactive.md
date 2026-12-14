@@ -303,7 +303,8 @@ move is one pick: the target is the point itself. A grid says what its arrow key
 (`grid-keys`). With `cursor` a grid has a cursor: the arrows move it while the grid has the
 focus, and Enter picks. With `step` the arrows walk the session's line, as a game's board has
 them: ← → step back and on, Home and End go to the ends, ↑ ↓ ask for another variation
-(`step.aside`). No cursor is drawn, and a click still picks a cell. A session with a play or
+(`step.aside`), and Enter picks the position shown (`pick` with the target `item` 0; a game
+plays the engine line stepped through). No cursor is drawn, and a click still picks a cell. A session with a play or
 place mode switches its grid to `cursor` with a button of its own, and back. Tab moves the focus
 between blocks in both.
 

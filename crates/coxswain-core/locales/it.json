@@ -1,4 +1,13 @@
 {
+ "chess.engine_no_position": "Il motore scacchistico non riesce a leggere questa posizione",
+ "chess.position_of": "Posizione {n} di {total}",
+ "chess.line_clear": "Cancella",
+ "chess.line_none": "Ancora nulla giocato: gioca prima una mossa (un clic su un pezzo e poi su una casa; m nell’app da terminale)",
+ "chess.no_moves": "Qui non si può giocare nessuna mossa: la partita è finita",
+ "chess.review_first": "Prima analizza la partita (g)",
+ "chess.no_games": "Nessuna partita qui, o nessuna che il filtro lasci passare",
+ "shogi.in_hand_sente": "In mano a Sente",
+ "shogi.in_hand_gote": "In mano a Gote",
  "action.key_test": "Mostra i tasti come arrivano",
  "keytest.intro": "Premi un tasto qualsiasi. Ognuno è elencato come arriva a Coxswain, come Coxswain lo legge e con l’azione che avvia. Un tasto che non aggiunge una riga viene preso prima di arrivare qui: dal terminale, dal desktop o dal layout della tastiera. Finché questo è aperto non si avvia nulla.",
  "keytest.keys": "Esc due volte {verb}",

@@ -127,9 +127,11 @@ no name in that column come last. Names sort by the language's alphabet
 
 <!-- screenshot: gui-chess-games.png: the table of games in the desktop app's games window in blocks: the buttons Opening or ECO, Years, Rating at least, Clear filters and Build position index above, the result choice, three games of the 1850s with players, result, date, event, ECO code and opening, the state line under it -->
 
-**Opening a game.** **Enter** on its row (desktop app: a double-click too). In the window
-(**Alt+K**) the table has the keys at once; in the preview pane click the table first, and
-**Esc** there gives the keys back to the panels.
+**Opening a game.** **Enter** on its row (desktop app: a double-click too). The game is read
+in the background: the line under the view says *Loading…* until its board shows, which can
+take a moment for a game far into a packed file or an archive. In the window (**Alt+K**) the
+table has the keys at once; in the preview pane click the table first, and **Esc** there gives
+the keys back to the panels.
 
 ## Large databases
 
@@ -230,7 +232,7 @@ The board has the focus when a game opens.
 
 | Part with the focus | Keys (both apps) | Desktop app, with the mouse |
 |---|---|---|
-| The board | **→** / **←** the next / previous move, **↓** / **↑** the next / previous variation of the move shown, **Home** / **End** the start / the last move of the line | A click on a piece, then on a square ([Playing a move](chess-play.md#playing-a-move)) |
+| The board | **→** / **←** the next / previous move, **↓** / **↑** the next / previous variation of the move shown, **Home** / **End** the start / the last move of the line, **Enter** plays an engine line shown up to its move ([Stepping through an engine line](chess-play.md#stepping-through-an-engine-line)) | A click on a piece, then on a square ([Playing a move](chess-play.md#playing-a-move)) |
 | The moves | **→** / **←** (also **↓** / **↑**) the next / previous move, **PgDn** / **PgUp** a page of moves, **Home** / **End** the start / the last move of the line, **Enter** shows the move | **⏮ ◀ ▶ ⏭** on the moves |
 | *Variations* | **←** **→** choose the move to go on with | Pick one |
 | The move tree | **↑ ↓** a line, **Enter** goes to its first move | A click on a move |
@@ -241,22 +243,27 @@ The buttons, each also in the action menu (**Shift+F10**), the command list (**F
 
 | Button | Key | What it does |
 |---|---|---|
-| *Games* | **Esc** | Back to the table of games (a file of more than one game) |
+| *Games* | **Esc** | Closes what is open over the game first: the moves a typed move starts, the games found, an engine line or your xiangqi line, the tree or the book; then back to the table of games (a file of more than one game) |
 | *Previous game*, *Next game* | **PgUp**, **PgDn** (while the board or the buttons have the focus) | The previous / next game of the table |
 | *Flip* | **f** | Turns the board round |
 | *Notation* | **n** | Figurines or letters ([Notation and the board](#notation-and-the-board)) |
-| *Play a move* | **m** | Asks for a move and plays it ([Playing a move](chess-play.md#playing-a-move)) |
+| *Play a move* | **m** | Asks for a move and plays it; a beginning of several moves lists them to pick from ([Playing a move](chess-play.md#playing-a-move)) |
 | *Find this position* | **p** | The games that reach the position ([Finding games](#finding-games)) |
 | *Save as new PGN* | **s** | The game up to the move shown as a new file ([Save as new PGN](chess-play.md#save-as-new-pgn)) |
+| *Clear* | **c** | Drops the moves you played, back to the game's own ([Your line](chess-play.md#your-line)) |
 | *Tree* | **t** | The opening tree of the position, from the database's position index ([Chess: position index and opening tree](chess-positions.md)) |
 | *Book* | – | The book's moves for the position, in a table ([Opening books](#opening-books)) |
 | *Engine*, *Best move*, *Line 1* … *Line 5* | **a**, **b**, **1** … **5** | The engine on or off, its best move played, one of its lines shown ([The engine](chess-play.md#the-engine)) |
 | *Analyse game*, *Save as annotated PGN* | **g**, **w** | The whole game analysed, and saved annotated ([Analysing a whole game](chess-play.md#analysing-a-whole-game)) |
 
 A button shows only where it applies: *Tree* for a games file, *Book* when there is a book,
-*Analyse game* for a game of a games file, *Save as annotated PGN* once a game is analysed.
+*Analyse game* and *Save as annotated PGN* for a game of a games file (before a move is
+analysed, *Save as annotated PGN* says *Analyse the game first (g)*), *Clear* once you played a
+move.
 *Book* has no key: press it in **Shift+F10**, **F9** or F1, or **Tab** to the buttons and press
-**Enter**. **Esc** on a game goes back to the table (*Games*), and on the table closes the view
+**Enter**. **Esc** on a game closes what is open over it, then goes back to the table (*Games*);
+in a file of one game *Games* shows only while something is open, and **Esc** then closes the
+view. On the table **Esc** closes the view
 (desktop app: in the preview pane it gives the keys back to the panels). The buttons' letters and
 **PgUp** / **PgDn** reach them while the board or the buttons have the focus; while the moves
 have it, **PgUp** / **PgDn** go a page of moves ([Previews in blocks](blocks.md#keys)).
@@ -267,12 +274,16 @@ and the moves after it are still listed.
 
 ## EPD and FEN positions
 
-Each line of an `.epd` or `.fen` file is a position: the file opens on a table of them, `#` and
-the position (an EPD line's operations, else its FEN), and **Enter** shows one on the board.
-*Previous game* and *Next game* (**PgUp**, **PgDn**) go from one to the next, and the
-line under the view says where you are, *Game 3 of 300*. An EPD line's operations (`bm Qxf7#; id
-"WAC.001";`) show as the position's comment, and the heading says *White to move* or *Black to
-move*. A line that is no position says so.
+Each line of an `.epd` or `.fen` file is a position. The file opens on its first position on the
+board, as before; the line under the view says where you are, *Position 3 of 300*. With the
+board or the moves focused, **→** / **←** go to the next / previous position and **Home** /
+**End** to the first / last, as long as no move is played on the one shown (then they step
+through your moves, until *Clear*, **c**). *Previous game* and *Next game* (**PgUp**, **PgDn**)
+go from one to the next too. **Esc** (*Games*) shows the table of them, `#` and the position
+(an EPD line's operations, else its FEN), and **Enter** shows one on the board. An EPD line's
+operations (`bm Qxf7#; id "WAC.001";`) show as the position's comment, and the heading says
+*White to move* or *Black to move*. A line that is no position says so, and the arrows pass it
+over.
 
 ## Opening books
 
@@ -295,8 +306,8 @@ downloads it. Without either, no line is shown.
 
 **A book on its own.** The preview of a `.bin` file that is a Polyglot book (desktop), and
 **Enter**, **F3** or **Alt+K** on it (both apps, *Open games* in the action menu), show the board at the
-start position and the book's moves for it in a table: each with its share in per cent and its
-*learn* value when the book has one. *gm2600.bin · Polyglot opening book · 182443 entries* above
+start position and the book's moves for it in a table: each with its share in per cent (one
+decimal), its weight, and its *learn* value when the book has one. *gm2600.bin · Polyglot opening book · 182443 entries* above
 it says how big it is. Play a move to see the book's moves after it:
 
 | | Both apps |

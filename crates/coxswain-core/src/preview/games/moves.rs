@@ -76,6 +76,13 @@ impl MoveText {
         }
     }
 
+    /// Another game shown, or your line dropped: laid out again at the next sync, whatever
+    /// its count of moves.
+    pub(super) fn clear(&mut self) {
+        self.lines.clear();
+        self.nodes = 0;
+    }
+
     pub(super) fn range(&self, want: Range<u64>) -> Range<u64> {
         let end = want.end.min(self.lines.len() as u64);
         want.start.min(end)..end
