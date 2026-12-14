@@ -611,3 +611,42 @@ fn a_xiangqi_tree_move_starts_your_line() {
     with_view(&g, |a| assert!(matches!(block(a, MOVES).map(|b| &b.block), Some(Block::Timeline { current: 1, .. }))));
     crate::chess::positions::remove(&p);
 }
+
+/// The engine runs for the session on a thread: a UCI engine of a few lines (a shell script)
+/// answers, the lines show beside the board, and a move played asks again.
+#[cfg(unix)]
+#[test]
+fn the_engine_on_answers_at_each_position() {
+    use std::os::unix::fs::PermissionsExt;
+    let (d, p) = Dir::new("two.pgn", TWO);
+    let engine = d.0.join("engine");
+    std::fs::write(
+        &engine,
+        "#!/bin/sh\nwhile read l; do case \"$l\" in uci) echo 'id name Fake 1'; echo uciok;; isready) echo readyok;; go*) echo 'info depth 9 multipv 1 score cp 30 pv e2e4 e7e5'; echo 'bestmove e2e4';; quit) exit 0;; esac; done\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&engine, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut g = open(&p, None);
+    let mut cfg = crate::config::Config::default();
+    cfg.chess.engine = engine.display().to_string();
+    cfg.chess.engine_time = 100;
+    cfg.chess.engine_lines = 1;
+    g.side.engines = engine::Engines::new(cfg);
+    g.event(Event::Pick(TABLE, Target::Row(0))).unwrap();
+    g.event(Event::Press("engine", None)).unwrap();
+    let limit = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(20));
+    while with_view(&g, |a| block(a, side::ENGINE).is_none()) {
+        g.event(Event::Tick).unwrap();
+        assert!(std::time::Instant::now() < limit, "the engine never answered: {:?}", g.said);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(side_rows(&mut g, side::ENGINE)[0][1], "e4 e5");
+    // Best move plays it; the engine is asked about the next position.
+    g.event(Event::Press("best", None)).unwrap();
+    with_view(&g, |a| {
+        assert_eq!(symbol(a, 4, 4).0, "chess:wP");
+        assert!(block(a, side::ENGINE).is_none() && a.head.busy, "asked again");
+    });
+    g.event(Event::Press("engine", None)).unwrap();
+    assert!(!g.side.engines.busy());
+}
