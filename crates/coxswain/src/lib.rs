@@ -2367,8 +2367,9 @@ impl App {
     /// Opens a preview in blocks full screen: a session (`Host<Session>`, or any preview's host)
     /// on `title`'s file, made by `plugin` when a plugin makes it. The parts of #1325 call it
     /// from the one door when a file's session is no longer the `Legacy` arm.
-    pub fn open_blocks(&mut self, driver: Box<dyn blocks::Driver>, title: String, plugin: Option<String>) {
-        let v = blocks::Viewer::new(driver, title, plugin).with_help_key(self.key_label(Action::Help));
+    /// Its calls run on a thread of their own (`blocks::Worker`): a slow session never holds the keys.
+    pub fn open_blocks(&mut self, driver: Box<dyn blocks::Driver + Send>, title: String, plugin: Option<String>) {
+        let v = blocks::Viewer::new(Box::new(blocks::Worker::new(driver)), title, plugin).with_help_key(self.key_label(Action::Help));
         self.dialog = Some(Dialog::Preview(Box::new(v)));
     }
 
@@ -6102,7 +6103,8 @@ fn main_loop(term: &mut DefaultTerminal, app: &mut App) -> std::io::Result<()> {
             || app.ask_check_rx.is_some()
             || matches!(&app.dialog, Some(Dialog::View { v, .. }) if v.busy())
             || matches!(&app.dialog, Some(Dialog::Edit { e, .. }) if e.busy())
-            || matches!(&app.dialog, Some(Dialog::Compare(v)) if v.busy());
+            || matches!(&app.dialog, Some(Dialog::Compare(v)) if v.busy())
+            || matches!(&app.dialog, Some(Dialog::Preview(v)) if v.busy());
         if event::poll(Duration::from_millis(if waiting { 30 } else { 200 }))? {
             let first = event::read()?;
             // An Esc read in one go with the key after it took that key's Esc too (crossterm):

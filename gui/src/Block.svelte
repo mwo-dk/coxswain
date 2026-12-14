@@ -7,7 +7,7 @@
   import Block from "./Block.svelte";
   import { t } from "./i18n.svelte.js";
   import { keyString } from "./lib.js";
-  import { CHUNK, chunksFor, keyAct, tintClass, nextSort, symbol, markClasses, countText, treeList, hexLines, unbase64 } from "./blocks.js";
+  import { CHUNK, chunksFor, keyAct, tintClass, nextSort, symbol, markClasses, countText, treeList, hexLines, unbase64, userRange, keepNear, dropTiles } from "./blocks.js";
 
   /** `depth`: how deep in containers and pages; past `MAX_DEPTH` nothing more is drawn. */
   let { view, index, ctx, depth = 0 } = $props();
@@ -58,14 +58,14 @@
     version++;
   }
 
-  /** The range drawn last: a fetch for the same range came from a count that grew, not from
-   *  the user (`redraw`: it keeps no session alive). */
+  /** The range drawn last: only a scroll to another range is the user's; the first draw and a
+   *  count that grew are redraws (`redraw`: they keep no session alive). */
   let drawn = "";
   const fresh = (first, last) => {
     const now = `${first}:${last}`;
-    const same = now === drawn;
+    const redraw = !userRange(drawn, now);
     drawn = now;
-    return same;
+    return redraw;
   };
 
   function fetchRange(first, last) {
@@ -162,7 +162,7 @@
     if (src.file) {
       if (s.asked.has("file")) return;
       s.asked.set("file", 1);
-      ctx.fetch(b.id, b.revision, { bytes: src.file }).then((r) => {
+      ctx.fetch(b.id, b.revision, { bytes: src.file }, true).then((r) => {
         if (!r || s.dropped) return;
         s.url = URL.createObjectURL(new Blob([unbase64(r.bytes)], { type: src.mime }));
         version++;
@@ -177,11 +177,19 @@
       const want = [];
       for (let r = 0; r < rws; r++) for (let c = 0; c < cols; c++) want.push([level, c, r]);
       tiles = want.map(([l, c, r]) => ({ key: `${l}/${c}/${r}`, c, r, side, level: l }));
+      // Only the level shown is kept: at most 16 x 16 tiles, each a blob, not a data: URL.
+      dropTiles(s, new Set(want.map(([l, c, r]) => `tile ${l}/${c}/${r}`)), (u) => URL.revokeObjectURL(u));
       for (const [l, c, r] of want) {
         const k = `tile ${l}/${c}/${r}`;
         if (s.items.has(k) || s.asked.has(k)) continue;
         s.asked.set(k, 1);
-        ctx.fetch(b.id, b.revision, { tile: [l, c, r] }).then((x) => x?.tile && (s.items.set(k, `data:image/png;base64,${x.tile}`), version++));
+        // Drawn because the view shows it, not asked by the user: a redraw.
+        ctx.fetch(b.id, b.revision, { tile: [l, c, r] }, true).then((x) => {
+          // A tile dropped meanwhile (another level, another revision) is not kept.
+          if (!x?.tile || s.dropped || !s.asked.has(k)) return;
+          s.items.set(k, URL.createObjectURL(new Blob([unbase64(x.tile)], { type: "image/png" })));
+          version++;
+        });
       }
     }
   });
@@ -195,8 +203,11 @@
     const p = s.pages.get(at);
     if (p === undefined) {
       s.pages.set(at, null);
-      ctx.fetch(b.id, b.revision, { page: at }).then((r) => r?.page && (s.pages.set(at, r.page), version++));
+      // The step that brought this page was the user's; the fetch is the view's (a redraw).
+      ctx.fetch(b.id, b.revision, { page: at }, true).then((r) => r?.page && s.pages.has(at) && (s.pages.set(at, r.page), version++));
     }
+    // Pages far from this one go: a long book kept no more than a few.
+    keepNear(s.pages, at);
     return p ?? null;
   });
 

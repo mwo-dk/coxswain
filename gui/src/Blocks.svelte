@@ -9,7 +9,7 @@
   import { invoke, keyString } from "./lib.js";
   import { ui } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
-  import { buttonFor, buttonsOf, keyAct, isWeb, symbol, store } from "./blocks.js";
+  import { buttonFor, buttonsOf, keyAct, isWeb, symbol, store, dropTiles } from "./blocks.js";
   import Block from "./Block.svelte";
 
   /** `opened`: what `preview_open` answered for this file (the door, Preview.svelte, opens it
@@ -39,6 +39,7 @@
   const drop = (s) => {
     s.dropped = true;
     if (s.url) URL.revokeObjectURL(s.url);
+    dropTiles(s, new Set(), (u) => URL.revokeObjectURL(u));
   };
   const dropAll = () => {
     for (const s of stores.values()) drop(s);

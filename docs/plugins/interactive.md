@@ -257,6 +257,8 @@ again.
 The fetched rows are kept by each app, not by core: the terminal app draws from the answer and
 keeps the lines it drew, as its viewer does today; the desktop app turns the answer into JSON and
 keeps it in the page. Core holds no copy, so a fetch allocates nothing in core on the trusted path.
+The desktop app keeps a picture's tiles as blobs, only those of the level shown, and a pager's
+pages only two either side of the one shown; a page stepped back to is fetched again.
 
 ### Events and the next view
 
@@ -327,6 +329,16 @@ Trusted code (the built-in previews and bragd's boards) has no caps (decision 8)
 holds it instead ([The speed gate](#the-speed-gate)). Work that must go on without the user
 (reading a 10-million-game file once) runs on Coxswain's threads as it does today, and the view
 says `busy` until it is done.
+
+No call to a session holds the keys. The terminal app runs each session on a thread of its own:
+a call that answers within about a frame draws at once, as before; a slower one leaves the view
+as it is, with *Working on …* on the status line, while the keys still move the cursor and the
+focus, and the answer is drawn when it comes. Events wait their turn on that thread; ticks and
+new fetches are not sent while a call is out. The desktop app's page never waited: its calls run
+off the main thread. In both apps the check for sessions left alone passes over a session in a
+call, so a slow session never holds the others. Only a scroll to other rows counts as the user's
+fetch; the first draw of a block, a picture's tiles and a pager's page do not keep a session
+alive.
 
 ### Proposed edits
 

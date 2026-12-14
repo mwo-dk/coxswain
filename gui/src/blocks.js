@@ -186,3 +186,27 @@ export function unbase64(s) {
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
 }
+
+/** Whether a fetch for rows `now` (`"first:last"`) is the user's: a scroll moved the range drawn
+ *  `was` to another. The first draw and the same range again (a count grown) are redraws, which
+ *  keep no session alive. */
+export const userRange = (was, now) => was !== "" && was !== now;
+
+/** How many pages a pager keeps either side of the one shown. */
+export const PAGES_KEPT = 2;
+
+/** Drops the pages of `pages` (a Map by page number) more than `PAGES_KEPT` from `at`. */
+export function keepNear(pages, at) {
+  for (const k of [...pages.keys()]) if (Math.abs(k - at) > PAGES_KEPT) pages.delete(k);
+}
+
+/** Drops a store's tiles (`items` keys `tile l/c/r`, blob URLs) whose key is not in `keep`, and
+ *  forgets they were asked; `revoke` frees each URL. */
+export function dropTiles(s, keep, revoke) {
+  for (const [k, url] of [...s.items]) {
+    if (typeof k !== "string" || !k.startsWith("tile ") || keep.has(k)) continue;
+    if (url) revoke(url);
+    s.items.delete(k);
+    s.asked.delete(k);
+  }
+}
