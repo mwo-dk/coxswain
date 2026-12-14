@@ -11,8 +11,8 @@ folder's snapshots.
 All operations work on the **marked** files, or on the file under the cursor when nothing is
 marked ([Marking files](../panels/marking.md)). `..` is never a target.
 
-![The desktop app with a tar.gz archive under the cursor in the right pane and its contents listed in the preview pane](../screenshots/gui-archive.png)
-*An archive under the cursor: the preview pane lists what is in it. **Enter** opens it like a
+<!-- screenshot: gui-archive.png: the desktop app (Cyber) with a tar.gz archive under the cursor in Downloads and its contents as a tree in the preview pane, a folder open, each file with its size and date -->
+*An archive under the cursor: the preview pane shows what is in it as a tree. **Enter** opens it like a
 folder; **Ctrl+E** extracts it.*
 
 | Page | What it covers |

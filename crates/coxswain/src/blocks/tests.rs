@@ -856,4 +856,93 @@ fn a_new_file_from_a_file_inside_an_archive_asks_where_it_goes() {
     assert!(!v.modal());
     assert!(!d.join("line (2).txt").exists());
     let _ = std::fs::remove_dir_all(d);
+
+/// A session whose events wait for the test's word: a slow plugin.
+struct Slow {
+    host: Host<Demo>,
+    gate: std::sync::mpsc::Receiver<()>,
+}
+
+impl Driver for Slow {
+    fn view(&mut self) -> Option<View> {
+        Driver::view(&mut self.host)
+    }
+    fn event(&mut self, e: Event<'_>, now: Instant) -> Result<Next, Error> {
+        let _ = self.gate.recv();
+        Driver::event(&mut self.host, e, now)
+    }
+    fn fetch(&mut self, block: u32, revision: u32, want: Want, now: Instant) -> Result<Chunk, Error> {
+        Driver::fetch(&mut self.host, block, revision, want, now)
+    }
+    fn refetch(&mut self, block: u32, revision: u32, want: Want) -> Result<Chunk, Error> {
+        Driver::refetch(&mut self.host, block, revision, want)
+    }
+    fn picked(&mut self, source: Option<Source>, now: Instant) -> Result<Next, Error> {
+        Driver::picked(&mut self.host, source, now)
+    }
+    fn decided(&mut self, saved: bool, now: Instant) -> Result<Next, Error> {
+        Driver::decided(&mut self.host, saved, now)
+    }
+    fn files(&self) -> Files {
+        Driver::files(&self.host)
+    }
+    fn idle(&mut self, now: Instant) -> bool {
+        Driver::idle(&mut self.host, now)
+    }
+    fn stopped(&self) -> Option<Stop> {
+        Driver::stopped(&self.host)
+    }
+    fn open_again(&mut self, now: Instant) -> Result<(), Error> {
+        Driver::open_again(&mut self.host, now)
+    }
+    fn generation(&self) -> u32 {
+        Driver::generation(&self.host)
+    }
+}
+
+/// Polls until nothing is out; the limit only guards against a hang.
+fn settle(v: &mut Viewer) {
+    let limit = coxswain_core::test_limit(Duration::from_secs(10));
+    let start = Instant::now();
+    v.poll();
+    while v.busy() {
+        assert!(start.elapsed() < limit, "the session's answer never came");
+        std::thread::sleep(Duration::from_millis(1));
+        v.poll();
+    }
+}
+
+#[test]
+fn a_slow_session_never_holds_the_keys() {
+    let host: Host<Demo> = Host::open(Files::default(), "mixed", Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
+    let (go, gate) = std::sync::mpsc::channel();
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate }))), "rocket.demo".into(), Some("Rocket".into()));
+    settle(&mut v);
+    screen(&mut v, 100, 30);
+    settle(&mut v);
+    let s = screen(&mut v, 100, 30);
+    assert!(s.contains("Rocket Open") && s.contains("Tern 0"), "{s}");
+    // Enter on the grid's first cell: the session does not answer.
+    v.key(key(KeyCode::Tab), None);
+    v.key(key(KeyCode::Tab), None);
+    assert_eq!(v.focus, Some(105));
+    v.key(key(KeyCode::Enter), None);
+    assert!(v.busy(), "the call is still out");
+    let s = screen(&mut v, 100, 30);
+    assert!(s.contains("Rocket Open") && s.contains("Working on Rocket"), "the view as it was, marked busy: {s}");
+    // Keys are answered meanwhile, and a tick does not queue behind the call.
+    v.key(key(KeyCode::Tab), None);
+    assert_eq!(v.focus, Some(102));
+    assert!(v.view.cells.iter().all(|c| !c.1.contains(Marks::SELECTED)));
+    go.send(()).unwrap();
+    settle(&mut v);
+    assert!(v.view.cells[0].1.contains(Marks::SELECTED), "the answer came in: the new view");
+    let s = screen(&mut v, 100, 30);
+    assert!(!s.contains("Working on"), "{s}");
+}
+
+#[test]
+fn the_apps_session_can_go_to_a_thread() {
+    fn send<T: Send>() {}
+    send::<Host<coxswain_core::preview::Session>>();
 }

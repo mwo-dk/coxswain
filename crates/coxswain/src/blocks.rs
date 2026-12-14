@@ -265,6 +265,14 @@ pub trait Driver {
     fn stopped(&self) -> Option<Stop>;
     fn open_again(&mut self, now: Instant) -> Result<(), Error>;
     fn generation(&self) -> u32;
+    /// The answer to an event that came after its call returned ([`Worker`]).
+    fn late(&mut self) -> Option<Result<Next, Error>> {
+        None
+    }
+    /// A call is still out, or its answer not taken yet: the view is marked busy.
+    fn waiting(&self) -> bool {
+        false
+    }
 }
 
 impl<P: Preview> Driver for Host<P> {
@@ -418,6 +426,8 @@ pub struct Viewer {
     link: Option<String>,
     /// Whether the link's whole address fitted on screen when last drawn.
     link_fits: bool,
+    /// A button that asks the app itself (Settings, copy a line): the app takes it (`take_app`).
+    app: Option<coxswain_core::preview::AppAction>,
     /// The app's F1 key, as the key line names it.
     help_key: String,
     said: Option<String>,
@@ -470,6 +480,7 @@ impl Viewer {
             typing: None,
             link: None,
             link_fits: false,
+            app: None,
             help_key: "F1".into(),
             said: None,
             ticked: now(),
@@ -596,14 +607,23 @@ impl Viewer {
         }
     }
 
-    /// Ticks a busy view about four times a second, and stops a session left alone too long.
+    /// Takes answers that came late, ticks a busy view about four times a second, and stops a
+    /// session left alone too long.
     pub fn poll(&mut self) {
+        while let Some(r) = self.driver.late() {
+            self.answered(r);
+        }
         let t = now();
         if self.view.busy && self.driver.stopped().is_none() && t.saturating_duration_since(self.ticked) >= TICK {
             self.ticked = t;
             self.send(Event::Tick);
         }
         self.driver.idle(t);
+    }
+
+    /// The view works by itself, or a call to its session is still out: the app polls it often.
+    pub fn busy(&self) -> bool {
+        self.view.busy || self.driver.waiting()
     }
 
     /// The pages shown by the view's pagers, each the one its pager is on.
@@ -673,6 +693,7 @@ impl Viewer {
         let found = self.view.all_buttons().chain(pages.iter().flat_map(|p| p.all_buttons())).find(|b| b.id == id).cloned();
         match found {
             Some(b) if !b.enabled => {}
+            Some(b) if let Some(a) = coxswain_core::preview::AppAction::of(&b.id) => self.app = Some(a),
             Some(b) if !b.prompt.is_empty() => self.typing = Some(Typing::Prompt { button: b.id, prompt: b.prompt, value: String::new() }),
             Some(b) => self.send(Event::Press(&b.id, None)),
             None => {}
@@ -692,6 +713,10 @@ impl Viewer {
     /// Says `line` on the preview's status line.
     pub fn say(&mut self, line: String) {
         self.said = Some(line);
+
+    /// What a button pressed asks the app itself to do, once.
+    pub fn take_app(&mut self) -> Option<coxswain_core::preview::AppAction> {
+        self.app.take()
     }
 
     /// The view's own question, when it asks one.
@@ -1264,7 +1289,10 @@ impl Viewer {
                 self.draw_block(f.buffer_mut(), &pen, &view, 0, body, 0);
             }
         }
-        self.moved = false;
+        // A fetch refused while a call is out is asked again on a later draw, still the user's.
+        if !self.driver.waiting() {
+            self.moved = false;
+        }
         if self.focus.is_none_or(|f| !self.order.contains(&f)) {
             self.focus = self.order.first().copied();
         }
@@ -1276,6 +1304,7 @@ impl Viewer {
             (Some(Typing::File { prompt, value }), Some(s)) => format!("{s} · {prompt} {value}▏"),
             (Some(Typing::File { prompt, value }), None) => format!("{prompt} {value}▏"),
             (None, Some(s)) => s.clone(),
+            (None, None) if self.driver.waiting() => t!("status.busy", "what" => self.plugin.clone().unwrap_or_else(|| self.title.clone())),
             (None, None) => self.view.status.clone(),
         };
         f.render_widget(Paragraph::new(fit(&info_text, info.width as usize)).style(base), info);
@@ -2370,6 +2399,9 @@ impl Draw for Paragraph<'_> {
         ratatui::widgets::Widget::render(self, area, buf);
     }
 }
+
+mod worker;
+pub use worker::Worker;
 
 #[cfg(test)]
 mod tests;

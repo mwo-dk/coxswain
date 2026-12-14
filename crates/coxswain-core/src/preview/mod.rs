@@ -7,6 +7,7 @@
 //! [`Session`] (static dispatch, no `Box<dyn>`) inside a [`Host`], which keeps the [`Arena`]
 //! views are written into, the last view's state, and stops and reopens the session.
 
+pub mod archive;
 mod arena;
 mod files;
 mod host;
@@ -329,6 +330,10 @@ pub enum Session {
     /// A file a plugin shows (`plugins::Live`): a sealed instance of the plugin, with caps.
     #[cfg(feature = "plugins")]
     Plugin(Box<crate::plugins::Live>),
+    /// Archives, container images and disk images (`archive`, #1353).
+    Archive(Box<archive::Archive>),
+    /// Comics (`archive`, #1353).
+    Comic(Box<archive::Comic>),
 }
 
 /// A preview the app still draws itself, by its kind (`viewers::detect_any`). It writes empty
@@ -394,6 +399,16 @@ impl Preview for Session {
             let (s, k) = crate::plugins::Live::open(files, kind, offer, state)?;
             return Ok((Session::Plugin(Box::new(s)), k));
         }
+        if let Some(Source::Path(p)) = files.source(0) {
+            if archive::Archive::reads(&p, kind) {
+                let (s, k) = archive::Archive::open(files, kind, offer, state)?;
+                return Ok((Session::Archive(Box::new(s)), k));
+            }
+            if archive::Comic::reads(&p, kind) {
+                let (s, k) = archive::Comic::open(files, kind, offer, state)?;
+                return Ok((Session::Comic(Box::new(s)), k));
+            }
+        }
         let (s, k) = Legacy::open(files, kind, offer, state)?;
         Ok((Session::Legacy(s), k))
     }
@@ -415,6 +430,8 @@ impl Preview for Session {
             Session::Pdf(s) => s.event(event),
             #[cfg(feature = "plugins")]
             Session::Plugin(s) => s.event(event),
+            Session::Archive(s) => s.event(event),
+            Session::Comic(s) => s.event(event),
         }
     }
     fn view<'s>(&'s self, out: &mut Arena<'s>) {
@@ -424,6 +441,8 @@ impl Preview for Session {
             Session::Pdf(s) => s.view(out),
             #[cfg(feature = "plugins")]
             Session::Plugin(s) => s.view(out),
+            Session::Archive(s) => s.view(out),
+            Session::Comic(s) => s.view(out),
         }
     }
     fn fetch(&mut self, block: u32, revision: u32, want: Want) -> Result<(), Error> {
@@ -433,6 +452,8 @@ impl Preview for Session {
             Session::Pdf(s) => s.fetch(block, revision, want),
             #[cfg(feature = "plugins")]
             Session::Plugin(s) => s.fetch(block, revision, want),
+            Session::Archive(s) => s.fetch(block, revision, want),
+            Session::Comic(s) => s.fetch(block, revision, want),
         }
     }
     fn chunk<'s>(&'s self, out: &mut Arena<'s>) {
@@ -442,6 +463,8 @@ impl Preview for Session {
             Session::Pdf(s) => s.chunk(out),
             #[cfg(feature = "plugins")]
             Session::Plugin(s) => s.chunk(out),
+            Session::Archive(s) => s.chunk(out),
+            Session::Comic(s) => s.chunk(out),
         }
     }
     fn text(&mut self, cursor: u64, out: &mut String) -> Result<Option<u64>, Error> {
@@ -451,6 +474,8 @@ impl Preview for Session {
             Session::Pdf(s) => s.text(cursor, out),
             #[cfg(feature = "plugins")]
             Session::Plugin(s) => s.text(cursor, out),
+            Session::Archive(s) => s.text(cursor, out),
+            Session::Comic(s) => s.text(cursor, out),
         }
     }
     fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
@@ -460,6 +485,8 @@ impl Preview for Session {
             Session::Pdf(s) => s.proposed(offset, out),
             #[cfg(feature = "plugins")]
             Session::Plugin(s) => s.proposed(offset, out),
+            Session::Archive(s) => s.proposed(offset, out),
+            Session::Comic(s) => s.proposed(offset, out),
         }
     }
     fn decided(&mut self, saved: bool) -> Result<Next, Error> {
@@ -469,6 +496,8 @@ impl Preview for Session {
             Session::Pdf(s) => s.decided(saved),
             #[cfg(feature = "plugins")]
             Session::Plugin(s) => s.decided(saved),
+            Session::Archive(s) => s.decided(saved),
+            Session::Comic(s) => s.decided(saved),
         }
     }
     fn idles(&self) -> bool {
@@ -478,7 +507,39 @@ impl Preview for Session {
             Session::Pdf(s) => s.idles(),
             #[cfg(feature = "plugins")]
             Session::Plugin(s) => s.idles(),
+            Session::Archive(s) => s.idles(),
+            Session::Comic(s) => s.idles(),
         }
+    }
+}
+
+/// What a button asks the app itself to do, by the button's id (`app:settings:<section>`,
+/// `app:copy:<text>`): the app does it and the session hears nothing of it. Only built-in
+/// previews give such buttons; the plugin host refuses ids that start with `app:`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AppAction {
+    /// Open Settings at this section (its `--settings=` name).
+    Settings(String),
+    /// Put this text on the clipboard (an install line), and say so.
+    Copy(String),
+}
+
+impl AppAction {
+    /// The id of a button that asks for `self`.
+    pub fn id(&self) -> String {
+        match self {
+            AppAction::Settings(s) => format!("app:settings:{s}"),
+            AppAction::Copy(t) => format!("app:copy:{t}"),
+        }
+    }
+
+    /// The action a button id asks the app for; none for a session's own button.
+    pub fn of(id: &str) -> Option<AppAction> {
+        let rest = id.strip_prefix("app:")?;
+        if let Some(s) = rest.strip_prefix("settings:") {
+            return Some(AppAction::Settings(s.to_string()));
+        }
+        rest.strip_prefix("copy:").map(|t| AppAction::Copy(t.to_string()))
     }
 }
 
@@ -521,6 +582,15 @@ mod tests {
         assert_eq!(t.choose(&[Kind::Web, Kind::Blocks]), Some(Kind::Blocks));
         assert_eq!(d.choose(&[Kind::Blocks, Kind::Web]), Some(Kind::Web));
         assert_eq!(d.choose(&[Kind::Blocks]), Some(Kind::Blocks));
+    }
+
+    #[test]
+    fn app_actions_round_trip_by_their_ids() {
+        for a in [AppAction::Settings("disk_images".into()), AppAction::Copy("pkg install 7-zip".into())] {
+            assert_eq!(AppAction::of(&a.id()), Some(a));
+        }
+        assert_eq!(AppAction::of("unlock"), None);
+        assert_eq!(AppAction::of("app:other"), None);
     }
 
     #[test]

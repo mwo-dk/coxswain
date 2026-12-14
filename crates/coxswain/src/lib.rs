@@ -2432,14 +2432,32 @@ impl App {
     /// Opens a preview in blocks full screen: a session (`Host<Session>`, or any preview's host)
     /// on `title`'s file, made by `plugin` when a plugin makes it. The parts of #1325 call it
     /// from the one door when a file's session is no longer the `Legacy` arm.
-    pub fn open_blocks(&mut self, driver: Box<dyn blocks::Driver>, title: String, plugin: Option<String>) {
-        let v = blocks::Viewer::new(driver, title, plugin).with_help_key(self.key_label(Action::Help));
+    /// Its calls run on a thread of their own (`blocks::Worker`): a slow session never holds the keys.
+    pub fn open_blocks(&mut self, driver: Box<dyn blocks::Driver + Send>, title: String, plugin: Option<String>) {
+        let v = blocks::Viewer::new(Box::new(blocks::Worker::new(driver)), title, plugin).with_help_key(self.key_label(Action::Help));
         self.dialog = Some(Dialog::Preview(Box::new(v)));
+    }
+
+    /// What a preview's button asks the app itself to do (`preview::AppAction`). True when it
+    /// left the preview: Settings opened in its place.
+    fn preview_app(&mut self, a: coxswain_core::preview::AppAction) -> bool {
+        match a {
+            coxswain_core::preview::AppAction::Settings(at) => {
+                self.dialog = Some(Dialog::Settings(Box::new(settings::Settings::open(self, &at))));
+                true
+            }
+            coxswain_core::preview::AppAction::Copy(line) => {
+                crate::guide::copy(&line);
+                self.status = Some(t!("guide.copied", "command" => line));
+                false
+            }
+        }
     }
 
     /// A key in a preview in blocks, and what follows it: its menus, the browser, closing.
     fn preview_key(&mut self, mut v: Box<blocks::Viewer>, key: Key, action: Option<Action>) {
         match v.key(key, action) {
+            blocks::Outcome::Stay if v.take_app().is_some_and(|a| self.preview_app(a)) => {}
             blocks::Outcome::Stay => self.dialog = Some(Dialog::Preview(v)),
             blocks::Outcome::Close => {}
             // A proposed change saved: kept for Undo, and the panels read again.
@@ -5297,7 +5315,9 @@ impl App {
                         Some(Dialog::Preview(mut v)) => match r {
                             PreviewRun::Press(id) => {
                                 v.press(id);
-                                self.dialog = Some(Dialog::Preview(v));
+                                if !v.take_app().is_some_and(|a| self.preview_app(a)) {
+                                    self.dialog = Some(Dialog::Preview(v));
+                                }
                             }
                             PreviewRun::OpenAgain => {
                                 v.open_again();
@@ -6177,7 +6197,8 @@ fn main_loop(term: &mut DefaultTerminal, app: &mut App) -> std::io::Result<()> {
             || app.ask_check_rx.is_some()
             || matches!(&app.dialog, Some(Dialog::View { v, .. }) if v.busy())
             || matches!(&app.dialog, Some(Dialog::Edit { e, .. }) if e.busy())
-            || matches!(&app.dialog, Some(Dialog::Compare(v)) if v.busy());
+            || matches!(&app.dialog, Some(Dialog::Compare(v)) if v.busy())
+            || matches!(&app.dialog, Some(Dialog::Preview(v)) if v.busy());
         if event::poll(Duration::from_millis(if waiting { 30 } else { 200 }))? {
             let first = event::read()?;
             // An Esc read in one go with the key after it took that key's Esc too (crossterm):
