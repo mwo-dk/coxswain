@@ -180,6 +180,7 @@
  "feature.bridge.q3": "Peut-il calculer un tournoi ou une donne?",
  "feature.bridge.try1": "Mettez le curseur sur un fichier .pbn (une copie est mieux; Coxswain ne fait que le lire). Dans l’app de bureau, appuyez sur {toggle_preview} : le volet d’aperçu montre son tableau de donnes.",
  "feature.bridge.try5": "PgDn va à la donne suivante; Esc revient au tableau, et encore Esc le ferme.",
+ "feature.cbom.a3": "Dans la vue, {view} affiche la source du BOM dans la visionneuse intégrée (ou le programme que nomme viewer); Échap y revient.",
  "feature.cbom.q1": "Pourquoi une clé RSA est-elle « Inconnu », alors que RSA va bien?",
  "feature.cbom.q2": "Pourquoi tout un dossier est-il rouge alors que presque tout y est vert?",
  "feature.cbom.q3": "Comment retrouver l’ancien {view} dans l’app de terminal?",
@@ -956,6 +957,5 @@
  "viruses.off": "Détecter les virus est désactivé. Activez-le dans Réglages → Aperçus → Détecter les virus avec ClamAV; d’ici là, rien n’est analysé ni téléchargé.",
  "viruses.partly": "Lus en partie seulement, car plus gros ou plus profondément empaquetés que les limites de ClamAV ne le permettent; le reste n’a pas été vérifié ({n}) :",
  "whisper.no_engine": "Il faut whisper.cpp (whisper-cli) installé, ou podman ou docker pour son image de conteneur; sous FreeBSD, les autres BSD et illumos, installez whisper.cpp.",
- "whisper.plan_background": "Cela tourne en arrière-plan, jamais sur batterie; Réglages → Trouver des fichiers montre où cela en est et le met en pause. Chaque transcription est trouvée par la recherche et montrée dans l’aperçu.",
- "feature.cbom.a3": "Dans la vue, {view} affiche la source du BOM dans la visionneuse intégrée (ou le programme que nomme viewer); Échap y revient."
+ "whisper.plan_background": "Cela tourne en arrière-plan, jamais sur batterie; Réglages → Trouver des fichiers montre où cela en est et le met en pause. Chaque transcription est trouvée par la recherche et montrée dans l’aperçu."
 }

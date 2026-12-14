@@ -1027,7 +1027,8 @@ impl Viewer {
                         // A node the session does nothing with opens or closes (#1358).
                         if code == KeyCode::Enter {
                             let r = self.driver.event(Event::Pick(id, Target::Node(node)), now());
-                            if !matches!(r, Ok(Next::Same)) || children == 0 {
+                            // An answer still on its way (the worker's) is no `same`.
+                            if !matches!(r, Ok(Next::Same)) || children == 0 || self.driver.waiting() {
                                 return self.answered(r);
                             }
                         }
