@@ -930,7 +930,7 @@ impl Viewer {
         let found = self.view.all_buttons().chain(pages.iter().flat_map(|p| p.all_buttons())).find(|b| b.id == id).cloned();
         match found {
             Some(b) if !b.enabled => {}
-            Some(b) if let Some(a) = coxswain_core::preview::AppAction::of(&b.id) => self.app = Some(a),
+            Some(b) if coxswain_core::preview::AppAction::of(&b.id).is_some() => self.app = coxswain_core::preview::AppAction::of(&b.id),
             // The prompt starts with the value now, to change, as the old views' filters did.
             Some(b) if !b.prompt.is_empty() => self.typing = Some(Typing::Prompt { button: b.id, prompt: b.prompt, value: b.value }),
             Some(b) => self.send(Event::Press(&b.id, None)),
