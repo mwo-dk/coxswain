@@ -39,6 +39,10 @@ pub(super) struct Boards {
     pictures: Option<pictures::Pieces>,
     /// This frame's pictures, drawn over their squares once every block is drawn.
     placed: Vec<Placed>,
+    /// `[chess] pieces = "pictures"` in a terminal that shows none: said with the first board.
+    unshown: bool,
+    /// A board has been drawn.
+    drew: bool,
 }
 
 impl Boards {
@@ -50,12 +54,13 @@ impl Boards {
     /// From `[chess] board`, `[chess] pieces`, the theme and what the terminal shows.
     pub(super) fn new(cfg: &Config, theme: &Theme) -> Boards {
         let pictures = pictures::support().map(pictures::Pieces::new);
-        Boards::of(coxswain_core::chess::board_colours(theme, &cfg.chess.board), art::pieces(cfg), pictures)
+        let unshown = cfg.chess.pieces == "pictures" && pictures.is_none();
+        Boards { unshown, ..Boards::of(coxswain_core::chess::board_colours(theme, &cfg.chess.board), art::pieces(cfg), pictures) }
     }
 
     pub(super) fn of(colours: [String; 2], pieces: Pieces, pictures: Option<pictures::Pieces>) -> Boards {
         let [light, dark] = colours.map(|c| rgb(&c));
-        Boards { small: [three_fifths(light, dark), dark], squares: [light, dark], pieces, pictures, placed: vec![] }
+        Boards { small: [three_fifths(light, dark), dark], squares: [light, dark], pieces, pictures, placed: vec![], unshown: false, drew: false }
     }
 
     /// Draws `g` when it is a board of a family with art here; false for any other grid.
@@ -69,7 +74,14 @@ impl Boards {
             (Some("shogi"), 9, 9, GridOn::Cells) => self.shogi(buf, pen, g, cursor, area),
             _ => return false,
         }
+        self.drew = true;
         true
+    }
+
+    /// Once, after the first board is drawn: whether the pictures `[chess] pieces` asks for
+    /// cannot be shown here, which the status line then says (as the games view did).
+    pub(super) fn pictures_unshown(&mut self) -> bool {
+        self.drew && std::mem::take(&mut self.unshown)
     }
 
     /// After every block of a frame: the pictures over their squares, those within `clip`; a

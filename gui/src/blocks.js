@@ -21,6 +21,10 @@ export function chunksFor(first, last, count, asked) {
   return out;
 }
 
+/** A text block that wraps (a game's move text) is drawn whole, its lines wrapped, up to this
+ *  many lines; a longer one is drawn as rows like any text, each row cut at the edge. */
+export const WRAP_MOST = 2000;
+
 /** Fetched parts of one large block at one revision: items by index, the chunks asked (start
  *  to end), marks, a tree's children and open nodes, a pager's pages, a blob's URL. */
 export function store() {

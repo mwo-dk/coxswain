@@ -2,6 +2,7 @@
   // A preview in blocks in a window of its own: a games file opened with Open games (Alt+K) or
   // ⤢ on its preview, and a game Find this position found in another file. The session is
   // opened here (`preview_open`, at `state` when given) and drawn by Blocks.svelte.
+  import { untrack } from "svelte";
   import { invoke, basename } from "./lib.js";
   import { ui } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
@@ -16,10 +17,13 @@
   /** Asked again after a password was given. */
   let tries = $state(0);
 
+  /** The pane has its size: the session opens once, at the size it had then (a hint only); a
+   *  resize after that keeps the game, the review and the filters. */
+  const sized = $derived(width > 0);
   $effect(() => {
     void tries;
-    const size = { width: Math.round(width), height: Math.round(height) };
-    if (!size.width) return;
+    if (!sized) return;
+    const size = untrack(() => ({ width: Math.round(width), height: Math.round(height) }));
     let gone = false;
     invoke("preview_open", { path, kind: any, ...size, state: at }).then(
       (o) => {
@@ -55,7 +59,7 @@
   </header>
   <div class="body" bind:clientWidth={width} bind:clientHeight={height}>
     {#if opened}
-      {#key opened.id}<Blocks {opened} onlocked={unlock} />{/key}
+      {#key opened.id}<Blocks {opened} onlocked={unlock} grab />{/key}
     {:else if error}
       <p class="note">{error}</p>
     {/if}

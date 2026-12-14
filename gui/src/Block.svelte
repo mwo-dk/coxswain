@@ -8,7 +8,7 @@
   import { t } from "./i18n.svelte.js";
   import { keyString, invoke } from "./lib.js";
   import { ui } from "./app.svelte.js";
-  import { CHUNK, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, hexLines, unbase64 } from "./blocks.js";
+  import { CHUNK, WRAP_MOST, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, hexLines, unbase64 } from "./blocks.js";
 
   /** `depth`: how deep in containers and pages; past `MAX_DEPTH` nothing more is drawn. */
   let { view, index, ctx, depth = 0 } = $props();
@@ -201,6 +201,21 @@
     return p ?? null;
   });
 
+  // A text that wraps (a game's move text): drawn whole, its lines wrapped, fetched at once,
+  // with the move shown (its `match` span) kept in view.
+  const wrapped = $derived(b?.type === "text" && b.wrap && (b.count?.n ?? 0) <= WRAP_MOST);
+  let wrapEl = $state();
+  $effect(() => {
+    if (!wrapped) return;
+    const n = b.count?.n ?? 0;
+    if (n) fetchRange(0, n);
+  });
+  $effect(() => {
+    if (!wrapped) return;
+    void version;
+    tick().then(() => wrapEl?.querySelector(".r-match")?.scrollIntoView({ block: "nearest" }));
+  });
+
   const step = (by) => ctx.send({ step: [b.id, by] });
   const pickRow = (i, e) => {
     cursor = i;
@@ -223,6 +238,14 @@
     const n = rows.length;
     const screen = Math.max(1, Math.floor(height / ROW) - 1);
     const to = (i) => (cursor = Math.max(0, Math.min(n - 1, i)));
+    // A wrapped text has no cursor: the keys scroll it.
+    if (wrapped && (act.move || act.screen || act.ends !== undefined)) {
+      if (act.ends !== undefined) wrapEl.scrollTop = act.ends ? wrapEl.scrollHeight : 0;
+      else wrapEl.scrollBy(0, act.move ? act.move[1] * ROW : act.screen * wrapEl.clientHeight);
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (n === 0 && (act.move || act.screen || act.ends !== undefined || act === "pick") && b.type !== "grid") return;
     if (act.step) step(act.step);
     else if (act.tab) tab = Math.max(0, Math.min(b.labels.length - 1, shownTab + act.tab));
@@ -263,6 +286,18 @@
 
   // A button with a prompt: its line, typed in the block.
   let prompting = $state(null);
+  /** What had the focus before the prompt opened: it takes it back after Enter or Esc, so the
+   *  keys stay in the view (the board, for a move typed with m), not on the panels behind. */
+  let before = null;
+  function back(id) {
+    const was = before;
+    before = null;
+    tick().then(() => {
+      const view = el?.closest(".blocks");
+      const to = was?.isConnected && view?.contains(was) && was !== document.body ? was : el?.querySelector(`[data-button="${CSS.escape(id)}"]`);
+      (to ?? view?.querySelector("[data-index][tabindex='0']"))?.focus();
+    });
+  }
   let typed = $state("");
   let filter = $state("");
   /** The filter box: always for a table with a query, after / for the others. */
@@ -309,6 +344,15 @@
   });
   const wood = $derived(board === "shogi" || board === "xiangqi");
   const colours = $derived(looks?.colours ?? (wood ? ["#e8c88a", "#5a4020"] : ["#eeeed2", "#769656"]));
+  /** A cell as a screen reader says it: its square (a1, 九一) and what stands on it, by a
+   *  character readers name (♔ "white chess king", ⛂ "black draughts man", 帥), never the raw
+   *  code. */
+  const DRAUGHTS = { wM: "⛀", wK: "⛁", bM: "⛂", bK: "⛃" };
+  function cellName(c, r, s) {
+    const square = `${b.column_labels?.[c] ?? ""}${b.row_labels?.[r] ?? ""}`;
+    const what = s.tip ?? (board === "draughts" ? (DRAUGHTS[s.text] ?? s.text) : s.text);
+    return [square, what].filter(Boolean).join(" ");
+  }
   const scale = $derived(b?.type === "picture" && b?.width ? Math.min(1, (width || b?.width) / b?.width) : 1);
 </script>
 
@@ -323,8 +367,15 @@
       {#each b.lines as line, i (i)}<p>{@render spans(line)}</p>{/each}
     {:else if b.type === "fields"}
       <dl>{#each b.pairs as [k, v], i (i)}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>
+    {:else if wrapped}
+      <div class="lines wrapped" bind:this={wrapEl}>
+        {#each Array.from({ length: b.count?.n ?? 0 }) as _, i (i)}
+          {@const v = (version, st.items.get(i))}
+          <p class="wline {marked({ row: i })}">{#if v}{@render spans(v)}{/if}</p>
+        {/each}
+      </div>
     {:else if b.type === "text" || b.type === "bytes"}
-      {#if filtering}<input class="filter" placeholder={t("preview.filter")} bind:value={filter} oninput={() => query(filter)} onkeydown={filterKey} spellcheck="false" />{/if}
+      {#if filtering}<input class="filter" placeholder={t("preview.filter")} aria-label={t("preview.filter")} bind:value={filter} oninput={() => query(filter)} onkeydown={filterKey} spellcheck="false" />{/if}
       <Rows class="lines" items={rows} rowH={ROW} {cursor} onrange={b.type === "text" ? fetchRange : fetchBytes}>
         {#snippet row(e, i)}
           <div class="line {marked({ row: i })}" class:cursor={i === cursor} role="presentation" onclick={() => (cursor = i)} ondblclick={(ev) => b.type === "text" && pickRow(i, ev)}>
@@ -338,7 +389,8 @@
       </Rows>
       {#if b.count && !b.count.exact}<p class="more">{t("preview.at_least", { count: countText(b.count).slice(0, -1) })}</p>{/if}
     {:else if b.type === "table" || b.type === "tree"}
-      {#if b.query || filtering}<input class="filter" placeholder={t("preview.filter")} bind:value={filter} oninput={() => query(filter)} onkeydown={filterKey} spellcheck="false" />{/if}
+      {#if b.query || filtering}<input class="filter" placeholder={t("preview.filter")} aria-label={t("preview.filter")} bind:value={filter} oninput={() => query(filter)} onkeydown={filterKey} spellcheck="false" />{/if}
+      <div class="grid-a11y" role={b.type === "table" ? "grid" : "treegrid"} aria-label={view.title || undefined} aria-rowcount={b.count?.n ?? 0}>
       <div class="head" role="row">
         {#if b.type === "tree"}<span class="label"></span>{/if}
         {#each b.columns as c, j (j)}
@@ -356,13 +408,14 @@
                 {#if e.node?.count.n}<button class="fold" aria-expanded={st.open.has(e.node.id)} onclick={(ev) => (ev.stopPropagation(), toggle(e.node))}>{st.open.has(e.node.id) ? "▾" : "▸"}</button>{:else}<span class="fold"></span>{/if}
                 {#if e.node}{@render spans(e.node.label)}{/if}
               </span>
-              {#each b.columns as _, j (j)}<span class="cell">{e.node?.cells[j] ?? ""}</span>{/each}
+              {#each b.columns as _, j (j)}<span class="cell" role="gridcell">{e.node?.cells[j] ?? ""}</span>{/each}
             {:else}
-              {#each b.columns as _, j (j)}<span class="cell">{#if e.v}{@render spans(e.v[j])}{/if}</span>{/each}
+              {#each b.columns as _, j (j)}<span class="cell" role="gridcell">{#if e.v}{@render spans(e.v[j])}{/if}</span>{/each}
             {/if}
           </div>
         {/snippet}
       </Rows>
+      </div>
     {:else if b.type === "picture"}
       {@const src = (version, b.source?.tiles !== undefined ? null : st.url)}
       <div class="pic" style:width="{b.width * scale}px" style:height="{b.height * scale}px">
@@ -383,11 +436,11 @@
       </div>
     {:else if b.type === "pager" || b.type === "timeline"}
       <div class="steps">
-        <button title="Home" onclick={() => step("first")}>⏮</button>
-        <button title="←" onclick={() => step({ by: -1 })}>◀</button>
+        <button title="{t('action.home')} (Home)" aria-label={t("action.home")} onclick={() => step("first")}>⏮</button>
+        <button title="{t('editor.previous')} (←)" aria-label={t("editor.previous")} onclick={() => step({ by: -1 })}>◀</button>
         <span>{t(b.type === "pager" ? "preview.page" : "preview.step", { n: b.current + 1, count: countText(b.count) })}</span>
-        <button title="→" onclick={() => step({ by: 1 })}>▶</button>
-        <button title="End" onclick={() => step("last")}>⏭</button>
+        <button title="{t('editor.next')} (→)" aria-label={t("editor.next")} onclick={() => step({ by: 1 })}>▶</button>
+        <button title="{t('action.end')} (End)" aria-label={t("action.end")} onclick={() => step("last")}>⏭</button>
       </div>
       {#if b.type === "pager"}
         {#if page?.blocks?.[0]}<div class="page"><Block view={page} index={0} {ctx} depth={depth + 1} /></div>{:else}<p class="more">{t("preview.reading")}</p>{/if}
@@ -403,7 +456,7 @@
     {:else if b.type === "grid"}
       <!-- A game's board takes the width it is given, as the games view's did. -->
       <div class="gridbox" class:fill={board && board !== "cards"}>
-      <div class="grid {board}" class:points={b.points} style:--cols={b.columns + (b.row_labels.length ? 1 : 0)} style:--light={colours[0]} style:--dark={colours[1]} style:grid-template-columns="{b.row_labels.length ? 'auto ' : ''}repeat({b.columns}, {board === 'cards' ? 'auto' : 'var(--cell)'})">
+      <div class="grid {board}" role="group" aria-label={board ? t("preview.board") : undefined} class:points={b.points} style:--cols={b.columns + (b.row_labels.length ? 1 : 0)} style:--light={colours[0]} style:--dark={colours[1]} style:grid-template-columns="{b.row_labels.length ? 'auto ' : ''}repeat({b.columns}, {board === 'cards' ? 'auto' : 'var(--cell)'})">
         {#if b.column_labels.length}
           {#each b.column_labels as l, j (j)}<span class="glabel" style:grid-row="1" style:grid-column={j + 1 + gx}>{l}</span>{/each}
         {/if}
@@ -429,7 +482,7 @@
           {#each Array.from({ length: b.columns }) as _, c (c)}
             {@const x = b.cells[r * b.columns + c]}
             {@const s = symbol(x?.[0])}
-            <button class="gcell {markClasses(x?.[1] ?? 0)} {tintClass(x?.[2])}" style:grid-row={r + 1 + gy} style:grid-column={c + 1 + gx} class:dark={!b.points && (r + c) % 2 === 1} class:occupied={s.src || s.cls.startsWith("stone")} class:cur={!b.steps && cell[0] === c && cell[1] === r} tabindex="-1" title={s.tip} aria-label={s.tip ?? x?.[0] ?? ""} onclick={(ev) => (el.focus(), (cell = [c, r]), ctx.pick(b.id, { cell: [c, r] }, ev.currentTarget))}>
+            <button class="gcell {markClasses(x?.[1] ?? 0)} {tintClass(x?.[2])}" style:grid-row={r + 1 + gy} style:grid-column={c + 1 + gx} class:dark={!b.points && (r + c) % 2 === 1} class:occupied={s.src || s.cls.startsWith("stone")} class:cur={!b.steps && cell[0] === c && cell[1] === r} tabindex="-1" title={s.tip} aria-label={cellName(c, r, s)} onclick={(ev) => (el.focus(), (cell = [c, r]), ctx.pick(b.id, { cell: [c, r] }, ev.currentTarget))}>
               {#if s.src}<img class="art" class:turn={!!s.turn !== shogiFlipped} src={s.src} alt={s.text} draggable="false" />
               {:else if board === "cards"}
                 {@const cw = cardWords(s.text)}
@@ -460,9 +513,10 @@
                 else return;
                 ev.preventDefault();
                 ev.stopPropagation();
+                back(x.id);
               }} />
           {:else}
-            <button data-button={x.id} disabled={!x.enabled} title={x.prompt || x.label} onclick={() => (x.prompt ? ((prompting = x.id), (typed = "")) : ctx.send({ press: [x.id, null] }))}>{x.label}{#if x.key}<kbd>{x.key}</kbd>{/if}</button>
+            <button data-button={x.id} disabled={!x.enabled} title={x.key ? `${x.prompt || x.label} (${x.key})` : x.prompt || x.label} onclick={() => (x.prompt ? ((before = document.activeElement), (prompting = x.id), (typed = "")) : ctx.send({ press: [x.id, null] }))}>{x.label}{#if x.key}<kbd>{x.key}</kbd>{/if}</button>
           {/if}
         {/each}
       </div>
@@ -506,8 +560,12 @@
   dd { margin: 0; overflow-wrap: anywhere; }
   .blk :global(.lines) { flex: 1; overflow: auto; font-family: var(--mono-font); min-height: 4em; }
   .line { height: 20px; line-height: 20px; white-space: pre; overflow: hidden; display: flex; gap: 0.6em; }
+  .wrapped { line-height: 1.5; }
+  .wline { margin: 0 0 0.3em; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .wline .r-match { background: var(--cursor-bg); color: var(--cursor-fg); border-radius: 2px; }
   .line.cursor { background: var(--cursor-bg); color: var(--cursor-fg); }
   .no { color: var(--hidden-fg); min-width: 4ch; text-align: right; user-select: none; }
+  .grid-a11y { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .head { display: flex; gap: 0.6em; border-bottom: 1px solid var(--border-fg); }
   .col { all: unset; cursor: pointer; flex: 1; font-weight: bold; }
   .cell, .label { flex: 1 1 0; min-width: 0; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }

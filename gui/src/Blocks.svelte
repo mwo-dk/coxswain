@@ -9,13 +9,15 @@
   import { invoke, keyString } from "./lib.js";
   import { ui } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
-  import { buttonFor, buttonsOf, keyAct, isWeb, symbol, store } from "./blocks.js";
+  import { buttonFor, buttonsOf, keyAct, isWeb, symbol, store, boardOf } from "./blocks.js";
   import Block from "./Block.svelte";
 
   /** `opened`: what `preview_open` answered for this file (the door, Preview.svelte, opens it
    *  and hands it here). `web`: the sealed web view's snippet (#1348), given a `web` block. */
   /** `onlocked(path)`: the file is read out of an archive that wants a password. */
-  let { opened, web = null, onlocked = null } = $props();
+  /** `grab`: the view takes the keys when it opens (a window of its own: Open games). */
+  let { opened, web = null, onlocked = null, grab = false } = $props();
+  let grabbed = false;
 
   let view = $state.raw(null);
   let busy = $state(false);
@@ -144,9 +146,17 @@
     view = v;
     said = "";
     if (v?.locked && onlocked) onlocked(v.locked);
+    // F1 in a games window: the feature of the game shown (a xiangqi game in a .pgn file is
+    // xiangqi's, not chess's).
+    if (grab && ui.modal?.kind === "blocks") {
+      const family = (v?.blocks ?? []).filter((b) => b.type === "grid").map((b) => boardOf(b.cells)).find((f) => f && f !== "cards");
+      if (family) ui.modal.feature = family;
+    }
     // The view's focus and its question take the keys only when the preview has them already:
     // never while the user moves through the panels.
-    const here = !!root?.contains(document.activeElement);
+    const here = !!root?.contains(document.activeElement) || (grab && !grabbed);
+    const first = grab && !grabbed;
+    grabbed = true;
     const askNew = JSON.stringify(v?.ask ?? null) !== JSON.stringify(view_was?.ask ?? null);
     const focusNew = JSON.stringify(v?.focus ?? null) !== JSON.stringify(view_was?.focus ?? null);
     view_was = v;
@@ -157,6 +167,7 @@
       if (here && askNew) tick().then(() => root?.querySelector(".ask button")?.focus());
     } else asked = null;
     if (v?.focus && here && focusNew) tick().then(() => root?.querySelector(`[data-index="${v.focus.block}"]`)?.focus());
+    else if (first) tick().then(() => root?.querySelector("[data-index][tabindex='0']")?.focus());
     // The buttons the menus show follow the view.
     if (here) offer();
   }
