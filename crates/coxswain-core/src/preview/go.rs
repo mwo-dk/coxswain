@@ -271,13 +271,13 @@ impl Go {
     fn table_view<'s>(&'s self, out: &mut Arena<'s>) {
         let root = out.block(ROOT, 0, Block::Split { across: false, children: 0..0, shares: 0..0 });
         let columns = out.texts(self.texts.columns.iter().map(String::as_str));
-        let table = out.block(TABLE, 0, Block::Table { columns, rows: self.count(), sorted: None, query: false });
+        let table = out.block(TABLE, 0, Block::Table { columns, rows: self.count(), sorted: None, query: None });
         let finding = matches!(self.waiting, Some(Waiting::Hit(..) | Waiting::Found(_)));
         let k = out.children.len() as u32;
         let sh = out.shares.len() as u32;
         if finding {
             let start = out.buttons.len() as u32;
-            out.buttons.push(Button { id: "stop".into(), label: self.texts.stop.as_str().into(), key: "esc".into(), enabled: true, prompt: "".into() });
+            out.buttons.push(Button { id: "stop".into(), label: self.texts.stop.as_str().into(), key: "esc".into(), enabled: true, ..Button::default() });
             let buttons = out.block(TABLE_BUTTONS, 0, Block::Buttons { buttons: start..out.buttons.len() as u32 });
             out.children.extend([buttons, table]);
             out.shares.extend([8, 92]);
@@ -416,7 +416,7 @@ impl Go {
         let start = out.buttons.len() as u32;
         let total = self.count().get();
         let mut button = |id: &'static str, label: &'s str, key: &'static str, enabled: bool| {
-            out.buttons.push(Button { id: id.into(), label: label.into(), key: key.into(), enabled, prompt: "".into() });
+            out.buttons.push(Button { id: id.into(), label: label.into(), key: key.into(), enabled, ..Button::default() });
         };
         if self.placing {
             button("done", &self.texts.done, "esc", true);
@@ -522,7 +522,7 @@ impl Preview for Go {
     fn open(files: Files, _kind: &str, offer: &Offer, state: Option<&[u8]>) -> Result<(Self, Kind), Error> {
         let path = match files.source(0) {
             Some(Source::Path(p)) => p,
-            None => return Err(Error::Failed("no file".into())),
+            _ => return Err(Error::Failed("no file".into())),
         };
         // A locked archive is said, and asked about (`locked`); anything else fails the open.
         let (file, error) = match go::File::open(&path) {
