@@ -58,7 +58,7 @@ It fills while the file is read, a file of a million games too, as for chess.
 **Filtering.** The same in both apps, as for chess ([The table of games](chess.md#the-table-of-games)):
 **/** filters by player; the buttons above the table ask for *Opening or ECO* (**o**), *Years*
 (**y**, `1990-2000`) and *Rating at least* (**e**), and *Clear filters* (**c**) clears them all.
-Draughts files have no result filter.
+The choice beside the buttons filters by result: *Any result*, 1-0, 0-1 or ½-½.
 
 **Sorting.** Desktop: a click on a heading sorts by it, a second click reverses. Both apps: **S**
 on the table sorts by the next column, again the other way.
@@ -69,11 +69,11 @@ gives the keys back to the panels).
 
 ## A game on the board
 
-The board shows the position after the move you are on, White at the bottom. In the desktop app
-men are discs, white and black, and a king is two discs stacked, as on a real board; the terminal
-app writes them as ⛀ and ⛂ (men) and ⛁ and ⛃ (kings). The empty dark squares carry their numbers,
-as PDN counts them: 1 at the top left, row by row. The squares the last move went from and to are
-marked.
+The board shows the position after the move you are on, White at the bottom. Men are discs,
+white and black; a king is two discs stacked, as on a real board. The terminal app draws them
+from block characters when the window has room ([Game pieces in the terminal](game-pieces.md)),
+and on a small board as ● (a man) and ♚ (a king). The empty dark squares carry their numbers, as PDN counts them: 1 at
+the top left, row by row. The squares the last move went from and to are tinted yellow.
 
 Beside the board, as for chess ([A game on the board](chess.md#a-game-on-the-board)): the heading
 with the players and the result, the event, place and date, which draughts it is (*International
@@ -106,7 +106,8 @@ is played. A man that ends its move on the far row becomes a king; in English dr
 that gets there in a capture stops there.
 
 A move that cannot be played (a square without a piece of the side to move, a capture the rules
-do not allow) leaves the board empty from there on: the moves after it are still listed.
+do not allow) stops the positions of its line: the moves after it are still listed, and the heading says
+*… could not be played*.
 
 ## Which draughts
 
@@ -178,8 +179,8 @@ whole capture.
 
 #### Why does a game stop showing positions halfway?
 
-A move could not be played: from that move on the board is empty, and its moves are still
-listed. Often the file's `GameType` is missing and the game is read as the wrong draughts;
+A move could not be played: the heading names it (*14… 19x28 could not be played*), and its
+moves are still listed. Often the file's `GameType` is missing and the game is read as the wrong draughts;
 add `[GameType "21"]` for English draughts, or `[GameType "20"]` for international.
 
 #### Why are White's pieces at the bottom in a checkers game?

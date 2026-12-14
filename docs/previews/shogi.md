@@ -56,8 +56,8 @@ can hold many, one after another.
 
 **Filtering and sorting** are as for chess, the same in both apps: **/** filters by player, the
 buttons above the table ask for *Years* (**y**) and *Rating at least* (**e**) and *Clear
-filters* (**c**) clears them; a click on a heading (desktop app) or **S** sorts. Shogi files
-have no result filter.
+filters* (**c**) clears them; a click on a heading (desktop app) or **S** sorts. The choice beside
+the buttons filters by result: *Any result*, 1-0, 0-1 or ½-½.
 
 **Opening a game.** **Enter** on its row (desktop app: a double-click too); in the window
 (**Alt+K**) the table has the keys at once, in the preview pane click it first (**Esc** there
@@ -65,12 +65,16 @@ gives the keys back to the panels).
 
 ## A game on the board
 
-Sente is at the bottom. In the desktop app each piece is a five-sided tile with its kanji: 歩 香
-桂 銀 金 角 飛 and the kings 玉 (Sente's) and 王 (Gote's); promoted, と 杏 圭 全 馬 龍; Gote's
-tiles turned round, a promoted one's kanji in red. The terminal app writes each piece by its
-letter as SFEN does (Sente's in capitals, Gote's in small letters, `+` before a promoted one) in
-a square three columns wide (a promoted piece, `+P`, does not fit there yet and shows as `…`). The files and ranks are
-labelled along the board. The squares the last move went from and to are marked.
+Sente is at the bottom. Each piece is its kanji: 歩 香 桂 銀 金 角 飛 and the kings 玉 (Sente's)
+and 王 (Gote's); promoted, と 杏 圭 全 馬 龍. In the desktop app a piece is a five-sided tile, Gote's
+turned round, a promoted one written in red. The terminal app draws the same where the window
+has room for squares of three rows (about 36 rows and 100 columns): each piece a light tile
+drawn from block characters with its kanji on it as text, Gote's pointing down, a promoted one's
+kanji in red, on squares in two shades of the board's colour; where the terminal shows pictures,
+the desktop app's tiles themselves ([Game pieces in the terminal](game-pieces.md)). On a
+smaller window Gote's pieces have a `v` before them and are red, as KIF's board diagrams write
+them, and an empty square is `・`. The files are numbered ９ to １ above the board, the ranks 一
+to 九 beside it. The squares the last move went from and to are tinted yellow.
 
 Above the board, the pieces in hand of the side at the top (Gote, or Sente when the board is
 flipped); below it, those of the side at the bottom: each piece with its count, `–` for none.
@@ -101,7 +105,7 @@ Each button is in the action menu (**Shift+F10**), the command list (**F9**) and
 preview* too. A shogi game has no *Save as new PGN*: its files are not PGN.
 
 A move that cannot be played (no piece of the side to move where it starts, its own piece where
-it goes, a drop of a piece not in hand) leaves the board empty from there on. Moves are not
+it goes, a drop of a piece not in hand) stops the positions of its line, and the heading says *… could not be played*. Moves are not
 checked further.
 
 **Handicaps and set positions.** KIF's `手合割` takes the handicap's pieces off Gote's side
@@ -144,14 +148,15 @@ KIF (`.kif` in Shift_JIS, `.kifu` in UTF-8) with their variations and comments, 
 (`.csa`), one game or many; handicaps and board diagrams start a game of their own. See
 [Files it reads](#files-it-reads).
 
-#### How are Gote's pieces shown?
+#### Why are Gote's pieces marked v?
 
-They point the other way: the desktop app turns Gote's tiles round. The terminal app writes each
-piece by its letter as SFEN does: Sente's in capitals, Gote's in small letters.
+Gote's pieces point the other way: the desktop app turns them round, and so does the terminal
+app when the window has room for tiles (Gote's point down). On a smaller window the terminal
+app writes them with a `v` before them and in red, as KIF's board diagrams do.
 
 #### Why does a game stop showing positions halfway?
 
-A move could not be played: from that move on the board is empty. Often the KIF file has no
+A move could not be played: the heading names it. Often the KIF file has no
 square the piece came from (`７六歩` without `(77)`) and two pieces of that kind could go
 there; Coxswain then takes it for a drop.
 

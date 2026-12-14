@@ -67,8 +67,8 @@ The table is the chess one, without the opening columns:
 
 **Filtering.** The same in both apps, as for chess ([The table of games](chess.md#the-table-of-games)):
 **/** filters by player; the buttons above the table ask for *Opening or ECO* (**o**), *Years*
-(**y**) and *Rating at least* (**e**), and *Clear filters* (**c**) clears them all. Xiangqi
-files have no result filter.
+(**y**) and *Rating at least* (**e**), and *Clear filters* (**c**) clears them all. The
+choice beside the buttons filters by result: *Any result*, 1-0, 0-1 or ½-½.
 
 **Sorting.** Desktop: a click on a heading sorts by it, a second click reverses. Both apps: **S**
 on the table sorts by the next column, again the other way.
@@ -78,12 +78,18 @@ on the table sorts by the next column, again the other way.
 
 ## A game on the board
 
-Red is at the bottom, the pieces standing on the points where the lines cross. In the desktop app
-the pieces are discs with their characters: Red's 帥 仕 相 傌 俥 炮 兵 in red, Black's 將 士 象 馬 車
-砲 卒 in black, on the board with the river 楚河 漢界 between the fifth and sixth ranks and the
-palaces with their diagonals. The terminal app draws the points as a grid of lines (`┼`), the
-pieces on them; it does not write the pieces' characters there yet. The files are labelled along
-the board. The points the last move went from and to are marked.
+Red is at the bottom. The pieces are their characters: Red's 帥 仕 相 傌 俥 炮 兵 in red, Black's
+將 士 象 馬 車 砲 卒 in black. The river 楚河 漢界 lies between the fifth and sixth ranks; only
+the edge files cross it. The palaces have their diagonals in the desktop app; the terminal app
+marks their centres ╳. The files are numbered as each side counts them: Black's 1 to 9 along
+the top, Red's 九 to 一 along the bottom, both from that side's right. The points the last move
+went from and to are ringed yellow in the desktop app and tinted in the terminal app.
+
+Where the window has room for points of three rows (about 38 rows and 110 columns), the
+terminal app draws each piece as a light disc of block characters with its character on it as
+text, and the river is the gap in the lines; where the terminal shows pictures, the desktop
+app's discs themselves ([Game pieces in the terminal](game-pieces.md)). On a smaller window
+the pieces are their characters on the lines, with the river's words between the banks.
 
 Beside the board, as for chess ([A game on the board](chess.md#a-game-on-the-board)): the heading
 with the players and the result, the event, place and date, and *Red to move* or *Black to move*;
@@ -118,7 +124,8 @@ goes on from there. **←** and **→** on the moves step through your line; **�
 move, or *Games*, goes back to the game ([The opening tree](chess-positions.md#the-opening-tree)).
 
 A move that cannot be played (no piece of the side to move where it starts, its own piece where
-it goes) leaves the board empty from there on: the moves after it are still listed. Moves are
+it goes) stops the positions of its line: the moves after it are still listed, and the heading says
+*… could not be played*. Moves are
 not checked further: a move the rules would not allow is played as written.
 
 ## Notations
@@ -221,7 +228,7 @@ Coxswain looks at the first 64 KB of the file.
 #### Does it check the moves?
 
 Only that the piece is there and the point is not its own side's: a move is played as written,
-and from one that cannot be the board is empty. A horse jumping over a blocked leg, or a cannon
+and its line stops at one that cannot be. A horse jumping over a blocked leg, or a cannon
 taking without a screen, is shown as the file has it.
 
 #### Can I play a game against a program?

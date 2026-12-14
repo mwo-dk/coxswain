@@ -211,7 +211,7 @@ it: `[%csl Gd4,Re5]` colours squares and `[%cal Gb3f7]` draws arrows, in green (
 (a comment before the first move: the start position), and the comment shows its text without
 them. Desktop app: the squares tinted under the pieces and the arrows drawn over them, with
 heads. Terminal app: the squares tinted, and the arrows written under the board in their colours,
-`b3→f7`. ChessBase's annotations come in this way ([ChessBase databases](#chessbase-databases)).
+`→ b3–f7`. ChessBase's annotations come in this way ([ChessBase databases](#chessbase-databases)).
 
 **ChessBase's evaluation profile.** A game ChessBase has analysed can carry `[%evp 0,53,31,…]`
 in its first comment: the engine's score of every ply of the game, in hundredths of a pawn. The
@@ -244,25 +244,24 @@ The buttons, each also in the action menu (**Shift+F10**), the command list (**F
 | *Games* | – | Back to the table of games (a file of more than one game) |
 | *Previous game*, *Next game* | **Ctrl+PgUp**, **Ctrl+PgDn** | The previous / next game of the table |
 | *Flip* | **f** | Turns the board round |
-| *Notation* | – | Figurines or letters ([Notation and the board](#notation-and-the-board)) |
+| *Notation* | **x** | Figurines or letters ([Notation and the board](#notation-and-the-board)) |
 | *Play a move* | **m** | Asks for a move and plays it ([Playing a move](chess-play.md#playing-a-move)) |
-| *Find this position* | – | The games that reach the position ([Finding games](#finding-games)) |
+| *Find this position* | **h** | The games that reach the position ([Finding games](#finding-games)) |
 | *Save as new PGN* | **Ctrl+S** | The game up to the move shown as a new file ([Save as new PGN](chess-play.md#save-as-new-pgn)) |
 | *Tree* | **t** | The opening tree of the position, from the database's position index ([Chess: position index and opening tree](chess-positions.md)) |
 | *Book* | – | The book's moves for the position, in a table ([Opening books](#opening-books)) |
 | *Engine*, *Best move*, *Line 1* … *Line 5* | **a**, **b**, **1** … **5** | The engine on or off, its best move played, one of its lines shown ([The engine](chess-play.md#the-engine)) |
-| *Analyse game*, *Save as annotated PGN* | – | The whole game analysed, and saved annotated ([Analysing a whole game](chess-play.md#analysing-a-whole-game)) |
+| *Analyse game*, *Save as annotated PGN* | **r**, **e** | The whole game analysed, and saved annotated ([Analysing a whole game](chess-play.md#analysing-a-whole-game)) |
 
 A button shows only where it applies: *Tree* for a games file, *Book* when there is a book,
 *Analyse game* for a game of a games file, *Save as annotated PGN* once a game is analysed.
-*Notation*, *Find this position*, *Analyse game*, *Save as annotated PGN* and the tree's *List
-them* have no key: the letters they would take (**n**, **p**, **g**, **w**, **l**) are the
-preview's own ([Why does a button show no key?](blocks.md#why-does-a-button-show-no-key)). Press
-them in **Shift+F10**, **F9** or F1, or **Tab** to the buttons and press **Enter**. **Esc**
+*Games* and *Book* have no key: press them in **Shift+F10**, **F9** or F1, or **Tab** to the
+buttons and press **Enter**. **Esc**
 closes the view (desktop app: in the preview pane it gives the keys back to the panels).
 
-A move that cannot be played (a typing error in the file) leaves the board empty from there on;
-the moves after it are still listed.
+A move that cannot be played (a typing error in the file) stops the positions of its line
+there: the heading says *14.Nxe5 could not be played: the positions of its line stop there*,
+and the moves after it are still listed.
 
 ## EPD and FEN positions
 
@@ -333,11 +332,12 @@ green* and *Tournament, brown* give the usual club boards. The desktop app draws
 as pictures: white pieces with a black outline and black pieces, clear around them so the
 squares show through, the same on every theme. They are Uray M. János's set after Colin M.L.
 Burnett's Wikimedia chess pieces, under CC BY-SA 3.0
-([licence](../../gui/public/vendor/chess-pieces/LICENSE)); the rest of Coxswain is MIT. The terminal app writes each
-piece as a chess character of your font (♚ ♛ ♜ ♝ ♞ ♟), White's light and Black's dark, on
-squares in two shades, three columns a square ([Previews in blocks](blocks.md#the-parts-and-how-each-looks)).
+([licence](../../gui/public/vendor/chess-pieces/LICENSE)); the rest of Coxswain is MIT. The terminal app draws the same
+pieces from block characters, as large as the window allows, and on a small window uses the
+chess characters of your font (♚ ♛ ♜ ♝ ♞ ♟), white and black, on coloured squares
+([Game pieces in the terminal](game-pieces.md)).
 
-*Notation* among the buttons switches between figurines and letters for this view; *Settings →
+*Notation* among the buttons (**x**) switches between figurines and letters for this view; *Settings →
 Games → Move notation* sets what a view starts with.
 
 ## SCID databases
@@ -387,7 +387,7 @@ they are no hits of their own.
 
 **Find this position.** The store also keeps, for each game, the positions its main line
 reaches (as Polyglot keys, 8 bytes each). On any chess board, a game's, an EPD position's or a
-book's, *Find this position* among the buttons (in **Shift+F10** and **F9** too; it has no key)
+book's, *Find this position* among the buttons (**h**, also in **Shift+F10** and **F9**)
 lists the games in your PGN files that reach it, under the game's parts: *Games that reach this
 position: 12*, each as *classics.pgn · game 3*, with the players, result and date for games of
 the file on view. While it looks, the line under the view says *Looking for the games…*. **Tab**
@@ -555,7 +555,7 @@ ChessBase's password-protected archives (`.cbz`), its newer `.2cbh` format and o
 | *Move notation* | `[chess] notation` | `figurines` (default), `letters` |
 | *Chess board* | `[chess] board` | `theme` (default), `green`, `brown` |
 | *Opening book* | `[chess] book` | A path to a Polyglot `.bin` book; empty (default): the first book next to the game file |
-| *Game pieces in the terminal* | `[chess] pieces` | `auto` (default), `pictures`, `octants`, `sextants`, `quadrants`, `halves`, `figurines`: how the terminal app draws Go stones ([Game pieces in the terminal](game-pieces.md#the-setting)) |
+| *Game pieces in the terminal* | `[chess] pieces` | `auto` (default), `pictures`, `octants`, `sextants`, `quadrants`, `halves`, `figurines` ([Game pieces in the terminal](game-pieces.md#the-setting)) |
 | *Position index for every games table* | `[chess] position_index` | `false` (default): a database gets a position index only when its table's *Build position index* is pressed; `true`: every games table opened builds one in the background |
 | *Position index depth* | `[chess] position_depth` | `"15"` or `"30"` (default) moves of each game, or `"all"`: the whole game |
 
@@ -677,7 +677,7 @@ that does not play (a damaged file) ends the game there, as a broken PGN game do
 Its comments draw them: `[%cal Gb3f7]` is a green arrow from b3 to f7, `[%csl Rf7]` a red f7,
 as ChessBase, Lichess and other programs write them, and as a ChessBase database's annotations
 come in. They show with the move the comment follows and leave the comment's text; in the
-terminal app the arrows are written under the board (`b3→f7`). A PGN file keeps them as
+terminal app the arrows are written under the board (`→ b3–f7`). A PGN file keeps them as
 they are: Coxswain never changes it.
 
 #### What happened to the numbers at the start of a ChessBase game's comment?
@@ -692,19 +692,19 @@ beside the board. The PGN file keeps it as it is.
 The game starts from a set-up position whose stored castling rights lack one that its moves use
 (older databases stored none). The right is added when the king and the rook stand where it
 needs them, so the game reads to its end, and the comment before the moves says so. Where they
-do not stand there, the board is empty from that castling on.
+do not stand there, the game stops at that castling, and the heading says so.
 
 #### How do I see moves in my own language's letters?
 
 *Settings → Games → Board → Move notation* → *Letters of the language*, or *Notation* among the
-view's buttons (in **Shift+F10** and **F9** too). The
+view's buttons (**x**, in **Shift+F10** and **F9** too). The
 letters follow the app's language (*Settings → Looks → Language*).
 
 #### Why does a game stop showing positions halfway?
 
 A move in the file cannot be played from the position before it, usually a typing error, or
-a null move (`--`) while in check. From that move on the board is empty; the moves after it are
-still listed in the moves and the move tree.
+a null move (`--`) while in check. The heading names it; the moves after it are still listed in the
+moves and the move tree, without a board.
 
 ### A large PGN file in an archive
 

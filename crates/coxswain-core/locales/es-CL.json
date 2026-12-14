@@ -737,7 +737,7 @@
  "feature.settings_window.try3": "Elige una y cambia su valor: se guarda enseguida en config.toml, y tus comentarios se mantienen.",
  "feature.shogi.try1": "Pon el cursor sobre un archivo .kif, .kifu o .csa (una copia es lo mejor; Coxswain solo lo lee). En la app de escritorio, presiona {toggle_preview}: el panel de vista previa muestra la tabla de sus partidas.",
  "feature.shogi.try2": "Presiona {chess}, o elige Abrir partidas en {action_menu}: el archivo se abre en una ventana (app de escritorio) o a pantalla completa (app de terminal), con columnas Sente, Gote, Resultado y Jugadas.",
- "feature.shogi.try3": "Presiona Enter sobre una partida: el tablero de 9×9, Sente abajo, cada pieza como su kanji en la app de escritorio. Arriba y abajo están las piezas que cada bando tiene en mano.",
+ "feature.shogi.try3": "Presiona Enter sobre una partida: el tablero de 9×9 con cada pieza como su kanji, Sente abajo. Arriba y abajo están las piezas que cada bando tiene en mano.",
  "feature.shogi.try4": "Presiona Tab hasta que las jugadas tengan el foco y después Right para recorrerlas: una pieza capturada pasa a la mano del bando que la capturó, una caída sale de ella, una pieza promovida se da vuelta. Las casillas de la última jugada quedan marcadas.",
  "feature.sidebar.a1": "Unidades se vuelve a leer cada 30 segundos y cuando vuelves a la ventana, así que aparece en menos de medio minuto. Si no, está montado en algún lugar que se excluye junto con los montajes del sistema.",
  "feature.sidebar.a2": "Haz clic derecho en él bajo Repositorios git (o en su ⋯) y elige Fijar: muestra un alfiler y nunca sale. Quitar de la lista, o Supr en su fila, saca uno.",
