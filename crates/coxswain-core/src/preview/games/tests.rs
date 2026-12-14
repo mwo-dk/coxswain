@@ -92,6 +92,9 @@ fn a_games_file_is_a_table_and_a_game_a_board() {
         let Some(Block::Timeline { steps, current }) = block(a, MOVES).map(|b| &b.block) else { panic!() };
         assert_eq!((*steps, *current), (Count::Exact(8), 0));
         assert_eq!(a.str(&a.head.title), "Morphy, Paul – Duke Karl");
+        let Some(Block::Note { lines }) = block(a, HEADING).map(|b| &b.block) else { panic!("no heading") };
+        let heading: Vec<&str> = lines.clone().map(|l| a.str(&a.spans[a.lines[l as usize].start as usize].text)).collect();
+        assert_eq!(heading, ["Morphy, Paul – Duke Karl 1-0", "Paris · 1858.11.02", "White to move"]);
         assert!(a.pairs.iter().any(|(k, v)| a.str(k) == "Event" && a.str(v) == "Paris"));
     });
     let l = labels(&mut g, 0, 8);
