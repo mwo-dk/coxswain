@@ -258,7 +258,10 @@ def terminal(home, d, wanted):
     server = f"coxswain-preview-check-{os.getpid()}"
     tmux = lambda *a: subprocess.run(["tmux", "-L", server, "-f", "/dev/null", *a], capture_output=True, text=True)
     env = " ".join(f"{k}={shlex.quote(v)}" for k, v in {"HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config"), "XDG_CACHE_HOME": str(home / ".cache"),
-                                                      "XDG_DATA_HOME": str(home / ".local/share"), "LANG": "C.UTF-8", "TERM": "xterm-256color"}.items())
+                                                      "XDG_DATA_HOME": str(home / ".local/share"), "LANG": "C.UTF-8", "TERM": "xterm-256color",
+                                                      # Inside tmux, as it is: pictures in half blocks, which capture-pane reads (a sixel
+                                                      # tmux draws itself is no text).
+                                                      "TMUX": f"/tmp/{server},0,0"}.items())
     screen = lambda: tmux("capture-pane", "-p", "-t", "check").stdout
     failed = False
     try:
