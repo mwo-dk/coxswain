@@ -227,7 +227,10 @@ impl Worker {
         self.out = 0;
         self.dead = true;
         if !matches!(self.stopped, Some(Stop::Capped(_))) {
-            let name = self.files.source(0).map(|Source::Path(p)| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).unwrap_or_default();
+            let name = match self.files.source(0) {
+                Some(Source::Path(p)) => p.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+                _ => String::new(),
+            };
             self.stopped = Some(Stop::Capped(t!("error.job_stopped", "what" => name)));
         }
     }

@@ -55,6 +55,10 @@ const SLACK: u64 = 4096;
 /// - pgn: the games table (`chess::Library`), which reads every game at open on its own thread.
 ///   Items: games read, rows made, games parsed. Taken before #862 (bragd-gamefiles), and taken
 ///   again after it.
+/// - log: a 2,000,000-line log (about 120 MB), the terminal viewer's and the desktop log view's
+///   old way (`logs::View`, read 50 rows at a time), taken before part J. Items: rows given.
+/// - hex: a 1 GiB file of bytes, the old hex dump of both apps (its first 64 KB read and made
+///   into 4,096 rows at open, nothing more to scroll to), taken before part J. Items: rows made.
 #[rustfmt::skip]
 const BASELINE: &[(&str, &str, u64, u64)] = &[
     ("zip", "open", 15489405, 201205),
@@ -90,6 +94,12 @@ const BASELINE: &[(&str, &str, u64, u64)] = &[
     ("pgn", "open", 1564109839, 10000050),
     ("pgn", "scroll", 1564225970, 10001050),
     ("pgn", "end", 1564232090, 10001101),
+    ("log", "open", 122698240, 50),
+    ("log", "scroll", 122887251, 1050),
+    ("log", "end", 122897402, 1100),
+    ("hex", "open", 73851, 4096),
+    ("hex", "scroll", 73851, 4096),
+    ("hex", "end", 73851, 4096),
     ("picture", "open", 108013012, 1),
     ("picture", "end", 108013012, 1),
 ];
@@ -119,6 +129,8 @@ fn previews_cost_no_more_than_their_baseline() {
     small_archives(&dir, &mut got);
     pdf(&dir, &mut got);
     pgn(&dir, &mut got);
+    log(&dir, &mut got);
+    hex(&dir, &mut got);
     picture(&dir, &mut got);
 
     let mut table = String::from("const BASELINE: &[(&str, &str, u64, u64)] = &[\n");
@@ -690,6 +702,115 @@ fn pgn(dir: &Path, got: &mut Vec<(String, String, u64, u64)>) {
     m.items += 1;
     m.take("pgn", "end", got);
     drop(lib);
+    std::fs::remove_file(&path).unwrap();
+}
+
+// ---- A large log and a large binary file (part J, `preview::text`) -------------------------
+
+/// Lines of the log: about 150 MB, past `logs::FOLD_AT_OPEN`, so it opens unfolded.
+const LOG_LINES: usize = 2_000_000;
+/// The binary file: 1 GiB, a hole after its first bytes.
+const BINARY: u64 = 1 << 30;
+
+fn write_log(path: &Path) {
+    let mut f = BufWriter::new(std::fs::File::create(path).unwrap());
+    for i in 0..LOG_LINES {
+        let level = match i % 97 {
+            0 => "ERROR",
+            1..=4 => "WARN",
+            _ => "INFO",
+        };
+        writeln!(f, "2026-12-13 10:{:02}:{:02}.{:03} {level} request {i} served in {} ms", i / 60_000 % 60, i / 1000 % 60, i % 1000, i % 977).unwrap();
+    }
+    f.into_inner().unwrap().sync_all().unwrap();
+}
+
+/// Ticks the session until its text block's count is exact: the lines all found.
+fn counted(h: &mut coxswain_core::preview::Host<coxswain_core::preview::Session>) -> u64 {
+    use coxswain_core::preview::{Block, Count, Event};
+    let limit = std::time::Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(120));
+    loop {
+        let _ = h.event(Event::Tick, std::time::Instant::now());
+        let n = h.view(|a| a.blocks.iter().find_map(|b| match b.block {
+            Block::Text { lines: Count::Exact(n), .. } => Some(n),
+            _ => None,
+        }));
+        if let Some(Some(n)) = n {
+            return n;
+        }
+        assert!(std::time::Instant::now() < limit, "the lines were never all found");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// The text preview of a 150 MB log, through the contract as both apps drive it: the first
+/// screen (then every line found, so the count is the same whenever it is taken), 20 screens
+/// down, the last screen. Items: rows given. The baseline is the terminal viewer's and the
+/// desktop log view's old way, `logs::View` read by rows (taken on the code before part J).
+fn log(dir: &Path, got: &mut Vec<(String, String, u64, u64)>) {
+    use coxswain_core::preview::{Files, Host, Offer, Session, Want, text::TEXT};
+    let path = dir.join("big.log");
+    write_log(&path);
+    let m = Meter::new();
+    let files = Files::path(&path);
+    let mut h = Host::<Session>::open(files.clone(), "log", Offer::terminal("en-GB", 120, SCREEN as u32), std::time::Instant::now()).unwrap();
+    assert!(matches!(h.session(), Some(Session::Text(_))));
+    let screen = |h: &mut Host<Session>, a: u64| {
+        let rev = h.view(|v| v.blocks.iter().find(|b| b.id == TEXT).unwrap().revision).unwrap();
+        let n = h.fetch(TEXT, rev, Want::Lines(a..a + SCREEN as u64), std::time::Instant::now(), |v| v.lines.len()).unwrap();
+        assert_eq!(n, SCREEN);
+    };
+    screen(&mut h, 0);
+    let n = counted(&mut h);
+    assert_eq!(n, LOG_LINES as u64);
+    let take = |name: &str, got: &mut Vec<(String, String, u64, u64)>| got.push(("log".into(), name.into(), process_bytes_read().unwrap() - m.start, files.work().items()));
+    take("open", got);
+    for k in 1..=SCREENS {
+        screen(&mut h, (k * SCREEN) as u64);
+    }
+    take("scroll", got);
+    screen(&mut h, n - SCREEN as u64);
+    take("end", got);
+    drop(h);
+    std::fs::remove_file(&path).unwrap();
+}
+
+/// A 1 GiB file of bytes: the text preview gives a `bytes` block of the whole file, and each
+/// app reads the rows on screen by range (16 bytes a row), as this does. The baseline is the old
+/// hex dump of both apps: its first 64 KB, read and made into 4,096 rows at open, no further.
+fn hex(dir: &Path, got: &mut Vec<(String, String, u64, u64)>) {
+    use coxswain_core::preview::{Block, Files, Host, Offer, Session};
+    use std::io::Read;
+    let path = dir.join("big.bin");
+    {
+        let mut f = std::fs::File::create(&path).unwrap();
+        f.write_all(b"\x7fELF\0\x02\x01").unwrap();
+        f.set_len(BINARY).unwrap();
+    }
+    let mut m = Meter::new();
+    let files = Files::path(&path);
+    let mut h = Host::<Session>::open(files.clone(), "text", Offer::terminal("en-GB", 120, SCREEN as u32), std::time::Instant::now()).unwrap();
+    let range = h.view(|a| match &a.blocks[0].block {
+        Block::Bytes { range, .. } => range.clone(),
+        b => panic!("{b:?}"),
+    }).unwrap();
+    assert_eq!(range, 0..BINARY, "the whole file");
+    let rows = |m: &mut Meter, row: u64| {
+        let mut r = files.open(0).unwrap();
+        r.seek(SeekFrom::Start(row * 16)).unwrap();
+        let mut buf = Vec::new();
+        r.take(SCREEN as u64 * 16).read_to_end(&mut buf).unwrap();
+        m.items += coxswain_core::view::hex(&buf, SCREEN).len() as u64;
+    };
+    rows(&mut m, 0);
+    m.take("hex", "open", got);
+    for k in 1..=SCREENS {
+        rows(&mut m, (k * SCREEN) as u64);
+    }
+    m.take("hex", "scroll", got);
+    rows(&mut m, BINARY / 16 - SCREEN as u64);
+    m.take("hex", "end", got);
+    drop(h);
     std::fs::remove_file(&path).unwrap();
 }
 

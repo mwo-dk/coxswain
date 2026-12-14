@@ -11,6 +11,7 @@ pub mod archive;
 mod arena;
 mod files;
 mod host;
+pub mod text;
 #[cfg(feature = "documents")]
 mod pdf;
 mod media;
@@ -140,6 +141,10 @@ pub enum Target {
     Item(u64),
     /// A picture's region, by its index.
     Region(u32),
+    /// A span of a fetched text line: the line's row and the span's index in it. A span is
+    /// picked only when the chunk marks it [`Marks::PICKABLE`] (a log's column value, a folded
+    /// trace's marker).
+    Span(u64, u32),
 }
 
 /// A step in a timeline or pager.
@@ -322,6 +327,8 @@ pub trait Preview: Sized {
 pub enum Session {
     /// A preview not moved to the contract yet: the app draws it with its own code.
     Legacy(Legacy),
+    /// Text, code, logs, hex and command output (`text.rs`).
+    Text(text::TextFile),
     /// A PDF: the platform's viewer in the desktop app, pages in a pager in the terminal app.
     #[cfg(feature = "documents")]
     Pdf(Pdf),
@@ -386,6 +393,11 @@ impl Preview for Session {
         state: Option<&[u8]>,
     ) -> Result<(Self, Kind), Error> {
         // Each part of #1325 adds its kinds here, before the fallback.
+        if text::takes(&files, kind)
+            && let Some(t) = text::TextFile::open_files(files.clone())?
+        {
+            return Ok((Session::Text(t), offer.choose(&[Kind::Blocks]).unwrap_or(Kind::Blocks)));
+        }
         #[cfg(feature = "documents")]
         if kind == "pdf" {
             let (s, k) = Pdf::open(files, kind, offer, state)?;
@@ -411,6 +423,11 @@ impl Preview for Session {
         Ok((Session::Legacy(s), k))
     }
     fn open_text(files: Files, kind: &str) -> Result<Self, Error> {
+        if text::takes(&files, kind)
+            && let Some(t) = text::TextFile::open_files(files.clone())?
+        {
+            return Ok(Session::Text(t));
+        }
         #[cfg(feature = "documents")]
         if kind == "pdf" {
             return Pdf::open_text(files, kind).map(Session::Pdf);
@@ -420,6 +437,7 @@ impl Preview for Session {
     fn event(&mut self, event: Event<'_>) -> Result<Next, Error> {
         match self {
             Session::Legacy(s) => s.event(event),
+            Session::Text(s) => s.event(event),
             #[cfg(feature = "documents")]
             Session::Pdf(s) => s.event(event),
             Session::Archive(s) => s.event(event),
@@ -430,6 +448,7 @@ impl Preview for Session {
     fn view<'s>(&'s self, out: &mut Arena<'s>) {
         match self {
             Session::Legacy(s) => s.view(out),
+            Session::Text(s) => s.view(out),
             #[cfg(feature = "documents")]
             Session::Pdf(s) => s.view(out),
             Session::Archive(s) => s.view(out),
@@ -440,6 +459,7 @@ impl Preview for Session {
     fn fetch(&mut self, block: u32, revision: u32, want: Want) -> Result<(), Error> {
         match self {
             Session::Legacy(s) => s.fetch(block, revision, want),
+            Session::Text(s) => s.fetch(block, revision, want),
             #[cfg(feature = "documents")]
             Session::Pdf(s) => s.fetch(block, revision, want),
             Session::Archive(s) => s.fetch(block, revision, want),
@@ -450,6 +470,7 @@ impl Preview for Session {
     fn chunk<'s>(&'s self, out: &mut Arena<'s>) {
         match self {
             Session::Legacy(s) => s.chunk(out),
+            Session::Text(s) => s.chunk(out),
             #[cfg(feature = "documents")]
             Session::Pdf(s) => s.chunk(out),
             Session::Archive(s) => s.chunk(out),
@@ -460,6 +481,7 @@ impl Preview for Session {
     fn text(&mut self, cursor: u64, out: &mut String) -> Result<Option<u64>, Error> {
         match self {
             Session::Legacy(s) => s.text(cursor, out),
+            Session::Text(s) => s.text(cursor, out),
             #[cfg(feature = "documents")]
             Session::Pdf(s) => s.text(cursor, out),
             Session::Archive(s) => s.text(cursor, out),
@@ -470,6 +492,7 @@ impl Preview for Session {
     fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
         match self {
             Session::Legacy(s) => s.proposed(offset, out),
+            Session::Text(s) => s.proposed(offset, out),
             #[cfg(feature = "documents")]
             Session::Pdf(s) => s.proposed(offset, out),
             Session::Archive(s) => s.proposed(offset, out),
@@ -480,6 +503,7 @@ impl Preview for Session {
     fn decided(&mut self, saved: bool) -> Result<Next, Error> {
         match self {
             Session::Legacy(s) => s.decided(saved),
+            Session::Text(s) => s.decided(saved),
             #[cfg(feature = "documents")]
             Session::Pdf(s) => s.decided(saved),
             Session::Archive(s) => s.decided(saved),
@@ -490,6 +514,7 @@ impl Preview for Session {
     fn idles(&self) -> bool {
         match self {
             Session::Legacy(s) => s.idles(),
+            Session::Text(s) => s.idles(),
             #[cfg(feature = "documents")]
             Session::Pdf(s) => s.idles(),
             Session::Archive(s) => s.idles(),

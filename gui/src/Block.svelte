@@ -8,7 +8,9 @@
   import { t } from "./i18n.svelte.js";
   import { keyString, convertFileSrc } from "./lib.js";
   import { loadFont } from "./renderers.js";
-  import { CHUNK, chunksFor, keyAct, tintClass, nextSort, symbol, markClasses, countText, treeList, hexLines, unbase64, userRange, keepNear, dropTiles } from "./blocks.js";
+  import { CHUNK, chunksFor, keyAct, tintClass, nextSort, symbol, markClasses, countText, treeList, hexLines, unbase64, htmlLines, PICKABLE, userRange, keepNear, dropTiles } from "./blocks.js";
+  import { hljs } from "./hl.js";
+  import { load } from "./grammars.js";
 
   /** `depth`: how deep in containers and pages; past `MAX_DEPTH` nothing more is drawn. */
   let { view, index, ctx, depth = 0 } = $props();
@@ -75,8 +77,43 @@
     for (const [a, z] of chunksFor(first, last, b.count?.n ?? 0, s.asked)) {
       s.asked.set(a, z);
       const table = b.type === "table";
-      ctx.fetch(b.id, b.revision, table ? { rows: [a, z] } : { lines: [a, z] }, redraw).then((r) => land(s, r, a, (r) => (table ? r.rows : r.lines) ?? []));
+      ctx.fetch(b.id, b.revision, table ? { rows: [a, z] } : { lines: [a, z] }, redraw).then((r) => {
+        // A line's own number (a file's line under a filter), when the session gives them.
+        if (!table && r?.numbers?.length) {
+          s.numbers ??= new Map();
+          r.numbers.forEach((n, j) => s.numbers.set(a + j, n));
+          s.widest = Math.max(s.widest ?? 0, ...r.numbers);
+        }
+        land(s, r, a, (r) => (table ? r.rows : r.lines) ?? []);
+        if (!table && b.language && r?.lines) colour(s, a, r.lines, b.language);
+      });
     }
+  }
+
+  /** The numbers' width: the widest number the block has shown, so the header and every line
+   *  start at the same place. */
+  const noW = $derived((version, `${Math.max(4, String(Math.max(b?.count?.n ?? 0, st?.widest ?? 0)).length)}ch`));
+  /** How far the lines are scrolled sideways: the header goes with them. */
+  let headLeft = $state(0);
+  $effect(() => {
+    const box = b?.header ? el?.querySelector(".lines") : null;
+    headLeft = box?.scrollLeft ?? 0;
+    if (!box) return;
+    const on = () => (headLeft = box.scrollLeft);
+    box.addEventListener("scroll", on);
+    return () => box.removeEventListener("scroll", on);
+  });
+
+  /** A text block's lines in its language, by highlight.js (its grammar loaded the first time):
+   *  each chunk on its own, so a comment opened above the chunk is not known in it. Lines a
+   *  session gave roles of its own (a log's levels) keep them. */
+  async function colour(s, from, lines, lang) {
+    if (lines.some((l) => l.some((x) => x.r !== "plain" || x.l !== undefined))) return;
+    await load(lang).catch(() => {});
+    if (!hljs.getLanguage(lang) || s.dropped) return;
+    const html = htmlLines(hljs.highlight(lines.map((l) => l.map((x) => x.t).join("")).join("\n"), { language: lang, ignoreIllegals: true }).value);
+    html.forEach((h, i) => s.items.set(from + i, Object.assign([...(s.items.get(from + i) ?? [])], { html: h })));
+    version++;
   }
 
   function fetchBytes(first, last) {
@@ -321,6 +358,12 @@
   const scale = $derived(b?.type === "picture" && b?.width ? Math.min(1, (width || b?.width) / b?.width) : 1);
 </script>
 
+<!-- A text line: a span the session marks pickable (a log's column value, a fold's marker) is a
+     button that picks it. -->
+{#snippet textSpans(line, row)}
+  {#each line ?? [] as s, k (k)}{#if s.l !== undefined}<button class="link r-{s.r}" title={s.l} onclick={() => ctx.follow(s.l)}>{s.t}</button>{:else if (version, st.marks.get(tkey({ span: [row, k] })) ?? 0) & PICKABLE}<button class="pick r-{s.r}" onclick={(ev) => (ev.stopPropagation(), (cursor = row), ctx.pick(b.id, { span: [row, k] }, ev.currentTarget))}>{s.t}</button>{:else}<span class="r-{s.r}">{s.t}</span>{/if}{/each}
+{/snippet}
+
 {#snippet spans(line)}
   {#each line ?? [] as s, i (i)}{#if s.l !== undefined}<button class="link r-{s.r}" title={s.l} onclick={() => ctx.follow(s.l)}>{s.t}</button>{:else}<span class="r-{s.r}">{s.t}</span>{/if}{/each}
 {/snippet}
@@ -334,13 +377,16 @@
       <dl>{#each b.pairs as [k, v], i (i)}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>
     {:else if b.type === "text" || b.type === "bytes"}
       {#if filtering}<input class="filter" placeholder={t("preview.filter")} bind:value={filter} oninput={() => query(filter)} onkeydown={filterKey} spellcheck="false" />{/if}
+      <!-- The header (a log's column names), above the lines and scrolled sideways with them. -->
+      {#if b.header}<div class="headwrap"><div class="line headline" style:transform="translateX(-{headLeft}px)"><span class="no" style:min-width={noW}></span><span>{b.header}</span></div></div>{/if}
       <Rows class="lines" items={rows} rowH={ROW} {cursor} onrange={b.type === "text" ? fetchRange : fetchBytes}>
         {#snippet row(e, i)}
           <div class="line {marked({ row: i })}" class:cursor={i === cursor} role="presentation" onclick={() => (cursor = i)} ondblclick={(ev) => b.type === "text" && pickRow(i, ev)}>
             {#if b.type === "bytes"}
               {#if e.v}<span class="no">{e.v[0]}</span> <span>{e.v[1]}</span> <span class="r-dim">{e.v[2]}</span>{/if}
             {:else}
-              <span class="no">{i + 1}</span>{#if e.v}{@render spans(e.v)}{/if}
+              <!-- highlight.js's HTML: it escapes the text, so nothing in the file is read as HTML. -->
+              <span class="no" style:min-width={noW}>{(version, st.numbers?.get(i)) ?? i + 1}</span>{#if e.v?.html !== undefined}<span class="hljs">{@html e.v.html}</span>{:else if e.v}{@render textSpans(e.v, i)}{/if}
             {/if}
           </div>
         {/snippet}
@@ -481,7 +527,8 @@
       {#if b.children[shownTab] !== undefined}<div class="tabbody">{#key b.children[shownTab]}<Block {view} index={b.children[shownTab]} {ctx} depth={depth + 1} />{/key}</div>{/if}
     {:else if b.type === "split"}
       <div class="split" class:across={b.across}>
-        {#each b.children as c, i (c)}<div class="part" style:flex="{b.shares[i] ?? 1} 1 0"><Block {view} index={c} {ctx} depth={depth + 1} /></div>{/each}
+        <!-- A share of 0: as much room as the part takes (a row of buttons), no more. -->
+        {#each b.children as c, i (c)}<div class="part" style:flex={b.shares[i] === 0 ? "0 0 auto" : `${b.shares[i] ?? 1} 1 0`}><Block {view} index={c} {ctx} depth={depth + 1} /></div>{/each}
       </div>
     {:else if b.type === "web"}
       <!-- The sealed web view (#1348) mounts here, given as `web` to Blocks.svelte. -->
@@ -556,6 +603,10 @@
   img.natural { display: block; max-width: 100%; max-height: 60vh; }
   .checker { background: repeating-conic-gradient(color-mix(in srgb, var(--border-fg) 50%, transparent) 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
   .link { all: unset; cursor: pointer; text-decoration: underline; }
+  .pick { all: unset; cursor: pointer; white-space: pre; }
+  .pick:hover { text-decoration: underline; }
+  .headwrap { overflow: hidden; flex: none; }
+  .headline { overflow: visible; font-family: var(--mono-font); font-weight: bold; color: var(--hidden-fg); border-bottom: 1px solid var(--border-fg); }
   .r-heading, .r-strong { font-weight: bold; }
   .r-emphasis { font-style: italic; }
   .r-dim, .r-comment { color: var(--hidden-fg); }
@@ -568,6 +619,22 @@
   .r-removed { color: var(--git-deleted-fg); }
   .r-changed { color: var(--git-modified-fg); }
   .r-match { color: var(--search-hit-fg); font-weight: bold; }
-  .r-warning { color: var(--st-yellow); }
-  .r-error { color: var(--st-red); }
+  .r-warning { color: var(--git-modified-fg); }
+  .r-error { color: var(--git-deleted-fg); }
+  /* highlight.js tokens, as Preview.svelte colours them (`view::TOKENS`). */
+  .hljs :global(.hljs-keyword),
+  .hljs :global(.hljs-selector-tag),
+  .hljs :global(.hljs-built_in) { color: var(--symlink-fg); }
+  .hljs :global(.hljs-string),
+  .hljs :global(.hljs-attr) { color: var(--git-added-fg); }
+  .hljs :global(.hljs-number),
+  .hljs :global(.hljs-literal) { color: var(--search-hit-fg); }
+  .hljs :global(.hljs-comment) { color: var(--hidden-fg); font-style: italic; }
+  .hljs :global(.hljs-title),
+  .hljs :global(.hljs-function) { color: var(--directory-fg); }
+  .hljs :global(.hljs-type),
+  .hljs :global(.hljs-class) { color: var(--git-modified-fg); }
+  .hljs :global(.hljs-meta) { color: var(--git-renamed-fg); }
+  .hljs :global(.hljs-addition) { color: var(--git-added-fg); background: color-mix(in srgb, var(--git-added-fg) 12%, transparent); }
+  .hljs :global(.hljs-deletion) { color: var(--git-deleted-fg); background: color-mix(in srgb, var(--git-deleted-fg) 12%, transparent); }
 </style>

@@ -151,7 +151,7 @@ impl Preview for Demo {
             // A text as long as can be, the focus near its end, and every fetch failing.
             "hang" => {
                 let lang = out.text("rust");
-                out.block(1, 0, B::Text { lines: Count::Exact(u64::MAX), language: lang, wrap: false });
+                out.block(1, 0, B::Text { lines: Count::Exact(u64::MAX), language: lang, wrap: false, header: None });
                 out.head.focus = Some((0, Target::Row(1 << 62)));
             }
             // A split of a hundred thousand children, all the same table.
@@ -188,7 +188,7 @@ impl Preview for Demo {
             }
             "text" => {
                 let lang = out.text("rust");
-                out.block(1, self.revision, B::Text { lines: Count::AtLeast(50_000), language: lang, wrap: false });
+                out.block(1, self.revision, B::Text { lines: Count::AtLeast(50_000), language: lang, wrap: false, header: None });
             }
             // Every rule broken: ranges past the ends, a child before its container, a cycle,
             // counts at the top of u64, a grid larger than 64 x 64, a made text out of range.
@@ -200,7 +200,7 @@ impl Preview for Demo {
                 out.block(4, 0, B::Grid { on: GridOn::Points, columns: u32::MAX, rows: u32::MAX, cells: 9..1, column_labels: 0..99, row_labels: 5..6, arrows: 0..9 });
                 out.block(5, 0, B::Tree { columns: 0..0, roots: Count::Exact(u64::MAX), sorted: None });
                 out.block(6, 0, B::Note { lines: 0..u32::MAX });
-                out.block(7, 0, B::Text { lines: Count::Exact(u64::MAX), language: 9999, wrap: true });
+                out.block(7, 0, B::Text { lines: Count::Exact(u64::MAX), language: 9999, wrap: true, header: Some(9999) });
                 out.head.title = pv::Text::Made(10..u32::MAX);
                 out.head.focus = Some((u32::MAX, Target::Row(u64::MAX)));
                 out.head.ask = Some(Ask { question: "?".into(), options: 7..3 });
@@ -751,6 +751,47 @@ fn text_has_the_viewers_keys_go_to_line_numbers_wrap_pager_and_edit() {
     assert_eq!(v.key(ch('p'), None), Outcome::Pager(p.clone()));
     assert_eq!(v.key(key(KeyCode::F(4)), Some(Action::Edit)), Outcome::Edit(p.clone(), Action::Edit));
     std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn a_text_blocks_header_and_its_lines_own_numbers_are_drawn() {
+    use coxswain_core::preview::Session;
+    let d = scratch("numbers");
+    let p = d.join("app.jsonl");
+    std::fs::write(&p, "{\"level\":\"info\",\"msg\":\"start\",\"user\":\"ada\"}\n{\"level\":\"error\",\"msg\":\"boom\",\"user\":\"bob\"}\nnot json, a trace\n{\"level\":\"warn\",\"msg\":\"slow\",\"user\":\"ada\"}\n").unwrap();
+    let mut host: Host<Session> = Host::open(Files::path(&p), "jsonl", Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
+    let limit = Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(10));
+    while host.view(|a| a.head.busy).unwrap_or(false) {
+        assert!(Instant::now() < limit, "never settled");
+        let _ = host.event(Event::Tick, Instant::now());
+        std::thread::yield_now();
+    }
+    let mut v = Viewer::new(Box::new(host), "app.jsonl".into(), None);
+    let s = screen(&mut v, 100, 20);
+    assert!(s.contains("level") && s.contains("user"), "the column names above the lines:\n{s}");
+    // The trace is folded under line 2: the next row is line 4, numbered so.
+    assert!(s.contains("│4 warn"), "the file's own numbers:\n{s}");
+    assert!(s.contains("│  level"), "the header past the numbers:\n{s}");
+    // Enter on a line with parts to pick chooses the first, ← goes round to the fold's marker,
+    // Enter again picks it: the traces unfold.
+    v.key(key(KeyCode::Tab), None);
+    v.key(key(KeyCode::Down), None);
+    let s = screen(&mut v, 100, 20);
+    assert!(s.contains(&t!("preview.key.span")), "the key line says what Enter does here:\n{s}");
+    v.key(key(KeyCode::Enter), None);
+    v.key(key(KeyCode::Left), None);
+    v.key(key(KeyCode::Enter), None);
+    let limit = Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(10));
+    loop {
+        v.poll();
+        let s = screen(&mut v, 100, 20);
+        if s.contains("│3 not json") {
+            break;
+        }
+        assert!(Instant::now() < limit, "never unfolded:\n{s}");
+        std::thread::yield_now();
+    }
+    std::fs::remove_dir_all(&d).ok();
 }
 
 /// A session whose events wait for the test's word: a slow plugin.

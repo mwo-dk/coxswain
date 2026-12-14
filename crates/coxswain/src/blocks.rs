@@ -116,6 +116,8 @@ pub struct Chunk {
     page: Option<View>,
     hits: Vec<u64>,
     marks: Vec<(Target, Marks)>,
+    /// The lines' own numbers (from 1), one per line; empty: numbered by row.
+    numbers: Vec<u64>,
 }
 
 /// `v[r]`, or nothing when the range is not in `v`.
@@ -222,7 +224,13 @@ impl Chunk {
         let mut c = Chunk { marks: a.marks.iter().take(MOST_ITEMS).copied().collect(), ..Chunk::default() };
         match a.got {
             Got::None => {}
-            Got::Lines => c.lines = lines(a, &b),
+            Got::Lines => {
+                c.lines = lines(a, &b);
+                // One per line, or none at all.
+                if a.numbers.len() == a.lines.len() {
+                    c.numbers = a.numbers.iter().take(c.lines.len()).copied().collect();
+                }
+            }
             Got::Rows => c.rows = a.rows.iter().take(MOST_ITEMS).map(|r| part(&a.lines, r).iter().take(MOST_ITEMS).map(|l| styled(a, l, &b)).collect()).collect(),
             Got::Nodes => {
                 c.nodes = a
@@ -347,6 +355,12 @@ struct State {
     /// Rows on screen when last drawn: what Page Up and Down move.
     page: u64,
     lines: Window<Styled>,
+    /// The fetched lines' own numbers, as `lines` (empty: numbered by row).
+    numbers: Vec<u64>,
+    /// The widest number shown so far: the gutter does not grow and shrink as the window moves.
+    widest: u64,
+    /// The part of the cursor's line chosen to pick (Enter, then ← →, then Enter): its span.
+    span: Option<u32>,
     rows: Window<Vec<Styled>>,
     /// A tree's children by parent (none: the roots), and the nodes open: id to (parent, index).
     kids: HashMap<Option<u64>, Window<Node>>,
@@ -511,7 +525,7 @@ impl Viewer {
             self.focus = Some(p.id);
             let s = self.state(p.id, p.revision);
             match target {
-                Target::Row(n) | Target::Item(n) => s.cursor = n,
+                Target::Row(n) | Target::Item(n) | Target::Span(n, _) => s.cursor = n,
                 Target::Cell(x, y) => (s.x, s.y) = (x, y),
                 Target::Region(r) => s.x = r,
                 Target::Node(_) => {}
@@ -602,7 +616,14 @@ impl Viewer {
     pub fn file(&self) -> Option<std::path::PathBuf> {
         match self.files.source(0)? {
             Source::Path(p) => p.is_file().then_some(p),
+            Source::Memory(_) => None,
         }
+    }
+
+    /// Whether the cursor of the focused text block is on a line with parts to pick.
+    fn on_parts(&self) -> bool {
+        let Some((_, p)) = self.focused() else { return false };
+        matches!(p.block, B::Text { .. }) && self.states.get(&p.id).is_some_and(|s| s.revision == p.revision && !pickable(s, s.cursor).is_empty())
     }
 
     /// Whether the focused block is text, whose keys (**g**, **l**, **w**) the menus then list.
@@ -863,6 +884,25 @@ impl Viewer {
                     }
                     _ => {}
                 }
+                // A line with parts to pick (a log's value, a fold's marker): Enter chooses the
+                // first, ← → move between them, Enter again picks the one chosen.
+                let s = self.state(id, rev);
+                let picks = pickable(s, s.cursor);
+                if !picks.is_empty() {
+                    let at = s.span.and_then(|k| picks.iter().position(|&p| p == k));
+                    match (code, at) {
+                        (KeyCode::Enter, Some(i)) => {
+                            let target = Target::Span(s.cursor, picks[i]);
+                            s.span = None;
+                            return self.send(Event::Pick(id, target));
+                        }
+                        (KeyCode::Enter, None) => return s.span = Some(picks[0]),
+                        (KeyCode::Right, Some(i)) => return s.span = Some(picks[(i + 1) % picks.len()]),
+                        (KeyCode::Left, Some(i)) => return s.span = Some(picks[(i + picks.len() - 1) % picks.len()]),
+                        _ => {}
+                    }
+                }
+                self.state(id, rev).span = None;
                 if code == KeyCode::Enter {
                     let cursor = self.state(id, rev).cursor;
                     let link = self.state(id, rev).lines.get(cursor).and_then(|l| l.iter().find_map(|r| r.link.clone()));
@@ -1137,7 +1177,9 @@ impl Viewer {
             (None, None) => self.view.status.clone(),
         };
         f.render_widget(Paragraph::new(fit(&info_text, info.width as usize)).style(base), info);
-        let keys = format!("Tab {}  Enter {}  {} {}  Esc {}", t!("preview.key.next_block"), t!("preview.key.pick"), self.help_key, t!("preview.this_preview"), t!("preview.key.close"));
+        // On a line with parts to pick, Enter chooses one of them.
+        let enter = if self.on_parts() { t!("preview.key.span") } else { t!("preview.key.pick") };
+        let keys = format!("Tab {}  Enter {enter}  {} {}  Esc {}", t!("preview.key.next_block"), self.help_key, t!("preview.this_preview"), t!("preview.key.close"));
         f.render_widget(Paragraph::new(fit(&keys, foot.width as usize)).style(faint(theme).bg(bg)), foot);
         if let Some((q, options)) = self.view.ask.as_ref().filter(|_| self.driver.stopped().is_none()) {
             let items: Vec<String> = options.iter().map(|o| symbol_label(o)).collect();
@@ -1192,7 +1234,16 @@ impl Viewer {
                     return;
                 }
                 let sh = part(&view.shares, shares);
-                let cons: Vec<Constraint> = (0..kids.len()).map(|i| sh.get(i).map_or(Constraint::Fill(1), |&s| Constraint::Fill(u16::from(s.max(1))))).collect();
+                // A share of 0: the room the child draws in, one line for a row of buttons or a choice.
+                let cons: Vec<Constraint> = kids
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &k)| match sh.get(i) {
+                        Some(0) if matches!(view.blocks[k].block, B::Buttons { .. } | B::Choice { .. }) => Constraint::Length(1),
+                        Some(&s) => Constraint::Fill(u16::from(s.max(1))),
+                        None => Constraint::Fill(1),
+                    })
+                    .collect();
                 let areas = if *across { Layout::horizontal(cons).split(area) } else { Layout::vertical(cons).split(area) };
                 for (k, a) in kids.into_iter().zip(areas.iter()) {
                     self.framed(buf, pen, view, k, *a, depth + 1);
@@ -1229,11 +1280,12 @@ impl Viewer {
                     buf.set_stringn(vx, y, fit(&printable(v), area.right().saturating_sub(vx) as usize), area.right().saturating_sub(vx) as usize, pen.base);
                 }
             }
-            B::Text { lines, language, wrap } => {
+            B::Text { lines, language, wrap, header } => {
                 self.takes_focus(id);
                 let n = lines.get();
                 let lang = view.text(*language).to_string();
-                self.draw_text(buf, pen, id, rev, n, &lang, *wrap, area, focused);
+                let header = header.map(|h| printable(view.text(h)).into_owned());
+                self.draw_text(buf, pen, id, rev, n, &lang, *wrap, header.as_deref(), area, focused);
             }
             B::Bytes { file, range } => {
                 self.takes_focus(id);
@@ -1371,8 +1423,14 @@ impl Viewer {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn draw_text(&mut self, buf: &mut Buffer, pen: &Pen, id: u32, rev: u32, n: u64, lang: &str, wrap: bool, area: Rect, focused: bool) {
+    fn draw_text(&mut self, buf: &mut Buffer, pen: &Pen, id: u32, rev: u32, n: u64, lang: &str, wrap: bool, header: Option<&str>, area: Rect, focused: bool) {
         let numbers = self.numbers;
+        // The header line above the lines (a log's column names), past the numbers and cut with
+        // the lines.
+        let (head, area) = match header {
+            Some(h) if area.height > 1 => (Some((h, area)), Rect { y: area.y + 1, height: area.height - 1, ..area }),
+            _ => (None, area),
+        };
         let h = area.height as u64;
         let s = self.state(id, rev);
         s.page = h;
@@ -1383,13 +1441,22 @@ impl Viewer {
             if let Some(c) = self.fetch(id, rev, Want::Lines(want.clone())) {
                 let s = self.state(id, rev);
                 s.lines = Window::new(want, c.lines);
+                s.numbers = c.numbers;
                 s.marks = c.marks.into_iter().collect();
             }
         }
         let s = self.state(id, rev);
-        // No numbers where they would leave no room for the text.
+        // No numbers where they would leave no room for the text. A line's own number (a file's
+        // line under a filter) where the session gives one, else its row's.
         let wrap = s.wrap.unwrap_or(wrap);
-        let gutter = Some(n.max(1).to_string().len() + 1).filter(|&g| numbers && g * 2 <= area.width as usize).unwrap_or(0);
+        s.widest = s.widest.max(s.numbers.iter().copied().max().unwrap_or(0)).max(n);
+        let widest = s.widest;
+        let gutter = Some(widest.max(1).to_string().len() + 1).filter(|&g| numbers && g * 2 <= area.width as usize).unwrap_or(0);
+        if let Some((h, at)) = head {
+            let shown: String = h.chars().skip(if wrap { 0 } else { s.left }).collect();
+            let w = (at.width as usize).saturating_sub(gutter);
+            buf.set_stringn(at.x + gutter as u16, at.y, fit(&shown, w), w, pen.header);
+        }
         let syntax = (!lang.is_empty()).then(|| crate::viewer::syntaxes().find_syntax_by_token(lang)).flatten();
         // shortcut: highlighting starts afresh at the window's first line, so a comment opened
         // above it is not known; the text block's own renderer (part J) keeps points.
@@ -1418,9 +1485,18 @@ impl Viewer {
             let mark = s.marks.get(&Target::Row(row)).copied().unwrap_or_default();
             let cur = focused && row == s.cursor;
             if gutter > 0 {
-                buf.set_stringn(area.x, y, format!("{:>width$} ", row + 1, width = gutter - 1), gutter, pen.dim);
+                let no = row.checked_sub(s.lines.asked.start).and_then(|k| s.numbers.get(k as usize)).copied().unwrap_or(row + 1);
+                buf.set_stringn(area.x, y, format!("{no:>width$} ", width = gutter - 1), gutter, pen.dim);
             }
             let mut cells = pen.cells(&line);
+            // The part chosen to pick, on the cursor's line: underlined and reversed.
+            if let Some(k) = s.span.filter(|_| cur).map(|k| k as usize).filter(|&k| k < line.len()) {
+                let from: usize = line[..k].iter().map(|r| printable(&r.text).chars().count()).sum();
+                let len = printable(&line[k].text).chars().count();
+                for c in cells.iter_mut().skip(from).take(len) {
+                    c.1 = c.1.add_modifier(Modifier::UNDERLINED | Modifier::BOLD | Modifier::REVERSED);
+                }
+            }
             if !wrap {
                 cells = cells.into_iter().skip(s.left).collect();
             }
@@ -1801,6 +1877,16 @@ fn takes_focus(b: &B, view: &View) -> bool {
 }
 
 /// The items on screen: `h` rows from the top, within `n`.
+/// The parts of line `row` the session marked pickable (`Target::Span`), left to right.
+fn pickable(s: &State, row: u64) -> Vec<u32> {
+    let mut k: Vec<u32> = s.marks.iter().filter_map(|(t, m)| match t {
+        Target::Span(r, k) if *r == row && m.contains(Marks::PICKABLE) => Some(*k),
+        _ => None,
+    }).collect();
+    k.sort_unstable();
+    k
+}
+
 fn shown(s: &State, h: u64, n: u64) -> Range<u64> {
     s.top.min(n)..s.top.saturating_add(h).min(n)
 }

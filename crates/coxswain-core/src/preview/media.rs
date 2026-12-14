@@ -222,6 +222,7 @@ impl Media {
     fn path(&self) -> Option<PathBuf> {
         match self.files.source(0)? {
             Source::Path(p) => Some(p),
+            Source::Memory(_) => None,
         }
     }
 
@@ -451,7 +452,7 @@ impl Preview for Media {
             Other::Bytes => (t!("preview.bytes"), out.block(OTHER, 0, Block::Bytes { file: 0, range: 0..size })),
             Other::Source { starts, .. } => {
                 let language = out.text("xml");
-                (t!("preview.source"), out.block(OTHER, 0, Block::Text { lines: Count::Exact(starts.len() as u64), language, wrap: false }))
+                (t!("preview.source"), out.block(OTHER, 0, Block::Text { lines: Count::Exact(starts.len() as u64), language, wrap: false, header: None }))
             }
         };
         let first = match &self.shown {
