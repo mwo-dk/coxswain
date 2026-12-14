@@ -240,7 +240,7 @@ this: it needs GDAL 3.7 or newer.* Upgrade GDAL, or install podman.
 
 #### Can I see the map in the terminal app?
 
-<!-- screenshot: tui-gpx-map.png: the terminal app (Classic blue) with range-walk.gpx full screen after F3: tabs Map and Source, the facts (track length, time) above the map's orange loop in half blocks (scene tui-gpx-map.png in scenes.py) -->
+![The terminal app with range-walk.gpx full screen after F3: the tabs Map and Source, its facts (format, tracks, track length 6.1 km, start, time taken, waypoints) above the map's loop drawn in half blocks](../screenshots/tui-gpx-map.png)
 
 A GPX file's, yes: **F3** opens its facts (track length, time, waypoints) and its map full
 screen, drawn with kitty's graphics protocol or sixel where the terminal shows pictures, in
