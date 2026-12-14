@@ -52,6 +52,9 @@ struct Open<P: Preview> {
     nonce: u64,
     /// The sealed web view of a `web` view, by its token: closed with the preview.
     web: Option<String>,
+    /// Built-in code made the view: only then may a whole file go to the page by its path. A
+    /// plugin's files reach the page by ranges alone.
+    trusted: bool,
 }
 
 impl<P: Preview> Drop for Open<P> {
@@ -70,7 +73,7 @@ impl<P: Preview> Open<P> {
     fn new(host: Host<P>) -> Self {
         let files = host.files().clone();
         let seen = propose::Seen::of(&files);
-        Open { generation: host.generation(), host, files, ranges: HashMap::new(), picking: false, seen, staged: None, nonce: 0, web: None }
+        Open { generation: host.generation(), host, files, ranges: HashMap::new(), picking: false, seen, staged: None, nonce: 0, web: None, trusted: true }
     }
 }
 
@@ -134,6 +137,8 @@ struct Out<'a, 'b> {
     page: bool,
     ranges: &'a mut HashMap<u32, (u32, Range<u64>)>,
     files: &'a Files,
+    /// Whether a whole file may go to the page by its path (`Open::trusted`).
+    trusted: bool,
 }
 
 impl Out<'_, '_> {
@@ -288,7 +293,7 @@ impl Out<'_, '_> {
                         // A whole file on disk goes to the app's own viewer as the panels' files do,
                         // by its path, read by ranges: never copied into the page (a PDF of 1 GB).
                         // The PDF viewer's frame is not sandboxed: only for a file that is a PDF.
-                        if let Some(p::Source::Path(path)) = self.files.source(*file).filter(|_| start == 0 && self.files.size(*file).ok() == Some(end))
+                        if let Some(p::Source::Path(path)) = self.files.source(*file).filter(|_| self.trusted && start == 0 && self.files.size(*file).ok() == Some(end))
                             && let Some(name) = path.to_str()
                             && (mime != "application/pdf" || coxswain_core::viewers::detect_any(&path) == "pdf")
                         {
@@ -468,7 +473,8 @@ fn at_most(a: u64, b: u64, max: u64) -> Range<u64> {
 
 impl<P: Preview> Open<P> {
     fn view(&mut self) -> Value {
-        let Open { host, files, ranges, generation: was, .. } = self;
+        let Open { host, files, ranges, generation: was, trusted, .. } = self;
+        let trusted = *trusted;
         if let Some(Stop::Capped(why)) = host.stopped() {
             return json!({ "stopped": shown(why) });
         }
@@ -477,7 +483,7 @@ impl<P: Preview> Open<P> {
             ranges.clear();
             *was = generation;
         }
-        let v = host.view(|a| Out { a, page: false, ranges, files }.view());
+        let v = host.view(|a| Out { a, page: false, ranges, files, trusted }.view());
         let mut v = v.unwrap_or_else(|| json!({ "blocks": [] }));
         v["generation"] = generation.into();
         v
@@ -595,9 +601,10 @@ impl<P: Preview> Open<P> {
             Wants::Page(n) => Want::Page(n),
             Wants::Hits(a, b) => Want::Hits(at_most(a, b, p::MAX_HITS)),
         };
-        let Open { host, files, ranges, .. } = self;
+        let Open { host, files, ranges, trusted, .. } = self;
+        let trusted = *trusted;
         // A page's view may name file ranges too: they add to the view's.
-        let draw = |a: &Arena<'_>| Out { a, page: false, ranges, files }.chunk();
+        let draw = |a: &Arena<'_>| Out { a, page: false, ranges, files, trusted }.chunk();
         let r = if redraw { host.refetch(block, revision, want, draw) } else { host.fetch(block, revision, want, now, draw) };
         r.map_err(|e| match e {
             Error::Stale => "stale".to_string(),
@@ -675,7 +682,7 @@ pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, heigh
         let plugin = plugin_name(&host);
         // A web view that does not open says why, where it would have shown.
         let web = (arm == "web").then(|| sealed(&mut host));
-        let mut o = Open::new(host);
+        let mut o = opened(host);
         o.web = web.as_ref().and_then(|w| w.as_ref().ok()).map(|(token, _)| token.clone());
         let view = o.view();
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -689,6 +696,14 @@ pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, heigh
         Ok(json!({ "arm": arm, "id": id, "view": view, "help": help, "web": web, "plugin": plugin }))
     })
     .await
+}
+
+/// An open preview of the door's session: trusted unless a plugin made it.
+fn opened(host: Host<Session>) -> Open<Session> {
+    let plugin = plugin_name(&host).is_some();
+    let mut o = Open::new(host);
+    o.trusted = !plugin;
+    o
 }
 
 /// The name of the plugin whose session `host` holds, as the page shows it; none for a built-in.
@@ -982,13 +997,13 @@ mod tests {
         let mut ranges = HashMap::new();
         let mut a: Arena<'static> = Arena::default();
         a.block(1, 0, Block::Pager { pages: Count::Exact(3), current: 0 });
-        let v = Out { a: &a, page: true, ranges: &mut ranges, files: &files }.view();
+        let v = Out { a: &a, page: true, ranges: &mut ranges, files: &files, trusted: true }.view();
         assert_eq!(v["blocks"][0], Value::Null, "pages never nest");
         let mut a: Arena<'static> = Arena::default();
         let r = a.texts((0..MAX_WHOLE * 3).map(|_| "x"));
         a.block(1, 0, Block::Choice { id: 0, label: 0, options: r, chosen: 0 });
         a.children.extend((1..10_000).collect::<Vec<u32>>());
-        let v = Out { a: &a, page: false, ranges: &mut ranges, files: &files }.view();
+        let v = Out { a: &a, page: false, ranges: &mut ranges, files: &files, trusted: true }.view();
         assert_eq!(v["blocks"][0]["options"].as_array().unwrap().len(), MAX_WHOLE);
         assert_eq!(v["blocks"][0]["choice"], "x", "the choice's own id, apart from the block's");
     }
@@ -1037,7 +1052,7 @@ mod tests {
         fn a_plugin_session_hands_the_page_no_path() {
             let Some((host, f)) = sample("files", Offer::desktop("en-GB", 800, 600)) else { return };
             assert_eq!(plugin_name(&host).as_deref(), Some("Sample reader"));
-            let mut o = Open::new(host);
+            let mut o = opened(host);
             let v = o.view().to_string();
             std::fs::remove_file(&f).unwrap();
             for kind in ["\"bytes\"", "\"picture\"", "\"media\""] {
