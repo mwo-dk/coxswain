@@ -53,7 +53,7 @@ in as much as by the next file.
 | [Diagrams](../previews/diagrams.md) | `diagrams` | Graphviz, Mermaid, PlantUML, D2, ditaa, Svgbob, Pikchr, nomnoml, WaveDrom, Vega, DBML, ERD, bytefield, draw.io | Viz.js, Mermaid; dot, plantuml, d2, drawio, Kroki |
 | [OpenSCAD](../previews/openscad.md) | `openscad` | `.scad` models | openscad |
 | [KiCad](../previews/kicad.md) | `kicad` | Schematics and boards | kicad-cli |
-| [Data files](../previews/data.md) | `data` | Spreadsheets, SQLite, dBase, Parquet, DuckDB, property lists, certificates | SheetJS, rusqlite, parquet, hyparquet, plist, x509-parser; duckdb |
+| [Data files](../previews/data.md) | `data` | Spreadsheets, SQLite, dBase, Parquet, DuckDB, property lists, certificates | rusqlite, parquet, hyparquet, plist, x509-parser; duckdb |
 | [Media and files](../previews/media.md) | `media` | Pictures, video, sound, HEIF, camera raw, fonts | lofty, kamadak-exif; ffmpeg, ImageMagick |
 | [Old pictures and files](../previews/old-formats.md) | `old_formats` | TIFF, TGA, Netpbm, DDS, HDR, EXR, QOI, JPEG XL and the like; tracker music | image, jxl-oxide |
 | [Geodata](../previews/geodata.md) | `geodata` | Shapefiles, GeoJSON, KML, GPX and the rest of GDAL's vector formats | GDAL |
@@ -148,7 +148,7 @@ Its libraries are left out of the program with it, and with them what else uses 
 | `documents` | pdf-extract, mail-parser, cfb | mammoth, Asciidoctor.js | Find, Ask and *Make searchable* read no PDF, mail or Outlook message; a `.mbox` no longer opens like a folder |
 | `office` | | pptx-to-html, JSZip | |
 | `diagrams` | | Mermaid, Viz.js, draw.io's viewer | Mermaid blocks in Markdown stay code |
-| `data` | parquet; in the desktop app x509-parser, plist | SheetJS, hyparquet | |
+| `data` | parquet; in the desktop app x509-parser, plist | hyparquet | |
 | `media` | lofty; in the desktop app kamadak-exif | | Transcribe does not know a recording's length beforehand |
 | `old_formats` | jxl-oxide, `image`'s old formats | | Compare shows no TIFF or other old picture side by side |
 | `neural_networks` | | Netron | |

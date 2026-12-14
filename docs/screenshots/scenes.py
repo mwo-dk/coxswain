@@ -305,6 +305,8 @@ scene("panels-full-guide-tui.png", keys=START + ["F1", "d", "type:bin"])
 scene("panels-help.png", keys=START + ["F1"] + ["PageDown"] * 7)
 scene("panels-quick-search.png", args=["/home/demo/projects/rocket", "/home/demo/Documents"],
       keys=START + ["Tab", "M-e", "l", "e"])
+scene("tui-tables.png", args=["/home/demo/Documents", "/home/demo/Documents"],
+      keys=START + ["wait:1", "Down*5", "F3", "wait:2", "Right", "Tab", "s", "s", "s", "s", "Down*3"])
 # A PDF full screen (#1354): its first page drawn in half blocks, in the Pictures tab.
 scene("tui-pdf.png", args=["/home/demo/Documents", "/home/demo"], size=(120, 40),
       keys=START + ["M-e", "type:launch-report", "Escape", "F3", "wait:3"])

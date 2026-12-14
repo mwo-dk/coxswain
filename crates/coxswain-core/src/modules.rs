@@ -57,7 +57,7 @@ pub const MODULES: &[Module] = &[
     m("diagrams", "preview_diagrams", &["graphviz", "mermaid", "plantuml", "d2", "ditaa", "svgbob", "pikchr", "nomnoml", "wavedrom", "vega", "vegalite", "dbml", "erd", "bytefield", "drawio"], &["Viz.js", "Mermaid"], &["dot", "plantuml", "d2", "drawio"], &["kroki", "plantuml", "drawio"]),
     m("openscad", "openscad", &["scad"], &[], &["openscad"], &["openscad"]),
     m("kicad", "kicad", &["kicad"], &[], &["kicad-cli"], &["kicad"]),
-    m("data", "preview_data", &["sheet", "sqlite", "parquet", "duckdb", "plist", "cert"], &["SheetJS", "rusqlite", "parquet", "hyparquet", "plist", "x509-parser"], &["duckdb"], &["duckdb"]),
+    m("data", "preview_data", &["sheet", "sqlite", "parquet", "duckdb", "plist", "cert"], &["rusqlite", "parquet", "hyparquet", "plist", "x509-parser"], &["duckdb"], &["duckdb"]),
     m("media", "preview_media", &["image", "video", "audio", "video_other", "audio_other", "heif", "magick", "raw", "font"], &["lofty", "kamadak-exif"], &["ffmpeg", "magick"], &["ffmpeg", "imagemagick"]),
     m("old_formats", "old_formats", &["picture", "tracker"], &["image", "jxl-oxide"], &[], &[]),
     m("geodata", "geodata", &["geo", "gpx"], &[], &["gdalinfo"], &["gdal"]),

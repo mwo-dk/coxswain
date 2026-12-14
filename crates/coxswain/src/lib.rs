@@ -3983,20 +3983,11 @@ impl App {
         if kind == "ebook" {
             return self.ebook_view(e);
         }
-        // An old picture, a tracker module, a model, a workbook, an Outlook message: what
+        // An old picture, a tracker module, a model, an Outlook message: what
         // it holds, as text. Also a local model known only by its bytes (a store's blob).
         if let Some(r) = coxswain_core::facts::text_copy(&e) {
             match r {
                 Ok((text, format)) => return self.view_copy(&text, &e, format),
-                Err(err) => self.status = Some(err),
-            }
-        }
-        // A database, a dBase table or a Parquet file: its tables and first rows, as text.
-        #[cfg(feature = "data")]
-        if matches!(kind, "sqlite" | "parquet") {
-            match coxswain_core::tables::text_copy(&e) {
-                Ok(text) => return self.view_copy(&text, &e, coxswain_core::tables::format(&e).into()),
-                // Not a database after all: the pager shows it as it is.
                 Err(err) => self.status = Some(err),
             }
         }
