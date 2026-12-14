@@ -9,7 +9,7 @@ CHM and CBR like folders* turned on, **Enter** opens it like a folder, read-only
 `.chm` help file or a `.cbr` comic. **F5** copies files out of it. An installed 7-Zip reads them;
 Coxswain never mounts an image and never writes into one.
 
-<!-- screenshot: gui-disk-image.png: the desktop app (Cyber) with setup.iso under the cursor in Downloads; the preview pane shows Format ISO 9660, Disk size 372 KB, Size on disk 372 KB, Label SETUP_1_0, and below them the line Open it like a folder: turn on Open disk images, CHM and CBR like folders in Settings → Behaviour -->
+![The desktop app with setup.iso under the cursor in Downloads: the preview pane shows Format ISO 9660, Disk size 372 KB, Size on disk 372 KB, Label SETUP_1_0, and below them how to open it like a folder, with a Settings → Behaviour button](../screenshots/gui-disk-image.png)
 *A disk image with the option off: its facts, and how to look inside.*
 
 ## Contents
