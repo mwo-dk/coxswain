@@ -43,18 +43,6 @@ pub async fn git_diff(path: PathBuf) -> Res<Option<String>> {
     .await
 }
 
-// ---------------------------------------------------------------- SQLite
-
-/// Tables and views with their row counts, schema and first rows (`tables::sqlite`), or a dBase
-/// table's fields and first 200 records (`tables::dbf`), off the window's thread.
-#[cfg(feature = "data")]
-#[tauri::command]
-pub async fn sqlite_info(path: PathBuf) -> Res<Vec<coxswain_core::tables::Table>> {
-    crate::here(&path)?;
-    let rows = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("dbf")) { 200 } else { 5 };
-    tauri::async_runtime::spawn_blocking(move || coxswain_core::tables::of(&path, rows)).await.map_err(|e| e.to_string())?
-}
-
 // ---------------------------------------------------------------- old pictures, comics, modules
 
 #[derive(Serialize)]
@@ -910,20 +898,5 @@ mod tests {
         let xml = tauri::async_runtime::block_on(plist_xml(d.join("i.plist"))).unwrap();
         assert!(xml.contains("<key>Name</key>") && xml.contains("<string>Coxswain</string>"));
         std::fs::remove_dir_all(d).unwrap();
-    }
-
-    #[test]
-    #[cfg(feature = "data")]
-    fn sqlite_tables_and_counts() {
-        let p = std::env::temp_dir().join(format!("coxswain-test-{}.db", std::process::id()));
-        let _ = std::fs::remove_file(&p);
-        let db = rusqlite::Connection::open(&p).unwrap();
-        db.execute_batch("CREATE TABLE launch(id INTEGER PRIMARY KEY, name TEXT); INSERT INTO launch(name) VALUES ('a'), ('b'); CREATE VIEW v AS SELECT * FROM launch;").unwrap();
-        drop(db);
-        let t = tauri::async_runtime::block_on(sqlite_info(p.clone())).unwrap();
-        assert_eq!((t[0].name.as_str(), t[0].rows), ("launch", Some(2)));
-        assert_eq!((t[1].kind.as_str(), t[1].rows), ("view", None));
-        assert_eq!(t[0].sample, [vec!["id", "name"], vec!["1", "a"], vec!["2", "b"]]);
-        std::fs::remove_file(p).unwrap();
     }
 }

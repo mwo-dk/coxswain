@@ -144,14 +144,13 @@ struct Node {
     base: bool,
 }
 
-/// `wc.db`, opened to be read only and trusting nothing in it: defensive mode, no functions
-/// from its schema, `nodes` and `actual_node` plain tables (not views), and every statement
-/// stopped after two seconds.
-fn svn_db(db: &Path) -> Option<rusqlite::Connection> {
+/// A SQLite file from anywhere, opened to read only: `immutable`, so SQLite takes no lock and
+/// opens no `-wal`, `-shm` or `-journal` beside it (which a hostile folder could make pipes or
+/// links), defensive, its schema not trusted (no functions with side effects from views or
+/// triggers), and no query that writes.
+pub(crate) fn untrusted_sqlite(db: &Path) -> Option<rusqlite::Connection> {
     use rusqlite::config::DbConfig;
-    // `immutable`: SQLite takes no lock and opens no `-wal`, `-shm` or `-journal` beside it,
-    // which a hostile working copy could make pipes or links.
-    let mut conn = rusqlite::Connection::open_with_flags(
+    let conn = rusqlite::Connection::open_with_flags(
         format!("{}?immutable=1&mode=ro", file_uri(db)?),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
             | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX
@@ -162,6 +161,14 @@ fn svn_db(db: &Path) -> Option<rusqlite::Connection> {
     conn.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false).ok()?;
     conn.execute_batch("PRAGMA trusted_schema = OFF; PRAGMA query_only = ON;").ok()?;
     let _ = conn.busy_timeout(std::time::Duration::from_millis(500));
+    Some(conn)
+}
+
+/// `wc.db`, opened to be read only and trusting nothing in it: defensive mode, no functions
+/// from its schema, `nodes` and `actual_node` plain tables (not views), and every statement
+/// stopped after two seconds.
+fn svn_db(db: &Path) -> Option<rusqlite::Connection> {
+    let mut conn = untrusted_sqlite(db)?;
     let start = std::time::Instant::now();
     conn.progress_handler(10_000, Some(move || start.elapsed() > std::time::Duration::from_secs(2)))
         .ok()?;

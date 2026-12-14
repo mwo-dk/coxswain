@@ -94,10 +94,10 @@ fn lines(facts: &[(String, String)]) -> String {
     facts.iter().map(|(k, v)| format!("{k}{}  {v}\n", " ".repeat(w - k.chars().count()))).collect()
 }
 
-/// What F3 shows in the terminal app for a model, an Outlook message, a workbook, a book or an
-/// AsciiDoc document (as readable text): its facts (and a message's headers, text and
-/// attachments) as text. Old pictures and tracker modules are on the preview blocks
-/// (`preview::media`). `None`: the file is none of these, the viewer shows it as it is.
+/// What F3 shows in the terminal app for a model, an Outlook message, a book or an AsciiDoc
+/// document (as readable text): its facts (and a message's headers, text and attachments) as
+/// text. Old pictures and tracker modules are on the preview blocks (`preview::media`), workbooks
+/// on `preview::tables`. `None`: the file is none of these, the viewer shows it as it is.
 pub fn as_text(path: &Path) -> Option<String> {
     text_and_format(path).map(|(text, _)| text)
 }
@@ -127,13 +127,6 @@ fn text_and_format(path: &Path) -> Option<(String, String)> {
         let mut b = vec![];
         std::io::Read::read_to_end(&mut std::io::Read::take(std::fs::File::open(path).ok()?, 8 << 20), &mut b).ok()?;
         return Some((crate::export::adoc_text(&String::from_utf8_lossy(&b)), "AsciiDoc".into()));
-    }
-    // A workbook: its sheets as text, a row a line, the cells of a row apart by a tab, as the
-    // search reads them (the first 4 MB of text).
-    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    if matches!(ext.as_str(), "xlsx" | "xlsm" | "xlsb" | "xls" | "ods") {
-        let text = crate::extract::sheet::text(path, u64::MAX)?;
-        return Some((text, if ext == "ods" { "OpenDocument" } else { "Excel" }.into()));
     }
     // A book: its title and authors, then its chapters, as the search reads them (the first
     // 4 MB of text).
@@ -188,14 +181,17 @@ mod tests {
         let msg = d.join("launch.msg");
         crate::extract::msg::tests::message(&msg);
         assert!(as_text(&msg).unwrap().contains("trajectory.pdf"));
-        // A workbook: its sheets as text, for F3 in the terminal app.
+        // A workbook: no text here, F3 shows its sheets as tables (`preview::tables`), its cells
+        // in place where the sheet names none.
         let book = d.join("fuel.xlsx");
         crate::extract::tests::zip_file(&book, &[
             ("xl/workbook.xml", br#"<workbook><sheets><sheet name="Fuel" r:id="rId1"/></sheets></workbook>"#),
             ("xl/_rels/workbook.xml.rels", br#"<Relationships><Relationship Id="rId1" Type="x/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#),
             ("xl/worksheets/sheet1.xml", br#"<worksheet><sheetData><row><c t="inlineStr"><is><t>Tank</t></is></c><c><v>1840</v></c></row></sheetData></worksheet>"#),
         ]);
-        assert_eq!(text_and_format(&book), Some(("Fuel\nTank\t1840".into(), "Excel".into())));
+        assert_eq!(text_and_format(&book), None);
+        let g = crate::extract::sheet::grid(&book).unwrap();
+        assert_eq!((g.sheets[0].name.as_str(), &g.sheets[0].cells[..]), ("Fuel", &[(0, 0, "Tank".to_string()), (0, 1, "1840".to_string())][..]));
         // A book: its text, for F3 in the terminal app.
         let book = d.join("voyage.epub");
         crate::extract::tests::zip_file(&book, &[

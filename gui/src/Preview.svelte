@@ -1,7 +1,7 @@
 <script>
   import { untrack, onDestroy } from "svelte";
   import { ui, tab, otherTab, item, keyOf, lineHistory, openHistory, openGitView, switchBranch, newBranch, remoteRun, gitTool, openGitConfig, makeSearchable, makeExport, openSpace, convertMedia, resortSoon, convertEbook, transcribe, isSpeech } from "./app.svelte.js";
-  import { pageUrl, renderPptx, drawioPages, renderMarkdown, renderMermaid, highlight, highlightOff, renderDocx, readSheet, renderNotebook, loadFont, clean, parseData, calendar, contacts, renderGraphviz, renderAsciidoc, readParquet } from "./renderers.js";
+  import { pageUrl, renderPptx, drawioPages, renderMarkdown, renderMermaid, highlight, highlightOff, renderDocx, renderNotebook, loadFont, clean, parseData, calendar, contacts, renderGraphviz, renderAsciidoc, readParquet } from "./renderers.js";
   import { invoke, convertFileSrc, basename, size, date, age, ageColor, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, CONVERTER, LOCKED, NEEDS_COPY, diskSeen, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
   import { ChessView, NetronView, GoView } from "./views.js";
   import SealedFrame from "./SealedFrame.svelte";
@@ -49,7 +49,7 @@
    *  memory as the archive unpacks it, or else a copy. A deck is read whole. */
   const reads = (f) => (deck(f) ? "whole" : viewerReads(previewKind(f)));
   /** The most of a file read whole: what its reader takes (`bytes`, 25 MB), else `MAX_WHOLE`. */
-  const most = (f) => (["docx", "sheet", "notebook"].includes(previewKind(f)) || deck(f) ? 25 * 1024 * 1024 : MAX_WHOLE);
+  const most = (f) => (["docx", "notebook"].includes(previewKind(f)) || deck(f) ? 25 * 1024 * 1024 : MAX_WHOLE);
   // A `.bin` (maybe an opening book, told by `chess_is_book` below) is read from memory up to 64 MB.
   const direct = $derived(inside && !inHistory && (reads(raw) === "stream" || (reads(raw) === "whole" && raw.size <= most(raw))) && !(/\.bin$/i.test(raw.name) && raw.size > MAX_WHOLE) && !copied.includes(raw.path));
   /** A locked file read from memory whose password is wanted: asked for here, then read again
@@ -405,9 +405,8 @@
     return () => clearTimeout(timer);
   });
 
-  // Documents, notebooks, spreadsheets and fonts, each rendered by a library loaded on first use.
+  // Documents, notebooks and fonts, each rendered by a library loaded on first use.
   let rich = $state(null);
-  let sheetName = $state("");
   $effect(() => {
     const cur = e;
     const k = kind;
@@ -421,7 +420,7 @@
       if (unpacked) failed(cur.path);
       throw err;
     });
-    if (!["docx", "notebook", "sheet", "font", "parquet", "drawio"].includes(k) && !deck) return;
+    if (!["docx", "notebook", "font", "parquet", "drawio"].includes(k) && !deck) return;
     if (k === "font" && !drawnHere(cur)) return;
     const timer = setTimeout(async () => {
       let r;
@@ -438,8 +437,6 @@
           // A new diagram starts unshown, on its first page, until its frame says otherwise.
           (drawioShown = false), (drawioError = ""), (drawioPage = 0);
         }
-
-        else r = { sheet: await read(readSheet) };
       } catch (err) {
         r = { error: String(err?.message ?? err) };
       }
@@ -447,12 +444,10 @@
         if (r.face) document.fonts.delete(r.face);
         return;
       }
-      if (r.sheet) sheetName = r.sheet.names[0] ?? "";
       rich = r;
     }, 80);
     return () => clearTimeout(timer);
   });
-  const rows = $derived(rich?.sheet && sheetName ? rich.sheet.rows(sheetName) : []);
 
   // Formats read by the Rust side: SQLite, EPUB, certificates, e-mail, property lists.
   let backend = $state(null);
@@ -460,8 +455,8 @@
     const cur = e;
     const k = kind;
     backend = null;
-    if (!["sqlite", "epub", "cert", "mail", "plist"].includes(k) || diffing) return;
-    const cmd = { sqlite: "sqlite_info", epub: "epub_preview", cert: "cert_info", mail: "mail_preview", plist: "plist_xml" }[k];
+    if (!["epub", "cert", "mail", "plist"].includes(k) || diffing) return;
+    const cmd = { epub: "epub_preview", cert: "cert_info", mail: "mail_preview", plist: "plist_xml" }[k];
     const timer = setTimeout(async () => {
       const r = await invoke(cmd, { path: cur.path }).then(
         (v) => ({ [k]: v }),
@@ -972,18 +967,6 @@
         </ul>
       {:else if backend?.error}
         <p class="more">{backend.error}</p>
-      {:else if backend?.sqlite}
-        <table class="sheet db">
-          <tbody>
-            <tr><th>{t("preview.db_table")}</th><th>{t("preview.db_rows")}</th></tr>
-            {#each backend.sqlite as tb (tb.name)}
-              <tr>
-                <td><details open={backend.sqlite.length <= 3}><summary>{tb.kind === "view" ? t("preview.view", { name: tb.name }) : tb.name}</summary><pre class="mono">{tb.sql}</pre>{#if tb.sample.length > 1}{@render grid(tb.sample)}{/if}</details></td>
-                <td class="num">{tb.rows != null ? num(tb.rows) : "–"}</td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
       {:else if backend?.epub}
         {#if backend.epub.title}<h2 class="book">{backend.epub.title}</h2>{/if}
         <article class="markdown">{@html clean(backend.epub.html)}</article>
@@ -1173,15 +1156,6 @@
           <p style:font-size="1.1em">ABCDEFGHIJKLMNOPQRSTUVWXYZ<br />abcdefghijklmnopqrstuvwxyz<br />0123456789 &amp;@#$%*(){"{}"}[]&lt;&gt;?!</p>
           <p style:font-size="0.85em">{t("preview.font_sample3")}</p>
         </div>
-      {:else if rich?.sheet}
-        {#if rich.sheet.names.length > 1}
-          <div class="modes sheets" role="group" aria-label={t("preview.sheet")}>
-            {#each rich.sheet.names as n (n)}<button class:on={n === sheetName} onclick={() => (sheetName = n)}>{n}</button>{/each}
-          </div>
-        {/if}
-        <!-- The first row is the header: 200 rows under it. -->
-        {@render grid(rows)}
-        {#if rows.length > 201}<p class="more">{tn("preview.first_rows", 200)}</p>{/if}
       {:else if kind === "plugin"}
         <p class="more">{opened.path === e.path && opened.error ? opened.error : t("plugins.reading")}</p>
       {:else if kind === "text"}
@@ -1635,17 +1609,6 @@
   .cards p {
     margin: 0;
     white-space: pre-wrap;
-  }
-  .db td {
-    vertical-align: top;
-  }
-  .db summary {
-    cursor: pointer;
-  }
-  .db pre {
-    white-space: pre-wrap;
-    font-size: 0.85em;
-    color: var(--hidden-fg);
   }
   .num {
     text-align: end !important;
