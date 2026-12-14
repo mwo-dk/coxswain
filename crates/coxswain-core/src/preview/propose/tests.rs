@@ -324,8 +324,39 @@ fn the_copy_is_kept_on_disk_in_a_folder_of_its_own_and_an_ended_runs_is_swept() 
     let left = base.join("coxswain-replace-1_deadbeef-0000000000000000");
     std::fs::create_dir(&left).unwrap();
     std::fs::write(left.join("new"), b"x").unwrap();
-    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
-    std::fs::File::open(&left).unwrap().set_modified(old).unwrap();
+    // An old folder (unix sweeps one with no lock by its age; Windows by its run having ended).
+    #[cfg(unix)]
+    std::fs::File::open(&left).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600)).unwrap();
     stage(&seen, &proposal(Change::Whole(1)), giving(b"x")).unwrap().discard();
     assert!(!left.exists());
+}
+
+#[test]
+fn a_new_file_from_a_file_inside_an_archive_goes_where_the_user_says_and_the_archive_is_never_changed_in_place() {
+    let d = Dir::new("archived", false);
+    std::fs::create_dir(d.0.join("other")).unwrap();
+    let games = d.0.join("games.pgn");
+    std::fs::write(&games, "1. e4 *\n").unwrap();
+    let zip = d.0.join("games.zip");
+    crate::archive::create(&zip, std::slice::from_ref(&games)).unwrap();
+    std::fs::remove_file(&games).unwrap();
+    let seen = Seen::of(&Files::path(zip.join("games.pgn"))).unwrap();
+    assert!(seen.archived().is_some_and(|a| a.writable));
+    let never = |_: u64, _: &mut Vec<u8>| -> Result<(), Error> { panic!("fetched") };
+    assert_eq!(stage(&seen, &proposal(Change::Whole(1)), never).unwrap_err(), t!("propose.in_archive"));
+    let line = |seen: &Seen| stage(seen, &proposal(Change::NewFile("line.pgn".into(), 8)), giving(b"1. d4 *\n")).unwrap();
+    let beside = line(&seen).save().unwrap();
+    assert_eq!(beside.path, d.0.join("line.pgn"));
+    assert_eq!(beside.record.kind(), Kind::New);
+    let folder = line(&seen).save_to(&place::Place::Folder(d.0.join("other"))).unwrap();
+    assert_eq!(read(&folder.path), b"1. d4 *\n");
+    assert!(line(&seen).save_to(&place::Place::Folder("relative".into())).is_err());
+    let inside = line(&seen).save_to(&place::Place::Inside).unwrap();
+    assert!(inside.record.is_empty(), "an archive's change has no Undo here");
+    // A taken name inside gets the same next name as beside: `name (2).ext`.
+    let again = line(&seen).save_to(&place::Place::Inside).unwrap();
+    assert!(again.said.contains("line (2).pgn"), "{}", again.said);
+    assert_eq!(line(&seen).save().unwrap().path, d.0.join("line (2).pgn"));
+    assert_eq!(crate::archive::head(&zip.join("line.pgn"), 100).unwrap().0, b"1. d4 *\n");
+    assert_eq!(crate::archive::head(&zip.join("games.pgn"), 100).unwrap().0, b"1. e4 *\n");
 }

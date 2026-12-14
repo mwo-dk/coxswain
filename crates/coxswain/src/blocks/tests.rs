@@ -5,7 +5,7 @@
 #![allow(clippy::reversed_empty_ranges)]
 
 use super::*;
-use coxswain_core::preview::{Arena, Ask, Block as B, Button as PB, Cell, Count, Error, Event, Files, GridOn, Head, Kind, Next, Node as PN, Offer, Preview, Region as PR, Role, Span, Want};
+use coxswain_core::preview::{Arena, Ask, Block as B, Button as PB, Cell, Count, Error, Event, Files, GridOn, Head, Kind, Arrow, Tint, Next, Node as PN, Offer, Preview, Region as PR, Role, Span, Want};
 use std::cell::RefCell;
 
 thread_local! {
@@ -107,12 +107,14 @@ impl Preview for Demo {
                         if self.selected == Some((col, r)) {
                             marks |= Marks::SELECTED;
                         }
-                        out.cells.push(Cell { symbol: symbol.into(), marks });
+                        let tint = if (col, r) == (1, 1) { Tint::Red } else { Tint::None };
+                        out.cells.push(Cell { symbol: symbol.into(), marks, tint });
                     }
                 }
                 let cl = out.texts(["a", "b", "c"]);
                 let rl = out.texts(["3", "2", "1"]);
-                out.block(105, 0, B::Grid { on: GridOn::Cells, columns: 3, rows: 3, cells: c..c + 9, column_labels: cl, row_labels: rl, arrows: 0..0 });
+                out.arrows.push(Arrow { from: (0, 0), to: (1, 2), tint: Tint::Green });
+                out.block(105, 0, B::Grid { on: GridOn::Cells, columns: 3, rows: 3, cells: c..c + 9, column_labels: cl, row_labels: rl, arrows: 0..1 });
                 if self.asking {
                     let o = out.texts(["chess:wQ", "chess:wN"]);
                     out.head.ask = Some(Ask { question: "Promote to?".into(), options: o });
@@ -317,6 +319,7 @@ fn every_block_of_a_view_is_drawn_and_tab_moves_the_focus() {
     assert!(!s.contains("[n] Go to"), "n is the preview's own key, not the button's: {s}");
     assert!(s.contains("Name") && s.contains("Tern 0"), "table: {s}");
     assert!(s.contains("♞") && s.contains("♚") && s.contains(" a "), "grid with labels: {s}");
+    assert!(s.contains("a3→b1"), "the arrow by its labels: {s}");
     // The table, the grid and the buttons can have the focus; fields cannot.
     assert_eq!(v.order, vec![102, 104, 105]);
     assert_eq!(v.focus, Some(102));
@@ -641,6 +644,22 @@ fn row_of_counts_the_open_nodes_above() {
 }
 
 #[test]
+fn a_tinted_square_and_arrow_are_drawn_in_their_colours() {
+    let mut v = viewer("mixed", Files::default());
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+    term.draw(|f| v.draw(f, &Theme::default())).unwrap();
+    let b = term.backend().buffer();
+    let green = sty(&Theme::default().git_added).fg.unwrap();
+    let arrow = b.content.iter().find(|c| c.symbol() == "→").expect("an arrow");
+    assert_eq!(arrow.fg, green);
+    // The red square b2: its background is neither square colour of the board.
+    let a = (0..30).flat_map(|y| (0..100).map(move |x| (x, y))).find(|&(x, y)| b[(x, y)].symbol() == "♞").unwrap();
+    let (x, y) = (a.0 + 3, a.1 + 1);
+    let bg = b[(x, y)].bg;
+    assert!(bg != Color::Rgb(0xf0, 0xd9, 0xb5) && bg != Color::Rgb(0xb5, 0x88, 0x63) && bg != Color::Reset, "{bg:?}");
+}
+
+#[test]
 fn a_failing_fetch_far_down_a_text_does_not_walk_the_lines_above() {
     let mut v = viewer("hang", Files::default());
     // Before the fix this walked 2^62 lines; now the draw is one screen's work.
@@ -717,6 +736,39 @@ fn symbols_of_known_families_are_drawn_and_others_as_their_code() {
 }
 
 #[test]
+fn text_has_the_viewers_keys_go_to_line_numbers_wrap_pager_and_edit() {
+    let mut v = viewer("text", Files::default());
+    screen(&mut v, 80, 12);
+    for k in "g40".chars() {
+        v.key(ch(k), None);
+    }
+    let s = screen(&mut v, 80, 12);
+    assert!(s.contains("Go to line: 40"), "{s}");
+    v.key(key(KeyCode::Enter), None);
+    assert_eq!(v.states[&1].cursor, 39);
+    let s = screen(&mut v, 80, 12);
+    assert!(s.contains("40 fn burn_39"), "{s}");
+    v.key(ch('l'), None);
+    let s = screen(&mut v, 80, 12);
+    assert!(s.contains("║fn burn_") && !s.contains("40 fn burn_39"), "numbers off: {s}");
+    v.key(ch('w'), None);
+    assert_eq!(v.states[&1].wrap, Some(true));
+    // No file on disk behind this one: said, nothing run.
+    assert_eq!(v.key(ch('p'), None), Outcome::Stay);
+    assert!(v.said.is_some());
+
+    let d = scratch("text-keys");
+    let p = d.join("notes.txt");
+    std::fs::write(&p, "fuel\n").unwrap();
+    let mut v = viewer("text", Files::path(&p));
+    screen(&mut v, 80, 12);
+    assert!(v.text_focused());
+    assert_eq!(v.key(ch('p'), None), Outcome::Pager(p.clone()));
+    assert_eq!(v.key(key(KeyCode::F(4)), Some(Action::Edit)), Outcome::Edit(p.clone(), Action::Edit));
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
 fn a_proposed_change_is_shown_with_compare_and_saved_or_discarded() {
     let d = scratch("propose");
     let p = d.join("a.txt");
@@ -762,5 +814,46 @@ fn a_proposed_change_is_shown_with_compare_and_saved_or_discarded() {
     assert_eq!(v.said().as_deref(), Some(coxswain_core::t!("propose.changed").as_str()));
     assert!(events().contains(&"decided(false)".to_string()));
     assert_eq!(std::fs::read(&p).unwrap(), b"hello again\n");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_new_file_from_a_file_inside_an_archive_asks_where_it_goes() {
+    let d = scratch("propose-zip");
+    let a = d.join("a.txt");
+    std::fs::write(&a, "hello\n").unwrap();
+    let zip = d.join("a.zip");
+    coxswain_core::archive::create(&zip, std::slice::from_ref(&a)).unwrap();
+    std::fs::remove_file(&a).unwrap();
+    std::fs::create_dir_all(d.join("out")).unwrap();
+    let mut v = viewer("mixed", Files::path(zip.join("a.txt")));
+    // Beside the archive.
+    v.send(Event::Press("line", None));
+    assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Stay);
+    assert!(screen(&mut v, 130, 30).contains("Save where?"));
+    assert_eq!(v.key(ch('b'), None), Outcome::Saved);
+    assert_eq!(std::fs::read(d.join("line.txt")).unwrap(), PROPOSED);
+    // A folder typed.
+    v.send(Event::Press("line", None));
+    v.key(key(KeyCode::F(2)), None);
+    v.key(ch('f'), None);
+    for c in d.join("out").to_string_lossy().chars() {
+        v.key(ch(c), None);
+    }
+    assert_eq!(v.key(key(KeyCode::Enter), None), Outcome::Saved);
+    assert_eq!(std::fs::read(d.join("out/line.txt")).unwrap(), PROPOSED);
+    // Inside the archive.
+    v.send(Event::Press("line", None));
+    v.key(key(KeyCode::F(2)), None);
+    v.key(ch('i'), None);
+    assert_eq!(coxswain_core::archive::head(&zip.join("line.txt"), 100).unwrap().0, PROPOSED);
+    // Esc while asking goes back to the difference, nothing written.
+    v.send(Event::Press("line", None));
+    v.key(key(KeyCode::F(2)), None);
+    v.key(key(KeyCode::Esc), None);
+    assert!(v.modal());
+    v.key(key(KeyCode::Esc), None);
+    assert!(!v.modal());
+    assert!(!d.join("line (2).txt").exists());
     let _ = std::fs::remove_dir_all(d);
 }

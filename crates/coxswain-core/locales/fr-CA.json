@@ -609,6 +609,7 @@
  "feature.preview_documents.a2": "L’ancien format .doc a besoin de LibreOffice : installez-le, pour que soffice soit trouvé, ou laissez son conteneur (l’image de Gotenberg) faire l’aperçu; la première exécution la télécharge après un clic.",
  "feature.preview_documents.q1": "Pourquoi l’EPUB ne montre-t-il que le premier chapitre?",
  "feature.preview_documents.q2": "Pourquoi un fichier .doc (pas .docx) n’est-il pas affiché?",
+ "feature.preview_documents.try5": "Application terminal : {view} sur un PDF ouvre ses pages en plein écran. L’onglet Images dessine chaque page, l’onglet Texte en donne les mots; Gauche et Droite tournent la page, et Aller à la page est dans {action_menu}.",
  "feature.preview_documents.what": "Affiche PDF, fichiers Word, livres numériques, notebooks, courriels, AsciiDoc, Typst, PostScript, agendas et contacts dans le volet d’aperçu.",
  "feature.preview_media.a1": "La vue web n’a pas le codec. Avec ffmpeg (installé ou son image), l’aperçu en montre plutôt une image, et Convertir vidéo ou audio → En MP4 en fait une copie lisible. Sous Linux, les greffons GStreamer (gst-plugins-good, gst-plugins-bad, gst-libav) ajoutent des codecs; {open} la lit dans votre lecteur multimédia.",
  "feature.preview_media.a2": "Coxswain copie ce seul fichier dans son dossier de cache et prévisualise la copie; le coup d’œil suivant la remplace. Les fichiers de plus de 256 Mo ne sont pas copiés juste pour un coup d’œil.",

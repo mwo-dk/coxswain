@@ -126,6 +126,11 @@ impl Viewer {
         v
     }
 
+    /// The question on the info line of a proposed change, asked anew (where to save it).
+    pub fn set_ask(&mut self, ask: String) {
+        self.ask = Some(ask);
+    }
+
     /// Looking for the next difference: the screen is drawn more often until it is found.
     pub fn busy(&self) -> bool {
         self.seeking.is_some()

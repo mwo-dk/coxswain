@@ -147,6 +147,7 @@
       proposal: {
         id: opened.id,
         nonce: r.nonce,
+        archived: r.archived ?? null,
         ask: t("propose.ask", { who, summary: r.summary }),
         name: r.new_file ? `${r.name} ${t("propose.new_side")}` : `${r.name} ✎`,
         done: decided,

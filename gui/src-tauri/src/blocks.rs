@@ -10,7 +10,7 @@ use coxswain_core::preview::{
     Stop, Target, Text, Want,
 };
 use coxswain_core::config::{Key, KeyCode};
-use coxswain_core::preview::propose;
+use coxswain_core::preview::{place, propose};
 use coxswain_core::preview_keys;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -253,12 +253,12 @@ impl Out<'_, '_> {
             Block::Timeline { steps, current } => json!({ "type": "timeline", "count": count(*steps), "current": current }),
             Block::Grid { on, columns, rows, cells, column_labels, row_labels, arrows } => {
                 let (columns, rows) = (*columns.min(&64), *rows.min(&64));
-                let cells: Vec<Value> = part(&a.cells, cells).iter().take((columns * rows).min(MAX_CELLS) as usize).map(|c| json!([self.text(&c.symbol), c.marks.0])).collect();
+                let cells: Vec<Value> = part(&a.cells, cells).iter().take((columns * rows).min(MAX_CELLS) as usize).map(|c| json!([self.text(&c.symbol), c.marks.0, tint(c.tint)])).collect();
                 let labels = |r: &Range<u32>, n: u32| if r.len() == n as usize { self.texts(r) } else { vec![] };
                 json!({
                     "type": "grid", "points": *on == GridOn::Points, "columns": columns, "rows": rows, "cells": cells,
                     "column_labels": labels(column_labels, columns), "row_labels": labels(row_labels, rows),
-                    "arrows": part(&a.arrows, arrows).iter().take(MAX_WHOLE).filter(|((c0, r0), (c1, r1))| *c0.max(c1) < columns && *r0.max(r1) < rows).map(|(f, t)| [f.0, f.1, t.0, t.1]).collect::<Vec<_>>(),
+                    "arrows": part(&a.arrows, arrows).iter().take(MAX_WHOLE).filter(|w| w.from.0.max(w.to.0) < columns && w.from.1.max(w.to.1) < rows).map(|w| json!([w.from.0, w.from.1, w.to.0, w.to.1, tint(w.tint)])).collect::<Vec<_>>(),
                 })
             }
             Block::Buttons { buttons } => json!({
@@ -273,7 +273,19 @@ impl Out<'_, '_> {
             Block::Media { file, range, mime, alt } => {
                 let mime = self.texted(*mime);
                 match self.range(id, *file, range) {
-                    Some((start, end)) if media_type(&mime) => json!({ "type": "media", "start": start, "end": end, "mime": mime, "alt": self.texted(*alt) }),
+                    Some((start, end)) if media_type(&mime) => {
+                        let mut o = json!({ "type": "media", "start": start, "end": end, "mime": mime, "alt": self.texted(*alt) });
+                        // A whole file on disk goes to the app's own viewer as the panels' files do,
+                        // by its path, read by ranges: never copied into the page (a PDF of 1 GB).
+                        // The PDF viewer's frame is not sandboxed: only for a file that is a PDF.
+                        if let Some(p::Source::Path(path)) = self.files.source(*file).filter(|_| start == 0 && self.files.size(*file).ok() == Some(end))
+                            && let Some(name) = path.to_str()
+                            && (mime != "application/pdf" || coxswain_core::viewers::detect_any(&path) == "pdf")
+                        {
+                            o["path"] = name.into();
+                        }
+                        o
+                    }
                     _ => json!({ "type": "note", "lines": [[{ "t": self.texted(*alt), "r": "dim" }]] }),
                 }
             }
@@ -323,6 +335,17 @@ fn picture_type(m: &str) -> bool {
 /// Media the app's own viewers show.
 fn media_type(m: &str) -> bool {
     picture_type(m) || m == "application/pdf" || ["audio/", "video/", "font/"].iter().any(|p| m.starts_with(p) && m.len() > p.len() && m.bytes().all(|b| b.is_ascii_alphanumeric() || b"/+-.".contains(&b)))
+}
+
+/// A tint by its name, as the page's `tintClass` reads it; none for no colour.
+fn tint(t: p::Tint) -> Value {
+    match t {
+        p::Tint::None => Value::Null,
+        p::Tint::Green => "green".into(),
+        p::Tint::Red => "red".into(),
+        p::Tint::Yellow => "yellow".into(),
+        p::Tint::Blue => "blue".into(),
+    }
 }
 
 fn role(r: p::Role) -> String {
@@ -498,7 +521,9 @@ impl<P: Preview> Open<P> {
         match staged {
             Ok(s) => {
                 self.nonce += 1;
-                let v = json!({ "next": "propose", "nonce": self.nonce, "summary": shown(&pr.summary), "old": s.old, "new": s.new, "name": shown(&s.name()), "new_file": s.is_new() });
+                // A new file from a file inside an archive: Save asks where it goes.
+                let archived = s.archived().filter(|_| s.is_new()).map(|a| json!({ "archive": shown(&a.archive.file_name().unwrap_or_default().to_string_lossy()), "writable": a.writable }));
+                let v = json!({ "next": "propose", "nonce": self.nonce, "summary": shown(&pr.summary), "old": s.old, "new": s.new, "name": shown(&s.name()), "new_file": s.is_new(), "archived": archived });
                 self.staged = Some((self.nonce, s));
                 v
             }
@@ -520,13 +545,13 @@ impl<P: Preview> Open<P> {
 
     /// Save or Discard of the change proposed: `{ next, view?, said }`, and the record for Undo.
     /// `nonce`: the proposal the user was shown; another one is never saved in its place.
-    fn decide(&mut self, save: bool, nonce: u64, now: Instant) -> (Value, Option<coxswain_core::undo::Record>) {
+    fn decide(&mut self, save: bool, nonce: u64, to: &place::Place, now: Instant) -> (Value, Option<coxswain_core::undo::Record>) {
         if self.staged.as_ref().is_none_or(|(n, _)| *n != nonce) {
             return (json!({ "next": "same", "said": coxswain_core::t!("propose.gone") }), None);
         }
         let Some((_, s)) = self.staged.take() else { return (json!({ "next": "same" }), None) };
         let (said, record) = if save {
-            match s.save() {
+            match s.save_to(to) {
                 Ok(done) => {
                     // The session's own change is what it reads from now on.
                     if let Some(seen) = done.seen {
@@ -711,12 +736,32 @@ pub async fn preview_fetch(id: u64, block: u32, revision: u32, want: Wants, redr
     crate::blocking(move || o.lock().unwrap_or_else(|e| e.into_inner()).fetch(block, revision, want, redraw.unwrap_or(false), Instant::now())).await
 }
 
+/// Where a new file from a file inside an archive goes: `"beside"`, `{ "folder": path }`
+/// (typed: `~` is home) or `"inside"`.
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Where {
+    Beside,
+    Folder(String),
+    Inside,
+}
+
+impl Where {
+    fn into_place(self) -> place::Place {
+        match self {
+            Where::Beside => place::Place::Beside,
+            Where::Folder(d) => place::Place::Folder(PathBuf::from(d)),
+            Where::Inside => place::Place::Inside,
+        }
+    }
+}
+
 /// Save (`save`) or Discard of the change the session proposed: `{ next, view?, said, undo? }`;
 /// a change saved goes into Undo (`undo`: its label).
 #[tauri::command]
-pub async fn preview_decide(id: u64, save: bool, nonce: u64, ctx: tauri::State<'_, crate::Ctx>) -> Res<Value> {
+pub async fn preview_decide(id: u64, save: bool, nonce: u64, place: Option<Where>, ctx: tauri::State<'_, crate::Ctx>) -> Res<Value> {
     let o = get(id)?;
-    let (mut v, record) = crate::blocking(move || Ok(o.lock().unwrap_or_else(|e| e.into_inner()).decide(save, nonce, Instant::now()))).await?;
+    let (mut v, record) = crate::blocking(move || Ok(o.lock().unwrap_or_else(|e| e.into_inner()).decide(save, nonce, &place.map(Where::into_place).unwrap_or(place::Place::Beside), Instant::now()))).await?;
     if let Some(r) = record.filter(|r| !r.is_empty()) {
         v["undo"] = r.label().into();
         ctx.undo.lock().map_err(|e| e.to_string())?.push(r);
@@ -771,7 +816,7 @@ mod tests {
             out.block(9, 0, Block::Tabs { labels, children: 0..9, shown: 0 });
             out.block(1, 0, Block::Note { lines: note..note + 1 });
             out.block(2, 3, Block::Timeline { steps: Count::Exact(10), current: self.at });
-            out.cells.extend([Cell { symbol: "chess:wN".into(), marks: Marks::SELECTED }, Cell::default()]);
+            out.cells.extend([Cell { symbol: "chess:wN".into(), marks: Marks::SELECTED, tint: p::Tint::Green }, Cell::default()]);
             out.block(3, 0, Block::Grid { on: GridOn::Cells, columns: 1, rows: 1, cells: 0..2, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 });
             out.buttons.push(Button { id: "go".into(), label: "Go".into(), key: "Left".into(), enabled: true, prompt: "".into() });
             out.block(4, 0, Block::Buttons { buttons: 0..1 });
@@ -811,14 +856,14 @@ mod tests {
         let n = r["nonce"].as_u64().unwrap();
         // A second proposal while the first is shown is refused; a stale number saves nothing.
         assert!(o.event(Ev::Press("edit".into(), None), Instant::now()).is_err());
-        let (_, undo) = o.decide(true, n + 1, Instant::now());
+        let (_, undo) = o.decide(true, n + 1, &place::Place::Beside, Instant::now());
         assert!(undo.is_none());
         assert_eq!(std::fs::read(&d.0).unwrap(), b"0123456789");
-        let (r, undo) = o.decide(false, n, Instant::now());
+        let (r, undo) = o.decide(false, n, &place::Place::Beside, Instant::now());
         assert!(undo.is_none() && r["said"].is_string());
         assert_eq!(std::fs::read(&d.0).unwrap(), b"0123456789");
         let r = o.event(Ev::Press("edit".into(), None), Instant::now()).unwrap();
-        let (_, undo) = o.decide(true, r["nonce"].as_u64().unwrap(), Instant::now());
+        let (_, undo) = o.decide(true, r["nonce"].as_u64().unwrap(), &place::Place::Beside, Instant::now());
         assert_eq!(std::fs::read(&d.0).unwrap(), b"ABC3456789");
         // Closed with a change still proposed (after its own change saved): the copy kept aside goes.
         let r = o.event(Ev::Press("edit".into(), None), Instant::now()).unwrap();
@@ -827,6 +872,15 @@ mod tests {
         assert!(!kept.exists());
         assert_eq!(undo.unwrap().undo(|_| {}).done, 1);
         assert_eq!(std::fs::read(&d.0).unwrap(), b"0123456789");
+    }
+
+    #[test]
+    fn the_page_names_where_a_new_file_goes_as_beside_a_folder_or_inside() {
+        let at = |v: Value| serde_json::from_value::<Where>(v).unwrap().into_place();
+        assert_eq!(at(json!("beside")), place::Place::Beside);
+        assert_eq!(at(json!("inside")), place::Place::Inside);
+        assert_eq!(at(json!({ "folder": "~/games" })), place::Place::Folder("~/games".into()));
+        assert!(serde_json::from_value::<Where>(json!("over")).is_err());
     }
 
     /// The file is removed when dropped.
@@ -856,6 +910,7 @@ mod tests {
         assert_eq!(b[0]["children"], json!([1, 2, 3, 4, 5, 6, 7]), "only later blocks, each once");
         assert_eq!(b[1]["lines"][0][1], json!({ "t": "<b>x</b>", "r": "link", "l": "https://example.org" }));
         assert_eq!(b[3]["cells"].as_array().unwrap().len(), 1, "at most columns x rows");
+        assert_eq!(b[3]["cells"][0], json!(["chess:wN", 1, "green"]), "a cell's symbol, marks and tint");
         assert_eq!(b[4]["buttons"][0]["key"], Value::Null, "a key of the preview's own is not the button's");
         assert_eq!(b[5]["source"], Value::Null, "no SVG from a session");
         assert_eq!(b[5]["alt"], "", "a text out of range is empty");

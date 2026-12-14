@@ -42,3 +42,8 @@ candle-core = { path = "vendor/candle-core" }
 # system. vendor/drag is 2.1.1 with gtk, gdk and gdkx11 0.19 and nothing else changed. Drop this
 # when drag moves to gtk 0.19.
 drag = { path = "vendor/drag" }
+# shortcut: patched parquet without chrono until apache/arrow-rs#12345 is released; then drop the patch.
+# vendor/parquet is parquet 60.2.0 with that pull request's src/record/api.rs (dates and timestamps
+# formatted by plain arithmetic) and chrono moved to its dev-dependencies, as upstream; its tests,
+# benches and examples are left out. It does not reach `cargo install coxswain` from crates.io.
+parquet = { path = "vendor/parquet" }

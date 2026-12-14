@@ -175,16 +175,41 @@ mod tests {
         std::fs::remove_dir_all(&d).unwrap();
     }
 
-    /// An archive of `files` (name, bytes), each in stored blocks of 1000 bytes.
-    /// Held by the tests that unpack archives: the archives kept (`KEPT`) are counted over all
-    /// of them, so one test's eviction must not meet another's archives.
-    static UNPACKING: Mutex<()> = Mutex::new(());
+    /// The tests that unpack archives take `archive`'s lock: the archives kept (`KEPT`) are
+    /// counted over all of them, and `archive::clean_up` (in tests that hold it) empties this
+    /// run's `cbv` folder, so none may run beside another.
+    fn unpacking() -> std::sync::MutexGuard<'static, ()> {
+        crate::archive::tests::nested_alone()
+    }
+
+    /// What unpacks `.cbv` archives and what empties their folder (`archive::clean_up`, in the
+    /// archive tests) wait for one another: one lock.
+    #[test]
+    fn unpacking_and_the_archive_clean_up_share_one_lock() {
+        let got = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mine = unpacking();
+        let t = {
+            let got = got.clone();
+            std::thread::spawn(move || {
+                let _alone = crate::archive::tests::nested_alone();
+                got.store(true, std::sync::atomic::Ordering::SeqCst);
+            })
+        };
+        for _ in 0..10_000 {
+            std::thread::yield_now();
+        }
+        assert!(!got.load(std::sync::atomic::Ordering::SeqCst), "taken while unpacking holds it");
+        drop(mine);
+        t.join().unwrap();
+        assert!(got.load(std::sync::atomic::Ordering::SeqCst));
+    }
 
     /// The ChessBase test database (`cbh-test/Games.*`).
     fn test_base() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("src/chess/cbh-test/Games.cbh")
     }
 
+    /// An archive of `files` (name, bytes), each in stored blocks of 1000 bytes.
     fn archive(files: &[(String, Vec<u8>)]) -> Vec<u8> {
         let rec = 173usize;
         let mut out = vec![8u8, 0, files.len() as u8, 0, rec as u8, 0, 3, 0];
@@ -218,7 +243,7 @@ mod tests {
     /// and each opens from its own files.
     #[test]
     fn every_database_of_an_archive_is_read() {
-        let _one = UNPACKING.lock().unwrap_or_else(|e| e.into_inner());
+        let _one = unpacking();
         let d = std::env::temp_dir().join(format!("coxswain-cbv-two-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let mut files: Vec<(String, Vec<u8>)> = vec![];
@@ -245,7 +270,7 @@ mod tests {
     /// `.ini` and `.pgi`) opens as the PGN file: the table, a game, its positions, Find's line.
     #[test]
     fn an_archive_of_a_pgn_database_opens_as_it() {
-        let _one = UNPACKING.lock().unwrap_or_else(|e| e.into_inner());
+        let _one = unpacking();
         let d = std::env::temp_dir().join(format!("coxswain-cbv-pgn-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let pgn = "[White \"Morphy, Paul\"]\n[Black \"Anderssen, Adolf\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 1-0\n\n[White \"Tal, Mikhail\"]\n[Black \"Botvinnik, Mikhail\"]\n[Result \"0-1\"]\n\n1. d4 Nf6 0-1\n";
@@ -274,7 +299,7 @@ mod tests {
     /// it) opens as the database: the table, a game, Find's line; the archive is left as it was.
     #[test]
     fn an_archive_opens_as_its_database() {
-        let _one = UNPACKING.lock().unwrap_or_else(|e| e.into_inner());
+        let _one = unpacking();
         let d = std::env::temp_dir().join(format!("coxswain-cbv-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let cbh = test_base();

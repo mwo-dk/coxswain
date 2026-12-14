@@ -65,10 +65,19 @@ says how, in both apps.
 | **S** | Sort a table or tree by the next column; again the other way |
 | **/** | Filter a table or text: type, then **Enter** |
 | **N** / **Shift+N** | The next or the previous row or line that matches |
+| **G** | In text: go to a line (its number is typed on the line above the key line) |
+| **L** | In text: line numbers on or off |
+| **W** | In text: wrap long lines on or off |
+| **P** | The file in your pager (`$PAGER`, else `less`), as the built-in viewer hands it over |
+| **F4** | The file in your editor (the Edit key; **Shift+F4** the built-in editor); the preview is there again when it ends |
 | **Esc** | Close (on a question: answer none) |
 | **F1** | *This preview*: these keys and the preview's buttons |
 | **Shift+F10** | The preview's buttons |
 | **F9** | The preview's buttons, then every command |
+
+**G**, **L**, **W**, **P** and **F4** are the built-in viewer's keys: a text that moves to the
+blocks keeps them. **P** and **F4** need the preview's file to be one on disk; otherwise the
+status line says the preview has none.
 
 These keys are the preview's own. A button may suggest a key of its own; it gets it only when
 the key is none of these and none of the app's own keys (**F1**, **F9**, **Shift+F10**, **F10**).
@@ -78,7 +87,8 @@ the key is none of these and none of the app's own keys (**F1**, **F9**, **Shift
 A preview's buttons are in the preview itself, and in two menus while it is open, so none is
 reached only by a key:
 
-- **Shift+F10** lists them, each with its key, under the title *This preview*.
+- **Shift+F10** lists them, each with its key, under the title *This preview*, then **G**,
+  **L** and **W** while a text has the focus, and **P** and **F4** when the file is on disk.
 - **F9** lists them first, then every command.
 - **F1** opens *This preview*: the keys above under *Keys*, the buttons under *Buttons*, and
   *About previews in blocks*, which opens this feature in F1 → Features. **Enter** on a line
@@ -154,8 +164,8 @@ carry its name. **F1** in the preview lists them with their keys, beside the pre
 
 #### Why does a button show no key?
 
-The key it suggests is taken: by the preview (**S**, **N**, **/**, the arrows, **Tab**,
-**Enter**, **Esc**) or by the app. Press it from **Shift+F10**, **F9** or **F1** instead, or
+The key it suggests is taken: by the preview (**S**, **N**, **/**, **G**, **L**, **W**, **P**,
+the arrows, **Tab**, **Enter**, **Esc**) or by the app (the function keys). Press it from **Shift+F10**, **F9** or **F1** instead, or
 move to it with **Tab** and the arrows and press **Enter**.
 
 #### Why does a picture look coarse in the terminal app?

@@ -12,6 +12,7 @@ difference in [Compare](../files/compare-files.md), and writes only when you cho
 
 - [What a preview may propose](#what-a-preview-may-propose)
 - [Save or Discard](#save-or-discard)
+- [A file inside an archive](#a-file-inside-an-archive)
 - [What Save checks](#what-save-checks)
 - [Undo](#undo)
 - [When a change is refused](#when-a-change-is-refused)
@@ -60,6 +61,22 @@ changed*. Either way the preview hears what you chose and goes on.
 While a change waits for Save or Discard, the preview can do nothing else: no second change can
 take the place of the one you are reading.
 
+## A file inside an archive
+
+A file shown from inside an archive (a `.zip`, a `.7z`, …) is never changed: a change to it is
+refused before anything is fetched. A new file made from it (a line saved from a games file in a
+zip) is saved where you say, as saving a game's line always was:
+
+| Where | Terminal app | Desktop app |
+|---|---|---|
+| Beside the archive (the default) | **F2**, then **b** or **Enter** | *Beside games.zip*, then **Save** |
+| Another folder | **F2**, then **f**, type the folder (`~` is your home folder), **Enter** | *Another folder*, type it, then **Save** |
+| Inside the archive, next to the file | **F2**, then **i** (only when the archive can be written) | *Inside games.zip* (only then), then **Save** |
+
+**Esc** while it asks goes back to the difference. A file saved beside the archive or in a folder
+goes into Undo; one saved inside the archive does not (text only, as the archive's other
+changes). A taken name gets the next free one, inside the archive too.
+
 ## What Save checks
 
 - **The file is the one the preview read.** Save writes only over the very file the preview
@@ -101,6 +118,7 @@ reach it (it is pushed out of the history, or the app ends).
 | *Not enough room on the disk for the change* | The change does not fit, on the file's disk or where it is kept aside |
 | *The change is larger than a preview may propose* | Over 64 MiB, or four times the file's size |
 | *A link*, *Not yours*, *Read only* | The file cannot be written anew here (above) |
+| *A file inside an archive cannot be changed here* | Only a new file can be made from a file inside an archive ([above](#a-file-inside-an-archive)) |
 
 ## Questions
 

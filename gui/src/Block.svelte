@@ -6,8 +6,8 @@
   import Rows from "./Rows.svelte";
   import Block from "./Block.svelte";
   import { t } from "./i18n.svelte.js";
-  import { keyString } from "./lib.js";
-  import { CHUNK, chunksFor, keyAct, nextSort, symbol, markClasses, countText, treeList, hexLines, unbase64 } from "./blocks.js";
+  import { keyString, convertFileSrc } from "./lib.js";
+  import { CHUNK, chunksFor, keyAct, tintClass, nextSort, symbol, markClasses, countText, treeList, hexLines, unbase64 } from "./blocks.js";
 
   /** `depth`: how deep in containers and pages; past `MAX_DEPTH` nothing more is drawn. */
   let { view, index, ctx, depth = 0 } = $props();
@@ -159,7 +159,12 @@
     const src = b.type === "picture" ? b.source : b.type === "media" ? { file: [b.start, b.end], mime: b.mime } : null;
     if (!src) return;
     const s = st;
-    if (src.file) {
+    if (src.file && b.path) {
+      // A whole file on disk: the app's file protocol serves it, by ranges, as to the panels.
+      if (s.url) return;
+      s.url = `${convertFileSrc(b.path)}${b.mime === "application/pdf" ? "#zoom=page-width" : ""}`;
+      version++;
+    } else if (src.file) {
       if (s.asked.has("file")) return;
       s.asked.set("file", 1);
       ctx.fetch(b.id, b.revision, { bytes: src.file }).then((r) => {
@@ -384,14 +389,14 @@
           {#each Array.from({ length: b.columns }) as _, c (c)}
             {@const x = b.cells[r * b.columns + c]}
             {@const s = symbol(x?.[0])}
-            <button class="gcell {markClasses(x?.[1] ?? 0)}" style:grid-row={r + 1 + gy} style:grid-column={c + 1 + gx} class:dark={!b.points && (r + c) % 2 === 1} class:cur={cell[0] === c && cell[1] === r} tabindex="-1" aria-label={x?.[0] ?? ""} onclick={(ev) => (el.focus(), (cell = [c, r]), ctx.pick(b.id, { cell: [c, r] }, ev.currentTarget))}><span class={s.cls}>{s.text}</span></button>
+            <button class="gcell {markClasses(x?.[1] ?? 0)} {tintClass(x?.[2])}" style:grid-row={r + 1 + gy} style:grid-column={c + 1 + gx} class:dark={!b.points && (r + c) % 2 === 1} class:cur={cell[0] === c && cell[1] === r} tabindex="-1" aria-label={x?.[0] ?? ""} onclick={(ev) => (el.focus(), (cell = [c, r]), ctx.pick(b.id, { cell: [c, r] }, ev.currentTarget))}><span class={s.cls}>{s.text}</span></button>
           {/each}
         {/each}
         {#if b.arrows.length}
           <!-- Over the cells: placed in the grid's own tracks, past the labels. -->
           <svg class="arrows" viewBox="0 0 {b.columns} {b.rows}" preserveAspectRatio="none" aria-hidden="true"
             style:grid-column="{1 + gx} / span {b.columns}" style:grid-row="{1 + gy} / span {b.rows}">
-            {#each b.arrows as [c0, r0, c1, r1], i (i)}<line x1={c0 + 0.5} y1={r0 + 0.5} x2={c1 + 0.5} y2={r1 + 0.5} />{/each}
+            {#each b.arrows as [c0, r0, c1, r1, tint], i (i)}<line class={tintClass(tint)} x1={c0 + 0.5} y1={r0 + 0.5} x2={c1 + 0.5} y2={r1 + 0.5} />{/each}
           </svg>
         {/if}
       </div>
@@ -425,6 +430,8 @@
       {:else if b.mime.startsWith("image/")}<img src={url} alt={b.alt} />
       {:else if b.mime.startsWith("audio/")}<audio src={url} controls aria-label={b.alt}></audio>
       {:else if b.mime.startsWith("video/")}<!-- svelte-ignore a11y_media_has_caption --><video src={url} controls aria-label={b.alt}></video>
+      <!-- The platform's own PDF viewer, as for any PDF the panels show: its file, not a copy. -->
+      {:else if b.mime === "application/pdf" && b.path}<iframe class="pdf" src={url} title={b.alt}></iframe>
       {:else if b.mime === "application/pdf"}<iframe src={url} title={b.alt} sandbox=""></iframe>
       {:else}<p class="more">{b.alt}</p>{/if}
     {:else if b.type === "tabs"}
@@ -478,6 +485,16 @@
   .gcell.alert { color: var(--st-red); }
   .glabel { display: flex; align-items: center; justify-content: center; color: var(--hidden-fg); font-size: 0.8em; padding: 0 0.3em; }
   .arrows { pointer-events: none; width: 100%; height: 100%; stroke: var(--accent-bg); stroke-width: 0.08; opacity: 0.8; }
+  /* A colour the file's author drew (a PGN's [%csl] squares and [%cal] arrows), in the theme's
+     colours: under the cell, or the arrow's own. */
+  .gcell.tint-green { background: color-mix(in srgb, var(--git-added-fg) 45%, transparent); }
+  .gcell.tint-red { background: color-mix(in srgb, var(--st-red) 45%, transparent); }
+  .gcell.tint-yellow { background: color-mix(in srgb, var(--st-yellow) 45%, transparent); }
+  .gcell.tint-blue { background: color-mix(in srgb, var(--directory-fg) 45%, transparent); }
+  .arrows .tint-green { stroke: var(--git-added-fg); }
+  .arrows .tint-red { stroke: var(--st-red); }
+  .arrows .tint-yellow { stroke: var(--st-yellow); }
+  .arrows .tint-blue { stroke: var(--directory-fg); }
   .piece, .stone { font-size: 1.6em; line-height: 1; }
   .code { font-size: 0.85em; }
   .hit { background: color-mix(in srgb, var(--search-hit-fg) 30%, transparent); }
@@ -493,6 +510,7 @@
   .part { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
   img, video, iframe { max-width: 100%; }
   iframe { flex: 1; border: 0; }
+  iframe.pdf { width: 100%; min-height: 60vh; }
   .link { all: unset; cursor: pointer; text-decoration: underline; }
   .r-heading, .r-strong { font-weight: bold; }
   .r-emphasis { font-style: italic; }

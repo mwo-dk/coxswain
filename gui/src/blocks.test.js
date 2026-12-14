@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunksFor, CHUNK, keyAct, nextSort, buttonFor, isWeb, symbol, markClasses, treeList, hexLines, unbase64 } from "./blocks.js";
+import { chunksFor, CHUNK, keyAct, nextSort, buttonFor, tintClass, isWeb, symbol, markClasses, treeList, hexLines, unbase64 } from "./blocks.js";
 
 test("only the chunks around the screen are fetched, once", () => {
   assert.deepEqual(chunksFor(0, 30, 1_000_000, new Map()), [[0, CHUNK]]);
@@ -40,6 +40,8 @@ test("only web addresses open in the browser; symbols and marks", () => {
   assert.deepEqual(symbol("shogi:+R"), { text: "+R", cls: "code" }, "a family not known: its code");
   assert.deepEqual(symbol("Time: 10:30"), { text: "Time: 10:30", cls: "" }, "plain text with a colon stays whole");
   assert.equal(markClasses(1 | 16), "selected hit");
+  assert.equal(tintClass("green"), "tint-green");
+  assert.equal(tintClass("purple\" onclick=x"), "", "only the four named tints");
 });
 
 test("a tree's open branches make one list, without walking its roots", () => {
@@ -67,4 +69,18 @@ test("hex lines and base64", () => {
   const b = unbase64("AAEC/w==");
   assert.deepEqual([...b], [0, 1, 2, 255]);
   assert.deepEqual(hexLines(new TextEncoder().encode("AB\n"), 32), [["00000020", "41 42 0a", "AB."]]);
+});
+
+test("a new file from a file inside an archive is saved where the user chose", async () => {
+  const { whereChoices, placeFor } = await import("./blocks.js");
+  const rw = { archive: "games.zip", writable: true };
+  const ro = { archive: "games.7z", writable: false };
+  assert.deepEqual(whereChoices(null), []);
+  assert.deepEqual(whereChoices(rw), ["beside", "folder", "inside"]);
+  assert.deepEqual(whereChoices(ro), ["beside", "folder"], "inside hidden when it cannot be written");
+  assert.equal(placeFor(null, "inside", ""), null, "a file on the disk: no place");
+  assert.equal(placeFor(rw, "beside", ""), "beside");
+  assert.deepEqual(placeFor(rw, "folder", "~/games"), { folder: "~/games" });
+  assert.equal(placeFor(rw, "inside", ""), "inside");
+  assert.equal(placeFor(ro, "inside", ""), "beside", "never inside an archive that cannot be written");
 });

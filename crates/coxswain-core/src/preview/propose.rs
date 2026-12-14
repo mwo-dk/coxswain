@@ -25,7 +25,7 @@
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-use super::{Change, Error, Files, Proposal, Source, MAX_CHUNK};
+use super::{Change, Error, Files, Proposal, Source, MAX_CHUNK, place};
 use crate::pinned::{self, Kind as Entry};
 use crate::t;
 use crate::undo::{Kind, Record};
@@ -40,6 +40,9 @@ pub fn most(size: u64) -> u64 {
 pub struct Seen {
     path: PathBuf,
     stat: Option<pinned::Stat>,
+    /// The archive file 0 is inside (a path through it, or a copy taken out to show it): then
+    /// it is never changed, and a new file goes where the user says (`place`).
+    archived: Option<place::Archived>,
 }
 
 impl Seen {
@@ -48,7 +51,13 @@ impl Seen {
     pub fn of(files: &Files) -> Option<Seen> {
         let Some(Source::Path(path)) = files.source(0) else { return None };
         let stat = pinned::place(&path).and_then(|p| p.stat()).ok();
-        Some(Seen { path, stat })
+        let archived = place::archived(&path);
+        Some(Seen { path, stat, archived })
+    }
+
+    /// The archive file 0 is inside, if it is.
+    pub fn archived(&self) -> Option<&place::Archived> {
+        self.archived.as_ref()
     }
 
     pub fn path(&self) -> &Path {
@@ -108,6 +117,10 @@ fn folder_writable(seen: &Seen) -> Result<(), String> {
 /// Whether file 0 may be changed in place: a plain file of the user's, not read-only, with no
 /// second name and nothing a file written anew would lose.
 fn changeable(seen: &Seen) -> Result<pinned::Stat, String> {
+    // Inside an archive: what is on the disk is at most a copy taken out to be shown.
+    if seen.archived.is_some() {
+        return Err(no("propose.in_archive"));
+    }
     let s = seen.stat.ok_or_else(|| no("propose.gone"))?;
     match s.kind {
         Entry::File => {}
@@ -266,11 +279,16 @@ pub fn stage(seen: &Seen, proposal: &Proposal, fetch: impl FnMut(u64, &mut Vec<u
             if !plain_name(name) {
                 return Err(t!("propose.bad_name", "name" => crate::meaning::printable(name)));
             }
-            let dir = seen.path.parent().unwrap_or(Path::new("."));
-            if !may_write_in(dir) {
-                return Err(no("propose.no_write"));
+            // Inside an archive the user says where at Save: beside the archive by default.
+            if let Some(a) = &seen.archived {
+                (*len, a.archive.parent().unwrap_or(Path::new(".")).join(name))
+            } else {
+                let dir = seen.path.parent().unwrap_or(Path::new("."));
+                if !may_write_in(dir) {
+                    return Err(no("propose.no_write"));
+                }
+                (*len, dir.join(name))
             }
-            (*len, dir.join(name))
         }
         Change::Append(len) | Change::Whole(len) => {
             changeable(seen)?;
@@ -400,7 +418,28 @@ impl Staged {
     /// Save: a new file under a free name, or file 0 replaced while it is exactly as seen. The
     /// copy kept aside goes either way; what failed is said and nothing is half written.
     pub fn save(self) -> Result<Saved, String> {
-        let r = if self.is_new() { self.make() } else { self.replace() };
+        self.save_to(&place::Place::Beside)
+    }
+
+    /// The archive file 0 is inside: Save then asks where a new file goes.
+    pub fn archived(&self) -> Option<&place::Archived> {
+        self.seen.archived.as_ref()
+    }
+
+    /// Save, a new file made from a file inside an archive put where the user chose (`to`):
+    /// beside the archive, in a folder, or into the archive. Elsewhere `to` is not looked at.
+    pub fn save_to(self, to: &place::Place) -> Result<Saved, String> {
+        // A folder as typed: `~` is the home folder; empty or relative is refused, never Beside.
+        let typed = |dir: &Path| (!dir.as_os_str().to_string_lossy().trim().is_empty()).then(|| crate::fs::resolve(Path::new(""), &dir.to_string_lossy())).filter(|d| d.is_absolute() && d.is_dir());
+        let r = match (&self.seen.archived, to) {
+            (Some(_), place::Place::Folder(dir)) => match typed(dir) {
+                Some(dir) => self.make_in(&dir),
+                None => Err(no("chess.save_folder_bad")),
+            },
+            (Some(a), place::Place::Inside) if self.is_new() => self.inside(a),
+            _ if self.is_new() => self.make_in(self.target.parent().unwrap_or(Path::new("."))),
+            _ => self.replace(),
+        };
         // The new bytes kept aside are not needed any more; a replace keeps its `was` for Undo.
         let _ = std::fs::remove_file(&self.new);
         let _ = std::fs::remove_file(self.dir.join("none"));
@@ -417,8 +456,17 @@ impl Staged {
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 
-    fn make(&self) -> Result<Saved, String> {
-        let dir = self.target.parent().unwrap_or(Path::new("."));
+    /// Into the archive file 0 is inside, next to it there (text only): no Undo, as for an
+    /// archive's other changes.
+    fn inside(&self, a: &place::Archived) -> Result<Saved, String> {
+        let bytes = std::fs::read(&self.new).map_err(|e| e.to_string())?;
+        let name = self.target.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let made = place::write_new(a, &place::Place::Inside, &name, &bytes)?;
+        let said = t!("propose.made", "name" => crate::meaning::printable(&made));
+        Ok(Saved { said, path: a.archive.clone(), record: Record::new(Kind::New), seen: None })
+    }
+
+    fn make_in(&self, dir: &Path) -> Result<Saved, String> {
         let name = self.target.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let mut to = crate::fs::free_name(dir, &name);
         let tmp = crate::fs::beside(&to);
@@ -504,11 +552,11 @@ impl Staged {
         let pin = pinned::Pin { dir: place.dir_id(), file: id, sum: Some(sum) };
         // What the session reads from now on: the file written, as written; another file there
         // already (written over in this instant) leaves none, so the next Save refuses.
-        let seen = place.stat().ok().filter(|s| s.id.same_file(&id) && s.kind == Entry::File).map(|s| Seen { path: self.seen.path.clone(), stat: Some(s) });
+        let seen = place.stat().ok().filter(|s| s.id.same_file(&id) && s.kind == Entry::File).map(|s| Seen { path: self.seen.path.clone(), stat: Some(s), archived: None });
         let mut record = Record::new(Kind::Edit);
         record.done_pinned(&was, &self.seen.path, pin);
         let said = t!("propose.saved", "name" => crate::meaning::printable(&self.seen.path.file_name().unwrap_or_default().to_string_lossy()));
-        Ok(Saved { said, path: self.seen.path.clone(), record, seen: Some(seen.unwrap_or(Seen { path: self.seen.path.clone(), stat: None })) })
+        Ok(Saved { said, path: self.seen.path.clone(), record, seen: Some(seen.unwrap_or(Seen { path: self.seen.path.clone(), stat: None, archived: None })) })
     }
 }
 

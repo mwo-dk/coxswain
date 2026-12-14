@@ -10,14 +10,19 @@
 mod arena;
 mod files;
 mod host;
+#[cfg(feature = "documents")]
+mod pdf;
+pub mod place;
 pub mod propose;
 
 pub use arena::{
-    Arena, Ask, Block, Button, Cell, Got, GridOn, Head, Marks, Node, PictureSource, Placed, Region,
-    Role, Span, Text,
+    Arena, Arrow, Ask, Block, Button, Cell, Got, GridOn, Head, Marks, Node, PictureSource, Placed,
+    Region, Role, Span, Text, Tint,
 };
 pub use files::{Files, Reader, Source};
 pub use host::{Host, IDLE, Stop};
+#[cfg(feature = "documents")]
+pub use pdf::Pdf;
 
 use std::ops::Range;
 
@@ -318,6 +323,9 @@ pub trait Preview: Sized {
 pub enum Session {
     /// A preview not moved to the contract yet: the app draws it with its own code.
     Legacy(Legacy),
+    /// A PDF: the platform's viewer in the desktop app, pages in a pager in the terminal app.
+    #[cfg(feature = "documents")]
+    Pdf(Pdf),
     /// A file a plugin shows (`plugins::Live`): a sealed instance of the plugin, with caps.
     #[cfg(feature = "plugins")]
     Plugin(Box<crate::plugins::Live>),
@@ -376,6 +384,11 @@ impl Preview for Session {
         state: Option<&[u8]>,
     ) -> Result<(Self, Kind), Error> {
         // Each part of #1325 adds its kinds here, before the fallback.
+        #[cfg(feature = "documents")]
+        if kind == "pdf" {
+            let (s, k) = Pdf::open(files, kind, offer, state)?;
+            return Ok((Session::Pdf(s), k));
+        }
         #[cfg(feature = "plugins")]
         if crate::plugins::plugin_kind(kind).is_some() {
             let (s, k) = crate::plugins::Live::open(files, kind, offer, state)?;
@@ -385,6 +398,10 @@ impl Preview for Session {
         Ok((Session::Legacy(s), k))
     }
     fn open_text(files: Files, kind: &str) -> Result<Self, Error> {
+        #[cfg(feature = "documents")]
+        if kind == "pdf" {
+            return Pdf::open_text(files, kind).map(Session::Pdf);
+        }
         #[cfg(feature = "plugins")]
         if crate::plugins::plugin_kind(kind).is_some() {
             return crate::plugins::Live::open_text(files, kind).map(|s| Session::Plugin(Box::new(s)));
@@ -394,6 +411,8 @@ impl Preview for Session {
     fn event(&mut self, event: Event<'_>) -> Result<Next, Error> {
         match self {
             Session::Legacy(s) => s.event(event),
+            #[cfg(feature = "documents")]
+            Session::Pdf(s) => s.event(event),
             #[cfg(feature = "plugins")]
             Session::Plugin(s) => s.event(event),
         }
@@ -401,6 +420,8 @@ impl Preview for Session {
     fn view<'s>(&'s self, out: &mut Arena<'s>) {
         match self {
             Session::Legacy(s) => s.view(out),
+            #[cfg(feature = "documents")]
+            Session::Pdf(s) => s.view(out),
             #[cfg(feature = "plugins")]
             Session::Plugin(s) => s.view(out),
         }
@@ -408,6 +429,8 @@ impl Preview for Session {
     fn fetch(&mut self, block: u32, revision: u32, want: Want) -> Result<(), Error> {
         match self {
             Session::Legacy(s) => s.fetch(block, revision, want),
+            #[cfg(feature = "documents")]
+            Session::Pdf(s) => s.fetch(block, revision, want),
             #[cfg(feature = "plugins")]
             Session::Plugin(s) => s.fetch(block, revision, want),
         }
@@ -415,6 +438,8 @@ impl Preview for Session {
     fn chunk<'s>(&'s self, out: &mut Arena<'s>) {
         match self {
             Session::Legacy(s) => s.chunk(out),
+            #[cfg(feature = "documents")]
+            Session::Pdf(s) => s.chunk(out),
             #[cfg(feature = "plugins")]
             Session::Plugin(s) => s.chunk(out),
         }
@@ -422,6 +447,8 @@ impl Preview for Session {
     fn text(&mut self, cursor: u64, out: &mut String) -> Result<Option<u64>, Error> {
         match self {
             Session::Legacy(s) => s.text(cursor, out),
+            #[cfg(feature = "documents")]
+            Session::Pdf(s) => s.text(cursor, out),
             #[cfg(feature = "plugins")]
             Session::Plugin(s) => s.text(cursor, out),
         }
@@ -429,6 +456,8 @@ impl Preview for Session {
     fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
         match self {
             Session::Legacy(s) => s.proposed(offset, out),
+            #[cfg(feature = "documents")]
+            Session::Pdf(s) => s.proposed(offset, out),
             #[cfg(feature = "plugins")]
             Session::Plugin(s) => s.proposed(offset, out),
         }
@@ -436,6 +465,8 @@ impl Preview for Session {
     fn decided(&mut self, saved: bool) -> Result<Next, Error> {
         match self {
             Session::Legacy(s) => s.decided(saved),
+            #[cfg(feature = "documents")]
+            Session::Pdf(s) => s.decided(saved),
             #[cfg(feature = "plugins")]
             Session::Plugin(s) => s.decided(saved),
         }
@@ -443,6 +474,8 @@ impl Preview for Session {
     fn idles(&self) -> bool {
         match self {
             Session::Legacy(s) => s.idles(),
+            #[cfg(feature = "documents")]
+            Session::Pdf(s) => s.idles(),
             #[cfg(feature = "plugins")]
             Session::Plugin(s) => s.idles(),
         }

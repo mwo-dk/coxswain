@@ -1,7 +1,7 @@
 <script>
   import { untrack, onDestroy } from "svelte";
   import { ui, tab, item, keyOf, lineHistory, openHistory, openGitView, switchBranch, newBranch, remoteRun, gitTool, openGitConfig, makeSearchable, makeExport, openSpace, convertMedia, resortSoon, convertEbook, transcribe, isSpeech } from "./app.svelte.js";
-  import { pageUrl, renderPptx, drawioPages, renderMarkdown, renderMermaid, highlight, highlightOff, renderDocx, readSheet, renderNotebook, loadFont, clean, parseData, calendar, contacts, renderGraphviz, renderAsciidoc, readParquet } from "./renderers.js";
+  import { pageUrl, renderPptx, renderDrawio, drawioPages, renderMarkdown, renderMermaid, highlight, highlightOff, renderDocx, readSheet, renderNotebook, loadFont, clean, parseData, calendar, contacts, renderGraphviz, renderAsciidoc, readParquet } from "./renderers.js";
   import { invoke, convertFileSrc, basename, size, date, age, ageColor, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, CONVERTER, LOCKED, NEEDS_COPY, diskSeen, isOldPicture, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
   import { BomView, ProvenanceView, ChessView, NetronView, GoView } from "./views.js";
   import SealedFrame from "./SealedFrame.svelte";
@@ -170,22 +170,16 @@
     if (untrack(() => opened.path) !== path || untrack(() => opened.kind) !== k) opened = { path: "", kind: "", arm: "legacy" };
     if (!path || ["output", "online", "locked", "in-archive"].includes(k)) return;
     const size = untrack(() => ({ width: Math.round(bodyW), height: Math.round(bodyH) }));
-    // A plugin's session starts only where the cursor stops (150 ms): one running over files
-    // starts none, and a plugin has at most four at once.
-    let gone = false;
-    const go = () => !gone && invoke("preview_open", { path, kind: k, ...size }).then(
+    // The cursor running over files opens nothing: only where it stops (150 ms), as a plugin's
+    // preview waits.
+    const wait = setTimeout(() => invoke("preview_open", { path, kind: k, ...size }).then(
       // A session opened for a file or kind no longer shown, or after the pane closed, is closed
       // at once; the blocks close theirs.
       (o) => (!paneGone && e?.path === path && kindAny === k ? (opened = { path, kind: k, ...o }) : o.id && invoke("preview_close", { id: o.id })),
       // A plugin that could not open says why where its preview would be.
       (err) => k === "plugin" && !paneGone && e?.path === path && (opened = { path, kind: k, arm: "legacy", error: String(err?.message ?? err) }),
-    );
-    if (k !== "plugin") return void go();
-    const wait = setTimeout(go, 150);
-    return () => {
-      gone = true;
-      clearTimeout(wait);
-    };
+    ), 150);
+    return () => clearTimeout(wait);
   });
   let paneGone = false;
   onDestroy(() => (paneGone = true));
@@ -218,27 +212,22 @@
   /** A hex dump shows this much (read_text). */
   const HEX_LIMIT = 64 * 1024;
 
-  /** A draw.io diagram, drawn by draw.io's viewer in a sealed web view (SealedFrame): the XML
-   *  goes to it by message once it is ready; its pages are the tabs above it, which pick the page
-   *  the same way. */
+  /** Draws a draw.io diagram into the element, again when it changes; its pages are the tabs
+   *  above it, which pick the page through the viewer kept here. */
+  let drawioViewer = null;
   let drawioPage = $state(0);
-  let drawioShown = $state(false);
-  let drawioError = $state("");
-  let drawioReply = null;
-  function drawioMessage(m, reply, xml) {
-    if (!m.drawio) return;
-    if (m.ready) {
-      drawioReply = reply;
+  function drawioView(el, xml) {
+    const draw = (x) => {
       drawioPage = 0;
-      drawioShown = false;
-      drawioError = "";
-      reply({ xml });
-    } else if (m.shown) drawioShown = true;
-    else if (typeof m.error === "string") drawioError = m.error.slice(0, 300);
+      drawioViewer = null;
+      renderDrawio(el, x).then((v) => (drawioViewer = v), (err) => (el.textContent = String(err?.message ?? err)));
+    };
+    draw(xml);
+    return { update: draw };
   }
   function showPage(i) {
     drawioPage = i;
-    drawioReply?.({ page: i });
+    drawioViewer?.selectPage?.(i);
   }
   /** Markdown, Mermaid and data files: show the rendered result or tree, or the source. Kept across files. */
   const source = $derived(ui.previewSource === true);
@@ -424,8 +413,6 @@
           // The file, or the diagram inside a .drawio.svg or .drawio.png (export::drawio_xml).
           const xml = await invoke("drawio_xml", { path: cur.path });
           r = xml ? { drawio: xml, pages: drawioPages(xml) } : { error: t("preview.drawio_none") };
-          // A new diagram starts unshown, on its first page, until its frame says otherwise.
-          (drawioShown = false), (drawioError = ""), (drawioPage = 0);
         }
 
         else r = { sheet: await read(readSheet) };
@@ -948,6 +935,8 @@
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="body" class:flush={(kind === "bom" || kind === "chess" || kind === "go" || (kind === "provenance" && !statement)) && !source && !diffing} class:logs={!!logPath && logPath === e.path && !diffing} onclick={linkClick} bind:clientWidth={bodyW} bind:clientHeight={bodyH}>
       {#if arm !== "legacy"}
+        <!-- Make PDF searchable: offered on every PDF, said why on one without text (a scan). -->
+        {#if kind === "pdf"}<p class="more">{#if scanned === e.path}{t("preview.scanned")} {/if}<button class="render" onclick={() => makeSearchable([e.path])}>{t("action.searchable_pdf")}</button> <kbd>{ui.cfg.actions.searchable_pdf?.[1] ?? ""}</kbd></p>{/if}
         <!-- A plugin's own web page, from its package's web/ folder, sealed; its messages go to its session. -->
         {#snippet pluginWeb()}{#if opened.web?.url}<SealedFrame opened={opened.web} title={e.name} onmessage={(d, reply) => typeof d.message === "string" && invoke("preview_event", { id: opened.id, event: { message: d.message } }).then((r) => r?.next === "reply" && reply({ reply: r.text }), () => {})} />{:else if opened.web?.error}<p class="more">{opened.web.error}</p>{/if}{/snippet}
         {#key opened.id}<Blocks {opened} title={e.name} web={opened.plugin ? pluginWeb : null} />{/key}
@@ -1171,10 +1160,7 @@
             {/each}
           </div>
         {/if}
-        {#if drawioError}<p class="more">{drawioError}</p>{/if}
-        <div class="drawio" data-shown={drawioShown || undefined}>
-          {#key rich.drawio}<SealedFrame viewer="drawio" title={e.name} onmessage={(m, reply) => drawioMessage(m, reply, rich.drawio)} failed={(err) => (drawioError = err)} />{/key}
-        </div>
+        <div class="drawio" use:drawioView={rich.drawio}></div>
       {:else if kind === "image"}
         <div class="media checker"><img src={src(e.path)} alt={e.name} onerror={() => direct && failed(e.path)} /></div>
       {:else if kind === "picture"}
@@ -1222,8 +1208,8 @@
         {#if still?.path === e.path}<div class="media wave"><img src={convertFileSrc(still.file)} alt={t("media.waveform")} /></div>{/if}
         <div class="media"><audio src={src(e.path)} controls preload="metadata" onerror={() => (direct ? failed(e.path, undefined, true) : (sniffed = { path: e.path, kind: "audio_other" }))}></audio></div>
       {:else if kind === "pdf"}
-        <!-- Make PDF searchable: offered on every PDF, said why on one without text (a scan). -->
-        {#if !direct}<p class="more">{#if scanned === e.path}{t("preview.scanned")} {/if}<button class="render" onclick={() => makeSearchable([e.path])}>{t("action.searchable_pdf")}</button> <kbd>{ui.cfg.actions.searchable_pdf?.[1] ?? ""}</kbd></p>{/if}
+        <!-- A PDF on disk is the PDF session's (`preview::Pdf`); one read from inside an archive,
+             which a session cannot open yet, is shown here. -->
         <iframe class="pdf" src={src(e.path) + "#zoom=page-width"} title={e.name}></iframe>
       {:else if kind === "disk_image"}
         {#if disk?.error}
@@ -1447,10 +1433,8 @@
   .drawio {
     isolation: isolate;
     flex: 1;
-    display: flex;
-    flex-direction: column;
     min-height: 240px;
-    overflow: hidden;
+    overflow: auto;
     background: #fff;
     color: #000;
     border-radius: var(--r);

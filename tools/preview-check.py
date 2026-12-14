@@ -169,7 +169,7 @@ def files(d):
         "db": ("c.db", "table.db", "launch", 10),
         # A first build may fetch packages (tectonic); a second look is from the cache.
         "tex": ("d.tex", "iframe", "", 300),
-        "pdf": ("e.pdf", "iframe", "", 10),
+        "pdf": ("e.pdf", ".blocks iframe.pdf", "", 10),
         "docx": ("f.docx", "article p", "Rocket report", 10),
         "xlsx": ("g.xlsx", "table td", "Tern", 10),
         "png": ("h.png", "img", "", 10),
@@ -178,10 +178,10 @@ def files(d):
         "html": ("j.html", "iframe.page", "", 10),
         "math": ("l.md", "article .katex-display", "", 10),
         # With maths, which draw.io's viewer cannot load here: the diagram must still show.
-        "drawio": ("m.drawio", ".drawio[data-shown]", "", 20),
+        "drawio": ("m.drawio", ".drawio svg", "Lift-off", 20),
         "adoc": ("aa.adoc", "article .diagram svg", "Orbit", 20),
         # The diagram inside a picture, its pages as tabs.
-        "drawio_svg": ("ab.drawio.svg", ".drawio[data-shown]", "", 20),
+        "drawio_svg": ("ab.drawio.svg", ".drawio svg", "Booster", 20),
         "drawio_tabs": ("ab.drawio.svg", ".drawio-tabs button", "Second", 20),
         "provenance": ("k.provenance.json", ".prov .flow", "matches the file here", 10),
         # A PDF without text: the line that offers Make PDF searchable.
@@ -225,6 +225,8 @@ TERMINAL = {
     "big_text": ("ze.txt", "line 0 of the big text", 10),
     "onnx_facts": ("rocket-vision.onnx", "float32", 10),
     "gguf": ("lm.gguf", "GGUF", 10),
+    # A PDF's first page, drawn in half blocks (#1354).
+    "pdf": ("e.pdf", "▀", 10),
 }
 
 

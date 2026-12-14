@@ -9,6 +9,7 @@
   import { invoke, convertFileSrc, basename, isOldPicture } from "./lib.js";
   import { t, tn } from "./i18n.svelte.js";
   import { hljs } from "./hl.js";
+  import { whereChoices, placeFor } from "./blocks.js";
 
   const m = ui.modal;
   const ROW = 20;
@@ -174,18 +175,25 @@
 
   /** Save or Discard of the proposed change; the preview takes what follows. */
   let deciding = false;
+  /** A new file from a file inside an archive: where it goes, "beside", "folder" or "inside". */
+  let where = $state("beside");
+  let folder = $state("");
   async function decide(save) {
     if (deciding) return;
+    if (save && pr.archived && where === "folder" && !folder.trim()) return void (said = t("chess.save_folder_bad"));
     deciding = true;
-    const r = await invoke("preview_decide", { id: pr.id, save, nonce: pr.nonce }).catch((e) => ({ next: "same", said: String(e) }));
+    const place = placeFor(pr.archived, where, folder);
+    const r = await invoke("preview_decide", { id: pr.id, save, nonce: pr.nonce, place }).catch((e) => ({ next: "same", said: String(e) }));
     clearTimeout(timer);
     invoke("compare_close");
     ui.modal = null;
     pr.done(r);
   }
 
-  m.key = (k, act) => {
+  m.key = (k, act, e) => {
     if (pr) {
+      // Typing a folder: the field takes its keys; only F2, Ctrl+S and Esc are the window's.
+      if (e?.target?.tagName === "INPUT" && e.target.type === "text" && !["Esc", "F2", "Ctrl+s"].includes(k)) return false;
       if (k === "Esc" || act === "quit") return decide(false), true;
       if (k === "F2" || k === "Ctrl+s") return decide(true), true;
       // Read only: nothing taken over, undone or saved from here.
@@ -338,6 +346,12 @@
   {#if pr}
     <div class="ask">
       <span>{pr.ask}</span>
+      {#if pr.archived}
+        {#each whereChoices(pr.archived) as w}
+          <label><input type="radio" bind:group={where} value={w} />{t(`chess.save_ask_${w}`, { archive: pr.archived.archive })}</label>
+          {#if w === "folder" && where === "folder"}<input type="text" bind:value={folder} aria-label={t("chess.save_ask_folder")} placeholder="~/" />{/if}
+        {/each}
+      {/if}
       <button class="primary" onclick={() => decide(true)}>{t("preview.save")}</button>
       <button class="danger" onclick={() => decide(false)}>{t("preview.discard")}</button>
     </div>

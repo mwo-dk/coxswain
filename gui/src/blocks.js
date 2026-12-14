@@ -99,6 +99,10 @@ export function symbol(s) {
   return { text: code, cls: "code" };
 }
 
+/** A tint (`preview::Tint`: "green", "red", "yellow", "blue", or none) as a class; anything
+ *  else draws no colour. */
+export const tintClass = (t) => (["green", "red", "yellow", "blue"].includes(t) ? `tint-${t}` : "");
+
 /** Marks as classes (`preview::Marks`). */
 export function markClasses(m) {
   return ["selected", "target", "last", "alert", "hit", "pickable"].filter((_, i) => m & (1 << i)).join(" ");
@@ -181,4 +185,20 @@ export function unbase64(s) {
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
+}
+
+/** Where a new file made from a file inside an archive may go (Compare's question bar): beside
+ *  the archive, another folder, and inside it only when it can be written. None for a file on
+ *  the disk. */
+export function whereChoices(archived) {
+  if (!archived) return [];
+  return archived.writable ? ["beside", "folder", "inside"] : ["beside", "folder"];
+}
+
+/** The `place` `preview_decide` takes for the choice made: none for a file on the disk; a typed
+ *  folder as `{ folder }`; a choice not offered (inside a read-only archive) as beside. */
+export function placeFor(archived, where, folder) {
+  if (!archived) return null;
+  if (where === "folder") return { folder };
+  return whereChoices(archived).includes(where) ? where : "beside";
 }

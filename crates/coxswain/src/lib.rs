@@ -47,7 +47,7 @@ use coxswain_core::history::{self, Lasts};
 use coxswain_core::helper::{self, Client};
 use coxswain_core::find::{self, Found, Kind, Off, Row};
 use coxswain_core::index::{self, State};
-use coxswain_core::preview::{Files, Host, Offer, Preview, Session};
+use coxswain_core::preview::{Files, Host, Offer, Session};
 
 /// A plugin's session opened on its thread (`App::open_plugin`).
 #[cfg(feature = "plugins")]
@@ -516,8 +516,9 @@ pub enum MenuRun {
 pub enum PreviewRun {
     /// Press the session's button with this id.
     Press(String),
-    /// A key of the preview's own, as if typed in it (F1's "This preview").
-    Key(Key),
+    /// A key of the preview's own, as if typed in it, with the app's action it is (F1's "This
+    /// preview", Shift+F10).
+    Key(Key, Option<Action>),
     /// Open again, after a cap stopped the session.
     OpenAgain,
     /// F1 → Features, at previews in blocks.
@@ -2098,11 +2099,12 @@ impl App {
                     let any = coxswain_core::viewers::detect_any(&e);
                     let (w, h) = terminal::size().unwrap_or((80, 24));
                     let offer = Offer::terminal(coxswain_core::i18n::language(), w.into(), h.into());
-                    match Session::open(Files::path(e.clone()), any, &offer, None) {
-                        Ok((Session::Legacy(_), _)) => self.legacy_view(e, any),
-                        // `detect_any` never names the plugins' kind: their door is above.
-                        #[cfg(feature = "plugins")]
-                        Ok((Session::Plugin(_), _)) => {}
+                    match Host::<Session>::open(Files::path(e.clone()), any, offer, std::time::Instant::now()) {
+                        Ok(h) if matches!(h.session(), Some(Session::Legacy(_))) => self.legacy_view(e, any),
+                        Ok(h) => {
+                            let title = e.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                            self.open_blocks(Box::new(h), title, None);
+                        }
                         Err(err) => self.status = Some(err.to_string()),
                     }
                 }
@@ -2453,6 +2455,21 @@ impl App {
                 self.status = Some(Self::show_me(&url));
                 self.dialog = Some(Dialog::Preview(v));
             }
+            // The file in the pager or the editor, as the built-in viewer hands it over; the
+            // preview is there again afterwards.
+            blocks::Outcome::Pager(file) => {
+                self.dialog = Some(Dialog::Preview(v));
+                self.run_on(&pager(), &file);
+            }
+            blocks::Outcome::Edit(file, a) => {
+                self.view_or_edit(a, &file);
+                match &mut self.dialog {
+                    Some(Dialog::Edit { back: b, .. }) => *b = Some(Box::new(Dialog::Preview(v))),
+                    None => self.dialog = Some(Dialog::Preview(v)),
+                    // A box the editor's start opened (none set, not found) comes first.
+                    Some(_) => {}
+                }
+            }
             blocks::Outcome::Menu => {
                 let items = self.preview_items(&v);
                 if items.is_empty() {
@@ -2478,7 +2495,8 @@ impl App {
         }
     }
 
-    /// The preview's buttons as menu items, with Open again while a cap stops it.
+    /// The preview's buttons as menu items, then the focused text's own keys and the file's
+    /// pager and editor, with Open again while a cap stops it.
     fn preview_items(&self, v: &blocks::Viewer) -> Vec<MenuItem> {
         let mut items: Vec<MenuItem> = v
             .buttons()
@@ -2486,8 +2504,40 @@ impl App {
             .filter(|b| b.3)
             .map(|(key, label, id, _)| MenuItem { key, label, run: MenuRun::Preview(PreviewRun::Press(id)), group: None })
             .collect();
+        items.extend(self.text_items(v, false));
         if v.capped().is_some() {
             items.push(MenuItem { key: "Enter".into(), label: coxswain_core::preview::Label::OpenAgain.text(), run: MenuRun::Preview(PreviewRun::OpenAgain), group: None });
+        }
+        items
+    }
+
+    /// A key line of `preview_keys` as a menu item: its first key runs it (a letter as typed,
+    /// not with Shift); the arrows only say what they do.
+    fn key_item(k: &str, what: String, group: Option<String>) -> MenuItem {
+        let first = k.split_whitespace().next().unwrap_or_default();
+        let first = if first.len() == 1 { first.to_lowercase() } else { first.to_string() };
+        let run = match first.parse::<Key>() {
+            Ok(key) if !k.starts_with('↑') => MenuRun::Preview(PreviewRun::Key(key, None)),
+            _ => MenuRun::Say(what.clone()),
+        };
+        MenuItem { key: k.to_string(), label: what, run, group }
+    }
+
+    /// The text block's keys while one has the focus (all of them with `all`, for F1), and the
+    /// file's pager and editor when the preview's file is one on disk.
+    fn text_items(&self, v: &blocks::Viewer, all: bool) -> Vec<MenuItem> {
+        use coxswain_core::preview_keys::{EDIT, TEXT_KEYS};
+        let file = v.file().is_some();
+        let mut items: Vec<MenuItem> = TEXT_KEYS
+            .iter()
+            .filter(|(k, _)| all || if *k == "P" { file } else { v.text_focused() })
+            .map(|(k, what)| Self::key_item(k, t!(*what), None))
+            .collect();
+        if all || file {
+            let key = self.keymap.iter().find(|(_, a)| **a == Action::Edit).map(|(k, _)| *k);
+            if let Some(key) = key {
+                items.push(MenuItem { key: self.key_label(Action::Edit).to_string(), label: t!(EDIT), run: MenuRun::Preview(PreviewRun::Key(key, Some(Action::Edit))), group: None });
+            }
         }
         items
     }
@@ -2496,19 +2546,13 @@ impl App {
     /// last, the feature in F1 → Features.
     fn this_preview(&mut self, v: Box<blocks::Viewer>) {
         let keys_group = Some(t!("preview.keys"));
-        let mut items: Vec<MenuItem> = coxswain_core::preview_keys::keys()
-            .into_iter()
-            .map(|(k, what)| {
-                // The first key of each line runs it; the arrows say only what they do.
-                let run = match k.split_whitespace().next().and_then(|first| first.parse::<Key>().ok()) {
-                    Some(key) if !k.starts_with('↑') => MenuRun::Preview(PreviewRun::Key(key)),
-                    _ => MenuRun::Say(what.clone()),
-                };
-                MenuItem { key: k.to_string(), label: what, run, group: keys_group.clone() }
-            })
-            .collect();
+        let mut items: Vec<MenuItem> = coxswain_core::preview_keys::keys().into_iter().map(|(k, what)| Self::key_item(k, what, keys_group.clone())).collect();
+        items.extend(self.text_items(&v, true).into_iter().map(|i| MenuItem { group: keys_group.clone(), ..i }));
         let buttons = Some(t!("preview.buttons"));
-        items.extend(self.preview_items(&v).into_iter().map(|i| MenuItem { group: buttons.clone(), ..i }));
+        items.extend(v.buttons().into_iter().filter(|b| b.3).map(|(key, label, id, _)| MenuItem { key, label, run: MenuRun::Preview(PreviewRun::Press(id)), group: buttons.clone() }));
+        if v.capped().is_some() {
+            items.push(MenuItem { key: "Enter".into(), label: coxswain_core::preview::Label::OpenAgain.text(), run: MenuRun::Preview(PreviewRun::OpenAgain), group: buttons.clone() });
+        }
         items.push(MenuItem { key: String::new(), label: t!("preview.about"), run: MenuRun::Preview(PreviewRun::Features), group: None });
         self.dialog = Some(Dialog::Menu { title: t!("preview.this_preview"), filter: String::new(), items, cursor: 0, direct: false, feature: "blocks", back: Some(Box::new(Dialog::Preview(v))) });
     }
@@ -5259,9 +5303,9 @@ impl App {
                                 v.open_again();
                                 self.dialog = Some(Dialog::Preview(v));
                             }
-                            PreviewRun::Key(k) => {
-                                let k = *k;
-                                self.preview_key(v, k, None);
+                            PreviewRun::Key(k, a) => {
+                                let (k, a) = (*k, *a);
+                                self.preview_key(v, k, a);
                             }
                             PreviewRun::Features => {
                                 let filter = t!("feature.blocks.title");
