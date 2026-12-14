@@ -428,6 +428,12 @@ pub struct Viewer {
     moved: bool,
     /// Line numbers in text blocks (**l**).
     numbers: bool,
+    /// Pictures drawn with kitty's or sixel pictures, where the terminal shows them (`pictures`);
+    /// none: in half blocks.
+    gfx: Option<crate::pictures::Pieces>,
+    /// A dialog is drawn over the view this frame: its pictures in half blocks, which a dialog
+    /// covers.
+    covered: bool,
 }
 
 fn now() -> Instant {
@@ -459,6 +465,8 @@ impl Viewer {
             ticked: now(),
             moved: false,
             numbers: true,
+            gfx: crate::pictures::support().map(crate::pictures::Pieces::new),
+            covered: false,
         };
         v.refresh();
         v
@@ -1102,9 +1110,13 @@ impl Viewer {
             f.render_widget(Paragraph::new(text).style(base).wrap(Wrap { trim: false }).centered(), body);
         } else {
             let view = self.view.clone();
+            self.covered = self.view.ask.is_some() || self.link.is_some();
             if !view.blocks.is_empty() {
                 self.draw_block(f.buffer_mut(), &pen, &view, 0, body, 0);
             }
+        }
+        if let Some(g) = self.gfx.as_mut() {
+            g.finish(f.buffer_mut());
         }
         // A fetch refused while a call is out is asked again on a later draw, still the user's.
         if !self.driver.waiting() {
@@ -1642,6 +1654,26 @@ impl Viewer {
             let image = image.map(|i| if i.width() > KEEP || i.height() > KEEP { fit_pixels(&i, KEEP, KEEP) } else { i });
             self.state(id, rev).picture = Some(Picture { image, drawn: None });
         }
+        // Kitty's or sixel pictures where the terminal shows them, unless a dialog covers them
+        // or the picture has parts to pick (marked on the half blocks).
+        // Taken out only while it draws (the borrow of the picture's state), and always put back:
+        // dropping it would take its pictures out of the terminal.
+        if !self.covered && regions.is_empty()
+            && let Some(mut g) = self.gfx.take()
+        {
+            let s = self.state(id, rev);
+            let drawn = match s.picture.as_ref().and_then(|p| p.image.as_ref()) {
+                Some(img) => {
+                    let key = u64::from(rev) << 32 | u64::from(img.width()) << 16 | u64::from(img.height());
+                    g.image(buf, id, key, img, pic_area, pen.base.bg.unwrap_or(Color::Reset))
+                }
+                None => false,
+            };
+            self.gfx = Some(g);
+            if drawn {
+                return;
+            }
+        }
         let s = self.state(id, rev);
         let Some(pic) = s.picture.as_mut() else { return };
         let Some(img) = &pic.image else {
@@ -1696,7 +1728,8 @@ impl Viewer {
                     r.seek(SeekFrom::Start(range.start))?;
                     r.take(len).read_to_end(&mut bytes)
                 });
-                Ok(read.ok().and_then(|_| decode(&bytes, PICTURE_SIDE)))
+                // An SVG file (a drawing, a GPX map): drawn by resvg, nothing it names read.
+                Ok(read.ok().and_then(|_| decode(&bytes, PICTURE_SIDE).or_else(|| crate::pictures::svg(&bytes, KEEP))))
             }
             PictureSource::Tiles(None) => Ok(decode(&self.fetch(id, rev, Want::Tile(0, 0, 0)).ok_or(())?.tile, PICTURE_SIDE)),
             PictureSource::Tiles(Some(n)) => {
@@ -1732,6 +1765,11 @@ impl Viewer {
 /// A picture's bytes decoded, at most `side` pixels a side and the limits; none for a kind not
 /// decoded here.
 fn decode(bytes: &[u8], side: u32) -> Option<image::RgbaImage> {
+    // The crates' decoders are other people's code, and the bytes a user's file: a panic is no picture.
+    std::panic::catch_unwind(|| decode_in(bytes, side)).ok().flatten()
+}
+
+fn decode_in(bytes: &[u8], side: u32) -> Option<image::RgbaImage> {
     let mut r = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(side);

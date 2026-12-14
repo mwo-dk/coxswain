@@ -80,7 +80,7 @@
  "feature.geodata.title": "地理データ: 地図、情報、地理データを変換",
  "feature.geodata.what": "GeoPackage、シェープファイル、GeoJSON、KML、GPX、GeoTIFF をファイル自身の図形から地図にして表示し、レイヤー、座標系、範囲、GPX トラックの長さと時間を示し、GDAL で形式を相互に変換します。",
  "feature.geodata.try1": ".geojson、.gpkg、.shp、.kml、.gpx ファイルにカーソルを置きます (散歩の GPX トラックは何もインストールせずに読めます。ほかは GDAL が必要で、インストールするか、そのコンテナーイメージを使います)。",
- "feature.geodata.try2": "デスクトップアプリで {toggle_preview} を押します: ペインにファイルの図形が北を上にした地図として描かれ、背景地図も外部からの取得もありません。その下に情報 (レイヤー、座標系、範囲。GPX ではトラック、距離、所要時間) が出ます。ターミナルアプリでは {properties} で情報が見られ、地図はありません。",
+ "feature.geodata.try2": "デスクトップアプリで {toggle_preview} を押します: ペインにファイルの図形が北を上にした地図として描かれ、背景地図も外部からの取得もありません。その下に情報 (レイヤー、座標系、範囲。GPX ではトラック、距離、所要時間) が出ます。ターミナルアプリでは {properties} で情報を表示します。GPX ファイルでは {view} で地図が表示されます。",
  "feature.geodata.try3": "GeoJSON、KML、GPX では、ペイン上部の「地図」と「ソース」で、地図とファイルのテキストを切り替えます (デスクトップアプリ)。",
  "feature.geodata.try4": "{action_menu} (または {menu}) で「地理データを変換」を選び、たとえば「GeoJSON に」か「KML に」を選びます: ファイルの隣に何を書くか、元のファイルは変更されないことが質問で示されます。Enter で作成し、ステータス行に「… を作成しました」と出ます。",
  "geo.areas": "面",
@@ -1229,7 +1229,6 @@
   "other": "パレットの {n} 色"
  },
  "facts.patterns": "パターン",
- "facts.picture_tui": "ターミナルでは描画できません。画像はデスクトップアプリのプレビューに表示されます。",
  "facts.positions": {
   "other": "演奏順序に {n} 個"
  },
@@ -2085,17 +2084,17 @@
  "feature.office.try3": "カーソルを .odt、.rtf、.doc に移します: これらにはすぐ出るプレビューがありません。LibreOffice か podman があれば、それが作る PDF が出ます。なければ、ペインに足りないものと、お使いのシステム向けのインストール行、「コピー」ボタンが出ます。",
  "feature.office.try4": "上部のエンジンのボタン (soffice か podman のもの) をクリックすると、そのエンジンでもう一度レンダリングします。設定、プレビュー、プレビューツール ({settings} で設定が開きます) で、Office 文書をローカル、コンテナー、オフのどれにするか選びます。",
  "feature.office.try5": "{open} を押すと、ファイルが関連付けられたプログラムで開きます。",
- "feature.old_formats.a1": "ターミナルには文字のセルしかありません。{properties} と {view} で、画像の形式、ピクセル単位のサイズ、色、ページ、レイヤーがわかります。画像そのものはデスクトップアプリのプレビューに描画されます。",
+ "feature.old_formats.a1": "画像を表示できない端末では、半ブロックで描かれます（文字セル 1 つに 2 ピクセル）。kitty、Ghostty、foot、WezTerm、Windows Terminal では {view} が画像そのものを描きます。",
  "feature.old_formats.a2": ".mbox で {open} を使うとフォルダーのように読み取り専用で開き、メッセージ 1 通が .eml ファイル 1 つになります。デスクトップアプリのプレビューにはカーソル位置のメッセージが表示され、{copy} でメッセージをコピーして取り出せます。",
  "feature.old_formats.a3": "プレビューで、どちらのアプリでも: 画像の上に「24 ページ中 1 ページ」があり、右矢印か Page Down で次のページに進みます。デスクトップアプリには、複数ページの TIFF と同じく ‹ と › ボタンもあります。",
- "feature.old_formats.q1": "ターミナルアプリで画像が表示されないのはなぜですか?",
+ "feature.old_formats.q1": "ターミナルアプリで画像が粗く見えるのはなぜですか？",
  "feature.old_formats.q2": "メールボックスのメッセージを 1 通だけ読むにはどうすればよいですか?",
  "feature.old_formats.q3": "コミックの次のページはどこですか?",
  "feature.old_formats.title": "古い画像とファイル",
  "feature.old_formats.what": "TIFF、Amiga IFF、PCX、Photoshop、JPEG XL などの古い画像をプレビュー ({toggle_preview}) に表示します。コミックは 1 ページずつ、メールボックスはフォルダーのように開き、Outlook のメッセージ、dBase のテーブル、トラッカー音楽も扱います。",
  "feature.old_formats.try1": "古いファイルにカーソルを置きます。たとえば .tif、.tga、.psd、.iff、.pcx、.cbz のコミック、.mbox のメールボックス、.msg のメッセージ、.dbf の表、トラッカーのモジュール (.mod、.xm) です。プログラムは要りません。Coxswain が自分で読みます。",
  "feature.old_formats.try2": "デスクトップアプリ: {toggle_preview} を押します。画像、コミックのページ、メッセージ、表が出て、その下に情報が付きます。複数ページの TIFF には「2 ページ中 1 ページ」のような表示と ‹ › ボタンが出ます。",
- "feature.old_formats.try3": "ターミナルアプリ: {properties} を押すと情報 (形式、ピクセル単位のサイズ、色、ページ数) が出ます。{view} なら、それらと表やメッセージを内蔵ビューアーで見られます。",
+ "feature.old_formats.try3": "ターミナルアプリ：{view} で情報と画像（トラッカーモジュールならサンプルも）、{properties} で情報だけを表示します。",
  "feature.old_formats.try4": ".mbox や .cbz で {open} を押します: メッセージやページのフォルダーのように開きます。その 1 つにカーソルを置いて {copy} を押すと、反対側のパネルにコピーして取り出せます。",
  "feature.opening_files.a1": "オープナー (xdg-open または open) がその種類のアプリケーションを見つけられなかったためです。システムの設定で既定のアプリケーションを決めるか、{edit} かユーザーメニューの項目でファイルを開いてください。",
  "feature.opening_files.a2": "「プログラムから開く」メニューはありません。gimp %s のように、そのアプリケーションのユーザーメニュー項目を追加するか、コマンドラインに入力して {copy_path} で名前を加えてください。",
@@ -5565,7 +5564,7 @@
  "feature.blocks.q2": "プレビューのボタンはどこにありますか？",
  "feature.blocks.a2": "プレビューそのものと、開いている間の {action_menu} と {menu} にあります。プラグインのボタンにはその名前が付きます。プレビューで {help} を押すと、プレビュー自身のキーと並べてキー付きで一覧になります。",
  "feature.blocks.q3": "ターミナルアプリで画像が粗く見えるのはなぜですか？",
- "feature.blocks.a3": "文字セル1つが半ブロックで上下2つの画素を描くためです。何の画像かはわかりますが、細部は見えません。デスクトップアプリは画像そのものを表示します。",
+ "feature.blocks.a3": "文字セル1つが半ブロックで上下2つの画素を描くためです。何の画像かはわかりますが、細部は見えません。デスクトップアプリは画像そのものを表示します。 画像を表示できる端末（kitty、Ghostty、foot、WezTerm、Windows Terminal）では画像そのものが表示されます。",
  "feature.blocks.try1": "棋譜ファイル、表計算、アーカイブなど、プレビューが部分からなるファイルにカーソルを置き、{view} を押します。全画面で開き、部分ごとに枠が付きます。",
  "feature.blocks.try2": "Tab を押します。フォーカスが次の部分に移り、その枠が強調色になります。矢印で中を動き、Enter で行・ノード・マスを選びます。",
  "feature.blocks.try3": "{action_menu} を押します。プレビューのボタンが一覧になります。{help} はプレビュー自身のキーと並べて一覧にします。Esc でプレビューを閉じます。",
@@ -5597,5 +5596,8 @@
  "preview.archive_more": {
   "other": "{n} 個以上の項目 · Ctrl+E で反対パネルに展開"
  },
- "preview.comic_open": "{key} でフォルダーのように開きます。ページをコピーして反対パネルに取り出せます。"
+ "preview.comic_open": "{key} でフォルダーのように開きます。ページをコピーして反対パネルに取り出せます。",
+ "preview.picture": "画像",
+ "preview.font": "フォント",
+ "preview.bytes": "バイト"
 }

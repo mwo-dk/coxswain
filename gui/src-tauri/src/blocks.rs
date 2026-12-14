@@ -115,6 +115,14 @@ struct Out<'a, 'b> {
 }
 
 impl Out<'_, '_> {
+    /// The path of file `file` when `start..end` is the whole of it, on disk.
+    fn whole(&self, file: u32, start: u64, end: u64) -> Option<String> {
+        match self.files.source(file)? {
+            p::Source::Path(path) if start == 0 && self.files.size(file).ok() == Some(end) => Some(path.to_string_lossy().into_owned()),
+            _ => None,
+        }
+    }
+
     fn text(&self, t: &Text<'_>) -> String {
         // `Arena::str` slices `made`; a range out of it is a wrong view, drawn empty.
         match t {
@@ -225,8 +233,14 @@ impl Out<'_, '_> {
                     PictureSource::Tiles(n) => json!({ "tiles": n }),
                     PictureSource::File { file, range, mime } => {
                         let mime = self.texted(*mime);
-                        match self.range(id, *file, range) {
-                            Some((start, end)) if picture_type(&mime) => json!({ "file": [start, end], "mime": mime }),
+                        let range = self.range(id, *file, range);
+                        // A whole file on disk is shown by its path, as the panels show it: in an
+                        // `img`, where an SVG runs nothing, so SVG, BMP and icons too.
+                        match (range, range.and_then(|(start, end)| self.whole(*file, start, end))) {
+                            (Some((start, end)), Some(path)) if picture_type(&mime) || matches!(mime.as_str(), "image/svg+xml" | "image/bmp" | "image/x-icon") => {
+                                json!({ "file": [start, end], "mime": mime, "path": path })
+                            }
+                            (Some((start, end)), _) if picture_type(&mime) => json!({ "file": [start, end], "mime": mime }),
                             _ => Value::Null,
                         }
                     }

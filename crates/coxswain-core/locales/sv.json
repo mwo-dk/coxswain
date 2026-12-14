@@ -80,7 +80,7 @@
  "feature.geodata.title": "Geodata: kartor, fakta och Konvertera geodata",
  "feature.geodata.what": "Visar en karta över en GeoPackage, shapefil, GeoJSON, KML, GPX eller GeoTIFF utifrån dess egna former, dess lager, koordinatsystem och utbredning, ett GPX-spårs längd och tid, och konverterar mellan formaten med GDAL.",
  "feature.geodata.try1": "Sätt markören på en .geojson-, .gpkg-, .shp-, .kml- eller .gpx-fil (ett GPX-spår från en promenad behöver inget installerat; de andra behöver GDAL, installerat eller i dess containeravbild).",
- "feature.geodata.try2": "Tryck {toggle_preview} i skrivbordsappen: panelen ritar filens former som en karta, norr uppåt, utan bakgrundskarta och utan att något hämtas, med sina fakta under (lager, koordinatsystem, utbredning; för GPX spår, längd och tid). I terminalappen trycker du {properties} för fakta; det finns ingen karta.",
+ "feature.geodata.try2": "Tryck {toggle_preview} i skrivbordsappen: panelen ritar filens former som en karta, norr uppåt, utan bakgrundskarta och utan att något hämtas, med sina fakta under (lager, koordinatsystem, utbredning; för GPX spår, längd och tid). I terminalappen: tryck {properties} för fakta; {view} på en GPX-fil visar dess karta.",
  "feature.geodata.try3": "För GeoJSON, KML och GPX växlar Karta och Källa överst i panelen mellan kartan och filens text (skrivbordsappen).",
  "feature.geodata.try4": "Välj Konvertera geodata i {action_menu} (eller i {menu}) och sedan till exempel Till GeoJSON eller Till KML: en fråga säger vad som skrivs bredvid filen och att originalet inte ändras. Enter gör det; statusraden säger sedan Gjorde … .",
  "geo.areas": "ytor",
@@ -1278,7 +1278,6 @@
   "other": "{n} färger från en palett"
  },
  "facts.patterns": "Mönster",
- "facts.picture_tui": "En terminal kan inte rita den: skrivbordsappens förhandsvisning visar bilden.",
  "facts.positions": {
   "one": "{n} position i ordningen",
   "other": "{n} positioner i ordningen"
@@ -2135,17 +2134,17 @@
  "feature.office.try3": "Flytta till en .odt, .rtf eller .doc: de har ingen snabbvisning. Med LibreOffice eller podman på plats visas den PDF som skapas. Annars säger panelen vad som saknas, med installationsraden för ditt system och en knapp Kopiera.",
  "feature.office.try4": "Klicka på motorknapparna överst (soffice eller podman-knappen) för att rendera om med den. Inställningar, Förhandsvisningar, Förhandsvisningsverktyg ({settings} öppnar Inställningar) väljer lokalt, container eller av för Office-dokument.",
  "feature.office.try5": "Tryck {open} för att öppna filen i dess program.",
- "feature.old_formats.a1": "En terminal har bara teckenceller. {properties} och {view} berättar vad bilden är: dess format, storlek i pixlar, färger, sidor och lager. Skrivbordsappens förhandsvisning ritar den.",
+ "feature.old_formats.a1": "Där terminalen inte visar bilder ritas den med halvblock, två pixlar per teckencell. I kitty, Ghostty, foot, WezTerm eller Windows Terminal ritar {view} själva bilden.",
  "feature.old_formats.a2": "{open} på .mbox-filen öppnar den som en mapp, en .eml-fil per meddelande, skrivskyddad. Skrivbordsappens förhandsvisning visar meddelandet under markören; {copy} kopierar ut meddelanden.",
  "feature.old_formats.a3": "I förhandsvisningen, i båda apparna: Sida 1 av 24 står ovanför bilden, och högerpil eller Page Down går till nästa sida. Skrivbordsappen har också knapparna ‹ och ›, som en TIFF med sidor.",
- "feature.old_formats.q1": "Varför visar terminalappen inte bilden?",
+ "feature.old_formats.q1": "Varför ser bilden grov ut i terminalappen?",
  "feature.old_formats.q2": "Hur läser jag ett meddelande i en brevlåda?",
  "feature.old_formats.q3": "Var är seriens nästa sida?",
  "feature.old_formats.title": "Gamla bilder och filer",
  "feature.old_formats.what": "TIFF, Amiga IFF, PCX, Photoshop, JPEG XL och andra gamla bilder i förhandsvisningen ({toggle_preview}), serietidningar sida för sida, brevlådor öppnade som mappar, Outlook-meddelanden, dBase-tabeller och trackermusik.",
  "feature.old_formats.try1": "Ställ markören på en gammal fil som en .tif, .tga, .psd, .iff, .pcx, en .cbz-serietidning, en .mbox-brevlåda, ett .msg-meddelande, en .dbf-tabell eller en trackermodul (.mod, .xm). Inget program behövs; Coxswain läser dem själv.",
  "feature.old_formats.try2": "Skrivbordsappen: tryck {toggle_preview}; bilden, serietidningens sida, meddelandet eller tabellen visas och fakta står under. En flersidig TIFF visar ”Sida 1 av N” med knapparna ‹ och ›.",
- "feature.old_formats.try3": "Terminalappen: tryck {properties} för fakta (format, storlek i pixlar, färger, sidor), eller {view} för att se dem, en tabell eller ett meddelande i den inbyggda visaren.",
+ "feature.old_formats.try3": "Terminalappen: tryck {view} för fakta och bilden, även en trackermoduls samplingar, eller {properties} för bara fakta.",
  "feature.old_formats.try4": "På en .mbox eller .cbz tryck {open}: den öppnas som en mapp med meddelanden eller sidor. Ställ markören på ett av dem och tryck {copy} för att kopiera ut det till den andra panelen.",
  "feature.opening_files.a1": "Öppnaren (xdg-open eller open) hittade inget program för den typen. Ange ett standardprogram i systeminställningarna, eller öppna filen med {edit} eller en post i användarmenyn.",
  "feature.opening_files.a2": "Det finns ingen Öppna med-meny. Lägg till en post i användarmenyn för det programmet, som gimp %s, eller skriv det på kommandoraden med {copy_path} för att lägga till namnet.",
@@ -5661,7 +5660,7 @@
  "feature.blocks.q2": "Var finns en förhandsvisnings knappar?",
  "feature.blocks.a2": "I själva förhandsvisningen, och i {action_menu} och {menu} medan den är öppen; ett tilläggs knappar bär dess namn. {help} i förhandsvisningen listar dem med deras tangenter, bredvid förhandsvisningens egna tangenter.",
  "feature.blocks.q3": "Varför ser en bild grov ut i terminalappen?",
- "feature.blocks.a3": "Varje teckencell ritar två pixlar, den ena över den andra, med halvblock: den visar vad bilden är, inte detaljerna. Skrivbordsappen visar själva bilden.",
+ "feature.blocks.a3": "Varje teckencell ritar två pixlar, den ena över den andra, med halvblock: den visar vad bilden är, inte detaljerna. Skrivbordsappen visar själva bilden. Terminaler som visar bilder (kitty, Ghostty, foot, WezTerm, Windows Terminal) får själva bilden.",
  "feature.blocks.try1": "Ställ markören på en fil vars förhandsvisning består av delar, som en partifil, ett kalkylark eller ett arkiv, och tryck {view}: den öppnas i helskärm, varje del i en ram.",
  "feature.blocks.try2": "Tryck Tab: fokus flyttar till nästa del, med ramen i accentfärgen. Flytta i den med pilarna och tryck Enter för att välja en rad, en nod eller en ruta.",
  "feature.blocks.try3": "Tryck {action_menu}: förhandsvisningens knappar listas. {help} listar dem med förhandsvisningens egna tangenter; Esc stänger förhandsvisningen.",
@@ -5695,5 +5694,8 @@
   "one": "{n}+ poster · Ctrl+E packar upp till andra panelen",
   "other": "{n}+ poster · Ctrl+E packar upp till andra panelen"
  },
- "preview.comic_open": "{key} öppnar den som en mapp: kopiera ut sidorna till andra panelen."
+ "preview.comic_open": "{key} öppnar den som en mapp: kopiera ut sidorna till andra panelen.",
+ "preview.picture": "Bild",
+ "preview.font": "Typsnitt",
+ "preview.bytes": "Byte"
 }

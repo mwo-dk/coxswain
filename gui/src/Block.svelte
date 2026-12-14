@@ -7,6 +7,7 @@
   import Block from "./Block.svelte";
   import { t } from "./i18n.svelte.js";
   import { keyString, convertFileSrc } from "./lib.js";
+  import { loadFont } from "./renderers.js";
   import { CHUNK, chunksFor, keyAct, tintClass, nextSort, symbol, markClasses, countText, treeList, hexLines, unbase64, userRange, keepNear, dropTiles } from "./blocks.js";
 
   /** `depth`: how deep in containers and pages; past `MAX_DEPTH` nothing more is drawn. */
@@ -156,13 +157,13 @@
   let tiles = $state.raw([]);
   $effect(() => {
     if (!b) return;
-    const src = b.type === "picture" ? b.source : b.type === "media" ? { file: [b.start, b.end], mime: b.mime } : null;
+    const src = b.type === "picture" ? b.source : b.type === "media" ? { file: [b.start, b.end], mime: b.mime, path: b.path } : null;
     if (!src) return;
     const s = st;
-    if (src.file && b.path) {
+    if (src.file && src.path) {
       // A whole file on disk: the app's file protocol serves it, by ranges, as to the panels.
       if (s.url) return;
-      s.url = `${convertFileSrc(b.path)}${b.mime === "application/pdf" ? "#zoom=page-width" : ""}`;
+      s.url = `${convertFileSrc(src.path)}${src.mime === "application/pdf" ? "#zoom=page-width" : ""}`;
       version++;
     } else if (src.file) {
       if (s.asked.has("file")) return;
@@ -197,6 +198,24 @@
         });
       }
     }
+  });
+
+  // A font: its face loaded from its file for the sample, and let go with the block.
+  let family = $state("");
+  $effect(() => {
+    const url = (version, st?.url);
+    if (b?.type !== "media" || !b.mime.startsWith("font/") || !b.path || !url) return;
+    let face = null;
+    let gone = false;
+    loadFont(b.path).then(
+      (r) => (gone ? document.fonts.delete(r.face) : ((face = r.face), (family = r.family))),
+      () => {},
+    );
+    return () => {
+      gone = true;
+      if (face) document.fonts.delete(face);
+      family = "";
+    };
   });
 
   // A pager's page, fetched as a view of its own (blocks.rs drops a pager inside it).
@@ -354,10 +373,13 @@
         {/snippet}
       </Rows>
     {:else if b.type === "picture"}
-      {@const src = (version, b.source?.tiles !== undefined ? null : st.url)}
-      <div class="pic" style:width="{b.width * scale}px" style:height="{b.height * scale}px">
+      {@const src = (version, b.source?.tiles !== undefined || st.broken ? null : st.url)}
+      <!-- A picture of a file whose size is not known here (an SVG): as large as it is, within the pane. -->
+      <!-- A file shown by its path keeps its own size and turn (a phone photo's orientation), within the pane. -->
+      {@const natural = !!b.source?.path}
+      <div class="pic checker" style:width={b.width && !natural ? `${b.width * scale}px` : null} style:height={b.height && !natural ? `${b.height * scale}px` : null}>
         {#if src}
-          <img src={src} alt={b.alt} style:width="100%" style:height="100%" />
+          <img src={src} alt={b.alt} class:natural style:width={b.width && !natural ? "100%" : null} style:height={b.width && !natural ? "100%" : null} onerror={() => ((st.broken = true), version++)} />
         {:else if b.source?.tiles !== undefined}
           {#each tiles as tl (tl.key)}
             {@const url = (version, st.items.get(`tile ${tl.key}`))}
@@ -375,7 +397,7 @@
       <div class="steps">
         <button title="Home" onclick={() => step("first")}>⏮</button>
         <button title="←" onclick={() => step({ by: -1 })}>◀</button>
-        <span>{t(b.type === "pager" ? "preview.page" : "preview.step", { n: b.current + 1, count: countText(b.count) })}</span>
+        <span>{t(b.type === "pager" ? "preview.page_of" : "preview.step", { n: b.current + 1, count: countText(b.count) })}</span>
         <button title="→" onclick={() => step({ by: 1 })}>▶</button>
         <button title="End" onclick={() => step("last")}>⏭</button>
       </div>
@@ -441,6 +463,13 @@
       {:else if b.mime.startsWith("image/")}<img src={url} alt={b.alt} />
       {:else if b.mime.startsWith("audio/")}<audio src={url} controls aria-label={b.alt}></audio>
       {:else if b.mime.startsWith("video/")}<!-- svelte-ignore a11y_media_has_caption --><video src={url} controls aria-label={b.alt}></video>
+      {:else if b.mime.startsWith("font/") && family}
+        <div class="font" style:font-family="'{family}'">
+          <p style:font-size="2.6em">{t("preview.font_sample1")}</p>
+          <p style:font-size="1.6em">{t("preview.font_sample2")}</p>
+          <p style:font-size="1.1em">ABCDEFGHIJKLMNOPQRSTUVWXYZ<br />abcdefghijklmnopqrstuvwxyz<br />0123456789 &amp;@#$%*(){"{}"}[]&lt;&gt;?!</p>
+          <p style:font-size="0.85em">{t("preview.font_sample3")}</p>
+        </div>
       <!-- The platform's own PDF viewer, as for any PDF the panels show: its file, not a copy. -->
       {:else if b.mime === "application/pdf" && b.path}<iframe class="pdf" src={url} title={b.alt}></iframe>
       {:else if b.mime === "application/pdf"}<iframe src={url} title={b.alt} sandbox=""></iframe>
@@ -522,6 +551,10 @@
   img, video, iframe { max-width: 100%; }
   iframe { flex: 1; border: 0; }
   iframe.pdf { width: 100%; min-height: 60vh; }
+  .font p { margin: 0.3em 0; overflow-wrap: anywhere; }
+  /* Transparent parts of a picture on a checker, as the panels' previews show them. */
+  img.natural { display: block; max-width: 100%; max-height: 60vh; }
+  .checker { background: repeating-conic-gradient(color-mix(in srgb, var(--border-fg) 50%, transparent) 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
   .link { all: unset; cursor: pointer; text-decoration: underline; }
   .r-heading, .r-strong { font-weight: bold; }
   .r-emphasis { font-style: italic; }

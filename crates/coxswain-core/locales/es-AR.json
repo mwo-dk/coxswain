@@ -80,7 +80,7 @@
  "feature.geodata.title": "Datos geográficos: mapas, datos y Convertir datos geográficos",
  "feature.geodata.what": "Muestra un mapa de un GeoPackage, shapefile, GeoJSON, KML, GPX o GeoTIFF a partir de sus propias formas, sus capas, su sistema de coordenadas y su extensión, la longitud y el tiempo de un track GPX, y convierte entre los formatos con GDAL.",
  "feature.geodata.try1": "Poné el cursor sobre un archivo .geojson, .gpkg, .shp, .kml o .gpx (una traza GPX de una caminata no necesita nada instalado; los otros necesitan GDAL, instalado o en su imagen de contenedor).",
- "feature.geodata.try2": "En la app de escritorio, apretá {toggle_preview}: el panel dibuja las formas del archivo como un mapa, con el norte arriba, sin mapa de fondo y sin traer nada, y sus datos debajo (capas, sistema de coordenadas, extensión; en GPX, trazas, longitud y tiempo). En la app de terminal, apretá {properties} para ver los datos; no hay mapa.",
+ "feature.geodata.try2": "En la app de escritorio, apretá {toggle_preview}: el panel dibuja las formas del archivo como un mapa, con el norte arriba, sin mapa de fondo y sin traer nada, y sus datos debajo (capas, sistema de coordenadas, extensión; en GPX, trazas, longitud y tiempo). En la aplicación de terminal, presioná {properties} para los datos; {view} sobre un archivo GPX muestra su mapa.",
  "feature.geodata.try3": "En GeoJSON, KML y GPX, Mapa y Código fuente arriba del panel cambian entre el mapa y el texto del archivo (app de escritorio).",
  "feature.geodata.try4": "Elegí Convertir datos geográficos en {action_menu} (o en {menu}) y después, por ejemplo, A GeoJSON o A KML: una pregunta dice qué escribe junto al archivo y que el original no se cambia. Enter lo hace; la línea de estado dice entonces Se hizo … .",
  "geo.areas": "áreas",
@@ -1327,7 +1327,6 @@
   "other": "{n} colores de una paleta"
  },
  "facts.patterns": "Patrones",
- "facts.picture_tui": "Una terminal no puede dibujarla: la vista previa de la app de escritorio muestra la imagen.",
  "facts.positions": {
   "many": "{n} posiciones en su orden",
   "one": "{n} posición en su orden",
@@ -2185,17 +2184,17 @@
  "feature.office.try3": "Pasá a un .odt, .rtf o .doc: no tienen vista rápida. Si hay LibreOffice o podman, se muestra el PDF que genera. Si no, el panel dice qué falta, con la línea de instalación para tu sistema y un botón Copiar.",
  "feature.office.try4": "Hacé clic en los botones de motor de arriba (soffice o el de podman) para renderizar de nuevo con ese. Configuración, Vistas previas, Herramientas de vista previa ({settings} abre Configuración) elige local, contenedor o desactivado para los documentos de Office.",
  "feature.office.try5": "Apretá {open} para abrir el archivo en su programa.",
- "feature.old_formats.a1": "Una terminal solo tiene celdas de caracteres. {properties} y {view} dicen qué es la imagen: su formato, tamaño en píxeles, colores, páginas y capas. La vista previa de la app de escritorio la dibuja.",
+ "feature.old_formats.a1": "Donde la terminal no muestra imágenes, se dibuja en medios bloques, dos píxeles por celda de carácter. En kitty, Ghostty, foot, WezTerm o Windows Terminal, {view} dibuja la imagen misma.",
  "feature.old_formats.a2": "{open} sobre el .mbox lo abre como una carpeta, un archivo .eml por mensaje, de solo lectura. La vista previa de la app de escritorio muestra el mensaje bajo el cursor; {copy} copia mensajes afuera.",
  "feature.old_formats.a3": "En la vista previa, en las dos apps: Página 1 de 24 está arriba de la imagen, y la flecha derecha o Av Pág pasa a la página siguiente. La app de escritorio también tiene los botones ‹ y ›, como un TIFF con páginas.",
- "feature.old_formats.q1": "¿Por qué la app de terminal no muestra la imagen?",
+ "feature.old_formats.q1": "¿Por qué la imagen se ve tosca en la aplicación de terminal?",
  "feature.old_formats.q2": "¿Cómo leo un mensaje de un buzón?",
  "feature.old_formats.q3": "¿Dónde está la página siguiente de una historieta?",
  "feature.old_formats.title": "Imágenes y archivos antiguos",
  "feature.old_formats.what": "TIFF, Amiga IFF, PCX, Photoshop, JPEG XL y otras imágenes antiguas en la vista previa ({toggle_preview}), historietas página por página, buzones abiertos como carpetas, mensajes de Outlook, tablas dBase y música de tracker.",
  "feature.old_formats.try1": "Poné el cursor en un archivo antiguo como un .tif, .tga, .psd, .iff, .pcx, un cómic .cbz, un buzón .mbox, un mensaje .msg, una tabla .dbf o un módulo de tracker (.mod, .xm). No hace falta ningún programa; Coxswain los lee por su cuenta.",
  "feature.old_formats.try2": "App de escritorio: apretá {toggle_preview}; se muestran la imagen, la página del cómic, el mensaje o la tabla, y los datos quedan debajo. Un TIFF de varias páginas muestra 'Página 1 de N' con botones ‹ y ›.",
- "feature.old_formats.try3": "App de terminal: apretá {properties} para ver los datos (formato, tamaño en píxeles, colores, páginas), o {view} para verlos, una tabla o un mensaje en el visor integrado.",
+ "feature.old_formats.try3": "Aplicación de terminal: presioná {view} para los datos y la imagen, también las muestras de un módulo tracker, o {properties} solo para los datos.",
  "feature.old_formats.try4": "En un .mbox o un .cbz apretá {open}: se abre como una carpeta de mensajes o de páginas. Poné el cursor en uno y apretá {copy} para copiarlo al otro panel.",
  "feature.opening_files.a1": "El programa que abre archivos (xdg-open u open) no encontró ninguna aplicación para ese tipo. Configurá una aplicación predeterminada en la configuración de tu sistema, o abrí el archivo con {edit} o con una entrada del menú del usuario.",
  "feature.opening_files.a2": "No hay menú Abrir con. Agregá una entrada al menú del usuario para esa aplicación, como gimp %s, o escribila en la línea de comandos con {copy_path} para agregar el nombre.",
@@ -5757,7 +5756,7 @@
  "feature.blocks.q2": "¿Dónde están los botones de una vista previa?",
  "feature.blocks.a2": "En la vista previa misma, y en {action_menu} y {menu} mientras está abierta; los botones de un complemento llevan su nombre. {help} en la vista previa los lista con sus teclas, junto a las teclas propias de la vista previa.",
  "feature.blocks.q3": "¿Por qué una imagen se ve tosca en la app de terminal?",
- "feature.blocks.a3": "Cada celda de carácter dibuja dos píxeles, uno sobre otro, con medios bloques: muestra qué es la imagen, no sus detalles. La app de escritorio muestra la imagen en sí.",
+ "feature.blocks.a3": "Cada celda de carácter dibuja dos píxeles, uno sobre otro, con medios bloques: muestra qué es la imagen, no sus detalles. La app de escritorio muestra la imagen en sí. Las terminales que muestran imágenes (kitty, Ghostty, foot, WezTerm, Windows Terminal) reciben la imagen misma.",
  "feature.blocks.try1": "Poné el cursor sobre un archivo cuya vista previa está hecha de partes, como un archivo de partidas, una planilla o un archivo comprimido, y presioná {view}: se abre a pantalla completa, cada parte en un marco.",
  "feature.blocks.try2": "Presioná Tab: el foco pasa a la parte siguiente, con su marco en el color de acento. Movete dentro con las flechas y presioná Enter para elegir una fila, un nodo o una casilla.",
  "feature.blocks.try3": "Presioná {action_menu}: se listan los botones de la vista previa. {help} los lista con las teclas propias de la vista previa; Esc cierra la vista previa.",
@@ -5793,5 +5792,8 @@
   "one": "Más de {n} entrada · Ctrl+E extrae en el otro panel",
   "other": "Más de {n} entradas · Ctrl+E extrae en el otro panel"
  },
- "preview.comic_open": "{key} la abre como una carpeta: copiá sus páginas al otro panel."
+ "preview.comic_open": "{key} la abre como una carpeta: copiá sus páginas al otro panel.",
+ "preview.picture": "Imagen",
+ "preview.font": "Fuente",
+ "preview.bytes": "Bytes"
 }

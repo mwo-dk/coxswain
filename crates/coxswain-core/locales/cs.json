@@ -80,7 +80,7 @@
  "feature.geodata.title": "Geodata: mapy, údaje a Převést geodata",
  "feature.geodata.what": "Ukazuje mapu souboru GeoPackage, shapefile, GeoJSON, KML, GPX nebo GeoTIFF z jeho vlastních tvarů, jeho vrstvy, souřadnicový systém a rozsah, délku a čas trasy GPX, a převádí mezi formáty pomocí GDAL.",
  "feature.geodata.try1": "Dejte kurzor na soubor .geojson, .gpkg, .shp, .kml nebo .gpx (stopa GPX z procházky nepotřebuje nic nainstalovaného; ostatní potřebují GDAL, nainstalovaný nebo v jeho obrazu kontejneru).",
- "feature.geodata.try2": "V desktopové aplikaci stiskněte {toggle_preview}: panel nakreslí tvary souboru jako mapu, sever nahoře, bez podkladové mapy a bez stahování čehokoli, a pod ní jeho údaje (vrstvy, souřadnicový systém, rozsah; u GPX stopy, délka a čas). V terminálové aplikaci stiskněte {properties} pro údaje; mapa tam není.",
+ "feature.geodata.try2": "V desktopové aplikaci stiskněte {toggle_preview}: panel nakreslí tvary souboru jako mapu, sever nahoře, bez podkladové mapy a bez stahování čehokoli, a pod ní jeho údaje (vrstvy, souřadnicový systém, rozsah; u GPX stopy, délka a čas). V terminálové aplikaci stiskněte {properties} pro údaje; {view} na souboru GPX ukáže jeho mapu.",
  "feature.geodata.try3": "U GeoJSON, KML a GPX přepínají Mapa a Zdroj nahoře v panelu mezi mapou a textem souboru (desktopová aplikace).",
  "feature.geodata.try4": "Vyberte Převést geodata v {action_menu} (nebo v {menu}), pak třeba Na GeoJSON nebo Na KML: dotaz řekne, co zapíše vedle souboru a že originál se nemění. Enter to vytvoří; stavový řádek potom řekne Vytvořeno … .",
  "geo.areas": "plochy",
@@ -1327,7 +1327,6 @@
   "other": "{n} barev z palety"
  },
  "facts.patterns": "Vzory",
- "facts.picture_tui": "Terminál ho nedokáže vykreslit: obrázek ukáže náhled desktopové aplikace.",
  "facts.positions": {
   "few": "{n} pozice v pořadí",
   "one": "{n} pozice v pořadí",
@@ -2185,17 +2184,17 @@
  "feature.office.try3": "Přejděte na .odt, .rtf nebo .doc: ty nemají rychlý náhled. Je-li k dispozici LibreOffice nebo podman, ukáže se PDF, které vytvoří. Jinak panel řekne, co chybí, s instalačním řádkem pro váš systém a tlačítkem Kopírovat.",
  "feature.office.try4": "Kliknutím na tlačítka motorů nahoře (soffice nebo podman) vykreslíte znovu právě tím. Nastavení, Náhledy, Nástroje náhledů ({settings} otevře Nastavení) volí pro dokumenty Office místní program, kontejner, nebo vypnuto.",
  "feature.office.try5": "Stiskněte {open} a soubor se otevře ve svém programu.",
- "feature.old_formats.a1": "Terminál má jen znakové buňky. {properties} a {view} řeknou, co je obrázek zač: jeho formát, velikost v pixelech, barvy, stránky a vrstvy. Vykreslí ho náhled desktopové aplikace.",
+ "feature.old_formats.a1": "Kde terminál nezobrazuje obrázky, kreslí se polovičními bloky, dva pixely na znakovou buňku. V kitty, Ghostty, foot, WezTerm nebo Windows Terminal kreslí {view} obrázek samotný.",
  "feature.old_formats.a2": "{open} na souboru .mbox ho otevře jako složku, každá zpráva jako jeden soubor .eml, jen pro čtení. Náhled desktopové aplikace ukáže zprávu pod kurzorem; {copy} zkopíruje zprávy ven.",
  "feature.old_formats.a3": "V náhledu, v obou aplikacích: nad obrázkem je Stránka 1 z 24 a šipka vpravo nebo Page Down přejde na další stránku. Desktopová aplikace má i tlačítka ‹ a ›, stejně jako TIFF se stránkami.",
- "feature.old_formats.q1": "Proč terminálová aplikace neukáže obrázek?",
+ "feature.old_formats.q1": "Proč je obrázek v terminálové aplikaci hrubý?",
  "feature.old_formats.q2": "Jak si přečtu jednu zprávu z poštovní schránky?",
  "feature.old_formats.q3": "Kde je další stránka komiksu?",
  "feature.old_formats.title": "Staré obrázky a soubory",
  "feature.old_formats.what": "TIFF, Amiga IFF, PCX, Photoshop, JPEG XL a další staré obrázky v náhledu ({toggle_preview}), komiksy stránku po stránce, poštovní schránky otevřené jako složky, zprávy z Outlooku, tabulky dBase a hudba z trackerů.",
  "feature.old_formats.try1": "Dejte kurzor na starý soubor, třeba .tif, .tga, .psd, .iff, .pcx, komiks .cbz, schránku .mbox, zprávu .msg, tabulku .dbf nebo tracker modul (.mod, .xm). Žádný program není potřeba; Coxswain je čte sám.",
  "feature.old_formats.try2": "Desktopová aplikace: stiskněte {toggle_preview}; ukáže se obrázek, stránka komiksu, zpráva nebo tabulka a pod nimi údaje. Vícestránkový TIFF ukáže 'Stránka 1 z N' s tlačítky ‹ a ›.",
- "feature.old_formats.try3": "Terminálová aplikace: stiskem {properties} uvidíte údaje (formát, velikost v pixelech, barvy, stránky), nebo {view} je i tabulku či zprávu ukáže ve vestavěné prohlížečce.",
+ "feature.old_formats.try3": "Terminálová aplikace: stiskněte {view} pro údaje a obrázek, u trackerového modulu i jeho samply, nebo {properties} jen pro údaje.",
  "feature.old_formats.try4": "Na .mbox nebo .cbz stiskněte {open}: otevře se jako složka zpráv nebo stránek. Dejte kurzor na jednu a stiskem {copy} ji zkopírujete do druhého panelu.",
  "feature.opening_files.a1": "Otevírač (xdg-open nebo open) nenašel pro ten typ žádnou aplikaci. Nastavte výchozí aplikaci v nastavení systému, nebo soubor otevřete klávesou {edit} či položkou uživatelského menu.",
  "feature.opening_files.a2": "Nabídka Otevřít v není. Přidejte pro tu aplikaci položku uživatelského menu, třeba gimp %s, nebo ji napište do příkazového řádku a název přidejte klávesou {copy_path}.",
@@ -5760,7 +5759,7 @@
  "feature.blocks.q2": "Kde jsou tlačítka náhledu?",
  "feature.blocks.a2": "V samotném náhledu a v {action_menu} a {menu}, dokud je otevřený; tlačítka zásuvného modulu nesou jeho jméno. {help} v náhledu je vypíše s klávesami vedle vlastních kláves náhledu.",
  "feature.blocks.q3": "Proč obrázek v terminálové aplikaci vypadá hrubě?",
- "feature.blocks.a3": "Každá buňka znaku kreslí dva pixely nad sebou pomocí půlbloků: je vidět, co obrázek je, ne jeho podrobnosti. Desktopová aplikace ukáže obrázek samotný.",
+ "feature.blocks.a3": "Každá buňka znaku kreslí dva pixely nad sebou pomocí půlbloků: je vidět, co obrázek je, ne jeho podrobnosti. Desktopová aplikace ukáže obrázek samotný. Terminály, které zobrazují obrázky (kitty, Ghostty, foot, WezTerm, Windows Terminal), dostanou obrázek samotný.",
  "feature.blocks.try1": "Dejte kurzor na soubor, jehož náhled se skládá z částí, třeba soubor partií, tabulku nebo archiv, a stiskněte {view}: otevře se na celou obrazovku, každá část v rámečku.",
  "feature.blocks.try2": "Stiskněte Tab: fokus přejde na další část, její rámeček ve zvýrazňující barvě. Pohybujte se v ní šipkami a Enterem vyberte řádek, uzel nebo pole.",
  "feature.blocks.try3": "Stiskněte {action_menu}: zobrazí se tlačítka náhledu. {help} je vypíše s vlastními klávesami náhledu; Esc náhled zavře.",
@@ -5796,5 +5795,8 @@
   "one": "{n}+ položek · Ctrl+E rozbalí do druhého panelu",
   "other": "{n}+ položek · Ctrl+E rozbalí do druhého panelu"
  },
- "preview.comic_open": "{key} ho otevře jako složku: zkopírujte jeho stránky do druhého panelu."
+ "preview.comic_open": "{key} ho otevře jako složku: zkopírujte jeho stránky do druhého panelu.",
+ "preview.picture": "Obrázek",
+ "preview.font": "Písmo",
+ "preview.bytes": "Bajty"
 }
