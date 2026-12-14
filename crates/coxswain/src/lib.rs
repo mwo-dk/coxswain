@@ -13,8 +13,6 @@ mod sync;
 
 #[cfg(feature = "games")]
 mod pieces;
-#[cfg(feature = "games")]
-mod go;
 mod ebook;
 mod pictures;
 mod git_config;
@@ -627,9 +625,6 @@ pub enum Dialog {
     Edit { e: Box<editor::Editor>, back: Option<Box<Dialog>> },
     /// Two files compared, full screen (Shift+F2).
     Compare(Box<compare::Viewer>),
-    /// An SGF file's Go games, full screen (F3, Alt+K).
-    #[cfg(feature = "games")]
-    Go(Box<go::Viewer>),
     /// Where the space goes, full screen (Alt+U).
     Space(Box<space::Viewer>),
     /// A preview drawn in blocks (`blocks`, `coxswain_core::preview`), full screen (F3).
@@ -643,6 +638,10 @@ pub enum Dialog {
 /// The feature F1 shows for a preview in blocks: a games file's family (chess, draughts,
 /// xiangqi, shogi, bridge), else the blocks' own page.
 fn preview_feature(path: &Path) -> &'static str {
+    #[cfg(feature = "games")]
+    if coxswain_core::go::is_sgf(path) {
+        return "go";
+    }
     #[cfg(feature = "games")]
     if coxswain_core::chess::sniff(path).is_some() {
         use coxswain_core::chess::Format;
@@ -697,8 +696,6 @@ fn feature_of(d: &Dialog) -> Option<&'static str> {
         Dialog::View { .. } => "view_and_edit",
         Dialog::Edit { .. } => "editor",
         Dialog::Compare(_) => "compare_files",
-        #[cfg(feature = "games")]
-        Dialog::Go(_) => "go",
         Dialog::Space(_) => "space",
         Dialog::Preview(v) => v.path().map_or("blocks", |p| preview_feature(&p)),
         Dialog::Settings(_) => "settings_window",
@@ -3110,18 +3107,6 @@ impl App {
         } else {
             path
         };
-        if coxswain_core::chess::format(path) == Some(coxswain_core::chess::Format::Sgf) {
-            return match go::Viewer::open(path, &self.cfg, &self.theme) {
-                Ok(mut v) => {
-                    // Looked for on a thread: it may read up to 1 GiB of the file.
-                    if let Some(s) = hit {
-                        v.at_hit(s);
-                    }
-                    self.dialog = Some(Dialog::Go(Box::new(v)));
-                }
-                Err(e) => self.status = Some(e.to_string()),
-            };
-        }
         // The games preview in blocks, at the game of a Find hit's snippet (looked for on its
         // thread) or number.
         let state = hit.map(|h| if h.starts_with("game:") { h["game:".len()..].to_string() + " 0" } else { format!("hit:{h}") });
@@ -5475,11 +5460,6 @@ impl App {
                 compare::Outcome::Stay => self.dialog = Some(Dialog::Compare(v)),
                 compare::Outcome::Close | compare::Outcome::Save => self.reload(),
             },
-            #[cfg(feature = "games")]
-            Dialog::Go(mut v) => match v.key(key, action) {
-                go::Outcome::Stay => self.dialog = Some(Dialog::Go(v)),
-                go::Outcome::Close => {}
-            },
             Dialog::Replace(mut v) => match v.key(key, action) {
                 replace::Outcome::Stay => self.dialog = Some(Dialog::Replace(v)),
                 replace::Outcome::Close => {}
@@ -5862,10 +5842,6 @@ impl App {
             let wrong = coxswain_core::archive::split(&path).is_some_and(|(a, _)| coxswain_core::archive::has_password(&a));
             let label = t!(if wrong { "archive.locked_again" } else { "archive.locked_label" });
             self.input(&t!("archive.locked_title"), label, String::new(), Prompt::Peek(path));
-        }
-        #[cfg(feature = "games")]
-        if let Some(Dialog::Go(v)) = &mut self.dialog {
-            v.poll();
         }
         if let Some(Dialog::View { v, .. }) = &mut self.dialog {
             v.poll();
@@ -7198,17 +7174,26 @@ mod tests {
         let snippet = format!("{o}Black{}{c} – White{}", n - 1, n - 1);
         let mut app = app(d.clone(), d.clone());
         let mut state = app.index.state();
-        let looking = |app: &App| {
-            let Some(Dialog::Go(v)) = &app.dialog else { panic!("no Go view") };
-            v.finding() && v.shown().is_none()
+        // Looking: the table with its Stop button; found: the game, with Place stones.
+        let has = |app: &App, id: &str| {
+            let Some(Dialog::Preview(v)) = &app.dialog else { panic!("no Go preview: {:?}", app.status) };
+            v.buttons().iter().any(|b| b.2 == id)
         };
-        // Opened: still looking after a turn, then the looking stopped by Esc.
+        // Opened: still looking after a turn, then the looking stopped by Stop (Esc).
         app.chess(&p, Some(snippet.clone()));
         app.tick(&mut state);
-        assert!(looking(&app), "the game was found before the UI turned");
-        app.dialog_key(Key { code: KeyCode::Esc, ctrl: false, alt: false, shift: false });
-        let Some(Dialog::Go(v)) = &app.dialog else { panic!("no Go view") };
-        assert!(!v.finding(), "Esc stops the looking; the table stays");
+        assert!(!has(&app, "place"), "the game was found before the UI turned");
+        // The session's first view may come a turn later (its calls are off the UI thread).
+        let end = Instant::now() + coxswain_core::test_limit(Duration::from_secs(30));
+        while !has(&app, "stop") {
+            assert!(!has(&app, "place") && Instant::now() < end, "no Stop while the game was looked for");
+            app.tick(&mut state);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if let Some(Dialog::Preview(v)) = &mut app.dialog {
+            v.press("stop");
+        }
+        assert!(!has(&app, "stop") && !has(&app, "place"), "Stop stops the looking; the table stays");
         app.dialog = None;
         // Opened again and left to find it: the UI loop keeps turning meanwhile.
         app.chess(&p, Some(snippet));
@@ -7217,9 +7202,7 @@ mod tests {
         loop {
             app.tick(&mut state);
             turns += 1;
-            let Some(Dialog::Go(v)) = &app.dialog else { panic!("no Go view") };
-            if let Some(i) = v.shown() {
-                assert_eq!(i, n - 1);
+            if has(&app, "place") {
                 break;
             }
             assert!(Instant::now() < end, "the game was never found");
@@ -7867,7 +7850,6 @@ mod tests {
             app.act(a);
             match app.dialog.take() {
                 Some(Dialog::Preview(v)) => v.path().expect("a file"),
-                Some(Dialog::Go(v)) => v.path.clone(),
                 _ => panic!("{name} ({a:?}): not on its board; said {:?}", app.status),
             }
         };

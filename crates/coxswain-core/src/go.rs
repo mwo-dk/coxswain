@@ -21,14 +21,45 @@ pub fn is_sgf(path: &Path) -> bool {
 /// Starts listing the games of the SGF file at `path`: a file inside an archive is unpacked
 /// into memory whole (`games::whole`), each game read from it at its place.
 pub fn open(path: &Path) -> io::Result<Collection> {
-    let open: Arc<Open> = if crate::chess::games::in_archive(path) {
+    Collection::open(opener(path)?)
+}
+
+/// What opens the source of the SGF file at `path`, each time anew.
+fn opener(path: &Path) -> io::Result<Arc<Open>> {
+    Ok(if crate::chess::games::in_archive(path) {
         let bytes = crate::chess::games::whole(path)?;
         Arc::new(move || Ok(Box::new(io::Cursor::new(bytes.clone())) as Box<dyn bragd_gamefiles::Source>))
     } else {
         let path = path.to_path_buf();
         Arc::new(move || Ok(Box::new(std::fs::File::open(&path)?) as Box<dyn bragd_gamefiles::Source>))
-    };
-    Collection::open(open)
+    })
+}
+
+/// An SGF file's games, listed, with each game's own bytes to be read for a board
+/// (`bragd_boards::Game::open`): the Go preview's.
+pub struct File {
+    pub games: Collection,
+    open: Arc<Open>,
+}
+
+impl File {
+    pub fn open(path: &Path) -> io::Result<File> {
+        let open = opener(path)?;
+        Ok(File { games: Collection::open(open.clone())?, open })
+    }
+
+    /// Game `i`'s own bytes (from 0), once listed: at most `MAX_GAME` of them, and whether the
+    /// game is longer than that.
+    pub fn bytes(&self, i: usize) -> io::Result<(Vec<u8>, bool)> {
+        use std::io::{Read, Seek, SeekFrom};
+        let info = self.games.info(i).ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no such game"))?;
+        let r = info.range();
+        let mut f = (self.open)()?;
+        f.seek(SeekFrom::Start(r.start))?;
+        let mut b = vec![];
+        f.take((r.end - r.start).min(MAX_GAME)).read_to_end(&mut b)?;
+        Ok((b, r.end - r.start > MAX_GAME))
+    }
 }
 
 /// How far the list of `c` has come, as the apps show it.

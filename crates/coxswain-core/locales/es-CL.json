@@ -882,7 +882,6 @@
  "gittool.no_terminal": "{name} corre en una terminal y no se encontró ninguna terminal: instala una, o elige una herramienta de git con ventana propia en Configuración → Comportamiento",
  "gittool.not_found": "No se encontró {name}: instálalo, o elige otra herramienta de git en Configuración → Comportamiento",
  "gittool.nothing": "No se encontró ninguna herramienta de git ni terminal: instala lazygit, gitui o tig, o indica tu herramienta en Configuración → Comportamiento",
- "go.keys_game_gui": "Haz clic en el tablero y después ← → jugada · ↓ ↑ otra variante · Home End · PgUp PgDn otra partida · Esc partidas. Un clic en una variante la muestra.",
  "guide.icons_get": "Baja una de nerdfonts.com (con Symbols Nerd Font alcanza), o usa caracteres simples.",
  "guide.icons_install": "Instala una:",
  "guide.icons_unknown": "¿Ves una carpeta y un archivo? Si ves cuadros o signos de pregunta, usa caracteres simples.",

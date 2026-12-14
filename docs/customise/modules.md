@@ -171,7 +171,7 @@ A module left out also takes its own code along, the readers and viewers only it
 | `old_formats` | the readers of Amiga IFF, PCX, XPM, XBM and Photoshop pictures and of tracker modules | |
 | `data` | the tables of a SQLite database, a dBase table or a Parquet file | |
 | `ebooks` | a book's preview | *Convert e-book* and Find still use calibre |
-| `games` | the readers of chess, Go, draughts, shogi, xiangqi and bridge files, opening books and game databases, the chess engine, the position index, and both apps' games preview and Go view | Find and Ask read no game file and find no game in a database; *Find this position*; a game database in an archive is not unpacked beside it; Settings lists no chess engine |
+| `games` | the readers of chess, Go, draughts, shogi, xiangqi and bridge files, opening books and game databases, the chess engine, the position index, and both apps' games and Go previews | Find and Ask read no game file and find no game in a database; *Find this position*; a game database in an archive is not unpacked beside it; Settings lists no chess engine |
 
 The rest (`office`, `latex`, `html`, `diagrams`, `media`) draw their previews with the programs
 and libraries above, through the converter every preview shares, and have no code of their

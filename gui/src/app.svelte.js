@@ -76,10 +76,9 @@ export const ui = $state({
   toolsChanged: 0,
   /** One modal at a time: { kind, ... } */
   modal: null,
-  /** A game to show on the board when its PGN file is previewed (a Find hit): { path, index }. */
+  /** A game to show on the board when its games file is previewed (a Find hit): { path, index },
+   *  or { path, hit } with the hit's snippet (an SGF file: the session looks for its game). */
   chessAt: null,
-  /** A Find hit's game in an SGF file: { path, index }, for GoView. */
-  goAt: null,
   /** The last file the preview found to be games by its bytes (a Polyglot book, a DhtmlXQ
    *  xiangqi game), for the action menu. */
   book: "",
@@ -1542,8 +1541,8 @@ export async function openGames(path, inside) {
     }
   }
   const f = chessFormat(basename(file));
-  // Go has a view of its own; every other games file is the games preview in blocks, in a window.
-  ui.modal = f === "sgf" ? { kind: "go", path: file } : { kind: "blocks", path: file, any: "chess", feature: { pdn: "draughts", shogi: "shogi", pbn: "bridge" }[f] ?? "chess" };
+  // Every games file is its preview in blocks, in a window: Go's own, the games preview for the rest.
+  ui.modal = f === "sgf" ? { kind: "blocks", path: file, any: "go", feature: "go" } : { kind: "blocks", path: file, any: "chess", feature: { pdn: "draughts", shogi: "shogi", pbn: "bridge" }[f] ?? "chess" };
 }
 
 /** The files of `b` copied out of their archive into its folder beside it, as Copy does (its

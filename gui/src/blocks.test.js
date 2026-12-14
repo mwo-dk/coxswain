@@ -71,7 +71,11 @@ test("the games' pieces are the app's own pictures, only for codes it knows", ()
   assert.equal(boardOf([["", 0, null], ["text:12", 0, null], ["draughts:wM", 0, null]]), "draughts");
   assert.equal(boardOf([["xiangqi:bK", 0, null]]), "xiangqi");
   assert.equal(boardOf([["text:♠A", 0, null], ["", 0, null]]), "cards");
-  assert.equal(boardOf([["go:b", 0, null]]), "");
+  assert.equal(boardOf([["go:b", 0, null]]), "go");
+  // A Go board with no stone yet is still a Go board: it is on points.
+  assert.equal(boardOf([["", 0, null], ["go:+", 0, null]], true), "go");
+  assert.equal(boardOf([["", 0, null]], true), "go");
+  assert.equal(boardOf([["", 0, null]]), "cards");
   assert.deepEqual(cardWords("♠AKQ5 ♥1098 ♦– ♣432"), {
     words: [{ t: "♠AKQ5", red: false }, { t: "♥1098", red: true }, { t: "♦–", red: true }, { t: "♣432", red: false }],
     lines: true,

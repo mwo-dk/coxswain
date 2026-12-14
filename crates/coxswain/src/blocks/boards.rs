@@ -2,8 +2,9 @@
 //! grid whose symbols are of a family with art here (chess, draughts, xiangqi, shogi) gets
 //! figurines on a small board, or, with room, pieces drawn from block characters
 //! (`crate::pieces`) or the desktop app's pictures (`crate::pictures`), as `[chess] pieces`
-//! chooses, on the colours of `[chess] board`. Any other grid (Go, bridge, a plugin's) is the
-//! renderer's plain one.
+//! chooses, on the colours of `[chess] board`. A board of points that is not xiangqi is a Go
+//! board, drawn as the Go view drew it. Any other grid (bridge, a plugin's) is the renderer's
+//! plain one.
 
 use coxswain_core::config::{Config, Theme};
 use coxswain_core::mosaic::{self, Pieces, Set};
@@ -72,6 +73,7 @@ impl Boards {
             (Some("draughts"), ..) => self.squares_board(buf, pen, g, &mosaic::DRAUGHTS, false, cursor, area),
             (Some("xiangqi"), 9, 10, GridOn::Points) => self.xiangqi(buf, pen, g, cursor, area),
             (Some("shogi"), 9, 9, GridOn::Cells) => self.shogi(buf, pen, g, cursor, area),
+            (Some("go") | None, _, _, GridOn::Points) => self.go(buf, pen, g, cursor, area),
             _ => return false,
         }
         self.drew = true;
@@ -291,6 +293,142 @@ impl Boards {
         }
         name_line(!flipped, y, buf);
         arrows(buf, pen, g, area, y + 1);
+    }
+
+    /// A Go board, as the Go view drew it: the lines on the wood (the light square of
+    /// `[chess] board`), the star points ╋, the columns named above and below and the rows
+    /// numbered at both sides; the stones as ● on the small board, the last one ◉, or with room
+    /// as discs of block characters or their pictures, the last with a red dot; the moves that
+    /// go on from here as their letters in red.
+    fn go(&mut self, buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: Option<(u32, u32)>, area: Rect) {
+        let (w, h) = (g.w as u16, g.h as u16);
+        if w == 0 || h == 0 {
+            return;
+        }
+        let wood = self.squares[0];
+        let line = Style::default().bg(wood).fg(Color::Rgb(INK.0, INK.1, INK.2));
+        let (pieces, cols, rows) = art::points(self.pieces, w, h, area.width.saturating_sub(8), area.height.saturating_sub(2));
+        let label_w: u16 = 4;
+        let fits = |x: u16, y: u16, cw: u16, ch: u16| x.saturating_add(cw) <= area.right() && y.saturating_add(ch) <= area.bottom();
+        // The column names, each in the middle of its point.
+        let names = {
+            let mut s = " ".repeat(label_w as usize);
+            for c in 0..w {
+                let name = g.columns.get(c as usize).map_or("", String::as_str);
+                let nw = (name.width() as u16).min(cols);
+                let left = ((cols - nw) / 2) as usize;
+                s.push_str(&format!("{}{}{}", " ".repeat(left), crate::ui::fit(name, nw as usize), " ".repeat((cols - nw) as usize - left)));
+            }
+            s
+        };
+        buf.set_stringn(area.x, area.y, &names, area.width as usize, pen.dim);
+        let mut y = area.y + 1;
+        for r in 0..h {
+            let row_name = g.rows.get(r as usize).map_or("", String::as_str);
+            let mut grids = vec![];
+            for c in 0..w {
+                let at = (c as u32, r as u32);
+                let (sym, marks, tint) = cell(g, at);
+                let mut bg = shade(wood, g, at, Marks(marks.0 & !Marks::LAST.0), Tint::None, cursor == Some(at), pen);
+                let stone = match sym {
+                    "go:b" => Some(true),
+                    "go:w" => Some(false),
+                    _ => None,
+                };
+                let letter = sym.strip_prefix("text:").and_then(|t| t.chars().next());
+                let star = sym == "go:+";
+                let last = marks.contains(Marks::LAST);
+                if tint != Tint::None && stone.is_none() && letter.is_none() {
+                    bg = toward(bg, tint_rgb(tint));
+                }
+                let x = area.x + label_w + c * cols;
+                if pieces == Pieces::Figurines {
+                    if !fits(x, y, 2, 1) {
+                        continue;
+                    }
+                    let (glyph, style) = match (stone, letter) {
+                        (Some(black), _) => (
+                            if last { "◉" } else { "●" }.to_string(),
+                            line.bg(bg).fg(if black { Color::Rgb(0, 0, 0) } else { Color::Rgb(255, 255, 255) }).add_modifier(Modifier::BOLD),
+                        ),
+                        (_, Some(l)) => (l.to_string(), line.bg(bg).fg(Color::Rgb(180, 0, 0)).add_modifier(Modifier::BOLD)),
+                        _ => {
+                            let (t, b, l, rr) = (r == 0, r + 1 == h, c == 0, c + 1 == w);
+                            let j = match (t, b, l, rr) {
+                                (true, _, true, _) => "┌",
+                                (true, _, _, true) => "┐",
+                                (_, true, true, _) => "└",
+                                (_, true, _, true) => "┘",
+                                (true, ..) => "┬",
+                                (_, true, ..) => "┴",
+                                (_, _, true, _) => "├",
+                                (_, _, _, true) => "┤",
+                                _ if star => "╋",
+                                _ => "┼",
+                            };
+                            (j.to_string(), line.bg(bg))
+                        }
+                    };
+                    buf.set_stringn(x, y, &glyph, 1, style);
+                    buf.set_stringn(x + 1, y, if c + 1 < w { "─" } else { " " }, 1, line);
+                    continue;
+                }
+                let mut l = 0;
+                if r > 0 {
+                    l |= UP;
+                }
+                if r + 1 < h {
+                    l |= DOWN;
+                }
+                if c > 0 {
+                    l |= LEFT;
+                }
+                if c + 1 < w {
+                    l |= RIGHT;
+                }
+                let mid = if l == 15 && star { '╋' } else { art::junction(l) };
+                let mut grid = art::point(cols, rows, l, mid, line.bg(bg));
+                match (stone, letter) {
+                    (Some(black), _) => {
+                        let disc = mosaic::Shape::Disc { dark: black }.draw(art::glyphs(pieces), cols as usize, rows as usize);
+                        art::put(&mut grid, &disc, bg);
+                        // The last stone played: a red dot in its middle.
+                        if last {
+                            let under = if black { Color::Rgb(0x16, 0x16, 0x16) } else { art::light() };
+                            art::label(&mut grid, '●', Color::Rgb(200, 30, 30), under);
+                        }
+                        if pieces == Pieces::Pictures && fits(x, y, cols, rows) {
+                            let pic = Picture { lines: l, ink: INK, mark: last, ..Picture::of(pictures::go(black)) };
+                            self.placed.push((Rect::new(x, y, cols, rows), pic, bg));
+                        }
+                    }
+                    (_, Some(ch)) => art::label(&mut grid, ch, Color::Rgb(180, 0, 0), bg),
+                    _ => {}
+                }
+                grids.push(grid);
+            }
+            let sub_rows = if pieces == Pieces::Figurines { 1 } else { rows };
+            for sub in 0..sub_rows {
+                if y + sub >= area.bottom() {
+                    break;
+                }
+                let mid = sub == sub_rows / 2;
+                if mid {
+                    buf.set_stringn(area.x, y + sub, format!("{row_name:>3} "), label_w as usize, pen.dim);
+                }
+                if pieces != Pieces::Figurines {
+                    buf.set_line(area.x + label_w, y + sub, &Line::from(art::spans(&grids, sub as usize)), area.width.saturating_sub(label_w));
+                }
+                let right = area.x + label_w + w * cols;
+                if mid && right + 1 < area.right() {
+                    buf.set_stringn(right + 1, y + sub, row_name, area.right().saturating_sub(right + 1) as usize, pen.dim);
+                }
+            }
+            y += sub_rows;
+        }
+        if y < area.bottom() {
+            buf.set_stringn(area.x, y, &names, area.width as usize, pen.dim);
+        }
     }
 
     /// A shogi board: 9×9 squares on the wood, each piece its kanji, Gote's (the side at the

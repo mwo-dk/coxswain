@@ -419,6 +419,12 @@ scene("pick-tui.png", args=["--pick", "--multiple", "--filter", "rs,toml", "--st
 scene("tui-chess-tree.png", args=["/home/demo/Documents/Chess", "/home/demo"], setup=mk_club(), size=(140, 36),
       keys=["End", "F3", "wait:3", "i", "wait:5", "Down*5", "Enter", "wait:2", "Right*3", "t", "Down", "wait:2"])
 
+# ---- Go (docs/previews/go.md): classics.sgf's three games, the first at move 127 on the small
+# board; the 9×9 study on a taller window, its stones drawn as discs.
+GO = ["/home/demo/Documents/Go", "/home/demo"]
+scene("tui-go.png", args=GO, keys=["Down", "F3", "wait:2", "Enter", "wait:1", "Right*127", "wait:1"])
+scene("tui-go-stones.png", args=GO, size=(160, 44), keys=["Down", "F3", "wait:2", "Down", "Enter", "wait:1", "Right*5", "wait:1"])
+
 # ---- GIFs: the first frame is saved beside as <name>.png
 scene("copy.gif", args=["/home/demo/Documents", "/home/demo/Backups"], record=5.5, setup=keep("Backups"),
       pre=["Down*12"], keys=["wait:0.5", "IC", "IC", "IC", "wait:0.5", "F5", "wait:1", "Enter", "wait:1.5"], size=(100, 22))

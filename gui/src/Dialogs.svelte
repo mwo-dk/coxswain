@@ -43,7 +43,7 @@
 
   /** The feature (`coxswain_core::features`) each kind of window is about, for F1 in it; a
    *  modal's own `feature` wins. */
-  const FEATURE_OF = { pack: "pack_and_extract", props: "properties", rename: "batch_rename", attrs: "permissions_and_dates", sync: "compare_folders", replace: "find_replace", tag: "tags", settings: "settings_window", dupes: "duplicates", blocks: "blocks", chess: "chess", editor: "editor", compare: "compare_files", go: "go", guide: "first_run", manual: "full_guide", setup: "search_setup", search: "find_file" };
+  const FEATURE_OF = { pack: "pack_and_extract", props: "properties", rename: "batch_rename", attrs: "permissions_and_dates", sync: "compare_folders", replace: "find_replace", tag: "tags", settings: "settings_window", dupes: "duplicates", blocks: "blocks", chess: "chess", editor: "editor", compare: "compare_files", guide: "first_run", manual: "full_guide", setup: "search_setup", search: "find_file" };
 
   /** F1 → Features, filtered to the feature of the window `from` (none: all of them). */
   export function features(from) {
@@ -251,13 +251,10 @@
         ui.showPreview = true;
       }
     }
-    // A game in an SGF file: the same.
+    // A game in an SGF file: the same, looked for by the session on a thread of its own.
     if (games && h.snippet && chessFormat(basename(h.path)) === "sgf") {
-      const index = await invoke("go_hit", { path: h.path, snippet: h.snippet });
-      if (index != null) {
-        ui.goAt = { path: h.path, index };
-        ui.showPreview = true;
-      }
+      ui.chessAt = { path: h.path, hit: h.snippet };
+      ui.showPreview = true;
     }
   }
 
@@ -680,7 +677,6 @@
         return true;
       }
       case "blocks":
-      case "go":
       case "settings":
       case "dupes":
       case "setup":
@@ -707,7 +703,7 @@
 <!-- The keys of a dialog, in one line the terminal app shares: "Enter Copy · Esc Cancel". -->
 {#snippet keys(verb)}<p class="keys">{t("dialog.keys", { verb, cancel: t("common.cancel") })}</p>{/snippet}
 
-{#if ui.modal && !["dupes", "settings", "blocks", "go", "space", "editor", "compare", "manual"].includes(ui.modal.kind)}
+{#if ui.modal && !["dupes", "settings", "blocks", "space", "editor", "compare", "manual"].includes(ui.modal.kind)}
   {@const m = ui.modal}
   <div class="backdrop" role="presentation" onclick={(e) => e.target === e.currentTarget && !m.busy && close()}>
     <div class="dialog {m.kind}" role="dialog" aria-modal="true" aria-label={m.title ?? (KIND_LABEL[m.kind] ? t(KIND_LABEL[m.kind]) : m.kind)}>
