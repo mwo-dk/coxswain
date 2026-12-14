@@ -52,8 +52,9 @@ buttons under *This preview*.
 | **Tricks** | How many tricks the file's play has |
 
 **Filtering.** The same in both apps: **/** filters by player (in either pair); the buttons above
-the table ask for *Opening or ECO* (**o**, which looks in the **Contract** column: `3NT`, `4♥`, or a
-declarer), *Years* (**y**) and *Rating at least* (**e**), and *Clear filters* (**c**) clears them.
+the table ask for *Contract* (**o**: `3NT`, `4♥`, or a declarer), *Years* (**y**) and *Rating at
+least* (**e**), the choice beside them filters by result, and *Clear filters* (**c**) clears
+them.
 
 **Sorting.** Desktop: a click on a heading sorts by it, a second click reverses. Both apps: **S**
 on the table sorts by the next column, again the other way.

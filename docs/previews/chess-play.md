@@ -75,16 +75,19 @@ position (an EPD position too) gets its `SetUp` and `FEN` tags, so the line open
 position. It is there once a move is shown (not at the start), and not for shogi games.
 
 The file is proposed, not written at once: a new file beside the games file, shown before it is
-written. Its name is the game file's with ` line` added, `games line.pgn`, and the game file itself
-stays as it is. The new file is a
+written, and written only when you choose *Save*. Its name is the game file's with ` line`
+added, `games line.pgn`, then `games line 2.pgn` and on (`.pgn`, `.pgn.gz`, `.si4`, `.cbh`,
+`.epd`, `.bin`, `.pdn`, `.kif`, `.csa`, `.pbn` and the other games endings are cut from the
+name); no file is ever written over, and the game file itself stays as it is. The new file is a
 normal PGN file: **Enter** or **Alt+K** on it shows it in the table, and any chess program
 reads it.
 
 ### A game from inside an archive
 
-A game read from inside an archive gets its new file proposed in the same way, under the same
-name, beside the games file. Where to put it (beside the archive, in another folder, inside the
-archive) is no longer asked.
+For a game read from inside an archive, *Save* asks where the new file goes: beside the archive
+(the default), in another folder you type, or inside the archive, which is offered only for an
+archive Coxswain can write (a zip, 7z or tar; not a disk image, a mailbox, an archive split into
+parts, or one inside another). The names are the same, and no file is ever written over.
 
 ## The engine
 
@@ -189,7 +192,7 @@ gives a deeper answer on a faster one. So that a slow engine or a large number n
 waiting, an engine that has not answered after 60 seconds (after its time and 5 seconds, by time) is
 told to stop and gives its best line so far.
 
-A whole game analysed with *Analyse game* has the same three of its own: *Whole-game analysis stops after*
+A whole game analysed with *Analyse game* (**r**) has the same three of its own: *Whole-game analysis stops after*
 (`review_limit`), *Analysis time a move (ms)* (`review_time`), *Whole-game depth* (`review_depth`,
 default `14`) and *Whole-game positions* (`review_nodes`, default `300000`).
 
@@ -280,13 +283,13 @@ so the lines do not change under you while you step through one.
 them on the board: where they are the game's own moves, the game steps on; from the first move
 that is not, they join the move tree as [your line](#your-line).
 
-*Notation* keeps the line shown. Anything that changes the board (a pick on it, *Flip*, a move,
-another game) goes back to the game first. Before the engine has answered there are no line
+*Notation*, *Flip* and a piece picked without a move played keep the line shown. Anything that
+changes the game's position (a move, another step, another game) goes back to the game first. Before the engine has answered there are no line
 buttons, and *Best move* says *The engine has no move for this position yet*.
 
 ## Analysing a whole game
 
-*Analyse game* among the buttons (in **Shift+F10** and **F9** too; it has no key) has the
+*Analyse game* among the buttons (**r**, also in **Shift+F10** and **F9**) has the
 engine evaluate every position of the game's main line, one after another in the background,
 for *Analysis time a move* (half a second unless set): a game of 40 moves takes about 40
 seconds. It is there for a game of a games file, not for an EPD position or a book. You can step
@@ -329,8 +332,8 @@ it. A mate counts as more than ten pawns, a nearer one more than one further off
 folder (`chess/` under it), as long as the engine, *Analysis time a move* and the moves are the
 same. Another engine or time analyses it again.
 
-**Save as annotated PGN** (among the buttons once the analysis is done; it has no key) proposes a
-new file next to the game file, shown before it is written, `games annotated.pgn`: the game with its tags (`Annotator` set to the engine),
+**Save as annotated PGN** (**e**, among the buttons once the analysis is done) proposes a
+new file next to the game file, shown before it is written, `games annotated.pgn` (then `games annotated 2.pgn` …), never over a file: the game with its tags (`Annotator` set to the engine),
 its moves, variations and comments as they are, and on each analysed move its mark as a NAG, its
 evaluation as `{[%eval 0.35]}`, and for a move marked `?!`, `?` or `??` the engine's line as a
 variation. Other chess programs (Lichess, Scid, ChessBase) show the evaluations and marks from it.
@@ -346,7 +349,7 @@ variation. Other chess programs (Lichess, Scid, ChessBase) show the evaluations 
 ## Positions remembered
 
 Each position the engine analyses, on the board (**a** or *Engine*) or as part of a whole game
-(*Analyse game*), is kept in Coxswain's cache folder, in `chess/positions/` under it,
+(*Analyse game*, **r**), is kept in Coxswain's cache folder, in `chess/positions/` under it,
 with the engine and its settings. Both apps share it.
 
 - **Stepping back** to a position the engine has seen shows its lines at once, with the same
@@ -409,8 +412,9 @@ view starts with.
 
 #### Where does Save as new PGN put a game from an archive?
 
-Beside the games file, as for any game: the new file is proposed there and shown before it is
-written ([A game from inside an archive](#a-game-from-inside-an-archive)).
+It asks, when you choose *Save*: beside the archive (the default), in another folder, or inside
+the archive when the archive can be written. No file is ever written over
+([A game from inside an archive](#a-game-from-inside-an-archive)).
 
 #### Does playing a move change my PGN file?
 
@@ -511,7 +515,7 @@ with the engine and its settings, so it shows at once with the depth it had then
 
 #### Why does the engine's table say *from the game review, looking deeper…*?
 
-The game was analysed as a whole (*Analyse game*), so the review's evaluation and best line for this
+The game was analysed as a whole (*Analyse game*, **r**), so the review's evaluation and best line for this
 position show at once. The review thinks for *Analysis time a move* (half a second unless set) and
 asks for two lines; the live analysis meanwhile thinks with your *Engine* settings, and its lines
 replace the review's when they come.

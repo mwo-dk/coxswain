@@ -69,8 +69,9 @@ longer.
 ## The opening tree
 
 On a game's board, *Tree* (**t** in both apps) shows the opening tree of the position on the
-board, beside the board under the game's parts: a line with where the index stands, then a
-table:
+board, beside the board under the game's parts: a line with where the index stands, the tree's
+title, *Opening tree: 1733 games reach this position* (with *out of date, …* after it while the
+index is [out of date](#when-the-database-changes)), then a table:
 
 | Column | What it says |
 |---|---|
@@ -98,8 +99,8 @@ and the tree follows ([Xiangqi games](xiangqi.md#a-game-on-the-board)).
 
 ## The games reaching a position
 
-*List them* among the buttons while the tree is shown (in **Shift+F10** and **F9** too; it has no
-key, as **l** is the preview's own) goes back to the games list, cut to the games that reach the
+*List them* among the buttons while the tree is shown (**j**, also in **Shift+F10** and **F9**)
+goes back to the games list, cut to the games that reach the
 position on the board, whatever their move order. The other filters, the sort and **Enter** work
 as always. The line under the list says *Only the games reaching the tree's position*; *Show all
 games* among the buttons shows all again, and *Clear filters* (**c**) clears it with every other
