@@ -72,6 +72,7 @@ enum Shown {
     Font { mime: &'static str },
     Tracker { names: Vec<String> },
     /// A GPX map: its SVG is file 1.
+    #[cfg_attr(not(feature = "geodata"), allow(dead_code))]
     Map,
 }
 
@@ -191,6 +192,7 @@ fn old_page(path: &Path, page: u64, work: &crate::work::Work) -> (u64, Result<Rg
     }
 }
 
+#[cfg(feature = "geodata")]
 /// The GPX map's SVG in the preview cache, beside the one the thumbnails use: made
 /// once for the file as it is.
 fn gpx_map(path: &Path) -> Result<PathBuf, String> {
@@ -329,6 +331,7 @@ impl Preview for Media {
                 let page = state.and_then(|s| s.try_into().ok()).map(u64::from_le_bytes).unwrap_or(0);
                 let (pages, image) = old_page(&path, page, files.work());
                 // A GeoTIFF of heights the picture reader cannot draw: GDAL's map, the old preview.
+                #[cfg(feature = "geodata")]
                 if image.is_err() && crate::geo::is_geotiff(&path) {
                     return Err(Error::Failed("not of this kind".into()));
                 }
@@ -346,6 +349,7 @@ impl Preview for Media {
                 }
                 Shown::Tracker { names: m.names }
             }
+            #[cfg(feature = "geodata")]
             "gpx" => {
                 files.work().made(1);
                 let map = gpx_map(&path).map_err(Error::Failed)?;
