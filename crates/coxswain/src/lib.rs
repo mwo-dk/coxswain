@@ -7888,12 +7888,26 @@ mod tests {
             let buf = term.backend().buffer();
             (0..45).map(|y| (0..140).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>()).collect::<Vec<_>>().join("\n")
         };
+        // The session answers on a thread: poll until the screen shows it (the limit only guards a hang).
+        let until = |app: &mut App, ok: &dyn Fn(&str) -> bool| {
+            let end = Instant::now() + coxswain_core::test_limit(Duration::from_secs(10));
+            loop {
+                if let Some(Dialog::Preview(v)) = &mut app.dialog {
+                    v.poll();
+                }
+                let s = screen(app);
+                if ok(&s) || Instant::now() > end {
+                    return s;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
         let at = |app: &App, name: &str| app.panels[0].entries.iter().position(|e| e.name == name).unwrap();
         app.panels[1].cursor = at(&app, "older.cdx.json");
         app.panels[0].cursor = at(&app, "keycloak.cdx.json");
         app.act(Action::View);
         assert!(matches!(app.dialog, Some(Dialog::Preview(_))), "{:?}", app.status);
-        let s = screen(&mut app);
+        let s = until(&mut app, &|s| s.contains("Disallowed 3") && s.contains("● keycloak · Disallowed"));
         assert!(s.contains("Disallowed 3") && s.contains("▾ ● keycloak"), "the first two levels open: {s}");
         // The cursor resting on a row: its details follow (#1358).
         assert!(s.contains("● keycloak · Disallowed"), "the root's details: {s}");
@@ -7901,25 +7915,21 @@ mod tests {
             v.focus_tree();
         }
         app.on_key(ratatui::crossterm::event::KeyEvent::new(ratatui::crossterm::event::KeyCode::Down, ratatui::crossterm::event::KeyModifiers::NONE));
-        std::thread::sleep(std::time::Duration::from_millis(200));
-        if let Some(Dialog::Preview(v)) = &mut app.dialog {
-            v.poll();
-        }
-        let s = screen(&mut app);
+        let s = until(&mut app, &|s| !s.contains("● keycloak · Disallowed"));
         assert!(!s.contains("● keycloak · Disallowed"), "the next row's details: {s}");
         // c asks for the older version, the other panel's file first.
         app.on_key(ratatui::crossterm::event::KeyEvent::new(ratatui::crossterm::event::KeyCode::Char('c'), ratatui::crossterm::event::KeyModifiers::NONE));
-        let s = screen(&mut app);
+        let s = until(&mut app, &|s| s.contains("older.cdx.json"));
         assert!(s.contains("older.cdx.json"), "{s}");
         app.on_key(ratatui::crossterm::event::KeyEvent::new(ratatui::crossterm::event::KeyCode::Enter, ratatui::crossterm::event::KeyModifiers::NONE));
-        let s = screen(&mut app);
+        let s = until(&mut app, &|s| s.contains("Compared with older.cdx.json"));
         assert!(s.contains("Compared with older.cdx.json"), "{s}");
         app.on_key(ratatui::crossterm::event::KeyEvent::new(ratatui::crossterm::event::KeyCode::F(3), ratatui::crossterm::event::KeyModifiers::NONE));
         assert!(matches!(&app.dialog, Some(Dialog::View { back: Some(_), .. })), "its source, then back to it");
         app.dialog = None;
         app.panels[0].cursor = at(&app, "rocket.provenance.json");
         app.act(Action::View);
-        let s = screen(&mut app);
+        let s = until(&mut app, &|s| s.contains("Not verified") && s.contains("Outputs"));
         assert!(s.contains("Not verified") && s.contains("Outputs"), "{s}");
         let _ = std::fs::remove_dir_all(d);
     }
