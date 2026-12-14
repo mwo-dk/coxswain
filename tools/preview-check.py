@@ -101,6 +101,8 @@ def files(d):
     (d / "dist").mkdir()
     (d / "dist/rocket-1.4.0.tar.gz").write_text("foo")
     shutil.copy(REPO / "crates/coxswain-core/src/provenance/testdata/made/statement-v1.json", d / "k.provenance.json")
+    # A CBOM, in blocks (#1358).
+    shutil.copy(REPO / "crates/coxswain-core/src/bom/testdata/cbomkit/keycloak.cdx.json", d / "ka.cdx.json")
     (d / "m.drawio").write_text('<mxfile><diagram id="a" name="Page-1"><mxGraphModel math="1"><root><mxCell id="0"/><mxCell id="1" parent="0"/>'
                                 '<mxCell id="2" value="Lift-off $$x^2$$" vertex="1" parent="1"><mxGeometry x="20" y="20" width="120" height="60" as="geometry"/></mxCell>'
                                 '</root></mxGraphModel></diagram></mxfile>')
@@ -195,7 +197,8 @@ def files(d):
         # The diagram inside a picture, its pages as tabs.
         "drawio_svg": ("ab.drawio.svg", ".drawio svg", "Booster", 20),
         "drawio_tabs": ("ab.drawio.svg", ".drawio-tabs button", "Second", 20),
-        "provenance": ("k.provenance.json", ".prov .flow", "matches the file here", 10),
+        "provenance": ("k.provenance.json", ".blocks .blk.table", "matches the file here", 10),
+        "bom": ("ka.cdx.json", ".blocks .blk.tree", "keycloak", 10),
         # A PDF without text: the line that offers Make PDF searchable.
         "scan": ("n.pdf", "p.more", "looks like a scan", 10),
         # Ghostscript, installed (as on the machines this runs on) or in a container.
@@ -244,6 +247,8 @@ TERMINAL = {
     "pdf": ("e.pdf", "▀", 10),
     "zip": ("xa.zip", "launch", 10),
     "mbox": ("u.mbox", "Go for launch", 10),
+    "provenance": ("k.provenance.json", "✓  dist/rocket-1.4.0.tar.gz", 10),
+    "bom": ("ka.cdx.json", "Disallowed 3", 10),
     # Pictures and media on the preview blocks: the tab of the file's bytes beside a picture, an
     # old picture's facts, a module's samples, a GPX file's tabs, a TIFF's pages.
     "png": ("h.png", "Bytes", 10),

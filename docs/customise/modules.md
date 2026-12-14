@@ -163,8 +163,8 @@ A module left out also takes its own code along, the readers and viewers only it
 | `kicad` | KiCad's runs | *Export from KiCad* |
 | `geodata` | GDAL's runs, the GPX map and geodata's facts | *Convert geodata* |
 | `neural_networks` | the readers of ONNX, TensorFlow Lite, Core ML and Keras models; the desktop app's Netron view | a model's facts in the preview and in F3 |
-| `bom` | the BOM reader, its ratings and both apps' BOM viewers | the BOM a provenance statement carries does not open from its viewer |
-| `provenance` | the attestation reader, its checks and both apps' provenance viewers | |
+| `bom` | the BOM reader, its ratings and both apps' BOM views | the BOM a provenance statement carries does not open from its view |
+| `provenance` | the attestation reader, its checks and both apps' provenance views | |
 | `disk_images` | disk images' facts and their reading with 7-Zip | a disk image, a CHM help file or a CBR comic no longer opens like a folder, in an archive neither |
 | `old_formats` | the readers of Amiga IFF, PCX, XPM, XBM and Photoshop pictures and of tracker modules | |
 | `data` | the tables of a SQLite database, a dBase table or a Parquet file | |

@@ -1031,7 +1031,7 @@ impl Preview for Tables {
             let key = if self.header { "preview.columns_letters" } else { "preview.first_row_header" };
             let label = out.make(format_args!("{}", crate::t!(key)));
             let first = out.buttons.len() as u32;
-            out.buttons.push(Button { id: "header".into(), label, key: "h".into(), enabled: true, prompt: Text::default() });
+            out.buttons.push(Button { id: "header".into(), label, key: "h".into(), enabled: true, prompt: Text::default(), tip: Text::default() });
             out.block(n + 4, u32::from(self.header), Block::Buttons { buttons: first..first + 1 });
         }
         let tabs = out.block(0, 0, Block::Tabs { labels: labels.clone(), children: 0..0, shown: 0 });
