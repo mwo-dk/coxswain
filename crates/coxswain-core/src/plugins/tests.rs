@@ -280,6 +280,11 @@ fn a_desktop_only_view_is_offered_only_where_it_is_drawn() {
     let (_f, r) = open_with("web", &terminal(), &Limits::default(), false);
     assert_eq!(r.unwrap().1, Kind::Blocks);
     let (_f, r) = open_with("web", &Offer::desktop("en-GB", 800, 600), &Limits::default(), false);
+    if !super::session::SEALED_WEB {
+        // Where the web view is not sealed (macOS), the desktop app gets blocks too.
+        assert_eq!(r.unwrap().1, Kind::Blocks);
+        return;
+    }
     let (mut l, k) = r.unwrap();
     assert_eq!(k, Kind::Web);
     assert!(l.web_folder().ends_with("web"));
@@ -946,7 +951,7 @@ Lift	4
     std::fs::create_dir_all(&raised).unwrap();
     let pkg_dir = wasm.with_file_name("sample-plugin");
     std::fs::copy(pkg_dir.join("sample.wasm"), raised.join("sample.wasm")).unwrap();
-    let toml = std::fs::read_to_string(pkg_dir.join("plugin.toml")).unwrap().replace("kind = \"wasm\"", "kind = \"wasm\"\ncontent = 2").replace("kinds = [\"web\", \"blocks\"]\n", "");
+    let toml = std::fs::read_to_string(pkg_dir.join("plugin.toml")).unwrap().replace("kind = \"wasm\"", "kind = \"wasm\"\ncontent = 2").replace("kinds = [\"web\", \"blocks\"]", "");
     std::fs::write(raised.join("plugin.toml"), toml).unwrap();
     install::Package::read(&raised).unwrap().install(true).unwrap();
     store.plugin_readers(&registry::readers().unwrap()).unwrap();

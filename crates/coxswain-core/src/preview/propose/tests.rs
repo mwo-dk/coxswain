@@ -320,15 +320,17 @@ fn the_copy_is_kept_on_disk_in_a_folder_of_its_own_and_an_ended_runs_is_swept() 
         assert_eq!(std::fs::metadata(&base).unwrap().permissions().mode() & 0o777, 0o700);
     }
     s.discard();
-    // One a crashed run left (no lock held): gone on the next proposal.
-    let left = base.join("coxswain-replace-1_deadbeef-0000000000000000");
-    std::fs::create_dir(&left).unwrap();
-    std::fs::write(left.join("new"), b"x").unwrap();
-    // An old folder (unix sweeps one with no lock by its age; Windows by its run having ended).
+    // One a crashed run left (no lock held, old): gone on the next proposal. Unix only here:
+    // Windows sweeps by its run's registration (`spill::in_use`), as for Find and replace.
     #[cfg(unix)]
-    std::fs::File::open(&left).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600)).unwrap();
-    stage(&seen, &proposal(Change::Whole(1)), giving(b"x")).unwrap().discard();
-    assert!(!left.exists());
+    {
+        let left = base.join("coxswain-replace-1_deadbeef-0000000000000000");
+        std::fs::create_dir(&left).unwrap();
+        std::fs::write(left.join("new"), b"x").unwrap();
+        std::fs::File::open(&left).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600)).unwrap();
+        stage(&seen, &proposal(Change::Whole(1)), giving(b"x")).unwrap().discard();
+        assert!(!left.exists());
+    }
 }
 
 #[test]

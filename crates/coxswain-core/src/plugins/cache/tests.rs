@@ -640,7 +640,7 @@ fn a_replaced_version_takes_its_compiled_code_with_it() {
             .replace("id = \"sample\"", "id = \"sample-replaced\"")
             .replace("version = \"0.2.0\"", &format!("version = \"{version}\""))
             // Blocks only: no web/ folder to copy.
-            .replace("kinds = [\"web\", \"blocks\"]\n", "");
+            .replace("kinds = [\"web\", \"blocks\"]", "");
         std::fs::write(d.join("plugin.toml"), toml).unwrap();
         let mut wasm = std::fs::read(sample.join("sample.wasm")).unwrap();
         wasm.extend_from_slice(extra);
@@ -689,7 +689,7 @@ fn a_plugin_too_large_for_this_process_shows_files_from_the_code_compiled_at_ins
     let toml = std::fs::read_to_string(sample.join("plugin.toml"))
         .unwrap()
         .replace("id = \"sample\"", "id = \"sample-large\"")
-        .replace("kinds = [\"web\", \"blocks\"]\n", "");
+        .replace("kinds = [\"web\", \"blocks\"]", "");
     std::fs::write(d.join("plugin.toml"), toml).unwrap();
     // The sample with a custom section of 9 MiB: id 0, its size, a name of length 1, "p", zeros.
     let mut wasm = std::fs::read(sample.join("sample.wasm")).unwrap();
