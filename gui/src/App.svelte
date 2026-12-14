@@ -14,7 +14,8 @@
   import Dialogs from "./Dialogs.svelte";
   import Duplicates from "./Duplicates.svelte";
   import Space from "./Space.svelte";
-  import { BomView, ProvenanceView, ChessView, GoView } from "./views.js";
+  import { BomView, ProvenanceView, GoView } from "./views.js";
+  import BlocksWindow from "./BlocksWindow.svelte";
   import Editor from "./Editor.svelte";
   import Compare from "./Compare.svelte";
   import Settings from "./Settings.svelte";
@@ -1119,7 +1120,7 @@
 {#if ui.modal?.kind === "dupes"}<Duplicates />{/if}
 {#if ui.modal?.kind === "space"}<Space />{/if}
 {#if ui.modal?.kind === "bom" && BomView}<BomView path={ui.modal.path} full />{/if}
-{#if ui.modal?.kind === "chess" && ChessView}<ChessView path={ui.modal.path} full />{/if}
+{#if ui.modal?.kind === "blocks"}{#key `${ui.modal.path}|${ui.modal.state ?? ""}`}<BlocksWindow path={ui.modal.path} any={ui.modal.any} at={ui.modal.state} />{/key}{/if}
 {#if ui.modal?.kind === "editor"}{#key ui.modal}<Editor />{/key}{/if}
 {#if ui.modal?.kind === "compare"}{#key ui.modal}<Compare />{/key}{/if}
 {#if ui.modal?.kind === "go" && GoView}<GoView path={ui.modal.path} full />{/if}

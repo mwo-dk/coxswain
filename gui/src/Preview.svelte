@@ -3,7 +3,7 @@
   import { ui, tab, item, keyOf, lineHistory, openHistory, openGitView, switchBranch, newBranch, remoteRun, gitTool, openGitConfig, makeSearchable, makeExport, openSpace, convertMedia, resortSoon, convertEbook, transcribe, isSpeech } from "./app.svelte.js";
   import { pageUrl, renderPptx, renderDrawio, drawioPages, renderMarkdown, renderMermaid, highlight, highlightOff, renderDocx, readSheet, renderNotebook, loadFont, clean, parseData, calendar, contacts, renderGraphviz, renderAsciidoc, readParquet } from "./renderers.js";
   import { invoke, convertFileSrc, basename, size, date, age, ageColor, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, CONVERTER, LOCKED, NEEDS_COPY, diskSeen, isOldPicture, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
-  import { BomView, ProvenanceView, ChessView, NetronView, GoView } from "./views.js";
+  import { BomView, ProvenanceView, NetronView, GoView } from "./views.js";
   import PluginView from "./PluginView.svelte";
   import CopyLine from "./CopyLine.svelte";
   import DiskNext from "./DiskNext.svelte";
@@ -181,7 +181,13 @@
       // A session opened for a file or kind no longer shown, or after the pane closed, is closed
       // at once; the blocks close theirs.
       (o) => (!paneGone && e?.path === path && kindAny === k ? (opened = { path, kind: k, ...o }) : o.id && invoke("preview_close", { id: o.id })),
-      () => {},
+      // Games in an archive that wants a password: asked for as for any file in it; games that
+      // cannot be read as they unpack (ChessBase, SCID): read from a copy.
+      (err) => {
+        if (paneGone || e?.path !== path || k !== "chess") return;
+        if (String(err).includes(LOCKED)) lockedAt = untrack(() => raw.path);
+        else if (untrack(() => inside)) needsCopy(untrack(() => raw.path));
+      },
     ), 150);
     return () => clearTimeout(wait);
   });
@@ -308,7 +314,7 @@
           if (e?.path === cur.path) h == null ? (text = d) : (html = h);
           return;
         }
-        // A Polyglot opening book: its moves on a board (ChessView), unless the source is asked for.
+        // A Polyglot opening book: its moves on a board (the games preview), unless the source is asked for.
         if (k === "text" && !src && !moduleOff("chess") && /\.bin$/i.test(cur.name) && (await invoke("chess_is_book", { path: cur.path }))) {
           if (e?.path !== cur.path) return;
           ui.book = cur.path;
@@ -933,13 +939,15 @@
           <button class:on={source} onclick={() => (ui.previewSource = true)}>{t("preview.source")}</button>
         </div>
       {/if}
+      <!-- A games file in a window of its own, as Open games (Alt+K) opens it. -->
+      {#if arm === "blocks" && kind === "chess"}<button class="icon-btn" title={t("chess.window")} onclick={() => (ui.modal = { kind: "blocks", path: e.path, any: "chess", feature: "chess" })}>{"\u{f065}"}</button>{/if}
       {@render closer()}
     </header>
 
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="body" class:flush={(kind === "bom" || kind === "chess" || kind === "go" || (kind === "provenance" && !statement)) && !source && !diffing} class:logs={!!logPath && logPath === e.path && !diffing} onclick={linkClick} bind:clientWidth={bodyW} bind:clientHeight={bodyH}>
       {#if arm !== "legacy"}
-        {#key opened.id}<Blocks {opened} />{/key}
+        {#key opened.id}<Blocks {opened} onlocked={() => (lockedAt = raw.path)} />{/key}
       {:else}
       {#if kind === "online"}
         <p class="more">{"\u{f0c2}"} <b>{t("preview.online")}</b> {t("preview.online_hint", { key: ui.cfg.actions.open?.[1] ?? "Enter" })}</p>
@@ -989,8 +997,6 @@
         {#if html}<pre class="mono code"><code class="hljs">{@html html}</code></pre>{/if}
       {:else if kind === "bom" && BomView && !source}
         <BomView path={e.path} onfail={(err) => direct && (err.includes(LOCKED) ? (lockedAt = raw.path) : needsCopy(raw.path))} />
-      {:else if kind === "chess" && ChessView}
-        <ChessView path={e.path} onfail={() => inside && needsCopy(raw.path)} />
       {:else if kind === "netron" && NetronView}
         <!-- The model's facts first, then its graph. -->
         {#if facts.length}<dl class="facts">{#each facts as [k, v] (k)}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>{/if}

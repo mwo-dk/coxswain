@@ -14,7 +14,8 @@
 
   /** `opened`: what `preview_open` answered for this file (the door, Preview.svelte, opens it
    *  and hands it here). `web`: the sealed web view's snippet (#1348), given a `web` block. */
-  let { opened, web = null } = $props();
+  /** `onlocked(path)`: the file is read out of an archive that wants a password. */
+  let { opened, web = null, onlocked = null } = $props();
 
   let view = $state.raw(null);
   let busy = $state(false);
@@ -139,6 +140,7 @@
   function show(v) {
     view = v;
     said = "";
+    if (v?.locked && onlocked) onlocked(v.locked);
     // The view's focus and its question take the keys only when the preview has them already:
     // never while the user moves through the panels.
     const here = !!root?.contains(document.activeElement);

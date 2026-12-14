@@ -436,6 +436,11 @@ impl<P: Preview> Open<P> {
         let v = host.view(|a| Out { a, page: false, ranges, files }.view());
         let mut v = v.unwrap_or_else(|| json!({ "blocks": [] }));
         v["generation"] = generation.into();
+        // The archive the file is read out of, when it stopped for want of a password: the
+        // page asks for it and opens the preview again.
+        if let Some(locked) = host.locked() {
+            v["locked"] = json!(locked);
+        }
         v
     }
 
