@@ -3,7 +3,7 @@
   import { ui, tab, otherTab, item, keyOf, lineHistory, openHistory, openGitView, switchBranch, newBranch, remoteRun, gitTool, openGitConfig, makeSearchable, makeExport, openSpace, convertMedia, resortSoon, convertEbook, transcribe, isSpeech } from "./app.svelte.js";
   import { pageUrl, renderPptx, renderDrawio, drawioPages, renderMarkdown, renderMermaid, highlight, highlightOff, renderDocx, renderNotebook, loadFont, clean, parseData, calendar, contacts, renderGraphviz, renderAsciidoc, readParquet } from "./renderers.js";
   import { invoke, convertFileSrc, basename, size, date, age, ageColor, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, CONVERTER, LOCKED, NEEDS_COPY, diskSeen, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
-  import { NetronView, GoView } from "./views.js";
+  import { NetronView } from "./views.js";
   import PluginView from "./PluginView.svelte";
   import CopyLine from "./CopyLine.svelte";
   import Blocks from "./Blocks.svelte";
@@ -181,7 +181,7 @@
     // A Find hit's game: the session opens at it (`ui.chessAt`), once; also when the hit comes
     // after the file is shown.
     const at = ui.chessAt;
-    const state = at?.path === path ? `${at.index} 0` : null;
+    const state = at?.path === path ? (at.hit != null ? `hit:${at.hit}` : `${at.index} 0`) : null;
     if (state) ui.chessAt = null;
     const wait = setTimeout(() => invoke("preview_open", { path, kind: k, ...size, state, beside }).then(
       // A session opened for a file or kind no longer shown, or after the pane closed, is closed
@@ -201,8 +201,8 @@
       // they unpack (ChessBase, SCID): read from a copy.
       (err) => {
         if (paneGone || e?.path !== path || kindAny !== k) return;
-        if (k === "chess" && String(err).includes(LOCKED)) return void (lockedAt = untrack(() => raw.path));
-        if (k === "chess" && untrack(() => inside)) return void needsCopy(untrack(() => raw.path));
+        if ((k === "chess" || k === "go") && String(err).includes(LOCKED)) return void (lockedAt = untrack(() => raw.path));
+        if ((k === "chess" || k === "go") && untrack(() => inside)) return void needsCopy(untrack(() => raw.path));
         opened = { path, kind: k, arm: "legacy" };
       },
     ), 150);
@@ -884,7 +884,7 @@
         </div>
       {/if}
       <!-- A games file in a window of its own, as Open games (Alt+K) opens it. -->
-      {#if arm === "blocks" && kind === "chess"}<button class="icon-btn" title={t("chess.window")} onclick={() => (ui.modal = { kind: "blocks", path: e.path, any: "chess", feature: "chess" })}>{"\u{f065}"}</button>{/if}
+      {#if arm === "blocks" && (kind === "chess" || kind === "go")}<button class="icon-btn" title={t("chess.window")} onclick={() => (ui.modal = { kind: "blocks", path: e.path, any: kind, feature: kind })}>{"\u{f065}"}</button>{/if}
       {@render closer()}
     </header>
 
@@ -949,8 +949,6 @@
         <!-- The model's facts first, then its graph. -->
         {#if facts.length}<dl class="facts">{#each facts as [k, v] (k)}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>{/if}
         {#key e.path}<NetronView path={e.path} dir={e.is_dir} />{/key}
-      {:else if kind === "go" && GoView}
-        <GoView path={e.path} onfail={() => inside && needsCopy(raw.path)} />
       {:else if kind === "bom" || kind === "provenance"}
         {#if html}<pre class="mono code"><code class="hljs">{@html html}</code></pre>{:else}<pre class="mono">{text}</pre>{/if}
         {#if truncated}<p class="more">{t("preview.showing_first", { size: size(LIMIT) })}</p>{/if}

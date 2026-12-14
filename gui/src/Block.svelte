@@ -490,7 +490,9 @@
   /** A grid drawn as a game's board (`boardOf`), in the board colours of `[chess] board` for
    *  the theme (chess_looks, as the games view had them): light and dark squares, or a shogi or
    *  xiangqi board's wood and ink. */
-  const board = $derived(b?.type === "grid" ? boardOf(b.cells) : "");
+  const board = $derived(b?.type === "grid" ? boardOf(b.cells, b.points) : "");
+  /** A Go board names its columns below too and its rows at the right, as the Go view did. */
+  const goBoard = $derived(board === "go");
   /** A shogi board drawn from Gote's side (its ranks 九 to 一 from the top): Sente's tiles point
    *  down then, Gote's up. */
   const shogiFlipped = $derived(board === "shogi" && b.row_labels?.[0] === "九");
@@ -632,7 +634,7 @@
     {:else if b.type === "grid"}
       <!-- A game's board takes the width it is given, as the games view's did. -->
       <div class="gridbox" class:fill={board && board !== "cards"}>
-      <div class="grid {board}" role="group" aria-label={board ? t("preview.board") : undefined} class:points={b.points} style:--cols={b.columns + (b.row_labels.length ? 1 : 0)} style:--light={colours[0]} style:--dark={colours[1]} style:grid-template-columns="{b.row_labels.length ? 'auto ' : ''}repeat({b.columns}, {board === 'cards' ? 'auto' : 'var(--cell)'})">
+      <div class="grid {board}" role="group" aria-label={board ? t("preview.board") : undefined} class:points={b.points} style:--cols={b.columns + (b.row_labels.length ? 1 : 0) + (goBoard ? 1 : 0)} style:--light={colours[0]} style:--dark={colours[1]} style:grid-template-columns="{b.row_labels.length ? 'auto ' : ''}repeat({b.columns}, {board === 'cards' ? 'auto' : 'var(--cell)'}){goBoard && b.row_labels.length ? ' auto' : ''}">
         {#if b.column_labels.length}
           {#each b.column_labels as l, j (j)}<span class="glabel" style:grid-row="1" style:grid-column={j + 1 + gx}>{l}</span>{/each}
         {/if}
@@ -653,8 +655,21 @@
             {/if}
           </svg>
         {/if}
+        {#if goBoard}
+          <!-- Under the points: the lines, the edges thicker, and the star points. -->
+          <svg class="gol" viewBox="0 0 {b.columns} {b.rows}" preserveAspectRatio="none" aria-hidden="true"
+            style:grid-column="{1 + gx} / span {b.columns}" style:grid-row="{1 + gy} / span {b.rows}">
+            {#each Array.from({ length: b.rows }) as _, y (y)}<line class:edge={y === 0 || y === b.rows - 1} x1="0.5" y1={y + 0.5} x2={b.columns - 0.5} y2={y + 0.5} />{/each}
+            {#each Array.from({ length: b.columns }) as _, x (x)}<line class:edge={x === 0 || x === b.columns - 1} x1={x + 0.5} y1="0.5" x2={x + 0.5} y2={b.rows - 0.5} />{/each}
+            {#each b.cells as x, i (i)}{#if x?.[0] === "go:+"}<circle cx={(i % b.columns) + 0.5} cy={Math.floor(i / b.columns) + 0.5} r="0.1" />{/if}{/each}
+          </svg>
+          {#if b.column_labels.length}
+            {#each b.column_labels as l, j (j)}<span class="glabel" style:grid-row={b.rows + 1 + gy} style:grid-column={j + 1 + gx}>{l}</span>{/each}
+          {/if}
+        {/if}
         {#each Array.from({ length: b.rows }) as _, r (r)}
           {#if b.row_labels.length}<span class="glabel" style:grid-row={r + 1 + gy} style:grid-column="1">{b.row_labels[r]}</span>{/if}
+          {#if goBoard && b.row_labels.length}<span class="glabel" style:grid-row={r + 1 + gy} style:grid-column={b.columns + 1 + gx}>{b.row_labels[r]}</span>{/if}
           {#each Array.from({ length: b.columns }) as _, c (c)}
             {@const x = b.cells[r * b.columns + c]}
             {@const s = symbol(x?.[0])}
@@ -772,7 +787,7 @@
   /* The block itself (class "grid" too) is a column as wide as its part, not the grid of cells. */
   .blk.grid { display: flex; width: auto; border: none; }
   .gridbox.fill { container-type: inline-size; width: 100%; }
-  .grid.chess, .grid.draughts, .grid.shogi, .grid.xiangqi { --cell: clamp(1.8em, calc((100cqi - 2.5em) / var(--cols)), 5em); }
+  .grid.chess, .grid.draughts, .grid.shogi, .grid.xiangqi, .grid.go { --cell: clamp(1.8em, calc((100cqi - 2.5em) / var(--cols)), 5em); }
   .gcell { all: unset; position: relative; width: var(--cell); height: var(--cell); display: flex; align-items: center; justify-content: center; cursor: pointer; }
   .gcell.dark { background: color-mix(in srgb, currentColor 15%, transparent); }
   .grid.points .gcell { background: linear-gradient(currentColor, currentColor) center / 1px 100% no-repeat, linear-gradient(currentColor, currentColor) center / 100% 1px no-repeat; }
@@ -787,6 +802,16 @@
   .grid.xiangqi .gcell { background: none; }
   .xq { pointer-events: none; width: 100%; height: 100%; stroke: var(--dark); stroke-width: 0.04; fill: var(--dark); }
   .xq .thin { stroke-width: 0.03; }
+  /* A Go board, as the Go view drew it: wood of the light square, lines of the dark one, the
+     stones' pictures, the last stone ringed, the moves that go on from here as red letters. */
+  .grid.go { background: var(--light); color: var(--dark); --cell: clamp(1em, calc((100cqi - 4em) / var(--cols)), 3em); }
+  .grid.go .gcell { background: none; }
+  .grid.go .gcell.tint-red, .grid.go .gcell.last { --hl: transparent; }
+  .gol { pointer-events: none; width: 100%; height: 100%; stroke: var(--dark); stroke-width: 0.045; fill: var(--dark); }
+  .gol .edge { stroke-width: 0.07; }
+  .grid.go .art { width: 96%; height: 96%; }
+  .grid.go .code { color: #b00000; font-weight: bold; background: var(--light); border-radius: 50%; padding: 0 0.25em; }
+  .grid.go .gcell.last::after { content: ""; position: absolute; width: 36%; height: 36%; border-radius: 50%; box-sizing: border-box; border: calc(var(--cell) * 0.06) solid #f4f4f0; mix-blend-mode: difference; pointer-events: none; }
   .xq text { stroke: none; font-size: 0.5px; }
   .art { position: relative; width: 100%; height: 100%; display: block; }
   .grid.xiangqi .art { width: 92%; height: 92%; }

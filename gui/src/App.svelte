@@ -14,7 +14,6 @@
   import Dialogs from "./Dialogs.svelte";
   import Duplicates from "./Duplicates.svelte";
   import Space from "./Space.svelte";
-  import { GoView } from "./views.js";
   import BlocksWindow from "./BlocksWindow.svelte";
   import Editor from "./Editor.svelte";
   import Compare from "./Compare.svelte";
@@ -1126,7 +1125,6 @@
 {#if blocksModal}{#key `${blocksModal.path}|${blocksModal.file ?? blocksModal.any ?? ""}|${blocksModal.state ?? ""}`}<BlocksWindow path={blocksModal.path} any={blocksModal.any} kind={blocksModal.file} at={blocksModal.state} />{/key}{/if}
 {#if ui.modal?.kind === "editor"}{#key ui.modal}<Editor />{/key}{/if}
 {#if ui.modal?.kind === "compare"}{#key ui.modal}<Compare />{/key}{/if}
-{#if ui.modal?.kind === "go" && GoView}<GoView path={ui.modal.path} full />{/if}
 {#if ui.modal?.kind === "settings"}<Settings />{/if}
 {#if ui.modal?.kind === "setup"}<SetupSearch />{/if}
 {#if ui.modal?.kind === "guide"}<Guide />{/if}
