@@ -606,6 +606,23 @@ fn the_whole_move_tree_as_text_with_links() {
     assert_eq!(g.event(Event::Follow(&target)).unwrap(), Next::View);
     with_view(&g, |a| assert!(matches!(block(a, MOVES).map(|b| &b.block), Some(Block::Timeline { current: 6, .. }))));
     assert_eq!(text(&mut g).2, ["exd4"]);
+    // Every move is pickable too: the terminal app's Enter on a line reaches any of its moves.
+    let (rev, n) = with_view(&g, |a| match block(a, moves::TREE_TEXT).map(|b| (b.revision, b.block.clone())) {
+        Some((rev, Block::Text { lines, .. })) => (rev, lines.get()),
+        other => panic!("{other:?}"),
+    });
+    g.fetch(moves::TREE_TEXT, rev, Want::Lines(0..n)).unwrap();
+    let mut a = Arena::default();
+    g.chunk(&mut a);
+    let picks: Vec<(u64, u32)> = a.marks.iter().filter_map(|(t, m)| match t {
+        Target::Span(r, k) if m.contains(Marks::PICKABLE) => Some((*r, *k)),
+        _ => None,
+    }).collect();
+    let nf3 = picks.iter().copied().find(|&(r, k)| a.str(&a.spans[(a.lines[r as usize].start + k) as usize].text) == "Nf3").expect("Nf3 pickable");
+    drop(a);
+    assert_eq!(g.event(Event::Pick(moves::TREE_TEXT, Target::Span(nf3.0, nf3.1))).unwrap(), Next::View);
+    assert_eq!(text(&mut g).2, ["Nf3"]);
+    assert_eq!(g.event(Event::Pick(moves::TREE_TEXT, Target::Span(nf3.0, 999))).unwrap(), Next::Same, "no such span");
     // A move played is a variation of its own in the tree.
     g.event(Event::Step(MOVES, Step::First)).unwrap();
     assert!(g.play("d2d4"));

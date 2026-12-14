@@ -1379,6 +1379,7 @@ impl Preview for Games {
                 Step::Last | Step::Aside(_) => BoardEvent::Last,
             }),
             Event::Follow(target) => self.follow(target)?,
+            Event::Pick(moves::TREE_TEXT, Target::Span(row, span)) => self.pick_span(row, span)?,
             Event::Choose("branch", i) => self.board(BoardEvent::Branch(i)),
             Event::Answer(a) => self.board(BoardEvent::Answer(a)),
             Event::Press("flip", _) => {

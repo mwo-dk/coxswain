@@ -206,8 +206,8 @@ move it replaces, comments, and annotation glyphs: `!`, `?`, `!!`, `??`, `!?`, `
 and `±`, `⩲`, `=`, `∞`, `+−` and the rest of the standard NAGs after it. A game's analysis adds
 its marks to the moves the file gives none ([Analysing a whole game](chess-play.md#analysing-a-whole-game)).
 Desktop app: a click on a move goes to it, through the variations on its way. Terminal app:
-**Enter** on a line of the tree goes to the first move on it; the moves and *Variations* step on
-from there.
+**Enter** on a line of the tree underlines its first move, **←** and **→** choose another move
+of that line, and **Enter** again goes to it.
 
 **Arrows and coloured squares.** A comment can draw on the board, as ChessBase and Lichess write
 it: `[%csl Gd4,Re5]` colours squares and `[%cal Gb3f7]` draws arrows, in green (`G`), red
@@ -237,7 +237,7 @@ The board has the focus when a game opens.
 | The board | **→** / **←** the next / previous move, **↓** / **↑** the next / previous variation of the move shown, **Home** / **End** the start / the last move of the line, **Enter** plays an engine line shown up to its move ([Stepping through an engine line](chess-play.md#stepping-through-an-engine-line)) | A click on a piece, then on a square ([Playing a move](chess-play.md#playing-a-move)) |
 | The moves | **→** / **←** (also **↓** / **↑**) the next / previous move, **PgDn** / **PgUp** a page of moves, **Home** / **End** the start / the last move of the line, **Enter** shows the move | **⏮ ◀ ▶ ⏭** on the moves |
 | *Variations* | **←** **→** choose the move to go on with | Pick one |
-| The move tree | **↑ ↓** a line, **Enter** goes to its first move | A click on a move |
+| The move tree | **↑ ↓** a line; **Enter** chooses its first move (underlined), **← →** another, **Enter** again goes to it | A click on a move |
 | The buttons | **←** **→** a button, **Enter** presses it | A click |
 
 The buttons, each also in the action menu (**Shift+F10**), the command list (**F9**) and F1's

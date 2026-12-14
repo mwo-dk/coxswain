@@ -7,7 +7,7 @@ use std::ops::Range;
 use super::{Games, Shown};
 use crate::chess;
 use crate::chess::pgn::Token;
-use crate::preview::{Arena, Count, Error, Next, Role, Span, Text};
+use crate::preview::{Arena, Count, Error, Marks, Next, Role, Span, Target, Text};
 
 /// The block's id.
 pub(super) const TREE_TEXT: u32 = 17;
@@ -121,6 +121,8 @@ impl Games {
                         let text = out.make(format_args!("{}{glued}{mark}", chess::show_san(&n.san, &self.pieces)));
                         let link = out.make(format_args!("n:{node}"));
                         let role = if Some(*node) == at { Role::Match } else { Role::Link };
+                        // Pickable too, so the terminal app's Enter reaches any move of a line.
+                        out.marks.push((Target::Span(i, out.spans.len() as u32 - start), Marks::PICKABLE));
                         out.spans.push(Span { text, role, link: Some(link) });
                         if !apart.is_empty() {
                             let t = out.make(format_args!(" {apart}"));
@@ -143,6 +145,18 @@ impl Games {
                 }
             }
             out.lines.push(start..out.spans.len() as u32);
+        }
+    }
+
+    /// A move of the tree picked (`Target::Span`, the terminal app's Enter on a line): its link
+    /// followed, as a click follows it.
+    pub(super) fn pick_span(&mut self, row: u64, span: u32) -> Result<Next, Error> {
+        let mut a = Arena::default();
+        self.tree_chunk(&mut a, row..row.saturating_add(1));
+        let link = a.lines.first().and_then(|l| a.spans.get((l.start + span) as usize).filter(|_| span < l.end - l.start)).and_then(|s| s.link.as_ref()).map(|l| a.str(l).to_string());
+        match link {
+            Some(link) => self.follow(&link),
+            None => Ok(Next::Same),
         }
     }
 

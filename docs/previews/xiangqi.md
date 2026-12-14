@@ -105,7 +105,7 @@ The view's parts take the keys of [Previews in blocks](blocks.md#keys), the same
 |---|---|---|
 | The board | **→** / **←**, **↓** / **↑**, **Home** / **End** | The next / previous move, the next / previous variation of the move shown, the start / the last move of the line |
 | The moves | **→** / **←**, **PgDn** / **PgUp**, **Home** / **End** | The next / previous move, a page of them, the start / the last move of the line (desktop app: **⏮ ◀ ▶ ⏭** too) |
-| The move tree | **Enter** on a line (desktop app: a click on a move) | Goes to that move |
+| The move tree | **Enter** on a line chooses its first move (underlined), **← →** another, **Enter** again (desktop app: a click on a move) | Goes to that move |
 | *Variations* | **←** **→** | Goes on with the move chosen |
 | *Flip* | **f** | Turns the board round |
 | *Previous game*, *Next game* | **PgUp**, **PgDn** (while the board or the buttons have the focus) | The previous / next game of the table |
