@@ -215,10 +215,13 @@ pub enum Block {
     /// Name and value pairs: a range of [`Arena::pairs`].
     Fields { pairs: Range<u32> },
     /// Lines fetched by range; `language` (a text, empty for none) asks the app to highlight.
+    /// `header` (a text) is a line drawn above the lines that scrolls sideways with them: a log's
+    /// column names.
     Text {
         lines: Count,
         language: u32,
         wrap: bool,
+        header: Option<u32>,
     },
     /// Bytes of a file handed in, drawn as hex; the app reads them itself.
     Bytes { file: u32, range: Range<u64> },
@@ -280,7 +283,8 @@ pub enum Block {
         children: Range<u32>,
         shown: u32,
     },
-    /// `children` a range of [`Arena::children`], `shares` of [`Arena::shares`] (adding to 100).
+    /// `children` a range of [`Arena::children`], `shares` of [`Arena::shares`] (adding to 100; a share of 0 is as
+    /// much room as the child draws in, a row of buttons).
     Split {
         across: bool,
         children: Range<u32>,
@@ -360,6 +364,9 @@ pub struct Arena<'s> {
     pub spans: Vec<Span<'s>>,
     /// Lines, as ranges of `spans`.
     pub lines: Vec<Range<u32>>,
+    /// For fetched text lines: each line's own number, from 1 (a file's line under a filter),
+    /// one per line in `lines`; empty when the lines are numbered by their rows.
+    pub numbers: Vec<u64>,
     /// Grids' cells, row by row.
     pub cells: Vec<Cell<'s>>,
     pub regions: Vec<Region<'s>>,
@@ -408,6 +415,7 @@ impl<'s> Arena<'s> {
             pairs,
             spans,
             mut lines,
+            mut numbers,
             cells,
             regions,
             buttons,
@@ -427,6 +435,7 @@ impl<'s> Arena<'s> {
         } = self;
         blocks.clear();
         lines.clear();
+        numbers.clear();
         rows.clear();
         arrows.clear();
         children.clear();
@@ -444,6 +453,7 @@ impl<'s> Arena<'s> {
             pairs: reuse(pairs),
             spans: reuse(spans),
             lines,
+            numbers,
             cells: reuse(cells),
             regions: reuse(regions),
             buttons: reuse(buttons),

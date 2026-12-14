@@ -6,7 +6,6 @@
   import { ChessView, NetronView, GoView } from "./views.js";
   import PluginView from "./PluginView.svelte";
   import CopyLine from "./CopyLine.svelte";
-  import LogView from "./LogView.svelte";
   import Blocks from "./Blocks.svelte";
     import { t, tn, num } from "./i18n.svelte.js";
 
@@ -167,7 +166,12 @@
     const k = kindAny;
     // The session of the file shown before closed with its blocks: never draw it again.
     if (untrack(() => opened.path) !== path || untrack(() => opened.kind) !== k) opened = { path: "", kind: "", arm: "legacy" };
+    // Diff and blame are drawn here, from the file: no session while they show (its blocks
+    // closed it), and a new one after.
+    if (diffing || blaming) return void (opened = { path: "", kind: "", arm: "legacy" });
     if (!path || ["output", "online", "locked", "in-archive"].includes(k)) return;
+    // A GPX file's Source is drawn here, from the file: no session while it shows.
+    if (k === "gpx" && source) return void (opened = { path: "", kind: "", arm: "legacy" });
     const size = untrack(() => ({ width: Math.round(bodyW), height: Math.round(bodyH) }));
     // The other pane's folder: provenance looks for the files it names there too, and checks
     // again when it changes.
@@ -177,14 +181,38 @@
     const wait = setTimeout(() => invoke("preview_open", { path, kind: k, ...size, beside }).then(
       // A session opened for a file or kind no longer shown, or after the pane closed, is closed
       // at once; the blocks close theirs.
-      (o) => (!paneGone && e?.path === path && kindAny === k ? (opened = { path, kind: k, ...o }) : o.id && invoke("preview_close", { id: o.id })),
-      () => {},
+      async (o) => {
+        if (paneGone || e?.path !== path || kindAny !== k) return void (o.id && invoke("preview_close", { id: o.id }));
+        // Follow log (the action): the text preview follows the file from the start.
+        if (o.id && ui.followLog === path) {
+          ui.followLog = "";
+          const r = await invoke("preview_event", { id: o.id, event: { press: ["follow", null] } }).catch(() => null);
+          if (r?.view) o = { ...o, view: r.view };
+        }
+        opened = { path, kind: k, ...o };
+      },
+      // No session: drawn here (`legacy`), now that the door has answered.
+      () => !paneGone && e?.path === path && kindAny === k && (opened = { path, kind: k, arm: "legacy" }),
     ), 150);
     return () => clearTimeout(wait);
+  });
+  /** A command's output, as a text preview (`preview_output`). */
+  let outputOpened = $state(null);
+  $effect(() => {
+    const text = output?.text;
+    if (!text) return void (outputOpened = null);
+    invoke("preview_output", { text, width: Math.round(untrack(() => bodyW)), height: Math.round(untrack(() => bodyH)) }).then(
+      (o) => (!paneGone && output?.text === text ? (outputOpened = { ...o, text }) : invoke("preview_close", { id: o.id })),
+      () => {},
+    );
   });
   let paneGone = false;
   onDestroy(() => (paneGone = true));
   const arm = $derived(opened.path === e?.path && opened.kind === kindAny ? opened.arm : "legacy");
+  /** Whether `f`, a picture, font, tracker module or GPX file (`preview::media`), is drawn here,
+   *  not in blocks: inside an archive, or once the door has said it is no session's. Read only
+   *  then, so a file on the blocks is not read twice. */
+  const drawnHere = (f) => inside || (opened.path === f?.path && opened.arm === "legacy");
   // The first time a file of a module that is off is shown as text: which module would show it
   // (asked once a module while the page is open; the core remembers it for good).
   const noticed = new Set();
@@ -267,9 +295,6 @@
   });
   /** Parsed forms of textual files: a data tree, calendar events or contact cards. */
   let tree = $state(undefined);
-  /** A log, JSON Lines, or a text too big to read whole: shown by the log view, a screen at a
-   *  time (LogView.svelte). */
-  let logPath = $state("");
   let cards = $state(null);
   /** Kinds whose text is read here; the rest are drawn by a renderer or by the Rust side. */
   const TEXTUAL = ["text", "markdown", "mermaid", "data", "jsonl", "calendar", "contacts", "log", "graphviz", "asciidoc", "html", "bom", "provenance"];
@@ -284,14 +309,16 @@
     html = "";
     page = "";
     tree = undefined;
-    logPath = "";
     cards = null;
     const src = source;
     const diff = diffing;
     if (!cur || cur.is_dir || !(TEXTUAL.includes(k) || diff)) return;
     // The BOM and provenance previews read the file themselves (in blocks); only the source, or
     // the text of one they could not read, is read here.
-    if ((k === "bom" || k === "provenance") && !src && !diff && arm !== "legacy") return;
+    const blockSource = (k === "bom" || k === "provenance") && src;
+    // A text, a log or JSON Lines on the blocks (`preview::text`) reads itself; its diff is read
+    // here. Until the door has answered for it, nothing is read (it may need nothing).
+    if (!diff && !blockSource && (arm !== "legacy" || (["text", "log", "jsonl"].includes(k) && opened.path !== cur.path))) return;
     const timer = setTimeout(async () => {
       try {
         if (diff) {
@@ -308,8 +335,6 @@
           sniffed = { path: cur.path, kind: "chess" };
           return;
         }
-        // A log is read a screen at a time, whatever its size.
-        if (k === "log") return void (logPath = cur.path);
         const unpacked = direct;
         const [s, trunc, bin] = await invoke("read_text", { path: cur.path, max: LIMIT }).catch((err) => {
           // Locked: its password asked for, and read from memory again; anything else that
@@ -349,9 +374,6 @@
             // Not parseable (or cut off at the size limit): show the source instead.
           }
         }
-        // JSON Lines, and a text larger than what is read here: in the log view, every line
-        // (inside an archive as it is unpacked).
-        if (!bin && (k === "jsonl" || (k === "text" && trunc))) return void (logPath = cur.path);
         if (!bin && k === "calendar" && !src) return void (cards = { events: calendar(s) });
         if (!bin && k === "contacts" && !src) return void (cards = { people: contacts(s) });
         if (!bin && k === "html" && !src) return void (page = pageUrl(convertFileSrc(cur.path), cur.path));
@@ -394,6 +416,7 @@
       throw err;
     });
     if (!["docx", "notebook", "sheet", "font", "parquet", "drawio"].includes(k) && !deck) return;
+    if (k === "font" && !drawnHere(cur)) return;
     const timer = setTimeout(async () => {
       let r;
       try {
@@ -451,7 +474,7 @@
     const cur = e;
     const page = picPage;
     if (untrack(() => pic?.path !== cur?.path)) pic = null;
-    if (kind !== "picture") return;
+    if (kind !== "picture" || !drawnHere(cur)) return;
     const timer = setTimeout(async () => {
       const unpacked = direct;
       const r = await invoke("old_picture", { path: cur.path, page, side: 2048 }).catch((err) => ({ error: String(err) }));
@@ -473,7 +496,7 @@
   $effect(() => {
     const cur = e;
     tracker = null;
-    if (kind !== "tracker") return;
+    if (kind !== "tracker" || !drawnHere(cur)) return;
     const timer = setTimeout(async () => {
       const r = await invoke("module_names", { path: cur.path }).catch(() => null);
       if (e?.path !== cur.path) return;
@@ -538,7 +561,7 @@
   $effect(() => {
     const cur = e;
     gpxMap = null;
-    if (kind !== "gpx" || !cur) return;
+    if (kind !== "gpx" || !cur || !drawnHere(cur)) return;
     const timer = setTimeout(async () => {
       const file = await invoke("gpx_map", { path: cur.path }).catch((err) => ({ error: String(err) }));
       if (e?.path === cur.path) gpxMap = { path: cur.path, file };
@@ -799,7 +822,11 @@
       <div class="title"><b>{output.title}</b><small>{t("preview.command_output")}</small></div>
       <button class="close" title={t("preview.close_output")} aria-label={t("preview.close_output")} onclick={onclearoutput}>×</button>
     </header>
-    <pre class="body mono">{output.text || t("preview.no_output")}</pre>
+    {#if !output.text}
+      <p class="body empty">{t("preview.no_output")}</p>
+    {:else if outputOpened?.text === output.text}
+      <div class="body logs">{#key outputOpened.id}<Blocks opened={outputOpened} />{/key}</div>
+    {/if}
   {:else if !e}
     <header class="bare">{@render closer()}</header>
     <p class="empty">{t("preview.nothing_selected")}</p>
@@ -853,10 +880,12 @@
     </header>
 
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="body" class:flush={(kind === "bom" || kind === "chess" || kind === "go" || kind === "provenance") && !source && !diffing} class:logs={!!logPath && logPath === e.path && !diffing} onclick={linkClick} bind:clientWidth={bodyW} bind:clientHeight={bodyH}>
-      {#if arm !== "legacy" && !(source && (kind === "bom" || kind === "provenance"))}
+    <div class="body" class:flush={(kind === "bom" || kind === "chess" || kind === "go" || kind === "provenance") && !source && !diffing} class:logs={arm !== "legacy" && !diffing && !blaming} onclick={linkClick} bind:clientWidth={bodyW} bind:clientHeight={bodyH}>
+      {#if arm !== "legacy" && !diffing && !blaming && !(source && (kind === "bom" || kind === "provenance"))}
         <!-- Make PDF searchable: offered on every PDF, said why on one without text (a scan). -->
         {#if kind === "pdf"}<p class="more">{#if scanned === e.path}{t("preview.scanned")} {/if}<button class="render" onclick={() => makeSearchable([e.path])}>{t("action.searchable_pdf")}</button> <kbd>{ui.cfg.actions.searchable_pdf?.[1] ?? ""}</kbd></p>{/if}
+        <!-- Nothing plays a tracker module here: its program does, as Enter opens it. -->
+        {#if kind === "tracker"}<p class="more">{t("preview.tracker", { key: ui.cfg.actions.open?.[1] ?? "Enter" })}</p>{/if}
         {#key opened.id}<Blocks {opened} />{/key}
       {:else}
       {#if kind === "online"}
@@ -918,8 +947,6 @@
         {#if truncated}<p class="more">{t("preview.showing_first", { size: size(LIMIT) })}</p>{/if}
       {:else if tree !== undefined}
         <div class="tree">{@render node(null, tree, 0)}</div>
-      {:else if logPath && logPath === e.path && !diffing}
-        <LogView path={logPath} onfail={() => inside && needsCopy(logPath)} />
       {:else if cards?.events}
         <ul class="cards">
           {#each cards.events as ev, i (i)}
@@ -1372,7 +1399,7 @@
     min-height: 0;
     padding: 10px 14px;
   }
-  /* The log view scrolls its own rows: the body holds it to the pane's height. */
+  /* A preview in blocks scrolls its own rows: the body holds it to the pane's height. */
   .body.logs {
     display: flex;
     flex-direction: column;

@@ -318,6 +318,11 @@ scene("tui-cbom-sunburst.png", args=KEYCLOAK, keys=START + ["End", "F3", "wait:3
 # The release's provenance: the outputs, the changed archive under the cursor, its digests below.
 scene("tui-provenance.png", args=RELEASE, keys=START + ["End", "F3", "wait:4", "Tab", "Down", "wait:2"])
 scene("tui-blocks.png", args=RELEASE, keys=START + ["End", "F3", "wait:4", "Tab", "Down", "wait:2"])  # the same as tui-provenance.png
+# Pictures full screen (#1356): an old picture with its facts, a GPX file's map, in half blocks.
+scene("tui-old-picture.png", args=["/home/demo/Pictures", "/home/demo"], size=(120, 40),
+      keys=START + ["M-e", "type:boing", "Escape", "F3", "wait:3"])
+scene("tui-gpx-map.png", args=["/home/demo/Documents/Maps", "/home/demo"], size=(120, 40),
+      keys=START + ["M-e", "type:range-walk", "Escape", "F3", "wait:3"])
 scene("tui-clouds.png", args=["/home/demo", "/home/demo/projects"], keys=START + ["M-F1"])
 scene("tui-config-mistakes.png", args=["/home/demo", "/home/demo"], keys=["wait:1"], guide=False,
       config='# Coxswain\ntheme = 3\n# 7 lines\ncheck_updates = false\n\n[search]\nmax_results = "many"\n')

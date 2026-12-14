@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunksFor, CHUNK, keyAct, nextSort, buttonFor, tintClass, isWeb, symbol, markClasses, treeList, hexLines, unbase64, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart } from "./blocks.js";
+import { chunksFor, CHUNK, keyAct, nextSort, buttonFor, tintClass, isWeb, symbol, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart } from "./blocks.js";
 
 test("only the chunks around the screen are fetched, once", () => {
   assert.deepEqual(chunksFor(0, 30, 1_000_000, new Map()), [[0, CHUNK]]);
@@ -69,6 +69,11 @@ test("hex lines and base64", () => {
   const b = unbase64("AAEC/w==");
   assert.deepEqual([...b], [0, 1, 2, 255]);
   assert.deepEqual(hexLines(new TextEncoder().encode("AB\n"), 32), [["00000020", "41 42 0a", "AB."]]);
+});
+
+test("htmlLines: a span over several lines is closed and opened again on each", () => {
+  const html = 'a <span class="c">/* one\ntwo */</span>\n<span class="k">fn</span> x';
+  assert.deepEqual(htmlLines(html), ['a <span class="c">/* one</span>', '<span class="c">two */</span>', '<span class="k">fn</span> x']);
 });
 
 test("only a scroll to another range is the user's; the first draw and the same range are redraws", () => {

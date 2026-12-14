@@ -619,7 +619,7 @@ Friday 11 December; the plan below is built around that date.
 | # | Preview | Blocks (both apps unless said) | Desktop richer kind | New in the terminal app |
 |---|---|---|---|---|
 | 1 | Text and code | `text` with a language; `buttons` for wrap, line numbers, go to line (a prompt), blame and diff (a `text` in roles `added` and `removed`) | | |
-| 2 | Logs and JSON Lines | `text` (count `at-least` while following), `choice` for the level, `query` for text and field filters, `buttons` for follow, columns and fold (the lines numbered anew), `busy` while following | | |
+| 2 | Logs and JSON Lines | `text` (count `at-least` while following), `choice` for the level, `query` for text and field filters, `buttons` for follow, columns and fold, the file's own line numbers under a filter (`numbers` in the chunk), the column names as the text block's `header`, a column's value and a fold's marker as pickable spans (`span` targets), `busy` while following | | |
 | 3 | Hex | `bytes` | | The whole file by range, not the first 64 KiB |
 | 4 | Data tree | `tree` by parent and range | | A tree, not text |
 | 5 | Markdown, Mermaid, Graphviz, AsciiDoc | `text` in roles, with `link`s | `web`: today's rendered HTML, now sealed, the file served to it | |
@@ -665,6 +665,9 @@ Mapping the previews found these gaps; the draft `.wit` closes each one it can:
 | Links | Markdown, AsciiDoc | `link` spans and `follow` |
 | Typed input other than a query (go to a page, a value) | Text, PDF | A button's `prompt` |
 | Next and previous hit beyond what is fetched | Every query | `want::hits` |
+| A line's own number when rows leave lines out | Logs under a filter or folded | `numbers` in a chunk of lines |
+| Column names above lines that scroll sideways | Logs in columns | A text block's `header` |
+| Acting on a part of a line (a value, a marker) | Logs: filter by a value, unfold a trace | `span` targets, marked `pickable` in the chunk |
 | A sortable tree with columns | Archives | `tree` columns and `sort` |
 | A second file (compare with an older BOM) | BOM, provenance | `pick-file` and `picked` |
 | Things on points | Go, xiangqi | `grid-on::points` |

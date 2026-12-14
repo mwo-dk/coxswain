@@ -216,8 +216,15 @@ Thumbnails of pictures in the panel itself are a view of their own:
 
 ## In the terminal app
 
-No preview pane: a terminal cannot show pictures, play media or draw fonts reliably. **Enter**
-opens the file in its program (image viewer, media player). A video's facts (length, size,
+**F3** on a picture (PNG, JPEG, GIF, WebP, BMP, SVG) opens it full screen in the [preview
+blocks](blocks.md): drawn with kitty's graphics protocol or sixel where the terminal shows
+pictures (the same terminals as [the game pieces](game-pieces.md#pictures-where-the-terminal-shows-them)),
+in half blocks (▀, two pixels a character) everywhere else. A picture larger than 64 MB is made
+by Coxswain no larger than 2,048 pixels a side first, as the desktop app's old pictures are; one
+of more than 64 million pixels says so instead. An AVIF or ICO file shows its name: the terminal
+app does not decode those. **F3** on a font says what it is and its size; the desktop app shows
+its sample. **Esc** closes the view. Video and sound have no picture in the terminal app.
+**Enter** opens the file in its program (image viewer, media player). A video's facts (length, size,
 tracks) are in **Properties** (**Alt+Enter**), from an installed ffprobe or ffmpeg's pulled
 image, and *Convert video or audio* and *Convert or edit pictures* work there as in the desktop
 app. Archives work as in the desktop app: **F3** shows the archive's tree full screen
@@ -225,6 +232,14 @@ app. Archives work as in the desktop app: **F3** shows the archive's tree full s
 *[archive]*. See [Archives as folders](../files/archives.md).
 
 ## Questions
+
+#### Why does the terminal app draw my picture in coloured blocks?
+
+Your terminal did not answer that it shows pictures (kitty's protocol or sixel), so each
+character cell shows two of the picture's pixels in half blocks (▀). Run Coxswain in kitty,
+Ghostty, foot, WezTerm, xterm with sixel or Windows Terminal 1.22 or later to see the picture
+itself; inside tmux, only kitty's pictures pass, with `allow-passthrough` on
+([Which terminals show pictures](game-pieces.md#pictures-where-the-terminal-shows-them)).
 
 #### Why does a video not play?
 
@@ -275,8 +290,7 @@ What the desktop app's web view draws itself (a picture such as PNG, JPEG, GIF o
 a song, a video, a font) is read straight out of the archive into memory, up to 64 MB, with no
 copy on the disk; a player's seeking is answered from that one unpacking. So is a Word
 document, a workbook, a Jupyter notebook, a PowerPoint deck or a Parquet file, and in both apps
-a provenance file or a bill of materials in its viewer. A text file's first
-512 KB too, and a log, a JSON Lines file or a longer text in the log view, every line, as the
+a provenance file or a bill of materials in its viewer. A text, a log or a JSON Lines file too, every line, read a screen at a time as the
 archive unpacks it ([Logs](logs.md#logs-inside-an-archive)); a PGN family file's games likewise
 ([Chess](chess.md)). An old picture (TIFF, PCX, JPEG XL …) up to 64 MB is decoded from memory
 too, and only its preview PNG is kept. In the terminal app **F3** shows a song's, video's or

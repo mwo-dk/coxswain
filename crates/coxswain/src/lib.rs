@@ -2679,6 +2679,12 @@ impl App {
     fn door(&mut self, e: PathBuf, any: &str, offer: Offer) {
         match Host::<Session>::open(Files::path(e.clone()), any, offer, std::time::Instant::now()) {
             Ok(host) if matches!(host.session(), Some(Session::Legacy(_))) => self.legacy_view(e, any),
+            // Text, logs and bytes: the built-in viewer draws the session.
+            Ok(host) if matches!(host.session(), Some(Session::Text(_))) => {
+                if let Some(Session::Text(t)) = host.into_session() {
+                    self.text_view(e, t)
+                }
+            }
             Ok(host) => self.open_preview(host, &e),
             Err(err) => {
                 self.status = Some(err.to_string());
@@ -4196,17 +4202,37 @@ impl App {
     fn view_in(&mut self, file: &Path, back: Option<Box<Dialog>>) {
         let labels = [self.key_label(Action::Edit), self.key_label(Action::View)];
         match viewer::Viewer::open(file, labels) {
-            Ok(v) => {
-                // What the log keys do is not guessed: said the first few times a log is viewed.
-                let v = if v.is_log() && coxswain_core::menu::once("viewer_log", &self.cfg) { v.saying(t!("viewer.log_hint")) } else { v };
-                let v = v.git_keys(self.key_label(Action::Blame), self.key_label(Action::LineHistory));
-                self.dialog = Some(Dialog::View { v: Box::new(v), back });
-            }
+            Ok(v) => self.show_viewer(v, back),
             Err(e) => {
                 self.status = Some(format!("{}: {e}", file.display()));
                 self.dialog = back.map(|b| *b);
             }
         }
+    }
+
+    /// The built-in viewer on screen, `back` shown again after it.
+    fn show_viewer(&mut self, v: viewer::Viewer, back: Option<Box<Dialog>>) {
+        // What the log keys do is not guessed: said the first few times a log is viewed.
+        let v = if v.is_log() && coxswain_core::menu::once("viewer_log", &self.cfg) { v.saying(t!("viewer.log_hint")) } else { v };
+        let v = v.git_keys(self.key_label(Action::Blame), self.key_label(Action::LineHistory));
+        self.dialog = Some(Dialog::View { v: Box::new(v), back });
+    }
+
+    /// F3 on a text, a log or a file of bytes (`Session::Text`): the built-in viewer draws the
+    /// session, unless `viewer` names a program of the user's. A local model's blob, known
+    /// only by its bytes, is shown by what it holds, as text.
+    fn text_view(&mut self, e: PathBuf, session: coxswain_core::preview::text::TextFile) {
+        if let Some(r) = coxswain_core::facts::text_copy(&e) {
+            match r {
+                Ok((text, format)) => return self.view_copy(&text, &e, format),
+                Err(err) => self.status = Some(err),
+            }
+        }
+        if self.cfg.viewer.is_some() {
+            return self.view_or_edit(Action::View, &e);
+        }
+        let labels = [self.key_label(Action::Edit), self.key_label(Action::View)];
+        self.show_viewer(viewer::Viewer::session(&e, session, labels), None);
     }
 
     /// A viewer's source (F3 in the BOM or provenance viewer): in the viewer, `back` shown

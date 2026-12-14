@@ -667,10 +667,9 @@ waits for the file it is on, so nothing is left half-copied
 
 #### Why does F3 show plain text for a big file?
 
-Syntax highlighting of more than 200,000
-characters would take longer than reading the file; the text shows at once instead. Over
-512 KB the desktop app shows it in the [log view](../previews/logs.md), a screen at a time; the
-terminal app's viewer reads any size the same way and shows a file over 16 MB plain.
+Both apps read a text of any size by its lines, a screen at a time
+([Logs](../previews/logs.md)), and highlight it only up to 16 MB: past that a file is read for
+its lines, not its syntax, and shows plain. A log is coloured by its levels instead.
 
 #### Does the file watcher cost anything when nothing changes?
 

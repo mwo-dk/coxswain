@@ -70,7 +70,8 @@ elsewhere is followed and then refused with *Not a Coxswain script*.
   `~/Pictures> '/home/demo/.config/coxswain/scripts/Make thumbnails' '/home/demo/Pictures/a.jpg'`,
   and then what the script prints.
 - **Afterwards:** in the desktop app the [preview pane](../previews/README.md) shows the output,
-  headed with the script's label and *Command output*, and both panels are read again; the `×`
+  headed with the script's label and *Command output*, its lines numbered, **/** searching them
+  (**n** goes to the next line found); both panels are read again; the `×`
   (*Close the command output and show the preview again*) goes back to the file preview. In the
   terminal app, **Enter** after *-- press Enter --* brings the panels back, read again, and
   **Ctrl+O** shows the output once more.
