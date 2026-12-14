@@ -380,6 +380,8 @@ fn get_config(ctx: tauri::State<Ctx>) -> Res<UiConfig> {
 #[tauri::command(async)]
 fn save_settings(changes: serde_json::Map<String, serde_json::Value>, ctx: tauri::State<Ctx>) -> Res<UiConfig> {
     let cfg = coxswain_core::settings::save(&changes)?;
+    // An open games session follows the save (notation, engine).
+    blocks::config_saved(&cfg);
     *ctx.cfg.write().map_err(|e| e.to_string())? = cfg;
     // The helper reads its options when it starts: a helper with the new ones takes over.
     if changes.keys().any(|k| coxswain_core::settings::find(k).is_some_and(|o| o.restarts_helper())) {

@@ -77,7 +77,7 @@ index is [out of date](#when-the-database-changes)), then a table:
 |---|---|
 | Move | The next move, in figurines or letters as the moves are shown |
 | Games | How many games played it here |
-| White·draw·Black % | Of those games, how many White won, drew and Black won, in per cent |
+| White·draw·Black % | Of those games, how many White won, drew and Black won: a bar of ten (`█` White, `▒` drawn, `░` Black), then in per cent |
 | Elo | The average Elo of the player who made the move, of the games that give one |
 | Years | The first and last year it was played |
 | Best player | The best-rated player who made it, with that Elo |

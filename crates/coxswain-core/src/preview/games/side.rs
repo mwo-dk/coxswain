@@ -31,8 +31,8 @@ const ENGINE_NOTE: u32 = 26;
 pub(super) const GRAPH: u32 = 19;
 pub(super) const EVAL_BAR: u32 = 24;
 /// The evaluation bar's size in pixels.
-pub(super) const BAR_WIDTH: u32 = 12;
-pub(super) const BAR_HEIGHT: u32 = 100;
+pub(super) const BAR_WIDTH: u32 = 16;
+pub(super) const BAR_HEIGHT: u32 = 400;
 
 /// The review's graph: pixels a point (the start, then each move), and its height.
 const GRAPH_STEP: u32 = 6;
@@ -196,18 +196,34 @@ impl Side {
         let n = shares.len().max(2) as u32;
         let step = (GRAPH_WIDTH / n).clamp(1, GRAPH_STEP);
         let (w, h) = (n * step, GRAPH_HEIGHT);
-        let mut img = image::GrayImage::from_pixel(w, h, image::Luma([0x40]));
+        // Each point's mark (the start has none), for a tick in the old views' colours.
+        let marks: Vec<Option<u8>> = self.review.iter().flat_map(|r| r.start.map(|_| None).into_iter().chain(r.plies.iter().map(|p| p.mark))).collect();
+        let tick = |m: u8| match m {
+            4 => Some([0xe0, 0x40, 0x40]),
+            2 => Some([0xe0, 0x80, 0x30]),
+            6 => Some([0xe0, 0xc0, 0x40]),
+            1 | 3 => Some([0x40, 0xa0, 0x60]),
+            _ => None,
+        };
+        let mut img = image::RgbImage::from_pixel(w, h, image::Rgb([0x30, 0x30, 0x38]));
         for x in 0..w {
             let i = (x / step) as usize;
             let share = shares.get(i).copied().unwrap_or(0.5);
             let top = ((1.0 - share) * h as f64).round() as u32;
             for y in top.min(h)..h {
-                img.put_pixel(x, y, image::Luma([0xf0]));
+                img.put_pixel(x, y, image::Rgb([0xee, 0xee, 0xe8]));
             }
-            img.put_pixel(x, h / 2, image::Luma([0x90]));
+            img.put_pixel(x, h / 2, image::Rgb([0x90, 0x90, 0x90]));
             if x / step == at {
                 for y in 0..h {
-                    img.put_pixel(x, y, image::Luma([0x80]));
+                    img.put_pixel(x, y, image::Rgb([0x50, 0x90, 0xe0]));
+                }
+            }
+            // The marked moves as ticks at the bottom, over the line of the move shown, as
+            // before: ?? red, ? orange, ?! yellow.
+            if let Some(c) = marks.get(i).copied().flatten().and_then(tick) {
+                for y in h - h / 5..h {
+                    img.put_pixel(x, y, image::Rgb(c));
                 }
             }
         }
@@ -360,7 +376,7 @@ impl Games {
     pub(super) fn side_buttons<'s>(&'s self, out: &mut Arena<'s>) {
         let t = &self.side.texts;
         let mut button = |id: &'s str, label: &'s str, key: &'static str, enabled: bool| {
-            out.buttons.push(Button { id: id.into(), label: label.into(), key: key.into(), enabled, prompt: "".into() });
+            out.buttons.push(Button { id: id.into(), label: label.into(), key: key.into(), enabled, ..Button::default() });
         };
         if self.chess_games().is_some() {
             button("tree", &t.tree, "t", true);
@@ -409,7 +425,7 @@ impl Games {
         let Some(st) = self.side.index.as_ref().filter(|s| s.can && !self.read_only) else { return };
         let t = &self.side.texts;
         let mut button = |id: &'static str, label: &'s str, key: &'static str, enabled: bool| {
-            out.buttons.push(Button { id: id.into(), label: label.into(), key: key.into(), enabled, prompt: "".into() });
+            out.buttons.push(Button { id: id.into(), label: label.into(), key: key.into(), enabled, ..Button::default() });
         };
         if st.building.is_some() {
             button("index_stop", &t.index_stop, "i", true);
@@ -455,7 +471,7 @@ impl Games {
                 match &self.side.tree {
                     Some(tree) if !tree.moves.is_empty() => {
                         let columns = out.texts(t.tree_columns.iter().map(String::as_str));
-                        kids.push(out.block(TREE, rev, Block::Table { columns, rows: Count::Exact(self.side.rows(TREE)), sorted: Some((1, true)), query: false }));
+                        kids.push(out.block(TREE, rev, Block::Table { columns, rows: Count::Exact(self.side.rows(TREE)), sorted: Some((1, true)), query: None }));
                         shares.push(25);
                     }
                     Some(tree) => {
@@ -478,7 +494,7 @@ impl Games {
             Some(Pane::Book) => {
                 self.book_note(out, kids, shares);
                 let columns = out.texts(t.book_columns.iter().map(String::as_str));
-                kids.push(out.block(BOOK, rev, Block::Table { columns, rows: Count::Exact(self.side.rows(BOOK)), sorted: None, query: false }));
+                kids.push(out.block(BOOK, rev, Block::Table { columns, rows: Count::Exact(self.side.rows(BOOK)), sorted: None, query: None }));
                 shares.push(20);
             }
             None => {}
@@ -508,7 +524,7 @@ impl Games {
             let tag = if a.review { format!(" · {}", t.from_review) } else { String::new() };
             let head = out.make(format_args!("{}{tag}", crate::t!("chess.engine", "name" => a.engine, "depth" => a.depth)));
             let columns = out.texts([head, Text::Borrowed(&t.tree_columns[0])]);
-            kids.push(out.block(ENGINE, rev, Block::Table { columns, rows: Count::Exact(self.side.rows(ENGINE)), sorted: None, query: false }));
+            kids.push(out.block(ENGINE, rev, Block::Table { columns, rows: Count::Exact(self.side.rows(ENGINE)), sorted: None, query: None }));
             shares.push(15);
         }
         if let Some(r) = &self.side.review {
@@ -546,7 +562,7 @@ impl Games {
             }
             let columns = out.texts(t.review_columns.iter().map(String::as_str));
             let rows = if r.done { Count::Exact(self.side.rows(REVIEW)) } else { Count::AtLeast(self.side.rows(REVIEW)) };
-            kids.push(out.block(REVIEW, rev, Block::Table { columns, rows, sorted: None, query: false }));
+            kids.push(out.block(REVIEW, rev, Block::Table { columns, rows, sorted: None, query: None }));
             shares.push(15);
         }
     }
@@ -903,7 +919,12 @@ impl Games {
                     cell(out, t);
                     let t = out.make(format_args!("{}", m.games));
                     cell(out, t);
-                    let t = out.make(format_args!("{}·{}·{}", m.white, m.draws, m.black));
+                    // White won, drawn, Black won as a bar of ten, then in per cent, as the
+                    // old views' bar.
+                    let (w, d) = ((m.white as usize + 5) / 10, (m.draws as usize + 5) / 10);
+                    let (w, d) = (w.min(10), d.min(10 - w.min(10)));
+                    let bar = format!("{}{}{}", "█".repeat(w), "▒".repeat(d), "░".repeat(10 - w - d));
+                    let t = out.make(format_args!("{bar} {}·{}·{}", m.white, m.draws, m.black));
                     cell(out, t);
                     let t = m.elo.map_or(Text::Borrowed(""), |e| out.make(format_args!("{e}")));
                     cell(out, t);

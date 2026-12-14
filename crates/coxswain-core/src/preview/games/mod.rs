@@ -112,6 +112,8 @@ struct Texts {
     contract: String,
     result: String,
     clear_line: String,
+    /// What each button does, by its id, as the old views' tooltips said it.
+    tips: Vec<(&'static str, String)>,
 }
 
 impl Texts {
@@ -142,6 +144,26 @@ impl Texts {
             contract: t("bridge.col_contract"),
             result: t("chess.col_result"),
             clear_line: t("chess.line_clear"),
+            tips: [
+                ("back", "chess.back_tip"),
+                ("flip", "chess.flip_tip"),
+                ("notation", "chess.notation_tip"),
+                ("find", "chess.position_tip"),
+                ("clear_line", "chess.line_clear_tip"),
+                ("engine", "chess.engine_tip"),
+                ("review", "chess.review_tip"),
+                ("index", "chess.index_build_tip"),
+                ("index_stop", "chess.index_stop_tip"),
+                ("index_remove", "chess.index_remove_tip"),
+                ("tree", "chess.tree_tip"),
+                ("list", "chess.tree_games_tip"),
+                ("browse_play", "chess.engine_browse_play_tip"),
+                ("browse_back", "chess.engine_browse_back_tip"),
+            ]
+            .into_iter()
+            .map(|(id, k)| (id, t(k)))
+            .chain([("line1", 1), ("line2", 2), ("line3", 3), ("line4", 4), ("line5", 5)].map(|(id, n)| (id, crate::t!("chess.engine_line_tip", "n" => n))))
+            .collect(),
         }
     }
 }
@@ -325,6 +347,15 @@ impl Games {
         self.pieces = chess::pieces(n);
         self.line_rev = self.line_rev.wrapping_add(1);
         self.moves.rev = self.moves.rev.wrapping_add(1);
+    }
+
+    /// Settings were saved (both apps call it, as `set_finder`): the notation and the engine
+    /// follow them in an open session, as they did in the old views.
+    pub fn set_config(&mut self, cfg: &crate::config::Config) {
+        self.set_notation(Notation::from_config(&cfg.chess.notation));
+        self.side.engines.set_config(cfg.clone());
+        self.set_analysis(None);
+        self.think();
     }
 
     /// The work done for the game shown, for the speed gate.
@@ -813,7 +844,9 @@ impl Games {
         let columns = if positions { out.texts(self.texts.position_columns.iter().map(String::as_str)) } else { out.texts(self.texts.columns.iter().map(String::as_str)) };
         // The order as it is, # up too, so S goes on from it to the next one, as before.
         let sorted = (!positions).then(|| (self::columns(self.format).iter().position(|&c| c == self.query.sort).unwrap_or(0) as u32, self.query.desc));
-        let table = out.block(TABLE, self.table_rev, Block::Table { columns, rows: self.count(), sorted, query: !positions });
+        // The player filter now, so the query box shows it (after Back too).
+        let query = (!positions).then(|| out.text(self.query.player.as_str()));
+        let table = out.block(TABLE, self.table_rev, Block::Table { columns, rows: self.count(), sorted, query });
         let kids = out.children.len() as u32;
         out.children.push(filters);
         out.children.extend(result);
@@ -887,20 +920,43 @@ impl Games {
         }
     }
 
+    /// The buttons from `start` on get what they do as their tips (`Texts::tips`).
+    fn tips<'s>(&'s self, out: &mut Arena<'s>, start: u32) {
+        for i in start as usize..out.buttons.len() {
+            let tip = self.texts.tips.iter().find(|(t, _)| *t == out.str(&out.buttons[i].id));
+            if let Some((_, tip)) = tip {
+                out.buttons[i].tip = Text::Borrowed(tip.as_str());
+            }
+        }
+    }
+
     fn filter_buttons<'s>(&'s self, out: &mut Arena<'s>) -> u32 {
         let start = out.buttons.len() as u32;
         if matches!(self.listing, Listing::Games(_)) {
             // Bridge's opening is its contract.
             let opening = if self.format == Format::Pbn { &self.texts.contract } else { &self.texts.opening };
-            for (id, label, key) in [("opening", opening, "o"), ("years", &self.texts.years, "y"), ("elo", &self.texts.elo, "e")] {
-                out.buttons.push(Button { id: id.into(), label: label.as_str().into(), key: key.into(), enabled: true, prompt: label.as_str().into() });
+            // Each prompt starts with the filter now, to change, as before.
+            let q = &self.query;
+            let years = match (q.from, q.to) {
+                (None, None) => String::new(),
+                (a, b) => format!("{}-{}", a.map(|y| y.to_string()).unwrap_or_default(), b.map(|y| y.to_string()).unwrap_or_default()),
+            };
+            let years = out.make(format_args!("{years}"));
+            let elo = out.make(format_args!("{}", q.elo.map(|e| e.to_string()).unwrap_or_default()));
+            for (id, label, key, value) in [("opening", opening, "o", Text::Borrowed(q.opening.as_str())), ("years", &self.texts.years, "y", years), ("elo", &self.texts.elo, "e", elo)] {
+                out.buttons.push(Button { id: id.into(), label: label.as_str().into(), key: key.into(), enabled: true, prompt: label.as_str().into(), value, ..Button::default() });
+            }
+            // The result filter goes round with r, as before; bridge has none.
+            if self.format != Format::Pbn {
+                out.buttons.push(Button { id: "result_next".into(), label: self.texts.result.as_str().into(), key: "r".into(), enabled: true, ..Button::default() });
             }
             let any = Query { sort: self.query.sort, desc: self.query.desc, ..Query::default() } != self.query;
-            out.buttons.push(Button { id: "clear".into(), label: self.texts.clear.as_str().into(), key: "c".into(), enabled: any, prompt: "".into() });
+            out.buttons.push(Button { id: "clear".into(), label: self.texts.clear.as_str().into(), key: "c".into(), enabled: any, ..Button::default() });
             if !self.query.position.is_empty() {
-                out.buttons.push(Button { id: "uncut".into(), label: self.texts.uncut.as_str().into(), key: "".into(), enabled: true, prompt: "".into() });
+                out.buttons.push(Button { id: "uncut".into(), label: self.texts.uncut.as_str().into(), enabled: true, ..Button::default() });
             }
             self.index_buttons(out);
+            self.tips(out, start);
         }
         out.block(FILTERS, 0, Block::Buttons { buttons: start..out.buttons.len() as u32 })
     }
@@ -996,16 +1052,16 @@ impl Games {
         }
         kids.push(out.block(HEADING, self.side.rev, Block::Note { lines: first..out.lines.len() as u32 }));
         shares.push(8);
-        // The evaluation as a bar, White's share from below (from above when flipped).
-        if let Some(cp) = self.eval_now() {
+        // The evaluation as a bar beside the board, as tall as it, White's share from below
+        // (from above when flipped), as before.
+        let bar = self.eval_now().map(|cp| {
             let tip = out.make(format_args!("{}", chess::review::shown(cp)));
             let regions = out.regions.len() as u32;
             out.regions.push(crate::preview::Region { x: 0, y: 0, width: side::BAR_WIDTH, height: side::BAR_HEIGHT, tip: tip.clone() });
             let alt = out.text(tip);
             let regions = regions..out.regions.len() as u32;
-            kids.push(out.block(side::EVAL_BAR, self.side.rev, Block::Picture { width: side::BAR_WIDTH, height: side::BAR_HEIGHT, source: crate::preview::PictureSource::Tiles(None), alt, regions }));
-            shares.push(4);
-        }
+            out.block(side::EVAL_BAR, self.side.rev, Block::Picture { width: side::BAR_WIDTH, height: side::BAR_HEIGHT, source: crate::preview::PictureSource::Tiles(None), alt, regions })
+        });
         // The tags.
         let pairs = out.pairs.len() as u32;
         out.pairs.extend(v.tags.iter().map(|(k, val)| (Text::Borrowed(k.as_str()), Text::Borrowed(val.as_str()))));
@@ -1037,7 +1093,7 @@ impl Games {
         }
         let pick = picks.as_ref().map(|l| {
             let columns = out.texts([self.texts.move_label.as_str(), "UCI"]);
-            let t = out.block(PICK, self.pick_rev, Block::Table { columns, rows: Count::Exact(l.len() as u64), sorted: None, query: false });
+            let t = out.block(PICK, self.pick_rev, Block::Table { columns, rows: Count::Exact(l.len() as u64), sorted: None, query: None });
             kids.push(t);
             shares.push(20);
             t
@@ -1049,7 +1105,7 @@ impl Games {
         // Esc closes what is open over the game first; in a file of one game, only that.
         let open = pick.is_some() || self.finder.found.is_some() || self.xline.is_some() || self.side.browsed().is_some() || (self.side.pane.is_some() && !matches!(self.listing, Listing::Book));
         let mut button = |id: &'static str, label: &'s str, key: &'static str, enabled: bool, prompt: &'s str| {
-            out.buttons.push(Button { id: id.into(), label: label.into(), key: key.into(), enabled, prompt: prompt.into() });
+            out.buttons.push(Button { id: id.into(), label: label.into(), key: key.into(), enabled, prompt: prompt.into(), ..Button::default() });
         };
         // The keys the games view had: the board and the buttons leave s, n, p and Page Up and
         // Down to them (`preview_keys::taken_by`), and Esc goes back to the table.
@@ -1074,6 +1130,7 @@ impl Games {
             button("clear_line", &self.texts.clear_line, "c", true, "");
         }
         self.side_buttons(out);
+        self.tips(out, start);
         kids.push(out.block(BUTTONS, 0, Block::Buttons { buttons: start..out.buttons.len() as u32 }));
         shares.push(10);
         percent(&mut shares);
@@ -1083,10 +1140,19 @@ impl Games {
         out.shares.extend(&shares);
         out.blocks[side as usize].block = Block::Split { across: false, children: k..k + kids.len() as u32, shares: sh..sh + shares.len() as u32 };
         let k = out.children.len() as u32;
-        out.children.extend([board, side]);
         let sh = out.shares.len() as u32;
-        out.shares.extend([55, 45]);
-        out.blocks[root as usize].block = Block::Split { across: true, children: k..k + 2, shares: sh..sh + 2 };
+        match bar {
+            Some(bar) => {
+                out.children.extend([board, bar, side]);
+                out.shares.extend([53, 2, 45]);
+            }
+            None => {
+                out.children.extend([board, side]);
+                out.shares.extend([55, 45]);
+            }
+        }
+        let n = out.children.len() as u32 - k;
+        out.blocks[root as usize].block = Block::Split { across: true, children: k..k + n, shares: sh..sh + n };
         if !v.options.is_empty() {
             let options = out.texts(v.options.iter().copied());
             out.head.ask = Some(Ask { question: self.texts.promote.as_str().into(), options });
@@ -1362,6 +1428,12 @@ impl Preview for Games {
             }
             Event::Choose("result", i) => {
                 self.query.result = RESULTS.get(i as usize).copied().unwrap_or("").to_string();
+                self.set_query();
+                Next::View
+            }
+            Event::Press("result_next", _) => {
+                let at = RESULTS.iter().position(|r| *r == self.query.result).unwrap_or(0);
+                self.query.result = RESULTS[(at + 1) % RESULTS.len()].to_string();
                 self.set_query();
                 Next::View
             }

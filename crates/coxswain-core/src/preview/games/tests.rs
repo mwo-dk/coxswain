@@ -81,7 +81,7 @@ fn a_games_file_is_a_table_and_a_game_a_board() {
     // Two games: the table, not a board; filled by the time a small file shows.
     with_view(&g, |a| {
         let Some(Block::Table { rows, query, .. }) = block(a, TABLE).map(|b| &b.block) else { panic!("{:?}", a.blocks) };
-        assert_eq!((*rows, *query), (Count::Exact(2), true));
+        assert_eq!((*rows, query.is_some()), (Count::Exact(2), true));
         assert!(!a.head.busy);
     });
     g.fetch(TABLE, g.table_rev, Want::Rows(0..50)).unwrap();
@@ -277,7 +277,7 @@ fn positions_of_an_epd_file() {
 
     // Esc goes back to the table of them.
     g.event(Event::Press("back", None)).unwrap();
-    with_view(&g, |a| assert!(matches!(block(a, TABLE).map(|b| &b.block), Some(Block::Table { rows: Count::Exact(2), query: false, sorted: None, .. }))));
+    with_view(&g, |a| assert!(matches!(block(a, TABLE).map(|b| &b.block), Some(Block::Table { rows: Count::Exact(2), query: None, sorted: None, .. }))));
     g.fetch(TABLE, g.table_rev, Want::Rows(0..10)).unwrap();
     let mut a = Arena::default();
     g.chunk(&mut a);
@@ -414,6 +414,8 @@ fn the_opening_tree_from_the_index_and_its_games() {
     // Both games open with 1.e4.
     let rows = side_rows(&mut g, side::TREE);
     assert_eq!((rows.len(), rows[0][0].as_str(), rows[0][1].as_str()), (1, "e4", "2"));
+    // The score as a bar, then in per cent: both games 1-0.
+    assert_eq!(rows[0][2], "██████████ 100·0·0");
     with_view(&g, |a| {
         assert!(a.lines.iter().any(|l| a.spans[l.start as usize..l.end as usize].iter().any(|s| a.str(&s.text).starts_with("Position index:"))));
         assert!(a.buttons.iter().any(|b| a.str(&b.id) == "index_remove"));
@@ -486,7 +488,7 @@ fn an_engines_lines_and_a_review_beside_the_board() {
     let Next::Propose(Proposal { change: Change::NewFile(name, _), .. }) = g.event(Event::Press("annotated", None)).unwrap() else { panic!() };
     assert_eq!(name, "two annotated.pgn");
     // The graph: a point for the start and each move, picked to go there.
-    let review = Review { engine: "Fish".into(), start: Some(20), plies: vec![Ply { node, cp: 30, eval: "+0.30".into(), mark: None, best: vec![] }], total: 7, done: true, ..Default::default() };
+    let review = Review { engine: "Fish".into(), start: Some(20), plies: vec![Ply { node, cp: 30, eval: "+0.30".into(), mark: Some(4), best: vec![] }], total: 7, done: true, ..Default::default() };
     g.set_review(Some(review));
     let (rev, regions) = with_view(&g, |a| {
         let b = block(a, side::GRAPH).expect("a graph");
@@ -498,6 +500,10 @@ fn an_engines_lines_and_a_review_beside_the_board() {
     let mut a = Arena::default();
     g.chunk(&mut a);
     assert!(matches!(a.got, Got::Tile(png) if png.starts_with(b"\x89PNG")));
+    // In colour, the ?? move's tick red at the bottom, as before.
+    let Got::Tile(png) = a.got else { panic!() };
+    let img = image::load_from_memory(png).unwrap().to_rgb8();
+    assert_eq!(img.get_pixel(img.width() - 1, img.height() - 1).0, [0xe0, 0x40, 0x40]);
     drop(a);
     g.event(Event::Pick(side::GRAPH, Target::Region(0))).unwrap();
     with_view(&g, |a| assert!(matches!(block(a, MOVES).map(|b| &b.block), Some(Block::Timeline { current: 0, .. }))));
@@ -535,6 +541,7 @@ fn a_bridge_deal_round_its_table_trick_by_trick() {
         assert_eq!((l(column_labels), l(row_labels)), (vec!["West Ada".to_string(), String::new(), "East Cy".into()], vec!["North Ben".to_string(), String::new(), "South Di".into()]));
         assert_eq!(a.str(&a.head.status), "Game 1 of 2");
         assert!(block(a, RESULT).is_none());
+        assert_eq!(a.head.focus.map(|f| a.blocks[f.0 as usize].id), Some(bridge::TABLE_GRID), "→ plays a trick at once");
     });
     g.event(Event::Step(MOVES, Step::Last)).unwrap();
     assert_eq!(cell(&g, 1), "text:♠AKQ5 ♥109 ♦765 ♣43");
@@ -1104,4 +1111,59 @@ fn the_bar_and_the_marks_follow_flip_line_and_review() {
     let marks = tree(&g);
     g.set_review(Some(Review { engine: "Fish".into(), total: 7, done: true, ..Default::default() }));
     assert_ne!(tree(&g), marks, "a finished review marks the moves");
+}
+
+#[test]
+fn filters_start_with_their_value_and_the_result_goes_round_with_r() {
+    let (_d, p) = Dir::new("two.pgn", TWO);
+    let mut g = open(&p, None);
+    g.event(Event::Query(Some(TABLE), "Morphy")).unwrap();
+    g.event(Event::Press("years", Some("1850-1860"))).unwrap();
+    g.event(Event::Press("elo", Some("2000"))).unwrap();
+    let value = |g: &Games, id: &str| with_view(g, |a| a.buttons.iter().find(|b| a.str(&b.id) == id).map(|b| a.str(&b.value).to_string()).unwrap());
+    assert_eq!((value(&g, "years"), value(&g, "elo"), value(&g, "opening")), ("1850-1860".into(), "2000".into(), String::new()));
+    // The table carries its query, for the box (after Back too).
+    let query = |g: &Games| with_view(g, |a| match block(a, TABLE).map(|b| &b.block) {
+        Some(Block::Table { query: Some(q), .. }) => a.str(&a.texts[*q as usize]).to_string(),
+        other => panic!("{other:?}"),
+    });
+    assert_eq!(query(&g), "Morphy");
+    g.event(Event::Press("clear", None)).unwrap();
+    assert_eq!(query(&g), "");
+    // r: Any result, 1-0, 0-1, ½-½ and round again; the choice follows.
+    let chosen = |g: &Games| with_view(g, |a| match block(a, RESULT).map(|b| &b.block) {
+        Some(Block::Choice { chosen, .. }) => *chosen,
+        _ => panic!(),
+    });
+    with_view(&g, |a| assert!(a.buttons.iter().any(|b| a.str(&b.id) == "result_next" && a.str(&b.key) == "r")));
+    for want in [1, 2, 3, 0] {
+        g.event(Event::Press("result_next", None)).unwrap();
+        assert_eq!(chosen(&g), want);
+    }
+}
+
+#[test]
+fn a_settings_save_reaches_an_open_game_and_buttons_say_what_they_do() {
+    let (_d, p) = Dir::new("two.pgn", TWO);
+    let mut g = open(&p, None);
+    g.event(Event::Pick(TABLE, Target::Row(0))).unwrap();
+    settle(&mut g);
+    assert_eq!(labels(&mut g, 3, 4), ["Nf3"]);
+    let mut cfg = crate::config::Config::default();
+    cfg.chess.notation = "figurines".into();
+    g.set_config(&cfg);
+    assert_eq!(labels(&mut g, 3, 4), ["♘f3"]);
+    with_view(&g, |a| {
+        let tip = |id: &str| a.buttons.iter().find(|b| a.str(&b.id) == id).map(|b| a.str(&b.tip).to_string()).unwrap();
+        assert_eq!(tip("flip"), "Turn the board round (f)");
+        assert!(tip("tree").starts_with("The opening tree"));
+    });
+    // An evaluation: its bar beside the board, as tall as the view, not in the side column.
+    use crate::chess::play::{Analysis, EngineLine};
+    g.set_analysis(Some(Analysis { engine: "Fish".into(), depth: 9, lines: vec![EngineLine { eval: "+0.30".into(), cp: Some(30), ..Default::default() }], ..Default::default() }));
+    with_view(&g, |a| {
+        let Some(Block::Split { across: true, children, .. }) = block(a, ROOT).map(|b| &b.block) else { panic!() };
+        let ids: Vec<u32> = children.clone().map(|c| a.blocks[a.children[c as usize] as usize].id).collect();
+        assert_eq!(ids, [BOARD, side::EVAL_BAR, SIDE]);
+    });
 }

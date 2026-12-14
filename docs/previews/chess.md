@@ -108,11 +108,13 @@ index's state for a file that can have one.
 | *Opening or ECO* (in the opening's name, or the start of its code: `C4` finds C40 to C49) | The button asks for it | **o** |
 | *Years* (`1850-1900`) | The button asks for them | **y** |
 | *Rating at least* (both players) | The button asks for it | **e** |
-| The result (*Any result*, 1-0, 0-1, ½-½) | The choice beside the buttons: **Tab** to it, **←** **→** (desktop app: pick one) | – |
+| The result (*Any result*, 1-0, 0-1, ½-½) | *Result* among the buttons goes to the next one, round again after ½-½; or the choice beside the buttons: **Tab** to it, **←** **→** (desktop app: pick one) | **r** |
 | *Clear filters* | The button: all filters gone, the order kept | **c** |
 
 A button that asks takes its line on the line above the key line (terminal app) or in a field
-at the button (desktop app); **Enter** sends it, **Esc** drops it.
+at the button (desktop app), which starts with the filter set now, to change; **Enter** sends
+it, **Esc** drops it. The player filter's box shows the filter set, after going back from a
+game too. In the desktop app a button's tooltip says what it does.
 
 **Position index.** *Build position index* among the buttons (**i**) indexes the games'
 positions, for the opening tree on a game's board and for the list cut to the games that reach

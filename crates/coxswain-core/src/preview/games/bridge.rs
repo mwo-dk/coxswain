@@ -181,9 +181,10 @@ impl Games {
         // As a game's: Esc back to the table, Page Up and Down the deal before and after.
         for (id, label, key, on) in [("back", &self.texts.back, "esc", true), ("prev", &self.texts.prev, "pageup", d.row > 0), ("next", &self.texts.next, "pagedown", d.row + 1 < self.count().get())] {
             if many {
-                out.buttons.push(Button { id: id.into(), label: label.as_str().into(), key: key.into(), enabled: on, prompt: "".into() });
+                out.buttons.push(Button { id: id.into(), label: label.as_str().into(), key: key.into(), enabled: on, ..Button::default() });
             }
         }
+        self.tips(out, start);
         let buttons = out.block(BUTTONS, 0, Block::Buttons { buttons: start..out.buttons.len() as u32 });
         let k = out.children.len() as u32;
         out.children.extend([header, won, auction, moves, buttons]);
@@ -195,6 +196,8 @@ impl Games {
         let sh = out.shares.len() as u32;
         out.shares.extend([55, 45]);
         out.blocks[root as usize].block = Block::Split { across: true, children: k..k + 2, shares: sh..sh + 2 };
+        // The table has the keys, so → plays the next trick at once.
+        out.head.focus = Some((grid, Target::Cell(0, 0)));
         out.head.title = out.make(format_args!("{}", crate::t!("bridge.board_n", "n" => d.game.tag("Board").unwrap_or("?"))));
         out.head.busy = !self.count_exact() || self.loading.is_some();
         // Which deal of how many, as before.

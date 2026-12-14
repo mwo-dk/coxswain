@@ -61,6 +61,20 @@ fn get(id: u64) -> Res<Shared> {
     open.as_ref().and_then(|m| m.get(&id).cloned()).ok_or_else(|| "no such preview".to_string())
 }
 
+/// Settings were saved: each open games session takes them, so its notation and engine follow
+/// the save as the old games window's did. A session reopened later reads them itself.
+pub fn config_saved(cfg: &coxswain_core::config::Config) {
+    let all: Vec<Shared> = OPEN.lock().unwrap_or_else(|e| e.into_inner()).iter().flat_map(|m| m.values().cloned()).collect();
+    for o in all {
+        #[cfg(feature = "games")]
+        if let Some(Session::Games(g)) = o.lock().unwrap_or_else(|e| e.into_inner()).host.session_mut() {
+            g.set_config(cfg);
+        }
+        #[cfg(not(feature = "games"))]
+        let _ = (o, cfg);
+    }
+}
+
 /// Stops the sessions the user left alone for `preview::IDLE`, once a minute; the next input
 /// reopens each where it was.
 fn sweep_idle() {
@@ -207,7 +221,8 @@ impl Out<'_, '_> {
                 None => Value::Null,
             },
             Block::Table { columns, rows, sorted, query } => json!({
-                "type": "table", "columns": self.texts(columns), "count": count(*rows), "sorted": sorted.map(|(c, d)| json!([c, d])), "query": query,
+                "type": "table", "columns": self.texts(columns), "count": count(*rows), "sorted": sorted.map(|(c, d)| json!([c, d])), "query": query.is_some(),
+                "typed": query.map(|q| self.texted(q)).unwrap_or_default(),
             }),
             Block::Tree { columns, roots, sorted } => json!({
                 "type": "tree", "columns": self.texts(columns), "count": count(*roots), "sorted": sorted.map(|(c, d)| json!([c, d])),
@@ -245,6 +260,7 @@ impl Out<'_, '_> {
                 "type": "buttons",
                 "buttons": part(&a.buttons, buttons).iter().take(MAX_WHOLE).map(|b| json!({
                     "id": self.text(&b.id), "label": self.text(&b.label), "key": usable(&self.text(&b.key), self.built_in), "enabled": b.enabled, "prompt": self.text(&b.prompt),
+                    "value": self.text(&b.value), "tip": self.text(&b.tip),
                 })).collect::<Vec<_>>(),
             }),
             Block::Choice { id: cid, label, options, chosen } => json!({
@@ -657,7 +673,7 @@ mod tests {
             out.block(2, 3, Block::Timeline { steps: Count::Exact(10), current: self.at });
             out.cells.extend([Cell { symbol: "chess:wN".into(), marks: Marks::SELECTED, tint: p::Tint::Green }, Cell::default()]);
             out.block(3, 0, Block::Grid { on: GridOn::Cells, keys: GridKeys::Cursor, columns: 1, rows: 1, cells: 0..2, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 });
-            out.buttons.push(Button { id: "go".into(), label: "Go".into(), key: "Left".into(), enabled: true, prompt: "".into() });
+            out.buttons.push(Button { id: "go".into(), label: "Go".into(), key: "Left".into(), enabled: true, tip: "Goes on".into(), ..Button::default() });
             out.block(4, 0, Block::Buttons { buttons: 0..1 });
             let mime = out.text("image/svg+xml");
             out.block(5, 0, Block::Picture { width: 1, height: 1, source: PictureSource::File { file: 0, range: 0..9, mime }, alt: 999, regions: 0..0 });
@@ -764,12 +780,14 @@ mod tests {
         // but g, l, w and p.
         let mut a: Arena<'static> = Arena::default();
         let cols = a.texts(["Name"]);
+        let q = a.text("Ben");
         a.children.extend([1, 2]);
         a.block(0, 0, Block::Split { across: true, children: 0..2, shares: 0..0 });
-        a.block(1, 0, Block::Table { columns: cols, rows: Count::Exact(3), sorted: None, query: true });
+        a.block(1, 0, Block::Table { columns: cols, rows: Count::Exact(3), sorted: None, query: Some(q) });
         a.block(2, 0, Block::Grid { on: GridOn::Cells, keys: GridKeys::Cursor, columns: 2, rows: 2, cells: 0..0, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 });
         let v = Out { a: &a, built_in: false, page: false, ranges: &mut ranges, files: &files }.view();
         assert_eq!(v["blocks"][1]["free"], json!(["g", "l", "w", "p"]));
+        assert_eq!((&v["blocks"][1]["query"], &v["blocks"][1]["typed"]), (&json!(true), &json!("Ben")), "the query now, for the box");
         assert_eq!(v["blocks"][2]["free"], json!(preview_keys::SCOPED));
     }
 

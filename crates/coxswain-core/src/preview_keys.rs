@@ -82,7 +82,7 @@ pub fn taken_by(block: &Block, key: &Key) -> bool {
     match (block, key.code) {
         (Block::Text { .. }, KeyCode::Char('g' | 'l' | 'w' | 'p' | '/' | 'n')) => true,
         (Block::Table { columns, .. } | Block::Tree { columns, .. }, KeyCode::Char('s')) => !columns.is_empty(),
-        (Block::Table { query, .. }, KeyCode::Char('/' | 'n')) => *query,
+        (Block::Table { query, .. }, KeyCode::Char('/' | 'n')) => query.is_some(),
         (Block::Text { .. } | Block::Bytes { .. } | Block::Table { .. } | Block::Tree { .. } | Block::Pager { .. } | Block::Timeline { .. }, KeyCode::PageUp | KeyCode::PageDown) => true,
         _ => false,
     }
@@ -140,8 +140,8 @@ mod tests {
             assert!(taken_by(&text, &k(key)), "{key}");
         }
         assert!(!taken_by(&text, &k("s")) && !taken_by(&text, &k("ctrl+g")));
-        assert!(taken_by(&table(false), &k("s")) && !taken_by(&table(false), &k("/")) && !taken_by(&table(false), &k("n")));
-        assert!(taken_by(&table(true), &k("/")) && taken_by(&table(true), &k("N")) && !taken_by(&table(true), &k("g")));
+        assert!(taken_by(&table(None), &k("s")) && !taken_by(&table(None), &k("/")) && !taken_by(&table(None), &k("n")));
+        assert!(taken_by(&table(Some(0)), &k("/")) && taken_by(&table(Some(0)), &k("N")) && !taken_by(&table(Some(0)), &k("g")));
         for b in [&grid, &buttons] {
             for key in SCOPED {
                 assert!(!taken_by(b, &k(key)), "{key}");

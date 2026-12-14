@@ -301,6 +301,12 @@
   }
   let typed = $state("");
   let filter = $state("");
+  // A table's query box shows the query the session has (`typed`), so a filter set before
+  // Back is still there after it; not while the user types in it.
+  $effect(() => {
+    const now = b.typed ?? "";
+    if (b.type === "table" && document.activeElement !== el?.querySelector(".filter")) filter = now;
+  });
   /** The filter box: always for a table with a query, after / for the others. */
   let filtering = $state(false);
   let filterWait;
@@ -517,7 +523,7 @@
                 back(x.id);
               }} />
           {:else}
-            <button data-button={x.id} disabled={!x.enabled} title={x.key ? `${x.prompt || x.label} (${x.key})` : x.prompt || x.label} onclick={() => (x.prompt ? ((before = document.activeElement), (prompting = x.id), (typed = "")) : ctx.send({ press: [x.id, null] }))}>{x.label}{#if x.key}<kbd>{x.key}</kbd>{/if}</button>
+            <button data-button={x.id} disabled={!x.enabled} title={x.key ? `${x.tip || x.prompt || x.label} (${x.key})` : x.tip || x.prompt || x.label} onclick={() => (x.prompt ? ((before = document.activeElement), (prompting = x.id), (typed = x.value ?? "")) : ctx.send({ press: [x.id, null] }))}>{x.label}{#if x.key}<kbd>{x.key}</kbd>{/if}</button>
           {/if}
         {/each}
       </div>

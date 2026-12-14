@@ -187,9 +187,9 @@ interface types {
     rows: count,
     /// The column sorted by, and whether descending; none when in file order.
     sorted: option<tuple<u32, bool>>,
-    /// Whether the user may type a query that filters the rows (the plugin decides what it
-    /// matches).
-    query: bool,
+    /// Some when the user may type a query that filters the rows (the plugin decides what it
+    /// matches): the query now, empty for none, which the query box shows.
+    query: option<string>,
   }
 
   /// A tree, or a list (a tree of one level), with columns beside the labels. Children are
@@ -312,6 +312,10 @@ interface types {
     /// Non-empty: Coxswain asks the user for a line of text first, with this prompt (go to a
     /// page, a new value), and sends it with the press.
     prompt: string,
+    /// The line the prompt starts with: the value now, to change. May be empty.
+    value: string,
+    /// What the button does, in a sentence: shown as its tooltip and in F1. May be empty.
+    tip: string,
   }
 
   /// A choice: one of several options (a variation to follow, a sheet, a log level).

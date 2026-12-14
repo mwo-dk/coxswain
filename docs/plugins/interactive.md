@@ -199,13 +199,13 @@ whole. Large ones come as a size and an id, and Coxswain fetches what is on scre
 | `fields` | Name and value pairs: a header, a file's facts | Whole | |
 | `text` | Lines of styled text, or code Coxswain highlights with its own grammars | Count | Line range |
 | `bytes` | Bytes of a file handed in (or a range of it), which Coxswain reads and draws as hex | File and range | Byte range |
-| `table` | Columns; rows by range; sorting and a query are events | Columns and row count | Row range |
+| `table` | Columns; rows by range; sorting and a query are events, and the query now (shown in its box, so a filter set before stays in view) | Columns and row count | Row range |
 | `tree` | A tree or a list, with columns; children by parent and range; sortable | Columns and root count | Parent and range |
 | `picture` | PNG tiles the plugin makes, or a range of a file Coxswain decodes (JPEG, PNG, WebP, GIF with its animation, AVIF; SVG from trusted code); regions with tooltips that can be picked | Size, alt text, regions | Tile (level, column, row) |
 | `pager` | Numbered pages, one shown: PDF pages, slides, comic pages | Page count, current | Page, as a view of its own (no pager inside it) |
 | `timeline` | Numbered steps with labels, one current: moves, events, versions | Step count, current | Label range |
 | `grid` | Things in cells or on points, each a symbol with marks; edge labels; arrows | Whole (at most 64 x 64) | |
-| `buttons` | Actions with labels, suggested keys, and an optional prompt for a typed line | Whole | |
+| `buttons` | Actions with labels, suggested keys, an optional prompt for a typed line with the line it starts with (the value now), and a tip that says what it does (the desktop app's tooltip) | Whole | |
 | `choice` | One of several options | Whole | |
 | `media` | A range of a file the app's own viewer or player shows: sound, video, PDF, a font's sample | File, range, media type | Byte range, read by Coxswain |
 | `tabs`, `split` | Containers | Whole | |
@@ -507,7 +507,7 @@ pub enum Block {                              // ranges index the arena's vector
     Fields { pairs: Range<u32> },
     Text { lines: Count, language: u32, wrap: bool },     // one text: an index into `texts`
     Bytes { file: u32, range: Range<u64> },
-    Table { columns: Range<u32>, rows: Count, sorted: Option<(u32, bool)>, query: bool },
+    Table { columns: Range<u32>, rows: Count, sorted: Option<(u32, bool)>, query: Option<u32> },  // the query now
     Tree { columns: Range<u32>, roots: Count, sorted: Option<(u32, bool)> },
     Picture { width: u32, height: u32, source: PictureSource, alt: u32, regions: Range<u32> },
     Pager { pages: Count, current: u64 },

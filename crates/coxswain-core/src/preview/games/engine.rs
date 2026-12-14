@@ -65,6 +65,17 @@ impl Engines {
         self.reviewer.as_ref().is_some_and(|r| !r.now().done)
     }
 
+    /// Settings were saved: the engine is found again by the new ones, and what it was asked is
+    /// dropped; the analysis turns on or off when `[chess] analysis` changed.
+    pub(super) fn set_config(&mut self, cfg: Config) {
+        if cfg.chess.analysis != self.cfg.chess.analysis {
+            self.on = cfg.chess.analysis;
+        }
+        self.program = None;
+        self.thinking = None;
+        self.cfg = cfg;
+    }
+
     /// The game shown is left for another (`another`) or for none: its review stops, as before;
     /// with no game shown the engine stops thinking too.
     pub(super) fn leave(&mut self, another: bool) {

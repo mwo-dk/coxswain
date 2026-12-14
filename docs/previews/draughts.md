@@ -59,7 +59,8 @@ It fills while the file is read, a file of a million games too, as for chess.
 **/** filters by player; the buttons above the table ask for *Opening or ECO* (**o**), *Years*
 (**y**, `1990-2000`) and *Rating at least* (**e**), and *Clear filters* (**c**) clears them all.
 The choice beside the buttons filters by result: *Any result*, *2-0 · 1-0*, *0-2 · 0-1* or
-*1-1 · ½-½*, each the way international draughts writes it and the way other draughts do.
+*1-1 · ½-½*, each the way international draughts writes it and the way other draughts do;
+*Result* (**r**) goes to the next one.
 
 **Sorting.** Desktop: a click on a heading sorts by it, a second click reverses. Both apps: **S**
 on the table sorts by the next column, again the other way.
