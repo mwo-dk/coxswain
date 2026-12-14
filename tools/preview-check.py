@@ -169,10 +169,15 @@ def files(d):
     (d / "zc.log").write_text("2026-10-26 10:00:00 INFO countdown\n2026-10-26 10:00:01 ERROR valve stuck\n\tat rocket.Valve.open(Valve.java:12)\n")
     (d / "zd.jsonl").write_text('{"level":"info","msg":"start","user":"ada"}\n{"level":"error","msg":"lost","user":"bob"}\n')
     (d / "ze.txt").write_text("".join(f"line {i} of the big text\n" for i in range(40_000)))
+    # Games: a PGN of two games and a bridge deal, on the preview blocks: the table of games.
+    (d / "zf.pgn").write_text('[Event "Paris"]\n[White "Morphy"]\n[Black "Duke Karl"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 d6 1-0\n\n[Event "Club"]\n[White "Ann"]\n[Black "Bob"]\n[Result "0-1"]\n\n1. d4 d5 0-1\n')
+    (d / "zg.pbn").write_text('[Event "Club pairs"]\n[Board "1"]\n[Dealer "N"]\n[Vulnerable "None"]\n[Deal "N:AKQ.JT9.876.5432 JT9.876.5432.AKQ 876.5432.AKQ.JT9 5432.AKQ.JT9.876"]\n[Contract "3NT"]\n[Declarer "S"]\n[Result "9"]\n')
     return media | {
         "log": ("zc.log", ".blk.text .line .r-error", "valve stuck", 10),
         "jsonl": ("zd.jsonl", ".blk.text .line .pick", "bob", 10),
         "big_text": ("ze.txt", ".blk.text .line", "line 0 of the big text", 10),
+        "pgn": ("zf.pgn", ".blk.table", "Morphy", 10),
+        "pbn": ("zg.pbn", ".blk.table", "3NT", 10),
         "md": ("a.md", "article h1", "Rocket", 10),
         "parquet": ("b.parquet", "table td", "Aalborg", 10),
         "db": ("c.db", "table.db", "launch", 10),
@@ -234,6 +239,8 @@ TERMINAL = {
     "log": ("zc.log", "valve stuck", 10),
     "jsonl": ("zd.jsonl", "bob", 10),
     "big_text": ("ze.txt", "line 0 of the big text", 10),
+    "pgn": ("zf.pgn", "Morphy", 10),
+    "pbn": ("zg.pbn", "3NT", 10),
     "onnx_facts": ("rocket-vision.onnx", "float32", 10),
     "gguf": ("lm.gguf", "GGUF", 10),
     # A PDF's first page, drawn in half blocks (#1354).
