@@ -1426,6 +1426,7 @@ impl Preview for ProvenancePreview {
                 lines: Count::Exact(self.statement.len() as u64),
                 language: json,
                 wrap: false,
+                header: None,
             },
         );
         let value = out.make(format_args!(""));
@@ -1453,6 +1454,7 @@ impl Preview for ProvenancePreview {
                 lines: Count::Exact(self.detail_lines().len() as u64),
                 language: none,
                 wrap: true,
+                header: None,
             },
         ));
 

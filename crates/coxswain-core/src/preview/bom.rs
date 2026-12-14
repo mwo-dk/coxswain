@@ -1378,6 +1378,7 @@ impl Preview for BomPreview {
                 lines: Count::Exact(self.details().len() as u64),
                 language: none,
                 wrap: true,
+                header: None,
             },
         );
         let fields = match (split, links) {
@@ -1405,6 +1406,7 @@ impl Preview for BomPreview {
                 lines: Count::Exact(self.raw.len() as u64),
                 language: json,
                 wrap: false,
+                header: None,
             },
         );
         let at = out.children.len() as u32;

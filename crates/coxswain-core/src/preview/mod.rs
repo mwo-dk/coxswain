@@ -448,24 +448,28 @@ impl Preview for Session {
         }
         // Each part of #1325 adds its kinds here, before the fallback. A module that is off
         // leaves its kind to the Legacy arm, which says so and shows the file as text.
+        // A BOM or provenance is read from a file on disk; bytes in memory (a command's output)
+        // are neither.
         let path = match files.source(0) {
-            Some(Source::Path(p)) => p,
+            Some(Source::Path(p)) => Some(p),
+            Some(Source::Memory(_)) => None,
             None => return Err(Error::Failed("no file".into())),
         };
         let _ = &path;
         #[cfg(feature = "provenance")]
-        if kind == "provenance" && crate::modules::on("provenance") {
+        if kind == "provenance" && path.is_some() && crate::modules::on("provenance") {
             match provenance::ProvenancePreview::open(files.clone(), offer) {
                 Ok(p) => return Ok((Session::Provenance(Box::new(p)), Kind::Blocks)),
                 // Not readable as provenance: a statement may still be a CycloneDX BOM.
                 #[cfg(feature = "bom")]
-                Err(_) if crate::modules::on("bom") && crate::bom::sniff(&path) => {}
+                Err(_) if crate::modules::on("bom") && path.as_deref().is_some_and(crate::bom::sniff) => {}
                 Err(e) => return Err(e),
             }
         }
         #[cfg(feature = "bom")]
-        if crate::modules::on("bom")
-            && (kind == "bom" || (kind == "provenance" && crate::bom::sniff(&path)))
+        if let Some(path) = &path
+            && crate::modules::on("bom")
+            && (kind == "bom" || (kind == "provenance" && crate::bom::sniff(path)))
         {
             let b = bom::BomPreview::open(files)?;
             return Ok((Session::Bom(Box::new(b)), Kind::Blocks));
