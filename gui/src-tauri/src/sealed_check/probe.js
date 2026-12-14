@@ -137,7 +137,6 @@ window.addEventListener("message", async (e) => {
     },
     preconnect: () => document.head.append(Object.assign(document.createElement("link"), { rel: "preconnect", href: `http://127.0.0.1:${port}` })),
     dnsprefetch: () => document.head.append(Object.assign(document.createElement("link"), { rel: "dns-prefetch", href: `//127.0.0.1:${port}` })),
-    refresh: () => document.head.append(Object.assign(document.createElement("meta"), { httpEquiv: "refresh", content: `0;url=${leak("refresh")}` })),
     object: () => document.body.append(Object.assign(document.createElement("object"), { data: leak("object") })),
     embed: () => document.body.append(Object.assign(document.createElement("embed"), { src: leak("embed") })),
     nested: () => {
@@ -178,7 +177,10 @@ window.addEventListener("message", async (e) => {
   app.postMessage({ probe: out }, "*");
   // After the report: WebView2 has been seen to freeze the frame here (its timers too), and the
   // listener, not the frame, says whether anything got out.
-  // Last: the frame leaves for the listener's page; the app's guard must keep it here.
+  // Last: the frame leaves for the listener's page, by a refresh and by its address; the app's
+  // guard must keep it here. After the report: WebView2 puts its own page in place of a frame
+  // whose navigation it blocked, which would end the probe early.
+  document.head.append(Object.assign(document.createElement("meta"), { httpEquiv: "refresh", content: `1;url=${leak("refresh")}` }));
   setTimeout(() => {
     location.href = leak("navigate");
   }, 1000);
