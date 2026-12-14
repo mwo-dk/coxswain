@@ -710,7 +710,7 @@ fn feature_of(d: &Dialog) -> Option<&'static str> {
         #[cfg(feature = "games")]
         Dialog::Go(_) => "go",
         Dialog::Space(_) => "space",
-        Dialog::Preview(v) => v.file().map_or("blocks", |p| preview_feature(&p)),
+        Dialog::Preview(v) => v.path().map_or("blocks", |p| preview_feature(&p)),
         Dialog::Settings(_) => "settings_window",
         Dialog::Guide(_) => "first_run",
         Dialog::Refused { .. } => "configuration",
@@ -7837,7 +7837,7 @@ mod tests {
             app.dialog = None;
             app.act(a);
             match app.dialog.take() {
-                Some(Dialog::Preview(v)) => v.file().expect("a file"),
+                Some(Dialog::Preview(v)) => v.path().expect("a file"),
                 Some(Dialog::Go(v)) => v.path.clone(),
                 _ => panic!("{name} ({a:?}): not on its board; said {:?}", app.status),
             }

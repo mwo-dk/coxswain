@@ -611,6 +611,13 @@ impl Viewer {
     }
 
     /// The file previewed, when it is one on disk: what the pager and the editor get.
+    /// The path of the file previewed, on the disk or through an archive.
+    pub fn path(&self) -> Option<std::path::PathBuf> {
+        match self.files.source(0)? {
+            Source::Path(p) => Some(p),
+        }
+    }
+
     pub fn file(&self) -> Option<std::path::PathBuf> {
         match self.files.source(0)? {
             Source::Path(p) => p.is_file().then_some(p),
