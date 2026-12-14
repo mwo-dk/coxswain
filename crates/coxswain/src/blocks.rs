@@ -47,6 +47,10 @@ const CANVAS: u32 = 2048;
 const KEEP: u32 = 1024;
 /// The most tiles of one picture fetched at once.
 const MOST_TILES: u32 = 64;
+/// The most tree nodes one view opens.
+const MOST_OPENS: usize = 5000;
+/// How long a tree's or table's cursor rests before the session is told (`Event::Point`).
+const POINT_PAUSE: Duration = Duration::from_millis(150);
 /// How often a busy view is ticked.
 const TICK: Duration = Duration::from_millis(250);
 
@@ -70,6 +74,8 @@ pub struct Button {
     pub key: Option<Key>,
     pub enabled: bool,
     pub prompt: String,
+    /// What it does, shown when it has the focus and in F1's list (#1358).
+    pub tip: String,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -105,6 +111,12 @@ pub struct View {
     busy: bool,
     ask: Option<(String, Vec<String>)>,
     status: String,
+    /// Tree nodes to open and a tree's cursor, applied when `reveal` changes (#1358).
+    opens: Vec<pv::Open>,
+    reveal: u32,
+    cursor: Option<(u32, Option<u64>, u64)>,
+    /// The session wants `Event::Point` when a tree's or table's cursor moves.
+    follow: bool,
 }
 
 /// What a fetch brought.
@@ -189,7 +201,7 @@ impl View {
                 .buttons
                 .iter()
                 .take(MOST_ITEMS)
-                .map(|b| Button { id: s(&b.id), label: s(&b.label), key: s(&b.key).parse().ok().filter(|k| !preview_keys::reserved(k)), enabled: b.enabled, prompt: s(&b.prompt) })
+                .map(|b| Button { id: s(&b.id), label: s(&b.label), key: s(&b.key).parse().ok().filter(|k| !preview_keys::reserved(k)), enabled: b.enabled, prompt: s(&b.prompt), tip: s(&b.tip) })
                 .collect(),
             arrows: a.arrows.iter().take(MOST_ITEMS).copied().collect(),
             children: a.children.iter().take(MOST_ITEMS).copied().collect(),
@@ -199,6 +211,10 @@ impl View {
             busy: a.head.busy,
             ask: a.head.ask.as_ref().map(|q| (s(&q.question), part(&a.texts, &q.options).iter().take(MOST_ITEMS).map(s).collect())),
             status: s(&a.head.status),
+            opens: a.opens.iter().take(MOST_ITEMS).copied().collect(),
+            reveal: a.head.reveal,
+            cursor: a.head.cursor,
+            follow: a.head.follow,
         }
     }
 
@@ -417,6 +433,8 @@ pub enum Outcome {
     Pager(std::path::PathBuf),
     /// The file previewed, in the editor of this action (Edit or EditHere), as the viewer does.
     Edit(std::path::PathBuf, Action),
+    /// A file or folder the session asked to show in the panel (`Next::Show`).
+    Show(std::path::PathBuf),
     /// A proposed change saved: its record for the app's Undo is in `Viewer::take_saved`.
     Saved,
 }
@@ -444,12 +462,20 @@ pub struct Viewer {
     app: Option<coxswain_core::preview::AppAction>,
     /// The app's F1 key, as the key line names it.
     help_key: String,
+    /// A file or folder the session asked to show in the panel, until the app takes it.
+    show: Option<std::path::PathBuf>,
+    /// What a file the session asks for starts as: the file under the other panel's cursor.
+    pick_from: String,
     said: Option<String>,
     ticked: Instant,
     /// A key moved something since the last draw: the draw's fetches are the user's.
     moved: bool,
     /// Line numbers in text blocks (**l**).
     numbers: bool,
+    /// A tree's or table's cursor moved (its block id, when): told to the session after a pause.
+    pointed: Option<(u32, Instant)>,
+    /// The thing last told, so the same one is not told twice.
+    told: Option<(u32, Target)>,
     /// Pictures drawn with kitty's or sixel pictures, where the terminal shows them (`pictures`);
     /// none: in half blocks.
     gfx: Option<crate::pictures::Pieces>,
@@ -502,10 +528,14 @@ impl Viewer {
             link_fits: false,
             app: None,
             help_key: "F1".into(),
+            pick_from: String::new(),
+            show: None,
             said: None,
             ticked: now(),
             moved: false,
             numbers: true,
+            pointed: None,
+            told: None,
             gfx: crate::pictures::support().map(crate::pictures::Pieces::new),
             covered: false,
             seen,
@@ -521,6 +551,16 @@ impl Viewer {
     pub fn with_help_key(mut self, key: &str) -> Viewer {
         self.help_key = key.to_string();
         self
+    }
+
+    /// The file a session's question for a second file starts with.
+    pub fn pick_from(&mut self, path: String) {
+        self.pick_from = path;
+    }
+
+    /// The file or folder the session last asked to show in the panel, once.
+    pub fn take_show(&mut self) -> Option<std::path::PathBuf> {
+        self.show.take()
     }
 
     /// Takes the view again; what was fetched stays for each block whose revision is the same.
@@ -565,7 +605,60 @@ impl Viewer {
         if view.ask != self.view.ask {
             self.asking = 0;
         }
+        // The session reveals a node (#1358): its trees open what it names, and the cursor goes
+        // where it says. Only when `reveal` changes, so what the user opened stays.
+        if first || view.reveal != self.view.reveal {
+            let trees: Vec<(u32, u32, u64)> = view
+                .blocks
+                .iter()
+                .filter_map(|p| match p.block {
+                    B::Tree { roots, .. } => Some((p.id, p.revision, roots.get())),
+                    _ => None,
+                })
+                .collect();
+            // Capped: a tree's rows are counted through its open nodes on every draw.
+            for o in view.opens.iter().take(MOST_OPENS) {
+                if let Some(&(id, rev, _)) = trees.iter().find(|t| t.0 == o.block)
+                    && Some(o.node) != o.parent
+                {
+                    let s = self.state(id, rev);
+                    if o.children > 0 {
+                        s.open.insert(o.node, (o.parent, o.index, o.children));
+                    } else {
+                        s.open.remove(&o.node);
+                    }
+                }
+            }
+            if let Some((block, parent, index)) = view.cursor
+                && let Some(&(id, rev, roots)) = trees.iter().find(|t| t.0 == block)
+                && parent.is_none_or(|p| self.states.get(&id).is_some_and(|s| s.open.contains_key(&p)))
+            {
+                let s = self.state(id, rev);
+                s.cursor = row_of(s, parent, index);
+                let n = tree_rows(s, roots);
+                if s.cursor < s.top || s.cursor >= s.top.saturating_add(s.page.max(1)) {
+                    s.top = s.cursor.saturating_sub(s.page / 3);
+                }
+                keep_in_sight(s, n);
+                self.told = None;
+            }
+        }
         self.view = Rc::new(view);
+    }
+
+    /// What a tree's or table's cursor is on, as a target of `Event::Point`; none while its
+    /// node is not fetched.
+    fn cursor_target(&mut self, id: u32) -> Option<Target> {
+        let p = self.view.blocks.iter().find(|p| p.id == id)?.clone();
+        match p.block {
+            B::Table { .. } => Some(Target::Row(self.states.get(&id)?.cursor)),
+            B::Tree { roots, .. } => {
+                let s = self.states.get(&id)?;
+                let (parent, index, _) = locate(s, roots.get(), s.cursor)?;
+                s.kids.get(&parent)?.get(index).map(|n| Target::Node(n.id))
+            }
+            _ => None,
+        }
     }
 
     /// A block's state; a new revision drops what was fetched for it and keeps the place.
@@ -588,6 +681,7 @@ impl Viewer {
         match r {
             Ok(Next::View) => self.refresh(),
             Ok(Next::Same | Next::Reply(_)) => {}
+            Ok(Next::Show(path)) => self.show = Some(path),
             // Fetched and kept aside, then shown with Compare until Save or Discard; refused
             // (the file cannot be changed here, no room), the session hears it was not saved.
             Ok(Next::Propose(p)) => {
@@ -612,7 +706,7 @@ impl Viewer {
                     }
                 }
             }
-            Ok(Next::PickFile(prompt)) if self.typing.is_none() => self.typing = Some(Typing::File { prompt, value: String::new() }),
+            Ok(Next::PickFile(prompt)) if self.typing.is_none() => self.typing = Some(Typing::File { prompt, value: self.pick_from.clone() }),
             Ok(Next::PickFile(_)) => {
                 let r = self.driver.picked(None, now());
                 self.answered(r);
@@ -634,6 +728,18 @@ impl Viewer {
     pub fn poll(&mut self) {
         while let Some(r) = self.driver.late() {
             self.answered(r);
+        }
+        // The cursor rested a moment: the session hears where (its details follow).
+        // A node not fetched yet is asked about again at the next poll, once drawn.
+        if let Some((id, at)) = self.pointed
+            && now().saturating_duration_since(at) >= POINT_PAUSE
+            && let Some(t) = self.cursor_target(id)
+        {
+            self.pointed = None;
+            if self.told != Some((id, t)) {
+                self.told = Some((id, t));
+                self.send(Event::Point(id, t));
+            }
         }
         let t = now();
         if self.view.busy && self.driver.stopped().is_none() && t.saturating_duration_since(self.ticked) >= TICK {
@@ -687,6 +793,18 @@ impl Viewer {
 
     /// The buttons of the view and of the page shown, as the action menu lists them: key shown,
     /// label (with the plugin's name), id, enabled.
+    /// Gives the focus to the view's first tree, as Tab would.
+    #[cfg(test)]
+    pub(crate) fn focus_tree(&mut self) {
+        self.focus = self.view.blocks.iter().find(|p| matches!(p.block, B::Tree { .. })).map(|p| p.id);
+    }
+
+    /// The tips of the buttons, by id: F1's list shows them (#1358).
+    pub fn tips(&self) -> HashMap<String, String> {
+        let pages = self.pages();
+        self.view.all_buttons().chain(pages.iter().flat_map(|p| p.all_buttons())).filter(|b| !b.tip.is_empty()).map(|b| (b.id.clone(), b.tip.clone())).collect()
+    }
+
     pub fn buttons(&self) -> Vec<(String, String, String, bool)> {
         let pages = self.pages();
         let mut out = vec![];
@@ -944,6 +1062,10 @@ impl Viewer {
 
     fn block_key(&mut self, key: Key) {
         let Some((view, p)) = self.focused() else { return };
+        // A tree's or table's cursor that moves is told to the session after a pause (#1358).
+        if self.view.follow && matches!(p.block, B::Tree { .. } | B::Table { .. }) {
+            self.pointed = Some((p.id, now()));
+        }
         let (id, rev) = (p.id, p.revision);
         let code = key.code;
         let ch = match code {
@@ -1037,8 +1159,21 @@ impl Viewer {
                         let s = self.state(id, rev);
                         let Some((parent, index, _)) = locate(s, roots, s.cursor) else { return };
                         let Some((node, children)) = s.kids.get(&parent).and_then(|w| w.get(index)).map(|n| (n.id, n.children)) else { return };
+                        // A node the session does nothing with opens or closes (#1358).
+                        if code == KeyCode::Enter {
+                            let r = self.driver.event(Event::Pick(id, Target::Node(node)), now());
+                            // An answer still on its way (the worker's) is no `same`.
+                            if !matches!(r, Ok(Next::Same)) || children == 0 || self.driver.waiting() {
+                                return self.answered(r);
+                            }
+                        }
+                        let s = self.state(id, rev);
                         match code {
-                            KeyCode::Enter => return self.send(Event::Pick(id, Target::Node(node))),
+                            KeyCode::Enter => {
+                                if s.open.remove(&node).is_none() {
+                                    s.open.insert(node, (parent, index, children));
+                                }
+                            }
                             // A node already open (the same id twice, or under itself) is not
                             // opened again: open nodes form a tree, never a cycle.
                             KeyCode::Right if children > 0 && !s.open.contains_key(&node) => _ = s.open.insert(node, (parent, index, children)),
@@ -1125,6 +1260,12 @@ impl Viewer {
                         self.press(&b);
                     }
                     _ => {}
+                }
+                // What the button with the cursor does, on the status line (#1358).
+                if let Some(b) = n.checked_sub(1).map(|last| &bs[self.state(id, rev).x.min(last) as usize])
+                    && !b.tip.is_empty()
+                {
+                    self.said = Some(b.tip.clone());
                 }
             }
             B::Choice { id: cid, options, chosen, .. } => {

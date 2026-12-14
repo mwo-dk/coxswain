@@ -9,18 +9,22 @@
 
 pub mod archive;
 mod arena;
+#[cfg(feature = "bom")]
+pub mod bom;
 mod files;
 mod host;
 pub mod text;
 #[cfg(feature = "documents")]
 mod pdf;
+#[cfg(feature = "provenance")]
+pub mod provenance;
 mod media;
 pub mod place;
 pub mod propose;
 
 pub use arena::{
-    Arena, Arrow, Ask, Block, Button, Cell, Got, GridOn, Head, Marks, Node, PictureSource, Placed,
-    Region, Role, Span, Text, Tint,
+    Arena, Arrow, Ask, Block, Button, Cell, Got, GridOn, Head, Marks, Node, Open, PictureSource,
+    Placed, Region, Role, Span, Text, Tint,
 };
 pub use files::{Files, Reader, Source};
 pub use host::{Host, IDLE, Stop};
@@ -68,6 +72,9 @@ pub struct Offer {
     /// The preview's size: cells (terminal) or CSS pixels (desktop). A hint.
     pub width: u32,
     pub height: u32,
+    /// The other pane's folder, where a built-in preview also looks for the files its file names
+    /// (provenance's outputs and checkouts, #1358). Never handed to a plugin.
+    pub beside: Option<std::path::PathBuf>,
 }
 
 impl Offer {
@@ -79,6 +86,7 @@ impl Offer {
             language: language.into(),
             width,
             height,
+            beside: None,
         }
     }
 
@@ -90,7 +98,14 @@ impl Offer {
             language: language.into(),
             width,
             height,
+            beside: None,
         }
+    }
+
+    /// The same offer, with the other pane's folder.
+    pub fn beside(mut self, dir: Option<std::path::PathBuf>) -> Offer {
+        self.beside = dir;
+        self
     }
 
     /// The richest kind offered that a preview gives; none when it gives none of them (a
@@ -163,6 +178,8 @@ pub enum Step {
 pub enum Event<'e> {
     /// A click on, or Enter on, a thing.
     Pick(u32, Target),
+    /// The cursor rests on a thing of a tree or table, when the view asks ([`Head::follow`]).
+    Point(u32, Target),
     /// A button by its id, with the line typed for a button with a prompt.
     Press(&'e str, Option<&'e str>),
     /// An option of a choice block, by the choice's id.
@@ -240,6 +257,10 @@ pub enum Next {
     PickFile(String),
     /// A message to the sealed web view.
     Reply(String),
+    /// Show this file or folder in the panel: a folder is entered, a file gets the panel's cursor
+    /// (a BOM's source file, provenance's output or checkout, #1358). The app shows only what
+    /// is there.
+    Show(std::path::PathBuf),
 }
 
 /// Why a call failed.
@@ -343,6 +364,12 @@ pub enum Session {
     Archive(Box<archive::Archive>),
     /// Comics (`archive`, #1353).
     Comic(Box<archive::Comic>),
+    /// A CycloneDX BOM (#1358).
+    #[cfg(feature = "bom")]
+    Bom(Box<bom::BomPreview>),
+    /// Build provenance and other attestations (#1358).
+    #[cfg(feature = "provenance")]
+    Provenance(Box<provenance::ProvenancePreview>),
     /// Pictures, old pictures, fonts, tracker music and GPX maps (`media`).
     Media(Media),
 }
@@ -431,6 +458,34 @@ impl Preview for Session {
                 return Ok((Session::Comic(Box::new(s)), k));
             }
         }
+        // Each part of #1325 adds its kinds here, before the fallback. A module that is off
+        // leaves its kind to the Legacy arm, which says so and shows the file as text.
+        // A BOM or provenance is read from a file on disk; bytes in memory (a command's output)
+        // are neither.
+        let path = match files.source(0) {
+            Some(Source::Path(p)) => Some(p),
+            Some(Source::Memory(_)) => None,
+            None => return Err(Error::Failed("no file".into())),
+        };
+        let _ = &path;
+        #[cfg(feature = "provenance")]
+        if kind == "provenance" && path.is_some() && crate::modules::on("provenance") {
+            match provenance::ProvenancePreview::open(files.clone(), offer) {
+                Ok(p) => return Ok((Session::Provenance(Box::new(p)), Kind::Blocks)),
+                // Not readable as provenance: a statement may still be a CycloneDX BOM.
+                #[cfg(feature = "bom")]
+                Err(_) if crate::modules::on("bom") && path.as_deref().is_some_and(crate::bom::sniff) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        #[cfg(feature = "bom")]
+        if let Some(path) = &path
+            && crate::modules::on("bom")
+            && (kind == "bom" || (kind == "provenance" && crate::bom::sniff(path)))
+        {
+            let b = bom::BomPreview::open(files)?;
+            return Ok((Session::Bom(Box::new(b)), Kind::Blocks));
+        }
         let (s, k) = Legacy::open(files, kind, offer, state)?;
         Ok((Session::Legacy(s), k))
     }
@@ -460,6 +515,10 @@ impl Preview for Session {
             Session::Plugin(s) => s.event(event),
             Session::Archive(s) => s.event(event),
             Session::Comic(s) => s.event(event),
+            #[cfg(feature = "bom")]
+            Session::Bom(s) => s.event(event),
+            #[cfg(feature = "provenance")]
+            Session::Provenance(s) => s.event(event),
             Session::Media(s) => s.event(event),
         }
     }
@@ -473,6 +532,10 @@ impl Preview for Session {
             Session::Plugin(s) => s.view(out),
             Session::Archive(s) => s.view(out),
             Session::Comic(s) => s.view(out),
+            #[cfg(feature = "bom")]
+            Session::Bom(s) => s.view(out),
+            #[cfg(feature = "provenance")]
+            Session::Provenance(s) => s.view(out),
             Session::Media(s) => s.view(out),
         }
     }
@@ -486,6 +549,10 @@ impl Preview for Session {
             Session::Plugin(s) => s.fetch(block, revision, want),
             Session::Archive(s) => s.fetch(block, revision, want),
             Session::Comic(s) => s.fetch(block, revision, want),
+            #[cfg(feature = "bom")]
+            Session::Bom(s) => s.fetch(block, revision, want),
+            #[cfg(feature = "provenance")]
+            Session::Provenance(s) => s.fetch(block, revision, want),
             Session::Media(s) => s.fetch(block, revision, want),
         }
     }
@@ -499,6 +566,10 @@ impl Preview for Session {
             Session::Plugin(s) => s.chunk(out),
             Session::Archive(s) => s.chunk(out),
             Session::Comic(s) => s.chunk(out),
+            #[cfg(feature = "bom")]
+            Session::Bom(s) => s.chunk(out),
+            #[cfg(feature = "provenance")]
+            Session::Provenance(s) => s.chunk(out),
             Session::Media(s) => s.chunk(out),
         }
     }
@@ -512,6 +583,10 @@ impl Preview for Session {
             Session::Plugin(s) => s.text(cursor, out),
             Session::Archive(s) => s.text(cursor, out),
             Session::Comic(s) => s.text(cursor, out),
+            #[cfg(feature = "bom")]
+            Session::Bom(s) => s.text(cursor, out),
+            #[cfg(feature = "provenance")]
+            Session::Provenance(s) => s.text(cursor, out),
             Session::Media(s) => s.text(cursor, out),
         }
     }
@@ -525,6 +600,10 @@ impl Preview for Session {
             Session::Plugin(s) => s.proposed(offset, out),
             Session::Archive(s) => s.proposed(offset, out),
             Session::Comic(s) => s.proposed(offset, out),
+            #[cfg(feature = "bom")]
+            Session::Bom(s) => s.proposed(offset, out),
+            #[cfg(feature = "provenance")]
+            Session::Provenance(s) => s.proposed(offset, out),
             Session::Media(s) => s.proposed(offset, out),
         }
     }
@@ -538,6 +617,10 @@ impl Preview for Session {
             Session::Plugin(s) => s.decided(saved),
             Session::Archive(s) => s.decided(saved),
             Session::Comic(s) => s.decided(saved),
+            #[cfg(feature = "bom")]
+            Session::Bom(s) => s.decided(saved),
+            #[cfg(feature = "provenance")]
+            Session::Provenance(s) => s.decided(saved),
             Session::Media(s) => s.decided(saved),
         }
     }
@@ -551,6 +634,10 @@ impl Preview for Session {
             Session::Plugin(s) => s.idles(),
             Session::Archive(s) => s.idles(),
             Session::Comic(s) => s.idles(),
+            #[cfg(feature = "bom")]
+            Session::Bom(s) => s.idles(),
+            #[cfg(feature = "provenance")]
+            Session::Provenance(s) => s.idles(),
             Session::Media(s) => s.idles(),
         }
     }

@@ -656,7 +656,7 @@ impl Preview for TextFile {
         let mut button = |out: &mut Arena<'s>, id: &'static str, label: String, key: &'static str, prompt: Option<String>| {
             let label = out.make(format_args!("{label}"));
             let prompt = prompt.map_or_else(Default::default, |p| out.make(format_args!("{p}")));
-            buttons.push(Button { id: id.into(), label, key: key.into(), enabled: true, prompt });
+            buttons.push(Button { id: id.into(), label, key: key.into(), enabled: true, prompt, tip: "".into() });
         };
         if !v.is_entry() {
             button(out, "follow", t!("logs.follow"), "F", None);

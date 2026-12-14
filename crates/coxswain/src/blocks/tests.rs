@@ -86,9 +86,9 @@ impl Preview for Demo {
                 out.pairs.push(("Event".into(), "Rocket Open".into()));
                 out.block(101, 0, B::Fields { pairs: p..p + 1 });
                 let b = out.buttons.len() as u32;
-                out.buttons.push(PB { id: "flip".into(), label: "Flip".into(), key: "f".into(), enabled: true, prompt: "".into() });
-                out.buttons.push(PB { id: "goto".into(), label: "Go to".into(), key: "n".into(), enabled: true, prompt: "Move:".into() });
-                out.buttons.push(PB { id: "cap".into(), label: "Burn".into(), key: "".into(), enabled: true, prompt: "".into() });
+                out.buttons.push(PB { id: "flip".into(), label: "Flip".into(), key: "f".into(), enabled: true, prompt: "".into(), tip: "".into() });
+                out.buttons.push(PB { id: "goto".into(), label: "Go to".into(), key: "n".into(), enabled: true, prompt: "Move:".into(), tip: "".into() });
+                out.buttons.push(PB { id: "cap".into(), label: "Burn".into(), key: "".into(), enabled: true, prompt: "".into(), tip: "".into() });
                 out.block(102, 0, B::Buttons { buttons: b..b + 3 });
                 let kids = out.children.len() as u32;
                 out.children.extend([4, 5]);
