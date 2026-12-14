@@ -901,7 +901,6 @@ impl Preview for Comic {
                 out.got = super::Got::Page;
                 let alt = out.text(self.pages[*n as usize].as_str());
                 out.block(PAGE + *n as u32, 0, Block::Picture { width: *w, height: *h, source: super::PictureSource::Tiles(None), alt, regions: 0..0 });
-                out.head.title = self.pages[*n as usize].as_str().into();
             }
             Err(_) if self.tile => {}
             // Locked: what it says, and the password button, stacked.

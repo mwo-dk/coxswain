@@ -119,6 +119,9 @@ def files(d):
     old.dbf(d / "s.dbf")
     old.module(d / "t.mod")
     old.mailbox(d / "u.mbox")
+    # An archive: its tree in blocks (`preview::archive`).
+    with zipfile.ZipFile(d / "xa.zip", "w") as z:
+        z.writestr("launch/checklist.txt", "fuel, valves, go\n")
     # A TIFF of two pages of 2×1 grey pixels.
     def page(at, nxt, v):
         entries = [(256, 3, 1, 2), (257, 3, 1, 1), (258, 3, 1, 8), (259, 3, 1, 1), (262, 3, 1, 1), (273, 4, 1, at + 2 + 8 * 12 + 4), (278, 3, 1, 1), (279, 4, 1, 2)]
@@ -193,10 +196,13 @@ def files(d):
         # Old pictures and files: drawn as a PNG by the core, a comic's page, a dBase table,
         # tracker music's sample names, a mailbox's messages, a TIFF's pages.
         "iff": ("q.iff", ".media img", "", 10),
-        "cbz": ("r.cbz", ".media img", "", 10),
+        # In blocks (`preview::archive`): a comic's page a picture tile, an archive and a
+        # mailbox a tree.
+        "cbz": ("r.cbz", "img.tile", "", 10),
+        "zip": ("xa.zip", ".trow", "launch", 10),
         "dbf": ("s.dbf", "table.db", "Vostok", 10),
         "mod": ("t.mod", "ul.archive", "greetings to the crew", 10),
-        "mbox": ("u.mbox", "ul.archive", "Go for launch", 10),
+        "mbox": ("u.mbox", ".trow", "Go for launch", 10),
         "tif": ("v.tif", ".pager", "2", 10),
         # An e-book, with e-books off (as by default): where to turn calibre on.
         "fb2": ("w.fb2", "p.more", "E-books", 10),
@@ -227,6 +233,8 @@ TERMINAL = {
     "gguf": ("lm.gguf", "GGUF", 10),
     # A PDF's first page, drawn in half blocks (#1354).
     "pdf": ("e.pdf", "▀", 10),
+    "zip": ("xa.zip", "launch", 10),
+    "mbox": ("u.mbox", "Go for launch", 10),
 }
 
 
