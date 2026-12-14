@@ -104,7 +104,7 @@ made a PNG first. **Enter** opens it like any zip
 ([Archives as folders](../files/archives.md)): **F5** copies pages out, and pages copied in are
 added. A `.cbr` (RAR) opens like a disk image, with 7-Zip ([Disk images](../files/disk-images.md)).
 
-<!-- screenshot: gui-comic.png: the desktop app (Cyber) with rocket-comic.cbz under the cursor: the preview pane shows ‹ Page 2 of 3 › and the comic's second page under it -->
+![The desktop app with rocket-comic.cbz under the cursor: the preview pane shows Page 2 of 3 between its page buttons, the comic's second page under it, and Pages 3 below](../screenshots/gui-comic.png)
 
 ## Mailboxes
 
@@ -158,7 +158,7 @@ These two readers are new, so the [search store](../search/settings.md) reads ev
 
 ## In the terminal app
 
-<!-- screenshot: tui-old-picture.png: the terminal app (Classic blue) with boing.iff full screen after F3: its facts (Amiga IFF, size, colours) above the picture drawn in half blocks, the key line at the bottom (scene tui-old-picture.png in scenes.py) -->
+![The terminal app with boing.iff full screen after F3: its facts (Format Amiga IFF ILBM, Size in pixels 320 × 200, Colours 32 colours from a palette) above the picture drawn in half blocks, the key line at the bottom](../screenshots/tui-old-picture.png)
 
 **F3** on an old picture opens it full screen in the [preview blocks](blocks.md): its facts
 (format, size, colours, pages, layers) above the picture, drawn with kitty's graphics protocol

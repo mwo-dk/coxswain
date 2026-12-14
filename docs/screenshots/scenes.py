@@ -309,7 +309,7 @@ scene("tui-tables.png", args=["/home/demo/Documents", "/home/demo/Documents"],
       keys=START + ["wait:1", "Down*5", "F3", "wait:2", "Right", "Tab", "s", "s", "s", "s", "Down*3"])
 # A PDF full screen (#1354): its first page drawn in half blocks, in the Pictures tab.
 scene("tui-pdf.png", args=["/home/demo/Documents", "/home/demo"], size=(120, 40),
-      keys=START + ["M-e", "type:launch-report", "Escape", "F3", "wait:3"])
+      keys=START + ["Down*23", "F3", "wait:3"])
 # ---- BOMs and provenance, in blocks (#1358)
 KEYCLOAK = ["/home/demo/projects/keycloak", "/home/demo/projects/keycloak-last-month"]
 RELEASE = ["/home/demo/Downloads/rocket-1.4.0", "/home/demo/projects/rocket"]
@@ -322,9 +322,9 @@ scene("tui-provenance.png", args=RELEASE, keys=START + ["End", "F3", "wait:4", "
 scene("tui-blocks.png", args=RELEASE, keys=START + ["End", "F3", "wait:4", "Tab", "Down", "wait:2"])  # the same as tui-provenance.png
 # Pictures full screen (#1356): an old picture with its facts, a GPX file's map, in half blocks.
 scene("tui-old-picture.png", args=["/home/demo/Pictures", "/home/demo"], size=(120, 40),
-      keys=START + ["M-e", "type:boing", "Escape", "F3", "wait:3"])
+      keys=START + ["Down*3", "F3", "wait:3"])
 scene("tui-gpx-map.png", args=["/home/demo/Documents/Maps", "/home/demo"], size=(120, 40),
-      keys=START + ["M-e", "type:range-walk", "Escape", "F3", "wait:3"])
+      keys=START + ["Down*2", "F3", "wait:3"])
 scene("tui-clouds.png", args=["/home/demo", "/home/demo/projects"], keys=START + ["M-F1"])
 scene("tui-config-mistakes.png", args=["/home/demo", "/home/demo"], keys=["wait:1"], guide=False,
       config='# Coxswain\ntheme = 3\n# 7 lines\ncheck_updates = false\n\n[search]\nmax_results = "many"\n')
