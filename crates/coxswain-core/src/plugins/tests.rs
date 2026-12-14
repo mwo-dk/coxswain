@@ -823,7 +823,10 @@ fn an_installed_plugin_shows_and_reads_a_file_it_claims() {
     registry::claim(&f).expect("the sample claims it, chosen for .smp");
     assert!(registry::claim(&other).is_none(), "not its bytes");
     // The door's kind opens the session through the claim, as both apps do.
-    let (s, _) = crate::preview::Session::open(Files::path(&f), KIND, &terminal(), None).unwrap();
+    let (s, _) = crate::preview::Session::open(Files::path(&f), &kind_of("sample"), &terminal(), None).unwrap();
+    // #12: a session named for another plugin (the user chose another since) is refused, never
+    // handed to the one that claims the file now.
+    assert!(crate::preview::Session::open(Files::path(&f), &kind_of("another"), &terminal(), None).is_err());
     let crate::preview::Session::Plugin(mut l) = s else { panic!("{s:?}") };
     assert_eq!(l.plugin(), "Sample reader");
     let mut a = Arena::default();

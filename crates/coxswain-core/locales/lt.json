@@ -5806,5 +5806,6 @@
  "plugin.edits_none": "Niekada nesiūlo",
  "plugin.web_missing": "Šis papildinys pateikia žiniatinklio rodinį, bet jo pakete nėra aplanko web/",
  "plugin.web_too_many": "Papildinio aplanke web/ yra ne daugiau kaip {files} failų, iš viso {size}, keturių aplankų gylio",
- "plugins.no_pick_here": "Papildinys prašo dar vieno failo, kurį kol kas gali duoti tik terminalo programa"
+ "plugins.no_pick_here": "Papildinys prašo dar vieno failo, kurį kol kas gali duoti tik terminalo programa",
+ "plugins.web_not_here": "Šis papildinys rodo tik savo tinklalapį, kurio Coxswain šioje sistemoje papildiniams dar neduoda"
 }

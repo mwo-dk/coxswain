@@ -5806,5 +5806,6 @@
  "plugin.edits_none": "N’en propose jamais",
  "plugin.web_missing": "Ce module donne une vue web, mais son paquet n’a pas de dossier web/",
  "plugin.web_too_many": "Le dossier web/ d’un module contient au plus {files} fichiers, {size} en tout, sur quatre niveaux",
- "plugins.no_pick_here": "Le module demande un autre fichier, que seule l’application de terminal peut lui donner pour l’instant"
+ "plugins.no_pick_here": "Le module demande un autre fichier, que seule l’application de terminal peut lui donner pour l’instant",
+ "plugins.web_not_here": "Ce module ne montre que sa propre page web, que Coxswain ne donne pas encore aux modules sur ce système"
 }

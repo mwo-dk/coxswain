@@ -180,7 +180,7 @@ impl Plugin for Sample {
                 v.block(1, 0, buttons(vec![button("pick", "Compare with another file")]));
             }
             "bidi" => {
-                v.block(1, 0, note("evil\u{202E}txt.exe"));
+                v.block(1, 0, note("evil\u{202E}txt.exe \u{E0A0} lock"));
                 v.status("\u{2066}status");
                 v.ask("Delete\u{202E}all?", vec!["Yes\u{202E}".into()]);
             }

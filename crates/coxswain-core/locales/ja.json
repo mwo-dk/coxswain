@@ -5610,5 +5610,6 @@
  "plugin.edits_none": "提案しません",
  "plugin.web_missing": "このプラグインは Web ビューを提供しますが、パッケージに web/ フォルダーがありません",
  "plugin.web_too_many": "プラグインの web/ フォルダーに入れられるのは {files} ファイル、合計 {size}、深さ 4 フォルダーまでです",
- "plugins.no_pick_here": "プラグインが別のファイルを求めていますが、今のところ渡せるのは端末アプリだけです"
+ "plugins.no_pick_here": "プラグインが別のファイルを求めていますが、今のところ渡せるのは端末アプリだけです",
+ "plugins.web_not_here": "このプラグインは独自の Web ページだけを表示しますが、このシステムでは Coxswain はまだプラグインに Web ページを許可していません"
 }

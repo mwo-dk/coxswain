@@ -5708,5 +5708,6 @@
  "plugin.edits_none": "Föreslår aldrig några",
  "plugin.web_missing": "Det här tillägget ger en webbvy, men paketet har ingen web/-mapp",
  "plugin.web_too_many": "Ett tilläggs web/-mapp rymmer högst {files} filer, {size} totalt, fyra mappar djupt",
- "plugins.no_pick_here": "Tillägget ber om en fil till, som än så länge bara terminalappen kan ge det"
+ "plugins.no_pick_here": "Tillägget ber om en fil till, som än så länge bara terminalappen kan ge det",
+ "plugins.web_not_here": "Det här tillägget visar bara sin egen webbsida, som Coxswain ännu inte ger tillägg på det här systemet"
 }

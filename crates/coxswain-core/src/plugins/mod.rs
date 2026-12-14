@@ -29,7 +29,7 @@ pub mod session;
 mod wasm;
 
 #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
-pub use session::{KIND, Live, MAX_SESSIONS};
+pub use session::{KIND, Live, MAX_SESSIONS, kind_of, plugin_kind};
 #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
 pub use wasm::Plugin;
 
@@ -148,7 +148,7 @@ impl Plugin {
 }
 
 #[cfg(any(target_os = "openbsd", target_os = "netbsd"))]
-pub use stub::{KIND, Live, MAX_SESSIONS};
+pub use stub::{KIND, Live, MAX_SESSIONS, kind_of, plugin_kind};
 
 /// A plugin's session where there is no engine: none can be made.
 #[cfg(any(target_os = "openbsd", target_os = "netbsd"))]
@@ -156,6 +156,15 @@ mod stub {
     use crate::preview::{Arena, Error, Event, Files, Kind, Next, Offer, Preview, Want};
     pub const KIND: &str = "plugin";
     pub const MAX_SESSIONS: usize = 4;
+    pub fn kind_of(id: &str) -> String {
+        format!("{KIND}:{id}")
+    }
+    pub fn plugin_kind(kind: &str) -> Option<Option<&str>> {
+        if kind == KIND {
+            return Some(None);
+        }
+        kind.strip_prefix(KIND).and_then(|r| r.strip_prefix(':')).map(Some)
+    }
     #[derive(Debug)]
     pub enum Live {}
     impl Live {

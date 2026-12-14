@@ -5708,5 +5708,6 @@
  "plugin.edits_none": "Foreslår aldrig nogen",
  "plugin.web_missing": "Dette plugin giver en webvisning, men dets pakke har ingen web/-mappe",
  "plugin.web_too_many": "Et plugins web/-mappe rummer højst {files} filer, {size} i alt, fire mapper dybt",
- "plugins.no_pick_here": "Pluginet beder om en fil mere, som indtil videre kun terminalprogrammet kan give det"
+ "plugins.no_pick_here": "Pluginet beder om en fil mere, som indtil videre kun terminalprogrammet kan give det",
+ "plugins.web_not_here": "Dette plugin viser kun sin egen webside, som Coxswain endnu ikke giver plugins på dette system"
 }

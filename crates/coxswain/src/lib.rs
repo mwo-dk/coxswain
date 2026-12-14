@@ -2088,7 +2088,7 @@ impl App {
                     if a == Action::View
                         && let Some(c) = coxswain_core::plugins::registry::claim(&e)
                     {
-                        return self.open_plugin(e, c.manifest.name);
+                        return self.open_plugin(e, c.manifest.name, coxswain_core::plugins::kind_of(&c.manifest.id));
                     }
                     if a != Action::View {
                         return self.view_or_edit(a, &e);
@@ -2378,7 +2378,7 @@ impl App {
     /// `open`, a call ends at its fuel, memory or deadline), then shown in blocks with the
     /// plugin's name before its buttons. An error is said on the status line, never ends the app.
     #[cfg(feature = "plugins")]
-    fn open_plugin(&mut self, file: PathBuf, name: String) {
+    fn open_plugin(&mut self, file: PathBuf, name: String, kind: String) {
         // One at a time: F3 again while one opens says so, and starts nothing.
         if self.plugin_opening.is_some() {
             return self.status = Some(t!("plugins.busy_tui"));
@@ -2389,7 +2389,8 @@ impl App {
         let offer = Offer::terminal(coxswain_core::i18n::language(), w.into(), h.into());
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            let host = Host::<Session>::open(Files::path(file.clone()), coxswain_core::plugins::KIND, offer, std::time::Instant::now()).map_err(|e| e.to_string());
+            // The plugin that claims it now, by its id: a reopen goes to it or to none.
+            let host = Host::<Session>::open(Files::path(file.clone()), &kind, offer, std::time::Instant::now()).map_err(|e| e.to_string());
             let _ = tx.send(PluginOpened { file, name, host });
         });
         self.plugin_opening = Some(rx);

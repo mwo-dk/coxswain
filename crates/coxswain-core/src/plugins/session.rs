@@ -24,8 +24,48 @@ use crate::preview::{
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-/// The door's kind for a file a plugin shows: `Session::open` asks the registry which.
+/// The door's kind for a file a plugin shows: `Session::open` asks the registry which. A door
+/// that knows the plugin passes [`kind_of`]`(id)`, so the session, and every reopen of it, is
+/// that plugin's or none: a reopen never hands the file, or a file picked for it, to another.
 pub const KIND: &str = "plugin";
+
+/// Whether a plugin's web view is offered on this system. On macOS its network is not sealed yet
+/// (`gui/src-tauri/src/sealed.rs`, `no_network`), so there a plugin gets blocks only; one
+/// constant, so that choice can change in one place.
+pub const SEALED_WEB: bool = !cfg!(target_os = "macos");
+
+/// The app's offer as a plugin gets it: without the web view where it is not sealed.
+fn offered(o: &Offer, sealed_web: bool) -> Result<Offer, Error> {
+    Ok(Offer { kinds: if sealed_web { o.kinds } else { &[Kind::Blocks] }, ..o.clone() })
+}
+
+/// What a plugin that gives no view this app draws is shown instead.
+fn no_view(o: &Offer, sealed_web: bool) -> String {
+    if o.app == crate::preview::App::Desktop && !sealed_web {
+        crate::t!("plugins.web_not_here")
+    } else {
+        crate::preview::Label::DesktopOnly.text()
+    }
+}
+
+/// A character a plugin's text may not carry onto a screen: what `content::unsafe_char` names,
+/// and private use, drawn as whatever a font puts there (a Nerd Font's padlock or folder).
+fn hidden(c: char) -> bool {
+    super::content::unsafe_char(c) || matches!(c, '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..='\u{10FFFF}')
+}
+
+/// The door's kind for a file the plugin `id` shows.
+pub fn kind_of(id: &str) -> String {
+    format!("{KIND}:{id}")
+}
+
+/// Whether `kind` is the door's kind for a plugin, and which one when it names one.
+pub fn plugin_kind(kind: &str) -> Option<Option<&str>> {
+    if kind == KIND {
+        return Some(None);
+    }
+    kind.strip_prefix(KIND).and_then(|r| r.strip_prefix(':')).map(Some)
+}
 
 /// The most preview sessions one plugin has at once; text sessions for Find and Ask are counted
 /// apart (one a search thread, by how the search helper runs them).
@@ -173,11 +213,17 @@ fn broken(m: Vec<String>) -> Error {
 
 /// What `open` of the door needs from the registry: the plugin that takes file 0, and its files
 /// (file 0, then its companions, added once).
-fn claimed(files: &Files) -> Result<Claim, Error> {
+fn claimed(files: &Files, kind: &str) -> Result<Claim, Error> {
     let Some(Source::Path(path)) = files.source(0) else {
         return Err(Error::Failed(crate::t!("plugins.none_claims")));
     };
     let c = super::registry::claim(&path).ok_or_else(|| Error::Failed(crate::t!("plugins.none_claims")))?;
+    // The plugin the door named, or none: the user's choice changed since, or another was installed.
+    if let Some(Some(id)) = plugin_kind(kind)
+        && c.manifest.id != id
+    {
+        return Err(Error::Failed(crate::t!("plugins.none_claims")));
+    }
     // The first open adds the companions; a reopen finds them there (and any file picked since
     // after them).
     if files.len() == 1 {
@@ -208,7 +254,7 @@ fn kind_to(k: Kind) -> w::Kind {
     }
 }
 
-fn kind_of(k: w::Kind) -> Kind {
+fn view_kind(k: w::Kind) -> Kind {
     match k {
         w::Kind::Blocks => Kind::Blocks,
         w::Kind::Web => Kind::Web,
@@ -244,18 +290,18 @@ impl Live {
         let m = &c.manifest;
         // On macOS the web view's network is not sealed yet (`gui/src-tauri/src/sealed.rs`,
         // `no_network`): a plugin is offered blocks only there.
-        let sealed_web = !cfg!(target_os = "macos");
-        let o = &Offer { kinds: if sealed_web { o.kinds } else { &[Kind::Blocks] }, ..o.clone() };
-        // A desktop-only plugin in the terminal app opens no session at all.
+        let o = &offered(o, SEALED_WEB)?;
+        // A desktop-only plugin in the terminal app opens no session at all; on a desktop whose
+        // web view is not offered to plugins, it says so as it is.
         let Some(_) = o.choose(&m.kinds) else {
-            return Err(Error::Failed(crate::preview::Label::DesktopOnly.text()));
+            return Err(Error::Failed(no_view(o, SEALED_WEB)));
         };
         let mut instance = plugin.instance(files.clone(), limits).map_err(stopped)?;
         let (read, wo) = (c.read.clone(), offer(o));
         let state = state.map(<[u8]>::to_vec);
         let got = instance.call(true, move |store, p| p.coxswain_preview_preview().session().call_open(store, &read, &wo, state.as_deref())).map_err(stopped)?;
         let (handle, k, view) = got.map_err(|m| Error::Failed(plain_error(&m)))?;
-        let kind = kind_of(k);
+        let kind = view_kind(k);
         if !o.kinds.contains(&kind) || !m.kinds.contains(&kind) {
             return Err(broken(vec![format!("a view of kind {kind:?}, which the app did not offer or the manifest does not name")]));
         }
@@ -616,8 +662,8 @@ fn write_view<'s>(v: &'s w::View, out: &mut Arena<'s>) {
 
 /// `s` as an app may show it: one line, control and direction characters replaced.
 fn shown_line(s: &mut String) {
-    if s.chars().any(super::content::unsafe_char) {
-        *s = super::content::line(s);
+    if s.chars().any(hidden) {
+        *s = s.chars().map(|c| if hidden(c) { '\u{FFFD}' } else { c }).collect();
     }
 }
 
@@ -641,8 +687,8 @@ fn shown_link(s: &mut String) {
 
 /// A span's text as it is shown: as `shown_line`, but a tab is kept (code, columns).
 fn shown_span(s: &mut String) {
-    if s.chars().any(|c| c != '\t' && super::content::unsafe_char(c)) {
-        *s = s.chars().map(|c| if c != '\t' && super::content::unsafe_char(c) { '\u{FFFD}' } else { c }).collect();
+    if s.chars().any(|c| c != '\t' && hidden(c)) {
+        *s = s.chars().map(|c| if c != '\t' && hidden(c) { '\u{FFFD}' } else { c }).collect();
     }
 }
 
@@ -757,13 +803,13 @@ fn block_of(v: &w::View, id: u32) -> Option<&w::Block> {
 }
 
 impl Preview for Live {
-    fn open(files: Files, _kind: &str, offer: &Offer, state: Option<&[u8]>) -> Result<(Self, Kind), Error> {
-        let c = claimed(&files)?;
+    fn open(files: Files, kind: &str, offer: &Offer, state: Option<&[u8]>) -> Result<(Self, Kind), Error> {
+        let c = claimed(&files, kind)?;
         Live::open_claimed(&c, files, offer, state, &Limits::default())
     }
 
-    fn open_text(files: Files, _kind: &str) -> Result<Self, Error> {
-        let c = claimed(&files)?;
+    fn open_text(files: Files, kind: &str) -> Result<Self, Error> {
+        let c = claimed(&files, kind)?;
         let plugin = super::run::loaded(&c).map_err(stopped)?;
         Live::open_text_with(&plugin, &c, files, &super::run::helper_limits()).map_err(stopped)
     }
@@ -1013,5 +1059,42 @@ pub fn try_session(plugin: &super::Plugin, c: &Claim, files: impl Fn() -> Files,
     }) {
         Ok(t) => tried.shown.push(format!("text for Find and Ask: {} bytes", t.len())),
         Err(e) => tried.failed.push(format!("text: {e}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Where the web view is not offered to plugins (macOS for now), the desktop app gives them
+    /// blocks, and a plugin with a web page alone is told why, not "desktop app only".
+    #[test]
+    fn a_web_only_plugin_is_told_the_truth_where_web_views_are_not_offered() {
+        let desktop = Offer::desktop("en-GB", 800, 600);
+        let unsealed = offered(&desktop, false).unwrap();
+        assert_eq!((unsealed.kinds, unsealed.choose(&[Kind::Web])), (&[Kind::Blocks][..], None));
+        assert_eq!(no_view(&unsealed, false), crate::t!("plugins.web_not_here"));
+        assert_ne!(no_view(&unsealed, false), crate::preview::Label::DesktopOnly.text());
+        assert_eq!(offered(&desktop, true).unwrap().choose(&[Kind::Web]), Some(Kind::Web));
+        let terminal = Offer::terminal("en-GB", 80, 24);
+        assert_eq!(no_view(&terminal, true), crate::preview::Label::DesktopOnly.text());
+    }
+
+    #[test]
+    fn private_use_and_direction_characters_never_reach_a_screen() {
+        let mut s = "a\u{E0A0}b\u{F0001}c\u{202E}d\u{200C}e".to_string();
+        shown_line(&mut s);
+        assert_eq!(s, "a\u{FFFD}b\u{FFFD}c\u{FFFD}d\u{200C}e", "a joiner stays");
+        let mut t = "x\ty\u{E000}".to_string();
+        shown_span(&mut t);
+        assert_eq!(t, "x\ty\u{FFFD}");
+    }
+
+    #[test]
+    fn a_plugins_kind_names_its_plugin() {
+        assert_eq!(plugin_kind("plugin"), Some(None));
+        assert_eq!(plugin_kind(&kind_of("sample")), Some(Some("sample")));
+        assert_eq!(plugin_kind("pluginx"), None);
+        assert_eq!(plugin_kind("text"), None);
     }
 }

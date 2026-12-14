@@ -377,7 +377,7 @@ impl Preview for Session {
     ) -> Result<(Self, Kind), Error> {
         // Each part of #1325 adds its kinds here, before the fallback.
         #[cfg(feature = "plugins")]
-        if kind == crate::plugins::KIND {
+        if crate::plugins::plugin_kind(kind).is_some() {
             let (s, k) = crate::plugins::Live::open(files, kind, offer, state)?;
             return Ok((Session::Plugin(Box::new(s)), k));
         }
@@ -386,7 +386,7 @@ impl Preview for Session {
     }
     fn open_text(files: Files, kind: &str) -> Result<Self, Error> {
         #[cfg(feature = "plugins")]
-        if kind == crate::plugins::KIND {
+        if crate::plugins::plugin_kind(kind).is_some() {
             return crate::plugins::Live::open_text(files, kind).map(|s| Session::Plugin(Box::new(s)));
         }
         Legacy::open_text(files, kind).map(Session::Legacy)

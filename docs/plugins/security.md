@@ -137,6 +137,12 @@ in a scan gets no more files in it ([Find and Ask](using.md#find-and-ask)).
   pixels a side and 64 megapixels, media and picture types from an allowed list, button ids, a
   web block alone at the root of a web view with its entry inside the package's `web/` folder,
   and a proposal from a plugin that may make one.
+- A session stays the plugin's that opened it: when it is opened again (after an idle stop, or
+  Open again) and the file is now another plugin's, it is refused, never handed to that one with
+  the files picked for the first.
+- Files after the first (companions, a file picked) are opened without following a link and must
+  be plain files, by the apps and by the plugin alike: one swapped for a link after it was handed
+  in is read by neither.
 - Nothing asks the user anything unasked: a proposal or a request for another file in answer to
   a tick or to its web page's message is dropped, and the desktop app does not take a request for
   another file yet. A question the view asks, its status line and a proposal's line carry the
@@ -144,7 +150,8 @@ in a scan gets no more files in it ([Find and Ask](using.md#find-and-ask)).
 - A plugin's error message is cut to 1 KiB, its control and direction characters replaced, so it
   shows as one plain line.
 - Every text of an answer is made fit to show before either app sees it: control characters and
-  direction overrides replaced (joiners and direction marks kept, a tab kept in lines), a link's
+  direction overrides replaced, and private-use characters, which a font draws as anything (joiners
+and direction marks kept, a tab kept in lines), a link's
   address in printable ASCII with the rest percent-encoded; never shown as markup. Pictures and media are decoded by
   Coxswain itself, from the types it allows: JPEG, PNG, WebP, GIF and AVIF for pictures; sound,
   video, PDF and fonts for media. An SVG from a plugin is refused: no SVG a plugin wrote is parsed
@@ -174,7 +181,9 @@ and from nowhere else.
 
 The terminal app shows no web view: a plugin with `kinds = ["web"]` alone is *Desktop app only*.
 On macOS the web view's network is not sealed yet, so there a plugin is offered blocks only, as
-in the terminal app.
+in the terminal app; one whose only view is its web page says so where its preview would be
+(*This plugin shows only its own web page, which Coxswain does not give plugins on this system
+yet*).
 
 ## Installing is a boundary too
 

@@ -5708,5 +5708,6 @@
  "plugin.edits_none": "Føreslår aldri nokon",
  "plugin.web_missing": "Dette programtillegget gjev ei nettvising, men pakken har ingen web/-mappe",
  "plugin.web_too_many": "Web/-mappa til eit programtillegg har høgst {files} filer, {size} i alt, fire mapper djupt",
- "plugins.no_pick_here": "Programtillegget ber om endå ei fil, som førebels berre terminalappen kan gje det"
+ "plugins.no_pick_here": "Programtillegget ber om endå ei fil, som førebels berre terminalappen kan gje det",
+ "plugins.web_not_here": "Dette programtillegget viser berre si eiga nettside, som Coxswain enno ikkje gjev programtillegg på dette systemet"
 }

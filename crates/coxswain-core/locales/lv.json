@@ -5806,5 +5806,6 @@
  "plugin.edits_none": "Nekad neierosina",
  "plugin.web_missing": "Šis spraudnis dod tīmekļa skatu, bet tā pakotnē nav mapes web/",
  "plugin.web_too_many": "Spraudņa mapē web/ ir ne vairāk kā {files} faili, kopā {size}, četras mapes dziļumā",
- "plugins.no_pick_here": "Spraudnis prasa vēl vienu failu, ko pagaidām var dot tikai termināļa lietotne"
+ "plugins.no_pick_here": "Spraudnis prasa vēl vienu failu, ko pagaidām var dot tikai termināļa lietotne",
+ "plugins.web_not_here": "Šis spraudnis rāda tikai savu tīmekļa lapu, ko Coxswain šajā sistēmā spraudņiem vēl nedod"
 }

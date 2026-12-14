@@ -622,6 +622,14 @@ pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, heigh
     crate::blocking(move || {
         let files = Files::path(path);
         let offer = Offer::desktop(coxswain_core::i18n::language(), width.unwrap_or(0), height.unwrap_or(0));
+        // A plugin's file, by the plugin that claims it now: a reopen goes to it or to none.
+        #[cfg(feature = "plugins")]
+        let kind = match (kind.as_str(), files.source(0)) {
+            (coxswain_core::plugins::KIND, Some(coxswain_core::preview::Source::Path(p))) => {
+                coxswain_core::plugins::registry::claim(&p).map_or(kind, |c| coxswain_core::plugins::kind_of(&c.manifest.id))
+            }
+            _ => kind,
+        };
         let mut host = Host::<Session>::open(files, &kind, offer, Instant::now()).map_err(|e| e.to_string())?;
         if matches!(host.session(), Some(Session::Legacy(_))) {
             return Ok(json!({ "arm": "legacy" }));

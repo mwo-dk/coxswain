@@ -15,7 +15,6 @@ use super::limits::{MAX_READ, MAX_RESULT};
 use super::wasi::{self, Wasi};
 use super::{Error, Limits, Usage};
 use crate::preview::Files;
-use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::time::Duration;
 use wasmtime::component::{Component, Linker, ResourceAny};
@@ -108,7 +107,7 @@ pub(super) struct State {
     /// The files handed in, by number; each opened at its first `size` or `read`, and its size
     /// then is the most ever read of it.
     files: Files,
-    open: Vec<Option<(File, u64)>>,
+    open: Vec<Option<(crate::preview::Reader, u64)>>,
     /// The cap on all memories together, and what they hold now.
     memory: usize,
     memory_used: usize,
@@ -133,9 +132,10 @@ impl State {
 }
 
 impl State {
-    /// File `n`, opened at its first use: file 0 as the preview hands it in, the others without
-    /// following a link; a plain file only. None when there is no such file or it cannot be read.
-    fn file(&mut self, n: u32) -> Option<&mut (File, u64)> {
+    /// File `n`, opened at its first use as the apps open it (`Files::open`: file 0 as shown,
+    /// the others without following a link), a plain file only. None when there is no such file
+    /// or it cannot be read.
+    fn file(&mut self, n: u32) -> Option<&mut (crate::preview::Reader, u64)> {
         let i = n as usize;
         if i >= self.open.len() {
             if n >= self.files.len() {
@@ -144,8 +144,7 @@ impl State {
             self.open.resize_with(i + 1, || None);
         }
         if self.open[i].is_none() {
-            let Some(crate::preview::Source::Path(p)) = self.files.source(n) else { return None };
-            let f = if n == 0 { super::install::open_shown(&p).ok()? } else { super::install::open_file(&p, true).ok()? };
+            let f = self.files.open(n).ok()?;
             let meta = f.metadata().ok().filter(|m| m.is_file())?;
             self.open[i] = Some((f, meta.len()));
         }
