@@ -2,12 +2,12 @@
   // One block of a preview's view (Blocks.svelte): drawn by its type, its large parts fetched
   // only where they are on screen (Rows.svelte draws only those), its keys from coxswain-core.
   // Containers draw their children with this component again. Every text is drawn as text.
-  import { tick } from "svelte";
+  import { tick, untrack, onDestroy } from "svelte";
   import Rows from "./Rows.svelte";
   import Block from "./Block.svelte";
   import { t } from "./i18n.svelte.js";
   import { keyString, convertFileSrc } from "./lib.js";
-  import { CHUNK, chunksFor, keyAct, tintClass, nextSort, symbol, markClasses, countText, treeList, hexLines, unbase64, userRange, keepNear, dropTiles } from "./blocks.js";
+  import { CHUNK, chunksFor, keyAct, tintClass, nextSort, symbol, markClasses, countText, treeList, rowOf, hexLines, unbase64, userRange, keepNear, dropTiles } from "./blocks.js";
 
   /** `depth`: how deep in containers and pages; past `MAX_DEPTH` nothing more is drawn. */
   let { view, index, ctx, depth = 0 } = $props();
@@ -15,6 +15,8 @@
 
   const b = $derived(depth > MAX_DEPTH ? null : view.blocks[index]);
   const ROW = 20;
+  /** Parts a column gives the height they need. */
+  const SHORT = ["buttons", "choice", "note"];
   /** Bumped when a fetch lands: what is drawn from the store is drawn again. */
   let version = $state(0);
   /** What was fetched for this block at this revision (Blocks.svelte keeps it while it lasts). */
@@ -122,6 +124,81 @@
       });
     }
   }
+  // The session reveals a node (#1358): when the view's `reveal` changes, this tree opens the
+  // nodes it names, fetches the children that lead there, and puts the cursor on its node.
+  let revealTo = null;
+  /** The most nodes one view opens: more is a wrong view. */
+  const MOST_OPENS = 5000;
+  $effect(() => {
+    const r = view.reveal;
+    // Tracked: a store made anew (another revision of the block) gets the reveal too.
+    const s = st;
+    // Once a reveal for this revision's store: what the user opens and closes stays.
+    if (b?.type !== "tree" || !s || s.revealed === r) return;
+    s.revealed = r;
+    const mine = (view.opens ?? []).filter((o) => o.block === b.id && o.node !== o.parent).slice(0, MOST_OPENS);
+    for (const o of mine) {
+      if (o.children > 0) s.open.set(o.node, o.children);
+      else s.open.delete(o.node);
+    }
+    const c = view.cursor?.block === b.id ? view.cursor : null;
+    revealTo = c;
+    // The chunks on the way down to the cursor: without them its row is not known. The rest
+    // come as they scroll into view.
+    const byNode = new Map(mine.map((o) => [o.node, o]));
+    const path = [];
+    for (let at = c, n = 0; at && n < 64; at = at.parent === null ? null : byNode.get(at.parent), n++) path.push(at);
+    for (const o of path) {
+      const from = Math.floor(o.index / CHUNK) * CHUNK;
+      const key = `${o.parent}:${from}`;
+      const count = o.parent === null ? b.count.n : (s.open.get(o.parent) ?? 0);
+      const end = Math.min(count, from + CHUNK);
+      if (end <= from || (s.asked.get(key) ?? -1) >= end) continue;
+      s.asked.set(key, end);
+      ctx.fetch(b.id, b.revision, { children: [o.parent, from, end] }).then((res) => {
+        if (!res?.nodes) return;
+        for (const [tg, m] of res.marks ?? []) s.marks.set(tkey(tg), m);
+        const kids = s.kids.get(o.parent) ?? new Map();
+        res.nodes.forEach((n, j) => kids.set(from + j, n));
+        s.kids.set(o.parent, kids);
+        version++;
+      });
+    }
+    version++;
+  });
+  // Once the rows down to it are known, the cursor goes to the revealed node.
+  $effect(() => {
+    const t = tree;
+    if (!t || !revealTo) return;
+    const row = rowOf(t, revealTo.parent, revealTo.index);
+    if (row < 0) return;
+    revealTo = null;
+    cursor = row;
+    pointed = JSON.stringify({ node: t.at(row).node?.id });
+  });
+
+  // The cursor rests on a row of a tree or table: the session hears it (its details follow).
+  let pointWait;
+  let pointed = "";
+  /** The user moved this block's cursor (a key, a click): only then is the session told. */
+  let moved = false;
+  $effect(() => {
+    const i = cursor;
+    if (!view.follow || (b?.type !== "tree" && b?.type !== "table") || !untrack(() => moved)) return;
+    clearTimeout(pointWait);
+    const tell = (tries) => {
+      const target = b.type === "table" ? { row: i } : tree?.at(i)?.node ? { node: tree.at(i).node.id } : null;
+      // A node not fetched yet: asked again a little later, a few times.
+      if (!target) return void (tries > 0 && (pointWait = setTimeout(() => tell(tries - 1), 150)));
+      const now = JSON.stringify(target);
+      if (now === pointed) return;
+      pointed = now;
+      ctx.send({ point: [b.id, target] });
+    };
+    pointWait = setTimeout(() => tell(10), 150);
+  });
+  onDestroy(() => clearTimeout(pointWait));
+
   function toggle(node, open) {
     if (!node || !node.count.n) return;
     if (open ?? !st.open.has(node.id)) st.open.set(node.id, node.count.n);
@@ -221,7 +298,8 @@
     cursor = i;
     if (b.type === "tree") {
       const n = tree.at(i).node;
-      if (n) ctx.pick(b.id, { node: n.id }, e?.currentTarget);
+      // A node the session does nothing with opens or closes (#1358).
+      if (n) ctx.pick(b.id, { node: n.id }, e?.currentTarget).then((r) => r?.next === "same" && toggle(n));
     } else ctx.pick(b.id, { row: i }, e?.currentTarget);
   };
 
@@ -230,6 +308,8 @@
     const k = keyString(e);
     const act = keyAct(b.type, k);
     if (!act || act.focus || e.target !== el) return;
+    moved = true;
+    revealTo = null;
     const n = rows.length;
     const screen = Math.max(1, Math.floor(height / ROW) - 1);
     const to = (i) => (cursor = Math.max(0, Math.min(n - 1, i)));
@@ -299,7 +379,8 @@
   /** A grid's cells start past its labels: every item is placed, so the arrows can lie over them. */
   const gx = $derived(b?.row_labels?.length ? 1 : 0);
   const gy = $derived(b?.column_labels?.length ? 1 : 0);
-  const scale = $derived(b?.type === "picture" && b?.width ? Math.min(1, (width || b?.width) / b?.width) : 1);
+  // A picture fits the room it has, both ways (#1358).
+  const scale = $derived(b?.type === "picture" && b?.width ? Math.min(1, (width || b?.width) / b?.width, b?.height ? (height || b.height) / b.height : 1) : 1);
 </script>
 
 {#snippet spans(line)}
@@ -317,7 +398,7 @@
       {#if filtering}<input class="filter" placeholder={t("preview.filter")} bind:value={filter} oninput={() => query(filter)} onkeydown={filterKey} spellcheck="false" />{/if}
       <Rows class="lines" items={rows} rowH={ROW} {cursor} onrange={b.type === "text" ? fetchRange : fetchBytes}>
         {#snippet row(e, i)}
-          <div class="line {marked({ row: i })}" class:cursor={i === cursor} role="presentation" onclick={() => (cursor = i)} ondblclick={(ev) => b.type === "text" && pickRow(i, ev)}>
+          <div class="line {marked({ row: i })}" class:cursor={i === cursor} role="presentation" onclick={() => ((moved = true), (cursor = i))} ondblclick={(ev) => b.type === "text" && pickRow(i, ev)}>
             {#if b.type === "bytes"}
               {#if e.v}<span class="no">{e.v[0]}</span> <span>{e.v[1]}</span> <span class="r-dim">{e.v[2]}</span>{/if}
             {:else}
@@ -340,7 +421,7 @@
         {#snippet row(e, i)}
           <!-- The block's own keys move the cursor and pick (Enter): a row takes no keys itself. -->
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_interactive_supports_focus -->
-          <div class="line trow {b.type === 'tree' && e.node ? marked({ node: e.node.id }) : marked({ row: i })}" class:cursor={i === cursor} role="row" onclick={() => (cursor = i)} ondblclick={(ev) => pickRow(i, ev)}>
+          <div class="line trow {b.type === 'tree' && e.node ? marked({ node: e.node.id }) : marked({ row: i })}" class:cursor={i === cursor} role="row" onclick={() => ((moved = true), (revealTo = null), (cursor = i))} ondblclick={(ev) => pickRow(i, ev)}>
             {#if b.type === "tree"}
               <span class="label" style:padding-left="{Math.min(e.depth, 32)}em">
                 {#if e.node?.count.n}<button class="fold" aria-expanded={st.open.has(e.node.id)} onclick={(ev) => (ev.stopPropagation(), toggle(e.node))}>{st.open.has(e.node.id) ? "▾" : "▸"}</button>{:else}<span class="fold"></span>{/if}
@@ -425,7 +506,7 @@
                 ev.stopPropagation();
               }} />
           {:else}
-            <button data-button={x.id} disabled={!x.enabled} title={x.prompt || x.label} onclick={() => (x.prompt ? ((prompting = x.id), (typed = "")) : ctx.send({ press: [x.id, null] }))}>{x.label}{#if x.key}<kbd>{x.key}</kbd>{/if}</button>
+            <button data-button={x.id} disabled={!x.enabled} title={x.tip || x.prompt || x.label} onclick={() => (x.prompt ? ((prompting = x.id), (typed = "")) : ctx.send({ press: [x.id, null] }))}>{x.label}{#if x.key}<kbd>{x.key}</kbd>{/if}</button>
           {/if}
         {/each}
       </div>
@@ -452,7 +533,9 @@
       {#if b.children[shownTab] !== undefined}<div class="tabbody">{#key b.children[shownTab]}<Block {view} index={b.children[shownTab]} {ctx} depth={depth + 1} />{/key}</div>{/if}
     {:else if b.type === "split"}
       <div class="split" class:across={b.across}>
-        {#each b.children as c, i (c)}<div class="part" style:flex="{b.shares[i] ?? 1} 1 0"><Block {view} index={c} {ctx} depth={depth + 1} /></div>{/each}
+        <!-- Short parts (buttons, a choice, a note) take the height they need in a column, so
+             buttons that wrap never cover the part below (#1358); the rest share what is left. -->
+        {#each b.children as c, i (c)}<div class="part" style:flex={!b.across && SHORT.includes(view.blocks[c]?.type) ? "0 0 auto" : `${b.shares[i] ?? 1} 1 0`}><Block {view} index={c} {ctx} depth={depth + 1} /></div>{/each}
       </div>
     {:else if b.type === "web"}
       <!-- The sealed web view (#1348) mounts here, given as `web` to Blocks.svelte. -->
@@ -518,7 +601,9 @@
   .tabbody { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .split { flex: 1; display: flex; flex-direction: column; gap: 0.3em; min-height: 0; }
   .split.across { flex-direction: row; }
-  .part { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  /* A part keeps to its share: what it draws never covers the next part (#1358). */
+  .part { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .picture { flex: 1; min-height: 0; overflow: hidden; }
   img, video, iframe { max-width: 100%; }
   iframe { flex: 1; border: 0; }
   iframe.pdf { width: 100%; min-height: 60vh; }
