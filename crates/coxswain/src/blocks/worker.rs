@@ -18,8 +18,11 @@ use super::{Chunk, Driver, View};
 const WAIT: Duration = Duration::from_millis(40);
 /// How often a thread with nothing to do looks whether its session has idled out.
 const SWEEP: Duration = Duration::from_secs(5);
-/// The most chunks that came late kept for the draw that asks again: a picture's tiles twice.
+/// The most chunks kept for the draw that asks again: a picture's tiles twice.
 const KEPT: usize = 2 * super::MOST_TILES as usize;
+/// The most calls out at once: keys beyond them, while the session is this far behind, are
+/// dropped rather than replayed for minutes.
+const MOST_OUT: usize = 8;
 
 /// An event with its texts owned, to go to the thread.
 enum Owned {
@@ -79,6 +82,8 @@ enum Call {
     Fetch(u32, u32, Want, Option<Instant>),
 }
 
+// Answers go through a channel one at a time: their size does not matter.
+#[allow(clippy::large_enum_variant)]
 enum Answer {
     Next(Result<Next, Error>),
     Opened(Result<(), Error>),
@@ -109,8 +114,12 @@ pub struct Worker {
     fresh: Option<View>,
     /// Answers to events whose caller went on without them.
     late: VecDeque<Result<Next, Error>>,
-    /// Chunks that came late, for the draw that asks for them again.
+    /// Chunks that came late, and tiles, for the draw that asks for them again.
     chunks: VecDeque<(u32, u32, Want, Chunk)>,
+    /// The first view has been taken: later ones are not waited for.
+    shown: bool,
+    /// The thread is gone.
+    dead: bool,
 }
 
 impl Worker {
@@ -121,11 +130,14 @@ impl Worker {
         let (tx, replies) = mpsc::channel();
         std::thread::spawn(move || run(&mut *driver, &rx, &tx));
         // The first view is the thread's first answer.
-        Worker { calls, replies, out: 1, files, stopped: None, generation, fresh: None, late: VecDeque::new(), chunks: VecDeque::new() }
+        Worker { calls, replies, out: 1, files, stopped: None, generation, fresh: None, late: VecDeque::new(), chunks: VecDeque::new(), shown: false, dead: false }
     }
 
     /// Sends a call; when nothing else is out, waits up to [`WAIT`] for its answer.
     fn call(&mut self, c: Call) -> Option<Answer> {
+        if self.out >= MOST_OUT {
+            return None;
+        }
         let alone = self.out == 0;
         if self.calls.send(c).is_err() {
             self.gone();
@@ -175,13 +187,16 @@ impl Worker {
 
     /// A reply's state taken over; its answer, unless it is the sweep's.
     fn take(&mut self, r: Reply) -> Option<Answer> {
+        // A session opened again has every block at a new revision: what was kept goes. Within
+        // a generation, chunks are kept by their revision, so a ticking view keeps its tiles.
+        if r.generation != self.generation {
+            self.chunks.clear();
+        }
         self.files = r.files;
         self.stopped = r.stopped;
         self.generation = r.generation;
         if r.view.is_some() {
             self.fresh = r.view;
-            // Chunks of an older view may be stale.
-            self.chunks.clear();
         }
         if let Answer::Swept = r.answer {
             return None;
@@ -194,20 +209,23 @@ impl Worker {
         match a {
             Answer::Next(r) => self.late.push_back(r),
             Answer::Opened(r) => self.late.push_back(r.map(|()| Next::View)),
-            Answer::Chunk(block, revision, want, Ok(c)) => {
-                if self.chunks.len() >= KEPT {
-                    self.chunks.pop_front();
-                }
-                self.chunks.push_back((block, revision, want, c));
-            }
+            Answer::Chunk(block, revision, want, Ok(c)) => self.cache(block, revision, want, c),
             Answer::Chunk(.., Err(e)) => self.late.push_back(Err(e)),
             Answer::Swept => {}
         }
     }
 
+    fn cache(&mut self, block: u32, revision: u32, want: Want, c: Chunk) {
+        if self.chunks.len() >= KEPT {
+            self.chunks.pop_front();
+        }
+        self.chunks.push_back((block, revision, want, c));
+    }
+
     /// The thread is gone (a preview that panicked): the session counts as stopped by a cap.
     fn gone(&mut self) {
         self.out = 0;
+        self.dead = true;
         if !matches!(self.stopped, Some(Stop::Capped(_))) {
             let name = self.files.source(0).map(|Source::Path(p)| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).unwrap_or_default();
             self.stopped = Some(Stop::Capped(t!("error.job_stopped", "what" => name)));
@@ -240,6 +258,12 @@ impl Worker {
             return Err(Error::Stopped);
         }
         match self.call(Call::Fetch(block, revision, want, now)) {
+            // A tile that came in time is kept too: the next draw asks for every tile again.
+            Some(Answer::Chunk(b, r, w @ Want::Tile(..), Ok(c))) => {
+                let tile = Chunk { tile: c.tile.clone(), ..Chunk::default() };
+                self.cache(b, r, w, c);
+                Ok(tile)
+            }
             Some(Answer::Chunk(.., r)) => r,
             Some(a) => {
                 self.keep(a);
@@ -252,9 +276,11 @@ impl Worker {
 
 impl Driver for Worker {
     fn view(&mut self) -> Option<View> {
-        if self.fresh.is_none() && self.out > 0 {
+        // Only the first view is waited for; a later one comes with its answer.
+        if !self.shown && self.fresh.is_none() && self.out > 0 {
             self.settle(false);
         }
+        self.shown |= self.fresh.is_some();
         self.fresh.take()
     }
     fn event(&mut self, e: Event<'_>, now: Instant) -> Result<Next, Error> {
@@ -294,6 +320,10 @@ impl Driver for Worker {
                 self.keep(a);
                 Ok(())
             }
+            None if self.dead => Err(Error::Failed(match &self.stopped {
+                Some(Stop::Capped(why)) => why.clone(),
+                _ => String::new(),
+            })),
             None => Ok(()),
         }
     }

@@ -81,6 +81,9 @@
           flying++;
           invoke("preview_fetch", { id: opened.id, block, revision, want, redraw })
             .then(done, (e) => {
+              // A redraw a session stopped while idle refused (a tab shown, a pane resized: the
+              // user's doing, with no event): asked again as the user's, which wakes it.
+              if (redraw && String(e) === "stopped") return ctx.fetch(block, revision, want, false).then(done);
               // A stale block or a stopped session: take the view again (it says why).
               if (String(e) === "stale" || String(e) === "stopped") send("view");
               else said = String(e);

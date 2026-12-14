@@ -1097,7 +1097,10 @@ impl Viewer {
                 self.draw_block(f.buffer_mut(), &pen, &view, 0, body, 0);
             }
         }
-        self.moved = false;
+        // A fetch refused while a call is out is asked again on a later draw, still the user's.
+        if !self.driver.waiting() {
+            self.moved = false;
+        }
         if self.focus.is_none_or(|f| !self.order.contains(&f)) {
             self.focus = self.order.first().copied();
         }

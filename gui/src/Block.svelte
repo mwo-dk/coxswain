@@ -186,7 +186,7 @@
         // Drawn because the view shows it, not asked by the user: a redraw.
         ctx.fetch(b.id, b.revision, { tile: [l, c, r] }, true).then((x) => {
           // A tile dropped meanwhile (another level, another revision) is not kept.
-          if (!x?.tile || s.dropped || !s.asked.has(k)) return;
+          if (!x?.tile || s.dropped || !s.asked.has(k) || s.items.has(k)) return;
           s.items.set(k, URL.createObjectURL(new Blob([unbase64(x.tile)], { type: "image/png" })));
           version++;
         });
