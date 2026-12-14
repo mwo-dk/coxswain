@@ -53,7 +53,7 @@ jobs:
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' coxswain/Cargo.toml | head -1)
           git -C coxswain archive --prefix=coxswain/ -o "$PWD/termux-packages/coxswain-src.tar.gz" HEAD
-          cp -r coxswain/packaging/termux/coxswain termux-packages/packages/coxswain
+          cp -R coxswain/packaging/termux/coxswain termux-packages/packages/coxswain
           sed -i -e "s|^TERMUX_PKG_VERSION=.*|TERMUX_PKG_VERSION=\"$version\"|" \
             -e "s|^TERMUX_PKG_SRCURL=.*|TERMUX_PKG_SRCURL=file:///home/builder/termux-packages/coxswain-src.tar.gz|" \
             -e "s|^TERMUX_PKG_SHA256=.*|TERMUX_PKG_SHA256=$(sha256sum termux-packages/coxswain-src.tar.gz | cut -d' ' -f1)|" \
