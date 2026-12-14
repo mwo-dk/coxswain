@@ -77,10 +77,12 @@ position. At the start, with nothing to save, it says *Nothing played yet*; it i
 shogi games. A draughts game is saved as PDN, `games line.pdn`; a xiangqi game with your line
 of tree moves ([Xiangqi](xiangqi.md)) keeps the game up to the move shown and then your line.
 
-The file is proposed as a new file beside the games file, not written by the view: the line
-under the view names it. Writing it is the preview's *Save*, which comes with the preview's
-proposals (#1378); until then nothing is written. Its name is the game file's with ` line`
-added, `games line.pgn`, then `games line 2.pgn` and on (`.pgn`, `.pgn.gz`, `.si4`, `.cbh`,
+The file is proposed as a new file beside the games file, as every preview's change is
+([Proposed changes](proposed-edits.md)): Compare shows it, marked *(new file)*, with the
+question *Save this change?*; **F2** or **Ctrl+S** (desktop app: the **Save** button too)
+writes it, **Esc** (**Discard**) writes nothing, and **Ctrl+Z** takes a saved one back. Its
+name is the game file's with ` line` added, `games line.pgn`, then `games line (2).pgn` and on
+(`.pgn`, `.pgn.gz`, `.si4`, `.cbh`,
 `.epd`, `.bin`, `.pdn`, `.kif`, `.csa`, `.pbn` and the other games endings are cut from the
 name); no file is ever written over, and the game file itself stays as it is. The new file is a
 normal PGN file: **Enter** or **Alt+K** on it shows it in the table, and any chess program
@@ -88,10 +90,11 @@ reads it.
 
 ### A game from inside an archive
 
-For a game read from inside an archive, the preview's *Save* (#1378) will ask where the new file
-goes: beside the archive (the default), in another folder you type, or inside the archive,
-which is offered only for an archive Coxswain can write (a zip, 7z or tar; not a disk image, a
-mailbox, an archive split into parts, or one inside another). The names are the same, and no
+For a game read from inside an archive, Save asks where the new file goes: beside the archive
+(the default, **b** or **Enter** in the terminal app), in another folder you type (**f**), or
+inside the archive (**i**), which is offered only for an archive Coxswain can write (a zip, 7z
+or tar; not a disk image, a mailbox, an archive split into parts, or one inside another). The
+desktop app asks the same with a choice under the difference. The names are the same, and no
 file is ever written over.
 
 ## The engine
@@ -341,8 +344,8 @@ same. Another engine or time analyses it again.
 **Save as annotated PGN** (**w**, among the buttons of a game of a games file) works once a
 move is analysed, while the analysis still runs too, as before; before that it says *Analyse
 the game first (g)*. It proposes a
-new file next to the game file, as *Save as new PGN* does (written by the preview's *Save*,
-#1378), `games annotated.pgn` (then `games annotated 2.pgn` …), never over a file: the game with its tags (`Annotator` set to the engine),
+new file next to the game file, shown and saved as *Save as new PGN*'s is,
+`games annotated.pgn` (then `games annotated (2).pgn` …), never over a file: the game with its tags (`Annotator` set to the engine),
 its moves, variations and comments as they are, and on each analysed move its mark as a NAG, its
 evaluation as `{[%eval 0.35]}`, and for a move marked `?!`, `?` or `??` the engine's line as a
 variation. Other chess programs (Lichess, Scid, ChessBase) show the evaluations and marks from it.
@@ -421,9 +424,8 @@ view starts with.
 
 #### Where does Save as new PGN put a game from an archive?
 
-The line is proposed as a new file; the preview's *Save* (#1378), which writes it, will ask:
-beside the archive (the default), in another folder, or inside the archive when the archive
-can be written. No file is ever written over
+It asks, when you save the line shown: beside the archive (the default), in another folder, or
+inside the archive when the archive can be written. No file is ever written over
 ([A game from inside an archive](#a-game-from-inside-an-archive)).
 
 #### Does playing a move change my PGN file?

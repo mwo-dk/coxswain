@@ -13,11 +13,12 @@ mod files;
 #[cfg(feature = "games")]
 pub mod games;
 mod host;
-pub mod place;
 pub mod text;
 #[cfg(feature = "documents")]
 mod pdf;
 mod media;
+pub mod place;
+pub mod propose;
 
 pub use arena::{
     Arena, Arrow, Ask, Block, Button, Cell, Got, GridKeys, GridOn, Head, Marks, Node, PictureSource, Placed,

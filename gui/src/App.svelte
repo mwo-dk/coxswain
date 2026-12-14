@@ -997,6 +997,8 @@
   });
 
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  /** The games window (`blocks`), shown, or kept under the Compare of a change it proposed. */
+  const blocksModal = $derived(ui.modal?.kind === "blocks" ? ui.modal : ui.modal?.back?.kind === "blocks" ? ui.modal.back : null);
 </script>
 
 <svelte:window {onkeydown} oncontextmenucapture={(e) => Date.now() - menuKeyAt < 1000 && (e.preventDefault(), e.stopPropagation())} />
@@ -1120,7 +1122,9 @@
 {#if ui.modal?.kind === "dupes"}<Duplicates />{/if}
 {#if ui.modal?.kind === "space"}<Space />{/if}
 {#if ui.modal?.kind === "bom" && BomView}<BomView path={ui.modal.path} full />{/if}
-{#if ui.modal?.kind === "blocks"}{#key `${ui.modal.path}|${ui.modal.state ?? ""}`}<BlocksWindow path={ui.modal.path} any={ui.modal.any} at={ui.modal.state} />{/key}{/if}
+<!-- A games window stays open under the difference a change it proposed shows (`back`), so its
+     session hears Save or Discard. -->
+{#if blocksModal}{#key `${blocksModal.path}|${blocksModal.state ?? ""}`}<BlocksWindow path={blocksModal.path} any={blocksModal.any} at={blocksModal.state} />{/key}{/if}
 {#if ui.modal?.kind === "editor"}{#key ui.modal}<Editor />{/key}{/if}
 {#if ui.modal?.kind === "compare"}{#key ui.modal}<Compare />{/key}{/if}
 {#if ui.modal?.kind === "go" && GoView}<GoView path={ui.modal.path} full />{/if}
