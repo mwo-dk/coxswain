@@ -36,6 +36,7 @@ for good.
 | Extract | **Ctrl+E** | Moves the folder it made to the trash | the folder and everything in it are unchanged |
 | [Find and replace](find-and-replace.md) | **Alt+R** | Writes every file of the batch back as it was, from the copy kept aside | the file is unchanged since the replace |
 | [Permissions and dates](permissions-and-dates.md) | **Alt+M** | Gives every file its old permissions (or attributes) and dates back | the entry is unchanged since the change, in the same folder |
+| [A preview's proposed change](../previews/proposed-edits.md) | **F2** (Save) in its Compare | Writes the file back as it was, from the copy kept aside; a new file goes to the trash | the file is unchanged since Save |
 
 A stopped operation ([Stopping it](copy.md#stopping-it)) is undone as far as it went: the
 items copied, extracted or trashed before the Stop, a folder copied or extracted in part, and

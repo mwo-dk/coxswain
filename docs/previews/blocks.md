@@ -176,4 +176,4 @@ No. Only the rows, lines, nodes or bytes on screen are asked for, with a screen'
 asked again only when you move past them or the preview sorts or filters.
 
 ---
-[← Previous: Safety, speed and limits](safety.md) · [Next: Files →](../files/README.md)
+[← Previous: Safety, speed and limits](safety.md) · [Next: Proposed changes →](proposed-edits.md)

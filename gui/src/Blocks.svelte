@@ -7,14 +7,14 @@
   // come from a plugin: it is drawn as text, never as HTML.
   import { onDestroy, tick, untrack } from "svelte";
   import { invoke, keyString } from "./lib.js";
-  import { ui, tab, item, otherTab, showInTab, focusPane } from "./app.svelte.js";
+  import { ui, tab, item, otherTab, showInTab, focusPane, refreshUndo, reloadAll } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
   import { buttonFor, buttonsOf, keyAct, isWeb, symbol, store, dropTiles, pickStart } from "./blocks.js";
   import Block from "./Block.svelte";
 
   /** `opened`: what `preview_open` answered for this file (the door, Preview.svelte, opens it
    *  and hands it here). `web`: the sealed web view's snippet (#1348), given a `web` block. */
-  let { opened, web = null } = $props();
+  let { opened, web = null, title = "" } = $props();
 
   let view = $state.raw(null);
   let busy = $state(false);
@@ -26,6 +26,8 @@
   /** The session asked for a second file: its prompt, and the path typed (the file under the
    *  other pane's cursor to start with). */
   let picking = $state(null);
+  /** A proposed change is shown in Compare: no ticks meanwhile. */
+  let proposing = false;
   let root = $state();
   let lastPick = null;
   /** The part a pick came from: it gets the focus back once the question is answered. */
@@ -137,14 +139,14 @@
       shownSeq = seq;
       show(r.view);
     }
-    // shortcut: proposed edits (#1349) and a second file are not drawn yet; their parts add them.
-    else if (r.next === "propose") said = r.summary;
+    else if (r.next === "propose") propose(r);
     else if (r.next === "show") show_in_pane(r.path, r.dir);
     else if (r.next === "pick_file") {
       // Any session's second file: the line starts as the file under the other pane's cursor.
       picking = { prompt: r.prompt, value: pickStart(ui.dual ? item(otherTab()) : null, opened.path) };
       tick().then(() => root?.querySelector(".pick-file input")?.focus());
     }
+    if (r.said) said = r.said;
     return r;
   }
 
@@ -165,6 +167,41 @@
   function pickDone(path) {
     picking = null;
     send({ picked: path?.trim() || null });
+  }
+
+  /** A proposed change, kept aside by the app: its difference in Compare, read only, until the
+   *  user saves or discards it there (`preview_decide`). */
+  function propose(r) {
+    proposing = true;
+    const who = opened.plugin ?? title;
+    ui.modal = {
+      kind: "compare",
+      feature: "proposed_edits",
+      left: r.old,
+      right: r.new,
+      proposal: {
+        id: opened.id,
+        nonce: r.nonce,
+        archived: r.archived ?? null,
+        ask: t("propose.ask", { who, summary: r.summary }),
+        name: r.new_file ? `${r.name} ${t("propose.new_side")}` : `${r.name} ✎`,
+        done: decided,
+      },
+    };
+  }
+
+  /** What Save or Discard left: the session's next view, the line said, Undo and the panes read again. */
+  async function decided(r) {
+    proposing = false;
+    if (gone) return;
+    if (r.next === "view") show(r.view);
+    said = r.said ?? "";
+    if (r.undo) {
+      await refreshUndo(r.said);
+      said = ui.status;
+      reloadAll();
+    }
+    root?.focus?.();
   }
 
   /** `settings:<section>` opens Settings there; `copy:<text>` puts the text on the clipboard. */
@@ -220,7 +257,7 @@
     if (!busy || asleep) return;
     let stop = false;
     let n;
-    const beat = () => (n = setTimeout(() => !stop && send("tick").then(() => !stop && beat()), 250));
+    const beat = () => (n = setTimeout(() => !stop && (proposing ? Promise.resolve() : send("tick")).then(() => !stop && beat()), 250));
     beat();
     return () => {
       stop = true;

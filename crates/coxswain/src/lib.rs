@@ -2402,6 +2402,15 @@ impl App {
             // viewers did.
             blocks::Outcome::Show(path) => self.show_from_preview(&path),
             blocks::Outcome::Close => {}
+            // A proposed change saved: kept for Undo, and the panels read again.
+            blocks::Outcome::Saved => {
+                if let Some(record) = v.take_saved().filter(|r| !r.is_empty()) {
+                    v.say(format!("{} · {}", v.said().unwrap_or_default(), t!("undo.hint", "key" => self.key_label(Action::Undo))));
+                    self.undo.push(record);
+                }
+                self.reload();
+                self.dialog = Some(Dialog::Preview(v));
+            }
             blocks::Outcome::Browse(url) => {
                 self.status = Some(Self::show_me(&url));
                 self.dialog = Some(Dialog::Preview(v));
@@ -5437,7 +5446,7 @@ impl App {
             },
             Dialog::Compare(mut v) => match v.key(key, action) {
                 compare::Outcome::Stay => self.dialog = Some(Dialog::Compare(v)),
-                compare::Outcome::Close => self.reload(),
+                compare::Outcome::Close | compare::Outcome::Save => self.reload(),
             },
             #[cfg(feature = "games")]
             Dialog::Chess(mut v) => match v.key(key, action) {

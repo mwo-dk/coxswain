@@ -19,6 +19,8 @@ mod pdf;
 #[cfg(feature = "provenance")]
 pub mod provenance;
 mod media;
+pub mod place;
+pub mod propose;
 
 pub use arena::{
     Arena, Arrow, Ask, Block, Button, Cell, Got, GridOn, Head, Marks, Node, Open, PictureSource,
