@@ -90,7 +90,7 @@ again: that file waits (up to 60 seconds with four cores or more) while other pl
 
 <!-- screenshot: plugin-preview-error.png: the desktop app (Cyber) with the preview pane on loop.smp, a file the sample plugin loops on: This preview stopped: the plugin ran out of fuel, with Open again -->
 
-<!-- screenshot: plugin-preview-tui.png: the terminal app (Classic blue) full screen on launches.smp through the sample plugin: the table with its columns mission, date and crew, the buttons Reverse and Add a row, and the key line -->
+![The terminal app full screen on launches.smp through the sample plugin, in Classic blue: a field Rows 3, a table of the columns mission, date and crew with three rows, the first picked, the buttons Reverse and Add a row, and the key line Tab Next block, Enter Pick, F1 This preview, Esc Close](../screenshots/plugin-preview-tui.png)
 
 ## Find and Ask
 
