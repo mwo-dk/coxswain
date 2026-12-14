@@ -135,6 +135,14 @@ fn a_games_file_is_a_table_and_a_game_a_board() {
     assert_eq!(g.event(Event::Choose("branch", 1)).unwrap(), Next::View);
     assert_ne!(with_view(&g, |a| block(a, MOVES).unwrap().revision), rev, "a new line, new labels");
     assert_eq!(labels(&mut g, 6, 7), ["exd4"]);
+    // ↑ on the board (`GridKeys::Step`) swaps it for the variation before it, as the old views'
+    // Up did; at the first there is none.
+    with_view(&g, |a| assert!(matches!(block(a, BOARD).map(|b| &b.block), Some(Block::Grid { keys: crate::preview::GridKeys::Step, .. }))));
+    assert_eq!(g.event(Event::Step(BOARD, Step::Aside(-1))).unwrap(), Next::View);
+    assert_eq!(labels(&mut g, 6, 7), ["Bg4"]);
+    assert_eq!(g.event(Event::Step(BOARD, Step::Aside(-1))).unwrap(), Next::Same);
+    assert_eq!(g.event(Event::Step(BOARD, Step::Aside(1))).unwrap(), Next::View);
+    assert_eq!(labels(&mut g, 6, 7), ["exd4"]);
 
     // The next game, and back to the table.
     g.event(Event::Press("next", None)).unwrap();

@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use coxswain_core::config::{Action, Key, KeyCode, Theme};
 use coxswain_core::preview::{
-    self as pv, Arena, Block as B, Count, Error, Event, Files, Got, GridOn, Host, Marks, Next, PictureSource, Preview, Role, Source, Step, Stop, Target, Tint, Want, Arrow,
+    self as pv, Arena, Block as B, Count, Error, Event, Files, Got, GridKeys, GridOn, Host, Marks, Next, PictureSource, Preview, Role, Source, Step, Stop, Target, Tint, Want, Arrow,
 };
 use coxswain_core::preview_keys;
 use coxswain_core::t;
@@ -637,6 +637,12 @@ impl Viewer {
         all.first().map(|b| (b.id.clone(), b.enabled))
     }
 
+    /// Whether `key` is the preview's own here: one it always keeps, or one the focused block
+    /// uses (`preview_keys::taken_by`), and not a button's that shares it.
+    pub fn takes(&self, key: Key) -> bool {
+        preview_keys::reserved(&key) || self.focused().is_some_and(|(_, p)| preview_keys::taken_by(&p.block, &key))
+    }
+
     /// Whether the focused block is text, whose keys (**g**, **l**, **w**) the menus then list.
     pub fn text_focused(&self) -> bool {
         self.focused().is_some_and(|(_, p)| matches!(p.block, B::Text { .. }))
@@ -1013,6 +1019,16 @@ impl Viewer {
                     _ => {}
                 }
             }
+            // A board that steps (`GridKeys::Step`): the arrows walk the game, as the old views'.
+            B::Grid { keys: GridKeys::Step, .. } => match code {
+                KeyCode::Left => self.send(Event::Step(id, Step::By(-1))),
+                KeyCode::Right => self.send(Event::Step(id, Step::By(1))),
+                KeyCode::Up => self.send(Event::Step(id, Step::Aside(-1))),
+                KeyCode::Down => self.send(Event::Step(id, Step::Aside(1))),
+                KeyCode::Home => self.send(Event::Step(id, Step::First)),
+                KeyCode::End => self.send(Event::Step(id, Step::Last)),
+                _ => {}
+            },
             B::Grid { columns, rows, .. } => {
                 let (w, h) = ((*columns).min(64), (*rows).min(64));
                 let s = self.state(id, rev);
@@ -1324,8 +1340,10 @@ impl Viewer {
                 self.takes_focus(id);
                 self.draw_timeline(buf, pen, id, rev, steps.get(), *current, area, focused);
             }
-            B::Grid { on, columns, rows, cells, column_labels, row_labels, arrows } => {
+            B::Grid { on, keys, columns, rows, cells, column_labels, row_labels, arrows } => {
                 self.takes_focus(id);
+                // A board that steps has no cursor to show.
+                let focused = focused && *keys == GridKeys::Cursor;
                 let g = GridView {
                     on: *on,
                     w: (*columns).min(64),

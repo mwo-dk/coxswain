@@ -230,7 +230,7 @@ The board has the focus when a game opens.
 
 | Part with the focus | Keys (both apps) | Desktop app, with the mouse |
 |---|---|---|
-| The board | **↑ ↓ ← →** move the cursor square, **Enter** picks a piece and then a square ([Playing a move](chess-play.md#playing-a-move)) | A click on a piece, then on a square |
+| The board | **→** / **←** the next / previous move, **↓** / **↑** the next / previous variation of the move shown, **Home** / **End** the start / the last move of the line | A click on a piece, then on a square ([Playing a move](chess-play.md#playing-a-move)) |
 | The moves | **→** / **←** (also **↓** / **↑**) the next / previous move, **PgDn** / **PgUp** a page of moves, **Home** / **End** the start / the last move of the line, **Enter** shows the move | **⏮ ◀ ▶ ⏭** on the moves |
 | *Variations* | **←** **→** choose the move to go on with | Pick one |
 | The move tree | **↑ ↓** a line, **Enter** goes to its first move | A click on a move |
@@ -572,11 +572,12 @@ book = "~/chess/books/gm2600.bin"
 
 ## Questions
 
-#### Why do the arrow keys move a square on the board, not the moves?
+#### What do the arrow keys do on a game?
 
-The board has the focus when a game opens, and on the board the arrows move its cursor square.
-Press **Tab** until the moves have the focus (their part is marked): then **→** and **←** step
-through the game, **Home** and **End** go to its start and its end. **Shift+Tab** goes back.
+The board has the focus when a game opens, and there **→** and **←** step through the game,
+**↓** and **↑** go to the next and the previous variation of the move shown, and **Home** and
+**End** go to its start and its end. **Tab** goes to the other parts (the moves, the move tree,
+the buttons), where the arrows move in that part; **Shift+Tab** goes back.
 
 <a id="why-do-i-see-the-variations-at-a-move-on-one-computer-and-not-on-another"></a>
 

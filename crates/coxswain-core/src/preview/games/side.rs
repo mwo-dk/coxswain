@@ -624,6 +624,7 @@ impl Games {
                     crate::preview::Step::By(n) => now + n,
                     crate::preview::Step::First => 1,
                     crate::preview::Step::Last => len,
+                    crate::preview::Step::Aside(_) => return Some(Ok(Next::Same)),
                 };
                 Ok(if b.game.apply(bragd_boards::Event::Go(to.clamp(1, len.max(1)) as u32)) { Next::View } else { Next::Same })
             }

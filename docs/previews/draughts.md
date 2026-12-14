@@ -87,6 +87,7 @@ The view's parts take the keys of [Previews in blocks](blocks.md#keys), the same
 
 | Part or button | Keys | What it does |
 |---|---|---|
+| The board | **→** / **←**, **↓** / **↑**, **Home** / **End** | The next / previous move, the next / previous variation of the move shown, the start / the last move of the line |
 | The moves | **→** / **←**, **PgDn** / **PgUp**, **Home** / **End** | The next / previous move, a page of them, the start / the last move of the line (desktop app: **⏮ ◀ ▶ ⏭** too) |
 | The move tree | **Enter** on a line (desktop app: a click on a move) | Goes to that move |
 | *Variations* | **←** **→** | Goes on with the move chosen |

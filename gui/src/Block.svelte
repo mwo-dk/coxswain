@@ -217,7 +217,7 @@
     // free goes on to the buttons; one it takes stops here, used or not.
     const scoped = ctx.scoped.includes(k);
     if (leftToButtons(b, k, ctx.scoped)) return;
-    const act = keyAct(b.type, k);
+    const act = keyAct(b.type, k, b.steps);
     if (scoped && !act && e.target === el) return void e.stopPropagation();
     if (!act || act.focus || e.target !== el) return;
     const n = rows.length;
@@ -429,7 +429,7 @@
           {#each Array.from({ length: b.columns }) as _, c (c)}
             {@const x = b.cells[r * b.columns + c]}
             {@const s = symbol(x?.[0])}
-            <button class="gcell {markClasses(x?.[1] ?? 0)} {tintClass(x?.[2])}" style:grid-row={r + 1 + gy} style:grid-column={c + 1 + gx} class:dark={!b.points && (r + c) % 2 === 1} class:occupied={s.src || s.cls.startsWith("stone")} class:cur={cell[0] === c && cell[1] === r} tabindex="-1" title={s.tip} aria-label={s.tip ?? x?.[0] ?? ""} onclick={(ev) => (el.focus(), (cell = [c, r]), ctx.pick(b.id, { cell: [c, r] }, ev.currentTarget))}>
+            <button class="gcell {markClasses(x?.[1] ?? 0)} {tintClass(x?.[2])}" style:grid-row={r + 1 + gy} style:grid-column={c + 1 + gx} class:dark={!b.points && (r + c) % 2 === 1} class:occupied={s.src || s.cls.startsWith("stone")} class:cur={!b.steps && cell[0] === c && cell[1] === r} tabindex="-1" title={s.tip} aria-label={s.tip ?? x?.[0] ?? ""} onclick={(ev) => (el.focus(), (cell = [c, r]), ctx.pick(b.id, { cell: [c, r] }, ev.currentTarget))}>
               {#if s.src}<img class="art" class:turn={!!s.turn !== shogiFlipped} src={s.src} alt={s.text} draggable="false" />
               {:else if board === "cards"}
                 {@const cw = cardWords(s.text)}

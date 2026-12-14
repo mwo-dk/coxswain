@@ -5,7 +5,7 @@
 #![allow(clippy::reversed_empty_ranges)]
 
 use super::*;
-use coxswain_core::preview::{Arena, Ask, Block as B, Button as PB, Cell, Count, Error, Event, Files, GridOn, Head, Kind, Arrow, Tint, Next, Node as PN, Offer, Preview, Region as PR, Role, Span, Want};
+use coxswain_core::preview::{Arena, Ask, Block as B, Button as PB, Cell, Count, Error, Event, Files, GridKeys, GridOn, Head, Kind, Arrow, Tint, Next, Node as PN, Offer, Preview, Region as PR, Role, Span, Want};
 use std::cell::RefCell;
 
 thread_local! {
@@ -112,7 +112,7 @@ impl Preview for Demo {
                 let cl = out.texts(["a", "b", "c"]);
                 let rl = out.texts(["3", "2", "1"]);
                 out.arrows.push(Arrow { from: (0, 0), to: (1, 2), tint: Tint::Green });
-                out.block(105, 0, B::Grid { on: GridOn::Cells, columns: 3, rows: 3, cells: c..c + 9, column_labels: cl, row_labels: rl, arrows: 0..1 });
+                out.block(105, 0, B::Grid { on: GridOn::Cells, keys: GridKeys::Cursor, columns: 3, rows: 3, cells: c..c + 9, column_labels: cl, row_labels: rl, arrows: 0..1 });
                 if self.asking {
                     let o = out.texts(["chess:wQ", "chess:wN"]);
                     out.head.ask = Some(Ask { question: "Promote to?".into(), options: o });
@@ -192,7 +192,7 @@ impl Preview for Demo {
                 let kids = out.children.len() as u32;
                 out.children.extend([2, 3, 4]);
                 out.block(1, 0, B::Split { across: false, children: kids..kids + 3, shares: 0..0 });
-                out.block(2, 0, B::Grid { on: GridOn::Cells, columns: 2, rows: 2, cells: 0..0, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 });
+                out.block(2, 0, B::Grid { on: GridOn::Cells, keys: GridKeys::Step, columns: 2, rows: 2, cells: 0..0, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 });
                 out.block(3, 0, B::Timeline { steps: Count::Exact(10), current: self.step });
                 let b = out.buttons.len() as u32;
                 for (id, key) in [("back", "esc"), ("save", "s"), ("next", "pagedown")] {
@@ -211,7 +211,7 @@ impl Preview for Demo {
                 out.block(1, 0, B::Split { across: false, children: 0..4, shares: 3..999 });
                 out.block(2, 0, B::Tabs { labels: 50..2, children: 0..4, shown: u32::MAX });
                 out.block(3, 0, B::Table { columns: 0..u32::MAX, rows: Count::Exact(u64::MAX), sorted: Some((u32::MAX, true)), query: true });
-                out.block(4, 0, B::Grid { on: GridOn::Points, columns: u32::MAX, rows: u32::MAX, cells: 9..1, column_labels: 0..99, row_labels: 5..6, arrows: 0..9 });
+                out.block(4, 0, B::Grid { on: GridOn::Points, keys: GridKeys::Cursor, columns: u32::MAX, rows: u32::MAX, cells: 9..1, column_labels: 0..99, row_labels: 5..6, arrows: 0..9 });
                 out.block(5, 0, B::Tree { columns: 0..0, roots: Count::Exact(u64::MAX), sorted: None });
                 out.block(6, 0, B::Note { lines: 0..u32::MAX });
                 out.block(7, 0, B::Text { lines: Count::Exact(u64::MAX), language: 9999, wrap: true });
@@ -451,12 +451,21 @@ fn esc_presses_a_built_in_previews_back_button_and_a_plugins_never() {
     let mut v = viewer_by("back", Files::default(), None);
     screen(&mut v, 100, 30);
     v.focus = Some(2);
+    // F1's key lines run a key only where the block uses it (`takes`): S Sort on the board is
+    // not Save.
+    assert!(!v.takes(ch('s')) && !v.takes(key(KeyCode::PageDown)) && v.takes(key(KeyCode::Left)));
+    // A board that steps: the arrows walk the game, ↑ ↓ to another variation.
+    for (k, e) in [(KeyCode::Left, "Step(2, By(-1))"), (KeyCode::Down, "Step(2, Aside(1))"), (KeyCode::End, "Step(2, Last)")] {
+        v.key(key(k), None);
+        assert_eq!(events(), vec![e.to_string()]);
+    }
     // The board leaves s and Page Down to the buttons.
     v.key(ch('s'), None);
     v.key(key(KeyCode::PageDown), None);
     assert_eq!(events(), vec!["Press(\"save\", None)", "Press(\"next\", None)"]);
     // The moves step a page with Page Down.
     v.focus = Some(3);
+    assert!(v.takes(key(KeyCode::PageDown)));
     v.key(key(KeyCode::PageDown), None);
     let e = events();
     assert!(!e.is_empty() && e.iter().all(|e| e.starts_with("Step(3")), "{e:?}");

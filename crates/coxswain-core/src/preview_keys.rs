@@ -130,11 +130,11 @@ mod tests {
 
     #[test]
     fn a_block_takes_its_keys_only_where_it_uses_them() {
-        use crate::preview::{Count, GridOn};
+        use crate::preview::{Count, GridKeys, GridOn};
         let k = |s: &str| s.parse::<Key>().unwrap();
         let text = Block::Text { lines: Count::Exact(10), language: 0, wrap: false };
         let table = |query| Block::Table { columns: 0..2, rows: Count::Exact(3), sorted: None, query };
-        let grid = Block::Grid { on: GridOn::Cells, columns: 8, rows: 8, cells: 0..0, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 };
+        let grid = Block::Grid { on: GridOn::Cells, keys: GridKeys::Cursor, columns: 8, rows: 8, cells: 0..0, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 };
         let buttons = Block::Buttons { buttons: 0..0 };
         for key in ["g", "l", "w", "p", "/", "n", "N", "pgup", "pgdn"] {
             assert!(taken_by(&text, &k(key)), "{key}");

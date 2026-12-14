@@ -40,10 +40,9 @@ the terminal app). Then, from the position on the board, the same in both apps:
 
 | | Both apps | Desktop app, with the mouse |
 |---|---|---|
-| Play a move | On the board (it has the focus when a game opens), **↑ ↓ ← →** to a piece of the side to move and **Enter**: it is marked, and the squares it can reach are marked. **↑ ↓ ← →** to one of them and **Enter** | A click on the piece, then on a marked square |
-| Type a move | *Play a move* (**m**) asks for it: type it as SAN or UCI (`Nf3`, `e4`, `O-O`, `g1f3`), **Enter** plays it; *no move fits* when none does | The same, in a field at the button |
+| Play a move | *Play a move* (**m**) asks for it: type it as SAN or UCI (`Nf3`, `e4`, `O-O`, `g1f3`), **Enter** plays it; *no move fits* when none does | A click on a piece of the side to move: it is marked, and the squares it can reach are marked. A click on one of them plays it. *Play a move* works too, in a field at the button |
 | A pawn reaches the last rank | *Promote to* asks which piece: **↑** **↓** and **Enter** | A click on the piece |
-| Put a piece down again | **Enter** on it again, or on a square it cannot reach; **Esc** on the promotion question | A click on it again |
+| Put a piece down again | – | A click on it again, or on a square it cannot reach; **Esc** on the promotion question |
 
 Only legal moves can be played: castling, en passant and promotion as the rules have them.
 Moves are played on chess boards only: draughts, xiangqi and shogi games are stepped through.
@@ -441,10 +440,8 @@ folder on your PATH (on Windows it is then found under its long name too,
 
 #### How do I play a move in the terminal app?
 
-On the board (it has the focus when a game opens), move the cursor square with the arrows to a
-piece and press **Enter**: the squares it can reach are marked. Move to one of them and press
-**Enter** again. Or press **m** (*Play a move*), type the move (`Nf3`, `e4`, `O-O`, or `g1f3`)
-and press **Enter**.
+Press **m** (*Play a move*), type the move (`Nf3`, `e4`, `O-O`, or `g1f3`) and press **Enter**.
+On the board the arrows step through the game, as they always have.
 
 #### Why did my move not start a line?
 

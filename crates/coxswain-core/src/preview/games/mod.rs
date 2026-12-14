@@ -23,7 +23,7 @@ use std::sync::Arc;
 use bragd_boards::{Event as BoardEvent, Game};
 
 use super::{
-    Arena, Arrow, Ask, Tint, Block, Button, Cell, Change, Count, Error, Event, Files, GridOn, Kind, Marks, Next,
+    Arena, Arrow, Ask, Tint, Block, Button, Cell, Change, Count, Error, Event, Files, GridKeys, GridOn, Kind, Marks, Next,
     Offer, Preview, Proposal, Source, Span, Step, Target, Text, Want, MAX_CHUNK, MAX_ROWS,
 };
 use crate::chess::{self, Format, Library, Notation, Query, Row, Sort};
@@ -368,6 +368,29 @@ impl Games {
         Next::View
     }
 
+    /// ↑ ↓ on the board: the move shown swapped for another variation of it, `n` along the
+    /// moves played from the position before it (the old views' Up and Down).
+    fn aside(&mut self, n: i64) -> Next {
+        let Some(s) = &mut self.shown else { return Next::Same };
+        let v = s.game.view();
+        let Some(&now) = (v.step as usize).checked_sub(1).and_then(|i| v.line.get(i)) else { return Next::Same };
+        if !s.game.apply(BoardEvent::Step(-1)) {
+            return Next::Same;
+        }
+        let branches = s.game.view().branches.clone();
+        let Some(i) = branches.iter().position(|&b| b == now) else {
+            // One move only from there: back where it was.
+            s.game.apply(BoardEvent::Step(1));
+            return Next::Same;
+        };
+        let j = (i as i64).saturating_add(n).clamp(0, branches.len() as i64 - 1) as u32;
+        if j as usize == i {
+            s.game.apply(BoardEvent::Step(1));
+            return Next::Same;
+        }
+        self.board(BoardEvent::Branch(j))
+    }
+
     /// Opens what [`Waiting`] waits for once the table has it; true when it opened a game.
     fn settle(&mut self) -> Result<bool, Error> {
         // A Find hit's game, once found: then opened as a state's game is.
@@ -637,7 +660,7 @@ impl Games {
         let board = out.block(
             BOARD,
             0,
-            Block::Grid { on, columns: b.columns as u32, rows: b.rows as u32, cells: cells..out.cells.len() as u32, column_labels, row_labels, arrows },
+            Block::Grid { on, keys: GridKeys::Step, columns: b.columns as u32, rows: b.rows as u32, cells: cells..out.cells.len() as u32, column_labels, row_labels, arrows },
         );
         let board = match (left, top) {
             (Some(left), Some(top)) => {
@@ -767,7 +790,7 @@ fn hand_grid<'s>(out: &mut Arena<'s>, hand: &[(&'static str, u8)], id: u32) -> u
         out.cells.push(Cell { symbol: Text::Borrowed("text:–"), ..Cell::default() });
     }
     let columns = out.cells.len() as u32 - cells;
-    out.block(id, 0, Block::Grid { on: GridOn::Cells, columns, rows: 1, cells: cells..out.cells.len() as u32, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 })
+    out.block(id, 0, Block::Grid { on: GridOn::Cells, keys: GridKeys::Cursor, columns, rows: 1, cells: cells..out.cells.len() as u32, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 })
 }
 
 /// Weights made shares of 100, as a split's are: each at least 1, the last taking what rounding
@@ -911,10 +934,11 @@ impl Preview for Games {
                 self.board(BoardEvent::Pick(r * columns + c))
             }
             Event::Pick(MOVES, Target::Item(step)) => self.board(BoardEvent::Go(step.min(u32::MAX as u64) as u32)),
+            Event::Step(MOVES | BOARD, Step::Aside(n)) => self.aside(n),
             Event::Step(MOVES | BOARD, step) => self.board(match step {
                 Step::By(n) => BoardEvent::Step(n.clamp(i32::MIN as i64, i32::MAX as i64) as i32),
                 Step::First => BoardEvent::First,
-                Step::Last => BoardEvent::Last,
+                Step::Last | Step::Aside(_) => BoardEvent::Last,
             }),
             Event::Follow(target) => self.follow(target)?,
             Event::Choose("branch", i) => self.board(BoardEvent::Branch(i)),

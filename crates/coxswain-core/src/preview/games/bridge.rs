@@ -6,7 +6,7 @@
 use super::{BUTTONS, Games, HEADER, Listing, MOVES, ROOT};
 use crate::bridge::{Card, State};
 use crate::chess;
-use crate::preview::{Arena, Block, Button, Cell, Count, Error, Event, GridOn, Marks, Next, Span, Step, Target, Text};
+use crate::preview::{Arena, Block, Button, Cell, Count, Error, Event, GridKeys, GridOn, Marks, Next, Span, Step, Target, Text};
 
 const TABLE_GRID: u32 = 20;
 const TRICKS: u32 = 21;
@@ -140,7 +140,7 @@ impl Games {
         let grid = out.block(
             TABLE_GRID,
             0,
-            Block::Grid { on: GridOn::Cells, columns: 3, rows: 3, cells: cells..out.cells.len() as u32, column_labels, row_labels, arrows: 0..0 },
+            Block::Grid { on: GridOn::Cells, keys: GridKeys::Step, columns: 3, rows: 3, cells: cells..out.cells.len() as u32, column_labels, row_labels, arrows: 0..0 },
         );
         let side = out.block(super::SIDE, 0, Block::Split { across: false, children: 0..0, shares: 0..0 });
         let pairs = out.pairs.len() as u32;
@@ -159,7 +159,7 @@ impl Games {
             out.cells.push(Cell::default());
         }
         let column_labels = out.texts([3, 0, 1, 2].map(|i| t.seats[i].as_str()));
-        let auction = out.block(AUCTION, 0, Block::Grid { on: GridOn::Cells, columns: 4, rows, cells: cells..out.cells.len() as u32, column_labels, row_labels: 0..0, arrows: 0..0 });
+        let auction = out.block(AUCTION, 0, Block::Grid { on: GridOn::Cells, keys: GridKeys::Cursor, columns: 4, rows, cells: cells..out.cells.len() as u32, column_labels, row_labels: 0..0, arrows: 0..0 });
         let start = out.buttons.len() as u32;
         let many = self.count().get() > 1;
         // As a game's: Esc back to the table, Page Up and Down the deal before and after.
@@ -188,7 +188,7 @@ impl Games {
     pub(super) fn deal_event(&mut self, event: &Event<'_>) -> Option<Result<Next, Error>> {
         let d = self.deal.as_mut()?;
         let to = match *event {
-            Event::Step(MOVES | TABLE_GRID, Step::By(n)) => (d.step as i64 + n).clamp(0, u32::MAX as i64) as u32,
+            Event::Step(MOVES | TABLE_GRID, Step::By(n)) => (d.step as i64).saturating_add(n).clamp(0, u32::MAX as i64) as u32,
             Event::Step(MOVES | TABLE_GRID, Step::First) => 0,
             Event::Step(MOVES | TABLE_GRID, Step::Last) => u32::MAX,
             Event::Pick(MOVES, Target::Item(s)) => s.min(u32::MAX as u64) as u32,

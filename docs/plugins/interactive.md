@@ -299,8 +299,13 @@ Picking is how any thing in a view is acted on, and it works the same for every 
    pressed Esc; the plugin then answers with the view before the pick.
 
 An option of a question may name a symbol (`chess:wQ`); Coxswain draws it as in the grid. A Go
-move is one pick: the target is the point itself. In the terminal app a grid has a cursor; the
-arrows move it while the grid has the focus, Tab moves the focus between blocks, and Enter picks.
+move is one pick: the target is the point itself. A grid says what its arrow keys do
+(`grid-keys`). With `cursor` a grid has a cursor: the arrows move it while the grid has the
+focus, and Enter picks. With `step` the arrows walk the session's line, as a game's board has
+them: ← → step back and on, Home and End go to the ends, ↑ ↓ ask for another variation
+(`step.aside`). No cursor is drawn, and a click still picks a cell. A session with a play or
+place mode switches its grid to `cursor` with a button of its own, and back. Tab moves the focus
+between blocks in both.
 
 The plugin decides what can be picked and what is allowed, every time. Coxswain only draws.
 
@@ -506,7 +511,7 @@ pub enum Block {                              // ranges index the arena's vector
     Picture { width: u32, height: u32, source: PictureSource, alt: u32, regions: Range<u32> },
     Pager { pages: Count, current: u64 },
     Timeline { steps: Count, current: u64 },
-    Grid { on: GridOn, columns: u32, rows: u32, cells: Range<u32>, labels: Range<u32>, arrows: Range<u32> },
+    Grid { on: GridOn, keys: GridKeys, columns: u32, rows: u32, cells: Range<u32>, labels: Range<u32>, arrows: Range<u32> },
     Buttons { buttons: Range<u32> },
     Choice { id: u32, label: u32, options: Range<u32>, chosen: u32 },
     Media { file: u32, range: Range<u64>, mime: u32, alt: u32 },
@@ -524,7 +529,7 @@ pub enum Event<'e> {
 pub enum Next { View, Same, Propose(Proposal), PickFile(String), Reply(String) }
 ```
 
-`Files`, `Offer`, `Kind`, `Count`, `Target`, `Step`, `Want`, `Span`, `Marks`, `GridOn`,
+`Files`, `Offer`, `Kind`, `Count`, `Target`, `Step`, `Want`, `Span`, `Marks`, `GridOn`, `GridKeys`,
 `PictureSource`, `Head`, `Proposal` and `Error` mirror the `.wit` types of the same names; the
 smaller vectors (regions, buttons, arrows, children, shares, files served) sit in the arena
 beside the ones shown. `Files` hands out readers by number, over a file, an archive member or a

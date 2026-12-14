@@ -15,7 +15,7 @@ mod host;
 pub mod place;
 
 pub use arena::{
-    Arena, Arrow, Ask, Block, Button, Cell, Got, GridOn, Head, Marks, Node, PictureSource, Placed,
+    Arena, Arrow, Ask, Block, Button, Cell, Got, GridKeys, GridOn, Head, Marks, Node, PictureSource, Placed,
     Region, Role, Span, Text, Tint,
 };
 pub use files::{Files, Reader, Source};
@@ -145,6 +145,10 @@ pub enum Step {
     By(i64),
     First,
     Last,
+    /// Sideways, to another line at the same place (a game's other variation of the move
+    /// shown); negative is up. A grid with [`GridKeys::Step`] sends it; pagers and timelines
+    /// ignore it.
+    Aside(i64),
 }
 
 /// A user event. Block numbers are block ids.

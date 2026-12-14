@@ -259,9 +259,19 @@ interface types {
     points,
   }
 
+  /// What a grid's arrow keys do while it has the focus: move a cell cursor that enter picks
+  /// (cursor), or walk the session's line as a game's board does (step: left and right
+  /// `step.by(-1)` and `by(1)`, home and end `first` and `last`, up and down `aside(-1)` and
+  /// `aside(1)`; no cursor drawn, a click still picks a cell).
+  enum grid-keys {
+    cursor,
+    step,
+  }
+
   /// A grid: a board, a calendar, a puzzle, a seating plan. Sent whole: at most 64 x 64.
   record grid-block {
     on: grid-on,
+    keys: grid-keys,
     columns: u32,
     rows: u32,
     /// Row by row from the top left, `columns` x `rows` of them.
@@ -467,6 +477,8 @@ interface types {
     by(s64),
     first,
     last,
+    /// Sideways, to another line at the same place (another variation); negative is up.
+    aside(s64),
   }
 
   variant event {

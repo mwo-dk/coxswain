@@ -6,7 +6,7 @@
 //! so a wrong view draws less, never panics.
 
 use coxswain_core::preview::{
-    self as p, Arena, Block, Count, Error, Event, Files, GridOn, Host, Kind, Next, Offer, PictureSource, Preview, Session, Step,
+    self as p, Arena, Block, Count, Error, Event, Files, GridKeys, GridOn, Host, Kind, Next, Offer, PictureSource, Preview, Session, Step,
     Stop, Target, Text, Want,
 };
 use coxswain_core::config::Key;
@@ -231,12 +231,12 @@ impl Out<'_, '_> {
             Block::Pager { .. } if self.page => Value::Null,
             Block::Pager { pages, current } => json!({ "type": "pager", "count": count(*pages), "current": current }),
             Block::Timeline { steps, current } => json!({ "type": "timeline", "count": count(*steps), "current": current }),
-            Block::Grid { on, columns, rows, cells, column_labels, row_labels, arrows } => {
+            Block::Grid { on, keys, columns, rows, cells, column_labels, row_labels, arrows } => {
                 let (columns, rows) = (*columns.min(&64), *rows.min(&64));
                 let cells: Vec<Value> = part(&a.cells, cells).iter().take((columns * rows).min(MAX_CELLS) as usize).map(|c| json!([self.text(&c.symbol), c.marks.0, tint(c.tint)])).collect();
                 let labels = |r: &Range<u32>, n: u32| if r.len() == n as usize { self.texts(r) } else { vec![] };
                 json!({
-                    "type": "grid", "points": *on == GridOn::Points, "columns": columns, "rows": rows, "cells": cells,
+                    "type": "grid", "points": *on == GridOn::Points, "steps": *keys == GridKeys::Step, "columns": columns, "rows": rows, "cells": cells,
                     "column_labels": labels(column_labels, columns), "row_labels": labels(row_labels, rows),
                     "arrows": part(&a.arrows, arrows).iter().take(MAX_WHOLE).filter(|w| w.from.0.max(w.to.0) < columns && w.from.1.max(w.to.1) < rows).map(|w| json!([w.from.0, w.from.1, w.to.0, w.to.1, tint(w.tint)])).collect::<Vec<_>>(),
                 })
@@ -385,6 +385,7 @@ pub enum Move {
     By(i64),
     First,
     Last,
+    Aside(i64),
 }
 
 /// An event from the page (`preview::Event`, owned), or `view` (the view again: after a stale
@@ -535,6 +536,7 @@ fn event(ev: &Ev) -> Event<'_> {
                 Move::By(n) => Step::By(*n),
                 Move::First => Step::First,
                 Move::Last => Step::Last,
+                Move::Aside(n) => Step::Aside(*n),
             },
         ),
         Ev::Sort(b, c, d) => Event::Sort(*b, *c, *d),
@@ -654,7 +656,7 @@ mod tests {
             out.block(1, 0, Block::Note { lines: note..note + 1 });
             out.block(2, 3, Block::Timeline { steps: Count::Exact(10), current: self.at });
             out.cells.extend([Cell { symbol: "chess:wN".into(), marks: Marks::SELECTED, tint: p::Tint::Green }, Cell::default()]);
-            out.block(3, 0, Block::Grid { on: GridOn::Cells, columns: 1, rows: 1, cells: 0..2, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 });
+            out.block(3, 0, Block::Grid { on: GridOn::Cells, keys: GridKeys::Cursor, columns: 1, rows: 1, cells: 0..2, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 });
             out.buttons.push(Button { id: "go".into(), label: "Go".into(), key: "Left".into(), enabled: true, prompt: "".into() });
             out.block(4, 0, Block::Buttons { buttons: 0..1 });
             let mime = out.text("image/svg+xml");
@@ -765,7 +767,7 @@ mod tests {
         a.children.extend([1, 2]);
         a.block(0, 0, Block::Split { across: true, children: 0..2, shares: 0..0 });
         a.block(1, 0, Block::Table { columns: cols, rows: Count::Exact(3), sorted: None, query: true });
-        a.block(2, 0, Block::Grid { on: GridOn::Cells, columns: 2, rows: 2, cells: 0..0, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 });
+        a.block(2, 0, Block::Grid { on: GridOn::Cells, keys: GridKeys::Cursor, columns: 2, rows: 2, cells: 0..0, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 });
         let v = Out { a: &a, built_in: false, page: false, ranges: &mut ranges, files: &files }.view();
         assert_eq!(v["blocks"][1]["free"], json!(["g", "l", "w", "p"]));
         assert_eq!(v["blocks"][2]["free"], json!(preview_keys::SCOPED));

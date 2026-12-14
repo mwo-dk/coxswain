@@ -177,6 +177,19 @@ pub enum GridOn {
     Points,
 }
 
+/// What a grid's arrow keys do while it has the focus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GridKeys {
+    /// They move a cell (or point) cursor, and Enter picks it (`Target::Cell`).
+    #[default]
+    Cursor,
+    /// They walk the session's line, as a game's board has them: ← → `Step::By(∓1)`, Home and
+    /// End `Step::First` and `Step::Last`, ↑ ↓ `Step::Aside(∓1)` (another variation). No cursor
+    /// is drawn; a click still picks a cell. A session with a play or place mode switches the
+    /// grid to `Cursor` for it (a button), and back.
+    Step,
+}
+
 /// Where a picture's pixels come from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PictureSource {
@@ -234,8 +247,10 @@ pub enum Block {
     Timeline { steps: Count, current: u64 },
     /// `cells` a range of [`Arena::cells`], row by row; the labels ranges of texts, each empty
     /// or `columns` (`rows`) long; `arrows` a range of [`Arena::arrows`]. At most 64 x 64.
+    /// `keys`: what its arrow keys do.
     Grid {
         on: GridOn,
+        keys: GridKeys,
         columns: u32,
         rows: u32,
         cells: Range<u32>,

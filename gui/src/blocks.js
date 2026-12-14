@@ -30,7 +30,7 @@ export function store() {
 /** What `key` (as `keyString` writes it) does in a block of `type`: the keys every preview in
  *  blocks has, the same as in the terminal app (`coxswain_core::preview_keys::KEYS`, which F1
  *  lists). Null when the preview leaves the key to a button or the app. */
-export function keyAct(type, key) {
+export function keyAct(type, key, steps = false) {
   if (key === "Tab") return { focus: 1 };
   if (key === "Shift+Tab") return { focus: -1 };
   if (key === "Enter") return "pick";
@@ -45,6 +45,8 @@ export function keyAct(type, key) {
     if ((type === "table" || type === "text") && (key === "n" || key === "Shift+N")) return { hit: key === "n" ? 1 : -1 };
     return null;
   }
+  // A board that steps (`GridKeys::Step`): the arrows walk the game, ↑ ↓ to another variation.
+  if (type === "grid" && steps) return { Left: { step: { by: -1 } }, Right: { step: { by: 1 } }, Up: { step: { aside: -1 } }, Down: { step: { aside: 1 } }, Home: { step: "first" }, End: { step: "last" } }[key] ?? null;
   if (type === "grid") return { Left: { move: [-1, 0] }, Right: { move: [1, 0] }, Up: { move: [0, -1] }, Down: { move: [0, 1] } }[key] ?? null;
   if (type === "pager" || type === "timeline") {
     const page = type === "timeline" ? 10 : 1;

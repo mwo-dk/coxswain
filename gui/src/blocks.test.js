@@ -13,6 +13,10 @@ test("only the chunks around the screen are fetched, once", () => {
 
 test("keys follow the focused block, as in the terminal app", () => {
   assert.deepEqual(keyAct("grid", "Left"), { move: [-1, 0] });
+  // A board that steps walks the game; ↑ ↓ go to another variation.
+  assert.deepEqual(keyAct("grid", "Left", true), { step: { by: -1 } });
+  assert.deepEqual(keyAct("grid", "Down", true), { step: { aside: 1 } });
+  assert.deepEqual(keyAct("grid", "End", true), { step: "last" });
   assert.deepEqual(keyAct("tree", "Down"), { move: [0, 1] });
   assert.deepEqual(keyAct("tree", "Right"), { open: true });
   assert.equal(keyAct("table", "Right"), null);

@@ -512,6 +512,9 @@ pub enum PreviewRun {
     /// A key of the preview's own, as if typed in it, with the app's action it is (F1's "This
     /// preview", Shift+F10).
     Key(Key, Option<Action>),
+    /// A key line of F1's "This preview": the key as the focused block has it, never a button
+    /// that shares it (`blocks::Viewer::own_key`).
+    Own(Key),
     /// Open again, after a cap stopped the session.
     OpenAgain,
     /// F1 → Features, at previews in blocks.
@@ -2481,7 +2484,7 @@ impl App {
         let first = k.split_whitespace().next().unwrap_or_default();
         let first = if first.len() == 1 { first.to_lowercase() } else { first.to_string() };
         let run = match first.parse::<Key>() {
-            Ok(key) if !k.starts_with('↑') => MenuRun::Preview(PreviewRun::Key(key, None)),
+            Ok(key) if !k.starts_with('↑') => MenuRun::Preview(PreviewRun::Own(key)),
             _ => MenuRun::Say(what.clone()),
         };
         MenuItem { key: k.to_string(), label: what, run, group }
@@ -5261,6 +5264,13 @@ impl App {
                                 let (k, a) = (*k, *a);
                                 self.preview_key(v, k, a);
                             }
+                            // Only where the focused block uses it: elsewhere a button may have
+                            // the key (a game's s is Save, not Sort).
+                            PreviewRun::Own(k) if v.takes(*k) => {
+                                let k = *k;
+                                self.preview_key(v, k, None);
+                            }
+                            PreviewRun::Own(_) => self.dialog = Some(Dialog::Preview(v)),
                             PreviewRun::Features => {
                                 let filter = t!("feature.blocks.title");
                                 self.features(filter, Some(Box::new(Dialog::Preview(v))));
@@ -6970,6 +6980,15 @@ mod tests {
             let path = path.unwrap_or_else(|| panic!("{what}: none"));
             assert!(path.starts_with(std::env::temp_dir()), "{what}: {}", path.display());
         }
+    }
+
+    /// F1's key lines in a preview run the key as the preview's own (`PreviewRun::Own`), never
+    /// through the buttons: with a game's board focused, S Sort is not Save.
+    #[test]
+    fn this_previews_key_lines_never_press_a_button() {
+        let item = App::key_item("S", "Sort".into(), None);
+        assert!(matches!(item.run, MenuRun::Preview(PreviewRun::Own(k)) if k == Key::new(KeyCode::Char('s'), false, false, false)));
+        assert!(matches!(App::key_item("↑ ↓ ← →", "Move".into(), None).run, MenuRun::Say(_)));
     }
 
     /// Alt Gr letters arrive as Ctrl+Alt from Windows terminals and are typed; Ctrl+Alt with a
