@@ -199,7 +199,8 @@ impl Games {
         // The table has the keys, so → plays the next trick at once.
         out.head.focus = Some((grid, Target::Cell(0, 0)));
         out.head.title = out.make(format_args!("{}", crate::t!("bridge.board_n", "n" => d.game.tag("Board").unwrap_or("?"))));
-        out.head.busy = !self.count_exact() || self.loading.is_some();
+        out.head.busy = self.busy_now();
+        self.drawn_busy.set(out.head.busy);
         // Which deal of how many, as before.
         let n = d.row.saturating_add(1);
         out.head.status = match &self.said {

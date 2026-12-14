@@ -1303,3 +1303,20 @@ fn a_long_game_is_many_lines_of_the_move_text() {
     assert!(lines[1].starts_with(char::is_numeric), "a line starts at a move of White's: {}", lines[1]);
     assert_eq!(lines.concat().matches("Nf3").count(), 75);
 }
+
+/// A tick that ends the wait gives a new view even when nothing else changed: the apps take
+/// `busy` only from a view, and would otherwise tick and say "Reading…" for ever.
+#[test]
+fn the_end_of_a_wait_is_a_new_view() {
+    let (_d, p) = Dir::new("x.pgn", "[Game \"Chinese Chess\"]\n[Red \"Li\"]\n[Black \"Wang\"]\n[Result \"1-0\"]\n[Format \"ICCS\"]\n\n1. h2e2 h9g7 1-0\n");
+    let mut g = open(&p, None);
+    with_view(&g, |a| assert!(!a.head.busy && a.str(&a.head.title) == "Li – Wang", "Red is the first player"));
+    // The index asked again, its answer the same as before.
+    let (tx, rx) = std::sync::mpsc::channel();
+    g.side.index_asking = Some(rx);
+    with_view(&g, |a| assert!(a.head.busy));
+    tx.send(Some((g.side.index.clone().unwrap(), g.side.generation))).unwrap();
+    assert_eq!(g.event(Event::Tick).unwrap(), Next::View);
+    with_view(&g, |a| assert!(!a.head.busy));
+    assert_eq!(g.event(Event::Tick).unwrap(), Next::Same);
+}

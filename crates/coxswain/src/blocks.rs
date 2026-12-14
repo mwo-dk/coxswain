@@ -2448,7 +2448,8 @@ fn side(s: &str) -> Option<bool> {
 }
 
 fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), focused: bool, area: Rect) {
-    let label_w = g.rows.iter().map(|r| r.width()).max().unwrap_or(0).min(4) as u16;
+    // Row labels as wide as they need (a bridge seat with its player), up to a fifth of the room.
+    let label_w = g.rows.iter().map(|r| r.width()).max().unwrap_or(0).min(usize::from(area.width / 5).max(4)) as u16;
     let board = g.cells.iter().any(|(s, _, _)| s.starts_with("chess:") || s.starts_with("draughts:"));
     let x0 = area.x + label_w + u16::from(label_w > 0);
     let y0 = area.y + u16::from(!g.columns.is_empty());
@@ -2465,7 +2466,7 @@ fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), 
     let room = (area.right().saturating_sub(x0) / g.w.max(1) as u16).max(3);
     let cw: u16 = match g.on {
         GridOn::Points => 2,
-        GridOn::Cells => (shown.iter().map(|s| s.width()).max().unwrap_or(1).min(200) as u16 + 2).clamp(3, room),
+        GridOn::Cells => (shown.iter().chain(g.columns.iter()).map(|s| s.width()).max().unwrap_or(1).min(200) as u16 + 2).clamp(3, room),
     };
     let lines_of = |s: &str| -> Vec<String> {
         if g.on == GridOn::Points || s.width() + 2 <= cw as usize {

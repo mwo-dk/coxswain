@@ -249,6 +249,9 @@ pub struct Games {
     table_rev: u32,
     /// The games listed at the last view, and whether listing was done then.
     listed: (u64, bool),
+    /// Whether the view last drawn said busy: a tick that ends it gives a new view, so the apps
+    /// stop ticking and drop their "Reading…".
+    drawn_busy: std::cell::Cell<bool>,
     shown: Option<Shown>,
     /// The timeline's revision, and the line it was given for.
     line_rev: u32,
@@ -901,7 +904,8 @@ impl Games {
         out.shares.extend(if n == 3 { &[5u8, 5, 90][..] } else { &[10u8, 90][..] });
         out.blocks[root as usize].block = Block::Split { across: false, children: kids..kids + n, shares: shares..shares + n };
         out.head.title = Text::Borrowed(self.path.file_name().and_then(|n| n.to_str()).unwrap_or_default());
-        out.head.busy = !self.count_exact() || self.waiting.is_some() || self.loading.is_some() || self.index_busy();
+        out.head.busy = self.busy_now();
+        self.drawn_busy.set(out.head.busy);
         out.head.focus = Some((table, Target::Row(0)));
         out.head.status = self.table_status(out);
     }
@@ -1203,12 +1207,15 @@ impl Games {
             out.head.ask = Some(Ask { question: self.texts.promote.as_str().into(), options });
         }
         let tag = |k: &str| v.tags.iter().find(|(t, _)| t.eq_ignore_ascii_case(k)).map_or("", |(_, v)| v.as_str());
-        out.head.title = out.make(format_args!("{} – {}", tag("White"), tag("Black")));
+        // Xiangqi names its first player Red.
+        let first = if tag("White").is_empty() { tag("Red") } else { tag("White") };
+        out.head.title = out.make(format_args!("{first} – {}", tag("Black")));
         out.head.focus = Some(match pick {
             Some(t) => (t, Target::Row(0)),
             None => (board, Target::Cell(0, 0)),
         });
-        out.head.busy = !self.count_exact() || self.side.engines.busy() || self.finder.busy() || self.loading.is_some() || self.index_busy();
+        out.head.busy = self.busy_now();
+        self.drawn_busy.set(out.head.busy);
         // Which game (or position) of how many, then the engine line stepped through or the
         // review, as before.
         let n = s.row.saturating_add(1);
@@ -1281,6 +1288,20 @@ fn path_of(files: &Files) -> Result<PathBuf, Error> {
     }
 }
 
+impl Games {
+    /// Whether the view shown is still waiting for something: the apps tick while it is.
+    fn busy_now(&self) -> bool {
+        let base = !self.count_exact() || self.loading.is_some();
+        if self.deal.is_some() {
+            base
+        } else if self.shown.is_some() {
+            base || self.side.engines.busy() || self.finder.busy() || self.index_busy()
+        } else {
+            base || self.waiting.is_some() || self.index_busy()
+        }
+    }
+}
+
 impl Preview for Games {
     fn open(files: Files, _kind: &str, offer: &Offer, state: Option<&[u8]>) -> Result<(Self, Kind), Error> {
         let path = path_of(&files)?;
@@ -1315,6 +1336,7 @@ impl Preview for Games {
             order: None,
             table_rev: 0,
             listed: (0, false),
+            drawn_busy: std::cell::Cell::new(false),
             shown: None,
             line_rev: 0,
             line: vec![],
@@ -1709,7 +1731,7 @@ impl Games {
                 let opened = self.settle()? | self.load_tick() | self.query_tick() | self.requery() | self.engine_tick() | self.find_tick() | self.index_tick();
                 let c = self.count();
                 let now = (c.get(), matches!(c, Count::Exact(_)));
-                if now == self.listed && !opened {
+                if now == self.listed && !opened && self.busy_now() == self.drawn_busy.get() {
                     return Ok(Next::Same);
                 }
                 let c = self.count();

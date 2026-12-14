@@ -148,7 +148,7 @@ pub(super) struct Side {
     pub(super) index_asked: Option<Instant>,
     /// `positions::generation` at the last answer: a new index makes the tree and a list cut to
     /// a position again.
-    generation: u64,
+    pub(super) generation: u64,
     pub(super) texts: Texts,
 }
 

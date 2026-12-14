@@ -270,7 +270,8 @@ impl Boards {
                 y += 1;
                 // The river after the fifth rank.
                 if row == 4 && y < area.bottom() {
-                    buf.set_stringn(area.x, y, "│  楚 河  漢 界 │", area.width as usize, ink);
+                    // As wide as a rank: the last point's cell runs one past its line.
+                    buf.set_stringn(area.x, y, "│  楚 河  漢 界 │ ", area.width as usize, ink);
                     y += 1;
                 }
                 continue;

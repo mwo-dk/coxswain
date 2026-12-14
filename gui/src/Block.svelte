@@ -661,6 +661,8 @@
   .text, .bytes, .table, .tree, .timeline, .tabs, .split, .pager { flex: 1; }
   p { margin: 0.2em 0; }
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 0 0.8em; margin: 0; }
+  /* Fields and notes in a share too small for them scroll, never over the part below. */
+  .blk.fields, .blk.note { overflow: auto; }
   dt { color: var(--hidden-fg); }
   dd { margin: 0; overflow-wrap: anywhere; }
   .blk :global(.lines) { flex: 1; overflow: auto; font-family: var(--mono-font); min-height: 4em; }
@@ -684,6 +686,8 @@
   .steps, .buttons { display: flex; gap: 0.4em; align-items: center; flex-wrap: wrap; }
   .page { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
   .grid { --cell: 2.4em; display: grid; width: max-content; border: 1px solid var(--border-fg); }
+  /* The block itself (class "grid" too) is a column as wide as its part, not the grid of cells. */
+  .blk.grid { display: flex; width: auto; border: none; }
   .gridbox.fill { container-type: inline-size; width: 100%; }
   .grid.chess, .grid.draughts, .grid.shogi, .grid.xiangqi { --cell: clamp(1.8em, calc((100cqi - 2.5em) / var(--cols)), 5em); }
   .gcell { all: unset; position: relative; width: var(--cell); height: var(--cell); display: flex; align-items: center; justify-content: center; cursor: pointer; }
