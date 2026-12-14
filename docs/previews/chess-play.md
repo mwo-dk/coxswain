@@ -4,16 +4,21 @@
 
 On any position of a [chess game](chess.md), an EPD or FEN position, or a Polyglot book's board,
 you can **play your own moves**: what would have happened after 15…Qxd7, or a line you want to
-try. Your moves are kept beside the game as **your line**; the file is never changed. **Save as
-new PGN** writes the game up to there with your line into a new file next to it. An installed
-**chess engine** (Stockfish, or any UCI engine) can show its **best lines and evaluation** for the
-position on the board, and **analyse a whole game**: an evaluation bar beside the board, a graph of
-the game under it, and the moves that lose marked `?!`, `?` or `??`, written out as an annotated
-PGN file when you ask. Both apps have it.
+try. A move you play goes into the game's **move tree** as a variation, in this view only; the
+file is never changed. **Save as new PGN** proposes the game up to the move shown as a new file
+next to it. An installed **chess engine** (Stockfish, or any UCI engine) can show its **best lines
+and evaluation** for the position on the board, and **analyse a whole game**: an evaluation bar
+beside the board, a graph of the game, and the moves that lose marked `?!`, `?` or `??`, saved as
+an annotated PGN file when you ask. Both apps have it, in the same view
+([Previews in blocks](blocks.md)).
 
 ![The Opera Game in the desktop app at 15…Nxd7: Engine on, Stockfish 17.1 at depth 20 above the moves with 1–3 step through a line and its three lines numbered 1 to 3; line 1 (mate in two: Qb8+ Nxb8 Rd8#) stepped through to its second move, Nxb8, which is marked and shown on the board, with Line 1, move 2 of 3 under the lines and the buttons Play this line and Back to the game](../screenshots/gui-chess-play.png)
 
+<!-- screenshot: gui-chess-play.png: the Opera Game in the desktop app's games window in blocks at 15…Nxd7, Engine on: the table headed Stockfish 17.1 · depth 20 with its three lines, line 1 (Qb8+ Nxb8 Rd8#) stepped through to Nxb8 on the board, the line under the view Line 1, move 2 of 3, the buttons Line 1 to Line 3, Play this line and Back to the game -->
+
 ![The terminal app in the Opera Game at 15…Nxd7, its pieces drawn in block characters; above the moves Stockfish 17.1 at depth 20 with 1–3 step through a line, its three lines numbered 1 to 3, line 1 (mate in two: Qb8+ Nxb8 Rd8#) stepped through to its second move, Nxb8, marked and shown on the board, and Line 1, move 2 of 3 under the lines with the keys](../screenshots/tui-chess-play.png)
+
+<!-- screenshot: tui-chess-play.png: the terminal app (Classic blue) with the Opera Game full screen in blocks at 15…Nxd7, Engine on: the engine's table with Stockfish 17.1 · depth 20 and three lines, line 1 stepped through to Nxb8 on the board, Line 1, move 2 of 3 on the line under the view, the buttons [1] Line 1 to [3] Line 3, Play this line and Back to the game -->
 
 - [Playing a move](#playing-a-move)
 - [Your line](#your-line)
@@ -31,103 +36,87 @@ PGN file when you ask. Both apps have it.
 ## Playing a move
 
 Open a game, a position or a book as on [Chess games](chess.md#using-it) (**Alt+K**, **F3** in
-the terminal app). Then, from the position on the board:
+the terminal app). Then, from the position on the board, the same in both apps:
 
-| | Desktop app | Terminal app |
+| | Both apps | Desktop app, with the mouse |
 |---|---|---|
-| Play a move | Click a piece of the side to move: it is tinted blue and the squares it can reach get a dot (a ring on a piece it can take). Click one of them | **m** opens *Play a move*: every legal move of the position in place of the moves, the chosen one tinted on the board. Type the start of a move to narrow the list (`Nf3`, `nf`, `e4`, `O-O`; in the notation shown, or as `g1f3`), **←** **→** choose, **Enter** plays, **Esc** closes the list |
-| A pawn reaches the last rank | *Promote to* under the board shows the queen, rook, bishop and knight: click one | Each promotion is a move of the list: `e8=♕`, `e8=♘` … |
-| Put a piece down again | Click it again, or **Esc** | – |
+| Play a move | *Play a move* (**m**) asks for it: type it as SAN or UCI (`Nf3`, `e4`, `O-O`, `g1f3`), **Enter** plays it. Type only its beginning (`N`, `Nf`, `e`) and the legal moves it starts are listed beside the board, their squares lit on it: the only one is played at once, of several **↑** **↓** and **Enter** play one (**Esc** drops the list). *no move fits* when none does | A click on a piece of the side to move: it is marked, and the squares it can reach are marked. A click on one of them plays it. *Play a move* works too, in a field at the button, and a click on a move of the list |
+| A pawn reaches the last rank | *Promote to* asks which piece: **↑** **↓** and **Enter** | A click on the piece |
+| Put a piece down again | – | A click on it again, or on a square it cannot reach; **Esc** on the promotion question |
 
-Only legal moves can be played: castling, en passant and promotion as the rules have them. A
-position where nothing can be played (mate, stalemate) says *No move can be played here: the game
-is over* (**m** in the terminal app).
+Only legal moves can be played: castling, en passant and promotion as the rules have them.
+Moves are played on chess boards only: draughts, xiangqi and shogi games are stepped through.
 
 When the move you play is the one the game goes on with, or one of its variations, Coxswain
-just steps there: no line is made. Any other move starts **your line**.
+just steps there. Any other move is added to the game's move tree as a new variation, and the
+board goes on from it.
 
 ## Your line
 
-Your line is shown under the moves: *Your line, played on from 15…Nxd7:* and its moves, the one
-on the board marked. It is kept until you clear it, open another game or position, or go back to
-the table.
+A move you play joins the move tree where you played it, as a variation in brackets after the
+move it replaces; moves you play after it go on with it. The moves part follows it: it shows
+the line from the start through your moves, and **←** **→** step through it as through the
+game. *Variations*, at the position you played from, lists the game's move and yours, to go
+back and forth between them.
 
-| Key | Desktop app | Terminal app |
-|---|---|---|
-| **→** / **←** | Next / previous move of your line (click the board first) | The same |
-| **→** on the move the line starts from | Into your line again | The same |
-| A click on one of its moves | Shows it | – |
-| **Home**, **End**, **↓**, **↑**, a click on a game move | Back to the game, your line stays | The same, without the click |
-| A move played inside your line | Your line goes on from there: the moves after it are dropped | The same |
-| **c** | Clears your line (also *Clear*) | The same |
-| **s** | *Save as new PGN* | The same |
-| **g**, **w** | Analyse the whole game, save it annotated ([below](#analysing-a-whole-game)) | The same |
+Your moves are kept while the game is open: *Clear* (**c**, shown once you played a move)
+drops them and goes back to the last of the game's own moves on the way; opening another game,
+going back to the table or closing the view drops them too. *Save as new PGN* (**s**) keeps the
+line you are on.
 
-In an EPD or FEN file **→** and **←** step your line while there is one; **c** clears it and they
-step the positions again. In a Polyglot book a move you play is played on the book's board, as a
-click on a book move is, and **←** takes it back.
+In a Polyglot book a move you play is played on the book's board, as a move of the book's table
+is, and **←** on the moves takes it back.
 
 ## Save as new PGN
 
-*Save as new PGN* (**s**) writes a new PGN file in the game file's folder: the game's tags (its
-result made `*`), the game's moves up to the move your line starts from, then your line. The name
-is the game file's with ` line` added, `games line.pgn`, then `games line 2.pgn` and on; no file
-is ever written over, and the game file itself stays as it is. The status line says *Saved as
-games line.pgn, next to this file*; for a game inside an archive it asks where instead
-([below](#a-game-from-inside-an-archive)). A line from an EPD position, or from a game that starts from
-a set-up position, gets the `SetUp` and `FEN` tags, so it opens from the same position.
+*Save as new PGN* (**s**, in **Shift+F10** and **F9** too) makes a new PGN file of the game
+up to the move shown, through the variation it is in: the game's tags, and the moves from the
+start to the move on the board, without the other variations. A game that starts from a set-up
+position (an EPD position too) gets its `SetUp` and `FEN` tags, so the line opens from the same
+position. At the start, with nothing to save, it says *Nothing played yet*; it is not there for
+shogi games. A draughts game is saved as PDN, `games line.pdn`; a xiangqi game with your line
+of tree moves ([Xiangqi](xiangqi.md)) keeps the game up to the move shown and then your line.
 
-The new file is a normal PGN file: **Enter** or **Alt+K** on it shows it in the table, and any chess program
-reads it. When the folder cannot be written to (a read-only disk), the status line
-says *Could not save the line:* and why.
+The file is proposed as a new file beside the games file, as every preview's change is
+([Proposed changes](proposed-edits.md)): Compare shows it, marked *(new file)*, with the
+question *Save this change?*; **F2** or **Ctrl+S** (desktop app: the **Save** button too)
+writes it, **Esc** (**Discard**) writes nothing, and **Ctrl+Z** takes a saved one back. Its
+name is the game file's with ` line` added, `games line.pgn`, then `games line (2).pgn` and on
+(`.pgn`, `.pgn.gz`, `.si4`, `.cbh`,
+`.epd`, `.bin`, `.pdn`, `.kif`, `.csa`, `.pbn` and the other games endings are cut from the
+name); no file is ever written over, and the game file itself stays as it is. The new file is a
+normal PGN file: **Enter** or **Alt+K** on it shows it in the table, and any chess program
+reads it.
 
 ### A game from inside an archive
 
-A game opened from inside an archive is read from the archive (a PGN family file as it is
-unpacked, the others from a copy in the cache), so saving next to the file would leave the new
-one where it can be swept or cannot be written. *Save as new PGN* (**s**) and *Save as
-annotated PGN* (**w**) ask where the file goes instead:
-
-| Choice | Terminal app | Desktop app | Result |
-| --- | --- | --- | --- |
-| Beside the archive (default) | **b** or **Enter** | *Beside games.zip*, then *Save* | `games line.pgn` in the archive's folder, then `games line 2.pgn` and on; never over a file |
-| Another folder | **f**, type the folder (the archive's folder is filled in), **Enter** | *Another folder*, type the folder (the archive's folder is filled in), then *Save* | The same name in that folder |
-| Inside the archive | **i** | *Inside games.zip*, then *Save* | A new entry in the archive's folder that holds the game, under the same names; the archive is rewritten |
-
-![The terminal app after s on a game from chess-club.zip: the status line asks Save where? with b beside chess-club.zip, f another folder, i inside chess-club.zip](../screenshots/tui-chess-save-where.png)
-
-![The terminal app asking for the folder: Folder (Enter saves, Esc cancels) with the archive's folder filled in](../screenshots/tui-chess-save-folder.png)
-
-![The desktop app under the board: Where should the new PGN go? with Beside chess-club.zip, Another folder, Inside chess-club.zip, Save and Cancel](../screenshots/gui-chess-save-where.png)
-
-![The desktop app with Another folder chosen and a relative path typed: Type a full folder path (or one starting with ~), the question still open](../screenshots/gui-chess-save-folder.png)
-
-*Inside the archive* is offered only for an archive Coxswain can write: a zip, 7z or tar, not a
-disk image, a mailbox, an archive split into parts, or an archive inside another. Without it the
-terminal app's question and the desktop app's choices leave it out, and nothing is rewritten.
-A typed folder may start with `~`; an empty or relative one is refused with a message and
-the question stays open. If the archive has gone (deleted or renamed) since the game was opened,
-nothing is saved and the status line says so; a file is never saved into the cache. **Esc** (terminal) or *Cancel* (desktop) saves nothing. The status line names where the file
-went: *Saved as games line.pgn, beside games.zip*, *… in /home/you/chess*, or *… inside
-games.zip*.
+For a game read from inside an archive, Save asks where the new file goes: beside the archive
+(the default, **b** or **Enter** in the terminal app), in another folder you type (**f**), or
+inside the archive (**i**), which is offered only for an archive Coxswain can write (a zip, 7z
+or tar; not a disk image, a mailbox, an archive split into parts, or one inside another). The
+desktop app asks the same with a choice under the difference. The names are the same, and no
+file is ever written over.
 
 ## The engine
 
-**Engine** under the board (desktop) or **a** (both apps) asks the installed chess engine about
-the position on the board, again each time it changes. Above the moves it shows the engine and
-how deep it looked, *Stockfish 17.1 · depth 22*, then its best lines, the best first, each with
-its evaluation from White's side and its moves:
+*Engine* among the buttons (**a**, both apps) asks the installed chess engine about the position
+on the board, again each time it changes. Beside the board, under the game's parts, a table
+shows the engine and how deep it looked in its heading, *Stockfish 17.1 · depth 22*, then its
+best lines, the best first, each with its evaluation from White's side and its moves:
 
-```
-1  +0.35  ♘f3 d5 g3 ♘f6 ♗g2
-2  +0.28  d4 ♘f6 c4 e6
-3  +0.20  e4 c5 ♘f3
-```
+| Stockfish 17.1 · depth 22 | Move |
+|---|---|
+| +0.35 | ♘f3 d5 g3 ♘f6 ♗g2 |
+| +0.28 | d4 ♘f6 c4 e6 |
+| +0.20 | e4 c5 ♘f3 |
 
 `+0.35` is about a third of a pawn better for White, `−1.20` a pawn and more for Black, `#3` White
-mates in three, `#−2` Black mates in two. While it thinks the line says *The engine is thinking…*.
-**b** plays the engine's best move. **1** to **5** step through a line without playing it
-([below](#stepping-through-an-engine-line)). Press **a** (or *Engine*) again to stop asking.
+mates in three, `#−2` Black mates in two. The evaluation also shows in the heading (*White to
+move · +0.35*) and on the bar beside the board. While it thinks, *The engine is thinking…* stands
+there. *Best move* (**b**) plays the engine's best move. *Line 1* to *Line 5* (**1** to **5**, as
+many as it shows) step through a line without playing it ([below](#stepping-through-an-engine-line)).
+*Engine* (**a**) again stops asking. With *Chess engine on* (`[chess] analysis`) the engine is on
+from the start of every view.
 
 **What it needs.** An engine installed on this computer: Coxswain never downloads one and nothing
 is sent anywhere. It talks UCI to the engine over its standard input and output and starts it
@@ -150,7 +139,7 @@ Coxswain runs Stockfish from its own container image, `ghcr.io/mwo-dk/coxswain-s
 terminal app uses it once pulled, or after `podman pull ghcr.io/mwo-dk/coxswain-stockfish:latest`).
 It then runs without network, with a read-only root, no capabilities, bounded memory and no
 folder of yours ([What a container may do](containers.md#what-a-container-may-do)). Until it is
-pulled, the line under the board says so. *Settings → Previews → Preview
+pulled, the line under the view says so. *Settings → Previews → Preview
 tools → Chess engine (Stockfish)* (`[preview.tools] chess_engine = "container"`) uses the image even
 with Stockfish installed, *Installed* (`"local"`) never, *Off* (`"off"`) neither.
 
@@ -211,7 +200,7 @@ gives a deeper answer on a faster one. So that a slow engine or a large number n
 waiting, an engine that has not answered after 60 seconds (after its time and 5 seconds, by time) is
 told to stop and gives its best line so far.
 
-A whole game analysed with **g** has the same three of its own: *Whole-game analysis stops after*
+A whole game analysed with *Analyse game* (**g**) has the same three of its own: *Whole-game analysis stops after*
 (`review_limit`), *Analysis time a move (ms)* (`review_time`), *Whole-game depth* (`review_depth`,
 default `14`) and *Whole-game positions* (`review_nodes`, default `300000`).
 
@@ -262,7 +251,7 @@ computer's logical processors and `Hash` (in MB) to half its memory, or 1 GB in 
 container (which may use 3 GB). The values go to the engine as UCI `setoption` lines on its
 standard input, never through a shell. An option the engine does not list, or a value that does
 not fit, is not sent: Settings lists it under the options with why, and the first analysis of the
-session says *Options for Stockfish not sent: …* on the line under the board.
+session says *Options for Stockfish not sent: …* on the line under the view.
 
 **Strength.** Setting `UCI_Elo` also turns `UCI_LimitStrength` on, unless you set that yourself.
 Stockfish also has `Skill Level`, 0 to 20. Engines that offer neither play at full strength.
@@ -273,61 +262,66 @@ analysis starts the engine afresh. The container Stockfish takes the same option
 
 ## Stepping through an engine line
 
-Each of the engine's lines is numbered, and its heading names the keys of the lines it shows:
-*1–3 step through a line* for three lines, *1 steps through the line* for one (a position with a single legal move,
-or *Engine lines* set to 1, leaves one). A number with no line, such as **2** when the engine
-shows one, says *The engine has only 1 line here* in the status line. To see
-where a line leads without playing it, as you would step through a variation of the game:
+Each of the engine's lines is a row of its table, and has a button of its own, *Line 1* to
+*Line 5* (**1** to **5**), one for each line the engine shows (*Engine lines* sets how many). To
+see where a line leads without playing it, as you would step through a variation of the game:
 
-| | Desktop app | Terminal app |
+| | Both apps | Desktop app, with the mouse |
 |---|---|---|
-| Show a line, at its first move | **1** to **5** (click the board first), or a click on its number | **1** to **5** |
-| Show a line up to one of its moves | A click on that move | **1** to **5**, then **→** |
-| Next / previous move of the line | **→** / **←** | The same |
-| Back to the game | **Esc**, **←** on the line's first move, or *Back to the game* | **Esc**, or **←** on the line's first move |
-| Play the line up to the move shown | **Enter**, or *Play this line* | **Enter** |
-| Another line | Its number | The same |
+| Show a line, at its first move | *Line 1* … *Line 5* (**1** … **5**), or **Enter** on its row of the table | A double-click on its row |
+| Next / previous move of the line | **→** / **←** on the moves, **Home** / **End** its first / last move | **◀ ▶** on the moves |
+| Play the line up to the move shown | *Play this line*, or **Enter** on the board | A click on it |
+| Back to the game | *Back to the game*, *Games*, **Esc**, or **←** on the line's first move | A click on it |
+| Another line | Its button or its row | The same |
+
+*Play this line* and *Back to the game* show among the buttons while a line is shown (also in
+**Shift+F10** and **F9**); **Enter** on the board plays the line, as before. **Esc** goes back to the game, as *Games* does
+while a line is shown, and from the game to the table.
 
 <picture><source media="(prefers-reduced-motion: reduce)" srcset="../screenshots/gui-chess-engine-line.png"><img src="../screenshots/gui-chess-engine-line.gif" alt="The Opera Game in the desktop app at 15...Nxd7 with Stockfish's three lines: 1 shows the first line's first move on the board, the right arrow steps on to the mate, Esc goes back to the game; then 2 shows the second line and the right arrow steps through three of its moves, the line's moves lit as they are shown, and Esc goes back"></picture>
 
-What you see: the board shows the line's position with its last move tinted, and the line's
-evaluation stands beside the board. In the list of lines, the line's moves up to the one shown
-are lit, that move is marked as the game's move shown is, the rest stays grey, and under the
-lines *Line 2, move 3 of 8* says where you are, with the keys. The game's moves and your line stay
-where they were, and the engine stays on the game's position: it is not asked about the line's
-positions, so the lines do not change under you while you step through one.
+<!-- screenshot: gui-chess-engine-line.gif: the Opera Game in the desktop app's games window in blocks at 15…Nxd7 with Stockfish's three lines: 1 shows line 1's first move on the board, the right arrow on the moves steps on to the mate, Back to the game; then 2 and three steps of line 2, the line under the view saying Line 2, move 3 of 8; and its first frame as gui-chess-engine-line.png -->
 
-**Playing the line** (**Enter**) plays its moves up to the one shown as if you had played them
-on the board: where they are the game's own moves, the game steps on; from the first move that
-is not, they become [your line](#your-line). A piece moved on the board while a line is shown
-(**m** in the terminal app) is played after the line up to there, in the same way.
+What you see: the board shows the line's position with its last move marked, and the line's
+evaluation stands in the heading and on the bar. The line under the view says where you are:
+*Line 2, move 3 of 8*, with what steps it and what plays it. The game's moves stay where they
+were, and the engine stays on the game's position: it is not asked about the line's positions,
+so the lines do not change under you while you step through one.
 
-**f** and **n** (flip, notation) keep the line shown; any other key, or a click on a game move,
-goes back to the game first and then does what it does there. So does anything that changes the
-game's position. Without the engine on, or before it has answered, **1** to **5** say *The engine
-has no move for this position yet*.
+**Playing the line** (*Play this line*) plays its moves up to the one shown as if you had played
+them on the board: where they are the game's own moves, the game steps on; from the first move
+that is not, they join the move tree as [your line](#your-line).
+
+*Notation*, *Flip* and a piece picked without a move played keep the line shown. Anything that
+changes the game's position (a move, another step, another game) goes back to the game first. Before the engine has answered there are no line
+buttons, and *Best move* says *The engine has no move for this position yet*.
 
 ## Analysing a whole game
 
-**Analyse game** under the board (desktop) or **g** (both apps) has the engine evaluate every
-position of the game's main line, one after another in the background, for *Analysis time a move*
-(half a second unless set): a game of 40 moves takes about 40 seconds. You can step through the
-game, play on or open the engine meanwhile; *Analysing the game: 12 of 40 moves* says how far it
-is. **g** again (the button says *Stop* while it runs) stops it; what is done so far stays.
+*Analyse game* among the buttons (**g**, also in **Shift+F10** and **F9**) has the
+engine evaluate every position of the game's main line, one after another in the background,
+for *Analysis time a move* (half a second unless set): a game of 40 moves takes about 40
+seconds. It is there for a game of a games file, not for an EPD position or a book. You can step
+through the game, play on or open the engine meanwhile; *Analysing the game: 12 of 40 moves* on
+the line under the view says how far it is. The button says *Stop* while it runs and stops it;
+what is done so far stays.
 
-What it shows:
+What it shows, the same in both apps (the terminal app draws the pictures in half blocks):
 
-| | Desktop app | Terminal app |
-|---|---|---|
-| The evaluation of the position on the board | A bar beside the board, White's share from the bottom (from the top when flipped), and `+0.35` under the board | `+0.35` and a bar of `█` under the board |
-| The game | A graph under the board: White's share after each move, the move on the board marked by a line, a tick under each marked move. A click on the graph goes to that move | A row of `▁▂▃▅▇` under the board, one a move, the one on the board highlighted |
-| The marks | `?!`, `?`, `??` and `!?` after the moves, in yellow, orange, red and blue | The same marks after the moves |
-| When it is done | *Stockfish 17.1: the game analysed, 5 moves marked* | The same |
+| | |
+|---|---|
+| The evaluation of the position on the board | The bar beside the board, White's share from the bottom (from the top when flipped), and the evaluation in the heading: *White to move · +0.35* |
+| The move shown | Under the game's parts: its evaluation, its mark and the engine's best line there: *+1.20 ? ♘xe5 dxe5* |
+| The game | A graph: White's share after each move (light below, dark above), the move on the board marked by a line, and each marked move a tick at the bottom: red for `??`, orange for `?`, yellow for `?!`. Each point goes to its move: a click (desktop app), or **Tab** to the graph, **←** **→** to the point (its move and evaluation show under it) and **Enter** |
+| Every move | A table of the analysed moves, each with its evaluation and its mark; **Enter** on a row (desktop app: a double-click) goes to that move |
+| The marks | `?!`, `?`, `??` and `!?` after the moves in the move tree |
+| When it is done | *Stockfish 17.1: the game analysed, 5 moves marked* on the line under the view |
 
-The bar and the `+0.35` show the game's analysis when there is one; else the engine's evaluation
-of the position on the board, when it has one; else the evaluation the game itself gives after
-the move, in a `[%eval 1.50]` comment (a ChessBase database's annotations, a lichess export). So
-a game that comes with its evaluations shows them as you step through it, with no engine.
+The bar and the evaluation show the game's analysis when there is one; else the engine's
+evaluation of the position on the board, when it has one; else the evaluation the game itself
+gives after the move, in a `[%eval 1.50]` comment (a ChessBase database's annotations, a lichess
+export). So a game that comes with its evaluations shows them as you step through it, with no
+engine.
 
 **How a move is marked.** By how much it lowers the engine's evaluation for the side that played
 it, from the position before to the position after, each counted up to ten pawns either way (so
@@ -347,27 +341,33 @@ it. A mate counts as more than ten pawns, a nearer one more than one further off
 folder (`chess/` under it), as long as the engine, *Analysis time a move* and the moves are the
 same. Another engine or time analyses it again.
 
-**Save as annotated PGN** (**w**, shown once there is an analysis) writes a new file next to the
-game file, `games annotated.pgn` (then `games annotated 2.pgn` …), never over a file: the game
-with its tags (`Annotator` set to the engine), its moves, variations and comments as they are, and
-on each analysed move its mark as a NAG, its evaluation as `{[%eval 0.35]}`, and for a move marked
-`?!`, `?` or `??` the engine's line as a variation. Other chess programs (Lichess, Scid, ChessBase)
-show the evaluations and marks from it.
+**Save as annotated PGN** (**w**, among the buttons of a game of a games file) works once a
+move is analysed, while the analysis still runs too, as before; before that it says *Analyse
+the game first (g)*. It proposes a
+new file next to the game file, shown and saved as *Save as new PGN*'s is,
+`games annotated.pgn` (then `games annotated (2).pgn` …), never over a file: the game with its tags (`Annotator` set to the engine),
+its moves, variations and comments as they are, and on each analysed move its mark as a NAG, its
+evaluation as `{[%eval 0.35]}`, and for a move marked `?!`, `?` or `??` the engine's line as a
+variation. Other chess programs (Lichess, Scid, ChessBase) show the evaluations and marks from it.
 
 ![The Opera Game analysed in the desktop app, at 15.Bxd7+: the evaluation bar beside the board almost all white, +8.72 under the board, the graph of the game below with the line at this move and ticks under the eight marked moves, the marks ?!, ? and ?? after the moves, Analyse game and Save as annotated PGN under the board, Stockfish 17.1: the game analysed, 8 moves marked](../screenshots/gui-chess-review.png)
 
+<!-- screenshot: gui-chess-review.png: the Opera Game analysed in the desktop app's games window in blocks at 15.Bxd7+: the evaluation bar almost all white, White to move · +8.72 in the heading, the graph with the line at this move, the table of analysed moves with their marks, ?!, ? and ?? in the move tree, Analyse game and Save as annotated PGN among the buttons, Stockfish 17.1: the game analysed, 8 moves marked on the line under it -->
+
 ![The same in the terminal app, its pieces in block characters: +8.89 and the bar under the board, the row of bars for the game below it with this move highlighted, the marks after the moves, Stockfish 17.1: the game analysed, 9 moves marked above them](../screenshots/tui-chess-review.png)
+
+<!-- screenshot: tui-chess-review.png: the same in the terminal app (Classic blue) full screen in blocks: the bar and the graph in half blocks, the heading with the evaluation, the table of analysed moves, the marks in the move tree, Stockfish 17.1: the game analysed, 9 moves marked on the line under it -->
 
 ## Positions remembered
 
 Each position the engine analyses, on the board (**a** or *Engine*) or as part of a whole game
-(**g** or *Analyse game*), is kept in Coxswain's cache folder, in `chess/positions/` under it,
+(*Analyse game*, **g**), is kept in Coxswain's cache folder, in `chess/positions/` under it,
 with the engine and its settings. Both apps share it.
 
 - **Stepping back** to a position the engine has seen shows its lines at once, with the same
   engine name and depth as before; the engine is not asked again.
 - **A reviewed game:** each position the game review analysed shows its evaluation and best line
-  in the engine pane at once, marked *from the game review, looking deeper…* after the engine's
+  in the engine's table at once, marked *from the game review, looking deeper…* after the engine's
   name and depth. Meanwhile the engine looks at the position with your live settings, and its
   answer replaces the review's when it comes. The next visit shows that answer at once.
 - **Another game through the same positions** (the same opening) is not analysed again for them,
@@ -417,35 +417,34 @@ review_depth = 16
 Threads = 2
 ```
 
-**a** in the view turns the engine on or off for now; *Chess engine on* sets what a view starts
-with.
+*Engine* (**a**) in the view turns the engine on or off for now; *Chess engine on* sets what a
+view starts with.
 
 ## Questions
 
 #### Where does Save as new PGN put a game from an archive?
 
-It asks. In the terminal app press **b** (or **Enter**) for beside the archive, **f** for another folder, **i** for inside
-the archive; in the desktop app pick one of the choices that appear and press *Save*. Beside the
-archive is the default, and no file is ever written over. Inside the archive is offered only
-when the archive can be written ([the choices](#a-game-from-inside-an-archive)).
+It asks, when you save the line shown: beside the archive (the default), in another folder, or
+inside the archive when the archive can be written. No file is ever written over
+([A game from inside an archive](#a-game-from-inside-an-archive)).
 
 #### Does playing a move change my PGN file?
 
-No. Your line is kept in the view only, and goes when you open another game or go back to the
-table. *Save as new PGN* (**s**) writes it, with the game up to there, into a new file next to the
-game file; the game file is never written to.
+No. Your moves join the move tree in the view only, and go when you open another game or go
+back to the table. *Save as new PGN* (**s**) proposes the game up to the move shown as a new
+file next to the game file; the game file is never written to.
 
 #### Why does it say no chess engine was found?
 
 Coxswain uses an engine installed on this computer and never downloads one. Install Stockfish
-(the line under the board names the command for your system), or choose another in *Settings →
+(the line under the view names the command for your system), or choose another in *Settings →
 Games → Chess engines*, which shows each known engine's install line. When it is installed
 outside your PATH, name its path in *Chess engine*.
 
 #### I downloaded Stockfish into my Downloads folder: why is it not used?
 
 Coxswain never looks for an engine in your Downloads folder, on any system: whatever lands there
-would run as the engine without you choosing it. Until one is found, the line under the board says
+would run as the engine without you choosing it. Until one is found, the line under the view says
 *No chess engine found* and names *Settings → Games → Chess engine*. Move the program to a
 folder on your PATH (on Windows it is then found under its long name too,
 `stockfish-windows-x86-64-avx2.exe`), or type its path in *Settings → Games → Chess engine*
@@ -453,9 +452,8 @@ folder on your PATH (on Windows it is then found under its long name too,
 
 #### How do I play a move in the terminal app?
 
-**m** opens *Play a move* with every legal move of the position. Type the start of one (`Nf3`,
-`e4`, `O-O`) until it is chosen, or choose with **←** **→**, then **Enter**. The chosen move is
-tinted on the board before you play it.
+Press **m** (*Play a move*), type the move (`Nf3`, `e4`, `O-O`, or `g1f3`) and press **Enter**.
+On the board the arrows step through the game, as they always have.
 
 #### Why did my move not start a line?
 
@@ -464,15 +462,15 @@ instead. Play another move to start your line.
 
 #### How do I look through one of the engine's lines without playing it?
 
-Press **1** to **5** for that line (in the desktop app click the board first, or click one of the
-line's moves). The board shows it while the game stays where it is; **→** **←** step through it,
-**Enter** plays it up to the move shown, **Esc** goes back to the game. See
+Press *Line 1* to *Line 5* (**1** to **5**) for that line, or **Enter** on its row of the engine's
+table. The board shows it while the game stays where it is; **→** **←** on the moves step through
+it, *Play this line* plays it up to the move shown, *Back to the game* goes back. See
 [Stepping through an engine line](#stepping-through-an-engine-line).
 
 #### Does the engine think about the line I am stepping through?
 
 No. It stays on the game's position, so its lines stay as they are while you step through one.
-The evaluation beside the board is the line's own. Back at the game, or once a line is played,
+The evaluation in the heading and on the bar is the line's own. Back at the game, or once a line is played,
 the engine is asked about the new position as usual.
 
 #### How strong is the engine, and can I make it think longer?
@@ -491,7 +489,7 @@ strength.
 #### Does Settings run the engines it lists?
 
 No. It only looks whether each program is there. An engine runs when you press *Test engine*, and
-when the chess view asks it about a position.
+when the games view asks it about a position.
 
 #### How do I use Leela Chess Zero?
 
@@ -509,8 +507,8 @@ set for one engine is never sent to another.
 
 #### Can I play a game against the engine?
 
-Not as a game with a clock: play your move, then **b** plays the engine's best reply, and so on.
-Your line holds the game, and *Save as new PGN* keeps it.
+Not as a game with a clock: play your move, then *Best move* (**b**) plays the engine's best
+reply, and so on. The move tree holds the game as your line, and *Save as new PGN* keeps it.
 
 #### How are the ?, ?? and ?! marks decided?
 
@@ -525,9 +523,9 @@ with the engine and its settings, so it shows at once with the depth it had then
 ([Positions remembered](#positions-remembered)). To have it think again, change a setting (a longer
 *Engine time*, say: that is another analysis), or clear `chess/` in *Settings → Disk use*.
 
-#### Why does the engine pane say *from the game review, looking deeper…*?
+#### Why does the engine's table say *from the game review, looking deeper…*?
 
-The game was analysed as a whole (**g**), so the review's evaluation and best line for this
+The game was analysed as a whole (*Analyse game*, **g**), so the review's evaluation and best line for this
 position show at once. The review thinks for *Analysis time a move* (half a second unless set) and
 asks for two lines; the live analysis meanwhile thinks with your *Engine* settings, and its lines
 replace the review's when they come.

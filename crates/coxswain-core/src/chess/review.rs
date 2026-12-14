@@ -247,12 +247,12 @@ fn run(program: &Program, chess: &ChessConfig, game: &Game, plies: &[u32], share
                 a
             }
         };
-        let b = super::play::board(&fen).ok_or_else(|| std::io::Error::other("no position"))?;
-        let white = b.side_to_move() == cozy_chess::Color::White;
+        let b = super::pgn::board(&super::pgn::full_fen(&fen)).ok_or_else(|| std::io::Error::other(crate::t!("chess.engine_no_position")))?;
+        let white = b.side_to_move() == rules_chess::Color::White;
         let v = match a.lines.first().and_then(|l| score(l.cp, l.mate)) {
             Some(v) => v,
             // No move: mated (lost for the side to move) or stalemate.
-            None if !b.checkers().is_empty() => if white { -(CAP + 100) } else { CAP + 100 },
+            None if b.is_check() => if white { -(CAP + 100) } else { CAP + 100 },
             None => 0,
         };
         let gap = match (a.lines.first().and_then(|l| score(l.cp, l.mate)), a.lines.get(1).and_then(|l| score(l.cp, l.mate))) {

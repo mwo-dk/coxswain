@@ -1017,7 +1017,7 @@ impl Preview for BomPreview {
                 key,
                 enabled: true,
                 prompt: "".into(),
-                tip: "".into(),
+                ..Default::default()
             });
         }
         if out.buttons.len() as u32 > start {
@@ -1062,7 +1062,7 @@ impl Preview for BomPreview {
                 key: key.into(),
                 enabled,
                 prompt,
-                tip: "".into(),
+                ..Default::default()
             });
         }
         push(out, "kind", kind, "k", true, String::new());
@@ -1354,7 +1354,7 @@ impl Preview for BomPreview {
                 key: "".into(),
                 enabled: true,
                 prompt: "".into(),
-                tip: "".into(),
+                ..Default::default()
             });
         }
         let buttons = start..out.buttons.len() as u32;

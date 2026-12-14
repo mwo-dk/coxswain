@@ -171,8 +171,6 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         Some(Dialog::Edit { e, .. }) => e.draw(f, &theme),
         Some(Dialog::Compare(v)) => v.draw(f, &theme),
         #[cfg(feature = "games")]
-        Some(Dialog::Chess(v)) => v.draw(f, &theme),
-        #[cfg(feature = "games")]
         Some(Dialog::Go(v)) => v.draw(f, &theme),
         Some(Dialog::Space(v)) => v.draw(f, &theme),
         Some(Dialog::Preview(v)) => v.draw(f, &theme),
@@ -937,7 +935,7 @@ fn dialog(f: &mut Frame, app: &mut App) {
         Dialog::Search { .. } => search(f, app, full),
         Dialog::GitConfig(_) | Dialog::Replace(_) | Dialog::Attrs(_) | Dialog::Sync(_) | Dialog::View { .. } | Dialog::Edit { .. } | Dialog::Compare(_) | Dialog::Space(_) | Dialog::Settings(_) | Dialog::Guide(_) | Dialog::Preview(_) => {}
         #[cfg(feature = "games")]
-        Dialog::Chess(_) | Dialog::Go(_) => {}
+        Dialog::Go(_) => {}
     }
 }
 

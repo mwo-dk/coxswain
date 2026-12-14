@@ -201,13 +201,13 @@ whole. Large ones come as a size and an id, and Coxswain fetches what is on scre
 | `fields` | Name and value pairs: a header, a file's facts | Whole | |
 | `text` | Lines of styled text, or code Coxswain highlights with its own grammars | Count | Line range |
 | `bytes` | Bytes of a file handed in (or a range of it), which Coxswain reads and draws as hex | File and range | Byte range |
-| `table` | Columns; rows by range; sorting and a query are events | Columns and row count | Row range |
+| `table` | Columns; rows by range; sorting and a query are events, and the query now (shown in its box, so a filter set before stays in view) | Columns and row count | Row range |
 | `tree` | A tree or a list, with columns; children by parent and range; sortable | Columns and root count | Parent and range |
 | `picture` | Tiles the plugin makes (each a picture: PNG, JPEG, GIF or WebP), or a range of a file Coxswain decodes (JPEG, PNG, WebP, GIF with its animation, AVIF; SVG from trusted code); regions with tooltips that can be picked | Size, alt text, regions | Tile (level, column, row) |
 | `pager` | Numbered pages, one shown: PDF pages, slides, comic pages | Page count, current | Page, as a view of its own (no pager inside it) |
 | `timeline` | Numbered steps with labels, one current: moves, events, versions | Step count, current | Label range |
 | `grid` | Things in cells or on points, each a symbol with marks; edge labels; arrows | Whole (at most 64 x 64) | |
-| `buttons` | Actions with labels, suggested keys, an optional prompt for a typed line, and an optional tip (a tooltip in the desktop app, the status line and F1's list in the terminal app) | Whole | |
+| `buttons` | Actions with labels, suggested keys, an optional prompt for a typed line with the line it starts with (the value now), and an optional tip that says what it does (a tooltip in the desktop app, the status line and F1's list in the terminal app) | Whole | |
 | `choice` | One of several options | Whole | |
 | `media` | A range of a file the app's own viewer or player shows: sound, video, PDF, a font's sample | File, range, media type | Byte range, read by Coxswain |
 | `tabs`, `split` | Containers | Whole | |
@@ -227,9 +227,15 @@ its things sit in cells (chess, a calendar) or on the points where lines cross (
 
 **Nothing a plugin offers is hidden.** Every button is also in the action menu (Shift+F10) and in
 F9's command list while its preview has the focus, with the plugin's name before its label, so it
-cannot pass for one of Coxswain's own commands. A key a plugin suggests is used only when it is
-free in the preview; it is shown beside the label and in a "This preview" part of F1, which lists
-the session's buttons and keys (F1's own texts stay fixed locale keys).
+cannot pass for one of Coxswain's own commands. A key a plugin suggests is used only when the
+preview does not keep it wherever the focus is (Tab, Enter, Backspace, the arrows, Home, End,
+Esc, the function keys and the menu key, `preview_keys::reserved`). Keys a block has only where
+it uses them (s, /, n, g, l, w, p, Page Up and Down, `preview_keys::taken_by`) may be a
+button's too: a press goes to the focused block when it uses the key, else to the button. The
+key is shown beside the label and in a "This preview" part of F1, which lists the session's
+buttons and keys (F1's own texts stay fixed locale keys). Esc closes the view; only a built-in
+session's button may have Esc (going back, as a game's *Games* does), so a plugin can never keep
+the user in its view.
 
 What stays with the app and needs no block: selecting and copying text, scrolling, zoom, and
 moving the focus between blocks (Tab).
@@ -305,8 +311,14 @@ Picking is how any thing in a view is acted on, and it works the same for every 
    pressed Esc; the plugin then answers with the view before the pick.
 
 An option of a question may name a symbol (`chess:wQ`); Coxswain draws it as in the grid. A Go
-move is one pick: the target is the point itself. In the terminal app a grid has a cursor; the
-arrows move it while the grid has the focus, Tab moves the focus between blocks, and Enter picks.
+move is one pick: the target is the point itself. A grid says what its arrow keys do
+(`grid-keys`). With `cursor` a grid has a cursor: the arrows move it while the grid has the
+focus, and Enter picks. With `step` the arrows walk the session's line, as a game's board has
+them: ← → step back and on, Home and End go to the ends, ↑ ↓ ask for another variation
+(`step.aside`), and Enter picks the position shown (`pick` with the target `item` 0; a game
+plays the engine line stepped through). No cursor is drawn, and a click still picks a cell. A session with a play or
+place mode switches its grid to `cursor` with a button of its own, and back. Tab moves the focus
+between blocks in both.
 
 The plugin decides what can be picked and what is allowed, every time. Coxswain only draws.
 
@@ -521,12 +533,12 @@ pub enum Block {                              // ranges index the arena's vector
     Fields { pairs: Range<u32> },
     Text { lines: Count, language: u32, wrap: bool },     // one text: an index into `texts`
     Bytes { file: u32, range: Range<u64> },
-    Table { columns: Range<u32>, rows: Count, sorted: Option<(u32, bool)>, query: bool },
+    Table { columns: Range<u32>, rows: Count, sorted: Option<(u32, bool)>, query: Option<u32> },  // the query now
     Tree { columns: Range<u32>, roots: Count, sorted: Option<(u32, bool)> },
     Picture { width: u32, height: u32, source: PictureSource, alt: u32, regions: Range<u32> },
     Pager { pages: Count, current: u64 },
     Timeline { steps: Count, current: u64 },
-    Grid { on: GridOn, columns: u32, rows: u32, cells: Range<u32>, labels: Range<u32>, arrows: Range<u32> },
+    Grid { on: GridOn, keys: GridKeys, columns: u32, rows: u32, cells: Range<u32>, labels: Range<u32>, arrows: Range<u32> },
     Buttons { buttons: Range<u32> },
     Choice { id: u32, label: u32, options: Range<u32>, chosen: u32 },
     Media { file: u32, range: Range<u64>, mime: u32, alt: u32 },
@@ -544,7 +556,7 @@ pub enum Event<'e> {
 pub enum Next { View, Same, Propose(Proposal), PickFile(String), Reply(String) }
 ```
 
-`Files`, `Offer`, `Kind`, `Count`, `Target`, `Step`, `Want`, `Span`, `Marks`, `GridOn`,
+`Files`, `Offer`, `Kind`, `Count`, `Target`, `Step`, `Want`, `Span`, `Marks`, `GridOn`, `GridKeys`,
 `PictureSource`, `Head`, `Proposal` and `Error` mirror the `.wit` types of the same names; the
 smaller vectors (regions, buttons, arrows, children, shares, files served) sit in the arena
 beside the ones shown. `Files` hands out readers by number, over a file, an archive member or a
@@ -870,7 +882,9 @@ and ask together.
 #### Does a plugin see the user's keys?
 
 No. Coxswain turns keys and clicks into events (a step, a pick, a button pressed). A key a plugin
-suggests for a button is used only when it is free in the preview.
+suggests for a button is used only when the preview does not keep it, and reaches the button
+only while the focused block does not use it ([The building blocks](#the-building-blocks)). Esc
+always closes a plugin's view.
 
 #### What happens to a preview whose plugin is stopped?
 

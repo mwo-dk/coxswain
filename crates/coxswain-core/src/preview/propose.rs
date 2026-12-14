@@ -51,7 +51,9 @@ impl Seen {
     pub fn of(files: &Files) -> Option<Seen> {
         let Some(Source::Path(path)) = files.source(0) else { return None };
         let stat = pinned::place(&path).and_then(|p| p.stat()).ok();
-        let archived = place::archived(&path);
+        // Its archive gone, or a copy in the cache whose archive is not known: nothing can be
+        // proposed, rather than a new file in the cache beside the copy.
+        let archived = place::archived(&path).ok()?;
         Some(Seen { path, stat, archived })
     }
 

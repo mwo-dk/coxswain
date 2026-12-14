@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunksFor, CHUNK, keyAct, nextSort, buttonFor, tintClass, isWeb, symbol, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart } from "./blocks.js";
+import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart } from "./blocks.js";
 
 test("only the chunks around the screen are fetched, once", () => {
   assert.deepEqual(chunksFor(0, 30, 1_000_000, new Map()), [[0, CHUNK]]);
@@ -13,6 +13,10 @@ test("only the chunks around the screen are fetched, once", () => {
 
 test("keys follow the focused block, as in the terminal app", () => {
   assert.deepEqual(keyAct("grid", "Left"), { move: [-1, 0] });
+  // A board that steps walks the game; ↑ ↓ go to another variation.
+  assert.deepEqual(keyAct("grid", "Left", true), { step: { by: -1 } });
+  assert.deepEqual(keyAct("grid", "Down", true), { step: { aside: 1 } });
+  assert.deepEqual(keyAct("grid", "End", true), { step: "last" });
   assert.deepEqual(keyAct("tree", "Down"), { move: [0, 1] });
   assert.deepEqual(keyAct("tree", "Right"), { open: true });
   assert.equal(keyAct("table", "Right"), null);
@@ -29,16 +33,51 @@ test("keys follow the focused block, as in the terminal app", () => {
   const view = { blocks: [null, { type: "buttons", buttons: [{ id: "a", key: "m", enabled: false }, { id: "b", key: "m", enabled: true }] }] };
   assert.equal(buttonFor(view, "m").id, "b");
   assert.equal(buttonFor(view, "x"), null);
+  // A board leaves s to a button; a table that sorts keeps it; f is never a block's.
+  const scoped = ["s", "/", "n", "PageDown"];
+  assert.ok(leftToButtons({ type: "grid", free: scoped }, "s", scoped));
+  assert.ok(!leftToButtons({ type: "table", free: ["/", "n"] }, "s", scoped));
+  assert.ok(!leftToButtons({ type: "grid", free: scoped }, "f", scoped));
 });
 
 test("only web addresses open in the browser; symbols and marks", () => {
   assert.ok(isWeb("https://example.org/a?b"));
   assert.ok(!isWeb("javascript:alert(1)") && !isWeb("file:///etc/passwd") && !isWeb("#chapter-2") && !isWeb("https://a b"));
-  assert.deepEqual(symbol("chess:wN"), { text: "♘", cls: "piece w" });
+  assert.deepEqual(symbol("chess:wN"), { text: "♘", cls: "piece", src: "vendor/chess-pieces/wN.svg" });
   assert.deepEqual(symbol("go:b").text, "●");
   assert.deepEqual(symbol("text:17"), { text: "17", cls: "code" });
-  assert.deepEqual(symbol("shogi:+R"), { text: "+R", cls: "code" }, "a family not known: its code");
+  assert.deepEqual(symbol("hive:wQ"), { text: "wQ", cls: "code" }, "a family not known: its code");
   assert.deepEqual(symbol("Time: 10:30"), { text: "Time: 10:30", cls: "" }, "plain text with a colon stays whole");
+  assert.equal(symbol("text:♠AK ♥QJ").text, "♠AK ♥QJ", "a text cell whole, spaces and all");
+  assert.equal(symbol("text:").text, "");
+});
+
+test("the games' pieces are the app's own pictures, only for codes it knows", () => {
+  assert.equal(symbol("chess:bP").src, "vendor/chess-pieces/bP.svg");
+  assert.equal(symbol("draughts:wK").src, "vendor/game-pieces/draughts-wk.svg");
+  assert.equal(symbol("draughts:bM").src, "vendor/game-pieces/draughts-bm.svg");
+  assert.deepEqual(symbol("shogi:K"), { text: "K", cls: "piece", src: "vendor/game-pieces/shogi-K.svg", turn: false, tip: "玉" });
+  assert.deepEqual(symbol("shogi:k"), { text: "k", cls: "piece", src: "vendor/game-pieces/shogi-K.svg", turn: true, tip: "王" });
+  assert.deepEqual(symbol("shogi:+r"), { text: "+r", cls: "piece", src: "vendor/game-pieces/shogi-pR.svg", turn: true, tip: "龍" });
+  assert.equal(symbol("shogi:+P").tip, "と");
+  assert.equal(symbol("shogi:+G").src, "vendor/game-pieces/shogi-G.svg", "gold does not promote");
+  assert.deepEqual(symbol("xiangqi:rK"), { text: "rK", cls: "piece", src: "vendor/game-pieces/xiangqi-rk.svg", tip: "帥" });
+  assert.equal(symbol("xiangqi:bC").tip, "砲");
+  // Anything outside the codes stays text: no path a plugin chooses.
+  for (const s of ["chess:wX", "chess:w../../x", "draughts:wQ", "shogi:Kk", "shogi:++R", "xiangqi:rk", "xiangqi:gK"]) {
+    assert.equal(symbol(s).src, undefined, s);
+    assert.equal(symbol(s).cls, "code", s);
+  }
+  assert.equal(boardOf([["", 0, null], ["text:12", 0, null], ["draughts:wM", 0, null]]), "draughts");
+  assert.equal(boardOf([["xiangqi:bK", 0, null]]), "xiangqi");
+  assert.equal(boardOf([["text:♠A", 0, null], ["", 0, null]]), "cards");
+  assert.equal(boardOf([["go:b", 0, null]]), "");
+  assert.deepEqual(cardWords("♠AKQ5 ♥1098 ♦– ♣432"), {
+    words: [{ t: "♠AKQ5", red: false }, { t: "♥1098", red: true }, { t: "♦–", red: true }, { t: "♣432", red: false }],
+    lines: true,
+  });
+  assert.deepEqual(cardWords("1♦"), { words: [{ t: "1♦", red: true }], lines: false });
+  assert.deepEqual(cardWords("Pass").lines, false);
   assert.equal(markClasses(1 | 16), "selected hit");
   assert.equal(tintClass("green"), "tint-green");
   assert.equal(tintClass("purple\" onclick=x"), "", "only the four named tints");

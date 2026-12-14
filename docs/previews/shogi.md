@@ -11,7 +11,11 @@ it. Coxswain only reads: it does not play or check a game.
 
 ![A shogi game in the desktop app's window (Alt+K): the 9×9 board on the Cyber theme's colours, the pieces as five-sided tiles with their kanji, Gote's turned round, the last move's squares tinted, Gote's pieces in hand above the board and Sente's below, beside it the players Ada Vance – Kenji Mori and the moves in Japanese with a comment and a variation](../screenshots/gui-shogi.png)
 
+<!-- screenshot: gui-shogi.png: a shogi game in the desktop app's games window in blocks (Cyber): the 9×9 board with five-sided tiles and their kanji, Gote's turned round, the last move marked, Gote's pieces in hand above the board and Sente's below, beside it the heading Ada Vance – Kenji Mori with Sente (▲) to move, the moves and the move tree in Japanese with a comment and a variation -->
+
 ![The terminal app's shogi view in Classic blue: the board's squares in two shades of the theme's colour, each piece a light five-sided tile drawn from block characters with its kanji on it, Gote's tiles pointing down, the last move's squares tinted, the files 9 to 1 above and the ranks 一 to 九 beside, the pieces in hand above and below, the moves beside it](../screenshots/tui-shogi.png)
+
+<!-- screenshot: tui-shogi.png: the terminal app (Classic blue) with a shogi game full screen in blocks: the 9×9 board with the pieces by their letters, the pieces in hand above and below it, the heading, the moves, the move tree, the buttons with their keys -->
 
 - [Using it](#using-it)
 - [The table of games](#the-table-of-games)
@@ -34,7 +38,8 @@ the action menu (**Shift+F10**) and **F9**. **Esc** closes it.
 It is the same action as for chess, [Go](go.md), [draughts](draughts.md) and
 [xiangqi](xiangqi.md): while the cursor is on it the command line (the status bar in the desktop app) says *Enter: Open games*, and the first few times the cursor rests on a shogi file, the status line
 says *Alt+K opens its games: a table, then a board with every move*. **F1** → *Features* →
-*Shogi games* has the keys and the questions below.
+*Shogi games* has the questions below; **F1** while a games file is open lists its keys and
+buttons under *This preview*.
 
 ## The table of games
 
@@ -49,12 +54,15 @@ can hold many, one after another.
 | **Date**, **Event** | KIF's `開始日時` and `棋戦`, CSA's `$START_TIME` and `$EVENT` |
 | **Moves** | How many moves the main line has, each side's counted |
 
-**Filtering and sorting** are as for chess: in the desktop app the fields above the table and
-a click on a heading; in the terminal app **/** player, **r** result, **y** years, **c** clear,
-**s** and **S** to sort.
+**Filtering and sorting** are as for chess, the same in both apps: **/** filters by player, the
+buttons above the table ask for *Years* (**y**) and *Rating at least* (**e**) and *Clear
+filters* (**c**) clears them; a click on a heading (desktop app) or **S** sorts. The choice beside
+the buttons filters by result: *Any result*, 1-0, 0-1 or ½-½; *Result* (**r**) goes
+to the next one.
 
-**Opening a game.** Desktop: **Enter** or a double-click; in the window (**Alt+K**) the table has
-the keys at once, in the preview pane click it first (**Esc** there gives the keys back to the panels). Terminal: **Enter**.
+**Opening a game.** **Enter** on its row (desktop app: a double-click too); in the window
+(**Alt+K**) the table has the keys at once, in the preview pane click it first (**Esc** there
+gives the keys back to the panels).
 
 ## A game on the board
 
@@ -69,27 +77,38 @@ smaller window Gote's pieces have a `v` before them and are red, as KIF's board 
 them, and an empty square is `・`. The files are numbered ９ to １ above the board, the ranks 一
 to 九 beside it. The squares the last move went from and to are tinted yellow.
 
-Above the board: *Gote in hand:* and the pieces Gote holds (`歩2 角`); below it *Sente in
-hand:*; `–` for none. Under them: *Sente (▲) to move* or *Gote (△) to move*.
+Above the board, the pieces in hand of the side at the top (Gote, or Sente when the board is
+flipped); below it, those of the side at the bottom: each piece with its count, `–` for none,
+the row named *Gote in hand* or *Sente in hand*. They turn round with the board.
 
-Beside the board: the players and the result, the event, place and date, *Game 1 of 2*, then the
-moves in Japanese, numbered from the first, each with ▲ for Sente or △ for Gote: `▲７六歩`,
-`△同　銀` (onto the square of the move before), `▲４五角打` (a drop), `▲２二角成` (a
-promotion). CSA moves are written the same way.
+Beside the board, as for chess ([A game on the board](chess.md#a-game-on-the-board)): the heading
+with the players and the result, the event, place and date, and *Sente (▲) to move* or *Gote (△)
+to move*; the tags; the moves, a step a move, in Japanese, each with ▲ for Sente or △ for Gote:
+`▲７六歩`, `△同　銀` (onto the square of the move before), `▲４五角打` (a drop), `▲２二角成` (a
+promotion), CSA moves written the same way; the move tree with every variation and comment,
+each move a link; *Variations* where a move has others played instead of it; the comment; the
+buttons. The line under the view says *Game 1 of 2*.
 
-| Key | Desktop app | Terminal app |
+The view's parts take the keys of [Previews in blocks](blocks.md#keys), the same in both apps;
+**Tab** goes from part to part (the board has the focus when a game opens):
+
+| Part or button | Keys | What it does |
 |---|---|---|
-| **→** / **←** | Next / previous move (click the board first) | Next / previous move |
-| **↓** / **↑** | Into the variations of this move, and back | The same |
-| **Home** / **End** | The start position / the last move of the line | The same |
-| **f** | Turn the board round (also *Flip*): Gote at the bottom | The same |
-| **PgDn** / **PgUp** | The next / previous game of the table | The same |
-| **Esc** | Back to the table (*Games* too) | Back to the table |
-| A click on a move | Shows it | – |
+| The board | **→** / **←**, **↓** / **↑**, **Home** / **End** | The next / previous move, the next / previous variation of the move shown, the start / the last move of the line |
+| The moves | **→** / **←**, **PgDn** / **PgUp**, **Home** / **End** | The next / previous move, a page of them, the start / the last move of the line (desktop app: **⏮ ◀ ▶ ⏭** too) |
+| The move tree | **Enter** on a line chooses its first move (underlined), **← →** another, **Enter** again (desktop app: a click on a move) | Goes to that move |
+| *Variations* | **←** **→** | Goes on with the move chosen |
+| *Flip* | **f** | Turns the board round: Gote at the bottom |
+| *Previous game*, *Next game* | **PgUp**, **PgDn** (while the board or the buttons have the focus) | The previous / next game of the table |
+| *Games* | **Esc** | Back to the table |
+| **Esc** | | On a game: back to the table, as *Games*; on the table: closes the view (desktop app: in the preview pane, the keys back to the panels) |
+
+Each button is in the action menu (**Shift+F10**), the command list (**F9**) and F1's *This
+preview* too. A shogi game has no *Save as new PGN*: its files are not PGN.
 
 A move that cannot be played (no piece of the side to move where it starts, its own piece where
-it goes, a drop of a piece not in hand) stops the positions of its line, and the line above the
-board says *… could not be played*. Moves are not checked further.
+it goes, a drop of a piece not in hand) stops the positions of its line, and the heading says *… could not be played*. Moves are not
+checked further.
 
 **Handicaps and set positions.** KIF's `手合割` takes the handicap's pieces off Gote's side
 (`香落ち`, `角落ち`, `飛車落ち`, `飛香落ち`, `二枚落ち`, `四枚落ち`, `六枚落ち`, `八枚落ち`,
@@ -100,9 +119,10 @@ position the game starts from.
 ## Variations and comments
 
 A KIF file's `変化：12手` starts a variation at move 12: it goes on from the position before
-that move, in the line read last that reached it. Variations show in brackets in the moves, as
-for chess; **↓** and **↑** go between a move and the ones played instead of it. A comment
-(`*` lines in KIF, `'` lines in CSA) shows in italics after its move.
+that move, in the line read last that reached it. Variations show in brackets in the move tree, as
+for chess; *Variations* chooses between a move and the ones played instead of it. A comment (`*`
+lines in KIF, `'` lines in CSA) shows after its move in the move tree, and under the moves while
+that move is shown.
 
 ## Finding games
 
@@ -138,7 +158,7 @@ app writes them with a `v` before them and in red, as KIF's board diagrams do.
 
 #### Why does a game stop showing positions halfway?
 
-A move could not be played: the line above the board names it. Often the KIF file has no
+A move could not be played: the heading names it. Often the KIF file has no
 square the piece came from (`７六歩` without `(77)`) and two pieces of that kind could go
 there; Coxswain then takes it for a drop.
 

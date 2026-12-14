@@ -41,6 +41,8 @@ in as much as by the next file.
 
 ![The terminal app's Settings at Modules, Classic blue: Modules chosen on the left; on the right the heading Viewers and every module with [x], the cursor on [ ] Chess games; at the bottom its endings, uses bragd-gamefiles, the rules crates, cozy-chess and stockfish, and docs/previews/chess.md](../screenshots/tui-settings-modules.png)
 
+<!-- screenshot: tui-settings-modules.png: the terminal app's Settings at Modules (Classic blue), the cursor on [ ] Chess games; at the bottom its endings, uses bragd-gamefiles, the rules crates, bragd-boards and stockfish, and docs/previews/chess.md -->
+
 ## The modules
 
 | Module | `[modules] off` name | Shows | Uses |
@@ -58,7 +60,7 @@ in as much as by the next file.
 | [Old pictures and files](../previews/old-formats.md) | `old_formats` | TIFF, TGA, Netpbm, DDS, HDR, EXR, QOI, JPEG XL and the like; tracker music | image, jxl-oxide |
 | [Geodata](../previews/geodata.md) | `geodata` | Shapefiles, GeoJSON, KML, GPX and the rest of GDAL's vector formats | GDAL |
 | [Neural network models](../previews/neural-networks.md) | `neural_networks` | ONNX, TensorFlow Lite, Core ML, Keras; local models (GGUF, safetensors) | Netron |
-| [Chess games](../previews/chess.md) | `games` | Chess, Go, draughts, shogi, xiangqi and bridge files, opening books | bragd-gamefiles, rules-chess, rules-go, rules-shogi, rules-xiangqi, rules-draughts, cozy-chess; stockfish |
+| [Chess games](../previews/chess.md) | `games` | Chess, Go, draughts, shogi, xiangqi and bridge files, opening books | bragd-gamefiles, rules-chess, rules-go, rules-shogi, rules-xiangqi, rules-draughts, bragd-boards; stockfish |
 | [Cryptography bills of materials](../previews/bom.md) | `bom` | CycloneDX BOMs and CBOMs | |
 | [Build provenance](../previews/provenance.md) | `provenance` | In-toto attestations, Sigstore bundles | x509-parser |
 | [Disk images](../files/disk-images.md) | `disk_images` | The facts of `.iso`, `.vhd`, `.vmdk` and other disk images | 7-Zip |
@@ -152,7 +154,7 @@ Its libraries are left out of the program with it, and with them what else uses 
 | `media` | lofty; in the desktop app kamadak-exif | | Transcribe does not know a recording's length beforehand |
 | `old_formats` | jxl-oxide, `image`'s old formats | | Compare shows no TIFF or other old picture side by side |
 | `neural_networks` | | Netron | |
-| `games` | bragd-gamefiles (the game files, with the rules-chess, rules-go, rules-shogi, rules-xiangqi and rules-draughts boards); cozy-chess (playing on, the engines); resvg (the terminal app's piece pictures) | the piece pictures | |
+| `games` | bragd-gamefiles (the game files, with the rules-chess, rules-go, rules-shogi, rules-xiangqi and rules-draughts boards); bragd-boards (the boards in the preview, playing on); resvg (the terminal app's piece pictures) | the piece pictures | |
 | `provenance` | x509-parser (who signed) | | |
 
 A module left out also takes its own code along, the readers and viewers only it uses:
@@ -169,7 +171,7 @@ A module left out also takes its own code along, the readers and viewers only it
 | `old_formats` | the readers of Amiga IFF, PCX, XPM, XBM and Photoshop pictures and of tracker modules | |
 | `data` | the tables of a SQLite database, a dBase table or a Parquet file | |
 | `ebooks` | a book's preview | *Convert e-book* and Find still use calibre |
-| `games` | the readers of chess, Go, draughts, shogi, xiangqi and bridge files, opening books and game databases, the chess engine, the position index, and both apps' chess and Go views | Find and Ask read no game file and find no game in a database; *Find this position*; a game database in an archive is not unpacked beside it; Settings lists no chess engine |
+| `games` | the readers of chess, Go, draughts, shogi, xiangqi and bridge files, opening books and game databases, the chess engine, the position index, and both apps' games preview and Go view | Find and Ask read no game file and find no game in a database; *Find this position*; a game database in an archive is not unpacked beside it; Settings lists no chess engine |
 
 The rest (`office`, `latex`, `html`, `diagrams`, `media`) draw their previews with the programs
 and libraries above, through the converter every preview shares, and have no code of their

@@ -680,7 +680,6 @@
         return true;
       }
       case "blocks":
-      case "chess":
       case "go":
       case "settings":
       case "dupes":
@@ -708,7 +707,7 @@
 <!-- The keys of a dialog, in one line the terminal app shares: "Enter Copy · Esc Cancel". -->
 {#snippet keys(verb)}<p class="keys">{t("dialog.keys", { verb, cancel: t("common.cancel") })}</p>{/snippet}
 
-{#if ui.modal && !["dupes", "settings", "blocks", "chess", "go", "space", "editor", "compare", "manual"].includes(ui.modal.kind)}
+{#if ui.modal && !["dupes", "settings", "blocks", "go", "space", "editor", "compare", "manual"].includes(ui.modal.kind)}
   {@const m = ui.modal}
   <div class="backdrop" role="presentation" onclick={(e) => e.target === e.currentTarget && !m.busy && close()}>
     <div class="dialog {m.kind}" role="dialog" aria-modal="true" aria-label={m.title ?? (KIND_LABEL[m.kind] ? t(KIND_LABEL[m.kind]) : m.kind)}>
@@ -858,7 +857,7 @@
               <!-- A preview drawn in blocks that had the focus: its own keys, then its buttons. -->
               {#if m.preview}
                 <tr class="head"><th colspan="2">{t("preview.this_preview")}</th></tr>
-                {#each m.preview.help as [keys, what] (keys)}<tr><td>{what}</td><td>{#each keys.split(" / ") as k (k)}<kbd>{k}</kbd>{/each}</td></tr>{/each}
+                {#each m.preview.help as [keys, what] (keys)}<tr><td>{what}</td><td>{#each keys ? keys.split(" / ") : [] as k (k)}<kbd>{k}</kbd>{/each}</td></tr>{/each}
                 {#each m.preview.buttons as x, i (i)}<tr><td>{x.label}</td><td>{#if x.key}<kbd>{x.key}</kbd>{/if}</td></tr>{/each}
               {/if}
               <!-- Under group headings, the most used first; the first configured key first, and a

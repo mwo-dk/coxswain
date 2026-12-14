@@ -428,18 +428,34 @@ dependencies = [
 ]
 
 [[package]]
-name = "bragd-gamefiles"
-version = "0.1.1"
+name = "bragd-boards"
+version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eee99a2406eb154bfb530c045f1043b6e8d3d1d4cb5c290f51e53523e857131f"
+checksum = "9bdce0c29d4267d438770aae142fe1f9e95830074bd0f61eb3a47f448ba9165d"
+dependencies = [
+ "bragd-gamefiles",
+ "rules-chess",
+ "rules-go",
+ "rules-shogi",
+]
+
+[[package]]
+name = "bragd-gamefiles"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b02abc4782e761f0c5c2edcce9fcb7adb5437c6f77c942b19a47dbab4ead43f8"
 dependencies = [
  "blake3",
  "encoding_rs",
  "memchr",
+ "rules-backgammon",
  "rules-chess",
  "rules-draughts",
  "rules-go",
+ "rules-senet",
  "rules-shogi",
+ "rules-tafl",
+ "rules-ur",
  "rules-xiangqi",
  "serde",
 ]
@@ -1132,6 +1148,7 @@ version = "2.40.0"
 dependencies = [
  "base64 0.23.1",
  "blake3",
+ "bragd-boards",
  "bragd-gamefiles",
  "bzip2",
  "cab",
@@ -1139,7 +1156,6 @@ dependencies = [
  "candle-nn",
  "candle-transformers",
  "cfb 0.16.0",
- "cozy-chess",
  "crc32fast",
  "dirs",
  "dunce",
@@ -1170,6 +1186,7 @@ dependencies = [
  "quick-xml 0.42.0",
  "rayon",
  "regex",
+ "rules-chess",
  "rusqlite",
  "ruzstd",
  "serde",
@@ -1220,21 +1237,6 @@ dependencies = [
  "toml_edit",
  "x509-parser",
 ]
-
-[[package]]
-name = "cozy-chess"
-version = "0.3.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "27029a361056fc4f85ee27c02c8b3d219be061cb5ee95392541d4d5fc8aaff68"
-dependencies = [
- "cozy-chess-types",
-]
-
-[[package]]
-name = "cozy-chess-types"
-version = "0.2.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "276b4804775347af35852c80665ad23d62a9ee742a14656e7da6a7b1cee74ee9"
 
 [[package]]
 name = "cpp_demangle"
@@ -1547,7 +1549,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 3.0.9",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -6385,6 +6387,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "rules-backgammon"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c02cc7581f51a69275aeebf75ab2341046840badb69833c5dc337c1464811250"
+
+[[package]]
 name = "rules-chess"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6403,10 +6411,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "04994451a75ed1bcd8c6d598ea6a959eb60f7ecbba451aa502d785141cc3931a"
 
 [[package]]
+name = "rules-senet"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "97bcc578f07facf9db87b3877c81c9eb7df2b3b7775aaab8be57db7eaa52aa22"
+
+[[package]]
 name = "rules-shogi"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "efe5d22a73e8cc14611f4b462b4dac10b1093c69f4b192b3177ad002fbee0081"
+
+[[package]]
+name = "rules-tafl"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "433b1d5f2d280d77a74be002520bed9e63cf3f4c09976f01fcd70ee4a100ae33"
+
+[[package]]
+name = "rules-ur"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aa0813d6c8c5382ecefe984115ae407cf02395699adfb3fbb190a93a1d959b5d"
 
 [[package]]
 name = "rules-xiangqi"

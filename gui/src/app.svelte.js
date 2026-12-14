@@ -1542,7 +1542,8 @@ export async function openGames(path, inside) {
     }
   }
   const f = chessFormat(basename(file));
-  ui.modal = { kind: f === "sgf" ? "go" : "chess", path: file, feature: { pdn: "draughts", shogi: "shogi", pbn: "bridge" }[f] };
+  // Go has a view of its own; every other games file is the games preview in blocks, in a window.
+  ui.modal = f === "sgf" ? { kind: "go", path: file } : { kind: "blocks", path: file, any: "chess", feature: { pdn: "draughts", shogi: "shogi", pbn: "bridge" }[f] ?? "chess" };
 }
 
 /** The files of `b` copied out of their archive into its folder beside it, as Copy does (its

@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::{
-    Arena, Block, Button, Count, Error, Event, Files, Got, Kind, Next, Offer, Preview, Role, Source, Span, Text, Want,
+    Arena, Block, Button, Count, Error, Event, Files, Got, Kind, Next, Offer, Preview, Role, Source, Span, Want,
 };
 
 /// Every this many rows a table keeps where the next starts.
@@ -1031,7 +1031,7 @@ impl Preview for Tables {
             let key = if self.header { "preview.columns_letters" } else { "preview.first_row_header" };
             let label = out.make(format_args!("{}", crate::t!(key)));
             let first = out.buttons.len() as u32;
-            out.buttons.push(Button { id: "header".into(), label, key: "h".into(), enabled: true, prompt: Text::default(), tip: Text::default() });
+            out.buttons.push(Button { id: "header".into(), label, key: "h".into(), enabled: true, ..Default::default() });
             out.block(n + 4, u32::from(self.header), Block::Buttons { buttons: first..first + 1 });
         }
         let tabs = out.block(0, 0, Block::Tabs { labels: labels.clone(), children: 0..0, shown: 0 });
@@ -1040,7 +1040,8 @@ impl Preview for Tables {
             let names = if self.header && workbook { &table.first_row } else { &table.columns };
             let columns = out.texts(names.iter().map(String::as_str));
             let rows = self.seen[t].0;
-            kids.push(out.block(1 + t as u32, table.revision, Block::Table { columns, rows, sorted: table.sorted, query: true }));
+            let query = Some(out.text(table.query.as_str()));
+            kids.push(out.block(1 + t as u32, table.revision, Block::Table { columns, rows, sorted: table.sorted, query }));
         }
         if schema {
             let first = out.lines.len() as u32;

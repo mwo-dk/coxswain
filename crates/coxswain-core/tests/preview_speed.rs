@@ -55,7 +55,11 @@ const SLACK: u64 = 4096;
 ///   the end costs what the open does.
 /// - pgn: the games table (`chess::Library`), which reads every game at open on its own thread.
 ///   Items: games read, rows made, games parsed. Taken before #862 (bragd-gamefiles), and taken
-///   again after it.
+///   again after it. Taken again with #1350: the old lists also asked where the position index
+///   stands once the table was read (with a build's estimate, a few thousand rows read), so the
+///   scenario does too.
+/// - pgn-preview: the games preview (#1350) over the same file, through the preview contract,
+///   held to the games table's counts.
 /// - csv: the terminal app's viewer (`logs::Lines`), which finds every line on its thread, then
 ///   reads a screen of lines at a time. Items: lines found and lines given. Its desktop preview
 ///   (SheetJS) read the whole file too, in the page.
@@ -98,9 +102,12 @@ const BASELINE: &[(&str, &str, u64, u64)] = &[
     ("pdf-balanced-xref-stream", "open", 668084, 1),
     ("pdf-balanced-xref-stream", "scroll", 1336168, 22),
     ("pdf-balanced-xref-stream", "end", 2004252, 2022),
-    ("pgn", "open", 1564109839, 10000050),
-    ("pgn", "scroll", 1564225970, 10001050),
-    ("pgn", "end", 1564232090, 10001101),
+    ("pgn", "open", 1564323010, 10000050),
+    ("pgn", "scroll", 1564439142, 10001050),
+    ("pgn", "end", 1564445263, 10001101),
+    ("pgn-preview", "open", 1564323010, 10000050),
+    ("pgn-preview", "scroll", 1564439142, 10001050),
+    ("pgn-preview", "end", 1564445263, 10001101),
     ("csv", "open", 82499949, 2000051),
     ("csv", "scroll", 82535971, 2001051),
     ("csv", "end", 82538163, 2001101),
@@ -695,6 +702,10 @@ fn pgn(dir: &Path, got: &mut Vec<(String, String, u64, u64)>) {
     }
     let p = lib.progress();
     assert_eq!((p.games, p.capped, p.error.as_deref()), (GAMES, false, None));
+    // Where the position index stands, with the estimate of a build, as both apps' lists asked
+    // once the table was read (the state line, the Build button). At the whole game's depth, so
+    // the preview below (30 moves) works its own estimate out, not this one kept in memory.
+    let _ = coxswain_core::chess::positions::status(&lib, 0);
     m.items += p.games as u64;
     let rows = |m: &mut Meter, from: usize| {
         for i in from..from + SCREEN {
@@ -716,7 +727,78 @@ fn pgn(dir: &Path, got: &mut Vec<(String, String, u64, u64)>) {
     m.items += 1;
     m.take("pgn", "end", got);
     drop(lib);
+    // The same file through the games preview (#1350), its table made anew as at a first open.
+    std::fs::remove_dir_all(dir.join(".cache/coxswain/chess/tables")).unwrap();
+    pgn_preview(&path, got);
     std::fs::remove_file(&path).unwrap();
+}
+
+/// The games preview (`preview::games`) driven as an app drives it, through the preview
+/// contract: open and tick until the table is listed, screens of rows fetched, the last game
+/// picked and stepped to its last move. Items as the baseline counts them: games listed, rows
+/// made, games parsed.
+fn pgn_preview(path: &Path, got: &mut Vec<(String, String, u64, u64)>) {
+    use coxswain_core::preview::games::Games;
+    use coxswain_core::preview::{Arena, Block, Event, Files, Offer, Preview, Step, Target, Want};
+    let mut m = Meter::new();
+    let (mut g, _) = Games::open(Files::path(path), "chess", &Offer::terminal("en-GB", 80, 24), None).unwrap();
+    // A block of the view now: its id and revision, and its count of rows or steps.
+    fn placed(g: &Games, table: bool) -> (u32, u32, u64) {
+        let mut a = Arena::default();
+        g.view(&mut a);
+        a.blocks
+            .iter()
+            .find_map(|b| match &b.block {
+                Block::Table { rows, .. } if table => Some((b.id, b.revision, rows.get())),
+                Block::Timeline { steps, .. } if !table => Some((b.id, b.revision, steps.get())),
+                _ => None,
+            })
+            .expect("the block")
+    }
+    let limit = std::time::Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(600));
+    loop {
+        g.event(Event::Tick).unwrap();
+        let mut a = Arena::default();
+        g.view(&mut a);
+        if !a.head.busy {
+            break;
+        }
+        assert!(std::time::Instant::now() < limit, "the games table is not done");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let (table, rev, count) = placed(&g, true);
+    assert_eq!(count, GAMES as u64);
+    m.items += count;
+    let rows = |g: &mut Games, m: &mut Meter, from: usize| {
+        g.fetch(table, rev, Want::Rows(from as u64..(from + SCREEN) as u64)).unwrap();
+        let mut a = Arena::default();
+        g.chunk(&mut a);
+        assert_eq!(a.rows.len(), SCREEN);
+        for (k, r) in a.rows.iter().enumerate() {
+            let white = &a.lines[r.start as usize + 1];
+            assert_eq!(a.str(&a.spans[white.start as usize].text), format!("Player {}", (from + k) % 997));
+        }
+        m.items += SCREEN as u64;
+    };
+    rows(&mut g, &mut m, 0);
+    m.take("pgn-preview", "open", got);
+    for s in 1..=SCREENS {
+        rows(&mut g, &mut m, s * SCREEN);
+    }
+    m.take("pgn-preview", "scroll", got);
+    rows(&mut g, &mut m, GAMES - SCREEN);
+    g.event(Event::Pick(table, Target::Row(GAMES as u64 - 1))).unwrap();
+    // The game is read on a thread of its own; a tick shows it.
+    while g.work().games_parsed == 0 {
+        g.event(Event::Tick).unwrap();
+        assert!(std::time::Instant::now() < limit, "the game was never read");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let (moves, _, steps) = placed(&g, false);
+    g.event(Event::Step(moves, Step::Last)).unwrap();
+    assert_eq!(steps as usize, 2 * (2 + (GAMES - 1) % 7) + 1);
+    m.items += g.work().games_parsed;
+    m.take("pgn-preview", "end", got);
 }
 
 // ---- A large CSV and a large SQLite table --------------------------------------------------
