@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use super::{
-    AppAction, Arena, Block, Button, Count, Error, Event, Files, Kind, Next, Offer, Preview, Source, Span,
+    Arena, Block, Button, Count, Error, Event, Files, Kind, Next, Offer, Preview, Source, Span,
     Step, Target, Want, MAX_LINES, MAX_NODES,
 };
 use crate::archive::{self, Listing};
@@ -495,6 +495,8 @@ impl Preview for Archive {
         a.list();
         let key = keys(offer);
         let open = key(crate::config::Action::Open);
+        // Without the disk_images module no disk image reaches this session (`reads`).
+        #[cfg(feature = "disk_images")]
         if what == What::Disk {
             use crate::disk_image::Next;
             match crate::disk_image::next() {
@@ -502,11 +504,11 @@ impl Preview for Archive {
                 Next::TurnOn if offer.app == super::App::Terminal => a.note.push(crate::t!("disk_image.next_off_tui", "key" => key(crate::config::Action::Settings), "menu" => key(crate::config::Action::ActionMenu))),
                 Next::TurnOn => {
                     a.note.push(crate::t!("disk_image.next_off"));
-                    a.app_buttons.push((AppAction::Settings("disk_images".into()).id(), crate::t!("disk_image.open_settings")));
+                    a.app_buttons.push((super::AppAction::Settings("disk_images".into()).id(), crate::t!("disk_image.open_settings")));
                 }
                 Next::Install(Some(line)) => {
                     a.note.push(crate::t!("disk_image.next_install", "command" => line));
-                    a.app_buttons.push((AppAction::Copy(line).id(), crate::t!("common.copy")));
+                    a.app_buttons.push((super::AppAction::Copy(line).id(), crate::t!("common.copy")));
                 }
                 Next::Install(None) => a.note.push(crate::t!("disk_image.next_install_get")),
                 Next::Open => a.note.push(crate::t!("disk_image.next_open", "key" => open)),
@@ -514,7 +516,8 @@ impl Preview for Archive {
             if a.fields.is_empty() {
                 a.note.push(crate::t!("disk_image.unknown"));
             }
-        } else if archive::is_image(&a.path) || a.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("mbox")) {
+        }
+        if what == What::Archive && (archive::is_image(&a.path) || a.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("mbox"))) {
             // Read-only folders: what Enter does with them.
             a.note.push(crate::t!("disk_image.next_open", "key" => open));
         }
@@ -1185,7 +1188,7 @@ mod tests {
         let mut v = Arena::default();
         a.view(&mut v);
         let ids: Vec<&str> = v.buttons.iter().map(|b| v.str(&b.id)).collect();
-        assert_eq!(ids, [AppAction::Settings("disk_images".into()).id()]);
+        assert_eq!(ids, [crate::preview::AppAction::Settings("disk_images".into()).id()]);
         // The terminal app names its keys instead.
         let (t, _) = Archive::open(Files::path(&iso), "disk_image", &Offer::terminal("en-GB", 80, 24), None).unwrap();
         assert!(t.app_buttons.is_empty() && t.note.iter().any(|l| l != &crate::t!("disk_image.next_off")), "{:?}", t.note);
