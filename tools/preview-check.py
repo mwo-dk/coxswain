@@ -32,7 +32,10 @@ REPO = Path(__file__).resolve().parent.parent
 APP = REPO / "target/release/coxswain-gui"
 TUI = REPO / "target/release/coxswain"
 # PREVIEW_CHECK_SLOT=n moves the display and ports by n, so runs from several checkouts do not meet.
-SLOT = int(os.environ.get("PREVIEW_CHECK_SLOT", "0"))
+SLOT = os.environ.get("PREVIEW_CHECK_SLOT") or "0"
+if not SLOT.isdigit() or int(SLOT) > 1000:
+    sys.exit(f"PREVIEW_CHECK_SLOT={SLOT}: a whole number from 0 to 1000")
+SLOT = int(SLOT)
 PORT, DISPLAY, INSPECTOR = 8095 + SLOT, f":{15 + SLOT}", 9395 + SLOT
 # Broadway has no screen resolution, which WebKitGTK turns into a negative page size (nothing
 # that needs one, such as a draw.io diagram, is drawn). As in docs/screenshots/cap.py, the app
