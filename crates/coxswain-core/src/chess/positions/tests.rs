@@ -779,3 +779,47 @@ fn a_merge_in_ranges_reads_each_entry_twice() {
     assert!(read <= 2 * (entries + 2 * 8 * 4 * BLOCK as u64), "{read} entries read of {entries}");
     crate::assert_costs_at_most(10, || drop(merged_in(&d, &small, 8)), || drop(merged_in(&d, &big, 8)));
 }
+
+/// Folders a Remove moved aside and a quit left before they were deleted go at start; only our
+/// own `.gone-` folders, nothing else of the positions folder.
+#[test]
+fn folders_moved_aside_go_at_start_and_nothing_else() {
+    let d = Dir::new();
+    let aside = d.0.join(format!(".gone-00000000000000ab-1-0-{}", std::process::id()));
+    std::fs::create_dir_all(aside.join("runs")).unwrap();
+    std::fs::write(aside.join("runs/0"), "x").unwrap();
+    let whole = d.0.join("00000000000000ab-1-0");
+    std::fs::create_dir_all(&whole).unwrap();
+    std::fs::write(whole.join("done"), "{}").unwrap();
+    let file = d.0.join(".gone-not-a-folder");
+    std::fs::write(&file, "x").unwrap();
+    let other = d.0.join("gone-but-not-ours");
+    std::fs::create_dir_all(&other).unwrap();
+    sweep_aside(&d.0);
+    assert!(!aside.exists(), "moved aside: gone");
+    assert!(whole.exists() && file.exists() && other.exists(), "an index, a file, another name: kept");
+}
+
+/// Remove takes the index out of use in the press, renames only: a status asked at once says
+/// it is gone, and a Build right after is not stopped by the deletion that follows.
+#[test]
+fn remove_is_done_before_its_bytes_go() {
+    let d = Dir::new();
+    let p = file(&d, "now.pgn", &[game("a", "b", 0, 0, 2000, "1-0", None, "1.e4 e5")]);
+    let lib = opened_lib(&p);
+    built(&lib, 30);
+    let hidden = remove_now(&p);
+    assert!(!status(&lib, 30).ready && folders(&p).is_empty(), "out of use before the bytes go");
+    // Built again before the deletion runs: the deletion takes only what was moved aside.
+    build(lib.clone(), 30);
+    let j = job(&p).unwrap();
+    assert!(hidden.delete() > 0);
+    let until = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(30));
+    while j.phase.load(Ordering::Relaxed) < 2 {
+        assert!(std::time::Instant::now() < until, "the build never ended");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(j.phase.load(Ordering::Relaxed), 2, "not stopped by the deletion");
+    assert!(status(&lib, 30).ready);
+    remove(&p);
+}

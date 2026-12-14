@@ -1184,3 +1184,122 @@ fn a_settings_save_reaches_an_open_game_and_buttons_say_what_they_do() {
         assert_eq!(ids, [BOARD, side::EVAL_BAR, SIDE]);
     });
 }
+
+/// Round 2 of the review: the order made again under an open game, the file changed under a
+/// review, an index ask that died or that an input started, and the review read from memory.
+#[test]
+fn the_game_shown_keeps_its_place_and_the_index_asks_end() {
+    use crate::chess::review::{Ply, Review};
+    let (_d, p) = Dir::new("two.pgn", TWO);
+    let mut g = open(&p, None);
+    // Sorted by White down: Morphy's game first. Opened, then the order made again: its row
+    // follows, so Page Up and Down and "Game n of N" are right.
+    g.event(Event::Sort(TABLE, 1, true)).unwrap();
+    g.event(Event::Pick(TABLE, Target::Row(0))).unwrap();
+    settle(&mut g);
+    assert_eq!((g.shown.as_ref().unwrap().number, g.shown.as_ref().unwrap().row), (0, 0));
+    g.event(Event::Sort(TABLE, 1, false)).unwrap();
+    assert_eq!(g.shown.as_ref().unwrap().row, 1);
+    with_view(&g, |a| assert_eq!(a.str(&a.head.status), "Game 2 of 2"));
+
+    // The review is made from the game's text in memory: nothing read on the drawing thread.
+    let moved = p.with_extension("moved");
+    std::fs::rename(&p, &moved).unwrap();
+    assert!(g.review_game().is_some_and(|r| !r.nodes.is_empty()));
+    std::fs::rename(&moved, &p).unwrap();
+
+    // The file changed (its table read again): the review of the game before goes.
+    let node = g.line[0];
+    g.set_review(Some(Review { engine: "Fish".into(), plies: vec![Ply { node, cp: 1, eval: "+0.01".into(), mark: None, best: vec![] }], total: 7, done: true, ..Default::default() }));
+    let (tx, rx) = std::sync::mpsc::channel();
+    tx.send(None).unwrap();
+    g.side.index_asking = Some(rx);
+    assert!(g.index_tick());
+    assert!(g.side.review().is_none(), "no review of the file before");
+    settle(&mut g);
+    assert_eq!(g.shown.as_ref().unwrap().number, 0, "the game read again");
+
+    // An ask whose thread died: not waited for for ever.
+    let (tx, rx) = std::sync::mpsc::channel::<Option<(crate::chess::positions::Status, u64)>>();
+    drop(tx);
+    g.side.index_asking = Some(rx);
+    assert!(!g.index_tick());
+    assert!(g.side.index_asking.is_none());
+
+    // An input that changes nothing but starts an ask gets a view, so the app ticks.
+    g.side.index_asked = None;
+    assert_eq!(g.event(Event::Pick(BOARD, Target::Cell(99, 99))).unwrap(), Next::View);
+    assert!(g.side.index_asking.is_some());
+}
+
+#[test]
+fn notation_flip_and_review_marks_reach_the_side_and_the_move_text() {
+    use crate::chess::play::{Analysis, EngineLine};
+    use crate::chess::review::{Ply, Review};
+    let (_d, p) = Dir::new("two.pgn", TWO);
+    let mut g = open(&p, None);
+    g.event(Event::Pick(TABLE, Target::Row(0))).unwrap();
+    settle(&mut g);
+    // Notation: the side tables are made again in it.
+    let rev = g.side.rev;
+    g.event(Event::Press("notation", None)).unwrap();
+    assert_ne!(g.side.rev, rev);
+    // A review growing: the move text takes its marks as they come.
+    let node = g.line[0];
+    let ply = |m| Ply { node, cp: 1, eval: "+0.01".into(), mark: m, best: vec![] };
+    g.set_review(Some(Review { total: 7, plies: vec![], ..Default::default() }));
+    let rev = g.moves.rev;
+    g.set_review(Some(Review { total: 7, plies: vec![ply(Some(4))], ..Default::default() }));
+    assert_ne!(g.moves.rev, rev);
+    // An engine line: flipped with the board; left by ← on its first move, the bar the game's.
+    let e4 = crate::chess::play::play(crate::chess::pgn::START, "e2e4").unwrap();
+    let e5 = crate::chess::play::play(&e4.fen, "e7e5").unwrap();
+    let line = EngineLine { eval: "+0.30".into(), cp: Some(30), best: Some(e4.clone()), moves: vec!["e4".into(), "e5".into()], steps: vec![e4, e5], ..Default::default() };
+    g.set_analysis(Some(Analysis { engine: "Fish".into(), depth: 12, lines: vec![line], ..Default::default() }));
+    // A click on its second move: the line shown up to it.
+    assert_eq!(g.event(Event::Follow("e:0:2")).unwrap(), Next::View);
+    assert_eq!(g.side.browsed().map(|v| v.step), Some(2));
+    g.event(Event::Press("flip", None)).unwrap();
+    assert!(g.side.browsed().unwrap().flipped);
+    g.event(Event::Step(BOARD, Step::First)).unwrap();
+    let rev = g.side.rev;
+    g.event(Event::Step(BOARD, Step::By(-1))).unwrap();
+    assert!(g.side.browsed().is_none() && g.side.rev != rev);
+    // A typed move's list goes with its position.
+    g.event(Event::Press("move", Some("N"))).unwrap();
+    assert!(g.picking.is_some());
+    g.event(Event::Step(BOARD, Step::By(1))).unwrap();
+    assert!(g.picking.is_none());
+}
+
+#[test]
+fn a_settings_save_reaches_the_book_and_the_find_hit_scan_stops() {
+    let (d, p) = Dir::new("two.pgn", TWO);
+    let mut g = open(&p, None);
+    let book = crate::chess::polyglot::tests::book(&d.0);
+    let mut cfg = crate::config::Config::default();
+    cfg.chess.book = book.display().to_string();
+    g.set_config(&cfg);
+    assert_eq!(g.side.book.as_deref(), Some(book.as_path()));
+    // The Find-hit scan stops once nothing waits for it.
+    let stop = std::sync::atomic::AtomicBool::new(true);
+    assert_eq!(crate::chess::games::game_of_hit_until(&p, "Kieseritzky", &stop), None);
+    assert_eq!(crate::chess::games::game_of_hit(&p, "Kieseritzky"), Some(1));
+}
+
+/// A game of hundreds of moves with no variation is many lines of the move text, as a book wraps
+/// it: the desktop app cuts a line at 2,000 spans, and no move is lost.
+#[test]
+fn a_long_game_is_many_lines_of_the_move_text() {
+    let mut moves = String::new();
+    for n in 1..=150 {
+        let (w, b) = if n % 2 == 1 { ("Nf3", "Nf6") } else { ("Ng1", "Ng8") };
+        moves += &format!("{n}. {w} {b} ");
+    }
+    let (_d, p) = Dir::new("long.pgn", &format!("[White \"A\"]\n[Black \"B\"]\n\n{moves}*\n"));
+    let mut g = open(&p, None);
+    let lines = tree_lines(&mut g);
+    assert!(lines.len() > 1, "{}", lines.len());
+    assert!(lines[1].starts_with(char::is_numeric), "a line starts at a move of White's: {}", lines[1]);
+    assert_eq!(lines.concat().matches("Nf3").count(), 75);
+}

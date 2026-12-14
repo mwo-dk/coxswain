@@ -12,6 +12,11 @@ use crate::preview::{Arena, Count, Error, Marks, Next, Role, Span, Target, Text}
 /// The block's id.
 pub(super) const TREE_TEXT: u32 = 17;
 
+/// The pieces a line holds before it goes on on the next, at a move of White's: a book wraps
+/// a long game so, and an app that cuts a long line (the desktop app at 2,000 spans) loses no
+/// move. A piece is at most four spans.
+const LINE_PIECES: usize = 120;
+
 /// One piece of a line of the move tree.
 enum Piece {
     Move { node: u32, number: Option<String> },
@@ -51,7 +56,20 @@ impl MoveText {
         self.nodes = tree.nodes.len();
         self.lines.clear();
         let mut line = vec![];
+        // How deep in brackets the layout is: the main line 0, its variations 1.
+        let mut depth = 0;
         for t in tree.layout() {
+            if let Token::Move { number: Some(_), .. } = &t
+                && depth <= 1
+                && line.len() >= LINE_PIECES
+            {
+                self.lines.push(std::mem::take(&mut line));
+            }
+            match &t {
+                Token::Open { depth: d } => depth = *d,
+                Token::Close { depth: d } => depth = d.saturating_sub(1),
+                _ => {}
+            }
             match t {
                 // A variation of the main line on lines of its own; deeper ones inline.
                 Token::Open { depth: 1 } => {

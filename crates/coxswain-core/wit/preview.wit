@@ -319,7 +319,8 @@ interface types {
     prompt: string,
     /// The line the prompt starts with: the value now, to change. May be empty.
     value: string,
-    /// What the button does, in a sentence: shown as its tooltip and in F1. May be empty.
+    /// What the button does, in a sentence: the desktop app's tooltip (the terminal app shows
+    /// the label only). May be empty.
     tip: string,
   }
 

@@ -9,7 +9,8 @@ use coxswain_core::preview::{
     self as p, Arena, Block, Count, Error, Event, Files, GridKeys, GridOn, Host, Kind, Next, Offer, PictureSource, Preview, Session, Step,
     Stop, Target, Text, Want,
 };
-use coxswain_core::config::Key;
+use coxswain_core::config::{Key, KeyCode};
+use coxswain_core::preview::{place, propose};
 use coxswain_core::preview_keys;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -43,12 +44,28 @@ struct Open<P: Preview> {
     generation: u32,
     /// The session asked for a file (`pick_file`): only then is one handed in.
     picking: bool,
+    /// File 0 as the session read it: what a proposed change is checked against at Save.
+    seen: Option<propose::Seen>,
+    /// A proposed change kept aside, shown in Compare until Save or Discard.
+    staged: Option<(u64, propose::Staged)>,
+    /// The number of the last proposal staged: `preview_decide` must name it.
+    nonce: u64,
+}
+
+impl<P: Preview> Drop for Open<P> {
+    /// Closed with a change still proposed: what was kept aside for it goes.
+    fn drop(&mut self) {
+        if let Some((_, s)) = self.staged.take() {
+            s.discard();
+        }
+    }
 }
 
 impl<P: Preview> Open<P> {
     fn new(host: Host<P>) -> Self {
         let files = host.files().clone();
-        Open { generation: host.generation(), host, files, ranges: HashMap::new(), picking: false }
+        let seen = propose::Seen::of(&files);
+        Open { generation: host.generation(), host, files, ranges: HashMap::new(), picking: false, seen, staged: None, nonce: 0 }
     }
 }
 
@@ -539,7 +556,7 @@ impl<P: Preview> Open<P> {
         Ok(match r {
             Ok(Next::View) => json!({ "next": "view", "view": self.view() }),
             Ok(Next::Same) => json!({ "next": "same" }),
-            Ok(Next::Propose(pr)) => json!({ "next": "propose", "summary": shown(&pr.summary) }),
+            Ok(Next::Propose(pr)) => self.propose(&pr, now),
             Ok(Next::PickFile(prompt)) => json!({ "next": "pick_file", "prompt": shown(&prompt) }),
             Ok(Next::Reply(text)) => json!({ "next": "reply", "text": text }),
             // Another file's preview at a place in it: the page opens it in a window of its own.
@@ -547,6 +564,70 @@ impl<P: Preview> Open<P> {
             Err(Error::Capped(_) | Error::Stopped) => json!({ "next": "view", "view": self.view() }),
             Err(e) => return Err(e.to_string()),
         })
+    }
+
+    /// A proposed change fetched and kept aside: `{ next: "propose", summary, old, new, name,
+    /// new_file }` for Compare; refused, the session hears it was not saved and the page gets
+    /// `{ next, said }`.
+    fn propose(&mut self, pr: &p::Proposal, now: Instant) -> Value {
+        if let Some((_, old)) = self.staged.take() {
+            old.discard();
+        }
+        let host = &mut self.host;
+        let staged = match &self.seen {
+            Some(seen) => propose::stage(seen, pr, |at, out| host.proposed(at, out)),
+            None => Err(coxswain_core::t!("propose.gone")),
+        };
+        match staged {
+            Ok(s) => {
+                self.nonce += 1;
+                // A new file from a file inside an archive: Save asks where it goes.
+                let archived = s.archived().filter(|_| s.is_new()).map(|a| json!({ "archive": shown(&a.archive.file_name().unwrap_or_default().to_string_lossy()), "writable": a.writable }));
+                let v = json!({ "next": "propose", "nonce": self.nonce, "summary": shown(&pr.summary), "old": s.old, "new": s.new, "name": shown(&s.name()), "new_file": s.is_new(), "archived": archived });
+                self.staged = Some((self.nonce, s));
+                v
+            }
+            Err(why) => {
+                let mut v = self.decided(false, now);
+                v["said"] = shown(&why).into();
+                v
+            }
+        }
+    }
+
+    /// The session told what the user decided, and what it answers.
+    fn decided(&mut self, saved: bool, now: Instant) -> Value {
+        match self.host.decided(saved, now) {
+            Ok(Next::View) | Err(Error::Capped(_) | Error::Stopped) => json!({ "next": "view", "view": self.view() }),
+            _ => json!({ "next": "same" }),
+        }
+    }
+
+    /// Save or Discard of the change proposed: `{ next, view?, said }`, and the record for Undo.
+    /// `nonce`: the proposal the user was shown; another one is never saved in its place.
+    fn decide(&mut self, save: bool, nonce: u64, to: &place::Place, now: Instant) -> (Value, Option<coxswain_core::undo::Record>) {
+        if self.staged.as_ref().is_none_or(|(n, _)| *n != nonce) {
+            return (json!({ "next": "same", "said": coxswain_core::t!("propose.gone") }), None);
+        }
+        let Some((_, s)) = self.staged.take() else { return (json!({ "next": "same" }), None) };
+        let (said, record) = if save {
+            match s.save_to(to) {
+                Ok(done) => {
+                    // The session's own change is what it reads from now on.
+                    if let Some(seen) = done.seen {
+                        self.seen = Some(seen);
+                    }
+                    (Ok(done.said), Some(done.record))
+                }
+                Err(why) => (Err(why), None),
+            }
+        } else {
+            s.discard();
+            (Ok(coxswain_core::t!("propose.discarded")), None)
+        };
+        let mut v = self.decided(save && said.is_ok(), now);
+        v["said"] = shown(&said.unwrap_or_else(|e| e)).into();
+        (v, record)
     }
 
     /// `redraw`: no user asked (a count grown while busy): it neither keeps the session alive
@@ -691,6 +772,39 @@ pub async fn preview_fetch(id: u64, block: u32, revision: u32, want: Wants, redr
     crate::blocking(move || o.lock().unwrap_or_else(|e| e.into_inner()).fetch(block, revision, want, redraw.unwrap_or(false), Instant::now())).await
 }
 
+/// Where a new file from a file inside an archive goes: `"beside"`, `{ "folder": path }`
+/// (typed: `~` is home) or `"inside"`.
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Where {
+    Beside,
+    Folder(String),
+    Inside,
+}
+
+impl Where {
+    fn into_place(self) -> place::Place {
+        match self {
+            Where::Beside => place::Place::Beside,
+            Where::Folder(d) => place::Place::Folder(PathBuf::from(d)),
+            Where::Inside => place::Place::Inside,
+        }
+    }
+}
+
+/// Save (`save`) or Discard of the change the session proposed: `{ next, view?, said, undo? }`;
+/// a change saved goes into Undo (`undo`: its label).
+#[tauri::command]
+pub async fn preview_decide(id: u64, save: bool, nonce: u64, place: Option<Where>, ctx: tauri::State<'_, crate::Ctx>) -> Res<Value> {
+    let o = get(id)?;
+    let (mut v, record) = crate::blocking(move || Ok(o.lock().unwrap_or_else(|e| e.into_inner()).decide(save, nonce, &place.map(Where::into_place).unwrap_or(place::Place::Beside), Instant::now()))).await?;
+    if let Some(r) = record.filter(|r| !r.is_empty()) {
+        v["undo"] = r.label().into();
+        ctx.undo.lock().map_err(|e| e.to_string())?.push(r);
+    }
+    Ok(v)
+}
+
 /// Drops the session, off the main thread: a plugin's instance may take a moment to go.
 #[tauri::command]
 pub async fn preview_close(id: u64) -> Res<()> {
@@ -728,6 +842,7 @@ mod tests {
             match ev {
                 Event::Step(_, Step::By(n)) => self.at = self.at.saturating_add_signed(n),
                 Event::Press("cap", _) => return Err(Error::Capped("fuel".into())),
+                Event::Press("edit", _) => return Ok(Next::Propose(p::Proposal { summary: "Up\u{202E}".into(), change: p::Change::Splice(0..3, 3) })),
                 _ => return Ok(Next::Same),
             }
             Ok(Next::View)
@@ -764,6 +879,93 @@ mod tests {
         fn text(&mut self, _: u64, _: &mut String) -> Result<Option<u64>, Error> {
             Ok(None)
         }
+        fn proposed(&mut self, at: u64, out: &mut Vec<u8>) -> Result<(), Error> {
+            out.extend_from_slice(&b"ABC"[(at as usize).min(3)..]);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_proposal_is_kept_aside_then_saved_with_an_undo_or_discarded() {
+        let (mut o, d) = demo("propose");
+        let r = o.event(Ev::Press("edit".into(), None), Instant::now()).unwrap();
+        assert_eq!((r["next"].as_str(), r["summary"].as_str()), (Some("propose"), Some("Up\u{FFFD}")), "{r}");
+        assert_eq!(std::fs::read(&d.0).unwrap(), b"0123456789", "nothing written before Save");
+        assert_eq!(std::fs::read(r["new"].as_str().unwrap()).unwrap(), b"ABC3456789");
+        let n = r["nonce"].as_u64().unwrap();
+        // A second proposal while the first is shown is refused; a stale number saves nothing.
+        assert!(o.event(Ev::Press("edit".into(), None), Instant::now()).is_err());
+        let (_, undo) = o.decide(true, n + 1, &place::Place::Beside, Instant::now());
+        assert!(undo.is_none());
+        assert_eq!(std::fs::read(&d.0).unwrap(), b"0123456789");
+        let (r, undo) = o.decide(false, n, &place::Place::Beside, Instant::now());
+        assert!(undo.is_none() && r["said"].is_string());
+        assert_eq!(std::fs::read(&d.0).unwrap(), b"0123456789");
+        let r = o.event(Ev::Press("edit".into(), None), Instant::now()).unwrap();
+        let (_, undo) = o.decide(true, r["nonce"].as_u64().unwrap(), &place::Place::Beside, Instant::now());
+        assert_eq!(std::fs::read(&d.0).unwrap(), b"ABC3456789");
+        // Closed with a change still proposed (after its own change saved): the copy kept aside goes.
+        let r = o.event(Ev::Press("edit".into(), None), Instant::now()).unwrap();
+        let kept = PathBuf::from(r["new"].as_str().unwrap());
+        drop(o);
+        assert!(!kept.exists());
+        assert_eq!(undo.unwrap().undo(|_| {}).done, 1);
+        assert_eq!(std::fs::read(&d.0).unwrap(), b"0123456789");
+    }
+
+    /// The games preview's line and annotated game, through the desktop app's proposal path
+    /// (#1350 with G's #1378): kept aside, shown, written beside the games file on Save, a free
+    /// name the second time; Discard writes nothing.
+    #[cfg(feature = "games")]
+    #[test]
+    fn a_games_line_is_proposed_and_saved_beside_the_games_file() {
+        use coxswain_core::chess::review::{Ply, Review};
+        coxswain_core::preview::propose::keep_in(std::env::temp_dir().join(format!("coxswain-gui-proposed-{}", std::process::id())));
+        let d = std::env::temp_dir().join(format!("coxswain-gui-games-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("one.pgn");
+        std::fs::write(&p, "[White \"A\"]\n[Black \"B\"]\n\n1. e4 e5 2. Nf3 *\n").unwrap();
+        let kind = coxswain_core::viewers::detect_any(&p);
+        let host = Host::<Session>::open(Files::path(&p), kind, Offer::desktop("en-GB", 800, 600), Instant::now()).unwrap();
+        let mut o = Open::new(host);
+        let limit = Instant::now() + coxswain_core::test_limit(Duration::from_secs(10));
+        while o.host.view(|a| a.head.busy || !a.blocks.iter().any(|b| matches!(b.block, Block::Grid { .. }))).unwrap_or(true) {
+            assert!(Instant::now() < limit, "the game never showed");
+            let _ = o.event(Ev::Tick, Instant::now());
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        o.host.event(Event::Step(2, coxswain_core::preview::Step::By(2)), Instant::now()).unwrap();
+        // Discard: nothing written.
+        let r = o.event(Ev::Press("save".into(), None), Instant::now()).unwrap();
+        assert_eq!(r["next"], "propose", "{r}");
+        let (_, undo) = o.decide(false, r["nonce"].as_u64().unwrap(), &place::Place::Beside, Instant::now());
+        assert!(undo.is_none() && !d.join("one line.pgn").exists());
+        // Save, twice: beside the games file, the second under a free name.
+        for name in ["one line.pgn", "one line (2).pgn"] {
+            let r = o.event(Ev::Press("save".into(), None), Instant::now()).unwrap();
+            o.decide(true, r["nonce"].as_u64().unwrap(), &place::Place::Beside, Instant::now());
+            let line = std::fs::read_to_string(d.join(name)).unwrap();
+            assert!(line.contains("1. e4 e5") && !line.contains("Nf3"), "{name}: {line}");
+        }
+        // The annotated game, once a move is reviewed.
+        let Some(Session::Games(g)) = o.host.session_mut() else { panic!() };
+        let node = g.review_game().unwrap().main_line()[0];
+        g.set_review(Some(Review { engine: "Fish".into(), plies: vec![Ply { node, cp: 30, eval: "+0.30".into(), mark: None, best: vec![] }], total: 3, done: true, ..Default::default() }));
+        let r = o.event(Ev::Press("annotated".into(), None), Instant::now()).unwrap();
+        o.decide(true, r["nonce"].as_u64().unwrap(), &place::Place::Beside, Instant::now());
+        assert!(std::fs::read_to_string(d.join("one annotated.pgn")).unwrap().contains("[%eval 0.3"));
+        assert!(std::fs::read_to_string(&p).unwrap().ends_with("2. Nf3 *\n"), "the games file as it was");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_page_names_where_a_new_file_goes_as_beside_a_folder_or_inside() {
+        let at = |v: Value| serde_json::from_value::<Where>(v).unwrap().into_place();
+        assert_eq!(at(json!("beside")), place::Place::Beside);
+        assert_eq!(at(json!("inside")), place::Place::Inside);
+        assert_eq!(at(json!({ "folder": "~/games" })), place::Place::Folder("~/games".into()));
+        assert!(serde_json::from_value::<Where>(json!("over")).is_err());
     }
 
     /// The file is removed when dropped.
@@ -775,6 +977,8 @@ mod tests {
     }
 
     fn demo(name: &str) -> (Open<Demo>, Gone) {
+        // Proposed changes kept in the temporary folder, never in the user's cache.
+        coxswain_core::preview::propose::keep_in(std::env::temp_dir().join(format!("coxswain-gui-proposed-{}", std::process::id())));
         let f = std::env::temp_dir().join(format!("coxswain-blocks-{name}-{}", std::process::id()));
         std::fs::write(&f, b"0123456789").unwrap();
         let host = Host::<Demo>::open(Files::path(&f), "demo", Offer::desktop("en-GB", 800, 600), Instant::now()).unwrap();

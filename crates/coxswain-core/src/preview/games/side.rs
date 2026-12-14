@@ -153,6 +153,16 @@ pub(super) struct Side {
 }
 
 impl Side {
+    /// Settings were saved: the book beside `path`, the depth of an index built from here and
+    /// whether every games table gets one follow them.
+    pub(super) fn set_config(&mut self, path: &std::path::Path, format: Format, cfg: &crate::config::Config) {
+        self.book = if matches!(format, Format::Pgn | Format::Epd | Format::Book) { chess::polyglot::find(path, &cfg.chess.book) } else { None };
+        self.book_entries = None;
+        self.book_moves.clear();
+        self.depth = positions::depth_of(&cfg.chess.position_depth);
+        self.chess = cfg.chess.clone();
+    }
+
     pub(super) fn new(book: Option<PathBuf>, depth: u32, cfg: crate::config::Config) -> Side {
         let chess = cfg.chess.clone();
         let engines = super::engine::Engines::new(cfg);
@@ -307,8 +317,9 @@ impl Games {
 
     /// The review of the game shown, as far as it has come (`chess::review::Reviewer::now`).
     pub fn set_review(&mut self, r: Option<Review>) {
-        // Begun, finished or gone: the move text's marks change with it.
-        if self.side.review.as_ref().map(|r| r.done) != r.as_ref().map(|r| r.done) {
+        // Begun, grown, finished or gone: the move text's marks change with it, as they come.
+        let marks = |r: Option<&Review>| r.map(|r| (r.done, r.plies.len()));
+        if marks(self.side.review.as_ref()) != marks(r.as_ref()) {
             self.moves.rev = self.moves.rev.wrapping_add(1);
         }
         self.side.review = r;
@@ -316,11 +327,20 @@ impl Games {
     }
 
     /// The game shown as the review reads it (`chess::review::Reviewer::start`).
+    /// Made from the game's text read when it was shown, so nothing is read again on the
+    /// thread that draws (a game far into a packed file unpacks from its start).
     pub fn review_game(&self) -> Option<chess::Game> {
         let s = self.shown.as_ref()?;
         match &self.listing {
-            Listing::Games(l) => l.game(s.number).ok(),
+            Listing::Games(_) if s.game.family() == bragd_boards::Family::Chess => Some(chess::pgn::parse(&s.text)),
             _ => None,
+        }
+    }
+
+    /// Flip while an engine line is shown: its board turns with the game's.
+    pub(super) fn flip_browse(&mut self) {
+        if let Some(b) = &mut self.side.browse {
+            b.game.apply(bragd_boards::Event::Flip);
         }
     }
 
@@ -328,6 +348,8 @@ impl Games {
     /// for the last one are dropped.
     pub(super) fn position_changed(&mut self) {
         self.xline = None;
+        // A typed move's list is of the position it was typed at: gone, so Esc is not spent on it.
+        self.picking = None;
         // Find at the last position: its answer is not of this one.
         self.finder.looking = None;
         self.finder.found = None;
@@ -619,9 +641,10 @@ impl Games {
                 Ok(Next::View)
             }
             Press("index_remove", _) if self.side.index.as_ref().is_some_and(|s| s.ready || s.building.is_some()) => {
-                // Gigabytes may go: off the thread that draws, as before.
-                let path = self.path.clone();
-                std::thread::spawn(move || positions::remove(&path));
+                // Out of use now, renames only, so the status asked below and a Build pressed
+                // next see it gone; the gigabytes go off the thread that draws, as before.
+                let hidden = positions::remove_now(&self.path);
+                std::thread::spawn(move || hidden.delete());
                 self.said = Some(crate::t!("chess.index_removed"));
                 if !self.query.position.is_empty() {
                     self.query.position.clear();
@@ -669,6 +692,14 @@ impl Games {
             }
             // A line picked is shown on the board, its first move made; Left and Right step
             // through it, and Play this line plays it up to the move shown.
+            // A move of an engine line clicked: the line shown on the board up to it.
+            Follow(target) if target.starts_with("e:") => {
+                let (i, k) = target[2..].split_once(':')?;
+                let (i, k) = (i.parse::<u64>().ok()?, k.parse::<u32>().ok()?);
+                self.side_event(&Pick(ENGINE, Target::Row(i)))?.ok()?;
+                self.side.browse.as_mut()?.game.apply(bragd_boards::Event::Go(k.max(1)));
+                Ok(Next::View)
+            }
             Pick(ENGINE, Target::Row(i)) => {
                 let line = self.side.analysis.as_ref()?.lines.get(i as usize)?;
                 let start = self.position()?.into_owned();
@@ -697,6 +728,8 @@ impl Games {
                 // ← on its first move goes back to the game, as before.
                 if to < 1 {
                     self.side.browse = None;
+                    // The evaluation bar shows the game's again.
+                    self.side.rev = self.side.rev.wrapping_add(1);
                     return Some(Ok(Next::View));
                 }
                 Ok(if b.game.apply(bragd_boards::Event::Go(to.clamp(1, len.max(1)) as u32)) { Next::View } else { Next::Same })
@@ -739,9 +772,19 @@ impl Games {
     /// passed. True when the view changed: the progress, or a new index (the tree and a list cut
     /// to a position made again), or the file changed on disk and its table read again.
     pub(super) fn index_tick(&mut self) -> bool {
-        let Some(r) = self.side.index_asking.as_ref().and_then(|rx| rx.try_recv().ok()) else {
-            self.index_ask();
-            return false;
+        let r = match self.side.index_asking.as_ref().map(|rx| rx.try_recv()) {
+            Some(Ok(r)) => r,
+            // Its thread ended without an answer (a damaged index): not asked for ever, and the
+            // session not busy for ever; asked again in a second.
+            Some(Err(mpsc::TryRecvError::Disconnected)) => {
+                self.side.index_asking = None;
+                self.side.index_asked = Some(Instant::now());
+                return false;
+            }
+            _ => {
+                self.index_ask();
+                return false;
+            }
         };
         self.side.index_asking = None;
         self.side.index_asked = Some(Instant::now());
@@ -752,7 +795,15 @@ impl Games {
                 positions::stop(&self.path);
                 if let Ok(l) = chess::Library::open(&self.path) {
                     self.listing = Listing::Games(Arc::new(l));
+                    // The game shown and its review were of the file before: the review goes,
+                    // and the game is read again from the file as it is now.
+                    let at = self.shown.as_ref().map(|s| (s.row, s.number, s.game.view().step));
+                    self.leave_game(true);
+                    self.loading = None;
                     self.set_query();
+                    if let Some((row, number, step)) = at {
+                        let _ = self.open_game(row, number, step);
+                    }
                     self.side.index_asked = None;
                 }
                 true
@@ -951,9 +1002,17 @@ impl Games {
                 ENGINE => {
                     let Some(l) = self.side.analysis.as_ref().and_then(|a| a.lines.get(i)) else { break };
                     cell(out, Text::Borrowed(&l.eval));
-                    let line = l.moves.iter().map(|m| chess::show_san(m, &self.pieces)).collect::<Vec<_>>().join(" ");
-                    let t = out.make(format_args!("{line}"));
-                    cell(out, t);
+                    // Each move a link: a click shows the line on the board up to it, as before.
+                    let mut spans = vec![];
+                    for (k, m) in l.moves.iter().enumerate() {
+                        if k > 0 {
+                            spans.push(Span { text: Text::Borrowed(" "), ..Span::default() });
+                        }
+                        let text = out.make(format_args!("{}", chess::show_san(m, &self.pieces)));
+                        let link = out.make(format_args!("e:{i}:{}", k + 1));
+                        spans.push(Span { text, role: crate::preview::Role::Link, link: Some(link) });
+                    }
+                    out.line(spans);
                 }
                 REVIEW => {
                     let Some(p) = self.side.review.as_ref().and_then(|r| r.plies.get(i)) else { break };
