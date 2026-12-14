@@ -39,8 +39,9 @@ const SLACK: u64 = 4096;
 ///   scenario; the preview itself is the platform's viewer. Issue L's gate is a flat pager: page
 ///   2,000 costs no more than page 1 plus the page index made at open. Items: pages given.
 /// - pgn: the games table (`chess::Library`), which reads every game at open on its own thread.
-///   Items: games read, rows made, games parsed. Taken before #862 (bragd-gamefiles), and taken
-///   again after it.
+///   Items: games read, rows made, games parsed. Taken again with #1350: the old lists also asked
+///   where the position index stands once the table was read (with a build's estimate, a few
+///   thousand rows read), so the scenario does too.
 /// - pgn-preview: the games preview (#1350) over the same file, through the preview contract,
 ///   held to the games table's counts.
 #[rustfmt::skip]
@@ -60,12 +61,12 @@ const BASELINE: &[(&str, &str, u64, u64)] = &[
     ("pdf-balanced-xref-stream", "open", 668084, 1),
     ("pdf-balanced-xref-stream", "scroll", 1336168, 22),
     ("pdf-balanced-xref-stream", "end", 2004252, 2022),
-    ("pgn", "open", 1564109839, 10000050),
-    ("pgn", "scroll", 1564225970, 10001050),
-    ("pgn", "end", 1564232090, 10001101),
-    ("pgn-preview", "open", 1564109839, 10000050),
-    ("pgn-preview", "scroll", 1564225970, 10001050),
-    ("pgn-preview", "end", 1564232090, 10001101),
+    ("pgn", "open", 1564323010, 10000050),
+    ("pgn", "scroll", 1564439142, 10001050),
+    ("pgn", "end", 1564445263, 10001101),
+    ("pgn-preview", "open", 1564323010, 10000050),
+    ("pgn-preview", "scroll", 1564439142, 10001050),
+    ("pgn-preview", "end", 1564445263, 10001101),
 ];
 
 #[test]
