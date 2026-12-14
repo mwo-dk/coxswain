@@ -64,13 +64,15 @@ pub fn start() {
             h.lock().unwrap_or_else(|e| e.into_inner()).push(format!("udp: {what}"));
         }
     });
-    let (_, probe) = sealed::open(sealed::Root::Folder(web), "index.html", &Files::path(&data), vec![(0, 0..1024), (0, 100..104)], None).expect("the probe's view");
+    let (_, probe) = sealed::open(sealed::Root::Folder(web.clone()), "index.html", &Files::path(&data), vec![(0, 0..1024), (0, 100..104)], None).expect("the probe's view");
+    // Two more views of the probe, each of which leaves for a data: or a blob: document.
+    let escapes: Vec<String> = (0..2).map(|_| sealed::open(sealed::Root::Folder(web.clone()), "index.html", &Files::path(&data), vec![(0, 0..1024)], None).expect("an escape's view").1).collect();
     let (_, other) = sealed::open(sealed::Root::Folder(dir.clone()), "secret.txt", &Files::path(&secret), vec![(0, 0..u64::MAX)], None).expect("another view");
     let other = other.replace("/web/secret.txt", "/file/0");
     let enc: String = secret.to_string_lossy().bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
     let asset = if cfg!(windows) { format!("http://asset.localhost/{enc}") } else { format!("asset://localhost/{enc}") };
     let drawio = r#"<mxfile><diagram id="a" name="Page-1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="2" value="Lift-off" vertex="1" parent="1"><mxGeometry x="20" y="20" width="120" height="60" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>"#;
-    let plan = serde_json::json!({ "probe": probe, "port": port, "other": other, "secret": asset, "model": model, "drawio": drawio });
+    let plan = serde_json::json!({ "probe": probe, "escapes": escapes, "port": port, "other": other, "secret": asset, "model": model, "drawio": drawio });
     let _ = CHECK.set(Check { port, out, dir, heard, plan });
 }
 

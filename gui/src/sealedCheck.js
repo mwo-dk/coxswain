@@ -25,6 +25,14 @@ export async function run(plan) {
   });
   // The probe's last act is to leave for the listener's page: give it the time to try.
   await new Promise((ok) => setTimeout(ok, 1500));
+  // Views that leave for a data: and a blob: document of their own making.
+  plan.escapes.forEach((url, i) => {
+    let sent = false;
+    frame(url, (m, reply) => {
+      if (m.probe === "ready" && !sent) (sent = true), reply({ escape: { port: plan.port, to: ["data", "blob"][i] } });
+    });
+  });
+  await new Promise((ok) => setTimeout(ok, 3000));
   for (const [viewer, path, start] of [
     ["netron", plan.model, (reply) => reply({ open: "tiny.onnx", file: 0 })],
     ["drawio", null, (reply) => reply({ xml: plan.drawio })],

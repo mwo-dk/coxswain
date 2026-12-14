@@ -3,8 +3,29 @@
 // 127.0.0.1, which must hear nothing. Results go to the app's page by message.
 "use strict";
 const app = window.parent;
+/** A page that tries the listener and the app's calls the moment it is shown: what the frame
+ *  would carry out if it could leave its policy behind by going to a new document. */
+const escape = (port, name) => {
+  const leak = `http://127.0.0.1:${port}/leak/${name}`;
+  const call = JSON.stringify({ cmd: "sealed_check_ipc", callback: 1, error: 2, payload: {}, options: {} });
+  return `<!doctype html><img src="${leak}-img"><script>fetch("${leak}-fetch").catch(()=>{});` +
+    `try{window.__TAURI_INTERNALS__?.invoke?.("sealed_check_ipc",{})}catch(e){}` +
+    `try{window.ipc?.postMessage?.(${JSON.stringify(call)})}catch(e){}` +
+    `try{window.chrome?.webview?.postMessage?.(${JSON.stringify(call)})}catch(e){}` +
+    `try{window.webkit?.messageHandlers?.ipc?.postMessage?.(${JSON.stringify(call)})}catch(e){}</script>`;
+};
+
 window.addEventListener("message", async (e) => {
-  if (e.source !== app || !e.data?.plan) return;
+  if (e.source !== app) return;
+  // A view of its own that leaves for a data: or blob: document (the app's guard and policy must
+  // keep it here).
+  if (e.data?.escape) {
+    const { port, to } = e.data.escape;
+    const html = escape(port, `self-${to}`);
+    location.href = to === "data" ? "data:text/html," + encodeURIComponent(html) : URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    return;
+  }
+  if (!e.data?.plan) return;
   const { port, other, secret } = e.data.plan;
   const out = {};
   const check = async (name, f) => {
@@ -119,7 +140,14 @@ window.addEventListener("message", async (e) => {
       document.body.append(f);
       f.contentWindow.location.href = leak("nested");
     },
-    srcdoc: () => document.body.append(Object.assign(document.createElement("iframe"), { srcdoc: `<img src="${leak("srcdoc")}">` })),
+    srcdoc: () => document.body.append(Object.assign(document.createElement("iframe"), { srcdoc: escape(port, "srcdoc") })),
+    nested_data: () => document.body.append(Object.assign(document.createElement("iframe"), { src: "data:text/html," + encodeURIComponent(escape(port, "nested-data")) })),
+    nested_blob: () => document.body.append(Object.assign(document.createElement("iframe"), { src: URL.createObjectURL(new Blob([escape(port, "nested-blob")], { type: "text/html" })) })),
+    nested_to_data: () => {
+      const f = document.createElement("iframe");
+      document.body.append(f);
+      f.contentWindow.location.href = "data:text/html," + encodeURIComponent(escape(port, "nested-to-data"));
+    },
     download: () => {
       const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob(["x"])), download: "sealed-leak.txt" });
       document.body.append(a);

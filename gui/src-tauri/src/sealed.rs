@@ -142,6 +142,11 @@ pub fn beside(token: &str, name: &str) -> Result<u32, String> {
     Ok(view.serves.len() as u32 - 1)
 }
 
+/// Whether an address's path (`/<token>/…`) belongs to a view that is open.
+pub fn is_open(path: &str) -> bool {
+    path.trim_start_matches('/').split('/').next().is_some_and(|t| lock().contains_key(t))
+}
+
 /// The view is closed: its addresses answer nothing from now on.
 pub fn close(token: &str) {
     lock().remove(token);

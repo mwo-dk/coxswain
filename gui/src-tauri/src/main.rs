@@ -3117,8 +3117,14 @@ async fn check_update(ctx: tauri::State<'_, Ctx>) -> Res<Option<(String, Option<
 /// protocol serves no page and sandboxes all but a real PDF (`asset::respond`).
 fn local(url: &tauri::Url) -> bool {
     match url.scheme() {
-        "tauri" | "about" | "blob" | "data" => true,
-        "asset" | "sealed" => url.host_str() == Some("localhost"),
+        "tauri" => true,
+        // A new frame's empty page and an inline one: they keep the policy of the page that made
+        // them and fetch nothing. No page of the app goes to a `data:` or `blob:` document, so no
+        // frame may: such a document could start without the sealed view's policy.
+        "about" => matches!(url.path(), "blank" | "srcdoc"),
+        "asset" => url.host_str() == Some("localhost"),
+        // A sealed view's own addresses, only while it is open.
+        "sealed" => url.host_str() == Some("localhost") && sealed::is_open(url.path()),
         "http" | "https" => matches!(url.host_str(), Some("tauri.localhost" | "ipc.localhost")) || (cfg!(debug_assertions) && url.host_str() == Some("localhost")),
         _ => false,
     }
@@ -3482,7 +3488,17 @@ mod tests {
         let ok = |u: &str| local(&tauri::Url::parse(u).unwrap());
         assert!(ok("tauri://localhost/index.html") && ok("http://tauri.localhost/index.html") && ok("asset://localhost/%2Fhome%2Fme%2Fa.pdf") && ok("about:srcdoc"));
         assert!(!ok("http://asset.localhost/C%3A/a.pdf") && !ok("asset://evil.example/%2Fa.pdf"));
-        assert!(ok("sealed://localhost/0123/web/index.html") && !ok("sealed://evil.example/0123/web/index.html") && !ok("http://sealed.localhost/0123/web/index.html"));
+        // A sealed view's addresses while it is open, and nothing else of the scheme.
+        let (token, url) = sealed::open(sealed::Root::Bundled("vendor/x"), "index.html", &coxswain_core::preview::Files::default(), vec![], None).unwrap();
+        let url = url.replace(sealed::BASE, "sealed://localhost");
+        assert!(ok(&url) && !ok(&url.replace(&token, "0123")) && !ok(&url.replace("localhost", "evil.example")) && !ok("http://sealed.localhost/0123/web/index.html"));
+        sealed::close(&token);
+        assert!(!ok(&url), "closed");
+        // No document without a policy of its own: data:, blob:, about: pages other than a new frame's.
+        assert!(ok("about:blank"));
+        for bad in ["data:text/html,<img src=x>", "blob:tauri://localhost/0b1f", "blob:sealed://localhost/0b1f", "about:config", "javascript:alert(1)"] {
+            assert!(!ok(bad), "{bad}");
+        }
         assert!(!ok("https://example.com/") && !ok("http://example.com/") && !ok("file:///etc/passwd") && !ok("javascript:alert(1)"));
     }
 
