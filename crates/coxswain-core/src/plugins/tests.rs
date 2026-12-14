@@ -392,6 +392,38 @@ fn what_the_apps_keep_is_counted_once_however_often_it_is_fetched() {
     assert!(l.fetch(1, 0, Want::Tile(0, 4, 0)).is_err());
 }
 
+/// A plugin that fetches again, mixes kinds of fetch on one block and answers more than asked
+/// is still held to what the apps keep.
+#[test]
+fn refetching_and_mixing_kinds_cannot_pass_what_is_kept() {
+    let (_f, mut l) = live("wide-lines");
+    let mut fetched = 0;
+    for round in 0..200u64 {
+        // Lines and hits by turns, the same range again and further ones.
+        let want = if round % 2 == 0 { Want::Lines(0..1) } else { Want::Lines(round..round + 1) };
+        match l.fetch(1, 0, want) {
+            Ok(()) => fetched += 1,
+            Err(_) => break,
+        }
+        let _ = l.fetch(1, 0, Want::Hits(0..1));
+    }
+    // Each line is 1 MiB: at most 64 distinct ones before the cap, however they were asked; half
+    // the fetches ask for line 0 again, which counts once.
+    assert!((120..=135).contains(&fetched), "{fetched} fetches");
+}
+
+#[test]
+fn a_link_comes_back_as_it_was_shown() {
+    let (_f, l) = live("links");
+    let mut a = Arena::default();
+    l.view(&mut a);
+    let links: Vec<String> = a.spans.iter().filter_map(|s| s.link.as_ref().map(|t| a.str(t).to_string())).collect();
+    assert_eq!(links, ["#Gr%C3%B6%C3%9Fe%2025%25", "https://example.org/%C3%A5"]);
+    drop(a);
+    // A control or direction character in a link: refused whole.
+    assert!(failed(open("bad-link").1).contains("link"));
+}
+
 #[test]
 fn a_pages_blocks_last_while_its_pager_does() {
     let (_f, mut l) = live("pager");

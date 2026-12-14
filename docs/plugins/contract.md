@@ -133,7 +133,9 @@ Text is made of spans, each in a named `role` (`plain`, `heading`, `dim`, `stron
 `warning`, `error`) that each app maps to the user's theme; a plugin names no colour. A span in
 the role `link` carries where it goes: an `https:` or `http:` address opens in the browser after
 Coxswain shows it whole, with the plugin's name, and the user agrees; anything else comes back as
-`follow`. A grid cell's symbol is `family:code`: a family an app knows is drawn in its own art
+`follow`. A target is shown, and comes back, with every byte outside printable ASCII and every `%`
+percent-encoded (`#Größe` comes back `#Gr%C3%B6%C3%9Fe`); one with a control or direction
+character is refused. A grid cell's symbol is `family:code`: a family an app knows is drawn in its own art
 (`chess:wN`, `shogi:+R`, `xiangqi:rC`, `go:b`, `draughts:wK`), any other as its code in text.
 
 How each block looks and which keys it takes, in both apps:

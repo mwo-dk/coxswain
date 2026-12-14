@@ -21,6 +21,7 @@
 //! | `files` | file 0 whole as bytes, a picture and media, which the apps read themselves |
 //! | `text-forever`, `text-stuck` | text for Find and Ask that never ends: an empty one with a cursor one on each time, or the same cursor |
 //! | `nag`, `pick`, `bidi`, `big-tiles` | a proposal on every tick; a file asked for; direction characters; tiles past what is kept |
+//! | `wide-lines`, `links`, `bad-link` | 1 MiB lines fetched again and by other kinds; links to encode; a link with a direction character |
 //! | `reads` | reads past the end and an unknown file, and says what it got |
 //!
 //! The well-behaved views are built with the SDK's helpers; the misbehaving ones build the
@@ -162,6 +163,15 @@ impl Plugin for Sample {
                 v.child(root, "", 3, 0, Block::Picture(PictureBlock { width: 2, height: 2, source: PictureSource::File((0, all, "image/png".into())), alt: "file 0".into(), regions: vec![] }));
                 v.child(root, "", 4, 0, Block::Media(MediaBlock { file: 0, range: all, mime: "audio/ogg".into(), alt: "file 0".into() }));
             }
+            "wide-lines" => {
+                v.block(1, 0, Block::Text(TextBlock { lines: exact(1000), language: String::new(), wrap: false }));
+            }
+            "links" => {
+                v.block(1, 0, Block::Note(vec![vec![link("a", "#Größe 25%"), link("b", "https://example.org/å")]]));
+            }
+            "bad-link" => {
+                return by_hand(vec![place(1, Block::Note(vec![vec![Span { text: "x".into(), role: Role::Link, link: Some("https://a\u{202E}b".into()) }]]))]);
+            }
             "nag" => {
                 v.block(1, 0, note("busy"));
                 v.busy(true);
@@ -259,6 +269,9 @@ impl Plugin for Sample {
                 let cols = self.columns().len();
                 chunk(Got::Rows(self.body().iter().skip(s).take(n).map(|row| row_of(row, cols)).collect()))
             }
+            // Asked for one line, answers 1 MiB lines, as many as it may.
+            ("wide-lines", Want::Lines(r)) => chunk(Got::Lines((r.start..r.end).map(|_| vec![span("x".repeat(65_520), Role::Plain); 16]).collect())),
+            ("wide-lines", Want::Hits(_)) => chunk(Got::Hits(vec![0])),
             ("text", Want::Lines(r)) => {
                 let (s, n) = take(&r);
                 chunk(Got::Lines(self.lines().into_iter().skip(s).take(n).map(plain).collect()))

@@ -82,8 +82,12 @@ fn line(p: &mut Problems, l: &w::Line, max: usize) {
         p.len("a span", &s.text, MAX_SPAN);
         bytes = bytes.saturating_add(s.text.len());
         match (&s.link, s.role) {
-            (Some(l), w::Role::Link) => p.len("a link", l, MAX_LINK),
-            (Some(l), w::Role::Link) if l.chars().any(super::content::unsafe_char) => p.add(|| "a link with control or direction characters".into()),
+            (Some(l), w::Role::Link) => {
+                p.len("a link", l, MAX_LINK);
+                if l.chars().any(super::content::unsafe_char) {
+                    p.add(|| "a link with control or direction characters".into());
+                }
+            }
             (Some(_), _) => p.add(|| "a link on a span whose role is not link".into()),
             (None, _) => {}
         }

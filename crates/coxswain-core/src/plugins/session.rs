@@ -92,44 +92,50 @@ pub struct Live {
     _slot: Option<Slot>,
 }
 
-/// What the apps keep of one large block's revision: its parts counted once each (a line, a
-/// row, a node's range, a tile, a page), however often a redraw fetches them again.
+/// What the apps keep of one large block's revision: each part (a line, a row or a hit by its
+/// number and kind, a node by its parent and place, a tile, a page) counted once, at the most it
+/// ever held, however often a redraw fetches it again; a part costs at least `PART` bytes, so the
+/// count itself stays small.
 #[derive(Default)]
 struct Kept {
-    /// Lines, rows and hits by number, as ranges that do not overlap.
-    ranges: Vec<std::ops::Range<u64>>,
-    /// Other parts: a tile, a page, the children of a node from a start.
-    parts: std::collections::HashSet<(u8, u64, u64, u64)>,
+    parts: HashMap<(u8, u64, u64, u64), usize>,
     bytes: usize,
 }
 
+/// The least a kept part counts for.
+const PART: usize = 256;
+
 impl Kept {
-    /// Counts `bytes` of a chunk for `want`, only the share not counted before.
-    fn add(&mut self, want: &Want, bytes: usize) {
-        let new = match want {
-            Want::Lines(r) | Want::Rows(r) | Want::Hits(r) => {
-                let total = r.end.saturating_sub(r.start).max(1);
-                let mut new = total;
-                for k in &self.ranges {
-                    new = new.saturating_sub(r.end.min(k.end).saturating_sub(r.start.max(k.start)));
-                }
-                self.ranges.push(r.clone());
-                self.ranges.sort_by_key(|k| k.start);
-                let mut merged: Vec<std::ops::Range<u64>> = Vec::with_capacity(self.ranges.len());
-                for k in self.ranges.drain(..) {
-                    match merged.last_mut() {
-                        Some(m) if k.start <= m.end => m.end = m.end.max(k.end),
-                        _ => merged.push(k),
-                    }
-                }
-                self.ranges = merged;
-                (bytes as u128 * u128::from(new) / u128::from(total)) as usize
+    fn add(&mut self, parts: impl IntoIterator<Item = ((u8, u64, u64, u64), usize)>) {
+        for (key, bytes) in parts {
+            let bytes = bytes.max(PART);
+            let was = self.parts.entry(key).or_default();
+            if bytes > *was {
+                self.bytes = self.bytes.saturating_add(bytes - *was);
+                *was = bytes;
             }
-            Want::Children(p, r) => usize::from(self.parts.insert((0, p.map_or(u64::MAX, |p| p), r.start, r.end))) * bytes,
-            Want::Tile(l, c, row) => usize::from(self.parts.insert((1, u64::from(*l), u64::from(*c), u64::from(*row)))) * bytes,
-            Want::Page(n) => usize::from(self.parts.insert((2, *n, 0, 0))) * bytes,
-        };
-        self.bytes = self.bytes.saturating_add(new);
+        }
+    }
+}
+
+/// The parts a chunk for `want` holds, each with what it costs the apps to keep: what the answer
+/// covered, from where it was asked, not what was asked for.
+fn parts(c: &w::Chunk, want: &Want) -> Vec<((u8, u64, u64, u64), usize)> {
+    let line = |l: &w::Line| 24 + l.iter().map(|s| 24 + s.text.len() + s.link.as_ref().map_or(0, String::len)).sum::<usize>();
+    let start = |r: &std::ops::Range<u64>| r.start;
+    match (want, &c.got) {
+        (Want::Lines(r), w::Got::Lines(ls)) => ls.iter().enumerate().map(|(i, l)| ((0, start(r) + i as u64, 0, 0), line(l))).collect(),
+        (Want::Rows(r), w::Got::Rows(rows)) => rows.iter().enumerate().map(|(i, row)| ((1, start(r) + i as u64, 0, 0), 24 + row.iter().map(line).sum::<usize>())).collect(),
+        (Want::Hits(r), w::Got::Hits(h)) => h.iter().enumerate().map(|(i, _)| ((2, start(r) + i as u64, 0, 0), 8)).collect(),
+        (Want::Children(p, r), w::Got::Nodes(ns)) => ns
+            .iter()
+            .enumerate()
+            .map(|(i, n)| ((3, p.map_or(u64::MAX, |p| p), start(r) + i as u64, 0), 24 + line(&n.label) + n.cells.iter().map(|c| 24 + c.len()).sum::<usize>()))
+            .collect(),
+        (Want::Tile(l, col, row), w::Got::Tile(t)) => vec![((4, u64::from(*l), u64::from(*col), u64::from(*row)), t.len())],
+        (Want::Page(n), w::Got::Page(v)) => vec![((5, *n, 0, 0), view_bytes(v))],
+        // Anything else was refused by `check::chunk` before this.
+        _ => vec![],
     }
 }
 
@@ -618,13 +624,12 @@ fn shown_line(s: &mut String) {
 /// A link's target as the user is shown it before it opens: printable ASCII, the rest
 /// percent-encoded, so no character can make one address read as another.
 fn shown_link(s: &mut String) {
-    // Only a web address, which the user is shown before it opens; another target goes back to
-    // the plugin as sent (`check` refuses unsafe characters in it).
-    let web = s.get(..8).is_some_and(|h| h.eq_ignore_ascii_case("https://")) || s.get(..7).is_some_and(|h| h.eq_ignore_ascii_case("http://"));
-    if web && s.bytes().any(|b| !(0x21..0x7f).contains(&b)) {
+    // Every target, web address or not: what the user is shown is what comes back in `follow`,
+    // and `%` is encoded too, so the plugin decodes it exactly.
+    if s.bytes().any(|b| !(0x21..0x7f).contains(&b) || b == b'%') {
         let mut out = String::with_capacity(s.len());
         for b in s.bytes() {
-            if (0x21..0x7f).contains(&b) {
+            if (0x21..0x7f).contains(&b) && b != b'%' {
                 out.push(b as char);
             } else {
                 out.push_str(&format!("%{b:02X}"));
@@ -722,21 +727,7 @@ fn shown_chunk(c: &mut w::Chunk) {
     }
 }
 
-/// What the apps keep of a chunk, about: its texts and a tile's bytes.
-fn chunk_bytes(c: &w::Chunk) -> usize {
-    // Each span, line, row and node costs its JSON's frame too, about 24 bytes.
-    let line = |l: &w::Line| 24 + l.iter().map(|s| 24 + s.text.len() + s.link.as_ref().map_or(0, String::len)).sum::<usize>();
-    match &c.got {
-        w::Got::Lines(ls) => ls.iter().map(line).sum(),
-        w::Got::Rows(rows) => rows.iter().flatten().map(line).sum(),
-        w::Got::Nodes(ns) => ns.iter().map(|n| 24 + line(&n.label) + n.cells.iter().map(|c| 24 + c.len()).sum::<usize>()).sum(),
-        w::Got::Tile(t) => t.len(),
-        w::Got::Page(v) => view_bytes(v),
-        w::Got::Hits(h) => 8 * h.len(),
-    }
-}
-
-/// A page's texts as the apps keep them, about: what `chunk_bytes` counts of a chunk.
+/// A page's texts as the apps keep them, about: what `parts` counts of it.
 fn view_bytes(v: &w::View) -> usize {
     let line = |l: &w::Line| 24 + l.iter().map(|s| 24 + s.text.len()).sum::<usize>();
     let strs = |v: &[String]| v.iter().map(|s| 24 + s.len()).sum::<usize>();
@@ -836,8 +827,7 @@ impl Preview for Live {
         check::chunk(&c, &asked, of.as_ref(), &Ctx { files: self.files.len(), web: false }).map_err(broken)?;
         let mut c = c;
         shown_chunk(&mut c);
-        let bytes = chunk_bytes(&c);
-        self.fetched.entry((block, revision)).or_default().add(&want, bytes);
+        self.fetched.entry((block, revision)).or_default().add(parts(&c, &want));
         if let (w::Got::Page(p), Want::Page(n)) = (&mut c.got, &want) {
             // A page's ids are the session's too: none may name a block of the view or of a page
             // of another pager.
