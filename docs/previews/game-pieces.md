@@ -14,9 +14,8 @@ way, as their shapes, with the piece's name on it as text, one character, so tha
 a kanji in block dots would be a smudge. Where the terminal shows pictures, all five games get
 the desktop app's own pieces ([below](#pictures-where-the-terminal-shows-them)).
 
-Chess, draughts, shogi and xiangqi boards are part of the games preview in blocks
-([Previews in blocks](blocks.md)); Go keeps its own view. The pieces are drawn the same way in
-both.
+Chess, draughts, shogi, xiangqi and Go boards are part of their previews in blocks
+([Previews in blocks](blocks.md)); the pieces are drawn the same way in all of them.
 
 ![The terminal app's game view in Classic blue: Morphy's Opera Game on a board of blue squares, each piece drawn in sextants, white pieces with a dark outline, black pieces solid, the yellow squares of the last move, the moves beside it](../screenshots/tui-game-pieces.png)
 

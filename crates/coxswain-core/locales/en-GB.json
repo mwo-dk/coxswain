@@ -1794,7 +1794,7 @@
  "feature.glyphs_and_fonts.try2": "Choose Nerd Font again. If you see empty boxes, no Nerd Font is in use: install one (the terminal app uses the terminal's own font, the desktop app the Icon font). {help} then Show the guide again in the desktop app, or the key it shows in the terminal app, runs the Looks step that checks it.",
  "feature.glyphs_and_fonts.try3": "Desktop app: in Looks set Text size to 16 and leave the field: the window redraws and the rows grow. Row height is a multiple of it.",
  "feature.glyphs_and_fonts.try4": "Desktop app: put a CSS font list such as 'JetBrains Mono', monospace in Monospaced font and leave the field; the command line and the preview text change. Cyber and NC bring their own interface font, so Font is greyed out there.",
- "feature.go.a1": "No: it plays the moves as the file has them, takes off stones left without liberties, and shows the result the file gives.",
+ "feature.go.a1": "It does not score: it shows the result the file gives, and plays the file's moves as written. A stone you place (Place stones) is checked: not on a stone, not without liberties, not retaking a ko.",
  "feature.go.a2": "Where more than one move goes on, the board marks them A, B, …; ↓ and ↑ switch to the other variation of a move, → follows it.",
  "feature.go.a3": "SGF files (.sgf) with one game or many, on any board from 1×1 to 52×52, in UTF-8 or the charset the file names.",
  "feature.go.q1": "Does it score the game or check the rules?",

@@ -1824,7 +1824,7 @@
  "feature.glyphs_and_fonts.try2": "Vælg Nerd Font igen. Hvis du ser tomme bokse, bruges ingen Nerd Font: installér en (terminalprogrammet bruger terminalens egen skrift, skrivebordsprogrammet Ikonskrift). {help} og så Vis guiden igen i skrivebordsprogrammet, eller den tast, terminalprogrammet viser, kører Udseende-trinnet, der tjekker det.",
  "feature.glyphs_and_fonts.try3": "Skrivebordsprogrammet: i Udseende sætter du Tekststørrelse til 16 og forlader feltet: vinduet tegnes igen, og rækkerne vokser. Rækkehøjden er et multiplum af den.",
  "feature.glyphs_and_fonts.try4": "Skrivebordsprogrammet: skriv en CSS-skriftliste som 'JetBrains Mono', monospace i Skrift med fast bredde og forlad feltet: kommandolinjen og forhåndsvisningsteksten skifter. Cyber og NC har deres egen grænsefladeskrift, så Skrift er grå dér.",
- "feature.go.a1": "Nej: den spiller trækkene, som filen har dem, fjerner sten uden friheder og viser det resultat, filen angiver.",
+ "feature.go.a1": "Den tæller ikke point: den viser resultatet fra filen og spiller filens træk, som de står. En sten du sætter (Sæt sten) tjekkes: ikke på en sten, ikke uden frihed, ikke et ko taget straks tilbage.",
  "feature.go.a2": "Hvor mere end ét træk fortsætter, markerer brættet dem A, B, …; ↓ og ↑ skifter til et træks anden variant, → følger den.",
  "feature.go.a3": "SGF-filer (.sgf) med ét eller mange partier, på ethvert bræt fra 1×1 til 52×52, i UTF-8 eller det tegnsæt, filen angiver.",
  "feature.go.q1": "Tæller den partiet op eller tjekker reglerne?",

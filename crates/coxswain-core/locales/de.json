@@ -1824,7 +1824,7 @@
  "feature.glyphs_and_fonts.try2": "Wählen Sie wieder Nerd Font. Sehen Sie leere Kästchen, ist keine Nerd Font im Einsatz: Installieren Sie eine (die Terminal-App nutzt die Schrift des Terminals, die Desktop-App die Symbolschrift). {help} und dann Einführung wieder anzeigen in der Desktop-App oder die Taste, die die Terminal-App zeigt, führt den Schritt Aussehen aus, der das prüft.",
  "feature.glyphs_and_fonts.try3": "Desktop-App: Setzen Sie unter Aussehen die Textgröße auf 16 und verlassen Sie das Feld: Das Fenster wird neu gezeichnet, und die Zeilen wachsen. Die Zeilenhöhe ist ein Vielfaches davon.",
  "feature.glyphs_and_fonts.try4": "Desktop-App: Tragen Sie eine CSS-Schriftliste wie 'JetBrains Mono', monospace unter Nichtproportionale Schrift ein und verlassen Sie das Feld: Befehlszeile und Vorschautext ändern sich. Cyber und NC bringen ihre eigene Oberflächenschrift mit, daher ist Schrift dort grau.",
- "feature.go.a1": "Nein: Es spielt die Züge, wie die Datei sie enthält, nimmt Steine ohne Freiheiten vom Brett und zeigt das Ergebnis, das die Datei angibt.",
+ "feature.go.a1": "Es zählt nicht aus: Es zeigt das Ergebnis der Datei und spielt die Züge der Datei, wie sie stehen. Ein Stein, den Sie setzen (Steine setzen), wird geprüft: nicht auf einen Stein, nicht ohne Freiheiten, kein sofortiges Zurückschlagen eines Ko.",
  "feature.go.a2": "Wo es mit mehr als einem Zug weitergeht, markiert das Brett sie mit A, B, …; ↓ und ↑ wechseln zur anderen Variante eines Zugs, → folgt ihr.",
  "feature.go.a3": "SGF-Dateien (.sgf) mit einer oder vielen Partien, auf jedem Brett von 1×1 bis 52×52, in UTF-8 oder dem Zeichensatz, den die Datei nennt.",
  "feature.go.q1": "Zählt es die Partie aus oder prüft es die Regeln?",

@@ -47,7 +47,7 @@ says how, in both apps.
 | Picture | Two pixels a cell in half blocks (`▀`); a picked part reversed, its tip under the picture |
 | Pager | `‹ Page 3 of 12 ›`, and the page itself under it |
 | Steps | Numbered steps, the current one marked |
-| Board | Squares or points with their labels; chess pieces as figurines, Go stones as `●` and `○`, draughts as `⛀` `⛂`; any other piece as its name; the cursor square reversed, a selected one in the cursor colour, where it can go with `·` |
+| Board | Squares or points with their labels; chess pieces as figurines, draughts as `⛀` `⛂`; a board of points that is no xiangqi board as a Go board (lines, star points `╋`, stones `●`); any other piece as its name; the cursor square reversed, a selected one in the cursor colour, where it can go with `·` |
 | Buttons | `[f] Flip` side by side, the key in brackets where it is free; one that cannot be used now is faint |
 | Choice | Its label and every option, the chosen one marked |
 | Tabs | The tab names on the first row, the shown one marked; **←** and **→** switch |

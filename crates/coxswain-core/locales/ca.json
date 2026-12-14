@@ -1872,7 +1872,7 @@
  "feature.glyphs_and_fonts.try2": "Torneu a triar Nerd Font. Si veieu quadres buits, no s'usa cap Nerd Font: n'heu d'instal·lar una (l'aplicació de terminal usa la lletra del propi terminal, l'aplicació d'escriptori la Icon font). {help} i després Torna a mostrar la guia a l'aplicació d'escriptori, o la tecla que mostra a l'aplicació de terminal, executa el pas Aparença que ho comprova.",
  "feature.glyphs_and_fonts.try3": "Aplicació d'escriptori: a Aparença poseu Mida del text a 16 i deixeu el camp: la finestra es redibuixa i les files creixen. L'alçada de la fila és un múltiple d'aquesta mida.",
  "feature.glyphs_and_fonts.try4": "Aplicació d'escriptori: poseu una llista de fonts CSS com 'JetBrains Mono', monospace a Tipus de lletra monoespaiat i deixeu el camp: la línia d'ordres i el text de la previsualització canvien. Cyber i NC porten la seva pròpia lletra d'interfície, així que Tipus de lletra és en gris allà.",
- "feature.go.a1": "No: juga les jugades tal com les té el fitxer, treu les pedres que es queden sense llibertats i mostra el resultat que dona el fitxer.",
+ "feature.go.a1": "No puntua: mostra el resultat que dona el fitxer i juga les jugades del fitxer tal com són. Una pedra que col·loques (Col·loca pedres) es comprova: no sobre una pedra, no sense llibertats, no reprenent un ko.",
  "feature.go.a2": "On continua més d'una jugada, el tauler les marca A, B, …; ↓ i ↑ canvien a l'altra variant d'una jugada, → la segueix.",
  "feature.go.a3": "Fitxers SGF (.sgf) amb una partida o moltes, en qualsevol tauler d'1×1 a 52×52, en UTF-8 o en el joc de caràcters que indica el fitxer.",
  "feature.go.q1": "Compta els punts o comprova les regles?",

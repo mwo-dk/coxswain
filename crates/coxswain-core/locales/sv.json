@@ -1824,7 +1824,7 @@
  "feature.glyphs_and_fonts.try2": "Välj Nerd Font igen. Om du ser tomma rutor används inget Nerd Font: installera ett (terminalappen använder terminalens eget typsnitt, skrivbordsappen Ikontypsnitt). {help} och sedan Visa guiden igen i skrivbordsappen, eller tangenten den visar i terminalappen, kör steget Utseende som kontrollerar det.",
  "feature.glyphs_and_fonts.try3": "Skrivbordsappen: sätt Textstorlek till 16 i Utseende och lämna fältet: fönstret ritas om och raderna växer. Radhöjden är en multipel av den.",
  "feature.glyphs_and_fonts.try4": "Skrivbordsappen: skriv en CSS-typsnittslista som 'JetBrains Mono', monospace i Typsnitt med fast bredd och lämna fältet; kommandoraden och förhandsvisningstexten ändras. Cyber och NC har sitt eget gränssnittstypsnitt, så Typsnitt är gråat där.",
- "feature.go.a1": "Nej: den spelar dragen som filen har dem, tar bort stenar utan friheter och visar det resultat filen anger.",
+ "feature.go.a1": "Den räknar inte poäng: den visar filens resultat och spelar filens drag som de står. En sten du placerar (Placera stenar) kontrolleras: inte på en sten, inte utan frihet, inte ett ko som tas tillbaka direkt.",
  "feature.go.a2": "Där mer än ett drag fortsätter märker brädet dem A, B, …; ↓ och ↑ byter till ett drags andra variant, → följer den.",
  "feature.go.a3": "SGF-filer (.sgf) med ett eller många partier, på alla brädor från 1×1 till 52×52, i UTF-8 eller den teckenuppsättning filen anger.",
  "feature.go.q1": "Räknar den poängen eller kontrollerar reglerna?",

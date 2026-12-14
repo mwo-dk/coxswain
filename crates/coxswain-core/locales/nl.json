@@ -1824,7 +1824,7 @@
  "feature.glyphs_and_fonts.try2": "Kies weer Nerd Font. Zie je lege vakjes, dan is er geen Nerd Font in gebruik: installeer er een (de terminal-app gebruikt het eigen lettertype van de terminal, de desktop-app het Pictogramlettertype). {help} en dan Gids opnieuw tonen in de desktop-app, of de toets die de terminal-app toont, voert de stap Uiterlijk uit die dat controleert.",
  "feature.glyphs_and_fonts.try3": "Desktop-app: zet in Uiterlijk Tekstgrootte op 16 en verlaat het veld: het venster wordt opnieuw getekend en de rijen worden groter. De rijhoogte is een veelvoud ervan.",
  "feature.glyphs_and_fonts.try4": "Desktop-app: zet een CSS-lettertypelijst zoals 'JetBrains Mono', monospace in Lettertype met vaste breedte en verlaat het veld; de opdrachtregel en de voorbeeldtekst veranderen. Cyber en NC brengen hun eigen interfacelettertype mee, dus Lettertype is daar grijs.",
- "feature.go.a1": "Nee: het speelt de zetten zoals het bestand ze heeft, haalt stenen zonder vrijheden van het bord en toont de uitslag die het bestand geeft.",
+ "feature.go.a1": "Het telt geen punten: het toont de uitslag uit het bestand en speelt de zetten van het bestand zoals ze er staan. Een steen die u plaatst (Stenen plaatsen) wordt gecontroleerd: niet op een steen, niet zonder vrijheden, geen ko direct terugslaan.",
  "feature.go.a2": "Waar meer dan één zet volgt, markeert het bord ze met A, B, …; ↓ en ↑ wisselen naar de andere variant van een zet, → volgt die.",
  "feature.go.a3": "SGF-bestanden (.sgf) met één of veel partijen, op elk bord van 1×1 tot 52×52, in UTF-8 of de tekenset die het bestand noemt.",
  "feature.go.q1": "Telt het de partij of controleert het de regels?",

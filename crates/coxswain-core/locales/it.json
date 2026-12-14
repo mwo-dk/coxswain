@@ -1872,7 +1872,7 @@
  "feature.glyphs_and_fonts.try2": "Scegli di nuovo Nerd Font. Se vedi dei riquadri vuoti, non è in uso nessun Nerd Font: installane uno (l’app da terminale usa il font del terminale, l’app desktop il Font delle icone). {help} poi Mostra di nuovo la guida nell’app desktop, o il tasto indicato nell’app da terminale, esegue il passaggio Aspetto che lo verifica.",
  "feature.glyphs_and_fonts.try3": "App desktop: in Aspetto imposta Dimensione del testo a 16 e lascia il campo: la finestra si ridisegna e le righe crescono. L’altezza delle righe ne è un multiplo.",
  "feature.glyphs_and_fonts.try4": "App desktop: scrivi un elenco di font CSS come 'JetBrains Mono', monospace in Font a spaziatura fissa e lascia il campo; la riga di comando e il testo dell’anteprima cambiano. Cyber e NC portano un proprio font dell’interfaccia, quindi Font lì è in grigio.",
- "feature.go.a1": "No: gioca le mosse come le ha il file, toglie le pietre rimaste senza libertà e mostra il risultato indicato dal file.",
+ "feature.go.a1": "Non calcola il punteggio: mostra il risultato del file e gioca le sue mosse come sono scritte. Una pietra che posi (Posa pietre) viene controllata: non su una pietra, non senza libertà, non riprendendo subito un ko.",
  "feature.go.a2": "Dove si prosegue con più di una mossa, il goban le segna A, B, …; ↓ e ↑ passano all’altra variante di una mossa, → la segue.",
  "feature.go.a3": "File SGF (.sgf) con una o molte partite, su qualsiasi goban da 1×1 a 52×52, in UTF-8 o nella codifica indicata dal file.",
  "feature.go.q1": "Conta i punti o controlla le regole?",

@@ -1920,7 +1920,7 @@
  "feature.glyphs_and_fonts.try2": "Wybierz znów Nerd Font. Jeśli widzisz puste kwadraty, żaden Nerd Font nie jest używany: zainstaluj jeden (aplikacja terminalowa używa własnej czcionki terminala, aplikacja desktopowa Czcionki ikon). {help}, a potem Pokaż przewodnik ponownie w aplikacji desktopowej, albo klawisz pokazany w aplikacji terminalowej, uruchamia krok Wygląd, który to sprawdza.",
  "feature.glyphs_and_fonts.try3": "Aplikacja desktopowa: w Wygląd ustaw Rozmiar tekstu na 16 i opuść pole: okno rysuje się od nowa, a wiersze rosną. Wysokość wiersza jest jego wielokrotnością.",
  "feature.glyphs_and_fonts.try4": "Aplikacja desktopowa: wpisz listę czcionek CSS, np. 'JetBrains Mono', monospace, w Czcionka o stałej szerokości i opuść pole; wiersz poleceń i tekst podglądu się zmieniają. Cyber i NC mają własną czcionkę interfejsu, więc Czcionka jest tam wyszarzona.",
- "feature.go.a1": "Nie: gra ruchy tak, jak zapisano je w pliku, zdejmuje kamienie bez oddechów i pokazuje wynik podany w pliku.",
+ "feature.go.a1": "Nie liczy punktów: pokazuje wynik z pliku i rozgrywa ruchy pliku tak, jak są zapisane. Kamień, który stawiasz (Stawiaj kamienie), jest sprawdzany: nie na kamień, nie bez oddechów, nie natychmiastowe odbicie ko.",
  "feature.go.a2": "Gdzie gra toczy się dalej więcej niż jednym ruchem, plansza oznacza je A, B, …; ↓ i ↑ przełączają na inny wariant ruchu, → podąża za nim.",
  "feature.go.a3": "Pliki SGF (.sgf) z jedną partią lub wieloma, na dowolnej planszy od 1×1 do 52×52, w UTF-8 lub w kodowaniu, które podaje plik.",
  "feature.go.q1": "Czy liczy punkty albo sprawdza zasady?",

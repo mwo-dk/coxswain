@@ -1824,7 +1824,7 @@
  "feature.glyphs_and_fonts.try2": "Vel Nerd Font igjen. Ser du tomme boksar, er ingen Nerd Font i bruk: installer ein (terminalappen brukar den eigne skrifta til terminalen, skrivebordsappen Ikonskrift). {help} og så Vis rettleiaren igjen i skrivebordsappen, eller tasten han viser i terminalappen, køyrer Utsjånad-steget som sjekkar det.",
  "feature.glyphs_and_fonts.try3": "Skrivebordsappen: set Tekststorleik til 16 i Utsjånad og forlat feltet: vindauget teiknast på nytt og radene blir større. Radhøgda er eit multiplum av han.",
  "feature.glyphs_and_fonts.try4": "Skrivebordsappen: set ei CSS-skriftliste som 'JetBrains Mono', monospace i Skrift med fast breidd og forlat feltet; kommandolinja og førehandsvisingsteksten endrar seg. Cyber og NC har med sin eigen grensesnittskrift, så Skrift er grå der.",
- "feature.go.a1": "Nei: han spelar trekka slik fila har dei, tek av steinar utan fridomar og viser resultatet fila gjev.",
+ "feature.go.a1": "Han tel ikkje poeng: han viser resultatet frå fila og spelar trekka i fila slik dei står. Ein stein du set (Set steinar) blir sjekka: ikkje på ein stein, ikkje utan fridom, ikkje eit ko teke tilbake med ein gong.",
  "feature.go.a2": "Der meir enn eitt trekk held fram, merkjer brettet dei A, B, …; ↓ og ↑ byter til den andre varianten av eit trekk, → følgjer han.",
  "feature.go.a3": "SGF-filer (.sgf) med eitt eller mange parti, på alle brett frå 1×1 til 52×52, i UTF-8 eller teiknsettet fila nemner.",
  "feature.go.q1": "Tel han opp partiet eller sjekkar reglane?",

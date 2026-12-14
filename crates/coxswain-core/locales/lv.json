@@ -1872,7 +1872,7 @@
  "feature.glyphs_and_fonts.try2": "Vēlreiz izvēlieties Nerd Font. Ja redzat tukšas kastes, Nerd Font netiek lietots: instalējiet to (termināļa lietotne lieto paša termināļa fontu, darbvirsmas lietotne — Ikonu fontu). {help}, tad Rādīt ceļvedi vēlreiz darbvirsmas lietotnē vai termināļa lietotnē parādītais taustiņš palaiž Izskata soli, kas to pārbauda.",
  "feature.glyphs_and_fonts.try3": "Darbvirsmas lietotne: sadaļā Izskats iestatiet Teksta lielums uz 16 un atstājiet lauku: logs tiek pārzīmēts, un rindas kļūst lielākas. Rindas augstums ir tā daudzkārtnis.",
  "feature.glyphs_and_fonts.try4": "Darbvirsmas lietotne: laukā Vienplatuma fonts ierakstiet CSS fontu sarakstu, piemēram, 'JetBrains Mono', monospace, un atstājiet lauku; mainās komandrinda un priekšskatījuma teksts. Cyber un NC ienes savu saskarnes fontu, tāpēc tur Fonts ir pelēks.",
- "feature.go.a1": "Nē: tas izspēlē gājienus tā, kā tie ir failā, noņem akmeņus bez brīvībām un rāda failā norādīto rezultātu.",
+ "feature.go.a1": "Punktus neskaita: rāda faila rezultātu un izspēlē faila gājienus, kā tie rakstīti. Jūsu noliktais akmens (Likt akmeņus) tiek pārbaudīts: ne uz akmens, ne bez brīvībām, ne uzreiz atņemot ko.",
  "feature.go.a2": "Kur turpinās vairāk nekā viens gājiens, galdiņš tos atzīmē ar A, B, …; ↓ un ↑ pārslēdz uz gājiena citu variantu, → tam seko.",
  "feature.go.a3": "SGF faili (.sgf) ar vienu vai daudzām partijām, uz jebkura galdiņa no 1×1 līdz 52×52, UTF-8 vai failā norādītajā kodējumā.",
  "feature.go.q1": "Vai tas skaita punktus vai pārbauda noteikumus?",

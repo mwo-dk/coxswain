@@ -1872,7 +1872,7 @@
  "feature.glyphs_and_fonts.try2": "Vėl pasirinkite Nerd Font. Jei matote tuščius langelius, Nerd Font nenaudojamas: įdiekite jį (terminalo programa naudoja paties terminalo šriftą, darbalaukio programa – Piktogramų šriftą). {help}, tada Rodyti vadovą dar kartą darbalaukio programoje, arba terminalo programoje parodytas klavišas paleidžia Išvaizdos žingsnį, kuris tai patikrina.",
  "feature.glyphs_and_fonts.try3": "Darbalaukio programa: skiltyje Išvaizda nustatykite Teksto dydis 16 ir palikite lauką: langas perpaišomas, o eilutės padidėja. Eilutės aukštis yra jo kartotinis.",
  "feature.glyphs_and_fonts.try4": "Darbalaukio programa: lauke Lygiaplotis šriftas įveskite CSS šriftų sąrašą, pavyzdžiui, 'JetBrains Mono', monospace, ir palikite lauką; pasikeičia komandų eilutė ir peržiūros tekstas. Cyber ir NC turi savo sąsajos šriftą, todėl ten Šriftas pilkas.",
- "feature.go.a1": "Ne: jis žaidžia ėjimus taip, kaip jie yra faile, nuima akmenis be laisvių ir rodo faile nurodytą rezultatą.",
+ "feature.go.a1": "Taškų neskaičiuoja: rodo failo rezultatą ir žaidžia failo ėjimus, kaip jie užrašyti. Jūsų dedamas akmuo (Dėti akmenis) tikrinamas: ne ant akmens, ne be laisvių, ne iškart atsiimant ko.",
  "feature.go.a2": "Kur toliau eina daugiau nei vienas ėjimas, lenta pažymi juos A, B, …; ↓ ir ↑ perjungia į kitą ėjimo variantą, → seka juo.",
  "feature.go.a3": "SGF failai (.sgf) su viena ar daug partijų, bet kokioje lentoje nuo 1×1 iki 52×52, UTF-8 arba faile nurodyta koduote.",
  "feature.go.q1": "Ar jis skaičiuoja taškus ar tikrina taisykles?",
