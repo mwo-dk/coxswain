@@ -441,9 +441,9 @@ dependencies = [
 
 [[package]]
 name = "bragd-gamefiles"
-version = "0.2.0"
+version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b02abc4782e761f0c5c2edcce9fcb7adb5437c6f77c942b19a47dbab4ead43f8"
+checksum = "9c3f4142a77bf4d5afabdc938917d7ad9836525c2a82c9ce0b18e8f738456bb5"
 dependencies = [
  "blake3",
  "encoding_rs",
@@ -1549,7 +1549,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 2.0.119",
+ "syn 3.0.9",
 ]
 
 [[package]]
@@ -6400,9 +6400,9 @@ checksum = "a8acea8c176c7f1a76707e0e190e51890b602f88752c1d294c1fe2bc0791f81c"
 
 [[package]]
 name = "rules-draughts"
-version = "0.1.0"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c93698a7bb33d0b1b8a5c0ad1f3d7cf78a497e41a171d3ed05e5e0e4bedfe75f"
+checksum = "e7bc64192a0d5c4ba2927977612823f4e3cf4c315b60a3364266fa8a4df0d774"
 
 [[package]]
 name = "rules-go"
