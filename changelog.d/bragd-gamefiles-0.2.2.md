@@ -1,0 +1,1 @@
+| **Draughts: Russian, Spanish, Portuguese and Czech games are played by their own rules** (flying kings; Russian men capture backwards), and a move a man or king cannot make stops its line with *… could not be played*, as an impossible capture already did. | [Draughts](previews/draughts.md#which-draughts) |
