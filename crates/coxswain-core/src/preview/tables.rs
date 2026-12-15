@@ -622,8 +622,8 @@ impl Tables {
                 let table = &self.tables[t];
                 let name = quoted(&table.name);
                 // From the mark's rowid, else (a view, a table without rowid) by OFFSET.
-                let (sql, at) = match mark {
-                    Some(m) if let Some(id) = table.rowid => (format!("SELECT * FROM {name} WHERE {id} >= ?1 ORDER BY {id} LIMIT ?2 OFFSET ?3"), m as i64),
+                let (sql, at) = match (mark, table.rowid) {
+                    (Some(m), Some(id)) => (format!("SELECT * FROM {name} WHERE {id} >= ?1 ORDER BY {id} LIMIT ?2 OFFSET ?3"), m as i64),
                     _ => (format!("SELECT * FROM {name} WHERE ?1 = ?1 LIMIT ?2 OFFSET ?3"), 0),
                 };
                 let db = db.lock().unwrap_or_else(|e| e.into_inner());
