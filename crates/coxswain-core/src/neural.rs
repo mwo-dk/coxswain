@@ -161,37 +161,6 @@ pub fn facts(m: &Model) -> Vec<(String, String)> {
     out
 }
 
-/// The model as text, for the terminal app's viewer (F3): its facts, then every input and
-/// output on a line of its own.
-pub fn text(name: &str, m: &Model) -> String {
-    let f = facts(m);
-    let w = f.iter().map(|(k, _)| k.chars().count()).max().unwrap_or(0);
-    let mut out = format!("{name}\n\n");
-    for (k, v) in &f {
-        out += &format!("{k}{}  {v}\n", " ".repeat(w - k.chars().count()));
-    }
-    for (label, list, total) in [(t!("neural.inputs"), &m.inputs, m.input_count), (t!("neural.outputs"), &m.outputs, m.output_count)] {
-        if list.is_empty() {
-            continue;
-        }
-        out += &format!("\n{label}\n");
-        let w = list.iter().map(|p| p.name.chars().count()).max().unwrap_or(0);
-        for p in list.iter() {
-            out += &format!("  {}{}  {}\n", p.name, " ".repeat(w - p.name.chars().count()), p.kind);
-        }
-        if total > list.len() {
-            out += &format!("  {}\n", t!("neural.more", "n" => total - list.len()));
-        }
-    }
-    if !m.ops.is_empty() {
-        out += &format!("\n{}\n", t!("neural.operators"));
-        for (o, n) in m.ops.iter().take(40) {
-            out += &format!("  {n:>6}  {o}\n");
-        }
-    }
-    out + &format!("\n{}\n", t!("neural.tui"))
-}
-
 /// Counts operators by name, up to `MAX_OPS` kinds; `sorted` gives them most used first.
 #[derive(Default)]
 struct Ops(HashMap<String, u64>);
@@ -1364,7 +1333,7 @@ pub(crate) mod tests {
         w.0
     }
 
-    fn folder(name: &str) -> PathBuf {
+    pub fn folder(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("coxswain-neural-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
@@ -1387,7 +1356,6 @@ pub(crate) mod tests {
         assert_eq!(m.ops[0], ("Relu".into(), 2));
         let f = facts(&m);
         assert!(f.iter().any(|(_, v)| v == "image float32[batch,3,32,32]"), "{f:?}");
-        assert!(text("net.onnx", &m).contains("scores  float32[batch,8]"));
         // Cut short anywhere, or random bytes: no facts, no panic.
         let b = onnx_bytes();
         for n in [1, 5, 20, b.len() / 2, b.len() - 1] {

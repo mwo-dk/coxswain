@@ -4001,8 +4001,8 @@ impl App {
         if kind == "ebook" {
             return self.ebook_view(e);
         }
-        // An old picture, a tracker module, a model, an Outlook message: what
-        // it holds, as text. Also a local model known only by its bytes (a store's blob).
+        // An old picture, a tracker module, a workbook, an Outlook message: what it holds, as
+        // text. (A model opens in its blocks, `preview::Models`.)
         if let Some(r) = coxswain_core::facts::text_copy(&e) {
             match r {
                 Ok((text, format)) => return self.view_copy(&text, &e, format),

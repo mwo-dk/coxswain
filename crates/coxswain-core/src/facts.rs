@@ -3,7 +3,8 @@
 //! many pages a comic, a dBase table's records and fields, what a local model holds
 //! (`local_models::facts`), which part of a 7z split into parts a file is. The desktop app shows them under
 //! the preview, the terminal app in Properties (**Alt+Enter**); F3 in the terminal app pages
-//! them as text (`text_copy`), with a module's sample names and an Outlook message's text.
+//! them as text (`text_copy`), with a module's sample names and an Outlook message's text; a model
+//! opens in its preview's tabs instead (`preview::Models`).
 //! A neural network model's facts come from `neural`.
 
 use std::path::{Path, PathBuf};
@@ -94,10 +95,10 @@ fn lines(facts: &[(String, String)]) -> String {
     facts.iter().map(|(k, v)| format!("{k}{}  {v}\n", " ".repeat(w - k.chars().count()))).collect()
 }
 
-/// What F3 shows in the terminal app for a model, an Outlook message, a book or an AsciiDoc
+/// What F3 shows in the terminal app for an Outlook message, a book or an AsciiDoc
 /// document (as readable text): its facts (and a message's headers, text and attachments) as
 /// text. Old pictures and tracker modules are on the preview blocks (`preview::media`), workbooks
-/// on `preview::tables`. `None`: the file is none of these, the viewer shows it as it is.
+/// on `preview::tables`, models on `preview::Models`. `None`: the file is none of these, the viewer shows it as it is.
 pub fn as_text(path: &Path) -> Option<String> {
     text_and_format(path).map(|(text, _)| text)
 }
@@ -106,21 +107,6 @@ pub fn as_text(path: &Path) -> Option<String> {
 fn text_and_format(path: &Path) -> Option<(String, String)> {
     if crate::cloud::unasked(path) {
         return None;
-    }
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    #[cfg(feature = "neural_networks")]
-    if crate::neural::named(path) {
-        let m = crate::neural::read(path)?;
-        return Some((crate::neural::text(&name, &m), m.format.clone()));
-    }
-    // A local model: its card, and a GGUF's chat template in full (the card folds it).
-    if let Some((f, template)) = crate::modules::on("neural_networks").then(|| crate::local_models::read(path)).flatten() {
-        let format = f.iter().find(|(k, _)| *k == t!("facts.format")).map_or_else(String::new, |(_, v)| v.clone());
-        let mut out = format!("{name}\n\n{}", lines(&f));
-        if let Some(t) = template {
-            out += &format!("\n{}\n\n{}\n", t!("local_models.chat_template"), t.chars().take(200_000).collect::<String>());
-        }
-        return Some((out, format));
     }
     // An AsciiDoc document, formatted as text: its source is a key away in the editor.
     if crate::export::is_adoc(path) {

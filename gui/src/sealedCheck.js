@@ -46,7 +46,10 @@ export async function run(plan) {
   ]) {
     report[viewer] = await within(60000, async (ok) => {
       try {
-        const { token, url } = await invoke("sealed_open", { viewer, path, dir: false });
+        // Netron as the previews open it: a model's preview session, its web view.
+        const opened = path && (await invoke("preview_open", { path, kind: "netron" }));
+        if (opened && !opened.web?.url) throw new Error(opened.web?.error ?? `arm ${opened.arm}`);
+        const { token, url } = opened ? opened.web : await invoke("sealed_open", { viewer });
         const f = frame(url, (m, reply) => {
           if (!m[viewer]) return;
           if (m.ready) start(reply);
