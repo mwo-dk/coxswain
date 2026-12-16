@@ -2881,6 +2881,8 @@
  "guide.show_again_hint": "Oppstartsrettleiaren: dei to panela, kor langt Søk leitar, utsjånad og personvern.",
  "guide.skip": "Hopp over",
  "guide.step1": "To panel",
+ "guide.step1_gui": "Paneler",
+ "guide.panels_intro_gui": "Du startar med eitt panel. Knappen til høgre for stilinja, eller {key}, viser eit panel til. Det opplyste panelet er aktivt; det du kopierer eller flyttar, går til det andre.",
  "guide.step2": "Finne filer",
  "guide.step3": "Utsjånad",
  "guide.step4": "Personvern",

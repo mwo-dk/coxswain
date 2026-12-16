@@ -2832,6 +2832,8 @@
  "guide.show_again_hint": "首次运行向导：两个面板、搜索范围、外观和隐私。",
  "guide.skip": "跳过",
  "guide.step1": "两个面板",
+ "guide.step1_gui": "窗格",
+ "guide.panels_intro_gui": "起初只有一个窗格。路径栏右侧的按钮或 {key} 会显示第二个窗格。高亮的窗格处于活动状态；复制或移动的内容会送到另一个窗格。",
  "guide.step2": "查找文件",
  "guide.step3": "外观",
  "guide.step4": "隐私",

@@ -2881,6 +2881,8 @@
  "guide.show_again_hint": "Startguiden: de två panelerna, hur långt Hitta letar, utseende och integritet.",
  "guide.skip": "Hoppa över",
  "guide.step1": "Två paneler",
+ "guide.step1_gui": "Paneler",
+ "guide.panels_intro_gui": "Du börjar med en panel. Knappen till höger om sökvägsfältet, eller {key}, visar en andra. Den upplysta panelen är aktiv; det du kopierar eller flyttar hamnar i den andra.",
  "guide.step2": "Hitta filer",
  "guide.step3": "Utseende",
  "guide.step4": "Integritet",

@@ -2930,6 +2930,8 @@
  "guide.show_again_hint": "La guia d'inici: els dos plafons, fins on mira Cerca, l'aparença i la privadesa.",
  "guide.skip": "Omet",
  "guide.step1": "Dos plafons",
+ "guide.step1_gui": "Panells",
+ "guide.panels_intro_gui": "Comences amb un sol panell. El botó a la dreta de la barra de camí, o {key}, en mostra un segon. El panell il·luminat és l’actiu; el que copies o mous va a l’altre.",
  "guide.step2": "Trobar fitxers",
  "guide.step3": "Aparença",
  "guide.step4": "Privadesa",

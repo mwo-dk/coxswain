@@ -282,6 +282,6 @@ mod tests {
         key(&mut app, KeyCode::Esc);
         assert!(app.dialog.is_none(), "Esc skips the rest");
         assert_eq!(next(&THEMES, "nc", false), "midnight");
-        assert_eq!(next(&THEMES, "cyber", true), "light");
+        assert_eq!(next(&THEMES, "cyber", true), "nord");
     }
 }

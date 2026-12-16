@@ -2930,6 +2930,8 @@
  "guide.show_again_hint": "Pirmās palaišanas ceļvedis: divi paneļi, cik tālu meklē Meklēt, izskats un privātums.",
  "guide.skip": "Izlaist",
  "guide.step1": "Divi paneļi",
+ "guide.step1_gui": "Rūtis",
+ "guide.panels_intro_gui": "Sākat ar vienu rūti. Poga ceļa joslas labajā pusē vai {key} parāda otru. Izcelta rūts ir aktīva; kopētais vai pārvietotais nonāk otrā.",
  "guide.step2": "Failu meklēšana",
  "guide.step3": "Izskats",
  "guide.step4": "Privātums",

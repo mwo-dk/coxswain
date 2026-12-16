@@ -2930,6 +2930,8 @@
  "guide.show_again_hint": "Le guide de démarrage : les deux panneaux, jusqu’où Rechercher regarde, l’apparence et la confidentialité.",
  "guide.skip": "Passer",
  "guide.step1": "Deux panneaux",
+ "guide.step1_gui": "Panneaux",
+ "guide.panels_intro_gui": "Vous commencez avec un seul panneau. Le bouton à droite de la barre de chemin, ou {key}, en affiche un deuxième. Le panneau éclairé est actif ; ce que vous copiez ou déplacez va dans l’autre.",
  "guide.step2": "Trouver des fichiers",
  "guide.step3": "Apparence",
  "guide.step4": "Confidentialité",

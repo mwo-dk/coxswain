@@ -2881,6 +2881,8 @@
  "guide.show_again_hint": "Esmakäivituse juhend: kaks paneeli, kui kaugele Otsi vaatab, välimus ja privaatsus.",
  "guide.skip": "Jäta vahele",
  "guide.step1": "Kaks paneeli",
+ "guide.step1_gui": "Paneelid",
+ "guide.panels_intro_gui": "Alustate ühe paneeliga. Nupp tee riba paremas servas või {key} näitab teist. Esiletõstetud paneel on aktiivne; mida kopeerite või teisaldate, läheb teise paneeli.",
  "guide.step2": "Failide otsimine",
  "guide.step3": "Välimus",
  "guide.step4": "Privaatsus",

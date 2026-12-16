@@ -2881,6 +2881,8 @@
  "guide.show_again_hint": "The first-run guide: the two panels, how far Find looks, looks and privacy.",
  "guide.skip": "Skip",
  "guide.step1": "Two panels",
+ "guide.step1_gui": "Panes",
+ "guide.panels_intro_gui": "You start with one pane. The button at the right of the path bar, or {key}, shows a second one. The lit pane is active; what you copy or move goes to the other one.",
  "guide.step2": "Finding files",
  "guide.step3": "Looks",
  "guide.step4": "Privacy",

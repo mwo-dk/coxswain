@@ -2930,6 +2930,8 @@
  "guide.show_again_hint": "Průvodce prvním spuštěním: dva panely, jak daleko hledá Najít, vzhled a soukromí.",
  "guide.skip": "Přeskočit",
  "guide.step1": "Dva panely",
+ "guide.step1_gui": "Panely",
+ "guide.panels_intro_gui": "Začínáte s jedním panelem. Tlačítko vpravo od řádku cesty nebo {key} zobrazí druhý. Svítící panel je aktivní; co kopírujete nebo přesouváte, jde do druhého.",
  "guide.step2": "Hledání souborů",
  "guide.step3": "Vzhled",
  "guide.step4": "Soukromí",

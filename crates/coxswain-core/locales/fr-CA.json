@@ -851,6 +851,7 @@
  "guide.icons_unknown": "Un dossier et un fichier? Si vous voyez des carrés ou des points d’interrogation, utilisez des caractères simples.",
  "guide.menu_line": "{key} : ce que vous pouvez faire avec ce qui est sous le curseur. Un clic droit ouvre ce menu ou marque; Réglages → Comportement choisit lequel.",
  "guide.panels_intro": "Deux dossiers côte à côte. Celui qui est éclairé est actif; ce que vous copiez ou déplacez va dans l’autre.",
+ "guide.panels_intro_gui": "Vous commencez avec un seul panneau. Le bouton à droite de la barre de chemin, ou {key}, en affiche un deuxième. Le panneau éclairé est actif; ce que vous copiez ou déplacez va dans l’autre.",
  "guide.panels_more": "Aide liste toutes les touches; Commandes liste tout ce que Coxswain sait faire.",
  "help.adoc_pdf": "{action_menu} ou {menu} sur un document AsciiDoc : {adoc_pdf} en écrit un PDF à côté, par Asciidoctor PDF; {view} le montre comme texte lisible.",
  "help.attrs": "{key} : définit les permissions et les dates des fichiers marqués, dans les dossiers si demandé; le plan montre d’abord chaque changement, et {undo} les rétablit.",

@@ -2979,6 +2979,8 @@
  "guide.show_again_hint": "Przewodnik na start: dwa panele, jak daleko szuka Znajdź, wygląd i prywatność.",
  "guide.skip": "Pomiń",
  "guide.step1": "Dwa panele",
+ "guide.step1_gui": "Panele",
+ "guide.panels_intro_gui": "Zaczynasz z jednym panelem. Przycisk po prawej stronie paska ścieżki lub {key} pokazuje drugi. Podświetlony panel jest aktywny; to, co kopiujesz lub przenosisz, trafia do drugiego.",
  "guide.step2": "Znajdowanie plików",
  "guide.step3": "Wygląd",
  "guide.step4": "Prywatność",

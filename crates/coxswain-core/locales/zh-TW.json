@@ -2832,6 +2832,8 @@
  "guide.show_again_hint": "首次執行精靈：兩個面板、搜尋範圍、外觀和隱私。",
  "guide.skip": "略過",
  "guide.step1": "兩個面板",
+ "guide.step1_gui": "窗格",
+ "guide.panels_intro_gui": "一開始只有一個窗格。路徑列右側的按鈕或 {key} 會顯示第二個窗格。亮起的窗格為作用中；複製或移動的內容會送到另一個窗格。",
  "guide.step2": "尋找檔案",
  "guide.step3": "外觀",
  "guide.step4": "隱私",

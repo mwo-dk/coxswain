@@ -2881,6 +2881,8 @@
  "guide.show_again_hint": "De startgids: de twee panelen, hoe ver Zoeken kijkt, uiterlijk en privacy.",
  "guide.skip": "Overslaan",
  "guide.step1": "Twee panelen",
+ "guide.step1_gui": "Panelen",
+ "guide.panels_intro_gui": "U begint met één paneel. De knop rechts van de padbalk, of {key}, toont een tweede. Het verlichte paneel is actief; wat u kopieert of verplaatst, gaat naar het andere.",
  "guide.step2": "Bestanden vinden",
  "guide.step3": "Uiterlijk",
  "guide.step4": "Privacy",

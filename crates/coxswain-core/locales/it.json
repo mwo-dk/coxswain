@@ -2930,6 +2930,8 @@
  "guide.show_again_hint": "La guida iniziale: i due pannelli, fin dove guarda Trova, aspetto e privacy.",
  "guide.skip": "Salta",
  "guide.step1": "Due pannelli",
+ "guide.step1_gui": "Pannelli",
+ "guide.panels_intro_gui": "Si parte con un solo pannello. Il pulsante a destra della barra del percorso, o {key}, ne mostra un secondo. Il pannello illuminato è quello attivo; ciò che copi o sposti va nell’altro.",
  "guide.step2": "Trovare i file",
  "guide.step3": "Aspetto",
  "guide.step4": "Privacy",
