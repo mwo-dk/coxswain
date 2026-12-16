@@ -1002,6 +1002,10 @@
 
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   /** A preview's window (`blocks`: games, a BOM, provenance), shown, or kept under the Compare of a change it proposed. */
+  // The preview may take the window but the sidebar and 320 px for the panes (344 with padding and
+  // splitters), so a wide screen can show a page wide; the same room caps the shown width on resize.
+  const previewMax = () => Math.max(240, innerWidth - 344 - (ui.showSidebar ? Math.min(ui.sidebarW, innerWidth * 0.24) : 0));
+  const previewCap = $derived(`calc(100vw - 344px - ${ui.showSidebar ? `min(${ui.sidebarW}px, 24vw)` : "0px"})`);
   const blocksModal = $derived(ui.modal?.kind === "blocks" ? ui.modal : ui.modal?.back?.kind === "blocks" ? ui.modal.back : null);
 </script>
 
@@ -1024,8 +1028,8 @@
         {/if}
       </div>
       {#if ui.showPreview}
-        <Splitter onmove={(dx) => (ui.previewW = clamp(ui.previewW - dx, 240, 900))} />
-        <div class="side" style:width="min({ui.previewW}px, 60vw)">
+        <Splitter onmove={(dx) => (ui.previewW = clamp(Math.min(ui.previewW, previewMax()) - dx, 240, previewMax()))} />
+        <div class="side" style:width="max(240px, min({ui.previewW}px, {previewCap}))">
           <Preview {output} {notesFocus} onnotesfocused={() => (notesFocus = false)} onclearoutput={() => (output = null)} />
         </div>
       {/if}

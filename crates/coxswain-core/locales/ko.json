@@ -1993,7 +1993,7 @@
  "feature.names.try4": "결과로 이동해 Enter를 누르세요: 패널이 그 파일로 가고 커서가 그 위에 놓입니다.",
  "feature.neural_networks.a1": "아니요. 파일 구조만 읽습니다. pickle은 읽지 않고, 모델의 코드는 실행되지 않으며, Netron의 틀에는 네트워크가 없습니다.",
  "feature.neural_networks.a2": "PyTorch 파일은 Python pickle이고 TorchScript에는 코드가 들어 있습니다. 읽으려면 Python을 실행해야 하므로 Coxswain은 제외합니다. 보려면 모델을 ONNX로 내보내세요.",
- "feature.neural_networks.a3": "파일에서 {view}를 누르면 모든 입력과 출력이 담긴 정보 카드가, {properties}를 누르면 짧은 정보가 나옵니다.",
+ "feature.neural_networks.a3": "파일에서 {view}를 누르세요. 탭에 정보가, 이어서 층이 각 입력과 출력, 그 모양과 함께 나옵니다. {properties}는 짧은 정보를 보여 줍니다.",
  "feature.neural_networks.q1": "Coxswain이 모델을 실행하나요?",
  "feature.neural_networks.q2": "PyTorch .pt 파일은 왜 표시되지 않나요?",
  "feature.neural_networks.q3": "터미널 앱에서 모델의 입력은 어떻게 보나요?",
@@ -2001,7 +2001,7 @@
  "feature.neural_networks.what": "ONNX, TensorFlow Lite, Core ML, Keras 모델: 형식, 입력과 출력 및 그 모양, 노드와 매개변수를 두 앱 모두에서 보여 줍니다. 데스크톱 앱의 미리 보기({toggle_preview})는 Netron으로 그래프도 그립니다.",
  "feature.neural_networks.try1": ".onnx, .tflite, .mlmodel, .keras, .h5 같은 모델 파일이 필요합니다. Coxswain은 읽기만 하고 실행하지는 않습니다. 하나에 커서를 놓으세요.",
  "feature.neural_networks.try2": "데스크톱 앱: {toggle_preview}을(를) 누르세요. 위에 정보(형식, 만든 곳, 형태가 있는 입력과 출력, 노드, 매개변수)가 나오고 아래에 Netron이 그래프를 그립니다. 노드를 클릭하면 속성이 나오고, Ctrl과 휠로 확대/축소합니다.",
- "feature.neural_networks.try3": "터미널 앱: {view}을(를) 누르면 뷰어에 정보 카드가 나옵니다: 형태가 있는 입력과 출력, 그다음 사용 빈도순으로 연산자 최대 40개. 그래프는 그리려면 웹 뷰가 필요하므로 데스크톱 앱에만 있습니다.",
+ "feature.neural_networks.try3": "터미널 앱: {view}를 누르세요. 미리 보기가 탭으로 열립니다: 정보, 층(모양이 붙은 입력과 출력, 많이 쓰인 순서의 연산자), 파일 자체. ←와 →로 탭을 바꿉니다. 그래프는 데스크톱 앱에만 있습니다. 그리려면 웹 보기가 필요하기 때문입니다.",
  "feature.neural_networks.try4": "{properties}을(를) 누르세요: 파일의 크기와 날짜, 그다음 같은 정보가 한 줄에 하나씩 나옵니다.",
  "feature.new_folder.a1": "네: photos/2026/summer처럼 경로 전체를 입력하세요. 중간에 없는 폴더는 모두 만들어집니다.",
  "feature.new_folder.a2": "전용 키로는 안 됩니다. 명령줄(Linux와 macOS에서는 touch notes.txt)이나 사용자 메뉴 항목을 쓰세요.",
@@ -3218,6 +3218,7 @@
   "other": "{n}일 후"
  },
  "preview.file": "파일",
+ "preview.file_itself": "파일 자체",
  "preview.files": {
   "other": "파일 {n}개"
  },

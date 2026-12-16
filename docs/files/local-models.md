@@ -10,6 +10,7 @@ length, licence, its tensors by layer, the memory it needs to load, and whether 
 machine. Nothing is renamed, nothing is sent anywhere, and only a file's header is read.
 
 ![The desktop app in Ollama's blobs folder: each sha256 file has its model name in front of it, such as llama3.2:3b, qwen3:0.6b · chat template and llama3.2:1b, llama3.2:3b · licence; the preview pane shows the facts of llama3.2:3b's weights: Model llama3.2:3b, Format GGUF v3, Architecture llama, Parameters 3.2 billion, Quantisation Q4_K_M, Context length 131072 tokens, Layers 28 × blk: 2.8 billion, Memory to load about 2.4 GB, with 4096 tokens of context, On this machine fits in memory (32 GB); the status line says Alt+Enter shows what this model holds and whether it fits this machine](../screenshots/gui-local-models.png)
+<!-- screenshot: gui-local-models.png: retake: the desktop app in Ollama's blobs folder, the preview pane on llama3.2:3b's weights in tabs Model, Layers, Chat template and The file itself, the Model tab's facts shown -->
 *Ollama's blobs, by model, and the facts of one.*
 
 ## Contents
@@ -33,15 +34,18 @@ machine. Nothing is renamed, nothing is sent anywhere, and only a file's header 
    terminal app, `llama3.2:3b sha256-dde5…` in the desktop app's details view (the hash dimmed); the columns
    and thumbnail views show only the model's name. A Hugging Face
    folder shows `Qwen/Qwen3-0.6B`.
-3. Put the cursor on a model file. The desktop app's preview pane shows its facts under the
-   preview; **Alt+Enter** (Properties) shows them in both apps. The first few times, the status
+3. Put the cursor on a model file. The desktop app's preview pane shows it in tabs: *Model*
+   (its facts), *Layers*, *Chat template* for a GGUF that has one, and *The file itself*; in the
+   terminal app **F3** opens the same tabs. **Alt+Enter** (Properties) shows the facts in both
+   apps. The first few times, the status
    line says so: *Alt+Enter shows what this model holds and whether it fits this machine*.
 4. **Alt+U** (Space) on the store shows where the bytes go, named by model.
 
 | | Desktop app | Terminal app |
 |---|---|---|
 | Names | Beside each name in the details view; in place of it in columns and thumbnails | Beside each name, the hash in `[ ]` |
-| Facts | Preview pane, and Properties (**Alt+Enter**) | Properties (**Alt+Enter**) |
+| Facts | Preview pane, and Properties (**Alt+Enter**) | **F3**, and Properties (**Alt+Enter**) |
+| Layers, chat template, bytes | Preview pane, in tabs | **F3**, in tabs |
 | Space | Rectangles and *Largest files* named by model | The same |
 
 ## Where the names come from
@@ -134,13 +138,21 @@ tooltip has the blob's path). The line under the map names the model and the pat
 
 The names and the facts are the same: the panel shows `llama3.2:3b [sha256-…]`, and
 **Alt+Enter** opens Properties with the facts under the file's own (a later line of the
-tensor list has no label of its own). The terminal app has no preview pane: **F3** shows the same
-facts in the [built-in viewer](../commands/view-and-edit.md#the-built-in-viewer), with a GGUF's
-chat template in full under them, and **h** there shows the file itself as a hex dump (**Esc**
-comes back to the facts).
+tensor list has no label of its own). The terminal app has no preview pane: **F3** opens the
+model's preview full screen, in the preview's [blocks](../previews/blocks.md), in the same tabs
+as the desktop app's pane; **←** and **→** switch tabs, **Tab** moves to the part under them:
 
-![The terminal app's built-in viewer titled sha256-925b… · GGUF v3: the facts of llama3.2:3b from Model to On this machine, then Chat template and the whole template below; the key line starts with h the file itself](../screenshots/tui-local-models-f3.png)
-*F3 on a blob: its facts, the chat template in full, and **h** for the bytes.*
+| Tab | What you see |
+|---|---|
+| **Model** | The facts, as in Properties, a line each, wrapped; **↑** **↓** scroll, **/** searches them (type, **Enter**), **n** and **Shift+N** go to the next and the last hit |
+| **Layers** | A tree of the tensors: the numbered layers under their name (`28 × blk`), each layer (`blk.0`) with its tensors under it, and the other tensors under their name (`token_embd`); columns *Parameters*, *Type* and *Size*, the largest first. **→** or **Enter** opens a row, **←** closes it |
+| **Chat template** | A GGUF's chat template in full (up to 200,000 characters), long lines wrapped; **/** and **n** search it as in *Model* |
+| **The file itself** | The file's bytes as a hex dump, read by screens as you scroll |
+
+A PyTorch pickle has only the *Model* tab (its one fact) and *The file itself*.
+
+![The terminal app's preview of llama-3.2-3b-q4.gguf, titled with its format GGUF v3, in tabs Model, Layers, Chat template and The file itself: the Layers tab open, 28 × blk with 2.8 billion parameters and 1.7 GB, blk.0 opened under it with its tensors attn_q.weight to attn_norm.weight, each with its parameters, its type (Q4_K, Q6_K, F32) and its size](../screenshots/tui-local-models-f3.png)
+*F3 on a GGUF: its facts, layers, chat template and bytes, in tabs.*
 
 ![The terminal app with Ollama's blobs in the left panel, each named by its model (qwen3:0.6b · chat template [sha256-0…], llama3.2:3b [sha256-925b2ca…]) and the Hugging Face cache in the right one (bartowski/SmolLM2-360M-Instruct-GGUF and the others); Properties is open on llama3.2:3b's weights with the same facts as the desktop app, from Model llama3.2:3b to On this machine fits in memory (32 GB)](../screenshots/tui-local-models.png)
 *Properties (**Alt+Enter**) on a blob, and the Hugging Face cache by name in the other panel.*
@@ -159,8 +171,9 @@ name on the disk, and copying it (**F5**) copies the blob as it is.
 
 #### Where do I see what a model holds?
 
-Put the cursor on it: the desktop app's preview pane shows its facts, and **Alt+Enter**
-(Properties) shows them in both apps.
+Put the cursor on it: the desktop app's preview pane shows it in tabs (its facts, its layers,
+a GGUF's chat template and its bytes); **F3** shows the same tabs in the terminal app, and
+**Alt+Enter** (Properties) shows the facts in both apps.
 
 #### Why is my .pt or .bin file not opened?
 
@@ -196,9 +209,8 @@ read from the manifests and links; no model file is read for it. A query with
 
 #### How do I see a model file's bytes in the terminal app?
 
-**F3** shows its facts; **h** in the viewer shows the file itself as a hex dump, and **Esc** goes
-back to the facts. The same **h** works on every facts card **F3** shows (an old picture, a
-tracker module, a neural network model).
+**F3** opens its preview in tabs; **→** to the last tab, *The file itself*, shows its bytes as a
+hex dump. A neural network model has the same tab.
 
 ---
 [← Previous: Container images](container-images.md) · [Next: Properties and permissions →](properties.md)

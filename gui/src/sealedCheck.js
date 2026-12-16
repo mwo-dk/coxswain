@@ -16,6 +16,8 @@ function frame(url, onmessage) {
 const within = (ms, test) => Promise.race([new Promise(test), new Promise((ok) => setTimeout(() => ok("timed out"), ms))]);
 
 export async function run(plan) {
+  /** What to close once every viewer has reported. */
+  const closing = [];
   const report = { engine: navigator.userAgent };
   // macOS: plugins get no sealed web view there (WKWebView lets a page's preconnect and WebRTC
   // out), so the probe, which stands for a plugin's page, does not run; the built-ins do.
@@ -46,7 +48,12 @@ export async function run(plan) {
   ]) {
     report[viewer] = await within(60000, async (ok) => {
       try {
-        const { token, url } = await invoke("sealed_open", { viewer, path, dir: false });
+        // Netron as the previews open it: a model's preview session, its web view.
+        const opened = path && (await invoke("preview_open", { path, kind: "netron" }));
+        if (opened && !opened.web?.url) throw new Error(opened.web?.error ?? `arm ${opened.arm}`);
+        const { token, url } = opened ? opened.web : await invoke("sealed_open", { viewer });
+        // The session (and its sealed view) closes once the report is in.
+        if (opened) closing.push(() => invoke("preview_close", { id: opened.id }));
         const f = frame(url, (m, reply) => {
           if (!m[viewer]) return;
           if (m.ready) start(reply);
@@ -59,5 +66,6 @@ export async function run(plan) {
       }
     });
   }
+  for (const close of closing) await close().catch(() => {});
   await invoke("sealed_check_done", { report });
 }

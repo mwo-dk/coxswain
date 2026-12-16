@@ -2137,7 +2137,7 @@
  "feature.names.try4": "Przejdź do trafienia i naciśnij Enter: panel przechodzi do tego pliku, pod kursor.",
  "feature.neural_networks.a1": "Nie. Czyta tylko budowę pliku: nie czyta żadnego pickle, nie uruchamia kodu modelu, a ramka Netrona nie ma sieci.",
  "feature.neural_networks.a2": "Pliki PyTorch to pickle Pythona, a TorchScript zawiera kod: czytanie ich oznacza uruchamianie Pythona, więc Coxswain je pomija. Wyeksportuj model do ONNX, by go zobaczyć.",
- "feature.neural_networks.a3": "Naciśnij {view} na pliku, by zobaczyć kartę ze wszystkimi wejściami i wyjściami, albo {properties} dla krótkich danych.",
+ "feature.neural_networks.a3": "Naciśnij {view} na pliku: jego karty pokazują informacje, potem warstwy, z każdym wejściem i wyjściem oraz jego kształtem. {properties} daje krótkie informacje.",
  "feature.neural_networks.q1": "Czy Coxswain uruchamia model?",
  "feature.neural_networks.q2": "Dlaczego mój plik PyTorch .pt nie jest pokazywany?",
  "feature.neural_networks.q3": "Jak zobaczyć wejścia modelu w aplikacji terminalowej?",
@@ -2145,7 +2145,7 @@
  "feature.neural_networks.what": "Modele ONNX, TensorFlow Lite, Core ML i Keras: format, wejścia i wyjścia z kształtami, węzły i parametry, w obu aplikacjach; podgląd aplikacji na komputer ({toggle_preview}) rysuje też graf za pomocą Netrona.",
  "feature.neural_networks.try1": "Wymaga pliku modelu, takiego jak .onnx, .tflite, .mlmodel, .keras albo .h5. Coxswain tylko go czyta; nigdy go nie uruchamia. Ustaw kursor na takim pliku.",
  "feature.neural_networks.try2": "Aplikacja desktopowa: naciśnij {toggle_preview}. Na górze widać dane (format, autora, wejścia i wyjścia z kształtami, węzły, parametry), a niżej Netron rysuje graf. Kliknij węzeł, aby zobaczyć jego atrybuty; Ctrl z kółkiem powiększa.",
- "feature.neural_networks.try3": "Aplikacja terminalowa: naciśnij {view}, aby zobaczyć kartę danych w przeglądarce: wejścia i wyjścia z kształtami, a potem do 40 operatorów według częstości użycia. Graf jest tylko w aplikacji desktopowej, bo do jego rysowania potrzebny jest widok webowy.",
+ "feature.neural_networks.try3": "Aplikacja terminalowa: naciśnij {view}. Podgląd otwiera się w kartach: informacje, warstwy (wejścia i wyjścia z kształtami, operatory według częstości użycia) i sam plik; ← i → przełączają kartę. Graf jest tylko w aplikacji desktopowej, bo do rysowania potrzebny jest widok WWW.",
  "feature.neural_networks.try4": "Naciśnij {properties}: rozmiar i daty pliku, a potem te same dane, po jednym w wierszu.",
  "feature.new_folder.a1": "Tak: wpisz całą ścieżkę, photos/2026/summer. Każdy brakujący folder po drodze zostanie utworzony.",
  "feature.new_folder.a2": "Nie własnym klawiszem. Użyj wiersza poleceń (touch notes.txt na Linuksie i macOS) albo pozycji menu użytkownika.",
@@ -3380,6 +3380,7 @@
   "other": "za {n} dnia"
  },
  "preview.file": "Plik",
+ "preview.file_itself": "Sam plik",
  "preview.files": {
   "few": "{n} pliki",
   "many": "{n} plików",

@@ -60,7 +60,7 @@ said; the key line at the bottom lists the keys.
 | **Alt+L** | In a repository: [who changed each line](../panels/git-blame.md): commit, author and date before each line, **Alt+L** again puts it away |
 | **Alt+J** | In a repository: the [history of the function](../panels/git-line-history.md) at the line found or gone to (else at the top of the screen); **Esc** comes back |
 | **p** | Hand the file to your pager: `$PAGER`, else `less` (`more` on Windows) |
-| **h** | On a facts card (an old picture, a module, a [local model](../files/local-models.md#in-the-terminal-app), a neural network model): the file itself, a hex dump for a binary one; **Esc** comes back to the card |
+| **h** | On a facts card (an old picture, a module): the file itself, a hex dump for a binary one; **Esc** comes back to the card. A [local model](../files/local-models.md#in-the-terminal-app) or a [neural network model](../previews/neural-networks.md#using-it) opens in tabs instead, its bytes in the last one |
 | **F** | Follow the file as it is written; **E** stops following at the next error ([Logs](../previews/logs.md#following-a-log)) |
 | **&** | Keep only the lines with a text, or in a log with fields `name=value` ([Filtering](../previews/logs.md#filtering)) |
 | **e**, **c**, **z** | In a log: warnings and errors, then errors only; fields as columns; stack traces folded ([Logs](../previews/logs.md)) |
@@ -152,8 +152,10 @@ provenance; with the module *Cryptography bills of materials* or *Build provenan
 `.pdn`, `.kif`, `.kifu`, `.csa`, `.pbn`, a `.bin` Polyglot book, or a DhtmlXQ xiangqi game with no ending, `.che`, `.txt` or `.dhtmlxq`, or a dot in its name that starts no ending) opens its games, positions or book moves full screen
 ([Chess games](../previews/chess.md), [Go games](../previews/go.md),
 [Draughts games](../previews/draughts.md), [Xiangqi games](../previews/xiangqi.md), [Shogi games](../previews/shogi.md), [Bridge deals](../previews/bridge.md)), and on a neural network
-model (`.onnx`, `.tflite`, `.mlmodel`, `.keras`, a Keras `.h5`) its facts card: format, inputs
-and outputs with shapes, operators ([Neural network models](../previews/neural-networks.md)).
+model (`.onnx`, `.tflite`, `.mlmodel`, `.keras`, a Keras `.h5`) or a local model (`.gguf`,
+`.safetensors`, a model store's blob) its preview in tabs: the facts, the layers, the file
+itself ([Neural network models](../previews/neural-networks.md),
+[Your local models](../files/local-models.md#in-the-terminal-app)).
 **F3** on a MOBI, Kindle, FictionBook, LIT or Palm book shows its title, authors and text, made by
 calibre ([E-books](../previews/ebooks.md#in-the-terminal-app)).
 **F3** on a recording or video that has a [transcript](../search/transcripts.md) shows the

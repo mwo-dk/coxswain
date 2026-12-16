@@ -55,8 +55,12 @@ struct Open<P: Preview> {
 }
 
 impl<P: Preview> Drop for Open<P> {
-    /// Closed with a change still proposed: what was kept aside for it goes.
+    /// Closed with a change still proposed: what was kept aside for it goes; a sealed web view
+    /// closes with it.
     fn drop(&mut self) {
+        if let Some(token) = &self.web {
+            crate::sealed::close(token);
+        }
         if let Some((_, s)) = self.staged.take() {
             s.discard();
         }
@@ -762,7 +766,7 @@ pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, heigh
         // A plugin's name, put before its buttons in the menus and its links' question, so none
         // passes for Coxswain's own.
         let plugin = plugin_name(&host);
-        // A web view that does not open says why, where it would have shown.
+        // A web view that does not open says why, where it would have shown (Netron's line).
         let web = (arm == "web").then(|| sealed(&mut host));
         let mut o = Open::new(host);
         o.web = web.as_ref().and_then(|w| w.as_ref().ok()).map(|(token, _)| token.clone());
@@ -775,7 +779,7 @@ pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, heigh
             Ok((token, url)) => json!({ "token": token, "url": url }),
             Err(e) => json!({ "error": shown(&e) }),
         });
-        Ok(json!({ "arm": arm, "id": id, "view": view, "help": help, "web": web, "plugin": plugin, "scoped": preview_keys::SCOPED }))
+        Ok(json!({ "arm": arm, "id": id, "view": view, "help": help, "scoped": preview_keys::SCOPED, "web": web, "plugin": plugin }))
     })
     .await
 }
@@ -790,11 +794,13 @@ fn plugin_name(host: &Host<Session>) -> Option<String> {
 }
 
 /// Opens the sealed web view a `web` view's root names (`sealed::open`): its entry page among
-/// the session's own files, the ranges it serves. A plugin's page comes from its package's
-/// `web/` folder and nothing outside it (`sealed::Root::Folder`: no `..`, no link out); it may add
-/// no file beside the ones handed in. Its token and address.
+/// the session's own files, the ranges it serves. A built-in viewer's files are the app's; only a
+/// model's folder may add files beside it (Netron's weights). A plugin's page comes from its
+/// package's `web/` folder and nothing outside it (`sealed::Root::Folder`: no `..`, no link out);
+/// it may add no file beside the ones handed in. Its token and address.
 fn sealed(host: &mut Host<Session>) -> Res<(String, String)> {
     let (root, beside) = match host.session() {
+        Some(Session::Models(m)) => (crate::sealed::Root::Bundled("vendor/netron"), Some(m.folder().to_path_buf())),
         #[cfg(feature = "plugins")]
         Some(Session::Plugin(l)) => {
             // The package's own web/ folder, never a link to another (install writes none).

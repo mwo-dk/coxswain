@@ -545,6 +545,7 @@
  "feature.neural_networks.q3": "Comment voir les entrées d’un modèle dans l’application terminal?",
  "feature.neural_networks.try1": "Nécessite un fichier de modèle comme .onnx, .tflite, .mlmodel, .keras ou .h5. Coxswain ne fait que le lire; il ne l’exécute jamais. Placez le curseur sur l’un d’eux.",
  "feature.neural_networks.try2": "App de bureau : appuyez sur {toggle_preview}. Les informations s’affichent en haut (format, auteur, entrées et sorties avec leurs formes, nœuds, paramètres) et Netron dessine le graphe dessous. Cliquez sur un nœud pour ses attributs; Ctrl avec la molette zoome.",
+ "feature.neural_networks.try3": "App de terminal : appuyez sur {view}. L’aperçu s’ouvre en onglets : les informations, les couches (entrées et sorties avec leurs formes, les opérateurs par fréquence d’usage) et le fichier lui-même; ← et → changent d’onglet. Le graphe n’existe que dans l’app de bureau, car le dessiner demande une vue web.",
  "feature.neural_networks.what": "Modèles ONNX, TensorFlow Lite, Core ML et Keras : format, entrées et sorties avec leurs formes, nœuds et paramètres, dans les deux applications; l’aperçu de l’application de bureau ({toggle_preview}) dessine aussi le graphe avec Netron.",
  "feature.new_folder.q1": "Puis-je créer plusieurs dossiers imbriqués d’un coup?",
  "feature.new_folder.q2": "Puis-je créer un nouveau fichier vide?",

@@ -160,7 +160,7 @@
   let bodyH = $state(0);
   /** The file the door is asked about: by its path, so a refresh that hands over a new entry
    *  for the same file keeps its session. */
-  const doorPath = $derived(e && !e.is_dir ? e.path : "");
+  const doorPath = $derived(e && (!e.is_dir || kindAny === "netron") ? e.path : "");
   $effect(() => {
     const path = doorPath;
     const k = kindAny;
@@ -563,7 +563,8 @@
   $effect(() => {
     const cur = e;
     facts = [];
-    if (!cur || (cur.is_dir && kind !== "netron") || online) return;
+    // A local model's facts are its session's first tab: not read twice.
+    if (!cur || (cur.is_dir && kind !== "netron") || online || (kind === "model" && arm !== "legacy")) return;
     const timer = setTimeout(async () => {
       const f = await invoke("file_facts", { path: cur.path }).catch(() => []);
       if (e?.path === cur.path) facts = f;
@@ -905,7 +906,10 @@
         {#snippet pluginWeb()}{#if opened.web?.url}<SealedFrame opened={opened.web} title={e.name} onmessage={(d, reply) => typeof d.message === "string" && invoke("preview_event", { id: opened.id, event: { message: d.message } }).then((r) => r?.next === "reply" && reply({ reply: r.text }), () => {})} />{:else if opened.web?.error}<p class="more">{opened.web.error}</p>{/if}{/snippet}
         <!-- Nothing plays a tracker module here: its program does, as Enter opens it. -->
         {#if kind === "tracker"}<p class="more">{t("preview.tracker", { key: ui.cfg.actions.open?.[1] ?? "Enter" })}</p>{/if}
-        {#key opened.id}<Blocks {opened} web={opened.plugin ? pluginWeb : null} onlocked={() => (lockedAt = raw.path)} title={e.name} />{/key}
+        <!-- A model's graph (`preview::Models`, its web view): its facts first, then Netron. -->
+        {#if arm === "web" && kind === "netron" && facts.length}<dl class="facts">{#each facts as [k, v] (k)}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>{/if}
+        {#snippet netron()}{#if NetronView && opened.web}<NetronView opened={opened.web} name={e.name} dir={e.is_dir} />{/if}{/snippet}
+        {#key opened.id}<Blocks {opened} onlocked={() => (lockedAt = raw.path)} title={e.name} web={opened.plugin ? pluginWeb : kind === "netron" ? netron : null} />{/key}
         <!-- The sessions leave a file's facts (EXIF, tags, an image's config) to the app here. -->
         {#if facts.length && kind !== "netron"}<dl class="facts extra">{#each facts as [k, v], i (i)}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>{/if}
       {:else}
@@ -955,10 +959,6 @@
         {/each}
       {:else if diffing}
         {#if html}<pre class="mono code"><code class="hljs">{@html html}</code></pre>{/if}
-      {:else if kind === "netron" && NetronView}
-        <!-- The model's facts first, then its graph. -->
-        {#if facts.length}<dl class="facts">{#each facts as [k, v] (k)}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>{/if}
-        {#key e.path}<NetronView path={e.path} dir={e.is_dir} />{/key}
       {:else if kind === "bom" || kind === "provenance"}
         {#if html}<pre class="mono code"><code class="hljs">{@html html}</code></pre>{:else}<pre class="mono">{text}</pre>{/if}
         {#if truncated}<p class="more">{t("preview.showing_first", { size: size(LIMIT) })}</p>{/if}
