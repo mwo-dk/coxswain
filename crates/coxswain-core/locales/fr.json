@@ -2083,7 +2083,7 @@
  "feature.names.try4": "Allez sur un résultat et appuyez sur Enter : le panneau va à ce fichier, sous le curseur.",
  "feature.neural_networks.a1": "Non. Il ne lit que la structure du fichier : aucun pickle n’est lu, aucun code du modèle ne s’exécute, et le cadre de Netron n’a pas de réseau.",
  "feature.neural_networks.a2": "Les fichiers PyTorch sont des pickles Python, et TorchScript contient du code : les lire voudrait dire exécuter Python, donc Coxswain les laisse de côté. Exportez le modèle en ONNX pour le voir.",
- "feature.neural_networks.a3": "Appuyez sur {view} sur le fichier pour sa fiche avec toutes les entrées et sorties, ou {properties} pour les informations courtes.",
+ "feature.neural_networks.a3": "Appuyez sur {view} sur le fichier : ses onglets montrent les informations, puis les couches, avec chaque entrée et sortie et sa forme. {properties} donne les informations courtes.",
  "feature.neural_networks.q1": "Coxswain exécute-t-il le modèle ?",
  "feature.neural_networks.q2": "Pourquoi mon fichier PyTorch .pt n’est-il pas montré ?",
  "feature.neural_networks.q3": "Comment voir les entrées d’un modèle dans l’application terminal ?",
@@ -2091,7 +2091,7 @@
  "feature.neural_networks.what": "Modèles ONNX, TensorFlow Lite, Core ML et Keras : format, entrées et sorties avec leurs formes, nœuds et paramètres, dans les deux applications ; l’aperçu de l’application de bureau ({toggle_preview}) dessine aussi le graphe avec Netron.",
  "feature.neural_networks.try1": "Nécessite un fichier de modèle comme .onnx, .tflite, .mlmodel, .keras ou .h5. Coxswain ne fait que le lire ; il ne l’exécute jamais. Placez le curseur sur l’un d’eux.",
  "feature.neural_networks.try2": "App de bureau : appuyez sur {toggle_preview}. Les informations s’affichent en haut (format, auteur, entrées et sorties avec leurs formes, nœuds, paramètres) et Netron dessine le graphe dessous. Cliquez sur un nœud pour ses attributs ; Ctrl avec la molette zoome.",
- "feature.neural_networks.try3": "App de terminal : appuyez sur {view} pour voir la fiche d’informations dans la visionneuse : entrées et sorties avec leurs formes, puis jusqu’à 40 opérateurs classés par fréquence d’usage. Le graphe n’existe que dans l’app de bureau, car le dessiner demande une vue web.",
+ "feature.neural_networks.try3": "App de terminal : appuyez sur {view}. L’aperçu s’ouvre en onglets : les informations, les couches (entrées et sorties avec leurs formes, les opérateurs par fréquence d’usage) et le fichier lui-même ; ← et → changent d’onglet. Le graphe n’existe que dans l’app de bureau, car le dessiner demande une vue web.",
  "feature.neural_networks.try4": "Appuyez sur {properties} : la taille et les dates du fichier, puis les mêmes informations, une par ligne.",
  "feature.new_folder.a1": "Oui : tapez le chemin entier, photos/2026/été. Chaque dossier manquant sur le chemin est créé.",
  "feature.new_folder.a2": "Pas avec une touche dédiée. Utilisez la ligne de commande (touch notes.txt sous Linux et macOS), ou une entrée du menu utilisateur.",
@@ -3320,6 +3320,7 @@
   "other": "dans {n} jours"
  },
  "preview.file": "Fichier",
+ "preview.file_itself": "Le fichier lui-même",
  "preview.files": {
   "many": "{n} fichiers",
   "one": "{n} fichier",

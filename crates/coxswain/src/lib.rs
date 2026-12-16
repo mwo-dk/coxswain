@@ -4010,8 +4010,8 @@ impl App {
             self.view_or_edit(Action::View, &e);
             return self.module_off(m);
         }
-        // An old picture, a tracker module, a model, a workbook, an Outlook message: what
-        // it holds, as text. Also a local model known only by its bytes (a store's blob).
+        // An old picture, a tracker module, a workbook, an Outlook message: what it holds, as
+        // text. (A model opens in its blocks, `preview::Models`.)
         if let Some(r) = coxswain_core::facts::text_copy(&e) {
             match r {
                 Ok((text, format)) => return self.view_copy(&text, &e, format),

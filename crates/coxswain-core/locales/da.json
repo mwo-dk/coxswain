@@ -2035,7 +2035,7 @@
  "feature.names.try4": "Gå til et fund, og tryk Enter: panelet går til den fil, under markøren.",
  "feature.neural_networks.a1": "Nej. Den læser kun filens struktur: ingen pickle læses, ingen kode i modellen køres, og Netrons ramme har intet net.",
  "feature.neural_networks.a2": "PyTorch-filer er Python-pickles, og TorchScript indeholder kode: at læse dem betyder at køre Python, så Coxswain lader dem være. Eksportér modellen til ONNX for at se den.",
- "feature.neural_networks.a3": "Tryk {view} på filen for dens faktakort med alle input og output, eller {properties} for de korte fakta.",
+ "feature.neural_networks.a3": "Tryk {view} på filen: dens faner viser fakta og derefter lagene med hvert input og output og dets form. {properties} giver de korte fakta.",
  "feature.neural_networks.q1": "Kører Coxswain modellen?",
  "feature.neural_networks.q2": "Hvorfor vises min PyTorch .pt-fil ikke?",
  "feature.neural_networks.q3": "Hvordan ser jeg en models input i terminalprogrammet?",
@@ -2043,7 +2043,7 @@
  "feature.neural_networks.what": "ONNX-, TensorFlow Lite-, Core ML- og Keras-modeller: format, input og output med deres former, knuder og parametre, i begge programmer; skrivebordsprogrammets forhåndsvisning ({toggle_preview}) tegner også grafen med Netron.",
  "feature.neural_networks.try1": "Kræver en modelfil som .onnx, .tflite, .mlmodel, .keras eller .h5. Coxswain læser den kun; den kører den aldrig. Sæt markøren på en.",
  "feature.neural_networks.try2": "Skrivebordsprogrammet: tryk {toggle_preview}. Fakta vises øverst (format, hvem der har lavet den, input og output med former, noder, parametre), og Netron tegner grafen under. Klik på en node for dens attributter; Ctrl med hjulet zoomer.",
- "feature.neural_networks.try3": "Terminalprogrammet: tryk {view} for at se faktakortet i fremviseren: input og output med former, så op til 40 operatorer efter, hvor ofte de bruges. Grafen er kun i skrivebordsprogrammet, da det kræver en webvisning at tegne den.",
+ "feature.neural_networks.try3": "Terminalprogrammet: tryk {view}. Forhåndsvisningen åbner i faner: fakta, lagene (input og output med former, operatorerne efter hvor ofte de bruges) og selve filen; ← og → skifter fane. Grafen er kun i skrivebordsprogrammet, da det kræver en webvisning at tegne den.",
  "feature.neural_networks.try4": "Tryk {properties}: filens størrelse og datoer, så de samme fakta på én linje hver.",
  "feature.new_folder.a1": "Ja: skriv hele stien, photos/2026/summer. Alle mapper på vejen, der mangler, oprettes.",
  "feature.new_folder.a2": "Ikke med sin egen tast. Brug kommandolinjen (touch notes.txt på Linux og macOS) eller en post i brugermenuen.",
@@ -3266,6 +3266,7 @@
   "other": "om {n} dage"
  },
  "preview.file": "Fil",
+ "preview.file_itself": "Selve filen",
  "preview.files": {
   "one": "{n} fil",
   "other": "{n} filer"

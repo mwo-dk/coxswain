@@ -50,11 +50,17 @@ struct Open<P: Preview> {
     staged: Option<(u64, propose::Staged)>,
     /// The number of the last proposal staged: `preview_decide` must name it.
     nonce: u64,
+    /// The sealed web view of a `web` view, by its token: closed with the preview.
+    web: Option<String>,
 }
 
 impl<P: Preview> Drop for Open<P> {
-    /// Closed with a change still proposed: what was kept aside for it goes.
+    /// Closed with a change still proposed: what was kept aside for it goes; a sealed web view
+    /// closes with it.
     fn drop(&mut self) {
+        if let Some(token) = &self.web {
+            crate::sealed::close(token);
+        }
         if let Some((_, s)) = self.staged.take() {
             s.discard();
         }
@@ -65,7 +71,7 @@ impl<P: Preview> Open<P> {
     fn new(host: Host<P>) -> Self {
         let files = host.files().clone();
         let seen = propose::Seen::of(&files);
-        Open { generation: host.generation(), host, files, ranges: HashMap::new(), picking: false, seen, staged: None, nonce: 0 }
+        Open { generation: host.generation(), host, files, ranges: HashMap::new(), picking: false, seen, staged: None, nonce: 0, web: None }
     }
 }
 
@@ -748,13 +754,20 @@ pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, heigh
             return Ok(json!({ "arm": "legacy" }));
         }
         let arm = if host.view_kind() == Kind::Web { "web" } else { "blocks" };
+        // A web view that does not open says why, where it would have shown (Netron's line).
+        let web = (arm == "web").then(|| sealed(&mut host));
         let mut o = Open::new(host);
+        o.web = web.as_ref().and_then(|w| w.as_ref().ok()).map(|(token, _)| token.clone());
         let view = o.view();
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         OPEN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(id, Arc::new(Mutex::new(o)));
         sweep_idle();
         let help: Vec<[String; 2]> = preview_keys::keys().into_iter().map(|(k, w)| [k.to_string(), w]).collect();
-        Ok(json!({ "arm": arm, "id": id, "view": view, "help": help, "scoped": preview_keys::SCOPED }))
+        let web = web.map(|w| match w {
+            Ok((token, url)) => json!({ "token": token, "url": url }),
+            Err(e) => json!({ "error": shown(&e) }),
+        });
+        Ok(json!({ "arm": arm, "id": id, "view": view, "help": help, "scoped": preview_keys::SCOPED, "web": web }))
     })
     .await
 }
@@ -776,6 +789,25 @@ pub async fn preview_output(text: String, width: Option<u32>, height: Option<u32
         Ok(json!({ "arm": "blocks", "id": id, "view": view, "help": help }))
     })
     .await
+}
+
+/// Opens the sealed web view a `web` view's root names (`sealed::open`): its entry page among
+/// the session's own files, the ranges it serves. A built-in viewer's files are the app's; only
+/// a model's folder may add files beside it (Netron's weights). Its token and address.
+fn sealed(host: &mut Host<Session>) -> Res<(String, String)> {
+    let (root, beside) = match host.session() {
+        Some(Session::Models(m)) => (crate::sealed::Root::Bundled("vendor/netron"), Some(m.folder().to_path_buf())),
+        _ => return Err("no web view for this preview".into()),
+    };
+    let files = host.files().clone();
+    let (entry, serves) = host
+        .view(|a| match a.blocks.first().map(|b| &b.block) {
+            Some(Block::Web { entry, serves }) => Some((a.texts.get(*entry as usize).map(|t| a.str(t).to_string())?, part(&a.serves, serves).to_vec())),
+            _ => None,
+        })
+        .flatten()
+        .ok_or("the web view names no page")?;
+    crate::sealed::open(root, &entry, &files, serves, beside)
 }
 
 /// An event: `{ next: "view", view }`, `{ next: "same" }`, `{ next: "propose", summary }`,

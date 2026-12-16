@@ -232,7 +232,7 @@ def files(d):
         # An e-book: calibre's picture of it, else what would show it (its image is never pulled
         # without a click).
         "fb2": ("w.fb2", ".blocks p", "ebook-convert", 10),
-        # Models: the core's facts, and Netron's graph drawn in its sandboxed frame (it says so
+        # Models (`preview::Models`): the core's facts, and Netron's graph drawn as the session's web view (it says so
         # by message once it is drawn).
         "onnx_facts": ("rocket-vision.onnx", "dl.facts dd", "float32[batch,3,32,32]", 10),
         "onnx": ("rocket-vision.onnx", ".netron[data-shown]", "", 30),
@@ -240,7 +240,7 @@ def files(d):
         "mlmodel": ("Thrust.mlmodel", ".netron[data-shown]", "", 30),
         "mlpackage": ("Thrust.mlpackage", ".netron[data-shown]", "", 30),
         "keras": ("lander.keras", ".netron[data-shown]", "", 30),
-        "gguf": ("lm.gguf", "dl.facts", "GGUF v3", 10),
+        "gguf": ("lm.gguf", ".blocks dl", "GGUF v3", 10),
     }
 
 
@@ -426,8 +426,10 @@ def main():
     subprocess.run(["cc", "-shared", "-fPIC", "-O2", "-x", "c", "-", "-o", str(dpi)], input=DPI, text=True, check=True)
     broadway = subprocess.Popen(["broadwayd", "--address", "127.0.0.1", "--port", str(PORT), DISPLAY], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(1)
-    # Its own D-Bus too: nothing reaches the session of whoever runs this.
-    app = subprocess.Popen(["dbus-run-session", "--", "env", f"LD_PRELOAD={dpi}", str(APP), str(d / kinds[wanted[0]][0])], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    # Its own D-Bus too: nothing reaches the session of whoever runs this. The cursor on the first
+    # file; a folder (a Core ML package) would be opened, so the app starts on the folder above it.
+    first = d / kinds[wanted[0]][0]
+    app = subprocess.Popen(["dbus-run-session", "--", "env", f"LD_PRELOAD={dpi}", str(APP), str(d if first.is_dir() else first)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     failed = False
     try:
         for _ in range(60):

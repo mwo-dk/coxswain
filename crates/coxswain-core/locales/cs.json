@@ -2083,7 +2083,7 @@
  "feature.names.try4": "Přejděte na nález a stiskněte Enter: panel přejde na ten soubor, pod kurzor.",
  "feature.neural_networks.a1": "Ne. Čte jen strukturu souboru: nečte žádný pickle, nespouští žádný kód modelu a rám Netronu nemá síť.",
  "feature.neural_networks.a2": "Soubory PyTorch jsou pickly Pythonu a TorchScript obsahuje kód: číst je znamená spouštět Python, proto je Coxswain vynechává. Exportujte model do ONNX, abyste ho viděli.",
- "feature.neural_networks.a3": "Stiskněte {view} na souboru pro kartu se všemi vstupy a výstupy, nebo {properties} pro krátké údaje.",
+ "feature.neural_networks.a3": "Stiskněte {view} na souboru: jeho karty ukazují údaje a pak vrstvy, s každým vstupem a výstupem a jeho tvarem. {properties} dá krátké údaje.",
  "feature.neural_networks.q1": "Spouští Coxswain model?",
  "feature.neural_networks.q2": "Proč se můj soubor PyTorch .pt nezobrazí?",
  "feature.neural_networks.q3": "Jak v terminálové aplikaci uvidím vstupy modelu?",
@@ -2091,7 +2091,7 @@
  "feature.neural_networks.what": "Modely ONNX, TensorFlow Lite, Core ML a Keras: formát, vstupy a výstupy s tvary, uzly a parametry, v obou aplikacích; náhled desktopové aplikace ({toggle_preview}) navíc kreslí graf pomocí Netronu.",
  "feature.neural_networks.try1": "Vyžaduje soubor modelu, například .onnx, .tflite, .mlmodel, .keras nebo .h5. Coxswain ho jen čte, nikdy ho nespouští. Dejte na něj kurzor.",
  "feature.neural_networks.try2": "Desktopová aplikace: stiskněte {toggle_preview}. Nahoře se ukážou údaje (formát, kdo ho vytvořil, vstupy a výstupy s tvary, uzly, parametry) a pod nimi Netron nakreslí graf. Kliknutím na uzel uvidíte jeho atributy; Ctrl s kolečkem zvětšuje.",
- "feature.neural_networks.try3": "Terminálová aplikace: stiskem {view} uvidíte kartu s údaji v prohlížečce: vstupy a výstupy s tvary, pak až 40 operátorů podle četnosti použití. Graf je jen v desktopové aplikaci, protože jeho vykreslení potřebuje webové zobrazení.",
+ "feature.neural_networks.try3": "Terminálová aplikace: stiskněte {view}. Náhled se otevře v kartách: údaje, vrstvy (vstupy a výstupy s tvary, operátory podle četnosti použití) a samotný soubor; ← a → přepínají kartu. Graf je jen v desktopové aplikaci, protože k jeho kreslení je třeba webové zobrazení.",
  "feature.neural_networks.try4": "Stiskněte {properties}: velikost a data souboru, pak stejné údaje po jednom na řádek.",
  "feature.new_folder.a1": "Ano: napište celou cestu, photos/2026/summer. Vytvoří se každá chybějící složka po cestě.",
  "feature.new_folder.a2": "Ne vlastní klávesou. Použijte příkazový řádek (touch notes.txt na Linuxu a macOS), nebo položku uživatelského menu.",
@@ -3320,6 +3320,7 @@
   "other": "za {n} dní"
  },
  "preview.file": "Soubor",
+ "preview.file_itself": "Samotný soubor",
  "preview.files": {
   "few": "{n} soubory",
   "one": "{n} soubor",

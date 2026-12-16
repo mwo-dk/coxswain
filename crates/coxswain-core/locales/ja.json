@@ -1987,7 +1987,7 @@
  "feature.names.try4": "ヒットに移って Enter を押します: パネルがそのファイルに移り、カーソルがそこに来ます。",
  "feature.neural_networks.a1": "いいえ。ファイルの構造を読むだけです。pickle は読まず、モデルのコードは実行されず、Netron の枠にはネットワークがありません。",
  "feature.neural_networks.a2": "PyTorch のファイルは Python の pickle で、TorchScript はコードを含みます。読むには Python を実行する必要があるため、Coxswain は対象外にしています。見るにはモデルを ONNX に書き出してください。",
- "feature.neural_networks.a3": "ファイルの上で {view} を押すと入力と出力をすべて載せた概要カードが、{properties} で短い情報が表示されます。",
+ "feature.neural_networks.a3": "ファイルの上で {view} を押すと、タブに情報、続いて層が、各入力と出力とその形状とともに表示されます。{properties} で短い情報が出ます。",
  "feature.neural_networks.q1": "Coxswain はモデルを実行しますか?",
  "feature.neural_networks.q2": "PyTorch の .pt ファイルが表示されないのはなぜですか?",
  "feature.neural_networks.q3": "端末アプリでモデルの入力を見るには?",
@@ -1995,7 +1995,7 @@
  "feature.neural_networks.what": "ONNX、TensorFlow Lite、Core ML、Keras のモデル: 形式、入力と出力とその形状、ノード数とパラメータ数を両方のアプリで表示。デスクトップアプリのプレビュー ({toggle_preview}) は Netron でグラフも描きます。",
  "feature.neural_networks.try1": ".onnx、.tflite、.mlmodel、.keras、.h5 などのモデルファイルが必要です。Coxswain は読むだけで、実行は決してしません。そのひとつにカーソルを置きます。",
  "feature.neural_networks.try2": "デスクトップアプリ: {toggle_preview} を押します。上部に情報 (形式、作成者、形状付きの入力と出力、ノード、パラメーター) が出て、その下に Netron がグラフを描きます。ノードをクリックすると属性が出ます。Ctrl を押しながらホイールでズームします。",
- "feature.neural_networks.try3": "ターミナルアプリ: {view} を押すと、ビューアーに情報カードが出ます: 形状付きの入力と出力に続けて、使われる回数の多い順に最大 40 個の演算子。グラフはデスクトップアプリだけです。描くには Web ビューが要るためです。",
+ "feature.neural_networks.try3": "ターミナルアプリ: {view} を押します。プレビューがタブで開きます: 情報、層 (形状付きの入力と出力、使われる回数順の演算子)、ファイルそのもの。← と → でタブを切り替えます。グラフはデスクトップアプリだけです。描くには Web ビューが要るためです。",
  "feature.neural_networks.try4": "{properties} を押します: ファイルのサイズと日時に続けて、同じ情報が 1 行ずつ出ます。",
  "feature.new_folder.a1": "はい: photos/2026/summer のようにパス全体を入力します。途中にないフォルダーはすべて作られます。",
  "feature.new_folder.a2": "専用のキーはありません。コマンドライン (Linux と macOS では touch notes.txt) か、ユーザーメニューの項目を使ってください。",
@@ -3212,6 +3212,7 @@
   "other": "{n} 日後"
  },
  "preview.file": "ファイル",
+ "preview.file_itself": "ファイルそのもの",
  "preview.files": {
   "other": "{n} 個のファイル"
  },

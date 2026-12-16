@@ -2083,7 +2083,7 @@
  "feature.names.try4": "Pereikite prie radinio ir paspauskite Enter: skydelis pereina prie to failo, po žymekliu.",
  "feature.neural_networks.a1": "Ne. Jis skaito tik failo sandarą: neskaitomas joks pickle, nevykdomas joks modelio kodas, o Netron rėmelis neturi tinklo.",
  "feature.neural_networks.a2": "PyTorch failai yra Python pickle, o TorchScript turi kodo: juos skaityti reikštų paleisti Python, todėl Coxswain jų neįtraukia. Eksportuokite modelį į ONNX, kad jį pamatytumėte.",
- "feature.neural_networks.a3": "Paspauskite {view} ant failo – pamatysite kortelę su visais įėjimais ir išėjimais, arba {properties} – trumpus duomenis.",
+ "feature.neural_networks.a3": "Paspauskite {view} ant failo: jo kortelės rodo duomenis, paskui sluoksnius su kiekviena įvestimi ir išvestimi bei jos forma. {properties} pateikia trumpus duomenis.",
  "feature.neural_networks.q1": "Ar Coxswain paleidžia modelį?",
  "feature.neural_networks.q2": "Kodėl nerodomas mano PyTorch .pt failas?",
  "feature.neural_networks.q3": "Kaip terminalo programoje pamatyti modelio įėjimus?",
@@ -2091,7 +2091,7 @@
  "feature.neural_networks.what": "ONNX, TensorFlow Lite, Core ML ir Keras modeliai: formatas, įėjimai ir išėjimai su jų formomis, mazgai ir parametrai, abiejose programose; darbalaukio programos peržiūra ({toggle_preview}) dar ir nupiešia grafą su Netron.",
  "feature.neural_networks.try1": "Reikia modelio failo, pavyzdžiui, .onnx, .tflite, .mlmodel, .keras arba .h5. Coxswain jį tik skaito, niekada nevykdo. Užveskite žymeklį ant vieno.",
  "feature.neural_networks.try2": "Darbalaukio programa: paspauskite {toggle_preview}. Viršuje rodomi faktai (formatas, kas sukūrė, įėjimai ir išėjimai su formomis, mazgai, parametrai), o apačioje Netron nubraižo grafą. Spustelėkite mazgą, kad pamatytumėte jo atributus; Ctrl su ratuku keičia mastelį.",
- "feature.neural_networks.try3": "Terminalo programa: paspauskite {view}, kad žiūryklėje pamatytumėte faktų kortelę: įėjimus ir išėjimus su formomis, tada iki 40 operatorių pagal tai, kaip dažnai jie naudojami. Grafas yra tik darbalaukio programoje, nes jam piešti reikia žiniatinklio rodinio.",
+ "feature.neural_networks.try3": "Terminalo programa: paspauskite {view}. Peržiūra atsidaro kortelėmis: duomenys, sluoksniai (įvestys ir išvestys su formomis, operatoriai pagal naudojimo dažnį) ir pats failas; ← ir → perjungia korteles. Grafas yra tik darbalaukio programoje, nes jam nupiešti reikia žiniatinklio rodinio.",
  "feature.neural_networks.try4": "Paspauskite {properties}: failo dydis ir datos, tada tie patys faktai po vieną eilutę.",
  "feature.new_folder.a1": "Taip: įveskite visą kelią, photos/2026/summer. Sukuriamas kiekvienas trūkstamas aplankas pakeliui.",
  "feature.new_folder.a2": "Ne atskiru klavišu. Naudokite komandų eilutę (touch notes.txt Linux ir macOS) arba naudotojo meniu elementą.",
@@ -3320,6 +3320,7 @@
   "other": "po {n} dienų"
  },
  "preview.file": "Failas",
+ "preview.file_itself": "Pats failas",
  "preview.files": {
   "few": "{n} failai",
   "one": "{n} failas",

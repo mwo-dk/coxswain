@@ -2083,7 +2083,7 @@
  "feature.names.try4": "Andá a una coincidencia y apretá Enter: el panel va a ese archivo, bajo el cursor.",
  "feature.neural_networks.a1": "No. Solo lee la estructura del archivo: no se lee ningún pickle, no corre ningún código del modelo y el marco de Netron no tiene red.",
  "feature.neural_networks.a2": "Los archivos de PyTorch son pickles de Python y TorchScript contiene código: leerlos implica ejecutar Python, así que Coxswain los deja afuera. Exportá el modelo a ONNX para verlo.",
- "feature.neural_networks.a3": "Apretá {view} sobre el archivo para su ficha con todas las entradas y salidas, o {properties} para los datos breves.",
+ "feature.neural_networks.a3": "Presioná {view} sobre el archivo: sus pestañas muestran los datos y luego las capas, con cada entrada y salida y su forma. {properties} da los datos breves.",
  "feature.neural_networks.q1": "¿Coxswain ejecuta el modelo?",
  "feature.neural_networks.q2": "¿Por qué no se muestra mi archivo .pt de PyTorch?",
  "feature.neural_networks.q3": "¿Cómo veo las entradas de un modelo en la app de terminal?",
@@ -2091,7 +2091,7 @@
  "feature.neural_networks.what": "Modelos ONNX, TensorFlow Lite, Core ML y Keras: formato, entradas y salidas con sus formas, nodos y parámetros, en las dos apps; la vista previa de la app de escritorio ({toggle_preview}) además dibuja el grafo con Netron.",
  "feature.neural_networks.try1": "Necesita un archivo de modelo como .onnx, .tflite, .mlmodel, .keras o .h5. Coxswain solo lo lee; nunca lo ejecuta. Poné el cursor en uno.",
  "feature.neural_networks.try2": "App de escritorio: apretá {toggle_preview}. Los datos aparecen arriba (formato, quién lo hizo, entradas y salidas con sus formas, nodos, parámetros) y Netron dibuja el grafo debajo. Hacé clic en un nodo para ver sus atributos; Ctrl con la rueda hace zoom.",
- "feature.neural_networks.try3": "App de terminal: apretá {view} para ver la ficha de datos en el visor: entradas y salidas con sus formas, y después hasta 40 operadores según la frecuencia de uso. El grafo es solo de la app de escritorio, porque dibujarlo requiere una vista web.",
+ "feature.neural_networks.try3": "App de terminal: presioná {view}. La vista previa se abre en pestañas: los datos, las capas (entradas y salidas con sus formas, los operadores por frecuencia de uso) y el archivo en sí; ← y → cambian de pestaña. El grafo está solo en la app de escritorio, porque dibujarlo necesita una vista web.",
  "feature.neural_networks.try4": "Apretá {properties}: el tamaño y las fechas del archivo, y después los mismos datos, uno por línea.",
  "feature.new_folder.a1": "Sí: escribí la ruta completa, photos/2026/summer. Se crean todas las carpetas del camino que falten.",
  "feature.new_folder.a2": "No con una tecla propia. Usá la línea de comandos (touch notes.txt en Linux y macOS), o una entrada del menú del usuario.",
@@ -3320,6 +3320,7 @@
   "other": "en {n} días"
  },
  "preview.file": "Archivo",
+ "preview.file_itself": "El archivo en sí",
  "preview.files": {
   "many": "{n} archivos",
   "one": "{n} archivo",

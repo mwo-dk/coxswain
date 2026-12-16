@@ -2083,7 +2083,7 @@
  "feature.names.try4": "Pārejiet uz atradumu un nospiediet Enter: panelis pāriet uz šo failu, zem kursora.",
  "feature.neural_networks.a1": "Nē. Tas lasa tikai faila uzbūvi: netiek lasīts neviens pickle, netiek palaists modeļa kods, un Netron rāmim nav tīkla.",
  "feature.neural_networks.a2": "PyTorch faili ir Python pickle, un TorchScript satur kodu: to lasīšana nozīmētu palaist Python, tāpēc Coxswain tos neiekļauj. Eksportējiet modeli uz ONNX, lai to redzētu.",
- "feature.neural_networks.a3": "Nospiediet {view} uz faila, lai redzētu kartīti ar visām ievadēm un izvadēm, vai {properties} īsajiem datiem.",
+ "feature.neural_networks.a3": "Nospiediet {view} uz faila: tā cilnes rāda faktus, tad slāņus ar katru ievadi un izvadi un tās formu. {properties} dod īsos faktus.",
  "feature.neural_networks.q1": "Vai Coxswain palaiž modeli?",
  "feature.neural_networks.q2": "Kāpēc mans PyTorch .pt fails netiek rādīts?",
  "feature.neural_networks.q3": "Kā termināļa lietotnē redzēt modeļa ievades?",
@@ -2091,7 +2091,7 @@
  "feature.neural_networks.what": "ONNX, TensorFlow Lite, Core ML un Keras modeļi: formāts, ievades un izvades ar to formām, mezgli un parametri, abās lietotnēs; darbvirsmas lietotnes priekšskatījums ({toggle_preview}) ar Netron zīmē arī grafu.",
  "feature.neural_networks.try1": "Nepieciešams modeļa fails, piemēram, .onnx, .tflite, .mlmodel, .keras vai .h5. Coxswain to tikai nolasa, nekad neizpilda. Novietojiet kursoru uz viena.",
  "feature.neural_networks.try2": "Darbvirsmas lietotne: nospiediet {toggle_preview}. Augšā redzami fakti (formāts, kas to izveidojis, ieejas un izejas ar formām, mezgli, parametri), bet zem tiem Netron uzzīmē grafu. Noklikšķiniet uz mezgla, lai redzētu tā atribūtus; Ctrl ar ritenīti maina mērogu.",
- "feature.neural_networks.try3": "Termināļa lietotne: nospiediet {view}, lai skatītājā redzētu faktu kartīti: ieejas un izejas ar formām, tad līdz 40 operatoriem pēc to lietošanas biežuma. Grafs ir tikai darbvirsmas lietotnē, jo zīmēšanai vajadzīgs tīmekļa skats.",
+ "feature.neural_networks.try3": "Termināļa lietotne: nospiediet {view}. Priekšskatījums atveras cilnēs: fakti, slāņi (ievades un izvades ar formām, operatori pēc lietošanas biežuma) un pats fails; ← un → pārslēdz cilni. Grafs ir tikai darbvirsmas lietotnē, jo tā zīmēšanai vajag tīmekļa skatu.",
  "feature.neural_networks.try4": "Nospiediet {properties}: faila lielums un datumi, tad tie paši fakti pa vienai rindai.",
  "feature.new_folder.a1": "Jā: ierakstiet visu ceļu, photos/2026/summer. Katra trūkstošā mape ceļā tiek izveidota.",
  "feature.new_folder.a2": "Ne ar savu taustiņu. Izmantojiet komandrindu (touch notes.txt Linux un macOS) vai lietotāja izvēlnes vienumu.",
@@ -3320,6 +3320,7 @@
   "zero": "pēc {n} dienām"
  },
  "preview.file": "Fails",
+ "preview.file_itself": "Pats fails",
  "preview.files": {
   "one": "{n} fails",
   "other": "{n} faili",
