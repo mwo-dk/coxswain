@@ -300,7 +300,9 @@ pub fn note_used() {
         let mut noted = NOTED.lock().unwrap_or_else(|e| e.into_inner());
         let noted = noted.get_or_insert_default();
         let due: Vec<String> = used.into_iter().filter(|i| noted.get(i).is_none_or(|t| now.saturating_sub(*t) >= 24 * 3600)).collect();
-        due.iter().for_each(|i| drop(noted.insert(i.clone(), now)));
+        for i in &due {
+            noted.insert(i.clone(), now);
+        }
         due
     };
     if due.is_empty() {
