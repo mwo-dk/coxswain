@@ -424,19 +424,6 @@ pub fn cache_dir(path: &Path) -> Option<PathBuf> {
 }
 
 #[cfg(feature = "ebooks")]
-/// The preview as text, for the terminal app's viewer (F3): the book's title and authors,
-/// then its chapters, written next to the preview as `book.txt`.
-pub fn text_copy(p: &Preview) -> Result<PathBuf, String> {
-    let to = p.epub.with_file_name("book.txt");
-    if !to.is_file() {
-        let len = std::fs::metadata(&p.epub).map_err(|e| e.to_string())?.len();
-        let text = crate::extract::book::text(&p.epub, len).unwrap_or_default();
-        std::fs::write(&to, crate::extract::tidy(&text)).map_err(|e| e.to_string())?;
-    }
-    Ok(to)
-}
-
-#[cfg(feature = "ebooks")]
 /// Title and authors as `ebook-meta` prints them (`Title : …`, `Author(s) : Ada [Lovelace,
 /// Ada]`), without the name calibre sorts by.
 fn meta_of(text: &str) -> (String, String) {
@@ -737,7 +724,7 @@ mod tests {
         let p = preview(&how, &copy, &d.join("preview"), Duration::from_secs(120), &mut |_| {}).unwrap();
         eprintln!("{p:?} in {:?}", started.elapsed());
         assert!(!p.title.is_empty() && p.epub.is_file());
-        let txt = std::fs::read_to_string(text_copy(&p).unwrap()).unwrap();
+        let txt = crate::extract::book::text(&p.epub, u64::MAX).unwrap();
         assert!(txt.starts_with(&p.title) && txt.contains("Chapter"), "{txt}");
         let mut cfg = PreviewConfig::default();
         cfg.tools.insert("ebooks".into(), "container".into());

@@ -151,21 +151,27 @@ def files(d):
     media = {}
     if shutil.which("ffmpeg") and run("ffmpeg", "-f", "lavfi", "-i", "testsrc2=d=2:s=320x240", "-c:v", "mpeg4", "w.avi"):
         # ffmpeg's frame of it, installed or in its container.
-        media["avi"] = ("w.avi", ".media img", "", 30)
+        media["avi"] = ("w.avi", ".blocks .pic img", "", 30)
+    # A video the web view plays, with ffmpeg's frame as its poster; a song with its waveform.
+    if shutil.which("ffmpeg") and run("ffmpeg", "-f", "lavfi", "-i", "testsrc2=d=2:s=320x240", "-pix_fmt", "yuv420p", "wa.webm"):
+        # Without GStreamer's good plugins, the line that says so in place of the player.
+        media["webm"] = ("wa.webm", ".blocks video[poster], .blocks p.more", "", 30)
+    if shutil.which("ffmpeg") and run("ffmpeg", "-f", "lavfi", "-i", "sine=d=2", "wb.wav"):
+        media["wav"] = ("wb.wav", ".blocks .pic img", "", 30)
     if shutil.which("magick") and run("magick", "-size", "64x48", "plasma:", "x.heic"):
-        media["heic"] = ("x.heic", ".media img", "", 30)
+        media["heic"] = ("x.heic", ".blocks .pic img", "", 30)
     # Geodata: a GPX walk, drawn by the core; a GeoJSON, drawn by an installed GDAL, else the note
     # that says what is missing (its container is never pulled without a click).
     (d / "y.gpx").write_text('<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg><trkpt lat="55.0" lon="12.0"/><trkpt lat="55.1" lon="12.2"/></trkseg></trk></gpx>')
     (d / "z.geojson").write_text('{"type":"FeatureCollection","features":[{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":[[12,55],[12.2,55.1]]}}]}')
     media["gpx"] = ("y.gpx", ".pic img", "", 10)
-    media["geojson"] = ("z.geojson", ".media img" if shutil.which("gdalinfo") else "p.more", "", 30)
+    media["geojson"] = ("z.geojson", ".pic img" if shutil.which("gdalinfo") else ".blocks p", "", 30)
     # An OpenSCAD model: drawn from an installed OpenSCAD's STL, else the note.
     (d / "za.scad").write_text("difference() { cube(20, center = true); sphere(13); }\n")
-    media["scad"] = ("za.scad", ".media img" if shutil.which("openscad") else "p.more", "", 60)
+    media["scad"] = ("za.scad", ".blocks .pic img" if shutil.which("openscad") else ".blocks p", "", 60)
     # A KiCad board with nothing on it but its outline: a PDF by an installed kicad-cli, else the note.
     (d / "zb.kicad_pcb").write_text('(kicad_pcb (version 20241229) (generator "check") (general (thickness 1.6)) (paper "A5") (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user)) (net 0 "") (gr_rect (start 0 0) (end 20 10) (stroke (width 0.1) (type default)) (fill no) (layer "Edge.Cuts")))\n')
-    media["kicad"] = ("zb.kicad_pcb", "iframe" if shutil.which("kicad-cli") else "p.more", "", 60)
+    media["kicad"] = ("zb.kicad_pcb", ".blocks iframe" if shutil.which("kicad-cli") else ".blocks p", "", 60)
     # Logs: a log coloured by level with its trace folded, JSON Lines in columns, and a text too
     # big to read whole, all on the preview blocks' text block, a screen at a time.
     (d / "zc.log").write_text("2026-10-26 10:00:00 INFO countdown\n2026-10-26 10:00:01 ERROR valve stuck\n\tat rocket.Valve.open(Valve.java:12)\n")
@@ -223,8 +229,9 @@ def files(d):
         "mod": ("t.mod", ".lines .cell", "greetings to the crew", 10),
         "mbox": ("u.mbox", ".trow", "Go for launch", 10),
         "tif": ("v.tif", ".steps span", "2", 10),
-        # An e-book, with e-books off (as by default): where to turn calibre on.
-        "fb2": ("w.fb2", "p.more", "E-books", 10),
+        # An e-book: calibre's picture of it, else what would show it (its image is never pulled
+        # without a click).
+        "fb2": ("w.fb2", ".blocks p", "ebook-convert", 10),
         # Models: the core's facts, and Netron's graph drawn in its sandboxed frame (it says so
         # by message once it is drawn).
         "onnx_facts": ("rocket-vision.onnx", "dl.facts dd", "float32[batch,3,32,32]", 10),
@@ -267,6 +274,9 @@ TERMINAL = {
     "mod": ("t.mod", "greetings to the crew", 10),
     "gpx": ("y.gpx", "Source", 10),
     "tif": ("v.tif", "Page 1 of 2", 10),
+    # Video and geodata on the preview blocks: their facts or source beside the picture.
+    "avi": ("w.avi", "Bytes", 20),
+    "geojson": ("z.geojson", "Render with", 10),
 }
 
 

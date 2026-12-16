@@ -291,11 +291,14 @@ pub enum Block {
         chosen: u32,
     },
     /// A range of a file the app's own viewer or player shows; `mime` and `alt` texts.
+    /// `poster`: a picture file handed in (PNG) the player shows before it plays (a video's
+    /// frame); an app that cannot play the media shows it in its place.
     Media {
         file: u32,
         range: Range<u64>,
         mime: u32,
         alt: u32,
+        poster: Option<u32>,
     },
     /// `labels` a range of texts; `children` a range of [`Arena::children`]; `shown` an index.
     Tabs {

@@ -292,21 +292,7 @@ export const CONVERTER = {
   plantuml: { tool: "plantuml", auto: true, verb: "convert.render" },
   ...Object.fromEntries(["d2", "ditaa", "svgbob", "pikchr", "nomnoml", "wavedrom", "vega", "vegalite", "dbml", "erd", "bytefield"].map((k) => [k, { tool: k, auto: true, verb: "convert.render" }])),
   rst: { tool: "pandoc", auto: true, verb: "convert.render" },
-  // ffmpeg and ImageMagick (`media`): a frame of a video no web view plays, a song's waveform,
-  // HEIC, GIMP and RAW photos.
-  video_other: { tool: "ffmpeg", auto: true, verb: "convert.render" },
-  audio_other: { tool: "waveform", auto: true, verb: "convert.render" },
-  heif: { tool: "heif", auto: true, verb: "convert.render" },
-  magick: { tool: "imagemagick", auto: true, verb: "convert.render" },
-  raw: { tool: "raw", auto: true, verb: "convert.render" },
-  // GDAL's map of geodata's own shapes (`geo`).
-  geo: { tool: "gdal", auto: true, verb: "convert.render" },
-  // OpenSCAD's model, drawn from its STL (`scad`).
-  scad: { tool: "openscad", auto: true, verb: "convert.render" },
-  kicad: { tool: "kicad", auto: true, verb: "convert.render" },
   duckdb: { tool: "duckdb", auto: true, verb: "convert.read_tables" },
-  // calibre makes the book an EPUB in a second or two, once it has stayed selected a moment.
-  ebook: { tool: "calibre", auto: true, wait: 400, verb: "convert.render" },
 };
 
 /** Every archive ending, longest first, and those of archives that take a password: the

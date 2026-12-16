@@ -104,7 +104,7 @@ apt install openscad), or run it in a container: …*.
 
 | Where | Desktop app | Terminal app |
 |---|---|---|
-| The preview of a model | **Rendered** / **Source**, the engine buttons (`openscad`, *container*), the picture, **Export 3D model** | – |
+| The preview of a model | **Rendered** / **Source**, the *Render with* list (`openscad`, *container*), the picture, **Export 3D model** | **F3**: the picture, the *Source* tab |
 | First run of the container | *Pulling docker.io/openscad/openscad:trixie.2026-10-19…* with podman's progress line | The same, for an export |
 | The status line | *Shift+F10 / Menu on an OpenSCAD model: export it as STL or 3MF*, a few times | The same hint |
 | While it exports | *Converting engine-bell.scad, 1 s* and **Stop** | *… · F9 → Export 3D model stops* |
@@ -127,9 +127,10 @@ each run ends.
 
 ## In the terminal app
 
-The same *Export 3D model*, menu and question, as dialogs. A terminal has no pictures, so there
-is no preview of the part: **F3** shows the model's code, and the desktop app or your slicer
-shows the STL.
+The same *Export 3D model*, menu and question, as dialogs. **F3** on a model opens it full screen
+in the [preview blocks](blocks.md): the *Render with* list and the same picture of the part as
+the desktop app's, drawn with kitty's or sixel pictures where the terminal shows them, in half
+blocks elsewhere; a second tab, *Source*, shows the model's code.
 
 ## Questions
 

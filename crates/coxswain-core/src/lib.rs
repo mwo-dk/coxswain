@@ -39,6 +39,7 @@ pub mod edit;
 pub mod enter;
 pub mod entry_file;
 pub mod ebook;
+pub mod convert;
 pub mod export;
 pub mod extract;
 pub mod facts;

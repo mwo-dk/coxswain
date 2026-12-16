@@ -721,8 +721,13 @@
       {@const url = (version, st.url)}
       {#if !url}<p class="more">{b.alt || t("preview.reading")}</p>
       {:else if b.mime.startsWith("image/")}<img src={url} alt={b.alt} />
-      {:else if b.mime.startsWith("audio/")}<audio src={url} controls aria-label={b.alt}></audio>
-      {:else if b.mime.startsWith("video/")}<!-- svelte-ignore a11y_media_has_caption --><video src={url} controls aria-label={b.alt}></video>
+      <!-- Without GStreamer's plugins a player would take the whole page down: said instead, with
+           the file's own app a click away (`media_missing`). -->
+      {:else if /^(audio|video)\//.test(b.mime) && ui.cfg?.media_missing}
+        <p class="more">{ui.cfg.media_missing}{#if b.path} <button class="link" onclick={() => invoke("open_path", { path: b.path })}>{t("preview.media_open")}</button>{/if}</p>
+      <!-- A codec the player lacks: the session is told, and shows the frame or waveform instead. -->
+      {:else if b.mime.startsWith("audio/")}<audio src={url} controls aria-label={b.alt} onerror={() => ctx.send({ unplayable: b.id })}></audio>
+      {:else if b.mime.startsWith("video/")}<!-- svelte-ignore a11y_media_has_caption --><video src={url} controls preload="metadata" poster={b.poster ? convertFileSrc(b.poster) : undefined} aria-label={b.alt} onerror={() => ctx.send({ unplayable: b.id })}></video>
       {:else if b.mime.startsWith("font/") && family}
         <div class="font" style:font-family="'{family}'">
           <p style:font-size="2.6em">{t("preview.font_sample1")}</p>

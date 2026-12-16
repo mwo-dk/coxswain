@@ -183,7 +183,7 @@ impl Preview for Demo {
                 let labels = out.texts(["Sound", "Web", "Note"]);
                 out.block(1, 0, B::Tabs { labels, children: kids..kids + 3, shown: 0 });
                 let (mime, alt) = (out.text("audio/ogg"), out.text("Launch countdown"));
-                out.block(2, 0, B::Media { file: 0, range: 0..2048, mime, alt });
+                out.block(2, 0, B::Media { file: 0, range: 0..2048, mime, alt, poster: None });
                 let entry = out.text("index.html");
                 out.block(3, 0, B::Web { entry, serves: 0..0 });
                 let l = out.line([Span { text: "Go".into(), role: Role::Heading, link: None }, sp(" "), Span { text: "docs".into(), role: Role::Link, link: Some("https://example.org/a".into()) }]);

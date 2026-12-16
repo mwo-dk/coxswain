@@ -317,7 +317,7 @@ impl Out<'_, '_> {
             Block::Choice { id: cid, label, options, chosen } => json!({
                 "type": "choice", "choice": self.texted(*cid), "label": self.texted(*label), "options": self.texts(options), "chosen": chosen,
             }),
-            Block::Media { file, range, mime, alt } => {
+            Block::Media { file, range, mime, alt, poster } => {
                 let mime = self.texted(*mime);
                 match self.range(id, *file, range) {
                     Some((start, end)) if media_type(&mime) => {
@@ -330,6 +330,10 @@ impl Out<'_, '_> {
                             && (mime != "application/pdf" || coxswain_core::viewers::detect_any(&path) == "pdf")
                         {
                             o["path"] = name.into();
+                        }
+                        // A poster is a PNG file of the session's own (a video's frame): by path.
+                        if let Some(p::Source::Path(path)) = poster.and_then(|n| self.files.source(n)) {
+                            o["poster"] = path.to_string_lossy().into();
                         }
                         o
                     }
@@ -494,6 +498,8 @@ pub enum Ev {
     Picked(Option<PathBuf>),
     Tick,
     Message(String),
+    /// The page's player could not play the media block with this id.
+    Unplayable(u32),
     View,
     OpenAgain,
 }
@@ -702,6 +708,7 @@ fn event(ev: &Ev) -> Event<'_> {
         Ev::Query(b, q) => Event::Query(*b, q),
         Ev::Follow(l) => Event::Follow(l),
         Ev::Message(m) => Event::Message(m),
+        Ev::Unplayable(b) => Event::Unplayable(*b),
         Ev::Tick | Ev::View | Ev::OpenAgain | Ev::Picked(_) => Event::Tick,
     }
 }
