@@ -170,9 +170,10 @@ list (**F9**) and in F1 → Features → *Previews made by tools*.
 
 ![The menu Preview with… 3D models (OpenSCAD) over the panels, on engine-bell.scad: 1 Default (An installed program, else a container) · now, 2 Installed program: openscad is not installed, 3 Container: openscad:trixie.2026-10-19 (Not pulled (241 MB)), 4 Off, C Copy the install line: sudo pacman -S openscad, S Settings → Preview tools (pull, remove, versions)…](../screenshots/previews-preview-with.png)
 
-The terminal app has the same menu, from **Shift+F10** and **F9**; it makes no tool previews
-itself, so the choice there sets them for the desktop app and for what the terminal app does
-run (conversions, Make PDF searchable, a video's facts in **Properties**).
+The terminal app has the same menu, from **Shift+F10** and **F9**; the choice there sets the
+previews of both apps (the terminal app's **F3** on video, sound, photos ImageMagick reads,
+geodata, KiCad, OpenSCAD and e-books runs the same tools) and what it runs besides
+(conversions, Make PDF searchable, a video's facts in **Properties**).
 
 ## How to use it
 
@@ -338,8 +339,13 @@ a notice says so. Every key: [Configuration](../reference/configuration.md#previ
 
 ## In the terminal app
 
-The terminal app has no preview pane, so it makes none of these previews; the `[preview]`
-section is mostly the desktop app's. The terminal app's Settings (**F12** → *Previews*) change it all the same, for
+**F3** in the terminal app shows the previews ffmpeg, ImageMagick, GDAL, KiCad, OpenSCAD and
+calibre make, full screen in the [preview blocks](blocks.md), with the same *Render with* list,
+buttons and cache as the desktop app ([Media](media.md#in-the-terminal-app),
+[Geodata](geodata.md#in-the-terminal-app), [KiCad](kicad.md#in-the-terminal-app),
+[OpenSCAD](openscad.md#in-the-terminal-app), [E-books](ebooks.md#in-the-terminal-app)). The
+document previews below it does not make; for those the `[preview]` section is the desktop
+app's. The terminal app's Settings (**F12** → *Previews*) change it all the same, for
 the desktop app, *Preview tools* too ([above](#preview-tools-in-settings)). Run the
 tool yourself on the command line (`latexmk -pdf`, `typst compile`, `soffice --headless
 --convert-to pdf`, `gs -dSAFER -sDEVICE=pdfwrite`, `plantuml`, `d2`, `pandoc`, `duckdb`) and

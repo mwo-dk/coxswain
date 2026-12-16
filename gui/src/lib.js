@@ -261,6 +261,11 @@ const endingOfName = (name) => (name.includes(".") ? name.split(".").pop().toLow
 export const isMedia = (name) => MEDIA_TAKES.media.has(endingOfName(name));
 export const isEditable = (name) => MEDIA_TAKES.pictures.has(endingOfName(name));
 /** The media preview a kind gets its picture from (convert.rs `TOOLS`), for thumbnails. */
+/** The tool of each kind a program draws on the preview blocks (`preview::Converted`), for
+ *  *Preview with…*: the documents' converters are in `CONVERTER`. */
+export const BLOCKS_TOOL = { video_other: "ffmpeg", audio_other: "waveform", heif: "heif", magick: "imagemagick", raw: "raw", geo: "gdal", scad: "openscad", kicad: "kicad", ebook: "calibre" };
+/** The tool *Preview with…* sets for a kind, if any. */
+export const toolOf = (kind) => CONVERTER[kind]?.tool ?? BLOCKS_TOOL[kind];
 export const MEDIA_TOOL = { video: "ffmpeg", video_other: "ffmpeg", audio: "waveform", audio_other: "waveform", heif: "heif", magick: "imagemagick", raw: "raw", geo: "gdal", scad: "openscad", kicad: "kicad_thumb" };
 /** Geodata (`geo::endings`): the vector endings, a map by GDAL (a GPX file's drawn without
  *  it); TIFF is geodata only when GDAL finds it is a GeoTIFF. Set once the config has come. */
@@ -292,21 +297,7 @@ export const CONVERTER = {
   plantuml: { tool: "plantuml", auto: true, verb: "convert.render" },
   ...Object.fromEntries(["d2", "ditaa", "svgbob", "pikchr", "nomnoml", "wavedrom", "vega", "vegalite", "dbml", "erd", "bytefield"].map((k) => [k, { tool: k, auto: true, verb: "convert.render" }])),
   rst: { tool: "pandoc", auto: true, verb: "convert.render" },
-  // ffmpeg and ImageMagick (`media`): a frame of a video no web view plays, a song's waveform,
-  // HEIC, GIMP and RAW photos.
-  video_other: { tool: "ffmpeg", auto: true, verb: "convert.render" },
-  audio_other: { tool: "waveform", auto: true, verb: "convert.render" },
-  heif: { tool: "heif", auto: true, verb: "convert.render" },
-  magick: { tool: "imagemagick", auto: true, verb: "convert.render" },
-  raw: { tool: "raw", auto: true, verb: "convert.render" },
-  // GDAL's map of geodata's own shapes (`geo`).
-  geo: { tool: "gdal", auto: true, verb: "convert.render" },
-  // OpenSCAD's model, drawn from its STL (`scad`).
-  scad: { tool: "openscad", auto: true, verb: "convert.render" },
-  kicad: { tool: "kicad", auto: true, verb: "convert.render" },
   duckdb: { tool: "duckdb", auto: true, verb: "convert.read_tables" },
-  // calibre makes the book an EPUB in a second or two, once it has stayed selected a moment.
-  ebook: { tool: "calibre", auto: true, wait: 400, verb: "convert.render" },
 };
 
 /** Every archive ending, longest first, and those of archives that take a password: the

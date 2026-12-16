@@ -608,9 +608,9 @@ pub enum Dialog {
     Viruses(Box<viruses::Found>),
     /// The git config, full screen (Alt+C).
     GitConfig(Box<git_config::Viewer>),
-    /// Convert `books` into `to`, or (`None`) pull calibre's image to view the book? `text` says
-    /// what it writes, which calibre runs and what a first run pulls.
-    Ebook { title: String, text: String, to: Option<&'static str>, books: Vec<PathBuf> },
+    /// Convert `books` into `to`? `text` says what it writes, which calibre runs and what a first
+    /// run pulls.
+    Ebook { title: String, text: String, to: &'static str, books: Vec<PathBuf> },
     /// Find and replace across files (`replace`).
     Replace(Box<replace::Viewer>),
     /// Permissions and dates in bulk (`attrs`).
@@ -874,9 +874,9 @@ pub struct App {
     /// time, and the action that started it (which stops it); the question being worked out.
     media: Option<(Searchable, Action)>,
     media_plan: Option<mpsc::Receiver<MediaPlan>>,
-    /// calibre on its thread (`ebook`), one run at a time: converting books into a format, or
-    /// (`None`) making one's text for the viewer; and its question being worked out.
-    ebook: Option<(Searchable, Option<&'static str>, Vec<PathBuf>)>,
+    /// calibre on its thread (`ebook`), one run at a time, converting books into a format; and its
+    /// question being worked out.
+    ebook: Option<(Searchable, &'static str, Vec<PathBuf>)>,
     ebook_plan: Option<mpsc::Receiver<ebook::EbookPlan>>,
     /// A plugin installed, removed or chosen in Settings: the search helper starts again once
     /// Settings is left, by any way (`settle_plugins`), so Find and Ask read with what shows
@@ -2396,8 +2396,18 @@ impl App {
 
     /// What a preview's button asks the app itself to do (`preview::AppAction`). True when it
     /// left the preview: Settings opened in its place.
-    fn preview_app(&mut self, a: coxswain_core::preview::AppAction) -> bool {
+    /// `file`: the file the preview shows.
+    fn preview_app(&mut self, a: coxswain_core::preview::AppAction, file: Option<PathBuf>) -> bool {
         match a {
+            // The book shown, whatever is marked in the panel: its formats' menu takes the screen.
+            coxswain_core::preview::AppAction::ConvertEbook => match file {
+                // The preview stays unless the format menu took the screen.
+                Some(book) => {
+                    self.ebook_menu_for(vec![book]);
+                    self.dialog.is_some()
+                }
+                None => false,
+            },
             coxswain_core::preview::AppAction::Settings(at) => {
                 self.dialog = Some(Dialog::Settings(Box::new(settings::Settings::open(self, &at))));
                 true
@@ -2433,7 +2443,7 @@ impl App {
             o => o,
         };
         match outcome {
-            blocks::Outcome::Stay if v.take_app().is_some_and(|a| self.preview_app(a)) => {}
+            blocks::Outcome::Stay if v.take_app().is_some_and(|a| self.preview_app(a, v.file())) => {}
             blocks::Outcome::Stay => self.dialog = Some(Dialog::Preview(v)),
             // The preview closes, and the panel shows what it named, as the BOM and provenance
             // viewers did.
@@ -2723,6 +2733,10 @@ impl App {
     /// is drawn by today's viewers, any other in blocks. A file its preview cannot read is said
     /// on the status line and shown as it is.
     fn door(&mut self, e: PathBuf, any: &str, offer: Offer) {
+        // A recording with its transcript: the transcript, as text, as before the blocks.
+        if coxswain_core::transcribe::is_speech(&e) && self.index.transcript(&e).is_some_and(|t| !t.text.is_empty()) {
+            return self.legacy_view(e, any);
+        }
         match Host::<Session>::open(Files::path(e.clone()), any, offer, std::time::Instant::now()) {
             Ok(host) if matches!(host.session(), Some(Session::Legacy(_))) => self.legacy_view(e, any),
             // Text, logs and bytes: the built-in viewer draws the session.
@@ -3996,11 +4010,6 @@ impl App {
             self.view_or_edit(Action::View, &e);
             return self.module_off(m);
         }
-        // An e-book calibre reads: its title, authors and text.
-        #[cfg(feature = "ebooks")]
-        if kind == "ebook" {
-            return self.ebook_view(e);
-        }
         // An old picture, a tracker module, a workbook, an Outlook message: what it holds, as
         // text. (A model opens in its blocks, `preview::Models`.)
         if let Some(r) = coxswain_core::facts::text_copy(&e) {
@@ -5263,7 +5272,7 @@ impl App {
                     Some(MenuRun::Bin(side)) => self.open_bin(*side),
                     Some(MenuRun::Export(op, files)) => self.export_ask(*op, files.clone()),
                     Some(MenuRun::Media(op, files)) => self.media_chose(op.clone(), files.clone()),
-                    Some(MenuRun::Ebook(to, books)) => self.ebook_ask(Some(to), books.clone()),
+                    Some(MenuRun::Ebook(to, books)) => self.ebook_ask(to, books.clone()),
                     Some(MenuRun::Sums(algo, files)) => self.sums_make(*algo, files.clone()),
                     Some(MenuRun::Drop(src, mv)) => {
                         let dst = self.panel().dir.clone();
@@ -5302,7 +5311,7 @@ impl App {
                                 v.press(id);
                                 if let Some(path) = v.take_show() {
                                     self.show_from_preview(&path);
-                                } else if !v.take_app().is_some_and(|a| self.preview_app(a)) {
+                                } else if !v.take_app().is_some_and(|a| self.preview_app(a, v.file())) {
                                     self.dialog = Some(Dialog::Preview(v));
                                 }
                             }

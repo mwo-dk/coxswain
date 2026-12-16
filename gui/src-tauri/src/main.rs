@@ -3266,6 +3266,12 @@ fn main() {
             *app.state::<Ctx>().watcher.lock().expect("fresh lock") = start_watcher(app.handle());
             let _ = app.state::<Ctx>().app.set(app.handle().clone());
             convert::keep(app.handle().clone());
+            // The images previews ran in, written into the state under its lock.
+            let used_by = app.handle().clone();
+            coxswain_core::convert::on_used(Box::new(move |images| {
+                let now = coxswain_core::fs::now();
+                let _ = used_by.state::<Ctx>().edit(|st| images.iter().for_each(|i| coxswain_core::images::used(st, i, now)));
+            }));
             // The window from the config, made here so that it gets its navigation guard.
             let window = app.config().app.windows.first().cloned().ok_or("no window in the config")?;
             // No download is ever started from a page: a frame (a sealed view above all) cannot

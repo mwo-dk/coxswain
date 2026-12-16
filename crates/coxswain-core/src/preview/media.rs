@@ -428,7 +428,7 @@ impl Preview for Media {
             Shown::Font { mime } => {
                 let (mime, alt) = (out.text(*mime), out.text(self.name.as_str()));
                 let size = self.files.size(0).unwrap_or(0);
-                parts.push((out.block(MEDIA, 0, Block::Media { file: 0, range: 0..size, mime, alt }), 75));
+                parts.push((out.block(MEDIA, 0, Block::Media { file: 0, range: 0..size, mime, alt, poster: None }), 75));
             }
             Shown::Tracker { names } => {
                 let number = out.make(format_args!("#"));

@@ -1,7 +1,7 @@
 // Shared app state and navigation. Components read `ui` and call these functions.
 
 import { Paged, SPAN } from "./paged.svelte.js";
-import { invoke, size, basename, parent, applyTheme, isArchive, chessFormat, isDrawio, setArchiveEndings, setDiskEndings, setPictureEndings, setMediaEndings, isMedia, isEditable, setGeoEndings, setViewerRules, setModulesOff, isGeo, isScad, CONVERTER, previewKind, isKicad, isSums, isFirstPart, diskSure, diskSeen, HISTORY, ALL, UPSTREAM, BRANCHES, WORKTREES, SNAPSHOTS, PACKAGE, LOCKED } from "./lib.js";
+import { invoke, size, basename, parent, applyTheme, isArchive, chessFormat, isDrawio, setArchiveEndings, setDiskEndings, setPictureEndings, setMediaEndings, isMedia, isEditable, setGeoEndings, setViewerRules, setModulesOff, isGeo, isScad, CONVERTER, toolOf, previewKind, isKicad, isSums, isFirstPart, diskSure, diskSeen, HISTORY, ALL, UPSTREAM, BRANCHES, WORKTREES, SNAPSHOTS, PACKAGE, LOCKED } from "./lib.js";
 import { setLanguage, t, tn } from "./i18n.svelte.js";
 import { failure } from "./errors.js";
 /** The texts, for functions whose tab is called `t`. */
@@ -703,11 +703,11 @@ export async function setPreviewTool(r, choice) {
 export async function previewWith(e = item(tab())) {
   // By the file's bytes too (`viewers::detect`): a Word .dot is Office's, not Graphviz's.
   const kind = e && !e.is_dir ? await invoke("viewer_detect", { path: e.path }).catch(() => previewKind(e)) : null;
-  const spec = kind ? CONVERTER[kind] : null;
-  if (!spec) return void (ui.status = t("ptools.none_here"));
+  const tool = kind ? toolOf(kind) : null;
+  if (!tool) return void (ui.status = t("ptools.none_here"));
   let r;
   try {
-    r = await invoke("preview_with", { tool: spec.tool });
+    r = await invoke("preview_with", { tool });
   } catch (err) {
     return void (ui.status = String(err));
   }
@@ -1627,7 +1627,7 @@ export function subject(tb = tab()) {
     speech: files.filter((x) => isSpeech(x.name)).length,
     adocs: files.filter((x) => /\.(adoc|asciidoc)$/i.test(x.name)).length,
     drawios: files.filter((x) => isDrawio(x.name)).length,
-    previewed: files.filter((x) => CONVERTER[previewKind(x)]).length,
+    previewed: files.filter((x) => toolOf(previewKind(x))).length,
     ...(tb.marks.count ? tb.marks.subject : {}),
     // The one marked entry is the one under the cursor (`m`: marked).
     one: tb.marks.count ? tb.marks.count === 1 && !!cur?.m : !!cur,

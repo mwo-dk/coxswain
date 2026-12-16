@@ -165,8 +165,10 @@
   $effect(() => {
     const path = doorPath;
     const k = kindAny;
+    // A preview tool's choice changed (Preview with…, Settings): the session is opened anew.
+    const tools = ui.toolsChanged;
     // The session of the file shown before closed with its blocks: never draw it again.
-    if (untrack(() => opened.path) !== path || untrack(() => opened.kind) !== k) opened = { path: "", kind: "", arm: "legacy" };
+    if (untrack(() => opened.path) !== path || untrack(() => opened.kind) !== k || untrack(() => opened.tools) !== tools) opened = { path: "", kind: "", arm: "legacy" };
     // Diff and blame are drawn here, from the file: no session while they show (its blocks
     // closed it), and a new one after.
     if (diffing || blaming) return void (opened = { path: "", kind: "", arm: "legacy" });
@@ -188,14 +190,14 @@
       // A session opened for a file or kind no longer shown, or after the pane closed, is closed
       // at once; the blocks close theirs.
       async (o) => {
-        if (paneGone || e?.path !== path || kindAny !== k) return void (o.id && invoke("preview_close", { id: o.id }));
+        if (paneGone || e?.path !== path || kindAny !== k || ui.toolsChanged !== tools) return void (o.id && invoke("preview_close", { id: o.id }));
         // Follow log (the action): the text preview follows the file from the start.
         if (o.id && ui.followLog === path) {
           ui.followLog = "";
           const r = await invoke("preview_event", { id: o.id, event: { press: ["follow", null] } }).catch(() => null);
           if (r?.view) o = { ...o, view: r.view };
         }
-        opened = { path, kind: k, ...o };
+        opened = { path, kind: k, tools, ...o };
       },
       // No session: drawn here (`legacy`), now that the door has answered. Games in an archive
       // that wants a password: asked for as for any file in it; games that cannot be read as
@@ -544,20 +546,6 @@
     ownSaid = await invoke("disk_clear", { id: own.item, models: false, outside: false }).catch((err) => String(err));
   }
 
-  // A song's waveform above its player, a video's frame as the player's poster: made by ffmpeg
-  // when it runs without a pull (installed, or its image there), else none.
-  let still = $state(null);
-  $effect(() => {
-    const cur = e;
-    still = null;
-    if ((kind !== "audio" && kind !== "video") || !cur || online || inside) return;
-    const timer = setTimeout(async () => {
-      const file = await invoke("media_thumbnail", { path: cur.path, tool: kind === "audio" ? "waveform" : "ffmpeg" }).catch(() => null);
-      if (file && e?.path === cur.path) still = { path: cur.path, file };
-    }, 200);
-    return () => clearTimeout(timer);
-  });
-
   // Facts under any file: photo EXIF, audio tags, what an executable is built for.
   let facts = $state([]);
   $effect(() => {
@@ -826,6 +814,34 @@
   </div>
 {/snippet}
 
+<!-- Under a file in either arm: ffmpeg's, ImageMagick's, GDAL's, OpenSCAD's and KiCad's work on
+     it, and a recording's transcript. -->
+{#snippet workOnIt()}
+      {#if !e.is_dir && !inside && !pane.snapshot && !pane.package && (isMedia(e.name) || isEditable(e.name) || isScad(e.name) || isKicad(e.name) || kind === "geo" || kind === "gpx" || geoSource || geoTiff)}
+        <!-- ffmpeg's, ImageMagick's, GDAL's and OpenSCAD's work on it: offered under every video, song, photo, geodata and model. -->
+        {@const program = isKicad(e.name) ? 4 : isScad(e.name) ? 3 : kind === "geo" || kind === "gpx" || geoSource || geoTiff ? 2 : isEditable(e.name) ? 1 : 0}
+        {@const act = ["convert_media", "edit_pictures", "convert_geodata", "export_model", "export_kicad"][program]}
+        <p class="more"><button class="render" onclick={() => convertMedia(program, [e.path])}>{t(`action.${act}`)}</button>{#if ui.cfg.actions[act]?.[1]} <kbd>{ui.cfg.actions[act][1]}</kbd>{/if}</p>
+      {/if}
+      {#if e && !e.is_dir && isSpeech(e.name) && !pane.archive}
+        <!-- Its transcript, or Transcribe speech: done, under way, waiting, or given up. -->
+        <section class="transcript">
+          <h3>{t("whisper.transcript")}</h3>
+          {#if heard?.failed}
+            <p class="more err">{t("whisper.failed", { why: heard.text })}</p>
+          {:else if heard && !heard.finished}
+            <p class="more">{heard.place ? t("whisper.waiting", { n: heard.place }) : t("whisper.so_far", { time: clock(heard.done) })}</p>
+          {/if}
+          {#if heard?.text && !heard.failed}
+            <pre class="transcript-text">{heard.text}</pre>
+          {/if}
+          {#if !heard || heard.failed}
+            <p class="more"><button class="render" onclick={() => transcribe([e.path])}>{t("action.transcribe")}</button> <kbd>{ui.cfg.actions.transcribe?.[1] ?? ""}</kbd></p>
+          {/if}
+        </section>
+      {/if}
+{/snippet}
+
 <!-- Closes the preview, as Esc does. -->
 {#snippet closer()}
   <button class="close" title={t("preview.close", { key: "Esc" })} aria-label={t("preview.close", { key: "Esc" })} onclick={() => (ui.showPreview = false)}>×</button>
@@ -908,6 +924,7 @@
         {#if arm === "web" && kind === "netron" && facts.length}<dl class="facts">{#each facts as [k, v] (k)}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>{/if}
         {#snippet netron()}{#if NetronView && opened.web}<NetronView opened={opened.web} name={e.name} dir={e.is_dir} />{/if}{/snippet}
         {#key opened.id}<Blocks {opened} onlocked={() => (lockedAt = raw.path)} title={e.name} web={kind === "netron" ? netron : null} />{/key}
+        {@render workOnIt()}
         <!-- The sessions leave a file's facts (EXIF, tags, an image's config) to the app here. -->
         {#if facts.length && kind !== "netron"}<dl class="facts extra">{#each facts as [k, v], i (i)}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>{/if}
       {:else}
@@ -1052,10 +1069,6 @@
           {#if conv.result.instead}<p class="more">{conv.result.instead}</p>{/if}
           {#if conv.result.note}<details class="note"><summary>{t("preview.built_with_errors")}</summary><pre class="mono">{conv.result.note}</pre></details>{/if}
           <iframe class="pdf" src={convertFileSrc(conv.result.file) + "#zoom=page-width"} title={e.name}></iframe>
-        {:else if conv.result?.kind === "png"}
-          <!-- ffmpeg's frame or waveform, or a photo ImageMagick or ffmpeg drew (`media`). -->
-          {#if kind === "video_other" || kind === "audio_other"}<p class="more">{t(kind === "video_other" ? "media.frame_note" : "media.wave_note", { key: ui.cfg.actions.open?.[1] ?? "Enter" })}</p>{/if}
-          <div class="media" class:checker={!["video_other", "audio_other"].includes(kind)}><img src={convertFileSrc(conv.result.file)} alt={e.name} /></div>
         {:else if conv.result?.kind === "svg"}
           <!-- Hidden until loaded: WebKit paints an SVG <img> that is still loading its @font-face
                fonts (D2's) without its text, and does not paint it again when they arrive (#882). -->
@@ -1064,18 +1077,6 @@
           <article class="markdown">{@html clean(conv.result.text)}</article>
         {:else if conv.result?.kind === "json"}
           {@render grid(jsonTable(conv.result.text))}
-        {:else if conv.result?.kind === "ebook"}
-          {@const b = conv.result.book}
-          <!-- calibre's EPUB of the book: its cover, title and authors, then its first chapter. -->
-          <div class="ebook">
-            {#if conv.result.file}<img class="cover" src={convertFileSrc(conv.result.file)} alt={t("preview.cover", { name: b.title || e.name })} />{/if}
-            <div>
-              {#if b.title}<h2 class="book">{b.title}</h2>{/if}
-              {#if b.authors}<p class="more">{b.authors}</p>{/if}
-              <p class="more"><button class="render" onclick={() => convertEbook([e.path])}>{t("action.convert_ebook")}</button></p>
-            </div>
-          </div>
-          {#if b.html}<article class="markdown">{@html clean(b.html)}</article>{:else}<p class="more">{t("err.no_readable_chapter")}</p>{/if}
         {/if}
       {:else if rich?.parquet}
         <p class="more">{t("preview.parquet_summary", { rows: tn("preview.rows", rich.parquet.rows), columns: tn("preview.columns", rich.parquet.schema.length) })}</p>
@@ -1132,10 +1133,9 @@
         <div class="media">
           <!-- svelte-ignore a11y_media_has_caption -->
           <!-- A codec the web view lacks: a frame of it instead, with MP4 offered (`media`). -->
-          <video src={src(e.path)} controls preload="metadata" poster={still?.path === e.path ? convertFileSrc(still.file) : undefined} onerror={() => (direct ? failed(e.path, undefined, true) : (sniffed = { path: e.path, kind: "video_other" }))}></video>
+          <video src={src(e.path)} controls preload="metadata" onerror={() => (direct ? failed(e.path, undefined, true) : (sniffed = { path: e.path, kind: "video_other" }))}></video>
         </div>
       {:else if kind === "audio"}
-        {#if still?.path === e.path}<div class="media wave"><img src={convertFileSrc(still.file)} alt={t("media.waveform")} /></div>{/if}
         <div class="media"><audio src={src(e.path)} controls preload="metadata" onerror={() => (direct ? failed(e.path, undefined, true) : (sniffed = { path: e.path, kind: "audio_other" }))}></audio></div>
       {:else if kind === "pdf"}
         <!-- A PDF on disk is the PDF session's (`preview::Pdf`); one read from inside an archive,
@@ -1217,29 +1217,7 @@
           {/if}
         </dl>
       {/if}
-      {#if !e.is_dir && !inside && !pane.snapshot && !pane.package && (isMedia(e.name) || isEditable(e.name) || isScad(e.name) || isKicad(e.name) || kind === "geo" || kind === "gpx" || geoSource || geoTiff)}
-        <!-- ffmpeg's, ImageMagick's, GDAL's and OpenSCAD's work on it: offered under every video, song, photo, geodata and model. -->
-        {@const program = isKicad(e.name) ? 4 : isScad(e.name) ? 3 : kind === "geo" || kind === "gpx" || geoSource || geoTiff ? 2 : isEditable(e.name) ? 1 : 0}
-        {@const act = ["convert_media", "edit_pictures", "convert_geodata", "export_model", "export_kicad"][program]}
-        <p class="more"><button class="render" onclick={() => convertMedia(program, [e.path])}>{t(`action.${act}`)}</button>{#if ui.cfg.actions[act]?.[1]} <kbd>{ui.cfg.actions[act][1]}</kbd>{/if}</p>
-      {/if}
-      {#if e && !e.is_dir && isSpeech(e.name) && !pane.archive}
-        <!-- Its transcript, or Transcribe speech: done, under way, waiting, or given up. -->
-        <section class="transcript">
-          <h3>{t("whisper.transcript")}</h3>
-          {#if heard?.failed}
-            <p class="more err">{t("whisper.failed", { why: heard.text })}</p>
-          {:else if heard && !heard.finished}
-            <p class="more">{heard.place ? t("whisper.waiting", { n: heard.place }) : t("whisper.so_far", { time: clock(heard.done) })}</p>
-          {/if}
-          {#if heard?.text && !heard.failed}
-            <pre class="transcript-text">{heard.text}</pre>
-          {/if}
-          {#if !heard || heard.failed}
-            <p class="more"><button class="render" onclick={() => transcribe([e.path])}>{t("action.transcribe")}</button> <kbd>{ui.cfg.actions.transcribe?.[1] ?? ""}</kbd></p>
-          {/if}
-        </section>
-      {/if}
+      {@render workOnIt()}
       {#if facts.length && kind !== "netron" && !(kind === "text" && !html && binary)}
         <dl class="facts extra">
           {#each facts as [k, v], i (i)}<dt>{k}</dt><dd>{v}</dd>{/each}
@@ -1426,11 +1404,6 @@
     max-width: 100%;
     max-height: 60vh;
     border-radius: var(--r);
-  }
-  /* A song's waveform: as wide as the pane, low, above its player. */
-  .media.wave img {
-    width: 100%;
-    max-height: 120px;
   }
   .pager {
     display: flex;
@@ -1632,17 +1605,6 @@
   .book {
     margin: 0 0 8px;
     font-size: 1.1em;
-  }
-  .ebook {
-    display: flex;
-    gap: 12px;
-    align-items: flex-start;
-    margin-bottom: 10px;
-  }
-  .ebook .cover {
-    max-width: 40%;
-    max-height: 280px;
-    box-shadow: 0 1px 6px #0006;
   }
   .cert {
     margin-bottom: 14px;

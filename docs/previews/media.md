@@ -91,13 +91,22 @@ The app's player is the web view's, which plays what the system's codecs allow. 
 
 The frame and the waveform are made once and kept in the preview cache, so the next look shows
 them at once. With an installed ffmpeg, or once its image is pulled, they come by themselves; a
-container whose image is not there yet waits for a click on **Render**, under the note *First run
+container whose image is not there yet waits for a click on **Pull its image** or **Render**, under the note *First run
 pulls docker.io/mwader/static-ffmpeg:latest (about 126 MB)*, and the thumbnails, the waveform
 above a player and the facts then wait for that pull: they never start one. ffmpeg reads only
 real media formats (`-format_whitelist`, `-protocol_whitelist file`): no playlist inside a file
 can make it read another file or reach the network. Under each video and song is a **Convert
 video or audio** button ([Convert video or audio](../files/convert-media.md)).
 
+The preview is drawn in [preview blocks](blocks.md): at its top the list *Render with* names
+the ways ffmpeg (or ImageMagick, GDAL, OpenSCAD, KiCad, calibre) can run here, the installed
+program first and *container* after it; picking another one renders with it at once, and an
+unavailable one says why on the status line. While a program runs the pane says *Rendering with
+…*, with the pull's progress line and **Stop** while an image comes down; a run that failed says
+why, with **Try again**. Each of these buttons is also in **Shift+F10** and **F9** while the
+preview has the focus.
+
+<!-- screenshot: previews-video-frame.png: launch.avi in the desktop app with the Render with list (ffmpeg) above the frame, retaken on the preview blocks -->
 ![The desktop app in the Cyber theme with launch.avi under the cursor: the preview shows the engine buttons ffmpeg and container, the line "A frame of the video: the app's player cannot play this kind…", a frame of the video, the button Convert video or audio, and the facts Format, Length, Size in pixels, Video, Sound and Bitrate](../screenshots/previews-video-frame.png)
 
 ## Photos only ImageMagick or ffmpeg reads
@@ -223,11 +232,13 @@ in half blocks (▀, two pixels a character) everywhere else. A picture larger t
 by Coxswain no larger than 2,048 pixels a side first, as the desktop app's old pictures are; one
 of more than 64 million pixels says so instead. An AVIF or ICO file shows its name: the terminal
 app does not decode those. **F3** on a font says what it is and its size; the desktop app shows
-its sample. **Esc** closes the view. Video and sound have no picture in the terminal app.
-**Enter** opens the file in its program (image viewer, media player). A video's facts (length, size,
-tracks) are in **Properties** (**Alt+Enter**), from an installed ffprobe or ffmpeg's pulled
-image, and *Convert video or audio* and *Convert or edit pictures* work there as in the desktop
-app. Archives work as in the desktop app: **F3** shows the archive's tree full screen
+its sample. **Esc** closes the view. **F3** on a video or a song shows its facts (length, size,
+tracks, by ffprobe) and ffmpeg's frame of the video or the song's waveform as a picture, made as
+in the desktop app; **F3** on a HEIC, GIMP or RAW photo shows ImageMagick's picture, with the
+*Render with* list, **Render**, **Pull its image** and **Try again** as buttons (in
+**Shift+F10** and **F9** too). A second tab, *Bytes*, shows the file in hex as the viewer did.
+**Enter** opens the file in its program (image viewer, media player); *Convert video or audio*
+and *Convert or edit pictures* work there as in the desktop app. Archives work as in the desktop app: **F3** shows the archive's tree full screen
 ([Archives](#archives)), **Enter** goes inside, **F5** copies out, **Ctrl+E** extracts, and the panel's title says
 *[archive]*. See [Archives as folders](../files/archives.md).
 
@@ -254,10 +265,11 @@ The web view's player has no codec for it. ffmpeg shows its most telling frame o
 seconds, with its facts; **Enter** plays it in your media player, and *Convert video or audio* →
 *To MP4* makes a copy that plays in the pane.
 
-#### Why does a video or a HEIC photo show a Render button instead of the picture?
+#### Why does a video or a HEIC photo show a Pull its image button instead of the picture?
 
 Neither ffmpeg nor ImageMagick is installed, and the image is not pulled yet (ffmpeg's for a
-video, ImageMagick's for a photo): a download never starts without a click. Press **Render**
+video, ImageMagick's for a photo): a download never starts without a click. Press **Pull its
+image**
 (the note beside it says how big the image is), **Pull** it in *Settings → Previews → Preview
 tools* (the *Video and sound* or *Pictures* row), or install ffmpeg or ImageMagick.
 

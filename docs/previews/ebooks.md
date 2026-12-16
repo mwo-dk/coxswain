@@ -11,6 +11,7 @@ next to the original. calibre runs as installed, else from a container image wit
 The image is large, so it is downloaded only when you ask. Both apps; the cover is the desktop
 app's.
 
+<!-- screenshot: ebook-preview.png: the-rocket-garden.fb2 in the desktop app on the preview blocks: the Render with list, the cover, title, author, Convert e-book, the tabs First chapter and All the text (needs calibre or its pulled image) -->
 ![The desktop app with the-rocket-garden.fb2 under the cursor in Documents/Books: the preview pane shows its cover, the title The Rocket Garden, the author Ada Lovelace, a Convert e-book button and the first chapter, Chapter 1: Launch window; the engine buttons ebook-convert and container are at the top of the pane](../screenshots/ebook-preview.png)
 
 ## Contents
@@ -59,8 +60,8 @@ arm64, GPL-3.0 like calibre. calibre publishes no image of its own; the smaller 
 Hub are kept by single people and fall behind. Coxswain uses only the calibre in it, never the
 desktop the image is made to serve.
 
-With neither calibre nor podman or docker there, the preview's engine buttons are greyed out and
-the pane says what to install, with **Copy**; *Convert e-book* says *E-books need calibre. Install it (sudo apt install
+With neither calibre nor podman or docker there, the preview's *Render with* list has no way that
+runs, and the pane says what to install, with **Copy**; *Convert e-book* says *E-books need calibre. Install it (sudo apt install
 calibre), or run it in a container: …* and what keeps the container from running.
 
 ## The preview
@@ -70,10 +71,11 @@ Put the cursor on a book and open the pane (**Space** or **F3**). After a second
 - the cover, at the left, when the book has one;
 - its title and authors, as calibre reads them;
 - a **Convert e-book** button;
-- the first chapter with real text, as a page (covers, title pages and tables of contents are
-  passed over).
+- the first chapter with real text, drawn with its headings, emphasis, lists and links (covers,
+  title pages and tables of contents are passed over), in the tab *First chapter*;
+- all the book's text, chapter after chapter, in the tab *All the text*.
 
-At the top of the pane the engine buttons choose between an installed calibre
+At the top of the pane the *Render with* list chooses between an installed calibre
 (**ebook-convert**) and the container (**podman calibre:…**). calibre makes an EPUB of the book
 once; it is kept in the preview cache, so the next look shows at once, until the file changes
 ([Previews made by tools](tools.md#the-preview-cache)).
@@ -178,13 +180,15 @@ stopped and its container killed.
 
 ## In the terminal app
 
-**F3** on a book shows its title, authors and chapters in the built-in viewer, titled with the
-book's name and *FB2 e-book* (or MOBI, AZW3 …). The first time, the status line says *Reading
-the-rocket-garden.fb2 with calibre, 1 s*; when calibre's image is not pulled yet, a question
-asks first, with its size. *Convert e-book* is the same as in the desktop app: the format from a
-menu, the question, the status line, **F9 → Convert e-book** again to stop. The terminal app
-has no preview pane, so there is no cover.
+**F3** on a book opens it full screen in the [preview blocks](blocks.md), as the desktop app's
+pane shows it: the cover (drawn with kitty's or sixel pictures where the terminal shows them,
+half blocks elsewhere), the title and authors, **Convert e-book**, and the tabs *First chapter*
+and *All the text*; the facts and a *Bytes* tab beside them. While calibre works the view says
+*Rendering with ebook-convert…*; when calibre's image is not pulled yet, **Pull its image** says
+its size and pulls only when pressed. *Convert e-book* is the same as in the desktop app: the
+format from a menu, the question, the status line, **F9 → Convert e-book** again to stop.
 
+<!-- screenshot: ebook-terminal.png: the terminal app (Classic blue) with the-rocket-garden.fb2 full screen after F3 on the preview blocks: the cover in half blocks, The Rocket Garden, Ada Lovelace, Convert e-book, the tab First chapter with Chapter 1: Launch window (needs calibre or its pulled image) -->
 ![The terminal app's viewer on the-rocket-garden.fb2, titled the-rocket-garden.fb2 · FB2 e-book: the title The Rocket Garden, the author Ada Lovelace, then Chapter 1: Launch window with its text, Chapter 2: Orbit and Chapter 3: Return](../screenshots/ebook-terminal.png)
 
 ## Questions
