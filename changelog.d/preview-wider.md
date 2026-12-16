@@ -1,0 +1,1 @@
+| **The preview pane can be dragged as wide as the window allows**, all but 320 pixels beside the sidebar, instead of stopping at 900 pixels or 60 % of the window, so a web page or picture fills a wide screen. | [Previews](previews/README.md) |

@@ -51,8 +51,8 @@ flowchart TD
 
 ![The desktop app in the home folder with Videos under the cursor: the preview pane at the right shows Videos, its contents and its notes, with the × at the right of the pane's header; the status line reads Alt+letter jumps to a name: type how it starts](../screenshots/previews-close.png)
 
-Drag the pane's left edge to make it wider or narrower (240 to 900 pixels, never more than 60 %
-of the window). Whether it is open, its width, and every switch you set are kept in the
+Drag the pane's left edge to make it wider or narrower (from 240 pixels up to all but
+320 pixels of the window beside the sidebar, so a wide screen can show a page wide). Whether it is open, its width, and every switch you set are kept in the
 [session](../panels/session.md). When a [command](../commands/command-line.md) has run, the pane
 shows its output (titled *Command output*) until you press its `×` (*Close the command output
 and show the preview again*), **F3**, or move on.
