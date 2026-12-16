@@ -564,7 +564,7 @@
     const cur = e;
     facts = [];
     // A local model's facts are its session's first tab: not read twice.
-    if (!cur || (cur.is_dir && kind !== "netron") || online || kind === "model") return;
+    if (!cur || (cur.is_dir && kind !== "netron") || online || (kind === "model" && arm !== "legacy")) return;
     const timer = setTimeout(async () => {
       const f = await invoke("file_facts", { path: cur.path }).catch(() => []);
       if (e?.path === cur.path) facts = f;
