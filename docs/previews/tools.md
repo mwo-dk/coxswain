@@ -9,8 +9,9 @@ Coxswain uses one that is installed, or runs it in a [container](containers.md) 
 docker), so nothing has to be installed for a preview you only need now and then. Results are
 kept in a cache, so each file is made once.
 
+<!-- screenshot: gui-previews-tools.png: the same picture as on the Diagrams page, retaken with the Render with list (needs plantuml) -->
 ![Three previews: a PlantUML sequence diagram under the engine buttons "plantuml" (chosen) and "container" (greyed), a Graphviz graph and an AsciiDoc guide](../screenshots/gui-previews-tools.png)
-*The engine buttons at the top of a tool preview: here the installed `plantuml` is used; the container is greyed, as there is no podman or docker to run it.*
+*The engines at the top of a tool preview: here the installed `plantuml` is used; the container cannot run, as there is no podman or docker.*
 
 ![Settings, Previews, Preview tools: a row per kind of file, LaTeX, Typst, Office documents and the others, each with what is installed and its version, its container image with its size (Not pulled here, with no podman or docker), Used now, the choice Default, Installed program, Container or Off, and Try](../screenshots/previews-tools-settings.png)
 *Settings → Previews → Preview tools: which program makes each kind of preview, and the choice per kind.*
@@ -133,7 +134,7 @@ The choice is kept under `[preview.tools]` in `config.toml`:
 | *Container* | `"container"` | The container first, even when a program is installed. A kind with no image (`[preview.images] duckdb = ""`) cannot run in one: the installed program is used, and *Used now* says so |
 | *Off* | `"off"` | No tool makes these previews, their thumbnails or their facts in **Properties** (ffprobe, GDAL): the preview says *Previews of these files by a tool are off (Settings → Previews → Preview tools).* with a **Settings → Previews** button. Conversions you ask for (Convert video or audio, Make PDF searchable …) still run, as *Default* |
 
-A choice made here wins over an engine button clicked in the preview for that kind. In the
+A choice made here wins over an engine picked in the preview for that kind (the pick is forgotten). In the
 terminal app each row is one line, *✓ LaTeX* with what is used and the choice, *tectonic 0.17.0 ·
 Default (…)* (*✗* in red, *nothing: install the program, or pull its image*, when nothing can
 make them; *nothing: install duckdb* for a kind with no image, `duckdb = ""`); under the list are what is
@@ -180,24 +181,24 @@ geodata, KiCad, OpenSCAD and e-books runs the same tools) and what it runs besid
 1. Put the cursor on the file and open the pane with **Space** or **F3**.
 2. It renders by itself (see the table), or shows a button: **Build PDF**, **Render** or
    **Read tables**. Press it.
-3. To use another engine, click its button at the top; that renders again with it, and the pick
-   is remembered for the tool (in the session).
+3. To use another engine, pick it in *Render with* at the top; that renders again with it, and
+   the pick is kept for the tool, also after a restart and in the other app.
 4. To choose for a whole kind of file, open *Settings → Previews → Preview tools*
    (**Ctrl+,**); *How previews are made* is the default for the kinds left at *Default*.
 
 | Key | Desktop app | Terminal app |
 |---|---|---|
-| **Space** / **F3** | Shows or hides the pane | – |
+| **Space** / **F3** | Shows or hides the pane | **F3** opens the preview full screen, in [blocks](blocks.md) |
 | **Ctrl+,** | Settings, *Previews*, with *Preview tools* | **F12**: the same *Previews* area with *Preview tools* (**Enter**, **C**, **P**, **Delete**) |
 
 ## How it works
 
-1. **The engines.** The buttons list the installed programs (one per real program:
+1. **The engines.** *Render with* lists the installed programs (one per real program:
    `libreoffice` is usually a link to `soffice`, so only one shows) and the container, labelled
    by runtime and image, e.g. **podman texlive:latest**. When none of the programs is
-   installed, the first is shown greyed out; hover it for the reason (*tectonic is not
-   installed*). The container is greyed with *No image for gxps: set [preview.images] gxps
-   in the config* or *Neither podman nor docker is installed*.
+   installed, the first is listed all the same; picking it says why on the status line
+   (*tectonic is not installed*). The container says *No image for gxps: set [preview.images]
+   gxps in the config* or *Neither podman nor docker is installed* the same way.
 2. **The default.** Without a pick of yours, the first available engine is used, in the order
    the kind's choice gives (`[preview.tools]`), else `prefer`: `auto` puts installed programs first and the container last (ImageMagick:
    its container first once its image is pulled, as it reads files from anywhere); `local`
@@ -339,17 +340,18 @@ a notice says so. Every key: [Configuration](../reference/configuration.md#previ
 
 ## In the terminal app
 
-**F3** in the terminal app shows the previews ffmpeg, ImageMagick, GDAL, KiCad, OpenSCAD and
-calibre make, full screen in the [preview blocks](blocks.md), with the same *Render with* list,
-buttons and cache as the desktop app ([Media](media.md#in-the-terminal-app),
-[Geodata](geodata.md#in-the-terminal-app), [KiCad](kicad.md#in-the-terminal-app),
-[OpenSCAD](openscad.md#in-the-terminal-app), [E-books](ebooks.md#in-the-terminal-app)). The
-document previews below it does not make; for those the `[preview]` section is the desktop
-app's. The terminal app's Settings (**F12** → *Previews*) change it all the same, for
-the desktop app, *Preview tools* too ([above](#preview-tools-in-settings)). Run the
-tool yourself on the command line (`latexmk -pdf`, `typst compile`, `soffice --headless
---convert-to pdf`, `gs -dSAFER -sDEVICE=pdfwrite`, `plantuml`, `d2`, `pandoc`, `duckdb`) and
-open the result with **Enter**. The tools it does run are OCRmyPDF, for
+**F3** in the terminal app shows every preview a tool makes, full screen in the
+[preview blocks](blocks.md), with the same *Render with* list, buttons and cache as the desktop
+app ([Media](media.md#in-the-terminal-app), [Geodata](geodata.md#in-the-terminal-app),
+[KiCad](kicad.md#in-the-terminal-app), [OpenSCAD](openscad.md#in-the-terminal-app),
+[E-books](ebooks.md#in-the-terminal-app), [LaTeX](latex.md#in-the-terminal-app),
+[Office](office.md#in-the-terminal-app), [Documents](documents.md#in-the-terminal-app),
+[Diagrams](diagrams.md#in-the-terminal-app), [Data](data.md#in-the-terminal-app)). A PDF the
+tool makes (LaTeX, Typst, PostScript, XPS, Office) shows as its text a page at a time, a picture
+(PlantUML, D2) in half blocks, pandoc's page as styled lines, DuckDB's rows as a table. The engine
+picked in a preview is kept, in both apps, until the kind's choice changes in *Preview tools*
+or *Preview with…*. The terminal app's Settings (**F12** → *Previews*) change it all the same,
+*Preview tools* too ([above](#preview-tools-in-settings)). The tools it does run are OCRmyPDF, for
 [Make PDF searchable](../files/searchable-pdf.md) (**Alt+P**), ffmpeg and ImageMagick, for
 [Convert video or audio](../files/convert-media.md) and
 [Convert or edit pictures](../files/edit-pictures.md), Asciidoctor PDF for [Build PDF of AsciiDoc](../files/asciidoc-pdf.md), draw.io for
@@ -409,7 +411,7 @@ previews not shown for 30 days go by themselves, and past 4 GB the ones shown lo
 
 #### Can I use a tool from a container even though it is installed?
 
-Yes: click the container's button (the pick is remembered for that tool), or choose *Container*
+Yes: pick the container in *Render with* (the pick is kept for that tool), or choose *Container*
 on the kind's row in *Settings → Previews → Preview tools* (`[preview.tools] latex =
 "container"`), or set `prefer = "container"` for every kind.
 

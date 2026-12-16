@@ -109,6 +109,12 @@ def files(d):
     (d / "l.md").write_text("# Orbit\n\nEnergy: $E = mc^2$\n\n$$\\int_0^1 x\\,dx$$\n")
     # AsciiDoc with a Mermaid block, drawn in the app; a .drawio.svg with two pages in it, as tabs.
     (d / "aa.adoc").write_text("= Guide\n\n[mermaid]\n----\nflowchart LR\n  A[Fuel] --> B[Orbit]\n----\n")
+    # Calendars, contacts, mail, data trees and a notebook, on the preview blocks.
+    (d / "ad.json").write_text('{"rocket": {"name": "Ada", "stages": [1, 2]}}')
+    (d / "ae.ics").write_text("BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:Launch window\nDTSTART:20261201T100000Z\nEND:VEVENT\nEND:VCALENDAR\n")
+    (d / "af.eml").write_text("Subject: Go for launch\nFrom: ada@example.org\nTo: crew@example.org\n\nAll systems nominal.\n")
+    (d / "ag.yaml").write_text("rocket:\n  name: Ada\n  stages: [1, 2]\n")
+    (d / "ah.ipynb").write_text('{"cells":[{"cell_type":"markdown","source":["# Telemetry"]}],"metadata":{},"nbformat":4,"nbformat_minor":5}')
     from html import escape
     cell = '<mxCell id="2" value="{}" vertex="1" parent="1"><mxGeometry x="20" y="20" width="120" height="60" as="geometry"/></mxCell>'
     page = lambda name, label: f'<diagram id="{name}" name="{name}"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>' + cell.format(label) + "</root></mxGraphModel></diagram>"
@@ -190,24 +196,30 @@ def files(d):
         "pgn": ("zf.pgn", ".blk.table", "Morphy", 10),
         "pbn": ("zg.pbn", ".blk.table", "3NT", 10),
         "sgf": ("zh.sgf", ".grid.go .glabel", "J", 10),
-        "md": ("a.md", "article h1", "Rocket", 10),
+        # Rendered documents: drawn in the sealed documents' viewer, which says so by message.
+        "md": ("a.md", ".docs[data-shown]", "", 20),
         "parquet": ("b.parquet", "table td", "Aalborg", 10),
         # Tables on the preview blocks: every row by range (`preview::tables`).
         "db": ("c.db", ".blk.table .cell", "Tern", 10),
         "csv": ("zf.csv", ".blk.table .cell", "Tern", 10),
         # A first build may fetch packages (tectonic); a second look is from the cache.
-        "tex": ("d.tex", "iframe", "", 300),
+        "tex": ("d.tex", ".blocks iframe", "", 300),
         "pdf": ("e.pdf", ".blocks iframe.pdf", "", 10),
-        "docx": ("f.docx", "article p", "Rocket report", 10),
+        "docx": ("f.docx", ".docs[data-shown]", "", 20),
         "xlsx": ("g.xlsx", ".blk.table .cell", "Tern", 10),
         "png": ("h.png", ".pic img", "", 10),
-        "mmd": ("i.mmd", "svg", "Lift-off", 20),
-        "dot": ("ia.dot", ".diagram svg", "Ignition", 20),
-        "html": ("j.html", "iframe.page", "", 10),
-        "math": ("l.md", "article .katex-display", "", 10),
+        "mmd": ("i.mmd", ".docs[data-shown]", "", 20),
+        "dot": ("ia.dot", ".docs[data-shown]", "", 20),
+        "html": ("j.html", ".docs[data-shown]", "", 20),
+        "math": ("l.md", ".docs[data-shown]", "", 20),
         # With maths, which draw.io's viewer cannot load here: the diagram must still show.
         "drawio": ("m.drawio", ".drawio[data-shown]", "", 20),
-        "adoc": ("aa.adoc", "article .diagram svg", "Orbit", 20),
+        "adoc": ("aa.adoc", ".docs[data-shown]", "", 20),
+        "ipynb": ("ah.ipynb", ".docs[data-shown]", "", 20),
+        "json": ("ad.json", ".blocks", "rocket", 10),
+        "yaml": ("ag.yaml", ".blocks", "rocket", 10),
+        "ics": ("ae.ics", ".blocks", "Launch window", 10),
+        "eml": ("af.eml", ".blocks", "Go for launch", 10),
         # The diagram inside a picture, its pages as tabs.
         "drawio_svg": ("ab.drawio.svg", ".drawio[data-shown]", "", 20),
         "drawio_tabs": ("ab.drawio.svg", ".drawio-tabs button", "Second", 20),
@@ -216,9 +228,9 @@ def files(d):
         # A PDF without text: the line that offers Make PDF searchable.
         "scan": ("n.pdf", "p.more", "looks like a scan", 10),
         # Ghostscript, installed (as on the machines this runs on) or in a container.
-        "ps": ("o.ps", "iframe", "", 20),
+        "ps": ("o.ps", ".blocks iframe", "", 20),
         # No d2 here and Kroki's image not pulled: its note (the first pull, or what is missing).
-        "d2": ("p.d2", "p.more", "", 10),
+        "d2": ("p.d2", ".blocks p", "", 10),
         # Old pictures and files: tiles the core makes (preview blocks); in blocks
         # (`preview::archive`) a comic's page a picture tile, an archive and a mailbox a tree; a
         # dBase table, tracker music's sample names, a TIFF's pages.
@@ -252,6 +264,13 @@ TERMINAL = {
     "csv": ("zf.csv", "Tern", 10),
     "xlsx": ("g.xlsx", "Tern", 10),
     "html": ("j.html", "Rocket page", 10),
+    "docx": ("f.docx", "Rocket report", 10),
+    "adoc": ("aa.adoc", "Guide", 10),
+    "ipynb": ("ah.ipynb", "Telemetry", 10),
+    "json": ("ad.json", "rocket {2}", 10),
+    "yaml": ("ag.yaml", "rocket {2}", 10),
+    "ics": ("ae.ics", "Launch window", 10),
+    "eml": ("af.eml", "Go for launch", 10),
     "dbf": ("s.dbf", "Vostok", 10),
     "log": ("zc.log", "valve stuck", 10),
     "jsonl": ("zd.jsonl", "bob", 10),
@@ -277,6 +296,9 @@ TERMINAL = {
     # Video and geodata on the preview blocks: their facts or source beside the picture.
     "avi": ("w.avi", "Bytes", 20),
     "geojson": ("z.geojson", "Render with", 10),
+    # Documents a program makes a PDF of: its text a page at a time, the source a tab away.
+    "tex": ("d.tex", "Hello, rockets.", 300),
+    "ps": ("o.ps", "Rocket", 20),
 }
 
 

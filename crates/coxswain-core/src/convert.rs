@@ -133,7 +133,7 @@ pub fn engines(cfg: &PreviewConfig, tool: &str) -> Vec<Engine> {
 pub struct Converted {
     /// "pdf", "svg", "html" or "json".
     pub kind: &'static str,
-    /// The result file (pdf, svg) in the cache.
+    /// The result file (pdf, svg, html) in the cache.
     pub file: Option<PathBuf>,
     /// The result text (html, json).
     pub text: Option<String>,
@@ -240,7 +240,11 @@ fn convert_in(cfg: &PreviewConfig, path: &Path, tool: &str, engine: &str, cached
                 let html = crate::extract::book::first_chapter(&p.epub).and_then(|(_, html)| html);
                 Converted { kind, file: p.cover, text: None, note, instead, book: Some(Book { title: p.title, authors: p.authors, html, epub: Some(p.epub) }) }
             }
-            _ => Converted { kind, file: None, text: Some(std::fs::read_to_string(&file).map_err(|e| e.to_string())?), note, instead, book: None },
+            // pandoc's page keeps its file too: the desktop app's documents viewer is served it.
+            _ => {
+                let text = Some(std::fs::read_to_string(&file).map_err(|e| e.to_string())?);
+                Converted { kind, file: (kind == "html").then_some(file), text, note, instead, book: None }
+            }
         });
         crate::spill::whole(&out);
         Ok(shown)
@@ -325,6 +329,28 @@ static USED_HOOK: std::sync::OnceLock<UsedHook> = std::sync::OnceLock::new();
 /// write of its own is never saved over. Without it, the state file is read and written here.
 pub fn on_used(hook: UsedHook) {
     let _ = USED_HOOK.set(hook);
+}
+
+/// A diagram of an AsciiDoc document as SVG, drawn by its program, installed or in an image
+/// already pulled (`export::diagram_svg`), and kept in the previews cache.
+pub fn adoc_diagram(cfg: &PreviewConfig, kind: &str, text: &str) -> Res<String> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    ("adoc-diagram", kind, text).hash(&mut h);
+    let dir = previews_dir()?.join(format!("{:016x}", h.finish()));
+    let svg = dir.join("diagram.svg");
+    crate::spill::used(&dir);
+    if !crate::spill::half_made(&dir)
+        && let Ok(kept) = std::fs::read_to_string(&svg)
+    {
+        return Ok(kept);
+    }
+    let drawn = crate::export::diagram_svg(cfg, kind, text)?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    crate::spill::begin(&dir);
+    std::fs::write(&svg, &drawn).map_err(|e| e.to_string())?;
+    crate::spill::whole(&dir);
+    Ok(drawn)
 }
 
 /// The folder previews made so far are kept in.

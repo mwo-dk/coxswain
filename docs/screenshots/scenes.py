@@ -325,6 +325,11 @@ scene("tui-old-picture.png", args=["/home/demo/Pictures", "/home/demo"], size=(1
       keys=START + ["Down*3", "F3", "wait:3"])
 scene("tui-gpx-map.png", args=["/home/demo/Documents/Maps", "/home/demo"], size=(120, 40),
       keys=START + ["Down*2", "F3", "wait:3"])
+# Documents on the preview blocks: a Markdown file drawn, a YAML file's tree with a node open.
+scene("tui-markdown.png", args=["/home/demo/Documents", "/home/demo"], size=(120, 40),
+      keys=START + ["M-e", "type:architecture", "Escape", "F3", "wait:3"])
+scene("tui-data-tree.png", args=["/home/demo/Documents", "/home/demo"], size=(120, 40),
+      keys=START + ["M-e", "type:mission", "Escape", "F3", "wait:3", "Right", "wait:1"])
 scene("tui-clouds.png", args=["/home/demo", "/home/demo/projects"], keys=START + ["M-F1"])
 scene("tui-config-mistakes.png", args=["/home/demo", "/home/demo"], keys=["wait:1"], guide=False,
       config='# Coxswain\ntheme = 3\n# 7 lines\ncheck_updates = false\n\n[search]\nmax_results = "many"\n')

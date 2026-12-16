@@ -28,6 +28,15 @@ pub const BASE: &str = if cfg!(windows) { "http://sealed.localhost" } else { "se
 const MAX_BESIDE: usize = 64;
 /// The most parts a path beside file 0 has.
 const MAX_BESIDE_DEPTH: usize = 4;
+/// The documents' viewer: the most pictures and style sheets beside a page or a Markdown file,
+/// and how deep below its folder (the page's frame read its whole folder before).
+const MAX_BESIDE_DOCS: usize = 1024;
+const MAX_BESIDE_DOCS_DEPTH: usize = 12;
+
+/// How many files a view may add beside file 0, and how deep.
+fn beside_most(root: &Root) -> (usize, usize) {
+    if matches!(root, Root::Bundled("vendor/docs")) { (MAX_BESIDE_DOCS, MAX_BESIDE_DOCS_DEPTH) } else { (MAX_BESIDE, MAX_BESIDE_DEPTH) }
+}
 /// The most whole-file answers read at once (each up to `MAX_WHOLE` in memory): a frame asking
 /// for many at a time waits (503) instead of filling the memory.
 const MAX_WHOLE_AT_ONCE: usize = 2;
@@ -62,6 +71,15 @@ struct View {
     serves: Vec<(u32, Range<u64>)>,
     /// The folder files beside file 0 may be added from (`beside`), and how many were.
     beside: Option<(PathBuf, usize)>,
+    /// Its scripts may compile WebAssembly (`wasm_allowed`).
+    wasm: bool,
+}
+
+/// Whether a view's scripts may compile WebAssembly (`'wasm-unsafe-eval'`, which lets no script
+/// run text as code): only the built-in viewers that need it, Graphviz in the documents' viewer.
+/// Never a plugin's folder.
+fn wasm_allowed(root: &Root) -> bool {
+    matches!(root, Root::Bundled("vendor/docs"))
 }
 
 fn views() -> &'static Mutex<HashMap<String, View>> {
@@ -121,7 +139,8 @@ pub fn open(root: Root, entry: &str, files: &Files, serves: Vec<(u32, Range<u64>
     }
     let token = token();
     let url = format!("{BASE}/{token}/web/{entry}");
-    lock().insert(token.clone(), View { root, files, serves: checked, beside: beside.map(|b| (b, 0)) });
+    let wasm = wasm_allowed(&root);
+    lock().insert(token.clone(), View { root, files, serves: checked, beside: beside.map(|b| (b, 0)), wasm });
     Ok((token, url))
 }
 
@@ -130,17 +149,21 @@ pub fn open(root: Root, entry: &str, files: &Files, serves: Vec<(u32, Range<u64>
 pub fn beside(token: &str, name: &str) -> Result<u32, String> {
     const NOT: &str = "not a file in the model's folder";
     let name = relative(name).ok_or(NOT)?;
-    // No hidden file or folder (keys, a VCS's store) and no deeper than a model's own layout
-    // (a Core ML package's `Data/com.apple.CoreML/weights/weight.bin`).
-    let folder = {
+    let (folder, most) = {
         let views = lock();
         let view = views.get(token).ok_or("no such view")?;
         let (folder, added) = view.beside.as_ref().ok_or("this view takes no other files")?;
-        if *added >= MAX_BESIDE {
+        let most = beside_most(&view.root);
+        if *added >= most.0 {
             return Err("too many files".into());
         }
-        folder.clone()
+        (folder.clone(), most)
     };
+    // No hidden file or folder (keys, a VCS's store) and no deeper than a model's own layout
+    // (a Core ML package's `Data/com.apple.CoreML/weights/weight.bin`).
+    if name.split('/').any(|p| p.starts_with('.')) || name.split('/').count() > most.1 {
+        return Err(NOT.into());
+    }
     // Looked at outside the lock: a slow disk holds no other view's answers.
     let path = name.split('/').fold(folder.clone(), |p, s| p.join(s));
     // A link out of the folder is not followed.
@@ -150,13 +173,14 @@ pub fn beside(token: &str, name: &str) -> Result<u32, String> {
     // (`SSH~1`) nor a link inside the folder reaches `.ssh`.
     let Ok(inside) = real.strip_prefix(&real_folder) else { return Err(NOT.into()) };
     let parts: Vec<_> = inside.components().collect();
-    if parts.is_empty() || parts.len() > MAX_BESIDE_DEPTH || parts.iter().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) || !meta.is_file() {
+    if parts.is_empty() || parts.len() > most.1 || parts.iter().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) || !meta.is_file() {
         return Err(NOT.into());
     }
     let mut views = lock();
     let view = views.get_mut(token).ok_or("no such view")?;
+    let most = beside_most(&view.root).0;
     let Some((_, added)) = view.beside.as_mut() else { return Err("this view takes no other files".into()) };
-    if *added >= MAX_BESIDE {
+    if *added >= most {
         return Err("too many files".into());
     }
     *added += 1;
@@ -175,11 +199,13 @@ pub fn close(token: &str) {
     lock().remove(token);
 }
 
-/// The policy every answer of a view carries: its own addresses alone.
-fn policy(token: &str) -> String {
+/// The policy every answer of a view carries: its own addresses alone; WebAssembly only for a
+/// view `wasm_allowed`.
+fn policy(token: &str, wasm: bool) -> String {
     let me = format!("{BASE}/{token}/");
+    let wasm = if wasm { " 'wasm-unsafe-eval'" } else { "" };
     format!(
-        "sandbox allow-scripts; default-src 'none'; script-src {me}; style-src {me} 'unsafe-inline'; img-src {me} data: blob:; font-src {me} data:; media-src {me} blob:; connect-src {me}; \
+        "sandbox allow-scripts; default-src 'none'; script-src {me}{wasm}; style-src {me} 'unsafe-inline'; img-src {me} data: blob:; font-src {me} data:; media-src {me} blob:; connect-src {me}; \
          frame-src 'none'; child-src 'none'; webrtc 'block'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'"
     )
 }
@@ -190,9 +216,10 @@ fn policy(token: &str) -> String {
 pub fn respond(req: &Request<Vec<u8>>, bundled: impl Fn(&str) -> Option<Vec<u8>>, unasked: impl Fn(&Path) -> bool) -> Response<Vec<u8>> {
     let path = req.uri().path().trim_start_matches('/');
     let (token, rest) = path.split_once('/').unwrap_or((path, ""));
+    let wasm = lock().get(token).is_some_and(|v| v.wasm);
     let answer = || {
         Response::builder()
-            .header(header::CONTENT_SECURITY_POLICY, policy(token))
+            .header(header::CONTENT_SECURITY_POLICY, policy(token, wasm))
             // Only the frame (no origin: "null") may read what it fetches; the app's page has no need.
             .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "null")
             .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
@@ -413,14 +440,18 @@ pub fn bundled(assets: &dyn tauri::Assets<tauri::Wry>, path: &str) -> Option<Vec
     if let Some(b) = assets.get(&path.into()) {
         return Some(b.into_owned());
     }
-    tauri::is_dev().then(|| std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../public").join(path)).ok()).flatten()
+    // The documents' viewer is built (`npm run build`), not kept in `gui/public`.
+    let gui = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    tauri::is_dev().then(|| std::fs::read(gui.join("public").join(path)).or_else(|_| std::fs::read(gui.join("dist").join(path))).ok()).flatten()
 }
 
-/// The built-in viewers the page opens sealed by name. Netron is a preview session's `web`
-/// view (`blocks::preview_open`), opened from its view.
-fn viewer(name: &str) -> Option<&'static str> {
+/// The built-in viewers that run sealed, by name: draw.io opened by the page, the documents'
+/// viewer as a preview session's `web` view (`blocks::preview_web`). Netron is the model
+/// session's `web` view (`blocks::preview_open`).
+pub(crate) fn viewer(name: &str) -> Option<&'static str> {
     match name {
         "drawio" => Some("vendor/drawio"),
+        "docs" => Some("vendor/docs"),
         _ => None,
     }
 }
@@ -428,8 +459,8 @@ fn viewer(name: &str) -> Option<&'static str> {
 /// What the page gets back for a view it opened.
 #[derive(serde::Serialize)]
 pub struct Opened {
-    token: String,
-    url: String,
+    pub(crate) token: String,
+    pub(crate) url: String,
 }
 
 /// Opens a built-in viewer sealed over no file: draw.io, its diagram sent by message.
@@ -535,6 +566,29 @@ mod tests {
         close(&token);
         if let Ok((t, _)) = plugin {
             close(&t);
+        }
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// WebAssembly only for the built-in viewer that needs it; never a plugin's folder, whatever
+    /// it is named.
+    #[test]
+    fn only_the_documents_viewer_compiles_webassembly() {
+        let d = dir("wasm");
+        std::fs::write(d.join("index.html"), b"<p>").unwrap();
+        // None: a plugin's folder where plugins get no sealed view (macOS).
+        let csp = |root: Root| {
+            let (token, url) = open(root, "index.html", &Files::default(), vec![], None).ok()?;
+            let r = respond(&get(&url.replace(BASE, "sealed://localhost"), None), |_| Some(b"<p>".to_vec()), |_| false);
+            close(&token);
+            Some(r.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap().to_string())
+        };
+        assert!(csp(Root::Bundled("vendor/docs")).unwrap().contains("'wasm-unsafe-eval'"));
+        for root in [Root::Bundled("vendor/netron"), Root::Bundled("vendor/drawio"), Root::Folder(d.clone()), Root::Folder(d.join("vendor/docs"))] {
+            let c = csp(root.clone());
+            assert_eq!(c.is_some(), PLUGIN_VIEWS || matches!(root, Root::Bundled(_)), "{root:?}");
+            let c = c.unwrap_or_default();
+            assert!(!c.contains("wasm") && !c.contains("unsafe-eval"), "{root:?}: {c}");
         }
         std::fs::remove_dir_all(&d).unwrap();
     }

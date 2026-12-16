@@ -26,8 +26,9 @@ the web. Both apps.
 
 1. Put the cursor on an AsciiDoc document, or mark several (other files among them are left
    out).
-2. Pick *Build PDF of AsciiDoc* in the action menu (**Shift+F10**) or in **F9**. In the desktop
-   app the preview pane of an AsciiDoc document has a **Build PDF** button above the page too.
+2. Pick *Build PDF of AsciiDoc* in the action menu (**Shift+F10**) or in **F9**. The preview
+   of an AsciiDoc document has a **Build PDF** button above the page too, in both apps (in the
+   terminal app it is also first in **Shift+F10** while the preview is open).
    It has no key of its own; give it one in *Settings → Keys* (`[keys] adoc_pdf`).
 3. A question says what it writes (*Writes guide.pdf next to guide.adoc, built by Asciidoctor
    PDF. …*), which program runs, and, when the container image is not there yet, *First run
@@ -40,7 +41,7 @@ the web. Both apps.
 | Key | Desktop app | Terminal app |
 |---|---|---|
 | **Shift+F10**, **F9** | *Build PDF of AsciiDoc* in the action menu (on an AsciiDoc document, or with one marked) and in the command list | The same |
-| **Space** / **F3** | The formatted preview with the **Build PDF** button | **F3** shows the document as readable text ([In the terminal app](#in-the-terminal-app)) |
+| **Space** / **F3** | The formatted preview with the **Build PDF** button | **F3** shows the document as readable text with **Build PDF** above it ([In the terminal app](#in-the-terminal-app)) |
 | **F4** | Edits the source | The same |
 
 The PDF is never written over anything: when `guide.pdf` is there already, the next one is
@@ -73,7 +74,7 @@ The preview itself needs none of this: the desktop app draws AsciiDoc with
 
 | Where | Desktop app | Terminal app |
 |---|---|---|
-| The preview | The formatted page, its diagrams drawn, with **Build PDF** above it | – (**F3**: the text) |
+| The preview | The formatted page, its diagrams drawn, with **Build PDF** above it | **F3**: the text, with **Build PDF** above it |
 | The status line | *Shift+F10: Build PDF of AsciiDoc writes a PDF of it next to it*, a few times on an AsciiDoc document | The same hint |
 | While it runs | *Working on guide.adoc, 3 s · …* and a **Stop** button at the end of the command line | *Working on guide.adoc, 3 s · … · F9 → Build PDF of AsciiDoc stops* |
 | First run of the container | *Pulling docker.io/asciidoctor/docker-asciidoctor:latest…* with the runtime's progress line | The same |
@@ -149,9 +150,11 @@ own in the cache (`~/.cache/coxswain/export/`), removed when it ends.
 
 The same action and question, as a dialog, from the action menu (**Shift+F10**) or **F9**; the
 status line shows how far it is, and the action again stops it. **F3** on an AsciiDoc document
-shows it as readable text in the built-in viewer, titled *AsciiDoc*: headings underlined, lists
-with bullets, tables as rows of cells, links as their text, attribute lines and comments gone,
-code and diagram blocks kept as they are, indented. **F4** edits the source. The container runs
+opens its preview full screen, in [blocks](../previews/blocks.md): **Build PDF** at the top (**Tab**
+to it, then **Enter**, or press its key), then the document as readable text: headings
+underlined, lists with bullets, tables as rows of cells, links as their text, attribute lines
+and comments gone, code and diagram blocks kept as they are, indented. A *Source* tab shows the
+text itself. **F4** in the panel edits the source. The container runs
 the same way as in the desktop app.
 
 ## Questions

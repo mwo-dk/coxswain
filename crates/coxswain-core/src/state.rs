@@ -54,6 +54,9 @@ pub struct AppState {
     pub images_used: BTreeMap<String, u64>,
     /// The servers a Subversion or CVS history may be read from (`wc::server`): each asked once.
     pub history_servers: Vec<String>,
+    /// Preview tool -> the engine picked for it in a preview (`preview::converted`), until its
+    /// kind's choice changes.
+    pub preview_engines: BTreeMap<String, String>,
     /// What a newer Coxswain keeps here that this one does not know: saved as it was, so going
     /// back to an older version and forward again loses none of it.
     #[serde(flatten)]
@@ -89,6 +92,7 @@ impl Default for AppState {
             images_newer: BTreeMap::new(),
             images_used: BTreeMap::new(),
             history_servers: vec![],
+            preview_engines: BTreeMap::new(),
             newer: serde_json::Map::new(),
             unreadable: false,
         }

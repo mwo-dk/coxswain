@@ -31,7 +31,7 @@ show its diff. Use it to read a file without opening an editor.
 
 | Key | Desktop app | Terminal app |
 |---|---|---|
-| **Space** / **F3** | Shows or hides the pane | **F3** opens the file in the [built-in viewer](../commands/view-and-edit.md#the-built-in-viewer), full screen |
+| **Space** / **F3** | Shows or hides the pane | **F3** opens the file in the [built-in viewer](../commands/view-and-edit.md#the-built-in-viewer), full screen; Markdown as its [rendered preview](#markdown) |
 | **F4** | Opens the file in your editor | The same |
 | **Enter** | Opens the file in its program | The same |
 
@@ -99,7 +99,16 @@ typeset only when the file holds a `$`, `\(` or `\[`, so plain notes load quickl
 a formula shows the formula in red instead of stopping the page. A Mermaid block that does not
 parse shows Mermaid's error in its place. The diagrams take the theme's colours: green in
 Cyber, grey in Windows 95. The whole result is cleaned by DOMPurify, so no script in a
-Markdown file runs ([Safety](safety.md)).
+Markdown file runs, and it is drawn in a [sealed web view](safety.md#sealed-web-views) that
+loads nothing from the web. Pictures beside the file show.
+
+In the terminal app **F3** on a Markdown file opens it drawn, full screen in
+[blocks](blocks.md): headings bold, lists with bullets, tables as rows of cells, code in its own
+colour, links underlined (**Enter** on one asks before it opens in your browser); **Tab** moves
+to the *Source* tab, the Markdown highlighted. Mermaid blocks and math stay as their text
+there.
+
+<!-- screenshot: tui-markdown.png: the terminal app (Classic blue) with architecture.md full screen after F3: the heading Launch sequence in bold, the tabs Rendered and Source, the mermaid block as code, the key line at the bottom (scene tui-markdown.png in scenes.py) -->
 
 ### The git diff
 
@@ -171,11 +180,12 @@ highlighted a few hundred at a time.
 Its first 8 KB contain a zero byte, which is how the pane tells binary from text. A UTF-16 file
 is read as text only when it starts with its byte order mark; one without shows as hex.
 
-#### Why do pictures in my Markdown not show?
+#### Do pictures in my Markdown show?
 
-A picture given by a path next to the file (`![](figures/plot.png)`) is not found: the Markdown
-preview does not resolve relative paths. A picture from the web (`![](https://…)`) is loaded
-by the webview, as a browser would.
+A picture from the web (`![](https://…)`) is left out: the preview loads nothing from the web,
+so a file cannot report that it was opened. A picture given by a path next to the file
+(`![](figures/plot.png)`) shows, from the file's folder and below; one above it (`../img.png`)
+or in a hidden folder does not.
 
 #### Why is there no Diff button on a new file?
 

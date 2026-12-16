@@ -405,7 +405,7 @@ Some choices are not in `config.toml`, and that is on purpose:
 
 | Choice | Where it lives |
 |---|---|
-| The LaTeX engine (XeLaTeX, LuaLaTeX, pdfLaTeX) | Picked per document: a `% !TEX program = …` line, else by the packages it loads. The engine button you last pressed in the preview (installed or a container) is remembered in the session in `state.json`. `[preview.tools] latex` (`"local"`, `"container"`, `"off"`) sets which comes first ([LaTeX projects](../previews/latex.md)) |
+| The LaTeX engine (XeLaTeX, LuaLaTeX, pdfLaTeX) | Picked per document: a `% !TEX program = …` line, else by the packages it loads. The engine you last picked in *Render with* in the preview (installed or a container) is kept in `state.json` (`preview_engines`), for both apps. `[preview.tools] latex` (`"local"`, `"container"`, `"off"`) sets which comes first ([LaTeX projects](../previews/latex.md)) |
 | Archives and their passwords | Nothing to set. Passwords are kept in memory until the app quits and never written anywhere ([Passwords](../files/archive-passwords.md)) |
 | Notices you dismissed | `state.json`, `notices_dismissed` ([Notices](../panels/notices.md)) |
 | The session, favourites, tags, notes | `state.json` ([What the apps remember](../panels/session.md)) |
@@ -617,8 +617,8 @@ comments, order and blank lines. A new key is added at the end of its table.
 #### Where do I choose the LaTeX engine?
 
 Not in `config.toml`. The document chooses (`% !TEX program = xelatex`, or its packages), and in
-the preview you pick installed or container with the engine buttons; that choice is remembered in
-the session. See [What has no key](#what-has-no-key).
+the preview you pick installed or container in *Render with*; that choice is kept in
+`state.json`, for both apps. See [What has no key](#what-has-no-key).
 
 #### Can one config serve both apps with different themes?
 

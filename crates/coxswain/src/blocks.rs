@@ -124,6 +124,8 @@ pub struct View {
     blocks: Vec<pv::Placed>,
     texts: Vec<String>,
     pairs: Vec<(String, String)>,
+    /// Fields' values' roles.
+    roles: Vec<Role>,
     lines: Vec<Styled>,
     cells: Vec<(String, Marks, Tint)>,
     regions: Vec<Region>,
@@ -219,6 +221,7 @@ impl View {
             blocks: a.blocks.iter().take(MOST_ITEMS).cloned().collect(),
             texts: a.texts.iter().take(MOST_ITEMS).map(s).collect(),
             pairs: a.pairs.iter().take(MOST_ITEMS).map(|(n, v)| (s(n), s(v))).collect(),
+            roles: a.roles.iter().take(MOST_ITEMS).copied().collect(),
             lines: lines(a, &b),
             cells: a.cells.iter().take(MOST_ITEMS).map(|c| (s(&c.symbol), c.marks, c.tint)).collect(),
             regions: a.regions.iter().take(MOST_ITEMS).map(|r| Region { rect: (r.x, r.y, r.width, r.height), tip: s(&r.tip) }).collect(),
@@ -731,7 +734,8 @@ impl Viewer {
     /// What follows an event.
     fn answered(&mut self, r: Result<Next, Error>) {
         match r {
-            Ok(Next::View) => self.refresh(),
+            // The host has taken a switch of kind already: the terminal app offers blocks alone.
+            Ok(Next::View | Next::Switch(_)) => self.refresh(),
             Ok(Next::Same | Next::Reply(_)) => {}
             Ok(Next::Open(path, state)) => self.open = Some((path, state)),
             Ok(Next::Show(path)) => self.show = Some(path),
@@ -1742,14 +1746,17 @@ impl Viewer {
                 let text: Vec<Line> = part(&view.lines, lines).iter().map(|l| pen.line(l)).collect();
                 Paragraph::new(text).style(pen.base).wrap(Wrap { trim: false }).render_into(area, buf);
             }
-            B::Fields { pairs } => {
+            B::Fields { pairs, roles } => {
                 let ps = part(&view.pairs, pairs);
+                let rs = part(&view.roles, roles);
                 let name_w = ps.iter().map(|(n, _)| n.width()).max().unwrap_or(0).min(area.width as usize / 3);
                 for (i, (n, v)) in ps.iter().take(area.height as usize).enumerate() {
                     let y = area.y + i as u16;
                     buf.set_stringn(area.x, y, fit(n, name_w), name_w, pen.dim);
                     let vx = area.x + name_w as u16 + 1;
-                    buf.set_stringn(vx, y, fit(&printable(v), area.right().saturating_sub(vx) as usize), area.right().saturating_sub(vx) as usize, pen.base);
+                    // A value in its role (an expired date in red), plain otherwise.
+                    let st = rs.get(i).map_or(pen.base, |&r| pen.role(r));
+                    buf.set_stringn(vx, y, fit(&printable(v), area.right().saturating_sub(vx) as usize), area.right().saturating_sub(vx) as usize, st);
                 }
             }
             B::Text { lines, language, wrap, header } => {
@@ -1885,7 +1892,7 @@ impl Viewer {
                 lay_out(&labels, width).last().map_or(0, |&(row, _)| usize::from(row) + 1)
             }
             B::Choice { .. } => 1,
-            B::Fields { pairs } => part(&view.pairs, pairs).len(),
+            B::Fields { pairs, .. } => part(&view.pairs, pairs).len(),
             _ => return None,
         };
         Some(n.min(usize::from(u16::MAX)) as u16)

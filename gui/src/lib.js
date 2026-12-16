@@ -261,11 +261,6 @@ const endingOfName = (name) => (name.includes(".") ? name.split(".").pop().toLow
 export const isMedia = (name) => MEDIA_TAKES.media.has(endingOfName(name));
 export const isEditable = (name) => MEDIA_TAKES.pictures.has(endingOfName(name));
 /** The media preview a kind gets its picture from (convert.rs `TOOLS`), for thumbnails. */
-/** The tool of each kind a program draws on the preview blocks (`preview::Converted`), for
- *  *Preview with…*: the documents' converters are in `CONVERTER`. */
-export const BLOCKS_TOOL = { video_other: "ffmpeg", audio_other: "waveform", heif: "heif", magick: "imagemagick", raw: "raw", geo: "gdal", scad: "openscad", kicad: "kicad", ebook: "calibre" };
-/** The tool *Preview with…* sets for a kind, if any. */
-export const toolOf = (kind) => CONVERTER[kind]?.tool ?? BLOCKS_TOOL[kind];
 export const MEDIA_TOOL = { video: "ffmpeg", video_other: "ffmpeg", audio: "waveform", audio_other: "waveform", heif: "heif", magick: "imagemagick", raw: "raw", geo: "gdal", scad: "openscad", kicad: "kicad_thumb" };
 /** Geodata (`geo::endings`): the vector endings, a map by GDAL (a GPX file's drawn without
  *  it); TIFF is geodata only when GDAL finds it is a GeoTIFF. Set once the config has come. */
@@ -283,22 +278,11 @@ export const isKicad = (name) => /\.kicad_(sch|pcb)$/i.test(name);
 /** The first part of a split file, as `split::joins_into` tells one: `name.001`. */
 export const isFirstPart = (name) => /.\.0*1$/.test(name) && /\.\d{3,}$/.test(name);
 export const isSums = (name) => /^(SHA256SUMS|SHA512SUMS|B3SUMS)|\.(sha256|sha512|b3)$/i.test(name);
-/** Which external tool renders a kind (see convert.rs), and whether it is quick enough to run by itself.
- *  `verb` is a catalogue key for the button text: callers show it with t(conv.verb). */
-export const CONVERTER = {
-  // A build takes a while: by itself (the latex_auto setting) once the file has stayed selected.
-  latex: { tool: "latex", auto: "latex_auto", wait: 800, verb: "convert.build_pdf" },
-  // LibreOffice takes a few seconds: it starts once the file has been selected a moment.
-  office: { tool: "libreoffice", auto: true, wait: 600, verb: "convert.render" },
-  // Typst compiles in a blink, so it starts at once; Ghostscript too.
-  typst: { tool: "typst", auto: true, verb: "convert.build_pdf" },
-  postscript: { tool: "ghostscript", auto: true, verb: "convert.render" },
-  xps: { tool: "gxps", auto: true, verb: "convert.render" },
-  plantuml: { tool: "plantuml", auto: true, verb: "convert.render" },
-  ...Object.fromEntries(["d2", "ditaa", "svgbob", "pikchr", "nomnoml", "wavedrom", "vega", "vegalite", "dbml", "erd", "bytefield"].map((k) => [k, { tool: k, auto: true, verb: "convert.render" }])),
-  rst: { tool: "pandoc", auto: true, verb: "convert.render" },
-  duckdb: { tool: "duckdb", auto: true, verb: "convert.read_tables" },
-};
+/** The endings whose preview a tool makes (`preview_tools::endings`), set once the config has
+ *  come: *Preview with…* takes them. */
+const PTOOL = new Set();
+export const setPtoolEndings = (all) => (PTOOL.clear(), (all ?? []).forEach((x) => PTOOL.add(x)));
+export const isPreviewed = (name) => PTOOL.has(endingOfName(name));
 
 /** Every archive ending, longest first, and those of archives that take a password: the
  *  core's (`archive::endings`), set once the config has come (`setArchiveEndings`). */

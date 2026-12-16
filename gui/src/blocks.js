@@ -90,7 +90,7 @@ export function buttonsOf(view) {
 
 /** A web address a link may open in the browser, after the user has seen it whole; anything
  *  else is the session's (`follow`). */
-export const isWeb = (l) => /^https?:\/\/[^\s]+$/i.test(l);
+export const isWeb = (l) => /^(https?:\/\/|mailto:)[^\s]+$/i.test(l);
 
 const CHESS = { K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙" };
 const CHESS_BLACK = { K: "♚", Q: "♛", R: "♜", B: "♝", N: "♞", P: "♟" };

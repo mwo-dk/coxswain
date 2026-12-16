@@ -2,12 +2,10 @@
 //! colours, a tracker module's channels and samples, how many messages a mailbox has, how
 //! many pages a comic, a dBase table's records and fields, what a local model holds
 //! (`local_models::facts`), which part of a 7z split into parts a file is. The desktop app shows them under
-//! the preview, the terminal app in Properties (**Alt+Enter**); F3 in the terminal app pages
-//! them as text (`text_copy`), with a module's sample names and an Outlook message's text; a model
-//! opens in its preview's tabs instead (`preview::Models`).
+//! the preview, the terminal app in Properties (**Alt+Enter**) and beside their preview blocks.
 //! A neural network model's facts come from `neural`.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::t;
 
@@ -89,63 +87,6 @@ pub fn of(path: &Path) -> Option<Vec<(String, String)>> {
     }
 }
 
-/// Facts as aligned lines of text.
-fn lines(facts: &[(String, String)]) -> String {
-    let w = facts.iter().map(|(k, _)| k.chars().count()).max().unwrap_or(0);
-    facts.iter().map(|(k, v)| format!("{k}{}  {v}\n", " ".repeat(w - k.chars().count()))).collect()
-}
-
-/// What F3 shows in the terminal app for an Outlook message, a book or an AsciiDoc
-/// document (as readable text): its facts (and a message's headers, text and attachments) as
-/// text. Old pictures and tracker modules are on the preview blocks (`preview::media`), workbooks
-/// on `preview::tables`, models on `preview::Models`. `None`: the file is none of these, the viewer shows it as it is.
-pub fn as_text(path: &Path) -> Option<String> {
-    text_and_format(path).map(|(text, _)| text)
-}
-
-/// `as_text`, and the file's format for the viewer's title ("Amiga IFF ILBM").
-fn text_and_format(path: &Path) -> Option<(String, String)> {
-    if crate::cloud::unasked(path) {
-        return None;
-    }
-    // An AsciiDoc document, formatted as text: its source is a key away in the editor.
-    if crate::export::is_adoc(path) {
-        let mut b = vec![];
-        std::io::Read::read_to_end(&mut std::io::Read::take(std::fs::File::open(path).ok()?, 8 << 20), &mut b).ok()?;
-        return Some((crate::export::adoc_text(&String::from_utf8_lossy(&b)), "AsciiDoc".into()));
-    }
-    // A book: its title and authors, then its chapters, as the search reads them (the first
-    // 4 MB of text).
-    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("epub")) {
-        return Some((crate::extract::book::text(path, u64::MAX)?, "EPUB".into()));
-    }
-    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("msg")) {
-        let m = crate::extract::msg::summary(path)?;
-        let mut head = vec![
-            (t!("preview.subject"), m.subject),
-            (t!("preview.from"), m.from),
-            (t!("preview.to"), m.to),
-            (t!("preview.date"), m.date),
-        ];
-        for (i, (n, size)) in m.attachments.iter().enumerate() {
-            let label = if i == 0 { t!("preview.attachments") } else { String::new() };
-            head.push((label, format!("{} ({})", n.clone().unwrap_or_else(|| t!("facts.unnamed")), crate::settings::human(*size as u64))));
-        }
-        return Some((format!("{}\n{}\n", lines(&head), m.text), "Outlook MSG".into()));
-    }
-    None
-}
-
-/// `as_text` in a file of the cache, for the viewer: F3, with the file's format for its title.
-/// `None` as `as_text`.
-pub fn text_copy(path: &Path) -> Option<Result<(PathBuf, String), String>> {
-    let (text, format) = text_and_format(path)?;
-    Some((|| {
-        let to = crate::archive::peek_write(path, &format!("{}.txt", path.file_name().unwrap_or_default().to_string_lossy()), text.as_bytes()).map_err(|e| e.to_string())?;
-        Ok((to, format))
-    })())
-}
-
 #[cfg(all(test, feature = "documents", feature = "old_formats"))]
 mod tests {
     use super::*;
@@ -160,13 +101,10 @@ mod tests {
         // Modula-2 source named .mod is no module: no facts, the viewer shows it.
         let src = d.join("Hello.mod");
         std::fs::write(&src, "MODULE Hello;\nEND Hello.\n").unwrap();
-        assert!(of(&src).is_none() && as_text(&src).is_none());
+        assert!(of(&src).is_none());
         let dbf = d.join("fleet.dbf");
         std::fs::write(&dbf, crate::dbf::tests::table(&[(b"Ada", "1.00", "20261019", true)])).unwrap();
         assert_eq!(of(&dbf).unwrap()[1].1, "1");
-        let msg = d.join("launch.msg");
-        crate::extract::msg::tests::message(&msg);
-        assert!(as_text(&msg).unwrap().contains("trajectory.pdf"));
         // A workbook: no text here, F3 shows its sheets as tables (`preview::tables`), its cells
         // in place where the sheet names none.
         let book = d.join("fuel.xlsx");
@@ -175,18 +113,8 @@ mod tests {
             ("xl/_rels/workbook.xml.rels", br#"<Relationships><Relationship Id="rId1" Type="x/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#),
             ("xl/worksheets/sheet1.xml", br#"<worksheet><sheetData><row><c t="inlineStr"><is><t>Tank</t></is></c><c><v>1840</v></c></row></sheetData></worksheet>"#),
         ]);
-        assert_eq!(text_and_format(&book), None);
         let g = crate::extract::sheet::grid(&book).unwrap();
         assert_eq!((g.sheets[0].name.as_str(), &g.sheets[0].cells[..]), ("Fuel", &[(0, 0, "Tank".to_string()), (0, 1, "1840".to_string())][..]));
-        // A book: its text, for F3 in the terminal app.
-        let book = d.join("voyage.epub");
-        crate::extract::tests::zip_file(&book, &[
-            ("META-INF/container.xml", b"<rootfile full-path='p.opf'/>"),
-            ("p.opf", b"<package><metadata><dc:title>Voyage</dc:title></metadata><manifest><item id='c' href='c.xhtml'/></manifest><spine><itemref idref='c'/></spine></package>"),
-            ("c.xhtml", b"<html><body><p>The harbour at dawn</p></body></html>"),
-        ]);
-        let (text, format) = text_and_format(&book).unwrap();
-        assert!(text.starts_with("Voyage\n") && text.contains("The harbour at dawn") && format == "EPUB", "{text:?}");
         assert!(of(&d.join("notes.txt")).is_none());
         std::fs::remove_dir_all(d).unwrap();
     }

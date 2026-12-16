@@ -1,7 +1,7 @@
 // Shared app state and navigation. Components read `ui` and call these functions.
 
 import { Paged, SPAN } from "./paged.svelte.js";
-import { invoke, size, basename, parent, applyTheme, isArchive, chessFormat, isDrawio, setArchiveEndings, setDiskEndings, setPictureEndings, setMediaEndings, isMedia, isEditable, setGeoEndings, setViewerRules, setModulesOff, isGeo, isScad, CONVERTER, toolOf, previewKind, isKicad, isSums, isFirstPart, diskSure, diskSeen, HISTORY, ALL, UPSTREAM, BRANCHES, WORKTREES, SNAPSHOTS, PACKAGE, LOCKED } from "./lib.js";
+import { invoke, size, basename, parent, applyTheme, isArchive, chessFormat, isDrawio, setArchiveEndings, setDiskEndings, setPictureEndings, setMediaEndings, isMedia, isEditable, setGeoEndings, setViewerRules, setModulesOff, isGeo, isScad, previewKind, isKicad, isSums, isFirstPart, diskSure, diskSeen, HISTORY, ALL, UPSTREAM, BRANCHES, WORKTREES, SNAPSHOTS, PACKAGE, LOCKED, setPtoolEndings, isPreviewed } from "./lib.js";
 import { setLanguage, t, tn } from "./i18n.svelte.js";
 import { failure } from "./errors.js";
 /** The texts, for functions whose tab is called `t`. */
@@ -70,7 +70,6 @@ export const ui = $state({
   /** The preview shows who changed each line of the file (`blame`). */
   previewBlame: false,
   /** Tool -> the engine id picked in the preview (local program or container). */
-  previewEngine: {},
   /** Counts each change of a preview tool's choice (`[preview.tools]`): previews made by a tool
    *  are looked up again. */
   toolsChanged: 0,
@@ -690,10 +689,9 @@ export function stopSearchable() {
 }
 
 /** Choose how the kind `r` (a `preview_tools::Row`) is made ("" follows How previews are made):
- *  written into config.toml, a pick in the preview for it forgotten, the preview made again. */
+ *  written into config.toml (core forgets a pick made in the preview for it), the preview made again. */
 export async function setPreviewTool(r, choice) {
   ui.cfg = await invoke("set_preview_tool", { kind: r.kind, choice });
-  ui.previewEngine = Object.fromEntries(Object.entries(ui.previewEngine).filter(([tool]) => !r.tools.includes(tool)));
   ui.toolsChanged++;
 }
 
@@ -701,13 +699,11 @@ export async function setPreviewTool(r, choice) {
  *  each with what it would use, the line that installs its program, and Settings at Preview
  *  tools. */
 export async function previewWith(e = item(tab())) {
-  // By the file's bytes too (`viewers::detect`): a Word .dot is Office's, not Graphviz's.
-  const kind = e && !e.is_dir ? await invoke("viewer_detect", { path: e.path }).catch(() => previewKind(e)) : null;
-  const tool = kind ? toolOf(kind) : null;
-  if (!tool) return void (ui.status = t("ptools.none_here"));
+  // The kind by the file's ending (`preview_tools::for_path`), as in the terminal app.
+  if (!e || e.is_dir || !isPreviewed(e.name)) return void (ui.status = t("ptools.none_here"));
   let r;
   try {
-    r = await invoke("preview_with", { tool });
+    r = await invoke("preview_with", { path: e.path });
   } catch (err) {
     return void (ui.status = String(err));
   }
@@ -1299,7 +1295,6 @@ export function snapshot() {
     sizes: ui.autoSizes,
     previewSource: ui.previewSource,
     previewDiff: ui.previewDiff,
-    previewEngine: ui.previewEngine,
     sidebarW: ui.sidebarW,
     previewW: ui.previewW,
     split: ui.split,
@@ -1317,12 +1312,13 @@ export async function init() {
   setMediaEndings(ui.cfg.media_endings);
   setGeoEndings(ui.cfg.geo_endings);
   setViewerRules(ui.cfg.viewer_rules, ui.cfg.viewer_reads);
+  setPtoolEndings(ui.cfg.ptool_endings);
   setModulesOff(ui.cfg.viewer_modules, ui.cfg.settings.modules_off, ui.cfg.modules);
   const st = await invoke("get_state");
   const s = st.session ?? {};
   ui.favorites = st.favorites;
   if (ui.cfg.pack_formats.some((f) => f.endings[0] === st.pack_ending)) ui.packEnding = st.pack_ending;
-  for (const k of ["dual", "showHidden", "showSidebar", "showPreview", "sidebarW", "previewW", "split", "previewSource", "previewDiff", "previewEngine"]) if (k in s) ui[k] = s[k];
+  for (const k of ["dual", "showHidden", "showSidebar", "showPreview", "sidebarW", "previewW", "split", "previewSource", "previewDiff"]) if (k in s) ui[k] = s[k];
   if (s.columns) ui.columns = { ...ui.columns, ...s.columns };
   if (!("showHidden" in s)) ui.showHidden = ui.cfg.show_hidden;
   ui.autoSizes = s.sizes ?? ui.cfg.folder_sizes;
@@ -1627,7 +1623,7 @@ export function subject(tb = tab()) {
     speech: files.filter((x) => isSpeech(x.name)).length,
     adocs: files.filter((x) => /\.(adoc|asciidoc)$/i.test(x.name)).length,
     drawios: files.filter((x) => isDrawio(x.name)).length,
-    previewed: files.filter((x) => toolOf(previewKind(x))).length,
+    previewed: files.filter((x) => isPreviewed(x.name)).length,
     ...(tb.marks.count ? tb.marks.subject : {}),
     // The one marked entry is the one under the cursor (`m`: marked).
     one: tb.marks.count ? tb.marks.count === 1 && !!cur?.m : !!cur,

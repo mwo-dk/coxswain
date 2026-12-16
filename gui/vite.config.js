@@ -12,6 +12,11 @@ const core = readFileSync(new URL("../crates/coxswain-core/Cargo.toml", import.m
 const MODULES = JSON.parse(core.match(/^modules = (\[.*\])$/m)[1]);
 const OUT = (process.env.COXSWAIN_MODULES_OUT ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 for (const m of OUT) if (!MODULES.includes(m)) throw new Error(`COXSWAIN_MODULES_OUT: no module "${m}" (${MODULES.join(", ")})`);
+/** The modules' switches, for this build and the documents' viewer's (vite.docs.config.js). */
+export const define = {
+  __MODULES_OUT__: JSON.stringify(OUT),
+  ...Object.fromEntries(MODULES.map((m) => [`__MODULE_${m.toUpperCase()}__`, JSON.stringify(!OUT.includes(m))])),
+};
 let outDir;
 const VENDOR = { diagrams: ["drawio"], neural_networks: ["netron"], games: ["chess-pieces", "game-pieces"] };
 
@@ -30,10 +35,7 @@ export default defineConfig({
       },
     },
   ],
-  define: {
-    __MODULES_OUT__: JSON.stringify(OUT),
-    ...Object.fromEntries(MODULES.map((m) => [`__MODULE_${m.toUpperCase()}__`, JSON.stringify(!OUT.includes(m))])),
-  },
+  define,
   clearScreen: false,
   // Persian's flag is drawn by us and kept in docs/flags, outside gui/.
   server: { port: 1420, strictPort: true, fs: { allow: [searchForWorkspaceRoot(process.cwd()), "../docs/flags"] } },

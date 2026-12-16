@@ -29,7 +29,7 @@ To start in given folders instead, name them on the command line
 | Hidden files | Shown or hidden (**Alt+.**) |
 | Sidebar and preview pane | Shown or not, and their widths |
 | Columns | The columns menu's choices and *Measure folder sizes automatically* |
-| Preview choices | *Source* or rendered, *File* or *Diff*, the engine picked for a tool |
+| Preview choices | *Source* or rendered, *File* or *Diff* |
 
 ### Kept by both apps, outside the session
 
@@ -37,6 +37,7 @@ To start in given folders instead, name them on the command line
 |---|---|
 | Favourites, colour tags, folder notes, recent git repositories | `state.json` (desktop app features: [Tags, notes, favourites and the sidebar](../organise/README.md)) |
 | Notices dismissed or shown, the version last started, the last update check | `state.json`, shared by both apps ([Notices](notices.md)) |
+| The engine picked in a preview's *Render with* for each tool (`preview_engines`) | `state.json`, shared by both apps ([Previews made by tools](../previews/tools.md)) |
 | Whether the [first-run guide](first-run.md) was gone through or skipped (`guide_seen`), and which keys 2.0 renamed in `config.toml` (`migrated`, for its notice) | `state.json`, shared by both apps |
 | The theme picked in **F9** or Settings, and every other setting | `config.toml` |
 

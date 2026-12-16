@@ -9,7 +9,17 @@ follows and takes the quick view's place. Older and other Office formats (`.doc`
 StarOffice, AbiWord, ClarisWorks) and Windows clip art (`.wmf`, `.emf`) are shown as the PDF
 LibreOffice makes of them.
 
+<!-- screenshot: previews-office.png: flight7-review.pptx: the Render with list (soffice) above LibreOffice's PDF, retaken on the preview blocks (needs LibreOffice) -->
 ![The desktop app with flight7-review.pptx under the cursor: the engine buttons soffice and container, and the slides as soffice drew them, Flight 7 review, Findings and Next steps, in a PDF viewer](../screenshots/previews-office.png)
+
+## Contents
+
+- [How to use it](#how-to-use-it)
+- [Formats](#formats)
+- [What you see](#what-you-see)
+- [Settings and config.toml](#settings-and-configtoml)
+- [In the terminal app](#in-the-terminal-app)
+- [Questions](#questions)
 
 ## How to use it
 
@@ -17,13 +27,13 @@ LibreOffice makes of them.
 2. A PowerPoint deck shows its slides at once. With LibreOffice there, it starts by itself once
    the file has stayed under the cursor for 0.6 s; the exact view replaces the slides when it
    is ready.
-3. The engine buttons at the top (**soffice**, **podman libreoffice…**) choose who renders; a
-   click renders again with that one.
+3. *Render with* at the top (**soffice**, **podman libreoffice…**) chooses who renders; picking
+   one renders again with it.
 4. **Enter** opens the file in its program.
 
 | Key | Desktop app | Terminal app |
 |---|---|---|
-| **Space** / **F3** | Shows or hides the pane | – |
+| **Space** / **F3** | Shows or hides the pane | **F3** opens the preview full screen: a deck's slides as text, then the PDF's text |
 | **Enter** | Opens the file in its program | The same |
 
 ## Formats
@@ -50,10 +60,12 @@ other by absolute paths) are mended before they are drawn, so they show too.
 
 ## What you see
 
-- **Quick view:** the slides one under another, 16:9, scaled to the pane.
+- **Quick view:** the slides one under another, 16:9, scaled to the pane, drawn in a [sealed
+  web view](safety.md#sealed-web-views) that reads nothing but the deck.
 - **While LibreOffice works:** *Shown at once; the exact rendering with soffice is on its way…*
   above the slides.
-- **Exact view:** the PDF in the webview's viewer, fitted to the width.
+- **Exact view:** the PDF in the webview's viewer, fitted to the width, in the quick view's
+  place: the preview turns from the sealed view to the PDF by itself.
 - **If LibreOffice fails:** its first error line above the quick view, which stays.
 - **Formats with no quick view, LibreOffice's container not pulled yet:** **Render**, with
   *First run pulls docker.io/gotenberg/gotenberg:8-libreoffice (about 440 MB)* under it; a click
@@ -82,8 +94,12 @@ install folders on macOS and Windows. A LibreOffice image you set must provide `
 
 ## In the terminal app
 
-No preview pane: slides and PDFs need the desktop app's webview. **Enter** opens the file in
-LibreOffice or PowerPoint. To get a PDF from the command line: `soffice --headless --convert-to pdf file.pptx`.
+**F3** opens the preview full screen, in [blocks](blocks.md), with the same *Render with* choice
+and buttons as the desktop app. A PowerPoint deck shows its slides' text at once, a page a slide
+(`‹ Page 1 of 3 ›`, **←** and **→**); when LibreOffice's PDF is made, its text replaces them, a
+page at a time. Every other format shows the PDF's text once it is made, and a *Source* or
+*Bytes* tab (**Tab**) with the file itself. **Enter** in the panel opens the file in LibreOffice
+or PowerPoint.
 
 ## Questions
 
@@ -131,9 +147,9 @@ the picture, which the pane shows, sharp at any zoom.
 
 #### The deck shows but the exact view never comes.
 
-Either LibreOffice is not found (the engine button is greyed; hover it for the reason), or the
+Either LibreOffice is not found (picking **soffice** in *Render with* says why on the status line), or the
 only engine is a container whose image is not pulled yet: that never starts by itself. Click
-**Render** under the quick view (or the container's button), or **Pull** it in Settings.
+**Render** above the quick view (or pick the container in *Render with*), or **Pull** it in Settings.
 
 #### Why did LibreOffice stop with "Stopped after 120 s"?
 

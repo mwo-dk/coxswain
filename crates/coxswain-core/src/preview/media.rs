@@ -420,7 +420,7 @@ impl Preview for Media {
             let start = out.pairs.len() as u32;
             out.pairs.extend(self.facts.iter().map(|(k, v)| (k.as_str().into(), v.as_str().into())));
             let end = out.pairs.len() as u32;
-            parts.push((out.block(FIELDS, 0, Block::Fields { pairs: start..end }), 25));
+            parts.push((out.block(FIELDS, 0, Block::Fields { pairs: start..end, roles: 0..0 }), 25));
         }
         match &self.shown {
             Shown::Made { pages, page, .. } if *pages > 1 => parts.push((out.block(PAGER, 0, Block::Pager { pages: Count::Exact(*pages), current: *page }), 75)),

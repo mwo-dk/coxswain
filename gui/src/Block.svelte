@@ -538,7 +538,7 @@
     {#if b.type === "note"}
       {#each b.lines as line, i (i)}<p>{@render spans(line)}</p>{/each}
     {:else if b.type === "fields"}
-      <dl>{#each b.pairs as [k, v], i (i)}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>
+      <dl>{#each b.pairs as [k, v, r], i (i)}<dt>{k}</dt><dd class="r-{r ?? 'plain'}">{v}</dd>{/each}</dl>
     {:else if wrapped}
       <div class="lines wrapped" bind:this={wrapEl}>
         {#each Array.from({ length: b.count?.n ?? 0 }) as _, i (i)}
@@ -598,7 +598,11 @@
       {@const natural = !!b.source?.path}
       <div class="pic checker" style:width={b.width && !natural ? `${b.width * scale}px` : null} style:height={b.height && !natural ? `${b.height * scale}px` : null}>
         {#if src}
-          <img src={src} alt={b.alt} class:natural style:width={b.width && !natural ? "100%" : null} style:height={b.width && !natural ? "100%" : null} onerror={() => ((st.broken = true), version++)} />
+          <!-- An SVG (a diagram a program drew) on white, as drawn for paper, and hidden until loaded:
+               WebKit paints an SVG <img> still loading its @font-face fonts (D2's) without its text
+               and does not paint it again when they arrive (#882). -->
+          {@const svg = b.source?.mime === "image/svg+xml"}
+          <img src={src} alt={b.alt} class:natural class:svg class:loading={svg} style:width={b.width && !natural ? "100%" : null} style:height={b.width && !natural ? "100%" : null} onload={(ev) => ev.currentTarget.classList.remove("loading")} onerror={(ev) => (ev.currentTarget.classList.remove("loading"), (st.broken = true), version++)} />
         {:else if b.source?.tiles !== undefined}
           {#each tiles as tl (tl.key)}
             {@const url = (version, st.items.get(`tile ${tl.key}`))}
@@ -753,7 +757,7 @@
       </div>
     {:else if b.type === "web"}
       <!-- The sealed web view (#1348) mounts here, given as `web` to Blocks.svelte. -->
-      {#if ctx.web}{@render ctx.web(b)}{:else}<div class="web-hook" data-entry={b.entry}></div>{/if}
+      {#if ctx.web}{@render ctx.web(b, ctx)}{:else}<div class="web-hook" data-entry={b.entry}></div>{/if}
     {/if}
   </div>
 {/if}
@@ -874,6 +878,8 @@
   .font p { margin: 0.3em 0; overflow-wrap: anywhere; }
   /* Transparent parts of a picture on a checker, as the panels' previews show them. */
   img.natural { display: block; max-width: 100%; max-height: 60vh; }
+  img.svg { background: #fff; border-radius: var(--r); padding: 8px; box-sizing: border-box; }
+  img.loading { visibility: hidden; }
   .checker { background: repeating-conic-gradient(color-mix(in srgb, var(--border-fg) 50%, transparent) 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
   .link { all: unset; cursor: pointer; text-decoration: underline; }
   .pick { all: unset; cursor: pointer; white-space: pre; }

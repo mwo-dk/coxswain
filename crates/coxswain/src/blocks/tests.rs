@@ -84,7 +84,7 @@ impl Preview for Demo {
                 out.block(100, 0, B::Split { across: false, children: kids..kids + 3, shares: 0..3 });
                 let p = out.pairs.len() as u32;
                 out.pairs.push(("Event".into(), "Rocket Open".into()));
-                out.block(101, 0, B::Fields { pairs: p..p + 1 });
+                out.block(101, 0, B::Fields { pairs: p..p + 1, roles: 0..0 });
                 let b = out.buttons.len() as u32;
                 out.buttons.push(PB { id: "flip".into(), label: "Flip".into(), key: "f".into(), enabled: true, prompt: "".into(), ..PB::default() });
                 out.buttons.push(PB { id: "goto".into(), label: "Go to".into(), key: "n".into(), enabled: true, prompt: "Move:".into(), value: "e2".into(), ..PB::default() });

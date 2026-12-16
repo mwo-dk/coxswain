@@ -369,7 +369,7 @@ impl Preview for Models {
                 let language = out.text("");
                 out.block(FIELDS, f.revision, Block::Text { lines: Count::Exact(f.at.len() as u64), language, wrap: true, header: None })
             }
-            None => out.block(FIELDS, 0, Block::Fields { pairs }),
+            None => out.block(FIELDS, 0, Block::Fields { pairs, roles: 0..0 }),
         };
         if !self.roots.is_empty() {
             let columns = if self.local {

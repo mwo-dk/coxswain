@@ -1114,7 +1114,7 @@ impl Games {
         // The tags.
         let pairs = out.pairs.len() as u32;
         out.pairs.extend(v.tags.iter().map(|(k, val)| (Text::Borrowed(k.as_str()), Text::Borrowed(val.as_str()))));
-        kids.push(out.block(HEADER, 0, Block::Fields { pairs: pairs..out.pairs.len() as u32 }));
+        kids.push(out.block(HEADER, 0, Block::Fields { pairs: pairs..out.pairs.len() as u32, roles: 0..0 }));
         shares.push(20);
         // The moves: step 0 is the start, step n after the line's n-th move.
         kids.push(out.block(MOVES, self.line_rev, Block::Timeline { steps: Count::Exact(v.line.len() as u64 + 1), current: v.step as u64 }));
