@@ -5681,5 +5681,6 @@
  "propose.in_archive": "Artxibo baten barruko fitxategia ezin da hemen aldatu",
  "preview.authors": "Egileak",
  "preview.chapter": "Lehen kapitulua",
- "preview.book_text": "Testu osoa"
+ "preview.book_text": "Testu osoa",
+ "ebook.busy_already": "calibre beste liburu batekin ari da jada"
 }

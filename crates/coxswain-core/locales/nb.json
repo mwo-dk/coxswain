@@ -5681,5 +5681,6 @@
  "propose.in_archive": "En fil i et arkiv kan ikke endres her",
  "preview.authors": "Forfattere",
  "preview.chapter": "Første kapittel",
- "preview.book_text": "Hele teksten"
+ "preview.book_text": "Hele teksten",
+ "ebook.busy_already": "calibre arbeider allerede med en annen bok"
 }

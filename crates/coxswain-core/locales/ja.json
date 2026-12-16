@@ -5586,5 +5586,6 @@
  "propose.in_archive": "アーカイブ内のファイルはここでは変更できません",
  "preview.authors": "著者",
  "preview.chapter": "最初の章",
- "preview.book_text": "全文"
+ "preview.book_text": "全文",
+ "ebook.busy_already": "calibre は別の本を処理中です"
 }

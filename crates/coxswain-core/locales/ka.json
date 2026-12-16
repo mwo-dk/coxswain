@@ -5674,5 +5674,6 @@
  "propose.in_archive": "არქივში არსებული ფაილის აქ შეცვლა შეუძლებელია",
  "preview.authors": "ავტორები",
  "preview.chapter": "პირველი თავი",
- "preview.book_text": "მთელი ტექსტი"
+ "preview.book_text": "მთელი ტექსტი",
+ "ebook.busy_already": "calibre უკვე სხვა წიგნზე მუშაობს"
 }

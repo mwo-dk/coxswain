@@ -5674,5 +5674,6 @@
  "propose.in_archive": "Արխիվի ներսում գտնվող ֆայլն այստեղ հնարավոր չէ փոխել",
  "preview.authors": "Հեղինակներ",
  "preview.chapter": "Առաջին գլուխ",
- "preview.book_text": "Ամբողջ տեքստը"
+ "preview.book_text": "Ամբողջ տեքստը",
+ "ebook.busy_already": "calibre-ն արդեն աշխատում է մեկ այլ գրքի վրա"
 }

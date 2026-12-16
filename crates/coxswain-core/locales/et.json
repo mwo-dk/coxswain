@@ -5681,5 +5681,6 @@
  "propose.in_archive": "Arhiivis olevat faili ei saa siin muuta",
  "preview.authors": "Autorid",
  "preview.chapter": "Esimene peatükk",
- "preview.book_text": "Kogu tekst"
+ "preview.book_text": "Kogu tekst",
+ "ebook.busy_already": "calibre tegeleb juba teise raamatuga"
 }

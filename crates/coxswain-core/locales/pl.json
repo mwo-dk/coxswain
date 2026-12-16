@@ -5871,5 +5871,6 @@
  "propose.in_archive": "Pliku w archiwum nie można tu zmienić",
  "preview.authors": "Autorzy",
  "preview.chapter": "Pierwszy rozdział",
- "preview.book_text": "Cały tekst"
+ "preview.book_text": "Cały tekst",
+ "ebook.busy_already": "calibre pracuje już nad inną książką"
 }

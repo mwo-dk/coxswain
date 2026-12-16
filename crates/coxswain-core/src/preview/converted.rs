@@ -336,7 +336,12 @@ impl Converted {
         let (cfg, path, tool) = (self.cfg.clone(), self.path.clone(), self.spec.tool);
         std::thread::spawn(move || {
             let engines = convert::engines(&cfg, tool);
-            let picked = chosen_of(tool).and_then(|id| engines.iter().position(|e| e.id == id && e.available));
+            // An engine picked in a preview counts while the kind's choice (Settings, Preview
+            // with…) is the default; a choice made there wins.
+            let picked = (crate::preview_tools::choice(&cfg, tool) == "auto")
+                .then(|| chosen_of(tool))
+                .flatten()
+                .and_then(|id| engines.iter().position(|e| e.id == id && e.available));
             let eng = picked.or_else(|| engines.iter().position(|e| e.available));
             let cached = eng.and_then(|i| convert::convert(&cfg, &path, tool, &engines[i].id, true).ok().flatten()).map(outcome);
             let _ = tx.send((engines, picked, cached));
@@ -400,6 +405,10 @@ impl Converted {
                 }
                 Err(TryRecvError::Empty) => {}
             }
+        }
+        // A player shown runs no converter: only once it cannot play (`Unplayable`).
+        if matches!(self.mode, Mode::Play { .. }) {
+            return changed;
         }
         match &mut self.state {
             State::Opening(at) if at.elapsed() >= LOOK_WAIT => {
@@ -696,7 +705,9 @@ impl Preview for Converted {
         let mode = match kind {
             // The app's player, and its poster or waveform: made without asking, only by an
             // engine that needs no pull. The terminal app shows the frame and the facts.
-            "video" | "audio" => Mode::Play { mime: media_mime(&ext), still: Still::Waiting(Instant::now()) },
+            // The terminal app plays nothing: its frame or waveform with the engines, as for
+            // a kind no player plays.
+            "video" | "audio" if !terminal => Mode::Play { mime: media_mime(&ext), still: Still::Waiting(Instant::now()) },
             _ => Mode::Convert,
         };
         let s = Converted {

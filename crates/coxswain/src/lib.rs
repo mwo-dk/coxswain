@@ -608,8 +608,8 @@ pub enum Dialog {
     Viruses(Box<viruses::Found>),
     /// The git config, full screen (Alt+C).
     GitConfig(Box<git_config::Viewer>),
-    /// Convert `books` into `to`, or (`None`) pull calibre's image to view the book? `text` says
-    /// what it writes, which calibre runs and what a first run pulls.
+    /// Convert `books` into `to`? `text` says what it writes, which calibre runs and what a first
+    /// run pulls.
     Ebook { title: String, text: String, to: &'static str, books: Vec<PathBuf> },
     /// Find and replace across files (`replace`).
     Replace(Box<replace::Viewer>),
@@ -874,8 +874,8 @@ pub struct App {
     /// time, and the action that started it (which stops it); the question being worked out.
     media: Option<(Searchable, Action)>,
     media_plan: Option<mpsc::Receiver<MediaPlan>>,
-    /// calibre on its thread (`ebook`), one run at a time: converting books into a format, or
-    /// (`None`) making one's text for the viewer; and its question being worked out.
+    /// calibre on its thread (`ebook`), one run at a time, converting books into a format; and its
+    /// question being worked out.
     ebook: Option<(Searchable, &'static str, Vec<PathBuf>)>,
     ebook_plan: Option<mpsc::Receiver<ebook::EbookPlan>>,
     /// A plugin installed, removed or chosen in Settings: the search helper starts again once
@@ -2401,9 +2401,10 @@ impl App {
         match a {
             // The book shown, whatever is marked in the panel: its formats' menu takes the screen.
             coxswain_core::preview::AppAction::ConvertEbook => match file {
+                // The preview stays unless the format menu took the screen.
                 Some(book) => {
                     self.ebook_menu_for(vec![book]);
-                    true
+                    self.dialog.is_some()
                 }
                 None => false,
             },
@@ -2732,6 +2733,10 @@ impl App {
     /// is drawn by today's viewers, any other in blocks. A file its preview cannot read is said
     /// on the status line and shown as it is.
     fn door(&mut self, e: PathBuf, any: &str, offer: Offer) {
+        // A recording with its transcript: the transcript, as text, as before the blocks.
+        if coxswain_core::transcribe::is_speech(&e) && self.index.transcript(&e).is_some_and(|t| !t.text.is_empty()) {
+            return self.legacy_view(e, any);
+        }
         match Host::<Session>::open(Files::path(e.clone()), any, offer, std::time::Instant::now()) {
             Ok(host) if matches!(host.session(), Some(Session::Legacy(_))) => self.legacy_view(e, any),
             // Text, logs and bytes: the built-in viewer draws the session.

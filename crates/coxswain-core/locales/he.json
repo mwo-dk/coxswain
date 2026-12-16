@@ -5776,5 +5776,6 @@
  "propose.in_archive": "אי אפשר לשנות כאן קובץ שבתוך ארכיון",
  "preview.authors": "מחברים",
  "preview.chapter": "הפרק הראשון",
- "preview.book_text": "כל הטקסט"
+ "preview.book_text": "כל הטקסט",
+ "ebook.busy_already": "‏calibre כבר עובד על ספר אחר"
 }

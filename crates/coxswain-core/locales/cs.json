@@ -5779,5 +5779,6 @@
  "propose.in_archive": "Soubor v archivu zde nelze změnit",
  "preview.authors": "Autoři",
  "preview.chapter": "První kapitola",
- "preview.book_text": "Celý text"
+ "preview.book_text": "Celý text",
+ "ebook.busy_already": "calibre už pracuje na jiné knize"
 }

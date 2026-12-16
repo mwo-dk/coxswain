@@ -5681,5 +5681,6 @@
  "propose.in_archive": "Een bestand in een archief kan hier niet worden gewijzigd",
  "preview.authors": "Auteurs",
  "preview.chapter": "Eerste hoofdstuk",
- "preview.book_text": "De hele tekst"
+ "preview.book_text": "De hele tekst",
+ "ebook.busy_already": "calibre werkt al aan een ander boek"
 }

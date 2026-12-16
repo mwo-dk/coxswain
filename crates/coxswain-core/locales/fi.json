@@ -5681,5 +5681,6 @@
  "propose.in_archive": "Arkiston sisällä olevaa tiedostoa ei voi muuttaa täällä",
  "preview.authors": "Tekijät",
  "preview.chapter": "Ensimmäinen luku",
- "preview.book_text": "Koko teksti"
+ "preview.book_text": "Koko teksti",
+ "ebook.busy_already": "calibre käsittelee jo toista kirjaa"
 }

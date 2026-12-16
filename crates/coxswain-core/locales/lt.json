@@ -5776,5 +5776,6 @@
  "propose.in_archive": "Archyve esančio failo čia pakeisti negalima",
  "preview.authors": "Autoriai",
  "preview.chapter": "Pirmas skyrius",
- "preview.book_text": "Visas tekstas"
+ "preview.book_text": "Visas tekstas",
+ "ebook.busy_already": "calibre jau dirba su kita knyga"
 }

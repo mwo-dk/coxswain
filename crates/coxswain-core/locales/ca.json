@@ -5776,5 +5776,6 @@
  "propose.in_archive": "Un fitxer dins d’un arxiu no es pot canviar aquí",
  "preview.authors": "Autors",
  "preview.chapter": "Primer capítol",
- "preview.book_text": "Tot el text"
+ "preview.book_text": "Tot el text",
+ "ebook.busy_already": "calibre ja treballa en un altre llibre"
 }

@@ -5681,5 +5681,6 @@
  "propose.in_archive": "Ένα αρχείο μέσα σε συμπιεσμένο αρχείο δεν μπορεί να αλλάξει εδώ",
  "preview.authors": "Συγγραφείς",
  "preview.chapter": "Πρώτο κεφάλαιο",
- "preview.book_text": "Όλο το κείμενο"
+ "preview.book_text": "Όλο το κείμενο",
+ "ebook.busy_already": "Το calibre δουλεύει ήδη άλλο βιβλίο"
 }

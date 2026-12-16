@@ -416,8 +416,9 @@ impl Writer {
                 self.indent();
                 let mark = match self.lists.last_mut() {
                     Some(Some(n)) => {
-                        *n += 1;
-                        format!("{}. ", *n - 1)
+                        let at = *n;
+                        *n = n.saturating_add(1);
+                        format!("{at}. ")
                     }
                     _ => "• ".to_string(),
                 };

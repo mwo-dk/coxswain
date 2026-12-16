@@ -5776,5 +5776,6 @@
  "propose.in_archive": "Un file dentro un archivio non si può modificare qui",
  "preview.authors": "Autori",
  "preview.chapter": "Primo capitolo",
- "preview.book_text": "Tutto il testo"
+ "preview.book_text": "Tutto il testo",
+ "ebook.busy_already": "calibre sta già lavorando su un altro libro"
 }

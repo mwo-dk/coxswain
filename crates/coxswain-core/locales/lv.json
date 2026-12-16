@@ -5776,5 +5776,6 @@
  "propose.in_archive": "Arhīvā esošu failu šeit nevar mainīt",
  "preview.authors": "Autori",
  "preview.chapter": "Pirmā nodaļa",
- "preview.book_text": "Viss teksts"
+ "preview.book_text": "Viss teksts",
+ "ebook.busy_already": "calibre jau strādā ar citu grāmatu"
 }

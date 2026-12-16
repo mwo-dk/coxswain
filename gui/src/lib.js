@@ -261,6 +261,11 @@ const endingOfName = (name) => (name.includes(".") ? name.split(".").pop().toLow
 export const isMedia = (name) => MEDIA_TAKES.media.has(endingOfName(name));
 export const isEditable = (name) => MEDIA_TAKES.pictures.has(endingOfName(name));
 /** The media preview a kind gets its picture from (convert.rs `TOOLS`), for thumbnails. */
+/** The tool of each kind a program draws on the preview blocks (`preview::Converted`), for
+ *  *Preview with…*: the documents' converters are in `CONVERTER`. */
+export const BLOCKS_TOOL = { video_other: "ffmpeg", audio_other: "waveform", heif: "heif", magick: "imagemagick", raw: "raw", geo: "gdal", scad: "openscad", kicad: "kicad", ebook: "calibre" };
+/** The tool *Preview with…* sets for a kind, if any. */
+export const toolOf = (kind) => CONVERTER[kind]?.tool ?? BLOCKS_TOOL[kind];
 export const MEDIA_TOOL = { video: "ffmpeg", video_other: "ffmpeg", audio: "waveform", audio_other: "waveform", heif: "heif", magick: "imagemagick", raw: "raw", geo: "gdal", scad: "openscad", kicad: "kicad_thumb" };
 /** Geodata (`geo::endings`): the vector endings, a map by GDAL (a GPX file's drawn without
  *  it); TIFF is geodata only when GDAL finds it is a GeoTIFF. Set once the config has come. */

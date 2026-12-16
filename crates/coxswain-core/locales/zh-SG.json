@@ -5597,5 +5597,6 @@
  "propose.in_archive": "压缩文件内的文件无法在此更改",
  "preview.authors": "作者",
  "preview.chapter": "第一章",
- "preview.book_text": "全文"
+ "preview.book_text": "全文",
+ "ebook.busy_already": "calibre 正在处理另一本书"
 }

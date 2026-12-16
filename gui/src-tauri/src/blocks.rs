@@ -309,7 +309,9 @@ impl Out<'_, '_> {
             }
             Block::Buttons { buttons } => json!({
                 "type": "buttons",
-                "buttons": part(&a.buttons, buttons).iter().take(MAX_WHOLE).map(|b| json!({
+                // Only Coxswain's own previews ask the app to act (`AppAction`, ids `app:…`): a
+                // plugin's such button is not drawn.
+                "buttons": part(&a.buttons, buttons).iter().take(MAX_WHOLE).filter(|b| self.built_in || !self.text(&b.id).starts_with("app:")).map(|b| json!({
                     "id": self.text(&b.id), "label": self.text(&b.label), "key": usable(&self.text(&b.key), self.built_in), "enabled": b.enabled, "prompt": self.text(&b.prompt),
                     "value": self.text(&b.value), "tip": self.text(&b.tip),
                 })).collect::<Vec<_>>(),

@@ -5871,5 +5871,6 @@
  "propose.in_archive": "Файл в архіві тут змінити не можна",
  "preview.authors": "Автори",
  "preview.chapter": "Перший розділ",
- "preview.book_text": "Увесь текст"
+ "preview.book_text": "Увесь текст",
+ "ebook.busy_already": "calibre вже працює над іншою книгою"
 }

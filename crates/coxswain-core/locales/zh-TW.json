@@ -5597,5 +5597,6 @@
  "propose.in_archive": "壓縮檔內的檔案無法在此變更",
  "preview.authors": "作者",
  "preview.chapter": "第一章",
- "preview.book_text": "全文"
+ "preview.book_text": "全文",
+ "ebook.busy_already": "calibre 正忙著處理另一本書"
 }

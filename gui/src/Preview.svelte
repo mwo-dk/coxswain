@@ -813,6 +813,34 @@
   </div>
 {/snippet}
 
+<!-- Under a file in either arm: ffmpeg's, ImageMagick's, GDAL's, OpenSCAD's and KiCad's work on
+     it, and a recording's transcript. -->
+{#snippet workOnIt()}
+      {#if !e.is_dir && !inside && !pane.snapshot && !pane.package && (isMedia(e.name) || isEditable(e.name) || isScad(e.name) || isKicad(e.name) || kind === "geo" || kind === "gpx" || geoSource || geoTiff)}
+        <!-- ffmpeg's, ImageMagick's, GDAL's and OpenSCAD's work on it: offered under every video, song, photo, geodata and model. -->
+        {@const program = isKicad(e.name) ? 4 : isScad(e.name) ? 3 : kind === "geo" || kind === "gpx" || geoSource || geoTiff ? 2 : isEditable(e.name) ? 1 : 0}
+        {@const act = ["convert_media", "edit_pictures", "convert_geodata", "export_model", "export_kicad"][program]}
+        <p class="more"><button class="render" onclick={() => convertMedia(program, [e.path])}>{t(`action.${act}`)}</button>{#if ui.cfg.actions[act]?.[1]} <kbd>{ui.cfg.actions[act][1]}</kbd>{/if}</p>
+      {/if}
+      {#if e && !e.is_dir && isSpeech(e.name) && !pane.archive}
+        <!-- Its transcript, or Transcribe speech: done, under way, waiting, or given up. -->
+        <section class="transcript">
+          <h3>{t("whisper.transcript")}</h3>
+          {#if heard?.failed}
+            <p class="more err">{t("whisper.failed", { why: heard.text })}</p>
+          {:else if heard && !heard.finished}
+            <p class="more">{heard.place ? t("whisper.waiting", { n: heard.place }) : t("whisper.so_far", { time: clock(heard.done) })}</p>
+          {/if}
+          {#if heard?.text && !heard.failed}
+            <pre class="transcript-text">{heard.text}</pre>
+          {/if}
+          {#if !heard || heard.failed}
+            <p class="more"><button class="render" onclick={() => transcribe([e.path])}>{t("action.transcribe")}</button> <kbd>{ui.cfg.actions.transcribe?.[1] ?? ""}</kbd></p>
+          {/if}
+        </section>
+      {/if}
+{/snippet}
+
 <!-- Closes the preview, as Esc does. -->
 {#snippet closer()}
   <button class="close" title={t("preview.close", { key: "Esc" })} aria-label={t("preview.close", { key: "Esc" })} onclick={() => (ui.showPreview = false)}>×</button>
@@ -892,6 +920,7 @@
         <!-- Nothing plays a tracker module here: its program does, as Enter opens it. -->
         {#if kind === "tracker"}<p class="more">{t("preview.tracker", { key: ui.cfg.actions.open?.[1] ?? "Enter" })}</p>{/if}
         {#key opened.id}<Blocks {opened} onlocked={() => (lockedAt = raw.path)} title={e.name} />{/key}
+        {@render workOnIt()}
         <!-- The sessions leave a file's facts (EXIF, tags, an image's config) to the app here. -->
         {#if facts.length && kind !== "netron"}<dl class="facts extra">{#each facts as [k, v], i (i)}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>{/if}
       {:else}
@@ -1188,29 +1217,7 @@
           {/if}
         </dl>
       {/if}
-      {#if !e.is_dir && !inside && !pane.snapshot && !pane.package && (isMedia(e.name) || isEditable(e.name) || isScad(e.name) || isKicad(e.name) || kind === "geo" || kind === "gpx" || geoSource || geoTiff)}
-        <!-- ffmpeg's, ImageMagick's, GDAL's and OpenSCAD's work on it: offered under every video, song, photo, geodata and model. -->
-        {@const program = isKicad(e.name) ? 4 : isScad(e.name) ? 3 : kind === "geo" || kind === "gpx" || geoSource || geoTiff ? 2 : isEditable(e.name) ? 1 : 0}
-        {@const act = ["convert_media", "edit_pictures", "convert_geodata", "export_model", "export_kicad"][program]}
-        <p class="more"><button class="render" onclick={() => convertMedia(program, [e.path])}>{t(`action.${act}`)}</button>{#if ui.cfg.actions[act]?.[1]} <kbd>{ui.cfg.actions[act][1]}</kbd>{/if}</p>
-      {/if}
-      {#if e && !e.is_dir && isSpeech(e.name) && !pane.archive}
-        <!-- Its transcript, or Transcribe speech: done, under way, waiting, or given up. -->
-        <section class="transcript">
-          <h3>{t("whisper.transcript")}</h3>
-          {#if heard?.failed}
-            <p class="more err">{t("whisper.failed", { why: heard.text })}</p>
-          {:else if heard && !heard.finished}
-            <p class="more">{heard.place ? t("whisper.waiting", { n: heard.place }) : t("whisper.so_far", { time: clock(heard.done) })}</p>
-          {/if}
-          {#if heard?.text && !heard.failed}
-            <pre class="transcript-text">{heard.text}</pre>
-          {/if}
-          {#if !heard || heard.failed}
-            <p class="more"><button class="render" onclick={() => transcribe([e.path])}>{t("action.transcribe")}</button> <kbd>{ui.cfg.actions.transcribe?.[1] ?? ""}</kbd></p>
-          {/if}
-        </section>
-      {/if}
+      {@render workOnIt()}
       {#if facts.length && kind !== "netron" && !(kind === "text" && !html && binary)}
         <dl class="facts extra">
           {#each facts as [k, v], i (i)}<dt>{k}</dt><dd>{v}</dd>{/each}
