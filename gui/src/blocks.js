@@ -121,9 +121,14 @@ export function webLink(l) {
   if (mail) {
     // Plain addresses only (no `%2C` that the mail program reads as one more), and no query
     // that adds recipients or attachments the host line would not show.
-    const [to, query = ""] = href.slice("mailto:".length).split("?");
+    // Split at the first `?` only, and refuse a second one, so what is checked is what the mail
+    // program reads.
+    const rest = href.slice("mailto:".length);
+    const q = rest.indexOf("?");
+    const to = q < 0 ? rest : rest.slice(0, q);
+    const query = q < 0 ? "" : rest.slice(q + 1);
     const keys = [...new URLSearchParams(query).keys()];
-    if (u.hash || to.length > 253 || !/^[\w.+-]+@[\w.-]+(,[\w.+-]+@[\w.-]+)*$/.test(to) || !keys.every((k) => /^(subject|body)$/i.test(k)))
+    if (u.hash || query.includes("?") || to.length > 253 || !/^[\w.+-]+@[\w.-]+(,[\w.+-]+@[\w.-]+)*$/.test(to) || !keys.every((k) => /^(subject|body)$/i.test(k)))
       return null;
     host = to;
   }
