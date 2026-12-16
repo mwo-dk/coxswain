@@ -150,7 +150,7 @@ Its libraries are left out of the program with it, and with them what else uses 
 | `documents` | pdf-extract, mail-parser, cfb | mammoth, Asciidoctor.js | Find, Ask and *Make searchable* read no PDF, mail or Outlook message; a `.mbox` no longer opens like a folder |
 | `office` | | pptx-to-html, JSZip | |
 | `diagrams` | | Mermaid, Viz.js, draw.io's viewer | Mermaid blocks in Markdown stay code |
-| `data` | parquet; in the desktop app x509-parser, plist | hyparquet | |
+| `data` | parquet, x509-parser, plist | hyparquet | |
 | `media` | lofty; in the desktop app kamadak-exif | | Transcribe does not know a recording's length beforehand |
 | `old_formats` | jxl-oxide, `image`'s old formats | | Compare shows no TIFF or other old picture side by side |
 | `neural_networks` | | Netron | |

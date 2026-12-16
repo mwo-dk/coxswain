@@ -616,7 +616,7 @@ impl Preview for Archive {
                 FIELDS => {
                     let start = out.pairs.len() as u32;
                     out.pairs.extend(self.fields.iter().map(|(k, v)| (k.as_str().into(), v.as_str().into())));
-                    out.block(FIELDS, 0, Block::Fields { pairs: start..out.pairs.len() as u32 });
+                    out.block(FIELDS, 0, Block::Fields { pairs: start..out.pairs.len() as u32, roles: 0..0 });
                 }
                 NOTE => {
                     let start = out.lines.len() as u32;

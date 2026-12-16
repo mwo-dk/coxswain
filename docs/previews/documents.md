@@ -29,7 +29,8 @@ one without starting the program it belongs to.
 
 | Key | Desktop app | Terminal app |
 |---|---|---|
-| **Space** / **F3** | Shows or hides the pane | **F3** opens a PDF's pages full screen ([PDFs in the terminal app](#pdfs-in-the-terminal-app)); other documents in the built-in viewer, an `.epub` as its text |
+| **Space** / **F3** | Shows or hides the pane | **F3** opens the document's preview full screen, in [blocks](blocks.md); a PDF its pages ([PDFs in the terminal app](#pdfs-in-the-terminal-app)) |
+| **Tab** | Moves through the preview's parts | The same; to the *Source* (or *Bytes*) tab too |
 | **Enter** | Opens the file in its program | The same |
 
 ## Formats
@@ -40,28 +41,29 @@ one without starting the program it belongs to.
 | `.docx` | Headings, paragraphs, lists, tables and embedded pictures | [mammoth](https://github.com/mwilliamson/mammoth.js) |
 | `.epub` | The book's title and its first chapter with real text (covers and title pages are skipped), its first megabyte | Read in Rust |
 | `.ipynb` | Markdown cells, highlighted code with its `In [n]` number, and outputs: text, errors, tables, PNG and SVG plots | marked, highlight.js |
-| `.msg`, `.mbox` | An Outlook message as an `.eml` is shown; a mailbox lists its messages and opens like a folder of them | Built in: [Old pictures and files](old-formats.md#outlook-messages) |
-| `.eml` | *Subject*, *From*, *To*, *Date*, *Attachments* with sizes, and the text of the message: every text part, HTML made plain, and of a plain and an HTML form the one a mail program shows, as the search reads it | Read in Rust, with [mail-parser](https://crates.io/crates/mail-parser) for the headers |
+| `.msg`, `.mbox` | An Outlook message as an `.eml` is: *Subject*, *From*, *To*, *Date*, its text and a table of its attachments; a mailbox lists its messages and opens like a folder of them | Built in: [Old pictures and files](old-formats.md#outlook-messages) |
+| `.eml` | *Subject*, *From*, *To*, *Date*, the text of the message (every text part, HTML made plain, and of a plain and an HTML form the one a mail program shows, as the search reads it) and a table of its attachments with their sizes | Read in Rust, with [mail-parser](https://crates.io/crates/mail-parser) for the headers |
 | `.adoc`, `.asciidoc` | Headings, lists, tables, admonitions, table of contents; diagram blocks (`[plantuml]`, `[d2]`, `[mermaid]` …) drawn ([Diagrams in the document](../files/asciidoc-pdf.md#diagrams-in-the-document)); **Build PDF** above it ([Build PDF of AsciiDoc](../files/asciidoc-pdf.md)) | [Asciidoctor.js](https://asciidoctor.org/), in secure mode (no file includes) |
-| `.rst`, `.rest` | reStructuredText as HTML | pandoc, installed or in a container ([Previews made by tools](tools.md)) |
+| `.rst`, `.rest` | reStructuredText as a page: in the documents' viewer (desktop app), as lines of styled text (terminal app) | pandoc, installed or in a container ([Previews made by tools](tools.md)) |
 | `.typ` | The PDF Typst builds ([Typst](#typst)) | `typst`, installed or in its container |
 | `.ps`, `.eps` | The PDF Ghostscript makes of it ([PostScript and XPS](#postscript-and-xps)) | Ghostscript (`gs`), installed or in a container |
 | `.xps`, `.oxps` | The PDF GhostXPS makes of it | `gxps`, installed (no image has it) |
-| `.ics` | The events: title, start and end, place, description | Built in |
-| `.vcf` | The cards: name, title, organisation, e-mail, phone | Built in |
+| `.ics` | A table of the events: *Title*, *Starts*, *Ends*, *Where*, *Note* | Built in |
+| `.vcf` | A table of the cards: *Name*, *Organisation* (title, organisation), *E-mail*, *Phone* | Built in |
 
 Other document formats have their own pages: [HTML pages](html.md), [PowerPoint and older
 Office files](office.md) (`.doc`, `.odt`, `.rtf` go through LibreOffice), and
 [LaTeX](latex.md).
 
+<!-- screenshot: gui-previews-data.png: the same four previews retaken on the preview blocks: the e-mail's fields, its text and the attachments table -->
 ![A YAML tree, a SQLite database, a certificate and an e-mail with its subject, sender, recipients, date and attachment](../screenshots/gui-previews-data.png)
 *The e-mail preview (right): the header facts, the attachment with its size, then the text.*
 
 ## Typst
 
 A `.typ` file is built into a PDF the moment it is shown (Typst takes a fraction of a second),
-and shown in the PDF viewer, as a [LaTeX](latex.md) document is. The engine buttons above it
-choose the installed **typst** or **podman typst:latest**; the first container run waits for a
+and shown in the PDF viewer, as a [LaTeX](latex.md) document is. *Render with* above it
+chooses the installed **typst** or **podman typst:latest**; the first container run waits for a
 click on **Build PDF**, which says *First run pulls ghcr.io/typst/typst:latest (about 29 MB)*.
 
 - **What it sees:** `--root` is the git repository the file is in, else its own folder, so
@@ -106,20 +108,28 @@ page the size of its bounding box (`-dEPSCrop`).
 
 ## What you see
 
+Word documents, notebooks, AsciiDoc and pandoc's pages are drawn in the desktop app by the
+documents' viewer, in a [sealed web view](safety.md#sealed-web-views): no script of the file
+runs, nothing is fetched from the web, and a web address you click shows its whole address and
+asks *Open this address in your browser?* first.
+
 - **PDF:** the viewer's toolbar above the page, opened at page width, and above it a
   **Make PDF searchable** button with its key. On a PDF with no text on its pages (a scan) the
   line before the button says *No text in this PDF: it looks like a scan. Make it searchable,
   and Find reads its words.* ([Make PDF searchable](../files/searchable-pdf.md)).
-- **Typst, PostScript, XPS:** the engine buttons, then the PDF. With neither the program nor a
+- **Typst, PostScript, XPS:** *Render with*, then the PDF. With neither the program nor a
   container: *Install gs, or install podman or docker and pull its image (310 MB).*, the line
   that installs it with **Copy**, and
   **Settings → Previews** ([Installing what is missing](tools.md#installing-what-is-missing)).
-- **EPUB:** the book's title as a heading, then the chapter's text.
+- **EPUB:** the book's title, then two tabs: *First chapter* (the first chapter with real text, drawn
+  with its headings, lists and links) and *All the text* (every chapter, as search reads it).
 - **Notebook:** each code cell with *In [n]* beside it and its output under it.
-- **E-mail:** a list of facts, then the plain text of the message (the first 200,000
-  characters).
-- **Calendar:** one card per event, *No events* for an empty file; **Contacts:** one card per
-  person, *(no name)* where the card has none, *No contacts* for an empty file.
+- **E-mail:** a list of facts, the plain text of the message (the first 200,000 characters),
+  and a table of its attachments, name and size.
+- **Calendar:** a table, one row per event, *No events* for an empty file; **Contacts:** a
+  table, one row per person, *(no name)* where the card has none, *No contacts* for an empty
+  file. **Rendered / Source** at the top right switches to the file's text in the desktop app;
+  the terminal app has a *Source* tab.
 - A Word document or notebook over 25 MB says *Too large to preview*.
 
 ## Settings and config.toml
@@ -169,14 +179,23 @@ action menu on the file ([Make PDF searchable](../files/searchable-pdf.md)).
 
 ### Other documents
 
-There is no preview pane. **Enter** opens the document in its
-program; **F3** opens it in the built-in viewer, which is useful for `.eml`, `.ics`, `.vcf` and
-`.rst`, which are text; an `.adoc` document it shows as readable text, formatted (headings
-underlined, lists with bullets, links as their text), and *Build PDF of AsciiDoc* in the action
-menu makes its PDF ([Build PDF of AsciiDoc](../files/asciidoc-pdf.md#in-the-terminal-app)). An
-`.epub` it shows as text, as search reads it: the title and authors, then every chapter in
-reading order (the first 4 MB of text). Their contents are searchable in both apps:
-[Documents search reads](../search/documents.md).
+**F3** opens the document's preview full screen, made of [blocks](blocks.md); **Tab** moves
+between its parts and **Esc** closes it. **Enter** in the panel opens the document in its
+program.
+
+| File | What **F3** shows |
+|---|---|
+| `.docx` | Its text, then a *Bytes* tab with the file as hex |
+| `.ipynb` | Its cells as text (code and outputs), then a *Source* tab with the JSON |
+| `.adoc` | Readable text (headings underlined, lists with bullets, links as their text) with **Build PDF** above it, then a *Source* tab |
+| `.eml`, `.msg` | *Subject*, *From*, *To*, *Date*, the text, a table of attachments |
+| `.epub` | The title, the *First chapter* and *All the text* tabs |
+| `.ics`, `.vcf` | The table of events or cards, then a *Source* tab |
+| `.rst` | pandoc's page as lines of styled text (headings, lists, tables, links) |
+| `.typ`, `.ps`, `.eps`, `.xps` | The engine to *Render with*, then the PDF's text a page at a time (`‹ Page 1 of 3 ›`, **←** and **→**) |
+
+A link in the text opens, after you are asked, in your browser. The contents are searchable in
+both apps: [Documents search reads](../search/documents.md).
 
 ## Questions
 
@@ -224,13 +243,20 @@ for `[preview.images] libreoffice`. See [PowerPoint and Office](office.md).
 
 #### Do plots in a notebook show?
 
-Yes: PNG and SVG outputs are shown, as are HTML outputs such as pandas tables (cleaned first).
-Interactive outputs that need JavaScript (widgets, Plotly) do not run.
+In the desktop app, yes: PNG and SVG outputs are shown, as are HTML outputs such as pandas
+tables (cleaned first). Interactive outputs that need JavaScript (widgets, Plotly) do not run.
+The terminal app shows a cell's text outputs.
 
 #### Can I open an attachment from the e-mail preview?
 
-No, the preview lists attachments with their sizes only. Open the `.eml` with **Enter** in your
-mail program to save one.
+No, the preview's table lists attachments with their sizes only. Open the `.eml` with
+**Enter** in your mail program to save one.
+
+#### Why does F3 in the terminal app show a PostScript file's text and not its pages?
+
+A terminal draws characters. The preview makes the PDF as the desktop app does and shows its
+text a page at a time; **←** and **→** turn the pages. Press **Enter** to open the PDF's
+original in its program.
 
 #### Why are a PDF's pages coarse in the terminal app?
 

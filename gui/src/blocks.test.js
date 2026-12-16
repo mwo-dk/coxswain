@@ -41,7 +41,7 @@ test("keys follow the focused block, as in the terminal app", () => {
 });
 
 test("only web addresses open in the browser; symbols and marks", () => {
-  assert.ok(isWeb("https://example.org/a?b"));
+  assert.ok(isWeb("https://example.org/a?b") && isWeb("mailto:crew@example.org"));
   assert.ok(!isWeb("javascript:alert(1)") && !isWeb("file:///etc/passwd") && !isWeb("#chapter-2") && !isWeb("https://a b"));
   assert.deepEqual(symbol("chess:wN"), { text: "♘", cls: "piece", src: "vendor/chess-pieces/wN.svg" });
   assert.deepEqual(symbol("go:b").text, "●");

@@ -1,0 +1,114 @@
+/* The documents' viewer, in the theme the app's page sends (its CSS variables, `docs.js`). */
+:root {
+  color-scheme: light dark;
+}
+html,
+body {
+  margin: 0;
+  background: var(--panel-bg, Canvas);
+  color: var(--panel-fg, CanvasText);
+  font-family: var(--font, sans-serif), var(--scripts, sans-serif);
+}
+main {
+  padding: 4px 8px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+main.page {
+  padding: 0;
+  line-height: normal;
+}
+.wait,
+.error {
+  color: var(--hidden-fg, GrayText);
+}
+.error {
+  color: var(--git-deleted-fg, red);
+  white-space: pre-wrap;
+}
+.markdown pre,
+.markdown code {
+  font-family: var(--mono-font, monospace), var(--scripts, monospace);
+  background: var(--dialog-input-bg, transparent);
+  border-radius: var(--r-sm, 2px);
+}
+.markdown pre {
+  padding: 8px;
+  overflow: auto;
+}
+.markdown a {
+  color: var(--accent-bg, LinkText);
+}
+.markdown img {
+  max-width: 100%;
+}
+.markdown table {
+  border-collapse: collapse;
+}
+.markdown td,
+.markdown th {
+  border: 1px solid var(--border-fg, GrayText);
+  padding: 2px 6px;
+}
+.diagram {
+  display: grid;
+  place-items: center;
+  margin: 10px 0;
+  padding: 10px;
+  background: color-mix(in srgb, var(--dialog-input-bg, transparent) 60%, transparent);
+  border-radius: var(--r, 4px);
+}
+.diagram svg,
+.diagram img {
+  max-width: 100%;
+  height: auto;
+}
+.markdown .diagram svg {
+  max-height: 360px;
+}
+.diagram-error,
+.err {
+  color: var(--git-deleted-fg, red);
+  white-space: pre-wrap;
+}
+.cell {
+  margin: 8px 0;
+}
+.prompt {
+  font-family: var(--mono-font, monospace), var(--scripts, monospace);
+  font-size: 0.8em;
+  color: var(--hidden-fg, GrayText);
+}
+.notebook pre {
+  white-space: pre-wrap;
+}
+.out {
+  margin: 4px 0 10px;
+  max-width: 100%;
+  font-family: var(--mono-font, monospace), var(--scripts, monospace);
+  font-size: 0.9em;
+}
+.slides {
+  display: grid;
+  gap: 10px;
+}
+.slide {
+  background: #fff;
+  color: #000;
+  box-shadow: 0 0 0 1px var(--border-fg, GrayText);
+  overflow: hidden;
+  contain: paint;
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-built_in { color: var(--symlink-fg); }
+.hljs-string,
+.hljs-attr { color: var(--git-added-fg); }
+.hljs-number,
+.hljs-literal { color: var(--search-hit-fg); }
+.hljs-comment { color: var(--hidden-fg); font-style: italic; }
+.hljs-title,
+.hljs-function { color: var(--directory-fg); }
+.hljs-type,
+.hljs-class { color: var(--git-modified-fg); }
+.hljs-meta { color: var(--git-renamed-fg); }

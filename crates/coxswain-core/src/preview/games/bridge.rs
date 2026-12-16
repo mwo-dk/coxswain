@@ -161,7 +161,7 @@ impl Games {
         let side = out.block(super::SIDE, 0, Block::Split { across: false, children: 0..0, shares: 0..0 });
         let pairs = out.pairs.len() as u32;
         out.pairs.extend(d.game.tags.iter().map(|(k, v)| (Text::Borrowed(k.as_str()), Text::Borrowed(v.as_str()))));
-        let header = out.block(HEADER, 0, Block::Fields { pairs: pairs..out.pairs.len() as u32 });
+        let header = out.block(HEADER, 0, Block::Fields { pairs: pairs..out.pairs.len() as u32, roles: 0..0 });
         let moves = out.block(MOVES, self.line_rev, Block::Timeline { steps: Count::Exact(d.steps()), current: d.step as u64 });
         let first = out.line([Span { text: Text::Borrowed(&d.about), ..Span::default() }]);
         out.line([Span { text: Text::Borrowed(&d.won), ..Span::default() }]);

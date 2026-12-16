@@ -7,7 +7,7 @@
   // come from a plugin: it is drawn as text, never as HTML.
   import { onDestroy, tick, untrack } from "svelte";
   import { invoke, keyString } from "./lib.js";
-  import { ui, tab, item, otherTab, showInTab, focusPane, refreshUndo, reloadAll, convertEbook } from "./app.svelte.js";
+  import { ui, tab, item, otherTab, showInTab, focusPane, refreshUndo, reloadAll, convertEbook, makeExport } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
   import { buttonFor, buttonsOf, keyAct, isWeb, symbol, store, boardOf, dropTiles, pickStart } from "./blocks.js";
   import Block from "./Block.svelte";
@@ -217,9 +217,10 @@
   }
 
   /** `settings:<section>` opens Settings there; `copy:<text>` puts the text on the clipboard;
-   *  `convert_ebook` asks Convert e-book's question for the book shown. */
+   *  `convert_ebook` and `adoc_pdf` ask Convert e-book's or Build PDF's question for the file shown. */
   async function appAction(what) {
     if (what === "convert_ebook") convertEbook([opened.path]);
+    else if (what === "adoc_pdf") makeExport(true, "adoc_pdf", [opened.path]);
     else if (what.startsWith("settings:")) ui.modal = { kind: "settings", section: what.slice(9) };
     else if (what.startsWith("copy:")) {
       try {

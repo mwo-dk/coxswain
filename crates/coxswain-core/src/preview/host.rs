@@ -158,6 +158,8 @@ impl<P: Preview> Host<P> {
         let session = self.session.as_ref()?;
         let mut out = std::mem::take(&mut self.arena).recycle();
         session.view(&mut out);
+        #[cfg(test)]
+        children_come_later(&out);
         let r = draw(&out);
         // The view's state becomes the host's; the old buffer goes back into the arena. A state
         // over the limit is not kept: a reopen then starts afresh.
@@ -313,6 +315,12 @@ impl<P: Preview> Host<P> {
     fn answer(&mut self, r: Result<Next, Error>, reopened: bool) -> Result<Next, Error> {
         let r = match self.capped(r) {
             Ok(Next::Same) if reopened => Ok(Next::View),
+            // A new kind of view only when the app offered it; the apps then draw a view.
+            Ok(Next::Switch(k)) if self.offer.kinds.contains(&k) => {
+                self.chosen = k;
+                Ok(Next::View)
+            }
+            Ok(Next::Switch(_)) => Err(Error::Failed("a kind of view the app did not offer".into())),
             r => r,
         };
         if let Ok(Next::Propose(_) | Next::PickFile(_)) = r {
@@ -331,6 +339,18 @@ impl<P: Preview> Host<P> {
             self.stop = Some(Stop::Capped(why.clone()));
         }
         r
+    }
+}
+
+/// The apps draw a container's children only from later blocks: every session's tests hold its
+/// views to it.
+#[cfg(test)]
+fn children_come_later(a: &Arena<'_>) {
+    for (i, b) in a.blocks.iter().enumerate() {
+        if let super::Block::Tabs { children, .. } | super::Block::Split { children, .. } = &b.block {
+            let kids = a.children.get(children.start as usize..children.end as usize).unwrap_or_default();
+            assert!(kids.iter().all(|&c| c as usize > i), "block {i}'s children {kids:?} come before it: {:?}", a.blocks);
+        }
     }
 }
 
@@ -389,6 +409,8 @@ mod tests {
                     self.again = true;
                     return Ok(Next::Propose(super::super::Proposal { summary: "a line".into(), change: super::super::Change::Append(1) }));
                 }
+                Event::Press("web", _) => return Ok(Next::Switch(Kind::Web)),
+                Event::Press("blocks", _) => return Ok(Next::Switch(Kind::Blocks)),
                 _ => return Ok(Next::Same),
             }
             Ok(Next::View)
@@ -639,5 +661,22 @@ mod tests {
             Err(Error::Stopped)
         ));
         assert_eq!(h.stopped(), Some(&Stop::Idle));
+    }
+
+    /// A session switches to the other kind of view only when the app offered it.
+    #[test]
+    fn a_switch_takes_an_offered_kind_only() {
+        let t0 = Instant::now();
+        let mut d = Host::<Steps>::open(Files::default(), "steps", Offer::desktop("en-GB", 800, 600), t0).unwrap();
+        assert_eq!(d.view_kind(), Kind::Blocks);
+        assert_eq!(d.event(Event::Press("web", None), t0).unwrap(), Next::View);
+        assert_eq!(d.view_kind(), Kind::Web);
+        assert_eq!(d.event(Event::Press("blocks", None), t0).unwrap(), Next::View);
+        assert_eq!(d.view_kind(), Kind::Blocks);
+        // The terminal app draws no web view: refused, the view kept.
+        let mut t = host(t0);
+        assert!(matches!(t.event(Event::Press("web", None), t0), Err(Error::Failed(_))));
+        assert_eq!(t.view_kind(), Kind::Blocks);
+        assert_eq!(current(&mut t), Some(0));
     }
 }

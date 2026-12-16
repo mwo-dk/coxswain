@@ -9,8 +9,9 @@
   import { invoke } from "./lib.js";
 
   /** `viewer`: "netron" or "drawio"; `path`, `dir`: the file it is served (`sealed_open`).
+   *  `open`: instead, how the view is opened (a preview session's `web` block, `preview_web`).
    *  `onmessage(data, reply)`: a message from the frame. `failed(error)`: the view did not open. */
-  let { viewer, path = null, dir = false, title, onmessage, failed, token = $bindable(null) } = $props();
+  let { viewer = "", path = null, dir = false, open = null, title, onmessage, failed, token = $bindable(null) } = $props();
 
   let frame = $state();
   let url = $state("");
@@ -20,7 +21,7 @@
   // One session for the life of the frame: a new file is a new frame ({#key} at the caller).
   onMount(() => {
     let closed = false;
-    invoke("sealed_open", { viewer, path, dir }).then(
+    (open ? open() : invoke("sealed_open", { viewer, path, dir })).then(
       (o) => {
         if (closed) return void invoke("sealed_close", { token: o.token });
         token = o.token;

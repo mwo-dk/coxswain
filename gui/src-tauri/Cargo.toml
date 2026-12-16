@@ -21,8 +21,6 @@ notify = "8"
 rusqlite = { version = "0.43.0", features = ["bundled", "hooks"] }
 kamadak-exif = { version = "0.6.1", optional = true }
 lofty = { version = "0.25.4", optional = true }
-x509-parser = { version = "0.18.1", optional = true }
-plist = { version = "1.10.1", optional = true }
 toml_edit = "0.25.15"
 # The sealed web views' session tokens.
 getrandom = "0.4"
@@ -44,7 +42,7 @@ html = ["coxswain-core/html"]
 diagrams = ["coxswain-core/diagrams"]
 openscad = ["coxswain-core/openscad"]
 kicad = ["coxswain-core/kicad"]
-data = ["coxswain-core/data", "dep:x509-parser", "dep:plist"]
+data = ["coxswain-core/data"]
 media = ["coxswain-core/media", "dep:kamadak-exif", "dep:lofty"]
 old_formats = ["coxswain-core/old_formats"]
 geodata = ["coxswain-core/geodata"]

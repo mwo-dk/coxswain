@@ -13,27 +13,10 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 pub(crate) use coxswain_core::convert::{cache_dir, cache_name, previews_dir, USED};
-use coxswain_core::convert::{last_lines, made, Converted, Engine};
+use coxswain_core::convert::{last_lines, made};
 use coxswain_core::tools::container_runtime as runtime;
 
 type Res<T> = Result<T, String>;
-
-/// The ways `tool` can run here, in the order of preference; the first available one is the
-/// default.
-#[tauri::command]
-pub async fn preview_engines(tool: String, ctx: tauri::State<'_, crate::Ctx>) -> Res<Vec<Engine>> {
-    let cfg = ctx.cfg().preview.clone();
-    tauri::async_runtime::spawn_blocking(move || coxswain_core::convert::engines(&cfg, &tool)).await.map_err(|e| e.to_string())
-}
-
-/// Render `path` with `tool` using `engine` (an id from `preview_engines`). With `cached_only`,
-/// returns the earlier result if there is one and does nothing otherwise.
-#[tauri::command]
-pub async fn convert(path: PathBuf, tool: String, engine: String, cached_only: bool, ctx: tauri::State<'_, crate::Ctx>) -> Res<Option<Converted>> {
-    crate::here(&path)?;
-    let cfg = ctx.cfg().preview.clone();
-    tauri::async_runtime::spawn_blocking(move || coxswain_core::convert::convert(&cfg, &path, &tool, &engine, cached_only)).await.map_err(|e| e.to_string())?
-}
 
 /// While the app runs: once an hour, the pulled images are updated when
 /// `[preview] image_updates` says a round is due, and those no preview used for 90 days are
@@ -156,11 +139,12 @@ pub async fn preview_tools(ctx: tauri::State<'_, crate::Ctx>) -> Res<Tools> {
     .map_err(|e| e.to_string())
 }
 
-/// *Preview with…*: the row of the kind `tool` belongs to.
+/// *Preview with…*: the row of the kind the file at `path` is shown by (`preview_tools::for_path`,
+/// as in the terminal app).
 #[tauri::command]
-pub async fn preview_with(tool: String, ctx: tauri::State<'_, crate::Ctx>) -> Res<coxswain_core::preview_tools::Row> {
+pub async fn preview_with(path: PathBuf, ctx: tauri::State<'_, crate::Ctx>) -> Res<coxswain_core::preview_tools::Row> {
     let cfg = ctx.cfg().preview.clone();
-    tauri::async_runtime::spawn_blocking(move || coxswain_core::preview_tools::row_of(&cfg, &tool).ok_or_else(|| t!("ptools.none_here"))).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || coxswain_core::preview_tools::for_path(&path).and_then(|k| coxswain_core::preview_tools::row_of(&cfg, k.id)).ok_or_else(|| t!("ptools.none_here"))).await.map_err(|e| e.to_string())?
 }
 
 /// *Try*: the sample of `kind`, written into the cache, for the preview to show.
@@ -210,12 +194,6 @@ pub async fn remove_image(image: String, ctx: tauri::State<'_, crate::Ctx>) -> R
 #[tauri::command]
 pub fn pull_stop(image: String) {
     coxswain_core::images::stop_pull(&image);
-}
-
-/// The latest progress line of every pull under way, by image.
-#[tauri::command]
-pub fn pull_progress() -> BTreeMap<String, String> {
-    coxswain_core::images::pulling()
 }
 
 /// *Make PDF searchable* (`coxswain_core::searchable`): what it would do with `paths`, for the
@@ -665,44 +643,3 @@ pub async fn drawio_thumbnail(path: PathBuf, ctx: tauri::State<'_, crate::Ctx>) 
     .map_err(|e| e.to_string())?
 }
 
-/// An AsciiDoc document for the preview: its diagram blocks (`export::blocks`) each made a
-/// placeholder the preview draws into, and the blocks themselves.
-#[derive(Serialize)]
-pub struct AdocPrepared {
-    source: String,
-    blocks: Vec<coxswain_core::export::Block>,
-}
-
-#[tauri::command]
-pub fn adoc_blocks(text: String) -> AdocPrepared {
-    let (source, blocks) = coxswain_core::export::with_placeholders(&text);
-    AdocPrepared { source, blocks }
-}
-
-/// A diagram of an AsciiDoc document as SVG, drawn here by its program, installed or in an
-/// image already pulled (`export::diagram_svg`), and kept in the previews cache; what was
-/// missing when it could not be drawn. The preview shows it as a picture (a data URI).
-#[tauri::command]
-pub async fn adoc_diagram(kind: String, text: String, ctx: tauri::State<'_, crate::Ctx>) -> Res<String> {
-    let cfg = ctx.cfg().preview.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        ("adoc-diagram", &kind, &text).hash(&mut h);
-        let dir = previews_dir()?.join(format!("{:016x}", h.finish()));
-        let svg = dir.join("diagram.svg");
-        coxswain_core::spill::used(&dir);
-        if !coxswain_core::spill::half_made(&dir)
-            && let Ok(kept) = std::fs::read_to_string(&svg)
-        {
-            return Ok(kept);
-        }
-        let drawn = coxswain_core::export::diagram_svg(&cfg, &kind, &text)?;
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        coxswain_core::spill::begin(&dir);
-        std::fs::write(&svg, &drawn).map_err(|e| e.to_string())?;
-        coxswain_core::spill::whole(&dir);
-        Ok(drawn)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}

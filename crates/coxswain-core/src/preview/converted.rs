@@ -19,7 +19,6 @@
 //! when its image must be pulled first. The terminal app gets the file's facts as `fields`, and
 //! a tab with what its viewer showed before (the source of a text file, else its bytes).
 
-use std::collections::HashMap;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -36,7 +35,17 @@ use crate::convert::{self, Converted as Made, Engine};
 use crate::t;
 
 /// The kinds this session shows (`viewers::detect_any`).
-pub const KINDS: &[&str] = &["video", "audio", "video_other", "audio_other", "heif", "raw", "magick", "geo", "kicad", "scad", "ebook"];
+pub const KINDS: &[&str] = &[
+    "video", "audio", "video_other", "audio_other", "heif", "raw", "magick", "geo", "kicad", "scad", "ebook", "latex", "office", "typst", "postscript", "xps",
+    "plantuml", "d2", "ditaa", "svgbob", "pikchr", "nomnoml", "wavedrom", "vega", "vegalite", "dbml", "erd", "bytefield", "rst", "duckdb",
+];
+
+/// Slide decks: their slides show at once (the desktop app's documents viewer draws them, the
+/// terminal app their text), until LibreOffice's PDF is made.
+const DECKS: &[&str] = &["pptx", "pptm", "ppsx", "potx"];
+
+/// The most bytes of a PDF a program made whose text the terminal app shows a page at a time.
+const MOST_PDF: u64 = 256 * 1024 * 1024;
 
 /// The most bytes of a book's text shown (as the search reads it).
 const MOST_BOOK: u64 = 64 * 1024 * 1024;
@@ -71,6 +80,15 @@ const OTHER: u32 = 14;
 const SPLIT: u32 = 15;
 const TABS: u32 = 16;
 const PARTS: u32 = 17;
+const HTML: u32 = 18;
+const TABLE: u32 = 19;
+const PAGER: u32 = 20;
+const SLIDES: u32 = 21;
+const WEB: u32 = 22;
+/// A page's text block in the PDF pager: this plus the page's number.
+const PAGE0: u32 = 1_000;
+/// A slide's text block in the slides' pager: this plus the slide's number.
+const SLIDE0: u32 = 1_000_000;
 
 /// How a kind's converter runs: its tool (`preview_tools`), how long the file stays shown before
 /// it starts by itself, and its button's text.
@@ -96,19 +114,61 @@ fn spec(kind: &str, terminal: bool) -> Option<Spec> {
         "kicad" => s("kicad", 150, "convert.render"),
         // calibre makes the book an EPUB in a second or two, once it has stayed shown a moment.
         "ebook" => s("calibre", 400, "convert.render"),
+        // A build takes a while: by itself (`latex_auto`) once the file has stayed shown.
+        "latex" => s("latex", 800, "convert.build_pdf"),
+        // LibreOffice takes a few seconds: it starts once the file has been shown a moment.
+        "office" => s("libreoffice", 600, "convert.render"),
+        "typst" => s("typst", 150, "convert.build_pdf"),
+        "postscript" => s("ghostscript", 150, "convert.render"),
+        "xps" => s("gxps", 150, "convert.render"),
+        "plantuml" => s("plantuml", 150, "convert.render"),
+        "rst" => s("pandoc", 150, "convert.render"),
+        "duckdb" => s("duckdb", 150, "convert.read_tables"),
+        // Kroki's diagram kinds: the tool is the kind.
+        k if crate::export::kroki(k).is_some() => KINDS.iter().find(|x| **x == k).and_then(|&k| s(k, 150, "convert.render")),
         _ => None,
     }
 }
 
 /// The engine picked for each tool while the app runs, as the desktop app's buttons kept it.
-static CHOSEN: Mutex<Option<HashMap<&'static str, String>>> = Mutex::new(None);
+/// The most of a deck the desktop app's documents viewer reads whole.
+const MOST_DECK: u64 = 25 * 1024 * 1024;
+
+/// The engine picked for each tool, kept in the state file (`AppState::preview_engines`), so a
+/// pick lasts across restarts in both apps; read once.
+static CHOSEN: Mutex<Option<std::collections::BTreeMap<String, String>>> = Mutex::new(None);
+
+fn chosen<R>(f: impl FnOnce(&mut std::collections::BTreeMap<String, String>) -> R) -> R {
+    let mut c = CHOSEN.lock().unwrap_or_else(|e| e.into_inner());
+    f(c.get_or_insert_with(|| crate::state::AppState::load().preview_engines))
+}
+
+/// One change to the picks, made to the state file as it is now (another app may have changed
+/// others) and to this app's copy.
+fn keep(change: impl Fn(&mut std::collections::BTreeMap<String, String>)) {
+    chosen(|m| change(m));
+    let mut st = crate::state::AppState::load();
+    if !st.unreadable {
+        change(&mut st.preview_engines);
+        let _ = st.save();
+    }
+}
 
 fn chosen_of(tool: &str) -> Option<String> {
-    CHOSEN.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(tool).cloned()
+    chosen(|m| m.get(tool).cloned())
+}
+
+/// A kind's choice changed (*Preview with…*, Settings): the engines picked for its tools in a
+/// preview are forgotten, so it follows the new choice.
+pub fn forget(kind: &str) {
+    let Some(k) = crate::preview_tools::kind_of(kind) else { return };
+    keep(|m| m.retain(|tool, _| !k.tools.iter().any(|t| t.id == *tool)));
 }
 
 fn choose(tool: &'static str, id: &str) {
-    CHOSEN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(tool, id.to_string());
+    keep(|m| {
+        m.insert(tool.to_string(), id.to_string());
+    });
 }
 
 /// Whether `kind` of the file at `path` opens this session: its module is on and the file is on
@@ -153,17 +213,83 @@ enum State {
 /// A result as a thread makes it ready: its files by path, a book's text read.
 enum Outcome {
     Picture { path: PathBuf, mime: &'static str },
-    Pdf { path: PathBuf, note: Option<String>, instead: Option<String> },
+    /// `pages`: its text a page at a time, for the terminal app, which shows no PDF.
+    Pdf { path: PathBuf, note: Option<String>, instead: Option<String>, pages: Vec<Vec<String>> },
     Book { cover: Option<PathBuf>, title: String, authors: String, chapter: Vec<Line>, text: Vec<String> },
+    /// pandoc's page: the file for the desktop app's documents viewer, its lines for the terminal.
+    Html { path: PathBuf, lines: Vec<Line> },
+    /// DuckDB's rows: the columns of the first, then each row's cells.
+    Table { columns: Vec<String>, rows: Vec<Vec<String>> },
     Text(Vec<String>),
+}
+
+/// The text of a PDF a program made, a page at a time, each page its lines.
+fn pdf_pages(path: &Path) -> Vec<Vec<String>> {
+    // shortcut: reads the whole PDF (ours, made from one file, so small); L (#1384) brings the
+    // PDF's page index, which a PDF of thousands of pages would want.
+    let mut pages = vec![];
+    crate::extract::pdf::pages(path, MOST_PDF, &mut |p| {
+        pages.push(crate::extract::tidy(p).lines().map(str::to_string).collect());
+        true
+    });
+    pages
+}
+
+/// DuckDB's JSON (an array of objects) as a table, as the desktop app's grid had it: the first
+/// object's keys, in its order, are the columns; a value that is no string is written as JSON,
+/// none is empty.
+fn json_table(text: &str) -> (Vec<String>, Vec<Vec<String>>) {
+    /// An object's fields in the order written (`serde_json`'s map sorts them).
+    struct Ordered(Vec<(String, serde_json::Value)>);
+    impl<'de> serde::Deserialize<'de> for Ordered {
+        fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            struct V;
+            impl<'de> serde::de::Visitor<'de> for V {
+                type Value = Ordered;
+                fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                    f.write_str("an object")
+                }
+                fn visit_map<A: serde::de::MapAccess<'de>>(self, mut m: A) -> Result<Ordered, A::Error> {
+                    let mut v = vec![];
+                    while let Some(kv) = m.next_entry()? {
+                        v.push(kv);
+                    }
+                    Ok(Ordered(v))
+                }
+            }
+            d.deserialize_map(V)
+        }
+    }
+    let rows: Vec<Ordered> = serde_json::from_str(text).unwrap_or_default();
+    let columns: Vec<String> = rows.first().map(|r| r.0.iter().map(|(k, _)| k.clone()).collect()).unwrap_or_default();
+    let cell = |v: Option<&serde_json::Value>| match v {
+        None | Some(serde_json::Value::Null) => String::new(),
+        Some(serde_json::Value::String(s)) => s.clone(),
+        Some(v) => v.to_string(),
+    };
+    let rows = rows.iter().map(|r| columns.iter().map(|c| cell(r.0.iter().find(|(k, _)| k == c).map(|(_, v)| v))).collect()).collect();
+    (columns, rows)
 }
 
 /// What a program made, made ready to show, off the app's thread: a book's chapter drawn and
 /// its whole text read (a chapter that trips the scanner is left out, never the app).
-fn outcome(made: Made) -> Outcome {
+fn outcome(made: Made, terminal: bool) -> Outcome {
     match made.kind {
         "png" | "svg" if made.file.is_some() => Outcome::Picture { path: made.file.unwrap_or_default(), mime: if made.kind == "png" { "image/png" } else { "image/svg+xml" } },
-        "pdf" if made.file.is_some() => Outcome::Pdf { path: made.file.unwrap_or_default(), note: made.note, instead: made.instead },
+        "pdf" if made.file.is_some() => {
+            let path = made.file.unwrap_or_default();
+            let pages = if terminal { pdf_pages(&path) } else { vec![] };
+            Outcome::Pdf { path, note: made.note, instead: made.instead, pages }
+        }
+        "html" if made.file.is_some() => {
+            let text = made.text.unwrap_or_default();
+            let lines = if terminal { std::panic::catch_unwind(|| html::lines(&text)).unwrap_or_default() } else { vec![] };
+            Outcome::Html { path: made.file.unwrap_or_default(), lines }
+        }
+        "json" => {
+            let (columns, rows) = json_table(made.text.as_deref().unwrap_or("[]"));
+            Outcome::Table { columns, rows }
+        }
         "ebook" => {
             let book = made.book.unwrap_or(convert::Book { title: String::new(), authors: String::new(), html: None, epub: None });
             let chapter = book.html.as_deref().and_then(|h| std::panic::catch_unwind(|| html::lines(h)).ok()).unwrap_or_default();
@@ -178,8 +304,10 @@ fn outcome(made: Made) -> Outcome {
 /// A result, its files handed in.
 enum Shown {
     Picture { file: u32, mime: &'static str, note: Option<String> },
-    Pdf { file: u32, note: Option<String>, instead: Option<String> },
+    Pdf { file: u32, note: Option<String>, instead: Option<String>, pages: Vec<Vec<String>> },
     Book { cover: Option<u32>, title: String, authors: String, chapter: Vec<Line>, text: Vec<String> },
+    Html { file: u32, lines: Vec<Line> },
+    Table { columns: Vec<String>, rows: Vec<Vec<String>> },
     /// What came is no kind this session draws.
     Text(Vec<String>),
 }
@@ -207,6 +335,9 @@ enum Other {
 enum Ready {
     Nothing,
     Lines(u32, std::ops::Range<u64>),
+    Rows(std::ops::Range<u64>),
+    /// A page of the PDF pager or the slides' pager: the pager's id and the page.
+    Page(u32, u64),
 }
 
 /// One video, song, or file a program draws, open for its preview.
@@ -236,6 +367,15 @@ pub struct Converted {
     revision: u32,
     /// The last run of this session failed: reopened, it waits for Try again.
     failed_before: bool,
+    /// A slide deck (`DECKS`).
+    deck: bool,
+    /// A deck's text a slide at a time, for the terminal app until LibreOffice's PDF is made.
+    slides: Vec<String>,
+    /// The page shown of the PDF's text, and the slide of the deck's (terminal app).
+    page: u64,
+    slide: u64,
+    /// The kind of view the app draws now; `wanted` tells when it must switch.
+    showing: Kind,
 }
 
 impl std::fmt::Debug for Converted {
@@ -251,6 +391,18 @@ fn ending(path: &Path) -> String {
 /// Lines of `text`, at their starts.
 fn starts(text: &str) -> Vec<usize> {
     std::iter::once(0).chain(text.match_indices('\n').map(|(i, _)| i + 1)).filter(|&i| i < text.len() || i == 0).collect()
+}
+
+/// A pager's page after `step`, among `n`.
+fn stepped(at: u64, n: u64, step: super::Step) -> u64 {
+    let last = n.saturating_sub(1);
+    match step {
+        super::Step::By(d) => at.saturating_add_signed(d).min(last),
+        super::Step::First => 0,
+        super::Step::Last => last,
+        // A move aside is a game's (a variation): a page has none.
+        super::Step::Aside(_) => at,
+    }
 }
 
 /// When nothing shows the file without an install or a download: what would, the line that
@@ -298,10 +450,10 @@ impl Converted {
     fn start(&mut self) {
         let Some(eng) = self.engine().cloned() else { return self.state = State::Idle };
         let (tx, rx) = channel();
-        let (cfg, path, tool) = (self.cfg.clone(), self.path.clone(), self.spec.tool);
+        let (cfg, path, tool, terminal) = (self.cfg.clone(), self.path.clone(), self.spec.tool, self.terminal);
         let image = eng.image.clone().filter(|_| eng.id.starts_with("container:"));
         std::thread::spawn(move || {
-            let _ = tx.send(convert::convert(&cfg, &path, tool, &eng.id, false).map(|m| m.map(outcome)));
+            let _ = tx.send(convert::convert(&cfg, &path, tool, &eng.id, false).map(|m| m.map(|m| outcome(m, terminal))));
         });
         self.state = State::Running { made: rx, image, pulling: String::new() };
     }
@@ -322,7 +474,9 @@ impl Converted {
                 };
                 Shown::Picture { file: self.add(&path), mime, note }
             }
-            Outcome::Pdf { path, note, instead } => Shown::Pdf { file: self.add(&path), note, instead },
+            Outcome::Pdf { path, note, instead, pages } => Shown::Pdf { file: self.add(&path), note, instead, pages },
+            Outcome::Html { path, lines } => Shown::Html { file: self.add(&path), lines },
+            Outcome::Table { columns, rows } => Shown::Table { columns, rows },
             Outcome::Book { cover, title, authors, chapter, text } => Shown::Book { cover: cover.map(|c| self.add(&c)), title, authors, chapter, text },
             Outcome::Text(t) => Shown::Text(t),
         };
@@ -333,7 +487,7 @@ impl Converted {
     /// Looks for the engines and what was made before, on a thread.
     fn look(&mut self) {
         let (tx, rx) = channel();
-        let (cfg, path, tool) = (self.cfg.clone(), self.path.clone(), self.spec.tool);
+        let (cfg, path, tool, terminal) = (self.cfg.clone(), self.path.clone(), self.spec.tool, self.terminal);
         std::thread::spawn(move || {
             let engines = convert::engines(&cfg, tool);
             // An engine picked in a preview counts while the kind's choice (Settings, Preview
@@ -343,7 +497,7 @@ impl Converted {
                 .flatten()
                 .and_then(|id| engines.iter().position(|e| e.id == id && e.available));
             let eng = picked.or_else(|| engines.iter().position(|e| e.available));
-            let cached = eng.and_then(|i| convert::convert(&cfg, &path, tool, &engines[i].id, true).ok().flatten()).map(outcome);
+            let cached = eng.and_then(|i| convert::convert(&cfg, &path, tool, &engines[i].id, true).ok().flatten()).map(|m| outcome(m, terminal));
             let _ = tx.send((engines, picked, cached));
         });
         self.state = State::Looking(rx);
@@ -358,7 +512,7 @@ impl Converted {
         self.state = match (self.off(), self.engine().cloned(), cached) {
             (true, ..) | (_, None, _) => State::Idle,
             (_, _, Some(made)) => self.shown(made),
-            (_, Some(eng), None) if eng.needs_pull || would(&self.engines, tool).is_some() || self.failed_before => State::Idle,
+            (_, Some(eng), None) if eng.needs_pull || would(&self.engines, tool).is_some() || self.failed_before || (self.kind == "latex" && !self.cfg.latex_auto) => State::Idle,
             _ => State::Waiting(Instant::now()),
         };
     }
@@ -492,6 +646,30 @@ impl Converted {
         out.block(id, 0, Block::Buttons { buttons: start..end })
     }
 
+    /// The desktop app's documents viewer (`entry`: its page, `#` the kind it draws), served
+    /// file `file` whole as its first file.
+    fn web<'s>(out: &mut Arena<'s>, entry: &'static str, file: u32, size: u64, revision: u32) -> u32 {
+        let entry = out.text(entry);
+        let at = out.serves.len() as u32;
+        out.serves.push((file, 0..size));
+        out.block(WEB, revision, Block::Web { entry, serves: at..at + 1 })
+    }
+
+    /// A deck's slides until its PDF is made: drawn by the documents viewer (desktop), or their
+    /// text a slide at a time (terminal).
+    fn deck_slides<'s>(&'s self, out: &mut Arena<'s>) -> u32 {
+        if self.terminal {
+            out.block(SLIDES, 0, Block::Pager { pages: Count::Exact(self.slides.len() as u64), current: self.slide })
+        } else {
+            // The viewer reads the deck whole: up to 25 MB, as the page read it before.
+            let size = self.files.size(0).unwrap_or(0);
+            if size > MOST_DECK {
+                return Self::note(out, SLIDES, &[(t!("render.too_large"), Role::Dim)]);
+            }
+            Self::web(out, "docs/index.html#pptx", 0, size, 0)
+        }
+    }
+
     fn picture<'s>(&'s self, out: &mut Arena<'s>, id: u32, file: u32, mime: &'static str) -> u32 {
         let (mime, alt) = (out.text(mime), out.text(self.name.as_str()));
         let size = self.files.size(file).unwrap_or(0);
@@ -547,7 +725,9 @@ impl Converted {
             State::Waiting(_) | State::Idle | State::Opening(_) | State::Looking(_) => {}
             State::Running { pulling, .. } => {
                 let engine = self.engine().map(|e| e.label.clone()).unwrap_or_default();
-                let mut lines = vec![(t!("preview.rendering_with", "engine" => engine), Role::Dim)];
+                // A deck's slides show meanwhile: the exact rendering is coming.
+                let doing = if self.deck { t!("preview.exact_coming", "engine" => engine) } else { t!("preview.rendering_with", "engine" => engine) };
+                let mut lines = vec![(doing, Role::Dim)];
                 if !pulling.is_empty() {
                     lines.push((pulling.clone(), Role::Code));
                 }
@@ -571,6 +751,27 @@ impl Converted {
         AppAction::Settings(at.into())
     }
 
+    /// The kind of view this state is drawn in: the documents viewer's web view for a deck's
+    /// slides (until its PDF is made) and for pandoc's page, in the desktop app; else blocks.
+    fn wanted(&self) -> Kind {
+        let web = match &self.state {
+            State::Done(Shown::Html { .. }) => true,
+            State::Done(Shown::Pdf { .. }) => false,
+            _ => self.deck,
+        };
+        if web && !self.terminal { Kind::Web } else { Kind::Blocks }
+    }
+
+    /// `next`, or a switch to the other kind of view when the state wants it.
+    fn switched(&mut self, next: Next) -> Next {
+        let want = self.wanted();
+        if next == Next::View && want != self.showing {
+            self.showing = want;
+            return Next::Switch(want);
+        }
+        next
+    }
+
     /// Nothing runs by itself: an image to pull, nothing installed, or a run cut short.
     fn state_waits_for_user(&self) -> bool {
         match self.state {
@@ -588,7 +789,7 @@ impl Converted {
                 }
                 parts.push((self.picture(out, PICTURE, *file, mime), 75));
             }
-            Shown::Pdf { file, note, instead } => {
+            Shown::Pdf { file, note, instead, pages } => {
                 let mut lines = vec![];
                 if let Some(i) = instead {
                     lines.push((i.clone(), Role::Dim));
@@ -600,9 +801,26 @@ impl Converted {
                 if !lines.is_empty() {
                     parts.push((Self::note(out, NOTE, &lines), 10));
                 }
-                let (mime, alt) = (out.text("application/pdf"), out.text(self.name.as_str()));
-                let size = self.files.size(*file).unwrap_or(0);
-                parts.push((out.block(MEDIA, self.revision, Block::Media { file: *file, range: 0..size, mime, alt, poster: None }), 80));
+                if self.terminal {
+                    // The terminal app shows no PDF: its text, a page at a time.
+                    parts.push((out.block(PAGER, self.revision, Block::Pager { pages: Count::Exact(pages.len() as u64), current: self.page }), 80));
+                } else {
+                    let (mime, alt) = (out.text("application/pdf"), out.text(self.name.as_str()));
+                    let size = self.files.size(*file).unwrap_or(0);
+                    parts.push((out.block(MEDIA, self.revision, Block::Media { file: *file, range: 0..size, mime, alt, poster: None }), 80));
+                }
+            }
+            Shown::Html { file, lines } => {
+                if self.terminal {
+                    let lang = out.text("");
+                    parts.push((out.block(HTML, self.revision, Block::Text { lines: Count::Exact(lines.len() as u64), language: lang, wrap: true, header: None }), 80));
+                } else {
+                    parts.push((Self::web(out, "docs/index.html#html", *file, self.files.size(*file).unwrap_or(0), self.revision), 80));
+                }
+            }
+            Shown::Table { columns, rows } => {
+                let columns = out.texts(columns.iter().map(String::as_str));
+                parts.push((out.block(TABLE, self.revision, Block::Table { columns, rows: Count::Exact(rows.len() as u64), sorted: None, query: None }), 80));
             }
             Shown::Book { cover, title, authors, chapter, text } => {
                 let mut about = vec![];
@@ -619,7 +837,7 @@ impl Converted {
                     out.pairs.push((k, authors.as_str().into()));
                 }
                 let end = out.pairs.len() as u32;
-                about.push(out.block(ABOUT, 0, Block::Fields { pairs: start..end }));
+                about.push(out.block(ABOUT, 0, Block::Fields { pairs: start..end, roles: 0..0 }));
                 about.push(Self::buttons(out, BUTTONS, &[(AppAction::ConvertEbook.id(), t!("action.convert_ebook"))]));
                 let split = out.block(SPLIT, 0, Block::Split { across: true, children: 0..0, shares: 0..0 });
                 let c0 = out.children.len() as u32;
@@ -673,6 +891,10 @@ impl Preview for Converted {
             "audio" if media_mime(&ext) == OTHER_MIME => ("audio_other", spec),
             k => (k, spec),
         };
+        let deck = kind == "office" && DECKS.contains(&ext.as_str());
+        // The terminal app shows a deck's slides as text at once; the desktop app's documents
+        // viewer draws them.
+        let slides = if deck && terminal { crate::extract::slides::per_slide(&path, MOST_TEXT_SOURCE).unwrap_or_default() } else { vec![] };
         let mut facts_coming = None;
         let mut other = None;
         if terminal {
@@ -730,8 +952,15 @@ impl Preview for Converted {
             got: Ready::Nothing,
             revision: 0,
             failed_before: state == Some(FAILED),
+            deck,
+            slides,
+            page: 0,
+            slide: 0,
+            showing: Kind::Blocks,
         };
-        let kind_of_view = offer.choose(&[Kind::Blocks]).ok_or_else(|| Error::Failed(super::Label::DesktopOnly.text()))?;
+        let mut s = s;
+        let kind_of_view = offer.choose(&[s.wanted(), Kind::Blocks]).ok_or_else(|| Error::Failed(super::Label::DesktopOnly.text()))?;
+        s.showing = kind_of_view;
         Ok((s, kind_of_view))
     }
 
@@ -743,7 +972,18 @@ impl Preview for Converted {
     fn event(&mut self, event: Event<'_>) -> Result<Next, Error> {
         self.said.clear();
         match event {
-            Event::Tick => return Ok(if self.poll() { Next::View } else { Next::Same }),
+            Event::Tick => {
+                let next = if self.poll() { Next::View } else { Next::Same };
+                return Ok(self.switched(next));
+            }
+            Event::Step(PAGER, step) => {
+                let n = match &self.state {
+                    State::Done(Shown::Pdf { pages, .. }) => pages.len() as u64,
+                    _ => return Ok(Next::Same),
+                };
+                self.page = stepped(self.page, n, step);
+            }
+            Event::Step(SLIDES, step) => self.slide = stepped(self.slide, self.slides.len() as u64, step),
             Event::Unplayable(MEDIA) if matches!(self.mode, Mode::Play { .. }) => {
                 // As a kind no player plays: the frame or the waveform, by any engine.
                 self.mode = Mode::Convert;
@@ -778,7 +1018,7 @@ impl Preview for Converted {
             }
             _ => return Ok(Next::Same),
         }
-        Ok(Next::View)
+        Ok(self.switched(Next::View))
     }
 
     fn view<'s>(&'s self, out: &mut Arena<'s>) {
@@ -802,7 +1042,7 @@ impl Preview for Converted {
             let start = out.pairs.len() as u32;
             out.pairs.extend(self.facts.iter().map(|(k, v)| (k.as_str().into(), v.as_str().into())));
             let end = out.pairs.len() as u32;
-            parts.push((out.block(FIELDS, 0, Block::Fields { pairs: start..end }), 20));
+            parts.push((out.block(FIELDS, 0, Block::Fields { pairs: start..end, roles: 0..0 }), 20));
         }
         match &self.mode {
             Mode::Play { mime, still } => {
@@ -825,7 +1065,15 @@ impl Preview for Converted {
                 }
                 parts.push((media, 60));
             }
-            Mode::Convert => self.converter(out, &mut parts),
+            Mode::Convert => {
+                // The slides are written first, so they keep their place (and are not drawn
+                // again) while the converter's parts above them change.
+                let slides = (self.deck && !matches!(self.state, State::Done(Shown::Pdf { .. }))).then(|| self.deck_slides(out));
+                self.converter(out, &mut parts);
+                if let Some(s) = slides {
+                    parts.push((s, 80));
+                }
+            }
         }
         // The shares add up to 100; the last part takes what is left.
         let total: u32 = parts.iter().map(|p| u32::from(p.1)).sum();
@@ -859,12 +1107,44 @@ impl Preview for Converted {
     }
 
     fn fetch(&mut self, block: u32, revision: u32, want: Want) -> Result<(), Error> {
-        let Want::Lines(r) = want else { return Err(Error::Failed("nothing to fetch".into())) };
+        let want = match want {
+            Want::Rows(r) => {
+                let State::Done(Shown::Table { rows, .. }) = &self.state else { return Err(Error::Stale) };
+                if block != TABLE || revision != self.revision {
+                    return Err(Error::Stale);
+                }
+                let n = rows.len() as u64;
+                self.got = Ready::Rows(r.start.min(n)..r.end.min(n).min(r.start.saturating_add(super::MAX_ROWS)));
+                return Ok(());
+            }
+            Want::Page(p) => {
+                let n = match (block, &self.state) {
+                    (PAGER, State::Done(Shown::Pdf { pages, .. })) if revision == self.revision => pages.len(),
+                    (SLIDES, _) if revision == 0 => self.slides.len(),
+                    (PAGER | SLIDES, _) => return Err(Error::Stale),
+                    _ => return Err(Error::Failed("nothing to fetch".into())),
+                } as u64;
+                if p >= n {
+                    return Err(Error::Failed("no such page".into()));
+                }
+                self.got = Ready::Page(block, p);
+                return Ok(());
+            }
+            Want::Lines(r) => r,
+            _ => return Err(Error::Failed("nothing to fetch".into())),
+        };
+        let r = want;
         let n = match (block, &self.state, &self.other) {
+            (b, State::Done(Shown::Pdf { pages, .. }), _) if (PAGE0..SLIDE0).contains(&b) && revision == self.revision => {
+                pages.get((b - PAGE0) as usize).ok_or(Error::Stale)?.len()
+            }
+            (b, ..) if b >= SLIDE0 && revision == 0 => self.slides.get((b - SLIDE0) as usize).ok_or(Error::Stale)?.lines().count(),
+            (HTML, State::Done(Shown::Html { lines, .. }), _) if revision == self.revision => lines.len(),
             (OTHER, _, Some(Other::Source { starts, .. })) if revision == 0 => starts.len(),
             (CHAPTER, State::Done(Shown::Book { chapter, .. }), _) if revision == self.revision => chapter.len(),
             (BOOK, State::Done(Shown::Book { text, .. } | Shown::Text(text)), _) if revision == self.revision => text.len(),
-            (OTHER | CHAPTER | BOOK, ..) => return Err(Error::Stale),
+            (OTHER | CHAPTER | BOOK | HTML, ..) => return Err(Error::Stale),
+            (b, ..) if b >= PAGE0 => return Err(Error::Stale),
             _ => return Err(Error::Failed("nothing to fetch".into())),
         } as u64;
         self.got = Ready::Lines(block, r.start.min(n)..r.end.min(n).min(r.start.saturating_add(super::MAX_LINES)));
@@ -872,6 +1152,32 @@ impl Preview for Converted {
     }
 
     fn chunk<'s>(&'s self, out: &mut Arena<'s>) {
+        match &self.got {
+            Ready::Rows(r) => {
+                out.got = Got::Rows;
+                let State::Done(Shown::Table { rows, .. }) = &self.state else { return };
+                for row in rows.get(r.start as usize..r.end as usize).unwrap_or_default() {
+                    let start = out.lines.len() as u32;
+                    for c in row {
+                        out.line([Span { text: c.as_str().into(), ..Default::default() }]);
+                    }
+                    out.rows.push(start..out.lines.len() as u32);
+                }
+                return;
+            }
+            Ready::Page(pager, p) => {
+                // A page is a view of its own: its text, fetched by its block.
+                out.got = Got::Page;
+                let lang = out.text("");
+                let (id, revision, n) = match (*pager, &self.state) {
+                    (PAGER, State::Done(Shown::Pdf { pages, .. })) => (PAGE0 + *p as u32, self.revision, pages.get(*p as usize).map_or(0, Vec::len)),
+                    _ => (SLIDE0 + *p as u32, 0, self.slides.get(*p as usize).map_or(0, |s| s.lines().count())),
+                };
+                out.block(id, revision, Block::Text { lines: Count::Exact(n as u64), language: lang, wrap: true, header: None });
+                return;
+            }
+            Ready::Nothing | Ready::Lines(..) => {}
+        }
         let Ready::Lines(block, r) = &self.got else { return };
         out.got = Got::Lines;
         for i in r.clone() {
@@ -886,6 +1192,17 @@ impl Preview for Converted {
                 }
                 (&BOOK, State::Done(Shown::Book { text, .. } | Shown::Text(text)), _) => {
                     out.line([Span { text: text[i].as_str().into(), ..Default::default() }]);
+                }
+                (&HTML, State::Done(Shown::Html { lines, .. }), _) => {
+                    out.line(lines[i].iter().map(|r| Span { text: r.text.as_str().into(), role: r.role, link: r.link.as_deref().map(Into::into) }));
+                }
+                (&b, State::Done(Shown::Pdf { pages, .. }), _) if (PAGE0..SLIDE0).contains(&b) => {
+                    out.line([Span { text: pages[(b - PAGE0) as usize][i].as_str().into(), ..Default::default() }]);
+                }
+                (&b, ..) if b >= SLIDE0 => {
+                    if let Some(l) = self.slides[(b - SLIDE0) as usize].lines().nth(i) {
+                        out.line([Span { text: l.into(), ..Default::default() }]);
+                    }
                 }
                 _ => {}
             }
@@ -942,6 +1259,119 @@ mod tests {
         // Settings is the app's to do: its button's id says so.
         let ids: Vec<String> = h.view(|a| a.buttons.iter().map(|b| a.str(&b.id).to_string()).collect()).unwrap();
         assert!(ids.iter().all(|id| AppAction::of(id).is_none() || id.starts_with("app:settings:") || id.starts_with("app:copy:")), "{ids:?}");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn document_kinds_run_their_programs() {
+        for (kind, tool, verb) in [
+            ("latex", "latex", "convert.build_pdf"),
+            ("office", "libreoffice", "convert.render"),
+            ("typst", "typst", "convert.build_pdf"),
+            ("postscript", "ghostscript", "convert.render"),
+            ("xps", "gxps", "convert.render"),
+            ("plantuml", "plantuml", "convert.render"),
+            ("d2", "d2", "convert.render"),
+            ("bytefield", "bytefield", "convert.render"),
+            ("rst", "pandoc", "convert.render"),
+            ("duckdb", "duckdb", "convert.read_tables"),
+        ] {
+            let s = spec(kind, false).unwrap();
+            assert_eq!((s.tool, s.verb), (tool, verb), "{kind}");
+            assert!(KINDS.contains(&kind) && crate::preview_tools::kind_of(tool).is_some(), "{kind}");
+        }
+        assert_eq!(spec("latex", true).unwrap().wait, Duration::from_millis(800));
+    }
+
+    #[test]
+    fn duckdb_rows_are_a_table() {
+        let (c, r) = json_table(r#"[{"name":"Ada","n":1,"x":null},{"name":"Bo","n":2.5,"y":true}]"#);
+        assert_eq!(c, ["name", "n", "x"]);
+        assert_eq!(r, [vec!["Ada", "1", ""], vec!["Bo", "2.5", ""]]);
+        assert_eq!(json_table("nonsense"), (vec![], vec![]));
+    }
+
+    fn deck(d: &Path) -> PathBuf {
+        let f = d.join("deck.pptx");
+        let slide = |t: &str| format!(r#"<p:sld xmlns:a="a" xmlns:p="p"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>{t}</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"#);
+        crate::extract::tests::zip_file(&f, &[("ppt/slides/slide1.xml", slide("Launch").as_bytes()), ("ppt/slides/slide2.xml", slide("Landing").as_bytes())]);
+        f
+    }
+
+    /// The desktop app's deck: its slides in the documents viewer, then LibreOffice's PDF as
+    /// blocks, by a switch of kind; the terminal app reads the slides as text and never switches.
+    #[test]
+    fn a_deck_switches_to_its_pdf_on_the_desktop() {
+        let d = std::env::temp_dir().join(format!("coxswain-converted-deck-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let f = deck(&d);
+        let pdf = d.join("deck.pdf");
+        std::fs::write(&pdf, b"%PDF-1.4").unwrap();
+        let mut h = Host::<Session>::open(Files::path(&f), "office", Offer::desktop("en-GB", 800, 600), Instant::now()).unwrap();
+        assert_eq!(h.view_kind(), Kind::Web);
+        let b = blocks(&mut h);
+        assert!(b.iter().any(|(id, b)| *id == WEB && matches!(b, Block::Web { .. })), "{b:?}");
+        assert!(h.view(|a| a.str(&a.texts[a.texts.len() - 1]).to_string()).is_some());
+        let Some(Session::Converted(c)) = h.session_mut() else { panic!() };
+        let file = c.add(&pdf);
+        c.state = State::Done(Shown::Pdf { file, note: None, instead: None, pages: vec![] });
+        assert_eq!(h.event(Event::Step(PAGER, crate::preview::Step::By(1)), Instant::now()).unwrap(), Next::View);
+        assert_eq!(h.view_kind(), Kind::Blocks);
+        let b = blocks(&mut h);
+        assert!(b.iter().any(|(id, b)| *id == MEDIA && matches!(b, Block::Media { .. })) && b.iter().all(|(id, _)| *id != WEB), "{b:?}");
+
+        // The terminal app: the slides' text a slide at a time, then the PDF's pages.
+        let mut h = Host::<Session>::open(Files::path(&f), "office", Offer::terminal("en-GB", 80, 24), Instant::now()).unwrap();
+        assert_eq!(h.view_kind(), Kind::Blocks);
+        let b = blocks(&mut h);
+        assert!(b.iter().any(|(id, b)| *id == SLIDES && matches!(b, Block::Pager { pages: Count::Exact(2), .. })), "{b:?}");
+        let page = h.fetch(SLIDES, 0, Want::Page(1), Instant::now(), |a| a.blocks[0].id).unwrap();
+        let text = h.fetch(page, 0, Want::Lines(0..10), Instant::now(), |a| a.lines.iter().map(|l| a.spans[l.start as usize].text.clone()).map(|t| a.str(&t).to_string()).collect::<Vec<_>>()).unwrap();
+        assert!(text.iter().any(|l| l.contains("Landing")), "{text:?}");
+        let Some(Session::Converted(c)) = h.session_mut() else { panic!() };
+        let file = c.add(&pdf);
+        c.revision += 1;
+        c.state = State::Done(Shown::Pdf { file, note: None, instead: None, pages: vec![vec!["one".into()], vec!["two".into(), "2".into()]] });
+        let rev = c.revision;
+        assert_eq!(h.event(Event::Step(PAGER, crate::preview::Step::Last), Instant::now()).unwrap(), Next::View);
+        assert_eq!(h.view_kind(), Kind::Blocks);
+        let b = blocks(&mut h);
+        assert!(b.iter().any(|(id, b)| *id == PAGER && matches!(b, Block::Pager { current: 1, .. })) && b.iter().all(|(id, _)| *id != SLIDES), "{b:?}");
+        let page = h.fetch(PAGER, rev, Want::Page(1), Instant::now(), |a| a.blocks[0].id).unwrap();
+        assert_eq!(page, PAGE0 + 1);
+        assert_eq!(h.fetch(page, rev, Want::Lines(0..10), Instant::now(), |a| a.lines.len()).unwrap(), 2);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// pandoc's page: drawn as lines in the terminal app; in the desktop app the documents
+    /// viewer is served the page, by a switch to the web view.
+    #[test]
+    fn a_page_pandoc_made_shows_in_both_apps() {
+        let d = std::env::temp_dir().join(format!("coxswain-converted-rst-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let rst = d.join("a.rst");
+        std::fs::write(&rst, "Title\n=====\n").unwrap();
+        let page = d.join("doc.html");
+        std::fs::write(&page, "<h1>Title</h1><p>Some <a href='https://x.org'>link</a></p>").unwrap();
+        let mut h = Host::<Session>::open(Files::path(&rst), "rst", Offer::desktop("en-GB", 800, 600), Instant::now()).unwrap();
+        assert_eq!(h.view_kind(), Kind::Blocks);
+        let Some(Session::Converted(c)) = h.session_mut() else { panic!() };
+        let file = c.add(&page);
+        c.state = State::Done(Shown::Html { file, lines: vec![] });
+        assert_eq!(h.event(Event::Press("nothing", None), Instant::now()).unwrap(), Next::Same);
+        let Some(Session::Converted(c)) = h.session_mut() else { panic!() };
+        assert_eq!(c.switched(Next::View), Next::Switch(Kind::Web));
+        let serves = h.view(|a| a.serves.clone()).unwrap();
+        assert_eq!(serves, [(file, 0..std::fs::metadata(&page).unwrap().len())]);
+
+        let mut h = Host::<Session>::open(Files::path(&rst), "rst", Offer::terminal("en-GB", 80, 24), Instant::now()).unwrap();
+        let Some(Session::Converted(c)) = h.session_mut() else { panic!() };
+        let made = Made { kind: "html", file: Some(page.clone()), text: std::fs::read_to_string(&page).ok(), note: None, instead: None, book: None };
+        let o = outcome(made, true);
+        c.state = c.shown(o);
+        let rev = c.revision;
+        let lines = h.fetch(HTML, rev, Want::Lines(0..10), Instant::now(), |a| a.spans.iter().map(|s| (a.str(&s.text).to_string(), s.role)).collect::<Vec<_>>()).unwrap();
+        assert!(lines.contains(&("Title".to_string(), Role::Heading)) && lines.iter().any(|(t, r)| t == "link" && *r == Role::Link), "{lines:?}");
         std::fs::remove_dir_all(d).unwrap();
     }
 

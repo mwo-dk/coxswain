@@ -12,6 +12,7 @@ mod arena;
 #[cfg(feature = "bom")]
 pub mod bom;
 mod converted;
+mod document;
 mod files;
 #[cfg(feature = "games")]
 pub mod games;
@@ -29,6 +30,7 @@ pub mod html;
 mod media;
 pub mod place;
 pub mod propose;
+mod structured;
 
 pub use arena::{
     Arena, Arrow, Ask, Block, Button, Cell, Got, GridKeys, GridOn, Head, Marks, Node, Open,
@@ -38,8 +40,10 @@ pub use files::{Files, Reader, Source};
 pub use host::{Host, IDLE, Stop};
 #[cfg(feature = "documents")]
 pub use pdf::Pdf;
-pub use converted::Converted;
+pub use converted::{Converted, forget as forget_engines};
+pub use document::Document;
 pub use media::Media;
+pub use structured::Structured;
 
 use std::ops::Range;
 
@@ -293,6 +297,12 @@ pub enum Next {
     /// (a BOM's source file, provenance's output or checkout, #1358). The app shows only what
     /// is there.
     Show(std::path::PathBuf),
+    /// A new view of the other kind (`web` to blocks, or back), which the app offered: the host
+    /// takes it as the kind of view from now on and calls [`Preview::view`]; the app draws the
+    /// new kind. A slide deck shows its slides at once in the web view, then LibreOffice's PDF
+    /// as blocks once it is made. A kind the app did not offer is refused ([`Error::Failed`]),
+    /// the view kept. Plugins may answer so too (`preview.wit`, `switch`).
+    Switch(Kind),
 }
 
 /// Why a call failed.
@@ -423,6 +433,12 @@ pub enum Session {
     Media(Media),
     /// Video, audio and the pictures a program makes (`converted`).
     Converted(Converted),
+    /// Rendered documents: Markdown, diagrams, AsciiDoc, HTML pages, Word, notebooks
+    /// (`document`).
+    Document(Document),
+    /// Calendars, address books, mail, EPUB books, certificates, property lists and data
+    /// files' trees (`structured`).
+    Structured(Structured),
 }
 
 /// A preview the app still draws itself, by its kind (`viewers::detect_any`). It writes empty
@@ -566,6 +582,18 @@ impl Preview for Session {
         {
             return Ok((Session::Converted(s), k));
         }
+        if let Some(Source::Path(p)) = files.source(0)
+            && document::takes(kind, &p)
+            && let Ok((s, k)) = Document::open(files.clone(), kind, offer, state)
+        {
+            return Ok((Session::Document(s), k));
+        }
+        if let Some(Source::Path(p)) = files.source(0)
+            && structured::takes(kind, &p)
+            && let Ok((s, k)) = Structured::open(files.clone(), kind, offer, state)
+        {
+            return Ok((Session::Structured(s), k));
+        }
         let (s, k) = Legacy::open(files, kind, offer, state)?;
         Ok((Session::Legacy(s), k))
     }
@@ -607,6 +635,8 @@ impl Preview for Session {
             Session::Provenance(s) => s.event(event),
             Session::Media(s) => s.event(event),
             Session::Converted(s) => s.event(event),
+            Session::Document(s) => s.event(event),
+            Session::Structured(s) => s.event(event),
         }
     }
     fn view<'s>(&'s self, out: &mut Arena<'s>) {
@@ -629,6 +659,8 @@ impl Preview for Session {
             Session::Provenance(s) => s.view(out),
             Session::Media(s) => s.view(out),
             Session::Converted(s) => s.view(out),
+            Session::Document(s) => s.view(out),
+            Session::Structured(s) => s.view(out),
         }
     }
     fn fetch(&mut self, block: u32, revision: u32, want: Want) -> Result<(), Error> {
@@ -651,6 +683,8 @@ impl Preview for Session {
             Session::Provenance(s) => s.fetch(block, revision, want),
             Session::Media(s) => s.fetch(block, revision, want),
             Session::Converted(s) => s.fetch(block, revision, want),
+            Session::Document(s) => s.fetch(block, revision, want),
+            Session::Structured(s) => s.fetch(block, revision, want),
         }
     }
     fn chunk<'s>(&'s self, out: &mut Arena<'s>) {
@@ -673,6 +707,8 @@ impl Preview for Session {
             Session::Provenance(s) => s.chunk(out),
             Session::Media(s) => s.chunk(out),
             Session::Converted(s) => s.chunk(out),
+            Session::Document(s) => s.chunk(out),
+            Session::Structured(s) => s.chunk(out),
         }
     }
     fn text(&mut self, cursor: u64, out: &mut String) -> Result<Option<u64>, Error> {
@@ -695,6 +731,8 @@ impl Preview for Session {
             Session::Provenance(s) => s.text(cursor, out),
             Session::Media(s) => s.text(cursor, out),
             Session::Converted(s) => s.text(cursor, out),
+            Session::Document(s) => s.text(cursor, out),
+            Session::Structured(s) => s.text(cursor, out),
         }
     }
     fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
@@ -717,6 +755,8 @@ impl Preview for Session {
             Session::Provenance(s) => s.proposed(offset, out),
             Session::Media(s) => s.proposed(offset, out),
             Session::Converted(s) => s.proposed(offset, out),
+            Session::Document(s) => s.proposed(offset, out),
+            Session::Structured(s) => s.proposed(offset, out),
         }
     }
     fn decided(&mut self, saved: bool) -> Result<Next, Error> {
@@ -739,6 +779,8 @@ impl Preview for Session {
             Session::Provenance(s) => s.decided(saved),
             Session::Media(s) => s.decided(saved),
             Session::Converted(s) => s.decided(saved),
+            Session::Document(s) => s.decided(saved),
+            Session::Structured(s) => s.decided(saved),
         }
     }
     fn idles(&self) -> bool {
@@ -761,6 +803,8 @@ impl Preview for Session {
             Session::Provenance(s) => s.idles(),
             Session::Media(s) => s.idles(),
             Session::Converted(s) => s.idles(),
+            Session::Document(s) => s.idles(),
+            Session::Structured(s) => s.idles(),
         }
     }
     fn locked(&self) -> Option<std::path::PathBuf> {
@@ -775,7 +819,7 @@ impl Preview for Session {
     /// Every arm is Coxswain's own; a plugin's arm answers false.
     fn built_in(&self) -> bool {
         match self {
-            Session::Legacy(_) | Session::Text(_) | Session::Archive(_) | Session::Comic(_) | Session::Media(_) | Session::Converted(_) => true,
+            Session::Legacy(_) | Session::Text(_) | Session::Archive(_) | Session::Comic(_) | Session::Media(_) | Session::Converted(_) | Session::Document(_) | Session::Structured(_) => true,
             #[cfg(feature = "documents")]
             Session::Pdf(_) => true,
             #[cfg(feature = "games")]
@@ -801,6 +845,8 @@ pub enum AppAction {
     Copy(String),
     /// *Convert e-book* on the book shown (`preview::Converted`).
     ConvertEbook,
+    /// *Build PDF of AsciiDoc* on the document shown (`preview::Document`).
+    AdocPdf,
 }
 
 impl AppAction {
@@ -809,15 +855,26 @@ impl AppAction {
         match self {
             AppAction::Settings(s) => format!("app:settings:{s}"),
             AppAction::Copy(t) => format!("app:copy:{t}"),
-            AppAction::ConvertEbook => "app:convert_ebook".into(),
+            AppAction::ConvertEbook | AppAction::AdocPdf => self.id_str().into(),
+        }
+    }
+
+    /// The id of an action that carries no text.
+    pub const fn id_str(&self) -> &'static str {
+        match self {
+            AppAction::ConvertEbook => "app:convert_ebook",
+            AppAction::AdocPdf => "app:adoc_pdf",
+            AppAction::Settings(_) | AppAction::Copy(_) => "app:",
         }
     }
 
     /// The action a button id asks the app for; none for a session's own button.
     pub fn of(id: &str) -> Option<AppAction> {
         let rest = id.strip_prefix("app:")?;
-        if rest == "convert_ebook" {
-            return Some(AppAction::ConvertEbook);
+        match rest {
+            "convert_ebook" => return Some(AppAction::ConvertEbook),
+            "adoc_pdf" => return Some(AppAction::AdocPdf),
+            _ => {}
         }
         if let Some(s) = rest.strip_prefix("settings:") {
             return Some(AppAction::Settings(s.to_string()));
@@ -874,7 +931,7 @@ mod tests {
 
     #[test]
     fn app_actions_round_trip_by_their_ids() {
-        for a in [AppAction::Settings("disk_images".into()), AppAction::Copy("pkg install 7-zip".into()), AppAction::ConvertEbook] {
+        for a in [AppAction::Settings("disk_images".into()), AppAction::Copy("pkg install 7-zip".into()), AppAction::ConvertEbook, AppAction::AdocPdf] {
             assert_eq!(AppAction::of(&a.id()), Some(a));
         }
         assert_eq!(AppAction::of("unlock"), None);

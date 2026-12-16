@@ -112,7 +112,7 @@ sticks: it applies to the next file of that kind too, and survives a restart.
 | [Geodata](geodata.md) | GeoPackage, shapefiles, GeoJSON, KML, GPX and GeoTIFF as a map of their own shapes with their facts, a GPX track's length and time, and Convert geodata, by GDAL |
 | [OpenSCAD models](openscad.md) | `.scad` models as a picture of their part, and Export 3D model as STL or 3MF, by OpenSCAD |
 | [KiCad](kicad.md) | Schematics sheet by sheet and boards layer by layer, a board in 3D as its thumbnail, and Export from KiCad, by kicad-cli |
-| [Previews made by tools](tools.md) | The engine buttons, rendering, the preview cache and clearing it, `[preview]` |
+| [Previews made by tools](tools.md) | *Render with*, rendering, the preview cache and clearing it, `[preview]` |
 | [Containers](containers.md) | podman or docker, what a container may do, what each image gives and costs, pulling, updating and removing images |
 | [Safety, speed and limits](safety.md) | What a preview can never do, what loads when, and every size limit |
 | [Previews in blocks](blocks.md) | Previews made of parts, the same keys in each: Tab, the arrows, Enter to pick, questions, buttons in Shift+F10, F9 and F1 |

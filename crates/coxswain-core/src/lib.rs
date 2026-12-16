@@ -123,6 +123,7 @@ pub mod spill;
 pub mod state;
 mod stop;
 pub mod store;
+pub mod structured;
 pub mod terminals;
 mod tar_index;
 pub mod termux;

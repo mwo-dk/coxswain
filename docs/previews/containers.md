@@ -15,6 +15,7 @@ and 3MF, KiCad's shows and exports schematics and boards, Asciidoctor's builds
 and calibre's reads [e-books](ebooks.md). A container gets no network (only ClamAV's database update has it, and it sees nothing but
 the database) and sees your files read-only. Nothing is downloaded until you click.
 
+<!-- screenshot: previews-container-pull.png: flight7.tex with the Render with list (podman texlive:latest), Rendering with podman texlive:latest… and the pull's progress line with Stop, retaken on the preview blocks (needs podman and a first pull) -->
 ![The desktop app in the Cyber theme: flight7.tex under the cursor in projects/paper, and the preview pane with the engine buttons podman texlive:latest (lit) and tectonic, and under them Rendering with podman texlive:latest… and Pulling docker.io/texlive/texlive:latest… with podman's progress line, the bar at the bottom of the pane running](../screenshots/previews-container-pull.png)
 
 ## Contents
@@ -36,12 +37,12 @@ the database) and sees your files read-only. Nothing is downloaded until you cli
 ## How to use it
 
 1. Install podman (or docker). Nothing else: the default images are set. On FreeBSD, the other
-   BSDs and illumos neither runs these Linux images: the engine button's note and *Settings →
+   BSDs and illumos neither runs these Linux images: the preview's note and *Settings →
    Previews* say *No podman or docker here, and the preview images are Linux ones: install the
    program itself instead, such as `pkg install texlive-full`*, with that system's line
    ([Installing what is missing](tools.md#installing-what-is-missing)).
 2. Put the cursor on a file whose tool is not installed, e.g. a `.tex` file, and open the pane
-   (**Space** or **F3**). The engine button reads **podman texlive:latest**.
+   (**Space** or **F3**). *Render with* offers **podman texlive:latest**.
 3. The first time, the image has to be downloaded. The preview says *First run pulls
    docker.io/texlive/texlive:latest (about 2.8 GB)* under **Build PDF**; press it. Or pull ahead
    of time: **Pull** on the kind's row in *Settings → Previews → [Preview tools](tools.md#preview-tools-in-settings)*.
@@ -200,7 +201,7 @@ not, so it removes nothing there; `podman ps -a --external` lists what is left, 
   after 5, 10, 20 and 40 minutes, then every hour, and at once when the network is back. The
   line in *Settings → Finding files* has **Retry now** and **Details** (the runtime's own error).
   The other images are pulled when you ask, and a failure stops that job with its error.
-- **The first run pulls the image,** and only after a click. The engine button's note says so
+- **The first run pulls the image,** and only after a click. The note under *Render with* says so
   beforehand (*First run pulls docker.io/texlive/texlive:latest (about 2.8 GB)*, or *First run
   pulls docker.io/plantuml/plantuml:latest (about 141 MB)*; an image you set yourself shows no
   size), and while it downloads the preview shows
@@ -393,10 +394,10 @@ default.
 
 ## What you see
 
-- The container's engine button: runtime and image name, e.g. **podman texlive:latest**,
-  **docker plantuml:latest**; greyed as **container** when it cannot run (hover: *Neither
-  podman nor docker is installed*, or *No image for libreoffice: set [preview.images]
-  libreoffice in the config*).
+- The container in *Render with*: runtime and image name, e.g. **podman texlive:latest**,
+  **docker plantuml:latest**; **container** when it cannot run, and picking it says why on the
+  status line (*Neither podman nor docker is installed*, or *No image for libreoffice: set
+  [preview.images] libreoffice in the config*).
 - While pulling: *Pulling …* and the progress line, in the preview and in Settings.
 - A pull that fails: *Pulling docker.io/texlive/texlive:latest failed: …* with the runtime's last error line.
 
