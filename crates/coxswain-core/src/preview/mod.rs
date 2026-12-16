@@ -19,6 +19,7 @@ pub mod games;
 #[cfg(feature = "games")]
 pub mod go;
 mod host;
+mod models;
 #[cfg(feature = "data")]
 pub mod tables;
 pub mod text;
@@ -38,6 +39,7 @@ pub use arena::{
 };
 pub use files::{Files, Reader, Source};
 pub use host::{Host, IDLE, Stop};
+pub use models::Models;
 #[cfg(feature = "documents")]
 pub use pdf::Pdf;
 pub use converted::{Converted, forget as forget_engines};
@@ -405,6 +407,9 @@ pub trait Preview: Sized {
 pub enum Session {
     /// A preview not moved to the contract yet: the app draws it with its own code.
     Legacy(Legacy),
+    /// A neural network model or a local model (GGUF, safetensors): facts, layers, a chat
+    /// template; Netron in the sealed web view in the desktop app.
+    Models(Box<Models>),
     /// Chess and its family, EPD and FEN (`games`, #1350).
     #[cfg(feature = "games")]
     Games(Box<games::Games>),
@@ -494,6 +499,12 @@ impl Preview for Session {
         state: Option<&[u8]>,
     ) -> Result<(Self, Kind), Error> {
         // Each part of #1325 adds its kinds here, before the fallback.
+        if let Some(Source::Path(p)) = files.source(0)
+            && Models::takes(&p, kind)
+            && let Ok((s, k)) = Models::open(files.clone(), kind, offer, state)
+        {
+            return Ok((Session::Models(Box::new(s)), k));
+        }
         #[cfg(feature = "games")]
         if kind == "chess"
             && crate::modules::off_for(kind).is_none()
@@ -618,6 +629,7 @@ impl Preview for Session {
     fn event(&mut self, event: Event<'_>) -> Result<Next, Error> {
         match self {
             Session::Legacy(s) => s.event(event),
+            Session::Models(s) => s.event(event),
             #[cfg(feature = "games")]
             Session::Games(s) => s.event(event),
             #[cfg(feature = "games")]
@@ -642,6 +654,7 @@ impl Preview for Session {
     fn view<'s>(&'s self, out: &mut Arena<'s>) {
         match self {
             Session::Legacy(s) => s.view(out),
+            Session::Models(s) => s.view(out),
             #[cfg(feature = "games")]
             Session::Games(s) => s.view(out),
             #[cfg(feature = "games")]
@@ -666,6 +679,7 @@ impl Preview for Session {
     fn fetch(&mut self, block: u32, revision: u32, want: Want) -> Result<(), Error> {
         match self {
             Session::Legacy(s) => s.fetch(block, revision, want),
+            Session::Models(s) => s.fetch(block, revision, want),
             #[cfg(feature = "games")]
             Session::Games(s) => s.fetch(block, revision, want),
             #[cfg(feature = "games")]
@@ -690,6 +704,7 @@ impl Preview for Session {
     fn chunk<'s>(&'s self, out: &mut Arena<'s>) {
         match self {
             Session::Legacy(s) => s.chunk(out),
+            Session::Models(s) => s.chunk(out),
             #[cfg(feature = "games")]
             Session::Games(s) => s.chunk(out),
             #[cfg(feature = "games")]
@@ -714,6 +729,7 @@ impl Preview for Session {
     fn text(&mut self, cursor: u64, out: &mut String) -> Result<Option<u64>, Error> {
         match self {
             Session::Legacy(s) => s.text(cursor, out),
+            Session::Models(s) => s.text(cursor, out),
             #[cfg(feature = "games")]
             Session::Games(s) => s.text(cursor, out),
             #[cfg(feature = "games")]
@@ -738,6 +754,7 @@ impl Preview for Session {
     fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
         match self {
             Session::Legacy(s) => s.proposed(offset, out),
+            Session::Models(s) => s.proposed(offset, out),
             #[cfg(feature = "games")]
             Session::Games(s) => s.proposed(offset, out),
             #[cfg(feature = "games")]
@@ -762,6 +779,7 @@ impl Preview for Session {
     fn decided(&mut self, saved: bool) -> Result<Next, Error> {
         match self {
             Session::Legacy(s) => s.decided(saved),
+            Session::Models(s) => s.decided(saved),
             #[cfg(feature = "games")]
             Session::Games(s) => s.decided(saved),
             #[cfg(feature = "games")]
@@ -786,6 +804,7 @@ impl Preview for Session {
     fn idles(&self) -> bool {
         match self {
             Session::Legacy(s) => s.idles(),
+            Session::Models(s) => s.idles(),
             #[cfg(feature = "games")]
             Session::Games(s) => s.idles(),
             #[cfg(feature = "games")]
@@ -819,7 +838,7 @@ impl Preview for Session {
     /// Every arm is Coxswain's own; a plugin's arm answers false.
     fn built_in(&self) -> bool {
         match self {
-            Session::Legacy(_) | Session::Text(_) | Session::Archive(_) | Session::Comic(_) | Session::Media(_) | Session::Converted(_) | Session::Document(_) | Session::Structured(_) => true,
+            Session::Legacy(_) | Session::Text(_) | Session::Archive(_) | Session::Comic(_) | Session::Media(_) | Session::Models(_) | Session::Converted(_) | Session::Document(_) | Session::Structured(_) => true,
             #[cfg(feature = "documents")]
             Session::Pdf(_) => true,
             #[cfg(feature = "games")]

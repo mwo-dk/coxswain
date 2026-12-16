@@ -305,15 +305,24 @@ fn pickle_bin(path: &Path, name: &str) -> bool {
 /// The facts of a model file as (label, value) lines; `None` for a file that is none. A
 /// continued list (the tensors) has an empty label on its later lines.
 pub fn facts(path: &Path) -> Option<Vec<(String, String)>> {
-    read(path).map(|(f, _)| f)
+    read(path).map(|r| r.facts)
 }
 
-/// `facts`, and a GGUF's chat template in full, for the terminal app's F3 (`facts::as_text`).
-pub(crate) fn read(path: &Path) -> Option<(Vec<(String, String)>, Option<String>)> {
+/// What `read` gives: the facts, a GGUF's chat template in full, and the tensors, for the
+/// preview's tabs (`preview::Models`).
+#[derive(Debug, Default)]
+pub struct Card {
+    pub facts: Vec<(String, String)>,
+    pub template: Option<String>,
+    pub tensors: Vec<Tensor>,
+}
+
+/// `facts`, with the chat template in full and the tensors.
+pub fn read(path: &Path) -> Option<Card> {
     let name = path.file_name()?.to_str()?;
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
     if matches!(ext.as_str(), "pt" | "pth" | "ckpt") || pickle_bin(path, name) {
-        return Some((vec![(t!("facts.format"), t!("local_models.pickle"))], None));
+        return Some(Card { facts: vec![(t!("facts.format"), t!("local_models.pickle"))], ..Card::default() });
     }
     let known = path.parent().and_then(|d| name_in(d, name));
     // A Hugging Face blob of a pickle: named by the file that links to it, never opened.
@@ -321,7 +330,7 @@ pub(crate) fn read(path: &Path) -> Option<(Vec<(String, String)>, Option<String>
         let k = k.to_ascii_lowercase();
         [".pt", ".pth", ".ckpt", ".bin"].iter().any(|e| k.ends_with(e))
     }) {
-        return Some((vec![(t!("facts.format"), t!("local_models.pickle"))], None));
+        return Some(Card { facts: vec![(t!("facts.format"), t!("local_models.pickle"))], ..Card::default() });
     }
     let m = if name.ends_with(".safetensors.index.json") {
         sharded(path)?
@@ -360,7 +369,7 @@ pub(crate) fn read(path: &Path) -> Option<(Vec<(String, String)>, Option<String>
         out.push((t!("local_models.model"), k));
     }
     out.extend(m.lines());
-    Some((out, m.template))
+    Some(Card { facts: out, template: m.template, tensors: m.tensors })
 }
 
 /// What a header said, whichever format.
@@ -384,7 +393,7 @@ struct Model {
 }
 
 /// A tensor: name, parameters, dtype, bytes (`None` where the dtype's size is not known).
-type Tensor = (String, u64, String, Option<u64>);
+pub type Tensor = (String, u64, String, Option<u64>);
 
 /// Tokens of context the memory to load counts: what Ollama and llama.cpp start with.
 const CONTEXT: u64 = 4096;
@@ -442,7 +451,7 @@ impl Model {
 }
 
 /// A count of parameters in words: "3.2 billion", "494 million".
-fn count(n: u64) -> String {
+pub(crate) fn count(n: u64) -> String {
     crate::i18n::digits(count_latin(n))
 }
 
@@ -1190,9 +1199,9 @@ pub(crate) mod tests {
         assert_eq!(find_in(&[hub.clone()], "qwen3-0.6b", None, 10)[0].path, repo);
         assert!(find_in(&[blobs.clone()], "llama", Some(&hub), 10).is_empty());
         assert!(find_in(&[blobs.clone()], "mistral", None, 10).is_empty());
-        // F3's text: the card, and the chat template in full.
-        let text = crate::facts::as_text(&blobs.join("sha256-aaa")).unwrap();
-        assert!(text.contains("GGUF v3") && text.contains("{{ m.content }}"), "{text}");
+        // The preview's: the card, and the chat template in full.
+        let r = read(&blobs.join("sha256-aaa")).unwrap();
+        assert!(r.facts.iter().any(|(_, v)| v.contains("GGUF v3")) && r.template.unwrap().contains("{{ m.content }}"), "{:?}", r.facts);
         // A blob without an ending is still read by its header.
         assert_eq!(val(&facts(&repo.join("blobs/f00d")).unwrap(), "local_models.tensors"), Some("2"));
         assert!(names(&d).is_none());

@@ -445,10 +445,11 @@ pub fn bundled(assets: &dyn tauri::Assets<tauri::Wry>, path: &str) -> Option<Vec
     tauri::is_dev().then(|| std::fs::read(gui.join("public").join(path)).or_else(|_| std::fs::read(gui.join("dist").join(path))).ok()).flatten()
 }
 
-/// The built-in viewers that run sealed, by the name the page asks for.
+/// The built-in viewers that run sealed, by name: draw.io opened by the page, the documents'
+/// viewer as a preview session's `web` view (`blocks::preview_web`). Netron is the model
+/// session's `web` view (`blocks::preview_open`).
 pub(crate) fn viewer(name: &str) -> Option<&'static str> {
     match name {
-        "netron" => Some("vendor/netron"),
         "drawio" => Some("vendor/drawio"),
         "docs" => Some("vendor/docs"),
         _ => None,
@@ -462,22 +463,11 @@ pub struct Opened {
     pub(crate) url: String,
 }
 
-/// Opens a built-in viewer sealed: Netron over a model (`path`; a Core ML package's folder,
-/// `dir`, by its `Manifest.json`), whose folder may add the files beside it; draw.io over none,
-/// its diagram sent by message. File 0, when there is one, is served whole.
+/// Opens a built-in viewer sealed over no file: draw.io, its diagram sent by message.
 #[tauri::command]
-pub async fn sealed_open(viewer: String, path: Option<PathBuf>, dir: bool) -> Result<Opened, String> {
+pub async fn sealed_open(viewer: String) -> Result<Opened, String> {
     let root = Root::Bundled(self::viewer(&viewer).ok_or("no such viewer")?);
-    let (files, beside) = match path {
-        Some(p) => {
-            crate::here(&p)?;
-            let (file, folder) = if dir { (p.join("Manifest.json"), p) } else { (p.clone(), p.parent().map(Path::to_path_buf).unwrap_or_default()) };
-            (Files::path(file), Some(folder))
-        }
-        None => (Files::default(), None),
-    };
-    let serves = if files.is_empty() { vec![] } else { vec![(0, 0..u64::MAX)] };
-    tauri::async_runtime::spawn_blocking(move || open(root, "index.html", &files, serves, beside)).await.map_err(|e| e.to_string())?.map(|(token, url)| Opened { token, url })
+    tauri::async_runtime::spawn_blocking(move || open(root, "index.html", &Files::default(), vec![], None)).await.map_err(|e| e.to_string())?.map(|(token, url)| Opened { token, url })
 }
 
 /// Serves a file beside a view's file 0 (`beside`): its index among the files served.

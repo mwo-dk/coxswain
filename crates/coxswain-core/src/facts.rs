@@ -2,11 +2,10 @@
 //! colours, a tracker module's channels and samples, how many messages a mailbox has, how
 //! many pages a comic, a dBase table's records and fields, what a local model holds
 //! (`local_models::facts`), which part of a 7z split into parts a file is. The desktop app shows them under
-//! the preview, the terminal app in Properties (**Alt+Enter**); F3 in the terminal app pages
-//! them as text (`text_copy`), with a module's sample names and an Outlook message's text.
+//! the preview, the terminal app in Properties (**Alt+Enter**) and beside their preview blocks.
 //! A neural network model's facts come from `neural`.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::t;
 
@@ -88,53 +87,6 @@ pub fn of(path: &Path) -> Option<Vec<(String, String)>> {
     }
 }
 
-/// Facts as aligned lines of text.
-fn lines(facts: &[(String, String)]) -> String {
-    let w = facts.iter().map(|(k, _)| k.chars().count()).max().unwrap_or(0);
-    facts.iter().map(|(k, v)| format!("{k}{}  {v}\n", " ".repeat(w - k.chars().count()))).collect()
-}
-
-/// What F3 shows in the terminal app for a model (as readable text): its facts as text. Old
-/// pictures and tracker modules are on the preview blocks (`preview::media`), workbooks on
-/// `preview::tables`, AsciiDoc on `preview::document`, mail, Outlook messages and books on
-/// `preview::structured`. `None`: the file is none of these, the viewer shows it as it is.
-pub fn as_text(path: &Path) -> Option<String> {
-    text_and_format(path).map(|(text, _)| text)
-}
-
-/// `as_text`, and the file's format for the viewer's title ("Amiga IFF ILBM").
-fn text_and_format(path: &Path) -> Option<(String, String)> {
-    if crate::cloud::unasked(path) {
-        return None;
-    }
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    #[cfg(feature = "neural_networks")]
-    if crate::neural::named(path) {
-        let m = crate::neural::read(path)?;
-        return Some((crate::neural::text(&name, &m), m.format.clone()));
-    }
-    // A local model: its card, and a GGUF's chat template in full (the card folds it).
-    if let Some((f, template)) = crate::modules::on("neural_networks").then(|| crate::local_models::read(path)).flatten() {
-        let format = f.iter().find(|(k, _)| *k == t!("facts.format")).map_or_else(String::new, |(_, v)| v.clone());
-        let mut out = format!("{name}\n\n{}", lines(&f));
-        if let Some(t) = template {
-            out += &format!("\n{}\n\n{}\n", t!("local_models.chat_template"), t.chars().take(200_000).collect::<String>());
-        }
-        return Some((out, format));
-    }
-    None
-}
-
-/// `as_text` in a file of the cache, for the viewer: F3, with the file's format for its title.
-/// `None` as `as_text`.
-pub fn text_copy(path: &Path) -> Option<Result<(PathBuf, String), String>> {
-    let (text, format) = text_and_format(path)?;
-    Some((|| {
-        let to = crate::archive::peek_write(path, &format!("{}.txt", path.file_name().unwrap_or_default().to_string_lossy()), text.as_bytes()).map_err(|e| e.to_string())?;
-        Ok((to, format))
-    })())
-}
-
 #[cfg(all(test, feature = "documents", feature = "old_formats"))]
 mod tests {
     use super::*;
@@ -149,7 +101,7 @@ mod tests {
         // Modula-2 source named .mod is no module: no facts, the viewer shows it.
         let src = d.join("Hello.mod");
         std::fs::write(&src, "MODULE Hello;\nEND Hello.\n").unwrap();
-        assert!(of(&src).is_none() && as_text(&src).is_none());
+        assert!(of(&src).is_none());
         let dbf = d.join("fleet.dbf");
         std::fs::write(&dbf, crate::dbf::tests::table(&[(b"Ada", "1.00", "20261019", true)])).unwrap();
         assert_eq!(of(&dbf).unwrap()[1].1, "1");
@@ -161,7 +113,6 @@ mod tests {
             ("xl/_rels/workbook.xml.rels", br#"<Relationships><Relationship Id="rId1" Type="x/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#),
             ("xl/worksheets/sheet1.xml", br#"<worksheet><sheetData><row><c t="inlineStr"><is><t>Tank</t></is></c><c><v>1840</v></c></row></sheetData></worksheet>"#),
         ]);
-        assert_eq!(text_and_format(&book), None);
         let g = crate::extract::sheet::grid(&book).unwrap();
         assert_eq!((g.sheets[0].name.as_str(), &g.sheets[0].cells[..]), ("Fuel", &[(0, 0, "Tank".to_string()), (0, 1, "1840".to_string())][..]));
         assert!(of(&d.join("notes.txt")).is_none());

@@ -2035,7 +2035,7 @@
  "feature.names.try4": "Liigu tabamusele ja vajuta Enter: paneel läheb sellele failile, kursori alla.",
  "feature.neural_networks.a1": "Ei. See loeb ainult faili ülesehitust: ühtki pickle'it ei loeta, mudeli koodi ei käivitata ja Netroni raamil pole võrku.",
  "feature.neural_networks.a2": "PyTorchi failid on Pythoni pickle'id ja TorchScript sisaldab koodi: nende lugemine tähendaks Pythoni käivitamist, seega jätab Coxswain need välja. Ekspordi mudel ONNX-i, et seda näha.",
- "feature.neural_networks.a3": "Vajuta failil {view} kõigi sisendite ja väljunditega andmekaardi jaoks või {properties} lühikeste andmete jaoks.",
+ "feature.neural_networks.a3": "Vajuta failil {view}: selle vahelehed näitavad andmeid ja siis kihte, iga sisendi ja väljundi koos kujuga. {properties} annab lühikesed andmed.",
  "feature.neural_networks.q1": "Kas Coxswain käivitab mudeli?",
  "feature.neural_networks.q2": "Miks mu PyTorchi .pt-faili ei näidata?",
  "feature.neural_networks.q3": "Kuidas näen terminalirakenduses mudeli sisendeid?",
@@ -2043,7 +2043,7 @@
  "feature.neural_networks.what": "ONNX-, TensorFlow Lite'i, Core ML-i ja Kerase mudelid: vorming, sisendid ja väljundid kujudega, sõlmed ja parameetrid, mõlemas rakenduses; töölauarakenduse eelvaade ({toggle_preview}) joonistab Netroniga ka graafi.",
  "feature.neural_networks.try1": "Vajab mudelifaili, näiteks .onnx, .tflite, .mlmodel, .keras või .h5. Coxswain ainult loeb seda; ei käivita kunagi. Pane kursor ühele.",
  "feature.neural_networks.try2": "Töölauarakendus: vajuta {toggle_preview}. Andmed on üleval (vorming, kes selle tegi, sisendid ja väljundid kujudega, sõlmed, parameetrid) ja Netron joonistab selle all graafi. Klõpsa sõlmel, et näha selle atribuute; Ctrl koos rattaga suumib.",
- "feature.neural_networks.try3": "Terminalirakendus: vajuta {view}, et näha vaaturis andmekaarti: sisendid ja väljundid kujudega, siis kuni 40 operaatorit kasutussageduse järgi. Graaf on ainult töölauarakenduses, sest selle joonistamiseks on vaja veebivaadet.",
+ "feature.neural_networks.try3": "Terminalirakendus: vajuta {view}. Eelvaade avaneb vahelehtedena: andmed, kihid (sisendid ja väljundid koos kujudega, operaatorid kasutussageduse järgi) ja fail ise; ← ja → vahetavad vahelehte. Graaf on ainult töölauarakenduses, sest selle joonistamiseks on vaja veebivaadet.",
  "feature.neural_networks.try4": "Vajuta {properties}: faili suurus ja kuupäevad, seejärel samad andmed, igaüks ühel real.",
  "feature.new_folder.a1": "Jah: tipi kogu tee, photos/2026/summer. Iga puuduv kaust teel luuakse.",
  "feature.new_folder.a2": "Mitte oma klahviga. Kasuta käsurida (Linuxis ja macOS-is touch notes.txt) või kasutaja menüü kirjet.",
@@ -3266,6 +3266,7 @@
   "other": "{n} päeva pärast"
  },
  "preview.file": "Fail",
+ "preview.file_itself": "Fail ise",
  "preview.files": {
   "one": "{n} fail",
   "other": "{n} faili"

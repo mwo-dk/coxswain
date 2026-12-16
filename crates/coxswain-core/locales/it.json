@@ -2083,7 +2083,7 @@
  "feature.names.try4": "Spostati su un risultato e premi Enter: il pannello va a quel file, sotto il cursore.",
  "feature.neural_networks.a1": "No. Legge solo la struttura del file: nessun pickle viene letto, nessun codice del modello viene eseguito e la cornice di Netron non ha rete.",
  "feature.neural_networks.a2": "I file PyTorch sono pickle di Python e TorchScript contiene codice: leggerli vorrebbe dire eseguire Python, quindi Coxswain li lascia fuori. Esporta il modello in ONNX per vederlo.",
- "feature.neural_networks.a3": "Premi {view} sul file per la sua scheda con tutti gli ingressi e le uscite, o {properties} per i dati brevi.",
+ "feature.neural_networks.a3": "Premi {view} sul file: le sue schede mostrano le informazioni, poi i livelli, con ogni ingresso e uscita e la sua forma. {properties} dà le informazioni brevi.",
  "feature.neural_networks.q1": "Coxswain esegue il modello?",
  "feature.neural_networks.q2": "Perché il mio file PyTorch .pt non viene mostrato?",
  "feature.neural_networks.q3": "Come vedo gli ingressi di un modello nell’app da terminale?",
@@ -2091,7 +2091,7 @@
  "feature.neural_networks.what": "Modelli ONNX, TensorFlow Lite, Core ML e Keras: formato, ingressi e uscite con le loro forme, nodi e parametri, in entrambe le app; l’anteprima dell’app desktop ({toggle_preview}) disegna anche il grafo con Netron.",
  "feature.neural_networks.try1": "Serve un file di modello come .onnx, .tflite, .mlmodel, .keras o .h5. Coxswain lo legge soltanto; non lo esegue mai. Metti il cursore su uno di essi.",
  "feature.neural_networks.try2": "App desktop: premi {toggle_preview}. I dati compaiono in alto (formato, autore, input e output con le forme, nodi, parametri) e Netron disegna il grafo sotto. Fai clic su un nodo per i suoi attributi; Ctrl con la rotellina fa lo zoom.",
- "feature.neural_networks.try3": "App da terminale: premi {view} per vedere la scheda dei dati nel visualizzatore: input e output con le forme, poi fino a 40 operatori in ordine di frequenza d’uso. Il grafo c’è solo nell’app desktop, perché disegnarlo richiede una vista web.",
+ "feature.neural_networks.try3": "App da terminale: premi {view}. L’anteprima si apre in schede: le informazioni, i livelli (ingressi e uscite con le loro forme, gli operatori per frequenza d’uso) e il file stesso; ← e → cambiano scheda. Il grafo c’è solo nell’app desktop, perché disegnarlo richiede una vista web.",
  "feature.neural_networks.try4": "Premi {properties}: dimensione e date del file, poi gli stessi dati, uno per riga.",
  "feature.new_folder.a1": "Sì: scrivi l’intero percorso, foto/2026/estate. Ogni cartella mancante lungo il percorso viene creata.",
  "feature.new_folder.a2": "Non con un tasto apposito. Usa la riga di comando (touch note.txt su Linux e macOS), o una voce del menu utente.",
@@ -3320,6 +3320,7 @@
   "other": "tra {n} giorni"
  },
  "preview.file": "File",
+ "preview.file_itself": "Il file stesso",
  "preview.files": {
   "many": "{n} file",
   "one": "{n} file",

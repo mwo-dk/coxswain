@@ -4018,14 +4018,6 @@ impl App {
             self.view_or_edit(Action::View, &e);
             return self.module_off(m);
         }
-        // An old picture, a tracker module, a model, a workbook, an Outlook message: what
-        // it holds, as text. Also a local model known only by its bytes (a store's blob).
-        if let Some(r) = coxswain_core::facts::text_copy(&e) {
-            match r {
-                Ok((text, format)) => return self.view_copy(&text, &e, format),
-                Err(err) => self.status = Some(err),
-            }
-        }
         // A recording with its transcript: the transcript, as text.
         if coxswain_core::transcribe::is_speech(&e)
             && let Some(tr) = self.index.transcript(&e).filter(|t| !t.text.is_empty())
@@ -4254,15 +4246,8 @@ impl App {
     }
 
     /// F3 on a text, a log or a file of bytes (`Session::Text`): the built-in viewer draws the
-    /// session, unless `viewer` names a program of the user's. A local model's blob, known
-    /// only by its bytes, is shown by what it holds, as text.
+    /// session, unless `viewer` names a program of the user's.
     fn text_view(&mut self, e: PathBuf, session: coxswain_core::preview::text::TextFile) {
-        if let Some(r) = coxswain_core::facts::text_copy(&e) {
-            match r {
-                Ok((text, format)) => return self.view_copy(&text, &e, format),
-                Err(err) => self.status = Some(err),
-            }
-        }
         if self.cfg.viewer.is_some() {
             return self.view_or_edit(Action::View, &e);
         }

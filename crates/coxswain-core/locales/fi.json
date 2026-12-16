@@ -2035,7 +2035,7 @@
  "feature.names.try4": "Siirry osumaan ja paina Enter: paneeli siirtyy siihen tiedostoon, kohdistimen alle.",
  "feature.neural_networks.a1": "Ei. Se lukee vain tiedoston rakenteen: yhtään picklea ei lueta, mallin koodia ei ajeta eikä Netronin kehyksellä ole verkkoa.",
  "feature.neural_networks.a2": "PyTorch-tiedostot ovat Pythonin pickleja ja TorchScript sisältää koodia: niiden lukeminen tarkoittaisi Pythonin ajamista, joten Coxswain jättää ne pois. Vie malli ONNX-muotoon nähdäksesi sen.",
- "feature.neural_networks.a3": "Paina tiedoston kohdalla {view} nähdäksesi tietokortin kaikkine syötteineen ja tulosteineen, tai {properties} lyhyitä tietoja varten.",
+ "feature.neural_networks.a3": "Paina {view} tiedoston kohdalla: sen välilehdet näyttävät tiedot ja sitten kerrokset, jokaisen syötteen ja tulosteen muotoineen. {properties} antaa lyhyet tiedot.",
  "feature.neural_networks.q1": "Ajaako Coxswain mallin?",
  "feature.neural_networks.q2": "Miksi PyTorchin .pt-tiedostoani ei näytetä?",
  "feature.neural_networks.q3": "Miten näen mallin syötteet päätesovelluksessa?",
@@ -2043,7 +2043,7 @@
  "feature.neural_networks.what": "ONNX-, TensorFlow Lite-, Core ML- ja Keras-mallit: muoto, syötteet ja tulosteet muotoineen, solmut ja parametrit, molemmissa sovelluksissa; työpöytäsovelluksen esikatselu ({toggle_preview}) piirtää myös graafin Netronilla.",
  "feature.neural_networks.try1": "Tarvitsee mallitiedoston, kuten .onnx, .tflite, .mlmodel, .keras tai .h5. Coxswain vain lukee sen; se ei koskaan aja sitä. Siirrä kohdistin yhteen.",
  "feature.neural_networks.try2": "Työpöytäsovellus: paina {toggle_preview}. Tiedot näkyvät ylhäällä (muoto, tekijä, syötteet ja tulosteet muotoineen, solmut, parametrit) ja Netron piirtää kaavion sen alle. Napsauta solmua nähdäksesi sen attribuutit; Ctrl ja rulla zoomaa.",
- "feature.neural_networks.try3": "Päätesovellus: paina {view} nähdäksesi tietokortin katselimessa: syötteet ja tulosteet muotoineen, sitten enintään 40 operaattoria käyttömäärän mukaan. Kaavio on vain työpöytäsovelluksessa, koska sen piirtäminen vaatii verkkonäkymän.",
+ "feature.neural_networks.try3": "Pääteohjelma: paina {view}. Esikatselu avautuu välilehtiin: tiedot, kerrokset (syötteet ja tulosteet muotoineen, operaattorit käyttökertojen mukaan) ja itse tiedosto; ← ja → vaihtavat välilehteä. Graafi on vain työpöytäsovelluksessa, koska sen piirtäminen vaatii verkkonäkymän.",
  "feature.neural_networks.try4": "Paina {properties}: tiedoston koko ja päivämäärät, sitten samat tiedot, kukin omalla rivillään.",
  "feature.new_folder.a1": "Kyllä: kirjoita koko polku, photos/2026/summer. Jokainen puuttuva kansio matkan varrella luodaan.",
  "feature.new_folder.a2": "Ei omalla näppäimellä. Käytä komentoriviä (touch notes.txt Linuxissa ja macOS:ssä) tai käyttäjän valikon kohtaa.",
@@ -3266,6 +3266,7 @@
   "other": "{n} päivän päästä"
  },
  "preview.file": "Tiedosto",
+ "preview.file_itself": "Itse tiedosto",
  "preview.files": {
   "one": "{n} tiedosto",
   "other": "{n} tiedostoa"

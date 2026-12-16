@@ -2035,7 +2035,7 @@
  "feature.names.try4": "Gehen Sie zu einem Treffer und drücken Sie Enter: Das Fenster geht zu dieser Datei, unter den Cursor.",
  "feature.neural_networks.a1": "Nein. Es liest nur den Aufbau der Datei: Kein Pickle wird gelesen, kein Code des Modells läuft, und Netrons Rahmen hat kein Netz.",
  "feature.neural_networks.a2": "PyTorch-Dateien sind Python-Pickles, und TorchScript enthält Code: Sie zu lesen hieße, Python auszuführen, darum lässt Coxswain sie aus. Exportieren Sie das Modell nach ONNX, um es zu sehen.",
- "feature.neural_networks.a3": "Drücken Sie {view} auf der Datei für ihre Steckbriefkarte mit allen Ein- und Ausgaben, oder {properties} für die kurzen Angaben.",
+ "feature.neural_networks.a3": "Drücken Sie {view} auf der Datei: Ihre Reiter zeigen die Angaben, dann die Schichten mit jeder Ein- und Ausgabe und ihrer Form. {properties} zeigt die kurzen Angaben.",
  "feature.neural_networks.q1": "Führt Coxswain das Modell aus?",
  "feature.neural_networks.q2": "Warum wird meine PyTorch-.pt-Datei nicht gezeigt?",
  "feature.neural_networks.q3": "Wie sehe ich die Eingaben eines Modells in der Terminal-App?",
@@ -2043,7 +2043,7 @@
  "feature.neural_networks.what": "ONNX-, TensorFlow-Lite-, Core-ML- und Keras-Modelle: Format, Ein- und Ausgaben mit ihren Formen, Knoten und Parameter, in beiden Apps; die Vorschau der Desktop-App ({toggle_preview}) zeichnet zudem den Graphen mit Netron.",
  "feature.neural_networks.try1": "Dafür brauchen Sie eine Modelldatei wie .onnx, .tflite, .mlmodel, .keras oder .h5. Coxswain liest sie nur; es führt sie nie aus. Setzen Sie den Cursor auf eine.",
  "feature.neural_networks.try2": "Desktop-App: Drücken Sie {toggle_preview}. Oben stehen die Fakten (Format, Hersteller, Ein- und Ausgaben mit Formen, Knoten, Parameter), und darunter zeichnet Netron den Graphen. Klicken Sie auf einen Knoten für seine Attribute; Strg mit dem Mausrad zoomt.",
- "feature.neural_networks.try3": "Terminal-App: Drücken Sie {view}, um die Faktenkarte im Betrachter zu sehen: Ein- und Ausgaben mit Formen, dann bis zu 40 Operatoren nach Häufigkeit. Den Graphen gibt es nur in der Desktop-App, da zum Zeichnen eine Webansicht nötig ist.",
+ "feature.neural_networks.try3": "Terminal-App: Drücken Sie {view}. Die Vorschau öffnet sich in Reitern: die Angaben, die Schichten (Ein- und Ausgaben mit ihren Formen, die Operatoren nach Häufigkeit) und die Datei selbst; ← und → wechseln den Reiter. Den Graphen gibt es nur in der Desktop-App, da zum Zeichnen eine Webansicht nötig ist.",
  "feature.neural_networks.try4": "Drücken Sie {properties}: Größe und Daten der Datei, dann dieselben Fakten, je eine Zeile.",
  "feature.new_folder.a1": "Ja: Tippen Sie den ganzen Pfad, photos/2026/summer. Jeder fehlende Ordner auf dem Weg wird angelegt.",
  "feature.new_folder.a2": "Nicht mit einer eigenen Taste. Nutzen Sie die Befehlszeile (touch notes.txt unter Linux und macOS) oder einen Eintrag im Benutzermenü.",
@@ -3266,6 +3266,7 @@
   "other": "in {n} Tagen"
  },
  "preview.file": "Datei",
+ "preview.file_itself": "Die Datei selbst",
  "preview.files": {
   "one": "{n} Datei",
   "other": "{n} Dateien"

@@ -2035,7 +2035,7 @@
  "feature.names.try4": "Ga naar een treffer en druk op Enter: het paneel gaat naar dat bestand, onder de cursor.",
  "feature.neural_networks.a1": "Nee. Het leest alleen de opbouw van het bestand: geen pickle wordt gelezen, geen code van het model draait en het kader van Netron heeft geen netwerk.",
  "feature.neural_networks.a2": "PyTorch-bestanden zijn Python-pickles en TorchScript bevat code: ze lezen betekent Python draaien, dus laat Coxswain ze weg. Exporteer het model naar ONNX om het te zien.",
- "feature.neural_networks.a3": "Druk {view} op het bestand voor de feitenkaart met alle invoer en uitvoer, of {properties} voor de korte feiten.",
+ "feature.neural_networks.a3": "Druk op {view} op het bestand: de tabbladen tonen de gegevens en daarna de lagen, met elke invoer en uitvoer en de vorm ervan. {properties} geeft de korte gegevens.",
  "feature.neural_networks.q1": "Voert Coxswain het model uit?",
  "feature.neural_networks.q2": "Waarom wordt mijn PyTorch-.pt-bestand niet getoond?",
  "feature.neural_networks.q3": "Hoe zie ik de invoer van een model in de terminal-app?",
@@ -2043,7 +2043,7 @@
  "feature.neural_networks.what": "ONNX-, TensorFlow Lite-, Core ML- en Keras-modellen: formaat, invoer en uitvoer met hun vormen, knopen en parameters, in beide apps; het voorbeeld van de desktop-app ({toggle_preview}) tekent ook de graaf met Netron.",
  "feature.neural_networks.try1": "Vereist een modelbestand zoals .onnx, .tflite, .mlmodel, .keras of .h5. Coxswain leest het alleen; het voert het nooit uit. Zet de cursor op zo'n bestand.",
  "feature.neural_networks.try2": "Desktop-app: druk op {toggle_preview}. Bovenaan staan de gegevens (formaat, maker, in- en uitgangen met vormen, knooppunten, parameters) en Netron tekent eronder de graaf. Klik op een knooppunt voor zijn attributen; Ctrl met het wiel zoomt.",
- "feature.neural_networks.try3": "Terminal-app: druk op {view} voor de gegevenskaart in de viewer: in- en uitgangen met vormen, daarna maximaal 40 operatoren naar hoe vaak ze voorkomen. De graaf is alleen voor de desktop-app, want tekenen vereist een webweergave.",
+ "feature.neural_networks.try3": "Terminalapp: druk op {view}. Het voorbeeld opent in tabbladen: de gegevens, de lagen (invoer en uitvoer met hun vormen, de operatoren naar hoe vaak ze gebruikt worden) en het bestand zelf; ← en → wisselen van tabblad. De graaf is er alleen in de desktopapp, omdat tekenen een webweergave vraagt.",
  "feature.neural_networks.try4": "Druk op {properties}: de grootte en datums van het bestand, daarna dezelfde gegevens op één regel per stuk.",
  "feature.new_folder.a1": "Ja: typ het hele pad, photos/2026/summer. Elke ontbrekende map onderweg wordt gemaakt.",
  "feature.new_folder.a2": "Niet met een eigen toets. Gebruik de opdrachtregel (touch notes.txt op Linux en macOS), of een item in het gebruikersmenu.",
@@ -3266,6 +3266,7 @@
   "other": "over {n} dagen"
  },
  "preview.file": "Bestand",
+ "preview.file_itself": "Het bestand zelf",
  "preview.files": {
   "one": "{n} bestand",
   "other": "{n} bestanden"
