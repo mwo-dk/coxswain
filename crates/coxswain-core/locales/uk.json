@@ -154,6 +154,7 @@
  "image.what.calibre": "Читає електронні книги MOBI, Kindle (AZW, AZW3), FictionBook, LIT і Palm для перегляду й пошуку та перетворює їх на EPUB, AZW3 або PDF.",
  "image.what.gdal": "Малює карту файлів GeoPackage, shapefile, GeoJSON, KML і GeoTIFF з їхніх власних фігур, з мініатюрами, називає їхні шари, систему координат і охоплення та робить копії для Конвертувати геодані.",
  "notice.config_refused": "config.toml, рядок {line}: {problem}. Цей параметр має типове значення, доки його не виправлено.",
+ "notice.default_theme_nord": "Типова тема тепер Nord. Cyber є в розділі Налаштування → Вигляд.",
  "preview.cover": "Обкладинка {name}",
  "unit.km": "км",
  "unit.m": "м",

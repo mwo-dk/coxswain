@@ -153,6 +153,7 @@
  "image.what.calibre": "Skaito MOBI, Kindle (AZW, AZW3), FictionBook, LIT ir Palm el. knygas peržiūrai ir paieškai, ir konvertuoja jas į EPUB, AZW3 arba PDF.",
  "image.what.gdal": "Piešia GeoPackage, shapefile, GeoJSON, KML ir GeoTIFF failų žemėlapį iš jų pačių formų, su miniatiūromis, nurodo jų sluoksnius, koordinačių sistemą ir aprėptį ir daro Konvertuoti geoduomenis kopijas.",
  "notice.config_refused": "config.toml {line} eilutė: {problem}. Šiam nustatymui naudojama numatytoji reikšmė, kol jis bus pataisytas.",
+ "notice.default_theme_nord": "Numatytoji tema dabar yra Nord. Cyber rasite skiltyje Parametrai → Išvaizda.",
  "preview.cover": "{name} viršelis",
  "unit.km": "km",
  "unit.m": "m",

@@ -14,7 +14,7 @@ export const ui = $state({
   pickName: "",
   panes: [],
   activePane: 0,
-  dual: true,
+  dual: false,
   showHidden: true,
   showSidebar: true,
   showPreview: false,
@@ -26,7 +26,7 @@ export const ui = $state({
   sidebarW: 230,
   previewW: 400,
   split: 50,
-  theme: "cyber",
+  theme: "nord",
   status: "",
   /** A *Make PDF searchable* run under way: which PDF of how many, and what it said last. */
   searchable: null,
@@ -293,7 +293,7 @@ export const themeName = (id) => (builtinIds().set.has(id) ? t(`theme.${id}`) : 
 
 /** Show a theme; with `save`, also store it in config.toml, as Settings does. */
 export async function setTheme(name, save = false) {
-  if (!ui.cfg.themes[name]) name = "cyber";
+  if (!ui.cfg.themes[name]) name = "nord";
   ui.theme = name;
   applyTheme(ui.cfg.themes[name], ui.cfg.gui, ui.cfg.looks[name], ui.cfg.crt?.[name]);
   if (!save) return;

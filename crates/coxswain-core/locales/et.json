@@ -152,6 +152,7 @@
  "image.what.calibre": "Loeb MOBI, Kindle (AZW, AZW3), FictionBook, LIT ja Palm e-raamatuid eelvaate ja otsingu jaoks ning teisendab need EPUB, AZW3 või PDF-iks.",
  "image.what.gdal": "Joonistab GeoPackage'i, shapefile'i, GeoJSON-i, KML-i ja GeoTIFF-i failidest kaardi nende enda kujunditest, koos pisipiltidega, nimetab nende kihid, koordinaatsüsteemi ja ulatuse ning teeb Teisenda geoandmeid koopiad.",
  "notice.config_refused": "config.toml rida {line}: {problem}. See säte jääb vaikeväärtusele, kuni see on parandatud.",
+ "notice.default_theme_nord": "Vaiketeema on nüüd Nord. Cyber asub jaotises Sätted → Välimus.",
  "preview.cover": "{name} kaas",
  "unit.km": "km",
  "unit.m": "m",

@@ -81,6 +81,10 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
     let seen = |id: &str| state.notices_dismissed.iter().any(|d| d == id);
     // A mistake in config.toml, before anything else: the terminal app has said it at start.
     let mut all = if terminal { vec![] } else { refused(cfg) };
+    // The desktop app's default theme became Nord in 3.0.0: said once to whoever never chose one.
+    if !terminal && cfg.gui_theme_unset {
+        all.push(Notice::new("default-theme-nord", t!("notice.default_theme_nord"), Some("looks")));
+    }
     // An update rewrote config.toml (`migrate`): what, once per rewrite.
     if !state.migrated.is_empty() {
         let changes = state.migrated.join(", ");

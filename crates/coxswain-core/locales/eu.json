@@ -152,6 +152,7 @@
  "image.what.calibre": "MOBI, Kindle (AZW, AZW3), FictionBook, LIT eta Palm liburu elektronikoak irakurtzen ditu aurrebista eta bilaketarako, eta EPUB, AZW3 edo PDF bihurtzen ditu.",
  "image.what.gdal": "GeoPackage, shapefile, GeoJSON, KML eta GeoTIFF fitxategien mapa marrazten du beren formetatik, miniaturekin, beren geruzak, koordenatu-sistema eta hedadura esaten ditu, eta Bihurtu datu geografikoak-en kopiak egiten ditu.",
  "notice.config_refused": "config.toml, {line}. lerroa: {problem}. Ezarpen horrek balio lehenetsia du zuzendu arte.",
+ "notice.default_theme_nord": "Lehenetsitako gaia Nord da orain. Cyber hemen dago: Ezarpenak → Itxura.",
  "preview.cover": "{name}-ren azala",
  "unit.km": "km",
  "unit.m": "m",

@@ -29,12 +29,24 @@ class Pages(unittest.TestCase):
         self.assertEqual(rp.pages("[]\n"), [])
 
 
+class NextVersion(unittest.TestCase):
+    fix, feat, major = "| a | [b](b.md) |", "| a | [b](b.md) | <!-- feature -->", "| a | [b](b.md) | <!-- major -->"
+
+    def test_patch_minor_major(self):
+        self.assertEqual(rp.next_version("2.40.3", [self.fix]), "2.40.4")
+        self.assertEqual(rp.next_version("2.40.3", [self.fix, self.feat]), "2.41.0")
+        self.assertEqual(rp.next_version("2.40.3", [self.feat, self.major, self.fix]), "3.0.0")
+
+
 class Holding(unittest.TestCase):
     stones = [stone(1, "2.37.0", "closed"), stone(2, "2.38.0"), stone(3, "2.39.0"),
               stone(4, "2.37.2"), stone(5, "Later"), stone(6, "2.36.5")]
 
     def numbers(self, new, was):
         return [m["number"] for m in rp.holding(self.stones, new, was)]
+
+    def test_major_without_milestone_is_held_by_what_it_jumps_over(self):
+        self.assertEqual(self.numbers("3.0.0", "2.37.0"), [2, 3, 4])
 
     def test_own_milestone(self):
         self.assertEqual(self.numbers("2.38.0", "2.37.0"), [2])

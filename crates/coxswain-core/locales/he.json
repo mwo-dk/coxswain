@@ -153,6 +153,7 @@
  "image.what.calibre": "קורא ספרים אלקטרוניים MOBI, ‏Kindle ‏(AZW, AZW3), ‏FictionBook, ‏LIT ו־Palm לתצוגה מקדימה ולחיפוש, וממיר אותם ל־EPUB, ‏AZW3 או PDF.",
  "image.what.gdal": "מצייר מפה של קובצי GeoPackage, shapefile, GeoJSON, KML ו-GeoTIFF מתוך הצורות שלהם, עם תמונות ממוזערות, מציין את השכבות, מערכת הקואורדינטות והתחום שלהם, ויוצר את העותקים של המרת נתונים גאוגרפיים.",
  "notice.config_refused": "config.toml שורה {line}: {problem}. ההגדרה הזו נשארת בברירת המחדל עד שתתוקן.",
+ "notice.default_theme_nord": "ערכת הנושא ברירת המחדל היא עכשיו Nord. את Cyber אפשר למצוא תחת הגדרות ← מראה.",
  "preview.cover": "הכריכה של {name}",
  "unit.km": "ק\"מ",
  "unit.m": "מ'",

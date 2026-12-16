@@ -153,6 +153,7 @@
  "image.what.calibre": "Llegeix llibres electrònics MOBI, Kindle (AZW, AZW3), FictionBook, LIT i Palm per a la seva previsualització i la cerca, i els converteix a EPUB, AZW3 o PDF.",
  "image.what.gdal": "Dibuixa un mapa de fitxers GeoPackage, shapefile, GeoJSON, KML i GeoTIFF a partir de les seves pròpies formes, amb miniatures, en diu les capes, el sistema de coordenades i l'extensió, i fa les còpies de Converteix dades geogràfiques.",
  "notice.config_refused": "config.toml, línia {line}: {problem}. Aquest paràmetre manté el valor per defecte fins que es corregeixi.",
+ "notice.default_theme_nord": "El tema per defecte ara és Nord. Cyber és a Paràmetres → Aparença.",
  "preview.cover": "Coberta de {name}",
  "unit.km": "km",
  "unit.m": "m",

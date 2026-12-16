@@ -182,6 +182,7 @@
  "image.cost.openscad": "Light to heavy: most models take a second; a large one with many curves keeps the processor busy for a while.",
  "image.what.openscad": "Draws OpenSCAD models (.scad) in the preview and as thumbnails, and makes the STL and 3MF files of Export 3D model.",
  "notice.config_refused": "config.toml line {line}: {problem}. That setting keeps its default until it is mended.",
+ "notice.default_theme_nord": "The default theme is now Nord. Cyber is under Settings → Looks.",
  "scad.empty": "OpenSCAD made an empty model.",
  "scad.flat": "This model is flat (2D): STL and 3MF need a 3D one.",
  "scad.install": "Install it (openscad.org), or run it in a container:",

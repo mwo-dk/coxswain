@@ -152,6 +152,7 @@
  "image.what.calibre": "კითხულობს MOBI, Kindle (AZW, AZW3), FictionBook, LIT და Palm ელწიგნებს გადახედვისა და ძიებისთვის, და გარდაქმნის მათ EPUB, AZW3 ან PDF-ად.",
  "image.what.gdal": "ხატავს GeoPackage, shapefile, GeoJSON, KML და GeoTIFF ფაილების რუკას მათივე ფორმებიდან, მინიატურებით, ასახელებს მათ ფენებს, კოორდინატთა სისტემასა და არეალს და ქმნის გეომონაცემების კონვერტაციის ასლებს.",
  "notice.config_refused": "config.toml, სტრიქონი {line}: {problem}. ეს პარამეტრი ნაგულისხმევ მნიშვნელობაზე რჩება, სანამ არ გასწორდება.",
+ "notice.default_theme_nord": "ნაგულისხმევი თემა ახლა Nord-ია. Cyber არის განყოფილებაში პარამეტრები → იერსახე.",
  "preview.cover": "{name}-ის ყდა",
  "unit.km": "კმ",
  "unit.m": "მ",

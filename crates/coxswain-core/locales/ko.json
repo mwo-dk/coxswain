@@ -151,6 +151,7 @@
  "image.what.calibre": "MOBI, Kindle (AZW, AZW3), FictionBook, LIT, Palm 전자책을 미리보기와 검색을 위해 읽고 EPUB, AZW3, PDF로 변환합니다.",
  "image.what.gdal": "GeoPackage, 셰이프파일, GeoJSON, KML, GeoTIFF 파일의 도형으로 지도와 미리 보기 그림을 그리고, 레이어, 좌표계, 범위를 알려 주며, 지리 데이터 변환의 사본을 만듭니다.",
  "notice.config_refused": "config.toml {line}번째 줄: {problem}. 고칠 때까지 이 설정은 기본값을 씁니다.",
+ "notice.default_theme_nord": "기본 테마가 이제 Nord입니다. Cyber는 설정 → 모양에 있습니다.",
  "preview.cover": "{name} 표지",
  "unit.km": "km",
  "unit.m": "m",

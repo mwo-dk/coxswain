@@ -152,6 +152,7 @@
  "image.what.calibre": "Διαβάζει ηλεκτρονικά βιβλία MOBI, Kindle (AZW, AZW3), FictionBook, LIT και Palm για προεπισκόπηση και αναζήτηση, και τα μετατρέπει σε EPUB, AZW3 ή PDF.",
  "image.what.gdal": "Σχεδιάζει χάρτη αρχείων GeoPackage, shapefile, GeoJSON, KML και GeoTIFF από τα δικά τους σχήματα, με μικρογραφίες, λέει τα επίπεδα, το σύστημα συντεταγμένων και την έκτασή τους, και φτιάχνει τα αντίγραφα της Μετατροπής γεωδεδομένων.",
  "notice.config_refused": "config.toml γραμμή {line}: {problem}. Αυτή η ρύθμιση κρατά την προεπιλογή της μέχρι να διορθωθεί.",
+ "notice.default_theme_nord": "Το προεπιλεγμένο θέμα είναι τώρα το Nord. Το Cyber βρίσκεται στις Ρυθμίσεις → Εμφάνιση.",
  "preview.cover": "Εξώφυλλο του {name}",
  "unit.km": "km",
  "unit.m": "m",

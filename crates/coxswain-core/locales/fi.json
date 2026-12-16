@@ -152,6 +152,7 @@
  "image.what.calibre": "Lukee MOBI-, Kindle- (AZW, AZW3), FictionBook-, LIT- ja Palm-e-kirjat esikatselua ja hakua varten ja muuntaa ne muotoon EPUB, AZW3 tai PDF.",
  "image.what.gdal": "Piirtää kartan GeoPackage-, shapefile-, GeoJSON-, KML- ja GeoTIFF-tiedostoista niiden omista muodoista, pienoiskuvineen, kertoo niiden tasot, koordinaattijärjestelmän ja laajuuden ja tekee Muunna paikkatieto -toiminnon kopiot.",
  "notice.config_refused": "config.toml rivi {line}: {problem}. Asetus pysyy oletusarvossaan, kunnes se korjataan.",
+ "notice.default_theme_nord": "Oletusteema on nyt Nord. Cyber löytyy kohdasta Asetukset → Ulkoasu.",
  "preview.cover": "Tiedoston {name} kansi",
  "unit.km": "km",
  "unit.m": "m",

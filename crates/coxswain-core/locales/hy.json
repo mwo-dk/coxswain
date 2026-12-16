@@ -152,6 +152,7 @@
  "image.what.calibre": "Կարդում է MOBI, Kindle (AZW, AZW3), FictionBook, LIT և Palm էլ. գրքերը նախադիտման և որոնման համար և փոխարկում դրանք EPUB, AZW3 կամ PDF։",
  "image.what.gdal": "Գծում է GeoPackage, shapefile, GeoJSON, KML և GeoTIFF ֆայլերի քարտեզը իրենց սեփական ձևերից՝ մանրապատկերներով, նշում է դրանց շերտերը, կոորդինատային համակարգը և տարածքը, և ստեղծում Փոխարկել աշխարհագրական տվյալներ-ի պատճենները։",
  "notice.config_refused": "config.toml, տող {line}՝ {problem}։ Այս կարգավորումը մնում է լռելյայն արժեքով, մինչև այն ուղղվի։",
+ "notice.default_theme_nord": "Լռելյայն թեման այժմ Nord-ն է։ Cyber-ը գտնվում է Կարգավորումներ → Տեսք բաժնում։",
  "preview.cover": "{name}-ի շապիկը",
  "unit.km": "կմ",
  "unit.m": "մ",

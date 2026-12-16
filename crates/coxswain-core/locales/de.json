@@ -152,6 +152,7 @@
  "image.what.calibre": "Liest MOBI-, Kindle- (AZW, AZW3), FictionBook-, LIT- und Palm-E-Books für ihre Vorschau und die Suche und wandelt sie in EPUB, AZW3 oder PDF um.",
  "image.what.gdal": "Zeichnet eine Karte von GeoPackage-, Shapefile-, GeoJSON-, KML- und GeoTIFF-Dateien aus ihren eigenen Formen, mit Vorschaubildern, nennt ihre Ebenen, ihr Koordinatensystem und ihre Ausdehnung und erstellt die Kopien von Geodaten umwandeln.",
  "notice.config_refused": "config.toml Zeile {line}: {problem}. Diese Einstellung behält ihren Standardwert, bis sie berichtigt ist.",
+ "notice.default_theme_nord": "Das Standarddesign ist jetzt Nord. Cyber finden Sie unter Einstellungen → Aussehen.",
  "preview.cover": "Umschlag von {name}",
  "unit.km": "km",
  "unit.m": "m",

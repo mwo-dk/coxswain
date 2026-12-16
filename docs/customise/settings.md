@@ -142,7 +142,7 @@ is read when an app starts again.
 |---|---|---|
 | *Finding files* | The search level (*Names and text* …), then one line each for words, meaning and Ask, with what needs saying (*Paused while the machine runs on its battery.*) | Clicking the name opens the area |
 | *Previews* | How previews are made: *An installed program, else a container* … | Opens Previews |
-| *Looks* | The theme and the language: *Cyber · English (United Kingdom)* | Opens Looks |
+| *Looks* | The theme and the language: *Nord · English (United Kingdom)* | Opens Looks |
 | *Privacy and updates* | What can leave this machine and where to, one line each (*The update check, at start and then once a day → api.github.com*, or the channel your copy came from first), or *Nothing leaves this machine.* | Opens Privacy and updates |
 | **Set up…** | | Opens the [setup guide](../search/setup.md) for words, meaning and Ask |
 | **Show the guide again** | *The first-run guide: the two panels, how far Find looks, looks, container images (when podman or docker is found) and privacy.* | Opens the [first-run guide](../panels/first-run.md) at its first step |

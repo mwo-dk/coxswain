@@ -153,6 +153,7 @@
  "image.what.calibre": "Čte e-knihy MOBI, Kindle (AZW, AZW3), FictionBook, LIT a Palm pro náhled a hledání a převádí je do EPUB, AZW3 nebo PDF.",
  "image.what.gdal": "Kreslí mapu souborů GeoPackage, shapefile, GeoJSON, KML a GeoTIFF z jejich vlastních tvarů, s miniaturami, uvádí jejich vrstvy, souřadnicový systém a rozsah a dělá kopie pro Převést geodata.",
  "notice.config_refused": "config.toml, řádek {line}: {problem}. Toto nastavení má výchozí hodnotu, dokud nebude opraveno.",
+ "notice.default_theme_nord": "Výchozí motiv je nyní Nord. Cyber najdete v části Nastavení → Vzhled.",
  "preview.cover": "Obálka {name}",
  "unit.km": "km",
  "unit.m": "m",

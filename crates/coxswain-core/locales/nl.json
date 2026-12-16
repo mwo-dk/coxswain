@@ -152,6 +152,7 @@
  "image.what.calibre": "Leest MOBI-, Kindle- (AZW, AZW3), FictionBook-, LIT- en Palm-e-boeken voor hun voorbeeld en zoeken, en zet ze om naar EPUB, AZW3 of PDF.",
  "image.what.gdal": "Tekent een kaart van GeoPackage-, shapefile-, GeoJSON-, KML- en GeoTIFF-bestanden uit hun eigen vormen, met miniaturen, noemt hun lagen, coördinatenstelsel en omvang, en maakt de kopieën van Geodata converteren.",
  "notice.config_refused": "config.toml regel {line}: {problem}. Die instelling houdt haar standaardwaarde tot ze verbeterd is.",
+ "notice.default_theme_nord": "Het standaardthema is nu Nord. Cyber staat onder Instellingen → Uiterlijk.",
  "preview.cover": "Omslag van {name}",
  "unit.km": "km",
  "unit.m": "m",

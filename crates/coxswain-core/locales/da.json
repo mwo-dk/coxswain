@@ -152,6 +152,7 @@
  "image.what.calibre": "Læser MOBI-, Kindle- (AZW, AZW3), FictionBook-, LIT- og Palm-e-bøger til deres forhåndsvisning og søgning, og konverterer dem til EPUB, AZW3 eller PDF.",
  "image.what.gdal": "Tegner et kort over GeoPackage-, shapefil-, GeoJSON-, KML- og GeoTIFF-filer ud fra deres egne former, med miniaturer, viser deres lag, koordinatsystem og udstrækning, og laver kopierne til Konvertér geodata.",
  "notice.config_refused": "config.toml linje {line}: {problem}. Den indstilling har sin standardværdi, indtil den er rettet.",
+ "notice.default_theme_nord": "Standardtemaet er nu Nord. Cyber findes under Indstillinger → Udseende.",
  "preview.cover": "Omslag til {name}",
  "unit.km": "km",
  "unit.m": "m",
