@@ -134,7 +134,7 @@ impl Plugin for Sample {
             "grid" => {
                 let root = v.block(1, 0, split(true));
                 let cells = vec![Cell { symbol: "chess:wK".into(), marks: Marks::PICKABLE }, Cell { symbol: String::new(), marks: Marks::TARGET }];
-                v.child(root, "", 2, 0, Block::Grid(GridBlock { on: GridOn::Cells, columns: 2, rows: 1, cells, column_labels: vec!["a".into(), "b".into()], row_labels: vec![], arrows: vec![] }));
+                v.child(root, "", 2, 0, Block::Grid(GridBlock { on: GridOn::Cells, keys: GridKeys::Cursor, columns: 2, rows: 1, cells, column_labels: vec!["a".into(), "b".into()], row_labels: vec![], arrows: vec![] }));
                 v.child(root, "", 3, 0, Block::Timeline(TimelineBlock { steps: exact(2), current: 0 }));
             }
             "state" => {

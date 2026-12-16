@@ -309,7 +309,7 @@ scene("tui-tables.png", args=["/home/demo/Documents", "/home/demo/Documents"],
       keys=START + ["wait:1", "Down*5", "F3", "wait:2", "Right", "Tab", "s", "s", "s", "s", "Down*3"])
 # A PDF full screen (#1354): its first page drawn in half blocks, in the Pictures tab.
 scene("tui-pdf.png", args=["/home/demo/Documents", "/home/demo"], size=(120, 40),
-      keys=START + ["M-e", "type:launch-report", "Escape", "F3", "wait:3"])
+      keys=START + ["Down*23", "F3", "wait:3"])
 # ---- BOMs and provenance, in blocks (#1358)
 KEYCLOAK = ["/home/demo/projects/keycloak", "/home/demo/projects/keycloak-last-month"]
 RELEASE = ["/home/demo/Downloads/rocket-1.4.0", "/home/demo/projects/rocket"]
@@ -322,9 +322,9 @@ scene("tui-provenance.png", args=RELEASE, keys=START + ["End", "F3", "wait:4", "
 scene("tui-blocks.png", args=RELEASE, keys=START + ["End", "F3", "wait:4", "Tab", "Down", "wait:2"])  # the same as tui-provenance.png
 # Pictures full screen (#1356): an old picture with its facts, a GPX file's map, in half blocks.
 scene("tui-old-picture.png", args=["/home/demo/Pictures", "/home/demo"], size=(120, 40),
-      keys=START + ["M-e", "type:boing", "Escape", "F3", "wait:3"])
+      keys=START + ["Down*3", "F3", "wait:3"])
 scene("tui-gpx-map.png", args=["/home/demo/Documents/Maps", "/home/demo"], size=(120, 40),
-      keys=START + ["M-e", "type:range-walk", "Escape", "F3", "wait:3"])
+      keys=START + ["Down*2", "F3", "wait:3"])
 scene("tui-clouds.png", args=["/home/demo", "/home/demo/projects"], keys=START + ["M-F1"])
 scene("tui-config-mistakes.png", args=["/home/demo", "/home/demo"], keys=["wait:1"], guide=False,
       config='# Coxswain\ntheme = 3\n# 7 lines\ncheck_updates = false\n\n[search]\nmax_results = "many"\n')
@@ -419,6 +419,12 @@ scene("pick-tui.png", args=["--pick", "--multiple", "--filter", "rs,toml", "--st
 # ---- chess: the opening tree of a database with its position index (i builds it, t shows the tree)
 scene("tui-chess-tree.png", args=["/home/demo/Documents/Chess", "/home/demo"], setup=mk_club(), size=(140, 36),
       keys=["End", "F3", "wait:3", "i", "wait:5", "Down*5", "Enter", "wait:2", "Right*3", "t", "Down", "wait:2"])
+
+# ---- Go (docs/previews/go.md): classics.sgf's three games, the first at move 127 on the small
+# board; the 9×9 study on a taller window, its stones drawn as discs.
+GO = ["/home/demo/Documents/Go", "/home/demo"]
+scene("tui-go.png", args=GO, keys=["Down", "F3", "wait:2", "Enter", "wait:1", "Right*127", "wait:1"])
+scene("tui-go-stones.png", args=GO, size=(160, 44), keys=["Down", "F3", "wait:2", "Down", "Enter", "wait:1", "Right*5", "wait:1"])
 
 # ---- GIFs: the first frame is saved beside as <name>.png
 scene("copy.gif", args=["/home/demo/Documents", "/home/demo/Backups"], record=5.5, setup=keep("Backups"),

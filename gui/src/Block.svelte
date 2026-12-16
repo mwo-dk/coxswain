@@ -6,9 +6,10 @@
   import Rows from "./Rows.svelte";
   import Block from "./Block.svelte";
   import { t } from "./i18n.svelte.js";
-  import { keyString, convertFileSrc } from "./lib.js";
+  import { keyString, invoke, convertFileSrc } from "./lib.js";
+  import { ui } from "./app.svelte.js";
   import { loadFont } from "./renderers.js";
-  import { CHUNK, chunksFor, keyAct, tintClass, nextSort, symbol, markClasses, countText, treeList, rowOf, hexLines, unbase64, htmlLines, PICKABLE, userRange, keepNear, dropTiles } from "./blocks.js";
+  import { CHUNK, WRAP_MOST, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, htmlLines, PICKABLE, userRange, keepNear, dropTiles } from "./blocks.js";
   import { hljs } from "./hl.js";
   import { load } from "./grammars.js";
 
@@ -349,6 +350,21 @@
     return p ?? null;
   });
 
+  // A text that wraps (a game's move text): drawn whole, its lines wrapped, fetched at once,
+  // with the move shown (its `match` span) kept in view.
+  const wrapped = $derived(b?.type === "text" && b.wrap && (b.count?.n ?? 0) <= WRAP_MOST);
+  let wrapEl = $state();
+  $effect(() => {
+    if (!wrapped) return;
+    const n = b.count?.n ?? 0;
+    if (n) fetchRange(0, n);
+  });
+  $effect(() => {
+    if (!wrapped) return;
+    void version;
+    tick().then(() => wrapEl?.querySelector(".r-match")?.scrollIntoView({ block: "nearest" }));
+  });
+
   const step = (by) => ctx.send({ step: [b.id, by] });
   const pickRow = (i, e) => {
     cursor = i;
@@ -362,18 +378,32 @@
   /** A key in this block (`preview_keys`): moves, steps and picks; the rest is the view's. */
   function keydown(e) {
     const k = keyString(e);
-    const act = keyAct(b.type, k);
+    // A key a block has only where it uses it (`preview_keys::taken_by`): one this block leaves
+    // free goes on to the buttons; one it takes stops here, used or not.
+    const scoped = ctx.scoped.includes(k);
+    if (leftToButtons(b, k, ctx.scoped)) return;
+    const act = keyAct(b.type, k, b.steps);
+    if (scoped && !act && e.target === el) return void e.stopPropagation();
     if (!act || act.focus || e.target !== el) return;
     moved = true;
     revealTo = null;
     const n = rows.length;
     const screen = Math.max(1, Math.floor(height / ROW) - 1);
     const to = (i) => (cursor = Math.max(0, Math.min(n - 1, i)));
+    // A wrapped text has no cursor: the keys scroll it.
+    if (wrapped && (act.move || act.screen || act.ends !== undefined)) {
+      if (act.ends !== undefined) wrapEl.scrollTop = act.ends ? wrapEl.scrollHeight : 0;
+      else wrapEl.scrollBy(0, act.move ? act.move[1] * ROW : act.screen * wrapEl.clientHeight);
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (n === 0 && (act.move || act.screen || act.ends !== undefined || act === "pick") && b.type !== "grid") return;
     if (act.step) step(act.step);
     else if (act.tab) tab = Math.max(0, Math.min(b.labels.length - 1, shownTab + act.tab));
     else if (b.type === "grid" && act.move) cell = [Math.max(0, Math.min(b.columns - 1, cell[0] + act.move[0])), Math.max(0, Math.min(b.rows - 1, cell[1] + act.move[1]))];
-    else if (b.type === "grid" && act === "pick") ctx.pick(b.id, { cell }, el.querySelector(".cur"));
+    // A board that steps has no cursor: Enter picks the position shown (`item` 0).
+    else if (b.type === "grid" && act === "pick") ctx.pick(b.id, b.steps ? { item: 0 } : { cell }, b.steps ? el : el.querySelector(".cur"));
     else if (act.move) to(cursor + act.move[1]);
     else if (act.screen) to(cursor + act.screen * screen);
     else if (act.ends !== undefined) to(act.ends ? n - 1 : 0);
@@ -409,8 +439,30 @@
 
   // A button with a prompt: its line, typed in the block.
   let prompting = $state(null);
+  /** What had the focus before the prompt opened: it takes it back after Enter or Esc, so the
+   *  keys stay in the view (the board, for a move typed with m), not on the panels behind. */
+  let before = null;
+  function back(id) {
+    const was = before;
+    before = null;
+    tick().then(() => {
+      const view = el?.closest(".blocks");
+      const to = was?.isConnected && view?.contains(was) && was !== document.body ? was : el?.querySelector(`[data-button="${CSS.escape(id)}"]`);
+      (to ?? view?.querySelector("[data-index][tabindex='0']"))?.focus();
+    });
+  }
   let typed = $state("");
   let filter = $state("");
+  // A table's query box shows the query the session has (`typed`), so a filter set before
+  // Back is still there after it. Only when the session's query changes: a view that comes by
+  // tick before a typed filter is sent still has the old one, and must not empty the box.
+  let lastTyped;
+  $effect(() => {
+    const now = b.typed ?? "";
+    if (b.type !== "table" || now === lastTyped) return;
+    lastTyped = now;
+    if (document.activeElement !== el?.querySelector(".filter")) filter = now;
+  });
   /** The filter box: always for a table with a query, after / for the others. */
   let filtering = $state(false);
   let filterWait;
@@ -435,6 +487,37 @@
   /** A grid's cells start past its labels: every item is placed, so the arrows can lie over them. */
   const gx = $derived(b?.row_labels?.length ? 1 : 0);
   const gy = $derived(b?.column_labels?.length ? 1 : 0);
+  /** A grid drawn as a game's board (`boardOf`), in the board colours of `[chess] board` for
+   *  the theme (chess_looks, as the games view had them): light and dark squares, or a shogi or
+   *  xiangqi board's wood and ink. */
+  const board = $derived(b?.type === "grid" ? boardOf(b.cells, b.points) : "");
+  /** A Go board names its columns below too and its rows at the right, as the Go view did. */
+  const goBoard = $derived(board === "go");
+  /** A shogi board drawn from Gote's side (its ranks 九 to 一 from the top): Sente's tiles point
+   *  down then, Gote's up. */
+  const shogiFlipped = $derived(board === "shogi" && b.row_labels?.[0] === "九");
+  let looks = $state(null);
+  $effect(() => {
+    if (!board || board === "cards") return;
+    const theme = ui.theme;
+    // Settings saved: the board as they say now.
+    void ui.cfg;
+    invoke("chess_looks", { theme }).then(
+      (l) => (looks = l),
+      () => (looks = null),
+    );
+  });
+  const wood = $derived(board === "shogi" || board === "xiangqi");
+  const colours = $derived(looks?.colours ?? (wood ? ["#e8c88a", "#5a4020"] : ["#eeeed2", "#769656"]));
+  /** A cell as a screen reader says it: its square (a1, 九一) and what stands on it, by a
+   *  character readers name (♔ "white chess king", ⛂ "black draughts man", 帥), never the raw
+   *  code. */
+  const DRAUGHTS = { wM: "⛀", wK: "⛁", bM: "⛂", bK: "⛃" };
+  function cellName(c, r, s) {
+    const square = `${b.column_labels?.[c] ?? ""}${b.row_labels?.[r] ?? ""}`;
+    const what = s.tip ?? (board === "draughts" ? (DRAUGHTS[s.text] ?? s.text) : s.text);
+    return [square, what].filter(Boolean).join(" ");
+  }
   // A picture fits the room it has, both ways (#1358).
   const scale = $derived(b?.type === "picture" && b?.width ? Math.min(1, (width || b?.width) / b?.width, b?.height ? (height || b.height) / b.height : 1) : 1);
 </script>
@@ -456,8 +539,15 @@
       {#each b.lines as line, i (i)}<p>{@render spans(line)}</p>{/each}
     {:else if b.type === "fields"}
       <dl>{#each b.pairs as [k, v], i (i)}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>
+    {:else if wrapped}
+      <div class="lines wrapped" bind:this={wrapEl}>
+        {#each Array.from({ length: b.count?.n ?? 0 }) as _, i (i)}
+          {@const v = (version, st.items.get(i))}
+          <p class="wline {marked({ row: i })}">{#if v}{@render spans(v)}{/if}</p>
+        {/each}
+      </div>
     {:else if b.type === "text" || b.type === "bytes"}
-      {#if filtering}<input class="filter" placeholder={t("preview.filter")} bind:value={filter} oninput={() => query(filter)} onkeydown={filterKey} spellcheck="false" />{/if}
+      {#if filtering}<input class="filter" placeholder={t("preview.filter")} aria-label={t("preview.filter")} bind:value={filter} oninput={() => query(filter)} onkeydown={filterKey} spellcheck="false" />{/if}
       <!-- The header (a log's column names), above the lines and scrolled sideways with them. -->
       {#if b.header}<div class="headwrap"><div class="line headline" style:transform="translateX(-{headLeft}px)"><span class="no" style:min-width={noW}></span><span>{b.header}</span></div></div>{/if}
       <Rows class="lines" items={rows} rowH={ROW} {cursor} onrange={b.type === "text" ? fetchRange : fetchBytes}>
@@ -474,7 +564,8 @@
       </Rows>
       {#if b.count && !b.count.exact}<p class="more">{t("preview.at_least", { count: countText(b.count).slice(0, -1) })}</p>{/if}
     {:else if b.type === "table" || b.type === "tree"}
-      {#if b.query || filtering}<input class="filter" placeholder={t("preview.filter")} bind:value={filter} oninput={() => query(filter)} onkeydown={filterKey} spellcheck="false" />{/if}
+      {#if b.query || filtering}<input class="filter" placeholder={t("preview.filter")} aria-label={t("preview.filter")} bind:value={filter} oninput={() => query(filter)} onkeydown={filterKey} spellcheck="false" />{/if}
+      <div class="grid-a11y" role={b.type === "table" ? "grid" : "treegrid"} aria-label={view.title || undefined} aria-rowcount={b.count?.n ?? 0}>
       <div class="head" role="row">
         {#if b.type === "tree"}<span class="label"></span>{/if}
         {#each b.columns as c, j (j)}
@@ -492,13 +583,14 @@
                 {#if e.node?.count.n}<button class="fold" aria-expanded={st.open.has(e.node.id)} onclick={(ev) => (ev.stopPropagation(), toggle(e.node))}>{st.open.has(e.node.id) ? "▾" : "▸"}</button>{:else}<span class="fold"></span>{/if}
                 {#if e.node}{@render spans(e.node.label)}{/if}
               </span>
-              {#each b.columns as _, j (j)}<span class="cell">{e.node?.cells[j] ?? ""}</span>{/each}
+              {#each b.columns as _, j (j)}<span class="cell" role="gridcell">{e.node?.cells[j] ?? ""}</span>{/each}
             {:else}
-              {#each b.columns as _, j (j)}<span class="cell">{#if e.v}{@render spans(e.v[j])}{/if}</span>{/each}
+              {#each b.columns as _, j (j)}<span class="cell" role="gridcell">{#if e.v}{@render spans(e.v[j])}{/if}</span>{/each}
             {/if}
           </div>
         {/snippet}
       </Rows>
+      </div>
     {:else if b.type === "picture"}
       {@const src = (version, b.source?.tiles !== undefined || st.broken ? null : st.url)}
       <!-- A picture of a file whose size is not known here (an SVG): as large as it is, within the pane. -->
@@ -522,11 +614,11 @@
       </div>
     {:else if b.type === "pager" || b.type === "timeline"}
       <div class="steps">
-        <button title="Home" onclick={() => step("first")}>⏮</button>
-        <button title="←" onclick={() => step({ by: -1 })}>◀</button>
+        <button title="{t('action.home')} (Home)" aria-label={t("action.home")} onclick={() => step("first")}>⏮</button>
+        <button title="{t('editor.previous')} (←)" aria-label={t("editor.previous")} onclick={() => step({ by: -1 })}>◀</button>
         <span>{t(b.type === "pager" ? "preview.page_of" : "preview.step", { n: b.current + 1, count: countText(b.count) })}</span>
-        <button title="→" onclick={() => step({ by: 1 })}>▶</button>
-        <button title="End" onclick={() => step("last")}>⏭</button>
+        <button title="{t('editor.next')} (→)" aria-label={t("editor.next")} onclick={() => step({ by: 1 })}>▶</button>
+        <button title="{t('action.end')} (End)" aria-label={t("action.end")} onclick={() => step("last")}>⏭</button>
       </div>
       {#if b.type === "pager"}
         {#if page?.blocks?.[0]}<div class="page"><Block view={page} index={0} {ctx} depth={depth + 1} /></div>{:else}<p class="more">{t("preview.reading")}</p>{/if}
@@ -540,25 +632,65 @@
         </Rows>
       {/if}
     {:else if b.type === "grid"}
-      <div class="grid" class:points={b.points} style:grid-template-columns="{b.row_labels.length ? 'auto ' : ''}repeat({b.columns}, 2.4em)">
+      <!-- A game's board takes the width it is given, as the games view's did. -->
+      <div class="gridbox" class:fill={board && board !== "cards"}>
+      <div class="grid {board}" role="group" aria-label={board ? t("preview.board") : undefined} class:points={b.points} style:--cols={b.columns + (b.row_labels.length ? 1 : 0) + (goBoard ? 1 : 0)} style:--light={colours[0]} style:--dark={colours[1]} style:grid-template-columns="{b.row_labels.length ? 'auto ' : ''}repeat({b.columns}, {board === 'cards' ? 'auto' : 'var(--cell)'}){goBoard && b.row_labels.length ? ' auto' : ''}">
         {#if b.column_labels.length}
           {#each b.column_labels as l, j (j)}<span class="glabel" style:grid-row="1" style:grid-column={j + 1 + gx}>{l}</span>{/each}
         {/if}
+        {#if board === "xiangqi" && b.points}
+          <!-- Under the points: the board's lines, the river only the edge files cross, the
+               palaces' diagonals. -->
+          <svg class="xq" viewBox="0 0 {b.columns} {b.rows}" preserveAspectRatio="none" aria-hidden="true"
+            style:grid-column="{1 + gx} / span {b.columns}" style:grid-row="{1 + gy} / span {b.rows}">
+            {#each Array.from({ length: b.rows }) as _, y (y)}<line x1="0.5" y1={y + 0.5} x2={b.columns - 0.5} y2={y + 0.5} />{/each}
+            {#each Array.from({ length: b.columns }) as _, x (x)}
+              {#if x === 0 || x === b.columns - 1 || b.rows !== 10}<line x1={x + 0.5} y1="0.5" x2={x + 0.5} y2={b.rows - 0.5} />
+              {:else}<line x1={x + 0.5} y1="0.5" x2={x + 0.5} y2="4.5" /><line x1={x + 0.5} y1="5.5" x2={x + 0.5} y2="9.5" />{/if}
+            {/each}
+            {#if b.columns === 9 && b.rows === 10}
+              {#each [[3, 0, 5, 2], [5, 0, 3, 2], [3, 7, 5, 9], [5, 7, 3, 9]] as [x1, y1, x2, y2], k (k)}<line class="thin" x1={x1 + 0.5} y1={y1 + 0.5} x2={x2 + 0.5} y2={y2 + 0.5} />{/each}
+              <text x="2.5" y="5.17" text-anchor="middle">楚 河</text>
+              <text x="6.5" y="5.17" text-anchor="middle">漢 界</text>
+            {/if}
+          </svg>
+        {/if}
+        {#if goBoard}
+          <!-- Under the points: the lines, the edges thicker, and the star points. -->
+          <svg class="gol" viewBox="0 0 {b.columns} {b.rows}" preserveAspectRatio="none" aria-hidden="true"
+            style:grid-column="{1 + gx} / span {b.columns}" style:grid-row="{1 + gy} / span {b.rows}">
+            {#each Array.from({ length: b.rows }) as _, y (y)}<line class:edge={y === 0 || y === b.rows - 1} x1="0.5" y1={y + 0.5} x2={b.columns - 0.5} y2={y + 0.5} />{/each}
+            {#each Array.from({ length: b.columns }) as _, x (x)}<line class:edge={x === 0 || x === b.columns - 1} x1={x + 0.5} y1="0.5" x2={x + 0.5} y2={b.rows - 0.5} />{/each}
+            {#each b.cells as x, i (i)}{#if x?.[0] === "go:+"}<circle cx={(i % b.columns) + 0.5} cy={Math.floor(i / b.columns) + 0.5} r="0.1" />{/if}{/each}
+          </svg>
+          {#if b.column_labels.length}
+            {#each b.column_labels as l, j (j)}<span class="glabel" style:grid-row={b.rows + 1 + gy} style:grid-column={j + 1 + gx}>{l}</span>{/each}
+          {/if}
+        {/if}
         {#each Array.from({ length: b.rows }) as _, r (r)}
           {#if b.row_labels.length}<span class="glabel" style:grid-row={r + 1 + gy} style:grid-column="1">{b.row_labels[r]}</span>{/if}
+          {#if goBoard && b.row_labels.length}<span class="glabel" style:grid-row={r + 1 + gy} style:grid-column={b.columns + 1 + gx}>{b.row_labels[r]}</span>{/if}
           {#each Array.from({ length: b.columns }) as _, c (c)}
             {@const x = b.cells[r * b.columns + c]}
             {@const s = symbol(x?.[0])}
-            <button class="gcell {markClasses(x?.[1] ?? 0)} {tintClass(x?.[2])}" style:grid-row={r + 1 + gy} style:grid-column={c + 1 + gx} class:dark={!b.points && (r + c) % 2 === 1} class:cur={cell[0] === c && cell[1] === r} tabindex="-1" aria-label={x?.[0] ?? ""} onclick={(ev) => (el.focus(), (cell = [c, r]), ctx.pick(b.id, { cell: [c, r] }, ev.currentTarget))}><span class={s.cls}>{s.text}</span></button>
+            <button class="gcell {markClasses(x?.[1] ?? 0)} {tintClass(x?.[2])}" style:grid-row={r + 1 + gy} style:grid-column={c + 1 + gx} class:dark={!b.points && (r + c) % 2 === 1} class:occupied={s.src || s.cls.startsWith("stone")} class:cur={!b.steps && cell[0] === c && cell[1] === r} tabindex="-1" title={s.tip} aria-label={cellName(c, r, s)} onclick={(ev) => (el.focus(), (cell = [c, r]), ctx.pick(b.id, { cell: [c, r] }, ev.currentTarget))}>
+              {#if s.src}<img class="art" class:turn={!!s.turn !== shogiFlipped} src={s.src} alt={s.text} draggable="false" />
+              {:else if board === "cards"}
+                {@const cw = cardWords(s.text)}
+                <span class="words" class:lines={cw.lines}>{#each cw.words as w, k (k)}<span class:red={w.red}>{w.t}</span>{/each}</span>
+              {:else}<span class={s.cls}>{s.text}</span>{/if}
+            </button>
           {/each}
         {/each}
         {#if b.arrows.length}
           <!-- Over the cells: placed in the grid's own tracks, past the labels. -->
           <svg class="arrows" viewBox="0 0 {b.columns} {b.rows}" preserveAspectRatio="none" aria-hidden="true"
             style:grid-column="{1 + gx} / span {b.columns}" style:grid-row="{1 + gy} / span {b.rows}">
-            {#each b.arrows as [c0, r0, c1, r1, tint], i (i)}<line class={tintClass(tint)} x1={c0 + 0.5} y1={r0 + 0.5} x2={c1 + 0.5} y2={r1 + 0.5} />{/each}
+            <defs><marker id="head-{b.id}" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="3" markerHeight="3" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke" /></marker></defs>
+            {#each b.arrows as [c0, r0, c1, r1, tint], i (i)}<line class={tintClass(tint)} x1={c0 + 0.5} y1={r0 + 0.5} x2={c1 + 0.5} y2={r1 + 0.5} marker-end="url(#head-{b.id})" />{/each}
           </svg>
         {/if}
+      </div>
       </div>
     {:else if b.type === "buttons"}
       <div class="buttons">
@@ -572,9 +704,10 @@
                 else return;
                 ev.preventDefault();
                 ev.stopPropagation();
+                back(x.id);
               }} />
           {:else}
-            <button data-button={x.id} disabled={!x.enabled} title={x.tip || x.prompt || x.label} onclick={() => (x.prompt ? ((prompting = x.id), (typed = "")) : ctx.send({ press: [x.id, null] }))}>{x.label}{#if x.key}<kbd>{x.key}</kbd>{/if}</button>
+            <button data-button={x.id} disabled={!x.enabled} title={x.key ? `${x.tip || x.prompt || x.label} (${x.key})` : x.tip || x.prompt || x.label} onclick={() => (x.prompt ? ((before = document.activeElement), (prompting = x.id), (typed = x.value ?? "")) : ctx.send({ press: [x.id, null] }))}>{x.label}{#if x.key}<kbd>{x.key}</kbd>{/if}</button>
           {/if}
         {/each}
       </div>
@@ -626,12 +759,18 @@
   .text, .bytes, .table, .tree, .timeline, .tabs, .split, .pager { flex: 1; }
   p { margin: 0.2em 0; }
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 0 0.8em; margin: 0; }
+  /* Fields and notes in a share too small for them scroll, never over the part below. */
+  .blk.fields, .blk.note { overflow: auto; }
   dt { color: var(--hidden-fg); }
   dd { margin: 0; overflow-wrap: anywhere; }
   .blk :global(.lines) { flex: 1; overflow: auto; font-family: var(--mono-font); min-height: 4em; }
   .line { height: 20px; line-height: 20px; white-space: pre; overflow: hidden; display: flex; gap: 0.6em; }
+  .wrapped { line-height: 1.5; }
+  .wline { margin: 0 0 0.3em; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .wline .r-match { background: var(--cursor-bg); color: var(--cursor-fg); border-radius: 2px; }
   .line.cursor { background: var(--cursor-bg); color: var(--cursor-fg); }
   .no { color: var(--hidden-fg); min-width: 4ch; text-align: right; user-select: none; }
+  .grid-a11y { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .head { display: flex; gap: 0.6em; border-bottom: 1px solid var(--border-fg); }
   .col { all: unset; cursor: pointer; flex: 1; font-weight: bold; }
   .cell, .label { flex: 1 1 0; min-width: 0; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
@@ -644,23 +783,67 @@
   .region:hover, .region:focus-visible, .region.selected { outline: 2px solid var(--accent-bg); }
   .steps, .buttons { display: flex; gap: 0.4em; align-items: center; flex-wrap: wrap; }
   .page { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
-  .grid { display: grid; width: max-content; border: 1px solid var(--border-fg); }
-  .gcell { all: unset; width: 2.4em; height: 2.4em; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  .grid { --cell: 2.4em; display: grid; width: max-content; border: 1px solid var(--border-fg); }
+  /* The block itself (class "grid" too) is a column as wide as its part, not the grid of cells. */
+  .blk.grid { display: flex; width: auto; border: none; }
+  .gridbox.fill { container-type: inline-size; width: 100%; }
+  .grid.chess, .grid.draughts, .grid.shogi, .grid.xiangqi, .grid.go { --cell: clamp(1.8em, calc((100cqi - 2.5em) / var(--cols)), 5em); }
+  .gcell { all: unset; position: relative; width: var(--cell); height: var(--cell); display: flex; align-items: center; justify-content: center; cursor: pointer; }
   .gcell.dark { background: color-mix(in srgb, currentColor 15%, transparent); }
   .grid.points .gcell { background: linear-gradient(currentColor, currentColor) center / 1px 100% no-repeat, linear-gradient(currentColor, currentColor) center / 100% 1px no-repeat; }
+  /* The games' boards, as the games view drew them: squares in the `[chess] board` colours; a
+     shogi board of wood with lines of ink; a xiangqi board of wood, its lines drawn under the
+     points. */
+  .grid.chess .gcell, .grid.draughts .gcell { background: var(--light); }
+  .grid.chess .gcell.dark, .grid.draughts .gcell.dark { background: var(--dark); }
+  .grid.shogi { gap: 1px; background: var(--dark); border-color: var(--dark); }
+  .grid.shogi .gcell, .grid.shogi .glabel { background: var(--light); color: var(--dark); }
+  .grid.xiangqi { background: var(--light); color: var(--dark); }
+  .grid.xiangqi .gcell { background: none; }
+  .xq { pointer-events: none; width: 100%; height: 100%; stroke: var(--dark); stroke-width: 0.04; fill: var(--dark); }
+  .xq .thin { stroke-width: 0.03; }
+  /* A Go board, as the Go view drew it: wood of the light square, lines of the dark one, the
+     stones' pictures, the last stone ringed, the moves that go on from here as red letters. */
+  .grid.go { background: var(--light); color: var(--dark); --cell: clamp(1em, calc((100cqi - 4em) / var(--cols)), 3em); }
+  .grid.go .gcell { background: none; }
+  .grid.go .gcell.tint-red, .grid.go .gcell.last { --hl: transparent; }
+  .gol { pointer-events: none; width: 100%; height: 100%; stroke: var(--dark); stroke-width: 0.045; fill: var(--dark); }
+  .gol .edge { stroke-width: 0.07; }
+  .grid.go .art { width: 96%; height: 96%; }
+  .grid.go .code { color: #b00000; font-weight: bold; background: var(--light); border-radius: 50%; padding: 0 0.25em; }
+  .grid.go .gcell.last::after { content: ""; position: absolute; width: 36%; height: 36%; border-radius: 50%; box-sizing: border-box; border: calc(var(--cell) * 0.06) solid #f4f4f0; mix-blend-mode: difference; pointer-events: none; }
+  .xq text { stroke: none; font-size: 0.5px; }
+  .art { position: relative; width: 100%; height: 100%; display: block; }
+  .grid.xiangqi .art { width: 92%; height: 92%; }
+  .art.turn { transform: rotate(180deg); }
+  /* Draughts: an empty dark square's number, small in its corner. */
+  .grid.draughts .code { position: absolute; left: 0.3em; top: 0.15em; font-size: 0.6em; color: var(--light); }
+  /* A bridge table and an auction: cells as wide as their text, hearts and diamonds red. */
+  .grid.cards .gcell { width: auto; height: auto; min-width: 2.4em; min-height: 1.6em; padding: 0.2em 0.5em; justify-content: flex-start; }
+  .words { position: relative; display: inline-flex; flex-wrap: wrap; gap: 0 0.4em; font-variant-numeric: tabular-nums; }
+  .words.lines { flex-direction: column; }
+  .red { color: #e0303f; }
+  /* What a cell is marked with, over its square and under its piece: a tint, a hit, the last
+     move (yellow), the selection (blue), as the games view drew them. */
+  .gcell::before { content: ""; position: absolute; inset: 0; background: var(--hl, transparent); pointer-events: none; }
+  .grid.points .gcell::before { border-radius: 50%; }
+  .gcell > :global(*) { position: relative; }
   .gcell.cur { box-shadow: inset 0 0 0 2px var(--cursor-bg); }
-  .gcell.selected { background: var(--accent-bg); color: var(--accent-fg); }
-  .gcell.target::after { content: "•"; position: absolute; opacity: 0.6; }
-  .gcell.last { box-shadow: inset 0 0 0 2px var(--git-modified-fg); }
+  /* A target: a dot on an empty square, a ring round a piece it takes. */
+  .gcell.target::after { content: ""; position: absolute; width: 30%; height: 30%; border-radius: 50%; background: rgb(0 0 0 / 0.3); pointer-events: none; }
+  .gcell.target.occupied::after { width: 90%; height: 90%; box-sizing: border-box; background: none; border: calc(var(--cell) * 0.07) solid rgb(0 0 0 / 0.35); }
   .gcell.alert { color: var(--st-red); }
   .glabel { display: flex; align-items: center; justify-content: center; color: var(--hidden-fg); font-size: 0.8em; padding: 0 0.3em; }
   .arrows { pointer-events: none; width: 100%; height: 100%; stroke: var(--accent-bg); stroke-width: 0.08; opacity: 0.8; }
   /* A colour the file's author drew (a PGN's [%csl] squares and [%cal] arrows), in the theme's
-     colours: under the cell, or the arrow's own. */
-  .gcell.tint-green { background: color-mix(in srgb, var(--git-added-fg) 45%, transparent); }
-  .gcell.tint-red { background: color-mix(in srgb, var(--st-red) 45%, transparent); }
-  .gcell.tint-yellow { background: color-mix(in srgb, var(--st-yellow) 45%, transparent); }
-  .gcell.tint-blue { background: color-mix(in srgb, var(--directory-fg) 45%, transparent); }
+     colours: over the cell, or the arrow's own. */
+  .gcell.tint-green { --hl: color-mix(in srgb, var(--git-added-fg) 45%, transparent); }
+  .gcell.tint-red { --hl: color-mix(in srgb, var(--st-red) 45%, transparent); }
+  .gcell.tint-yellow { --hl: color-mix(in srgb, var(--st-yellow) 45%, transparent); }
+  .gcell.tint-blue { --hl: color-mix(in srgb, var(--directory-fg) 45%, transparent); }
+  .gcell.hit { --hl: color-mix(in srgb, var(--search-hit-fg) 30%, transparent); }
+  .gcell.last { --hl: rgb(246 224 90 / 0.45); }
+  .gcell.selected { --hl: rgb(90 160 246 / 0.5); }
   .arrows .tint-green { stroke: var(--git-added-fg); }
   .arrows .tint-red { stroke: var(--st-red); }
   .arrows .tint-yellow { stroke: var(--st-yellow); }

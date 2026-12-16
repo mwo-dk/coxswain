@@ -29,10 +29,9 @@ use std::sync::Mutex;
 /// that plugin's or none: a reopen never hands the file, or a file picked for it, to another.
 pub const KIND: &str = "plugin";
 
-/// Whether a plugin's web view is offered on this system. On macOS its network is not sealed yet
-/// (`gui/src-tauri/src/sealed.rs`, `no_network`), so there a plugin gets blocks only; one
-/// constant, so that choice can change in one place.
-pub const SEALED_WEB: bool = !cfg!(target_os = "macos");
+/// Whether a plugin's web view is offered on this system: `preview::PLUGIN_WEB`, the one
+/// constant (not on macOS and Windows until their web views are sealed for plugins).
+pub const SEALED_WEB: bool = crate::preview::PLUGIN_WEB;
 
 /// The app's offer as a plugin gets it: without the web view where it is not sealed.
 fn offered(o: &Offer, sealed_web: bool) -> Result<Offer, Error> {
@@ -478,6 +477,7 @@ fn event_to(e: Event<'_>) -> w::Event {
                 Step::By(n) => w::Step::By(n),
                 Step::First => w::Step::First,
                 Step::Last => w::Step::Last,
+                Step::Aside(n) => w::Step::Aside(n),
             },
         )),
         Event::Sort(b, c, d) => w::Event::Sort((b, c, d)),
@@ -579,7 +579,7 @@ fn write_view<'s>(v: &'s w::View, out: &mut Arena<'s>) {
             }
             w::Block::Text(t) => Block::Text { lines: count(&t.lines), language: out.text(t.language.as_str()), wrap: t.wrap, header: t.header.as_deref().map(|h| out.text(h)) },
             w::Block::Bytes(b) => Block::Bytes { file: b.file, range: b.range.start..b.range.end },
-            w::Block::Table(t) => Block::Table { columns: texts(out, &t.columns), rows: count(&t.rows), sorted: t.sorted, query: t.query },
+            w::Block::Table(t) => Block::Table { columns: texts(out, &t.columns), rows: count(&t.rows), sorted: t.sorted, query: t.query.as_deref().map(|q| out.text(q)) },
             w::Block::Tree(t) => Block::Tree { columns: texts(out, &t.columns), roots: count(&t.roots), sorted: t.sorted },
             w::Block::Picture(pic) => {
                 let alt = out.text(pic.alt.as_str());
@@ -608,7 +608,11 @@ fn write_view<'s>(v: &'s w::View, out: &mut Arena<'s>) {
                     w::GridOn::Cells => GridOn::Cells,
                     w::GridOn::Points => GridOn::Points,
                 };
-                Block::Grid { on, columns: g.columns, rows: g.rows, cells, column_labels, row_labels, arrows }
+                let keys = match g.keys {
+                    w::GridKeys::Cursor => crate::preview::GridKeys::Cursor,
+                    w::GridKeys::Step => crate::preview::GridKeys::Step,
+                };
+                Block::Grid { on, keys, columns: g.columns, rows: g.rows, cells, column_labels, row_labels, arrows }
             }
             w::Block::Buttons(b) => {
                 let start = out.buttons.len() as u32;
@@ -618,7 +622,8 @@ fn write_view<'s>(v: &'s w::View, out: &mut Arena<'s>) {
                     key: Text::Borrowed(&b.key),
                     enabled: b.enabled,
                     prompt: Text::Borrowed(&b.prompt),
-                    tip: Text::Borrowed(""),
+                    value: Text::Borrowed(&b.value),
+                    tip: Text::Borrowed(&b.tip),
                 }));
                 Block::Buttons { buttons: start..out.buttons.len() as u32 }
             }
@@ -745,7 +750,12 @@ fn shown_view(v: &mut w::View, plugin: &str) {
                 shown_line(&mut t.language);
                 t.header.iter_mut().for_each(shown_line);
             }
-            w::Block::Table(t) => shown_all(&mut t.columns),
+            w::Block::Table(t) => {
+                shown_all(&mut t.columns);
+                if let Some(q) = &mut t.query {
+                    shown_line(q);
+                }
+            }
             w::Block::Tree(t) => shown_all(&mut t.columns),
             w::Block::Picture(pic) => {
                 shown_line(&mut pic.alt);
@@ -760,6 +770,8 @@ fn shown_view(v: &mut w::View, plugin: &str) {
                 shown_line(&mut b.label);
                 shown_line(&mut b.key);
                 shown_line(&mut b.prompt);
+                shown_line(&mut b.value);
+                shown_line(&mut b.tip);
             }),
             w::Block::Choice(c) => {
                 shown_line(&mut c.label);

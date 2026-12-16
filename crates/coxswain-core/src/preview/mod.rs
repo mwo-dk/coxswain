@@ -12,6 +12,10 @@ mod arena;
 #[cfg(feature = "bom")]
 pub mod bom;
 mod files;
+#[cfg(feature = "games")]
+pub mod games;
+#[cfg(feature = "games")]
+pub mod go;
 mod host;
 #[cfg(feature = "data")]
 pub mod tables;
@@ -25,8 +29,8 @@ pub mod place;
 pub mod propose;
 
 pub use arena::{
-    Arena, Arrow, Ask, Block, Button, Cell, Got, GridOn, Head, Marks, Node, Open, PictureSource,
-    Placed, Region, Role, Span, Text, Tint,
+    Arena, Arrow, Ask, Block, Button, Cell, Got, GridKeys, GridOn, Head, Marks, Node, Open,
+    PictureSource, Placed, Region, Role, Span, Text, Tint,
 };
 pub use files::{Files, Reader, Source};
 pub use host::{Host, IDLE, Stop};
@@ -48,6 +52,12 @@ pub const MAX_HITS: u64 = 10_000;
 pub const MAX_STATE: usize = 64 * 1024;
 /// The most bytes one `text` or `proposed` call gives.
 pub const MAX_CHUNK: usize = 1024 * 1024;
+
+/// Whether a plugin may show a sealed web view in the desktop app. Not on macOS (the owner,
+/// 14 Dec 2026) and not on Windows (16 Dec): their web views let a page's WebRTC (and on macOS its
+/// `preconnect`) out past any policy (`docs/previews/safety.md`, #1404). Coxswain's own viewers
+/// keep their sealed views everywhere; a plugin there shows its blocks.
+pub const PLUGIN_WEB: bool = !cfg!(any(target_os = "macos", windows));
 
 /// Which app asks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,6 +111,15 @@ impl Offer {
             width,
             height,
             beside: None,
+        }
+    }
+
+    /// The desktop app's offer to a plugin: a web view only where plugins get one
+    /// ([`PLUGIN_WEB`]), else blocks alone.
+    pub fn desktop_plugin(language: impl Into<String>, width: u32, height: u32) -> Offer {
+        Offer {
+            kinds: if PLUGIN_WEB { &[Kind::Web, Kind::Blocks] } else { &[Kind::Blocks] },
+            ..Offer::desktop(language, width, height)
         }
     }
 
@@ -173,6 +192,10 @@ pub enum Step {
     By(i64),
     First,
     Last,
+    /// Sideways, to another line at the same place (a game's other variation of the move
+    /// shown); negative is up. A grid with [`GridKeys::Step`] sends it; pagers and timelines
+    /// ignore it.
+    Aside(i64),
 }
 
 /// A user event. Block numbers are block ids.
@@ -259,6 +282,9 @@ pub enum Next {
     PickFile(String),
     /// A message to the sealed web view.
     Reply(String),
+    /// Open another file's preview at a place in it (its session's state): a game Find this
+    /// position found in another file. Trusted sessions only; the plugin host never gives it.
+    Open(std::path::PathBuf, Vec<u8>),
     /// Show this file or folder in the panel: a folder is entered, a file gets the panel's cursor
     /// (a BOM's source file, provenance's output or checkout, #1358). The app shows only what
     /// is there.
@@ -347,6 +373,17 @@ pub trait Preview: Sized {
     fn idles(&self) -> bool {
         false
     }
+    /// The archive file 0 is read out of, when it stopped for want of a password: the app asks
+    /// for it and opens the preview again. Trusted sessions only.
+    fn locked(&self) -> Option<std::path::PathBuf> {
+        None
+    }
+    /// Whether the session is Coxswain's own: only then may a button have Esc, which presses it
+    /// instead of closing the view (`preview_keys::usable`). Not unless said: a plugin never
+    /// keeps the user in its view.
+    fn built_in(&self) -> bool {
+        false
+    }
 }
 
 /// Every kind of preview the apps open. One arm a preview; the parts of #1325 add theirs.
@@ -354,6 +391,12 @@ pub trait Preview: Sized {
 pub enum Session {
     /// A preview not moved to the contract yet: the app draws it with its own code.
     Legacy(Legacy),
+    /// Chess and its family, EPD and FEN (`games`, #1350).
+    #[cfg(feature = "games")]
+    Games(Box<games::Games>),
+    /// Go games in SGF (`go`, #1351).
+    #[cfg(feature = "games")]
+    Go(Box<go::Go>),
     /// Workbooks, CSV and TSV, SQLite, dBase, and Parquet in the terminal app (`tables`, #1355).
     #[cfg(feature = "data")]
     Tables(Box<tables::Tables>),
@@ -432,6 +475,22 @@ impl Preview for Session {
         state: Option<&[u8]>,
     ) -> Result<(Self, Kind), Error> {
         // Each part of #1325 adds its kinds here, before the fallback.
+        #[cfg(feature = "games")]
+        if kind == "chess"
+            && crate::modules::off_for(kind).is_none()
+            && files.source(0).is_some_and(|s| matches!(s, Source::Path(p) if games::Games::reads(&p)))
+        {
+            let (s, k) = games::Games::open(files, kind, offer, state)?;
+            return Ok((Session::Games(Box::new(s)), k));
+        }
+        #[cfg(feature = "games")]
+        if kind == "go"
+            && crate::modules::off_for(kind).is_none()
+            && files.source(0).is_some_and(|s| matches!(s, Source::Path(p) if go::Go::reads(&p)))
+        {
+            let (s, k) = go::Go::open(files, kind, offer, state)?;
+            return Ok((Session::Go(Box::new(s)), k));
+        }
         #[cfg(feature = "data")]
         if matches!(files.source(0), Some(Source::Path(p)) if tables::Tables::reads(kind, &p, offer.app)) {
             // A file named as one that is none (Thumbs.db, Berkeley DB) is shown as today.
@@ -526,6 +585,10 @@ impl Preview for Session {
     fn event(&mut self, event: Event<'_>) -> Result<Next, Error> {
         match self {
             Session::Legacy(s) => s.event(event),
+            #[cfg(feature = "games")]
+            Session::Games(s) => s.event(event),
+            #[cfg(feature = "games")]
+            Session::Go(s) => s.event(event),
             #[cfg(feature = "data")]
             Session::Tables(s) => s.event(event),
             Session::Text(s) => s.event(event),
@@ -545,6 +608,10 @@ impl Preview for Session {
     fn view<'s>(&'s self, out: &mut Arena<'s>) {
         match self {
             Session::Legacy(s) => s.view(out),
+            #[cfg(feature = "games")]
+            Session::Games(s) => s.view(out),
+            #[cfg(feature = "games")]
+            Session::Go(s) => s.view(out),
             #[cfg(feature = "data")]
             Session::Tables(s) => s.view(out),
             Session::Text(s) => s.view(out),
@@ -564,6 +631,10 @@ impl Preview for Session {
     fn fetch(&mut self, block: u32, revision: u32, want: Want) -> Result<(), Error> {
         match self {
             Session::Legacy(s) => s.fetch(block, revision, want),
+            #[cfg(feature = "games")]
+            Session::Games(s) => s.fetch(block, revision, want),
+            #[cfg(feature = "games")]
+            Session::Go(s) => s.fetch(block, revision, want),
             #[cfg(feature = "data")]
             Session::Tables(s) => s.fetch(block, revision, want),
             Session::Text(s) => s.fetch(block, revision, want),
@@ -583,6 +654,10 @@ impl Preview for Session {
     fn chunk<'s>(&'s self, out: &mut Arena<'s>) {
         match self {
             Session::Legacy(s) => s.chunk(out),
+            #[cfg(feature = "games")]
+            Session::Games(s) => s.chunk(out),
+            #[cfg(feature = "games")]
+            Session::Go(s) => s.chunk(out),
             #[cfg(feature = "data")]
             Session::Tables(s) => s.chunk(out),
             Session::Text(s) => s.chunk(out),
@@ -602,6 +677,10 @@ impl Preview for Session {
     fn text(&mut self, cursor: u64, out: &mut String) -> Result<Option<u64>, Error> {
         match self {
             Session::Legacy(s) => s.text(cursor, out),
+            #[cfg(feature = "games")]
+            Session::Games(s) => s.text(cursor, out),
+            #[cfg(feature = "games")]
+            Session::Go(s) => s.text(cursor, out),
             #[cfg(feature = "data")]
             Session::Tables(s) => s.text(cursor, out),
             Session::Text(s) => s.text(cursor, out),
@@ -621,6 +700,10 @@ impl Preview for Session {
     fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
         match self {
             Session::Legacy(s) => s.proposed(offset, out),
+            #[cfg(feature = "games")]
+            Session::Games(s) => s.proposed(offset, out),
+            #[cfg(feature = "games")]
+            Session::Go(s) => s.proposed(offset, out),
             #[cfg(feature = "data")]
             Session::Tables(s) => s.proposed(offset, out),
             Session::Text(s) => s.proposed(offset, out),
@@ -640,6 +723,10 @@ impl Preview for Session {
     fn decided(&mut self, saved: bool) -> Result<Next, Error> {
         match self {
             Session::Legacy(s) => s.decided(saved),
+            #[cfg(feature = "games")]
+            Session::Games(s) => s.decided(saved),
+            #[cfg(feature = "games")]
+            Session::Go(s) => s.decided(saved),
             #[cfg(feature = "data")]
             Session::Tables(s) => s.decided(saved),
             Session::Text(s) => s.decided(saved),
@@ -659,6 +746,10 @@ impl Preview for Session {
     fn idles(&self) -> bool {
         match self {
             Session::Legacy(s) => s.idles(),
+            #[cfg(feature = "games")]
+            Session::Games(s) => s.idles(),
+            #[cfg(feature = "games")]
+            Session::Go(s) => s.idles(),
             #[cfg(feature = "data")]
             Session::Tables(s) => s.idles(),
             Session::Text(s) => s.idles(),
@@ -673,6 +764,33 @@ impl Preview for Session {
             #[cfg(feature = "provenance")]
             Session::Provenance(s) => s.idles(),
             Session::Media(s) => s.idles(),
+        }
+    }
+    fn locked(&self) -> Option<std::path::PathBuf> {
+        match self {
+            #[cfg(feature = "games")]
+            Session::Games(s) => s.locked(),
+            #[cfg(feature = "games")]
+            Session::Go(s) => s.locked(),
+            _ => None,
+        }
+    }
+    /// Every arm is Coxswain's own; a plugin's arm answers false.
+    fn built_in(&self) -> bool {
+        match self {
+            Session::Legacy(_) | Session::Text(_) | Session::Archive(_) | Session::Comic(_) | Session::Media(_) => true,
+            #[cfg(feature = "documents")]
+            Session::Pdf(_) => true,
+            #[cfg(feature = "games")]
+            Session::Games(_) | Session::Go(_) => true,
+            #[cfg(feature = "data")]
+            Session::Tables(_) => true,
+            #[cfg(feature = "bom")]
+            Session::Bom(_) => true,
+            #[cfg(feature = "provenance")]
+            Session::Provenance(_) => true,
+            #[cfg(feature = "plugins")]
+            Session::Plugin(_) => false,
         }
     }
 }
@@ -746,6 +864,11 @@ mod tests {
         assert_eq!(t.choose(&[Kind::Web, Kind::Blocks]), Some(Kind::Blocks));
         assert_eq!(d.choose(&[Kind::Blocks, Kind::Web]), Some(Kind::Web));
         assert_eq!(d.choose(&[Kind::Blocks]), Some(Kind::Blocks));
+        // A plugin gets a web view only where its sealed view holds; elsewhere its blocks, and a
+        // plugin with no blocks gets nothing chosen (the app then says it needs a web view).
+        let p = Offer::desktop_plugin("en-GB", 800, 600);
+        assert_eq!(p.choose(&[Kind::Web, Kind::Blocks]), Some(if PLUGIN_WEB { Kind::Web } else { Kind::Blocks }));
+        assert_eq!(p.choose(&[Kind::Web]), PLUGIN_WEB.then_some(Kind::Web));
     }
 
     #[test]

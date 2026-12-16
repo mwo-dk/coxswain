@@ -129,17 +129,31 @@ has no web view; it shows these files as it did before.
 |---|---|
 | Fetch, load or send anything on the network, or from another preview's addresses | Its content security policy allows scripts, styles, pictures, fonts and fetches from this preview's addresses alone, and no frames, workers, forms or base address |
 | Reach the app's page, its calls or its files | The frame is sandboxed to scripts alone: it has no origin, so no storage and no access to the page around it. The app's calls are set up in the app's own page only, never in a frame inside it, on WebView2 too (which runs the app's start-up scripts in every frame) |
-| Go to another page | The sandbox lets it open no window and move no page but its own, and the app's own policy lets a frame show only the app's files and sealed views, never a web page or the app itself (WebKit also asks the app for each page a frame goes to) |
-| Connect past its policy | A page can ask the engine to open a connection early (`preconnect`), which no engine checks against the policy. The web view's own network goes to a proxy inside the app that answers nothing, so such a connection reaches no server and looks up no name (FreeBSD, the other BSDs, illumos, Linux and Windows; on macOS the policy alone holds) |
+| Go to another page | The sandbox lets it open no window and move no page but its own, and the app's own policy lets a frame show only the app's files and sealed views, never a web page or the app itself. No frame may go to a page it makes itself (`data:`, `blob:`), which could start without the view's policy, nor to a sealed view that is closed (WebKit asks the app for each page a frame goes to; on WebView2 the app's policy holds) |
+| Connect past its policy | A page can ask the engine to open a connection early (`preconnect`), which no engine checks against the policy. The web view's own network goes to a proxy inside the app that answers nothing, so such a connection reaches no server and looks up no name (FreeBSD, the other BSDs, illumos, Linux and Windows; see macOS below) |
 | Save a file | No page of the app may start a download, so no link or page in a frame can put a file in your Downloads folder |
 | Leave a trace | Nothing is cached, and the addresses stop answering when the preview closes |
 
+**On macOS** WKWebView lets a page's `preconnect` and WebRTC connect past the policy, and Coxswain
+puts no proxy in front of it (that needs macOS 14). Netron and draw.io's viewer, Coxswain's own
+code that makes no such connection, keep their sealed views there; a plugin's page gets none on
+macOS ([Interactive previews](../plugins/interactive.md#two-kinds-of-view-negotiated)). Closing the
+gap is [#1404](https://github.com/mwo-dk/coxswain/issues/1404).
+
+**On Windows** WebView2 sends WebRTC's STUN requests over UDP, past the proxy that holds the rest
+of its traffic; neither the policy's `webrtc 'block'` nor Chromium's switch that keeps WebRTC to
+the proxy stopped them. Netron and draw.io's viewer open no WebRTC connection and keep their
+sealed views; a plugin's page gets none on Windows either.
+
 The same frame and policy hold on every system's web view: WebKitGTK (Linux and the BSDs),
 WKWebView (macOS) and WebView2 (Windows). Each pull request's checks run a probe in a sealed web
-view on Linux, macOS and Windows that reads what it is served and tries every way out it knows
+view on Linux and Windows that reads what it is served and tries every way out it knows
 (a fetch, a picture, a script, a style sheet, a font, a socket, a form, a pop-up, a new page, a
 frame inside it, a download, WebRTC, the app's own calls by every channel) to a listener on the
-same machine and to the app; the check fails if either hears anything.
+same machine and to the app; the check fails if either hears anything. On Windows the probe
+leaves WebRTC out (see above); on macOS the check runs Netron and draw.io only. The listener
+hears connections, not name lookups: on Linux and the BSDs WebKitGTK's WebRTC and DNS
+prefetching are switched off by the app, so a page cannot make one.
 
 ## Speed
 

@@ -215,6 +215,7 @@ impl Preview for Pdf {
                 Step::By(n) => self.current.saturating_add_signed(n).min(last),
                 Step::First => 0,
                 Step::Last => last,
+                Step::Aside(_) => self.current,
             },
             Event::Press("go", Some(n)) => match n.trim().parse::<u64>() {
                 Ok(n) if (1..=self.pages).contains(&n) => n - 1,
@@ -301,7 +302,7 @@ impl Preview for Pdf {
             key: "g".into(),
             enabled: self.pages > 1,
             prompt,
-            tip: "".into(),
+            ..Default::default()
         });
         let buttons = out.block(BUTTONS, 0, Block::Buttons { buttons: at..at + 1 });
         let children = out.children.len() as u32;

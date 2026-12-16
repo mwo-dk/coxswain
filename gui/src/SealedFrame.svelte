@@ -8,9 +8,8 @@
   import { onMount } from "svelte";
   import { invoke } from "./lib.js";
 
-  /** `viewer`: a built-in viewer opened here by name ("drawio", "netron" with its `path`, `dir`;
-   *  `sealed_open`); or `opened`, the
-   *  `{ token, url }` of a preview session's `web` view, which closes with its session.
+  /** `viewer`: "netron" or "drawio"; `path`, `dir`: the file it is served (`sealed_open`). Or
+   *  `opened`: the `{ token, url }` of a preview session's `web` view, which closes with its session.
    *  `onmessage(data, reply)`: a message from the frame. `failed(error)`: the view did not open. */
   let { viewer = null, path = null, dir = false, opened = null, title, onmessage, failed, token = $bindable(null) } = $props();
 

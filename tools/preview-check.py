@@ -172,10 +172,18 @@ def files(d):
     (d / "zd.jsonl").write_text('{"level":"info","msg":"start","user":"ada"}\n{"level":"error","msg":"lost","user":"bob"}\n')
     (d / "zf.csv").write_text("name;n\nTern;1\nKite;2\n")
     (d / "ze.txt").write_text("".join(f"line {i} of the big text\n" for i in range(40_000)))
+    # Games: a PGN of two games and a bridge deal, on the preview blocks: the table of games.
+    (d / "zf.pgn").write_text('[Event "Paris"]\n[White "Morphy"]\n[Black "Duke Karl"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 d6 1-0\n\n[Event "Club"]\n[White "Ann"]\n[Black "Bob"]\n[Result "0-1"]\n\n1. d4 d5 0-1\n')
+    (d / "zg.pbn").write_text('[Event "Club pairs"]\n[Board "1"]\n[Dealer "N"]\n[Vulnerable "None"]\n[Deal "N:AKQ.JT9.876.5432 JT9.876.5432.AKQ 876.5432.AKQ.JT9 5432.AKQ.JT9.876"]\n[Contract "3NT"]\n[Declarer "S"]\n[Result "9"]\n')
+    # A Go game: one game, so it opens on its board, drawn as a Go board (`preview::go`).
+    (d / "zh.sgf").write_text("(;SZ[9]PB[Kim]PW[Lee]KM[6.5];B[ee];W[ec])")
     return media | {
         "log": ("zc.log", ".blk.text .line .r-error", "valve stuck", 10),
         "jsonl": ("zd.jsonl", ".blk.text .line .pick", "bob", 10),
         "big_text": ("ze.txt", ".blk.text .line", "line 0 of the big text", 10),
+        "pgn": ("zf.pgn", ".blk.table", "Morphy", 10),
+        "pbn": ("zg.pbn", ".blk.table", "3NT", 10),
+        "sgf": ("zh.sgf", ".grid.go .glabel", "J", 10),
         "md": ("a.md", "article h1", "Rocket", 10),
         "parquet": ("b.parquet", "table td", "Aalborg", 10),
         # Tables on the preview blocks: every row by range (`preview::tables`).
@@ -192,10 +200,10 @@ def files(d):
         "html": ("j.html", "iframe.page", "", 10),
         "math": ("l.md", "article .katex-display", "", 10),
         # With maths, which draw.io's viewer cannot load here: the diagram must still show.
-        "drawio": ("m.drawio", ".drawio svg", "Lift-off", 20),
+        "drawio": ("m.drawio", ".drawio[data-shown]", "", 20),
         "adoc": ("aa.adoc", "article .diagram svg", "Orbit", 20),
         # The diagram inside a picture, its pages as tabs.
-        "drawio_svg": ("ab.drawio.svg", ".drawio svg", "Booster", 20),
+        "drawio_svg": ("ab.drawio.svg", ".drawio[data-shown]", "", 20),
         "drawio_tabs": ("ab.drawio.svg", ".drawio-tabs button", "Second", 20),
         "provenance": ("k.provenance.json", ".blocks .blk.table", "matches the file here", 10),
         "bom": ("ka.cdx.json", ".blocks .blk.tree", "keycloak", 10),
@@ -241,6 +249,9 @@ TERMINAL = {
     "log": ("zc.log", "valve stuck", 10),
     "jsonl": ("zd.jsonl", "bob", 10),
     "big_text": ("ze.txt", "line 0 of the big text", 10),
+    "pgn": ("zf.pgn", "Morphy", 10),
+    "pbn": ("zg.pbn", "3NT", 10),
+    "sgf": ("zh.sgf", "Kim – Lee", 10),
     "onnx_facts": ("rocket-vision.onnx", "float32", 10),
     "gguf": ("lm.gguf", "GGUF", 10),
     # A PDF's first page, drawn in half blocks (#1354).

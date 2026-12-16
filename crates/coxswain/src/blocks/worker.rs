@@ -105,6 +105,8 @@ struct Reply {
     files: Files,
     stopped: Option<Stop>,
     generation: u32,
+    /// The archive file 0 is read out of, when it wants a password.
+    locked: Option<std::path::PathBuf>,
 }
 
 /// The driver on its thread, as the viewer sees it: a [`Driver`] whose answers may come late.
@@ -116,6 +118,7 @@ pub struct Worker {
     files: Files,
     stopped: Option<Stop>,
     generation: u32,
+    locked: Option<std::path::PathBuf>,
     /// The newest view, until the viewer takes it.
     fresh: Option<View>,
     /// Answers to events whose caller went on without them.
@@ -136,7 +139,7 @@ impl Worker {
         let (tx, replies) = mpsc::channel();
         std::thread::spawn(move || run(&mut *driver, &rx, &tx));
         // The first view is the thread's first answer.
-        Worker { calls, replies, out: 1, files, stopped: None, generation, fresh: None, late: VecDeque::new(), chunks: VecDeque::new(), shown: false, dead: false }
+        Worker { calls, replies, out: 1, files, stopped: None, generation, locked: None, fresh: None, late: VecDeque::new(), chunks: VecDeque::new(), shown: false, dead: false }
     }
 
     /// Sends a call; when nothing else is out, waits up to [`WAIT`] for its answer.
@@ -200,6 +203,7 @@ impl Worker {
         }
         self.files = r.files;
         self.stopped = r.stopped;
+        self.locked = r.locked;
         self.generation = r.generation;
         if r.view.is_some() {
             self.fresh = r.view;
@@ -360,6 +364,9 @@ impl Driver for Worker {
     fn generation(&self) -> u32 {
         self.generation
     }
+    fn locked(&self) -> Option<std::path::PathBuf> {
+        self.locked.clone()
+    }
     fn late(&mut self) -> Option<Result<Next, Error>> {
         self.drain();
         self.late.pop_front()
@@ -372,7 +379,7 @@ impl Driver for Worker {
 /// The thread: each call in turn, the view taken again after one that changed it, and the
 /// session stopped when left alone.
 fn run(d: &mut (dyn Driver + Send), calls: &Receiver<Call>, replies: &Sender<Reply>) {
-    let reply = |d: &mut (dyn Driver + Send), answer: Answer, changed: bool| Reply { view: if changed { d.view() } else { None }, files: d.files(), stopped: d.stopped(), generation: d.generation(), answer };
+    let reply = |d: &mut (dyn Driver + Send), answer: Answer, changed: bool| Reply { view: if changed { d.view() } else { None }, files: d.files(), stopped: d.stopped(), generation: d.generation(), locked: d.locked(), answer };
     if replies.send(reply(d, Answer::Next(Ok(Next::View)), true)).is_err() {
         return;
     }

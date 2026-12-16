@@ -31,10 +31,19 @@ const MAX_BESIDE_DEPTH: usize = 4;
 /// The most whole-file answers read at once (each up to `MAX_WHOLE` in memory): a frame asking
 /// for many at a time waits (503) instead of filling the memory.
 const MAX_WHOLE_AT_ONCE: usize = 2;
+/// The most range answers read at once (each up to `MAX_RANGE`).
+const MAX_RANGES_AT_ONCE: usize = 16;
+/// The largest file of a view's own folder served (a page, a script, a style sheet).
+const MAX_WEB_FILE: u64 = 64 * 1024 * 1024;
 /// The most one range answer holds.
 const MAX_RANGE: u64 = 16 * 1024 * 1024;
 /// The most a whole-file answer holds: the largest model Netron is handed.
 const MAX_WHOLE: u64 = 512 * 1024 * 1024;
+
+/// Whether a plugin's page may run in a sealed view (`preview::PLUGIN_WEB`): not on macOS and
+/// Windows, whose web views let WebRTC out past any policy. Plugins there are offered blocks
+/// alone (`Offer::desktop_plugin`); this is the second gate.
+pub const PLUGIN_VIEWS: bool = coxswain_core::preview::PLUGIN_WEB;
 
 /// Where a view's own files (its page, scripts, styles) come from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,6 +91,19 @@ fn relative(path: &str) -> Option<&str> {
 /// files may be added from (`beside`). Returns the token and the entry page's address.
 pub fn open(root: Root, entry: &str, files: &Files, serves: Vec<(u32, Range<u64>)>, beside: Option<PathBuf>) -> Result<(String, String), String> {
     let entry = relative(entry).ok_or("the entry page is not a path inside the view")?;
+    if let Root::Folder(dir) = &root {
+        // The self-check's own probe folder: opened before the window and its proxy exist, and
+        // run on Windows too, where plugins get no view (the listener judges it).
+        let check = crate::sealed_check::owns(dir);
+        if !PLUGIN_VIEWS && !(check && cfg!(windows)) {
+            return Err("a plugin's web view is not available on this system".into());
+        }
+        // Where plugins get a view, the proxy that answers nothing must be in place: the policy
+        // alone lets a preconnect out.
+        if PLUGIN_VIEWS && !check && !cfg!(test) && !PROXIED.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err("a plugin's web view needs the app's network to be closed, which it is not".into());
+        }
+    }
     let files: Vec<Source> = (0..files.len()).filter_map(|n| files.source(n)).collect();
     let mut checked = Vec::with_capacity(serves.len());
     for (n, r) in serves {
@@ -110,9 +132,6 @@ pub fn beside(token: &str, name: &str) -> Result<u32, String> {
     let name = relative(name).ok_or(NOT)?;
     // No hidden file or folder (keys, a VCS's store) and no deeper than a model's own layout
     // (a Core ML package's `Data/com.apple.CoreML/weights/weight.bin`).
-    if name.split('/').any(|p| p.starts_with('.')) || name.split('/').count() > MAX_BESIDE_DEPTH {
-        return Err(NOT.into());
-    }
     let folder = {
         let views = lock();
         let view = views.get(token).ok_or("no such view")?;
@@ -127,7 +146,11 @@ pub fn beside(token: &str, name: &str) -> Result<u32, String> {
     // A link out of the folder is not followed.
     let (real, real_folder) = (path.canonicalize().map_err(|e| e.to_string())?, folder.canonicalize().map_err(|e| e.to_string())?);
     let meta = std::fs::metadata(&real).map_err(|e| e.to_string())?;
-    if !real.starts_with(&real_folder) || !meta.is_file() {
+    // Hidden parts and depth judged on the path as it really is, so neither a short name
+    // (`SSH~1`) nor a link inside the folder reaches `.ssh`.
+    let Ok(inside) = real.strip_prefix(&real_folder) else { return Err(NOT.into()) };
+    let parts: Vec<_> = inside.components().collect();
+    if parts.is_empty() || parts.len() > MAX_BESIDE_DEPTH || parts.iter().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) || !meta.is_file() {
         return Err(NOT.into());
     }
     let mut views = lock();
@@ -140,6 +163,11 @@ pub fn beside(token: &str, name: &str) -> Result<u32, String> {
     view.files.push(Source::Path(real));
     view.serves.push((view.files.len() as u32 - 1, 0..meta.len()));
     Ok(view.serves.len() as u32 - 1)
+}
+
+/// Whether an address's path (`/<token>/…`) belongs to a view that is open.
+pub fn is_open(path: &str) -> bool {
+    path.trim_start_matches('/').split('/').next().is_some_and(|t| lock().contains_key(t))
 }
 
 /// The view is closed: its addresses answer nothing from now on.
@@ -215,7 +243,7 @@ pub fn respond(req: &Request<Vec<u8>>, bundled: impl Fn(&str) -> Option<Vec<u8>>
                     let path = p.split('/').fold(dir.clone(), |a, s| a.join(s));
                     // A link out of the folder is not followed.
                     match (path.canonicalize(), dir.canonicalize()) {
-                        (Ok(real), Ok(folder)) if real.starts_with(&folder) && real.is_file() => std::fs::read(real).ok(),
+                        (Ok(real), Ok(folder)) if real.starts_with(&folder) && std::fs::metadata(&real).is_ok_and(|m| m.is_file() && m.len() <= MAX_WEB_FILE) => std::fs::read(real).ok(),
                         _ => None,
                     }
                 }
@@ -256,23 +284,22 @@ fn file_answer(req: &Request<Vec<u8>>, path: &Path, served: Range<u64>, resp: ta
         None if len > MAX_WHOLE => return Ok(resp.status(StatusCode::PAYLOAD_TOO_LARGE).body(Vec::new()).expect("an answer")),
         None => (resp, (0, len)),
     };
-    // A whole answer counts against `MAX_WHOLE_AT_ONCE` until it is read.
+    // An answer counts against `MAX_WHOLE_AT_ONCE` (whole) or `MAX_RANGES_AT_ONCE` (a range) until
+    // it is read: a frame asking for many at once waits instead of filling the memory.
     static WHOLE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    struct Whole;
-    impl Drop for Whole {
+    static RANGES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    struct Held(&'static std::sync::atomic::AtomicUsize);
+    impl Drop for Held {
         fn drop(&mut self) {
-            WHOLE.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+            self.0.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
         }
     }
-    let _whole = if end - start > MAX_RANGE {
-        if WHOLE.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= MAX_WHOLE_AT_ONCE {
-            WHOLE.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
-            return Ok(resp.status(StatusCode::SERVICE_UNAVAILABLE).header(header::RETRY_AFTER, "1").body(Vec::new()).expect("an answer"));
-        }
-        Some(Whole)
-    } else {
-        None
-    };
+    let (count, most) = if end - start > MAX_RANGE { (&WHOLE, MAX_WHOLE_AT_ONCE) } else { (&RANGES, MAX_RANGES_AT_ONCE) };
+    if count.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= most {
+        count.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+        return Ok(resp.status(StatusCode::SERVICE_UNAVAILABLE).header(header::RETRY_AFTER, "1").body(Vec::new()).expect("an answer"));
+    }
+    let _held = Held(count);
     let mut buf = Vec::with_capacity((end - start) as usize);
     file.seek(SeekFrom::Start(served.start + start))?;
     file.take(end - start).read_to_end(&mut buf)?;
@@ -290,16 +317,38 @@ pub fn no_network<'a, R: tauri::Runtime, M: tauri::Manager<R>>(builder: tauri::W
         return builder;
     }
     let Some(port) = sink() else { return builder };
+    PROXIED.store(true, std::sync::atomic::Ordering::Relaxed);
     #[cfg(windows)]
     {
-        // wry's own arguments, then the proxy for every address, loopback included.
-        builder.additional_browser_args(&format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --proxy-server=http://127.0.0.1:{port} --proxy-bypass-list=<-loopback>"))
+        // wry's own arguments, then the proxy for every address, loopback included, and WebRTC
+        // only through it (no UDP of its own: the self-check heard its STUN otherwise).
+        builder.additional_browser_args(&format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --proxy-server=http://127.0.0.1:{port} --proxy-bypass-list=<-loopback> --force-webrtc-ip-handling-policy=disable_non_proxied_udp"))
     }
     #[cfg(not(windows))]
     {
         builder.proxy_url(format!("http://127.0.0.1:{port}").parse().expect("a proxy address"))
     }
 }
+
+/// WebKitGTK: WebRTC and DNS prefetching off by setting, not by default alone (a name looked up
+/// could carry what a page read; the self-check hears connections, not lookups). WKWebView and
+/// WebView2 have no such switch, which is why plugins get no sealed view there.
+pub fn no_webrtc(window: &tauri::WebviewWindow) {
+    #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
+    let _ = window.with_webview(|w| {
+        use webkit2gtk::{SettingsExt, WebViewExt};
+        if let Some(s) = WebViewExt::settings(&w.inner()) {
+            s.set_enable_webrtc(false);
+            #[allow(deprecated)]
+            s.set_enable_dns_prefetching(false);
+        }
+    });
+    #[cfg(not(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd")))]
+    let _ = window;
+}
+
+/// Whether the web view's network was sent to the proxy that answers nothing (`no_network`).
+static PROXIED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// A listener that closes every connection at once: the web view's proxy. Its port, or none
 /// when no port could be had (the web view then keeps its policies alone).
@@ -486,6 +535,21 @@ mod tests {
         std::fs::remove_dir_all(&d).unwrap();
     }
 
+    /// A plugin's page gets no sealed view on macOS; a built-in viewer does.
+    #[test]
+    fn plugin_views_only_where_they_are_sealed() {
+        let d = dir("macos");
+        std::fs::write(d.join("index.html"), b"<p>").unwrap();
+        let plugin = open(Root::Folder(d.clone()), "index.html", &Files::default(), vec![], None);
+        assert_eq!(plugin.is_ok(), PLUGIN_VIEWS);
+        let (token, _) = open(Root::Bundled("vendor/x"), "index.html", &Files::default(), vec![], None).unwrap();
+        close(&token);
+        if let Ok((t, _)) = plugin {
+            close(&t);
+        }
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     /// The copy of Tauri's invoke script is the Tauri in use's, so only the top-frame guard differs.
     #[test]
     fn the_invoke_script_is_tauris_own() {
@@ -505,6 +569,7 @@ mod tests {
     /// Files beside the model come only from its folder and below, links out of it refused, at
     /// most `MAX_BESIDE`; a plugin's folder serves nothing outside it either.
     #[test]
+    #[cfg_attr(any(target_os = "macos", windows), ignore = "no plugin views on macOS and Windows")]
     fn files_beside_and_a_folder_stay_inside() {
         let d = dir("beside");
         let (models, web) = (d.join("models"), d.join("web"));
@@ -533,6 +598,8 @@ mod tests {
         #[cfg(unix)]
         {
             assert!(beside(&token, "link").is_err(), "a link out of the folder");
+            std::os::unix::fs::symlink(models.join(".ssh"), models.join("keys")).unwrap();
+            assert!(beside(&token, "keys/id").is_err(), "a link inside the folder to a hidden one");
             assert_eq!(ask(&format!("{base}/web/link"), None).status(), StatusCode::NOT_FOUND);
         }
         assert_eq!(ask(&format!("{base}/web/index.html"), None).body().as_slice(), b"<p>hi");

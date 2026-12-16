@@ -14,7 +14,12 @@ way, as their shapes, with the piece's name on it as text, one character, so tha
 a kanji in block dots would be a smudge. Where the terminal shows pictures, all five games get
 the desktop app's own pieces ([below](#pictures-where-the-terminal-shows-them)).
 
+Chess, draughts, shogi, xiangqi and Go boards are part of their previews in blocks
+([Previews in blocks](blocks.md)); the pieces are drawn the same way in all of them.
+
 ![The terminal app's game view in Classic blue: Morphy's Opera Game on a board of blue squares, each piece drawn in sextants, white pieces with a dark outline, black pieces solid, the yellow squares of the last move, the moves beside it](../screenshots/tui-game-pieces.png)
+
+<!-- screenshot: tui-game-pieces.png: the terminal app (Classic blue) with the Opera Game full screen in blocks: each piece drawn in sextants on blue squares, the last move's squares yellow, the heading, moves and move tree beside the board -->
 
 - [How it looks](#how-it-looks)
 - [Pictures, where the terminal shows them](#pictures-where-the-terminal-shows-them)
@@ -94,6 +99,8 @@ character drawn in, as the terminal app draws pictures without fonts: Noto Serif
 outlines, the desktop app's first font for them.
 
 ![The terminal app's game view in foot: the desktop app's chess pieces as sixel pictures on the board's blue squares, the moves beside it](../screenshots/tui-chess-pictures.png)
+
+<!-- screenshot: tui-chess-pictures.png: the terminal app in foot with a chess game full screen in blocks, its pieces the desktop app's pictures in sixel on the board's blue squares, the moves beside it -->
 
 ## The block characters
 

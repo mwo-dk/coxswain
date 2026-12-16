@@ -60,9 +60,18 @@ plugins = ["coxswain-core/plugins"]
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 drag = "2.1.1"
 
+# The macOS menu's Quit and `applicationShouldTerminate:` (`mac_menu` in main.rs).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+
 # The title bar GTK draws keeps its first title; it is set as well (`set_title`).
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 gtk = "0.19.0"
+
+# The web view's settings that keep a sealed view's page off the network (`sealed::no_network`):
+# WebRTC and DNS prefetching off, whatever WebKitGTK's defaults become. wry's own targets.
+[target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))'.dependencies]
+webkit2gtk = { version = "3.0.0", features = ["v2_38"] }
 
 # mimalloc on OpenBSD, whose malloc holds threads back (#1090: four threads read a PGN 4.2 times
 # faster); the terminal app's static musl build takes it too. Other systems keep their own.

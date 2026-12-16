@@ -6,10 +6,10 @@
 //! so a wrong view draws less, never panics.
 
 use coxswain_core::preview::{
-    self as p, Arena, Block, Count, Error, Event, Files, GridOn, Host, Kind, Next, Offer, PictureSource, Preview, Session, Step,
+    self as p, Arena, Block, Count, Error, Event, Files, GridKeys, GridOn, Host, Kind, Next, Offer, PictureSource, Preview, Session, Step,
     Stop, Target, Text, Want,
 };
-use coxswain_core::config::{Key, KeyCode};
+use coxswain_core::config::Key;
 use coxswain_core::preview::{place, propose};
 use coxswain_core::preview_keys;
 use serde::Deserialize;
@@ -52,9 +52,6 @@ struct Open<P: Preview> {
     nonce: u64,
     /// The sealed web view of a `web` view, by its token: closed with the preview.
     web: Option<String>,
-    /// Built-in code made the view: only then may a whole file go to the page by its path. A
-    /// plugin's files reach the page by ranges alone.
-    trusted: bool,
 }
 
 impl<P: Preview> Drop for Open<P> {
@@ -73,7 +70,7 @@ impl<P: Preview> Open<P> {
     fn new(host: Host<P>) -> Self {
         let files = host.files().clone();
         let seen = propose::Seen::of(&files);
-        Open { generation: host.generation(), host, files, ranges: HashMap::new(), picking: false, seen, staged: None, nonce: 0, web: None, trusted: true }
+        Open { generation: host.generation(), host, files, ranges: HashMap::new(), picking: false, seen, staged: None, nonce: 0, web: None }
     }
 }
 
@@ -84,6 +81,20 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 fn get(id: u64) -> Res<Shared> {
     let open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
     open.as_ref().and_then(|m| m.get(&id).cloned()).ok_or_else(|| "no such preview".to_string())
+}
+
+/// Settings were saved: each open games session takes them, so its notation and engine follow
+/// the save as the old games window's did. A session reopened later reads them itself.
+pub fn config_saved(cfg: &coxswain_core::config::Config) {
+    let all: Vec<Shared> = OPEN.lock().unwrap_or_else(|e| e.into_inner()).iter().flat_map(|m| m.values().cloned()).collect();
+    for o in all {
+        #[cfg(feature = "games")]
+        if let Some(Session::Games(g)) = o.lock().unwrap_or_else(|e| e.into_inner()).host.session_mut() {
+            g.set_config(cfg);
+        }
+        #[cfg(not(feature = "games"))]
+        let _ = (o, cfg);
+    }
 }
 
 /// Stops the sessions the user left alone for `preview::IDLE`, once a minute; the next input
@@ -132,20 +143,20 @@ fn part<'v, T>(v: &'v [T], r: &Range<u32>) -> &'v [T] {
 
 struct Out<'a, 'b> {
     a: &'a Arena<'b>,
+    /// A built-in session's view: a button may have Esc (`preview_keys::usable`).
+    built_in: bool,
     /// Drawing a pager's page: a pager inside it is dropped, as the contract says, so pages
     /// never nest.
     page: bool,
     ranges: &'a mut HashMap<u32, (u32, Range<u64>)>,
     files: &'a Files,
-    /// Whether a whole file may go to the page by its path (`Open::trusted`).
-    trusted: bool,
 }
 
 impl Out<'_, '_> {
     /// The path of file `file` when `start..end` is the whole of it, on disk: for built-in code
-    /// alone (`trusted`); a plugin's files reach the page by ranges.
+    /// alone (`built_in`); a plugin's files reach the page by ranges.
     fn whole(&self, file: u32, start: u64, end: u64) -> Option<String> {
-        if !self.trusted {
+        if !self.built_in {
             return None;
         }
         match self.files.source(file)? {
@@ -264,7 +275,8 @@ impl Out<'_, '_> {
                 None => Value::Null,
             },
             Block::Table { columns, rows, sorted, query } => json!({
-                "type": "table", "columns": self.texts(columns), "count": count(*rows), "sorted": sorted.map(|(c, d)| json!([c, d])), "query": query,
+                "type": "table", "columns": self.texts(columns), "count": count(*rows), "sorted": sorted.map(|(c, d)| json!([c, d])), "query": query.is_some(),
+                "typed": query.map(|q| self.texted(q)).unwrap_or_default(),
             }),
             Block::Tree { columns, roots, sorted } => json!({
                 "type": "tree", "columns": self.texts(columns), "count": count(*roots), "sorted": sorted.map(|(c, d)| json!([c, d])),
@@ -294,12 +306,12 @@ impl Out<'_, '_> {
             Block::Pager { .. } if self.page => Value::Null,
             Block::Pager { pages, current } => json!({ "type": "pager", "count": count(*pages), "current": current }),
             Block::Timeline { steps, current } => json!({ "type": "timeline", "count": count(*steps), "current": current }),
-            Block::Grid { on, columns, rows, cells, column_labels, row_labels, arrows } => {
+            Block::Grid { on, keys, columns, rows, cells, column_labels, row_labels, arrows } => {
                 let (columns, rows) = (*columns.min(&64), *rows.min(&64));
                 let cells: Vec<Value> = part(&a.cells, cells).iter().take((columns * rows).min(MAX_CELLS) as usize).map(|c| json!([self.text(&c.symbol), c.marks.0, tint(c.tint)])).collect();
                 let labels = |r: &Range<u32>, n: u32| if r.len() == n as usize { self.texts(r) } else { vec![] };
                 json!({
-                    "type": "grid", "points": *on == GridOn::Points, "columns": columns, "rows": rows, "cells": cells,
+                    "type": "grid", "points": *on == GridOn::Points, "steps": *keys == GridKeys::Step, "columns": columns, "rows": rows, "cells": cells,
                     "column_labels": labels(column_labels, columns), "row_labels": labels(row_labels, rows),
                     "arrows": part(&a.arrows, arrows).iter().take(MAX_WHOLE).filter(|w| w.from.0.max(w.to.0) < columns && w.from.1.max(w.to.1) < rows).map(|w| json!([w.from.0, w.from.1, w.to.0, w.to.1, tint(w.tint)])).collect::<Vec<_>>(),
                 })
@@ -307,7 +319,8 @@ impl Out<'_, '_> {
             Block::Buttons { buttons } => json!({
                 "type": "buttons",
                 "buttons": part(&a.buttons, buttons).iter().take(MAX_WHOLE).map(|b| json!({
-                    "id": self.text(&b.id), "label": self.text(&b.label), "key": usable(&self.text(&b.key)), "enabled": b.enabled, "prompt": self.text(&b.prompt), "tip": self.text(&b.tip),
+                    "id": self.text(&b.id), "label": self.text(&b.label), "key": usable(&self.text(&b.key), self.built_in), "enabled": b.enabled, "prompt": self.text(&b.prompt),
+                    "value": self.text(&b.value), "tip": self.text(&b.tip),
                 })).collect::<Vec<_>>(),
             }),
             Block::Choice { id: cid, label, options, chosen } => json!({
@@ -321,7 +334,7 @@ impl Out<'_, '_> {
                         // A whole file on disk goes to the app's own viewer as the panels' files do,
                         // by its path, read by ranges: never copied into the page (a PDF of 1 GB).
                         // The PDF viewer's frame is not sandboxed: only for a file that is a PDF.
-                        if let Some(p::Source::Path(path)) = self.files.source(*file).filter(|_| self.trusted && start == 0 && self.files.size(*file).ok() == Some(end))
+                        if let Some(p::Source::Path(path)) = self.files.source(*file).filter(|_| self.built_in && start == 0 && self.files.size(*file).ok() == Some(end))
                             && let Some(name) = path.to_str()
                             && (mime != "application/pdf" || coxswain_core::viewers::detect_any(&path) == "pdf")
                         {
@@ -342,6 +355,9 @@ impl Out<'_, '_> {
         if o.is_object() {
             o["id"] = id.into();
             o["revision"] = pl.revision.into();
+            // The keys this block leaves to a button although it is focused
+            // (`preview_keys::taken_by`): the page sends them on to the buttons.
+            o["free"] = preview_keys::SCOPED.iter().filter(|k| k.parse::<Key>().is_ok_and(|k| !preview_keys::taken_by(&pl.block, &k))).copied().collect::<Vec<_>>().into();
         }
         o
     }
@@ -465,6 +481,7 @@ pub enum Move {
     By(i64),
     First,
     Last,
+    Aside(i64),
 }
 
 /// An event from the page (`preview::Event`, owned), or `view` (the view again: after a stale
@@ -511,8 +528,7 @@ fn at_most(a: u64, b: u64, max: u64) -> Range<u64> {
 
 impl<P: Preview> Open<P> {
     fn view(&mut self) -> Value {
-        let Open { host, files, ranges, generation: was, trusted, .. } = self;
-        let trusted = *trusted;
+        let Open { host, files, ranges, generation: was, .. } = self;
         if let Some(Stop::Capped(why)) = host.stopped() {
             return json!({ "stopped": shown(why) });
         }
@@ -521,9 +537,15 @@ impl<P: Preview> Open<P> {
             ranges.clear();
             *was = generation;
         }
-        let v = host.view(|a| Out { a, page: false, ranges, files, trusted }.view());
+        let built_in = host.session().is_some_and(Preview::built_in);
+        let v = host.view(|a| Out { a, built_in, page: false, ranges, files }.view());
         let mut v = v.unwrap_or_else(|| json!({ "blocks": [] }));
         v["generation"] = generation.into();
+        // The archive the file is read out of, when it stopped for want of a password: the
+        // page asks for it and opens the preview again.
+        if let Some(locked) = host.locked() {
+            v["locked"] = json!(locked);
+        }
         v
     }
 
@@ -555,6 +577,8 @@ impl<P: Preview> Open<P> {
             Ok(Next::Propose(pr)) => self.propose(&pr, now),
             Ok(Next::PickFile(prompt)) => json!({ "next": "pick_file", "prompt": shown(&prompt) }),
             Ok(Next::Reply(text)) => json!({ "next": "reply", "text": text }),
+            // Another file's preview at a place in it: the page opens it in a window of its own.
+            Ok(Next::Open(path, state)) => json!({ "next": "open", "path": path, "state": String::from_utf8_lossy(&state) }),
             // Only what is there, and not only in the cloud; the page shows it in a pane.
             Ok(Next::Show(path)) if path.exists() && crate::here(&path).is_ok() && path.to_str().is_some() => {
                 json!({ "next": "show", "path": path.to_str(), "dir": path.is_dir() })
@@ -644,10 +668,10 @@ impl<P: Preview> Open<P> {
             Wants::Page(n) => Want::Page(n),
             Wants::Hits(a, b) => Want::Hits(at_most(a, b, p::MAX_HITS)),
         };
-        let Open { host, files, ranges, trusted, .. } = self;
-        let trusted = *trusted;
+        let Open { host, files, ranges, .. } = self;
         // A page's view may name file ranges too: they add to the view's.
-        let draw = |a: &Arena<'_>| Out { a, page: false, ranges, files, trusted }.chunk();
+        let built_in = host.session().is_some_and(Preview::built_in);
+        let draw = |a: &Arena<'_>| Out { a, built_in, page: false, ranges, files }.chunk();
         let r = if redraw { host.refetch(block, revision, want, draw) } else { host.fetch(block, revision, want, now, draw) };
         r.map_err(|e| match e {
             Error::Stale => "stale".to_string(),
@@ -680,6 +704,7 @@ fn event(ev: &Ev) -> Event<'_> {
                 Move::By(n) => Step::By(*n),
                 Move::First => Step::First,
                 Move::Last => Step::Last,
+                Move::Aside(n) => Step::Aside(*n),
             },
         ),
         Ev::Sort(b, c, d) => Event::Sort(*b, *c, *d),
@@ -690,21 +715,22 @@ fn event(ev: &Ev) -> Event<'_> {
     }
 }
 
-/// A key a button suggests, written as the apps write keys, when it is free in the preview: none
-/// of the preview's own keys (`preview_keys::reserved`) and no function key, which are the app's.
-fn usable(suggested: &str) -> Option<String> {
+/// A key a button suggests, written as the apps write keys, when a button may have it
+/// (`preview_keys::usable`: none the preview always keeps, Esc in a built-in session's view).
+fn usable(suggested: &str, built_in: bool) -> Option<String> {
     let k: Key = suggested.parse().ok()?;
-    (!preview_keys::reserved(&k) && !matches!(k.code, KeyCode::F(_) | KeyCode::Menu)).then(|| k.to_string())
+    preview_keys::usable(&k, built_in).then(|| k.to_string())
 }
 
-/// The one door of the preview (#1325): opens a session on `path`, read as `kind`
+/// The one door of the preview (#1325): opens a session on `path` (at `state`, when given), read as `kind`
 /// (`viewers::detect_any`), for a pane of `width` x `height` CSS pixels, and names its arm:
 /// `{ arm: "legacy" }` when `Preview.svelte` draws the file itself, by its kind (no preview of it
 /// has moved to the blocks yet), else `{ arm: "blocks" | "web", id, view, help }` (`help`: the keys F1 lists). Each
 /// part of #1325 adds its arm to `Session`.
 #[tauri::command]
-pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, height: Option<u32>, beside: Option<PathBuf>) -> Res<Value> {
+pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, height: Option<u32>, state: Option<String>, beside: Option<PathBuf>, ctx: tauri::State<'_, crate::Ctx>) -> Res<Value> {
     crate::here(&path)?;
+    let (index, picking) = (ctx.index.clone(), ctx.pick.is_some());
     crate::blocking(move || {
         let files = Files::path(path);
         let offer = Offer::desktop(coxswain_core::i18n::language(), width.unwrap_or(0), height.unwrap_or(0)).beside(beside.filter(|d| d.is_dir() && crate::here(d).is_ok()));
@@ -716,7 +742,19 @@ pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, heigh
             }
             _ => kind,
         };
-        let mut host = Host::<Session>::open(files, &kind, offer, Instant::now()).map_err(|e| e.to_string())?;
+        // A plugin is offered its web view only where it is sealed for plugins (`PLUGIN_WEB`).
+        #[cfg(feature = "plugins")]
+        let offer = if coxswain_core::plugins::plugin_kind(&kind).is_some() { Offer::desktop_plugin(offer.language.clone(), offer.width, offer.height) } else { offer };
+        // `state`: a place in the file to open at (a Find hit's game, a game another preview found).
+        let mut host = Host::<Session>::open_at(files, &kind, offer, state.as_deref().map(str::as_bytes), Instant::now()).map_err(|e| e.to_string())?;
+        // A games session: the search helper for Find this position; nothing saved while picking.
+        #[cfg(feature = "games")]
+        if let Some(Session::Games(g)) = host.session_mut() {
+            g.set_finder(index);
+            g.set_read_only(picking);
+        }
+        #[cfg(not(feature = "games"))]
+        let _ = (index, picking);
         if matches!(host.session(), Some(Session::Legacy(_))) {
             return Ok(json!({ "arm": "legacy" }));
         }
@@ -726,7 +764,7 @@ pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, heigh
         let plugin = plugin_name(&host);
         // A web view that does not open says why, where it would have shown.
         let web = (arm == "web").then(|| sealed(&mut host));
-        let mut o = opened(host);
+        let mut o = Open::new(host);
         o.web = web.as_ref().and_then(|w| w.as_ref().ok()).map(|(token, _)| token.clone());
         let view = o.view();
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -737,17 +775,9 @@ pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, heigh
             Ok((token, url)) => json!({ "token": token, "url": url }),
             Err(e) => json!({ "error": shown(&e) }),
         });
-        Ok(json!({ "arm": arm, "id": id, "view": view, "help": help, "web": web, "plugin": plugin }))
+        Ok(json!({ "arm": arm, "id": id, "view": view, "help": help, "web": web, "plugin": plugin, "scoped": preview_keys::SCOPED }))
     })
     .await
-}
-
-/// An open preview of the door's session: trusted unless a plugin made it.
-fn opened(host: Host<Session>) -> Open<Session> {
-    let plugin = plugin_name(&host).is_some();
-    let mut o = Open::new(host);
-    o.trusted = !plugin;
-    o
 }
 
 /// The name of the plugin whose session `host` holds, as the page shows it; none for a built-in.
@@ -908,8 +938,8 @@ mod tests {
             out.block(1, 0, Block::Note { lines: note..note + 1 });
             out.block(2, 3, Block::Timeline { steps: Count::Exact(10), current: self.at });
             out.cells.extend([Cell { symbol: "chess:wN".into(), marks: Marks::SELECTED, tint: p::Tint::Green }, Cell::default()]);
-            out.block(3, 0, Block::Grid { on: GridOn::Cells, columns: 1, rows: 1, cells: 0..2, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 });
-            out.buttons.push(Button { id: "go".into(), label: "Go".into(), key: "Left".into(), enabled: true, prompt: "".into(), tip: "".into() });
+            out.block(3, 0, Block::Grid { on: GridOn::Cells, keys: GridKeys::Cursor, columns: 1, rows: 1, cells: 0..2, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 });
+            out.buttons.push(Button { id: "go".into(), label: "Go".into(), key: "Left".into(), enabled: true, tip: "Goes on".into(), ..Button::default() });
             out.block(4, 0, Block::Buttons { buttons: 0..1 });
             let mime = out.text("image/svg+xml");
             out.block(5, 0, Block::Picture { width: 1, height: 1, source: PictureSource::File { file: 0, range: 0..9, mime }, alt: 999, regions: 0..0 });
@@ -966,6 +996,52 @@ mod tests {
         assert!(!kept.exists());
         assert_eq!(undo.unwrap().undo(|_| {}).done, 1);
         assert_eq!(std::fs::read(&d.0).unwrap(), b"0123456789");
+    }
+
+    /// The games preview's line and annotated game, through the desktop app's proposal path
+    /// (#1350 with G's #1378): kept aside, shown, written beside the games file on Save, a free
+    /// name the second time; Discard writes nothing.
+    #[cfg(feature = "games")]
+    #[test]
+    fn a_games_line_is_proposed_and_saved_beside_the_games_file() {
+        use coxswain_core::chess::review::{Ply, Review};
+        coxswain_core::preview::propose::keep_in(std::env::temp_dir().join(format!("coxswain-gui-proposed-{}", std::process::id())));
+        let d = std::env::temp_dir().join(format!("coxswain-gui-games-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("one.pgn");
+        std::fs::write(&p, "[White \"A\"]\n[Black \"B\"]\n\n1. e4 e5 2. Nf3 *\n").unwrap();
+        let kind = coxswain_core::viewers::detect_any(&p);
+        let host = Host::<Session>::open(Files::path(&p), kind, Offer::desktop("en-GB", 800, 600), Instant::now()).unwrap();
+        let mut o = Open::new(host);
+        let limit = Instant::now() + coxswain_core::test_limit(Duration::from_secs(10));
+        while o.host.view(|a| a.head.busy || !a.blocks.iter().any(|b| matches!(b.block, Block::Grid { .. }))).unwrap_or(true) {
+            assert!(Instant::now() < limit, "the game never showed");
+            let _ = o.event(Ev::Tick, Instant::now());
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        o.host.event(Event::Step(2, coxswain_core::preview::Step::By(2)), Instant::now()).unwrap();
+        // Discard: nothing written.
+        let r = o.event(Ev::Press("save".into(), None), Instant::now()).unwrap();
+        assert_eq!(r["next"], "propose", "{r}");
+        let (_, undo) = o.decide(false, r["nonce"].as_u64().unwrap(), &place::Place::Beside, Instant::now());
+        assert!(undo.is_none() && !d.join("one line.pgn").exists());
+        // Save, twice: beside the games file, the second under a free name.
+        for name in ["one line.pgn", "one line (2).pgn"] {
+            let r = o.event(Ev::Press("save".into(), None), Instant::now()).unwrap();
+            o.decide(true, r["nonce"].as_u64().unwrap(), &place::Place::Beside, Instant::now());
+            let line = std::fs::read_to_string(d.join(name)).unwrap();
+            assert!(line.contains("1. e4 e5") && !line.contains("Nf3"), "{name}: {line}");
+        }
+        // The annotated game, once a move is reviewed.
+        let Some(Session::Games(g)) = o.host.session_mut() else { panic!() };
+        let node = g.review_game().unwrap().main_line()[0];
+        g.set_review(Some(Review { engine: "Fish".into(), plies: vec![Ply { node, cp: 30, eval: "+0.30".into(), mark: None, best: vec![] }], total: 3, done: true, ..Default::default() }));
+        let r = o.event(Ev::Press("annotated".into(), None), Instant::now()).unwrap();
+        o.decide(true, r["nonce"].as_u64().unwrap(), &place::Place::Beside, Instant::now());
+        assert!(std::fs::read_to_string(d.join("one annotated.pgn")).unwrap().contains("[%eval 0.3"));
+        assert!(std::fs::read_to_string(&p).unwrap().ends_with("2. Nf3 *\n"), "the games file as it was");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -1067,24 +1143,43 @@ mod tests {
         let mut ranges = HashMap::new();
         let mut a: Arena<'static> = Arena::default();
         a.block(1, 0, Block::Pager { pages: Count::Exact(3), current: 0 });
-        let v = Out { a: &a, page: true, ranges: &mut ranges, files: &files, trusted: true }.view();
+        let v = Out { a: &a, built_in: false, page: true, ranges: &mut ranges, files: &files }.view();
         assert_eq!(v["blocks"][0], Value::Null, "pages never nest");
         let mut a: Arena<'static> = Arena::default();
         let r = a.texts((0..MAX_WHOLE * 3).map(|_| "x"));
         a.block(1, 0, Block::Choice { id: 0, label: 0, options: r, chosen: 0 });
         a.children.extend((1..10_000).collect::<Vec<u32>>());
-        let v = Out { a: &a, page: false, ranges: &mut ranges, files: &files, trusted: true }.view();
+        let v = Out { a: &a, built_in: false, page: false, ranges: &mut ranges, files: &files }.view();
         assert_eq!(v["blocks"][0]["options"].as_array().unwrap().len(), MAX_WHOLE);
         assert_eq!(v["blocks"][0]["choice"], "x", "the choice's own id, apart from the block's");
+        // The keys a block leaves to the buttons: a grid all of them, a searching table none
+        // but g, l, w and p.
+        let mut a: Arena<'static> = Arena::default();
+        let cols = a.texts(["Name"]);
+        let q = a.text("Ben");
+        a.children.extend([1, 2]);
+        a.block(0, 0, Block::Split { across: true, children: 0..2, shares: 0..0 });
+        a.block(1, 0, Block::Table { columns: cols, rows: Count::Exact(3), sorted: None, query: Some(q) });
+        a.block(2, 0, Block::Grid { on: GridOn::Cells, keys: GridKeys::Cursor, columns: 2, rows: 2, cells: 0..0, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 });
+        let v = Out { a: &a, built_in: false, page: false, ranges: &mut ranges, files: &files }.view();
+        assert_eq!(v["blocks"][1]["free"], json!(["g", "l", "w", "p"]));
+        assert_eq!((&v["blocks"][1]["query"], &v["blocks"][1]["typed"]), (&json!(true), &json!("Ben")), "the query now, for the box");
+        assert_eq!(v["blocks"][2]["free"], json!(preview_keys::SCOPED));
     }
 
     #[test]
     fn json_in_and_out() {
-        assert_eq!(usable("m").as_deref(), Some("m"));
-        assert_eq!(usable("ctrl+right").as_deref(), Some("Ctrl+Right"));
-        for taken in ["Left", "Enter", "Tab", "F3", "s", "n", "/", "Esc", "", "nonsense"] {
-            assert_eq!(usable(taken), None, "{taken}");
+        assert_eq!(usable("m", false).as_deref(), Some("m"));
+        assert_eq!(usable("ctrl+right", false).as_deref(), Some("Ctrl+Right"));
+        // A key a block takes only where it uses it is a button's elsewhere.
+        assert_eq!(usable("s", false).as_deref(), Some("s"));
+        assert_eq!(usable("pagedown", false).as_deref(), Some("PageDown"));
+        for taken in ["Left", "Enter", "Tab", "F3", "Esc", "", "nonsense"] {
+            assert_eq!(usable(taken, false), None, "{taken}");
         }
+        // Esc only for a built-in preview's button.
+        assert_eq!(usable("esc", true).as_deref(), Some("Esc"));
+        assert_eq!(usable("tab", true), None);
         let to: Ev = serde_json::from_value(json!({ "pick": [3, { "node": "18446744073709551615" }] })).unwrap();
         assert_eq!(to, Ev::Pick(3, To::Node(u64::MAX)));
         // A span of a text line, both ways.
@@ -1127,7 +1222,7 @@ mod tests {
         fn a_plugin_session_hands_the_page_no_path() {
             let Some((host, f)) = sample("files", Offer::desktop("en-GB", 800, 600)) else { return };
             assert_eq!(plugin_name(&host).as_deref(), Some("Sample reader"));
-            let mut o = opened(host);
+            let mut o = Open::new(host);
             let v = o.view().to_string();
             std::fs::remove_file(&f).unwrap();
             for kind in ["\"bytes\"", "\"picture\"", "\"media\""] {

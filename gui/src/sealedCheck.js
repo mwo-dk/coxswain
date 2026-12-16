@@ -17,14 +17,29 @@ const within = (ms, test) => Promise.race([new Promise(test), new Promise((ok) =
 
 export async function run(plan) {
   const report = { engine: navigator.userAgent };
-  report.probe = await within(30000, (ok) => {
-    frame(plan.probe, (m, reply) => {
-      if (m.probe === "ready") reply({ plan: { port: plan.port, other: plan.other, secret: plan.secret } });
-      else if (m.probe && typeof m.probe === "object") ok(m.probe);
+  // macOS: plugins get no sealed web view there (WKWebView lets a page's preconnect and WebRTC
+  // out), so the probe, which stands for a plugin's page, does not run; the built-ins do.
+  if (plan.probe) {
+    let step = "loading";
+    report.probe = await within(180000, (ok) => {
+      frame(plan.probe, (m, reply) => {
+        if (m.probe === "ready") reply({ plan: { port: plan.port, other: plan.other, secret: plan.secret, skipWebrtc: plan.skip_webrtc } });
+        else if (m.probe === "at") step = m.step;
+        else if (m.probe && typeof m.probe === "object") ok(m.probe);
+      });
     });
-  });
-  // The probe's last act is to leave for the listener's page: give it the time to try.
-  await new Promise((ok) => setTimeout(ok, 1500));
+    if (report.probe === "timed out") report.probe = `timed out at ${step}`;
+    // The probe's last act is to leave for the listener's page: give it the time to try.
+    await new Promise((ok) => setTimeout(ok, 1500));
+    // Views that leave for a data: and a blob: document of their own making.
+    plan.escapes.forEach((url, i) => {
+      let sent = false;
+      frame(url, (m, reply) => {
+        if (m.probe === "ready" && !sent) (sent = true), reply({ escape: { port: plan.port, to: ["data", "blob"][i] } });
+      });
+    });
+    await new Promise((ok) => setTimeout(ok, 3000));
+  } else report.probe = "not run: plugins get no sealed web view on macOS";
   for (const [viewer, path, start] of [
     ["netron", plan.model, (reply) => reply({ open: "tiny.onnx", file: 0 })],
     ["drawio", null, (reply) => reply({ xml: plan.drawio })],

@@ -112,7 +112,7 @@ pub use wit_bindgen::rt as __rt;
 
 pub use coxswain::preview::types::{
     App, Ask, Block, BytesBlock, ButtonsBlock, Button, Cell, Change, ChoiceBlock, Chunk, Count, Event, Field, File as FileNumber,
-    Got, GridBlock, GridOn, Kind, Line, Marked, Marks, MediaBlock, Next, Node, Offer, PagerBlock, PictureBlock, PictureSource,
+    Got, GridBlock, GridKeys, GridOn, Kind, Line, Marked, Marks, MediaBlock, Next, Node, Offer, PagerBlock, PictureBlock, PictureSource,
     Placed, Proposal, Range, Region, Role, Span, SplitBlock, Step, TableBlock, TabsBlock, Target, TextBlock, TimelineBlock,
     TreeBlock, View, Want, WebBlock,
 };
@@ -383,7 +383,7 @@ pub fn text(lines: Count, language: &str) -> Block {
 
 /// A table of `columns` and `rows` rows, fetched as [`Want::Rows`]; no sort, no query.
 pub fn table(columns: &[String], rows: Count) -> Block {
-    Block::Table(TableBlock { columns: names(columns), rows, sorted: None, query: false })
+    Block::Table(TableBlock { columns: names(columns), rows, sorted: None, query: None })
 }
 
 /// A tree of `roots` roots with `columns` after the label, fetched as [`Want::Children`].
@@ -397,7 +397,7 @@ fn names(v: &[String]) -> Vec<String> {
 
 /// A button: its id (sent back in [`Event::Press`]; never starting with `app:`) and label.
 pub fn button(id: &str, label: &str) -> Button {
-    Button { id: clip(id.into(), MAX_NAME), label: clip(label.into(), MAX_NAME), key: String::new(), enabled: true, prompt: String::new() }
+    Button { id: clip(id.into(), MAX_NAME), label: clip(label.into(), MAX_NAME), key: String::new(), enabled: true, prompt: String::new(), value: String::new(), tip: String::new() }
 }
 
 /// A row of buttons, at most 256.

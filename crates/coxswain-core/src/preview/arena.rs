@@ -155,7 +155,10 @@ pub struct Button<'s> {
     pub enabled: bool,
     /// Non-empty: the app asks for a line of text first, with this prompt.
     pub prompt: Text<'s>,
-    /// What it does, in a sentence, for a tooltip and F1's list; may be empty (#1358).
+    /// The line the prompt starts with (the value now, to change); may be empty.
+    pub value: Text<'s>,
+    /// What the button does, in a sentence: the desktop app's tooltip and F1's list (the
+    /// terminal app's blocks show the label only); may be empty (#1358).
     pub tip: Text<'s>,
 }
 
@@ -189,6 +192,20 @@ pub enum GridOn {
     #[default]
     Cells,
     Points,
+}
+
+/// What a grid's arrow keys do while it has the focus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GridKeys {
+    /// They move a cell (or point) cursor, and Enter picks it (`Target::Cell`).
+    #[default]
+    Cursor,
+    /// They walk the session's line, as a game's board has them: ← → `Step::By(∓1)`, Home and
+    /// End `Step::First` and `Step::Last`, ↑ ↓ `Step::Aside(∓1)` (another variation), Enter
+    /// `Pick(grid, Target::Item(0))` (the position shown picked: a game plays the engine line
+    /// stepped through). No cursor is drawn; a click still picks a cell. A session with a play or place mode switches the
+    /// grid to `Cursor` for it (a button), and back.
+    Step,
 }
 
 /// Where a picture's pixels come from.
@@ -225,12 +242,13 @@ pub enum Block {
     },
     /// Bytes of a file handed in, drawn as hex; the app reads them itself.
     Bytes { file: u32, range: Range<u64> },
-    /// Columns (texts) now, rows by range; sorted by (column, descending).
+    /// Columns (texts) now, rows by range; sorted by (column, descending). `query`: the user may
+    /// type a query, and this text is the query now (empty for none); none: no query.
     Table {
         columns: Range<u32>,
         rows: Count,
         sorted: Option<(u32, bool)>,
-        query: bool,
+        query: Option<u32>,
     },
     /// Columns after the label (texts), roots by range, children by parent and range.
     Tree {
@@ -252,8 +270,10 @@ pub enum Block {
     Timeline { steps: Count, current: u64 },
     /// `cells` a range of [`Arena::cells`], row by row; the labels ranges of texts, each empty
     /// or `columns` (`rows`) long; `arrows` a range of [`Arena::arrows`]. At most 64 x 64.
+    /// `keys`: what its arrow keys do.
     Grid {
         on: GridOn,
+        keys: GridKeys,
         columns: u32,
         rows: u32,
         cells: Range<u32>,

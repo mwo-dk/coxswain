@@ -31,7 +31,8 @@ says how, in both apps.
    choice shows it on the item under its cursor.
 3. Move inside the part with the arrows, **PgUp**, **PgDn**, **Home** and **End**, and press
    **Enter** to pick what the cursor is on: a row, a tree node, a square, a page, a step.
-4. **Esc** closes the preview and you are back in the panels.
+4. **Esc** closes the preview and you are back in the panels (on a game, it first goes back to
+   the table of games).
 
 ## The parts and how each looks
 
@@ -46,7 +47,7 @@ says how, in both apps.
 | Picture | Two pixels a cell in half blocks (`▀`); a picked part reversed, its tip under the picture |
 | Pager | `‹ Page 3 of 12 ›`, and the page itself under it |
 | Steps | Numbered steps, the current one marked |
-| Board | Squares or points with their labels; chess pieces as figurines, Go stones as `●` and `○`, draughts as `⛀` `⛂`; any other piece as its name; the cursor square reversed, a selected one in the cursor colour, where it can go with `·` |
+| Board | Squares or points with their labels; chess pieces as figurines, draughts as `⛀` `⛂`; a board of points that is no xiangqi board as a Go board (lines, star points `╋`, stones `●`); any other piece as its name; the cursor square reversed, a selected one in the cursor colour, where it can go with `·` |
 | Buttons | `[f] Flip` side by side, the key in brackets where it is free; one that cannot be used now is faint |
 | Choice | Its label and every option, the chosen one marked |
 | Tabs | The tab names on the first row, the shown one marked; **←** and **→** switch |
@@ -58,21 +59,41 @@ says how, in both apps.
 | Key | What it does |
 |---|---|
 | **Tab** / **Shift+Tab** | The next or the previous part |
-| **↑ ↓ ← →** | Move in the part: rows, nodes, squares, steps; in a tree **→** opens a node and **←** closes it or goes to its parent; in a pager **←** **→** turn the page |
-| **PgUp** / **PgDn** | A screen up or down (a page in a pager) |
+| **↑ ↓ ← →** | Move in the part: rows, nodes, squares, steps; in a tree **→** opens a node and **←** closes it or goes to its parent; in a pager **←** **→** turn the page; on a game's board **← →** step through the moves, **↑ ↓** go to another variation, **Home** and **End** to the start and the end |
+| **PgUp** / **PgDn** | A screen up or down (a page in a pager); not on a board |
 | **Home** / **End** | The first or the last |
 | **Enter** | Pick, or press the button under the cursor. Some previews also follow the cursor in a table or tree as it rests a moment (a BOM's or provenance's details) |
 | **Enter** on a line with parts to pick | Choose the first part (a log's value, a fold's **▸ +n**), shown underlined; **←** **→** choose another; **Enter** again picks it. The key line then says *Enter: Choose a part of the line to pick*. In the desktop app, click the part |
-| **S** | Sort a table or tree by the next column; again the other way |
-| **/** | Filter a table or text: type, then **Enter** |
-| **N** / **Shift+N** | The next or the previous row or line that matches |
-| **Esc** | Close (on a question: answer none) |
+| **S** | In a table or tree: sort by the next column; again the other way |
+| **/** | In a table that filters, or a text: filter, type, then **Enter** |
+| **N** / **Shift+N** | In a table that filters, or a text: the next or the previous row or line that matches |
+| **G** | In text: go to a line (its number is typed on the line above the key line) |
+| **L** | In text: line numbers on or off |
+| **W** | In text: wrap long lines on or off |
+| **P** | In text: the file in your pager (`$PAGER`, else `less`), as the built-in viewer hands it over |
+| **F4** | The file in your editor (the Edit key; **Shift+F4** the built-in editor); the preview is there again when it ends |
+| **Esc** | Back, when one of the preview's buttons has **Esc** (a game's *Games*); else close (on a question: answer none) |
 | **F1** | *This preview*: these keys and the preview's buttons |
 | **Shift+F10** | The preview's buttons |
 | **F9** | The preview's buttons, then every command |
 
-These keys are the preview's own. A button may suggest a key of its own; it gets it only when
-the key is none of these and none of the app's own keys (**F1**, **F9**, **Shift+F10**, **F10**).
+**G**, **L**, **W**, **P** and **F4** are the built-in viewer's keys: a text that moves to the
+blocks keeps them. **P** and **F4** need the preview's file to be one on disk; otherwise the
+status line says the preview has none.
+
+**Tab**, **Shift+Tab**, **Enter**, **Backspace**, the arrows, **Home**, **End**, **Esc** and
+the function keys and the menu key are the preview's (or the app's) wherever the focus is.
+**S**, **/**, **N**, **G**, **L**, **W**, **P**, **PgUp** and **PgDn** are a part's only where
+it uses them, as the table above says: a button may have one of them too. Which one a press
+reaches depends on the part with the focus: the part, when it uses the key; else the button. So
+on a game, **S** saves the line and **PgDn** is the next game while the board has the focus, but
+**PgDn** goes a screen down while the moves have it. F1's *This preview* says so in a line of
+its own, and each button shows its key whichever part has the focus.
+
+**Esc** goes back instead of closing when one of the preview's buttons has it: a game's *Games*
+goes back to the table of games, and **Esc** on the table closes the preview. Only Coxswain's own
+previews may give a button **Esc**; in a plugin's preview **Esc** always closes, so no plugin
+can keep you in it.
 
 ## Buttons, the menus and F1
 
@@ -135,7 +156,8 @@ In the desktop app the preview stays in the preview pane:
 
 - **Click** into the preview to give it the keys; the part with the focus has a thin outline in
   the accent colour. **Esc** (when no question is open) gives the keys back to the panels and
-  leaves the pane open; the function keys work as everywhere.
+  leaves the pane open, or first goes back where a button has **Esc** (a game to its table);
+  the function keys work as everywhere.
 - **Click** a square, a point, a step or a marked part of a picture to pick it; a click on a row
   or a node puts the cursor there and a double click picks it; a column's heading sorts by it.
 - A question opens as a small menu at the thing picked; click an option, or press **Esc** for
@@ -161,9 +183,16 @@ carry its name. **F1** in the preview lists them with their keys, beside the pre
 
 #### Why does a button show no key?
 
-The key it suggests is taken: by the preview (**S**, **N**, **/**, the arrows, **Tab**,
-**Enter**, **Esc**) or by the app. Press it from **Shift+F10**, **F9** or **F1** instead, or
-move to it with **Tab** and the arrows and press **Enter**.
+The key it suggests is one the preview keeps wherever the focus is (the arrows, **Tab**,
+**Enter**, **Home**, **End**, and **Esc** in a plugin's preview) or the app's (the function
+keys). Press it from **Shift+F10**, **F9** or **F1** instead, or move to it with **Tab** and the
+arrows and press **Enter**.
+
+#### Why does a button's key do something else?
+
+The part with the focus uses that key itself: **S** sorts a table, **N** finds the next match,
+**PgDn** goes a screen down in a list. Press **Tab** to a part that does not use it (a board,
+the buttons) and press the key again, or press the button from **Shift+F10**, **F9** or **F1**.
 
 #### Why does a picture look coarse in the terminal app?
 

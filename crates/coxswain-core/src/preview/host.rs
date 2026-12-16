@@ -45,7 +45,13 @@ pub struct Host<P: Preview> {
 impl<P: Preview> Host<P> {
     /// Opens a session on file 0 of `files`, read as `kind`, for `offer`'s app.
     pub fn open(files: Files, kind: &str, offer: Offer, now: Instant) -> Result<Self, Error> {
-        let (session, chosen) = P::open(files.clone(), kind, &offer, None)?;
+        Self::open_at(files, kind, offer, None, now)
+    }
+
+    /// [`Host::open`] at `state`: a place in the file the app names (a Find hit's game), or one
+    /// a session gave in [`Next::Open`].
+    pub fn open_at(files: Files, kind: &str, offer: Offer, state: Option<&[u8]>, now: Instant) -> Result<Self, Error> {
+        let (session, chosen) = P::open(files.clone(), kind, &offer, state)?;
         Ok(Host {
             files,
             kind: kind.to_string(),
@@ -116,6 +122,11 @@ impl<P: Preview> Host<P> {
     /// Why the session is stopped; none while it runs.
     pub fn stopped(&self) -> Option<&Stop> {
         self.stop.as_ref()
+    }
+
+    /// The archive file 0 is read out of, when it wants a password (`Preview::locked`).
+    pub fn locked(&self) -> Option<std::path::PathBuf> {
+        self.session.as_ref().and_then(P::locked)
     }
 
     /// How many times the session was opened again. When it changes, every block counts as a

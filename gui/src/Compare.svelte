@@ -134,6 +134,8 @@
       [cur, first] = [c, f];
       if (body) body.scrollTop = f * ROW;
       said = t("compare.saved");
+      // Saved while the app was closing (the question's Save, Ctrl+S, Save over): it closes.
+      if (m.quitAfter) close();
       return true;
     } catch (e) {
       if (String(e) === "changed") asking = "changed";
@@ -160,17 +162,30 @@
     invoke("compare_close");
     ui.modal = null;
     if (wrote) reloadAll();
-    if (m.quitAfter) getCurrentWindow().close();
+    if (m.quitAfter) (quitting = true), getCurrentWindow().close();
+  }
+
+  // Gone while the app waited to close (F1 over the question): the quit is called off, as by
+  // Cancel, so a logout does not wait for a question no longer shown.
+  let quitting = false;
+  onDestroy(() => {
+    if (m.quitAfter && !quitting) (m.quitAfter = false), invoke("quit_cancelled");
+  });
+
+  // Cancel on the question: a quit the system asked for (the Dock, a logout) is called off too.
+  function cancelAsk() {
+    asking = null;
+    if (m.quitAfter) (m.quitAfter = false), invoke("quit_cancelled");
   }
 
   function tryClose(quit = false) {
-    m.quitAfter = quit;
+    m.quitAfter ||= quit;
     if (dirty) asking = "close";
     else close();
   }
 
   async function saveAndClose() {
-    if (await save()) close();
+    if ((await save()) && !m.quitAfter) close();
   }
 
   /** Save or Discard of the proposed change; the preview takes what follows. */
@@ -186,7 +201,8 @@
     const r = await invoke("preview_decide", { id: pr.id, save, nonce: pr.nonce, place }).catch((e) => ({ next: "same", said: String(e) }));
     clearTimeout(timer);
     invoke("compare_close");
-    ui.modal = null;
+    // Back to the games window the change came from, if it did.
+    ui.modal = m.back ?? null;
     pr.done(r);
   }
 
@@ -199,7 +215,7 @@
       // Read only: nothing taken over, undone or saved from here.
       if (k === "Alt+Right" || k === "Alt+Left" || k === "Ctrl+z") return true;
     }
-    if (k === "Esc") return asking ? (asking = null) : tryClose(), true;
+    if (k === "Esc") return asking ? cancelAsk() : tryClose(), true;
     if (act === "quit") return tryClose(), true;
     const keys = {
       Up: () => go(cur - 1),
@@ -360,13 +376,13 @@
       <span>{t("compare.ask_close_gui")}</span>
       <button class="primary" onclick={saveAndClose}>{t("compare.save")}</button>
       <button class="danger" onclick={close}>{t("editor.discard")}</button>
-      <button onclick={() => (asking = null)}>{t("common.cancel")}</button>
+      <button onclick={() => cancelAsk()}>{t("common.cancel")}</button>
     </div>
   {:else if asking === "changed"}
     <div class="ask">
       <span>{t("compare.ask_changed_gui")}</span>
       <button class="danger" onclick={() => save(true)}>{t("editor.save_over")}</button>
-      <button onclick={() => (asking = null)}>{t("common.cancel")}</button>
+      <button onclick={() => cancelAsk()}>{t("common.cancel")}</button>
     </div>
   {/if}
   <footer>

@@ -9,12 +9,16 @@
   import { invoke, keyString } from "./lib.js";
   import { ui, tab, item, otherTab, showInTab, focusPane, refreshUndo, reloadAll } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
-  import { buttonFor, buttonsOf, keyAct, isWeb, symbol, store, dropTiles, pickStart } from "./blocks.js";
+  import { buttonFor, buttonsOf, keyAct, isWeb, symbol, store, boardOf, dropTiles, pickStart } from "./blocks.js";
   import Block from "./Block.svelte";
 
   /** `opened`: what `preview_open` answered for this file (the door, Preview.svelte, opens it
    *  and hands it here). `web`: the sealed web view's snippet (#1348), given a `web` block. */
-  let { opened, web = null, title = "" } = $props();
+  /** `onlocked(path)`: the file is read out of an archive that wants a password. */
+  /** `grab`: the view takes the keys when it opens (a window of its own: Open games). */
+  /** `title`: the file's name, which a proposed change's question names for a built-in preview. */
+  let { opened, web = null, onlocked = null, grab = false, title = "" } = $props();
+  let grabbed = false;
 
   let view = $state.raw(null);
   let busy = $state(false);
@@ -63,6 +67,9 @@
   const ctx = {
     get id() { return opened.id; },
     get web() { return web; },
+    /** The keys a block has only where it uses them (`preview_keys::SCOPED`); each block's
+     *  `free` names those it leaves to the buttons. */
+    get scoped() { return opened.scoped ?? []; },
     /** The store of block `id` at `revision`: kept while that revision lasts; another revision
      *  or generation drops it (and its blob). */
     store(id, revision) {
@@ -146,6 +153,9 @@
       picking = { prompt: r.prompt, value: pickStart(ui.dual ? item(otherTab()) : null, opened.path) };
       tick().then(() => root?.querySelector(".pick-file input")?.focus());
     }
+    // Another file's preview at a place in it (a game Find this position found there): in a
+    // window of its own.
+    else if (r.next === "open") ui.modal = { kind: "blocks", path: r.path, state: r.state, any: opened.kind, feature: ui.modal?.feature ?? "chess" };
     if (r.said) said = r.said;
     return r;
   }
@@ -187,6 +197,8 @@
         name: r.new_file ? `${r.name} ${t("propose.new_side")}` : `${r.name} ✎`,
         done: decided,
       },
+      // From a games window: back to it after Save or Discard; it stays open meanwhile.
+      back: ui.modal?.kind === "blocks" ? ui.modal : null,
     };
   }
 
@@ -222,9 +234,18 @@
   function show(v) {
     view = v;
     said = "";
+    if (v?.locked && onlocked) onlocked(v.locked);
+    // F1 in a games window: the feature of the game shown (a xiangqi game in a .pgn file is
+    // xiangqi's, not chess's).
+    if (grab && ui.modal?.kind === "blocks") {
+      const family = (v?.blocks ?? []).filter((b) => b.type === "grid").map((b) => boardOf(b.cells)).find((f) => f && f !== "cards");
+      if (family) ui.modal.feature = family;
+    }
     // The view's focus and its question take the keys only when the preview has them already:
     // never while the user moves through the panels.
-    const here = !!root?.contains(document.activeElement);
+    const here = !!root?.contains(document.activeElement) || (grab && !grabbed);
+    const first = grab && !grabbed;
+    grabbed = true;
     const askNew = JSON.stringify(v?.ask ?? null) !== JSON.stringify(view_was?.ask ?? null);
     const focusNew = JSON.stringify(v?.focus ?? null) !== JSON.stringify(view_was?.focus ?? null);
     view_was = v;
@@ -235,6 +256,7 @@
       if (here && askNew) tick().then(() => root?.querySelector(".ask button")?.focus());
     } else asked = null;
     if (v?.focus && here && focusNew) tick().then(() => root?.querySelector(`[data-index="${v.focus.block}"]`)?.focus());
+    else if (first) tick().then(() => root?.querySelector("[data-index][tabindex='0']")?.focus());
     // The buttons the menus show follow the view.
     if (here) offer();
   }

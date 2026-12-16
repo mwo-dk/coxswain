@@ -57,6 +57,9 @@ folders, shows git (and Jujutsu and Mercurial) in every panel, and keeps everyth
 | ![Space in the desktop app: the demo home as a treemap, videos, the virtual machine, music and photos as coloured rectangles inside their folders, the bytes by type beside it](docs/screenshots/space.png) | ![Space in the terminal app: the same treemap in flat coloured cells with darker edges, folder names on their title rows, the bytes by type on the right](docs/screenshots/tui-space.png) |
 | [Space: where the space goes](docs/panels/space.md) | [Space in the terminal app](docs/panels/space.md#in-the-terminal-app) |
 
+<!-- screenshot: gui-chess.png: the Opera Game at 15.Bxd7+ in the desktop app's games window in blocks (Cyber): the board, the heading, the moves and the move tree with a variation in brackets -->
+<!-- screenshot: tui-chess.png: the terminal app (Classic blue) with the Opera Game full screen in blocks: the board with figurines, the heading, the moves, the move tree, the buttons with their keys -->
+
 ## Smart search: names, words, meaning and answers
 
 One field finds every file by **name** in a blink, by the **words** inside it, by what it is

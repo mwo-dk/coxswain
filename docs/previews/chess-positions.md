@@ -6,14 +6,18 @@ A [games table](chess.md) can get a **position index**: every position its games
 first 15 or 30 moves, or in the whole game, each with the games that reach it and the move each
 played there. With it, the board shows the **opening tree** of the position on it: each next
 move with its number of games, how often White won, drew or lost after it, the average Elo and
-the best-rated player of the side making it, and the first and last year it was played. A click
-on a move plays it and the tree follows; **List them** cuts the games list to the games that reach
-the position. Both apps have it. It is off until you ask for it: building an index reads every
-game once and takes room on the disk.
+the best-rated player of the side making it, and the first and last year it was played. A move
+picked plays it and the tree follows; **List them** cuts the games list to the games that reach
+the position. Both apps have it, in the same view ([Previews in blocks](blocks.md)). It is off
+until you ask for it: building an index reads every game once and takes room on the disk.
 
 ![The desktop app's game view on a club database with a position index, Tree on: after 1.e4 c5 2.Nf3, 1733 games reach the position, and Black's replies d6, e6 and Nc6 each show their games, a White · draw · Black bar with per cents, the average Elo, the years 1996–2025 and the best-rated player, with List them above](../screenshots/gui-chess-tree.png)
 
+<!-- screenshot: gui-chess-tree.png: the desktop app's games window in blocks on a club database with a position index, Tree on, after 1.e4 c5 2.Nf3: the index's state above the tree, Black's replies d6, e6 and Nc6 with their games, White·draw·Black %, average Elo, years and best player, List them among the buttons -->
+
 ![The terminal app's game view on a club database with a position index, t pressed: after 1.e4 c5 2.Nf3, the opening tree in place of the moves, 1733 games reach the position, Black's replies d6, e6 and Nc6 with their games, White · draw · Black per cents, average Elo, years and best player, e6 chosen, and the tree's keys below](../screenshots/tui-chess-tree.png)
+
+<!-- screenshot: tui-chess-tree.png: the terminal app (Classic blue) full screen in blocks on the same database after t: the tree's table beside the board with d6, e6 and Nc6, e6 under the cursor, the buttons [t] Tree, List them, [i] Build position index, [I] Remove -->
 
 - [Building the index](#building-the-index)
 - [The opening tree](#the-opening-tree)
@@ -31,17 +35,21 @@ file inside an archive), a SCID database (`.si4`, `.si5`), a ChessBase database 
 and xiangqi games (DhtmlXQ, or a PGN file that says it holds xiangqi). Draughts, shogi and bridge
 tables have none.
 
-| | Desktop app | Terminal app |
-|---|---|---|
-| Build one | *Build position index (≈ 3.2 GB, ≈ 4 min)* under the games list's count | **i** in the games list; the state line says *i build position index (≈ 3.2 GB, ≈ 4 min)* |
-| While it is built | *Building position index: 42 %* and *Stop* | The state line says *Building position index: 42 %*; **i** stops it |
-| Once it is there | *Position index: 30 moves, 3.2 GB* and *Remove* | The state line says *Position index: 30 moves, 3.2 GB*; **I** (Shift+I) removes it |
+The same in both apps: buttons above the games list (and beside the tree), and the line under
+the list says where the index stands.
 
-The button says what the index will take before it starts: about how large it will be on the
-disk and about how long it takes, worked out from the games' lengths in the table. It is built in
-the background: the table, the games and everything else go on as before, and the tree is there
-the moment it is done. Closing the view does not stop it; *Stop* (**i**) does, and keeps nothing.
-Quitting the app stops it too.
+| | Button (key) | The line under the list |
+|---|---|---|
+| Build one | *Build position index* (**i**) | *Build position index (≈ 3.2 GB, ≈ 4 min)* |
+| While it is built | *Stop* (**i**) | *Building position index: 42 %* |
+| Once it is there | *Remove* (**I**, Shift+I) | *Position index: 30 moves, 3.2 GB* |
+
+The line says what the index will take before it starts: about how large it will be on the disk
+and about how long it takes, worked out from the games' lengths in the table. It is built in the
+background: the table, the games and everything else go on as before, and the tree is there the
+moment it is done. Closing the view does not stop it; *Stop* (**i**) does, and keeps nothing.
+Quitting the app stops it too. A file opened to pick it for another program (`--pick`) builds
+none.
 
 Only a game's main line is read, up to the first move that cannot be played or a null move
 (`--`). How far into each game it reads is *Settings → Games → Position index → Position index depth*:
@@ -61,43 +69,44 @@ longer.
 ## The opening tree
 
 On a game's board, *Tree* (**t** in both apps) shows the opening tree of the position on the
-board, in the moves pane:
+board, beside the board under the game's parts: a line with where the index stands, the tree's
+title, *Opening tree: 1733 games reach this position* (with *out of date, …* after it while the
+index is [out of date](#when-the-database-changes)), then a table:
 
 | Column | What it says |
 |---|---|
 | Move | The next move, in figurines or letters as the moves are shown |
 | Games | How many games played it here |
-| White · draw · Black | Of those games, how many White won, drew and Black won, in per cent (in the desktop app also as a bar) |
+| White·draw·Black % | Of those games, how many White won, drew and Black won: a bar of ten (`█` White, `▒` drawn, `░` Black), then in per cent |
 | Elo | The average Elo of the player who made the move, of the games that give one |
 | Years | The first and last year it was played |
 | Best player | The best-rated player who made it, with that Elo |
 
-The most played move is first. Above the moves it says how many games reach the position; the
-position itself has no best player, only its moves have one.
-The player and the Elo are always the side making the move: White's for a White move, Black's
-for a Black move, whatever move order the game took to get there.
+The most played move is first. The player and the Elo are always the side making the move:
+White's for a White move, Black's for a Black move, whatever move order the game took to get
+there.
 
-| | Desktop app | Terminal app |
+| | Both apps | Desktop app, with the mouse |
 |---|---|---|
-| Play a move of the tree | A click on it: it is played on the board as a move of yours would be (the game's own next move is stepped to; any other starts [your line](chess-play.md#your-line)), and the tree follows | **↑ ↓** choose it, **Enter** plays it |
-| Step through the game | **← →** and the other keys of the board; the tree follows | **← →** and the other keys of the board; the tree follows |
-| Hide the tree | *Tree* again, or **t** | **t** or **Esc** |
+| Play a move of the tree | **Tab** to the tree, **↑ ↓** to the move, **Enter**: it is played on the board as a move of yours would be (the game's own next move is stepped to; any other joins the move tree as [your line](chess-play.md#your-line)), and the tree follows | A double-click on it |
+| Step through the game | **← →** and the other keys of the moves; the tree follows | **◀ ▶** on the moves |
+| Hide the tree | *Tree* again (**t**), or **Esc** (*Games*), which closes the tree before it leaves the game | A click on *Tree* |
 
-A position past the index's depth shows how many games reach it, and *Past the index's depth (30
-moves): no next moves*. A position the index does not have says *0 games*. Xiangqi games have a
-tree too, its moves in ICCS (`h2e2`): a click (desktop app) or **Enter** (terminal app) plays
-one on the xiangqi board as it does a chess move, and the tree follows.
+A position past the index's depth says *Past the index's depth (30 moves): no next moves*; one
+no game goes on from says *No game goes on from here*. Xiangqi games have a tree too, its moves
+in ICCS (`h2e2`): **Enter** on one (desktop app: a double-click) plays it on the xiangqi board,
+and the tree follows ([Xiangqi games](xiangqi.md#a-game-on-the-board)).
 
 ## The games reaching a position
 
-*List them* above the tree (**l** in the terminal app's tree) goes back to the games list,
-cut to the games that reach the position on the board, whatever their move order. The other
-filters, the sort and **Enter** work as always. At a common position of a large database the
-games take a moment to gather: the terminal app's status line says *Loading…* until they are
-in, and the view keeps drawing and answering keys meanwhile. The list says *Only the games reaching the
-tree's position*; *Show all games* (**c** in the terminal app, which clears every filter)
-shows all again. While the index is [out of date](#when-the-database-changes), *List them* is
-not there (**l** says why), and the list cut to a position shows no games.
+*List them* among the buttons while the tree is shown (**l**, also in **Shift+F10** and **F9**)
+goes back to the games list, cut to the games that reach the
+position on the board, whatever their move order. Their numbers are read from the index in the
+background, thousands at a common position: the line under the list says *Loading…* until they
+are in. The other filters, the sort and **Enter** work as always. The line under the list says *Only the games reaching the tree's position*; *Show all
+games* among the buttons shows all again, and *Clear filters* (**c**) clears it with every other
+filter. While the index is [out of date](#when-the-database-changes), *List them* cannot be
+pressed, and the list cut to a position shows no games.
 
 ## Transpositions
 
@@ -117,8 +126,8 @@ games, the White · draw · Black per cent, the average Elo, the years and the b
 those of the database before it changed. When the file changed other than by growing, the best
 players are not shown, nor the per cent, Elo and years of a position that fewer than 32 games
 reach: those are read from the games' rows, which now hold other games. Its games are not
-opened from it: *List them* is not
-there (**l** in the terminal app says why), and a games list cut to a position shows no games,
+opened from it: *List them* cannot be
+pressed, and a games list cut to a position shows no games,
 since the old index's game numbers would now point at other games. When the new index is done,
 it takes the old one's place, the old one is removed, and *List them* is back. A PGN file that
 only grew (games added at its end) keeps the old index's games and reads only the new ones, and
@@ -139,7 +148,7 @@ in keeps its indexes; an empty folder where a network share or a disk is mounted
 *Settings → Privacy and updates → Disk use* (`coxswain --disk`) has a row for each index,
 `positions/<file name>`, with *Remove*. *Clear everything that can be built again* leaves the
 indexes, as building one again takes minutes. An index is removed only per database: by that
-row's *Remove*, by *Remove* in its games list (**I** in the terminal app), or when its database
+row's *Remove*, by *Remove* in its games list (**I**), or when its database
 file is gone. Turning *Position index for every games table* off removes none. A build cut short by quitting leaves
 nothing: its half-made index is removed as Coxswain quits. One cut short by a crash is removed at
 the next start of either app. One still being built, by this or another Coxswain, is left alone
@@ -195,7 +204,7 @@ it. An index you removed by hand is not built again by that setting until its da
 #### Why does the tree say there is no position index?
 
 The database has none yet: the index is built only when asked for. Press *Build position index*
-under the games list's count (**i** in the terminal app's games list), or turn on *Settings →
+among the games list's buttons (**i**), or turn on *Settings →
 Games → Position index for every games table*.
 
 #### Does building the index change my file?
@@ -222,7 +231,7 @@ castling rights and an en passant capture, not by the moves that led there.
 #### Does the index go when I clear the cache?
 
 *Clear everything that can be built again* leaves it, since building it again takes minutes. Its
-own row in *Disk use* removes it, and so does *Remove* (**I** in the terminal app) in the games
+own row in *Disk use* removes it, and so does *Remove* (**I**) in the games
 list. It also goes when its database file is gone, the next time *Disk use* lists the indexes.
 
 #### What happens when I add games to my PGN file?
@@ -236,14 +245,15 @@ added.
 The index is of the database as it was before it changed, and its games are known by their
 place in the file. After a change those places can hold other games, so a game opened from the
 old index could be the wrong one. The tree still shows the old counts, results, Elo, years and
-players, but *List them* (**l**) waits until the new index is in, which happens by itself in the
+players, but *List them* waits until the new index is in, which happens by itself in the
 background while the table is open; a list cut to the position shows no games until then.
 
 #### Can I play a xiangqi move from the tree?
 
-Yes. A click on the move (desktop app), or **↑ ↓** to it and **Enter** (terminal app), plays it
-on the xiangqi board: the game's own next move is stepped to, any other starts
-[your line](chess-play.md#your-line) under the moves, and the tree shows the new position.
+Yes. **Tab** to the tree, **↑ ↓** to the move and **Enter** (desktop app: a double-click) plays
+it on the xiangqi board: the game's own next move is stepped to, any other starts your line,
+shown in the heading ([Xiangqi games](xiangqi.md#a-game-on-the-board)), and the tree shows the
+new position.
 The move is played as the games have it; it is not checked against the rules.
 
 #### Why does a deep position show games but no moves?

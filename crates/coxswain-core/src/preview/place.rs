@@ -29,12 +29,22 @@ pub struct Archived {
 }
 
 /// The archive `path` is inside (a path through it, or a copy `archive::peek` made of a file
-/// in it); none for a file on the disk, whose new file goes beside it with no question.
-pub fn archived(path: &Path) -> Option<Archived> {
-    let from = crate::archive::peeked_from(path).or_else(|| (!path.exists()).then(|| path.to_path_buf()))?;
-    let (archive, inner) = crate::archive::split(&from)?;
+/// in it); none for a file on the disk, whose new file goes beside it with no question. An
+/// error when the archive it came from is gone, or for a copy in the cache whose archive no
+/// list knows (an earlier run's peek), as saving a game's line had it: nothing is ever saved
+/// into the cache beside the copy.
+pub fn archived(path: &Path) -> Result<Option<Archived>, String> {
+    let from = crate::archive::peeked_from(path).or_else(|| (!path.exists()).then(|| path.to_path_buf()));
+    let Some(from) = from else {
+        // Told by where it sits, not by the list, which an earlier run's copies are in no more.
+        if crate::helper::folder().is_some_and(|c| path.starts_with(c)) {
+            return Err(crate::t!("chess.save_archive_gone"));
+        }
+        return Ok(None);
+    };
+    let (archive, inner) = crate::archive::split(&from).ok_or_else(|| crate::t!("chess.save_archive_gone"))?;
     let writable = !crate::archive::read_only(&archive) && !crate::archive::nested(&archive, &inner, false);
-    Some(Archived { archive, inner, writable })
+    Ok(Some(Archived { archive, inner, writable }))
 }
 
 /// `name` for the `n`th try, as a copy names a file whose name is taken (`fs::free_name`):
@@ -43,9 +53,20 @@ fn numbered(name: &str, n: u32) -> String {
     crate::fs::name_candidates(name).nth(n.max(1) as usize - 1).unwrap_or_else(|| name.to_string())
 }
 
-/// A name a new file may have: one name, no separator, no `..`, nothing to hide.
+/// A name a new file may have: one name, no separator, nothing to hide (no leading dot), and
+/// on any system none that Windows reads otherwise: a drive (`C:x`), a stream (`a:b`), a device
+/// (`CON`, `nul.txt`, `COM1`, `LPT¹`), or a name it strips (a trailing dot or space), so the file
+/// made is the one named.
 fn sane(name: &str) -> bool {
-    !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\']) && !name.chars().any(char::is_control)
+    let stem = name.split('.').next().unwrap_or("").trim_end().to_uppercase();
+    let port = ["COM", "LPT"].iter().find_map(|p| stem.strip_prefix(p)).is_some_and(|n| matches!(n, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"));
+    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") || port;
+    !name.is_empty()
+        && !name.starts_with('.')
+        && !name.ends_with(['.', ' '])
+        && !name.contains(['/', '\\', ':'])
+        && !name.chars().any(char::is_control)
+        && !device
 }
 
 /// Writes `bytes` as a new file named `name` (or the first free `name 2` …) in `dir`, never
@@ -114,8 +135,12 @@ mod tests {
         assert_eq!(write_in(&d, "games line.pgn", b"a").unwrap(), d.join("games line.pgn"));
         assert_eq!(write_in(&d, "games line.pgn", b"b").unwrap(), d.join("games line (2).pgn"));
         assert_eq!(std::fs::read(d.join("games line.pgn")).unwrap(), b"a");
-        for bad in ["", "..", "a/b", "a\\b", "a\nb"] {
+        for bad in ["", "..", "a/b", "a\\b", "a\nb", "C:x.pgn", "a:b", "CON", "nul.txt", "com1.pgn", "Lpt9", "aux .pgn", ".hidden.pgn", "x.pgn.", "x.pgn ", "COM¹.pgn", "lpt³"] {
             assert!(write_in(&d, bad, b"x").is_err(), "{bad:?}");
+        }
+        // Names that are fine stay fine.
+        for good in ["games line.pgn", "console.pgn", "com.pgn", "COM0.pgn", "x.y.pgn"] {
+            assert!(sane(good), "{good}");
         }
         assert_eq!(numbered("x", 3), "x (3)");
         std::fs::remove_dir_all(&d).unwrap();
@@ -131,8 +156,8 @@ mod tests {
         let zip = d.join("games.zip");
         crate::archive::create(&zip, std::slice::from_ref(&games)).unwrap();
         std::fs::remove_file(&games).unwrap();
-        assert!(archived(&d.join("other")).is_none(), "a folder on the disk is in no archive");
-        let a = archived(&zip.join("games.pgn")).unwrap();
+        assert_eq!(archived(&d.join("other")), Ok(None), "a folder on the disk is in no archive");
+        let a = archived(&zip.join("games.pgn")).unwrap().unwrap();
         assert_eq!((a.archive.as_path(), a.inner.as_str(), a.writable), (zip.as_path(), "games.pgn", true));
         let beside = write_new(&a, &Place::Beside, "games line.pgn", b"a").unwrap();
         assert_eq!(beside, d.join("games line.pgn").display().to_string());
@@ -143,6 +168,29 @@ mod tests {
         assert_eq!(write_new(&a, &Place::Inside, "games line.pgn", b"1. c4 *\n").unwrap(), "games line (2).pgn");
         assert_eq!(crate::archive::head(&zip.join("games line.pgn"), 100).unwrap().0, b"1. d4 *\n");
         assert_eq!(crate::archive::head(&zip.join("games.pgn"), 100).unwrap().0, b"1. e4 *\n");
+        // The archive gone: an error, and nothing in the cache beside the copy.
+        let copy = crate::archive::peek(&zip.join("games.pgn")).unwrap();
+        assert!(archived(&copy).unwrap().is_some());
+        std::fs::remove_file(&zip).unwrap();
+        assert!(archived(&copy).is_err());
+        assert!(write_new(&a, &Place::Beside, "games line.pgn", b"x").is_err());
+        assert!(!copy.with_file_name("games line.pgn").exists());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A copy in the cache that no list knows (an earlier run's peek) is never taken for a file
+    /// on the disk: nothing is saved beside it into the cache.
+    #[test]
+    fn a_cache_copy_of_an_earlier_run_is_no_file_on_the_disk() {
+        let d = crate::helper::folder().unwrap().join(format!("place-test-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let copy = d.join("games.pgn");
+        std::fs::write(&copy, "1. e4 *\n").unwrap();
+        assert!(archived(&copy).is_err());
+        let plain = std::env::temp_dir().join(format!("coxswain-place-plain-{}.pgn", std::process::id()));
+        std::fs::write(&plain, "x").unwrap();
+        assert_eq!(archived(&plain), Ok(None));
+        std::fs::remove_file(&plain).unwrap();
         std::fs::remove_dir_all(&d).unwrap();
     }
 }

@@ -1,7 +1,7 @@
 //! One PGN game read in full: its tags, and its moves as a tree (the main line and every
 //! variation), each move played on a board so that every position can be shown. The reader is
-//! bragd-gamefiles' (`bragd_gamefiles::chess::pgn`), its boards rules-chess's; playing on and
-//! the engines take cozy-chess boards (`play`), made from the same FEN.
+//! bragd-gamefiles' (`bragd_gamefiles::chess::pgn`); its boards, and those playing on and the
+//! engines take (`play`), are rules-chess's.
 
 pub use bragd_gamefiles::chess::pgn::*;
 

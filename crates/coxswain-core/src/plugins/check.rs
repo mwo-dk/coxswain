@@ -251,6 +251,9 @@ fn block(p: &mut Problems, ctx: &Ctx, i: usize, b: &w::Placed, page: bool) {
         w::Block::Bytes(by) => file(p, ctx, by.file, &by.range),
         w::Block::Table(t) => {
             names(p, "columns", &t.columns, MAX_LIST);
+            if let Some(q) = &t.query {
+                p.len("a table's query", q, MAX_NAME);
+            }
             sorted(p, &t.sorted, t.columns.len().saturating_sub(1));
         }
         w::Block::Tree(t) => {
@@ -328,6 +331,8 @@ fn block(p: &mut Problems, ctx: &Ctx, i: usize, b: &w::Placed, page: bool) {
                 p.len("a button's label", &x.label, MAX_NAME);
                 p.len("a button's key", &x.key, MAX_NAME);
                 p.len("a button's prompt", &x.prompt, MAX_NAME);
+                p.len("a button's value", &x.value, MAX_NAME);
+                p.len("a button's tip", &x.tip, MAX_NAME);
             }
         }
         w::Block::Choice(c) => {
@@ -573,7 +578,7 @@ mod tests {
 
     #[test]
     fn no_button_may_pass_for_the_apps_own() {
-        let b = |id: &str| view(vec![placed(0, w::Block::Buttons(w::ButtonsBlock { buttons: vec![w::Button { id: id.into(), label: "Open Settings".into(), key: String::new(), enabled: true, prompt: String::new() }] }))]);
+        let b = |id: &str| view(vec![placed(0, w::Block::Buttons(w::ButtonsBlock { buttons: vec![w::Button { id: id.into(), label: "Open Settings".into(), key: String::new(), enabled: true, prompt: String::new(), value: String::new(), tip: String::new() }] }))]);
         assert!(broken(&b("app:settings:plugins"))[0].contains("app:"));
         assert!(broken(&b("app:copy:rm -rf ~"))[0].contains("app:"));
         assert!(!broken(&b("")).is_empty());
@@ -609,7 +614,7 @@ mod tests {
 
     #[test]
     fn grids_splits_and_choices_add_up() {
-        let grid = |cells: usize| view(vec![placed(0, w::Block::Grid(w::GridBlock { on: w::GridOn::Cells, columns: 2, rows: 2, cells: vec![w::Cell { symbol: "chess:wK".into(), marks: w::Marks::empty() }; cells], column_labels: vec![], row_labels: vec![], arrows: vec![((0, 0), (5, 5))] }))]);
+        let grid = |cells: usize| view(vec![placed(0, w::Block::Grid(w::GridBlock { on: w::GridOn::Cells, keys: w::GridKeys::Cursor, columns: 2, rows: 2, cells: vec![w::Cell { symbol: "chess:wK".into(), marks: w::Marks::empty() }; cells], column_labels: vec![], row_labels: vec![], arrows: vec![((0, 0), (5, 5))] }))]);
         let e = broken(&grid(3));
         assert!(e.iter().any(|m| m.contains("3 cells")) && e.iter().any(|m| m.contains("arrow")), "{e:?}");
         let split = view(vec![placed(0, w::Block::Split(w::SplitBlock { across: false, children: vec![1], shares: vec![99] })), placed(1, note("a"))]);

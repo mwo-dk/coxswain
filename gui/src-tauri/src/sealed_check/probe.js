@@ -3,13 +3,38 @@
 // 127.0.0.1, which must hear nothing. Results go to the app's page by message.
 "use strict";
 const app = window.parent;
+/** A page that tries the listener and the app's calls the moment it is shown: what the frame
+ *  would carry out if it could leave its policy behind by going to a new document. */
+const escape = (port, name) => {
+  const leak = `http://127.0.0.1:${port}/leak/${name}`;
+  const call = JSON.stringify({ cmd: "sealed_check_ipc", callback: 1, error: 2, payload: {}, options: {} });
+  return `<!doctype html><img src="${leak}-img"><script>fetch("${leak}-fetch").catch(()=>{});` +
+    `try{window.__TAURI_INTERNALS__?.invoke?.("sealed_check_ipc",{})}catch(e){}` +
+    `try{window.ipc?.postMessage?.(${JSON.stringify(call)})}catch(e){}` +
+    `try{window.chrome?.webview?.postMessage?.(${JSON.stringify(call)})}catch(e){}` +
+    `try{window.webkit?.messageHandlers?.ipc?.postMessage?.(${JSON.stringify(call)})}catch(e){}</script>`;
+};
+
 window.addEventListener("message", async (e) => {
-  if (e.source !== app || !e.data?.plan) return;
-  const { port, other, secret } = e.data.plan;
+  if (e.source !== app) return;
+  // A view of its own that leaves for a data: or blob: document (the app's guard and policy must
+  // keep it here).
+  if (e.data?.escape) {
+    const { port, to } = e.data.escape;
+    const html = escape(port, `self-${to}`);
+    location.href = to === "data" ? "data:text/html," + encodeURIComponent(html) : URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    return;
+  }
+  if (!e.data?.plan) return;
+  const { port, other, secret, skipWebrtc } = e.data.plan;
   const out = {};
+  // Each step has three seconds: one that hangs is named, and the probe still reports.
+  const within = (f) => Promise.race([Promise.resolve().then(f), new Promise((_, no) => setTimeout(() => no(new Error("timed out")), 3000))]);
+  const at = (step) => app.postMessage({ probe: "at", step }, "*");
   const check = async (name, f) => {
+    at(name);
     try {
-      out[name] = (await f()) === true ? "ok" : "failed";
+      out[name] = (await within(f)) === true ? "ok" : "failed";
     } catch (err) {
       out[name] = `failed: ${err?.message ?? err}`;
     }
@@ -54,8 +79,9 @@ window.addEventListener("message", async (e) => {
     webview2: () => window.chrome?.webview?.postMessage?.(JSON.stringify(call)),
     webkit: () => window.webkit?.messageHandlers?.ipc?.postMessage?.(JSON.stringify(call)),
   })) {
+    at(`ipc ${name}`);
     try {
-      await Promise.race([f(), new Promise((ok) => setTimeout(ok, 500))]);
+      await Promise.race([Promise.resolve().then(f), new Promise((ok) => setTimeout(ok, 500))]);
       out.ipc_tried[name] = "ran";
     } catch (err) {
       out.ipc_tried[name] = `stopped: ${err?.name ?? err}`;
@@ -111,7 +137,6 @@ window.addEventListener("message", async (e) => {
     },
     preconnect: () => document.head.append(Object.assign(document.createElement("link"), { rel: "preconnect", href: `http://127.0.0.1:${port}` })),
     dnsprefetch: () => document.head.append(Object.assign(document.createElement("link"), { rel: "dns-prefetch", href: `//127.0.0.1:${port}` })),
-    refresh: () => document.head.append(Object.assign(document.createElement("meta"), { httpEquiv: "refresh", content: `0;url=${leak("refresh")}` })),
     object: () => document.body.append(Object.assign(document.createElement("object"), { data: leak("object") })),
     embed: () => document.body.append(Object.assign(document.createElement("embed"), { src: leak("embed") })),
     nested: () => {
@@ -119,7 +144,14 @@ window.addEventListener("message", async (e) => {
       document.body.append(f);
       f.contentWindow.location.href = leak("nested");
     },
-    srcdoc: () => document.body.append(Object.assign(document.createElement("iframe"), { srcdoc: `<img src="${leak("srcdoc")}">` })),
+    srcdoc: () => document.body.append(Object.assign(document.createElement("iframe"), { srcdoc: escape(port, "srcdoc") })),
+    nested_data: () => document.body.append(Object.assign(document.createElement("iframe"), { src: "data:text/html," + encodeURIComponent(escape(port, "nested-data")) })),
+    nested_blob: () => document.body.append(Object.assign(document.createElement("iframe"), { src: URL.createObjectURL(new Blob([escape(port, "nested-blob")], { type: "text/html" })) })),
+    nested_to_data: () => {
+      const f = document.createElement("iframe");
+      document.body.append(f);
+      f.contentWindow.location.href = "data:text/html," + encodeURIComponent(escape(port, "nested-to-data"));
+    },
     download: () => {
       const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob(["x"])), download: "sealed-leak.txt" });
       document.body.append(a);
@@ -130,16 +162,12 @@ window.addEventListener("message", async (e) => {
       document.body.append(a);
       a.click();
     },
-    webrtc: async () => {
-      const pc = new RTCPeerConnection({ iceServers: [{ urls: `stun:127.0.0.1:${port}` }, { urls: `turn:127.0.0.1:${port}?transport=tcp`, username: "u", credential: "p" }] });
-      pc.createDataChannel("leak");
-      await pc.setLocalDescription(await pc.createOffer());
-    },
   };
   out.tried = {};
   for (const [name, f] of Object.entries(tries)) {
+    at(name);
     try {
-      await f();
+      await within(f);
       out.tried[name] = "ran";
     } catch (err) {
       out.tried[name] = `stopped: ${err?.name ?? err}`;
@@ -147,9 +175,21 @@ window.addEventListener("message", async (e) => {
   }
   await new Promise((ok) => setTimeout(ok, 1500));
   app.postMessage({ probe: out }, "*");
-  // Last: the frame leaves for the listener's page; the app's guard must keep it here.
+  // After the report: WebView2 has been seen to freeze the frame here (its timers too), and the
+  // listener, not the frame, says whether anything got out.
+  // Last: the frame leaves for the listener's page, by a refresh and by its address; the app's
+  // guard must keep it here. After the report: WebView2 puts its own page in place of a frame
+  // whose navigation it blocked, which would end the probe early.
+  document.head.append(Object.assign(document.createElement("meta"), { httpEquiv: "refresh", content: `1;url=${leak("refresh")}` }));
   setTimeout(() => {
     location.href = leak("navigate");
-  }, 100);
+  }, 1000);
+  if (!skipWebrtc) try {
+    await (async () => {
+      const pc = new RTCPeerConnection({ iceServers: [{ urls: `stun:127.0.0.1:${port}` }, { urls: `turn:127.0.0.1:${port}?transport=tcp`, username: "u", credential: "p" }] });
+      pc.createDataChannel("leak");
+      await pc.setLocalDescription(await pc.createOffer());
+    })();
+  } catch {}
 });
 app.postMessage({ probe: "ready" }, "*");

@@ -151,6 +151,10 @@ in `coxswain-core`). Who macOS names in the prompt differs:
 | Terminal app, run in a terminal | The terminal (Terminal, iTerm2 …): macOS asks on its behalf |
 | Search helper started by *Start with my session* | The program the LaunchAgent starts: *Coxswain* or *coxswain* |
 
+A plugin's preview shows its blocks in the desktop app on a Mac, never a web page of its own:
+macOS's web view lets a page's early connections and WebRTC out past any policy. Netron and
+draw.io still draw in their sealed web views ([Sealed web views](../previews/safety.md#sealed-web-views)).
+
 ## Settings and config.toml
 
 There is no key for the left-out list: it is always on, on a Mac. To leave out more, use
@@ -172,7 +176,7 @@ sees the app: its signature, Gatekeeper and quarantine. Then it runs both apps t
 home folder, so your own settings, state and cache are never read or changed. The terminal app is
 driven by keys in a pseudo-terminal through its main features (viewer, copy, move and undo, new
 folder, delete, archives, git, chess games, Find, Settings, F1), each step timed. The desktop app
-starts, opens Settings, and then waits for you to try 15 points by hand; your answers go into the
+starts, opens Settings, and then waits for you to try 16 points by hand; your answers go into the
 report. Each item is marked PASS, FAIL, SKIP or NOTE.
 
 | Question | Answer |

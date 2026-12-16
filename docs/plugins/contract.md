@@ -501,9 +501,9 @@ interface types {
     rows: count,
     /// The column sorted by, and whether descending; none when in file order.
     sorted: option<tuple<u32, bool>>,
-    /// Whether the user may type a query that filters the rows (the plugin decides what it
-    /// matches).
-    query: bool,
+    /// Some when the user may type a query that filters the rows (the plugin decides what it
+    /// matches): the query now, empty for none, which the query box shows.
+    query: option<string>,
   }
 
   /// A tree, or a list (a tree of one level), with columns beside the labels. Children are
@@ -573,9 +573,20 @@ interface types {
     points,
   }
 
+  /// What a grid's arrow keys do while it has the focus: move a cell cursor that enter picks
+  /// (cursor), or walk the session's line as a game's board does (step: left and right
+  /// `step.by(-1)` and `by(1)`, home and end `first` and `last`, up and down `aside(-1)` and
+  /// `aside(1)`, enter picks `item(0)`, the position shown; no cursor drawn, a click still
+  /// picks a cell).
+  enum grid-keys {
+    cursor,
+    step,
+  }
+
   /// A grid: a board, a calendar, a puzzle, a seating plan. Sent whole: at most 64 x 64.
   record grid-block {
     on: grid-on,
+    keys: grid-keys,
     columns: u32,
     rows: u32,
     /// Row by row from the top left, `columns` x `rows` of them.
@@ -615,6 +626,11 @@ interface types {
     /// Non-empty: Coxswain asks the user for a line of text first, with this prompt (go to a
     /// page, a new value), and sends it with the press.
     prompt: string,
+    /// The line the prompt starts with: the value now, to change. May be empty.
+    value: string,
+    /// What the button does, in a sentence: the desktop app's tooltip (the terminal app shows
+    /// the label only). May be empty.
+    tip: string,
   }
 
   /// A choice: one of several options (a variation to follow, a sheet, a log level).
@@ -785,6 +801,8 @@ interface types {
     by(s64),
     first,
     last,
+    /// Sideways, to another line at the same place (another variation); negative is up.
+    aside(s64),
   }
 
   variant event {
