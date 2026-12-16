@@ -64,7 +64,20 @@ test("a web link shows its ASCII host and opens just what is shown", () => {
   assert.ok(webLink("https://example.org/" + "x".repeat(2000)));
   // A mail address: its recipients stand for the host, a bidi mark encoded.
   assert.deepEqual(webLink("mailto:crew@example.org?subject=Hi"), { href: "mailto:crew@example.org?subject=Hi", host: "crew@example.org" });
-  assert.equal(webLink("mailto:gro.elpmaxe@‮bank").host, "gro.elpmaxe@%E2%80%AEbank");
+  assert.deepEqual(webLink("mailto:a@example.org,b@example.org?Subject=x&body=y").host, "a@example.org,b@example.org");
+  for (const l of [
+    "mailto:gro.elpmaxe@‮bank",
+    "mailto:good@bank.example?to=evil@x.org",
+    "mailto:good@bank.example?cc=c@x.org",
+    "mailto:good@bank.example?bcc=d@x.org",
+    "mailto:good@bank.example?attach=/etc/passwd",
+    "mailto:good@bank.example%2Cevil@x.org",
+    "mailto:a@b.org#frag",
+    "mailto:--help",
+    "mailto:\\\\host\\share",
+    "mailto:a@b.org," + "x".repeat(300) + "@evil.org",
+  ])
+    assert.equal(webLink(l), null, l);
 });
 
 test("only web addresses open in the browser; symbols and marks", () => {

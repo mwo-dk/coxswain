@@ -98,7 +98,8 @@ const LONGEST_LINK = 2048;
 /** A link made safe to show and open, stricter than the terminal app: an http(s) address with a
  *  host of at most 253 characters (labels of 63), so its end stays on screen, and no user name
  *  (`https://bank.example@evil.example`), the host in ASCII (punycode, so a look-alike letter
- *  shows as `xn--`); or a `mailto:` address, whose recipients stand for the host. Every byte
+ *  shows as `xn--`); or a `mailto:` link to plain addresses with at most a subject and a body,
+ *  whose recipients stand for the host. Every byte
  *  that is not printable ASCII is percent-encoded, so no bidi mark, invisible letter or space
  *  can hide. `href` is both what is shown and what opens. Null when the link must not open. */
 export function webLink(l) {
@@ -117,7 +118,15 @@ export function webLink(l) {
   const href = Array.from(new TextEncoder().encode(u.href), (b) =>
     b > 0x20 && b < 0x7f ? String.fromCharCode(b) : "%" + b.toString(16).toUpperCase().padStart(2, "0"),
   ).join("");
-  if (mail) host = href.slice("mailto:".length).split("?")[0];
+  if (mail) {
+    // Plain addresses only (no `%2C` that the mail program reads as one more), and no query
+    // that adds recipients or attachments the host line would not show.
+    const [to, query = ""] = href.slice("mailto:".length).split("?");
+    const keys = [...new URLSearchParams(query).keys()];
+    if (u.hash || to.length > 253 || !/^[\w.+-]+@[\w.-]+(,[\w.+-]+@[\w.-]+)*$/.test(to) || !keys.every((k) => /^(subject|body)$/i.test(k)))
+      return null;
+    host = to;
+  }
   return !host || href.length > LONGEST_LINK ? null : { href, host };
 }
 

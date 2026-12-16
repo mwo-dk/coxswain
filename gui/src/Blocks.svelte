@@ -418,7 +418,7 @@
   .busy { font-style: italic; }
   .stopped { color: var(--st-red); }
   .ask, .link-ask { position: absolute; z-index: 5; background: var(--dialog-bg); color: var(--dialog-fg); border: 1px solid var(--border-fg); border-radius: var(--r); box-shadow: var(--shadow); padding: 0.4em; display: flex; flex-wrap: wrap; gap: 0.3em; max-width: 90%; }
-  .ask p, .link-ask p { flex-basis: 100%; margin: 0 0 0.2em; }
+  .ask p, .link-ask p { flex-basis: 100%; margin: 0 0 0.2em; overflow-wrap: anywhere; }
   .link-ask { left: 1em; top: 2em; }
   .pick-file input { flex-basis: 100%; min-width: 24em; }
   .host { font-weight: bold; font-size: 1.15em; word-break: break-all; }
