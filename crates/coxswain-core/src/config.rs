@@ -1785,7 +1785,7 @@ pub struct GuiConfig {
 impl Default for GuiConfig {
     fn default() -> Self {
         GuiConfig {
-            theme: "cyber".into(),
+            theme: "nord".into(),
             font: "Inter, 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, 'Noto Sans', sans-serif".into(),
             icon_font: "'Symbols Nerd Font Mono', 'JetBrainsMono Nerd Font', 'MesloLGS Nerd Font', 'MesloLGM Nerd Font Mono', 'FiraCode Nerd Font', 'CaskaydiaCove Nerd Font', 'Hack Nerd Font', monospace".into(),
             mono_font: "'JetBrains Mono', 'Cascadia Code', 'MesloLGS Nerd Font', Menlo, Consolas, monospace".into(),
@@ -1854,6 +1854,10 @@ pub struct Config {
     /// (`Config::lenient`): a notice names each one's line and what is wrong.
     #[serde(skip)]
     pub refused: Vec<Refused>,
+    /// `[gui] theme` is not in config.toml: the desktop app's default, Nord since 3.0.0, applies
+    /// (a notice says so once).
+    #[serde(skip)]
+    pub gui_theme_unset: bool,
 }
 
 /// A setting in config.toml that could not be used: its line (from 1) and what is wrong with
@@ -2003,6 +2007,7 @@ impl Default for Config {
             chess: ChessConfig::default(),
             unknown_actions: vec![],
             refused: vec![],
+            gui_theme_unset: false,
         };
         c.fill_defaults();
         c
@@ -2349,6 +2354,9 @@ impl Config {
 
     pub fn parse(text: &str) -> Result<Config, String> {
         let mut c: Config = toml::from_str(text).map_err(|e| format!("config: {e}"))?;
+        if let Ok(doc) = text.parse::<toml::Table>() {
+            c.gui_theme_unset = doc.get("gui").and_then(toml::Value::as_table).is_none_or(|g| !g.contains_key("theme"));
+        }
         if let Ok(doc) = text.parse::<toml::Table>()
             && let Some(keys) = doc.get("keys").and_then(toml::Value::as_table)
         {
@@ -2431,7 +2439,7 @@ impl Config {
     }
 
     pub fn gui_theme(&self, name: Option<&str>) -> Theme {
-        self.themes.get(name.unwrap_or(&self.gui.theme)).cloned().unwrap_or_else(Theme::cyber)
+        self.themes.get(name.unwrap_or(&self.gui.theme)).cloned().unwrap_or_else(Theme::nord)
     }
 
     pub fn glyphs(&self) -> Glyphs {
@@ -2663,9 +2671,9 @@ mod tests {
         assert_eq!(km[&"F10".parse().unwrap()], Action::Quit);
         assert_eq!(km[&"Alt+F7".parse().unwrap()], Action::Search);
         assert_eq!(c.theme().look, "dos");
-        assert_eq!(c.gui_theme(None).look, "crt");
+        assert_eq!(c.gui_theme(Some("cyber")).look, "crt");
         // The tube comes with the CRT look, and only there; `crt = true` gives it to any theme.
-        assert!(c.gui_theme(None).crt && !c.theme().crt);
+        assert!(c.gui_theme(Some("cyber")).crt && !c.theme().crt);
         assert!(Theme::builtin().iter().all(|(_, t)| t.crt == (t.look == "crt")));
         let own = Config::parse("[themes.mine]\nlook = \"win95\"\ncrt = true\n").unwrap();
         assert!(own.themes["mine"].crt && own.themes["mine"].look == "win95");
@@ -2690,6 +2698,11 @@ mod tests {
         assert_eq!(c.theme().panel.fg, "#ffffff");
         assert_eq!(c.theme().cursor, Theme::nc().cursor);
         assert!(Config::parse("[keys]\nquit = [\"Hyper+Q\"]").is_err());
+        // The desktop app's default theme is Nord; a theme named in `[gui]` (Cyber too) is kept.
+        let c = Config::parse("theme = \"nc\"\n").unwrap();
+        assert!(c.gui_theme_unset && c.gui.theme == "nord" && !Config::default().gui_theme_unset);
+        let c = Config::parse("[gui]\ntheme = \"cyber\"\n").unwrap();
+        assert!(!c.gui_theme_unset && c.gui.theme == "cyber");
         // A config.toml of a newer version, with an action this one does not know: it starts,
         // with the rest of the settings.
         let newer = Config::parse("theme = \"mc\"\n[keys]\nlater_action = [\"Alt+Shift+K\"]\nquit = [\"Ctrl+Q\"]\n[search]\nmax_results = 7\n").unwrap();

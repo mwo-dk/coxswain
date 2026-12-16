@@ -2,7 +2,7 @@
 
 # The screen
 
-Both apps show two panels, a command line and a row of function keys, as Norton Commander
+The terminal app shows two panels, the desktop app one or two (it starts with one), a command line and a row of function keys, as Norton Commander
 did. This page names every part of the screen, says which panel is active, what the title
 bar and the status line tell you, and how to start the apps in the folders you want.
 
@@ -27,7 +27,7 @@ bar and the status line tell you, and how to start the apps in the folders you w
 
 ## How to use it
 
-1. Press **Tab** to make the other panel active. The keys act on the active panel, and
+1. Press **Tab** to make the other panel active (the desktop app starts with one pane: **Ctrl+O** shows two). The keys act on the active panel, and
    **F5** (copy) and **F6** (move) offer the other panel's folder as the target.
 2. Click in a panel to make it active (both apps).
 3. Type anywhere: characters that are not a key of their own jump to a name in the active panel
@@ -83,7 +83,7 @@ on one key: the one the key runs).
 
 **Colours.** In the Norton Commander theme (the terminal app's default) folders are bold
 white, marked files bold yellow, programs green, links magenta, hidden files dim cyan, and the
-cursor is black on cyan. In Cyber (the desktop app's default) the cursor row is a brighter
+cursor is black on cyan. In Cyber the cursor row is a brighter
 green band and folders are cyan. Other themes: [Themes](../customise/themes.md).
 
 **Inside an archive** the panel says so, so a copy out of it is not taken for a copy between

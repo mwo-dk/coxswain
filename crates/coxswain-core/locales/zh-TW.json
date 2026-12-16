@@ -188,6 +188,7 @@
  "image.cost.openscad": "輕量到繁重：多數模型只需一秒；曲線多的大型模型會讓處理器忙上一陣子。",
  "image.what.openscad": "在預覽和縮圖中繪製 OpenSCAD 模型（.scad），並為「匯出 3D 模型」產生 STL 和 3MF 檔案。",
  "notice.config_refused": "config.toml 第 {line} 行：{problem}。修正前該設定維持預設值。",
+ "notice.default_theme_nord": "預設主題現在是 Nord。Cyber 在 設定 → 外觀 中。",
  "scad.empty": "OpenSCAD 產生了空的模型。",
  "scad.flat": "此模型是平面的（2D）：STL 和 3MF 需要 3D 模型。",
  "scad.install": "請安裝它（openscad.org），或在容器中執行：",
