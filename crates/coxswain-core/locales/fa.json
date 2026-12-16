@@ -158,6 +158,7 @@
  "image.what.calibre": "کتاب‌های الکترونیکی MOBI، Kindle (AZW، AZW3)، FictionBook، LIT و Palm را برای پیش‌نمایش و جست‌وجو می‌خواند و به EPUB، AZW3 یا PDF تبدیل می‌کند.",
  "image.what.gdal": "نقشه‌ای از فایل‌های GeoPackage، shapefile، GeoJSON، KML و GeoTIFF از شکل‌های خودشان با تصویرک می‌کشد، لایه‌ها، دستگاه مختصات و گستره‌ی آن‌ها را می‌گوید و رونوشت‌های تبدیل داده‌های جغرافیایی را می‌سازد.",
  "notice.config_refused": "config.toml خط {line}: {problem}. این تنظیم تا وقتی درست نشود مقدار پیش‌فرضش را دارد.",
+ "notice.default_theme_nord": "پوسته پیش‌فرض اکنون Nord است. Cyber در تنظیمات ← ظاهر قرار دارد.",
  "preview.cover": "جلد {name}",
  "unit.km": "کیلومتر",
  "unit.m": "متر",

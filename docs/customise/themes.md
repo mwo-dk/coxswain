@@ -7,7 +7,7 @@ the way the languages are listed by region:
 
 | Group | Themes |
 |---|---|
-| [Coxswain's own](#coxswains-own) | Cyber (the desktop app's default), Dark, Light, Tokyo Night, Nord, Amber, Paper white |
+| [Coxswain's own](#coxswains-own) | Nord (the desktop app's default), Cyber, Dark, Light, Tokyo Night, Amber, Paper white |
 | [File managers of the DOS years](#file-managers-of-the-dos-years) | Classic blue (NC) (the terminal app's default), Midnight Commander, XTree Gold, DOS Shell |
 | [Windows](#windows) | Windows 3.11, 95, XP, 7, 10, 11 and 11 (dark) |
 | [Mac](#mac) | Mac System 7, Mac OS 9, Mac OS X Aqua, macOS, macOS (dark) |
@@ -41,7 +41,7 @@ Each app has its own theme, so the two can differ, and you can [make your own](o
 
 | | Desktop app | Terminal app |
 |---|---|---|
-| Key in `config.toml` | `[gui] theme`, default `"cyber"` | `theme` (top level), default `"nc"` |
+| Key in `config.toml` | `[gui] theme`, default `"nord"` | `theme` (top level), default `"nc"` |
 | Pick it | Settings (**Ctrl+,**) → *Looks*, *For*: *Desktop app*, then click a swatch | Its own Settings (**F12**) → *Looks* → *Theme of the terminal app*; or the desktop app's Settings → *Looks*, *For*: *Terminal app*, then a swatch; or set `theme = "win95"` in `config.toml` |
 | Or | **F9**, type `theme`, pick *Theme: Windows 95* | |
 | Takes effect | At once, and saved | From its own Settings: at once, and saved. From the desktop app or `config.toml`: at its next start |
@@ -74,11 +74,11 @@ The desktop app's default and its phosphor siblings, and four modern schemes.
 
 | Name in the config | Shown as | Look | What it is |
 |---|---|---|---|
-| `cyber` | Cyber | `crt` | Green phosphor on black, as in WarGames: glowing text, faint scanlines, cyan folders, amber instead of red. Monospaced throughout. The desktop app's default |
+| `cyber` | Cyber | `crt` | Green phosphor on black, as in WarGames: glowing text, faint scanlines, cyan folders, amber instead of red. Monospaced throughout. The desktop app's default until 3.0.0 |
 | `dark` | Dark | `modern` | Neutral dark, blue accent |
 | `light` | Light | `modern` | White, blue accent |
 | `midnight` | Tokyo Night | `modern` | The Tokyo Night palette |
-| `nord` | Nord | `modern` | The Nord palette |
+| `nord` | Nord | `modern` | The Nord palette. The desktop app's default since 3.0.0 |
 | `amber` | Amber | `crt` | Amber phosphor on near-black, as on a P3 monochrome monitor: glowing amber text, faint scanlines, paler amber folders, a dark-amber cursor row; every colour a shade of one phosphor. Monospaced throughout |
 | `paper` | Paper white | `crt` | White phosphor on black, as on a VT420 or an old Macintosh: one phosphor, so everything is a grey or a white with a cool cast; folders and marks bold white, hidden files dim, a grey cursor row. Glowing text and scanlines from the CRT look, monospaced throughout |
 
@@ -88,7 +88,7 @@ Lit buttons and badges glow as a green outline on the dark rather than being fil
 ([Looks](looks.md#what-you-see)).
 
 ![The desktop app in Cyber: two panels of green text on black, cyan folders, green age chips, the sidebar on the left](../screenshots/gui-details.png)
-*Cyber, the desktop app's default.*
+*Cyber, which was the desktop app's default until 3.0.0.*
 
 ### File managers of the DOS years
 
@@ -182,7 +182,7 @@ background), so native parts such as scroll bars and the pickers in forms follow
 
 | Setting | Key | Type, default |
 |---|---|---|
-| Settings → *Looks*, *For*: *Desktop app* | `[gui] theme` | text, `"cyber"` |
+| Settings → *Looks*, *For*: *Desktop app* | `[gui] theme` | text, `"nord"` |
 | Settings → *Looks*, *For*: *Terminal app* | `theme` | text, `"nc"` |
 | Your own themes | `[themes.<name>]` | tables; see [Your own theme](own-theme.md) |
 
@@ -194,7 +194,7 @@ theme = "win95"       # the desktop app
 ```
 
 A name that is neither built in nor one of your `[themes.<name>]` is ignored without a word: the
-desktop app shows Cyber, the terminal app NC.
+desktop app shows Nord, the terminal app NC.
 
 ## In the terminal app
 
@@ -262,6 +262,13 @@ square corners, double pane borders and the monospaced font for everything.
 
 No. [Colour tags](../organise/tags.md) keep their own fixed colours (red, orange, yellow, green,
 blue, purple, grey) in every theme, so a tag means the same whatever you pick.
+
+#### Why did the desktop app change to Nord?
+
+Since 3.0.0 the desktop app's default theme is Nord, and a new install starts with one pane. If
+`[gui] theme` is not in your `config.toml`, a notice under Settings → *What's new* says so once.
+Cyber is one click away: Settings → *Looks*, *For*: *Desktop app*, then the Cyber swatch (or **F9**,
+`theme`, *Theme: Cyber*). A theme you chose, Cyber included, and a layout you saved are kept.
 
 #### Why is a draw.io diagram white in a dark theme, when Mermaid is green in Cyber?
 

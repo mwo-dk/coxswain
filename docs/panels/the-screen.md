@@ -27,7 +27,7 @@ bar and the status line tell you, and how to start the apps in the folders you w
 
 ## How to use it
 
-1. Press **Tab** to make the other panel active. The keys act on the active panel, and
+1. Press **Tab** to make the other panel active (the desktop app starts with one pane: **Ctrl+O** shows two). The keys act on the active panel, and
    **F5** (copy) and **F6** (move) offer the other panel's folder as the target.
 2. Click in a panel to make it active (both apps).
 3. Type anywhere: characters that are not a key of their own jump to a name in the active panel

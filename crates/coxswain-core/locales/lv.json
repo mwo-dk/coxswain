@@ -159,6 +159,7 @@
  "image.what.calibre": "Lasa MOBI, Kindle (AZW, AZW3), FictionBook, LIT un Palm e-grāmatas priekšskatījumam un meklēšanai, un konvertē tās uz EPUB, AZW3 vai PDF.",
  "image.what.gdal": "Zīmē GeoPackage, shapefile, GeoJSON, KML un GeoTIFF failu karti no to pašu formām, ar sīktēliem, nosauc to slāņus, koordinātu sistēmu un apjomu un izveido Konvertēt ģeodatus kopijas.",
  "notice.config_refused": "config.toml {line}. rinda: {problem}. Šim iestatījumam tiek lietots noklusējums, līdz tas tiek izlabots.",
+ "notice.default_theme_nord": "Noklusējuma tēma tagad ir Nord. Cyber atrodams sadaļā Iestatījumi → Izskats.",
  "preview.cover": "{name} vāks",
  "unit.km": "km",
  "unit.m": "m",

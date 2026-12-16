@@ -157,6 +157,7 @@
  "image.what.calibre": "MOBI、Kindle (AZW、AZW3)、FictionBook、LIT、Palm の電子書籍をプレビューと検索のために読み、EPUB、AZW3、PDF に変換します。",
  "image.what.gdal": "GeoPackage、シェープファイル、GeoJSON、KML、GeoTIFF のファイル自身の図形から地図とサムネイルを描き、レイヤー、座標系、範囲を示し、地理データを変換のコピーを作ります。",
  "notice.config_refused": "config.toml {line} 行目: {problem}。直すまで、この設定は既定値のままです。",
+ "notice.default_theme_nord": "既定のテーマが Nord になりました。Cyber は 設定 → 外観 にあります。",
  "preview.cover": "{name} の表紙",
  "unit.km": "km",
  "unit.m": "m",

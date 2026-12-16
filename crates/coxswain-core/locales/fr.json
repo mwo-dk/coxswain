@@ -159,6 +159,7 @@
  "image.what.calibre": "Lit les livres numériques MOBI, Kindle (AZW, AZW3), FictionBook, LIT et Palm pour leur aperçu et la recherche, et les convertit en EPUB, AZW3 ou PDF.",
  "image.what.gdal": "Dessine une carte des fichiers GeoPackage, shapefile, GeoJSON, KML et GeoTIFF à partir de leurs propres formes, avec miniatures, indique leurs couches, leur système de coordonnées et leur étendue, et fait les copies de Convertir des géodonnées.",
  "notice.config_refused": "config.toml ligne {line} : {problem}. Ce réglage garde sa valeur par défaut jusqu’à ce qu’il soit corrigé.",
+ "notice.default_theme_nord": "Le thème par défaut est désormais Nord. Cyber se trouve dans Réglages → Apparence.",
  "preview.cover": "Couverture de {name}",
  "unit.km": "km",
  "unit.m": "m",
