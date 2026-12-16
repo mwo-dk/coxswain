@@ -2826,6 +2826,8 @@
  "guide.show_again_hint": "初回ガイド: 2 つのパネル、検索の範囲、外観、プライバシー。",
  "guide.skip": "スキップ",
  "guide.step1": "2 つのパネル",
+ "guide.step1_gui": "ペイン",
+ "guide.panels_intro_gui": "最初はペインが 1 つです。パスバーの右のボタン、または {key} で 2 つ目を表示します。明るいペインが操作中で、コピーや移動の先はもう一方のペインです。",
  "guide.step2": "ファイル検索",
  "guide.step3": "外観",
  "guide.step4": "プライバシー",

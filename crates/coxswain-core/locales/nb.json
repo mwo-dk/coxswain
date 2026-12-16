@@ -2875,6 +2875,8 @@
  "guide.show_again_hint": "Oppstartsveiviseren: de to panelene, hvor langt Søk leter, utseende og personvern.",
  "guide.skip": "Hopp over",
  "guide.step1": "To paneler",
+ "guide.step1_gui": "Paneler",
+ "guide.panels_intro_gui": "Du starter med ett panel. Knappen til høyre for stilinjen, eller {key}, viser et panel til. Det opplyste panelet er aktivt; det du kopierer eller flytter, går til det andre.",
  "guide.step2": "Finne filer",
  "guide.step3": "Utseende",
  "guide.step4": "Personvern",

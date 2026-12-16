@@ -2826,6 +2826,8 @@
  "guide.show_again_hint": "첫 실행 안내: 두 패널, 찾기의 범위, 모양, 개인 정보.",
  "guide.skip": "건너뛰기",
  "guide.step1": "두 패널",
+ "guide.step1_gui": "창",
+ "guide.panels_intro_gui": "처음에는 창이 하나입니다. 경로 표시줄 오른쪽의 버튼이나 {key}로 두 번째 창을 표시합니다. 밝게 표시된 창이 활성 창이며, 복사하거나 이동하는 대상은 다른 창입니다.",
  "guide.step2": "파일 찾기",
  "guide.step3": "모양",
  "guide.step4": "개인 정보",

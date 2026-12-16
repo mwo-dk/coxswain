@@ -2875,6 +2875,8 @@
  "guide.show_again_hint": "Aloitusopas: kaksi paneelia, kuinka laajalti Etsi hakee, ulkoasu ja yksityisyys.",
  "guide.skip": "Ohita",
  "guide.step1": "Kaksi paneelia",
+ "guide.step1_gui": "Ruudut",
+ "guide.panels_intro_gui": "Aloitat yhdellä ruudulla. Polkupalkin oikealla puolella oleva painike tai {key} näyttää toisen. Korostettu ruutu on aktiivinen; kopioitu tai siirretty menee toiseen.",
  "guide.step2": "Tiedostojen etsiminen",
  "guide.step3": "Ulkoasu",
  "guide.step4": "Yksityisyys",

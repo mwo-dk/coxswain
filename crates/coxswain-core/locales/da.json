@@ -2875,6 +2875,8 @@
  "guide.show_again_hint": "Startguiden: de to paneler, hvor langt Find leder, udseende og privatliv.",
  "guide.skip": "Spring over",
  "guide.step1": "To paneler",
+ "guide.step1_gui": "Paneler",
+ "guide.panels_intro_gui": "Du starter med ét panel. Knappen yderst til højre i stilinjen, eller {key}, viser et panel til. Det oplyste panel er aktivt; det, du kopierer eller flytter, går til det andet.",
  "guide.step2": "Find filer",
  "guide.step3": "Udseende",
  "guide.step4": "Privatliv",

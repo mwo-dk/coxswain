@@ -2875,6 +2875,8 @@
  "guide.show_again_hint": "Hasierako gida: bi panelak, Bilatu-k noraino begiratzen duen, itxura eta pribatutasuna.",
  "guide.skip": "Saltatu",
  "guide.step1": "Bi panel",
+ "guide.step1_gui": "Panelak",
+ "guide.panels_intro_gui": "Panel bakarrarekin hasten duzu. Bide-barraren eskuineko botoiak, edo {key}-k, bigarren bat erakusten du. Argiztatutako panela aktiboa da; kopiatu edo mugitzen duzuna bestera doa.",
  "guide.step2": "Fitxategiak aurkitzea",
  "guide.step3": "Itxura",
  "guide.step4": "Pribatutasuna",

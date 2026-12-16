@@ -25,7 +25,7 @@ pub fn plan(cfg: &Config) -> Vec<usize> {
 pub const IMAGE_CHOICES: [&str; 4] = ["off", "ask", "weekly", "monthly"];
 
 /// The four themes offered at once; the others are in Settings → Looks.
-pub const THEMES: [&str; 4] = ["cyber", "nc", "midnight", "light"];
+pub const THEMES: [&str; 5] = ["nord", "cyber", "nc", "midnight", "light"];
 
 /// Step 1: the actions to know first, each with its key as configured.
 pub fn keys(cfg: &Config) -> Vec<(String, String)> {

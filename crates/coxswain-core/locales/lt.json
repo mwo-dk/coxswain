@@ -2924,6 +2924,8 @@
  "guide.show_again_hint": "Pradžios vadovas: du skydeliai, kaip toli žiūri Ieškoti, išvaizda ir privatumas.",
  "guide.skip": "Praleisti",
  "guide.step1": "Du skydeliai",
+ "guide.step1_gui": "Skydeliai",
+ "guide.panels_intro_gui": "Pradedate su vienu skydeliu. Mygtukas kelio juostos dešinėje arba {key} parodo antrą. Paryškintas skydelis yra aktyvus; ką kopijuojate ar perkeliate, patenka į kitą.",
  "guide.step2": "Failų paieška",
  "guide.step3": "Išvaizda",
  "guide.step4": "Privatumas",

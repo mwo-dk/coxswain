@@ -2924,6 +2924,8 @@
  "guide.show_again_hint": "La guía de inicio: los dos paneles, hasta dónde busca Buscar, la apariencia y la privacidad.",
  "guide.skip": "Saltar",
  "guide.step1": "Dos paneles",
+ "guide.step1_gui": "Paneles",
+ "guide.panels_intro_gui": "Empezás con un solo panel. El botón a la derecha de la barra de ruta, o {key}, muestra un segundo panel. El panel iluminado está activo; lo que copiás o movés va al otro.",
  "guide.step2": "Buscar archivos",
  "guide.step3": "Apariencia",
  "guide.step4": "Privacidad",

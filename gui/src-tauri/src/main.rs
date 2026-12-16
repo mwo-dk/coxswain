@@ -265,7 +265,7 @@ struct UiConfig {
     /// Step 1's line on the action menu and right-clicks.
     guide_menu: String,
     guide_features: String,
-    guide_themes: [&'static str; 4],
+    guide_themes: [&'static str; 5],
     /// The guide's steps by number, in order: the images step only with a container tool.
     guide_steps: Vec<usize>,
     /// The line that installs each search tool and the icon font here, where Coxswain knows one

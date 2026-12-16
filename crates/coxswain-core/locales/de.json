@@ -2875,6 +2875,8 @@
  "guide.show_again_hint": "Die Einführung: die zwei Fenster, wie weit Suchen schaut, Aussehen und Datenschutz.",
  "guide.skip": "Überspringen",
  "guide.step1": "Zwei Fenster",
+ "guide.step1_gui": "Fenster",
+ "guide.panels_intro_gui": "Sie beginnen mit einem Fenster. Die Schaltfläche rechts neben der Pfadleiste oder {key} zeigt ein zweites. Das hervorgehobene Fenster ist aktiv; was Sie kopieren oder verschieben, geht in das andere.",
  "guide.step2": "Dateien finden",
  "guide.step3": "Aussehen",
  "guide.step4": "Datenschutz",

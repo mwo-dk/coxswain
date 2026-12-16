@@ -888,6 +888,7 @@
  "guide.images_intro": "Algunas vistas previas se ejecutan en imágenes de contenedor que Coxswain descarga. Elige si las que descargaste se mantienen al día: buscar compilaciones más nuevas y preguntarte antes, o actualizarlas cada semana o cada mes. Una actualización elimina la copia anterior.",
  "guide.menu_line": "{key}: lo que puedes hacer con lo que está bajo el cursor. Un clic derecho abre ese menú o marca; Configuración → Comportamiento elige cuál.",
  "guide.panels_intro": "Dos carpetas lado a lado. La iluminada es la activa; lo que copias o mueves va a la otra.",
+ "guide.panels_intro_gui": "Empezás con un solo panel. El botón a la derecha de la barra de ruta, o {key}, muestra un segundo panel. El panel iluminado está activo; lo que copias o mueves va al otro.",
  "help.also1": "Además: Alt+letra búsqueda rápida · lo que escribes va a la línea de comandos (Configuración: Escribir letras) ·",
  "help.dump": "Ejecuta `coxswain --dump-config` para ver todas las opciones con su valor predeterminado.",
  "help.scan_viruses": "{key}: analiza los archivos o carpetas marcados en busca de virus con ClamAV en un contenedor, una vez activado en Configuración; para cada archivo encontrado eliges: dejarlo, la papelera o la cuarentena.",
