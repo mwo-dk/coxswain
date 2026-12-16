@@ -127,8 +127,10 @@ export function webLink(l) {
     const q = rest.indexOf("?");
     const to = q < 0 ? rest : rest.slice(0, q);
     const query = q < 0 ? "" : rest.slice(q + 1);
-    const keys = [...new URLSearchParams(query).keys()];
-    if (u.hash || query.includes("?") || to.length > 253 || !/^[\w.+-]+@[\w.-]+(,[\w.+-]+@[\w.-]+)*$/.test(to) || !keys.every((k) => /^(subject|body)$/i.test(k)))
+    // A line break is a body's own, never a subject's (it would start a header of its own).
+    const pairs = [...new URLSearchParams(query)];
+    const fine = pairs.every(([k, v]) => /^body$/i.test(k) || (/^subject$/i.test(k) && !/[\r\n]/.test(v)));
+    if (u.hash || query.includes("?") || to.length > 253 || !/^[\w.+-]+@[\w.-]+(,[\w.+-]+@[\w.-]+)*$/.test(to) || !fine)
       return null;
     host = to;
   }
