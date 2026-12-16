@@ -576,15 +576,18 @@ mod tests {
     fn only_the_documents_viewer_compiles_webassembly() {
         let d = dir("wasm");
         std::fs::write(d.join("index.html"), b"<p>").unwrap();
+        // None: a plugin's folder where plugins get no sealed view (macOS).
         let csp = |root: Root| {
-            let (token, url) = open(root, "index.html", &Files::default(), vec![], None).unwrap();
+            let (token, url) = open(root, "index.html", &Files::default(), vec![], None).ok()?;
             let r = respond(&get(&url.replace(BASE, "sealed://localhost"), None), |_| Some(b"<p>".to_vec()), |_| false);
             close(&token);
-            r.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap().to_string()
+            Some(r.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap().to_string())
         };
-        assert!(csp(Root::Bundled("vendor/docs")).contains("'wasm-unsafe-eval'"));
+        assert!(csp(Root::Bundled("vendor/docs")).unwrap().contains("'wasm-unsafe-eval'"));
         for root in [Root::Bundled("vendor/netron"), Root::Bundled("vendor/drawio"), Root::Folder(d.clone()), Root::Folder(d.join("vendor/docs"))] {
             let c = csp(root.clone());
+            assert_eq!(c.is_some(), PLUGIN_VIEWS || matches!(root, Root::Bundled(_)), "{root:?}");
+            let c = c.unwrap_or_default();
             assert!(!c.contains("wasm") && !c.contains("unsafe-eval"), "{root:?}: {c}");
         }
         std::fs::remove_dir_all(&d).unwrap();
