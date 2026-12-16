@@ -12,8 +12,9 @@
         version (plugins/sdk/Cargo.toml) and the `coxswain-plugin = "~X.Y"` lines in its README, lib docs and the first-plugin page, both Cargo.locks with them (cargo update --workspace), every changelog.d/ row moved into one row for the version in
         docs/changelog.md and README.md (which keeps ten), and the changelog.d/ files deleted.
 
-A minor release when any row ends with `<!-- feature -->`, a patch release otherwise; a major one
-is made by hand. Exits 2, changing nothing, when changelog.d/ has no rows. Exits 3, changing
+A major release when any row ends with `<!-- major -->` (a break for users or for plugin and crate
+users; the owner's decision), else a minor one when any row ends with `<!-- feature -->`, a patch
+release otherwise. Exits 2, changing nothing, when changelog.d/ has no rows. Exits 3, changing
 nothing, when the current version has no published GitHub release (`gh release view`): bumping
 past it would leave it unpublished for good (2.33.0 was), so its release run is finished first.
 Exits 4, changing nothing, while the new version's GitHub milestone (named X.Y.Z) has open issues:
@@ -33,7 +34,16 @@ import sys
 from pathlib import Path
 
 FEATURE = "<!-- feature -->"
+MAJOR = "<!-- major -->"
 LINK = re.compile(r"\]\(([^)]+)\)")
+
+
+def next_version(was: str, rows: list[str]) -> str:
+    """The version after `was`: major when a row ends with MAJOR, minor when one ends with FEATURE, else patch."""
+    major, minor, patch = map(int, was.split("."))
+    if any(r.endswith(MAJOR) for r in rows):
+        return f"{major + 1}.0.0"
+    return f"{major}.{minor + 1}.0" if any(r.endswith(FEATURE) for r in rows) else f"{major}.{minor}.{patch + 1}"
 
 
 def published(tag: str) -> bool:
@@ -154,10 +164,10 @@ def main() -> int:
         print("changelog.d/ has no rows: nothing to release.", file=sys.stderr)
         return 2
     rows = [f.read_text(encoding="utf-8").strip() for f in frags]
-    features = [r for r in rows if r.endswith(FEATURE)]
+    # The major rows first, then the features: the release's row leads with what made it.
+    features = [r for r in rows if r.endswith(MAJOR)] + [r for r in rows if r.endswith(FEATURE)]
     cargo = Path("Cargo.toml").read_text(encoding="utf-8")
     old = re.search(r'^\[workspace\.package\]\n(?:.*\n)*?version = "(\d+)\.(\d+)\.(\d+)"', cargo, re.M)
-    major, minor, patch = map(int, old.groups())
     was = ".".join(old.groups())
     if not unreleased_ok and not published(f"v{was}"):
         print(f"release-pr.py: v{was}, the version in Cargo.toml, has no published GitHub release. "
@@ -165,7 +175,7 @@ def main() -> int:
               f"then start Release by hand (gh workflow run release.yml). To skip v{was} on "
               f"purpose, pass --unreleased-ok.", file=sys.stderr)
         return 3
-    new = f"{major}.{minor + 1}.0" if features else f"{major}.{minor}.{patch + 1}"
+    new = next_version(was, rows)
     if not open_ok and (held := open_issues(new, was)):
         names = ", ".join(sorted({i["stone"] for i in held}))
         print(f"release-pr.py: {new} is held by {len(held)} open issue(s) in milestone {names}; a "
@@ -189,7 +199,7 @@ def main() -> int:
     # Features first, then fixes; each row's text and then its links, as from docs/.
     text = []
     for r in features + [r for r in rows if r not in features]:
-        cells = [c.strip() for c in re.split(r"(?<!\\)\|", r.removesuffix(FEATURE).strip())[1:-1]]
+        cells = [c.strip() for c in re.split(r"(?<!\\)\|", r.removesuffix(MAJOR).removesuffix(FEATURE).strip())[1:-1]]
         text.append(" ".join(cells))
     row = f"| **{new}** | {date} | {' '.join(text)} |"
 

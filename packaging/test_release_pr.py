@@ -29,6 +29,15 @@ class Pages(unittest.TestCase):
         self.assertEqual(rp.pages("[]\n"), [])
 
 
+class NextVersion(unittest.TestCase):
+    fix, feat, major = "| a | [b](b.md) |", "| a | [b](b.md) | <!-- feature -->", "| a | [b](b.md) | <!-- major -->"
+
+    def test_patch_minor_major(self):
+        self.assertEqual(rp.next_version("2.40.3", [self.fix]), "2.40.4")
+        self.assertEqual(rp.next_version("2.40.3", [self.fix, self.feat]), "2.41.0")
+        self.assertEqual(rp.next_version("2.40.3", [self.feat, self.major, self.fix]), "3.0.0")
+
+
 class Holding(unittest.TestCase):
     stones = [stone(1, "2.37.0", "closed"), stone(2, "2.38.0"), stone(3, "2.39.0"),
               stone(4, "2.37.2"), stone(5, "Later"), stone(6, "2.36.5")]
