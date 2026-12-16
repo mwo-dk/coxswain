@@ -94,12 +94,13 @@ def post_release(issue: dict) -> bool:
 
 def holding(stones: list[dict], new: str, was: str) -> list[dict]:
     """The milestones that hold release `new` over `was`: its own, or when it has none, every open
-    one above `was` up to the next minor (a patch must not skip the planned minor's issues)."""
+    one above `was` up to the next minor, or up to `new` when that is further (a patch must not skip
+    the planned minor's issues, nor a major the ones it jumps over)."""
     own = [m for m in stones if m["title"] == new]
     if own:
         return own[:1]
     lo = version(was)
-    hi = (lo[0], lo[1] + 1, 0)
+    hi = max((lo[0], lo[1] + 1, 0), version(new))
     return [m for m in stones if m["state"] == "open" and (v := version(m["title"])) and lo < v <= hi]
 
 

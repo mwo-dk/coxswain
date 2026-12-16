@@ -45,6 +45,9 @@ class Holding(unittest.TestCase):
     def numbers(self, new, was):
         return [m["number"] for m in rp.holding(self.stones, new, was)]
 
+    def test_major_without_milestone_is_held_by_what_it_jumps_over(self):
+        self.assertEqual(self.numbers("3.0.0", "2.37.0"), [2, 3, 4])
+
     def test_own_milestone(self):
         self.assertEqual(self.numbers("2.38.0", "2.37.0"), [2])
         self.assertEqual(self.numbers("2.37.2", "2.37.1"), [4])
