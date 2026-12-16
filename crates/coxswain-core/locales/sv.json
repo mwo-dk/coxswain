@@ -2041,7 +2041,7 @@
  "feature.names.try4": "Gå till en träff och tryck Enter: panelen går till filen, under markören.",
  "feature.neural_networks.a1": "Nej. Den läser bara filens uppbyggnad: ingen pickle läses, ingen kod i modellen körs och Netrons ram har inget nät.",
  "feature.neural_networks.a2": "PyTorch-filer är Python-pickles och TorchScript innehåller kod: att läsa dem innebär att köra Python, så Coxswain låter bli dem. Exportera modellen till ONNX för att se den.",
- "feature.neural_networks.a3": "Tryck {view} på filen för faktakortet med alla indata och utdata, eller {properties} för de korta fakta.",
+ "feature.neural_networks.a3": "Tryck {view} på filen: dess flikar visar fakta och sedan lagren, med varje indata och utdata och dess form. {properties} ger de korta fakta.",
  "feature.neural_networks.q1": "Kör Coxswain modellen?",
  "feature.neural_networks.q2": "Varför visas inte min PyTorch-.pt-fil?",
  "feature.neural_networks.q3": "Hur ser jag en modells indata i terminalappen?",
@@ -2049,7 +2049,7 @@
  "feature.neural_networks.what": "ONNX-, TensorFlow Lite-, Core ML- och Keras-modeller: format, indata och utdata med sina former, noder och parametrar, i båda apparna; skrivbordsappens förhandsvisning ({toggle_preview}) ritar också grafen med Netron.",
  "feature.neural_networks.try1": "Kräver en modellfil som .onnx, .tflite, .mlmodel, .keras eller .h5. Coxswain läser den bara; den körs aldrig. Ställ markören på en sådan.",
  "feature.neural_networks.try2": "Skrivbordsappen: tryck {toggle_preview}. Fakta visas överst (format, vem som gjort den, in- och utgångar med former, noder, parametrar) och Netron ritar grafen under. Klicka på en nod för dess attribut; Ctrl med hjulet zoomar.",
- "feature.neural_networks.try3": "Terminalappen: tryck {view} för att se faktakortet i visaren: in- och utgångar med former, sedan upp till 40 operatorer efter hur ofta de används. Grafen finns bara i skrivbordsappen, eftersom den kräver en webbvy för att ritas.",
+ "feature.neural_networks.try3": "Terminalappen: tryck {view}. Förhandsvisningen öppnas i flikar: fakta, lagren (indata och utdata med sina former, operatorerna efter hur ofta de används) och själva filen; ← och → byter flik. Grafen finns bara i skrivbordsappen, eftersom det krävs en webbvy för att rita den.",
  "feature.neural_networks.try4": "Tryck {properties}: filens storlek och datum, sedan samma fakta med en rad vardera.",
  "feature.new_folder.a1": "Ja: skriv hela sökvägen, photos/2026/summer. Alla mappar på vägen som saknas skapas.",
  "feature.new_folder.a2": "Inte med en egen tangent. Använd kommandoraden (touch notes.txt på Linux och macOS), eller en post i användarmenyn.",
@@ -3272,6 +3272,7 @@
   "other": "om {n} dagar"
  },
  "preview.file": "Fil",
+ "preview.file_itself": "Själva filen",
  "preview.files": {
   "one": "{n} fil",
   "other": "{n} filer"

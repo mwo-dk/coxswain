@@ -2089,7 +2089,7 @@
  "feature.names.try4": "Aneu a una coincidència i premeu Enter: el plafó va a aquell fitxer, sota el cursor.",
  "feature.neural_networks.a1": "No. Només llegeix l'estructura del fitxer: no es llegeix cap pickle, no s'executa cap codi del model i el marc de Netron no té xarxa.",
  "feature.neural_networks.a2": "Els fitxers de PyTorch són pickles de Python i TorchScript conté codi: llegir-los vol dir executar Python, així que Coxswain els deixa fora. Exporta el model a ONNX per veure'l.",
- "feature.neural_networks.a3": "Prem {view} sobre el fitxer per a la fitxa amb totes les entrades i sortides, o {properties} per als fets breus.",
+ "feature.neural_networks.a3": "Premeu {view} sobre el fitxer: les seves pestanyes mostren les dades i després les capes, amb cada entrada i sortida i la seva forma. {properties} dona les dades breus.",
  "feature.neural_networks.q1": "Coxswain executa el model?",
  "feature.neural_networks.q2": "Per què no es mostra el meu fitxer .pt de PyTorch?",
  "feature.neural_networks.q3": "Com veig les entrades d'un model a l'app de terminal?",
@@ -2097,7 +2097,7 @@
  "feature.neural_networks.what": "Models ONNX, TensorFlow Lite, Core ML i Keras: format, entrades i sortides amb les seves formes, nodes i paràmetres, a totes dues apps; la previsualització de l'app d'escriptori ({toggle_preview}) també en dibuixa el graf amb Netron.",
  "feature.neural_networks.try1": "Cal un fitxer de model com .onnx, .tflite, .mlmodel, .keras o .h5. Coxswain només el llegeix; mai no l'executa. Poseu-hi el cursor.",
  "feature.neural_networks.try2": "Aplicació d'escriptori: premeu {toggle_preview}. Les dades es mostren a dalt (format, qui l'ha fet, entrades i sortides amb les formes, nodes, paràmetres) i Netron dibuixa el graf a sota. Feu clic a un node per veure'n els atributs; Ctrl amb la roda fa zoom.",
- "feature.neural_networks.try3": "Aplicació de terminal: premeu {view} per veure la fitxa de dades al visor: entrades i sortides amb les formes, i després fins a 40 operadors segons la freqüència d'ús. El graf és només de l'aplicació d'escriptori, perquè dibuixar-lo necessita una vista web.",
+ "feature.neural_networks.try3": "App de terminal: premeu {view}. La previsualització s’obre en pestanyes: les dades, les capes (entrades i sortides amb les seves formes, els operadors per freqüència d’ús) i el fitxer mateix; ← i → canvien de pestanya. El graf només és a l’app d’escriptori, perquè dibuixar-lo necessita una vista web.",
  "feature.neural_networks.try4": "Premeu {properties}: la mida i les dates del fitxer, i després les mateixes dades en una línia cadascuna.",
  "feature.new_folder.a1": "Sí: escriviu el camí sencer, photos/2026/summer. Es crea cada carpeta del camí que falti.",
  "feature.new_folder.a2": "No amb una tecla pròpia. Feu servir la línia d'ordres (touch notes.txt a Linux i macOS), o un element del menú d'usuari.",
@@ -3326,6 +3326,7 @@
   "other": "d'aquí a {n} dies"
  },
  "preview.file": "Fitxer",
+ "preview.file_itself": "El fitxer mateix",
  "preview.files": {
   "many": "{n} de fitxers",
   "one": "{n} fitxer",

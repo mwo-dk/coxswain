@@ -1964,7 +1964,7 @@
  "feature.names.try4": "移到一个命中项并按 Enter：面板转到该文件，光标停在它上面。",
  "feature.neural_networks.a1": "不会。它只读取文件的结构：不读取 pickle，不运行模型中的代码，Netron 的框架也没有网络。",
  "feature.neural_networks.a2": "PyTorch 文件是 Python pickle，TorchScript 则含有代码：读取它们就得运行 Python，所以 Coxswain 跳过它们。请把模型导出成 ONNX 来查看。",
- "feature.neural_networks.a3": "在文件上按 {view} 打开信息卡，每个输入和输出各占一行，或按 {properties} 查看简要信息。",
+ "feature.neural_networks.a3": "在文件上按 {view}：它的标签页显示信息，然后是各层，以及每个输入和输出及其形状。{properties} 显示简短信息。",
  "feature.neural_networks.q1": "Coxswain 会运行模型吗？",
  "feature.neural_networks.q2": "为什么我的 PyTorch .pt 文件没有显示？",
  "feature.neural_networks.q3": "在终端版中怎么查看模型的输入？",
@@ -1972,7 +1972,7 @@
  "feature.neural_networks.what": "ONNX、TensorFlow Lite、Core ML 和 Keras 模型：格式、输入和输出及其形状、节点和参数，两个版本均可；桌面版的预览（{toggle_preview}）还会用 Netron 绘出图形。",
  "feature.neural_networks.try1": "需要模型文件，如 .onnx、.tflite、.mlmodel、.keras 或 .h5。Coxswain 只读取它，从不运行它。把光标移到这样的文件上。",
  "feature.neural_networks.try2": "桌面版：按 {toggle_preview}。顶部显示各项信息（格式、制作者、带形状的输入和输出、节点、参数），下面由 Netron 绘出图。点击节点查看它的属性；Ctrl 加滚轮缩放。",
- "feature.neural_networks.try3": "终端版：按 {view} 在查看器中看信息卡：带形状的输入和输出，然后是最多 40 个运算符，按使用次数排序。图只在桌面版中有，因为绘制需要网页视图。",
+ "feature.neural_networks.try3": "终端应用：按 {view}。预览以标签页打开：信息、各层（带形状的输入和输出、按使用次数排列的运算符）和文件本身；← 和 → 切换标签页。图只在桌面应用中有，因为绘制它需要网页视图。",
  "feature.neural_networks.try4": "按 {properties}：文件的大小和日期，然后是同样的信息，每项一行。",
  "feature.new_folder.a1": "可以：输入完整路径，例如 photos/2026/summer。路径上缺少的每个文件夹都会创建。",
  "feature.new_folder.a2": "没有专用按键。请使用命令行（在 Linux 和 macOS 上用 touch notes.txt），或用户菜单项。",
@@ -3218,6 +3218,7 @@
   "other": "{n} 天后"
  },
  "preview.file": "文件",
+ "preview.file_itself": "文件本身",
  "preview.files": {
   "other": "{n} 个文件"
  },

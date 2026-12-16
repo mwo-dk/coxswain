@@ -2041,7 +2041,7 @@
  "feature.names.try4": "Joan emaitza batera eta sakatu Enter: panela fitxategi horretara joaten da, kurtsorearen azpian.",
  "feature.neural_networks.a1": "Ez. Fitxategiaren egitura bakarrik irakurtzen du: ez da pickle-rik irakurtzen, ereduaren koderik ez da exekutatzen eta Netronen markoak ez du sarerik.",
  "feature.neural_networks.a2": "PyTorch fitxategiak Pythonen pickle-ak dira eta TorchScript-ek kodea du: irakurtzeak Python exekutatzea esan nahi du, beraz Coxswainek kanpoan uzten ditu. Esportatu eredua ONNXera ikusteko.",
- "feature.neural_networks.a3": "Sakatu {view} fitxategian sarrera eta irteera guztiak dituen fitxarako, edo {properties} datu laburretarako.",
+ "feature.neural_networks.a3": "Sakatu {view} fitxategian: bere fitxek datuak erakusten dituzte, eta gero geruzak, sarrera eta irteera bakoitza bere formarekin. {properties} datu laburrak ematen ditu.",
  "feature.neural_networks.q1": "Coxswainek eredua exekutatzen du?",
  "feature.neural_networks.q2": "Zergatik ez da nire PyTorch .pt fitxategia erakusten?",
  "feature.neural_networks.q3": "Nola ikusten ditut eredu baten sarrerak terminaleko aplikazioan?",
@@ -2049,7 +2049,7 @@
  "feature.neural_networks.what": "ONNX, TensorFlow Lite, Core ML eta Keras ereduak: formatua, sarrerak eta irteerak beren formekin, nodoak eta parametroak, bi aplikazioetan; mahaigaineko aplikazioaren aurrebistak ({toggle_preview}) grafoa ere marrazten du Netronekin.",
  "feature.neural_networks.try1": "Eredu-fitxategi bat behar du, .onnx, .tflite, .mlmodel, .keras edo .h5 bezalakoa. Coxswain-ek irakurri baino ez du egiten; ez du inoiz exekutatzen. Jarri kurtsorea batean.",
  "feature.neural_networks.try2": "Mahaigaineko aplikazioa: sakatu {toggle_preview}. Datuak goian ikusten dira (formatua, nork egin zuen, sarrerak eta irteerak formekin, nodoak, parametroak) eta Netron-ek grafoa marrazten du azpian. Egin klik nodo batean bere atributuak ikusteko; Ctrl gurpilarekin zoom egiten du.",
- "feature.neural_networks.try3": "Terminal-aplikazioa: sakatu {view} datu-fitxa ikuslean ikusteko: sarrerak eta irteerak formekin, eta gero 40 operadore arte, erabilera-maiztasunaren arabera. Grafoa mahaigaineko aplikazioan bakarrik dago, marrazteko web-ikuspegi bat behar baita.",
+ "feature.neural_networks.try3": "Terminaleko aplikazioa: sakatu {view}. Aurrebista fitxetan irekitzen da: datuak, geruzak (sarrerak eta irteerak beren formekin, eragileak erabilera-maiztasunaren arabera) eta fitxategia bera; ← eta → fitxaz aldatzen dute. Grafoa mahaigaineko aplikazioan bakarrik dago, marrazteko web-ikuspegi bat behar delako.",
  "feature.neural_networks.try4": "Sakatu {properties}: fitxategiaren tamaina eta datak, eta gero datu berak lerro batean bakoitza.",
  "feature.new_folder.a1": "Bai: idatzi bide osoa, photos/2026/summer. Bidean falta den karpeta bakoitza sortzen da.",
  "feature.new_folder.a2": "Ez bere teklarekin. Erabili komando-lerroa (touch notes.txt Linuxen eta macOS-en), edo erabiltzailearen menuko sarrera bat.",
@@ -3272,6 +3272,7 @@
   "other": "{n} egun barru"
  },
  "preview.file": "Fitxategia",
+ "preview.file_itself": "Fitxategia bera",
  "preview.files": {
   "one": "fitxategi {n}",
   "other": "{n} fitxategi"
