@@ -185,8 +185,8 @@ fn path_of(req: &Request<Vec<u8>>) -> Option<PathBuf> {
 }
 
 /// `bytes=a-b`, `bytes=a-` or `bytes=-n` against a file of `len` bytes: the first range only,
-/// at most `MAX_RANGE` long. `None` when it cannot be met.
-fn range(header: &str, len: u64) -> Option<(u64, u64)> {
+/// at most `max` long. `None` when it cannot be met.
+pub(crate) fn range(header: &str, len: u64, max: u64) -> Option<(u64, u64)> {
     let first = header.trim().strip_prefix("bytes=")?.split(',').next()?.trim();
     let (a, b) = first.split_once('-')?;
     let (start, end) = match (a.trim(), b.trim()) {
@@ -194,7 +194,7 @@ fn range(header: &str, len: u64) -> Option<(u64, u64)> {
         (a, "") => (a.parse().ok()?, len.checked_sub(1)?),
         (a, b) => (a.parse().ok()?, b.parse::<u64>().ok()?.min(len.checked_sub(1)?)),
     };
-    (start <= end && start < len).then(|| (start, end.min(start + MAX_RANGE - 1)))
+    (start <= end && start < len).then(|| (start, end.min(start + max - 1)))
 }
 
 /// The answer to one request. `unasked` tells a file only in the cloud that the user has not
@@ -236,7 +236,7 @@ pub fn respond(req: &Request<Vec<u8>>, unasked: impl Fn(&Path) -> bool) -> Respo
                 resp = resp.header(header::CONTENT_SECURITY_POLICY, "sandbox");
             }
             let ranged = req.headers().get(header::RANGE).and_then(|r| r.to_str().ok());
-            let (resp, body) = match ranged.map(|r| range(r, len)) {
+            let (resp, body) = match ranged.map(|r| range(r, len, MAX_RANGE)) {
                 Some(None) => (resp.status(StatusCode::RANGE_NOT_SATISFIABLE).header(header::CONTENT_RANGE, format!("bytes */{len}")), Vec::new()),
                 Some(Some((start, end))) => {
                     let resp = resp.status(StatusCode::PARTIAL_CONTENT).header(header::CONTENT_RANGE, format!("bytes {start}-{end}/{len}"));
@@ -267,7 +267,7 @@ pub fn respond(req: &Request<Vec<u8>>, unasked: impl Fn(&Path) -> bool) -> Respo
             resp = resp.header(header::CONTENT_SECURITY_POLICY, "sandbox");
         }
         let ranged = req.headers().get(header::RANGE).and_then(|r| r.to_str().ok());
-        let (resp, body) = match ranged.map(|r| range(r, len)) {
+        let (resp, body) = match ranged.map(|r| range(r, len, MAX_RANGE)) {
             Some(None) => (resp.status(StatusCode::RANGE_NOT_SATISFIABLE).header(header::CONTENT_RANGE, format!("bytes */{len}")), Vec::new()),
             Some(Some((start, end))) => {
                 let mut buf = Vec::with_capacity((end + 1 - start) as usize);

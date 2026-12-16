@@ -53,6 +53,12 @@ pub const MAX_STATE: usize = 64 * 1024;
 /// The most bytes one `text` or `proposed` call gives.
 pub const MAX_CHUNK: usize = 1024 * 1024;
 
+/// Whether a plugin may show a sealed web view in the desktop app. Not on macOS (the owner,
+/// 14 Dec 2026) and not on Windows (16 Dec): their web views let a page's WebRTC (and on macOS its
+/// `preconnect`) out past any policy (`docs/previews/safety.md`, #1404). Coxswain's own viewers
+/// keep their sealed views everywhere; a plugin there shows its blocks.
+pub const PLUGIN_WEB: bool = !cfg!(any(target_os = "macos", windows));
+
 /// Which app asks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum App {
@@ -105,6 +111,15 @@ impl Offer {
             width,
             height,
             beside: None,
+        }
+    }
+
+    /// The desktop app's offer to a plugin: a web view only where plugins get one
+    /// ([`PLUGIN_WEB`]), else blocks alone.
+    pub fn desktop_plugin(language: impl Into<String>, width: u32, height: u32) -> Offer {
+        Offer {
+            kinds: if PLUGIN_WEB { &[Kind::Web, Kind::Blocks] } else { &[Kind::Blocks] },
+            ..Offer::desktop(language, width, height)
         }
     }
 
@@ -817,6 +832,11 @@ mod tests {
         assert_eq!(t.choose(&[Kind::Web, Kind::Blocks]), Some(Kind::Blocks));
         assert_eq!(d.choose(&[Kind::Blocks, Kind::Web]), Some(Kind::Web));
         assert_eq!(d.choose(&[Kind::Blocks]), Some(Kind::Blocks));
+        // A plugin gets a web view only where its sealed view holds; elsewhere its blocks, and a
+        // plugin with no blocks gets nothing chosen (the app then says it needs a web view).
+        let p = Offer::desktop_plugin("en-GB", 800, 600);
+        assert_eq!(p.choose(&[Kind::Web, Kind::Blocks]), Some(if PLUGIN_WEB { Kind::Web } else { Kind::Blocks }));
+        assert_eq!(p.choose(&[Kind::Web]), PLUGIN_WEB.then_some(Kind::Web));
     }
 
     #[test]

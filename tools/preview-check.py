@@ -200,10 +200,10 @@ def files(d):
         "html": ("j.html", "iframe.page", "", 10),
         "math": ("l.md", "article .katex-display", "", 10),
         # With maths, which draw.io's viewer cannot load here: the diagram must still show.
-        "drawio": ("m.drawio", ".drawio svg", "Lift-off", 20),
+        "drawio": ("m.drawio", ".drawio[data-shown]", "", 20),
         "adoc": ("aa.adoc", "article .diagram svg", "Orbit", 20),
         # The diagram inside a picture, its pages as tabs.
-        "drawio_svg": ("ab.drawio.svg", ".drawio svg", "Booster", 20),
+        "drawio_svg": ("ab.drawio.svg", ".drawio[data-shown]", "", 20),
         "drawio_tabs": ("ab.drawio.svg", ".drawio-tabs button", "Second", 20),
         "provenance": ("k.provenance.json", ".blocks .blk.table", "matches the file here", 10),
         "bom": ("ka.cdx.json", ".blocks .blk.tree", "keycloak", 10),

@@ -14,6 +14,7 @@ change to `master` and every release. Native means Windows runs them without x64
 - [From the x64 build to the ARM one](#from-the-x64-build-to-the-arm-one)
 - [Uninstalling](#uninstalling)
 - [Search by meaning on ARM](#search-by-meaning-on-arm)
+- [Plugins' web views](#plugins-web-views)
 - [Questions](#questions)
 
 ## Which file to download
@@ -72,6 +73,15 @@ machine or another) makes the vectors faster: *Settings → Finding files → Se
 
 The usual Tesseract installer, for the words in scans, is x64; it runs under emulation and Coxswain finds
 it in `C:\Program Files\Tesseract-OCR` as usual ([Scans and pictures](../search/scans.md)).
+
+## Plugins' web views
+
+On Windows (ARM and x64 alike) a plugin's preview shows its blocks in the desktop app, never a
+web page of its own: WebView2 sends WebRTC's STUN requests over UDP past the proxy that holds the
+rest of its traffic, and no switch the app can set stopped them. A plugin that gives only a web
+page says once that it needs a web view, which the desktop app on Windows does not give plugins.
+Netron and draw.io, Coxswain's own viewers, open no WebRTC connection and still draw in their
+sealed web views ([Sealed web views](../previews/safety.md#sealed-web-views)).
 
 ## Questions
 

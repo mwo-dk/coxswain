@@ -1221,6 +1221,7 @@ dependencies = [
  "coxswain-core",
  "dirs",
  "drag",
+ "getrandom 0.4.3",
  "gtk",
  "kamadak-exif",
  "lofty",
@@ -1235,6 +1236,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "toml_edit",
+ "webkit2gtk",
  "x509-parser",
 ]
 
