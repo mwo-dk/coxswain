@@ -799,22 +799,29 @@ fn shown_chunk(c: &mut w::Chunk) {
 
 /// A page's texts as the apps keep them, about: what `parts` counts of it.
 fn view_bytes(v: &w::View) -> usize {
-    let line = |l: &w::Line| 24 + l.iter().map(|s| 24 + s.text.len()).sum::<usize>();
+    let line = |l: &w::Line| 24 + l.iter().map(|s| 24 + s.text.len() + s.link.as_ref().map_or(0, String::len)).sum::<usize>();
     let strs = |v: &[String]| v.iter().map(|s| 24 + s.len()).sum::<usize>();
     v.title.len()
+        + v.status.len()
+        + v.state.len()
+        + v.ask.as_ref().map_or(0, |a| a.question.len() + strs(&a.options))
         + v.blocks
             .iter()
             .map(|b| {
                 64 + match &b.block {
                     w::Block::Note(ls) => ls.iter().map(line).sum(),
                     w::Block::Fields(f) => f.iter().map(|f| 48 + f.name.len() + f.value.len()).sum(),
-                    w::Block::Table(t) => strs(&t.columns),
+                    w::Block::Text(t) => t.language.len(),
+                    w::Block::Table(t) => strs(&t.columns) + t.query.as_ref().map_or(0, String::len),
                     w::Block::Tree(t) => strs(&t.columns),
                     w::Block::Picture(p) => p.alt.len() + p.regions.iter().map(|r| 48 + r.tip.len()).sum::<usize>(),
-                    w::Block::Grid(g) => g.cells.iter().map(|c| 24 + c.symbol.len()).sum::<usize>() + strs(&g.column_labels) + strs(&g.row_labels),
-                    w::Block::Buttons(b) => b.buttons.iter().map(|b| 96 + b.id.len() + b.label.len() + b.key.len() + b.prompt.len()).sum(),
-                    w::Block::Choice(c) => strs(&c.options),
-                    w::Block::Tabs(t) => strs(&t.labels),
+                    w::Block::Grid(g) => g.cells.iter().map(|c| 24 + c.symbol.len()).sum::<usize>() + strs(&g.column_labels) + strs(&g.row_labels) + 16 * g.arrows.len(),
+                    w::Block::Buttons(b) => b.buttons.iter().map(|b| 128 + b.id.len() + b.label.len() + b.key.len() + b.prompt.len() + b.value.len() + b.tip.len()).sum(),
+                    w::Block::Choice(c) => c.id.len() + c.label.len() + strs(&c.options),
+                    w::Block::Media(m) => m.mime.len() + m.alt.len(),
+                    w::Block::Tabs(t) => strs(&t.labels) + 8 * t.children.len(),
+                    w::Block::Split(s) => 8 * s.children.len(),
+                    w::Block::Web(w) => w.entry.len() + 24 * w.serves.len(),
                     _ => 0,
                 }
             })
@@ -910,7 +917,10 @@ impl Preview for Live {
                 return Err(broken(vec!["a page's block has the id of a block of the view or another page".into()]));
             }
             shown_view(p, &self.name);
-            self.pages.entry((block, revision)).or_default().insert(*n, p.clone());
+            let pages = self.pages.entry((block, revision)).or_default();
+            pages.insert(*n, p.clone());
+            // Only what the apps keep: the page shown and two either side (`PAGES_KEPT`).
+            pages.retain(|k, _| k.abs_diff(*n) <= 2);
         }
         self.chunk = Some(c);
         Ok(())

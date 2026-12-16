@@ -150,7 +150,8 @@ pub struct Chunk {
     lines: Vec<Styled>,
     rows: Vec<Vec<Styled>>,
     nodes: Vec<Node>,
-    tile: Vec<u8>,
+    /// Shared: the worker keeps a picture's tiles for the draws that ask for them again.
+    tile: std::sync::Arc<[u8]>,
     page: Option<View>,
     hits: Vec<u64>,
     marks: Vec<(Target, Marks)>,
@@ -291,7 +292,7 @@ impl Chunk {
                     .collect()
             }
             // A tile is at most 32 MiB.
-            Got::Tile(png) if png.len() <= 32 * 1024 * 1024 => c.tile = png.to_vec(),
+            Got::Tile(png) if png.len() <= 32 * 1024 * 1024 => c.tile = std::sync::Arc::from(png),
             Got::Tile(_) => {}
             Got::Page => c.page = Some(View::of(a)),
             Got::Hits => c.hits = a.hits.iter().take(pv::MAX_HITS as usize).copied().collect(),

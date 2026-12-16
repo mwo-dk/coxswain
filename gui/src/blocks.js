@@ -292,6 +292,11 @@ export function htmlLines(html) {
   return out;
 }
 
+/** Whether a redraw's fetch that a session stopped while idle refused (`err`) is asked again as
+ *  the user's, which wakes it: only after a gesture of the user's in the preview, so a view that
+ *  redraws by itself (a busy plugin's) never undoes the idle stop. */
+export const wakes = (redraw, err, gesture) => redraw && String(err) === "stopped" && gesture;
+
 /** Whether a fetch for rows `now` (`"first:last"`) is the user's: a scroll moved the range drawn
  *  `was` to another. The first draw and the same range again (a count grown) are redraws, which
  *  keep no session alive. */
