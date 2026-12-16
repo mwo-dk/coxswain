@@ -626,7 +626,7 @@ mod tests {
 
     #[test]
     fn notices_come_one_at_a_time_and_stay_away_once_dismissed() {
-        let cfg = Config { gui_theme_unset: false, ..Config::default() };
+        let cfg = Config::default();
         let mut status = Status {
             state: crate::index::State::Ready,
             len: 1,

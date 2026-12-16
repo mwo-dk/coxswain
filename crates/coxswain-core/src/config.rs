@@ -2007,7 +2007,7 @@ impl Default for Config {
             chess: ChessConfig::default(),
             unknown_actions: vec![],
             refused: vec![],
-            gui_theme_unset: true,
+            gui_theme_unset: false,
         };
         c.fill_defaults();
         c
@@ -2700,7 +2700,7 @@ mod tests {
         assert!(Config::parse("[keys]\nquit = [\"Hyper+Q\"]").is_err());
         // The desktop app's default theme is Nord; a theme named in `[gui]` (Cyber too) is kept.
         let c = Config::parse("theme = \"nc\"\n").unwrap();
-        assert!(c.gui_theme_unset && c.gui.theme == "nord");
+        assert!(c.gui_theme_unset && c.gui.theme == "nord" && !Config::default().gui_theme_unset);
         let c = Config::parse("[gui]\ntheme = \"cyber\"\n").unwrap();
         assert!(!c.gui_theme_unset && c.gui.theme == "cyber");
         // A config.toml of a newer version, with an action this one does not know: it starts,
