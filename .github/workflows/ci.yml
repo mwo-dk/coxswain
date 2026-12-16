@@ -475,7 +475,7 @@ jobs:
           c="$PWD/target/debug/coxswain"
           w="$RUNNER_TEMP/zips"
           mkdir -p "$w/sample"
-          cp -r plugins/target/sample-plugin/. "$w/sample/"
+          cp -R plugins/target/sample-plugin/. "$w/sample/"
           printf 'SAMPLE1 table\na\tb\n1\t2\n' > "$w/a.sample"
           cd "$w"
           case "$RUNNER_OS" in
