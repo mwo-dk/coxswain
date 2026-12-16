@@ -85,10 +85,25 @@ async function text() {
       }
     }
   }
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(b);
-  } catch {
-    return new TextDecoder("windows-1252").decode(b);
+  // A long text is served cut at a byte count, maybe inside a letter: the cut letter goes, not
+  // the whole text to Windows-1252.
+  for (let cut = 0; cut <= 3 && cut < b.length; cut++) {
+    try {
+      return new TextDecoder("utf-8", { fatal: true }).decode(cut ? b.subarray(0, b.length - cut) : b);
+    } catch {
+      // one byte less
+    }
+  }
+  return new TextDecoder("windows-1252").decode(b);
+}
+
+/** A file served, asked again while the app is busy answering others (503). */
+async function served(n) {
+  for (let tries = 0; ; tries++) {
+    const r = await fetch(`../file/${n}`).catch(() => null);
+    if (r?.status !== 503 || tries >= 6) return r;
+    const wait = Number(r.headers.get("retry-after")) || 0.3;
+    await new Promise((done) => setTimeout(done, Math.min(wait, 3) * 1000));
   }
 }
 
@@ -146,7 +161,7 @@ async function page(src) {
     else {
       const name = local(el.getAttribute("href"), "");
       const n = name && (await beside(name));
-      const r = n == null ? null : await fetch(`../file/${n}`).catch(() => null);
+      const r = n == null ? null : await served(n);
       if (r?.ok) css = await urls(await r.text(), name.replace(/[^/]*$/, ""));
     }
     const media = el.getAttribute("media")?.trim();
@@ -204,15 +219,39 @@ async function pictures(root, base) {
       const name = local(src, base);
       const n = name && (await beside(name));
       if (n == null) el.removeAttribute(attr);
-      else el.setAttribute(attr, `../file/${n}`);
+      else if (el.localName === "img") {
+        // A picture as a blob, typed by its ending: files are served untyped, and an SVG shows
+        // only as `image/svg+xml` (an `img` runs none of its scripts); asked again when busy.
+        const r = await served(n);
+        if (!r?.ok) el.removeAttribute(attr);
+        else {
+          const type = /\.svgz?$/i.test(name) ? "image/svg+xml" : "";
+          el.setAttribute(attr, URL.createObjectURL(new Blob([await r.arrayBuffer()], { type })));
+        }
+      } else el.setAttribute(attr, `../file/${n}`);
     }
   }
 }
 
-/** A style sheet's `url(…)`s of files beside the document, served. */
-async function urls(css, base) {
+/** A style sheet's `url(…)`s of files beside the document, served; its `@import`s read and put
+ *  in their place (four deep at most), as the files are served untyped. */
+async function urls(css, base, depth = 0) {
+  const imports = /@import\s+(?:url\(\s*(["']?)([^"')]+)\1\s*\)|(["'])([^"']+)\3)\s*([^;]*);/gi;
+  const inlined = await Promise.all([...css.matchAll(imports)].map(async (m) => {
+    const name = depth < 4 && local(m[2] ?? m[4], base);
+    const n = name && (await beside(name));
+    const r = n == null ? null : await served(n);
+    if (!r?.ok) return "";
+    const inner = await urls(await r.text(), name.replace(/[^/]*$/, ""), depth + 1);
+    const media = m[5].trim();
+    return media && media !== "all" ? `@media ${media} {\n${inner}\n}` : inner;
+  }));
+  let k = 0;
+  css = css.replace(imports, () => inlined[k++]);
   const found = [...css.matchAll(/url\(\s*(["']?)([^"')]+)\1\s*\)/gi)];
   const to = await Promise.all(found.map(async (m) => {
+    // Already served (an import's own, put in above).
+    if (m[2].startsWith("../file/")) return m[0];
     const name = local(m[2], base);
     const n = name && (await beside(name));
     return n == null ? (/^data:/i.test(m[2]) ? m[0] : "none") : `url(../file/${n})`;

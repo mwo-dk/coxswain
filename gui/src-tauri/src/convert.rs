@@ -5,7 +5,6 @@
 
 use coxswain_core::t;
 use serde::Serialize;
-use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::collections::BTreeMap;

@@ -2399,15 +2399,15 @@ impl App {
     /// `file`: the file the preview shows.
     fn preview_app(&mut self, a: coxswain_core::preview::AppAction, file: Option<PathBuf>) -> bool {
         match a {
-            // The book shown, whatever is marked in the panel: its formats' menu takes the screen.
-            // Build PDF of the AsciiDoc document shown: its question takes the screen.
-            coxswain_core::preview::AppAction::AdocPdf => match file {
-                Some(doc) => {
+            // Build PDF of the AsciiDoc document shown: its question comes from a thread and takes
+            // the screen then; until it does, the preview stays.
+            coxswain_core::preview::AppAction::AdocPdf => {
+                if let Some(doc) = file {
                     self.export_ask(coxswain_core::export::Op::AdocPdf, vec![doc]);
-                    self.dialog.is_some()
                 }
-                None => false,
-            },
+                false
+            }
+            // The book shown, whatever is marked in the panel: its formats' menu takes the screen.
             coxswain_core::preview::AppAction::ConvertEbook => match file {
                 // The preview stays unless the format menu took the screen.
                 Some(book) => {

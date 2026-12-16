@@ -6,7 +6,6 @@
   import { NetronView } from "./views.js";
   import SealedFrame from "./SealedFrame.svelte";
   import PluginView from "./PluginView.svelte";
-  import CopyLine from "./CopyLine.svelte";
   import Blocks from "./Blocks.svelte";
   import DocsFrame from "./DocsFrame.svelte";
     import { t, tn, num } from "./i18n.svelte.js";
@@ -320,8 +319,6 @@
     }, 150);
     return () => clearTimeout(timer);
   });
-  /** Provenance's decoded statements, as a tree. */
-  let tree = $state(undefined);
   /** Kinds whose text is read here; the rest are drawn by a renderer or by the Rust side. */
   const TEXTUAL = ["text", "markdown", "mermaid", "data", "jsonl", "calendar", "contacts", "log", "graphviz", "asciidoc", "html", "bom", "provenance"];
 
@@ -331,7 +328,6 @@
     const k = kind;
     text = "";
     html = "";
-    tree = undefined;
     const src = source;
     const diff = diffing;
     if (!cur || cur.is_dir || !(TEXTUAL.includes(k) || diff)) return;
@@ -667,21 +663,6 @@
   }
 </script>
 
-{#snippet node(key, v, depth)}
-  {#if v !== null && typeof v === "object" && typeof v.toISOString !== "function"}
-    {@const entries = Object.entries(v)}
-    <details open={depth < 2}>
-      <summary>{#if key !== null}<span class="k">{key}</span>{/if} <span class="meta">{Array.isArray(v) ? `[${v.length}]` : `{${entries.length}}`}</span></summary>
-      <div class="kids">
-        {#each entries.slice(0, 500) as [k, c] (k)}{@render node(k, c, depth + 1)}{/each}
-        {#if entries.length > 500}<div class="meta">{tn("preview.more", entries.length - 500)}</div>{/if}
-      </div>
-    </details>
-  {:else}
-    <div class="leaf">{#if key !== null}<span class="k">{key}</span>: {/if}<span class="v {v === null ? 'null' : typeof v}">{typeof v === "string" ? JSON.stringify(v) : String(v)}</span></div>
-  {/if}
-{/snippet}
-
 {#snippet grid(rows)}
   <div class="table-wrap">
     <table class="sheet">
@@ -872,8 +853,6 @@
       {:else if kind === "bom" || kind === "provenance"}
         {#if html}<pre class="mono code"><code class="hljs">{@html html}</code></pre>{:else}<pre class="mono">{text}</pre>{/if}
         {#if truncated}<p class="more">{t("preview.showing_first", { size: size(LIMIT) })}</p>{/if}
-      {:else if tree !== undefined}
-        <div class="tree">{@render node(null, tree, 0)}</div>
       {:else if rich?.parquet}
         <p class="more">{t("preview.parquet_summary", { rows: tn("preview.rows", rich.parquet.rows), columns: tn("preview.columns", rich.parquet.schema.length) })}</p>
         {@render grid(rich.parquet.table)}
@@ -933,8 +912,9 @@
         <!-- A PDF on disk is the PDF session's (`preview::Pdf`); one read from inside an archive,
              which a session cannot open yet, is shown here. -->
         <iframe class="pdf" src={src(e.path) + "#zoom=page-width"} title={e.name}></iframe>
-      {:else if DOCUMENTS.includes(kind) && html}
-        <pre class="mono code"><code class="hljs">{@html html}</code></pre>
+      <!-- A document's, a data file's, a calendar's or an address book's Source, drawn here. -->
+      {:else if (DOCUMENTS.includes(kind) || ["data", "calendar", "contacts"].includes(kind)) && (html || text)}
+        {#if html}<pre class="mono code"><code class="hljs">{@html html}</code></pre>{:else}<pre class="mono">{text}</pre>{/if}
       {:else if rich?.error}
         <p class="more">{rich.error}</p>
       {:else if rich?.family}
@@ -1015,16 +995,6 @@
 </aside>
 
 <style>
-  /* The page fills the pane (the body is not a flex box, so flex alone did not). */
-  .page {
-    flex: 1;
-    height: 100%;
-    min-height: 240px;
-    width: 100%;
-    border: 0;
-    background: #fff;
-    border-radius: var(--r);
-  }
   .drawio-tabs {
     display: flex;
     flex-wrap: wrap;
@@ -1193,9 +1163,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .sz {
-    color: var(--hidden-fg);
-  }
   .blamed {
     display: grid;
     grid-template-columns: max-content 1fr;
@@ -1239,49 +1206,6 @@
     background: var(--cursor-bg);
     color: var(--cursor-fg);
   }
-  .modes.sheets {
-    flex-wrap: wrap;
-    margin-bottom: 8px;
-    width: fit-content;
-  }
-  .markdown :global(.diagram) {
-    display: grid;
-    place-items: center;
-    margin: 10px 0;
-    padding: 10px;
-    background: color-mix(in srgb, var(--dialog-input-bg) 60%, transparent);
-    border-radius: var(--r);
-  }
-  .markdown :global(.diagram svg) {
-    max-width: 100%;
-    max-height: 360px;
-    height: auto;
-  }
-  .markdown :global(.diagram-error),
-  .notebook :global(.err) {
-    color: var(--git-deleted-fg);
-    white-space: pre-wrap;
-  }
-  .notebook :global(.cell) {
-    margin: 8px 0;
-  }
-  .notebook :global(.prompt) {
-    font-family: var(--mono-font), var(--scripts);
-    font-size: 0.8em;
-    color: var(--hidden-fg);
-  }
-  .notebook :global(pre) {
-    white-space: pre-wrap;
-  }
-  .notebook :global(.out) {
-    margin: 4px 0 10px;
-    max-width: 100%;
-    font-family: var(--mono-font), var(--scripts);
-    font-size: 0.9em;
-  }
-  .docx :global(img) {
-    max-width: 100%;
-  }
   .font p {
     margin: 0 0 14px;
     line-height: 1.25;
@@ -1308,38 +1232,6 @@
   .sheet th {
     background: var(--dialog-input-bg);
     font-weight: 600;
-  }
-  .tree {
-    font-family: var(--mono-font), var(--scripts);
-    font-size: 0.9em;
-    line-height: 1.5;
-  }
-  .tree summary {
-    cursor: pointer;
-  }
-  .tree .kids {
-    padding-inline-start: 1.2em;
-    border-inline-start: 1px solid color-mix(in srgb, var(--border-fg) 60%, transparent);
-    margin-inline-start: 0.3em;
-  }
-  .tree .k {
-    color: var(--directory-fg);
-  }
-  .tree .meta {
-    color: var(--hidden-fg);
-  }
-  .tree .string {
-    color: var(--git-added-fg);
-  }
-  .tree .number,
-  .tree .boolean {
-    color: var(--search-hit-fg);
-  }
-  .tree .null {
-    color: var(--hidden-fg);
-  }
-  .num {
-    text-align: end !important;
   }
   .book {
     margin: 0 0 8px;
@@ -1424,37 +1316,6 @@
   .more {
     color: var(--hidden-fg);
     font-size: 0.85em;
-  }
-  /* A file's own HTML stays inside its box: an element it places "fixed" over the whole window
-     is clipped to the preview. Wide content scrolls here instead. */
-  .markdown {
-    line-height: 1.55;
-    contain: paint;
-    overflow-x: auto;
-  }
-  .markdown :global(pre),
-  .markdown :global(code) {
-    font-family: var(--mono-font), var(--scripts);
-    background: var(--dialog-input-bg);
-    border-radius: var(--r-sm);
-  }
-  .markdown :global(pre) {
-    padding: 8px;
-    overflow: auto;
-  }
-  .markdown :global(a) {
-    color: var(--accent-bg);
-  }
-  .markdown :global(img) {
-    max-width: 100%;
-  }
-  .markdown :global(table) {
-    border-collapse: collapse;
-  }
-  .markdown :global(td),
-  .markdown :global(th) {
-    border: 1px solid var(--border-fg);
-    padding: 2px 6px;
   }
   .own-table {
     border-collapse: collapse;
