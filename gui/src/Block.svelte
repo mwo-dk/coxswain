@@ -9,7 +9,7 @@
   import { keyString, invoke, convertFileSrc } from "./lib.js";
   import { ui } from "./app.svelte.js";
   import { loadFont } from "./renderers.js";
-  import { CHUNK, WRAP_MOST, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, htmlLines, PICKABLE, userRange, keepNear, dropTiles } from "./blocks.js";
+  import { CHUNK, WRAP_MOST, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, webLink, htmlLines, PICKABLE, userRange, keepNear, dropTiles } from "./blocks.js";
   import { hljs } from "./hl.js";
   import { load } from "./grammars.js";
 
@@ -525,11 +525,11 @@
 <!-- A text line: a span the session marks pickable (a log's column value, a fold's marker) is a
      button that picks it. -->
 {#snippet textSpans(line, row)}
-  {#each line ?? [] as s, k (k)}{#if s.l !== undefined}<button class="link r-{s.r}" title={s.l} onclick={() => ctx.follow(s.l)}>{s.t}</button>{:else if (version, st.marks.get(tkey({ span: [row, k] })) ?? 0) & PICKABLE}<button class="pick r-{s.r}" onclick={(ev) => (ev.stopPropagation(), (cursor = row), ctx.pick(b.id, { span: [row, k] }, ev.currentTarget))}>{s.t}</button>{:else}<span class="r-{s.r}">{s.t}</span>{/if}{/each}
+  {#each line ?? [] as s, k (k)}{#if s.l !== undefined}<button class="link r-{s.r}" title={isWeb(s.l) ? (webLink(s.l)?.href ?? "") : s.l} onclick={() => ctx.follow(s.l)}>{s.t}</button>{:else if (version, st.marks.get(tkey({ span: [row, k] })) ?? 0) & PICKABLE}<button class="pick r-{s.r}" onclick={(ev) => (ev.stopPropagation(), (cursor = row), ctx.pick(b.id, { span: [row, k] }, ev.currentTarget))}>{s.t}</button>{:else}<span class="r-{s.r}">{s.t}</span>{/if}{/each}
 {/snippet}
 
 {#snippet spans(line)}
-  {#each line ?? [] as s, i (i)}{#if s.l !== undefined}<button class="link r-{s.r}" title={s.l} onclick={() => ctx.follow(s.l)}>{s.t}</button>{:else}<span class="r-{s.r}">{s.t}</span>{/if}{/each}
+  {#each line ?? [] as s, i (i)}{#if s.l !== undefined}<button class="link r-{s.r}" title={isWeb(s.l) ? (webLink(s.l)?.href ?? "") : s.l} onclick={() => ctx.follow(s.l)}>{s.t}</button>{:else}<span class="r-{s.r}">{s.t}</span>{/if}{/each}
 {/snippet}
 
 {#if b}

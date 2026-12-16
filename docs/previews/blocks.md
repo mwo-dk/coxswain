@@ -163,7 +163,14 @@ In the desktop app the preview stays in the preview pane:
 - A question opens as a small menu at the thing picked; click an option, or press **Esc** for
   none.
 - A web address in a link is shown whole in a small box, *Open this address in your browser?*,
-  and opens only with **Open**; **Esc** or **Cancel** leaves it.
+  and opens only with **Open**; **Esc** or **Cancel** leaves it. The box shows the host (for a
+  `mailto:` link, the recipients) in bold on a line of its own, in ASCII (a look-alike letter
+  shows as `xn--…`), and the address below with every character that is not plain ASCII
+  written as `%XX`, so no hidden or right-to-left mark can change what you read; **Open** opens
+  just that. A web link that cannot be read, has a user name before the host
+  (`https://bank.example@evil.example`), a host longer than 253 characters or is longer than
+  2 KiB written so, does nothing; so does a `mailto:` link with anything but plain addresses, a
+  subject and a body (no `cc`, `bcc` or attachment).
 - A preview from a plugin that stopped says *This preview stopped: …* with **Open again**.
 - **Shift+F10** and **F9** list the preview's buttons first, under *This preview*, while the
   preview has the focus; **F1** lists its keys and buttons under *This preview*.

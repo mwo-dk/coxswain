@@ -9,7 +9,7 @@
   import { invoke, keyString } from "./lib.js";
   import { ui, tab, item, otherTab, showInTab, focusPane, refreshUndo, reloadAll, convertEbook, makeExport } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
-  import { buttonFor, buttonsOf, keyAct, isWeb, symbol, store, boardOf, dropTiles, pickStart } from "./blocks.js";
+  import { buttonFor, buttonsOf, keyAct, isWeb, webLink, symbol, store, boardOf, dropTiles, pickStart } from "./blocks.js";
   import Block from "./Block.svelte";
 
   /** `opened`: what `preview_open` answered for this file (the door, Preview.svelte, opens it
@@ -24,7 +24,7 @@
   let busy = $state(false);
   /** The question's menu, at the thing picked: { options, x, y }. */
   let asked = $state(null);
-  /** A web address a link asks to open, shown whole first. */
+  /** A web or mail address a link asks to open (`webLink`), shown whole first. */
   let link = $state(null);
   let said = $state("");
   /** The session asked for a second file: its prompt, and the path typed (the file under the
@@ -120,7 +120,8 @@
       return send({ pick: [block, target] });
     },
     follow(l) {
-      if (isWeb(l)) link = l;
+      // A link that cannot be shown safely (a user name before the host, too long) does nothing.
+      if (isWeb(l)) link = webLink(l);
       else send({ follow: l });
     },
   };
@@ -398,8 +399,9 @@
     {#if link}
       <div class="link-ask" role="dialog" aria-label={t("preview.open_in_browser")}>
         <p>{t("preview.open_in_browser")}</p>
-        <p class="address"><bdi>{link}</bdi></p>
-        <button class="primary" onclick={() => (invoke("open_path", { path: link }), (link = null))}>{t("action.open")}</button>
+        <p class="host"><bdi>{link.host}</bdi></p>
+        <p class="address"><bdi>{link.href}</bdi></p>
+        <button class="primary" onclick={() => (invoke("open_path", { path: link.href }), (link = null))}>{t("action.open")}</button>
         <button onclick={() => (link = null)}>{t("common.cancel")}</button>
       </div>
     {/if}
@@ -416,9 +418,10 @@
   .busy { font-style: italic; }
   .stopped { color: var(--st-red); }
   .ask, .link-ask { position: absolute; z-index: 5; background: var(--dialog-bg); color: var(--dialog-fg); border: 1px solid var(--border-fg); border-radius: var(--r); box-shadow: var(--shadow); padding: 0.4em; display: flex; flex-wrap: wrap; gap: 0.3em; max-width: 90%; }
-  .ask p, .link-ask p { flex-basis: 100%; margin: 0 0 0.2em; }
+  .ask p, .link-ask p { flex-basis: 100%; margin: 0 0 0.2em; overflow-wrap: anywhere; }
   .link-ask { left: 1em; top: 2em; }
   .pick-file input { flex-basis: 100%; min-width: 24em; }
-  .address { font-family: var(--mono-font); word-break: break-all; }
+  .host { font-weight: bold; font-size: 1.15em; word-break: break-all; }
+  .address { font-family: var(--mono-font); word-break: break-all; max-height: 6em; overflow: auto; }
   .piece, .stone { font-size: 1.6em; line-height: 1; }
 </style>

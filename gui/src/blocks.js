@@ -88,9 +88,55 @@ export function buttonsOf(view) {
   return (view?.blocks ?? []).flatMap((b) => (b?.type === "buttons" ? b.buttons : []));
 }
 
-/** A web address a link may open in the browser, after the user has seen it whole; anything
- *  else is the session's (`follow`). */
-export const isWeb = (l) => /^(https?:\/\/|mailto:)[^\s]+$/i.test(l);
+/** Whether a link is meant for the browser or the mail program (it then asks first, `webLink`)
+ *  rather than the session's (`follow`). */
+export const isWeb = (l) => /^(https?|mailto):/i.test(l);
+
+/** The longest address that may open, counted after percent-encoding. */
+const LONGEST_LINK = 2048;
+
+/** A link made safe to show and open, stricter than the terminal app: an http(s) address with a
+ *  host of at most 253 characters (labels of 63), so its end stays on screen, and no user name
+ *  (`https://bank.example@evil.example`), the host in ASCII (punycode, so a look-alike letter
+ *  shows as `xn--`); or a `mailto:` link to plain addresses with at most a subject and a body,
+ *  whose recipients stand for the host. Every byte
+ *  that is not printable ASCII is percent-encoded, so no bidi mark, invisible letter or space
+ *  can hide. `href` is both what is shown and what opens. Null when the link must not open. */
+export function webLink(l) {
+  let u;
+  try {
+    u = new URL(l);
+  } catch {
+    return null;
+  }
+  const mail = u.protocol === "mailto:";
+  let host = u.hostname;
+  if (!mail) {
+    if ((u.protocol !== "https:" && u.protocol !== "http:") || u.username || u.password) return null;
+    if (!host || host.length > 253 || /[^\x21-\x7e]/.test(host) || host.split(".").some((p) => p.length > 63)) return null;
+  }
+  const href = Array.from(new TextEncoder().encode(u.href), (b) =>
+    b > 0x20 && b < 0x7f ? String.fromCharCode(b) : "%" + b.toString(16).toUpperCase().padStart(2, "0"),
+  ).join("");
+  if (mail) {
+    // Plain addresses only (no `%2C` that the mail program reads as one more), and no query
+    // that adds recipients or attachments the host line would not show.
+    // Split at the first `?` only, and refuse a second one, so what is checked is what the mail
+    // program reads.
+    const rest = href.slice("mailto:".length);
+    const q = rest.indexOf("?");
+    const to = q < 0 ? rest : rest.slice(0, q);
+    const query = q < 0 ? "" : rest.slice(q + 1);
+    // A line break is a body's own, never a subject's (it would start a header of its own); no
+    // `;`, `%26` or `%25` that a looser mail program reads as one more field, no NUL.
+    const pairs = [...new URLSearchParams(query)];
+    const fine = pairs.every(([k, v]) => /^body$/i.test(k) || (/^subject$/i.test(k) && !/[\x00-\x1f\x7f\u0085\u2028\u2029\ufffd]/.test(v)));
+    if (/[?;#]|%2[56]|%00/i.test(query) || href.includes("#") || to.length > 253 || !/^[\w.+-]+@[\w.-]+(,[\w.+-]+@[\w.-]+)*$/.test(to) || !fine)
+      return null;
+    host = to;
+  }
+  return !host || href.length > LONGEST_LINK ? null : { href, host };
+}
 
 const CHESS = { K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙" };
 const CHESS_BLACK = { K: "♚", Q: "♛", R: "♜", B: "♝", N: "♞", P: "♟" };
