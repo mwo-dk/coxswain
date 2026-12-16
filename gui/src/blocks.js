@@ -21,6 +21,10 @@ export function chunksFor(first, last, count, asked) {
   return out;
 }
 
+/** A text block that wraps (a game's move text) is drawn whole, its lines wrapped, up to this
+ *  many lines; a longer one is drawn as rows like any text, each row cut at the edge. */
+export const WRAP_MOST = 2000;
+
 /** Fetched parts of one large block at one revision: items by index, the chunks asked (start
  *  to end), marks, a tree's children and open nodes, a pager's pages, a blob's URL. */
 export function store() {
@@ -30,7 +34,7 @@ export function store() {
 /** What `key` (as `keyString` writes it) does in a block of `type`: the keys every preview in
  *  blocks has, the same as in the terminal app (`coxswain_core::preview_keys::KEYS`, which F1
  *  lists). Null when the preview leaves the key to a button or the app. */
-export function keyAct(type, key) {
+export function keyAct(type, key, steps = false) {
   if (key === "Tab") return { focus: 1 };
   if (key === "Shift+Tab") return { focus: -1 };
   if (key === "Enter") return "pick";
@@ -45,6 +49,8 @@ export function keyAct(type, key) {
     if ((type === "table" || type === "text") && (key === "n" || key === "Shift+N")) return { hit: key === "n" ? 1 : -1 };
     return null;
   }
+  // A board that steps (`GridKeys::Step`): the arrows walk the game, ↑ ↓ to another variation.
+  if (type === "grid" && steps) return { Left: { step: { by: -1 } }, Right: { step: { by: 1 } }, Up: { step: { aside: -1 } }, Down: { step: { aside: 1 } }, Home: { step: "first" }, End: { step: "last" } }[key] ?? null;
   if (type === "grid") return { Left: { move: [-1, 0] }, Right: { move: [1, 0] }, Up: { move: [0, -1] }, Down: { move: [0, 1] } }[key] ?? null;
   if (type === "pager" || type === "timeline") {
     const page = type === "timeline" ? 10 : 1;
@@ -53,6 +59,11 @@ export function keyAct(type, key) {
   if (type === "tabs") return { Left: { tab: -1 }, Right: { tab: 1 } }[key] ?? null;
   return null;
 }
+
+/** Whether `key` goes past the focused block `b` to the buttons: one of the keys a block has
+ *  only where it uses it (`scoped`, `preview_keys::SCOPED`) that `b` leaves free (its `free`,
+ *  from `preview_keys::taken_by`). */
+export const leftToButtons = (b, key, scoped) => scoped.includes(key) && !!b?.free?.includes(key);
 
 /** The sort after `s`: a table or tree not sorted by column 0 up; sorted up, the same column
  *  down; down, the next column up. `[column, descending]`. */
@@ -77,17 +88,19 @@ export function buttonsOf(view) {
   return (view?.blocks ?? []).flatMap((b) => (b?.type === "buttons" ? b.buttons : []));
 }
 
-/** Whether a link is meant for the browser (it then asks first) rather than the preview. */
-export const isWeb = (l) => /^https?:/i.test(l);
+/** Whether a link is meant for the browser or the mail program (it then asks first, `webLink`)
+ *  rather than the session's (`follow`). */
+export const isWeb = (l) => /^(https?|mailto):/i.test(l);
 
-/** The longest web address that may open, counted after percent-encoding. */
+/** The longest address that may open, counted after percent-encoding. */
 const LONGEST_LINK = 2048;
 
-/** A web link made safe to show and open, stricter than the terminal app: an http(s) address
- *  with a host of at most 253 characters (labels of 63), so its end stays on screen, and no user name (`https://bank.example@evil.example`), the host in ASCII (punycode,
- *  so a look-alike letter shows as `xn--`), every byte that is not printable ASCII
- *  percent-encoded, so no bidi mark, invisible letter or space can hide. `href` is both what is
- *  shown and what opens. Null when the link must not open. */
+/** A link made safe to show and open, stricter than the terminal app: an http(s) address with a
+ *  host of at most 253 characters (labels of 63), so its end stays on screen, and no user name
+ *  (`https://bank.example@evil.example`), the host in ASCII (punycode, so a look-alike letter
+ *  shows as `xn--`); or a `mailto:` address, whose recipients stand for the host. Every byte
+ *  that is not printable ASCII is percent-encoded, so no bidi mark, invisible letter or space
+ *  can hide. `href` is both what is shown and what opens. Null when the link must not open. */
 export function webLink(l) {
   let u;
   try {
@@ -95,36 +108,94 @@ export function webLink(l) {
   } catch {
     return null;
   }
-  const host = u.hostname;
-  if ((u.protocol !== "https:" && u.protocol !== "http:") || u.username || u.password) return null;
-  if (!host || host.length > 253 || /[^\x21-\x7e]/.test(host) || host.split(".").some((p) => p.length > 63)) return null;
+  const mail = u.protocol === "mailto:";
+  let host = u.hostname;
+  if (!mail) {
+    if ((u.protocol !== "https:" && u.protocol !== "http:") || u.username || u.password) return null;
+    if (!host || host.length > 253 || /[^\x21-\x7e]/.test(host) || host.split(".").some((p) => p.length > 63)) return null;
+  }
   const href = Array.from(new TextEncoder().encode(u.href), (b) =>
     b > 0x20 && b < 0x7f ? String.fromCharCode(b) : "%" + b.toString(16).toUpperCase().padStart(2, "0"),
   ).join("");
-  return href.length > LONGEST_LINK ? null : { href, host };
+  if (mail) host = href.slice("mailto:".length).split("?")[0];
+  return !host || href.length > LONGEST_LINK ? null : { href, host };
 }
 
 const CHESS = { K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙" };
 const CHESS_BLACK = { K: "♚", Q: "♛", R: "♜", B: "♝", N: "♞", P: "♟" };
 
-/** A grid's symbol `family:code`, as text and the class it is drawn with. Families the app
- *  draws: chess (figurines), go (stones); `text:` and any other family show their code.
- *  shortcut: figurines and stones, not the app's piece art; the games' part (#1350) draws it. */
+/** Shogi kanji by SFEN letter, plain and promoted (`shogi::glyph`). */
+const SG = { P: "歩", L: "香", N: "桂", S: "銀", G: "金", B: "角", R: "飛", K: "玉" };
+const SGP = { P: "と", L: "杏", N: "圭", S: "全", B: "馬", R: "龍" };
+/** Xiangqi pieces by FEN letter, Red's upper case (`xiangqi::glyph`). */
+const XQ = { K: "帥", A: "仕", B: "相", N: "傌", R: "俥", C: "炮", P: "兵", k: "將", a: "士", b: "象", n: "馬", r: "車", c: "砲", p: "卒" };
+
+/** A grid's symbol `family:code`: its text (a picture's alt text), the class it is drawn with,
+ *  and for the games' pieces the app's own picture (`src`, a fixed path built only from a code
+ *  the patterns allow, so a plugin's symbol can name no other file), whether it is turned round
+ *  (`turn`: Gote's shogi pieces) and its tooltip (`tip`). Families the app draws: chess,
+ *  draughts, shogi, xiangqi and go (pictures), and a Go board's star point (`go:+`); `text:`
+ *  and any other family show their code. */
 export function symbol(s) {
   if (!s) return { text: "", cls: "" };
+  // A text cell is shown whole, spaces and all (a bridge hand).
+  if (s.startsWith("text:")) return { text: s.slice(5), cls: "code" };
   // Only `family:code` with no space is a symbol; any other text (an option "Time: 10:30") is
   // shown whole.
   if (!/^[a-z]+:\S+$/.test(s)) return { text: s, cls: "" };
   const i = s.indexOf(":");
   const [family, code] = [s.slice(0, i), s.slice(i + 1)];
-  if (family === "chess" && /^[wb][KQRBNP]$/.test(code)) return { text: (code[0] === "w" ? CHESS : CHESS_BLACK)[code[1]], cls: `piece ${code[0]}` };
-  if (family === "go" && (code === "b" || code === "w")) return { text: code === "b" ? "●" : "○", cls: `stone ${code}` };
+  if (family === "chess" && /^[wb][KQRBNP]$/.test(code)) return { text: (code[0] === "w" ? CHESS : CHESS_BLACK)[code[1]], cls: "piece", src: `vendor/chess-pieces/${code}.svg` };
+  if (family === "draughts" && /^[wb][MK]$/.test(code)) return { text: code, cls: "piece", src: `vendor/game-pieces/draughts-${code[0]}${code[1].toLowerCase()}.svg` };
+  const sg = family === "shogi" && /^(\+?)([PLNSGBRK]|[plnsgbrk])$/.exec(code);
+  if (sg) {
+    const up = sg[2].toUpperCase();
+    const gote = sg[2] !== up;
+    const promoted = sg[1] === "+" && up !== "G" && up !== "K";
+    return { text: code, cls: "piece", src: `vendor/game-pieces/shogi-${promoted ? "p" : ""}${up}.svg`, turn: gote, tip: promoted ? SGP[up] : up === "K" && gote ? "王" : SG[up] };
+  }
+  if (family === "xiangqi" && /^[rb][KABNRCP]$/.test(code)) {
+    const letter = code[1].toLowerCase();
+    return { text: code, cls: "piece", src: `vendor/game-pieces/xiangqi-${code[0]}${letter}.svg`, tip: XQ[code[0] === "r" ? code[1] : letter] };
+  }
+  if (family === "go" && (code === "b" || code === "w")) return { text: code === "b" ? "●" : "○", cls: `stone ${code}`, src: `vendor/game-pieces/go-${code}.svg` };
+  if (family === "go" && code === "+") return { text: "", cls: "star" };
   return { text: code, cls: "code" };
+}
+
+/** What a grid is drawn as, by its cells: the board of `chess`, `draughts`, `shogi`, `xiangqi`
+ *  or `go` (the family of its first piece), `cards` when every cell is text (a bridge table,
+ *  an auction), `go` for any other grid on `points` (a Go board with no stone yet), or "" for
+ *  any other grid. */
+export function boardOf(cells, points = false) {
+  let text = true;
+  for (const c of cells ?? []) {
+    const s = c?.[0];
+    if (!s || s.startsWith("text:")) continue;
+    const f = /^([a-z]+):/.exec(s)?.[1];
+    if (["chess", "draughts", "shogi", "xiangqi", "go"].includes(f)) return f;
+    text = false;
+  }
+  if (points) return "go";
+  return text ? "cards" : "";
+}
+
+/** A text cell's words, hearts and diamonds in red (a hand "♠AK ♥QJ", a call "1♦"); `lines`
+ *  when every word is a suit, as a hand's are, so each goes on a line of its own. */
+export function cardWords(text) {
+  const words = text
+    .split(" ")
+    .filter(Boolean)
+    .map((t) => ({ t, red: /[♥♦]/.test(t) }));
+  return { words, lines: words.length > 1 && words.every((w) => /^[♠♥♦♣]/.test(w.t)) };
 }
 
 /** A tint (`preview::Tint`: "green", "red", "yellow", "blue", or none) as a class; anything
  *  else draws no colour. */
 export const tintClass = (t) => (["green", "red", "yellow", "blue"].includes(t) ? `tint-${t}` : "");
+
+/** The `pickable` mark (`preview::Marks::PICKABLE`): a thing a pick goes to. */
+export const PICKABLE = 1 << 5;
 
 /** Marks as classes (`preview::Marks`). */
 export function markClasses(m) {
@@ -190,6 +261,22 @@ export function treeList(rootCount, open, kids) {
   };
 }
 
+/** What the line for a file a session asks for (`pick_file`) starts as: the file under the other
+ *  pane's cursor, unless that is a folder or the file previewed. */
+export function pickStart(other, previewed) {
+  return other && !other.is_dir && other.path !== previewed ? other.path : "";
+}
+
+/** The row of a tree's node by its parent (null: a root) and index, in `treeList`'s list; -1
+ *  while a branch above it is closed (#1358). */
+export function rowOf(t, parent, index) {
+  for (let k = 0; k < t.segs.length; k++) {
+    const s = t.segs[k];
+    if (s.parent === parent && s.from <= index && index < s.to) return t.starts[k] + index - s.from;
+  }
+  return -1;
+}
+
 /** The bytes as hex lines of 16: `[offset, hex, text]`. */
 export function hexLines(bytes, start) {
   const out = [];
@@ -208,4 +295,68 @@ export function unbase64(s) {
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
+}
+
+/** highlight.js's HTML of several lines, as one HTML string a line: the spans open at a line's
+ *  end are closed there and opened again on the next, so each line stands alone (a comment that
+ *  goes on over three lines is coloured on each). highlight.js escapes the text itself: `<` in
+ *  it comes as `&lt;`, so every `<` here starts one of its tags. */
+export function htmlLines(html) {
+  const out = [];
+  const open = [];
+  let cur = "";
+  for (const m of html.matchAll(/(<span[^>]*>)|(<\/span>)|(\n)|([^<\n]+)/g)) {
+    if (m[1]) {
+      open.push(m[1]);
+      cur += m[1];
+    } else if (m[2]) {
+      open.pop();
+      cur += m[2];
+    } else if (m[3]) {
+      out.push(cur + "</span>".repeat(open.length));
+      cur = open.join("");
+    } else cur += m[4];
+  }
+  out.push(cur + "</span>".repeat(open.length));
+  return out;
+}
+
+/** Whether a fetch for rows `now` (`"first:last"`) is the user's: a scroll moved the range drawn
+ *  `was` to another. The first draw and the same range again (a count grown) are redraws, which
+ *  keep no session alive. */
+export const userRange = (was, now) => was !== "" && was !== now;
+
+/** How many pages a pager keeps either side of the one shown. */
+export const PAGES_KEPT = 2;
+
+/** Drops the pages of `pages` (a Map by page number) more than `PAGES_KEPT` from `at`. */
+export function keepNear(pages, at) {
+  for (const k of [...pages.keys()]) if (Math.abs(k - at) > PAGES_KEPT) pages.delete(k);
+}
+
+/** Drops a store's tiles (`items` keys `tile l/c/r`, blob URLs) whose key is not in `keep`, and
+ *  forgets they were asked; `revoke` frees each URL. */
+export function dropTiles(s, keep, revoke) {
+  for (const [k, url] of [...s.items]) {
+    if (typeof k !== "string" || !k.startsWith("tile ") || keep.has(k)) continue;
+    if (url) revoke(url);
+    s.items.delete(k);
+    s.asked.delete(k);
+  }
+}
+
+/** Where a new file made from a file inside an archive may go (Compare's question bar): beside
+ *  the archive, another folder, and inside it only when it can be written. None for a file on
+ *  the disk. */
+export function whereChoices(archived) {
+  if (!archived) return [];
+  return archived.writable ? ["beside", "folder", "inside"] : ["beside", "folder"];
+}
+
+/** The `place` `preview_decide` takes for the choice made: none for a file on the disk; a typed
+ *  folder as `{ folder }`; a choice not offered (inside a read-only archive) as beside. */
+export function placeFor(archived, where, folder) {
+  if (!archived) return null;
+  if (where === "folder") return { folder };
+  return whereChoices(archived).includes(where) ? where : "beside";
 }

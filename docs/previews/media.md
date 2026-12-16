@@ -3,14 +3,14 @@
 # Media and files: pictures, video, audio, fonts, archives, folders
 
 Pictures show on a checkerboard with their camera facts, video and audio get a player, fonts
-show sample text, archives list what is inside, and a folder shows what it holds. Under many
+show sample text, archives show what is inside as a tree, and a folder shows what it holds. Under many
 files the pane adds a short list of facts: EXIF for photos, tags for music, length, size and
 tracks for videos, the platform a program is built for. With ffmpeg or ImageMagick, installed
 or as a container image, it also shows the videos and sound the player cannot play, HEIC, GIMP
 and RAW photos, and thumbnails of videos.
 
-![The desktop app with website-0.3.0.tar.gz under the cursor in Downloads: the preview pane lists the five entries inside with their sizes, under the line "5 entries · Ctrl+E extracts to the other pane"](../screenshots/gui-archive.png)
-*An archive in the preview: what is inside, and how to unpack it.*
+![The desktop app with website-0.3.0.tar.gz under the cursor in Downloads: the preview pane shows the archive as a tree, the folder website open with README.md, index.html, package.json and style.css, each with its size and date](../screenshots/gui-archive.png)
+*An archive in the preview: what is inside, as a tree.*
 
 ![The desktop app with wallpaper.jpg, a photo with EXIF, under the cursor: the picture and, under it, Camera Fujifilm X-T5, Lens, Taken, Exposure 1/250 s, Aperture f/5.6, ISO 200, Focal length 23 mm and Location](../screenshots/previews-photo.png)
 
@@ -29,8 +29,9 @@ and RAW photos, and thumbnails of videos.
 
 1. Put the cursor on the file or folder and press **Space** or **F3**.
 2. Video and audio: press the player's play button (they never start by themselves).
-3. Archive: read the list; **Enter** opens the archive as a folder, **Ctrl+E** unpacks it into
-   the other panel.
+3. Archive: open its folders in the tree with **→** and pick a file with **Enter** to see its
+   first bytes beside the tree; **Enter** in the panel opens the archive as a folder, **Ctrl+E**
+   unpacks it into the other panel.
 4. Folder: click **Calculate** for its total size.
 
 | Key | Desktop app | Terminal app |
@@ -90,13 +91,22 @@ The app's player is the web view's, which plays what the system's codecs allow. 
 
 The frame and the waveform are made once and kept in the preview cache, so the next look shows
 them at once. With an installed ffmpeg, or once its image is pulled, they come by themselves; a
-container whose image is not there yet waits for a click on **Render**, under the note *First run
+container whose image is not there yet waits for a click on **Pull its image** or **Render**, under the note *First run
 pulls docker.io/mwader/static-ffmpeg:latest (about 126 MB)*, and the thumbnails, the waveform
 above a player and the facts then wait for that pull: they never start one. ffmpeg reads only
 real media formats (`-format_whitelist`, `-protocol_whitelist file`): no playlist inside a file
 can make it read another file or reach the network. Under each video and song is a **Convert
 video or audio** button ([Convert video or audio](../files/convert-media.md)).
 
+The preview is drawn in [preview blocks](blocks.md): at its top the list *Render with* names
+the ways ffmpeg (or ImageMagick, GDAL, OpenSCAD, KiCad, calibre) can run here, the installed
+program first and *container* after it; picking another one renders with it at once, and an
+unavailable one says why on the status line. While a program runs the pane says *Rendering with
+…*, with the pull's progress line and **Stop** while an image comes down; a run that failed says
+why, with **Try again**. Each of these buttons is also in **Shift+F10** and **F9** while the
+preview has the focus.
+
+<!-- screenshot: previews-video-frame.png: launch.avi in the desktop app with the Render with list (ffmpeg) above the frame, retaken on the preview blocks -->
 ![The desktop app in the Cyber theme with launch.avi under the cursor: the preview shows the engine buttons ffmpeg and container, the line "A frame of the video: the app's player cannot play this kind…", a frame of the video, the button Convert video or audio, and the facts Format, Length, Size in pixels, Video, Sound and Bitrate](../screenshots/previews-video-frame.png)
 
 ## Photos only ImageMagick or ffmpeg reads
@@ -122,9 +132,35 @@ installs it and **Settings → Previews**, as for other [previews made by tools]
 ### Archives
 
 `.zip`, `.jar`, `.apk`, `.nupkg`, `.whl`, `.vsix`, `.7z`, `.tar`, `.tar.gz` / `.tgz`,
-`.tar.bz2` / `.tbz` / `.tbz2`, `.tar.xz` / `.txz` and `.tar.zst` / `.tzst` list the files
-inside, the first 2,000, with their sizes: *5 entries · Ctrl+E extracts to the other pane*
-(*2000+ entries* when there are more).
+`.tar.bz2` / `.tbz` / `.tbz2`, `.tar.xz` / `.txz`, `.tar.zst` / `.tzst` and the other formats
+of [Archives as folders](../files/archives.md) show what is inside as a tree, in
+[blocks](blocks.md), in both apps: every folder and file with its *Size* and *Modified* date,
+folders first. A folder's size is that of the files in it.
+
+| Key | What it does |
+|---|---|
+| **→** / **←** | Opens or closes the folder under the cursor |
+| **Enter** | On a file: *Reading…* beside the tree while it is unpacked (the app stays free to use), then its first 64 KB, as text, or as hex with the printable characters when it is no text. On a folder: the tree alone again |
+| **s** | Sorts by the next column: *Size*, then *Modified*, each the other way round on the next press; folders stay first |
+| **↑** **↓** **PgUp** **PgDn** **Home** **End** | Move in the tree |
+
+The status line counts them: *5 entries · Ctrl+E extracts to the other pane*. A mailbox and a
+container image say above the tree that **Enter** opens it like a folder, read-only.
+
+Every entry is listed once, as the panel lists it when you open the archive (the list is kept
+and shared with the panels), and only the rows on screen are made, so a folder of 50,000 files
+opens and scrolls as quickly as one of 50. A name the archive gives twice shows once, with the
+later file's size, as unpacking gives it.
+
+A compressed tar over 16 MB (or a container image over 256 MB) whose list is not kept yet is not
+unpacked just because the cursor rests on it: the preview says *A large compressed archive: its list is read
+only when you ask, as that unpacks all of it.* with the button *List what is inside* (also in
+**Shift+F10** and **F9**). Once listed, or opened with **Enter**, its list is kept and it shows
+at once.
+
+A container image shows its facts above the tree ([Facts](#facts)), a disk image its facts and,
+while it opens like a folder, the tree ([Disk images](../files/disk-images.md)). A comic is shown
+page by page ([Comics](old-formats.md#comics)).
 
 Since archives open as folders ([Archives as folders](../files/archives.md)), **Enter** takes you
 inside. There the panel shows the archive's files, and the preview shows the one under the cursor:
@@ -170,7 +206,7 @@ Under the preview, some files get a short list:
   so; HEIC, GIMP and RAW photos on the checkerboard. Under every video, song and picture, the
   **Convert video or audio** or **Convert or edit pictures** button.
 - The facts as a two-column list under the preview.
-- An archive that cannot be read shows why, in place of the list.
+- An archive that cannot be read shows why, in place of the tree.
 
 ## Settings and config.toml
 
@@ -189,15 +225,32 @@ Thumbnails of pictures in the panel itself are a view of their own:
 
 ## In the terminal app
 
-No preview pane: a terminal cannot show pictures, play media or draw fonts reliably. **Enter**
-opens the file in its program (image viewer, media player). A video's facts (length, size,
-tracks) are in **Properties** (**Alt+Enter**), from an installed ffprobe or ffmpeg's pulled
-image, and *Convert video or audio* and *Convert or edit pictures* work there as in the desktop
-app. Archives work as in the desktop app:
-**Enter** goes inside, **F5** copies out, **Ctrl+E** extracts, and the panel's title says
+**F3** on a picture (PNG, JPEG, GIF, WebP, BMP, SVG) opens it full screen in the [preview
+blocks](blocks.md): drawn with kitty's graphics protocol or sixel where the terminal shows
+pictures (the same terminals as [the game pieces](game-pieces.md#pictures-where-the-terminal-shows-them)),
+in half blocks (▀, two pixels a character) everywhere else. A picture larger than 64 MB is made
+by Coxswain no larger than 2,048 pixels a side first, as the desktop app's old pictures are; one
+of more than 64 million pixels says so instead. An AVIF or ICO file shows its name: the terminal
+app does not decode those. **F3** on a font says what it is and its size; the desktop app shows
+its sample. **Esc** closes the view. **F3** on a video or a song shows its facts (length, size,
+tracks, by ffprobe) and ffmpeg's frame of the video or the song's waveform as a picture, made as
+in the desktop app; **F3** on a HEIC, GIMP or RAW photo shows ImageMagick's picture, with the
+*Render with* list, **Render**, **Pull its image** and **Try again** as buttons (in
+**Shift+F10** and **F9** too). A second tab, *Bytes*, shows the file in hex as the viewer did.
+**Enter** opens the file in its program (image viewer, media player); *Convert video or audio*
+and *Convert or edit pictures* work there as in the desktop app. Archives work as in the desktop app: **F3** shows the archive's tree full screen
+([Archives](#archives)), **Enter** goes inside, **F5** copies out, **Ctrl+E** extracts, and the panel's title says
 *[archive]*. See [Archives as folders](../files/archives.md).
 
 ## Questions
+
+#### Why does the terminal app draw my picture in coloured blocks?
+
+Your terminal did not answer that it shows pictures (kitty's protocol or sixel), so each
+character cell shows two of the picture's pixels in half blocks (▀). Run Coxswain in kitty,
+Ghostty, foot, WezTerm, xterm with sixel or Windows Terminal 1.22 or later to see the picture
+itself; inside tmux, only kitty's pictures pass, with `allow-passthrough` on
+([Which terminals show pictures](game-pieces.md#pictures-where-the-terminal-shows-them)).
 
 #### Why does a video not play?
 
@@ -212,10 +265,11 @@ The web view's player has no codec for it. ffmpeg shows its most telling frame o
 seconds, with its facts; **Enter** plays it in your media player, and *Convert video or audio* →
 *To MP4* makes a copy that plays in the pane.
 
-#### Why does a video or a HEIC photo show a Render button instead of the picture?
+#### Why does a video or a HEIC photo show a Pull its image button instead of the picture?
 
 Neither ffmpeg nor ImageMagick is installed, and the image is not pulled yet (ffmpeg's for a
-video, ImageMagick's for a photo): a download never starts without a click. Press **Render**
+video, ImageMagick's for a photo): a download never starts without a click. Press **Pull its
+image**
 (the note beside it says how big the image is), **Pull** it in *Settings → Previews → Preview
 tools* (the *Video and sound* or *Pictures* row), or install ffmpeg or ImageMagick.
 
@@ -248,8 +302,7 @@ What the desktop app's web view draws itself (a picture such as PNG, JPEG, GIF o
 a song, a video, a font) is read straight out of the archive into memory, up to 64 MB, with no
 copy on the disk; a player's seeking is answered from that one unpacking. So is a Word
 document, a workbook, a Jupyter notebook, a PowerPoint deck or a Parquet file, and in both apps
-a provenance file or a bill of materials in its viewer. A text file's first
-512 KB too, and a log, a JSON Lines file or a longer text in the log view, every line, as the
+a provenance file or a bill of materials in its viewer. A text, a log or a JSON Lines file too, every line, read a screen at a time as the
 archive unpacks it ([Logs](logs.md#logs-inside-an-archive)); a PGN family file's games likewise
 ([Chess](chess.md)). An old picture (TIFF, PCX, JPEG XL …) up to 64 MB is decoded from memory
 too, and only its preview PNG is kept. In the terminal app **F3** shows a song's, video's or
@@ -267,9 +320,18 @@ a map yourself if you want to see the place.
 
 #### Why does a 7z archive say "This file is locked with a password."?
 
-Its file names are encrypted, so it cannot be listed without the password. Click *Enter the
-password* under it to list it, or press **Enter** to open it: Coxswain asks for the password (*Locked archive*) and keeps it in memory for this run.
+Its file names are encrypted, so it cannot be listed without the password. Press the button
+*Enter the password* under it (or pick it from **Shift+F10** or **F9**) and type the password to
+show its tree, or press **Enter** in the panel to open it: Coxswain asks for the password
+(*Locked archive*) and keeps it in memory for this run.
 See [Passwords](../files/archive-passwords.md).
+
+#### Is a large archive unpacked to show its tree?
+
+No. Its list of entries is read once (a zip's or a 7z's directory; a compressed tar is unpacked
+once, from its start, and its list kept on the disk for the next time), and only the rows on
+screen are made from it. A file you pick is unpacked up to its first 64 KB, no further, with no
+copy on the disk.
 
 #### Why does a zip with a password list its files?
 

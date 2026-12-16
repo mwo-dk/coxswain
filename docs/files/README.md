@@ -11,8 +11,8 @@ folder's snapshots.
 All operations work on the **marked** files, or on the file under the cursor when nothing is
 marked ([Marking files](../panels/marking.md)). `..` is never a target.
 
-![The desktop app with a tar.gz archive under the cursor in the right pane and its contents listed in the preview pane](../screenshots/gui-archive.png)
-*An archive under the cursor: the preview pane lists what is in it. **Enter** opens it like a
+![The desktop app with website-0.3.0.tar.gz under the cursor in Downloads: the preview pane shows the archive as a tree, the folder website open with README.md, index.html, package.json and style.css, each with its size and date](../screenshots/gui-archive.png)
+*An archive under the cursor: the preview pane shows what is in it as a tree. **Enter** opens it like a
 folder; **Ctrl+E** extracts it.*
 
 | Page | What it covers |
@@ -96,4 +96,4 @@ only the desktop app has says so on the status line: *Batch rename is available 
 app (coxswain-gui)*.
 
 ---
-[← Previous: Previews in blocks](../previews/blocks.md) · [Next: Copy (F5) →](copy.md)
+[← Previous: Proposed changes](../previews/proposed-edits.md) · [Next: Copy (F5) →](copy.md)

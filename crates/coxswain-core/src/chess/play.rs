@@ -3,7 +3,7 @@
 //! UCI engine (Stockfish) asked for its best move and evaluation. The user's files are never
 //! changed: a line is kept in the view until it is saved as a file of its own.
 
-use cozy_chess::{Board, Color, File, Move, Piece, Rank, Square};
+use rules_chess::{CastlingNotation, Color, Move, MoveKind, Position, Role};
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -29,37 +29,41 @@ pub struct Played {
     pub promotion: Option<char>,
 }
 
-fn played(b: &Board, m: cozy_chess::Move) -> Played {
-    let (from, to) = shown_squares(b, m);
-    let mut after = b.clone();
-    after.play_unchecked(m);
-    let promotion = m.promotion.map(|p| match p {
-        Piece::Knight => 'n',
-        Piece::Bishop => 'b',
-        Piece::Rook => 'r',
+fn played(b: &Position, m: Move) -> Played {
+    let promotion = m.promotion_role().map(|r| match r {
+        Role::Knight => 'n',
+        Role::Bishop => 'b',
+        Role::Rook => 'r',
         _ => 'q',
     });
     Played {
-        san: san(b, m),
-        uci: uci(b, m),
-        fen: fen(&after),
-        from,
-        to,
+        san: pgn::san(b, m),
+        uci: m.to_uci(CastlingNotation::KingDestination),
+        fen: pgn::fen(&b.make_move(m)),
+        from: m.from().index(),
+        to: shown_to(m),
         white: b.side_to_move() == Color::White,
-        number: b.fullmove_number() as u32,
+        number: b.fullmove_number(),
         promotion,
+    }
+}
+
+/// The square a move ends on as the eye sees it: castling goes to the king's square, not its
+/// rook's.
+fn shown_to(m: Move) -> u8 {
+    let rank = m.from().index() & !7;
+    match m.kind() {
+        MoveKind::KingsideCastle => rank + 6,
+        MoveKind::QueensideCastle => rank + 2,
+        _ => m.to().index(),
     }
 }
 
 /// Every legal move from the position `fen`, by the square they leave, then the one they
 /// reach. None: `fen` is no position (or the game is over: an empty list).
 pub fn moves(fen: &str) -> Vec<Played> {
-    let Some(b) = board(fen) else { return vec![] };
-    let mut out = vec![];
-    b.generate_moves(|ms| {
-        out.extend(ms.into_iter().map(|m| played(&b, m)));
-        false
-    });
+    let Some(b) = pgn::board(&pgn::full_fen(fen)) else { return vec![] };
+    let mut out: Vec<Played> = b.legal_moves().as_slice().iter().map(|&m| played(&b, m)).collect();
     out.sort_by_key(|p| (p.from, p.to, p.promotion.map(|c| "qrbn".find(c))));
     out
 }
@@ -67,27 +71,12 @@ pub fn moves(fen: &str) -> Vec<Played> {
 /// The move `uci` (`e2e4`, `e7e8q`, castling as `e1g1` or as the king onto its rook) played on
 /// the position `fen`; None when it is no legal move there.
 pub fn play(fen: &str, uci: &str) -> Option<Played> {
-    let b = board(fen)?;
-    let sq = |s: &str| -> Option<u8> {
-        let s = s.as_bytes();
-        let (f, r) = (s.first()?.wrapping_sub(b'a'), s.get(1)?.wrapping_sub(b'1'));
-        (f < 8 && r < 8).then_some(r * 8 + f)
-    };
-    let (from, to) = (sq(uci.get(..2)?)?, sq(uci.get(2..4)?)?);
-    let promo = uci.chars().nth(4).map(|c| c.to_ascii_lowercase());
-    let mut found = None;
-    b.generate_moves(|ms| {
-        for m in ms {
-            let p = played(&b, m);
-            let rook = m.from as u8 == from && m.to as u8 == to;
-            if (p.from == from && p.to == to || rook) && p.promotion == promo {
-                found = Some(p);
-                return true;
-            }
-        }
-        false
-    });
-    found
+    let b = pgn::board(&pgn::full_fen(fen))?;
+    let uci = uci.to_ascii_lowercase();
+    let m = b.legal_moves().as_slice().iter().copied().find(|m| {
+        m.to_uci(CastlingNotation::KingDestination) == uci || m.to_uci(CastlingNotation::KingTakesRook) == uci
+    })?;
+    Some(played(&b, m))
 }
 
 /// A line as a PGN game: `tags` (the game's, its result made `*`; `SetUp` and `FEN` when it
@@ -116,7 +105,7 @@ pub fn line_pgn(tags: &[(String, String)], start: &str, sans: &[String]) -> Stri
     }
     out.push('\n');
     let mut words = vec![];
-    let mut b = board(&start);
+    let mut b = pgn::board(&start);
     for (i, san) in sans.iter().enumerate() {
         if let Some(board) = &b {
             let n = board.fullmove_number();
@@ -125,11 +114,7 @@ pub fn line_pgn(tags: &[(String, String)], start: &str, sans: &[String]) -> Stri
             } else if i == 0 {
                 words.push(format!("{n}..."));
             }
-            b = san_move(board, san).map(|m| {
-                let mut nb = board.clone();
-                nb.play_unchecked(m);
-                nb
-            });
+            b = pgn::san_move(board, san).map(|m| board.make_move(m));
         }
         words.push(san.clone());
     }
@@ -153,119 +138,15 @@ pub fn line_pgn(tags: &[(String, String)], start: &str, sans: &[String]) -> Stri
 
 /// The file name `<name> <word>.pgn` (`games line.pgn`), or `<name> <word> 2.pgn` and on, for a
 /// new PGN made from the game file `source`.
-fn save_name(source: &Path, word: &str, n: u32) -> String {
+pub(crate) fn save_name(source: &Path, word: &str, n: u32) -> String {
     let name = source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let lower = name.to_ascii_lowercase();
-    let cut = [".pgn.gz", ".pgn.zst", ".pgn", ".si4", ".si5", ".cbh", ".cbv", ".epd", ".fen", ".bin"]
+    let cut = [".pgn.gz", ".pgn.zst", ".pgn", ".si4", ".si5", ".cbh", ".cbv", ".epd", ".fen", ".bin", ".pdn", ".kifu", ".kif", ".csa", ".pbn"]
         .iter()
         .find(|e| lower.ends_with(*e))
         .map_or(name.len(), |e| name.len() - e.len());
     let stem = &name[..cut];
     if n <= 1 { format!("{stem} {word}.pgn") } else { format!("{stem} {word} {n}.pgn") }
-}
-
-/// Writes `text` as a new PGN file in `dir`, named for the game file `source`. Never over a file.
-fn save_in(dir: &Path, source: &Path, word: &str, text: &str) -> std::io::Result<PathBuf> {
-    for n in 1..10_000 {
-        let p = dir.join(save_name(source, word, n));
-        match std::fs::OpenOptions::new().write(true).create_new(true).open(&p) {
-            Ok(mut f) => {
-                f.write_all(text.as_bytes())?;
-                return Ok(p);
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(e),
-        }
-    }
-    Err(std::io::Error::other("no free name"))
-}
-
-/// Writes `text` as a new PGN file next to the game file `source`: `<name> <word>.pgn` (`games
-/// line.pgn`), or `<name> <word> 2.pgn` and on when that is taken. Never over a file.
-pub fn save_beside(source: &Path, word: &str, text: &str) -> std::io::Result<PathBuf> {
-    save_in(source.parent().unwrap_or(Path::new(".")), source, word, text)
-}
-
-/// Where a new PGN made from a game inside an archive is saved.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Where {
-    /// Beside the archive (the default).
-    Beside,
-    /// In another folder.
-    Folder(PathBuf),
-    /// Into the archive itself, next to the game file.
-    Inside,
-}
-
-/// A game file that was opened from inside an archive: the archive, the game file's path in it,
-/// and whether the archive can be written (not a disk image, mailbox, split archive or one inside
-/// another). What the user is shown is passed back to `save_where`, not looked up again.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Origin {
-    pub archive: PathBuf,
-    pub inner: String,
-    #[serde(default)]
-    pub writable: bool,
-}
-
-/// The archive that the game file `source` (a copy `archive::peek` made) came from; `None` for a
-/// file that is not such a copy; an error when the archive it came from is gone, so nothing is
-/// ever saved into the cache instead.
-pub fn origin(source: &Path) -> Result<Option<Origin>, String> {
-    // A copy `peek` made, or a game file read from inside its archive (`games::streams`).
-    let from = crate::archive::peeked_from(source).or_else(|| super::games::in_archive(source).then(|| source.to_path_buf()));
-    let Some(from) = from else { return Ok(None) };
-    let (archive, inner) = crate::archive::split(&from).ok_or_else(|| crate::t!("chess.save_archive_gone"))?;
-    let writable = !crate::archive::read_only(&archive) && !crate::archive::nested(&archive, &inner, false);
-    Ok(Some(Origin { archive, inner, writable }))
-}
-
-/// Saves `text` as a new PGN made from the game file `source` where `at` says, and returns the
-/// status line that names where it went. `origin` is the archive the user was asked about (`None`
-/// for a file not from an archive: saved next to it).
-pub fn save_where(source: &Path, origin: Option<&Origin>, at: &Where, word: &str, text: &str) -> Result<String, String> {
-    let failed = |e: std::io::Error| crate::t!("chess.line_not_saved", "error" => e);
-    let Some(o) = origin else {
-        let p = save_beside(source, word, text).map_err(failed)?;
-        return Ok(crate::t!("chess.line_saved", "name" => file_name(&p)));
-    };
-    // What the caller says is checked against what this copy came from: a forged archive is refused.
-    match self::origin(source)? {
-        Some(real) if real.archive == o.archive && real.inner == o.inner => {}
-        _ => return Err(crate::t!("chess.save_archive_changed")),
-    }
-    if !o.archive.is_file() {
-        return Err(crate::t!("chess.save_archive_gone"));
-    }
-    // Writability is the archive's today, whatever the caller was told.
-    let writable = !crate::archive::read_only(&o.archive) && !crate::archive::nested(&o.archive, &o.inner, false);
-    let archive = o.archive.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    match at {
-        Where::Beside => {
-            let p = save_in(o.archive.parent().unwrap_or(Path::new(".")), source, word, text).map_err(failed)?;
-            Ok(crate::t!("chess.saved_beside", "name" => file_name(&p), "archive" => archive))
-        }
-        Where::Folder(typed) => {
-            let dir = crate::fs::resolve(Path::new(""), &typed.to_string_lossy());
-            if typed.to_string_lossy().trim().is_empty() || !dir.is_absolute() {
-                return Err(crate::t!("chess.save_folder_bad"));
-            }
-            let p = save_in(&dir, source, word, text).map_err(failed)?;
-            Ok(crate::t!("chess.saved_folder", "name" => file_name(&p), "folder" => dir.display()))
-        }
-        Where::Inside => {
-            if !writable {
-                return Err(crate::t!("chess.save_inside_no", "archive" => archive));
-            }
-            let folder = o.inner.rsplit_once('/').map_or("", |(f, _)| f);
-            let name = crate::archive::add_text(&o.archive, folder, &|n| save_name(source, word, n), text).map_err(failed)?;
-            Ok(crate::t!("chess.saved_inside", "name" => name, "archive" => archive))
-        }
-    }
-}
-
-fn file_name(p: &Path) -> String {
-    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 /// What the engine says about a position: its best lines, the best first.
@@ -721,7 +602,7 @@ fn ignored_note(engine: &str, ignored: &[(String, String)]) -> Option<String> {
 /// on screen changed).
 /// A position analysed before the same way comes from `memory` without the engine.
 pub fn analyse(program: &Program, chess: &crate::config::ChessConfig, fen: &str, stop: &dyn Fn() -> bool) -> std::io::Result<Analysis> {
-    board(&pgn::full_fen(fen)).ok_or_else(|| std::io::Error::other("no position"))?;
+    pgn::board(&pgn::full_fen(fen)).ok_or_else(|| std::io::Error::other(crate::t!("chess.engine_no_position")))?;
     let (key, settings) = (program.key(), super::memory::live(chess));
     if let Some(a) = super::memory::recall(&key, &settings, fen) {
         return Ok(a);
@@ -984,7 +865,7 @@ impl Engine {
     /// more use.
     pub fn think(&mut self, fen: &str, limit: Limit, lines: u32, stop: &dyn Fn() -> bool) -> std::io::Result<Analysis> {
         let fen = pgn::full_fen(fen);
-        let b = board(&fen).ok_or_else(|| std::io::Error::other("no position"))?;
+        let b = pgn::board(&fen).ok_or_else(|| std::io::Error::other(crate::t!("chess.engine_no_position")))?;
         let wanted = lines.clamp(1, MAX_LINES) as usize;
         // Castling in Shredder-FEN (`pgn::fen`): a Chess960 position, which the engine must be told.
         let chess960 = fen.split(' ').nth(2).is_some_and(|c| c.chars().any(|c| !"KQkq-".contains(c)));
@@ -1064,247 +945,6 @@ impl Engine {
     }
 }
 
-// ---------------------------------------------------------------- cozy-chess boards
-// The game files are read by bragd-gamefiles (rules-chess); playing on and the engines take
-// cozy-chess boards, made from the same FEN.
-
-/// A position's FEN; Shredder-FEN's castling (`HAha`) when a right is not the corner rook's
-/// with the king on its e-square (Chess960), so that `board` reads it back the same.
-pub(crate) fn fen(b: &Board) -> String {
-    let plain = Color::ALL.iter().all(|&c| {
-        let r = b.castle_rights(c);
-        (r.short.is_none() && r.long.is_none())
-            || (b.king(c).file() == File::E && r.short.is_none_or(|f| f == File::H) && r.long.is_none_or(|f| f == File::A))
-    });
-    if plain { b.to_string() } else { format!("{b:#}") }
-}
-
-/// A cozy-chess board from FEN, as lenient as can be: the counters may be missing, castling rights the
-/// pieces do not allow are dropped, and an en passant square that cannot be taken too.
-pub(crate) fn board(fen: &str) -> Option<Board> {
-    let full = pgn::full_fen(fen);
-    // Shredder-FEN's castling (HAha) too, for Chess960, before anything is dropped.
-    let read = |f: &str| Board::from_fen(f, false).or_else(|_| Board::from_fen(f, true)).ok();
-    if let Some(b) = read(&full) {
-        return Some(b);
-    }
-    let mut f: Vec<&str> = full.split(' ').collect();
-    if f.len() == 6 {
-        f[3] = "-";
-        if let Some(b) = read(&f.join(" ")) {
-            return Some(b);
-        }
-        f[2] = "-";
-        return read(&f.join(" "));
-    }
-    None
-}
-
-fn piece_of(c: char) -> Option<Piece> {
-    Some(match c {
-        'K' => Piece::King,
-        'Q' => Piece::Queen,
-        'R' => Piece::Rook,
-        'B' => Piece::Bishop,
-        'N' => Piece::Knight,
-        'P' => Piece::Pawn,
-        _ => return None,
-    })
-}
-
-/// The move `san` names on `b`: SAN as written by hand too (`0-0`, `e2-e4`, `Ng1f3`, `e8Q`, a
-/// missing `x`). None when no legal move fits, or more than one does.
-pub(crate) fn san_move(b: &Board, san: &str) -> Option<Move> {
-    let s: String = san
-        .chars()
-        .filter(|c| !matches!(c, '+' | '#' | 'x' | ':' | '-' | '=' | '!' | '?'))
-        .collect();
-    let castle = san.trim_end_matches(['+', '#', '!', '?']);
-    let short = matches!(castle, "O-O" | "0-0" | "o-o");
-    let long = matches!(castle, "O-O-O" | "0-0-0" | "o-o-o");
-    let mut found = None;
-    let mut count = 0;
-    let king = b.king(b.side_to_move());
-    if short || long {
-        b.generate_moves_for(b.pieces(Piece::King), |moves| {
-            for mv in moves {
-                // cozy-chess castles as the king taking its own rook.
-                if b.color_on(mv.to) == Some(b.side_to_move()) && mv.from == king {
-                    let kingside = mv.to.file() > mv.from.file();
-                    if kingside == short {
-                        found = Some(mv);
-                        count += 1;
-                    }
-                }
-            }
-            false
-        });
-        return (count == 1).then_some(found).flatten();
-    }
-    let mut chars: Vec<char> = s.chars().collect();
-    // The promotion piece at the end: e8Q (from e8=Q).
-    let mut promotion = None;
-    if chars.len() >= 3
-        && let Some(p) = chars.last().and_then(|&c| piece_of(c.to_ascii_uppercase()))
-        && chars[chars.len() - 2].is_ascii_digit()
-        && !matches!(p, Piece::King | Piece::Pawn)
-    {
-        promotion = Some(p);
-        chars.pop();
-    }
-    let role = match chars.first() {
-        Some(&c) if c.is_ascii_uppercase() => {
-            chars.remove(0);
-            piece_of(c)?
-        }
-        _ => Piece::Pawn,
-    };
-    if chars.len() < 2 {
-        return None;
-    }
-    let (f, r) = (chars[chars.len() - 2], chars[chars.len() - 1]);
-    if !('a'..='h').contains(&f) || !('1'..='8').contains(&r) {
-        return None;
-    }
-    let to_file = File::try_index(f as usize - 'a' as usize)?;
-    let to_rank = Rank::try_index(r as usize - '1' as usize)?;
-    let to = Square::new(to_file, to_rank);
-    let mut from_file = None;
-    let mut from_rank = None;
-    for &c in &chars[..chars.len() - 2] {
-        if c.is_ascii_lowercase() && ('a'..='h').contains(&c) {
-            from_file = File::try_index(c as usize - 'a' as usize);
-        } else if ('1'..='8').contains(&c) {
-            from_rank = Rank::try_index(c as usize - '1' as usize);
-        } else {
-            return None;
-        }
-    }
-    b.generate_moves(|moves| {
-        if moves.piece != role {
-            return false;
-        }
-        for mv in moves {
-            // A king never takes its own rook here: that is castling, named above.
-            if mv.to != to || b.color_on(mv.to) == Some(b.side_to_move()) {
-                continue;
-            }
-            if from_file.is_some_and(|f| mv.from.file() != f) || from_rank.is_some_and(|r| mv.from.rank() != r) {
-                continue;
-            }
-            let promo = mv.promotion;
-            if role == Piece::Pawn && promo.is_some() && promo != promotion.or(Some(Piece::Queen)) {
-                continue;
-            }
-            if promotion.is_some() && promo != promotion {
-                continue;
-            }
-            if found != Some(mv) {
-                count += 1;
-            }
-            found = Some(mv);
-        }
-        false
-    });
-    (count == 1).then_some(found).flatten()
-}
-
-/// A legal move on `b` in English SAN, as a book writes it: `Nbd2`, `exd5`, `O-O`, `e8=Q+`.
-pub(crate) fn san(b: &Board, mv: Move) -> String {
-    let piece = b.piece_on(mv.from).unwrap_or(Piece::Pawn);
-    let mut out = String::new();
-    if piece == Piece::King && b.color_on(mv.to) == b.color_on(mv.from) {
-        out.push_str(if mv.to.file() > mv.from.file() { "O-O" } else { "O-O-O" });
-    } else {
-        let capture = b.color_on(mv.to).is_some() || (piece == Piece::Pawn && mv.from.file() != mv.to.file());
-        if piece == Piece::Pawn {
-            if capture {
-                out.push(char::from(b'a' + mv.from.file() as u8));
-            }
-        } else {
-            out.push(match piece {
-                Piece::Knight => 'N',
-                Piece::Bishop => 'B',
-                Piece::Rook => 'R',
-                Piece::Queen => 'Q',
-                _ => 'K',
-            });
-            // Other pieces of its kind that reach the square: its file, else its rank, else both.
-            let mut others = vec![];
-            b.generate_moves_for(b.colored_pieces(b.side_to_move(), piece), |moves| {
-                for m in moves {
-                    if m.to == mv.to && m.from != mv.from {
-                        others.push(m.from);
-                    }
-                }
-                false
-            });
-            if !others.is_empty() {
-                let file = !others.iter().any(|s| s.file() == mv.from.file());
-                let rank = !others.iter().any(|s| s.rank() == mv.from.rank());
-                if file || !rank {
-                    out.push(char::from(b'a' + mv.from.file() as u8));
-                }
-                if !file {
-                    out.push(char::from(b'1' + mv.from.rank() as u8));
-                }
-            }
-        }
-        if capture {
-            out.push('x');
-        }
-        out.push_str(&mv.to.to_string());
-        if let Some(p) = mv.promotion {
-            out.push('=');
-            out.push(match p {
-                Piece::Knight => 'N',
-                Piece::Bishop => 'B',
-                Piece::Rook => 'R',
-                _ => 'Q',
-            });
-        }
-    }
-    let mut after = b.clone();
-    after.play_unchecked(mv);
-    if !after.checkers().is_empty() {
-        let mut any = false;
-        after.generate_moves(|_| {
-            any = true;
-            true
-        });
-        out.push(if any { '+' } else { '#' });
-    }
-    out
-}
-
-/// The square a move ends on as the eye sees it: castling goes to the king's square, not its
-/// rook's (cozy-chess's notation).
-pub(crate) fn shown_squares(b: &Board, mv: Move) -> (u8, u8) {
-    let to = if b.piece_on(mv.from) == Some(Piece::King) && b.color_on(mv.to) == b.color_on(mv.from) {
-        let file = if mv.to.file() > mv.from.file() { File::G } else { File::C };
-        Square::new(file, mv.from.rank())
-    } else {
-        mv.to
-    };
-    (mv.from as u8, to as u8)
-}
-
-/// A move in UCI, castling as the king's own move (`e1g1`).
-pub(crate) fn uci(b: &Board, m: Move) -> String {
-    let mut to = m.to;
-    if b.piece_on(m.from) == Some(Piece::King) && b.color_on(m.to) == b.color_on(m.from) {
-        to = Square::new(if m.to.file() > m.from.file() { File::G } else { File::C }, m.from.rank());
-    }
-    let p = match m.promotion {
-        Some(Piece::Knight) => "n",
-        Some(Piece::Bishop) => "b",
-        Some(Piece::Rook) => "r",
-        Some(Piece::Queen) => "q",
-        _ => "",
-    };
-    format!("{}{to}{p}", m.from)
-}
-
 #[cfg(test)]
 mod tests {
     #[test]
@@ -1326,27 +966,6 @@ mod tests {
     }
 
     use super::*;
-
-    #[test]
-    fn san_as_people_write_it() {
-        assert_eq!(fen(&Board::default()), pgn::START);
-        let b = Board::default();
-        for s in ["e4", "e2-e4", "e2e4", "Pe4"] {
-            assert!(san_move(&b, s).is_some(), "{s}");
-        }
-        assert!(san_move(&b, "Nf3").is_some() && san_move(&b, "Ng1f3").is_some() && san_move(&b, "Ng1-f3").is_some());
-        assert!(san_move(&b, "Nc3").is_some() && san_move(&b, "Nd2").is_none());
-        assert!(san_move(&b, "e5").is_none() && san_move(&b, "Ke2").is_none() && san_move(&b, "O-O").is_none());
-        // Two knights reach d2: SAN says which.
-        let b = board("4k3/8/8/8/8/8/8/1N2KN2 w - - 0 1").unwrap();
-        assert!(san_move(&b, "Nd2").is_none());
-        assert!(san_move(&b, "Nbd2").is_some() && san_move(&b, "Nfd2").is_some());
-        // Promotion, with and without `=`, and castling with zeros.
-        let b = board("8/P5k1/8/8/8/8/8/R3K2R w KQ - 0 1").unwrap();
-        assert_eq!(san_move(&b, "a8=N").and_then(|m| m.promotion), Some(Piece::Knight));
-        assert_eq!(san_move(&b, "a8Q").and_then(|m| m.promotion), Some(Piece::Queen));
-        assert!(san_move(&b, "0-0").is_some() && san_move(&b, "O-O-O+").is_some());
-    }
 
     #[test]
     fn moves_and_promotions() {
@@ -1385,101 +1004,8 @@ mod tests {
         assert_eq!(pgn::parse(&text).nodes[0].fen.is_some(), true);
     }
 
-    #[test]
-    fn a_line_saved_next_to_its_file() {
-        let d = std::env::temp_dir().join(format!("coxswain-line-{}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
-        let src = d.join("games.pgn.gz");
-        assert_eq!(save_beside(&src, "line", "x").unwrap(), d.join("games line.pgn"));
-        assert_eq!(save_beside(&src, "line", "y").unwrap(), d.join("games line 2.pgn"));
-        assert_eq!(std::fs::read_to_string(d.join("games line.pgn")).unwrap(), "x");
-        std::fs::remove_dir_all(&d).unwrap();
-    }
 
-    #[test]
-    fn a_game_from_an_archive_is_saved_where_asked() {
-        use crate::archive;
-        let d = std::env::temp_dir().join(format!("coxswain-where-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(d.join("other")).unwrap();
-        let games = d.join("games.pgn");
-        std::fs::write(&games, "1. e4 *\n").unwrap();
-        let zip = d.join("games.zip");
-        archive::create(&zip, &[games.clone()]).unwrap();
-        std::fs::remove_file(&games).unwrap();
-        let copy = archive::peek(&zip.join("games.pgn")).unwrap();
-        let o = origin(&copy).unwrap().unwrap();
-        assert!(o.writable);
 
-        // Beside the archive, never over a file: the next free name.
-        let said = save_where(&copy, Some(&o), &Where::Beside, "line", "a").unwrap();
-        assert!(said.contains("games line.pgn") && said.contains("games.zip"), "{said}");
-        save_where(&copy, Some(&o), &Where::Beside, "line", "b").unwrap();
-        assert_eq!(std::fs::read_to_string(d.join("games line.pgn")).unwrap(), "a");
-        assert_eq!(std::fs::read_to_string(d.join("games line 2.pgn")).unwrap(), "b");
-        // Not beside the cache copy.
-        assert!(!copy.with_file_name("games line.pgn").exists());
-
-        // Another folder.
-        let said = save_where(&copy, Some(&o), &Where::Folder(d.join("other")), "line", "c").unwrap();
-        assert!(said.contains("games line.pgn"), "{said}");
-        assert_eq!(std::fs::read_to_string(d.join("other/games line.pgn")).unwrap(), "c");
-
-        // Into the archive: a new entry beside the game, a second time under the next name.
-        let said = save_where(&copy, Some(&o), &Where::Inside, "line", "d").unwrap();
-        assert!(said.contains("games line.pgn") && said.contains("inside") || said.contains("games.zip"), "{said}");
-        save_where(&copy, Some(&o), &Where::Inside, "line", "e").unwrap();
-        let names: Vec<String> = archive::list(&zip, 100).unwrap().0.into_iter().map(|e| e.name).collect();
-        assert!(names.contains(&"games line.pgn".to_string()) && names.contains(&"games line 2.pgn".to_string()), "{names:?}");
-        let inside = archive::peek(&zip.join("games line 2.pgn")).unwrap();
-        assert_eq!(std::fs::read_to_string(inside).unwrap(), "e");
-
-        // A file that is not from an archive: next to itself, as before.
-        let plain = d.join("other/x.pgn");
-        std::fs::write(&plain, "").unwrap();
-        assert!(origin(&plain).unwrap().is_none());
-        save_where(&plain, None, &Where::Inside, "line", "f").unwrap();
-        assert!(d.join("other/x line.pgn").exists());
-
-        // A typed folder that is empty or relative is refused, never turned into Beside.
-        for bad in ["", "  ", "rel/dir"] {
-            assert!(save_where(&copy, Some(&o), &Where::Folder(bad.into()), "line", "g").is_err(), "{bad:?}");
-        }
-        // A forged origin (another archive, another game) is refused, nothing written.
-        let other = d.join("other/evil.zip");
-        std::fs::copy(&zip, &other).unwrap();
-        let before = archive::list(&other, 100).unwrap().0.len();
-        let forged = Origin { archive: other.clone(), ..o.clone() };
-        assert!(save_where(&copy, Some(&forged), &Where::Inside, "line", "x").is_err());
-        assert!(save_where(&copy, Some(&forged), &Where::Beside, "line", "x").is_err());
-        assert!(save_where(&copy, Some(&Origin { inner: "Other/x.pgn".into(), ..o.clone() }), &Where::Beside, "line", "x").is_err());
-        assert!(save_where(&plain, Some(&o), &Where::Beside, "line", "x").is_err(), "not a peek copy");
-        assert_eq!(archive::list(&other, 100).unwrap().0.len(), before, "nothing written into the forged archive");
-        // The archive gone: an error, and nothing in the cache or beside it.
-        std::fs::remove_file(&zip).unwrap();
-        assert!(origin(&copy).is_err());
-        for at in [Where::Beside, Where::Inside] {
-            assert!(save_where(&copy, Some(&o), &at, "line", "h").is_err());
-        }
-        assert!(!copy.with_file_name("games line.pgn").exists() && !d.join("games line 3.pgn").exists());
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    #[test]
-    fn an_archive_that_cannot_be_written_offers_no_inside() {
-        let d = std::env::temp_dir().join(format!("coxswain-where-ro-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        let mbox = d.join("Games.mbox");
-        std::fs::write(&mbox, "From a@example.com Mon Sep 28 10:00:00 2026\nFrom: a@example.com\nSubject: x\n\nbody\n\n").unwrap();
-        let (list, _) = crate::archive::list(&mbox, 10).unwrap();
-        let copy = crate::archive::peek(&mbox.join(&list[0].name)).unwrap();
-        let o = origin(&copy).unwrap().unwrap();
-        assert!(!o.writable);
-        assert!(save_where(&copy, Some(&o), &Where::Inside, "line", "x").is_err());
-        assert!(save_where(&copy, Some(&o), &Where::Beside, "line", "x").is_ok());
-        std::fs::remove_dir_all(&d).unwrap();
-    }
 
     #[test]
     fn evaluations_as_shown() {

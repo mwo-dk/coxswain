@@ -305,6 +305,31 @@ scene("panels-full-guide-tui.png", keys=START + ["F1", "d", "type:bin"])
 scene("panels-help.png", keys=START + ["F1"] + ["PageDown"] * 7)
 scene("panels-quick-search.png", args=["/home/demo/projects/rocket", "/home/demo/Documents"],
       keys=START + ["Tab", "M-e", "l", "e"])
+scene("tui-tables.png", args=["/home/demo/Documents", "/home/demo/Documents"],
+      keys=START + ["wait:1", "Down*5", "F3", "wait:2", "Right", "Tab", "s", "s", "s", "s", "Down*3"])
+# A PDF full screen (#1354): its first page drawn in half blocks, in the Pictures tab.
+scene("tui-pdf.png", args=["/home/demo/Documents", "/home/demo"], size=(120, 40),
+      keys=START + ["Down*23", "F3", "wait:3"])
+# ---- BOMs and provenance, in blocks (#1358)
+KEYCLOAK = ["/home/demo/projects/keycloak", "/home/demo/projects/keycloak-last-month"]
+RELEASE = ["/home/demo/Downloads/rocket-1.4.0", "/home/demo/projects/rocket"]
+# The scan, compared with last month's (the other panel's cursor on it), the tree's cursor on a row.
+scene("tui-cbom.png", args=KEYCLOAK, keys=START + ["End", "Tab", "Down", "Tab", "F3", "wait:3", "c", "Enter", "wait:3", "Down*12", "wait:2"])
+# The sunburst tab, an arc of the first ring picked.
+scene("tui-cbom-sunburst.png", args=KEYCLOAK, keys=START + ["End", "F3", "wait:3", "BTab", "Right", "Tab", "Tab", "Right*2", "wait:2"])
+# The release's provenance: the outputs, the changed archive under the cursor, its digests below.
+scene("tui-provenance.png", args=RELEASE, keys=START + ["End", "F3", "wait:4", "Tab", "Down", "wait:2"])
+scene("tui-blocks.png", args=RELEASE, keys=START + ["End", "F3", "wait:4", "Tab", "Down", "wait:2"])  # the same as tui-provenance.png
+# Pictures full screen (#1356): an old picture with its facts, a GPX file's map, in half blocks.
+scene("tui-old-picture.png", args=["/home/demo/Pictures", "/home/demo"], size=(120, 40),
+      keys=START + ["Down*3", "F3", "wait:3"])
+scene("tui-gpx-map.png", args=["/home/demo/Documents/Maps", "/home/demo"], size=(120, 40),
+      keys=START + ["Down*2", "F3", "wait:3"])
+# Documents on the preview blocks: a Markdown file drawn, a YAML file's tree with a node open.
+scene("tui-markdown.png", args=["/home/demo/Documents", "/home/demo"], size=(120, 40),
+      keys=START + ["M-e", "type:architecture", "Escape", "F3", "wait:3"])
+scene("tui-data-tree.png", args=["/home/demo/Documents", "/home/demo"], size=(120, 40),
+      keys=START + ["M-e", "type:mission", "Escape", "F3", "wait:3", "Right", "wait:1"])
 scene("tui-clouds.png", args=["/home/demo", "/home/demo/projects"], keys=START + ["M-F1"])
 scene("tui-config-mistakes.png", args=["/home/demo", "/home/demo"], keys=["wait:1"], guide=False,
       config='# Coxswain\ntheme = 3\n# 7 lines\ncheck_updates = false\n\n[search]\nmax_results = "many"\n')
@@ -398,6 +423,46 @@ scene("pick-tui.png", args=["--pick", "--multiple", "--filter", "rs,toml", "--st
 # ---- chess: the opening tree of a database with its position index (i builds it, t shows the tree)
 scene("tui-chess-tree.png", args=["/home/demo/Documents/Chess", "/home/demo"], setup=mk_club(), size=(140, 36),
       keys=["End", "F3", "wait:3", "i", "wait:5", "Down*5", "Enter", "wait:2", "Right*3", "t", "Down", "wait:2"])
+
+# ---- Go (docs/previews/go.md): classics.sgf's three games, the first at move 127 on the small
+# board; the 9×9 study on a taller window, its stones drawn as discs.
+GO = ["/home/demo/Documents/Go", "/home/demo"]
+scene("tui-go.png", args=GO, keys=["Down", "F3", "wait:2", "Enter", "wait:1", "Right*127", "wait:1"])
+scene("tui-go-stones.png", args=GO, size=(160, 44), keys=["Down", "F3", "wait:2", "Down", "Enter", "wait:1", "Right*5", "wait:1"])
+
+def mk_gguf():
+    """Downloads/llama-3.2-3b-q4.gguf: a GGUF header (no weights) of a llama with 28 blocks and a
+    chat template, as Ollama's weights start; removed again after."""
+    import struct
+    def run():
+        s = lambda t: struct.pack("<Q", len(t.encode())) + t.encode()
+        kv_s = lambda k, v: s(k) + struct.pack("<I", 8) + s(v)
+        kv_u = lambda k, v: s(k) + struct.pack("<II", 4, v)
+        tensors = [("token_embd.weight", [3072, 128256], 12), ("output_norm.weight", [3072], 0)]
+        for i in range(28):
+            tensors += [(f"blk.{i}.attn_q.weight", [3072, 3072], 12), (f"blk.{i}.attn_k.weight", [3072, 1024], 12),
+                        (f"blk.{i}.attn_v.weight", [3072, 1024], 14), (f"blk.{i}.attn_output.weight", [3072, 3072], 12),
+                        (f"blk.{i}.ffn_gate.weight", [3072, 8192], 12), (f"blk.{i}.ffn_up.weight", [3072, 8192], 12),
+                        (f"blk.{i}.ffn_down.weight", [8192, 3072], 14), (f"blk.{i}.attn_norm.weight", [3072], 0)]
+        kvs = [kv_s("general.architecture", "llama"), kv_s("general.name", "Llama 3.2 3B Instruct"), kv_s("general.size_label", "3B"),
+               kv_s("general.license", "llama3.2"), kv_u("general.file_type", 15), kv_u("llama.context_length", 131072),
+               kv_u("llama.block_count", 28), kv_u("llama.embedding_length", 3072), kv_u("llama.attention.head_count", 24),
+               kv_u("llama.attention.head_count_kv", 8),
+               kv_s("tokenizer.chat_template", "{{- bos_token }}\n{%- for message in messages %}\n<|start_header_id|>{{ message['role'] }}<|end_header_id|>\n\n{{ message['content'] | trim }}<|eot_id|>\n{%- endfor %}\n{%- if add_generation_prompt %}\n<|start_header_id|>assistant<|end_header_id|>\n{%- endif %}")]
+        b = b"GGUF" + struct.pack("<IQQ", 3, len(tensors), len(kvs)) + b"".join(kvs)
+        for name, dims, ty in tensors:
+            b += s(name) + struct.pack("<I", len(dims)) + b"".join(struct.pack("<Q", d) for d in dims) + struct.pack("<IQ", ty, 0)
+        p = demo("Downloads", "llama-3.2-3b-q4.gguf")
+        p.write_bytes(b)
+        return lambda: p.unlink(missing_ok=True)
+    return run
+
+
+# ---- models in the preview's blocks (#1359): F3, the Layers tab, a branch opened
+scene("tui-neural-networks.png", args=["/home/demo/projects/vision/rocket-vision.onnx", "/home/demo"],
+      keys=["wait:1", "F3", "wait:2", "Right", "Tab", "Right", "wait:1"])
+scene("tui-local-models-f3.png", args=["/home/demo/Downloads/llama-3.2-3b-q4.gguf", "/home/demo"], setup=mk_gguf(),
+      keys=["wait:1", "F3", "wait:2", "Right", "Tab", "Right", "Down", "Right", "wait:1"])
 
 # ---- GIFs: the first frame is saved beside as <name>.png
 scene("copy.gif", args=["/home/demo/Documents", "/home/demo/Backups"], record=5.5, setup=keep("Backups"),

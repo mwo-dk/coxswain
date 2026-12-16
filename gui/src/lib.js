@@ -278,36 +278,11 @@ export const isKicad = (name) => /\.kicad_(sch|pcb)$/i.test(name);
 /** The first part of a split file, as `split::joins_into` tells one: `name.001`. */
 export const isFirstPart = (name) => /.\.0*1$/.test(name) && /\.\d{3,}$/.test(name);
 export const isSums = (name) => /^(SHA256SUMS|SHA512SUMS|B3SUMS)|\.(sha256|sha512|b3)$/i.test(name);
-/** Which external tool renders a kind (see convert.rs), and whether it is quick enough to run by itself.
- *  `verb` is a catalogue key for the button text: callers show it with t(conv.verb). */
-export const CONVERTER = {
-  // A build takes a while: by itself (the latex_auto setting) once the file has stayed selected.
-  latex: { tool: "latex", auto: "latex_auto", wait: 800, verb: "convert.build_pdf" },
-  // LibreOffice takes a few seconds: it starts once the file has been selected a moment.
-  office: { tool: "libreoffice", auto: true, wait: 600, verb: "convert.render" },
-  // Typst compiles in a blink, so it starts at once; Ghostscript too.
-  typst: { tool: "typst", auto: true, verb: "convert.build_pdf" },
-  postscript: { tool: "ghostscript", auto: true, verb: "convert.render" },
-  xps: { tool: "gxps", auto: true, verb: "convert.render" },
-  plantuml: { tool: "plantuml", auto: true, verb: "convert.render" },
-  ...Object.fromEntries(["d2", "ditaa", "svgbob", "pikchr", "nomnoml", "wavedrom", "vega", "vegalite", "dbml", "erd", "bytefield"].map((k) => [k, { tool: k, auto: true, verb: "convert.render" }])),
-  rst: { tool: "pandoc", auto: true, verb: "convert.render" },
-  // ffmpeg and ImageMagick (`media`): a frame of a video no web view plays, a song's waveform,
-  // HEIC, GIMP and RAW photos.
-  video_other: { tool: "ffmpeg", auto: true, verb: "convert.render" },
-  audio_other: { tool: "waveform", auto: true, verb: "convert.render" },
-  heif: { tool: "heif", auto: true, verb: "convert.render" },
-  magick: { tool: "imagemagick", auto: true, verb: "convert.render" },
-  raw: { tool: "raw", auto: true, verb: "convert.render" },
-  // GDAL's map of geodata's own shapes (`geo`).
-  geo: { tool: "gdal", auto: true, verb: "convert.render" },
-  // OpenSCAD's model, drawn from its STL (`scad`).
-  scad: { tool: "openscad", auto: true, verb: "convert.render" },
-  kicad: { tool: "kicad", auto: true, verb: "convert.render" },
-  duckdb: { tool: "duckdb", auto: true, verb: "convert.read_tables" },
-  // calibre makes the book an EPUB in a second or two, once it has stayed selected a moment.
-  ebook: { tool: "calibre", auto: true, wait: 400, verb: "convert.render" },
-};
+/** The endings whose preview a tool makes (`preview_tools::endings`), set once the config has
+ *  come: *Preview with…* takes them. */
+const PTOOL = new Set();
+export const setPtoolEndings = (all) => (PTOOL.clear(), (all ?? []).forEach((x) => PTOOL.add(x)));
+export const isPreviewed = (name) => PTOOL.has(endingOfName(name));
 
 /** Every archive ending, longest first, and those of archives that take a password: the
  *  core's (`archive::endings`), set once the config has come (`setArchiveEndings`). */
@@ -326,7 +301,7 @@ export const setDiskEndings = (all) => (disk.all = all);
 export const diskName = (name) => !!endingOf(disk.all, name);
 /** A disk image by its name alone. */
 export const diskSure = (name) => diskName(name) && !/\.(vhd|img)$/i.test(name);
-/** The `.vhd` and `.img` files the preview found to be disk images (`disk_image_facts`). */
+/** The `.vhd` and `.img` files the preview found to be disk images (`preview::archive`, through the preview door). */
 export const diskSeen = new Set();
 /** `name` with its archive ending (.tar.gz whole) swapped for `ending`, or `ending` added. */
 export const withEnding = (name, ending) => name.slice(0, name.length - (endingOf(archive.all, name)?.length ?? 0)) + ending;
@@ -385,7 +360,7 @@ export function viewEnd(layout, i) {
 export function keyOwner(el, k) {
   // Function keys with any modifier (Shift+F10 opens the action menu) and the menu key are the
   // app's everywhere.
-  if (!el?.closest?.(".bom-keys, .chess-keys, .log-keys, .block-keys") || /(^|\+)F\d+$/.test(k) || k === "Menu") return "theirs";
+  if (!el?.closest?.(".chess-keys, .log-keys, .block-keys") || /(^|\+)F\d+$/.test(k) || k === "Menu") return "theirs";
   return k === "Esc" ? "panels" : "view";
 }
 

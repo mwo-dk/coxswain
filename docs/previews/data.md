@@ -6,7 +6,8 @@ Structured files are shown by their structure: JSON, YAML and TOML as a collapsi
 Lines, CSV and workbooks as tables, SQLite, Parquet and DuckDB as their tables and schema, and
 certificates as the facts that matter, with expiry coloured.
 
-![Four previews: mission.yaml as a tree with counts per level, launches.db with its tables and row counts, a certificate expiring in 20 days shown in yellow, and an e-mail](../screenshots/gui-previews-data.png)
+<!-- screenshot: gui-previews-data.png: mission.yaml as a tree on the preview blocks (keys in the file's order, ▸ and ▾), launches.db with its tables, a certificate's fields with its expiry in yellow, retaken in the desktop app (Cyber) -->
+![Four previews: mission.yaml as a tree with counts per level, launches.db with its tables as tabs, each with its row count, a certificate expiring in 20 days shown in yellow, and an e-mail](../screenshots/gui-previews-data.png)
 *A YAML tree (**Tree** on), a SQLite database, a certificate chain's facts.*
 
 ## Contents
@@ -14,6 +15,7 @@ certificates as the facts that matter, with expiry coloured.
 - [How to use it](#how-to-use-it)
 - [Formats](#formats)
 - [What you see](#what-you-see)
+- [Tables: every row](#tables-every-row)
 - [Coxswain's own index and store](#coxswains-own-index-and-store)
 - [Settings and config.toml](#settings-and-configtoml)
 - [In the terminal app](#in-the-terminal-app)
@@ -22,27 +24,28 @@ certificates as the facts that matter, with expiry coloured.
 ## How to use it
 
 1. Put the cursor on the file and press **Space** or **F3**.
-2. In a tree, click a ▶ to open a level; the first two levels open by themselves.
+2. In a tree, click a ▸ (or press **→** on it) to open a level, **←** to close it.
 3. **Tree / Source** (JSON, YAML, TOML) switches to the text.
-4. A workbook with several sheets gets a button per sheet above the table.
-5. In a SQLite database, click a table's name for its schema (`CREATE TABLE …`) and its first rows; a Parquet
-   file has **Schema** under its rows.
+4. A workbook, a CSV or TSV file, a SQLite database and a dBase table open as [tables in blocks](#tables-every-row):
+   a tab per sheet or table, every row, sorted with **S** and filtered with **/**. A Parquet file does in
+   the terminal app; the desktop app shows its first 200 rows and **Schema** under them.
 
 | Key | Desktop app | Terminal app |
 |---|---|---|
-| **Space** / **F3** | Shows or hides the pane | **F3** opens the file in the built-in viewer; a database or Parquet file as its tables and first rows, a workbook as its sheets' text |
+| **Space** / **F3** | Shows or hides the pane | **F3** on JSON, YAML, TOML, a certificate or a property list opens its preview full screen, in [blocks](blocks.md); a workbook, a CSV or TSV file, a database, a dBase table or a Parquet file as [tables in blocks](#tables-every-row), full screen |
 | **Enter** | Opens the file in its program | The same |
 
 ## Formats
 
 | Files | Preview | Done by |
 |---|---|---|
-| `.json`, `.geojson`, `.yaml`, `.yml`, `.toml` | A tree with counts per level (`{12}` keys, `[3]` items); strings, numbers, booleans and `null` coloured; at most 500 entries per level, then *… 120 more* | Built in, [yaml](https://eemeli.org/yaml/), [smol-toml](https://github.com/squirrelchat/smol-toml) |
+| `.json`, `.geojson`, `.yaml`, `.yml`, `.toml` | A tree with counts per level (`{12}` keys, `[3]` items), its keys in the file's order; every entry of a level is reached by scrolling; a YAML alias shows as `*name`, never expanded; the first 512 KB, 512 levels deep | Read in Rust: serde_json, [yaml-rust2](https://crates.io/crates/yaml-rust2), toml_edit |
 | `.jsonl`, `.ndjson` | Every line in the [log view](logs.md): a column per key (**Columns**), coloured by a `level` field, filtered by a key's value, followed as it is written | Built in, the same in both apps |
-| `.csv`, `.tsv`, `.xlsx`, `.xlsm`, `.xlsb`, `.xls`, `.ods` | The first 200 rows as a table, a button per sheet | [SheetJS](https://sheetjs.com/) |
-| `.dbf` | A dBase table: its fields and first 200 records | Built in: [Old pictures and files](old-formats.md#dbase-tables) |
-| `.db`, `.sqlite`, `.sqlite3`, `.db3` | Every table and view (*name (view)*) with its row count; click a name for its schema and first rows (open already when there are three tables or fewer) | [SQLite](https://sqlite.org/), opened read-only |
-| `.parquet`, `.pq` | Row and column counts, the first 200 rows, and **Schema** (column, type, repetition) | [hyparquet](https://github.com/hyparam/hyparquet), with Snappy, Gzip, Zstd, Brotli and LZ4 |
+| `.csv`, `.tsv` | [Every row as a table](#tables-every-row): the first line names the columns; comma, semicolon or tab, whichever the first line has most of (a `.tsv` is tab); **Source** for the text | Built in |
+| `.xlsx`, `.xlsm`, `.xlsb`, `.xls`, `.ods` | [Every row](#tables-every-row), a tab per sheet named as the workbook names it; each cell where the sheet has it; the first row as the header, or the columns named A, B, C … ([below](#tables-every-row)); the value a formula had when the file was saved, numbers and dates as the cell shows them (`12.5%`, `2026-03-14`); a merged cell's value in its first cell. A web page, XML or text named `.xls` shows as one sheet | Built in, the readers search uses |
+| `.dbf` | A dBase table: [every record](#tables-every-row) (not those marked deleted), and **Schema**: each field's type and length | Built in: [Old pictures and files](old-formats.md#dbase-tables) |
+| `.db`, `.sqlite`, `.sqlite3`, `.db3` | A tab per table and view (*name (view)*) with its row count, [every row](#tables-every-row), and **Schema**: each one's `CREATE` statement | [SQLite](https://sqlite.org/), opened read-only |
+| `.parquet`, `.pq` | Desktop app: row and column counts, the first 200 rows, and **Schema** (column, type, repetition). Terminal app: [every row](#tables-every-row) and **Schema** | Desktop app: [hyparquet](https://github.com/hyparam/hyparquet), with Snappy, Gzip, Zstd, Brotli and LZ4. Terminal app: [parquet](https://crates.io/crates/parquet), all but Zstd |
 | `.duckdb`, `.ddb` | Schema, table, estimated rows and column count per table | DuckDB, installed or in a container ([Previews made by tools](tools.md)) |
 | `.pem`, `.crt`, `.cer`, `.der` | Each certificate in the file (a chain shows all): *Subject*, *Issuer* (*(CA)* for an authority), *Valid*, *Expires*, *Names*, *Serial* | Read in Rust |
 | `.plist` | Binary or XML property lists, as highlighted XML | [plist](https://crates.io/crates/plist) |
@@ -51,13 +54,53 @@ certificates as the facts that matter, with expiry coloured.
 ## What you see
 
 - **Trees:** keys in one colour, values in the colour of their type.
-- **Tables:** a header row, then the rows; *Showing the first 200 rows* when there are more.
-- **SQLite:** a *Table* / *Rows* table; *–* where a count took too long or the row is a view.
+- **Tables:** a header row, then the rows; a desktop Parquet file's say *Showing the first 200
+  rows* when there are more.
 - **Certificates:** *Expires* says *in 20 days* or *expired 3 days ago*; yellow within 30
   days, red once expired.
 - **DuckDB:** the **Read tables** button when it cannot run by itself (an image to pull), the
   table otherwise.
-- A spreadsheet over 25 MB, or a Parquet file over 500 MB, says *Too large to preview*.
+- A Parquet file over 500 MB says *Too large to preview* in the desktop app. A workbook is read
+  whole when it opens, its cells' text as far as 256 MB; a cell a sheet places past row 1,048,576
+  or column XFD is left out, and a row shows its first 4,096 columns.
+
+## Tables: every row
+
+A workbook, a CSV or TSV file, a SQLite database and a dBase table (and a Parquet file in the
+terminal app) open as a [preview in blocks](blocks.md): in the desktop app in the pane, in the terminal app
+full screen on **F3**. Each sheet or table is a tab of its own, named with its row count (`launch · 7`;
+**Tab** to the tabs, **←** **→** to switch). **Schema** comes after them: a database's
+`CREATE TABLE` and `CREATE VIEW` statements as written, a dBase table's fields
+(`NAME C(20)`), a Parquet file's columns with their types. A CSV or TSV file has **Source**
+instead: its text, a line a record (a line break inside quotes shown as a space), where **/**
+finds a text and **N** goes to the next line holding it.
+
+A workbook draws each sheet's first row as the header, as the desktop app always did. The button
+**Name the columns A, B, C** above its tabs (key **H**, also in **Shift+F10**, **F9** and F1's
+*This preview*) names the columns as the workbook's program does, the first row a row of its
+own; the button then reads **First row is a header** and switches back. The choice holds for
+every sheet while the preview is open.
+
+| Key | What it does |
+|---|---|
+| **↑** **↓**, **PgUp** **PgDn**, **Home** **End** | Move through the rows; only the rows on screen are read |
+| **←** **→** (in the table) | Scroll the columns sideways |
+| **S** | Sort by the next column, again the other way: `▲` or `▼` after its name. Numbers sort as numbers |
+| **/** | Filter: type, then **Enter**; only the rows with the text in a cell stay (case does not matter). An empty filter shows every row again |
+| **N** / **Shift+N** | The next or the previous row of the filter |
+
+The count of a large file grows while it is counted: *at least 120,000* until it is done. The
+counting goes on beside the table, which can be scrolled at once. Sorting and filtering read
+every row once, and stop after 20 seconds with *Took too long*. A sort made while the count
+still runs is made again once it is done. A column is a column of the table's first level: a
+Parquet file's nested field is one column.
+
+A value is shown on one line, cut with `…` after 200 characters. A CSV field longer than 4 KiB is
+read that far and shown cut; a line past 4,096 fields shows the first 4,096.
+
+![The desktop app with telemetry.csv under the cursor: the preview pane says CSV, with the tabs telemetry · 930 and Source, a Filter line, and the columns t, altitude and speed with their first rows](../screenshots/gui-tables.png)
+
+![The terminal app in Classic blue with launches.db full screen: the tabs crew · 3, launch · 7, telemetry · 930, failures (view) · 1 and Schema above; the launch table sorted by date, newest first (▼ after date), the cursor on the fourth row, and the key line at the bottom](../screenshots/tui-tables.png)
 
 ## Coxswain's own index and store
 
@@ -111,36 +154,61 @@ its choices) and the rest of [`[preview]`](tools.md#settings-and-configtoml).
 
 ## In the terminal app
 
-No preview pane (tables and trees are drawn by the desktop app's webview). **F3** shows the text
-of JSON, YAML, TOML, CSV and PEM files in the built-in viewer. A workbook (`.xlsx`, `.xlsm`,
-`.xlsb`, `.xls`, `.ods`) shows as text, as search reads it: each sheet's name on a line, then a
-line per row with its cells apart by a tab, values and not formulas, then the notes on the cells
-(the first 4 MB of text). Coxswain's own `index.bin` and
-`search.db` as [what they hold](#coxswains-own-index-and-store). On a SQLite database (`.db`, `.sqlite`,
-`.sqlite3`, `.db3`) it pages its tables instead: each with its row count, its `CREATE` statement
-and its first 20 rows as aligned columns. On a Parquet file: its row count, its columns with their
-types, and its first 20 rows; a file compressed with zstd shows its columns and count, and says
-*Its rows are compressed with zstd, which only the desktop app's preview reads.* For DuckDB the
-command line does the job: `duckdb file.duckdb -c "SHOW TABLES"`.
+**F3** on JSON, YAML and TOML opens their tree full screen, in [blocks](blocks.md): **→** opens a
+node, **←** closes it, the source a **Tab** away. A certificate shows its fields, a property
+list its XML, each with the file a **Tab** away. A DuckDB database shows its tables' rows as a
+table once DuckDB has read them. A CSV or TSV file, a database, a dBase table or a Parquet file
+opens as [tables in blocks](#tables-every-row), full screen, and a workbook (`.xlsx`, `.xlsm`,
+`.xlsb`, `.xls`, `.ods`) the same, a tab a sheet. Coxswain's own `index.bin` and `search.db` as
+[what they hold](#coxswains-own-index-and-store). A Parquet file compressed with zstd shows its
+columns and count, and its rows say *Its rows are compressed with zstd, which only the desktop
+app's preview reads.*
+
+<!-- screenshot: tui-data-tree.png: the terminal app (Classic blue) with mission.yaml full screen after F3: the tabs Tree and Source, the tree with its first node open (▾) and its keys in the file's order, counts in {} and [], the key line at the bottom (scene tui-data-tree.png in scenes.py) --> A workbook (`.xlsx`, `.xlsm`,
 
 ## Questions
 
 #### My JSON file shows as text, not as a tree.
 
-It does not parse, or it is over 512 KB and was cut off, which breaks the JSON. Then the source
-is shown instead. Fix the error (the source view shows where) or open it with **F4**.
+It does not parse, it is over 512 KB, it nests deeper than 512 levels, or (YAML) it holds more
+than one document. Then a line says why and the source is shown instead. Fix the error (the source view shows where) or open it with **F4**.
 
-#### Why do only 200 rows show?
+#### Does the preview show a workbook's formulas?
 
-The pane is for a look at the data, and a table of 200 rows draws at once. Open the file with
-**Enter** for the rest.
+No: each cell shows the value its formula had when the workbook was last saved, as the cell shows
+it (a date as a date, a percentage with `%`), as Excel and LibreOffice keep it in the file. A
+merged cell shows its value once, in its first cell. Open the workbook with **Enter** to see or
+change its formulas.
+
+#### Why do only 200 rows show of a Parquet file in the desktop app?
+
+The desktop app reads a Parquet file in the pane with hyparquet, which reads every compression
+(Zstd too) and keeps it to a look: 200 rows. A workbook, a CSV or TSV file, a database and a
+dBase table show [every row](#tables-every-row), as does a Parquet file in the terminal app.
+
+#### How do I sort or filter a table?
+
+Press **S** in the table (Shift+F10 or F9 list it under *This preview* too): it sorts by the first
+column, **S** again the other way, then by the next column. Press **/**, type, then **Enter** to
+keep only the rows with that text; **/** and **Enter** on an empty line show every row again.
+
+#### Why does the row count say *at least*?
+
+The rows of a large file are counted beside the table, so it shows at once. Until the count is
+done it says *at least* and the number found so far; it then turns into the count. A count that
+takes over two minutes stops, and stays *at least*.
 
 #### Is it safe to preview a database another program is writing to?
 
-Yes. SQLite files are opened read-only, and counting and reading rows stop after two and a half
-seconds for the whole database: the tables not reached by then show their name and schema with
-the count as *–* and no rows, so a huge database does not hold up the pane (or the terminal app,
-which waits for it on **F3**).
+Yes. A SQLite file is opened read-only and as unchanging: Coxswain writes nothing to it, takes no
+lock and makes no `-journal` or `-wal` file beside it. Its views and triggers cannot call
+functions with side effects. Each read of rows stops after two and a half seconds (*Took too
+long*), so a huge database never holds up the pane or the terminal app.
+
+What the other program has written only to the database's write-ahead log (the `-wal` file
+beside it) and not yet into the file is not shown; the preview's line then says *Changes still
+in its write-ahead log (-wal) are not shown.* A file named `.db` that is no SQLite database (a
+`Thumbs.db`) is shown as it was before: in the built-in viewer, as text or hex.
 
 #### Why does search.db not show its tables like other databases?
 
@@ -164,15 +232,23 @@ nothing: install duckdb* and *Container: no image; name one under [preview.image
 config.toml* with **Open config.toml** (terminal app: **O**), *Container (no image)* is greyed
 out, and a *Container* choice made before uses the installed `duckdb`.
 
-#### Why is a certificate shown in yellow?
+#### Why does a YAML file show `*base` where I expected its values?
 
-It expires within 30 days. Red means it has expired. A `.pem` with a chain shows every
+That is a YAML alias: the file says "the same as `&base`" there. The tree shows the alias by its
+name and never copies the values in, so a small file of aliases cannot grow into millions of
+nodes. Open `&base` in the tree to see them, or **Source** for the text.
+
+#### Why is a certificate's expiry yellow?
+
+It expires within 30 days: its *Expires* value is drawn in yellow (the warning colour), in both
+apps. Red means it has expired. A `.pem` with a chain shows every
 certificate in it, the server's first.
 
 #### Which compressions can Parquet files use?
 
 Snappy, Gzip, Zstd, Brotli and LZ4 are all read in the desktop app; nothing to install. The
-terminal app's **F3** reads all but Zstd, whose files show their columns and row count.
+terminal app's **F3** reads all but Zstd, whose files show their columns and row count; their
+rows say why.
 
 #### Can I edit a cell in the table?
 

@@ -67,15 +67,14 @@
 
 <div class="guide" role="dialog" aria-modal="true" aria-label={t("guide.name")}>
   <header>
-    <h2>{t("guide.title", { name: t(`guide.step${kind}`), n: m.step + 1, of: STEPS })}</h2>
+    <h2>{t("guide.title", { name: t(kind === 1 ? "guide.step1_gui" : `guide.step${kind}`), n: m.step + 1, of: STEPS })}</h2>
     <button class="x" title={t("guide.skip")} onclick={close}>×</button>
   </header>
   <div class="body">
     {#if kind === 1}
-      <p class="lead">{t("guide.panels_intro")}</p>
+      <p class="lead">{t("guide.panels_intro_gui", { key: keyOf("toggle_panels") })}</p>
       <div class="mini" aria-hidden="true">
         <div class="on"><b>projects</b><span>src/ · docs/ · README.md</span></div>
-        <div><b>Documents</b><span>budget.txt · report.pdf</span></div>
       </div>
       <table class="keys">
         <tbody>
@@ -250,8 +249,7 @@
   }
   .mini {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 6px;
+    grid-template-columns: 1fr;
   }
   .mini div {
     display: flex;

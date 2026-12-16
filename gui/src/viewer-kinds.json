@@ -658,7 +658,7 @@
     "raw": "copy",
     "rst": "copy",
     "scad": "copy",
-    "sheet": "whole",
+    "sheet": "copy",
     "sqlite": "copy",
     "svgbob": "copy",
     "text": "stream",

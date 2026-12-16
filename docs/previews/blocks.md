@@ -8,7 +8,7 @@ The same parts come from Coxswain's own previews, from bragd's games and from
 [plugins](../plugins/README.md), so every preview made of them is used the same way. This page
 says how, in both apps.
 
-<!-- screenshot: tui-blocks.png: the terminal app (Classic blue) with a preview in blocks full screen: a table on the left with its cursor row, a board on the right with its cursor square, buttons above, the key line at the bottom -->
+![The terminal app with build provenance in blocks, full screen: a note and buttons at the top, the Flow, Statement and JSON tabs, three tables side by side with the changed archive under the cursor in Outputs, its digests in the details below, and the key line at the bottom](../screenshots/tui-blocks.png)
 
 ## Contents
 
@@ -31,7 +31,8 @@ says how, in both apps.
    choice shows it on the item under its cursor.
 3. Move inside the part with the arrows, **PgUp**, **PgDn**, **Home** and **End**, and press
    **Enter** to pick what the cursor is on: a row, a tree node, a square, a page, a step.
-4. **Esc** closes the preview and you are back in the panels.
+4. **Esc** closes the preview and you are back in the panels (on a game, it first goes back to
+   the table of games).
 
 ## The parts and how each looks
 
@@ -42,11 +43,11 @@ says how, in both apps.
 | Text | Numbered lines; code highlighted with the same grammars as the viewer; **→** and **←** scroll sideways |
 | Bytes | A hex dump, 16 bytes a row with their offset and the printable characters |
 | Table | Column names in the header colour, `▲` or `▼` after the sorted one; the cursor row in the cursor colour; a hit in the search colour |
-| Tree | Nodes with `▸` (closed) or `▾` (open), indented by level, columns on the right |
+| Tree | Nodes with `▸` (closed) or `▾` (open), indented by level, columns on the right. A preview may open nodes and move the cursor itself, when it opens or when you go to something it names (a BOM's *→ DSA*) |
 | Picture | Two pixels a cell in half blocks (`▀`); a picked part reversed, its tip under the picture |
 | Pager | `‹ Page 3 of 12 ›`, and the page itself under it |
 | Steps | Numbered steps, the current one marked |
-| Board | Squares or points with their labels; chess pieces as figurines, Go stones as `●` and `○`, draughts as `⛀` `⛂`; any other piece as its name; the cursor square reversed, a selected one in the cursor colour, where it can go with `·` |
+| Board | Squares or points with their labels; chess pieces as figurines, draughts as `⛀` `⛂`; a board of points that is no xiangqi board as a Go board (lines, star points `╋`, stones `●`); any other piece as its name; the cursor square reversed, a selected one in the cursor colour, where it can go with `·` |
 | Buttons | `[f] Flip` side by side, the key in brackets where it is free; one that cannot be used now is faint |
 | Choice | Its label and every option, the chosen one marked |
 | Tabs | The tab names on the first row, the shown one marked; **←** and **→** switch |
@@ -58,19 +59,20 @@ says how, in both apps.
 | Key | What it does |
 |---|---|
 | **Tab** / **Shift+Tab** | The next or the previous part |
-| **↑ ↓ ← →** | Move in the part: rows, nodes, squares, steps; in a tree **→** opens a node and **←** closes it or goes to its parent; in a pager **←** **→** turn the page |
-| **PgUp** / **PgDn** | A screen up or down (a page in a pager) |
+| **↑ ↓ ← →** | Move in the part: rows, nodes, squares, steps; in a tree **→** opens a node and **←** closes it or goes to its parent; in a pager **←** **→** turn the page; on a game's board **← →** step through the moves, **↑ ↓** go to another variation, **Home** and **End** to the start and the end |
+| **PgUp** / **PgDn** | A screen up or down (a page in a pager); not on a board |
 | **Home** / **End** | The first or the last |
-| **Enter** | Pick, or press the button under the cursor |
-| **S** | Sort a table or tree by the next column; again the other way |
-| **/** | Filter a table or text: type, then **Enter** |
-| **N** / **Shift+N** | The next or the previous row or line that matches |
+| **Enter** | Pick, or press the button under the cursor. Some previews also follow the cursor in a table or tree as it rests a moment (a BOM's or provenance's details) |
+| **Enter** on a line with parts to pick | Choose the first part (a log's value, a fold's **▸ +n**), shown underlined; **←** **→** choose another; **Enter** again picks it. The key line then says *Enter: Choose a part of the line to pick*. In the desktop app, click the part |
+| **S** | In a table or tree: sort by the next column; again the other way |
+| **/** | In a table that filters, or a text: filter, type, then **Enter** |
+| **N** / **Shift+N** | In a table that filters, or a text: the next or the previous row or line that matches |
 | **G** | In text: go to a line (its number is typed on the line above the key line) |
 | **L** | In text: line numbers on or off |
 | **W** | In text: wrap long lines on or off |
-| **P** | The file in your pager (`$PAGER`, else `less`), as the built-in viewer hands it over |
+| **P** | In text: the file in your pager (`$PAGER`, else `less`), as the built-in viewer hands it over |
 | **F4** | The file in your editor (the Edit key; **Shift+F4** the built-in editor); the preview is there again when it ends |
-| **Esc** | Close (on a question: answer none) |
+| **Esc** | Back, when one of the preview's buttons has **Esc** (a game's *Games*); else close (on a question: answer none) |
 | **F1** | *This preview*: these keys and the preview's buttons |
 | **Shift+F10** | The preview's buttons |
 | **F9** | The preview's buttons, then every command |
@@ -79,20 +81,34 @@ says how, in both apps.
 blocks keeps them. **P** and **F4** need the preview's file to be one on disk; otherwise the
 status line says the preview has none.
 
-These keys are the preview's own. A button may suggest a key of its own; it gets it only when
-the key is none of these and none of the app's own keys (**F1**, **F9**, **Shift+F10**, **F10**).
+**Tab**, **Shift+Tab**, **Enter**, **Backspace**, the arrows, **Home**, **End**, **Esc** and
+the function keys and the menu key are the preview's (or the app's) wherever the focus is.
+**S**, **/**, **N**, **G**, **L**, **W**, **P**, **PgUp** and **PgDn** are a part's only where
+it uses them, as the table above says: a button may have one of them too. Which one a press
+reaches depends on the part with the focus: the part, when it uses the key; else the button. So
+on a game, **S** saves the line and **PgDn** is the next game while the board has the focus, but
+**PgDn** goes a screen down while the moves have it. F1's *This preview* says so in a line of
+its own, and each button shows its key whichever part has the focus.
+
+**Esc** goes back instead of closing when one of the preview's buttons has it: a game's *Games*
+goes back to the table of games, and **Esc** on the table closes the preview. Only Coxswain's own
+previews may give a button **Esc**; in a plugin's preview **Esc** always closes, so no plugin
+can keep you in it.
 
 ## Buttons, the menus and F1
 
 A preview's buttons are in the preview itself, and in two menus while it is open, so none is
 reached only by a key:
 
-- **Shift+F10** lists them, each with its key, under the title *This preview*, then **G**,
-  **L** and **W** while a text has the focus, and **P** and **F4** when the file is on disk.
+- **Shift+F10** lists them, each with its key, under the title *This preview*.
 - **F9** lists them first, then every command.
 - **F1** opens *This preview*: the keys above under *Keys*, the buttons under *Buttons*, and
   *About previews in blocks*, which opens this feature in F1 → Features. **Enter** on a line
   runs it in the preview.
+
+A button may say what it does: in the desktop app as its tooltip, in the terminal app on the
+status line while the button has the cursor, and in both apps beside it in F1's *This
+preview*.
 
 A plugin's buttons carry its name first (*Rocket: Flip*), so one cannot pass for a command of
 Coxswain's own. A button that needs a line of text (go to a page, a new value) asks for it on
@@ -129,8 +145,10 @@ again* (**Enter**, or in **Shift+F10**).
 ## Desktop app and terminal app
 
 Both apps draw the same parts from the same preview, each in its own way: the desktop app with
-the mouse too, the terminal app with the keys above. Pictures are drawn in half blocks in the
-terminal app, so they are coarse there; sound, video, PDF pages and font samples play or show
+the mouse too, the terminal app with the keys above. Pictures are drawn with kitty's graphics
+protocol or sixel where the terminal shows pictures ([Which terminals show
+pictures](game-pieces.md#pictures-where-the-terminal-shows-them)), and in half blocks elsewhere, so they
+are coarse there; sound, video, PDF pages and font samples play or show
 in the desktop app only, and a web view (Netron, draw.io) is desktop only too. The keys, the
 texts and F1's entry are the same.
 
@@ -138,18 +156,20 @@ In the desktop app the preview stays in the preview pane:
 
 - **Click** into the preview to give it the keys; the part with the focus has a thin outline in
   the accent colour. **Esc** (when no question is open) gives the keys back to the panels and
-  leaves the pane open; the function keys work as everywhere.
+  leaves the pane open, or first goes back where a button has **Esc** (a game to its table);
+  the function keys work as everywhere.
 - **Click** a square, a point, a step or a marked part of a picture to pick it; a click on a row
   or a node puts the cursor there and a double click picks it; a column's heading sorts by it.
 - A question opens as a small menu at the thing picked; click an option, or press **Esc** for
   none.
 - A web address in a link is shown whole in a small box, *Open this address in your browser?*,
-  and opens only with **Open**; **Esc** or **Cancel** leaves it. The box shows the host in bold
-  on a line of its own, in ASCII (a look-alike letter shows as `xn--…`), and the address below
-  with every character that is not plain ASCII written as `%XX`, so no hidden or right-to-left
-  mark can change what you read; **Open** opens just that. A web link that cannot be
-  read, has a user name before the host (`https://bank.example@evil.example`), a host longer
-  than 253 characters or is longer than 2 KiB written so, does nothing.
+  and opens only with **Open**; **Esc** or **Cancel** leaves it. The box shows the host (for a
+  `mailto:` link, the recipients) in bold on a line of its own, in ASCII (a look-alike letter
+  shows as `xn--…`), and the address below with every character that is not plain ASCII
+  written as `%XX`, so no hidden or right-to-left mark can change what you read; **Open** opens
+  just that. A web link that cannot be read, has a user name before the host
+  (`https://bank.example@evil.example`), a host longer than 253 characters or is longer than
+  2 KiB written so, does nothing.
 - A preview from a plugin that stopped says *This preview stopped: …* with **Open again**.
 - **Shift+F10** and **F9** list the preview's buttons first, under *This preview*, while the
   preview has the focus; **F1** lists its keys and buttons under *This preview*.
@@ -169,9 +189,16 @@ carry its name. **F1** in the preview lists them with their keys, beside the pre
 
 #### Why does a button show no key?
 
-The key it suggests is taken: by the preview (**S**, **N**, **/**, **G**, **L**, **W**, **P**,
-the arrows, **Tab**, **Enter**, **Esc**) or by the app (the function keys). Press it from **Shift+F10**, **F9** or **F1** instead, or
-move to it with **Tab** and the arrows and press **Enter**.
+The key it suggests is one the preview keeps wherever the focus is (the arrows, **Tab**,
+**Enter**, **Home**, **End**, and **Esc** in a plugin's preview) or the app's (the function
+keys). Press it from **Shift+F10**, **F9** or **F1** instead, or move to it with **Tab** and the
+arrows and press **Enter**.
+
+#### Why does a button's key do something else?
+
+The part with the focus uses that key itself: **S** sorts a table, **N** finds the next match,
+**PgDn** goes a screen down in a list. Press **Tab** to a part that does not use it (a board,
+the buttons) and press the key again, or press the button from **Shift+F10**, **F9** or **F1**.
 
 #### Why does a picture look coarse in the terminal app?
 
@@ -184,4 +211,4 @@ No. Only the rows, lines, nodes or bytes on screen are asked for, with a screen'
 asked again only when you move past them or the preview sorts or filters.
 
 ---
-[← Previous: Safety, speed and limits](safety.md) · [Next: Files →](../files/README.md)
+[← Previous: Safety, speed and limits](safety.md) · [Next: Proposed changes →](proposed-edits.md)

@@ -60,7 +60,7 @@ said; the key line at the bottom lists the keys.
 | **Alt+L** | In a repository: [who changed each line](../panels/git-blame.md): commit, author and date before each line, **Alt+L** again puts it away |
 | **Alt+J** | In a repository: the [history of the function](../panels/git-line-history.md) at the line found or gone to (else at the top of the screen); **Esc** comes back |
 | **p** | Hand the file to your pager: `$PAGER`, else `less` (`more` on Windows) |
-| **h** | On a facts card (an old picture, a module, a [local model](../files/local-models.md#in-the-terminal-app), a neural network model): the file itself, a hex dump for a binary one; **Esc** comes back to the card |
+| **h** | On a facts card (an old picture, a module): the file itself, a hex dump for a binary one; **Esc** comes back to the card. A [local model](../files/local-models.md#in-the-terminal-app) or a [neural network model](../previews/neural-networks.md#using-it) opens in tabs instead, its bytes in the last one |
 | **F** | Follow the file as it is written; **E** stops following at the next error ([Logs](../previews/logs.md#following-a-log)) |
 | **&** | Keep only the lines with a text, or in a log with fields `name=value` ([Filtering](../previews/logs.md#filtering)) |
 | **e**, **c**, **z** | In a log: warnings and errors, then errors only; fields as columns; stack traces folded ([Logs](../previews/logs.md)) |
@@ -92,8 +92,9 @@ What it reads:
 - **Logs.** A log (by its name, or a format its first lines are in) is coloured by level
   instead of by a grammar, its stack traces fold under their line, and the title names its
   format. See [Logs: follow, filter, columns](../previews/logs.md).
-- **Binary files.** The desktop app's hex dump of the first 64 KB: offset, 16 bytes in hex, the
-  printable characters.
+- **Binary files.** A hex dump of the whole file, as in the desktop app: offset, 16 bytes in
+  hex, the printable characters, read 16 bytes a row wherever the screen is (**End** goes to the
+  file's last bytes).
 - **Languages.** The grammar comes from the table the desktop app uses
   ([Languages](../previews/text-and-code.md#languages)), from the grammars of syntect and
   two-face (about 200). COBOL, BASIC and Visual Basic, PowerShell, Prolog, Coq,
@@ -143,16 +144,18 @@ The desktop app has no terminal to lend, which is why its **F3** is the preview 
 **F4** wants a windowed editor. Both apps read the same `editor` key.
 
 The exceptions: **F3** on a CycloneDX BOM opens the terminal app's own
-[BOM viewer](../previews/bom.md), and **F3** on build provenance its
-[provenance viewer](../previews/provenance.md). **F3** (or `s`) in either shows the source in
-the built-in viewer (or in `viewer`'s program), and **Esc** there goes back to the BOM or the
+[BOM view](../previews/bom.md), and **F3** on build provenance its
+[provenance view](../previews/provenance.md), both [in blocks](../previews/blocks.md). **F3** in
+either shows the source in the built-in viewer (or in `viewer`'s program), and **Esc** there goes back to the BOM or the
 provenance; with the module *Cryptography bills of materials* or *Build provenance* off
 (Settings → [Modules](../customise/modules.md)) F3 shows the source straight away. **F3** on a chess, Go or draughts file (`.pgn`, `.pgn.gz`, `.pgn.zst`, `.epd`, `.fen`, `.sgf`,
 `.pdn`, `.kif`, `.kifu`, `.csa`, `.pbn`, a `.bin` Polyglot book, or a DhtmlXQ xiangqi game with no ending, `.che`, `.txt` or `.dhtmlxq`, or a dot in its name that starts no ending) opens its games, positions or book moves full screen
 ([Chess games](../previews/chess.md), [Go games](../previews/go.md),
 [Draughts games](../previews/draughts.md), [Xiangqi games](../previews/xiangqi.md), [Shogi games](../previews/shogi.md), [Bridge deals](../previews/bridge.md)), and on a neural network
-model (`.onnx`, `.tflite`, `.mlmodel`, `.keras`, a Keras `.h5`) its facts card: format, inputs
-and outputs with shapes, operators ([Neural network models](../previews/neural-networks.md)).
+model (`.onnx`, `.tflite`, `.mlmodel`, `.keras`, a Keras `.h5`) or a local model (`.gguf`,
+`.safetensors`, a model store's blob) its preview in tabs: the facts, the layers, the file
+itself ([Neural network models](../previews/neural-networks.md),
+[Your local models](../files/local-models.md#in-the-terminal-app)).
 **F3** on a MOBI, Kindle, FictionBook, LIT or Palm book shows its title, authors and text, made by
 calibre ([E-books](../previews/ebooks.md#in-the-terminal-app)).
 **F3** on a recording or video that has a [transcript](../search/transcripts.md) shows the

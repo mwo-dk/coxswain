@@ -14,7 +14,7 @@
   import Dialogs from "./Dialogs.svelte";
   import Duplicates from "./Duplicates.svelte";
   import Space from "./Space.svelte";
-  import { BomView, ProvenanceView, ChessView, GoView } from "./views.js";
+  import BlocksWindow from "./BlocksWindow.svelte";
   import Editor from "./Editor.svelte";
   import Compare from "./Compare.svelte";
   import Settings from "./Settings.svelte";
@@ -108,6 +108,11 @@
     return () => clearTimeout(timer);
   });
 
+  // The sealed views' self-check, only when the app runs it (gui/src-tauri/src/sealed_check.rs).
+  onMount(() => {
+    invoke("sealed_check").then((plan) => plan && import("./sealedCheck.js").then((m) => m.run(plan)));
+  });
+
   // Closing the window (its button, the window manager's key, Quit): unsaved text in the editor
   // or Compare is asked about first, that window's own question, and the app closes after Save or
   // Don't save; the session is written now, not 600 ms later. A picker just closes.
@@ -117,7 +122,7 @@
       try {
         const w = textWindowIn(ui.modal);
         if (w && ui.modal !== w) (ui.modal = w), await tick();
-        if (w?.dirty?.()) return void (w.tryClose(true), e.preventDefault());
+        if (w?.dirty?.()) return void (invoke("quit_asking"), w.tryClose(true), e.preventDefault());
         if (ready) await saveSession(snapshot());
       } catch (err) {
         // The window still closes: a failure here must not keep it open.
@@ -495,7 +500,7 @@
     drawio_export: () => makeExport(false),
     scan_viruses: () => scanViruses(),
     preview_with: () => previewWith(),
-    // The preview pane shows the log, following it (LogView reads `ui.followLog`).
+    // The preview pane shows the log, following it (Preview.svelte's door reads `ui.followLog`).
     follow_log: () => {
       const e = item(tab());
       if (!e || e.is_dir) return;
@@ -996,6 +1001,12 @@
   });
 
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  /** A preview's window (`blocks`: games, a BOM, provenance), shown, or kept under the Compare of a change it proposed. */
+  // The preview may take the window but the sidebar and 320 px for the panes (344 with padding and
+  // splitters), so a wide screen can show a page wide; the same room caps the shown width on resize.
+  const previewMax = () => Math.max(240, innerWidth - 344 - (ui.showSidebar ? Math.min(ui.sidebarW, innerWidth * 0.24) : 0));
+  const previewCap = $derived(`calc(100vw - 344px - ${ui.showSidebar ? `min(${ui.sidebarW}px, 24vw)` : "0px"})`);
+  const blocksModal = $derived(ui.modal?.kind === "blocks" ? ui.modal : ui.modal?.back?.kind === "blocks" ? ui.modal.back : null);
 </script>
 
 <svelte:window {onkeydown} oncontextmenucapture={(e) => Date.now() - menuKeyAt < 1000 && (e.preventDefault(), e.stopPropagation())} />
@@ -1017,8 +1028,8 @@
         {/if}
       </div>
       {#if ui.showPreview}
-        <Splitter onmove={(dx) => (ui.previewW = clamp(ui.previewW - dx, 240, 900))} />
-        <div class="side" style:width="min({ui.previewW}px, 60vw)">
+        <Splitter onmove={(dx) => (ui.previewW = clamp(Math.min(ui.previewW, previewMax()) - dx, 240, previewMax()))} />
+        <div class="side" style:width="max(240px, min({ui.previewW}px, {previewCap}))">
           <Preview {output} {notesFocus} onnotesfocused={() => (notesFocus = false)} onclearoutput={() => (output = null)} />
         </div>
       {/if}
@@ -1118,12 +1129,11 @@
 <Dialogs bind:this={dialogs} />
 {#if ui.modal?.kind === "dupes"}<Duplicates />{/if}
 {#if ui.modal?.kind === "space"}<Space />{/if}
-{#if ui.modal?.kind === "bom" && BomView}<BomView path={ui.modal.path} full />{/if}
-{#if ui.modal?.kind === "chess" && ChessView}<ChessView path={ui.modal.path} full />{/if}
+<!-- A preview's window of its own (games, a BOM, provenance). A games window stays open under
+     the difference a change it proposed shows (`back`), so its session hears Save or Discard. -->
+{#if blocksModal}{#key `${blocksModal.path}|${blocksModal.file ?? blocksModal.any ?? ""}|${blocksModal.state ?? ""}`}<BlocksWindow path={blocksModal.path} any={blocksModal.any} kind={blocksModal.file} at={blocksModal.state} />{/key}{/if}
 {#if ui.modal?.kind === "editor"}{#key ui.modal}<Editor />{/key}{/if}
 {#if ui.modal?.kind === "compare"}{#key ui.modal}<Compare />{/key}{/if}
-{#if ui.modal?.kind === "go" && GoView}<GoView path={ui.modal.path} full />{/if}
-{#if ui.modal?.kind === "provenance" && ProvenanceView}<ProvenanceView path={ui.modal.path} full />{/if}
 {#if ui.modal?.kind === "settings"}<Settings />{/if}
 {#if ui.modal?.kind === "setup"}<SetupSearch />{/if}
 {#if ui.modal?.kind === "guide"}<Guide />{/if}

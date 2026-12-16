@@ -236,9 +236,10 @@ pub const MAX_WHOLE: u64 = 64 * 1024 * 1024;
 pub fn reads(kind: &str) -> Read {
     match kind {
         "text" | "markdown" | "data" | "log" | "jsonl" | "bom" | "provenance" => Read::Stream,
-        // Documents, workbooks and notebooks: their page reader takes at most 25 MB (`renderers.js`);
-        // an old picture is decoded by the core (`pictures`).
-        "image" | "picture" | "pdf" | "audio" | "video" | "font" | "docx" | "sheet" | "notebook" | "parquet" => Read::Whole,
+        // Documents and notebooks: their page reader takes at most 25 MB (`docs-render.js`); an
+        // old picture is decoded by the core (`pictures`). Workbooks and CSV are read by the
+        // core's tables (`preview::tables`), from a copy.
+        "image" | "picture" | "pdf" | "audio" | "video" | "font" | "docx" | "notebook" | "parquet" => Read::Whole,
         _ => Read::Copy,
     }
 }

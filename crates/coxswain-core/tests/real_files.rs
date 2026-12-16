@@ -95,7 +95,13 @@ fn fetch(f: &Real) -> Option<PathBuf> {
 
 fn check_sheet(path: &Path, f: &Real, failed: &mut Vec<String>) {
     let started = Instant::now();
-    // The preview (facts::as_text) and the search store's text (extract::text_of).
+    // The preview's tables (`sheet::grid`, every sheet with its cells in place), the sheets'
+    // text, and the search store's text (extract::text_of).
+    let grid = coxswain_core::extract::sheet::grid(path);
+    let cells: usize = grid.as_ref().map_or(0, |g| g.sheets.iter().map(|s| s.cells.len()).sum());
+    if cells == 0 {
+        failed.push(format!("{}: the preview's tables have no cell", f.name));
+    }
     let preview = coxswain_core::extract::sheet::text(path, u64::MAX).unwrap_or_default();
     let size = std::fs::metadata(path).unwrap().len();
     let text = coxswain_core::extract::text_of(path, size, u64::MAX).unwrap_or_default();
@@ -109,6 +115,9 @@ fn check_sheet(path: &Path, f: &Real, failed: &mut Vec<String>) {
         started.elapsed().as_secs_f64()
     );
     for want in f.has {
+        if !grid.as_ref().is_some_and(|g| g.sheets.iter().any(|s| s.name.contains(want) || s.cells.iter().any(|c| c.2.contains(want)))) {
+            failed.push(format!("{}: the preview's tables lack {want:?}", f.name));
+        }
         if !preview.contains(want) {
             failed.push(format!("{}: preview lacks {want:?}", f.name));
         }

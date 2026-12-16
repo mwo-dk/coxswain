@@ -48,7 +48,7 @@ folders, shows git (and Jujutsu and Mercurial) in every panel, and keeps everyth
 
 | | |
 |---|---|
-| ![The terminal app: two blue panels, git status on the left](docs/screenshots/tui-panels.png) | ![The desktop app in Cyber, its default theme: a green phosphor terminal with two panes, git status, colour tags and the F-key bar](docs/screenshots/gui-details.png) |
+| ![The terminal app: two blue panels, git status on the left](docs/screenshots/tui-panels.png) | ![The desktop app in Cyber, a green phosphor terminal with two panes, git status, colour tags and the F-key bar](docs/screenshots/gui-details.png) |
 | [The terminal app](docs/reference/terminal-app.md) | [The desktop app in Cyber](docs/customise/themes.md) |
 | ![The preview pane: Markdown with a Mermaid diagram and math, a notebook, a spreadsheet, a Word document and a font](docs/screenshots/gui-previews.png) | ![A tar.gz archive open like a folder](docs/screenshots/gui-archive.png) |
 | [The preview pane](docs/previews/README.md) | [Archives as folders](docs/files/archives.md) |
@@ -56,6 +56,9 @@ folders, shows git (and Jujutsu and Mercurial) in every panel, and keeps everyth
 | [Chess games](docs/previews/chess.md) | [Chess in the terminal app](docs/previews/chess.md#a-game-on-the-board) |
 | ![Space in the desktop app: the demo home as a treemap, videos, the virtual machine, music and photos as coloured rectangles inside their folders, the bytes by type beside it](docs/screenshots/space.png) | ![Space in the terminal app: the same treemap in flat coloured cells with darker edges, folder names on their title rows, the bytes by type on the right](docs/screenshots/tui-space.png) |
 | [Space: where the space goes](docs/panels/space.md) | [Space in the terminal app](docs/panels/space.md#in-the-terminal-app) |
+
+<!-- screenshot: gui-chess.png: the Opera Game at 15.Bxd7+ in the desktop app's games window in blocks (Cyber): the board, the heading, the moves and the move tree with a variation in brackets -->
+<!-- screenshot: tui-chess.png: the terminal app (Classic blue) with the Opera Game full screen in blocks: the board with figurines, the heading, the moves, the move tree, the buttons with their keys -->
 
 ## Smart search: names, words, meaning and answers
 

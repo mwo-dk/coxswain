@@ -33,12 +33,13 @@ and in the terminal app in **Properties** (**Alt+Enter**) and **F3**.
    the message or the table, and the facts under it.
 3. Terminal app: press **Alt+Enter** for **Properties**, which lists the facts, or **F3**, which
    shows them (and a module's sample names, a message's text) in its built-in viewer; **h**
-   there shows the file itself.
+   there shows the file itself. A comic's **F3** shows it page by page, and a mailbox's its
+   messages as a tree, full screen ([Comics](#comics)).
 4. A mailbox or a comic: **Enter** opens it like a folder, in both apps.
 
 | Key | Desktop app | Terminal app |
 |---|---|---|
-| **Space** / **F3** | Shows or hides the preview | **F3**: the facts, a table or a message as text in the built-in viewer |
+| **Space** / **F3** | Shows or hides the preview | **F3**: the facts, a table or a message as text in the built-in viewer; a comic page by page, a mailbox's messages as a tree |
 | **Alt+Enter** | **Properties**, with the facts | The same |
 | **Enter** | A `.mbox` or `.cbz` opens like a folder; anything else opens in its program | The same |
 | **F5** | Copies a message or a page out of the mailbox or comic | The same |
@@ -53,10 +54,10 @@ and in the terminal app in **Properties** (**Alt+Enter**) and **F3**.
 | Amiga IFF `.iff` `.lbm` `.ilbm` | The picture (ILBM with HAM6, HAM8 and Extra Half-Brite, and Deluxe Paint's PBM) | Format, size in pixels, colours |
 | PCX `.pcx`, X11 `.xpm` `.xbm` | The picture | Format, size in pixels, colours |
 | Photoshop `.psd` `.psb` | The flattened picture | Format, size in pixels, colour mode, layers |
-| Comics `.cbz` | One page at a time, with ‹ and › | Pages |
-| Mailboxes `.mbox` | Its messages, listed | Messages |
+| Comics `.cbz` | One page at a time, *‹ Page 1 of 24 ›* (in the terminal app too) | Pages |
+| Mailboxes `.mbox` | Its messages, as a tree (in the terminal app too) | Messages |
 | Outlook `.msg` | Subject, from, to, date, attachments and the text | – |
-| dBase `.dbf` | Its fields and first 200 records as a table | Format, rows, fields, code page, last changed |
+| dBase `.dbf` | Every record as a table, sorted and filtered, and its fields under **Schema** | Format, rows, fields, code page, last changed |
 | Tracker music `.mod` `.xm` `.s3m` `.it` | The instrument and sample names | Format, title, channels, patterns, instruments, samples, length, made with |
 
 A `.hdr` that is another program's header (ENVI, Analyze) and a `.mod` that is Modula-2 or a
@@ -88,15 +89,22 @@ Pictures of more than 64 million pixels, and files over 256 MB, say *too large t
 
 ## Comics
 
-A `.cbz` is a zip of pictures. The preview shows its first page, *Page 1 of 24* above it with
-**‹** and **›**, and under it *Enter opens it like a folder: copy its pages out to the other
-panel.* The pages are its pictures in the order of their names (`2.jpg` before `10.jpg`), and
-each is read out of the comic into memory when it is shown, with no copy on the disk (a page
-that cannot be read so, a locked one or one over 64 MB, is copied out as before). **Enter** opens it like any zip
+A `.cbz` is a zip of pictures. The preview shows it page by page, in [blocks](blocks.md), in
+both apps: *‹ Page 1 of 24 ›* above the page; **→** or **PgDn** turns to the next page,
+**←** or **PgUp** to the one before, **Home** and **End** to the first and the last (the
+desktop app also has the **‹** and **›** buttons). The terminal app draws the page in half
+blocks, two pixels a cell. The pages are its pictures in the order of their names (`2.jpg`
+before `10.jpg`), and each is read out of the comic into memory when it is shown, with no copy
+on the disk; a page over 32 MB is made a smaller PNG (4,096 pixels a side at most), one over
+64 MB or 16,384 pixels a side says it is too large, and a locked one says *This file is locked
+with a password.* with the button *Enter the password*. The status line says *Enter opens it
+like a folder: copy its pages out to the other panel.* PNG, JPEG, GIF and WebP pages
+are shown as they are; a page in another kind of picture (TIFF, BMP and the other old formats) is
+made a PNG first. **Enter** opens it like any zip
 ([Archives as folders](../files/archives.md)): **F5** copies pages out, and pages copied in are
 added. A `.cbr` (RAR) opens like a disk image, with 7-Zip ([Disk images](../files/disk-images.md)).
 
-![The desktop app with rocket-comic.cbz under the cursor: the preview pane shows Page 2 of 3 between the ‹ and › buttons, the comic's second page under it, and the line Enter opens it like a folder](../screenshots/gui-comic.png)
+![The desktop app with rocket-comic.cbz under the cursor: the preview pane shows Page 2 of 3 between its page buttons, the comic's second page under it, and Pages 3 below](../screenshots/gui-comic.png)
 
 ## Mailboxes
 
@@ -107,9 +115,8 @@ preview shows the message under the cursor as any `.eml` ([Documents](documents.
 **F5** copies messages out (one `.eml` each), and **Ctrl+E** on the mailbox unpacks all of them
 into a folder. Nothing is ever written into it: the panel's title says *[Read-only]*, and a
 copy into it says *Read-only: Coxswain never writes into a disk image, a CHM help file, a CBR
-comic, a mailbox or a container image. Copy its files out instead.* The preview of the mailbox itself lists its
-messages, under *Enter opens it like a folder, read-only: copy files out of it to the other
-panel.*
+comic, a mailbox or a container image. Copy its files out instead.* The preview of the mailbox itself shows its
+messages as a tree, as an archive's ([Archives](media.md#archives)).
 
 ## Outlook messages
 
@@ -121,14 +128,15 @@ Attachments are listed, not opened: save them from Outlook, or open the message 
 ## dBase tables
 
 A `.dbf` (dBase, FoxPro, Clipper, and the attributes of a shapefile) shows as a database does
-([Data](data.md#formats)): its name, the record count, its fields (`NAME C(20), MASS N(8,2),
-LAUNCHED D(8)`) and the first 200 records, records marked deleted left out. Dates show as
+([Data](data.md#tables-every-row)), in both apps: a tab with every record, records marked deleted
+left out, to scroll, sort and filter, and **Schema** with its fields' types and lengths
+(`NAME C(20)`, `MASS N(8,2)`, `LAUNCHED D(8)`). Dates show as
 `1969-07-16`, yes/no fields as ✓ and ✗, memo fields as *(memo)* (their `.dbt` or `.fpt` file
 is not read). The text is read in the code page the table names: DOS 437 and 850, Windows 1250
 to 1256, and the Asian ones; a shapefile's `.cpg` beside it wins. In the terminal app **F3**
-shows the fields and the first 20 records as a table.
+opens it full screen.
 
-![The desktop app with fleet.dbf under the cursor: the preview pane shows the table fleet with 4 rows, its fields NAME C(12), MASS N(8,2), LAUNCHED D(8), FLOWN L(1), and the records Vostok 1, Mercury, Gemini, Apollo 11 with their dates and ticks](../screenshots/gui-dbf.png)
+![The desktop app with fleet.dbf under the cursor: the preview pane says dBase, with the tabs fleet · 4 and Schema, a Filter line, and the table NAME, MASS, LAUNCHED, FLOWN with Vostok 1, Mercury, Gemini and Apollo 11, their dates and ticks](../screenshots/gui-dbf.png), MASS N(8,2), LAUNCHED D(8), FLOWN L(1), and the records Vostok 1, Mercury, Gemini, Apollo 11 with their dates and ticks](../screenshots/gui-dbf.png)
 
 ## Tracker music
 
@@ -150,11 +158,17 @@ These two readers are new, so the [search store](../search/settings.md) reads ev
 
 ## In the terminal app
 
-A terminal has only character cells, so no picture is drawn. **Properties** (**Alt+Enter**)
-lists the facts of every kind above, and **F3** shows them in the built-in viewer, titled with
-the file's name and its format (*boing.iff · Amiga IFF ILBM*): a picture's facts with *A terminal
-cannot draw it: the desktop app's preview shows the picture.*, a module's facts and sample
-names, an Outlook message's headers, attachments and text, a dBase table's fields and records.
+![The terminal app with boing.iff full screen after F3: its facts (Format Amiga IFF ILBM, Size in pixels 320 × 200, Colours 32 colours from a palette) above the picture drawn in half blocks, the key line at the bottom](../screenshots/tui-old-picture.png)
+
+**F3** on an old picture opens it full screen in the [preview blocks](blocks.md): its facts
+(format, size, colours, pages, layers) above the picture, drawn with kitty's graphics protocol
+or sixel where the terminal shows pictures, in half blocks (▀) elsewhere. A TIFF of several
+pages turns them with **←** and **→** (*Page 2 of 5* above the picture), **Home** and **End**.
+**F3** on a tracker module shows its facts and a table of its samples' names (**↑**, **↓**,
+**Page Up**, **Page Down**). **Tab** moves between the parts, **Esc** closes. **Properties**
+(**Alt+Enter**) lists the facts of every kind above, and **F3** on an Outlook message or a dBase
+table shows them in the built-in viewer: a message's headers, attachments and text, a table's
+fields and records.
 **Enter** opens a mailbox or a comic like a folder, as in the desktop app, and opens any other
 file in its program.
 
@@ -164,11 +178,13 @@ None. Everything here is built in and always on.
 
 ## Questions
 
-#### Why does the terminal app not show the picture?
+#### Why is the picture coarse in the terminal app?
 
-A terminal has only character cells. **Alt+Enter** (Properties) and **F3** say what the
-picture is: its format, size in pixels, colours, pages and layers. The desktop app's preview
-draws it.
+A terminal that does not show pictures gets the picture in half blocks: two pixels a character
+cell. In kitty, Ghostty, foot, WezTerm, xterm with sixel or Windows Terminal 1.22 or later
+**F3** draws the picture itself ([Which terminals show
+pictures](game-pieces.md#pictures-where-the-terminal-shows-them)). Either way it is made no larger than
+2,048 pixels a side, as in the desktop app.
 
 #### How do I read one message of a mailbox?
 

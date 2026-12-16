@@ -163,7 +163,7 @@ install gdal-bin), or run it in a container: …*. A GPX file's map and facts wo
 
 | Where | Desktop app | Terminal app |
 |---|---|---|
-| The preview of geodata | The engine buttons (`gdalinfo`, *container*), the map, **Convert geodata**, the facts; **Map** / **Source** for GeoJSON, KML and GPX | **Alt+Enter** lists the facts |
+| The preview of geodata | The *Render with* list (`gdalinfo`, *container*), the map, **Convert geodata**, the facts; **Map** / **Source** for GeoJSON, KML and GPX | **F3**: the facts, the map, the *Source* or *Bytes* tab; **Alt+Enter** lists the facts |
 | A GeoTIFF | Its picture (or GDAL's map of heights), **Convert geodata**, its photo facts and GDAL's | **Alt+Enter**: the same facts |
 | First run of the container | *Pulling ghcr.io/osgeo/gdal:alpine-small-3.13.3…* with podman's progress line | The same, for a conversion |
 | The status line | *Shift+F10 / Menu on geodata: convert it to GeoPackage, GeoJSON, a shapefile, KML or GPX*, a few times | The same hint |
@@ -188,8 +188,12 @@ conversions, `~/.cache/coxswain/geo/` for the facts), removed when each run ends
 ## In the terminal app
 
 The same *Convert geodata*, menu and question, as dialogs, and the facts in **Properties**
-(**Alt+Enter**), by an installed GDAL or its pulled image. A terminal has no pictures, so there
-is no map: open the file in the desktop app, or convert it to GeoJSON and read it with **F3**.
+(**Alt+Enter**), by an installed GDAL or its pulled image. **F3** on geodata opens it full screen
+in the [preview blocks](blocks.md): its facts, the *Render with* list, and GDAL's map as a
+picture (kitty's or sixel pictures where the terminal shows them, half blocks elsewhere), made
+as in the desktop app; **Render**, **Pull its image** and **Try again** are buttons, in
+**Shift+F10** and **F9** too. A second tab, *Source*, shows the file's text (GeoJSON, KML), or
+*Bytes* its bytes in hex (a shapefile, a GeoPackage).
 
 ## Questions
 
@@ -240,8 +244,13 @@ this: it needs GDAL 3.7 or newer.* Upgrade GDAL, or install podman.
 
 #### Can I see the map in the terminal app?
 
-No: a terminal shows text. **Properties** (**Alt+Enter**) gives the facts, a GPX file's track
-length and time too, and *Convert geodata* works the same as in the desktop app.
+![The terminal app with range-walk.gpx full screen after F3: the tabs Map and Source, its facts (format, tracks, track length 6.1 km, start, time taken, waypoints) above the map's loop drawn in half blocks](../screenshots/tui-gpx-map.png)
+
+A GPX file's, yes: **F3** opens its facts (track length, time, waypoints) and its map full
+screen, drawn with kitty's graphics protocol or sixel where the terminal shows pictures, in
+half blocks elsewhere; **Esc** closes it. The other kinds' maps need GDAL, which only the
+desktop app's preview runs. **Properties** (**Alt+Enter**) gives their facts, and *Convert
+geodata* works the same as in the desktop app.
 
 ---
 [← Previous: LaTeX projects](latex.md) · [Next: OpenSCAD models →](openscad.md)

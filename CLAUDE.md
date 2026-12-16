@@ -61,8 +61,9 @@ These rules hold for every contributor and every Claude session in this reposito
   row ends with ` <!-- feature -->` after its last `|`; a fix's has nothing there.
 - **A release is a pull request of its own,** small and holding nothing else, on the branch
   `release/X.Y.Z`, titled `Release X.Y.Z`. `packaging/release-pr.py` makes it: it bumps the
-  version (minor when any waiting row is marked a feature, patch otherwise; a major release, for
-  breaking config or key changes, is bumped by hand) in `[workspace.package]` and in the
+  version (major when a waiting row ends with ` <!-- major -->`, for a break in config, keys or
+  the plugin and crate APIs, the owner's decision only; else minor when any is marked a feature,
+  patch otherwise) in `[workspace.package]` and in the
   `coxswain-core` line under `[workspace.dependencies]` (`=X.Y.Z`, the same), updates
   `Cargo.lock` with it, moves every `changelog.d/` row into one row for the new version in
   `docs/changelog.md` (version, date, the rows' texts and docs links joined, features first) and

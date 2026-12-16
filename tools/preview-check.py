@@ -10,6 +10,7 @@ WebKit's inspector. Linux only.
     cd gui && npm run build && cd .. && cargo build --release -p coxswain-gui
     uv run tools/preview-check.py            # every kind
     uv run tools/preview-check.py tex md     # some
+    PREVIEW_CHECK_SLOT=7 uv run tools/preview-check.py   # beside another checkout's run
 
 With --terminal, the terminal app's F3 on each kind instead (`TERMINAL`), in a tmux server of its
 own (nothing appears on screen), read from the screen tmux keeps; a preview in blocks is checked
@@ -30,7 +31,12 @@ import websockets
 REPO = Path(__file__).resolve().parent.parent
 APP = REPO / "target/release/coxswain-gui"
 TUI = REPO / "target/release/coxswain"
-PORT, DISPLAY, INSPECTOR = 8095, ":15", 9395
+# PREVIEW_CHECK_SLOT=n moves the display and ports by n, so runs from several checkouts do not meet.
+SLOT = os.environ.get("PREVIEW_CHECK_SLOT") or "0"
+if not SLOT.isdigit() or int(SLOT) > 1000:
+    sys.exit(f"PREVIEW_CHECK_SLOT={SLOT}: a whole number from 0 to 1000")
+SLOT = int(SLOT)
+PORT, DISPLAY, INSPECTOR = 8095 + SLOT, f":{15 + SLOT}", 9395 + SLOT
 # Broadway has no screen resolution, which WebKitGTK turns into a negative page size (nothing
 # that needs one, such as a draw.io diagram, is drawn). As in docs/screenshots/cap.py, the app
 # alone is told 96 dpi.
@@ -95,12 +101,20 @@ def files(d):
     (d / "dist").mkdir()
     (d / "dist/rocket-1.4.0.tar.gz").write_text("foo")
     shutil.copy(REPO / "crates/coxswain-core/src/provenance/testdata/made/statement-v1.json", d / "k.provenance.json")
+    # A CBOM, in blocks (#1358).
+    shutil.copy(REPO / "crates/coxswain-core/src/bom/testdata/cbomkit/keycloak.cdx.json", d / "ka.cdx.json")
     (d / "m.drawio").write_text('<mxfile><diagram id="a" name="Page-1"><mxGraphModel math="1"><root><mxCell id="0"/><mxCell id="1" parent="0"/>'
                                 '<mxCell id="2" value="Lift-off $$x^2$$" vertex="1" parent="1"><mxGeometry x="20" y="20" width="120" height="60" as="geometry"/></mxCell>'
                                 '</root></mxGraphModel></diagram></mxfile>')
     (d / "l.md").write_text("# Orbit\n\nEnergy: $E = mc^2$\n\n$$\\int_0^1 x\\,dx$$\n")
     # AsciiDoc with a Mermaid block, drawn in the app; a .drawio.svg with two pages in it, as tabs.
     (d / "aa.adoc").write_text("= Guide\n\n[mermaid]\n----\nflowchart LR\n  A[Fuel] --> B[Orbit]\n----\n")
+    # Calendars, contacts, mail, data trees and a notebook, on the preview blocks.
+    (d / "ad.json").write_text('{"rocket": {"name": "Ada", "stages": [1, 2]}}')
+    (d / "ae.ics").write_text("BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:Launch window\nDTSTART:20261201T100000Z\nEND:VEVENT\nEND:VCALENDAR\n")
+    (d / "af.eml").write_text("Subject: Go for launch\nFrom: ada@example.org\nTo: crew@example.org\n\nAll systems nominal.\n")
+    (d / "ag.yaml").write_text("rocket:\n  name: Ada\n  stages: [1, 2]\n")
+    (d / "ah.ipynb").write_text('{"cells":[{"cell_type":"markdown","source":["# Telemetry"]}],"metadata":{},"nbformat":4,"nbformat_minor":5}')
     from html import escape
     cell = '<mxCell id="2" value="{}" vertex="1" parent="1"><mxGeometry x="20" y="20" width="120" height="60" as="geometry"/></mxCell>'
     page = lambda name, label: f'<diagram id="{name}" name="{name}"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>' + cell.format(label) + "</root></mxGraphModel></diagram>"
@@ -119,6 +133,9 @@ def files(d):
     old.dbf(d / "s.dbf")
     old.module(d / "t.mod")
     old.mailbox(d / "u.mbox")
+    # An archive: its tree in blocks (`preview::archive`).
+    with zipfile.ZipFile(d / "xa.zip", "w") as z:
+        z.writestr("launch/checklist.txt", "fuel, valves, go\n")
     # A TIFF of two pages of 2×1 grey pixels.
     def page(at, nxt, v):
         entries = [(256, 3, 1, 2), (257, 3, 1, 1), (258, 3, 1, 8), (259, 3, 1, 1), (262, 3, 1, 1), (273, 4, 1, at + 2 + 8 * 12 + 4), (278, 3, 1, 1), (279, 4, 1, 2)]
@@ -140,67 +157,94 @@ def files(d):
     media = {}
     if shutil.which("ffmpeg") and run("ffmpeg", "-f", "lavfi", "-i", "testsrc2=d=2:s=320x240", "-c:v", "mpeg4", "w.avi"):
         # ffmpeg's frame of it, installed or in its container.
-        media["avi"] = ("w.avi", ".media img", "", 30)
+        media["avi"] = ("w.avi", ".blocks .pic img", "", 30)
+    # A video the web view plays, with ffmpeg's frame as its poster; a song with its waveform.
+    if shutil.which("ffmpeg") and run("ffmpeg", "-f", "lavfi", "-i", "testsrc2=d=2:s=320x240", "-pix_fmt", "yuv420p", "wa.webm"):
+        # Without GStreamer's good plugins, the line that says so in place of the player.
+        media["webm"] = ("wa.webm", ".blocks video[poster], .blocks p.more", "", 30)
+    if shutil.which("ffmpeg") and run("ffmpeg", "-f", "lavfi", "-i", "sine=d=2", "wb.wav"):
+        media["wav"] = ("wb.wav", ".blocks .pic img", "", 30)
     if shutil.which("magick") and run("magick", "-size", "64x48", "plasma:", "x.heic"):
-        media["heic"] = ("x.heic", ".media img", "", 30)
+        media["heic"] = ("x.heic", ".blocks .pic img", "", 30)
     # Geodata: a GPX walk, drawn by the core; a GeoJSON, drawn by an installed GDAL, else the note
     # that says what is missing (its container is never pulled without a click).
     (d / "y.gpx").write_text('<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg><trkpt lat="55.0" lon="12.0"/><trkpt lat="55.1" lon="12.2"/></trkseg></trk></gpx>')
     (d / "z.geojson").write_text('{"type":"FeatureCollection","features":[{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":[[12,55],[12.2,55.1]]}}]}')
-    media["gpx"] = ("y.gpx", ".media img", "", 10)
-    media["geojson"] = ("z.geojson", ".media img" if shutil.which("gdalinfo") else "p.more", "", 30)
+    media["gpx"] = ("y.gpx", ".pic img", "", 10)
+    media["geojson"] = ("z.geojson", ".pic img" if shutil.which("gdalinfo") else ".blocks p", "", 30)
     # An OpenSCAD model: drawn from an installed OpenSCAD's STL, else the note.
     (d / "za.scad").write_text("difference() { cube(20, center = true); sphere(13); }\n")
-    media["scad"] = ("za.scad", ".media img" if shutil.which("openscad") else "p.more", "", 60)
+    media["scad"] = ("za.scad", ".blocks .pic img" if shutil.which("openscad") else ".blocks p", "", 60)
     # A KiCad board with nothing on it but its outline: a PDF by an installed kicad-cli, else the note.
     (d / "zb.kicad_pcb").write_text('(kicad_pcb (version 20241229) (generator "check") (general (thickness 1.6)) (paper "A5") (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user)) (net 0 "") (gr_rect (start 0 0) (end 20 10) (stroke (width 0.1) (type default)) (fill no) (layer "Edge.Cuts")))\n')
-    media["kicad"] = ("zb.kicad_pcb", "iframe" if shutil.which("kicad-cli") else "p.more", "", 60)
+    media["kicad"] = ("zb.kicad_pcb", ".blocks iframe" if shutil.which("kicad-cli") else ".blocks p", "", 60)
     # Logs: a log coloured by level with its trace folded, JSON Lines in columns, and a text too
-    # big to read whole, all in the log view a screen at a time.
+    # big to read whole, all on the preview blocks' text block, a screen at a time.
     (d / "zc.log").write_text("2026-10-26 10:00:00 INFO countdown\n2026-10-26 10:00:01 ERROR valve stuck\n\tat rocket.Valve.open(Valve.java:12)\n")
     (d / "zd.jsonl").write_text('{"level":"info","msg":"start","user":"ada"}\n{"level":"error","msg":"lost","user":"bob"}\n')
+    (d / "zf.csv").write_text("name;n\nTern;1\nKite;2\n")
     (d / "ze.txt").write_text("".join(f"line {i} of the big text\n" for i in range(40_000)))
+    # Games: a PGN of two games and a bridge deal, on the preview blocks: the table of games.
+    (d / "zf.pgn").write_text('[Event "Paris"]\n[White "Morphy"]\n[Black "Duke Karl"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 d6 1-0\n\n[Event "Club"]\n[White "Ann"]\n[Black "Bob"]\n[Result "0-1"]\n\n1. d4 d5 0-1\n')
+    (d / "zg.pbn").write_text('[Event "Club pairs"]\n[Board "1"]\n[Dealer "N"]\n[Vulnerable "None"]\n[Deal "N:AKQ.JT9.876.5432 JT9.876.5432.AKQ 876.5432.AKQ.JT9 5432.AKQ.JT9.876"]\n[Contract "3NT"]\n[Declarer "S"]\n[Result "9"]\n')
+    # A Go game: one game, so it opens on its board, drawn as a Go board (`preview::go`).
+    (d / "zh.sgf").write_text("(;SZ[9]PB[Kim]PW[Lee]KM[6.5];B[ee];W[ec])")
     return media | {
-        "log": ("zc.log", ".logview .row.lv-error", "valve stuck", 10),
-        "jsonl": ("zd.jsonl", ".logview .row .cell", "bob", 10),
-        "big_text": ("ze.txt", ".logview .row", "line 0 of the big text", 10),
-        "md": ("a.md", "article h1", "Rocket", 10),
+        "log": ("zc.log", ".blk.text .line .r-error", "valve stuck", 10),
+        "jsonl": ("zd.jsonl", ".blk.text .line .pick", "bob", 10),
+        "big_text": ("ze.txt", ".blk.text .line", "line 0 of the big text", 10),
+        "pgn": ("zf.pgn", ".blk.table", "Morphy", 10),
+        "pbn": ("zg.pbn", ".blk.table", "3NT", 10),
+        "sgf": ("zh.sgf", ".grid.go .glabel", "J", 10),
+        # Rendered documents: drawn in the sealed documents' viewer, which says so by message.
+        "md": ("a.md", ".docs[data-shown]", "", 20),
         "parquet": ("b.parquet", "table td", "Aalborg", 10),
-        "db": ("c.db", "table.db", "launch", 10),
+        # Tables on the preview blocks: every row by range (`preview::tables`).
+        "db": ("c.db", ".blk.table .cell", "Tern", 10),
+        "csv": ("zf.csv", ".blk.table .cell", "Tern", 10),
         # A first build may fetch packages (tectonic); a second look is from the cache.
-        "tex": ("d.tex", "iframe", "", 300),
-        "pdf": ("e.pdf", "iframe", "", 10),
-        "docx": ("f.docx", "article p", "Rocket report", 10),
-        "xlsx": ("g.xlsx", "table td", "Tern", 10),
-        "png": ("h.png", "img", "", 10),
-        "mmd": ("i.mmd", "svg", "Lift-off", 20),
-        "dot": ("ia.dot", ".diagram svg", "Ignition", 20),
-        "html": ("j.html", "iframe.page", "", 10),
-        "math": ("l.md", "article .katex-display", "", 10),
+        "tex": ("d.tex", ".blocks iframe", "", 300),
+        "pdf": ("e.pdf", ".blocks iframe.pdf", "", 10),
+        "docx": ("f.docx", ".docs[data-shown]", "", 20),
+        "xlsx": ("g.xlsx", ".blk.table .cell", "Tern", 10),
+        "png": ("h.png", ".pic img", "", 10),
+        "mmd": ("i.mmd", ".docs[data-shown]", "", 20),
+        "dot": ("ia.dot", ".docs[data-shown]", "", 20),
+        "html": ("j.html", ".docs[data-shown]", "", 20),
+        "math": ("l.md", ".docs[data-shown]", "", 20),
         # With maths, which draw.io's viewer cannot load here: the diagram must still show.
-        "drawio": ("m.drawio", ".drawio svg", "Lift-off", 20),
-        "adoc": ("aa.adoc", "article .diagram svg", "Orbit", 20),
+        "drawio": ("m.drawio", ".drawio[data-shown]", "", 20),
+        "adoc": ("aa.adoc", ".docs[data-shown]", "", 20),
+        "ipynb": ("ah.ipynb", ".docs[data-shown]", "", 20),
+        "json": ("ad.json", ".blocks", "rocket", 10),
+        "yaml": ("ag.yaml", ".blocks", "rocket", 10),
+        "ics": ("ae.ics", ".blocks", "Launch window", 10),
+        "eml": ("af.eml", ".blocks", "Go for launch", 10),
         # The diagram inside a picture, its pages as tabs.
-        "drawio_svg": ("ab.drawio.svg", ".drawio svg", "Booster", 20),
+        "drawio_svg": ("ab.drawio.svg", ".drawio[data-shown]", "", 20),
         "drawio_tabs": ("ab.drawio.svg", ".drawio-tabs button", "Second", 20),
-        "provenance": ("k.provenance.json", ".prov .flow", "matches the file here", 10),
+        "provenance": ("k.provenance.json", ".blocks .blk.table", "matches the file here", 10),
+        "bom": ("ka.cdx.json", ".blocks .blk.tree", "keycloak", 10),
         # A PDF without text: the line that offers Make PDF searchable.
         "scan": ("n.pdf", "p.more", "looks like a scan", 10),
         # Ghostscript, installed (as on the machines this runs on) or in a container.
-        "ps": ("o.ps", "iframe", "", 20),
+        "ps": ("o.ps", ".blocks iframe", "", 20),
         # No d2 here and Kroki's image not pulled: its note (the first pull, or what is missing).
-        "d2": ("p.d2", "p.more", "", 10),
-        # Old pictures and files: drawn as a PNG by the core, a comic's page, a dBase table,
-        # tracker music's sample names, a mailbox's messages, a TIFF's pages.
-        "iff": ("q.iff", ".media img", "", 10),
-        "cbz": ("r.cbz", ".media img", "", 10),
-        "dbf": ("s.dbf", "table.db", "Vostok", 10),
-        "mod": ("t.mod", "ul.archive", "greetings to the crew", 10),
-        "mbox": ("u.mbox", "ul.archive", "Go for launch", 10),
-        "tif": ("v.tif", ".pager", "2", 10),
-        # An e-book, with e-books off (as by default): where to turn calibre on.
-        "fb2": ("w.fb2", "p.more", "E-books", 10),
-        # Models: the core's facts, and Netron's graph drawn in its sandboxed frame (it says so
+        "d2": ("p.d2", ".blocks p", "", 10),
+        # Old pictures and files: tiles the core makes (preview blocks); in blocks
+        # (`preview::archive`) a comic's page a picture tile, an archive and a mailbox a tree; a
+        # dBase table, tracker music's sample names, a TIFF's pages.
+        "iff": ("q.iff", ".pic img.tile", "", 10),
+        "cbz": ("r.cbz", "img.tile", "", 10),
+        "zip": ("xa.zip", ".trow", "launch", 10),
+        "dbf": ("s.dbf", ".blk.table .cell", "Vostok", 10),
+        "mod": ("t.mod", ".lines .cell", "greetings to the crew", 10),
+        "mbox": ("u.mbox", ".trow", "Go for launch", 10),
+        "tif": ("v.tif", ".steps span", "2", 10),
+        # An e-book: calibre's picture of it, else what would show it (its image is never pulled
+        # without a click).
+        "fb2": ("w.fb2", ".blocks p", "ebook-convert", 10),
+        # Models (`preview::Models`): the core's facts, and Netron's graph drawn as the session's web view (it says so
         # by message once it is drawn).
         "onnx_facts": ("rocket-vision.onnx", "dl.facts dd", "float32[batch,3,32,32]", 10),
         "onnx": ("rocket-vision.onnx", ".netron[data-shown]", "", 30),
@@ -208,7 +252,7 @@ def files(d):
         "mlmodel": ("Thrust.mlmodel", ".netron[data-shown]", "", 30),
         "mlpackage": ("Thrust.mlpackage", ".netron[data-shown]", "", 30),
         "keras": ("lander.keras", ".netron[data-shown]", "", 30),
-        "gguf": ("lm.gguf", "dl.facts", "GGUF v3", 10),
+        "gguf": ("lm.gguf", ".blocks dl", "GGUF v3", 10),
     }
 
 
@@ -217,14 +261,44 @@ TERMINAL = {
     "md": ("a.md", "Fuel and", 10),
     "parquet": ("b.parquet", "Aalborg", 10),
     "db": ("c.db", "launch", 10),
+    "csv": ("zf.csv", "Tern", 10),
     "xlsx": ("g.xlsx", "Tern", 10),
     "html": ("j.html", "Rocket page", 10),
+    "docx": ("f.docx", "Rocket report", 10),
+    "adoc": ("aa.adoc", "Guide", 10),
+    "ipynb": ("ah.ipynb", "Telemetry", 10),
+    "json": ("ad.json", "rocket {2}", 10),
+    "yaml": ("ag.yaml", "rocket {2}", 10),
+    "ics": ("ae.ics", "Launch window", 10),
+    "eml": ("af.eml", "Go for launch", 10),
     "dbf": ("s.dbf", "Vostok", 10),
     "log": ("zc.log", "valve stuck", 10),
     "jsonl": ("zd.jsonl", "bob", 10),
     "big_text": ("ze.txt", "line 0 of the big text", 10),
+    "pgn": ("zf.pgn", "Morphy", 10),
+    "pbn": ("zg.pbn", "3NT", 10),
+    "sgf": ("zh.sgf", "Kim – Lee", 10),
     "onnx_facts": ("rocket-vision.onnx", "float32", 10),
     "gguf": ("lm.gguf", "GGUF", 10),
+    # A PDF's first page, drawn in half blocks (#1354).
+    "pdf": ("e.pdf", "▀", 10),
+    "zip": ("xa.zip", "launch", 10),
+    "mbox": ("u.mbox", "Go for launch", 10),
+    "provenance": ("k.provenance.json", "✓  dist/rocket-1.4.0.tar.gz", 10),
+    "bom": ("ka.cdx.json", "Disallowed 3", 10),
+    # Pictures and media on the preview blocks: the tab of the file's bytes beside a picture, an
+    # old picture's facts, a module's samples, a GPX file's tabs, a TIFF's pages.
+    "png": ("h.png", "Bytes", 10),
+    "iff": ("q.iff", "Amiga IFF", 10),
+    "mod": ("t.mod", "greetings to the crew", 10),
+    "gpx": ("y.gpx", "Source", 10),
+    "tif": ("v.tif", "Page 1 of 2", 10),
+    # Video and geodata on the preview blocks: their facts or source beside the picture.
+    "avi": ("w.avi", "Bytes", 20),
+    "geojson": ("z.geojson", "Render with", 10),
+    # Documents a program makes a PDF of: its text a page at a time, the source a tab away.
+    "tex": ("d.tex", "Hello, rockets.", 300),
+    "ps": ("o.ps", "Rocket", 20),
 }
 
 
@@ -236,7 +310,10 @@ def terminal(home, d, wanted):
     server = f"coxswain-preview-check-{os.getpid()}"
     tmux = lambda *a: subprocess.run(["tmux", "-L", server, "-f", "/dev/null", *a], capture_output=True, text=True)
     env = " ".join(f"{k}={shlex.quote(v)}" for k, v in {"HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config"), "XDG_CACHE_HOME": str(home / ".cache"),
-                                                      "XDG_DATA_HOME": str(home / ".local/share"), "LANG": "C.UTF-8", "TERM": "xterm-256color"}.items())
+                                                      "XDG_DATA_HOME": str(home / ".local/share"), "LANG": "C.UTF-8", "TERM": "xterm-256color",
+                                                      # Inside tmux, as it is: pictures in half blocks, which capture-pane reads (a sixel
+                                                      # tmux draws itself is no text).
+                                                      "TMUX": f"/tmp/{server},0,0"}.items())
     screen = lambda: tmux("capture-pane", "-p", "-t", "check").stdout
     failed = False
     try:
@@ -371,8 +448,10 @@ def main():
     subprocess.run(["cc", "-shared", "-fPIC", "-O2", "-x", "c", "-", "-o", str(dpi)], input=DPI, text=True, check=True)
     broadway = subprocess.Popen(["broadwayd", "--address", "127.0.0.1", "--port", str(PORT), DISPLAY], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(1)
-    # Its own D-Bus too: nothing reaches the session of whoever runs this.
-    app = subprocess.Popen(["dbus-run-session", "--", "env", f"LD_PRELOAD={dpi}", str(APP), str(d / kinds[wanted[0]][0])], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    # Its own D-Bus too: nothing reaches the session of whoever runs this. The cursor on the first
+    # file; a folder (a Core ML package) would be opened, so the app starts on the folder above it.
+    first = d / kinds[wanted[0]][0]
+    app = subprocess.Popen(["dbus-run-session", "--", "env", f"LD_PRELOAD={dpi}", str(APP), str(d if first.is_dir() else first)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     failed = False
     try:
         for _ in range(60):

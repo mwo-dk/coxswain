@@ -37,12 +37,21 @@ pub struct Host<P: Preview> {
     generation: u32,
     /// A proposal or a file pick waits for the user: the session must not idle away under it.
     waiting: bool,
+    /// A proposed change waits for Save or Discard: until `decided`, the session's events are
+    /// refused, so what the user is shown is what is saved (no second proposal under it).
+    proposing: bool,
 }
 
 impl<P: Preview> Host<P> {
     /// Opens a session on file 0 of `files`, read as `kind`, for `offer`'s app.
     pub fn open(files: Files, kind: &str, offer: Offer, now: Instant) -> Result<Self, Error> {
-        let (session, chosen) = P::open(files.clone(), kind, &offer, None)?;
+        Self::open_at(files, kind, offer, None, now)
+    }
+
+    /// [`Host::open`] at `state`: a place in the file the app names (a Find hit's game), or one
+    /// a session gave in [`Next::Open`].
+    pub fn open_at(files: Files, kind: &str, offer: Offer, state: Option<&[u8]>, now: Instant) -> Result<Self, Error> {
+        let (session, chosen) = P::open(files.clone(), kind, &offer, state)?;
         Ok(Host {
             files,
             kind: kind.to_string(),
@@ -55,6 +64,7 @@ impl<P: Preview> Host<P> {
             used: now,
             generation: 0,
             waiting: false,
+            proposing: false,
         })
     }
 
@@ -78,6 +88,12 @@ impl<P: Preview> Host<P> {
         self.session.as_ref()
     }
 
+    /// The session itself, when an app draws it with a renderer of its own (the terminal app's
+    /// viewer and the text preview); none while stopped.
+    pub fn into_session(self) -> Option<P> {
+        self.session
+    }
+
     /// The session, while it runs, for calls outside the trait (a game's position for an
     /// engine). Not user input: it neither reopens the session nor keeps it alive.
     pub fn session_mut(&mut self) -> Option<&mut P> {
@@ -87,6 +103,11 @@ impl<P: Preview> Host<P> {
     /// Why the session is stopped; none while it runs.
     pub fn stopped(&self) -> Option<&Stop> {
         self.stop.as_ref()
+    }
+
+    /// The archive file 0 is read out of, when it wants a password (`Preview::locked`).
+    pub fn locked(&self) -> Option<std::path::PathBuf> {
+        self.session.as_ref().and_then(P::locked)
     }
 
     /// How many times the session was opened again. When it changes, every block counts as a
@@ -104,6 +125,9 @@ impl<P: Preview> Host<P> {
     /// last state, then goes to it, and the answer is at least [`Next::View`] (every block has
     /// a new revision); a tick on a stopped session is [`Next::Same`].
     pub fn event(&mut self, event: Event<'_>, now: Instant) -> Result<Next, Error> {
+        if self.proposing {
+            return if event.is_input() { Err(Error::Failed(crate::t!("propose.waiting"))) } else { Ok(Next::Same) };
+        }
         if !event.is_input() && self.session.is_none() {
             return Ok(Next::Same);
         }
@@ -134,6 +158,8 @@ impl<P: Preview> Host<P> {
         let session = self.session.as_ref()?;
         let mut out = std::mem::take(&mut self.arena).recycle();
         session.view(&mut out);
+        #[cfg(test)]
+        children_come_later(&out);
         let r = draw(&out);
         // The view's state becomes the host's; the old buffer goes back into the arena. A state
         // over the limit is not kept: a reopen then starts afresh.
@@ -198,8 +224,16 @@ impl<P: Preview> Host<P> {
         Ok(r)
     }
 
-    /// Appends the new bytes of the last proposal from `offset` to `out`.
+    /// Whether a proposed change waits for Save or Discard.
+    pub fn proposing(&self) -> bool {
+        self.proposing
+    }
+
+    /// Appends the new bytes of the last proposal from `offset` to `out`; only while it waits.
     pub fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
+        if !self.proposing {
+            return Err(Error::NothingProposed);
+        }
         let r = self
             .session
             .as_mut()
@@ -211,11 +245,20 @@ impl<P: Preview> Host<P> {
     pub fn decided(&mut self, saved: bool, now: Instant) -> Result<Next, Error> {
         self.used = now;
         self.waiting = false;
+        if !std::mem::take(&mut self.proposing) {
+            return Err(Error::NothingProposed);
+        }
         let reopened = self.live()?;
         let r = self
             .session
             .as_mut()
             .map_or(Err(Error::Stopped), |s| s.decided(saved));
+        // Never another proposal (or a file pick) in answer: a session re-proposing at once
+        // would hold the user in front of its proposals.
+        let r = match r {
+            Ok(Next::Propose(_) | Next::PickFile(_)) => Ok(Next::View),
+            r => r,
+        };
         self.answer(r, reopened)
     }
 
@@ -272,10 +315,19 @@ impl<P: Preview> Host<P> {
     fn answer(&mut self, r: Result<Next, Error>, reopened: bool) -> Result<Next, Error> {
         let r = match self.capped(r) {
             Ok(Next::Same) if reopened => Ok(Next::View),
+            // A new kind of view only when the app offered it; the apps then draw a view.
+            Ok(Next::Switch(k)) if self.offer.kinds.contains(&k) => {
+                self.chosen = k;
+                Ok(Next::View)
+            }
+            Ok(Next::Switch(_)) => Err(Error::Failed("a kind of view the app did not offer".into())),
             r => r,
         };
         if let Ok(Next::Propose(_) | Next::PickFile(_)) = r {
             self.waiting = true;
+        }
+        if let Ok(Next::Propose(_)) = r {
+            self.proposing = true;
         }
         r
     }
@@ -290,6 +342,18 @@ impl<P: Preview> Host<P> {
     }
 }
 
+/// The apps draw a container's children only from later blocks: every session's tests hold its
+/// views to it.
+#[cfg(test)]
+fn children_come_later(a: &Arena<'_>) {
+    for (i, b) in a.blocks.iter().enumerate() {
+        if let super::Block::Tabs { children, .. } | super::Block::Split { children, .. } = &b.block {
+            let kids = a.children.get(children.start as usize..children.end as usize).unwrap_or_default();
+            assert!(kids.iter().all(|&c| c as usize > i), "block {i}'s children {kids:?} come before it: {:?}", a.blocks);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::{Block, Count, Step};
@@ -299,6 +363,8 @@ mod tests {
     struct Steps {
         at: u64,
         opened_with: Option<Vec<u8>>,
+        /// Answers every decision with another proposal.
+        again: bool,
     }
 
     impl Preview for Steps {
@@ -316,6 +382,7 @@ mod tests {
                 Steps {
                     at,
                     opened_with: state.map(<[u8]>::to_vec),
+                    again: false,
                 },
                 offer.choose(&[Kind::Blocks]).unwrap(),
             ))
@@ -324,6 +391,7 @@ mod tests {
             Ok(Steps {
                 at: 0,
                 opened_with: None,
+                again: false,
             })
         }
         fn event(&mut self, event: Event<'_>) -> Result<Next, Error> {
@@ -337,6 +405,12 @@ mod tests {
                     }));
                 }
                 Event::Press("compare", _) => return Ok(Next::PickFile("older".into())),
+                Event::Press("again", _) => {
+                    self.again = true;
+                    return Ok(Next::Propose(super::super::Proposal { summary: "a line".into(), change: super::super::Change::Append(1) }));
+                }
+                Event::Press("web", _) => return Ok(Next::Switch(Kind::Web)),
+                Event::Press("blocks", _) => return Ok(Next::Switch(Kind::Blocks)),
                 _ => return Ok(Next::Same),
             }
             Ok(Next::View)
@@ -364,6 +438,22 @@ mod tests {
         fn text(&mut self, _: u64, _: &mut String) -> Result<Option<u64>, Error> {
             Ok(None)
         }
+        fn decided(&mut self, _: bool) -> Result<Next, Error> {
+            if self.again {
+                return Ok(Next::Propose(super::super::Proposal { summary: "again".into(), change: super::super::Change::Append(1) }));
+            }
+            Ok(Next::Same)
+        }
+    }
+
+    #[test]
+    fn a_decision_is_never_answered_with_another_proposal() {
+        let t0 = Instant::now();
+        let mut h = host(t0);
+        assert!(matches!(h.event(Event::Press("again", None), t0).unwrap(), Next::Propose(_)));
+        assert_eq!(h.decided(false, t0).unwrap(), Next::View);
+        assert!(!h.proposing());
+        assert!(h.event(Event::Step(1, Step::By(1)), t0).is_ok(), "the user is not held");
     }
 
     fn host(t0: Instant) -> Host<Steps> {
@@ -532,18 +622,31 @@ mod tests {
     fn a_proposal_or_a_pick_waits_for_the_user() {
         let t0 = Instant::now();
         let mut h = host(t0);
-        assert!(matches!(h.event(Event::Press("save", None), t0).unwrap(), Next::Propose(_)));
+        assert!(matches!(
+            h.event(Event::Press("save", None), t0).unwrap(),
+            Next::Propose(_)
+        ));
         assert!(!h.idle(t0 + IDLE * 2), "the user is reading the difference");
+        // Nothing else reaches the session meanwhile: no second proposal under the first.
+        assert!(matches!(h.event(Event::Press("save", None), t0), Err(Error::Failed(_))));
+        assert_eq!(h.event(Event::Tick, t0).unwrap(), Next::Same);
         h.decided(false, t0 + IDLE * 2).unwrap();
+        assert!(matches!(h.decided(true, t0), Err(Error::NothingProposed)), "decided once");
+        assert!(matches!(h.proposed(0, &mut vec![]), Err(Error::NothingProposed)));
         assert!(h.idle(t0 + IDLE * 3));
 
         let mut h = host(t0);
         h.event(Event::Press("compare", None), t0).unwrap();
         assert!(!h.idle(t0 + IDLE * 2), "the file dialog is open");
-        let n = h.picked(Some(super::super::Source::Path("older.json".into())), t0).unwrap();
+        let n = h
+            .picked(Some(super::super::Source::Path("older.json".into())), t0)
+            .unwrap();
         assert_eq!(n, Next::Same);
         assert_eq!(h.files().len(), 1);
-        assert_eq!(h.files().source(0), Some(super::super::Source::Path("older.json".into())));
+        assert_eq!(
+            h.files().source(0),
+            Some(super::super::Source::Path("older.json".into()))
+        );
         assert!(h.idle(t0 + IDLE));
     }
 
@@ -553,7 +656,27 @@ mod tests {
         let mut h = host(t0);
         h.refetch(1, 0, Want::Lines(0..1), |_| ()).unwrap();
         assert!(h.idle(t0 + IDLE), "a refetch is no input");
-        assert!(matches!(h.refetch(1, 0, Want::Lines(0..1), |_| ()), Err(Error::Stopped)));
+        assert!(matches!(
+            h.refetch(1, 0, Want::Lines(0..1), |_| ()),
+            Err(Error::Stopped)
+        ));
         assert_eq!(h.stopped(), Some(&Stop::Idle));
+    }
+
+    /// A session switches to the other kind of view only when the app offered it.
+    #[test]
+    fn a_switch_takes_an_offered_kind_only() {
+        let t0 = Instant::now();
+        let mut d = Host::<Steps>::open(Files::default(), "steps", Offer::desktop("en-GB", 800, 600), t0).unwrap();
+        assert_eq!(d.view_kind(), Kind::Blocks);
+        assert_eq!(d.event(Event::Press("web", None), t0).unwrap(), Next::View);
+        assert_eq!(d.view_kind(), Kind::Web);
+        assert_eq!(d.event(Event::Press("blocks", None), t0).unwrap(), Next::View);
+        assert_eq!(d.view_kind(), Kind::Blocks);
+        // The terminal app draws no web view: refused, the view kept.
+        let mut t = host(t0);
+        assert!(matches!(t.event(Event::Press("web", None), t0), Err(Error::Failed(_))));
+        assert_eq!(t.view_kind(), Kind::Blocks);
+        assert_eq!(current(&mut t), Some(0));
     }
 }

@@ -16,7 +16,7 @@ diagrams, pictures, video, sandboxed web pages, fonts at several sizes. A termin
 character cells, so the terminal app shows a file in its
 [built-in viewer](../commands/view-and-edit.md#the-built-in-viewer) instead: **F3** opens it
 full screen, highlighted in the theme's colours (or in the program `viewer` in the config
-names), **Enter** in the program your system opens it with. See [View and edit](../commands/view-and-edit.md).
+names), **Enter** in the program your system opens it with. See [View and edit](../commands/view-and-edit.md). A PDF **F3** opens as its pages, as pictures and as text ([PDFs in the terminal app](documents.md#pdfs-in-the-terminal-app)).
 
 How a preview is made, in the order Coxswain tries ([Previews made by tools](tools.md) has the
 details; *Settings → Previews → Use* can put the container first, or leave it out):
@@ -51,8 +51,8 @@ flowchart TD
 
 ![The desktop app in the home folder with Videos under the cursor: the preview pane at the right shows Videos, its contents and its notes, with the × at the right of the pane's header; the status line reads Alt+letter jumps to a name: type how it starts](../screenshots/previews-close.png)
 
-Drag the pane's left edge to make it wider or narrower (240 to 900 pixels, never more than 60 %
-of the window). Whether it is open, its width, and every switch you set are kept in the
+Drag the pane's left edge to make it wider or narrower: from 240 pixels up to the whole window
+but the sidebar and 320 pixels left for the panes, so a wide screen can show a page wide. Whether it is open, its width, and every switch you set are kept in the
 [session](../panels/session.md). When a [command](../commands/command-line.md) has run, the pane
 shows its output (titled *Command output*) until you press its `×` (*Close the command output
 and show the preview again*), **F3**, or move on.
@@ -92,12 +92,12 @@ sticks: it applies to the next file of that kind too, and survives a restart.
 | [HTML pages, sandboxed](html.md) | `.html` files shown as a browser shows them, with no script and nothing from the web |
 | [PowerPoint and Office](office.md) | Slides drawn in the app at once, LibreOffice's exact view after, every other Office format, the old ones (Works, Write, WordPerfect, Lotus 1-2-3) and Windows clip art |
 | [Data](data.md) | JSON, YAML and TOML trees, spreadsheets and CSV, SQLite, Parquet, DuckDB, certificates, property lists |
-| [Cryptography bills of materials](bom.md) | CycloneDX CBOMs as a rated tree or sunburst, filters, Found in, comparing two scans; the terminal app's own viewer |
-| [Build provenance](provenance.md) | SLSA and in-toto provenance as inputs → build → outputs, the signer, outputs checked against the files here, the source commit in your checkout, two builds compared; the terminal app's own viewer |
+| [Cryptography bills of materials](bom.md) | CycloneDX CBOMs as a rated tree or sunburst, filters, Found in, comparing two scans; full screen in the terminal app |
+| [Build provenance](provenance.md) | SLSA and in-toto provenance as inputs → build → outputs, the signer, outputs checked against the files here, the source commit in your checkout, two builds compared; full screen in the terminal app |
 | [Chess games](chess.md) | PGN files, SCID databases and ChessBase databases (`.cbh`) as a table of games with a filter, each game on a board with its moves and variations; EPD and FEN positions; Polyglot opening books' moves; both apps, the terminal app full screen |
 | [Game pieces in the terminal](game-pieces.md) | The terminal app's game pieces: chess and draughts drawn from block characters (octants, sextants, quadrants or half blocks) after the desktop app's pictures, Go stones, shogi tiles and xiangqi discs as shapes with their names as text, as large as the window allows; the desktop app's pictures where the terminal shows them; figurines on a small board |
-| [Chess: playing on and the engine](chess-play.md) | Your own moves played from any position, kept as a line beside the game and saved only as a new PGN file; an installed UCI engine's best lines and evaluation (Stockfish or another chosen in Settings, with its own options and a time, depth or node limit), each line stepped through like a variation; both apps |
-| [Chess: position index and opening tree](chess-positions.md) | An opt-in position index of a games table: the opening tree of the position on the board (each next move's games, results, average Elo, years and best player), its moves played with a click, and the games list cut to the games that reach the position, transpositions included; both apps |
+| [Chess: playing on and the engine](chess-play.md) | Your own moves played from any position, added to the move tree as a variation and saved only as a new PGN file; an installed UCI engine's best lines and evaluation (Stockfish or another chosen in Settings, with its own options and a time, depth or node limit), each line stepped through like a variation; both apps |
+| [Chess: position index and opening tree](chess-positions.md) | An opt-in position index of a games table: the opening tree of the position on the board (each next move's games, results, average Elo, years and best player), its moves played from its table, and the games list cut to the games that reach the position, transpositions included; both apps |
 | [Go games](go.md) | SGF files as a list of games, each on a board stepped through with its captures, variations and comments; both apps, the terminal app full screen |
 | [Draughts games](draughts.md) | PDN files as a table of games, each on a numbered board with its captures, kings and variations; international and English draughts; both apps, the terminal app full screen |
 | [Xiangqi games](xiangqi.md) | Chinese chess in PGN and DhtmlXQ files (the xiangqi websites' format, inside a zip too) as a table of games, each on a board with the river and palaces and its pieces as characters; ICCS, WXF and Chinese notation; both apps, the terminal app full screen |
@@ -112,22 +112,23 @@ sticks: it applies to the next file of that kind too, and survives a restart.
 | [Geodata](geodata.md) | GeoPackage, shapefiles, GeoJSON, KML, GPX and GeoTIFF as a map of their own shapes with their facts, a GPX track's length and time, and Convert geodata, by GDAL |
 | [OpenSCAD models](openscad.md) | `.scad` models as a picture of their part, and Export 3D model as STL or 3MF, by OpenSCAD |
 | [KiCad](kicad.md) | Schematics sheet by sheet and boards layer by layer, a board in 3D as its thumbnail, and Export from KiCad, by kicad-cli |
-| [Previews made by tools](tools.md) | The engine buttons, rendering, the preview cache and clearing it, `[preview]` |
+| [Previews made by tools](tools.md) | *Render with*, rendering, the preview cache and clearing it, `[preview]` |
 | [Containers](containers.md) | podman or docker, what a container may do, what each image gives and costs, pulling, updating and removing images |
 | [Safety, speed and limits](safety.md) | What a preview can never do, what loads when, and every size limit |
 | [Previews in blocks](blocks.md) | Previews made of parts, the same keys in each: Tab, the arrows, Enter to pick, questions, buttons in Shift+F10, F9 and F1 |
+| [Proposed changes](proposed-edits.md) | A preview's change to its file or a new file: the difference in Compare, F2 Save or Esc Discard, Undo |
 
 ## Every format, and its page
 
 | Files | Shown as | Page |
 |---|---|---|
 | Code, config, plain text | Highlighted in the theme's colours | [Text and code](text-and-code.md#formats) |
-| `.log`, `.jsonl` `.ndjson`, `syslog`, `app.log.1`, any text over 512 KB | Lines coloured by level, followed, filtered, fields as columns | [Logs](logs.md) |
+| `.log`, `.jsonl` `.ndjson`, `syslog`, `app.log.1` | Lines coloured by level, followed, filtered, fields as columns | [Logs](logs.md) |
 | Binary files | Hex dump | [Text and code](text-and-code.md#formats) |
 | .gguf .safetensors, Ollama's and Hugging Face's blobs; .pt .pth .ckpt | The model's facts, the memory it needs and whether it fits; a pickle named, never opened | [Your local models](../files/local-models.md#the-facts) |
 | `.md` `.markdown` | Rendered, with Mermaid and math | [Text and code](text-and-code.md#markdown) |
 | `.html` `.htm` `.xhtml` | The page, sandboxed | [HTML](html.md) |
-| `.pdf` | Pages, zoom, fitted to the width; a scan offered to be made searchable | [Documents](documents.md#formats), [Make PDF searchable](../files/searchable-pdf.md) |
+| `.pdf` | Pages, zoom, fitted to the width; a scan offered to be made searchable; the terminal app turns its pages, as pictures and as text | [Documents](documents.md#pdfs-in-the-terminal-app), [Make PDF searchable](../files/searchable-pdf.md) |
 | `.typ` | PDF built by Typst | [Documents](documents.md#typst) |
 | `.ps` `.eps`, `.xps` `.oxps` | PDF made by Ghostscript, GhostXPS | [Documents](documents.md#postscript-and-xps) |
 | `.docx`, `.epub`, `.ipynb`, `.eml`, `.adoc`, `.rst`, `.ics`, `.vcf` | Document, book, notebook, mail, cards | [Documents](documents.md#formats) |

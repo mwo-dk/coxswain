@@ -50,7 +50,7 @@ let
   cargoArtifacts = craneLib.buildDepsOnly (
     removeAttrs common [ "src" ]
     // {
-      # The workspace's crates stubbed out, but not vendor/ (candle-core, drag): dependencies of
+      # The workspace's crates stubbed out, but not vendor/ (candle-core, drag, parquet): dependencies of
       # theirs (`[patch.crates-io]` in Cargo.toml), built for real.
       dummySrc = craneLib.mkDummySrc {
         inherit (common) src;
@@ -72,9 +72,6 @@ craneLib.buildPackage (
     npmRoot = "gui";
     npmDeps = importNpmLock {
       npmRoot = ../../gui;
-      # SheetJS comes from a tarball in gui/vendor (`file:` in the lock), which importNpmLock
-      # cannot resolve by itself.
-      packageSourceOverrides."node_modules/xlsx" = ../../gui/vendor/xlsx-0.20.3.tgz;
     };
 
     nativeBuildInputs = common.nativeBuildInputs ++ [

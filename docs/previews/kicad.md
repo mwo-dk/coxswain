@@ -98,7 +98,7 @@ it (sudo apt install kicad), or run it in a container: …*.
 
 | Where | Desktop app | Terminal app |
 |---|---|---|
-| The preview | The engine buttons (`kicad-cli`, *container*), the PDF, **Export from KiCad** | – |
+| The preview | The *Render with* list (`kicad-cli`, *container*), the PDF, **Export from KiCad** | **F3**: the picture of its first sheet, the *Source* tab |
 | First run of the container | *Pulling docker.io/kicad/kicad:9.0.9…* with podman's progress line | The same, for an export |
 | The status line | *Shift+F10 / Menu on a KiCad schematic or board: export it as PDF, SVG, a bill of materials or Gerbers*, a few times | The same hint |
 | While it exports | *Converting igniter.kicad_pcb, 2 s* and **Stop** | *… · F9 → Export from KiCad stops* |
@@ -121,8 +121,12 @@ each run ends.
 
 ## In the terminal app
 
-The same *Export from KiCad*, menu and question, as dialogs. A terminal shows no PDF, so there
-is no preview: export a PDF and open it with **Enter**, or use the desktop app.
+The same *Export from KiCad*, menu and question, as dialogs. **F3** on a board or a schematic
+opens it full screen in the [preview blocks](blocks.md): the *Render with* list and KiCad's
+picture of it (its first sheet, as the thumbnails show it), drawn with kitty's or sixel
+pictures where the terminal shows them, in half blocks elsewhere; a second tab, *Source*, shows
+the file's text. A terminal shows no PDF: for every sheet, export a PDF and open it with
+**Enter**, or use the desktop app.
 
 ## Questions
 

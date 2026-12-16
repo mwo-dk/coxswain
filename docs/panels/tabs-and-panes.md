@@ -4,7 +4,7 @@
 
 In the desktop app each pane has tabs, each with its own folder, view, sort order and
 history, so you can keep several places open and step back through where you have been.
-**Ctrl+O** shows one pane or two; in the terminal app it shows the output of the last command.
+**Ctrl+O** shows one pane or two. A new desktop install starts with one pane (since 3.0.0; a layout you saved is kept); in the terminal app it shows the output of the last command.
 
 ![The desktop app's left pane with three tabs, rocket, src and Documents (the current one), the Back arrow enabled and the One pane / Two panes and view buttons at the right of the path bar](../screenshots/panels-tabs.png)
 

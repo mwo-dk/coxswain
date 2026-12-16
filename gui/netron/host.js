@@ -1,9 +1,11 @@
 // Coxswain's host for Netron's view (docs/previews/neural-networks.md). It stands in for
 // Netron's browser host (browser.js, not shipped): no telemetry, no update check, no web
-// requests, no worker, no file dialog. It runs in a frame sandboxed to scripts only, with no
-// origin and a policy that allows no connection; the app sends it the model's bytes, and the
-// files a model names next to it (weights, external data), by message. `build.mjs` bundles it
-// with the Netron modules of the formats Coxswain opens; every other module is left out.
+// requests, no worker, no file dialog. It runs in a sealed web view (gui/src-tauri/src/sealed.rs):
+// a frame sandboxed to scripts only, with no origin, whose policy lets it fetch from its own
+// session alone. It reads the model there (`../file/0`); a file the model names next to it
+// (weights, external data) it asks the app for by message, which adds it to the session and
+// answers with its number. `build.mjs` bundles it with the Netron modules of the formats
+// Coxswain opens; every other module is left out.
 
 import * as base from "netron/base.js";
 import * as view from "netron/view.js";
@@ -66,14 +68,14 @@ class Host {
     if (!(file in ASSETS)) throw new Error(`'${file}' is not part of Coxswain's Netron.`);
     return ASSETS[file];
   }
-  /** A file next to the model, read by the app (inside the model's folder only). */
+  /** A file next to the model, added to the session by the app (inside the model's folder only). */
   async fetch(file, encoding) {
     const id = ++asked;
-    const bytes = await new Promise((ok, fail) => {
+    const n = await new Promise((ok, fail) => {
       waiting.set(id, { ok, fail });
       tell({ fetch: file, id });
     });
-    const data = new Uint8Array(bytes);
+    const data = new Uint8Array(await read(n));
     return encoding ? new TextDecoder(encoding).decode(data) : new base.BinaryStream(data);
   }
   // Links (an operator's documentation) are not followed: a page opened for the frame could
@@ -108,6 +110,13 @@ class Context {
   error(error, fatal) { this._host.exception(error, fatal); }
 }
 
+/** File `n` of the session, whole. */
+async function read(n) {
+  const r = await fetch(new URL(`../file/${n}`, location.href));
+  if (!r.ok) throw new Error(r.status === 413 ? "too_large" : `${r.status} ${r.statusText}`);
+  return r.arrayBuffer();
+}
+
 const host = new Host();
 const netron = new view.View(host);
 
@@ -117,12 +126,12 @@ window.addEventListener("message", async (e) => {
   if (m.id && waiting.has(m.id)) {
     const w = waiting.get(m.id);
     waiting.delete(m.id);
-    m.bytes ? w.ok(m.bytes) : w.fail(new Error(m.error || "not found"));
+    Number.isInteger(m.file) ? w.ok(m.file) : w.fail(new Error(m.error || "not found"));
     return;
   }
-  if (m.open && m.bytes instanceof ArrayBuffer) {
+  if (m.open && Number.isInteger(m.file)) {
     try {
-      const context = new Context(host, String(m.open), new base.BinaryStream(new Uint8Array(m.bytes)));
+      const context = new Context(host, String(m.open), new base.BinaryStream(new Uint8Array(await read(m.file))));
       const model = await netron.open(context);
       if (!model) throw new Error("No model.");
       netron.show(null);

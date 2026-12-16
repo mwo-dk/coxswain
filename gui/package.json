@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && vite build -c vite.docs.config.js",
     "check": "svelte-check",
     "tauri": "tauri",
     "test": "node --test \"src/**/*.test.js\""
@@ -29,10 +29,7 @@
     "mammoth": "^1.13.0",
     "marked": "^18.1.2",
     "marked-katex-extension": "^5.1.13",
-    "mermaid": "^12.3.0",
-    "smol-toml": "^1.9.1",
-    "xlsx": "file:vendor/xlsx-0.20.3.tgz",
-    "yaml": "^2.9.1"
+    "mermaid": "^12.3.0"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7",

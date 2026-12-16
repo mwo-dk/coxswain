@@ -155,6 +155,11 @@ pub struct Button<'s> {
     pub enabled: bool,
     /// Non-empty: the app asks for a line of text first, with this prompt.
     pub prompt: Text<'s>,
+    /// The line the prompt starts with (the value now, to change); may be empty.
+    pub value: Text<'s>,
+    /// What the button does, in a sentence: the desktop app's tooltip and F1's list (the
+    /// terminal app's blocks show the label only); may be empty (#1358).
+    pub tip: Text<'s>,
 }
 
 /// A node of a tree, fetched by parent and range.
@@ -169,6 +174,18 @@ pub struct Node {
     pub children: Count,
 }
 
+/// A tree node the app opens when the view's [`Head::reveal`] changes, with where it sits: its
+/// parent (none: a root), its index among the parent's children, and its children's count. The
+/// node's id is `node`; `block` is the tree's block id (#1358).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Open {
+    pub block: u32,
+    pub parent: Option<u64>,
+    pub index: u64,
+    pub node: u64,
+    pub children: u64,
+}
+
 /// Whether a grid's things sit in its cells (chess, a calendar) or on its points (Go, xiangqi).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GridOn {
@@ -177,10 +194,25 @@ pub enum GridOn {
     Points,
 }
 
+/// What a grid's arrow keys do while it has the focus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GridKeys {
+    /// They move a cell (or point) cursor, and Enter picks it (`Target::Cell`).
+    #[default]
+    Cursor,
+    /// They walk the session's line, as a game's board has them: ← → `Step::By(∓1)`, Home and
+    /// End `Step::First` and `Step::Last`, ↑ ↓ `Step::Aside(∓1)` (another variation), Enter
+    /// `Pick(grid, Target::Item(0))` (the position shown picked: a game plays the engine line
+    /// stepped through). No cursor is drawn; a click still picks a cell. A session with a play or place mode switches the
+    /// grid to `Cursor` for it (a button), and back.
+    Step,
+}
+
 /// Where a picture's pixels come from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PictureSource {
-    /// PNG tiles the session makes: none, one picture fetched as tile (0, 0, 0); some(n), tiles
+    /// Tiles the session makes, each a picture (PNG, JPEG, GIF or WebP, told by its signature):
+    /// none, one picture fetched as tile (0, 0, 0); some(n), tiles
     /// of n x n pixels at levels 0 (full size) up, each half the last.
     Tiles(Option<u32>),
     /// A range of a file handed in, which the app decodes; `mime` indexes [`Arena::texts`].
@@ -197,22 +229,28 @@ pub enum PictureSource {
 pub enum Block {
     /// Short text, sent whole: a range of [`Arena::lines`].
     Note { lines: Range<u32> },
-    /// Name and value pairs: a range of [`Arena::pairs`].
-    Fields { pairs: Range<u32> },
+    /// Name and value pairs: a range of [`Arena::pairs`]; `roles` a range of [`Arena::roles`],
+    /// empty when every value is plain, else one role per pair (its value's: an expired
+    /// certificate's date in `error`).
+    Fields { pairs: Range<u32>, roles: Range<u32> },
     /// Lines fetched by range; `language` (a text, empty for none) asks the app to highlight.
+    /// `header` (a text) is a line drawn above the lines that scrolls sideways with them: a log's
+    /// column names.
     Text {
         lines: Count,
         language: u32,
         wrap: bool,
+        header: Option<u32>,
     },
     /// Bytes of a file handed in, drawn as hex; the app reads them itself.
     Bytes { file: u32, range: Range<u64> },
-    /// Columns (texts) now, rows by range; sorted by (column, descending).
+    /// Columns (texts) now, rows by range; sorted by (column, descending). `query`: the user may
+    /// type a query, and this text is the query now (empty for none); none: no query.
     Table {
         columns: Range<u32>,
         rows: Count,
         sorted: Option<(u32, bool)>,
-        query: bool,
+        query: Option<u32>,
     },
     /// Columns after the label (texts), roots by range, children by parent and range.
     Tree {
@@ -234,8 +272,10 @@ pub enum Block {
     Timeline { steps: Count, current: u64 },
     /// `cells` a range of [`Arena::cells`], row by row; the labels ranges of texts, each empty
     /// or `columns` (`rows`) long; `arrows` a range of [`Arena::arrows`]. At most 64 x 64.
+    /// `keys`: what its arrow keys do.
     Grid {
         on: GridOn,
+        keys: GridKeys,
         columns: u32,
         rows: u32,
         cells: Range<u32>,
@@ -253,11 +293,14 @@ pub enum Block {
         chosen: u32,
     },
     /// A range of a file the app's own viewer or player shows; `mime` and `alt` texts.
+    /// `poster`: a picture file handed in (PNG) the player shows before it plays (a video's
+    /// frame); an app that cannot play the media shows it in its place.
     Media {
         file: u32,
         range: Range<u64>,
         mime: u32,
         alt: u32,
+        poster: Option<u32>,
     },
     /// `labels` a range of texts; `children` a range of [`Arena::children`]; `shown` an index.
     Tabs {
@@ -265,7 +308,8 @@ pub enum Block {
         children: Range<u32>,
         shown: u32,
     },
-    /// `children` a range of [`Arena::children`], `shares` of [`Arena::shares`] (adding to 100).
+    /// `children` a range of [`Arena::children`], `shares` of [`Arena::shares`] (adding to 100; a share of 0 is as
+    /// much room as the child draws in, a row of buttons).
     Split {
         across: bool,
         children: Range<u32>,
@@ -301,6 +345,15 @@ pub struct Head<'s> {
     pub ask: Option<Ask<'s>>,
     /// A line for the status bar; may be empty.
     pub status: Text<'s>,
+    /// When this changes from the last view, the app opens [`Arena::opens`] and puts a tree's
+    /// cursor at [`Head::cursor`]: the session reveals a node (#1358). The same number in the next
+    /// view leaves what the user opened and closed as it is.
+    pub reveal: u32,
+    /// A tree's cursor, applied with `reveal`: the tree's block id, the node's parent and index.
+    pub cursor: Option<(u32, Option<u64>, u64)>,
+    /// The app sends [`super::Event::Point`] when a tree's or a table's cursor moves (after a
+    /// short pause): the details follow the cursor (#1358).
+    pub follow: bool,
 }
 
 /// What a chunk holds; the content itself is in the arena's vectors.
@@ -315,7 +368,7 @@ pub enum Got<'s> {
     Rows,
     /// [`Arena::nodes`].
     Nodes,
-    /// One PNG tile.
+    /// One tile: a picture (PNG, JPEG, GIF or WebP).
     Tile(&'s [u8]),
     /// A page, as a view: blocks and head.
     Page,
@@ -332,10 +385,15 @@ pub struct Arena<'s> {
     pub texts: Vec<Text<'s>>,
     /// Fields: name and value.
     pub pairs: Vec<(Text<'s>, Text<'s>)>,
+    /// Fields: the role a value is drawn in.
+    pub roles: Vec<Role>,
     /// Styled text; a line is a range of spans.
     pub spans: Vec<Span<'s>>,
     /// Lines, as ranges of `spans`.
     pub lines: Vec<Range<u32>>,
+    /// For fetched text lines: each line's own number, from 1 (a file's line under a filter),
+    /// one per line in `lines`; empty when the lines are numbered by their rows.
+    pub numbers: Vec<u64>,
     /// Grids' cells, row by row.
     pub cells: Vec<Cell<'s>>,
     pub regions: Vec<Region<'s>>,
@@ -352,6 +410,8 @@ pub struct Arena<'s> {
     pub rows: Vec<Range<u32>>,
     pub nodes: Vec<Node>,
     pub hits: Vec<u64>,
+    /// Tree nodes to open, with [`Head::reveal`].
+    pub opens: Vec<Open>,
     /// Marks on fetched things (search hits, the selected row).
     pub marks: Vec<(Target, Marks)>,
     /// Texts made for this view, by byte range ([`Text::Made`]).
@@ -380,8 +440,10 @@ impl<'s> Arena<'s> {
             mut blocks,
             texts,
             pairs,
+            mut roles,
             spans,
             mut lines,
+            mut numbers,
             cells,
             regions,
             buttons,
@@ -393,13 +455,16 @@ impl<'s> Arena<'s> {
             mut nodes,
             mut hits,
             mut marks,
+            mut opens,
             mut made,
             head: _,
             got: _,
             mut state,
         } = self;
         blocks.clear();
+        roles.clear();
         lines.clear();
+        numbers.clear();
         rows.clear();
         arrows.clear();
         children.clear();
@@ -408,14 +473,17 @@ impl<'s> Arena<'s> {
         nodes.clear();
         hits.clear();
         marks.clear();
+        opens.clear();
         made.clear();
         state.clear();
         Arena {
             blocks,
             texts: reuse(texts),
             pairs: reuse(pairs),
+            roles,
             spans: reuse(spans),
             lines,
+            numbers,
             cells: reuse(cells),
             regions: reuse(regions),
             buttons: reuse(buttons),
@@ -427,6 +495,7 @@ impl<'s> Arena<'s> {
             nodes,
             hits,
             marks,
+            opens,
             made,
             head: Head::default(),
             got: Got::None,
@@ -505,6 +574,7 @@ mod tests {
                 assert_eq!(b.str(&made), "12345");
             }
             b.block(0, 0, Block::Note { lines: 0..1 });
+            b.roles.push(Role::Warning);
             let caps = [
                 b.texts.capacity(),
                 b.pairs.capacity(),
@@ -518,7 +588,7 @@ mod tests {
             a = b.recycle();
             caps
         };
-        assert!(a.texts.is_empty() && a.blocks.is_empty() && a.made.is_empty());
+        assert!(a.texts.is_empty() && a.blocks.is_empty() && a.made.is_empty() && a.roles.is_empty());
         assert_eq!(
             caps,
             [

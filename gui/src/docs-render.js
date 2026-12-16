@@ -1,0 +1,241 @@
+// The renderers of documents, for the app's own page (the manual) and for the sealed documents
+// viewer (gui/sealed/docs, docs/previews/documents.md): Markdown with math and Mermaid,
+// Graphviz, AsciiDoc, Word, notebooks and slide decks. Nothing here calls the app: the viewer
+// runs in a frame with no origin and no app API, so what a renderer needs from outside comes in
+// as an argument. Everything here renders untrusted file content, so every HTML result goes
+// through DOMPurify before it reaches the DOM. Each heavy library is imported the first time a
+// file needs it.
+
+import { marked } from "marked";
+import DOMPurify from "dompurify";
+import { highlight } from "./hl.js";
+
+/** The texts the renderers say, in the user's language: set by the page (`setTexts`). */
+let texts = { not_built: "This module is not in this build." };
+/** Kept as given, so a getter in it follows the language. */
+export const setTexts = (t) => (texts = t);
+
+/** A library of a module left out of this web build (vite.config.js): each import below sits
+ *  behind its module's `__MODULE_<ID>__`, false then, so the bundle leaves it out. */
+const notBuilt = () => Promise.reject(new Error(texts.not_built));
+
+/** Sanitized HTML. No `<style>`: a file's style sheet would restyle the whole window. `styles`
+ *  keeps them for a diagram's own SVG (Mermaid scopes its rules to the diagram's id) and for HTML
+ *  whose every piece is sanitized already. */
+export const clean = (html, { styles = false } = {}) =>
+  DOMPurify.sanitize(html, { USE_PROFILES: { html: true, svg: true, svgFilters: true, mathMl: true }, FORBID_TAGS: styles ? [] : ["style"] });
+/** Text as base64 of its UTF-8, a piece at a time (a large diagram would overflow the call). */
+const base64 = (s) => {
+  const u = new TextEncoder().encode(s);
+  let bin = "";
+  for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode(...u.subarray(i, i + 0x8000));
+  return btoa(bin);
+};
+export const escape = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+// ------------------------------------------------------------ markdown, math, mermaid
+
+let mathReady;
+function withMath() {
+  mathReady ??= Promise.all([import("marked-katex-extension"), import("katex/dist/katex.min.css")]).then(([k]) =>
+    marked.use(k.default({ throwOnError: false, nonStandard: true })),
+  );
+  return mathReady;
+}
+
+let mermaidReady;
+let mermaidSeq = 0;
+async function mermaid() {
+  mermaidReady ??= __MODULE_DIAGRAMS__ ? import("mermaid").then(({ default: m }) => m) : notBuilt();
+  const m = await mermaidReady;
+  // Plain SVG text labels (no foreignObject HTML), so the sanitizer keeps them intact.
+  // The diagram takes the theme's own colours, so it is green in Cyber and grey in Windows 95.
+  const css = getComputedStyle(document.documentElement);
+  const v = (name, fallback) => css.getPropertyValue(name).trim() || fallback;
+  const dark = css.colorScheme === "dark";
+  const [bg, fg, box, line] = [v("--panel-bg", dark ? "#1e1f22" : "#ffffff"), v("--panel-fg", dark ? "#dcdde1" : "#1f2328"), v("--status-bg", dark ? "#2b2d31" : "#f3f4f6"), v("--border-fg", "#808080")];
+  m.initialize({
+    startOnLoad: false,
+    securityLevel: "strict",
+    theme: "base",
+    themeVariables: {
+      darkMode: dark,
+      background: bg,
+      primaryColor: box,
+      primaryTextColor: fg,
+      primaryBorderColor: fg,
+      secondaryColor: box,
+      tertiaryColor: bg,
+      lineColor: fg,
+      textColor: fg,
+      mainBkg: box,
+      nodeBorder: fg,
+      clusterBkg: bg,
+      clusterBorder: line,
+      edgeLabelBackground: bg,
+      actorBkg: box,
+      actorBorder: fg,
+      actorTextColor: fg,
+      signalColor: fg,
+      signalTextColor: fg,
+      labelBoxBkgColor: box,
+      labelTextColor: fg,
+      noteBkgColor: box,
+      noteTextColor: fg,
+      noteBorderColor: line,
+      fontFamily: v("--font", "sans-serif"),
+    },
+    htmlLabels: false,
+    flowchart: { htmlLabels: false },
+  });
+  return m;
+}
+
+/** One diagram as sanitized SVG, or the error as text. */
+export async function renderMermaid(src) {
+  try {
+    const { svg } = await (await mermaid()).render(`coxswain-mermaid-${++mermaidSeq}`, src);
+    return `<div class="diagram">${clean(svg, { styles: true })}</div>`;
+  } catch (e) {
+    return `<pre class="diagram-error">${escape(String(e?.message ?? e))}</pre>`;
+  }
+}
+
+/** Markdown with $math$ (KaTeX) and ```mermaid blocks drawn as diagrams. */
+export async function renderMarkdown(src) {
+  if (/\$|\\\(|\\\[/.test(src)) await withMath();
+  const html = clean(await marked.parse(src));
+  // Most documents have no diagram: no second parse and sanitizing for them. Without the
+  // diagrams module the blocks stay code.
+  if (!__MODULE_DIAGRAMS__ || !html.includes('class="language-mermaid"')) return html;
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  for (const code of doc.querySelectorAll("pre > code.language-mermaid")) {
+    // renderMermaid's result is already sanitized; parse it in an inert document too.
+    const svg = new DOMParser().parseFromString(await renderMermaid(code.textContent), "text/html");
+    code.parentElement.replaceWith(...doc.adoptNode(svg.body).childNodes);
+  }
+  return clean(doc.body.innerHTML, { styles: true });
+}
+
+// ------------------------------------------------------------ documents
+
+/** Word .docx as HTML (text, headings, lists, tables, embedded images). */
+export async function renderDocx(arrayBuffer) {
+  const { default: mammoth } = await (__MODULE_DOCUMENTS__ ? import("mammoth") : notBuilt());
+  const r = await mammoth.convertToHtml({ arrayBuffer });
+  return clean(r.value);
+}
+
+/** A Jupyter notebook: markdown cells, highlighted code, and text, image and HTML outputs. */
+export async function renderNotebook(json) {
+  const nb = JSON.parse(json);
+  const lang = nb.metadata?.kernelspec?.language ?? nb.metadata?.language_info?.name ?? "python";
+  const join = (v) => (Array.isArray(v) ? v.join("") : (v ?? ""));
+  const parts = [];
+  for (const cell of nb.cells ?? []) {
+    const src = join(cell.source);
+    if (cell.cell_type === "markdown") {
+      parts.push(`<div class="cell md">${await renderMarkdown(src)}</div>`);
+      continue;
+    }
+    if (cell.cell_type !== "code") continue;
+    const n = cell.execution_count ?? " ";
+    parts.push(`<div class="cell code"><span class="prompt">In [${escape(String(n))}]</span><pre class="hljs"><code>${highlight(src, lang)}</code></pre></div>`);
+    for (const out of cell.outputs ?? []) {
+      const data = out.data ?? {};
+      if (out.output_type === "stream") parts.push(`<pre class="out">${escape(join(out.text))}</pre>`);
+      else if (out.output_type === "error") parts.push(`<pre class="out err">${escape(`${out.ename}: ${out.evalue}`)}</pre>`);
+      else if (data["image/png"]) parts.push(`<img class="out" src="data:image/png;base64,${escape(join(data["image/png"]).trim())}">`);
+      else if (data["image/svg+xml"]) parts.push(`<div class="out">${clean(join(data["image/svg+xml"]))}</div>`);
+      else if (data["text/html"]) parts.push(`<div class="out">${clean(join(data["text/html"]))}</div>`);
+      else if (data["text/plain"]) parts.push(`<pre class="out">${escape(join(data["text/plain"]))}</pre>`);
+    }
+  }
+  // Every part is sanitized or escaped already; a markdown cell's diagram keeps its styles.
+  return clean(parts.join(""), { styles: true });
+}
+
+// ------------------------------------------------------------ Graphviz, slides, AsciiDoc
+
+let vizReady;
+/** A Graphviz graph (.dot, .gv) as sanitized SVG, drawn by Graphviz compiled to WebAssembly. */
+export async function renderGraphviz(src) {
+  vizReady ??= __MODULE_DIAGRAMS__ ? import("@viz-js/viz").then((m) => m.instance()) : notBuilt();
+  try {
+    return `<div class="diagram">${clean((await vizReady).renderString(src, { format: "svg" }))}</div>`;
+  } catch (e) {
+    return `<pre class="diagram-error">${escape(String(e?.message ?? e))}</pre>`;
+  }
+}
+
+/** A PowerPoint deck's slides as HTML, drawn in the browser at once (layout, text, pictures,
+ *  tables; not every font, effect or chart). LibreOffice, where there is one, follows with an
+ *  exact rendering. */
+export async function renderPptx(buffer) {
+  const [{ pptxToHtml }, { default: JSZip }] = await (__MODULE_OFFICE__ ? Promise.all([import("@jvmr/pptx-to-html"), import("jszip")]) : notBuilt());
+  const slides = await pptxToHtml(await mendPptx(JSZip, buffer), { width: 960, height: 540, scaleToFit: true, letterbox: false });
+  return slides.map(clean);
+}
+
+/** Files saved by PowerPoint for the web start their XML parts with a byte order mark, which the
+ *  browser's XML parser refuses, and name parts by absolute paths (`/ppt/slides/slide1.xml`)
+ *  where the library expects relative ones. Both are mended before the library sees them. */
+async function mendPptx(JSZip, buffer) {
+  const zip = await JSZip.loadAsync(buffer);
+  let changed = false;
+  for (const name of Object.keys(zip.files).filter((n) => /\.(xml|rels)$/.test(n))) {
+    const before = await zip.file(name).async("string");
+    let xml = before.replace(/^\uFEFF/, "");
+    if (name.endsWith(".rels") && xml.includes('Target="/')) {
+      // "ppt/slides/_rels/slide1.xml.rels" describes "ppt/slides/slide1.xml": targets are relative to "ppt/slides/".
+      const base = name.replace(/_rels\/[^/]*$/, "").split("/").filter(Boolean);
+      xml = xml.replace(/Target="\/([^"]*)"/g, (_, abs) => {
+        const to = abs.split("/");
+        let i = 0;
+        while (i < base.length && i < to.length - 1 && base[i] === to[i]) i++;
+        return `Target="${[...Array(base.length - i).fill(".."), ...to.slice(i)].join("/")}"`;
+      });
+    }
+    if (xml !== before) {
+      zip.file(name, xml);
+      changed = true;
+    }
+  }
+  return changed ? zip.generateAsync({ type: "arraybuffer" }) : buffer;
+}
+
+/** AsciiDoc as HTML, in Asciidoctor's secure mode (no file includes), sanitized. Its diagram
+ *  blocks (`[plantuml]`, `[d2]`, `[mermaid]` … over `----`, found by the core) are drawn:
+ *  Mermaid and Graphviz here, the rest by their programs, installed or in an image already
+ *  pulled, as pictures (`diagram(n)`: the SVG of block n, asked of the preview's session);
+ *  one that cannot be drawn shows its source and why. `source` and `blocks` are the document
+ *  with a placeholder for each diagram and the diagrams (`export::with_placeholders`). */
+export async function renderAsciidoc({ source, blocks }, diagram) {
+  const { convert } = await (__MODULE_DOCUMENTS__ ? import("@asciidoctor/core") : notBuilt());
+  const html = clean(await convert(source, { safe: "secure", attributes: { showtitle: true } }));
+  if (!blocks.length) return html;
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  for (const el of doc.querySelectorAll("div.cx-diagram[data-n]")) {
+    const b = blocks[Number(el.dataset.n)];
+    if (!b) continue;
+    let drawn;
+    if (b.kind === "mermaid") drawn = await renderMermaid(b.text);
+    else if (b.kind === "graphviz" || b.kind === "dot") drawn = await renderGraphviz(b.text);
+    else
+      drawn = await diagram(Number(el.dataset.n)).then(
+        // A picture, never inline SVG: its styles and scripts stay inside it.
+        async (svg) => {
+          const src = `data:image/svg+xml;base64,${base64(svg)}`;
+          // Loaded before it is shown: WebKit paints an SVG still loading its @font-face fonts (D2's)
+          // without its text and does not paint it again (#882, #1011).
+          await new Promise((done) => Object.assign(new Image(), { src, onload: done, onerror: done }));
+          return `<div class="diagram"><img src="${src}" alt="${escape(b.kind)}"></div>`;
+        },
+        (err) => `<pre class="diagram-source">${escape(b.text)}</pre><p class="diagram-error">${escape(String(err?.message ?? err))}</p>`,
+      );
+    const part = new DOMParser().parseFromString(drawn, "text/html");
+    el.replaceWith(...doc.adoptNode(part.body).childNodes);
+  }
+  return clean(doc.body.innerHTML, { styles: true });
+}
+

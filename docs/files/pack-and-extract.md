@@ -7,9 +7,9 @@ compressed, chosen in the dialog's *Format* list (desktop app), with **Tab** (te
 the ending you type. **Ctrl+E** unpacks an archive into a new folder named
 after it. Both apps have both keys.
 
-![The desktop app with website-0.3.0.tar.gz under the cursor in the right pane; the preview pane lists its five entries and says "Ctrl+E extracts to the other pane"](../screenshots/gui-archive.png)
-*An archive under the cursor. The preview pane (Space) lists what is in it and reminds you that
-**Ctrl+E** extracts it to the other pane.*
+![The desktop app with website-0.3.0.tar.gz under the cursor in Downloads: the preview pane shows the archive as a tree, the folder website open with README.md, index.html, package.json and style.css, each with its size and date](../screenshots/gui-archive.png)
+*An archive under the cursor. The preview pane (Space) shows what is in it; **Ctrl+E** extracts
+it to the other pane.*
 
 ![The dialog Pack 3 items: To: /home/demo/Backups/Documents.7z with the Format list on 7z, the hint 7z: smallest, a password can hide the names too, the password typed twice as dots, Hide the file names too, and Pack and Cancel](../screenshots/files-pack.png)
 

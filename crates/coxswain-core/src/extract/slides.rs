@@ -98,6 +98,32 @@ pub fn text(path: &Path, max: u64) -> Option<String> {
     within(path, max, MAX_ENTRY)
 }
 
+/// A PowerPoint deck's text a slide at a time, for the preview's pager (search reads `text`).
+/// `None`: no PowerPoint deck, or no text in it.
+pub fn per_slide(path: &Path, max: u64) -> Option<Vec<String>> {
+    let mut zip = super::open_zip(path, max)?;
+    let mut room = MAX_ENTRY;
+    let mut slides: Vec<(u64, String)> = zip
+        .file_names()
+        .filter_map(Result::ok)
+        .filter_map(|name| {
+            let file = name.strip_prefix("ppt/slides/")?.strip_suffix(".xml")?;
+            Some((file.chars().filter(char::is_ascii_digit).collect::<String>().parse().unwrap_or(0), name.to_string()))
+        })
+        .collect();
+    slides.sort();
+    let mut out = vec![];
+    for (_, name) in &slides {
+        let mut text = super::Text::new();
+        let more = follow(&mut text, &mut zip, name, &mut room, 2);
+        out.push(clean(text.end()).trim().to_string());
+        if !more {
+            break;
+        }
+    }
+    out.iter().any(|s| !s.is_empty()).then_some(out)
+}
+
 /// The text, when all the parts read unpack to no more than `room` together. One part may
 /// unpack to `MAX_ENTRY` and a file may hold thousands of parts: without a limit for them
 /// together, a small file could keep the reader busy for hours.
@@ -295,6 +321,18 @@ mod tests {
     /// A run of text as PowerPoint writes it.
     fn run(text: &str) -> String {
         format!(r#"<a:r><a:rPr lang="da-DK" b="1"/><a:t>{text}</a:t></a:r>"#)
+    }
+
+    /// The preview's pager reads a deck a slide at a time, in the slides' order.
+    #[test]
+    fn per_slide_keeps_each_slide_apart() {
+        let d = folder("per-slide");
+        let f = d.join("deck.pptx");
+        zip_file(&f, &[("ppt/slides/slide10.xml", &slide(&shape(&[&run("Ten")]))), ("ppt/slides/slide2.xml", &slide(&shape(&[&run("Two")])))]);
+        let s = per_slide(&f, MAX).unwrap();
+        assert_eq!(s.len(), 2);
+        assert!(s[0].contains("Two") && s[1].contains("Ten") && !s[0].contains("Ten"), "{s:?}");
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     /// The relations of a slide to these parts.

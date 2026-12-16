@@ -168,7 +168,9 @@ When a preview opens, the app sends an `offer`: which app it is, the kinds it dr
 preview's size. The plugin answers with one of the offered kinds its manifest declares, the
 richest it supports, and the first view. A plugin that declares only `web` cannot answer the
 terminal app; the terminal app never opens a session with it, and says "desktop app only" where
-the file would have shown ([The manifest](#the-manifest)).
+the file would have shown ([The manifest](#the-manifest)). A built-in preview's offer also names
+the other pane's folder (`beside`), where provenance looks for the files it names; a plugin's
+never does.
 
 **The sealed frame** has no network, no Coxswain API and no files but those Coxswain serves it.
 Its `web` block names an entry page inside the package's `web/` folder (a relative path, no `..`,
@@ -177,10 +179,23 @@ serves them read-only, with range requests, at addresses of this session only, o
 by its index in the list. The frame runs with `sandbox="allow-scripts"` and nothing more (no same
 origin, no top navigation, no pop-ups), under a content security policy of `default-src 'none'`
 with the session's own addresses allowed for scripts, styles, pictures, fonts and fetches, and
-`form-action 'none'`; the web view's navigation handler refuses every address but the session's,
-so the frame cannot send what it read anywhere by loading a page. Its only other channel is
+`form-action 'none'`. The app's own policy and its navigation handler let a frame go only to the
+app's files and to sealed views that are open, never to the web, to the app's page or to a
+`data:` or `blob:` document, so the frame cannot send what it read anywhere by loading a page; it
+can still show one of the app's files in its place, which it cannot read back. Its only other channel is
 `message` and `reply` with its own session. This is how Netron gets a 512 MB model, by
 ranges, without a channel of 1 MiB messages.
+
+**Not on macOS or Windows, for plugins** (the owner, 14 and 16 December 2026). On macOS,
+WKWebView lets a page's `preconnect` and WebRTC out, which no policy stops, and a proxy for its
+traffic needs macOS 14. On Windows, WebView2 sends WebRTC's STUN requests over UDP past the
+proxy that holds the rest of its traffic; neither the policy's `webrtc 'block'` nor Chromium's
+`disable_non_proxied_udp` switch stopped them in the self-check. So on macOS and Windows the
+desktop app offers a plugin `[blocks]` only: a plugin that also gives blocks shows them, and one
+that gives only `web` says once that it needs a web view, which the desktop app there does not
+give plugins. Coxswain's own viewers (Netron, draw.io), which open no such connection, keep their
+sealed views on every system. Closing the gap is
+[#1404](https://github.com/mwo-dk/coxswain/issues/1404).
 
 The built-in previews negotiate the same way. Netron, draw.io and the rendered documents give
 `web` in the desktop app and blocks (facts, text, a tree) in the terminal app. The platform's PDF
@@ -199,13 +214,13 @@ whole. Large ones come as a size and an id, and Coxswain fetches what is on scre
 | `fields` | Name and value pairs: a header, a file's facts | Whole | |
 | `text` | Lines of styled text, or code Coxswain highlights with its own grammars | Count | Line range |
 | `bytes` | Bytes of a file handed in (or a range of it), which Coxswain reads and draws as hex | File and range | Byte range |
-| `table` | Columns; rows by range; sorting and a query are events | Columns and row count | Row range |
+| `table` | Columns; rows by range; sorting and a query are events, and the query now (shown in its box, so a filter set before stays in view) | Columns and row count | Row range |
 | `tree` | A tree or a list, with columns; children by parent and range; sortable | Columns and root count | Parent and range |
-| `picture` | PNG tiles the plugin makes, or a range of a file Coxswain decodes (JPEG, PNG, WebP, GIF with its animation, AVIF; SVG from trusted code); regions with tooltips that can be picked | Size, alt text, regions | Tile (level, column, row) |
+| `picture` | Tiles the plugin makes (each a picture: PNG, JPEG, GIF or WebP), or a range of a file Coxswain decodes (JPEG, PNG, WebP, GIF with its animation, AVIF; SVG from trusted code); regions with tooltips that can be picked | Size, alt text, regions | Tile (level, column, row) |
 | `pager` | Numbered pages, one shown: PDF pages, slides, comic pages | Page count, current | Page, as a view of its own (no pager inside it) |
 | `timeline` | Numbered steps with labels, one current: moves, events, versions | Step count, current | Label range |
 | `grid` | Things in cells or on points, each a symbol with marks; edge labels; arrows | Whole (at most 64 x 64) | |
-| `buttons` | Actions with labels, suggested keys, and an optional prompt for a typed line | Whole | |
+| `buttons` | Actions with labels, suggested keys, an optional prompt for a typed line with the line it starts with (the value now), and an optional tip that says what it does (a tooltip in the desktop app, the status line and F1's list in the terminal app) | Whole | |
 | `choice` | One of several options | Whole | |
 | `media` | A range of a file the app's own viewer or player shows: sound, video, PDF, a font's sample | File, range, media type | Byte range, read by Coxswain |
 | `tabs`, `split` | Containers | Whole | |
@@ -225,9 +240,15 @@ its things sit in cells (chess, a calendar) or on the points where lines cross (
 
 **Nothing a plugin offers is hidden.** Every button is also in the action menu (Shift+F10) and in
 F9's command list while its preview has the focus, with the plugin's name before its label, so it
-cannot pass for one of Coxswain's own commands. A key a plugin suggests is used only when it is
-free in the preview; it is shown beside the label and in a "This preview" part of F1, which lists
-the session's buttons and keys (F1's own texts stay fixed locale keys).
+cannot pass for one of Coxswain's own commands. A key a plugin suggests is used only when the
+preview does not keep it wherever the focus is (Tab, Enter, Backspace, the arrows, Home, End,
+Esc, the function keys and the menu key, `preview_keys::reserved`). Keys a block has only where
+it uses them (s, /, n, g, l, w, p, Page Up and Down, `preview_keys::taken_by`) may be a
+button's too: a press goes to the focused block when it uses the key, else to the button. The
+key is shown beside the label and in a "This preview" part of F1, which lists the session's
+buttons and keys (F1's own texts stay fixed locale keys). Esc closes the view; only a built-in
+session's button may have Esc (going back, as a game's *Games* does), so a plugin can never keep
+the user in its view.
 
 What stays with the app and needs no block: selecting and copying text, scrolling, zoom, and
 moving the focus between blocks (Tab).
@@ -257,12 +278,15 @@ again.
 The fetched rows are kept by each app, not by core: the terminal app draws from the answer and
 keeps the lines it drew, as its viewer does today; the desktop app turns the answer into JSON and
 keeps it in the page. Core holds no copy, so a fetch allocates nothing in core on the trusted path.
+The desktop app keeps a picture's tiles as blobs, only those of the level shown, and a pager's
+pages only two either side of the one shown; a page stepped back to is fetched again.
 
 ### Events and the next view
 
 | Event | When |
 |---|---|
-| `pick(block, target)` | A click on, or Enter on, a row, a tree node, a cell, a page, a step or a picture's region |
+| `pick(block, target)` | A click on, or Enter on, a row, a tree node, a cell, a page, a step or a picture's region. On a tree node the answer `same` opens or closes the node |
+| `point(block, target)` | A tree's or table's cursor rests on a row or node for 150 ms after the user moved it, when the view asks (`follow`): details that follow the cursor |
 | `press(id, text)` | A button, by click, key, Shift+F10 or F9; with the line the user typed when the button has a prompt (go to page, a new value) |
 | `choose(id, option)` | An option of a choice block |
 | `answer(option or none)` | The answer to the view's question, or Esc ([Pick and ask](#pick-and-ask)) |
@@ -276,8 +300,15 @@ keeps it in the page. Core holds no copy, so a fetch allocates nothing in core o
 
 The answer is `next`: a new view; `same` (nothing changed); a proposed change
 ([Proposed edits](#proposed-edits)); `pick-file` (ask the user for a second file, such as an
-older BOM to compare with, which comes as `picked` with a new file number); or a reply to the web
-view. Scrolling is not an event: it only fetches.
+older BOM to compare with, which comes as `picked` with a new file number: both apps ask with a
+line filled in with the file under the other pane's cursor); `show` (a file or folder the panel
+shows: a file gets the cursor, a folder is entered); or a reply to the web view. Scrolling is not
+an event: it only fetches.
+
+A view may also open tree nodes and move a tree's cursor: it names the nodes (each with its
+parent, its index there and its children's count) and the cursor's place, with a number
+(`reveal`); each app applies them only when that number changes, so what the user opened and
+closed stays. An open with no children closes the node. At most 5,000 a view.
 
 ### Pick and ask
 
@@ -293,8 +324,14 @@ Picking is how any thing in a view is acted on, and it works the same for every 
    pressed Esc; the plugin then answers with the view before the pick.
 
 An option of a question may name a symbol (`chess:wQ`); Coxswain draws it as in the grid. A Go
-move is one pick: the target is the point itself. In the terminal app a grid has a cursor; the
-arrows move it while the grid has the focus, Tab moves the focus between blocks, and Enter picks.
+move is one pick: the target is the point itself. A grid says what its arrow keys do
+(`grid-keys`). With `cursor` a grid has a cursor: the arrows move it while the grid has the
+focus, and Enter picks. With `step` the arrows walk the session's line, as a game's board has
+them: ← → step back and on, Home and End go to the ends, ↑ ↓ ask for another variation
+(`step.aside`), and Enter picks the position shown (`pick` with the target `item` 0; a game
+plays the engine line stepped through). No cursor is drawn, and a click still picks a cell. A session with a play or
+place mode switches its grid to `cursor` with a button of its own, and back. Tab moves the focus
+between blocks in both.
 
 The plugin decides what can be picked and what is allowed, every time. Coxswain only draws.
 
@@ -328,6 +365,16 @@ holds it instead ([The speed gate](#the-speed-gate)). Work that must go on witho
 (reading a 10-million-game file once) runs on Coxswain's threads as it does today, and the view
 says `busy` until it is done.
 
+No call to a session holds the keys. The terminal app runs each session on a thread of its own:
+a call that answers within about a frame draws at once, as before; a slower one leaves the view
+as it is, with *Working on …* on the status line, while the keys still move the cursor and the
+focus, and the answer is drawn when it comes. Events wait their turn on that thread; ticks and
+new fetches are not sent while a call is out. The desktop app's page never waited: its calls run
+off the main thread. In both apps the check for sessions left alone passes over a session in a
+call, so a slow session never holds the others. Only a scroll to other rows counts as the user's
+fetch; the first draw of a block, a picture's tiles and a pager's page do not keep a session
+alive.
+
 ### Proposed edits
 
 A plugin whose manifest says `edits = true` may answer an event with `propose`: a line saying what
@@ -343,8 +390,12 @@ changes, and the change, one of four kinds, so a small change stays small:
 The new bytes are at most 64 MiB or four times the file's size, whichever is more, and the disk
 must have room. Coxswain then:
 
-1. reads the new bytes in calls of at most 1 MiB (`proposed`), into a file beside the original,
-   never over it;
+1. reads the new bytes in calls of at most 1 MiB (`proposed`), into a copy of the file as it
+   would be in `proposed/` in Coxswain's cache folder, never over the original and never beside
+   it: on disk, because the temporary folder is often a small RAM disk that would refuse a large
+   change and loses it in a crash; for this user alone, locked while the app runs, and a crashed
+   run's copies swept at the next start or proposal. Save then writes the file anew beside
+   itself under a passing name and renames it over (the same step Find and replace uses);
 2. shows the difference with Compare's own engine (text side by side, or hex), in both apps; a new
    file is shown as itself;
 3. asks **Save** or **Discard**, with the plugin's name and its line;
@@ -495,12 +546,12 @@ pub enum Block {                              // ranges index the arena's vector
     Fields { pairs: Range<u32> },
     Text { lines: Count, language: u32, wrap: bool },     // one text: an index into `texts`
     Bytes { file: u32, range: Range<u64> },
-    Table { columns: Range<u32>, rows: Count, sorted: Option<(u32, bool)>, query: bool },
+    Table { columns: Range<u32>, rows: Count, sorted: Option<(u32, bool)>, query: Option<u32> },  // the query now
     Tree { columns: Range<u32>, roots: Count, sorted: Option<(u32, bool)> },
     Picture { width: u32, height: u32, source: PictureSource, alt: u32, regions: Range<u32> },
     Pager { pages: Count, current: u64 },
     Timeline { steps: Count, current: u64 },
-    Grid { on: GridOn, columns: u32, rows: u32, cells: Range<u32>, labels: Range<u32>, arrows: Range<u32> },
+    Grid { on: GridOn, keys: GridKeys, columns: u32, rows: u32, cells: Range<u32>, labels: Range<u32>, arrows: Range<u32> },
     Buttons { buttons: Range<u32> },
     Choice { id: u32, label: u32, options: Range<u32>, chosen: u32 },
     Media { file: u32, range: Range<u64>, mime: u32, alt: u32 },
@@ -518,7 +569,7 @@ pub enum Event<'e> {
 pub enum Next { View, Same, Propose(Proposal), PickFile(String), Reply(String) }
 ```
 
-`Files`, `Offer`, `Kind`, `Count`, `Target`, `Step`, `Want`, `Span`, `Marks`, `GridOn`,
+`Files`, `Offer`, `Kind`, `Count`, `Target`, `Step`, `Want`, `Span`, `Marks`, `GridOn`, `GridKeys`,
 `PictureSource`, `Head`, `Proposal` and `Error` mirror the `.wit` types of the same names; the
 smaller vectors (regions, buttons, arrows, children, shares, files served) sit in the arena
 beside the ones shown. `Files` hands out readers by number, over a file, an archive member or a
@@ -597,7 +648,7 @@ Friday 11 December; the plan below is built around that date.
 | # | Preview | Blocks (both apps unless said) | Desktop richer kind | New in the terminal app |
 |---|---|---|---|---|
 | 1 | Text and code | `text` with a language; `buttons` for wrap, line numbers, go to line (a prompt), blame and diff (a `text` in roles `added` and `removed`) | | |
-| 2 | Logs and JSON Lines | `text` (count `at-least` while following), `choice` for the level, `query` for text and field filters, `buttons` for follow, columns and fold (the lines numbered anew), `busy` while following | | |
+| 2 | Logs and JSON Lines | `text` (count `at-least` while following), `choice` for the level, `query` for text and field filters, `buttons` for follow, columns and fold, the file's own line numbers under a filter (`numbers` in the chunk), the column names as the text block's `header`, a column's value and a fold's marker as pickable spans (`span` targets), `busy` while following | | |
 | 3 | Hex | `bytes` | | The whole file by range, not the first 64 KiB |
 | 4 | Data tree | `tree` by parent and range | | A tree, not text |
 | 5 | Markdown, Mermaid, Graphviz, AsciiDoc | `text` in roles, with `link`s | `web`: today's rendered HTML, now sealed, the file served to it | |
@@ -608,12 +659,12 @@ Friday 11 December; the plan below is built around that date.
 | 10 | SQLite, Parquet, dBase, DuckDB | `tabs`: one `table` a table, rows by range; `fields` for the schema | | Every row, sorted and filtered |
 | 11 | PDF | `pager` of page text | `media`: the platform's PDF viewer, as today | Pages of text, not hex |
 | 12 | Images | `picture` from the file, decoded by the app as today | | Pictures by kitty or sixel; half blocks elsewhere |
-| 13 | Old pictures | `picture` from PNG tiles core makes; `pager` for TIFF pages | | The same |
+| 13 | Old pictures | `picture` from tiles core makes (PNG); `pager` for TIFF pages | | The same |
 | 14 | Comics | `pager` of `picture`s | | The same |
 | 15 | Video, audio | `media`, `fields`, a poster `picture` | | Facts and the poster |
 | 16 | Fonts | `media` (`font/*`): the desktop app shows its sample as today | | Facts |
 | 17 | Tracker music | `fields` and a `table` of samples | | |
-| 18 | Archives | `tree` by parent and range, with size and date columns, sortable; picking an entry opens its own preview (the built-in opens entries itself) | | A tree in the preview, besides entering it as a folder |
+| 18 | Archives | `tree` by parent and range, with size and date columns, sortable; picking an entry shows its first 64 KiB beside the tree, as text or hex (2.41.0; its own preview stays with **Enter** in the panel) | | A tree in the preview, besides entering it as a folder |
 | 19 | Container images | `tree` (the merged layers) and `fields` | | |
 | 20 | Disk images | `fields`, and `tree` when listing is on | | |
 | 21 | Chess and its family | [Games](#games): `table`, `grid`, `timeline`, `choice`, `note`, `fields`, `buttons`, pick and ask; engines beside it | | |
@@ -641,8 +692,13 @@ Mapping the previews found these gaps; the draft `.wit` closes each one it can:
 | Pictures that are files (JPEG, animated GIF), decoded without a round trip | Images | `picture` from a file range; an app that cannot decode a type (the terminal app and AVIF) shows the alt text |
 | Work that changes a view with no user event | Games table filling, converters, checks, follow mode | `busy` and `tick` |
 | Links | Markdown, AsciiDoc | `link` spans and `follow` |
+| A video's frame before it plays, and a player that cannot play the file | Video and audio | `media`'s `poster` (a picture file handed in) and the event `unplayable`, after which the session shows ffmpeg's frame or waveform (#1382) |
+| Settings, the app's own actions on the file, a line copied | Converted previews (*Settings* when a tool is off, *Convert e-book*, the install line's *Copy*) | A button whose id is one of `AppAction`'s (`app:settings:…`, `app:copy:…`, `app:convert_ebook`), given only by built-in previews; the plugin host refuses ids that start with `app:` (#1382) |
 | Typed input other than a query (go to a page, a value) | Text, PDF | A button's `prompt` |
 | Next and previous hit beyond what is fetched | Every query | `want::hits` |
+| A line's own number when rows leave lines out | Logs under a filter or folded | `numbers` in a chunk of lines |
+| Column names above lines that scroll sideways | Logs in columns | A text block's `header` |
+| Acting on a part of a line (a value, a marker) | Logs: filter by a value, unfold a trace | `span` targets, marked `pickable` in the chunk |
 | A sortable tree with columns | Archives | `tree` columns and `sort` |
 | A second file (compare with an older BOM) | BOM, provenance | `pick-file` and `picked` |
 | Things on points | Go, xiangqi | `grid-on::points` |
@@ -677,8 +733,8 @@ beside them.
 | Items made | Rows, entries, games parsed, lines indexed, pages read, blocks unpacked | The same handle; bragd's counts through its own functions ([ask 11](#what-coxswain-asks-of-bragd)) |
 
 Read calls are not counted: their number follows buffer sizes, so a baseline of them breaks on any
-tuning. The existing thread-local counters (`archive::heads`, `HEADERS`, `PASSES`) miss work on
-threads; the gate does not use them, and issue A moves them onto the handle.
+tuning. The thread-local counters archives had (`archive::heads`, `HEADERS`, `PASSES`) missed work
+on threads; the gate never used them, and issue K moved them onto a `Work` (#1366).
 
 Each scenario below is run on the old code first, and its counts are written into the test as the
 **baseline**, a table beside it. A migrated preview must then count no more than its baseline, on
@@ -841,7 +897,9 @@ and ask together.
 #### Does a plugin see the user's keys?
 
 No. Coxswain turns keys and clicks into events (a step, a pick, a button pressed). A key a plugin
-suggests for a button is used only when it is free in the preview.
+suggests for a button is used only when the preview does not keep it, and reaches the button
+only while the focused block does not use it ([The building blocks](#the-building-blocks)). Esc
+always closes a plugin's view.
 
 #### What happens to a preview whose plugin is stopped?
 

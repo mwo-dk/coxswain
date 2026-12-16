@@ -28,21 +28,16 @@ use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager};
 
 mod asset;
+#[cfg(any(target_os = "macos", test))]
+mod quit_gate;
 mod attrs;
 mod blocks;
 mod folders_sync;
-#[cfg(feature = "bom")]
-mod bom;
 #[cfg(feature = "games")]
 mod chess;
 mod compare;
-#[cfg(feature = "games")]
-mod go;
-mod logs;
 #[cfg(feature = "plugins")]
 mod plugins;
-#[cfg(feature = "provenance")]
-mod provenance;
 mod convert;
 mod ebook;
 mod preview;
@@ -50,6 +45,8 @@ mod recent;
 mod replace;
 mod work;
 mod remote;
+mod sealed;
+mod sealed_check;
 mod tabs;
 mod viruses;
 
@@ -87,7 +84,7 @@ pub struct Ctx {
     /// Which Ask may still write its answer; a new question or Stop moves it on.
     asking: Arc<std::sync::atomic::AtomicU64>,
     /// What Ctrl+Z undoes, the newest last; for this run.
-    undo: Mutex<History>,
+    pub(crate) undo: Mutex<History>,
     /// The Stop of the file operations started since the last Stop: the one running and those
     /// waiting their turn, which a Stop keeps from starting. Replaced by each Stop.
     job_stop: Mutex<Arc<std::sync::atomic::AtomicBool>>,
@@ -242,7 +239,7 @@ struct UiConfig {
     /// Every archive ending, and those of archives that take a password (`archive::endings`).
     archive_endings: (Vec<&'static str>, Vec<&'static str>),
     /// Every ending a disk image may have (`disk_image::endings`): `.vhd` and `.img` are checked
-    /// with `disk_image_facts` before they are taken for one.
+    /// by the preview (`preview::archive`) before they are taken for one.
     disk_endings: Vec<&'static str>,
     /// The endings of the old pictures the core reads (`pictures::endings`), without the dot.
     picture_endings: Vec<&'static str>,
@@ -254,6 +251,8 @@ struct UiConfig {
     media_ops: [Vec<String>; 5],
     /// Geodata's endings (`geo::endings`): `vector`, and `raster` (TIFF, geodata when GDAL says so).
     geo_endings: BTreeMap<&'static str, Vec<&'static str>>,
+    /// The endings whose preview a tool makes (`preview_tools::endings`): *Preview with…* takes them.
+    ptool_endings: Vec<&'static str>,
     /// Which viewer shows a file (`viewers::rules`), evaluated by `previewKind`.
     viewer_rules: &'static [coxswain_core::viewers::Rule],
     /// What each kind's viewer needs of a file inside an archive (`viewers::reads`).
@@ -268,7 +267,7 @@ struct UiConfig {
     /// Step 1's line on the action menu and right-clicks.
     guide_menu: String,
     guide_features: String,
-    guide_themes: [&'static str; 4],
+    guide_themes: [&'static str; 5],
     /// The guide's steps by number, in order: the images step only with a container tool.
     guide_steps: Vec<usize>,
     /// The line that installs each search tool and the icon font here, where Coxswain knows one
@@ -355,6 +354,7 @@ fn get_config(ctx: tauri::State<Ctx>) -> Res<UiConfig> {
         media_endings: coxswain_core::media::endings(),
         media_ops: coxswain_core::media::Program::ALL.map(|p| coxswain_core::media::Op::menu(p).iter().map(|o| o.id()).collect()),
         geo_endings: coxswain_core::geo::endings(),
+        ptool_endings: coxswain_core::preview_tools::endings(),
         viewer_rules: coxswain_core::viewers::rules(),
         viewer_reads: coxswain_core::viewers::reads_by_kind(),
         viewer_modules: coxswain_core::modules::MODULES.iter().flat_map(|m| m.kinds.iter().map(|k| (*k, m.id))).collect(),
@@ -380,6 +380,8 @@ fn get_config(ctx: tauri::State<Ctx>) -> Res<UiConfig> {
 #[tauri::command(async)]
 fn save_settings(changes: serde_json::Map<String, serde_json::Value>, ctx: tauri::State<Ctx>) -> Res<UiConfig> {
     let cfg = coxswain_core::settings::save(&changes)?;
+    // An open games session follows the save (notation, engine).
+    blocks::config_saved(&cfg);
     *ctx.cfg.write().map_err(|e| e.to_string())? = cfg;
     // The helper reads its options when it starts: a helper with the new ones takes over.
     if changes.keys().any(|k| coxswain_core::settings::find(k).is_some_and(|o| o.restarts_helper())) {
@@ -1182,6 +1184,23 @@ fn changes() -> Vec<coxswain_core::notices::Change> {
 #[tauri::command(async)]
 fn read_changes(ctx: tauri::State<Ctx>) -> Res<()> {
     ctx.edit(coxswain_core::notices::read)
+}
+
+/// macOS: the page asks about unsaved text before the app closes (`mac_menu`): the window is
+/// shown, and a quit the system asked for (the Dock, a logout) waits for the answer.
+#[tauri::command]
+fn quit_asking(app: tauri::AppHandle) {
+    #[cfg(target_os = "macos")]
+    mac_menu::asking(&app);
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+}
+
+/// macOS: the question was answered with Cancel, so a quit the system asked for is called off.
+#[tauri::command]
+fn quit_cancelled() {
+    #[cfg(target_os = "macos")]
+    mac_menu::cancelled();
 }
 
 /// The window's title. On Linux the title bar that GTK draws keeps the title it was made
@@ -2235,14 +2254,6 @@ fn code_language(path: String, head: String) -> Option<&'static str> {
 
 // ---------------------------------------------------------------- archives
 
-#[derive(Serialize)]
-struct ArchiveListing {
-    entries: Vec<coxswain_core::archive::ArchiveEntry>,
-    more: bool,
-    /// It is a container image, read-only (`archive::is_image`).
-    image: bool,
-}
-
 /// A preview reads only what is on the disk, or a file the user asked to download: never a file
 /// only in the cloud by itself, whatever the page asks.
 pub(crate) fn here(path: &Path) -> Res<()> {
@@ -2256,49 +2267,8 @@ fn cloud_fetch(path: PathBuf) {
 }
 
 #[tauri::command]
-async fn archive_list(path: PathBuf) -> Res<ArchiveListing> {
-    crate::here(&path)?;
-    let (entries, more, image) = blocking(move || {
-        let (entries, more) = coxswain_core::archive::list(&path, 2000).map_err(|e| e.to_string())?;
-        Ok::<_, String>((entries, more, coxswain_core::archive::is_image(&path)))
-    })
-    .await?;
-    Ok(ArchiveListing { entries, more, image })
-}
-
-#[tauri::command]
 async fn extract(paths: Vec<PathBuf>, base: PathBuf, dest: String, password: Option<String>, ctx: tauri::State<'_, Ctx>) -> Res<Option<String>> {
     job(&ctx, Op::Extract, paths, resolve(&base, &dest), password).await
-}
-
-/// A disk image's facts for the preview, as lines, what can be done with it next, and whether
-/// it opens like a folder now. `None`: no disk image (VHDL source named `.vhd`, any `.img`).
-#[derive(Serialize)]
-struct DiskFacts {
-    lines: Vec<(String, String)>,
-    next: coxswain_core::disk_image::Next,
-    opens: bool,
-    /// Its header was read as a format known here (an `.iso` may be one 7-Zip still reads).
-    known: bool,
-}
-
-#[tauri::command]
-async fn disk_image_facts(path: PathBuf) -> Res<Option<DiskFacts>> {
-    crate::here(&path)?;
-    blocking(move || {
-        let facts = coxswain_core::disk_image::facts(&path);
-        // A .vhd or .img that is none is no disk image (VHDL source); an .iso, .chm … still is.
-        if facts.is_none() && !coxswain_core::disk_image::sure(&path) {
-            return Ok(None);
-        }
-        Ok(Some(DiskFacts {
-            known: facts.is_some(),
-            lines: facts.as_ref().map(coxswain_core::disk_image::lines).unwrap_or_default(),
-            next: coxswain_core::disk_image::next(),
-            opens: coxswain_core::archive::opens(&path),
-        }))
-    })
-    .await
 }
 
 /// What Enter does on the entry at `path` (`enter::enter`), and what the status bar says of it.
@@ -2378,8 +2348,8 @@ fn picked(ctx: &Ctx, paths: &[PathBuf]) -> Res<()> {
 const PICK_REFUSES: &[&str] = &[
     "copy", "rename", "delete", "mkdir", "archive_unpack_beside", "cloud_fetch", "rename_apply", "replace_apply", "attrs_apply", "sync_apply", "undo", "edit_open", "edit_save", "edit_path", "compare_take", "compare_save", "compare_undo",
     "open_keys", "open_config_at", "scripts_folder", "run_command", "run_script", "add_user_command", "extract", "pack", "set_flags", "set_permissions", "paste", "start_drag", "set_tags", "set_note",
-    "save_session", "save_favorites", "repo_edit", "git_switch", "git_new_branch", "git_tool", "remote_run", "bin_restore", "bin_delete", "bin_empty", "chess_save_line", "chess_save_origin",
-    "chess_review_save", "chess_engine_set", "chess_index", "ebook_run", "searchable_run", "viruses_run", "viruses_act", "media_run", "export_run", "sums_make", "split_file", "join_parts", "transcribe",
+    "save_session", "save_favorites", "repo_edit", "git_switch", "git_new_branch", "git_tool", "remote_run", "bin_restore", "bin_delete", "bin_empty",
+    "chess_engine_set", "ebook_run", "searchable_run", "viruses_run", "viruses_act", "media_run", "export_run", "sums_make", "split_file", "join_parts", "transcribe",
     "save_settings", "set_preview_tool", "disk_clear", "models_action", "index_action", "meaning_action", "chat_action", "index_service", "meaning_pull", "pull_image", "image_update", "remove_image", "clear_preview_cache", "suggest_translation",
 ];
 
@@ -3093,13 +3063,21 @@ async fn check_update(ctx: tauri::State<'_, Ctx>) -> Res<Option<(String, Option<
 /// Whether the webview may go to `url`: the app's own pages and files, never the web. A link
 /// in a preview is opened outside instead (`open_path`); a page in the sandboxed frame that
 /// tries to load another stays where it is. WebKit asks this for every frame, so a PDF's frame
-/// needs `asset://localhost`; WebView2 asks it only for the window itself, which never shows a
+/// needs `asset://localhost` and a sealed view's frame `sealed://localhost` (any address a frame
+/// tries beyond these is refused, so what it read cannot leave the machine by a page it loads;
+/// on WebView2, which does not ask for frames, the app's policy's `frame-src` holds it); WebView2 asks it only for the window itself, which never shows a
 /// file, so `asset.localhost` is not let in. A file the window did reach runs no script: the
 /// protocol serves no page and sandboxes all but a real PDF (`asset::respond`).
 fn local(url: &tauri::Url) -> bool {
     match url.scheme() {
-        "tauri" | "about" | "blob" | "data" => true,
+        "tauri" => true,
+        // A new frame's empty page and an inline one: they keep the policy of the page that made
+        // them and fetch nothing. No page of the app goes to a `data:` or `blob:` document, so no
+        // frame may: such a document could start without the sealed view's policy.
+        "about" => matches!(url.path(), "blank" | "srcdoc"),
         "asset" => url.host_str() == Some("localhost"),
+        // A sealed view's own addresses, only while it is open.
+        "sealed" => url.host_str() == Some("localhost") && sealed::is_open(url.path()),
         "http" | "https" => matches!(url.host_str(), Some("tauri.localhost" | "ipc.localhost")) || (cfg!(debug_assertions) && url.host_str() == Some("localhost")),
         _ => false,
     }
@@ -3266,7 +3244,13 @@ fn main() {
         pick_out: Mutex::new(pick_out),
     };
     let picking = ctx.pick.is_some();
-    let builder = tauri::Builder::default();
+    sealed_check::start();
+    let mut context = tauri::generate_context!();
+    // The built-in files, shared with the sealed views' protocol, which looks them up by exact path.
+    let assets: Arc<dyn tauri::Assets<tauri::Wry>> = Arc::from(context.set_assets(Box::new(sealed::NoAssets)));
+    context.set_assets(Box::new(sealed::Shared(assets.clone())));
+    // The invoke key reaches the app's own page only, never a frame in it (`sealed::top_frame_ipc`).
+    let builder = tauri::Builder::default().invoke_system(sealed::top_frame_ipc());
     #[cfg(target_os = "macos")]
     let builder = builder.menu(mac_menu::menu).on_menu_event(mac_menu::on_event);
     builder
@@ -3276,31 +3260,58 @@ fn main() {
         .register_asynchronous_uri_scheme_protocol("asset", |_, req, responder| {
             tauri::async_runtime::spawn_blocking(move || responder.respond(asset::respond(&req, coxswain_core::cloud::unasked)));
         })
+        // The sealed web views (Netron, draw.io): each session's own files, and nothing else.
+        .register_asynchronous_uri_scheme_protocol(sealed::SCHEME, move |_, req, responder| {
+            let assets = assets.clone();
+            tauri::async_runtime::spawn_blocking(move || responder.respond(sealed::respond(&req, |p| sealed::bundled(assets.as_ref(), p), coxswain_core::cloud::unasked)));
+        })
         .setup(|app| {
             *app.state::<Ctx>().watcher.lock().expect("fresh lock") = start_watcher(app.handle());
             let _ = app.state::<Ctx>().app.set(app.handle().clone());
             convert::keep(app.handle().clone());
+            // The images previews ran in, written into the state under its lock.
+            let used_by = app.handle().clone();
+            coxswain_core::convert::on_used(Box::new(move |images| {
+                let now = coxswain_core::fs::now();
+                let _ = used_by.state::<Ctx>().edit(|st| images.iter().for_each(|i| coxswain_core::images::used(st, i, now)));
+            }));
             // The window from the config, made here so that it gets its navigation guard.
             let window = app.config().app.windows.first().cloned().ok_or("no window in the config")?;
-            tauri::WebviewWindowBuilder::from_config(app.handle(), &window)?.on_navigation(local).build()?;
+            // No download is ever started from a page: a frame (a sealed view above all) cannot
+            // write a file into Downloads by a link or a page it goes to.
+            let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &window)?.on_navigation(local).on_download(|_, _| false);
+            let window = sealed::no_network(builder).build()?;
+            sealed::no_webrtc(&window);
             Ok(())
         })
         .invoke_handler(refuse_in_pick_mode(picking, tauri::generate_handler![
-            get_config, action_menu, hint, enter_on, hint_once, action_ran, hints_reset, notices, dismiss_notice, find_away, hit_place, changes, read_changes, set_title, index_status, index_action, index_service, meaning_status, meaning_action, chat_status, chat_action, meaning_models, meaning_pull, tabs::tab_list, tabs::tab_rows, tabs::tab_sort, tabs::tab_find, tabs::tab_quick, tabs::tab_mark, tabs::tab_pick, tabs::tab_drop, tabs::tab_reset, dir_summary, zfs_facts, bsd_places, clouds, git_status, git_facts, git_last, history_graph, history_server, history_allow, history_forget, git_switch, branch_name, git_new_branch, git_tool, git_tools, terminals, git_config, places, disks, get_state, repos, repo_edit, save_session, save_favorites, set_tags, set_note, get_note, bin_summary, bin_question, bin_restore, bin_delete, bin_empty, bin_finder,
+            get_config, action_menu, hint, enter_on, hint_once, action_ran, hints_reset, notices, dismiss_notice, find_away, hit_place, changes, read_changes, set_title, quit_asking, quit_cancelled, index_status, index_action, index_service, meaning_status, meaning_action, chat_status, chat_action, meaning_models, meaning_pull, tabs::tab_list, tabs::tab_rows, tabs::tab_sort, tabs::tab_find, tabs::tab_quick, tabs::tab_mark, tabs::tab_pick, tabs::tab_drop, tabs::tab_reset, dir_summary, zfs_facts, bsd_places, clouds, git_status, git_facts, git_last, history_graph, history_server, history_allow, history_forget, git_switch, branch_name, git_new_branch, git_tool, git_tools, terminals, git_config, places, disks, get_state, repos, repo_edit, save_session, save_favorites, set_tags, set_note, get_note, bin_summary, bin_question, bin_restore, bin_delete, bin_empty, bin_finder,
             find, find_read_too, ask, ask_stop, ask_check, meaning_change, setup_probe, setup_probe_url, setup_try, setup_speed, meaning_bench, resolve_path, folder_to_add, copy, rename, delete_plan, delete, bin_open_way, bin_close_way, mkdir, dir_sizes, dir_size_known, rename_plan, rename_shown, rename_typed, rename_apply, replace::replace_plan, replace::replace_apply, replace::replace_progress, replace::replace_stop, attrs::attrs_plan, attrs::attrs_apply, attrs::attrs_progress, attrs::attrs_stop, folders_sync::sync_check, folders_sync::sync_plan, folders_sync::sync_apply, folders_sync::sync_progress, folders_sync::sync_stop, undo, undo_next, open_path, suggest_translation, edit_path, edit_open, edit_save, compare::compare_open, compare::compare_close, compare::compare_state, compare::compare_rows, compare::compare_hex, compare::compare_next, compare::compare_take, compare::compare_undo, compare::compare_save, compare::folders_open, compare::folders_close, compare::folders_state, compare::folders_states, compare::folders_diff_only, compare::folders_ahead, open_keys, open_config_at, scripts_folder,
             plain_error, viewer_detect, module_notice, git_blame, git_line_history, git_lines_cancel, git_lines_here,
-            read_text, code_language, run_command, scripts, run_script, add_user_command, check_update, archive_list, extract, pack, archive_password, archive_has_password, archive_peek, archive_beside, archive_unpack_beside, asset::inside_forget, disk_image_facts, cloud_fetch, properties, set_flags, set_permissions,
-            clip_set, paste, start_drag, drop_keys, watch_dirs, #[cfg(feature = "games")] chess::chess_looks, #[cfg(feature = "games")] chess::chess_rows, #[cfg(feature = "games")] chess::chess_game, #[cfg(feature = "games")] chess::chess_positions, #[cfg(feature = "games")] chess::chess_hit, #[cfg(feature = "games")] chess::chess_close, #[cfg(feature = "games")] chess::chess_book, #[cfg(feature = "games")] chess::chess_is_book, #[cfg(feature = "games")] chess::chess_streams, #[cfg(feature = "games")] chess::chess_sniffed, #[cfg(feature = "games")] chess::chess_moves, #[cfg(feature = "games")] chess::chess_analyse, #[cfg(feature = "games")] chess::chess_remembered, #[cfg(feature = "games")] chess::chess_memory, chess_engines, chess_engine_test, chess_engine_set, chess_engine_config, #[cfg(feature = "games")] chess::chess_save_line, #[cfg(feature = "games")] chess::chess_save_origin, #[cfg(feature = "games")] chess::chess_review, #[cfg(feature = "games")] chess::chess_review_save, #[cfg(feature = "games")] chess::chess_position_games, #[cfg(feature = "games")] chess::chess_index_status, #[cfg(feature = "games")] chess::chess_index, #[cfg(feature = "games")] chess::chess_tree, #[cfg(feature = "games")] chess::chess_tree_move, #[cfg(feature = "games")] go::go_games, #[cfg(feature = "games")] go::go_game, #[cfg(feature = "games")] go::go_position, #[cfg(feature = "games")] go::go_hit, #[cfg(feature = "games")] go::go_close, #[cfg(feature = "plugins")] plugins::plugins_list, #[cfg(feature = "plugins")] plugins::plugin_show, #[cfg(feature = "plugins")] plugins::plugin_install, #[cfg(feature = "plugins")] plugins::plugin_cancel, #[cfg(feature = "plugins")] plugins::plugin_remove, #[cfg(feature = "plugins")] plugins::plugin_choose, #[cfg(feature = "plugins")] plugins::plugin_part, #[cfg(feature = "plugins")] plugins::plugin_claims, #[cfg(feature = "plugins")] plugins::plugin_preview, #[cfg(feature = "plugins")] plugins::plugin_text, #[cfg(feature = "plugins")] plugins::plugins_done, blocks::preview_open, blocks::preview_event, blocks::preview_fetch, blocks::preview_close, logs::log_open, logs::log_close, logs::log_state, logs::log_rows, logs::log_shape, logs::log_row_of, logs::log_follow, preview::git_diff, #[cfg(feature = "data")] preview::sqlite_info, preview::epub_preview,
-            preview::file_facts, preview::old_picture, preview::comic_pages, preview::module_names, preview::cert_info, #[cfg(feature = "bom")] bom::bom_info, #[cfg(feature = "bom")] bom::bom_node, #[cfg(feature = "bom")] bom::bom_diff, #[cfg(feature = "provenance")] provenance::provenance_info, #[cfg(feature = "provenance")] provenance::provenance_statements, #[cfg(feature = "provenance")] provenance::provenance_subject, #[cfg(feature = "provenance")] provenance::provenance_cancel, #[cfg(feature = "provenance")] provenance::provenance_sources, #[cfg(feature = "provenance")] provenance::provenance_diff, #[cfg(feature = "provenance")] provenance::provenance_bom, preview::mail_preview, preview::plist_xml, convert::preview_engines, convert::preview_cache, convert::clear_preview_cache,
-            job_progress, job_stop, pack_room, convert::convert, convert::preview_tools, convert::preview_with, long_files_change, long_files_choices, convert::preview_sample, set_preview_tool, ebook::ebook_plan, ebook::ebook_run, ebook::ebook_progress, ebook::ebook_stop, convert::pull_image, convert::image_update, convert::remove_image, convert::pull_progress, convert::pull_stop, convert::searchable_plan, convert::searchable_run, convert::searchable_progress, convert::searchable_stop, convert::pdf_scanned, viruses::viruses_plan, viruses::viruses_run, viruses::viruses_progress, viruses::viruses_stop, viruses::viruses_act, viruses::viruses_facts, convert::media_thumbnail, convert::media_plan, convert::media_run, convert::media_progress, convert::media_stop, convert::export_plan, convert::export_run, convert::export_progress, convert::export_stop, convert::drawio_xml, convert::drawio_thumbnail, convert::adoc_blocks, convert::adoc_diagram, convert::gpx_map, dupes_scan,
+            read_text, code_language, run_command, scripts, run_script, add_user_command, check_update, extract, pack, archive_password, archive_has_password, archive_peek, archive_beside, archive_unpack_beside, asset::inside_forget, sealed::sealed_open, sealed::sealed_beside, sealed::sealed_close, sealed_check::sealed_check, sealed_check::sealed_check_done, sealed_check::sealed_check_ipc, cloud_fetch, properties, set_flags, set_permissions,
+            clip_set, paste, start_drag, drop_keys, watch_dirs, #[cfg(feature = "games")] chess::chess_looks, #[cfg(feature = "games")] chess::chess_hit, #[cfg(feature = "games")] chess::chess_is_book, #[cfg(feature = "games")] chess::chess_streams, #[cfg(feature = "games")] chess::chess_sniffed, #[cfg(feature = "games")] chess::chess_memory, chess_engines, chess_engine_test, chess_engine_set, chess_engine_config, #[cfg(feature = "plugins")] plugins::plugins_list, #[cfg(feature = "plugins")] plugins::plugin_show, #[cfg(feature = "plugins")] plugins::plugin_install, #[cfg(feature = "plugins")] plugins::plugin_cancel, #[cfg(feature = "plugins")] plugins::plugin_remove, #[cfg(feature = "plugins")] plugins::plugin_choose, #[cfg(feature = "plugins")] plugins::plugin_part, #[cfg(feature = "plugins")] plugins::plugin_claims, #[cfg(feature = "plugins")] plugins::plugin_preview, #[cfg(feature = "plugins")] plugins::plugin_text, #[cfg(feature = "plugins")] plugins::plugins_done, blocks::preview_open, blocks::preview_event, blocks::preview_fetch, blocks::preview_decide, blocks::preview_close, blocks::preview_output, preview::git_diff, preview::file_facts, preview::old_picture, preview::module_names, convert::preview_cache, convert::clear_preview_cache,
+            job_progress, job_stop, pack_room, convert::preview_tools, convert::preview_with, long_files_change, long_files_choices, convert::preview_sample, set_preview_tool, ebook::ebook_plan, ebook::ebook_run, ebook::ebook_progress, ebook::ebook_stop, convert::pull_image, convert::image_update, convert::remove_image, convert::pull_stop, convert::searchable_plan, convert::searchable_run, convert::searchable_progress, convert::searchable_stop, convert::pdf_scanned, viruses::viruses_plan, viruses::viruses_run, viruses::viruses_progress, viruses::viruses_stop, viruses::viruses_act, viruses::viruses_facts, convert::media_thumbnail, convert::media_plan, convert::media_run, convert::media_progress, convert::media_stop, convert::export_plan, convert::export_run, convert::export_progress, convert::export_stop, convert::drawio_xml, convert::drawio_thumbnail, convert::gpx_map, dupes_scan,
+            blocks::preview_web,
             dupes_progress, dupes_cancel, space_scan, space_progress, space_cancel, space_view, space_info, space_toward, space_gone, space_close, save_settings, search_status, search_level, guide_seen, nerd_font, copy_text, features, settings_find, open_docs, manual_open, manual_contents, manual_page, manual_follow, manual_search, manual_translator, manual_cached, manual_translate, manual_translate_stop, models_list, models_action, disk_list, disk_clear, own_store, work::sums_algos, work::sums_make, work::sums_verify, work::work_progress, work::work_stop, transcribe_plan, transcribe, transcript, whisper_models, work::split_sizes, work::split_size, work::split_file, work::join_plan, work::join_parts, remote::remote_run, remote::remote_progress, remote::remote_stop, pick_choose, pick_save,
         ]))
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while running Coxswain")
         // The last window closed: a Make PDF searchable run, a conversion or Convert e-book is stopped
         // and waited for, so its container is killed and its scratch folder removed; a file
         // operation too, at the file it is on, so none is left half copied.
         .run(move |app, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Ready = event {
+                mac_menu::ask_before_terminate(app);
+            }
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::ExitRequested { api, .. } = &event
+                && mac_menu::exit_requested()
+            {
+                // AppKit's terminate ends the app (RunEvent::Exit still runs): tao's own stop
+                // would end only AppKit's wait, which could tell a logout it was cancelled.
+                api.prevent_exit();
+            }
             if let tauri::RunEvent::Exit = event {
                 if let Some(ctx) = app.try_state::<Ctx>() {
                     let _ = job_stop(ctx);
@@ -3335,6 +3346,12 @@ fn main() {
 #[cfg(target_os = "macos")]
 mod mac_menu {
     use tauri::menu::{AboutMetadata, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+    use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
+    use objc2::{class, ffi, msg_send, sel};
+    use crate::quit_gate::{Answer, Gate};
+    use std::ffi::c_void;
+    use std::sync::{Mutex, OnceLock};
+    use std::time::Duration;
     use tauri::{AppHandle, Manager, Wry};
 
     const QUIT: &str = "coxswain-quit";
@@ -3374,14 +3391,132 @@ mod mac_menu {
 
     /// Quit: every window closed as by its close button; the last one closed ends the app. A
     /// hidden (Cmd+H) or minimised window is shown first, so a question about unsaved text is seen.
+    fn quit_all(app: &AppHandle) {
+        for w in app.webview_windows().values() {
+            let _ = w.unminimize();
+            let _ = w.show();
+            let _ = w.set_focus();
+            let _ = w.close();
+        }
+    }
+
+    /// The Quit item of the app menu.
     pub fn on_event(app: &AppHandle, event: MenuEvent) {
         if event.id() == QUIT {
-            for w in app.webview_windows().values() {
-                let _ = w.unminimize();
-                let _ = w.show();
-                let _ = w.set_focus();
-                let _ = w.close();
+            quit_all(app);
+        }
+    }
+
+    static APP: OnceLock<AppHandle> = OnceLock::new();
+    /// The system's quit under way, if any (`quit_gate`).
+    static GATE: Mutex<Gate> = Mutex::new(Gate::new());
+    /// A quit the page does not answer (a hung web view) is allowed after this long.
+    const PAGE_WAITS: Duration = Duration::from_secs(30);
+
+    fn gate() -> std::sync::MutexGuard<'static, Gate> {
+        GATE.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    unsafe extern "C" {
+        static _dispatch_main_q: c_void;
+        fn dispatch_async_f(queue: *const c_void, context: *mut c_void, work: extern "C" fn(*mut c_void));
+    }
+
+    extern "C" fn reply_now(yes: *mut c_void) {
+        // SAFETY: on the main thread (the main queue); `replyToApplicationShouldTerminate:` takes a BOOL.
+        unsafe {
+            let ns_app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+            let _: () = msg_send![ns_app, replyToApplicationShouldTerminate: Bool::new(!yes.is_null())];
+        }
+    }
+
+    /// Tells AppKit the answer to a `terminate:` that was put off (`NSTerminateLater`). It is sent
+    /// from the main queue, after the callback it is asked in: AppKit may end the app before the
+    /// reply returns, and tao's `applicationWillTerminate:` takes the lock that callback holds.
+    fn reply(yes: bool) {
+        // SAFETY: the context is a flag, not a pointer; the main queue is libdispatch's own.
+        unsafe { dispatch_async_f(&raw const _dispatch_main_q, usize::from(yes) as *mut c_void, reply_now) }
+    }
+
+    /// `applicationShouldTerminate:`, which tao's delegate does not answer: Quit in the Dock menu,
+    /// AppleScript `quit`, and logging out, shutting down or restarting all send `terminate:`,
+    /// which ends the process past the close request. The reply is Later (2): the windows are
+    /// closed as by their close button, and the page, which saves the session first, asks about
+    /// unsaved text (`quit_asking` shows the window then). The reply is sent when the last window
+    /// is gone (`exit_requested`: Yes), when the question is cancelled (`cancelled`: No), or
+    /// after `PAGE_WAITS` when the page said nothing (Yes). With no window it is Now (1).
+    extern "C-unwind" fn should_terminate(_this: &AnyObject, _cmd: Sel, _sender: *mut AnyObject) -> usize {
+        let Some(app) = APP.get() else { return 1 };
+        let windows = app.webview_windows();
+        let answer = gate().should_terminate(windows.len());
+        match answer {
+            Answer::Now => 1,
+            Answer::Later(round) => {
+                if let Some(round) = round {
+                    for w in windows.values() {
+                        let _ = w.close();
+                    }
+                    std::thread::spawn(move || {
+                        std::thread::sleep(PAGE_WAITS);
+                        let yes = gate().timed_out(round);
+                        if let Some(yes) = yes {
+                            eprintln!("quit: the page did not answer in {} s, quitting", PAGE_WAITS.as_secs());
+                            reply(yes);
+                        }
+                    });
+                }
+                2
             }
+        }
+    }
+
+    /// The page shows its question about unsaved text: the windows are shown, and the wait for
+    /// the page ends.
+    pub fn asking(app: &AppHandle) {
+        gate().asking();
+        for w in app.webview_windows().values() {
+            let _ = w.unminimize();
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+    }
+
+    /// The question was answered with Cancel: the system's quit (a logout too) is called off.
+    pub fn cancelled() {
+        let no = gate().cancelled();
+        if let Some(no) = no {
+            reply(no);
+        }
+    }
+
+    /// The last window is gone: the system's quit goes on. True when it was one, so the app's
+    /// own exit is held back for AppKit's.
+    pub fn exit_requested() -> bool {
+        let yes = gate().last_window_gone();
+        if let Some(yes) = yes {
+            reply(yes);
+        }
+        yes.is_some()
+    }
+
+    /// Adds `applicationShouldTerminate:` to the class of the application's delegate (tao's), once
+    /// the delegate is set (`RunEvent::Ready`).
+    pub fn ask_before_terminate(app: &AppHandle) {
+        let _ = APP.set(app.clone());
+        // SAFETY: on the main thread (the run callback); the method's type is `Q@:@` (an
+        // NSUInteger from self, the selector and the sender), as `should_terminate` takes.
+        unsafe {
+            let ns_app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+            let delegate: *mut AnyObject = msg_send![ns_app, delegate];
+            if delegate.is_null() {
+                return;
+            }
+            let class = (*delegate).class() as *const AnyClass as *mut AnyClass;
+            let imp: Imp = std::mem::transmute(should_terminate as extern "C-unwind" fn(&AnyObject, Sel, *mut AnyObject) -> usize);
+            // NO when the class has the method already: then it is left as it is.
+            ffi::class_addMethod(class, sel!(applicationShouldTerminate:), imp, c"Q@:@".as_ptr());
+            // Set again, in case AppKit noted at `setDelegate:` which methods the delegate answers.
+            let _: () = msg_send![ns_app, setDelegate: delegate];
         }
     }
 }
@@ -3449,6 +3584,17 @@ mod tests {
         let ok = |u: &str| local(&tauri::Url::parse(u).unwrap());
         assert!(ok("tauri://localhost/index.html") && ok("http://tauri.localhost/index.html") && ok("asset://localhost/%2Fhome%2Fme%2Fa.pdf") && ok("about:srcdoc"));
         assert!(!ok("http://asset.localhost/C%3A/a.pdf") && !ok("asset://evil.example/%2Fa.pdf"));
+        // A sealed view's addresses while it is open, and nothing else of the scheme.
+        let (token, url) = sealed::open(sealed::Root::Bundled("vendor/x"), "index.html", &coxswain_core::preview::Files::default(), vec![], None).unwrap();
+        let url = url.replace(sealed::BASE, "sealed://localhost");
+        assert!(ok(&url) && !ok(&url.replace(&token, "0123")) && !ok(&url.replace("localhost", "evil.example")) && !ok("http://sealed.localhost/0123/web/index.html"));
+        sealed::close(&token);
+        assert!(!ok(&url), "closed");
+        // No document without a policy of its own: data:, blob:, about: pages other than a new frame's.
+        assert!(ok("about:blank"));
+        for bad in ["data:text/html,<img src=x>", "blob:tauri://localhost/0b1f", "blob:sealed://localhost/0b1f", "about:config", "javascript:alert(1)"] {
+            assert!(!ok(bad), "{bad}");
+        }
         assert!(!ok("https://example.com/") && !ok("http://example.com/") && !ok("file:///etc/passwd") && !ok("javascript:alert(1)"));
     }
 

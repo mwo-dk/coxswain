@@ -15,6 +15,7 @@ and 3MF, KiCad's shows and exports schematics and boards, Asciidoctor's builds
 and calibre's reads [e-books](ebooks.md). A container gets no network (only ClamAV's database update has it, and it sees nothing but
 the database) and sees your files read-only. Nothing is downloaded until you click.
 
+<!-- screenshot: previews-container-pull.png: flight7.tex with the Render with list (podman texlive:latest), Rendering with podman texlive:latest… and the pull's progress line with Stop, retaken on the preview blocks (needs podman and a first pull) -->
 ![The desktop app in the Cyber theme: flight7.tex under the cursor in projects/paper, and the preview pane with the engine buttons podman texlive:latest (lit) and tectonic, and under them Rendering with podman texlive:latest… and Pulling docker.io/texlive/texlive:latest… with podman's progress line, the bar at the bottom of the pane running](../screenshots/previews-container-pull.png)
 
 ## Contents
@@ -36,12 +37,12 @@ the database) and sees your files read-only. Nothing is downloaded until you cli
 ## How to use it
 
 1. Install podman (or docker). Nothing else: the default images are set. On FreeBSD, the other
-   BSDs and illumos neither runs these Linux images: the engine button's note and *Settings →
+   BSDs and illumos neither runs these Linux images: the preview's note and *Settings →
    Previews* say *No podman or docker here, and the preview images are Linux ones: install the
    program itself instead, such as `pkg install texlive-full`*, with that system's line
    ([Installing what is missing](tools.md#installing-what-is-missing)).
 2. Put the cursor on a file whose tool is not installed, e.g. a `.tex` file, and open the pane
-   (**Space** or **F3**). The engine button reads **podman texlive:latest**.
+   (**Space** or **F3**). *Render with* offers **podman texlive:latest**.
 3. The first time, the image has to be downloaded. The preview says *First run pulls
    docker.io/texlive/texlive:latest (about 2.8 GB)* under **Build PDF**; press it. Or pull ahead
    of time: **Pull** on the kind's row in *Settings → Previews → [Preview tools](tools.md#preview-tools-in-settings)*.
@@ -73,7 +74,7 @@ a little larger or smaller.
 | `docker.io/mwader/static-ffmpeg:latest` (default for ffmpeg) | Videos and sound the app's player cannot play shown as a frame or a waveform, a frame as each video's thumbnail and poster, a waveform above each song's player, the facts of videos (length, size, codecs, tracks) ([Media](media.md#video-and-sound-with-ffmpeg)), and [Convert video or audio](../files/convert-media.md) | about 126 MB | about 315 MB | Previews: well under a second each. An MP4 keeps the processor busy for a while, often about as long as the video plays; only when you ask |
 | `ghcr.io/mwo-dk/coxswain-imagemagick:latest` (default for ImageMagick) | HEIC and cameras' RAW photos, GIMP (`.xcf`) and the other pictures only ImageMagick reads, with thumbnails ([Media](media.md#photos-only-imagemagick-or-ffmpeg-reads)), and [Convert or edit pictures](../files/edit-pictures.md) | about 21 MB | about 52 MB | Light: a second or two per picture |
 | `ghcr.io/osgeo/gdal:alpine-small-3.13.3` (default for GDAL, pinned to its digest) | A map of GeoPackage, shapefile, GeoJSON, KML and GeoTIFF files from their own shapes, with thumbnails, their layers, coordinate system and extent ([Geodata](geodata.md)), and Convert geodata | about 40 MB | about 98 MB | Light: under a second per file for most; a large GeoPackage or GeoTIFF takes a few seconds |
-| `ghcr.io/mwo-dk/coxswain-stockfish:latest` (default for the chess engine) | Stockfish for the chess view's best lines and whole-game analysis when none is installed ([The engine](chess-play.md#the-engine)) | about 70 MB | about 80 MB | Light while you look at a position; a whole game analysed keeps one core busy for about a minute |
+| `ghcr.io/mwo-dk/coxswain-stockfish:latest` (default for the chess engine) | Stockfish for the games view's best lines and whole-game analysis when none is installed ([The engine](chess-play.md#the-engine)) | about 70 MB | about 80 MB | Light while you look at a position; a whole game analysed keeps one core busy for about a minute |
 | `docker.io/openscad/openscad:trixie.2026-10-19` (default for OpenSCAD, pinned to its digest) | A picture of each `.scad` model's part, with thumbnails ([OpenSCAD models](openscad.md)), and Export 3D model as STL or 3MF | about 241 MB | about 635 MB | Light to heavy: most models take a second with Manifold; a large one with many curves keeps the processor busy for a while |
 | `docker.io/apache/tika:4.1.0` (pinned to its digest, for [Read other formats with Apache Tika](../search/tika.md)) | The words of OneNote, XPS, CHM, Outlook data files, MHTML, Hangul and Access files for Find, and of older Office files when LibreOffice is not installed | about 190 MB | about 440 MB | Its server runs only while such files are read and stops after 5 idle minutes: about 350 MB of memory, a fraction of a second of processor time per file |
 | `docker.io/linuxserver/calibre:9.16.0`, pinned by its digest (default for calibre, for [e-books](ebooks.md)) | MOBI, Kindle (AZW, AZW3), FictionBook, LIT and Palm books shown with their cover, title, authors and first pages, their words in Find, and *Convert e-book* to EPUB, AZW3 or PDF | about 1.3 GB | about 3.6 GB | A second or two of processor time per book, a few more for a PDF; reading a library for search runs in the background at the lowest priority |
@@ -200,7 +201,7 @@ not, so it removes nothing there; `podman ps -a --external` lists what is left, 
   after 5, 10, 20 and 40 minutes, then every hour, and at once when the network is back. The
   line in *Settings → Finding files* has **Retry now** and **Details** (the runtime's own error).
   The other images are pulled when you ask, and a failure stops that job with its error.
-- **The first run pulls the image,** and only after a click. The engine button's note says so
+- **The first run pulls the image,** and only after a click. The note under *Render with* says so
   beforehand (*First run pulls docker.io/texlive/texlive:latest (about 2.8 GB)*, or *First run
   pulls docker.io/plantuml/plantuml:latest (about 141 MB)*; an image you set yourself shows no
   size), and while it downloads the preview shows
@@ -393,10 +394,10 @@ default.
 
 ## What you see
 
-- The container's engine button: runtime and image name, e.g. **podman texlive:latest**,
-  **docker plantuml:latest**; greyed as **container** when it cannot run (hover: *Neither
-  podman nor docker is installed*, or *No image for libreoffice: set [preview.images]
-  libreoffice in the config*).
+- The container in *Render with*: runtime and image name, e.g. **podman texlive:latest**,
+  **docker plantuml:latest**; **container** when it cannot run, and picking it says why on the
+  status line (*Neither podman nor docker is installed*, or *No image for libreoffice: set
+  [preview.images] libreoffice in the config*).
 - While pulling: *Pulling …* and the progress line, in the preview and in Settings.
 - A pull that fails: *Pulling docker.io/texlive/texlive:latest failed: …* with the runtime's last error line.
 

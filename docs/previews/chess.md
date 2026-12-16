@@ -10,14 +10,20 @@ files hold positions; Coxswain shows each on the board. A **Polyglot opening boo
 adds its moves for each position, with their weights. A **ChessBase database** (`.cbh`) is
 read like a PGN file. Both apps have it. Coxswain reads the
 files and never changes them: you can [play on from any position and ask an installed
-engine](chess-play.md), and your moves are saved only as a new file when you ask. Go games (SGF),
+engine](chess-play.md), and your moves are saved only as a new file when you ask. The view is
+made of parts, the same in both apps ([Previews in blocks](blocks.md)): the table of games, the
+board, the moves, the whole move tree, the buttons; **Tab** goes from one to the next. Go games (SGF),
 draughts games (PDN), xiangqi games (PGN with `[Game "Chinese Chess"]`, and DhtmlXQ), shogi games (KIF, CSA) and bridge
 deals (PBN) have pages of their own: [Go games](go.md), [Draughts games](draughts.md),
 [Xiangqi games](xiangqi.md), [Shogi games](shogi.md), [Bridge deals](bridge.md).
 
 <picture><source media="(prefers-reduced-motion: reduce)" srcset="../screenshots/chess.png"><img src="../screenshots/chess.gif" alt="Morphy's Opera Game of 1858 in the desktop app's chess window: the board in the Cyber theme's greens, the moves beside it in figurines, the moves stepped through with the right arrow key until the mate on d8"></picture>
 
+<!-- screenshot: chess.gif: the Opera Game in the desktop app's games window in blocks (Cyber): the board, the heading with the players and event, the moves and the move tree beside it, the moves stepped through with the right arrow key on the moves until the mate on d8; and its first frame as chess.png -->
+
 ![The terminal app's game view: the board on blue squares, its pieces drawn from block characters, white with a dark outline, the moves beside it in figurines with a variation in brackets, the key line below](../screenshots/tui-chess.png)
+
+<!-- screenshot: tui-chess.png: the terminal app (Classic blue) with the Opera Game full screen in blocks: the board with figurines, beside it the heading, the tags, the moves, the move tree with a variation in brackets, the buttons with their keys, the key line below -->
 
 - [Using it](#using-it)
 - [The table of games](#the-table-of-games)
@@ -56,8 +62,7 @@ and a Go game read at its place in the file, which an unpacker cannot jump to. A
 ChessBase database is read from a copy Coxswain takes out of the archive, with the files beside
 it under the same name: it is read in pieces from several files, here and there in each. So is a
 `.cbv` (it holds its own), a book or Go file over 64 MB, and a locked file once its password is
-given ([What Enter and F3 do](../commands/opening-files.md#what-enter-and-f3-do)). *Save as new PGN*
-on a game read so asks where, as it does for a copy ([the choices](chess-play.md#a-game-from-inside-an-archive)).
+given ([What Enter and F3 do](../commands/opening-files.md#what-enter-and-f3-do)).
 
 A PGN file over 256 MB inside an archive (a 7z, a zip, a tar) is not copied out: it is read
 as the archive unpacks, into the table of games ([A large PGN file in an archive](#a-large-pgn-file-in-an-archive)).
@@ -66,7 +71,13 @@ While the cursor is on a chess file the command line (the status bar in the desk
 *Enter: Open games* (*Enter: Open positions* on an EPD or FEN file, *Enter: Open opening book*
 on a book, *Enter: Open opening book, if it is one* on a `.bin` inside an archive), and the first few times also *Alt+K opens its games: a table, then a board with
 every move*. A file of one game opens on its board; **Esc** there closes it in the terminal app. **F1** → *Features* → *Chess games* has the
-keys and the questions below.
+questions below, and **F1** while a games file is open lists *This preview*: its keys and its
+buttons, each with its key ([Buttons, the menus and F1](blocks.md#buttons-the-menus-and-f1)).
+
+**Find hits and other files.** A game Find found opens on its board: in the desktop app in the
+preview pane, in the terminal app full screen. A game *Find this position* found in another file
+opens that file at the game: in the desktop app in a window of its own, in the terminal app full
+screen.
 
 ## The table of games
 
@@ -85,26 +96,44 @@ disk ([Large databases](#large-databases)), and a game's moves are read only whe
 Packed files (`.pgn.gz`, `.pgn.zst`) are unpacked as they are read; the game file itself is
 never changed.
 
-**Filtering.** In the desktop app, the fields above the table: *Player* (in White's or Black's
-name), *Opening or ECO* (in the opening's name, or the start of its code: `C4` finds C40 to
-C49), the result, *From year* and *To year*, and *Rating at least* (both players). In the
-terminal app: **/** player, **o** opening, **r** cycles the result, **y** years (`1850-1900`),
-**e** rating, **c** clears them all; type, then **Enter**. **i** builds the position index (or
-stops its build), **I** removes it.
+The line under the table says how many games show and how the table stands: *Games: 3 of 3 ·
+sorted by # ↑*, with the filters, *reading, 40 %* while the file is read, and the position
+index's state for a file that can have one.
 
-**Position index.** *Build position index* under the count (**i** in the terminal app) indexes
-the games' positions, for the opening tree on a game's board and for the list cut to the games
-that reach a position ([Chess: position index and opening tree](chess-positions.md)).
+**Filtering.** The same in both apps: the buttons above the table and the table's own filter.
 
-**Sorting.** Desktop: a click on a heading sorts by it, a second click reverses. Terminal:
-**s** takes the next column, **S** reverses. Games with no name in that column come last. Names sort by the language's alphabet
+| Filter | How | Key |
+|---|---|---|
+| *Player* (in White's or Black's name) | The table's filter | **/**, type, **Enter** |
+| *Opening or ECO* (in the opening's name, or the start of its code: `C4` finds C40 to C49) | The button asks for it | **o** |
+| *Years* (`1850-1900`) | The button asks for them | **y** |
+| *Rating at least* (both players) | The button asks for it | **e** |
+| The result (*Any result*, 1-0, 0-1, ½-½) | *Result* among the buttons goes to the next one, round again after ½-½; or the choice beside the buttons: **Tab** to it, **←** **→** (desktop app: pick one) | **r** |
+| *Clear filters* | The button: all filters gone, the order kept | **c** |
+
+A button that asks takes its line on the line above the key line (terminal app) or in a field
+at the button (desktop app), which starts with the filter set now, to change; **Enter** sends
+it, **Esc** drops it. The player filter's box shows the filter set, after going back from a
+game too. In the desktop app a button's tooltip says what it does.
+
+**Position index.** *Build position index* among the buttons (**i**) indexes the games'
+positions, for the opening tree on a game's board and for the list cut to the games that reach
+a position ([Chess: position index and opening tree](chess-positions.md)).
+
+**Sorting.** Desktop: a click on a heading sorts by it, a second click reverses. Both apps: **S**
+on the table sorts by the next column, again the other way ([Keys](blocks.md#keys)). Games with
+no name in that column come last. Names sort by the language's alphabet
 ([Sorting](../panels/sorting.md)).
 
 ![The table of games in the desktop app's window: the filter fields above, three games of the 1850s with their players, result, date, event, ECO code and opening](../screenshots/gui-chess-games.png)
 
-**Opening a game.** Desktop: **Enter** or a double-click. In the window (**Alt+K**) the table has
-the keys at once, and again after **Esc** or *Back* from a game; in the preview pane click the
-table first, and **Esc** there gives the keys back to the panels. Terminal: **Enter**.
+<!-- screenshot: gui-chess-games.png: the table of games in the desktop app's games window in blocks: the buttons Opening or ECO, Years, Rating at least, Clear filters and Build position index above, the result choice, three games of the 1850s with players, result, date, event, ECO code and opening, the state line under it -->
+
+**Opening a game.** **Enter** on its row (desktop app: a double-click too). The game is read
+in the background: the line under the view says *Loading…* until its board shows, which can
+take a moment for a game far into a packed file or an archive. In the window (**Alt+K**) the
+table has the keys at once; in the preview pane click the table first, and **Esc** there gives
+the keys back to the panels.
 
 ## Large databases
 
@@ -151,32 +180,42 @@ them the same way.
 
 ## A game on the board
 
-The board shows the position after the move you are on, the squares of that move tinted. Above
-the moves: the players with their ratings, the result, the event, site, date and opening, and
-*Game 12 of 345*.
+A game opens on its board, beside it the game's parts, top to bottom:
+
+| Part | What it shows |
+|---|---|
+| The heading | The players with their ratings and the result (*Morphy, Paul – Duke Karl / Count Isouard 1-0*); the event, site, date and ECO code with the opening's name, joined by `·`; who is to move, with the evaluation when there is one (*White to move · +1.50*) |
+| The evaluation bar | White's share from the bottom (from the top when the board is flipped), when the position has an evaluation: from the game's analysis, the engine, or the game's own `[%eval]` comment ([Analysing a whole game](chess-play.md#analysing-a-whole-game)) |
+| The tags | Every tag of the game, its name and value |
+| The moves | The line you are on, a step a move: *the start*, then each move; the one shown marked |
+| The move tree | The whole game as a book writes it: move numbers, every variation in brackets, comments, annotation glyphs; the move shown marked, each move a link that goes to it |
+| *Variations* | Where the position has more than one next move: the main move and the ones played instead of it, to choose one |
+| The comment | The comment after the move shown |
+| Beside them, when asked for | The opening tree or the book ([Opening books](#opening-books)), the engine's lines, the game's analysis, the games that reach the position ([Finding games](#finding-games)) |
+| The buttons | Each with its key where it has one ([Keys on a game](#keys-on-a-game)) |
+
+The board shows the position after the move you are on, the squares of that move marked. The
+line under the view says *Game 12 of 345*.
 
 ![The Opera Game at 15.Bxd7+ in the desktop app: the bishop's move tinted on the board, the move marked in the list, the variation 15…Qxd7 in brackets after 15…Nxd7](../screenshots/gui-chess.png)
 
-The moves are written out as in a book: move numbers, the main line in bold, each variation in
-brackets after the move it replaces (dimmer), comments in italics, and annotation glyphs: `!`,
-`?`, `!!`, `??`, `!?`, `?!` on the move, and `±`, `⩲`, `=`, `∞`, `+−` and the rest of the
-standard NAGs after it.
+<!-- screenshot: gui-chess.png: the Opera Game at 15.Bxd7+ in the desktop app's games window in blocks: the bishop's move marked on the board, the heading, the moves with 15.Bxd7+ marked, the move tree with the variation 15…Qxd7 in brackets, the buttons -->
 
-**The move you are on stays in view**, and after it, while there is room, its variations and
-the other moves from its position: the next move and the variations that replace it. Only the
-moves scroll; the board stays put. In the desktop app's preview pane, when it is narrow, the
-board stands over the moves at most half as high as the pane, so the moves keep the rest. When
-the variations need more lines than there are, the move you are on goes to the top line and the
-rest follows below it: scroll the moves (desktop) or make the window taller.
+The move tree writes the moves as in a book: move numbers, each variation in brackets after the
+move it replaces, comments, and annotation glyphs: `!`, `?`, `!!`, `??`, `!?`, `?!` on the move,
+and `±`, `⩲`, `=`, `∞`, `+−` and the rest of the standard NAGs after it. A game's analysis adds
+its marks to the moves the file gives none ([Analysing a whole game](chess-play.md#analysing-a-whole-game)).
+Desktop app: a click on a move goes to it, through the variations on its way. Terminal app:
+**Enter** on a line of the tree underlines its first move, **←** and **→** choose another move
+of that line, and **Enter** again goes to it.
 
 **Arrows and coloured squares.** A comment can draw on the board, as ChessBase and Lichess write
 it: `[%csl Gd4,Re5]` colours squares and `[%cal Gb3f7]` draws arrows, in green (`G`), red
 (`R`), yellow (`Y`) or blue (`B`). They show with the position of the move the comment follows
 (a comment before the first move: the start position), and the comment shows its text without
-them. Desktop app: the squares tinted under the pieces and the arrows drawn over them. Terminal
-app: the squares tinted, an arrow's end square in its colour and its start lighter, and the
-arrows written under the board in their colours, `→ b3–f7`. A move you play on from there
-shows none. ChessBase's annotations come in this way ([ChessBase databases](#chessbase-databases)).
+them. Desktop app: the squares tinted under the pieces and the arrows drawn over them, with
+heads. Terminal app: the squares tinted, and the arrows written under the board in their colours,
+`→ b3–f7`. ChessBase's annotations come in this way ([ChessBase databases](#chessbase-databases)).
 
 **ChessBase's evaluation profile.** A game ChessBase has analysed can carry `[%evp 0,53,31,…]`
 in its first comment: the engine's score of every ply of the game, in hundredths of a pawn. The
@@ -185,32 +224,68 @@ is, on the bar beside the board).
 
 ![The Opera Game at 7.Qb3 read from an annotated ChessBase database in the desktop app: a green arrow from b3 to f7, f7 and b7 tinted red, the comment with the engine's evaluation beside the moves, and that evaluation on the bar beside the board and as +1.50 under it, with no engine running](../screenshots/gui-chess-cbh-notes.png)
 
-| Key | Desktop app | Terminal app |
-|---|---|---|
-| **→** / **←** | Next / previous move (click the board first) | Next / previous move |
-| **↓** / **↑** | Into the variations of this move, and back | The same |
-| **Home** / **End** | The start position / the last move of the line | The same |
-| **f** | Turn the board round (also *Flip*) | The same |
-| **n** | Figurines or letters (also the ♔♘ button) | The same |
-| A click on a piece, then a square / **m** | Plays a move from here ([Playing on](chess-play.md#playing-a-move)) | **m**: the same, from a list |
-| **a**, **b** | The engine on or off, its best move ([The engine](chess-play.md#the-engine)) | The same |
-| **g**, **w** | Analyse the whole game, save it annotated ([Analysing a whole game](chess-play.md#analysing-a-whole-game)) | The same |
-| **p** | Find this position: the games that reach it ([Finding games](#finding-games)) | The same |
-| **t** | The opening tree of the position, from the database's position index (also *Tree*; [Chess: position index and opening tree](chess-positions.md)) | The same; **↑ ↓** and **Enter** play one of its moves |
-| **PgDn** / **PgUp** | The next / previous game of the table | The same |
-| **Esc** | Back to the table (*Games* too); on the table in the preview pane, the keys back to the panels | Back to the table |
-| A click on a move | Shows it | – |
+<!-- screenshot: gui-chess-cbh-notes.png: the Opera Game at 7.Qb3 from an annotated ChessBase database in the desktop app's games window in blocks: a green arrow with its head from b3 to f7, f7 and b7 tinted red, the comment with the evaluation, the evaluation bar and White to move · +1.50 in the heading, no engine running -->
 
-The desktop app also has **|◀ ◀ ▶ ▶|** under the board. A move that cannot be played (a typing
-error in the file) is named above the board, *14.Nxe5 could not be played: the positions of its
-line stop there*; its moves are still listed.
+### Keys on a game
+
+The view's parts take the keys of [Previews in blocks](blocks.md#keys): **Tab** and
+**Shift+Tab** go from part to part, and what the arrows do depends on the part with the focus.
+The board has the focus when a game opens.
+
+| Part with the focus | Keys (both apps) | Desktop app, with the mouse |
+|---|---|---|
+| The board | **→** / **←** the next / previous move, **↓** / **↑** the next / previous variation of the move shown, **Home** / **End** the start / the last move of the line, **Enter** plays an engine line shown up to its move ([Stepping through an engine line](chess-play.md#stepping-through-an-engine-line)) | A click on a piece, then on a square ([Playing a move](chess-play.md#playing-a-move)) |
+| The moves | **→** / **←** (also **↓** / **↑**) the next / previous move, **PgDn** / **PgUp** a page of moves, **Home** / **End** the start / the last move of the line, **Enter** shows the move | **⏮ ◀ ▶ ⏭** on the moves |
+| *Variations* | **←** **→** choose the move to go on with | Pick one |
+| The move tree | **↑ ↓** a line; **Enter** chooses its first move (underlined), **← →** another, **Enter** again goes to it | A click on a move |
+| The buttons | **←** **→** a button, **Enter** presses it | A click |
+
+The buttons, each also in the action menu (**Shift+F10**), the command list (**F9**) and F1's
+*This preview*:
+
+| Button | Key | What it does |
+|---|---|---|
+| *Games* | **Esc** | Closes what is open over the game first: the moves a typed move starts, the games found, an engine line or your xiangqi line, the tree or the book; then back to the table of games (a file of more than one game) |
+| *Previous game*, *Next game* | **PgUp**, **PgDn** (while the board or the buttons have the focus) | The previous / next game of the table |
+| *Flip* | **f** | Turns the board round |
+| *Notation* | **n** | Figurines or letters ([Notation and the board](#notation-and-the-board)) |
+| *Play a move* | **m** | Asks for a move and plays it; a beginning of several moves lists them to pick from ([Playing a move](chess-play.md#playing-a-move)) |
+| *Find this position* | **p** | The games that reach the position ([Finding games](#finding-games)) |
+| *Save as new PGN* | **s** | The game up to the move shown as a new file ([Save as new PGN](chess-play.md#save-as-new-pgn)) |
+| *Clear* | **c** | Drops the moves you played, back to the game's own ([Your line](chess-play.md#your-line)) |
+| *Tree* | **t** | The opening tree of the position, from the database's position index ([Chess: position index and opening tree](chess-positions.md)) |
+| *Book* | – | The book's moves for the position, in a table ([Opening books](#opening-books)) |
+| *Engine*, *Best move*, *Line 1* … *Line 5* | **a**, **b**, **1** … **5** | The engine on or off, its best move played, one of its lines shown ([The engine](chess-play.md#the-engine)) |
+| *Analyse game*, *Save as annotated PGN* | **g**, **w** | The whole game analysed, and saved annotated ([Analysing a whole game](chess-play.md#analysing-a-whole-game)) |
+
+A button shows only where it applies: *Tree* for a games file, *Book* when there is a book,
+*Analyse game* and *Save as annotated PGN* for a game of a games file (before a move is
+analysed, *Save as annotated PGN* says *Analyse the game first (g)*), *Clear* once you played a
+move.
+*Book* has no key: press it in **Shift+F10**, **F9** or F1, or **Tab** to the buttons and press
+**Enter**. **Esc** on a game closes what is open over it, then goes back to the table (*Games*);
+in a file of one game *Games* shows only while something is open, and **Esc** then closes the
+view. On the table **Esc** closes the view
+(desktop app: in the preview pane it gives the keys back to the panels). The buttons' letters and
+**PgUp** / **PgDn** reach them while the board or the buttons have the focus; while the moves
+have it, **PgUp** / **PgDn** go a page of moves ([Previews in blocks](blocks.md#keys)).
+
+A move that cannot be played (a typing error in the file) stops the positions of its line
+there: the heading says *14.Nxe5 could not be played: the positions of its line stop there*,
+and the moves after it are still listed.
 
 ## EPD and FEN positions
 
-Each line of an `.epd` or `.fen` file is a position: **→** and **←** go from one to the next,
-**Home** and **End** to the first and last, and *Position 3 of 300* says where you are. An EPD
-line's operations (`bm Qxf7#; id "WAC.001";`) are shown beside the board, and *White to move*
-or *Black to move* under it. A line that is no position says so.
+Each line of an `.epd` or `.fen` file is a position. The file opens on its first position on the
+board, as before; the line under the view says where you are, *Position 3 of 300*. With the
+board or the moves focused, **→** / **←** go to the next / previous position and **Home** /
+**End** to the first / last, as long as no move is played on the one shown (then they step
+through your moves, until *Clear*, **c**). *Previous game* and *Next game* (**PgUp**, **PgDn**)
+go from one to the next too. **Esc** (*Games*) shows the table of them, `#` and the position
+(an EPD line's operations, else its FEN), and **Enter** shows one on the board. An EPD line's
+operations (`bm Qxf7#; id "WAC.001";`) show as the position's comment, and the heading says
+*White to move* or *Black to move*. A line that is no position says so, and the arrows pass it
+over.
 
 ## Opening books
 
@@ -218,11 +293,12 @@ A Polyglot book (`.bin`) holds the moves of an opening repertoire: for each posi
 to play and how often (their weight). Engines and GUIs such as Cute Chess, Arena, Scid and
 BanksiaGUI read and write them, and many chess sites and engine authors offer books to download.
 
-**On a game's board.** When there is a book, a line above the moves lists its moves for the
+**On a game's board.** When there is a book, a line beside the board lists its moves for the
 position on the board, the eight heaviest, the heaviest first, each with its share of the weights: *Book
-gm2600.bin: e4 45 % · d4 35 % · ♘f3 12 % · c4 8 %*. A position the book does not know says
-*Book gm2600.bin: no moves for this position*. The moves follow the notation (figurines or
-letters). It works on EPD and FEN positions too.
+gm2600: e4 45% · d4 35% · ♘f3 12% · c4 8%*. A position the book does not know says
+*Book gm2600: no moves for this position*. The moves follow the notation (figurines or
+letters). It works on EPD and FEN positions too. *Book* among the buttons shows the book's
+moves as a table instead (below).
 
 **Which book.** The one *Settings → Games → Opening book* names (`[chess] book`, a path; `~`
 is your home folder, a relative path starts from the game file's folder); when that is empty or
@@ -232,23 +308,25 @@ downloads it. Without either, no line is shown.
 
 **A book on its own.** The preview of a `.bin` file that is a Polyglot book (desktop), and
 **Enter**, **F3** or **Alt+K** on it (both apps, *Open games* in the action menu), show the board at the
-start position and the book's moves for it: each with its share in per cent, its weight, and
-its *learn* value when the book has one. *Polyglot opening book · 182443 entries* says how big
-it is. Play a move to see the book's moves after it:
+start position and the book's moves for it in a table: each with its share in per cent (one
+decimal), its weight, and its *learn* value when the book has one. *gm2600.bin · Polyglot opening book · 182443 entries* above
+it says how big it is. Play a move to see the book's moves after it:
 
-| Key | Desktop app | Terminal app |
-|---|---|---|
-| A click on a move | Plays it | – |
-| **↑** / **↓** | – | Choose a move |
-| **Enter** or **→** | **→** plays the first move (click the board first) | Plays the chosen move |
-| **←** | Back one move | The same (**Backspace** too) |
-| **Home** | Back to the start position | The same |
-| **f**, **n** | Flip, notation | The same |
-| **Esc** | Closes the window | Closes the view |
+| | Both apps |
+|---|---|
+| Play a move of the book | **Tab** to the table, **↑** **↓** to the move, **Enter** (desktop app: a double-click too) |
+| Play the book's first move | **→** on the moves at the end of the line |
+| Back one move, to the start | **←**, **Home** on the moves |
+| Flip, notation | *Flip* (**f**), *Notation* (**n**) |
+| Close | **Esc** |
 
 ![The desktop app in the Cyber theme: openings.bin under the cursor in Documents/Chess, and in the preview pane the start position on the board, White to move, and under it Polyglot opening book · 12 entries with the moves e4 45.0 % 45, d4 35.0 % 35, ♘f3 12.0 % 12 and c4 8.0 % 8; the status bar starts Enter: Open opening book](../screenshots/gui-chess-book.png)
 
+<!-- screenshot: gui-chess-book.png: the desktop app in the Cyber theme with openings.bin under the cursor and its preview in blocks: the start position on the board, the heading White to move, openings.bin · Polyglot opening book · 12 entries and the table of the moves e4, d4, ♘f3 and c4 with their shares; the status bar starts Enter: Open opening book -->
+
 ![The terminal app with a Polyglot book open (F3 on openings.bin) after 1.e4: the board with its pieces drawn from block characters, Polyglot opening book · 12 entries, the book's four replies c5, e5, e6 and c6 with their shares and weights, c5 chosen, and the key line](../screenshots/tui-chess-book.png)
+
+<!-- screenshot: tui-chess-book.png: the terminal app (Classic blue) with openings.bin open full screen in blocks after 1.e4: the board with figurines, openings.bin · Polyglot opening book · 12 entries, the table of the replies c5, e5, e6 and c6 with their shares, c5 under the cursor, the buttons and the key line -->
 
 A `.bin` file is taken for a book when its length is a whole number of 16-byte entries, its
 first and last 64 entries are in key order and their moves are moves (it reads a few KB); any other `.bin` file
@@ -274,6 +352,9 @@ pieces from block characters, as large as the window allows, and on a small wind
 chess characters of your font (♚ ♛ ♜ ♝ ♞ ♟), white and black, on coloured squares
 ([Game pieces in the terminal](game-pieces.md)).
 
+*Notation* among the buttons (**n**) switches between figurines and letters for this view; *Settings →
+Games → Move notation* sets what a view starts with.
+
 ## SCID databases
 
 SCID (and Scid vs. PC) keeps a database as three files side by side: `club.si4` (the index:
@@ -290,11 +371,15 @@ two files beside it are read with it, inside an archive too (they are copied out
 
 ![The terminal app's table of the same SCID database: three games, Morphy's first and lit, the filter keys on the line below](../screenshots/tui-chess-scid.png)
 
+<!-- screenshot: gui-chess-scid.png: club.si4 open in the desktop app's games window in blocks: the filter buttons and the result choice above, the table of its three games with Morphy, Paul – Duke Karl / Count Isouard first -->
+<!-- screenshot: gui-chess-scid-game.png: the first game of club.si4 in the desktop app's games window in blocks at 3…Bg4: the comment after it, the move tree with the variation 15…Qxd7 in brackets, the buttons -->
+<!-- screenshot: tui-chess-scid.png: the terminal app (Classic blue) with club.si4 open full screen in blocks: the filter buttons with their keys, the table of three games with Morphy's first under the cursor, the state line -->
+
 The table fills from the index as it streams by, and a game's moves are read from the `.sg4`
 (`.sg5`) file only when you open it, so a base of millions of games opens as quickly as a PGN file of
 the same size. Each game shows on the board with its variations, comments, annotation glyphs
 (`$1` … `$255`), null moves and its own start position when it has one, and its extra tags
-(*Annotator*, *Opening*, *Source* and the rest) with its header. A line of your own is saved
+(*Annotator*, *Opening*, *Source* and the rest) with its tags. A line of your own is saved
 as a new PGN file ([Chess: playing on](chess-play.md)); the database is never changed.
 
 A SCID 5 base also gives each game its *EventDate* tag from the index, and leaves out a game
@@ -310,22 +395,25 @@ itself writes them.
 The search store reads a PGN file as a line per game: the players, event, site, date, ECO code
 with the opening's name, and result. So **Find** (**Ctrl+F**) finds a game by a player's name,
 a tournament or an opening (`Philidor`, `Morphy Paris`). A hit opens that game: in the desktop
-app on the board in the preview pane, in the terminal app in the game view. A SCID or ChessBase
+app on the board in the preview pane, in the terminal app full screen. A SCID or ChessBase
 database is read from its `.si4`, `.si5` or `.cbh` file; the files beside it (`.sg4`, `.sn4`,
 `.sg5`, `.sn5`, `.cbg`, `.cba`, `.cbp`, `.cbt` and ChessBase's others) are not read as text, so
 they are no hits of their own.
 
 **Find this position.** The store also keeps, for each game, the positions its main line
-reaches (as Polyglot keys, 8 bytes each). On any board, a game's, an EPD position's, a book's or
-your own line's, *Find this position* under the board (desktop) or **p** (both apps) lists the
-games in your PGN files that reach it: *Games that reach this position: 12*, each as
-*classics.pgn · game 3*, with the players, result and date for games of the file on view.
-Desktop: a click opens the game, on this board or in its file's own window. Terminal: **↑**
-**↓** choose, **Enter** opens it, **Esc** goes back. The start position is left out (every game
-has it). At most 500 games are listed: of a position more games reach, the first 500 the store
-took in, sorted by file, so a position of millions of games is answered as quickly as a rare
-one. It needs *Words in files* on (*Settings → Search*); without it the line under the
-board says so, and *No game in the search store reaches this position* when none does.
+reaches (as Polyglot keys, 8 bytes each). On any chess board, a game's, an EPD position's or a
+book's, *Find this position* among the buttons (**p**, also in **Shift+F10** and **F9**)
+lists the games in your PGN files that reach it, under the game's parts: *Games that reach this
+position: 12*, each as *classics.pgn · game 3*, with the players, result and date for games of
+the file on view. While it looks, the line under the view says *Looking for the games…*. **Tab**
+to the list, **↑** **↓** to a game and **Enter** (desktop app: a double-click too) opens it: a
+game of this file on this board, a game of another file in that file's own view (desktop app: a
+window of its own; terminal app: full screen). The list goes when the position changes. The start
+position is left out (every game has it). At most 500 games are listed: of a position more games
+reach, the first 500 the store took in, sorted by file, so a position of millions of games is
+answered as quickly as a rare one. It needs *Words in files* on (*Settings → Search*); without
+it the line under the view says so, and *No game in the search store reaches this position*
+when none does.
 
 *game 3* is the table's third row: the positions are read from the games as the table cuts the
 file apart, by the same reader, so a comment left open or an `Event` tag with no game after it
@@ -339,6 +427,8 @@ to when the app was closed, and a file on a disk that is not plugged in is made 
 disk is back, by itself.
 
 ![The Opera Game at 2…d6 in the desktop app with Find this position pressed: Games that reach this position: 1, and below it classics.pgn · game 1 with Morphy, Paul – Duke Karl / Count Isouard 1-0 1858.11.02; Find this position beside Engine under the board](../screenshots/gui-chess-position.png)
+
+<!-- screenshot: gui-chess-position.png: the Opera Game at 2…d6 in the desktop app's games window in blocks after Find this position: Games that reach this position: 1, and the list with classics.pgn · game 1 and Morphy, Paul – Duke Karl / Count Isouard 1-0 1858.11.02; Find this position among the buttons -->
 
 A store made before this release reads every PGN file again once, for the positions: only
 `.pgn`, `.pgn.gz` and `.pgn.zst` files, nothing else. SCID databases are found and their
@@ -358,8 +448,8 @@ Wijk`, `B90`), is a hit of its own, the words found lit in its line: *Aronian, L
 Magnus · Tata Steel · Wijk aan Zee · 2014.01.19 · B90 Sicilian Defense: Najdorf Variation · ½-½*.
 The hits of one file stand where the file's own hit would, its first games in the file's
 order, and the count above the group counts all of them. **Enter** (both apps) or a click
-(desktop) opens that game on the board: in the preview pane in the desktop app, in the game view
-in the terminal app. Year and ECO code count only as words of their own; a word is found inside
+(desktop) opens that game on the board: in the preview pane in the desktop app, full screen in
+the terminal app. Year and ECO code count only as words of their own; a word is found inside
 a name (`aron` finds Aronian). A database in a folder Find does not read is not looked through,
 nor one changed since its table was made, until the search helper has read it again.
 
@@ -385,6 +475,9 @@ own.
 ![Morphy's Opera Game read from a ChessBase database, Classics.cbh, in the desktop app's chess window: the board at 15…Nxd7, the moves beside it with the variation 15…Qxd7 in brackets, Game 1 of 3](../screenshots/gui-chess-cbh.png)
 
 ![The terminal app's table of games of Classics.cbh: three games of the 1850s with players, result, date, event, ECO, opening and moves, the key line below](../screenshots/tui-chess-cbh.png)
+
+<!-- screenshot: gui-chess-cbh.png: the Opera Game from Classics.cbh in the desktop app's games window in blocks at 15…Nxd7: the board, the heading, the moves, the move tree with the variation 15…Qxd7 in brackets, Game 1 of 3 on the line under it -->
+<!-- screenshot: tui-chess-cbh.png: the terminal app (Classic blue) with Classics.cbh open full screen in blocks: the filter buttons, the table of three games of the 1850s with players, result, date, event, ECO, opening and moves, the state line -->
 
 - **The table** comes from the `.cbh` file alone, a record of 46 bytes a game, so a database of
   millions of games fills it as quickly as a PGN file: the players as *Last, First*, their
@@ -424,7 +517,7 @@ own.
   does. An archive that says it unpacks to far more than its packed
   bytes could hold, to more than 16 GB, or to more than the disk has free (keeping 1 GB) is
   refused with a message before anything is written; the bar shows the unpacking, then the
-  reading, and closing the preview stops both. *Save as new PGN* asks where: beside the archive, in another folder, or inside it ([the choices](chess-play.md#a-game-from-inside-an-archive)). Find reads a
+  reading, and closing the preview stops both. Find reads a
   `.cbv` file as it does a `.cbh` one; every database in it, and an archived PGN file's games.
   A store made before coxswain 2.35.0 reads each `.cbv` file once more, so the games of an
   archive's other databases and of an archived PGN file are found too; no other file is read
@@ -433,8 +526,8 @@ own.
 - **Find** reads a `.cbh` file as a line per game and keeps the positions of its games, as it
   does a PGN file's ([Finding games](#finding-games)). A store made before this release reads
   each `.cbh` file once, for the first time; no other file is read again.
-- **Nothing is written** to the database. *Save as new PGN* (**s**) and saving an analysed game
-  (**w**) write a new PGN file next to it ([Save as new PGN](chess-play.md#save-as-new-pgn)):
+- **Nothing is written** to the database. *Save as new PGN* (**s**) and *Save as
+  annotated PGN* propose a new PGN file next to it ([Save as new PGN](chess-play.md#save-as-new-pgn)):
   `Mega line.pgn` for `Mega.cbh`.
 
 Not read: ChessBase's newer `.2cbh` format (how it stores moves is not publicly known), its
@@ -488,24 +581,37 @@ board = "brown"
 book = "~/chess/books/gm2600.bin"
 ```
 
-**n** and *Flip* in the view change only what you see now; Settings sets what it starts with.
+*Notation* and *Flip* in the view change only what you see now; Settings sets what it starts with.
 
 ## Questions
 
-#### Why do I see the variations at a move on one computer and not on another?
+#### What do the arrow keys do on a game?
 
-The moves scroll to keep the move you are on in view, and after it its variations and the
-other moves from its position while there is room. How much room there is depends on the
-window: in a short terminal or a short preview pane the moves have only a few lines, so a long
-variation can need more than there are. Then the move you are on is on the top line and the
-rest is below it: scroll the moves (desktop app) or make the window taller.
+The board has the focus when a game opens, and there **→** and **←** step through the game,
+**↓** and **↑** go to the next and the previous variation of the move shown, and **Home** and
+**End** go to its start and its end. **Tab** goes to the other parts (the moves, the move tree,
+the buttons), where the arrows move in that part; **Shift+Tab** goes back.
+
+<a id="why-do-i-see-the-variations-at-a-move-on-one-computer-and-not-on-another"></a>
+
+#### Where are the variations?
+
+All of them are in the move tree, each in brackets after the move it replaces, with the
+comments. A click on a move there (desktop app), or **Enter** on its line (terminal app), goes to
+it. Where the position on the board has more than one next move, *Variations* lists them: choose
+one with **←** **→** and the moves go on with it.
 
 #### Why do the arrow keys not move the cursor after I looked at a game?
 
 In the desktop app's preview pane a click on the table or a game gives that game the keys: the
-arrows step its moves or its table. **Esc** goes from a game back to the table, and **Esc** on
-the table gives the keys back to the panels (a click on a panel does too). With one game in the
-file the table's arrows have nothing to move, so they seem to do nothing until then.
+arrows move in the part with the focus. **Esc** on a game goes back to the table (as *Games*
+does), and on the table gives the keys back to the panels (a click on a panel does too).
+
+#### How do I go back from a game to the table?
+
+**Esc**, or *Games* among the buttons (also in **Shift+F10** and **F9**). **Esc** on the table
+closes the whole view. *Previous game* and *Next game* (**PgUp**, **PgDn**) go to the game before
+or after without the table.
 
 #### Can I play against an engine?
 
@@ -587,7 +693,7 @@ that does not play (a damaged file) ends the game there, as a broken PGN game do
 Its comments draw them: `[%cal Gb3f7]` is a green arrow from b3 to f7, `[%csl Rf7]` a red f7,
 as ChessBase, Lichess and other programs write them, and as a ChessBase database's annotations
 come in. They show with the move the comment follows and leave the comment's text; in the
-terminal app the arrows are also written under the board (`→ b3–f7`). A PGN file keeps them as
+terminal app the arrows are written under the board (`→ b3–f7`). A PGN file keeps them as
 they are: Coxswain never changes it.
 
 #### What happened to the numbers at the start of a ChessBase game's comment?
@@ -602,17 +708,19 @@ beside the board. The PGN file keeps it as it is.
 The game starts from a set-up position whose stored castling rights lack one that its moves use
 (older databases stored none). The right is added when the king and the rook stand where it
 needs them, so the game reads to its end, and the comment before the moves says so. Where they
-do not stand there, the game stops at that castling with the usual note.
+do not stand there, the game stops at that castling, and the heading says so.
 
 #### How do I see moves in my own language's letters?
 
-*Settings → Games → Board → Move notation* → *Letters of the language*, or **n** in the view. The
+*Settings → Games → Board → Move notation* → *Letters of the language*, or *Notation* among the
+view's buttons (**n**, in **Shift+F10** and **F9** too). The
 letters follow the app's language (*Settings → Looks → Language*).
 
 #### Why does a game stop showing positions halfway?
 
 A move in the file cannot be played from the position before it, usually a typing error, or
-a null move (`--`) while in check. The line above the board names it; the moves after it are listed, without a board.
+a null move (`--`) while in check. The heading names it; the moves after it are still listed in the
+moves and the move tree, without a board.
 
 ### A large PGN file in an archive
 
@@ -630,8 +738,7 @@ of its own, as many at once as the machine has cores (up to eight). The packed f
 every machine, whatever its number of cores. Opening a game reads it from there,
 in about 2 ms. Opened again with the archive unchanged, the table is taken as it is and
 the archive is not read. Past 4 GB of tables in all the oldest go first, so a table as large as this one stays
-only while it is the newest one (a table on screen keeps opening its games until its window closes, even when another window or app removes its folder meanwhile); saving a line from the game into the archive changes the archive,
-and the table is then read again. **Measured** (Lumbra's Gigabase, a 2.5 GB 7z of one 12 GB PGN file, on a desktop with an SSD):
+only while it is the newest one (a table on screen keeps opening its games until its window closes, even when another window or app removes its folder meanwhile); an archive changed since is read again. **Measured** (Lumbra's Gigabase, a 2.5 GB 7z of one 12 GB PGN file, on a desktop with an SSD):
 12,294,960 games, the first rows after 0.7 s, all read in 7 minutes on eight cores and 12 on four
 (packing the games sets the pace; with two cores it takes about two and a half times as long as
 on four), 134 MB of memory at most, opened again in 10 ms.
@@ -644,7 +751,7 @@ A locked zip's large PGN file is still copied out, as before.
 
 A PGN file inside another archive, in a split one or a
 `.pgn.gz`, and a file of 256 MB or less, are copied out as before. **Esc** closes the
-games window, or the table, and stops the reading.
+games window (terminal app: the view) and stops the reading.
 
 #### What if the 7z with a big PGN file is locked?
 

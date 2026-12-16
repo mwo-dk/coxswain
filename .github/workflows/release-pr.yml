@@ -1,8 +1,8 @@
 name: Release PR
 
 # Sundays at 06:17 UTC, when changelog.d/ has rows: the release pull request "Release X.Y.Z" on
-# release/X.Y.Z, made by packaging/release-pr.py (minor when a row ends with `<!-- feature -->`,
-# patch otherwise; a major release is made by hand), with auto-merge on. Its merge starts the
+# release/X.Y.Z, made by packaging/release-pr.py (major when a row ends with `<!-- major -->`,
+# minor when one ends with `<!-- feature -->`, patch otherwise), with auto-merge on. Its merge starts the
 # release (release.yml). The row it writes can be polished in the pull request before it merges.
 # It refuses (red, named) while the version in Cargo.toml has no published release: a release run
 # that failed, or one still under way, is finished first (release-pr.py exits 3). It also refuses

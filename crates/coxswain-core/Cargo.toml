@@ -23,6 +23,9 @@ modules = ["documents", "office", "ebooks", "latex", "html", "diagrams", "opensc
 # Its libraries: PDFs, mails and Outlook messages are read for search, Enter and Make searchable
 # with them too, so a build without it reads none of those.
 documents = ["dep:pdf-extract", "dep:mail-parser", "dep:cfb"]
+# PDF pages drawn as pictures (pure Rust): the terminal app's PDF preview. The desktop app shows
+# PDFs in the platform's viewer and builds without it.
+pdf_pictures = ["documents", "dep:hayro"]
 office = []
 ebooks = []
 latex = []
@@ -30,13 +33,14 @@ html = []
 diagrams = []
 openscad = []
 kicad = []
-data = ["dep:parquet"]
+# Certificates (x509-parser) and property lists (plist) too.
+data = ["dep:parquet", "dep:x509-parser", "dep:plist"]
 # lofty: the length of a recording, for Transcribe too.
 media = ["dep:lofty"]
 old_formats = ["dep:jxl-oxide", "image/tiff", "image/tga", "image/pnm", "image/dds", "image/hdr", "image/exr", "image/qoi", "image/ff"]
 geodata = []
 neural_networks = []
-games = ["dep:cozy-chess", "dep:bragd-gamefiles"]
+games = ["dep:bragd-gamefiles", "dep:bragd-boards", "dep:rules-chess"]
 bom = []
 provenance = ["dep:x509-parser"]
 disk_images = []
@@ -60,6 +64,8 @@ memchr = "2"
 notify = "8"
 regex = "1"
 serde_json = "1"
+# Markdown in the terminal app's preview: made HTML, then styled lines (`preview::html`). Pure Rust.
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 ureq = { version = "3", features = ["platform-verifier"] }
 zip = { version = "9.7", default-features = false, features = ["deflate-flate2-zlib-rs", "aes-crypto"] }
 tar = "0.4.46"
@@ -73,6 +79,7 @@ quick-xml = "0.42.0"
 mail-parser = { version = "0.11.9", optional = true }
 encoding_rs = "0.8.42"
 pdf-extract = { version = "0.12.1", optional = true }
+hayro = { version = "0.10.0", optional = true }
 # The length of a song or a recording, for the hours Transcribe asks about (pure Rust).
 lofty = { version = "0.25.4", optional = true }
 candle-core = "0.11.0"
@@ -104,11 +111,13 @@ sevenz-rust2 = { version = "0.25", features = ["aes256"] }
 # F3 on a Parquet file in the terminal app: its columns and first rows. Pure Rust codecs only
 # (snappy, gzip, lz4, brotli); a zstd file shows its columns and row count.
 parquet = { version = "60", optional = true, default-features = false, features = ["snap", "flate2-zlib-rs", "lz4", "brotli"] }
-# Playing on a position and asking an engine (`chess::play`, `chess::review`).
-cozy-chess = { version = "0.3.4", optional = true }
 # The game file readers, the games table's rows and the position index (#862): kept in bragd,
 # pinned to an exact version.
-bragd-gamefiles = { version = "=0.1.1", optional = true }
+bragd-gamefiles = { version = "=0.2.2", optional = true }
+# Board views over the readers and the rules crates (#1350): the games preview's adapter.
+bragd-boards = { version = "=0.1.0", optional = true }
+# Chess positions and moves for playing on and the engines (#1350; cozy-chess before).
+rules-chess = { version = "=0.1.1", optional = true }
 # Names sort by the language's alphabet: ICU4X's collator, pure Rust, with the tables of only
 # Coxswain's languages baked in (`src/collate/data`, made by tools/collation-data.sh).
 icu_collator = { version = "2.3.1", default-features = false }
@@ -128,6 +137,10 @@ image = { version = "0.25.10", default-features = false, features = ["png", "jpe
 jxl-oxide = { version = "0.12.6", optional = true, default-features = false, features = ["image", "rayon"] }
 # Outlook's `.msg` is a compound file (OLE); not the one tauri's `infer` brings (0.14).
 cfb = { version = "0.16", optional = true }
+# A data file's tree in the preview: YAML, in pure Rust, its maps in their order.
+yaml-rust2 = { version = "0.13.2", default-features = false }
+# A property list (binary or XML) for the preview, as XML.
+plist = { version = "1.10.1", optional = true }
 
 # statfs(2) for the ZFS dataset a folder is on, and chflags(2) for file flags.
 [dev-dependencies]

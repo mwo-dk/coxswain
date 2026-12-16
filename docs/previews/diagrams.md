@@ -10,6 +10,7 @@ installed.
 (Search reads the same diagrams as sentences, one per arrow: see [Diagrams read as
 sentences](../search/diagrams.md).)
 
+<!-- screenshot: gui-previews-tools.png: sequence.puml with the Render with list (plantuml picked) above the SVG, pipeline.dot in the documents' viewer, guide.adoc with Build PDF, retaken on the preview blocks (needs plantuml) -->
 ![Three previews: a PlantUML sequence diagram with the engine buttons "plantuml" and "container" above it, a Graphviz pipeline graph with Rendered / Source, and an AsciiDoc guide](../screenshots/gui-previews-tools.png)
 *sequence.puml rendered by the installed `plantuml`, and pipeline.dot drawn by Graphviz in the app.*
 
@@ -32,13 +33,13 @@ sentences](../search/diagrams.md).)
 3. draw.io: the tabs above the diagram switch pages, its toolbar zooms and shows or hides
    layers; **PNG**, **SVG** and **PDF** after *Export as* write those next to the file with
    draw.io itself ([Export draw.io diagram](../files/drawio-export.md)).
-4. PlantUML, D2 and the other kinds: the engine buttons choose the installed program or the
-   container.
+4. PlantUML, D2 and the other kinds: *Render with* at the top chooses the installed program or
+   the container.
 5. **Enter** opens the file in its program (draw.io's desktop app, an editor).
 
 | Key | Desktop app | Terminal app |
 |---|---|---|
-| **Space** / **F3** | Shows or hides the pane | **F3** opens the source in the built-in viewer |
+| **Space** / **F3** | Shows or hides the pane | **F3** opens the preview full screen: PlantUML, D2 and the other kinds as a picture, Mermaid and Graphviz as their source |
 | **Enter** | Opens the file in its program | The same |
 
 ## Formats
@@ -62,14 +63,17 @@ sentences](../search/diagrams.md).)
 
 ## What you see
 
-- **draw.io:** the diagram on white, with its toolbar; a file with several pages gets a tab per
+- **draw.io:** the diagram on white, with its toolbar, drawn by draw.io's viewer in a [sealed
+  web view](safety.md#sealed-web-views) that reads nothing but the diagram and reaches nothing; a file with several pages gets a tab per
   page above it, named after the page. A `.drawio.svg` or `.drawio.png` shows the diagram inside
   it the same way. With [Export draw.io diagrams](../files/drawio-export.md) on, the grid view
   shows each diagram's first page as its thumbnail.
 - **Mermaid:** the diagram in the theme's colours (green in Cyber, grey in Windows 95); an error
-  in the source shows Mermaid's message in its place.
-- **Graphviz:** the graph as SVG; a syntax error shows Graphviz's message.
-- **PlantUML:** the engine buttons, then the SVG on white. PlantUML runs by itself as soon as
+  in the source shows Mermaid's message in its place. It is drawn by the documents' viewer in a
+  [sealed web view](safety.md#sealed-web-views), as Markdown is.
+- **Graphviz:** the graph as SVG, drawn in the same sealed view; a syntax error shows Graphviz's
+  message.
+- **PlantUML:** *Render with*, then the SVG on white. PlantUML runs by itself as soon as
   the file is shown, unless its image has to be pulled first: then **Render**, with *First run
   pulls docker.io/plantuml/plantuml:latest (about 141 MB)* under it.
 - **D2 and the other kinds:** the same, with **d2** (when installed) and **podman kroki:latest**;
@@ -80,6 +84,7 @@ sentences](../search/diagrams.md).)
   its own here: install podman or docker, and Kroki's image draws it.* with **Settings →
   Previews**.
 
+<!-- screenshot: previews-d2.png: launch.d2 with the Render with list (d2, podman kroki:latest) above the diagram, retaken on the preview blocks (needs d2 or Kroki's pulled image) -->
 ![The desktop app in the Cyber theme: launch.d2 under the cursor in Documents, and the preview pane with the engine buttons d2 and podman kroki:latest (lit) above the D2 diagram Tank → Valve → Engine, its arrows labelled fuel and burn](../screenshots/previews-d2.png)
 
 ## D2, ditaa, svgbob and the others
@@ -115,8 +120,15 @@ PlantUML and Kroki's kinds have them, as tools of [Previews made by tools](tools
 
 ## In the terminal app
 
-No preview pane; diagrams need the desktop app's webview to be drawn. **F3** shows the source
-in the built-in viewer. To draw one from the command line: `dot -Tpng graph.dot -o graph.png`,
+**F3** opens the preview full screen, in [blocks](blocks.md):
+
+- **PlantUML, D2 and the other kinds:** the same *Render with* choice, **Render**, **Pull its
+  image** and **Try again** as in the desktop app, then the picture, drawn in half blocks (or
+  with kitty's or sixel pictures where the terminal shows them), with the source a **Tab** away.
+- **Mermaid and Graphviz:** their source, highlighted; drawing them needs the desktop app's
+  web view.
+
+To draw one from the command line: `dot -Tpng graph.dot -o graph.png`,
 `plantuml seq.puml`, `mmdc -i chart.mmd` (Mermaid's CLI), `d2 launch.d2 launch.svg`.
 A draw.io diagram is exported from the action menu (**Shift+F10** → *Export draw.io diagram*)
 ([Export draw.io diagram](../files/drawio-export.md)).

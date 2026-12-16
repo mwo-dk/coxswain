@@ -7,22 +7,31 @@
   // come from a plugin: it is drawn as text, never as HTML.
   import { onDestroy, tick, untrack } from "svelte";
   import { invoke, keyString } from "./lib.js";
-  import { ui } from "./app.svelte.js";
+  import { ui, tab, item, otherTab, showInTab, focusPane, refreshUndo, reloadAll, convertEbook, makeExport } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
-  import { buttonFor, buttonsOf, keyAct, isWeb, webLink, symbol, store } from "./blocks.js";
+  import { buttonFor, buttonsOf, keyAct, isWeb, webLink, symbol, store, boardOf, dropTiles, pickStart } from "./blocks.js";
   import Block from "./Block.svelte";
 
   /** `opened`: what `preview_open` answered for this file (the door, Preview.svelte, opens it
    *  and hands it here). `web`: the sealed web view's snippet (#1348), given a `web` block. */
-  let { opened, web = null } = $props();
+  /** `onlocked(path)`: the file is read out of an archive that wants a password. */
+  /** `grab`: the view takes the keys when it opens (a window of its own: Open games). */
+  /** `title`: the file's name, which a proposed change's question names for a built-in preview. */
+  let { opened, web = null, onlocked = null, grab = false, title = "" } = $props();
+  let grabbed = false;
 
   let view = $state.raw(null);
   let busy = $state(false);
   /** The question's menu, at the thing picked: { options, x, y }. */
   let asked = $state(null);
-  /** A web address a link asks to open (`webLink`), shown whole first. */
+  /** A web or mail address a link asks to open (`webLink`), shown whole first. */
   let link = $state(null);
   let said = $state("");
+  /** The session asked for a second file: its prompt, and the path typed (the file under the
+   *  other pane's cursor to start with). */
+  let picking = $state(null);
+  /** A proposed change is shown in Compare: no ticks meanwhile. */
+  let proposing = false;
   let root = $state();
   let lastPick = null;
   /** The part a pick came from: it gets the focus back once the question is answered. */
@@ -39,6 +48,7 @@
   const drop = (s) => {
     s.dropped = true;
     if (s.url) URL.revokeObjectURL(s.url);
+    dropTiles(s, new Set(), (u) => URL.revokeObjectURL(u));
   };
   const dropAll = () => {
     for (const s of stores.values()) drop(s);
@@ -57,6 +67,9 @@
   const ctx = {
     get id() { return opened.id; },
     get web() { return web; },
+    /** The keys a block has only where it uses them (`preview_keys::SCOPED`); each block's
+     *  `free` names those it leaves to the buttons. */
+    get scoped() { return opened.scoped ?? []; },
     /** The store of block `id` at `revision`: kept while that revision lasts; another revision
      *  or generation drops it (and its blob). */
     store(id, revision) {
@@ -80,6 +93,9 @@
           flying++;
           invoke("preview_fetch", { id: opened.id, block, revision, want, redraw })
             .then(done, (e) => {
+              // A redraw a session stopped while idle refused (a tab shown, a pane resized: the
+              // user's doing, with no event): asked again as the user's, which wakes it.
+              if (redraw && String(e) === "stopped") return ctx.fetch(block, revision, want, false).then(done);
               // A stale block or a stopped session: take the view again (it says why).
               if (String(e) === "stale" || String(e) === "stopped") send("view");
               else said = String(e);
@@ -104,7 +120,7 @@
       return send({ pick: [block, target] });
     },
     follow(l) {
-      // A web link that cannot be shown safely (a user name before the host, too long) does nothing.
+      // A link that cannot be shown safely (a user name before the host, too long) does nothing.
       if (isWeb(l)) link = webLink(l);
       else send({ follow: l });
     },
@@ -112,6 +128,10 @@
 
   async function send(event) {
     if (gone) return;
+    // A button the app runs itself (core's `preview::AppAction`): the session hears nothing.
+    const id = event?.press?.[0];
+    if (typeof id === "string" && id.startsWith("app:")) return appAction(id.slice(4));
+
     const seq = ++sent;
     if (event !== "tick") asleep = false;
     let r;
@@ -121,15 +141,96 @@
       said = String(e);
       return;
     }
-    if (gone || seq < shownSeq) return;
+    if (gone || seq < shownSeq) return r;
     if (r.asleep) asleep = true;
     if (r.next === "view") {
       shownSeq = seq;
       show(r.view);
     }
-    // shortcut: proposed edits (#1349) and a second file are not drawn yet; their parts add them.
-    else if (r.next === "propose") said = r.summary;
-    else if (r.next === "pick_file") said = r.prompt;
+    else if (r.next === "propose") propose(r);
+    else if (r.next === "show") show_in_pane(r.path, r.dir);
+    else if (r.next === "pick_file") {
+      // Any session's second file: the line starts as the file under the other pane's cursor.
+      picking = { prompt: r.prompt, value: pickStart(ui.dual ? item(otherTab()) : null, opened.path) };
+      tick().then(() => root?.querySelector(".pick-file input")?.focus());
+    }
+    // Another file's preview at a place in it (a game Find this position found there): in a
+    // window of its own.
+    else if (r.next === "open") ui.modal = { kind: "blocks", path: r.path, state: r.state, any: opened.kind, feature: ui.modal?.feature ?? "chess" };
+    if (r.said) said = r.said;
+    return r;
+  }
+
+  /** A file or folder the session names, in a pane: the other pane (so the preview stays), else
+   *  this one; in a window, the window closes first. */
+  async function show_in_pane(path, dir) {
+    let tb = tab();
+    if (ui.modal?.kind === "blocks") ui.modal = null;
+    else if (ui.dual) {
+      tb = otherTab();
+      focusPane(ui.activePane ^ 1);
+    }
+    await showInTab(tb, path, dir);
+    ui.status = t("status.showing", { name: path.split(/[\\/]/).pop() });
+  }
+
+  /** The file picked for the session, or none when cancelled. */
+  function pickDone(path) {
+    picking = null;
+    send({ picked: path?.trim() || null });
+  }
+
+  /** A proposed change, kept aside by the app: its difference in Compare, read only, until the
+   *  user saves or discards it there (`preview_decide`). */
+  function propose(r) {
+    proposing = true;
+    const who = opened.plugin ?? title;
+    ui.modal = {
+      kind: "compare",
+      feature: "proposed_edits",
+      left: r.old,
+      right: r.new,
+      proposal: {
+        id: opened.id,
+        nonce: r.nonce,
+        archived: r.archived ?? null,
+        ask: t("propose.ask", { who, summary: r.summary }),
+        name: r.new_file ? `${r.name} ${t("propose.new_side")}` : `${r.name} ✎`,
+        done: decided,
+      },
+      // From a games window: back to it after Save or Discard; it stays open meanwhile.
+      back: ui.modal?.kind === "blocks" ? ui.modal : null,
+    };
+  }
+
+  /** What Save or Discard left: the session's next view, the line said, Undo and the panes read again. */
+  async function decided(r) {
+    proposing = false;
+    if (gone) return;
+    if (r.next === "view") show(r.view);
+    said = r.said ?? "";
+    if (r.undo) {
+      await refreshUndo(r.said);
+      said = ui.status;
+      reloadAll();
+    }
+    root?.focus?.();
+  }
+
+  /** `settings:<section>` opens Settings there; `copy:<text>` puts the text on the clipboard;
+   *  `convert_ebook` and `adoc_pdf` ask Convert e-book's or Build PDF's question for the file shown. */
+  async function appAction(what) {
+    if (what === "convert_ebook") convertEbook([opened.path]);
+    else if (what === "adoc_pdf") makeExport(true, "adoc_pdf", [opened.path]);
+    else if (what.startsWith("settings:")) ui.modal = { kind: "settings", section: what.slice(9) };
+    else if (what.startsWith("copy:")) {
+      try {
+        await invoke("copy_text", { text: what.slice(5) });
+        said = t("common.copied");
+      } catch (e) {
+        said = String(e);
+      }
+    }
   }
 
   /** The view before, to tell a new focus or question from the same one again. */
@@ -137,9 +238,18 @@
   function show(v) {
     view = v;
     said = "";
+    if (v?.locked && onlocked) onlocked(v.locked);
+    // F1 in a games window: the feature of the game shown (a xiangqi game in a .pgn file is
+    // xiangqi's, not chess's).
+    if (grab && ui.modal?.kind === "blocks") {
+      const family = (v?.blocks ?? []).filter((b) => b.type === "grid").map((b) => boardOf(b.cells)).find((f) => f && f !== "cards");
+      if (family) ui.modal.feature = family;
+    }
     // The view's focus and its question take the keys only when the preview has them already:
     // never while the user moves through the panels.
-    const here = !!root?.contains(document.activeElement);
+    const here = !!root?.contains(document.activeElement) || (grab && !grabbed);
+    const first = grab && !grabbed;
+    grabbed = true;
     const askNew = JSON.stringify(v?.ask ?? null) !== JSON.stringify(view_was?.ask ?? null);
     const focusNew = JSON.stringify(v?.focus ?? null) !== JSON.stringify(view_was?.focus ?? null);
     view_was = v;
@@ -150,6 +260,7 @@
       if (here && askNew) tick().then(() => root?.querySelector(".ask button")?.focus());
     } else asked = null;
     if (v?.focus && here && focusNew) tick().then(() => root?.querySelector(`[data-index="${v.focus.block}"]`)?.focus());
+    else if (first) tick().then(() => root?.querySelector("[data-index][tabindex='0']")?.focus());
     // The buttons the menus show follow the view.
     if (here) offer();
   }
@@ -172,7 +283,7 @@
     if (!busy || asleep) return;
     let stop = false;
     let n;
-    const beat = () => (n = setTimeout(() => !stop && send("tick").then(() => !stop && beat()), 250));
+    const beat = () => (n = setTimeout(() => !stop && (proposing ? Promise.resolve() : send("tick")).then(() => !stop && beat()), 250));
     beat();
     return () => {
       stop = true;
@@ -277,6 +388,14 @@
         {/each}
       </div>
     {/if}
+    {#if picking}
+      <form class="link-ask pick-file" aria-label={picking.prompt} onsubmit={(ev) => (ev.preventDefault(), pickDone(picking.value))}>
+        <p>{picking.prompt}</p>
+        <input class="mono" spellcheck="false" bind:value={picking.value} onkeydown={(ev) => ev.key === "Escape" && (ev.stopPropagation(), pickDone(null))} />
+        <button class="primary" type="submit" disabled={!picking.value.trim()}>{t("action.open")}</button>
+        <button type="button" onclick={() => pickDone(null)}>{t("common.cancel")}</button>
+      </form>
+    {/if}
     {#if link}
       <div class="link-ask" role="dialog" aria-label={t("preview.open_in_browser")}>
         <p>{t("preview.open_in_browser")}</p>
@@ -301,6 +420,7 @@
   .ask, .link-ask { position: absolute; z-index: 5; background: var(--dialog-bg); color: var(--dialog-fg); border: 1px solid var(--border-fg); border-radius: var(--r); box-shadow: var(--shadow); padding: 0.4em; display: flex; flex-wrap: wrap; gap: 0.3em; max-width: 90%; }
   .ask p, .link-ask p { flex-basis: 100%; margin: 0 0 0.2em; }
   .link-ask { left: 1em; top: 2em; }
+  .pick-file input { flex-basis: 100%; min-width: 24em; }
   .host { font-weight: bold; font-size: 1.15em; word-break: break-all; }
   .address { font-family: var(--mono-font); word-break: break-all; max-height: 6em; overflow: auto; }
   .piece, .stone { font-size: 1.6em; line-height: 1; }

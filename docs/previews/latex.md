@@ -7,9 +7,11 @@ works out what a LaTeX editor would: which file is the document, which folder is
 and which engine it needs. It builds by itself when the sources have changed, goes on past
 errors, and tries another engine when one cannot build the document.
 
+<!-- screenshot: gui-latex.png: flight7.tex: the Render with list (tectonic) above the built PDF, retaken on the preview blocks (needs tectonic) -->
 ![The desktop app with flight7.tex under the cursor in projects/paper: the preview pane shows the engine buttons "tectonic" and "container" above the built PDF, a report with a formula and a plot](../screenshots/gui-latex.png)
 *flight7.tex, built with the installed tectonic; the container is the other choice.*
 
+<!-- screenshot: previews-latex-fallback.png: memo.tex: the Render with list, the line Built with tectonic: latexmk stopped, and tectonic's PDF, retaken on the preview blocks (needs latexmk and tectonic) -->
 ![The desktop app with memo.tex under the cursor in ~/projects/memo: the preview pane shows the engine buttons latexmk, tectonic and container, the line Built with tectonic: latexmk stopped (! LaTeX Error: File `siunitx.sty' not found.), and the PDF tectonic made](../screenshots/previews-latex-fallback.png)
 
 ## Contents
@@ -110,7 +112,7 @@ five lines after it; for tectonic, which keeps no log, what it said without its 
 
 | State | In the preview |
 |---|---|
-| Choosing | The engine buttons at the top; a greyed one says why on hover (*latexmk is not installed*) |
+| Choosing | *Render with* at the top; picking one that cannot run says why on the status line (*latexmk is not installed*) |
 | Waiting for a click | **Build PDF**, and the engine's note under it |
 | Pulling the image | *Pulling docker.io/texlive/texlive:latest…* and the runtime's progress line |
 | Building | *Rendering with latexmk…* |
@@ -138,9 +140,11 @@ The installed programs looked for are `latexmk`, `tectonic` and `pdflatex`, in t
 
 ## In the terminal app
 
-No preview pane: the PDF needs the desktop app's viewer. Build on the command line
-(`latexmk -pdf main.tex`) and open the PDF with **Enter**; **F4** edits the source. The rules
-above (document, engine) are the desktop app's own.
+**F3** opens the preview full screen, in [blocks](blocks.md), with the same rules (document,
+engine), *Render with* choice, **Build PDF**, *Built with errors* note and cache as the desktop
+app; it builds by itself only when *Build LaTeX by itself* is on. The PDF's text shows a page at
+a time (`‹ Page 1 of 12 ›`, **←** and **→**), the source a **Tab** away. **F4** in the panel
+edits the source.
 
 ## Questions
 

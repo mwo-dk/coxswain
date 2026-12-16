@@ -39,6 +39,7 @@ pub mod edit;
 pub mod enter;
 pub mod entry_file;
 pub mod ebook;
+pub mod convert;
 pub mod export;
 pub mod extract;
 pub mod facts;
@@ -122,9 +123,8 @@ pub mod spill;
 pub mod state;
 mod stop;
 pub mod store;
+pub mod structured;
 pub mod terminals;
-#[cfg(feature = "data")]
-pub mod tables;
 mod tar_index;
 pub mod termux;
 pub mod tools;

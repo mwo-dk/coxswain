@@ -4,7 +4,8 @@
 
 An `.html`, `.htm` or `.xhtml` file is shown as a browser shows it, with its own styles,
 pictures and fonts, but inside a sandbox: no script runs and nothing is fetched from the web.
-A page you downloaded cannot run code or tell anyone that you opened it.
+A page you downloaded cannot run code or tell anyone that you opened it. The terminal app shows
+the page's text, with its headings, lists, tables and links.
 
 ![The desktop app with index.html from ~/projects/website under the cursor: the preview shows the page with its own stylesheet (the green heading Rocket), Rendered and Source at the top right](../screenshots/previews-html.png)
 
@@ -16,27 +17,30 @@ A page you downloaded cannot run code or tell anyone that you opened it.
 
 | Key | Desktop app | Terminal app |
 |---|---|---|
-| **Space** / **F3** | Shows or hides the pane | **F3** opens the HTML source in the built-in viewer |
+| **Space** / **F3** | Shows or hides the pane | **F3** shows the page's text; **Tab** to its *Source* tab |
 | **Enter** | Opens the page in your browser | The same |
 
 ## What is allowed, and what is blocked
 
-The page is loaded into a frame from disk, through the app's file protocol. The frame's
-`sandbox` allows no scripts, and the file protocol sends the page with a content security policy
-of its own, which the page cannot undo. The page keeps the file protocol's origin, so it can load
-the files beside it, but never the app's.
+The page is drawn by the documents' viewer in the sealed web view, the same frame the other
+documents use ([Documents](documents.md)). The viewer reads the page, removes its scripts and
+puts its HTML and styles in its own frame, which has no origin, no network and none of the app's
+calls. Pictures, style sheets, video and sound the page names beside it are asked of the app one
+at a time, which serves them only from the page's folder and below.
 
 | | In the preview |
 |---|---|
 | The page's HTML and inline `<style>` | Shown |
-| Stylesheets, pictures, fonts, video and audio in the page's folder or below (`style.css`, `img/logo.png`) | Loaded, from disk through the app's file protocol; relative paths resolve from the page's folder |
-| Files elsewhere on the disk (`../shared/style.css`, `/home/me/photo.jpg`) | Blocked: the policy allows the page's own folder only |
-| Links | Go nowhere: the frame may open no window and the app never leaves its own pages. **Enter** opens the page in your browser |
+| Stylesheets, pictures, fonts, video and audio in the page's folder or below (`style.css`, `img/logo.png`) | Loaded; relative paths resolve from the page's folder (a style sheet's own `url(…)` from its folder). At most 1,024 files, eleven folders down; hidden files and folders (`.git/…`) never |
+| Files elsewhere on the disk (`../shared/style.css`, `/home/me/photo.jpg`) | Blocked: only the page's own folder is served |
+| `@import` inside a style sheet | Not followed |
+| Links | A web address (`https://`, `mailto:`) shows its whole address and asks *Open this address in your browser?* first; a link inside the page (`#part`) scrolls to it; others go nowhere. **Enter** opens the page in your browser |
 | Pictures and fonts written into the page as `data:` URLs | Shown |
 | `<script>`, `onclick=` and other scripts | Never run (the frame allows no scripts) |
 | Anything from the web: `https://` pictures, stylesheets, web fonts, trackers | Blocked (`default-src 'none'`) |
 | Frames inside the page, forms, pop-ups, plug-ins | Blocked |
-| Access to the app or to other pages | None: no script runs, and the page's origin is the file protocol's, not the app's |
+| Access to the app or to other pages | None: no script of the page runs, and the frame has no origin |
+| A character set the page names (`<meta charset="iso-8859-1">`) | Read so |
 
 The frame has a white background whatever the theme, as a web page expects.
 
@@ -54,8 +58,11 @@ None. The sandbox cannot be switched off: use **Enter** to see a page with its s
 
 ## In the terminal app
 
-No preview pane; a terminal cannot draw a page. **F3** shows the HTML source in the built-in viewer,
-**Enter** opens the page in your browser.
+**F3** shows the page as text: headings bold, lists with bullets, tables as rows of cells,
+code in its own colour and links underlined; **Enter** on a link (or a click) shows its address
+and asks before it opens in your browser. Scripts, styles and pictures are left out. **Tab**
+moves to the *Source* tab, the HTML highlighted. **Enter** on the file in the panel opens the
+page in your browser.
 
 ## Questions
 
@@ -83,7 +90,9 @@ file. Files above its folder (`../shared/site.css`) do not.
 
 #### Can I click links in the preview?
 
-The preview is for looking. Open the page with **Enter** to follow its links in your browser.
+A web address, yes: the preview shows the whole address and asks *Open this address in your
+browser?*, and opens it only with **Open**. A link to another file next to the page does
+nothing; open the page with **Enter** to follow those in your browser.
 
 #### Why is the page white in a dark theme?
 
@@ -92,8 +101,8 @@ a browser does.
 
 #### Is a very large HTML file cut off?
 
-No. The frame loads the whole page from disk, as a browser does. **Source** shows the first
-512 KB of its text (*Showing the first 512 KB*).
+No. The viewer reads the whole page, as a browser does. **Source** shows the first 512 KB of
+its text (*Showing the first 512 KB*). The terminal app draws up to 16 MB of it.
 
 ---
 [← Previous: Documents](documents.md) · [Next: PowerPoint and Office →](office.md)

@@ -3,13 +3,13 @@
 # Disk images, CHM help files and CBR comics
 
 A disk image (`.iso`, `.dmg`, `.vhd`, `.vhdx`, `.vmdk`, `.qcow2`, `.vdi`, `.wim`, a raw `.img`)
-shows its facts in the preview pane: its format, the size of the disk it holds, what it takes
+shows its facts in the preview (the desktop app's pane, **F3** in the terminal app): its format, the size of the disk it holds, what it takes
 on your disk, whether it is fixed or grows, its partitions and its label. With *Open disk images,
 CHM and CBR like folders* turned on, **Enter** opens it like a folder, read-only, and so does a
 `.chm` help file or a `.cbr` comic. **F5** copies files out of it. An installed 7-Zip reads them;
 Coxswain never mounts an image and never writes into one.
 
-![The desktop app with setup.iso under the cursor in Downloads; the preview pane shows Format ISO 9660, Disk size 372 KB, Size on disk 372 KB, Label SETUP_1_0, and below them the line Open it like a folder: turn on Open disk images, CHM and CBR like folders in Settings → Behaviour, with a Settings → Behaviour button](../screenshots/gui-disk-image.png)
+![The desktop app with setup.iso under the cursor in Downloads: the preview pane shows Format ISO 9660, Disk size 372 KB, Size on disk 372 KB, Label SETUP_1_0, and below them how to open it like a folder, with a Settings → Behaviour button](../screenshots/gui-disk-image.png)
 *A disk image with the option off: its facts, and how to look inside.*
 
 ## Contents
@@ -27,13 +27,13 @@ Coxswain never mounts an image and never writes into one.
 ## How to use it
 
 1. Put the cursor on a disk image. The desktop app's preview pane shows its facts at once; in
-   the terminal app **Alt+Enter** (Properties) shows them.
+   the terminal app **F3** shows them full screen, and **Alt+Enter** (Properties) too.
 2. To look inside, turn the option on once, in either way:
    - **Shift+F10** (the action menu) or **F9** (the command list) → *Open disk images, CHM and
      CBR like folders*;
    - *Settings* (**Ctrl+,** or **F12**) → *Behaviour* → *Open disk images, CHM and CBR like
-     folders*. The desktop app's preview has a *Settings → Behaviour* button that opens Settings
-     right there.
+     folders*. The preview has a *Settings → Behaviour* button that opens Settings right there
+     (in the terminal app, the line under the facts names the keys).
 3. **Enter** on the image opens it like a folder. The panel title shows the image's path, and
    folders inside open with **Enter** as usual; `..` at the top leads back out.
 4. Put the cursor on a file inside and the preview shows it (a page of a CHM in the sandboxed
@@ -43,7 +43,8 @@ Coxswain never mounts an image and never writes into one.
 
 | | Desktop app | Terminal app |
 |---|---|---|
-| Facts | Preview pane, and Properties (**Alt+Enter**) | Properties (**Alt+Enter**) |
+| Facts | Preview pane, and Properties (**Alt+Enter**) | **F3**, and Properties (**Alt+Enter**) |
+| What is inside, before opening (the option on) | Preview pane: a tree of its entries | **F3**: the same tree |
 | Turn it on | **Shift+F10**, **F9**, *Settings → Behaviour*, or the button under the facts | **Shift+F10**, **F9**, or **F12** → *Behaviour* |
 | Open | **Enter**, double-click | **Enter** |
 | Copy out | **F5** | **F5** |
@@ -54,9 +55,9 @@ Under the facts, one line says what more you can do, and how. It has three state
 
 | State | The line | What to do |
 |---|---|---|
-| The option is off | *Open it like a folder: turn on Open disk images, CHM and CBR like folders in Settings → Behaviour. Coxswain reads it with 7-Zip and never mounts it.* The desktop app adds a *Settings → Behaviour* button; the terminal app names its Settings key and **Shift+F10** | Turn it on ([How to use it](#how-to-use-it)) |
-| On, and no 7-Zip | *Install it:* with the line for your system and a *Copy* button (the desktop app); *To look inside it, install 7-Zip: pkg install 7-zip* in the terminal app's Properties. A [notice](../panels/notices.md) says it once too | Run the line ([What it needs](#what-it-needs)) |
-| On, and 7-Zip is there | *Enter opens it like a folder, read-only: copy files out of it to the other panel.* The desktop app lists what is inside below it | **Enter** |
+| The option is off | *Open it like a folder: turn on Open disk images, CHM and CBR like folders in Settings → Behaviour. Coxswain reads it with 7-Zip and never mounts it.* under the facts. The desktop app adds a *Settings → Behaviour* button; the terminal app names its Settings key and **Shift+F10** | Turn it on ([How to use it](#how-to-use-it)) |
+| On, and no 7-Zip | *To look inside it, install 7-Zip: pkg install 7-zip* (the line for your system) under the facts, with a *Copy* button (in the terminal app on **Shift+F10** and **F9** too), and in the terminal app's Properties. A [notice](../panels/notices.md) says it once too | Run the line ([What it needs](#what-it-needs)) |
+| On, and 7-Zip is there | *Enter opens it like a folder, read-only: copy files out of it to the other panel.* (with your key for it), and what is inside as a tree below, in both apps ([Archives in the preview](../previews/media.md#archives)). A file picked there larger than 64 KB says it is too large to look at: 7-Zip reads a file of an image whole, so copy it out | **Enter** |
 
 Off, **Enter** on an image does what it does with any file: the desktop app hands it to your
 system (which may mount it), the terminal app runs or views it as before.
@@ -144,7 +145,7 @@ MiB at most), as for [archives](archives.md#limits).
 
 An image is listed by 7-Zip once, when you first look at it, and the list is kept while the
 image does not change; the facts are read once too. An image with more entries than 64 MiB of
-7-Zip's listing holds (some 300,000) shows only those, and the preview counts them with a *+* (*2000+ entries*), as for a big archive.
+7-Zip's listing holds (some 300,000) shows only those, in the panel and in the preview's tree.
 An image only in the cloud is not read at all, not even for its facts, so a cursor move never
 downloads it. An `.iso`, `.dmg` or other image whose header Coxswain does not know still shows
 *Its format was not recognised from its header; 7-Zip may still read it.*, with the line of

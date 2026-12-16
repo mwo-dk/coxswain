@@ -12,7 +12,7 @@ from the file.
 
 ![The desktop app's preview pane on rocket-vision.onnx: its facts at the top (ONNX IR 8, made with pytorch 2.5.1, ai.onnx 17, the input image float32[batch,3,32,32] and the output probabilities float32[batch,5], 9 nodes, 6.5 k (6517) parameters, Conv, MaxPool and Relu twice each), Netron's graph under them in its dark colours: image, Conv with its weights, Relu, MaxPool, Conv, in the Cyber theme](../screenshots/neural-networks.png)
 
-![The terminal app's viewer on rocket-vision.onnx: the facts card with the format, the producer, the operator set, each input and output on a line with its shape, the operators by count, and a line saying the desktop app draws the graph](../screenshots/tui-neural-networks.png)
+![The terminal app's preview of rocket-vision.onnx, titled with its format, in tabs (Model, Layers, The file itself): the Layers tab open, with Inputs, Outputs and Most used operators as a tree, Inputs opened on image float32[batch,3,32,32]; the status line says the desktop app draws the graph](../screenshots/tui-neural-networks.png)
 
 - [Using it](#using-it)
 - [The facts](#the-facts)
@@ -32,12 +32,23 @@ the wheel zooms. While the model is read, the pane says *Reading the model…*; 
 cannot draw shows *Netron cannot draw it:* and Netron's reason, with the facts still above.
 Under the graph, *Drawn by Netron, offline, in a frame of its own.*
 
-**Terminal app.** A terminal has character cells, not pictures, so it shows the facts, not the
-graph:
+**Terminal app.** A terminal has character cells, not pictures, so it shows the facts and the
+layers, not the graph. **F3** opens the model's preview full screen, in the preview's
+[blocks](blocks.md), titled with the file's name, in three tabs; **←** and **→** switch tabs:
+
+| Tab | What you see |
+|---|---|
+| **Model** | The facts, as in Properties, a line each, wrapped; **↑** **↓** scroll, **/** searches them (type, **Enter**), **n** and **Shift+N** go to the next and the last hit |
+| **Layers** | A tree: *Inputs* and *Outputs* (each with how many there are) and *Most used operators*. Open one with **→** or **Enter**: each input and output on a row of its own, its name and its whole shape (up to 64 of each, then how many more), each operator with how often it is used (`Conv × 52`), most used first |
+| **The file itself** | The model's bytes as a hex dump, read by screens as you scroll |
+
+The status line says *A terminal cannot draw the graph: the desktop app's preview draws it with
+Netron.* **Tab** moves between the tabs and the part under them, **Esc** closes the preview. A
+Core ML package is a folder: **F3** does not open it, **Alt+Enter** shows its facts.
 
 | Key | What you see |
 |---|---|
-| **F3** | The facts card in the viewer, titled with the format: the facts, then each input and output on a line of its own with its shape (up to 64 of each, then how many more), then up to 40 operators by how often they are used, and the line *A terminal cannot draw the graph: the desktop app's preview draws it with Netron.* A Core ML package is a folder: **F3** does not open it, **Alt+Enter** shows its facts. |
+| **F3** | The preview, in its tabs |
 | **Alt+Enter** | Properties: the file's size and dates, then the same facts, each on one line (the first four inputs and outputs, and how many more) |
 
 *View* (**F3**) and *Properties* (**Alt+Enter**) are in the action menu (**Shift+F10**) and the
@@ -89,12 +100,16 @@ a model to ONNX to see it here. GGUF and safetensors files are not drawn either.
 - **Nothing runs.** The facts come from the file's structure, read in Coxswain's own code with a
   cap on everything: how many fields are read, how large one part may be, how many inputs and
   operators are kept. A broken or hostile file gives no facts, not a hang.
-- **Netron runs in a frame of its own.** It is sandboxed to scripts alone: no origin, so it
-  cannot reach the app, its files or its storage. Its policy allows no connection of any kind,
-  so it cannot fetch or send anything. The app hands it the model's bytes, and the files the
-  model names next to it (weights, external data), only from inside the model's folder and at
-  most 64 of them. Nothing comes back from the frame but "drawn" or an error, and no link it asks
-  for is opened.
+- **Netron runs in a sealed web view.** The preview opens a session on the model, as every
+  preview does ([Previews in blocks](blocks.md)); in the desktop app that session's view is
+  Netron's page. Its frame is sandboxed to scripts alone: no origin, so
+  it cannot reach the app, its other pages, its calls or its storage. The app serves it, at
+  addresses of that one preview only, the model and, when Netron asks, the files the model names
+  next to it (weights, external data), only from inside the model's folder and at most 64 of
+  them, read-only. Its policy lets it load and fetch from those addresses and nothing else, and
+  the app keeps the frame from going to any other page, so nothing it was handed can leave the
+  machine ([Sealed web views](safety.md#sealed-web-views)). Nothing comes back from the frame but
+  "drawn" or an error, and no link it asks for is opened.
 - **What is in the bundle.** `gui/public/vendor/netron` is Netron 9.3.2 (MIT), made by
   `gui/netron/build.mjs` from the release's source with a checked SHA-256: Netron's own view
   and the readers of these four formats, with Coxswain's host in place of Netron's browser
@@ -119,8 +134,9 @@ Python, so Coxswain leaves them out. Export the model to ONNX (`torch.onnx.expor
 
 #### How do I see a model's inputs in the terminal app?
 
-Press **F3** on the file for its facts card, with each input and output on a line of its own,
-or **Alt+Enter** for the short facts in Properties.
+Press **F3** on the file, then **→** for the *Layers* tab: open *Inputs* with **Enter** for
+each input on a row of its own, with its shape. **Alt+Enter** gives the short facts in
+Properties.
 
 #### Why does the graph not follow the theme?
 

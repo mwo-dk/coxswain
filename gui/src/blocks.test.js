@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunksFor, CHUNK, keyAct, nextSort, buttonFor, tintClass, isWeb, webLink, symbol, markClasses, treeList, hexLines, unbase64 } from "./blocks.js";
+import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, webLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart } from "./blocks.js";
 
 test("only the chunks around the screen are fetched, once", () => {
   assert.deepEqual(chunksFor(0, 30, 1_000_000, new Map()), [[0, CHUNK]]);
@@ -13,6 +13,10 @@ test("only the chunks around the screen are fetched, once", () => {
 
 test("keys follow the focused block, as in the terminal app", () => {
   assert.deepEqual(keyAct("grid", "Left"), { move: [-1, 0] });
+  // A board that steps walks the game; ↑ ↓ go to another variation.
+  assert.deepEqual(keyAct("grid", "Left", true), { step: { by: -1 } });
+  assert.deepEqual(keyAct("grid", "Down", true), { step: { aside: 1 } });
+  assert.deepEqual(keyAct("grid", "End", true), { step: "last" });
   assert.deepEqual(keyAct("tree", "Down"), { move: [0, 1] });
   assert.deepEqual(keyAct("tree", "Right"), { open: true });
   assert.equal(keyAct("table", "Right"), null);
@@ -29,40 +33,82 @@ test("keys follow the focused block, as in the terminal app", () => {
   const view = { blocks: [null, { type: "buttons", buttons: [{ id: "a", key: "m", enabled: false }, { id: "b", key: "m", enabled: true }] }] };
   assert.equal(buttonFor(view, "m").id, "b");
   assert.equal(buttonFor(view, "x"), null);
+  // A board leaves s to a button; a table that sorts keeps it; f is never a block's.
+  const scoped = ["s", "/", "n", "PageDown"];
+  assert.ok(leftToButtons({ type: "grid", free: scoped }, "s", scoped));
+  assert.ok(!leftToButtons({ type: "table", free: ["/", "n"] }, "s", scoped));
+  assert.ok(!leftToButtons({ type: "grid", free: scoped }, "f", scoped));
 });
 
 test("a web link shows its ASCII host and opens just what is shown", () => {
   assert.deepEqual(webLink("https://example.org/a?b#c"), { href: "https://example.org/a?b#c", host: "example.org" });
   // Cyrillic a in the host: shown as punycode.
-  assert.deepEqual(webLink("https://\u0430pple.com/"), { href: "https://xn--pple-43d.com/", host: "xn--pple-43d.com" });
+  assert.deepEqual(webLink("https://аpple.com/"), { href: "https://xn--pple-43d.com/", host: "xn--pple-43d.com" });
   // A right-to-left override, a zero-width space and a space after the host: percent-encoded.
-  const bidi = webLink("https://example.org/\u202Egnp.exe\u200B x");
+  const bidi = webLink("https://example.org/‮gnp.exe​ x");
   assert.equal(bidi.href, "https://example.org/%E2%80%AEgnp.exe%E2%80%8B%20x");
   assert.equal(bidi.host, "example.org");
-  assert.equal(webLink("https://example.org/?q=\u202E#\u202E").href, "https://example.org/?q=%E2%80%AE#%E2%80%AE");
-  assert.ok([...webLink("https://example.org/\u00e9\t\u0000").href].every((c) => c > " " && c < "\x7f"));
+  assert.equal(webLink("https://example.org/?q=‮#‮").href, "https://example.org/?q=%E2%80%AE#%E2%80%AE");
+  assert.ok([...webLink("https://example.org/é\t\u0000").href].every((c) => c > " " && c < "\x7f"));
   // A bidi mark in the host is no host at all.
-  assert.equal(webLink("https://exa\u202Emple.org/"), null);
+  assert.equal(webLink("https://exa‮mple.org/"), null);
   // A user name before the host hides where it goes.
   assert.equal(webLink("https://bank.example@evil.example/"), null);
   assert.equal(webLink("https://bank.example:pw@evil.example/"), null);
-  for (const l of ["javascript:alert(1)", "data:text/html,<script>alert(1)</script>", "file:///etc/passwd", "ftp://example.org/", "#chapter-2", "https://a b", "https://", "not a url"])
+  for (const l of ["javascript:alert(1)", "data:text/html,<script>alert(1)</script>", "file:///etc/passwd", "ftp://example.org/", "#chapter-2", "https://a b", "https://", "not a url", "mailto:"])
     assert.equal(webLink(l), null, l);
-  assert.equal(webLink("https://" + "a".repeat(60) + "." + "b".repeat(3000) + ".example/"), null, "a very long host");
-  assert.equal(webLink("https://accounts.example." + "a".repeat(60) + ".".repeat(1) + "b".repeat(60) + "." + "c".repeat(60) + "." + "d".repeat(60) + ".evil.example/"), null, "a host over 253");
+  assert.equal(webLink("https://accounts.example." + "a".repeat(60) + "." + "b".repeat(60) + "." + "c".repeat(60) + "." + "d".repeat(60) + ".evil.example/"), null, "a host over 253");
   assert.equal(webLink("https://accounts.example." + "a".repeat(64) + ".evil.example/"), null, "a label over 63");
+  assert.equal(webLink("https://" + "a".repeat(60) + "." + "b".repeat(3000) + ".example/"), null, "a very long host");
   assert.equal(webLink("https://example.org/" + "x".repeat(3000)), null, "a very long address");
   assert.ok(webLink("https://example.org/" + "x".repeat(2000)));
+  // A mail address: its recipients stand for the host, a bidi mark encoded.
+  assert.deepEqual(webLink("mailto:crew@example.org?subject=Hi"), { href: "mailto:crew@example.org?subject=Hi", host: "crew@example.org" });
+  assert.equal(webLink("mailto:gro.elpmaxe@‮bank").host, "gro.elpmaxe@%E2%80%AEbank");
 });
 
 test("only web addresses open in the browser; symbols and marks", () => {
-  assert.ok(isWeb("https://example.org/a?b"));
+  assert.ok(isWeb("https://example.org/a?b") && isWeb("mailto:crew@example.org"));
   assert.ok(!isWeb("javascript:alert(1)") && !isWeb("file:///etc/passwd") && !isWeb("#chapter-2"));
-  assert.deepEqual(symbol("chess:wN"), { text: "♘", cls: "piece w" });
+  assert.deepEqual(symbol("chess:wN"), { text: "♘", cls: "piece", src: "vendor/chess-pieces/wN.svg" });
   assert.deepEqual(symbol("go:b").text, "●");
   assert.deepEqual(symbol("text:17"), { text: "17", cls: "code" });
-  assert.deepEqual(symbol("shogi:+R"), { text: "+R", cls: "code" }, "a family not known: its code");
+  assert.deepEqual(symbol("hive:wQ"), { text: "wQ", cls: "code" }, "a family not known: its code");
   assert.deepEqual(symbol("Time: 10:30"), { text: "Time: 10:30", cls: "" }, "plain text with a colon stays whole");
+  assert.equal(symbol("text:♠AK ♥QJ").text, "♠AK ♥QJ", "a text cell whole, spaces and all");
+  assert.equal(symbol("text:").text, "");
+});
+
+test("the games' pieces are the app's own pictures, only for codes it knows", () => {
+  assert.equal(symbol("chess:bP").src, "vendor/chess-pieces/bP.svg");
+  assert.equal(symbol("draughts:wK").src, "vendor/game-pieces/draughts-wk.svg");
+  assert.equal(symbol("draughts:bM").src, "vendor/game-pieces/draughts-bm.svg");
+  assert.deepEqual(symbol("shogi:K"), { text: "K", cls: "piece", src: "vendor/game-pieces/shogi-K.svg", turn: false, tip: "玉" });
+  assert.deepEqual(symbol("shogi:k"), { text: "k", cls: "piece", src: "vendor/game-pieces/shogi-K.svg", turn: true, tip: "王" });
+  assert.deepEqual(symbol("shogi:+r"), { text: "+r", cls: "piece", src: "vendor/game-pieces/shogi-pR.svg", turn: true, tip: "龍" });
+  assert.equal(symbol("shogi:+P").tip, "と");
+  assert.equal(symbol("shogi:+G").src, "vendor/game-pieces/shogi-G.svg", "gold does not promote");
+  assert.deepEqual(symbol("xiangqi:rK"), { text: "rK", cls: "piece", src: "vendor/game-pieces/xiangqi-rk.svg", tip: "帥" });
+  assert.equal(symbol("xiangqi:bC").tip, "砲");
+  // Anything outside the codes stays text: no path a plugin chooses.
+  for (const s of ["chess:wX", "chess:w../../x", "draughts:wQ", "shogi:Kk", "shogi:++R", "xiangqi:rk", "xiangqi:gK"]) {
+    assert.equal(symbol(s).src, undefined, s);
+    assert.equal(symbol(s).cls, "code", s);
+  }
+  assert.equal(boardOf([["", 0, null], ["text:12", 0, null], ["draughts:wM", 0, null]]), "draughts");
+  assert.equal(boardOf([["xiangqi:bK", 0, null]]), "xiangqi");
+  assert.equal(boardOf([["text:♠A", 0, null], ["", 0, null]]), "cards");
+  assert.equal(boardOf([["go:b", 0, null]]), "go");
+  // A Go board with no stone yet is still a Go board: it is on points.
+  assert.equal(boardOf([["", 0, null], ["go:+", 0, null]], true), "go");
+  assert.equal(boardOf([["", 0, null]], true), "go");
+  assert.equal(boardOf([["", 0, null]]), "cards");
+  assert.deepEqual(cardWords("♠AKQ5 ♥1098 ♦– ♣432"), {
+    words: [{ t: "♠AKQ5", red: false }, { t: "♥1098", red: true }, { t: "♦–", red: true }, { t: "♣432", red: false }],
+    lines: true,
+  });
+  assert.deepEqual(cardWords("1♦"), { words: [{ t: "1♦", red: true }], lines: false });
+  assert.deepEqual(cardWords("Pass").lines, false);
   assert.equal(markClasses(1 | 16), "selected hit");
   assert.equal(tintClass("green"), "tint-green");
   assert.equal(tintClass("purple\" onclick=x"), "", "only the four named tints");
@@ -93,4 +139,74 @@ test("hex lines and base64", () => {
   const b = unbase64("AAEC/w==");
   assert.deepEqual([...b], [0, 1, 2, 255]);
   assert.deepEqual(hexLines(new TextEncoder().encode("AB\n"), 32), [["00000020", "41 42 0a", "AB."]]);
+});
+
+test("htmlLines: a span over several lines is closed and opened again on each", () => {
+  const html = 'a <span class="c">/* one\ntwo */</span>\n<span class="k">fn</span> x';
+  assert.deepEqual(htmlLines(html), ['a <span class="c">/* one</span>', '<span class="c">two */</span>', '<span class="k">fn</span> x']);
+});
+
+test("only a scroll to another range is the user's; the first draw and the same range are redraws", () => {
+  assert.equal(userRange("", "0:30"), false);
+  assert.equal(userRange("0:30", "0:30"), false);
+  assert.equal(userRange("0:30", "10:40"), true);
+});
+
+test("a pager keeps only the pages around the one shown", () => {
+  const pages = new Map();
+  for (let i = 0; i < 1000; i++) {
+    pages.set(i, { page: i });
+    keepNear(pages, i);
+  }
+  assert.deepEqual([...pages.keys()], [997, 998, 999]);
+  keepNear(pages, 998);
+  assert.ok(pages.size <= 2 * PAGES_KEPT + 1);
+  keepNear(pages, 10);
+  assert.equal(pages.size, 0, "a jump far away drops them all");
+});
+
+test("tiles of another level are dropped and their blobs freed", () => {
+  const s = store();
+  s.items.set(0, ["a line"]);
+  for (const k of ["tile 0/0/0", "tile 1/0/0", "tile 1/1/0"]) {
+    s.items.set(k, `blob:${k}`);
+    s.asked.set(k, 1);
+  }
+  const freed = [];
+  dropTiles(s, new Set(["tile 1/0/0", "tile 1/1/0"]), (u) => freed.push(u));
+  assert.deepEqual(freed, ["blob:tile 0/0/0"]);
+  assert.deepEqual([...s.items.keys()], [0, "tile 1/0/0", "tile 1/1/0"]);
+  assert.equal(s.asked.has("tile 0/0/0"), false, "asked again when shown again");
+  dropTiles(s, new Set(), (u) => freed.push(u));
+  assert.equal(freed.length, 3);
+  assert.deepEqual([...s.items.keys()], [0], "rows stay");
+});
+
+test("a tree's node is found by its parent and index once its branch is open (#1358)", () => {
+  const kids = new Map([[null, new Map([[0, { id: 10 }], [1, { id: 11 }]])], [10, new Map([[0, { id: 20 }]])]]);
+  const t = treeList(2, new Map([[10, 1]]), (p) => kids.get(p) ?? new Map());
+  assert.equal(rowOf(t, null, 1), 2);
+  assert.equal(rowOf(t, 10, 0), 1);
+  assert.equal(rowOf(t, 11, 0), -1);
+});
+
+test("a second file asked for starts as the other pane's file, never a folder or the file itself", () => {
+  assert.equal(pickStart({ path: "/a/old.cdx.json", is_dir: false }, "/b/new.cdx.json"), "/a/old.cdx.json");
+  assert.equal(pickStart({ path: "/a", is_dir: true }, "/b/new.cdx.json"), "");
+  assert.equal(pickStart({ path: "/b/new.cdx.json", is_dir: false }, "/b/new.cdx.json"), "");
+  assert.equal(pickStart(null, "/b/new.cdx.json"), "");
+});
+
+test("a new file from a file inside an archive is saved where the user chose", async () => {
+  const { whereChoices, placeFor } = await import("./blocks.js");
+  const rw = { archive: "games.zip", writable: true };
+  const ro = { archive: "games.7z", writable: false };
+  assert.deepEqual(whereChoices(null), []);
+  assert.deepEqual(whereChoices(rw), ["beside", "folder", "inside"]);
+  assert.deepEqual(whereChoices(ro), ["beside", "folder"], "inside hidden when it cannot be written");
+  assert.equal(placeFor(null, "inside", ""), null, "a file on the disk: no place");
+  assert.equal(placeFor(rw, "beside", ""), "beside");
+  assert.deepEqual(placeFor(rw, "folder", "~/games"), { folder: "~/games" });
+  assert.equal(placeFor(rw, "inside", ""), "inside");
+  assert.equal(placeFor(ro, "inside", ""), "beside", "never inside an archive that cannot be written");
 });

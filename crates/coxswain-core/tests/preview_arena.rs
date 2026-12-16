@@ -7,7 +7,7 @@ use std::cell::Cell;
 use std::time::Instant;
 
 use coxswain_core::preview::{
-    Arena, Block, Count, Error, Event, Files, GridOn, Host, Kind, Marks, Next, Offer, Preview,
+    Arena, Block, Count, Error, Event, Files, GridKeys, GridOn, Host, Kind, Marks, Next, Offer, Preview,
     Role, Span, Step, Want,
 };
 
@@ -100,6 +100,7 @@ impl Preview for Board {
             0,
             Block::Fields {
                 pairs: start..out.pairs.len() as u32,
+                roles: 0..0,
             },
         );
         let cells = out.cells.len() as u32;
@@ -129,6 +130,7 @@ impl Preview for Board {
             0,
             Block::Grid {
                 on: GridOn::Cells,
+                keys: GridKeys::Cursor,
                 columns: 8,
                 rows: 8,
                 cells: cells..out.cells.len() as u32,
