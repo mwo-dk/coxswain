@@ -30,7 +30,7 @@ and bars to resize.
 | View and pane buttons (right of the path bar) | – | Details / columns / thumbnails; one pane or two |
 | F-key bar | – | Runs that key's action |
 | *Settings* (cog, right of the command line) | – | Opens Settings |
-| Bars between the sidebar, the panes and the preview pane | – | Drag to resize: the sidebar 150 to 480 pixels, the preview pane 240 to 900, the split between the panes 20% to 80% |
+| Bars between the sidebar, the panes and the preview pane | – | Drag to resize: the sidebar 150 to 480 pixels, the preview pane from 240 up to all the window but the sidebar and 320 for the panes, the split between the panes 20% to 80% |
 
 In the desktop app's columns view, a click in a parent column or in the peek column goes to
 that folder with the cursor on the entry you clicked ([Views](views.md)).
