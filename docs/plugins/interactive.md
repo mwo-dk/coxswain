@@ -179,8 +179,10 @@ serves them read-only, with range requests, at addresses of this session only, o
 by its index in the list. The frame runs with `sandbox="allow-scripts"` and nothing more (no same
 origin, no top navigation, no pop-ups), under a content security policy of `default-src 'none'`
 with the session's own addresses allowed for scripts, styles, pictures, fonts and fetches, and
-`form-action 'none'`; the web view's navigation handler refuses every address but the session's,
-so the frame cannot send what it read anywhere by loading a page. Its only other channel is
+`form-action 'none'`. The app's own policy and its navigation handler let a frame go only to the
+app's files and to sealed views that are open, never to the web, to the app's page or to a
+`data:` or `blob:` document, so the frame cannot send what it read anywhere by loading a page; it
+can still show one of the app's files in its place, which it cannot read back. Its only other channel is
 `message` and `reply` with its own session. This is how Netron gets a 512 MB model, by
 ranges, without a channel of 1 MiB messages.
 

@@ -27,21 +27,21 @@ static CHECK: OnceLock<Check> = OnceLock::new();
 /// Whether the probe runs here (not on macOS).
 const PROBE: bool = !cfg!(target_os = "macos");
 
-/// Whether the self-check runs: its own probe folder may then be served on Windows, where plugin
-/// folders are not (`sealed::PLUGIN_VIEWS`).
-pub fn running() -> bool {
-    RUNNING.load(std::sync::atomic::Ordering::Relaxed)
+/// Whether `dir` is the self-check's own folder or below it, while the check runs
+/// (`sealed::open` lets its probe in).
+pub fn owns(dir: &std::path::Path) -> bool {
+    DIR.get().is_some_and(|d| dir.starts_with(d))
 }
-static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static DIR: OnceLock<PathBuf> = OnceLock::new();
 
 /// Sets the check up when the variable asks for it; the page asks for the plan (`sealed_check`).
 pub fn start() {
     let Some(out) = std::env::var_os("COXSWAIN_SEALED_CHECK").map(PathBuf::from) else { return };
-    RUNNING.store(true, std::sync::atomic::Ordering::Relaxed);
     let mut r = [0u8; 8];
     getrandom::fill(&mut r).expect("the system's random source");
     let dir = std::env::temp_dir().join(format!("coxswain-sealed-check-{}", r.iter().map(|b| format!("{b:02x}")).collect::<String>()));
     std::fs::create_dir(&dir).expect("the check's own new folder");
+    let _ = DIR.set(dir.clone());
     let web = dir.join("web");
     std::fs::create_dir_all(&web).expect("the check's folder");
     std::fs::write(web.join("index.html"), include_str!("sealed_check/probe.html")).expect("probe");

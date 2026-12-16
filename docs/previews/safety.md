@@ -151,7 +151,9 @@ view on Linux and Windows that reads what it is served and tries every way out i
 (a fetch, a picture, a script, a style sheet, a font, a socket, a form, a pop-up, a new page, a
 frame inside it, a download, WebRTC, the app's own calls by every channel) to a listener on the
 same machine and to the app; the check fails if either hears anything. On Windows the probe
-leaves WebRTC out (see above); on macOS the check runs Netron and draw.io only.
+leaves WebRTC out (see above); on macOS the check runs Netron and draw.io only. The listener
+hears connections, not name lookups: on Linux and the BSDs WebKitGTK's WebRTC and DNS
+prefetching are switched off by the app, so a page cannot make one.
 
 ## Speed
 
