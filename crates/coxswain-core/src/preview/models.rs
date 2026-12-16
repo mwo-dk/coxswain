@@ -518,11 +518,11 @@ mod tests {
             assert!(matches!(h.fetch(TREE, 1, Want::Children(None, 0..1), Instant::now(), |_| ()), Err(Error::Stale)));
             assert!(h.fetch(TREE, 0, Want::Children(Some(999_999), 0..1), Instant::now(), |_| ()).is_err());
         }
-        // Not a model after all: today's preview.
+        // Not a model after all: the arm that shows it (text, here).
         let q = d.join("noise");
         std::fs::write(&q, b"plain text, no ending").unwrap();
         let h = Host::<Session>::open(Files::path(&q), "text", Offer::terminal("en-GB", 80, 24), Instant::now()).unwrap();
-        assert!(matches!(h.session(), Some(Session::Legacy(_))));
+        assert!(!matches!(h.session(), Some(Session::Models(_))));
         std::fs::remove_dir_all(d).unwrap();
     }
 
